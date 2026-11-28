@@ -60,6 +60,9 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
   box = stBackendForm(saved); let sel = null;
   walk(box, (n) => { if (n.tag === 'select' && !sel) sel = n; });
   check('type d\'un backend enregistré verrouillé avec sa raison', () => { assert.ok(sel && sel.disabled === true, 'select du type non verrouillé'); assert.ok(/ne change pas/.test(box.text()), 'raison absente'); });
+  // 5. secret manquant sur un backend enregistré : la raison du serveur est affichée sur sa fiche
+  ST.secretsMissing = { nas: 'kubeconfig manquant — colle-le dans Réglages → Backends (carte du backend « nas »)' };
+  check('secret manquant affiché', () => assert.ok(/kubeconfig manquant/.test(stBackendForm(saved).text()), 'message absent'));
   if (ko) { console.log(ko + ' KO'); process.exit(1); }
   console.log('ok');
 })();

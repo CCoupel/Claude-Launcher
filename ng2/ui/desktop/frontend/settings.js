@@ -82,6 +82,7 @@ async function stLoad() {
     const r = await call('configModel', { kind: 'backends.yaml' });
     ST.model = r.model; ST.orig = stClone(r.model); ST.draft = stClone(r.model);
     ST.path = r.path; ST.mtime = r.mtime; ST.exists = r.exists; ST.loadProblems = r.problems || [];
+    ST.secretsMissing = (r.secretsMissing && typeof r.secretsMissing === 'object') ? r.secretsMissing : {}; // backends déclarés dont le secret manque (kubeconfig, certificats)
     for (const b of ST.draft.backends || []) b._orig = b.name;
     for (const p of ST.draft.pools || []) p._orig = p.name;
     ST.draft.backends = ST.draft.backends || []; ST.draft.pools = ST.draft.pools || [];
@@ -550,6 +551,7 @@ function stBackendForm(b) {
   }
   rows.push(['', stCheck(d.defaults.backend === b.name && !!b.name, 'backend par défaut', (v) => { if (v) d.defaults.backend = b.name; else if (d.defaults.backend === b.name) d.defaults.backend = ''; stRenderFoot(); })]);
   body.appendChild(stForm(rows, ST_FIELDS));
+  { const sm = b._orig && ST.secretsMissing && ST.secretsMissing[b._orig]; if (sm) body.appendChild(el('div', 'stwarn', '⚠ ' + String(sm))); } // secret manquant : dit clairement, avec où le déposer
   // identifiants (#194, #193) : juste sous les champs de connexion ; le coffre exige un backend déjà déclaré
   if (stUserSpace() && !b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) { // création atomique : secrets collés dans la fiche (#257)
     body.appendChild(stDraftSecrets(b));
