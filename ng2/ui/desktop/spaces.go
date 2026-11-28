@@ -177,8 +177,8 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return u.backendAdd(c, raw)
 	case "userBackendRemove":
 		return u.backendRemove(c, raw)
-	case "backendStates": // aucun état sondé en LOT-2 (le sondage des backends de l'utilisateur vient avec LOT-4) : listes vides
-		return map[string]any{"states": map[string]any{}, "load": map[string]any{}}, nil
+	case "backendStates": // pas de sondage des backends ici ; seuls les secrets manquants sont dits (code secret_missing)
+		return map[string]any{"states": u.secretStates(), "load": map[string]any{}}, nil
 	case "clientInfo":
 		out := map[string]any{"remote": c.Remote, "access": userAccess(c), "space": u.info()}
 		if ui := c.userInfo(); ui != nil {
@@ -292,7 +292,7 @@ func (u *userSpace) configModel() (any, error) {
 	if merr != nil && len(d.Problems) == 0 {
 		d.Problems = core.ScrubProblems([]core.ConfigProblem{{Severity: core.SevError, Message: merr.Error()}})
 	}
-	return map[string]any{"path": d.Path, "mtime": d.MTime, "exists": d.Exists, "problems": d.Problems, "model": model}, nil
+	return map[string]any{"path": d.Path, "mtime": d.MTime, "exists": d.Exists, "problems": d.Problems, "model": model, "secretsMissing": u.secretMessages()}, nil
 }
 
 // configApply : changements structurés appliqués à SON backends.yaml, puis enregistrés comme configSave. Un contenu qui touche un
@@ -471,7 +471,7 @@ func (u *userSpace) secretCall(c webCall, method string, raw json.RawMessage) (a
 	tlsCall := in.CA != "" || in.Cert != "" || in.Key != "" || in.What == "tls"
 	switch {
 	case kind == "":
-		return fail("backend inconnu dans vos réglages : l'enregistrer avant d'y déposer un secret")
+		return fail("backend inconnu dans vos réglages : crée-le avec + Ajouter (backend et secret enregistrés ensemble) ou enregistre d'abord sa déclaration (avec kubeconfig: true pour k8s), puis colle le secret")
 	case tlsCall && kind != "docker" && kind != "podman":
 		return fail("les certificats TLS ne concernent que les backends docker")
 	case !tlsCall && method != "backendSecretGet" && kind != "k8s":

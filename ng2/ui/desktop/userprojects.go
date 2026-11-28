@@ -213,7 +213,11 @@ func (u *userSpace) rows() []userRow {
 			}
 			r := userRow{Row: Row{Kind: "project", Name: t.Project, Path: id, Depth: 2}, Backend: bn}
 			if d == nil || d.err != nil { // backend injoignable : la trace seule
-				r.Unreachable = &rowUnreach{Backend: bn, Reason: "backend injoignable"}
+				reason := "backend injoignable"
+				if m := u.secretMessages()[bn]; m != "" {
+					reason = m
+				}
+				r.Unreachable = &rowUnreach{Backend: bn, Reason: reason}
 			} else { // objet disparu d'un backend joignable
 				r.Missing = &rowGone{Backend: bn, Seen: t.LastSeen.UTC().Format(time.RFC3339)}
 			}
@@ -377,6 +381,9 @@ func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 	if !ok {
 		return refusal("backend", "invalid", "backend inconnu dans vos réglages"), nil
 	}
+	if g := u.secretGate(a.Backend); g != nil {
+		return g, nil
+	}
 	if msg := core.ValidUserProjectName(a.Category); msg != "" {
 		return refusal("category", "invalid", msg), nil
 	}
@@ -416,6 +423,11 @@ func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 func (u *userSpace) refreshProject(id string) (any, error) {
 	if msg := u.admitCfg(time.Now()); msg != "" {
 		return map[string]any{"ok": false, "code": "rate", "status": 429, "msg": msg}, nil
+	}
+	if bn, _, _, perr := core.ParseUserProjectID(id); perr == nil {
+		if g := u.secretGate(bn); g != nil {
+			return g, nil
+		}
 	}
 	u.invalidate() // F5 : relecture immédiate du backend
 	e, p, _, found, err := u.findProject(id)
@@ -742,4 +754,34 @@ func (u *userSpace) owned(id string) (core.Engine, core.UserProject, bool) {
 		e, p, _, found, err = u.findProject(id)
 	}
 	return e, p, err == nil && found
+}
+
+// secretMessages : nom du backend → message « secret manquant » (kubeconfig, certificats TLS) des backends déclarés.
+func (u *userSpace) secretMessages() map[string]string {
+	out := map[string]string{}
+	if bs, err := u.sp.LoadBackends(); err == nil {
+		for _, b := range bs {
+			if m := b.MissingSecret(); m != "" {
+				out[b.Name] = m
+			}
+		}
+	}
+	return out
+}
+
+// secretStates : forme de backendStates pour les backends dont un secret manque.
+func (u *userSpace) secretStates() map[string]any {
+	out := map[string]any{}
+	for n, m := range u.secretMessages() {
+		out[n] = map[string]any{"ok": false, "text": m, "code": core.SecretMissingCode}
+	}
+	return out
+}
+
+// secretGate : refus nommé si un secret du backend manque (aucune commande vers lui) ; nil sinon.
+func (u *userSpace) secretGate(backend string) map[string]any {
+	if m := u.secretMessages()[backend]; m != "" {
+		return refusal("backend", core.SecretMissingCode, m)
+	}
+	return nil
 }

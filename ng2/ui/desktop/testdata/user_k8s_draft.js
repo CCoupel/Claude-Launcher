@@ -1,0 +1,65 @@
+// Non-régression (#275, GATE LOT-3.2) : l'utilisateur crée un backend k8s EN UNE FOIS — namespace, PVC ET kubeconfig collé dans la même fiche,
+// un seul envoi `userBackendAdd` — sans enregistrement préalable ; et le type d'un backend ENREGISTRÉ ne change pas (impasse « enregistrer
+// d'abord / déposer d'abord »). Exécute le settings.js RÉEL. Usage : node user_k8s_draft.js settings.js
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const byId = {};
+class N {
+  constructor(t) { this.tag = t; this.children = []; this.className = ''; this._id = ''; this._tc = ''; this.disabled = false; this.value = ''; this.style = {}; this.dataset = {};
+    this.classList = { add: (c) => { this.className += ' ' + c; }, remove: () => {}, toggle: () => {}, contains: (c) => this.className.split(' ').includes(c) }; }
+  set id(v) { this._id = v; byId[v] = this; } get id() { return this._id; }
+  append(...a) { for (const x of a) this.children.push(typeof x === 'string' ? { tag: '#t', text: () => x, children: [] } : x); }
+  appendChild(x) { this.append(x); return x; }
+  addEventListener() {} contains() { return false; } focus() {} remove() {} querySelectorAll() { return []; }
+  set textContent(v) { if (v === '') this.children = []; this._tc = v; } get textContent() { return this._tc; }
+  text() { return this._tc + this.children.map((c) => (c.text ? c.text() : '')).join(' '); }
+}
+const walk = (n, f) => { f(n); for (const c of n.children || []) walk(c, f); };
+const calls = [];
+const ctx = {
+  document: { createElement: (t) => new N(t), activeElement: null }, console, window: {}, setTimeout, setInterval() {}, clearTimeout() {}, confirm: () => true,
+  el: (t, c, x) => { const n = new N(t); if (c) n.className = c; if (x != null) n.append(String(x)); return n; },
+  $: (id) => byId[id] || new N('x'),
+  r1Gate: (x) => x, r1Admin: () => false, r1Denied: () => false, R1_TIP: '', flash() {}, openModal() {}, closeModal() {},
+  whoSpace: { admin: false, login: 'alice', backends: [] },
+  call: async (m, a) => {
+    calls.push([m, a]);
+    if (m === 'userBackendAdd') return { ok: true, backend: { name: a.backend.name, type: a.backend.type }, warnings: [] };
+    if (m === 'configModel') return { exists: true, path: 'backends.yaml', mtime: 'm1', problems: [], model: { backends: [{ name: 'k8s-maison', type: 'k8s', namespace: 'claude-alice', pvc: 'projets-alice', kubeconfig: true }], pools: [], defaults: {}, images: [] } };
+    return {};
+  },
+};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace };', ctx);
+const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace } = ctx.__t;
+ctx.stRender = () => {}; ctx.stRenderFoot = () => {}; ctx.stRenderPage = () => {}; ctx.stPoll = () => {};
+let ko = 0;
+const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
+(async () => {
+  ST.on = true; ST.exists = false; ST.mtime = ''; ST.page = 'backends'; ST.sel = { backend: 0, pool: 0 }; ST.orig = { backends: [], pools: [], defaults: {}, images: [] };
+  const draft = { name: 'k8s-maison', type: 'k8s', namespace: 'claude-alice', pvc: 'projets-alice' }; // « + Ajouter » : pas de _orig
+  ST.draft = { backends: [draft], pools: [], defaults: {}, images: [] };
+  check('espace utilisateur détecté', () => assert.strictEqual(stUserSpace(), true));
+  // 1. la fiche k8s d'un nouveau backend contient la zone du kubeconfig : jamais « enregistre d'abord »
+  let box = stBackendForm(draft), txt = box.text(), hasArea = false;
+  walk(box, (n) => { if (n.id === 'stdraftbox') walk(n, (m) => { if (m.tag === 'textarea') hasArea = true; }); });
+  check('zone kubeconfig dans la fiche de création', () => assert.ok(hasArea, 'textarea du kubeconfig absente de la fiche'));
+  check('aucun « enregistrez d\'abord »', () => assert.ok(!/Enregistrez d'abord|enregistrez d'abord/.test(txt), 'message d\'impasse présent : ' + txt.slice(0, 120)));
+  // 2. sans kubeconfig : la RAISON est affichée (jamais un bouton grisé muet) ; avec : plus aucune erreur
+  check('raison sans kubeconfig', () => assert.ok(stLocalProblems().some((p) => /colle le kubeconfig/.test(p.message)), 'raison absente'));
+  draft._secrets = { kubeconfig: 'apiVersion: v1\nkind: Config\n' };
+  check('formulaire complet sans erreur', () => assert.strictEqual(stLocalProblems().filter((p) => p.severity === 'error').length, 0, 'erreurs locales restantes'));
+  // 3. UN seul envoi, avec la déclaration ET le kubeconfig, sans dépôt ni enregistrement préalable
+  await stSaveUser();
+  const adds = calls.filter((c) => c[0] === 'userBackendAdd');
+  check('un seul userBackendAdd', () => assert.strictEqual(adds.length, 1, 'envois : ' + calls.map((c) => c[0]).join(',')));
+  check('kubeconfig joint à la déclaration', () => { const a = adds[0][1]; assert.strictEqual(a.backend.name, 'k8s-maison'); assert.strictEqual(a.backend.namespace, 'claude-alice'); assert.strictEqual(a.backend.pvc, 'projets-alice'); assert.ok(/apiVersion/.test(a.secrets.kubeconfig)); });
+  check('aucun dépôt séparé ni configApply préalable', () => assert.ok(!calls.some((c) => c[0] === 'backendSecretSet' || c[0] === 'configApply'), calls.map((c) => c[0]).join(',')));
+  // 4. backend ENREGISTRÉ : le type ne change pas (sinon impasse : dépôt refusé « ne concerne que les k8s », enregistrement refusé « kubeconfig obligatoire »)
+  const saved = { name: 'nas', type: 'docker', host: 'tcp://93.184.216.34:2376', _orig: 'nas' };
+  ST.draft = { backends: [saved], pools: [], defaults: {}, images: [] }; ST.sel = { backend: 0, pool: 0 };
+  box = stBackendForm(saved); let sel = null;
+  walk(box, (n) => { if (n.tag === 'select' && !sel) sel = n; });
+  check('type d\'un backend enregistré verrouillé avec sa raison', () => { assert.ok(sel && sel.disabled === true, 'select du type non verrouillé'); assert.ok(/ne change pas/.test(box.text()), 'raison absente'); });
+  if (ko) { console.log(ko + ' KO'); process.exit(1); }
+  console.log('ok');
+})();

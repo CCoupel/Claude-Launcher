@@ -134,5 +134,9 @@
         }
       }
     }
-  }
+  },
+  "phase": "gate-lot-3.2",
+  "notes": [
+    "LOT-3.2: QA validée; QUALIF 7.1.0.9 OK (k8s+docker); plan de test HUMAIN commandé"
+  ]
 }

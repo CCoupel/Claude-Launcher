@@ -199,6 +199,9 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	if !ok {
 		return refusal("backend", "invalid", "backend inconnu dans vos réglages"), nil
 	}
+	if g := u.secretGate(bn); g != nil {
+		return g, nil
+	}
 	if t := u.term(id); t == nil { // pas d'onglet : le projet doit EXISTER chez l'utilisateur (open ne crée jamais ; seul « create » crée)
 		if _, _, found := u.owned(id); !found {
 			return refusal("path", "invalid", "projet introuvable"), nil

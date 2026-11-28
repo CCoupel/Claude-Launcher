@@ -505,3 +505,29 @@ func HostMessage(err error) string {
 	}
 	return err.Error() + HostRefusalHint
 }
+
+// SecretMissingCode : code renvoyé quand un secret du backend n'est pas encore déposé.
+const SecretMissingCode = "secret_missing"
+
+// MissingSecret : message exploitable quand un backend d'UTILISATEUR déclaré attend encore un secret de son coffre (kubeconfig k8s, certificats TLS
+// docker/podman) ; vide si rien ne manque. Aucune commande vers le backend n'est lancée tant qu'il manque.
+func (b BackendConf) MissingSecret() string {
+	if !b.user || b.vault == "" || CheckUserBackendName(b.Name) != nil {
+		return ""
+	}
+	has := func(f string) bool {
+		st, err := os.Stat(filepath.Join(b.vault, b.Name, f))
+		return err == nil && st.Mode().IsRegular()
+	}
+	switch b.Type {
+	case "k8s":
+		if !has(secretKubeFile) {
+			return "kubeconfig manquant — colle-le dans Réglages → Backends (carte du backend « " + b.Name + " »)"
+		}
+	case "docker", "podman":
+		if b.TLS != nil && b.TLS.Enabled && (!has(secretCertFile) || !has(secretKeyPEM) || b.TLS.verifies() && !has(secretCAFile)) {
+			return "certificats TLS manquants — colle-les dans Réglages → Backends (carte du backend « " + b.Name + " »)"
+		}
+	}
+	return ""
+}

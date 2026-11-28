@@ -519,7 +519,7 @@ func userBackendProblems(content []byte) []ConfigProblem {
 			bad(n, "ssh est interdit en mode serveur ; utilise docker (TLS) ou k8s")
 		case "k8s":
 			if v, ok := be["kubeconfig"].(bool); !ok || !v {
-				bad(n, "kubeconfig obligatoire pour un backend k8s : l'ajouter avec + Ajouter (le kubeconfig se colle à la création ; jamais le compte du launcher)")
+				bad(n, "kubeconfig obligatoire pour un backend k8s : crée-le avec + Ajouter (enregistre le backend ET son kubeconfig en une fois) ; dans l'éditeur, ajoute kubeconfig: true puis colle le kubeconfig dans la carte du backend (jamais le compte du launcher)")
 			}
 			ns := str(be, "namespace")
 			if !dnsLabelRE.MatchString(ns) {

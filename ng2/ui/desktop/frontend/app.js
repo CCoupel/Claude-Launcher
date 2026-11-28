@@ -2482,12 +2482,25 @@ function newUserProject() {
     const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = closeModal;
     const ok = el('button', 'btn pri', 'Créer');
     // jamais de bouton grisé muet : la raison est écrite à côté
+    // backend k8s sans kubeconfig enregistré : la création échouerait sans explication ; on le dit et on renvoie vers Réglages › Backends
+    const kcBox = el('div', 'stwarn hidden'); kcBox.append(el('span', '', '⚠ Ce backend k8s n\'a pas de kubeconfig enregistré : le projet ne pourrait pas y être créé. '));
+    const kcBtn = el('button', 'btn sm', 'Ouvrir Réglages › Backends'); kcBtn.onclick = () => { closeModal(); if (typeof openSettings === 'function') openSettings('', 'backends'); }; kcBox.appendChild(kcBtn);
+    f.append(el('span', ''), kcBox);
+    const kcState = {}; // backend -> true (kubeconfig présent) | false | undefined (inconnu)
+    const kcCheck = async () => {
+      const x = bs.find((y) => y.name === be.value);
+      if (!x || x.type !== 'k8s') { kcBox.classList.add('hidden'); gate(); return; }
+      if (kcState[x.name] === undefined) { try { const r = await call('backendSecretGet', { backend: x.name }); kcState[x.name] = !!(r && r.hasKubeconfig); } catch (e) { kcState[x.name] = undefined; } }
+      kcBox.classList.toggle('hidden', kcState[x.name] !== false); gate();
+    };
+    be.addEventListener('change', kcCheck);
     const gate = () => {
-      const r = !cat.value.trim() ? 'saisis une catégorie' : !name.value.trim() ? 'saisis un nom' : '';
+      const bx = bs.find((y) => y.name === be.value);
+      const r = bx && bx.type === 'k8s' && kcState[bx.name] === false ? 'ce backend k8s n\'a pas de kubeconfig : dépose-le dans Réglages › Backends' : !cat.value.trim() ? 'saisis une catégorie' : !name.value.trim() ? 'saisis un nom' : '';
       ok.disabled = !!r; why.textContent = r;
     };
     for (const n of [cat, name]) n.addEventListener('input', () => { for (const k of Object.keys(errs)) errs[k].textContent = ''; err.textContent = ''; gate(); });
-    gate();
+    gate(); kcCheck();
     const showFail = (r) => { const m = (r && r.msg) || 'création refusée'; const t = errs[r && r.field]; if (t) t.textContent = m; else err.textContent = m; };
     ok.onclick = async () => {
       for (const k of Object.keys(errs)) errs[k].textContent = ''; err.textContent = '';

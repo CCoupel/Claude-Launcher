@@ -495,7 +495,10 @@ function stBackendForm(b) {
   const rows = [['Nom', stInput(b.name, rename)]];
   const typeSel = stSelect(b.type, stTypes().map((x) => [x, x]), (v) => { b.type = v; ST.test = null; stRenderPage(); });
   if (r1Admin()) { const oh = [...typeSel.options].find((o) => o.value === 'host'); if (oh && b.type !== 'host') { oh.disabled = true; oh.title = R1_TIP; } else if (b.type === 'host') { typeSel.disabled = true; typeSel.title = R1_TIP; } }
-  rows.push(['Type', typeSel]);
+  // espace utilisateur : le type d'un backend ENREGISTRÉ ne change pas (un kubeconfig ou des certificats ne se déposent que sur un backend
+  // déjà du bon type, et un k8s sans kubeconfig est refusé : c'était l'impasse « enregistrer d'abord / déposer d'abord ») ; on ajoute un nouveau backend
+  if (stUserSpace() && b._orig) { typeSel.disabled = true; typeSel.title = 'le type d\'un backend enregistré ne change pas : ajoute un nouveau backend'; }
+  rows.push(['Type', typeSel, stUserSpace() && b._orig ? 'le type d\'un backend enregistré ne change pas : « + Ajouter » pour en créer un d\'un autre type (kubeconfig ou TLS collés avec la fiche)' : '']);
   const t = b.type;
   const us = stUserSpace();
   if (us && (t === 'podman' || t === 'docker')) {
