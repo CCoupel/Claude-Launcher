@@ -221,7 +221,6 @@ func TestKubeconfig257ServerBorne(t *testing.T) {
 		"nom interne":          ub257Kube("https://kubernetes.default.svc.cluster.local:443", "", ""),
 		"nom .lan":             ub257Kube("https://k3s.lan:6443", "", ""),
 		"userinfo":             ub257Kube("https://u:p@93.184.216.34:6443", "", ""),
-		"sans port":            ub257Kube("https://93.184.216.34", "", ""),
 		"IPv4-mappée":          ub257Kube("https://[::ffff:10.0.0.1]:6443", "", ""),
 		"décimal":              ub257Kube("https://3232235777:6443", "", ""),
 		"second cluster privé": second("https://10.1.2.3:6443"),
@@ -240,6 +239,18 @@ func TestKubeconfig257ServerBorne(t *testing.T) {
 		t.Errorf("admin : kubeconfig d'un serveur LAN refusé : %v", raw)
 	}
 	u.scanLeaks(t)
+	// DÉCISION DE L'UTILISATEUR (GATE LOT-3.2, 7.1.0.11) : le port est FACULTATIF dans « server: » (443 par défaut, comme kubectl) — mêmes contrôles
+	// réseau avec le port effectif ; le « server: » stocké n'est pas réécrit. Remplace l'ancien cas « sans port : refusé ».
+	_, res, e := u.call(t, "alice", "backendSecretSet", map[string]any{"backend": "mon-k8s", "kubeconfig": ub257Kube("https://93.184.216.34", "", "")})
+	if e != "" || res["ok"] != true {
+		t.Errorf("sans port : refusé (%v %q), accepté attendu (443 par défaut)", res, e)
+	}
+	for name, srv := range map[string]string{"sans port, loopback": "https://127.0.0.1", "sans port, LAN": "https://192.168.1.50", "sans port, métadonnées": "https://169.254.169.254"} {
+		_, res, e := u.call(t, "alice", "backendSecretSet", map[string]any{"backend": "mon-k8s", "kubeconfig": ub257Kube(srv, "", "")})
+		if msg, ok := ub257Refusal(res, e); !ok || res["ok"] == true || !strings.Contains(msg, uRefus) {
+			t.Errorf("%s : accepté ou message inattendu (%v %q)", name, res, e)
+		}
+	}
 }
 
 // ── S12 : certificats TLS docker collés ───────────────────────────────────────────────────────────────

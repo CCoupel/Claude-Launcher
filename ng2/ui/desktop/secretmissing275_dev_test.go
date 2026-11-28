@@ -72,10 +72,7 @@ func TestKubeconfigServeurRefus275(t *testing.T) {
 		}
 		return res
 	}
-	if r := add("pub", "https://198.168.1.220:6443"); r["ok"] != true {
-		t.Errorf("IP publique avec port refusée : %v", r)
-	}
-	if r := add("noport", "https://198.168.1.220"); r["ok"] != false || !strings.Contains(fmt.Sprint(r["msg"]), "port manquant") || strings.Contains(fmt.Sprint(r["msg"]), "tcp://") {
+	if r := add("noport", "https://198.168.1.221"); r["ok"] != true { // port facultatif : 443 par défaut (décision de l'utilisateur)
 		t.Errorf("sans port : %v", r)
 	}
 	r := add("lan", "https://192.168.1.220:6443")
@@ -88,7 +85,7 @@ func TestKubeconfigServeurRefus275(t *testing.T) {
 		t.Errorf("réservé : %v", r)
 	}
 	r = add("forme", "http://k8s.example.org:6443")
-	if msg := fmt.Sprint(r["msg"]); !strings.Contains(msg, "https://hôte:port") || strings.Contains(msg, "tcp://") {
+	if msg := fmt.Sprint(r["msg"]); !strings.Contains(msg, "https://hôte[:port]") || strings.Contains(msg, "tcp://") {
 		t.Errorf("forme : %v", r)
 	}
 }

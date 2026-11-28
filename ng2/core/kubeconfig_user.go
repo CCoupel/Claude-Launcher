@@ -100,7 +100,7 @@ func parseUserKubeconfig(raw []byte) (contexts []string, current string, warning
 				return nil, "", nil, errors.New("kubeconfig refusé : proxy ou fichier du poste dans un cluster (utiliser certificate-authority-data, sans proxy)")
 			}
 		}
-		h, _, err := parseUserEndpointPath(ciStr(cl, "server"), "https", true) // forme (sans DNS) ; résolution groupée ci-dessous
+		h, _, err := parseUserEndpointPath(withDefaultHTTPSPort(ciStr(cl, "server")), "https", true) // port absent : 443 (comme kubectl) pour la validation ; le server: stocké n'est jamais réécrit // forme (sans DNS) ; résolution groupée ci-dessous
 		if err != nil {
 			return nil, "", nil, kubeServerError(ciStr(cl, "server"), err)
 		}
@@ -167,7 +167,7 @@ func withDefaultHTTPSPort(server string) string {
 }
 
 // kubeFormHint : forme attendue du « server: » d'un kubeconfig.
-const kubeFormHint = "forme attendue du server: https://hôte:port (port obligatoire, par exemple :6443 ou :443 ; ni identifiant, ni requête)"
+const kubeFormHint = "forme attendue du server: https://hôte[:port] (port facultatif, 443 par défaut ; ni identifiant, ni requête)"
 
 // kubeServerError : refus d'un « server: » de kubeconfig, avec sa raison quand elle se lit dans l'adresse elle-même : forme, IP privée (paramètre de
 // l'administrateur), IP réservée ; pour un NOM, texte sans distinction (la résolution ne doit pas servir à cartographier le réseau interne).
@@ -179,9 +179,6 @@ func kubeServerError(server string, err error) error {
 	var orig *HostError
 	if errors.As(err, &orig) && orig.Reason == "form" {
 		he.Detail = kubeFormHint
-		if withDefaultHTTPSPort(server) != server { // https://hôte sans port : on le dit
-			he.Detail = "port manquant dans server: (https://hôte:port, par exemple :6443 ou :443)"
-		}
 		return he
 	}
 	host := strings.TrimSpace(server)

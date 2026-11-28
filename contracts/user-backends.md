@@ -247,6 +247,10 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
     - noms internes (sans point, `*.local`, `*.lan`, `*.internal`, `*.home.arpa`, `*.svc`, `*.cluster.local`, `localhost*`, `kubernetes.default`).
   - Hôte analysé strictement (`url.Parse` / `net/netip`) : formes numériques non canoniques, zone IPv6, userinfo, chemin, requête refusés ; IPv4-mappée, NAT64 et 6to4 déballées puis contrôlées ; port obligatoire 1–65535.
   - Appliqué au `host` docker/podman **et** au `server:` (en `https://`) de tous les clusters du kubeconfig.
+  Pour le `server:` d'un kubeconfig, le **port est facultatif** (`https://hôte` ⇒ 443, comme kubectl ; décision de l'utilisateur, GATE
+  LOT-3.2) : mêmes contrôles réseau avec le port effectif ; le `server:` stocké n'est jamais réécrit. Message de forme :
+  « forme attendue du server: https://hôte[:port] » ; IP privée : « réseau privé non autorisé par l'administrateur
+  (users.allowPrivateNetworks) » ; IP réservée : « adresse réservée … toujours refusée » ; nom refusé : texte sans distinction.
   - **Contrôle à l'enregistrement et avant chaque appel** : résolution DNS par le launcher, cache 30 s, une seule IP interdite parmi celles rendues suffit à refuser. **Résolution en erreur** (NXDOMAIN, délai, serveur injoignable) → même refus uniforme, **jamais mis en cache** (échec fermé).
   - Risque résiduel accepté : le CLI résout à nouveau (fenêtre de rebinding de quelques ms).
   - Un backend derrière un NAT sans redirection de port ni tunnel reste impossible (« injoignable depuis la plateforme »).

@@ -18,19 +18,22 @@ func TestKubeServeurMessages275(t *testing.T) {
 		ok           bool
 		want         []string // morceaux du message
 	}{
-		{"https://198.168.1.220", "", false, []string{"port manquant", "https://hôte:port"}}, // 198.168/16 n'est PAS réservé (198.18/15 l'est) : seul le PORT manque
+		{"https://198.168.1.220", "", true, nil}, // 198.168/16 n'est PAS réservé (198.18/15 l'est) ; port absent : 443 par défaut
 		{"https://198.168.1.220:6443", "", true, nil},
-		{"https://k8s.example.org", "", false, []string{"port manquant"}},
+		{"https://k8s.example.org", "", true, nil}, // nom public sans port : 443
 		{"https://k8s.example.org:6443", "", true, nil},
 		{"https://192.168.1.220:6443", "true", true, nil}, // privé admis par l'administrateur
 		{"https://192.168.1.220:6443", "", false, []string{"réseau privé non autorisé par l'administrateur", "users.allowPrivateNetworks"}},
-		{"https://192.168.1.220", "", false, []string{"port manquant"}},
+		{"https://192.168.1.220", "", false, []string{"users.allowPrivateNetworks"}},
+		{"https://192.168.1.220", "true", true, nil},
+		{"https://[2606:4700::1]", "", true, nil},
+		{"https://127.0.0.1", "true", false, []string{"adresse réservée"}},
 		{"https://127.0.0.1:6443", "true", false, []string{"adresse réservée", "toujours refusée"}},
 		{"https://169.254.169.254:443", "", false, []string{"adresse réservée"}},
 		{"https://198.18.0.1:6443", "true", false, []string{"adresse réservée"}},
-		{"http://k8s.example.org:6443", "", false, []string{"https://hôte:port", "port obligatoire"}},
-		{"https://u:p@k8s.example.org:6443", "", false, []string{"https://hôte:port"}},
-		{"k8s.example.org:6443", "", false, []string{"https://hôte:port"}},
+		{"http://k8s.example.org:6443", "", false, []string{"https://hôte[:port]", "443 par défaut"}},
+		{"https://u:p@k8s.example.org:6443", "", false, []string{"https://hôte[:port]"}},
+		{"k8s.example.org:6443", "", false, []string{"https://hôte[:port]"}},
 	}
 	for _, c := range cases {
 		t.Setenv("CL_USERS_ALLOW_PRIVATE", c.priv)
