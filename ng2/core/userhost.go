@@ -27,11 +27,19 @@ const HostRefusal = "adresse non autorisée pour un utilisateur"
 // HostError : refus d'hôte. Refus de PLAGE ou de RÉSOLUTION (IP, nom interne, DNS en échec) : texte unique HostRefusal (aucun oracle de
 // topologie, S8). Refus de FORME (schéma, port, caractère, chemin) : message propre et utile, sans lien avec la topologie. Reason
 // sert au diagnostic côté serveur (audit) : « form » (syntaxe), « range » (IP ou nom interdit), « dns » (résolution en échec).
-type HostError struct{ Reason, Msg string }
+type HostError struct {
+	Reason, Msg string
+	// Detail : précision SÛRE ajoutée au texte unique (« server: » d'un kubeconfig : forme attendue, ou raison tirée de l'adresse LITTÉRALE
+	// elle-même — jamais d'une résolution DNS, donc aucun oracle sur le réseau interne).
+	Detail string
+}
 
 func (e *HostError) Error() string {
 	if e.Msg != "" {
 		return e.Msg
+	}
+	if e.Detail != "" {
+		return HostRefusal + " : " + e.Detail
 	}
 	return HostRefusal
 }
@@ -500,6 +508,10 @@ func checkResolvedAll(names []string) map[string]error {
 // HostMessage : message affiché pour un refus d'hôte — le texte unique (+ forme attendue) pour une plage ou une résolution, le message
 // de forme sinon.
 func HostMessage(err error) string {
+	var he *HostError
+	if errors.As(err, &he) && he.Detail != "" { // « server: » d'un kubeconfig : sa propre précision, jamais la forme tcp:// d'un backend docker
+		return he.Error()
+	}
 	if HostRefusalUniform(err) {
 		return HostRefusal + HostRefusalHint
 	}
@@ -530,4 +542,10 @@ func (b BackendConf) MissingSecret() string {
 		}
 	}
 	return ""
+}
+
+// ipAllowedStr : ipAllowed d'une adresse en texte (faux si illisible).
+func ipAllowedStr(s string) bool {
+	a, err := netip.ParseAddr(s)
+	return err == nil && ipAllowed(a)
 }

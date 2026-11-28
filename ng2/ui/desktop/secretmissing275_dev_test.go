@@ -60,3 +60,35 @@ func TestKubeconfigManquant275(t *testing.T) {
 	}
 	u.scanLeaks(t)
 }
+
+// GATE : « server: https://198.168.1.220 » — message du kubeconfig (jamais tcp://), 443 par défaut, privé dit par le paramètre de l'administrateur.
+func TestKubeconfigServeurRefus275(t *testing.T) {
+	u := ub257Start(t)
+	add := func(name, server string) map[string]any {
+		_, res, e := u.call(t, "alice", "userBackendAdd", map[string]any{"backend": map[string]any{"name": name, "type": "k8s", "namespace": "ns", "pvc": "p"},
+			"secrets": map[string]any{"kubeconfig": ub257Kube(server, "", "")}})
+		if e != "" {
+			t.Fatalf("%s : %s", name, e)
+		}
+		return res
+	}
+	if r := add("pub", "https://198.168.1.220:6443"); r["ok"] != true {
+		t.Errorf("IP publique avec port refusée : %v", r)
+	}
+	if r := add("noport", "https://198.168.1.220"); r["ok"] != false || !strings.Contains(fmt.Sprint(r["msg"]), "port manquant") || strings.Contains(fmt.Sprint(r["msg"]), "tcp://") {
+		t.Errorf("sans port : %v", r)
+	}
+	r := add("lan", "https://192.168.1.220:6443")
+	msg := fmt.Sprint(r["msg"])
+	if r["ok"] != false || r["field"] != "kubeconfig" || r["code"] != "forbidden_address" || !strings.Contains(msg, "users.allowPrivateNetworks") || strings.Contains(msg, "tcp://") {
+		t.Errorf("privé refusé : %v", r)
+	}
+	r = add("res", "https://127.0.0.1:6443")
+	if msg := fmt.Sprint(r["msg"]); !strings.Contains(msg, "adresse réservée") || strings.Contains(msg, "tcp://") {
+		t.Errorf("réservé : %v", r)
+	}
+	r = add("forme", "http://k8s.example.org:6443")
+	if msg := fmt.Sprint(r["msg"]); !strings.Contains(msg, "https://hôte:port") || strings.Contains(msg, "tcp://") {
+		t.Errorf("forme : %v", r)
+	}
+}

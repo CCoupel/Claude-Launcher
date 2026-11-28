@@ -3,6 +3,8 @@ package core
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"sort"
 	"strings"
 
@@ -100,17 +102,16 @@ func parseUserKubeconfig(raw []byte) (contexts []string, current string, warning
 		}
 		h, _, err := parseUserEndpointPath(ciStr(cl, "server"), "https", true) // forme (sans DNS) ; résolution groupée ci-dessous
 		if err != nil {
-			// le « server: » d'un kubeconfig collé : texte unique pour toute cause (le serveur n'est pas saisi à la main, aucun conseil de forme)
-			return nil, "", nil, &HostError{Reason: HostRefusalCategory(err)}
+			return nil, "", nil, kubeServerError(ciStr(cl, "server"), err)
 		}
 		serverNames = append(serverNames, h)
 		if v, _ := ciGet(cl, "insecure-skip-tls-verify"); v == true {
 			warnings = append(warnings, fmt.Sprintf("cluster %q : certificat de l'API non vérifié (insecure-skip-tls-verify)", name))
 		}
 	}
-	for _, err := range checkResolvedAll(serverNames) { // en parallèle, dans un délai total borné
+	for host, err := range checkResolvedAll(serverNames) { // en parallèle, dans un délai total borné
 		if err != nil {
-			return nil, "", nil, err
+			return nil, "", nil, kubeServerError(host, err)
 		}
 	}
 	for _, u := range ciList(k, "users") {
@@ -138,4 +139,89 @@ func parseUserKubeconfig(raw []byte) (contexts []string, current string, warning
 func userKubeconfigRecheck(raw []byte) error {
 	_, _, _, err := parseUserKubeconfig(raw)
 	return err
+}
+
+// withDefaultHTTPSPort : « https://hôte » (ou « https://hôte/chemin ») sans port reçoit 443, comme kubectl ; une valeur déjà munie d'un port, ou qui n'est
+// pas en https, est rendue telle quelle (la forme est jugée ensuite).
+func withDefaultHTTPSPort(server string) string {
+	s := strings.TrimSpace(server)
+	const pre = "https://"
+	if len(s) <= len(pre) || !strings.EqualFold(s[:len(pre)], pre) {
+		return server
+	}
+	rest := s[len(pre):]
+	auth, tail := rest, ""
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		auth, tail = rest[:i], rest[i:]
+	}
+	hasPort := false
+	if strings.HasPrefix(auth, "[") {
+		hasPort = strings.Contains(auth, "]:")
+	} else {
+		hasPort = strings.Contains(auth, ":")
+	}
+	if auth == "" || hasPort {
+		return server
+	}
+	return s[:len(pre)] + auth + ":443" + tail
+}
+
+// kubeFormHint : forme attendue du « server: » d'un kubeconfig.
+const kubeFormHint = "forme attendue du server: https://hôte:port (port obligatoire, par exemple :6443 ou :443 ; ni identifiant, ni requête)"
+
+// kubeServerError : refus d'un « server: » de kubeconfig, avec sa raison quand elle se lit dans l'adresse elle-même : forme, IP privée (paramètre de
+// l'administrateur), IP réservée ; pour un NOM, texte sans distinction (la résolution ne doit pas servir à cartographier le réseau interne).
+func kubeServerError(server string, err error) error {
+	he := &HostError{Reason: HostRefusalCategory(err)}
+	if he.Reason == "" {
+		he.Reason = "range"
+	}
+	var orig *HostError
+	if errors.As(err, &orig) && orig.Reason == "form" {
+		he.Detail = kubeFormHint
+		if withDefaultHTTPSPort(server) != server { // https://hôte sans port : on le dit
+			he.Detail = "port manquant dans server: (https://hôte:port, par exemple :6443 ou :443)"
+		}
+		return he
+	}
+	host := strings.TrimSpace(server)
+	if i := strings.Index(host, "://"); i >= 0 {
+		host = host[i+3:]
+	}
+	if i := strings.IndexByte(host, '/'); i >= 0 {
+		host = host[:i]
+	}
+	if h, _, serr := net.SplitHostPort(host); serr == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if a, perr := netip.ParseAddr(host); perr == nil {
+		a = a.Unmap()
+		private := false
+		for _, p := range privatePrefixes {
+			private = private || p.Contains(a)
+		}
+		if private && !ipBlockedAlways(a) {
+			he.Detail = "réseau privé non autorisé par l'administrateur (users.allowPrivateNetworks)"
+		} else {
+			he.Detail = "adresse réservée (loopback, link-local, métadonnées, multicast ou plage réservée), toujours refusée"
+		}
+		return he
+	}
+	he.Detail = "le serveur doit être un nom public qui se résout en une adresse publique, ou une IP publique"
+	return he
+}
+
+// ipBlockedAlways : l'adresse est dans une plage toujours refusée (jamais admise par allowPrivateNetworks).
+func ipBlockedAlways(a netip.Addr) bool {
+	a = a.Unmap().WithZone("")
+	if !a.IsValid() || a.IsLoopback() || a.IsLinkLocalUnicast() || a.IsMulticast() || a.IsUnspecified() {
+		return true
+	}
+	for _, p := range alwaysBlockedPrefixes {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }
