@@ -1854,7 +1854,13 @@ function terminalKey(ev, clip) {
     if (ev.ctrlKey && ev.shiftKey && !ev.altKey && (k === 'C' || k === 'c')) { ev.preventDefault(); clipCopy(clip.term); return false; }
     // Ctrl+B puis Ctrl+V : ^V brut au programme (collage d'image de Claude Code, vim, nano) — préfixe armé : on laisse xterm l'envoyer
     if (S.prefix && ev.ctrlKey && !ev.shiftKey && !ev.altKey && (k === 'V' || k === 'v')) { ev.preventDefault(); return true; }
-    if ((ev.ctrlKey && !ev.altKey && (k === 'V' || k === 'v')) || (ev.shiftKey && !ev.ctrlKey && k === 'Insert')) { ev.preventDefault(); clipPaste(clip); return false; }
+    if ((ev.ctrlKey && !ev.altKey && (k === 'V' || k === 'v')) || (ev.shiftKey && !ev.ctrlKey && k === 'Insert')) {
+      // Navigateur : l'évènement natif « paste » (xterm, collage entre crochets compris) lit le presse-papiers SANS autorisation ni contexte
+      // sécurisé ; navigator.clipboard.readText exige l'invite « presse-papiers » du site (refusée ou jamais acceptée : « le collé ne marche pas »,
+      // #275). On ne retient donc pas l'évènement (ni preventDefault ni ^V envoyé : retour false). Fenêtre native : presse-papiers du Go.
+      if (isWebClient() && !clip.readOnly()) { clDbg('collage : évènement natif paste'); return false; }
+      ev.preventDefault(); clipPaste(clip); return false;
+    }
   }
   if (ev.ctrlKey && ev.key === 'Tab') { ev.preventDefault(); cycleTab(ev.shiftKey ? -1 : 1); return false; }
   if (ev.altKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && !ev.ctrlKey) { ev.preventDefault(); $('nav').focus(); S.focusNav = true; return false; }
