@@ -3,6 +3,7 @@ package desktop
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"claude-launcher-ng2/core"
@@ -376,4 +377,64 @@ func (u *userSpace) pushTeamSoon(path string) {
 			u.emit("cards", u.cardFor(path))
 		}
 	})
+}
+
+// ── réglages d'affichage par projet (couleur, organisation, masquage) ───────────────────────────────────
+
+// config : la configuration NEUTRE de l'utilisateur (userConfig) complétée des réglages d'affichage de SES projets (état rangé sur le backend, dernière
+// découverte connue) ; jamais le config.conf de l'administrateur. Clés = nom du projet, comme PROJECT_COLORS.
+func (u *userSpace) config() core.Config {
+	cfg := userConfig()
+	cfg.ProjectColors, cfg.ProjectLayouts, cfg.ProjectHideIdle = map[string]string{}, map[string]string{}, map[string]string{}
+	u.proj.mu.Lock()
+	defer u.proj.mu.Unlock()
+	for _, d := range u.proj.disc {
+		if d == nil {
+			continue
+		}
+		for _, p := range d.projects {
+			if p.Color != "" {
+				cfg.ProjectColors[p.Project] = p.Color
+			}
+			if p.Layout != "" {
+				cfg.ProjectLayouts[p.Project] = p.Layout
+			}
+			if p.HideIdle != "" {
+				cfg.ProjectHideIdle[p.Project] = p.HideIdle
+			}
+		}
+	}
+	return cfg
+}
+
+// colorOf : couleur tmux (indice 256) du projet : son réglage, sinon la couleur automatique (hash du nom) — comme l'admin.
+func (u *userSpace) colorOf(p core.UserProject) string {
+	return u.config().ProjectColor(p.Project)
+}
+
+// applyDisplay : projectApply color / layout / hideIdle (mêmes valeurs que l'admin ; « » = par défaut).
+func (u *userSpace) applyDisplay(e core.Engine, p core.UserProject, color, layout, hideIdle *string) map[string]any {
+	if color != nil && *color != "" {
+		if n, err := strconv.Atoi(*color); err != nil || n < 0 || n > 255 || strconv.Itoa(n) != *color {
+			return map[string]any{"ok": false, "field": "color", "msg": "couleur « " + *color + " » : un indice de 0 à 255 est attendu"}
+		}
+	}
+	if layout != nil && *layout != "" && !core.ValidLayout(*layout) {
+		return map[string]any{"ok": false, "field": "layout", "msg": "organisation « " + *layout + " » : top ou left attendu"}
+	}
+	if hideIdle != nil && *hideIdle != "" && *hideIdle != core.HideIdleDefault && !core.ValidHideIdle(*hideIdle) {
+		return map[string]any{"ok": false, "field": "hideIdle", "msg": "masquage « " + *hideIdle + " » : auto, none ou default attendu"}
+	}
+	if err := e.SetUserDisplay(p.Category, p.Project, color, layout, hideIdle, time.Now()); err != nil {
+		return map[string]any{"ok": false, "msg": core.ScrubMessage(err.Error())}
+	}
+	u.proj.mu.Lock()
+	delete(u.proj.disp, p.Object) // relu au prochain sondage
+	u.proj.mu.Unlock()
+	u.invalidate()
+	if t := u.term(core.UserProjectID(p.Backend, p.Category, p.Project)); t != nil {
+		t.applyNow() // règle de visibilité / couleurs rejouées sur le projet ouvert
+	}
+	u.pushState()
+	return map[string]any{"ok": true}
 }

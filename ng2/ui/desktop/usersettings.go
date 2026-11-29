@@ -129,9 +129,9 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 	if in.Backend != nil && *in.Backend != p.Backend {
 		return map[string]any{"ok": false, "field": "backend", "msg": "le backend d'un projet existant ne se change pas : crée le projet sur l'autre backend (ou déplace-le)"}, nil
 	}
-	for name, v := range map[string]*string{"color": in.Color, "layout": in.Layout, "hideIdle": in.HideIdle} {
-		if v != nil {
-			return map[string]any{"ok": false, "field": name, "msg": "réglage d'affichage par projet : pas encore disponible pour un projet sur ton backend"}, nil
+	if in.Color != nil || in.Layout != nil || in.HideIdle != nil {
+		if r := u.applyDisplay(e, p, in.Color, in.Layout, in.HideIdle); r["ok"] != true || (in.Image == nil && in.Env == nil && len(in.Changes) == 0) {
+			return r, nil
 		}
 	}
 	changes := in.Changes

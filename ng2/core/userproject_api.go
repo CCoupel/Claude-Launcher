@@ -305,7 +305,11 @@ func (e Engine) RefreshUserMeta(cat, name string, now time.Time) error {
 		out, _ := e.execOut(obj, userReadTimeout, maxGitOut, nil, append(pre, argv...)...)
 		return strings.TrimSpace(string(out))
 	}
+	defer lockMeta(obj)()
 	m := ProjectMeta{Seen: now.UTC(), Team: []string{}}
+	if cur := e.readMetaNow(cat, name); cur != nil { // les réglages d'affichage (couleur…) survivent à la relecture de l'état
+		m.Color, m.Layout, m.HideIdle = cur.Color, cur.Layout, cur.HideIdle
+	}
 	m.Branch, m.Head = run("rev-parse", "--abbrev-ref", "HEAD"), run("rev-parse", "--short", "HEAD")
 	m.Dirty = run("status", "--porcelain", "--untracked-files=normal") != "" // sortie plafonnée : un seul octet suffit à dire « modifié »
 	if badMetaStr(m.Branch, 128) {

@@ -1,8 +1,10 @@
 package desktop
 
 import (
+	"claude-launcher-ng2/core"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -275,5 +277,46 @@ func TestCarteTeamEtToggle275(t *testing.T) {
 	}
 	if r := u.do(t, "alice", "teamToggle", map[string]any{"path": p4, "pane": "%999"}); r["error"] != nil {
 		t.Errorf("teamToggle refusé comme méthode : %v", r)
+	}
+}
+
+// Jalon couleur (parité) : « Couleur… » / organisation / masquage d'un projet utilisateur sont rangés dans l'état du projet (state.json), validés comme chez
+// l'admin, vus sur la ligne, et survivent à un F5 (relecture de l'état).
+func TestCouleurDeProjet275(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	before := u.rowOf(t, "alice", p4)["color"]
+	for _, bad := range []map[string]any{{"color": "300"}, {"color": "rouge"}, {"layout": "diagonale"}, {"hideIdle": "parfois"}} {
+		bad["path"] = p4
+		if r := u.do(t, "alice", "projectApply", bad); r["ok"] == true {
+			t.Errorf("valeur invalide acceptée %v : %v", bad, r)
+		}
+	}
+	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "color": "200", "layout": "left", "hideIdle": "none"}); r["ok"] != true {
+		t.Fatalf("projectApply : %v", r)
+	}
+	want := core.Colour256Hex("200")
+	if c := u.rowOf(t, "alice", p4)["color"]; c != want || c == before {
+		t.Errorf("couleur de la ligne : %v (attendu %s, avant %v)", c, want, before)
+	}
+	b, _ := os.ReadFile(filepath.Join(u.files, "state.json"))
+	if !strings.Contains(string(b), `"color":"200"`) || !strings.Contains(string(b), `"layout":"left"`) || !strings.Contains(string(b), `"hideIdle":"none"`) {
+		t.Errorf("state.json : %s", b)
+	}
+	// F5 : l'état est relu et réécrit, les réglages d'affichage restent
+	if r := u.do(t, "alice", "refreshProject", map[string]any{"path": p4}); r["ok"] != true {
+		t.Fatalf("F5 : %v", r)
+	}
+	if b, _ := os.ReadFile(filepath.Join(u.files, "state.json")); !strings.Contains(string(b), `"color":"200"`) {
+		t.Errorf("couleur perdue après F5 : %s", b)
+	}
+	// retour au défaut
+	u.do(t, "alice", "projectApply", map[string]any{"path": p4, "color": ""})
+	if c := u.rowOf(t, "alice", p4)["color"]; c != before {
+		t.Errorf("couleur par défaut non rétablie : %v (attendu %v)", c, before)
 	}
 }

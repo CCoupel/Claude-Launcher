@@ -59,6 +59,7 @@ type userProjects struct {
 	pr     *core.Prober
 	mu     sync.Mutex
 	disc   map[string]*userDisc
+	disp   map[string]dispEntry // réglages d'affichage lus (docker / podman), par objet
 }
 
 const userDiscTTL = 10 * time.Second
@@ -174,6 +175,11 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 // probeOnce : une lecture du backend (découverte) et mise à jour de la trace.
 func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 	ps, derr := e.DiscoverUserProjects()
+	if derr == nil && !b.K8s() { // docker / podman : réglages d'affichage lus dans state.json (une lecture par projet et par 5 min, bornée)
+		for i := range ps {
+			ps[i].Color, ps[i].Layout, ps[i].HideIdle = u.displayOf(e, ps[i])
+		}
+	}
 	if derr == nil {
 		for _, p := range ps {
 			_ = u.sp.RecordTrace(core.Trace{Backend: b.Name, Kind: b.Type, Object: p.Object, Project: p.Project, Category: p.Category})
@@ -248,7 +254,7 @@ func (u *userSpace) rows() []userRow {
 			pi := u.userProjInfo(b.Name, p, u.term(id) != nil)
 			dot := core.DotIndicator(pi)
 			r := userRow{Row: Row{Kind: "project", Name: p.Project, Path: id, Depth: 1, Dot: &dot, Badges: core.BadgeIndicators(pi), GitOK: pi.GitOK, Open: pi.Open,
-				Color: core.Colour256Hex("75")}, Backend: b.Name, Stopped: !p.Running}
+				Color: core.Colour256Hex(u.colorOf(p))}, Backend: b.Name, Stopped: !p.Running}
 			r.Closing = u.closingOf(id)
 			r.Refreshing = u.isRefreshing(id)
 			r.CanForce, _, _ = core.ForceCloseable(userForceInput(pi, u.term(id), b.K8s(), ""))
@@ -1208,4 +1214,32 @@ func (u *userSpace) secretGate(backend string) map[string]any {
 		return refusal("backend", core.SecretMissingCode, m)
 	}
 	return nil
+}
+
+type dispEntry struct {
+	color, layout, hideIdle string
+	at                      time.Time
+}
+
+const userDispTTL = 5 * time.Minute
+
+// displayOf : réglages d'affichage d'un projet docker / podman (state.json), mis en cache ; une lecture échouée garde les valeurs par défaut.
+func (u *userSpace) displayOf(e core.Engine, p core.UserProject) (color, layout, hideIdle string) {
+	u.proj.mu.Lock()
+	d, ok := u.proj.disp[p.Object]
+	u.proj.mu.Unlock()
+	if ok && time.Since(d.at) < userDispTTL {
+		return d.color, d.layout, d.hideIdle
+	}
+	d = dispEntry{at: time.Now()}
+	if m, err := e.ReadStoppedState(p.Category, p.Project); err == nil && m != nil {
+		d.color, d.layout, d.hideIdle = m.Color, m.Layout, m.HideIdle
+	}
+	u.proj.mu.Lock()
+	if u.proj.disp == nil {
+		u.proj.disp = map[string]dispEntry{}
+	}
+	u.proj.disp[p.Object] = d
+	u.proj.mu.Unlock()
+	return d.color, d.layout, d.hideIdle
 }

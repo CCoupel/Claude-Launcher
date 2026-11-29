@@ -70,8 +70,8 @@ func (h userHost) changed() {
 }
 func (h userHost) proposeInit(path string)                        { go h.u.proposeInit(path) }
 func (h userHost) endOpen()                                       {}
-func (h userHost) confNow() core.Config                           { return userConfig() } // jamais la configuration de l'administrateur
-func (h userHost) conf() core.Config                              { return userConfig() }
+func (h userHost) confNow() core.Config                           { return h.u.config() } // jamais la configuration de l'administrateur
+func (h userHost) conf() core.Config                              { return h.u.config() }
 func (h userHost) confRefresh(bool)                               {}
 func (h userHost) stopped() bool                                  { return h.u.tabs.shut.Load() }
 func (h userHost) readSessions()                                  {}
@@ -228,7 +228,7 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 		return map[string]any{"ok": false, "code": "rate", "status": 429, "msg": gerr.Error()}, nil
 	}
 	uo := &userOpen{u: u, e: e, backend: bn, cat: cat, nm: name, key: key, release: rel}
-	t := &projTerm{h: userHost{u}, user: uo, path: id, key: name, name: name, color: "75", mode: core.LaunchNormal,
+	t := &projTerm{h: userHost{u}, user: uo, path: id, key: name, name: name, color: u.colorOfID(id), mode: core.LaunchNormal,
 		lines: make(chan string, 16), state: "opening", seen: map[string]bool{}, seeding: map[string]bool{},
 		carry: map[string][]byte{}, flushCh: make(chan struct{}, 1), stop: make(chan struct{})}
 	u.tabs.mu.Lock()
@@ -391,4 +391,12 @@ func (u *userSpace) closingOf(id string) string {
 	u.tabs.mu.Lock()
 	defer u.tabs.mu.Unlock()
 	return u.tabs.closing[id]
+}
+
+func (u *userSpace) colorOfID(id string) string {
+	_, _, nm, err := core.ParseUserProjectID(id)
+	if err != nil {
+		return "75"
+	}
+	return u.config().ProjectColor(nm)
 }

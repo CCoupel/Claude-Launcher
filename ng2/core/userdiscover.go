@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,6 +20,7 @@ type UserProject struct {
 	Running                                  bool
 	Image                                    string
 	Meta                                     *UserMeta // dernier état connu, lisible projet arrêté (cl.meta) ; nil si absent ou illisible
+	Color, Layout, HideIdle                  string    // réglages d'affichage du projet (voir ProjectMeta) ; vides = par défaut
 }
 
 // userProjectFrom : valide les labels d'un objet et rend le projet, ou faux (objet à ignorer).
@@ -75,6 +77,7 @@ func (e Engine) discoverK8s() ([]UserProject, error) {
 		if raw := it.Metadata.Annotations["cl.meta"]; raw != "" {
 			if m, err := ParseUserMeta([]byte(raw)); err == nil {
 				p.Meta = &m
+				p.Color, p.Layout, p.HideIdle = m.Color, m.Layout, m.HideIdle
 			}
 		}
 		ps = append(ps, p)
@@ -121,6 +124,20 @@ type ProjectMeta struct {
 	Tpl    string    `json:"tpl"`
 	Team   []string  `json:"team"`
 	Seen   time.Time `json:"seen"`
+	// réglages d'affichage du projet (comme PROJECT_COLORS / PROJECT_LAYOUTS / PROJECT_HIDE_IDLE de l'administrateur) ; vides = valeur par défaut
+	Color    string `json:"color,omitempty"`    // indice 0..255
+	Layout   string `json:"layout,omitempty"`   // top | left
+	HideIdle string `json:"hideIdle,omitempty"` // auto | none
+}
+
+// validDisplay : bornes des réglages d'affichage (vides valides).
+func (m ProjectMeta) validDisplay() bool {
+	if m.Color != "" {
+		if n, err := strconv.Atoi(m.Color); err != nil || n < 0 || n > 255 || strconv.Itoa(n) != m.Color {
+			return false
+		}
+	}
+	return (m.Layout == "" || ValidLayout(m.Layout)) && (m.HideIdle == "" || ValidHideIdle(m.HideIdle))
 }
 
 // UserMeta : ancien nom.
@@ -151,7 +168,7 @@ func ParseProjectState(raw []byte) (ProjectMeta, error) {
 	if err := dec.Decode(&m); err != nil || dec.More() {
 		return ProjectMeta{}, errors.New("état illisible")
 	}
-	bad := m.Ahead < 0 || m.Behind < 0 || m.Ahead > 1e6 || m.Behind > 1e6 || len(m.Team) > 32 ||
+	bad := !m.validDisplay() || m.Ahead < 0 || m.Behind < 0 || m.Ahead > 1e6 || m.Behind > 1e6 || len(m.Team) > 32 ||
 		badMetaStr(m.Branch, 128) || badMetaStr(m.Head, 64) || badMetaStr(m.Tpl, 64)
 	for _, t := range m.Team {
 		bad = bad || badMetaStr(t, 64)
