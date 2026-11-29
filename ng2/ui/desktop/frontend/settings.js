@@ -43,9 +43,11 @@ const stLines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(B
 // Espace d'un utilisateur (mode serveur, `space` présent et non admin, #255) : seule la rubrique Backends (backends.yaml
 // de son espace) est utilisable ; ni config.conf, env.yaml, poste, ni projet sélectionné.
 const stUserSpace = () => typeof whoSpace !== 'undefined' && !!whoSpace && whoSpace.admin === false;
+// rubriques de l'espace utilisateur : Backends, Défauts (SES images proposées et SES défauts backend/image) et le Projet sélectionné
+const stUserPageAllowed = (page, project) => page === 'backends' || page === 'defauts' || (page === 'projet' && !!project && project !== 'new');
 
 async function openSettings(project, page, focus) {
-  if (stUserSpace()) { if (page !== 'projet' || !project || project === 'new') { project = ''; page = 'backends'; } } // seules rubriques : Backends et le Projet sélectionné (options du pod / conteneur)
+  if (stUserSpace()) { if (!stUserPageAllowed(page, project)) { project = ''; page = 'backends'; } else if (page !== 'projet') project = ''; }
   ST.project = project || '';
   if (page) ST.page = page;
   ST.result = null; ST.test = null;
@@ -212,7 +214,7 @@ function stRenderRail() {
   r.textContent = '';
   const us = stUserSpace();
   for (const [g, items0] of ST_RAIL) {
-    const items = us ? items0.filter(([k]) => k === 'backends' || (k === 'projet' && ST.project && ST.project !== 'new')) : items0;
+    const items = us ? items0.filter(([k]) => stUserPageAllowed(k, ST.project)) : items0;
     if (!items.length) continue;
     r.appendChild(el('div', 'rg', us ? (g === 'GLOBAL' ? 'MON ESPACE' : g) : g));
     for (const [k, t] of items) {
