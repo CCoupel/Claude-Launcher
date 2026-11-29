@@ -19,6 +19,7 @@ func up275Docker(t *testing.T, dir string) {
 echo "$*" >> "` + dir + `/calls.log"
 S="` + st + `"
 touch "$S"
+L="$S.lock"; while ! mkdir "$L" 2>/dev/null; do sleep 0.01; done; trap 'rmdir "$L"' EXIT # état partagé par plusieurs processus : sed -i et ajouts ne se croisent pas
 case "$1" in
   create)
     name=""; labels=""; image=""

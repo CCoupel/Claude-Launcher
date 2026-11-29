@@ -393,7 +393,9 @@ func (u *ut4) launcherGit(t *testing.T) string {
 	t.Helper()
 	g := t.TempDir()
 	log := filepath.Join(g, "git.log")
-	_ = os.WriteFile(filepath.Join(g, "git"), []byte("#!/bin/sh\necho \"$*\" >> \""+log+"\"\n"), 0o755)
+	// le git de l'instance ADMIN du bac à sable (arbre du poste, « -C …/PROJETS/… ») n'est pas le sujet : seuls comptent les git qui visent un projet
+	// d'utilisateur (/space/…) ou une URL de clone — un git du launcher pour un projet d'utilisateur serait vu ici
+	_ = os.WriteFile(filepath.Join(g, "git"), []byte("#!/bin/sh\ncase \"$*\" in *\"/space/\"*|*github.com/*) echo \"$*\" >> \""+log+"\" ;; esac\n"), 0o755)
 	t.Setenv("PATH", g+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return log
 }

@@ -109,10 +109,12 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 				if u.proj.disc == nil {
 					u.proj.disc = map[string]*userDisc{}
 				}
-				if gen == u.proj.gen || u.proj.disc[b.Name] == nil { // invalidée pendant la lecture : la table garde sa valeur plus récente
+				if gen == u.proj.gen { // lecture lancée AVANT une invalidation (création, suppression, purge, déplacement) : périmée, jamais gardée
 					u.proj.disc[b.Name] = nd
 				}
-				delete(u.proj.flight, b.Name)
+				if u.proj.flight[b.Name] == fl { // jamais le vol d'une lecture plus récente
+					delete(u.proj.flight, b.Name)
+				}
 				u.proj.mu.Unlock()
 				close(fl)
 			}(b, es[b.Name], fl)
@@ -143,11 +145,29 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 	}
 	wg.Wait()
 	out := map[string]*userDisc{}
+	var stale []core.BackendConf
 	u.proj.mu.Lock()
 	for _, b := range bs {
 		out[b.Name] = u.proj.disc[b.Name]
+		if out[b.Name] == nil {
+			stale = append(stale, b)
+		}
 	}
 	u.proj.mu.Unlock()
+	for _, b := range stale { // lecture écartée (invalidée en cours de route) : relue maintenant, jamais rendue périmée ni absente
+		d := u.probeOnce(b, es[b.Name])
+		u.proj.mu.Lock()
+		if u.proj.disc == nil {
+			u.proj.disc = map[string]*userDisc{}
+		}
+		if cur := u.proj.disc[b.Name]; cur != nil {
+			d = cur
+		} else {
+			u.proj.disc[b.Name] = d
+		}
+		u.proj.mu.Unlock()
+		out[b.Name] = d
+	}
 	return out, bs
 }
 
@@ -173,6 +193,7 @@ func (u *userSpace) invalidate() {
 	u.proj.mu.Lock()
 	u.proj.gen++
 	u.proj.disc = nil
+	u.proj.flight = nil // un vol commencé avant n'est ni réutilisé ni attendu : la prochaine lecture repart d'une lecture neuve
 	u.proj.mu.Unlock()
 }
 
@@ -602,6 +623,7 @@ func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 
 // createRefusal : refus nommé d'une création.
 func (u *userSpace) createRefusal(err error) map[string]any {
+	u.invalidate() // une création en échec a pu créer puis défaire un objet : la découverte repart de zéro
 	var lim core.ErrProjectLimit
 	switch {
 	case errors.As(err, &lim):
@@ -680,6 +702,9 @@ func (u *userSpace) startCloneJob(e core.Engine, a userProjArgs, o core.CreateOp
 	go func() {
 		defer cancel()
 		err := u.sp.CreateProjectFull(ctx, e, a.Category, a.Name, o)
+		if err != nil {
+			u.invalidate()
+		}
 		switch {
 		case errors.Is(err, context.Canceled):
 			u.setJob(jid, func(j *createJob) { j.State, j.Msg = "failed", "annulée — projet défait" })
@@ -839,6 +864,7 @@ func (u *userSpace) projectPurge(a userProjArgs) (any, error) {
 			}
 		}
 	}
+	u.invalidate() // sans lecture ni commande ici : la prochaine liste repart d'une découverte neuve
 	return map[string]any{"ok": true, "msg": "trace purgée ; les fichiers éventuels restent dans " + where}, nil
 }
 
@@ -984,7 +1010,6 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 }
 
 // gate : plafonds par utilisateur (40 exec, 4 flux /files).
-var userGate = core.NewUserGate()
 
 // serveFiles : /files/<catégorie>/<projet>/… ou /files/<projet>/… d'un projet de l'utilisateur. Décision d'après la DERNIÈRE découverte connue (jamais de
 // commande vers le backend pour décider) : projet inconnu ou arrêté → 404 « projet arrêté » sans lecture ni démarrage.
@@ -1037,7 +1062,7 @@ func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
 		http.NotFound(rw, r)
 		return
 	}
-	e.ServeUserFile(rw, r, cat, name, sub, userGate)
+	e.ServeUserFile(rw, r, cat, name, sub, u.gate)
 }
 
 // projectMove : renomme / déplace un projet du MÊME backend (dossier déplacé dans le conteneur, objet recréé aux nouveaux labels).

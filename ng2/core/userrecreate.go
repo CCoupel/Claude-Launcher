@@ -40,6 +40,9 @@ func recreateBinding(name string, args []string) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "%d:%s\x00", len(name), name)
 	for _, a := range args { // longueur préfixée : « a b » et « a », « b » ne se confondent jamais
+		if strings.HasPrefix(a, "--label=cl.created=") { // horodatage de création (change à la seconde) : jamais lié au jeton, sinon une confirmation tardive échoue
+			continue
+		}
 		fmt.Fprintf(h, "%d:%s\x00", len(a), a)
 	}
 	return hex.EncodeToString(h.Sum(nil))

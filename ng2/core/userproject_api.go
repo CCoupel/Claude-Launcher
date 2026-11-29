@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -457,7 +458,7 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	}
 	release() // le nom et le quota sont réservés (l'objet existe) : le verrou ne couvre PAS la durée du clone
 	dir := UserProjectDir(cat, name)
-	preexisted := false // dossier du projet déjà dans le volume (même nom, projet orphelin) : jamais effacé par un échec de CET appel
+	preexisted := true // dossier du projet déjà dans le volume (même nom, projet orphelin) : jamais effacé par un échec de CET appel — faux SEULEMENT si la mesure répond « absent »
 	fail := func(err error) error {
 		e.discardProject(cat, name, !preexisted)
 		if ctx.Err() != nil {
@@ -469,7 +470,13 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	if err := e.startRaw(cat, name); err != nil {
 		return fail(err)
 	}
-	preexisted = e.ExecD(userReadTimeout, obj, false, nil, io.Discard, "test", "-d", dir) == nil
+	// échec fermé : « absent » = code de sortie 1 de test ; toute autre issue (délai, exec en erreur, code 2…) laisse « préexistant » — le dossier n'est jamais effacé
+	if merr := e.ExecD(userReadTimeout, obj, false, nil, io.Discard, "test", "-d", dir); merr != nil {
+		var ee *exec.ExitError
+		preexisted = !(errors.As(merr, &ee) && ee.ExitCode() == 1)
+	} else {
+		preexisted = true
+	}
 	if o.Source == "git" {
 		progress("clonage", 50)
 		args := append(append([]string{"git"}, gitHardening...), "clone", "--", o.URL, dir)

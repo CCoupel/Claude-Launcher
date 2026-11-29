@@ -255,19 +255,23 @@ func TestResolveUIDApiLenteSansBlocage255(t *testing.T) {
 	defer srv.Close()
 	defer func(old string) { GithubUsersURL = old }(GithubUsersURL)
 	GithubUsersURL = srv.URL + "/"
+	var wg sync.WaitGroup
+	defer wg.Wait() // les goroutines lisent GithubUsersURL : jamais restaurée tant qu'elles tournent (data race sous charge quand le test échoue)
 	defer close(release)
 
 	// trois requêtes concurrentes du login lent : un seul appel API
 	res := make(chan string, 3)
 	for i := 0; i < 3; i++ {
-		go func() { uid, _ := ResolveUID("slow"); res <- uid }()
+		wg.Add(1)
+		go func() { defer wg.Done(); uid, _ := ResolveUID("slow"); res <- uid }()
 	}
 	for slowHits.Load() == 0 {
 		time.Sleep(time.Millisecond)
 	}
 	// pendant ce temps, un autre login est résolu sans attendre
 	done := make(chan string, 1)
-	go func() { uid, _ := ResolveUID("fast"); done <- uid }()
+	wg.Add(1)
+	go func() { defer wg.Done(); uid, _ := ResolveUID("fast"); done <- uid }()
 	select {
 	case uid := <-done:
 		if uid != "github-6" {

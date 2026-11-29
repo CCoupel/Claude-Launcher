@@ -163,6 +163,9 @@ func (t *projTerm) setState(state, msg string) {
 	t.state, t.errMsg = state, msg
 	ro := t.readOnly
 	t.mu.Unlock()
+	if t.user != nil && (state == "error" || state == "closed") { // onglet terminé : son plafond d'exec est rendu tout de suite (jamais gardé par un onglet mort)
+		t.user.releaseGate()
+	}
 	t.emit("status", map[string]any{"state": state, "msg": msg, "readOnly": ro})
 	t.hs().changed()
 	if state == "ready" && !ro {

@@ -43,6 +43,7 @@ type userSpace struct {
 	tests      []time.Time
 	testing    atomic.Bool
 	secrets    []time.Time // backendSecretSet : même plafond par minute que backendTest
+	gate       *core.UserGate
 	jobMu      sync.Mutex
 	job        *createJob
 	proposedMu sync.Mutex
@@ -67,6 +68,7 @@ type spaceHub struct {
 	mu     sync.Mutex
 	m      map[string]*userSpace
 	emitTo func(uid, name string, data any) // évènements d'une identité (web.go)
+	gate   *core.UserGate                   // plafonds par utilisateur (40 exec, 4 flux) : ceux de CE serveur, jamais partagés entre deux serveurs (tests)
 }
 
 // get : l'instance de l'espace sp (créée à la première requête).
@@ -78,7 +80,10 @@ func (h *spaceHub) get(sp core.Space, login string) *userSpace {
 	}
 	u := h.m[sp.UID]
 	if u == nil {
-		u = &userSpace{sp: sp, login: login}
+		if h.gate == nil {
+			h.gate = core.NewUserGate()
+		}
+		u = &userSpace{sp: sp, login: login, gate: h.gate}
 		if h.emitTo != nil {
 			emitTo, uid := h.emitTo, sp.UID
 			u.emit = func(name string, data any) { emitTo(uid, name, data) }

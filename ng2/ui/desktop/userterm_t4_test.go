@@ -53,17 +53,19 @@ func ut4StartWith(t *testing.T, extra string) *ut4 {
 echo "ARGV: $*" >> "` + u.dir + `/calls.log"
 env | grep CANARY | sed 's/^/ENV: /' >> "` + u.dir + `/calls.log"
 S="` + u.state + `"; F="` + u.files + `"; touch "$S"
+lock() { while ! mkdir "$S.lock" 2>/dev/null; do sleep 0.01; done; }  # « sed -i » et « >> » concurrents (ouvertures en tâche de fond) ne perdent plus de ligne d'état
+unlock() { rmdir "$S.lock"; }
 prev=""; prev2=""
 for a in "$@"; do prev2="$prev"; prev="$a"; done
 case "$1" in
   create)
     name=""; labels=""
     for a in "$@"; do case "$a" in --name=*) name="${a#--name=}" ;; --label=*) labels="$labels,${a#--label=}" ;; esac; done
-    echo "$name|created|img|${labels#,}" >> "$S"; echo id ;;
+    lock; echo "$name|created|img|${labels#,}" >> "$S"; unlock; echo id ;;
   ps) case "$*" in *State*) cat "$S" ;; *) awk -F"|" '{print $1" "$4}' "$S" ;; esac ;;
-  start) sed -i "s/^$2|created|/$2|running|/; s/^$2|exited|/$2|running|/" "$S" ;;
-  stop) sed -i "s/^$2|running|/$2|exited|/" "$S" ;;
-  rm) n=""; for a in "$@"; do case "$a" in rm|-f|-v) ;; *) n="$a" ;; esac; done; [ -n "$n" ] && sed -i "\\#^$n|#d" "$S" ;;
+  start) lock; sed -i "s/^$2|created|/$2|running|/; s/^$2|exited|/$2|running|/" "$S"; unlock ;;
+  stop) lock; sed -i "s/^$2|running|/$2|exited|/" "$S"; unlock ;;
+  rm) n=""; for a in "$@"; do case "$a" in rm|-f|-v) ;; *) n="$a" ;; esac; done; [ -n "$n" ] && { lock; sed -i "\\#^$n|#d" "$S"; unlock; } ;;
   inspect) shift; [ "$1" = "-f" ] && { n="$3"; f="$2"; } || n="$1"; grep -q "^$n|" "$S" || exit 1
     case "$f" in *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *) echo true ;; esac ;;
   exec)

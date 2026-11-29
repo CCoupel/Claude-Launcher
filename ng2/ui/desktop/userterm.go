@@ -217,7 +217,7 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	if err != nil {
 		return refusal("", "invalid", "clé d'approbation indisponible"), nil
 	}
-	rel, gerr := userGate.AcquireExec(u.sp.UID)
+	rel, gerr := u.gate.AcquireExec(u.sp.UID)
 	if gerr != nil {
 		return map[string]any{"ok": false, "code": "rate", "status": 429, "msg": gerr.Error()}, nil
 	}
