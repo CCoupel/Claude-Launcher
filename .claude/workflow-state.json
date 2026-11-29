@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-11-27T16:05:00Z",
+  "updated_at": "2026-11-29T19:11:51Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -35,7 +35,7 @@
     "valide": "GATE 2"
   },
   "lots": {
-    "current": "LOT-3.2",
+    "current": "LOT-3.3",
     "items": {
       "LOT-1": {
         "status": "completed",
@@ -62,11 +62,12 @@
         "validation": "GATE LOT-3.1 2e passage : 7 OK (cycle 2) ; 1er passage 10 OK 1 KO refusé"
       },
       "LOT-3.2": {
-        "status": "in_progress",
+        "status": "completed",
         "issues": [
           275
         ],
-        "phase": "batch0-tests"
+        "ci_sha": "7a025ef",
+        "validation": "GATE LOT-3.2 cycle 2 : 14 OK, 1 KO consigné (Purger k8s : le StatefulSet recrée le pod supprimé), 1 N/T (carte Team, pas de projet avec team)"
       },
       "LOT-4": {
         "status": "pending",
@@ -135,7 +136,7 @@
       }
     }
   },
-  "phase": "gate-lot-3.2",
+  "phase": "lot-3.3",
   "notes": [
     "LOT-3.2: QA validée; QUALIF 7.1.0.9 OK (k8s+docker); plan de test HUMAIN commandé"
   ]
