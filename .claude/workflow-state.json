@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-11-29T19:11:51Z",
+  "updated_at": "2026-11-29T20:21:21Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -77,8 +77,11 @@
         ]
       },
       "LOT-3.3": {
-        "status": "pending",
-        "issues": []
+        "status": "in_progress",
+        "issues": [
+          281
+        ],
+        "plan": ".claude/workflow/plan-lot-3.3.md"
       }
     }
   },
@@ -136,7 +139,7 @@
       }
     }
   },
-  "phase": "lot-3.3",
+  "phase": "batch1",
   "notes": [
     "LOT-3.2: QA validée; QUALIF 7.1.0.9 OK (k8s+docker); plan de test HUMAIN commandé"
   ]
