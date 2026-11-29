@@ -204,7 +204,9 @@ func (t *projTerm) prepareUser() error {
 		t.hs().removeTab(t.path, t)
 		return nil
 	}
-	t.hs().readCtr() // le conteneur vient d'être (re)démarré par l'ouverture : la découverte en cache (« arrêté ») est périmée
+	running := true // le conteneur vient d'être (re)démarré par l'ouverture : la découverte en cache (« arrêté ») est périmée — corrigée tout de suite, relue en fond
+	uo.u.invalidateSoft(t.path, &running)
+	t.hs().changed()
 	t.mu.Lock()
 	t.e, t.ctr, t.readOnly = op.E, op.Name, op.ReadOnly
 	if op.ReadOnly {
