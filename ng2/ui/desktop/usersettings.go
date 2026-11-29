@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"claude-launcher-ng2/core"
 )
@@ -44,9 +43,11 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 			images = append([]string{p.Image}, images...)
 		}
 	}
-	cfg := core.Config{Palette: strings.Fields("17 52 22 53 58 23 54 238 18 59")} // palette par défaut ; jamais la configuration de l'administrateur
+	cfg := u.config() // palette par défaut + réglages ENREGISTRÉS du projet (état sur le backend, derniers connus si la relecture échoue) ; jamais la configuration de l'administrateur
+	_, explicitColor := cfg.ProjectColors[p.Project]
+	_, explicitLayout := cfg.ProjectLayouts[p.Project]
 	s := core.ProjectSettings{Assigned: true, Backend: p.Backend, Backends: names, Image: p.Image, Images: images,
-		Color: cfg.ProjectColor(p.Project), ColorAuto: true, Palette: cfg.Palette, Layout: cfg.LayoutOf(p.Project), LayoutAuto: true, Layouts: core.LayoutChoices(),
+		Color: cfg.ProjectColor(p.Project), ColorAuto: !explicitColor, Palette: cfg.Palette, Layout: cfg.LayoutOf(p.Project), LayoutAuto: !explicitLayout, Layouts: core.LayoutChoices(),
 		HideIdle: cfg.HideIdleModeOf(p.Project), Problems: []core.ConfigProblem{}, Merged: []core.MergedLine{},
 		EnvPath: core.UserProjectDir(p.Category, p.Project) + "/env.yaml", TemplatePath: core.UserProjectDir(p.Category, p.Project) + "/env-template.yaml"}
 	out := map[string]any{}

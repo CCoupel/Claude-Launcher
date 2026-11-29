@@ -181,6 +181,12 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 			ps[i].Color, ps[i].Layout, ps[i].HideIdle = u.displayOf(e, ps[i])
 		}
 	}
+	if derr == nil && b.K8s() { // k8s : l'annotation est dans la découverte, donc toujours fraîche
+		for _, p := range ps {
+			c, l, h := p.Color, p.Layout, p.HideIdle
+			u.rememberDisplay(p.Project, &c, &l, &h)
+		}
+	}
 	if derr == nil {
 		for _, p := range ps {
 			_ = u.sp.RecordTrace(core.Trace{Backend: b.Name, Kind: b.Type, Object: p.Object, Project: p.Project, Category: p.Category})
@@ -1238,8 +1244,9 @@ func (u *userSpace) displayOf(e core.Engine, p core.UserProject) (color, layout,
 	d = dispEntry{at: time.Now()}
 	if m, err := e.ReadStoppedState(p.Category, p.Project); err == nil && m != nil {
 		d.color, d.layout, d.hideIdle = m.Color, m.Layout, m.HideIdle
+		u.rememberDisplay(p.Project, &d.color, &d.layout, &d.hideIdle) // lecture réussie : les derniers réglages connus (config()) la suivent, vides compris
 	} else if err != nil {
-		d.at = time.Now().Add(-(userDispTTL - 30*time.Second)) // lecture ratée : réessayée dans 30 s (la couleur ne « saute » pas 5 min)
+		d.at = time.Now().Add(-(userDispTTL - time.Minute)) // lecture ratée : réessayée dans 1 min (la couleur ne « saute » pas 5 min)
 	}
 	u.proj.mu.Lock()
 	if u.proj.disp == nil {

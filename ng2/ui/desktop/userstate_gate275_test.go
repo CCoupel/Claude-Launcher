@@ -555,3 +555,36 @@ func TestCouleurOngletOuvertAChaud275(t *testing.T) {
 		t.Errorf("couleur par défaut non rétablie : %s (attendu %s)", c, before)
 	}
 }
+
+// projectSettings relit les réglages ENREGISTRÉS (color, layout, hideIdle) : juste après projectApply, après invalidation de la découverte (F5) et
+// quand la relecture de l'état échoue (derniers réglages connus) ; aucun appel côté utilisateur ne repart d'une Config vide.
+func TestProjectSettingsRelitLesReglages275(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	get := func() map[string]any { return u.do(t, "alice", "projectSettings", map[string]any{"path": p4}) }
+	if r := get(); r["layoutAuto"] != true || r["colorAuto"] != true {
+		t.Fatalf("avant réglage : %v", r)
+	}
+	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "color": "22", "layout": "left", "hideIdle": "none"}); r["ok"] != true {
+		t.Fatalf("projectApply : %v", r)
+	}
+	check := func(when string) {
+		r := get()
+		if r["color"] != "22" || r["layout"] != "left" || r["hideIdle"] != "none" || r["colorAuto"] == true || r["layoutAuto"] == true {
+			t.Errorf("%s : projectSettings = color %v layout %v hideIdle %v (colorAuto %v)", when, r["color"], r["layout"], r["hideIdle"], r["colorAuto"])
+		}
+	}
+	check("juste après")
+	u.do(t, "alice", "rescan", map[string]any{}) // découverte invalidée, relue
+	check("après rescan")
+	u.do(t, "alice", "refreshProject", map[string]any{"path": p4}) // F5
+	check("après F5")
+	_ = os.WriteFile(u.state+".readfail", nil, 0o644) // relecture de l'état impossible : derniers réglages connus
+	u.do(t, "alice", "rescan", map[string]any{})
+	check("relecture en échec")
+	_ = os.Remove(u.state + ".readfail")
+}
