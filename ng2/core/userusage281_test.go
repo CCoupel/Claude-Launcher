@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -40,16 +41,16 @@ func TestRelevéConsommationConteneur281(t *testing.T) {
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("curl absent")
 	}
-	var calls int
-	code := 200
+	var calls, code atomic.Int32
+	code.Store(200)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
+		calls.Add(1)
 		if r.Header.Get("Authorization") != "Bearer CANARYCLAUDETOKEN" {
 			w.WriteHeader(401)
 			return
 		}
-		if code != 200 {
-			w.WriteHeader(code)
+		if c := int(code.Load()); c != 200 {
+			w.WriteHeader(c)
 			return
 		}
 		_, _ = w.Write([]byte(`{"limits":[{"kind":"session","percent":12,"severity":"ok"}]}`))
@@ -61,15 +62,15 @@ func TestRelevéConsommationConteneur281(t *testing.T) {
 	}
 	runUsageScript(t, userUsageFetchScript, d, srv.URL)
 	cache := filepath.Join(d, "claude-launcher-cache")
-	if b, err := os.ReadFile(filepath.Join(cache, "usage.json")); err != nil || !strings.Contains(string(b), `"limits"`) || calls != 1 {
-		t.Fatalf("usage.json : %q %v (appels %d)", b, err, calls)
+	if b, err := os.ReadFile(filepath.Join(cache, "usage.json")); err != nil || !strings.Contains(string(b), `"limits"`) || calls.Load() != 1 {
+		t.Fatalf("usage.json : %q %v (appels %d)", b, err, calls.Load())
 	}
 	if h, _ := filepath.Glob(filepath.Join(cache, ".usage.*")); len(h) != 0 {
 		t.Errorf("fichiers temporaires laissés : %v", h)
 	}
 	runUsageScript(t, userUsageFetchScript, d, srv.URL) // frais : aucun appel
-	if calls != 1 {
-		t.Errorf("appel malgré un relevé récent (%d)", calls)
+	if calls.Load() != 1 {
+		t.Errorf("appel malgré un relevé récent (%d)", calls.Load())
 	}
 	out := runUsageScript(t, userUsageReadScript, d)
 	if strings.Contains(out, "CANARYCLAUDETOKEN") || !strings.HasPrefix(out, "C1\n") {
@@ -78,14 +79,14 @@ func TestRelevéConsommationConteneur281(t *testing.T) {
 	// 429 : usage.json périmé, recul
 	old := time.Now().Add(-time.Hour)
 	_ = os.Chtimes(filepath.Join(cache, "usage.json"), old, old)
-	code = 429
+	code.Store(429)
 	runUsageScript(t, userUsageFetchScript, d, srv.URL)
 	if b, _ := os.ReadFile(filepath.Join(cache, "usage.json.err")); !strings.Contains(string(b), "trop d") {
 		t.Errorf(".err : %q", b)
 	}
-	n := calls
+	n := calls.Load()
 	runUsageScript(t, userUsageFetchScript, d, srv.URL)
-	if calls != n {
+	if calls.Load() != n {
 		t.Error("nouvel appel pendant le recul")
 	}
 	if st, _ := os.Stat(filepath.Join(cache, "usage.json.wait")); st == nil {
