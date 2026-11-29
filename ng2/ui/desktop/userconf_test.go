@@ -282,7 +282,15 @@ func TestConf275BasesEtCategories(t *testing.T) {
 	refc := u.admin(t, "projectCategories", map[string]any{"base": adminBase})
 	pc := u.do(t, "alice", "projectCategories", map[string]any{"base": base})
 	sameShape(t, "projectCategories", refc, pc)
-	if fmt.Sprint(pc["categories"]) != "[cat1 cat2]" {
+	var paths []string // forme de l'admin : objets core.Category {path, projects}
+	for _, c := range pc["categories"].([]any) {
+		m := c.(map[string]any)
+		paths = append(paths, fmt.Sprint(m["path"]))
+		if m["projects"] != float64(1) {
+			t.Errorf("catégorie %v : %v projet(s), 1 attendu", m["path"], m["projects"])
+		}
+	}
+	if fmt.Sprint(paths) != "[cat1 cat2]" {
 		t.Errorf("catégories : %v (union découverte, triée : [cat1 cat2])", pc["categories"])
 	}
 	mark := len(strings.Split(u.calls(), "\n"))

@@ -78,10 +78,10 @@ func TestArbreConformeAdmin275(t *testing.T) {
 		t.Errorf("projectBases : %v", pb)
 	}
 	cats := call("projectCategories", map[string]any{"base": userRootPath})
-	if !reflect.DeepEqual(cats["categories"], []any{"alpha", "beta"}) {
+	if !reflect.DeepEqual(cats["categories"], []any{map[string]any{"path": "alpha", "projects": float64(2)}, map[string]any{"path": "beta", "projects": float64(1)}}) {
 		t.Errorf("projectCategories : %v", cats)
 	}
-	if c := call("projectCategories", map[string]any{"base": userRootPath, "backend": "d2"}); !reflect.DeepEqual(c["categories"], []any{"alpha"}) {
+	if c := call("projectCategories", map[string]any{"base": userRootPath, "backend": "d2"}); !reflect.DeepEqual(c["categories"], []any{map[string]any{"path": "alpha", "projects": float64(1)}}) {
 		t.Errorf("catégories de d2 : %v", c)
 	}
 	if r := call("categoryCreate", map[string]any{"base": userRootPath, "category": "alpha"}); r["ok"] != true || r["existed"] != true || r["path"] != "alpha" {

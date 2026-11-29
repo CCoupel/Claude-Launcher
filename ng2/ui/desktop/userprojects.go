@@ -430,7 +430,7 @@ func (u *userSpace) newInfo(path string) map[string]any {
 		keys[b.Name] = false // pas de clé SSH de clonage pour un utilisateur (jeton GitHub : LOT-3.3)
 	}
 	out := map[string]any{"roots": []string{userRootPath}, "bases": []BaseInfo{{Path: userRootPath}}, "default": userRootPath,
-		"auth": map[string]any{"token": false, "sshKey": keys}, "template": latestTemplate(), "maxProjects": core.UserMaxProjects(), "count": u.projectCount()}
+		"auth": map[string]any{"token": false, "sshKey": keys}, "template": core.OrQ(core.ReadTrim(core.TplVersionPath())), "maxProjects": core.UserMaxProjects(), "count": u.projectCount()}
 	images, idx := u.imageList()
 	_, _, defBe := u.sp.ImageChoices()
 	be := ""
@@ -474,30 +474,36 @@ func (u *userSpace) projectBases() map[string]any {
 	return map[string]any{"bases": []BaseInfo{{Path: userRootPath}}, "default": userRootPath}
 }
 
-// categories : union des catégories des projets découverts (cache) et tracés, tous backends (ou le seul backend donné), triée.
-func (u *userSpace) categories(backend string) []string {
+// categories : union des catégories des projets découverts (cache) et tracés, tous backends (ou le seul backend donné), triée ; chacune avec son nombre
+// de projets (forme core.Category de l'admin : {path, projects}).
+func (u *userSpace) categories(backend string) []core.Category {
 	disc, _ := u.discover(false)
-	set := map[string]bool{}
+	count := map[string]int{}
+	seen := map[string]bool{}
 	for bn, d := range disc {
 		if backend != "" && bn != backend || d == nil || d.err != nil {
 			continue
 		}
 		for _, p := range d.projects {
-			set[p.Category] = true
+			id := core.UserProjectID(bn, p.Category, p.Project)
+			seen[id] = true
+			count[p.Category]++
 		}
 	}
 	if traces, err := u.sp.LoadTraces(); err == nil {
 		for _, t := range traces {
-			if backend == "" || t.Backend == backend {
-				set[t.Category] = true
+			id := core.UserProjectID(t.Backend, t.Category, t.Project)
+			if (backend == "" || t.Backend == backend) && !seen[id] {
+				seen[id] = true
+				count[t.Category]++
 			}
 		}
 	}
-	out := make([]string, 0, len(set))
-	for c := range set {
-		out = append(out, c)
+	out := make([]core.Category, 0, len(count))
+	for c, n := range count {
+		out = append(out, core.Category{Path: c, Projects: n})
 	}
-	sort.Strings(out)
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
 }
 
@@ -520,7 +526,7 @@ func (u *userSpace) categoryCreate(a userProjArgs) (any, error) {
 	}
 	existed := false
 	for _, c := range u.categories("") {
-		existed = existed || c == a.Category
+		existed = existed || c.Path == a.Category
 	}
 	return map[string]any{"ok": true, "path": a.Category, "existed": existed}, nil
 }
