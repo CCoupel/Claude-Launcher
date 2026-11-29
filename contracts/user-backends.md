@@ -292,22 +292,25 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   du premier projet), puis sert à tous les projets de ce backend.
 - Le backend `k8s` de l'admin garde sa déclaration actuelle (`volumes:`), sans changement.
 
-### Connexion claude.ai et consommation, par backend **[NEW]** (#281, LOT-3.3, maquette M2 A)
+### Connexion claude.ai et consommation, par backend **[NEW]** (#281, LOT-3.3) — données seulement, présentation inchangée
 
+- **Présentation : celle de l'admin, telle quelle.** Le côté utilisateur réutilise les mêmes composants de consommation et de
+  connexion (`#usage`, `#login`), à la même place, sans nouvelle maquette. La présentation, l'organisation du navigateur, de
+  l'en-tête et de l'arbre ne changent pas (règle « UI identique en multiuser »). Seules les **données** branchées changent :
+  ce sont celles du backend du **projet sélectionné**.
 - **Connexion** : un backend est « connecté » quand `/space/.claude/.credentials.json` existe et n'est pas vide. Le test
   `test -s` est fait par exec dans un conteneur **en marche** du backend : la présence seulement, le contenu n'est jamais lu
-  ni transmis au launcher. Backend non connecté : la ligne de connexion (composant `#login` de l'admin) affiche « connexion
-  claude.ai à faire pour le backend `<nom>` : ouvre un de ses projets et tape `/login` (une seule fois pour ce backend) ».
+  ni transmis au launcher. Un backend non connecté alimente le champ `login` existant, comme une connexion absente chez l'admin.
 - **Consommation** : relevée **dans** un conteneur en marche du backend, par un script fixe du launcher. Le script appelle
   l'endpoint de consommation avec les identifiants de ce conteneur, puis écrit `/space/.claude/claude-launcher-cache/usage.json`
   et `usage.json.err`, au même format que l'admin, avec le même recul après un `429`.
   - Au plus un relevé par backend toutes les 5 min, protégé par un verrou dans le cache du backend.
   - Le launcher relit ces fichiers par exec, sortie bornée à 64 Kio. Il ne démarre **jamais** un projet pour lire.
-- **Affichage (M2 A)** : composant `#usage` de l'admin, titré `consommation · <backend>`, pour le backend du **projet
-  sélectionné**.
-  - Aucun projet en marche sur ce backend : « aucun projet en marche sur ce backend — dernière lecture HH:MM », avec les
-    derniers taux connus, gardés en mémoire.
-  - Admin : inchangé, une seule consommation.
+- **État d'interface** : mêmes champs que l'admin (`usage`, `usageMsg`, `stale`, `login`, `loginBad`), calculés pour le
+  backend du projet sélectionné.
+  - Aucun projet en marche sur ce backend : derniers taux connus (en mémoire) avec `stale`, comme un cache périmé chez l'admin.
+    Sans aucune lecture : `usageMsg` existant.
+  - Admin : inchangé.
 
 ## 5. Source de vérité et cycle de vie d'un projet
 
@@ -645,6 +648,9 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 - Audit : `user.github.mode {mode}`, `user.vault.set {kind: github, login}`, `user.vault.delete {kind: github}`,
   `auth.token.ignored {reason}`. Jamais de valeur ni d'empreinte complète.
 - Hors périmètre (#281) : clone d'un dépôt privé avec ce jeton (issue de suivi).
+- **Présentation** : les bandeaux de ce paragraphe (expiration, jeton absent, `gh` absent, tmux trop ancien, échec de
+  `setup-git`) passent par le composant d'alertes existant de l'admin ; la boîte GitHub reprend la page Launcher de l'admin
+  (maquette M1 A). L'organisation du navigateur n'est pas modifiée.
 
 ## 9. Routage par utilisateur (P1) — formes livrées en LOT-2
 
@@ -688,7 +694,7 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 | `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
 | `githubPatSet` | user | **[NEW #281]** `{token}` → vérifié (`GET /user`), écrit dans le coffre ; réponse `{ok, login, expires, warning?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) |
 | `githubPatDelete` | user | **[NEW #281]** supprime le PAT du coffre ; `{ok}` |
-| `usage` (état d'interface) | user | **[NEW #281]** consommation et connexion du backend du projet sélectionné : `{backend, usage: [...], usageMsg, login, readAt}` (§4), même forme que l'admin |
+| `usage` (état d'interface) | user | **[NEW #281]** consommation et connexion du backend du projet sélectionné, dans les champs existants de l'admin (`usage`, `usageMsg`, `stale`, `login`, `loginBad`, §4) ; aucun champ ni composant nouveau |
 | `projectPurge` | user | efface la trace d'un projet introuvable (§5) ; jamais de suppression sur le backend |
 | `userList` | admin (R1, `auth.md` §4) | `{users: [{login, backends, state}]}` : login, nombre de backends, état ; jamais d'identifiant numérique |
 

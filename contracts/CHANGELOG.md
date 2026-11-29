@@ -4,8 +4,8 @@
 
 ## [20261129] — v7.1.0 LOT-3.3 (#281) : jeton GitHub PAT/OAuth, connexion claude.ai et consommation par backend
 
-- **[NEW]** `user-backends.md` §11 : méthodes `githubTokenStatus`, `githubPatSet`, `githubPatDelete` ; état `usage` par backend
-  (backend du projet sélectionné, maquette M2 A).
+- **[NEW]** `user-backends.md` §11 : méthodes `githubTokenStatus`, `githubPatSet`, `githubPatDelete` ; consommation et connexion
+  du backend du projet sélectionné, servies dans les champs existants de l'admin (présentation inchangée, aucune maquette).
 - **[CHANGED]** `user-backends.md` §8 réécrit :
   - PAT vérifié par `GET /user`, accepté avec un avertissement s'il appartient à un autre compte (P2) ;
   - jeton OAuth en mémoire seulement, expiration 8 h ;
@@ -15,7 +15,7 @@
     nommé si `gh` est absent ;
   - milestones des projets d'utilisateur en REST.
 - **[CHANGED]** `user-backends.md` §2 : PAT rangé dans `vault/_github/token`. §4 : connexion claude.ai (présence de
-  `.credentials.json`) et consommation relevées par backend. §12.7 : périmètre du test canari étendu.
+  `.credentials.json`) et consommation relevées par backend, sur le composant de l'admin sans changement. §12.7 : périmètre du test canari étendu.
 - **[NEW]** `auth.md` §2 : `X-Forwarded-Access-Token`, lu seulement si mode proxy + boucle locale +
   `CL_AUTH_PASS_ACCESS_TOKEN=1` + rôle user + une seule valeur valide ; ignoré sinon (audit `auth.token.ignored`).
 - **[NEW]** `helm-values.md` : `auth.passAccessToken` (défaut `false`) → `--pass-access-token` sur les deux instances
