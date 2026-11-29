@@ -61,6 +61,13 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
 - Chart `auth.passAccessToken` (#281) : `--pass-access-token` sur les deux oauth2-proxy, défaut `false`, `true` en QUALIF (à valider
   avec le vrai oauth2-proxy). L'en-tête `X-Forwarded-Access-Token` n'est lu qu'en mode proxy, depuis le sidecar, drapeau activé,
   pour le rôle `user`
+- Correctifs de review et de sécurité (#281) : retrait du seul helper `gh` posé par le launcher, sur marqueur `gh-helper-set`
+  (jamais les `gh auth login` de l'utilisateur) ; cache des milestones lié à l'empreinte du jeton ; sémaphore dédié aux
+  utilisateurs (`userMsSem`) ; relevé de consommation sous `AcquireExec` ; jeton de connexion expiré non injecté ; `meta.json`
+  lu sans suivre de lien symbolique ; `ScrubMessage` étendu après `_`
+- Course à l'ouverture d'un projet d'utilisateur (#281, c642de8) : l'état « en marche » est corrigé aussitôt dans le cache de
+  découverte (la carte ne repasse plus « arrêtée » après une réouverture), relecture en fond
+- Page Launcher de l'utilisateur (#281) : ouverte, limitée à la boîte GitHub ; les autres rubriques restent fermées
 - Bandeaux « github-… » (#281) : `gh` absent de l'image, tmux trop ancien (< 3.2), jeton de la connexion absent, échéance,
   échec de `setup-git` : orange, non cliquables, non masquables
 

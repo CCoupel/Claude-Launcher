@@ -30,6 +30,14 @@ réel `cl`, `cl-hidden` et le serveur `claude-desk-ng2` sont ignorés), ou si un
 `git rev-parse --git-path index.lock`, valable en worktree). Les lectures git du launcher ne prennent plus de verrou (`GIT_OPTIONAL_LOCKS=0`) et n'exécutent plus
 `git describe --dirty` : le suffixe `-dirty` vient de `git status --porcelain`.
 
+Tests de la v7.1.0 LOT-3.3 (#281) : canari du jeton OAuth (absent de l'arbre `users/`, de l'audit, des journaux, de `argv`,
+des URL factices et des réponses HTTP ; présent seulement dans le stdin de l'exec) ; capture de `X-Forwarded-Access-Token`
+(6 cas : drapeau off, hors proxy, deux valeurs, admin, `admin@local`, utilisateur) ; PAT contre un GitHub factice (200, 401,
+expiration, coffre `0600`, lien refusé) ; `setup-git` (idempotence, marqueur, retrait ciblé, `gh` absent, `.gitconfig` sans
+canari) ; milestones REST factices ; connexion et consommation (exec factice). Rendu du chart `auth.passAccessToken` à
+`true` et à `false`. Les tests partagent des compteurs de faux serveur et des cadences lues en atomique : la course entre un
+test et la boucle d'un test précédent est corrigée (`go test -race` vert).
+
 Bornes de charge de `scripts/ci.sh` (pour un pod de CI à mémoire limitée) : `CI_GOMAXPROCS` (défaut 6, `GOMAXPROCS` du
 script), `GOMEMLIMIT` (défaut 2GiB) et `CI_TEST_P` (défaut 3, entier ≥ 1, parallélisme des tests ; valeur invalide = échec immédiat).
 

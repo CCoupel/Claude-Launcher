@@ -279,3 +279,34 @@ Ajouts factuels de LOT-2 ; la refonte du modèle (sans agent, P15, schéma M3) e
 - **Refus de forme** : les messages de forme d'adresse (schéma, port…) sont distincts de « adresse non autorisée », réservé
   à une plage interdite ou à un DNS en échec. L'audit `backend.refused` porte la raison (`form`, `range`, `dns`).
 - **Dettes** : coffre en clair (#279) ; sondage des backends d'utilisateur (LOT-3.2 / LOT-4, non fait en LOT-3.1).
+
+## 8. Ajouts v7.1.0 — LOT-3.3 (jeton GitHub, milestones, connexion, #281)
+
+Contrat : `contracts/user-backends.md` §8, §4 (connexion et consommation), `contracts/auth.md` §2, `contracts/helm-values.md`.
+
+- **Deux sources de jeton GitHub par utilisateur** : le **PAT** collé (recommandé, rangé dans son coffre, vérifié auprès de GitHub
+  avant enregistrement) ou le **jeton de la connexion** (mode `oauth`). Ce dernier est gardé **en mémoire seulement**, expire
+  8 h après sa première réception et n'est jamais écrit sur disque. Un PAT reste conseillé pour les sessions longues.
+- **Mode `oauth` = GitHub App à installer** : l'application doit être installée sur les dépôts de l'utilisateur, avec les
+  permissions dépôts et organisation en lecture. Sans cela, le jeton existe mais `gh` et les milestones n'ont accès à rien.
+- **Chart `auth.passAccessToken`** (défaut `false`, `true` en QUALIF) : `--pass-access-token` sur les deux oauth2-proxy. Le
+  launcher n'accepte l'en-tête `X-Forwarded-Access-Token` qu'en mode proxy, depuis le sidecar, drapeau activé, pour le rôle
+  `user` ; un en-tête forgé par le client est ignoré. Valeur `true` à valider avec le vrai sidecar oauth2-proxy.
+- **Injection dans la session** : `GH_TOKEN` et `GITHUB_PERSONAL_ACCESS_TOKEN` posés par stdin dans la session tmux du projet.
+  Le jeton est visible dans le conteneur de l'utilisateur, jamais côté launcher ni dans l'API du backend.
+- **`gh auth setup-git`** : rejoué à chaque ouverture (idempotent). Le helper lit `GH_TOKEN` ; la valeur n'est jamais écrite
+  dans `.gitconfig`. Seul le helper posé par le launcher est retiré à la suppression du jeton, grâce à un **marqueur** dans le
+  stockage (`gh-helper-set`, posé seulement si `setup-git` a réussi) : les `gh auth login` de l'utilisateur ne sont pas touchés.
+- **Risques d'image** : `gh` absent → bandeau orange « `gh` absent de l'image », ouverture poursuivie, `.gitconfig` inchangé,
+  git https demandera un mot de passe. tmux < 3.2 → le jeton n'est pas transmis (bandeau nommé). `debian:12` par défaut :
+  `gh` à vérifier en QUALIF.
+- **Milestones** : API REST GitHub (4 appels), sémaphore propre aux utilisateurs (`userMsSem`), cache par projet **lié à
+  l'empreinte du jeton** : un changement de jeton ne sert pas l'ancien résultat.
+- **Connexion et consommation par backend** : connexion testée par présence seulement (contenu de `.credentials.json` jamais
+  lu) ; consommation relevée dans un conteneur **déjà en marche**, sous `AcquireExec`, au plus une fois par 5 min et par backend.
+- **Page « Launcher » de l'utilisateur** : ouverte, mais limitée à la boîte GitHub ; les autres rubriques de la plateforme
+  restent fermées. L'organisation du navigateur n'est pas modifiée.
+- **Correction de course à l'ouverture** (c642de8) : l'état « en marche » est corrigé aussitôt dans le cache de découverte,
+  la relecture se fait en fond ; la carte ne repasse plus « arrêtée » après une réouverture.
+- **Dettes** : PAT en clair dans le coffre (#279) ; clone d'un dépôt privé avec le jeton hors périmètre (issue de suivi) ;
+  `auth.passAccessToken` à valider en QUALIF avec le vrai sidecar.
