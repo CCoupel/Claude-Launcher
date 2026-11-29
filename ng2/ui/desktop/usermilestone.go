@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"claude-launcher-ng2/core"
@@ -20,10 +21,22 @@ type userMsEntry struct {
 	loading bool
 }
 
-var (
-	userMsErrTTL = 30 * time.Second // une erreur n'est pas rejouée avant
-	userMsGetter = core.ReadUserMilestones
-)
+var userMsErrTTL = 30 * time.Second // une erreur n'est pas rejouée avant
+
+// msGetterFn : lecteur REST des milestones ; remplaçable par les tests (accès atomique : lu par des goroutines de fond).
+type msGetterFn func(ctx context.Context, token, owner, repo string) (core.MsState, error)
+
+var userMsGetterV atomic.Pointer[msGetterFn]
+
+func init() { swapMsGetter(core.ReadUserMilestones) }
+
+// swapMsGetter : installe f et rend l'ancien.
+func swapMsGetter(f msGetterFn) msGetterFn {
+	if old := userMsGetterV.Swap(&f); old != nil {
+		return *old
+	}
+	return nil
+}
 
 type userMsCache struct {
 	mu sync.Mutex
@@ -70,7 +83,7 @@ func (u *userSpace) milestonesFor(id, origin, verLocal string) (*MsCard, []Span,
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 			defer cancel()
-			st, rerr := userMsGetter(ctx, token, owner, repo)
+			st, rerr := (*userMsGetterV.Load())(ctx, token, owner, repo)
 			c.mu.Lock()
 			e.st, e.err, e.at, e.loading = st, rerr, time.Now(), false
 			c.mu.Unlock()

@@ -54,14 +54,13 @@ func ms281Setup(t *testing.T, mode string, withPAT, withOAuth bool, res func() (
 	}
 	var mu sync.Mutex
 	var calls []ms281Call
-	old := userMsGetter
-	userMsGetter = func(ctx context.Context, token, owner, repo string) (core.MsState, error) {
+	old := swapMsGetter(func(ctx context.Context, token, owner, repo string) (core.MsState, error) {
 		mu.Lock()
 		calls = append(calls, ms281Call{token, owner, repo})
 		mu.Unlock()
 		return res()
-	}
-	t.Cleanup(func() { userMsGetter = old })
+	})
+	t.Cleanup(func() { swapMsGetter(old) })
 	return u, &calls, &mu
 }
 
