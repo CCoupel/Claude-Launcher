@@ -658,6 +658,8 @@ async function refreshProject(path) {
   }
 }
 
+// Corps de la carte Milestone quand la lecture échoue (« milestones : jeton GitHub absent », 401, 404…) : message nommé, texte seul.
+function milestoneMsgBody(msg) { const b = el('div', 'cb'); b.appendChild(el('div', 't-orange', '⚑ ' + String(msg))); return b; }
 let teamClick = { key: null, at: 0 };
 function renderCards() {
   const c = S.cards, box = $('cards');
@@ -768,7 +770,7 @@ function renderCards() {
       mb.appendChild(d);
     }
     card('Milestone', m.readAgo ? 'lu ' + m.readAgo : '', mb);
-  }
+  } else if (c.milestoneMsg) card('Milestone', '', milestoneMsgBody(c.milestoneMsg)); // espace utilisateur (#281) : pourquoi la lecture des milestones échoue (texte du serveur, jamais de HTML)
   // Team
   const tb = el('div', 'cb');
   if ((!c.team || !c.team.length) && pend.has('team')) tb.appendChild(el('div', 'dim', 'lecture de la team…'));

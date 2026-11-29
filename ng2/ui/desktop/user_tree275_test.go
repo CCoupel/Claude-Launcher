@@ -135,3 +135,16 @@ func TestClientParitéEnTêteAdminUtilisateur281(t *testing.T) {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}
 }
+
+// #281 (J3) : carte Milestone d'un projet d'utilisateur — milestoneMsg affiché quand la lecture des milestones échoue.
+func TestClientMilestoneMsgUtilisateur281(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "milestone_msg.js"), filepath.Join(wd, "frontend", "app.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}
