@@ -49,8 +49,9 @@ type userSpace struct {
 	proposedMu sync.Mutex
 	proposed   map[string]bool
 	attnOnce   sync.Once
-	msCache    userMsCache   // milestones par projet (REST GitHub, #281)
-	ghOAuth    core.MemToken // jeton de la connexion (X-Forwarded-Access-Token) : mémoire seulement, effacé à la libération de l'instance (#281)
+	usageCache userUsageCache // connexion et consommation par backend (#281)
+	msCache    userMsCache    // milestones par projet (REST GitHub, #281)
+	ghOAuth    core.MemToken  // jeton de la connexion (X-Forwarded-Access-Token) : mémoire seulement, effacé à la libération de l'instance (#281)
 	doneOnce   sync.Once
 	done       chan struct{}               // fermé quand l'instance est libérée (arrête le relevé « teamleader en attente »)
 	attn       map[string]core.Attention   // attentes en cours, par projet (mu : tabs.mu)
@@ -395,8 +396,10 @@ func (u *userSpace) info() map[string]any {
 // snapshot : état d'interface d'un utilisateur — pas de projets (LOT-3.2), aucune donnée de la racine.
 func (u *userSpace) snapshot() userSnapshot {
 	rows := u.rows() // d'abord : la lecture peut être lente ; onglets et message sont pris APRÈS, donc toujours à jour (#275)
-	return userSnapshot{Snapshot: Snapshot{Version: core.NgName + " " + core.Version(), Tpl: "—", Alerts: []Alert{}, Usage: []UsageRow{}, Rows: []Row{},
+	snap := userSnapshot{Snapshot: Snapshot{Version: core.NgName + " " + core.Version(), Tpl: "—", Alerts: []Alert{}, Usage: []UsageRow{}, Rows: []Row{},
 		Tabs: u.tabInfos(), Msg: u.tabMsg(), NewJob: u.jobSnap(), Roots: []string{}, OS: goos, Server: serverInfo(), WebUI: WebUIState{State: "on", Server: true, Enabled: true}}, Rows: rows}
+	u.fillUserUsage(&snap.Snapshot)
+	return snap
 }
 
 func (u *userSpace) prefs() map[string]any {

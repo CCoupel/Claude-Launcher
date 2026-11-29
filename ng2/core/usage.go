@@ -222,24 +222,31 @@ func ReadUsage() Usage {
 	u.ReadAt = st.ModTime()
 	SyncUsageLevels(time.Now()) // niveaux du panneau milestone (#237) : stat seul si à jour
 	b, _ := os.ReadFile(path)
+	u.Limits = ParseUsageLimits(b)
+	return u
+}
+
+// ParseUsageLimits : limites d'un usage.json (format de l'endpoint), triées comme l'affichage de l'admin ; vide si illisible.
+func ParseUsageLimits(b []byte) []Limit {
 	var doc struct {
 		Limits []Limit `json:"limits"`
 	}
+	var out []Limit
 	if json.Unmarshal(b, &doc) == nil {
 		for _, l := range doc.Limits {
 			if l.Kind != "" {
-				u.Limits = append(u.Limits, l)
+				out = append(out, l)
 			}
 		}
 	}
-	sort.SliceStable(u.Limits, func(i, j int) bool {
-		a, b := u.Limits[i], u.Limits[j]
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
 		if a.rank() != b.rank() {
 			return a.rank() < b.rank()
 		}
 		return a.Label() < b.Label()
 	})
-	return u
+	return out
 }
 
 // credentialsPath : identifiants de claude, dans SA config (CLAUDE_CONFIG_DIR

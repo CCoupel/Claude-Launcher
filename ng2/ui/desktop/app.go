@@ -1015,7 +1015,12 @@ func (a *App) Snapshot() Snapshot {
 }
 
 func (a *App) usageRows(s *Snapshot) {
-	u := a.usage
+	fillUsageRows(s, a.usage, a.conf().UsageRefreshSec)
+}
+
+// fillUsageRows : consommation et alerte de connexion d'un Usage dans l'état d'interface — le MÊME calcul pour l'admin (cache du hub) et pour un
+// utilisateur (cache de SON backend, #281) : présentation identique.
+func fillUsageRows(s *Snapshot, u core.Usage, refreshSec int) {
 	switch {
 	case u.Expired:
 		s.Login, s.LoginBad = "✗ connexion claude.ai expirée · cliquer pour /login", true
@@ -1035,7 +1040,7 @@ func (a *App) usageRows(s *Snapshot) {
 		}
 		return
 	}
-	if u.Err != "" || time.Since(u.ReadAt) > time.Duration(a.conf().UsageRefreshSec)*5*time.Second {
+	if u.Err != "" || time.Since(u.ReadAt) > time.Duration(refreshSec)*5*time.Second {
 		s.Stale = "⚠ données de " + u.ReadAt.Format("15:04")
 		if u.Err != "" {
 			s.Stale += " — " + u.Err
