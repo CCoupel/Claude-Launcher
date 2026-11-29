@@ -75,6 +75,19 @@
 
 ---
 
+### Scenario 6 — Conformite UI : l'utilisateur voit les memes ecrans et les memes formes que l'admin
+
+**Validation** : AUTO — **Issues** : #275
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | `cd ng2 && go test ./ui/desktop -run TestConf275` (tmux requis) | PASS : arbre admin-shaped (UNE racine, categories = union, projets `<backend>/<cat>/<nom>`, backend en attribut, aucun niveau backend) ; `newInfo`/`projectBases`/`projectCategories`/`categoryCreate` de forme admin (mêmes cles, base virtuelle unique, categories virtuelles) ; socles `images:`/`defaults:` de l'utilisateur (liste blanche, 21e refusee, image hors liste refusee a create) ; create brut + remote, template (marqueur, `initProposal`), git (job, annulation, un clone par utilisateur, URL validee, dans le conteneur sous 2000:2000, aucun git du launcher) ; carte complete bornee ; env.yaml lu/ecrit par exec, approbation invalidee ; conformite « mêmes cles admin/utilisateur » | | |
+| 2 | `cd ng2 && go test -tags s275conf ./core -run TestConfD275` (API proposee en en-tete) | PASS : syntaxe des images, liste blanche d'env.yaml (ferme m7), `images:` ≤ 20 et `defaults:` valides dans le backends.yaml de l'utilisateur | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
 ## Base du plan de test HUMAIN du GATE LOT-3
 
 `ccoupel` (utilisateur) sur les backends de test de QUALIF (parametre LAN actif `users.allowPrivateNetworks: true`), scenarios HUMAIN provisoires :
