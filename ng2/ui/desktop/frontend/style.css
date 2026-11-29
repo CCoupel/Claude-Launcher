@@ -585,4 +585,3 @@ body.cardsfolded #hsplit { display: none; }
 .stopbanner .sp { flex: 1; }
 .pjopt td { white-space: normal; vertical-align: top; }
 .pjopt td .hint { margin: 2px 0 0; }
-.row.project .bepill { margin-left: 6px; padding: 0 6px; font-size: 10.5px; border: 1px solid var(--line2); border-radius: 9px; color: var(--muted); white-space: nowrap; }

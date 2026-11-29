@@ -149,7 +149,7 @@ var userMethods = map[string]bool{
 	"configModel": true, "configApply": true, "backendStates": true,
 	"backendSecretSet": true, "backendSecretGet": true, "backendSecretDelete": true, "backendTest": true,
 	"userBackendAdd": true, "userBackendRemove": true,
-	"select": true, "cardsFor": true, "refresh": true, "refreshProject": true, "projectPurge": true, "open": true, "close": true, "forceClose": true, "closeConfirm": true, "forceCloseConfirm": true, "envTrustAnswer": true, "termInput": true, "termResize": true, "termFocus": true, "termZoom": true, "resizePane": true, "launchInput": true, "termSync": true, "projectMove": true, "projectDelete": true, "newInfo": true, "projectBases": true, "projectCategories": true, "categoryCreate": true, "create": true, "createCancel": true, "initProposalAnswer": true,
+	"select": true, "cardsFor": true, "refresh": true, "refreshProject": true, "projectPurge": true, "open": true, "close": true, "detach": true, "forceClose": true, "closeConfirm": true, "forceCloseConfirm": true, "envTrustAnswer": true, "termInput": true, "termResize": true, "termFocus": true, "termZoom": true, "resizePane": true, "launchInput": true, "termSync": true, "projectMove": true, "projectDelete": true, "newInfo": true, "projectBases": true, "projectCategories": true, "categoryCreate": true, "create": true, "createCancel": true, "initProposalAnswer": true,
 	"projectSettings": true, "projectApply": true,
 }
 
@@ -180,6 +180,9 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 			return forbidden, nil
 		}
 	}
+	if method == "clipboardRead" || method == "clipboardWrite" { // comme l'admin en navigateur : jamais le presse-papiers du serveur, le navigateur prend le relais (#155)
+		return clipboardUnavailable(), nil
+	}
 	if !userMethods[method] {
 		return nil, fmt.Errorf("%s : %s", method, msgNoSpaceMethod)
 	}
@@ -188,7 +191,7 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return u.secretCall(c, method, raw)
 	case "backendTest":
 		return u.backendTest(c, raw)
-	case "select", "cardsFor", "refresh", "refreshProject", "projectPurge", "open", "close", "forceClose", "closeConfirm", "forceCloseConfirm", "envTrustAnswer", "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync", "projectMove", "projectDelete", "newInfo", "projectBases", "projectCategories", "categoryCreate", "create", "createCancel", "initProposalAnswer", "projectSettings", "projectApply":
+	case "select", "cardsFor", "refresh", "refreshProject", "projectPurge", "open", "close", "detach", "forceClose", "closeConfirm", "forceCloseConfirm", "envTrustAnswer", "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync", "projectMove", "projectDelete", "newInfo", "projectBases", "projectCategories", "categoryCreate", "create", "createCancel", "initProposalAnswer", "projectSettings", "projectApply":
 		return u.projectCall(c, method, raw)
 	case "userBackendAdd":
 		return u.backendAdd(c, raw)

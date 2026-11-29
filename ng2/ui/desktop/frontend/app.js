@@ -419,7 +419,7 @@ function quitText() {
 const SLOTS = ['local', 'remote', 'tpl', 'ctr', 'ms', 'pr', 'resume'];
 
 // level : niveau dans l'arbre (racine 0, catégorie et projet selon leur profondeur).
-// Arbre d'un utilisateur (#275) : jamais de niveau « backend » — le backend est un ATTRIBUT du projet (pastille), comme dans l'admin où
+// Arbre d'un utilisateur (#275) : jamais de niveau « backend » — le backend est un ATTRIBUT du projet (aucune pastille), comme dans l’admin où
 // il se règle par projet. Les lignes `root` ne sont pas rendues et les niveaux sont recalés pour que les catégories soient au niveau 0.
 function treeShift(rows, user) { if (!user) return 0; let m = Infinity; for (const r of rows) if (r.kind !== 'root') m = Math.min(m, r.depth + 1); return m === Infinity ? 0 : m; }
 function treeRowsOf(rows, user) { return user ? rows.filter((r) => r.kind !== 'root') : rows; }
@@ -571,7 +571,6 @@ function renderTree() {
       const name = el('span', 'name', r.name);
       name.title = r.path;
       d.append(dot, name);
-      if (r.backend && whoSpace && whoSpace.admin === false) { const bp = el('span', 'bepill', r.backend); bp.title = 'backend ' + r.backend; d.appendChild(bp); } // backend = attribut du projet
       // M2 A (#275) : projet arrêté grisé et daté, projet disparu en erreur, backend injoignable ⊘ (raison en infobulle)
       const st = projState(r);
       if (st.kind) {

@@ -66,3 +66,29 @@ func TestEcransAdminInchanges275(t *testing.T) {
 		}
 	}
 }
+
+// #275 (GATE LOT-3.2) : aucune pastille de backend sur les projets de l'utilisateur — l'écran est celui de l'admin.
+func TestAucunePastilleBackendSurLesProjets275(t *testing.T) {
+	for _, f := range []string{"app.js", "style.css"} {
+		b, err := os.ReadFile(filepath.Join("frontend", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "bepill") {
+			t.Errorf("%s : pastille de backend (bepill) sur un projet — jamais demandée", f)
+		}
+	}
+}
+
+// #275 (GATE LOT-3.2) : copier-coller d'un terminal de projet d'utilisateur — app.js RÉEL exécuté par node, serveur « unavailable » ou en erreur.
+func TestClientCopierCollerUtilisateur275(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "clipboard_user.js"), filepath.Join(wd, "frontend", "app.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}
