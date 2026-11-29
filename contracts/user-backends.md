@@ -584,6 +584,8 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   dans l'interface.
 - Le PAT n'est **jamais renvoyé** au navigateur. État exposé : `{set, sha256 (8+4 caractères), login, expires}`.
   `githubPatDelete` supprime le fichier.
+- Métadonnées du PAT (`login`, `expires`) dans `vault/_github/meta.json`. Elles sont lues avec `Lstat` : un lien symbolique ou
+  des droits plus larges que `0600` → fichier ignoré (état sans login ni expiration), jamais suivi.
 - La révélation (œil) est **refusée** dans l'espace d'un utilisateur, car l'accès est toujours web distant (`DECISIONS.md`
   config_ui H7).
 
@@ -591,7 +593,9 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 - Gardé **en mémoire** dans l'instance de l'espace (§9), en une seule valeur : la plus récente reçue. Il est effacé à la
   libération de l'instance (10 min sans client).
 - `since` = heure de la première réception de cette valeur ; `expires` = `since + 8 h` (jetons d'utilisateur de GitHub App, sans
-  renouvellement). Bandeau orange 30 min avant `expires`, rouge après.
+  renouvellement). Bandeau 30 min avant `expires`, puis bandeau « expiré » après.
+- **Jeton de la connexion vieux de 8 h ou plus** (`expires` dépassé) : il n'est **pas injecté** à l'ouverture. Le projet
+  s'ouvre comme sans jeton (P1), avec le bandeau « jeton de la connexion expiré (8 h) : reconnecte-toi ou utilise un PAT ».
 - **Jamais écrit** : ni disque, ni `config.json`, ni `settings.json`, ni coffre, ni `audit.jsonl`, ni journal, ni message
   d'erreur. Jamais transmis au navigateur. Jamais dans `argv` ni dans l'URL d'un `kubectl` ou d'un `docker`, ni dans le
   manifeste (`env:`) ou le `docker create -e`.
@@ -625,10 +629,11 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   de `gh` à jour si l'image change et ne crée pas de doublon. Les autres entrées du `.gitconfig` ne sont pas touchées.
 - **Jeton changé** : rien à réécrire, puisque le helper lit l'environnement. Les nouvelles valeurs arrivent par
   `set-environment` (ci-dessus).
-- **Jeton supprimé ou absent** : à l'ouverture suivante, le launcher retire **seulement** les entrées
-  `credential.https://github.com.helper` et `credential.https://gist.github.com.helper` dont la valeur est vide ou contient
-  `gh auth git-credential` (`git config --global --unset-all … '<regex>'`). Git revient alors au comportement sans helper
-  GitHub.
+- **Jeton supprimé ou absent** : à l'ouverture suivante, le launcher retire **seulement** les valeurs
+  `!…gh auth git-credential` (le helper posé par `setup-git`) de `credential.https://github.com.helper` et
+  `credential.https://gist.github.com.helper` (`git config --global --unset-all … '<regex>'`). **[CHANGED, audit security m2]**
+  La valeur vide n'est **pas** retirée. Les helpers de l'utilisateur (`store`, `cache`…) et le reste du `.gitconfig`
+  (`user.name`…) restent intacts.
 - **`gh` absent de l'image** (`command -v gh` échoue) : pas d'échec silencieux, le projet s'ouvre quand même.
   - `GH_TOKEN` est injecté quand même.
   - Aucun `.gitconfig` n'est modifié.
@@ -648,8 +653,13 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 - Audit : `user.github.mode {mode}`, `user.vault.set {kind: github, login}`, `user.vault.delete {kind: github}`,
   `auth.token.ignored {reason}`. Jamais de valeur ni d'empreinte complète.
 - Hors périmètre (#281) : clone d'un dépôt privé avec ce jeton (issue de suivi).
-- **Présentation** : les bandeaux de ce paragraphe (expiration, jeton absent, `gh` absent, tmux trop ancien, échec de
-  `setup-git`) passent par le composant d'alertes existant de l'admin ; la boîte GitHub reprend la page Launcher de l'admin
+- **Présentation** : les bandeaux de ce paragraphe passent par le composant d'alertes existant de l'admin (`alerts` du
+  snapshot de l'utilisateur), en **orange**, **non cliquables** et non masquables.
+  - Un bandeau par type : `github-gh` (`gh` absent), `github-tmux` (tmux trop ancien), `github-oauth` (jeton de la connexion
+    absent), `github-expire` (échéance ou expiration), `github-setup` (échec de `setup-git`), `github-vault` (coffre non
+    conforme), `github-misc` (autre).
+  - Les notes de la dernière ouverture remplacent les précédentes.
+  - La boîte GitHub reprend la page Launcher de l'admin
   (maquette M1 A). L'organisation du navigateur n'est pas modifiée.
 
 ## 9. Routage par utilisateur (P1) — formes livrées en LOT-2
@@ -713,7 +723,8 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 5. Coffre : `0700`/`0600`, jamais journalisé ni rendu (test) ; chiffrement = dette.
 6. Aucune donnée d'un utilisateur visible par un autre (SSE, terminaux, `/files`, état) — test d'isolement critique.
 7. Jeton OAuth : jamais écrit sur disque ni dans un journal. Test canari : recherche dans `audit.jsonl`, les journaux, `users/`,
-   tout `settings.json`, le `.gitconfig` du conteneur, l'`argv` et l'URL des `kubectl`/`docker` factices, et les réponses au
+   tout `settings.json`, le `.gitconfig` du conteneur (qui ne garde que le helper `gh` ; les helpers de l'utilisateur sont
+   intacts après un retrait), l'`argv` et l'URL des `kubectl`/`docker` factices, et les réponses au
    navigateur. Il n'est présent que dans le stdin de l'exec. En-tête ignoré dans chacun des cas de `auth.md` §2 (test).
 8. `/files` d'un projet arrêté → `404` sans démarrage ; F5 → démarrage sans session claude ; aucun arrêt automatique ;
    le sondage ne relance jamais un projet arrêté (P20 tranché).
