@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -17,5 +18,16 @@ func TestClientArbreUtilisateurSansNiveauBackend275(t *testing.T) {
 	out, err := exec.Command(node, filepath.Join(wd, "testdata", "user_tree.js"), filepath.Join(wd, "frontend", "app.js")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}
+
+// #275 : aucun substitut — l'utilisateur passe par le dialogue partagé `newProject`, jamais par un dialogue réduit.
+func TestAucunDialogueSubstitutUtilisateur275(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("frontend", "app.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "function newUserProject") {
+		t.Error("newUserProject : substitut du dialogue « Nouveau projet » (réutiliser newProject)")
 	}
 }

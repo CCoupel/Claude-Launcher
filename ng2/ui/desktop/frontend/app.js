@@ -2463,69 +2463,8 @@ function sourceArgs(src, url, remote) {
 
 // création d'un projet : base, catégorie, nom, source (brut, template, dépôt Git), exécution
 // `pre` : dossier de l'arbre (base ou catégorie) à pré-sélectionner, '' sinon.
-// Utilisateur (mode serveur) : un projet naît sur UN de SES backends (backend, catégorie, nom), jamais sur un dossier du serveur (#275).
-function newUserProject() {
-  const bs = (whoSpace && whoSpace.backends) || [];
-  if (!bs.length) { flash('⚠ Ajoute d\'abord un backend (Réglages › Backends)'); if (typeof openSettings === 'function') openSettings('', 'backends'); return; }
-  openModal((b) => {
-    b.append(el('h2', '', 'Nouveau projet'));
-    const f = el('div', 'form');
-    const errs = {};
-    const field = (key, label, ctl) => { f.append(el('label', '', label), ctl); const w = el('div', 'fe err'); f.append(el('span', ''), w); errs[key] = w; };
-    const be = el('select'); for (const x of bs) { const o = el('option', '', x.name + (x.type ? ' (' + x.type + ')' : '')); o.value = x.name; be.appendChild(o); }
-    field('backend', 'Backend', be);
-    const cat = el('input'); cat.placeholder = 'catégorie (a-b ; a/b : imbriquée)'; cat.spellcheck = false;
-    field('category', 'Catégorie', cat);
-    const name = el('input'); name.placeholder = 'nom du projet'; name.spellcheck = false;
-    field('name', 'Nom', name);
-    const final = el('div', 'ro'); f.append(el('label', '', 'Emplacement'), final);
-    const upd = () => { final.textContent = (be.value || '?') + ' / ' + (cat.value.trim() || '<catégorie>') + ' / ' + (name.value.trim() || '<nom>'); };
-    for (const n of [be, cat, name]) n.addEventListener('input', upd); upd();
-    b.appendChild(f);
-    const err = el('div', 'err'); b.appendChild(err);
-    const why = el('div', 'dim'); b.appendChild(why);
-    const btns = el('div', 'btns');
-    const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = closeModal;
-    const ok = el('button', 'btn pri', 'Créer');
-    // jamais de bouton grisé muet : la raison est écrite à côté
-    // backend k8s sans kubeconfig enregistré : la création échouerait sans explication ; on le dit et on renvoie vers Réglages › Backends
-    const kcBox = el('div', 'stwarn hidden'); kcBox.append(el('span', '', '⚠ Ce backend k8s n\'a pas de kubeconfig enregistré : le projet ne pourrait pas y être créé. '));
-    const kcBtn = el('button', 'btn sm', 'Ouvrir Réglages › Backends'); kcBtn.onclick = () => { closeModal(); if (typeof openSettings === 'function') openSettings('', 'backends'); }; kcBox.appendChild(kcBtn);
-    f.append(el('span', ''), kcBox);
-    const kcState = {}; // backend -> true (kubeconfig présent) | false | undefined (inconnu)
-    const kcCheck = async () => {
-      const x = bs.find((y) => y.name === be.value);
-      if (!x || x.type !== 'k8s') { kcBox.classList.add('hidden'); gate(); return; }
-      if (kcState[x.name] === undefined) { try { const r = await call('backendSecretGet', { backend: x.name }); kcState[x.name] = !!(r && r.hasKubeconfig); } catch (e) { kcState[x.name] = undefined; } }
-      kcBox.classList.toggle('hidden', kcState[x.name] !== false); gate();
-    };
-    be.addEventListener('change', kcCheck);
-    const gate = () => {
-      const bx = bs.find((y) => y.name === be.value);
-      const r = bx && bx.type === 'k8s' && kcState[bx.name] === false ? 'ce backend k8s n\'a pas de kubeconfig : dépose-le dans Réglages › Backends' : !cat.value.trim() ? 'saisis une catégorie' : !name.value.trim() ? 'saisis un nom' : '';
-      ok.disabled = !!r; why.textContent = r;
-    };
-    for (const n of [cat, name]) n.addEventListener('input', () => { for (const k of Object.keys(errs)) errs[k].textContent = ''; err.textContent = ''; gate(); });
-    gate(); kcCheck();
-    const showFail = (r) => { const m = (r && r.msg) || 'création refusée'; const t = errs[r && r.field]; if (t) t.textContent = m; else err.textContent = m; };
-    ok.onclick = async () => {
-      for (const k of Object.keys(errs)) errs[k].textContent = ''; err.textContent = '';
-      const args = { backend: be.value, category: cat.value.trim(), name: name.value.trim() }; // création sur le backend ; le clonage dans le conteneur viendra ensuite
-      ok.disabled = true;
-      let r; try { r = await transport.call('create', args); } catch (e) { r = { ok: false, msg: e.message }; }
-      if (r && r.ok === false) { showFail(r); gate(); return; }
-      closeModal();
-      if (r && r.job) { flash('Clonage en cours…'); return; }
-      if (r && r.path) { S.selectAfter = r.path; if (rowOf(r.path)) { S.selectAfter = ''; select(r.path); } } // le projet créé est sélectionné dès que sa ligne arrive dans l'arbre
-      if (r && r.tab) showView(r.tab, true);
-    };
-    btns.append(cancel, ok); b.appendChild(btns);
-    cat.focus();
-  });
-}
-
 async function newProject(pre) {
-  if (whoSpace && whoSpace.admin === false) return newUserProject();
+  const user = !!(whoSpace && whoSpace.admin === false); // espace utilisateur : MÊME dialogue, la base est la racine virtuelle ; le backend se choisit dans « Exécution »
   const info = await call('newInfo', {});
   const bases = (info.bases || (info.roots || []).map((r) => ({ path: r }))).filter((x) => x && !x.missing).map((x) => x.path);
   const sp = splitPreselect(bases, pre);
@@ -2548,11 +2487,13 @@ async function newProject(pre) {
     const tplBox = el('div', 'urlbox dim'); tplBox.textContent = 'Template adopté : ' + (info.template || 'version inconnue') + ' — dossier et git init (remote si fourni), /init-project proposé à la première ouverture.';
     b.append(urlBox, tplBox);
     b.append(el('div', 'cap', '2 · Emplacement'));
-    const field = (label, ctl) => { f.append(el('label', '', label), ctl); const w = el('div', 'fe err'); f.append(el('span', ''), w); return w; };
+    const field = (label, ctl) => { f.append(el('label', '', label), ctl); const w = el('div', 'fe err'); f.append(w); return w; }; // `.fe` occupe la colonne 2 (masqué vide) : pas de cellule vide qui décale la grille
     const base = el('select');
     for (const x of bases) { const o = el('option', '', x); o.value = x; base.appendChild(o); }
     base.value = sp.base || info.default || bases[0] || '';
+    const nBefore = f.children.length;
     const baseErr = field('Base', base);
+    if (user) for (const n of [...f.children].slice(nBefore)) n.classList.add('hidden'); // racine virtuelle unique : rien à choisir
     const cat = el('select');
     const catNew = el('input'); catNew.placeholder = 'nouvelle catégorie (a/b : imbriquée)'; catNew.classList.add('hidden');
     const catWrap = el('div', 'catwrap'); catWrap.append(cat, catNew);
@@ -2562,16 +2503,17 @@ async function newProject(pre) {
     const final = el('div', 'ro');
     f.append(el('label', '', 'Chemin'), final);
     const curCat = () => (cat.value === NEWCAT ? catNew.value.trim() : cat.value);
-    const upd = () => { final.textContent = base.value ? joinNewPath(base.value, curCat(), name.value.trim() || '<nom>') : '—'; };
+    let exRef = null; // zone « Exécution » (créée plus bas) : le backend choisi fait partie du chemin d'un utilisateur
+    const upd = () => { final.textContent = user ? ((exRef ? exRef().backend : info.backend) || '?') + ' / ' + (curCat() || '<catégorie>') + ' / ' + (name.value.trim() || '<nom>') : (base.value ? joinNewPath(base.value, curCat(), name.value.trim() || '<nom>') : '—'); };
     let want = sp.category; // catégorie à sélectionner au prochain rechargement (pré-sélection)
     const loadCats = makeCatLoader((bs) => transport.call('projectCategories', { base: bs }), (bs, cats) => {
       if (bs !== base.value) return;
       cat.textContent = '';
-      const o0 = el('option', '', '(directement sous la base)'); o0.value = ''; cat.appendChild(o0);
+      if (!user) { const o0 = el('option', '', '(directement sous la base)'); o0.value = ''; cat.appendChild(o0); } // un projet d'utilisateur a toujours une catégorie
       const known = cats.map((c) => c.path);
       for (const c of cats) { const o = el('option', '', c.path + ' (' + c.projects + ')'); o.value = c.path; cat.appendChild(o); }
       const o1 = el('option', '', '＋ nouvelle catégorie…'); o1.value = NEWCAT; cat.appendChild(o1);
-      cat.value = want && known.includes(want) ? want : ''; want = '';
+      cat.value = want && known.includes(want) ? want : (user ? (known[0] || NEWCAT) : ''); want = '';
       catNew.classList.toggle('hidden', cat.value !== NEWCAT); upd();
     });
     if (base.value) loadCats(base.value);
@@ -2582,7 +2524,7 @@ async function newProject(pre) {
     const remote = el('input'); remote.placeholder = 'URL du remote, ex. git@github.com:moi/projet.git (facultatif : sans URL, pas de remote)';
     const remoteL = el('label', '', 'Remote git');
     f.append(remoteL, remote);
-    const ex = execFields(info, f);
+    const ex = execFields(info, f); exRef = ex; f.addEventListener('change', upd);
     let nameTouched = false;
     const updAuth = () => { const a = authLine(info.auth, url.value, ex().backend || ''); auth.textContent = a.text; auth.className = 'authline ' + (a.ok ? 'ok' : 'warn'); };
     const setSrc = (v) => {
@@ -2625,6 +2567,7 @@ async function newProject(pre) {
         if (r && r.ok === false) { showFail(r); return; }
         if (r && r.job) { watchJob(r.job); return; }
         closeModal();
+        if (r && r.path && !r.tab) { S.selectAfter = r.path; if (rowOf(r.path)) { S.selectAfter = ''; select(r.path); } } // projet d'un utilisateur : sélectionné dès que sa ligne arrive
         if (r && r.tab) showView(r.tab, true);
       } catch (e) { showFail({ msg: e.message }); }
     };
@@ -2672,14 +2615,15 @@ async function newProject(pre) {
 // execFields : choix de l'exécution (hôte, ou socle sur un backend conteneur)
 function execFields(info, f) {
   if (info.exec == null) return () => ({});
+  const user = !!(whoSpace && whoSpace.admin === false); // un projet d'utilisateur s'exécute toujours dans un conteneur de SON backend (pas d'hôte)
   const sock = el('select');
-  const h = el('option', '', 'hôte (sans conteneur)'); h.value = ''; sock.appendChild(h);
+  if (!user) { const h = el('option', '', 'hôte (sans conteneur)'); h.value = ''; sock.appendChild(h); }
   (info.images || []).forEach((im, i) => { const o = el('option', '', '⬡ ' + info.labels[i]); o.value = im; sock.appendChild(o); });
-  sock.selectedIndex = info.exec;
+  sock.selectedIndex = user ? Math.max(0, info.exec - 1) : info.exec;
   const be = el('select');
   for (const n of info.backends || []) { const o = el('option', '', n); o.value = n; be.appendChild(o); }
   be.value = info.backend;
-  const sync = () => { be.disabled = !sock.value; };
+  const sync = () => { be.disabled = user ? false : !sock.value; };
   sock.onchange = sync; sync();
   f.append(el('label', '', 'Exécution'), sock, el('label', '', 'Backend'), be);
   return () => ({ image: sock.value, backend: be.value });
