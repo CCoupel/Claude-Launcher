@@ -648,39 +648,6 @@ async function refreshProject(path) {
   }
 }
 
-// Carte d'un projet d'utilisateur (M2 A) : arrêté = dernier état connu daté (lu sans démarrer), en marche = état du moment.
-// Champs : { path, name, backend, found, stopped, image, stateAt, git{branch,dirty,ahead,behind,head}, tpl, team } (jamais de fichier).
-function renderUserCard(c, box) {
-  const t = el('div', 'cardstitle'); t.append(el('span', '', '◈ ÉTAT · ' + c.name + (c.stopped ? ' · arrêté' : '')));
-  box.appendChild(t);
-  const rb = refreshBand(c.path); if (rb) box.appendChild(rb);
-  const k = (title, body, sub) => { const d = el('div', 'card'); const h = el('div', 'ch'); h.append(el('span', '', title)); if (sub) h.append(el('span', 'dim', ' · ' + sub)); d.append(h, body); box.appendChild(d); };
-  const pb = el('div', 'cb');
-  if (c.found === false) { pb.appendChild(el('div', 't-red', '✗ introuvable sur ' + (c.backend || 'le backend') + ' — Purger efface la trace seulement')); k('Projet', pb); return; }
-  if (c.stopped) {
-    const sb = el('div', 'stopbanner');
-    sb.append(el('span', 't-orange', '○ arrêté'), el('span', 'dim', c.stateAt ? ' · état du ' + fmtDate(c.stateAt) + ' (' + fmtAge(c.stateAt) + ')' : ' · état inconnu'), el('span', 'sp'));
-    const f5 = el('button', 'btn sm pri', 'F5 · démarrer et rafraîchir'); f5.title = 'démarre le projet (quelques secondes) puis relit son état ; il reste en marche';
-    f5.onclick = (e) => { e.stopPropagation(); refreshProject(c.path); };
-    sb.appendChild(f5); pb.appendChild(sb);
-  }
-  const kv = el('div', 'kv'), g = c.git || null;
-  kv.append(el('span', '', 'backend'), el('span', '', c.backend || ''));
-  if (c.image) kv.append(el('span', '', 'image'), el('span', '', c.image));
-  if (g) {
-    kv.append(el('span', '', 'branche'), el('span', '', g.branch || '—'),
-      el('span', '', 'état'), el('span', g.dirty ? 't-yellow' : 't-green', g.dirty ? '✎ ' + (typeof g.dirty === 'number' ? g.dirty + ' fichier(s) modifié(s)' : 'modifié') : 'propre'),
-      el('span', '', 'remote'), el('span', '', '↑' + (g.ahead || 0) + ' ↓' + (g.behind || 0)));
-    if (g.head) kv.append(el('span', '', 'dernier'), el('span', '', String(g.head)));
-  } else kv.append(el('span', '', 'git'), el('span', 'dim', 'pas d\'état connu : F5 pour le lire'));
-  if (c.tpl) kv.append(el('span', '', 'template'), el('span', '', String(c.tpl)));
-  if (c.team) kv.append(el('span', '', 'team'), el('span', '', String(c.team)));
-  pb.appendChild(kv);
-  k('Projet', pb);
-  const fb = el('div', 'cb'); fb.appendChild(el('div', 'dim', c.stopped ? 'projet arrêté — F5 pour le démarrer' : 'aucun fichier présenté ici'));
-  k('Fichiers', fb, c.stopped ? 'projet arrêté' : '');
-}
-
 let teamClick = { key: null, at: 0 };
 function renderCards() {
   const c = S.cards, box = $('cards');
@@ -693,7 +660,11 @@ function renderCards() {
     const bl = refreshBand(c.path); if (bl) box.insertBefore(bl, t.nextSibling);
     return;
   }
-  if (c.found !== undefined) return renderUserCard(c, box); // projet d'un utilisateur : carte lue sur son backend (#275)
+  if (c.found === false) { // projet d'un utilisateur disparu de son backend : la trace seule reste (Purger)
+    const t0 = el('div', 'cardstitle'); t0.append(el('span', '', '◈ ÉTAT · ' + c.name)); box.appendChild(t0);
+    box.appendChild(el('div', 't-red', '✗ introuvable sur ' + (c.backend || 'le backend') + ' — Purger efface la trace seulement'));
+    return;
+  }
   const pend = new Set(c.pending || []);
   const hidden = prefs.get('cardsHidden', false);
   const t = el('div', 'cardstitle');
@@ -701,7 +672,7 @@ function renderCards() {
   fold.title = hidden ? 'afficher les cartes' : 'masquer les cartes';
   t.onclick = (e) => { if (e.target.closest('.cfglink')) return; e.stopPropagation(); setCardsHidden(!hidden); };
   t.append(fold, el('span', '', '◈ ÉTAT · ' + c.name + (c.stopped ? ' · arrêté' : '')));
-  const ce = el('span', 'cfglink', '⚙ env.yaml'); ce.title = 'environnement du projet (.claude-launcher/env.yaml)'; ce.onclick = (e) => { e.stopPropagation(); configEditor(c.path, 'project-env'); };
+  const ce = el('span', 'cfglink', '⚙ env.yaml'); ce.title = 'environnement du projet (.claude-launcher/env.yaml)'; ce.onclick = (e) => { e.stopPropagation(); if (whoSpace && whoSpace.admin === false) openSettings(c.path, 'projet', 'pjf-env'); else configEditor(c.path, 'project-env'); };
   if (c.updated) t.append(el('span', c.staleUpd ? 't-yellow' : '', '· mis à jour ' + c.updated));
   t.append(el('span', 'sp'), ce);
   box.appendChild(t);
@@ -739,7 +710,7 @@ function renderCards() {
   const lg = el('div', 'legend');
   for (const i of c.legend || []) lg.append(el('span', 'i ' + tone(i.tone), i.icon), el('span', 't', i.text));
   pb.appendChild(lg);
-  if (!c.loaded) pb.appendChild(el('div', 'dim', pend.has('état') ? 'lecture du projet…' : 'préparation en cours…'));
+  if (!c.loaded) pb.appendChild(el('div', 'dim', c.stopped ? 'état non connu — F5 pour démarrer le projet et le lire' : (pend.has('état') ? 'lecture du projet…' : 'préparation en cours…')));
   else if (!c.isRepo) pb.appendChild(el('div', 'dim', 'pas un dépôt git'));
   else {
     const kv = el('div', 'kv');
@@ -837,7 +808,7 @@ function renderCards() {
   const hi = th.hideIdle;
   card('Team', sub, tb, hi && hi.mode ? hideEye(c.path, hi) : null);
   // Fichiers
-  if (c.loaded) {
+  if (c.loaded || c.stopped) {
     const fb = el('div', 'cb'); const g = el('div', 'files');
     const mark = (ch) => (!ch ? ['', ''] : ch === 'D' ? ['t-red', ch] : (ch === '?' || ch === 'A') ? ['t-green', ch] : ['t-yellow', ch]);
     for (const f of c.files || []) {
@@ -1212,7 +1183,7 @@ function showProjectMenu(path, x, y) {
   it('Environnement du conteneur…', '', () => openSettings(path, 'projet', 'pjf-env'));
   it('Couleur…', '', () => openSettings(path, 'projet', 'pjf-color'));
   m.appendChild(el('hr'));
-  it('Éditer env.yaml en YAML', '', () => configEditor(path, 'project-env'));
+  if (!(whoSpace && whoSpace.admin === false)) it('Éditer env.yaml en YAML', '', () => configEditor(path, 'project-env')); // réservé à l'admin (le serveur le refuse à l'utilisateur)
   document.body.appendChild(m);
   const w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.max(0, Math.min(x, window.innerWidth - w - 4)) + 'px';

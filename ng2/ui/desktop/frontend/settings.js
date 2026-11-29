@@ -1692,7 +1692,7 @@ function stPageProjet(p) {
   const names = (r.backends || []).slice(); if (d.backend && !names.includes(d.backend)) names.push(d.backend);
   if (!d.backend) be.appendChild(Object.assign(el('option', '', '(non configuré)'), { value: '' }));
   for (const n of names) be.appendChild(Object.assign(el('option', '', n === 'host' ? 'host (hôte local)' : n), { value: n }));
-  be.value = d.backend; be.disabled = open || stUserSpace(); if (stUserSpace()) be.title = 'le backend d\'un projet ne change pas dans ton espace';
+  be.value = d.backend; be.disabled = open || stUserSpace(); if (stUserSpace()) be.title = 'le backend d\'un projet existant ne se change pas : crée le projet sur l\'autre backend (ou déplace-le)';
   be.addEventListener('change', () => { d.backend = be.value; stRenderFoot(); });
   // #234 : select de la liste complète (backends.yaml ∪ défauts ∪ image courante), indépendante de la valeur pré-remplie ; « Autre… » = saisie libre
   const im = el('select', 'stin w'); im.id = 'pjf-image'; im.disabled = open;
@@ -1710,7 +1710,6 @@ function stPageProjet(p) {
     stRenderFoot();
   });
   const imBox = el('span'); imBox.append(im, imo);
-  if (stUserSpace()) { im.disabled = true; imo.disabled = true; im.title = 'image en lecture seule : celle du backend'; } // espace utilisateur
   const rows = [['Backend', be, open ? ENV_LOCK_MSG + ' (backend et image)' : 'hôte, ou un backend conteneur ; modifiable projet fermé'],
     ['Image de base', imBox, 'ignorée pour le backend host'], ['Backend préféré', (() => { const pf = stInput(d.env.prefer, (v) => { d.env.prefer = v; pjPreview(); }, '(aucun)'); const l2 = envLock({ open }, 'project-env', r); if (l2.locked) { pf.disabled = true; pf.title = l2.why; } return pf; })(), envLock({ open }, 'project-env', r).locked ? envLock({ open }, 'project-env', r).why + ' (env.yaml)' : 'proposé aux autres postes (prefer, env.yaml)']];
   const sw = el('span', 'pjcolors'); sw.id = 'pjf-color';
@@ -1721,7 +1720,7 @@ function stPageProjet(p) {
   };
   mk('', 'couleur automatique', '');
   for (const c of r.palette || []) mk(String(c), 'couleur ' + c, pjColorCss(c));
-  rows.push(['Couleur', sw, r.colorAuto && !d.color ? 'automatique (aucune couleur fixée)' : '']);
+  if (!stUserSpace()) rows.push(['Couleur', sw, r.colorAuto && !d.color ? 'automatique (aucune couleur fixée)' : '']); // réglage d'affichage par projet : « pas encore disponible » côté serveur pour un utilisateur
   // Mise en page (#153) : « Comme le réglage global » retire l'exception du projet (PROJECT_LAYOUTS)
   const lays = r.layouts || [{ id: 'top', label: 'Leader en haut' }, { id: 'left', label: 'Leader à gauche' }];
   const eff = (lays.find((l) => l.id === r.layout) || {}).label || r.layout || '';
@@ -1732,10 +1731,9 @@ function stPageProjet(p) {
   ls.addEventListener('change', () => { d.layout = ls.value; stRenderFoot(); });
   const layBox = stBox('Mise en page des panes', stForm([['Mise en page des panes', ls, 'appliquée aux fenêtres ouvertes sans relance ; réglage global : Réglages › Launcher › Mise en page des panes']]), el('span', 'dim', 'config.conf'));
   const ex = stForm(rows);
-  p.appendChild(layBox);
-  p.appendChild(stBox('Exécution', ex, el('span', 'dim', 'projects.json · config.conf')));
+  if (!stUserSpace()) p.appendChild(layBox); // idem (mise en page des panes)
+  p.appendChild(stBox('Exécution', ex, el('span', 'dim', stUserSpace() ? '' : 'projects.json · config.conf')));
   { const ob = pjOptBox(pj); if (ob) p.appendChild(ob); } // options du pod / conteneur (#275, M4)
-  if (stUserSpace()) return pjUserTail(p, pj); // utilisateur : options du pod / conteneur seulement (env.yaml : hors de ce lot)
   if (r.envTrust) { // #215 : environnement d'un dépôt cloné — état et « Revoir »
     const et = r.envTrust, box = el('div');
     const lbl = { pending: 'à approuver (la question vient à la prochaine ouverture en conteneur)', none: 'aucun fichier d\'environnement dans ce dépôt', accepted: 'accepté', ignored: 'ignoré — seul le socle choisi à la création est utilisé' }[et.state] || et.state;
@@ -1773,8 +1771,6 @@ function stPageProjet(p) {
   pjRenderMerged();
   if (pj.focus) { const t = $(pj.focus); pj.focus = ''; if (t) { t.scrollIntoView({ block: 'center' }); const f = t.matches('input,select,textarea') ? t : t.querySelector('input,select,textarea'); if (f && !f.disabled) f.focus(); } }
 }
-
-function pjUserTail(p, pj) { if (pj.focus) pj.focus = ''; }
 
 function pjFoot(f) {
   const pj = ST.pj;
@@ -1944,7 +1940,6 @@ function pjOptBox(pj) {
   const ug = stForm([['Utilisateur (uid)', (() => { const i = stInput(op.cur.uid, (v) => { op.cur.uid = v; pjOptEdited(); }, ra.uid ? String(ra.uid) : '2000'); i.classList.add('sm'); return i; })(), 'non nul ; défaut ' + (ra.uid || 2000) + ' (backend ou Helm)'],
     ['Groupe (gid)', (() => { const i = stInput(op.cur.gid, (v) => { op.cur.gid = v; pjOptEdited(); }, ra.gid ? String(ra.gid) : '2000'); i.classList.add('sm'); return i; })(), 'non nul ; changer l\'uid refait le chown du stockage au prochain démarrage']]);
   body.appendChild(ug);
-  body.appendChild(el('p', 'note', 'Image : ' + (o.image || '(celle du backend)') + ' — en lecture seule.'));
   for (const w of op.warnings) body.appendChild(el('div', 'stwarn', '⚠ ' + w)); // avertissements du serveur (textContent)
   if (o.shared && !op.warnings.some((w) => /partag/i.test(w))) body.appendChild(el('div', 'stwarn', '⚠ Si ce backend est partagé avec d\'autres utilisateurs, leurs projets ne sont pas isolés des vôtres (un autre compte peut créer un objet qui imite les vôtres).'));
   return stBox(k8s ? 'Ressources et placement du pod' : 'Ressources du conteneur', body, el('span', 'dim', 'objet du projet'));

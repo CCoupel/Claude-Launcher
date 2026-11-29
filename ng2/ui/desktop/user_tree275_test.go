@@ -21,13 +21,19 @@ func TestClientArbreUtilisateurSansNiveauBackend275(t *testing.T) {
 	}
 }
 
-// #275 : aucun substitut — l'utilisateur passe par le dialogue partagé `newProject`, jamais par un dialogue réduit.
-func TestAucunDialogueSubstitutUtilisateur275(t *testing.T) {
+// #275 : aucun substitut — l'utilisateur réutilise `newProject`, `renderCards` et `stPageProjet`, jamais une version réduite.
+func TestAucunSubstitutUtilisateur275(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("frontend", "app.js"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(b), "function newUserProject") {
-		t.Error("newUserProject : substitut du dialogue « Nouveau projet » (réutiliser newProject)")
+	sets, err := os.ReadFile(filepath.Join("frontend", "settings.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"function newUserProject", "function renderUserCard", "function pjUserTail"} {
+		if strings.Contains(string(b)+string(sets), sub) {
+			t.Errorf("%s : substitut d'un composant de l'admin (réutiliser newProject, renderCards, stPageProjet)", sub)
+		}
 	}
 }

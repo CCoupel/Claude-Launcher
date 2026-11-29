@@ -9,8 +9,9 @@ class N {
   set id(v) { this._id = v; byId[v] = this; } get id() { return this._id; }
   append(...a) { for (const x of a) this.children.push(typeof x === 'string' ? { tag: '#t', text: () => x, children: [] } : x); }
   appendChild(x) { this.append(x); return x; }
+  prepend(...a) { for (const x of a.reverse()) this.children.unshift(typeof x === 'string' ? { tag: '#t', text: () => x, children: [] } : x); }
   get lastChild() { return this.children[this.children.length - 1]; } get firstChild() { return this.children[0]; }
-  addEventListener() {} contains() { return false; } focus() {} remove() {} querySelectorAll() { return []; }
+  addEventListener() {} contains() { return false; } focus() {} remove() {} querySelectorAll() { return []; } querySelector() { return null; }
   set textContent(v) { if (v === '') this.children = []; this._tc = v; } get textContent() { return this._tc; }
   text() { return this._tc + this.children.map((c) => (c.text ? c.text() : '')).join(' '); }
 }
@@ -30,8 +31,8 @@ const ctx = {
   },
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults };', ctx);
-const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet };', ctx);
+const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet } = ctx.__t;
 ctx.stRender = () => {}; ctx.stRenderFoot = () => {}; ctx.stRenderPage = () => {}; ctx.stPoll = () => {};
 let ko = 0;
 const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message, process.env.DBG ? e.stack : ''); } };
@@ -74,6 +75,17 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
     const p = new N('div'); stPageDefaults(p); const x = p.text();
     assert.ok(/Images proposées/.test(x) && /Image par défaut/.test(x) && /Backend par défaut/.test(x), 'rubrique incomplète : ' + x.slice(0, 200));
     assert.ok(!/Navigateur|Serveur web|Chemins pour le navigateur/.test(x), 'zone « Navigateur » (plateforme) présente');
+  });
+  // 8. Réglages › Projet d'un utilisateur = la page de l'ADMIN : image modifiable, env.yaml et aperçu fusionné présents ; seuls couleur et mise en page (non disponibles côté serveur) sont absents
+  check('Réglages projet de l\'utilisateur = page admin', () => {
+    ctx.envLock = () => ({ locked: true, why: 'projet arrêté : le démarrer (F5) pour lire et modifier son environnement' }); ctx.pjRenderMerged = () => {}; ctx.ENV_LOCK_MSG = 'verrouillé';
+    const r = { backend: 'd', backends: ['d'], image: 'docker.io/library/debian:12', images: ['docker.io/library/debian:12'], palette: [], layouts: [], envExists: false, envPath: '/space/PROJETS/cat/proj/env.yaml', open: false, hasTemplate: false, options: null };
+    ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: { image: r.image, backend: 'd' }, d: { backend: 'd', image: r.image, color: '', layout: '', env: { image: '', prefer: '', txt: { packages: '', pbm: '', mounts: '' } } }, merged: [] };
+    const p = new N('div'); stPageProjet(p); const x = p.text();
+    assert.ok(/Environnement du conteneur/.test(x) && /Environnement fusionné/.test(x), 'env.yaml / aperçu absents : ' + x.slice(0, 160));
+    assert.ok(!/Couleur|Mise en page des panes/.test(x), 'couleur / mise en page présents');
+    let img = null; walk(p, (n) => { if (n.id === 'pjf-image') img = n; });
+    assert.ok(img && img.disabled === false, 'image non modifiable');
   });
   if (ko) { console.log(ko + ' KO'); process.exit(1); }
   console.log('ok');
