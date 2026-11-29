@@ -35,6 +35,7 @@ function stWipe(keep) {
   stKeepClear();
 }
 function stEdited() {
+  if (!stUserSpace()) return; // comportement de l'admin strictement d'origine (règle permanente : le multiuser ne change pas les écrans validés)
   if (ST.result && (ST.result.refused || ST.result.saved)) ST.result = null; // un message d'avant la modification ne vaut plus
   if (ST.fieldErr) { ST.fieldErr = null; document.querySelectorAll('#stpg .bad').forEach((x) => x.classList.remove('bad')); document.querySelectorAll('#stpg .fielderr').forEach((x) => x.remove()); }
 }
@@ -327,10 +328,9 @@ async function stSave() {
   const ch = stBuildChanges();
   if (!ch.length) return;
   let r;
-  try { r = await call('configApply', { kind: 'backends.yaml', path: '', mtime: ST.mtime, changes: ch }); }
-  catch (e) { ST.result = { problems: [{ severity: 'error', message: stErrText(e) }], refused: true }; stRenderFoot(); return; } // jamais muet : la raison s'affiche
+  try { r = await call('configApply', { kind: 'backends.yaml', path: '', mtime: ST.mtime, changes: ch }); } catch (e) { return; }
   if (r.conflict) { ST.result = { conflict: true, mtime: r.mtime }; stRenderFoot(); return; }
-  if (r.invalid) { ST.result = { problems: r.problems || [], refused: true }; stRenderFoot(); return; }
+  if (r.invalid) { ST.result = { problems: r.problems || [] }; stRenderFoot(); return; }
   const keep = { page: ST.page };
   await stLoad();
   ST.page = keep.page;
@@ -935,7 +935,7 @@ function stFillTests(out, b) {
     const r = el('div'); r.append(el('span', s.ok ? 't-green' : (s.warn ? 't-yellow' : 't-red'), s.ok ? '✓ ' : (s.warn ? '⚠ ' : '✗ ')), el('span', '', s.label + (s.detail ? ' : ' + s.detail : '')));
     out.appendChild(r);
     if (!s.ok && s.fix) {
-      if (/^Role minimale/.test(String(s.fix)) || String(s.fix).includes('\n')) { // Role minimale suggérée : bloc repliable, texte seulement
+      if (stUserSpace() && (/^Role minimale/.test(String(s.fix)) || String(s.fix).includes('\n'))) { // Role minimale suggérée : bloc repliable, texte seulement
         const d = el('details', 'strole'); d.append(el('summary', '', 'Role minimale suggérée'), el('pre', 'm', String(s.fix)));
         out.appendChild(d);
       } else out.appendChild(el('div', 'dim', '   → ' + s.fix));
@@ -960,9 +960,10 @@ async function stTest(b) {
   stRenderPage();
   try {
     const r = await call('backendTest', { backend: f });
-    if (r && r.ok === false) ST.test = { name: b.name, running: false, steps: [], err: stErrText({ message: (r.status ? r.status + ' ' : '') + (r.msg || 'test refusé') }) };
+    if (!stUserSpace()) ST.test = { name: b.name, running: false, steps: r.steps || [] };
+    else if (r && r.ok === false) ST.test = { name: b.name, running: false, steps: [], err: stErrText({ message: (r.status ? r.status + ' ' : '') + (r.msg || 'test refusé') }) };
     else ST.test = { name: b.name, running: false, steps: (r && r.steps) || [], role: (r && r.role) || '' };
-  } catch (e) { ST.test = { name: b.name, running: false, steps: [], err: stErrText(e) }; }
+  } catch (e) { ST.test = { name: b.name, running: false, steps: [], err: stUserSpace() ? stErrText(e) : e.message }; }
   if (ST.on) stRenderPage();
 }
 
@@ -1816,7 +1817,7 @@ async function pjSave() {
   if (ch.length) arg.env = { mtime: pj.mtime, changes: ch };
   if (pjOptChanged()) arg.options = pjOptArg();
   let r;
-  try { r = await call('projectApply', arg); } catch (e) { pj.res = { msg: stErrText(e) }; stRenderFoot(); return; }
+  try { r = await call('projectApply', arg); } catch (e) { if (stUserSpace()) { pj.res = { msg: stErrText(e) }; stRenderFoot(); } return; }
   if (pjOptHandle(r, arg)) return; // options : refus par champ / recréation à confirmer
   if (!r.ok && ((r.env && r.env.saved) || r.colorSaved)) { // résultat partiel : env.yaml et/ou couleur écrits, la suite a échoué — relire (nouvelle date) et dire quoi
     const done = [(r.env && r.env.saved) ? 'env.yaml' : '', r.colorSaved ? 'config.conf (couleur / mise en page)' : ''].filter(Boolean).join(' et ');

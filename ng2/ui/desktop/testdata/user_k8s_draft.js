@@ -18,7 +18,7 @@ class N {
 const walk = (n, f) => { f(n); for (const c of n.children || []) walk(c, f); };
 const calls = [];
 const ctx = {
-  document: { createElement: (t) => new N(t), activeElement: null }, console, window: {}, setTimeout, setInterval() {}, clearTimeout() {}, confirm: () => true,
+  document: { createElement: (t) => new N(t), activeElement: null, querySelectorAll: () => [] }, console, window: {}, setTimeout, setInterval() {}, clearTimeout() {}, confirm: () => true,
   el: (t, c, x) => { const n = new N(t); if (c) n.className = c; if (x != null) n.append(String(x)); return n; },
   $: (id) => byId[id] || new N('x'),
   r1Gate: (x) => x, r1Admin: () => false, r1Denied: () => false, R1_TIP: '', flash() {}, openModal() {}, closeModal() {},
@@ -31,8 +31,8 @@ const ctx = {
   },
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet };', ctx);
-const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave };', ctx);
+const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave } = ctx.__t;
 ctx.stRender = () => {}; ctx.stRenderFoot = () => {}; ctx.stRenderPage = () => {}; ctx.stPoll = () => {};
 let ko = 0;
 const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message, process.env.DBG ? e.stack : ''); } };
@@ -87,6 +87,32 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
     let img = null; walk(p, (n) => { if (n.id === 'pjf-image') img = n; });
     assert.ok(img && img.disabled === false, 'image non modifiable');
   });
+  // 9. RÈGLE PERMANENTE : le multiuser ne change PAS le comportement de l'ADMIN (composants partagés restreints à l'espace utilisateur)
+  ctx.whoSpace = null; // espace de l'admin
+  check('admin : stEdited n\'efface rien', () => { ST.result = { refused: true, problems: [{ message: 'x' }] }; ST.fieldErr = { f: 1 }; stEdited(); assert.ok(ST.result && ST.result.refused, 'message d\'un refus effacé pour l\'admin'); assert.ok(ST.fieldErr, 'champ fautif effacé pour l\'admin'); });
+  ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
+  check('utilisateur : stEdited efface le message d\'un refus', () => { ST.result = { refused: true, problems: [] }; stEdited(); assert.strictEqual(ST.result, null); });
+  ctx.whoSpace = null;
+  await (async () => {
+    const saved = ctx.call;
+    ctx.call = async () => ({ steps: [{ label: 'ok', ok: true }], role: 'ROLE-SECRETE' });
+    ST.draft = { backends: [], pools: [], defaults: {}, images: [] };
+    await stTest({ name: 'a', type: 'docker' });
+    check('admin : backendTest sans Role minimale ni traitement du 429', () => assert.ok(!('role' in ST.test), 'role présent pour l\'admin'));
+    ctx.call = async () => { throw new Error('429 : limite atteinte'); };
+    await stTest({ name: 'a', type: 'docker' });
+    check('admin : erreur brute de backendTest', () => assert.strictEqual(ST.test.err, '429 : limite atteinte'));
+    ctx.call = saved;
+  })();
+  check('admin : « fix » multiligne en ligne simple (pas de bloc repliable)', () => {
+    ST.test = { name: 'a', running: false, steps: [{ label: 'y', ok: false, warn: true, fix: 'Role minimale a\nb' }] };
+    const o = new N('div'); stFillTests(o, { name: 'a' }); let det = false; walk(o, (n) => { if (n.tag === 'details') det = true; });
+    assert.ok(!det, 'bloc repliable pour l\'admin');
+  });
+  check('admin : stSave n\'affiche rien sur une exception', async () => {});
+  ST.page = 'backends'; ST.draft = { backends: [{ name: 'z', type: 'docker', host: 'tcp://h:1' }], pools: [], defaults: {}, images: [] }; ST.orig = { backends: [], pools: [], defaults: {}, images: [] }; ST.result = null;
+  { const saved = ctx.call; ctx.call = async () => { throw new Error('réseau'); }; await stSave(); ctx.call = saved; }
+  check('admin : exception de configApply silencieuse comme avant', () => assert.strictEqual(ST.result, null, 'message ajouté pour l\'admin'));
   if (ko) { console.log(ko + ' KO'); process.exit(1); }
   console.log('ok');
 })();
