@@ -491,6 +491,8 @@ func (w *webBridge) secured(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		accessTokens := r.Header.Values("X-Forwarded-Access-Token") // jeton de la connexion (#281) : lu une fois, jamais gardé dans la requête
+		r.Header.Del("X-Forwarded-Access-Token")
 		if w.access == core.AccessProxy && !publicStatic(r) { // identité exigée partout sauf santé, /signed-out et /too-many
 			// seul le sidecar (même espace réseau que le pod) est un client : toute autre source est refusée à CHAQUE requête
 			if !loopbackSource(r.RemoteAddr) {
@@ -525,9 +527,29 @@ func (w *webBridge) secured(next http.Handler) http.Handler {
 				return
 			}
 			r = r.WithContext(context.WithValue(r.Context(), spaceKey{}, sp))
+			w.captureAccessToken(r, id, sp, accessTokens)
 		}
 		next.ServeHTTP(rw, r)
 	})
+}
+
+// captureAccessToken : jeton de la connexion (X-Forwarded-Access-Token, auth.md §2) — lu SEULEMENT si le drapeau du chart est posé (le sidecar est
+// alors garanti de retirer celui du client) ET que l'identité validée est de rôle user (jamais l'admin ni admin@local). Exactement une valeur de forme
+// valide ; sinon ignoré, avec l'audit auth.token.ignored (raison seulement, jamais la valeur). Gardé en mémoire dans l'instance de l'utilisateur.
+func (w *webBridge) captureAccessToken(r *http.Request, id core.Identity, sp core.Space, values []string) {
+	if len(values) == 0 || !githubPassAccessToken() || id.Role != core.RoleUser || id.Local() || sp.Admin {
+		return
+	}
+	tok, why := core.AccessTokenFromHeader(values)
+	if why != "" {
+		if w.audit != nil {
+			_ = w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: "auth.token.ignored", Reason: why})
+		}
+		return
+	}
+	if tok != "" {
+		w.spaces.get(sp, id.Login).ghOAuth.Offer(tok, time.Now())
+	}
 }
 
 // isHealth : sonde du cluster (GET ou HEAD /healthz, /readyz).

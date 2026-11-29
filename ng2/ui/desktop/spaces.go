@@ -49,6 +49,7 @@ type userSpace struct {
 	proposedMu sync.Mutex
 	proposed   map[string]bool
 	attnOnce   sync.Once
+	ghOAuth    core.MemToken // jeton de la connexion (X-Forwarded-Access-Token) : mémoire seulement, effacé à la libération de l'instance (#281)
 	doneOnce   sync.Once
 	done       chan struct{}               // fermé quand l'instance est libérée (arrête le relevé « teamleader en attente »)
 	attn       map[string]core.Attention   // attentes en cours, par projet (mu : tabs.mu)
@@ -115,6 +116,7 @@ func (h *spaceHub) reap(now time.Time) int {
 	for uid, u := range h.m {
 		if u.idleSince(now) > spaceIdle.Get() {
 			delete(h.m, uid)
+			u.ghOAuth.Clear() // le jeton de la connexion ne survit pas à l'instance
 			go u.closeTerms() // sessions gardées dans les conteneurs ; seuls les clients tmux sont détachés
 			n++
 		}
@@ -153,6 +155,7 @@ var userMethods = map[string]bool{
 	"configModel": true, "configApply": true, "backendStates": true,
 	"backendSecretSet": true, "backendSecretGet": true, "backendSecretDelete": true, "backendTest": true,
 	"userBackendAdd": true, "userBackendRemove": true,
+	"githubTokenStatus": true, "githubTokenMode": true, "githubPatSet": true, "githubPatDelete": true,
 	"select": true, "cardsFor": true, "refresh": true, "refreshProject": true, "projectPurge": true, "open": true, "close": true, "detach": true, "forceClose": true, "closeConfirm": true, "forceCloseConfirm": true, "envTrustAnswer": true, "termInput": true, "termResize": true, "termFocus": true, "termZoom": true, "resizePane": true, "launchInput": true, "termSync": true, "projectMove": true, "projectDelete": true, "newInfo": true, "projectBases": true, "projectCategories": true, "categoryCreate": true, "create": true, "createCancel": true, "initProposalAnswer": true,
 	"projectSettings": true, "projectApply": true,
 	"tools": true, "teamToggle": true, "envTrustInfo": true, "projectMoveInfo": true, "projectMoveResume": true, "projectMoveAbort": true, "reattach": true, "rescan": true, "relayout": true,
@@ -196,6 +199,8 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return u.secretCall(c, method, raw)
 	case "backendTest":
 		return u.backendTest(c, raw)
+	case "githubTokenStatus", "githubTokenMode", "githubPatSet", "githubPatDelete":
+		return u.githubCall(c, method, raw)
 	case "select", "cardsFor", "refresh", "refreshProject", "projectPurge", "open", "close", "detach", "forceClose", "closeConfirm", "forceCloseConfirm", "envTrustAnswer", "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync", "projectMove", "projectDelete", "newInfo", "projectBases", "projectCategories", "categoryCreate", "create", "createCancel", "initProposalAnswer", "projectSettings", "projectApply", "tools", "projectMoveInfo", "projectMoveResume", "projectMoveAbort", "reattach", "rescan", "relayout", "envTrustInfo", "teamToggle":
 		return u.projectCall(c, method, raw)
 	case "userBackendAdd":

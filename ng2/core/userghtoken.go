@@ -1,0 +1,334 @@
+package core
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Jeton GitHub de l'utilisateur (contracts/user-backends.md §8, #281) : PAT du coffre (users/<uid>/vault/_github/token) ou jeton de la connexion
+// (en-tête X-Forwarded-Access-Token, EN MÉMOIRE seulement). Ce fichier ne lit ni n'écrit rien de l'administrateur (GITHUB_TOKEN de config.conf).
+
+const (
+	githubVaultDir  = "_github" // « _ » : hors DNS-1123, aucun backend ne porte ce nom
+	githubTokenFile = "token"
+	githubMetaFile  = "meta.json"
+	maxGithubToken  = 255
+)
+
+// githubTokenRE : forme d'un jeton GitHub accepté (PAT classique, fin-grained, jeton d'utilisateur de GitHub App) : 1 à 255 caractères [A-Za-z0-9_].
+var githubTokenRE = regexp.MustCompile(`^[A-Za-z0-9_]{1,255}$`)
+
+// ValidGithubToken : le jeton a la forme attendue.
+func ValidGithubToken(t string) bool { return githubTokenRE.MatchString(t) }
+
+// githubAPIBase : racine de l'API GitHub ; var : remplacée par un faux serveur dans les tests.
+var githubAPIBase = "https://api.github.com"
+
+// githubVerifyTimeout : délai de la vérification d'un PAT.
+var githubVerifyTimeout = 5 * time.Second
+
+// OAuthTTL : durée de vie d'un jeton d'utilisateur de GitHub App (sans renouvellement).
+const OAuthTTL = 8 * time.Hour
+
+// ── ScrubMessage : formes de jetons GitHub ──────────────────────────────────────────────────────────
+
+var githubTokenInTextRE = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,})`)
+
+// ── jeton en mémoire (connexion OAuth) ──────────────────────────────────────────────────────────────
+
+// MemToken : le jeton de la connexion, gardé en mémoire seulement. Aucune méthode de mise en forme ne rend la valeur (journaux, %v, %+v, %#v).
+type MemToken struct {
+	mu    sync.Mutex
+	val   string
+	since time.Time
+}
+
+func (m *MemToken) String() string   { return "[jeton masqué]" }
+func (m *MemToken) GoString() string { return "[jeton masqué]" }
+
+// Offer : une valeur reçue ; seule la plus récente est gardée, « since » = première réception de CETTE valeur. Une forme invalide est refusée.
+func (m *MemToken) Offer(v string, now time.Time) bool {
+	if !ValidGithubToken(v) {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.val != v {
+		m.val, m.since = v, now
+	}
+	return true
+}
+
+// Get : la valeur (vide si aucune).
+func (m *MemToken) Get() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.val
+}
+
+// Clear : efface la valeur (libération de l'instance).
+func (m *MemToken) Clear() {
+	m.mu.Lock()
+	m.val, m.since = "", time.Time{}
+	m.mu.Unlock()
+}
+
+// OAuthState : présence, première réception et échéance (since + 8 h) ; jamais la valeur.
+type OAuthState struct {
+	Present bool      `json:"present"`
+	Since   time.Time `json:"since,omitempty"`
+	Expires time.Time `json:"expires,omitempty"`
+}
+
+// State : état du jeton de la connexion.
+func (m *MemToken) State() OAuthState {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.val == "" {
+		return OAuthState{}
+	}
+	return OAuthState{Present: true, Since: m.since, Expires: m.since.Add(OAuthTTL)}
+}
+
+// AccessTokenFromHeader : valeur de X-Forwarded-Access-Token d'après ses valeurs brutes (auth.md §2). Aucune valeur : ("", "") sans audit ; plusieurs
+// valeurs ou forme invalide : ("", raison) — la raison seule est journalisée, jamais la valeur.
+func AccessTokenFromHeader(values []string) (token, reason string) {
+	switch {
+	case len(values) == 0:
+		return "", ""
+	case len(values) > 1:
+		return "", "multiple"
+	}
+	v := strings.TrimSpace(values[0])
+	if v == "" {
+		return "", ""
+	}
+	if !ValidGithubToken(v) {
+		return "", "format"
+	}
+	return v, ""
+}
+
+// ── PAT dans le coffre ──────────────────────────────────────────────────────────────────────────────
+
+// PatInfo : état d'un PAT (jamais la valeur) : empreinte courte (8 premiers + 4 derniers caractères hexadécimaux), compte et expiration.
+type PatInfo struct {
+	Set     bool   `json:"set"`
+	SHA256  string `json:"sha256,omitempty"`
+	Login   string `json:"login,omitempty"`
+	Expires string `json:"expires,omitempty"`
+}
+
+type patMeta struct {
+	Login   string `json:"login"`
+	Expires string `json:"expires,omitempty"`
+}
+
+func shortSHA(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	h := hex.EncodeToString(sum[:])
+	return h[:8] + "…" + h[len(h)-4:]
+}
+
+// githubVault : dossier du PAT (0700), créé si create ; lien symbolique refusé.
+func (s Space) githubVault(create bool) (string, error) {
+	if s.Admin {
+		return "", errors.New("jeton GitHub de l'utilisateur : espace d'un utilisateur seulement")
+	}
+	d := filepath.Join(s.VaultDir(), githubVaultDir)
+	if create {
+		if err := s.Ensure(); err != nil {
+			return "", err
+		}
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return "", fmt.Errorf("coffre : %w", err)
+		}
+		_ = os.Chmod(d, 0o700)
+	}
+	if st, err := os.Lstat(d); err == nil && st.Mode()&os.ModeSymlink != 0 {
+		return "", errors.New("coffre refusé : lien symbolique")
+	}
+	return d, nil
+}
+
+// readPat : le PAT du coffre (""), ou erreur si le fichier est un lien symbolique ou trop ouvert (« coffre non conforme »).
+func (s Space) readPat() (string, error) {
+	d, err := s.githubVault(false)
+	if err != nil {
+		return "", err
+	}
+	f := filepath.Join(d, githubTokenFile)
+	st, err := os.Lstat(f)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", errors.New("coffre non conforme : jeton illisible")
+	}
+	if st.Mode()&os.ModeSymlink != 0 || !st.Mode().IsRegular() || st.Mode().Perm()&0o077 != 0 || st.Size() > maxGithubToken+2 {
+		return "", errors.New("coffre non conforme : jeton GitHub refusé (lien, droits trop larges ou taille)")
+	}
+	b, err := os.ReadFile(f)
+	if err != nil {
+		return "", errors.New("coffre non conforme : jeton illisible")
+	}
+	t := strings.TrimSpace(string(b))
+	if !ValidGithubToken(t) {
+		return "", errors.New("coffre non conforme : forme du jeton GitHub")
+	}
+	return t, nil
+}
+
+// PatStatus : état du PAT (jamais la valeur). Un coffre non conforme est dit par l'erreur.
+func (s Space) PatStatus() (PatInfo, error) {
+	t, err := s.readPat()
+	if err != nil || t == "" {
+		return PatInfo{}, err
+	}
+	info := PatInfo{Set: true, SHA256: shortSHA(t)}
+	if d, derr := s.githubVault(false); derr == nil {
+		var m patMeta
+		if b, rerr := os.ReadFile(filepath.Join(d, githubMetaFile)); rerr == nil && len(b) < 4096 && json.Unmarshal(b, &m) == nil {
+			info.Login, info.Expires = m.Login, m.Expires
+		}
+	}
+	return info, nil
+}
+
+// githubIdentity : GET /user — compte du jeton et expiration (en-tête github-authentication-token-expiration). Aucune redirection suivie, 5 s.
+// Le jeton ne figure que dans l'en-tête Authorization de la requête.
+func githubIdentity(ctx context.Context, token string) (login, expires string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, githubVerifyTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, githubAPIBase+"/user", nil)
+	if err != nil {
+		return "", "", errors.New("GitHub injoignable")
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "claude-launcher-ng2")
+	cl := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := cl.Do(req)
+	if err != nil {
+		return "", "", errGithubUnreachable
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return "", "", fmt.Errorf("PAT refusé par GitHub (%d) : jeton invalide ou expiré — rien n'a été enregistré", resp.StatusCode)
+	case resp.StatusCode != http.StatusOK:
+		return "", "", errGithubUnreachable
+	}
+	var u struct {
+		Login string `json:"login"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&u) != nil || u.Login == "" {
+		return "", "", errGithubUnreachable
+	}
+	return u.Login, strings.TrimSpace(resp.Header.Get("github-authentication-token-expiration")), nil
+}
+
+var errGithubUnreachable = errors.New("GitHub injoignable : PAT non vérifié, rien n'a été enregistré")
+
+// PatSetResult : réponse de PatSet (jamais le jeton).
+type PatSetResult struct {
+	Login, Expires, Warning string
+}
+
+// PatSet : vérifie le PAT (GET /user) PUIS l'écrit dans le coffre (0600, atomique, sous le verrou du coffre). userLogin : le login de l'utilisateur (un PAT
+// d'un autre compte est accepté avec un avertissement, P2). Rien n'est écrit si la vérification échoue.
+func (s Space) PatSet(ctx context.Context, token, userLogin string, w SecretWrite) (PatSetResult, error) {
+	if !ValidGithubToken(token) {
+		return PatSetResult{}, errors.New("PAT invalide : 1 à 255 caractères parmi lettres, chiffres et « _ » — rien n'a été enregistré")
+	}
+	login, expires, err := githubIdentity(ctx, token)
+	if err != nil {
+		return PatSetResult{}, err
+	}
+	d, err := s.githubVault(true)
+	if err != nil {
+		return PatSetResult{}, err
+	}
+	if err := journalSecret("_github", "pat", "set", shortSHA(token), w.Source, w.User); err != nil {
+		return PatSetResult{}, err
+	}
+	meta, _ := json.Marshal(patMeta{Login: login, Expires: expires})
+	err = WithFileLock(filepath.Join(s.VaultDir(), vaultLockName), func() error {
+		if err := writeSecretFile(filepath.Join(d, githubTokenFile), []byte(token+"\n")); err != nil {
+			return err
+		}
+		return writeSecretFile(filepath.Join(d, githubMetaFile), meta)
+	})
+	if err != nil {
+		return PatSetResult{}, errors.New("écriture du PAT impossible")
+	}
+	res := PatSetResult{Login: login, Expires: expires}
+	if userLogin != "" && !strings.EqualFold(login, userLogin) {
+		res.Warning = "ce PAT appartient au compte " + login + ", pas à " + userLogin + " : tes sessions agiront au nom de ce compte"
+	}
+	return res, nil
+}
+
+// PatDelete : supprime le PAT du coffre.
+func (s Space) PatDelete(w SecretWrite) error {
+	d, err := s.githubVault(false)
+	if err != nil {
+		return err
+	}
+	if err := journalSecret("_github", "pat", "delete", "", w.Source, w.User); err != nil {
+		return err
+	}
+	for _, n := range []string{githubTokenFile, githubMetaFile} {
+		if err := os.Remove(filepath.Join(d, n)); err != nil && !os.IsNotExist(err) {
+			return errors.New("suppression impossible")
+		}
+	}
+	_ = os.Remove(d)
+	return nil
+}
+
+// ── résolution ──────────────────────────────────────────────────────────────────────────────────────
+
+// GithubTokenSource : d'où vient le jeton résolu.
+type GithubTokenSource string
+
+const (
+	GithubSourceNone  GithubTokenSource = ""
+	GithubSourcePAT   GithubTokenSource = "pat"
+	GithubSourceOAuth GithubTokenSource = "oauth"
+)
+
+// ResolveGithubToken : le jeton à donner aux sessions de l'utilisateur d'après son choix (config.json « github_token », défaut pat). Mode oauth sans jeton :
+// aucun jeton (P1), jamais de repli sur le PAT. Coffre non conforme : aucun jeton et l'erreur (« coffre non conforme »).
+func (s Space) ResolveGithubToken(oauth *MemToken) (token string, src GithubTokenSource, err error) {
+	st, lerr := s.LoadSettings()
+	mode := st.GithubToken
+	if lerr != nil || mode == "" {
+		mode = GithubTokenPAT
+	}
+	if mode == GithubTokenOAuth {
+		if oauth != nil {
+			if t := oauth.Get(); t != "" {
+				return t, GithubSourceOAuth, nil
+			}
+		}
+		return "", GithubSourceNone, nil
+	}
+	t, err := s.readPat()
+	if err != nil || t == "" {
+		return "", GithubSourceNone, err
+	}
+	return t, GithubSourcePAT, nil
+}
