@@ -224,7 +224,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if t.Done != nil {
 		t.Done()
 	}
-	res := CtrOpen{E: e, Name: obj, Notes: notes}
+	res := CtrOpen{E: e, Name: obj, Notices: notes}
 	if o := e.Owner(obj); o.Alive() && o.Id != LauncherID() && t.Owner != nil {
 		switch t.Owner(o) {
 		case "l":

@@ -34,7 +34,7 @@ const (
 	ghReadExecScript   = `IFS= read -r t; exec "$@" -e "GH_TOKEN=$t" -e "GITHUB_PERSONAL_ACCESS_TOKEN=$t"`
 	ghSetEnvScript     = `IFS= read -r t; exec "$@" "$t"`
 	ghSetupGitScript   = `IFS= read -r t; GH_TOKEN="$t" exec gh auth setup-git --hostname github.com`
-	ghUnsetGitScript   = `for h in github.com gist.github.com; do git config --global --unset-all "credential.https://$h.helper" '^$|gh auth git-credential' >/dev/null 2>&1; done; exit 0`
+	ghUnsetGitScript   = `git config --global --unset-all credential.https://github.com.helper '^$|gh auth git-credential' >/dev/null 2>&1; git config --global --unset-all credential.https://gist.github.com.helper '^$|gh auth git-credential' >/dev/null 2>&1; exit 0`
 	ghNoGitHubTokenMsg = "jeton GitHub absent"
 )
 
@@ -106,7 +106,7 @@ func (e Engine) userTmuxVersion(obj string) string {
 func (e Engine) userGithubNotes(obj, image, tok string, existing bool, out io.Writer) (usedTok string, notes []string) {
 	usedTok = tok
 	if tok != "" && !existing {
-		if v := e.userTmuxVersion(obj); !tmuxHasNewSessionEnv(v) {
+		if v := e.userTmuxVersion(obj); tmuxVersionRE.MatchString(v) && !tmuxHasNewSessionEnv(v) { // version illisible : on tente (jamais bloquer sur un doute)
 			notes = append(notes, fmt.Sprintf("tmux %s trop ancien dans l'image %s : jeton GitHub non transmis (tmux ≥ 3.2 requis)", tmuxVersionOf(v), imageOrDefault(image)))
 			usedTok = ""
 		}

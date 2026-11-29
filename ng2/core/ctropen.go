@@ -27,7 +27,7 @@ type CtrOpen struct {
 	Name     string   // conteneur (pod sous k8s)
 	ReadOnly bool     // un autre launcher a la main : lecture seule
 	Canceled bool     // l'utilisateur a annulé (autre propriétaire)
-	Notes    []string // avertissements nommés de l'ouverture (jeton GitHub, gh, tmux) — ouverture poursuivie
+	Notices  []string // avertissements nommés de l'ouverture (jeton GitHub, gh, tmux) — ouverture poursuivie
 }
 
 // CtrOpenIO : terminal du projet et fonctions de l'interface.

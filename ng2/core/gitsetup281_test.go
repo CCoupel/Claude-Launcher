@@ -1,11 +1,8 @@
-//go:build lot281
-
 package core
 
 // LOT-3.3 (#281) — Batch 1, tests écrits depuis le contrat AVANT le code (J2) : injection du jeton GitHub dans la session du projet
 // et `gh auth setup-git` (contracts/user-backends.md §8 « Injection », « git dans la session », §12.7).
 //
-// ROUGE ATTENDU : J2 n'existe pas. Balise `lot281` (retirée par dev-backend quand J1/J2 sont commités, voir ghtoken281_test.go).
 // API supposée (core) :
 //   CtrOpenIO.GithubToken string   // jeton résolu (PAT ou OAuth), "" si aucun — fourni par l'appelant, passé au conteneur par STDIN seulement
 //   CtrOpen.Notices []string       // bandeaux nommés (gh absent, tmux trop ancien, setup-git en échec) ; l'ouverture réussit quand même
@@ -184,7 +181,7 @@ func TestSetupGit281UnsetOnlyGhHelperEntries(t *testing.T) {
 	}
 	for _, k := range []string{"credential.https://github.com.helper", "credential.https://gist.github.com.helper"} {
 		if !strings.Contains(calls, k) {
-			t.Errorf("clé %s non traitée", k)
+			t.Errorf("clé %s non traitée :\n%s", k, calls)
 		}
 	}
 	if !strings.Contains(calls, "gh auth git-credential") {
