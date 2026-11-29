@@ -1,0 +1,100 @@
+package desktop
+
+import (
+	"os"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+
+	"claude-launcher-ng2/core"
+)
+
+// GATE LOT-3.2 (conformité) : l'arbre et le formulaire d'un utilisateur ont les MÊMES formes que ceux de l'admin.
+
+func TestArbreConformeAdmin275(t *testing.T) {
+	u := ub257Start(t)
+	up275Docker(t, u.dir)
+	sp, _ := core.UserSpace("github-1111")
+	_ = sp.Ensure()
+	_ = os.WriteFile(sp.BackendsPath(), []byte("backends:\n  d1:\n    type: docker\n    host: tcp://93.184.216.34:2376\n    volume: v1\n  d2:\n    type: docker\n    host: tcp://93.184.216.35:2376\n    volume: v2\n"), 0o600)
+	call := func(m string, a any) map[string]any {
+		t.Helper()
+		_, res, e := u.call(t, "alice", m, a)
+		if e != "" {
+			t.Fatalf("%s : %s", m, e)
+		}
+		return res
+	}
+	for _, x := range [][3]string{{"d1", "alpha", "p1"}, {"d2", "alpha", "p2"}, {"d1", "beta", "p1"}} {
+		if r := call("create", map[string]any{"backend": x[0], "category": x[1], "name": x[2]}); r["ok"] != true {
+			t.Fatalf("create %v : %v", x, r)
+		}
+	}
+	rows := call("init", map[string]any{})["state"].(map[string]any)["rows"].([]any)
+	var kinds, paths []string
+	for _, r := range rows {
+		m := r.(map[string]any)
+		kinds = append(kinds, m["kind"].(string))
+		paths = append(paths, m["path"].(string))
+		if m["kind"] == "project" {
+			if m["backend"] == nil || m["dot"] == nil || m["depth"] != float64(1) || m["key"] == nil {
+				t.Errorf("projet sans attribut backend / dot / depth 1 / key : %v", m)
+			}
+		}
+		if m["kind"] == "cat" && m["depth"] != nil && m["depth"] != float64(0) {
+			t.Errorf("catégorie à depth %v", m["depth"])
+		}
+	}
+	// racine, alpha, 2 projets, beta, 1 projet — jamais un niveau backend ; « alpha » réunit les projets des DEUX backends
+	if got := strings.Join(kinds, ","); got != "root,cat,project,project,cat,project" {
+		t.Errorf("forme de l'arbre : %s (%v)", got, paths)
+	}
+	for _, p := range paths {
+		if p == "d1" || p == "d2" {
+			t.Errorf("niveau backend dans l'arbre : %v", paths)
+		}
+	}
+	// newInfo : mêmes clés que celles de l'admin (actions.go newInfo) + maxProjects/count
+	ni := call("newInfo", map[string]any{})
+	var keys []string
+	for k := range ni {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, want := range []string{"roots", "bases", "default", "auth", "template", "exec", "images", "labels", "backends", "backend"} {
+		if _, ok := ni[want]; !ok {
+			t.Errorf("newInfo sans « %s » (clés : %v)", want, keys)
+		}
+	}
+	if !reflect.DeepEqual(ni["backends"], []any{"d1", "d2"}) || ni["backend"] != "d1" || ni["default"] != userRootPath || ni["exec"] != float64(1) {
+		t.Errorf("newInfo : %v", ni)
+	}
+	if b, _ := ni["bases"].([]any); len(b) != 1 || b[0].(map[string]any)["path"] != userRootPath || b[0].(map[string]any)["missing"] != false {
+		t.Errorf("bases : %v", ni["bases"])
+	}
+	pb := call("projectBases", map[string]any{})
+	if pb["default"] != userRootPath || pb["bases"] == nil {
+		t.Errorf("projectBases : %v", pb)
+	}
+	cats := call("projectCategories", map[string]any{"base": userRootPath})
+	if !reflect.DeepEqual(cats["categories"], []any{"alpha", "beta"}) {
+		t.Errorf("projectCategories : %v", cats)
+	}
+	if c := call("projectCategories", map[string]any{"base": userRootPath, "backend": "d2"}); !reflect.DeepEqual(c["categories"], []any{"alpha"}) {
+		t.Errorf("catégories de d2 : %v", c)
+	}
+	if r := call("categoryCreate", map[string]any{"base": userRootPath, "category": "alpha"}); r["ok"] != true || r["existed"] != true || r["path"] != "alpha" {
+		t.Errorf("categoryCreate existante : %v", r)
+	}
+	if r := call("categoryCreate", map[string]any{"base": userRootPath, "category": "nouveau"}); r["ok"] != true || r["existed"] != false {
+		t.Errorf("categoryCreate neuve : %v", r)
+	}
+	if r := call("categoryCreate", map[string]any{"base": userRootPath, "category": "../x"}); r["ok"] != false || r["field"] != "category" {
+		t.Errorf("categoryCreate invalide : %v", r)
+	}
+	if r := call("categoryCreate", map[string]any{"base": "/etc", "category": "x"}); r["ok"] != false || r["field"] != "base" {
+		t.Errorf("base étrangère : %v", r)
+	}
+	u.scanLeaks(t)
+}

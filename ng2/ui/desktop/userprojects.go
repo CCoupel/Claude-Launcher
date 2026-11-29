@@ -173,73 +173,131 @@ func (u *userSpace) pushState() {
 	}
 }
 
-// rows : arbre « backend → catégorie → projet » (découverte + trace).
+// userRootPath : chemin de l'UNIQUE racine virtuelle de l'arbre d'un utilisateur (équivalent de la base d'un administrateur) ; userRootName : son nom affiché.
+const (
+	userRootPath = "PROJETS"
+	userRootName = "Mes projets"
+)
+
+// userProjInfo : ProjInfo (mêmes indicateurs que l'admin : point de session, pastilles git et conteneur) d'un projet de l'utilisateur.
+func (u *userSpace) userProjInfo(bn string, p core.UserProject, open bool) core.ProjInfo {
+	pi := core.ProjInfo{Open: open, Backend: bn, CtrKnown: true, Ctr: core.Found{Backend: bn, Name: p.Object, Project: p.Project, Running: p.Running}}
+	if m := p.Meta; m != nil {
+		pi.GitOK = true
+		pi.Git = core.GitInfo{IsRepo: m.Branch != "", Branch: m.Branch, Main: "main", Dirty: m.Dirty, Upstream: true, Ahead: m.Ahead, Behind: m.Behind}
+		if m.Branch == "master" {
+			pi.Git.Main = "master"
+		}
+	}
+	d, why := core.SessionOf(pi)
+	pi.Dot, pi.DotWhy = d, why
+	return pi
+}
+
+// rows : arbre de l'utilisateur, MÊME FORME que celui de l'administrateur — racine virtuelle → catégories (union de celles de tous ses backends) →
+// projets ; le backend n'est qu'un attribut du projet (jamais un niveau). Découverte + trace.
 func (u *userSpace) rows() []userRow {
 	disc, bs := u.discover(false)
 	traces, _ := u.sp.LoadTraces()
-	var rows []userRow
-	names := make([]string, 0, len(bs))
+	type item struct {
+		cat, name, bn string
+		row           userRow
+	}
+	var items []item
+	seen := map[string]bool{}
+	reach := map[string]bool{}
 	for _, b := range bs {
-		names = append(names, b.Name)
-	}
-	sort.Strings(names)
-	for _, bn := range names {
-		d := disc[bn]
-		rows = append(rows, userRow{Row: Row{Kind: "root", Name: bn, Path: bn, Depth: 0}, Backend: bn})
-		type item struct {
-			cat, name string
-			row       userRow
+		d := disc[b.Name]
+		reach[b.Name] = d != nil && d.err == nil
+		if !reach[b.Name] {
+			continue
 		}
-		var items []item
-		seen := map[string]bool{}
-		if d != nil && d.err == nil {
-			for _, p := range d.projects {
-				id := core.UserProjectID(bn, p.Category, p.Project)
-				seen[id] = true
-				r := userRow{Row: Row{Kind: "project", Name: p.Project, Path: id, Depth: 2, Open: u.term(id) != nil}, Backend: bn, Stopped: !p.Running}
-				if p.Meta != nil {
-					r.StateAt = p.Meta.Seen.UTC().Format(time.RFC3339)
-				}
-				if p.Running {
-					r.StateAt = time.Now().UTC().Format(time.RFC3339)
-				}
-				items = append(items, item{p.Category, p.Project, r})
+		for _, p := range d.projects {
+			id := core.UserProjectID(b.Name, p.Category, p.Project)
+			seen[id] = true
+			pi := u.userProjInfo(b.Name, p, u.term(id) != nil)
+			dot := core.DotIndicator(pi)
+			r := userRow{Row: Row{Kind: "project", Name: p.Project, Path: id, Depth: 1, Dot: &dot, Badges: core.BadgeIndicators(pi), GitOK: pi.GitOK, Open: pi.Open,
+				Color: core.Colour256Hex("75")}, Backend: b.Name, Stopped: !p.Running}
+			if p.Meta != nil {
+				r.StateAt = p.Meta.Seen.UTC().Format(time.RFC3339)
 			}
-		}
-		for _, t := range traces {
-			id := core.UserProjectID(bn, t.Category, t.Project)
-			if t.Backend != bn || seen[id] {
-				continue
+			if p.Running {
+				r.StateAt = time.Now().UTC().Format(time.RFC3339)
 			}
-			r := userRow{Row: Row{Kind: "project", Name: t.Project, Path: id, Depth: 2}, Backend: bn}
-			if d == nil || d.err != nil { // backend injoignable : la trace seule
-				reason := "backend injoignable"
-				if m := u.secretMessages()[bn]; m != "" {
-					reason = m
-				}
-				r.Unreachable = &rowUnreach{Backend: bn, Reason: reason}
-			} else { // objet disparu d'un backend joignable
-				r.Missing = &rowGone{Backend: bn, Seen: t.LastSeen.UTC().Format(time.RFC3339)}
-			}
-			items = append(items, item{t.Category, t.Project, r})
-		}
-		sort.Slice(items, func(i, j int) bool {
-			if items[i].cat != items[j].cat {
-				return items[i].cat < items[j].cat
-			}
-			return items[i].name < items[j].name
-		})
-		cat := ""
-		for _, it := range items {
-			if it.cat != cat {
-				cat = it.cat
-				rows = append(rows, userRow{Row: Row{Kind: "cat", Name: cat, Path: bn + "/" + cat, Depth: 1}, Backend: bn})
-			}
-			rows = append(rows, it.row)
+			items = append(items, item{p.Category, p.Project, b.Name, r})
 		}
 	}
-	if rows == nil {
-		rows = []userRow{}
+	known := map[string]bool{}
+	for _, b := range bs {
+		known[b.Name] = true
+	}
+	for _, t := range traces {
+		id := core.UserProjectID(t.Backend, t.Category, t.Project)
+		if !known[t.Backend] || seen[id] {
+			continue
+		}
+		r := userRow{Row: Row{Kind: "project", Name: t.Project, Path: id, Depth: 1}, Backend: t.Backend}
+		if !reach[t.Backend] { // backend injoignable : la trace seule
+			reason := "backend injoignable"
+			if m := u.secretMessages()[t.Backend]; m != "" {
+				reason = m
+			}
+			r.Unreachable = &rowUnreach{Backend: t.Backend, Reason: reason}
+			r.Dot = &core.Indicator{Icon: "✕", Tone: core.ToneRed, Text: reason}
+		} else { // objet disparu d'un backend joignable
+			r.Missing = &rowGone{Backend: t.Backend, Seen: t.LastSeen.UTC().Format(time.RFC3339)}
+			r.Dot = &core.Indicator{Icon: "✕", Tone: core.ToneRed, Text: "projet disparu du backend (Purger pour effacer la trace)"}
+		}
+		items = append(items, item{t.Category, t.Project, t.Backend, r})
+	}
+	rows := []userRow{}
+	if len(items) == 0 { // comme l'admin : une racine sans projet n'est pas affichée
+		return rows
+	}
+	sort.Slice(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if a.cat != b.cat {
+			return a.cat < b.cat
+		}
+		if a.name != b.name {
+			return a.name < b.name
+		}
+		return a.bn < b.bn
+	})
+	count := map[string]int{}
+	for _, it := range items {
+		count[it.name]++
+	}
+	rows = append(rows, userRow{Row: Row{Kind: "root", Name: userRootName, Path: userRootPath}})
+	cat := ""
+	catAt := -1
+	for k, it := range items {
+		if it.cat != cat || catAt < 0 {
+			cat = it.cat
+			rows = append(rows, userRow{Row: Row{Kind: "cat", Name: cat, Path: cat}})
+			catAt = len(rows) - 1
+		}
+		r := it.row
+		r.Key = it.name
+		if count[it.name] > 1 {
+			r.Key = it.cat + "-" + it.name
+		}
+		r.Last = k+1 == len(items) || items[k+1].cat != it.cat
+		rows = append(rows, r)
+	}
+	// dernier enfant de chaque niveau (catégories) : comme ScanTree
+	for i := range rows {
+		if rows[i].Kind != "cat" {
+			continue
+		}
+		rows[i].Last = true
+		for j := i + 1; j < len(rows); j++ {
+			if rows[j].Kind == "cat" {
+				rows[i].Last = false
+				break
+			}
+		}
 	}
 	return rows
 }
@@ -295,7 +353,8 @@ func refusal(field, code, msg string) map[string]any {
 type userProjArgs struct {
 	Path, Backend, Project, Category, Name, Image, Repo string
 	Confirm                                             string
-	Pane, Data, Kind, Choice, SHA                       string
+	Pane, Data, Kind, Choice, SHA, Base                 string
+	NewCategory                                         bool
 	Binary                                              bool
 	Cols, Rows                                          int
 	DryRun                                              bool
@@ -347,7 +406,13 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 	case "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync":
 		return u.termCall(method, a)
 	case "newInfo":
-		return u.newInfo(), nil
+		return u.newInfo(a.Path), nil
+	case "projectBases":
+		return u.projectBases(), nil
+	case "projectCategories":
+		return u.projectCategories(a)
+	case "categoryCreate":
+		return u.categoryCreate(a)
 	case "create":
 		return u.createProject(c, a)
 	case "projectSettings":
@@ -358,17 +423,110 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 	return nil, fmt.Errorf("%s : %s", method, msgNoSpaceMethod)
 }
 
-func (u *userSpace) newInfo() map[string]any {
+// imageList : socles proposés à l'utilisateur (le premier : l'image par défaut) et l'index de celle qui est présélectionnée.
+func (u *userSpace) imageList() (images []string, def int) {
+	images = []string{core.UserDefaultImage()}
+	return images, 0
+}
+
+// newInfo : MÊME FORME que celle de l'administrateur (actions.go newInfo) — roots, bases, default, auth, template, exec, images, labels, backends, backend —
+// complétée de maxProjects et count. exec : 0 = « hôte » (n'existe pas pour un utilisateur), k+1 = images[k].
+func (u *userSpace) newInfo(path string) map[string]any {
 	_, bs, _ := u.engines()
-	img := core.UserDefaultImage()
-	var list []map[string]any
+	names := make([]string, 0, len(bs))
+	keys := map[string]bool{}
 	for _, b := range bs {
-		list = append(list, map[string]any{"name": b.Name, "type": b.Type, "image": img})
+		names = append(names, b.Name)
+		keys[b.Name] = false // pas de clé SSH de clonage pour un utilisateur (jeton GitHub : LOT-3.3)
 	}
-	if list == nil {
-		list = []map[string]any{}
+	out := map[string]any{"roots": []string{userRootPath}, "bases": []BaseInfo{{Path: userRootPath}}, "default": userRootPath,
+		"auth": map[string]any{"token": false, "sshKey": keys}, "template": latestTemplate(), "maxProjects": core.UserMaxProjects(), "count": u.projectCount()}
+	images, idx := u.imageList()
+	be := ""
+	if len(names) > 0 {
+		be = names[0]
 	}
-	return map[string]any{"backends": list, "defaultImage": img, "maxProjects": core.UserMaxProjects(), "count": u.projectCount()}
+	exec := idx + 1
+	if path != "" { // F2 d'un projet existant : son backend et son socle
+		if _, p, _, found, err := u.findProject(path); err == nil && found {
+			be = p.Backend
+			if p.Image != "" {
+				k := -1
+				for i, im := range images {
+					if im == p.Image {
+						k = i
+					}
+				}
+				if k < 0 {
+					images, k = append([]string{p.Image}, images...), 0
+				}
+				exec = k + 1
+			}
+			out["path"], out["name"] = path, p.Project
+		}
+	}
+	labels := make([]string, len(images))
+	for i, im := range images {
+		labels[i] = core.ImageLabel(im)
+	}
+	out["exec"], out["images"], out["labels"], out["backends"], out["backend"] = exec, images, labels, names, be
+	return out
+}
+
+// projectBases : la base virtuelle unique (forme de l'admin : {bases:[{path,missing}], default}).
+func (u *userSpace) projectBases() map[string]any {
+	return map[string]any{"bases": []BaseInfo{{Path: userRootPath}}, "default": userRootPath}
+}
+
+// categories : union des catégories des projets découverts (cache) et tracés, tous backends (ou le seul backend donné), triée.
+func (u *userSpace) categories(backend string) []string {
+	disc, _ := u.discover(false)
+	set := map[string]bool{}
+	for bn, d := range disc {
+		if backend != "" && bn != backend || d == nil || d.err != nil {
+			continue
+		}
+		for _, p := range d.projects {
+			set[p.Category] = true
+		}
+	}
+	if traces, err := u.sp.LoadTraces(); err == nil {
+		for _, t := range traces {
+			if backend == "" || t.Backend == backend {
+				set[t.Category] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for c := range set {
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// projectCategories : {categories:[…]} comme l'admin ; base : la racine virtuelle seulement.
+func (u *userSpace) projectCategories(a userProjArgs) (any, error) {
+	if a.Base != "" && a.Base != userRootPath {
+		return map[string]any{"ok": false, "field": "base", "msg": "base inconnue"}, nil
+	}
+	return map[string]any{"categories": u.categories(a.Backend)}, nil
+}
+
+// categoryCreate : une catégorie n'est qu'un label des projets (aucun objet, aucun dossier) : « création » virtuelle — nom validé, existed vrai si un
+// projet la porte déjà ; elle n'existe réellement qu'avec son premier projet.
+func (u *userSpace) categoryCreate(a userProjArgs) (any, error) {
+	if a.Base != "" && a.Base != userRootPath {
+		return map[string]any{"ok": false, "field": "base", "msg": "base inconnue"}, nil
+	}
+	if msg := core.ValidUserProjectName(a.Category); msg != "" {
+		return map[string]any{"ok": false, "field": "category", "msg": msg}, nil
+	}
+	existed := false
+	for _, c := range u.categories("") {
+		existed = existed || c == a.Category
+	}
+	return map[string]any{"ok": true, "path": a.Category, "existed": existed}, nil
 }
 
 // createProject : crée l'objet labellisé du projet (arrêté) sur le backend choisi ; limite de projets, noms, image par défaut.

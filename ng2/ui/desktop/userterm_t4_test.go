@@ -29,7 +29,10 @@ type ut4 struct {
 	sock  string
 }
 
-func ut4Start(t *testing.T) *ut4 {
+func ut4Start(t *testing.T) *ut4 { return ut4StartWith(t, "") }
+
+// ut4StartWith : extra = branche supplémentaire du « case » de exec du faux docker (avant le cas par défaut).
+func ut4StartWith(t *testing.T, extra string) *ut4 {
 	t.Helper()
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux absent")
@@ -75,6 +78,7 @@ case "$1" in
         done
         eval "exec env -u TMUX tmux $args" ;;
       *tee*) cat > "$F/$(basename "$prev")" ;;
+` + extra + `
       *"head -c"*) f="$F/$(basename "$prev2")"; [ -f "$f" ] && cat "$f" || exit 1 ;;
       *) : ;;
     esac ;;

@@ -87,12 +87,10 @@ func TestSpacesInitVideEtBackendsIsoles255(t *testing.T) {
 	if rb["space"].(map[string]any)["empty"] != true {
 		t.Errorf("bob doit voir un espace vide : %v", rb["space"])
 	}
-	// LOT-3.2 : l'arbre de l'utilisateur ne porte QUE ses propres backends (ici « mien ») ; aucun projet ni nom de la racine ou des backends de l'admin
-	for _, r := range ra["state"].(map[string]any)["rows"].([]any) {
-		m := r.(map[string]any)
-		if m["kind"] == "project" || m["kind"] == "cat" || m["kind"] != "root" || m["name"] != "mien" || m["path"] != "mien" {
-			t.Errorf("ligne étrangère à l'espace de l'utilisateur : %v", m)
-		}
+	// LOT-3.2 : même forme d'arbre que l'admin (racine virtuelle → catégories → projets, le backend en attribut) ; sans projet : aucune ligne, jamais un
+	// niveau « backend » ni un nom de la racine ou des backends de l'admin
+	if rows := ra["state"].(map[string]any)["rows"].([]any); len(rows) != 0 {
+		t.Errorf("alice (sans projet) voit des lignes : %v", rows)
 	}
 	if rows := rb["state"].(map[string]any)["rows"].([]any); len(rows) != 0 {
 		t.Errorf("bob (sans backend) voit des lignes : %v", rows)
