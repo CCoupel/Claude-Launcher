@@ -382,7 +382,7 @@ function renderHead() {
     const t = el('span', 'txt', a.text); t.title = a.text;
     if (a.click) t.onclick = () => (a.kind === 'hubcfg' ? diagBox() : call('alert', { kind: a.kind }));
     const x = el('span', 'x', '✕'); x.title = 'masquer (Ctrl+U)'; x.onclick = () => call('dismiss', { kind: a.kind });
-    if (a.kind === 'github') d.append(t); else d.append(t, x); // alerte GitHub (quota / injoignable) : non masquable (#199)
+    if (/^github/.test(a.kind)) d.append(t); else d.append(t, x); // alerte GitHub (quota / injoignable, #199 ; « github-… » : jeton GitHub de l'utilisateur, #281) : non masquable
     al.appendChild(d);
   }
   const u = $('usage'); u.textContent = '';

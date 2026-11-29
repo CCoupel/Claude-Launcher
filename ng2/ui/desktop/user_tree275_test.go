@@ -122,3 +122,16 @@ func TestClientBoiteGithubUtilisateur281(t *testing.T) {
 		t.Error("la page Launcher de l'admin doit rester stPageConf (écrans de l'admin inchangés)")
 	}
 }
+
+// #281 (J6b) : alertes, consommation (usage/usageMsg/stale) et connexion claude.ai rendues par le même renderHead pour l'admin et l'utilisateur.
+func TestClientParitéEnTêteAdminUtilisateur281(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "head_parity.js"), filepath.Join(wd, "frontend", "app.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}

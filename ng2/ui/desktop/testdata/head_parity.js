@@ -1,0 +1,38 @@
+// Parité (#281, J6b) : le bandeau d'alertes, la consommation Claude (usage / usageMsg / stale) et la connexion claude.ai (login / loginBad) sont rendus
+// par le MÊME renderHead pour l'admin et pour l'utilisateur — mêmes champs, même DOM ; alertes « github-… » non masquables.
+// app.js RÉEL sous node. Usage : node head_parity.js app.js
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const src = fs.readFileSync(process.argv[2], 'utf8');
+const at = src.indexOf('function renderHead()'); let d = 0, end = -1;
+for (let k = src.indexOf('{', at); k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && --d === 0) { end = k + 1; break; } }
+const fn = src.slice(at, end);
+if (/whoSpace|stUserSpace|admin/.test(fn)) { console.log('KO : renderHead teste l\'espace (admin/utilisateur) : le rendu doit être commun'); process.exit(1); }
+class N { constructor(t) { this.tag = t; this.children = []; this.className = ''; this._tc = ''; this.style = {}; this.classList = { add: (c) => { this.className += ' ' + c; }, toggle: () => {}, contains: () => false }; }
+  append(...a) { for (const x of a) this.children.push(typeof x === 'string' ? { tag: '#t', s: x, children: [] } : x); } appendChild(x) { this.append(x); return x; }
+  set textContent(v) { this._tc = v; if (v === '') this.children = []; } get textContent() { return this._tc; }
+  dump() { return '<' + this.tag + ' ' + this.className.trim() + '>' + this._tc + this.children.map((c) => (c.s != null ? c.s : c.dump())).join('') + '</' + this.tag + '>'; } }
+function run(space, snap) {
+  const ids = {}; const $ = (id) => (ids[id] = ids[id] || new N(id));
+  const ctx = { S: { snap, filter: '', quit: 0 }, $, el: (t, c, x) => { const n = new N(t); if (c) n.className = c; if (x != null) n.append(String(x)); return n; }, call: () => {}, quitText: () => '', diagBox() {},
+    whoSpace: space, window: {}, console };
+  vm.createContext(ctx); vm.runInContext(fn + '\nrenderHead();', ctx);
+  return ['alerts', 'usage', 'login', 'msg'].map((i) => ids[i] ? ids[i].dump() : '').join('|');
+}
+const base = { version: 'Claude-Launcher-X', tpl: 't', rows: [], tabs: [], status: '', alerts: [] };
+const snaps = {
+  'consommation': Object.assign({}, base, { usage: [{ label: 'session', pct: 42, tone: 'blue', reset: 'dans 2 h', resetLevel: 'green' }, { label: 'semaine', pct: 90, tone: 'red', reset: 'ven.', alert: '⚠ épuisé ~14:00', resetLevel: 'red' }], stale: 'données de 12:03' }),
+  'chargement': Object.assign({}, base, { usage: [], usageMsg: 'chargement…' }),
+  'connexion à faire': Object.assign({}, base, { usage: [], usageMsg: 'indisponible', login: 'connexion claude.ai à faire', loginBad: false }),
+  'connexion expirée': Object.assign({}, base, { usage: [], login: 'connexion claude.ai expirée', loginBad: true }),
+  'alertes': Object.assign({}, base, { usage: [], alerts: [{ kind: 'github-gh', color: 'orange', text: '⚠ gh absent de l\'image', click: false }] }),
+};
+let ko = 0;
+for (const [n, s] of Object.entries(snaps)) {
+  try { const a = run(null, s), u = run({ admin: false, login: 'alice' }, s); assert.strictEqual(a, u, 'rendu différent admin / utilisateur'); assert.ok(a.length > 20); } catch (e) { ko++; console.log('KO', n, '—', e.message); }
+}
+try { // alerte github-… : pas de ✕ ; autres alertes : ✕
+  const gh = run({ admin: false }, snaps['alertes']); assert.ok(!/✕/.test(gh), 'alerte github-… masquable');
+  const other = run({ admin: false }, Object.assign({}, base, { usage: [], alerts: [{ kind: 'template', color: 'orange', text: 't' }] })); assert.ok(/✕/.test(other));
+} catch (e) { ko++; console.log('KO alertes —', e.message); }
+if (ko) { console.log(ko + ' KO'); process.exit(1); }
+console.log('ok');
