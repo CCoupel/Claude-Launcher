@@ -18,7 +18,7 @@ import (
 const (
 	userAttnMaxFiles = 8
 	userAttnFileMax  = 64 << 10 // = la charge maximale que le hook écrit (head -c 65536) : aucune attente perdue en silence
-	userAttnOutMax   = userAttnMaxFiles * (userAttnFileMax + 64)
+	userAttnOutMax   = userAttnMaxFiles * (userAttnFileMax + 192)
 )
 
 // userAttnScript : pour chaque <n>.json du dossier ($1, jamais un lien), une ligne « <jeton $4> <n>.json <mtime> » puis son contenu (au plus $3 octets). Le jeton est
