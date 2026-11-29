@@ -72,6 +72,14 @@ type spaceHub struct {
 }
 
 // get : l'instance de l'espace sp (créée à la première requête).
+// gateOf : plafonds de l'utilisateur ; jamais nil (userSpace construit hors spaceHub.get).
+func (u *userSpace) gateOf() *core.UserGate {
+	if u.gate == nil {
+		u.gate = core.NewUserGate()
+	}
+	return u.gate
+}
+
 func (h *spaceHub) get(sp core.Space, login string) *userSpace {
 	h.mu.Lock()
 	defer h.mu.Unlock()

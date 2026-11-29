@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -470,13 +469,11 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	if err := e.startRaw(cat, name); err != nil {
 		return fail(err)
 	}
-	// échec fermé : « absent » = code de sortie 1 de test ; toute autre issue (délai, exec en erreur, code 2…) laisse « préexistant » — le dossier n'est jamais effacé
-	if merr := e.ExecD(userReadTimeout, obj, false, nil, io.Discard, "test", "-d", dir); merr != nil {
-		var ee *exec.ExitError
-		preexisted = !(errors.As(merr, &ee) && ee.ExitCode() == 1)
-	} else {
-		preexisted = true
-	}
+	// échec fermé : « absent » doit être AFFIRMÉ sur la sortie standard (un code de sortie 1 est ambigu : kubectl exec l'emploie aussi pour ses propres
+	// erreurs) ; toute autre issue (délai, exec en erreur, sortie vide ou autre) laisse « préexistant » — le dossier n'est jamais effacé
+	var mesure strings.Builder
+	merr := e.ExecD(userReadTimeout, obj, false, nil, &mesure, "sh", "-c", `test -d "$1" && echo present || echo absent`, "sh", dir)
+	preexisted = !(merr == nil && strings.TrimSpace(mesure.String()) == "absent")
 	if o.Source == "git" {
 		progress("clonage", 50)
 		args := append(append([]string{"git"}, gitHardening...), "clone", "--", o.URL, dir)

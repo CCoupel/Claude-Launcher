@@ -1062,7 +1062,7 @@ func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
 		http.NotFound(rw, r)
 		return
 	}
-	e.ServeUserFile(rw, r, cat, name, sub, u.gate)
+	e.ServeUserFile(rw, r, cat, name, sub, u.gateOf())
 }
 
 // projectMove : renomme / déplace un projet du MÊME backend (dossier déplacé dans le conteneur, objet recréé aux nouveaux labels).

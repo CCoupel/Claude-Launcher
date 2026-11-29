@@ -143,7 +143,7 @@ func TestSoclesUtilisateur275(t *testing.T) {
 
 // Parité admin : un projet porte un env.yaml avec son image (écrit à la création) ; sans fichier, projectApply le crée avec l'image courante du projet.
 func TestEnvYamlImageCourante275(t *testing.T) {
-	u := ut4StartWith(t, `      *"test -d"*) exit 1 ;;`) // le dossier du projet n'existe pas encore
+	u := ut4StartWith(t, `      *"test -d"*) echo absent ;;`) // le dossier du projet n'existe pas encore
 	u.twoBackends(t, "github-1111", "d")
 	if r := u.mk(t, "alice", "d", "cat", "proj"); r["ok"] == false {
 		t.Fatalf("create : %v", r)

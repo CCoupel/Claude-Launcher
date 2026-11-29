@@ -79,7 +79,7 @@ case "$1" in
   inspect) echo github-9 ;;
   exec)
     case "$*" in
-      *"test -d"*) [ -f "` + dir + `/mesure-en-erreur" ] && exit 2; [ -f "` + dir + `/preexiste" ] ;;
+      *"test -d"*) [ -f "` + dir + `/mesure-en-erreur" ] && exit 2; [ -f "` + dir + `/mesure-kubectl-1" ] && exit 1; [ -f "` + dir + `/preexiste" ] && echo present || echo absent ;;
       *"git "*) exit 1 ;;
       *) : ;;
     esac ;;
@@ -151,16 +151,18 @@ func TestImageParDefautListeVide275(t *testing.T) {
 	}
 }
 
-// R-a : la mesure « le dossier existait-il ? » en erreur (autre code que 1) = préexistant : le dossier n'est JAMAIS effacé.
+// R-a : la mesure « le dossier existait-il ? » en erreur — autre code, ou code 1 comme un kubectl exec en échec — = préexistant : jamais effacé.
 func TestMesureEnErreurNeSupprimeRien275(t *testing.T) {
-	dir, e := a1Fake(t)
-	_ = os.WriteFile(filepath.Join(dir, "mesure-en-erreur"), nil, 0o644)
-	sp, _ := UserSpace("github-9")
-	if err := sp.CreateProjectFull(context.Background(), e, "cat", "p", CreateOpts{Source: "git", URL: "https://github.com/a/b.git"}); err == nil {
-		t.Fatal("clone en échec accepté")
-	}
-	b, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
-	if strings.Contains(string(b), "rm -rf") {
-		t.Errorf("rm -rf malgré une mesure en erreur :\n%s", b)
+	for _, marque := range []string{"mesure-en-erreur", "mesure-kubectl-1"} {
+		dir, e := a1Fake(t)
+		_ = os.WriteFile(filepath.Join(dir, marque), nil, 0o644)
+		sp, _ := UserSpace("github-9")
+		if err := sp.CreateProjectFull(context.Background(), e, "cat", "p", CreateOpts{Source: "git", URL: "https://github.com/a/b.git"}); err == nil {
+			t.Fatalf("%s : clone en échec accepté", marque)
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
+		if strings.Contains(string(b), "rm -rf") {
+			t.Errorf("%s : rm -rf malgré une mesure en erreur :\n%s", marque, b)
+		}
 	}
 }
