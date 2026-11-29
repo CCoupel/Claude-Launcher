@@ -251,7 +251,7 @@ function stRenderFoot() {
     left.appendChild(el('span', 'dim', 'Chargement…'));
   } else {
     left.appendChild(el('span', 't-green', '✓ valide'));
-    if (!ch.length) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer'));
+    if (!ch.length && stUserSpace()) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé sans raison affichée
   }
   const txt = el('button', 'btn', 'Éditer en YAML'); txt.onclick = () => stText(ST_KIND[ST.page]);
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
@@ -1800,7 +1800,7 @@ function pjFoot(f) {
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
   save.disabled = !dirty || errs > 0 || !(pj && pj.d);
   save.title = errs ? 'Corriger les erreurs avant d\'enregistrer' : !dirty ? 'aucun changement' : '';
-  if (!dirty && !errs) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // jamais de bouton grisé muet
+  if (!dirty && !errs && stUserSpace()) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé muet
   save.onclick = () => pjSave();
   if (stUserSpace()) f.append(left, el('span', 'sp'), cancel, save); // pas d'édition YAML d'env.yaml dans l'espace utilisateur
   else f.append(left, el('span', 'sp'), txt, cancel, save);

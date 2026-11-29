@@ -37,3 +37,32 @@ func TestAucunSubstitutUtilisateur275(t *testing.T) {
 		}
 	}
 }
+
+// #275 (règle permanente) : le multiuser ne change PAS les écrans de l'admin. Gardes sur les composants partagés : la grille du
+// dialogue « Nouveau projet » garde sa cellule vide d'origine, le style de la ligne « aucun projet » n'est pas touché, et les messages
+// « aucun changement à enregistrer » (ajoutés pour l'utilisateur) ne s'affichent que dans l'espace utilisateur.
+func TestEcransAdminInchanges275(t *testing.T) {
+	app, err := os.ReadFile(filepath.Join("frontend", "app.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := os.ReadFile(filepath.Join("frontend", "settings.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	css, err := os.ReadFile(filepath.Join("frontend", "style.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(app), "const w = el('div', 'fe err'); f.append(el('span', ''), w); return w; };") {
+		t.Error("dialogue « Nouveau projet » : la cellule vide d'origine de la grille (span + .fe) doit rester pour l'admin")
+	}
+	if strings.Contains(string(css), ".row.empty { position: static") {
+		t.Error("style.css : la ligne « aucun projet » de l'admin ne doit pas être restylée")
+	}
+	for i, l := range strings.Split(string(set), "\n") {
+		if strings.Contains(l, "aucun changement à enregistrer") && !strings.Contains(l, "stUserSpace()") {
+			t.Errorf("settings.js:%d : « aucun changement à enregistrer » doit rester propre à l'espace utilisateur : %s", i+1, strings.TrimSpace(l))
+		}
+	}
+}

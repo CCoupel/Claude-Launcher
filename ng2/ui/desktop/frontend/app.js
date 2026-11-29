@@ -2461,7 +2461,7 @@ async function newProject(pre) {
     const tplBox = el('div', 'urlbox dim'); tplBox.textContent = 'Template adopté : ' + (info.template || 'version inconnue') + ' — dossier et git init (remote si fourni), /init-project proposé à la première ouverture.';
     b.append(urlBox, tplBox);
     b.append(el('div', 'cap', '2 · Emplacement'));
-    const field = (label, ctl) => { f.append(el('label', '', label), ctl); const w = el('div', 'fe err'); f.append(w); return w; }; // `.fe` occupe la colonne 2 (masqué vide) : pas de cellule vide qui décale la grille
+    const field = (label, ctl) => { f.append(el('label', '', label), ctl); const w = el('div', 'fe err'); f.append(el('span', ''), w); return w; };
     const base = el('select');
     for (const x of bases) { const o = el('option', '', x); o.value = x; base.appendChild(o); }
     base.value = sp.base || info.default || bases[0] || '';
@@ -2498,7 +2498,7 @@ async function newProject(pre) {
     const remote = el('input'); remote.placeholder = 'URL du remote, ex. git@github.com:moi/projet.git (facultatif : sans URL, pas de remote)';
     const remoteL = el('label', '', 'Remote git');
     f.append(remoteL, remote);
-    const ex = execFields(info, f); exRef = ex; f.addEventListener('change', upd);
+    const ex = execFields(info, f); exRef = ex; if (user) f.addEventListener('change', upd); // le backend choisi fait partie du chemin d'un utilisateur
     let nameTouched = false;
     const updAuth = () => { const a = authLine(info.auth, url.value, ex().backend || '', user); auth.textContent = a.text; auth.className = 'authline ' + (a.ok ? 'ok' : 'warn'); };
     const setSrc = (v) => {
