@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -357,6 +358,8 @@ type userProjArgs struct {
 	NewCategory                                         bool
 	Binary                                              bool
 	Cols, Rows                                          int
+	Source, URL, Remote, Job                            string
+	Run                                                 bool
 	DryRun                                              bool
 	Options                                             json.RawMessage
 }
@@ -415,6 +418,10 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 		return u.categoryCreate(a)
 	case "create":
 		return u.createProject(c, a)
+	case "createCancel":
+		return u.createCancel(a.Job)
+	case "initProposalAnswer":
+		return u.initProposalAnswer(a)
 	case "projectSettings":
 		return u.projectSettings(a)
 	case "projectApply":
@@ -535,10 +542,19 @@ func (u *userSpace) categoryCreate(a userProjArgs) (any, error) {
 	return map[string]any{"ok": true, "path": a.Category, "existed": existed}, nil
 }
 
-// createProject : crée l'objet labellisé du projet (arrêté) sur le backend choisi ; limite de projets, noms, image par défaut.
+// createProject : MÊMES arguments et réponses que `create` de l'admin (newproject.go) — source empty | template | git, remote, url, image, backend,
+// category/newCategory, name. empty/template : synchrone, le projet créé est OUVERT (comme l'admin) ; git : asynchrone ({job}), progression dans le
+// snapshot (newJob), annulable (createCancel), UNE création à la fois par utilisateur. Refus : {ok:false, field, code, msg}.
 func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 	if msg := u.admitCfg(time.Now()); msg != "" {
 		return map[string]any{"ok": false, "code": "rate", "status": 429, "msg": msg}, nil
+	}
+	source := a.Source
+	if source == "" {
+		source = "empty"
+	}
+	if a.Base != "" && a.Base != userRootPath {
+		return refusal("base", "invalid", "base inconnue"), nil
 	}
 	es, _, _ := u.engines()
 	e, ok := es[a.Backend]
@@ -554,10 +570,17 @@ func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 	if msg := core.ValidUserProjectName(a.Name); msg != "" {
 		return refusal("name", "invalid", msg), nil
 	}
-	if a.Repo != "" {
-		if _, err := core.ValidateCloneURL(a.Repo); err != nil {
-			return refusal("repo", "invalid", err.Error()), nil
+	switch source {
+	case "empty", "template":
+		if why := core.ValidateRemote(a.Remote); why != "" {
+			return refusal("remote", "invalid", why), nil
 		}
+	case "git":
+		if _, err := core.ValidateCloneURL(a.URL); err != nil {
+			return refusal("url", "invalid", err.Error()), nil
+		}
+	default:
+		return nil, fmt.Errorf("source inconnue : %q", a.Source)
 	}
 	image := a.Image
 	if image == "" {
@@ -569,21 +592,188 @@ func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 	if !u.sp.ImageAllowed(image) { // liste blanche de l'utilisateur (Réglages → Défauts) : jamais une image libre (m7)
 		return refusal("image", "forbidden", "image hors de ta liste de socles : ajoute-la dans Réglages → Défauts"), nil
 	}
-	// point d'entrée unique de la création : limite, unicité et création sous le verrou de l'utilisateur ; clone DANS le conteneur si repo
-	if err := u.sp.CreateProjectImage(e, a.Category, a.Name, a.Repo, image); err != nil {
-		var lim core.ErrProjectLimit
-		if errors.As(err, &lim) {
-			return refusal("", "limit", lim.Msg), nil
-		}
-		code := "invalid"
-		if strings.Contains(err.Error(), "déjà ce nom") {
-			return refusal("name", "conflict", err.Error()), nil
-		}
-		return refusal("", code, err.Error()), nil
+	opts := core.CreateOpts{Source: source, URL: a.URL, Remote: a.Remote, Image: image}
+	id := core.UserProjectID(a.Backend, a.Category, a.Name)
+	if source == "git" {
+		return u.startCloneJob(e, a, opts, id)
 	}
+	if err := u.sp.CreateProjectFull(context.Background(), e, a.Category, a.Name, opts); err != nil {
+		return u.createRefusal(err), nil
+	}
+	return u.finishCreate(id)
+}
+
+// createRefusal : refus nommé d'une création.
+func (u *userSpace) createRefusal(err error) map[string]any {
+	var lim core.ErrProjectLimit
+	switch {
+	case errors.As(err, &lim):
+		return refusal("", "limit", lim.Msg)
+	case strings.Contains(err.Error(), "déjà ce nom"):
+		return refusal("name", "conflict", err.Error())
+	case strings.HasPrefix(err.Error(), "dépôt"):
+		return refusal("url", "invalid", err.Error())
+	}
+	return refusal("", "invalid", err.Error())
+}
+
+// finishCreate : arbre relu, projet ouvert (comme l'admin : le projet créé est lancé aussitôt).
+func (u *userSpace) finishCreate(id string) (any, error) {
 	u.invalidate()
+	r, err := u.openUserProject(id)
 	u.pushState()
-	return map[string]any{"ok": true, "path": core.UserProjectID(a.Backend, a.Category, a.Name)}, nil
+	if err != nil {
+		return nil, err
+	}
+	if m, ok := r.(map[string]any); ok && m["tab"] != nil {
+		m["ok"], m["path"] = true, id
+		return m, nil
+	}
+	return map[string]any{"ok": true, "path": id}, nil
+}
+
+// ── création asynchrone (source git) ────────────────────────────────────────
+
+// jobSnap : copie de l'état de la création de CETTE identité (jamais celle d'un autre).
+func (u *userSpace) jobSnap() *NewJob {
+	u.jobMu.Lock()
+	defer u.jobMu.Unlock()
+	if u.job == nil {
+		return nil
+	}
+	j := u.job.NewJob
+	return &j
+}
+
+func (u *userSpace) setJob(id string, fn func(j *createJob)) {
+	u.jobMu.Lock()
+	if u.job != nil && u.job.ID == id {
+		fn(u.job)
+	}
+	u.jobMu.Unlock()
+	userHost{u}.changed()
+}
+
+func (u *userSpace) holdJob(id string) {
+	time.AfterFunc(newJobHold.Get(), func() {
+		u.jobMu.Lock()
+		if u.job != nil && u.job.ID == id && u.job.State != "running" {
+			u.job = nil
+		}
+		u.jobMu.Unlock()
+		userHost{u}.changed()
+	})
+}
+
+// startCloneJob : place réservée AVANT toute écriture (une création à la fois par utilisateur), clone DANS le conteneur en tâche de fond, 30 min au plus.
+func (u *userSpace) startCloneJob(e core.Engine, a userProjArgs, o core.CreateOpts, id string) (any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	job := &createJob{NewJob: NewJob{ID: newToken(), Name: strings.TrimSpace(a.Name), Step: "préparation", State: "running"}, cancel: cancel, ctx: ctx}
+	u.jobMu.Lock()
+	if u.job != nil && u.job.State == "running" {
+		u.jobMu.Unlock()
+		cancel()
+		return map[string]any{"ok": false, "msg": "création en cours"}, nil
+	}
+	u.job = job
+	u.jobMu.Unlock()
+	userHost{u}.changed()
+	jid := job.ID
+	o.Progress = func(step string, pct int) { u.setJob(jid, func(j *createJob) { j.Step, j.Pct = step, pct }) }
+	go func() {
+		defer cancel()
+		err := u.sp.CreateProjectFull(ctx, e, a.Category, a.Name, o)
+		switch {
+		case errors.Is(err, context.Canceled):
+			u.setJob(jid, func(j *createJob) { j.State, j.Msg = "failed", "annulée — projet défait" })
+		case err != nil:
+			u.setJob(jid, func(j *createJob) { j.State, j.Msg = "failed", core.ScrubMessage(err.Error()) })
+		default:
+			// « terminé » seulement si le projet s'ouvre ; sinon échec visible (le dépôt cloné reste en place)
+			if _, oerr := u.finishCreate(id); oerr != nil {
+				u.setJob(jid, func(j *createJob) {
+					j.State, j.Msg = "failed", "cloné, mais ouverture impossible : "+core.ScrubMessage(oerr.Error())
+				})
+			} else {
+				u.setJob(jid, func(j *createJob) { j.State, j.Step, j.Pct, j.Msg = "done", "terminé", 100, "" })
+			}
+		}
+		u.holdJob(jid)
+	}()
+	return map[string]any{"job": jid}, nil
+}
+
+// createCancel : arrête le clonage (nettoyage = celui d'un échec) ; sur une création terminée : retire son état.
+func (u *userSpace) createCancel(id string) (any, error) {
+	u.jobMu.Lock()
+	j := u.job
+	u.jobMu.Unlock()
+	if j == nil || j.ID != id {
+		return map[string]any{"ok": false, "msg": "aucune création"}, nil
+	}
+	if j.State == "running" {
+		j.cancel()
+		return map[string]any{"ok": true}, nil
+	}
+	u.jobMu.Lock()
+	u.job = nil
+	u.jobMu.Unlock()
+	userHost{u}.changed()
+	return map[string]any{"ok": true}, nil
+}
+
+// ── proposition /init-project d'un projet créé depuis le template ───────────
+
+// proposeInit : à l'ouverture (état « ready »), évènement initProposal une fois par projet et par instance.
+func (u *userSpace) proposeInit(path string) {
+	t := u.term(path)
+	if t == nil || t.user == nil {
+		return
+	}
+	u.proposedMu.Lock()
+	if u.proposed == nil {
+		u.proposed = map[string]bool{}
+	}
+	done := u.proposed[path]
+	u.proposedMu.Unlock()
+	if done || !t.user.e.InitProposalPending(t.user.cat, t.user.nm) {
+		return
+	}
+	u.proposedMu.Lock()
+	u.proposed[path] = true
+	u.proposedMu.Unlock()
+	if u.emit != nil {
+		u.emit("initProposal", map[string]any{"path": path})
+	}
+}
+
+// initProposalAnswer : run → « /init-project » est tapé dans le leader et le marqueur retiré ; sinon plus de proposition avant le prochain lancement.
+func (u *userSpace) initProposalAnswer(a userProjArgs) (any, error) {
+	t := u.term(a.Path)
+	if t == nil || t.user == nil || !t.user.e.InitProposalPending(t.user.cat, t.user.nm) {
+		return map[string]any{"ok": false, "msg": "aucune proposition en attente"}, nil
+	}
+	u.proposedMu.Lock()
+	if u.proposed == nil {
+		u.proposed = map[string]bool{}
+	}
+	u.proposed[a.Path] = true
+	u.proposedMu.Unlock()
+	if !a.Run {
+		return map[string]any{"ok": true}, nil
+	}
+	leader := ""
+	if l := t.lastLayout(); l != nil {
+		leader = l.Leader
+	}
+	if leader == "" {
+		return map[string]any{"ok": false, "msg": "le leader n'est pas encore prêt : réessayer dans un instant"}, nil
+	}
+	if why := t.input(leader, "/init-project\r"); why != "" {
+		return map[string]any{"ok": false, "msg": "saisie refusée : " + why}, nil
+	}
+	t.user.e.ClearInitProposal(t.user.cat, t.user.nm)
+	return map[string]any{"ok": true}, nil
 }
 
 // refreshProject (F5) : un projet arrêté est démarré (sans session claude), puis l'état est relu ; jamais par le sondage.

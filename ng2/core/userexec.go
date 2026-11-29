@@ -35,10 +35,15 @@ var ErrOutputTooLarge = errors.New("sortie trop volumineuse")
 
 // newCmd : commande de l'exec argv. Backend d'utilisateur : délai d, tuée à l'échéance (et ses tubes libérés peu après).
 func (e Engine) newCmd(d time.Duration, argv []string) *exec.Cmd {
+	return e.newCmdCtx(context.Background(), d, argv)
+}
+
+// newCmdCtx : newCmd annulable par parent (création annulée par l'utilisateur : la commande est tuée).
+func (e Engine) newCmdCtx(parent context.Context, d time.Duration, argv []string) *exec.Cmd {
 	if !e.B.user {
 		return platform.NoWindow(exec.Command(argv[0], argv[1:]...))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), d)
+	ctx, cancel := context.WithTimeout(parent, d)
 	time.AfterFunc(d+time.Second, cancel) // libère le contexte ; l'échéance a déjà tué la commande
 	c := platform.NoWindow(exec.CommandContext(ctx, argv[0], argv[1:]...))
 	c.WaitDelay = 2 * time.Second

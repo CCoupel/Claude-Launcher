@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"archive/tar"
 	"bytes"
 	"encoding/json"
@@ -143,7 +144,12 @@ func (e Engine) runIn(obj string, argv ...string) error {
 
 // runInD : runIn avec le délai d ; la sortie (erreur) est bornée à 64 Kio.
 func (e Engine) runInD(d time.Duration, obj string, argv ...string) error {
-	c := e.newCmd(d, e.ExecArgv(obj, false, false, argv...))
+	return e.runInCtx(context.Background(), d, obj, argv...)
+}
+
+// runInCtx : runInD annulable par ctx.
+func (e Engine) runInCtx(ctx context.Context, d time.Duration, obj string, argv ...string) error {
+	c := e.newCmdCtx(ctx, d, e.ExecArgv(obj, false, false, argv...))
 	eb := &cappedBuf{max: 4 << 10}
 	c.Stderr = eb
 	out, err := readBounded(c, maxSmallOut)
@@ -382,4 +388,140 @@ func (e Engine) objectImage(obj string) string {
 		return ""
 	}
 	return img
+}
+
+// ── création complète (conformité LOT-3.2 : mêmes sources que l'admin) ────────────────────────────────────
+
+// CreateOpts : ce que « create » demande — Source « empty » (git init, remote facultatif), « template » (idem + marqueur /init-project à proposer) ou
+// « git » (clone de URL) ; Image : déjà vérifiée contre la liste blanche de l'utilisateur par l'appelant.
+type CreateOpts struct {
+	Source, URL, Remote, Image string
+	Progress                   func(step string, pct int)
+}
+
+// gitHardening : options de git dans un dépôt potentiellement hostile (aucun programme lancé par le .git/config du projet).
+var gitHardening = []string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never"}
+
+// CreateProjectFull : limite et unicité, objet labellisé, démarrage, puis — empty/template : « git init » (+ « remote add origin »), marqueur du template ;
+// git : clone DANS le conteneur, annulable par ctx. Tout git s'exécute dans le conteneur sous l'uid du traitement (jamais celui du launcher). Un échec ou une
+// annulation défait ce que cet appel a créé (dossier du projet et objet) : DiscardProject.
+func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name string, o CreateOpts) error {
+	progress := o.Progress
+	if progress == nil {
+		progress = func(string, int) {}
+	}
+	if msg := ValidUserProjectName(cat); msg != "" {
+		return errors.New("catégorie : " + msg)
+	}
+	if msg := ValidUserProjectName(name); msg != "" {
+		return errors.New("nom : " + msg)
+	}
+	switch o.Source {
+	case "", "empty", "template":
+		if why := ValidateRemote(o.Remote); why != "" {
+			return errors.New(why)
+		}
+	case "git":
+		if _, err := ValidateCloneURL(o.URL); err != nil {
+			return fmt.Errorf("dépôt : %w", err)
+		}
+	default:
+		return fmt.Errorf("source inconnue : %q", o.Source)
+	}
+	unlock := lockUserCreate(e.B.uid)
+	defer unlock()
+	progress("préparation", 5)
+	objs, lerr := e.listObjects()
+	if lerr != nil && e.B.K8s() {
+		return errors.New("lecture des projets impossible : réessaie dans un instant")
+	}
+	if p := CheckProjectLimit(len(OwnedProjects(e.B.uid, objs))); p != nil {
+		return ErrProjectLimit{p.Msg}
+	}
+	obj := e.ObjectName(cat, name)
+	for _, x := range objs {
+		if x.Name == obj {
+			return errors.New("un projet porte déjà ce nom")
+		}
+	}
+	image := o.Image
+	if image == "" {
+		image = sp.UserDefaultImageOf()
+	}
+	progress("création du conteneur", 15)
+	if err := e.CreateUserProject(cat, name, image); err != nil {
+		return err
+	}
+	dir := UserProjectDir(cat, name)
+	fail := func(err error) error {
+		e.DiscardProject(cat, name)
+		if ctx.Err() != nil {
+			return context.Canceled
+		}
+		return err
+	}
+	progress("démarrage", 30)
+	if err := e.startRaw(cat, name); err != nil {
+		return fail(err)
+	}
+	if o.Source == "git" {
+		progress("clonage", 50)
+		args := append(append([]string{"git"}, gitHardening...), "clone", "--", o.URL, dir)
+		if err := e.runInCtx(ctx, userLongTimeout, obj, args...); err != nil {
+			return fail(err)
+		}
+		progress("terminé", 95)
+		return nil
+	}
+	progress("git init", 60)
+	if err := e.runInCtx(ctx, userCmdTimeout, obj, append(append([]string{"git"}, gitHardening...), "init", "--", dir)...); err != nil {
+		return fail(err)
+	}
+	if r := strings.TrimSpace(o.Remote); r != "" {
+		if err := e.runInCtx(ctx, userCmdTimeout, obj, append(append([]string{"git", "-C", dir}, gitHardening...), "remote", "add", "origin", r)...); err != nil {
+			return fail(err)
+		}
+	}
+	if o.Source == "template" {
+		if err := e.MarkUserInitProposed(cat, name); err != nil {
+			return fail(err)
+		}
+	}
+	progress("terminé", 95)
+	return nil
+}
+
+// DiscardProject : défait un projet que l'appelant vient de créer (échec, annulation) : dossier (si le conteneur répond) puis objet. Au mieux, sans erreur.
+func (e Engine) DiscardProject(cat, name string) {
+	obj := e.ObjectName(cat, name)
+	_ = e.runIn(obj, "rm", "-rf", "--", UserProjectDir(cat, name))
+	_ = e.removeObject(obj)
+}
+
+// InitProposedMarker : marqueur « /init-project à proposer » d'un projet créé depuis le template (hors des commits : .git/info/exclude).
+func InitProposedMarker(cat, name string) string {
+	return UserProjectDir(cat, name) + "/.claude-launcher/init-proposed"
+}
+
+// MarkUserInitProposed : pose le marqueur sous l'uid du traitement, dans le volume du projet, et l'exclut de git.
+func (e Engine) MarkUserInitProposed(cat, name string) error {
+	obj, dir := e.ObjectName(cat, name), UserProjectDir(cat, name)
+	if err := e.runIn(obj, "mkdir", "-p", "--", dir+"/.claude-launcher"); err != nil {
+		return err
+	}
+	if err := e.ExecD(userCmdTimeout, obj, false, strings.NewReader(time.Now().UTC().Format(time.RFC3339)+"\n"), io.Discard, "tee", "--", InitProposedMarker(cat, name)); err != nil {
+		return errors.New("marqueur /init-project impossible à écrire")
+	}
+	_ = e.ExecD(userCmdTimeout, obj, false, strings.NewReader("/.claude-launcher/init-proposed\n"), io.Discard, "tee", "-a", "--", dir+"/.git/info/exclude")
+	return nil
+}
+
+// InitProposalPending : le projet (en marche) attend sa proposition /init-project.
+func (e Engine) InitProposalPending(cat, name string) bool {
+	return e.ExecD(userReadTimeout, e.ObjectName(cat, name), false, nil, io.Discard, "test", "-f", InitProposedMarker(cat, name)) == nil
+}
+
+// ClearInitProposal : retire le marqueur.
+func (e Engine) ClearInitProposal(cat, name string) {
+	_ = e.runIn(e.ObjectName(cat, name), "rm", "-f", "--", InitProposedMarker(cat, name))
 }

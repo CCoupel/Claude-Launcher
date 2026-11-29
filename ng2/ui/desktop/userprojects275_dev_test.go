@@ -89,6 +89,11 @@ func TestUserProjets275Parcours(t *testing.T) {
 	if r := call("create", map[string]any{"backend": "d", "category": "cat", "name": "proj"}); r["ok"] != true || r["path"] != "d/cat/proj" {
 		t.Fatalf("create : %v", r)
 	}
+	// create ouvre le projet (comme l'admin) : on le ferme pour exercer F5 sur un projet arrêté
+	time.Sleep(600 * time.Millisecond) // l'ouverture lancée par create (faux moteur sans tmux) se termine avant la fermeture
+	if r := call("close", map[string]any{"path": "d/cat/proj"}); r["ok"] != true {
+		t.Fatalf("close : %v", r)
+	}
 	p := find("project")
 	if p == nil || p["path"] != "d/cat/proj" || p["stopped"] != true {
 		t.Fatalf("projet absent ou pas arrêté : %v", p)
@@ -100,7 +105,7 @@ func TestUserProjets275Parcours(t *testing.T) {
 		"nom invalide":    {"backend": "d", "category": "cat", "name": "Pas Valide"},
 		"motif réservé":   {"backend": "d", "category": "cat", "name": "x-old-123"},
 		"backend inconnu": {"backend": "zz", "category": "cat", "name": "n"},
-		"dépôt invalide":  {"backend": "d", "category": "cat", "name": "n2", "repo": "ext::sh -c id"},
+		"dépôt invalide":  {"backend": "d", "category": "cat", "name": "n2", "source": "git", "url": "ext::sh -c id"},
 		"image hostile":   {"backend": "d", "category": "cat", "name": "n3", "image": "-v /:/h"},
 	} {
 		if r := call("create", a); r["ok"] != false {

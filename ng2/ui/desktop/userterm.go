@@ -63,7 +63,7 @@ func (h userHost) changed() {
 		})
 	}
 }
-func (h userHost) proposeInit(string)                             {}
+func (h userHost) proposeInit(path string)                        { go h.u.proposeInit(path) }
 func (h userHost) endOpen()                                       {}
 func (h userHost) confNow() core.Config                           { return core.Config{} } // jamais la configuration de l'administrateur
 func (h userHost) conf() core.Config                              { return core.Config{} }
