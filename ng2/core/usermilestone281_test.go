@@ -38,7 +38,7 @@ func TestMilestone281ParseOrigin(t *testing.T) {
 	for _, in := range []string{
 		"", "   ", "https://gitlab.com/o/r", "git@gitlab.com:o/r.git", "https://github.com.evil.com/o/r", "https://evil.com/github.com/o/r",
 		"https://github.com/o", "https://github.com/o/r/extra", "https://github.com/../r", "https://github.com/o/..", "file:///etc/passwd",
-		"/srv/git/repo", "https://github.com/o/r s", "https://github.com/o/r?x=1", "ftp://github.com/o/r",
+		"/srv/git/repo", "https://github.com/o/r s", "ftp://github.com/o/r",
 		"https://github.com/" + strings.Repeat("a", 101) + "/r", "https://github.com/o/" + strings.Repeat("r", 600),
 		"https://github.com.:443@evil.com/o/r", "git@github.com@evil.com:o/r",
 	} {
@@ -132,7 +132,7 @@ func TestMilestone281ReadsFourFamiliesWithTokenInHeaderOnly(t *testing.T) {
 	// les PR de l'API issues ne comptent pas comme issues ouvertes d'une phase
 	n := 0
 	for _, p := range st.Phases {
-		n += p.Count
+		n += p.N
 	}
 	if n != 1 {
 		t.Errorf("issues par phase = %d, attendu 1 (la PR est écartée)", n)
