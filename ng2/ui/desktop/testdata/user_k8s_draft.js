@@ -31,8 +31,8 @@ const ctx = {
   },
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave };', ctx);
-const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser };', ctx);
+const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser } = ctx.__t;
 ctx.stRender = () => {}; ctx.stRenderFoot = () => {}; ctx.stRenderPage = () => {}; ctx.stPoll = () => {};
 let ko = 0;
 const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message, process.env.DBG ? e.stack : ''); } };
@@ -65,10 +65,18 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
   // 5. secret manquant sur un backend enregistré : la raison du serveur est affichée sur sa fiche
   ST.secretsMissing = { nas: 'kubeconfig manquant — colle-le dans Réglages → Backends (carte du backend « nas »)' };
   check('secret manquant affiché', () => assert.ok(/kubeconfig manquant/.test(stBackendForm(saved).text()), 'message absent'));
-  // 6. rubriques de l'espace utilisateur : Backends, Défauts (SES socles), Projet sélectionné — ni Pools, Launcher, Conteneurs, poste
+  // 6. rubriques de l'espace utilisateur : Backends, Défauts (SES socles), Launcher (#281 : la SEULE boîte GitHub), Projet sélectionné — ni Pools, Conteneurs, poste
   check('Défauts ouvert à l\'utilisateur', () => { assert.strictEqual(stUserPageAllowed('defauts', ''), true); assert.strictEqual(stUserPageAllowed('backends', ''), true); });
   check('Projet seulement avec un projet', () => { assert.strictEqual(stUserPageAllowed('projet', ''), false); assert.strictEqual(stUserPageAllowed('projet', 'd/cat/p'), true); });
-  check('rubriques de la plateforme fermées', () => { for (const k of ['pools', 'launcher', 'conteneurs', 'poste', 'maquettes', 'web']) assert.strictEqual(stUserPageAllowed(k, 'd/cat/p'), false, k); });
+  check('rubriques de la plateforme fermées', () => { for (const k of ['pools', 'conteneurs', 'poste', 'maquettes', 'web']) assert.strictEqual(stUserPageAllowed(k, 'd/cat/p'), false, k); });
+  check('Launcher ouverte, limitée à la boîte GitHub (#281)', () => {
+    assert.strictEqual(stUserPageAllowed('launcher', ''), true);
+    ST.gh = { st: { mode: 'pat', pat: { set: false }, oauth: { available: true } }, loading: false, busy: false, err: '', res: null, effect: false };
+    const p = new N('div'); stPageGithubUser(p); const x = p.text(); let boxes = 0; walk(p, (n) => { if ((n.className || '').split(' ').includes('stbox')) boxes++; });
+    assert.strictEqual(boxes, 1, 'la page Launcher de l\'utilisateur ne porte qu\'une boîte : ' + boxes);
+    assert.ok(/GitHub/.test(x), 'boîte GitHub absente');
+    assert.ok(!/Mise en page|Largeur du leader|Navigateur|Serveur web|config\.conf|GITHUB_TOKEN|TEAM_|ATTENTION|LAYOUT_|Teams et panes/.test(x), 'réglage de plateforme présent : ' + x.slice(0, 300));
+  });
   // 7. page Défauts de l'utilisateur : SES images proposées et SES défauts ; rien de propre à la plateforme (serveur de maquettes, chemins du navigateur)
   check('page Défauts de l\'utilisateur', () => {
     ST.draft = { backends: [{ name: 'nouveau', type: 'docker' }], pools: [], images: ['docker.io/library/debian:12'], defaults: { backend: 'nouveau', image: 'docker.io/library/debian:12' } };
