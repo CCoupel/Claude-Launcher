@@ -419,11 +419,16 @@ function quitText() {
 const SLOTS = ['local', 'remote', 'tpl', 'ctr', 'ms', 'pr', 'resume'];
 
 // level : niveau dans l'arbre (racine 0, catégorie et projet selon leur profondeur).
-const level = (r) => (r.kind === 'root' ? 0 : r.depth + 1);
+// Arbre d'un utilisateur (#275) : jamais de niveau « backend » — le backend est un ATTRIBUT du projet (pastille), comme dans l'admin où
+// il se règle par projet. Les lignes `root` ne sont pas rendues et les niveaux sont recalés pour que les catégories soient au niveau 0.
+function treeShift(rows, user) { if (!user) return 0; let m = Infinity; for (const r of rows) if (r.kind !== 'root') m = Math.min(m, r.depth + 1); return m === Infinity ? 0 : m; }
+function treeRowsOf(rows, user) { return user ? rows.filter((r) => r.kind !== 'root') : rows; }
+function levelOf(r, shift) { return r.kind === 'root' ? 0 : r.depth + 1 - (shift || 0); }
+const level = (r) => levelOf(r, S.treeShift);
 
 // visibleRows : arbre, ou projets filtrés (sans hiérarchie, comme la coque).
 function visibleRows() {
-  const rows = (S.snap && S.snap.rows) || [];
+  const rows = treeRowsOf((S.snap && S.snap.rows) || [], !!(whoSpace && whoSpace.admin === false));
   if (S.filter) {
     const f = S.filter.toLowerCase();
     return rows.filter((r) => r.kind === 'project' && r.name.toLowerCase().includes(f));
@@ -566,6 +571,7 @@ function renderTree() {
       const name = el('span', 'name', r.name);
       name.title = r.path;
       d.append(dot, name);
+      if (r.backend && whoSpace && whoSpace.admin === false) { const bp = el('span', 'bepill', r.backend); bp.title = 'backend ' + r.backend; d.appendChild(bp); } // backend = attribut du projet
       // M2 A (#275) : projet arrêté grisé et daté, projet disparu en erreur, backend injoignable ⊘ (raison en infobulle)
       const st = projState(r);
       if (st.kind) {
@@ -2906,6 +2912,7 @@ function notifyChanges(s) {
 function applyState(s) {
   notifyChanges(s);
   S.snap = s;
+  S.treeShift = treeShift(s.rows || [], !!(whoSpace && whoSpace.admin === false));
   attnSync();
   if (!S.cursor || (S.cursor !== 'new' && !s.rows.find((r) => r.path === S.cursor))) S.cursor = s.selected || (projectRows()[0] || {}).path || 'new';
   // onglets disparus (session terminée, détachée)
