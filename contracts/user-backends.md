@@ -306,10 +306,13 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   et `usage.json.err`, au même format que l'admin, avec le même recul après un `429`.
   - Au plus un relevé par backend toutes les 5 min, protégé par un verrou dans le cache du backend.
   - Le launcher relit ces fichiers par exec, sortie bornée à 64 Kio. Il ne démarre **jamais** un projet pour lire.
+  - Chaque relevé passe par `AcquireExec`, le plafond d'exec de l'utilisateur (40 en vol). Un relevé refusé n'est pas
+    rejoué : les derniers taux connus restent affichés.
 - **État d'interface** : mêmes champs que l'admin (`usage`, `usageMsg`, `stale`, `login`, `loginBad`), calculés pour le
   backend du projet sélectionné.
   - Aucun projet en marche sur ce backend : derniers taux connus (en mémoire) avec `stale`, comme un cache périmé chez l'admin.
-    Sans aucune lecture : `usageMsg` existant.
+    Sans aucune lecture : `usageMsg` = « aucun projet en marche sur ce backend », dans le champ existant, présentation
+    inchangée.
   - Admin : inchangé.
 
 ## 5. Source de vérité et cycle de vie d'un projet
@@ -625,11 +628,15 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
     entrée vide, puis `!<chemin de gh> auth git-credential`) et la même chose pour `gist.github.com`.
   - Le helper **lit `GH_TOKEN` dans l'environnement** au moment de l'appel. La **valeur du jeton n'est jamais écrite** dans le
     `.gitconfig`. Test : canari absent du fichier.
+- **Marqueur** : `/space/.claude-launcher/gh-helper-set` est posé **seulement si** `setup-git` réussit. Le retrait décrit
+  ci-dessous n'a lieu que si ce marqueur existe ; le marqueur est supprimé ensuite.
+  - **Limite assumée** : un helper `gh` posé à la fois par l'utilisateur et par le launcher ne se distingue pas. Il est
+    retiré au même titre.
 - **Idempotent** : `setup-git` remplace ses propres entrées (`--replace-all`). Le rejouer à chaque ouverture remet le chemin
   de `gh` à jour si l'image change et ne crée pas de doublon. Les autres entrées du `.gitconfig` ne sont pas touchées.
 - **Jeton changé** : rien à réécrire, puisque le helper lit l'environnement. Les nouvelles valeurs arrivent par
   `set-environment` (ci-dessus).
-- **Jeton supprimé ou absent** : à l'ouverture suivante, le launcher retire **seulement** les valeurs
+- **Jeton supprimé ou absent** : à l'ouverture suivante, et seulement si le marqueur existe, le launcher retire **seulement** les valeurs
   `!…gh auth git-credential` (le helper posé par `setup-git`) de `credential.https://github.com.helper` et
   `credential.https://gist.github.com.helper` (`git config --global --unset-all … '<regex>'`). **[CHANGED, audit security m2]**
   La valeur vide n'est **pas** retirée. Les helpers de l'utilisateur (`store`, `cache`…) et le reste du `.gitconfig`
@@ -646,8 +653,11 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 - Le dépôt vient de `remote.origin.url`, lu par l'exec de la carte (ligne `O`, 500 caractères au plus). Il est analysé par le
   launcher : `github.com` seulement, formes https et ssh, identifiants (userinfo) retirés. Sinon : pas de milestones.
 - Le launcher fait 4 appels REST : milestones, issues ouvertes, PR ouvertes, dernière release. Ils partent en `net/http` vers
-  `api.github.com`, avec le jeton en mémoire ; aucun processus `gh` du launcher. Le sémaphore des milestones de l'admin
-  s'applique (3 en vol). Le résultat est présenté par le composant de l'admin.
+  `api.github.com`, avec le jeton en mémoire ; aucun processus `gh` du launcher.
+  - Sémaphore dédié aux utilisateurs, `userMsSem` (2 en vol, tous utilisateurs confondus), distinct de `MsSem` de l'admin.
+  - Clé du cache = projet + empreinte du jeton (4 premiers octets du SHA-256, jamais le jeton). Un changement de jeton
+    donne donc une nouvelle lecture ; les entrées d'une autre empreinte sont purgées.
+  - Le résultat est présenté par le composant de l'admin.
 - Sans jeton : la carte affiche « milestones : jeton GitHub absent ». Un `401` donne « milestones : jeton refusé par GitHub ».
 
 - Audit : `user.github.mode {mode}`, `user.vault.set {kind: github, login}`, `user.vault.delete {kind: github}`,
@@ -659,6 +669,8 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
     absent), `github-expire` (échéance ou expiration), `github-setup` (échec de `setup-git`), `github-vault` (coffre non
     conforme), `github-misc` (autre).
   - Les notes de la dernière ouverture remplacent les précédentes.
+  - Le choix du jeton (`github_token` de `config.json`) lu pour ces bandeaux est gardé en cache 5 s ; `githubTokenMode`
+    invalide ce cache.
   - La boîte GitHub reprend la page Launcher de l'admin
   (maquette M1 A). L'organisation du navigateur n'est pas modifiée.
 
