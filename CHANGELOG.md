@@ -72,6 +72,14 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
 - Menu d'un projet d'utilisateur (#275) : « Changer de backend… » n'y figure plus (déplacement hors de son périmètre) ; le menu de l'admin est inchangé
 - `scripts/ci.sh` (#275) : charge bornée par `CI_GOMAXPROCS` (défaut 6), `GOMEMLIMIT` (défaut 2GiB) et `CI_TEST_P` (défaut 3, entier ≥ 1) pour
   ne pas dépasser la mémoire d'un pod de CI (OOM)
+- Collage dans un projet d'utilisateur, navigateur (#275) : Ctrl+V et Maj+Inser passent par l'évènement natif `paste`, sans
+  autorisation « presse-papiers » du site ; le clic droit demande toujours l'autorisation. Cause du collage KO sur certains profils
+  Chrome supposée, non reproduite sur QUALIF (à confirmer)
+- Fermeture d'un projet d'utilisateur (#275) : l'onglet disparaît à l'instant (×, Fermer, Forcer fermer, détachement) et ne
+  réapparaît plus en sablier pendant la fin de la session ; relecture douce du cache de découverte (valeur servie aussitôt,
+  mise à jour de fond) ; états poussés sérialisés (plus d'état ancien arrivé après le nouveau)
+- Carte d'un projet d'utilisateur (#275) : relue toutes les 3 s et après chaque action ; le projet pointé est sélectionné dès
+  l'ouverture de l'espace, la carte est tenue à jour sans clic
 
 ### Security
 - Backends d'utilisateur (#257) : résolution DNS en échec fermé (aucune résolution = refus, non mis en cache) ; clés
