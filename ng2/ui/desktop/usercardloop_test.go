@@ -8,9 +8,7 @@ import (
 // #275 (cycle 2, points 2 et 3) : la carte du projet SÉLECTIONNÉ est renvoyée sans que l'interface la redemande (comme refreshCards de l'admin), et la
 // fermeture est visible tout de suite : onglet retiré, projet « arrêté » dans le dernier état poussé, jamais un état plus ancien qui l'écraserait.
 func TestCarteTenueAJourEtFermetureRapide275(t *testing.T) {
-	old := userCardEvery
-	userCardEvery = 200 * time.Millisecond
-	defer func() { userCardEvery = old }()
+	defer userCardEvery.set(200 * time.Millisecond)()
 	u := ut4Start(t)
 	u.create(t)
 	ev, cancel := u.stream(t, "alice")

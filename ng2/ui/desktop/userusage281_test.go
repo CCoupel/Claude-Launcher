@@ -15,9 +15,7 @@ func usageState(t *testing.T, u *ut4) map[string]any {
 
 // #281 J4 : consommation et connexion du backend du projet sélectionné, dans les champs existants (usage, login), lues dans un conteneur en marche.
 func TestConsommationParBackend281(t *testing.T) {
-	old := userUsageEvery
-	userUsageEvery = 50 * time.Millisecond
-	defer func() { userUsageEvery = old }()
+	defer userUsageEvery.set(50 * time.Millisecond)()
 	u := ut4StartWith(t, usageReadOK)
 	u.create(t)
 	u.do(t, "alice", "open", map[string]any{"path": p4})
@@ -44,9 +42,7 @@ func TestConsommationParBackend281(t *testing.T) {
 }
 
 func TestBackendNonConnecte281(t *testing.T) {
-	old := userUsageEvery
-	userUsageEvery = 50 * time.Millisecond
-	defer func() { userUsageEvery = old }()
+	defer userUsageEvery.set(50 * time.Millisecond)()
 	u := ut4StartWith(t, usageReadNoLogin)
 	u.create(t)
 	u.do(t, "alice", "open", map[string]any{"path": p4})

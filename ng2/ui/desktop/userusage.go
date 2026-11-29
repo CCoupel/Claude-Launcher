@@ -11,7 +11,7 @@ import (
 // (usage, usageMsg, stale, login, loginBad) ; seules les données changent — celles du backend, relues dans un de ses conteneurs EN MARCHE.
 
 // userUsageEvery : relecture par backend (le relevé de l'endpoint est limité à 1 / 5 min par le script lui-même) ; var : réduite par les tests.
-var userUsageEvery = time.Minute
+var userUsageEvery = atomicDuration(time.Minute)
 
 type userUsageEntry struct {
 	bu      core.BackendUsage
@@ -62,7 +62,7 @@ func (u *userSpace) usageFor(backend string) (core.BackendUsage, bool) {
 		e = &userUsageEntry{}
 		c.m[backend] = e
 	}
-	if !e.loading && time.Since(e.at) > userUsageEvery {
+	if !e.loading && time.Since(e.at) > userUsageEvery.get() {
 		e.loading = true
 		go u.readUsage(backend, e)
 	}
