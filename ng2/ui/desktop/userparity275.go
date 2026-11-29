@@ -388,6 +388,17 @@ func (u *userSpace) config() core.Config {
 	cfg.ProjectColors, cfg.ProjectLayouts, cfg.ProjectHideIdle = map[string]string{}, map[string]string{}, map[string]string{}
 	u.proj.mu.Lock()
 	defer u.proj.mu.Unlock()
+	for k, v := range u.proj.last { // derniers réglages connus (réglage changé à l'instant, découverte invalidée) ; la découverte, plus récente, les remplace
+		if v[0] != "" {
+			cfg.ProjectColors[k] = v[0]
+		}
+		if v[1] != "" {
+			cfg.ProjectLayouts[k] = v[1]
+		}
+		if v[2] != "" {
+			cfg.ProjectHideIdle[k] = v[2]
+		}
+	}
 	for _, d := range u.proj.disc {
 		if d == nil {
 			continue
@@ -431,10 +442,34 @@ func (u *userSpace) applyDisplay(e core.Engine, p core.UserProject, color, layou
 	u.proj.mu.Lock()
 	delete(u.proj.disp, p.Object) // relu au prochain sondage
 	u.proj.mu.Unlock()
+	u.rememberDisplay(p.Project, color, layout, hideIdle) // la configuration des terminaux ne dépend pas du cache de découverte (invalidé juste après)
 	u.invalidate()
-	if t := u.term(core.UserProjectID(p.Backend, p.Category, p.Project)); t != nil {
-		t.applyNow() // règle de visibilité / couleurs rejouées sur le projet ouvert
+	if t := u.term(core.UserProjectID(p.Backend, p.Category, p.Project)); t != nil { // onglet OUVERT : couleur, organisation et masquage appliqués tout de suite
+		if color != nil {
+			t.setColor(u.config().ProjectColor(p.Project))
+		}
+		t.applyNow()
+		userHost{u}.changed()
 	}
 	u.pushState()
 	return map[string]any{"ok": true}
+}
+
+// rememberDisplay : réglages d'affichage connus d'un projet (nil = inchangé), gardés hors du cache de découverte.
+func (u *userSpace) rememberDisplay(project string, color, layout, hideIdle *string) {
+	u.proj.mu.Lock()
+	defer u.proj.mu.Unlock()
+	if u.proj.last == nil {
+		u.proj.last = map[string][3]string{}
+	}
+	v := u.proj.last[project]
+	for i, x := range []*string{color, layout, hideIdle} {
+		if x != nil {
+			v[i] = *x
+			if i == 2 && v[i] == core.HideIdleDefault {
+				v[i] = ""
+			}
+		}
+	}
+	u.proj.last[project] = v
 }

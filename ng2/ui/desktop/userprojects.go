@@ -59,6 +59,7 @@ type userProjects struct {
 	pr     *core.Prober
 	mu     sync.Mutex
 	disc   map[string]*userDisc
+	last   map[string][3]string // projet → couleur, organisation, masquage : derniers réglages connus (voir config())
 	disp   map[string]dispEntry // réglages d'affichage lus (docker / podman), par objet
 }
 

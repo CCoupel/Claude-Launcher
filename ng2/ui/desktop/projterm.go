@@ -34,7 +34,8 @@ type projTerm struct {
 	h               termHost // hôte d'un projet d'UTILISATEUR (nil : l'App commune, a)
 	user            *userOpen
 	path, key, name string
-	color           string // couleur tmux 256 du projet
+	color           string                 // couleur tmux 256 du projet À L'OUVERTURE (lue par col())
+	colorA          atomic.Pointer[string] // couleur courante : changée à chaud (réglage d'un projet utilisateur) sans verrou
 	mode            core.LaunchMode
 	host            atomic.Bool // projet sur l'hôte (Linux), tmux local dédié ; atomique : lu par Snapshot / canForce sans t.mu pendant que prepareHost l'écrit
 	sock, sess, win string      // hôte : socket et session ; win : cible de la fenêtre
@@ -135,7 +136,7 @@ type LayoutMsg struct {
 func (t *projTerm) info() TabInfo {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return TabInfo{Path: t.path, Name: t.name, Color: core.Colour256Hex(t.color), Busy: t.busy, State: t.state, ReadOnly: t.readOnly}
+	return TabInfo{Path: t.path, Name: t.name, Color: core.Colour256Hex(t.col()), Busy: t.busy, State: t.state, ReadOnly: t.readOnly}
 }
 
 func (t *projTerm) isReadOnly() bool {
@@ -375,7 +376,7 @@ func (t *projTerm) prepareHost(cfg core.Config, start, copyInit string, synced b
 		return fmt.Errorf("tmux : %s", strings.TrimSpace(string(out)))
 	}
 	_ = t.localTmux("set-option", "-t", "="+t.sess, "status", "off").Run()
-	_ = t.localTmux("set-option", "-p", "-t", t.win, "window-style", "bg=colour"+t.color).Run()
+	_ = t.localTmux("set-option", "-p", "-t", t.win, "window-style", "bg=colour"+t.col()).Run()
 	keys := core.HostStartKeys(cfg, t.path, start, copyInit, synced)
 	if out, err := t.localTmux("send-keys", "-t", t.win, keys, "Enter").CombinedOutput(); err != nil {
 		// session créée mais démarrage non envoyé : la laisser vivante ferait rattacher les ouvertures suivantes à un
@@ -1216,7 +1217,7 @@ func (t *projTerm) shade(cfg core.Config, panes []winPaneFull, cps []core.WinPan
 			continue
 		}
 		m := m
-		shade := core.PaneShade(cfg, t.color, &m, false)
+		shade := core.PaneShade(cfg, t.col(), &m, false)
 		core.SetPaneColor(t.cl(), cps, m.PaneID, shade)
 		for i := range panes {
 			if panes[i].ID == m.PaneID {
@@ -1488,7 +1489,7 @@ func (t *projTerm) planArrange(cfg core.Config, panes []core.WinPane, w, h int, 
 	}
 	top, bot := core.Classify(ids, leader, tc, t.orderFile())
 	cfg.LayoutMode = cfg.LayoutOf(t.key)
-	return core.PlanArrange(cfg, t.win, panes, w, h, top, bot, t.color)
+	return core.PlanArrange(cfg, t.win, panes, w, h, top, bot, t.col())
 }
 
 func (t *projTerm) arrange(panes []core.WinPane, w, h int, leader string, tc *core.TeamConfig) {
@@ -1564,7 +1565,7 @@ func (t *projTerm) publish(panes []winPaneFull, w, h int, zoomed bool, visible, 
 		v := PaneView{ID: p.ID, X: g.X, Y: g.Y, W: g.W, H: g.H, Active: p.active, Name: p.cmd,
 			Bg: core.Colour256Hex(strings.TrimPrefix(styleBg(p.Style), "colour"))}
 		if v.Bg == "" {
-			v.Bg = core.Colour256Hex(t.color)
+			v.Bg = core.Colour256Hex(t.col())
 		}
 		var mp *core.TeamMember
 		if m, ok := members[p.ID]; ok {
@@ -1713,3 +1714,14 @@ func (t *projTerm) leaderPane() string {
 	}
 	return t.layout.Leader
 }
+
+// col : couleur tmux 256 courante du projet (changeable à chaud par setColor).
+func (t *projTerm) col() string {
+	if p := t.colorA.Load(); p != nil {
+		return *p
+	}
+	return t.color
+}
+
+// setColor : nouvelle couleur de l'onglet ouvert (réglage du projet changé).
+func (t *projTerm) setColor(c string) { t.colorA.Store(&c) }

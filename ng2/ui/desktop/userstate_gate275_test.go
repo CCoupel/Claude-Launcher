@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"claude-launcher-ng2/core"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -508,5 +509,49 @@ func TestFermetureForceeK8s275(t *testing.T) {
 	ok, why, _ := core.ForceCloseable(core.ForceInput{P: pi, Tab: true, K8s: true})
 	if !ok || !strings.Contains(why, "pod k8s") || strings.Contains(why, "conteneur") {
 		t.Errorf("k8s : %v %q", ok, why)
+	}
+}
+
+// Onglet OUVERT : « Couleur… » change aussitôt la couleur de l'onglet dans l'état poussé (et rend la couleur par défaut au retour au défaut).
+func TestCouleurOngletOuvertAChaud275(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	st, cancel := u.stream(t, "alice")
+	defer cancel()
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	tabColor := func() string {
+		for _, tb := range u.do(t, "alice", "init", map[string]any{})["state"].(map[string]any)["tabs"].([]any) {
+			if m := tb.(map[string]any); m["path"] == p4 {
+				return fmt.Sprint(m["color"])
+			}
+		}
+		return ""
+	}
+	before := tabColor()
+	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "color": "200", "layout": "left"}); r["ok"] != true {
+		t.Fatalf("projectApply : %v", r)
+	}
+	want := core.Colour256Hex("200")
+	if c := tabColor(); c != want || c == before {
+		t.Errorf("couleur de l'onglet ouvert : %s (attendu %s, avant %s)", c, want, before)
+	}
+	pushed := false // l'état POUSSÉ à l'interface porte la nouvelle couleur
+	for i := 0; i < 50 && !pushed; i++ {
+		for _, ev := range st.named("state") {
+			if b, _ := json.Marshal(ev); strings.Contains(string(b), `"color":"`+want+`"`) && strings.Contains(string(b), `"path":"`+p4+`"`) {
+				pushed = true
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !pushed {
+		t.Error("l'état poussé ne porte pas la nouvelle couleur de l'onglet")
+	}
+	u.do(t, "alice", "projectApply", map[string]any{"path": p4, "color": ""})
+	if c := tabColor(); c != before {
+		t.Errorf("couleur par défaut non rétablie : %s (attendu %s)", c, before)
 	}
 }
