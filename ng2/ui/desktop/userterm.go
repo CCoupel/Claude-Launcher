@@ -37,12 +37,14 @@ func (o *userOpen) releaseGate() {
 
 // userTabs : onglets ouverts de l'instance.
 type userTabs struct {
-	mu    sync.Mutex
-	terms map[string]*projTerm
-	order []string
-	msg   string
-	push  atomic.Bool // un état est déjà programmé
-	shut  atomic.Bool // instance libérée
+	mu      sync.Mutex
+	terms   map[string]*projTerm
+	order   []string
+	msg     string
+	closing map[string]string // fermetures en cours (id → étape)
+	plans   map[string]userClosePlan
+	push    atomic.Bool // un état est déjà programmé
+	shut    atomic.Bool // instance libérée
 }
 
 // userHost : hôte des terminaux d'une instance utilisateur (termHost).
@@ -374,4 +376,16 @@ func (u *userSpace) termCall(method string, a userProjArgs) (any, error) {
 // userConfig : configuration neutre d'un terminal d'utilisateur (palette par défaut) — jamais le config.conf de l'administrateur.
 func userConfig() core.Config {
 	return core.Config{Palette: []string{"17", "52", "22", "53", "58", "23", "54", "238", "18", "59"}}
+}
+
+func (u *userSpace) tabMsg() string {
+	u.tabs.mu.Lock()
+	defer u.tabs.mu.Unlock()
+	return u.tabs.msg
+}
+
+func (u *userSpace) closingOf(id string) string {
+	u.tabs.mu.Lock()
+	defer u.tabs.mu.Unlock()
+	return u.tabs.closing[id]
 }

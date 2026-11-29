@@ -578,7 +578,7 @@ func TestConf275CarteCompleteEtBornee(t *testing.T) {
 		t.Errorf("branche de %d caractères (valeurs bornées et inertes)", len(s))
 	}
 	// projet arrêté : dernier état + stopped / stateAt, sans démarrer
-	u.do(t, "alice", "close", map[string]any{"path": "d/cat/proj"})
+	u.do(t, "alice", "forceClose", map[string]any{"path": "d/cat/proj"})
 	mark := len(strings.Split(u.calls(), "\n"))
 	st := u.do(t, "alice", "cardsFor", map[string]any{"path": "d/cat/proj"})
 	if st["error"] != nil {

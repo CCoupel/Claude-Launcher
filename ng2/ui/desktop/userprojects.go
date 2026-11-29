@@ -249,6 +249,7 @@ func (u *userSpace) rows() []userRow {
 			dot := core.DotIndicator(pi)
 			r := userRow{Row: Row{Kind: "project", Name: p.Project, Path: id, Depth: 1, Dot: &dot, Badges: core.BadgeIndicators(pi), GitOK: pi.GitOK, Open: pi.Open,
 				Color: core.Colour256Hex("75")}, Backend: b.Name, Stopped: !p.Running}
+			r.Closing = u.closingOf(id)
 			if p.Meta != nil {
 				r.StateAt = p.Meta.Seen.UTC().Format(time.RFC3339)
 			}
@@ -414,8 +415,28 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 		return u.projectDelete(a)
 	case "open":
 		return u.openUserProject(a.Path)
-	case "close", "forceClose", "closeConfirm", "forceCloseConfirm":
+	case "close":
+		return u.askCloseUser(a.Path)
+	case "closeConfirm":
+		return u.confirmCloseUser(a.Path)
+	case "forceClose", "forceCloseConfirm":
 		return u.closeUserProject(a.Path)
+	case "envTrustInfo":
+		return u.envTrustInfoUser(a.Path)
+	case "tools":
+		return toolsUser(), nil
+	case "projectMoveInfo":
+		return u.projectMoveInfo(a)
+	case "projectMoveResume", "projectMoveAbort":
+		return u.projectMoveJournal()
+	case "reattach":
+		return u.reattachUser(a.Path)
+	case "rescan":
+		u.rescanUser()
+		return nil, nil
+	case "relayout":
+		u.relayoutUser(a.Path)
+		return nil, nil
 	case "detach": // × de l'onglet : comme chez l'admin (detachTab), l'onglet est retiré et la session continue dans le conteneur
 		return u.detachUserTab(a.Path)
 	case "envTrustAnswer":

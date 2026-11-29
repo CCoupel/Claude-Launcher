@@ -97,7 +97,7 @@ esac
 			t.Errorf("exec hors uid du traitement : %s", c)
 		}
 	}
-	if r := call("close", map[string]any{"path": "d/cat/proj"}); r["ok"] != true {
+	if r := call("forceClose", map[string]any{"path": "d/cat/proj"}); r["ok"] != true {
 		t.Fatalf("close : %v", r)
 	}
 	if tabState() != "" {

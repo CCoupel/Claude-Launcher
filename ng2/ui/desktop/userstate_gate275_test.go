@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +34,7 @@ func TestCarteLanceeQuandOuvert275(t *testing.T) {
 	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
 		t.Fatalf("onglet %q", s)
 	}
-	if r := u.do(t, "alice", "close", map[string]any{"path": p4}); r["ok"] != true { // arrêté
+	if r := u.do(t, "alice", "forceClose", map[string]any{"path": p4}); r["ok"] != true { // arrêté
 		t.Fatalf("close : %v", r)
 	}
 	if b, _ := os.ReadFile(u.state); !strings.Contains(string(b), "|exited|") {
@@ -80,18 +81,95 @@ func TestFermerRetireLOngletEtArrete275(t *testing.T) {
 	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
 		t.Fatalf("onglet %q", s)
 	}
-	for _, m := range []string{"close", "closeConfirm"} {
-		if r := u.do(t, "alice", m, map[string]any{"path": p4}); r["ok"] != true {
-			t.Fatalf("%s : %v", m, r)
-		}
+	// comme l'admin : « close » pose la question (rien n'est arrêté), « closeConfirm » ferme proprement (session claude puis conteneur)
+	r := u.do(t, "alice", "close", map[string]any{"path": p4})
+	q, _ := r["question"].(string)
+	if !strings.HasPrefix(q, "Fermer proj ?") || !strings.HasSuffix(q, "o/N") {
+		t.Fatalf("close : pas de question de fermeture : %v", r)
+	}
+	if b, _ := os.ReadFile(u.state); strings.Contains(string(b), "|exited|") {
+		t.Fatalf("conteneur arrêté AVANT la confirmation :\n%s", b)
+	}
+	if r := u.do(t, "alice", "closeConfirm", map[string]any{"path": p4}); r["ok"] != true {
+		t.Fatalf("closeConfirm : %v", r)
+	}
+	for i := 0; i < 100 && u.tabState(t, "alice", p4) != ""; i++ {
+		time.Sleep(100 * time.Millisecond)
 	}
 	if s := u.tabState(t, "alice", p4); s != "" {
 		t.Errorf("onglet toujours présent après fermeture : %q", s)
+	}
+	for i := 0; i < 100; i++ {
+		if b, _ := os.ReadFile(u.state); strings.Contains(string(b), "|exited|") {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 	if b, _ := os.ReadFile(u.state); !strings.Contains(string(b), "|exited|") {
 		t.Errorf("conteneur non arrêté :\n%s", b)
 	}
 	if r := u.rowOf(t, "alice", p4); r["open"] == true || r["stopped"] != true {
 		t.Errorf("carte après fermeture : %v", r)
+	}
+}
+
+// Parité (#275) : « tools » (appelé à chaque chargement) répond ; le déplacement a son dialogue (projectMoveInfo) ; rescan / relayout / reattach existent.
+func TestMethodesDeParite275(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	if r := u.do(t, "alice", "tools", map[string]any{}); r["error"] != nil || r["missing"] != float64(0) {
+		t.Errorf("tools : %v", r)
+	}
+	r := u.do(t, "alice", "projectMoveInfo", map[string]any{"path": p4})
+	if r["error"] != nil || r["name"] != "proj" || r["category"] != "cat" {
+		t.Fatalf("projectMoveInfo : %v", r)
+	}
+	if b, _ := r["blockers"].([]any); len(b) == 0 {
+		t.Errorf("projet ouvert : déplacement non bloqué : %v", r)
+	}
+	r = u.do(t, "alice", "projectMoveInfo", map[string]any{"path": p4, "category": "cat", "name": "autre"})
+	if d, _ := r["dest"].(map[string]any); d == nil || d["ok"] != true || d["key"] != "autre" {
+		t.Errorf("destination : %v", r)
+	}
+	r = u.do(t, "alice", "projectMoveInfo", map[string]any{"path": p4, "category": "cat", "name": "../x"})
+	if d, _ := r["dest"].(map[string]any); d == nil || d["ok"] != false || d["field"] != "name" {
+		t.Errorf("destination invalide acceptée : %v", r)
+	}
+	for _, m := range []string{"projectMoveResume", "projectMoveAbort", "rescan", "relayout"} {
+		if r := u.do(t, "alice", m, map[string]any{"path": p4, "id": "x"}); r["error"] != nil {
+			t.Errorf("%s refusée : %v", m, r)
+		}
+	}
+	if r := u.do(t, "alice", "reattach", map[string]any{"path": p4}); r["ok"] != true || r["tab"] != p4 {
+		t.Errorf("reattach d'un onglet attaché : %v", r)
+	}
+	u.do(t, "alice", "detach", map[string]any{"path": p4})
+	if r := u.do(t, "alice", "reattach", map[string]any{"path": p4}); r["error"] != nil {
+		t.Errorf("reattach : %v", r)
+	}
+}
+
+// Garde : toute méthode appelée par app.js est autorisée dans l'espace d'un utilisateur OU figure dans la liste NOMMÉE des refus légitimes.
+func TestToutesLesMethodesDuJSSontCouvertes275(t *testing.T) {
+	b, err := os.ReadFile("frontend/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`(?:\bcall|transport\.call)\('([A-Za-z]+)'`)
+	seen := map[string]bool{}
+	for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+		seen[m[1]] = true
+	}
+	if len(seen) < 30 {
+		t.Fatalf("extraction des appels : %d méthodes seulement", len(seen))
+	}
+	for m := range seen {
+		if !userMethods[m] && !userNoSpaceMethods[m] {
+			t.Errorf("app.js appelle « %s » : ni dans userMethods ni dans userNoSpaceMethods (parité admin/utilisateur)", m)
+		}
 	}
 }
