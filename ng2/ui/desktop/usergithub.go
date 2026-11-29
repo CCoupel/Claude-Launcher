@@ -89,6 +89,9 @@ func (u *userSpace) githubStatus() map[string]any {
 	}
 	o := u.ghOAuth.State()
 	oa := map[string]any{"available": githubPassAccessToken(), "present": o.Present}
+	if !githubPassAccessToken() {
+		oa["reason"] = "la plateforme ne transmet pas le jeton de la connexion (auth.passAccessToken) : demande son activation à l'administrateur, ou utilise un PAT"
+	}
 	if o.Present {
 		oa["since"], oa["expires"] = o.Since.UTC().Format(time.RFC3339), o.Expires.UTC().Format(time.RFC3339)
 	}
