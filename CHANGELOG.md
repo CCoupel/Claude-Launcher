@@ -39,6 +39,11 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
   par utilisateur (`users/<uid>/vault/approval.key`), vérifiée à chaque ouverture
 - Ouvrir et terminal d'un projet d'utilisateur (#275) : réutilisent le terminal des projets (`termHost`), 40 exec par utilisateur
 - Chart (#275) : `users.maxProjects` (défaut 30), `users.runAs.uid` / `gid` (défaut 2000:2000), `users.allowPrivateNetworks` (défaut `false`)
+- Projets d'utilisateur (#275) : alerte « teamleader en attente » (badge, notification), carte Team (modèle et effort des teammates,
+  `teamToggle`) et « Forcer fermer » (F5 non concurrent, fermeture forcée après question puis confirmation), comme sur l'admin
+- Réglages d'affichage d'un projet d'utilisateur (#275) : couleur, mise en page et masquage des teammates inactifs indexés par
+  backend, catégorie et projet (plus par nom seul) ; relus à l'ouverture, appliqués à chaud sur l'onglet ouvert, gardés hors du
+  cache de découverte, derniers connus si la relecture échoue
 
 ### Changed
 - Utilisateur (#255) : instance restreinte. Ses méthodes servent l'état de son espace (`clientInfo`, `init`, `setPrefs`,
@@ -64,6 +69,9 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
   (`setpriv`). PSA `baseline` requise
 - Alerte « backend partagé » (#275) : si un backend sert à d'autres utilisateurs, les projets ne sont pas isolés (un autre
   compte peut créer un objet qui imite les vôtres) ; affichée dans les avertissements de `userBackendAdd` et de `backendTest`
+- Menu d'un projet d'utilisateur (#275) : « Changer de backend… » n'y figure plus (déplacement hors de son périmètre) ; le menu de l'admin est inchangé
+- `scripts/ci.sh` (#275) : charge bornée par `CI_GOMAXPROCS` (défaut 6), `GOMEMLIMIT` (défaut 2GiB) et `CI_TEST_P` (défaut 3, entier ≥ 1) pour
+  ne pas dépasser la mémoire d'un pod de CI (OOM)
 
 ### Security
 - Backends d'utilisateur (#257) : résolution DNS en échec fermé (aucune résolution = refus, non mis en cache) ; clés

@@ -30,6 +30,9 @@ réel `cl`, `cl-hidden` et le serveur `claude-desk-ng2` sont ignorés), ou si un
 `git rev-parse --git-path index.lock`, valable en worktree). Les lectures git du launcher ne prennent plus de verrou (`GIT_OPTIONAL_LOCKS=0`) et n'exécutent plus
 `git describe --dirty` : le suffixe `-dirty` vient de `git status --porcelain`.
 
+Bornes de charge de `scripts/ci.sh` (pour un pod de CI à mémoire limitée) : `CI_GOMAXPROCS` (défaut 6, `GOMAXPROCS` du
+script), `GOMEMLIMIT` (défaut 2GiB) et `CI_TEST_P` (défaut 3, entier ≥ 1, parallélisme des tests ; valeur invalide = échec immédiat).
+
 Durée de la CI : `scripts/ci.sh` tient en moins de 60 s hors étape image (moyenne de trois passes : 56 s
 sur le conteneur de développement, contre 119 s avant les attentes sur évènement de `ui/desktop`). Le chemin critique est
 `go test -race` de `ui/desktop` (~48 s) ; `go vet`, la compilation croisée Windows et `govulncheck` prennent quelques secondes

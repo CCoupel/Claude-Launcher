@@ -881,6 +881,13 @@ Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres
   conservées, les sessions ouvertes sont coupées.
 - **Approbation de `env.yaml`** : à la première ouverture d'un projet cloné, le launcher demande d'approuver le fichier
   (image et paquets affichés). L'approbation est scellée par une clé propre à votre compte ; elle est redemandée si le fichier change.
+- **Réglages d'affichage** : couleur, mise en page et masquage des teammates inactifs sont rangés par backend, catégorie et projet
+  (deux projets de même nom sur deux backends ne se partagent plus leurs réglages). Ils survivent au F5 et s'appliquent à chaud
+  sur l'onglet ouvert ; « Changer de backend… » n'est pas proposé pour un projet d'utilisateur.
+- **Attention et carte Team** : un teamleader en attente affiche le même badge et la même notification que sur l'admin ; la carte
+  Team (modèle et effort de chaque teammate) fonctionne comme sur l'admin.
+- **Forcer la fermeture…** : proposée comme sur l'admin quand le projet est ouvert ou en erreur sans conteneur ni pod ; elle demande
+  une question puis une confirmation. **F5** ne se lance pas deux fois à la fois.
 - **Plafonds** : nombre de projets (`users.maxProjects`, défaut 30) et de terminaux ou lectures simultanés (40 par utilisateur).
 
 ### Plusieurs launchers sur un même projet
