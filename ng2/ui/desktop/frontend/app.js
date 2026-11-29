@@ -2082,8 +2082,11 @@ function nameFromUrl(u) {
   return m ? m[1] : '';
 }
 // ligne d'authentification (présence seulement, jamais de valeur) : { ok, text }
-function authLine(auth, url, backend) {
+function authLine(auth, url, backend, user) {
   const k = gitUrlKind(url), a = auth || {};
+  // utilisateur (mode serveur) : jamais de renvoi vers config.conf ni « ce poste » (fichiers de l'admin) ; jeton GitHub / clés par backend = version suivante
+  if (user && k === 'https') return { ok: true, text: 'clone sans jeton : seuls les dépôts publics sont accessibles pour l\'instant (jeton GitHub : version suivante)' };
+  if (user && k === 'ssh') return { ok: true, text: 'clone ssh : pas de clé dans ton espace pour l\'instant (clés : version suivante)' };
   if (k === 'https') return a.token ? { ok: true, text: '🔑 jeton GitHub (config.conf) ✓' } : { ok: false, text: '⚠ dépôt public seulement — ajouter un jeton (⚙ config.conf)' };
   if (k === 'ssh') {
     const ks = a.sshKey || {};
@@ -2526,7 +2529,7 @@ async function newProject(pre) {
     f.append(remoteL, remote);
     const ex = execFields(info, f); exRef = ex; f.addEventListener('change', upd);
     let nameTouched = false;
-    const updAuth = () => { const a = authLine(info.auth, url.value, ex().backend || ''); auth.textContent = a.text; auth.className = 'authline ' + (a.ok ? 'ok' : 'warn'); };
+    const updAuth = () => { const a = authLine(info.auth, url.value, ex().backend || '', user); auth.textContent = a.text; auth.className = 'authline ' + (a.ok ? 'ok' : 'warn'); };
     const setSrc = (v) => {
       src = v;
       for (const k of Object.keys(cardEls)) cardEls[k].classList.toggle('on', k === v);

@@ -21,6 +21,9 @@ eq('https sans jeton', authLine({ token: false }, 'https://h/a/b', '').ok, false
 eq('ssh backend', authLine(au, 'git@h:a/b', 'k8s').text, '🔑 clé ssh du backend ✓');
 eq('ssh sans clé', authLine(au, 'git@h:a/b', 'autre').ok, false);
 eq('ssh poste', authLine({ sshKey: { host: true } }, 'git@h:a/b', '').ok, true);
+eq('utilisateur https : texte neutre', authLine(au, 'https://h/a/b', 'k8s', true), { ok: true, text: "clone sans jeton : seuls les dépôts publics sont accessibles pour l'instant (jeton GitHub : version suivante)" });
+eq('utilisateur : aucun renvoi vers les fichiers de l\'admin', /config\.conf|ce poste/.test(JSON.stringify([authLine(au, 'https://h/a/b', '', true), authLine({}, 'git@h:a/b', '', true)])), false);
+eq('admin https inchangé', authLine({ token: false }, 'https://h/a/b', '', false).text, '⚠ dépôt public seulement — ajouter un jeton (⚙ config.conf)');
 eq('pas de secret', /ghp_|BEGIN/.test(JSON.stringify(authLine({ token: 'ghp_SECRET' }, 'https://h/a/b', ''))), false);
 eq('job', jobView({ step: 'réception', pct: 43.4, state: 'running' }), { state: 'running', pct: 43, label: 'réception — 43 %', msg: '' });
 for (const st of ['préparation', 'résolution des deltas', 'extraction', 'terminé']) eq('étape ' + st, jobView({ step: st, pct: 10 }).label, st + ' — 10 %');
