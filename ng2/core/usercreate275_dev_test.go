@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Audit conformité A1 (rm -rf d'un dossier préexistant) et A2 (écriture à travers un lien symbolique).
@@ -113,5 +114,39 @@ func TestEchecDeCreationNeDetruitPasUnDossierExistant275(t *testing.T) {
 		if !strings.Contains(string(b), "rm -f cl-") { // l'objet créé par l'appel est toujours retiré
 			t.Errorf("%s : objet non retiré :\\n%s", name, b)
 		}
+	}
+}
+
+// Revue : le délai EFFECTIF du clone est celui de la création asynchrone (30 min), pas celui de l'installation de claude (5 min) ; il est borné par le seam.
+func TestDelaiDuClone275(t *testing.T) {
+	if userCloneTimeout != 30*time.Minute {
+		t.Errorf("délai du clone : %v (30 min attendues)", userCloneTimeout)
+	}
+	if userLongTimeout >= userCloneTimeout {
+		t.Errorf("le clone (%v) doit durer plus que l'installation (%v)", userCloneTimeout, userLongTimeout)
+	}
+	dir, e := a1Fake(t)
+	_ = dir
+	old := userCloneTimeout
+	userCloneTimeout = 300 * time.Millisecond
+	defer func() { userCloneTimeout = old }()
+	sp, _ := UserSpace("github-9")
+	t0 := time.Now()
+	if err := sp.CreateProjectFull(context.Background(), e, "cat", "lent", CreateOpts{Source: "git", URL: "https://github.com/a/b.git"}); err == nil {
+		t.Error("clone en échec accepté")
+	}
+	if d := time.Since(t0); d > 10*time.Second {
+		t.Errorf("clone non borné par userCloneTimeout : %v", d)
+	}
+}
+
+func TestImageParDefautListeVide275(t *testing.T) {
+	sp := imgSpace(t, "")
+	if got := sp.UserDefaultImageOf(); got != UserDefaultImage() {
+		t.Errorf("sans fichier : %q", got)
+	}
+	var admin Space = AdminSpace()
+	if got := admin.UserDefaultImageOf(); got == "" {
+		t.Error("espace admin : image vide")
 	}
 }

@@ -20,7 +20,8 @@ import (
 var (
 	userCmdTimeout   = 60 * time.Second // opérations (start, stop, patch, exec courts)
 	userReadTimeout  = 15 * time.Second // lectures et sondages
-	userLongTimeout  = 5 * time.Minute  // clone, installation de claude
+	userLongTimeout  = 5 * time.Minute  // installation de claude
+	userCloneTimeout = 30 * time.Minute // clone d'un dépôt (la création asynchrone vit 30 min : le délai de la commande est le MÊME)
 	userOpenTimeout  = 30 * time.Second // ouverture d'un fichier servi (premier octet)
 	userServeTimeout = 10 * time.Minute // durée totale d'un fichier servi
 )

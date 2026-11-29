@@ -133,7 +133,7 @@ func (sp Space) CreateProjectImage(e Engine, cat, name, repo, image string) erro
 	if err := e.startRaw(cat, name); err != nil {
 		return err
 	}
-	return e.runInD(userLongTimeout, obj, "git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", "clone", "--", repo, UserProjectDir(cat, name))
+	return e.runInD(userCloneTimeout, obj, "git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", "clone", "--", repo, UserProjectDir(cat, name))
 }
 
 // runIn : commande dans le conteneur du projet, sous l'uid du traitement.
@@ -473,7 +473,7 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	if o.Source == "git" {
 		progress("clonage", 50)
 		args := append(append([]string{"git"}, gitHardening...), "clone", "--", o.URL, dir)
-		if err := e.runInCtx(ctx, userLongTimeout, obj, args...); err != nil {
+		if err := e.runInCtx(ctx, userCloneTimeout, obj, args...); err != nil {
 			return fail(err)
 		}
 		progress("terminé", 95)

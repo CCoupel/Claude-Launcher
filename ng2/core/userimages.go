@@ -144,6 +144,9 @@ func (s Space) ImageChoices() (images []string, def int, backend string) {
 // UserDefaultImageOf : image présélectionnée de l'utilisateur.
 func (s Space) UserDefaultImageOf() string {
 	im, def, _ := s.ImageChoices()
+	if def < 0 || def >= len(im) {
+		return UserDefaultImage() // liste vide ou index hors bornes : jamais de panique, image par défaut de la plateforme
+	}
 	return im[def]
 }
 
