@@ -241,26 +241,32 @@ function flashBrief(m, ms) {
 // ── Presse-papiers et collage dans les terminaux (#155, LOT-4) ──────────────
 // Fenêtre native : clipboardWrite / clipboardRead du Go (presse-papiers du poste, sans invite
 // WebView2). « unavailable » (--web) : navigator.clipboard, en contexte sécurisé seulement.
+// Diagnostic (activable sans rebuild : localStorage.clDebug = '1', puis recharger) : chaque étape du copier-coller dans la console.
+function clDbg(...a) { try { if (localStorage.getItem('clDebug') === '1') console.log('[clip]', ...a); } catch (e) { /* stockage indisponible */ } }
+// Échec de copie / collage : message PERSISTANT (jusqu'à la tentative suivante), avec la cause — jamais un « rien ne se passe ».
+function clipFail(what, msg) { clDbg(what, 'ÉCHEC', msg); flash('⚠ ' + what + ' impossible : ' + msg); }
 async function clipCall(method, args) {
-  try { return (await transport.call(method, args)) || { ok: false, unavailable: true }; }
-  catch (e) { return { ok: false, unavailable: true, msg: e.message }; }
+  clDbg('clipCall →', method, 'transport natif=' + !isWebClient());
+  try { const r = (await transport.call(method, args)) || { ok: false, unavailable: true }; clDbg('clipCall ←', method, JSON.stringify(Object.assign({}, r, { text: r.text == null ? undefined : '(' + String(r.text).length + ' car.)' }))); return r; }
+  catch (e) { clDbg('clipCall ✗', method, e.message); return { ok: false, unavailable: true, msg: e.message }; }
 }
 async function clipWrite(text) {
   const r = await clipCall('clipboardWrite', { text });
   if (r.ok || !r.unavailable) return r;
   if (!window.isSecureContext || !navigator.clipboard) return { ok: false, msg: r.msg || 'presse-papiers indisponible : page hors contexte sécurisé (utiliser http://localhost)' };
-  try { await navigator.clipboard.writeText(text); return { ok: true }; } catch (e) { return { ok: false, msg: 'copie refusée par le navigateur : ' + e.message }; }
+  try { await navigator.clipboard.writeText(text); clDbg('navigator.clipboard.writeText OK', text.length, 'car.'); return { ok: true }; } catch (e) { clDbg('navigator.clipboard.writeText ✗', e.name, e.message); return { ok: false, msg: 'copie refusée par le navigateur : ' + e.message }; }
 }
 async function clipRead() {
   const r = await clipCall('clipboardRead', {});
   if (r.ok || !r.unavailable) return r;
   if (!window.isSecureContext || !navigator.clipboard) return { ok: false, msg: r.msg || 'presse-papiers indisponible : page hors contexte sécurisé (utiliser http://localhost)' };
-  try { return { ok: true, text: await navigator.clipboard.readText() }; } catch (e) { return { ok: false, msg: 'lecture refusée par le navigateur : ' + e.message }; }
+  try { const t = await navigator.clipboard.readText(); clDbg('navigator.clipboard.readText OK', t.length, 'car.'); return { ok: true, text: t }; } catch (e) { clDbg('navigator.clipboard.readText ✗', e.name, e.message); return { ok: false, msg: 'lecture refusée par le navigateur (' + e.name + ') : ' + e.message + ' — autoriser le presse-papiers pour ce site dans Chrome' }; }
 }
 // Résultat de termInput : vide si la saisie est partie ; sinon {ok:false, msg}.
 const termInLast = {}; // motif -> date du dernier message (au plus un par seconde et par motif, comme côté Go)
 const isMouseInput = (a) => a.binary || /^\x1b\[(<|M)/.test(a.data || ''); // souris X10 / SGR : jamais de message
 const termIn = (a) => call('termInput', a).then((r) => {
+  if ((a.data || '').length > 8) clDbg('termInput ←', a.path, JSON.stringify(r), (a.data || '').length, 'car.');
   if (r && r.ok === false && !isMouseInput(a)) { // reason : 'readonly' (un autre launcher a la main) | 'toobig' (collage > 4 Mo)
     const k = r.reason || 'refus', now = Date.now();
     if (!termInLast[k] || now - termInLast[k] >= 1000) {
@@ -274,16 +280,20 @@ const termIn = (a) => call('termInput', a).then((r) => {
 // Copie / collage d'un terminal. clip = { term, readOnly(): bool } ; la saisie collée passe par term.paste
 // (collage entre crochets si le programme l'a demandé), donc par le onData du terminal.
 async function clipCopy(term) {
+  clDbg('clipCopy : sélection=' + term.hasSelection());
   if (!term.hasSelection()) return;
   const r = await clipWrite(term.getSelection());
-  if (r.ok) flashBrief('Copié'); else flashBrief('⚠ Copie impossible : ' + (r.msg || 'refusée'), 4000);
+  if (r.ok) flashBrief('Copié'); else clipFail('Copie', r.msg || 'refusée');
 }
 async function clipPaste(clip) {
-  if (clip.readOnly()) { flashBrief('⚠ Collage refusé : projet en lecture seule (un autre launcher a la main)', 4000); return; }
-  const r = await clipRead();
-  if (!r.ok) { flashBrief('⚠ Collage impossible : ' + (r.msg || 'refusé'), 4000); return; }
-  if (!r.text) { flashBrief('Presse-papiers vide (pas de texte)'); return; }
-  clip.term.paste(r.text);
+  clDbg('clipPaste : lecture seule=' + clip.readOnly());
+  if (clip.readOnly()) { clipFail('Collage', 'projet en lecture seule (un autre launcher a la main)'); return; }
+  let r;
+  try { r = await clipRead(); } catch (e) { clipFail('Collage', 'erreur inattendue : ' + e.message); return; }
+  if (!r.ok) { clipFail('Collage', r.msg || 'refusé'); return; }
+  if (!r.text) { clDbg('clipPaste : presse-papiers sans texte'); flashBrief('Presse-papiers vide (pas de texte)', 4000); return; }
+  clDbg('clipPaste : term.paste', r.text.length, 'car.');
+  try { clip.term.paste(r.text); flash(''); } catch (e) { clipFail('Collage', 'terminal : ' + e.message); }
 }
 function attachClip(clip) {
   const term = clip.term, el0 = term.element;
@@ -300,6 +310,7 @@ function attachClip(clip) {
     try { tracking = term.modes.mouseTrackingMode !== 'none'; } catch (err) { /* API absente : collage */ }
     if (tracking && !e.shiftKey) return;
     e.preventDefault();
+    clDbg('clic droit : collage');
     clipPaste(clip);
   });
 }
@@ -1834,11 +1845,12 @@ function paneBorder(panes, cx, cy, gap) {
 // terminalKey : raccourcis de l'application pris dans un terminal (false : pas pour lui).
 function terminalKey(ev, clip) {
   if (ev.type !== 'keydown') return true;
-  if (!$('modal').classList.contains('hidden')) return false; // boîte ouverte : rien ne part au terminal (#158)
+  if (!$('modal').classList.contains('hidden')) { clDbg('keydown ignoré : une boîte de dialogue est ouverte'); return false; } // boîte ouverte : rien ne part au terminal (#158)
   if (clip) {
     // Ctrl+Maj+C copie la sélection (Ctrl+C reste l'interruption) ; Ctrl+V, Ctrl+Maj+V et Maj+Inser collent par
     // ce seul chemin (preventDefault : pas de second collage par l'évènement natif « paste »)
     const k = ev.key;
+    if (ev.ctrlKey || (ev.shiftKey && k === 'Insert')) clDbg('keydown', JSON.stringify({ key: k, ctrl: ev.ctrlKey, shift: ev.shiftKey, alt: ev.altKey, prefix: S.prefix }));
     if (ev.ctrlKey && ev.shiftKey && !ev.altKey && (k === 'C' || k === 'c')) { ev.preventDefault(); clipCopy(clip.term); return false; }
     // Ctrl+B puis Ctrl+V : ^V brut au programme (collage d'image de Claude Code, vim, nano) — préfixe armé : on laisse xterm l'envoyer
     if (S.prefix && ev.ctrlKey && !ev.shiftKey && !ev.altKey && (k === 'V' || k === 'v')) { ev.preventDefault(); return true; }
