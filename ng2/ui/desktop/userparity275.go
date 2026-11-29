@@ -109,7 +109,12 @@ func (u *userSpace) startCloseUser(pl userClosePlan) {
 	go func() {
 		err := u.runCloseUser(pl, func(s string) { u.setClosing(pl.id, s); h.setMsg("⏻ " + pl.name + " : " + s) })
 		u.setClosing(pl.id, "")
-		u.invalidate()
+		if err == nil {
+			stopped := false
+			u.invalidateSoft(pl.id, &stopped)
+		} else {
+			u.invalidateSoft(pl.id, nil)
+		}
 		if err != nil {
 			h.setMsg("⚠ " + pl.name + " : " + err.Error())
 		} else {
@@ -361,7 +366,8 @@ func (u *userSpace) forceCloseConfirmUser(id string) (any, error) {
 			}
 		}
 	}
-	u.invalidate()
+	stopped := false
+	u.invalidateSoft(id, &stopped)
 	u.pushState()
 	return map[string]any{"ok": true, "msg": "✓ " + nm + " : fermeture forcée"}, nil
 }

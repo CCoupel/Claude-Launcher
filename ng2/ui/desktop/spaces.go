@@ -388,8 +388,9 @@ func (u *userSpace) info() map[string]any {
 
 // snapshot : état d'interface d'un utilisateur — pas de projets (LOT-3.2), aucune donnée de la racine.
 func (u *userSpace) snapshot() userSnapshot {
+	rows := u.rows() // d'abord : la lecture peut être lente ; onglets et message sont pris APRÈS, donc toujours à jour (#275)
 	return userSnapshot{Snapshot: Snapshot{Version: core.NgName + " " + core.Version(), Tpl: "—", Alerts: []Alert{}, Usage: []UsageRow{}, Rows: []Row{},
-		Tabs: u.tabInfos(), Msg: u.tabMsg(), NewJob: u.jobSnap(), Roots: []string{}, OS: goos, Server: serverInfo(), WebUI: WebUIState{State: "on", Server: true, Enabled: true}}, Rows: u.rows()}
+		Tabs: u.tabInfos(), Msg: u.tabMsg(), NewJob: u.jobSnap(), Roots: []string{}, OS: goos, Server: serverInfo(), WebUI: WebUIState{State: "on", Server: true, Enabled: true}}, Rows: rows}
 }
 
 func (u *userSpace) prefs() map[string]any {

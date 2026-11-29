@@ -890,6 +890,7 @@ function move(d) {
 async function openProject(path, mode) {
   if (path === 'new') return newProject('');
   { const why = projBlocked(rowOf(path)); if (why) { flash('⚠ ' + why); return; } } // disparu / injoignable : la raison, jamais un échec muet
+  detaching.delete(path);
   const r = await call('open', { path });
   if (!r) return;
   if (r.execChoice) return execChoice(r.execChoice, true);
@@ -902,7 +903,7 @@ async function askClose(path) {
   if (!r) return;
   if (r.msg) flash(r.msg);
   if (r.question) {
-    confirmBox(r.question.replace(/ · o\/N$/, ''), 'Fermer', async () => { await call('closeConfirm', { path }); }, true);
+    confirmBox(r.question.replace(/ · o\/N$/, ''), 'Fermer', async () => { detachTab0(path); await call('closeConfirm', { path }); }, true);
   }
 }
 
@@ -921,7 +922,7 @@ async function askForceClose(path) {
     const yes = el('button', 'btn danger', 'Forcer la fermeture');
     yes.onclick = async () => {
       closeModal();
-      const c = await call('forceCloseConfirm', { path });
+      detachTab0(path); const c = await call('forceCloseConfirm', { path });
       if (c && c.msg) flash(c.msg);
     };
     btns.append(no, yes); b.appendChild(btns);
@@ -1413,8 +1414,12 @@ function tabDragStep(state, ev) {
 }
 function savedTabOrder() { try { return tabOrderLoad(localStorage); } catch (e) { return []; } }
 // Onglets dans l'ordre affiché (ordre enregistré par poste, nouveaux à la fin).
+// Onglets retirés par l'utilisateur (× ou Fermer) et que le serveur liste encore : masqués jusqu'à leur disparition de l'instantané
+// (#275 : sinon l'instantané reçu pendant l'arrêt recréait la vue, onglet « ⏳ » ressuscité). Repli : 60 s.
+const detaching = new Map(); // chemin -> échéance
+const isDetaching = (p) => detaching.has(p) && (detaching.get(p) > Date.now() || (detaching.delete(p), false));
 function displayedTabs() {
-  const tabs = (S.snap && S.snap.tabs) || [];
+  const tabs = ((S.snap && S.snap.tabs) || []).filter((t) => !isDetaching(t.path));
   const by = new Map(tabs.map((t) => [t.path, t]));
   return tabOrder(tabs.map((t) => t.path), savedTabOrder()).map((p) => by.get(p));
 }
@@ -1584,7 +1589,14 @@ function cycleTab(d) {
   const ids = ['leaders'].concat(tabs.map((t) => t.path));
   showView(tabCycleTarget(ids, S.view, d), true); // (i + d + ids.length) % ids.length : circulaire
 }
+function detachTab0(path) { // retrait immédiat de l'onglet, sans appel serveur (Fermer : closeConfirm détache lui-même)
+  detaching.set(path, Date.now() + 60000);
+  dropView(path);
+  if (S.view === path) showView('leaders');
+  renderTabs();
+}
 function detachTab(path) {
+  detaching.set(path, Date.now() + 60000);
   call('detach', { path });
   dropView(path);
   if (S.view === path) showView('leaders');
@@ -2851,7 +2863,8 @@ function applyState(s) {
   attnSync();
   if (!S.cursor || (S.cursor !== 'new' && !s.rows.find((r) => r.path === S.cursor))) S.cursor = s.selected || (projectRows()[0] || {}).path || 'new';
   // onglets disparus (session terminée, détachée)
-  const open = new Set((s.tabs || []).map((t) => t.path));
+  for (const p of [...detaching.keys()]) if (!(s.tabs || []).some((t) => t.path === p)) detaching.delete(p); // disparu côté serveur
+  const open = new Set((s.tabs || []).filter((t) => !isDetaching(t.path)).map((t) => t.path));
   for (const p of Object.keys(S.views)) if (!open.has(p) && !(S.grace && S.grace.pending.has(p))) { dropView(p); if (S.view === p) S.view = 'leaders'; }
   for (const p of open) if (!S.views[p]) ensureView(p);
   if (S.view !== 'leaders' && !open.has(S.view) && !(S.grace && S.grace.pending.has(S.view))) S.view = 'leaders';
@@ -3084,6 +3097,7 @@ function onEvent(name, data) {
     case 'envTrust': if (data && data.path) envTrustBox(data); break; // #215 : approbation de l'environnement du dépôt
     case 'initProposal': initProposalBar(data && data.path); break; // #215 : proposition /init-project (projet Template)
     case 'term': {
+      if (isDetaching(data.path)) break;
       const v = ensureView(data.path);
       switch (data.kind) {
         case 'launch': v.launch.write(data.data); break;

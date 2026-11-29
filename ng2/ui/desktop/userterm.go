@@ -48,6 +48,10 @@ type userTabs struct {
 	push       atomic.Bool // un état est déjà programmé
 	shut       atomic.Bool // instance libérée
 	teamPush   atomic.Bool
+	pushMu     sync.Mutex // pushState : un envoi à la fois, dans l'ordre de calcul (un état lent ne dépasse jamais un plus récent, #275)
+	sel        string     // projet sélectionné (carte tenue à jour par cardLoop)
+	cardKick   chan struct{}
+	cardOnce   sync.Once
 }
 
 // userHost : hôte des terminaux d'une instance utilisateur (termHost).
@@ -91,7 +95,7 @@ func (h userHost) clearMsgIf(m string) {
 	}
 	h.u.tabs.mu.Unlock()
 }
-func (h userHost) readCtr() { h.u.invalidate(); h.changed() }
+func (h userHost) readCtr() { h.u.invalidateSoft("", nil); h.changed() }
 func (h userHost) removeTab(path string, t *projTerm) {
 	ts := &h.u.tabs
 	ts.mu.Lock()
@@ -257,7 +261,7 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	u.attnOnce.Do(func() { go u.attentionLoop() })
 	go func() {
 		t.run()
-		u.invalidate()
+		u.invalidateSoft("", nil)
 	}()
 	return map[string]any{"tab": id}, nil
 }
@@ -296,7 +300,8 @@ func (u *userSpace) closeUserProject(id string) (any, error) {
 	if err := e.StopUserProject(cat, name); err != nil {
 		return refusal("", "invalid", "arrêt impossible : "+err.Error()), nil
 	}
-	u.invalidate()
+	stopped := false
+	u.invalidateSoft(id, &stopped)
 	u.pushState()
 	return map[string]any{"ok": true}, nil
 }

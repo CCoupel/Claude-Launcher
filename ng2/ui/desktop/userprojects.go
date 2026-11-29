@@ -54,13 +54,14 @@ type userDisc struct {
 }
 
 type userProjects struct {
-	flight map[string]chan struct{} // lectures synchrones en cours, par backend
-	gen    int                      // invalidate() l'incrémente : un résultat de sondage lancé avant n'écrase jamais une relecture plus récente
-	pr     *core.Prober
-	mu     sync.Mutex
-	disc   map[string]*userDisc
-	last   map[string][3]string // identifiant backend/catégorie/projet → couleur, organisation, masquage : derniers réglages connus (voir config())
-	disp   map[string]dispEntry // réglages d'affichage lus (docker / podman), par objet
+	flight          map[string]chan struct{} // lectures synchrones en cours, par backend
+	gen             int                      // invalidate() l'incrémente : un résultat de sondage lancé avant n'écrase jamais une relecture plus récente
+	pr              *core.Prober
+	mu              sync.Mutex
+	disc            map[string]*userDisc
+	last            map[string][3]string // identifiant backend/catégorie/projet → couleur, organisation, masquage : derniers réglages connus (voir config())
+	soft, softAgain bool                 // invalidateSoft : une relecture de fond tourne / une autre est demandée
+	disp            map[string]dispEntry // réglages d'affichage lus (docker / podman), par objet
 }
 
 const userDiscTTL = 10 * time.Second
@@ -212,8 +213,76 @@ func (u *userSpace) invalidate() {
 
 func (u *userSpace) pushState() {
 	if u.emit != nil {
+		u.tabs.pushMu.Lock()
+		defer u.tabs.pushMu.Unlock()
 		u.emit("state", u.snapshot())
 	}
+}
+
+// invalidateSoft : la découverte en cache reste servie (l'arbre et les onglets ne attendent jamais une relecture de backend, qui peut durer des
+// secondes) ; elle est relue en arrière-plan puis l'état est renvoyé. running (non nil) corrige tout de suite l'état en marche du projet id dans le cache.
+func (u *userSpace) invalidateSoft(id string, running *bool) {
+	u.proj.mu.Lock()
+	u.proj.gen++
+	if running != nil {
+		for _, d := range u.proj.disc {
+			if d == nil {
+				continue
+			}
+			for i, p := range d.projects {
+				if core.UserProjectID(p.Backend, p.Category, p.Project) == id && p.Running != *running {
+					nd := *d
+					nd.projects = append([]core.UserProject(nil), d.projects...)
+					nd.projects[i].Running = *running
+					u.proj.disc[p.Backend] = &nd
+					break
+				}
+			}
+		}
+	}
+	u.proj.flight = nil
+	empty := u.proj.disc == nil
+	if u.proj.soft {
+		u.proj.softAgain = true
+		u.proj.mu.Unlock()
+		return
+	}
+	u.proj.soft = true
+	u.proj.mu.Unlock()
+	if empty {
+		u.proj.mu.Lock()
+		u.proj.soft = false
+		u.proj.mu.Unlock()
+		return // rien en cache : la prochaine lecture est de toute façon neuve
+	}
+	go func() {
+		for {
+			u.proj.mu.Lock()
+			u.proj.softAgain = false
+			gen := u.proj.gen
+			u.proj.mu.Unlock()
+			es, bs, err := u.engines()
+			if err == nil {
+				for _, b := range bs {
+					nd := u.probeOnce(b, es[b.Name])
+					u.proj.mu.Lock()
+					if u.proj.disc != nil && gen == u.proj.gen {
+						u.proj.disc[b.Name] = nd
+					}
+					u.proj.mu.Unlock()
+				}
+			}
+			u.pushState()
+			u.kickCard()
+			u.proj.mu.Lock()
+			if !u.proj.softAgain {
+				u.proj.soft = false
+				u.proj.mu.Unlock()
+				return
+			}
+			u.proj.mu.Unlock()
+		}
+	}()
 }
 
 // userRootPath : chemin de l'UNIQUE racine virtuelle de l'arbre d'un utilisateur (équivalent de la base d'un administrateur) ; userRootName : son nom affiché.
@@ -421,7 +490,10 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 		}
 	}
 	switch method {
-	case "select", "cardsFor":
+	case "select":
+		u.selectCard(a.Path)
+		return u.cardFor(a.Path), nil
+	case "cardsFor":
 		return u.cardFor(a.Path), nil
 	case "refresh", "refreshProject":
 		return u.refreshProject(a.Path)
