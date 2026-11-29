@@ -3083,6 +3083,9 @@ function applyInit(r) {
   applyLayoutPrefs();
   applyState(r.state);
   if (r.cards && r.cards.path) { cardsCache[r.cards.path] = r.cards; if (!S.cursor || S.cursor === r.cards.path) { S.cards = r.cards; renderCards(); } }
+  // Espace d'un utilisateur : l'init ne porte pas de carte (aucune sélection côté serveur) ; sans `select`, la boucle qui tient la carte à jour
+  // ne démarre qu'au premier clic (#275 : « la card ne se maintient pas à jour »). Le projet déjà pointé est donc sélectionné d'office.
+  else { const row = S.cursor && S.cursor !== 'new' && rowOf(S.cursor); if (row && row.kind === 'project') select(S.cursor); }
 }
 
 function onEvent(name, data) {
