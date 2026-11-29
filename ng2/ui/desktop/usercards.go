@@ -14,6 +14,8 @@ type userCard struct {
 	Found   bool   `json:"found"`
 	Backend string `json:"backend,omitempty"`
 	Image   string `json:"image,omitempty"`
+	// MilestoneMsg : pourquoi la carte Milestone est absente (« milestones : jeton GitHub absent », jeton refusé, lecture en cours…) ; vide si rien à dire (#281)
+	MilestoneMsg string `json:"milestoneMsg,omitempty"`
 }
 
 // cardFor : carte d'un projet de l'utilisateur. En marche : lue par UN exec borné dans le conteneur. Arrêté : dernier état connu (cl.meta, state.json), sans
@@ -43,6 +45,7 @@ func (u *userSpace) cardFor(id string) userCard {
 				fr := FileRow{Name: f.Name, Dir: f.Dir, Change: f.Change}
 				out.Files = append(out.Files, fr)
 			}
+			out.Milestone, out.Release, out.MilestoneMsg = u.milestonesFor(id, card.Origin, card.VerLocal)
 		}
 		out.StateAt = time.Now().UTC().Format(time.RFC3339)
 	default:

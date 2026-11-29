@@ -49,6 +49,7 @@ type userSpace struct {
 	proposedMu sync.Mutex
 	proposed   map[string]bool
 	attnOnce   sync.Once
+	msCache    userMsCache   // milestones par projet (REST GitHub, #281)
 	ghOAuth    core.MemToken // jeton de la connexion (X-Forwarded-Access-Token) : mémoire seulement, effacé à la libération de l'instance (#281)
 	doneOnce   sync.Once
 	done       chan struct{}               // fermé quand l'instance est libérée (arrête le relevé « teamleader en attente »)

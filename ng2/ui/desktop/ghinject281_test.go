@@ -111,3 +111,17 @@ func TestGhAbsentOuvertureReussie281(t *testing.T) {
 		t.Errorf("setup-git lancé sans gh :\n%s", u.calls())
 	}
 }
+
+// ghInjectOpenToken : dépose un PAT dans le coffre de l'utilisateur (sans vérification GitHub).
+func ghInjectOpenToken(t *testing.T, uid, token string) {
+	t.Helper()
+	sp, _ := core.UserSpace(uid)
+	d := filepath.Join(sp.VaultDir(), "_github")
+	if err := os.MkdirAll(d, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(d, 0o700)
+	if err := os.WriteFile(filepath.Join(d, "token"), []byte(token+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -579,6 +579,7 @@ type UserCard struct {
 	Dirty, Upstream   bool
 	Ahead, Behind     int
 	LastMsg, VerLocal string
+	Origin            string // remote.origin.url tel que lu (500 caractères au plus) : analysé par ParseGithubRepo, jamais affiché
 	Files             []UserCardFile
 }
 
@@ -589,6 +590,7 @@ if b=$(G rev-parse --abbrev-ref HEAD 2>/dev/null); then
   printf 'R\n'
   printf 'B %s\n' "$(printf %s "$b" | head -n 1 | head -c 200)"
   printf 'L %s\n' "$(G log -1 --format=%s 2>/dev/null | head -n 1 | head -c 300)"
+  printf 'O %s\n' "$(G config --get remote.origin.url 2>/dev/null | head -n 1 | head -c 500)"
   printf 'V %s\n' "$(G describe --tags --always 2>/dev/null | head -n 1 | head -c 100)"
   printf 'C %s\n' "$(G rev-list --left-right --count '@{u}...HEAD' 2>/dev/null | head -n 1 | head -c 40)"
   G status --porcelain 2>/dev/null | head -n 500 | head -c 60000 | sed 's/^/S /'
@@ -631,6 +633,8 @@ func (e Engine) ReadUserCard(cat, name string) (UserCard, error) {
 			c.Branch = cleanLine(strings.TrimPrefix(l, "B "), 200)
 		case 'L':
 			c.LastMsg = cleanLine(strings.TrimPrefix(l, "L "), 300)
+		case 'O':
+			c.Origin = cleanLine(strings.TrimPrefix(l, "O "), 500)
 		case 'V':
 			c.VerLocal = cleanLine(strings.TrimPrefix(l, "V "), 100)
 		case 'C':
