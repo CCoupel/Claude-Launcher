@@ -342,6 +342,12 @@ listes (refus au rendu). Un login absent des deux listes reçoit `403`.
   passe, seul `admin@local` entre. Avec `auth.localAdmin.enabled: false`, un `auth.admins` vide reste refusé au rendu.
   `NOTES.txt` signale l'absence d'administrateur GitHub. Contrat : `contracts/helm-values.md` (`auth.admins`).
 
+**Jeton de la connexion GitHub (`auth.passAccessToken`, v7.1.0, #281).** Défaut `false`. À `true`, oauth2-proxy transmet le
+jeton de la connexion (`X-Forwarded-Access-Token`) aux deux instances, et le launcher l'accepte pour un utilisateur seulement.
+Le mode `oauth` du jeton GitHub (`contracts/user-backends.md` §8) l'exige, avec une GitHub App **installée** sur les dépôts
+de l'utilisateur. Le jeton expire 8 h après sa réception ; un PAT reste conseillé pour les sessions longues. La valeur `true`
+est posée en QUALIF ; sa tenue réelle avec le sidecar oauth2-proxy reste à valider.
+
 **4. Ingress externe** (`externalIngress.enabled: true`) : accès depuis Internet, derrière l'authentification.
 
 - Prérequis : `auth.enabled: true` (sinon refus au rendu), un nom public (`externalIngress.host`), une classe d'ingress

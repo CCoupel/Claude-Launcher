@@ -58,6 +58,11 @@ avant.
 `CLAUDE_CONFIG_DIR`, monté dans les pods projets) contient les variables `GH_TOKEN` et `GITHUB_PERSONAL_ACCESS_TOKEN`,
 injectées volontairement depuis la v5.7.0 (hors périmètre de #253). Ces jetons sont donc lisibles par les sessions du pod.
 
+**Jeton GitHub d'un utilisateur (v7.1.0, #281).** Le PAT saisi par un utilisateur est rangé dans **son** coffre (`users/<uid>/vault/_github/token`,
+`0600`, en clair : dette assumée, #279). Il est injecté dans la session tmux de ses projets **par stdin**, jamais dans `argv`,
+une URL, un manifeste ou un journal. Le helper `gh auth setup-git` lit `GH_TOKEN` dans l'environnement : la valeur n'est
+**jamais** écrite dans `.gitconfig`. Le jeton de la connexion (mode `oauth`) n'est gardé qu'en mémoire.
+
 ## Qui écrit le coffre (v7.0.0)
 
 Avec l'authentification activée (`auth.enabled: true`), **seul un administrateur** peut écrire dans le coffre : clé ssh,

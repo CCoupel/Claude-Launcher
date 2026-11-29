@@ -889,6 +889,15 @@ Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres
 - **Forcer la fermeture…** : proposée comme sur l'admin quand le projet est ouvert ou en erreur sans conteneur ni pod ; elle demande
   une question puis une confirmation. **F5** ne se lance pas deux fois à la fois.
 - **Plafonds** : nombre de projets (`users.maxProjects`, défaut 30) et de terminaux ou lectures simultanés (40 par utilisateur).
+- **Jeton GitHub** (page Launcher, boîte GitHub) : un **PAT** (recommandé pour les sessions longues) ou le jeton de la connexion
+  (mode `oauth`, valable 8 h, gardé en mémoire seulement). Le PAT est vérifié avant enregistrement ; son état (empreinte, compte,
+  expiration) s'affiche, sa valeur jamais. Le jeton est injecté dans les sessions de vos projets : `gh`, `git` https et les
+  milestones fonctionnent. Si `gh` manque dans l'image, ou si tmux est antérieur à 3.2, un bandeau orange le signale et le projet
+  s'ouvre quand même. Le mode `oauth` exige une GitHub App installée sur vos dépôts.
+- **Milestones** : la carte d'un projet lit les milestones, issues et PR ouvertes et la dernière release de son dépôt `github.com`
+  (API GitHub, avec votre jeton). Sans jeton, la carte le dit.
+- **Connexion claude.ai et consommation** : par backend, comme chez l'administrateur (même affichage). La connexion se voit sans
+  être lue ; la consommation est relevée dans un conteneur déjà en marche, au plus une fois par 5 min et par backend.
 
 ### Plusieurs launchers sur un même projet
 

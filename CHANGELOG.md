@@ -44,6 +44,25 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
 - Réglages d'affichage d'un projet d'utilisateur (#275) : couleur, mise en page et masquage des teammates inactifs indexés par
   backend, catégorie et projet (plus par nom seul) ; relus à l'ouverture, appliqués à chaud sur l'onglet ouvert, gardés hors du
   cache de découverte, derniers connus si la relecture échoue
+- Images et défauts par utilisateur (#275, LOT-3.2) : `images:` et `defaults:` (backend, image) dans son `backends.yaml` ; une image
+  hors `images:` est refusée à la création et dans `env.yaml`
+- Jeton GitHub de l'utilisateur (#281) : PAT collé dans la page Launcher, vérifié auprès de GitHub (`GET /user`) avant
+  enregistrement, rangé dans son coffre (`0600`), jamais renvoyé au navigateur, supprimable. Mode `oauth` : jeton de la connexion
+  gardé **en mémoire** 8 h (bandeau 30 min avant l'échéance, puis « expiré »), jamais écrit sur disque
+- Injection du jeton dans la session d'un projet d'utilisateur (#281) : `GH_TOKEN` et `GITHUB_PERSONAL_ACCESS_TOKEN` posés dans
+  la session tmux par stdin (jamais dans `argv`, une URL, un manifeste, un journal) ; nouveaux panes et teammates l'héritent
+- git dans la session (#281) : `gh auth setup-git` rejoué à chaque ouverture (le helper lit `GH_TOKEN`, la valeur n'est jamais
+  écrite dans `.gitconfig`) ; ses entrées sont retirées quand le jeton est supprimé, les autres entrées restent intactes
+- Milestones d'un projet d'utilisateur (#281) : API REST GitHub (milestones, issues ouvertes, PR ouvertes, dernière release) pour un
+  dépôt `github.com`, cache lié au jeton ; sans jeton : « milestones : jeton GitHub absent »
+- Connexion claude.ai et consommation par backend (#281) : « connecté » testé par la présence de `.credentials.json` dans un
+  conteneur en marche (contenu jamais lu) ; consommation relevée dans un conteneur en marche (au plus un relevé par 5 min et par
+  backend), composant de l'administrateur inchangé. Le launcher ne démarre jamais un projet pour lire
+- Chart `auth.passAccessToken` (#281) : `--pass-access-token` sur les deux oauth2-proxy, défaut `false`, `true` en QUALIF (à valider
+  avec le vrai oauth2-proxy). L'en-tête `X-Forwarded-Access-Token` n'est lu qu'en mode proxy, depuis le sidecar, drapeau activé,
+  pour le rôle `user`
+- Bandeaux « github-… » (#281) : `gh` absent de l'image, tmux trop ancien (< 3.2), jeton de la connexion absent, échéance,
+  échec de `setup-git` : orange, non cliquables, non masquables
 
 ### Changed
 - Utilisateur (#255) : instance restreinte. Ses méthodes servent l'état de son espace (`clientInfo`, `init`, `setPrefs`,
