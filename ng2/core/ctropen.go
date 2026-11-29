@@ -23,10 +23,10 @@ import (
 
 // CtrOpen : projet en conteneur prêt, dans son tmux.
 type CtrOpen struct {
-	E        Engine // moteur (serveur du conteneur pour un groupe)
-	Name     string // conteneur (pod sous k8s)
-	ReadOnly bool   // un autre launcher a la main : lecture seule
-	Canceled bool   // l'utilisateur a annulé (autre propriétaire)
+	E        Engine   // moteur (serveur du conteneur pour un groupe)
+	Name     string   // conteneur (pod sous k8s)
+	ReadOnly bool     // un autre launcher a la main : lecture seule
+	Canceled bool     // l'utilisateur a annulé (autre propriétaire)
 	Notes    []string // avertissements nommés de l'ouverture (jeton GitHub, gh, tmux) — ouverture poursuivie
 }
 
