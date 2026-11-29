@@ -1055,7 +1055,7 @@ function stPageDefaults(p) {
     for (const x of bp) { const r = el('tr'); r.append(el('td', 'm', x.container || ''), el('td', 'm', x.host || ''), el('td', '', x.os || '')); t2.appendChild(r); }
     n.appendChild(t2);
   } else n.appendChild(el('div', 'dim', '(aucun)'));
-  g.appendChild(stBox('Navigateur', n));
+  if (!stUserSpace()) g.appendChild(stBox('Navigateur', n)); // serveur de maquettes / chemins du navigateur : propres au poste et à la plateforme, sans objet pour un utilisateur
 }
 
 // ── Rubriques des sous-lots suivants : renvoi à l'éditeur de texte ──────────

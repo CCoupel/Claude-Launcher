@@ -9,6 +9,7 @@ class N {
   set id(v) { this._id = v; byId[v] = this; } get id() { return this._id; }
   append(...a) { for (const x of a) this.children.push(typeof x === 'string' ? { tag: '#t', text: () => x, children: [] } : x); }
   appendChild(x) { this.append(x); return x; }
+  get lastChild() { return this.children[this.children.length - 1]; } get firstChild() { return this.children[0]; }
   addEventListener() {} contains() { return false; } focus() {} remove() {} querySelectorAll() { return []; }
   set textContent(v) { if (v === '') this.children = []; this._tc = v; } get textContent() { return this._tc; }
   text() { return this._tc + this.children.map((c) => (c.text ? c.text() : '')).join(' '); }
@@ -29,11 +30,11 @@ const ctx = {
   },
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed };', ctx);
-const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults };', ctx);
+const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults } = ctx.__t;
 ctx.stRender = () => {}; ctx.stRenderFoot = () => {}; ctx.stRenderPage = () => {}; ctx.stPoll = () => {};
 let ko = 0;
-const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
+const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message, process.env.DBG ? e.stack : ''); } };
 (async () => {
   ST.on = true; ST.exists = false; ST.mtime = ''; ST.page = 'backends'; ST.sel = { backend: 0, pool: 0 }; ST.orig = { backends: [], pools: [], defaults: {}, images: [] };
   const draft = { name: 'k8s-maison', type: 'k8s', namespace: 'claude-alice', pvc: 'projets-alice' }; // « + Ajouter » : pas de _orig
@@ -67,6 +68,13 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
   check('Défauts ouvert à l\'utilisateur', () => { assert.strictEqual(stUserPageAllowed('defauts', ''), true); assert.strictEqual(stUserPageAllowed('backends', ''), true); });
   check('Projet seulement avec un projet', () => { assert.strictEqual(stUserPageAllowed('projet', ''), false); assert.strictEqual(stUserPageAllowed('projet', 'd/cat/p'), true); });
   check('rubriques de la plateforme fermées', () => { for (const k of ['pools', 'launcher', 'conteneurs', 'poste', 'maquettes', 'web']) assert.strictEqual(stUserPageAllowed(k, 'd/cat/p'), false, k); });
+  // 7. page Défauts de l'utilisateur : SES images proposées et SES défauts ; rien de propre à la plateforme (serveur de maquettes, chemins du navigateur)
+  check('page Défauts de l\'utilisateur', () => {
+    ST.draft = { backends: [{ name: 'nouveau', type: 'docker' }], pools: [], images: ['docker.io/library/debian:12'], defaults: { backend: 'nouveau', image: 'docker.io/library/debian:12' } };
+    const p = new N('div'); stPageDefaults(p); const x = p.text();
+    assert.ok(/Images proposées/.test(x) && /Image par défaut/.test(x) && /Backend par défaut/.test(x), 'rubrique incomplète : ' + x.slice(0, 200));
+    assert.ok(!/Navigateur|Serveur web|Chemins pour le navigateur/.test(x), 'zone « Navigateur » (plateforme) présente');
+  });
   if (ko) { console.log(ko + ' KO'); process.exit(1); }
   console.log('ok');
 })();
