@@ -44,11 +44,12 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 		}
 	}
 	cfg := u.config() // palette par défaut + réglages ENREGISTRÉS du projet (état sur le backend, derniers connus si la relecture échoue) ; jamais la configuration de l'administrateur
-	_, explicitColor := cfg.ProjectColors[p.Project]
-	_, explicitLayout := cfg.ProjectLayouts[p.Project]
+	pid := core.UserProjectID(p.Backend, p.Category, p.Project)
+	_, explicitColor := cfg.ProjectColors[pid]
+	_, explicitLayout := cfg.ProjectLayouts[pid]
 	s := core.ProjectSettings{Assigned: true, Backend: p.Backend, Backends: names, Image: p.Image, Images: images,
-		Color: cfg.ProjectColor(p.Project), ColorAuto: !explicitColor, Palette: cfg.Palette, Layout: cfg.LayoutOf(p.Project), LayoutAuto: !explicitLayout, Layouts: core.LayoutChoices(),
-		HideIdle: cfg.HideIdleModeOf(p.Project), Problems: []core.ConfigProblem{}, Merged: []core.MergedLine{},
+		Color: u.colorFor(pid, p.Project), ColorAuto: !explicitColor, Palette: cfg.Palette, Layout: cfg.LayoutOf(pid), LayoutAuto: !explicitLayout, Layouts: core.LayoutChoices(),
+		HideIdle: cfg.HideIdleModeOf(pid), Problems: []core.ConfigProblem{}, Merged: []core.MergedLine{},
 		EnvPath: core.UserProjectDir(p.Category, p.Project) + "/env.yaml", TemplatePath: core.UserProjectDir(p.Category, p.Project) + "/env-template.yaml"}
 	out := map[string]any{}
 	open := u.term(a.Path) != nil

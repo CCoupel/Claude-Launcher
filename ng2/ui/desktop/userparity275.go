@@ -382,7 +382,7 @@ func (u *userSpace) pushTeamSoon(path string) {
 // ── réglages d'affichage par projet (couleur, organisation, masquage) ───────────────────────────────────
 
 // config : la configuration NEUTRE de l'utilisateur (userConfig) complétée des réglages d'affichage de SES projets (état rangé sur le backend, dernière
-// découverte connue) ; jamais le config.conf de l'administrateur. Clés = nom du projet, comme PROJECT_COLORS.
+// découverte connue) ; jamais le config.conf de l'administrateur. Clés = identifiant complet backend/catégorie/projet (core.UserProjectID) : deux projets de même nom sur deux backends ou catégories ne se partagent pas leurs réglages (#275).
 func (u *userSpace) config() core.Config {
 	cfg := userConfig()
 	cfg.ProjectColors, cfg.ProjectLayouts, cfg.ProjectHideIdle = map[string]string{}, map[string]string{}, map[string]string{}
@@ -405,13 +405,13 @@ func (u *userSpace) config() core.Config {
 		}
 		for _, p := range d.projects {
 			if p.Color != "" {
-				cfg.ProjectColors[p.Project] = p.Color
+				cfg.ProjectColors[core.UserProjectID(p.Backend, p.Category, p.Project)] = p.Color
 			}
 			if p.Layout != "" {
-				cfg.ProjectLayouts[p.Project] = p.Layout
+				cfg.ProjectLayouts[core.UserProjectID(p.Backend, p.Category, p.Project)] = p.Layout
 			}
 			if p.HideIdle != "" {
-				cfg.ProjectHideIdle[p.Project] = p.HideIdle
+				cfg.ProjectHideIdle[core.UserProjectID(p.Backend, p.Category, p.Project)] = p.HideIdle
 			}
 		}
 	}
@@ -420,7 +420,16 @@ func (u *userSpace) config() core.Config {
 
 // colorOf : couleur tmux (indice 256) du projet : son réglage, sinon la couleur automatique (hash du nom) — comme l'admin.
 func (u *userSpace) colorOf(p core.UserProject) string {
-	return u.config().ProjectColor(p.Project)
+	return u.colorFor(core.UserProjectID(p.Backend, p.Category, p.Project), p.Project)
+}
+
+// colorFor : réglage enregistré sous l'identifiant du projet, sinon couleur automatique (hash du NOM, comme l'admin).
+func (u *userSpace) colorFor(id, name string) string {
+	cfg := u.config()
+	if v, ok := cfg.ProjectColors[id]; ok {
+		return v
+	}
+	return cfg.ProjectColor(name)
 }
 
 // applyDisplay : projectApply color / layout / hideIdle (mêmes valeurs que l'admin ; « » = par défaut).
@@ -442,11 +451,11 @@ func (u *userSpace) applyDisplay(e core.Engine, p core.UserProject, color, layou
 	u.proj.mu.Lock()
 	delete(u.proj.disp, p.Object) // relu au prochain sondage
 	u.proj.mu.Unlock()
-	u.rememberDisplay(p.Project, color, layout, hideIdle) // la configuration des terminaux ne dépend pas du cache de découverte (invalidé juste après)
+	u.rememberDisplay(core.UserProjectID(p.Backend, p.Category, p.Project), color, layout, hideIdle) // la configuration des terminaux ne dépend pas du cache de découverte (invalidé juste après)
 	u.invalidate()
 	if t := u.term(core.UserProjectID(p.Backend, p.Category, p.Project)); t != nil { // onglet OUVERT : couleur, organisation et masquage appliqués tout de suite
 		if color != nil {
-			t.setColor(u.config().ProjectColor(p.Project))
+			t.setColor(u.colorOf(p))
 		}
 		t.applyNow()
 		userHost{u}.changed()
@@ -456,13 +465,13 @@ func (u *userSpace) applyDisplay(e core.Engine, p core.UserProject, color, layou
 }
 
 // rememberDisplay : réglages d'affichage connus d'un projet (nil = inchangé), gardés hors du cache de découverte.
-func (u *userSpace) rememberDisplay(project string, color, layout, hideIdle *string) {
+func (u *userSpace) rememberDisplay(id string, color, layout, hideIdle *string) {
 	u.proj.mu.Lock()
 	defer u.proj.mu.Unlock()
 	if u.proj.last == nil {
 		u.proj.last = map[string][3]string{}
 	}
-	v := u.proj.last[project]
+	v := u.proj.last[id]
 	for i, x := range []*string{color, layout, hideIdle} {
 		if x != nil {
 			v[i] = *x
@@ -471,5 +480,5 @@ func (u *userSpace) rememberDisplay(project string, color, layout, hideIdle *str
 			}
 		}
 	}
-	u.proj.last[project] = v
+	u.proj.last[id] = v
 }

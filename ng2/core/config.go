@@ -569,6 +569,9 @@ type HideIdleInfo struct {
 
 // HideIdleModeOf : choix du projet (clé = nom du dossier, comme PROJECT_COLORS) : auto, none ou default.
 func (c Config) HideIdleModeOf(project string) string {
+	if m, ok := c.ProjectHideIdle[project]; ok && ValidHideIdle(m) { // clé exacte d'abord (projets d'utilisateur : identifiant complet, #275)
+		return m
+	}
 	if m, ok := c.ProjectHideIdle[filepath.Base(project)]; ok && ValidHideIdle(m) {
 		return m
 	}
