@@ -135,6 +135,7 @@
 | ng2/core/usermilestone281_test.go | integration | core/userspace | Milestones d'un projet d'utilisateur par REST GitHub : origine github.com seule (userinfo ignore), 4 familles d'appels, jeton en en-tete seulement, erreurs nommees, pas de redirection, semaphore commun (#281) | feature | |
 | ng2/ui/desktop/usermilestone281_test.go | integration | web | Carte Milestone utilisateur : modes pat/oauth sans repli, sans jeton -> message nomme, erreur non rejouee, jeton jamais dans le message, cache par projet (#281) | feature | |
 | ng2/chart_passtoken281_test.go | integration | chart | auth.passAccessToken : defaut false, true -> --pass-access-token sur les 2 oauth2-proxy + CL_AUTH_PASS_ACCESS_TOKEN=1, schema booleen, NOTES, values-qualif a true (#281) | feature | |
+| ng2/core/userusage281_spec_test.go | integration | core/userspace | Connexion et consommation par backend : scripts executes (faux curl), jeton jamais en argv ni recopie, echecs nommes, verrou, recul 300->600->3600, lecture bornee sans contenu des identifiants, aucune commande de demarrage (#281) | feature | |
 
 | tests/procedures/ui-desktop/fermeture-k8s-269-271/ | procedure | ui-desktop | Fermer / Forcer fermer un pod k8s ancien modele, _work/test-plan servi (#269, #271) | regression | |
 | tests/procedures/ui-desktop/espace-utilisateur-255/ | procedure | ui-desktop | Espace par utilisateur : identifiant GitHub, users/<uid>/, isolement, admin inchange (#255) | feature | |
