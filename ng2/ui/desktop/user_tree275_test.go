@@ -105,3 +105,20 @@ func TestMenuProjetSansChangerDeBackendUtilisateur275(t *testing.T) {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}
 }
+
+// #281 (J6a) : boîte GitHub de l'utilisateur sur la page Launcher (M1 A) — settings.js RÉEL sous node ; l'admin garde stPageConf.
+func TestClientBoiteGithubUtilisateur281(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "user_github.js"), filepath.Join(wd, "frontend", "settings.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+	b, _ := os.ReadFile(filepath.Join("frontend", "settings.js"))
+	if !strings.Contains(string(b), "launcher: stUserSpace() ? stPageGithubUser : stPageConf") {
+		t.Error("la page Launcher de l'admin doit rester stPageConf (écrans de l'admin inchangés)")
+	}
+}

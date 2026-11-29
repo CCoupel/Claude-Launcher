@@ -585,3 +585,13 @@ body.cardsfolded #hsplit { display: none; }
 .stopbanner .sp { flex: 1; }
 .pjopt td { white-space: normal; vertical-align: top; }
 .pjopt td .hint { margin: 2px 0 0; }
+
+/* Jeton GitHub de l'utilisateur (#281, M1 A) : même boîte et même formulaire que les autres secrets */
+.ghuser .fe { margin: 8px 0 0; font-size: 12px; line-height: 1.45; border-radius: 4px; padding: 5px 8px; }
+.ghuser .fe.err { color: var(--red); border: 1px solid var(--red); }
+.ghuser .fe.ok { color: var(--green); }
+.ghuser .fe.warn { color: var(--yellow); border: 1px solid var(--yellow); }
+.ghuser .ghmode { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ghuser .secwrap { flex-direction: row; align-items: center; gap: 6px; }
+.ghuser .secwrap .ghfield { order: 3; }
+.ghuser .secwrap .stin { flex: 1; }

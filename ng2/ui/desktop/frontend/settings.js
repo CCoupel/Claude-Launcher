@@ -45,14 +45,14 @@ const stLines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(B
 // de son espace) est utilisable ; ni config.conf, env.yaml, poste, ni projet sélectionné.
 const stUserSpace = () => typeof whoSpace !== 'undefined' && !!whoSpace && whoSpace.admin === false;
 // rubriques de l'espace utilisateur : Backends, Défauts (SES images proposées et SES défauts backend/image) et le Projet sélectionné
-const stUserPageAllowed = (page, project) => page === 'backends' || page === 'defauts' || (page === 'projet' && !!project && project !== 'new');
+const stUserPageAllowed = (page, project) => page === 'backends' || page === 'defauts' || page === 'launcher' || (page === 'projet' && !!project && project !== 'new');
 
 async function openSettings(project, page, focus) {
   if (stUserSpace()) { if (!stUserPageAllowed(page, project)) { project = ''; page = 'backends'; } else if (page !== 'projet') project = ''; }
   ST.project = project || '';
   if (page) ST.page = page;
   ST.result = null; ST.test = null;
-  ST.tls = null; ST.fieldErr = null; ST.pj = null; ST.docs = {}; ST.draft = null; ST.loading = true; ST.states = {}; ST.load = {}; // fenêtre affichée tout de suite, données ensuite
+  ST.gh = null; ST.tls = null; ST.fieldErr = null; ST.pj = null; ST.docs = {}; ST.draft = null; ST.loading = true; ST.states = {}; ST.load = {}; // fenêtre affichée tout de suite, données ensuite
   openModal((b) => {
     b.classList.add('wide');
     b.innerHTML = '';
@@ -224,13 +224,14 @@ function stRenderRail() {
       r.appendChild(it);
     }
   }
-  $('stpath').textContent = (stUserSpace() && ST.page === 'projet') ? 'options du projet' : (ST_FILE[ST.page] || '');
+  $('stpath').textContent = (stUserSpace() && ST.page === 'projet') ? 'options du projet' : (stUserSpace() && ST.page === 'launcher') ? 'config.json + coffre' : (ST_FILE[ST.page] || '');
 }
 
 function stRenderFoot() {
   const f = $('stfoot'); if (!f) return;
   f.textContent = '';
   if (ST.page === 'projet') return pjFoot(f);
+  if (stUserSpace() && ST.page === 'launcher') return ghUserFoot(f); // boîte GitHub de l'utilisateur : actions immédiates, aucun fichier à enregistrer
   if (docOfPage()) return docFoot(f, docOfPage());
   const ch = stBuildChanges(), local = stLocalProblems();
   const res = ST.result;
@@ -421,7 +422,7 @@ function stRenderPage(soft) {
   p.textContent = '';
   if (ST.loading && stEditable()) { p.appendChild(el('p', 'dim', 'Chargement…')); return; }
   if (!ST.draft && stEditable()) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + ((ST.loadProblems[0] || {}).message || 'erreur') + ' — utiliser « Éditer en YAML ».')); return; }
-  const fn = { backends: stPageBackends, pools: stPagePools, defauts: stPageDefaults, launcher: stPageConf, conteneurs: stPageEnv, poste: stPageHub, maquettes: stPageMaq, web: stPageWeb, projet: stPageProjet }[ST.page];
+  const fn = { backends: stPageBackends, pools: stPagePools, defauts: stPageDefaults, launcher: stUserSpace() ? stPageGithubUser : stPageConf, conteneurs: stPageEnv, poste: stPageHub, maquettes: stPageMaq, web: stPageWeb, projet: stPageProjet }[ST.page];
   fn(p);
   p.scrollTop = top;
 }
@@ -1981,4 +1982,104 @@ function pjOptHandle(r, arg) {
     stRender(); return true;
   }
   return false;
+}
+
+
+// ── Jeton GitHub de l'utilisateur (#281, maquette M1 A) : page « Launcher » réduite à la boîte GitHub ──────────────────────────
+// Contrat user-backends.md §8 / §11 : githubTokenStatus, githubTokenMode, githubPatSet, githubPatDelete. Le PAT n'est jamais renvoyé ni
+// réaffiché : l'état est une empreinte, un compte, une expiration ; le champ est vidé après l'envoi. Les actions sont immédiates.
+const GH_OAUTH_WARN_MIN = 30; // bandeau orange à 30 min de l'échéance du jeton de la connexion
+function ghTime(v) { // ISO 8601 ou époque (s / ms) -> Date, null si absent
+  if (v == null || v === '' || v === 0) return null;
+  const d = typeof v === 'number' ? new Date(v < 1e12 ? v * 1000 : v) : new Date(v);
+  return isNaN(d.getTime()) ? null : d;
+}
+const ghDay = (d) => d.toISOString().slice(0, 10);
+const ghHour = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+async function ghLoad() {
+  const G = ST.gh;
+  try { G.st = await call('githubTokenStatus'); G.err = ''; } catch (e) { G.err = e.message; }
+  G.loading = false;
+  if (ST.gh === G && ST.page === 'launcher') { stRenderPage(true); stRenderFoot(); }
+}
+async function ghAct(fn) { // action immédiate : relit l'état ensuite
+  const G = ST.gh; if (G.busy) return; G.busy = true; stRenderPage();
+  try { await fn(G); } catch (e) { G.res = { err: e.message }; }
+  G.busy = false;
+  try { G.st = await call('githubTokenStatus'); } catch (e) { G.err = e.message; }
+  if (ST.gh === G) { stRenderPage(); stRenderFoot(); }
+}
+function stPageGithubUser(p) {
+  if (!ST.gh) { ST.gh = { st: null, loading: true, busy: false, err: '', res: null, effect: false }; ghLoad(); }
+  const G = ST.gh, st = G.st || {}, pat = st.pat || {}, oa = st.oauth || {};
+  p.append(el('h4', '', 'Launcher'), el('p', 'ex', 'Réglages de ton espace · config.json + coffre'));
+  if (G.loading) { p.appendChild(el('p', 'dim', 'Chargement…')); return; }
+  if (!G.st) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + (G.err || 'erreur'))); return; }
+  const mode = st.mode === 'oauth' ? 'oauth' : 'pat';
+  const body = el('div', 'ghuser'), rows = [];
+  const modeBtn = (m, label) => {
+    const b = stBtn((mode === m ? '● ' : '○ ') + label, () => { if (mode === m) return; ghAct(async (g) => { const r = await call('githubTokenMode', { mode: m }); g.res = r && r.ok === false ? { err: r.msg || 'choix refusé' } : { ok: 'Source du jeton : ' + (m === 'oauth' ? 'jeton de la connexion' : 'PAT collé'), effect: true }; if (!(r && r.ok === false)) g.effect = true; }); }, mode === m ? 'pri' : '');
+    return b;
+  };
+  const choice = el('div', 'ghmode');
+  const oBtn = modeBtn('oauth', 'Jeton de la connexion');
+  if (oa.available === false) { oBtn.disabled = true; oBtn.title = oa.reason || 'la plateforme ne transmet pas le jeton de connexion'; }
+  choice.append(modeBtn('pat', 'PAT collé'), oBtn);
+  if (oa.available === false) choice.appendChild(el('span', 'dim', ' — indisponible : ' + (oa.reason || 'la plateforme ne transmet pas le jeton de connexion (demande à l\'administrateur)')));
+  rows.push(['Source du jeton', choice, mode === 'pat' ? 'PAT : tu le crées sur github.com (droits : contents, issues, metadata ; read:org). Conseillé pour les sessions longues.' : '']);
+  if (mode === 'pat') {
+    const w = el('span', 'stfont secwrap');
+    const i = el('input', 'stin'); i.type = 'password'; i.autocomplete = 'off'; i.spellcheck = false;
+    i.placeholder = pat.set ? 'saisir pour remplacer' : 'colle ton jeton GitHub (PAT)';
+    const eye = el('button', 'eye'); eye.type = 'button'; eye.textContent = '👁'; eye.disabled = true; eye.title = 'révélation refusée depuis un accès web distant';
+    const send = stBtn('Enregistrer le jeton', () => {
+      const v = i.value.trim(); if (!v) return;
+      i.value = ''; // vidé dès l'envoi, jamais réaffiché
+      ghAct(async (g) => {
+        const r = await call('githubPatSet', { token: v });
+        if (!r || r.ok === false) { g.res = { err: (r && r.msg) || 'jeton refusé : rien n\'a été enregistré' }; return; }
+        const me = (whoSpace && whoSpace.login) || '';
+        g.res = { ok: 'Jeton enregistré pour le compte ' + (r.login || '?') + '.', warn: r.warning || (r.login && me && r.login.toLowerCase() !== me.toLowerCase() ? 'ce PAT appartient au compte ' + r.login + ', pas à ' + me + ' : tes sessions agiront au nom de ce compte' : '') };
+        g.effect = true;
+      });
+    }, 'pri');
+    send.disabled = !!G.busy;
+    i.addEventListener('keydown', (e) => { if (e.key === 'Enter') send.click(); });
+    w.append(el('span', 'ghfield'), i, send);
+    w.firstChild.append(eye);
+    const exp = ghTime(pat.expires);
+    const hint = el('span', '');
+    if (pat.set) {
+      hint.append('enregistré · empreinte SHA256 ' + (pat.sha256 || '?') + ' · compte ', el('b', '', pat.login || '?'),
+        exp ? ' · expire le ' + ghDay(exp) : ' · sans expiration connue', ' — jamais réaffiché : colle un nouveau jeton pour le remplacer · ');
+      hint.appendChild(stBtn('Supprimer', () => ghAct(async (g) => { const r = await call('githubPatDelete'); g.res = r && r.ok === false ? { err: r.msg || 'suppression refusée' } : { ok: 'Jeton supprimé.' }; if (!(r && r.ok === false)) g.effect = true; }), 'danger'));
+      if (exp && exp.getTime() < Date.now()) hint.append(el('span', 't-red', ' · expiré'));
+    } else hint.textContent = 'aucun jeton enregistré — colle un PAT : il est vérifié auprès de GitHub avant d\'être gardé dans ton coffre, jamais réaffiché.';
+    rows.push(['Jeton GitHub', w, '']);
+    rows.push(['', hint, '']);
+  } else {
+    const since = ghTime(oa.since), exp = ghTime(oa.expires), st2 = el('span', 'm');
+    if (oa.present) {
+      const left = exp ? (exp.getTime() - Date.now()) / 60000 : null;
+      st2.append(el('span', 't-green', '● présent'), since ? ' · reçu à ' + ghHour(since) + ' · ' : ' · ');
+      st2.append(el('span', left != null && left <= 0 ? 't-red' : left != null && left <= GH_OAUTH_WARN_MIN ? 't-orange' : 't-yellow', exp ? (left <= 0 ? 'expiré depuis ' + ghHour(exp) : 'expire vers ' + ghHour(exp) + ' (8 h)') : 'expiration inconnue'));
+    } else st2.append(el('span', 't-orange', '○ absent'));
+    rows.push(['État', st2, 'Jamais écrit (ni disque, ni journal) : gardé en mémoire et passé à tes sessions à l\'ouverture. Une session claude ouverte plus de 8 h perd l\'accès git : rouvre le projet après t\'être reconnecté, ou choisis un PAT.']);
+  }
+  const f = stForm(rows); f.classList.add('ghform');
+  body.appendChild(f);
+  if (mode === 'oauth') {
+    if (!oa.present) body.appendChild(el('div', 'fe err', 'jeton de la connexion absent : gh, git et milestones sans accès GitHub — choisis un PAT ou demande l\'activation à l\'administrateur'));
+    body.appendChild(el('div', 'fe warn', 'L\'application GitHub du launcher doit être installée sur ton compte ou ton organisation pour que ce jeton accède à tes dépôts.'));
+  }
+  if (G.res) body.appendChild(el('div', 'fe ' + (G.res.err ? 'err' : 'ok'), (G.res.err ? '✗ ' : '✓ ') + (G.res.err || G.res.ok)));
+  if (G.res && G.res.warn) body.appendChild(el('div', 'fe warn', '⚠ ' + G.res.warn));
+  if (G.err) body.appendChild(el('div', 'fe err', '✗ ' + G.err));
+  const extra = G.effect ? el('span', 't-orange', '⟳ sessions claude : pris à la prochaine ouverture d\'un projet') : el('span', 'dim', 'milestones des cartes, gh et git dans tes sessions claude');
+  p.appendChild(stBox('GitHub', body, extra));
+}
+function ghUserFoot(f) {
+  const left = el('div', 'stmsg'); if (stUserSpace()) left.appendChild(el('span', 'dim', '· aucun changement à enregistrer : les actions de cette page s\'appliquent tout de suite'));
+  const close = el('button', 'btn', 'Fermer'); close.onclick = () => stClose();
+  f.append(left, el('span', 'sp'), close);
 }
