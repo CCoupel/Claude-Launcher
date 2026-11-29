@@ -17,6 +17,7 @@ type userUsageEntry struct {
 	bu      core.BackendUsage
 	at      time.Time
 	loading bool
+	idle    bool // dernière tentative : aucun conteneur en marche
 }
 
 type userUsageCache struct {
@@ -35,8 +36,11 @@ func (u *userSpace) fillUserUsage(s *Snapshot) {
 		return
 	}
 	bu, have := u.usageFor(bn)
-	if !have { // aucune lecture encore, ou aucun projet en marche sur ce backend : message existant
+	if !have {
 		fillUsageRows(s, core.Usage{Loading: true}, 120)
+		if u.usageIdle(bn) { // lecture tentée, mais aucun conteneur en marche : dit tel quel (jamais de démarrage pour lire)
+			s.UsageMsg = "aucun projet en marche sur ce backend"
+		}
 		return
 	}
 	fillUsageRows(s, bu.Usage, 120)
@@ -80,9 +84,21 @@ func (u *userSpace) readUsage(backend string, e *userUsageEntry) {
 	eng, ok := es[backend]
 	obj := u.runningObject(backend)
 	if err != nil || !ok || obj == "" {
+		u.usageCache.mu.Lock()
+		e.idle = err == nil && ok && obj == ""
+		u.usageCache.mu.Unlock()
 		done(nil)
 		return
 	}
+	u.usageCache.mu.Lock()
+	e.idle = false
+	u.usageCache.mu.Unlock()
+	rel, gerr := u.gateOf().AcquireExec(u.sp.UID) // même plafond d'exec que le reste de l'utilisateur (40) : refusé → derniers taux connus
+	if gerr != nil {
+		done(nil)
+		return
+	}
+	defer rel()
 	_ = eng.FetchBackendUsage(obj)
 	bu, rerr := eng.ReadBackendUsage(obj)
 	if rerr != nil {
@@ -104,4 +120,12 @@ func (u *userSpace) runningObject(backend string) string {
 		}
 	}
 	return ""
+}
+
+// usageIdle : la dernière lecture du backend n'a trouvé aucun conteneur en marche.
+func (u *userSpace) usageIdle(backend string) bool {
+	u.usageCache.mu.Lock()
+	defer u.usageCache.mu.Unlock()
+	e := u.usageCache.m[backend]
+	return e != nil && e.idle
 }

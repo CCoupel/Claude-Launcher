@@ -49,6 +49,9 @@ type userSpace struct {
 	proposedMu sync.Mutex
 	proposed   map[string]bool
 	attnOnce   sync.Once
+	modeMu     sync.Mutex // choix du jeton lu en cache (githubModeCached)
+	modeVal    string
+	modeAt     time.Time
 	ghNotices  map[string]string // bandeaux nommés de la dernière ouverture (kind github-… → texte), sous tabs.mu
 	usageCache userUsageCache    // connexion et consommation par backend (#281)
 	msCache    userMsCache       // milestones par projet (REST GitHub, #281)

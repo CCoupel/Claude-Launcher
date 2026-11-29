@@ -29,6 +29,10 @@ var (
 	ErrMsNotFound = errors.New("milestones : dépôt introuvable ou inaccessible avec ce jeton")
 )
 
+// userMsSem : lectures de milestones des UTILISATEURS, distinctes de MsSem (celui de l'admin, 3 places) : les utilisateurs ne peuvent pas affamer les lectures de
+// l'admin. Deux places en tout pour la plateforme ; une lecture en attente abandonne avec son contexte.
+var userMsSem = make(chan struct{}, 2)
+
 var ghNameRE = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}$`)
 
 // ParseGithubRepo : propriétaire et dépôt d'après remote.origin.url — github.com seulement (https, ssh://, scp git@github.com:o/r) ; les identifiants
@@ -89,7 +93,7 @@ func ghGet(ctx context.Context, token, path string, v any) error {
 }
 
 // ReadUserMilestones : état des milestones du dépôt owner/repo (4 familles d'appels REST en parallèle : milestones, issues ouvertes, PR ouvertes,
-// dernière release). Le sémaphore MsSem de l'admin limite les lectures simultanées.
+// dernière release). Le sémaphore userMsSem (distinct de MsSem) limite les lectures simultanées.
 func ReadUserMilestones(ctx context.Context, token, owner, repo string) (MsState, error) {
 	if token == "" {
 		return MsState{}, ErrMsNoToken
@@ -98,8 +102,8 @@ func ReadUserMilestones(ctx context.Context, token, owner, repo string) (MsState
 		return MsState{}, ErrMsNotFound
 	}
 	select {
-	case MsSem <- struct{}{}:
-		defer func() { <-MsSem }()
+	case userMsSem <- struct{}{}:
+		defer func() { <-userMsSem }()
 	case <-ctx.Done():
 		return MsState{}, ErrMsUnreachable
 	}

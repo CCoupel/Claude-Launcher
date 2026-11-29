@@ -2,6 +2,9 @@ package desktop
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,11 +44,17 @@ func (u *userSpace) milestonesFor(id, origin, verLocal string) (*MsCard, []Span,
 	if token == "" {
 		return nil, nil, core.ErrMsNoToken.Error()
 	}
-	key := id + "|" + owner + "/" + repo
+	sum := sha256.Sum256([]byte(token))
+	key := id + "|" + owner + "/" + repo + "|" + hex.EncodeToString(sum[:4]) // empreinte du jeton : un autre jeton ou un autre mode ne reprend jamais un état lu avec l'ancien
 	c := &u.msCache
 	c.mu.Lock()
 	if c.m == nil {
 		c.m = map[string]*userMsEntry{}
+	}
+	for k := range c.m { // anciens jetons de ce projet : oubliés
+		if strings.HasPrefix(k, id+"|") && k != key {
+			delete(c.m, k)
+		}
 	}
 	e := c.m[key]
 	if e == nil {

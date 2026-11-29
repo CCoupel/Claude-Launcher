@@ -46,6 +46,7 @@ func (u *userSpace) githubCall(c webCall, method string, raw json.RawMessage) (a
 		if err := u.sp.SaveSettings(st); err != nil {
 			return fail("enregistrement impossible")
 		}
+		u.githubModeForget()
 		return map[string]any{"ok": true, "mode": in.Mode}, nil
 	case "githubPatSet":
 		var in struct {
@@ -164,7 +165,7 @@ func (u *userSpace) githubAlerts() []Alert {
 		m[k] = v
 	}
 	u.tabs.mu.Unlock()
-	if st, err := u.sp.LoadSettings(); err == nil && st.GithubToken == core.GithubTokenOAuth {
+	if u.githubModeCached() == core.GithubTokenOAuth {
 		if o := u.ghOAuth.State(); o.Present {
 			switch left := time.Until(o.Expires); {
 			case left <= 0:
@@ -184,4 +185,24 @@ func (u *userSpace) githubAlerts() []Alert {
 		out = append(out, Alert{Kind: k, Text: core.ScrubMessage(m[k]), Color: "orange", Click: false})
 	}
 	return out
+}
+
+// githubModeCached : choix du jeton (pat | oauth), relu au plus toutes les 5 s — githubAlerts est appelé à chaque envoi d'état. githubTokenMode l'invalide.
+func (u *userSpace) githubModeCached() string {
+	u.modeMu.Lock()
+	defer u.modeMu.Unlock()
+	if time.Since(u.modeAt) > 5*time.Second {
+		u.modeVal = ""
+		if st, err := u.sp.LoadSettings(); err == nil {
+			u.modeVal = st.GithubToken
+		}
+		u.modeAt = time.Now()
+	}
+	return u.modeVal
+}
+
+func (u *userSpace) githubModeForget() {
+	u.modeMu.Lock()
+	u.modeAt = time.Time{}
+	u.modeMu.Unlock()
 }

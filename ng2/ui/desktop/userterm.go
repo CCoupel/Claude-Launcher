@@ -181,7 +181,7 @@ func (t *projTerm) prepareUser() error {
 		Owner:       func(o core.OwnerInfo) string { return core.OwnerChoiceIO(o, t, bufio.NewReader(&lineReader{t: t})) },
 		GithubToken: gh,
 	})
-	gh = "" // le jeton ne reste pas en mémoire plus que nécessaire
+	gh = "" // la variable locale est effacée ; la valeur ne vit plus que dans le contexte de l'ouverture (jamais journalisée)
 	ghNotes = append(ghNotes, op.Notices...)
 	uo.u.setGithubNotices(ghNotes)
 	for _, n := range ghNotes {
