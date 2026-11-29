@@ -44,7 +44,7 @@ const OAuthTTL = 8 * time.Hour
 
 // ── ScrubMessage : formes de jetons GitHub ──────────────────────────────────────────────────────────
 
-var githubTokenInTextRE = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,})`)
+var githubTokenInTextRE = regexp.MustCompile(`(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,})`) // sans \b : « x_ghp_… » (le « _ » est un caractère de mot) est masqué aussi
 
 // ── jeton en mémoire (connexion OAuth) ──────────────────────────────────────────────────────────────
 
@@ -200,8 +200,11 @@ func (s Space) PatStatus() (PatInfo, error) {
 	info := PatInfo{Set: true, SHA256: shortSHA(t)}
 	if d, derr := s.githubVault(false); derr == nil {
 		var m patMeta
-		if b, rerr := os.ReadFile(filepath.Join(d, githubMetaFile)); rerr == nil && len(b) < 4096 && json.Unmarshal(b, &m) == nil {
-			info.Login, info.Expires = m.Login, m.Expires
+		mf := filepath.Join(d, githubMetaFile)
+		if st, lerr := os.Lstat(mf); lerr == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o077 == 0 && st.Size() < 4096 { // jamais un lien ni un fichier ouvert
+			if b, rerr := os.ReadFile(mf); rerr == nil && json.Unmarshal(b, &m) == nil {
+				info.Login, info.Expires = m.Login, m.Expires
+			}
 		}
 	}
 	return info, nil
@@ -320,8 +323,8 @@ func (s Space) ResolveGithubToken(oauth *MemToken) (token string, src GithubToke
 	}
 	if mode == GithubTokenOAuth {
 		if oauth != nil {
-			if t := oauth.Get(); t != "" {
-				return t, GithubSourceOAuth, nil
+			if st := oauth.State(); st.Present && time.Now().Before(st.Expires) { // expiré (8 h) : plus injecté
+				return oauth.Get(), GithubSourceOAuth, nil
 			}
 		}
 		return "", GithubSourceNone, nil
