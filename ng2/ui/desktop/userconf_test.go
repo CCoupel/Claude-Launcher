@@ -318,7 +318,9 @@ func TestConf275SoclesDeLUtilisateur(t *testing.T) {
 	u := ut4Start(t)
 	def := core.UserDefaultImage()
 	cfg := func(extra string) map[string]any {
-		return u.do(t, "alice", "configSave", map[string]any{"kind": "backends.yaml", "content": "backends:\n  d:\n    type: docker\n    host: tcp://93.184.216.34:2376\n    volume: v\n" + extra})
+		// mtime de la dernière lecture (contrat : mtime vide + fichier présent = conflit)
+		mt, _ := u.do(t, "alice", "configModel", map[string]any{"kind": "backends.yaml"})["mtime"].(string)
+		return u.do(t, "alice", "configSave", map[string]any{"kind": "backends.yaml", "mtime": mt, "content": "backends:\n  d:\n    type: docker\n    host: tcp://93.184.216.34:2376\n    volume: v\n" + extra})
 	}
 	ok := cfg("images:\n  - ghcr.io/ccoupel/base:1\n  - docker.io/library/debian:12\ndefaults:\n  backend: d\n  image: ghcr.io/ccoupel/base:1\n")
 	if ok["saved"] != true {
