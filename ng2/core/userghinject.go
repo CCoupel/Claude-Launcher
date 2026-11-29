@@ -33,8 +33,8 @@ func tmuxHasNewSessionEnv(v string) bool {
 const (
 	ghReadExecScript   = `IFS= read -r t; exec "$@" -e "GH_TOKEN=$t" -e "GITHUB_PERSONAL_ACCESS_TOKEN=$t"`
 	ghSetEnvScript     = `IFS= read -r t; exec "$@" "$t"`
-	ghSetupGitScript   = `IFS= read -r t; GH_TOKEN="$t" exec gh auth setup-git --hostname github.com`
-	ghUnsetGitScript   = `git config --global --unset-all credential.https://github.com.helper '^!.*gh auth git-credential' >/dev/null 2>&1; git config --global --unset-all credential.https://gist.github.com.helper '^!.*gh auth git-credential' >/dev/null 2>&1; exit 0`
+	ghSetupGitScript   = `IFS= read -r t; GH_TOKEN="$t" gh auth setup-git --hostname github.com && m="${CL_GH_MARKER:-/space/.claude-launcher/gh-helper-set}"; { mkdir -p "$(dirname "$m")" && : > "$m"; }`
+	ghUnsetGitScript   = `m="${CL_GH_MARKER:-/space/.claude-launcher/gh-helper-set}"; [ -f "$m" ] || exit 0; git config --global --unset-all credential.https://github.com.helper '^!.*gh auth git-credential' >/dev/null 2>&1; git config --global --unset-all credential.https://gist.github.com.helper '^!.*gh auth git-credential' >/dev/null 2>&1; rm -f "$m"; exit 0`
 	ghNoGitHubTokenMsg = "jeton GitHub absent"
 )
 

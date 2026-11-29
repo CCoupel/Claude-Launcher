@@ -40,10 +40,22 @@ func TestRetraitHelperGitSeulementGh281(t *testing.T) {
 		seed("--add", k, "cache --timeout=60")
 	}
 	seed("user.name", "Alice")
-	c := exec.Command("sh", "-c", ghUnsetGitScript)
-	c.Env = append(os.Environ(), "HOME="+home, "GIT_CONFIG_NOSYSTEM=1")
-	if out, err := c.CombinedOutput(); err != nil {
-		t.Fatalf("%v : %s", err, out)
+	marker := filepath.Join(home, "gh-helper-set")
+	run := func() {
+		c := exec.Command("sh", "-c", ghUnsetGitScript)
+		c.Env = append(os.Environ(), "HOME="+home, "GIT_CONFIG_NOSYSTEM=1", "CL_GH_MARKER="+marker)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("%v : %s", err, out)
+		}
+	}
+	run() // pas de marqueur : les entrées ne sont pas à nous (gh auth login de l'utilisateur), rien n'est retiré
+	if b, _ := os.ReadFile(cfg); !strings.Contains(string(b), "gh auth git-credential") {
+		t.Fatalf("entrée retirée sans marqueur :\n%s", b)
+	}
+	_ = os.WriteFile(marker, nil, 0o644) // posé par notre setup-git
+	run()
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("marqueur resté")
 	}
 	b, _ := os.ReadFile(cfg)
 	txt := string(b)
@@ -96,5 +108,26 @@ func TestMetaPatLien281(t *testing.T) {
 	_ = os.WriteFile(mf, []byte(`{"login":"large"}`), 0o644)
 	if info, _ := sp.PatStatus(); info.Login != "" {
 		t.Errorf("meta 0644 lue : %+v", info)
+	}
+}
+
+// Le marqueur n'est posé que si setup-git a réussi (jamais sur un échec).
+func TestMarqueurHelperGitApresSetup281(t *testing.T) {
+	bin := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "m", "gh-helper-set")
+	run := func(ghExit string) {
+		_ = os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nexit "+ghExit+"\n"), 0o755)
+		c := exec.Command("sh", "-c", ghSetupGitScript)
+		c.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "CL_GH_MARKER="+marker)
+		c.Stdin = strings.NewReader("ghp_TOKEN12345678\n")
+		_ = c.Run()
+	}
+	run("1")
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("marqueur posé malgré l'échec de setup-git")
+	}
+	run("0")
+	if _, err := os.Stat(marker); err != nil {
+		t.Error("marqueur absent après un setup-git réussi")
 	}
 }
