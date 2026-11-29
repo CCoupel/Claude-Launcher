@@ -178,6 +178,7 @@ func (t *projTerm) prepareUser() error {
 		t.hs().removeTab(t.path, t)
 		return nil
 	}
+	t.hs().readCtr() // le conteneur vient d'être (re)démarré par l'ouverture : la découverte en cache (« arrêté ») est périmée
 	t.mu.Lock()
 	t.e, t.ctr, t.readOnly = op.E, op.Name, op.ReadOnly
 	if op.ReadOnly {
@@ -244,6 +245,19 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 		u.invalidate()
 	}()
 	return map[string]any{"tab": id}, nil
+}
+
+// detachUserTab : l'onglet est détaché (client tmux fermé) et retiré côté serveur ; le conteneur et la session claude continuent.
+func (u *userSpace) detachUserTab(id string) (any, error) {
+	if _, _, _, err := core.ParseUserProjectID(id); err != nil {
+		return refusal("path", "invalid", err.Error()), nil
+	}
+	if t := u.term(id); t != nil {
+		t.detach()
+		userHost{u}.removeTab(id, t)
+	}
+	u.pushState()
+	return map[string]any{"ok": true}, nil
 }
 
 // closeUserProject : Fermer / Forcer fermer — l'onglet est détaché, la session terminée et le conteneur ARRÊTÉ ; le sondage ne le relance jamais (seul Ouvrir ou F5 démarre).

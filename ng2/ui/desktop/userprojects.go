@@ -416,6 +416,8 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 		return u.openUserProject(a.Path)
 	case "close", "forceClose", "closeConfirm", "forceCloseConfirm":
 		return u.closeUserProject(a.Path)
+	case "detach": // × de l'onglet : comme chez l'admin (detachTab), l'onglet est retiré et la session continue dans le conteneur
+		return u.detachUserTab(a.Path)
 	case "envTrustAnswer":
 		return u.envTrustAnswer(a)
 	case "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync":
