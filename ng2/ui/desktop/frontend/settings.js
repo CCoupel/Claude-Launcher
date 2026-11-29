@@ -1721,7 +1721,7 @@ function stPageProjet(p) {
   };
   mk('', 'couleur automatique', '');
   for (const c of r.palette || []) mk(String(c), 'couleur ' + c, pjColorCss(c));
-  if (!stUserSpace()) rows.push(['Couleur', sw, r.colorAuto && !d.color ? 'automatique (aucune couleur fixée)' : '']); // réglage d'affichage par projet : « pas encore disponible » côté serveur pour un utilisateur
+  rows.push(['Couleur', sw, r.colorAuto && !d.color ? 'automatique (aucune couleur fixée)' : '']); // même composant pour l'admin et l'utilisateur (réglage d'affichage par projet)
   // Mise en page (#153) : « Comme le réglage global » retire l'exception du projet (PROJECT_LAYOUTS)
   const lays = r.layouts || [{ id: 'top', label: 'Leader en haut' }, { id: 'left', label: 'Leader à gauche' }];
   const eff = (lays.find((l) => l.id === r.layout) || {}).label || r.layout || '';
@@ -1730,9 +1730,9 @@ function stPageProjet(p) {
   for (const l of lays) ls.appendChild(Object.assign(el('option', '', l.label), { value: l.id }));
   ls.value = d.layout || '';
   ls.addEventListener('change', () => { d.layout = ls.value; stRenderFoot(); });
-  const layBox = stBox('Mise en page des panes', stForm([['Mise en page des panes', ls, 'appliquée aux fenêtres ouvertes sans relance ; réglage global : Réglages › Launcher › Mise en page des panes']]), el('span', 'dim', 'config.conf'));
+  const layBox = stBox('Mise en page des panes', stForm([['Mise en page des panes', ls, 'appliquée aux fenêtres ouvertes sans relance' + (stUserSpace() ? '' : ' ; réglage global : Réglages › Launcher › Mise en page des panes')]]), el('span', 'dim', stUserSpace() ? '' : 'config.conf'));
   const ex = stForm(rows);
-  if (!stUserSpace()) p.appendChild(layBox); // idem (mise en page des panes)
+  p.appendChild(layBox); // mise en page des panes : même composant pour l'admin et l'utilisateur
   p.appendChild(stBox('Exécution', ex, el('span', 'dim', stUserSpace() ? '' : 'projects.json · config.conf')));
   { const ob = pjOptBox(pj); if (ob) p.appendChild(ob); } // options du pod / conteneur (#275, M4)
   if (r.envTrust) { // #215 : environnement d'un dépôt cloné — état et « Revoir »
