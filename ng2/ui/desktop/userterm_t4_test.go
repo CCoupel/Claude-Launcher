@@ -63,6 +63,7 @@ case "$1" in
   ps) case "$*" in *State*) cat "$S" ;; *) awk -F"|" '{print $1" "$4}' "$S" ;; esac ;;
   start) sed -i "s/^$2|created|/$2|running|/; s/^$2|exited|/$2|running|/" "$S" ;;
   stop) sed -i "s/^$2|running|/$2|exited|/" "$S" ;;
+  rm) n=""; for a in "$@"; do case "$a" in rm|-f|-v) ;; *) n="$a" ;; esac; done; [ -n "$n" ] && sed -i "\\#^$n|#d" "$S" ;;
   inspect) shift; [ "$1" = "-f" ] && { n="$3"; f="$2"; } || n="$1"; grep -q "^$n|" "$S" || exit 1
     case "$f" in *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *) echo true ;; esac ;;
   exec)
