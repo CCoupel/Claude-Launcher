@@ -903,7 +903,7 @@ async function askClose(path) {
   if (!r) return;
   if (r.msg) flash(r.msg);
   if (r.question) {
-    confirmBox(r.question.replace(/ · o\/N$/, ''), 'Fermer', async () => { detachTab0(path); await call('closeConfirm', { path }); }, true);
+    confirmBox(r.question.replace(/ · o\/N$/, ''), 'Fermer', async () => { await closeHiding('closeConfirm', path); }, true);
   }
 }
 
@@ -922,7 +922,7 @@ async function askForceClose(path) {
     const yes = el('button', 'btn danger', 'Forcer la fermeture');
     yes.onclick = async () => {
       closeModal();
-      detachTab0(path); const c = await call('forceCloseConfirm', { path });
+      const c = await closeHiding('forceCloseConfirm', path);
       if (c && c.msg) flash(c.msg);
     };
     btns.append(no, yes); b.appendChild(btns);
@@ -1594,6 +1594,14 @@ function detachTab0(path) { // retrait immédiat de l'onglet, sans appel serveur
   dropView(path);
   if (S.view === path) showView('leaders');
   renderTabs();
+}
+// Fermer / Forcer fermer confirmé : l'onglet disparaît tout de suite ; si le serveur refuse (ok:false) ou échoue, il est rétabli (#275).
+async function closeHiding(method, path) {
+  detachTab0(path);
+  let r;
+  try { r = await call(method, { path }); } catch (e) { r = { ok: false }; }
+  if (r && r.ok === false) { detaching.delete(path); if (S.snap) applyState(S.snap); }
+  return r;
 }
 function detachTab(path) {
   detaching.set(path, Date.now() + 60000);

@@ -13,8 +13,9 @@ func TestClosedTabStaysHiddenUntilServerDrops275(t *testing.T) {
 		"filter((t) => !isDetaching(t.path))",
 		"if (isDetaching(data.path)) break;",
 		"detaching.delete(path);\n  const r = await call('open'",
-		"detachTab0(path); await call('closeConfirm'",
-		"detachTab0(path); const c = await call('forceCloseConfirm'",
+		"await closeHiding('closeConfirm', path)",
+		"const c = await closeHiding('forceCloseConfirm', path)",
+		"if (r && r.ok === false) { detaching.delete(path); if (S.snap) applyState(S.snap); }", // refus du serveur : onglet rétabli
 	} {
 		if !strings.Contains(js, want) {
 			t.Errorf("app.js : %q absent", want)
