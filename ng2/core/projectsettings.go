@@ -99,6 +99,27 @@ func MergedEnvLines(proj string, projectContent []byte) ([]MergedLine, error) {
 	if err != nil {
 		return nil, err
 	}
+	return mergedLines(p, t, l), nil
+}
+
+// MergedUserEnvLines : MergedEnvLines d'un projet d'UTILISATEUR — textes lus par exec, AUCUN env.yaml du launcher (jamais celui de l'administrateur).
+func MergedUserEnvLines(projectContent, templateContent []byte) ([]MergedLine, error) {
+	var p, t EnvSpec
+	var err error
+	if len(strings.TrimSpace(string(projectContent))) > 0 {
+		if p, err = parseEnvFile(projectContent, envFile); err != nil {
+			return nil, err
+		}
+	}
+	if len(strings.TrimSpace(string(templateContent))) > 0 {
+		if t, err = parseEnvFile(templateContent, envTemplateFile); err != nil {
+			return nil, err
+		}
+	}
+	return mergedLines(p, t, EnvSpec{}), nil
+}
+
+func mergedLines(p, t, l EnvSpec) []MergedLine {
 	var out []MergedLine
 	add := func(text, from string) { out = append(out, MergedLine{text, from}) }
 
@@ -196,7 +217,7 @@ func MergedEnvLines(proj string, projectContent []byte) ([]MergedLine, error) {
 		}
 	}
 	list("mounts", mounts)
-	return out, nil
+	return out
 }
 
 // ProjectSettings : ce que projectSettings rend (hors « open », connu de

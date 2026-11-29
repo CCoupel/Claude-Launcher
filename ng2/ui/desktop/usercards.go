@@ -1,0 +1,66 @@
+package desktop
+
+import (
+	"time"
+
+	"claude-launcher-ng2/core"
+)
+
+// userCard : la carte « État » de l'ADMIN (Cards, mêmes champs) + ce qui est propre à un projet sur un backend : stopped, stateAt, found, backend, image.
+type userCard struct {
+	Cards
+	Stopped bool   `json:"stopped,omitempty"`
+	StateAt string `json:"stateAt,omitempty"`
+	Found   bool   `json:"found"`
+	Backend string `json:"backend,omitempty"`
+	Image   string `json:"image,omitempty"`
+}
+
+// cardFor : carte d'un projet de l'utilisateur. En marche : lue par UN exec borné dans le conteneur. Arrêté : dernier état connu (cl.meta, state.json), sans
+// démarrer ; l'état et l'âge sont dits (stopped, stateAt). Introuvable : found:false.
+func (u *userSpace) cardFor(id string) userCard {
+	empty := Cards{Path: id, Legend: []core.Indicator{}, Team: []TeamRow{}, Files: []FileRow{}}
+	e, p, b, found, err := u.findProject(id)
+	if err != nil {
+		return userCard{Cards: empty}
+	}
+	empty.Name = p.Project
+	if !found {
+		return userCard{Cards: empty, Backend: p.Backend}
+	}
+	pi := u.userProjInfo(p.Backend, p, u.term(id) != nil)
+	c := empty
+	c.Open = pi.Open
+	out := userCard{Cards: c, Found: true, Backend: p.Backend, Image: p.Image, Stopped: !p.Running}
+	switch {
+	case p.Running:
+		if card, cerr := e.ReadUserCard(p.Category, p.Project); cerr == nil {
+			out.Loaded, out.IsRepo, out.Branch, out.VerLocal, out.LastMsg = true, card.IsRepo, card.Branch, card.VerLocal, card.LastMsg
+			out.Updated = ageText(time.Now())
+			pi.GitOK = true
+			pi.Git = core.GitInfo{IsRepo: card.IsRepo, Branch: card.Branch, Main: "main", Dirty: card.Dirty, Upstream: card.Upstream, Ahead: card.Ahead, Behind: card.Behind}
+			for _, f := range card.Files {
+				fr := FileRow{Name: f.Name, Dir: f.Dir, Change: f.Change}
+				out.Files = append(out.Files, fr)
+			}
+		}
+		out.StateAt = time.Now().UTC().Format(time.RFC3339)
+	default:
+		if p.Meta == nil && b != nil && !b.K8s() { // docker/podman arrêté : state.json lu par cp
+			if m, merr := e.ReadStoppedState(p.Category, p.Project); merr == nil {
+				p.Meta = m
+				pi = u.userProjInfo(p.Backend, p, pi.Open)
+			}
+		}
+		if m := p.Meta; m != nil {
+			out.Loaded, out.IsRepo, out.Branch = true, m.Branch != "", m.Branch
+			out.StateAt = m.Seen.UTC().Format(time.RFC3339)
+			out.Updated = ageText(m.Seen)
+			out.StaleUpd = true
+		}
+	}
+	d, why := core.SessionOf(pi)
+	pi.Dot, pi.DotWhy = d, why
+	out.Legend = core.Legend(pi)
+	return out
+}

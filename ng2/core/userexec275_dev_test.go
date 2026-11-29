@@ -27,6 +27,7 @@ case "$1" in
   exec)
     case "$*" in
       *realpath*) cat "` + dir + `/resolve.out" ;;
+      *rev-list*) cat "` + dir + `/card.out" ;;
       *"cat --"*) [ "$M" = fifo ] && exec sleep 30; [ "$M" = infinite ] && exec yes AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA; echo contenu ;;
       *) : ;;
     esac ;;
@@ -196,5 +197,30 @@ func TestCleApprobationWindowsSimule275(t *testing.T) {
 	userVaultPermsChecked = true // Unix : droits trop larges refusés
 	if _, err := sp.ApprovalKey(); err == nil {
 		t.Error("clé aux droits 0666 acceptée sous Unix")
+	}
+}
+
+func TestCarteDuProjet275(t *testing.T) {
+	dir, e := hostileFake(t)
+	card := "R\nB feat/<script>x\nL fix: message\x01\x02 propre\nV v1.2.3-4-gabc\nC 2 3\nS  M src/a.go\nS ?? notes.txt\nS R  old -> nouveau.txt\nS  M .env\nF src/\nF notes.txt\nF .secret\nF .env\nF _work/\n"
+	_ = os.WriteFile(filepath.Join(dir, "card.out"), []byte(card), 0o644)
+	c, err := e.ReadUserCard("cat", "p")
+	if err != nil || !c.IsRepo || c.Branch != "feat/script" && c.Branch != "feat/scriptx" || c.LastMsg != "fix: message propre" || c.VerLocal != "v1.2.3-4-gabc" {
+		t.Fatalf("carte : %+v %v", c, err)
+	}
+	if !c.Upstream || c.Behind != 2 || c.Ahead != 3 || !c.Dirty {
+		t.Errorf("avance/retard/modifié : %+v", c)
+	}
+	got := map[string]UserCardFile{}
+	for _, f := range c.Files {
+		got[f.Name] = f
+	}
+	if got["src"].Change != "●" || !got["src"].Dir || got["notes.txt"].Change != "?" {
+		t.Errorf("fichiers : %+v", c.Files)
+	}
+	for _, hidden := range []string{".secret", ".env"} {
+		if _, ok := got[hidden]; ok {
+			t.Errorf("%s listé", hidden)
+		}
 	}
 }

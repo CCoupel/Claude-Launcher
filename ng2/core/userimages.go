@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -182,5 +183,30 @@ func CheckUserEnvAllowed(env EnvSpec, allowed []string) []OptionProblem {
 	if len(env.Local) > 0 {
 		ps = append(ps, prob("env.local", "", "forbidden", "« local » n'est pas admis sur un backend d'utilisateur"))
 	}
+	return ps
+}
+
+// UserEnvProblems : problèmes de l'env.yaml proposé d'un projet d'utilisateur (template éventuel fusionné) : forme, image obligatoire, image dans la liste blanche,
+// ni « mounts » ni « local » — sans jamais lire le disque du launcher ni ses backends.
+func UserEnvProblems(project, template []byte, allowed []string) []ConfigProblem {
+	files := map[string][]byte{"env.yaml": project}
+	if len(strings.TrimSpace(string(template))) > 0 {
+		files["env-template.yaml"] = template
+	}
+	if _, err := parseEnvFile(project, envFile); err != nil {
+		return []ConfigProblem{problemFromErr(err, project, quotedNames(err.Error())...)}
+	}
+	e, err := userEnvFromFiles(files)
+	if err != nil {
+		return []ConfigProblem{{Severity: SevError, Message: err.Error()}}
+	}
+	var ps []ConfigProblem
+	if e.Image == "" {
+		ps = append(ps, ConfigProblem{Severity: SevError, Message: "« image » manquante (ni dans env.yaml ni dans env-template.yaml)"})
+	}
+	for _, p := range CheckUserEnvAllowed(e, allowed) {
+		ps = append(ps, ConfigProblem{Line: lineOf(project, "image"), Severity: SevError, Message: p.Msg})
+	}
+	sortProblems(ps)
 	return ps
 }

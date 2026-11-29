@@ -1,9 +1,9 @@
 package core
 
 import (
-	"context"
 	"archive/tar"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -524,4 +524,146 @@ func (e Engine) InitProposalPending(cat, name string) bool {
 // ClearInitProposal : retire le marqueur.
 func (e Engine) ClearInitProposal(cat, name string) {
 	_ = e.runIn(e.ObjectName(cat, name), "rm", "-f", "--", InitProposedMarker(cat, name))
+}
+
+// ── carte « État » d'un projet en marche (lue par exec, bornée) ───────────────────────────────────────────
+
+// UserCardFile : une entrée de premier niveau du projet.
+type UserCardFile struct {
+	Name   string
+	Dir    bool
+	Change string // code git (M, A, D, ?) ; « ● » pour un dossier modifié
+}
+
+// UserCard : ce que la carte de l'administrateur affiche, lu dans le conteneur : branche, modifications, avance / retard, dernier message, version, fichiers.
+type UserCard struct {
+	IsRepo            bool
+	Branch            string
+	Dirty, Upstream   bool
+	Ahead, Behind     int
+	LastMsg, VerLocal string
+	Files             []UserCardFile
+}
+
+const userCardScript = `d="$1"; G="git -C $d -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.pager=cat -c protocol.ext.allow=never --no-optional-locks"
+[ -d "$d" ] || exit 3
+if b=$($G rev-parse --abbrev-ref HEAD 2>/dev/null); then
+  printf 'R\n'
+  printf 'B %s\n' "$(printf %s "$b" | head -n 1 | head -c 200)"
+  printf 'L %s\n' "$($G log -1 --format=%s 2>/dev/null | head -n 1 | head -c 300)"
+  printf 'V %s\n' "$($G describe --tags --always 2>/dev/null | head -n 1 | head -c 100)"
+  printf 'C %s\n' "$($G rev-list --left-right --count '@{u}...HEAD' 2>/dev/null | head -n 1 | head -c 40)"
+  $G status --porcelain 2>/dev/null | head -n 500 | head -c 60000 | sed 's/^/S /'
+fi
+ls -1Ap -- "$d" 2>/dev/null | head -n 300 | sed 's/^/F /'`
+
+// cleanLine : texte lu d'un conteneur — sans caractère de contrôle ni balise, borné ; il ne sert qu'à l'affichage.
+func cleanLine(s string, n int) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || r == '<' || r == '>' {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	if r := []rune(b.String()); len(r) > n {
+		return string(r[:n])
+	}
+	return b.String()
+}
+
+// ReadUserCard : la carte du projet (en marche), UNE exécution bornée (15 s, 128 Kio) ; jamais de git du launcher.
+func (e Engine) ReadUserCard(cat, name string) (UserCard, error) {
+	var c UserCard
+	obj, dir := e.ObjectName(cat, name), UserProjectDir(cat, name)
+	out, err := e.execOut(obj, userReadTimeout, 128<<10, nil, "sh", "-c", userCardScript, "sh", dir)
+	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
+		return c, errors.New("lecture du projet impossible")
+	}
+	changes := map[string]string{}
+	for _, l := range strings.Split(string(out), "\n") {
+		if len(l) < 2 {
+			if l == "R" {
+				c.IsRepo = true
+			}
+			continue
+		}
+		switch l[0] {
+		case 'B':
+			c.Branch = cleanLine(strings.TrimPrefix(l, "B "), 200)
+		case 'L':
+			c.LastMsg = cleanLine(strings.TrimPrefix(l, "L "), 300)
+		case 'V':
+			c.VerLocal = cleanLine(strings.TrimPrefix(l, "V "), 100)
+		case 'C':
+			var b, a int
+			if n, _ := fmt.Sscanf(strings.TrimPrefix(l, "C "), "%d %d", &b, &a); n == 2 && a >= 0 && b >= 0 && a < 1e6 && b < 1e6 {
+				c.Upstream, c.Behind, c.Ahead = true, b, a
+			}
+		case 'S':
+			if len(l) > 5 {
+				code, p := strings.TrimSpace(l[2:4]), strings.TrimSpace(l[5:])
+				if i := strings.Index(p, " -> "); i >= 0 {
+					p = p[i+4:]
+				}
+				p = strings.Trim(p, `"`)
+				top, rest, nested := strings.Cut(p, "/")
+				_ = rest
+				if top == "" || sensitiveRel(top) {
+					continue
+				}
+				c.Dirty = true
+				if nested {
+					changes[top] = "●"
+				} else if code != "" {
+					changes[top] = cleanLine(code[:1], 1)
+				}
+			}
+		case 'F':
+			n := strings.TrimPrefix(l, "F ")
+			dirEnt := strings.HasSuffix(n, "/")
+			n = strings.TrimSuffix(n, "/")
+			if n == "" || strings.HasPrefix(n, ".") || sensitiveRel(n) {
+				continue
+			}
+			c.Files = append(c.Files, UserCardFile{Name: cleanLine(n, 200), Dir: dirEnt})
+		}
+	}
+	for i := range c.Files {
+		c.Files[i].Change = changes[c.Files[i].Name]
+	}
+	return c, nil
+}
+
+// ── env.yaml d'un projet, lu et écrit PAR EXEC (jamais le disque du launcher) ───────────────────────────
+
+// UserEnvText : env.yaml et env-template.yaml du projet EN MARCHE (64 Kio au plus chacun) ; has* : le fichier existe.
+func (e Engine) UserEnvText(cat, name string) (project, template []byte, hasProject, hasTemplate bool, err error) {
+	files, err := e.UserEnvFiles(cat, name)
+	if err != nil {
+		return nil, nil, false, false, err
+	}
+	project, hasProject = files["env.yaml"]
+	template, hasTemplate = files["env-template.yaml"]
+	return project, template, hasProject, hasTemplate, nil
+}
+
+// UserEnvToken : jeton d'édition d'un env.yaml (condensé du contenu) — le « mtime » des réglages : un contenu modifié entre-temps donne un conflit.
+func UserEnvToken(content []byte, exists bool) string {
+	if !exists {
+		return ""
+	}
+	return UserEnvSHA(map[string][]byte{"env.yaml": content})
+}
+
+// WriteUserEnv : écrit l'env.yaml du projet (≤ 64 Kio) sous l'uid du traitement ; l'approbation scellée n'est plus valable (contenu changé : redemandée).
+func (e Engine) WriteUserEnv(cat, name string, content []byte) error {
+	if len(content) > maxUserEnvFile {
+		return errors.New("env.yaml trop gros (64 Kio au plus)")
+	}
+	obj := e.ObjectName(cat, name)
+	if err := e.ownerOf(obj); err != nil {
+		return err
+	}
+	return e.ExecD(userCmdTimeout, obj, false, bytes.NewReader(content), io.Discard, "tee", "--", UserProjectDir(cat, name)+"/env.yaml")
 }

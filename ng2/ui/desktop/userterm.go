@@ -65,8 +65,8 @@ func (h userHost) changed() {
 }
 func (h userHost) proposeInit(path string)                        { go h.u.proposeInit(path) }
 func (h userHost) endOpen()                                       {}
-func (h userHost) confNow() core.Config                           { return core.Config{} } // jamais la configuration de l'administrateur
-func (h userHost) conf() core.Config                              { return core.Config{} }
+func (h userHost) confNow() core.Config                           { return userConfig() } // jamais la configuration de l'administrateur
+func (h userHost) conf() core.Config                              { return userConfig() }
 func (h userHost) confRefresh(bool)                               {}
 func (h userHost) stopped() bool                                  { return h.u.tabs.shut.Load() }
 func (h userHost) readSessions()                                  {}
@@ -355,4 +355,9 @@ func (u *userSpace) termCall(method string, a userProjArgs) (any, error) {
 		}
 	}
 	return nil, nil
+}
+
+// userConfig : configuration neutre d'un terminal d'utilisateur (palette par défaut) — jamais le config.conf de l'administrateur.
+func userConfig() core.Config {
+	return core.Config{Palette: []string{"17", "52", "22", "53", "58", "23", "54", "238", "18", "59"}}
 }

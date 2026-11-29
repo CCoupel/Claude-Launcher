@@ -374,24 +374,7 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 	}
 	switch method {
 	case "select", "cardsFor":
-		e, p, b, found, err := u.findProject(a.Path)
-		if err != nil {
-			return nil, nil
-		}
-		if found && !p.Running && p.Meta == nil && b != nil && !b.K8s() { // docker/podman arrêté : state.json lu par cp
-			if m, merr := e.ReadStoppedState(p.Category, p.Project); merr == nil {
-				p.Meta = m
-			}
-		}
-		card := map[string]any{"path": a.Path, "name": p.Project, "backend": p.Backend, "stopped": found && !p.Running, "found": found}
-		if b != nil && found {
-			card["image"] = p.Image
-		}
-		if p.Meta != nil {
-			card["stateAt"], card["git"] = p.Meta.Seen.UTC().Format(time.RFC3339), map[string]any{"branch": p.Meta.Branch, "dirty": p.Meta.Dirty, "ahead": p.Meta.Ahead, "behind": p.Meta.Behind, "head": p.Meta.Head}
-			card["tpl"], card["team"] = p.Meta.Tpl, p.Meta.Team
-		}
-		return card, nil
+		return u.cardFor(a.Path), nil
 	case "refresh", "refreshProject":
 		return u.refreshProject(a.Path)
 	case "projectPurge":
@@ -423,9 +406,9 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 	case "initProposalAnswer":
 		return u.initProposalAnswer(a)
 	case "projectSettings":
-		return u.projectSettings(a)
+		return u.projectSettings(a, raw)
 	case "projectApply":
-		return u.projectApply(a)
+		return u.projectApply(a, raw)
 	}
 	return nil, fmt.Errorf("%s : %s", method, msgNoSpaceMethod)
 }
@@ -867,7 +850,7 @@ func problemMaps(ps []core.OptionProblem) []map[string]any {
 	return out
 }
 
-func (u *userSpace) projectSettings(a userProjArgs) (any, error) {
+func (u *userSpace) optionsSettings(a userProjArgs) (map[string]any, error) {
 	e, p, b, found, err := u.findProject(a.Path)
 	if err != nil || b == nil {
 		return refusal("path", "invalid", "projet inconnu"), nil
@@ -897,7 +880,7 @@ func (u *userSpace) projectSettings(a userProjArgs) (any, error) {
 
 // projectApply : valide les options (même code que la saisie en direct : dryRun), puis les applique — k8s : patch du StatefulSet (au prochain
 // démarrage) ; docker/podman : cpus, memory, pids_limit à chaud ; shm_size et gpus : recréation après confirmation (jeton lié au projet et aux options).
-func (u *userSpace) projectApply(a userProjArgs) (any, error) {
+func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 	var in struct {
 		Options userOptionsIn `json:"options"`
 	}
