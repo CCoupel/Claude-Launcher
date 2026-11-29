@@ -478,6 +478,7 @@ func userBackendProblems(content []byte) []ConfigProblem {
 	if yamlDupKeyCI(content) {
 		ps = append(ps, ConfigProblem{Severity: SevError, Message: "clé en double dans backends.yaml (la casse ne distingue pas deux clés)"})
 	}
+	ps = append(ps, userImageProblems(content)...)
 	if max := UserMaxBackends(); len(names) > max {
 		ps = append(ps, ConfigProblem{Severity: SevError, Message: fmt.Sprintf("trop de backends : %d déclarés, la limite est de %d par utilisateur", len(names), max)})
 	}
@@ -613,9 +614,12 @@ func UserAdminFields(content []byte) bool {
 		return true
 	}
 	for k := range f {
-		if k != "backends" {
-			return true // pools, hubs, defaults, images… : rubriques de l'administrateur
+		if k != "backends" && k != "images" && k != "defaults" {
+			return true // pools, hubs… : rubriques de l'administrateur (images: et defaults:{backend,image} : socles de l'utilisateur, validés)
 		}
+	}
+	if !userImageBlockOK(f) {
+		return true
 	}
 	if f["backends"] == nil {
 		return false

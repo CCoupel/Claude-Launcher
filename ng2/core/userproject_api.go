@@ -87,7 +87,7 @@ func (e Engine) listObjects() ([]ObjMeta, error) {
 // CreateProject : crée l'objet labellisé du projet (limite, noms et dépôt validés AVANT toute commande) ; avec un dépôt : démarre le conteneur puis
 // clone DANS le conteneur, sous l'uid du traitement (arguments positionnels après « -- »).
 func (sp Space) CreateProject(e Engine, cat, name, repo string) error {
-	return sp.CreateProjectImage(e, cat, name, repo, UserDefaultImage())
+	return sp.CreateProjectImage(e, cat, name, repo, sp.UserDefaultImageOf())
 }
 
 // ErrProjectLimit : nombre maximal de projets atteint.
@@ -206,7 +206,7 @@ func (sp Space) MoveProject(e Engine, cat, name, newCat, newName string) error {
 	}
 	image := e.objectImage(obj) // l'image du projet suit le déplacement (les options par projet ne suivent pas : à refaire)
 	if image == "" {
-		image = UserDefaultImage()
+		image = sp.UserDefaultImageOf()
 	}
 	if err := e.StartUserProject(cat, name); err != nil {
 		return err

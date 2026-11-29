@@ -1,0 +1,186 @@
+package core
+
+import (
+	"fmt"
+	"os"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Socles de l'UTILISATEUR (LOT-3.2, conformité) : « images: » et « defaults: {backend, image} » dans SON backends.yaml, comme l'administrateur dans le sien.
+// Liste blanche : une image n'est jamais admise (création, env.yaml) que si elle figure dans la liste de l'utilisateur ou est l'image par défaut de la plateforme.
+
+const maxUserImages = 20
+
+// userImageBlock : « images » et « defaults » du backends.yaml proposé, validés ; vrai si TOUT est admis (échec fermé sinon).
+func userImageBlockOK(f map[string]any) bool {
+	// Seule la FORME (liste, clés connues) relève de R1 ; nombre, syntaxe et cohérence des socles sont des problèmes NOMMÉS (userImageProblems), jamais
+	// un « réservé à un administrateur » muet. Une valeur invalide n'est de toute façon jamais admise par ImageChoices.
+	if v, has := f["images"]; has && v != nil {
+		if _, ok := v.([]any); !ok {
+			return false
+		}
+	}
+	if v, has := f["defaults"]; has && v != nil {
+		d, ok := v.(map[string]any)
+		if !ok {
+			return false
+		}
+		for k := range d {
+			if k != "backend" && k != "image" {
+				return false // browser_paths, browser_server, desktop_web… : rubriques de l'administrateur
+			}
+		}
+	}
+	return true
+}
+
+// userImageProblems : problèmes de « images: » / « defaults: » du contenu proposé, avec leur raison.
+func userImageProblems(content []byte) []ConfigProblem {
+	var f struct {
+		Backends map[string]any `yaml:"backends"`
+		Images   []any          `yaml:"images"`
+		Defaults map[string]any `yaml:"defaults"`
+	}
+	if yaml.Unmarshal(content, &f) != nil {
+		return nil
+	}
+	var ps []ConfigProblem
+	bad := func(key, msg string) {
+		ps = append(ps, ConfigProblem{Line: keyLine(content, key), Severity: SevError, Message: msg})
+	}
+	if len(f.Images) > maxUserImages {
+		bad("images", fmt.Sprintf("images : %d socles, la limite est de %d", len(f.Images), maxUserImages))
+	}
+	for _, x := range f.Images {
+		s, ok := x.(string)
+		if !ok {
+			bad("images", "images : une référence d'image (texte) par entrée")
+			break
+		}
+		if err := CheckUserImage(s); err != nil {
+			bad("images", "images : "+err.Error())
+			break
+		}
+	}
+	for k, x := range f.Defaults {
+		s, isStr := x.(string)
+		switch {
+		case !isStr:
+			bad("defaults", "defaults."+k+" : texte attendu")
+		case k == "backend":
+			if _, ok := f.Backends[s]; !ok {
+				bad("defaults", "defaults.backend désigne un backend inexistant")
+			}
+		case k == "image":
+			if err := CheckUserImage(s); err != nil {
+				bad("defaults", "defaults.image : "+err.Error())
+			} else if len(f.Images) > 0 {
+				in := false
+				for _, x := range f.Images {
+					if str, ok := x.(string); ok && str == s {
+						in = true
+					}
+				}
+				if !in {
+					bad("defaults", "defaults.image doit figurer dans la liste images")
+				}
+			}
+		default:
+			bad("defaults", "defaults."+k+" : rubrique réservée à l'administrateur (seuls backend et image)")
+		}
+	}
+	return ps
+}
+
+// ImageChoices : socles proposés à l'utilisateur (ses « images: » d'abord, puis l'image par défaut de la plateforme si elle n'y est pas), index de celui
+// présélectionné (defaults.image, ajouté en tête s'il n'est pas dans la liste, comme l'admin ; sinon le premier) et backend par défaut (« » si aucun).
+func (s Space) ImageChoices() (images []string, def int, backend string) {
+	var f struct {
+		Images   []any `yaml:"images"`
+		Defaults struct {
+			Backend string `yaml:"backend"`
+			Image   string `yaml:"image"`
+		} `yaml:"defaults"`
+	}
+	if !s.Admin {
+		if b, err := os.ReadFile(s.BackendsPath()); err == nil && !UserAdminFields(b) {
+			_ = yaml.Unmarshal(b, &f)
+		}
+	}
+	seen := map[string]bool{}
+	add := func(im string) {
+		if im != "" && !seen[im] && CheckUserImage(im) == nil {
+			seen[im] = true
+			images = append(images, im)
+		}
+	}
+	for _, x := range f.Images {
+		if str, ok := x.(string); ok && len(images) < maxUserImages {
+			add(str)
+		}
+	}
+	plat := UserDefaultImage()
+	add(plat)
+	def = 0
+	if d := f.Defaults.Image; d != "" && CheckUserImage(d) == nil {
+		if !seen[d] {
+			images = append([]string{d}, images...)
+			seen[d] = true
+		} else {
+			for i, im := range images {
+				if im == d {
+					def = i
+				}
+			}
+		}
+	}
+	return images, def, f.Defaults.Backend
+}
+
+// UserDefaultImageOf : image présélectionnée de l'utilisateur.
+func (s Space) UserDefaultImageOf() string {
+	im, def, _ := s.ImageChoices()
+	return im[def]
+}
+
+// ImageAllowed : l'image figure dans la liste blanche de l'utilisateur.
+func (s Space) ImageAllowed(img string) bool {
+	if CheckUserImage(img) != nil {
+		return false
+	}
+	ims, _, _ := s.ImageChoices()
+	for _, im := range ims {
+		if im == img {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckUserEnvAllowed : env.yaml d'un projet d'utilisateur — image dans la liste blanche, ni « mounts » ni « local » (T5).
+func CheckUserEnvAllowed(env EnvSpec, allowed []string) []OptionProblem {
+	var ps []OptionProblem
+	if env.Image != "" {
+		ok := false
+		for _, a := range allowed {
+			ok = ok || a == env.Image
+		}
+		if err := CheckUserImage(env.Image); err != nil {
+			ps = append(ps, prob("env.image", "", "invalid", err.Error()))
+		} else if !ok {
+			msg := "image non autorisée : elle n'est pas dans ta liste de socles (Réglages → Défauts)"
+			if len(allowed) <= 1 { // aucune liste personnelle : seule l'image par défaut de la plateforme
+				msg = "image non autorisée : seule l'image par défaut est admise (ajoute tes socles dans Réglages → Défauts)"
+			}
+			ps = append(ps, prob("env.image", "", "forbidden", msg))
+		}
+	}
+	if len(env.Mounts) > 0 {
+		ps = append(ps, prob("env.mounts", "", "forbidden", "« mounts » n'est pas admis sur un backend d'utilisateur"))
+	}
+	if len(env.Local) > 0 {
+		ps = append(ps, prob("env.local", "", "forbidden", "« local » n'est pas admis sur un backend d'utilisateur"))
+	}
+	return ps
+}

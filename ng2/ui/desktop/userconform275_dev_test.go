@@ -98,3 +98,44 @@ func TestArbreConformeAdmin275(t *testing.T) {
 	}
 	u.scanLeaks(t)
 }
+
+// Socles de l'utilisateur : « Défauts » (images:, defaults:{backend,image}) par configApply ; newInfo et create n'admettent que sa liste.
+func TestSoclesUtilisateur275(t *testing.T) {
+	u := ub257Start(t)
+	up275Docker(t, u.dir)
+	ub257DeclareDocker(t, "github-1111", "d", "tcp://93.184.216.34:2376", "")
+	call := func(m string, a any) map[string]any {
+		t.Helper()
+		_, res, e := u.call(t, "alice", m, a)
+		if e != "" {
+			t.Fatalf("%s : %s", m, e)
+		}
+		return res
+	}
+	if r := call("create", map[string]any{"backend": "d", "category": "c", "name": "p0", "image": "docker.io/library/alpine:3"}); r["ok"] != false || r["field"] != "image" || r["code"] != "forbidden" {
+		t.Errorf("image hors liste : %v", r)
+	}
+	mt := call("configModel", map[string]any{"kind": "backends.yaml"})["mtime"]
+	r := call("configApply", map[string]any{"kind": "backends.yaml", "mtime": mt, "changes": []any{
+		map[string]any{"op": "set", "at": []string{"images"}, "value": []string{"docker.io/library/alpine:3", "ghcr.io/me/base:1"}},
+		map[string]any{"op": "set", "at": []string{"defaults", "image"}, "value": "ghcr.io/me/base:1"},
+		map[string]any{"op": "set", "at": []string{"defaults", "backend"}, "value": "d"}}})
+	if r["saved"] != true {
+		t.Fatalf("Défauts : %v", r)
+	}
+	ni := call("newInfo", map[string]any{})
+	ims, _ := ni["images"].([]any)
+	if len(ims) != 3 || ims[0] != "docker.io/library/alpine:3" || ni["exec"] != float64(2) || ni["backend"] != "d" || len(ni["labels"].([]any)) != 3 {
+		t.Errorf("newInfo après Défauts : %v", ni)
+	}
+	if r := call("create", map[string]any{"backend": "d", "category": "c", "name": "p1", "image": "docker.io/library/alpine:3"}); r["ok"] != true {
+		t.Errorf("image de la liste : %v", r)
+	}
+	// R1 : une rubrique d'admin dans le même fichier reste refusée
+	mt = call("configModel", map[string]any{"kind": "backends.yaml"})["mtime"]
+	r = call("configApply", map[string]any{"kind": "backends.yaml", "mtime": mt, "changes": []any{map[string]any{"op": "set", "at": []string{"defaults", "browser_paths"}, "value": []any{}}}})
+	if r["saved"] == true {
+		t.Errorf("browser_paths enregistré : %v", r)
+	}
+	u.scanLeaks(t)
+}

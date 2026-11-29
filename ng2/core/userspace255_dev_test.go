@@ -373,7 +373,7 @@ func TestUserAdminFieldsListeBlanche255(t *testing.T) {
 		"rubrique pools":       "pools:\n  p: {hosts: [a]}\nbackends:\n  k: {type: k8s, namespace: ns}\n",
 		"rubrique hubs":        "hubs:\n  m: {}\nbackends:\n  k: {type: k8s, namespace: ns}\n",
 		"rubrique defaults":    "defaults:\n  browser_server: {listen: off}\nbackends:\n  k: {type: k8s, namespace: ns}\n",
-		"rubrique images":      "images:\n  - x\nbackends:\n  k: {type: k8s, namespace: ns}\n",
+		"images pas une liste": "images: x\nbackends:\n  k: {type: k8s, namespace: ns}\n", // images:/defaults:{backend,image} : socles de l'utilisateur (conformité LOT-3.2) ; seule la forme relève de R1
 		"k8s kubeconfig":       "backends:\n  k: {type: k8s, namespace: ns, kubeconfig: /etc/k3s.yaml}\n",
 		"k8s context":          "backends:\n  k: {type: k8s, namespace: ns, context: c}\n",
 		"k8s volumes":          "backends:\n  k: {type: k8s, namespace: ns, volumes: {/a: p}}\n",

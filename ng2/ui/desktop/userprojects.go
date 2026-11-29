@@ -425,8 +425,8 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 
 // imageList : socles proposés à l'utilisateur (le premier : l'image par défaut) et l'index de celle qui est présélectionnée.
 func (u *userSpace) imageList() (images []string, def int) {
-	images = []string{core.UserDefaultImage()}
-	return images, 0
+	images, def, _ = u.sp.ImageChoices()
+	return images, def
 }
 
 // newInfo : MÊME FORME que celle de l'administrateur (actions.go newInfo) — roots, bases, default, auth, template, exec, images, labels, backends, backend —
@@ -442,9 +442,15 @@ func (u *userSpace) newInfo(path string) map[string]any {
 	out := map[string]any{"roots": []string{userRootPath}, "bases": []BaseInfo{{Path: userRootPath}}, "default": userRootPath,
 		"auth": map[string]any{"token": false, "sshKey": keys}, "template": latestTemplate(), "maxProjects": core.UserMaxProjects(), "count": u.projectCount()}
 	images, idx := u.imageList()
+	_, _, defBe := u.sp.ImageChoices()
 	be := ""
 	if len(names) > 0 {
 		be = names[0]
+	}
+	for _, n := range names {
+		if n == defBe {
+			be = defBe // defaults.backend de l'utilisateur
+		}
 	}
 	exec := idx + 1
 	if path != "" { // F2 d'un projet existant : son backend et son socle
@@ -555,10 +561,13 @@ func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 	}
 	image := a.Image
 	if image == "" {
-		image = core.UserDefaultImage()
+		image = u.sp.UserDefaultImageOf()
 	}
 	if err := core.CheckUserImage(image); err != nil {
 		return refusal("image", "invalid", err.Error()), nil
+	}
+	if !u.sp.ImageAllowed(image) { // liste blanche de l'utilisateur (Réglages → Défauts) : jamais une image libre (m7)
+		return refusal("image", "forbidden", "image hors de ta liste de socles : ajoute-la dans Réglages → Défauts"), nil
 	}
 	// point d'entrée unique de la création : limite, unicité et création sous le verrou de l'utilisateur ; clone DANS le conteneur si repo
 	if err := u.sp.CreateProjectImage(e, a.Category, a.Name, a.Repo, image); err != nil {

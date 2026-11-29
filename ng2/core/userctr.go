@@ -184,7 +184,11 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if err != nil {
 		return CtrOpen{}, err
 	}
-	if ps := CheckUserEnv(env, UserDefaultImage()); len(ps) > 0 {
+	allowed := []string{UserDefaultImage()}
+	if sp, serr := UserSpace(e.B.uid); serr == nil {
+		allowed, _, _ = sp.ImageChoices()
+	}
+	if ps := CheckUserEnvAllowed(env, allowed); len(ps) > 0 {
 		return CtrOpen{}, errors.New(ps[0].Field + " : " + ps[0].Msg)
 	}
 	if err := e.Exec(obj, false, strings.NewReader(userTmuxConfText), io.Discard, "tee", "--", UserTmuxConf); err != nil {
