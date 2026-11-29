@@ -272,8 +272,8 @@ func (u *userSpace) detachUserTab(id string) (any, error) {
 		return refusal("path", "invalid", err.Error()), nil
 	}
 	if t := u.term(id); t != nil {
+		userHost{u}.removeTab(id, t) // l'onglet quitte l'état poussé AVANT l'attente (bornée) de la fin du terminal (#275)
 		t.detach()
-		userHost{u}.removeTab(id, t)
 	}
 	u.pushState()
 	return map[string]any{"ok": true}, nil
@@ -286,8 +286,8 @@ func (u *userSpace) closeUserProject(id string) (any, error) {
 		return refusal("path", "invalid", err.Error()), nil
 	}
 	if t := u.term(id); t != nil {
+		userHost{u}.removeTab(id, t) // l'onglet quitte l'état poussé AVANT l'attente (bornée) de la fin du terminal (#275)
 		t.detach()
-		userHost{u}.removeTab(id, t)
 	}
 	if _, _, found := u.owned(id); !found {
 		return refusal("path", "invalid", "projet introuvable"), nil

@@ -134,8 +134,8 @@ func (u *userSpace) runCloseUser(pl userClosePlan, step func(string)) error {
 		}
 	}
 	if t := u.term(pl.id); t != nil {
+		userHost{u}.removeTab(pl.id, t) // l'onglet quitte l'état poussé AVANT l'attente (bornée) de la fin du terminal (#275)
 		t.detach()
-		userHost{u}.removeTab(pl.id, t)
 	}
 	step("arrêt du conteneur…")
 	if err := pl.e.StopUserProject(pl.cat, pl.nm); err != nil {
@@ -356,8 +356,8 @@ func (u *userSpace) forceCloseConfirmUser(id string) (any, error) {
 		return map[string]any{"ok": false, "msg": nm + " : le projet a changé depuis la question — rien n'a été fermé"}, nil
 	}
 	if t := u.term(id); t != nil {
+		userHost{u}.removeTab(id, t) // l'onglet quitte l'état poussé AVANT l'attente (bornée) de la fin du terminal (#275)
 		t.detach()
-		userHost{u}.removeTab(id, t)
 	}
 	if in.P.CtrKnown && in.P.Ctr.Running { // un conteneur encore en marche sans session vivante : arrêté (jamais sur lecture douteuse : Unreliable est vide ici)
 		if es, _, _ := u.engines(); es[bn].B.Name != "" {
