@@ -9,6 +9,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../ng2"
 
+# Mémoire bornée (OOM du pod de travail) : -race multiplie la mémoire par paquet et par processus ; sans borne,
+# GOMAXPROCS = nb de CPU et -p = nb de CPU. Surchargeables : CI_GOMAXPROCS (6), GOMEMLIMIT (2GiB), CI_TEST_P (3).
+export GOMAXPROCS="${CI_GOMAXPROCS:-6}" GOMEMLIMIT="${GOMEMLIMIT:-2GiB}"
+ci_test_p="${CI_TEST_P:-3}"
+[[ "$ci_test_p" =~ ^[1-9][0-9]*$ ]] || { echo "ECHEC : CI_TEST_P doit être un entier ≥ 1 (reçu « $ci_test_p »)" >&2; exit 1; }
+
 # #204 : sur une branche milestone/vX.Y.Z, Chart.yaml doit déjà porter la version du milestone (sinon la release
 # échoue tard, au tag : « Version du chart = tag » de release.yml). Même contrôle et même message que release.yml ;
 # hors branche milestone (main, tag, PR, HEAD détaché) : ignoré.
@@ -163,7 +169,7 @@ case "$(uname -s)" in
     step_done "compilation tests"
     pids=(); logs=(); names=()
     mkdir -p "$tdir/others"
-    CGO_ENABLED=1 TMUX_TMPDIR="$tdir/others" TMPDIR="$tdir/others" go test -race $others >"$tdir/others.log" 2>&1 &
+    CGO_ENABLED=1 TMUX_TMPDIR="$tdir/others" TMPDIR="$tdir/others" go test -race -p "$ci_test_p" $others >"$tdir/others.log" 2>&1 &
     pids+=($!); logs+=("$tdir/others.log"); names+=("autres paquets")
     for k in "${!sel[@]}"; do
       sd="$tdir/d$k"; mkdir -p "$sd"
