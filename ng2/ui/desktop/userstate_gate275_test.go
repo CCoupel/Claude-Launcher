@@ -34,7 +34,7 @@ func TestCarteLanceeQuandOuvert275(t *testing.T) {
 	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
 		t.Fatalf("onglet %q", s)
 	}
-	if r := u.do(t, "alice", "forceClose", map[string]any{"path": p4}); r["ok"] != true { // arrêté
+	if r := stopProject(func(m string, a map[string]any) map[string]any { return u.do(t, "alice", m, a) }, p4); r["ok"] != true { // arrêté
 		t.Fatalf("close : %v", r)
 	}
 	if b, _ := os.ReadFile(u.state); !strings.Contains(string(b), "|exited|") {
@@ -171,5 +171,83 @@ func TestToutesLesMethodesDuJSSontCouvertes275(t *testing.T) {
 		if !userMethods[m] && !userNoSpaceMethods[m] {
 			t.Errorf("app.js appelle « %s » : ni dans userMethods ni dans userNoSpaceMethods (parité admin/utilisateur)", m)
 		}
+	}
+}
+
+// stopProject : arrêt « comme l'utilisateur » (Fermer + confirmation) ; rend {ok:true} quand rien ne tourne plus.
+func stopProject(call func(string, map[string]any) map[string]any, id string) map[string]any {
+	a := map[string]any{"path": id}
+	r := call("close", a)
+	if r["question"] != nil {
+		call("closeConfirm", a)
+	}
+	for i := 0; i < 100; i++ {
+		if m, _ := call("close", a)["msg"].(string); strings.Contains(m, "rien ne tourne") {
+			return map[string]any{"ok": true}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return map[string]any{"ok": false, "msg": "arrêt non terminé"}
+}
+
+// Jalon 4 (parité) : « refreshing » pendant un F5 (second F5 refusé), « canForce » seulement quand la session a disparu, question puis confirmation.
+func TestRefreshingEtCanForce275(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	if r := u.rowOf(t, "alice", p4); r["canForce"] == true || r["refreshing"] == true {
+		t.Fatalf("projet sain : %v", r)
+	}
+	// F5 lent : la ligne est « refreshing », un second F5 est refusé
+	in, release := make(chan struct{}), make(chan struct{})
+	old := userRefreshHook
+	userRefreshHook = func() { close(in); <-release }
+	defer func() { userRefreshHook = old }()
+	done := make(chan map[string]any)
+	go func() { done <- u.do(t, "alice", "refreshProject", map[string]any{"path": p4}) }()
+	<-in
+	if r := u.rowOf(t, "alice", p4); r["refreshing"] != true {
+		t.Errorf("F5 en cours : ligne sans refreshing : %v", r)
+	}
+	userRefreshHook = old
+	if r := u.do(t, "alice", "refreshProject", map[string]any{"path": p4}); r["ok"] == true {
+		t.Errorf("second F5 accepté : %v", r)
+	}
+	close(release)
+	if r := <-done; r["ok"] != true {
+		t.Errorf("F5 : %v", r)
+	}
+	if r := u.rowOf(t, "alice", p4); r["refreshing"] == true {
+		t.Errorf("refreshing resté après le F5 : %v", r)
+	}
+	// le conteneur est arrêté sous l'onglet (hors launcher) : « Forcer la fermeture » devient proposable ; question puis confirmation
+	b, _ := os.ReadFile(u.state)
+	_ = os.WriteFile(u.state, []byte(strings.ReplaceAll(string(b), "|running|", "|exited|")), 0o644)
+	u.do(t, "alice", "rescan", map[string]any{})
+	var r map[string]any
+	for i := 0; i < 30; i++ {
+		if r = u.rowOf(t, "alice", p4); r["canForce"] == true {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if r["canForce"] != true {
+		t.Fatalf("conteneur arrêté sous un onglet ouvert : canForce absent : %v", r)
+	}
+	q := u.do(t, "alice", "forceClose", map[string]any{"path": p4})
+	if s, _ := q["question"].(string); !strings.HasPrefix(s, "Forcer la fermeture de proj ?") || q["why"] == nil {
+		t.Fatalf("forceClose : %v", q)
+	}
+	if r := u.do(t, "alice", "forceCloseConfirm", map[string]any{"path": p4}); r["ok"] != true {
+		t.Fatalf("forceCloseConfirm : %v", r)
+	}
+	if s := u.tabState(t, "alice", p4); s != "" {
+		t.Errorf("onglet présent après fermeture forcée : %q", s)
+	}
+	if r := u.do(t, "alice", "forceCloseConfirm", map[string]any{"path": p4}); r["ok"] == true {
+		t.Errorf("confirmation sans question acceptée : %v", r)
 	}
 }

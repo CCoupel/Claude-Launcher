@@ -327,7 +327,7 @@ func TestUT4ApprobationManquanteAcceptationEtChangement(t *testing.T) {
 		t.Errorf("trust.json : %v %.200s", err, b)
 	}
 	// forgé par le dépôt (pas de clé) : redemandé ; contenu modifié ensuite : redemandé avec changed
-	u.do(t, "alice", "forceClose", map[string]any{"path": p4})
+	stopProject(func(m string, a map[string]any) map[string]any { return u.do(t, "alice", m, a) }, p4)
 	_ = os.WriteFile(filepath.Join(u.files, "trust.json"), []byte(`{"files":{"env.yaml":"x"},"mac":"deadbeef"}`), 0o644)
 	n := len(alice.named("envTrust"))
 	u.do(t, "alice", "open", map[string]any{"path": p4})
@@ -386,7 +386,7 @@ func TestUT4FermerSansRelanceEtF5SansSession(t *testing.T) {
 	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
 		t.Fatalf("onglet %q", s)
 	}
-	if r := u.do(t, "alice", "forceClose", map[string]any{"path": p4}); r["ok"] != true {
+	if r := stopProject(func(m string, a map[string]any) map[string]any { return u.do(t, "alice", m, a) }, p4); r["ok"] != true {
 		t.Fatalf("close : %v", r)
 	}
 	if b, _ := os.ReadFile(u.state); !strings.Contains(string(b), "|exited|") {

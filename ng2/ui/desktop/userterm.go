@@ -37,14 +37,16 @@ func (o *userOpen) releaseGate() {
 
 // userTabs : onglets ouverts de l'instance.
 type userTabs struct {
-	mu      sync.Mutex
-	terms   map[string]*projTerm
-	order   []string
-	msg     string
-	closing map[string]string // fermetures en cours (id → étape)
-	plans   map[string]userClosePlan
-	push    atomic.Bool // un état est déjà programmé
-	shut    atomic.Bool // instance libérée
+	mu         sync.Mutex
+	terms      map[string]*projTerm
+	order      []string
+	msg        string
+	closing    map[string]string // fermetures en cours (id → étape)
+	plans      map[string]userClosePlan
+	refreshing map[string]bool
+	forceAsked map[string]time.Time
+	push       atomic.Bool // un état est déjà programmé
+	shut       atomic.Bool // instance libérée
 }
 
 // userHost : hôte des terminaux d'une instance utilisateur (termHost).

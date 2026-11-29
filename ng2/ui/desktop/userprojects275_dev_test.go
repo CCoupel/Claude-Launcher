@@ -92,7 +92,7 @@ func TestUserProjets275Parcours(t *testing.T) {
 	}
 	// create ouvre le projet (comme l'admin) : on le ferme pour exercer F5 sur un projet arrêté
 	time.Sleep(600 * time.Millisecond) // l'ouverture lancée par create (faux moteur sans tmux) se termine avant la fermeture
-	if r := call("forceClose", map[string]any{"path": "d/cat/proj"}); r["ok"] != true {
+	if r := stopProject(func(m string, a map[string]any) map[string]any { return call(m, a) }, "d/cat/proj"); r["ok"] != true {
 		t.Fatalf("close : %v", r)
 	}
 	p := find("project")

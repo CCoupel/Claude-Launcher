@@ -3,6 +3,7 @@ package desktop
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"claude-launcher-ng2/core"
 )
@@ -245,4 +246,121 @@ func (u *userSpace) envTrustInfoUser(id string) (any, error) {
 		changed = errors.As(e.CheckUserEnvApproved(key, cat, name, files), &na) && na.Changed
 	}
 	return core.UserEnvTrustInfo(id, files, changed), nil
+}
+
+// ── Refreshing / CanForce (jalon 4) ─────────────────────────────────────────────────────────────────────
+
+// userForceInput : l'entrée de core.ForceCloseable (la même décision que l'admin) pour un projet de l'utilisateur. Une session « vivante » = onglet prêt.
+func userForceInput(pi core.ProjInfo, t *projTerm, k8s bool, unreliable string) core.ForceInput {
+	if t != nil && t.info().State == "ready" && pi.Ctr.Running { // session vivante : onglet prêt ET conteneur en marche
+		pi.HasLive = true
+	}
+	return core.ForceInput{P: pi, Tab: t != nil, K8s: k8s, Unreliable: unreliable}
+}
+
+func (u *userSpace) isRefreshing(id string) bool {
+	u.tabs.mu.Lock()
+	defer u.tabs.mu.Unlock()
+	return u.tabs.refreshing[id]
+}
+
+// beginRefresh : faux si un rafraîchissement du projet est déjà en cours.
+func (u *userSpace) beginRefresh(id string) bool {
+	u.tabs.mu.Lock()
+	defer u.tabs.mu.Unlock()
+	if u.tabs.refreshing[id] {
+		return false
+	}
+	if u.tabs.refreshing == nil {
+		u.tabs.refreshing = map[string]bool{}
+	}
+	u.tabs.refreshing[id] = true
+	return true
+}
+
+func (u *userSpace) endRefresh(id string) {
+	u.tabs.mu.Lock()
+	delete(u.tabs.refreshing, id)
+	u.tabs.mu.Unlock()
+}
+
+// forceState : l'état courant du projet pour la fermeture forcée.
+func (u *userSpace) forceState(id string) (name string, in core.ForceInput, ok bool) {
+	e, p, b, found, err := u.findProject(id)
+	if err != nil || !found || b == nil {
+		return "", core.ForceInput{}, false
+	}
+	pi := u.userProjInfo(b.Name, p, u.term(id) != nil)
+	return p.Project, userForceInput(pi, u.term(id), e.B.K8s(), ""), true
+}
+
+const userForceAskTTL = 2 * time.Minute
+
+// forceCloseUser : la question de la fermeture forcée, sa raison et ce qui sera nettoyé (forceClose de l'admin).
+func (u *userSpace) forceCloseUser(id string) (any, error) {
+	if _, _, _, err := core.ParseUserProjectID(id); err != nil {
+		return refusal("path", "invalid", err.Error()), nil
+	}
+	name, in, ok := u.forceState(id)
+	if !ok {
+		return refusal("path", "invalid", "projet introuvable"), nil
+	}
+	if u.closingOf(id) != "" {
+		return map[string]any{"msg": name + " : fermeture déjà en cours"}, nil
+	}
+	can, why, refused := core.ForceCloseable(in)
+	switch {
+	case refused != "":
+		return map[string]any{"msg": name + " : " + refused}, nil
+	case !can:
+		return map[string]any{"msg": name + " : rien à forcer (rafraîchir d'abord)"}, nil
+	}
+	u.tabs.mu.Lock()
+	if u.tabs.forceAsked == nil {
+		u.tabs.forceAsked = map[string]time.Time{}
+	}
+	u.tabs.forceAsked[id] = time.Now()
+	u.tabs.mu.Unlock()
+	items := []any{}
+	for _, it := range core.ForceItems(in) {
+		items = append(items, it)
+	}
+	return map[string]any{"question": "Forcer la fermeture de " + name + " ? " + why + " · o/N", "why": why, "items": items}, nil
+}
+
+// forceCloseConfirmUser : l'état est relu juste avant d'agir ; le projet a pu revivre depuis la question : rien n'est alors fermé.
+func (u *userSpace) forceCloseConfirmUser(id string) (any, error) {
+	bn, cat, nm, err := core.ParseUserProjectID(id)
+	if err != nil {
+		return refusal("path", "invalid", err.Error()), nil
+	}
+	u.tabs.mu.Lock()
+	at, asked := u.tabs.forceAsked[id]
+	delete(u.tabs.forceAsked, id)
+	u.tabs.mu.Unlock()
+	if !asked || time.Since(at) > userForceAskTTL {
+		return map[string]any{"ok": false, "msg": nm + " : aucune fermeture forcée en attente de confirmation"}, nil
+	}
+	u.invalidate()
+	_, in, ok := u.forceState(id)
+	if !ok {
+		return map[string]any{"ok": false, "msg": nm + " : projet introuvable — rien n'a été fermé"}, nil
+	}
+	if can, _, _ := core.ForceCloseable(in); !can {
+		return map[string]any{"ok": false, "msg": nm + " : le projet a changé depuis la question — rien n'a été fermé"}, nil
+	}
+	if t := u.term(id); t != nil {
+		t.detach()
+		userHost{u}.removeTab(id, t)
+	}
+	if in.P.CtrKnown && in.P.Ctr.Running { // un conteneur encore en marche sans session vivante : arrêté (jamais sur lecture douteuse : Unreliable est vide ici)
+		if es, _, _ := u.engines(); es[bn].B.Name != "" {
+			if err := es[bn].StopUserProject(cat, nm); err != nil {
+				return map[string]any{"ok": false, "msg": nm + " : arrêt impossible : " + err.Error()}, nil
+			}
+		}
+	}
+	u.invalidate()
+	u.pushState()
+	return map[string]any{"ok": true, "msg": "✓ " + nm + " : fermeture forcée"}, nil
 }

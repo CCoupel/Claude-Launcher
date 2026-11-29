@@ -250,6 +250,8 @@ func (u *userSpace) rows() []userRow {
 			r := userRow{Row: Row{Kind: "project", Name: p.Project, Path: id, Depth: 1, Dot: &dot, Badges: core.BadgeIndicators(pi), GitOK: pi.GitOK, Open: pi.Open,
 				Color: core.Colour256Hex("75")}, Backend: b.Name, Stopped: !p.Running}
 			r.Closing = u.closingOf(id)
+			r.Refreshing = u.isRefreshing(id)
+			r.CanForce, _, _ = core.ForceCloseable(userForceInput(pi, u.term(id), b.K8s(), ""))
 			if p.Meta != nil {
 				r.StateAt = p.Meta.Seen.UTC().Format(time.RFC3339)
 			}
@@ -419,8 +421,10 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 		return u.askCloseUser(a.Path)
 	case "closeConfirm":
 		return u.confirmCloseUser(a.Path)
-	case "forceClose", "forceCloseConfirm":
-		return u.closeUserProject(a.Path)
+	case "forceClose":
+		return u.forceCloseUser(a.Path)
+	case "forceCloseConfirm":
+		return u.forceCloseConfirmUser(a.Path)
 	case "envTrustInfo":
 		return u.envTrustInfoUser(a.Path)
 	case "tools":
@@ -821,6 +825,9 @@ func (u *userSpace) initProposalAnswer(a userProjArgs) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
+// userRefreshHook : point d'arrêt des tests (rafraîchissement lent) ; vide en production.
+var userRefreshHook = func() {}
+
 // refreshProject (F5) : un projet arrêté est démarré (sans session claude), puis l'état est relu ; jamais par le sondage.
 func (u *userSpace) refreshProject(id string) (any, error) {
 	if msg := u.admitCfg(time.Now()); msg != "" {
@@ -831,6 +838,12 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 			return g, nil
 		}
 	}
+	if !u.beginRefresh(id) {
+		return map[string]any{"ok": false, "msg": "rafraîchissement déjà en cours"}, nil
+	}
+	defer func() { u.endRefresh(id); u.pushState() }()
+	u.pushState() // la ligne passe en « rafraîchissement » (F5 désactivé)
+	userRefreshHook()
 	u.invalidate() // F5 : relecture immédiate du backend
 	e, p, _, found, err := u.findProject(id)
 	if err != nil {
