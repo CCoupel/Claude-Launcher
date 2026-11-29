@@ -47,6 +47,7 @@ type userTabs struct {
 	forceAsked map[string]time.Time
 	push       atomic.Bool // un état est déjà programmé
 	shut       atomic.Bool // instance libérée
+	teamPush   atomic.Bool
 }
 
 // userHost : hôte des terminaux d'une instance utilisateur (termHost).
@@ -74,7 +75,7 @@ func (h userHost) conf() core.Config                              { return userC
 func (h userHost) confRefresh(bool)                               {}
 func (h userHost) stopped() bool                                  { return h.u.tabs.shut.Load() }
 func (h userHost) readSessions()                                  {}
-func (h userHost) pushTeam(string)                                {}
+func (h userHost) pushTeam(path string)                           { h.u.pushTeamSoon(path) }
 func (h userHost) trace(string, string, time.Duration, ...string) {}
 func (h userHost) setMsg(m string) {
 	h.u.tabs.mu.Lock()

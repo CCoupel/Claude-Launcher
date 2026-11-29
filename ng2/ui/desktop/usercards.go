@@ -59,6 +59,9 @@ func (u *userSpace) cardFor(id string) userCard {
 			out.StaleUpd = true
 		}
 	}
+	if t := u.term(id); t != nil && t.cl() != nil { // projet ouvert : carte Team depuis la mémoire du watcher (comme readTeamHead de l'admin)
+		out.Team = teamRows(t.teamRows())
+	}
 	d, why := core.SessionOf(pi)
 	pi.Dot, pi.DotWhy = d, why
 	out.Legend = core.Legend(pi)

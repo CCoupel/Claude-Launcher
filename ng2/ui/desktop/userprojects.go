@@ -425,6 +425,15 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 		return u.forceCloseUser(a.Path)
 	case "forceCloseConfirm":
 		return u.forceCloseConfirmUser(a.Path)
+	case "teamToggle": // double-clic sur un teammate de la carte Team : même effet que chez l'admin, sur l'onglet de l'utilisateur
+		t := u.term(a.Path)
+		if t == nil {
+			return map[string]any{"ok": false, "msg": "projet fermé"}, nil
+		}
+		if ok, msg := t.teamToggle(a.Pane); !ok {
+			return map[string]any{"ok": false, "msg": msg}, nil
+		}
+		return map[string]any{"ok": true}, nil
 	case "envTrustInfo":
 		return u.envTrustInfoUser(a.Path)
 	case "tools":

@@ -251,3 +251,29 @@ func TestRefreshingEtCanForce275(t *testing.T) {
 		t.Errorf("confirmation sans question acceptée : %v", r)
 	}
 }
+
+// Jalon Team (parité) : la carte d'un projet OUVERT porte la Team (lignes du watcher, comme l'admin), teamToggle est autorisé et répond comme l'admin.
+func TestCarteTeamEtToggle275(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	if r := u.do(t, "alice", "teamToggle", map[string]any{"path": p4, "pane": "%1"}); r["ok"] != false || r["msg"] != "projet fermé" {
+		t.Errorf("teamToggle sur un projet sans onglet : %v", r)
+	}
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	var c map[string]any
+	var team []any
+	for i := 0; i < 50 && len(team) == 0; i++ { // le watcher publie les panes au bout de quelques tours
+		c = u.do(t, "alice", "cardsFor", map[string]any{"path": p4})
+		team, _ = c["team"].([]any)
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(team) == 0 {
+		t.Fatalf("carte d'un projet ouvert sans ligne Team : %v", c)
+	}
+	if r := u.do(t, "alice", "teamToggle", map[string]any{"path": p4, "pane": "%999"}); r["error"] != nil {
+		t.Errorf("teamToggle refusé comme méthode : %v", r)
+	}
+}

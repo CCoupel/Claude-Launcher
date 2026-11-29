@@ -24,7 +24,7 @@ type userClosePlan struct {
 var userNoSpaceMethods = map[string]bool{
 	"quit": true, "relaunch": true, "login": true, "dismiss": true, "alert": true, "diag": true, "launcherInfo": true,
 	"webUIOpen": true, "webUIRegen": true, "secretReveal": true, "clipboardRead": true, "clipboardWrite": true,
-	"userList": true, "execApply": true, "teamToggle": true, "teamAgentSet": true,
+	"userList": true, "execApply": true, "teamAgentSet": true,
 }
 
 // askCloseUser : « Fermer » — comme askClose de l'admin : une question (claude + teammates · conteneur arrêté), jamais d'arrêt avant le « o ».
@@ -363,4 +363,17 @@ func (u *userSpace) forceCloseConfirmUser(id string) (any, error) {
 	u.invalidate()
 	u.pushState()
 	return map[string]any{"ok": true, "msg": "✓ " + nm + " : fermeture forcée"}, nil
+}
+
+// pushTeamSoon : la carte Team du projet sélectionné est renvoyée à l'interface quand un pane change (pushTeam de l'admin), regroupée par 500 ms.
+func (u *userSpace) pushTeamSoon(path string) {
+	if u.emit == nil || !u.tabs.teamPush.CompareAndSwap(false, true) {
+		return
+	}
+	time.AfterFunc(500*time.Millisecond, func() {
+		u.tabs.teamPush.Store(false)
+		if t := u.term(path); t != nil && t.cl() != nil {
+			u.emit("cards", u.cardFor(path))
+		}
+	})
 }
