@@ -232,6 +232,9 @@ func TestUT4OuvertureSousLUidEtSansDonneesDuLauncher(t *testing.T) {
 		}
 		// variables transmises au conteneur : seulement celles du launcher pour un utilisateur
 		f := strings.Fields(c)
+		if strings.Contains(c, "send-keys") { // la commande tapée dans la session (hooks d'attente) n'est pas une liste d'options de docker
+			f = nil
+		}
 		for i, a := range f {
 			if (a == "-e" || a == "--env") && i+1 < len(f) {
 				k := strings.SplitN(f[i+1], "=", 2)[0]

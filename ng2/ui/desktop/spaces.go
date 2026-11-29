@@ -48,6 +48,10 @@ type userSpace struct {
 	job        *createJob
 	proposedMu sync.Mutex
 	proposed   map[string]bool
+	attnOnce   sync.Once
+	doneOnce   sync.Once
+	done       chan struct{}               // fermé quand l'instance est libérée (arrête le relevé « teamleader en attente »)
+	attn       map[string]core.Attention   // attentes en cours, par projet (mu : tabs.mu)
 	tabs       userTabs                    // onglets (terminaux) de cette instance
 	proj       userProjects                // découverte des projets par backend (cache 10 s)
 	emit       func(name string, data any) // évènements de CETTE identité seulement (jamais une diffusion commune)
@@ -91,7 +95,7 @@ func (h *spaceHub) get(sp core.Space, login string) *userSpace {
 		if h.gate == nil {
 			h.gate = core.NewUserGate()
 		}
-		u = &userSpace{sp: sp, login: login, gate: h.gate}
+		u = &userSpace{sp: sp, login: login, gate: h.gate, done: make(chan struct{})}
 		if h.emitTo != nil {
 			emitTo, uid := h.emitTo, sp.UID
 			u.emit = func(name string, data any) { emitTo(uid, name, data) }

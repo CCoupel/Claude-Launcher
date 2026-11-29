@@ -236,7 +236,10 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 
 // UserStartCommand : ce qui est tapé dans la session du projet — claude, installé dans le $HOME de l'utilisateur.
 func UserStartCommand(cat, name string) string {
-	return "cd " + Shq(UserProjectDir(cat, name)) + " && export PATH=\"$HOME/.local/bin:$PATH\" && claude"
+	dir := UserProjectDir(cat, name)
+	// CL_ATTENTION_DIR + hooks d'attente (« teamleader en attente ») passés à claude par --settings : rien n'est écrit dans les réglages de l'utilisateur
+	return "cd " + Shq(dir) + " && export PATH=\"$HOME/.local/bin:$PATH\" && export CL_ATTENTION_DIR=" + Shq(dir+"/.claude-launcher/attention") +
+		" && rm -rf \"$CL_ATTENTION_DIR\" && claude --settings " + Shq(UserAttentionHooksSettings())
 }
 
 // installUserClaude : claude dans $HOME par l'uid du traitement (jamais en root) ; déjà installé : rien.

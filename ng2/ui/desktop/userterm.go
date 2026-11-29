@@ -136,8 +136,14 @@ func (u *userSpace) tabInfos() []TabInfo {
 	}
 	u.tabs.mu.Unlock()
 	out := make([]TabInfo, 0, len(ts))
+	u.tabs.mu.Lock()
+	defer u.tabs.mu.Unlock()
 	for _, t := range ts {
-		out = append(out, t.info())
+		ti := t.info()
+		if at, ok := u.attn[t.path]; ok {
+			ti.Attention = attentionInfo(at)
+		}
+		out = append(out, ti)
 	}
 	return out
 }
@@ -145,6 +151,9 @@ func (u *userSpace) tabInfos() []TabInfo {
 // closeTerms : détache tous les onglets (instance libérée ou arrêt) ; les sessions continuent dans les conteneurs.
 func (u *userSpace) closeTerms() {
 	u.tabs.shut.Store(true)
+	if u.done != nil {
+		u.doneOnce.Do(func() { close(u.done) })
+	}
 	u.tabs.mu.Lock()
 	var ts []*projTerm
 	for _, t := range u.tabs.terms {
@@ -245,6 +254,7 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	u.tabs.shut.Store(false)
 	u.tabs.mu.Unlock()
 	userHost{u}.changed()
+	u.attnOnce.Do(func() { go u.attentionLoop() })
 	go func() {
 		t.run()
 		u.invalidate()

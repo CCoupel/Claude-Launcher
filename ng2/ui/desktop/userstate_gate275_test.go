@@ -320,3 +320,99 @@ func TestCouleurDeProjet275(t *testing.T) {
 		t.Errorf("couleur par défaut non rétablie : %v (attendu %v)", c, before)
 	}
 }
+
+// Jalon Attention (parité) : un teamleader en attente (charge écrite par le hook dans le conteneur) donne Row.attention et TabInfo.attention, les évènements
+// « attention » / « attentionEnd » ; elle disparaît à la fin de l'attente ; charge périmée, trop grosse ou d'un autre pane ignorée ; aucune valeur
+// utilisateur dans le script exec.
+func TestAttentionUtilisateur275(t *testing.T) {
+	old1, old2 := userAttnEvery.Load(), userAttnRunNth.Load()
+	userAttnEvery.Store(int64(150 * time.Millisecond))
+	userAttnRunNth.Store(2)
+	defer func() { userAttnEvery.Store(old1); userAttnRunNth.Store(old2) }()
+	u := ut4StartWith(t, `      *"[0-9]*.json"*) for f in "$F"/attention/[0-9]*.json; do [ -f "$f" ] || continue; printf '@@%s %s\n' "$(basename "$f")" "$(stat -c %Y "$f")"; head -c 16385 "$f"; printf '\n'; done ;;`)
+	u.create(t)
+	st, cancel := u.stream(t, "alice")
+	defer cancel()
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	dir := filepath.Join(u.files, "attention")
+	_ = os.MkdirAll(dir, 0o755)
+	payload := `{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"On déploie <b>maintenant</b> ?"}]}}`
+	for _, pane := range []string{"0", "1", "2", "3"} { // seul le pane du leader compte
+		_ = os.WriteFile(filepath.Join(dir, pane+".json"), []byte(payload), 0o644)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "9.json"), []byte(strings.Repeat("x", 20000)), 0o644) // trop gros : ignoré
+	has := func() (bool, any) {
+		r := u.rowOf(t, "alice", p4)
+		a, ok := r["attention"].(map[string]any)
+		return ok && a["kind"] == "question", a
+	}
+	var a any
+	var ok bool
+	for i := 0; i < 60 && !ok; i++ {
+		ok, a = has()
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !ok {
+		t.Fatalf("aucune attente sur la ligne : %v", u.rowOf(t, "alice", p4))
+	}
+	if m := a.(map[string]any); !strings.Contains(fmt.Sprint(m["text"]), "On déploie") || m["id"] == nil {
+		t.Errorf("attente : %v", a)
+	}
+	foundTab := false
+	for _, tb := range u.do(t, "alice", "init", map[string]any{})["state"].(map[string]any)["tabs"].([]any) {
+		if m := tb.(map[string]any); m["path"] == p4 && m["attention"] != nil {
+			foundTab = true
+		}
+	}
+	if !foundTab {
+		t.Error("TabInfo.attention absent")
+	}
+	if evs := st.wait("attention", 5*time.Second); len(evs) == 0 {
+		t.Error("évènement « attention » non reçu")
+	}
+	// fin d'attente : le hook efface le fichier
+	for _, pane := range []string{"0", "1", "2", "3"} {
+		_ = os.Remove(filepath.Join(dir, pane+".json"))
+	}
+	for i := 0; i < 60 && ok; i++ {
+		ok, _ = has()
+		time.Sleep(100 * time.Millisecond)
+	}
+	if ok {
+		t.Error("attente encore affichée après la fin")
+	}
+	if evs := st.wait("attentionEnd", 5*time.Second); len(evs) == 0 {
+		t.Error("évènement « attentionEnd » non reçu")
+	}
+	// aucun nom de projet / valeur de l'utilisateur dans le TEXTE du script : seulement des arguments séparés
+	for _, c := range strings.Split(u.calls(), "\n") {
+		if strings.Contains(c, "attention") && strings.Contains(c, "@@") && strings.Contains(c, "cat/proj") && !strings.Contains(c, "sh -c") {
+			t.Errorf("script d'attente construit avec une valeur : %s", c)
+		}
+	}
+}
+
+func TestChargeAttentionBornee275(t *testing.T) {
+	now := time.Now()
+	good := `{"hook_event_name":"Notification","message":"permission ?"}`
+	mk := func(file string, age time.Duration, body string) []byte {
+		return []byte(fmt.Sprintf("@@%s %d\n%s\n", file, now.Add(-age).Unix(), body))
+	}
+	if a, ok := core.ParseUserAttentionForTest(mk("4.json", time.Minute, good), "", now); !ok || a.Kind != "permission" || a.Pane != "4" {
+		t.Errorf("charge valide : %v %v", a, ok)
+	}
+	for name, out := range map[string][]byte{
+		"périmée":      mk("4.json", 25*time.Hour, good),
+		"autre pane":   mk("5.json", time.Minute, good),
+		"nom invalide": mk("../4.json", time.Minute, good),
+		"JSON absurde": mk("4.json", time.Minute, `{"x":`),
+		"futur":        mk("4.json", -time.Hour, good),
+	} {
+		if a, ok := core.ParseUserAttentionForTest(out, "4", now); ok {
+			t.Errorf("%s acceptée : %v", name, a)
+		}
+	}
+}

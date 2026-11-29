@@ -256,6 +256,9 @@ func (u *userSpace) rows() []userRow {
 			r := userRow{Row: Row{Kind: "project", Name: p.Project, Path: id, Depth: 1, Dot: &dot, Badges: core.BadgeIndicators(pi), GitOK: pi.GitOK, Open: pi.Open,
 				Color: core.Colour256Hex(u.colorOf(p))}, Backend: b.Name, Stopped: !p.Running}
 			r.Closing = u.closingOf(id)
+			if at, ok := u.attnOf(id); ok {
+				r.Attention = attentionInfo(at)
+			}
 			r.Refreshing = u.isRefreshing(id)
 			r.CanForce, _, _ = core.ForceCloseable(userForceInput(pi, u.term(id), b.K8s(), ""))
 			if p.Meta != nil {
