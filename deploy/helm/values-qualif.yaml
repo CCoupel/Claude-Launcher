@@ -51,6 +51,7 @@ ingress:
 
 # sidecar d'authentification : empreinte de oauth2-proxy v7.15.6 (relevée le 2026-11-25, rapport infra) — image fixée par empreinte
 auth:
+  passAccessToken: true   # #281 : jeton de la connexion des utilisateurs (GitHub App installée sur leurs comptes)
   proxy:
     image:
       digest: "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"

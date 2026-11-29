@@ -122,6 +122,11 @@ spec:
               value: {{ $a.sessionRefresh | quote }}
             - name: CL_AUTH_LOCAL_ADMIN_HOSTS
               value: {{ include "cl.localHosts" . | quote }}
+            {{- if $a.passAccessToken }}
+            # jeton de la connexion transmis par les sidecars (#281, auth.md §2) : lu seulement pour le rôle user, en mémoire
+            - name: CL_AUTH_PASS_ACCESS_TOKEN
+              value: "1"
+            {{- end }}
             {{- end }}
             {{- if include "cl.primaryURL" . }}
             - name: CL_WEB_URL

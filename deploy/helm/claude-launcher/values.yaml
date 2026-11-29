@@ -97,6 +97,9 @@ auth:
     enabled: true
     existingSecret: ""      # Secret fourni (clé htpasswd : admin@local:$2y$<coût ≥ 10>$…) ; vide : Secret <release>-local-admin généré
     hosts: []               # hôtes où le compte local est admis ; défaut : [ingress.host] ; l'hôte externe y est refusé
+  passAccessToken: false    # v7.1.0 (#281) : --pass-access-token des DEUX oauth2-proxy + CL_AUTH_PASS_ACCESS_TOKEN=1 ; sert au mode « jeton de la connexion » des
+                            # utilisateurs. Exige une GitHub App (contents, issues, pull requests, metadata ; organisation en lecture) INSTALLÉE sur les
+                            # comptes des utilisateurs ; le jeton expire au bout de 8 h, sans renouvellement
   sessionDuration: 8h       # --cookie-expire (15m à 168h)
   sessionRefresh: 1h        # --cookie-refresh (inférieur à la durée)
   proxy:

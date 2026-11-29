@@ -7,6 +7,9 @@ Adresse : https://{{ .Values.ingress.host }}  (adresses admises : {{ join ", " .
 Aucun Ingress : kubectl -n {{ .Release.Namespace }} port-forward statefulset/{{ include "cl.fullname" . }} 8080:8080
 {{- end }}
 
+{{- if and .Values.auth.enabled .Values.auth.passAccessToken }}
+Jeton de la connexion transmis aux utilisateurs (auth.passAccessToken) : exige une GitHub App avec les permissions dépôts (contents, issues, pull requests, metadata) et organisation en lecture, INSTALLÉE sur les comptes ou organisations des utilisateurs ; le jeton expire au bout de 8 h, sans renouvellement (un PAT est conseillé pour les sessions longues).
+{{- end }}
 {{- if .Values.auth.enabled }}
 Accès AUTHENTIFIÉ (oauth2-proxy, sidecar du pod) : le launcher n'écoute que sur la boucle locale du pod.
 {{- if .Values.auth.github.enabled }}
