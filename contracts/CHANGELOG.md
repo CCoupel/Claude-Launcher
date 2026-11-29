@@ -2,6 +2,26 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261129] — v7.1.0 LOT-3.3 (#281) : jeton GitHub PAT/OAuth, connexion claude.ai et consommation par backend
+
+- **[NEW]** `user-backends.md` §11 : méthodes `githubTokenStatus`, `githubPatSet`, `githubPatDelete` ; état `usage` par backend
+  (backend du projet sélectionné, maquette M2 A).
+- **[CHANGED]** `user-backends.md` §8 réécrit :
+  - PAT vérifié par `GET /user`, accepté avec un avertissement s'il appartient à un autre compte (P2) ;
+  - jeton OAuth en mémoire seulement, expiration 8 h ;
+  - mode `oauth` sans jeton → ouverture sans jeton + bandeau, sans repli (P1) ;
+  - injection par stdin → `tmux new-session -e` / `set-environment` (P4) ;
+  - git par `gh auth setup-git` (P3) : helper qui lit l'environnement, idempotent, retiré quand le jeton est supprimé, bandeau
+    nommé si `gh` est absent ;
+  - milestones des projets d'utilisateur en REST.
+- **[CHANGED]** `user-backends.md` §2 : PAT rangé dans `vault/_github/token`. §4 : connexion claude.ai (présence de
+  `.credentials.json`) et consommation relevées par backend. §12.7 : périmètre du test canari étendu.
+- **[NEW]** `auth.md` §2 : `X-Forwarded-Access-Token`, lu seulement si mode proxy + boucle locale +
+  `CL_AUTH_PASS_ACCESS_TOKEN=1` + rôle user + une seule valeur valide ; ignoré sinon (audit `auth.token.ignored`).
+- **[NEW]** `helm-values.md` : `auth.passAccessToken` (défaut `false`) → `--pass-access-token` sur les deux instances
+  d'oauth2-proxy + `CL_AUTH_PASS_ACCESS_TOKEN`.
+- Aucun changement BREAKING : par défaut, le comportement reste celui de v7.0.0 (`pat`, `passAccessToken: false`).
+
 ## [20261128] — v7.1.0 LOT-3.2 (#275) : correctif QUALIF — `setpriv` sans `--bounding-set`
 - **[CHANGED]** docker/podman : une option `--cap-add=<CAP>` PAR capacité (une liste est refusée par le moteur) ; marqueur de propriété du stockage déplacé
   en `/space/.claude/.cl-owner` (volume `.claude`, persistant : le `chown -R` n'est plus rejoué à chaque création de pod).

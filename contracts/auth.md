@@ -63,6 +63,17 @@ kubelet ──http──► [launcher :8082] /healthz /readyz seulement (aucune 
 - **Rôle** : `admin` si le login est dans `CL_AUTH_ADMINS` ou s'il vaut `admin@local` et que le compte local est
   admis pour l'hôte de la requête (§8), `user` s'il est dans `CL_AUTH_USERS` (P2), sinon refus.
   Listes : logins séparés par des virgules, espaces ignorés, entrée invalide → refus de démarrer en la nommant.
+- **[NEW v7.1.0, #281] Jeton de la connexion `X-Forwarded-Access-Token`** : ce n'est **jamais** une identité. Le launcher le lit
+  **seulement si toutes** ces conditions sont réunies, sinon l'en-tête est ignoré (ni lu, ni gardé, ni journalisé) :
+  1. mode `proxy`, requête de la boucle locale (sidecar) ;
+  2. `CL_AUTH_PASS_ACCESS_TOKEN=1` (posé par le chart quand `auth.passAccessToken: true`, `helm-values.md`). Sans lui,
+     oauth2-proxy ne pose pas l'en-tête et ne garantit pas de retirer celui du client ;
+  3. identité validée de rôle **`user`**. Pour un admin GitHub ou `admin@local`, l'en-tête est ignoré (l'admin garde le
+     `GITHUB_TOKEN` de config.conf) ;
+  4. exactement **une** valeur, 1 à 255 caractères `[A-Za-z0-9_]`. Toute autre forme est ignorée, avec un audit
+     `auth.token.ignored` (raison seulement, jamais la valeur).
+  La valeur est gardée en mémoire par l'espace de l'utilisateur (`user-backends.md` §8). Elle ne figure jamais dans
+  `audit.jsonl`, un journal, un message d'erreur ou une réponse.
 
 | Requête (toutes routes sauf santé et `/signed-out`) | Réponse |
 |------------------------------------------------------|---------|

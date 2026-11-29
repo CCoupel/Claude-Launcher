@@ -38,7 +38,7 @@
 ```
 <racine>/.config/claude-launcher-ng2/users/<uid>/     (0700 ; <uid> = "github-<id numérique>" — P2)
 ├── backends.yaml      backends de l'utilisateur (k8s, docker, podman), images et défauts — §3
-├── vault/             identifiants des backends, PAT GitHub, clé d'approbation (§6 bis), EN CLAIR 0600 (§7)
+├── vault/             identifiants des backends (vault/<backend>/), PAT GitHub (vault/_github/token, §8), clé d'approbation (§6 bis), EN CLAIR 0600 (§7)
 ├── config.json        réglages **globaux** de l'utilisateur : affichage, CLAUDE_OPTIONS, choix du jeton GitHub (§8)
 └── traces.json        trace des projets vus (§5) — seul résidu lié aux projets
 ```
@@ -291,6 +291,23 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 - `.claude` = un par backend : la connexion claude.ai se fait **une fois par backend** (`claude /login` dans un terminal
   du premier projet), puis sert à tous les projets de ce backend.
 - Le backend `k8s` de l'admin garde sa déclaration actuelle (`volumes:`), sans changement.
+
+### Connexion claude.ai et consommation, par backend **[NEW]** (#281, LOT-3.3, maquette M2 A)
+
+- **Connexion** : un backend est « connecté » quand `/space/.claude/.credentials.json` existe et n'est pas vide. Le test
+  `test -s` est fait par exec dans un conteneur **en marche** du backend : la présence seulement, le contenu n'est jamais lu
+  ni transmis au launcher. Backend non connecté : la ligne de connexion (composant `#login` de l'admin) affiche « connexion
+  claude.ai à faire pour le backend `<nom>` : ouvre un de ses projets et tape `/login` (une seule fois pour ce backend) ».
+- **Consommation** : relevée **dans** un conteneur en marche du backend, par un script fixe du launcher. Le script appelle
+  l'endpoint de consommation avec les identifiants de ce conteneur, puis écrit `/space/.claude/claude-launcher-cache/usage.json`
+  et `usage.json.err`, au même format que l'admin, avec le même recul après un `429`.
+  - Au plus un relevé par backend toutes les 5 min, protégé par un verrou dans le cache du backend.
+  - Le launcher relit ces fichiers par exec, sortie bornée à 64 Kio. Il ne démarre **jamais** un projet pour lire.
+- **Affichage (M2 A)** : composant `#usage` de l'admin, titré `consommation · <backend>`, pour le backend du **projet
+  sélectionné**.
+  - Aucun projet en marche sur ce backend : « aucun projet en marche sur ce backend — dernière lecture HH:MM », avec les
+    derniers taux connus, gardés en mémoire.
+  - Admin : inchangé, une seule consommation.
 
 ## 5. Source de vérité et cycle de vie d'un projet
 
@@ -545,18 +562,89 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   copie temporaire (décision security et revue LOT-3.1 : jamais de contenu dans `argv` ni dans l'environnement ; droits et
   absence de lien vérifiés à chaque usage).
 
-## 8. Jeton GitHub de l'utilisateur **[NEW]** (P5 « les 2 »)
+## 8. Jeton GitHub de l'utilisateur **[NEW / CHANGED #281]** (P5 « les 2 », LOT-3.3)
 
-| Choix (`config.json` `github.token`) | Source | Usage |
+| Choix (`config.json` › `github_token`) | Source | Usage |
 |---|---|---|
-| `pat` | PAT saisi par l'utilisateur, coffre §7 | milestones (launcher), `GH_TOKEN` des sessions |
-| `oauth` | jeton de la connexion : oauth2-proxy `--pass-access-token` → en-tête `X-Forwarded-Access-Token` (sidecar → launcher en boucle locale seulement) | idem ; gardé **en mémoire** (par session web), jamais écrit, jamais journalisé ; injecté dans l'environnement du conteneur à l'ouverture |
+| `pat` (défaut) | PAT collé par l'utilisateur, coffre `vault/_github/token` (§7 ; `_` hors DNS-1123 : aucun backend ne porte ce nom) | milestones (launcher), `GH_TOKEN` / `GITHUB_PERSONAL_ACCESS_TOKEN` et git des sessions |
+| `oauth` | jeton de la connexion : en-tête `X-Forwarded-Access-Token`, lu selon `auth.md` §2 (chart `auth.passAccessToken`) | idem ; **en mémoire seulement** |
 
-- `oauth` impose une GitHub App avec permissions dépôts (contenu, issues, métadonnées) et organisation en lecture. Le jeton
-  d'utilisateur a une durée limitée (8 h) : une session claude ouverte plus longtemps perd l'accès git. L'interface
-  l'indique, et la documentation conseille un PAT pour les longues sessions.
-- L'en-tête `X-Forwarded-Access-Token` reçu d'une autre source que le sidecar est ignoré (même règle que
-  `X-Forwarded-User`, `auth.md` §2).
+### PAT
+- Envoi par `githubPatSet {token}` : 1 à 255 caractères `[A-Za-z0-9_]`. Avant toute écriture, le launcher le vérifie par
+  `GET https://api.github.com/user` (`net/http`, 5 s, aucune redirection suivie). Il lit le login du compte et l'en-tête
+  `github-authentication-token-expiration`.
+  - Réponse `401` ou `403` → refus « PAT refusé par GitHub (401) : jeton invalide ou expiré — rien n'a été enregistré ».
+  - GitHub injoignable → refus « GitHub injoignable : PAT non vérifié, rien n'a été enregistré ».
+- **PAT d'un autre compte que le login de l'utilisateur (P2)** : accepté, avec l'avertissement « ce PAT appartient au compte
+  `<login>`, pas à `<ton login>` : tes sessions agiront au nom de ce compte ».
+- Écriture atomique `0600` dans le coffre (§7 : lien symbolique et droits trop larges refusés à la lecture). Le champ est vidé
+  dans l'interface.
+- Le PAT n'est **jamais renvoyé** au navigateur. État exposé : `{set, sha256 (8+4 caractères), login, expires}`.
+  `githubPatDelete` supprime le fichier.
+- La révélation (œil) est **refusée** dans l'espace d'un utilisateur, car l'accès est toujours web distant (`DECISIONS.md`
+  config_ui H7).
+
+### Jeton de la connexion (OAuth)
+- Gardé **en mémoire** dans l'instance de l'espace (§9), en une seule valeur : la plus récente reçue. Il est effacé à la
+  libération de l'instance (10 min sans client).
+- `since` = heure de la première réception de cette valeur ; `expires` = `since + 8 h` (jetons d'utilisateur de GitHub App, sans
+  renouvellement). Bandeau orange 30 min avant `expires`, rouge après.
+- **Jamais écrit** : ni disque, ni `config.json`, ni `settings.json`, ni coffre, ni `audit.jsonl`, ni journal, ni message
+  d'erreur. Jamais transmis au navigateur. Jamais dans `argv` ni dans l'URL d'un `kubectl` ou d'un `docker`, ni dans le
+  manifeste (`env:`) ou le `docker create -e`.
+- `oauth` impose une GitHub App avec les permissions dépôts (contents, issues, pull requests, metadata) et organisation en lecture,
+  **installée** sur les dépôts de l'utilisateur. L'interface le rappelle et conseille un PAT pour les sessions longues.
+- **Mode `oauth` sans jeton (P1)** : plateforme sans `passAccessToken`, ou jeton absent de la requête. Le projet **s'ouvre
+  sans jeton** ; un bandeau nommé l'indique : « jeton de la connexion absent : `gh`, git et milestones sans accès GitHub —
+  choisis un PAT ou demande l'activation à l'administrateur ». **Pas de repli** sur le PAT. Si la plateforme ne transmet pas
+  le jeton, l'interface le dit dès le choix du mode (option grisée avec sa raison).
+
+### Injection dans la session du projet (à l'ouverture)
+- Le jeton résolu (PAT ou OAuth, « » si aucun) est passé par **le stdin** d'un exec fixe dans le conteneur. Exemple :
+  `sh -c 'IFS= read -r t; …'`.
+  - **Création de la session** : le jeton est posé par `tmux new-session -e GH_TOKEN="$t" -e GITHUB_PERSONAL_ACCESS_TOKEN="$t"`.
+  - **Session déjà ouverte (P4)** : il est posé par `tmux set-environment -t <session>` sur les deux variables. Les nouveaux
+    panes et teammates l'héritent ; le claude déjà lancé garde l'ancienne valeur. La pastille « sessions claude » le dit.
+  - **Jeton vide** : les deux variables sont retirées (`set-environment -r`).
+- tmux < 3.2 dans l'image (pas de `-e`) : la session est ouverte sans jeton, avec l'avertissement nommé « tmux <version> trop
+  ancien dans l'image `<image>` : jeton GitHub non transmis (tmux ≥ 3.2 requis) ».
+- Le jeton est visible dans l'environnement des processus **du conteneur de l'utilisateur** (son propre conteneur, risque
+  accepté). Il n'est jamais visible côté launcher ni dans l'API du backend.
+
+### git dans la session : `gh auth setup-git` (P3, choix de l'utilisateur)
+- **Jeton non vide, `gh` présent dans l'image** : à chaque ouverture, le launcher exécute par exec, sous l'uid du traitement :
+  `GH_TOKEN="$t" gh auth setup-git --hostname github.com`, avec le jeton lu sur stdin.
+  - Cette commande écrit dans `$HOME/.gitconfig` (persistant dans `.claude/home`) `credential.https://github.com.helper` (une
+    entrée vide, puis `!<chemin de gh> auth git-credential`) et la même chose pour `gist.github.com`.
+  - Le helper **lit `GH_TOKEN` dans l'environnement** au moment de l'appel. La **valeur du jeton n'est jamais écrite** dans le
+    `.gitconfig`. Test : canari absent du fichier.
+- **Idempotent** : `setup-git` remplace ses propres entrées (`--replace-all`). Le rejouer à chaque ouverture remet le chemin
+  de `gh` à jour si l'image change et ne crée pas de doublon. Les autres entrées du `.gitconfig` ne sont pas touchées.
+- **Jeton changé** : rien à réécrire, puisque le helper lit l'environnement. Les nouvelles valeurs arrivent par
+  `set-environment` (ci-dessus).
+- **Jeton supprimé ou absent** : à l'ouverture suivante, le launcher retire **seulement** les entrées
+  `credential.https://github.com.helper` et `credential.https://gist.github.com.helper` dont la valeur est vide ou contient
+  `gh auth git-credential` (`git config --global --unset-all … '<regex>'`). Git revient alors au comportement sans helper
+  GitHub.
+- **`gh` absent de l'image** (`command -v gh` échoue) : pas d'échec silencieux, le projet s'ouvre quand même.
+  - `GH_TOKEN` est injecté quand même.
+  - Aucun `.gitconfig` n'est modifié.
+  - Bandeau nommé : « `gh` absent de l'image `<image>` : git https sans jeton (push/pull demanderont un mot de passe) —
+    ajoute `gh` à ton image ou utilise une image qui le contient ».
+- **Échec de `setup-git`** : bandeau « configuration git impossible : `<première ligne filtrée>` » (`ScrubMessage`), ouverture
+  poursuivie.
+
+### Milestones d'un projet d'utilisateur
+- Le dépôt vient de `remote.origin.url`, lu par l'exec de la carte (ligne `O`, 500 caractères au plus). Il est analysé par le
+  launcher : `github.com` seulement, formes https et ssh, identifiants (userinfo) retirés. Sinon : pas de milestones.
+- Le launcher fait 4 appels REST : milestones, issues ouvertes, PR ouvertes, dernière release. Ils partent en `net/http` vers
+  `api.github.com`, avec le jeton en mémoire ; aucun processus `gh` du launcher. Le sémaphore des milestones de l'admin
+  s'applique (3 en vol). Le résultat est présenté par le composant de l'admin.
+- Sans jeton : la carte affiche « milestones : jeton GitHub absent ». Un `401` donne « milestones : jeton refusé par GitHub ».
+
+- Audit : `user.github.mode {mode}`, `user.vault.set {kind: github, login}`, `user.vault.delete {kind: github}`,
+  `auth.token.ignored {reason}`. Jamais de valeur ni d'empreinte complète.
+- Hors périmètre (#281) : clone d'un dépôt privé avec ce jeton (issue de suivi).
 
 ## 9. Routage par utilisateur (P1) — formes livrées en LOT-2
 
@@ -596,11 +684,15 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 | (existantes) `configOpen/Save/Validate` sur `backends.yaml`, `secretSet/Delete/Status`, `backendTest`, `create`, `open`, `refresh`… | user | **portée = espace de l'identité** ; fichiers de l'admin réservés à l'admin (R1 inchangée) ; `refresh` démarre un projet arrêté (§5) |
 | `userBackendAdd` | user | **création atomique** d'un backend avec ses secrets (§3 « Création ») ; validation complète, puis écriture tout ou rien ; réponse `{ok, backend, warnings}` ou `{ok:false, field, code, msg}` ; aucun test automatique |
 | `userBackendRemove` | user | retire la déclaration **et** le coffre sous le même verrou (coffre orphelin purgé ; « backend inconnu » sans l'un ni l'autre ; échec de suppression du coffre → erreur « réessaie ») ; plafond des dépôts (60/min) ; ses projets disparaissent de l'arbre (traces purgées après confirmation), rien n'est supprimé chez l'utilisateur |
-| `githubTokenMode` | user | `pat` / `oauth` (§8) |
+| `githubTokenStatus` | user | **[NEW #281]** `{mode, pat: {set, sha256, login, expires}, oauth: {available, present, since, expires}}` (§8) ; jamais de valeur de jeton |
+| `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
+| `githubPatSet` | user | **[NEW #281]** `{token}` → vérifié (`GET /user`), écrit dans le coffre ; réponse `{ok, login, expires, warning?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) |
+| `githubPatDelete` | user | **[NEW #281]** supprime le PAT du coffre ; `{ok}` |
+| `usage` (état d'interface) | user | **[NEW #281]** consommation et connexion du backend du projet sélectionné : `{backend, usage: [...], usageMsg, login, readAt}` (§4), même forme que l'admin |
 | `projectPurge` | user | efface la trace d'un projet introuvable (§5) ; jamais de suppression sur le backend |
 | `userList` | admin (R1, `auth.md` §4) | `{users: [{login, backends, state}]}` : login, nombre de backends, état ; jamais d'identifiant numérique |
 
-- Audit : `user.backend.add/remove`, `user.vault.set`, `backend.unreachable/ok`, `backend.refused`, `project.refreshstart`,
+- Audit : `user.backend.add/remove`, `user.vault.set`, `user.github.mode`, `auth.token.ignored`, `backend.unreachable/ok`, `backend.refused`, `project.refreshstart`,
   `project.purge`.
 
 ## 12. Sécurité — règles vérifiables
@@ -614,7 +706,9 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
    `unix://` pour un utilisateur → refus.
 5. Coffre : `0700`/`0600`, jamais journalisé ni rendu (test) ; chiffrement = dette.
 6. Aucune donnée d'un utilisateur visible par un autre (SSE, terminaux, `/files`, état) — test d'isolement critique.
-7. Jeton OAuth : jamais écrit sur disque ni dans un journal (recherche dans `audit.jsonl`, journaux, `users/`).
+7. Jeton OAuth : jamais écrit sur disque ni dans un journal. Test canari : recherche dans `audit.jsonl`, les journaux, `users/`,
+   tout `settings.json`, le `.gitconfig` du conteneur, l'`argv` et l'URL des `kubectl`/`docker` factices, et les réponses au
+   navigateur. Il n'est présent que dans le stdin de l'exec. En-tête ignoré dans chacun des cas de `auth.md` §2 (test).
 8. `/files` d'un projet arrêté → `404` sans démarrage ; F5 → démarrage sans session claude ; aucun arrêt automatique ;
    le sondage ne relance jamais un projet arrêté (P20 tranché).
 10. **Aucune donnée projet dans le launcher** : `users/<uid>/` ne contient que `backends.yaml`, `vault/`, `config.json`,
