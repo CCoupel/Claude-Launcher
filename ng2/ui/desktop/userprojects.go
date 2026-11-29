@@ -55,6 +55,7 @@ type userDisc struct {
 
 type userProjects struct {
 	flight map[string]chan struct{} // lectures synchrones en cours, par backend
+	gen    int                      // invalidate() l'incrémente : un résultat de sondage lancé avant n'écrase jamais une relecture plus récente
 	pr     *core.Prober
 	mu     sync.Mutex
 	disc   map[string]*userDisc
@@ -98,6 +99,7 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 		if syncRead && fl == nil {
 			fl = make(chan struct{})
 			u.proj.flight[b.Name] = fl
+			gen := u.proj.gen
 			u.proj.mu.Unlock()
 			wg.Add(1)
 			go func(b core.BackendConf, e core.Engine, fl chan struct{}) {
@@ -107,7 +109,9 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 				if u.proj.disc == nil {
 					u.proj.disc = map[string]*userDisc{}
 				}
-				u.proj.disc[b.Name] = nd
+				if gen == u.proj.gen || u.proj.disc[b.Name] == nil { // invalidée pendant la lecture : la table garde sa valeur plus récente
+					u.proj.disc[b.Name] = nd
+				}
 				delete(u.proj.flight, b.Name)
 				u.proj.mu.Unlock()
 				close(fl)
@@ -122,10 +126,13 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 		}
 		if time.Since(d.at) > userDiscTTL { // rafraîchissement : sondeur (10 s → 5 min d'attente en cas d'échec, 16 en vol au plus), hors de l'appel
 			b, e := b, es[b.Name]
+			u.proj.mu.Lock()
+			gen := u.proj.gen
+			u.proj.mu.Unlock()
 			u.proj.prober().Run(b.Name, func() error {
 				nd := u.probeOnce(b, e)
 				u.proj.mu.Lock()
-				if u.proj.disc != nil {
+				if u.proj.disc != nil && gen == u.proj.gen {
 					u.proj.disc[b.Name] = nd
 				}
 				u.proj.mu.Unlock()
@@ -164,6 +171,7 @@ func (p *userProjects) prober() *core.Prober {
 
 func (u *userSpace) invalidate() {
 	u.proj.mu.Lock()
+	u.proj.gen++
 	u.proj.disc = nil
 	u.proj.mu.Unlock()
 }

@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -105,10 +104,7 @@ func (e Engine) ApproveUserEnv(key []byte, cat, name string, files map[string][]
 	if err := e.ownerOf(obj); err != nil {
 		return err
 	}
-	if err := e.runIn(obj, "mkdir", "-p", "--", UserProjectDir(cat, name)+"/.claude-launcher"); err != nil {
-		return err
-	}
-	return e.Exec(obj, false, bytes.NewReader(tr), io.Discard, "tee", "--", userTrustPath(cat, name))
+	return e.safeWrite(obj, userTrustPath(cat, name), tr, 16<<10)
 }
 
 // userEnvFromFiles : EnvSpec de l'utilisateur d'après ses fichiers (même fusion template + projet que l'admin, SANS le launcher).
@@ -191,7 +187,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if ps := CheckUserEnvAllowed(env, allowed); len(ps) > 0 {
 		return CtrOpen{}, errors.New(ps[0].Field + " : " + ps[0].Msg)
 	}
-	if err := e.Exec(obj, false, strings.NewReader(userTmuxConfText), io.Discard, "tee", "--", UserTmuxConf); err != nil {
+	if err := e.safeWrite(obj, UserTmuxConf, []byte(userTmuxConfText), 4<<10); err != nil {
 		return CtrOpen{}, errors.New("configuration tmux impossible à écrire dans ton stockage")
 	}
 	if err := e.installUserClaude(obj, out); err != nil {

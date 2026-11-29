@@ -76,6 +76,8 @@ func userImageProblems(content []byte) []ConfigProblem {
 		case k == "image":
 			if err := CheckUserImage(s); err != nil {
 				bad("defaults", "defaults.image : "+err.Error())
+			} else if len(f.Images) == 0 && s != UserDefaultImage() {
+				bad("defaults", "defaults.image doit figurer dans la liste images (ou être l'image par défaut de la plateforme)")
 			} else if len(f.Images) > 0 {
 				in := false
 				for _, x := range f.Images {
@@ -188,7 +190,7 @@ func CheckUserEnvAllowed(env EnvSpec, allowed []string) []OptionProblem {
 
 // UserEnvProblems : problèmes de l'env.yaml proposé d'un projet d'utilisateur (template éventuel fusionné) : forme, image obligatoire, image dans la liste blanche,
 // ni « mounts » ni « local » — sans jamais lire le disque du launcher ni ses backends.
-func UserEnvProblems(project, template []byte, allowed []string) []ConfigProblem {
+func UserEnvProblems(project, template []byte, allowed []string, fallbackImage string) []ConfigProblem {
 	files := map[string][]byte{"env.yaml": project}
 	if len(strings.TrimSpace(string(template))) > 0 {
 		files["env-template.yaml"] = template
@@ -201,6 +203,9 @@ func UserEnvProblems(project, template []byte, allowed []string) []ConfigProblem
 		return []ConfigProblem{{Severity: SevError, Message: err.Error()}}
 	}
 	var ps []ConfigProblem
+	if e.Image == "" && fallbackImage != "" {
+		e.Image = fallbackImage // sans image dans les fichiers : celle du projet (son conteneur) fait foi
+	}
 	if e.Image == "" {
 		ps = append(ps, ConfigProblem{Severity: SevError, Message: "« image » manquante (ni dans env.yaml ni dans env-template.yaml)"})
 	}

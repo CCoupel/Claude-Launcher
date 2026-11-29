@@ -54,15 +54,16 @@ func TestSocles275Validation(t *testing.T) {
 		many.WriteString("  - docker.io/library/i" + string(rune('a'+i)) + ":1\n")
 	}
 	for name, y := range map[string]string{
-		"21 images":                imgBackend + "images:\n" + many.String(),
-		"image hostile":            imgBackend + "images:\n  - \"-v /:/h\"\n",
-		"image avec espace":        imgBackend + "images:\n  - \"a b\"\n",
-		"image non texte":          imgBackend + "images:\n  - 3\n",
-		"defaults.backend inconnu": imgBackend + "defaults:\n  backend: zz\n",
-		"defaults.browser_paths":   imgBackend + "defaults:\n  browser_paths: []\n",
-		"defaults.desktop_web":     imgBackend + "defaults:\n  desktop_web: {enabled: true}\n",
-		"defaults.image hostile":   imgBackend + "defaults:\n  image: \"x;y\"\n",
-		"pools":                    imgBackend + "pools:\n  p: {hosts: [a]}\n",
+		"21 images":                 imgBackend + "images:\n" + many.String(),
+		"image hostile":             imgBackend + "images:\n  - \"-v /:/h\"\n",
+		"image avec espace":         imgBackend + "images:\n  - \"a b\"\n",
+		"image non texte":           imgBackend + "images:\n  - 3\n",
+		"defaults.backend inconnu":  imgBackend + "defaults:\n  backend: zz\n",
+		"defaults.browser_paths":    imgBackend + "defaults:\n  browser_paths: []\n",
+		"defaults.desktop_web":      imgBackend + "defaults:\n  desktop_web: {enabled: true}\n",
+		"defaults.image hostile":    imgBackend + "defaults:\n  image: \"x;y\"\n",
+		"defaults.image sans liste": imgBackend + "defaults:\n  image: ghcr.io/me/zzz:1\n",
+		"pools":                     imgBackend + "pools:\n  p: {hosts: [a]}\n",
 	} {
 		if !UserAdminFields([]byte(y)) && !HasErrors(sp.ValidateBackends([]byte(y))) { // refus R1 (rubrique hors liste blanche) ou erreur de validation
 			t.Errorf("%s : ni refus R1 ni erreur de validation", name)

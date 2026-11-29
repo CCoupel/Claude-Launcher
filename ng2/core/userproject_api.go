@@ -2,7 +2,6 @@ package core
 
 import (
 	"archive/tar"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -325,10 +324,7 @@ func (e Engine) RefreshUserMeta(cat, name string, now time.Time) error {
 	if err := e.ownerOf(obj); err != nil {
 		return err
 	}
-	if err := e.runIn(obj, "mkdir", "-p", "--", dir+"/.claude-launcher"); err != nil {
-		return err
-	}
-	return e.ExecD(userCmdTimeout, obj, false, bytes.NewReader(b), io.Discard, "tee", "--", dir+"/.claude-launcher/state.json")
+	return e.safeWrite(obj, dir+"/.claude-launcher/state.json", b, maxUserMeta)
 }
 
 // ReadStoppedState : état (state.json) d'un projet docker/podman ARRÊTÉ, lu par « cp » (archive tar sur la sortie, 4 Kio au plus, une seule entrée) ;
@@ -429,7 +425,14 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 		return fmt.Errorf("source inconnue : %q", o.Source)
 	}
 	unlock := lockUserCreate(e.B.uid)
-	defer unlock()
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			unlock()
+		}
+	}
+	defer release()
 	progress("préparation", 5)
 	objs, lerr := e.listObjects()
 	if lerr != nil && e.B.K8s() {
@@ -452,9 +455,11 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	if err := e.CreateUserProject(cat, name, image); err != nil {
 		return err
 	}
+	release() // le nom et le quota sont réservés (l'objet existe) : le verrou ne couvre PAS la durée du clone
 	dir := UserProjectDir(cat, name)
+	preexisted := false // dossier du projet déjà dans le volume (même nom, projet orphelin) : jamais effacé par un échec de CET appel
 	fail := func(err error) error {
-		e.DiscardProject(cat, name)
+		e.discardProject(cat, name, !preexisted)
 		if ctx.Err() != nil {
 			return context.Canceled
 		}
@@ -464,6 +469,7 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	if err := e.startRaw(cat, name); err != nil {
 		return fail(err)
 	}
+	preexisted = e.ExecD(userReadTimeout, obj, false, nil, io.Discard, "test", "-d", dir) == nil
 	if o.Source == "git" {
 		progress("clonage", 50)
 		args := append(append([]string{"git"}, gitHardening...), "clone", "--", o.URL, dir)
@@ -487,14 +493,31 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 			return fail(err)
 		}
 	}
+	// env.yaml du projet : l'image choisie, écrite par le launcher (comme ApplyExec chez l'admin) ; scellée : rien à approuver pour ce contenu-là. Un
+	// dossier préexistant garde son propre env.yaml.
+	if !preexisted {
+		files := map[string][]byte{"env.yaml": []byte("image: " + image + "\n")}
+		if err := e.WriteUserEnv(cat, name, files["env.yaml"]); err != nil {
+			return fail(err)
+		}
+		if key, kerr := sp.ApprovalKey(); kerr == nil {
+			_ = e.ApproveUserEnv(key, cat, name, files)
+		}
+	}
 	progress("terminé", 95)
 	return nil
 }
 
-// DiscardProject : défait un projet que l'appelant vient de créer (échec, annulation) : dossier (si le conteneur répond) puis objet. Au mieux, sans erreur.
-func (e Engine) DiscardProject(cat, name string) {
+// DiscardProject : défait un projet que l'appelant vient de créer (échec, annulation) : dossier puis objet. Au mieux, sans erreur.
+func (e Engine) DiscardProject(cat, name string) { e.discardProject(cat, name, true) }
+
+// discardProject : removeDir faux (le dossier existait AVANT cet appel : projet orphelin du même nom) — les fichiers de l'utilisateur sont laissés, seul
+// l'objet créé par cet appel est retiré.
+func (e Engine) discardProject(cat, name string, removeDir bool) {
 	obj := e.ObjectName(cat, name)
-	_ = e.runIn(obj, "rm", "-rf", "--", UserProjectDir(cat, name))
+	if removeDir {
+		_ = e.runIn(obj, "rm", "-rf", "--", UserProjectDir(cat, name))
+	}
 	_ = e.removeObject(obj)
 }
 
@@ -506,13 +529,15 @@ func InitProposedMarker(cat, name string) string {
 // MarkUserInitProposed : pose le marqueur sous l'uid du traitement, dans le volume du projet, et l'exclut de git.
 func (e Engine) MarkUserInitProposed(cat, name string) error {
 	obj, dir := e.ObjectName(cat, name), UserProjectDir(cat, name)
-	if err := e.runIn(obj, "mkdir", "-p", "--", dir+"/.claude-launcher"); err != nil {
-		return err
+	if err := e.safeWrite(obj, InitProposedMarker(cat, name), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 256); err != nil {
+		return errors.New("marqueur /init-project impossible à écrire : " + err.Error())
 	}
-	if err := e.ExecD(userCmdTimeout, obj, false, strings.NewReader(time.Now().UTC().Format(time.RFC3339)+"\n"), io.Discard, "tee", "--", InitProposedMarker(cat, name)); err != nil {
-		return errors.New("marqueur /init-project impossible à écrire")
+	// exclu de git : ligne ajoutée au .git/info/exclude (lu, complété, réécrit sans suivre de lien)
+	exc := dir + "/.git/info/exclude"
+	cur, _ := e.readUserFile(obj, exc, 64<<10)
+	if !strings.Contains(string(cur), "/.claude-launcher/init-proposed") {
+		_ = e.safeWrite(obj, exc, append(cur, []byte("/.claude-launcher/init-proposed\n")...), 64<<10+64)
 	}
-	_ = e.ExecD(userCmdTimeout, obj, false, strings.NewReader("/.claude-launcher/init-proposed\n"), io.Discard, "tee", "-a", "--", dir+"/.git/info/exclude")
 	return nil
 }
 
@@ -545,15 +570,16 @@ type UserCard struct {
 	Files             []UserCardFile
 }
 
-const userCardScript = `d="$1"; G="git -C $d -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.pager=cat -c protocol.ext.allow=never --no-optional-locks"
+const userCardScript = `d="$1"
+G() { git -C "$d" -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.pager=cat -c protocol.ext.allow=never --no-optional-locks "$@"; }
 [ -d "$d" ] || exit 3
-if b=$($G rev-parse --abbrev-ref HEAD 2>/dev/null); then
+if b=$(G rev-parse --abbrev-ref HEAD 2>/dev/null); then
   printf 'R\n'
   printf 'B %s\n' "$(printf %s "$b" | head -n 1 | head -c 200)"
-  printf 'L %s\n' "$($G log -1 --format=%s 2>/dev/null | head -n 1 | head -c 300)"
-  printf 'V %s\n' "$($G describe --tags --always 2>/dev/null | head -n 1 | head -c 100)"
-  printf 'C %s\n' "$($G rev-list --left-right --count '@{u}...HEAD' 2>/dev/null | head -n 1 | head -c 40)"
-  $G status --porcelain 2>/dev/null | head -n 500 | head -c 60000 | sed 's/^/S /'
+  printf 'L %s\n' "$(G log -1 --format=%s 2>/dev/null | head -n 1 | head -c 300)"
+  printf 'V %s\n' "$(G describe --tags --always 2>/dev/null | head -n 1 | head -c 100)"
+  printf 'C %s\n' "$(G rev-list --left-right --count '@{u}...HEAD' 2>/dev/null | head -n 1 | head -c 40)"
+  G status --porcelain 2>/dev/null | head -n 500 | head -c 60000 | sed 's/^/S /'
 fi
 ls -1Ap -- "$d" 2>/dev/null | head -n 300 | sed 's/^/F /'`
 
@@ -665,5 +691,5 @@ func (e Engine) WriteUserEnv(cat, name string, content []byte) error {
 	if err := e.ownerOf(obj); err != nil {
 		return err
 	}
-	return e.ExecD(userCmdTimeout, obj, false, bytes.NewReader(content), io.Discard, "tee", "--", UserProjectDir(cat, name)+"/env.yaml")
+	return e.safeWrite(obj, UserProjectDir(cat, name)+"/env.yaml", content, maxUserEnvFile)
 }

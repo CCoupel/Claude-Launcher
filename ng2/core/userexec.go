@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os/exec"
+	"strings"
 	"time"
 
 	"claude-launcher-ng2/platform"
@@ -103,4 +105,44 @@ func combinedOut(c *exec.Cmd) ([]byte, error) {
 	c.Stdout, c.Stderr = cb, cb
 	err := c.Run()
 	return cb.b.Bytes(), err
+}
+
+// userWriteScript : écriture ATOMIQUE et sans lien d'un fichier du volume de l'utilisateur, sous son uid. $1 : taille maximale ; $2 : chemin absolu (dernier argument).
+// Le dossier ne contient aucun lien symbolique (realpath), la cible existante est un fichier ordinaire (jamais un lien : un dépôt hostile ne redirige pas
+// l'écriture vers un autre fichier de l'utilisateur) ; le contenu va dans un fichier temporaire du MÊME dossier (mktemp : O_EXCL), puis rename(2) —
+// qui remplace un lien lui-même, jamais sa cible.
+const userWriteSrc = `t="$2"; d=${t%/*}
+[ -n "$d" ] || exit 2
+[ ! -L "$d" ] || exit 4
+mkdir -p -- "$d" || exit 2
+[ "$(realpath -- "$d")" = "$d" ] || exit 4
+if [ -L "$t" ] || [ -d "$t" ] || [ -p "$t" ] || [ -S "$t" ] || [ -b "$t" ] || [ -c "$t" ]; then exit 5; fi
+tmp=$(mktemp -- "$d/.cl-tmp.XXXXXX") || exit 2
+trap 'rm -f -- "$tmp"' EXIT
+head -qc "$1" | tee -- "$tmp" >/dev/null
+mv -f -- "$tmp" "$t" && trap - EXIT`
+
+// userWriteScript : userWriteSrc sur UNE ligne (journaux d'exec lisibles : la commande et son chemin restent ensemble).
+var userWriteScript = strings.ReplaceAll(userWriteSrc, "\n", "; ")
+
+// safeWrite : écrit content (max octets au plus) dans path, dans le conteneur obj, selon userWriteScript.
+func (e Engine) safeWrite(obj, path string, content []byte, max int) error {
+	if len(content) > max {
+		return errors.New("contenu trop gros")
+	}
+	c := e.newCmd(userCmdTimeout, e.ExecArgv(obj, false, false, "sh", "-c", userWriteScript, "sh", fmt.Sprint(max), path))
+	c.Stdin = bytes.NewReader(content)
+	eb := &cappedBuf{max: 1 << 10}
+	c.Stdout, c.Stderr = eb, eb
+	err := c.Run()
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &ee) && ee.ExitCode() == 4:
+		return errors.New("écriture refusée : un lien symbolique se trouve dans le chemin du dossier")
+	case errors.As(err, &ee) && ee.ExitCode() == 5:
+		return errors.New("écriture refusée : la cible est un lien ou n'est pas un fichier ordinaire")
+	}
+	return errors.New("écriture impossible dans ton stockage")
 }

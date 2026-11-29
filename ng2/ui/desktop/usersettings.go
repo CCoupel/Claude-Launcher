@@ -79,7 +79,7 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 		}
 		if hasP || len(content) > 0 {
 			allowed, _, _ := u.sp.ImageChoices()
-			s.Problems = append(s.Problems, core.UserEnvProblems(content, tpl, allowed)...)
+			s.Problems = append(s.Problems, core.UserEnvProblems(content, tpl, allowed, p.Image)...)
 		}
 		if key, kerr := u.sp.ApprovalKey(); kerr == nil && (hasP || s.HasTemplate) {
 			state := "accepted"
@@ -156,12 +156,16 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 	if mtime != "" && mtime != cur || mtime == "" && hasP && in.Env != nil {
 		return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "env.yaml modifié depuis son ouverture : rouvrir les réglages"}, nil
 	}
-	out, cerr := core.ApplyConfigChanges(core.ConfProjectEnv, proj, changes)
+	base := proj
+	if !hasP && p.Image != "" { // projet sans env.yaml : le fichier est créé avec l'image courante du projet (comme celui que l'admin écrit à la création)
+		base = []byte("image: " + p.Image + "\n")
+	}
+	out, cerr := core.ApplyConfigChanges(core.ConfProjectEnv, base, changes)
 	if cerr != nil {
 		return map[string]any{"ok": false, "env": map[string]any{"invalid": true, "problems": []core.ConfigProblem{{Severity: core.SevError, Message: cerr.Error()}}}}, nil
 	}
 	allowed, _, _ := u.sp.ImageChoices()
-	if ps := core.UserEnvProblems(out, tpl, allowed); core.HasErrors(ps) {
+	if ps := core.UserEnvProblems(out, tpl, allowed, p.Image); core.HasErrors(ps) {
 		return map[string]any{"ok": false, "msg": "environnement refusé", "env": map[string]any{"invalid": true, "problems": ps}}, nil
 	}
 	if werr := e.WriteUserEnv(p.Category, p.Project, out); werr != nil {
