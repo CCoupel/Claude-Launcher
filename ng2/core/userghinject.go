@@ -1,0 +1,135 @@
+package core
+
+import (
+	"fmt"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Injection du jeton GitHub dans la session d'un projet d'utilisateur (contracts/user-backends.md §8, #281). Le jeton est passé UNIQUEMENT par le stdin
+// d'un exec fixe (jamais en argv, jamais dans l'URL d'un kubectl ou d'un docker, jamais sur disque) ; il atteint l'environnement de la session tmux
+// du conteneur de l'utilisateur (-e ou set-environment) et le helper git de gh (qui le lit dans GH_TOKEN).
+
+// ghEnvVars : variables posées dans la session.
+var ghEnvVars = []string{"GH_TOKEN", "GITHUB_PERSONAL_ACCESS_TOKEN"}
+
+// tmuxVersionRE : « tmux 3.4 », « tmux 3.3a », « tmux next-3.5 ».
+var tmuxVersionRE = regexp.MustCompile(`(\d+)\.(\d+)`)
+
+// tmuxHasNewSessionEnv : tmux ≥ 3.2 (option -e de new-session) d'après la sortie de « tmux -V ».
+func tmuxHasNewSessionEnv(v string) bool {
+	m := tmuxVersionRE.FindStringSubmatch(v)
+	if m == nil {
+		return false
+	}
+	maj, _ := strconv.Atoi(m[1])
+	min, _ := strconv.Atoi(m[2])
+	return maj > 3 || maj == 3 && min >= 2
+}
+
+// ghTokenExec : script fixe — le jeton est lu sur la première ligne du stdin ; le reste de la commande (tmux, gh) est passé en arguments positionnels.
+const (
+	ghReadExecScript   = `IFS= read -r t; exec "$@" -e "GH_TOKEN=$t" -e "GITHUB_PERSONAL_ACCESS_TOKEN=$t"`
+	ghSetEnvScript     = `IFS= read -r t; exec "$@" "$t"`
+	ghSetupGitScript   = `IFS= read -r t; GH_TOKEN="$t" exec gh auth setup-git --hostname github.com`
+	ghUnsetGitScript   = `for h in github.com gist.github.com; do git config --global --unset-all "credential.https://$h.helper" '^$|gh auth git-credential' >/dev/null 2>&1; done; exit 0`
+	ghNoGitHubTokenMsg = "jeton GitHub absent"
+)
+
+// tokenStdin : le jeton suivi d'un saut de ligne (jamais ailleurs que dans le stdin de l'exec).
+func tokenStdin(tok string) []byte { return []byte(tok + "\n") }
+
+// userNewSession : crée la session tmux du projet. Jeton non vide : posé par -e sur les deux variables, lu sur le stdin ; sinon création ordinaire.
+func (e Engine) userNewSession(obj string, out io.Writer, tok string, args ...string) error {
+	if tok == "" {
+		return e.Exec(obj, false, nil, out, TmuxIn(args...)...)
+	}
+	argv := append([]string{"sh", "-c", ghReadExecScript, "sh"}, TmuxIn(args...)...)
+	return e.Exec(obj, false, strings.NewReader(string(tokenStdin(tok))), out, argv...)
+}
+
+// userSetSessionToken : session déjà ouverte (P4) — set-environment sur les deux variables ; jeton vide : variables retirées (-r). Le claude déjà lancé
+// garde l'ancienne valeur, les nouveaux panes et teammates l'héritent.
+func (e Engine) userSetSessionToken(obj string, out io.Writer, tok string) error {
+	target := "=" + CtrSession
+	for _, v := range ghEnvVars {
+		if tok == "" {
+			if err := e.Exec(obj, false, nil, io.Discard, TmuxIn("set-environment", "-r", "-t", target, v)...); err != nil {
+				return err
+			}
+			continue
+		}
+		argv := append([]string{"sh", "-c", ghSetEnvScript, "sh"}, TmuxIn("set-environment", "-t", target, v)...)
+		if err := e.Exec(obj, false, strings.NewReader(string(tokenStdin(tok))), out, argv...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// UserGitSetup : git https dans la session (P3) — « gh auth setup-git » avec le jeton sur le stdin, rejoué à chaque ouverture (idempotent) ; jeton absent :
+// seules les entrées du helper gh sont retirées. gh absent : rien n'est écrit et la note le dit. Rend les notes à afficher (jamais le jeton).
+func (e Engine) UserGitSetup(obj, image, tok string) []string {
+	if tok == "" {
+		_, _ = e.execOut(obj, userReadTimeout, 4<<10, nil, "sh", "-c", ghUnsetGitScript)
+		return nil
+	}
+	if _, err := e.execOut(obj, userReadTimeout, 4<<10, nil, "sh", "-c", "command -v gh"); err != nil {
+		img := image
+		if img == "" {
+			img = UserDefaultImage()
+		}
+		return []string{"`gh` absent de l'image " + img + " : git https sans jeton (push/pull demanderont un mot de passe) — ajoute `gh` à ton image ou utilise une image qui le contient"}
+	}
+	if out, err := e.execOut(obj, userCmdTimeout, 4<<10, tokenStdin(tok), "sh", "-c", ghSetupGitScript); err != nil {
+		first := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
+		if first == "" {
+			first = err.Error()
+		}
+		return []string{"configuration git impossible : " + ScrubMessage(strings.ReplaceAll(first, tok, "…"))}
+	}
+	return nil
+}
+
+// userTmuxVersion : « tmux -V » du conteneur ("" si illisible).
+func (e Engine) userTmuxVersion(obj string) string {
+	out, err := e.execOut(obj, userReadTimeout, 256, nil, "tmux", "-V")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// userGithubNotes : jeton et git d'une ouverture ; notes affichables. tok « » : variables retirées d'une session existante, entrées du helper gh retirées.
+func (e Engine) userGithubNotes(obj, image, tok string, existing bool, out io.Writer) (usedTok string, notes []string) {
+	usedTok = tok
+	if tok != "" && !existing {
+		if v := e.userTmuxVersion(obj); !tmuxHasNewSessionEnv(v) {
+			notes = append(notes, fmt.Sprintf("tmux %s trop ancien dans l'image %s : jeton GitHub non transmis (tmux ≥ 3.2 requis)", tmuxVersionOf(v), imageOrDefault(image)))
+			usedTok = ""
+		}
+	}
+	if existing {
+		if err := e.userSetSessionToken(obj, out, tok); err != nil {
+			notes = append(notes, "jeton GitHub non transmis à la session ouverte : "+ScrubMessage(err.Error()))
+		}
+	}
+	notes = append(notes, e.UserGitSetup(obj, image, usedTok)...)
+	return usedTok, notes
+}
+
+func tmuxVersionOf(v string) string {
+	if m := tmuxVersionRE.FindString(v); m != "" {
+		return m
+	}
+	return "?"
+}
+
+func imageOrDefault(img string) string {
+	if img == "" {
+		return UserDefaultImage()
+	}
+	return img
+}

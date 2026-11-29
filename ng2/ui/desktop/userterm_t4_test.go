@@ -71,6 +71,7 @@ case "$1" in
   cp) [ -f "$F/state.json" ] && tar -C "$F" -cf - state.json || exit 1 ;;
   exec)
     ctr=""; for a in "$@"; do case "$a" in cl-*) ctr="$a"; break ;; esac; done
+    case "$*" in *"IFS= read -r t"*) cat >> "$F/stdin.log" ;; esac   # #281 : le jeton GitHub n'arrive que par le stdin d'un exec fixe
     case "$*" in
       *"echo present; head -c"*) [ -f "$S.readfail" ] && exit 3; [ -n "$ctr" ] && ! grep -q "^$ctr|running|" "$S" && exit 1; if [ -f "$F/state.json" ]; then echo present; head -c 4097 "$F/state.json"; else echo absent; fi ;;
       *" tmux "*)

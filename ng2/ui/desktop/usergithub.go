@@ -95,3 +95,24 @@ func (u *userSpace) githubStatus() map[string]any {
 	out["oauth"] = oa
 	return out
 }
+
+// githubForOpen : le jeton résolu pour l'ouverture d'un projet (choix de l'utilisateur : PAT du coffre ou jeton de la connexion) et les notes nommées. Mode
+// oauth sans jeton : ouverture sans jeton avec la note P1, jamais de repli sur le PAT. Coffre non conforme : ouverture sans jeton, la raison est dite.
+func (u *userSpace) githubForOpen() (token string, notes []string) {
+	tok, src, err := u.sp.ResolveGithubToken(&u.ghOAuth)
+	if err != nil {
+		return "", []string{core.ScrubMessage(err.Error())}
+	}
+	if tok == "" {
+		if st, lerr := u.sp.LoadSettings(); lerr == nil && st.GithubToken == core.GithubTokenOAuth {
+			notes = append(notes, "jeton de la connexion absent : `gh`, git et milestones sans accès GitHub — choisis un PAT ou demande l'activation à l'administrateur")
+		}
+		return "", notes
+	}
+	if src == core.GithubSourceOAuth {
+		if o := u.ghOAuth.State(); o.Present && time.Until(o.Expires) <= 0 {
+			notes = append(notes, "jeton de la connexion expiré (8 h) : reconnecte-toi ou utilise un PAT")
+		}
+	}
+	return tok, notes
+}

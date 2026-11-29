@@ -27,6 +27,7 @@ type CtrOpen struct {
 	Name     string // conteneur (pod sous k8s)
 	ReadOnly bool   // un autre launcher a la main : lecture seule
 	Canceled bool   // l'utilisateur a annulé (autre propriétaire)
+	Notes    []string // avertissements nommés de l'ouverture (jeton GitHub, gh, tmux) — ouverture poursuivie
 }
 
 // CtrOpenIO : terminal du projet et fonctions de l'interface.
@@ -37,6 +38,8 @@ type CtrOpenIO struct {
 	Size  func() (int, int)      // taille de la première fenêtre du tmux du projet
 	Done  func()                 // appelée une fois la session prête (script consommé)
 	Owner func(OwnerInfo) string // question du propriétaire (défaut : OwnerChoiceIO)
+	// GithubToken : jeton GitHub de l'utilisateur (projets d'utilisateur, #281) ; "" = aucun. Jamais journalisé : passé par le stdin d'un exec fixe.
+	GithubToken string
 }
 
 // OpenCtr : prépare le conteneur du projet proj et sa session tmux.

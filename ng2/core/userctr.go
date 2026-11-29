@@ -193,7 +193,13 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if err := e.installUserClaude(obj, out); err != nil {
 		return CtrOpen{}, err
 	}
-	if !e.HasSession(obj) {
+	image := env.Image
+	existing := e.HasSession(obj)
+	tok, notes := e.userGithubNotes(obj, image, t.GithubToken, existing, out)
+	for _, n := range notes {
+		fmt.Fprintf(out, "\033[33m⚠ %s\033[0m\n", n)
+	}
+	if !existing {
 		var start []byte
 		for i := 0; i < 50 && len(start) == 0 && t.Start != nil; i++ {
 			if start = t.Start(); len(start) == 0 {
@@ -208,7 +214,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		if err := e.runIn(obj, "mkdir", "-p", "--", dir); err != nil {
 			return CtrOpen{}, err
 		}
-		if err := e.Exec(obj, false, nil, out, TmuxIn("new-session", "-d", "-s", CtrSession, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h), "-c", dir)...); err != nil {
+		if err := e.userNewSession(obj, out, tok, "new-session", "-d", "-s", CtrSession, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h), "-c", dir); err != nil {
 			return CtrOpen{}, fmt.Errorf("tmux du projet : %w", err)
 		}
 		if len(start) > 0 {
@@ -218,7 +224,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if t.Done != nil {
 		t.Done()
 	}
-	res := CtrOpen{E: e, Name: obj}
+	res := CtrOpen{E: e, Name: obj, Notes: notes}
 	if o := e.Owner(obj); o.Alive() && o.Id != LauncherID() && t.Owner != nil {
 		switch t.Owner(o) {
 		case "l":

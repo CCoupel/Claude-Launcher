@@ -172,13 +172,19 @@ func (u *userSpace) closeTerms() {
 // prepareUser : ouverture du projet d'un utilisateur dans son terminal (équivalent de prepare, sans rien de l'administrateur).
 func (t *projTerm) prepareUser() error {
 	uo := t.user
+	gh, ghNotes := uo.u.githubForOpen()
 	op, err := uo.e.OpenUserProject(uo.key, uo.cat, uo.nm, core.CtrOpenIO{
-		Out:   t,
-		In:    bufio.NewReader(&lineReader{t: t}),
-		Start: func() []byte { return []byte(core.UserStartCommand(uo.cat, uo.nm)) },
-		Size:  t.size,
-		Owner: func(o core.OwnerInfo) string { return core.OwnerChoiceIO(o, t, bufio.NewReader(&lineReader{t: t})) },
+		Out:         t,
+		In:          bufio.NewReader(&lineReader{t: t}),
+		Start:       func() []byte { return []byte(core.UserStartCommand(uo.cat, uo.nm)) },
+		Size:        t.size,
+		Owner:       func(o core.OwnerInfo) string { return core.OwnerChoiceIO(o, t, bufio.NewReader(&lineReader{t: t})) },
+		GithubToken: gh,
 	})
+	gh = "" // le jeton ne reste pas en mémoire plus que nécessaire
+	for _, n := range ghNotes {
+		fmt.Fprintf(t, "\033[33m⚠ %s\033[0m\r\n", n)
+	}
 	var na core.ErrUserEnvNotApproved
 	if errors.As(err, &na) { // approbation demandée dans l'interface ; rien de plus n'est lancé
 		if files, ferr := uo.e.UserEnvFiles(uo.cat, uo.nm); ferr == nil {
