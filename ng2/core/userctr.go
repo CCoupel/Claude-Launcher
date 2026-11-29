@@ -239,7 +239,7 @@ func UserStartCommand(cat, name string) string {
 	dir := UserProjectDir(cat, name)
 	// CL_ATTENTION_DIR + hooks d'attente (« teamleader en attente ») passés à claude par --settings : rien n'est écrit dans les réglages de l'utilisateur
 	return "cd " + Shq(dir) + " && export PATH=\"$HOME/.local/bin:$PATH\" && export CL_ATTENTION_DIR=" + Shq(dir+"/.claude-launcher/attention") +
-		" && rm -rf \"$CL_ATTENTION_DIR\" && claude --settings " + Shq(UserAttentionHooksSettings())
+		" && rm -f \"$CL_ATTENTION_DIR/${TMUX_PANE#%}.json\" && claude --settings " + Shq(UserAttentionHooksSettings())
 }
 
 // installUserClaude : claude dans $HOME par l'uid du traitement (jamais en root) ; déjà installé : rien.

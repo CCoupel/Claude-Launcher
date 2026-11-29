@@ -1237,6 +1237,8 @@ func (u *userSpace) displayOf(e core.Engine, p core.UserProject) (color, layout,
 	d = dispEntry{at: time.Now()}
 	if m, err := e.ReadStoppedState(p.Category, p.Project); err == nil && m != nil {
 		d.color, d.layout, d.hideIdle = m.Color, m.Layout, m.HideIdle
+	} else if err != nil {
+		d.at = time.Now().Add(-(userDispTTL - 30*time.Second)) // lecture ratée : réessayée dans 30 s (la couleur ne « saute » pas 5 min)
 	}
 	u.proj.mu.Lock()
 	if u.proj.disp == nil {

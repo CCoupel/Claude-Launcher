@@ -1,7 +1,9 @@
 package core
 
 import (
+	"bytes"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,25 +21,42 @@ func lockMeta(obj string) func() {
 	return mu.Unlock
 }
 
-// readMetaNow : l'état rangé du projet (annotation lue à l'instant, ou state.json) ; nil si absent ou illisible.
-func (e Engine) readMetaNow(cat, name string) *ProjectMeta {
+// readMetaNow : l'état rangé du projet (annotation lue à l'instant, ou state.json). (nil, nil) : ABSENT ou illisible (un état corrompu est réécrit) ;
+// une erreur de LECTURE (délai, API ou conteneur injoignable) est rendue : l'appelant n'écrit alors RIEN (échec fermé, jamais d'état reconstruit vide).
+func (e Engine) readMetaNow(cat, name string) (*ProjectMeta, error) {
+	obj := e.ObjectName(cat, name)
 	if e.B.K8s() {
-		obj := e.ObjectName(cat, name)
 		out, err := e.output(e.kcmdD(userReadTimeout, "get", "statefulset", obj, "-o", `jsonpath={.metadata.annotations.cl\.meta}`), maxUserMeta+1)
-		if err != nil || strings.TrimSpace(string(out)) == "" {
-			return nil
+		if err != nil && !errors.Is(err, ErrOutputTooLarge) {
+			return nil, errors.New("lecture de l'état impossible : réessaie dans un instant")
 		}
-		m, perr := ParseProjectState([]byte(strings.TrimSpace(string(out))))
+		raw := strings.TrimSpace(string(out))
+		if raw == "" {
+			return nil, nil
+		}
+		m, perr := ParseProjectState([]byte(raw))
 		if perr != nil {
-			return nil
+			return nil, nil
 		}
-		return &m
+		return &m, nil
 	}
-	m, err := e.ReadStoppedState(cat, name)
-	if err != nil {
-		return nil
+	out, err := e.execOut(obj, userReadTimeout, maxUserMeta+64, nil, "sh", "-c",
+		`if [ -f "$1" ] && [ ! -L "$1" ]; then echo present; head -c $2 -- "$1"; else echo absent; fi`, "sh", UserProjectDir(cat, name)+"/.claude-launcher/state.json", strconv.Itoa(maxUserMeta+1))
+	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
+		return nil, errors.New("lecture de l'état impossible : le projet doit être en marche")
 	}
-	return m
+	head, body, _ := bytes.Cut(out, []byte("\n"))
+	switch string(head) {
+	case "absent":
+		return nil, nil
+	case "present":
+		m, perr := ParseProjectState(bytes.TrimSpace(body))
+		if perr != nil {
+			return nil, nil
+		}
+		return &m, nil
+	}
+	return nil, errors.New("lecture de l'état impossible")
 }
 
 // writeMeta : range l'état (annotation k8s, ou state.json dans le volume : conteneur démarré si besoin).
@@ -60,7 +79,10 @@ func (e Engine) writeMeta(cat, name string, m ProjectMeta) error {
 func (e Engine) SetUserDisplay(cat, name string, color, layout, hideIdle *string, now time.Time) error {
 	obj := e.ObjectName(cat, name)
 	defer lockMeta(obj)()
-	cur := e.readMetaNow(cat, name)
+	cur, rerr := e.readMetaNow(cat, name)
+	if rerr != nil {
+		return rerr
+	}
 	m := ProjectMeta{Seen: now.UTC(), Team: []string{}}
 	if cur != nil {
 		m = *cur
@@ -80,10 +102,7 @@ func (e Engine) SetUserDisplay(cat, name string, color, layout, hideIdle *string
 	if !m.validDisplay() {
 		return errors.New("réglage d'affichage invalide")
 	}
-	if !e.B.K8s() { // docker / podman : l'état est écrit dans le volume, par le conteneur
-		if err := e.StartUserProject(cat, name); err != nil {
-			return err
-		}
-	}
+	// docker / podman : l'état est écrit dans le volume par le conteneur, qui doit déjà tourner : un projet arrêté n'est JAMAIS démarré par un réglage
+	// (comme l'admin, qui écrit sans démarrer) — la lecture ci-dessus échoue alors et rien n'est écrit.
 	return e.writeMeta(cat, name, m)
 }

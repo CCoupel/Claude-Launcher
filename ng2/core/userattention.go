@@ -2,6 +2,8 @@ package core
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -15,13 +17,14 @@ import (
 
 const (
 	userAttnMaxFiles = 8
-	userAttnFileMax  = 16 << 10 // une charge de hook peut porter plusieurs questions ; au-delà elle est ignorée (JSON tronqué = illisible)
+	userAttnFileMax  = 64 << 10 // = la charge maximale que le hook écrit (head -c 65536) : aucune attente perdue en silence
 	userAttnOutMax   = userAttnMaxFiles * (userAttnFileMax + 64)
 )
 
-// userAttnScript : pour chaque <n>.json du dossier ($1), une ligne « @@<n> <mtime> » puis son contenu (au plus userAttnFileMax+1 octets).
-const userAttnScript = `cd -- "$1" 2>/dev/null || exit 0; n=0; for f in [0-9]*.json; do [ -f "$f" ] && [ ! -L "$f" ] || continue; ` +
-	`n=$((n+1)); [ "$n" -le $2 ] || break; printf '@@%s %s\n' "$f" "$(stat -c %Y -- "$f" 2>/dev/null)"; head -c $3 -- "$f"; printf '\n'; done`
+// userAttnScript : pour chaque <n>.json du dossier ($1, jamais un lien), une ligne « <jeton $4> <n>.json <mtime> » puis son contenu (au plus $3 octets). Le jeton est
+// tiré au hasard à CHAQUE exec : un contenu de fichier ne peut ni couper une section ni en forger une.
+const userAttnScript = `[ ! -L "$1" ] || exit 0; cd -- "$1" 2>/dev/null || exit 0; n=0; for f in [0-9]*.json; do [ -f "$f" ] && [ ! -L "$f" ] || continue; ` +
+	`n=$((n+1)); [ "$n" -le $2 ] || break; printf '\n%s %s %s\n' "$4" "$f" "$(stat -c %Y -- "$f" 2>/dev/null)"; head -c $3 -- "$f"; done`
 
 // UserAttentionHooksSettings : les hooks d'attente du launcher, en JSON pour « claude --settings » (rien n'est écrit dans les réglages de l'utilisateur).
 func UserAttentionHooksSettings() string {
@@ -40,17 +43,22 @@ func UserAttentionHooksSettings() string {
 // ReadUserAttention : l'attente en cours du projet (la charge valide la plus récente, ≤ 24 h) ; leader vide : pas de filtre de pane.
 func (e Engine) ReadUserAttention(cat, name, leader string, now time.Time) (Attention, bool) {
 	obj, dir := e.ObjectName(cat, name), UserProjectDir(cat, name)+"/.claude-launcher/attention"
-	out, err := e.execOut(obj, userReadTimeout, userAttnOutMax, nil, "sh", "-c", userAttnScript, "sh", dir, strconv.Itoa(userAttnMaxFiles), strconv.Itoa(userAttnFileMax+1))
+	tok := make([]byte, 16)
+	if _, err := rand.Read(tok); err != nil {
+		return Attention{}, false
+	}
+	token := "@@" + hex.EncodeToString(tok)
+	out, err := e.execOut(obj, userReadTimeout, userAttnOutMax, nil, "sh", "-c", userAttnScript, "sh", dir, strconv.Itoa(userAttnMaxFiles), strconv.Itoa(userAttnFileMax+1), token)
 	if err != nil && len(out) == 0 {
 		return Attention{}, false
 	}
-	return parseUserAttention(out, strings.TrimPrefix(leader, "%"), now)
+	return parseUserAttention(out, token, strings.TrimPrefix(leader, "%"), now)
 }
 
-func parseUserAttention(out []byte, leader string, now time.Time) (Attention, bool) {
+func parseUserAttention(out []byte, token, leader string, now time.Time) (Attention, bool) {
 	var best Attention
 	found := false
-	for _, sec := range bytes.Split(out, []byte("@@")) {
+	for _, sec := range bytes.Split(out, []byte("\n"+token+" ")) {
 		head, body, ok := bytes.Cut(sec, []byte("\n"))
 		if !ok {
 			continue
@@ -81,9 +89,4 @@ func parseUserAttention(out []byte, leader string, now time.Time) (Attention, bo
 		}
 	}
 	return best, found
-}
-
-// ParseUserAttentionForTest : exposé aux tests du paquet desktop (analyse de la sortie du script).
-func ParseUserAttentionForTest(out []byte, leader string, now time.Time) (Attention, bool) {
-	return parseUserAttention(out, leader, now)
 }

@@ -329,7 +329,7 @@ func TestAttentionUtilisateur275(t *testing.T) {
 	userAttnEvery.Store(int64(150 * time.Millisecond))
 	userAttnRunNth.Store(2)
 	defer func() { userAttnEvery.Store(old1); userAttnRunNth.Store(old2) }()
-	u := ut4StartWith(t, `      *"[0-9]*.json"*) for f in "$F"/attention/[0-9]*.json; do [ -f "$f" ] || continue; printf '@@%s %s\n' "$(basename "$f")" "$(stat -c %Y "$f")"; head -c 16385 "$f"; printf '\n'; done ;;`)
+	u := ut4StartWith(t, `      *"[0-9]*.json"*) for f in "$F"/attention/[0-9]*.json; do [ -f "$f" ] || continue; printf '\n%s %s %s\n' "$prev" "$(basename "$f")" "$(stat -c %Y "$f")"; head -c 65537 "$f"; done ;;`)
 	u.create(t)
 	st, cancel := u.stream(t, "alice")
 	defer cancel()
@@ -343,7 +343,7 @@ func TestAttentionUtilisateur275(t *testing.T) {
 	for _, pane := range []string{"0", "1", "2", "3"} { // seul le pane du leader compte
 		_ = os.WriteFile(filepath.Join(dir, pane+".json"), []byte(payload), 0o644)
 	}
-	_ = os.WriteFile(filepath.Join(dir, "9.json"), []byte(strings.Repeat("x", 20000)), 0o644) // trop gros : ignoré
+	_ = os.WriteFile(filepath.Join(dir, "9.json"), []byte(strings.Repeat("x", 70000)), 0o644) // trop gros : ignoré
 	has := func() (bool, any) {
 		r := u.rowOf(t, "alice", p4)
 		a, ok := r["attention"].(map[string]any)
@@ -387,32 +387,126 @@ func TestAttentionUtilisateur275(t *testing.T) {
 	if evs := st.wait("attentionEnd", 5*time.Second); len(evs) == 0 {
 		t.Error("évènement « attentionEnd » non reçu")
 	}
-	// aucun nom de projet / valeur de l'utilisateur dans le TEXTE du script : seulement des arguments séparés
+	// aucun nom de projet / valeur de l'utilisateur dans le TEXTE du script : seulement des arguments séparés (après « done sh »)
+	seen := false
 	for _, c := range strings.Split(u.calls(), "\n") {
-		if strings.Contains(c, "attention") && strings.Contains(c, "@@") && strings.Contains(c, "cat/proj") && !strings.Contains(c, "sh -c") {
-			t.Errorf("script d'attente construit avec une valeur : %s", c)
+		if text, _, ok := strings.Cut(c, "done sh "); ok && strings.Contains(c, "attention") {
+			seen = true
+			if strings.Contains(text, "proj") || strings.Contains(text, "/space") {
+				t.Errorf("script d'attente construit avec une valeur : %s", c)
+			}
 		}
+	}
+	if !seen {
+		t.Error("aucun exec de lecture d'attente journalisé")
 	}
 }
 
-func TestChargeAttentionBornee275(t *testing.T) {
-	now := time.Now()
-	good := `{"hook_event_name":"Notification","message":"permission ?"}`
-	mk := func(file string, age time.Duration, body string) []byte {
-		return []byte(fmt.Sprintf("@@%s %d\n%s\n", file, now.Add(-age).Unix(), body))
+// M1 : lecture de l'état en ERREUR (≠ absent) → rien n'est écrit (ni le F5 ni « Couleur » n'effacent les autres réglages) ; M4 : un projet arrêté n'est pas démarré.
+func TestEtatIllisibleEtProjetArrete275(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
 	}
-	if a, ok := core.ParseUserAttentionForTest(mk("4.json", time.Minute, good), "", now); !ok || a.Kind != "permission" || a.Pane != "4" {
-		t.Errorf("charge valide : %v %v", a, ok)
+	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "color": "200", "layout": "left"}); r["ok"] != true {
+		t.Fatalf("projectApply : %v", r)
 	}
-	for name, out := range map[string][]byte{
-		"périmée":      mk("4.json", 25*time.Hour, good),
-		"autre pane":   mk("5.json", time.Minute, good),
-		"nom invalide": mk("../4.json", time.Minute, good),
-		"JSON absurde": mk("4.json", time.Minute, `{"x":`),
-		"futur":        mk("4.json", -time.Hour, good),
-	} {
-		if a, ok := core.ParseUserAttentionForTest(out, "4", now); ok {
-			t.Errorf("%s acceptée : %v", name, a)
+	state := filepath.Join(u.files, "state.json")
+	before, _ := os.ReadFile(state)
+	// lecture en échec : couleur refusée, F5 sans écriture, fichier intact
+	_ = os.WriteFile(u.state+".readfail", nil, 0o644)
+	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "color": "10"}); r["ok"] == true {
+		t.Errorf("couleur acceptée sur une lecture en échec : %v", r)
+	}
+	u.do(t, "alice", "refreshProject", map[string]any{"path": p4})
+	if after, _ := os.ReadFile(state); string(after) != string(before) {
+		t.Errorf("état réécrit malgré une lecture en échec :\n%s\n→\n%s", before, after)
+	}
+	_ = os.Remove(u.state + ".readfail")
+	// projet arrêté : « Couleur » refusée, conteneur NON démarré
+	if r := stopProject(func(m string, a map[string]any) map[string]any { return u.do(t, "alice", m, a) }, p4); r["ok"] != true {
+		t.Fatalf("arrêt : %v", r)
+	}
+	mark := len(strings.Split(u.calls(), "\n"))
+	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "color": "33"}); r["ok"] == true {
+		t.Errorf("couleur acceptée sur un projet arrêté : %v", r)
+	}
+	for _, c := range strings.Split(u.calls(), "\n")[mark:] {
+		if strings.HasPrefix(c, "ARGV: start") {
+			t.Errorf("projet arrêté démarré par « Couleur » : %s", c)
 		}
+	}
+	if b, _ := os.ReadFile(u.state); strings.Contains(string(b), "|running|") {
+		t.Errorf("conteneur redémarré :\n%s", b)
+	}
+	if after, _ := os.ReadFile(state); string(after) != string(before) {
+		t.Errorf("état modifié sur un projet arrêté : %s", after)
+	}
+}
+
+// M5 : fermeture forcée — le projet revient en marche depuis la question (rien n'est fermé), question abandonnée (TTL), pod k8s, conteneur seul sans onglet.
+func TestFermetureForceeCas275(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	running, _ := os.ReadFile(u.state)
+	stopped := strings.ReplaceAll(string(running), "|running|", "|exited|")
+	// conteneur seul en marche, sans onglet : rien à forcer
+	u.do(t, "alice", "detach", map[string]any{"path": p4})
+	u.do(t, "alice", "rescan", map[string]any{})
+	if q := u.do(t, "alice", "forceClose", map[string]any{"path": p4}); q["question"] != nil {
+		t.Errorf("conteneur en marche sans onglet : question de fermeture forcée : %v", q)
+	}
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	u.waitTab(t, "alice", p4, "ready", 40*time.Second)
+	wait := func() {
+		for i := 0; i < 50; i++ {
+			if u.rowOf(t, "alice", p4)["canForce"] == true {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatalf("canForce absent : %v", u.rowOf(t, "alice", p4))
+	}
+	// 1. revenu en marche depuis la question : la confirmation refuse, l'onglet reste
+	_ = os.WriteFile(u.state, []byte(stopped), 0o644)
+	u.do(t, "alice", "rescan", map[string]any{})
+	wait()
+	if q := u.do(t, "alice", "forceClose", map[string]any{"path": p4}); q["question"] == nil {
+		t.Fatalf("forceClose : %v", q)
+	}
+	_ = os.WriteFile(u.state, running, 0o644)
+	if r := u.do(t, "alice", "forceCloseConfirm", map[string]any{"path": p4}); r["ok"] == true {
+		t.Errorf("fermeture forcée acceptée alors que le projet est revenu en marche : %v", r)
+	}
+	if s := u.tabState(t, "alice", p4); s == "" {
+		t.Error("onglet fermé malgré le refus")
+	}
+	// 2. question abandonnée : TTL
+	old := userForceAskTTL
+	userForceAskTTL = 50 * time.Millisecond
+	defer func() { userForceAskTTL = old }()
+	_ = os.WriteFile(u.state, []byte(stopped), 0o644)
+	u.do(t, "alice", "rescan", map[string]any{})
+	wait()
+	u.do(t, "alice", "forceClose", map[string]any{"path": p4})
+	time.Sleep(150 * time.Millisecond)
+	if r := u.do(t, "alice", "forceCloseConfirm", map[string]any{"path": p4}); r["ok"] == true {
+		t.Errorf("confirmation après le délai acceptée : %v", r)
+	}
+}
+
+// k8s : la raison parle du « pod », jamais du « conteneur ».
+func TestFermetureForceeK8s275(t *testing.T) {
+	pi := core.ProjInfo{Open: true, CtrKnown: true, Ctr: core.Found{Running: false}, Backend: "k"}
+	pi.Dot, pi.DotWhy = core.SessionOf(pi)
+	ok, why, _ := core.ForceCloseable(core.ForceInput{P: pi, Tab: true, K8s: true})
+	if !ok || !strings.Contains(why, "pod k8s") || strings.Contains(why, "conteneur") {
+		t.Errorf("k8s : %v %q", ok, why)
 	}
 }

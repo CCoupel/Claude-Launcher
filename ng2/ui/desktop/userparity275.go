@@ -295,7 +295,7 @@ func (u *userSpace) forceState(id string) (name string, in core.ForceInput, ok b
 	return p.Project, userForceInput(pi, u.term(id), e.B.K8s(), ""), true
 }
 
-const userForceAskTTL = 2 * time.Minute
+var userForceAskTTL = 2 * time.Minute // var : réduit par les tests
 
 // forceCloseUser : la question de la fermeture forcée, sa raison et ce qui sera nettoyé (forceClose de l'admin).
 func (u *userSpace) forceCloseUser(id string) (any, error) {

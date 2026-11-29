@@ -70,7 +70,9 @@ case "$1" in
     case "$f" in *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *) echo true ;; esac ;;
   cp) [ -f "$F/state.json" ] && tar -C "$F" -cf - state.json || exit 1 ;;
   exec)
+    ctr=""; for a in "$@"; do case "$a" in cl-*) ctr="$a"; break ;; esac; done
     case "$*" in
+      *"echo present; head -c"*) [ -f "$S.readfail" ] && exit 3; [ -n "$ctr" ] && ! grep -q "^$ctr|running|" "$S" && exit 1; if [ -f "$F/state.json" ]; then echo present; head -c 4097 "$F/state.json"; else echo absent; fi ;;
       *" tmux "*)
         args=""; seen=0; skip=0
         for a in "$@"; do

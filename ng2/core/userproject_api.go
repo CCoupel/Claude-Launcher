@@ -307,7 +307,11 @@ func (e Engine) RefreshUserMeta(cat, name string, now time.Time) error {
 	}
 	defer lockMeta(obj)()
 	m := ProjectMeta{Seen: now.UTC(), Team: []string{}}
-	if cur := e.readMetaNow(cat, name); cur != nil { // les réglages d'affichage (couleur…) survivent à la relecture de l'état
+	cur, rerr := e.readMetaNow(cat, name)
+	if rerr != nil { // lecture ratée : rien n'est écrit (jamais un état reconstruit qui efface les réglages d'affichage)
+		return rerr
+	}
+	if cur != nil { // les réglages d'affichage (couleur…) survivent à la relecture de l'état
 		m.Color, m.Layout, m.HideIdle = cur.Color, cur.Layout, cur.HideIdle
 	}
 	m.Branch, m.Head = run("rev-parse", "--abbrev-ref", "HEAD"), run("rev-parse", "--short", "HEAD")
