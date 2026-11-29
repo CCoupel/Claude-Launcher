@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
+	"strings"
 	"time"
 
 	"claude-launcher-ng2/core"
@@ -118,4 +120,68 @@ func (u *userSpace) githubForOpen() (token string, notes []string) {
 		}
 	}
 	return tok, notes
+}
+
+// githubAlertKind : type de bandeau d'une note d'ouverture (préfixe « github- » : jamais masquable côté utilisateur).
+func githubAlertKind(note string) string {
+	switch {
+	case strings.Contains(note, "`gh` absent"):
+		return "github-gh"
+	case strings.Contains(note, "tmux"):
+		return "github-tmux"
+	case strings.Contains(note, "jeton de la connexion absent"):
+		return "github-oauth"
+	case strings.Contains(note, "expiré"):
+		return "github-expire"
+	case strings.Contains(note, "configuration git impossible"):
+		return "github-setup"
+	case strings.Contains(note, "coffre non conforme"):
+		return "github-vault"
+	}
+	return "github-misc"
+}
+
+// setGithubNotices : les notes de la dernière ouverture remplacent les précédentes (vide : plus de bandeau).
+func (u *userSpace) setGithubNotices(notes []string) {
+	m := map[string]string{}
+	for _, n := range notes {
+		k := githubAlertKind(n)
+		if m[k] == "" {
+			m[k] = n
+		}
+	}
+	u.tabs.mu.Lock()
+	u.ghNotices = m
+	u.tabs.mu.Unlock()
+}
+
+// githubAlerts : bandeaux nommés du snapshot de l'utilisateur — les notes de la dernière ouverture et l'échéance du jeton de la connexion (orange,
+// jamais cliquables, jamais masquables). Même composant d'alertes que l'admin.
+func (u *userSpace) githubAlerts() []Alert {
+	u.tabs.mu.Lock()
+	m := make(map[string]string, len(u.ghNotices))
+	for k, v := range u.ghNotices {
+		m[k] = v
+	}
+	u.tabs.mu.Unlock()
+	if st, err := u.sp.LoadSettings(); err == nil && st.GithubToken == core.GithubTokenOAuth {
+		if o := u.ghOAuth.State(); o.Present {
+			switch left := time.Until(o.Expires); {
+			case left <= 0:
+				m["github-expire"] = "jeton de la connexion expiré (8 h) : reconnecte-toi ou utilise un PAT"
+			case left <= 30*time.Minute:
+				m["github-expire"] = "jeton de la connexion : expire à " + o.Expires.Local().Format("15:04") + " (8 h après la connexion)"
+			}
+		}
+	}
+	kinds := make([]string, 0, len(m))
+	for k := range m {
+		kinds = append(kinds, k)
+	}
+	sort.Strings(kinds)
+	out := []Alert{}
+	for _, k := range kinds {
+		out = append(out, Alert{Kind: k, Text: core.ScrubMessage(m[k]), Color: "orange", Click: false})
+	}
+	return out
 }

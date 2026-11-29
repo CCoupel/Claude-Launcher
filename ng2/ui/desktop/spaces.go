@@ -49,9 +49,10 @@ type userSpace struct {
 	proposedMu sync.Mutex
 	proposed   map[string]bool
 	attnOnce   sync.Once
-	usageCache userUsageCache // connexion et consommation par backend (#281)
-	msCache    userMsCache    // milestones par projet (REST GitHub, #281)
-	ghOAuth    core.MemToken  // jeton de la connexion (X-Forwarded-Access-Token) : mémoire seulement, effacé à la libération de l'instance (#281)
+	ghNotices  map[string]string // bandeaux nommés de la dernière ouverture (kind github-… → texte), sous tabs.mu
+	usageCache userUsageCache    // connexion et consommation par backend (#281)
+	msCache    userMsCache       // milestones par projet (REST GitHub, #281)
+	ghOAuth    core.MemToken     // jeton de la connexion (X-Forwarded-Access-Token) : mémoire seulement, effacé à la libération de l'instance (#281)
 	doneOnce   sync.Once
 	done       chan struct{}               // fermé quand l'instance est libérée (arrête le relevé « teamleader en attente »)
 	attn       map[string]core.Attention   // attentes en cours, par projet (mu : tabs.mu)
@@ -399,6 +400,7 @@ func (u *userSpace) snapshot() userSnapshot {
 	snap := userSnapshot{Snapshot: Snapshot{Version: core.NgName + " " + core.Version(), Tpl: "—", Alerts: []Alert{}, Usage: []UsageRow{}, Rows: []Row{},
 		Tabs: u.tabInfos(), Msg: u.tabMsg(), NewJob: u.jobSnap(), Roots: []string{}, OS: goos, Server: serverInfo(), WebUI: WebUIState{State: "on", Server: true, Enabled: true}}, Rows: rows}
 	u.fillUserUsage(&snap.Snapshot)
+	snap.Alerts = u.githubAlerts()
 	return snap
 }
 

@@ -182,6 +182,8 @@ func (t *projTerm) prepareUser() error {
 		GithubToken: gh,
 	})
 	gh = "" // le jeton ne reste pas en mémoire plus que nécessaire
+	ghNotes = append(ghNotes, op.Notices...)
+	uo.u.setGithubNotices(ghNotes)
 	for _, n := range ghNotes {
 		fmt.Fprintf(t, "\033[33m⚠ %s\033[0m\r\n", n)
 	}
