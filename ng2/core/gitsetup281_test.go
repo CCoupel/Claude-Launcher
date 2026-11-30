@@ -35,7 +35,7 @@ case "$1" in
   cp) cat "` + dir + `/state.tar" ;;
   exec)
     # stdin de l'exec journalisé à part (jamais dans argv)
-    if [ ! -t 0 ]; then cat >> "` + dir + `/stdin.log"; echo "---" >> "` + dir + `/stdin.log"; fi
+    case "$*" in *tee*) ;; *) if [ ! -t 0 ]; then cat >> "` + dir + `/stdin.log"; echo "---" >> "` + dir + `/stdin.log"; fi ;; esac
     case "$*" in
       *"command -v gh"*) [ -f "` + dir + `/gh_absent" ] && exit 1; exit 0 ;;
       *"head -c"*) f="$F/$(basename "$prev2")"; [ -f "$f" ] && cat "$f" || exit 1 ;;
