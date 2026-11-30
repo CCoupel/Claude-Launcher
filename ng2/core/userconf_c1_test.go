@@ -205,3 +205,28 @@ func TestUserEnvCommun281(t *testing.T) {
 }
 
 func timeZero() (t time.Time) { return }
+
+// audit sécu cycle 2 : CLAUDE_OPTIONS sans chaînage, EXTRA_ENVS sans GH_* ni GIT_CONFIG* et sans « $ » (jamais développé).
+func TestUserConfDurcissementAudit281(t *testing.T) {
+	sp := confSpace281(t)
+	bad := []ConfigChange{
+		set281("CLAUDE_OPTIONS", "--a; rm -rf ~"), set281("CLAUDE_OPTIONS", "--a | tee x"), set281("CLAUDE_OPTIONS", "--a && b"), set281("CLAUDE_OPTIONS", "--a 'b'"),
+		set281("CLAUDE_OPTIONS", "--a > f"), set281("CLAUDE_OPTIONS", "--a (b)"), set281("CLAUDE_OPTIONS", "--a #c"),
+		set281("EXTRA_ENVS", []any{"GH_HOST=x"}), set281("EXTRA_ENVS", []any{"GH_ENTERPRISE_TOKEN=x"}), set281("EXTRA_ENVS", []any{"GIT_CONFIG_GLOBAL=/x"}),
+		set281("EXTRA_ENVS", []any{"GIT_CONFIG_COUNT=1"}), set281("EXTRA_ENVS", []any{"MON_CHEMIN=$HOME/bin"}),
+	}
+	for _, ch := range bad {
+		if _, err := sp.ApplyUserConfChanges([]ConfigChange{ch}, ""); !errors.Is(err, ErrConfigInvalid) {
+			t.Errorf("%v %v accepté (%v)", ch.At, ch.Value, err)
+		}
+	}
+	for _, ch := range []ConfigChange{set281("CLAUDE_OPTIONS", "--model opus --allow-dangerously-skip-permissions --add-dir=$HOME/x"), set281("EXTRA_ENVS", []any{"MON_OUTIL=valeur.1"})} {
+		if _, err := sp.ApplyUserConfChanges([]ConfigChange{ch}, sp.UserConfVersion()); err != nil {
+			t.Errorf("%v %v refusé : %v", ch.At, ch.Value, err)
+		}
+	}
+	// texte brut (éditeur) : mêmes règles
+	if _, err := sp.SaveUserConfText("CLAUDE_OPTIONS=\"--a; b\"\n", sp.UserConfVersion()); !errors.Is(err, ErrConfigInvalid) {
+		t.Errorf("éditeur de texte : chaînage accepté (%v)", err)
+	}
+}

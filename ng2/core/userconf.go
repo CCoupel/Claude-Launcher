@@ -45,7 +45,11 @@ const maxUserEnvBytes = 64 << 10
 
 // userEnvReservedRE : noms refusés dans EXTRA_ENVS (§7 bis). La liste « sensible » de l'admin (proxy, exécution de code…) ne vise pas l'utilisateur : ses variables
 // n'atteignent que SON conteneur ; seuls les noms que le launcher pose lui-même sont réservés.
-var userEnvReservedRE = regexp.MustCompile(`^(GH_TOKEN|GITHUB_.*|CLAUDE_CONFIG_DIR|HOME|PATH|XDG_.*|LANG|CL_.*|TMUX.*)$`)
+var userEnvReservedRE = regexp.MustCompile(`^(GH_.*|GITHUB_.*|GIT_CONFIG.*|CLAUDE_CONFIG_DIR|HOME|PATH|XDG_.*|LANG|CL_.*|TMUX.*)$`)
+
+// userClaudeOptionsRE : CLAUDE_OPTIONS est tapé dans le shell du projet de l'utilisateur : arguments simples seulement (jamais de chaînage, redirection ou
+// substitution) ; « $NOM » / « ${NOM} » admis (variables permises, développées par SON shell).
+var userClaudeOptionsRE = regexp.MustCompile(`^[A-Za-z0-9 _=.,:/@+${}-]*$`)
 
 // UserEnvNameReserved : le nom de variable ne peut pas être posé par l'utilisateur.
 func UserEnvNameReserved(name string) bool {
@@ -253,10 +257,17 @@ func userConfRule(key string, v any) string {
 	case "EXTRA_ENVS":
 		items, _ := confStrings(v)
 		for _, it := range items {
-			name, _, _ := strings.Cut(it, "=")
+			name, val, _ := strings.Cut(it, "=")
 			if UserEnvNameReserved(name) {
-				return "EXTRA_ENVS : la variable « " + nameForMsg(name) + " » est réservée (jeton GitHub, chemins, locale et variables du launcher)"
+				return "EXTRA_ENVS : la variable « " + nameForMsg(name) + " » est réservée (jeton GitHub, git, chemins, locale et variables du launcher)"
 			}
+			if strings.Contains(val, "$") { // la valeur est posée telle quelle dans la session (tmux -e) : « $NOM » ne serait jamais remplacé
+				return "EXTRA_ENVS : « " + nameForMsg(name) + " » : « $ » n'est pas développé (valeur littérale) — écris la valeur en clair"
+			}
+		}
+	case "CLAUDE_OPTIONS":
+		if s, _ := v.(string); !userClaudeOptionsRE.MatchString(s) {
+			return "CLAUDE_OPTIONS : seuls des arguments simples sont admis (lettres, chiffres, espaces et - _ = . , : / @ + ${NOM}) ; pas de ; | & ' < > ( ) ! * ? ~ #"
 		}
 	}
 	return ""
