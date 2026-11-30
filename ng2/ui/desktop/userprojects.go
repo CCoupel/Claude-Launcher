@@ -1189,11 +1189,12 @@ func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
 	u.proj.mu.Lock()
 	es := entries(u.proj.disc)
 	u.proj.mu.Unlock()
-	if len(es) == 0 { // cache vide (démarrage, relecture forcée) : une lecture de la liste des projets (aucun démarrage), sinon un projet connu serait pris pour inconnu
-		disc, _ := u.discover(false) // le résultat de CETTE lecture, pas le cache (une invalidation concurrente peut le vider aussitôt)
-		u.proj.mu.Lock()
-		es = entries(disc)
-		u.proj.mu.Unlock()
+	if len(es) == 0 { // cache de découverte vide (démarrage, relecture forcée) : les traces locales (fichier du launcher, AUCUNE commande vers le backend) disent quels projets existent ; jamais « en marche »
+		if ts, err := u.sp.LoadTraces(); err == nil {
+			for _, tr := range ts {
+				es = append(es, core.FilesEntry{Cat: tr.Category, Proj: tr.Project, Tag: filesTag{backend: tr.Backend}})
+			}
+		}
 	}
 	t := core.ResolveFiles(r.URL.Path, id, es)
 	switch t.Status {
