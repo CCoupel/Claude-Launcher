@@ -1652,6 +1652,9 @@ function pjColorCss(n) { // indice tmux 256 → couleur CSS
   return 'rgb(' + c(Math.floor(m / 36)) + ',' + c(Math.floor(m / 6) % 6) + ',' + c(m % 6) + ')';
 }
 const pjPbmText = (m) => Object.keys(m || {}).sort().map((k) => k + ': ' + (m[k] || []).join(' ')).join('\n');
+// Variables d'environnement du projet (#285, `env:` de l'env.yaml) : une ligne NOM=valeur ; le projet l'emporte sur EXTRA_ENVS (Launcher › Claude Code).
+const pjVarsText = (m) => Object.keys(m || {}).sort().map((k) => k + '=' + m[k]).join('\n');
+function pjParseVars(t) { const o = {}; for (const l of stLines(t)) { const i = l.indexOf('='); if (i > 0) o[l.slice(0, i).trim()] = l.slice(i + 1); } return o; }
 const pjMountsText = (a) => (a || []).map((x) => x.path + (x.ro === false ? ':rw' : '')).join('\n');
 function pjParsePbm(t) {
   const o = {};
@@ -1673,7 +1676,7 @@ async function pjLoad(keepDraft) {
     const e = r.env || {};
     const txt = {};
     for (const k of PJ_LISTS) txt[k] = (e[k] || []).join('\n');
-    txt.pbm = pjPbmText(e.packages_by_manager); txt.mounts = pjMountsText(e.mounts);
+    txt.pbm = pjPbmText(e.packages_by_manager); txt.mounts = pjMountsText(e.mounts); txt.vars = pjVarsText(e.env);
     ST.pj = { path, loading: false, data: r, opt: pjOptInit(r.options, r.warnings), orig: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', txt: stClone(txt) } },
       d: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', txt } },
       merged: r.merged || [], mergedProblems: null, result: null, mtime: r.envMtime || '' };
@@ -1694,6 +1697,9 @@ function pjEnvChanges() {
   if (pjSorted(nm) !== pjSorted(om)) ch.push(Object.keys(nm).length ? { op: 'set', at: ['packages_by_manager'], value: nm } : { op: 'delete', at: ['packages_by_manager'] });
   const nmo = pjParseMounts(n.txt.mounts), omo = pjParseMounts(o.txt.mounts);
   put('mounts', nmo, omo, !nmo.length);
+  const nv = pjParseVars(n.txt.vars), ov = pjParseVars(o.txt.vars); // une variable = une entrée d'`env:` (le serveur valide : noms réservés, `$`, tailles)
+  for (const k of Object.keys(nv)) if (!(k in ov) || ov[k] !== nv[k]) ch.push({ op: 'set', at: ['env', k], value: nv[k] });
+  for (const k of Object.keys(ov)) if (!(k in nv)) ch.push({ op: 'delete', at: ['env', k] });
   return ch;
 }
 function pjExecChanged() { const p = ST.pj; return !!(p && p.d && (p.d.backend !== p.orig.backend || p.d.image !== p.orig.image)); }
@@ -1808,6 +1814,7 @@ function stPageProjet(p) {
   for (const k of PJ_LISTS) f2.push([PJ_LABEL[k], pjArea(k, k === 'packages' ? 4 : 3), PJ_HINT[k]]);
   f2.push(['Paquets par gestionnaire', stArea(d.env.txt.pbm, (v) => { d.env.txt.pbm = v; pjPreview(); }, 2), 'une ligne par gestionnaire : apt: git jq']);
   f2.push(['Montages', stArea(d.env.txt.mounts, (v) => { d.env.txt.mounts = v; pjPreview(); }, 3), 'un chemin par ligne, lecture seule ; « :rw » en fin de ligne pour écrire']);
+  f2.push(['Variables', stArea(d.env.txt.vars || '', (v) => { d.env.txt.vars = v; pjPreview(); }, 3), 'NOM=valeur, une par ligne ; l\'emporte sur le réglage global EXTRA_ENVS · pas de secret ici : le fichier est versionné avec le dépôt, utilise EXTRA_ENVS (Launcher › Claude Code) pour un secret']);
   env.appendChild(stForm(f2)); env.id = 'pjf-env';
   const lk = envLock({ open }, 'project-env', r); // #216 : env.yaml en lecture seule (projet ouvert, autre launcher, conteneur actif : serveur)
   if (lk.locked) {

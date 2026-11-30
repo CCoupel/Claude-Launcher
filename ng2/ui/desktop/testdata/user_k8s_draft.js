@@ -31,8 +31,8 @@ const ctx = {
   },
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser, stUserEntry, stPagePools, stBuildChanges };', ctx);
-const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser, stUserEntry, stPagePools, stBuildChanges } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser, stUserEntry, stPagePools, stBuildChanges, pjEnvChanges };', ctx);
+const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser, stUserEntry, stPagePools, stBuildChanges, pjEnvChanges } = ctx.__t;
 ctx.stRender = () => {}; ctx.stRenderFoot = () => {}; ctx.stRenderPage = () => {}; ctx.stPoll = () => {};
 let ko = 0;
 const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message, process.env.DBG ? e.stack : ''); } };
@@ -130,6 +130,19 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
     assert.strictEqual(sw(pa), sw(p), 'même composant que l\'admin : mêmes pastilles');
     let img = null; walk(p, (n) => { if (n.id === 'pjf-image') img = n; });
     assert.ok(img && img.disabled === false, 'image non modifiable');
+  });
+  // #285 : ligne « Variables » (env: de l'env.yaml du projet), même composant pour l'admin et l'utilisateur ; aide « pas de secret »
+  check('ligne Variables : présente, aide « pas de secret », changements en entrées d\'env:', () => {
+    const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', txt: { packages: '', pbm: '', mounts: '', vars: 'A=1\nB=2' } } };
+    const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
+    ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
+    for (const space of [{ admin: false, login: 'alice', backends: [] }, null]) { ctx.whoSpace = space; const p = new N('div'); stPageProjet(p); const x = p.text(); assert.ok(/Variables/.test(x) && /pas de secret/.test(x) && /EXTRA_ENVS/.test(x), 'ligne Variables : ' + x.slice(0, 160)); }
+    ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
+    ST.pj.d.env.txt.vars = 'A=1\nB=3\nC=x=y'; // B modifiée, C ajoutée, A gardée
+    const ch = pjEnvChanges().map((c) => c.op + ':' + c.at.join('.') + '=' + (c.value === undefined ? '' : c.value));
+    assert.strictEqual(JSON.stringify(ch), JSON.stringify(['set:env.B=3', 'set:env.C=x=y']));
+    ST.pj.d.env.txt.vars = 'A=1'; const del = pjEnvChanges().map((c) => c.op + ':' + c.at.join('.'));
+    assert.strictEqual(JSON.stringify(del), JSON.stringify(['delete:env.B']));
   });
   // 9. RÈGLE PERMANENTE : le multiuser ne change PAS le comportement de l'ADMIN (composants partagés restreints à l'espace utilisateur)
   ctx.whoSpace = null; // espace de l'admin
