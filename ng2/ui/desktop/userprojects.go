@@ -1188,7 +1188,7 @@ func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
 	t := core.ResolveFiles(r.URL.Path, id, es)
 	switch t.Status {
 	case 301:
-		http.Redirect(rw, r, t.Location, http.StatusMovedPermanently)
+		http.Redirect(rw, r, core.FilesLocation(t, r), http.StatusMovedPermanently)
 		return
 	case 403:
 		http.Error(rw, t.Msg, http.StatusForbidden)

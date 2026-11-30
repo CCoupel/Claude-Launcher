@@ -438,7 +438,11 @@ func (s fileServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if st.IsDir() {
 		if !strings.HasSuffix(r.URL.Path, "/") {
-			http.Redirect(w, r, s.prefix+escapePath(s.display(p))+"/", http.StatusMovedPermanently)
+			loc := s.prefix + escapePath(s.display(p)) + "/"
+			if r.URL.RawQuery != "" {
+				loc += "?" + r.URL.RawQuery
+			}
+			http.Redirect(w, r, loc, http.StatusMovedPermanently)
 			return
 		}
 		if idx := filepath.Join(real, "index.html"); fileExists(idx) {
@@ -789,7 +793,7 @@ func ServeFilesTarget(w http.ResponseWriter, r *http.Request, id string, t Files
 	switch t.Status {
 	case 0:
 	case 301:
-		http.Redirect(w, r, t.Location, http.StatusMovedPermanently)
+		http.Redirect(w, r, FilesLocation(t, r), http.StatusMovedPermanently)
 		return
 	case 403:
 		http.Error(w, t.Msg, http.StatusForbidden)

@@ -2,6 +2,7 @@ package core
 
 import (
 	"log"
+	"net/http"
 	"net/url"
 	"path"
 	"regexp"
@@ -32,6 +33,15 @@ type FilesTarget struct {
 }
 
 var filesLoginRE = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$`)
+
+// FilesLocation : la cible d'un 301 de ResolveFiles avec la query de la requête (conservée telle que reçue, déjà encodée ; elle ne peut pas changer l'hôte ni le chemin :
+// la cible est construite par le launcher, la query vient après « ? »).
+func FilesLocation(t FilesTarget, r *http.Request) string {
+	if r.URL.RawQuery == "" {
+		return t.Location
+	}
+	return t.Location + "?" + r.URL.RawQuery
+}
 
 // FilesNames : (catégorie, projet) d'un projet de l'admin d'après son chemin.
 func FilesNames(proj string) (cat, name string) {
