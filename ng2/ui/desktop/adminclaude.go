@@ -19,7 +19,8 @@ const adminUsageNote = "consommation actuellement lue avec les identifiants du h
 type adminClaudeState struct {
 	mu      sync.Mutex
 	verifs  map[string][]time.Time               // vérifications de jeton par compte (plafond dédié)
-	openers map[string]string                    // projet → compte qui l'a ouvert
+	openers map[string]string                    // projet → compte qui a CRÉÉ la session ouverte (posé à la création de l'onglet, effacé à la fermeture)
+	next    map[string]string                    // projet → compte dont l'ouverture est demandée (consommé par adminTokenForOpen)
 	apply   func(e core.Engine, ctr, tok string) // pose ou retire le jeton d'une session ouverte (remplacé par les tests)
 }
 
@@ -39,7 +40,10 @@ func (a *App) noteOpener(c webCall, raw json.RawMessage) {
 		return
 	}
 	acc, err := adminAccount(c)
-	if err != nil {
+	if err != nil { // pas un compte admin (users.enabled=false : un utilisateur passe par l'App commune) : aucun ouvreur, jamais le jeton du dernier admin
+		a.adminClaude.mu.Lock()
+		delete(a.adminClaude.next, arg.Path)
+		a.adminClaude.mu.Unlock()
 		return
 	}
 	a.mu.Lock()
@@ -49,17 +53,34 @@ func (a *App) noteOpener(c webCall, raw json.RawMessage) {
 		return
 	}
 	a.adminClaude.mu.Lock()
-	if a.adminClaude.openers == nil {
-		a.adminClaude.openers = map[string]string{}
+	if a.adminClaude.next == nil {
+		a.adminClaude.next = map[string]string{}
 	}
-	a.adminClaude.openers[arg.Path] = acc // posé à la création de l'onglet (ou à sa recréation) seulement
+	a.adminClaude.next[arg.Path] = acc // devient l'ouvreur quand l'onglet est réellement créé (adminTokenForOpen), jamais à un simple rattachement
 	a.adminClaude.mu.Unlock()
 }
 
-// adminTokenForOpen : le jeton collé du compte qui ouvre ce projet ("" : aucun — les identifiants du hub servent alors).
+// forgetOpener : plus d'ouvreur connu pour ce projet (session fermée, ou ouverte par un compte qui n'est pas admin).
+func (a *App) forgetOpener(path string) {
+	a.adminClaude.mu.Lock()
+	delete(a.adminClaude.openers, path)
+	a.adminClaude.mu.Unlock()
+}
+
+// adminTokenForOpen : à la CRÉATION de l'ouverture d'un projet — le compte demandeur devient l'ouvreur de la session, et son jeton collé est rendu ("" : aucun, les
+// identifiants du hub servent alors ; aucun demandeur admin : jamais le jeton d'un autre).
 func (a *App) adminTokenForOpen(path string) string {
 	a.adminClaude.mu.Lock()
-	acc := a.adminClaude.openers[path]
+	acc := a.adminClaude.next[path]
+	delete(a.adminClaude.next, path)
+	if a.adminClaude.openers == nil {
+		a.adminClaude.openers = map[string]string{}
+	}
+	if acc == "" {
+		delete(a.adminClaude.openers, path)
+	} else {
+		a.adminClaude.openers[path] = acc
+	}
 	a.adminClaude.mu.Unlock()
 	if acc == "" {
 		return ""

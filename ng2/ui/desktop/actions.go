@@ -46,6 +46,7 @@ func (a *App) removeTab(path string, t *projTerm) {
 		return
 	}
 	delete(a.terms, path)
+	a.forgetOpener(path) // la session est fermée : son ouvreur n'est plus connu (le prochain à ouvrir l'est)
 	a.openTabs.Delete(path)
 	for i, p := range a.order {
 		if p == path {

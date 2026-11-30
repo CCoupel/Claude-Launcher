@@ -155,7 +155,10 @@ func TestOuvreurDeLaSessionNeChangePasAuRattachement286(t *testing.T) {
 	if _, res, _ := adminCall286(t, s, "ccoupel", px172Ext, "claudeTokenSet", map[string]any{"token": claudeCanary286}); res["ok"] != true {
 		t.Fatalf("collage de A : %v", res)
 	}
-	a.noteOpener(who("ccoupel"), json.RawMessage(`{"path":"`+path+`"}`)) // A ouvre : onglet absent → A est l'ouvreur
+	a.noteOpener(who("ccoupel"), json.RawMessage(`{"path":"`+path+`"}`)) // A ouvre : onglet absent → A est le demandeur…
+	if got := a.adminTokenForOpen(path); got != claudeCanary286 {        // … et l'ouvreur dès que l'onglet est créé (prepare)
+		t.Fatalf("A n'est pas l'ouvreur : %q", got)
+	}
 	a.mu.Lock()
 	a.terms = map[string]*projTerm{path: {a: a, path: path, state: "ready", ctr: "obj-shared"}}
 	a.mu.Unlock()
@@ -165,8 +168,11 @@ func TestOuvreurDeLaSessionNeChangePasAuRattachement286(t *testing.T) {
 		a.mu.Unlock()
 	}()
 	a.noteOpener(who("boss"), json.RawMessage(`{"path":"`+path+`"}`)) // B se rattache : onglet vivant → l'ouvreur reste A
-	if got := a.adminTokenForOpen(path); got != claudeCanary286 {
-		t.Fatalf("l'ouvreur a changé au rattachement : jeton %q", got)
+	a.adminClaude.mu.Lock()
+	op := a.adminClaude.openers[path]
+	a.adminClaude.mu.Unlock()
+	if op != "github-3333" {
+		t.Fatalf("l'ouvreur a changé au rattachement : %q", op)
 	}
 	// B colle un jeton : la session de A est inchangée
 	a.propagateAdminClaude("github-4444", core.AdminClaudeStore("github-4444"))
@@ -192,5 +198,42 @@ func TestOuvreurDeLaSessionNeChangePasAuRattachement286(t *testing.T) {
 	defer mu.Unlock()
 	if len(applied) != 1 || applied[0] != "obj-shared=" {
 		t.Errorf("retrait de la session de A : %v", applied)
+	}
+}
+
+// Audit sécurité D6, m1 : à la fermeture l'ouvreur est effacé ; un non-admin (users.enabled=false : l'App commune) ne reçoit JAMAIS le jeton du dernier admin.
+func TestOuvreurEffaceALaFermetureEtPourUnNonAdmin286(t *testing.T) {
+	var code, hits atomic.Int32
+	var seen atomic.Value
+	code.Store(200)
+	usageServer286(t, &code, &hits, &seen)
+	s := adminStart286(t)
+	if _, res, _ := adminCall286(t, s, "ccoupel", px172Ext, "claudeTokenSet", map[string]any{"token": claudeCanary286}); res["ok"] != true {
+		t.Fatalf("collage : %v", res)
+	}
+	var r recorder
+	a := newApp(t, r.emit)
+	admin := webCall{User: &core.Identity{Login: "ccoupel", Role: core.RoleAdmin}}
+	user := webCall{User: &core.Identity{Login: "alice", Role: core.RoleUser}}
+	const path = "/p/x"
+	a.noteOpener(admin, json.RawMessage(`{"path":"`+path+`"}`))
+	if a.adminTokenForOpen(path) != claudeCanary286 {
+		t.Fatal("l'admin n'a pas son jeton")
+	}
+	ft := &projTerm{a: a, path: path, state: "ready"}
+	a.mu.Lock()
+	a.terms = map[string]*projTerm{path: ft}
+	a.mu.Unlock()
+	a.removeTab(path, ft) // fermeture : l'ouvreur est oublié
+	a.adminClaude.mu.Lock()
+	_, known := a.adminClaude.openers[path]
+	a.adminClaude.mu.Unlock()
+	if known {
+		t.Error("ouvreur gardé après la fermeture")
+	}
+	a.noteOpener(admin, json.RawMessage(`{"path":"`+path+`"}`)) // demande de l'admin, puis un non-admin ouvre le même projet avant la création
+	a.noteOpener(user, json.RawMessage(`{"path":"`+path+`"}`))
+	if got := a.adminTokenForOpen(path); got != "" {
+		t.Errorf("un non-admin reçoit le jeton de l'admin : %q", got)
 	}
 }

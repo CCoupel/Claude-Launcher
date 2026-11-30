@@ -17,7 +17,7 @@ func TestAideConsommationDeLUtilisateur286(t *testing.T) {
 	for _, s := range m.Settings {
 		if s.Key == "USAGE_REFRESH_SEC" {
 			found = true
-			if !strings.Contains(s.Help, "jeton claude") || !strings.Contains(s.Help, "60") {
+			if !strings.Contains(s.Help, "jeton claude") || !strings.Contains(s.Help, "120") {
 				t.Errorf("aide = %q", s.Help)
 			}
 		}

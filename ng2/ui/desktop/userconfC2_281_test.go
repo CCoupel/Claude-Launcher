@@ -65,7 +65,7 @@ func TestConfUtilisateurRefusEtModele281(t *testing.T) {
 	u := ut4Start(t)
 	for _, ch := range []any{
 		changes281("GITHUB_DIR", "/etc"), changes281("GITHUB_TOKEN", "ghp_x"), changes281("COLOR_PALETTE", []any{"1"}),
-		changes281("USAGE_REFRESH_SEC", 59), changes281("EXTRA_ENVS", []any{"GH_TOKEN=x"}), changes281("EXTRA_ENVS", []any{"CL_X=1"}),
+		changes281("USAGE_REFRESH_SEC", 119), changes281("EXTRA_ENVS", []any{"GH_TOKEN=x"}), changes281("EXTRA_ENVS", []any{"CL_X=1"}),
 	} {
 		r := u.do(t, "alice", "configApply", map[string]any{"kind": "config.conf", "changes": ch})
 		if r["invalid"] != true || r["saved"] == true {
