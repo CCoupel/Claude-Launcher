@@ -202,6 +202,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		return CtrOpen{}, err
 	}
 	image := env.Image
+	browserNotes := e.InstallUserBrowserHook(obj)         // où lire les fichiers du projet : le hint est affiché à claude (#284)
 	t.SessionEnv = MergeSessionEnv(t.SessionEnv, env.Env) // variables du projet (#285) : le projet l'emporte sur EXTRA_ENVS ; déjà validées (CheckUserEnvAllowed)
 	if t.ClaudeToken != "" {                              // le jeton du coffre de l'utilisateur ; aucune autre source ne peut poser ce nom (réservé, UserEnvNameReserved)
 		t.SessionEnv = append(append([]string(nil), t.SessionEnv...), "CLAUDE_CODE_OAUTH_TOKEN="+t.ClaudeToken)
@@ -260,6 +261,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		t.Done()
 	}
 	notes = append(notes, hookNotes...)
+	notes = append(notes, browserNotes...)
 	res := CtrOpen{E: e, Name: obj, Notices: notes}
 	if o := e.Owner(obj); o.Alive() && o.Id != LauncherID() && t.Owner != nil {
 		switch t.Owner(o) {
