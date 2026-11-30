@@ -108,3 +108,30 @@ func TestEnvYamlCommunUtilisateur281(t *testing.T) {
 		t.Errorf("env.yaml d'alice visible par bob : %v", r)
 	}
 }
+
+// Inventaire (§7 bis) : aucun chemin propre à l'utilisateur ne lit la configuration GLOBALE de l'admin (a.conf(), config.conf, cache de consommation du hub,
+// jeton GITHUB_TOKEN de config.conf). Garde de code : les fichiers user*.go et spaces.go n'en contiennent pas l'appel.
+func TestInventaireAucuneLectureDeLaConfAdmin281(t *testing.T) {
+	forbidden := []string{"a.conf()", "a.confNow()", "LoadConfig(", "core.ConfigPath(", "core.FreshConfig", "core.ReadUsage(", "core.FetchUsage(", "a.usage", "core.ReadMilestones(", "core.LauncherEnvPath("}
+	files, _ := filepath.Glob("user*.go")
+	files = append(files, "spaces.go", "gh*.go")
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		for n, l := range strings.Split(string(b), "\n") {
+			if i := strings.Index(l, "//"); i >= 0 && !strings.Contains(l[:i], `"`) {
+				l = l[:i]
+			}
+			for _, bad := range forbidden {
+				if strings.Contains(l, bad) {
+					t.Errorf("%s:%d : lecture de la configuration de l'admin (%s) sur un chemin d'utilisateur", f, n+1, bad)
+				}
+			}
+		}
+	}
+}
