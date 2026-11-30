@@ -145,6 +145,7 @@
 | ng2/ui/desktop/userclaude286c_test.go | integration | web | Jeton claude de l'utilisateur : stdin seulement (canari), claudeAuth project/user, refus sans ecriture, etat sans valeur, isolement, coffre 0600 ; plus de releve de consommation par backend ; CL_BROWSER_HINT/PATH_MAP dans la session utilisateur (#284, #286) | feature | critical |
 | ng2/core/claudetoken286c_test.go | integration | core/userspace | Jeton claude utilisateur : verification 200/401/403/429/5xx/injoignable (rien ecrit), en-tete seul, pas de redirection, coffre 0600 sans lien, jamais reaffiche, suppression, isolement, FetchUserUsage et recul 429 (#286) | feature | critical |
 | ng2/ui/desktop/userusage286c_test.go | integration | web | Consommation par utilisateur : sans projet, cache, un seul lecteur, recul 429 borne 5-30 min, lecture d'un ancien jeton ignoree, absent/supprime, bandeaux 401 et 11 mois, canari, plafond des depots (#286) | feature | critical |
+| ng2/ui/desktop/userlot4cov284_test.go | integration | web | LOT-4 : 301 avec query sans redirection ouverte (bout en bout), jeton claude pose/retire dans les sessions ouvertes par claudeTokenSet/Delete, plafonds de verification par defaut 6/min utilisateur et 30/min global (#284, #286) | feature | |
 | ng2/core/userpool285_iso_test.go | integration | core/userspace | Pool de l'utilisateur : isolement entre utilisateurs, nom unique et quota sur toutes les machines, question injoignable (o/y seuls), trace sans machine (#285) | feature | critical |
 | ng2/core/envvars285_spec_test.go | integration | core/userspace | env: du projet : priorite sur EXTRA_ENVS, reserves/$/multi-ligne/plafonds refuses, valeur par stdin seulement, export admin quote (#285) | feature | critical |
 | ng2/ui/desktop/userpool285_iso_test.go | integration | web | Pools de l'utilisateur via configApply hors R1, isolation entre utilisateurs, admin inchange, bornage uniforme, espace Administration refuse a un user (#285) | feature | |
@@ -153,3 +154,23 @@
 | tests/procedures/ui-desktop/espace-utilisateur-255/ | procedure | ui-desktop | Espace par utilisateur : identifiant GitHub, users/<uid>/, isolement, admin inchange (#255) | feature | |
 | tests/procedures/ui-desktop/backends-utilisateur-257/ | procedure | ui-desktop | Backends utilisateur : coffre par espace (S16), pas de repli ServiceAccount (S15) (#257) | feature | critical |
 | tests/procedures/ui-desktop/projets-utilisateur-275/ | procedure | ui-desktop | Projets d'utilisateur : options par projet, limites, reseaux prives, manifeste/argv, recreation, sondage (#275) | feature | critical |
+
+## LOT-4 — exigence → test (#284, #286)
+
+(Liste, hors tableau : le tableau ci-dessus est lu par les outils.) Tous les tests tournent sans balise.
+
+- `/files` : 403 d'un autre espace, sans fuite d'existence → `TestFiles284cOtherSpaceForbiddenWithoutLeak` (ui/desktop/userfiles284c_test.go).
+- `/files` : `_admin` partagé, espace de la session jamais 403 → `TestFiles284cOwnSpaceAndAdmin` (id.).
+- `/files` : pas de liste, segments `__`, traversée → `TestFiles284cNoListingReservedTraversal` (id.).
+- `/files` : repli de casse (un seul projet) et ambiguïté → 404 → `TestFiles284cCaseFallbackAndAmbiguity` (id.) ; unitaires du résolveur : `core/browserfiles_new284_test.go`, `core/files174_*`.
+- `/files` : anciennes formes → 301 vers l'espace de la session, jamais de redirection ouverte → `TestFiles284cOldFormsRedirectOrNotFound` (id.).
+- `/files` : 301 avec query (`a=%2F%2Fevil`), cible construite par le launcher → `TestFiles284cRedirectKeepsQueryNoOpenRedirect` (ui/desktop/userlot4cov284_test.go) ; unitaire : `TestFilesRedirectionGardeLaQuery284` (core/claudelot4review_dev_test.go).
+- Variables du navigateur dans la session utilisateur, recalculées à chaque session → `ui/desktop/userhint284_dev_test.go`, `core/userhint284_dev_test.go`.
+- Jeton claude : vérifié (200 écrit ; 429/5xx/injoignable « non vérifié », rien d'écrit ; formes avant réseau ; pas de redirection ; Lstat jeton/meta.json/dossier ; 0644 ignoré ; suppression ; isolement) → `core/claudetoken286c_test.go`.
+- Jeton claude : 401/403 du point de consommation → enregistré, « consommation non lisible » → `TestClaudeTokenSetup401Enregistre286` (core/claudelot4review_dev_test.go), `TestJetonClaudeVerifieEtEcrit286` (ui/desktop/userusage286_dev_test.go).
+- Jeton claude : stdin seulement, canari hors argv/manifeste/disque/état → `TestClaude286cTokenOnlyInStdin`, `TestClaude286cTokenInEveryProjectSession` (ui/desktop/userclaude286c_test.go), `TestUserUsage286cBannersAndCanary` (userusage286c_test.go).
+- Jeton claude : retrait / mise à jour dans les sessions OUVERTES (`set-environment -r`) → `TestJetonClaudeDansLesSessionsOuvertes286` (core), `TestClaudeToken286cReachesOpenSessions` (méthodes web, ui/desktop/userlot4cov284_test.go).
+- Plafonds de vérification 6/min par utilisateur et 30/min global, 429 nommé sans appel externe → `TestVerificationDeJetonPlafondDedie284` (ui/desktop/userverify284_dev_test.go), `TestVerify284cDefaultCaps` (valeurs par défaut), `TestClaudeToken286cDepositRateLimit` (plafond des dépôts).
+- Consommation par utilisateur : sans projet / cache / lecteur unique / recul 429 borné / ancien jeton ignoré / bandeaux 401 et 11 mois → `ui/desktop/userusage286c_test.go`, `FetchUserUsage` et recul dans `core/claudetoken286c_test.go`.
+- NR : plus aucun relevé de consommation par backend → `TestClaude286cNoPerBackendUsageScript` (ui/desktop/userclaude286c_test.go).
+
