@@ -416,6 +416,7 @@ type BackendConf struct {
 	// backend DÉCLARÉ PAR UN UTILISATEUR (Space.LoadBackends) : son coffre est vault (users/<uid>/vault), jamais le coffre commun de
 	// l'admin (S16) ; jamais de repli sur le ServiceAccount du launcher ni sur ~/.kube/config (S15)
 	user  bool
+	gate  *UserGate // backend d'utilisateur : plafond d'exec de l'utilisateur (appels de pool, #285) ; nil hors espace d'utilisateur
 	vault string
 	uid   string // espace de l'utilisateur propriétaire (« github-<id> ») : étiquette cl.user, condensé des noms d'objets
 }

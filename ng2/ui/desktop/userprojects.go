@@ -73,9 +73,10 @@ func (u *userSpace) engines() (map[string]core.Engine, []core.BackendConf, error
 		return nil, nil, err
 	}
 	m := map[string]core.Engine{}
-	for _, b := range bs {
-		if e, ok := core.EngineOf(b); ok {
-			m[b.Name] = e
+	for i := range bs {
+		bs[i] = bs[i].WithGate(u.gateOf()) // appels de pool sous le plafond d'exec de l'utilisateur (#285)
+		if e, ok := core.EngineOf(bs[i]); ok {
+			m[bs[i].Name] = e
 		}
 	}
 	return m, bs, nil

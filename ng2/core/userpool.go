@@ -3,22 +3,31 @@ package core
 import (
 	"errors"
 	"fmt"
+	"gopkg.in/yaml.v3"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Pools de machines de l'UTILISATEUR (#285, LOT-3.3 cycle 3 ; contracts/user-backends.md §3 « Pools », §5 « règles de la v6 ») : même modèle que l'admin
 // (core/pool.go : checkPools, usePool, Mates) pour les backends docker et podman seulement, avec le bornage de CHAQUE adresse obtenue.
 
+// Rebinding DNS (audit m2) : le nom d'une machine est résolu et borné à l'enregistrement ET avant chaque appel (userHostGate, cache D1) — comportement identique à celui d'un
+// « host » d'un backend ordinaire. Entre la résolution et la connexion docker, une fenêtre de rebinding subsiste, comme pour tout « host » (risque connu, documenté) ; elle est
+// bornée par le cache court de résolution et par la liste blanche de schémas (tcp:// seulement).
+//
 // userMachineRE : nom d'une machine d'un pool (nom d'hôte DNS ou adresse IPv4) — jamais de port, de schéma, de chemin ni de crochets.
 var userMachineRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
 
 // userPoolsOK : la rubrique « pools: » du fichier est dans la liste blanche — { <nom DNS-1123>: { hosts: [machine…], drain: [machine…] } }, clés hosts et drain
 // seulement, machines au format sûr ; chaque « pool » cité par un backend existe. Échec fermé.
 func userPoolsOK(f map[string]any) bool {
+	if ps, _ := f["pools"].(map[string]any); len(ps) > UserMaxPools() {
+		return false
+	}
 	raw, has := f["pools"]
 	if !has || raw == nil {
 		return userPoolRefsOK(f, nil)
@@ -43,7 +52,7 @@ func userPoolsOK(f map[string]any) bool {
 		}
 		hosts, okH := strList(p["hosts"])
 		drain, okD := strList(p["drain"])
-		if !okH || !okD || len(hosts) == 0 {
+		if !okH || !okD || len(hosts) == 0 || len(hosts) > UserMaxPoolHosts() {
 			return false
 		}
 		seen := map[string]bool{}
@@ -108,6 +117,9 @@ func userPoolProblems(content []byte, f struct {
 	_ = content
 	if err := checkPools(f.Pools); err != nil {
 		bad("pools", strings.TrimPrefix(err.Error(), "backends.yaml : "))
+	}
+	for _, m := range userPoolLimitProblems(f.Pools) { // plafonds : refus nommé à l'enregistrement
+		bad("pools", m)
 	}
 	for name := range f.Pools {
 		if !dnsLabelRE.MatchString(name) {
@@ -185,7 +197,13 @@ func (e Engine) DiscoverUserProjectsPool() (ps []UserProject, down map[string]er
 		wg.Add(1)
 		go func(h string) {
 			defer wg.Done()
-			l, derr := Engine{e.B.At(h)}.discoverDocker()
+			rel, serr := e.B.poolSlot() // un appel par machine, sous les plafonds de l'utilisateur
+			var l []UserProject
+			derr := serr
+			if serr == nil {
+				l, derr = Engine{e.B.At(h)}.discoverDocker()
+				rel()
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if derr != nil {
@@ -214,13 +232,38 @@ func (e Engine) ForProject(p UserProject) Engine {
 	return Engine{e.B.At(p.Server)}
 }
 
-var userPlaceLocks sync.Map // un verrou par projet (processus du launcher de l'utilisateur)
+// userPlaceLocks : un verrou par projet (processus du launcher), AVEC compteur — l'entrée est retirée quand plus personne ne l'attend ni ne la tient (la table ne grossit pas).
+var userPlaceLocks = struct {
+	sync.Mutex
+	m map[string]*placeLock
+}{m: map[string]*placeLock{}}
+
+type placeLock struct {
+	mu   sync.Mutex
+	refs int
+}
 
 func lockUserPlace(key string) func() {
-	m, _ := userPlaceLocks.LoadOrStore(key, &sync.Mutex{})
-	mu := m.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
+	userPlaceLocks.Lock()
+	l := userPlaceLocks.m[key]
+	if l == nil {
+		l = &placeLock{}
+		userPlaceLocks.m[key] = l
+	}
+	l.refs++
+	userPlaceLocks.Unlock()
+	l.mu.Lock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			l.mu.Unlock()
+			userPlaceLocks.Lock()
+			if l.refs--; l.refs == 0 {
+				delete(userPlaceLocks.m, key)
+			}
+			userPlaceLocks.Unlock()
+		})
+	}
 }
 
 // userLoad : conteneurs de l'utilisateur en marche par machine (adresse du serveur de e), tous backends du même pool confondus (Mates, déjà dotés de l'identité de
@@ -408,4 +451,111 @@ func (e Engine) poolCreatePrecheck(cat, name string) error {
 		}
 	}
 	return nil
+}
+
+// ── plafonds (audit sécurité cycle 3, M1) ────────────────────────────────────────────────────────────────────────────────────
+
+// Variables posées par le chart (users.maxPools, users.maxPoolHosts) : 5 pools par utilisateur et 10 machines par pool par défaut, réglables par l'administrateur (la plateforme
+// seule : une clé par utilisateur viendra avec le profil, #246). Vérifiés à l'enregistrement ET à l'usage.
+const (
+	UsersMaxPoolsVar     = "CL_USERS_MAX_POOLS"
+	UsersMaxPoolHostsVar = "CL_USERS_MAX_POOL_HOSTS"
+)
+
+// UserMaxPools : pools déclarables par un utilisateur (défaut 5, 1 à 50).
+func UserMaxPools() int { return envInt(UsersMaxPoolsVar, 5, 1, 50) }
+
+// UserMaxPoolHosts : machines par pool d'un utilisateur (défaut 10, 1 à 100).
+func UserMaxPoolHosts() int { return envInt(UsersMaxPoolHostsVar, 10, 1, 100) }
+
+// userPoolLimitProblems : un message nommé par plafond dépassé (nombre de pools, machines d'un pool).
+func userPoolLimitProblems(pools map[string]PoolConf) []string {
+	var out []string
+	if n, max := len(pools), UserMaxPools(); n > max {
+		out = append(out, fmt.Sprintf("trop de pools : %d déclarés, la limite est de %d par utilisateur", n, max))
+	}
+	names := make([]string, 0, len(pools))
+	for n := range pools {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if h, max := len(pools[n].Hosts), UserMaxPoolHosts(); h > max {
+			out = append(out, fmt.Sprintf("pool « %s » : %d machines, la limite est de %d par pool", shortName(n), h, max))
+		}
+	}
+	return out
+}
+
+// userPoolLimitsErr : plafonds d'un backends.yaml LU (usage) — un fichier écrit hors de l'éditeur n'est jamais appliqué au-delà.
+func userPoolLimitsErr(content []byte) error {
+	var f struct {
+		Pools map[string]PoolConf `yaml:"pools"`
+	}
+	if yaml.Unmarshal(content, &f) != nil {
+		return nil // forme : déjà refusée ailleurs
+	}
+	if msgs := userPoolLimitProblems(f.Pools); len(msgs) > 0 {
+		return errors.New("backends.yaml : " + msgs[0])
+	}
+	return nil
+}
+
+// ── concurrence bornée des appels de pool (audit sécurité cycle 3, M1) ───────────────────────────────────────────────────────
+
+const (
+	poolProcPerUser = 6  // processus docker de pool en vol, par utilisateur
+	poolProcGlobal  = 48 // … pour toute la plateforme
+)
+
+var (
+	poolGlobalSem = make(chan struct{}, poolProcGlobal)
+	poolUserSems  sync.Map // uid → chan struct{} (poolProcPerUser)
+)
+
+func poolUserSem(uid string) chan struct{} {
+	c, _ := poolUserSems.LoadOrStore(uid, make(chan struct{}, poolProcPerUser))
+	return c.(chan struct{})
+}
+
+// WithGate : le plafond d'exec de l'utilisateur (UserGate, 40) qui borne aussi les appels de ses pools.
+func (b BackendConf) WithGate(g *UserGate) BackendConf {
+	b.gate = g
+	for i := range b.Mates {
+		b.Mates[i].gate = g
+	}
+	return b
+}
+
+// poolSlot : une place pour UN appel vers une machine — plafond d'exec de l'utilisateur (si connu), puis sémaphore par utilisateur, puis sémaphore global. L'attente est
+// bornée par le délai du sondage : refus nommé plutôt qu'une file qui grossit. Rend de quoi libérer.
+func (b BackendConf) poolSlot() (func(), error) {
+	var rel func()
+	if b.gate != nil && b.uid != "" {
+		r, err := b.gate.AcquireExec(b.uid)
+		if err != nil {
+			return nil, err
+		}
+		rel = r
+	}
+	release := func() {
+		if rel != nil {
+			rel()
+		}
+	}
+	us := poolUserSem(b.uid)
+	select {
+	case us <- struct{}{}:
+	case <-time.After(userReadTimeout):
+		release()
+		return nil, errors.New("trop d'appels simultanés vers tes machines : réessaie dans un instant")
+	}
+	select {
+	case poolGlobalSem <- struct{}{}:
+	case <-time.After(userReadTimeout):
+		<-us
+		release()
+		return nil, errors.New("plateforme chargée : réessaie dans un instant")
+	}
+	return func() { <-poolGlobalSem; <-us; release() }, nil
 }

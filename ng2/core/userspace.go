@@ -128,6 +128,11 @@ func (s Space) LoadBackends() ([]BackendConf, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
+	if err == nil {
+		if lerr := userPoolLimitsErr(b); lerr != nil { // plafonds de pools revérifiés à l'usage : le fichier entier est refusé
+			return nil, lerr
+		}
+	}
 	bs, err := loadBackendsData(b, err)
 	if err != nil {
 		return nil, err

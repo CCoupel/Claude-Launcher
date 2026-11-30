@@ -158,12 +158,31 @@ func (s Space) TestBackend(e BackendEntry) []TestStep {
 	case "docker", "podman":
 		if b.IsPool() { // un diagnostic PAR MACHINE (joignable, TLS, volume) ; un seul essai dans le plafond par minute (le test est appelé une fois)
 			b.Mates = nil
-			for _, h := range b.Hosts {
-				m := b.machine(h)
-				for _, st := range userEngineSteps(b.At(h)) {
-					st.Label = m + " : " + st.Label
-					steps = append(steps, st)
-				}
+			per := make([][]TestStep, len(b.Hosts))
+			sem := make(chan struct{}, 3) // au plus 3 machines testées à la fois ; chacune a SON délai (ses commandes bornées), pas un seul pour toutes
+			var wg sync.WaitGroup
+			for i, h := range b.Hosts {
+				wg.Add(1)
+				go func(i int, h string) {
+					defer wg.Done()
+					sem <- struct{}{}
+					defer func() { <-sem }()
+					m := b.machine(h)
+					rel, err := b.poolSlot()
+					if err != nil {
+						per[i] = []TestStep{userStep(m+" : appels", false, err.Error(), "réessayer dans un instant")}
+						return
+					}
+					defer rel()
+					for _, st := range userEngineSteps(b.At(h)) {
+						st.Label = m + " : " + st.Label
+						per[i] = append(per[i], st)
+					}
+				}(i, h)
+			}
+			wg.Wait()
+			for _, p := range per {
+				steps = append(steps, p...)
 			}
 			return append(steps, shared)
 		}
