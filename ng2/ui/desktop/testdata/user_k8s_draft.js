@@ -31,8 +31,8 @@ const ctx = {
   },
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser };', ctx);
-const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser, stUserEntry };', ctx);
+const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser, stUserEntry } = ctx.__t;
 ctx.stRender = () => {}; ctx.stRenderFoot = () => {}; ctx.stRenderPage = () => {}; ctx.stPoll = () => {};
 let ko = 0;
 const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message, process.env.DBG ? e.stack : ''); } };
@@ -76,6 +76,18 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
     assert.strictEqual(boxes, 1, 'la page Launcher de l\'utilisateur ne porte qu\'une boîte : ' + boxes);
     assert.ok(/GitHub/.test(x), 'boîte GitHub absente');
     assert.ok(!/Mise en page|Largeur du leader|Navigateur|Serveur web|config\.conf|GITHUB_TOKEN|TEAM_|ATTENTION|LAYOUT_|Teams et panes/.test(x), 'réglage de plateforme présent : ' + x.slice(0, 300));
+  });
+  // #281 : « config » (bouton, Ctrl+,) avec un projet pointé : le projet reste sélectionné (rubrique « Projet » au rail), comme l'admin
+  check('config : le projet pointé reste sélectionné', () => {
+    assert.strictEqual(JSON.stringify(stUserEntry('d/cat/p', undefined, 'backends')), JSON.stringify({ project: 'd/cat/p', page: undefined }));
+    assert.strictEqual(JSON.stringify(stUserEntry('d/cat/p', undefined, 'launcher')), JSON.stringify({ project: 'd/cat/p', page: undefined }));
+    assert.strictEqual(JSON.stringify(stUserEntry('d/cat/p', 'projet', 'backends')), JSON.stringify({ project: 'd/cat/p', page: 'projet' })); // clic droit : inchangé
+    assert.strictEqual(JSON.stringify(stUserEntry('d/cat/p', 'defauts', 'projet')), JSON.stringify({ project: 'd/cat/p', page: 'defauts' }));
+  });
+  check('config sans projet / rubrique interdite : Backends', () => {
+    assert.strictEqual(JSON.stringify(stUserEntry('', undefined, 'projet')), JSON.stringify({ project: '', page: 'backends' }));
+    assert.strictEqual(JSON.stringify(stUserEntry('new', undefined, 'backends')), JSON.stringify({ project: '', page: undefined }));
+    assert.strictEqual(JSON.stringify(stUserEntry('d/cat/p', 'pools', 'backends')), JSON.stringify({ project: 'd/cat/p', page: 'backends' }));
   });
   // 7. page Défauts de l'utilisateur : SES images proposées et SES défauts ; rien de propre à la plateforme (serveur de maquettes, chemins du navigateur)
   check('page Défauts de l\'utilisateur', () => {

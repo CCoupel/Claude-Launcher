@@ -47,8 +47,15 @@ const stUserSpace = () => typeof whoSpace !== 'undefined' && !!whoSpace && whoSp
 // rubriques de l'espace utilisateur : Backends, Défauts (SES images proposées et SES défauts backend/image) et le Projet sélectionné
 const stUserPageAllowed = (page, project) => page === 'backends' || page === 'defauts' || page === 'launcher' || (page === 'projet' && !!project && project !== 'new');
 
+// Entrée dans les réglages d'un utilisateur : comme l'admin, le projet pointé reste sélectionné (rubrique « Projet » au rail) quel que soit le
+// bouton / raccourci d'ouverture ; seule une rubrique interdite est ramenée à Backends. (#281 : « config » masquait l'onglet du projet en cours.)
+function stUserEntry(project, page, cur) {
+  const proj = project && project !== 'new' ? project : '';
+  const pg = page || cur;
+  return { project: proj, page: stUserPageAllowed(pg, proj) ? page : 'backends' };
+}
 async function openSettings(project, page, focus) {
-  if (stUserSpace()) { if (!stUserPageAllowed(page, project)) { project = ''; page = 'backends'; } else if (page !== 'projet') project = ''; }
+  if (stUserSpace()) ({ project, page } = stUserEntry(project, page, ST.page));
   ST.project = project || '';
   if (page) ST.page = page;
   ST.result = null; ST.test = null;
