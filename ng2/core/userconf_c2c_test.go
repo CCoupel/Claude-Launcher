@@ -41,3 +41,18 @@ func TestBornesRevérifiéesALUsage281(t *testing.T) {
 		t.Errorf("valeurs hors borne appliquées : %+v", c)
 	}
 }
+
+// Note nommée : « packages » n'est pas installé (conteneur sans root) — avertissement, pas une erreur (l'enregistrement reste possible).
+func TestNotePackagesNonInstalles281(t *testing.T) {
+	ps := ValidateUserEnv([]byte("packages: [jq]\nsetup:\n  - echo ok\n"))
+	found := false
+	for _, p := range ps {
+		found = found || (p.Severity == SevWarning && strings.Contains(p.Message, "packages : non installés"))
+	}
+	if !found || HasErrors(ps) {
+		t.Errorf("note attendue sans erreur : %+v", ps)
+	}
+	if ps := ValidateUserEnv([]byte("setup:\n  - echo ok\n")); len(ps) != 0 {
+		t.Errorf("env sans packages : %+v", ps)
+	}
+}

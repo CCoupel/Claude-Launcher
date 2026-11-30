@@ -452,6 +452,10 @@ func ValidateUserEnv(content []byte) []ConfigProblem {
 	for i := range ps {
 		ps[i].Message = ScrubMessage(strings.Replace(ps[i].Message, "réservée au env.yaml d'un projet (ici :", "non admise dans l'env.yaml commun de ton espace (admises :", 1))
 	}
+	if e, err := parseEnvFile(content, "env.yaml"); err == nil && (len(e.Packages) > 0 || len(e.PackagesByManager) > 0) {
+		ps = append(ps, ConfigProblem{Line: keyLine(content, "packages"), Severity: SevWarning,
+			Message: "packages : non installés dans ton conteneur (il n'a pas de root) — utilise « setup » (installation dans ton $HOME) ou une image qui les contient"})
+	}
 	return ps
 }
 
