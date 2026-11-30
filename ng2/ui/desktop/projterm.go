@@ -315,6 +315,9 @@ func (t *projTerm) prepare() error {
 	if err != nil {
 		return err
 	}
+	for _, n := range op.Notices { // l'ouverture se poursuit : l'avertissement est dit dans le terminal d'ouverture
+		fmt.Fprintf(t, "\033[33m⚠ %s\033[0m\r\n", n)
+	}
 	if op.Canceled {
 		t.setState("closed", "ouverture annulée")
 		t.hs().removeTab(t.path, t)

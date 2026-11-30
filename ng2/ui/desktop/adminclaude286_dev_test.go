@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"claude-launcher-ng2/core"
 )
@@ -129,5 +131,66 @@ func TestJetonClaudeDuCompteQuiOuvre286(t *testing.T) {
 	}
 	if a.adminTokenForOpen("/p/inconnu") != "" {
 		t.Error("jeton pour un projet sans ouvreur connu")
+	}
+}
+
+// Deux comptes : A ouvre, B se rattache. L'ouvreur reste A ; la suppression du jeton de A retire la variable de la session, le collage de B ne touche pas la session de A.
+func TestOuvreurDeLaSessionNeChangePasAuRattachement286(t *testing.T) {
+	var code, hits atomic.Int32
+	var seen atomic.Value
+	code.Store(200)
+	usageServer286(t, &code, &hits, &seen)
+	s := adminStart286(t)
+	var r recorder
+	a := newApp(t, r.emit)
+	var mu sync.Mutex
+	var applied []string
+	a.adminClaude.apply = func(e core.Engine, ctr, tok string) {
+		mu.Lock()
+		applied = append(applied, ctr+"="+tok)
+		mu.Unlock()
+	}
+	who := func(user string) webCall { return webCall{User: &core.Identity{Login: user, Role: core.RoleAdmin}} }
+	const path = "/p/shared"
+	if _, res, _ := adminCall286(t, s, "ccoupel", px172Ext, "claudeTokenSet", map[string]any{"token": claudeCanary286}); res["ok"] != true {
+		t.Fatalf("collage de A : %v", res)
+	}
+	a.noteOpener(who("ccoupel"), json.RawMessage(`{"path":"`+path+`"}`)) // A ouvre : onglet absent → A est l'ouvreur
+	a.mu.Lock()
+	a.terms = map[string]*projTerm{path: {a: a, path: path, state: "ready", ctr: "obj-shared"}}
+	a.mu.Unlock()
+	defer func() { // le faux onglet n'est pas un vrai terminal : retiré avant l'arrêt de l'App
+		a.mu.Lock()
+		a.terms = nil
+		a.mu.Unlock()
+	}()
+	a.noteOpener(who("boss"), json.RawMessage(`{"path":"`+path+`"}`)) // B se rattache : onglet vivant → l'ouvreur reste A
+	if got := a.adminTokenForOpen(path); got != claudeCanary286 {
+		t.Fatalf("l'ouvreur a changé au rattachement : jeton %q", got)
+	}
+	// B colle un jeton : la session de A est inchangée
+	a.propagateAdminClaude("github-4444", core.AdminClaudeStore("github-4444"))
+	time.Sleep(200 * time.Millisecond)
+	mu.Lock()
+	if len(applied) != 0 {
+		t.Errorf("la session de A touchée par le jeton de B : %v", applied)
+	}
+	mu.Unlock()
+	// A supprime son jeton : la variable est retirée de la session (jeton vide)
+	if res, err := a.adminClaudeCall(who("ccoupel"), "claudeTokenDelete", nil); err != nil || res.(map[string]any)["ok"] != true {
+		t.Fatalf("suppression : %v %v", res, err)
+	}
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		mu.Lock()
+		n := len(applied)
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(applied) != 1 || applied[0] != "obj-shared=" {
+		t.Errorf("retrait de la session de A : %v", applied)
 	}
 }

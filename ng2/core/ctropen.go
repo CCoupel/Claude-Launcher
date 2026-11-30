@@ -100,6 +100,7 @@ func OpenCtr(proj string, t CtrOpenIO) (CtrOpen, error) {
 		KillHiddenPanes(func(args ...string) (string, error) { return e.Output(name, TmuxIn(args...)...) }, HomeCtr)
 		_ = e.Exec(name, false, nil, io.Discard, TmuxIn("kill-session", "-t", "="+CtrSession)...)
 	}
+	var notices []string
 	if !e.HasSession(name) {
 		if err := e.OnStartTo(name, proj, env, out); err != nil {
 			return CtrOpen{}, err
@@ -117,20 +118,24 @@ func OpenCtr(proj string, t CtrOpenIO) (CtrOpen, error) {
 			return CtrOpen{}, err
 		}
 		if t.ClaudeToken != "" { // jeton collé du compte (#286) : posé par stdin dans la session AVANT que claude démarre — le pane est relancé pour en hériter
-			if e.userSetSessionEnv(name, io.Discard, []string{"CLAUDE_CODE_OAUTH_TOKEN=" + t.ClaudeToken}) == nil {
-				_ = e.Exec(name, false, nil, io.Discard, TmuxIn("respawn-pane", "-k", "-t", "="+CtrSession+":")...)
+			if serr := e.userSetSessionEnv(name, io.Discard, []string{"CLAUDE_CODE_OAUTH_TOKEN=" + t.ClaudeToken}); serr != nil {
+				notices = append(notices, "injection du jeton claude impossible : "+ScrubMessage(serr.Error())+" — claude utilisera les identifiants du hub")
+			} else if rerr := e.Exec(name, false, nil, io.Discard, TmuxIn("respawn-pane", "-k", "-t", "="+CtrSession+":")...); rerr != nil {
+				notices = append(notices, "injection du jeton claude impossible : session non relancée — claude utilisera les identifiants du hub")
 			}
 		}
 		if len(start) > 0 {
 			_ = e.Exec(name, false, nil, out, TmuxIn("send-keys", "-t", "="+CtrSession+":", string(start), "Enter")...)
 		}
+	} else if serr := e.SetSessionClaudeToken(name, t.ClaudeToken); serr != nil { // session existante du MÊME compte : le jeton courant (nouveaux panes), ou retiré s'il n'y en a plus
+		notices = append(notices, "injection du jeton claude impossible : "+ScrubMessage(serr.Error()))
 	}
 	if t.Done != nil {
 		t.Done()
 	}
 	e.SetCtrBrowserPathsFor(name, proj)
 	// propriétaire (#48) : un seul launcher pilote la session
-	res := CtrOpen{E: e, Name: name}
+	res := CtrOpen{E: e, Name: name, Notices: notices}
 	if o := e.Owner(name); o.Alive() && o.Id != LauncherID() {
 		ask := t.Owner
 		if ask == nil {

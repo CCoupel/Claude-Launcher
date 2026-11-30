@@ -18,8 +18,9 @@ const adminUsageNote = "consommation actuellement lue avec les identifiants du h
 
 type adminClaudeState struct {
 	mu      sync.Mutex
-	verifs  map[string][]time.Time // vérifications de jeton par compte (plafond dédié)
-	openers map[string]string      // projet → compte qui l'a ouvert
+	verifs  map[string][]time.Time               // vérifications de jeton par compte (plafond dédié)
+	openers map[string]string                    // projet → compte qui l'a ouvert
+	apply   func(e core.Engine, ctr, tok string) // pose ou retire le jeton d'une session ouverte (remplacé par les tests)
 }
 
 func adminAccount(c webCall) (string, error) {
@@ -41,11 +42,17 @@ func (a *App) noteOpener(c webCall, raw json.RawMessage) {
 	if err != nil {
 		return
 	}
+	a.mu.Lock()
+	cur := a.terms[arg.Path]
+	a.mu.Unlock()
+	if cur != nil && !cur.isReadOnly() && cur.info().State != "error" { // onglet vivant : un rattachement n'en change pas l'ouvreur (a.open le garde tel quel)
+		return
+	}
 	a.adminClaude.mu.Lock()
 	if a.adminClaude.openers == nil {
 		a.adminClaude.openers = map[string]string{}
 	}
-	a.adminClaude.openers[arg.Path] = acc
+	a.adminClaude.openers[arg.Path] = acc // posé à la création de l'onglet (ou à sa recréation) seulement
 	a.adminClaude.mu.Unlock()
 }
 
@@ -168,9 +175,13 @@ func (a *App) propagateAdminClaude(acc string, st core.ClaudeStore) {
 	if len(ts) == 0 {
 		return
 	}
+	apply := a.adminClaude.apply
+	if apply == nil {
+		apply = func(e core.Engine, ctr, tok string) { _ = e.SetSessionClaudeToken(ctr, tok) }
+	}
 	go func() {
 		for _, t := range ts {
-			_ = t.e.SetSessionClaudeToken(t.ctr, tok)
+			apply(t.e, t.ctr, tok)
 		}
 	}()
 }
