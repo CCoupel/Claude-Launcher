@@ -2,6 +2,21 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261130] — v7.1.0 LOT-3.3 (#285) : plafonds des pools d'utilisateur, concurrence bornée, env: cloné
+
+- **[CHANGED]** `user-backends.md` §3 : « pas de plafond propre aux pools » (Q2) est remplacé par 10 machines par pool et
+  5 pools par utilisateur.
+  - Ces plafonds sont paramétrables globalement (Helm `users.maxPoolHosts` / `users.maxPools`, env
+    `CL_USERS_MAX_POOL_HOSTS` / `CL_USERS_MAX_POOLS`), et plus tard par utilisateur (#246, v7.2.0).
+  - Concurrence : `AcquireExec` (40), sémaphore de pool, un appel par machine, E3.
+  - `backendTest` consomme un jeton par machine (`429` nommé si le reste est insuffisant).
+- **[NEW]** `helm-values.md` : `users.maxPools` (5), `users.maxPoolHosts` (10).
+- **[CHANGED]** §6 bis `env:` :
+  - la liste sensible `confDangerousEnv` s'applique à l'utilisateur pour un `env.yaml` cloné ;
+  - les variables apparaissent dans le résumé d'approbation (nom, valeur, origine) ;
+  - une valeur qui ressemble à un secret est refusée.
+- Aucun changement BREAKING.
+
 ## [20261130] — v7.1.0 LOT-3.3 (#281, #285) cycle 3 : espaces Mes paramètres / Administration, Pools de l'utilisateur, variables par projet
 
 - **[NEW]** `user-backends.md` §3 « Pools de machines de l'utilisateur » :

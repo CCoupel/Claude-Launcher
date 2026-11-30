@@ -107,13 +107,25 @@ rien n'est écrit. YAML illisible, ancres / alias / fusion `<<`, clés en double
   - ssh, `type: ssh` et pools cités par un backend k8s sont refusés (P13) ;
   - les identifiants (TLS) et le `volume` du backend valent pour **toutes** les machines du pool : mêmes certificats, et
     un volume du même nom à créer sur chaque machine.
-- **Pas de plafond propre aux pools (décision utilisateur, Q2)**. Seul `users.maxBackends` limite le nombre de backends.
-  - **Risque documenté** : un backend sur un pool de N machines coûte N appels à chaque sondage et à chaque découverte.
-  - Ce coût est borné par les mécanismes existants : le plafond d'exec de l'utilisateur (`AcquireExec`, 40 en vol), un
-    appel en vol par machine, l'attente croissante (10 s → 5 min) d'une machine injoignable (E3), et le plafond de
-    `backendTest`.
+- **Plafonds des pools** **[CHANGED — décision utilisateur après l'audit sécurité du cycle 3, M1 ; remplace « pas de
+  plafond propre » (Q2)]** :
+  - **10 machines par pool** au plus ; une 11ᵉ → refus nommé « pool `<nom>` : 10 machines au plus » ;
+  - **5 pools par utilisateur** au plus ; un 6ᵉ → refus nommé « 5 pools au plus » ;
+  - vérifiés à l'enregistrement (rien n'est écrit) **et** à la lecture du `backends.yaml` : un fichier hors plafond est
+    refusé en entier, échec fermé (m5) ;
+  - **paramétrables globalement par l'admin** : valeurs Helm `users.maxPoolHosts` et `users.maxPools` (`helm-values.md`),
+    transmises par `CL_USERS_MAX_POOL_HOSTS` et `CL_USERS_MAX_POOLS` ;
+  - plus tard, **par utilisateur** via son profil (issue #246 « Limites », v7.2.0). Hors v7.1.0.
+- **Concurrence bornée** : un backend sur un pool de N machines coûte jusqu'à N appels par sondage et par découverte.
+  - **Plafond d'exec de l'utilisateur** : `AcquireExec`, 40 en vol, tous ses backends confondus.
+  - **Sémaphore de pool** : nombre de machines d'un même backend interrogées en même temps, borné par le code. Le reste
+    attend son tour, sans dépasser le délai du sondage.
+  - Un appel en vol au plus par machine ; attente croissante (10 s → 5 min) d'une machine injoignable (E3).
 - `backendTest` d'un backend sur un pool : chaque machine est testée (joignable, TLS, volume), avec un diagnostic **par
-  machine**. Le test compte pour un seul essai dans le plafond par minute.
+  machine**.
+  - **Un jeton du plafond `users.backendTestsPerMinute` par machine testée** : un pool de 10 machines consomme 10 jetons.
+  - S'il reste moins de jetons que de machines → `429` nommé « test du pool : N machines, M tests disponibles cette
+    minute ». Aucune machine n'est testée partiellement.
 - Page **Pools** de l'utilisateur : même composant que l'admin (maquette M1 A, #285), avec les colonnes Machines, Drain,
   Charge commune et « Utilisé par ». Renommer un pool renomme le `pool` des backends qui le citent, comme chez l'admin.
 
@@ -612,6 +624,12 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     refusé, valeurs posées telles quelles.
   - Injection par stdin → `tmux -e` (§8), jamais dans `argv`, le manifeste ou le `docker create -e`.
   - Couverte par l'approbation scellée d'un dépôt cloné.
+    - **Liste sensible** (`confDangerousEnv` : variables qui changent ce qui s'exécute, comme `LD_PRELOAD`, `PATH`…) :
+      elle s'applique **aussi à l'utilisateur** pour un `env.yaml` ou un `env-template.yaml` cloné, contenu non fiable.
+      Une variable sensible exige l'approbation explicite, comme chez l'admin.
+    - Le **résumé d'approbation** liste les variables `env:`, avec le nom, la valeur et l'origine (template ou projet).
+  - Valeur qui ressemble à un secret (jeton GitHub, `sk-ant-`, clé AWS, Slack, clé privée PEM, `Bearer`) → refus nommé,
+    sans écho de la valeur (admin et utilisateur).
   - **Versionnée avec le dépôt : pas de secret.** L'aide de la ligne « Variables » le dit et renvoie vers `EXTRA_ENVS`
     pour un secret.
 - `mounts` et `local` d'`env.yaml` sont **refusés** pour un utilisateur (pas de liaison hôte, pas de volume anonyme), et le
@@ -910,7 +928,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `configModel` / `configOpen` / `configValidate` / `configSave` `{kind: "config.conf"}` | user | **[CHANGED #281]** espace de l'utilisateur → `config.json` › `conf`, modèle filtré par la liste blanche (§7 bis) ; clé hors liste → refus nommé ; audit `user.config.save {kind, keys}` (noms seulement) |
 | `configOpen` / `configValidate` / `configSave` `{kind: "env.yaml"}` | user | **[NEW #281]** `users/<uid>/env.yaml` (champs de l'`env.yaml` du launcher seulement, §7 bis) ; audit `user.config.save` |
 | `configSave` `{kind: "backends.yaml"}` avec `pools:` / `pool` | user | **[NEW #285]** sa propre rubrique `pools:` (§3 « Pools ») **hors R1** ; bornage de chaque adresse obtenue ; refus nommés ; audit `user.backend.pools {pools, hosts}` (noms seulement) |
-| `backendTest` (backend sur un pool) | user | **[CHANGED #285]** un résultat par machine (`steps` préfixés par la machine) ; un seul essai dans le plafond par minute |
+| `backendTest` (backend sur un pool) | user | **[CHANGED #285]** un résultat par machine (`steps` préfixés par la machine) ; un jeton du plafond par minute **par machine**, `429` nommé si le reste est insuffisant |
 | `githubTokenStatus` | user | **[NEW #281]** `{mode, pat: {set, sha256, login, expires}, oauth: {available, present, since, expires}}` (§8) ; jamais de valeur de jeton |
 | `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
 | `githubPatSet` | user | **[NEW #281]** `{token}` → vérifié (`GET /user`), écrit dans le coffre ; réponse `{ok, login, expires, warning?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) |
