@@ -79,13 +79,43 @@ rien n'est écrit. YAML illisible, ancres / alias / fusion `<<`, clés en double
 
 | Niveau | Autorisé | Refusé (exemples, liste non limitative) |
 |---|---|---|
-| Rubriques | `backends:`, `images:` (≤ 20) et `defaults: {backend, image}` (#275, LOT-3.2 ; **la liste blanche d'images d'un utilisateur est SA liste `images:`** ∪ l'image par défaut de la plateforme : seule elle est admise à la création et dans `env.yaml`) | `pools`, `hubs`, `defaults`, `images` (avant LOT-3.2), `desktop_web`, `browser_server`, `browser_paths`, `browser_device`, toute autre |
+| Rubriques | `backends:`, `pools:` (**[NEW #285]**, ci-dessous), `images:` (≤ 20) et `defaults: {backend, image}` (#275, LOT-3.2 ; **la liste blanche d'images d'un utilisateur est SA liste `images:`** ∪ l'image par défaut de la plateforme : seule elle est admise à la création et dans `env.yaml`) | `pools` (avant #285), `hubs`, `defaults`, `images` (avant LOT-3.2), `desktop_web`, `browser_server`, `browser_paths`, `browser_device`, toute autre |
 | Tout backend | `type` (obligatoire) ∈ {`k8s`, `docker`, `podman`} | `type: host`, `type: ssh`, type absent ou autre |
-| `docker` / `podman` | `host` **obligatoire**, de la forme `tcp://hôte:port` (`https://` **non admis** : docker et podman utilisent `tcp://` avec TLS) ; `volume` (LOT-3.2) ; `tls: {enabled, verify}` (LOT-3.1) ; `container:` = options **par défaut** des conteneurs de projet (LOT-3.2, §5 bis) ; `run_as: {uid, gid}` (non nuls, D3) | `host` absent ou vide (moteur local du launcher), `unix://`, `npipe://`, `fd://`, `ssh://`, chemin de socket ; `hosts`, `pool`, `engine`, `engine_host`, `shared`, `volumes`, `context`, `kubeconfig`, `pod`, `spread` |
+| `docker` / `podman` | `host` **obligatoire**, de la forme `tcp://hôte:port` (`https://` **non admis** : docker et podman utilisent `tcp://` avec TLS) ; `volume` (LOT-3.2) ; `tls: {enabled, verify}` (LOT-3.1) ; `container:` = options **par défaut** des conteneurs de projet (LOT-3.2, §5 bis) ; `run_as: {uid, gid}` (non nuls, D3) ; `pool` (**[NEW #285]** : nom d'un pool de **son** `pools:`, `host` est alors un modèle `tcp://{}:port`) | `host` absent ou vide (moteur local du launcher), `unix://`, `npipe://`, `fd://`, `ssh://`, chemin de socket ; `hosts` (passer par `pool`), `engine`, `engine_host`, `shared`, `volumes`, `context`, `kubeconfig`, `pod`, `spread` |
 | `k8s` | `run_as: {uid, gid}` (non nuls, D3) ; `namespace` (obligatoire, libre) ; `pvc` (LOT-3.2) ; `kubeconfig: true` (**obligatoire** dès LOT-3.1, posé par l'envoi du kubeconfig collé ; jamais un chemin) ; `spread` ; `pod:` = options **par défaut** des pods de projet (§5 bis : `resources`, `nodeSelector`, `affinity`, `tolerations`) | `host`, `hosts`, `pool`, `context`, `volumes`, `kubeconfig` autre que `true`, toute autre clé de `pod` (dont les clés R1 de `auth.md` §4) |
 
 - Le champ refusé est nommé dans le message (« `pool` : non autorisé pour un utilisateur »), sans recopier de valeur.
 - Le `backends.yaml` de l'admin n'est pas concerné (règle R1 de `auth.md` §4, inchangée).
+
+### Pools de machines de l'utilisateur **[NEW #285, LOT-3.3 cycle 3]**
+
+- **Même modèle que l'admin** (#64, v5.3).
+  - Forme : `pools: {<nom>: {hosts: [m1, m2], drain: [m2]}}`.
+  - Un backend `docker` / `podman` qui cite `pool: <nom>` devient un groupe de serveurs : l'adresse de chaque machine est le
+    modèle `host`, où `{}` est remplacé par la machine.
+  - Les backends d'un même pool partagent la charge de chaque machine (`Mates`).
+  - Les règles de forme de l'admin s'appliquent (`checkPools`, `usePool`) :
+    - pool non vide, sans doublon ;
+    - `drain` ⊂ `hosts` ;
+    - `pool` ou `hosts`, jamais les deux ;
+    - `host` avec `{}` obligatoire ;
+    - pool inconnu → refus nommé.
+- **Propres à l'utilisateur** :
+  - nom de pool en DNS-1123 ;
+  - **chaque adresse obtenue** (modèle + machine) passe le bornage des hôtes (§3, S1–S9, `users.allowPrivateNetworks`), à
+    l'enregistrement **et** avant chaque appel, avec le message uniforme « adresse non autorisée pour un utilisateur » ;
+  - ssh, `type: ssh` et pools cités par un backend k8s sont refusés (P13) ;
+  - les identifiants (TLS) et le `volume` du backend valent pour **toutes** les machines du pool : mêmes certificats, et
+    un volume du même nom à créer sur chaque machine.
+- **Pas de plafond propre aux pools (décision utilisateur, Q2)**. Seul `users.maxBackends` limite le nombre de backends.
+  - **Risque documenté** : un backend sur un pool de N machines coûte N appels à chaque sondage et à chaque découverte.
+  - Ce coût est borné par les mécanismes existants : le plafond d'exec de l'utilisateur (`AcquireExec`, 40 en vol), un
+    appel en vol par machine, l'attente croissante (10 s → 5 min) d'une machine injoignable (E3), et le plafond de
+    `backendTest`.
+- `backendTest` d'un backend sur un pool : chaque machine est testée (joignable, TLS, volume), avec un diagnostic **par
+  machine**. Le test compte pour un seul essai dans le plafond par minute.
+- Page **Pools** de l'utilisateur : même composant que l'admin (maquette M1 A, #285), avec les colonnes Machines, Drain,
+  Charge commune et « Utilisé par ». Renommer un pool renomme le `pool` des backends qui le citent, comme chez l'admin.
 
 ### Enregistrement : conflit de version
 
@@ -336,6 +366,36 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   « Si ce backend est partagé avec d'autres utilisateurs, leurs projets ne sont pas isolés des vôtres (un autre compte
   peut créer un objet qui imite les vôtres). » Pas de signature d'objet (`cl.sig`) en v7.1.0.
 
+### Projet d'un utilisateur sur un pool : règles de la v6, reprises telles quelles (Q4)
+
+Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans changement au projet d'un utilisateur :
+
+1. **Aucun registre de placement.** Le conteneur est la seule source de vérité. La machine d'un projet est **celle où son
+   conteneur est trouvé** (labels du launcher existants : `cl.user`, `cl.project`, `cl.category`…).
+   - **Aucun label `cl.host`** n'est ajouté, et la trace (§2) ne change pas : pas de champ machine.
+2. **Découverte et affichage** : le sondage interroge **chaque machine du pool en parallèle** (`ListPool`). Une machine qui
+   ne répond pas est listée « injoignable » (`DownText`).
+3. **Ouverture** : toutes les machines sont réinterrogées **sous un verrou par projet** (`Place`).
+   - Conteneur trouvé → le projet **garde sa machine**.
+   - Aucun conteneur → machine **joignable, hors drain, la moins chargée**. La charge est le nombre de conteneurs NG2 en
+     marche de tous les backends du même pool sur cette machine. En cas d'égalité, l'ordre de `hosts` décide.
+   - Toutes les machines en drain → refus « aucun serveur disponible (tous en drain) ».
+   - Aucune machine ne répond → refus nommé, avec les machines en cause.
+   - Une machine injoignable pendant le choix → la question de l'admin, posée dans le terminal d'ouverture : « ⚠ <machines>
+     injoignable(s) : le projet y est peut-être. Démarrer quand même sur <machine> ? [o/N] ».
+   - Conteneur trouvé sur **plusieurs** machines → la résolution des doublons de l'admin (`resolveDup`, question).
+4. **Drain** : plus aucun nouveau projet sur la machine, qui reste interrogée. Ses projets existants y restent.
+5. **Conséquence propre à l'utilisateur** (signalée, sans changer la règle) :
+   - Chez l'admin, le stockage est partagé (racine). Chez l'utilisateur, le **volume est local à chaque machine** (§4).
+   - Un projet dont le conteneur a disparu (supprimé hors du launcher, puis « Ouvrir ») repart sur la machine la moins
+     chargée, **avec le dossier de ce volume-là**, éventuellement vide. Les fichiers restent sur l'ancienne machine.
+   - La documentation conseille un volume partagé (NFS, par exemple) pour les pools. Le projet en erreur (§5
+     « Disparition ») le rappelle.
+   - La recréation E1c (§5 bis) reste sur la même machine (moteur de la machine du conteneur).
+6. **Trace et « injoignable »** : un projet de la trace qui n'est trouvé sur aucune machine joignable, alors qu'au moins une
+   machine du pool est injoignable, est affiché « injoignable (peut-être sur <machines>) ». Il n'est pas en erreur §5.
+   Purger reste disponible.
+
 ### Disparition (P18)
 
 | Situation | Affichage | Action |
@@ -544,6 +604,16 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   - LOT-3.3 : elle doit figurer dans la liste `images:` de l'utilisateur.
   - Syntaxe de l'image validée avant tout usage (`<registre>/<nom>:<tag>` ou `@sha256:`, ≤ 255, jamais de `-` initial ni
     d'espace).
+- **`env:`** **[NEW #285 cycle 3, Q3]** : table `NOM: valeur` de variables du projet, **pour l'admin comme pour
+  l'utilisateur** (parité).
+  - Fusion `env-template.yaml` → `env.yaml` du projet. Pour un même nom, le **projet l'emporte sur `EXTRA_ENVS`**
+    (niveau projet > utilisateur > plateforme, §7 bis).
+  - Validation d'`EXTRA_ENVS` : noms réservés refusés (`GH_*`, `GITHUB_*`, `GIT_CONFIG*`, `CL_*`, `HOME`, `PATH`…), `$`
+    refusé, valeurs posées telles quelles.
+  - Injection par stdin → `tmux -e` (§8), jamais dans `argv`, le manifeste ou le `docker create -e`.
+  - Couverte par l'approbation scellée d'un dépôt cloné.
+  - **Versionnée avec le dépôt : pas de secret.** L'aide de la ligne « Variables » le dit et renvoie vers `EXTRA_ENVS`
+    pour un secret.
 - `mounts` et `local` d'`env.yaml` sont **refusés** pour un utilisateur (pas de liaison hôte, pas de volume anonyme), et le
   launcher ne fait **aucun** `os.Stat` ni aucune lecture de son propre système de fichiers à partir d'une valeur du dépôt.
 - MAC de l'approbation non ambigu (§6 bis) : `HMAC(clé, "cl-trust-v1" ‖ longueurs ‖ uid ‖ backend ‖ chemin du projet ‖
@@ -571,6 +641,20 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 
 ## 7 bis. Configuration de l'utilisateur = configuration de l'admin filtrée **[NEW #281, cycle 2]**
 
+- **Espaces de la fenêtre de réglages (#285, maquette M1 A retenue)** : deux onglets en tête de la fenêtre, « 👤 Mes
+  paramètres » et « 🛡 Administration » (admin seul). Le rail ne montre que les pages de l'onglet actif ; le navigateur,
+  l'en-tête et l'arbre ne changent pas.
+
+  | Espace | Rôles | Pages | Fichiers lus et écrits |
+  |---|---|---|---|
+  | **Mes paramètres** | admin et utilisateur | Backends, Pools, Défauts, Launcher (clés communes ci-dessous), Conteneurs ; Projet sélectionné | ceux de **l'espace de la personne** : pour l'admin, la racine (`backends.yaml`, `config.conf`, `env.yaml` du launcher) ; pour l'utilisateur, `users/<uid>/` |
+  | **Administration** | admin seul (onglet absent pour un utilisateur) | **Plateforme** (clés réservées de `config.conf` : Projets, Couleurs, `CLAUDE_CONFIG_DIR`, `GITHUB_TOKEN` de l'admin), Ce poste, Serveur de maquettes, Interface web | racine et `hubs.<machine>` (inchangés) |
+
+  - **Q1 tranchée, « scinder »** : chez l'admin, « Mes paramètres › Launcher » montre **les mêmes clés communes** que chez
+    l'utilisateur (liste ci-dessous), écrites dans son `config.conf`. Les clés réservées passent dans « Administration ›
+    Plateforme », avec le même composant et les mêmes rubriques. Les valeurs ne bougent pas : seule la page change.
+  - Clé `GITHUB_TOKEN` de l'admin : boîte GitHub de « Plateforme », comme avant. La boîte GitHub de « Mes paramètres »
+    est celle de l'utilisateur (§8) et n'est pas rendue pour l'admin.
 - **Règle de parité** : les pages **Launcher** et **Conteneurs** de l'utilisateur sont celles de l'admin, avec le même
   composant, la même disposition et les mêmes pastilles d'effet.
   - Le **filtre se fait par clé côté serveur** : `configModel` / `configOpen` ne renvoient à l'utilisateur que les clés de
@@ -825,6 +909,8 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 | `userBackendRemove` | user | retire la déclaration **et** le coffre sous le même verrou (coffre orphelin purgé ; « backend inconnu » sans l'un ni l'autre ; échec de suppression du coffre → erreur « réessaie ») ; plafond des dépôts (60/min) ; ses projets disparaissent de l'arbre (traces purgées après confirmation), rien n'est supprimé chez l'utilisateur |
 | `configModel` / `configOpen` / `configValidate` / `configSave` `{kind: "config.conf"}` | user | **[CHANGED #281]** espace de l'utilisateur → `config.json` › `conf`, modèle filtré par la liste blanche (§7 bis) ; clé hors liste → refus nommé ; audit `user.config.save {kind, keys}` (noms seulement) |
 | `configOpen` / `configValidate` / `configSave` `{kind: "env.yaml"}` | user | **[NEW #281]** `users/<uid>/env.yaml` (champs de l'`env.yaml` du launcher seulement, §7 bis) ; audit `user.config.save` |
+| `configSave` `{kind: "backends.yaml"}` avec `pools:` / `pool` | user | **[NEW #285]** sa propre rubrique `pools:` (§3 « Pools ») **hors R1** ; bornage de chaque adresse obtenue ; refus nommés ; audit `user.backend.pools {pools, hosts}` (noms seulement) |
+| `backendTest` (backend sur un pool) | user | **[CHANGED #285]** un résultat par machine (`steps` préfixés par la machine) ; un seul essai dans le plafond par minute |
 | `githubTokenStatus` | user | **[NEW #281]** `{mode, pat: {set, sha256, login, expires}, oauth: {available, present, since, expires}}` (§8) ; jamais de valeur de jeton |
 | `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
 | `githubPatSet` | user | **[NEW #281]** `{token}` → vérifié (`GET /user`), écrit dans le coffre ; réponse `{ok, login, expires, warning?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) |

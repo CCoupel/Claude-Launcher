@@ -2,6 +2,29 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261130] — v7.1.0 LOT-3.3 (#281, #285) cycle 3 : espaces Mes paramètres / Administration, Pools de l'utilisateur, variables par projet
+
+- **[NEW]** `user-backends.md` §3 « Pools de machines de l'utilisateur » :
+  - `pools:` et `pool` admis pour docker/podman (règles de forme de l'admin) ;
+  - chaque adresse obtenue est bornée (S1–S9) à l'enregistrement et avant chaque appel ;
+  - pas de plafond propre (Q2) : le risque du sondage est documenté et borné par `AcquireExec`, un appel en vol par
+    machine et E3 ;
+  - `backendTest` par machine.
+- **[NEW]** §5 « Projet d'un utilisateur sur un pool » : règles v6 reprises telles quelles (Q4).
+  - Aucun registre ni label `cl.host` : la machine est celle où le conteneur est trouvé.
+  - À l'ouverture, sous verrou : la machine du conteneur est gardée, sinon la moins chargée hors drain (charge commune du
+    pool).
+  - Question en cas de machine injoignable, résolution des doublons.
+  - Volume local à chaque machine : le risque est signalé.
+- **[NEW]** §6 bis : `env:` dans l'`env.yaml` du projet (admin et utilisateur). Le projet l'emporte sur `EXTRA_ENVS` ;
+  même validation et même injection ; versionné, donc pas de secret (Q3).
+- **[CHANGED]** §7 bis : onglets « Mes paramètres » (deux rôles, fichiers de l'espace de la personne) et
+  « Administration » (admin seul : Plateforme, Ce poste, Maquettes, Web), maquette M1 A.
+  - Chez l'admin, Launcher est scindé en clés communes et Plateforme (clés réservées), sans changement de valeur (Q1).
+- **[CHANGED]** §11 : `configSave` (`backends.yaml`, `pools:` de l'utilisateur) hors R1, `backendTest` par machine.
+  `auth.md` §4 : l'espace Administration est R1 et n'est pas rendu pour un `user`.
+- Aucun changement BREAKING.
+
 ## [20261130] — v7.1.0 LOT-3.3 (#281) cycle 2 : configuration de l'utilisateur = configuration de l'admin filtrée, cohérence des niveaux
 
 - **[NEW]** `user-backends.md` §7 bis : pages Launcher et Conteneurs de l'admin rouvertes à l'utilisateur, filtrées par clé

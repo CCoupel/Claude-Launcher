@@ -198,6 +198,14 @@ kubelet ──http──► [launcher :8082] /healthz /readyz seulement (aucune 
   `env.yaml` (launcher) sont **hors R1**. Ils n'écrivent que dans **son** espace (`users/<uid>/config.json` › `conf`,
   `users/<uid>/env.yaml`) et sur la liste blanche de `user-backends.md` §7 bis. Ils n'écrivent jamais le `config.conf` ni
   l'`env.yaml` de l'admin, qui restent R1. Une clé réservée → refus nommé, rien n'est écrit.
+- **[NEW v7.1.0, #285]** **Espace « Administration »** de la fenêtre de réglages (`user-backends.md` §7 bis) : toutes ses
+  pages sont **R1** (Plateforme = clés réservées de `config.conf`, Ce poste, Serveur de maquettes, Interface web).
+  - L'onglet n'est **pas rendu** pour un `user`. Une méthode appelée quand même (ex. `configSave` d'une clé réservée,
+    `hub`) reçoit le refus R1 habituel.
+  - « Mes paramètres » : pour un `user`, ses propres fichiers (hors R1, liste blanche) ; pour l'admin, les fichiers de la
+    racine, avec les règles actuelles.
+  - La rubrique `pools:` du `backends.yaml` **d'un utilisateur** est hors R1 (sa propre rubrique, bornée). Celle de
+    l'admin reste R1.
 - **Échec fermé** : une méthode absente de ce classement est traitée comme **R1**. Un test énumère les `case` du
   dispatch (et `secretMethods`) et échoue si une méthode n'est pas classée (MAJ-2).
 - **Champs R1 de `backends.yaml`** (empreinte `AdminFieldsChanged(old, new)`, échec fermé : YAML illisible = changé) :
