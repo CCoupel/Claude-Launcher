@@ -1,5 +1,3 @@
-//go:build lot281c2
-
 package desktop
 
 import (
