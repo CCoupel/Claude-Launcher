@@ -1,5 +1,3 @@
-//go:build lot4
-
 package desktop
 
 // LOT-4 (#284), D5 — /files/<identité>/<catégorie>/<projet>/<chemin> (contracts/web-server.md « LOT-4 », auth.md §4). Tests de SPÉCIFICATION écrits avant

@@ -163,6 +163,38 @@ func BrowserEnvVars() []envVar { return BrowserEnvVarsFor("") }
 // correspondance est celle de CE projet seulement : sa racine (vue par la session) → <CL_WEB_URL>/files/<projet> ; un fichier
 // hors du projet n'a pas d'URL. proj "" : variables communes (hub, exe, coque tmux).
 func BrowserEnvVarsFor(proj string) []envVar {
+	if base := ServerFilesBase(); base != "" && proj != "" { // #284 : /files/_admin/<catégorie>/<projet>
+		cat, name := FilesNames(proj)
+		return browserEnvVarsAt(RemotePath(proj), base+strings.TrimPrefix(FilesURLPrefix(FilesAdminID, cat, name), FilesPrefix))
+	}
+	return browserEnvVarsAt("", "")
+}
+
+// BrowserEnvVarsForUser : variables du navigateur pour la session d'un projet d'UTILISATEUR (#284, parité avec l'admin) : l'URL
+// /files/<login>/<catégorie>/<projet> et la racine du projet dans son conteneur. Recalculées à chaque ouverture (un login renommé est
+// annoncé). Hors cluster (aucune adresse publique) : aucune variable.
+func BrowserEnvVarsForUser(login, cat, name string) []envVar {
+	base := ServerFilesBase()
+	if base == "" || login == "" {
+		return nil
+	}
+	// jamais le jeton d'appariement, le deviceId ni les réglages de l'admin : seulement où lire les fichiers de CE projet
+	root, projBase := UserProjectDir(cat, name), base+strings.TrimPrefix(FilesURLPrefix(strings.ToLower(login), cat, name), FilesPrefix)
+	ps := []BrowserPath{{Container: root, Host: projBase, OS: "url"}}
+	return []envVar{{browserPathVar, browserPathJSON(ps)}, {browserHintVar, browserHint(serverConf{Base: projBase, ProjectRoot: root, PairBase: base}, "", "", "", "", ps)}}
+}
+
+// UserBrowserSessionEnv : BrowserEnvVarsForUser sous la forme « NOM=valeur » de l'environnement de session d'un projet d'utilisateur.
+func UserBrowserSessionEnv(login, cat, name string) []string {
+	var out []string
+	for _, v := range BrowserEnvVarsForUser(login, cat, name) {
+		out = append(out, v.K+"="+v.V)
+	}
+	return out
+}
+
+// browserEnvVarsAt : root/projBase vides : variables communes (hub, exe, coque tmux) ; sinon la correspondance du projet seul.
+func browserEnvVarsAt(root, projBase string) []envVar {
 	f := readBackendsFile()
 	machine := hubName()
 	// réglages du système de ce launcher : l'exe Windows et le hub Linux du
@@ -176,9 +208,9 @@ func BrowserEnvVarsFor(proj string) []envVar {
 		c.Off, c.PairBase = false, base
 		c.Base = base
 		ps = []BrowserPath{}
-		if proj != "" {
-			c.ProjectRoot = RemotePath(proj)
-			c.Base = base + "/" + CtrName(proj)
+		if root != "" {
+			c.ProjectRoot = root
+			c.Base = projBase
 			ps = []BrowserPath{{Container: c.ProjectRoot, Host: c.Base, OS: "url"}}
 		}
 	}

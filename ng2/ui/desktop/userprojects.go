@@ -1168,57 +1168,53 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 
 // gate : plafonds par utilisateur (40 exec, 4 flux /files).
 
-// serveFiles : /files/<catégorie>/<projet>/… ou /files/<projet>/… d'un projet de l'utilisateur. Décision d'après la DERNIÈRE découverte connue (jamais de
-// commande vers le backend pour décider) : projet inconnu ou arrêté → 404 « projet arrêté » sans lecture ni démarrage.
+// serveFiles : /files/<login>/<catégorie>/<projet>/… d'un projet de l'utilisateur (#284). Résolution dans SON espace seulement (core.ResolveFiles :
+// exact puis sans casse, ancienne forme /files/<catégorie>/<projet>/ redirigée en 301, autre espace 403, forme courte supprimée). Décision d'après la
+// DERNIÈRE découverte connue (jamais de commande vers le backend pour décider) : projet inconnu ou arrêté → 404 « projet arrêté » sans lecture ni démarrage.
 func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, core.FilesPrefix), "/")
-	segs := strings.Split(rest, "/")
-	for _, s := range segs {
-		if s == ".." || strings.HasPrefix(s, "__") {
-			http.NotFound(rw, r)
-			return
-		}
-	}
+	id := strings.ToLower(u.login)
 	u.proj.mu.Lock()
-	var hit *core.UserProject
-	var sub string
-	var bn string
+	var es []core.FilesEntry
 	for b, d := range u.proj.disc {
 		if d == nil || d.err != nil {
 			continue
 		}
 		for i := range d.projects {
-			p := &d.projects[i]
-			switch {
-			case len(segs) >= 2 && segs[0] == p.Category && segs[1] == p.Project:
-				hit, sub, bn = p, strings.Join(segs[2:], "/"), b
-			case hit == nil && segs[0] == p.Project:
-				hit, sub, bn = p, strings.Join(segs[1:], "/"), b
-			}
+			p := d.projects[i]
+			es = append(es, core.FilesEntry{Cat: p.Category, Proj: p.Project, Tag: filesTag{backend: b, running: p.Running}})
 		}
 	}
-	var running bool
-	if hit != nil {
-		running = hit.Running
-	}
-	var cat, name string
-	if hit != nil {
-		cat, name = hit.Category, hit.Project
-	}
 	u.proj.mu.Unlock()
-	if hit == nil || !running {
+	t := core.ResolveFiles(r.URL.Path, id, es)
+	switch t.Status {
+	case 301:
+		http.Redirect(rw, r, t.Location, http.StatusMovedPermanently)
+		return
+	case 403:
+		http.Error(rw, t.Msg, http.StatusForbidden)
+		return
+	case 0:
+	default:
+		http.NotFound(rw, r)
+		return
+	}
+	tag, _ := t.Entry.Tag.(filesTag)
+	if !tag.running {
 		http.Error(rw, "projet arrêté", http.StatusNotFound)
 		return
 	}
-	if strings.HasSuffix(r.URL.Path, "/") && sub != "" {
-		sub += "/"
-	}
-	e, ok := u.engineFor(core.UserProjectID(bn, cat, name))
+	e, ok := u.engineFor(core.UserProjectID(tag.backend, t.Entry.Cat, t.Entry.Proj))
 	if !ok {
 		http.NotFound(rw, r)
 		return
 	}
-	e.ServeUserFile(rw, r, cat, name, sub, u.gateOf())
+	e.ServeUserFile(rw, r, t.Entry.Cat, t.Entry.Proj, t.Sub, u.gateOf())
+}
+
+// filesTag : ce que la découverte sait d'un projet pour /files.
+type filesTag struct {
+	backend string
+	running bool
 }
 
 // projectMove : renomme / déplace un projet du MÊME backend (dossier déplacé dans le conteneur, objet recréé aux nouveaux labels).

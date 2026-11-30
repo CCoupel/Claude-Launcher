@@ -670,7 +670,7 @@ func (w *webBridge) handler() http.Handler {
 	})
 	// fichiers des projets (#174) : même serveur que celui des maquettes, sous /files ; sans session en mode « none » (la
 	// protection est l'ingress interne), session exigée en mode jeton ; l'appariement du navigateur a son propre jeton
-	filesH := core.NewFilesHandler(w.app.projectRootByName)
+	filesH := core.NewFilesHandler(w.app.filesEntries)
 	filesRoute := func(rw http.ResponseWriter, r *http.Request) {
 		// Sec-Fetch-Site comme pour l'interface (contrat « Contrôles ») : une page ou un document venu d'un autre site
 		// est refusé (même site : refusé aussi en mode « none », aucun jeton ne le distingue) ; navigation de

@@ -11,10 +11,10 @@ import (
 // #284 D1 : un dossier créé APRÈS le démarrage du handler est servi aussitôt (aucune liste ni cache négatif figé), y compris sous _work/test-plan et _work/mockup.
 func TestFilesDossierCreeApresDemarrage284(t *testing.T) {
 	root := t.TempDir()
-	h := NewFilesHandler(func(n string) (string, bool) { return root, n == "cat-proj" })
+	h := NewFilesHandler(func() []FilesEntry { return []FilesEntry{{Cat: "cat", Proj: "proj", Root: root}} })
 	get := func(p string) int {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/files/cat-proj/"+p, nil))
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/files/_admin/cat/proj/"+p, nil))
 		return rec.Code
 	}
 	for _, d := range []string{"_work/test-plan", "_work/mockup", "docs/nouveau", "_work/test-plan/sous"} {

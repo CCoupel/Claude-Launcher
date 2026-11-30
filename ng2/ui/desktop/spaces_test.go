@@ -144,7 +144,7 @@ func TestSpaces255FilesRefuseAuxUtilisateurs(t *testing.T) {
 	}
 	for _, u := range []string{"alice", "bob"} {
 		for _, p := range []string{"/files/alpha/", "/files/alpha/.git/config", "/files/", "/files/../"} {
-			if r, _ := s.do("GET", p, px172Ext, hdr(u), ""); r == nil || r.StatusCode != http.StatusNotFound {
+			if r, _ := s.do("GET", p, px172Ext, hdr(u), ""); r == nil || r.StatusCode != http.StatusNotFound && r.StatusCode != http.StatusForbidden { // 403 : « /files/<login>/… » d'un autre espace (#284)
 				code := 0
 				if r != nil {
 					code = r.StatusCode
