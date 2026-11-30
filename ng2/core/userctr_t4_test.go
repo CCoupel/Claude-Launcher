@@ -67,7 +67,7 @@ func TestT4ImageDifferenteDeLImageParDefaut(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := t4Open(t, e, key)
-	if err == nil || !strings.Contains(err.Error(), "image non autorisée : seule l'image par défaut est admise") {
+	if err == nil || !strings.Contains(err.Error(), "retirée de ta liste d'images") {
 		t.Fatalf("image ≠ défaut : %v", err)
 	}
 	if _, serr := os.Stat(filepath.Join(dir, "session")); serr == nil {

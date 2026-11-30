@@ -31,7 +31,7 @@ func TestConfD275ListeBlancheEnvYAML(t *testing.T) {
 		t.Errorf("env.yaml sans image refusé : %+v", ps)
 	}
 	ps := CheckUserEnvAllowed(EnvSpec{Image: "docker.io/library/ubuntu:24.04"}, allowed)
-	if len(ps) == 0 || ps[0].Field != "env.image" || !strings.Contains(ps[0].Msg, "image non autorisée") {
+	if len(ps) == 0 || ps[0].Field != "env.image" || !strings.Contains(ps[0].Msg, "retirée de ta liste d'images") {
 		t.Errorf("image hors liste : %+v (refus nommé env.image)", ps)
 	}
 	if ps := CheckUserEnvAllowed(EnvSpec{Image: "ghcr.io/ccoupel/base:1", Mounts: []EnvMount{{Path: "/etc"}}}, allowed); len(ps) == 0 {

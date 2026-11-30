@@ -388,7 +388,7 @@ func TestProxy172R1OverHTTP(t *testing.T) {
 	r1 := []string{
 		`{"method":"backendSecretSet","args":{}}`, `{"method":"backendSecretDelete","args":{}}`, `{"method":"backendKnownHostsSet","args":{}}`,
 		`{"method":"relaunch","args":{}}`, `{"method":"login","args":{}}`,
-		`{"method":"configSave","args":{"kind":"config.conf","content":"x"}}`, `{"method":"configSave","args":{"kind":"env.yaml","content":"x"}}`,
+		// config.conf et env.yaml : plus R1 pour l'utilisateur (§7 bis, #281) — SES réglages, filtrés par clé côté serveur
 		`{"method":"configApply","args":{"kind":"hub","changes":[]}}`,
 		`{"method":"configSave","args":{"kind":"backends.yaml","content":"backends:\n  k: {type: k8s, volumes: {/a: pvc}}\n"}}`,
 		// liste blanche (#255, revue) : rubrique globale, socket local : réservés (R1) pour un utilisateur (ssh : refus clair, invalid)

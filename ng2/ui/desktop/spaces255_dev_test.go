@@ -119,7 +119,7 @@ func TestSpacesMethodesEtFichiersRefuses255(t *testing.T) {
 			t.Errorf("%s accepté pour un utilisateur : %v", m, out)
 		}
 	}
-	for _, k := range []string{"config.conf", "env.yaml", "hub", "project-env"} {
+	for _, k := range []string{"hub", "project-env"} { // config.conf et env.yaml : SES fichiers depuis #281 (§7 bis)
 		_, out := s.call(t, "alice", "configOpen", `{"kind":"`+k+`"}`)
 		if out["error"] == nil {
 			t.Errorf("configOpen %s accepté pour un utilisateur", k)
@@ -314,7 +314,7 @@ func TestSpacesEditeurBackendsSequence255(t *testing.T) {
 		t.Errorf("changement inapplicable : %v", r)
 	}
 	// autres fichiers : refusés, jamais ceux de l'admin
-	for _, k := range []string{"config.conf", "env.yaml", "hub"} {
+	for _, k := range []string{"hub"} {
 		_, out := s.call(t, "alice", "configModel", `{"kind":"`+k+`"}`)
 		if out["error"] == nil || !strings.Contains(fmt.Sprint(out["error"]), "administrateur") {
 			t.Errorf("configModel %s : refus attendu : %v", k, out)

@@ -98,7 +98,7 @@ func TestEditor255OuvertureUtilisateurSansBackend(t *testing.T) {
 // Les autres rubriques de Réglages (chargées en parallèle à l'ouverture) sont refusées avec un message clair, sans contenu.
 func TestEditor255AutresRubriquesRefuseesClairement(t *testing.T) {
 	s := ed255Start(t)
-	for _, kind := range []string{"config.conf", "env.yaml", "hub"} {
+	for _, kind := range []string{"hub"} { // config.conf et env.yaml : servis (filtrés par clé) depuis #281
 		raw, errMsg, res := ed255Do(t, s, "alice", "configModel", map[string]any{"kind": kind})
 		msg, ok := ed255Refusal(res, errMsg)
 		if !ok || res != nil && res["model"] != nil {
@@ -206,7 +206,7 @@ func TestEditor255ChampsR1Refuses(t *testing.T) {
 		t.Errorf("un champ réservé a été écrit : %s", raw)
 	}
 	// autres fichiers en écriture : R1
-	for _, kind := range []string{"config.conf", "env.yaml", "hub"} {
+	for _, kind := range []string{"hub"} {
 		raw, e, r := ed255Do(t, s, "alice", "configApply", map[string]any{"kind": kind, "path": "", "mtime": "", "changes": []map[string]any{{"op": "set", "at": []string{"X"}, "value": "1"}}})
 		if _, ok := ed255Refusal(r, e); !ok || r["saved"] == true {
 			t.Errorf("configApply %s : pas de refus clair : %s", kind, raw)

@@ -52,7 +52,7 @@ func TestUserConfBornesEtReserves281(t *testing.T) {
 		set281("EXTRA_ENVS", []any{"GH_TOKEN=x"}), set281("EXTRA_ENVS", []any{"GITHUB_TOKEN=x"}), set281("EXTRA_ENVS", []any{"CL_ROOT_BASE=/"}),
 		set281("EXTRA_ENVS", []any{"PATH=/x"}), set281("EXTRA_ENVS", []any{"XDG_CONFIG_HOME=/x"}), set281("EXTRA_ENVS", []any{"TMUX_TMPDIR=/x"}),
 		set281("EXTRA_ENVS", []any{"HOME=/x"}), set281("EXTRA_ENVS", []any{"LANG=C"}), set281("EXTRA_ENVS", []any{"CLAUDE_CONFIG_DIR=/x"}),
-		set281("EXTRA_ENVS", []any{"HTTPS_PROXY=http://x"}), set281("EXTRA_ENVS", []any{"pas de forme"}), set281("CLAUDE_OPTIONS", "a\nb"),
+		set281("EXTRA_ENVS", []any{"pas de forme"}), set281("CLAUDE_OPTIONS", "a\nb"),
 	}
 	for _, ch := range bad {
 		if _, err := sp.ApplyUserConfChanges([]ConfigChange{ch}, ""); !errors.Is(err, ErrConfigInvalid) {
@@ -62,7 +62,7 @@ func TestUserConfBornesEtReserves281(t *testing.T) {
 	if _, err := os.Stat(sp.SettingsPath()); err == nil {
 		t.Error("config.json créé malgré les refus")
 	}
-	ok := []ConfigChange{set281("USAGE_REFRESH_SEC", 300), set281("LAYOUT_MODE", "left"), set281("EXTRA_ENVS", []any{"MON_OUTIL=1", "AUTRE=deux"}), set281("CTR_STOP_ON_EXIT", true)}
+	ok := []ConfigChange{set281("USAGE_REFRESH_SEC", 300), set281("LAYOUT_MODE", "left"), set281("EXTRA_ENVS", []any{"MON_OUTIL=1", "AUTRE=deux", "HTTPS_PROXY=http://proxy:3128"}), set281("CTR_STOP_ON_EXIT", true)}
 	for _, ch := range ok {
 		if _, err := sp.ApplyUserConfChanges([]ConfigChange{ch}, sp.UserConfVersion()); err != nil {
 			t.Errorf("%v %v refusé : %v", ch.At, ch.Value, err)

@@ -112,9 +112,9 @@ func TestSpaces255EtatDInterfaceNonCroise(t *testing.T) {
 	if str := fmt.Sprint(sp255Call(t, s, "alice", "init", `{}`)); !strings.Contains(str, "alice-17") {
 		t.Error("alice ne retrouve pas ses préférences")
 	}
-	// l'éditeur de configuration d'un utilisateur ne propose que son backends.yaml, jamais un fichier de l'admin
+	// l'éditeur de configuration d'un utilisateur ne propose que SES fichiers (backends.yaml, config.json › conf, env.yaml), jamais un fichier de l'admin
 	files, _ := sp255Call(t, s, "alice", "configFiles", `{}`)["result"].([]any)
-	if len(files) != 1 {
+	if len(files) != 3 {
 		t.Errorf("fichiers de configuration d'alice : %v", files)
 	}
 	if str := fmt.Sprint(files); strings.Contains(str, core.Ng2ConfigDir()) || strings.Contains(str, "github-") {
