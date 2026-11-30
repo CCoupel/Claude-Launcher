@@ -68,8 +68,25 @@ check('une page qui lève une exception ne fige ni le rail ni les onglets (admin
   } finally { ctx.stPageHub = orig; ctx.console = console; }
 });
 check('utilisateur : 5 rubriques de Mes paramètres', () => walkThrough(false));
+// un configModel hub qui ne répond JAMAIS : les clics suivants rendent quand même ; au délai, la rubrique le dit (jamais d'attente sans fin)
+const hubMuet = async () => {
+  try {
+    const realCall = ctx.call; ctx.call = (m, a) => (m === 'configModel' && a.kind === 'hub' ? new Promise(() => {}) : realCall(m, a));
+    ctx.whoSpace = null; byId.strail = byId.stspaces = byId.stpg = byId.stfoot = byId.stpath = undefined; ctx.__t.ST.loadMs = 60;
+    await openSettings('', 'backends'); await new Promise((r) => setTimeout(r, 20));
+    const tab = (label) => { const t = byId.stspaces.children.find((x) => x.text().includes(label)); t.onclick(); };
+    const go = (label) => { const r = byId.strail.children.find((x) => /\bri\b/.test(x.className || '') && x.text().trim() === label); r.onclick(); };
+    tab('Administration'); go('Ce poste'); assert.ok(/Chargement/.test(byId.stpg.text()), 'attente non dite : ' + byId.stpg.text().slice(0, 80));
+    go('Plateforme'); assert.ok(byId.stpg.text().includes('Plateforme'), 'Plateforme ne rend pas pendant que le hub charge');
+    tab('Mes paramètres'); go('Pools'); assert.ok(byId.stpg.text().includes('Pools de machines'), 'Mes paramètres figé pendant le chargement du hub');
+    tab('Administration'); go('Ce poste'); await new Promise((r) => setTimeout(r, 150));
+    assert.ok(/impossible : pas de réponse/.test(byId.stpg.text()), 'pas de message de délai : ' + byId.stpg.text().slice(0, 120));
+    tab('Mes paramètres'); go('Launcher'); assert.ok(byId.stpg.text().includes('Launcher'));
+    ctx.call = realCall;
+  } catch (e) { ko++; console.log('KO hub muet —', e.message); }
+};
 // vrai openSettings (admin) : documents chargés en asynchrone, puis navigation complète sans geler
-(async () => {
+const vraiOpenSettings = async () => {
   try {
     ctx.whoSpace = null; byId.strail = byId.stspaces = byId.stpg = byId.stfoot = byId.stpath = undefined;
     await openSettings('', 'backends'); await new Promise((r) => setTimeout(r, 50));
@@ -83,6 +100,5 @@ check('utilisateur : 5 rubriques de Mes paramètres', () => walkThrough(false));
     for (const l of ['Pools', 'Défauts', 'Launcher', 'Conteneurs', 'Backends']) { go(l); await new Promise((r) => setTimeout(r, 20)); seen.push(sig()); }
     assert.ok(new Set(seen).size >= 8, 'contenu figé : ' + JSON.stringify(seen));
   } catch (e) { ko++; console.log('KO vrai openSettings (admin) —', e.message, process.env.DBG ? e.stack : ''); }
-  if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok async'); process.exit(0); // stPoll garde une minuterie de 30 s
-})();
-if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
+};
+(async () => { await vraiOpenSettings(); await hubMuet(); if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok'); process.exit(0); /* stPoll garde une minuterie de 30 s */ })();

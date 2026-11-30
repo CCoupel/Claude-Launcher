@@ -239,7 +239,7 @@ function stSafe(what, fn) {
     return false;
   }
 }
-function stRender() { stSafe('rail', stRenderRail); stSafe('page', stRenderPage); stSafe('pied', stRenderFoot); }
+function stRender() { stTrace('rendu espace=' + ST.space + ' page=' + ST.page); stSafe('rail', stRenderRail); stSafe('page', stRenderPage); stSafe('pied', stRenderFoot); }
 
 function stRenderSpaces() {
   const t = $('stspaces'); if (!t) return;
@@ -1162,16 +1162,23 @@ function confValue(x, v) {
   }
 }
 
+// Trace de diagnostic (#285) : console.warn horodaté « [réglages] » à chaque étape d'ouverture / de navigation (lue par F12 si une rubrique « fige »).
+function stTrace(what, extra) { try { console.warn('[réglages] ' + new Date().toISOString().slice(11, 23) + ' ' + what, extra === undefined ? '' : extra); } catch (e) { /* console absente */ } }
+// Délai de chargement d'un document / modèle : jamais d'attente sans fin — au-delà, la rubrique le dit (« chargement de … impossible »).
+const stTimeout = (pr, ms, what) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('chargement de ' + what + ' impossible : pas de réponse en ' + Math.round(ms / 1000) + ' s')), ms))]);
 async function docLoad(id, keep) {
   const dd = DOCS[id];
   if (!keep || !ST.docs[id]) ST.docs[id] = { loading: true };
+  const seq = (dd.seq = (dd.seq || 0) + 1), t0 = Date.now(); // seule la DERNIÈRE lecture de ce document est prise en compte
+  stTrace('docLoad ' + id + ' (' + dd.kind + ') : demandé');
   try {
-    const r = await call('configModel', { kind: dd.kind });
-    if (!ST.on) return;
+    const r = await stTimeout(call('configModel', { kind: dd.kind }), ST.loadMs || 10000, dd.kind);
+    if (!ST.on || seq !== dd.seq) return;
     const old = ST.docs[id];
     ST.docs[id] = { loading: false, model: r.model, path: r.path, mtime: r.mtime, exists: r.exists, problems: r.problems || [], d: docDraftOf(id, r.model), o: docDraftOf(id, r.model), res: keep && old ? old.res : null };
-  } catch (e) { ST.docs[id] = { loading: false, err: e.message }; }
-  if (ST.on && dd.pages.includes(ST.page)) { stRenderPage(true); stRenderFoot(); }
+    stTrace('docLoad ' + id + ' : reçu en ' + (Date.now() - t0) + ' ms');
+  } catch (e) { if (seq !== dd.seq) return; ST.docs[id] = { loading: false, err: e.message }; stTrace('docLoad ' + id + ' : ÉCHEC ' + e.message); }
+  if (ST.on && dd.pages.includes(ST.page)) { stSafe('page', () => stRenderPage(true)); stSafe('pied', stRenderFoot); }
 }
 
 function docChanges(id) {
