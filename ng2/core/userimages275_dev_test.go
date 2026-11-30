@@ -63,7 +63,7 @@ func TestSocles275Validation(t *testing.T) {
 		"defaults.desktop_web":      imgBackend + "defaults:\n  desktop_web: {enabled: true}\n",
 		"defaults.image hostile":    imgBackend + "defaults:\n  image: \"x;y\"\n",
 		"defaults.image sans liste": imgBackend + "defaults:\n  image: ghcr.io/me/zzz:1\n",
-		"pools":                     imgBackend + "pools:\n  p: {hosts: [a]}\n",
+		"pool machine hostile":      imgBackend + "pools:\n  p: {hosts: ['a;b']}\n", // « pools » est ouverte à l'utilisateur depuis #285 : seule une machine hostile est refusée
 	} {
 		if !UserAdminFields([]byte(y)) && !HasErrors(sp.ValidateBackends([]byte(y))) { // refus R1 (rubrique hors liste blanche) ou erreur de validation
 			t.Errorf("%s : ni refus R1 ni erreur de validation", name)

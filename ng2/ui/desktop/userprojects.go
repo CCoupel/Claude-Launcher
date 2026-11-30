@@ -51,6 +51,7 @@ type userDisc struct {
 	projects []core.UserProject
 	err      error
 	loaded   bool
+	down     []string // pool (#285) : machines qui n'ont pas répondu (triées) ; les projets des autres sont listés
 }
 
 type userProjects struct {
@@ -176,7 +177,19 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 
 // probeOnce : une lecture du backend (découverte) et mise à jour de la trace.
 func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
-	ps, derr := e.DiscoverUserProjects()
+	var ps []core.UserProject
+	var derr error
+	var down []string
+	if e.B.IsPool() { // pool : toutes les machines en parallèle ; une machine injoignable ne cache pas les autres
+		var dm map[string]error
+		ps, dm, derr = e.DiscoverUserProjectsPool()
+		for m := range dm {
+			down = append(down, m)
+		}
+		sort.Strings(down)
+	} else {
+		ps, derr = e.DiscoverUserProjects()
+	}
 	if derr == nil && !b.K8s() { // docker / podman : réglages d'affichage lus dans state.json (une lecture par projet et par 5 min, bornée)
 		for i := range ps {
 			ps[i].Color, ps[i].Layout, ps[i].HideIdle = u.displayOf(e, ps[i])
@@ -193,7 +206,7 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 			_ = u.sp.RecordTrace(core.Trace{Backend: b.Name, Kind: b.Type, Object: p.Object, Project: p.Project, Category: p.Category})
 		}
 	}
-	return &userDisc{at: time.Now(), projects: ps, err: derr, loaded: true}
+	return &userDisc{at: time.Now(), projects: ps, err: derr, loaded: true, down: down}
 }
 
 func (p *userProjects) prober() *core.Prober {
@@ -321,9 +334,13 @@ func (u *userSpace) rows() []userRow {
 	var items []item
 	seen := map[string]bool{}
 	reach := map[string]bool{}
+	downOf := map[string][]string{} // pool : machines injoignables par backend
 	for _, b := range bs {
 		d := disc[b.Name]
 		reach[b.Name] = d != nil && d.err == nil
+		if d != nil && len(d.down) > 0 {
+			downOf[b.Name] = d.down
+		}
 		if !reach[b.Name] {
 			continue
 		}
@@ -366,6 +383,9 @@ func (u *userSpace) rows() []userRow {
 			}
 			r.Unreachable = &rowUnreach{Backend: t.Backend, Reason: reason}
 			r.Dot = &core.Indicator{Icon: "✕", Tone: core.ToneRed, Text: reason}
+		} else if dm := downOf[t.Backend]; len(dm) > 0 { // pool (#285) : une machine ne répond pas — le projet y est peut-être, ce n'est pas une erreur (§5)
+			r.Unreachable = &rowUnreach{Backend: t.Backend, Reason: "injoignable (peut-être sur " + strings.Join(dm, ", ") + ")"}
+			r.Dot = &core.Indicator{Icon: "✕", Tone: core.ToneRed, Text: "injoignable (peut-être sur " + strings.Join(dm, ", ") + ")"}
 		} else { // objet disparu d'un backend joignable
 			r.Missing = &rowGone{Backend: t.Backend, Seen: t.LastSeen.UTC().Format(time.RFC3339)}
 			r.Dot = &core.Indicator{Icon: "✕", Tone: core.ToneRed, Text: "projet disparu du backend (Purger pour effacer la trace)"}
@@ -455,7 +475,7 @@ func (u *userSpace) findProject(id string) (core.Engine, core.UserProject, *core
 	if d := disc[bn]; d != nil && d.err == nil {
 		for _, p := range d.projects {
 			if p.Category == cat && p.Project == name {
-				return e, p, b, true, nil
+				return e.ForProject(p), p, b, true, nil // pool : le moteur de la machine où le conteneur est trouvé
 			}
 		}
 	}
@@ -1192,8 +1212,7 @@ func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(r.URL.Path, "/") && sub != "" {
 		sub += "/"
 	}
-	es, _, _ := u.engines()
-	e, ok := es[bn]
+	e, ok := u.engineFor(core.UserProjectID(bn, cat, name))
 	if !ok {
 		http.NotFound(rw, r)
 		return
@@ -1210,8 +1229,7 @@ func (u *userSpace) projectMove(a userProjArgs) (any, error) {
 	if _, _, ok := u.owned(a.Path); !ok {
 		return refusal("path", "invalid", "projet introuvable"), nil
 	}
-	es, _, _ := u.engines()
-	e, ok := es[bn]
+	e, ok := u.engineFor(a.Path)
 	if !ok {
 		return refusal("backend", "invalid", "backend inconnu"), nil
 	}
@@ -1330,4 +1348,10 @@ func (u *userSpace) displayOf(e core.Engine, p core.UserProject) (color, layout,
 	u.proj.disp[p.Object] = d
 	u.proj.mu.Unlock()
 	return d.color, d.layout, d.hideIdle
+}
+
+// engineFor : moteur d'un projet connu — sur un pool, celui de la machine où son conteneur est trouvé (jamais le moteur du pool, qui refuse tout appel : hôte vide).
+func (u *userSpace) engineFor(id string) (core.Engine, bool) {
+	e, _, _, _, err := u.findProject(id)
+	return e, err == nil && e.B.Name != ""
 }

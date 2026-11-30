@@ -161,6 +161,14 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if !e.B.user {
 		return CtrOpen{}, errors.New("backend d'utilisateur attendu")
 	}
+	if e.B.IsPool() { // pool de l'utilisateur (#285) : machine du projet (conteneur trouvé), sinon la moins chargée hors drain — règles de la v6
+		pe, unlock, perr := e.PlaceUser(cat, name, Asker{Out: out, In: t.In})
+		if perr != nil {
+			return CtrOpen{}, perr
+		}
+		defer unlock()
+		e = pe
+	}
 	obj, err := e.ensureUser(UserProjectDir(cat, name), EnvSpec{}, out)
 	if err != nil {
 		return CtrOpen{}, err

@@ -146,6 +146,10 @@ func (s Space) LoadBackends() ([]BackendConf, error) {
 		c.user, c.vault, c.uid = true, s.VaultDir(), s.UID // S15 / S16 : son coffre, jamais celui de l'admin ni le ServiceAccount
 		out = append(out, c)
 	}
+	for i := range out { // pools (#285) : les autres backends du pool sont ceux de l'UTILISATEUR (son coffre, son uid), pas des copies sans identité
+		out[i].Mates = nil
+	}
+	linkMates(out)
 	return out, nil
 }
 
@@ -481,6 +485,7 @@ const RootOnHostWarning = "Accès docker sans TLS vérifié : quiconque atteint 
 // pour un k8s (S15), hôte borné (S1–S7, D1), namespace / PVC / volume = noms (S14, S29), limite de backends (D5).
 func userBackendProblems(content []byte) []ConfigProblem {
 	var f struct {
+		Pools    map[string]PoolConf       `yaml:"pools"`
 		Backends map[string]map[string]any `yaml:"backends"`
 	}
 	if yaml.Unmarshal(content, &f) != nil {
@@ -503,6 +508,16 @@ func userBackendProblems(content []byte) []ConfigProblem {
 	var toResolve []string
 	for _, n := range names {
 		if t := f.Backends[n]["type"]; t == "docker" || t == "podman" {
+			if _, isPool := f.Backends[n]["pool"]; isPool { // pool (#285) : chaque adresse obtenue (modèle + machine) est bornée, comme un « host »
+				if p, ok := f.Pools[str0(f.Backends[n], "pool")]; ok {
+					for _, m := range p.Hosts {
+						if h, _, err := parseUserEndpoint(strings.ReplaceAll(str0(f.Backends[n], "host"), "{}", m), "tcp"); err == nil {
+							toResolve = append(toResolve, h)
+						}
+					}
+				}
+				continue
+			}
 			if h, _, err := parseUserEndpoint(str0(f.Backends[n], "host"), "tcp"); err == nil {
 				toResolve = append(toResolve, h)
 			}
@@ -516,6 +531,17 @@ func userBackendProblems(content []byte) []ConfigProblem {
 		}
 		ps = append(ps, p)
 	}
+	poolBad := func(n, msg string, cat ...string) { // « pools » : pas un backend
+		p := ConfigProblem{Severity: SevError, Line: keyLine(content, n), Message: msg}
+		if n != "pools" {
+			p.Message = "backend « " + shortName(n) + " » : " + msg
+		}
+		if len(cat) > 0 {
+			p.Cat = cat[0]
+		}
+		ps = append(ps, p)
+	}
+	userPoolProblems(content, f, poolBad)
 	str := func(be map[string]any, k string) string { v, _ := be[k].(string); return v }
 	for _, n := range names {
 		be := f.Backends[n]
@@ -547,7 +573,17 @@ func userBackendProblems(content []byte) []ConfigProblem {
 				bad(n, "« pvc » : un nom DNS-1123 (minuscules, chiffres, tirets, 63 caractères au plus)")
 			}
 		case "docker", "podman":
-			if h, _, err := parseUserEndpoint(str(be, "host"), "tcp"); err != nil {
+			if poolName, isPool := be["pool"].(string); isPool && poolName != "" {
+				for _, m := range f.Pools[poolName].Hosts { // chaque machine : le même bornage, le même message uniforme
+					if h, _, err := parseUserEndpoint(strings.ReplaceAll(str(be, "host"), "{}", m), "tcp"); err != nil {
+						bad(n, HostMessage(err), HostRefusalCategory(err))
+						break
+					} else if rerr := resolved[h]; rerr != nil {
+						bad(n, HostMessage(rerr), HostRefusalCategory(rerr))
+						break
+					}
+				}
+			} else if h, _, err := parseUserEndpoint(str(be, "host"), "tcp"); err != nil {
 				bad(n, HostMessage(err), HostRefusalCategory(err))
 			} else if rerr := resolved[h]; rerr != nil {
 				bad(n, HostMessage(rerr), HostRefusalCategory(rerr))
@@ -631,11 +667,14 @@ func UserAdminFields(content []byte) bool {
 		return true
 	}
 	for k := range f {
-		if k != "backends" && k != "images" && k != "defaults" {
-			return true // pools, hubs… : rubriques de l'administrateur (images: et defaults:{backend,image} : socles de l'utilisateur, validés)
+		if k != "backends" && k != "images" && k != "defaults" && k != "pools" {
+			return true // hubs… : rubriques de l'administrateur (images:, defaults:{backend,image} et pools: sont les siennes, validés)
 		}
 	}
 	if !userImageBlockOK(f) {
+		return true
+	}
+	if !userPoolsOK(f) {
 		return true
 	}
 	if f["backends"] == nil {
@@ -708,15 +747,21 @@ func userBackendOK(be map[string]any) bool {
 		}
 		return true
 	case "docker", "podman":
-		if !allowed("type", "host", "volume", "tls", "run_as") {
+		if !allowed("type", "host", "volume", "tls", "run_as", "pool") {
 			return false
 		}
 		if !runAsOK(be) {
 			return false
 		}
 		host := strings.TrimSpace(str("host"))
-		if len(host) <= len("tcp://") || !strings.EqualFold(host[:len("tcp://")], "tcp://") || strings.Contains(host, "{}") {
-			return false // host obligatoire, tcp:// seulement (ni unix, npipe, fd, ssh, https, chemin nu, modèle de pool)
+		_, hasPool := be["pool"]
+		if len(host) <= len("tcp://") || !strings.EqualFold(host[:len("tcp://")], "tcp://") || strings.Contains(host, "{}") != hasPool {
+			return false // host obligatoire, tcp:// seulement (ni unix, npipe, fd, ssh, https, chemin nu) ; modèle « {} » si et seulement si « pool » (#285)
+		}
+		if hasPool {
+			if p, isStr := be["pool"].(string); !isStr || !dnsLabelRE.MatchString(p) {
+				return false
+			}
 		}
 		if _, has := be["volume"]; has {
 			if _, isStr := be["volume"].(string); !isStr {
@@ -755,8 +800,14 @@ func userFieldsOK(c BackendConf) error {
 			return bad("pvc")
 		}
 	case "docker", "podman":
-		if _, _, err := parseUserEndpoint(c.Host, "tcp"); err != nil {
-			return errors.New("backend « " + shortName(c.Name) + " » : " + HostRefusal)
+		addrs := []string{c.Host}
+		if c.IsPool() { // pool (#285) : chaque adresse obtenue (modèle + machine) est contrôlée
+			addrs = c.Hosts
+		}
+		for _, a := range addrs {
+			if _, _, err := parseUserEndpoint(a, "tcp"); err != nil {
+				return errors.New("backend « " + shortName(c.Name) + " » : " + HostRefusal)
+			}
 		}
 		if c.Volume != "" && !volumeNameRE.MatchString(c.Volume) {
 			return bad("volume")

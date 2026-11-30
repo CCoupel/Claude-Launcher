@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -96,6 +97,7 @@ func (s Space) TestBackend(e BackendEntry) []TestStep {
 		}
 	}
 	set("host", e.Host)
+	set("pool", e.Pool)
 	set("namespace", e.Namespace)
 	set("pvc", e.PVC)
 	set("volume", e.Volume)
@@ -114,7 +116,18 @@ func (s Space) TestBackend(e BackendEntry) []TestStep {
 	if e.Pod != nil {
 		c["pod"] = e.Pod
 	}
-	content, _ := yaml.Marshal(map[string]any{"backends": map[string]any{e.Name: c}})
+	doc := map[string]any{"backends": map[string]any{e.Name: c}}
+	if e.Pool != "" { // pool (#285) : celui de SON backends.yaml enregistré (le formulaire ne porte que le backend)
+		if raw, err := os.ReadFile(s.BackendsPath()); err == nil {
+			var saved struct {
+				Pools map[string]any `yaml:"pools"`
+			}
+			if yaml.Unmarshal(raw, &saved) == nil && saved.Pools != nil {
+				doc["pools"] = saved.Pools
+			}
+		}
+	}
+	content, _ := yaml.Marshal(doc)
 	if UserAdminFields(content) {
 		return []TestStep{userStep("déclaration", false, "champ réservé à l'administrateur dans ce backend", "retirer ce champ")}
 	}
@@ -143,6 +156,17 @@ func (s Space) TestBackend(e BackendEntry) []TestStep {
 	case "k8s":
 		return append(append(steps, userK8sSteps(b)...), shared)
 	case "docker", "podman":
+		if b.IsPool() { // un diagnostic PAR MACHINE (joignable, TLS, volume) ; un seul essai dans le plafond par minute (le test est appelé une fois)
+			b.Mates = nil
+			for _, h := range b.Hosts {
+				m := b.machine(h)
+				for _, st := range userEngineSteps(b.At(h)) {
+					st.Label = m + " : " + st.Label
+					steps = append(steps, st)
+				}
+			}
+			return append(steps, shared)
+		}
 		return append(append(steps, userEngineSteps(b)...), shared)
 	}
 	return append(steps, userStep("type", false, "type de backend non pris en charge", ""))

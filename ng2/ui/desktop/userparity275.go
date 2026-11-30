@@ -336,7 +336,7 @@ func (u *userSpace) forceCloseUser(id string) (any, error) {
 
 // forceCloseConfirmUser : l'état est relu juste avant d'agir ; le projet a pu revivre depuis la question : rien n'est alors fermé.
 func (u *userSpace) forceCloseConfirmUser(id string) (any, error) {
-	bn, cat, nm, err := core.ParseUserProjectID(id)
+	_, cat, nm, err := core.ParseUserProjectID(id)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
@@ -360,8 +360,8 @@ func (u *userSpace) forceCloseConfirmUser(id string) (any, error) {
 		t.detach()
 	}
 	if in.P.CtrKnown && in.P.Ctr.Running { // un conteneur encore en marche sans session vivante : arrêté (jamais sur lecture douteuse : Unreliable est vide ici)
-		if es, _, _ := u.engines(); es[bn].B.Name != "" {
-			if err := es[bn].StopUserProject(cat, nm); err != nil {
+		if fe, fok := u.engineFor(id); fok {
+			if err := fe.StopUserProject(cat, nm); err != nil {
 				return map[string]any{"ok": false, "msg": nm + " : arrêt impossible : " + err.Error()}, nil
 			}
 		}

@@ -82,7 +82,10 @@ func (u *userSpace) readUsage(backend string, e *userUsageEntry) {
 	}
 	es, _, err := u.engines()
 	eng, ok := es[backend]
-	obj := u.runningObject(backend)
+	obj, srv := u.runningObject(backend)
+	if ok {
+		eng = eng.ForProject(core.UserProject{Server: srv}) // pool : une machine où un conteneur tourne
+	}
 	if err != nil || !ok || obj == "" {
 		u.usageCache.mu.Lock()
 		e.idle = err == nil && ok && obj == ""
@@ -108,18 +111,18 @@ func (u *userSpace) readUsage(backend string, e *userUsageEntry) {
 	done(&bu)
 }
 
-// runningObject : un conteneur en marche du backend d'après la dernière découverte ("" si aucun).
-func (u *userSpace) runningObject(backend string) string {
+// runningObject : un conteneur en marche du backend d'après la dernière découverte ("" si aucun) et, sur un pool, la machine qui le porte.
+func (u *userSpace) runningObject(backend string) (string, string) {
 	u.proj.mu.Lock()
 	defer u.proj.mu.Unlock()
 	if d := u.proj.disc[backend]; d != nil {
 		for _, p := range d.projects {
 			if p.Running {
-				return p.Object
+				return p.Object, p.Server
 			}
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // usageIdle : la dernière lecture du backend n'a trouvé aucun conteneur en marche.

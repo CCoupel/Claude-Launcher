@@ -298,7 +298,7 @@ func (u *userSpace) detachUserTab(id string) (any, error) {
 
 // closeUserProject : Fermer / Forcer fermer — l'onglet est détaché, la session terminée et le conteneur ARRÊTÉ ; le sondage ne le relance jamais (seul Ouvrir ou F5 démarre).
 func (u *userSpace) closeUserProject(id string) (any, error) {
-	bn, cat, name, err := core.ParseUserProjectID(id)
+	_, cat, name, err := core.ParseUserProjectID(id)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
@@ -309,8 +309,7 @@ func (u *userSpace) closeUserProject(id string) (any, error) {
 	if _, _, found := u.owned(id); !found {
 		return refusal("path", "invalid", "projet introuvable"), nil
 	}
-	es, _, _ := u.engines()
-	e, ok := es[bn]
+	e, ok := u.engineFor(id)
 	if !ok {
 		return refusal("backend", "invalid", "backend inconnu"), nil
 	}
@@ -325,7 +324,7 @@ func (u *userSpace) closeUserProject(id string) (any, error) {
 
 // envTrustAnswer : réponse à la question d'approbation (accept | cancel) ; « ignore » n'existe pas pour un projet d'utilisateur.
 func (u *userSpace) envTrustAnswer(a userProjArgs) (any, error) {
-	bn, cat, name, err := core.ParseUserProjectID(a.Path)
+	_, cat, name, err := core.ParseUserProjectID(a.Path)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
@@ -339,8 +338,7 @@ func (u *userSpace) envTrustAnswer(a userProjArgs) (any, error) {
 	if _, _, found := u.owned(a.Path); !found {
 		return refusal("path", "invalid", "projet introuvable"), nil
 	}
-	es, _, _ := u.engines()
-	e, ok := es[bn]
+	e, ok := u.engineFor(a.Path)
 	if !ok {
 		return refusal("backend", "invalid", "backend inconnu"), nil
 	}

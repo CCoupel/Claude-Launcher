@@ -110,6 +110,17 @@ func (sp Space) CreateProjectImage(e Engine, cat, name, repo, image string) erro
 	}
 	unlock := lockUserCreate(e.B.uid) // limite + création atomiques par utilisateur
 	defer unlock()
+	if e.B.IsPool() { // pool (#285) : machine choisie comme à l'ouverture (jamais de question ici : une machine injoignable refuse la création)
+		if perr := e.poolCreatePrecheck(cat, name); perr != nil {
+			return perr
+		}
+		pe, pu, perr := e.PlaceUser(cat, name, Asker{})
+		if perr != nil {
+			return perr
+		}
+		defer pu()
+		e = pe
+	}
 	objs, lerr := e.listObjects()
 	if lerr != nil && e.B.K8s() {
 		return errors.New("lecture des projets impossible : réessaie dans un instant")
@@ -442,6 +453,17 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	}
 	defer release()
 	progress("préparation", 5)
+	if e.B.IsPool() { // pool (#285) : quota et unicité du nom sur TOUTES les machines, puis machine choisie (jamais de question : une machine injoignable refuse)
+		if perr := e.poolCreatePrecheck(cat, name); perr != nil {
+			return perr
+		}
+		pe, pu, perr := e.PlaceUser(cat, name, Asker{})
+		if perr != nil {
+			return perr
+		}
+		defer pu()
+		e = pe
+	}
 	objs, lerr := e.listObjects()
 	if lerr != nil && e.B.K8s() {
 		return errors.New("lecture des projets impossible : réessaie dans un instant")

@@ -65,8 +65,12 @@ func (u *userSpace) attentionTick(withRunning bool) {
 		if t == nil || perr != nil || t.info().State != "ready" || es[bn].B.Name == "" {
 			continue
 		}
+		te, tok := u.engineFor(id) // pool : la machine du conteneur
+		if !tok {
+			continue
+		}
 		seen[id] = true
-		targets = append(targets, target{id, es[bn], cat, nm, t.leaderPane()})
+		targets = append(targets, target{id, te, cat, nm, t.leaderPane()})
 	}
 	if withRunning {
 		u.proj.mu.Lock()
@@ -78,7 +82,7 @@ func (u *userSpace) attentionTick(withRunning bool) {
 				id := core.UserProjectID(bn, p.Category, p.Project)
 				if p.Running && !seen[id] && len(targets) < userAttnRunMax+len(ids) && es[bn].B.Name != "" {
 					seen[id] = true
-					targets = append(targets, target{id, es[bn], p.Category, p.Project, ""})
+					targets = append(targets, target{id, es[bn].ForProject(p), p.Category, p.Project, ""})
 				}
 			}
 		}

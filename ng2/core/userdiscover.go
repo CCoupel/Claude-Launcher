@@ -21,6 +21,9 @@ type UserProject struct {
 	Image                                    string
 	Meta                                     *UserMeta // dernier état connu, lisible projet arrêté (cl.meta) ; nil si absent ou illisible
 	Color, Layout, HideIdle                  string    // réglages d'affichage du projet (voir ProjectMeta) ; vides = par défaut
+	// Pool de machines (#285) : adresse du serveur où le conteneur est TROUVÉ (aucun label, aucun registre : la machine d'un projet est celle de son conteneur) et nom de
+	// la machine ; vides hors pool.
+	Server, Machine string
 }
 
 // userProjectFrom : valide les labels d'un objet et rend le projet, ou faux (objet à ignorer).
@@ -40,6 +43,10 @@ func (e Engine) DiscoverUserProjects() ([]UserProject, error) {
 	}
 	if e.B.K8s() {
 		return e.discoverK8s()
+	}
+	if e.B.IsPool() {
+		ps, _, err := e.DiscoverUserProjectsPool()
+		return ps, err
 	}
 	return e.discoverDocker()
 }
