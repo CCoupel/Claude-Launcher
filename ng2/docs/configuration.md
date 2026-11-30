@@ -896,8 +896,12 @@ Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres
   s'ouvre quand même. Le mode `oauth` exige une GitHub App installée sur vos dépôts.
 - **Milestones** : la carte d'un projet lit les milestones, issues et PR ouvertes et la dernière release de son dépôt `github.com`
   (API GitHub, avec votre jeton). Sans jeton, la carte le dit.
-- **Connexion claude.ai et consommation** : par backend, comme chez l'administrateur (même affichage). La connexion se voit sans
-  être lue ; la consommation est relevée dans un conteneur déjà en marche, au plus une fois par 5 min et par backend.
+- **Consommation claude** : une seule par utilisateur, lue par le launcher avec le même affichage que l'administrateur. Elle
+  demande un jeton créé par `claude setup-token` sur votre poste, à coller dans **Mes paramètres › Launcher › Consommation**.
+  Le jeton est vérifié, jamais réaffiché, et rangé dans votre coffre **en clair**. Une alerte signale un jeton vieux de 11 mois.
+  - **Attention** : ce jeton est fourni à **toutes** vos sessions de projet (`CLAUDE_CODE_OAUTH_TOKEN`), sur tous vos backends.
+    Un dépôt cloné malveillant peut donc l'utiliser. Ne le collez qu'en le sachant. Un jeton par projet est reporté.
+  - Sans jeton, la session s'ouvre quand même et claude demande `/login`.
 - **Launcher et Conteneurs** : mêmes pages que l'administrateur, filtrées (17 réglages : mise en page, Claude Code, reprise, teams
   et panes, `CTR_STOP_ON_EXIT`, consommation ≥ 300 s). Projets, Couleurs, Pools, Poste, Maquettes et Web n'apparaissent pas. Vos
   réglages sont dans votre espace (`config.json`, `env.yaml`) ; la configuration de l'administrateur ne vous est jamais lue.
@@ -929,6 +933,9 @@ Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres
   refusées, sans que la valeur soit répétée. **N'y mettez pas de secret** : `env.yaml` est versionné avec le dépôt.
 - **Installation de `gh`** : fournie par le bootstrap du conteneur, comme tmux, git et curl. Un échec n'est pas rejoué avant 24 h ;
   un bandeau le signale. Si `gh` manque dans vos dépôts d'image, utilisez une image personnelle.
+- **Adresse des fichiers** : `/files/<identité>/<catégorie>/<projet>/…`, où `<identité>` est votre login GitHub en minuscules. Un
+  ancien lien `/files/<catégorie>/<projet>/…` est redirigé jusqu'à la v7.2.0 ; `/files/<projet>/…` ne fonctionne plus. L'URL
+  de vos projets est donnée à chaque session par la consigne du navigateur. Un autre espace renvoie `403`.
 
 ### Plusieurs launchers sur un même projet
 

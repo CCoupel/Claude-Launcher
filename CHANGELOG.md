@@ -72,6 +72,20 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
 - Bouton « config » d'un projet d'utilisateur (#281) : garde le projet pointé sélectionné (rubrique Projet), comme chez l'administrateur
 - `access.deny` d'un utilisateur (#281) : ne grise plus `config.conf` ni `env.yaml` (ce sont ses fichiers) ; réglages Launcher,
   Conteneurs, reprise et GitHub de nouveau modifiables
+- **[BREAKING] URL des fichiers (#284)** : `/files/<identité>/<catégorie>/<projet>/<chemin>` pour l'admin et l'utilisateur. `<identité>` =
+  login GitHub en minuscules, ou `_admin` (espace partagé par tous les admins). Un autre espace → `403` (partage prévu en v7.3).
+  Résolution exacte puis sans casse ; ambiguïté → `404`. Les anciennes formes (`/files/<catégorie>-<projet>/`, `/files/<catégorie>/<projet>/`)
+  sont redirigées en `301` jusqu'à v7.2.0 ; la forme courte `/files/<projet>/` de l'utilisateur est supprimée. L'URL est annoncée à
+  chaque session par `CL_BROWSER_HINT`, dont le hook `SessionStart` est posé par le launcher dans `/space/.claude/settings.json` des
+  conteneurs d'utilisateur (le template n'en fournit aucun)
+- Consommation par utilisateur (#286) : **une** consommation par utilisateur, lue par le launcher avec le code de l'admin. Remplace la
+  consommation par backend du LOT-3.3 (#281), retirée
+- Jeton claude de l'utilisateur (#286) : `claude setup-token` collé dans « Mes paramètres › Launcher › Consommation », vérifié, jamais
+  réaffiché, rangé dans le coffre **en clair** (#279). Alerte à 11 mois. Injecté par stdin dans **toutes** les sessions de projet de
+  l'utilisateur (`CLAUDE_CODE_OAUTH_TOKEN`, jamais aux backends) : il est donc **exposé à tous ses projets**, y compris un dépôt cloné
+  malveillant. Ne le collez qu'en le sachant. L'administrateur garde les identifiants du hub
+- Durées de session (#284) : `auth.sessionDuration` / `auth.sessionRefresh` (cookie oauth2-proxy), et `externalIngress.sessionDuration`,
+  réglables dans `values-<env>.yaml`
 - Bandeaux « github-… » (#281) : `gh` absent de l'image, tmux trop ancien (< 3.2), jeton de la connexion absent, échéance,
   échec de `setup-git` : orange, non cliquables, non masquables
 - Configuration de l'utilisateur (#281, cycle 2) : les pages Launcher et Conteneurs de l'utilisateur sont celles de l'administrateur,

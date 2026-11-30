@@ -348,6 +348,10 @@ Le mode `oauth` du jeton GitHub (`contracts/user-backends.md` §8) l'exige, avec
 de l'utilisateur. Le jeton expire 8 h après sa réception ; un PAT reste conseillé pour les sessions longues. La valeur `true`
 est posée en QUALIF ; sa tenue réelle avec le sidecar oauth2-proxy reste à valider.
 
+**Durées de session (v7.1.0, #284).** `auth.sessionDuration` et `auth.sessionRefresh` règlent le cookie oauth2-proxy ;
+`externalIngress.sessionDuration` règle la session de l'accès externe. Ils se règlent dans `values-<env>.yaml`. L'instance
+d'interface garde 10 min ; le jeton GitHub de connexion, lui, expire 8 h après sa réception.
+
 **Pools de machines des utilisateurs (v7.1.0, #285).** `users.maxPools` (défaut 5, de 1 à 50) et `users.maxPoolHosts` (défaut 10,
 de 1 à 100) fixent les plafonds des pools de chaque utilisateur (5 pools, 10 machines par pool). Une valeur hors bornes est refusée
 par le launcher, à l'enregistrement et à l'usage. Transmises au launcher par `CL_USERS_MAX_POOLS` et `CL_USERS_MAX_POOL_HOSTS` ; au-delà, refus nommé à

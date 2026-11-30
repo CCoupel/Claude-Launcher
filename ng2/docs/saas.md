@@ -353,3 +353,22 @@ Contrat : `contracts/user-backends.md` §3 (pools), §5 (placement v6), §6 bis 
 - **Correctifs du cycle 2** : `access.deny` d'un utilisateur ne grise plus ses propres fichiers ; le bouton « config » garde le
   projet pointé.
 - **Dette** : README au dernier lot ; PC1 à confirmer ; `backends-utilisateur.md` (cité au plan C10) n'existe pas encore.
+
+## 11. Ajouts v7.1.0 — LOT-4 (#284 et #286)
+
+Contrat : `contracts/web-server.md` (v7.1.0 LOT-4, `/files`), `contracts/user-backends.md` §4 (consommation, `setup-token`) et
+§8 (connexion de claude), `contracts/auth.md` (durées de session).
+
+- **Adresse des fichiers (BREAKING)** : `/files/<identité>/<catégorie>/<projet>/<chemin>`. `<identité>` = login GitHub canonique
+  (minuscules) ou `_admin` pour tous les admins. Un autre espace → `403` ; la fusion des espaces (partage) est reportée à v7.3.
+  Anciennes formes en `301` jusqu'à v7.2.0. Un login renommé ne donne plus accès à rien d'autre : la nouvelle URL est annoncée
+  à chaque session. Le hook `SessionStart` (`CL_BROWSER_HINT`) est posé par le launcher dans `/space/.claude/settings.json`
+  des conteneurs d'utilisateur ; le template n'en fournit aucun.
+- **Consommation par utilisateur** : un seul relevé par utilisateur, par le code de l'admin (`fetchUsage`). Le relevé par backend
+  de LOT-3.3 est retiré.
+- **Jeton `setup-token` (#286)** : stocké **en clair** dans le coffre (#279), jamais réaffiché, alerte à 11 mois. Injecté dans
+  toutes les sessions de l'utilisateur (`CLAUDE_CODE_OAUTH_TOKEN`), **donc exposé à tous ses projets, dépôts clonés compris** : risque
+  à lire avant de coller. Limite : le jeton `setup-token` n'est pas forcément lisible par le point de consommation (portée à vérifier).
+- **Durées de session** : cookie oauth2-proxy réglable (`auth.sessionDuration`, `auth.sessionRefresh`, et
+  `externalIngress.sessionDuration` dans `values-<env>.yaml`). Instance d'interface : 10 min. Jeton GitHub de connexion : 8 h.
+- **Hors périmètre** : le jeton par projet (#287) est reporté.

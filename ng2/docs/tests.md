@@ -30,6 +30,11 @@ réel `cl`, `cl-hidden` et le serveur `claude-desk-ng2` sont ignorés), ou si un
 `git rev-parse --git-path index.lock`, valable en worktree). Les lectures git du launcher ne prennent plus de verrou (`GIT_OPTIONAL_LOCKS=0`) et n'exécutent plus
 `git describe --dirty` : le suffixe `-dirty` vient de `git status --porcelain`.
 
+Tests de la v7.1.0 LOT-4 (#284, #286) : `/files/<identité>/…` (exact puis sans casse, ambiguïté `404`, autre espace `403`, `_admin`,
+anciennes formes en `301` construites par le launcher, segment `__` refusé, traversée refusée) ; hook `SessionStart` fusionné sans
+écraser les réglages ; jeton `setup-token` (vérification 200/401/403, coffre `0600`, canari sur toutes les sorties) ; consommation
+par utilisateur (cache, recul sur 429, ancien jeton, bandeaux, plafond des dépôts) ; `CLAUDE_CODE_OAUTH_TOKEN` par stdin.
+
 Tests de la v7.1.0 LOT-3.3 cycle 3 (#281, #285) : espaces « Mes paramètres » / « Administration » (onglet absent pour un utilisateur,
 rail par rôle, Launcher scindé coïncidant avec la liste blanche du serveur) ; pools de l'utilisateur (isolement, unicité, question,
 trace, refus de bout en bout, plafonds 10 et 5, quota) ; `env:` du projet (priorité, refus, stdin, export quoté, aperçu d'origine) ;

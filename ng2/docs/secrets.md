@@ -67,6 +67,11 @@ une URL, un manifeste ou un journal. Le helper `gh auth setup-git` lit `GH_TOKEN
 valeurs qui ressemblent à un secret (jetons GitHub, `sk-ant-`, AWS, Slack, clé privée PEM, `Bearer`) sont refusées sans être
 répétées. Pour un secret, utilisez le réglage global `EXTRA_ENVS` (dans la configuration de l'espace, pas dans le dépôt).
 
+**Jeton `claude setup-token` (v7.1.0, #286).** Rangé en clair dans le coffre de l'utilisateur (`vault/_claude/token`, `0600`, #279).
+Il est fourni par stdin à **toutes** les sessions de projet de l'utilisateur (`CLAUDE_CODE_OAUTH_TOKEN`), jamais aux backends. Un
+dépôt cloné malveillant peut donc le lire : ne le collez qu'en le sachant. Jamais réaffiché, jamais dans `argv`, l'URL, un journal
+ou `audit.jsonl`.
+
 ## Qui écrit le coffre (v7.0.0)
 
 Avec l'authentification activée (`auth.enabled: true`), **seul un administrateur** peut écrire dans le coffre : clé ssh,
