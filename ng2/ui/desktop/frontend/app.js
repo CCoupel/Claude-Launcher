@@ -2247,7 +2247,9 @@ function runEffectLink(l) {
 // champ éditable ni dans le stockage du navigateur ; `onChange(state)` reçoit { shown, value, left, msg, busy }.
 const EYES = new Set();
 function createEye(fetchValue, onChange, opt) {
-  const o = Object.assign({ ms: 30000, setT: setTimeout, clearT: clearTimeout, setI: setInterval, clearI: clearInterval }, opt || {});
+  // Minuteries natives enveloppées : appelées comme MÉTHODES de `o` (o.clearT(...)), `this` serait `o` et Chrome lève « Illegal invocation » (setTimeout / clearTimeout
+// exigent `this === window`) : le rendu des réglages se figeait dès qu'un œil existait (page Plateforme, #285).
+  const o = Object.assign({ ms: 30000, setT: (f, d) => setTimeout(f, d), clearT: (t) => clearTimeout(t), setI: (f, d) => setInterval(f, d), clearI: (t) => clearInterval(t) }, opt || {});
   let value = null, left = 0, msg = '', busy = false, tm = null, iv = null, gen = 0;
   const state = () => ({ shown: value !== null, value, left, msg, busy });
   const emit = () => onChange(state());
@@ -2276,7 +2278,7 @@ const eyesShown = () => [...EYES].some((e) => e.state().shown); // une valeur es
 const canReveal = (x) => !!x && x.reveal === true;
 // texte d'état après enregistrement : `note` (backends.yaml, hub, env.yaml ; absent pour config.conf, remplacé par `apply`)
 const savedNote = (note) => (note ? ' ' + note : '');
-function eyesHide() { for (const e of [...EYES]) e.hide(); EYES.clear(); }
+function eyesHide() { for (const e of [...EYES]) { try { e.hide(); } catch (err) { /* un œil défaillant ne doit jamais bloquer un rendu */ } } EYES.clear(); }
 // Déplacer / renommer un projet (#216) ─────────────────────────────────────
 // Fonctions pures (testdata/project_move.js).
 // env.yaml d'un projet : lecture seule tant que le projet est ouvert (formulaire Réglages et éditeur YAML).

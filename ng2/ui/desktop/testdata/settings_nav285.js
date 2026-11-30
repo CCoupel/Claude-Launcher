@@ -15,15 +15,21 @@ class N {
   text() { return this._tc + this.children.map((c) => (c.text ? c.text() : '')).join(' '); }
 }
 const walk = (n, f) => { f(n); for (const c of n.children || []) walk(c, f); };
+// Minuteries « strictes » comme Chrome : appelées comme méthode d'un objet (this !== undefined) -> TypeError « Illegal invocation » (node, lui, le tolère : c'est pourquoi le gel n'a jamais été vu)
+function strictT(fn) { return function () { 'use strict'; if (this !== undefined) throw new TypeError('Illegal invocation'); return fn.apply(undefined, arguments); }; }
+const appSrc = fs.readFileSync(process.argv[3] || require('path').join(__dirname, '..', 'frontend', 'app.js'), 'utf8');
+const grabApp = (re) => { const i = appSrc.search(re); let d = 0; for (let k = appSrc.indexOf('{', i); k < appSrc.length; k++) { if (appSrc[k] === '{') d++; else if (appSrc[k] === '}' && --d === 0) return appSrc.slice(i, k + 1); } };
 const ctx = {
-  document: { createElement: (t) => new N(t), activeElement: null, querySelectorAll: () => [], getElementById: () => null }, console, window: { isSecureContext: true }, setTimeout, setInterval() {}, clearTimeout() {}, confirm: () => true,
+  document: { createElement: (t) => new N(t), activeElement: null, querySelectorAll: () => [], getElementById: () => null }, console, window: { isSecureContext: true }, setTimeout: strictT(setTimeout), setInterval: strictT(() => 0), clearTimeout: strictT(clearTimeout), clearInterval: strictT(() => {}), confirm: () => true,
   el: (t, c, x) => { const n = new N(t); if (c) n.className = c; if (x != null) n.append(String(x)); return n; },
   $: (id) => byId[id] || new N('x'),
   r1Gate: (x) => x, flash() {}, openModal(fn) { const b = new N('div'); b.classList.add = () => {}; b.innerHTML = ''; fn(b); const w = (n) => { if (n.id) byId[n.id] = n; for (const c of n.children || []) w(c); }; w(b); }, closeModal() {}, S: { snap: { rows: [], webUI: { state: 'on', server: true, enabled: true, access: 'proxy', listen: '0.0.0.0:8080', lan: true } } }, effectBubble: () => null, isWebClient: () => true, canReveal: () => false,
   whoSpace: null, whoUser: { login: 'admin@local' }, call: async (m, a) => { if (m === 'configModel') return a.kind === 'hub' ? REAL.hub : a.kind === 'config.conf' ? REAL.conf : a.kind === 'env.yaml' ? REAL.env : { exists: false, path: 'backends.yaml', mtime: '', problems: [], model: { backends: [], pools: [], defaults: {}, images: [] } }; if (m === 'backendStates') return { states: {}, load: {} }; return {}; }, FONT_SIZE: 14, MIN_FONT: 8, MAX_FONT: 32, setFontSize() {}, prefs: { get: () => false }, applyBar() {}, pjLoad: async () => {}, savedNote: () => '',
-  layoutDrop() {}, paintLayoutButton() {}, DW_DEFAULT: '', FONT_DEFAULT: 14, createEye: () => ({ toggle() {}, hide() {}, state: () => ({}) }), eyesHide() {}, eyesShown: () => false, CARDS_DEFAULT: 14, zoneSize: () => 14, zoneStep() {}, zoneDefault: () => 14, TREE_DEFAULT: 14,
+  layoutDrop() {}, paintLayoutButton() {}, DW_DEFAULT: '', FONT_DEFAULT: 14, CARDS_DEFAULT: 14, zoneSize: () => 14, zoneStep() {}, zoneDefault: () => 14, TREE_DEFAULT: 14,
 };
 vm.createContext(ctx);
+// VRAI œil d'app.js (createEye / eyesHide / eyesShown), minuteries strictes
+vm.runInContext('const EYES = new Set();\n' + grabApp(/function createEye\(/) + '\n' + grabApp(/function eyesHide\(/) + '\nconst eyesShown = () => [...EYES].some((e) => e.state().shown);', ctx);
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { openSettings, ST, ST_RAIL, stRender, stRenderPage, stRenderRail, stRenderFoot, stSpaceOf, docDraftOf };', ctx);
 const { openSettings, ST, ST_RAIL, stRender, stSpaceOf, docDraftOf } = ctx.__t;
 let ko = 0;
@@ -58,6 +64,12 @@ const walkThrough = (admin) => {
   if (admin) { clickTab('Administration'); assert.ok(content().includes('Plateforme') || content().length > 0); clickTab('Mes paramètres'); visit('Pools', 'Pools de machines'); }
 };
 check('admin : Administration → 4 rubriques → Mes paramètres → 5 rubriques', () => walkThrough(true));
+check('œil de la page Plateforme (minuteries strictes) : Plateforme → Ce poste → Mes paramètres › Backends : le contenu change à chaque clic', () => {
+  setup(true); stRender(); clickTab('Administration'); assert.ok(content().includes('Plateforme'));
+  let eyes = 0; walk(byId.stpg, (n) => { if (/\beye\b/.test(n.className || '')) eyes++; }); assert.ok(eyes > 0, 'aucun œil sur la page Plateforme (le cas du gel)');
+  clickRail('Ce poste'); assert.ok(content().includes('Ce poste'), 'figé après la page Plateforme : ' + content().slice(0, 80));
+  clickTab('Mes paramètres'); clickRail('Backends'); assert.ok(content().includes('Backends'), 'figé au retour sur Mes paramètres');
+});
 check('une page qui lève une exception ne fige ni le rail ni les onglets (admin)', () => {
   setup(true); stRender(); const orig = ctx.stPageHub; ctx.stPageHub = () => { throw new Error('boum'); }; const err = console.error; let logged = 0; ctx.console = { error() { logged++; }, log() {} };
   try {
