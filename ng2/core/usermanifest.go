@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"strconv"
@@ -135,7 +136,7 @@ func (e Engine) userManifestN(proj string, env EnvSpec, replicas int) ([]byte, e
 	obj := UserObjName(e.B.uid, cat, name)
 	uid, gid := e.B.runAs()
 	labels := e.userLabels(obj, cat, name)
-	ann := map[string]string{"cl.image": env.Image, "cl.mounts": mountsModel}
+	ann := map[string]string{"cl.image": env.Image, "cl.mounts": mountsModel, "cl.boot": bootHash(UserBootstrapScript(int(uid), int(gid)))}
 	envs := []map[string]string{{"name": "HOME", "value": "/space/.claude/home"}, {"name": "CLAUDE_CONFIG_DIR", "value": "/space/.claude"},
 		{"name": "XDG_CONFIG_HOME", "value": "/space/.claude/home/.config"}, {"name": "LANG", "value": "C.UTF-8"}, {"name": "DISABLE_AUTOUPDATER", "value": "1"}}
 	ctr := map[string]any{
@@ -267,3 +268,43 @@ func (e Engine) userExecArgv(name string, tty bool, argv ...string) []string {
 
 // RunAsValues : identité du traitement d'un projet de ce backend (run_as du backend, sinon le réglage du chart).
 func (b BackendConf) RunAsValues() (uid, gid int64) { return b.runAs() }
+
+// bootHash : empreinte courte du script de démarrage (bootstrap root) d'un projet — notée dans l'objet pour détecter qu'il vient d'une version plus ancienne du launcher.
+func bootHash(script string) string {
+	h := sha256.Sum256([]byte(script))
+	return hex.EncodeToString(h[:6])
+}
+
+// refreshUserBootstrap : le script de démarrage d'un StatefulSet est celui de la version du launcher qui l'a CRÉÉ (paquets, gh…). Un projet ARRÊTÉ dont l'objet porte un script plus
+// ancien (annotation cl.boot absente ou différente) reçoit le script courant AVANT d'être démarré (patch du gabarit, sans redémarrage puisqu'il n'a aucune réplique) ; un projet en
+// marche n'est jamais touché (un patch redémarrerait son pod et tuerait la session) : une note le dit. docker/podman : la commande d'un conteneur ne se change pas (RecreateContainer).
+func (e Engine) refreshUserBootstrap(obj string, log io.Writer) {
+	if !e.B.K8s() {
+		return
+	}
+	uid, gid := e.B.runAs()
+	script := UserBootstrapScript(int(uid), int(gid))
+	want := bootHash(script)
+	out, err := e.output(e.kcmd("get", "statefulset", obj, "-o", `jsonpath={.metadata.annotations.cl\.boot}|{.spec.replicas}`), 256)
+	if err != nil {
+		return
+	}
+	cur, rep, _ := strings.Cut(strings.TrimSpace(string(out)), "|")
+	if cur == want {
+		return
+	}
+	if rep != "0" {
+		fmt.Fprintf(log, "  \033[33m⚠ projet démarré par une version plus ancienne du launcher : ses outils (gh…) seront mis à jour à la prochaine ouverture après sa fermeture\033[0m\n")
+		return
+	}
+	patch, _ := json.Marshal(map[string]any{
+		"metadata": map[string]any{"annotations": map[string]string{"cl.boot": want}},
+		"spec": map[string]any{"template": map[string]any{
+			"metadata": map[string]any{"annotations": map[string]string{"cl.boot": want}},
+			"spec":     map[string]any{"containers": []map[string]any{{"name": "main", "command": []string{"sh", "-c", script}}}},
+		}},
+	})
+	if perr := e.kcmd("patch", "statefulset", obj, "-p", string(patch)).Run(); perr != nil {
+		fmt.Fprintf(log, "  \033[33m⚠ mise à jour du script de démarrage impossible : les outils fournis par le démarrage peuvent manquer\033[0m\n")
+	}
+}

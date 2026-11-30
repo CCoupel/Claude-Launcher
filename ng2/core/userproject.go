@@ -263,8 +263,13 @@ func (e Engine) ensureUser(proj string, env EnvSpec, log io.Writer) (string, err
 		if err := e.startRaw(cat, name); err != nil {
 			return "", err
 		}
-	} else if err := e.StartUserProject(cat, name); err != nil {
-		return "", err
+	} else {
+		if oerr := e.ownerOf(obj); oerr == nil { // jamais sur l'objet d'un autre
+			e.refreshUserBootstrap(obj, log)
+		}
+		if err := e.StartUserProject(cat, name); err != nil {
+			return "", err
+		}
 	}
 	if e.B.K8s() {
 		return obj + "-0", nil
