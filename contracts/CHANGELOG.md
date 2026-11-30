@@ -25,7 +25,12 @@
   - Coffre **par compte** (`admins/<compte>/vault/_claude/`, PA1).
   - Source : jeton collé, sinon identifiants du hub.
   - Consommation par compte connecté ; injection par stdin dans ses sessions, jamais dans `settings.json`.
-  - `USAGE_REFRESH_SEC` : borne basse de 60 s pour tous (au lieu de 300 s pour l'utilisateur).
+  - `USAGE_REFRESH_SEC` : borne basse de **120 s pour l'utilisateur** (son défaut, au lieu de 300 s) et de **60 s pour
+    l'admin** (audit m2 : le pod lit pour tous les utilisateurs ; un plafond global des lectures est la piste pour
+    descendre à 60 s).
+  - Ouvreur d'une session admin enregistré seulement à la création réelle, effacé à la fermeture, jamais pour un
+    non-admin (`users.enabled=false`) ; propagation limitée aux sessions créées par le compte ; échec d'injection →
+    avertissement nommé.
   - `auth.md` §4 : `claudeToken*` hors R1 pour tout compte.
   - **Livré en v7.1.0** (instantané de l'admin commun à ses clients) : la consommation affichée chez l'admin reste celle
     des identifiants du hub. Le jeton collé est injecté dans les sessions en conteneur. La lecture par jeton, les

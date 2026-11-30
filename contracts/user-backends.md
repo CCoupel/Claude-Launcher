@@ -368,8 +368,8 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   - Stockage : `vault/_claude/token` (`0600`, pas de lien, **en clair : #279**, risque écrit dans l'aide, `saas.md` et
     `secrets.md`) ; `vault/_claude/meta.json` (date, empreinte), lu avec `Lstat`.
 - **Lecture** :
-  - le launcher appelle le point de consommation avec ce jeton, toutes les `USAGE_REFRESH_SEC` du compte (**≥ 60 s,
-    aligné sur l'admin**) ;
+  - le launcher appelle le point de consommation avec ce jeton, toutes les `USAGE_REFRESH_SEC` du compte (**≥ 120 s
+    pour un utilisateur**, ≥ 60 s pour l'admin, voir §7 bis) ;
   - jeton en mémoire le temps de l'appel ; **cache en mémoire** par utilisateur (aucun fichier : §12.10 inchangé) ;
   - même recul que l'admin sur `429`.
 - **Affichage** : composant `#usage` / `#login` de l'admin, mêmes champs (`usage`, `usageMsg`, `stale`, `login`,
@@ -417,8 +417,16 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
     - Elle passe par l'entrée standard d'une commande tmux, **jamais dans `argv` ni dans le `settings.json`** du
       `.claude` commun (à la différence du `GH_TOKEN` de l'admin aujourd'hui, écrit dans ce `settings.json` par `core/settingsenv.go:37` : écart connu, hors #286).
     - Avec les identifiants du hub, rien n'est injecté : claude les lit lui-même dans le `.claude` commun.
-    - Une session déjà ouverte garde le jeton de celui qui l'a ouverte ; un autre admin qui s'y attache l'utilise
-      (espace partagé). C'est documenté.
+    - **Ouvreur** **[CHANGED, audit sécurité]** :
+      - il n'est enregistré qu'à la **création réelle** de la session (pas à un rattachement), et effacé à la
+        fermeture de l'onglet ;
+      - jamais pour un non-admin quand `users.enabled=false` (espace commun : aucun jeton de compte n'est injecté).
+    - **Propagation** (pose ou retrait du jeton après `claudeTokenSet` / `claudeTokenDelete`) : elle ne vise que les
+      sessions **créées par ce compte**. Une session existante reçoit le jeton courant (`set-environment`) ou le perd
+      (`set-environment -r`).
+    - **Échec d'injection** → avertissement nommé, ouverture poursuivie sans jeton.
+    - Un autre admin qui s'attache à une session ouverte par un admin A utilise le jeton de A (espace partagé). C'est
+      documenté.
   - **Bandeaux** `claude-*` : chez l'admin en v7.2.0 (#290). En v7.1.0, la boîte « Claude » affiche `usageNote` (source
     réelle de la consommation affichée).
   - **Hook et hint** : inchangés chez l'admin. Le hook est déjà posé par `SyncBrowserHook(ClaudeDir())`, et `/files/_admin/…`
@@ -769,7 +777,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | Reprise de session | `RESUME_MODE`, `RESUME_MAX_AGE_H` | lecture par exec, voir « Reprise » ci-dessous |
 | Teams et panes | `ATTENTION_NOTIFY`, `TEAM_HIDE_IDLE_ENABLED`, `TEAM_HIDE_IDLE`, `LAYOUT_2ROW_LEADER_PCT`, `LAYOUT_3ROW_LEADER_NUM`, `LAYOUT_3ROW_MID_NUM`, `LAYOUT_3ROW_DEN` | — |
 | Conteneurs | `CTR_STOP_ON_EXIT` (défaut désactivé) | arrêt de **ses** conteneurs à la fin de claude, à sa demande, **seulement si l'absence de session tmux est certaine** (`SessionAbsentSure`) : une erreur d'exec, un délai dépassé ou une réponse ambiguë **ne ferment rien** ; **P17 précisé** : le launcher n'arrête jamais un conteneur d'utilisateur de lui-même ; relance sur Ouvrir ou F5 seulement (P20) |
-| Consommation | `USAGE_REFRESH_SEC` | borne basse **60 s**, **comme l'admin** (**[CHANGED LOT-4]** : les 300 s venaient du relevé par exec dans les conteneurs, retiré ; la lecture se fait maintenant par le launcher, par jeton, avec le recul sur `429` de l'admin) ; une valeur plus basse est refusée avec un message nommé. **[#286]** La rubrique porte aussi la boîte « Claude » (jeton `setup-token`, §4) |
+| Consommation | `USAGE_REFRESH_SEC` | borne basse **120 s pour l'utilisateur** (égale à son défaut), **60 s pour l'admin** (**[CHANGED LOT-4, audit sécurité m2]**). Les 300 s venaient du relevé par exec, retiré. 120 s pour l'utilisateur, parce que le pod du launcher lit pour **tous** les utilisateurs vers le même fournisseur : un plafond global des lectures serait la piste pour redescendre à 60 s. Une valeur plus basse est refusée avec un message nommé. **[#286]** La rubrique porte aussi la boîte « Claude » (jeton `setup-token`, §4) |
 
 - **Réservées à l'admin, jamais renvoyées** : `GITHUB_DIR`, `GITHUB_DIRS`, `SHARE_WRITE_TIMEOUT` (la rubrique Projets
   disparaît donc), `CLAUDE_CONFIG_DIR`, `GITHUB_TOKEN`, toute la rubrique Couleurs (`PANE_*`, `COLOR_PALETTE`). Les pages
