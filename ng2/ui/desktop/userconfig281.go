@@ -215,3 +215,11 @@ func (u *userSpace) cfgForget() {
 	u.cfgAt = time.Time{}
 	u.cfgMu.Unlock()
 }
+
+// sessionGone : la session du projet a disparu (fin de claude). Projet d'utilisateur : seulement si l'absence est CERTAINE (une erreur d'exec ne ferme rien) ; admin : comme avant.
+func (t *projTerm) sessionGone() bool {
+	if t.user != nil {
+		return t.user.e.SessionAbsentSure(t.ctr)
+	}
+	return !t.e.HasSession(t.ctr)
+}

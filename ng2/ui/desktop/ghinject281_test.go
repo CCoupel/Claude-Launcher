@@ -125,3 +125,22 @@ func ghInjectOpenToken(t *testing.T, uid, token string) {
 		t.Fatal(err)
 	}
 }
+
+// audit sécu cycle 2, M1 : tmux < 3.2 (pas de « new-session -e ») — l'ouverture ne échoue jamais : variables et jeton posés par set-environment, session relancée.
+func TestTmuxAncienReplisetEnvironment281(t *testing.T) {
+	u := ut4Start(t)
+	if err := os.WriteFile(filepath.Join(u.files, "oldtmux"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ghInjectOpen(t, u, canaryInject)
+	calls := u.calls()
+	if !strings.Contains(calls, "set-environment") || !strings.Contains(calls, "respawn-pane") {
+		t.Errorf("repli set-environment absent :\n%s", calls)
+	}
+	if strings.Contains(calls, canaryInject) {
+		t.Errorf("jeton dans l'argv :\n%s", calls)
+	}
+	if b, _ := os.ReadFile(filepath.Join(u.files, "stdin.log")); !strings.Contains(string(b), canaryInject) {
+		t.Errorf("jeton absent du stdin : %q", b)
+	}
+}

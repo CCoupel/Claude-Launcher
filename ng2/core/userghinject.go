@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"io"
 	"regexp"
 	"strconv"
@@ -124,12 +123,6 @@ func (e Engine) userTmuxVersion(obj string) string {
 // userGithubNotes : jeton et git d'une ouverture ; notes affichables. tok « » : variables retirées d'une session existante, entrées du helper gh retirées.
 func (e Engine) userGithubNotes(obj, image, tok string, existing bool, out io.Writer) (usedTok string, notes []string) {
 	usedTok = tok
-	if tok != "" && !existing {
-		if v := e.userTmuxVersion(obj); tmuxVersionRE.MatchString(v) && !tmuxHasNewSessionEnv(v) { // version illisible : on tente (jamais bloquer sur un doute)
-			notes = append(notes, fmt.Sprintf("tmux %s trop ancien dans l'image %s : jeton GitHub non transmis (tmux ≥ 3.2 requis)", tmuxVersionOf(v), imageOrDefault(image)))
-			usedTok = ""
-		}
-	}
 	if existing {
 		if err := e.userSetSessionToken(obj, out, tok); err != nil {
 			notes = append(notes, "jeton GitHub non transmis à la session ouverte : "+ScrubMessage(err.Error()))
@@ -151,4 +144,58 @@ func imageOrDefault(img string) string {
 		return UserDefaultImage()
 	}
 	return img
+}
+
+// userOldTmux : le tmux du conteneur est connu et antérieur à 3.2 (pas de « new-session -e »). Version illisible : faux (on tente, avec repli si l'option échoue).
+func (e Engine) userOldTmux(obj string) (old bool, version string) {
+	v := e.userTmuxVersion(obj)
+	return tmuxVersionRE.MatchString(v) && !tmuxHasNewSessionEnv(v), tmuxVersionOf(v)
+}
+
+// userSessionVars : variables à poser dans la session — jeton GitHub (si non vide) puis variables du launcher de l'utilisateur.
+func userSessionVars(tok string, env []string) []string {
+	var out []string
+	if tok != "" {
+		for _, v := range ghEnvVars {
+			out = append(out, v+"="+tok)
+		}
+	}
+	return append(out, env...)
+}
+
+// userNewSessionWithEnv : crée la session avec ses variables. tmux ≥ 3.2 : « new-session -e » (valeurs par le stdin). tmux plus ancien, ou « -e » refusé : session
+// créée SANS, variables posées par set-environment (valeurs par le stdin), puis le shell du premier pane est relancé (respawn-pane) pour les recevoir. Jamais
+// d'échec à cause des variables : l'ouverture continue, une note le dit.
+func (e Engine) userNewSessionWithEnv(obj string, out io.Writer, tok string, env []string, oldTmux bool, image string, args ...string) (notes []string, err error) {
+	if !oldTmux {
+		if err = e.userNewSession(obj, out, tok, env, args...); err == nil {
+			return nil, nil
+		}
+		if tok == "" && len(env) == 0 {
+			return nil, err
+		}
+		_ = e.Exec(obj, false, nil, io.Discard, TmuxIn("kill-session", "-t", "="+CtrSession)...) // « -e » refusé : repli, la session n'a pu être créée qu'à moitié
+	}
+	if err = e.userNewSession(obj, out, "", nil, args...); err != nil {
+		return nil, err
+	}
+	vars := userSessionVars(tok, env)
+	if len(vars) == 0 {
+		return nil, nil
+	}
+	if serr := e.userSetSessionEnv(obj, out, vars); serr != nil {
+		return []string{"variables d'environnement non transmises à la session : " + ScrubMessage(serr.Error())}, nil
+	}
+	if rerr := e.Exec(obj, false, nil, io.Discard, TmuxIn("respawn-pane", "-k", "-t", "="+CtrSession+":")...); rerr != nil {
+		notes = append(notes, "variables posées par set-environment : disponibles pour les nouveaux panes seulement ("+imageOrDefault(image)+")")
+	}
+	return notes, nil
+}
+
+// SessionAbsentSure : la session tmux du projet est CERTAINEMENT absente — la commande a tourné dans le conteneur et a répondu « absente ». Une erreur d'exec (conteneur
+// injoignable, API en échec) n'est pas une absence : faux, rien ne doit être arrêté sur un doute (CTR_STOP_ON_EXIT, P17).
+func (e Engine) SessionAbsentSure(obj string) bool {
+	script := `if "$@" >/dev/null 2>&1; then echo PRESENT; else echo ABSENT; fi`
+	out, err := e.execOut(obj, userReadTimeout, 64, nil, append([]string{"sh", "-c", script, "sh"}, TmuxIn("has-session", "-t", "="+CtrSession)...)...)
+	return err == nil && strings.TrimSpace(string(out)) == "ABSENT"
 }

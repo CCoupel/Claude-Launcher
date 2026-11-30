@@ -2,6 +2,7 @@ package core
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -54,5 +55,26 @@ func TestNotePackagesNonInstalles281(t *testing.T) {
 	}
 	if ps := ValidateUserEnv([]byte("setup:\n  - echo ok\n")); len(ps) != 0 {
 		t.Errorf("env sans packages : %+v", ps)
+	}
+}
+
+// audit sécu cycle 2, m1 : « session absente » n'est vraie que si la commande a tourné et l'a dit ; une erreur d'exec ne ferme jamais rien.
+func TestSessionAbsenteCertaine281(t *testing.T) {
+	dir, e := lotFake281(t)
+	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\ncase \"$1\" in exec)\n  if [ -f " + dir + "/broken ]; then exit 3; fi\n  if [ -f " + dir + "/absent ]; then echo ABSENT; else echo PRESENT; fi ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	obj := e.ObjectName("cat", "p")
+	if e.SessionAbsentSure(obj) {
+		t.Error("session présente prise pour absente")
+	}
+	_ = os.WriteFile(filepath.Join(dir, "absent"), nil, 0o644)
+	if !e.SessionAbsentSure(obj) {
+		t.Error("absence certaine non reconnue")
+	}
+	_ = os.WriteFile(filepath.Join(dir, "broken"), nil, 0o644) // exec en échec : doute
+	if e.SessionAbsentSure(obj) {
+		t.Error("erreur d'exec prise pour une absence : le conteneur serait arrêté sur un doute")
 	}
 }

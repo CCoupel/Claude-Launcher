@@ -74,6 +74,8 @@ case "$1" in
     case "$*" in *"IFS= read -r t"*) cat >> "$F/stdin.log" ;; esac   # #281 : le jeton GitHub n'arrive que par le stdin d'un exec fixe
     case "$*" in
       *"echo present; head -c"*) [ -f "$S.readfail" ] && exit 3; [ -n "$ctr" ] && ! grep -q "^$ctr|running|" "$S" && exit 1; if [ -f "$F/state.json" ]; then echo present; head -c 4097 "$F/state.json"; else echo absent; fi ;;
+      *"set-environment"*) : ;; # la valeur arrive par le stdin (capturé dans stdin.log) : le faux tmux ne la rejoue pas
+      *"tmux -V"*) if [ -f "$F/oldtmux" ]; then echo "tmux 3.1"; else tmux -V; fi ;;
       *" tmux "*)
         args=""; seen=0; skip=0
         for a in "$@"; do
