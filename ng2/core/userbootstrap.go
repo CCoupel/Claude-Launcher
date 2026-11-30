@@ -34,15 +34,7 @@ func UserBootstrapScript(uid, gid int) string {
 	return fmt.Sprintf(`D=/space; M=/space/.claude/.cl-owner; R=/space/.claude-launcher/ready; U=%[1]d; G=%[2]d
 [ -L "$D/.claude-launcher" ] && rm -f "$D/.claude-launcher"; [ -L "$D/.claude" ] && rm -f "$D/.claude"; [ -L "$M" ] && rm -f "$M"
 rm -f "$R" 2>/dev/null
-need=""
-for c in tmux git curl; do command -v $c >/dev/null 2>&1 || need="$need $c"; done
-if [ -n "$need" ]; then
-  if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $need >/dev/null 2>&1
-  elif command -v apk >/dev/null 2>&1; then apk add --no-cache $need >/dev/null 2>&1
-  elif command -v dnf >/dev/null 2>&1; then dnf install -y -q $need >/dev/null 2>&1
-  fi
-fi
-cur=$(cat "$M" 2>/dev/null); own=$(stat -c %%u:%%g "$D" 2>/dev/null)
+%[6]scur=$(cat "$M" 2>/dev/null); own=$(stat -c %%u:%%g "$D" 2>/dev/null)
 if [ "$cur" != "$U:$G" ]; then
   if chown -R -h %[1]d:%[2]d /space 2>/dev/null; then mkdir -p $D/.claude && rm -f "$M" && (set -C; printf '%%s' "$U:$G" > "$M") && chown -h %[1]d:%[2]d $D/.claude "$M"; fi
 elif [ "$own" != "$U:$G" ]; then chown -h %[1]d:%[2]d /space 2>/dev/null
@@ -52,7 +44,7 @@ if ! E=$(%[3]s true 2>&1); then echo "échec de l'abandon des privilèges : $(pr
 %[3]s sh -c ': > /space/.claude-launcher/ready' 2>/dev/null || { mkdir -p /space/.claude-launcher && : > "$R"; }
 P='trap "exit 0" TERM INT; while :; do sleep 3600 & wait $!; done'
 exec %[3]s env %[5]s sh -c "$P"
-`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "))
+`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsScript)
 }
 
 // StorageChownNeeded : le chown du stockage est-il nécessaire ? Marqueur « <uid>:<gid> » ET propriétaire de /space égaux à l'identité du traitement :
@@ -81,3 +73,26 @@ func ExplainApplyError(stderr string) error {
 	}
 	return nil
 }
+
+// UserToolsScript : outils fournis par le bootstrap (root) au conteneur d'un utilisateur, avec le gestionnaire de paquets de l'image — idempotent (rien si déjà là).
+//   - tmux, git, curl : requis pour ouvrir un projet ;
+//   - gh (client GitHub, #281 P3) : même chaîne, mais AU MIEUX et séparément — un dépôt sans « gh » (hors ligne, image sans le paquet) n'empêche ni l'installation
+//     des trois autres ni le démarrage ; l'ouverture dit alors « gh absent de l'image » (bandeau nommé) et git https reste sans jeton. Les paquets sont ceux de la
+//     distribution de l'image (signatures du gestionnaire de paquets) : aucun binaire téléchargé hors dépôt.
+//
+// claude est installé plus tard par l'uid du traitement (installUserClaude). Aucun « % » dans ce texte (inséré dans un Sprintf).
+const UserToolsScript = `need=""
+for c in tmux git curl; do command -v $c >/dev/null 2>&1 || need="$need $c"; done
+if [ -n "$need" ]; then
+  if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $need >/dev/null 2>&1
+  elif command -v apk >/dev/null 2>&1; then apk add --no-cache $need >/dev/null 2>&1
+  elif command -v dnf >/dev/null 2>&1; then dnf install -y -q $need >/dev/null 2>&1
+  fi
+fi
+if ! command -v gh >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then { DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gh; } >/dev/null 2>&1
+  elif command -v apk >/dev/null 2>&1; then apk add --no-cache github-cli >/dev/null 2>&1
+  elif command -v dnf >/dev/null 2>&1; then dnf install -y -q gh >/dev/null 2>&1
+  fi
+fi
+`
