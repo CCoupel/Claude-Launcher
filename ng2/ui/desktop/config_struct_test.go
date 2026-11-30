@@ -480,3 +480,55 @@ func TestProjectApplyColorSavedWhenBackendFails(t *testing.T) {
 		t.Errorf("config.conf non relue à chaud : %v", a.conf().ProjectColors)
 	}
 }
+
+// #285 : le découpage Launcher / Plateforme de l'interface (ST_COMMON_KEYS de settings.js) coïncide EXACTEMENT avec la liste blanche du serveur
+// (core.UserConfKeyAllowed) sur toutes les clés du modèle de config.conf — sinon une clé commune tomberait en Plateforme (inaccessible à l'utilisateur) ou
+// une clé réservée s'afficherait dans Launcher.
+func TestLauncherScindeCoincideAvecListeBlanche285(t *testing.T) {
+	sandbox(t, "", "alpha")
+	var r recorder
+	a := newApp(t, r.emit)
+	res, err := a.Dispatch("configModel", json.RawMessage(`{"kind":"config.conf"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(res)
+	var m struct {
+		Model struct {
+			Settings []struct{ Key string } `json:"settings"`
+		} `json:"model"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil || len(m.Model.Settings) == 0 {
+		t.Fatalf("modèle de config.conf illisible : %v", err)
+	}
+	js, err := os.ReadFile(filepath.Join("frontend", "settings.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(js)
+	i := strings.Index(src, "const ST_COMMON_KEYS = new Set([")
+	if i < 0 {
+		t.Fatal("ST_COMMON_KEYS absent de settings.js")
+	}
+	blk := src[i : i+strings.Index(src[i:], "]);")]
+	common := map[string]bool{}
+	for _, f := range strings.Split(blk, "'") {
+		if f != "" && strings.ToUpper(f) == f && !strings.ContainsAny(f, " ()[]=") {
+			common[f] = true
+		}
+	}
+	for _, s := range m.Model.Settings {
+		if got, want := common[s.Key], core.UserConfKeyAllowed(s.Key); got != want {
+			t.Errorf("%s : ST_COMMON_KEYS=%v, liste blanche du serveur=%v", s.Key, got, want)
+		}
+	}
+	for k := range common {
+		found := false
+		for _, s := range m.Model.Settings {
+			found = found || s.Key == k
+		}
+		if !found {
+			t.Errorf("ST_COMMON_KEYS cite %s, absent du modèle de config.conf", k)
+		}
+	}
+}
