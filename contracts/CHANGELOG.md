@@ -10,7 +10,7 @@
     `CL_USERS_MAX_POOL_HOSTS` / `CL_USERS_MAX_POOLS`), et plus tard par utilisateur (#246, v7.2.0).
   - Concurrence : `AcquireExec` (40), sémaphore de pool, un appel par machine, E3.
   - `backendTest` consomme un jeton par machine (`429` nommé si le reste est insuffisant).
-- **[NEW]** `helm-values.md` : `users.maxPools` (5), `users.maxPoolHosts` (10).
+- **[NEW]** `helm-values.md` : `users.maxPools` (5, bornes 1–50) et `users.maxPoolHosts` (10, bornes 1–100), en variables réservées. Sémaphores de pool : 6 par utilisateur et 48 au total ; `backendTest` teste 3 machines à la fois.
 - **[CHANGED]** §6 bis `env:` (revue cycle 3) :
   - noms réservés et liste sensible refusés pour l'admin **et** l'utilisateur (seul l'`EXTRA_ENVS` de l'utilisateur est
     exempté) ;

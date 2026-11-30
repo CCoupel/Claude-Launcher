@@ -109,20 +109,23 @@ rien n'est écrit. YAML illisible, ancres / alias / fusion `<<`, clés en double
     un volume du même nom à créer sur chaque machine.
 - **Plafonds des pools** **[CHANGED — décision utilisateur après l'audit sécurité du cycle 3, M1 ; remplace « pas de
   plafond propre » (Q2)]** :
-  - **10 machines par pool** au plus ; une 11ᵉ → refus nommé « pool `<nom>` : 10 machines au plus » ;
-  - **5 pools par utilisateur** au plus ; un 6ᵉ → refus nommé « 5 pools au plus » ;
-  - vérifiés à l'enregistrement (rien n'est écrit) **et** à la lecture du `backends.yaml` : un fichier hors plafond est
-    refusé en entier, échec fermé (m5) ;
+  - **10 machines par pool** au plus. Au-delà → refus nommé « pool « `<p>` » : N machines, la limite est de M par
+    pool ».
+  - **5 pools par utilisateur** au plus. Au-delà → refus nommé « trop de pools : N déclarés, la limite est de M par
+    utilisateur ».
+  - Ils sont vérifiés à l'enregistrement par la liste blanche (rien n'est écrit) **et** à l'usage. `Space.LoadBackends`
+    refuse alors le fichier entier, en échec fermé (m5).
   - **paramétrables globalement par l'admin** : valeurs Helm `users.maxPoolHosts` et `users.maxPools` (`helm-values.md`),
-    transmises par `CL_USERS_MAX_POOL_HOSTS` et `CL_USERS_MAX_POOLS` ;
+    transmises par `CL_USERS_MAX_POOL_HOSTS` (1–100) et `CL_USERS_MAX_POOLS` (1–50), deux variables réservées. Il n'y a
+    pas encore de clé par utilisateur.
   - plus tard, **par utilisateur** via son profil (issue #246 « Limites », v7.2.0). Hors v7.1.0.
 - **Concurrence bornée** : un backend sur un pool de N machines coûte jusqu'à N appels par sondage et par découverte.
   - **Plafond d'exec de l'utilisateur** : `AcquireExec`, 40 en vol, tous ses backends confondus.
-  - **Sémaphore de pool** : nombre de machines d'un même backend interrogées en même temps, borné par le code. Le reste
-    attend son tour, sans dépasser le délai du sondage.
+  - **Sémaphores de pool** : au plus **6 processus docker de pool par utilisateur** et **48 au total** (tous les
+    utilisateurs). Le reste attend son tour, sans dépasser le délai du sondage.
   - Un appel en vol au plus par machine ; attente croissante (10 s → 5 min) d'une machine injoignable (E3).
 - `backendTest` d'un backend sur un pool : chaque machine est testée (joignable, TLS, volume), avec un diagnostic **par
-  machine**.
+  machine**. Les machines sont testées **3 à la fois**.
   - **Un jeton du plafond `users.backendTestsPerMinute` par machine testée** : un pool de 10 machines consomme 10 jetons.
   - S'il reste moins de jetons que de machines → `429` nommé « test du pool : N machines, M tests disponibles cette
     minute ». Aucune machine n'est testée partiellement.
