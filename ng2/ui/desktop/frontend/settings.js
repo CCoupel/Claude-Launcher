@@ -474,14 +474,14 @@ function stPageBackends(p) {
   const split = el('div', 'stsplit'); p.appendChild(split);
   const left = el('div', 'stleft'); split.appendChild(left);
   const t = el('table', 'sttable'); const hr = el('tr');
-  for (const h of (stUserSpace() ? ['Nom', 'Type', 'Adresse', 'État'] : ['Nom', 'Type', 'Adresse', 'Pool', 'État'])) hr.appendChild(el('th', '', h));
+  for (const h of ['Nom', 'Type', 'Adresse', 'Pool', 'État']) hr.appendChild(el('th', '', h));
   t.appendChild(hr);
   if (ST.sel.backend >= d.backends.length) ST.sel.backend = Math.max(0, d.backends.length - 1);
   d.backends.forEach((b, i) => {
     const r = el('tr', i === ST.sel.backend ? 'on' : '');
     const n = el('td', 'm', b.name || '(sans nom)');
     if (d.defaults.backend && d.defaults.backend === b.name) n.appendChild(el('span', 'pill', 'défaut'));
-    r.append(n, el('td', '', b.type), (() => { const c = el('td', 'm sta', stAddr(b)); c.title = stAddr(b); return c; })(), ...(stUserSpace() ? [] : [el('td', 'm', b.pool || '')]), el('td'));
+    r.append(n, el('td', '', b.type), (() => { const c = el('td', 'm sta', stAddr(b)); c.title = stAddr(b); return c; })(), el('td', 'm', b.pool || ''), el('td'));
     r.lastChild.className = 'stst'; r.lastChild.appendChild(b._orig ? stStateCell(b._orig) : el('span', 'dim', 'nouveau'));
     r.onclick = () => { stKeepClear(); ST.sel.backend = i; stWipe(d.backends[i]); ST.fieldErr = null; ST.test = null; stRenderPage(); };
     t.appendChild(r);
@@ -536,7 +536,19 @@ function stBackendForm(b) {
   const t = b.type;
   const us = stUserSpace();
   if (us && (t === 'podman' || t === 'docker')) {
-    rows.push(['Adresse', stInput(b.host, (v) => { b.host = v; }, 'tcp://hôte:port'), 'tcp://hôte:port (Internet public) ; ssh et unix:// sont interdits en mode serveur']);
+    // une adresse, ou un POOL de l'utilisateur (#285) : l'adresse est alors un modèle dont « {} » est la machine ; ni groupe de serveurs ni ssh
+    const mode = b.pool ? 'pool' : 'adresse';
+    const m = el('span', 'stmode');
+    for (const [v, txt] of [['adresse', 'une adresse'], ['pool', 'pool']]) {
+      const l = el('label', 'stchk'); const r = el('input'); r.type = 'radio'; r.name = 'stmode'; r.checked = mode === v;
+      r.onchange = () => { stEdited(); if (v === 'adresse') { b.pool = ''; } else { b.hosts = []; if (!b.pool) b.pool = (d.pools[0] || {}).name || ''; } stRenderPage(); stRenderFoot(); };
+      l.append(r, el('span', '', txt)); m.appendChild(l);
+    }
+    rows.push(['Serveurs', m]);
+    if (mode === 'pool') {
+      rows.push(['Pool', stSelect(b.pool, d.pools.map((x) => [x.name, x.name]), (v) => { b.pool = v; }), d.pools.length ? 'machines du pool : voir la rubrique Pools' : 'aucun pool : crée-en un dans la rubrique Pools']);
+      rows.push(['Adresse (modèle)', stInput(b.host, (v) => { b.host = v; }, 'tcp://{}:2376'), '« {} » = la machine du pool ; mêmes certificats TLS et même volume sur chaque machine']);
+    } else rows.push(['Adresse', stInput(b.host, (v) => { b.host = v; }, 'tcp://hôte:port'), 'tcp://hôte:port (Internet public) ; ssh et unix:// sont interdits en mode serveur']);
     rows.push(['Volume', stInput(b.volume, (v) => { b.volume = v; }, 'projets-alice'), 'volume existant de l\'hôte ; un dossier par projet, .claude partagé']);
   } else if (t === 'podman' || t === 'docker' || t === 'ssh') {
     const mode = b.pool ? 'pool' : (b.hosts && b.hosts.length) ? 'groupe' : 'adresse';
@@ -1044,11 +1056,12 @@ function stPagePools(p) {
     mt.appendChild(r);
   });
   body.appendChild(mt);
-  const add = el('div', 'stbar'); const ni = stInput('', () => {}, 'nouvelle machine', 'w');
+  const add = el('div', 'stbar'); const ni = stInput('', () => {}, stUserSpace() ? 'nom d\'hôte ou IP' : 'nouvelle machine', 'w');
   const doAdd = () => { const v = ni.value.trim(); if (!v || (pl.hosts || []).includes(v)) return; pl.hosts = (pl.hosts || []).concat(v); stRenderPage(); stRenderFoot(); };
   ni.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
   add.append(ni, stBtn('+ Ajouter', doAdd));
   body.append(add, el('p', 'note', 'Drain : la machine ne reçoit plus de nouveau conteneur ; ceux en cours continuent. La charge compte les conteneurs de tous les backends du pool.'));
+  if (stUserSpace()) body.appendChild(el('p', 'note', 'Adresse d\'une machine = modèle du backend, « {} » = la machine (ex. tcp://{}:2376). Mêmes certificats TLS et même volume nommé sur chaque machine. Contrôlée à l\'enregistrement et avant chaque appel. Pas de ssh.'));
   split.appendChild(stBox(pl.name || '(sans nom)', body));
 }
 

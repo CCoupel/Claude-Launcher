@@ -31,8 +31,8 @@ const ctx = {
   },
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser, stUserEntry };', ctx);
-const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser, stUserEntry } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser, stUserEntry, stPagePools, stBuildChanges };', ctx);
+const { ST, stLocalProblems, stSaveUser, stBackendForm, stUserSpace, stUserPageAllowed, stPageDefaults, stPageProjet, stEdited, stTest, stFillTests, stSave, stPageGithubUser, stUserEntry, stPagePools, stBuildChanges } = ctx.__t;
 ctx.stRender = () => {}; ctx.stRenderFoot = () => {}; ctx.stRenderPage = () => {}; ctx.stPoll = () => {};
 let ko = 0;
 const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message, process.env.DBG ? e.stack : ''); } };
@@ -88,6 +88,25 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
     assert.strictEqual(JSON.stringify(stUserEntry('', undefined, 'projet')), JSON.stringify({ project: '', page: 'backends' }));
     assert.strictEqual(JSON.stringify(stUserEntry('new', undefined, 'backends')), JSON.stringify({ project: '', page: undefined }));
     assert.strictEqual(JSON.stringify(stUserEntry('d/cat/p', 'poste', 'backends')), JSON.stringify({ project: 'd/cat/p', page: 'backends' }));
+  });
+  // #285 : Pools de l'utilisateur = composant de l'admin ; un backend docker/podman choisit « pool » (adresse = modèle avec {}), ni groupe ni ssh
+  check('page Pools de l\'utilisateur : machines, drain, note du modèle {}', () => {
+    ST.page = 'pools'; ST.load = {}; ST.sel = { backend: 0, pool: 0 };
+    ST.draft = { backends: [{ name: 'docker-lab', type: 'docker', pool: 'lab', host: 'tcp://{}:2376', _orig: 'docker-lab' }], pools: [{ name: 'lab', hosts: ['lab1.example.net', 'lab2.example.net'], drain: ['lab2.example.net'], _orig: 'lab' }], defaults: {}, images: [] };
+    const p = new N('div'); stPagePools(p); const x = p.text();
+    assert.ok(/Pools de machines/.test(x) && /lab1\.example\.net/.test(x) && /docker-lab/.test(x) && /1 en drain/.test(x), x.slice(0, 300));
+    assert.ok(/tcp:\/\/\{\}:2376/.test(x) && /Pas de ssh/.test(x), 'note du modèle {} absente');
+  });
+  check('backend sur un pool : choix une adresse / pool, jamais groupe ; adresse = modèle', () => {
+    ST.page = 'backends'; const b = { name: 'docker-lab', type: 'docker', pool: 'lab', host: 'tcp://{}:2376', _orig: 'docker-lab' };
+    ST.draft = { backends: [b], pools: [{ name: 'lab', hosts: ['m1.example.net'], drain: [] }], defaults: {}, images: [] };
+    const x = stBackendForm(b).text();
+    assert.ok(/une adresse/.test(x) && /pool/.test(x) && /Adresse \(modèle\)/.test(x), x.slice(0, 300)); assert.ok(!/groupe/.test(x) && !/ssh :/.test(x), 'groupe de serveurs / ssh proposés à l\'utilisateur');
+  });
+  check('changements : pool + backend sur ce pool envoyés par configApply', () => {
+    ST.orig = { backends: [], pools: [], defaults: {}, images: [] };
+    ST.draft = { backends: [{ name: 'docker-lab', type: 'docker', pool: 'lab', host: 'tcp://{}:2376' }], pools: [{ name: 'lab', hosts: ['m1.example.net'], drain: [] }], defaults: {}, images: [] };
+    const ch = stBuildChanges(); assert.ok(ch.some((c) => c.op === 'set' && c.at[0] === 'pools' && c.at[1] === 'lab' && JSON.stringify(c.value.hosts) === '["m1.example.net"]'), JSON.stringify(ch));
   });
   // 7. page Défauts de l'utilisateur : SES images proposées et SES défauts ; rien de propre à la plateforme (serveur de maquettes, chemins du navigateur)
   check('page Défauts de l\'utilisateur', () => {
