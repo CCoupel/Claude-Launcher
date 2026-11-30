@@ -3,6 +3,8 @@ package core
 import (
 	"errors"
 	"io"
+	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 )
@@ -52,7 +54,7 @@ func (e Engine) userSetSessionEnv(obj string, out io.Writer, env []string) error
 	if len(env) == 0 {
 		return nil
 	}
-	in, err := tmuxEnvCommands(env)
+	in, err := tmuxEnvCommands(env, "-t =cl")
 	if err != nil {
 		return err
 	}
@@ -60,8 +62,8 @@ func (e Engine) userSetSessionEnv(obj string, out io.Writer, env []string) error
 	return e.Exec(obj, false, strings.NewReader(in), out, argv...)
 }
 
-// tmuxEnvCommands : le fichier de commandes tmux (une ligne « set-environment -t =cl NOM "valeur" » par variable).
-func tmuxEnvCommands(env []string) (string, error) {
+// tmuxEnvCommands : le fichier de commandes tmux (une ligne « set-environment <cible> NOM "valeur" » par variable ; cible « -t =cl » ou « -g »).
+func tmuxEnvCommands(env []string, target string) (string, error) {
 	var in strings.Builder
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
@@ -72,7 +74,7 @@ func tmuxEnvCommands(env []string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		in.WriteString("set-environment -t =" + CtrSession + " " + k + " " + q + "\n")
+		in.WriteString("set-environment " + target + " " + k + " " + q + "\n")
 	}
 	return in.String(), nil
 }
@@ -204,4 +206,47 @@ func (e Engine) SessionAbsentSure(obj string) bool {
 	script := `if "$@" >/dev/null 2>&1; then echo PRESENT; else echo ABSENT; fi`
 	out, err := e.execOut(obj, userReadTimeout, 64, nil, append([]string{"sh", "-c", script, "sh"}, TmuxIn("has-session", "-t", "="+CtrSession)...)...)
 	return err == nil && strings.TrimSpace(string(out)) == "ABSENT"
+}
+
+// TmuxGlobalEnvCommands : les commandes « set-environment -g NOM "valeur" » du tmux du hub (valeurs échappées pour tmux).
+func TmuxGlobalEnvCommands(env []string) (string, error) { return tmuxEnvCommands(env, "-g") }
+
+// SourceEnvLocal : exécute des commandes tmux sensibles sur le tmux LOCAL du hub sans qu'aucune valeur ne passe en argv — fichier 0600 sur tmpfs (/dev/shm, sinon
+// $XDG_RUNTIME_DIR ; jamais sur disque), « tmux source-file <fichier> », fichier supprimé aussitôt.
+func SourceEnvLocal(tmux func(args ...string) *exec.Cmd, cmds string) error {
+	dir := "/dev/shm"
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		dir = os.Getenv("XDG_RUNTIME_DIR")
+	}
+	if dir == "" {
+		return errors.New("aucun tmpfs pour transmettre les variables au tmux du hub")
+	}
+	f, err := os.CreateTemp(dir, ".cl-env.*") // 0600
+	if err != nil {
+		return errors.New("tmpfs inscriptible absent pour transmettre les variables au tmux du hub")
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.WriteString(cmds); err != nil {
+		f.Close()
+		return errors.New("écriture des variables impossible")
+	}
+	f.Close()
+	return tmux("source-file", f.Name()).Run()
+}
+
+// tmuxArgvLeakScript : $@ = tmux … ; sort « LEAK » si l'argv du SERVEUR tmux de la session porte la valeur d'une variable sensible (« -e NOM=valeur » d'une session créée avant le
+// correctif de sécurité : lisible par tout processus du conteneur). Lecture seule, aucune valeur n'est affichée.
+const tmuxArgvLeakScript = `pid=$("$@" display-message -p '#{pid}' 2>/dev/null) || exit 0
+[ -n "$pid" ] && [ -r "/proc/$pid/cmdline" ] || exit 0
+if tr '\0' '\n' < "/proc/$pid/cmdline" | grep -Eq '^(GH_TOKEN|GITHUB_PERSONAL_ACCESS_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|CL_BROWSER_HINT)='; then echo LEAK; fi
+exit 0`
+
+// legacyArgvNotice : la note à afficher à l'ouverture d'une session EXISTANTE créée avant le correctif (jetons visibles dans l'argv du serveur tmux), sinon "". Ni arrêt ni recréation :
+// la session en cours n'est pas détruite ; fermer puis rouvrir le projet la recrée sans secret en argv.
+func (e Engine) legacyArgvNotice(obj string) string {
+	out, err := e.execOut(obj, userReadTimeout, 64, nil, append([]string{"sh", "-c", tmuxArgvLeakScript, "sh"}, TmuxIn()...)...)
+	if err != nil || !strings.Contains(string(out), "LEAK") {
+		return ""
+	}
+	return "session créée avant le correctif de sécurité : ses jetons restent visibles dans l'argv de son serveur tmux jusqu'à sa fermeture — ferme puis rouvre le projet"
 }

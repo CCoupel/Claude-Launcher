@@ -127,6 +127,8 @@ func githubAlertKind(note string) string {
 		return "claude-refuse"
 	case strings.Contains(note, "jeton claude créé il y a 11 mois"):
 		return "claude-vieux"
+	case strings.Contains(note, "session créée avant le correctif de sécurité"):
+		return "ctr-argv"
 	case strings.Contains(note, "consigne du navigateur non installée"):
 		return "claude-hook"
 	case strings.Contains(note, "tmux"):

@@ -299,6 +299,9 @@ func (t *projTerm) prepare() error {
 		return err
 	}
 	synced := core.SyncLauncherEnv(cfg)
+	if !synced { // jamais de secret tapé dans la session (argv, scrollback, historique) : ouverture SANS eux, et on le dit
+		fmt.Fprintf(t, "\033[33m⚠ %s\033[0m\r\n", "variables du launcher (jeton GitHub, EXTRA_ENVS) non transmises : settings.json de claude non inscriptible — aucun secret n'est tapé dans la session")
+	}
 	start, copyInit := core.StartCommands(cfg, t.path, latestTemplate(), t.mode)
 	if _, inCtr := core.EngineOf(be); !inCtr {
 		return t.prepareHost(cfg, start, copyInit, synced)

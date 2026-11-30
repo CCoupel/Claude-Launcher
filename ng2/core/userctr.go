@@ -219,6 +219,11 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 			notes = append(notes, "variables d'environnement non transmises à la session ouverte : "+ScrubMessage(err.Error()))
 		}
 	}
+	if existing {
+		if n := e.legacyArgvNotice(obj); n != "" { // créée avant le correctif : ses jetons sont dans l'argv du serveur tmux jusqu'à sa fermeture
+			notes = append(notes, n)
+		}
+	}
 	if existing && t.ClaudeToken == "" { // jeton supprimé depuis la création de la session : plus transmis aux nouveaux panes
 		_ = e.Exec(obj, false, nil, io.Discard, TmuxIn("set-environment", "-r", "-t", "="+CtrSession, "CLAUDE_CODE_OAUTH_TOKEN")...)
 	}

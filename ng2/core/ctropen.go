@@ -114,21 +114,27 @@ func OpenCtr(proj string, t CtrOpenIO) (CtrOpen, error) {
 			}
 		}
 		w, h := t.Size()
-		if err := e.NewCtrSessionTo(name, proj, w, h, out); err != nil {
+		var extra []string
+		if t.ClaudeToken != "" { // jeton collé du compte (#286) : posé avec les variables du navigateur AVANT que claude démarre (même fichier de commandes sur tmpfs, aucun argv)
+			extra = []string{"CLAUDE_CODE_OAUTH_TOKEN=" + t.ClaudeToken}
+		}
+		sn, err := e.NewCtrSessionWith(name, proj, w, h, out, extra)
+		if err != nil {
 			return CtrOpen{}, err
 		}
-		if t.ClaudeToken != "" { // jeton collé du compte (#286) : posé par stdin dans la session AVANT que claude démarre — le pane est relancé pour en hériter
-			if serr := e.userSetSessionEnv(name, io.Discard, []string{"CLAUDE_CODE_OAUTH_TOKEN=" + t.ClaudeToken}); serr != nil {
-				notices = append(notices, "injection du jeton claude impossible : "+ScrubMessage(serr.Error())+" — claude utilisera les identifiants du hub")
-			} else if rerr := e.Exec(name, false, nil, io.Discard, TmuxIn("respawn-pane", "-k", "-t", "="+CtrSession+":")...); rerr != nil {
-				notices = append(notices, "injection du jeton claude impossible : session non relancée — claude utilisera les identifiants du hub")
-			}
+		for _, n := range sn {
+			notices = append(notices, n)
 		}
 		if len(start) > 0 {
 			_ = e.Exec(name, false, nil, out, TmuxIn("send-keys", "-t", "="+CtrSession+":", string(start), "Enter")...)
 		}
-	} else if serr := e.SetSessionClaudeToken(name, t.ClaudeToken); serr != nil { // session existante du MÊME compte : le jeton courant (nouveaux panes), ou retiré s'il n'y en a plus
-		notices = append(notices, "injection du jeton claude impossible : "+ScrubMessage(serr.Error()))
+	} else {
+		if serr := e.SetSessionClaudeToken(name, t.ClaudeToken); serr != nil { // session existante du MÊME compte : le jeton courant (nouveaux panes), ou retiré s'il n'y en a plus
+			notices = append(notices, "injection du jeton claude impossible : "+ScrubMessage(serr.Error()))
+		}
+		if n := e.legacyArgvNotice(name); n != "" {
+			notices = append(notices, n)
+		}
 	}
 	if t.Done != nil {
 		t.Done()
