@@ -70,6 +70,8 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
 - Page Launcher de l'utilisateur (#281) : ouverte, limitée à la boîte GitHub ; les autres rubriques restent fermées (remplacé par le
   cycle 2 : pages Launcher et Conteneurs filtrées, voir ci-dessus)
 - Bouton « config » d'un projet d'utilisateur (#281) : garde le projet pointé sélectionné (rubrique Projet), comme chez l'administrateur
+- `access.deny` d'un utilisateur (#281) : ne grise plus `config.conf` ni `env.yaml` (ce sont ses fichiers) ; réglages Launcher,
+  Conteneurs, reprise et GitHub de nouveau modifiables
 - Bandeaux « github-… » (#281) : `gh` absent de l'image, tmux trop ancien (< 3.2), jeton de la connexion absent, échéance,
   échec de `setup-git` : orange, non cliquables, non masquables
 - Configuration de l'utilisateur (#281, cycle 2) : les pages Launcher et Conteneurs de l'utilisateur sont celles de l'administrateur,
@@ -90,6 +92,17 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
   seuls les nouveaux panes reçoivent les variables (bandeau nommé)
 - Paquets de `env.yaml` d'un conteneur sans root (#281) : `packages` ne sont **pas** installés ; une note le dit dans la page Conteneurs.
   Utiliser une image personnelle déclarée dans `images:`, ou `setup` dans `$HOME`
+- Séparation « Mes paramètres » / « Administration » (#285) : la fenêtre de réglages a deux espaces. « Mes paramètres » (admin et
+  utilisateur) : Backends, Pools, Défauts, Launcher (clés communes), Conteneurs. « Administration » (admin seul) : Plateforme,
+  Ce poste, Serveur de maquettes, Interface web. Le Launcher de l'admin est scindé en clés communes et Plateforme, sans changement de valeur
+- Pools de machines de l'utilisateur (#285) : backend `docker` / `podman` sur un pool (adresse modèle `tcp://{}:2376`, pas de ssh),
+  placement aux règles de la v6 (la machine du conteneur fait foi ; drain ; machine la moins chargée à l'ouverture) ; plafonds
+  10 machines par pool et 5 pools, réglables par l'administrateur (`users.maxPoolHosts`, `users.maxPools`) ; concurrence bornée
+- `env:` d'un projet (#285) : variables `NOM: valeur` dans `env.yaml` (projet > `EXTRA_ENVS` pour un même nom), injectées par stdin ;
+  liste sensible et valeurs qui ressemblent à un secret refusées sans répéter la valeur ; résumé d'approbation d'un projet cloné
+  listant les variables. **Pas de secret dans `env.yaml`** : il est versionné avec le dépôt
+- Bootstrap du conteneur (#281) : `gh` est installé comme tmux, git et curl, au mieux ; un échec n'est pas rejoué avant 24 h
+  (marqueur `gh-install-tried`), bandeau nommé. Une image sans `gh` dans ses dépôts demande une image personnelle
 
 ### Changed
 - Utilisateur (#255) : instance restreinte. Ses méthodes servent l'état de son espace (`clientInfo`, `init`, `setPrefs`,

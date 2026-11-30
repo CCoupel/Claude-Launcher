@@ -915,6 +915,20 @@ Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres
   le signale). Utilisez une image personnelle déclarée dans `images:`, ou un `setup` dans `$HOME`.
 - **tmux plus ancien que 3.2** : les variables sont posées par `set-environment` puis le premier pane est relancé ; un bandeau nommé
   signale le cas si cela échoue (seuls les nouveaux panes les reçoivent).
+- **Deux espaces de réglages** : « ⚙ Mes paramètres » (Backends, Pools, Défauts, Launcher, Conteneurs) et, pour l'administrateur
+  seul, « 🛡 Administration » (Plateforme, Ce poste, Serveur de maquettes, Interface web). Votre Launcher n'affiche que les clés
+  communes ; les clés de la plateforme sont dans Administration.
+- **Pools de machines** : un backend `docker` ou `podman` peut citer un pool. Son adresse est un modèle `tcp://{}:2376` où `{}` est
+  remplacé par chaque machine (TLS, même certificat pour toutes). Pas de ssh. Plafonds : 10 machines par pool, 5 pools (réglables
+  par l'administrateur). Le placement suit les règles de la v6 : le projet reste sur la machine où son conteneur est trouvé ;
+  à l'ouverture, la machine la moins chargée hors drain est choisie.
+  - **Attention** : le volume est **local à chaque machine**. Si le conteneur d'un projet disparaît, il repart sur une autre
+    machine, avec un dossier éventuellement **vide**. Utilisez un volume partagé (NFS, par exemple) pour les pools.
+- **Variables `env:` d'un projet** : `env.yaml` du projet accepte `env:` (`NOM: valeur`). Il l'emporte sur `EXTRA_ENVS` pour un même
+  nom. Les variables sensibles (`ANTHROPIC_*`, `*_PROXY`, `LD_*`, `NODE_OPTIONS`…) et les valeurs qui ressemblent à un secret sont
+  refusées, sans que la valeur soit répétée. **N'y mettez pas de secret** : `env.yaml` est versionné avec le dépôt.
+- **Installation de `gh`** : fournie par le bootstrap du conteneur, comme tmux, git et curl. Un échec n'est pas rejoué avant 24 h ;
+  un bandeau le signale. Si `gh` manque dans vos dépôts d'image, utilisez une image personnelle.
 
 ### Plusieurs launchers sur un même projet
 

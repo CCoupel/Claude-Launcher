@@ -63,6 +63,10 @@ injectées volontairement depuis la v5.7.0 (hors périmètre de #253). Ces jeton
 une URL, un manifeste ou un journal. Le helper `gh auth setup-git` lit `GH_TOKEN` dans l'environnement : la valeur n'est
 **jamais** écrite dans `.gitconfig`. Le jeton de la connexion (mode `oauth`) n'est gardé qu'en mémoire.
 
+**Variables `env:` du projet (v7.1.0, #285).** `env.yaml` est versionné avec le dépôt : il ne doit contenir **aucun secret**. Les
+valeurs qui ressemblent à un secret (jetons GitHub, `sk-ant-`, AWS, Slack, clé privée PEM, `Bearer`) sont refusées sans être
+répétées. Pour un secret, utilisez le réglage global `EXTRA_ENVS` (dans la configuration de l'espace, pas dans le dépôt).
+
 ## Qui écrit le coffre (v7.0.0)
 
 Avec l'authentification activée (`auth.enabled: true`), **seul un administrateur** peut écrire dans le coffre : clé ssh,

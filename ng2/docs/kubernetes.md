@@ -348,6 +348,11 @@ Le mode `oauth` du jeton GitHub (`contracts/user-backends.md` §8) l'exige, avec
 de l'utilisateur. Le jeton expire 8 h après sa réception ; un PAT reste conseillé pour les sessions longues. La valeur `true`
 est posée en QUALIF ; sa tenue réelle avec le sidecar oauth2-proxy reste à valider.
 
+**Pools de machines des utilisateurs (v7.1.0, #285).** `users.maxPools` (défaut 5, de 1 à 50) et `users.maxPoolHosts` (défaut 10,
+de 1 à 100) fixent les plafonds des pools de chaque utilisateur (5 pools, 10 machines par pool). Une valeur hors bornes est refusée
+par le launcher, à l'enregistrement et à l'usage. Transmises au launcher par `CL_USERS_MAX_POOLS` et `CL_USERS_MAX_POOL_HOSTS` ; au-delà, refus nommé à
+l'enregistrement et à l'usage.
+
 **4. Ingress externe** (`externalIngress.enabled: true`) : accès depuis Internet, derrière l'authentification.
 
 - Prérequis : `auth.enabled: true` (sinon refus au rendu), un nom public (`externalIngress.host`), une classe d'ingress

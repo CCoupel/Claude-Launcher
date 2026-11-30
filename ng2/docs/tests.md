@@ -30,6 +30,11 @@ réel `cl`, `cl-hidden` et le serveur `claude-desk-ng2` sont ignorés), ou si un
 `git rev-parse --git-path index.lock`, valable en worktree). Les lectures git du launcher ne prennent plus de verrou (`GIT_OPTIONAL_LOCKS=0`) et n'exécutent plus
 `git describe --dirty` : le suffixe `-dirty` vient de `git status --porcelain`.
 
+Tests de la v7.1.0 LOT-3.3 cycle 3 (#281, #285) : espaces « Mes paramètres » / « Administration » (onglet absent pour un utilisateur,
+rail par rôle, Launcher scindé coïncidant avec la liste blanche du serveur) ; pools de l'utilisateur (isolement, unicité, question,
+trace, refus de bout en bout, plafonds 10 et 5, quota) ; `env:` du projet (priorité, refus, stdin, export quoté, aperçu d'origine) ;
+`gh` du bootstrap (échec et marqueur de 24 h) ; `access.deny` de l'administrateur inchangé. Les tests sont rouges d'abord.
+
 Tests de la v7.1.0 LOT-3.3 cycle 2 (#281) : configuration filtrée (clés hors liste refusées, rubriques réservées absentes, client
 test sur la page Launcher et Conteneurs), isolement (aucun chemin de l'utilisateur ne lit la configuration de l'administrateur),
 cohérence des niveaux (image retirée, `defaults.backend`, bornes), `EXTRA_ENVS` (stdin, noms réservés, `$`), `CLAUDE_OPTIONS`

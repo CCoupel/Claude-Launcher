@@ -330,3 +330,26 @@ Contrat : `contracts/user-backends.md` §7 bis, §8 (repli tmux), `contracts/aut
 - **Paquets sans root** : `packages` de `env.yaml` non installés dans un conteneur sans root. Passer par une image personnelle
   (`images:`) ou un `setup` dans `$HOME`.
 - **Dette** : PC1 à confirmer par l'utilisateur ; README au dernier lot.
+
+## 10. Ajouts v7.1.0 — LOT-3.3 cycle 3 (espaces, pools, `env:`, #281 et #285)
+
+Contrat : `contracts/user-backends.md` §3 (pools), §5 (placement v6), §6 bis et `env:`, §7 bis (espaces), §8 (`gh` du bootstrap).
+
+- **Espaces de réglages** : « Mes paramètres » (admin et utilisateur, chacun le sien) et « Administration » (admin seul, absent
+  pour un utilisateur). Le Launcher de l'admin est scindé : clés communes d'un côté, plateforme de l'autre.
+- **Pools de l'utilisateur** : `pools:` et `pool:` (docker/podman seulement, adresse `tcp://{}:2376`). Les règles de l'admin
+  (`checkPools`, `usePool`) et de la v6 s'appliquent sans changement : aucun registre, aucun label `cl.host`.
+  - **Plafonds** : 10 machines par pool, 5 pools ; paramétrables par l'administrateur (`users.maxPoolHosts`, `users.maxPools`),
+    vérifiés à l'enregistrement et à la lecture (échec fermé).
+  - **Concurrence** : `AcquireExec` (40), un appel en vol par machine, sémaphore par pool, attente croissante (10 s → 5 min) pour
+    une machine injoignable. Pas de plafond propre au pool (Q2) ; le coût du sondage reste borné.
+  - **Volume par machine** : local à chaque machine. Un conteneur disparu repart ailleurs avec un dossier peut-être vide.
+    Le volume partagé (NFS) est conseillé.
+  - **Test** : `backendTest` d'un pool teste chaque machine et consomme un jeton de `users.backendTestsPerMinute` par machine.
+- **`env:` du projet** : priorité projet > `EXTRA_ENVS`, liste sensible et valeurs « secret » refusées sans écho, résumé
+  d'approbation avec le nom, la valeur et l'origine. Même règle pour l'admin et l'utilisateur. `env.yaml` est versionné : pas de secret.
+- **Bootstrap `gh`** : installé au mieux, idempotent, marqueur `gh-install-tried` (pas de nouvelle tentative pendant 24 h), bandeau
+  nommé en cas d'échec. Une image sans `gh` dans ses dépôts demande une image personnelle.
+- **Correctifs du cycle 2** : `access.deny` d'un utilisateur ne grise plus ses propres fichiers ; le bouton « config » garde le
+  projet pointé.
+- **Dette** : README au dernier lot ; PC1 à confirmer ; `backends-utilisateur.md` (cité au plan C10) n'existe pas encore.
