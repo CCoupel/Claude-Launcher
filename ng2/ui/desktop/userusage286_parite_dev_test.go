@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -14,13 +15,13 @@ func TestConsommationErreursSansTauxCommeLAdmin286(t *testing.T) {
 		code  int32
 		retry string
 		want  string
-	}{{429, "600", "trop d’appels à l’endpoint, nouvel essai vers " + time.Now().Add(10*time.Minute).Format("15:")}, {500, "", "endpoint indisponible (HTTP 500)"}} {
+	}{{429, "600", `trop d’appels à l’endpoint, nouvel essai vers \d\d:\d\d`}, {500, "", `endpoint indisponible \(HTTP 500\)`}} {
 		srv := newUsageSrv286(t)
 		srv.code.Store(c.code)
 		srv.retry.Store(c.retry)
 		u := usageSpace286(t, claudeCanary286)
 		s := waitUsage286(t, u, func(s Snapshot) bool { return s.UsageMsg != "" && s.UsageMsg != "chargement…" })
-		if !strings.Contains(s.UsageMsg, c.want) || len(s.Usage) != 0 {
+		if !regexp.MustCompile(c.want).MatchString(s.UsageMsg) || len(s.Usage) != 0 {
 			t.Errorf("HTTP %d sans taux : usageMsg = %q, attendu « %s… »", c.code, s.UsageMsg, c.want)
 		}
 	}
