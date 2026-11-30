@@ -62,3 +62,21 @@ func TestAlerteEcheanceJetonConnexion281(t *testing.T) {
 		t.Errorf("alerte sans échéance proche : %+v", as)
 	}
 }
+
+// revue cycle 2 : une variable de session écartée (nom réservé) est dite — jamais en silence.
+func TestAlerteVariablesEcartees281(t *testing.T) {
+	u := ut4Start(t)
+	sp, _ := core.UserSpace("github-1111")
+	if err := sp.SaveSettings(core.UserSettings{Conf: map[string]any{"EXTRA_ENVS": []any{"GH_HOST=x", "MON_OUTIL=1"}}}); err != nil { // écrit à la main : contourne la validation
+		t.Fatal(err)
+	}
+	u.create(t)
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	a := alertsOf(t, u)["ctr-env"]
+	if a == nil || !strings.Contains(a["text"].(string), "GH_HOST") || strings.Contains(a["text"].(string), "MON_OUTIL") {
+		t.Fatalf("alerte des variables ignorées : %v", alertsOf(t, u))
+	}
+}

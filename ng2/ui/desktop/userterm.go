@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -184,7 +185,10 @@ func (t *projTerm) prepareUser() error {
 		Owner:       func(o core.OwnerInfo) string { return core.OwnerChoiceIO(o, t, bufio.NewReader(&lineReader{t: t})) },
 		GithubToken: gh,
 	})
-	gh = "" // la variable locale est effacée ; la valeur ne vit plus que dans le contexte de l'ouverture (jamais journalisée)
+	gh = ""                                                          // la variable locale est effacée ; la valeur ne vit plus que dans le contexte de l'ouverture (jamais journalisée)
+	if _, skipped := ucfg.UserSessionEnvReport(); len(skipped) > 0 { // jamais écartées en silence
+		ghNotes = append(ghNotes, "variables d'environnement ignorées (nom réservé ou valeur invalide) : "+strings.Join(skipped, ", "))
+	}
 	ghNotes = append(ghNotes, op.Notices...)
 	uo.u.setGithubNotices(ghNotes)
 	for _, n := range ghNotes {
