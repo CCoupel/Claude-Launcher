@@ -106,7 +106,7 @@ func TestMenuProjetSansChangerDeBackendUtilisateur275(t *testing.T) {
 	}
 }
 
-// #281 (J6a) : boîte GitHub de l'utilisateur sur la page Launcher (M1 A) — settings.js RÉEL sous node ; l'admin garde stPageConf.
+// #281 (J6a) : boîte GitHub de l'utilisateur (rendue dans la page Launcher de l'admin, groupe « github » sans clé) — settings.js RÉEL sous node.
 func TestClientBoiteGithubUtilisateur281(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -118,8 +118,8 @@ func TestClientBoiteGithubUtilisateur281(t *testing.T) {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}
 	b, _ := os.ReadFile(filepath.Join("frontend", "settings.js"))
-	if !strings.Contains(string(b), "launcher: stUserSpace() ? stPageGithubUser : stPageConf") {
-		t.Error("la page Launcher de l'admin doit rester stPageConf (écrans de l'admin inchangés)")
+	if !strings.Contains(string(b), "launcher: stPageConf, conteneurs: stPageEnv") {
+		t.Error("les pages Launcher et Conteneurs de l'utilisateur sont celles de l'admin (stPageConf / stPageEnv), filtrées par le serveur (#281 cycle 2)")
 	}
 }
 

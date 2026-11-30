@@ -65,15 +65,15 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
   // 5. secret manquant sur un backend enregistré : la raison du serveur est affichée sur sa fiche
   ST.secretsMissing = { nas: 'kubeconfig manquant — colle-le dans Réglages → Backends (carte du backend « nas »)' };
   check('secret manquant affiché', () => assert.ok(/kubeconfig manquant/.test(stBackendForm(saved).text()), 'message absent'));
-  // 6. rubriques de l'espace utilisateur : Backends, Défauts (SES socles), Launcher (#281 : la SEULE boîte GitHub), Projet sélectionné — ni Pools, Conteneurs, poste
+  // 6. rubriques de l'espace utilisateur : Backends, Défauts (SES socles), Launcher (#281 : la SEULE boîte GitHub), Projet sélectionné — ni Pools, poste, maquettes, web ; Launcher et Conteneurs : composants de l'admin filtrés par le serveur
   check('Défauts ouvert à l\'utilisateur', () => { assert.strictEqual(stUserPageAllowed('defauts', ''), true); assert.strictEqual(stUserPageAllowed('backends', ''), true); });
   check('Projet seulement avec un projet', () => { assert.strictEqual(stUserPageAllowed('projet', ''), false); assert.strictEqual(stUserPageAllowed('projet', 'd/cat/p'), true); });
-  check('rubriques de la plateforme fermées', () => { for (const k of ['pools', 'conteneurs', 'poste', 'maquettes', 'web']) assert.strictEqual(stUserPageAllowed(k, 'd/cat/p'), false, k); });
-  check('Launcher ouverte, limitée à la boîte GitHub (#281)', () => {
-    assert.strictEqual(stUserPageAllowed('launcher', ''), true);
+  check('rubriques de la plateforme fermées', () => { for (const k of ['pools', 'poste', 'maquettes', 'web']) assert.strictEqual(stUserPageAllowed(k, 'd/cat/p'), false, k); });
+  check('Launcher et Conteneurs ouvertes ; la boîte GitHub ne porte aucun réglage de plateforme (#281)', () => {
+    assert.strictEqual(stUserPageAllowed('launcher', ''), true); assert.strictEqual(stUserPageAllowed('conteneurs', ''), true);
     ST.gh = { st: { mode: 'pat', pat: { set: false }, oauth: { available: true } }, loading: false, busy: false, err: '', res: null, effect: false };
     const p = new N('div'); stPageGithubUser(p); const x = p.text(); let boxes = 0; walk(p, (n) => { if ((n.className || '').split(' ').includes('stbox')) boxes++; });
-    assert.strictEqual(boxes, 1, 'la page Launcher de l\'utilisateur ne porte qu\'une boîte : ' + boxes);
+    assert.strictEqual(boxes, 1, 'la boîte GitHub de l\'utilisateur ne porte qu\'une boîte : ' + boxes);
     assert.ok(/GitHub/.test(x), 'boîte GitHub absente');
     assert.ok(!/Mise en page|Largeur du leader|Navigateur|Serveur web|config\.conf|GITHUB_TOKEN|TEAM_|ATTENTION|LAYOUT_|Teams et panes/.test(x), 'réglage de plateforme présent : ' + x.slice(0, 300));
   });

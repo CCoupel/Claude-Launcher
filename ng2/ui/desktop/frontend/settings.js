@@ -45,7 +45,7 @@ const stLines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(B
 // de son espace) est utilisable ; ni config.conf, env.yaml, poste, ni projet sélectionné.
 const stUserSpace = () => typeof whoSpace !== 'undefined' && !!whoSpace && whoSpace.admin === false;
 // rubriques de l'espace utilisateur : Backends, Défauts (SES images proposées et SES défauts backend/image) et le Projet sélectionné
-const stUserPageAllowed = (page, project) => page === 'backends' || page === 'defauts' || page === 'launcher' || (page === 'projet' && !!project && project !== 'new');
+const stUserPageAllowed = (page, project) => page === 'backends' || page === 'defauts' || page === 'launcher' || page === 'conteneurs' || (page === 'projet' && !!project && project !== 'new');
 
 // Entrée dans les réglages d'un utilisateur : comme l'admin, le projet pointé reste sélectionné (rubrique « Projet » au rail) quel que soit le
 // bouton / raccourci d'ouverture ; seule une rubrique interdite est ramenée à Backends. (#281 : « config » masquait l'onglet du projet en cours.)
@@ -82,7 +82,7 @@ async function openSettings(project, page, focus) {
     if (stUserSpace() && !ST.draft) { stText('backends.yaml'); return; }
     stRender();
   });
-  if (!stUserSpace()) for (const id of Object.keys(DOCS)) docLoad(id); // chargements en parallèle, sans bloquer l'affichage
+  for (const id of Object.keys(DOCS)) if (!stUserSpace() || id !== 'hub') docLoad(id); // chargements en parallèle, sans bloquer l'affichage ; utilisateur : config.conf et env.yaml filtrés par le serveur (§7 bis)
   stPoll(); // états des backends : appel séparé, ne retarde jamais l'affichage
   if (ST.project && ST.project !== 'new') { await pjLoad(); if (!ST.on) return; if (ST.pj && focus) ST.pj.focus = focus; stRenderPage(); stRenderFoot(); }
 }
@@ -231,14 +231,13 @@ function stRenderRail() {
       r.appendChild(it);
     }
   }
-  $('stpath').textContent = (stUserSpace() && ST.page === 'projet') ? 'options du projet' : (stUserSpace() && ST.page === 'launcher') ? 'config.json + coffre' : (ST_FILE[ST.page] || '');
+  $('stpath').textContent = (stUserSpace() && ST.page === 'projet') ? 'options du projet' : (stUserSpace() && ST.page === 'launcher') ? 'config.json › conf + coffre' : (stUserSpace() && ST.page === 'conteneurs') ? 'env.yaml (ton espace)' : (ST_FILE[ST.page] || '');
 }
 
 function stRenderFoot() {
   const f = $('stfoot'); if (!f) return;
   f.textContent = '';
   if (ST.page === 'projet') return pjFoot(f);
-  if (stUserSpace() && ST.page === 'launcher') return ghUserFoot(f); // boîte GitHub de l'utilisateur : actions immédiates, aucun fichier à enregistrer
   if (docOfPage()) return docFoot(f, docOfPage());
   const ch = stBuildChanges(), local = stLocalProblems();
   const res = ST.result;
@@ -429,7 +428,7 @@ function stRenderPage(soft) {
   p.textContent = '';
   if (ST.loading && stEditable()) { p.appendChild(el('p', 'dim', 'Chargement…')); return; }
   if (!ST.draft && stEditable()) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + ((ST.loadProblems[0] || {}).message || 'erreur') + ' — utiliser « Éditer en YAML ».')); return; }
-  const fn = { backends: stPageBackends, pools: stPagePools, defauts: stPageDefaults, launcher: stUserSpace() ? stPageGithubUser : stPageConf, conteneurs: stPageEnv, poste: stPageHub, maquettes: stPageMaq, web: stPageWeb, projet: stPageProjet }[ST.page];
+  const fn = { backends: stPageBackends, pools: stPagePools, defauts: stPageDefaults, launcher: stPageConf, conteneurs: stPageEnv, poste: stPageHub, maquettes: stPageMaq, web: stPageWeb, projet: stPageProjet }[ST.page];
   fn(p);
   p.scrollTop = top;
 }
@@ -1364,6 +1363,7 @@ function stPageConf(p) {
       layRows.push(['', el('span'), 'Chaque projet peut avoir la sienne : Réglages du projet › Mise en page des panes, ou le bouton à droite de la barre d\'onglets.']);
       p.appendChild(stBox('Mise en page des panes', stForm(layRows)));
     }
+    let ghDone = false;
     for (const g of D.model.groups || []) {
       const rows = [];
       const hideOn = (bySet[g.id] || []).find((x) => x.key === 'TEAM_HIDE_IDLE_ENABLED'), hideDelay = (bySet[g.id] || []).find((x) => x.key === 'TEAM_HIDE_IDLE');
@@ -1381,14 +1381,16 @@ function stPageConf(p) {
         rows.push([x.label, cell, hint]);
       }
       if (rows.length) p.appendChild(stBox(g.label, stForm(rows)));
+      else if (g.id === 'github' && stUserSpace()) { stPageGithubUser(p); ghDone = true; } // groupe sans clé : boîte §8 (PAT / jeton de la connexion)
     }
+    if (stUserSpace() && !ghDone) stPageGithubUser(p);
     if ((D.model.unrecognized || []).length) {
       const b = el('div');
       b.append(el('p', 'note', 'Variables de config.conf écrites sous une forme non reconnue (boucle, eval, +=, valeur composée…) : elles sont conservées telles quelles et ne se modifient que dans l\'éditeur YAML.'), el('p', 'm', D.model.unrecognized.join(', ')));
       b.appendChild(stBtn('Éditer en YAML', () => stText('config.conf')));
       p.appendChild(stBox('Non modifiables ici', b));
     }
-    if (!D.exists) p.appendChild(el('p', 'note', 'config.conf n\'existe pas encore : il sera créé à l\'enregistrement.'));
+    if (!D.exists && !stUserSpace()) p.appendChild(el('p', 'note', 'config.conf n\'existe pas encore : il sera créé à l\'enregistrement.'));
   });
 }
 // masquage des teammates inactifs (#188, variante A) : « [commutateur] Masquer après [30] s » ; désactivé, le délai reste affiché, grisé
@@ -2019,8 +2021,7 @@ async function ghAct(fn) { // action immédiate : relit l'état ensuite
 function stPageGithubUser(p) {
   if (!ST.gh) { ST.gh = { st: null, loading: true, busy: false, err: '', res: null, effect: false }; ghLoad(); }
   const G = ST.gh, st = G.st || {}, pat = st.pat || {}, oa = st.oauth || {};
-  p.append(el('h4', '', 'Launcher'), el('p', 'ex', 'Réglages de ton espace · config.json + coffre'));
-  if (G.loading) { p.appendChild(el('p', 'dim', 'Chargement…')); return; }
+  if (G.loading) { p.appendChild(el('p', 'dim', 'Chargement de la boîte GitHub…')); return; }
   if (!G.st) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + (G.err || 'erreur'))); return; }
   const mode = st.mode === 'oauth' ? 'oauth' : 'pat';
   const body = el('div', 'ghuser'), rows = [];
@@ -2084,9 +2085,4 @@ function stPageGithubUser(p) {
   if (G.err) body.appendChild(el('div', 'fe err', '✗ ' + G.err));
   const extra = G.effect ? el('span', 't-orange', '⟳ sessions claude : pris à la prochaine ouverture d\'un projet') : el('span', 'dim', 'milestones des cartes, gh et git dans tes sessions claude');
   p.appendChild(stBox('GitHub', body, extra));
-}
-function ghUserFoot(f) {
-  const left = el('div', 'stmsg'); if (stUserSpace()) left.appendChild(el('span', 'dim', '· aucun changement à enregistrer : les actions de cette page s\'appliquent tout de suite'));
-  const close = el('button', 'btn', 'Fermer'); close.onclick = () => stClose();
-  f.append(left, el('span', 'sp'), close);
 }
