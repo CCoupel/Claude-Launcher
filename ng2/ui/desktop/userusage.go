@@ -11,7 +11,7 @@ import (
 // (usage, usageMsg, stale, login, loginBad) ; seules les données changent — celles du backend, relues dans un de ses conteneurs EN MARCHE.
 
 // userUsageEvery : relecture par backend (le relevé de l'endpoint est limité à 1 / 5 min par le script lui-même) ; var : réduite par les tests.
-var userUsageEvery = atomicDuration(time.Minute)
+var userUsageEvery = atomicDuration(0) // 0 : USAGE_REFRESH_SEC de la conf de l'utilisateur (≥ 300 s) ; non nul : valeur des tests
 
 type userUsageEntry struct {
 	bu      core.BackendUsage
@@ -37,13 +37,13 @@ func (u *userSpace) fillUserUsage(s *Snapshot) {
 	}
 	bu, have := u.usageFor(bn)
 	if !have {
-		fillUsageRows(s, core.Usage{Loading: true}, 120)
+		fillUsageRows(s, core.Usage{Loading: true}, u.config().UsageRefreshSec)
 		if u.usageIdle(bn) { // lecture tentée, mais aucun conteneur en marche : dit tel quel (jamais de démarrage pour lire)
 			s.UsageMsg = "aucun projet en marche sur ce backend"
 		}
 		return
 	}
-	fillUsageRows(s, bu.Usage, 120)
+	fillUsageRows(s, bu.Usage, u.config().UsageRefreshSec)
 	if !bu.Connected { // pas de connexion à ce backend (présence seulement) : la ligne de connexion de l'admin
 		s.Login, s.LoginBad = "✗ connexion claude.ai à faire pour ce backend · cliquer pour /login", true
 	}
@@ -62,7 +62,7 @@ func (u *userSpace) usageFor(backend string) (core.BackendUsage, bool) {
 		e = &userUsageEntry{}
 		c.m[backend] = e
 	}
-	if !e.loading && time.Since(e.at) > userUsageEvery.get() {
+	if !e.loading && time.Since(e.at) > u.usageEvery() {
 		e.loading = true
 		go u.readUsage(backend, e)
 	}
@@ -128,4 +128,12 @@ func (u *userSpace) usageIdle(backend string) bool {
 	defer u.usageCache.mu.Unlock()
 	e := u.usageCache.m[backend]
 	return e != nil && e.idle
+}
+
+// usageEvery : cadence de relecture d'un backend — USAGE_REFRESH_SEC de SA conf (≥ 300 s), sauf valeur réglée par un test.
+func (u *userSpace) usageEvery() time.Duration {
+	if d := userUsageEvery.get(); d > 0 {
+		return d
+	}
+	return time.Duration(u.config().UsageRefreshSec) * time.Second
 }

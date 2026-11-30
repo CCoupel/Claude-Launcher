@@ -175,10 +175,8 @@ func CheckUserEnvAllowed(env EnvSpec, allowed []string) []OptionProblem {
 		if err := CheckUserImage(env.Image); err != nil {
 			ps = append(ps, prob("env.image", "", "invalid", err.Error()))
 		} else if !ok {
-			msg := "image non autorisée : elle n'est pas dans ta liste de socles (Réglages → Défauts)"
-			if len(allowed) <= 1 { // aucune liste personnelle : seule l'image par défaut de la plateforme
-				msg = "image non autorisée : seule l'image par défaut est admise (ajoute tes socles dans Réglages → Défauts)"
-			}
+			// §7 bis : image du projet absente de la liste (retirée depuis) — refus nommé, avec la façon d'en sortir
+			msg := "image « " + env.Image + " » retirée de ta liste d'images : rajoute-la (Réglages › Défauts) ou choisis une autre image du projet"
 			ps = append(ps, prob("env.image", "", "forbidden", msg))
 		}
 	}

@@ -173,10 +173,12 @@ func (u *userSpace) closeTerms() {
 func (t *projTerm) prepareUser() error {
 	uo := t.user
 	gh, ghNotes := uo.u.githubForOpen()
+	ucfg := uo.u.config() // la configuration de SON espace, jamais celle de l'admin (§7 bis)
 	op, err := uo.e.OpenUserProject(uo.key, uo.cat, uo.nm, core.CtrOpenIO{
 		Out:         t,
 		In:          bufio.NewReader(&lineReader{t: t}),
-		Start:       func() []byte { return []byte(core.UserStartCommand(uo.cat, uo.nm)) },
+		Start:       func() []byte { return []byte(core.UserStartCommandWith(uo.cat, uo.nm, ucfg.ClaudeOptions)) },
+		SessionEnv:  ucfg.UserSessionEnv(),
 		Size:        t.size,
 		Owner:       func(o core.OwnerInfo) string { return core.OwnerChoiceIO(o, t, bufio.NewReader(&lineReader{t: t})) },
 		GithubToken: gh,
@@ -399,11 +401,6 @@ func (u *userSpace) termCall(method string, a userProjArgs) (any, error) {
 		}
 	}
 	return nil, nil
-}
-
-// userConfig : configuration neutre d'un terminal d'utilisateur (palette par défaut) — jamais le config.conf de l'administrateur.
-func userConfig() core.Config {
-	return core.Config{Palette: []string{"17", "52", "22", "53", "58", "23", "54", "238", "18", "59"}}
 }
 
 func (u *userSpace) tabMsg() string {

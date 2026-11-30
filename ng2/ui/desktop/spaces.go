@@ -49,6 +49,9 @@ type userSpace struct {
 	proposedMu sync.Mutex
 	proposed   map[string]bool
 	attnOnce   sync.Once
+	cfgMu      sync.Mutex // configuration de base de l'espace en cache (baseConfig)
+	cfgBase    core.Config
+	cfgAt      time.Time
 	modeMu     sync.Mutex // choix du jeton lu en cache (githubModeCached)
 	modeVal    string
 	modeAt     time.Time
@@ -185,6 +188,7 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 				if method == "configSave" && core.UserAdminFields([]byte(in.Content)) {
 					return forbidden, nil
 				}
+			case core.ConfConf, core.ConfLauncherEnv: // SES réglages (config.json › conf) et SON env.yaml commun : libres, les clés sont filtrées côté serveur (§7 bis)
 			case core.ConfProjectEnv: // pas de projet dans son espace (LOT-3.2) : ni refus R1 ni écriture
 				return nil, fmt.Errorf("%s : %s", method, msgNoSpaceMethod)
 			default:
@@ -255,15 +259,19 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		}
 	}
 	// éditeur de configuration : un seul fichier, le backends.yaml de l'espace ; aucun chemin venu du client
-	if method != "configFiles" && core.ConfigKind(in.Kind) != core.ConfBackends {
+	kind := core.ConfigKind(in.Kind)
+	if method != "configFiles" && kind != core.ConfBackends && !userKindServed(kind) {
 		return nil, fmt.Errorf("%s : rubrique %s réservée à l'administrateur", method, shortKind(in.Kind))
 	}
 	if in.Path != "" {
 		return nil, fmt.Errorf("%s : %s", method, msgNoSpaceMethod)
 	}
+	if method != "configFiles" && userKindServed(kind) {
+		return u.userKindCall(c, method, kind, in.Content, in.MTime, in.Changes)
+	}
 	switch method {
 	case "configFiles":
-		return []core.ConfigFile{u.backendsFile()}, nil
+		return []core.ConfigFile{u.backendsFile(), u.userConfFile(), u.userEnvFile()}, nil
 	case "configOpen":
 		return u.configOpen()
 	case "configValidate":

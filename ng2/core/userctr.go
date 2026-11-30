@@ -195,7 +195,17 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	}
 	image := env.Image
 	existing := e.HasSession(obj)
+	var common EnvSpec
+	if sp, serr := UserSpace(e.B.uid); serr == nil {
+		common = sp.UserEnvSpec() // l'env.yaml commun de SON espace, jamais celui de l'admin
+	}
+	hookNotes := e.userHooks(obj, UserProjectDir(cat, name), MergeUserEnv(common, env), !existing, out)
 	tok, notes := e.userGithubNotes(obj, image, t.GithubToken, existing, out)
+	if existing && len(t.SessionEnv) > 0 {
+		if err := e.userSetSessionEnv(obj, out, t.SessionEnv); err != nil {
+			notes = append(notes, "variables d'environnement non transmises à la session ouverte : "+ScrubMessage(err.Error()))
+		}
+	}
 	for _, n := range notes {
 		fmt.Fprintf(out, "\033[33m⚠ %s\033[0m\n", n)
 	}
@@ -214,7 +224,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		if err := e.runIn(obj, "mkdir", "-p", "--", dir); err != nil {
 			return CtrOpen{}, err
 		}
-		if err := e.userNewSession(obj, out, tok, "new-session", "-d", "-s", CtrSession, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h), "-c", dir); err != nil {
+		if err := e.userNewSession(obj, out, tok, t.SessionEnv, "new-session", "-d", "-s", CtrSession, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h), "-c", dir); err != nil {
 			return CtrOpen{}, fmt.Errorf("tmux du projet : %w", err)
 		}
 		if len(start) > 0 {
@@ -224,6 +234,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if t.Done != nil {
 		t.Done()
 	}
+	notes = append(notes, hookNotes...)
 	res := CtrOpen{E: e, Name: obj, Notices: notes}
 	if o := e.Owner(obj); o.Alive() && o.Id != LauncherID() && t.Owner != nil {
 		switch t.Owner(o) {
@@ -241,11 +252,20 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 }
 
 // UserStartCommand : ce qui est tapé dans la session du projet — claude, installé dans le $HOME de l'utilisateur.
-func UserStartCommand(cat, name string) string {
+func UserStartCommand(cat, name string) string { return UserStartCommandWith(cat, name, "") }
+
+// UserStartCommandWith : UserStartCommand avec les options de claude de l'utilisateur (CLAUDE_OPTIONS de SA conf, déjà validées : ni guillemet, ni antislash, ni
+// substitution de commande).
+func UserStartCommandWith(cat, name, claudeOptions string) string {
 	dir := UserProjectDir(cat, name)
+	if o := strings.TrimSpace(claudeOptions); o != "" {
+		claudeOptions = o + " "
+	} else {
+		claudeOptions = ""
+	}
 	// CL_ATTENTION_DIR + hooks d'attente (« teamleader en attente ») passés à claude par --settings : rien n'est écrit dans les réglages de l'utilisateur
 	return "cd " + Shq(dir) + " && export PATH=\"$HOME/.local/bin:$PATH\" && export CL_ATTENTION_DIR=" + Shq(dir+"/.claude-launcher/attention") +
-		" && rm -f \"$CL_ATTENTION_DIR/${TMUX_PANE#%}.json\" && claude --settings " + Shq(UserAttentionHooksSettings())
+		" && rm -f \"$CL_ATTENTION_DIR/${TMUX_PANE#%}.json\" && claude " + claudeOptions + "--settings " + Shq(UserAttentionHooksSettings())
 }
 
 // installUserClaude : claude dans $HOME par l'uid du traitement (jamais en root) ; déjà installé : rien.

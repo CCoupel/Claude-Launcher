@@ -31,7 +31,7 @@ func tmuxHasNewSessionEnv(v string) bool {
 
 // ghTokenExec : script fixe — le jeton est lu sur la première ligne du stdin ; le reste de la commande (tmux, gh) est passé en arguments positionnels.
 const (
-	ghReadExecScript   = `IFS= read -r t; exec "$@" -e "GH_TOKEN=$t" -e "GITHUB_PERSONAL_ACCESS_TOKEN=$t"`
+	ghReadExecScript   = `IFS= read -r t; if [ -n "$t" ]; then set -- "$@" -e "GH_TOKEN=$t" -e "GITHUB_PERSONAL_ACCESS_TOKEN=$t"; fi; while IFS= read -r l; do set -- "$@" -e "$l"; done; exec "$@"`
 	ghSetEnvScript     = `IFS= read -r t; exec "$@" "$t"`
 	ghSetupGitScript   = `IFS= read -r t; GH_TOKEN="$t" gh auth setup-git --hostname github.com && m="${CL_GH_MARKER:-/space/.claude-launcher/gh-helper-set}"; { mkdir -p "$(dirname "$m")" && : > "$m"; }`
 	ghUnsetGitScript   = `m="${CL_GH_MARKER:-/space/.claude-launcher/gh-helper-set}"; [ -f "$m" ] || exit 0; git config --global --unset-all credential.https://github.com.helper '^!.*gh auth git-credential' >/dev/null 2>&1; git config --global --unset-all credential.https://gist.github.com.helper '^!.*gh auth git-credential' >/dev/null 2>&1; rm -f "$m"; exit 0`
@@ -42,12 +42,31 @@ const (
 func tokenStdin(tok string) []byte { return []byte(tok + "\n") }
 
 // userNewSession : crée la session tmux du projet. Jeton non vide : posé par -e sur les deux variables, lu sur le stdin ; sinon création ordinaire.
-func (e Engine) userNewSession(obj string, out io.Writer, tok string, args ...string) error {
-	if tok == "" {
+// env : variables NOM=valeur du launcher de l'utilisateur (souris, teams, EXTRA_ENVS) — passées elles aussi par le stdin, une par ligne après le jeton.
+func (e Engine) userNewSession(obj string, out io.Writer, tok string, env []string, args ...string) error {
+	if tok == "" && len(env) == 0 {
 		return e.Exec(obj, false, nil, out, TmuxIn(args...)...)
 	}
 	argv := append([]string{"sh", "-c", ghReadExecScript, "sh"}, TmuxIn(args...)...)
-	return e.Exec(obj, false, strings.NewReader(string(tokenStdin(tok))), out, argv...)
+	var in strings.Builder
+	in.WriteString(tok + "\n") // ligne du jeton, vide si aucun
+	for _, kv := range env {
+		in.WriteString(kv + "\n")
+	}
+	return e.Exec(obj, false, strings.NewReader(in.String()), out, argv...)
+}
+
+// userSetSessionEnv : session déjà ouverte — set-environment des variables du launcher de l'utilisateur (valeur par le stdin, jamais en argv) ; elles
+// atteignent les nouveaux panes et teammates, pas le claude déjà lancé.
+func (e Engine) userSetSessionEnv(obj string, out io.Writer, env []string) error {
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		argv := append([]string{"sh", "-c", ghSetEnvScript, "sh"}, TmuxIn("set-environment", "-t", "="+CtrSession, k)...)
+		if err := e.Exec(obj, false, strings.NewReader(v+"\n"), out, argv...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // userSetSessionToken : session déjà ouverte (P4) — set-environment sur les deux variables ; jeton vide : variables retirées (-r). Le claude déjà lancé

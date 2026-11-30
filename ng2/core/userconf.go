@@ -43,12 +43,13 @@ const MinUserUsageRefreshSec = 300
 // maxUserEnvBytes : taille de users/<uid>/env.yaml.
 const maxUserEnvBytes = 64 << 10
 
-// userEnvReservedRE : noms refusés dans EXTRA_ENVS (§7 bis) — en plus de la liste de variables sensibles de l'admin (confDangerousEnv).
+// userEnvReservedRE : noms refusés dans EXTRA_ENVS (§7 bis). La liste « sensible » de l'admin (proxy, exécution de code…) ne vise pas l'utilisateur : ses variables
+// n'atteignent que SON conteneur ; seuls les noms que le launcher pose lui-même sont réservés.
 var userEnvReservedRE = regexp.MustCompile(`^(GH_TOKEN|GITHUB_.*|CLAUDE_CONFIG_DIR|HOME|PATH|XDG_.*|LANG|CL_.*|TMUX.*)$`)
 
 // UserEnvNameReserved : le nom de variable ne peut pas être posé par l'utilisateur.
 func UserEnvNameReserved(name string) bool {
-	return userEnvReservedRE.MatchString(strings.ToUpper(name)) || confDangerousEnv(name)
+	return userEnvReservedRE.MatchString(strings.ToUpper(name))
 }
 
 // ── lecture ──────────────────────────────────────────────────────────────────────────────────────────
@@ -199,7 +200,7 @@ func ParseUserConfText(text string) (map[string]any, []ConfigProblem) {
 	}
 	for _, st := range stmts {
 		if !userConfKeys[st.Name] {
-			ps = append(ps, ConfigProblem{Severity: SevError, Message: "« " + shortName(st.Name) + " » : réservée à l'administrateur"})
+			ps = append(ps, ConfigProblem{Severity: SevError, Message: "« " + nameForMsg(st.Name) + " » : réservée à l'administrateur"})
 			continue
 		}
 		if st.PlusEq || st.Compound {
@@ -215,7 +216,8 @@ func ParseUserConfText(text string) (map[string]any, []ConfigProblem) {
 			continue
 		}
 		set, _ := confSettingOf(v.Key)
-		if _, err := renderConfValue(set, v.Value, false, "\n", nil); err != nil {
+		cur, _ := confStrings(v.Value) // noms « sensibles » de l'admin non visés ici : les noms réservés de l'utilisateur le sont (userConfRule)
+		if _, err := renderConfValue(set, v.Value, false, "\n", cur); err != nil {
 			ps = append(ps, ConfigProblem{Severity: SevError, Message: err.Error()})
 			continue
 		}
@@ -253,7 +255,7 @@ func userConfRule(key string, v any) string {
 		for _, it := range items {
 			name, _, _ := strings.Cut(it, "=")
 			if UserEnvNameReserved(name) {
-				return "EXTRA_ENVS : la variable « " + shortName(name) + " » est réservée (jeton GitHub, chemins, locale et variables du launcher)"
+				return "EXTRA_ENVS : la variable « " + nameForMsg(name) + " » est réservée (jeton GitHub, chemins, locale et variables du launcher)"
 			}
 		}
 	}
@@ -261,25 +263,44 @@ func userConfRule(key string, v any) string {
 }
 
 // ApplyUserConfChanges : changements structurés (set / delete d'une clé) appliqués à la conf de l'espace, puis enregistrés comme SaveUserConfText.
+// Chaque clé doit être ouverte ; chaque valeur passe par le validateur de confmodel (types, bornes) et les règles de l'utilisateur.
 func (s Space) ApplyUserConfChanges(changes []ConfigChange, version string) ([]ConfigProblem, error) {
-	for _, ch := range changes {
+	st, err := s.LoadSettings()
+	if err != nil {
+		return nil, err
+	}
+	conf := userConfMap(st)
+	for i, ch := range changes {
 		if len(ch.At) != 1 || !userConfKeys[ch.At[0]] {
 			name := ""
 			if len(ch.At) > 0 {
 				name = ch.At[0]
 			}
-			return userConfProblem("« " + shortName(name) + " » : réservée à l'administrateur"), ErrConfigInvalid
+			return userConfProblem("« " + nameForMsg(name) + " » : réservée à l'administrateur"), ErrConfigInvalid
+		}
+		key := ch.At[0]
+		set, _ := confSettingOf(key)
+		switch ch.Op {
+		case "delete":
+			delete(conf, key)
+		case "set":
+			nv, ok := normConfValue(set, ch.Value)
+			if !ok {
+				return userConfProblem(key + " : valeur invalide (type attendu : " + set.Type + ")"), ErrConfigInvalid
+			}
+			if msg := userConfRule(key, nv); msg != "" { // bornes et noms propres à l'utilisateur d'abord : le message nomme la borne de 300 s
+				return userConfProblem(msg), ErrConfigInvalid
+			}
+			cur, _ := confStrings(ch.Value)
+			if _, rerr := renderConfValue(set, ch.Value, false, "\n", cur); rerr != nil {
+				return userConfProblem(fmt.Sprintf("changement %d : %v", i+1, rerr)), ErrConfigInvalid
+			}
+			conf[key] = nv
+		default:
+			return userConfProblem(fmt.Sprintf("changement %d : opération %q inconnue (set, delete)", i+1, ch.Op)), ErrConfigInvalid
 		}
 	}
-	text, err := s.UserConfText()
-	if err != nil {
-		return nil, err
-	}
-	out, err := ApplyConfConfChanges(text, changes)
-	if err != nil {
-		return userConfProblem(ScrubMessage(err.Error())), ErrConfigInvalid
-	}
-	return s.SaveUserConfText(out, version)
+	return s.SaveUserConfText(confMapText(conf), version)
 }
 
 // SaveUserConfText : valide puis écrit config.json › conf (atomique, verrou, 0600) ; les autres champs de config.json sont conservés ; version : celle de
@@ -464,3 +485,23 @@ func sortedKeys(conf map[string]any) []string {
 	return out
 }
 
+// UserSessionEnv : variables NOM=valeur posées dans la session tmux de l'utilisateur à l'ouverture d'un projet — souris, teams, puis EXTRA_ENVS de SA conf
+// (noms réservés déjà refusés à l'enregistrement, revérifiés ici). Jamais de jeton GitHub (§8 : canal à part).
+func (c Config) UserSessionEnv() []string {
+	var out []string
+	for _, v := range c.EnvVars() {
+		if UserEnvNameReserved(v.K) || strings.ContainsAny(v.V, "\n\r\x00") || strings.ContainsAny(v.K, "=\n\r\x00") {
+			continue
+		}
+		out = append(out, v.K+"="+v.V)
+	}
+	return out
+}
+
+// nameForMsg : nom de clé ou de variable repris dans un message — tronqué à 64 caractères.
+func nameForMsg(s string) string {
+	if r := []rune(s); len(r) > 64 {
+		return string(r[:64]) + "…"
+	}
+	return s
+}

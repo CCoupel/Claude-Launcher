@@ -1,5 +1,3 @@
-//go:build lot281c2
-
 package desktop
 
 // LOT-3.3 (#281) cycle 2, C4 — configuration de l'utilisateur = configuration de l'admin FILTRÉE (contracts/user-backends.md §7 bis, §12.10).

@@ -390,7 +390,7 @@ func (u *userSpace) pushTeamSoon(path string) {
 // config : la configuration NEUTRE de l'utilisateur (userConfig) complétée des réglages d'affichage de SES projets (état rangé sur le backend, dernière
 // découverte connue) ; jamais le config.conf de l'administrateur. Clés = identifiant complet backend/catégorie/projet (core.UserProjectID) : deux projets de même nom sur deux backends ou catégories ne se partagent pas leurs réglages (#275).
 func (u *userSpace) config() core.Config {
-	cfg := userConfig()
+	cfg := u.baseConfig() // défauts de la plateforme + SA conf (config.json › conf) ; jamais le config.conf de l'admin (§7 bis)
 	cfg.ProjectColors, cfg.ProjectLayouts, cfg.ProjectHideIdle = map[string]string{}, map[string]string{}, map[string]string{}
 	u.proj.mu.Lock()
 	defer u.proj.mu.Unlock()

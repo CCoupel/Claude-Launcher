@@ -1,5 +1,3 @@
-//go:build lot281c2
-
 package core
 
 // LOT-3.3 (#281) cycle 2, C4 — cohérence des niveaux plateforme < utilisateur < projet (contracts/user-backends.md §7 bis « Cohérence »).

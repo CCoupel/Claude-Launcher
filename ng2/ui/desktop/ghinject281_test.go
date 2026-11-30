@@ -83,8 +83,8 @@ func TestSansJetonRetraitDuHelperGit281(t *testing.T) {
 	if !strings.Contains(calls, "--unset-all") || !strings.Contains(calls, "gh auth git-credential") {
 		t.Errorf("retrait des entrées du helper gh attendu :\n%s", calls)
 	}
-	if b, _ := os.ReadFile(filepath.Join(u.files, "stdin.log")); len(b) != 0 {
-		t.Errorf("stdin non vide sans jeton : %q", b)
+	if b, _ := os.ReadFile(filepath.Join(u.files, "stdin.log")); strings.Contains(string(b), "GH_TOKEN") || strings.Contains(string(b), "ghp_") || strings.HasPrefix(string(b), "g") { // ligne du jeton vide ; seules les variables du launcher de l'utilisateur suivent
+		t.Errorf("jeton ou variable GitHub dans le stdin sans jeton : %q", b)
 	}
 	if strings.Contains(calls, "setup-git") {
 		t.Error("setup-git lancé sans jeton")

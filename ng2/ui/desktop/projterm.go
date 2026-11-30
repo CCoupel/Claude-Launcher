@@ -459,7 +459,11 @@ func (t *projTerm) ended() {
 	why := t.client.Why()
 	if !t.host.Load() && t.hs().conf().CtrStopOnExit && !t.isReadOnly() && !t.e.HasSession(t.ctr) {
 		fmt.Fprintf(t, "\r\n⏻ claude terminé : arrêt du conteneur (CTR_STOP_ON_EXIT)\r\n")
-		_ = t.e.Stop(t.path, t.ctr)
+		if t.user != nil { // projet d'utilisateur : SON conteneur, à SA demande (P17 précisé : jamais de lui-même) ; relancé par Ouvrir ou F5 seulement
+			_ = t.user.e.StopUserProject(t.user.cat, t.user.nm)
+		} else {
+			_ = t.e.Stop(t.path, t.ctr)
+		}
 	}
 	t.setState("closed", why)
 	t.hs().removeTab(t.path, t)

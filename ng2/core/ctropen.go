@@ -40,6 +40,8 @@ type CtrOpenIO struct {
 	Owner func(OwnerInfo) string // question du propriétaire (défaut : OwnerChoiceIO)
 	// GithubToken : jeton GitHub de l'utilisateur (projets d'utilisateur, #281) ; "" = aucun. Jamais journalisé : passé par le stdin d'un exec fixe.
 	GithubToken string
+	// SessionEnv : variables NOM=valeur du launcher de l'utilisateur (Config.UserSessionEnv) posées dans la session tmux, par le stdin (jamais en argv)
+	SessionEnv []string
 }
 
 // OpenCtr : prépare le conteneur du projet proj et sa session tmux.

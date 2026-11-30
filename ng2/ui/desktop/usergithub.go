@@ -138,6 +138,10 @@ func githubAlertKind(note string) string {
 		return "github-setup"
 	case strings.Contains(note, "coffre non conforme"):
 		return "github-vault"
+	case strings.Contains(note, "env.yaml") || strings.Contains(note, "setup en échec") || strings.Contains(note, "on_start en échec"):
+		return "ctr-env"
+	case strings.Contains(note, "variables d'environnement non transmises"):
+		return "ctr-env"
 	}
 	return "github-misc"
 }

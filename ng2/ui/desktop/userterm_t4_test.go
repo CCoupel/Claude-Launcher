@@ -235,7 +235,7 @@ func TestUT4OuvertureSousLUidEtSansDonneesDuLauncher(t *testing.T) {
 		}
 		// variables transmises au conteneur : seulement celles du launcher pour un utilisateur
 		f := strings.Fields(c)
-		if strings.Contains(c, "send-keys") { // la commande tapée dans la session (hooks d'attente) n'est pas une liste d'options de docker
+		if strings.Contains(c, "send-keys") || strings.Contains(c, "IFS= read -r t") { // commande tapée dans la session, ou script fixe de création de session (« -e » de tmux, valeurs sur le stdin) : pas des options de docker
 			f = nil
 		}
 		for i, a := range f {

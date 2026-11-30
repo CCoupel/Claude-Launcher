@@ -1,0 +1,110 @@
+package desktop
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"claude-launcher-ng2/core"
+)
+
+func changes281(kv ...any) []map[string]any {
+	var out []map[string]any
+	for i := 0; i+1 < len(kv); i += 2 {
+		out = append(out, map[string]any{"op": "set", "at": []string{kv[i].(string)}, "value": kv[i+1]})
+	}
+	return out
+}
+
+// #281 cycle 2, C2 : la conf de l'utilisateur (config.json › conf) pilote SES sessions ; le config.conf de l'admin n'est jamais lu (canaris) ni écrit.
+func TestConfUtilisateurIsolationEtEffets281(t *testing.T) {
+	u := ut4Start(t)
+	adminConf := core.ConfigPath()
+	_ = os.MkdirAll(filepath.Dir(adminConf), 0o700)
+	const adminText = "CLAUDE_OPTIONS=\"--ADMINCANARY\"\nEXTRA_ENVS=(\"ADMINENV=adminval\")\nLAYOUT_MODE=left\nCTR_STOP_ON_EXIT=1\nRESUME_MODE=never\n"
+	if err := os.WriteFile(adminConf, []byte(adminText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := u.do(t, "alice", "configApply", map[string]any{"kind": "config.conf", "changes": changes281("CLAUDE_OPTIONS", "--user-opt", "EXTRA_ENVS", []any{"MY_TOOL=userval"}, "CLAUDE_DISABLE_MOUSE", false)})
+	if r["saved"] != true {
+		t.Fatalf("configApply : %v", r)
+	}
+	u.create(t)
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	calls := u.calls()
+	if !strings.Contains(calls, "claude --user-opt --settings") {
+		t.Errorf("CLAUDE_OPTIONS de l'utilisateur absentes de la commande de démarrage :\n%s", calls)
+	}
+	if strings.Contains(calls, "ADMINCANARY") || strings.Contains(calls, "adminval") || strings.Contains(calls, "ADMINENV") {
+		t.Errorf("configuration de l'admin dans les appels :\n%s", calls)
+	}
+	if strings.Contains(calls, "userval") {
+		t.Errorf("valeur de EXTRA_ENVS dans l'argv :\n%s", calls)
+	}
+	stdin, _ := os.ReadFile(filepath.Join(u.files, "stdin.log"))
+	if !strings.Contains(string(stdin), "MY_TOOL=userval") || !strings.Contains(string(stdin), "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1") {
+		t.Errorf("variables de l'utilisateur absentes du stdin : %q", stdin)
+	}
+	if strings.Contains(string(stdin), "CLAUDE_CODE_DISABLE_MOUSE") || strings.Contains(string(stdin), "adminval") || strings.Contains(string(stdin), "ADMINENV") {
+		t.Errorf("stdin : souris désactivée par l'utilisateur ou variable de l'admin : %q", stdin)
+	}
+	if b, _ := os.ReadFile(adminConf); string(b) != adminText {
+		t.Errorf("config.conf de l'admin modifié : %q", b)
+	}
+}
+
+// Clés réservées, borne de 300 s et noms réservés refusés nommément ; rien n'est écrit ; modèle sans rubriques Projets ni Couleurs.
+func TestConfUtilisateurRefusEtModele281(t *testing.T) {
+	u := ut4Start(t)
+	for _, ch := range []any{
+		changes281("GITHUB_DIR", "/etc"), changes281("GITHUB_TOKEN", "ghp_x"), changes281("COLOR_PALETTE", []any{"1"}),
+		changes281("USAGE_REFRESH_SEC", 299), changes281("EXTRA_ENVS", []any{"GH_TOKEN=x"}), changes281("EXTRA_ENVS", []any{"CL_X=1"}),
+	} {
+		r := u.do(t, "alice", "configApply", map[string]any{"kind": "config.conf", "changes": ch})
+		if r["invalid"] != true || r["saved"] == true {
+			t.Errorf("%v accepté : %v", ch, r)
+		}
+	}
+	m := u.do(t, "alice", "configModel", map[string]any{"kind": "config.conf"})
+	model, _ := m["model"].(map[string]any)
+	for _, g := range model["groups"].([]any) {
+		if id := g.(map[string]any)["id"]; id == "projets" || id == "couleurs" {
+			t.Errorf("rubrique %v rendue", id)
+		}
+	}
+	if n := len(model["settings"].([]any)); n != 17 {
+		t.Errorf("%d réglages, attendu 17", n)
+	}
+	files := u.do(t, "alice", "configFiles", map[string]any{})
+	if files["error"] != nil {
+		t.Fatalf("configFiles : %v", files)
+	}
+}
+
+// env.yaml commun : refus de « image », écriture dans l'espace de l'utilisateur seulement.
+func TestEnvYamlCommunUtilisateur281(t *testing.T) {
+	u := ut4Start(t)
+	if r := u.do(t, "alice", "configSave", map[string]any{"kind": "env.yaml", "content": "image: evil\n"}); r["invalid"] != true {
+		t.Errorf("image acceptée : %v", r)
+	}
+	r := u.do(t, "alice", "configSave", map[string]any{"kind": "env.yaml", "content": "setup:\n  - echo ok\n"})
+	if r["saved"] != true {
+		t.Fatalf("env.yaml : %v", r)
+	}
+	sp, _ := core.UserSpace("github-1111")
+	if b, err := os.ReadFile(sp.UserEnvPath()); err != nil || !strings.Contains(string(b), "echo ok") {
+		t.Errorf("env.yaml de l'espace : %q %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(core.Ng2ConfigDir(), "env.yaml")); err == nil {
+		t.Error("env.yaml de l'admin écrit")
+	}
+	// bob n'a pas ce fichier
+	if r := u.do(t, "bob", "configOpen", map[string]any{"kind": "env.yaml"}); r["exists"] == true {
+		t.Errorf("env.yaml d'alice visible par bob : %v", r)
+	}
+}
