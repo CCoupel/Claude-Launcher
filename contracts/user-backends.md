@@ -345,30 +345,46 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   l'enregistrement et un diagnostic à l'usage.
 - `.claude` = un par backend : la connexion claude.ai se fait **une fois par backend** (`claude /login` dans un terminal
   du premier projet), puis sert à tous les projets de ce backend.
+  **[CHANGED LOT-4, #286]** Ce `/login` n'est plus nécessaire quand le jeton de l'utilisateur est fourni à la session
+  (§8 « Connexion de claude dans la session »). Il reste la voie de la « connexion propre au projet ».
 - Le backend `k8s` de l'admin garde sa déclaration actuelle (`volumes:`), sans changement.
 
-### Connexion claude.ai et consommation, par backend **[NEW]** (#281, LOT-3.3) — données seulement, présentation inchangée
+### Consommation claude de l'utilisateur et jeton `setup-token` **[CHANGED #286, LOT-4 — remplace « par backend » (LOT-3.3)]**
 
-- **Présentation : celle de l'admin, telle quelle.** Le côté utilisateur réutilise les mêmes composants de consommation et de
-  connexion (`#usage`, `#login`), à la même place, sans nouvelle maquette. La présentation, l'organisation du navigateur, de
-  l'en-tête et de l'arbre ne changent pas (règle « UI identique en multiuser »). Seules les **données** branchées changent :
-  ce sont celles du backend du **projet sélectionné**.
-- **Connexion** : un backend est « connecté » quand `/space/.claude/.credentials.json` existe et n'est pas vide. Le test
-  `test -s` est fait par exec dans un conteneur **en marche** du backend : la présence seulement, le contenu n'est jamais lu
-  ni transmis au launcher. Un backend non connecté alimente le champ `login` existant, comme une connexion absente chez l'admin.
-- **Consommation** : relevée **dans** un conteneur en marche du backend, par un script fixe du launcher. Le script appelle
-  l'endpoint de consommation avec les identifiants de ce conteneur, puis écrit `/space/.claude/claude-launcher-cache/usage.json`
-  et `usage.json.err`, au même format que l'admin, avec le même recul après un `429`.
-  - Au plus un relevé par backend toutes les 5 min, protégé par un verrou dans le cache du backend.
-  - Le launcher relit ces fichiers par exec, sortie bornée à 64 Kio. Il ne démarre **jamais** un projet pour lire.
-  - Chaque relevé passe par `AcquireExec`, le plafond d'exec de l'utilisateur (40 en vol). Un relevé refusé n'est pas
-    rejoué : les derniers taux connus restent affichés.
-- **État d'interface** : mêmes champs que l'admin (`usage`, `usageMsg`, `stale`, `login`, `loginBad`), calculés pour le
-  backend du projet sélectionné.
-  - Aucun projet en marche sur ce backend : derniers taux connus (en mémoire) avec `stale`, comme un cache périmé chez l'admin.
-    Sans aucune lecture : `usageMsg` = « aucun projet en marche sur ce backend », dans le champ existant, présentation
-    inchangée.
-  - Admin : inchangé.
+- **Décision utilisateur (N2)** : « la notion de consommation claude par backend n'a pas de sens ». Il y a **une
+  consommation par utilisateur**, lue **par le launcher** avec **le même code que l'admin** (`fetchUsage`).
+  - Le relevé par backend du LOT-3.3 est **retiré** : script de relevé dans un conteneur, `usage.json` du `.claude` d'un
+    backend, test `test -s .credentials.json`, ligne « connexion à faire pour le backend ».
+- **Jeton claude de l'utilisateur** (créé par `claude setup-token` sur son poste) : boîte « Claude » de « Mes
+  paramètres › Launcher › Consommation », avec le **composant de la boîte GitHub** (§8).
+  - Il est collé (1 à 512 caractères `[A-Za-z0-9_-]`).
+  - **Vérification** par `GET https://api.anthropic.com/api/oauth/usage` (`Authorization: Bearer`,
+    `anthropic-beta: oauth-2025-04-20`, 5 s, aucune redirection) :
+    - `200` → enregistré ;
+    - `401/403` → refus nommé « jeton claude refusé : recrée-le avec `claude setup-token` », rien n'est écrit ;
+    - injoignable → refus « non vérifié, rien n'a été enregistré ».
+  - Ensuite, il n'est **jamais réaffiché**. État affiché : `{set, sha256 (8+4), since}` (« enregistré · empreinte ·
+    collé le … · valable environ 1 an ») ; `claudeTokenDelete` le supprime.
+  - Stockage : `vault/_claude/token` (`0600`, pas de lien, **en clair : #279**, risque écrit dans l'aide, `saas.md` et
+    `secrets.md`) ; `vault/_claude/meta.json` (date, empreinte), lu avec `Lstat`.
+- **Lecture** :
+  - le launcher appelle le point de consommation avec ce jeton, toutes les `USAGE_REFRESH_SEC` de l'utilisateur
+    (≥ 300 s) ;
+  - jeton en mémoire le temps de l'appel ; **cache en mémoire** par utilisateur (aucun fichier : §12.10 inchangé) ;
+  - même recul que l'admin sur `429`.
+- **Affichage** : composant `#usage` / `#login` de l'admin, mêmes champs (`usage`, `usageMsg`, `stale`, `login`,
+  `loginBad`), consommation **de l'utilisateur**, quel que soit le projet sélectionné.
+  - Jeton absent → `usageMsg` « jeton claude absent : colle un jeton (claude setup-token) dans Réglages › Launcher ›
+    Consommation ».
+  - `401` → `login` + `loginBad` « jeton claude refusé ou expiré : recrée-le ».
+  - 11 mois après `since` → `login` « jeton claude créé il y a 11 mois : à renouveler ».
+- **Jamais** : dans `argv`, l'URL, un journal, `audit.jsonl` (audit `user.vault.set {kind: claude}` sans valeur), le
+  navigateur.
+- **Fourni aux projets (N1)** : voir §8 « Connexion de claude dans la session » ; **jamais au backend** (ni manifeste, ni
+  `docker create -e`, ni fichier du volume).
+- **Admin (Q6, recommandation appliquée par défaut)** : inchangé.
+  - Il garde les identifiants du hub (`CLAUDE_CONFIG_DIR` commun) et « lancer claude puis /login », sans boîte de jeton.
+  - Parité : son `.claude` commun joue pour tous ses projets le rôle du jeton de l'utilisateur.
 
 ## 5. Source de vérité et cycle de vie d'un projet
 
@@ -575,7 +591,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | Milestones GitHub | API GitHub à partir de `cl.repo` | idem |
 | Attention, sessions en attente | aucune | en direct |
 | Consommation claude.ai du backend | inconnue | lue dans un conteneur en marche de ce backend |
-| `/files/<projet>/…` | **`404 projet arrêté`** (aucune lecture, aucun démarrage) | flux `exec cat` / `tar`, règles `sensitiveRel` appliquées par le launcher, liens résolus dans le conteneur (`realpath`) |
+| `/files/<login>/<cat>/<proj>/…` (LOT-4, `web-server.md`) | **`404 projet arrêté`** (aucune lecture, aucun démarrage) | flux `exec cat` / `tar`, règles `sensitiveRel` appliquées par le launcher, liens résolus dans le conteneur (`realpath`) |
 
 - **Où est écrit le dernier état** (par le launcher, jamais par le projet) :
   - k8s : annotation `cl.meta` du StatefulSet (patch par l'API ; le pod n'a pas de jeton de ServiceAccount, il ne peut
@@ -715,7 +731,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | Reprise de session | `RESUME_MODE`, `RESUME_MAX_AGE_H` | lecture par exec, voir « Reprise » ci-dessous |
 | Teams et panes | `ATTENTION_NOTIFY`, `TEAM_HIDE_IDLE_ENABLED`, `TEAM_HIDE_IDLE`, `LAYOUT_2ROW_LEADER_PCT`, `LAYOUT_3ROW_LEADER_NUM`, `LAYOUT_3ROW_MID_NUM`, `LAYOUT_3ROW_DEN` | — |
 | Conteneurs | `CTR_STOP_ON_EXIT` (défaut désactivé) | arrêt de **ses** conteneurs à la fin de claude, à sa demande, **seulement si l'absence de session tmux est certaine** (`SessionAbsentSure`) : une erreur d'exec, un délai dépassé ou une réponse ambiguë **ne ferment rien** ; **P17 précisé** : le launcher n'arrête jamais un conteneur d'utilisateur de lui-même ; relance sur Ouvrir ou F5 seulement (P20) |
-| Consommation | `USAGE_REFRESH_SEC` | borne basse **300 s** (§4) ; une valeur plus basse est refusée avec un message nommé |
+| Consommation | `USAGE_REFRESH_SEC` | borne basse **300 s** (§4) ; une valeur plus basse est refusée avec un message nommé. **[#286]** La rubrique porte aussi la boîte « Claude » (jeton `setup-token`, §4) |
 
 - **Réservées à l'admin, jamais renvoyées** : `GITHUB_DIR`, `GITHUB_DIRS`, `SHARE_WRITE_TIMEOUT` (la rubrique Projets
   disparaît donc), `CLAUDE_CONFIG_DIR`, `GITHUB_TOKEN`, toute la rubrique Couleurs (`PANE_*`, `COLOR_PALETTE`). Les pages
@@ -843,6 +859,39 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   choisis un PAT ou demande l'activation à l'administrateur ». **Pas de repli** sur le PAT. Si la plateforme ne transmet pas
   le jeton, l'interface le dit dès le choix du mode (option grisée avec sa raison).
 
+### Connexion de claude dans la session **[NEW #286, LOT-4]**
+
+- **Jeton de l'utilisateur fourni aux projets (N1)** : `CLAUDE_CODE_OAUTH_TOKEN` posé dans l'environnement de la
+  **session tmux du projet**, par le même canal que `GH_TOKEN` (stdin → `tmux -e` ou `set-environment`, repli
+  `respawn-pane` ; jamais `argv`, l'URL, le disque, le manifeste ni le `docker create -e`).
+  - Il est pris à la prochaine ouverture ; un changement passe aux nouveaux panes par `set-environment` (P4).
+  - Canari de test sur toutes les sorties.
+- **Connexion propre à un projet (« un projet peut refaire un login pour lui uniquement »)** : réglage du projet
+  « Connexion de claude » (Réglages › Projet › Exécution).
+  - **« Jeton de l'utilisateur »** (défaut) : le jeton est injecté.
+  - **« Connexion propre au projet »** : rien n'est injecté. L'utilisateur fait `/login` dans le projet, et cette
+    connexion **prime pour ce projet** sans toucher à son jeton.
+  - **Portée** de la connexion propre : selon **PJ1** (question ouverte), car le `.claude` est aujourd'hui commun aux
+    projets d'un même backend (§4).
+  - Le réglage est rangé **sur l'objet du projet** (`cl.meta`, ou `state.json` pour docker/podman, champ `claudeAuth`
+    ∈ {`user`, `project`}), comme la couleur ou la mise en page (§6), et vit avec le projet sur son backend.
+- **Priorité** : connexion propre au projet (si choisie) > jeton de l'utilisateur > aucune.
+  - Aucune source → la session s'ouvre ; claude demandera `/login`.
+  - Bandeau `github-misc` « claude sans jeton : colle un jeton ou choisis la connexion propre au projet ».
+- **Source affichée** : dans les réglages du projet (« jeton de l'utilisateur · empreinte » ou « connexion propre au
+  projet »), avec les composants existants.
+
+### Variables du navigateur dans la session **[NEW #284, LOT-4 — parité admin]**
+
+- Les sessions des projets d'un **utilisateur** reçoivent, comme celles de l'admin, `CL_BROWSER_HINT` et
+  `CL_BROWSER_PATH_MAP`, par le même canal (stdin → `tmux -e`).
+  - La correspondance va de `/space/PROJETS/<cat>/<proj>` vers `<CL_WEB_URL>/files/<login>/<cat>/<proj>`
+    (`web-server.md`, LOT-4).
+  - Le hint annonce cette URL et l'appariement (`/files/__claude-launcher__/pair`), avec le texte de l'admin.
+  - Pour l'admin : `<CL_WEB_URL>/files/_admin/<cat>/<proj>`.
+  - L'URL est **recalculée à chaque lancement de session** : un login renommé reçoit la nouvelle.
+  - Ces variables ne contiennent aucun secret (le jeton d'appariement est celui de l'admin, déjà dans le hint).
+
 ### Injection dans la session du projet (à l'ouverture)
 - Le jeton résolu (PAT ou OAuth, « » si aucun) est passé par **le stdin** d'un exec fixe dans le conteneur. Exemple :
   `sh -c 'IFS= read -r t; …'`.
@@ -958,6 +1007,9 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `configOpen` / `configValidate` / `configSave` `{kind: "env.yaml"}` | user | **[NEW #281]** `users/<uid>/env.yaml` (champs de l'`env.yaml` du launcher seulement, §7 bis) ; audit `user.config.save` |
 | `configSave` `{kind: "backends.yaml"}` avec `pools:` / `pool` | user | **[NEW #285]** sa propre rubrique `pools:` (§3 « Pools ») **hors R1** ; bornage de chaque adresse obtenue ; refus nommés ; audit `user.backend.pools {pools, hosts}` (noms seulement) |
 | `backendTest` (backend sur un pool) | user | **[CHANGED #285]** un résultat par machine (`steps` préfixés par la machine) ; un jeton du plafond par minute **par machine**, `429` nommé si le reste est insuffisant |
+| `claudeTokenStatus` | user | **[NEW #286]** `{set, sha256, since, usage: {ok, err?}}` (§4) ; jamais de valeur |
+| `claudeTokenSet` / `claudeTokenDelete` | user | **[NEW #286]** `{token}` → vérifié puis écrit dans `vault/_claude/` (§4) ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set {kind: claude}` / `user.vault.delete {kind: claude}` |
+| `projectApply` `{claudeAuth: "user"\|"project"}` | user | **[NEW #286]** connexion de claude du projet (§8), rangée sur l'objet du projet |
 | `githubTokenStatus` | user | **[NEW #281]** `{mode, pat: {set, sha256, login, expires}, oauth: {available, present, since, expires}}` (§8) ; jamais de valeur de jeton |
 | `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
 | `githubPatSet` | user | **[NEW #281]** `{token}` → vérifié (`GET /user`), écrit dans le coffre ; réponse `{ok, login, expires, warning?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) |
@@ -980,7 +1032,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
    `unix://` pour un utilisateur → refus.
 5. Coffre : `0700`/`0600`, jamais journalisé ni rendu (test) ; chiffrement = dette.
 6. Aucune donnée d'un utilisateur visible par un autre (SSE, terminaux, `/files`, état) — test d'isolement critique.
-7. Jeton OAuth : jamais écrit sur disque ni dans un journal. Test canari : recherche dans `audit.jsonl`, les journaux, `users/`,
+7. Jeton OAuth, jeton claude (`setup-token`, #286) : jamais écrits hors du coffre (le jeton claude) ni sur disque (le jeton OAuth), ni dans un journal. Test canari : recherche dans `audit.jsonl`, les journaux, `users/`,
    tout `settings.json`, le `.gitconfig` du conteneur (qui ne garde que le helper `gh` ; les helpers de l'utilisateur sont
    intacts après un retrait), l'`argv` et l'URL des `kubectl`/`docker` factices, et les réponses au
    navigateur. Il n'est présent que dans le stdin de l'exec. En-tête ignoré dans chacun des cas de `auth.md` §2 (test).

@@ -2,6 +2,23 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261130] — v7.1.0 LOT-4 (#284, #286) : /files avec identité, hint pour les sessions de l'utilisateur, jeton claude de l'utilisateur
+
+- **[BREAKING]** `web-server.md` : `/files/<identité>/<catégorie>/<projet>/<chemin>`.
+  - L'identité est le login canonique de l'utilisateur, ou `_admin` pour l'espace de l'admin.
+  - Un accès hors de son espace donne `403` (partage : v7.3).
+  - Les anciennes formes sont redirigées en `301` vers l'espace de la session quand elles sont sans ambiguïté, `404`
+    sinon. Retrait en v7.2.0.
+- **[NEW]** `user-backends.md` §8 : `CL_BROWSER_HINT` / `CL_BROWSER_PATH_MAP` dans les sessions de l'utilisateur (parité
+  admin), recalculés à chaque session.
+- **[CHANGED]** §4 : consommation **par utilisateur**, lue par le launcher avec le jeton `setup-token` du coffre (code de
+  l'admin) ; relevé par backend du LOT-3.3 retiré.
+- **[NEW]** §8 : `CLAUDE_CODE_OAUTH_TOKEN` fourni aux sessions des projets (stdin), jamais au backend. Réglage du projet
+  `claudeAuth` (`user` / `project`) : une connexion propre au projet prime sur le jeton.
+- **[NEW]** §11 : `claudeTokenStatus`, `claudeTokenSet`, `claudeTokenDelete`, `projectApply {claudeAuth}`. `auth.md` §4 :
+  hors R1 pour l'utilisateur ; segment d'identité de `/files`.
+- Admin : consommation et connexion inchangées (Q6).
+
 ## [20261130] — v7.1.0 LOT-3.3 (#285) : plafonds des pools d'utilisateur, concurrence bornée, env: cloné
 
 - **[CHANGED]** `user-backends.md` §3 : « pas de plafond propre aux pools » (Q2) est remplacé par 10 machines par pool et
