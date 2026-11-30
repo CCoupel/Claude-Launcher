@@ -29,7 +29,7 @@ func TestTmuxVraiSecretJamaisEnArgv284(t *testing.T) {
 	if out, err := tm("new-session", "-d", "-s", CtrSession, "sleep", "300").CombinedOutput(); err != nil {
 		t.Skipf("tmux inutilisable ici : %v %s", err, out)
 	}
-	defer tm("kill-server").Run()
+	cleanupTmux284(t, tm)
 	pidB, err := tm("display-message", "-p", "#{pid}").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestHubEnvSansSecretEnArgv284(t *testing.T) {
 	if out, err := tm("new-session", "-d", "-s", "hub", "sleep", "300").CombinedOutput(); err != nil {
 		t.Skipf("tmux inutilisable ici : %v %s", err, out)
 	}
-	defer tm("kill-server").Run()
+	cleanupTmux284(t, tm)
 	pidB, _ := tm("display-message", "-p", "#{pid}").Output()
 	cmds, err := TmuxGlobalEnvCommands([]string{"CL_BROWSER_HINT=jeton PAIRCANARY284 \"q\" $x;", "CL_BROWSER_PATH_MAP=[]"})
 	if err != nil {
@@ -227,7 +227,7 @@ func TestScriptDetectionArgvNomsSeulement284(t *testing.T) {
 	if out, err := tm("new-session", "-d", "-s", CtrSession, "-e", "LANG=C", "-e", "GH_TOKEN=ghp_VAL284", "-e", "MON_SECRET=VALEXTRA284", "-e", "CLAUDE_CODE_DISABLE_MOUSE=1", "sleep", "300").CombinedOutput(); err != nil {
 		t.Skipf("tmux sans -e ou inutilisable : %v %s", err, out)
 	}
-	defer tm("kill-server").Run()
+	cleanupTmux284(t, tm)
 	c := exec.Command("sh", "-c", tmuxArgvLeakScript, "sh", "tmux", "-L", sock, "-f", "/dev/null")
 	out, err := c.Output()
 	if err != nil {
@@ -304,4 +304,17 @@ func claudeOptionsSetting284(t *testing.T) confSetting {
 		t.Fatal("CLAUDE_OPTIONS absent du modèle")
 	}
 	return s
+}
+
+// cleanupTmux284 : à la fin du test, le serveur tmux est tué ET son fichier socket supprimé (tmux 3.6 le laisse dans TMUX_TMPDIR : garde #154 de scripts/ci.sh).
+func cleanupTmux284(t *testing.T, tm func(args ...string) *exec.Cmd) {
+	t.Helper()
+	out, _ := tm("display-message", "-p", "#{socket_path}").Output()
+	path := strings.TrimSpace(string(out))
+	t.Cleanup(func() {
+		_ = tm("kill-server").Run()
+		if path != "" {
+			_ = os.Remove(path)
+		}
+	})
 }
