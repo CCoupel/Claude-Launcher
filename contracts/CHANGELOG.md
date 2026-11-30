@@ -11,6 +11,9 @@
     sinon. Retrait en v7.2.0.
 - **[NEW]** `user-backends.md` §8 : `CL_BROWSER_HINT` / `CL_BROWSER_PATH_MAP` dans les sessions de l'utilisateur (parité
   admin), recalculés à chaque session.
+  Hook SessionStart posé à chaque ouverture dans `/space/.claude/settings.json` (idempotent, autres hooks conservés,
+  JSON illisible laissé tel quel avec bandeau, exec sous l'uid du traitement, 64 Kio, sans secret). Le template ne
+  fournit aucun hook.
 - **[CHANGED]** §4 : consommation **par utilisateur**, lue par le launcher avec le jeton `setup-token` du coffre (code de
   l'admin) ; relevé par backend du LOT-3.3 retiré.
 - **[NEW]** §8 : `CLAUDE_CODE_OAUTH_TOKEN` (jeton global de l'utilisateur) fourni à **toutes** ses sessions de projet

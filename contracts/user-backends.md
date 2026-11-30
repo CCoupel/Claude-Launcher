@@ -887,6 +887,21 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - Pour l'admin : `<CL_WEB_URL>/files/_admin/<cat>/<proj>`.
   - L'URL est **recalculée à chaque lancement de session** : un login renommé reçoit la nouvelle.
   - Ces variables ne contiennent aucun secret (le jeton d'appariement est celui de l'admin, déjà dans le hint).
+- **Hook SessionStart qui affiche le hint** **[NEW #284, LOT-4]** :
+  - Le **template ne fournit aucun hook** : `TEMPLATE_claude/settings.json` = `{}`, et `/init-project` n'écrit dans le
+    `.claude/settings.json` du projet que le modèle et l'effort. Rien n'est à changer côté template. Côté admin, c'est
+    le launcher qui le pose dans le `settings.json` de `CLAUDE_CONFIG_DIR` (`SyncBrowserHook(ClaudeDir())`).
+  - Pour un utilisateur, l'équivalent est posé **à chaque ouverture d'un projet** dans `/space/.claude/settings.json`
+    du conteneur (son `CLAUDE_CONFIG_DIR`, commun aux projets du backend).
+    - Idempotent : le hook est reconnu par son marqueur `browserHookMark`, jamais dupliqué, et les **autres hooks et
+      réglages sont conservés** (même édition qu'`editBrowserHook`).
+    - JSON illisible → **laissé tel quel**, rien n'est écrit. Bandeau nommé (composant d'alertes, orange) : « réglages
+      de claude illisibles dans ton stockage : consigne du navigateur non installée ».
+    - Lecture et écriture **par exec, sous l'uid du traitement**, en écriture sûre (`safeWrite` : temporaire puis
+      renommage, aucun lien suivi), taille bornée (64 Kio en lecture comme en écriture ; au-delà, rien n'est écrit, avec
+      le même bandeau).
+    - La commande du hook est fixe, en `sh` pur, et n'affiche que `$CL_BROWSER_HINT` : **aucun jeton ni secret** dans
+      `settings.json`.
 
 ### Injection dans la session du projet (à l'ouverture)
 - Le jeton résolu (PAT ou OAuth, « » si aucun) est passé par **le stdin** d'un exec fixe dans le conteneur. Exemple :
