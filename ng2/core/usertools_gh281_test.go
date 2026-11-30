@@ -13,7 +13,7 @@ func toolsBin281(t *testing.T, present ...string) (dir string, log string) {
 	t.Helper()
 	dir = t.TempDir()
 	log = filepath.Join(dir, "calls.log")
-	for _, c := range []string{"chmod"} { // seul outil externe des faux gestionnaires de paquets
+	for _, c := range []string{"chmod", "dirname", "mkdir", "date", "stat"} { // seul outil externe des faux gestionnaires de paquets
 		if p, err := exec.LookPath(c); err == nil {
 			_ = os.Symlink(p, filepath.Join(dir, c))
 		}
@@ -27,7 +27,7 @@ func toolsBin281(t *testing.T, present ...string) (dir string, log string) {
 func runTools281(t *testing.T, dir string) string {
 	t.Helper()
 	c := exec.Command("/bin/sh", "-c", UserToolsScript+"\ntrue") // dans le bootstrap, la suite continue : seul le statut du dernier mot compte ici
-	c.Env = []string{"PATH=" + dir}
+	c.Env = []string{"PATH=" + dir, "CL_GH_TRIED=" + filepath.Join(dir, "state", "gh-tried")}
 	out, err := c.CombinedOutput()
 	if err != nil {
 		t.Fatalf("le bootstrap ne doit jamais échouer pour un outil : %v %s", err, out)

@@ -363,6 +363,15 @@ func (e Engine) resolveUserDup(mine []UserProject, a Asker) (Engine, func(), err
 	if err != nil || k < 1 || k > len(mine) {
 		return e, noop, errors.New("doublon non résolu : ouverture annulée")
 	}
+	var others []string
+	for i, p := range mine {
+		if i != k-1 {
+			others = append(others, p.Machine)
+		}
+	}
+	if r := a.ask(fmt.Sprintf("supprimer le conteneur de %s (le projet reste sur %s) ? [o/N] ", strings.Join(others, ", "), mine[k-1].Machine)); r != "o" && r != "y" {
+		return e, noop, errors.New("doublon non résolu : rien n'a été supprimé, ouverture annulée") // jamais de suppression sans confirmation explicite
+	}
 	for i, p := range mine {
 		if i == k-1 {
 			continue

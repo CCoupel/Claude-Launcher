@@ -89,10 +89,12 @@ if [ -n "$need" ]; then
   elif command -v dnf >/dev/null 2>&1; then dnf install -y -q $need >/dev/null 2>&1
   fi
 fi
-if ! command -v gh >/dev/null 2>&1; then
+gt="${CL_GH_TRIED:-/space/.claude-launcher/gh-install-tried}"
+if ! command -v gh >/dev/null 2>&1 && ! { [ -f "$gt" ] && [ $(( $(date +%s) - $(stat -c %Y "$gt" 2>/dev/null || echo 0) )) -lt 86400 ]; }; then
   if command -v apt-get >/dev/null 2>&1; then { DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gh; } >/dev/null 2>&1
   elif command -v apk >/dev/null 2>&1; then apk add --no-cache github-cli >/dev/null 2>&1
   elif command -v dnf >/dev/null 2>&1; then dnf install -y -q gh >/dev/null 2>&1
   fi
+  command -v gh >/dev/null 2>&1 || { mkdir -p "$(dirname "$gt")" 2>/dev/null && : > "$gt" 2>/dev/null; }
 fi
 `

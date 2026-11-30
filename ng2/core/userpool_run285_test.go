@@ -39,6 +39,7 @@ for a in "$@"; do [ "$prev" = "-H" ] && host="${a#tcp://}"; host="${host%%:*}"; 
 echo "$host $*" >> "` + dir + `/calls.log"
 case "$*" in
   *" ps "*|*" ps") f="` + dir + `/ps.$host"; [ -f "$f" ] && cat "$f" || exit 1 ;;
+  *" inspect "*) echo "` + uid285 + `" ;;
   *" rm "*) echo "RM $host" >> "` + dir + `/removed.log" ;;
   *) : ;;
 esac
