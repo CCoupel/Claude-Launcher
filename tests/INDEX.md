@@ -141,6 +141,9 @@
 | ng2/core/userconf281_test.go | integration | core/userspace | Coherence des niveaux : image retiree refusee nommee a l'ouverture, uid jamais nul (#281) | feature | |
 | ng2/core/userconf281_merge_test.go | integration | core/userspace | Fusion commun->template->projet de l'env.yaml utilisateur (ordre, image du projet, mounts), commun sans image, EXTRA_ENVS par stdin seulement (creation et session existante) (#281) | feature | |
 | ng2/core/userresume281_test.go | integration | core/userspace | Reprise de session utilisateur, cas hostiles : nom de fichier non UUID jamais execute ni tape, teammates bornes et quotes, /end-session et sortie propre, lecture sans demarrage ni contenu en argv, sortie > 64 Kio tolere (#281) | feature | |
+| ng2/core/userpool285_test.go | integration | core/userspace | Pools de machines de l'utilisateur : regles de forme de l'admin, chaque machine bornee (message uniforme, allowPrivateNetworks), rebinding, maxBackends seul plafond (build tag lot285 jusqu'a C6) (#285) | feature | critical |
+| ng2/core/envvars285_test.go | integration | core/userspace | env: de l'env.yaml du projet : priorite sur EXTRA_ENVS, noms reserves et $ refuses, valeur par stdin seulement (build tag lot285 jusqu'a C7) (#285) | feature | critical |
+| ng2/ui/desktop/userpool285_test.go | integration | web | Pools de l'utilisateur via configApply hors R1, isolation entre utilisateurs, admin inchange, espace Administration refuse a un user (build tag lot285) (#285) | feature | |
 
 | tests/procedures/ui-desktop/fermeture-k8s-269-271/ | procedure | ui-desktop | Fermer / Forcer fermer un pod k8s ancien modele, _work/test-plan servi (#269, #271) | regression | |
 | tests/procedures/ui-desktop/espace-utilisateur-255/ | procedure | ui-desktop | Espace par utilisateur : identifiant GitHub, users/<uid>/, isolement, admin inchange (#255) | feature | |
