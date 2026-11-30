@@ -1,9 +1,9 @@
 package core
 
 import (
+	"errors"
 	"io"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -17,21 +17,19 @@ var ghEnvVars = []string{"GH_TOKEN", "GITHUB_PERSONAL_ACCESS_TOKEN"}
 // tmuxVersionRE : « tmux 3.4 », « tmux 3.3a », « tmux next-3.5 ».
 var tmuxVersionRE = regexp.MustCompile(`(\d+)\.(\d+)`)
 
-// tmuxHasNewSessionEnv : tmux ≥ 3.2 (option -e de new-session) d'après la sortie de « tmux -V ».
-func tmuxHasNewSessionEnv(v string) bool {
-	m := tmuxVersionRE.FindStringSubmatch(v)
-	if m == nil {
-		return false
-	}
-	maj, _ := strconv.Atoi(m[1])
-	min, _ := strconv.Atoi(m[2])
-	return maj > 3 || maj == 3 && min >= 2
-}
+// Aucune valeur secrète n'est JAMAIS dans un argv (audit sécurité LOT-4 : /proc/<pid>/cmdline d'un serveur tmux est lisible par tout processus du conteneur) : ni « new-session -e
+// NOM=valeur » (l'argv du premier client est celui du serveur tmux), ni « set-environment NOM valeur » (client éphémère). Les variables passent par un FICHIER de commandes tmux
+// écrit sur tmpfs (0600) depuis le stdin d'un exec fixe, lu par « tmux source-file <fichier> » puis supprimé aussitôt : l'argv ne porte que le chemin du fichier.
 
-// ghTokenExec : script fixe — le jeton est lu sur la première ligne du stdin ; le reste de la commande (tmux, gh) est passé en arguments positionnels.
 const (
-	ghReadExecScript   = `IFS= read -r t; if [ -n "$t" ]; then set -- "$@" -e "GH_TOKEN=$t" -e "GITHUB_PERSONAL_ACCESS_TOKEN=$t"; fi; while IFS= read -r l; do set -- "$@" -e "$l"; done; exec "$@"`
-	ghSetEnvScript     = `IFS= read -r t; exec "$@" "$t"`
+	// tmuxEnvFileScript : $@ = tmux … source-file ; stdin = commandes tmux. Fichier 0600 dans /dev/shm (tmpfs ; jamais sur disque : sans tmpfs inscriptible, rien n'est écrit), supprimé à la sortie.
+	tmuxEnvFileScript = `umask 077
+d=/dev/shm; if [ ! -d "$d" ] || [ ! -w "$d" ]; then d="${XDG_RUNTIME_DIR:-/nonexistent}"; fi
+if [ ! -d "$d" ] || [ ! -w "$d" ]; then echo "aucun tmpfs inscriptible pour transmettre les variables" >&2; exit 9; fi
+f=$(mktemp "$d/.cl-env.XXXXXX") || exit 9
+trap 'rm -f "$f"' EXIT HUP INT TERM
+cat > "$f" || exit 9
+"$@" "$f"`
 	ghSetupGitScript   = `IFS= read -r t; GH_TOKEN="$t" gh auth setup-git --hostname github.com && m="${CL_GH_MARKER:-/space/.claude-launcher/gh-helper-set}"; { mkdir -p "$(dirname "$m")" && : > "$m"; }`
 	ghUnsetGitScript   = `m="${CL_GH_MARKER:-/space/.claude-launcher/gh-helper-set}"; [ -f "$m" ] || exit 0; git config --global --unset-all credential.https://github.com.helper '^!.*gh auth git-credential' >/dev/null 2>&1; git config --global --unset-all credential.https://gist.github.com.helper '^!.*gh auth git-credential' >/dev/null 2>&1; rm -f "$m"; exit 0`
 	ghNoGitHubTokenMsg = "jeton GitHub absent"
@@ -40,32 +38,43 @@ const (
 // tokenStdin : le jeton suivi d'un saut de ligne (jamais ailleurs que dans le stdin de l'exec).
 func tokenStdin(tok string) []byte { return []byte(tok + "\n") }
 
-// userNewSession : crée la session tmux du projet. Jeton non vide : posé par -e sur les deux variables, lu sur le stdin ; sinon création ordinaire.
-// env : variables NOM=valeur du launcher de l'utilisateur (souris, teams, EXTRA_ENVS) — passées elles aussi par le stdin, une par ligne après le jeton.
-func (e Engine) userNewSession(obj string, out io.Writer, tok string, env []string, args ...string) error {
-	if tok == "" && len(env) == 0 {
-		return e.Exec(obj, false, nil, out, TmuxIn(args...)...)
+// tmuxDQuote : une valeur entre guillemets doubles de tmux (\\, \", \$ échappés ; ni retour ligne ni NUL).
+func tmuxDQuote(v string) (string, error) {
+	if strings.ContainsAny(v, "\n\r\x00") {
+		return "", errors.New("valeur de variable sur plusieurs lignes ou avec NUL refusée")
 	}
-	argv := append([]string{"sh", "-c", ghReadExecScript, "sh"}, TmuxIn(args...)...)
-	var in strings.Builder
-	in.WriteString(tok + "\n") // ligne du jeton, vide si aucun
-	for _, kv := range env {
-		in.WriteString(kv + "\n")
-	}
-	return e.Exec(obj, false, strings.NewReader(in.String()), out, argv...)
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`).Replace(v) + `"`, nil
 }
 
-// userSetSessionEnv : session déjà ouverte — set-environment des variables du launcher de l'utilisateur (valeur par le stdin, jamais en argv) ; elles
-// atteignent les nouveaux panes et teammates, pas le claude déjà lancé.
+// userSetSessionEnv : pose des variables NOM=valeur dans l'environnement de la session tmux du projet par un fichier de commandes sur tmpfs (voir tmuxEnvFileScript) ; elles atteignent
+// les nouveaux panes et teammates, pas le claude déjà lancé. Aucune valeur en argv.
 func (e Engine) userSetSessionEnv(obj string, out io.Writer, env []string) error {
+	if len(env) == 0 {
+		return nil
+	}
+	in, err := tmuxEnvCommands(env)
+	if err != nil {
+		return err
+	}
+	argv := append([]string{"sh", "-c", tmuxEnvFileScript, "sh"}, TmuxIn("source-file")...)
+	return e.Exec(obj, false, strings.NewReader(in), out, argv...)
+}
+
+// tmuxEnvCommands : le fichier de commandes tmux (une ligne « set-environment -t =cl NOM "valeur" » par variable).
+func tmuxEnvCommands(env []string) (string, error) {
+	var in strings.Builder
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
-		argv := append([]string{"sh", "-c", ghSetEnvScript, "sh"}, TmuxIn("set-environment", "-t", "="+CtrSession, k)...)
-		if err := e.Exec(obj, false, strings.NewReader(v+"\n"), out, argv...); err != nil {
-			return err
+		if !validEnvName(k) {
+			return "", errors.New("nom de variable invalide")
 		}
+		q, err := tmuxDQuote(v)
+		if err != nil {
+			return "", err
+		}
+		in.WriteString("set-environment -t =" + CtrSession + " " + k + " " + q + "\n")
 	}
-	return nil
+	return in.String(), nil
 }
 
 // SetSessionClaudeToken : le jeton claude de l'utilisateur dans la session tmux DÉJÀ ouverte du projet obj — posé (stdin) ou retiré (tok vide) ; les nouveaux panes
@@ -81,19 +90,18 @@ func (e Engine) SetSessionClaudeToken(obj, tok string) error {
 	return e.userSetSessionEnv(obj, io.Discard, []string{name + "=" + tok})
 }
 
-// userSetSessionToken : session déjà ouverte (P4) — set-environment sur les deux variables ; jeton vide : variables retirées (-r). Le claude déjà lancé
-// garde l'ancienne valeur, les nouveaux panes et teammates l'héritent.
+// userSetSessionToken : session déjà ouverte (P4) — le jeton GitHub posé sur les deux variables (fichier sur tmpfs, voir userSetSessionEnv) ; jeton vide : variables retirées (-r, sans valeur).
+// Le claude déjà lancé garde l'ancienne valeur, les nouveaux panes et teammates l'héritent.
 func (e Engine) userSetSessionToken(obj string, out io.Writer, tok string) error {
-	target := "=" + CtrSession
-	for _, v := range ghEnvVars {
-		if tok == "" {
-			if err := e.Exec(obj, false, nil, io.Discard, TmuxIn("set-environment", "-r", "-t", target, v)...); err != nil {
-				return err
-			}
-			continue
+	if tok != "" {
+		var kv []string
+		for _, v := range ghEnvVars {
+			kv = append(kv, v+"="+tok)
 		}
-		argv := append([]string{"sh", "-c", ghSetEnvScript, "sh"}, TmuxIn("set-environment", "-t", target, v)...)
-		if err := e.Exec(obj, false, strings.NewReader(string(tokenStdin(tok))), out, argv...); err != nil {
+		return e.userSetSessionEnv(obj, out, kv)
+	}
+	for _, v := range ghEnvVars {
+		if err := e.Exec(obj, false, nil, io.Discard, TmuxIn("set-environment", "-r", "-t", "="+CtrSession, v)...); err != nil {
 			return err
 		}
 	}
@@ -159,12 +167,6 @@ func imageOrDefault(img string) string {
 	return img
 }
 
-// userOldTmux : le tmux du conteneur est connu et antérieur à 3.2 (pas de « new-session -e »). Version illisible : faux (on tente, avec repli si l'option échoue).
-func (e Engine) userOldTmux(obj string) (old bool, version string) {
-	v := e.userTmuxVersion(obj)
-	return tmuxVersionRE.MatchString(v) && !tmuxHasNewSessionEnv(v), tmuxVersionOf(v)
-}
-
 // userSessionVars : variables à poser dans la session — jeton GitHub (si non vide) puis variables du launcher de l'utilisateur.
 func userSessionVars(tok string, env []string) []string {
 	var out []string
@@ -176,20 +178,11 @@ func userSessionVars(tok string, env []string) []string {
 	return append(out, env...)
 }
 
-// userNewSessionWithEnv : crée la session avec ses variables. tmux ≥ 3.2 : « new-session -e » (valeurs par le stdin). tmux plus ancien, ou « -e » refusé : session
-// créée SANS, variables posées par set-environment (valeurs par le stdin), puis le shell du premier pane est relancé (respawn-pane) pour les recevoir. Jamais
-// d'échec à cause des variables : l'ouverture continue, une note le dit.
-func (e Engine) userNewSessionWithEnv(obj string, out io.Writer, tok string, env []string, oldTmux bool, image string, args ...string) (notes []string, err error) {
-	if !oldTmux {
-		if err = e.userNewSession(obj, out, tok, env, args...); err == nil {
-			return nil, nil
-		}
-		if tok == "" && len(env) == 0 {
-			return nil, err
-		}
-		_ = e.Exec(obj, false, nil, io.Discard, TmuxIn("kill-session", "-t", "="+CtrSession)...) // « -e » refusé : repli, la session n'a pu être créée qu'à moitié
-	}
-	if err = e.userNewSession(obj, out, "", nil, args...); err != nil {
+// userNewSessionWithEnv : crée la session SANS aucune variable dans l'argv (celui du client est celui du serveur tmux), puis y pose les variables (fichier sur tmpfs) et relance le shell
+// du premier pane (respawn-pane) pour qu'il les reçoive avant que claude démarre. Plus de dépendance à tmux ≥ 3.2 (« new-session -e »). Jamais d'échec à cause des variables :
+// l'ouverture continue, une note le dit.
+func (e Engine) userNewSessionWithEnv(obj string, out io.Writer, tok string, env []string, image string, args ...string) (notes []string, err error) {
+	if err = e.Exec(obj, false, nil, out, TmuxIn(args...)...); err != nil {
 		return nil, err
 	}
 	vars := userSessionVars(tok, env)
@@ -200,7 +193,7 @@ func (e Engine) userNewSessionWithEnv(obj string, out io.Writer, tok string, env
 		return []string{"variables d'environnement non transmises à la session : " + ScrubMessage(serr.Error())}, nil
 	}
 	if rerr := e.Exec(obj, false, nil, io.Discard, TmuxIn("respawn-pane", "-k", "-t", "="+CtrSession+":")...); rerr != nil {
-		notes = append(notes, "variables posées par set-environment : disponibles pour les nouveaux panes seulement ("+imageOrDefault(image)+")")
+		notes = append(notes, "variables posées dans la session : disponibles pour les nouveaux panes seulement ("+imageOrDefault(image)+")")
 	}
 	return notes, nil
 }

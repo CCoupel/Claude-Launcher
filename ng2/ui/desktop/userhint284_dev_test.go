@@ -6,6 +6,7 @@ package desktop
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -21,9 +22,15 @@ func claudeOpen286(t *testing.T, u *ut4) {
 	}
 }
 
-func stdinLog286(u *ut4) string {
+func stdinLog286(u *ut4) string { return readStdinNorm(u) }
+
+// setEnvRE : une ligne du fichier de commandes tmux reçu sur le stdin (« set-environment -t =cl NOM "valeur" ») — plus de variable en argv (audit sécurité LOT-4).
+var setEnvRE = regexp.MustCompile(`(?m)^set-environment -t =cl ([A-Za-z_][A-Za-z0-9_]*) "(.*)"$`)
+
+// readStdinNorm : le stdin.log du faux docker, rendu en lignes NOM=valeur (valeurs d'avant l'échappement tmux).
+func readStdinNorm(u *ut4) string {
 	b, _ := os.ReadFile(filepath.Join(u.files, "stdin.log"))
-	return string(b)
+	return setEnvRE.ReplaceAllString(string(b), "$1=$2")
 }
 
 // Variables du navigateur dans la session de l'UTILISATEUR (parité admin) : CL_BROWSER_HINT et CL_BROWSER_PATH_MAP avec /files/<login>/<cat>/<proj>, par stdin.

@@ -244,14 +244,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 			r, rok, _ := e.UserLastSession(obj, dir)
 			start = []byte(UserStartCommandResume(cat, name, t.Resume.ClaudeOptions, *t.Resume, r, rok))
 		}
-		oldTmux, tver := false, ""
-		if tok != "" || len(t.SessionEnv) > 0 { // variables à poser : « new-session -e » exige tmux ≥ 3.2 ; sinon repli set-environment (§8, jamais d'échec d'ouverture)
-			oldTmux, tver = e.userOldTmux(obj)
-		}
-		if oldTmux {
-			notes = append(notes, fmt.Sprintf("tmux %s dans l'image %s : variables et jeton GitHub posés par set-environment (tmux ≥ 3.2 conseillé)", tver, imageOrDefault(image)))
-		}
-		snotes, serr := e.userNewSessionWithEnv(obj, out, tok, t.SessionEnv, oldTmux, image, "new-session", "-d", "-s", CtrSession, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h), "-c", dir)
+		snotes, serr := e.userNewSessionWithEnv(obj, out, tok, t.SessionEnv, image, "new-session", "-d", "-s", CtrSession, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h), "-c", dir)
 		if serr != nil {
 			return CtrOpen{}, fmt.Errorf("tmux du projet : %w", serr)
 		}

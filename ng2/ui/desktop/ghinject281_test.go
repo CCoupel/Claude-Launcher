@@ -59,7 +59,7 @@ func TestInjectionJetonCanari281(t *testing.T) {
 	if !strings.Contains(calls, "IFS= read -r t") {
 		t.Errorf("exec à stdin attendu (lecture du jeton) :\n%s", calls)
 	}
-	if b, _ := os.ReadFile(filepath.Join(u.files, "stdin.log")); !strings.Contains(string(b), canaryInject) {
+	if b := []byte(readStdinNorm(u)); !strings.Contains(string(b), canaryInject) {
 		t.Errorf("jeton absent du stdin de l'exec : %q", b)
 	}
 	for _, h := range walkCanary(t, u.dir, canaryInject) {
@@ -83,7 +83,7 @@ func TestSansJetonRetraitDuHelperGit281(t *testing.T) {
 	if !strings.Contains(calls, "--unset-all") || !strings.Contains(calls, "gh auth git-credential") {
 		t.Errorf("retrait des entrées du helper gh attendu :\n%s", calls)
 	}
-	if b, _ := os.ReadFile(filepath.Join(u.files, "stdin.log")); strings.Contains(string(b), "GH_TOKEN") || strings.Contains(string(b), "ghp_") || strings.HasPrefix(string(b), "g") { // ligne du jeton vide ; seules les variables du launcher de l'utilisateur suivent
+	if b := []byte(readStdinNorm(u)); strings.Contains(string(b), "GH_TOKEN") || strings.Contains(string(b), "ghp_") || strings.HasPrefix(string(b), "g") { // ligne du jeton vide ; seules les variables du launcher de l'utilisateur suivent
 		t.Errorf("jeton ou variable GitHub dans le stdin sans jeton : %q", b)
 	}
 	if strings.Contains(calls, "setup-git") {
@@ -126,7 +126,7 @@ func ghInjectOpenToken(t *testing.T, uid, token string) {
 	}
 }
 
-// audit sécu cycle 2, M1 : tmux < 3.2 (pas de « new-session -e ») — l'ouverture ne échoue jamais : variables et jeton posés par set-environment, session relancée.
+// audit sécu cycle 2, M1 puis LOT-4 : plus aucune variable en argv (ni new-session -e) — variables et jeton posés par un fichier de commandes sur tmpfs (source-file), session relancée ; tmux ancien ou récent, même chemin.
 func TestTmuxAncienReplisetEnvironment281(t *testing.T) {
 	u := ut4Start(t)
 	if err := os.WriteFile(filepath.Join(u.files, "oldtmux"), nil, 0o644); err != nil {
@@ -134,13 +134,13 @@ func TestTmuxAncienReplisetEnvironment281(t *testing.T) {
 	}
 	ghInjectOpen(t, u, canaryInject)
 	calls := u.calls()
-	if !strings.Contains(calls, "set-environment") || !strings.Contains(calls, "respawn-pane") {
+	if !strings.Contains(calls, "source-file") || !strings.Contains(calls, "respawn-pane") {
 		t.Errorf("repli set-environment absent :\n%s", calls)
 	}
 	if strings.Contains(calls, canaryInject) {
 		t.Errorf("jeton dans l'argv :\n%s", calls)
 	}
-	if b, _ := os.ReadFile(filepath.Join(u.files, "stdin.log")); !strings.Contains(string(b), canaryInject) {
+	if b := []byte(readStdinNorm(u)); !strings.Contains(string(b), canaryInject) {
 		t.Errorf("jeton absent du stdin : %q", b)
 	}
 }

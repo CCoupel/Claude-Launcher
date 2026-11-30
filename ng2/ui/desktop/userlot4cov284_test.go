@@ -55,7 +55,7 @@ func TestClaudeToken286cReachesOpenSessions(t *testing.T) {
 		t.Fatalf("claudeTokenSet : %v %q", res, e)
 	}
 	waitFor284(t, 10*time.Second, "jeton posé dans la session ouverte", func() bool {
-		return strings.Contains(stdinLog286(u), claudeCanary286) && strings.Contains(u.calls(), "set-environment")
+		return strings.Contains(stdinLog286(u), claudeCanary286) && strings.Contains(u.calls(), "source-file")
 	})
 	if strings.Contains(u.calls(), "CANARYCLAUDE286") {
 		t.Errorf("jeton claude dans l'argv :\n%s", u.calls())

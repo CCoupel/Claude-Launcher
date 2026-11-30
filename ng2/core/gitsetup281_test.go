@@ -12,6 +12,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -57,8 +58,15 @@ esac
 	return dir, e
 }
 
+// setEnvLineRE : une ligne du fichier de commandes tmux envoyé sur le stdin (audit LOT-4 : plus de « -e NOM=valeur » en argv) — « set-environment -t =cl NOM "valeur" ».
+var setEnvLineRE = regexp.MustCompile(`(?m)^set-environment -t =cl ([A-Za-z_][A-Za-z0-9_]*) "(.*)"$`)
+
+// lotRead281 : le fichier du faux docker ; le stdin.log est rendu en lignes NOM=valeur (les valeurs sont celles d'avant l'échappement tmux).
 func lotRead281(dir, name string) string {
 	b, _ := os.ReadFile(filepath.Join(dir, name))
+	if name == "stdin.log" {
+		return setEnvLineRE.ReplaceAllString(string(b), "$1=$2")
+	}
 	return string(b)
 }
 
@@ -95,9 +103,12 @@ func TestInject281TokenOnlyInStdin(t *testing.T) {
 	if !strings.Contains(lotRead281(dir, "stdin.log"), tok281) {
 		t.Errorf("jeton absent du stdin de l'exec (canal attendu) :\n%s", lotRead281(dir, "stdin.log"))
 	}
-	for _, want := range []string{"GH_TOKEN", "GITHUB_PERSONAL_ACCESS_TOKEN", "new-session"} {
-		if !strings.Contains(calls, want) {
-			t.Errorf("« %s » absent de l'exec de création de session :\n%s", want, calls)
+	if !strings.Contains(calls, "new-session") || strings.Contains(calls, "new-session -e") || strings.Contains(calls, " -e GH_TOKEN") {
+		t.Errorf("création de session sans variable en argv attendue :\n%s", calls)
+	}
+	for _, want := range []string{"GH_TOKEN=" + tok281, "GITHUB_PERSONAL_ACCESS_TOKEN=" + tok281} {
+		if !strings.Contains(lotRead281(dir, "stdin.log"), want) {
+			t.Errorf("« %s » absent du stdin (fichier de commandes tmux) :\n%s", want, lotRead281(dir, "stdin.log"))
 		}
 	}
 	// la valeur est lue dans une variable du shell du conteneur, jamais écrite littéralement
@@ -210,7 +221,7 @@ func TestSetupGit281GhAbsentBanner(t *testing.T) {
 	if strings.Contains(calls, "auth setup-git") || strings.Contains(calls, "--unset-all") || strings.Contains(calls, ".gitconfig") {
 		t.Errorf("gh absent : le .gitconfig ne doit pas être touché :\n%s", calls)
 	}
-	if !strings.Contains(calls, "GH_TOKEN") || !strings.Contains(lotRead281(dir, "stdin.log"), tok281) {
+	if !strings.Contains(lotRead281(dir, "stdin.log"), "GH_TOKEN="+tok281) {
 		t.Error("gh absent : GH_TOKEN doit être injecté quand même")
 	}
 	if !hasNotice281(r, "gh") || !hasNotice281(r, "absent") {

@@ -48,7 +48,7 @@ func TestConfUtilisateurIsolationEtEffets281(t *testing.T) {
 	if strings.Contains(calls, "userval") {
 		t.Errorf("valeur de EXTRA_ENVS dans l'argv :\n%s", calls)
 	}
-	stdin, _ := os.ReadFile(filepath.Join(u.files, "stdin.log"))
+	stdin := []byte(readStdinNorm(u))
 	if !strings.Contains(string(stdin), "MY_TOOL=userval") || !strings.Contains(string(stdin), "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1") {
 		t.Errorf("variables de l'utilisateur absentes du stdin : %q", stdin)
 	}
