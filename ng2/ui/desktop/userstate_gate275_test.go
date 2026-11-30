@@ -111,9 +111,15 @@ func TestFermerRetireLOngletEtArrete275(t *testing.T) {
 	if b, _ := os.ReadFile(u.state); !strings.Contains(string(b), "|exited|") {
 		t.Errorf("conteneur non arrêté :\n%s", b)
 	}
-	if r := u.rowOf(t, "alice", p4); r["open"] == true || r["stopped"] != true {
-		t.Errorf("carte après fermeture : %v", r)
+	// la fermeture se termine dans une goroutine APRÈS l'arrêt du conteneur (étape « fermeture… » levée, découverte relue) : on attend la fin, jamais une lecture unique
+	var row map[string]any
+	for i := 0; i < 100; i++ {
+		if row = u.rowOf(t, "alice", p4); row["closing"] == nil && row["open"] != true && row["stopped"] == true {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
+	t.Errorf("carte après fermeture : %v", row)
 }
 
 // Parité (#275) : « tools » (appelé à chaque chargement) répond ; le déplacement a son dialogue (projectMoveInfo) ; rescan / relayout / reattach existent.

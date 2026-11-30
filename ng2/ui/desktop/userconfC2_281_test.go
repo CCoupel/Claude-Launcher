@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -133,5 +134,44 @@ func TestInventaireAucuneLectureDeLaConfAdmin281(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Revue / QA : CTR_STOP_ON_EXIT arrête SON conteneur à la fin de claude SEULEMENT si l'absence de session est certaine ; une erreur d'exec ne ferme rien.
+func ctrStopOnExit281(t *testing.T, execFails bool) (stopped bool) {
+	t.Helper()
+	u := ut4Start(t)
+	if r := u.do(t, "alice", "configApply", map[string]any{"kind": "config.conf", "changes": changes281("CTR_STOP_ON_EXIT", true)}); r["saved"] != true {
+		t.Fatalf("configApply : %v", r)
+	}
+	u.create(t)
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	if execFails {
+		_ = os.WriteFile(filepath.Join(u.files, "execfail"), nil, 0o644) // la vérification de la session échoue : doute
+	}
+	if err := exec.Command("tmux", "-L", u.sock, "kill-session", "-t", "=cl").Run(); err != nil { // claude s'est terminé : la session disparaît
+		t.Fatalf("fin de la session : %v", err)
+	}
+	for i := 0; i < 60; i++ {
+		if b, _ := os.ReadFile(u.state); strings.Contains(string(b), "|exited|") {
+			return true
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return false
+}
+
+func TestCtrStopOnExitArreteSiAbsenceCertaine281(t *testing.T) {
+	if !ctrStopOnExit281(t, false) {
+		t.Error("session absente de façon certaine : le conteneur devait être arrêté")
+	}
+}
+
+func TestCtrStopOnExitNeFermeRienSurUneErreurDExec281(t *testing.T) {
+	if ctrStopOnExit281(t, true) {
+		t.Error("erreur d'exec prise pour une absence : conteneur arrêté sur un doute")
 	}
 }

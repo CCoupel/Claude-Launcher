@@ -1,7 +1,9 @@
 package desktop
 
 import (
+	"claude-launcher-ng2/core"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -28,14 +30,18 @@ func TestRepriseALOuverture281(t *testing.T) {
 
 func TestRepriseNeverNeTapePasResume281(t *testing.T) {
 	u := ut4StartWith(t, lastSessionExtra)
-	u.do(t, "alice", "configApply", map[string]any{"kind": "config.conf", "changes": changes281("RESUME_MODE", "never")})
+	if r := u.do(t, "alice", "configApply", map[string]any{"kind": "config.conf", "changes": changes281("RESUME_MODE", "never")}); r["saved"] != true {
+		t.Fatalf("configApply never : %v", r) // sans cet enregistrement le mode reste « ask » et la reprise est (à raison) tapée
+	}
 	u.create(t)
 	u.do(t, "alice", "open", map[string]any{"path": p4})
 	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
 		t.Fatalf("onglet %q", s)
 	}
 	if calls := u.calls(); strings.Contains(calls, "--resume") {
-		t.Errorf("reprise tapée malgré never :\n%s", calls)
+		sp, _ := core.UserSpace("github-1111")
+		b, _ := os.ReadFile(sp.SettingsPath())
+		t.Errorf("reprise tapée malgré never (config.json : %s) :\n%s", b, calls)
 	}
 }
 
