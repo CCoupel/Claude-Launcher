@@ -194,6 +194,16 @@ func (u *ut4) waitTab(t *testing.T, user, path, want string, d time.Duration) st
 		time.Sleep(150 * time.Millisecond)
 		s = u.tabState(t, user, path)
 	}
+	if s != want { // diagnostic d'un échec sporadique : message de l'onglet et dernières commandes (pas de cause à deviner après coup)
+		if st, ok := u.do(t, user, "init", map[string]any{})["state"].(map[string]any); ok {
+			t.Logf("onglet %s : %q (attendu %q) — message %v, onglets %v", path, s, want, st["msg"], st["tabs"])
+		}
+		c := strings.Split(u.calls(), "\n")
+		if len(c) > 40 {
+			c = c[len(c)-40:]
+		}
+		t.Logf("dernières commandes :\n%s", strings.Join(c, "\n"))
+	}
 	return s
 }
 
