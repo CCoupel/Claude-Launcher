@@ -30,11 +30,3 @@ func TestCacheMilestonesLieAuJeton281(t *testing.T) {
 		t.Errorf("carte servie sans jeton : %v %q", card, msg)
 	}
 }
-
-func TestUsageAucunProjetEnMarche281(t *testing.T) {
-	u := &userSpace{}
-	u.usageCache.m = map[string]*userUsageEntry{"b": {idle: true}}
-	if !u.usageIdle("b") || u.usageIdle("autre") {
-		t.Error("usageIdle")
-	}
-}

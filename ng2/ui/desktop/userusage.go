@@ -1,139 +1,165 @@
 package desktop
 
 import (
+	"context"
 	"sync"
 	"time"
 
 	"claude-launcher-ng2/core"
 )
 
-// Connexion claude.ai et consommation du BACKEND du projet sélectionné (#281, jalon J4) : mêmes champs et même présentation que l'admin
-// (usage, usageMsg, stale, login, loginBad) ; seules les données changent — celles du backend, relues dans un de ses conteneurs EN MARCHE.
+// Consommation claude.ai de l'UTILISATEUR (#286, contracts/user-backends.md §4) : lue par le launcher avec le jeton du coffre de l'utilisateur, mêmes champs
+// et même présentation que l'admin (usage, usageMsg, stale, login, loginBad), quel que soit le projet sélectionné. Cache en mémoire, aucun fichier.
 
-// userUsageEvery : relecture par backend (le relevé de l'endpoint est limité à 1 / 5 min par le script lui-même) ; var : réduite par les tests.
-var userUsageEvery = atomicDuration(0) // 0 : USAGE_REFRESH_SEC de la conf de l'utilisateur (≥ 300 s) ; non nul : valeur des tests
+// userUsageEvery : relecture ; var : réduite par les tests. 0 : USAGE_REFRESH_SEC de la conf de l'utilisateur (≥ 300 s).
+var userUsageEvery = atomicDuration(0)
 
-type userUsageEntry struct {
-	bu      core.BackendUsage
-	at      time.Time
-	loading bool
-	idle    bool // dernière tentative : aucun conteneur en marche
-}
+const (
+	claudeAbsentMsg  = "jeton claude absent : colle un jeton (claude setup-token) dans Réglages › Launcher › Consommation"
+	claudeRefusedMsg = "jeton claude refusé ou expiré : recrée-le"
+	claudeOldMsg     = "jeton claude créé il y a 11 mois : à renouveler"
+)
 
 type userUsageCache struct {
-	mu sync.Mutex
-	m  map[string]*userUsageEntry
+	mu      sync.Mutex
+	usage   core.Usage
+	have    bool
+	at      time.Time // dernière tentative
+	until   time.Time // pas de lecture avant (échec, 429)
+	wait    time.Duration
+	loading bool
+	gen     int // change à chaque jeton collé ou supprimé : une lecture en cours avec l'ancien jeton est ignorée
+	tok     core.ClaudeTokenInfo
+	tokErr  string
+	tokAt   time.Time
 }
 
-// fillUserUsage : champs de consommation et de connexion de l'état, d'après le backend du projet sélectionné. Jamais d'attente : la lecture part en
-// tâche de fond et l'état est renvoyé à sa fin. Aucun projet sélectionné : rien (comme l'admin sans cache).
-func (u *userSpace) fillUserUsage(s *Snapshot) {
-	u.tabs.mu.Lock()
-	sel := u.tabs.sel
-	u.tabs.mu.Unlock()
-	bn, _, _, err := core.ParseUserProjectID(sel)
-	if sel == "" || err != nil {
-		return
-	}
-	bu, have := u.usageFor(bn)
-	if !have {
-		fillUsageRows(s, core.Usage{Loading: true}, u.config().UsageRefreshSec)
-		if u.usageIdle(bn) { // lecture tentée, mais aucun conteneur en marche : dit tel quel (jamais de démarrage pour lire)
-			s.UsageMsg = "aucun projet en marche sur ce backend"
-		}
-		return
-	}
-	fillUsageRows(s, bu.Usage, u.config().UsageRefreshSec)
-	if !bu.Connected { // pas de connexion à ce backend (présence seulement) : la ligne de connexion de l'admin
-		s.Login, s.LoginBad = "✗ connexion claude.ai à faire pour ce backend · cliquer pour /login", true
-	}
+// claudeUsageForget : un nouveau jeton (ou plus de jeton) : consommation et état relus.
+func (u *userSpace) claudeUsageForget() {
+	c := &u.usageCache
+	c.mu.Lock()
+	c.usage, c.have, c.at, c.until, c.wait, c.tokAt = core.Usage{}, false, time.Time{}, time.Time{}, 0, time.Time{}
+	c.gen++
+	c.mu.Unlock()
 }
 
-// usageFor : dernière lecture connue du backend (have faux si aucune) ; lance une relecture quand elle est périmée.
-func (u *userSpace) usageFor(backend string) (core.BackendUsage, bool) {
+// claudeTokenInfo : état du jeton (jamais la valeur), relu au plus toutes les 5 s — appelé à chaque envoi d'état.
+func (u *userSpace) claudeTokenInfo() (core.ClaudeTokenInfo, string) {
 	c := &u.usageCache
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.m == nil {
-		c.m = map[string]*userUsageEntry{}
+	if time.Since(c.tokAt) > 5*time.Second {
+		info, err := u.sp.ClaudeTokenStatus()
+		c.tok, c.tokErr = info, ""
+		if err != nil {
+			c.tokErr = core.ScrubMessage(err.Error())
+		}
+		c.tokAt = time.Now()
 	}
-	e := c.m[backend]
-	if e == nil {
-		e = &userUsageEntry{}
-		c.m[backend] = e
-	}
-	if !e.loading && time.Since(e.at) > u.usageEvery() {
-		e.loading = true
-		go u.readUsage(backend, e)
-	}
-	return e.bu, e.bu.Known
+	return c.tok, c.tokErr
 }
 
-// readUsage : un conteneur en marche du backend (jamais démarré pour lire), relevé de l'endpoint puis relecture des fichiers.
-func (u *userSpace) readUsage(backend string, e *userUsageEntry) {
-	done := func(bu *core.BackendUsage) {
-		u.usageCache.mu.Lock()
-		if bu != nil {
-			e.bu = *bu
+// fillUserUsage : champs de consommation et de connexion de l'état. Jamais d'attente : la lecture part en tâche de fond et l'état est renvoyé à sa fin.
+func (u *userSpace) fillUserUsage(s *Snapshot) {
+	info, terr := u.claudeTokenInfo()
+	if !info.Set {
+		s.UsageMsg = claudeAbsentMsg
+		if terr != "" {
+			s.UsageMsg = terr
 		}
-		e.at, e.loading = time.Now(), false
-		u.usageCache.mu.Unlock()
+		return
+	}
+	refresh := u.config().UsageRefreshSec
+	c := &u.usageCache
+	c.mu.Lock()
+	cur, have := c.usage, c.have
+	start := !c.loading && time.Now().After(c.until) && time.Since(c.at) > u.usageEvery()
+	if start {
+		c.loading = true
+	}
+	gen := c.gen
+	c.mu.Unlock()
+	if start {
+		go u.readUsage(gen)
+	}
+	if !have {
+		fillUsageRows(s, core.Usage{Loading: true}, refresh)
+	} else {
+		fillUsageRows(s, cur, refresh)
+	}
+	// connexion : celle du jeton de l'utilisateur, jamais « /login » d'un backend
+	s.Login, s.LoginBad = "", false
+	switch {
+	case have && cur.Expired:
+		s.Login, s.LoginBad = "✗ "+claudeRefusedMsg, true
+	case !info.Since.IsZero() && time.Since(info.Since) > core.ClaudeTokenOld:
+		s.Login = "⚠ " + claudeOldMsg
+	}
+}
+
+// readUsage : une lecture avec le jeton du coffre (en mémoire le temps de l'appel) ; le résultat n'est gardé que si le jeton n'a pas changé entre-temps.
+func (u *userSpace) readUsage(gen int) {
+	c := &u.usageCache
+	finish := func(f func()) {
+		c.mu.Lock()
+		if c.gen == gen {
+			f()
+		}
+		c.loading = false
+		c.mu.Unlock()
 		u.pushState()
 	}
-	es, _, err := u.engines()
-	eng, ok := es[backend]
-	obj, srv := u.runningObject(backend)
-	if ok {
-		eng = eng.ForProject(core.UserProject{Server: srv}) // pool : une machine où un conteneur tourne
-	}
-	if err != nil || !ok || obj == "" {
-		u.usageCache.mu.Lock()
-		e.idle = err == nil && ok && obj == ""
-		u.usageCache.mu.Unlock()
-		done(nil)
+	tok, err := u.sp.ReadClaudeToken()
+	if err != nil || tok == "" {
+		finish(func() { c.at = time.Now() })
 		return
 	}
-	u.usageCache.mu.Lock()
-	e.idle = false
-	u.usageCache.mu.Unlock()
-	rel, gerr := u.gateOf().AcquireExec(u.sp.UID) // même plafond d'exec que le reste de l'utilisateur (40) : refusé → derniers taux connus
-	if gerr != nil {
-		done(nil)
-		return
-	}
-	defer rel()
-	_ = eng.FetchBackendUsage(obj)
-	bu, rerr := eng.ReadBackendUsage(obj)
-	if rerr != nil {
-		done(nil)
-		return
-	}
-	done(&bu)
-}
-
-// runningObject : un conteneur en marche du backend d'après la dernière découverte ("" si aucun) et, sur un pool, la machine qui le porte.
-func (u *userSpace) runningObject(backend string) (string, string) {
-	u.proj.mu.Lock()
-	defer u.proj.mu.Unlock()
-	if d := u.proj.disc[backend]; d != nil {
-		for _, p := range d.projects {
-			if p.Running {
-				return p.Object, p.Server
-			}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	res := core.FetchUserUsage(ctx, tok)
+	tok = ""
+	every := u.usageEvery()
+	finish(func() {
+		now := time.Now()
+		c.at = now
+		switch {
+		case res.Refused:
+			c.usage.Err, c.usage.Expired = core.AuthErr, true
+			c.until = now.Add(every)
+			c.have = true
+		case res.TooMany:
+			c.wait = core.NextUsageWait(c.wait, res.Wait)
+			c.until = now.Add(c.wait)
+			c.usage.Err, c.usage.Expired = "trop d’appels à l’endpoint, nouvel essai vers "+c.until.Format("15:04"), false
+			c.have = len(c.usage.Limits) > 0
+		case res.Err != "":
+			c.until = now.Add(5 * time.Minute)
+			c.usage.Err, c.usage.Expired = res.Err, false
+			c.have = len(c.usage.Limits) > 0
+		default:
+			c.wait, c.until = 0, time.Time{}
+			c.usage = core.Usage{Limits: res.Limits, ReadAt: now}
+			c.have = true
 		}
+	})
+}
+
+// claudeUsageState : {ok, err?} de la dernière lecture, pour claudeTokenStatus.
+func (u *userSpace) claudeUsageState() map[string]any {
+	c := &u.usageCache
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.have && c.usage.Err == "" {
+		return map[string]any{"ok": true}
 	}
-	return "", ""
+	m := map[string]any{"ok": false}
+	if c.usage.Err != "" {
+		m["err"] = c.usage.Err
+	}
+	return m
 }
 
-// usageIdle : la dernière lecture du backend n'a trouvé aucun conteneur en marche.
-func (u *userSpace) usageIdle(backend string) bool {
-	u.usageCache.mu.Lock()
-	defer u.usageCache.mu.Unlock()
-	e := u.usageCache.m[backend]
-	return e != nil && e.idle
-}
-
-// usageEvery : cadence de relecture d'un backend — USAGE_REFRESH_SEC de SA conf (≥ 300 s), sauf valeur réglée par un test.
+// usageEvery : cadence de relecture — USAGE_REFRESH_SEC de SA conf (≥ 300 s), sauf valeur réglée par un test.
 func (u *userSpace) usageEvery() time.Duration {
 	if d := userUsageEvery.get(); d > 0 {
 		return d
