@@ -32,8 +32,9 @@ const msgNoSpaceMethod = "indisponible dans votre espace"
 
 // userSpace : l'état d'interface d'un utilisateur.
 type userSpace struct {
-	sp    core.Space
-	login string
+	sp       core.Space
+	login    string // login à la création ; un renommage le remplace dans loginNow (lire par loginName)
+	loginNow atomic.Pointer[string]
 	// clients : flux d'évènements ouverts ; last : dernière activité (ns Unix) — la libération compte depuis le dernier de l'un ou de l'autre
 	clients atomic.Int32
 	last    atomic.Int64
@@ -114,7 +115,9 @@ func (h *spaceHub) get(sp core.Space, login string) *userSpace {
 		}
 		h.m[sp.UID] = u
 	}
-	u.login = login // un login renommé garde son espace (même identifiant numérique)
+	if u.loginName() != login { // un login renommé garde son espace (même identifiant numérique) ; écrit seulement s'il change, lu partout par loginName
+		u.loginNow.Store(&login)
+	}
 	u.touch()
 	return u
 }
@@ -403,7 +406,7 @@ func (u *userSpace) info() map[string]any {
 	for _, b := range bs {
 		rows = append(rows, map[string]any{"name": b.Name, "type": b.Type})
 	}
-	out := map[string]any{"admin": false, "login": u.login, "backends": rows, "empty": len(rows) == 0}
+	out := map[string]any{"admin": false, "login": u.loginName(), "backends": rows, "empty": len(rows) == 0}
 	if err != nil {
 		out["error"] = "backends.yaml : " + err.Error()
 	}
@@ -791,4 +794,12 @@ func (u *userSpace) admitCfg(now time.Time) string {
 	}
 	u.cfgs = append(u.cfgs, now)
 	return ""
+}
+
+// loginName : le login courant de l'utilisateur — seule lecture autorisée (get() le met à jour à chaque requête, depuis d'autres goroutines).
+func (u *userSpace) loginName() string {
+	if p := u.loginNow.Load(); p != nil {
+		return *p
+	}
+	return u.login
 }

@@ -53,7 +53,7 @@ func (u *userSpace) githubCall(c webCall, method string, raw json.RawMessage) (a
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		res, err := u.sp.PatSet(ctx, in.Token, u.login, core.SecretWrite{Source: "navigateur", User: c.userLabel()})
+		res, err := u.sp.PatSet(ctx, in.Token, u.loginName(), core.SecretWrite{Source: "navigateur", User: c.userLabel()})
 		in.Token = ""
 		if err != nil {
 			return fail(err.Error())

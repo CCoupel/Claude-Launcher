@@ -1172,7 +1172,7 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 // exact puis sans casse, ancienne forme /files/<catégorie>/<projet>/ redirigée en 301, autre espace 403, forme courte supprimée). Décision d'après la
 // DERNIÈRE découverte connue (jamais de commande vers le backend pour décider) : projet inconnu ou arrêté → 404 « projet arrêté » sans lecture ni démarrage.
 func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
-	id := strings.ToLower(u.login)
+	id := strings.ToLower(u.loginName())
 	u.proj.mu.Lock()
 	var es []core.FilesEntry
 	for b, d := range u.proj.disc {

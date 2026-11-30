@@ -181,7 +181,7 @@ func (t *projTerm) prepareUser() error {
 		Out:         t,
 		In:          bufio.NewReader(&lineReader{t: t}),
 		Start:       func() []byte { return []byte(core.UserStartCommandWith(uo.cat, uo.nm, ucfg.ClaudeOptions)) },
-		SessionEnv:  append(ucfg.UserSessionEnv(), core.UserBrowserSessionEnv(uo.u.login, uo.cat, uo.nm)...), // + où lire les fichiers du projet (#284, parité avec l'admin)
+		SessionEnv:  append(ucfg.UserSessionEnv(), core.UserBrowserSessionEnv(uo.u.loginName(), uo.cat, uo.nm)...), // + où lire les fichiers du projet (#284, parité avec l'admin)
 		Resume:      &ucfg,
 		Size:        t.size,
 		Owner:       func(o core.OwnerInfo) string { return core.OwnerChoiceIO(o, t, bufio.NewReader(&lineReader{t: t})) },
