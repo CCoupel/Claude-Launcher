@@ -595,3 +595,11 @@ body.cardsfolded #hsplit { display: none; }
 .ghuser .secwrap { flex-direction: row; align-items: center; gap: 6px; }
 .ghuser .secwrap .ghfield { order: 3; }
 .ghuser .secwrap .stin { flex: 1; }
+
+/* Espaces de la fenêtre de réglages (#285, M1 A) : « Mes paramètres » / « Administration » */
+.stspaces { display: flex; gap: 6px; margin: 6px 0 -1px; flex: none; }
+.stspaces .stsp { padding: 5px 14px; border: 1px solid var(--line2); border-bottom: 0; border-radius: 6px 6px 0 0; cursor: pointer; color: var(--text2); background: var(--bg); }
+.stspaces .stsp:hover { background: rgba(127,127,127,.12); }
+.stspaces .stsp.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); font-weight: 600; box-shadow: inset 0 -3px 0 var(--accent); }
+.stspaces .stsp.adm.on { box-shadow: inset 0 -3px 0 var(--orange); }
+.cehead .stwho { font-size: 12px; }

@@ -66,9 +66,9 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
   ST.secretsMissing = { nas: 'kubeconfig manquant — colle-le dans Réglages → Backends (carte du backend « nas »)' };
   check('secret manquant affiché', () => assert.ok(/kubeconfig manquant/.test(stBackendForm(saved).text()), 'message absent'));
   // 6. rubriques de l'espace utilisateur : Backends, Défauts (SES socles), Launcher (#281 : la SEULE boîte GitHub), Projet sélectionné — ni Pools, poste, maquettes, web ; Launcher et Conteneurs : composants de l'admin filtrés par le serveur
-  check('Défauts ouvert à l\'utilisateur', () => { assert.strictEqual(stUserPageAllowed('defauts', ''), true); assert.strictEqual(stUserPageAllowed('backends', ''), true); });
+  check('Défauts et Pools ouverts à l\'utilisateur (#285)', () => { assert.strictEqual(stUserPageAllowed('pools', ''), true); assert.strictEqual(stUserPageAllowed('defauts', ''), true); assert.strictEqual(stUserPageAllowed('backends', ''), true); });
   check('Projet seulement avec un projet', () => { assert.strictEqual(stUserPageAllowed('projet', ''), false); assert.strictEqual(stUserPageAllowed('projet', 'd/cat/p'), true); });
-  check('rubriques de la plateforme fermées', () => { for (const k of ['pools', 'poste', 'maquettes', 'web']) assert.strictEqual(stUserPageAllowed(k, 'd/cat/p'), false, k); });
+  check('rubriques de la plateforme fermées', () => { for (const k of ['plateforme', 'poste', 'maquettes', 'web']) assert.strictEqual(stUserPageAllowed(k, 'd/cat/p'), false, k); });
   check('Launcher et Conteneurs ouvertes ; la boîte GitHub ne porte aucun réglage de plateforme (#281)', () => {
     assert.strictEqual(stUserPageAllowed('launcher', ''), true); assert.strictEqual(stUserPageAllowed('conteneurs', ''), true);
     ST.gh = { st: { mode: 'pat', pat: { set: false }, oauth: { available: true } }, loading: false, busy: false, err: '', res: null, effect: false };
@@ -87,7 +87,7 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
   check('config sans projet / rubrique interdite : Backends', () => {
     assert.strictEqual(JSON.stringify(stUserEntry('', undefined, 'projet')), JSON.stringify({ project: '', page: 'backends' }));
     assert.strictEqual(JSON.stringify(stUserEntry('new', undefined, 'backends')), JSON.stringify({ project: '', page: undefined }));
-    assert.strictEqual(JSON.stringify(stUserEntry('d/cat/p', 'pools', 'backends')), JSON.stringify({ project: 'd/cat/p', page: 'backends' }));
+    assert.strictEqual(JSON.stringify(stUserEntry('d/cat/p', 'poste', 'backends')), JSON.stringify({ project: 'd/cat/p', page: 'backends' }));
   });
   // 7. page Défauts de l'utilisateur : SES images proposées et SES défauts ; rien de propre à la plateforme (serveur de maquettes, chemins du navigateur)
   check('page Défauts de l\'utilisateur', () => {

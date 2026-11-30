@@ -8,7 +8,7 @@
 // Chargé après app.js : utilise ses globales (el, $, call, flash, openModal,
 // closeModal, configEditor, prefs, setFontSize, S).
 const ST = {
-  on: false, page: 'backends', project: '', model: null, orig: null, path: '', mtime: '', exists: true,
+  on: false, page: 'backends', space: 'me', project: '', model: null, orig: null, path: '', mtime: '', exists: true,
   loadProblems: [], draft: null, sel: { backend: 0, pool: 0 }, states: {}, load: {}, timer: null,
   result: null,        // dernier résultat d'enregistrement : {kind, problems, note, mtime}
   test: null,          // {name, running, steps}
@@ -17,13 +17,23 @@ const ST = {
 const ST_TYPES = ['host', 'podman', 'docker', 'ssh', 'k8s'];
 const ST_TYPES_USER = ['podman', 'docker', 'k8s']; // espace utilisateur : ni host ni ssh (#257, P13)
 const stTypes = () => (stUserSpace() ? ST_TYPES_USER : ST_TYPES);
-const ST_RAIL = [
-  ['GLOBAL', [['backends', 'Backends'], ['pools', 'Pools'], ['defauts', 'Défauts'], ['launcher', 'Launcher'], ['conteneurs', 'Conteneurs']]],
-  ['CE POSTE', [['poste', 'Ce poste'], ['maquettes', 'Serveur de maquettes'], ['web', 'Interface web']]],
-  ['PROJET SÉLECTIONNÉ', [['projet', 'Projet']]],
-];
-const ST_KIND = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf', conteneurs: 'env.yaml', poste: 'backends.yaml', maquettes: 'backends.yaml', web: 'backends.yaml', projet: 'project-env' };
-const ST_FILE = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf', conteneurs: 'env.yaml (launcher)', poste: 'backends.yaml → hubs.<machine> ; desktop-ui.json', maquettes: 'backends.yaml → hubs.<machine>.browser_server, browser_paths, browser_device', web: 'backends.yaml → hubs.<machine>.desktop_web', projet: '.claude-launcher/env.yaml du projet' };
+// Fenêtre de réglages en deux ESPACES (#285, maquette M1 A) : « Mes paramètres » (admin ET utilisateur : chaque page lit les fichiers de l'espace de la
+// personne connectée) et « Administration » (admin seul, jamais rendu pour un utilisateur : plateforme, poste, maquettes, web).
+const ST_SPACES = [['me', '👤 Mes paramètres'], ['admin', '🛡 Administration']];
+const ST_RAIL = {
+  me: [['Mes paramètres', [['backends', 'Backends'], ['pools', 'Pools'], ['defauts', 'Défauts'], ['launcher', 'Launcher'], ['conteneurs', 'Conteneurs']]],
+    ['PROJET SÉLECTIONNÉ', [['projet', 'Projet']]]],
+  admin: [['Administration 🛡', [['plateforme', 'Plateforme'], ['poste', 'Ce poste'], ['maquettes', 'Serveur de maquettes'], ['web', 'Interface web']]]],
+};
+const ST_ADMIN_PAGES = ['plateforme', 'poste', 'maquettes', 'web'];
+const stSpaceOf = (page) => (ST_ADMIN_PAGES.includes(page) ? 'admin' : 'me');
+const stSpacesShown = () => (stUserSpace() ? [ST_SPACES[0]] : ST_SPACES);
+// Clés de config.conf communes (page « Mes paramètres › Launcher », identiques pour l'admin et l'utilisateur — liste blanche serveur, contrat §7 bis) ;
+// les autres sont réservées : « Administration › Plateforme ».
+const ST_COMMON_KEYS = new Set(['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT', 'CLAUDE_OPTIONS', 'CLAUDE_DISABLE_MOUSE', 'CLAUDE_EXPERIMENTAL_TEAMS', 'EXTRA_ENVS', 'RESUME_MODE', 'RESUME_MAX_AGE_H',
+  'ATTENTION_NOTIFY', 'TEAM_HIDE_IDLE_ENABLED', 'TEAM_HIDE_IDLE', 'LAYOUT_2ROW_LEADER_PCT', 'LAYOUT_3ROW_LEADER_NUM', 'LAYOUT_3ROW_MID_NUM', 'LAYOUT_3ROW_DEN', 'CTR_STOP_ON_EXIT', 'USAGE_REFRESH_SEC']);
+const ST_KIND = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf', plateforme: 'config.conf', conteneurs: 'env.yaml', poste: 'backends.yaml', maquettes: 'backends.yaml', web: 'backends.yaml', projet: 'project-env' };
+const ST_FILE = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf (réglages communs)', plateforme: 'config.conf (réservé à la plateforme)', conteneurs: 'env.yaml (launcher)', poste: 'backends.yaml → hubs.<machine> ; desktop-ui.json', maquettes: 'backends.yaml → hubs.<machine>.browser_server, browser_paths, browser_device', web: 'backends.yaml → hubs.<machine>.desktop_web', projet: '.claude-launcher/env.yaml du projet' };
 
 const stClone = (o) => JSON.parse(JSON.stringify(o));
 // Toute modification du brouillon efface un refus d'enregistrement : le serveur rejugera au prochain essai. Sans cela les
@@ -45,7 +55,7 @@ const stLines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(B
 // de son espace) est utilisable ; ni config.conf, env.yaml, poste, ni projet sélectionné.
 const stUserSpace = () => typeof whoSpace !== 'undefined' && !!whoSpace && whoSpace.admin === false;
 // rubriques de l'espace utilisateur : Backends, Défauts (SES images proposées et SES défauts backend/image) et le Projet sélectionné
-const stUserPageAllowed = (page, project) => page === 'backends' || page === 'defauts' || page === 'launcher' || page === 'conteneurs' || (page === 'projet' && !!project && project !== 'new');
+const stUserPageAllowed = (page, project) => page === 'backends' || page === 'pools' || page === 'defauts' || page === 'launcher' || page === 'conteneurs' || (page === 'projet' && !!project && project !== 'new');
 
 // Entrée dans les réglages d'un utilisateur : comme l'admin, le projet pointé reste sélectionné (rubrique « Projet » au rail) quel que soit le
 // bouton / raccourci d'ouverture ; seule une rubrique interdite est ramenée à Backends. (#281 : « config » masquait l'onglet du projet en cours.)
@@ -58,6 +68,8 @@ async function openSettings(project, page, focus) {
   if (stUserSpace()) ({ project, page } = stUserEntry(project, page, ST.page));
   ST.project = project || '';
   if (page) ST.page = page;
+  if (stUserSpace() && ST_ADMIN_PAGES.includes(ST.page)) ST.page = 'backends'; // jamais d'espace Administration pour un utilisateur
+  ST.space = stSpaceOf(ST.page);
   ST.result = null; ST.test = null;
   ST.gh = null; ST.tls = null; ST.fieldErr = null; ST.pj = null; ST.docs = {}; ST.draft = null; ST.loading = true; ST.states = {}; ST.load = {}; // fenêtre affichée tout de suite, données ensuite
   openModal((b) => {
@@ -65,14 +77,16 @@ async function openSettings(project, page, focus) {
     b.innerHTML = '';
     const head = el('div', 'cehead');
     const ttl = el('h2', '', 'Réglages'); const path = el('span', 'cepath'); path.id = 'stpath';
+    const who = el('span', 'dim stwho', whoUser && whoUser.login ? '— ' + whoUser.login + (stUserSpace() ? ' (utilisateur)' : '') : '');
     const x = el('button', 'btn sm', '✕'); x.onclick = () => stClose();
-    head.append(ttl, path, el('span', 'sp'), x);
+    head.append(ttl, who, path, el('span', 'sp'), x);
+    const spaces = el('div', 'stspaces'); spaces.id = 'stspaces';
     const body = el('div', 'stbody');
     const rail = el('div', 'strail'); rail.id = 'strail';
     const pg = el('div', 'stpg'); pg.id = 'stpg';
     body.append(rail, pg);
     const foot = el('div', 'stfoot'); foot.id = 'stfoot';
-    b.append(head, body, foot);
+    b.append(head, spaces, body, foot);
   });
   ST.on = true;
   stRender();
@@ -217,14 +231,24 @@ function stLocalProblems() {
 // ── Cadre : rubriques, pied (problèmes, boutons) ────────────────────────────
 function stRender() { stRenderRail(); stRenderPage(); stRenderFoot(); }
 
+function stRenderSpaces() {
+  const t = $('stspaces'); if (!t) return;
+  t.textContent = '';
+  for (const [k, label] of stSpacesShown()) {
+    const b = el('span', 'stsp' + (k === ST.space ? ' on' : '') + (k === 'admin' ? ' adm' : ''), label);
+    b.onclick = () => { if (k === ST.space) return; ST.spacePage = ST.spacePage || {}; ST.spacePage[ST.space] = ST.page; stKeepClear(); ST.space = k; ST.page = (ST.spacePage[k]) || ST_RAIL[k][0][1][0][0]; ST.test = null; stRender(); };
+    t.appendChild(b);
+  }
+}
 function stRenderRail() {
+  stRenderSpaces();
   const r = $('strail'); if (!r) return;
   r.textContent = '';
   const us = stUserSpace();
-  for (const [g, items0] of ST_RAIL) {
+  for (const [g, items0] of ST_RAIL[ST.space] || ST_RAIL.me) {
     const items = us ? items0.filter(([k]) => stUserPageAllowed(k, ST.project)) : items0;
     if (!items.length) continue;
-    r.appendChild(el('div', 'rg', us ? (g === 'GLOBAL' ? 'MON ESPACE' : g) : g));
+    r.appendChild(el('div', 'rg', g));
     for (const [k, t] of items) {
       const it = el('div', 'ri' + (k === ST.page ? ' on' : ''), t);
       it.onclick = () => { stKeepClear(); ST.page = k; ST.test = null; stRender(); };
@@ -428,7 +452,7 @@ function stRenderPage(soft) {
   p.textContent = '';
   if (ST.loading && stEditable()) { p.appendChild(el('p', 'dim', 'Chargement…')); return; }
   if (!ST.draft && stEditable()) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + ((ST.loadProblems[0] || {}).message || 'erreur') + ' — utiliser « Éditer en YAML ».')); return; }
-  const fn = { backends: stPageBackends, pools: stPagePools, defauts: stPageDefaults, launcher: stPageConf, conteneurs: stPageEnv, poste: stPageHub, maquettes: stPageMaq, web: stPageWeb, projet: stPageProjet }[ST.page];
+  const fn = { backends: stPageBackends, pools: stPagePools, defauts: stPageDefaults, launcher: stPageConf, plateforme: stPageConf, conteneurs: stPageEnv, poste: stPageHub, maquettes: stPageMaq, web: stPageWeb, projet: stPageProjet }[ST.page];
   fn(p);
   p.scrollTop = top;
 }
@@ -1071,7 +1095,7 @@ function stPageDefaults(p) {
 // Trois documents lus par configModel (config.conf, env.yaml du launcher, hub =
 // hubs.<machine> de backends.yaml) et écrits par configApply, chacun avec son
 // brouillon, sa date, son résultat : même comportement que backends.yaml.
-const DOCS = { conf: { kind: 'config.conf', pages: ['launcher'] }, env: { kind: 'env.yaml', pages: ['conteneurs'] }, hub: { kind: 'hub', pages: ['poste', 'maquettes', 'web'] } };
+const DOCS = { conf: { kind: 'config.conf', pages: ['launcher', 'plateforme'] }, env: { kind: 'env.yaml', pages: ['conteneurs'] }, hub: { kind: 'hub', pages: ['poste', 'maquettes', 'web'] } };
 const HUB_EFF = ['browser_paths', 'browser_server', 'browser_device', 'desktop_web']; // clés des rubriques « Serveur de maquettes » / « Interface web » : résolues par le Go (model.resolved)
 const docOfPage = () => Object.keys(DOCS).find((k) => DOCS[k].pages.includes(ST.page)) || '';
 
@@ -1342,10 +1366,14 @@ function applyBar(p, D) {
   const x = el('button', 'btn sm', '✕'); x.title = 'Masquer'; x.onclick = () => { D.res.apply = null; bar.remove(); }; bar.appendChild(x);
   p.appendChild(bar);
 }
+// Deux pages, un seul composant (#285, Q1 « scinder ») : « Mes paramètres › Launcher » = clés communes (admin et utilisateur), « Administration › Plateforme »
+// = clés réservées (Projets, Couleurs, CLAUDE_CONFIG_DIR, GITHUB_TOKEN…). Les valeurs ne bougent pas : seule la page change.
 function stPageConf(p) {
-  docPage(p, 'conf', 'Launcher', 'Réglages généraux du launcher, communs aux interfaces Linux et Windows.', (D) => {
+  const platform = ST.page === 'plateforme';
+  const inScope = (x) => (platform ? !ST_COMMON_KEYS.has(x.key) : ST_COMMON_KEYS.has(x.key));
+  docPage(p, 'conf', platform ? 'Plateforme' : 'Launcher', platform ? 'Réglages réservés à l\'administrateur de la plateforme (dossiers de projets, couleurs, compte Claude, jeton GitHub).' : 'Réglages généraux du launcher, communs aux interfaces Linux et Windows.', (D) => {
     const bySet = {};
-    for (const x of D.model.settings || []) (bySet[x.group] = bySet[x.group] || []).push(x);
+    for (const x of (D.model.settings || []).filter(inScope)) (bySet[x.group] = bySet[x.group] || []).push(x);
     applyBar(p, D);
     // Mise en page des panes (#153) : boîte dédiée en tête de page (LAYOUT_MODE, LAYOUT_LEFT_LEADER_PCT), pas noyée dans « Teams et panes »
     const layKeys = ['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT'], layLabels = { LAYOUT_MODE: 'Mise en page des panes', LAYOUT_LEFT_LEADER_PCT: 'Largeur du leader (leader à gauche, %)' };
@@ -1358,7 +1386,7 @@ function stPageConf(p) {
       }
       return [label || x.label, cell, hint];
     };
-    const layRows = (D.model.settings || []).filter((x) => layKeys.includes(x.key)).sort((a, b) => layKeys.indexOf(a.key) - layKeys.indexOf(b.key)).map((x) => confRow(x, layLabels[x.key]));
+    const layRows = (D.model.settings || []).filter((x) => inScope(x) && layKeys.includes(x.key)).sort((a, b) => layKeys.indexOf(a.key) - layKeys.indexOf(b.key)).map((x) => confRow(x, layLabels[x.key]));
     if (layRows.length) {
       layRows.push(['', el('span'), 'Chaque projet peut avoir la sienne : Réglages du projet › Mise en page des panes, ou le bouton à droite de la barre d\'onglets.']);
       p.appendChild(stBox('Mise en page des panes', stForm(layRows)));
@@ -1381,16 +1409,16 @@ function stPageConf(p) {
         rows.push([x.label, cell, hint]);
       }
       if (rows.length) p.appendChild(stBox(g.label, stForm(rows)));
-      else if (g.id === 'github' && stUserSpace()) { stPageGithubUser(p); ghDone = true; } // groupe sans clé : boîte §8 (PAT / jeton de la connexion)
+      else if (g.id === 'github' && stUserSpace() && !platform) { stPageGithubUser(p); ghDone = true; } // groupe sans clé : boîte §8 (PAT / jeton de la connexion)
     }
-    if (stUserSpace() && !ghDone) stPageGithubUser(p);
-    if ((D.model.unrecognized || []).length) {
+    if (stUserSpace() && !platform && !ghDone) stPageGithubUser(p);
+    if (platform && (D.model.unrecognized || []).length) {
       const b = el('div');
       b.append(el('p', 'note', 'Variables de config.conf écrites sous une forme non reconnue (boucle, eval, +=, valeur composée…) : elles sont conservées telles quelles et ne se modifient que dans l\'éditeur YAML.'), el('p', 'm', D.model.unrecognized.join(', ')));
       b.appendChild(stBtn('Éditer en YAML', () => stText('config.conf')));
       p.appendChild(stBox('Non modifiables ici', b));
     }
-    if (!D.exists && !stUserSpace()) p.appendChild(el('p', 'note', 'config.conf n\'existe pas encore : il sera créé à l\'enregistrement.'));
+    if (!D.exists && !stUserSpace() && platform) p.appendChild(el('p', 'note', 'config.conf n\'existe pas encore : il sera créé à l\'enregistrement.'));
   });
 }
 // masquage des teammates inactifs (#188, variante A) : « [commutateur] Masquer après [30] s » ; désactivé, le délai reste affiché, grisé

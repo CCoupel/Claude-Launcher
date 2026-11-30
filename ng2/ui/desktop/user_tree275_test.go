@@ -118,7 +118,7 @@ func TestClientBoiteGithubUtilisateur281(t *testing.T) {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}
 	b, _ := os.ReadFile(filepath.Join("frontend", "settings.js"))
-	if !strings.Contains(string(b), "launcher: stPageConf, conteneurs: stPageEnv") {
+	if !strings.Contains(string(b), "launcher: stPageConf, plateforme: stPageConf, conteneurs: stPageEnv") {
 		t.Error("les pages Launcher et Conteneurs de l'utilisateur sont celles de l'admin (stPageConf / stPageEnv), filtrées par le serveur (#281 cycle 2)")
 	}
 }
@@ -157,6 +157,19 @@ func TestClientR1LockUtilisateur281(t *testing.T) {
 	}
 	wd, _ := os.Getwd()
 	out, err := exec.Command(node, filepath.Join(wd, "testdata", "r1_lock_user.js"), filepath.Join(wd, "frontend", "app.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}
+
+// #285 (C8, M1 A) : onglets d'espace et rail de la fenêtre de réglages par rôle, Launcher scindé (communs / Plateforme) — settings.js RÉEL sous node.
+func TestClientEspacesReglages285(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "settings_spaces285.js"), filepath.Join(wd, "frontend", "settings.js")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}
