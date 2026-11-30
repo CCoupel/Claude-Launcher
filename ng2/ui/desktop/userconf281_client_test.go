@@ -1,5 +1,3 @@
-//go:build lot285
-
 package desktop
 
 import (
