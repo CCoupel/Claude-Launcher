@@ -103,9 +103,9 @@ func TestClaudeToken286cSetVerifiedStoredNeverShown(t *testing.T) {
 	}
 }
 
-// 401/403 : refus nommé (recrée-le avec claude setup-token), RIEN écrit, valeur absente du message ; 429/500 et injoignable : « non vérifié », rien écrit.
+// 429/500 et injoignable : « non vérifié », rien écrit, valeur absente du message. (401/403 : enregistré, consommation non lisible — TestClaudeTokenSetup401Enregistre286.)
 func TestClaudeToken286cRefusalsWriteNothing(t *testing.T) {
-	for status, want := range map[int]string{401: "refusé", 403: "refusé", 429: "non vérifié", 500: "non vérifié", 503: "non vérifié"} {
+	for status, want := range map[int]string{429: "non vérifié", 500: "non vérifié", 503: "non vérifié"} {
 		f := &fakeClaudeUsage286{status: status}
 		f.serve(t)
 		sp := claudeSpace286(t)

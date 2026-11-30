@@ -219,6 +219,9 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 			notes = append(notes, "variables d'environnement non transmises à la session ouverte : "+ScrubMessage(err.Error()))
 		}
 	}
+	if existing && t.ClaudeToken == "" { // jeton supprimé depuis la création de la session : plus transmis aux nouveaux panes
+		_ = e.Exec(obj, false, nil, io.Discard, TmuxIn("set-environment", "-r", "-t", "="+CtrSession, "CLAUDE_CODE_OAUTH_TOKEN")...)
+	}
 	for _, n := range notes {
 		fmt.Fprintf(out, "\033[33m⚠ %s\033[0m\n", n)
 	}

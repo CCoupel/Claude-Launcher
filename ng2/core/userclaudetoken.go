@@ -80,11 +80,15 @@ type ClaudeTokenInfo struct {
 	Set    bool      `json:"set"`
 	SHA256 string    `json:"sha256,omitempty"`
 	Since  time.Time `json:"since,omitempty"`
+	// UsageUnreadable : le point de consommation a refusé ce jeton (401/403) à l'enregistrement — typiquement un jeton « setup-token » (inférence seulement,
+	// sans la portée de lecture du profil) : enregistré et injecté, mais sa consommation n'est pas lisible par le launcher.
+	UsageUnreadable bool `json:"usageUnreadable,omitempty"`
 }
 
 type claudeMeta struct {
 	Since  string `json:"since"`
 	SHA256 string `json:"sha256"`
+	Usage  string `json:"usage,omitempty"` // "unreadable" : consommation refusée (401/403) à l'enregistrement
 }
 
 // claudeVault : dossier du jeton (0700), créé si create ; lien symbolique refusé.
@@ -152,24 +156,27 @@ func (s Space) ClaudeTokenStatus() (ClaudeTokenInfo, error) {
 				if at, perr := time.Parse(time.RFC3339, m.Since); perr == nil {
 					info.Since = at
 				}
+				info.UsageUnreadable = m.Usage == "unreadable"
 			}
 		}
 	}
 	return info, nil
 }
 
-// ClaudeTokenSet : vérifie le jeton auprès du point de consommation PUIS l'écrit dans le coffre (0600, atomique, sous le verrou du coffre). 200 : enregistré ;
-// 401/403 : refus nommé, rien d'écrit ; autre ou injoignable : « non vérifié », rien d'écrit.
+// ClaudeTokenSet : sonde le jeton auprès du point de consommation PUIS l'écrit dans le coffre (0600, atomique, sous le verrou du coffre). 200 : enregistré ;
+// 401/403 : enregistré aussi, marqué « consommation non lisible » (un jeton setup-token est valide pour l'inférence mais refusé par ce point : ne pas le refuser à
+// tort) ; autre ou injoignable : « non vérifié », rien d'écrit. Les formes invalides sont refusées.
 func (s Space) ClaudeTokenSet(ctx context.Context, token string, w SecretWrite) (since time.Time, err error) {
 	if !ValidClaudeToken(token) {
 		return time.Time{}, errors.New("jeton claude invalide : 1 à 512 caractères parmi lettres, chiffres, « - » et « _ » — rien n'a été enregistré")
 	}
 	code, _, _, cerr := claudeUsageCall(ctx, token)
+	unreadable := false
 	switch {
 	case cerr != nil || code == 0:
 		return time.Time{}, errors.New("point de consommation injoignable : jeton non vérifié, rien n'a été enregistré")
 	case code == http.StatusUnauthorized || code == http.StatusForbidden:
-		return time.Time{}, errors.New("jeton claude refusé : recrée-le avec `claude setup-token` — rien n'a été enregistré")
+		unreadable = true
 	case code != http.StatusOK:
 		return time.Time{}, errors.New("jeton claude non vérifié (point de consommation indisponible), rien n'a été enregistré")
 	}
@@ -181,7 +188,7 @@ func (s Space) ClaudeTokenSet(ctx context.Context, token string, w SecretWrite) 
 		return time.Time{}, err
 	}
 	since = time.Now().UTC().Truncate(time.Second)
-	meta, _ := json.Marshal(claudeMeta{Since: since.Format(time.RFC3339), SHA256: shortSHA(token)})
+	meta, _ := json.Marshal(claudeMeta{Since: since.Format(time.RFC3339), SHA256: shortSHA(token), Usage: map[bool]string{true: "unreadable"}[unreadable]})
 	err = WithFileLock(filepath.Join(s.VaultDir(), vaultLockName), func() error {
 		if err := writeSecretFile(filepath.Join(d, claudeTokenFile), []byte(token+"\n")); err != nil {
 			return err

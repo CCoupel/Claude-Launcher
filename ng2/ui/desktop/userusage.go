@@ -15,9 +15,10 @@ import (
 var userUsageEvery = atomicDuration(0)
 
 const (
-	claudeAbsentMsg  = "jeton claude absent : colle un jeton (claude setup-token) dans Réglages › Launcher › Consommation"
-	claudeRefusedMsg = "jeton claude refusé ou expiré : recrée-le"
-	claudeOldMsg     = "jeton claude créé il y a 11 mois : à renouveler"
+	claudeUnreadableMsg = "jeton enregistré : la consommation n'est pas lisible avec un jeton setup-token (portée insuffisante) ; elle reste visible dans claude (/usage)"
+	claudeAbsentMsg     = "jeton claude absent : colle un jeton (claude setup-token) dans Réglages › Launcher › Consommation"
+	claudeRefusedMsg    = "jeton claude refusé ou expiré : recrée-le"
+	claudeOldMsg        = "jeton claude créé il y a 11 mois : à renouveler"
 )
 
 type userUsageCache struct {
@@ -66,6 +67,13 @@ func (u *userSpace) fillUserUsage(s *Snapshot) {
 		s.UsageMsg = claudeAbsentMsg
 		if terr != "" {
 			s.UsageMsg = terr
+		}
+		return
+	}
+	if info.UsageUnreadable { // jeton valable pour l'inférence mais refusé par le point de consommation : rien à lire, rien d'« expiré »
+		s.UsageMsg = claudeUnreadableMsg
+		if !info.Since.IsZero() && time.Since(info.Since) > core.ClaudeTokenOld {
+			s.Login = "⚠ " + claudeOldMsg
 		}
 		return
 	}

@@ -68,6 +68,19 @@ func (e Engine) userSetSessionEnv(obj string, out io.Writer, env []string) error
 	return nil
 }
 
+// SetSessionClaudeToken : le jeton claude de l'utilisateur dans la session tmux DÉJÀ ouverte du projet obj — posé (stdin) ou retiré (tok vide) ; les nouveaux panes
+// et teammates en héritent, le claude déjà lancé garde l'ancienne valeur (P4). Sans session : sans effet.
+func (e Engine) SetSessionClaudeToken(obj, tok string) error {
+	const name = "CLAUDE_CODE_OAUTH_TOKEN"
+	if !e.HasSession(obj) {
+		return nil
+	}
+	if tok == "" {
+		return e.Exec(obj, false, nil, io.Discard, TmuxIn("set-environment", "-r", "-t", "="+CtrSession, name)...)
+	}
+	return e.userSetSessionEnv(obj, io.Discard, []string{name + "=" + tok})
+}
+
 // userSetSessionToken : session déjà ouverte (P4) — set-environment sur les deux variables ; jeton vide : variables retirées (-r). Le claude déjà lancé
 // garde l'ancienne valeur, les nouveaux panes et teammates l'héritent.
 func (e Engine) userSetSessionToken(obj string, out io.Writer, tok string) error {

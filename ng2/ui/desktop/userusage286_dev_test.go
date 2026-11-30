@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -105,12 +106,13 @@ func TestJetonClaudeVerifieEtEcrit286(t *testing.T) {
 	sp, _ := core.UserSpace("github-1111")
 	tokenFile := filepath.Join(sp.VaultDir(), "_claude", "token")
 	raw, res, e := u.call(t, "alice", "claudeTokenSet", map[string]any{"token": claudeCanary286})
-	if msg, refused := ub257Refusal(res, e); !refused || !strings.Contains(msg, "refusé") || strings.Contains(raw, "CANARYCLAUDE286") {
-		t.Errorf("401 : %v %q", res, e)
+	if e != "" || res["ok"] != true || res["usageReadable"] != false || !strings.Contains(fmt.Sprint(res["warning"]), "setup-token") || strings.Contains(raw, "CANARYCLAUDE286") {
+		t.Errorf("401 (jeton setup-token) : enregistré, consommation non lisible attendue : %s", raw)
 	}
-	if _, err := os.Stat(tokenFile); err == nil {
-		t.Fatal("jeton écrit malgré le 401")
+	if _, err := os.Stat(tokenFile); err != nil {
+		t.Fatal("jeton refusé à tort sur un 401 du point de consommation")
 	}
+	_, _, _ = u.call(t, "alice", "claudeTokenDelete", map[string]any{})
 	code.Store(200)
 	raw, res, e = u.call(t, "alice", "claudeTokenSet", map[string]any{"token": claudeCanary286})
 	if e != "" || res["ok"] != true || strings.Contains(raw, "CANARYCLAUDE286") {
