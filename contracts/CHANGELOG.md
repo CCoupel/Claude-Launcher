@@ -2,6 +2,21 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261130] — v7.1.0 LOT-4 (#286, #284) : incident argv — canal unique des variables de session
+
+- **[CHANGED]** `user-backends.md` §8 « Canal unique des variables de session » :
+  - **règle** : aucune valeur secrète, ou qui pourrait l'être, dans l'`argv` d'un processus (`new-session -e`, valeur de
+    `set-environment`, `send-keys`, `-e` d'un exec) ;
+  - **canal** : session créée sans variable, puis `source-file` d'un fichier de commandes `0600` sur tmpfs (`stat -f`,
+    `mktemp O_EXCL`, `trap` sur toutes les sorties, balayage des `.cl-env.*` de plus de 2 min), puis `respawn-pane -k` ;
+    retrait par `set-environment -r` ;
+  - **échappement** de `\`, `"` et `$` ; retour à la ligne et NUL refusés ;
+  - **valeurs tapées** : non secrètes, validées ; `CLAUDE_OPTIONS` et `env:` refusent les motifs de secrets ;
+  - le **jeton d'appariement** du navigateur est traité comme un secret ;
+  - **migration** : détection des `-e NOM=` hors liste blanche dans l'`argv` du serveur tmux (note avec les noms
+    seulement) ; opération obligatoire : fermer et rouvrir, ou `kill-server`, puis rotation des secrets.
+- Remplace l'injection « stdin → `tmux -e` » et le repli « tmux < 3.2 » de LOT-3.3.
+
 ## [20261130] — v7.1.0 LOT-4 (#284, #286) : /files avec identité, hint pour les sessions de l'utilisateur, jeton claude de l'utilisateur
 
 - **[BREAKING]** `web-server.md` : `/files/<identité>/<catégorie>/<projet>/<chemin>`.

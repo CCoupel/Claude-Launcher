@@ -702,7 +702,8 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     (niveau projet > utilisateur > plateforme, §7 bis).
   - Validation d'`EXTRA_ENVS` : noms réservés refusés (`GH_*`, `GITHUB_*`, `GIT_CONFIG*`, `CL_*`, `HOME`, `PATH`…), `$`
     refusé, valeurs posées telles quelles.
-  - Injection par stdin → `tmux -e` (§8), jamais dans `argv`, le manifeste ou le `docker create -e`.
+  - Injection par le **canal unique** (§8 : `source-file` d'un fichier tmpfs `0600`), jamais dans un `argv`, le manifeste
+    ou le `docker create -e`.
   - **Contenu non fiable** : un `env.yaml` ou un `env-template.yaml` vient du dépôt, parfois cloné. Pour **l'admin comme
     pour l'utilisateur** **[CHANGED, revue cycle 3]**, `env:` refuse :
     - les **noms réservés** (ci-dessus) ;
@@ -772,7 +773,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | Rubrique | Clés | Particularités pour l'utilisateur |
 |---|---|---|
 | Mise en page des panes | `LAYOUT_MODE`, `LAYOUT_LEFT_LEADER_PCT` | — |
-| Claude Code | `CLAUDE_OPTIONS`, `CLAUDE_DISABLE_MOUSE`, `CLAUDE_EXPERIMENTAL_TEAMS`, `EXTRA_ENVS` | **`CLAUDE_OPTIONS`** **[CHANGED, audit]** : seuls les lettres, chiffres, espaces, `- _ = . , : / @ +` et `${NOM}` sont admis ; `; \| & ' < > ( ) ! * ? ~ #` (et tout autre caractère) sont refusés nommément. **`EXTRA_ENVS`** : noms réservés refusés (`GH_TOKEN`, `GH_*`, `GITHUB_*`, `GIT_CONFIG*`, `CLAUDE_CONFIG_DIR`, `HOME`, `PATH`, `XDG_*`, `LANG`, `CL_*`, `TMUX*`) ; `$` refusé dans les valeurs, qui sont posées **telles quelles** (aucune expansion) ; valeurs injectées comme les jetons (stdin → `tmux -e`, §8), jamais dans `argv`, l'URL de l'exec, le manifeste ou le `docker create -e` ; audit : noms seulement |
+| Claude Code | `CLAUDE_OPTIONS`, `CLAUDE_DISABLE_MOUSE`, `CLAUDE_EXPERIMENTAL_TEAMS`, `EXTRA_ENVS` | **`CLAUDE_OPTIONS`** **[CHANGED, audit]** : seuls les lettres, chiffres, espaces, `- _ = . , : / @ +` et `${NOM}` sont admis ; `; \| & ' < > ( ) ! * ? ~ #` (et tout autre caractère) sont refusés nommément. **`EXTRA_ENVS`** : noms réservés refusés (`GH_TOKEN`, `GH_*`, `GITHUB_*`, `GIT_CONFIG*`, `CLAUDE_CONFIG_DIR`, `HOME`, `PATH`, `XDG_*`, `LANG`, `CL_*`, `TMUX*`) ; `$` refusé dans les valeurs, qui sont posées **telles quelles** (aucune expansion) ; valeurs injectées comme les jetons (canal unique, §8), jamais dans `argv`, l'URL de l'exec, le manifeste ou le `docker create -e` ; audit : noms seulement |
 | GitHub | (aucune clé de `config.conf`) | la boîte GitHub de l'admin est rendue avec le choix PAT / connexion (§8) ; `GITHUB_TOKEN` de l'admin n'est jamais lu |
 | Reprise de session | `RESUME_MODE`, `RESUME_MAX_AGE_H` | lecture par exec, voir « Reprise » ci-dessous |
 | Teams et panes | `ATTENTION_NOTIFY`, `TEAM_HIDE_IDLE_ENABLED`, `TEAM_HIDE_IDLE`, `LAYOUT_2ROW_LEADER_PCT`, `LAYOUT_3ROW_LEADER_NUM`, `LAYOUT_3ROW_MID_NUM`, `LAYOUT_3ROW_DEN` | — |
@@ -908,8 +909,8 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 ### Connexion de claude dans la session **[NEW #286, LOT-4]**
 
 - **Jeton de l'utilisateur fourni aux projets (N1)** : `CLAUDE_CODE_OAUTH_TOKEN` posé dans l'environnement de la
-  **session tmux du projet**, par le même canal que `GH_TOKEN` (stdin → `tmux -e` ou `set-environment`, repli
-  `respawn-pane` ; jamais `argv`, l'URL, le disque, le manifeste ni le `docker create -e`).
+  **session tmux du projet**, par le **canal unique** (§8 « Canal unique des variables de session » ; jamais un `argv`, l'URL,
+  le disque hors tmpfs éphémère, le manifeste ni le `docker create -e`).
   - Il est pris à la prochaine ouverture ; un changement passe aux nouveaux panes par `set-environment` (P4).
   - Canari de test sur toutes les sorties.
 - **Un seul jeton, global à l'utilisateur (décision utilisateur, PJ1 annulée)** : le même jeton est injecté dans
@@ -926,13 +927,14 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 ### Variables du navigateur dans la session **[NEW #284, LOT-4 — parité admin]**
 
 - Les sessions des projets d'un **utilisateur** reçoivent, comme celles de l'admin, `CL_BROWSER_HINT` et
-  `CL_BROWSER_PATH_MAP`, par le même canal (stdin → `tmux -e`).
+  `CL_BROWSER_PATH_MAP`, par le **canal unique** (§8).
   - La correspondance va de `/space/PROJETS/<cat>/<proj>` vers `<CL_WEB_URL>/files/<login>/<cat>/<proj>`
     (`web-server.md`, LOT-4).
   - Le hint annonce cette URL et l'appariement (`/files/__claude-launcher__/pair`), avec le texte de l'admin.
   - Pour l'admin : `<CL_WEB_URL>/files/_admin/<cat>/<proj>`.
   - L'URL est **recalculée à chaque lancement de session** : un login renommé reçoit la nouvelle.
-  - Ces variables ne contiennent aucun secret (le jeton d'appariement est celui de l'admin, déjà dans le hint).
+  - **Le hint contient le jeton d'appariement du navigateur, traité comme un secret** : il passe par le canal unique,
+    jamais par un `argv` (incident argv).
 - **Hook SessionStart qui affiche le hint** **[NEW #284, LOT-4]** :
   - Le **template ne fournit aucun hook** : `TEMPLATE_claude/settings.json` = `{}`, et `/init-project` n'écrit dans le
     `.claude/settings.json` du projet que le modèle et l'effort. Rien n'est à changer côté template. Côté admin, c'est
@@ -949,22 +951,48 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     - La commande du hook est fixe, en `sh` pur, et n'affiche que `$CL_BROWSER_HINT` : **aucun jeton ni secret** dans
       `settings.json`.
 
-### Injection dans la session du projet (à l'ouverture)
-- Le jeton résolu (PAT ou OAuth, « » si aucun) est passé par **le stdin** d'un exec fixe dans le conteneur. Exemple :
-  `sh -c 'IFS= read -r t; …'`.
-  - **Création de la session** : le jeton est posé par `tmux new-session -e GH_TOKEN="$t" -e GITHUB_PERSONAL_ACCESS_TOKEN="$t"`.
-  - **Session déjà ouverte (P4)** : il est posé par `tmux set-environment -t <session>` sur les deux variables. Les nouveaux
-    panes et teammates l'héritent ; le claude déjà lancé garde l'ancienne valeur. La pastille « sessions claude » le dit.
-  - **Jeton vide** : les deux variables sont retirées (`set-environment -r`).
-- **Repli si tmux < 3.2 ou si `new-session -e` échoue** **[CHANGED, audit — remplace « jeton non transmis »]** :
-  1. la session est créée **sans** `-e` ;
-  2. les variables (jetons, `EXTRA_ENVS`) sont posées par `tmux set-environment`, avec les valeurs lues sur stdin ;
-  3. le premier pane est relancé par `respawn-pane -k` pour qu'il les hérite.
-  - L'ouverture **n'échoue jamais** pour cette raison. Une note nommée (bandeau `github-tmux`) signale le repli.
-  - **Limite** : si `respawn-pane` échoue, seuls les **nouveaux** panes (teammates) ont les variables. Le premier pane
-    reste sans elles, et la note le dit.
-- Le jeton est visible dans l'environnement des processus **du conteneur de l'utilisateur** (son propre conteneur, risque
-  accepté). Il n'est jamais visible côté launcher ni dans l'API du backend.
+### Canal unique des variables de session **[CHANGED — incident argv, `ab6b785`, `5a481d9`, `550e052` ; rapports `security-20261130-argv*.md`]**
+
+1. **Règle** : **aucune valeur secrète, ou qui pourrait l'être, dans l'`argv` d'aucun processus**. Sont visés :
+   `tmux new-session -e`, la valeur d'un `set-environment`, `send-keys`, et `-e` / `env` de `docker exec`,
+   `podman exec` et `kubectl exec`.
+   - Sont concernés : jetons GitHub (PAT, OAuth), `CLAUDE_CODE_OAUTH_TOKEN`, `EXTRA_ENVS`, `env:` du projet,
+     `CL_BROWSER_HINT` et `CL_BROWSER_PATH_MAP`.
+   - Le **jeton d'appariement du navigateur**, contenu dans le hint, est **traité comme un secret**.
+   - Seules les variables fixes et non secrètes du launcher (`userEnvPairs` : `HOME`, `CLAUDE_CONFIG_DIR`,
+     `XDG_CONFIG_HOME`…) restent en `-e` de l'exec.
+2. **Canal unique** (admin et utilisateur, hub et conteneurs) :
+   - la session tmux est créée **sans aucune variable** (`argv` constant) ;
+   - les variables sont posées par **`tmux source-file`** d'un **fichier de commandes** `set-environment NOM "valeur"` :
+     - fichier en **`0600`, sur tmpfs** (`/dev/shm` ou `$XDG_RUNTIME_DIR`), **vérifié** par `stat -f` (type `tmpfs`,
+       sinon refus nommé, sans repli sur disque) ;
+     - créé par `mktemp` (`O_EXCL`, nom `.cl-env.XXXXXX` imprévisible) sous `umask 077` ;
+     - contenu écrit depuis le **stdin** de l'exec ;
+     - supprimé par un `trap` sur **toutes** les sorties (`EXIT HUP INT TERM`) ;
+     - les `.cl-env.*` de plus de 2 min sont **balayés** à chaque usage ;
+   - puis le premier pane est relancé par **`respawn-pane -k`**, pour qu'il hérite des variables ;
+   - **retrait** : `set-environment -r NOM`, sans valeur ;
+   - **session existante** (P4) : même fichier. Les nouveaux panes et teammates héritent des variables ; le claude déjà
+     lancé garde ses valeurs (pastille « sessions claude »).
+   - Hub (admin, sans conteneur) : même principe dans le processus du launcher (fichier temporaire `0600` sur
+     `/dev/shm`, `source-file`, suppression).
+3. **Échappement** : chaque valeur est entre guillemets doubles, avec `\`, `"` et `$` échappés. Un retour à la ligne, un
+   `\r` ou un NUL → **refus nommé** (aucune seconde commande possible). Le nom est validé (`validEnvName`).
+4. **Échec du canal** (pas de tmpfs, `source-file` en erreur) → l'ouverture continue **sans variables**, avec une note
+   nommée (bandeau). Si `respawn-pane` échoue, seuls les nouveaux panes ont les variables, et la note le dit.
+5. **Valeurs tapées dans le shell** (`send-keys` : exports du projet, `CLAUDE_OPTIONS`, souris, teams) :
+   - uniquement des valeurs **non secrètes et validées** ;
+   - `CLAUDE_OPTIONS` et `env:` du projet **refusent les motifs de secrets** (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`,
+     `github_pat_`, `sk-ant-`, `AKIA` / `ASIA`, `xox…`, PEM, `Bearer`), sans écho de la valeur ;
+   - chez l'admin, sans recopie dans `settings.json`, aucun secret n'est tapé et un avertissement est affiché.
+6. **Migration** : à l'ouverture d'une session **existante**, le launcher regarde l'`argv` du serveur tmux.
+   - Tout `-e NOM=` hors de la liste blanche (`userEnvPairs`) donne une note qui ne cite **que les noms**, jamais une
+     valeur.
+   - **Opération obligatoire de mise à jour** (notes de version et procédure de déploiement) :
+     1. fermer et rouvrir chaque projet, ou faire `tmux kill-server` dans les conteneurs de projet existants ;
+     2. **rotation** des secrets qui ont pu être exposés : PAT GitHub, jeton claude, jeton d'appariement.
+- Le jeton reste visible dans l'environnement des processus **du conteneur de l'utilisateur** (son propre conteneur,
+  risque accepté). Il n'est jamais visible dans un `argv`, côté launcher, ni dans l'API du backend.
 
 ### git dans la session : `gh auth setup-git` (P3, choix de l'utilisateur)
 - **Jeton non vide, `gh` présent dans l'image** : à chaque ouverture, le launcher exécute par exec, sous l'uid du traitement :
@@ -1013,7 +1041,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 - Hors périmètre (#281) : clone d'un dépôt privé avec ce jeton (issue de suivi).
 - **Présentation** : les bandeaux de ce paragraphe passent par le composant d'alertes existant de l'admin (`alerts` du
   snapshot de l'utilisateur), en **orange**, **non cliquables** et non masquables.
-  - Un bandeau par type : `github-gh` (`gh` absent), `github-tmux` (repli tmux sans `-e`), `github-oauth` (jeton de la connexion
+  - Un bandeau par type : `github-gh` (`gh` absent), `github-tmux` (canal des variables en échec, ou `respawn-pane` en échec), `github-oauth` (jeton de la connexion
     absent), `github-expire` (échéance ou expiration), `github-setup` (échec de `setup-git`), `github-vault` (coffre non
     conforme), `github-misc` (autre).
   - Les notes de la dernière ouverture remplacent les précédentes.
