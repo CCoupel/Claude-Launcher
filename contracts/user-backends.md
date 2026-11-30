@@ -113,17 +113,26 @@ rien n'est écrit. YAML illisible, ancres / alias / fusion `<<`, clés en double
     pool ».
   - **5 pools par utilisateur** au plus. Au-delà → refus nommé « trop de pools : N déclarés, la limite est de M par
     utilisateur ».
-  - Ils sont vérifiés à l'enregistrement par la liste blanche (rien n'est écrit) **et** à l'usage. `Space.LoadBackends`
-    refuse alors le fichier entier, en échec fermé (m5).
+  - **Trois niveaux de vérification** :
+    1. **enregistrement** (`configSave`) : refus nommé, rien n'est écrit ;
+    2. **liste blanche** du `backends.yaml` de l'utilisateur (validation et `configValidate`) : même refus ;
+    3. **usage** : `Space.LoadBackends` refuse le fichier **entier**, en échec fermé (m5), par exemple pour un fichier
+       modifié hors du launcher ou des plafonds abaissés par l'admin.
   - **paramétrables globalement par l'admin** : valeurs Helm `users.maxPoolHosts` et `users.maxPools` (`helm-values.md`),
     transmises par `CL_USERS_MAX_POOL_HOSTS` (1–100) et `CL_USERS_MAX_POOLS` (1–50), deux variables réservées. Il n'y a
     pas encore de clé par utilisateur.
   - plus tard, **par utilisateur** via son profil (issue #246 « Limites », v7.2.0). Hors v7.1.0.
 - **Concurrence bornée** : un backend sur un pool de N machines coûte jusqu'à N appels par sondage et par découverte.
+  Les valeurs ci-dessous sont des **constantes du code, non réglables**. Elles protègent le **pod du launcher**, partagé
+  par tous (processus, descripteurs, mémoire, résolveur DNS), et non le quota d'un utilisateur. Les rendre réglables
+  permettrait de relever la charge commune sans en mesurer l'effet. Seuls les plafonds de **déclaration** (pools,
+  machines) sont des choix de plateforme, donc réglables.
   - **Plafond d'exec de l'utilisateur** : `AcquireExec`, 40 en vol, tous ses backends confondus.
   - **Sémaphores de pool** : au plus **6 processus docker de pool par utilisateur** et **48 au total** (tous les
     utilisateurs). Le reste attend son tour, sans dépasser le délai du sondage.
   - Un appel en vol au plus par machine ; attente croissante (10 s → 5 min) d'une machine injoignable (E3).
+  - **Résolution DNS** des machines, à l'enregistrement : 8 noms au plus en parallèle, dans un budget de 5 s. Un nom
+    non résolu dans le délai est refusé (échec fermé).
 - `backendTest` d'un backend sur un pool : chaque machine est testée (joignable, TLS, volume), avec un diagnostic **par
   machine**. Les machines sont testées **3 à la fois**.
   - **Un jeton du plafond `users.backendTestsPerMinute` par machine testée** : un pool de 10 machines consomme 10 jetons.
