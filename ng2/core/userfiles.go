@@ -22,23 +22,40 @@ const maxUserFileBytes = 256 << 20
 
 // userResolveScript : chemin RÉEL (liens suivis) dans le conteneur : doit rester sous le dossier réel du projet, être un fichier ordinaire ou un dossier
 // (jamais FIFO, périphérique ni socket). Sort trois lignes : genre (f|d), chemin réel, dossier réel du projet.
-const userResolveScript = `b=$(realpath -e -- "$2") || exit 3; p=$(realpath -e -- "$1") || exit 3
+const userResolveScript = `rp() { realpath -- "$1" 2>/dev/null || readlink -f -- "$1" 2>/dev/null; }
+b=$(rp "$2") || exit 3; [ -d "$b" ] || exit 3; p=$(rp "$1") || exit 3
 case "$p" in "$b"|"$b"/*) ;; *) exit 4 ;; esac
 if [ -f "$p" ]; then k=f; elif [ -d "$p" ]; then k=d; else exit 5; fi
 printf '%s\n%s\n%s\n' "$k" "$p" "$b"`
+
+// stderrForLog : la sortie d'erreur d'une commande (200 octets au plus), sur une ligne, sans valeur entre guillemets ni jeton (ScrubMessage).
+func stderrForLog(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if s == "" {
+		return "(vide)"
+	}
+	return ScrubMessage(s)
+}
 
 // userFilesWhy : pourquoi un /files d'un projet en marche a répondu 404 — au journal du launcher (jamais dans la réponse, jamais un chemin ni une valeur).
 func userFilesWhy(why string) { log.Printf("/files d'un projet d'utilisateur : 404 : %s", why) }
 
 // resolveUserPath : (genre, chemin réel, chemin relatif au dossier réel du projet), ok faux si absent, hors du projet, d'un autre genre ou sensible.
 func (e Engine) resolveUserPath(obj, abs, projDir string) (kind, real, rel string, ok bool) {
-	out, err := e.execOut(obj, userReadTimeout, 4<<10, nil, "sh", "-c", userResolveScript, "sh", abs, projDir)
-	if err != nil {
-		userFilesWhy("résolution : commande en échec (" + ScrubMessage(err.Error()) + ")") // 404 à l'utilisateur : la cause est dite au journal du launcher, sans chemin
+	c := e.newCmd(userReadTimeout, e.ExecArgv(obj, false, false, "sh", "-c", userResolveScript, "sh", abs, projDir))
+	eb := &cappedBuf{max: 200}
+	c.Stderr = eb
+	out, err := readBounded(c, 4<<10)
+	l := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	valid := len(l) == 3 && (l[0] == "f" || l[0] == "d") && strings.HasPrefix(l[1], "/") && (l[1] == l[2] || strings.HasPrefix(l[1], strings.TrimRight(l[2], "/")+"/"))
+	if err != nil && !valid {
+		userFilesWhy("résolution : commande en échec (" + ScrubMessage(err.Error()) + ") — sortie d'erreur : " + stderrForLog(eb.b.String()) + " — sortie : " + stderrForLog(string(out))) // 404 à l'utilisateur : la cause est dite au journal du launcher
 		return "", "", "", false
 	}
-	l := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
-	if len(l) != 3 || (l[0] != "f" && l[0] != "d") || !strings.HasPrefix(l[1], "/") || l[1] != l[2] && !strings.HasPrefix(l[1], strings.TrimRight(l[2], "/")+"/") {
+	if err != nil { // les trois lignes du script sont là et cohérentes : un code de sortie non nul de l'exec (fermeture du flux par kubectl) ne les invalide pas
+		userFilesWhy("résolution : code de sortie non nul malgré une sortie complète (" + ScrubMessage(err.Error()) + ") : acceptée")
+	}
+	if !valid {
 		userFilesWhy(fmt.Sprintf("résolution : sortie inattendue (%d lignes)", len(l)))
 		return "", "", "", false
 	}
