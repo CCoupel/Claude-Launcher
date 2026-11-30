@@ -71,7 +71,7 @@ async function openSettings(project, page, focus) {
   if (stUserSpace() && ST_ADMIN_PAGES.includes(ST.page)) ST.page = 'backends'; // jamais d'espace Administration pour un utilisateur
   ST.space = stSpaceOf(ST.page);
   ST.result = null; ST.test = null;
-  ST.gh = null; ST.tls = null; ST.fieldErr = null; ST.pj = null; ST.docs = {}; ST.draft = null; ST.loading = true; ST.states = {}; ST.load = {}; // fenêtre affichée tout de suite, données ensuite
+  ST.gh = null; ST.cl = null; ST.tls = null; ST.fieldErr = null; ST.pj = null; ST.docs = {}; ST.draft = null; ST.loading = true; ST.states = {}; ST.load = {}; // fenêtre affichée tout de suite, données ensuite
   openModal((b) => {
     b.classList.add('wide');
     b.innerHTML = '';
@@ -1421,7 +1421,7 @@ function stPageConf(p) {
       layRows.push(['', el('span'), 'Chaque projet peut avoir la sienne : Réglages du projet › Mise en page des panes, ou le bouton à droite de la barre d\'onglets.']);
       p.appendChild(stBox('Mise en page des panes', stForm(layRows)));
     }
-    let ghDone = false;
+    let ghDone = false, clDone = false;
     for (const g of D.model.groups || []) {
       const rows = [];
       const hideOn = (bySet[g.id] || []).find((x) => x.key === 'TEAM_HIDE_IDLE_ENABLED'), hideDelay = (bySet[g.id] || []).find((x) => x.key === 'TEAM_HIDE_IDLE');
@@ -1439,9 +1439,11 @@ function stPageConf(p) {
         rows.push([x.label, cell, hint]);
       }
       if (rows.length) p.appendChild(stBox(g.label, stForm(rows)));
-      else if (g.id === 'github' && stUserSpace() && !platform) { stPageGithubUser(p); ghDone = true; } // groupe sans clé : boîte §8 (PAT / jeton de la connexion)
+      if (g.id === 'conso' && stUserSpace() && !platform) { stPageClaudeUser(p); clDone = true; } // jeton claude (setup-token) : boîte « Claude » sous « Consommation » (#286)
+      if (!rows.length && g.id === 'github' && stUserSpace() && !platform) { stPageGithubUser(p); ghDone = true; } // groupe sans clé : boîte §8 (PAT / jeton de la connexion)
     }
     if (stUserSpace() && !platform && !ghDone) stPageGithubUser(p);
+    if (stUserSpace() && !platform && !clDone) stPageClaudeUser(p);
     if (platform && (D.model.unrecognized || []).length) {
       const b = el('div');
       b.append(el('p', 'note', 'Variables de config.conf écrites sous une forme non reconnue (boucle, eval, +=, valeur composée…) : elles sont conservées telles quelles et ne se modifient que dans l\'éditeur YAML.'), el('p', 'm', D.model.unrecognized.join(', ')));
@@ -2150,4 +2152,61 @@ function stPageGithubUser(p) {
   if (G.err) body.appendChild(el('div', 'fe err', '✗ ' + G.err));
   const extra = G.effect ? el('span', 't-orange', '⟳ sessions claude : pris à la prochaine ouverture d\'un projet') : el('span', 'dim', 'milestones des cartes, gh et git dans tes sessions claude');
   p.appendChild(stBox('GitHub', body, extra));
+}
+
+// ── Jeton claude de l'utilisateur (#286, LOT-4) : boîte « Claude (consommation) » sous « Consommation », MÊME composant que la boîte GitHub ─────────────
+// Contrat user-backends.md §4 / §11 : claudeTokenStatus {set, sha256, since, usage:{ok, err?}}, claudeTokenSet {token} -> {ok, since} | {ok:false, msg}, claudeTokenDelete.
+// Le jeton (claude setup-token) n'est JAMAIS réaffiché : champ vidé dès l'envoi, œil grisé ; la vérification (401/403 refusés, « non vérifié » si injoignable) est celle du serveur.
+const CL_OLD_MONTHS = 11; // alerte « à renouveler » (jeton valable environ 1 an)
+function clMonthsSince(d) { const n = new Date(); return Math.max(0, (n.getFullYear() - d.getFullYear()) * 12 + (n.getMonth() - d.getMonth()) - (n.getDate() < d.getDate() ? 1 : 0)); }
+const clAgo = (m) => (m < 1 ? 'il y a moins d\'un mois' : 'il y a ' + m + ' mois');
+async function clLoad() {
+  const C = ST.cl;
+  try { C.st = await call('claudeTokenStatus'); C.err = ''; } catch (e) { C.err = e.message; }
+  C.loading = false;
+  if (ST.cl === C && ST.page === 'launcher') { stSafe('page', () => stRenderPage(true)); }
+}
+async function clAct(fn) {
+  const C = ST.cl; if (C.busy) return; C.busy = true; stRenderPage();
+  try { await fn(C); } catch (e) { C.res = { err: e.message }; }
+  C.busy = false;
+  try { C.st = await call('claudeTokenStatus'); C.err = ''; } catch (e) { C.err = e.message; }
+  if (ST.cl === C) { stRenderPage(); stRenderFoot(); }
+}
+function stPageClaudeUser(p) {
+  if (!ST.cl) { ST.cl = { st: null, loading: true, busy: false, err: '', res: null }; clLoad(); }
+  const C = ST.cl, st = C.st || {};
+  if (C.loading) { p.appendChild(el('p', 'dim', 'Chargement de la boîte Claude…')); return; }
+  if (!C.st) { p.appendChild(el('div', 't-red', 'Jeton claude : lecture impossible : ' + (C.err || 'erreur'))); return; }
+  const since = st.since ? new Date(st.since) : null, valid = since && !isNaN(since.getTime());
+  const months = valid ? clMonthsSince(since) : 0, old = months >= CL_OLD_MONTHS;
+  const body = el('div', 'ghuser clbox');
+  const w = el('span', 'stfont secwrap');
+  const i = el('input', 'stin'); i.type = 'password'; i.autocomplete = 'off'; i.spellcheck = false;
+  i.placeholder = st.set ? 'saisir pour remplacer' : 'colle ton jeton (claude setup-token)';
+  const eye = el('button', 'eye'); eye.type = 'button'; eye.textContent = '👁'; eye.disabled = true; eye.title = 'révélation refusée : un jeton claude n\'est jamais réaffiché';
+  const send = stBtn('Enregistrer le jeton', () => {
+    const v = i.value.trim(); if (!v) return;
+    i.value = ''; // vidé dès l'envoi, jamais réaffiché
+    clAct(async (c) => {
+      const r = await call('claudeTokenSet', { token: v });
+      c.res = !r || r.ok === false ? { err: (r && r.msg) || 'jeton refusé : rien n\'a été enregistré' } : { ok: 'Jeton claude enregistré : ta consommation est relue avec lui.' };
+    });
+  }, 'pri');
+  send.disabled = !!C.busy;
+  i.addEventListener('keydown', (e) => { if (e.key === 'Enter') send.click(); });
+  w.append(el('span', 'ghfield'), i, send); w.firstChild.append(eye);
+  const hint = el('span', '');
+  if (st.set) {
+    hint.append('enregistré · empreinte SHA256 ' + (st.sha256 || '?') + (valid ? ' · collé le ' + ghDay(since) + ' (' + clAgo(months) + ')' : '') + ' · valable environ 1 an — jamais réaffiché : colle un nouveau jeton pour le remplacer · ');
+    hint.appendChild(stBtn('Supprimer', () => clAct(async (c) => { const r = await call('claudeTokenDelete'); c.res = r && r.ok === false ? { err: r.msg || 'suppression refusée' } : { ok: 'Jeton claude supprimé.' }; }), 'danger'));
+    if (old) hint.append(el('span', 't-orange', ' · à renouveler : créé ' + clAgo(months)));
+  } else hint.textContent = 'aucun jeton enregistré : sans lui, la consommation reste vide et claude demandera /login dans chaque projet.';
+  const rows = [['Jeton claude', w, ''], ['', hint, ''],
+    ['', el('span', 'dim', 'Dans un terminal : claude setup-token, puis colle le jeton ; il sert à lire ta consommation et il est fourni à toutes tes sessions de projet (jamais aux backends) ; stocké en clair dans ton coffre (#279).'), '']];
+  const f = stForm(rows); f.classList.add('ghform'); body.appendChild(f);
+  if (st.set && st.usage && st.usage.ok === false) body.appendChild(el('div', 'fe err', '✗ dernière lecture de la consommation : ' + (st.usage.err || 'échec')));
+  if (C.res) body.appendChild(el('div', 'fe ' + (C.res.err ? 'err' : 'ok'), (C.res.err ? '✗ ' : '✓ ') + (C.res.err || C.res.ok)));
+  if (C.err) body.appendChild(el('div', 'fe err', '✗ ' + C.err));
+  p.appendChild(stBox('Claude (consommation)', body, el('span', 'dim', 'claude setup-token · coffre')));
 }

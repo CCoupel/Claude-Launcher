@@ -201,3 +201,16 @@ func TestClientNavigationReglages285(t *testing.T) {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}
 }
+
+// #286 (LOT-4, D4) : boîte « Claude (consommation) » du jeton setup-token — settings.js RÉEL sous node, minuteries strictes ; admin sans boîte.
+func TestClientBoiteClaudeUtilisateur286(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "user_claude286.js"), filepath.Join(wd, "frontend", "settings.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}

@@ -30,6 +30,9 @@ let ko = 0;
 for (const [n, s] of Object.entries(snaps)) {
   try { const a = run(null, s), u = run({ admin: false, login: 'alice' }, s); assert.strictEqual(a, u, 'rendu différent admin / utilisateur'); assert.ok(a.length > 20); } catch (e) { ko++; console.log('KO', n, '—', e.message); }
 }
+try { // #286 : alertes claude-… (sans jeton, refusé / expiré, 11 mois) : orange, non masquables (dismiss indisponible côté utilisateur)
+  for (const k of ['claude-absent', 'claude-refuse', 'claude-11mois']) { const o = run({ admin: false }, Object.assign({}, base, { usage: [], alerts: [{ kind: k, color: 'orange', text: '⚠ jeton claude', click: false }] })); assert.ok(!/✕/.test(o) && /orange/.test(o), k + ' masquable ou non orange : ' + o); }
+} catch (e) { ko++; console.log('KO alertes claude —', e.message); }
 try { // alerte github-… : pas de ✕ ; autres alertes : ✕
   const gh = run({ admin: false }, snaps['alertes']); assert.ok(!/✕/.test(gh), 'alerte github-… masquable');
   const other = run({ admin: false }, Object.assign({}, base, { usage: [], alerts: [{ kind: 'template', color: 'orange', text: 't' }] })); assert.ok(/✕/.test(other));
