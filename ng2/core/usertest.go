@@ -149,7 +149,7 @@ func (s Space) TestBackend(e BackendEntry) []TestStep {
 			b = x
 		}
 	}
-	b.user, b.vault = true, s.VaultDir()
+	b.user, b.vault, b.uid = true, s.VaultDir(), s.UID // l'identité de l'utilisateur : les plafonds de ses appels de pool sont les siens (#285)
 	steps := []TestStep{userStep("déclaration", true, "", "")}
 	shared := TestStep{Label: "avertissement", Warn: true, Detail: SharedBackendWarning}
 	switch b.Type {

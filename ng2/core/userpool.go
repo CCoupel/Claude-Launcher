@@ -530,6 +530,9 @@ func (b BackendConf) WithGate(g *UserGate) BackendConf {
 // poolSlot : une place pour UN appel vers une machine — plafond d'exec de l'utilisateur (si connu), puis sémaphore par utilisateur, puis sémaphore global. L'attente est
 // bornée par le délai du sondage : refus nommé plutôt qu'une file qui grossit. Rend de quoi libérer.
 func (b BackendConf) poolSlot() (func(), error) {
+	if b.uid == "" { // jamais un sémaphore commun : sans identité, les plafonds d'un utilisateur gêneraient ceux des autres
+		return nil, errors.New("identité de l'utilisateur absente : appel de pool refusé")
+	}
 	var rel func()
 	if b.gate != nil && b.uid != "" {
 		r, err := b.gate.AcquireExec(b.uid)
