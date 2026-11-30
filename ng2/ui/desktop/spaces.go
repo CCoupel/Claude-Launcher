@@ -666,6 +666,13 @@ var (
 
 // admitVerify : "" si la vérification peut partir ; sinon le message 429 nommé.
 func (u *userSpace) admitVerify(now time.Time) string {
+	u.tmu.Lock()
+	defer u.tmu.Unlock()
+	return admitVerifyList(&u.verifs, now)
+}
+
+// admitVerifyList : plafond par compte (le journal l, tenu par l'appelant) puis plafond global ; ajoute l'appel si admis.
+func admitVerifyList(l *[]time.Time, now time.Time) string {
 	prune := func(l []time.Time) []time.Time {
 		keep := l[:0]
 		for _, t := range l {
@@ -675,10 +682,8 @@ func (u *userSpace) admitVerify(now time.Time) string {
 		}
 		return keep
 	}
-	u.tmu.Lock()
-	defer u.tmu.Unlock()
-	u.verifs = prune(u.verifs)
-	if n := int(verifyPerUserPerMinute.v.Load()); len(u.verifs) >= n {
+	*l = prune(*l)
+	if n := int(verifyPerUserPerMinute.v.Load()); len(*l) >= n {
 		return fmt.Sprintf("429 : limite atteinte (%d vérifications de jeton par minute) : réessaie dans un instant", n)
 	}
 	verifyGlobalMu.Lock()
@@ -687,7 +692,7 @@ func (u *userSpace) admitVerify(now time.Time) string {
 	if n := int(verifyGlobalPerMinute.v.Load()); len(verifyGlobalStamps) >= n {
 		return "429 : la plateforme vérifie déjà beaucoup de jetons : réessaie dans un instant"
 	}
-	u.verifs = append(u.verifs, now)
+	*l = append(*l, now)
 	verifyGlobalStamps = append(verifyGlobalStamps, now)
 	return ""
 }

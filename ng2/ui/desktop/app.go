@@ -48,41 +48,42 @@ type App struct {
 	mirror atomic.Pointer[Emitter]
 	webui  webUI
 
-	mu         sync.Mutex
-	nodes      []core.Node
-	git        map[string]core.GitInfo
-	tpl        map[string]core.TemplateState
-	detail     map[string]core.GitDetail
-	sessions   map[string]core.Resumable
-	ctr        core.CtrView
-	milestones map[string]core.MsState
-	usage      core.Usage
-	tplVer     string
-	sel        string // projet sélectionné
-	msg        string
-	closing    map[string]string    // projet -> étape de sa fermeture en cours
-	plans      map[string]closePlan // fermetures en attente de confirmation
-	terms      map[string]*projTerm
-	attnOnce   sync.Once
-	notifMu    sync.Mutex
-	notifPast  map[string]string         // attentes terminées (≤ 64) : un clic tardif trouve encore le projet
-	notified   map[string]string         // id d'attente notifié -> projet (#223)
-	attn       map[string]core.Attention // teamleaders en attente de réponse par projet (#223), sous a.mu
-	fromCache  map[string]bool           // projets dont l'état vient d'un cache (git en tâche de fond inutile)
-	order      []string                  // onglets, dans l'ordre d'ouverture
-	started    time.Time
-	loadedAt   time.Duration
-	mgr        *core.StateMgr
-	upd        updState
-	perf       perfLog
-	jobMu      sync.Mutex // création asynchrone (source git, newproject.go)
-	job        *createJob
-	proposedMu sync.Mutex // projets dont la proposition /init-project a été faite (ou refusée) dans ce processus
-	proposed   map[string]bool
-	bgGate     openGate // tâches de fond (bg), attendues par Stop (borné) et waitBackground ; compteur sous verrou : pas de course Add/Wait
-	treeCached bool     // arbre repris du lancement précédent (relu en tâche de fond)
-	hubCache   string   // cache d'état du hub Linux (hubs.<machine>.hub_cache)
-	hubWarns   []string // clés inconnues de hubs: dans backends.yaml (#127), ignorées
+	mu          sync.Mutex
+	nodes       []core.Node
+	git         map[string]core.GitInfo
+	tpl         map[string]core.TemplateState
+	detail      map[string]core.GitDetail
+	sessions    map[string]core.Resumable
+	ctr         core.CtrView
+	milestones  map[string]core.MsState
+	usage       core.Usage
+	tplVer      string
+	sel         string // projet sélectionné
+	msg         string
+	closing     map[string]string    // projet -> étape de sa fermeture en cours
+	plans       map[string]closePlan // fermetures en attente de confirmation
+	terms       map[string]*projTerm
+	adminClaude adminClaudeState // jeton claude des comptes admin (#286)
+	attnOnce    sync.Once
+	notifMu     sync.Mutex
+	notifPast   map[string]string         // attentes terminées (≤ 64) : un clic tardif trouve encore le projet
+	notified    map[string]string         // id d'attente notifié -> projet (#223)
+	attn        map[string]core.Attention // teamleaders en attente de réponse par projet (#223), sous a.mu
+	fromCache   map[string]bool           // projets dont l'état vient d'un cache (git en tâche de fond inutile)
+	order       []string                  // onglets, dans l'ordre d'ouverture
+	started     time.Time
+	loadedAt    time.Duration
+	mgr         *core.StateMgr
+	upd         updState
+	perf        perfLog
+	jobMu       sync.Mutex // création asynchrone (source git, newproject.go)
+	job         *createJob
+	proposedMu  sync.Mutex // projets dont la proposition /init-project a été faite (ou refusée) dans ce processus
+	proposed    map[string]bool
+	bgGate      openGate // tâches de fond (bg), attendues par Stop (borné) et waitBackground ; compteur sous verrou : pas de course Add/Wait
+	treeCached  bool     // arbre repris du lancement précédent (relu en tâche de fond)
+	hubCache    string   // cache d'état du hub Linux (hubs.<machine>.hub_cache)
+	hubWarns    []string // clés inconnues de hubs: dans backends.yaml (#127), ignorées
 
 	// instantanés lus sans a.mu par les méthodes de la fenêtre Réglages (#118) :
 	// un rafraîchissement lent (conteneurs, partage réseau) ne doit pas les retarder

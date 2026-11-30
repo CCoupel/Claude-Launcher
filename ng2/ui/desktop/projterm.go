@@ -309,6 +309,8 @@ func (t *projTerm) prepare() error {
 		In:    bufio.NewReader(&lineReader{t: t}),
 		Start: func() []byte { return script },
 		Size:  t.size,
+		// jeton collé du compte qui ouvre (#286, parité avec l'utilisateur) ; sinon les identifiants du hub, que claude lit lui-même
+		ClaudeToken: t.a.adminTokenForOpen(t.path),
 	})
 	if err != nil {
 		return err

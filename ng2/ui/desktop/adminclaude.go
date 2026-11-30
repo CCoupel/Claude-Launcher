@@ -1,0 +1,165 @@
+package desktop
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sync"
+	"time"
+
+	"claude-launcher-ng2/core"
+)
+
+// Jeton claude d'un COMPTE ADMIN (contracts/user-backends.md §4 « Admin : même mécanique que l'utilisateur », #286, PA1) : même boîte, mêmes méthodes, coffre propre à chaque
+// compte (<config>/admins/<compte>/vault/_claude/). Source : le jeton collé, sinon les identifiants du hub (.claude commun, /login), sinon rien — et la source est dite.
+
+type adminClaudeState struct {
+	mu      sync.Mutex
+	verifs  map[string][]time.Time // vérifications de jeton par compte (plafond dédié)
+	openers map[string]string      // projet → compte qui l'a ouvert
+}
+
+func adminAccount(c webCall) (string, error) {
+	if c.User == nil { // fenêtre native, accès par jeton : le poste local
+		return "local-admin", nil
+	}
+	return core.AdminAccountOf(*c.User)
+}
+
+// noteOpener : retient le compte qui ouvre le projet (open, reattach).
+func (a *App) noteOpener(c webCall, raw json.RawMessage) {
+	var arg struct {
+		Path string `json:"path"`
+	}
+	if json.Unmarshal(raw, &arg) != nil || arg.Path == "" {
+		return
+	}
+	acc, err := adminAccount(c)
+	if err != nil {
+		return
+	}
+	a.adminClaude.mu.Lock()
+	if a.adminClaude.openers == nil {
+		a.adminClaude.openers = map[string]string{}
+	}
+	a.adminClaude.openers[arg.Path] = acc
+	a.adminClaude.mu.Unlock()
+}
+
+// adminTokenForOpen : le jeton collé du compte qui ouvre ce projet ("" : aucun — les identifiants du hub servent alors).
+func (a *App) adminTokenForOpen(path string) string {
+	a.adminClaude.mu.Lock()
+	acc := a.adminClaude.openers[path]
+	a.adminClaude.mu.Unlock()
+	if acc == "" {
+		return ""
+	}
+	tok, _ := core.AdminClaudeStore(acc).ReadClaudeToken()
+	return tok
+}
+
+// adminClaudeCall : claudeTokenStatus | claudeTokenSet | claudeTokenDelete du compte appelant. Jamais la valeur dans une réponse.
+func (a *App) adminClaudeCall(c webCall, method string, raw json.RawMessage) (any, error) {
+	fail := func(msg string) (any, error) { return map[string]any{"ok": false, "msg": core.ScrubMessage(msg)}, nil }
+	acc, err := adminAccount(c)
+	if err != nil {
+		return fail("compte admin indéterminé : " + err.Error())
+	}
+	st := core.AdminClaudeStore(acc)
+	switch method {
+	case "claudeTokenStatus":
+		return a.adminClaudeStatus(st), nil
+	case "claudeTokenSet":
+		var in struct {
+			Token string `json:"token"`
+		}
+		if json.Unmarshal(raw, &in) != nil {
+			return nil, fmt.Errorf("%s : arguments invalides", method)
+		}
+		a.adminClaude.mu.Lock()
+		if a.adminClaude.verifs == nil {
+			a.adminClaude.verifs = map[string][]time.Time{}
+		}
+		l := a.adminClaude.verifs[acc]
+		msg := admitVerifyList(&l, time.Now())
+		a.adminClaude.verifs[acc] = l
+		a.adminClaude.mu.Unlock()
+		if msg != "" {
+			return map[string]any{"ok": false, "code": "rate", "status": 429, "msg": msg}, nil
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		since, serr := st.ClaudeTokenSet(ctx, in.Token, core.SecretWrite{Source: "navigateur", User: c.userLabel()})
+		in.Token = ""
+		if serr != nil {
+			return fail(serr.Error())
+		}
+		a.propagateAdminClaude(acc, st)
+		out := map[string]any{"ok": true, "since": since.Format(time.RFC3339), "usageReadable": true}
+		if info, _ := st.ClaudeTokenStatus(); info.UsageUnreadable {
+			out["usageReadable"], out["warning"] = false, claudeUnreadableMsg
+		}
+		return out, nil
+	case "claudeTokenDelete":
+		if derr := st.ClaudeTokenDelete(core.SecretWrite{Source: "navigateur", User: c.userLabel()}); derr != nil {
+			return fail(derr.Error())
+		}
+		a.propagateAdminClaude(acc, st)
+		return map[string]any{"ok": true}, nil
+	}
+	return nil, fmt.Errorf("%s : méthode inconnue", method)
+}
+
+// adminClaudeStatus : {set, sha256, since, source: token|hub|none, hub, usage} — la source est dite ; jamais la valeur.
+func (a *App) adminClaudeStatus(st core.ClaudeStore) map[string]any {
+	info, err := st.ClaudeTokenStatus()
+	out := map[string]any{"set": info.Set, "hub": core.HubClaudeLogin(), "source": "none"}
+	switch {
+	case info.Set:
+		out["source"], out["sha256"] = "token", info.SHA256
+		if !info.Since.IsZero() {
+			out["since"] = info.Since.UTC().Format(time.RFC3339)
+		}
+	case core.HubClaudeLogin():
+		out["source"] = "hub"
+	}
+	if err != nil {
+		out["error"] = core.ScrubMessage(err.Error())
+	}
+	if info.UsageUnreadable {
+		out["usage"] = map[string]any{"ok": false, "unreadable": true, "err": claudeUnreadableMsg}
+	}
+	return out
+}
+
+// propagateAdminClaude : pose ou retire CLAUDE_CODE_OAUTH_TOKEN dans la session de chaque projet conteneur OUVERT par ce compte (les nouveaux panes en héritent).
+func (a *App) propagateAdminClaude(acc string, st core.ClaudeStore) {
+	tok, _ := st.ReadClaudeToken()
+	type target struct {
+		e   core.Engine
+		ctr string
+	}
+	var ts []target
+	a.mu.Lock()
+	a.adminClaude.mu.Lock()
+	for path, t := range a.terms {
+		if a.adminClaude.openers[path] == acc {
+			t.mu.Lock()
+			e, ctr := t.e, t.ctr
+			t.mu.Unlock()
+			if ctr != "" {
+				ts = append(ts, target{e, ctr})
+			}
+		}
+	}
+	a.adminClaude.mu.Unlock()
+	a.mu.Unlock()
+	if len(ts) == 0 {
+		return
+	}
+	go func() {
+		for _, t := range ts {
+			_ = t.e.SetSessionClaudeToken(t.ctr, tok)
+		}
+	}()
+}

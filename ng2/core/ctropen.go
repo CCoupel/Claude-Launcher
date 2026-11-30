@@ -116,6 +116,11 @@ func OpenCtr(proj string, t CtrOpenIO) (CtrOpen, error) {
 		if err := e.NewCtrSessionTo(name, proj, w, h, out); err != nil {
 			return CtrOpen{}, err
 		}
+		if t.ClaudeToken != "" { // jeton collé du compte (#286) : posé par stdin dans la session AVANT que claude démarre — le pane est relancé pour en hériter
+			if e.userSetSessionEnv(name, io.Discard, []string{"CLAUDE_CODE_OAUTH_TOKEN=" + t.ClaudeToken}) == nil {
+				_ = e.Exec(name, false, nil, io.Discard, TmuxIn("respawn-pane", "-k", "-t", "="+CtrSession+":")...)
+			}
+		}
 		if len(start) > 0 {
 			_ = e.Exec(name, false, nil, out, TmuxIn("send-keys", "-t", "="+CtrSession+":", string(start), "Enter")...)
 		}
