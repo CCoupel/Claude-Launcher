@@ -404,22 +404,22 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
       dans l'interface.
   - **Source affichée** : dans la boîte « Claude » (« jeton collé · empreinte · date » ou « identifiants du hub
     (/login) »), et dans l'infobulle de `#usage`.
-  - **Livré en v7.1.0 (décision de l'utilisateur, transmise par dev-backend ; `6877bc6`, `4677356`, `8756ff6`)** :
+  - **Livré en v7.1.0 (décision de l'utilisateur au GATE LOT-4 : « issue v7.2.0, boîte admin visible » ; `6877bc6`, `4677356`, `8756ff6`)** :
     l'instantané de l'interface de l'admin est **commun à tous ses clients**.
     - La consommation **affichée** chez l'admin est donc celle des **identifiants du hub**, même quand un jeton est
       collé.
     - Le jeton collé sert dès la v7.1.0 à l'**injection dans les sessions en conteneur** ouvertes par ce compte.
-  - **Reporté en v7.2.0** (issue « instantané par client ») : la lecture de la consommation avec le jeton collé
+  - **Reporté en v7.2.0, issue #290** (« instantané par client ») : la lecture de la consommation avec le jeton collé
     (consommation par compte connecté, recul `429` par jeton), les bandeaux `claude-*` de l'admin et l'injection dans
     les sessions **sur l'hôte** (sans conteneur).
   - **Injection** : `CLAUDE_CODE_OAUTH_TOKEN` (jeton collé seulement) dans l'environnement de la session tmux des
-    sessions de projet **en conteneur** ouvertes par ce compte (v7.1.0). Sessions sur l'hôte : v7.2.0.
+    sessions de projet **en conteneur** ouvertes par ce compte (v7.1.0). Sessions sur l'hôte : v7.2.0 (#290).
     - Elle passe par l'entrée standard d'une commande tmux, **jamais dans `argv` ni dans le `settings.json`** du
       `.claude` commun (à la différence du `GH_TOKEN` de l'admin aujourd'hui, écrit dans ce `settings.json` par `core/settingsenv.go:37` : écart connu, hors #286).
     - Avec les identifiants du hub, rien n'est injecté : claude les lit lui-même dans le `.claude` commun.
     - Une session déjà ouverte garde le jeton de celui qui l'a ouverte ; un autre admin qui s'y attache l'utilise
       (espace partagé). C'est documenté.
-  - **Bandeaux** `claude-*` : chez l'admin en v7.2.0. En v7.1.0, la boîte « Claude » affiche `usageNote` (source
+  - **Bandeaux** `claude-*` : chez l'admin en v7.2.0 (#290). En v7.1.0, la boîte « Claude » affiche `usageNote` (source
     réelle de la consommation affichée).
   - **Hook et hint** : inchangés chez l'admin. Le hook est déjà posé par `SyncBrowserHook(ClaudeDir())`, et `/files/_admin/…`
     est commun aux admins.
