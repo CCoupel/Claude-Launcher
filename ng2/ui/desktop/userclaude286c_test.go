@@ -1,5 +1,3 @@
-//go:build lot4
-
 package desktop
 
 // LOT-4 (#286) et #284, D5 — jeton claude de l'utilisateur (user-backends.md §4, §8 « Connexion de claude dans la session », §11) et variables du

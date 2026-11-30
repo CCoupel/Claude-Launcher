@@ -121,6 +121,12 @@ func githubAlertKind(note string) string {
 	switch {
 	case strings.Contains(note, "`gh` absent"):
 		return "github-gh"
+	case strings.Contains(note, "claude sans jeton"):
+		return "claude-absent"
+	case strings.Contains(note, "jeton claude refusé"):
+		return "claude-refuse"
+	case strings.Contains(note, "jeton claude créé il y a 11 mois"):
+		return "claude-vieux"
 	case strings.Contains(note, "tmux"):
 		return "github-tmux"
 	case strings.Contains(note, "jeton de la connexion absent"):

@@ -174,6 +174,8 @@ func (u *userSpace) closeTerms() {
 func (t *projTerm) prepareUser() error {
 	uo := t.user
 	gh, ghNotes := uo.u.githubForOpen()
+	ct, ctNotes := uo.u.claudeForOpen()
+	ghNotes = append(ghNotes, ctNotes...)
 	ucfg := uo.u.config() // la configuration de SON espace, jamais celle de l'admin (§7 bis)
 	op, err := uo.e.OpenUserProject(uo.key, uo.cat, uo.nm, core.CtrOpenIO{
 		Out:         t,
@@ -184,7 +186,9 @@ func (t *projTerm) prepareUser() error {
 		Size:        t.size,
 		Owner:       func(o core.OwnerInfo) string { return core.OwnerChoiceIO(o, t, bufio.NewReader(&lineReader{t: t})) },
 		GithubToken: gh,
+		ClaudeToken: ct,
 	})
+	ct = ""
 	gh = ""                                                          // la variable locale est effacée ; la valeur ne vit plus que dans le contexte de l'ouverture (jamais journalisée)
 	if _, skipped := ucfg.UserSessionEnvReport(); len(skipped) > 0 { // jamais écartées en silence
 		ghNotes = append(ghNotes, "variables d'environnement ignorées (nom réservé ou valeur invalide) : "+strings.Join(skipped, ", "))

@@ -203,6 +203,9 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	}
 	image := env.Image
 	t.SessionEnv = MergeSessionEnv(t.SessionEnv, env.Env) // variables du projet (#285) : le projet l'emporte sur EXTRA_ENVS ; déjà validées (CheckUserEnvAllowed)
+	if t.ClaudeToken != "" {                              // le jeton du coffre de l'utilisateur ; aucune autre source ne peut poser ce nom (réservé, UserEnvNameReserved)
+		t.SessionEnv = append(append([]string(nil), t.SessionEnv...), "CLAUDE_CODE_OAUTH_TOKEN="+t.ClaudeToken)
+	}
 	existing := e.HasSession(obj)
 	var common EnvSpec
 	if sp, serr := UserSpace(e.B.uid); serr == nil {

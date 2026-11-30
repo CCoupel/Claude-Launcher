@@ -45,7 +45,7 @@ const maxUserEnvBytes = 64 << 10
 
 // userEnvReservedRE : noms refusés dans EXTRA_ENVS (§7 bis). La liste « sensible » de l'admin (proxy, exécution de code…) ne vise pas l'utilisateur : ses variables
 // n'atteignent que SON conteneur ; seuls les noms que le launcher pose lui-même sont réservés.
-var userEnvReservedRE = regexp.MustCompile(`^(GH_.*|GITHUB_.*|GIT_CONFIG.*|CLAUDE_CONFIG_DIR|HOME|PATH|XDG_.*|LANG|CL_.*|TMUX.*)$`)
+var userEnvReservedRE = regexp.MustCompile(`^(GH_.*|GITHUB_.*|GIT_CONFIG.*|CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN|HOME|PATH|XDG_.*|LANG|CL_.*|TMUX.*)$`)
 
 // userClaudeOptionsRE : CLAUDE_OPTIONS est tapé dans le shell du projet de l'utilisateur : arguments simples seulement (jamais de chaînage, redirection ou
 // substitution) ; « $NOM » / « ${NOM} » admis (variables permises, développées par SON shell).

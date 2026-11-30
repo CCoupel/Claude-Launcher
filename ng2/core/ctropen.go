@@ -40,6 +40,9 @@ type CtrOpenIO struct {
 	Owner func(OwnerInfo) string // question du propriétaire (défaut : OwnerChoiceIO)
 	// GithubToken : jeton GitHub de l'utilisateur (projets d'utilisateur, #281) ; "" = aucun. Jamais journalisé : passé par le stdin d'un exec fixe.
 	GithubToken string
+	// ClaudeToken : jeton claude de l'utilisateur (vault/_claude, #286), le MÊME pour toutes ses sessions : posé dans la session comme CLAUDE_CODE_OAUTH_TOKEN par le stdin
+	// (jamais argv, manifeste ni disque) ; "" = aucun, la session demandera /login.
+	ClaudeToken string
 	// SessionEnv : variables NOM=valeur du launcher de l'utilisateur (Config.UserSessionEnv) posées dans la session tmux, par le stdin (jamais en argv)
 	SessionEnv []string
 	// Resume : configuration de l'utilisateur (RESUME_MODE, RESUME_MAX_AGE_H, CLAUDE_OPTIONS) — la dernière conversation est alors lue dans le conteneur et reprise selon
