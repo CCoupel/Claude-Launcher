@@ -529,6 +529,9 @@ func renderConfValue(s confSetting, v any, multiline bool, eol string, current [
 		if err := checkConfString(str); err != nil {
 			return fail("%v", err)
 		}
+		if s.Key == "CLAUDE_OPTIONS" && SecretLooking(str) { // tapé dans le shell du projet (argv, scrollback, historique) : jamais un secret (audit argv, n2)
+			return fail("cette valeur ressemble à un secret : les options de claude sont tapées dans le shell du projet — utilise une variable d'environnement (EXTRA_ENVS) ou le coffre")
+		}
 		return `"` + str + `"`, nil
 	case "secret":
 		str, ok := v.(string)

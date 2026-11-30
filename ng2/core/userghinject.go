@@ -5,8 +5,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Injection du jeton GitHub dans la session d'un projet d'utilisateur (contracts/user-backends.md §8, #281). Le jeton est passé UNIQUEMENT par le stdin
@@ -28,6 +30,8 @@ const (
 	tmuxEnvFileScript = `umask 077
 d=/dev/shm; if [ ! -d "$d" ] || [ ! -w "$d" ]; then d="${XDG_RUNTIME_DIR:-/nonexistent}"; fi
 if [ ! -d "$d" ] || [ ! -w "$d" ]; then echo "aucun tmpfs inscriptible pour transmettre les variables" >&2; exit 9; fi
+case "$(stat -f -c %T "$d" 2>/dev/null)" in tmpfs|ramfs) ;; *) echo "le dossier des variables n'est pas un tmpfs : rien n'est posé" >&2; exit 9 ;; esac
+find "$d" -maxdepth 1 -name '.cl-env.*' -mmin +2 -exec rm -f -- {} \; 2>/dev/null
 f=$(mktemp "$d/.cl-env.XXXXXX") || exit 9
 trap 'rm -f "$f"' EXIT HUP INT TERM
 cat > "$f" || exit 9
@@ -221,6 +225,18 @@ func SourceEnvLocal(tmux func(args ...string) *exec.Cmd, cmds string) error {
 	if dir == "" {
 		return errors.New("aucun tmpfs pour transmettre les variables au tmux du hub")
 	}
+	if out, err := exec.Command("stat", "-f", "-c", "%T", dir).Output(); err != nil || (strings.TrimSpace(string(out)) != "tmpfs" && strings.TrimSpace(string(out)) != "ramfs") {
+		return errors.New("le dossier des variables du tmux du hub n'est pas un tmpfs : rien n'est posé")
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) > 0 { // fichiers résiduels d'un arrêt brutal (SIGKILL) : balayés après 2 min
+		for _, de := range ents {
+			if strings.HasPrefix(de.Name(), ".cl-env.") {
+				if fi, ierr := de.Info(); ierr == nil && time.Since(fi.ModTime()) > 2*time.Minute {
+					_ = os.Remove(filepath.Join(dir, de.Name()))
+				}
+			}
+		}
+	}
 	f, err := os.CreateTemp(dir, ".cl-env.*") // 0600
 	if err != nil {
 		return errors.New("tmpfs inscriptible absent pour transmettre les variables au tmux du hub")
@@ -234,19 +250,38 @@ func SourceEnvLocal(tmux func(args ...string) *exec.Cmd, cmds string) error {
 	return tmux("source-file", f.Name()).Run()
 }
 
-// tmuxArgvLeakScript : $@ = tmux … ; sort « LEAK » si l'argv du SERVEUR tmux de la session porte la valeur d'une variable sensible (« -e NOM=valeur » d'une session créée avant le
-// correctif de sécurité : lisible par tout processus du conteneur). Lecture seule, aucune valeur n'est affichée.
+// tmuxArgvLeakScript : $@ = tmux … ; sort « LEAK NOM » pour chaque « -e NOM=valeur » de l'argv du SERVEUR tmux de la session dont le NOM n'est pas un réglage non secret connu (session créée avant
+// le correctif de sécurité : lisible par tout processus du conteneur — jetons, EXTRA_ENVS, env: du projet…). Lecture seule, jamais une valeur.
 const tmuxArgvLeakScript = `pid=$("$@" display-message -p '#{pid}' 2>/dev/null) || exit 0
 [ -n "$pid" ] && [ -r "/proc/$pid/cmdline" ] || exit 0
-if tr '\0' '\n' < "/proc/$pid/cmdline" | grep -Eq '^(GH_TOKEN|GITHUB_PERSONAL_ACCESS_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|CL_BROWSER_HINT)='; then echo LEAK; fi
+prev=""
+tr '\0' '\n' < "/proc/$pid/cmdline" | while IFS= read -r l; do
+  if [ "$prev" = "-e" ]; then
+    case "$l" in *=*) n=${l%%=*}; case "$n" in LANG|HOME|CLAUDE_CONFIG_DIR|XDG_CONFIG_HOME|CLAUDE_CODE_DISABLE_MOUSE|CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS) ;; *) echo "LEAK $n" ;; esac ;; esac
+  fi
+  prev=$l
+done
 exit 0`
 
-// legacyArgvNotice : la note à afficher à l'ouverture d'une session EXISTANTE créée avant le correctif (jetons visibles dans l'argv du serveur tmux), sinon "". Ni arrêt ni recréation :
-// la session en cours n'est pas détruite ; fermer puis rouvrir le projet la recrée sans secret en argv.
+var leakNameRE = regexp.MustCompile(`^LEAK ([A-Za-z_][A-Za-z0-9_]{0,127})$`)
+
+// legacyArgvNotice : la note à afficher à l'ouverture d'une session EXISTANTE créée avant le correctif (variables, dont des jetons, visibles dans l'argv du serveur tmux), sinon "". Elle ne
+// dit que les NOMS des variables. Ni arrêt ni recréation : la session en cours n'est pas détruite ; fermer puis rouvrir le projet la recrée sans secret en argv.
 func (e Engine) legacyArgvNotice(obj string) string {
-	out, err := e.execOut(obj, userReadTimeout, 64, nil, append([]string{"sh", "-c", tmuxArgvLeakScript, "sh"}, TmuxIn()...)...)
-	if err != nil || !strings.Contains(string(out), "LEAK") {
+	out, err := e.execOut(obj, userReadTimeout, 4<<10, nil, append([]string{"sh", "-c", tmuxArgvLeakScript, "sh"}, TmuxIn()...)...)
+	if err != nil {
 		return ""
 	}
-	return "session créée avant le correctif de sécurité : ses jetons restent visibles dans l'argv de son serveur tmux jusqu'à sa fermeture — ferme puis rouvre le projet"
+	var names []string
+	seen := map[string]bool{}
+	for _, l := range strings.Split(string(out), "\n") {
+		if m := leakNameRE.FindStringSubmatch(strings.TrimSpace(l)); m != nil && !seen[m[1]] && len(names) < 12 {
+			seen[m[1]] = true
+			names = append(names, m[1])
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return "session créée avant le correctif de sécurité : les valeurs de " + strings.Join(names, ", ") + " restent visibles dans l'argv de son serveur tmux jusqu'à sa fermeture — ferme puis rouvre le projet"
 }

@@ -91,6 +91,7 @@ func MergeSessionEnv(base []string, project map[string]string) []string {
 	return out
 }
 
+// ATTENTION : ce texte est TAPÉ dans le shell du projet (argv, scrollback, historique) — d'où la validation (CheckProjectEnvVars : pas de secret, pas de « $ », une ligne).
 // ProjectEnvExports : « export NOM='valeur'; » pour le shell de démarrage d'un projet de l'ADMIN (valeurs entre apostrophes : jamais interprétées). Vide sans variable.
 func ProjectEnvExports(env map[string]string) string {
 	if len(env) == 0 {

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 const secret284 = "CANARYSECRET284-abc'def\"ghi$jkl\\mno #{x} ~/p"
@@ -196,7 +197,7 @@ func TestSessionAncienneArgvNoteNommee284(t *testing.T) {
 	script := `#!/bin/sh
 [ "$1" = "-H" ] && shift 2
 case "$1" in
-  exec) case "$*" in *cmdline*) [ -f "` + dir + `/leak" ] && echo LEAK ;; esac ;;
+  exec) case "$*" in *cmdline*) [ -f "` + dir + `/leak" ] && { echo "LEAK GH_TOKEN"; echo "LEAK MON_SECRET"; echo "LEAK GH_TOKEN"; } ;; esac ;;
 esac
 exit 0
 `
@@ -207,7 +208,100 @@ exit 0
 		t.Errorf("session saine : %q", n)
 	}
 	_ = os.WriteFile(filepath.Join(dir, "leak"), nil, 0o644)
-	if n := e.legacyArgvNotice("obj"); !strings.Contains(n, "session créée avant le correctif de sécurité") || !strings.Contains(n, "ferme puis rouvre") {
-		t.Errorf("session ancienne : %q", n)
+	if n := e.legacyArgvNotice("obj"); !strings.Contains(n, "session créée avant le correctif de sécurité") || !strings.Contains(n, "GH_TOKEN, MON_SECRET") || strings.Count(n, "GH_TOKEN") != 1 || !strings.Contains(n, "ferme puis rouvre") {
+		t.Errorf("session ancienne : %q (les NOMS des variables, une fois chacun)", n)
 	}
+}
+
+// Le script de détection : sur un vrai fichier cmdline, il nomme toute variable « -e NOM=valeur » hors liste blanche, jamais une valeur.
+func TestScriptDetectionArgvNomsSeulement284(t *testing.T) {
+	unixOnly(t)
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux absent")
+	}
+	sock := "cld284-" + filepath.Base(t.TempDir())
+	tm := func(args ...string) *exec.Cmd {
+		return exec.Command("tmux", append([]string{"-L", sock, "-f", "/dev/null"}, args...)...)
+	}
+	// un serveur tmux dont l'argv porte des -e (comme avant le correctif)
+	if out, err := tm("new-session", "-d", "-s", CtrSession, "-e", "LANG=C", "-e", "GH_TOKEN=ghp_VAL284", "-e", "MON_SECRET=VALEXTRA284", "-e", "CLAUDE_CODE_DISABLE_MOUSE=1", "sleep", "300").CombinedOutput(); err != nil {
+		t.Skipf("tmux sans -e ou inutilisable : %v %s", err, out)
+	}
+	defer tm("kill-server").Run()
+	c := exec.Command("sh", "-c", tmuxArgvLeakScript, "sh", "tmux", "-L", sock, "-f", "/dev/null")
+	out, err := c.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(out)
+	if !strings.Contains(got, "LEAK GH_TOKEN") || !strings.Contains(got, "LEAK MON_SECRET") || strings.Contains(got, "LANG") || strings.Contains(got, "DISABLE_MOUSE") || strings.Contains(got, "VAL") {
+		t.Errorf("détection : %q", got)
+	}
+}
+
+// n1 : un fichier résiduel (sh tué en SIGKILL) de plus de 2 min est balayé au démarrage du script, un récent est gardé ; un dossier qui n'est pas un tmpfs : rien n'est posé.
+func TestScriptTmpfsBalayageEtVerification284(t *testing.T) {
+	unixOnly(t)
+	if st, err := os.Stat("/dev/shm"); err != nil || !st.IsDir() {
+		t.Skip("pas de /dev/shm")
+	}
+	if out, err := exec.Command("stat", "-f", "-c", "%T", "/dev/shm").Output(); err != nil || !strings.Contains(string(out), "tmpfs") {
+		t.Skip("/dev/shm n'est pas un tmpfs ici")
+	}
+	old, err := os.CreateTemp("/dev/shm", ".cl-env.old*")
+	if err != nil {
+		t.Skip("/dev/shm non inscriptible")
+	}
+	old.Close()
+	defer os.Remove(old.Name())
+	fresh, _ := os.CreateTemp("/dev/shm", ".cl-env.fresh*")
+	fresh.Close()
+	defer os.Remove(fresh.Name())
+	past := time.Now().Add(-10 * time.Minute)
+	_ = os.Chtimes(old.Name(), past, past)
+	c := exec.Command("sh", "-c", tmuxEnvFileScript, "sh", "true")
+	c.Stdin = strings.NewReader("x\n")
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("script : %v %s", err, out)
+	}
+	if _, err := os.Stat(old.Name()); err == nil {
+		t.Error("fichier résiduel ancien non balayé")
+	}
+	if _, err := os.Stat(fresh.Name()); err != nil {
+		t.Error("fichier récent supprimé")
+	}
+	// stat factice : le dossier n'est pas un tmpfs → rien n'est exécuté ni écrit
+	bin := t.TempDir()
+	_ = os.WriteFile(filepath.Join(bin, "stat"), []byte("#!/bin/sh\necho ext4\n"), 0o755)
+	marker := filepath.Join(t.TempDir(), "ran")
+	c = exec.Command("sh", "-c", tmuxEnvFileScript, "sh", "touch", marker)
+	c.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	c.Stdin = strings.NewReader("x\n")
+	if err := c.Run(); err == nil {
+		t.Error("script réussi sur un dossier qui n'est pas un tmpfs")
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("commande exécutée malgré l'absence de tmpfs")
+	}
+}
+
+// n2 : les options de claude, tapées dans le shell du projet, ne contiennent jamais un secret connu.
+func TestClaudeOptionsSansSecret284(t *testing.T) {
+	for _, v := range []string{"--model x --token ghp_ABCDEFGHIJKL123", "--k sk-ant-oat01-ABCDEFGHIJKLMN"} {
+		if _, err := renderConfValue(claudeOptionsSetting284(t), v, false, "\n", nil); err == nil {
+			t.Errorf("CLAUDE_OPTIONS %q accepté", v)
+		}
+	}
+	if _, err := renderConfValue(claudeOptionsSetting284(t), "--model opus", false, "\n", nil); err != nil {
+		t.Errorf("option normale refusée : %v", err)
+	}
+}
+
+func claudeOptionsSetting284(t *testing.T) confSetting {
+	t.Helper()
+	s, ok := confSettingOf("CLAUDE_OPTIONS")
+	if !ok {
+		t.Fatal("CLAUDE_OPTIONS absent du modèle")
+	}
+	return s
 }
