@@ -8,7 +8,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 ## [Unreleased]
 
-### Added
+### ⚠️ Notes de mise à jour — opération obligatoire (incident argv)
+
+Après la mise à jour, **fermez puis rouvrez chaque projet en marche** (ou `tmux kill-server` dans son conteneur, ou recréez
+le conteneur). Les sessions créées avant le correctif gardent leurs valeurs dans l'argv du serveur tmux, lisible par tout
+processus du même hôte ou de la même collecte. Un bandeau prévient à la réouverture d'une session ancienne.
+
+Puis **faites tourner** (révoquez et recréez) :
+- le PAT GitHub (`GH_TOKEN`, `GITHUB_PERSONAL_ACCESS_TOKEN`) ;
+- le jeton `claude setup-token` ;
+- les secrets passés en variables d'environnement (`EXTRA_ENVS`, `env:` du projet) ;
+- le jeton d'appariement du navigateur (`CL_BROWSER_HINT`).
+
+Les versions de PROD (v7.0.0) n'ont jamais reçu ces mécanismes. Le correctif exige un **tmpfs** (`/dev/shm` ou
+`$XDG_RUNTIME_DIR`) ; sans lui, la note « variables non posées » s'affiche et rien n'est écrit sur disque.
+
+### Security
+- **Incident argv (ab6b785, 5a481d9)** : depuis LOT-3.3, les jetons GitHub et claude, `EXTRA_ENVS`, `env:` du projet et le jeton
+  d'appariement du navigateur étaient visibles en clair dans l'argv du serveur tmux (`/proc/<pid>/cmdline`, lisible par tous).
+  Correction : la session est créée sans variable ; les variables sont posées par `tmux source-file` depuis un fichier `0600` sur
+  tmpfs, supprimé aussitôt. Plus aucune valeur secrète en argv, ni tapée par `send-keys`. Les valeurs non secrètes (`ProjectEnvExports`,
+  `ClaudeOptions`) restent tapées, validées. Le `GITHUB_TOKEN` de l'admin est encore écrit dans le `settings.json` commun (#288).
 - Espace par utilisateur (#255) : chaque utilisateur GitHub a son propre espace (backends, coffre, réglages, trace des projets
   vus) sous `users/<uid>/` ; un utilisateur sans backend voit « Ajoute ton premier backend ». Identité GitHub numérique
   (résolue depuis le login, cache 24 h ; un login dont l'identifiant change est refusé jusqu'à action de l'admin)

@@ -940,6 +940,18 @@ Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres
   ancien lien `/files/<catégorie>/<projet>/…` est redirigé jusqu'à la v7.2.0 ; `/files/<projet>/…` ne fonctionne plus. L'URL
   de vos projets est donnée à chaque session par la consigne du navigateur. Un autre espace renvoie `403`.
 
+### Après la mise à jour : opération obligatoire (incident argv, v7.1.0)
+
+Les sessions tmux créées avant le correctif gardent, dans l'argv de leur serveur tmux, les jetons et variables d'environnement
+qui y ont été passés. Pour chaque projet en marche :
+
+1. **fermez puis rouvrez le projet** (ou `tmux kill-server` dans son conteneur, ou recréez le conteneur) ;
+2. faites tourner le PAT GitHub, le jeton `claude setup-token`, les secrets de `EXTRA_ENVS` et de `env:`, et le jeton d'appariement
+   du navigateur.
+
+Un bandeau signale une session ancienne à la réouverture. Le correctif a besoin d'un **tmpfs** (`/dev/shm` ou `$XDG_RUNTIME_DIR`) ;
+sans lui, les variables ne sont pas posées et la note le dit.
+
 ### Plusieurs launchers sur un même projet
 
 Un projet en conteneur (surtout distant) peut être atteint par plusieurs

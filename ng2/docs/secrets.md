@@ -72,6 +72,11 @@ Il est fourni par stdin à **toutes** les sessions de projet de l'utilisateur (`
 dépôt cloné malveillant peut donc le lire : ne le collez qu'en le sachant. Jamais réaffiché, jamais dans `argv`, l'URL, un journal
 ou `audit.jsonl`.
 
+**Valeurs et argv (incident, v7.1.0).** Aucune valeur secrète ne doit figurer dans un argv. Les variables de session passent par
+un fichier `0600` sur tmpfs, lu par `tmux source-file` puis supprimé. Restent visibles dans l'environnement de la session et dans
+`/proc/<pid>/environ` des processus du même uid : c'est inhérent à la session, à assumer. Les sessions créées avant le correctif
+doivent être recréées et les secrets tournés (voir `configuration.md`, « opération obligatoire »).
+
 **Parité admin (#286).** Le compte admin range son jeton `setup-token` en clair dans son coffre de compte
 (`admins/<compte>/vault/_claude/`, `0600`, #279). Il est injecté dans ses sessions **en conteneur** seulement, et jamais dans
 `settings.json` (le `GH_TOKEN` de l'admin y est encore écrit : écart connu, hors #286). Les sessions sur l'hôte ne le reçoivent pas

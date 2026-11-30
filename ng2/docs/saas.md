@@ -377,5 +377,9 @@ Contrat : `contracts/web-server.md` (v7.1.0 LOT-4, `/files`), `contracts/user-ba
   6/min par compte et 30/min au total. `USAGE_REFRESH_SEC` ≥ 60 s.
 - **Limites v7.1.0** : la consommation affichée de l'admin reste celle du hub (instantané commun) ; pas d'injection sur l'hôte ;
   les comptes admin ne sont pas isolés en pratique (même uid, sessions partagées).
+- **Incident argv (correctif obligatoire)** : jetons et variables sortaient dans l'argv du serveur tmux. Corrigé (`ab6b785`, `5a481d9`)
+  par `source-file` depuis un fichier 0600 sur tmpfs. Opération à faire après mise à jour : recréer ou réouvrir les projets, puis
+  faire tourner les secrets (PAT, `setup-token`, `EXTRA_ENVS`, `env:`, jeton d'appariement). PROD n'a jamais reçu ces versions.
+  Reste ouvert : `GITHUB_TOKEN` de l'admin dans `settings.json` (#288) ; les tests vérifient maintenant un vrai tmux (`TestTmuxVraiSecretJamaisEnArgv284`).
 - **Reporté** : #290 (consommation par jeton, bandeaux `claude-*` de l'admin, injection sur l'hôte, v7.2.0), #287 (jeton par projet),
   #288 (jeton GitHub admin), #289 (options de pod admin).
