@@ -21,7 +21,12 @@
   (PJ1 annulée : jeton par projet reporté à une issue dédiée).
 - **[NEW]** §11 : `claudeTokenStatus`, `claudeTokenSet`, `claudeTokenDelete`. `auth.md` §4 :
   hors R1 pour l'utilisateur ; segment d'identité de `/files`.
-- Admin : consommation et connexion inchangées (Q6).
+- **[CHANGED]** Parité admin (retour du GATE LOT-4, remplace Q6) : même boîte « Claude » et même jeton pour l'admin.
+  - Coffre **par compte** (`admins/<compte>/vault/_claude/`, PA1).
+  - Source : jeton collé, sinon identifiants du hub.
+  - Consommation par compte connecté ; injection par stdin dans ses sessions, jamais dans `settings.json`.
+  - `USAGE_REFRESH_SEC` : borne basse de 60 s pour tous (au lieu de 300 s pour l'utilisateur).
+  - `auth.md` §4 : `claudeToken*` hors R1 pour tout compte.
 
 ## [20261130] — v7.1.0 LOT-3.3 (#285) : plafonds des pools d'utilisateur, concurrence bornée, env: cloné
 

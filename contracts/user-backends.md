@@ -368,8 +368,8 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   - Stockage : `vault/_claude/token` (`0600`, pas de lien, **en clair : #279**, risque écrit dans l'aide, `saas.md` et
     `secrets.md`) ; `vault/_claude/meta.json` (date, empreinte), lu avec `Lstat`.
 - **Lecture** :
-  - le launcher appelle le point de consommation avec ce jeton, toutes les `USAGE_REFRESH_SEC` de l'utilisateur
-    (≥ 300 s) ;
+  - le launcher appelle le point de consommation avec ce jeton, toutes les `USAGE_REFRESH_SEC` du compte (**≥ 60 s,
+    aligné sur l'admin**) ;
   - jeton en mémoire le temps de l'appel ; **cache en mémoire** par utilisateur (aucun fichier : §12.10 inchangé) ;
   - même recul que l'admin sur `429`.
 - **Affichage** : composant `#usage` / `#login` de l'admin, mêmes champs (`usage`, `usageMsg`, `stale`, `login`,
@@ -382,9 +382,42 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   navigateur.
 - **Fourni aux projets (N1)** : voir §8 « Connexion de claude dans la session » ; **jamais au backend** (ni manifeste, ni
   `docker create -e`, ni fichier du volume).
-- **Admin (Q6, recommandation appliquée par défaut)** : inchangé.
-  - Il garde les identifiants du hub (`CLAUDE_CONFIG_DIR` commun) et « lancer claude puis /login », sans boîte de jeton.
-  - Parité : son `.claude` commun joue pour tous ses projets le rôle du jeton de l'utilisateur.
+- **Admin : même mécanique que l'utilisateur** **[CHANGED — retour du GATE LOT-4 : « l'admin est un utilisateur comme
+  un autre, avec plus de droits » ; remplace le défaut Q6 « admin inchangé »]**.
+  - **Même boîte** « Claude » dans Mes paramètres › Launcher › Consommation, et même jeton `setup-token` : vérifié,
+    jamais réaffiché, empreinte et date, suppression, plafond des dépôts, alerte à 11 mois.
+  - **Jeton par compte admin (PA1, recommandation retenue en attendant la réponse)**, dans le coffre du compte :
+    - `<config>/admins/<compte>/vault/_claude/`, où `<compte>` = `github-<id>` pour un login de `auth.admins`, ou
+      `local-admin` pour `admin@local` ;
+    - même forme de fichiers que `users/<uid>/vault/_claude/`, mêmes règles (`0600`, `Lstat`, en clair : #279) ;
+    - les autres réglages de l'espace `_admin` restent communs (racine).
+  - **Ce que l'admin a en plus** : les identifiants du hub (`.credentials.json` du `.claude` commun, obtenus par
+    `/login`).
+  - **Règle de source** (consommation **et** injection) :
+    1. **jeton collé du compte**, s'il existe ;
+    2. sinon les **identifiants du hub**, comme aujourd'hui ;
+    3. sinon rien.
+    - Pourquoi le jeton d'abord : c'est la règle de l'utilisateur, donc un admin qui colle un jeton obtient exactement le
+      comportement d'un utilisateur. Les identifiants du hub restent le repli, ce qui ne casse aucune installation
+      existante.
+    - L'ordre inverse rendrait le jeton collé inopérant dès qu'un admin a fait `/login` une fois : c'est incompréhensible
+      dans l'interface.
+  - **Source affichée** : dans la boîte « Claude » (« jeton collé · empreinte · date » ou « identifiants du hub
+    (/login) »), et dans l'infobulle de `#usage`.
+  - **Consommation** : lue par le launcher (`fetchUsage`) avec la source ci-dessus, **par compte connecté**. Chaque
+    client admin voit la consommation de **son** compte ; les champs et le composant sont ceux d'aujourd'hui. Même
+    recul sur `429`, **par jeton**.
+  - **Injection** : `CLAUDE_CODE_OAUTH_TOKEN` (jeton collé seulement) dans l'environnement de la session tmux de
+    **toutes** les sessions de projet ouvertes par ce compte (hub et conteneurs de l'admin).
+    - Elle passe par l'entrée standard d'une commande tmux, **jamais dans `argv` ni dans le `settings.json`** du
+      `.claude` commun (à la différence du `GH_TOKEN` de l'admin aujourd'hui, écrit dans ce `settings.json` par `core/settingsenv.go:37` : écart connu, hors #286).
+    - Avec les identifiants du hub, rien n'est injecté : claude les lit lui-même dans le `.claude` commun.
+    - Une session déjà ouverte garde le jeton de celui qui l'a ouverte ; un autre admin qui s'y attache l'utilise
+      (espace partagé). C'est documenté.
+  - **Bandeaux** `claude-*` : identiques à ceux de l'utilisateur (jeton absent seulement si **aucune** source, refusé,
+    11 mois).
+  - **Hook et hint** : inchangés chez l'admin. Le hook est déjà posé par `SyncBrowserHook(ClaudeDir())`, et `/files/_admin/…`
+    est commun aux admins.
 
 ## 5. Source de vérité et cycle de vie d'un projet
 
@@ -731,7 +764,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | Reprise de session | `RESUME_MODE`, `RESUME_MAX_AGE_H` | lecture par exec, voir « Reprise » ci-dessous |
 | Teams et panes | `ATTENTION_NOTIFY`, `TEAM_HIDE_IDLE_ENABLED`, `TEAM_HIDE_IDLE`, `LAYOUT_2ROW_LEADER_PCT`, `LAYOUT_3ROW_LEADER_NUM`, `LAYOUT_3ROW_MID_NUM`, `LAYOUT_3ROW_DEN` | — |
 | Conteneurs | `CTR_STOP_ON_EXIT` (défaut désactivé) | arrêt de **ses** conteneurs à la fin de claude, à sa demande, **seulement si l'absence de session tmux est certaine** (`SessionAbsentSure`) : une erreur d'exec, un délai dépassé ou une réponse ambiguë **ne ferment rien** ; **P17 précisé** : le launcher n'arrête jamais un conteneur d'utilisateur de lui-même ; relance sur Ouvrir ou F5 seulement (P20) |
-| Consommation | `USAGE_REFRESH_SEC` | borne basse **300 s** (§4) ; une valeur plus basse est refusée avec un message nommé. **[#286]** La rubrique porte aussi la boîte « Claude » (jeton `setup-token`, §4) |
+| Consommation | `USAGE_REFRESH_SEC` | borne basse **60 s**, **comme l'admin** (**[CHANGED LOT-4]** : les 300 s venaient du relevé par exec dans les conteneurs, retiré ; la lecture se fait maintenant par le launcher, par jeton, avec le recul sur `429` de l'admin) ; une valeur plus basse est refusée avec un message nommé. **[#286]** La rubrique porte aussi la boîte « Claude » (jeton `setup-token`, §4) |
 
 - **Réservées à l'admin, jamais renvoyées** : `GITHUB_DIR`, `GITHUB_DIRS`, `SHARE_WRITE_TIMEOUT` (la rubrique Projets
   disparaît donc), `CLAUDE_CONFIG_DIR`, `GITHUB_TOKEN`, toute la rubrique Couleurs (`PANE_*`, `COLOR_PALETTE`). Les pages
@@ -1018,8 +1051,8 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `configOpen` / `configValidate` / `configSave` `{kind: "env.yaml"}` | user | **[NEW #281]** `users/<uid>/env.yaml` (champs de l'`env.yaml` du launcher seulement, §7 bis) ; audit `user.config.save` |
 | `configSave` `{kind: "backends.yaml"}` avec `pools:` / `pool` | user | **[NEW #285]** sa propre rubrique `pools:` (§3 « Pools ») **hors R1** ; bornage de chaque adresse obtenue ; refus nommés ; audit `user.backend.pools {pools, hosts}` (noms seulement) |
 | `backendTest` (backend sur un pool) | user | **[CHANGED #285]** un résultat par machine (`steps` préfixés par la machine) ; un jeton du plafond par minute **par machine**, `429` nommé si le reste est insuffisant |
-| `claudeTokenStatus` | user | **[NEW #286]** `{set, sha256, since, usage: {ok, err?}}` (§4) ; jamais de valeur |
-| `claudeTokenSet` / `claudeTokenDelete` | user | **[NEW #286]** `{token}` → vérifié puis écrit dans `vault/_claude/` (§4) ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set {kind: claude}` / `user.vault.delete {kind: claude}` |
+| `claudeTokenStatus` | user **et admin** (par compte, §4) | **[NEW #286]** `{set, sha256, since, usage: {ok, err?}}` (§4) ; jamais de valeur |
+| `claudeTokenSet` / `claudeTokenDelete` | user **et admin** (coffre du compte) | **[NEW #286]** `{token}` → vérifié puis écrit dans `vault/_claude/` (§4) ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set {kind: claude}` / `user.vault.delete {kind: claude}` |
 | `githubTokenStatus` | user | **[NEW #281]** `{mode, pat: {set, sha256, login, expires}, oauth: {available, present, since, expires}}` (§8) ; jamais de valeur de jeton |
 | `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
 | `githubPatSet` | user | **[NEW #281]** `{token}` → vérifié (`GET /user`), écrit dans le coffre ; réponse `{ok, login, expires, warning?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) |
