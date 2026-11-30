@@ -67,9 +67,29 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
   lu sans suivre de lien symbolique ; `ScrubMessage` étendu après `_`
 - Course à l'ouverture d'un projet d'utilisateur (#281, c642de8) : l'état « en marche » est corrigé aussitôt dans le cache de
   découverte (la carte ne repasse plus « arrêtée » après une réouverture), relecture en fond
-- Page Launcher de l'utilisateur (#281) : ouverte, limitée à la boîte GitHub ; les autres rubriques restent fermées
+- Page Launcher de l'utilisateur (#281) : ouverte, limitée à la boîte GitHub ; les autres rubriques restent fermées (remplacé par le
+  cycle 2 : pages Launcher et Conteneurs filtrées, voir ci-dessus)
+- Bouton « config » d'un projet d'utilisateur (#281) : garde le projet pointé sélectionné (rubrique Projet), comme chez l'administrateur
 - Bandeaux « github-… » (#281) : `gh` absent de l'image, tmux trop ancien (< 3.2), jeton de la connexion absent, échéance,
   échec de `setup-git` : orange, non cliquables, non masquables
+- Configuration de l'utilisateur (#281, cycle 2) : les pages Launcher et Conteneurs de l'utilisateur sont celles de l'administrateur,
+  filtrées par clé côté serveur (17 clés ouvertes ; Projets, Couleurs, Pools, Poste, Maquettes et Web restent fermés). Stockage dans
+  `users/<uid>/config.json` (`conf`) et `users/<uid>/env.yaml` ; rien n'est écrit dans `config.conf` ni dans l'`env.yaml` de l'administrateur
+- Reprise de session d'un projet d'utilisateur (#281) : dernière conversation lue dans son conteneur en marche (exec fixe, jamais de
+  démarrage pour lire), règles `never` / `ask` / `always`, âge maximal, commande `claude --resume <id>`, icône « ↺ » de l'arbre
+- `CTR_STOP_ON_EXIT` (#281) : désactivé par défaut ; arrêt des conteneurs de l'utilisateur à la fin de claude seulement si l'absence
+  de session tmux est certaine (une erreur, un délai ou une réponse ambiguë ne suffit pas). Pas d'arrêt automatique (P17)
+- Cohérence plateforme < utilisateur < projet (#281) : valeur effective = projet, sinon utilisateur, sinon plateforme, champ par
+  champ ; les bornes de la plateforme ne se surchargent pas. Un défaut copié à la création (backend, image, ressources, uid) ne
+  se propage pas aux projets existants (PC1, recommandation retenue, à confirmer)
+- Validation croisée (#281) : image retirée de `images:` refusée à l'ouverture et nommée ; retrait du backend désigné par
+  `defaults.backend` refusé ; `limits` ≥ `requests` ; `USAGE_REFRESH_SEC` ≥ 300 s
+- `EXTRA_ENVS` (#281) : transmis par stdin seulement ; noms réservés (dont `GH_*` et `GIT_CONFIG*`) et `$` non développé refusés
+- `CLAUDE_OPTIONS` (#281) : caractères admis restreints (lettres, chiffres, espaces, `- _ = . , : / @ +`, `${NOM}`) ; chaînage et redirections refusés
+- Repli tmux < 3.2 (#281) : variables posées par `set-environment`, puis premier pane relancé par `respawn-pane -k` ; si cela échoue,
+  seuls les nouveaux panes reçoivent les variables (bandeau nommé)
+- Paquets de `env.yaml` d'un conteneur sans root (#281) : `packages` ne sont **pas** installés ; une note le dit dans la page Conteneurs.
+  Utiliser une image personnelle déclarée dans `images:`, ou `setup` dans `$HOME`
 
 ### Changed
 - Utilisateur (#255) : instance restreinte. Ses méthodes servent l'état de son espace (`clientInfo`, `init`, `setPrefs`,

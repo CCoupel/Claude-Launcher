@@ -310,3 +310,23 @@ Contrat : `contracts/user-backends.md` §8, §4 (connexion et consommation), `co
   la relecture se fait en fond ; la carte ne repasse plus « arrêtée » après une réouverture.
 - **Dettes** : PAT en clair dans le coffre (#279) ; clone d'un dépôt privé avec le jeton hors périmètre (issue de suivi) ;
   `auth.passAccessToken` à valider en QUALIF avec le vrai sidecar.
+
+## 9. Ajouts v7.1.0 — LOT-3.3 cycle 2 (configuration de l'utilisateur, #281)
+
+Contrat : `contracts/user-backends.md` §7 bis, §8 (repli tmux), `contracts/auth.md` §4.
+
+- **Parité sans nouvelle maquette** : les pages Launcher et Conteneurs de l'utilisateur sont celles de l'administrateur, filtrées
+  **côté serveur** par liste blanche (17 clés). Projets, Couleurs, Pools, Poste, Maquettes et Web restent réservés. Le stockage est
+  `users/<uid>/config.json` (`conf`) et `users/<uid>/env.yaml` ; aucune écriture dans `config.conf` ni dans l'`env.yaml` admin.
+- **Cohérence à trois niveaux** (plateforme < utilisateur < projet) : hérités en direct pour l'affichage, Claude Code, la reprise
+  et les conteneurs communs ; copiés à la création pour le backend, l'image, les ressources et l'uid (point **PC1** : un défaut
+  modifié ne se propage pas aux projets existants, recommandation retenue à confirmer).
+- **Reprise de session** : lue dans le conteneur en marche par exec fixe (15 s, 64 Kio), id validé, `never` / `ask` / `always`.
+  Le launcher ne reçoit que l'id, la date, les noms des teammates et les drapeaux.
+- **`CTR_STOP_ON_EXIT`** : désactivé par défaut ; **P17 précisé** : l'arrêt à la fin de claude n'a lieu que si l'absence de
+  session tmux est certaine (`SessionAbsentSure`). Pas d'arrêt automatique ailleurs ; relance sur Ouvrir ou F5 seulement.
+- **Injection de l'environnement** : `EXTRA_ENVS` par stdin (noms réservés et `$` refusés). Repli pour tmux < 3.2 par
+  `set-environment` puis `respawn-pane -k` ; si le respawn échoue, seuls les nouveaux panes ont les variables.
+- **Paquets sans root** : `packages` de `env.yaml` non installés dans un conteneur sans root. Passer par une image personnelle
+  (`images:`) ou un `setup` dans `$HOME`.
+- **Dette** : PC1 à confirmer par l'utilisateur ; README au dernier lot.

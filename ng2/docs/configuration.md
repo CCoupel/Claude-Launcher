@@ -898,6 +898,23 @@ Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres
   (API GitHub, avec votre jeton). Sans jeton, la carte le dit.
 - **Connexion claude.ai et consommation** : par backend, comme chez l'administrateur (même affichage). La connexion se voit sans
   être lue ; la consommation est relevée dans un conteneur déjà en marche, au plus une fois par 5 min et par backend.
+- **Launcher et Conteneurs** : mêmes pages que l'administrateur, filtrées (17 réglages : mise en page, Claude Code, reprise, teams
+  et panes, `CTR_STOP_ON_EXIT`, consommation ≥ 300 s). Projets, Couleurs, Pools, Poste, Maquettes et Web n'apparaissent pas. Vos
+  réglages sont dans votre espace (`config.json`, `env.yaml`) ; la configuration de l'administrateur ne vous est jamais lue.
+- **Cohérence** : valeur effective = réglage du projet, sinon le vôtre, sinon celui de la plateforme. Un défaut « copié à la
+  création » (backend, image, ressources) n'est pas propagé aux projets existants : le défaut actuel est affiché en regard, et
+  « ↺ défauts du backend » aligne un projet.
+- **Reprise** : à l'ouverture, la dernière conversation de votre projet est proposée selon `RESUME_MODE` (`never`, `ask`,
+  `always`) et `RESUME_MAX_AGE_H`. La lecture se fait dans votre conteneur en marche ; rien ne démarre pour lire.
+- **`CTR_STOP_ON_EXIT`** (désactivé par défaut) : arrête vos conteneurs à la fin de claude seulement si l'absence de session est
+  certaine. Une erreur ou un délai ne l'entraîne jamais. Relance uniquement par Ouvrir ou F5.
+- **`EXTRA_ENVS`** : variables passées à la session par stdin. Les noms `GH_*`, `GIT_CONFIG*` et les noms réservés sont refusés ;
+  un `$` n'est pas développé. **`CLAUDE_OPTIONS`** n'admet que lettres, chiffres, espaces, `- _ = . , : / @ +` et `${NOM}` (pas
+  de chaînage, de redirection ni de `;`).
+- **Paquets dans vos conteneurs** : sans root, les `packages` de votre `env.yaml` ne sont **pas** installés (la page Conteneurs
+  le signale). Utilisez une image personnelle déclarée dans `images:`, ou un `setup` dans `$HOME`.
+- **tmux plus ancien que 3.2** : les variables sont posées par `set-environment` puis le premier pane est relancé ; un bandeau nommé
+  signale le cas si cela échoue (seuls les nouveaux panes les reçoivent).
 
 ### Plusieurs launchers sur un même projet
 

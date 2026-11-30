@@ -30,6 +30,11 @@ réel `cl`, `cl-hidden` et le serveur `claude-desk-ng2` sont ignorés), ou si un
 `git rev-parse --git-path index.lock`, valable en worktree). Les lectures git du launcher ne prennent plus de verrou (`GIT_OPTIONAL_LOCKS=0`) et n'exécutent plus
 `git describe --dirty` : le suffixe `-dirty` vient de `git status --porcelain`.
 
+Tests de la v7.1.0 LOT-3.3 cycle 2 (#281) : configuration filtrée (clés hors liste refusées, rubriques réservées absentes, client
+test sur la page Launcher et Conteneurs), isolement (aucun chemin de l'utilisateur ne lit la configuration de l'administrateur),
+cohérence des niveaux (image retirée, `defaults.backend`, bornes), `EXTRA_ENVS` (stdin, noms réservés, `$`), `CLAUDE_OPTIONS`
+(caractères admis), reprise de session (cas hostiles et limites), repli tmux, `CTR_STOP_ON_EXIT` sur absence de session certaine.
+
 Tests de la v7.1.0 LOT-3.3 (#281) : canari du jeton OAuth (absent de l'arbre `users/`, de l'audit, des journaux, de `argv`,
 des URL factices et des réponses HTTP ; présent seulement dans le stdin de l'exec) ; capture de `X-Forwarded-Access-Token`
 (6 cas : drapeau off, hors proxy, deux valeurs, admin, `admin@local`, utilisateur) ; PAT contre un GitHub factice (200, 401,
