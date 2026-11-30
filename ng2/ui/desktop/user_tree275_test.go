@@ -187,3 +187,17 @@ func TestClientApprobationVariables285(t *testing.T) {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}
 }
+
+// #285 (GATE cycle 3) : navigation de la fenêtre de réglages — onglets d'espace et rubriques, vrai openSettings et modèles RÉELS d'un launcher admin ; une page en exception
+// ne fige ni le rail ni les onglets. settings.js RÉEL sous node.
+func TestClientNavigationReglages285(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "settings_nav285.js"), filepath.Join(wd, "frontend", "settings.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}

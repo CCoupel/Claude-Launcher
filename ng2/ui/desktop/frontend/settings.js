@@ -229,7 +229,17 @@ function stLocalProblems() {
 }
 
 // ── Cadre : rubriques, pied (problèmes, boutons) ────────────────────────────
-function stRender() { stRenderRail(); stRenderPage(); stRenderFoot(); }
+// Chaque étape du rendu est isolée : une exception dans une page (ou dans le pied) ne doit JAMAIS figer la navigation (rail et onglets d'espace restent
+// vivants) ; l'erreur est dite dans la page et dans la console (#285 : « plus rien ne change » après l'onglet Administration).
+function stSafe(what, fn) {
+  try { fn(); return true; } catch (e) {
+    try { console.error('[réglages] ' + what + ' :', e); } catch (e2) { /* console absente */ }
+    const p = what === 'page' && typeof $ === 'function' ? $('stpg') : null;
+    if (p) p.appendChild(el('div', 't-red', '⚠ Cette rubrique n\'a pas pu être affichée : ' + (e && e.message ? e.message : e) + ' — changer de rubrique ou rouvrir les réglages.'));
+    return false;
+  }
+}
+function stRender() { stSafe('rail', stRenderRail); stSafe('page', stRenderPage); stSafe('pied', stRenderFoot); }
 
 function stRenderSpaces() {
   const t = $('stspaces'); if (!t) return;
