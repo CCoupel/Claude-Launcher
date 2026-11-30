@@ -33,13 +33,19 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 			names = append(names, x.Name)
 		}
 	}
-	images, _ := u.imageList()
+	images, defIdx := u.imageList()
+	imageDefault := ""
+	if defIdx >= 0 && defIdx < len(images) {
+		imageDefault = images[defIdx]
+	}
+	outOfList := false
 	if p.Image != "" {
 		has := false
 		for _, im := range images {
 			has = has || im == p.Image
 		}
 		if !has {
+			outOfList = true
 			images = append([]string{p.Image}, images...)
 		}
 	}
@@ -50,7 +56,11 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	s := core.ProjectSettings{Assigned: true, Backend: p.Backend, Backends: names, Image: p.Image, Images: images,
 		Color: u.colorFor(pid, p.Project), ColorAuto: !explicitColor, Palette: cfg.Palette, Layout: cfg.LayoutOf(pid), LayoutAuto: !explicitLayout, Layouts: core.LayoutChoices(),
 		HideIdle: cfg.HideIdleModeOf(pid), Problems: []core.ConfigProblem{}, Merged: []core.MergedLine{},
-		EnvPath: core.UserProjectDir(p.Category, p.Project) + "/env.yaml", TemplatePath: core.UserProjectDir(p.Category, p.Project) + "/env-template.yaml"}
+		EnvPath: core.UserProjectDir(p.Category, p.Project) + "/env.yaml", TemplatePath: core.UserProjectDir(p.Category, p.Project) + "/env-template.yaml",
+		ImageOutOfList: outOfList, ImageDefault: imageDefault}
+	if outOfList {
+		s.Problems = append(s.Problems, core.ConfigProblem{Severity: core.SevError, Message: "image « " + p.Image + " » retirée de ta liste d'images : rajoute-la (Réglages › Défauts) ou choisis une autre image du projet"})
+	}
 	out := map[string]any{}
 	open := u.term(a.Path) != nil
 	lockWhy := ""

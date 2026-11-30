@@ -390,8 +390,37 @@ func (s Space) UserConfig() Config {
 	setInt("LAYOUT_3ROW_MID_NUM", &cfg.Layout3RowMidNum)
 	setInt("LAYOUT_3ROW_DEN", &cfg.Layout3RowDen)
 	setInt("USAGE_REFRESH_SEC", &cfg.UsageRefreshSec)
+	// bornes de la plateforme revérifiées à l'USAGE (même code qu'à l'enregistrement : jamais une valeur hors borne appliquée)
+	d := DefaultUserConfig()
+	for key, ptr := range map[string]*int{"LAYOUT_LEFT_LEADER_PCT": &cfg.LayoutLeftLeaderPct, "RESUME_MAX_AGE_H": &cfg.ResumeMaxAgeH, "TEAM_HIDE_IDLE": &cfg.TeamHideIdle,
+		"LAYOUT_2ROW_LEADER_PCT": &cfg.Layout2RowLeaderPct, "LAYOUT_3ROW_LEADER_NUM": &cfg.Layout3RowLeaderNum, "LAYOUT_3ROW_MID_NUM": &cfg.Layout3RowMidNum, "LAYOUT_3ROW_DEN": &cfg.Layout3RowDen} {
+		if set, ok := confSettingOf(key); ok && (set.Min != nil && *ptr < *set.Min || set.Max != nil && *ptr > *set.Max) {
+			switch key {
+			case "LAYOUT_LEFT_LEADER_PCT":
+				*ptr = d.LayoutLeftLeaderPct
+			case "RESUME_MAX_AGE_H":
+				*ptr = d.ResumeMaxAgeH
+			case "TEAM_HIDE_IDLE":
+				*ptr = d.TeamHideIdle
+			case "LAYOUT_2ROW_LEADER_PCT":
+				*ptr = d.Layout2RowLeaderPct
+			case "LAYOUT_3ROW_LEADER_NUM":
+				*ptr = d.Layout3RowLeaderNum
+			case "LAYOUT_3ROW_MID_NUM":
+				*ptr = d.Layout3RowMidNum
+			case "LAYOUT_3ROW_DEN":
+				*ptr = d.Layout3RowDen
+			}
+		}
+	}
+	if cfg.Layout3RowLeaderNum+cfg.Layout3RowMidNum >= cfg.Layout3RowDen {
+		cfg.Layout3RowLeaderNum, cfg.Layout3RowMidNum, cfg.Layout3RowDen = d.Layout3RowLeaderNum, d.Layout3RowMidNum, d.Layout3RowDen
+	}
 	if cfg.UsageRefreshSec < MinUserUsageRefreshSec {
 		cfg.UsageRefreshSec = MinUserUsageRefreshSec
+	}
+	if cfg.ResumeMode != "ask" && cfg.ResumeMode != "always" && cfg.ResumeMode != "never" {
+		cfg.ResumeMode = d.ResumeMode
 	}
 	setBool("CLAUDE_DISABLE_MOUSE", &cfg.DisableMouse)
 	setBool("CLAUDE_EXPERIMENTAL_TEAMS", &cfg.ExpTeams)

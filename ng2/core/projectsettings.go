@@ -223,14 +223,18 @@ func mergedLines(p, t, l EnvSpec) []MergedLine {
 // ProjectSettings : ce que projectSettings rend (hors « open », connu de
 // l'interface).
 type ProjectSettings struct {
-	Assigned  bool     `json:"assigned"`
-	Backend   string   `json:"backend"`
-	Backends  []string `json:"backends"`
-	Image     string   `json:"image"`
-	Images    []string `json:"images"`
-	Color     string   `json:"color"`
-	ColorAuto bool     `json:"colorAuto"`
-	Palette   []string `json:"palette"`
+	Assigned bool     `json:"assigned"`
+	Backend  string   `json:"backend"`
+	Backends []string `json:"backends"`
+	Image    string   `json:"image"`
+	Images   []string `json:"images"`
+	// ImageOutOfList : l'image du projet n'est plus dans la liste de l'utilisateur (retirée depuis) — montrée hors liste, refusée à l'ouverture (§7 bis) ;
+	// ImageDefault : le défaut actuel de l'utilisateur, en regard (↺ pour s'y aligner : copié à la création, jamais propagé aux projets existants, PC1)
+	ImageOutOfList bool     `json:"imageOutOfList,omitempty"`
+	ImageDefault   string   `json:"imageDefault,omitempty"`
+	Color          string   `json:"color"`
+	ColorAuto      bool     `json:"colorAuto"`
+	Palette        []string `json:"palette"`
 	// organisation de la fenêtre du projet (#153) : effective, vraie tant que le projet suit LAYOUT_MODE
 	Layout     string         `json:"layout"`
 	LayoutAuto bool           `json:"layoutAuto"`

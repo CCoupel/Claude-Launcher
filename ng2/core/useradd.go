@@ -358,9 +358,16 @@ func (s Space) RemoveBackend(name string, w SecretWrite) *AddError {
 		if rerr == nil {
 			var existing struct {
 				Backends map[string]any `yaml:"backends"`
+				Defaults struct {
+					Backend string `yaml:"backend"`
+				} `yaml:"defaults"`
 			}
 			_ = yaml.Unmarshal(cur, &existing)
 			_, declared = existing.Backends[name]
+			if declared && existing.Defaults.Backend == name { // §7 bis : retirer le backend par défaut sans changer le défaut est refusé, nommément
+				fail = aerr("name", "invalid", "defaults.backend désigne ce backend : choisis-en un autre avant de le retirer")
+				return nil
+			}
 		}
 		_, vaultErr := os.Lstat(dir)
 		hasVault := vaultErr == nil
