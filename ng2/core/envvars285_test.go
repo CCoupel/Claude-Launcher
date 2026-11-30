@@ -55,9 +55,11 @@ func TestEnvDuProjetValidation285(t *testing.T) {
 			t.Errorf("%v accepté (admin)", bad)
 		}
 	}
-	// la liste « sensible » d'EXTRA_ENVS vise l'admin (un env.yaml cloné) ; l'utilisateur ne s'en sert que dans son conteneur
-	if len(CheckProjectEnvVars(map[string]string{"HTTPS_PROXY": "http://p:3128"}, true)) != 0 {
-		t.Error("HTTPS_PROXY refusé pour un utilisateur")
+	// un env.yaml cloné est non fiable : la liste « sensible » d'EXTRA_ENVS vaut aussi pour l'utilisateur (seul son propre EXTRA_ENVS en est exempt)
+	for _, v := range []string{"HTTPS_PROXY", "ANTHROPIC_BASE_URL", "LD_PRELOAD", "NODE_OPTIONS", "http_proxy", "PYTHONSTARTUP", "BASH_ENV"} {
+		if len(CheckProjectEnvVars(map[string]string{v: "x"}, true)) == 0 {
+			t.Errorf("%s accepté pour un utilisateur", v)
+		}
 	}
 	if len(CheckProjectEnvVars(map[string]string{"LD_PRELOAD": "x"}, false)) == 0 {
 		t.Error("LD_PRELOAD accepté pour l'admin")

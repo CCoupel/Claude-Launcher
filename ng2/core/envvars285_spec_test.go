@@ -99,7 +99,7 @@ func TestEnvVarsSpec285SecretLookingValueFlagged(t *testing.T) {
 
 // Validation commune (API) : un message par variable refusée, `$` et multi-ligne refusés, plafonds 1024 caractères / 64 variables.
 func TestEnvVarsSpec285CheckProjectEnvVars(t *testing.T) {
-	if ms := CheckProjectEnvVars(map[string]string{"MON_REGLAGE": "1", "HTTPS_PROXY": "http://p:3128"}, true); len(ms) != 0 {
+	if ms := CheckProjectEnvVars(map[string]string{"MON_REGLAGE": "1", "AUTRE_REGLAGE": "x"}, true); len(ms) != 0 { // HTTPS_PROXY : liste sensible, refusée aussi pour l'utilisateur (env.yaml cloné non fiable)
 		t.Errorf("variables libres refusées : %v", ms)
 	}
 	for name, env := range map[string]map[string]string{

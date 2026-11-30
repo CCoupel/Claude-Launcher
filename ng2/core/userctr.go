@@ -330,7 +330,7 @@ func UserEnvTrustInfo(id string, files map[string][]byte, changed bool) EnvTrust
 		}
 		return l
 	}
-	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesByManager: map[string][]string{}, Setup: []string{}, OnStart: []string{}, Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}}
+	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesByManager: map[string][]string{}, Setup: []string{}, OnStart: []string{}, Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
 	info.Risk.Scripts = []string{}
 	if e, err := userEnvFromFiles(files); err == nil {
 		info.Spec.Image, info.Spec.Packages, info.Spec.Setup, info.Spec.OnStart = e.Image, nz(e.Packages), nz(e.Setup), nz(e.OnStart)
@@ -345,6 +345,15 @@ func UserEnvTrustInfo(id string, files map[string][]byte, changed bool) EnvTrust
 		info.Risk.Exec = len(e.Setup) + len(e.OnStart)
 		info.Risk.Packages = len(e.Packages)
 		info.Risk.Watch, info.Risk.Local = len(e.Watch), len(e.Local)
+		var pe, te EnvSpec
+		if b, ok := files["env.yaml"]; ok {
+			pe, _ = parseEnvFile(b, envFile)
+		}
+		if b, ok := files["env-template.yaml"]; ok {
+			te, _ = parseEnvFile(b, envTemplateFile)
+		}
+		info.Spec.Env = EnvTrustVars(pe, te) // variables du projet : nom, valeur et origine à l'approbation
+		info.Risk.Env = len(info.Spec.Env)
 	}
 	return info
 }

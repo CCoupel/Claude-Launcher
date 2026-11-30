@@ -23,8 +23,9 @@ const (
 	maxProjectEnvValueLen = 1024
 )
 
-// CheckProjectEnvVars : un message par variable refusée ; user : règles d'un utilisateur (noms réservés du contrat), sinon celles de l'admin (idem plus la liste
-// « sensible » d'EXTRA_ENVS : proxy, exécution de code, authentification — un env.yaml cloné ne doit pas y toucher).
+// CheckProjectEnvVars : un message par variable refusée. Un env.yaml de projet est un contenu NON FIABLE (dépôt cloné) : pour l'admin comme pour l'utilisateur, noms
+// réservés du contrat ET liste « sensible » d'EXTRA_ENVS (proxy, ANTHROPIC_*, LD_*, NODE_OPTIONS… : exfiltration de jetons, exécution de code) sont refusés. user : paramètre
+// conservé (message identique) ; seul EXTRA_ENVS de l'utilisateur, qui est SA propre configuration, n'a pas cette liste.
 func CheckProjectEnvVars(env map[string]string, user bool) []string {
 	if len(env) == 0 {
 		return nil
@@ -43,7 +44,7 @@ func CheckProjectEnvVars(env map[string]string, user bool) []string {
 		switch {
 		case !validEnvName(k):
 			out = append(out, "env : « "+nameForMsg(k)+" » n'est pas un nom de variable valide (lettres, chiffres et _, sans chiffre initial)")
-		case UserEnvNameReserved(k) || !user && confDangerousEnv(k):
+		case UserEnvNameReserved(k) || confDangerousEnv(k):
 			out = append(out, "env : la variable « "+nameForMsg(k)+" » est réservée (jeton GitHub, git, chemins, locale, variables du launcher et variables sensibles)")
 		case SecretLooking(v): // refus nommé, sans écho de la valeur
 			out = append(out, "env : « "+nameForMsg(k)+" » : cette valeur ressemble à un secret : l'env.yaml est versionné avec le dépôt, utilise EXTRA_ENVS ou le coffre")
