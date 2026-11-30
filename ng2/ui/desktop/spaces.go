@@ -43,6 +43,7 @@ type userSpace struct {
 	tests       []time.Time
 	testing     atomic.Bool
 	secrets     []time.Time // backendSecretSet : même plafond par minute que backendTest
+	verifs      []time.Time // vérifications de jeton auprès d'un service externe (PAT GitHub, jeton claude) : plafond dédié, plus bas
 	gate        *core.UserGate
 	jobMu       sync.Mutex
 	job         *createJob
@@ -649,6 +650,51 @@ func (u *userSpace) admitSecret(now time.Time) string {
 	}
 	u.secrets = append(u.secrets, now)
 	return ""
+}
+
+// Vérification d'un jeton auprès d'un service externe (GitHub, point de consommation de claude) : l'appel part de l'IP commune du launcher — plafond dédié par
+// utilisateur et pour toute la plateforme, refus nommé au-delà SANS appel (limitation collatérale des autres utilisateurs évitée). Variables : réduites par les tests.
+var (
+	verifyPerUserPerMinute = atomicInt(6)
+	verifyGlobalPerMinute  = atomicInt(30)
+	verifyGlobalMu         sync.Mutex
+	verifyGlobalStamps     []time.Time
+)
+
+// admitVerify : "" si la vérification peut partir ; sinon le message 429 nommé.
+func (u *userSpace) admitVerify(now time.Time) string {
+	prune := func(l []time.Time) []time.Time {
+		keep := l[:0]
+		for _, t := range l {
+			if now.Sub(t) < time.Minute {
+				keep = append(keep, t)
+			}
+		}
+		return keep
+	}
+	u.tmu.Lock()
+	defer u.tmu.Unlock()
+	u.verifs = prune(u.verifs)
+	if n := int(verifyPerUserPerMinute.v.Load()); len(u.verifs) >= n {
+		return fmt.Sprintf("429 : limite atteinte (%d vérifications de jeton par minute) : réessaie dans un instant", n)
+	}
+	verifyGlobalMu.Lock()
+	defer verifyGlobalMu.Unlock()
+	verifyGlobalStamps = prune(verifyGlobalStamps)
+	if n := int(verifyGlobalPerMinute.v.Load()); len(verifyGlobalStamps) >= n {
+		return "429 : la plateforme vérifie déjà beaucoup de jetons : réessaie dans un instant"
+	}
+	u.verifs = append(u.verifs, now)
+	verifyGlobalStamps = append(verifyGlobalStamps, now)
+	return ""
+}
+
+type tunedInt struct{ v atomic.Int64 }
+
+func atomicInt(n int) *tunedInt {
+	t := &tunedInt{}
+	t.v.Store(int64(n))
+	return t
 }
 
 // noteRefusal : catégorie d'un refus d'hôte, pour l'audit serveur (jamais renvoyée à l'utilisateur).

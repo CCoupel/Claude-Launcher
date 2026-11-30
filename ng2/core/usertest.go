@@ -36,7 +36,7 @@ func ScrubMessage(m string) string {
 		}
 		return `"…"`
 	})
-	return secretRE.ReplaceAllString(githubTokenInTextRE.ReplaceAllString(m, "…"), "…")
+	return secretRE.ReplaceAllString(claudeTokenInTextRE.ReplaceAllString(githubTokenInTextRE.ReplaceAllString(m, "…"), "…"), "…")
 }
 
 // ScrubProblems : ScrubMessage sur chaque problème.

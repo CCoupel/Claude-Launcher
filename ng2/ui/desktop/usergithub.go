@@ -48,7 +48,7 @@ func (u *userSpace) githubCall(c webCall, method string, raw json.RawMessage) (a
 		if err := json.Unmarshal(raw, &in); err != nil {
 			return nil, fmt.Errorf("%s : arguments invalides", method)
 		}
-		if msg := u.admitSecret(time.Now()); msg != "" {
+		if msg := u.admitVerify(time.Now()); msg != "" {
 			return map[string]any{"ok": false, "code": "rate", "status": 429, "msg": msg}, nil
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

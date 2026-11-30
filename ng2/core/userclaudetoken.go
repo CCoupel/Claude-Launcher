@@ -28,6 +28,9 @@ const (
 	ClaudeTokenOld = 11 * 30 * 24 * time.Hour
 )
 
+// claudeTokenInTextRE : un jeton claude dans un texte (sk-ant-…, dont sk-ant-oat01-… de « claude setup-token ») : masqué par ScrubMessage.
+var claudeTokenInTextRE = regexp.MustCompile(`sk-ant-[A-Za-z0-9_-]{4,}`)
+
 var claudeTokenRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,512}$`)
 
 // ValidClaudeToken : le jeton a la forme attendue (1 à 512 caractères [A-Za-z0-9_-]).
