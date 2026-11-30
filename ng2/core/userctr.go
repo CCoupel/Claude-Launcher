@@ -224,6 +224,10 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		if err := e.runIn(obj, "mkdir", "-p", "--", dir); err != nil {
 			return CtrOpen{}, err
 		}
+		if t.Resume != nil { // reprise de la dernière conversation (lue dans CE conteneur, déjà en marche) selon les règles de l'utilisateur
+			r, rok, _ := e.UserLastSession(obj, dir)
+			start = []byte(UserStartCommandResume(cat, name, t.Resume.ClaudeOptions, *t.Resume, r, rok))
+		}
 		if err := e.userNewSession(obj, out, tok, t.SessionEnv, "new-session", "-d", "-s", CtrSession, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h), "-c", dir); err != nil {
 			return CtrOpen{}, fmt.Errorf("tmux du projet : %w", err)
 		}

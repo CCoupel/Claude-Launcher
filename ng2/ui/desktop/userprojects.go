@@ -301,6 +301,9 @@ func (u *userSpace) userProjInfo(bn string, p core.UserProject, open bool) core.
 			pi.Git.Main = "master"
 		}
 	}
+	if !open { // ↺ comme l'admin : conversation en suspens d'un projet fermé
+		pi.Sess, pi.HasSess = u.pendingSession(core.UserProjectID(bn, p.Category, p.Project))
+	}
 	d, why := core.SessionOf(pi)
 	pi.Dot, pi.DotWhy = d, why
 	return pi

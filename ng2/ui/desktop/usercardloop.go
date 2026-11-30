@@ -57,6 +57,7 @@ func (u *userSpace) cardLoop() {
 		if id == "" {
 			continue
 		}
+		u.refreshResume(id)
 		c := u.cardFor(id)
 		u.tabs.mu.Lock()
 		still := u.tabs.sel == id

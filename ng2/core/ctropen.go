@@ -42,6 +42,9 @@ type CtrOpenIO struct {
 	GithubToken string
 	// SessionEnv : variables NOM=valeur du launcher de l'utilisateur (Config.UserSessionEnv) posées dans la session tmux, par le stdin (jamais en argv)
 	SessionEnv []string
+	// Resume : configuration de l'utilisateur (RESUME_MODE, RESUME_MAX_AGE_H, CLAUDE_OPTIONS) — la dernière conversation est alors lue dans le conteneur et reprise selon
+	// ses règles (UserStartCommandResume) ; nil : démarrage ordinaire de Start
+	Resume *Config
 }
 
 // OpenCtr : prépare le conteneur du projet proj et sa session tmux.

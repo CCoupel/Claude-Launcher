@@ -179,6 +179,7 @@ func (t *projTerm) prepareUser() error {
 		In:          bufio.NewReader(&lineReader{t: t}),
 		Start:       func() []byte { return []byte(core.UserStartCommandWith(uo.cat, uo.nm, ucfg.ClaudeOptions)) },
 		SessionEnv:  ucfg.UserSessionEnv(),
+		Resume:      &ucfg,
 		Size:        t.size,
 		Owner:       func(o core.OwnerInfo) string { return core.OwnerChoiceIO(o, t, bufio.NewReader(&lineReader{t: t})) },
 		GithubToken: gh,
