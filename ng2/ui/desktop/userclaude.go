@@ -58,8 +58,9 @@ func (u *userSpace) claudeCall(c webCall, method string, raw json.RawMessage) (a
 // claudeStatus : {set, sha256, since, usage:{ok, err?}} — jamais la valeur.
 func (u *userSpace) claudeStatus() map[string]any {
 	info, err := u.sp.ClaudeTokenStatus()
-	out := map[string]any{"set": info.Set}
+	out := map[string]any{"set": info.Set, "source": "none"}
 	if info.Set {
+		out["source"] = "token"
 		out["sha256"] = info.SHA256
 		if !info.Since.IsZero() {
 			out["since"] = info.Since.UTC().Format(time.RFC3339)
