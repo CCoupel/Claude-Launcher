@@ -131,11 +131,11 @@ func (u *userSpace) readUsage(gen int) {
 			c.wait = core.NextUsageWait(c.wait, res.Wait)
 			c.until = now.Add(c.wait)
 			c.usage.Err, c.usage.Expired = "trop d’appels à l’endpoint, nouvel essai vers "+c.until.Format("15:04"), false
-			c.have = len(c.usage.Limits) > 0
+			c.have = true // l'erreur est dite comme chez l'admin (fillUsageRows), même sans taux gardé
 		case res.Err != "":
 			c.until = now.Add(5 * time.Minute)
 			c.usage.Err, c.usage.Expired = res.Err, false
-			c.have = len(c.usage.Limits) > 0
+			c.have = true // l'erreur est dite comme chez l'admin (fillUsageRows), même sans taux gardé
 		default:
 			c.wait, c.until = 0, time.Time{}
 			c.usage = core.Usage{Limits: res.Limits, ReadAt: now}

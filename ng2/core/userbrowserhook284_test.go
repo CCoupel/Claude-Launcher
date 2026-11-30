@@ -20,7 +20,7 @@ case "$1" in
   inspect) echo github-9 ;;
   exec)
     case "$*" in
-      *"echo L; elif"*) if [ -f "$F/link" ]; then echo L; elif [ -f "$F/settings.json" ]; then echo F; head -c 1048577 "$F/settings.json"; else echo N; fi ;;
+      *"echo L; elif"*) if [ -f "$F/link" ]; then echo L; elif [ -f "$F/settings.json" ]; then echo F; head -c 65537 "$F/settings.json"; else echo N; fi ;;
       *mktemp*) cat > "$F/settings.json.tmp" && mv "$F/settings.json.tmp" "$F/settings.json" && chmod 600 "$F/settings.json" && echo w >> "` + dir + `/writes.log" ;;
       *) cat >/dev/null ;;
     esac ;;
@@ -118,7 +118,7 @@ func TestHookNavigateurRefusSansPerte284(t *testing.T) {
 	f := filepath.Join(dir, "files", "settings.json")
 	_ = os.WriteFile(f, []byte(bad), 0o644)
 	n := e.InstallUserBrowserHook("obj")
-	if len(n) != 1 || !strings.Contains(n[0], "hook du navigateur non installé") || !strings.Contains(n[0], "JSON invalide") {
+	if len(n) != 1 || !strings.Contains(n[0], "consigne du navigateur non installée") || !strings.Contains(n[0], "JSON invalide") {
 		t.Errorf("notes : %v", n)
 	}
 	if b, _ := os.ReadFile(f); string(b) != bad || writes284(dir) != 0 {

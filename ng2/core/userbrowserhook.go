@@ -11,11 +11,11 @@ import (
 
 const (
 	userSettingsPath     = UserClaudeDir + "/settings.json"
-	maxUserSettingsBytes = 1 << 20
+	maxUserSettingsBytes = 64 << 10
 )
 
-// userSettingsReadScript : $1 = fichier. Première ligne : L (lien), X (ni fichier ordinaire ni absent), N (absent) ou F (suivie du contenu, 1 Mio + 1 au plus).
-const userSettingsReadScript = `if [ -L "$1" ]; then echo L; elif [ -f "$1" ]; then echo F; head -c 1048577 -- "$1"; elif [ -d "$1" ]; then echo X; else echo N; fi`
+// userSettingsReadScript : $1 = fichier. Première ligne : L (lien), X (ni fichier ordinaire ni absent), N (absent) ou F (suivie du contenu, 64 Kio + 1 au plus).
+const userSettingsReadScript = `if [ -L "$1" ]; then echo L; elif [ -f "$1" ]; then echo F; head -c 65537 -- "$1"; elif [ -d "$1" ]; then echo X; else echo N; fi`
 
 func (e Engine) readUserSettings(obj string) (cur []byte, err error) {
 	out, xerr := e.execOut(obj, userReadTimeout, maxUserSettingsBytes+64, nil, "sh", "-c", userSettingsReadScript, "sh", userSettingsPath)
@@ -53,7 +53,7 @@ func (e Engine) editUserBrowserHook(obj string, remove bool) error {
 // InstallUserBrowserHook : pose (ou met à jour) le hook dans le conteneur obj. Une note nommée si impossible ; la session s'ouvre toujours.
 func (e Engine) InstallUserBrowserHook(obj string) (notes []string) {
 	if err := e.editUserBrowserHook(obj, false); err != nil {
-		return []string{"hook du navigateur non installé : " + ScrubMessage(err.Error())}
+		return []string{"réglages de claude illisibles dans ton stockage : consigne du navigateur non installée (" + ScrubMessage(err.Error()) + ")"}
 	}
 	return nil
 }
