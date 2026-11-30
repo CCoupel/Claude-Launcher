@@ -94,6 +94,9 @@ func StartCommands(cfg Config, path, latest string, mode LaunchMode) (start, cop
 			start = pre + "if [[ -n $_rs ]]; then " + resume + "; else " + start + "; fi"
 		}
 	}
+	if env, err := LoadEnvFull(path); err == nil { // variables du projet (env: de env.yaml / env-template.yaml, #285) : exportées dans le shell de démarrage, reprise comprise
+		start = ProjectEnvExports(env.Env) + start
+	}
 	// teamleader en attente (#223) : dossier d'état vu de la session (le script a déjà fait cd dans le projet : hôte,
 	// conteneur et pod), exporté dans le shell du pane du teamleader seulement — les teammates (autres panes) ne
 	// l'héritent pas. État d'une session précédente effacé à chaque lancement neuf.

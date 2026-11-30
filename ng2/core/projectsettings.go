@@ -32,6 +32,7 @@ type EnvModel struct {
 	Local             []string            `json:"local"`
 	Mounts            []MountModel        `json:"mounts"`
 	Prefer            string              `json:"prefer"`
+	Env               map[string]string   `json:"env"` // variables du projet (#285) : NOM → valeur
 }
 
 // MountModel : un montage en plus ; RO absent = lecture seule par défaut.
@@ -43,7 +44,7 @@ type MountModel struct {
 // ReadEnvModel : modèle d'un env.yaml (contenu vide : modèle vide).
 func ReadEnvModel(content []byte) (EnvModel, error) {
 	m := EnvModel{Packages: []string{}, PackagesByManager: map[string][]string{}, Setup: []string{}, Watch: []string{},
-		OnStart: []string{}, Local: []string{}, Mounts: []MountModel{}}
+		OnStart: []string{}, Local: []string{}, Mounts: []MountModel{}, Env: map[string]string{}}
 	var e EnvSpec
 	if err := yaml.Unmarshal(content, &e); err != nil {
 		return m, fmt.Errorf("env.yaml : %w", err)
@@ -62,6 +63,9 @@ func ReadEnvModel(content []byte) (EnvModel, error) {
 	}
 	for _, mt := range e.Mounts {
 		m.Mounts = append(m.Mounts, MountModel{Path: mt.Path, RO: mt.RO})
+	}
+	for k, v := range e.Env {
+		m.Env[k] = v
 	}
 	return m, nil
 }
@@ -217,6 +221,28 @@ func mergedLines(p, t, l EnvSpec) []MergedLine {
 		}
 	}
 	list("mounts", mounts)
+	if len(p.Env)+len(t.Env) > 0 { // variables : le projet l'emporte sur le template ; l'origine de chaque valeur est dite
+		names := map[string]string{}
+		for k := range t.Env {
+			names[k] = "template"
+		}
+		for k := range p.Env {
+			names[k] = "project"
+		}
+		keys := make([]string, 0, len(names))
+		for k := range names {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		add("env:", "")
+		for _, k := range keys {
+			v := t.Env[k]
+			if names[k] == "project" {
+				v = p.Env[k]
+			}
+			add("  "+k+": "+v, names[k])
+		}
+	}
 	return out
 }
 

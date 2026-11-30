@@ -202,6 +202,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		return CtrOpen{}, err
 	}
 	image := env.Image
+	t.SessionEnv = MergeSessionEnv(t.SessionEnv, env.Env) // variables du projet (#285) : le projet l'emporte sur EXTRA_ENVS ; déjà validées (CheckUserEnvAllowed)
 	existing := e.HasSession(obj)
 	var common EnvSpec
 	if sp, serr := UserSpace(e.B.uid); serr == nil {

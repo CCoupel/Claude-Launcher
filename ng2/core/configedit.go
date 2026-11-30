@@ -317,6 +317,9 @@ func validateProjectEnv(content []byte, project string) []ConfigProblem {
 	if e.Image == "" {
 		ps = append(ps, ConfigProblem{Severity: SevError, Message: "« image » manquante (ni dans env.yaml ni dans env-template.yaml)"})
 	}
+	for _, m := range CheckProjectEnvVars(e.Env, false) { // variables du projet (#285)
+		ps = append(ps, ConfigProblem{Line: lineOf(content, "env"), Severity: SevError, Message: m})
+	}
 	if pr, ok := keys["prefer"].(string); ok && pr != "" {
 		if _, found := FindBackend(pr); !found {
 			ps = append(ps, ConfigProblem{Line: lineOf(content, "prefer"), Severity: SevWarning, Message: "prefer : backend « " + pr + " » absent de backends.yaml"})

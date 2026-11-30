@@ -186,6 +186,9 @@ func CheckUserEnvAllowed(env EnvSpec, allowed []string) []OptionProblem {
 	if len(env.Local) > 0 {
 		ps = append(ps, prob("env.local", "", "forbidden", "« local » n'est pas admis sur un backend d'utilisateur"))
 	}
+	for _, m := range CheckProjectEnvVars(env.Env, true) { // variables du projet (#285) : mêmes règles qu'EXTRA_ENVS
+		ps = append(ps, prob("env.env", "", "forbidden", m))
+	}
 	return ps
 }
 

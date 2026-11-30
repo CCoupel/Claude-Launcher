@@ -55,6 +55,7 @@ type EnvSpec struct {
 	Local             []string            `yaml:"local"`    // dossiers du projet privés au conteneur (masqués)
 	Mounts            []EnvMount          `yaml:"mounts"`
 	Prefer            string              `yaml:"prefer"`
+	Env               map[string]string   `yaml:"env"` // variables du projet (#285, Q3) : NOM: valeur, posées dans la session ; versionnées avec le dépôt : PAS de secret
 	raw               []byte
 }
 
@@ -217,6 +218,16 @@ func (e EnvSpec) withProject(p EnvSpec) EnvSpec {
 	e.OnStart = append(append([]string(nil), e.OnStart...), p.OnStart...)
 	e.Watch = union(e.Watch, p.Watch)
 	e.Local = union(e.Local, p.Local)
+	if len(p.Env) > 0 { // le projet l'emporte sur le template, pour un même nom
+		m := map[string]string{}
+		for k, v := range e.Env {
+			m[k] = v
+		}
+		for k, v := range p.Env {
+			m[k] = v
+		}
+		e.Env = m
+	}
 	var mounts []EnvMount
 	idx := map[string]int{}
 	for _, m := range append(append([]EnvMount(nil), e.Mounts...), p.Mounts...) {
