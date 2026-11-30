@@ -243,3 +243,30 @@ func TestAccessDenyAdminInchange281(t *testing.T) {
 		t.Errorf("l'admin ne doit rien se voir refuser côté configuration : %v", d)
 	}
 }
+
+// Refus SERVEUR direct (indépendant de access.deny, qui ne sert qu'à griser l'interface) : un vrai rôle user derrière le proxy qui appelle quand même une
+// écriture réservée à l'administrateur reçoit « forbidden », et rien n'est écrit.
+func TestRefusServeurDirectPourUnUtilisateur281(t *testing.T) {
+	s := ed255Start(t)
+	adminConf281(t)
+	cases := []struct {
+		m string
+		a map[string]any
+	}{
+		{"configSave", map[string]any{"kind": "hub", "content": "x"}},
+		{"configApply", map[string]any{"kind": "hub", "changes": []map[string]any{}}},
+		{"relaunch", map[string]any{}},
+		{"login", map[string]any{}},
+		{"userList", map[string]any{}},
+		{"backendKnownHostsSet", map[string]any{"backend": "b", "hosts": "x"}},
+	}
+	for _, c := range cases {
+		raw, errMsg, res := ed255Do(t, s, "alice", c.m, c.a)
+		if errMsg != "" || res == nil || res["forbidden"] != "admin" || res["ok"] != false || res["saved"] == true {
+			t.Errorf("%s %v : « forbidden » attendu pour un utilisateur : %s %s", c.m, c.a["kind"], errMsg, raw)
+		}
+	}
+	if b, _ := os.ReadFile(core.ConfigPath()); !strings.Contains(string(b), canaryAdminConf281) {
+		t.Error("config.conf de l'admin modifié par un appel refusé")
+	}
+}
