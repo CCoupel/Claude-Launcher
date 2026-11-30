@@ -374,7 +374,11 @@ func TestUserAdminFieldsListeBlanche255(t *testing.T) {
 		"type host":            "backends:\n  s: {type: host}\n",
 		"type absent":          "backends:\n  s: {namespace: ns}\n",
 		"type inconnu":         "backends:\n  s: {type: lxc, host: 'tcp://h:1'}\n",
-		"rubrique pools":       "pools:\n  p: {hosts: [a]}\nbackends:\n  k: {type: k8s, namespace: ns}\n",
+		"pool inconnu":         "backends:\n  d: {type: docker, pool: nope, host: 'tcp://{}:2375'}\n", // pools: ouverte à l'utilisateur depuis #285, mais bornée
+		"pool cité par k8s":    "pools:\n  p: {hosts: [a.example.net]}\nbackends:\n  k: {type: k8s, namespace: ns, pool: p}\n",
+		"pool ssh":             "pools:\n  p: {hosts: [a.example.net]}\nbackends:\n  s: {type: ssh, pool: p, host: 'u@{}'}\n",
+		"pool sans modèle":     "pools:\n  p: {hosts: [a.example.net]}\nbackends:\n  d: {type: docker, pool: p, host: 'tcp://a.example.net:2375'}\n",
+		"pool hors plafond":    poolYAMLOver255(),
 		"rubrique hubs":        "hubs:\n  m: {}\nbackends:\n  k: {type: k8s, namespace: ns}\n",
 		"rubrique defaults":    "defaults:\n  browser_server: {listen: off}\nbackends:\n  k: {type: k8s, namespace: ns}\n",
 		"images pas une liste": "images: x\nbackends:\n  k: {type: k8s, namespace: ns}\n", // images:/defaults:{backend,image} : socles de l'utilisateur (conformité LOT-3.2) ; seule la forme relève de R1
@@ -407,6 +411,8 @@ func TestUserAdminFieldsListeBlanche255(t *testing.T) {
 		"k8s pvc, ressources": "backends:\n  k: {type: k8s, namespace: ns, pvc: p, spread: true, pod: {resources: {requests: {cpu: '1'}}, nodeSelector: {a: b}}}\n",
 		"docker tcp + TLS":    "backends:\n  d:\n    type: docker\n    host: tcp://nas.lan:2376\n    volume: v\n    tls: {enabled: true, verify: true}\n",
 		"podman tcp":          "backends:\n  p: {type: podman, host: 'TCP://h:8080'}\n",
+		"pools (#285)":        "pools:\n  p: {hosts: [a.example.net, b.example.net], drain: [b.example.net]}\nbackends:\n  d: {type: docker, pool: p, host: 'tcp://{}:2376'}\n",
+		"pools sans backend":  "pools:\n  p: {hosts: [a.example.net]}\n",
 	} {
 		if UserAdminFields([]byte(ok)) {
 			t.Errorf("%s : refusé à tort", name)
@@ -744,4 +750,13 @@ func TestRemoveOrphelinEtCourseAdd257(t *testing.T) {
 	if e := sp.RemoveBackend("k", w); e != nil { // le nom reste réutilisable : le coffre orphelin est purgé au retrait suivant
 		t.Errorf("purge de l'orphelin après l'échec : %v", e)
 	}
+}
+
+// poolYAMLOver255 : un pool de 11 machines (plafond de 10 par défaut, #285).
+func poolYAMLOver255() string {
+	h := make([]string, 11)
+	for i := range h {
+		h[i] = "m" + string(rune('a'+i)) + ".example.net"
+	}
+	return "pools:\n  p: {hosts: [" + strings.Join(h, ", ") + "]}\nbackends:\n  d: {type: docker, pool: p, host: 'tcp://{}:2376'}\n"
 }
