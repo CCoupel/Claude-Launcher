@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-11-29T20:21:21Z",
+  "updated_at": "2026-11-30T08:50:45Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -14,7 +14,8 @@
     259,
     269,
     271,
-    275
+    275,
+    284
   ],
   "milestone_num": 37,
   "plan": ".claude/workflow/plan-v7.1.0.md",
@@ -69,19 +70,25 @@
         "ci_sha": "7a025ef",
         "validation": "GATE LOT-3.2 cycle 2 : 14 OK, 1 KO consigné (Purger k8s : le StatefulSet recrée le pod supprimé), 1 N/T (carte Team, pas de projet avec team)"
       },
-      "LOT-4": {
-        "status": "pending",
-        "issues": [
-          259,
-          249
-        ]
-      },
       "LOT-3.3": {
         "status": "in_progress",
         "issues": [
           281
         ],
         "plan": ".claude/workflow/plan-lot-3.3.md"
+      },
+      "LOT-4": {
+        "status": "pending",
+        "issues": [
+          284
+        ]
+      },
+      "LOT-5": {
+        "status": "pending",
+        "issues": [
+          259,
+          249
+        ]
       }
     }
   },
