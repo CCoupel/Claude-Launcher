@@ -610,7 +610,11 @@ func (u *userSpace) admitTest(now time.Time) string {
 
 // userSpaceServed : méthodes R1 par nature que l'instance d'un utilisateur sert pourtant dans SON espace (kubeconfig et certificats de
 // ses backends) : retirées de access.deny (source unique du grisage de l'interface). backendKnownHostsSet (ssh) reste refusé.
-var userSpaceServed = map[string]bool{"backendSecretSet": true, "backendSecretDelete": true}
+//
+// Depuis #281 (cycle 2), config.conf et env.yaml sont SES fichiers (config.json › conf, users/<uid>/env.yaml) : les entrées « méthode:fichier » de configSave et
+// configApply les concernant sont retirées aussi — sans quoi l'interface (r1Denied) grise Reprise, Conteneurs, Claude Code… comme « réservé à l'administrateur ».
+var userSpaceServed = map[string]bool{"backendSecretSet": true, "backendSecretDelete": true,
+	"configSave:config.conf": true, "configApply:config.conf": true, "configSave:env.yaml": true, "configApply:env.yaml": true}
 
 // userAccess : access de l'utilisateur, sans les méthodes que son espace sert.
 func userAccess(c webCall) core.AccessInfo {

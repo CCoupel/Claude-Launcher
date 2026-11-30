@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -173,5 +174,56 @@ func TestCtrStopOnExitArreteSiAbsenceCertaine281(t *testing.T) {
 func TestCtrStopOnExitNeFermeRienSurUneErreurDExec281(t *testing.T) {
 	if ctrStopOnExit281(t, true) {
 		t.Error("erreur d'exec prise pour une absence : conteneur arrêté sur un doute")
+	}
+}
+
+// GATE LOT-3.3 : l'interface grise un réglage d'après access.deny (r1Denied) — pour un VRAI rôle user derrière le proxy, config.conf et env.yaml (écriture) ne
+// doivent PAS y figurer ; la boîte GitHub et le choix du jeton non plus ; les fichiers réellement réservés (hub) et les méthodes de l'admin y restent.
+func TestAccessDenyUtilisateurLaisseSesFichiers281(t *testing.T) {
+	s := ed255Start(t)
+	raw, errMsg, res := ed255Do(t, s, "alice", "clientInfo", map[string]any{})
+	if errMsg != "" || res == nil {
+		t.Fatalf("clientInfo : %s %s", errMsg, raw)
+	}
+	acc, _ := res["access"].(map[string]any)
+	if acc == nil || acc["role"] != "user" {
+		t.Fatalf("rôle attendu user : %s", raw)
+	}
+	deny := fmt.Sprint(acc["deny"])
+	for _, k := range []string{"configSave:config.conf", "configApply:config.conf", "configSave:env.yaml", "configApply:env.yaml", "githubPatSet", "githubTokenMode", "githubPatDelete", "githubTokenStatus"} {
+		if strings.Contains(deny, k) {
+			t.Errorf("%s est grisé pour un utilisateur (access.deny) : %s", k, deny)
+		}
+	}
+	for _, k := range []string{"configSave:hub", "configApply:hub", "relaunch", "userList", "backendKnownHostsSet"} {
+		if !strings.Contains(deny, k) {
+			t.Errorf("%s devrait rester réservé à l'administrateur : %s", k, deny)
+		}
+	}
+	// et le serveur accepte réellement : jamais « forbidden », jamais d'erreur d'espace
+	for _, c := range []struct {
+		m string
+		a map[string]any
+	}{
+		{"configOpen", map[string]any{"kind": "config.conf"}}, {"configModel", map[string]any{"kind": "config.conf"}}, {"configValidate", map[string]any{"kind": "config.conf", "content": "RESUME_MODE=never\n"}},
+		{"configOpen", map[string]any{"kind": "env.yaml"}}, {"configModel", map[string]any{"kind": "env.yaml"}}, {"configValidate", map[string]any{"kind": "env.yaml", "content": "setup: []\n"}},
+		{"githubTokenStatus", map[string]any{}}, {"githubTokenMode", map[string]any{"mode": "pat"}}, {"githubPatDelete", map[string]any{}},
+	} {
+		raw, errMsg, res := ed255Do(t, s, "alice", c.m, c.a)
+		if errMsg != "" || res == nil || res["forbidden"] != nil || strings.Contains(raw, "réservé") {
+			t.Errorf("%s %v refusé pour un utilisateur : %s %s", c.m, c.a["kind"], errMsg, raw)
+		}
+	}
+	for _, c := range []struct {
+		m string
+		a map[string]any
+	}{
+		{"configApply", map[string]any{"kind": "config.conf", "changes": changes281("RESUME_MODE", "never", "CTR_STOP_ON_EXIT", true)}},
+		{"configSave", map[string]any{"kind": "env.yaml", "content": "setup:\n  - echo ok\n"}},
+	} {
+		raw, errMsg, res := ed255Do(t, s, "alice", c.m, c.a)
+		if errMsg != "" || res["saved"] != true {
+			t.Errorf("%s %v : %s %s", c.m, c.a["kind"], errMsg, raw)
+		}
 	}
 }
