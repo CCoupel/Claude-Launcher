@@ -396,6 +396,12 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
    - Une machine injoignable pendant le choix → la question de l'admin, posée dans le terminal d'ouverture : « ⚠ <machines>
      injoignable(s) : le projet y est peut-être. Démarrer quand même sur <machine> ? [o/N] ».
    - Conteneur trouvé sur **plusieurs** machines → la résolution des doublons de l'admin (`resolveDup`, question).
+     **[CHANGED, revue cycle 3]** Choisir la machine à garder ne supprime rien. Une **seconde confirmation** est demandée
+     avant la suppression : « supprimer le conteneur de <machines> (le projet reste sur <machine>) ? [o/N] ». Une réponse
+     autre que oui → rien n'est supprimé, ouverture annulée (« doublon non résolu »).
+   - **Quota de création** (`users.maxProjects`) : il compte les objets `cl.user` de **toutes les machines** de chaque
+     pool, avec tous les backends de l'utilisateur, comme sans pool. Un pool n'ouvre aucun quota propre. Les backends d'un
+     même pool ne partagent pas de quota séparé : le quota reste celui de l'utilisateur, non mutualisé entre backends.
 4. **Drain** : plus aucun nouveau projet sur la machine, qui reste interrogée. Ses projets existants y restent.
 5. **Conséquence propre à l'utilisateur** (signalée, sans changer la règle) :
    - Chez l'admin, le stockage est partagé (racine). Chez l'utilisateur, le **volume est local à chaque machine** (§4).
@@ -623,13 +629,21 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - Validation d'`EXTRA_ENVS` : noms réservés refusés (`GH_*`, `GITHUB_*`, `GIT_CONFIG*`, `CL_*`, `HOME`, `PATH`…), `$`
     refusé, valeurs posées telles quelles.
   - Injection par stdin → `tmux -e` (§8), jamais dans `argv`, le manifeste ou le `docker create -e`.
-  - Couverte par l'approbation scellée d'un dépôt cloné.
-    - **Liste sensible** (`confDangerousEnv` : variables qui changent ce qui s'exécute, comme `LD_PRELOAD`, `PATH`…) :
-      elle s'applique **aussi à l'utilisateur** pour un `env.yaml` ou un `env-template.yaml` cloné, contenu non fiable.
-      Une variable sensible exige l'approbation explicite, comme chez l'admin.
-    - Le **résumé d'approbation** liste les variables `env:`, avec le nom, la valeur et l'origine (template ou projet).
-  - Valeur qui ressemble à un secret (jeton GitHub, `sk-ant-`, clé AWS, Slack, clé privée PEM, `Bearer`) → refus nommé,
-    sans écho de la valeur (admin et utilisateur).
+  - **Contenu non fiable** : un `env.yaml` ou un `env-template.yaml` vient du dépôt, parfois cloné. Pour **l'admin comme
+    pour l'utilisateur** **[CHANGED, revue cycle 3]**, `env:` refuse :
+    - les **noms réservés** (ci-dessus) ;
+    - la **liste sensible** d'`EXTRA_ENVS` (`confDangerousEnv` : `ANTHROPIC_*`, `*_PROXY`, `LD_*`, `NODE_OPTIONS`,
+      `BASH_ENV`, `PYTHON*`, `GIT_SSH*`…). Ces variables permettent d'exfiltrer des jetons ou d'exécuter du code.
+    - **Seul l'`EXTRA_ENVS` de l'utilisateur** est exempté de la liste sensible : c'est son propre réglage, pas le contenu
+      d'un dépôt.
+  - **Valeurs qui ressemblent à un secret** → refus nommé, **sans jamais répéter la valeur**. Formes reconnues :
+    `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `sk-ant-`, `AKIA` / `ASIA`, `xox…` (Slack), bloc PEM de clé
+    privée, `Bearer …`.
+  - **Effet d'un refus** : l'ouverture est **refusée nommément, sans démarrer de session** (« variable `<NOM>` de env.yaml :
+    <raison> »). Rien n'est injecté.
+  - **Approbation scellée** d'un dépôt cloné : le **résumé d'approbation** inclut les variables `env:` (nom, origine
+    template ou projet, et le refus éventuel avec sa raison ; jamais la valeur d'un secret reconnu). Le **compteur de
+    risque** compte les variables : jamais « 0 commande » en silence.
   - **Versionnée avec le dépôt : pas de secret.** L'aide de la ligne « Variables » le dit et renvoie vers `EXTRA_ENVS`
     pour un secret.
 - `mounts` et `local` d'`env.yaml` sont **refusés** pour un utilisateur (pas de liaison hôte, pas de volume anonyme), et le
@@ -854,6 +868,9 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   `credential.https://gist.github.com.helper` (`git config --global --unset-all … '<regex>'`). **[CHANGED, audit security m2]**
   La valeur vide n'est **pas** retirée. Les helpers de l'utilisateur (`store`, `cache`…) et le reste du `.gitconfig`
   (`user.name`…) restent intacts.
+- **Installation de `gh` par le bootstrap** (§5 bis) : une installation qui a échoué n'est **pas rejouée à chaque
+  démarrage**. Le marqueur `/space/.claude-launcher/gh-install-tried` empêche toute nouvelle tentative pendant **24 h**.
+  Au-delà, une tentative de plus ; une fois `gh` présent, plus aucune tentative.
 - **`gh` absent de l'image** (`command -v gh` échoue) : pas d'échec silencieux, le projet s'ouvre quand même.
   - `GH_TOKEN` est injecté quand même.
   - Aucun `.gitconfig` n'est modifié.

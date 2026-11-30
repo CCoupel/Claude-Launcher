@@ -11,6 +11,14 @@
   - Concurrence : `AcquireExec` (40), sémaphore de pool, un appel par machine, E3.
   - `backendTest` consomme un jeton par machine (`429` nommé si le reste est insuffisant).
 - **[NEW]** `helm-values.md` : `users.maxPools` (5), `users.maxPoolHosts` (10).
+- **[CHANGED]** §6 bis `env:` (revue cycle 3) :
+  - noms réservés et liste sensible refusés pour l'admin **et** l'utilisateur (seul l'`EXTRA_ENVS` de l'utilisateur est
+    exempté) ;
+  - valeurs ressemblant à un secret refusées sans écho ;
+  - ouverture refusée nommément sans session ;
+  - résumé d'approbation avec `env:` (nom, origine, refus) et compteur de risque.
+- **[CHANGED]** §5 : seconde confirmation avant de supprimer un conteneur en doublon ; quota de création compté sur toutes
+  les machines, non mutualisé. §8 : marqueur d'échec d'installation de `gh` (24 h).
 - **[CHANGED]** §6 bis `env:` :
   - la liste sensible `confDangerousEnv` s'applique à l'utilisateur pour un `env.yaml` cloné ;
   - les variables apparaissent dans le résumé d'approbation (nom, valeur, origine) ;
