@@ -227,3 +227,19 @@ func TestAccessDenyUtilisateurLaisseSesFichiers281(t *testing.T) {
 		}
 	}
 }
+
+// Admin inchangé : son access.deny ne porte aucune clé de configuration réservée, et le filtre de l'utilisateur ne lui est pas appliqué.
+func TestAccessDenyAdminInchange281(t *testing.T) {
+	s := ed255Start(t)
+	raw, errMsg, res := ed255Do(t, s, "ccoupel", "clientInfo", map[string]any{})
+	if errMsg != "" || res == nil {
+		t.Fatalf("clientInfo : %s %s", errMsg, raw)
+	}
+	acc, _ := res["access"].(map[string]any)
+	if acc == nil || acc["role"] != "admin" {
+		t.Fatalf("rôle attendu admin : %s", raw)
+	}
+	if d, _ := acc["deny"].([]any); len(d) != 0 && strings.Contains(fmt.Sprint(d), "config") {
+		t.Errorf("l'admin ne doit rien se voir refuser côté configuration : %v", d)
+	}
+}
