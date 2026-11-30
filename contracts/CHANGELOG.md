@@ -13,9 +13,10 @@
   admin), recalculés à chaque session.
 - **[CHANGED]** §4 : consommation **par utilisateur**, lue par le launcher avec le jeton `setup-token` du coffre (code de
   l'admin) ; relevé par backend du LOT-3.3 retiré.
-- **[NEW]** §8 : `CLAUDE_CODE_OAUTH_TOKEN` fourni aux sessions des projets (stdin), jamais au backend. Réglage du projet
-  `claudeAuth` (`user` / `project`) : une connexion propre au projet prime sur le jeton.
-- **[NEW]** §11 : `claudeTokenStatus`, `claudeTokenSet`, `claudeTokenDelete`, `projectApply {claudeAuth}`. `auth.md` §4 :
+- **[NEW]** §8 : `CLAUDE_CODE_OAUTH_TOKEN` (jeton global de l'utilisateur) fourni à **toutes** ses sessions de projet
+  (stdin), jamais au backend ; bandeau si le jeton est absent, refusé ou vieux de 11 mois. Pas de réglage par projet
+  (PJ1 annulée : jeton par projet reporté à une issue dédiée).
+- **[NEW]** §11 : `claudeTokenStatus`, `claudeTokenSet`, `claudeTokenDelete`. `auth.md` §4 :
   hors R1 pour l'utilisateur ; segment d'identité de `/files`.
 - Admin : consommation et connexion inchangées (Q6).
 

@@ -207,8 +207,7 @@ kubelet ──http──► [launcher :8082] /healthz /readyz seulement (aucune 
   - La rubrique `pools:` du `backends.yaml` **d'un utilisateur** est hors R1 (sa propre rubrique, bornée). Celle de
     l'admin reste R1.
 - **[NEW v7.1.0, LOT-4]** `claudeTokenStatus` / `claudeTokenSet` / `claudeTokenDelete` (jeton claude de l'utilisateur,
-  `user-backends.md` §4) et `projectApply {claudeAuth}` sont **hors R1** pour un `user`, sur son propre coffre et ses
-  propres projets. Ils n'existent pas pour l'admin (Q6).
+  `user-backends.md` §4) sont **hors R1** pour un `user`, sur son propre coffre. Ils n'existent pas pour l'admin (Q6).
 - **[NEW v7.1.0, LOT-4]** `/files/<identité>/…` (`web-server.md`) : le segment d'identité doit être celui de la session
   (login de l'utilisateur, ou `_admin` pour un admin). Sinon `403`, y compris pour un admin vers l'espace d'un
   utilisateur (partage : v7.3).

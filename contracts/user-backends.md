@@ -346,7 +346,7 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 - `.claude` = un par backend : la connexion claude.ai se fait **une fois par backend** (`claude /login` dans un terminal
   du premier projet), puis sert à tous les projets de ce backend.
   **[CHANGED LOT-4, #286]** Ce `/login` n'est plus nécessaire quand le jeton de l'utilisateur est fourni à la session
-  (§8 « Connexion de claude dans la session »). Il reste la voie de la « connexion propre au projet ».
+  (§8 « Connexion de claude dans la session »). Sans jeton, il reste possible.
 - Le backend `k8s` de l'admin garde sa déclaration actuelle (`volumes:`), sans changement.
 
 ### Consommation claude de l'utilisateur et jeton `setup-token` **[CHANGED #286, LOT-4 — remplace « par backend » (LOT-3.3)]**
@@ -866,20 +866,16 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   `respawn-pane` ; jamais `argv`, l'URL, le disque, le manifeste ni le `docker create -e`).
   - Il est pris à la prochaine ouverture ; un changement passe aux nouveaux panes par `set-environment` (P4).
   - Canari de test sur toutes les sorties.
-- **Connexion propre à un projet (« un projet peut refaire un login pour lui uniquement »)** : réglage du projet
-  « Connexion de claude » (Réglages › Projet › Exécution).
-  - **« Jeton de l'utilisateur »** (défaut) : le jeton est injecté.
-  - **« Connexion propre au projet »** : rien n'est injecté. L'utilisateur fait `/login` dans le projet, et cette
-    connexion **prime pour ce projet** sans toucher à son jeton.
-  - **Portée** de la connexion propre : selon **PJ1** (question ouverte), car le `.claude` est aujourd'hui commun aux
-    projets d'un même backend (§4).
-  - Le réglage est rangé **sur l'objet du projet** (`cl.meta`, ou `state.json` pour docker/podman, champ `claudeAuth`
-    ∈ {`user`, `project`}), comme la couleur ou la mise en page (§6), et vit avec le projet sur son backend.
-- **Priorité** : connexion propre au projet (si choisie) > jeton de l'utilisateur > aucune.
-  - Aucune source → la session s'ouvre ; claude demandera `/login`.
-  - Bandeau `github-misc` « claude sans jeton : colle un jeton ou choisis la connexion propre au projet ».
-- **Source affichée** : dans les réglages du projet (« jeton de l'utilisateur · empreinte » ou « connexion propre au
-  projet »), avec les composants existants.
+- **Un seul jeton, global à l'utilisateur (décision utilisateur, PJ1 annulée)** : le même jeton est injecté dans
+  **toutes** les sessions de projet de l'utilisateur, sur tous ses backends.
+  - Il n'y a **ni réglage par projet, ni « connexion propre au projet », ni priorité** entre sources.
+  - Un jeton par projet est un besoin reporté (issue dédiée, plus tard).
+- **Jeton absent ou refusé** : la session s'ouvre quand même, sans `CLAUDE_CODE_OAUTH_TOKEN`, et claude demandera
+  `/login`. Bandeau (composant d'alertes, orange, non cliquable) :
+  - absent → « claude sans jeton : colle un jeton (claude setup-token) dans Réglages › Launcher › Consommation » ;
+  - refusé (`401` au dernier relevé de consommation) → « jeton claude refusé ou expiré : recrée-le » ;
+  - 11 mois après le collage → « jeton claude créé il y a 11 mois : à renouveler ».
+- Aucun écran de projet ne change : la source est le jeton de l'utilisateur, affiché dans sa boîte « Claude » (§4).
 
 ### Variables du navigateur dans la session **[NEW #284, LOT-4 — parité admin]**
 
@@ -1009,7 +1005,6 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `backendTest` (backend sur un pool) | user | **[CHANGED #285]** un résultat par machine (`steps` préfixés par la machine) ; un jeton du plafond par minute **par machine**, `429` nommé si le reste est insuffisant |
 | `claudeTokenStatus` | user | **[NEW #286]** `{set, sha256, since, usage: {ok, err?}}` (§4) ; jamais de valeur |
 | `claudeTokenSet` / `claudeTokenDelete` | user | **[NEW #286]** `{token}` → vérifié puis écrit dans `vault/_claude/` (§4) ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set {kind: claude}` / `user.vault.delete {kind: claude}` |
-| `projectApply` `{claudeAuth: "user"\|"project"}` | user | **[NEW #286]** connexion de claude du projet (§8), rangée sur l'objet du projet |
 | `githubTokenStatus` | user | **[NEW #281]** `{mode, pat: {set, sha256, login, expires}, oauth: {available, present, since, expires}}` (§8) ; jamais de valeur de jeton |
 | `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
 | `githubPatSet` | user | **[NEW #281]** `{token}` → vérifié (`GET /user`), écrit dans le coffre ; réponse `{ok, login, expires, warning?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) |
