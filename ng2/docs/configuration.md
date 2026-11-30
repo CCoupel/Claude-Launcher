@@ -902,8 +902,11 @@ Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres
   - **Attention** : ce jeton est fourni à **toutes** vos sessions de projet (`CLAUDE_CODE_OAUTH_TOKEN`), sur tous vos backends.
     Un dépôt cloné malveillant peut donc l'utiliser. Ne le collez qu'en le sachant. Un jeton par projet est reporté.
   - Sans jeton, la session s'ouvre quand même et claude demande `/login`.
+  - **Administrateur** : la même boîte et le même jeton, rangés dans votre coffre de compte. La consommation affichée reste celle
+    des identifiants du hub (`/login`) même si vous collez un jeton ; le jeton sert à l'injection dans vos sessions en conteneur.
+    Un autre administrateur qui s'attache à une session utilise le jeton de celui qui l'a ouverte.
 - **Launcher et Conteneurs** : mêmes pages que l'administrateur, filtrées (17 réglages : mise en page, Claude Code, reprise, teams
-  et panes, `CTR_STOP_ON_EXIT`, consommation ≥ 300 s). Projets, Couleurs, Pools, Poste, Maquettes et Web n'apparaissent pas. Vos
+  et panes, `CTR_STOP_ON_EXIT`, consommation ≥ 60 s). Projets, Couleurs, Pools, Poste, Maquettes et Web n'apparaissent pas. Vos
   réglages sont dans votre espace (`config.json`, `env.yaml`) ; la configuration de l'administrateur ne vous est jamais lue.
 - **Cohérence** : valeur effective = réglage du projet, sinon le vôtre, sinon celui de la plateforme. Un défaut « copié à la
   création » (backend, image, ressources) n'est pas propagé aux projets existants : le défaut actuel est affiché en regard, et

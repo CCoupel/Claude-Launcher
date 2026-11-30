@@ -86,6 +86,16 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
   malveillant. Ne le collez qu'en le sachant. L'administrateur garde les identifiants du hub
 - Durées de session (#284) : `auth.sessionDuration` / `auth.sessionRefresh` (cookie oauth2-proxy), et `externalIngress.sessionDuration`,
   réglables dans `values-<env>.yaml`
+- Parité admin du jeton claude (#286, D6) : l'admin a la même boîte « Claude (consommation) » et le même jeton `setup-token` que
+  l'utilisateur (« l'admin est un utilisateur avec plus de droits »). Coffre **par compte admin** (`admins/<github-id | local-admin>/vault/_claude/`).
+  Source de la consommation et de l'injection : jeton collé du compte, sinon identifiants du hub, sinon rien. Vérifications
+  plafonnées à 6 par minute et par compte, 30 par minute au total. `USAGE_REFRESH_SEC` : minimum 60 s, comme l'admin.
+  `CLAUDE_CODE_OAUTH_TOKEN` (jeton collé seulement) injecté par stdin dans les sessions **en conteneur** ouvertes par le compte
+- Limites du jeton admin (#286, v7.1.0) : la consommation **affichée** reste celle des identifiants du hub (instantané commun à tous les
+  clients). Les sessions sur l'hôte ne reçoivent pas le jeton. Un autre admin qui s'attache à une session utilise le jeton de celui
+  qui l'a ouverte. Les comptes admin ne sont pas isolés en pratique (même uid, sessions partagées)
+- Reporté : consommation par jeton, bandeaux `claude-*` de l'admin et injection sur l'hôte (#290, v7.2.0) ; jeton par projet (#287) ;
+  jeton GitHub de l'admin (#288) ; options de pod de l'admin (#289)
 - Bandeaux « github-… » (#281) : `gh` absent de l'image, tmux trop ancien (< 3.2), jeton de la connexion absent, échéance,
   échec de `setup-git` : orange, non cliquables, non masquables
 - Configuration de l'utilisateur (#281, cycle 2) : les pages Launcher et Conteneurs de l'utilisateur sont celles de l'administrateur,

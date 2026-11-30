@@ -72,6 +72,11 @@ Il est fourni par stdin à **toutes** les sessions de projet de l'utilisateur (`
 dépôt cloné malveillant peut donc le lire : ne le collez qu'en le sachant. Jamais réaffiché, jamais dans `argv`, l'URL, un journal
 ou `audit.jsonl`.
 
+**Parité admin (#286).** Le compte admin range son jeton `setup-token` en clair dans son coffre de compte
+(`admins/<compte>/vault/_claude/`, `0600`, #279). Il est injecté dans ses sessions **en conteneur** seulement, et jamais dans
+`settings.json` (le `GH_TOKEN` de l'admin y est encore écrit : écart connu, hors #286). Les sessions sur l'hôte ne le reçoivent pas
+(#290). Les comptes admin partagent le même uid et les mêmes sessions : un autre admin qui s'attache utilise ce jeton.
+
 ## Qui écrit le coffre (v7.0.0)
 
 Avec l'authentification activée (`auth.enabled: true`), **seul un administrateur** peut écrire dans le coffre : clé ssh,

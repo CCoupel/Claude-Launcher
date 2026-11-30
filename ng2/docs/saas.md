@@ -372,3 +372,10 @@ Contrat : `contracts/web-server.md` (v7.1.0 LOT-4, `/files`), `contracts/user-ba
 - **Durées de session** : cookie oauth2-proxy réglable (`auth.sessionDuration`, `auth.sessionRefresh`, et
   `externalIngress.sessionDuration` dans `values-<env>.yaml`). Instance d'interface : 10 min. Jeton GitHub de connexion : 8 h.
 - **Hors périmètre** : le jeton par projet (#287) est reporté.
+- **Parité admin (D6, #286)** : « l'admin est un utilisateur avec plus de droits ». Même boîte, même jeton `setup-token`, coffre par
+  compte (`admins/<compte>/vault/_claude/`). Source : jeton collé, puis identifiants du hub, puis rien. Plafonds de vérification
+  6/min par compte et 30/min au total. `USAGE_REFRESH_SEC` ≥ 60 s.
+- **Limites v7.1.0** : la consommation affichée de l'admin reste celle du hub (instantané commun) ; pas d'injection sur l'hôte ;
+  les comptes admin ne sont pas isolés en pratique (même uid, sessions partagées).
+- **Reporté** : #290 (consommation par jeton, bandeaux `claude-*` de l'admin, injection sur l'hôte, v7.2.0), #287 (jeton par projet),
+  #288 (jeton GitHub admin), #289 (options de pod admin).
