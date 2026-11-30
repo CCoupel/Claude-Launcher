@@ -71,8 +71,11 @@ func TestJetonClaudeDuCompteAdmin286(t *testing.T) {
 	if r := status("boss", px172Ext); r["source"] != "hub" || r["hub"] != true {
 		t.Errorf("repli sur les identifiants du hub : %v", r)
 	}
-	if r := status("ccoupel", px172Ext); r["source"] != "token" {
-		t.Errorf("le jeton collé doit passer avant le hub : %v", r)
+	if r := status("ccoupel", px172Ext); r["source"] != "token" || r["tokenSet"] != true || r["usageSource"] != "hub" || !strings.Contains(r["usageNote"].(string), "v7.2.0") {
+		t.Errorf("le jeton collé passe avant le hub pour l'injection, mais la consommation lue reste celle du hub : %v", r)
+	}
+	if r := status("boss", px172Ext); r["usageSource"] != "hub" || r["usageNote"] != nil {
+		t.Errorf("sans jeton collé : %v", r)
 	}
 	// un utilisateur n'écrit jamais un coffre d'admin ; la suppression rend la main au hub
 	if _, res, _ := adminCall286(t, s, "ccoupel", px172Ext, "claudeTokenDelete", nil); res["ok"] != true {

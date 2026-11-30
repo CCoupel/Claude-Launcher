@@ -13,6 +13,9 @@ import (
 // Jeton claude d'un COMPTE ADMIN (contracts/user-backends.md §4 « Admin : même mécanique que l'utilisateur », #286, PA1) : même boîte, mêmes méthodes, coffre propre à chaque
 // compte (<config>/admins/<compte>/vault/_claude/). Source : le jeton collé, sinon les identifiants du hub (.claude commun, /login), sinon rien — et la source est dite.
 
+// adminUsageNote : ce qui est vrai tant que l'instantané est commun à tous les clients de l'admin.
+const adminUsageNote = "consommation actuellement lue avec les identifiants du hub ; ton jeton collé sera utilisé pour la consommation dans une prochaine version (v7.2.0)"
+
 type adminClaudeState struct {
 	mu      sync.Mutex
 	verifs  map[string][]time.Time // vérifications de jeton par compte (plafond dédié)
@@ -122,6 +125,14 @@ func (a *App) adminClaudeStatus(st core.ClaudeStore) map[string]any {
 		}
 	case core.HubClaudeLogin():
 		out["source"] = "hub"
+	}
+	// source EFFECTIVE de la consommation (v7.1.0) : toujours les identifiants du hub — le jeton collé n'est pas encore lu pour l'affichage (instantané par client : v7.2.0)
+	out["tokenSet"], out["usageSource"] = info.Set, "none"
+	if core.HubClaudeLogin() {
+		out["usageSource"] = "hub"
+	}
+	if info.Set {
+		out["usageNote"] = adminUsageNote
 	}
 	if err != nil {
 		out["error"] = core.ScrubMessage(err.Error())
