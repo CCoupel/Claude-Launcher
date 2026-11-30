@@ -1173,18 +1173,28 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 // DERNIÈRE découverte connue (jamais de commande vers le backend pour décider) : projet inconnu ou arrêté → 404 « projet arrêté » sans lecture ni démarrage.
 func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
 	id := strings.ToLower(u.loginName())
-	u.proj.mu.Lock()
-	var es []core.FilesEntry
-	for b, d := range u.proj.disc {
-		if d == nil || d.err != nil {
-			continue
+	entries := func(disc map[string]*userDisc) []core.FilesEntry {
+		var es []core.FilesEntry
+		for b, d := range disc {
+			if d == nil || d.err != nil {
+				continue
+			}
+			for i := range d.projects {
+				p := d.projects[i]
+				es = append(es, core.FilesEntry{Cat: p.Category, Proj: p.Project, Tag: filesTag{backend: b, running: p.Running}})
+			}
 		}
-		for i := range d.projects {
-			p := d.projects[i]
-			es = append(es, core.FilesEntry{Cat: p.Category, Proj: p.Project, Tag: filesTag{backend: b, running: p.Running}})
-		}
+		return es
 	}
+	u.proj.mu.Lock()
+	es := entries(u.proj.disc)
 	u.proj.mu.Unlock()
+	if len(es) == 0 { // cache vide (démarrage, relecture forcée) : une lecture de la liste des projets (aucun démarrage), sinon un projet connu serait pris pour inconnu
+		disc, _ := u.discover(false) // le résultat de CETTE lecture, pas le cache (une invalidation concurrente peut le vider aussitôt)
+		u.proj.mu.Lock()
+		es = entries(disc)
+		u.proj.mu.Unlock()
+	}
 	t := core.ResolveFiles(r.URL.Path, id, es)
 	switch t.Status {
 	case 301:

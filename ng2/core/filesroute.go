@@ -145,6 +145,11 @@ func ResolveFiles(urlPath, id string, es []FilesEntry) FilesTarget {
 		log.Printf("/files : l'ancien nom %q désigne %d projets de l'espace : refusé (404) tant qu'il est ambigu", segs[0], len(legacy))
 		return nf
 	}
+	for _, e := range es { // une catégorie de l'espace de la session n'est jamais prise pour le login de quelqu'un d'autre
+		if strings.EqualFold(e.Cat, segs[0]) {
+			return nf
+		}
+	}
 	if len(segs) >= 3 && filesLoginRE.MatchString(segs[0]) { // /files/<login d'un autre utilisateur>/<cat>/<proj>/… : l'espace de quelqu'un d'autre
 		return FilesTarget{Status: 403, Msg: "fichiers d'un autre espace : partage non disponible (v7.3)"} // même réponse que le login existe ou non : rien n'est révélé
 	}
