@@ -1,9 +1,11 @@
 package core
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -76,5 +78,36 @@ func TestSessionAbsenteCertaine281(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir, "broken"), nil, 0o644) // exec en échec : doute
 	if e.SessionAbsentSure(obj) {
 		t.Error("erreur d'exec prise pour une absence : le conteneur serait arrêté sur un doute")
+	}
+}
+
+// revue cycle 2 : setup / on_start ne s'exécutent jamais deux fois en même temps pour un même projet (verrou du processus + verrou du stockage).
+func TestHooksUneSeuleExecutionParProjet281(t *testing.T) {
+	dir, e := lotFake281(t)
+	log := filepath.Join(dir, "hooks.log")
+	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\ncase \"$*\" in\n" +
+		"  *CONCURRENT_HOOK*) echo start >> " + log + "; sleep 0.25; echo end >> " + log + " ;;\n" +
+		"  *hooks.lock*mkdir*|*\"echo OK\"*) echo OK ;;\n" +
+		"  *\"test -f\"*) exit 1 ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	obj := e.ObjectName("cat", "p")
+	env := EnvSpec{Setup: []string{"CONCURRENT_HOOK"}}
+	var wg sync.WaitGroup
+	for i := 0; i < 3; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); e.userHooks(obj, "/space/PROJETS/cat/p", env, true, io.Discard) }()
+	}
+	wg.Wait()
+	b, _ := os.ReadFile(log)
+	lines := strings.Fields(string(b))
+	if len(lines) != 6 {
+		t.Fatalf("exécutions : %v", lines)
+	}
+	for i, l := range lines {
+		if want := []string{"start", "end"}[i%2]; l != want {
+			t.Fatalf("exécutions entremêlées : %v", lines)
+		}
 	}
 }

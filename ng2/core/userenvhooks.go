@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 )
 
 // Environnement du projet d'un utilisateur (#281 cycle 2, §7 bis) : fusion « commun de l'utilisateur → env-template.yaml → env.yaml du projet » et
@@ -21,9 +22,18 @@ const userSetupMarkerDir = "/space/.claude-launcher"
 // userHooks : setup (une fois par contenu, marqueur d'empreinte dans le stockage) puis on_start (à chaque création de session) ; une commande en échec
 // arrête la suite et est dite ; les paquets ne sont pas installés (pas de root dans le conteneur d'un utilisateur : à faire par setup).
 func (e Engine) userHooks(obj, dir string, env EnvSpec, newSession bool, out io.Writer) (notes []string) {
-	if len(env.Packages) > 0 || len(env.PackagesByManager) > 0 {
-		notes = append(notes, "env.yaml : « packages » n'est pas installé dans ton conteneur (sans root) : utilise « setup » (ex. installation dans ton $HOME)")
+	if len(env.Setup) == 0 && !(newSession && len(env.OnStart) > 0) {
+		return e.userHooksNotes(env)
 	}
+	// une seule exécution à la fois par projet : verrou du processus, puis verrou dans le stockage (un autre launcher ou une autre ouverture)
+	mu, _ := userHookLocks.LoadOrStore(obj, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	if out2, err := e.execOut(obj, userReadTimeout, 64, nil, "sh", "-c", userHooksLockScript, "sh", userSetupMarkerDir); err != nil || strings.TrimSpace(string(out2)) != "OK" {
+		return append(e.userHooksNotes(env), "setup / on_start déjà en cours pour ce projet (autre ouverture) : non rejoués")
+	}
+	defer func() { _, _ = e.execOut(obj, userReadTimeout, 64, nil, "rmdir", userSetupMarkerDir+"/hooks.lock") }()
+	notes = e.userHooksNotes(env)
 	run := func(label, line string) bool {
 		fmt.Fprintf(out, "  %s : %s\n", label, line)
 		if err := e.ExecD(userLongTimeout, obj, false, nil, out, "sh", "-c", `cd "$1" 2>/dev/null; `+line, "sh", dir); err != nil {
@@ -53,6 +63,24 @@ func (e Engine) userHooks(obj, dir string, env EnvSpec, newSession bool, out io.
 				break
 			}
 		}
+	}
+	return notes
+}
+
+// userHookLocks : un verrou par conteneur (processus du launcher).
+var userHookLocks sync.Map
+
+// userHooksLockScript : $1 = dossier de marqueurs. OK si le verrou « hooks.lock » du stockage est pris par cette exécution ; BUSY s'il l'est par une autre (périmé après 30 min).
+const userHooksLockScript = `l="$1/hooks.lock"; mkdir -p "$1" 2>/dev/null
+if mkdir "$l" 2>/dev/null; then echo OK
+else age=$(( $(date +%s) - $(stat -c %Y "$l" 2>/dev/null || echo 0) ))
+  if [ "$age" -gt 1800 ]; then rmdir "$l" 2>/dev/null; if mkdir "$l" 2>/dev/null; then echo OK; else echo BUSY; fi; else echo BUSY; fi
+fi`
+
+// userHooksNotes : notes de l'environnement (paquets non installés).
+func (e Engine) userHooksNotes(env EnvSpec) (notes []string) {
+	if len(env.Packages) > 0 || len(env.PackagesByManager) > 0 {
+		notes = append(notes, "env.yaml : « packages » n'est pas installé dans ton conteneur (sans root) : utilise « setup » (ex. installation dans ton $HOME)")
 	}
 	return notes
 }
