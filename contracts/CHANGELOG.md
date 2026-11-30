@@ -27,6 +27,10 @@
   - Consommation par compte connecté ; injection par stdin dans ses sessions, jamais dans `settings.json`.
   - `USAGE_REFRESH_SEC` : borne basse de 60 s pour tous (au lieu de 300 s pour l'utilisateur).
   - `auth.md` §4 : `claudeToken*` hors R1 pour tout compte.
+  - **Livré en v7.1.0** (instantané de l'admin commun à ses clients) : la consommation affichée chez l'admin reste celle
+    des identifiants du hub. Le jeton collé est injecté dans les sessions en conteneur. La lecture par jeton, les
+    bandeaux de l'admin et l'injection sur l'hôte sont reportés en v7.2.0.
+  - `claudeTokenStatus` porte `source`, plus `tokenSet`, `usageSource` et `usageNote` pour l'admin.
 
 ## [20261130] — v7.1.0 LOT-3.3 (#285) : plafonds des pools d'utilisateur, concurrence bornée, env: cloné
 

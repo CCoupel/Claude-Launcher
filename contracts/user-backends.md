@@ -404,18 +404,23 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
       dans l'interface.
   - **Source affichée** : dans la boîte « Claude » (« jeton collé · empreinte · date » ou « identifiants du hub
     (/login) »), et dans l'infobulle de `#usage`.
-  - **Consommation** : lue par le launcher (`fetchUsage`) avec la source ci-dessus, **par compte connecté**. Chaque
-    client admin voit la consommation de **son** compte ; les champs et le composant sont ceux d'aujourd'hui. Même
-    recul sur `429`, **par jeton**.
-  - **Injection** : `CLAUDE_CODE_OAUTH_TOKEN` (jeton collé seulement) dans l'environnement de la session tmux de
-    **toutes** les sessions de projet ouvertes par ce compte (hub et conteneurs de l'admin).
+  - **Livré en v7.1.0 (décision de l'utilisateur, transmise par dev-backend ; `6877bc6`, `4677356`, `8756ff6`)** :
+    l'instantané de l'interface de l'admin est **commun à tous ses clients**.
+    - La consommation **affichée** chez l'admin est donc celle des **identifiants du hub**, même quand un jeton est
+      collé.
+    - Le jeton collé sert dès la v7.1.0 à l'**injection dans les sessions en conteneur** ouvertes par ce compte.
+  - **Reporté en v7.2.0** (issue « instantané par client ») : la lecture de la consommation avec le jeton collé
+    (consommation par compte connecté, recul `429` par jeton), les bandeaux `claude-*` de l'admin et l'injection dans
+    les sessions **sur l'hôte** (sans conteneur).
+  - **Injection** : `CLAUDE_CODE_OAUTH_TOKEN` (jeton collé seulement) dans l'environnement de la session tmux des
+    sessions de projet **en conteneur** ouvertes par ce compte (v7.1.0). Sessions sur l'hôte : v7.2.0.
     - Elle passe par l'entrée standard d'une commande tmux, **jamais dans `argv` ni dans le `settings.json`** du
       `.claude` commun (à la différence du `GH_TOKEN` de l'admin aujourd'hui, écrit dans ce `settings.json` par `core/settingsenv.go:37` : écart connu, hors #286).
     - Avec les identifiants du hub, rien n'est injecté : claude les lit lui-même dans le `.claude` commun.
     - Une session déjà ouverte garde le jeton de celui qui l'a ouverte ; un autre admin qui s'y attache l'utilise
       (espace partagé). C'est documenté.
-  - **Bandeaux** `claude-*` : identiques à ceux de l'utilisateur (jeton absent seulement si **aucune** source, refusé,
-    11 mois).
+  - **Bandeaux** `claude-*` : chez l'admin en v7.2.0. En v7.1.0, la boîte « Claude » affiche `usageNote` (source
+    réelle de la consommation affichée).
   - **Hook et hint** : inchangés chez l'admin. Le hook est déjà posé par `SyncBrowserHook(ClaudeDir())`, et `/files/_admin/…`
     est commun aux admins.
 
@@ -1051,7 +1056,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `configOpen` / `configValidate` / `configSave` `{kind: "env.yaml"}` | user | **[NEW #281]** `users/<uid>/env.yaml` (champs de l'`env.yaml` du launcher seulement, §7 bis) ; audit `user.config.save` |
 | `configSave` `{kind: "backends.yaml"}` avec `pools:` / `pool` | user | **[NEW #285]** sa propre rubrique `pools:` (§3 « Pools ») **hors R1** ; bornage de chaque adresse obtenue ; refus nommés ; audit `user.backend.pools {pools, hosts}` (noms seulement) |
 | `backendTest` (backend sur un pool) | user | **[CHANGED #285]** un résultat par machine (`steps` préfixés par la machine) ; un jeton du plafond par minute **par machine**, `429` nommé si le reste est insuffisant |
-| `claudeTokenStatus` | user **et admin** (par compte, §4) | **[NEW #286]** `{set, sha256, since, usage: {ok, err?}}` (§4) ; jamais de valeur |
+| `claudeTokenStatus` | user **et admin** (par compte, §4) | **[NEW #286]** `{set, sha256, since, usage: {ok, err?}}` (§4) ; jamais de valeur. Utilisateur : + `source` (`token`\|`none`). Admin : + `source` (`token`\|`hub`\|`none`, source effective de l'injection), `tokenSet`, `usageSource` (`hub`\|`none`), `usageNote` (texte affiché dans la boîte) |
 | `claudeTokenSet` / `claudeTokenDelete` | user **et admin** (coffre du compte) | **[NEW #286]** `{token}` → vérifié puis écrit dans `vault/_claude/` (§4) ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set {kind: claude}` / `user.vault.delete {kind: claude}` |
 | `githubTokenStatus` | user | **[NEW #281]** `{mode, pat: {set, sha256, login, expires}, oauth: {available, present, since, expires}}` (§8) ; jamais de valeur de jeton |
 | `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
