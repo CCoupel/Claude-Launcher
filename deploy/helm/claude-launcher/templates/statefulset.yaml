@@ -101,6 +101,10 @@ spec:
               value: {{ (((.Values.users | default dict).runAs | default dict).gid | default 2000) | quote }}
             - name: CL_USERS_MAX_BACKENDS
               value: {{ (.Values.users | default dict).maxBackends | default 10 | quote }}
+            - name: CL_USERS_MAX_POOLS
+              value: {{ (.Values.users | default dict).maxPools | default 5 | quote }}
+            - name: CL_USERS_MAX_POOL_HOSTS
+              value: {{ (.Values.users | default dict).maxPoolHosts | default 10 | quote }}
             - name: CL_USERS_BACKEND_TESTS_PER_MINUTE
               value: {{ (.Values.users | default dict).backendTestsPerMinute | default 6 | quote }}
             # interface web : none = sans jeton (Ingress = seule barrière), token = URL d'amorçage avec jeton

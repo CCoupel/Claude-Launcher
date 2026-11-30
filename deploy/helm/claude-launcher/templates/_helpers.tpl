@@ -77,7 +77,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $_ := set $seen .name true -}}
 {{- end -}}
 {{- /* variables posées par le chart : extraEnv ne peut pas les remplacer (le dernier doublon l'emporterait) */ -}}
-{{- $reservedEnv := list "CL_ROOT_BASE" "CL_HUB_NAME" "CL_CACHE_DIR" "CL_K8S_VOLUMES" "CL_IN_CLUSTER" "CL_UPDATE_MODE" "CL_WEB_URL" "CL_ALLOW_HOST_BACKEND" "CL_WEB_ACCESS" "CL_WEB_ADDR" "CL_HEALTH_ADDR" "CL_WEB_ALT_URLS" "CL_AUTH_ADMINS" "CL_AUTH_USERS" "CL_AUTH_LOCAL_ADMIN_HOSTS" "CL_AUTH_SESSION_DURATION" "CL_AUTH_SESSION_REFRESH" "CL_AUTH_PASS_ACCESS_TOKEN" "CL_SECRETS_DIR" "CL_SECRETS_LEGACY_DIR" "DOCKER_CERT_PATH" "DOCKER_TLS_VERIFY" -}}
+{{- $reservedEnv := list "CL_ROOT_BASE" "CL_HUB_NAME" "CL_CACHE_DIR" "CL_K8S_VOLUMES" "CL_IN_CLUSTER" "CL_UPDATE_MODE" "CL_WEB_URL" "CL_ALLOW_HOST_BACKEND" "CL_WEB_ACCESS" "CL_WEB_ADDR" "CL_HEALTH_ADDR" "CL_WEB_ALT_URLS" "CL_AUTH_ADMINS" "CL_AUTH_USERS" "CL_AUTH_LOCAL_ADMIN_HOSTS" "CL_AUTH_SESSION_DURATION" "CL_AUTH_SESSION_REFRESH" "CL_AUTH_PASS_ACCESS_TOKEN" "CL_USERS_MAX_POOLS" "CL_USERS_MAX_POOL_HOSTS" "CL_SECRETS_DIR" "CL_SECRETS_LEGACY_DIR" "DOCKER_CERT_PATH" "DOCKER_TLS_VERIFY" -}}
 {{- range .Values.extraEnv -}}
 {{- if has .name $reservedEnv -}}
 {{- fail (printf "extraEnv : %s est posée par le chart (valeur dédiée : rootBase, hubName, allowHostBackend, web.access, ingress.host, auth.*…), refusée" .name) -}}
