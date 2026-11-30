@@ -2,9 +2,17 @@ package core
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 )
+
+// secretLookingRE : valeurs qui ressemblent à des secrets connus — jetons GitHub (ghp_, gho_, ghu_, ghs_, ghr_, github_pat_), clés Anthropic (sk-ant-), clés d'accès AWS
+// (AKIA…, ASIA…), jetons Slack (xox…), bloc de clé privée PEM, jeton « Bearer ». Un env.yaml est versionné avec le dépôt : jamais un secret.
+var secretLookingRE = regexp.MustCompile(`(?i)(\bgh[pousr]_[A-Za-z0-9_]{8,}|\bgithub_pat_[A-Za-z0-9_]{8,}|\bsk-ant-[A-Za-z0-9_-]{8,}|\b(?:AKIA|ASIA)[A-Z0-9]{12,}|\bxox[abprs]-[A-Za-z0-9-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bbearer\s+[A-Za-z0-9._~+/=-]{16,})`)
+
+// SecretLooking : la valeur ressemble à un secret connu (jamais renvoyée ni répétée dans un message).
+func SecretLooking(v string) bool { return secretLookingRE.MatchString(v) }
 
 // Variables d'environnement du PROJET (#285, Q3 ; contracts/user-backends.md §6 bis) : `env:` de l'env.yaml du projet (ou du template). Mêmes règles qu'EXTRA_ENVS :
 // noms valides et non réservés, aucune valeur avec « $ » (jamais développée), valeurs posées telles quelles dans la session (stdin → tmux -e pour l'utilisateur,
@@ -37,6 +45,8 @@ func CheckProjectEnvVars(env map[string]string, user bool) []string {
 			out = append(out, "env : « "+nameForMsg(k)+" » n'est pas un nom de variable valide (lettres, chiffres et _, sans chiffre initial)")
 		case UserEnvNameReserved(k) || !user && confDangerousEnv(k):
 			out = append(out, "env : la variable « "+nameForMsg(k)+" » est réservée (jeton GitHub, git, chemins, locale, variables du launcher et variables sensibles)")
+		case SecretLooking(v): // refus nommé, sans écho de la valeur
+			out = append(out, "env : « "+nameForMsg(k)+" » : cette valeur ressemble à un secret : l'env.yaml est versionné avec le dépôt, utilise EXTRA_ENVS ou le coffre")
 		case strings.Contains(v, "$"):
 			out = append(out, "env : « "+nameForMsg(k)+" » : « $ » n'est pas développé (valeur littérale) — écris la valeur en clair")
 		case strings.ContainsAny(v, "\n\r\x00") || len(v) > maxProjectEnvValueLen:
