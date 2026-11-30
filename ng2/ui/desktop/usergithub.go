@@ -36,14 +36,7 @@ func (u *userSpace) githubCall(c webCall, method string, raw json.RawMessage) (a
 		if in.Mode == core.GithubTokenOAuth && !githubPassAccessToken() {
 			return fail("la plateforme ne transmet pas le jeton de la connexion : demande son activation à l'administrateur, ou utilise un PAT")
 		}
-		u.prefsMu.Lock()
-		defer u.prefsMu.Unlock()
-		st, err := u.sp.LoadSettings()
-		if err != nil {
-			return fail("réglages illisibles")
-		}
-		st.GithubToken = in.Mode
-		if err := u.sp.SaveSettings(st); err != nil {
+		if err := u.sp.UpdateSettings(func(st *core.UserSettings) error { st.GithubToken = in.Mode; return nil }); err != nil {
 			return fail("enregistrement impossible")
 		}
 		u.githubModeForget()
@@ -140,7 +133,7 @@ func githubAlertKind(note string) string {
 		return "github-vault"
 	case strings.Contains(note, "env.yaml") || strings.Contains(note, "setup en échec") || strings.Contains(note, "on_start en échec"):
 		return "ctr-env"
-	case strings.Contains(note, "variables d'environnement non transmises"):
+	case strings.Contains(note, "variables d'environnement non transmises") || strings.Contains(note, "variables d'environnement ignorées"):
 		return "ctr-env"
 	}
 	return "github-misc"

@@ -200,22 +200,38 @@ func (s Space) LoadSettings() (UserSettings, error) {
 	return u, nil
 }
 
-// SaveSettings : écrit config.json (atomique, verrou, 0600). Refusé pour l'admin.
+// SaveSettings : écrit config.json (atomique, verrou, 0600). Refusé pour l'admin. Remplace TOUT le fichier : pour changer un champ, UpdateSettings.
 func (s Space) SaveSettings(u UserSettings) error {
+	return s.UpdateSettings(func(cur *UserSettings) error { *cur = u; return nil })
+}
+
+// UpdateSettings : lecture-modification-écriture de config.json sous le verrou du fichier — l'UNIQUE chemin d'écriture (préférences d'affichage, choix du jeton,
+// conf du launcher) : aucune mise à jour perdue entre deux écritures simultanées, de ce processus ou d'un autre. fn modifie la copie lue ; son erreur annule l'écriture.
+func (s Space) UpdateSettings(fn func(*UserSettings) error) error {
 	p := s.SettingsPath()
 	if p == "" {
 		return errors.New("réglages de l'admin : config.conf")
 	}
-	if u.GithubToken != "" && u.GithubToken != GithubTokenPAT && u.GithubToken != GithubTokenOAuth {
-		return fmt.Errorf("choix du jeton GitHub invalide : %q", u.GithubToken)
-	}
-	if b, err := json.Marshal(u); err != nil || len(b) > maxSettingsBytes {
-		return errors.New("réglages trop gros")
-	}
 	if err := s.Ensure(); err != nil {
 		return err
 	}
-	return writeSpaceJSON(p, u)
+	return WithFileLock(p, func() error {
+		st, err := s.LoadSettings()
+		if err != nil {
+			return err
+		}
+		if err := fn(&st); err != nil {
+			return err
+		}
+		if st.GithubToken != "" && st.GithubToken != GithubTokenPAT && st.GithubToken != GithubTokenOAuth {
+			return fmt.Errorf("choix du jeton GitHub invalide : %q", st.GithubToken)
+		}
+		b, merr := json.MarshalIndent(st, "", "  ")
+		if merr != nil || len(b) > maxSettingsBytes {
+			return errors.New("réglages trop gros")
+		}
+		return WriteFileAtomic(p, append(b, '\n'), 0o600)
+	})
 }
 
 // ── trace des projets vus (traces.json) ───────────────────────────────────

@@ -327,24 +327,15 @@ func (s Space) SaveUserConfText(text, version string) ([]ConfigProblem, error) {
 	if err := s.Ensure(); err != nil {
 		return nil, err
 	}
-	p := s.SettingsPath()
-	err := WithFileLock(p, func() error {
-		st, lerr := s.LoadSettings()
-		if lerr != nil {
-			return lerr
-		}
-		if cur := confVersion(userConfMap(st)); version != cur && !(version == "" && len(userConfMap(st)) == 0) {
+	err := s.UpdateSettings(func(st *UserSettings) error {
+		if cur := confVersion(userConfMap(*st)); version != cur && !(version == "" && len(userConfMap(*st)) == 0) {
 			return ErrConfigConflict
 		}
 		st.Conf, st.ClaudeOptions = conf, ""
 		if len(st.Conf) == 0 {
 			st.Conf = nil
 		}
-		b, merr := json.MarshalIndent(st, "", "  ")
-		if merr != nil || len(b) > maxSettingsBytes {
-			return errors.New("réglages trop gros")
-		}
-		return WriteFileAtomic(p, append(b, '\n'), 0o600)
+		return nil
 	})
 	return nil, err
 }
@@ -532,14 +523,20 @@ func sortedKeys(conf map[string]any) []string {
 // UserSessionEnv : variables NOM=valeur posées dans la session tmux de l'utilisateur à l'ouverture d'un projet — souris, teams, puis EXTRA_ENVS de SA conf
 // (noms réservés déjà refusés à l'enregistrement, revérifiés ici). Jamais de jeton GitHub (§8 : canal à part).
 func (c Config) UserSessionEnv() []string {
-	var out []string
+	env, _ := c.UserSessionEnvReport()
+	return env
+}
+
+// UserSessionEnvReport : UserSessionEnv et les noms des variables ÉCARTÉES (réservées, nom ou valeur invalide) — l'interface le dit, jamais en silence.
+func (c Config) UserSessionEnvReport() (env, skipped []string) {
 	for _, v := range c.EnvVars() {
 		if UserEnvNameReserved(v.K) || strings.ContainsAny(v.V, "\n\r\x00") || strings.ContainsAny(v.K, "=\n\r\x00") {
+			skipped = append(skipped, nameForMsg(v.K))
 			continue
 		}
-		out = append(out, v.K+"="+v.V)
+		env = append(env, v.K+"="+v.V)
 	}
-	return out
+	return env, skipped
 }
 
 // nameForMsg : nom de clé ou de variable repris dans un message — tronqué à 64 caractères.

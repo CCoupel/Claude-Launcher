@@ -425,26 +425,25 @@ func (u *userSpace) prefs() map[string]any {
 }
 
 func (u *userSpace) setPrefs(patch map[string]any) (any, error) {
-	u.prefsMu.Lock()
-	defer u.prefsMu.Unlock()
-	st, err := u.sp.LoadSettings()
+	var out map[string]any
+	err := u.sp.UpdateSettings(func(st *core.UserSettings) error { // verrou de config.json : aucune mise à jour perdue face à conf ou au choix du jeton
+		if st.Display == nil {
+			st.Display = map[string]any{}
+		}
+		for k, v := range patch {
+			if v == nil {
+				delete(st.Display, k)
+			} else {
+				st.Display[k] = v
+			}
+		}
+		out = st.Display
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	if st.Display == nil {
-		st.Display = map[string]any{}
-	}
-	for k, v := range patch {
-		if v == nil {
-			delete(st.Display, k)
-		} else {
-			st.Display[k] = v
-		}
-	}
-	if err := u.sp.SaveSettings(st); err != nil {
-		return nil, err
-	}
-	return st.Display, nil
+	return out, nil
 }
 
 // userList : méthode de l'admin — utilisateurs connus, nombre de backends, état ; jamais d'identifiant.

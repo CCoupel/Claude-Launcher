@@ -2,9 +2,11 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -228,5 +230,55 @@ func TestUserConfDurcissementAudit281(t *testing.T) {
 	// texte brut (éditeur) : mêmes règles
 	if _, err := sp.SaveUserConfText("CLAUDE_OPTIONS=\"--a; b\"\n", sp.UserConfVersion()); !errors.Is(err, ErrConfigInvalid) {
 		t.Errorf("éditeur de texte : chaînage accepté (%v)", err)
+	}
+}
+
+// revue cycle 2 : UN seul chemin d'écriture de config.json (lecture-modification-écriture sous verrou) — aucune mise à jour perdue entre préférences, choix du
+// jeton et conf du launcher écrits en même temps.
+func TestConfigJSONSansMiseAJourPerdue281(t *testing.T) {
+	sp := confSpace281(t)
+	const n = 24
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			var err error
+			switch i % 3 {
+			case 0:
+				err = sp.UpdateSettings(func(st *UserSettings) error {
+					if st.Display == nil {
+						st.Display = map[string]any{}
+					}
+					st.Display[fmt.Sprintf("k%d", i)] = i
+					return nil
+				})
+			case 1:
+				err = sp.UpdateSettings(func(st *UserSettings) error { st.GithubToken = GithubTokenOAuth; return nil })
+			default:
+				for { // écritures de la conf : conflit de version possible entre elles, on réessaie avec la version courante
+					_, err = sp.ApplyUserConfChanges([]ConfigChange{set281("TEAM_HIDE_IDLE", i)}, sp.UserConfVersion())
+					if !errors.Is(err, ErrConfigConflict) {
+						break
+					}
+				}
+			}
+			if err != nil {
+				t.Errorf("écriture %d : %v", i, err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	st, err := sp.LoadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < n; i += 3 {
+		if st.Display[fmt.Sprintf("k%d", i)] == nil {
+			t.Errorf("préférence k%d perdue : %v", i, st.Display)
+		}
+	}
+	if st.GithubToken != GithubTokenOAuth || st.Conf["TEAM_HIDE_IDLE"] == nil {
+		t.Errorf("choix du jeton ou conf perdus : %+v", st)
 	}
 }
