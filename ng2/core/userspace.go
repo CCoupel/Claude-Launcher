@@ -172,7 +172,8 @@ const maxSettingsBytes = 64 << 10
 // UserSettings : réglages globaux de l'utilisateur (config.json). Aucun secret : les jetons vont dans le coffre.
 type UserSettings struct {
 	Display       map[string]any `json:"display,omitempty"`        // préférences d'affichage (thème, tailles…)
-	ClaudeOptions string         `json:"claude_options,omitempty"` // CLAUDE_OPTIONS
+	ClaudeOptions string         `json:"claude_options,omitempty"` // ancien champ : lu comme conf.CLAUDE_OPTIONS, retiré à la première écriture de conf (userconf.go)
+	Conf          map[string]any `json:"conf,omitempty"`           // réglages du launcher de l'utilisateur : liste blanche de clés de config.conf (userconf.go, §7 bis)
 	GithubToken   string         `json:"github_token,omitempty"`   // « pat » | « oauth » : choix de la source du jeton
 }
 

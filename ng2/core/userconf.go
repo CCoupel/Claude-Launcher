@@ -1,0 +1,466 @@
+package core
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Configuration de l'utilisateur = configuration de l'admin FILTRÉE par clé (contracts/user-backends.md §7 bis, #281 cycle 2).
+// Stockage : users/<uid>/config.json › conf (clés de config.conf, valeurs typées) et users/<uid>/env.yaml. Rien n'est jamais écrit dans le config.conf
+// ni l'env.yaml de l'admin, et aucun bash n'est lancé : les valeurs sont contrôlées par le validateur de confmodel puis lues par Go.
+
+// userConfKeyList : les 17 clés admises (liste blanche). Tout le reste de config.conf est réservé à l'administrateur.
+var userConfKeyList = []string{
+	"LAYOUT_MODE", "LAYOUT_LEFT_LEADER_PCT",
+	"CLAUDE_OPTIONS", "CLAUDE_DISABLE_MOUSE", "CLAUDE_EXPERIMENTAL_TEAMS", "EXTRA_ENVS",
+	"RESUME_MODE", "RESUME_MAX_AGE_H",
+	"ATTENTION_NOTIFY", "TEAM_HIDE_IDLE_ENABLED", "TEAM_HIDE_IDLE", "LAYOUT_2ROW_LEADER_PCT", "LAYOUT_3ROW_LEADER_NUM", "LAYOUT_3ROW_MID_NUM", "LAYOUT_3ROW_DEN",
+	"CTR_STOP_ON_EXIT", "USAGE_REFRESH_SEC",
+}
+
+var userConfKeys = func() map[string]bool {
+	m := map[string]bool{}
+	for _, k := range userConfKeyList {
+		m[k] = true
+	}
+	return m
+}()
+
+// UserConfKeyAllowed : la clé est ouverte à l'utilisateur.
+func UserConfKeyAllowed(key string) bool { return userConfKeys[key] }
+
+// MinUserUsageRefreshSec : borne basse de USAGE_REFRESH_SEC pour un utilisateur (la plateforme ne se surcharge pas, §7 bis).
+const MinUserUsageRefreshSec = 300
+
+// maxUserEnvBytes : taille de users/<uid>/env.yaml.
+const maxUserEnvBytes = 64 << 10
+
+// userEnvReservedRE : noms refusés dans EXTRA_ENVS (§7 bis) — en plus de la liste de variables sensibles de l'admin (confDangerousEnv).
+var userEnvReservedRE = regexp.MustCompile(`^(GH_TOKEN|GITHUB_.*|CLAUDE_CONFIG_DIR|HOME|PATH|XDG_.*|LANG|CL_.*|TMUX.*)$`)
+
+// UserEnvNameReserved : le nom de variable ne peut pas être posé par l'utilisateur.
+func UserEnvNameReserved(name string) bool {
+	return userEnvReservedRE.MatchString(strings.ToUpper(name)) || confDangerousEnv(name)
+}
+
+// ── lecture ──────────────────────────────────────────────────────────────────────────────────────────
+
+// userConfMap : conf de config.json, valeurs normalisées (entiers, booléens, listes) ; l'ancien champ claude_options est lu comme CLAUDE_OPTIONS.
+func userConfMap(st UserSettings) map[string]any {
+	out := map[string]any{}
+	for k, v := range st.Conf {
+		set, ok := confSettingOf(k)
+		if !ok || !userConfKeys[k] {
+			continue
+		}
+		if n, ok := normConfValue(set, v); ok {
+			out[k] = n
+		}
+	}
+	if _, has := out["CLAUDE_OPTIONS"]; !has && st.ClaudeOptions != "" {
+		out["CLAUDE_OPTIONS"] = st.ClaudeOptions
+	}
+	return out
+}
+
+// normConfValue : valeur JSON → type du réglage (int, bool, string, []string).
+func normConfValue(s confSetting, v any) (any, bool) {
+	switch s.Type {
+	case "int":
+		n, ok := confInt(v)
+		return n, ok
+	case "bool":
+		switch x := v.(type) {
+		case bool:
+			return x, true
+		}
+		if n, ok := confInt(v); ok && (n == 0 || n == 1) {
+			return n == 1, true
+		}
+		return nil, false
+	case "enum", "string", "path":
+		str, ok := v.(string)
+		return str, ok
+	case "list", "intlist":
+		l, ok := confStrings(v)
+		return l, ok
+	}
+	return nil, false
+}
+
+// UserConfText : conf de l'espace rendue en texte « NOM=valeur » (jamais exécuté : lu par scanConf, pas par bash). Seules les clés posées y figurent ;
+// une clé absente est le défaut de la plateforme.
+func (s Space) UserConfText() (string, error) {
+	st, err := s.LoadSettings()
+	if err != nil {
+		return "", err
+	}
+	return confMapText(userConfMap(st)), nil
+}
+
+func confMapText(conf map[string]any) string {
+	var b strings.Builder
+	b.WriteString("# Réglages du launcher de ton espace (clés admises seulement ; une clé absente = le défaut de la plateforme)\n")
+	for _, k := range userConfKeyList {
+		v, ok := conf[k]
+		if !ok {
+			continue
+		}
+		set, _ := confSettingOf(k)
+		if txt, err := renderConfValue(set, v, false, "\n", nil); err == nil {
+			b.WriteString(k + "=" + txt + "\n")
+		}
+	}
+	return b.String()
+}
+
+// UserConfVersion : empreinte de conf (conflit d'enregistrement : config.json change aussi pour les préférences d'affichage, donc pas son mtime).
+func (s Space) UserConfVersion() string {
+	st, err := s.LoadSettings()
+	if err != nil {
+		return ""
+	}
+	return confVersion(userConfMap(st))
+}
+
+func confVersion(conf map[string]any) string {
+	b, _ := json.Marshal(conf) // les clés d'une map sont triées par encoding/json
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
+}
+
+// UserConfModel : le modèle de la page Launcher de l'utilisateur — celui de l'admin, restreint aux clés ouvertes ; les rubriques sans clé disparaissent
+// (« github » reste : la boîte GitHub est rendue d'après §8). Jamais de valeur d'une clé réservée.
+func (s Space) UserConfModel(iface string) (ConfModel, error) {
+	text, err := s.UserConfText()
+	if err != nil {
+		return ConfModel{}, err
+	}
+	m := ReadConfModel(text).WithEffects(iface, false)
+	used := map[string]bool{"github": true}
+	settings := []ConfSettingView{}
+	for _, v := range m.Settings {
+		if !userConfKeys[v.Key] {
+			continue
+		}
+		used[v.Group] = true
+		settings = append(settings, v)
+	}
+	groups := []ConfGroup{}
+	for _, g := range m.Groups {
+		if used[g.ID] {
+			groups = append(groups, g)
+		}
+	}
+	// bornes de la plateforme : la borne basse de la consommation est celle de l'utilisateur
+	for i := range settings {
+		if settings[i].Key == "USAGE_REFRESH_SEC" {
+			settings[i].Min = ip(MinUserUsageRefreshSec)
+			settings[i].Help = "Minimum 300 (le relevé se fait dans un conteneur de ton backend)."
+			if n, ok := settings[i].Default.(int); ok && n < MinUserUsageRefreshSec {
+				settings[i].Default = MinUserUsageRefreshSec
+			}
+			if n, ok := settings[i].Value.(int); ok && n < MinUserUsageRefreshSec && !settings[i].Set {
+				settings[i].Value = MinUserUsageRefreshSec
+			}
+		}
+	}
+	m.Groups, m.Settings = groups, settings
+	m.Unrecognized = []string{}
+	return m, nil
+}
+
+// ── validation et écriture ───────────────────────────────────────────────────────────────────────────
+
+func userConfProblem(msg string) []ConfigProblem {
+	return []ConfigProblem{{Severity: SevError, Message: msg}}
+}
+
+// ParseUserConfText : texte proposé (éditeur de texte ou changements appliqués) → conf validée. Chaque clé hors liste blanche est refusée nommément, une
+// instruction autre qu'une affectation simple aussi ; chaque valeur passe par le validateur de confmodel (types, bornes, EXTRA_ENVS) puis les règles propres
+// à l'utilisateur (borne de 300 s, noms réservés). Rien n'est écrit ici.
+func ParseUserConfText(text string) (map[string]any, []ConfigProblem) {
+	if len(text) > maxUserEnvBytes {
+		return nil, userConfProblem("réglages trop volumineux (64 Kio au plus)")
+	}
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	stmts, other := scanConf(text)
+	var ps []ConfigProblem
+	if strings.TrimSpace(other) != "" {
+		ps = append(ps, ConfigProblem{Severity: SevError, Message: "seules des affectations NOM=valeur sont admises"})
+	}
+	for _, st := range stmts {
+		if !userConfKeys[st.Name] {
+			ps = append(ps, ConfigProblem{Severity: SevError, Message: "« " + shortName(st.Name) + " » : réservée à l'administrateur"})
+			continue
+		}
+		if st.PlusEq || st.Compound {
+			ps = append(ps, ConfigProblem{Severity: SevError, Message: st.Name + " : forme d'affectation non admise (valeur simple attendue)"})
+		}
+	}
+	if len(ps) > 0 {
+		return nil, ps
+	}
+	conf := map[string]any{}
+	for _, v := range ReadConfModel(text).Settings {
+		if !v.Set || v.Value == nil {
+			continue
+		}
+		set, _ := confSettingOf(v.Key)
+		if _, err := renderConfValue(set, v.Value, false, "\n", nil); err != nil {
+			ps = append(ps, ConfigProblem{Severity: SevError, Message: err.Error()})
+			continue
+		}
+		if msg := userConfRule(v.Key, v.Value); msg != "" {
+			ps = append(ps, ConfigProblem{Severity: SevError, Message: msg})
+			continue
+		}
+		conf[v.Key] = v.Value
+	}
+	if len(ps) > 0 {
+		return nil, ps
+	}
+	if l, mid, den := confIntOr(conf, "LAYOUT_3ROW_LEADER_NUM", 3), confIntOr(conf, "LAYOUT_3ROW_MID_NUM", 2), confIntOr(conf, "LAYOUT_3ROW_DEN", 7); l+mid >= den {
+		return nil, userConfProblem(fmt.Sprintf("mise en page des teams : le dénominateur (%d) doit dépasser la somme des numérateurs (%d + %d)", den, l, mid))
+	}
+	return conf, nil
+}
+
+func confIntOr(conf map[string]any, key string, def int) int {
+	if n, ok := conf[key].(int); ok {
+		return n
+	}
+	return def
+}
+
+// userConfRule : règles propres à l'utilisateur ; "" si la valeur est admise.
+func userConfRule(key string, v any) string {
+	switch key {
+	case "USAGE_REFRESH_SEC":
+		if n, ok := v.(int); ok && n < MinUserUsageRefreshSec {
+			return fmt.Sprintf("USAGE_REFRESH_SEC : minimum %d s (la plateforme ne descend pas en dessous)", MinUserUsageRefreshSec)
+		}
+	case "EXTRA_ENVS":
+		items, _ := confStrings(v)
+		for _, it := range items {
+			name, _, _ := strings.Cut(it, "=")
+			if UserEnvNameReserved(name) {
+				return "EXTRA_ENVS : la variable « " + shortName(name) + " » est réservée (jeton GitHub, chemins, locale et variables du launcher)"
+			}
+		}
+	}
+	return ""
+}
+
+// ApplyUserConfChanges : changements structurés (set / delete d'une clé) appliqués à la conf de l'espace, puis enregistrés comme SaveUserConfText.
+func (s Space) ApplyUserConfChanges(changes []ConfigChange, version string) ([]ConfigProblem, error) {
+	for _, ch := range changes {
+		if len(ch.At) != 1 || !userConfKeys[ch.At[0]] {
+			name := ""
+			if len(ch.At) > 0 {
+				name = ch.At[0]
+			}
+			return userConfProblem("« " + shortName(name) + " » : réservée à l'administrateur"), ErrConfigInvalid
+		}
+	}
+	text, err := s.UserConfText()
+	if err != nil {
+		return nil, err
+	}
+	out, err := ApplyConfConfChanges(text, changes)
+	if err != nil {
+		return userConfProblem(ScrubMessage(err.Error())), ErrConfigInvalid
+	}
+	return s.SaveUserConfText(out, version)
+}
+
+// SaveUserConfText : valide puis écrit config.json › conf (atomique, verrou, 0600) ; les autres champs de config.json sont conservés ; version : celle de
+// UserConfVersion à l'ouverture (autre : ErrConfigConflict). L'ancien champ claude_options est retiré à cette écriture.
+func (s Space) SaveUserConfText(text, version string) ([]ConfigProblem, error) {
+	if s.Admin {
+		return nil, errors.New("espace de l'admin : config.conf")
+	}
+	conf, ps := ParseUserConfText(text)
+	if len(ps) > 0 {
+		return ps, ErrConfigInvalid
+	}
+	if err := s.Ensure(); err != nil {
+		return nil, err
+	}
+	p := s.SettingsPath()
+	err := WithFileLock(p, func() error {
+		st, lerr := s.LoadSettings()
+		if lerr != nil {
+			return lerr
+		}
+		if cur := confVersion(userConfMap(st)); version != cur && !(version == "" && len(userConfMap(st)) == 0) {
+			return ErrConfigConflict
+		}
+		st.Conf, st.ClaudeOptions = conf, ""
+		if len(st.Conf) == 0 {
+			st.Conf = nil
+		}
+		b, merr := json.MarshalIndent(st, "", "  ")
+		if merr != nil || len(b) > maxSettingsBytes {
+			return errors.New("réglages trop gros")
+		}
+		return WriteFileAtomic(p, append(b, '\n'), 0o600)
+	})
+	return nil, err
+}
+
+// ── configuration effective ──────────────────────────────────────────────────────────────────────────
+
+// UserPalette : palette par défaut des projets de l'utilisateur (les couleurs sont réservées à l'admin, §7 bis).
+var UserPalette = []string{"17", "52", "22", "53", "58", "23", "54", "238", "18", "59"}
+
+// DefaultUserConfig : les défauts de la plateforme (ceux de LoadConfig) sans aucune lecture du config.conf de l'admin.
+func DefaultUserConfig() Config {
+	return Config{AttentionNotify: true, UsageRefreshSec: MinUserUsageRefreshSec, ShareWriteTimeoutSec: 10,
+		ProjectColors: map[string]string{}, ProjectLayouts: map[string]string{}, ProjectHideIdle: map[string]string{},
+		LayoutMode: LayoutTop, LayoutLeftLeaderPct: 46, Layout2RowLeaderPct: 50, Layout3RowLeaderNum: 3, Layout3RowMidNum: 2, Layout3RowDen: 7,
+		BrightenStep: 1, DarkenStep: 1, TeamHideIdle: 30, ResumeMode: "ask", ResumeMaxAgeH: 24,
+		DisableMouse: true, ExpTeams: true, Palette: append([]string(nil), UserPalette...)}
+}
+
+// UserConfig : la configuration effective de l'utilisateur — les défauts de la plateforme complétés de SA conf. Jamais le config.conf de l'admin.
+func (s Space) UserConfig() Config {
+	cfg := DefaultUserConfig()
+	st, err := s.LoadSettings()
+	if err != nil {
+		return cfg
+	}
+	conf := userConfMap(st)
+	setInt := func(key string, dst *int) {
+		if n, ok := conf[key].(int); ok {
+			*dst = n
+		}
+	}
+	setBool := func(key string, dst *bool) {
+		if b, ok := conf[key].(bool); ok {
+			*dst = b
+		}
+	}
+	if m, ok := conf["LAYOUT_MODE"].(string); ok && ValidLayout(m) {
+		cfg.LayoutMode = m
+	}
+	if m, ok := conf["RESUME_MODE"].(string); ok {
+		cfg.ResumeMode = m
+	}
+	if o, ok := conf["CLAUDE_OPTIONS"].(string); ok {
+		cfg.ClaudeOptions = o
+	}
+	if e, ok := conf["EXTRA_ENVS"].([]string); ok {
+		cfg.ExtraEnvs = e
+	}
+	setInt("LAYOUT_LEFT_LEADER_PCT", &cfg.LayoutLeftLeaderPct)
+	setInt("RESUME_MAX_AGE_H", &cfg.ResumeMaxAgeH)
+	setInt("TEAM_HIDE_IDLE", &cfg.TeamHideIdle)
+	setInt("LAYOUT_2ROW_LEADER_PCT", &cfg.Layout2RowLeaderPct)
+	setInt("LAYOUT_3ROW_LEADER_NUM", &cfg.Layout3RowLeaderNum)
+	setInt("LAYOUT_3ROW_MID_NUM", &cfg.Layout3RowMidNum)
+	setInt("LAYOUT_3ROW_DEN", &cfg.Layout3RowDen)
+	setInt("USAGE_REFRESH_SEC", &cfg.UsageRefreshSec)
+	if cfg.UsageRefreshSec < MinUserUsageRefreshSec {
+		cfg.UsageRefreshSec = MinUserUsageRefreshSec
+	}
+	setBool("CLAUDE_DISABLE_MOUSE", &cfg.DisableMouse)
+	setBool("CLAUDE_EXPERIMENTAL_TEAMS", &cfg.ExpTeams)
+	setBool("ATTENTION_NOTIFY", &cfg.AttentionNotify)
+	setBool("CTR_STOP_ON_EXIT", &cfg.CtrStopOnExit)
+	if b, ok := conf["TEAM_HIDE_IDLE_ENABLED"].(bool); ok {
+		cfg.TeamHideIdleDisabled = !b
+	}
+	return cfg
+}
+
+// ── env.yaml de l'utilisateur ────────────────────────────────────────────────────────────────────────
+
+// UserEnvPath : users/<uid>/env.yaml (commun de l'utilisateur ; vide pour l'admin).
+func (s Space) UserEnvPath() string {
+	if s.Admin {
+		return ""
+	}
+	return s.Dir() + "/env.yaml"
+}
+
+// ValidateUserEnv : env.yaml commun de l'utilisateur — mêmes champs que celui du launcher de l'admin (packages, paquets par gestionnaire, setup, on_start)
+// et AUCUN autre : image, mounts, env… sont refusés nommément ; 64 Kio au plus ; même analyseur.
+func ValidateUserEnv(content []byte) []ConfigProblem {
+	if len(content) > maxUserEnvBytes {
+		return userConfProblem("env.yaml trop volumineux (64 Kio au plus)")
+	}
+	ps := ValidateConfig(ConfLauncherEnv, content)
+	for i := range ps {
+		ps[i].Message = ScrubMessage(strings.Replace(ps[i].Message, "réservée au env.yaml d'un projet (ici :", "non admise dans l'env.yaml commun de ton espace (admises :", 1))
+	}
+	return ps
+}
+
+// LoadUserEnv : contenu de l'env.yaml commun ("" sans fichier) et sa date.
+func (s Space) LoadUserEnv() (content string, mtime time.Time, exists bool, err error) {
+	p := s.UserEnvPath()
+	if p == "" {
+		return "", time.Time{}, false, errors.New("espace de l'admin : env.yaml du launcher")
+	}
+	st, serr := os.Lstat(p)
+	if errors.Is(serr, os.ErrNotExist) {
+		return "", time.Time{}, false, nil
+	}
+	if serr != nil || !st.Mode().IsRegular() || st.Size() > maxUserEnvBytes {
+		return "", time.Time{}, false, errors.New("env.yaml de l'espace illisible (lien, taille)")
+	}
+	b, rerr := os.ReadFile(p)
+	if rerr != nil {
+		return "", time.Time{}, false, rerr
+	}
+	return string(b), st.ModTime(), true, nil
+}
+
+// SaveUserEnv : valide puis écrit l'env.yaml commun (copie .bak, atomique 0600, conflit de date).
+func (s Space) SaveUserEnv(content []byte, expected time.Time) ([]ConfigProblem, error) {
+	if s.Admin {
+		return nil, errors.New("espace de l'admin : env.yaml du launcher")
+	}
+	ps := ValidateUserEnv(content)
+	if HasErrors(ps) {
+		return ps, ErrConfigInvalid
+	}
+	if err := s.Ensure(); err != nil {
+		return ps, err
+	}
+	p := s.UserEnvPath()
+	return ps, WithFileLock(p, func() error { return saveBackendsLocked(p, content, expected) })
+}
+
+// UserEnvSpec : l'env.yaml commun analysé (zéro si absent ou illisible : la fusion continue sans lui).
+func (s Space) UserEnvSpec() EnvSpec {
+	c, _, ok, err := s.LoadUserEnv()
+	if err != nil || !ok || HasErrors(ValidateUserEnv([]byte(c))) {
+		return EnvSpec{}
+	}
+	e, perr := parseEnvFile([]byte(c), "env.yaml")
+	if perr != nil {
+		return EnvSpec{}
+	}
+	return e
+}
+
+// sortedKeys : clés d'une conf, triées (tests, journaux : noms seulement).
+func sortedKeys(conf map[string]any) []string {
+	out := make([]string, 0, len(conf))
+	for k := range conf {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
