@@ -34,7 +34,7 @@ const canaryAdminConf281 = "CANARYADMINCONF281"
 // adminConf281 : config.conf et env.yaml de l'admin avec canaris, que l'utilisateur ne doit jamais lire ni modifier.
 func adminConf281(t *testing.T) (confBefore, envBefore string) {
 	t.Helper()
-	conf := "RESUME_MODE=always\nTEAM_HIDE_IDLE=45\nUSAGE_REFRESH_SEC=120\nCLAUDE_OPTIONS=\"--" + canaryAdminConf281 + "\"\nGITHUB_DIR=\"/admin/" + canaryAdminConf281 + "\"\n"
+	conf := "RESUME_MODE=always\nTEAM_HIDE_IDLE=45\nUSAGE_REFRESH_SEC=777\nCLAUDE_OPTIONS=\"--" + canaryAdminConf281 + "\"\nGITHUB_DIR=\"/admin/" + canaryAdminConf281 + "\"\n"
 	env := "setup:\n  - echo " + canaryAdminConf281 + "\n"
 	if err := os.WriteFile(core.ConfigPath(), []byte(conf), 0o644); err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestUserConf281ModelIsWhitelist(t *testing.T) {
 	}
 }
 
-// Isolement : les valeurs de l'admin (RESUME_MODE=always, TEAM_HIDE_IDLE=45, USAGE_REFRESH_SEC=120) ne sont jamais lues pour un utilisateur :
+// Isolement : les valeurs de l'admin (RESUME_MODE=always, TEAM_HIDE_IDLE=45, USAGE_REFRESH_SEC=777) ne sont jamais lues pour un utilisateur :
 // il voit les défauts de la plateforme, `set` faux. Aucun chemin utilisateur ne lit a.conf().
 func TestUserConf281NeverReadsAdminConf(t *testing.T) {
 	s := ed255Start(t)
@@ -124,8 +124,8 @@ func TestUserConf281NeverReadsAdminConf(t *testing.T) {
 				t.Errorf("%s/%s : %v, attendu défaut %v non posé (la valeur de l'admin fuit)", u, k, sm, want)
 			}
 		}
-		if sm := got["USAGE_REFRESH_SEC"]; sm == nil || sm["set"] == true || sm["value"] == 120.0 {
-			t.Errorf("%s/USAGE_REFRESH_SEC : %v (120 est la valeur de l'admin, et sous la borne de 300)", u, sm)
+		if sm := got["USAGE_REFRESH_SEC"]; sm == nil || sm["set"] == true || sm["value"] == 777.0 {
+			t.Errorf("%s/USAGE_REFRESH_SEC : %v (777 est la valeur de l'admin)", u, sm)
 		}
 	}
 }
@@ -206,18 +206,18 @@ func TestUserConf281WriteIsolated(t *testing.T) {
 	}
 }
 
-// Borne de 300 s : USAGE_REFRESH_SEC < 300 refusé avec un message nommé ; 300 accepté.
+// Borne de 60 s (comme l'admin, #286) : USAGE_REFRESH_SEC < 60 refusé avec un message nommé ; 60 accepté.
 func TestUserConf281UsageRefreshFloor(t *testing.T) {
 	s := ed255Start(t)
-	for _, v := range []any{0, 60, 120, 299} {
+	for _, v := range []any{0, 30, 59} {
 		raw, errMsg, res := apply281(t, s, "alice", "config.conf", set281("USAGE_REFRESH_SEC", v))
 		msg, refused := ed255Refusal(res, errMsg)
-		if !refused || res["saved"] == true || !strings.Contains(msg+raw, "USAGE_REFRESH_SEC") || !strings.Contains(msg+raw, "300") {
-			t.Errorf("USAGE_REFRESH_SEC=%v : %s (refus nommé avec la borne 300 attendu)", v, raw)
+		if !refused || res["saved"] == true || !strings.Contains(msg+raw, "USAGE_REFRESH_SEC") || !strings.Contains(msg+raw, "60") {
+			t.Errorf("USAGE_REFRESH_SEC=%v : %s (refus nommé avec la borne 60 attendu)", v, raw)
 		}
 	}
-	if raw, errMsg, res := apply281(t, s, "alice", "config.conf", set281("USAGE_REFRESH_SEC", 300)); errMsg != "" || res["saved"] != true {
-		t.Errorf("USAGE_REFRESH_SEC=300 refusé : %s", raw)
+	if raw, errMsg, res := apply281(t, s, "alice", "config.conf", set281("USAGE_REFRESH_SEC", 60)); errMsg != "" || res["saved"] != true {
+		t.Errorf("USAGE_REFRESH_SEC=60 refusé : %s", raw)
 	}
 }
 

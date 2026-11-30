@@ -94,14 +94,64 @@ type claudeMeta struct {
 	Usage  string `json:"usage,omitempty"` // "unreadable" : consommation refusée (401/403) à l'enregistrement
 }
 
-// claudeVault : dossier du jeton (0700), créé si create ; lien symbolique refusé.
-func (s Space) claudeVault(create bool) (string, error) {
+// ClaudeStore : le coffre du jeton claude d'UN compte — un utilisateur (users/<uid>/vault) ou un compte admin (admins/<compte>/vault, PA1 : « admin = utilisateur avec
+// plus de droits », chacun son jeton). Mêmes fichiers et mêmes règles dans les deux cas.
+type ClaudeStore struct {
+	vaultDir string
+	ensure   func() error
+	err      error // coffre indisponible pour ce compte (espace commun de l'admin)
+}
+
+// ClaudeStore : le coffre du jeton claude de l'utilisateur de cet espace ; refusé pour l'espace commun de l'admin (utiliser AdminClaudeStore).
+func (s Space) ClaudeStore() ClaudeStore {
 	if s.Admin {
-		return "", errors.New("jeton claude de l'utilisateur : espace d'un utilisateur seulement")
+		return ClaudeStore{err: errors.New("jeton claude : coffre d'un compte (AdminClaudeStore) pour l'admin")}
 	}
-	d := filepath.Join(s.VaultDir(), claudeVaultDir)
+	return ClaudeStore{vaultDir: s.VaultDir(), ensure: s.Ensure}
+}
+
+var adminAccountRE = regexp.MustCompile(`^(github-[1-9][0-9]{0,18}|local-admin)$`)
+
+// AdminAccountOf : le compte admin d'une identité — « github-<id> » (login de auth.admins) ou « local-admin » (admin@local).
+func AdminAccountOf(id Identity) (string, error) {
+	if id.Role != RoleAdmin {
+		return "", errors.New("compte admin attendu")
+	}
+	if id.Local() {
+		return "local-admin", nil
+	}
+	return ResolveUID(id.Login)
+}
+
+// AdminClaudeStore : le coffre du jeton claude d'un compte admin (<config>/admins/<compte>/vault/_claude/) ; les autres réglages de l'espace admin restent communs.
+func AdminClaudeStore(account string) ClaudeStore {
+	if !adminAccountRE.MatchString(account) {
+		return ClaudeStore{err: errors.New("compte admin invalide")}
+	}
+	root := filepath.Join(Ng2ConfigDir(), "admins", account)
+	vault := filepath.Join(root, "vault")
+	return ClaudeStore{vaultDir: vault, ensure: func() error {
+		for _, d := range []string{filepath.Join(Ng2ConfigDir(), "admins"), root, vault} {
+			if err := guardWrite(d); err != nil {
+				return err
+			}
+			if err := os.MkdirAll(d, 0o700); err != nil {
+				return fmt.Errorf("compte %s : %w", account, err)
+			}
+			_ = os.Chmod(d, 0o700)
+		}
+		return nil
+	}}
+}
+
+// claudeVault : dossier du jeton (0700), créé si create ; lien symbolique refusé.
+func (s ClaudeStore) claudeVault(create bool) (string, error) {
+	if s.err != nil {
+		return "", s.err
+	}
+	d := filepath.Join(s.vaultDir, claudeVaultDir)
 	if create {
-		if err := s.Ensure(); err != nil {
+		if err := s.ensure(); err != nil {
 			return "", err
 		}
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -117,7 +167,7 @@ func (s Space) claudeVault(create bool) (string, error) {
 
 // ReadClaudeToken : le jeton du coffre (""), ou erreur si le fichier est un lien, trop ouvert ou mal formé (« coffre non conforme »). Réservé au code qui
 // l'injecte ou le présente au point de consommation.
-func (s Space) ReadClaudeToken() (string, error) {
+func (s ClaudeStore) ReadClaudeToken() (string, error) {
 	d, err := s.claudeVault(false)
 	if err != nil {
 		return "", err
@@ -145,7 +195,7 @@ func (s Space) ReadClaudeToken() (string, error) {
 }
 
 // ClaudeTokenStatus : {set, sha256, since}, jamais la valeur. Un coffre non conforme est dit par l'erreur.
-func (s Space) ClaudeTokenStatus() (ClaudeTokenInfo, error) {
+func (s ClaudeStore) ClaudeTokenStatus() (ClaudeTokenInfo, error) {
 	t, err := s.ReadClaudeToken()
 	if err != nil || t == "" {
 		return ClaudeTokenInfo{}, err
@@ -169,7 +219,7 @@ func (s Space) ClaudeTokenStatus() (ClaudeTokenInfo, error) {
 // ClaudeTokenSet : sonde le jeton auprès du point de consommation PUIS l'écrit dans le coffre (0600, atomique, sous le verrou du coffre). 200 : enregistré ;
 // 401/403 : enregistré aussi, marqué « consommation non lisible » (un jeton setup-token est valide pour l'inférence mais refusé par ce point : ne pas le refuser à
 // tort) ; autre ou injoignable : « non vérifié », rien d'écrit. Les formes invalides sont refusées.
-func (s Space) ClaudeTokenSet(ctx context.Context, token string, w SecretWrite) (since time.Time, err error) {
+func (s ClaudeStore) ClaudeTokenSet(ctx context.Context, token string, w SecretWrite) (since time.Time, err error) {
 	if !ValidClaudeToken(token) {
 		return time.Time{}, errors.New("jeton claude invalide : 1 à 512 caractères parmi lettres, chiffres, « - » et « _ » — rien n'a été enregistré")
 	}
@@ -192,7 +242,7 @@ func (s Space) ClaudeTokenSet(ctx context.Context, token string, w SecretWrite) 
 	}
 	since = time.Now().UTC().Truncate(time.Second)
 	meta, _ := json.Marshal(claudeMeta{Since: since.Format(time.RFC3339), SHA256: shortSHA(token), Usage: map[bool]string{true: "unreadable"}[unreadable]})
-	err = WithFileLock(filepath.Join(s.VaultDir(), vaultLockName), func() error {
+	err = WithFileLock(filepath.Join(s.vaultDir, vaultLockName), func() error {
 		if err := writeSecretFile(filepath.Join(d, claudeTokenFile), []byte(token+"\n")); err != nil {
 			return err
 		}
@@ -205,7 +255,7 @@ func (s Space) ClaudeTokenSet(ctx context.Context, token string, w SecretWrite) 
 }
 
 // ClaudeTokenDelete : supprime le jeton et sa fiche.
-func (s Space) ClaudeTokenDelete(w SecretWrite) error {
+func (s ClaudeStore) ClaudeTokenDelete(w SecretWrite) error {
 	d, err := s.claudeVault(false)
 	if err != nil {
 		return err
@@ -220,4 +270,20 @@ func (s Space) ClaudeTokenDelete(w SecretWrite) error {
 	}
 	_ = os.Remove(d)
 	return nil
+}
+
+// Raccourcis de l'espace d'un utilisateur (la plupart des appelants).
+func (s Space) ReadClaudeToken() (string, error) { return s.ClaudeStore().ReadClaudeToken() }
+func (s Space) ClaudeTokenStatus() (ClaudeTokenInfo, error) {
+	return s.ClaudeStore().ClaudeTokenStatus()
+}
+func (s Space) ClaudeTokenSet(ctx context.Context, token string, w SecretWrite) (time.Time, error) {
+	return s.ClaudeStore().ClaudeTokenSet(ctx, token, w)
+}
+func (s Space) ClaudeTokenDelete(w SecretWrite) error { return s.ClaudeStore().ClaudeTokenDelete(w) }
+
+// HubClaudeLogin : les identifiants du hub (.credentials.json du .claude commun, obtenus par /login) existent — présence seulement, jamais leur contenu.
+func HubClaudeLogin() bool {
+	st, err := os.Stat(credentialsPath())
+	return err == nil && st.Mode().IsRegular() && st.Size() > 0
 }
