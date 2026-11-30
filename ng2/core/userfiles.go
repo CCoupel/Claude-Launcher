@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"path"
@@ -26,14 +27,19 @@ case "$p" in "$b"|"$b"/*) ;; *) exit 4 ;; esac
 if [ -f "$p" ]; then k=f; elif [ -d "$p" ]; then k=d; else exit 5; fi
 printf '%s\n%s\n%s\n' "$k" "$p" "$b"`
 
+// userFilesWhy : pourquoi un /files d'un projet en marche a répondu 404 — au journal du launcher (jamais dans la réponse, jamais un chemin ni une valeur).
+func userFilesWhy(why string) { log.Printf("/files d'un projet d'utilisateur : 404 : %s", why) }
+
 // resolveUserPath : (genre, chemin réel, chemin relatif au dossier réel du projet), ok faux si absent, hors du projet, d'un autre genre ou sensible.
 func (e Engine) resolveUserPath(obj, abs, projDir string) (kind, real, rel string, ok bool) {
 	out, err := e.execOut(obj, userReadTimeout, 4<<10, nil, "sh", "-c", userResolveScript, "sh", abs, projDir)
 	if err != nil {
+		userFilesWhy("résolution : commande en échec (" + ScrubMessage(err.Error()) + ")") // 404 à l'utilisateur : la cause est dite au journal du launcher, sans chemin
 		return "", "", "", false
 	}
 	l := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	if len(l) != 3 || (l[0] != "f" && l[0] != "d") || !strings.HasPrefix(l[1], "/") || l[1] != l[2] && !strings.HasPrefix(l[1], strings.TrimRight(l[2], "/")+"/") {
+		userFilesWhy(fmt.Sprintf("résolution : sortie inattendue (%d lignes)", len(l)))
 		return "", "", "", false
 	}
 	rel = strings.TrimPrefix(strings.TrimPrefix(l[1], l[2]), "/")
@@ -72,7 +78,12 @@ func (e Engine) ServeUserFile(w http.ResponseWriter, r *http.Request, cat, name,
 		abs += "/" + clean
 	}
 	kind, real, _, ok := e.resolveUserPath(obj, abs, projDir)
-	if !ok || (kind == "d") != (strings.HasSuffix(sub, "/") || clean == "") {
+	if !ok {
+		http.NotFound(w, r) // la cause est au journal (resolveUserPath)
+		return
+	}
+	if (kind == "d") != (strings.HasSuffix(sub, "/") || clean == "") {
+		userFilesWhy("forme de l'URL : « / » final et type du chemin ne correspondent pas")
 		http.NotFound(w, r)
 		return
 	}
@@ -124,6 +135,7 @@ func (e Engine) ServeUserFile(w http.ResponseWriter, r *http.Request, cat, name,
 func (e Engine) serveUserDir(w http.ResponseWriter, r *http.Request, obj, real, clean string) {
 	out, err := e.execOut(obj, userReadTimeout, maxSmallOut, nil, "ls", "-1Ap", "--", real)
 	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
+		userFilesWhy("liste du dossier : commande en échec (" + ScrubMessage(err.Error()) + ")")
 		http.NotFound(w, r)
 		return
 	}
