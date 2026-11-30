@@ -169,7 +169,7 @@ func (s Space) UserConfModel(iface string) (ConfModel, error) {
 	for i := range settings {
 		if settings[i].Key == "USAGE_REFRESH_SEC" {
 			settings[i].Min = ip(MinUserUsageRefreshSec)
-			settings[i].Help = "Minimum 300 (le relevé se fait dans un conteneur de ton backend)."
+			settings[i].Help = "Minimum 300 s : le launcher lit ta consommation avec ton jeton claude."
 			if n, ok := settings[i].Default.(int); ok && n < MinUserUsageRefreshSec {
 				settings[i].Default = MinUserUsageRefreshSec
 			}
