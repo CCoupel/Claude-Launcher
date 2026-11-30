@@ -8,6 +8,7 @@ package desktop
 // Fichier distinct de ceux de dev-backend. Le jeton du coffre est déposé directement (comme ghInjectOpenToken) : la vérification réseau est testée à part.
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,20 +33,6 @@ func claudeVault286(t *testing.T, uid, token string) string {
 		t.Fatal(err)
 	}
 	return d
-}
-
-func claudeOpen286(t *testing.T, u *ut4) {
-	t.Helper()
-	u.create(t)
-	u.do(t, "alice", "open", map[string]any{"path": p4})
-	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
-		t.Fatalf("onglet %q", s)
-	}
-}
-
-func stdinLog286(u *ut4) string {
-	b, _ := os.ReadFile(filepath.Join(u.files, "stdin.log"))
-	return string(b)
 }
 
 // Injection : CLAUDE_CODE_OAUTH_TOKEN arrive dans la session par le STDIN seulement ; canari absent de l'argv, du manifeste (docker create), du disque launcher.
@@ -77,42 +64,98 @@ func TestClaude286cTokenOnlyInStdin(t *testing.T) {
 	}
 }
 
-// claudeAuth « project » (connexion propre au projet) : AUCUNE injection ; « user » (défaut) : injection ; la bascule se fait par projectApply.
-func TestClaude286cProjectAuthBeatsUserToken(t *testing.T) {
+// Jeton GLOBAL de l'utilisateur (PJ1 annulée : ni réglage par projet, ni « connexion propre au projet », ni priorité) : injecté dans TOUTES ses sessions, sur tous ses
+// backends — ici deux projets sur deux backends, par le stdin seulement.
+func TestClaude286cTokenInEveryProjectSession(t *testing.T) {
 	u := ut4Start(t)
+	ub257DeclareDocker(t, "github-1111", "d", "tcp://93.184.216.34:2376", "")
+	if err := os.WriteFile(mustSpace286(t).BackendsPath(), []byte("backends:\n  d:\n    type: docker\n    host: tcp://93.184.216.34:2376\n    volume: v\n  e:\n    type: docker\n    host: tcp://93.184.216.35:2376\n    volume: v\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	claudeVault286(t, "github-1111", claudeCanary286)
-	u.create(t)
-	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "claudeAuth": "project"})
-	if r["error"] != nil || r["ok"] == false {
-		t.Fatalf("projectApply claudeAuth=project : %v", r)
-	}
-	u.do(t, "alice", "open", map[string]any{"path": p4})
-	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
-		t.Fatalf("onglet %q", s)
-	}
-	if strings.Contains(stdinLog286(u), claudeCanary286) || strings.Contains(u.calls(), "CANARYCLAUDE286") {
-		t.Error("jeton injecté malgré « connexion propre au projet »")
-	}
-}
-
-// claudeAuth invalide refusé ; valeur par défaut « user ».
-func TestClaude286cClaudeAuthValues(t *testing.T) {
-	u := ut4Start(t)
-	u.create(t)
-	for _, bad := range []string{"root", "", "User ", "../x", "project; rm"} {
-		r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "claudeAuth": bad})
-		if r["error"] == nil && r["ok"] != false && r["invalid"] != true && bad != "" {
-			t.Errorf("claudeAuth %q accepté : %v", bad, r)
+	for _, c := range [][2]string{{"d", "proj"}, {"e", "autre"}} {
+		if r := u.do(t, "alice", "create", map[string]any{"backend": c[0], "category": "cat", "name": c[1]}); r["ok"] != true {
+			t.Fatalf("create %v : %v", c, r)
+		}
+		path := c[0] + "/cat/" + c[1]
+		u.do(t, "alice", "open", map[string]any{"path": path})
+		if s := u.waitTab(t, "alice", path, "ready", 40*time.Second); s != "ready" {
+			t.Fatalf("onglet %s : %q", path, s)
 		}
 	}
+	if n := strings.Count(stdinLog286(u), claudeCanary286); n < 2 {
+		t.Errorf("jeton claude vu %d fois dans les stdin de session, attendu au moins 2 (une par projet, deux backends)", n)
+	}
+	if strings.Contains(u.calls(), "CANARYCLAUDE286") {
+		t.Errorf("jeton claude dans l'argv ou le manifeste :\n%s", u.calls())
+	}
 }
 
-// Jeton absent ET connexion « user » : la session s'ouvre (claude demandera /login) ; bandeau nommé « claude sans jeton ».
+func mustSpace286(t *testing.T) core.Space {
+	t.Helper()
+	sp, err := core.UserSpace("github-1111")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sp
+}
+
+// Aucun réglage « claudeAuth » : projectApply ne le connaît plus (ignoré ou refusé, jamais enregistré).
+func TestClaude286cNoClaudeAuthSetting(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	u.do(t, "alice", "projectApply", map[string]any{"path": p4, "claudeAuth": "project"})
+	r := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
+	if raw := fmt.Sprint(r); strings.Contains(raw, "claudeAuth") {
+		t.Errorf("réglage claudeAuth exposé : %s", raw)
+	}
+}
+
+// Jeton absent : la session s'ouvre SANS CLAUDE_CODE_OAUTH_TOKEN, avec un bandeau orange non cliquable « claude sans jeton ».
 func TestClaude286cNoTokenBanner(t *testing.T) {
 	u := ut4Start(t)
 	claudeOpen286(t, u)
-	if strings.Contains(stdinLog286(u), "CLAUDE_CODE_OAUTH_TOKEN=") && !strings.Contains(stdinLog286(u), "CLAUDE_CODE_OAUTH_TOKEN=\n") {
+	in := stdinLog286(u)
+	if strings.Contains(in, "CLAUDE_CODE_OAUTH_TOKEN=") && !strings.Contains(in, "CLAUDE_CODE_OAUTH_TOKEN=\n") {
 		t.Error("variable posée avec une valeur sans jeton")
+	}
+	found := false
+	for _, a := range alertsOf(t, u) {
+		if txt, _ := a["text"].(string); strings.Contains(txt, "claude sans jeton") {
+			found = true
+			if a["color"] != "orange" || a["click"] != false {
+				t.Errorf("bandeau claude sans jeton : %v (orange, non cliquable attendu)", a)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("bandeau « claude sans jeton : colle un jeton… » absent : %v", alertsOf(t, u))
+	}
+}
+
+// Jeton vieux de 11 mois (le 401 du relevé demande un faux point de consommation : tests core à venir) : bandeau nommé, orange, non cliquables ; la session s'ouvre quand même.
+func TestClaude286cOldTokenBanner(t *testing.T) {
+	u := ut4Start(t)
+	d := claudeVault286(t, "github-1111", claudeCanary286)
+	old := time.Now().AddDate(0, -11, -1).UTC().Format(time.RFC3339)
+	if err := os.WriteFile(filepath.Join(d, "meta.json"), []byte(`{"since":"`+old+`","sha256":"abcd1234ef56"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	claudeOpen286(t, u)
+	got := false
+	for _, a := range alertsOf(t, u) {
+		if txt, _ := a["text"].(string); strings.Contains(txt, "11 mois") && strings.Contains(txt, "renouveler") {
+			got = true
+			if a["color"] != "orange" || a["click"] != false {
+				t.Errorf("bandeau 11 mois : %v", a)
+			}
+		}
+		if txt, _ := a["text"].(string); strings.Contains(txt, "CANARYCLAUDE286") {
+			t.Errorf("jeton dans un bandeau : %v", a)
+		}
+	}
+	if !got {
+		t.Errorf("bandeau « jeton claude créé il y a 11 mois : à renouveler » absent : %v", alertsOf(t, u))
 	}
 }
 
@@ -192,42 +235,5 @@ func TestClaude286cNoPerBackendUsageScript(t *testing.T) {
 	st := usageState(t, u)
 	if l, _ := st["login"].(string); strings.Contains(l, "pour ce backend") {
 		t.Errorf("login = %q : plus de notion de backend", l)
-	}
-}
-
-// Variables du navigateur dans la session de l'UTILISATEUR (parité admin) : CL_BROWSER_HINT et CL_BROWSER_PATH_MAP avec /files/<login>/<cat>/<proj>, par stdin.
-func TestHint284cUserSessionGetsBrowserVars(t *testing.T) {
-	u := ut4Start(t)
-	claudeOpen286(t, u)
-	in := stdinLog286(u)
-	for _, name := range []string{"CL_BROWSER_HINT=", "CL_BROWSER_PATH_MAP="} {
-		if !strings.Contains(in, name) {
-			t.Errorf("%s absent du stdin de la session de l'utilisateur", name)
-		}
-	}
-	if !strings.Contains(in, "/files/alice/cat/proj") {
-		t.Errorf("URL /files/<login>/<cat>/<proj> absente de la correspondance :\n%s", in)
-	}
-	if strings.Contains(in, "/files/_admin") {
-		t.Error("l'espace de l'admin annoncé à un utilisateur")
-	}
-	if strings.Contains(u.calls(), "CL_BROWSER_PATH_MAP") {
-		t.Errorf("variables du navigateur dans l'argv :\n%s", u.calls())
-	}
-}
-
-// Recalcul à chaque session : un login renommé reçoit sa nouvelle URL (deux ouvertures, deux annonces).
-func TestHint284cRecomputedEverySession(t *testing.T) {
-	u := ut4Start(t)
-	claudeOpen286(t, u)
-	first := strings.Count(stdinLog286(u), "/files/alice/cat/proj")
-	if first == 0 {
-		t.Fatal("première session sans annonce")
-	}
-	u.do(t, "alice", "close", map[string]any{"path": p4})
-	u.do(t, "alice", "open", map[string]any{"path": p4})
-	u.waitTab(t, "alice", p4, "ready", 40*time.Second)
-	if second := strings.Count(stdinLog286(u), "/files/alice/cat/proj"); second <= first {
-		t.Errorf("annonces : %d puis %d, une nouvelle par session attendue", first, second)
 	}
 }
