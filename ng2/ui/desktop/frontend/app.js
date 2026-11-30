@@ -2136,6 +2136,9 @@ function trustRows(info) {
   add('setup', sp.setup, 'warn'); add('on_start', sp.onStart, 'warn'); add('watch', sp.watch);
   add('Montages', (sp.mounts || []).map((m) => (m.path || '') + (m.ro ? ' (lecture)' : ' (écriture)')), 'err');
   add('Scripts du dépôt', (info && info.risk && info.risk.scripts) || [], 'err');
+  // Variables d'environnement (env:, #285) : nom, valeur, origine (projet / template) ; « refusée » + raison pour une variable que le launcher n'appliquera pas
+  const vars = sp.env || [];
+  add('Variables d\'environnement', vars.map((v) => v.name + (v.value !== undefined && v.value !== '' ? '=' + v.value : '') + ' (' + (v.from || 'projet') + ')' + (v.refused ? ' — refusée : ' + v.refused : '')), vars.some((v) => v.refused) ? 'err' : 'warn');
   add('local', sp.local); if (sp.prefer) add('Backend préféré', [sp.prefer]);
   return rows;
 }
@@ -2144,6 +2147,7 @@ const trustNote = (info) => {
   if (r.exec) n.push(r.exec + ' commande' + (r.exec > 1 ? 's' : '') + ' exécutée' + (r.exec > 1 ? 's' : '') + ' dans le conteneur');
   if (r.hostMounts) n.push(r.hostMounts + ' montage' + (r.hostMounts > 1 ? 's' : '') + ' hors du projet');
   if (r.packages) n.push(r.packages + ' paquet' + (r.packages > 1 ? 's' : ''));
+  if (r.env) n.push(r.env + ' variable' + (r.env > 1 ? 's' : '') + ' d\'environnement');
   if (r.watch) n.push(r.watch + ' surveillance' + (r.watch > 1 ? 's' : ''));
   if (r.local) n.push(r.local + ' entrée' + (r.local > 1 ? 's' : '') + ' locale' + (r.local > 1 ? 's' : ''));
   return n.join(' · ');
