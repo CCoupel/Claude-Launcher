@@ -62,6 +62,13 @@ const ago = (months) => { const d = new Date(); d.setMonth(d.getMonth() - months
   await check('alerte à 11 mois : « à renouveler »', async () => { status = { set: true, sha256: 'x', since: ago(11), usage: { ok: true } }; const t = (await render()).text(); assert.ok(/à renouveler/.test(t) && /il y a 11 mois/.test(t), t.slice(0, 300)); });
   await check('sans jeton : aide et aucune empreinte', async () => { status = { set: false, usage: { ok: false, err: 'jeton claude absent' } }; const t = (await render()).text(); assert.ok(/aucun jeton enregistré/.test(t) && !/empreinte/.test(t) && !/dernière lecture/.test(t), t.slice(0, 200)); });
   await check('jeton posé mais lecture de consommation en échec : dit', async () => { status = { set: true, sha256: 'x', since: ago(1), usage: { ok: false, err: 'jeton claude refusé ou expiré' } }; const t = (await render()).text(); assert.ok(/dernière lecture de la consommation : jeton claude refusé ou expiré/.test(t), t.slice(0, 300)); });
+  await check('jeton enregistré mais consommation illisible : avertissement et état dits', async () => {
+    setReply = { ok: true, since: new Date().toISOString(), usageReadable: false, warning: 'consommation illisible avec ce jeton' };
+    const p = await render(), inp = find(p, (n) => n.tag === 'input'), btn = find(p, (n) => n.tag === 'button' && /Enregistrer le jeton/.test(n.text()));
+    inp.value = 'x'; btn.onclick(); await wait(20); assert.strictEqual(ST.cl.res.warn, 'consommation illisible avec ce jeton');
+    status = { set: true, sha256: 'x', since: ago(1), source: 'token', usage: { ok: false, unreadable: true, err: 'point injoignable' } };
+    const t = (await render()).text(); assert.ok(/jeton enregistré, consommation illisible : point injoignable/.test(t), t.slice(0, 300));
+  });
   await check('page Launcher : boîte Claude sous « Consommation », utilisateur seulement', async () => {
     status = { set: false, usage: { ok: true } };
     const mk = (key, label, group) => ({ key, label, group, type: 'int', editable: true, set: false, value: 300, default: 300, help: '' });

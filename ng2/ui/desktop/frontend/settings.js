@@ -2190,7 +2190,7 @@ function stPageClaudeUser(p) {
     i.value = ''; // vidé dès l'envoi, jamais réaffiché
     clAct(async (c) => {
       const r = await call('claudeTokenSet', { token: v });
-      c.res = !r || r.ok === false ? { err: (r && r.msg) || 'jeton refusé : rien n\'a été enregistré' } : { ok: 'Jeton claude enregistré : ta consommation est relue avec lui.' };
+      c.res = !r || r.ok === false ? { err: (r && r.msg) || 'jeton refusé : rien n\'a été enregistré' } : { ok: 'Jeton claude enregistré' + (r.usageReadable === false ? '.' : ' : ta consommation est relue avec lui.'), warn: r.warning || (r.usageReadable === false ? 'jeton enregistré, mais la consommation reste illisible avec lui' : '') };
     });
   }, 'pri');
   send.disabled = !!C.busy;
@@ -2207,8 +2207,9 @@ function stPageClaudeUser(p) {
   const rows = [['Source de la consommation', el('span', source === 'none' ? 't-orange' : 't-green', srcTxt), 'le jeton collé est préféré aux identifiants du hub'], ['Jeton claude', w, ''], ['', hint, ''],
     ['', el('span', 'dim', 'Dans un terminal : claude setup-token, puis colle le jeton ; il sert à lire ta consommation et il est fourni à toutes tes sessions de projet (jamais aux backends) ; stocké en clair dans ton coffre (#279).'), '']];
   const f = stForm(rows); f.classList.add('ghform'); body.appendChild(f);
-  if (st.set && st.usage && st.usage.ok === false) body.appendChild(el('div', 'fe err', '✗ dernière lecture de la consommation : ' + (st.usage.err || 'échec')));
+  if (st.set && st.usage && st.usage.ok === false) body.appendChild(el('div', 'fe err', '✗ ' + (st.usage.unreadable ? 'jeton enregistré, consommation illisible : ' : 'dernière lecture de la consommation : ') + (st.usage.err || 'échec')));
   if (C.res) body.appendChild(el('div', 'fe ' + (C.res.err ? 'err' : 'ok'), (C.res.err ? '✗ ' : '✓ ') + (C.res.err || C.res.ok)));
+  if (C.res && C.res.warn) body.appendChild(el('div', 'fe warn', '⚠ ' + C.res.warn));
   if (C.err) body.appendChild(el('div', 'fe err', '✗ ' + C.err));
   p.appendChild(stBox('Claude (consommation)', body, el('span', 'dim', 'claude setup-token · coffre')));
 }
