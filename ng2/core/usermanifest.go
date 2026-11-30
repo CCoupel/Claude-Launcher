@@ -213,6 +213,16 @@ func (e Engine) userRunArgsOpts(name, proj string, env EnvSpec, opts []string) (
 	return append(args, env.Image, "sh", "-c", UserBootstrapScript(int(uid), int(gid))), nil
 }
 
+// UserPodName : le pod d'un projet k8s d'utilisateur d'après le nom de son objet — « kubectl exec » vise un POD, jamais le StatefulSet : un nom logique (cl-<hash>-<cat>-<projet>,
+// ObjectName) reçoit le suffixe « -0 » de la réplique unique ; un nom de pod (« …-0 », issu de la découverte ou de l'ouverture) est gardé. UN SEUL point de résolution : tout
+// exec d'un backend d'utilisateur passe par userExecArgv. Limite : un projet dont le NOM finit par « -0 » est pris pour un pod déjà résolu.
+func UserPodName(name string) string {
+	if strings.HasSuffix(name, "-0") {
+		return name
+	}
+	return name + "-0"
+}
+
 // userExecArgv : exec dans le conteneur d'un projet d'utilisateur, TOUJOURS sous l'uid du traitement. docker/podman : « exec --user=<uid>:<gid> » ;
 // k8s : « kubectl exec … -- setpriv … env … <argv> » (positionnel, aucun shell, aucun repli sur su ni sur --init-groups).
 func (e Engine) userExecArgv(name string, tty bool, argv ...string) []string {
@@ -228,7 +238,7 @@ func (e Engine) userExecArgv(name string, tty bool, argv ...string) []string {
 				argv[i] = UserTmuxConf
 			}
 		}
-		a = append(a, name, "-c", "main", "--")
+		a = append(a, UserPodName(name), "-c", "main", "--")
 		a = append(a, strings.Fields(SetprivPrefix(uid, gid))...)
 		a = append(a, "env")
 		a = append(a, userEnvPairs...)

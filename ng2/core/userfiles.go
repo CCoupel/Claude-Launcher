@@ -46,16 +46,12 @@ func (e Engine) resolveUserPath(obj, abs, projDir string) (kind, real, rel strin
 	eb := &cappedBuf{max: 200}
 	c.Stderr = eb
 	out, err := readBounded(c, 4<<10)
-	l := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
-	valid := len(l) == 3 && (l[0] == "f" || l[0] == "d") && strings.HasPrefix(l[1], "/") && (l[1] == l[2] || strings.HasPrefix(l[1], strings.TrimRight(l[2], "/")+"/"))
-	if err != nil && !valid {
-		userFilesWhy("résolution : commande en échec (" + ScrubMessage(err.Error()) + ") — sortie d'erreur : " + stderrForLog(eb.b.String()) + " — sortie : " + stderrForLog(string(out))) // 404 à l'utilisateur : la cause est dite au journal du launcher
+	if err != nil {
+		userFilesWhy("résolution : commande en échec (" + ScrubMessage(err.Error()) + ") — sortie d'erreur : " + stderrForLog(eb.b.String())) // 404 à l'utilisateur : la cause est dite au journal du launcher
 		return "", "", "", false
 	}
-	if err != nil { // les trois lignes du script sont là et cohérentes : un code de sortie non nul de l'exec (fermeture du flux par kubectl) ne les invalide pas
-		userFilesWhy("résolution : code de sortie non nul malgré une sortie complète (" + ScrubMessage(err.Error()) + ") : acceptée")
-	}
-	if !valid {
+	l := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(l) != 3 || (l[0] != "f" && l[0] != "d") || !strings.HasPrefix(l[1], "/") || l[1] != l[2] && !strings.HasPrefix(l[1], strings.TrimRight(l[2], "/")+"/") {
 		userFilesWhy(fmt.Sprintf("résolution : sortie inattendue (%d lignes)", len(l)))
 		return "", "", "", false
 	}

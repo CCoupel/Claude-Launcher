@@ -28,9 +28,8 @@ func TestFiles404DitSaCauseAuJournal284(t *testing.T) {
 	}
 }
 
-// QUALIF 7.1.0.29 : la commande de résolution sortait en code 1. Sortie complète et cohérente malgré un code non nul : acceptée (journalisée) ; code 1 sans sortie : 404 et
-// la sortie d'erreur est au journal ; le script n'emploie plus « realpath -e » (absent de busybox).
-func TestFilesResolutionCodeDeSortie284(t *testing.T) {
+// Un échec de la commande de résolution reste un 404, et sa sortie d'erreur est au journal (jamais dans la réponse) ; le script n'emploie plus « realpath -e » (busybox).
+func TestFilesResolutionEchecDitSaCause284(t *testing.T) {
 	unixOnly(t)
 	if strings.Contains(userResolveScript, "realpath -e") {
 		t.Error("« realpath -e » n'est pas portable (busybox)")
@@ -38,15 +37,11 @@ func TestFilesResolutionCodeDeSortie284(t *testing.T) {
 	dir := t.TempDir()
 	script := `#!/bin/sh
 [ "$1" = "-H" ] && shift 2
-M=$(cat "` + dir + `/mode" 2>/dev/null)
 case "$1" in
   inspect) echo github-9 ;;
   exec)
     case "$*" in
-      *realpath*)
-        if [ "$M" = valid1 ]; then printf 'd\n/space/PROJETS/cat/p\n/space/PROJETS/cat/p\n'; exit 1; fi
-        echo "boom: pas de realpath" >&2; exit 1 ;;
-      *"ls -1Ap"*) echo "a.txt" ;;
+      *realpath*) printf 'd\n/space/PROJETS/cat/p\n/space/PROJETS/cat/p\n'; echo "boom: pods introuvable" >&2; exit 1 ;;
     esac ;;
 esac
 `
@@ -58,18 +53,37 @@ esac
 	var logs bytes.Buffer
 	log.SetOutput(&logs)
 	defer log.SetOutput(os.Stderr)
-	g := NewUserGate()
-	setMode(dir, "valid1")
-	if rec := serveOnce(e, g, ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "a.txt") {
-		t.Errorf("sortie complète, code 1 : %d %q", rec.Code, rec.Body.String())
+	if rec := serveOnce(e, NewUserGate(), ""); rec.Code != 404 || strings.Contains(rec.Body.String(), "boom") {
+		t.Errorf("échec : %d %q (une sortie complète avec un code non nul n'est PAS acceptée : elle masquait un vrai échec)", rec.Code, rec.Body.String())
 	}
-	logs.Reset()
-	setMode(dir, "fail")
-	if rec := serveOnce(e, g, ""); rec.Code != 404 || strings.Contains(rec.Body.String(), "boom") {
-		t.Errorf("échec : %d %q", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(logs.String(), "boom: pas de realpath") || !strings.Contains(logs.String(), "exit status 1") {
+	if !strings.Contains(logs.String(), "boom: pods introuvable") || !strings.Contains(logs.String(), "exit status 1") {
 		t.Errorf("journal sans la sortie d'erreur : %q", logs.String())
+	}
+}
+
+// k8s : « kubectl exec » vise le POD (…-0), jamais le nom logique du StatefulSet (« pods "cl-…" not found » en QUALIF) — pour /files comme pour tout exec d'un backend d'utilisateur.
+func TestExecDUtilisateurK8sVisePodNomme284(t *testing.T) {
+	s15Setup(t)
+	sp := s15Space(t, s15Alice, s15Yaml("mon-k8s"))
+	s15Vault(t, sp, "mon-k8s", s15Kubeconfig("k"))
+	b, ok := s15Backend(t, sp, "mon-k8s")
+	if !ok {
+		t.Fatal("backend k8s non chargé")
+	}
+	e := Engine{b}
+	obj := e.ObjectName("toto", "test")
+	for _, c := range []struct{ in, want string }{{obj, obj + "-0"}, {obj + "-0", obj + "-0"}} {
+		argv := e.ExecArgv(c.in, false, false, "echo", "x")
+		j := " " + strings.Join(argv, " ") + " "
+		if !strings.Contains(j, " exec -i "+c.want+" -c main ") {
+			t.Errorf("exec sur %q : cible %q absente de %v", c.in, c.want, argv)
+		}
+		if c.in == obj && strings.Contains(j, " "+obj+" ") {
+			t.Errorf("le nom logique du StatefulSet est visé : %v", argv)
+		}
+	}
+	if UserPodName("a") != "a-0" || UserPodName("a-0") != "a-0" {
+		t.Error("UserPodName")
 	}
 }
 
