@@ -91,6 +91,12 @@ const ago = (months) => { const d = new Date(); d.setMonth(d.getMonth() - months
   for (const [src, st0, re] of [['token', { set: true, sha256: 'ab12cd34…ef56', since: ago(2) }, /Source de la consommation.*jeton collé · empreinte ab12cd34…ef56/], ['hub', { set: false }, /identifiants du hub \(\/login\)/], ['none', { set: false }, /aucune \(consommation vide\)/]]) {
     await check('source de la consommation : ' + src, async () => { status = Object.assign({ source: src, usage: { ok: true } }, st0); const t = (await render()).text(); assert.ok(re.test(t), t.slice(0, 400)); });
   }
+  await check('admin : usageSource « hub » + usageNote affichés tels quels, jeton collé distinct', async () => {
+    const note = 'consommation actuellement lue avec les identifiants du hub ; ton jeton collé sera utilisé pour la consommation dans une prochaine version (v7.2.0)';
+    status = { set: true, tokenSet: true, sha256: 'ab12cd34…ef56', since: ago(2), source: 'token', usageSource: 'hub', usageNote: note, usage: { ok: true } };
+    const t = (await render()).text(); assert.ok(/identifiants du hub \(\/login\)/.test(t) && t.includes(note) && /empreinte SHA256 ab12cd34…ef56/.test(t), t.slice(0, 500));
+    assert.ok(/Source de la consommation\s+identifiants du hub \(\/login\)\s+le jeton collé est préféré/.test(t), 'source de consommation autre que le hub : ' + t.slice(0, 300));
+  });
   await check('source absente (ancien serveur) : déduite de set', async () => { status = { set: true, sha256: 'x', since: ago(1), usage: { ok: true } }; assert.ok(/jeton collé/.test((await render()).text())); status = { set: false, usage: { ok: true } }; assert.ok(/aucune/.test((await render()).text())); });
   if (ko) { console.log(ko + ' KO'); process.exit(1); }
   console.log('ok'); process.exit(0);
