@@ -2,6 +2,24 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261130] — v7.1.0 LOT-3.3 (#281) cycle 2 : configuration de l'utilisateur = configuration de l'admin filtrée, cohérence des niveaux
+
+- **[NEW]** `user-backends.md` §7 bis : pages Launcher et Conteneurs de l'admin rouvertes à l'utilisateur, filtrées par clé
+  côté serveur.
+  - Clés admises : Mise en page, Claude Code (`EXTRA_ENVS` par stdin, noms réservés refusés), Reprise (lecture par exec),
+    Teams et panes, `CTR_STOP_ON_EXIT` (P17 précisé), `USAGE_REFRESH_SEC` (≥ 300 s).
+  - Rubriques Projets et Couleurs absentes.
+  - Stockage : `users/<uid>/config.json` › `conf` et `users/<uid>/env.yaml` ; fusion commun → template → projet.
+- **[NEW]** `user-backends.md` §7 bis « Cohérence » : niveaux plateforme < utilisateur < projet, champ par champ ; bornes
+  non surchargeables ; réglages hérités en direct ou copiés à la création (PC1) ; affichage hérité / surchargé avec les
+  composants existants ; validation croisée (image retirée de la liste, défaut de backend, ressources, uid,
+  `EXTRA_ENVS`) ; un seul endroit par réglage et par niveau.
+- **[CHANGED]** §2 et §12.10 : `env.yaml` dans `users/<uid>/`. §11 : `configModel/Open/Validate/Save` (`config.conf`,
+  `env.yaml`) dans l'espace de l'utilisateur. `auth.md` §4 : ces écritures sont hors R1 pour l'utilisateur, sur ses propres
+  fichiers.
+- **[CHANGED]** `claude_options` de `config.json` est migré dans `conf.CLAUDE_OPTIONS` (lu, puis retiré à la première
+  écriture). Aucun changement BREAKING.
+
 ## [20261129] — v7.1.0 LOT-3.3 (#281) : jeton GitHub PAT/OAuth, connexion claude.ai et consommation par backend
 
 - **[NEW]** `user-backends.md` §11 : méthodes `githubTokenStatus`, `githubPatSet`, `githubPatDelete` ; consommation et connexion

@@ -39,7 +39,8 @@
 <racine>/.config/claude-launcher-ng2/users/<uid>/     (0700 ; <uid> = "github-<id numérique>" — P2)
 ├── backends.yaml      backends de l'utilisateur (k8s, docker, podman), images et défauts — §3
 ├── vault/             identifiants des backends (vault/<backend>/), PAT GitHub (vault/_github/token, §8), clé d'approbation (§6 bis), EN CLAIR 0600 (§7)
-├── config.json        réglages **globaux** de l'utilisateur : affichage, CLAUDE_OPTIONS, choix du jeton GitHub (§8)
+├── config.json        réglages **globaux** de l'utilisateur : affichage, choix du jeton GitHub (§8), section `conf` (§7 bis)
+├── env.yaml           ajouts communs aux conteneurs de l'utilisateur (onglet Conteneurs, §7 bis)
 └── traces.json        trace des projets vus (§5) — seul résidu lié aux projets
 ```
 
@@ -568,6 +569,111 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   copie temporaire (décision security et revue LOT-3.1 : jamais de contenu dans `argv` ni dans l'environnement ; droits et
   absence de lien vérifiés à chaque usage).
 
+## 7 bis. Configuration de l'utilisateur = configuration de l'admin filtrée **[NEW #281, cycle 2]**
+
+- **Règle de parité** : les pages **Launcher** et **Conteneurs** de l'utilisateur sont celles de l'admin, avec le même
+  composant, la même disposition et les mêmes pastilles d'effet.
+  - Le **filtre se fait par clé côté serveur** : `configModel` / `configOpen` ne renvoient à l'utilisateur que les clés de
+    la liste ci-dessous.
+  - Une rubrique sans clé n'est pas rendue, comme chez l'admin. Aucune nouvelle maquette.
+- **Liste blanche** des clés de `config.conf` admises dans `config.json` › `conf`. Types, bornes, aides, défauts et effets
+  sont ceux de `confmodel` (même validateur) :
+
+| Rubrique | Clés | Particularités pour l'utilisateur |
+|---|---|---|
+| Mise en page des panes | `LAYOUT_MODE`, `LAYOUT_LEFT_LEADER_PCT` | — |
+| Claude Code | `CLAUDE_OPTIONS`, `CLAUDE_DISABLE_MOUSE`, `CLAUDE_EXPERIMENTAL_TEAMS`, `EXTRA_ENVS` | `EXTRA_ENVS` : noms réservés refusés (`GH_TOKEN`, `GITHUB_*`, `CLAUDE_CONFIG_DIR`, `HOME`, `PATH`, `XDG_*`, `LANG`, `CL_*`, `TMUX*`) ; valeurs injectées comme les jetons (stdin → `tmux -e`, §8), jamais dans `argv`, l'URL de l'exec, le manifeste ou le `docker create -e` ; audit : noms seulement |
+| GitHub | (aucune clé de `config.conf`) | la boîte GitHub de l'admin est rendue avec le choix PAT / connexion (§8) ; `GITHUB_TOKEN` de l'admin n'est jamais lu |
+| Reprise de session | `RESUME_MODE`, `RESUME_MAX_AGE_H` | lecture par exec, voir « Reprise » ci-dessous |
+| Teams et panes | `ATTENTION_NOTIFY`, `TEAM_HIDE_IDLE_ENABLED`, `TEAM_HIDE_IDLE`, `LAYOUT_2ROW_LEADER_PCT`, `LAYOUT_3ROW_LEADER_NUM`, `LAYOUT_3ROW_MID_NUM`, `LAYOUT_3ROW_DEN` | — |
+| Conteneurs | `CTR_STOP_ON_EXIT` (défaut désactivé) | arrêt de **ses** conteneurs à la fin de claude, à sa demande ; **P17 précisé** : le launcher n'arrête jamais un conteneur d'utilisateur de lui-même ; relance sur Ouvrir ou F5 seulement (P20) |
+| Consommation | `USAGE_REFRESH_SEC` | borne basse **300 s** (§4) ; une valeur plus basse est refusée avec un message nommé |
+
+- **Réservées à l'admin, jamais renvoyées** : `GITHUB_DIR`, `GITHUB_DIRS`, `SHARE_WRITE_TIMEOUT` (la rubrique Projets
+  disparaît donc), `CLAUDE_CONFIG_DIR`, `GITHUB_TOKEN`, toute la rubrique Couleurs (`PANE_*`, `COLOR_PALETTE`). Les pages
+  Pools, Poste, Maquettes et Web restent réservées.
+- **Écriture** : `configSave {kind: "config.conf"}` dans l'espace d'un utilisateur écrit `config.json` › `conf`. Les autres
+  champs de `config.json` sont conservés.
+  - Écriture atomique, verrou, `0600`, conflit de version par `mtime` (§3).
+  - Une clé hors liste blanche → refus nommé « `<clé>` : réservée à l'administrateur », rien n'est écrit.
+  - Clé absente de `conf` = défaut de la plateforme (`↺ défaut` la retire).
+  - L'ancien champ `claude_options` est lu comme `conf.CLAUDE_OPTIONS`, puis retiré à la première écriture.
+- **Onglet Conteneurs** : `configSave {kind: "env.yaml"}` écrit `users/<uid>/env.yaml`. Il a les mêmes champs que
+  l'`env.yaml` du launcher de l'admin (`packages`, paquets par gestionnaire, `setup`, `on_start`) et aucun autre : `image`,
+  `mounts`, `env` et toute autre clé sont refusés nommément. Taille ≤ 64 Kio, même analyseur.
+  - Fusion à l'ouverture : **commun de l'utilisateur → `env-template.yaml` → `env.yaml` du projet**, comme l'admin
+    (commun du launcher → template → projet).
+  - L'admin et son `env.yaml` ne sont jamais lus pour un utilisateur.
+  - `setup` et `on_start` s'exécutent dans **ses** conteneurs, sous l'uid du traitement.
+- **Effets** : ceux de `confmodel`, avec la même pastille.
+  - **Immédiat** (dans l'instance de l'utilisateur) : mise en page, masquage, notifications, consommation.
+  - **Sessions claude** (à la prochaine ouverture) : Claude Code, Reprise.
+  - **Réouverture du projet** : Conteneurs, `CTR_STOP_ON_EXIT`.
+  - Les chemins de l'utilisateur lisent la configuration de **son espace**, jamais `a.conf()` de l'admin (test d'isolement).
+- **Reprise de session** : `lastSession` lu **dans le conteneur en marche**, à l'ouverture ou par la boucle de cartes,
+  jamais en démarrant pour lire.
+  - Exec fixe sous `AcquireExec`, 15 s, sortie ≤ 64 Kio, sur `/space/.claude/projects/<ProjectDirName(dossier)>/`.
+  - Lignes émises :
+    - dernier `.jsonl` non vide : identifiant validé `^[0-9a-f-]{36}$`, date ;
+    - `E` si la marque `/end-session` est présente (`grep -qF` dans le conteneur) ;
+    - teammates de `teams/session-<id8>/config.json` : noms ≤ 64 caractères, 50 au plus ;
+    - leader vivant (`kill -0` dans le conteneur).
+  - Mêmes règles que l'admin pour `ResumeShell` (`never` / `ask` / `always`, âge maximal, invite de respawn de la team).
+    Commande tapée : `claude --resume <id>` (id validé). Icône « ↺ » de l'arbre : comme l'admin, d'après la dernière
+    lecture.
+
+### Cohérence des niveaux de réglage (projet, utilisateur, plateforme)
+
+| Niveau (du plus faible au plus fort) | Où | Contenu |
+|---|---|---|
+| **P — plateforme** | chart (`users.*`), constantes du launcher, défauts de `confmodel`, image par défaut de la plateforme | **bornes** (`users.maxProjects`, `users.maxBackends`, `users.runAs`, `allowPrivateNetworks`, borne de 300 s, liste blanche des champs) et **valeurs par défaut** |
+| **U — utilisateur** | `config.json` › `conf` (§7 bis), `users/<uid>/env.yaml`, `backends.yaml` (`images:`, `defaults:`, `pod:` / `container:` et `run_as` de chaque backend) | réglages de l'utilisateur et **défauts de création** de ses projets |
+| **J — projet** | sur le backend : objet (options du pod ou du conteneur §5 bis, uid), `cl.meta` / `state.json` (couleur, mise en page, masquage), `.claude-launcher/env.yaml` (image, environnement) | exceptions propres au projet |
+
+1. **Qui gagne** : valeur effective = **J si posée, sinon U si posée, sinon P**, champ par champ. Une **borne** de P
+   n'est jamais une valeur par défaut : elle s'applique à tous les niveaux et ne se surcharge pas. Une valeur hors borne
+   est refusée nommément, à l'enregistrement **et** à l'usage.
+2. **Deux natures de réglage** :
+   - **Hérités en direct** (mise en page, masquage, Claude Code, Reprise, Consommation, `CTR_STOP_ON_EXIT`, commun
+     Conteneurs) : un projet sans exception suit la valeur actuelle de U ou P. Changer U change tous les projets qui
+     n'ont pas d'exception.
+   - **Copiés à la création** (backend, image, options du pod ou du conteneur, uid) : la valeur de U (`defaults:`,
+     `pod:` / `container:`, `run_as`) est **recopiée sur l'objet** quand le projet est créé, car le projet doit être
+     complet sur son backend (règle de rangement, P18). Changer ces défauts ensuite **ne modifie pas** les projets
+     existants (point **PC1**).
+3. **Affichage** : composants existants seulement, sans nouvel indicateur.
+   - **Hérité** : « Comme le réglage global (`<valeur>`) » (mise en page, masquage d'un projet), ou « défaut : `<valeur>` »
+     sous le champ (pages Launcher et Conteneurs).
+   - **Surchargé** : la valeur est sélectionnée avec « ↺ défaut » ou « ↺ » pour revenir à l'héritage.
+   - **Copiés** : le défaut actuel du backend est affiché **en regard** du champ du projet (M4). Un écart entre la valeur
+     du projet et le défaut actuel n'est pas une erreur.
+4. **Validation croisée** (même code à l'enregistrement et à l'usage) :
+   - **Image** : la liste blanche est `images:` ∪ l'image de la plateforme.
+     - Image du projet absente de la liste (retirée depuis) → refus à l'ouverture, nommé : « image `<x>` retirée de ta
+       liste d'images : rajoute-la (Réglages › Défauts) ou choisis une autre image du projet ». La valeur est montrée
+       hors liste (en rouge) dans les réglages du projet.
+     - `defaults.image` doit être dans la liste (déjà en place).
+     - L'`env.yaml` commun ne peut pas porter d'image.
+   - **Backend par défaut** : `defaults.backend` doit être déclaré. Retirer ce backend sans changer le défaut → refus
+     nommé « `defaults.backend` désigne ce backend : choisis-en un autre avant de le retirer ».
+   - **Ressources** : `limits ≥ requests` ; quantités analysées strictement (§5 bis) ; aucun plafond CPU ni mémoire (P26) ;
+     `users.maxProjects` vérifié à la création.
+   - **uid** : non nul à tous les niveaux (D3) ; ordre Helm → backend → projet (§5 bis).
+   - **Consommation** : `USAGE_REFRESH_SEC ≥ 300`.
+   - **`EXTRA_ENVS`** : noms réservés refusés ; collision avec une variable du launcher refusée.
+5. **Aucun doublon d'écran** : chaque réglage n'a qu'**un** endroit par niveau.
+   - Mise en page : Launcher (U), Projet (J).
+   - Image : Défauts (U : liste et défaut), Projet (J : choix).
+   - Ressources : Backends (U : défauts du backend), Projet (J).
+   - Paquets : Conteneurs (U, commun), `env.yaml` du projet (J).
+   - Les rubriques « Conteneurs » de la page Launcher (comportement : `CTR_STOP_ON_EXIT`) et `container:` d'un backend
+     (ressources par défaut) gardent leurs libellés distincts de l'admin. Aucune valeur n'est éditable à deux endroits du
+     même niveau.
+
+- **PC1 (à confirmer par l'utilisateur, recommandation retenue en attendant)** : un défaut copié qui change ne se propage
+  pas aux projets existants. L'écart est visible dans les réglages du projet (défaut en regard), et « ↺ défauts du
+  backend » l'aligne projet par projet.
+
 ## 8. Jeton GitHub de l'utilisateur **[NEW / CHANGED #281]** (P5 « les 2 », LOT-3.3)
 
 | Choix (`config.json` › `github_token`) | Source | Usage |
@@ -712,6 +818,8 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 | (existantes) `configOpen/Save/Validate` sur `backends.yaml`, `secretSet/Delete/Status`, `backendTest`, `create`, `open`, `refresh`… | user | **portée = espace de l'identité** ; fichiers de l'admin réservés à l'admin (R1 inchangée) ; `refresh` démarre un projet arrêté (§5) |
 | `userBackendAdd` | user | **création atomique** d'un backend avec ses secrets (§3 « Création ») ; validation complète, puis écriture tout ou rien ; réponse `{ok, backend, warnings}` ou `{ok:false, field, code, msg}` ; aucun test automatique |
 | `userBackendRemove` | user | retire la déclaration **et** le coffre sous le même verrou (coffre orphelin purgé ; « backend inconnu » sans l'un ni l'autre ; échec de suppression du coffre → erreur « réessaie ») ; plafond des dépôts (60/min) ; ses projets disparaissent de l'arbre (traces purgées après confirmation), rien n'est supprimé chez l'utilisateur |
+| `configModel` / `configOpen` / `configValidate` / `configSave` `{kind: "config.conf"}` | user | **[CHANGED #281]** espace de l'utilisateur → `config.json` › `conf`, modèle filtré par la liste blanche (§7 bis) ; clé hors liste → refus nommé ; audit `user.config.save {kind, keys}` (noms seulement) |
+| `configOpen` / `configValidate` / `configSave` `{kind: "env.yaml"}` | user | **[NEW #281]** `users/<uid>/env.yaml` (champs de l'`env.yaml` du launcher seulement, §7 bis) ; audit `user.config.save` |
 | `githubTokenStatus` | user | **[NEW #281]** `{mode, pat: {set, sha256, login, expires}, oauth: {available, present, since, expires}}` (§8) ; jamais de valeur de jeton |
 | `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
 | `githubPatSet` | user | **[NEW #281]** `{token}` → vérifié (`GET /user`), écrit dans le coffre ; réponse `{ok, login, expires, warning?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) |
@@ -741,7 +849,7 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 8. `/files` d'un projet arrêté → `404` sans démarrage ; F5 → démarrage sans session claude ; aucun arrêt automatique ;
    le sondage ne relance jamais un projet arrêté (P20 tranché).
 10. **Aucune donnée projet dans le launcher** : `users/<uid>/` ne contient que `backends.yaml`, `vault/`, `config.json`,
-   `traces.json` (champs de §2 seulement) — test de schéma. Purger n'émet aucune commande vers le backend.
+   `env.yaml` (§7 bis), `traces.json` (champs de §2 seulement) — test de schéma. Purger n'émet aucune commande vers le backend.
 11. Identifiants **collés** seulement : aucune API ne lit un chemin local ; contrôles PEM/YAML/taille (test).
 12. Approbation : un `trust.json` sans HMAC valide (forgé, copié pour un autre contenu, clé changée) est ignoré et
    l'approbation redemandée (tests) ; la clé d'approbation n'est jamais envoyée au backend.

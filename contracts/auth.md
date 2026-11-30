@@ -194,6 +194,10 @@ kubelet ──http──► [launcher :8082] /healthz /readyz seulement (aucune 
   répondent `error: « … indisponible dans votre espace »`. **Champs R1 de son propre `backends.yaml`** : `type: host`,
   `kubeconfig`, `context`, `volumes` et les clés de pod ci-dessous ; **`namespace` y est libre** (il déclare le sien,
   #257). Le `backends.yaml` de l'admin garde la liste complète ci-dessous (dont `namespace`).
+- **[NEW v7.1.0, #281 cycle 2]** Dans l'instance d'un `user`, `configSave` / `configApply` sur `config.conf` et sur
+  `env.yaml` (launcher) sont **hors R1**. Ils n'écrivent que dans **son** espace (`users/<uid>/config.json` › `conf`,
+  `users/<uid>/env.yaml`) et sur la liste blanche de `user-backends.md` §7 bis. Ils n'écrivent jamais le `config.conf` ni
+  l'`env.yaml` de l'admin, qui restent R1. Une clé réservée → refus nommé, rien n'est écrit.
 - **Échec fermé** : une méthode absente de ce classement est traitée comme **R1**. Un test énumère les `case` du
   dispatch (et `secretMethods`) et échoue si une méthode n'est pas classée (MAJ-2).
 - **Champs R1 de `backends.yaml`** (empreinte `AdminFieldsChanged(old, new)`, échec fermé : YAML illisible = changé) :
