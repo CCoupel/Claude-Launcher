@@ -1,5 +1,5 @@
-// #286 (LOT-4, D4) : boîte « Claude (consommation) » de l'utilisateur (jeton setup-token) — settings.js RÉEL sous node, minuteries STRICTES (Chrome : jamais une fonction native appelée comme méthode d'objet).
-// Jeton jamais réaffiché, champ vidé à l'envoi, œil grisé, refus nommé, état = empreinte + date + « il y a N mois » (alerte 11 mois), Supprimer, aide #279 ; admin sans boîte.
+// #286 (LOT-4, D4) : boîte « Claude (consommation) » de l'utilisateur (jeton setup-token), utilisateur ET admin (parité D6) — settings.js RÉEL sous node, minuteries STRICTES (Chrome : jamais une fonction native appelée comme méthode d'objet).
+// Jeton jamais réaffiché, champ vidé à l'envoi, œil grisé, refus nommé, état = empreinte + date + « il y a N mois » (alerte 11 mois), Supprimer, aide #279 ; source de la consommation (jeton collé / identifiants du hub / aucune).
 // Usage : node user_claude286.js settings.js
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const byId = {};
@@ -70,9 +70,21 @@ const ago = (months) => { const d = new Date(); d.setMonth(d.getMonth() - months
     ST.page = 'launcher'; ST.cl = null; ST.gh = null; ctx.stRenderPage = () => {};
     stPageConf(new N('div')); await wait(); const p = new N('div'); stPageConf(p); const t = p.text();
     assert.ok(t.indexOf('Consommation') >= 0 && t.indexOf('Claude (consommation)') > t.indexOf('Consommation'), 'boîte Claude absente ou avant Consommation : ' + t.slice(0, 200));
-    ctx.whoSpace = null; ST.cl = null; const pa = new N('div'); stPageConf(pa); await wait(); const pb = new N('div'); stPageConf(pb);
-    assert.ok(!/Claude \(consommation\)/.test(pb.text()), 'boîte Claude présente pour l\'admin'); ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
   });
+  await check('PARITÉ : l\'admin voit la même boîte Claude, mêmes textes, sous Consommation', async () => {
+    const mk = (key, label, group) => ({ key, label, group, type: 'int', editable: true, set: false, value: 60, default: 60, help: '' });
+    const model = { groups: [{ id: 'conso', label: 'Consommation' }], unrecognized: [], settings: [mk('USAGE_REFRESH_SEC', 'Relevé', 'conso')] };
+    status = { set: true, sha256: 'ab12cd34…ef56', since: ago(3), source: 'token', usage: { ok: true } };
+    const page = async (admin) => { ctx.whoSpace = admin ? null : { admin: false, login: 'alice', backends: [] }; ST.docs = { conf: { loading: false, model, exists: true, d: { v: { USAGE_REFRESH_SEC: '60' }, reset: {}, token: '', tokenDel: false }, o: { v: {} } } }; ST.page = 'launcher'; ST.cl = null; ST.gh = null; ctx.stRenderPage = () => {}; stPageConf(new N('div')); await wait(); const p = new N('div'); stPageConf(p); return p; };
+    const pu = await page(false), pa = await page(true);
+    const box = (p) => { let t = ''; walk(p, (n) => { if (!t && /Claude \(consommation\)/.test(n.text()) && /\bstbox\b/.test(n.className || '')) t = n.text(); }); return t; };
+    assert.ok(box(pa) && box(pa) === box(pu), 'boîte différente ou absente chez l\'admin');
+    ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
+  });
+  for (const [src, st0, re] of [['token', { set: true, sha256: 'ab12cd34…ef56', since: ago(2) }, /Source de la consommation.*jeton collé · empreinte ab12cd34…ef56/], ['hub', { set: false }, /identifiants du hub \(\/login\)/], ['none', { set: false }, /aucune \(consommation vide\)/]]) {
+    await check('source de la consommation : ' + src, async () => { status = Object.assign({ source: src, usage: { ok: true } }, st0); const t = (await render()).text(); assert.ok(re.test(t), t.slice(0, 400)); });
+  }
+  await check('source absente (ancien serveur) : déduite de set', async () => { status = { set: true, sha256: 'x', since: ago(1), usage: { ok: true } }; assert.ok(/jeton collé/.test((await render()).text())); status = { set: false, usage: { ok: true } }; assert.ok(/aucune/.test((await render()).text())); });
   if (ko) { console.log(ko + ' KO'); process.exit(1); }
   console.log('ok'); process.exit(0);
 })();

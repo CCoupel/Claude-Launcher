@@ -1439,11 +1439,11 @@ function stPageConf(p) {
         rows.push([x.label, cell, hint]);
       }
       if (rows.length) p.appendChild(stBox(g.label, stForm(rows)));
-      if (g.id === 'conso' && stUserSpace() && !platform) { stPageClaudeUser(p); clDone = true; } // jeton claude (setup-token) : boîte « Claude » sous « Consommation » (#286)
+      if (g.id === 'conso' && !platform) { stPageClaudeUser(p); clDone = true; } // admin ET utilisateur (parité, D6) // jeton claude (setup-token) : boîte « Claude » sous « Consommation » (#286)
       if (!rows.length && g.id === 'github' && stUserSpace() && !platform) { stPageGithubUser(p); ghDone = true; } // groupe sans clé : boîte §8 (PAT / jeton de la connexion)
     }
     if (stUserSpace() && !platform && !ghDone) stPageGithubUser(p);
-    if (stUserSpace() && !platform && !clDone) stPageClaudeUser(p);
+    if (!platform && !clDone) stPageClaudeUser(p);
     if (platform && (D.model.unrecognized || []).length) {
       const b = el('div');
       b.append(el('p', 'note', 'Variables de config.conf écrites sous une forme non reconnue (boucle, eval, +=, valeur composée…) : elles sont conservées telles quelles et ne se modifient que dans l\'éditeur YAML.'), el('p', 'm', D.model.unrecognized.join(', ')));
@@ -2196,13 +2196,15 @@ function stPageClaudeUser(p) {
   send.disabled = !!C.busy;
   i.addEventListener('keydown', (e) => { if (e.key === 'Enter') send.click(); });
   w.append(el('span', 'ghfield'), i, send); w.firstChild.append(eye);
+  const source = st.source || (st.set ? 'token' : 'none'); // « token » : jeton collé · « hub » : identifiants du hub (/login, admin) · « none »
   const hint = el('span', '');
   if (st.set) {
     hint.append('enregistré · empreinte SHA256 ' + (st.sha256 || '?') + (valid ? ' · collé le ' + ghDay(since) + ' (' + clAgo(months) + ')' : '') + ' · valable environ 1 an — jamais réaffiché : colle un nouveau jeton pour le remplacer · ');
     hint.appendChild(stBtn('Supprimer', () => clAct(async (c) => { const r = await call('claudeTokenDelete'); c.res = r && r.ok === false ? { err: r.msg || 'suppression refusée' } : { ok: 'Jeton claude supprimé.' }; }), 'danger'));
     if (old) hint.append(el('span', 't-orange', ' · à renouveler : créé ' + clAgo(months)));
-  } else hint.textContent = 'aucun jeton enregistré : sans lui, la consommation reste vide et claude demandera /login dans chaque projet.';
-  const rows = [['Jeton claude', w, ''], ['', hint, ''],
+  } else hint.textContent = source === 'hub' ? 'aucun jeton collé : la consommation et les sessions utilisent les identifiants du hub (/login) ; colle un jeton pour le préférer.' : 'aucun jeton enregistré : sans lui, la consommation reste vide et claude demandera /login dans chaque projet.';
+  const srcTxt = source === 'token' ? 'jeton collé' + (st.sha256 ? ' · empreinte ' + st.sha256 : '') + (valid ? ' · ' + ghDay(since) : '') : source === 'hub' ? 'identifiants du hub (/login)' : 'aucune (consommation vide)';
+  const rows = [['Source de la consommation', el('span', source === 'none' ? 't-orange' : 't-green', srcTxt), 'le jeton collé est préféré aux identifiants du hub'], ['Jeton claude', w, ''], ['', hint, ''],
     ['', el('span', 'dim', 'Dans un terminal : claude setup-token, puis colle le jeton ; il sert à lire ta consommation et il est fourni à toutes tes sessions de projet (jamais aux backends) ; stocké en clair dans ton coffre (#279).'), '']];
   const f = stForm(rows); f.classList.add('ghform'); body.appendChild(f);
   if (st.set && st.usage && st.usage.ok === false) body.appendChild(el('div', 'fe err', '✗ dernière lecture de la consommation : ' + (st.usage.err || 'échec')));
