@@ -582,11 +582,11 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 | Rubrique | Clés | Particularités pour l'utilisateur |
 |---|---|---|
 | Mise en page des panes | `LAYOUT_MODE`, `LAYOUT_LEFT_LEADER_PCT` | — |
-| Claude Code | `CLAUDE_OPTIONS`, `CLAUDE_DISABLE_MOUSE`, `CLAUDE_EXPERIMENTAL_TEAMS`, `EXTRA_ENVS` | `EXTRA_ENVS` : noms réservés refusés (`GH_TOKEN`, `GITHUB_*`, `CLAUDE_CONFIG_DIR`, `HOME`, `PATH`, `XDG_*`, `LANG`, `CL_*`, `TMUX*`) ; valeurs injectées comme les jetons (stdin → `tmux -e`, §8), jamais dans `argv`, l'URL de l'exec, le manifeste ou le `docker create -e` ; audit : noms seulement |
+| Claude Code | `CLAUDE_OPTIONS`, `CLAUDE_DISABLE_MOUSE`, `CLAUDE_EXPERIMENTAL_TEAMS`, `EXTRA_ENVS` | **`CLAUDE_OPTIONS`** **[CHANGED, audit]** : seuls les lettres, chiffres, espaces, `- _ = . , : / @ +` et `${NOM}` sont admis ; `; \| & ' < > ( ) ! * ? ~ #` (et tout autre caractère) sont refusés nommément. **`EXTRA_ENVS`** : noms réservés refusés (`GH_TOKEN`, `GH_*`, `GITHUB_*`, `GIT_CONFIG*`, `CLAUDE_CONFIG_DIR`, `HOME`, `PATH`, `XDG_*`, `LANG`, `CL_*`, `TMUX*`) ; `$` refusé dans les valeurs, qui sont posées **telles quelles** (aucune expansion) ; valeurs injectées comme les jetons (stdin → `tmux -e`, §8), jamais dans `argv`, l'URL de l'exec, le manifeste ou le `docker create -e` ; audit : noms seulement |
 | GitHub | (aucune clé de `config.conf`) | la boîte GitHub de l'admin est rendue avec le choix PAT / connexion (§8) ; `GITHUB_TOKEN` de l'admin n'est jamais lu |
 | Reprise de session | `RESUME_MODE`, `RESUME_MAX_AGE_H` | lecture par exec, voir « Reprise » ci-dessous |
 | Teams et panes | `ATTENTION_NOTIFY`, `TEAM_HIDE_IDLE_ENABLED`, `TEAM_HIDE_IDLE`, `LAYOUT_2ROW_LEADER_PCT`, `LAYOUT_3ROW_LEADER_NUM`, `LAYOUT_3ROW_MID_NUM`, `LAYOUT_3ROW_DEN` | — |
-| Conteneurs | `CTR_STOP_ON_EXIT` (défaut désactivé) | arrêt de **ses** conteneurs à la fin de claude, à sa demande ; **P17 précisé** : le launcher n'arrête jamais un conteneur d'utilisateur de lui-même ; relance sur Ouvrir ou F5 seulement (P20) |
+| Conteneurs | `CTR_STOP_ON_EXIT` (défaut désactivé) | arrêt de **ses** conteneurs à la fin de claude, à sa demande, **seulement si l'absence de session tmux est certaine** (`SessionAbsentSure`) : une erreur d'exec, un délai dépassé ou une réponse ambiguë **ne ferment rien** ; **P17 précisé** : le launcher n'arrête jamais un conteneur d'utilisateur de lui-même ; relance sur Ouvrir ou F5 seulement (P20) |
 | Consommation | `USAGE_REFRESH_SEC` | borne basse **300 s** (§4) ; une valeur plus basse est refusée avec un message nommé |
 
 - **Réservées à l'admin, jamais renvoyées** : `GITHUB_DIR`, `GITHUB_DIRS`, `SHARE_WRITE_TIMEOUT` (la rubrique Projets
@@ -722,8 +722,13 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   - **Session déjà ouverte (P4)** : il est posé par `tmux set-environment -t <session>` sur les deux variables. Les nouveaux
     panes et teammates l'héritent ; le claude déjà lancé garde l'ancienne valeur. La pastille « sessions claude » le dit.
   - **Jeton vide** : les deux variables sont retirées (`set-environment -r`).
-- tmux < 3.2 dans l'image (pas de `-e`) : la session est ouverte sans jeton, avec l'avertissement nommé « tmux <version> trop
-  ancien dans l'image `<image>` : jeton GitHub non transmis (tmux ≥ 3.2 requis) ».
+- **Repli si tmux < 3.2 ou si `new-session -e` échoue** **[CHANGED, audit — remplace « jeton non transmis »]** :
+  1. la session est créée **sans** `-e` ;
+  2. les variables (jetons, `EXTRA_ENVS`) sont posées par `tmux set-environment`, avec les valeurs lues sur stdin ;
+  3. le premier pane est relancé par `respawn-pane -k` pour qu'il les hérite.
+  - L'ouverture **n'échoue jamais** pour cette raison. Une note nommée (bandeau `github-tmux`) signale le repli.
+  - **Limite** : si `respawn-pane` échoue, seuls les **nouveaux** panes (teammates) ont les variables. Le premier pane
+    reste sans elles, et la note le dit.
 - Le jeton est visible dans l'environnement des processus **du conteneur de l'utilisateur** (son propre conteneur, risque
   accepté). Il n'est jamais visible côté launcher ni dans l'API du backend.
 
@@ -771,7 +776,7 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 - Hors périmètre (#281) : clone d'un dépôt privé avec ce jeton (issue de suivi).
 - **Présentation** : les bandeaux de ce paragraphe passent par le composant d'alertes existant de l'admin (`alerts` du
   snapshot de l'utilisateur), en **orange**, **non cliquables** et non masquables.
-  - Un bandeau par type : `github-gh` (`gh` absent), `github-tmux` (tmux trop ancien), `github-oauth` (jeton de la connexion
+  - Un bandeau par type : `github-gh` (`gh` absent), `github-tmux` (repli tmux sans `-e`), `github-oauth` (jeton de la connexion
     absent), `github-expire` (échéance ou expiration), `github-setup` (échec de `setup-git`), `github-vault` (coffre non
     conforme), `github-misc` (autre).
   - Les notes de la dernière ouverture remplacent les précédentes.
@@ -851,6 +856,12 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 10. **Aucune donnée projet dans le launcher** : `users/<uid>/` ne contient que `backends.yaml`, `vault/`, `config.json`,
    `env.yaml` (§7 bis), `traces.json` (champs de §2 seulement) — test de schéma. Purger n'émet aucune commande vers le backend.
 11. Identifiants **collés** seulement : aucune API ne lit un chemin local ; contrôles PEM/YAML/taille (test).
+13. **[NEW #281 cycle 2]** Config de l'utilisateur (§7 bis), tests de table :
+   - `CLAUDE_OPTIONS` avec un caractère interdit → refus ;
+   - `EXTRA_ENVS` avec un nom réservé (dont `GH_*`, `GIT_CONFIG*`) ou un `$` dans la valeur → refus ;
+   - canari d'`EXTRA_ENVS` absent de l'`argv` et de l'URL de l'exec ;
+   - `CTR_STOP_ON_EXIT` avec exec en erreur → aucun arrêt ;
+   - repli tmux (`-e` en échec) → variables présentes après `respawn-pane`.
 12. Approbation : un `trust.json` sans HMAC valide (forgé, copié pour un autre contenu, clé changée) est ignoré et
    l'approbation redemandée (tests) ; la clé d'approbation n'est jamais envoyée au backend.
 9. Aucun PVC ni volume créé ou supprimé par le launcher (test : kubectl/docker factices, aucun `create pvc` / `volume create`).
