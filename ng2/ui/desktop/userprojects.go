@@ -1034,8 +1034,12 @@ func (u *userSpace) projectPurge(a userProjArgs) (any, error) {
 	} else {
 		n, perr = u.sp.PurgeTrace(bn, name)
 	}
-	if perr != nil || n == 0 {
-		return refusal("", "invalid", "aucune trace à purger"), nil
+	if perr != nil { // une erreur de lecture ou d'écriture des traces n'est PAS « rien à purger » : elle est dite
+		return refusal("", "io", "traces illisibles ou non inscriptibles : "+core.ScrubMessage(perr.Error())), nil
+	}
+	if n == 0 { // la ligne affichée n'a plus de trace (déjà purgée, ou liste périmée) : succès idempotent, la liste est relue — jamais un refus muet
+		u.invalidate() // sans lecture ni commande ici : la prochaine liste repart d'une découverte neuve
+		return map[string]any{"ok": true, "msg": "aucune trace à purger (déjà purgée) ; la liste est relue"}, nil
 	}
 	where := "le stockage de ton backend"
 	if bs, err := u.sp.LoadBackends(); err == nil {

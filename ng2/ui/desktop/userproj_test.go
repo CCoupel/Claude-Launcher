@@ -85,3 +85,18 @@ func TestProj275PurgerSansCommandeVersLeBackend(t *testing.T) {
 		t.Errorf("commande lancée par un projectPurge refusé :\n%s", c)
 	}
 }
+
+// Purger une ligne sans trace (déjà purgée / liste périmée) : succès idempotent nommé, jamais un refus muet ; aucune commande vers le backend.
+func TestProj275PurgerSansTraceIdempotent292(t *testing.T) {
+	u := ub257Start(t)
+	ub257DeclareDocker(t, "github-1111", "d", "tcp://93.184.216.34:2376", "")
+	for i := 0; i < 2; i++ {
+		raw, res, e := u.call(t, "alice", "projectPurge", map[string]any{"path": "d/toto/test2", "backend": "d", "project": "test2"})
+		if e != "" || res["ok"] != true || !strings.Contains(raw, "déjà purgée") {
+			t.Errorf("purge sans trace n°%d : %s", i+1, raw)
+		}
+	}
+	if c := u.calls(); c != "" {
+		t.Errorf("commande vers le backend :\n%s", c)
+	}
+}
