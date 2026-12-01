@@ -638,8 +638,10 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
        - `apk` / `dnf` sinon ;
        - un outil encore absent → marqueur `/space/.claude-launcher/tools-missing` (`tools-missing:<outils>`) ;
     5. **« prêt »** : `/space/.claude-launcher/ready`. Le launcher l'attend **300 s au plus** (`userReadyWait`), puis, si
-       le marqueur `tools-missing` existe : refus nommé « outils manquants dans le conteneur : … — leur installation a
-       échoué (réseau du backend ?) ; utilise une image qui les contient » (projet conservé, arrêté : #302 ci-dessous) ;
+       le marqueur `tools-missing` existe : refus nommé « outils manquants dans le conteneur : … — installation
+       échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer » (#302
+       ci-dessous). **Image générique** (décision de l'utilisateur, #308 non retenue) : aucune image avec les outils
+       préinstallés n'est recommandée ; les outils sont installés au besoin par le bootstrap ;
     6. **`gh` après « prêt », en arrière-plan** : `timeout 90` s (`CL_PKG_TIMEOUT_GH`), son **propre** `apt-get update`
        (l'index est vidé après la première installation), journal `/space/.claude-launcher/gh-install.log`. Le marqueur
        d'échec suit §8. `gh` absent ne bloque jamais l'ouverture ;
@@ -1104,7 +1106,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - `GH_TOKEN` est injecté quand même.
   - Aucun `.gitconfig` n'est modifié.
   - Bandeau nommé : « `gh` absent de l'image `<image>` : git https sans jeton (push/pull demanderont un mot de passe) —
-    ajoute `gh` à ton image ou utilise une image qui le contient ».
+    l'installation de gh se refait à la prochaine ouverture ; rouvre le projet pour réessayer ».
 - **Échec de `setup-git`** : bandeau « configuration git impossible : `<première ligne filtrée>` » (`ScrubMessage`), ouverture
   poursuivie.
 

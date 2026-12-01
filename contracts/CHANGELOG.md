@@ -2,6 +2,14 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261201] — v7.1.0 LOT-5 (#302, #281) : image générique (#308 non retenue)
+
+- **[CHANGED]** `user-backends.md` §5 bis (étape 5) : le refus « outils manquants » invite à **rouvrir le projet** (nouvel
+  essai d'installation) et non plus à changer d'image. **Image générique** : aucune image avec les outils préinstallés
+  n'est recommandée (décision de l'utilisateur, #308 non retenue).
+- **[CHANGED]** §8 : bandeau « `gh` absent » : « l'installation de gh se refait à la prochaine ouverture ; rouvre le
+  projet pour réessayer » (au lieu de « ajoute gh à ton image »).
+
 ## [20261201] — v7.1.0 LOT-5 (#302, #292, #281) : contrat aligné sur le bootstrap livré
 
 - **[CHANGED]** `user-backends.md` §5 bis : ordre du bootstrap écrit tel que livré :
