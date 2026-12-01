@@ -263,7 +263,14 @@ func SourceEnvLocal(tmux func(args ...string) *exec.Cmd, cmds string) error {
 		return errors.New("écriture des variables impossible")
 	}
 	f.Close()
-	return tmux("source-file", f.Name()).Run()
+	if out, err := tmux("source-file", f.Name()).CombinedOutput(); err != nil { // la raison de tmux (jamais le contenu du fichier : tmux ne le recopie pas), 1re ligne
+		why, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+		if why = ScrubMessage(why); why != "" {
+			return errors.New("tmux source-file : " + why)
+		}
+		return err
+	}
+	return nil
 }
 
 // SweepEnvFiles : au démarrage du launcher, supprime les fichiers de variables « .cl-env.* » orphelins laissés par un arrêt brutal sur les tmpfs (/dev/shm, $XDG_RUNTIME_DIR) — seulement
