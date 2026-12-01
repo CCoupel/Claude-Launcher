@@ -228,7 +228,33 @@ const S = {
   focusNav: true,
 };
 
-function flash(m) { const e = $('msg'); e.textContent = m; }
+function flash(m, path) {
+  const e = $('msg'); e.textContent = m;
+  // message lié à un projet (#259) : cliquable → le projet est sélectionné, déplié et mis en évidence dans l'arbre
+  if (typeof path === 'string' && path) { e.dataset.path = path; e.classList.add('link'); e.title = 'cliquer : aller au projet dans l\'arbre'; } else { delete e.dataset.path; e.classList.remove('link'); e.title = ''; }
+}
+// « <catégorie>/<projet> » d'un chemin (admin : …/cat/proj ; utilisateur : backend/cat/proj) : l'utilisateur sait sur quel projet agir
+function projLabel(path) { const r = rowOf(path); const segs = String(path || '').split(/[\\/]/).filter(Boolean); return segs.length >= 2 ? segs.slice(-2).join('/') : (r && r.name) || segs.join('/'); }
+// Erreur d'un projet : « ⚠ cat/proj : <erreur> », cliquable, et le projet est signalé dans l'arbre quelques secondes (S.errProj) ; jamais d'ordre de l'arbre modifié
+function projFlash(path, text) {
+  flash('⚠ ' + projLabel(path) + ' : ' + text, path);
+  S.errProj = S.errProj || {}; S.errProj[path] = Date.now() + 15000;
+  if (typeof renderTree === 'function' && S.snap) { renderTree(); const row = document.querySelector && document.querySelector('#tree .row[data-path="' + String(path).replace(/"/g, '\\"') + '"]'); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' }); }
+  setTimeout(() => { if (S.errProj && S.errProj[path] <= Date.now() && typeof renderTree === 'function') renderTree(); }, 15100);
+}
+const isErrProj = (path) => !!(S.errProj && S.errProj[path] > Date.now());
+// aller au projet : ancêtres dépliés, ligne sélectionnée et visible
+function focusProject(path) {
+  if (!path || !rowOf(path)) return;
+  const rows = (S.snap && S.snap.rows) || []; let lv = level(rowOf(path));
+  for (let i = rows.findIndex((r) => r.path === path) - 1; i >= 0 && lv > 0; i--) { const l2 = level(rows[i]); if (l2 < lv) { if (isCollapsed(rows[i].path)) setCollapsed(rows[i].path, false); lv = l2; } }
+  select(path);
+  const row = document.querySelector && document.querySelector('#tree .row[data-path="' + String(path).replace(/"/g, '\\"') + '"]'); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'center' });
+}
+// appel lié à un projet : une exception est dite avec le nom du projet (au lieu du message nu de `call`)
+const callP = (path, m, a) => transport.call(m, a).catch((e) => { projFlash(path, e.message); throw e; });
+
+$('msg').addEventListener('click', () => { const p = $('msg').dataset.path; if (p) focusProject(p); });
 
 // Message bref dans le pied de volet : s'efface seul s'il n'a pas été remplacé entre-temps.
 let flashTimer = null;
@@ -381,6 +407,7 @@ function renderHead() {
     const d = el('div', 'alert ' + a.color + (a.click ? ' click' : '') + (a.notify ? ' notify' : '')); // notify : annonce seule (CL_UPDATE_MODE=notify), ni clic ni installation
     const t = el('span', 'txt', a.text); t.title = a.text;
     if (a.click) t.onclick = () => (a.kind === 'hubcfg' ? diagBox() : call('alert', { kind: a.kind }));
+    else if (a.project) { d.classList.add('click'); t.title = a.text + ' — cliquer : aller au projet'; t.onclick = () => focusProject(a.project); } // alerte d'un projet (champ `project`) : cliquable vers l'arbre
     const x = el('span', 'x', '✕'); x.title = 'masquer (Ctrl+U)'; x.onclick = () => call('dismiss', { kind: a.kind });
     if (/^(github|claude|backend-)/.test(a.kind)) d.append(t); else d.append(t, x); // alerte GitHub (quota / injoignable, #199 ; « github-… » : jeton GitHub de l'utilisateur, #281 ; « claude-… » : jeton claude, #286 ; « backend-<nom> » : backend injoignable depuis 5 min, retirée seule au retour ou à la pause, #259) : non masquable
     al.appendChild(d);
@@ -592,6 +619,7 @@ function renderTree() {
         if (st.title) { dot.title = st.title; name.title = st.title; }
         if (st.label) d.appendChild(el('span', 'stlabel', st.label));
       }
+      if (isErrProj(r.path)) { d.classList.add('errproj'); name.append(' ⚠'); } // projet cité par une erreur (#259)
       if (r.attention) { const ab = el('span', 'attnbadge', '❓ en attente'); ab.title = attnText(r.attention); d.appendChild(ab); }
       d.append(el('span', 'rel', r.release || ''), badgeCells(r));
       if (r.open) {
@@ -642,7 +670,7 @@ function onRefresh(ev) {
 }
 async function refreshProject(path) {
   const r0 = rowOf(path);
-  { const why = projBlocked(r0); if (why) { flash('⚠ ' + why); return; } }
+  { const why = projBlocked(r0); if (why) { projFlash(path, why); return; } }
   // bandeau posé avant l'appel : un évènement `done` arrivé avant le retour du call le remplace/l'efface correctement
   const prev = refreshBands[path];
   refreshBands[path] = { name: r0 ? r0.name : '', steps: (r0 && r0.stopped ? ['start'].concat(REFRESH_IDS) : REFRESH_IDS).map((id) => ({ id, state: 'wait' })), done: false, msg: '' }; // projet arrêté : étape « démarrage » en tête
@@ -652,10 +680,10 @@ async function refreshProject(path) {
   if (r && r.ok === false) {
     if (prev) refreshBands[path] = prev; else delete refreshBands[path];
     if (path === S.cursor) renderCards();
-    flash(r.msg || 'rafraîchissement impossible');
+    projFlash(path, r.msg || 'rafraîchissement impossible');
   } else if (r && r.ok && Array.isArray(r.steps)) { // projet d'un utilisateur : réponse directe, sans évènements d'étapes
     delete refreshBands[path];
-    flash((rowOf(path) || {}).name ? (rowOf(path).name + ' : ' + (r.started ? 'projet démarré, état relu' : 'état relu')) : 'projet rafraîchi', 4000);
+    flashBrief((rowOf(path) || {}).name ? (rowOf(path).name + ' : ' + (r.started ? 'projet démarré, état relu' : 'état relu')) : 'projet rafraîchi', 4000);
     call('select', { path }).then((c) => { delete cardsCache[path]; takeCards(c); }).catch(() => {});
   }
 }
@@ -893,9 +921,9 @@ function move(d) {
 
 async function openProject(path, mode) {
   if (path === 'new') return newProject('');
-  { const why = projBlocked(rowOf(path)); if (why) { flash('⚠ ' + why); return; } } // disparu / injoignable : la raison, jamais un échec muet
+  { const why = projBlocked(rowOf(path)); if (why) { projFlash(path, why); return; } } // disparu / injoignable : la raison, jamais un échec muet
   detaching.delete(path);
-  const r = await call('open', { path });
+  const r = await callP(path, 'open', { path });
   if (!r) return;
   if (r.execChoice) return execChoice(r.execChoice, true);
   if (r.needTrust) return envTrustBox(r.path || path); // #215 : environnement d'un dépôt cloné, à approuver
@@ -903,7 +931,7 @@ async function openProject(path, mode) {
 }
 
 async function askClose(path) {
-  const r = await call('close', { path });
+  const r = await callP(path, 'close', { path });
   if (!r) return;
   if (r.msg) flash(r.msg);
   if (r.question) {
@@ -913,7 +941,7 @@ async function askClose(path) {
 
 // Forcer la fermeture (#158) : boîte de confirmation (raison, ce qui est nettoyé).
 async function askForceClose(path) {
-  const r = await call('forceClose', { path });
+  const r = await callP(path, 'forceClose', { path });
   if (!r) return;
   if (r.msg) flash(r.msg);
   if (!r.question) return;

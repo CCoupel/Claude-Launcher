@@ -213,6 +213,8 @@ body.kbd #nav:focus .row.cur { outline: 1px solid var(--accent); outline-offset:
 #foot { flex: none; display: flex; flex-direction: column; gap: calc(2 * var(--tu)); padding: calc(6 * var(--tu)) calc(12 * var(--tu)); border-top: 1px solid var(--line); font-size: calc(11 * var(--tu)); }
 #msg { color: var(--yellow); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #msg:empty { display: none; }
+#msg.link { cursor: pointer; text-decoration: underline dotted; }
+.row.errproj .name { color: var(--orange); font-weight: 600; } /* projet cité par une erreur (#259) */
 
 /* ── Droite : onglets et terminaux ── */
 #main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
