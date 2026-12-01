@@ -47,35 +47,36 @@ type userSpace struct {
 	last    atomic.Int64
 	prefsMu sync.Mutex
 	// backendTest : 6 par minute (tmu, tests) et un seul à la fois (testing)
-	tmu         sync.Mutex
-	tests       []time.Time
-	testing     atomic.Bool
-	secrets     []time.Time // backendSecretSet : même plafond par minute que backendTest
-	verifs      []time.Time // vérifications de jeton auprès d'un service externe (PAT GitHub, jeton claude) : plafond dédié, plus bas
-	gate        *core.UserGate
-	jobMu       sync.Mutex
-	job         *createJob
-	proposedMu  sync.Mutex
-	proposed    map[string]bool
-	attnOnce    sync.Once
-	cfgMu       sync.Mutex // configuration de base de l'espace en cache (baseConfig)
-	cfgBase     core.Config
-	cfgAt       time.Time
-	modeMu      sync.Mutex // choix du jeton lu en cache (githubModeCached)
-	modeVal     string
-	modeAt      time.Time
-	ghNotices   map[string]string // bandeaux nommés de la dernière ouverture (kind github-… → texte), sous tabs.mu
-	usageCache  userUsageCache    // consommation de l'utilisateur, lue par le launcher avec son jeton claude (#286)
-	resumeCache userResumeCache   // dernière conversation par projet (icône ↺, #281)
-	msCache     userMsCache       // milestones par projet (REST GitHub, #281)
-	ghOAuth     core.MemToken     // jeton de la connexion (X-Forwarded-Access-Token) : mémoire seulement, effacé à la libération de l'instance (#281)
-	doneOnce    sync.Once
-	done        chan struct{}               // fermé quand l'instance est libérée (arrête le relevé « teamleader en attente »)
-	attn        map[string]core.Attention   // attentes en cours, par projet (mu : tabs.mu)
-	tabs        userTabs                    // onglets (terminaux) de cette instance
-	proj        userProjects                // découverte des projets par backend (cache 10 s)
-	emit        func(name string, data any) // évènements de CETTE identité seulement (jamais une diffusion commune)
-	cfgs        []time.Time                 // configOpen / Model / Validate / Save / Apply (analyse YAML et DNS) : plafond généreux (audit m9)
+	tmu          sync.Mutex
+	tests        []time.Time
+	testing      atomic.Bool
+	secrets      []time.Time // backendSecretSet : même plafond par minute que backendTest
+	verifs       []time.Time // vérifications de jeton auprès d'un service externe (PAT GitHub, jeton claude) : plafond dédié, plus bas
+	gate         *core.UserGate
+	jobMu        sync.Mutex
+	job          *createJob
+	proposedMu   sync.Mutex
+	proposed     map[string]bool
+	attnOnce     sync.Once
+	cfgMu        sync.Mutex // configuration de base de l'espace en cache (baseConfig)
+	cfgBase      core.Config
+	cfgAt        time.Time
+	modeMu       sync.Mutex // choix du jeton lu en cache (githubModeCached)
+	modeVal      string
+	modeAt       time.Time
+	ghNoticeProj map[string]string // kind → chemin du projet concerné (#311), sous tabs.mu
+	ghNotices    map[string]string // bandeaux nommés de la dernière ouverture (kind github-… → texte), sous tabs.mu
+	usageCache   userUsageCache    // consommation de l'utilisateur, lue par le launcher avec son jeton claude (#286)
+	resumeCache  userResumeCache   // dernière conversation par projet (icône ↺, #281)
+	msCache      userMsCache       // milestones par projet (REST GitHub, #281)
+	ghOAuth      core.MemToken     // jeton de la connexion (X-Forwarded-Access-Token) : mémoire seulement, effacé à la libération de l'instance (#281)
+	doneOnce     sync.Once
+	done         chan struct{}               // fermé quand l'instance est libérée (arrête le relevé « teamleader en attente »)
+	attn         map[string]core.Attention   // attentes en cours, par projet (mu : tabs.mu)
+	tabs         userTabs                    // onglets (terminaux) de cette instance
+	proj         userProjects                // découverte des projets par backend (cache 10 s)
+	emit         func(name string, data any) // évènements de CETTE identité seulement (jamais une diffusion commune)
+	cfgs         []time.Time                 // configOpen / Model / Validate / Save / Apply (analyse YAML et DNS) : plafond généreux (audit m9)
 }
 
 func (u *userSpace) touch() { u.last.Store(time.Now().UnixNano()) }

@@ -195,7 +195,7 @@ func (t *projTerm) prepareUser() error {
 		ghNotes = append(ghNotes, "variables d'environnement ignorées (nom réservé ou valeur invalide) : "+strings.Join(skipped, ", "))
 	}
 	ghNotes = append(ghNotes, op.Notices...)
-	uo.u.setGithubNotices(ghNotes)
+	uo.u.setProjectNotices(ghNotes, t.path, uo.cat+"/"+uo.nm) // les notes de l'ouverture nomment le projet et portent son chemin (#311)
 	for _, n := range ghNotes {
 		fmt.Fprintf(t, "\033[33m⚠ %s\033[0m\r\n", n)
 	}

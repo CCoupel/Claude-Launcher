@@ -888,6 +888,8 @@ type Alert struct {
 	Click bool   `json:"click"` // un clic agit (installer, adopter, réessayer)
 	// Notify : annonce seulement (CL_UPDATE_MODE=notify) : mise à jour par l'image, aucun bouton (#167)
 	Notify bool `json:"notify,omitempty"`
+	// Project : chemin de ligne du projet concerné (utilisateur : backend/catégorie/projet) ; le texte nomme alors le projet (« cat/proj : … ») et l'interface rend l'alerte cliquable (focus du projet, #311)
+	Project string `json:"project,omitempty"`
 }
 
 // UsageRow : une ligne de consommation.

@@ -800,7 +800,12 @@ func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 		return u.startCloneJob(e, a, opts, id)
 	}
 	if err := u.sp.CreateProjectFull(context.Background(), e, a.Category, a.Name, opts); err != nil {
-		return u.createRefusal(err), nil
+		m := u.createRefusal(err)
+		if msg, _ := m["msg"].(string); msg != "" && m["field"] == nil { // l'échec nomme le projet (#311) ; un refus de champ reste sur son champ
+			m["msg"] = a.Category + "/" + a.Name + " : " + msg
+			m["project"] = id
+		}
+		return m, nil
 	}
 	return u.finishCreate(id)
 }

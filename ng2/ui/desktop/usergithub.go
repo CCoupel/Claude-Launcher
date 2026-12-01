@@ -150,16 +150,22 @@ func githubAlertKind(note string) string {
 }
 
 // setGithubNotices : les notes de la dernière ouverture remplacent les précédentes (vide : plus de bandeau).
-func (u *userSpace) setGithubNotices(notes []string) {
-	m := map[string]string{}
+func (u *userSpace) setGithubNotices(notes []string) { u.setProjectNotices(notes, "", "") }
+
+// setProjectNotices : comme setGithubNotices, pour les notes d'UN projet (#311) : chaque texte nomme le projet (« cat/proj : … ») et l'alerte porte son chemin de ligne (champ project).
+func (u *userSpace) setProjectNotices(notes []string, project, label string) {
+	m, pm := map[string]string{}, map[string]string{}
 	for _, n := range notes {
 		k := githubAlertKind(n)
 		if m[k] == "" {
-			m[k] = n
+			if label != "" {
+				n = label + " : " + n
+			}
+			m[k], pm[k] = n, project
 		}
 	}
 	u.tabs.mu.Lock()
-	u.ghNotices = m
+	u.ghNotices, u.ghNoticeProj = m, pm
 	u.tabs.mu.Unlock()
 }
 
@@ -170,6 +176,10 @@ func (u *userSpace) githubAlerts() []Alert {
 	m := make(map[string]string, len(u.ghNotices))
 	for k, v := range u.ghNotices {
 		m[k] = v
+	}
+	pm := make(map[string]string, len(u.ghNoticeProj))
+	for k, v := range u.ghNoticeProj {
+		pm[k] = v
 	}
 	u.tabs.mu.Unlock()
 	if u.githubModeCached() == core.GithubTokenOAuth {
@@ -189,7 +199,7 @@ func (u *userSpace) githubAlerts() []Alert {
 	sort.Strings(kinds)
 	out := []Alert{}
 	for _, k := range kinds {
-		out = append(out, Alert{Kind: k, Text: core.ScrubMessage(m[k]), Color: "orange", Click: false})
+		out = append(out, Alert{Kind: k, Text: core.ScrubMessage(m[k]), Color: "orange", Click: false, Project: pm[k]})
 	}
 	return append(out, u.claudeUsageAlerts()...)
 }
