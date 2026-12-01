@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T08:18:46Z",
+  "updated_at": "2026-12-01T08:55:21Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -19,7 +19,8 @@
     285,
     286,
     290,
-    291
+    291,
+    292
   ],
   "milestone_num": 37,
   "plan": ".claude/workflow/plan-v7.1.0.md",
@@ -99,7 +100,8 @@
           259,
           249,
           290,
-          291
+          291,
+          292
         ]
       }
     }
