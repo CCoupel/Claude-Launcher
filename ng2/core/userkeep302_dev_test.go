@@ -122,3 +122,38 @@ func TestCreateUndoneOnCloneAndInitFailure302(t *testing.T) {
 		})
 	}
 }
+
+// Remplacement d'un pod (changement d'image) : l'ancien pod garde « ready » mais est Succeeded / en suppression — l'ouverture n'est PAS prête tant que le nouveau n'est pas en marche (faux kubectl strict), et
+// « completed pod » est reconnu comme un conteneur absent (reprise bornée, journal lu).
+func TestWaitReadySkipsCompletedPod305(t *testing.T) {
+	env := s15Setup(t)
+	sp := s15Space(t, e2UID, "backends:\n  k:\n    type: k8s\n    namespace: ns-u\n    pvc: projets\n    kubeconfig: true\n")
+	s15Vault(t, sp, "k", s15Kubeconfig("CANARY-305"))
+	bs, _ := sp.LoadBackends()
+	bin := filepath.Dir(env.log)
+	cnt := filepath.Join(bin, "phase.n")
+	script := `#!/bin/sh
+echo "ARGV: $*" >> "` + env.log + `"
+case "$*" in
+  *" get pod "*) n=$(cat ` + cnt + ` 2>/dev/null || echo 0); n=$((n+1)); echo $n > ` + cnt + `
+     if [ "$n" -le 2 ]; then printf 'Succeeded 2026-12-01T10:00:00Z'; else printf 'Running '; fi ;;
+  *" exec "*) : ;;
+  *) echo "{}" ;;
+esac
+exit 0
+`
+	_ = os.WriteFile(filepath.Join(bin, "kubectl"), []byte(script), 0o755)
+	e := Engine{bs[0]}
+	if err := e.waitUserReady("cl-x", io.Discard, 20*time.Second); err != nil {
+		t.Fatalf("attente : %v", err)
+	}
+	b, _ := os.ReadFile(cnt)
+	if strings.TrimSpace(string(b)) != "3" {
+		t.Errorf("phase lue %q fois, attendu 3 (2 × Succeeded/en suppression, puis Running)", strings.TrimSpace(string(b)))
+	}
+	for _, m := range []string{"error: cannot exec into a container in a completed pod; current phase is Succeeded", "pod is terminating"} {
+		if !isContainerGone(m) {
+			t.Errorf("%q non reconnu comme conteneur absent", m)
+		}
+	}
+}

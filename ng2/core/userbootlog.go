@@ -43,5 +43,6 @@ func pickBootRefusal(log string) string {
 // isContainerGone : l'exec a échoué parce que le conteneur n'existe pas / n'est plus en marche (et non pour une raison de la commande).
 func isContainerGone(msg string) bool {
 	m := strings.ToLower(msg)
-	return strings.Contains(m, "container not found") || strings.Contains(m, "is not running") || strings.Contains(m, "no such container") || strings.Contains(m, "cannot exec in a stopped")
+	return strings.Contains(m, "container not found") || strings.Contains(m, "is not running") || strings.Contains(m, "no such container") || strings.Contains(m, "cannot exec in a stopped") ||
+		strings.Contains(m, "completed pod") || strings.Contains(m, "current phase is") || strings.Contains(m, "pod is terminating") || strings.Contains(m, "evicted")
 }

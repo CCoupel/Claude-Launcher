@@ -139,7 +139,7 @@ func (e Engine) waitUserReady(obj string, out io.Writer, wait time.Duration) err
 	start := time.Now()
 	deadline := start.Add(wait)
 	for tries := 1; ; tries++ {
-		if e.ExecD(userReadTimeout, obj, false, nil, io.Discard, "test", "-f", "/space/.claude-launcher/ready") == nil {
+		if e.ExecD(userReadTimeout, obj, false, nil, io.Discard, "test", "-f", "/space/.claude-launcher/ready") == nil && e.podUsable(obj) {
 			// prêt, mais le bootstrap a pu ne pas installer les outils (réseau du backend) : dit clairement plutôt qu'un échec muet plus loin
 			if b, err := e.execOut(obj, userReadTimeout, 256, nil, "cat", "/space/.claude-launcher/tools-missing"); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "tools-missing:") {
 				e.stopObj(obj) // arrêté, pas supprimé : « Ouvrir » relance le bootstrap, qui réessaie l'installation
@@ -161,6 +161,26 @@ func (e Engine) waitUserReady(obj string, out io.Writer, wait time.Duration) err
 		}
 		time.Sleep(time.Second)
 	}
+}
+
+// podUsable : k8s — le pod est en marche et n'est pas en cours de suppression. Pendant le remplacement d'un pod (changement d'image, redémarrage), l'ancien pod garde son marqueur « ready » mais son
+// conteneur a terminé (phase Succeeded/Failed, deletionTimestamp posé) : un exec y échoue (« completed pod »). Illisible ou autre backend : utilisable (on ne bloque jamais sur un doute).
+func (e Engine) podUsable(obj string) bool {
+	if !e.B.K8s() {
+		return true
+	}
+	out, err := e.output(e.kcmdD(userReadTimeout, "get", "pod", UserPodName(obj), "-o", `jsonpath={.status.phase}{" "}{.metadata.deletionTimestamp}`), 256)
+	if err != nil {
+		return true
+	}
+	f := strings.Fields(string(out))
+	if len(f) == 0 {
+		return true
+	}
+	if f[0] == "Succeeded" || f[0] == "Failed" || len(f) > 1 {
+		return false
+	}
+	return true
 }
 
 // userReadyWait : délai d'attente du démarrage (variable : tests).
