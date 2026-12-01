@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T13:13:33Z",
+  "updated_at": "2026-12-01T13:21:17Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -118,8 +118,22 @@
         "phase": "gate-lot-5",
         "ci_sha": "fc22b15",
         "qa": "VALIDATED WITH RESERVATIONS (_work/reports/qa-lot5-conformite.md)",
-        "qualif": "7.1.0.37 (rév. helm 92, bump fa4d308)",
-        "notes": "GATE en cours ; #302 EN COURS : K2 KO .37, cause = apt-get update lent (46-84 s, deux fois dans le bootstrap, 180 s dépassés) — correctif en cours ; #303 corrigée (15d5b0d) à valider"
+        "qualif": "7.1.0.38 (rév. helm 93, bump b73b3b5)",
+        "notes": "GATE LOT-5 : validation partielle par l'utilisateur (19 OK / 1 KO plan principal .34 ; 6 OK / 1 KO / 2 non faits complément .37) ; #302 reste EN COURS",
+        "validations": {
+          "259": "B1–B7 (sc. 4-10) OK, QUALIF .34",
+          "291": "J1 (sc. 11) OK, QUALIF .34 ; alerte de seuil retirée b655a9c à revérifier",
+          "290": "J2 (sc. 12) OK, QUALIF .34",
+          "293": "A1 (sc. 13) OK .34",
+          "294": "A2 (sc. 14) OK .34",
+          "282": "C1 (sc. 15) OK .34",
+          "283": "C2 (sc. 16) OK .34",
+          "292": "C3 (sc. 17) OK .34",
+          "249": "D1 relecture doc (sc. 19) OK .34",
+          "303": "O1+O2 plan complémentaire OK, QUALIF .37",
+          "securite": "C4 (18), S1/S2 (2, 3) OK"
+        },
+        "reste": "#302 (K2 KO ; correctif bootstrap .38 à retester), G1/R1 non faits"
       }
     }
   },
