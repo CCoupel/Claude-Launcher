@@ -46,6 +46,7 @@ func (u *userSpace) claudeCall(c webCall, method string, raw json.RawMessage) (a
 		}
 		return out, nil
 	case "claudeTokenDelete":
+		u.claudeUsageForget() // avant la suppression : l'entrée partagée de l'empreinte de l'ancien jeton est purgée
 		if err := u.sp.ClaudeTokenDelete(core.SecretWrite{Source: "navigateur", User: c.userLabel()}); err != nil {
 			return fail(err.Error())
 		}

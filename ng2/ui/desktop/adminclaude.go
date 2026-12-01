@@ -143,6 +143,7 @@ func (a *App) adminClaudeCall(c webCall, method string, raw json.RawMessage) (an
 		}
 		return out, nil
 	case "claudeTokenDelete":
+		a.adminAcct(acc).claudeUsageForget() // avant la suppression : purge l'entrée partagée de l'ancienne empreinte
 		if derr := st.ClaudeTokenDelete(core.SecretWrite{Source: "navigateur", User: c.userLabel()}); derr != nil {
 			return fail(derr.Error())
 		}
