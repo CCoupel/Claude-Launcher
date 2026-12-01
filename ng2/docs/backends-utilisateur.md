@@ -201,6 +201,50 @@ Risques, à connaître avant de partager :
 
 ---
 
+## 4 bis. Créer et ouvrir un projet : le démarrage
+
+Un projet n'est pas un simple conteneur : au premier démarrage, un **bootstrap** prépare l'environnement. Dans l'ordre :
+
+1. **Stockage d'abord.** Le launcher contrôle le stockage (le dossier de travail doit être inscriptible par l'uid du traitement)
+   et donne le dossier du projet à cet uid. Ces contrôles ont lieu **avant** toute installation réseau.
+2. **Outils.** `tmux`, `git` et `curl` sont installés par le gestionnaire de paquets de l'image, avec un `apt-get update` **borné** :
+   IPv4 seulement, délais de 10 s par tentative et 120 s au total, délai global.
+3. **Prêt.** Le conteneur est dit prêt quand le bootstrap a fini. L'attente peut durer **jusqu'à 300 s**. Pendant l'attente, la
+   fenêtre affiche « installation des outils… (N s) ».
+4. **`gh` en arrière-plan.** `gh` s'installe **après** le « prêt », dans un processus à part, avec son journal
+   `/space/.claude-launcher/gh-install.log`. Un échec ne bloque pas le projet : après 15 min, une nouvelle tentative a lieu
+   à l'ouverture suivante.
+
+**Recommandation : une image de base qui contient déjà `tmux`, `git`, `curl` et `gh`.** Le miroir de paquets de votre
+cluster peut être lent : une image préparée supprime l'attente et ses risques. Déclarez-la dans `images:` de votre `backends.yaml`.
+
+### En cas d'échec d'environnement
+
+Si le démarrage échoue pour une raison d'environnement (outils manquants, bootstrap refusé, réseau ou `apt` en échec, droits
+du stockage) :
+
+- **le projet est conservé**, son objet (StatefulSet ou conteneur) est **arrêté** (0 réplique, ou `stop`), **sans suppression
+  et sans boucle de redémarrage** ;
+- l'erreur **nomme la cause** : « outils manquants : … — le projet est conservé (arrêté) : change l'image ou rouvre-le pour réessayer » ;
+- **« Ouvrir » réessaie** le bootstrap ; vous pouvez entre-temps changer l'image ou les options du projet ;
+- seuls l'**annulation** de la création et l'**échec du clone ou du `git init`** défont ce que l'appel a créé.
+
+### Le stockage partagé entre projets
+
+Le dossier `.claude` (configuration, conversations, teams) est **commun à tous les projets d'un même stockage**. Un projet voit
+donc ce que les autres y ont mis. C'est accepté en v7.1.0 ; l'isolement par identité viendra en v8.
+
+### Messages et remèdes
+
+| Message | Cause | Remède |
+|---|---|---|
+| « configuration tmux impossible à écrire dans ton stockage : <cause> » | erreur d'exécution, permission ou disque plein | la cause est donnée ; corrigez-la sur le stockage puis rouvrez le projet |
+| « Le stockage n'est pas accessible en écriture à l'utilisateur 2000:2000 … » | stockage refusant le `chown` (NFS `root_squash`, MooseFS sans droits…) | corrigez les droits, ou déclarez le `run_as` du propriétaire réel (§4.1) |
+| refus d'un `chown -R` sur un stockage non vide d'un autre uid | le stockage appartient déjà à un autre uid | déclarez `run_as: {uid, gid}` avec le propriétaire, ou faites le `chown` vous-même |
+| « installation des outils… (N s) » | attente normale du bootstrap | rien à faire, jusqu'à 300 s |
+
+---
+
 ## 5. Pools de machines (docker, podman)
 
 Un pool répartit vos projets sur plusieurs hôtes docker ou podman, par exemple des machines de votre réseau :

@@ -42,7 +42,7 @@ par utilisateur (cache, recul sur 429, ancien jeton, bandeaux, plafond des dép�
 Tests de la v7.1.0 LOT-3.3 cycle 3 (#281, #285) : espaces « Mes paramètres » / « Administration » (onglet absent pour un utilisateur,
 rail par rôle, Launcher scindé coïncidant avec la liste blanche du serveur) ; pools de l'utilisateur (isolement, unicité, question,
 trace, refus de bout en bout, plafonds 10 et 5, quota) ; `env:` du projet (priorité, refus, stdin, export quoté, aperçu d'origine) ;
-`gh` du bootstrap (échec et marqueur de 24 h) ; `access.deny` de l'administrateur inchangé. Les tests sont rouges d'abord.
+`gh` du bootstrap (échec et nouvel essai après 15 min) ; `access.deny` de l'administrateur inchangé. Les tests sont rouges d'abord.
 
 Tests de la v7.1.0 LOT-3.3 cycle 2 (#281) : configuration filtrée (clés hors liste refusées, rubriques réservées absentes, client
 test sur la page Launcher et Conteneurs), isolement (aucun chemin de l'utilisateur ne lit la configuration de l'administrateur),

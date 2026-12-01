@@ -934,11 +934,17 @@ Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres
 - **Variables `env:` d'un projet** : `env.yaml` du projet accepte `env:` (`NOM: valeur`). Il l'emporte sur `EXTRA_ENVS` pour un même
   nom. Les variables sensibles (`ANTHROPIC_*`, `*_PROXY`, `LD_*`, `NODE_OPTIONS`…) et les valeurs qui ressemblent à un secret sont
   refusées, sans que la valeur soit répétée. **N'y mettez pas de secret** : `env.yaml` est versionné avec le dépôt.
-- **Installation de `gh`** : fournie par le bootstrap du conteneur, comme tmux, git et curl. Un échec n'est pas rejoué avant 24 h ;
+- **Installation de `gh`** : fournie par le bootstrap du conteneur, comme tmux, git et curl. Après un échec, un nouvel essai a lieu après 15 min ;
   un bandeau le signale. Si `gh` manque dans vos dépôts d'image, utilisez une image personnelle.
 - **Adresse des fichiers** : `/files/<identité>/<catégorie>/<projet>/…`, où `<identité>` est votre login GitHub en minuscules. Un
   ancien lien `/files/<catégorie>/<projet>/…` est redirigé jusqu'à la v7.2.0 ; `/files/<projet>/…` ne fonctionne plus. L'URL
   de vos projets est donnée à chaque session par la consigne du navigateur. Un autre espace renvoie `403`.
+- **Purger** : efface la trace du launcher pour un projet introuvable sur son backend. La ligne disparaît tout de suite. **Rien
+  n'est supprimé sur le backend**, et un message nommé le dit.
+- **Carte Team** : l'œil de masquage des teammates inactifs est là, comme chez l'administrateur (#303).
+- **Consommation** : pas d'alerte de seuil. La barre orange et son infobulle suffisent ; une limite atteinte reste signalée en rouge.
+- **Échec d'environnement** : un projet qui ne peut pas s'installer (outils manquants, bootstrap refusé, réseau) n'est pas supprimé.
+  Il reste arrêté, avec la cause nommée ; « Ouvrir » réessaie. Détail : [Créer et ouvrir un projet](backends-utilisateur.md#4-bis-créer-et-ouvrir-un-projet--le-démarrage).
 
 ### Après la mise à jour : opération obligatoire (incident argv, v7.1.0)
 
@@ -951,6 +957,12 @@ qui y ont été passés. Pour chaque projet en marche :
 
 Un bandeau signale une session ancienne à la réouverture. Le correctif a besoin d'un **tmpfs** (`/dev/shm` ou `$XDG_RUNTIME_DIR`) ;
 sans lui, les variables ne sont pas posées et la note le dit.
+
+**Migration de la release 7.1.0.** Dans l'ordre : fermez puis rouvrez les projets utilisateur en marche (le script de démarrage
+est mis à jour à l'ouverture, marqueur `cl.boot`) ; sur docker ou podman, recréez le conteneur ; régénérez le jeton
+`claude setup-token` et collez le nouveau (l'ancien est révoqué) ; faites tourner le PAT GitHub et les secrets des variables.
+Une image de base qui contient déjà `tmux`, `git`, `curl` et `gh` évite l'attente d'installation au premier démarrage.
+Le guide des backends (Role minimale, pools, dépannage) est dans [backends-utilisateur.md](backends-utilisateur.md).
 
 ### Plusieurs launchers sur un même projet
 

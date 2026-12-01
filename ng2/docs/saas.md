@@ -162,6 +162,9 @@ Règles :
 - **Pas d'arrêt automatique** (P17). Une option, `CTR_STOP_ON_EXIT`, arrête les conteneurs de l'utilisateur à la fin de claude,
   mais seulement si l'absence de session tmux est **certaine** ; une erreur ou un délai ne déclenche rien.
 - **Purger** n'efface que la trace du launcher. Il ne supprime **rien** sur le backend.
+- **Échec d'environnement** (outils manquants, bootstrap refusé, réseau) : le projet et son objet sont **conservés, arrêtés**,
+  avec la cause nommée. Rien n'est supprimé, et « Ouvrir » réessaie. Seuls l'annulation et l'échec d'un clone ou d'un `git init`
+  défont ce qu'ils ont créé. Détail : [backends-utilisateur.md](backends-utilisateur.md#4-bis-créer-et-ouvrir-un-projet--le-démarrage).
 - **Reprise de session** : la dernière conversation est lue dans le conteneur en marche, selon `RESUME_MODE`
   (`never`, `ask`, `always`) et `RESUME_MAX_AGE_H`.
 - **Pools** : le projet reste sur la machine où son conteneur est trouvé. Sinon il part sur la machine la moins chargée
@@ -333,6 +336,7 @@ sessions longues.
 - **Jeton `claude setup-token` exposé à tous les projets** de son propriétaire, dépôts clonés compris.
 - **Volume local à chaque machine** (pools) : un conteneur disparu repart sur une autre machine, avec un dossier éventuellement
   **vide**. Un volume partagé (NFS, par exemple) est conseillé.
+- **Dossier `.claude` commun** : tous les projets d'un même stockage partagent la même configuration claude et les mêmes conversations (accepté en v7.1.0, isolé par identité en v8).
 - **Partage d'un backend** : un backend peut servir à plusieurs personnes. Ce partage est sous la responsabilité de celui qui le
   déclare. Les projets ne sont **pas isolés** entre eux sur ce backend (même uid, mêmes `.claude`). La v8 isolera chaque identité.
 - **Comptes administrateurs non isolés** : même uid et mêmes sessions. Un administrateur qui s'attache à une session utilise le jeton de celui qui l'a ouverte.
@@ -689,7 +693,7 @@ Contrat : `contracts/user-backends.md` §3 (pools), §5 (placement v6), §6 bis 
   - **Test** : `backendTest` d'un pool teste chaque machine et consomme un jeton de `users.backendTestsPerMinute` par machine.
 - **`env:` du projet** : priorité projet > `EXTRA_ENVS`, liste sensible et valeurs « secret » refusées sans écho, résumé
   d'approbation avec le nom, la valeur et l'origine. Même règle pour l'admin et l'utilisateur. `env.yaml` est versionné : pas de secret.
-- **Bootstrap `gh`** : installé au mieux, idempotent, marqueur `gh-install-tried` (pas de nouvelle tentative pendant 24 h), bandeau
+- **Bootstrap `gh`** : installé au mieux, idempotent, nouvel essai après 15 min en cas d'échec (#292), bandeau
   nommé en cas d'échec. Une image sans `gh` dans ses dépôts demande une image personnelle.
 - **Correctifs du cycle 2** : `access.deny` d'un utilisateur ne grise plus ses propres fichiers ; le bouton « config » garde le
   projet pointé.
