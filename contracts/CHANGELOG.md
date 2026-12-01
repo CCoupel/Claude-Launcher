@@ -2,6 +2,14 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261201] — v8.0.0 (brouillon) : V4 launcher natif, deux configurations
+
+- **[NEW, BREAKING v8]** `contracts/v8-regle-unique.md` (brouillon, à compléter en V0) : launcher natif en **mode A**
+  (racine = dossier d'identité, `IDENTITY` vide, identité déduite) ou en **mode B** (racine = stockage,
+  `IDENTITY=<auth>-<id>`, arborescence du SaaS).
+  - Même comportement dans les deux modes : isolation, `.claude` par identité, consommation, `/files`, jetons.
+  - Identité **déclarative** en mode poste (pas une frontière de sécurité).
+
 ## [20261201] — v7.1.0 LOT-5 (#286, #290) : consommation lue par les en-têtes de limites (essai S0)
 
 - **[CHANGED]** `user-backends.md` §4 : consommation de l'utilisateur lue dans les en-têtes
