@@ -107,18 +107,41 @@ func parseRateHeaders(h http.Header) (RateReading, bool) {
 		return w
 	}
 	r := RateReading{Five: win("5h"), Seven: win("7d"), Claim: strings.TrimSpace(h.Get(p + "representative-claim")), Status: strings.TrimSpace(h.Get(p + "status"))}
-	return r, r.Five.Have || r.Seven.Have
+	// à la limite, la réponse peut ne porter que le statut GLOBAL (rejected), la fenêtre qui limite et l'heure de réinitialisation globale
+	if n, err := strconv.ParseInt(strings.TrimSpace(h.Get(p+"reset")), 10, 64); err == nil && n > 0 {
+		t := time.Unix(n, 0)
+		if r.Claim == "five_hour" && r.Five.Reset.IsZero() {
+			r.Five.Reset = t
+		}
+		if r.Claim == "seven_day" && r.Seven.Reset.IsZero() {
+			r.Seven.Reset = t
+		}
+	}
+	return r, r.Five.Have || r.Seven.Have || r.Status == "rejected"
 }
 
-func windowLimit(kind, title string, w RateWindow, limiting bool) Limit {
+// WindowRejected : la fenêtre a atteint sa limite — statut de la fenêtre « rejected », OU utilisation ≥ 100 %, OU statut GLOBAL « rejected » dont cette fenêtre est celle qui limite
+// (representative-claim) : à la limite, la réponse (429) ne porte pas toujours le statut par fenêtre.
+func (r RateReading) WindowRejected(five bool) bool {
+	w, claim := r.Seven, "seven_day"
+	if five {
+		w, claim = r.Five, "five_hour"
+	}
+	return w.Status == "rejected" || (w.Have && w.Util >= 0.999) || (r.Status == "rejected" && r.Claim == claim)
+}
+
+// AnyRejected : une fenêtre au moins est à sa limite.
+func (r RateReading) AnyRejected() bool { return r.WindowRejected(true) || r.WindowRejected(false) }
+
+func windowLimit(kind, title string, w RateWindow, limiting bool, rejected bool) Limit {
 	l := Limit{Kind: kind, Title: title, Percent: w.Util * 100, Limiting: limiting}
 	if !w.Reset.IsZero() {
 		l.ResetsAt = w.Reset.UTC().Format(time.RFC3339)
 	}
-	switch w.Status {
-	case "rejected":
+	switch {
+	case rejected:
 		l.Severity = "critical"
-	case "allowed_warning":
+	case w.Status == "allowed_warning":
 		l.Severity = "warning"
 	}
 	l.Status = w.Status
@@ -134,10 +157,10 @@ func windowLimit(kind, title string, w RateWindow, limiting bool) Limit {
 func (r RateReading) Limits() []Limit {
 	var out []Limit
 	if r.Five.Have {
-		out = append(out, windowLimit("session", "Session (5 h)", r.Five, r.Claim == "five_hour"))
+		out = append(out, windowLimit("session", "Session (5 h)", r.Five, r.Claim == "five_hour", r.WindowRejected(true)))
 	}
 	if r.Seven.Have {
-		out = append(out, windowLimit("weekly_all", "Semaine (7 j)", r.Seven, r.Claim == "seven_day"))
+		out = append(out, windowLimit("weekly_all", "Semaine (7 j)", r.Seven, r.Claim == "seven_day", r.WindowRejected(false)))
 	}
 	return out
 }

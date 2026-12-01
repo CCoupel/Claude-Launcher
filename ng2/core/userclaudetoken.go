@@ -219,6 +219,7 @@ func (s ClaudeStore) ClaudeTokenSet(ctx context.Context, token string, w SecretW
 		return time.Time{}, errors.New("jeton claude refusé ou révoqué : recrée-le avec `claude setup-token` — rien n'a été enregistré")
 	case r.Code == http.StatusOK && !r.Have:
 		return time.Time{}, errors.New("ce jeton authentifie claude mais ne donne pas la consommation — rien n'a été enregistré")
+	case r.Code == http.StatusTooManyRequests && r.Have: // limite atteinte : le jeton est valide (la réponse porte ses en-têtes de limites)
 	case r.Code != http.StatusOK:
 		return time.Time{}, errors.New("jeton claude non vérifié (point de consommation indisponible), rien n'a été enregistré")
 	}

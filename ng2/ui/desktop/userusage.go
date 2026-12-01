@@ -239,7 +239,7 @@ func (u *userSpace) readUsage(gen int, force bool) {
 	switch {
 	case r.Code == 401 || r.Code == 403:
 		ent.refused, ent.usage.Err, ent.usage.Expired, ent.have = true, core.AuthErr, true, true
-	case r.Code == 429 && r.Have && (r.Reading.Five.Status == "rejected" || r.Reading.Seven.Status == "rejected"): // limite atteinte : on affiche la limite (en-têtes), recul conservé
+	case r.Code == 429 && r.Have && r.Reading.AnyRejected(): // limite atteinte : on affiche la limite (en-têtes), recul conservé
 		ent.wait = core.NextUsageWait(ent.wait, r.Retry)
 		ent.until = now.Add(ent.wait)
 		ent.read = r.Reading
@@ -334,9 +334,9 @@ func (u *userSpace) claudeUsageAlerts() []Alert {
 	for _, w := range []struct {
 		name string
 		w    core.RateWindow
-	}{{"session", rd.Five}, {"semaine", rd.Seven}} {
-		switch w.w.Status {
-		case "rejected":
+		five bool
+	}{{"session", rd.Five, true}, {"semaine", rd.Seven, false}} {
+		if rd.WindowRejected(w.five) { // statut de la fenêtre, utilisation ≥ 100 % ou statut global rejected attribué à cette fenêtre
 			until := "plus tard"
 			if !w.w.Reset.IsZero() {
 				until = core.FormatReset(w.w.Reset.UTC().Format(time.RFC3339))
