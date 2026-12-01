@@ -15,6 +15,7 @@ import (
 // pas écrirait dans le vrai cache de consommation commun (usage.go).
 func TestMain(m *testing.M) {
 	NoExecSelf = true                // jamais « <binaire de test> version » (#219)
+	DisableExternalNetworkForTests() // jamais le réseau réel (garde CI : netguard)
 	TestIsolation = true             // écritures de config/secrets hors dossier temporaire refusées (isolation.go)
 	os.Setenv(TestIsolationVar, "1") // … aussi dans les sous-processus lancés par les tests
 	// résolution DNS des hôtes d'utilisateurs (échec fermé) : jamais le vrai DNS dans les tests — tout nom rend une IP publique

@@ -14,7 +14,8 @@ import (
 	"time"
 )
 
-const usageURL = "https://api.anthropic.com/api/oauth/usage"
+// usageURL : point de consommation de l'admin ; var pour que les tests ne joignent jamais le vrai service (DisableExternalNetworkForTests).
+var usageURL = "https://api.anthropic.com/api/oauth/usage"
 
 // Contrat avec le template : le panneau milestone des projets lit (et alimente)
 // ~/.cache/claude-launcher/usage.json (et usage.json.err) — chemin partagé avec

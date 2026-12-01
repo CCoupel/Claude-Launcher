@@ -15,6 +15,7 @@ import (
 // TestMain : tout tmux lancé par un test de la suite place son socket sous un
 // dossier temporaire dédié, supprimé à la fin — jamais dans /tmp/tmux-<uid> (#154).
 func TestMain(m *testing.M) {
+	core.DisableExternalNetworkForTests() // jamais le réseau réel (garde CI : netguard) ; les tests posent leurs faux serveurs
 	core.NoExecSelf = true                // jamais « <binaire de test> version » (#219)
 	core.TestIsolation = true             // écritures de config/secrets hors dossier temporaire refusées (isolation.go)
 	os.Setenv(core.TestIsolationVar, "1") // … aussi dans les sous-processus lancés par les tests
