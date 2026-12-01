@@ -2,6 +2,21 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261201] — v7.1.0 LOT-5 (#286, #290) : consommation lue par les en-têtes de limites (essai S0)
+
+- **[CHANGED]** `user-backends.md` §4 : consommation de l'utilisateur lue dans les en-têtes
+  `anthropic-ratelimit-unified-*` d'un `POST /v1/messages` minimal (modèle le moins coûteux, `max_tokens: 1`, `system`
+  exigé pour un jeton OAuth, corps de la réponse ignoré), au lieu de `/api/oauth/usage` qui refuse `setup-token`.
+  - Vérification du jeton par la même lecture ; forme `sk-ant-oat01-` exigée (clé API refusée) ; procédure affichée
+    (« regénérer révoque le précédent »).
+  - Cadence : au moins 300 s, une lecture en vol, seulement si le compte est actif ; recul `retry-after` / 401 / 5xx ;
+    cache par empreinte.
+  - Correspondance : 5 h et 7 j (utilisation, réinitialisation, statut → ton) ; alertes `allowed_warning` et
+    `rejected`.
+- **[CHANGED]** §7 bis : `USAGE_REFRESH_SEC` ≥ 300 s pour l'utilisateur (au lieu de 120 s), car chaque lecture coûte un
+  jeton. 60 s pour l'admin avec les identifiants du hub (repli `/api/oauth/usage` conservé).
+- Pas de `/login`, pas de relevé par backend ; Q1 de l'analyse jeton sans objet.
+
 ## [20261201] — v7.1.0 LOT-5 (#259) : backend de l'utilisateur injoignable
 
 - **[CHANGED]** `user-backends.md` §10 réécrit :

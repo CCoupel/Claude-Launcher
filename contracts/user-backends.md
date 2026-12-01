@@ -352,31 +352,75 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 ### Consommation claude de l'utilisateur et jeton `setup-token` **[CHANGED #286, LOT-4 — remplace « par backend » (LOT-3.3)]**
 
 - **Décision utilisateur (N2)** : « la notion de consommation claude par backend n'a pas de sens ». Il y a **une
-  consommation par utilisateur**, lue **par le launcher** avec **le même code que l'admin** (`fetchUsage`).
+  consommation par utilisateur**, lue **par le launcher**.
+  - **[CHANGED LOT-5, essai S0 réussi le 2026-12-01]** Elle n'est **plus** lue par `/api/oauth/usage`, qui refuse le
+    jeton `setup-token`. Elle est lue dans les **en-têtes de limites** d'une requête minimale (ci-dessous).
+  - Pas de `/login`, pas de relevé par backend.
   - Le relevé par backend du LOT-3.3 est **retiré** : script de relevé dans un conteneur, `usage.json` du `.claude` d'un
     backend, test `test -s .credentials.json`, ligne « connexion à faire pour le backend ».
 - **Jeton claude de l'utilisateur** (créé par `claude setup-token` sur son poste) : boîte « Claude » de « Mes
   paramètres › Launcher › Consommation », avec le **composant de la boîte GitHub** (§8).
-  - Il est collé (1 à 512 caractères `[A-Za-z0-9_-]`).
-  - **Vérification** par `GET https://api.anthropic.com/api/oauth/usage` (`Authorization: Bearer`,
-    `anthropic-beta: oauth-2025-04-20`, 5 s, aucune redirection) :
-    - `200` → enregistré ;
-    - `401/403` → refus nommé « jeton claude refusé : recrée-le avec `claude setup-token` », rien n'est écrit ;
+  - Il est collé : 1 à 512 caractères `[A-Za-z0-9_-]`, de la forme **`sk-ant-oat01-…`**.
+    - Une **clé API** (`sk-ant-api…`) est refusée nommément : « c'est une clé API, pas un jeton `claude setup-token` ».
+    - Un autre préfixe est refusé : « forme inattendue : attendu sk-ant-oat01-… ».
+  - **Procédure affichée dans la boîte** : « Sur ton poste : `claude setup-token`, puis colle le jeton (sk-ant-oat01-…).
+    Il vaut environ 1 an. **Regénérer un jeton révoque le précédent** : colle alors le nouveau ici. »
+  - **Vérification** = une **lecture** (requête minimale, ci-dessous) :
+    - `200` **avec** les en-têtes `anthropic-ratelimit-unified-*` → enregistré, et première consommation affichée ;
+    - `200` **sans** ces en-têtes → refus « ce jeton authentifie claude mais ne donne pas la consommation » ;
+    - `401/403` → refus nommé « jeton claude refusé ou révoqué : recrée-le avec `claude setup-token` », rien n'est
+      écrit ;
     - injoignable → refus « non vérifié, rien n'a été enregistré ».
   - Ensuite, il n'est **jamais réaffiché**. État affiché : `{set, sha256 (8+4), since}` (« enregistré · empreinte ·
     collé le … · valable environ 1 an ») ; `claudeTokenDelete` le supprime.
   - Stockage : `vault/_claude/token` (`0600`, pas de lien, **en clair : #279**, risque écrit dans l'aide, `saas.md` et
     `secrets.md`) ; `vault/_claude/meta.json` (date, empreinte), lu avec `Lstat`.
-- **Lecture** :
-  - le launcher appelle le point de consommation avec ce jeton, toutes les `USAGE_REFRESH_SEC` du compte (**≥ 120 s
-    pour un utilisateur**, ≥ 60 s pour l'admin, voir §7 bis) ;
-  - jeton en mémoire le temps de l'appel ; **cache en mémoire** par utilisateur (aucun fichier : §12.10 inchangé) ;
-  - même recul que l'admin sur `429`.
+- **Lecture (requête minimale, résultat de l'essai S0)** :
+  - **Requête** : `POST https://api.anthropic.com/v1/messages`.
+    - En-têtes : `Authorization: Bearer <jeton>`, `anthropic-version: 2023-06-01`, `anthropic-beta: oauth-2025-04-20`.
+    - Corps fixe : modèle le moins coûteux (`claude-haiku-4-5`, constante du code ; modèle inconnu → le suivant d'une
+      liste fixe), `max_tokens: 1`, message fixe d'un mot, et le `system` exigé pour un jeton OAuth (« You are Claude
+      Code, Anthropic's official CLI for Claude. »).
+    - Délai de 10 s, aucune redirection.
+    - **Le corps de la réponse est ignoré** : seuls les en-têtes sont lus.
+    - `count_tokens` ne renvoie aucun en-tête de limite : il n'est pas utilisable.
+  - **Coût** : environ 1 jeton généré, plus quelques jetons d'entrée, par lecture (sur le quota de l'utilisateur).
+  - **Cadence** :
+    - intervalle `USAGE_REFRESH_SEC` du compte, **≥ 300 s pour une lecture par jeton** (utilisateur, ou admin avec un
+      jeton collé). C'est la borne de l'utilisateur, §7 bis ;
+    - une seule lecture en vol par jeton ;
+    - **lecture seulement si le compte est actif** : au moins un client web connecté **et** (un projet ouvert, **ou**
+      dernière lecture de plus de 30 min) ;
+    - sinon, la dernière valeur reste affichée et datée (`stale`) ;
+    - une lecture immédiate à l'enregistrement du jeton et sur « Rafraîchir » (au plus une par minute).
+  - **Recul** :
+    - `429` → attente `retry-after` (sinon le double de l'intervalle, jusqu'à 1 h) ;
+    - `401/403` → plus de lecture jusqu'à un nouveau jeton (état « à renouveler ») ;
+    - `5xx`, réseau → nouvel essai à l'intervalle suivant, valeur datée.
+  - **Cache** : en mémoire, **par empreinte du jeton**, partagé par les instances du même compte (aucun fichier : §12.10
+    inchangé). Le jeton n'est en mémoire que le temps de l'appel.
+- **Correspondance des en-têtes** (`anthropic-ratelimit-unified-*`) vers les champs affichés (`usage`, composant de
+  l'admin) :
+
+  | En-tête | Champ affiché |
+  |---|---|
+  | `5h-utilization` (0–1) | ligne « Session (5 h) », pourcentage = valeur × 100 |
+  | `5h-reset` (horodatage Unix) | réinitialisation de la ligne Session |
+  | `7d-utilization`, `7d-reset` | ligne « Semaine (7 j) » |
+  | `5h-status` / `7d-status` | `allowed` → ton normal ; `allowed_warning` → **ton orange** ; `rejected` → **ton rouge** (« limite atteinte jusqu'à <reset> ») |
+  | `7d-surpassed-threshold` | seuil franchi, dans l'infobulle (« seuil de 75 % dépassé ») |
+  | `representative-claim` | fenêtre qui limite (`five_hour` / `seven_day`), ligne mise en avant |
+  | `status`, `overage-status`, `fallback-percentage` | lus, non affichés en v7.1.0 (infobulle au plus) |
+  - En-têtes absents ou illisibles → valeur précédente datée et `usageMsg` « consommation non lue (réponse sans
+    limites) ».
 - **Affichage** : composant `#usage` / `#login` de l'admin, mêmes champs (`usage`, `usageMsg`, `stale`, `login`,
   `loginBad`), consommation **de l'utilisateur**, quel que soit le projet sélectionné.
   - Jeton absent → `usageMsg` « jeton claude absent : colle un jeton (claude setup-token) dans Réglages › Launcher ›
     Consommation ».
-  - `401` → `login` + `loginBad` « jeton claude refusé ou expiré : recrée-le ».
+  - `401/403` → `login` + `loginBad` « jeton claude refusé ou révoqué (un nouveau jeton révoque l'ancien) : recrée-le
+    avec `claude setup-token` » ; la boîte affiche « à renouveler ».
+  - `7d-status` ou `5h-status` = `allowed_warning` → alerte orange (composant d'alertes) « consommation claude : seuil
+    d'avertissement atteint (semaine) » ; `rejected` → alerte rouge « limite claude atteinte jusqu'à <reset> ».
   - 11 mois après `since` → `login` « jeton claude créé il y a 11 mois : à renouveler ».
 - **Jamais** : dans `argv`, l'URL, un journal, `audit.jsonl` (audit `user.vault.set {kind: claude}` sans valeur), le
   navigateur.
@@ -409,8 +453,11 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
     - La consommation **affichée** chez l'admin est donc celle des **identifiants du hub**, même quand un jeton est
       collé.
     - Le jeton collé sert dès la v7.1.0 à l'**injection dans les sessions en conteneur** ouvertes par ce compte.
+  - **Repli de l'admin conservé** : sans jeton collé, la consommation de l'admin est lue avec les **identifiants du hub**
+    par `/api/oauth/usage` (gratuit, borne de 60 s), comme aujourd'hui.
   - **Reporté en v7.2.0, issue #290** (« instantané par client ») : la lecture de la consommation avec le jeton collé
-    (consommation par compte connecté, recul `429` par jeton), les bandeaux `claude-*` de l'admin et l'injection dans
+    (**par les en-têtes de limites, même code que l'utilisateur**, borne de 300 s ; consommation par compte connecté,
+    recul `429` par jeton), les bandeaux `claude-*` de l'admin et l'injection dans
     les sessions **sur l'hôte** (sans conteneur).
   - **Injection** : `CLAUDE_CODE_OAUTH_TOKEN` (jeton collé seulement) dans l'environnement de la session tmux des
     sessions de projet **en conteneur** ouvertes par ce compte (v7.1.0). Sessions sur l'hôte : v7.2.0 (#290).
@@ -778,7 +825,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | Reprise de session | `RESUME_MODE`, `RESUME_MAX_AGE_H` | lecture par exec, voir « Reprise » ci-dessous |
 | Teams et panes | `ATTENTION_NOTIFY`, `TEAM_HIDE_IDLE_ENABLED`, `TEAM_HIDE_IDLE`, `LAYOUT_2ROW_LEADER_PCT`, `LAYOUT_3ROW_LEADER_NUM`, `LAYOUT_3ROW_MID_NUM`, `LAYOUT_3ROW_DEN` | — |
 | Conteneurs | `CTR_STOP_ON_EXIT` (défaut désactivé) | arrêt de **ses** conteneurs à la fin de claude, à sa demande, **seulement si l'absence de session tmux est certaine** (`SessionAbsentSure`) : une erreur d'exec, un délai dépassé ou une réponse ambiguë **ne ferment rien** ; **P17 précisé** : le launcher n'arrête jamais un conteneur d'utilisateur de lui-même ; relance sur Ouvrir ou F5 seulement (P20) |
-| Consommation | `USAGE_REFRESH_SEC` | borne basse **120 s pour l'utilisateur** (égale à son défaut), **60 s pour l'admin** (**[CHANGED LOT-4, audit sécurité m2]**). Les 300 s venaient du relevé par exec, retiré. 120 s pour l'utilisateur, parce que le pod du launcher lit pour **tous** les utilisateurs vers le même fournisseur : un plafond global des lectures serait la piste pour redescendre à 60 s. Une valeur plus basse est refusée avec un message nommé. **[#286]** La rubrique porte aussi la boîte « Claude » (jeton `setup-token`, §4) |
+| Consommation | `USAGE_REFRESH_SEC` | borne basse **300 s pour l'utilisateur** (défaut 300 s) **[CHANGED LOT-5, S0]**, parce que chaque lecture par jeton est une vraie requête : environ 1 jeton pris sur son quota (§4). **60 s pour l'admin** quand il lit avec les identifiants du hub (`/api/oauth/usage`, gratuit). Une lecture par jeton est toujours espacée d'au moins 300 s. Remplace la borne de 120 s du LOT-4 (audit m2), qui supposait un appel gratuit. Une valeur plus basse est refusée avec un message nommé. **[#286]** La rubrique porte aussi la boîte « Claude » (jeton `setup-token`, §4) |
 
 - **Réservées à l'admin, jamais renvoyées** : `GITHUB_DIR`, `GITHUB_DIRS`, `SHARE_WRITE_TIMEOUT` (la rubrique Projets
   disparaît donc), `CLAUDE_CONFIG_DIR`, `GITHUB_TOKEN`, toute la rubrique Couleurs (`PANE_*`, `COLOR_PALETTE`). Les pages
