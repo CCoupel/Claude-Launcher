@@ -32,10 +32,16 @@ const msgNoSpaceMethod = "indisponible dans votre espace"
 
 // userSpace : l'état d'interface d'un utilisateur.
 type userSpace struct {
-	audit    func(core.AuditEntry) // audit des changements d'état des backends (#259)
-	sp       core.Space
-	login    string // login à la création ; un renommage le remplace dans loginNow (lire par loginName)
-	loginNow atomic.Pointer[string]
+	// compte ADMIN (J3, #290) : l'instance « mandataire » d'un compte admin n'a ni backends ni projets, seulement la lecture de sa consommation avec SON jeton collé ; ces crochets la branchent
+	storeFn   func() core.ClaudeStore // coffre du jeton du compte
+	refreshFn func() int              // USAGE_REFRESH_SEC du launcher
+	openFn    func() bool             // un projet est ouvert
+	notifyFn  func()                  // l'état d'interface a changé
+	acctKey   string                  // clé du cache partagé (le compte)
+	audit     func(core.AuditEntry)   // audit des changements d'état des backends (#259)
+	sp        core.Space
+	login     string // login à la création ; un renommage le remplace dans loginNow (lire par loginName)
+	loginNow  atomic.Pointer[string]
 	// clients : flux d'évènements ouverts ; last : dernière activité (ns Unix) — la libération compte depuis le dernier de l'un ou de l'autre
 	clients atomic.Int32
 	last    atomic.Int64

@@ -21,6 +21,7 @@ type adminClaudeState struct {
 	verifs    map[string][]time.Time // vérifications de jeton par compte (plafond dédié)
 	openers   map[string]string      // projet → compte qui a CRÉÉ la session ouverte (posé à la création de l'onglet, effacé à la fermeture)
 	refreshed time.Time
+	accts     adminAccts                           // instances mandataires des comptes (consommation par compte, J3)
 	next      map[string]string                    // projet → compte dont l'ouverture est demandée (consommé par adminTokenForOpen)
 	apply     func(e core.Engine, ctr, tok string) // pose ou retire le jeton d'une session ouverte (remplacé par les tests)
 }

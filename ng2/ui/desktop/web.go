@@ -70,6 +70,7 @@ type webBridge struct {
 	subMu   sync.Mutex // abonnés SSE : jamais tenu en même temps que mu, jamais pendant une attente
 	subs    map[chan []byte]bool
 	subSess map[chan []byte]string // session de chaque abonné : fermé avec elle (expiration, éviction, révocation)
+	subAcct map[chan []byte]string // compte admin de chaque abonné de l'App commune (personnalisation de l'état, J3)
 	subUID  map[chan []byte]string // espace de chaque abonné d'un utilisateur (v7.1.0) ; absent : espace de l'admin (App commune)
 	spaces  spaceHub               // instances d'état d'interface des utilisateurs (spaces.go)
 	active  atomic.Int32           // gestionnaires de flux vivants (jusqu'à leur vraie sortie, même retirés de subs)
@@ -333,6 +334,42 @@ func newToken() string {
 	return hex.EncodeToString(b)
 }
 
+// attachAdminSub : résout le compte admin du flux (le premier appel peut interroger GitHub) puis l'inscrit ; le flux compte alors comme client actif de ce compte.
+func (w *webBridge) attachAdminSub(ch chan []byte, id core.Identity) {
+	acc, err := core.AdminAccountOf(id)
+	if err != nil {
+		return
+	}
+	proxy := w.app.adminAcct(acc)
+	w.subMu.Lock()
+	if !w.subs[ch] {
+		w.subMu.Unlock()
+		return
+	}
+	if w.subAcct == nil {
+		w.subAcct = map[chan []byte]string{}
+	}
+	w.subAcct[ch] = acc
+	w.subMu.Unlock()
+	proxy.clients.Add(1)
+	w.app.changed() // l'état suivant porte déjà SA consommation
+	go func() {
+		for { // le flux fini, le compte n'a plus ce client
+			time.Sleep(time.Second)
+			w.subMu.Lock()
+			alive := w.subs[ch]
+			if !alive {
+				delete(w.subAcct, ch)
+			}
+			w.subMu.Unlock()
+			if !alive {
+				proxy.clients.Add(-1)
+				return
+			}
+		}
+	}()
+}
+
 // emit : évènement à chaque abonné, sans attente — un client dont le tampon est plein est abandonné
 // (il se reconnecte) : ni l'émission, ni l'authentification, ni les autres abonnés n'attendent un client lent.
 func (w *webBridge) emit(name string, data any) {
@@ -356,12 +393,24 @@ func (w *webBridge) emitTo(uid, name string, data any) {
 func (w *webBridge) sendTo(uid string, b []byte) {
 	w.subMu.Lock()
 	defer w.subMu.Unlock()
+	per := map[string][]byte{} // état personnalisé par compte admin (J3), calculé une fois par compte
 	for ch := range w.subs {
 		if w.subUID[ch] != uid {
 			continue
 		}
+		out := b
+		if uid == "" && w.app != nil {
+			if acc := w.subAcct[ch]; acc != "" {
+				p, ok := per[acc]
+				if !ok {
+					p = w.app.personalizeState(b, acc)
+					per[acc] = p
+				}
+				out = p
+			}
+		}
 		select {
-		case ch <- b:
+		case ch <- out:
 		default:
 			delete(w.subs, ch)
 			delete(w.subSess, ch)
@@ -844,9 +893,12 @@ func (w *webBridge) handler() http.Handler {
 			userInst = w.spaces.get(sp, identityOf(r).Login)
 			userInst.clients.Add(1)
 		}
+		adminID := identityOf(r)
 		w.subMu.Unlock()
 		if userInst != nil {
 			defer func() { userInst.touch(); userInst.clients.Add(-1) }()
+		} else if adminID != nil && adminID.Role == core.RoleAdmin && w.app != nil { // abonné admin : son compte (résolu hors verrou) personnalise l'état envoyé à ce flux
+			go w.attachAdminSub(ch, *adminID)
 		}
 		defer func() {
 			w.subMu.Lock()

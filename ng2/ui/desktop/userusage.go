@@ -75,11 +75,41 @@ type userUsageCache struct {
 }
 
 // usageKey : clé du cache partagé — empreinte du jeton et serveur lu (core.TokenFingerprint) et espace du compte : seules les instances du MÊME compte partagent une lecture.
-func (u *userSpace) usageKey(tok string) string { return core.TokenFingerprint(tok) + "@" + u.sp.Dir() }
+func (u *userSpace) usageKey(tok string) string {
+	if u.acctKey != "" { // compte admin (J3) : son coffre, jamais celui d'un autre
+		return core.TokenFingerprint(tok) + "@" + u.acctKey
+	}
+	return core.TokenFingerprint(tok) + "@" + u.sp.Dir()
+}
+
+// claudeStore : le coffre du jeton de CE compte (utilisateur : son espace ; compte admin : admins/<compte>).
+func (u *userSpace) claudeStore() core.ClaudeStore {
+	if u.storeFn != nil {
+		return u.storeFn()
+	}
+	return u.sp.ClaudeStore()
+}
+
+// refreshSec : USAGE_REFRESH_SEC du compte (utilisateur : SA conf ; compte admin : celle du launcher).
+func (u *userSpace) refreshSec() int {
+	if u.refreshFn != nil {
+		return u.refreshFn()
+	}
+	return u.config().UsageRefreshSec
+}
+
+// usageNotify : l'état d'interface a changé (la lecture est finie).
+func (u *userSpace) usageNotify() {
+	if u.notifyFn != nil {
+		u.notifyFn()
+		return
+	}
+	u.pushState()
+}
 
 // claudeUsageForget : un nouveau jeton (ou plus de jeton) : consommation et état relus ; l'état partagé de l'ancien jeton est oublié.
 func (u *userSpace) claudeUsageForget() {
-	if tok, err := u.sp.ReadClaudeToken(); err == nil && tok != "" {
+	if tok, err := u.claudeStore().ReadClaudeToken(); err == nil && tok != "" {
 		sharedUsages.Delete(u.usageKey(tok))
 	}
 	c := &u.usageCache
@@ -95,7 +125,7 @@ func (u *userSpace) claudeTokenInfo() (core.ClaudeTokenInfo, string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if time.Since(c.tokAt) > 5*time.Second {
-		info, err := u.sp.ClaudeTokenStatus()
+		info, err := u.claudeStore().ClaudeTokenStatus()
 		c.tok, c.tokErr = info, ""
 		if err != nil {
 			c.tokErr = core.ScrubMessage(err.Error())
@@ -113,9 +143,14 @@ func (u *userSpace) usageActive(last time.Time, every time.Duration) bool {
 	if every < time.Minute { // cadence réduite (tests) : pas de ralentissement
 		return true
 	}
-	u.tabs.mu.Lock()
-	open := len(u.tabs.terms) > 0
-	u.tabs.mu.Unlock()
+	open := false
+	if u.openFn != nil {
+		open = u.openFn()
+	} else {
+		u.tabs.mu.Lock()
+		open = len(u.tabs.terms) > 0
+		u.tabs.mu.Unlock()
+	}
 	return open || last.IsZero() || time.Since(last) > usageIdleEvery
 }
 
@@ -129,7 +164,7 @@ func (u *userSpace) fillUserUsage(s *Snapshot) {
 		}
 		return
 	}
-	refresh := u.config().UsageRefreshSec
+	refresh := u.refreshSec()
 	every := u.usageEvery()
 	c := &u.usageCache
 	c.mu.Lock()
@@ -168,9 +203,9 @@ func (u *userSpace) readUsage(gen int, force bool) {
 		}
 		c.loading = false
 		c.mu.Unlock()
-		u.pushState()
+		u.usageNotify()
 	}
-	tok, err := u.sp.ReadClaudeToken()
+	tok, err := u.claudeStore().ReadClaudeToken()
 	if err != nil || tok == "" {
 		done(func() { c.at = time.Now() })
 		return
@@ -313,5 +348,5 @@ func (u *userSpace) usageEvery() time.Duration {
 	if d := userUsageEvery.get(); d > 0 {
 		return d
 	}
-	return time.Duration(u.config().UsageRefreshSec) * time.Second
+	return time.Duration(u.refreshSec()) * time.Second
 }
