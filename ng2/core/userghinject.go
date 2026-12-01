@@ -36,8 +36,10 @@ f=$(mktemp "$d/.cl-env.XXXXXX") || exit 9
 trap 'rm -f "$f"' EXIT HUP INT TERM
 cat > "$f" || exit 9
 "$@" "$f"`
-	ghSetupGitScript   = `IFS= read -r t; GH_TOKEN="$t" gh auth setup-git --hostname github.com && m="${CL_GH_MARKER:-/space/.claude-launcher/gh-helper-set}"; { mkdir -p "$(dirname "$m")" && : > "$m"; }`
-	ghUnsetGitScript   = `m="${CL_GH_MARKER:-/space/.claude-launcher/gh-helper-set}"; [ -f "$m" ] || exit 0; git config --global --unset-all credential.https://github.com.helper '^!.*gh auth git-credential' >/dev/null 2>&1; git config --global --unset-all credential.https://gist.github.com.helper '^!.*gh auth git-credential' >/dev/null 2>&1; rm -f "$m"; exit 0`
+	// marqueur « helper gh posé » : dans /space/.claude (inscriptible par l'uid de traitement) ; l'ancien emplacement (/space/.claude-launcher, root) est reconnu au retrait. Un échec du SEUL
+	// marqueur n'est pas une erreur : le helper est posé, le retrait retombe alors sur un nettoyage sans marqueur.
+	ghSetupGitScript   = `IFS= read -r t; GH_TOKEN="$t" gh auth setup-git --hostname github.com || exit $?; m="${CL_GH_MARKER:-/space/.claude/.cl-gh-helper-set}"; { mkdir -p "$(dirname "$m")" && : > "$m"; } 2>/dev/null; exit 0`
+	ghUnsetGitScript   = `m="${CL_GH_MARKER:-/space/.claude/.cl-gh-helper-set}"; o="${CL_GH_MARKER_OLD:-/space/.claude-launcher/gh-helper-set}"; [ -f "$m" ] || [ -f "$o" ] || exit 0; git config --global --unset-all credential.https://github.com.helper '^!.*gh auth git-credential' >/dev/null 2>&1; git config --global --unset-all credential.https://gist.github.com.helper '^!.*gh auth git-credential' >/dev/null 2>&1; rm -f "$m" "$o" 2>/dev/null; exit 0`
 	ghNoGitHubTokenMsg = "jeton GitHub absent"
 )
 
