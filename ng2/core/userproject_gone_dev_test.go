@@ -75,3 +75,28 @@ func TestSafeWriteSaysErrno(t *testing.T) {
 		t.Errorf("errno non dit : %v", err)
 	}
 }
+
+// L'écriture du stockage reprend, bornée, sur « conteneur absent / pas en marche » (rollout, pod en démarrage) puis réussit ; une erreur de permission est dite, sans reprise.
+func TestSafeWriteRetriesContainerGone(t *testing.T) {
+	r, _, e := ptools(t)
+	oldF, oldG := goneRetryFor, goneRetryGap
+	goneRetryFor, goneRetryGap = 5*time.Second, 10*time.Millisecond
+	defer func() { goneRetryFor, goneRetryGap = oldF, oldG }()
+	count := filepath.Join(r.dir, "n")
+	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\ncase \"$1\" in exec) cat >/dev/null; n=$(cat " + count + " 2>/dev/null || echo 0); n=$((n+1)); echo $n > " + count + "\n" +
+		"[ -f " + r.dir + "/perm ] && { echo \"mktemp: Permission denied\" >&2; exit 2; }\n" +
+		"[ $n -le 3 ] && { echo \"Error response from daemon: container abc is not running\" >&2; exit 1; }; exit 0 ;; *) : ;; esac\n"
+	_ = os.WriteFile(filepath.Join(r.dir, "docker"), []byte(script), 0o755)
+	if err := e.safeWrite("cl-x", UserTmuxConf, []byte("x"), 4<<10); err != nil {
+		t.Fatalf("pas de reprise : %v", err)
+	}
+	if b, _ := os.ReadFile(count); strings.TrimSpace(string(b)) != "4" {
+		t.Errorf("exec = %q, attendu 4 (3 absents puis le succès)", b)
+	}
+	_ = os.Remove(count)
+	_ = os.WriteFile(filepath.Join(r.dir, "perm"), nil, 0o644)
+	err := e.safeWrite("cl-x", UserTmuxConf, []byte("x"), 4<<10)
+	if b, _ := os.ReadFile(count); err == nil || !strings.Contains(err.Error(), "Permission denied") || strings.TrimSpace(string(b)) != "1" {
+		t.Errorf("permission : err=%v, exec=%q (nommée, sans reprise attendu)", err, b)
+	}
+}

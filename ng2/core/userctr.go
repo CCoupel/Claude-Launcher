@@ -209,7 +209,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		return CtrOpen{}, errors.New(ps[0].Field + " : " + ps[0].Msg)
 	}
 	if err := e.safeWrite(obj, UserTmuxConf, []byte(userTmuxConfText), 4<<10); err != nil {
-		return CtrOpen{}, errors.New("configuration tmux impossible à écrire dans ton stockage")
+		return CtrOpen{}, fmt.Errorf("configuration tmux impossible à écrire dans ton stockage : %w", err) // la vraie cause (conteneur absent, permission, disque…), nommée par safeWrite
 	}
 	if err := e.installUserClaude(obj, out); err != nil {
 		return CtrOpen{}, err

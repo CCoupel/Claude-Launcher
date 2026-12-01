@@ -131,6 +131,25 @@ func (e Engine) safeWrite(obj, path string, content []byte, max int) error {
 	if len(content) > max {
 		return errors.New("contenu trop gros")
 	}
+	deadline := time.Now().Add(goneRetryFor)
+	for {
+		err, gone := e.safeWriteOnce(obj, path, content, max)
+		if err == nil || !gone {
+			return err
+		}
+		// conteneur absent / pas en marche (rollout, pod en démarrage) : la commande n'a PAS tourné — reprise bornée, jamais de rejeu d'une écriture qui a eu lieu
+		if r := e.bootstrapRefusal(obj); r != "" {
+			return errors.New(r)
+		}
+		if time.Now().Add(goneRetryGap).After(deadline) {
+			return err
+		}
+		time.Sleep(goneRetryGap)
+	}
+}
+
+// safeWriteOnce : une tentative ; gone : l'échec est « conteneur absent / pas en marche ».
+func (e Engine) safeWriteOnce(obj, path string, content []byte, max int) (error, bool) {
 	c := e.newCmd(userCmdTimeout, e.ExecArgv(obj, false, false, "sh", "-c", userWriteScript, "sh", fmt.Sprint(max), path))
 	c.Stdin = bytes.NewReader(content)
 	eb := &cappedBuf{max: 1 << 10}
@@ -139,14 +158,15 @@ func (e Engine) safeWrite(obj, path string, content []byte, max int) error {
 	var ee *exec.ExitError
 	switch {
 	case err == nil:
-		return nil
+		return nil, false
 	case errors.As(err, &ee) && ee.ExitCode() == 4:
-		return errors.New("écriture refusée : un lien symbolique se trouve dans le chemin du dossier")
+		return errors.New("écriture refusée : un lien symbolique se trouve dans le chemin du dossier"), false
 	case errors.As(err, &ee) && ee.ExitCode() == 5:
-		return errors.New("écriture refusée : la cible est un lien ou n'est pas un fichier ordinaire")
+		return errors.New("écriture refusée : la cible est un lien ou n'est pas un fichier ordinaire"), false
 	}
-	if why, _, _ := strings.Cut(strings.TrimSpace(eb.b.String()), "\n"); strings.TrimSpace(why) != "" { // la vraie raison (errno de l'outil : « Permission denied », « Read-only file system »…), jamais le contenu écrit
-		return errors.New("écriture impossible dans ton stockage : " + ScrubMessage(why))
+	why, _, _ := strings.Cut(strings.TrimSpace(eb.b.String()), "\n") // la vraie raison (errno de l'outil ou erreur d'exec), jamais le contenu écrit
+	if strings.TrimSpace(why) != "" {
+		return errors.New("écriture impossible dans ton stockage : " + ScrubMessage(why)), isContainerGone(why)
 	}
-	return errors.New("écriture impossible dans ton stockage")
+	return errors.New("écriture impossible dans ton stockage"), false
 }
