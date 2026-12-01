@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T13:25:58Z",
+  "updated_at": "2026-12-01T13:29:04Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -118,8 +118,8 @@
         "phase": "gate-lot-5",
         "ci_sha": "fc22b15",
         "qa": "VALIDATED WITH RESERVATIONS (_work/reports/qa-lot5-conformite.md)",
-        "qualif": "7.1.0.38 (rév. helm 93, bump b73b3b5)",
-        "notes": "GATE LOT-5 : validation partielle ; #302 EN COURS : en .38 le chown est corrigé mais la création est refusée (outils manquants, apt trop lent)",
+        "qualif": "7.1.0.39 (rév. helm 94, bump f50d99a)",
+        "notes": "GATE LOT-5 : validation partielle ; #302 EN COURS : .39 (f03d19f : un apt partagé, gh après ready, attente 300 s) déployée, création à retester",
         "validations": {
           "259": "B1–B7 (sc. 4-10) OK, QUALIF .34",
           "291": "J1 (sc. 11) OK, QUALIF .34 ; alerte de seuil retirée b655a9c à revérifier",
