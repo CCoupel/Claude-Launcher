@@ -73,12 +73,22 @@
 
 ---
 
-### Scenario 5 — Alertes de seuil et de limite
+### Scenario 5 — Barre de consommation, limite atteinte, jeton a renouveler
 
 **Validation** : HUMAIN — **Issues** : #291
 
+**Objectif** : la barre orange/rouge suffit au seuil d'avertissement ; **il n'y a plus d'alerte « seuil d'avertissement »** (contrat f5429b1). Restent l'alerte rouge « limite atteinte » et « jeton a renouveler ».
+
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
+| 1 | Si un statut `allowed_warning` est observable (consommation elevee) : lire la ligne concernee et survoler la barre. | Barre/ligne en ton **orange** ; infobulle « seuil de 75 % depasse » ; **aucune ligne d'alerte** dans le bandeau (ne pas en attendre une). | | |
+| 2 | Si la limite est atteinte (`rejected`) : lire le bandeau et la ligne. | Alerte **rouge** « limite claude atteinte jusqu'a <reinitialisation> » ; ligne en rouge. | | |
+| 3 | Jeton revoque (scenario 3) : lire le bandeau et la boite. | « jeton claude refuse ou revoque… » (rouge) ; la boite affiche « a renouveler ». | | |
+| 4 | Si ni le seuil ni la limite ne sont observables | **N/T** avec le motif (couvert par les tests automatiques avec faux serveur). | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+-------|--------|-----------------|----------------|------|
 | 1 | Si un statut `allowed_warning` est observable (consommation elevee) : lire le bandeau et la ligne concernee. | Alerte orange « consommation claude : seuil d'avertissement atteint (semaine) » ; ligne en ton orange ; non cliquable. | | |
 | 2 | Si la limite est atteinte (`rejected`) : lire le bandeau. | Alerte rouge « limite claude atteinte jusqu'a <reinitialisation> » ; ligne en rouge. | | |
 | 3 | Si aucun des deux n'est observable | **N/T** avec le motif (couvert par les tests automatiques avec faux serveur). | | |
