@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T10:52:31Z",
+  "updated_at": "2026-12-01T10:54:37Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -117,7 +117,7 @@
         "ci_sha": "fc22b15",
         "qa": "VALIDATED WITH RESERVATIONS (_work/reports/qa-lot5-conformite.md)",
         "qualif": "7.1.0.35 (rév. helm 90, bump e713549) ; 7.1.0.34 (rév. 89) remplacée",
-        "notes": "GATE en cours ; régression #302 corrigée par c5b082c + a5e04b9, déployée en 7.1.0.35, à valider par une création de projet en direct"
+        "notes": "GATE en cours ; #302 : « container not found » corrigé (c5b082c + a5e04b9, QUALIF .35) ; la création échoue encore (sous-dossier du projet root:root, bootstrap sans chown non récursif quand .cl-owner existe) — correctif en cours"
       }
     }
   },
