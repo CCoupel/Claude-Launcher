@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T16:04:23Z",
+  "updated_at": "2026-12-01T16:12:14Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -177,7 +177,7 @@
         ],
         "securite": "réserve : 4 mineurs — a1/b1 corrigés avant release (dev-backend) ; a2 #313, a3 #314, f1 #315 en 7.1.1 ; Point C #316 en v8.0.0",
         "revue_relais": "APPROUVE AVEC RÉSERVES : I-3 = a1 (avant release) ; I-1 #317, I-2 #318, I-4 #319, nits #320 en v7.1.1 (bloquants avant PROD)",
-        "publication": "branche poussée (80c8d36) ; ci-branch ROUGE (#322, priorité maximale, dev-backend) ; ne rien repousser avant le correctif ; puis commit, fast-forward sans force, ci-branch vert ubuntu ET windows sur le SHA exact, puis PR (pas de merge ni tag) ; plan : section « CI rouge de première exécution (#322) »",
+        "publication": "branche poussée (45d20cd, fast-forward) ; ci-branch : windows VERT, ubuntu 1 échec (TestAdminHostClaudeToken290, tmux source-file) → #322 en cours chez dev-backend ; puis commit, fast-forward sans force, ci-branch vert ubuntu ET windows sur le SHA exact, puis PR (pas de merge ni tag)",
         "epuration_7_1_1": "2026-12-01 : #308 non retenue ; #307 → #320 ; #309 → #311 ; #306 sans objet (→ #317) ; fermées avec commentaire de renvoi"
       }
     }
