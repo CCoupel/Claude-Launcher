@@ -45,7 +45,7 @@ if ! E=$(%[3]s true 2>&1); then echo "échec de l'abandon des privilèges : $(pr
 %[3]s sh -c 'test -w /space && test -w . && mkdir -p /space/.claude/home/.config && test -w /space/.claude' || { echo "%[4]s" >&2; exit 1; }
 %[6]s%[3]s env MISS="$miss" sh -c 'mkdir -p /space/.claude-launcher 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > /space/.claude-launcher/tools-missing; else rm -f /space/.claude-launcher/tools-missing; fi; : > /space/.claude-launcher/ready' 2>/dev/null || { mkdir -p /space/.claude-launcher && : > "$R"; }
 P='trap "exit 0" TERM INT; while :; do sleep 3600 & wait $!; done'
-( %[9]s ) </dev/null >/dev/null 2>&1 &
+( %[9]s ) </dev/null >/space/.claude-launcher/gh-install.log 2>&1 &
 exec %[3]s env %[5]s sh -c "$P"
 `, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsEssential, StorageForeignCheck, StorageWorkdirFix, UserToolsGh)
 }
@@ -124,12 +124,14 @@ miss=""; for c in tmux git curl; do command -v $c >/dev/null 2>&1 || miss="$miss
 
 // UserToolsGh : gh, APRÈS ready et en arrière-plan (au mieux) — partage la mise à jour d'index déjà faite (upd), idempotent (marqueur gh-install-tried).
 const UserToolsGh = `gt="${CL_GH_TRIED:-/space/.claude-launcher/gh-install-tried}"
-if ! command -v gh >/dev/null 2>&1 && ! { [ -f "$gt" ] && [ $(( $(date +%s) - $(stat -c %Y "$gt" 2>/dev/null || echo 0) )) -lt 86400 ]; }; then
-  if command -v apt-get >/dev/null 2>&1; then { aptupd "$TG" && DEBIAN_FRONTEND=noninteractive $TG apt-get $AO install -y -qq gh; } >/dev/null 2>&1
-  elif command -v apk >/dev/null 2>&1; then $TG apk add --no-cache github-cli >/dev/null 2>&1
-  elif command -v dnf >/dev/null 2>&1; then $TG dnf install -y -q gh >/dev/null 2>&1
+if ! command -v gh >/dev/null 2>&1 && ! { [ -f "$gt" ] && [ $(( $(date +%s) - $(stat -c %Y "$gt" 2>/dev/null || echo 0) )) -lt ${CL_GH_RETRY:-900} ]; }; then
+  upd=0 # les images Debian/Ubuntu vident l'index apt après une installation (docker-clean) : gh demande son PROPRE « update »
+  if command -v apt-get >/dev/null 2>&1; then { aptupd "$TG" && DEBIAN_FRONTEND=noninteractive $TG apt-get $AO install -y -qq gh; }
+  elif command -v apk >/dev/null 2>&1; then $TG apk add --no-cache github-cli
+  elif command -v dnf >/dev/null 2>&1; then $TG dnf install -y -q gh
   fi
-  command -v gh >/dev/null 2>&1 || { mkdir -p "$(dirname "$gt")" 2>/dev/null && : > "$gt" 2>/dev/null; }
+  # marqueur d'ÉCHEC seulement (horodaté) : la prochaine ouverture réessaie après CL_GH_RETRY secondes ; rien n'est posé quand gh est installé
+  if command -v gh >/dev/null 2>&1; then rm -f "$gt" 2>/dev/null; else mkdir -p "$(dirname "$gt")" 2>/dev/null && : > "$gt" 2>/dev/null; fi
 fi
 `
 

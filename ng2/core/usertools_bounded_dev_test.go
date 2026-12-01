@@ -53,7 +53,7 @@ func TestBootstrapOrderStorageBeforeTools(t *testing.T) {
 	}
 }
 
-// UN seul « apt-get update » pour tmux/git/curl ET gh ; gh est installé APRÈS ready (en arrière-plan) dans le script du conteneur.
+// Un « apt-get update » par bloc (tmux/git/curl puis gh) ; gh est installé APRÈS ready (en arrière-plan) dans le script du conteneur.
 func TestToolsSingleAptUpdateAndGhAfterReady(t *testing.T) {
 	dir, _ := toolsBin281(t) // rien de présent
 	fakePM281(t, dir, "apt-get", `exit 0`)
@@ -63,8 +63,9 @@ func TestToolsSingleAptUpdateAndGhAfterReady(t *testing.T) {
 		t.Fatalf("%v %s", err, out)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
-	if n := strings.Count(string(b), " update "); n != 1 {
-		t.Errorf("%d « apt-get update » (1 attendu) :\n%s", n, b)
+	// un update pour tmux/git/curl, UN pour gh (après ready) : les images Debian/Ubuntu vident l'index apt après une installation, gh ne peut pas réutiliser le précédent
+	if n := strings.Count(string(b), " update "); n != 2 {
+		t.Errorf("%d « apt-get update » (2 attendus : un par bloc) :\n%s", n, b)
 	}
 	if !strings.Contains(string(b), "install -y -qq gh") || !strings.Contains(string(b), "install -y -qq tmux git curl") {
 		t.Errorf("installations attendues absentes :\n%s", b)
@@ -74,7 +75,43 @@ func TestToolsSingleAptUpdateAndGhAfterReady(t *testing.T) {
 	if !(ready > 0 && gh > ready) {
 		t.Errorf("gh doit venir APRÈS ready : ready=%d gh=%d", ready, gh)
 	}
-	if !strings.Contains(s, "</dev/null >/dev/null 2>&1 &") {
-		t.Error("gh non lancé en arrière-plan")
+	if !strings.Contains(s, "</dev/null >/space/.claude-launcher/gh-install.log 2>&1 &") {
+		t.Error("gh non lancé en arrière-plan avec son journal gh-install.log")
+	}
+}
+
+// gh : échec → marqueur d'échec horodaté, réessai après CL_GH_RETRY (jamais 24 h) ; succès → aucun marqueur ; l'installation survit au script (sous-shell détaché, journal).
+func TestGhInstallMarkerOnlyOnFailureAndRetries(t *testing.T) {
+	dir, _ := toolsBin281(t, "tmux", "git", "curl")
+	if rm, err := exec.LookPath("rm"); err == nil {
+		_ = os.Symlink(rm, filepath.Join(dir, "rm"))
+	}
+	state := filepath.Join(dir, "state", "gh-tried")
+	run := func(retry string) {
+		c := exec.Command("/bin/sh", "-c", UserToolsScript+"\ntrue")
+		c.Env = []string{"PATH=" + dir, "CL_GH_TRIED=" + state, "CL_GH_RETRY=" + retry}
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	fakePM281(t, dir, "apt-get", `exit 1`) // échec
+	run("900")
+	if _, err := os.Stat(state); err != nil {
+		t.Fatal("marqueur d'échec absent")
+	}
+	_ = os.Remove(filepath.Join(dir, "calls.log"))
+	run("900") // dans le délai : pas de nouvel essai
+	if b, _ := os.ReadFile(filepath.Join(dir, "calls.log")); len(b) != 0 {
+		t.Errorf("réessai avant le délai :\n%s", b)
+	}
+	old := time.Now().Add(-time.Hour)
+	_ = os.Chtimes(state, old, old)
+	fakePM281(t, dir, "apt-get", `case "$*" in *install*gh*) printf '#!/bin/sh\nexit 0\n' > `+dir+`/gh; chmod +x `+dir+`/gh ;; esac`)
+	run("900") // délai écoulé : réessai, succès
+	if _, err := os.Stat(filepath.Join(dir, "gh")); err != nil {
+		t.Fatal("gh non installé au réessai")
+	}
+	if _, err := os.Stat(state); err == nil {
+		t.Error("marqueur d'échec resté après un succès")
 	}
 }

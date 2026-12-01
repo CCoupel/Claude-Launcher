@@ -128,7 +128,16 @@ func (e Engine) UserGitSetup(obj, image, tok string) []string {
 		if img == "" {
 			img = UserDefaultImage()
 		}
-		return []string{"`gh` absent de l'image " + img + " : git https sans jeton (push/pull demanderont un mot de passe) — ajoute `gh` à ton image ou utilise une image qui le contient"}
+		why := ""
+		if st, serr := e.execOut(obj, userReadTimeout, 64, nil, "sh", "-c", `if [ -f /space/.claude-launcher/gh-install-tried ]; then echo FAILED; else echo PENDING; fi`); serr == nil {
+			switch strings.TrimSpace(string(st)) {
+			case "PENDING":
+				why = " (installation de gh en cours dans le conteneur : rouvre dans un instant)"
+			case "FAILED":
+				why = " (installation de gh échouée : voir /space/.claude-launcher/gh-install.log dans le conteneur)"
+			}
+		}
+		return []string{"`gh` absent de l'image " + img + why + " : git https sans jeton (push/pull demanderont un mot de passe) — ajoute `gh` à ton image ou utilise une image qui le contient"}
 	}
 	if out, err := e.execOut(obj, userCmdTimeout, 4<<10, tokenStdin(tok), "sh", "-c", ghSetupGitScript); err != nil {
 		first := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
