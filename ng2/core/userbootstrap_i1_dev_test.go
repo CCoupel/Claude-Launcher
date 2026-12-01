@@ -45,3 +45,38 @@ func TestStorageForeignCheckI1(t *testing.T) {
 		t.Error("contrôle absent du script")
 	}
 }
+
+// Le dossier de projet monté (root:root créé par le kubelet) et ses parents sont donnés à l'uid du traitement sans récursion, même marqueur présent ; un dossier d'un autre uid : jamais.
+func TestStorageWorkdirFix(t *testing.T) {
+	me := strconv.Itoa(os.Getuid())
+	base := t.TempDir()
+	space := filepath.Join(base, "space")
+	w := filepath.Join(space, "PROJETS", "toto", "test2")
+	_ = os.MkdirAll(w, 0o755)
+	script := func(root string) string {
+		// « /space » est remplacé par le dossier de test ; chown est une trace ; ROOTU = l'uid qui joue « root »
+		snip := strings.ReplaceAll(StorageWorkdirFix, "/space", space)
+		return "chown() { echo \"CHOWN $*\"; }; U=2000; G=2000; ROOTU=" + root + "; cd " + w + "\n" + snip + "\n"
+	}
+	out, err := exec.Command("sh", "-c", script(me)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	got := string(out)
+	for _, d := range []string{w, filepath.Join(space, "PROJETS", "toto"), filepath.Join(space, "PROJETS")} {
+		if !strings.Contains(got, "CHOWN -h 2000:2000 "+d+"\n") {
+			t.Errorf("%s non donné à l'uid du traitement :\n%s", d, got)
+		}
+	}
+	if strings.Contains(got, "-R") || strings.Contains(got, "CHOWN -h 2000:2000 "+space+"\n") {
+		t.Errorf("récursion ou /space touché :\n%s", got)
+	}
+	// dossiers d'un autre uid que root : rien
+	out, _ = exec.Command("sh", "-c", script("99999")).CombinedOutput()
+	if strings.Contains(string(out), "CHOWN") {
+		t.Errorf("dossier d'un autre uid repris :\n%s", out)
+	}
+	if !strings.Contains(UserBootstrapScript(2000, 2000), "stat -c %u \"$p\"") {
+		t.Error("correctif absent du script")
+	}
+}

@@ -40,12 +40,13 @@ if [ "$cur" != "$U:$G" ]; then
   if chown -R -h %[1]d:%[2]d /space 2>/dev/null; then mkdir -p $D/.claude && rm -f "$M" && (set -C; printf '%%s' "$U:$G" > "$M") && chown -h %[1]d:%[2]d $D/.claude "$M"; fi
 elif [ "$own" != "$U:$G" ]; then chown -h %[1]d:%[2]d /space 2>/dev/null
 fi
+%[8]s
 if ! E=$(%[3]s true 2>&1); then echo "échec de l'abandon des privilèges : $(printf %%s "$E" | head -c 300)" >&2; exit 1; fi
 %[3]s sh -c 'test -w /space && mkdir -p /space/.claude/home/.config' || { echo "%[4]s" >&2; exit 1; }
 %[3]s sh -c ': > /space/.claude-launcher/ready' 2>/dev/null || { mkdir -p /space/.claude-launcher && : > "$R"; }
 P='trap "exit 0" TERM INT; while :; do sleep 3600 & wait $!; done'
 exec %[3]s env %[5]s sh -c "$P"
-`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsScript, StorageForeignCheck)
+`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsScript, StorageForeignCheck, StorageWorkdirFix)
 }
 
 // StorageForeignCheck : (I1) le bootstrap ne fait JAMAIS « chown -R » sur un stockage déjà rempli par un AUTRE uid. Sans marqueur du launcher ($cur vide), s'il existe un fichier (hors dossiers
@@ -60,6 +61,14 @@ const StorageForeignCheck = `if [ -z "$cur" ]; then
     exit 1
   fi
 fi`
+
+// StorageWorkdirFix : le répertoire de travail du conteneur est le dossier du projet MONTÉ (sous-chemin du stockage) ; le kubelet le crée — avec ses parents — en root:root. Même quand le marqueur est
+// présent (le .claude commun est déjà géré, donc aucun « chown -R »), ce dossier et ses parents jusqu'à /space sont donnés à l'uid du traitement, SANS récursion et seulement s'ils appartiennent à
+// root : un dossier d'un autre uid n'est jamais touché (I1). Variables : U, G, ROOTU (0 ; tests).
+const StorageWorkdirFix = `W=$(pwd); case "$W" in /space/*) p="$W"; while [ "$p" != /space ] && [ "$p" != / ]; do
+  [ "$(stat -c %u "$p" 2>/dev/null)" = "${ROOTU:-0}" ] && chown -h "$U:$G" "$p" 2>/dev/null
+  p=$(dirname "$p")
+done ;; esac`
 
 // StorageChownNeeded : le chown du stockage est-il nécessaire ? Marqueur « <uid>:<gid> » ET propriétaire de /space égaux à l'identité du traitement :
 // non ; tout autre cas (premier démarrage, marqueur illisible, propriétaire changé de l'extérieur, uid du projet changé) : oui.
