@@ -212,7 +212,7 @@ Un projet n'est pas un simple conteneur : au premier démarrage, un **bootstrap*
 3. **Prêt.** Le conteneur est dit prêt quand le bootstrap a fini. L'attente peut durer **jusqu'à 300 s**. Pendant l'attente, la
    fenêtre affiche « installation des outils… (N s) ».
 4. **`gh` en arrière-plan.** `gh` s'installe **après** le « prêt », dans un processus à part, avec son journal
-   `/space/.claude-launcher/gh-install.log`. Un échec ne bloque pas le projet : après 15 min, une nouvelle tentative a lieu
+   `/var/log/cl-gh-install.log` (dans le conteneur, hors du volume). Un échec ne bloque pas le projet : après 15 min, une nouvelle tentative a lieu
    à l'ouverture suivante.
 
 **Recommandation : une image de base qui contient déjà `tmux`, `git`, `curl` et `gh`.** Le miroir de paquets de votre

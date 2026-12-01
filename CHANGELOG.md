@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
-## [7.1.0] — à publier
+## [7.1.0] — 2026-12-01
 
 ### ⚠️ Notes de mise à jour — opération obligatoire (incident argv)
 
@@ -158,7 +158,7 @@ Les versions de PROD (v7.0.0) n'ont jamais reçu ces mécanismes. Le correctif e
 - Échec d'environnement (#302) : outils manquants, refus du bootstrap, réseau ou apt, le projet et son objet sont **conservés**,
   arrêtés (0 réplique ou `stop`), sans boucle de redémarrage ; la cause est nommée ; « Ouvrir » réessaie ; l'image et les options
   restent modifiables. Seuls l'annulation et l'échec du clone ou du `git init` défont ce qu'ils ont créé
-- `gh` (#292) : installé après le démarrage, en arrière-plan, journal `gh-install.log` ; après un échec, nouvel essai après 15 min
+- `gh` (#292) : installé après le démarrage, en arrière-plan, journal `/var/log/cl-gh-install.log` (dans le conteneur, hors du volume) ; après un échec, nouvel essai après 15 min
   (`CL_GH_RETRY`, 900 s par défaut). Le marqueur d'échec est dans `/space/.claude`, inscriptible
 - Carte Team d'un projet d'utilisateur (#303) : œil de masquage des teammates inactifs, même comportement que chez l'administrateur
 - Consommation claude par en-têtes de limites (#291) : une requête minimale par lecture avec le jeton `setup-token` ; les en-têtes
