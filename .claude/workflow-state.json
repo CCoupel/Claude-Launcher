@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T13:55:43Z",
+  "updated_at": "2026-12-01T14:41:05Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -31,7 +31,9 @@
     305,
     306,
     307,
-    309
+    309,
+    311,
+    312
   ],
   "milestone_num": 37,
   "plan": ".claude/workflow/plan-v7.1.0.md",
@@ -122,7 +124,9 @@
           304,
           305,
           306,
-          307
+          307,
+          311,
+          312
         ],
         "phase": "gate-lot-5",
         "ci_sha": "fc22b15",
@@ -143,7 +147,7 @@
           "securite": "C4 (18), S1/S2 (2, 3) OK",
           "302": "création toto/test2 OK, QUALIF .40 (ready 2 min 13 s ; tmux/git/curl OK ; gh absent)"
         },
-        "reste": "G1/R1 non faits ; #304 (gh, correctif 73af78d à valider en .41), #305 (alerte limite de session), #306, #307 (basse priorité) ; hors lot : #309 (v7.1.0, à arbitrer)"
+        "reste": "G1/R1 non faits ; #304 (gh, correctif 73af78d à valider en .41), #305 (alerte limite de session), #306, #307 (basse priorité) ; hors lot : #309 (v7.1.0, à arbitrer) ; #311 (bandeau d'erreur nommant le projet), #312 (changement d'image : exec dans un pod Succeeded)"
       }
     }
   },
