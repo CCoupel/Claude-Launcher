@@ -239,6 +239,12 @@ func (u *userSpace) readUsage(gen int, force bool) {
 	switch {
 	case r.Code == 401 || r.Code == 403:
 		ent.refused, ent.usage.Err, ent.usage.Expired, ent.have = true, core.AuthErr, true, true
+	case r.Code == 429 && r.Have && (r.Reading.Five.Status == "rejected" || r.Reading.Seven.Status == "rejected"): // limite atteinte : on affiche la limite (en-têtes), recul conservé
+		ent.wait = core.NextUsageWait(ent.wait, r.Retry)
+		ent.until = now.Add(ent.wait)
+		ent.read = r.Reading
+		ent.usage = core.Usage{Limits: r.Reading.Limits(), ReadAt: now}
+		ent.have = true
 	case r.Code == 429:
 		ent.wait = core.NextUsageWait(ent.wait, r.Retry)
 		ent.until = now.Add(ent.wait)

@@ -77,7 +77,7 @@ func ReadClaudeLimits(ctx context.Context, token string) ClaudeRead {
 		if resp.StatusCode == http.StatusNotFound { // modèle inconnu : le suivant
 			continue
 		}
-		if resp.StatusCode == http.StatusOK {
+		if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusTooManyRequests { // un 429 de limite atteinte porte les mêmes en-têtes
 			last.Reading, last.Have = parseRateHeaders(resp.Header)
 		}
 		return last
