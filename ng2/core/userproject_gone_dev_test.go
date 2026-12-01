@@ -100,3 +100,27 @@ func TestSafeWriteRetriesContainerGone(t *testing.T) {
 		t.Errorf("permission : err=%v, exec=%q (nommée, sans reprise attendu)", err, b)
 	}
 }
+
+// Échec de démarrage lié à l'environnement (outils manquants) : le projet est CONSERVÉ — objet arrêté (stop), jamais supprimé (aucun rm), cause nommée, « rouvre » proposé.
+func TestCreateKeepsProjectOnToolsMissing(t *testing.T) {
+	r, sp, e := ptools(t)
+	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\necho \"$*\" >> " + r.log + "\n" +
+		"case \"$1\" in\n  exec) case \"$*\" in *tools-missing*) echo 'tools-missing: tmux git' ;; esac ;;\n  create) echo newid ;;\n  ps) : ;;\n  inspect) echo true ;;\n  *) : ;;\nesac\nexit 0\n"
+	_ = os.WriteFile(filepath.Join(r.dir, "docker"), []byte(script), 0o755)
+	err := sp.CreateProjectFull(t.Context(), e, "cat", "outils", CreateOpts{Source: "empty"})
+	if err == nil || !strings.Contains(err.Error(), "outils manquants") || !strings.Contains(err.Error(), "conservé") {
+		t.Fatalf("erreur attendue nommée et « conservé » : %v", err)
+	}
+	var stopped, removed bool
+	for _, c := range r.calls() {
+		if strings.HasPrefix(c, "stop ") {
+			stopped = true
+		}
+		if strings.HasPrefix(c, "rm ") && strings.Contains(c, "cl-") {
+			removed = true
+		}
+	}
+	if !stopped || removed {
+		t.Errorf("objet arrêté=%v supprimé=%v (arrêté sans suppression attendu) :\n%v", stopped, removed, r.calls())
+	}
+}

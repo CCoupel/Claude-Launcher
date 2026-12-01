@@ -522,13 +522,22 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 		}
 		return err
 	}
+	// échec de démarrage lié à l'ENVIRONNEMENT (bootstrap refusé, outils manquants, réseau, droits) : le projet, son objet et son dossier sont CONSERVÉS (arrêtés, pas de boucle de redémarrage) ;
+	// l'utilisateur change l'image ou les options puis rouvre. Seul l'abandon par l'utilisateur annule la création.
+	keep := func(err error) error {
+		if ctx.Err() != nil {
+			return fail(err)
+		}
+		e.stopObj(obj)
+		return fmt.Errorf("%s — le projet est conservé (arrêté) : change l'image ou rouvre-le pour réessayer", err.Error())
+	}
 	progress("démarrage", 30)
 	if err := e.startRaw(cat, name); err != nil {
-		return fail(err)
+		return keep(err)
 	}
 	// le conteneur doit avoir FINI son démarrage (marqueur) avant tout exec : sinon « container not found » ; s'il s'est arrêté sur un refus du bootstrap, c'est cette raison qui est dite
 	if err := e.waitUserReady(obj, io.Discard, userReadyWait); err != nil {
-		return fail(err)
+		return keep(err)
 	}
 	// échec fermé : « absent » doit être AFFIRMÉ sur la sortie standard (un code de sortie 1 est ambigu : kubectl exec l'emploie aussi pour ses propres
 	// erreurs) ; toute autre issue (délai, exec en erreur, sortie vide ou autre) laisse « préexistant » — le dossier n'est jamais effacé

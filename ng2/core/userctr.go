@@ -142,6 +142,7 @@ func (e Engine) waitUserReady(obj string, out io.Writer, wait time.Duration) err
 		if e.ExecD(userReadTimeout, obj, false, nil, io.Discard, "test", "-f", "/space/.claude-launcher/ready") == nil {
 			// prêt, mais le bootstrap a pu ne pas installer les outils (réseau du backend) : dit clairement plutôt qu'un échec muet plus loin
 			if b, err := e.execOut(obj, userReadTimeout, 256, nil, "cat", "/space/.claude-launcher/tools-missing"); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "tools-missing:") {
+				e.stopObj(obj) // arrêté, pas supprimé : « Ouvrir » relance le bootstrap, qui réessaie l'installation
 				return errors.New("outils manquants dans le conteneur :" + ScrubMessage(" "+strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:"))) + " — leur installation a échoué (réseau du backend ?) ; utilise une image qui les contient")
 			}
 			return nil
@@ -151,6 +152,7 @@ func (e Engine) waitUserReady(obj string, out io.Writer, wait time.Duration) err
 		}
 		if tries%3 == 0 { // le conteneur s'est peut-être arrêté sur un refus du bootstrap : sa raison, tout de suite, plutôt qu'au bout du délai
 			if r := e.bootstrapRefusal(obj); r != "" {
+				e.stopObj(obj) // pas de redémarrage en boucle d'un conteneur qui refuse : arrêté, conservé
 				return errors.New(r)
 			}
 		}

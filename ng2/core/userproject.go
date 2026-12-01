@@ -121,6 +121,16 @@ func (e Engine) StopUserProject(cat, name string) error {
 	return e.cmd("stop", obj).Run()
 }
 
+// stopObj : arrête l'objet (k8s : 0 réplique ; docker/podman : stop) SANS rien supprimer — échec de démarrage lié à l'environnement : le projet reste, arrêté, sans boucle de redémarrage ;
+// « Ouvrir » le relance (le bootstrap réessaie). Sans contrôle de propriétaire : l'appelant vient d'agir sur cet objet.
+func (e Engine) stopObj(obj string) {
+	if e.B.K8s() {
+		_ = e.kcmd("scale", "statefulset", obj, "--replicas=0").Run()
+		return
+	}
+	_ = e.cmd("stop", obj).Run()
+}
+
 // ── options d'un projet existant (§5 bis) ─────────────────────────────────
 
 // UserProjectValues : valeurs COURANTES des options du projet, lues sur son objet. k8s : cpu/memory (demandes, limites) et ephemeral ; docker/podman :
