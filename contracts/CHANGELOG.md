@@ -2,6 +2,22 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261201] — v7.1.0 LOT-5 (#259) : backend de l'utilisateur injoignable
+
+- **[CHANGED]** `user-backends.md` §10 réécrit :
+  - états `unreachable` (3 échecs réseau), `forbidden`, `degraded`, `refused`, `paused`, classés par code ou type
+    d'erreur ;
+  - `since` transmis à l'arbre (`rowUnreach`) et à `backendStates` ; colonne « État » de la page Backends ;
+  - terminaux : ligne dans le terminal, onglet déconnecté, rattachement automatique à la même session tmux au rythme
+    du sondeur, sans démarrage ;
+  - écritures refusées hors ligne ;
+  - alerte par backend après 5 min, **non masquable** et retirée seule ; même alerte immédiate pour `forbidden` et
+    `degraded` ;
+  - audit `backend.unreachable` / `backend.ok` (avec la durée).
+- **[NEW]** Mise en pause d'un backend (`paused: true`, liste blanche §3) : contournement pour un backend éteint
+  volontairement (plus de sondage, d'alerte ni de tentative) ; audit `backend.paused` / `backend.resumed`.
+- **[CHANGED]** §11 : forme de `backendStates` pour l'utilisateur.
+
 ## [20261130] — v7.1.0 LOT-4 (#286, #284) : incident argv — canal unique des variables de session
 
 - **[CHANGED]** `user-backends.md` §8 « Canal unique des variables de session » :

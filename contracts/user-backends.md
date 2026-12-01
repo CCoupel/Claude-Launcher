@@ -81,8 +81,8 @@ rien n'est écrit. YAML illisible, ancres / alias / fusion `<<`, clés en double
 |---|---|---|
 | Rubriques | `backends:`, `pools:` (**[NEW #285]**, ci-dessous), `images:` (≤ 20) et `defaults: {backend, image}` (#275, LOT-3.2 ; **la liste blanche d'images d'un utilisateur est SA liste `images:`** ∪ l'image par défaut de la plateforme : seule elle est admise à la création et dans `env.yaml`) | `pools` (avant #285), `hubs`, `defaults`, `images` (avant LOT-3.2), `desktop_web`, `browser_server`, `browser_paths`, `browser_device`, toute autre |
 | Tout backend | `type` (obligatoire) ∈ {`k8s`, `docker`, `podman`} | `type: host`, `type: ssh`, type absent ou autre |
-| `docker` / `podman` | `host` **obligatoire**, de la forme `tcp://hôte:port` (`https://` **non admis** : docker et podman utilisent `tcp://` avec TLS) ; `volume` (LOT-3.2) ; `tls: {enabled, verify}` (LOT-3.1) ; `container:` = options **par défaut** des conteneurs de projet (LOT-3.2, §5 bis) ; `run_as: {uid, gid}` (non nuls, D3) ; `pool` (**[NEW #285]** : nom d'un pool de **son** `pools:`, `host` est alors un modèle `tcp://{}:port`) | `host` absent ou vide (moteur local du launcher), `unix://`, `npipe://`, `fd://`, `ssh://`, chemin de socket ; `hosts` (passer par `pool`), `engine`, `engine_host`, `shared`, `volumes`, `context`, `kubeconfig`, `pod`, `spread` |
-| `k8s` | `run_as: {uid, gid}` (non nuls, D3) ; `namespace` (obligatoire, libre) ; `pvc` (LOT-3.2) ; `kubeconfig: true` (**obligatoire** dès LOT-3.1, posé par l'envoi du kubeconfig collé ; jamais un chemin) ; `spread` ; `pod:` = options **par défaut** des pods de projet (§5 bis : `resources`, `nodeSelector`, `affinity`, `tolerations`) | `host`, `hosts`, `pool`, `context`, `volumes`, `kubeconfig` autre que `true`, toute autre clé de `pod` (dont les clés R1 de `auth.md` §4) |
+| `docker` / `podman` | `host` **obligatoire**, de la forme `tcp://hôte:port` (`https://` **non admis** : docker et podman utilisent `tcp://` avec TLS) ; `volume` (LOT-3.2) ; `tls: {enabled, verify}` (LOT-3.1) ; `container:` = options **par défaut** des conteneurs de projet (LOT-3.2, §5 bis) ; `run_as: {uid, gid}` (non nuls, D3) ; `paused` (**[NEW #259]** booléen, §10) ; `pool` (**[NEW #285]** : nom d'un pool de **son** `pools:`, `host` est alors un modèle `tcp://{}:port`) | `host` absent ou vide (moteur local du launcher), `unix://`, `npipe://`, `fd://`, `ssh://`, chemin de socket ; `hosts` (passer par `pool`), `engine`, `engine_host`, `shared`, `volumes`, `context`, `kubeconfig`, `pod`, `spread` |
+| `k8s` | `run_as: {uid, gid}` (non nuls, D3) ; `paused` (**[NEW #259]**, §10) ; `namespace` (obligatoire, libre) ; `pvc` (LOT-3.2) ; `kubeconfig: true` (**obligatoire** dès LOT-3.1, posé par l'envoi du kubeconfig collé ; jamais un chemin) ; `spread` ; `pod:` = options **par défaut** des pods de projet (§5 bis : `resources`, `nodeSelector`, `affinity`, `tolerations`) | `host`, `hosts`, `pool`, `context`, `volumes`, `kubeconfig` autre que `true`, toute autre clé de `pod` (dont les clés R1 de `auth.md` §4) |
 
 - Le champ refusé est nommé dans le message (« `pool` : non autorisé pour un utilisateur »), sans recopier de valeur.
 - Le `backends.yaml` de l'admin n'est pas concerné (règle R1 de `auth.md` §4, inchangée).
@@ -1067,19 +1067,59 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 - Un utilisateur ne voit que ses backends et projets. L'admin voit son espace (la racine) ; il ne voit pas les espaces
   des autres (méthode `userList` seulement, §11).
 
-## 10. Backend injoignable **[NEW]** (#259)
+## 10. Backend injoignable **[NEW / CHANGED LOT-5]** (#259)
 
 | État d'un backend | Condition | Interface |
 |---|---|---|
-| `ok` | diagnostic vert | normal |
-| `unreachable` | API injoignable (3 échecs, sondage 30 s) | projets de la **trace** affichés « injoignables » (nom et catégorie seulement : l'état vit sur le backend), actions désactivées avec la raison, Purger disponible |
-| `forbidden` | identifiants refusés (jeton révoqué, certificat expiré) | « identifiants à renouveler » + lien vers le backend |
-| `degraded` | droits insuffisants (verbe manquant), PVC/volume absent | message précis (verbe, ressource) |
+| `ok` | dernier sondage réussi | normal |
+| `unreachable` | **3 échecs consécutifs** du sondage (E3, attente croissante de 10 s à 5 min) de type réseau : refus de connexion, délai, DNS, TLS injoignable | projets de la **trace** affichés « ⊘ injoignable depuis … » (nom et catégorie seulement : l'état vit sur le backend), actions désactivées avec la raison, Purger disponible |
+| `forbidden` | identifiants refusés : `401`, jeton révoqué, certificat client ou CA expiré, `Unauthorized` du moteur | « identifiants à renouveler » + lien vers la fiche du backend |
+| `degraded` | `403` sur un verbe requis, PVC ou volume absent | message précis : verbe et ressource, ou « PVC <nom> absent » |
 | `refused` | ssh en mode serveur (§3) | « ssh interdit en mode serveur » |
+| `paused` **[NEW]** | backend mis **en pause** par l'utilisateur (`paused: true`, ci-dessous) | « ⏸ en pause » ; aucun sondage, aucune alerte, actions désactivées avec « backend en pause : reprends-le dans sa fiche » |
 
-- Terminaux : exec coupé → message dans le terminal, **rattachement automatique** au retour (session tmux intacte sur le
-  backend). Écritures refusées hors ligne, jamais mises en file.
-- Alerte après 5 min (pastille persistante) ; audit `backend.unreachable` / `backend.ok` (avec durée).
+- **Classement** : sur le **code ou le type** d'erreur (code HTTP de l'API k8s ou du moteur, erreur réseau ou TLS typée), **jamais** sur un texte de sortie.
+  - `forbidden`, `degraded` et `refused` sont posés **dès le premier** sondage qui les constate.
+  - `unreachable` est posé après 3 échecs réseau consécutifs.
+  - Un seul succès → `ok`.
+- **`since`** : date du **premier** échec de la série (pour `unreachable`), ou du constat (autres états). Elle est
+  transmise dans `rowUnreach {backend, state, reason, since}` (arbre) et dans `backendStates` (fiche).
+- **Page Backends** : la colonne « État » existante affiche `ok` / « injoignable depuis … » / « identifiants à
+  renouveler » / « droits insuffisants : <verbe> » / « ⏸ en pause ». Pour un utilisateur, `backendStates` est
+  alimenté par le sondeur, en plus des secrets manquants (`secret_missing`).
+- **Terminaux** : un exec coupé (terminal d'un projet ouvert) donne :
+  - une ligne dans le terminal : « ⊘ backend <nom> injoignable — nouvelle tentative dans N s (session tmux intacte sur
+    le backend) » ;
+  - l'onglet reste ouvert, **déconnecté**, et la saisie est refusée avec la raison ;
+  - **nouvelle tentative au rythme du sondeur**, une seule en vol par onglet. Au retour, **rattachement automatique**
+    à la **même** session tmux (`tmux -C attach`), avec la ligne « ✓ rattaché » ;
+  - **même session seulement** : même objet (nom et date de création du conteneur ou du pod) et même session tmux.
+    Sinon, la ligne « projet redémarré ou arrêté : Ouvrir pour le relancer », **sans démarrage** (P20) ;
+  - fermer l'onglet arrête les tentatives ;
+  - pas de tentative tant que le backend est `paused`.
+- **Écritures** refusées hors ligne, avec la raison, **jamais mises en file** : actions de projet, `projectApply`,
+  `configSave` d'un projet, terminal.
+- **Alerte après 5 min** (décision utilisateur Q1) : **une alerte par backend** (`backend-<nom>`, composant d'alertes,
+  orange) : « backend <nom> injoignable depuis 5 min ».
+  - Elle est **non masquable** (pas de ✕) tant que le backend reste `unreachable`.
+  - Elle est **retirée seule** au retour (`ok`) ou à la mise en pause.
+  - Les états `forbidden` et `degraded` ont la même alerte (« identifiants à renouveler » / « droits insuffisants »),
+    immédiate et non masquable.
+- **Backend éteint volontairement : mise en pause** (contournement de l'alerte non masquable, sans la rendre masquable) :
+  - case « En pause » dans la fiche du backend (Mes paramètres › Backends), écrite `paused: true` dans **son**
+    `backends.yaml` (liste blanche §3) ;
+  - effets : sondage, découverte, alertes et tentatives des terminaux **arrêtés** ; projets de la trace affichés « ⏸ en
+    pause » ; rien n'est arrêté ni supprimé sur le backend ;
+  - la reprise (case décochée) relance un sondage immédiat ;
+  - audit `backend.paused` / `backend.resumed`.
+- **Audit** (sans secret, sans message brut) :
+  - `backend.unreachable {backend, state, since}` au passage dans un état autre que `ok` ;
+  - `backend.ok {backend, duration}` au retour ;
+  - `backend.paused`, `backend.resumed`.
+- **Pools** : l'état est **par machine** (« injoignable (peut-être sur m1, m2) », §5). L'alerte de 5 min vise le backend
+  quand **toutes** ses machines sont injoignables, sinon une alerte nomme les machines en cause.
+- **Admin** : inchangé (diagnostics actuels de ses backends). L'alerte de 5 min pour ses backends distants est une
+  proposition pour plus tard.
 
 ## 11. Méthodes web **[NEW / CHANGED]**
 
@@ -1094,6 +1134,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `backendTest` (backend sur un pool) | user | **[CHANGED #285]** un résultat par machine (`steps` préfixés par la machine) ; un jeton du plafond par minute **par machine**, `429` nommé si le reste est insuffisant |
 | `claudeTokenStatus` | user **et admin** (par compte, §4) | **[NEW #286]** `{set, sha256, since, usage: {ok, err?}}` (§4) ; jamais de valeur. Utilisateur : + `source` (`token`\|`none`). Admin : + `source` (`token`\|`hub`\|`none`, source effective de l'injection), `tokenSet`, `usageSource` (`hub`\|`none`), `usageNote` (texte affiché dans la boîte) |
 | `claudeTokenSet` / `claudeTokenDelete` | user **et admin** (coffre du compte) | **[NEW #286]** `{token}` → vérifié puis écrit dans `vault/_claude/` (§4) ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set {kind: claude}` / `user.vault.delete {kind: claude}` |
+| `backendStates` | user | **[CHANGED #259]** par backend : `{state: ok\|unreachable\|forbidden\|degraded\|refused\|paused, since, reason, machines?}` (§10), plus `secret_missing` comme avant ; jamais de message brut |
 | `githubTokenStatus` | user | **[NEW #281]** `{mode, pat: {set, sha256, login, expires}, oauth: {available, present, since, expires}}` (§8) ; jamais de valeur de jeton |
 | `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
 | `githubPatSet` | user | **[NEW #281]** `{token}` → vérifié (`GET /user`), écrit dans le coffre ; réponse `{ok, login, expires, warning?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) |
