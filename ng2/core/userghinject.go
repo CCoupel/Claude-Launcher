@@ -257,6 +257,34 @@ func SourceEnvLocal(tmux func(args ...string) *exec.Cmd, cmds string) error {
 	return tmux("source-file", f.Name()).Run()
 }
 
+// SweepEnvFiles : au démarrage du launcher, supprime les fichiers de variables « .cl-env.* » orphelins laissés par un arrêt brutal sur les tmpfs (/dev/shm, $XDG_RUNTIME_DIR) — seulement
+// ceux qui sont à nous : fichiers ordinaires, de l'uid courant, droits 0600, jamais un lien.
+func SweepEnvFiles() (removed int) {
+	for _, dir := range []string{"/dev/shm", os.Getenv("XDG_RUNTIME_DIR")} {
+		if dir == "" {
+			continue
+		}
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, de := range ents {
+			if !strings.HasPrefix(de.Name(), ".cl-env.") {
+				continue
+			}
+			p := filepath.Join(dir, de.Name())
+			fi, err := os.Lstat(p)
+			if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 || !ownedByMe(fi) {
+				continue
+			}
+			if os.Remove(p) == nil {
+				removed++
+			}
+		}
+	}
+	return removed
+}
+
 // tmuxArgvLeakScript : $@ = tmux … ; sort « LEAK NOM » pour chaque « -e NOM=valeur » de l'argv du SERVEUR tmux de la session dont le NOM n'est pas un réglage non secret connu (session créée avant
 // le correctif de sécurité : lisible par tout processus du conteneur — jetons, EXTRA_ENVS, env: du projet…). Lecture seule, jamais une valeur.
 const tmuxArgvLeakScript = `pid=$("$@" display-message -p '#{pid}' 2>/dev/null) || exit 0
