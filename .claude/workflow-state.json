@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T14:50:41Z",
+  "updated_at": "2026-12-01T15:08:28Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -123,16 +123,14 @@
           303,
           304,
           305,
-          306,
-          307,
           311,
           312
         ],
-        "phase": "gate-lot-5",
+        "phase": "release-prep",
         "ci_sha": "fc22b15",
         "qa": "VALIDATED WITH RESERVATIONS (_work/reports/qa-lot5-conformite.md)",
         "qualif": "7.1.0.42 (rév. helm 97, bump 1feb090)",
-        "notes": "GATE LOT-5 : validation quasi complète ; .42 déployée : #304 (gh), #305 (alerte limite 91f0f3e), #311 (838851d + 2d4219b), #312 (ce88547) à valider ; restent G1/R1, #306, #307",
+        "notes": "Préparation de la release 7.1.0 (décision du 2026-12-01) ; #306 #307 #308 #309 déplacées en v7.1.1 (milestone 42) ; plan: _work/reports/plan-publication-7.1.0.md",
         "validations": {
           "259": "B1–B7 (sc. 4-10) OK, QUALIF .34",
           "291": "J1 (sc. 11) OK, QUALIF .34 ; alerte de seuil retirée b655a9c à revérifier",
@@ -147,7 +145,14 @@
           "securite": "C4 (18), S1/S2 (2, 3) OK",
           "302": "création toto/test2 OK, QUALIF .40 (ready 2 min 13 s ; tmux/git/curl OK ; gh absent)"
         },
-        "reste": "G1/R1 non faits ; #304 (gh, correctif 73af78d à valider en .41), #305 (alerte limite de session), #306, #307 (basse priorité) ; hors lot : #309 (v7.1.0, à arbitrer) ; #311 (bandeau d'erreur nommant le projet), #312 (changement d'image : exec dans un pod Succeeded)"
+        "reste": "aucun bloquant sauf QA rév. 5 + revue de code ; validations différées : #304, #312, #305, G1/R1 (à valider au retour des dépôts Ubuntu ou en 7.1.1) ; #311 à valider",
+        "validations_differees": {
+          "304": "gh (73af78d) : validation d'un pod neuf différée, dépôts Ubuntu HS le 2026-12-01",
+          "312": "changement d'image (ce88547) : différée (pod neuf)",
+          "305": "alerte de limite de session (91f0f3e) : différée",
+          "G1/R1": "scénarios du complément non faits, différés",
+          "311": "UI bandeau (838851d, 2d4219b) : à valider côté utilisateur, non bloquant"
+        }
       }
     }
   },
@@ -205,7 +210,7 @@
       }
     }
   },
-  "phase": "gate-lot-5",
+  "phase": "release-prep",
   "notes": [
     "LOT-3.2: QA validée; QUALIF 7.1.0.9 OK (k8s+docker); plan de test HUMAIN commandé"
   ]
