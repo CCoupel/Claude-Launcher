@@ -642,6 +642,10 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     - Idempotence : marqueur `/space/.claude/.cl-owner` (dans le volume `.claude`, persistant sous k8s) (`<uid>:<gid>`, écrit après le chown). Marqueur présent → aucun `chown -R`
       (seul le dossier `/space` lui-même est re-donné, sans récursion, quand son propriétaire a changé : nouveau pod k8s) ; uid du projet changé (M4) → nouveau chown, marqueur mis à jour.
     - Le chown ne suit pas les liens symboliques (`chown -R -h` sans `-L`) et ne sort pas de `/space`.
+    - **[NEW I1]** Jamais de `chown -R` sur un stockage **existant non vide d'un autre uid** : sans marqueur, s'il existe sous `/space` un fichier (hors dossiers et hors `.claude-launcher`) qui n'appartient pas à l'uid du traitement,
+      le démarrage est **refusé** (refus nommé, `exit 1`, aucun changement de propriétaire) avec le remède `run_as: {uid: <propriétaire>, gid: <groupe>}` (partage avec un autre uid) ou le `chown` à faire soi-même (propriétaire root).
+      Un stockage vide, déjà géré (marqueur) ou à l'uid du traitement n'est pas concerné.
+    - **[NEW I2]** Un backend d'utilisateur qui désigne le PVC / volume / namespace d'un backend de l'administrateur n'est **pas refusé** : un avertissement nommé est ajouté à la déclaration (`warnings`) et au test du backend (étape « partage avec la plateforme », `warn`) ; le partage est sous la responsabilité du déclarant.
     - **Contrôle d'inscriptibilité** ensuite, sous l'uid du traitement : si `/space` n'est pas inscriptible (stockage qui
       refuse le chown, NFS `root_squash`, MooseFS sans droits…), **refus nommé** sans démarrer de session : « Le stockage
       n'est pas accessible en écriture à l'utilisateur 2000:2000 et le launcher n'a pas pu en changer le propriétaire.

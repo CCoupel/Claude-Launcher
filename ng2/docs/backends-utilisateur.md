@@ -170,7 +170,11 @@ et son travail se fait dans `/space/PROJETS/<catégorie>/<projet>`.
 ### 4.1 Partager un backend avec l'administrateur
 
 Vous pouvez déclarer un backend qui pointe sur **le même PVC ou le même volume** que celui de l'administrateur. Le launcher
-**ne refuse pas** cette configuration : elle relève de votre responsabilité, en tant que déclarant.
+**ne refuse pas** cette configuration : elle relève de votre responsabilité, en tant que déclarant. Il vous **avertit** à la
+déclaration et lors du test du backend (« partage avec la plateforme »).
+
+Le launcher ne change **jamais** le propriétaire d'un stockage déjà rempli par un autre uid : si vous ne déclarez pas le bon
+`run_as`, le projet ne démarre pas et le message nomme l'uid:gid du propriétaire à reprendre.
 
 Pour lire et écrire les mêmes fichiers, vos conteneurs doivent tourner avec **le même uid:gid** que ceux de l'administrateur,
 soit `1000:1000` par défaut. Dans la déclaration du backend :

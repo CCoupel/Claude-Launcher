@@ -45,4 +45,3 @@ func TestStorageForeignCheckI1(t *testing.T) {
 		t.Error("contrôle absent du script")
 	}
 }
-

@@ -152,6 +152,9 @@ func (s Space) TestBackend(e BackendEntry) []TestStep {
 	b.user, b.vault, b.uid = true, s.VaultDir(), s.UID // l'identité de l'utilisateur : les plafonds de ses appels de pool sont les siens (#285)
 	steps := []TestStep{userStep("déclaration", true, "", "")}
 	shared := TestStep{Label: "avertissement", Warn: true, Detail: SharedBackendWarning}
+	if w := PlatformShareWarning(e.Type, e.Namespace, e.PVC, e.Volume); w != "" { // I2 : partage avec la plateforme, dit sans refus
+		steps = append(steps, TestStep{Label: "partage avec la plateforme", Warn: true, Detail: w})
+	}
 	switch b.Type {
 	case "k8s":
 		return append(append(steps, userK8sSteps(b)...), shared)

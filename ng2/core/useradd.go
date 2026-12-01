@@ -319,7 +319,10 @@ func (s Space) AddBackend(req AddRequest, w SecretWrite) (*AddResult, *AddError)
 			}
 			return err
 		}
-		created = "" // tout est écrit : rien à retirer
+		created = ""                                                                                                            // tout est écrit : rien à retirer
+		if w := PlatformShareWarning(typ, declStr(decl, "namespace"), declStr(decl, "pvc"), declStr(decl, "volume")); w != "" { // I2 : partage avec la plateforme, dit sans refus
+			warnings = append(warnings, w)
+		}
 		res = &AddResult{Name: name, Type: typ, Warnings: append(warnings, SharedBackendWarning)}
 		return nil
 	})
@@ -405,4 +408,10 @@ func (s Space) RemoveBackend(name string, w SecretWrite) *AddError {
 	}
 	_, _ = s.PurgeBackendTraces(name)
 	return nil
+}
+
+// declStr : champ texte d'une déclaration de backend ("" si absent ou d'un autre type).
+func declStr(m map[string]any, k string) string {
+	v, _ := m[k].(string)
+	return strings.TrimSpace(v)
 }
