@@ -145,5 +145,8 @@ func (e Engine) safeWrite(obj, path string, content []byte, max int) error {
 	case errors.As(err, &ee) && ee.ExitCode() == 5:
 		return errors.New("écriture refusée : la cible est un lien ou n'est pas un fichier ordinaire")
 	}
+	if why, _, _ := strings.Cut(strings.TrimSpace(eb.b.String()), "\n"); strings.TrimSpace(why) != "" { // la vraie raison (errno de l'outil : « Permission denied », « Read-only file system »…), jamais le contenu écrit
+		return errors.New("écriture impossible dans ton stockage : " + ScrubMessage(why))
+	}
 	return errors.New("écriture impossible dans ton stockage")
 }

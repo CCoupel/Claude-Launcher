@@ -91,3 +91,14 @@ func TestBootstrapChecksWorkdirWritable(t *testing.T) {
 		t.Error("échec du chown du dossier de projet non dit")
 	}
 }
+
+// Le .claude (sous-chemin commun) et le dossier de travail doivent être inscriptibles à l'uid du traitement AVANT ready ; un .claude root:root est redonné (non récursif) ; l'écriture dit l'errno.
+func TestBootstrapClaudeDirWritableAndErrno(t *testing.T) {
+	s := UserBootstrapScript(2000, 2000)
+	if !strings.Contains(s, "test -w /space/.claude'") || !strings.Contains(s, "for p in /space/.claude;") {
+		t.Error("contrôle ou chown de /space/.claude absent du bootstrap")
+	}
+	if strings.Index(s, "for p in /space/.claude;") > strings.Index(s, "tools-missing") {
+		t.Error("chown de .claude après l'installation des outils")
+	}
+}

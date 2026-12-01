@@ -64,3 +64,14 @@ func atoi(s string) int {
 	}
 	return n
 }
+
+// L'écriture dans le stockage dit la vraie raison (errno de l'outil), jamais le contenu écrit.
+func TestSafeWriteSaysErrno(t *testing.T) {
+	r, _, e := ptools(t)
+	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\ncase \"$1\" in exec) cat >/dev/null; echo \"mktemp: failed to create file via template '/space/.claude/.cl-tmp.XXXXXX': Permission denied\" >&2; exit 2 ;; *) : ;; esac\n"
+	_ = os.WriteFile(filepath.Join(r.dir, "docker"), []byte(script), 0o755)
+	err := e.safeWrite("cl-x", UserTmuxConf, []byte("SECRETCONTENT"), 4<<10)
+	if err == nil || !strings.Contains(err.Error(), "Permission denied") || strings.Contains(err.Error(), "SECRETCONTENT") {
+		t.Errorf("errno non dit : %v", err)
+	}
+}
