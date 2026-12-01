@@ -22,6 +22,7 @@ func TestTmuxVraiSecretJamaisEnArgv284(t *testing.T) {
 	if st, err := os.Stat("/dev/shm"); err != nil || !st.IsDir() {
 		t.Skip("pas de /dev/shm")
 	}
+	shmBefore := clEnvFiles284()
 	sock := "cl284-" + filepath.Base(t.TempDir())
 	tm := func(args ...string) *exec.Cmd {
 		return exec.Command("tmux", append([]string{"-L", sock, "-f", "/dev/null"}, args...)...)
@@ -56,7 +57,7 @@ func TestTmuxVraiSecretJamaisEnArgv284(t *testing.T) {
 	if strings.Contains(string(cmdline), "CANARY") {
 		t.Errorf("argv du serveur tmux : %q", cmdline)
 	}
-	if ents, _ := filepath.Glob("/dev/shm/.cl-env.*"); len(ents) != 0 {
+	if ents := newCLEnvFiles284(shmBefore); len(ents) != 0 {
 		t.Errorf("fichiers de commandes restés sur tmpfs : %v", ents)
 	}
 	// la forme -e de new-session, elle, mettrait le canari dans l'argv : le test détecterait une régression vers elle
@@ -144,6 +145,7 @@ func TestHubEnvSansSecretEnArgv284(t *testing.T) {
 	if st, err := os.Stat("/dev/shm"); err != nil || !st.IsDir() {
 		t.Skip("pas de /dev/shm")
 	}
+	shmBefore := clEnvFiles284()
 	sock := "clh284-" + filepath.Base(t.TempDir())
 	tm := func(args ...string) *exec.Cmd {
 		return exec.Command("tmux", append([]string{"-L", sock, "-f", "/dev/null"}, args...)...)
@@ -167,7 +169,7 @@ func TestHubEnvSansSecretEnArgv284(t *testing.T) {
 	if strings.Contains(string(cmdline), "PAIRCANARY284") {
 		t.Errorf("argv du serveur : %q", cmdline)
 	}
-	if ents, _ := filepath.Glob("/dev/shm/.cl-env.*"); len(ents) != 0 {
+	if ents := newCLEnvFiles284(shmBefore); len(ents) != 0 {
 		t.Errorf("fichier resté : %v", ents)
 	}
 	if _, err := tmuxEnvCommands([]string{"A=x\ny"}, "-g"); err == nil {
@@ -317,4 +319,32 @@ func cleanupTmux284(t *testing.T, tm func(args ...string) *exec.Cmd) {
 			_ = os.Remove(path)
 		}
 	})
+}
+
+// /dev/shm est PARTAGÉ avec tout autre processus du poste (un launcher réel, un autre test) : les fichiers de commandes déjà là, ou posés puis supprimés par un autre, ne sont
+// pas ceux de ce test — seuls les fichiers NOUVEAUX qui persistent (1 s) comptent.
+func clEnvFiles284() map[string]bool {
+	m := map[string]bool{}
+	ents, _ := filepath.Glob("/dev/shm/.cl-env.*")
+	for _, e := range ents {
+		m[e] = true
+	}
+	return m
+}
+
+func newCLEnvFiles284(before map[string]bool) []string {
+	var left []string
+	for i := 0; i < 10; i++ {
+		left = left[:0]
+		for e := range clEnvFiles284() {
+			if !before[e] {
+				left = append(left, e)
+			}
+		}
+		if len(left) == 0 {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return left
 }
