@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T10:47:36Z",
+  "updated_at": "2026-12-01T10:52:31Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -116,8 +116,8 @@
         "phase": "gate-lot-5",
         "ci_sha": "fc22b15",
         "qa": "VALIDATED WITH RESERVATIONS (_work/reports/qa-lot5-conformite.md)",
-        "qualif": "7.1.0.34 (rév. helm 89, bump 637f945)",
-        "notes": "GATE en cours ; régression #302 (création de projet utilisateur : container not found main) en correction (c5b082c)"
+        "qualif": "7.1.0.35 (rév. helm 90, bump e713549) ; 7.1.0.34 (rév. 89) remplacée",
+        "notes": "GATE en cours ; régression #302 corrigée par c5b082c + a5e04b9, déployée en 7.1.0.35, à valider par une création de projet en direct"
       }
     }
   },
