@@ -4,23 +4,57 @@
 
 ## Etat courant
 
-- **Version** : **v7.0.0 PUBLIÉE en PROD** (tag `v7.0.0`, release GitHub 2026-11-26 11:50Z, milestone #27 « Accès
-  authentifié » fermé : #253 #172 #251 #252 #268 #254 #184 DONE). Branche `milestone/v7.0.0` fusionnée et supprimée ;
-  `main` = branche courante.
-- **Précédente** : v6.9.0 (milestone #36 fermé, tag `v6.9.0`, helm `claude-ng2` rév. 9).
-- **Site gh-pages** : à jour v7.0.0 (commit `0fc20a6`, build Pages OK). Notes : `docs/releases/v7.0.0/release-notes.md` (PR #276, merge `109dbea`).
-- **Template** : synchronisé v5.16.0 → v5.16.1 (PR #274).
-- **Environnements** :
-  - PROD : namespace `claude-ng2`, v7.0.0 rév. 10.
-  - QUALIF : `claude-launcher-qualif`, helm rév. 56.
-  - Accès public : **QUALIF** `https://coupel.net/claude-qualif`, **PROD** `https://coupel.net/claude` (sous-chemin, P12).
-  - Hub : `/share/MFS/ROOT/CLAUDE_PROJETS/claude-launcher-ng2` + `.exe` (binaires à remplacer après la PROD, contrôle SHA256 — non vérifié).
-  - CA interne cert-manager `claude-launcher-ca` (nameConstraints `launcher.local` / `launcher-qualif.local`).
-  - Kubeconfig Rancher ADMIN dans `PRIVATE/{QUALIF,PROD}/kubeconfig` (risque accepté).
-- **Travail en cours** : aucun. **Backlog ouvert** : #269 (Fermer / Forcer fermer sans effet sur projet k8s, QUALIF 7.0.0.1),
-  #270 (test instable ui/desktop ; PR `fix/tests-attentes-270` commit `2a86aa5` à fusionner), #271 (serveur de fichiers
-  404 pour un dossier créé en cours de session). Milestones : v7.1.0 « Agent d'espace et stockage utilisateur » (6 issues),
-  v7.2.0 « Comptes, espaces et limites », v7.3.0 « Partage de projets » ; aucun démarré.
+- **Version** : **v7.1.0 PUBLIÉE** le 2026-12-01 (PR #323 mergée dans `main` = `b9b51fc`, tag `v7.1.0`, CI de release verte,
+  release GitHub publique avec 9 assets, chart OCI 7.1.0, image `v7.1.0@sha256:…`). Milestone v7.1.0 clos (24 fermées).
+  Notes de release GitHub = notes auto-générées (pas le CHANGELOG 7.1.0) : à éditer si l'utilisateur valide.
+- **PROD : toujours en v7.0.0 (helm rév. 9)**. Aucune mise en production de la 7.1.0 : accord distinct de l'utilisateur,
+  après le retour des dépôts Ubuntu (apt HS le 2026-12-01). Rollback prévu : `helm rollback claude-launcher 9 -n claude-ng2`.
+- **QUALIF** : `claude-launcher-qualif` en 7.1.0.43 (rév. 98). Binaires de test `build/qualif_v7.1.0/` à nettoyer après PROD.
+- **Branche** : `milestone/v7.1.0` conservée jusqu'à accord (non supprimée) ; `main` origin = `b9b51fc`, local en retard.
+- **Travail en cours** : aucun. Milestone **v7.1.1** « Validations pods neufs et finitions » (10 issues, non démarré, aucun label
+  de phase, GATE 2 à faire) : #304 (gh), #312 (changement d'image), #309 (cause d'un échec visible sur la ligne du projet arrêté),
+  sécurité #313 #314 #315, revue #317 #318 #319 (bloquants avant PROD), #320 (nits et tests à seuils).
+  Puis **v8.0.0** « Règle unique et isolation par identité » (11 issues), v8.1.0 (comptes, 7), v8.2.0 (partage, 3).
+- **Issues** : fermées à la release (15) : #249 #259 #282 #283 #290 #291 #292 #293 #294 #302 #303 #305 #311 #321 #322.
+  Sans milestone : #270 (test instable, PR #273 ouverte, non touchée) et #280.
+- **Environnements** : PROD `claude-ng2` (v7.0.0, rév. 9 ; le plan de publication mentionnait la rév. 10, à vérifier) ;
+  QUALIF `claude-launcher-qualif` (7.1.0.43, rév. 98) ; accès `https://coupel.net/claude-qualif` (QUALIF) et
+  `https://coupel.net/claude` (PROD, sous-chemin P12).
+- **Site gh-pages** : pas à jour pour 7.1.0 (maquette à proposer avant publication ; jamais de réseaux sociaux).
+- **Template** : à mettre à jour (version et règles) après release ; mémoire utilisateur à jour.
+- **Hub** : binaires `claude-launcher-ng2` à remplacer après PROD (contrôle SHA256 à faire).
+
+## Decisions de la session (v7.1.0)
+
+- **Image** : pas d'image intégrant les outils (jamais définie). Image **générique**, outils (`tmux`, `git`, `curl`, `gh`)
+  installés au démarrage (apt borné, un seul `update`). Aucune recommandation d'image de base dans la doc.
+- **Échec d'environnement** (outils manquants, bootstrap refusé, réseau/apt) : projet et objet **conservés, arrêtés** ;
+  « Ouvrir » réessaie ; seuls l'annulation et l'échec d'un clone ou d'un `git init` défont (#302).
+- **Backend partagé** admin/utilisateur : accepté en 7.1 sous la responsabilité du déclarant ; reprise de propriété refusée
+  (I1 #293) ; avertissement nommé (I2 #294). Risque haut accepté (point C) ; isolation par identité en v8 (#316).
+- **Incident argv** (`ab6b785`, `5a481d9`, `550e052`) : aucune valeur secrète en argv ; canal unique `source-file` depuis un
+  fichier 0600 sur tmpfs. Opération obligatoire après mise à jour : rouvrir les projets (`cl.boot`), recréer les conteneurs
+  docker/podman, faire tourner PAT, jeton claude, secrets d'environnement, jeton d'appariement. PROD n'a jamais reçu ces versions.
+- **Jeton claude** : `claude setup-token` (format `sk-ant-oat01-…`, ~1 an, régénérer révoque) ; lecture de la consommation par
+  en-têtes de limites, cadence ≥ 300 s ; injecté dans toutes les sessions du compte. Un jeton a été **collé dans le chat** pendant
+  la séance : **à régénérer par l'utilisateur** (valeur non recopiée ici).
+- **gh** : installé après « prêt », journal `gh-install.log`, nouvel essai après 15 min (#292). Le contrat §8 disait 24 h : à corriger.
+- **Espaces** : « Mes paramètres » (admin et utilisateur) / « Administration » (admin seul). Pools utilisateur : 10 machines,
+  5 pools, volume local à chaque machine (NFS conseillé).
+- **Adresse des fichiers** : `/files/<identité>/<catégorie>/<projet>/…` (BREAKING) ; `_admin` pour les admins ; anciennes formes
+  en 301 jusqu'à v7.2.0.
+
+## Retex v7.1.0 (leçons)
+
+- **Dépôts Ubuntu lents ou HS** : le bootstrap doit être borné (IPv4, délais 10 s / 120 s, délai global), attente de « prêt »
+  jusqu'à 300 s, `gh` après « prêt » en arrière-plan. Les tests du bootstrap doivent utiliser des faux outils, pas le réseau.
+- **Tests** : aucun test ne doit atteindre un service externe réel (garde CI `DisableExternalNetworkForTests`). Les serveurs
+  tmux de test sont tués et leur socket supprimé ; chemins de socket tmux courts.
+- **Commits** : tout changement décidé avec l'utilisateur a son issue **avant** le commit. Ne jamais pousser avant le signal.
+  CI verte sur `ubuntu` et `windows` sur le SHA exact avant la PR. Merge et tag sur accord explicite.
+- **Tests Windows** : `unixOnly` pour les tests Unix ; pas de `git stash` pour les agents.
+- **Docs** : vérifier les contrats et la doc contre le code avant de déclarer un comportement (le contrat §8 gh était périmé).
+- **Agents** : `deployer` met à jour labels, milestone et état sans demande ; les ordres longs passent par `_work/tasks/`.
 
 ## Décisions de la session (v7.0.0)
 
@@ -82,28 +116,17 @@ Arbitrées par l'utilisateur (`ng2/docs/saas.md` § 5.1 ; plan `plan-v7.0.0` P1�
 
 ## Points pour la prochaine session
 
-- **Binaires hub** : contrôle SHA256 après PROD v7.0.0 (non vérifié cette session).
-- **Constat** : le serveur de fichiers du launcher (/files, bac à sable) n'applique pas le CSS externe ni Google Fonts
-  d'une page HTML servie : aperçu multi-fichiers = copie autonome (CSS inline) sous `_work/mockup/`. Pas encore d'issue.
-- **Restes site** : traduction FR/EN limitée aux blocs v7.0.0 (à décider) ; points « à vérifier » (noms Secret/release
-  Helm, ports/classes d'ingress ; exemple /claude vs /claude-qualif) ; `_work/mockup/` à purger via /cleanup.
-- **Ouverts** :
-  - #269 « Fermer / Forcer fermer » sans effet (bug) ;
-  - #270 tests instables (partiellement traité) ; #271 serveur de fichiers 404 sur `_work/test-plan/` ;
-  - `tests/integration/ui-web/clic-bandeau-242/run.sh` non exécutable ; S10.3 renvoie 308 au lieu de 302 ;
-  - extension Chrome derrière le proxy : à tester après la PROD ;
-  - `gitleaks` absent (fiche outil manquante dans le handoff dev-backend) ;
-  - formes YAML exotiques non couvertes par la garde `ci.sh`.
-- **Validations humaines** à jouer en QUALIF : scénarios 2 à 5 et 7 à 12 (GitHub réel, page de connexion, déconnexion),
-  accès `https://coupel.net/claude-qualif` (GitHub seul, `admin@local` interdit sur l'externe).
-- **Hub** à relancer (`Esc` puis `l`) ; binaires `launcher` à remplacer après PROD.
-- BuzzMaster (`other-buzzmaster-0`) : miroir apt FR à reposer après recréation (pas d'issue, décision utilisateur).
-- Pistes non ouvertes : suites ui/desktop ≈199 s et core ≈72 s, hors budget 60 s ; `xhigh`/`max` dans `effortLevel` à vérifier
-  en QUALIF ; test Windows instable `TestFilesSansSessionEnModeNone174`.
-- Limites connues : badge conservé jusqu'à 24 h si claude est mort mais son pane resté ; un outil parallèle terminé pendant
-  une permission l'efface ; supprimer `trust.json` lève toutes les approbations.
-- Procédure HUMAIN #223 rejouable via `tests/procedures/ui-desktop/attente-teamleader-223/simulate-attention.sh`.
-- Cadrage SaaS migré dans `ng2/docs/saas.md` (la copie de travail `.claude/workflow/planner-v7-cadrage.md` a été supprimée).
+- **Accord PROD** : mise en production de la 7.1.0 (helm `upgrade` par empreinte, chart OCI 7.1.0) attend l'accord
+  explicite de l'utilisateur, après le retour des dépôts Ubuntu. Rollback : rév. 9.
+- **Notes de la release GitHub 7.1.0** : auto-générées ; y placer le CHANGELOG 7.1.0 si l'utilisateur valide.
+- **Site gh-pages et template** : maquette du site 7.1.0 à proposer ; mise à jour du template (version et règles).
+- **Nettoyage** : branche `milestone/v7.1.0` (à proposer), binaires `build/qualif_v7.1.0/`, `_work/mockup/` (via `/cleanup`).
+- **v7.1.1** : démarrer au GATE 2 ; premier jalon = validations pods neufs (#304 gh, #312 changement d'image).
+- **Jeton claude collé en séance** : confirmer avec l'utilisateur qu'il a été régénéré.
+- **Ouverts hérités** : #270 (test instable, PR #273), #280 ; formes YAML exotiques non couvertes par la garde `ci.sh` ;
+  `gitleaks` absent (fiche outil à traiter par `infra`).
+- **Limites connues** : badge conservé jusqu'à 24 h si claude est mort mais son pane resté ; un outil parallèle terminé
+  pendant une permission l'efface ; supprimer `trust.json` lève toutes les approbations.
 
 ## Regles critiques
 
