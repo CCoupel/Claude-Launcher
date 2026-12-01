@@ -349,6 +349,10 @@ Le mode `oauth` du jeton GitHub (`contracts/user-backends.md` §8) l'exige, avec
 de l'utilisateur. Le jeton expire 8 h après sa réception ; un PAT reste conseillé pour les sessions longues. La valeur `true`
 est posée en QUALIF ; sa tenue réelle avec le sidecar oauth2-proxy reste à valider.
 
+**Pod Security Admission des projets d'utilisateur (v7.1.0).** Le bootstrap d'un projet démarre en root, puis passe à l'uid du
+traitement (`users.runAs`, `2000:2000` par défaut). Le namespace des backends d'utilisateur doit donc être en PSA `baseline` ;
+en `restricted`, le démarrage est refusé avec un message nommé. Les capacités sont réduites à celles du bootstrap (`drop ALL`).
+
 **Consommation claude (v7.1.0, #290, #291).** Pas de paramètre chart. La consommation est lue par le launcher avec le jeton
 `claude setup-token` des utilisateurs : une requête minimale par lecture, dont seuls les en-têtes de limites sont lus. Chaque
 lecture prend environ un jeton sur le quota ; la cadence est d'au moins 300 s pour l'utilisateur (`USAGE_REFRESH_SEC`).

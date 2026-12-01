@@ -271,6 +271,9 @@ en plus l'administration du serveur.
 - Installation dans le cluster et valeurs Helm : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md).
 - Les fichiers d'un projet ont une nouvelle adresse : `/files/<identité>/<catégorie>/<projet>/…` (**v7.1.0, incompatible**).
   Les anciennes adresses sont redirigées jusqu'à la v7.2.0.
+- Un projet qui ne peut pas s'installer (outils manquants, bootstrap refusé, réseau) **reste**, arrêté, avec la cause nommée ;
+  « Ouvrir » réessaie. Pour éviter l'attente d'installation, utilisez une image qui contient déjà `tmux`, `git`, `curl` et `gh`.
+- Procédure de déploiement et dépannage des backends : [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
 
 > **Avant de coller un jeton `claude setup-token`** : il est exposé à toutes vos sessions de projet, y compris à un dépôt cloné
 > malveillant. Il est rangé en clair dans votre coffre.
@@ -565,6 +568,18 @@ La v7.0.0 active l'authentification du mode serveur (cluster). **Poste et hub Li
 3. **Commandes** : `web.access` ne se règle plus à la main avec `auth.enabled: true`.
 
 Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
+
+## Passage à la v7.1.0 (mode serveur multi-utilisateur)
+
+**Poste et hub Linux : rien ne change.** Sur le cluster, les points à faire, dans l'ordre :
+
+1. **Projets** : fermez puis rouvrez chaque projet en marche (ou `tmux kill-server`) ; sur docker et podman, recréez le conteneur.
+2. **Secrets** : faites tourner le PAT GitHub, les variables d'environnement et le jeton d'appariement du navigateur ; régénérez
+   le jeton `claude setup-token` (l'ancien est révoqué).
+3. **Adresse des fichiers** : `/files/<identité>/<catégorie>/<projet>/…`. Les anciennes adresses sont redirigées jusqu'à la v7.2.0.
+4. **tmpfs** : le conteneur doit avoir un tmpfs (`/dev/shm` ou `$XDG_RUNTIME_DIR`), sans lequel les variables de session ne sont pas posées.
+
+Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
 
 ## Passage à la v6
 
