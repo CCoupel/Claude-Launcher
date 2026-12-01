@@ -68,7 +68,8 @@ func (t *projTerm) userReconnect() bool {
 			tries++
 			continue
 		}
-		if (uo.created != "" && created != uo.created) || uo.e.SessionAbsentSure(t.ctr) { // autre objet (recréé) ou session disparue : jamais de démarrage
+		// fail-closed : date d'origine inconnue, objet recréé, objet d'un autre propriétaire ou session disparue → aucun rattachement, jamais de démarrage
+		if uo.created == "" || created != uo.created || uo.e.OwnerOf(t.ctr) != nil || uo.e.SessionAbsentSure(t.ctr) {
 			fmt.Fprintf(t, "\r\n\033[33mprojet redémarré ou arrêté : Ouvrir pour le relancer\033[0m\r\n")
 			t.setState("closed", "projet redémarré ou arrêté")
 			t.hs().removeTab(t.path, t)

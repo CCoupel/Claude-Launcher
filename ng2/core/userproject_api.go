@@ -191,6 +191,9 @@ func (e Engine) ownerOf(obj string) error {
 	return e.VerifyOwner(e.B.uid, obj)
 }
 
+// OwnerOf : l'objet porte l'étiquette cl.user de cet espace (sinon erreur) — vérifié avant tout rattachement à un objet de même nom.
+func (e Engine) OwnerOf(obj string) error { return e.ownerOf(obj) }
+
 func (e Engine) removeObject(obj string) error {
 	if e.B.K8s() {
 		return e.kcmd("delete", "statefulset", obj, "--wait=true").Run()

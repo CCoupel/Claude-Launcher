@@ -90,3 +90,34 @@ func TestTerminalObjetRecreeSansDemarrage259(t *testing.T) {
 		t.Errorf("démarrage lancé (%d → %d) : « Ouvrir » seulement", starts, startCalls259(u))
 	}
 }
+
+// Sécurité (b1) : un objet de même nom qui porte le cl.user d'un AUTRE propriétaire n'est jamais rattaché ni démarré — l'onglet se termine.
+func TestTerminalAutreProprietaireJamaisRattache259(t *testing.T) {
+	old := userReconnectEvery.Set(300 * time.Millisecond)
+	defer userReconnectEvery.Set(old)
+	u := ut4Start(t)
+	u.create(t)
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	starts := startCalls259(u)
+	execfail := filepath.Join(u.files, "execfail")
+	_ = os.WriteFile(execfail, nil, 0o644)
+	killClients259(t, u)
+	if s := u.waitTab(t, "alice", p4, "disconnected", 20*time.Second); s != "disconnected" {
+		t.Fatalf("après la coupure : %q", s)
+	}
+	b, _ := os.ReadFile(u.state)
+	_ = os.WriteFile(u.state, []byte(strings.ReplaceAll(string(b), "cl.user=", "cl.user=autre-")), 0o644) // l'objet appartient maintenant à un autre
+	_ = os.Remove(execfail)
+	for i := 0; i < 200 && u.tabState(t, "alice", p4) != ""; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if s := u.tabState(t, "alice", p4); s != "" {
+		t.Errorf("onglet rattaché à l'objet d'un autre propriétaire (%q)", s)
+	}
+	if startCalls259(u) != starts {
+		t.Errorf("démarrage lancé (%d → %d)", starts, startCalls259(u))
+	}
+}
