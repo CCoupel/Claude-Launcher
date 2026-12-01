@@ -54,33 +54,62 @@ Le dossier `<racine>/.config/claude-launcher-ng2/secrets/` lui est donc absent :
 clés ssh, les `known_hosts` ni les kubeconfigs du coffre. Le coffre reste accessible au hub Linux et à l'exe Windows, comme
 avant.
 
-**« Pas de coffre dans les pods » ne veut pas dire « pas de jeton GitHub ».** `.claude/settings.json` (dans
-`CLAUDE_CONFIG_DIR`, monté dans les pods projets) contient les variables `GH_TOKEN` et `GITHUB_PERSONAL_ACCESS_TOKEN`,
-injectées volontairement depuis la v5.7.0 (hors périmètre de #253). Ces jetons sont donc lisibles par les sessions du pod.
+**« Pas de coffre dans les pods » ne veut pas dire « pas de jeton ».** Le `.claude/settings.json` commun de l'administrateur
+contient encore `GITHUB_TOKEN` (et `GH_TOKEN`), lisibles par les sessions du pod. Migration prévue en #288.
 
-**Jeton GitHub d'un utilisateur (v7.1.0, #281).** Le PAT saisi par un utilisateur est rangé dans **son** coffre (`users/<uid>/vault/_github/token`,
-`0600`, en clair : dette assumée, #279). Il est injecté dans la session tmux de ses projets **par stdin**, jamais dans `argv`,
-une URL, un manifeste ou un journal. Le helper `gh auth setup-git` lit `GH_TOKEN` dans l'environnement : la valeur n'est
-**jamais** écrite dans `.gitconfig`. Le jeton de la connexion (mode `oauth`) n'est gardé qu'en mémoire.
+## Jetons et secrets des utilisateurs (v7.1.0)
 
-**Variables `env:` du projet (v7.1.0, #285).** `env.yaml` est versionné avec le dépôt : il ne doit contenir **aucun secret**. Les
-valeurs qui ressemblent à un secret (jetons GitHub, `sk-ant-`, AWS, Slack, clé privée PEM, `Bearer`) sont refusées sans être
-répétées. Pour un secret, utilisez le réglage global `EXTRA_ENVS` (dans la configuration de l'espace, pas dans le dépôt).
+### Où ils sont rangés
 
-**Jeton `claude setup-token` (v7.1.0, #286).** Rangé en clair dans le coffre de l'utilisateur (`vault/_claude/token`, `0600`, #279).
-Il est fourni par stdin à **toutes** les sessions de projet de l'utilisateur (`CLAUDE_CODE_OAUTH_TOKEN`), jamais aux backends. Un
-dépôt cloné malveillant peut donc le lire : ne le collez qu'en le sachant. Jamais réaffiché, jamais dans `argv`, l'URL, un journal
-ou `audit.jsonl`.
+| Secret | Emplacement | Règle |
+|---|---|---|
+| PAT GitHub | `users/<uid>/vault/_github/token` | `0600`, en clair (#279). Vérifié auprès de GitHub avant enregistrement, jamais réaffiché |
+| Jeton de connexion GitHub (mode `oauth`) | mémoire du launcher seulement | expire 8 h après sa réception ; jamais écrit sur disque |
+| Jeton `claude setup-token` (utilisateur) | `users/<uid>/vault/_claude/token` | `0600`, en clair (#279). Format `sk-ant-oat01-…`, valable environ un an |
+| Jeton `claude setup-token` (administrateur) | `admins/<compte>/vault/_claude/token` | même règle, un coffre **par compte** admin (`github-<id>` ou `local-admin`) |
+| Identifiants des backends | `users/<uid>/vault/<backend>/` | kubeconfig, CA, certificat et clé TLS ; jamais renvoyés au navigateur |
+| Clé d'approbation de `env.yaml` | `users/<uid>/vault/approval.key` | signe l'approbation des projets clonés (HMAC-SHA256) |
+| `EXTRA_ENVS` | configuration de l'espace (`config.json`, ou `config.conf` pour l'administrateur) | noms sensibles refusés ; `$` refusé |
+| `env:` d'un projet | `env.yaml` du projet, **versionné avec le dépôt** | **aucun secret** : une valeur qui ressemble à un secret est refusée |
 
-**Valeurs et argv (incident, v7.1.0).** Aucune valeur secrète ne doit figurer dans un argv. Les variables de session passent par
-un fichier `0600` sur tmpfs, lu par `tmux source-file` puis supprimé. Restent visibles dans l'environnement de la session et dans
-`/proc/<pid>/environ` des processus du même uid : c'est inhérent à la session, à assumer. Les sessions créées avant le correctif
-doivent être recréées et les secrets tournés (voir `configuration.md`, « opération obligatoire »).
+### Qui reçoit quoi
 
-**Parité admin (#286).** Le compte admin range son jeton `setup-token` en clair dans son coffre de compte
-(`admins/<compte>/vault/_claude/`, `0600`, #279). Il est injecté dans ses sessions **en conteneur** seulement, et jamais dans
-`settings.json` (le `GH_TOKEN` de l'admin y est encore écrit : écart connu, hors #286). Les sessions sur l'hôte ne le reçoivent pas
-(#290). Les comptes admin partagent le même uid et les mêmes sessions : un autre admin qui s'attache utilise ce jeton.
+- **Sessions d'un projet** : `GH_TOKEN` et `GITHUB_PERSONAL_ACCESS_TOKEN` (PAT ou jeton de connexion), `CLAUDE_CODE_OAUTH_TOKEN`
+  (jeton `setup-token`), `EXTRA_ENVS` et `env:`.
+- **Un utilisateur** : son jeton `setup-token` est fourni à **toutes** ses sessions, sur **tous** ses backends. Un dépôt cloné
+  malveillant peut donc le lire. Collez-le en le sachant.
+- **Un administrateur** : son jeton collé n'est injecté que dans ses sessions **en conteneur** (#290 pour l'hôte). Sans jeton
+  collé, claude lit les identifiants du hub dans le `.claude` commun.
+- **Les backends** (API Kubernetes, moteur docker ou podman) ne reçoivent **jamais** ces jetons.
+
+Un jeton `setup-token` est **remplacé** à chaque nouvelle création : régénérer révoque le précédent, il faut coller le nouveau.
+Une alerte signale un jeton vieux de 11 mois. La consommation est lue par les en-têtes de limites d'une requête minimale,
+une par lecture (environ un jeton pris sur le quota), avec une cadence d'au moins 300 s.
+
+### Le canal unique (incident argv, corrigé)
+
+Une valeur secrète ne figure **jamais** dans une ligne de commande (`argv`), une URL, un journal, un message d'erreur ou le
+navigateur. La session est créée sans variable ; les variables sont ensuite posées depuis un fichier `0600` sur tmpfs
+(`/dev/shm` ou `$XDG_RUNTIME_DIR`), lu par `tmux source-file`, puis supprimé. Sans tmpfs, rien n'est écrit et une note le dit.
+
+Les valeurs non secrètes (options de claude, variables validées) restent tapées dans le terminal, après validation.
+
+### Opération obligatoire après mise à jour
+
+Les sessions créées **avant** le correctif (`ab6b785`, `5a481d9`, `550e052`) gardent leurs valeurs dans l'`argv` du serveur tmux,
+lisible par les processus de l'hôte. Il faut donc :
+
+1. fermer puis rouvrir chaque projet en marche, ou `tmux kill-server`, ou recréer le conteneur ;
+2. faire tourner le PAT GitHub, le jeton `setup-token`, les secrets de `EXTRA_ENVS` et de `env:`, et le jeton d'appariement
+   du navigateur.
+
+Un bandeau signale une session ancienne à la réouverture. La production (v7.0.0) n'a jamais reçu ces mécanismes.
+
+### Ce qui reste lisible
+
+Les valeurs sont dans l'environnement de la session, donc lisibles par `/proc/<pid>/environ` des processus du **même uid**.
+C'est inhérent à une session. Le coffre lui-même est **en clair** : quiconque lit la racine du stockage partagé peut lire
+les identifiants (#279). Chiffrement au repos suivi par #279.
 
 ## Qui écrit le coffre (v7.0.0)
 

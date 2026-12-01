@@ -261,13 +261,14 @@ Le chart ne crée ni ne supprime aucun PVC existant. Les pods de projets sont cr
 - **`web.access: token`** : le jeton ne s'affiche jamais dans les journaux du pod. Lisez-le dans le fichier
   `<rootBase>/.cache/claude-launcher-ng2/<hubName>/desktop-web-token` du pod, par `kubectl exec`, puis donnez-le à l'utilisateur
   par un canal sûr. Ne l'écrivez pas sur un partage.
-- **Fichiers des projets** : `https://launcher.local/files/<projet>/<chemin relatif>`. `<projet>` n'est pas le nom court :
-  c'est le nom du projet dans le launcher, `<catégorie>-<projet>` (ex. `guide-p1` pour le projet `p1` de la catégorie `guide`).
-  `/files/p1/…` et `/files/GUIDE/p1/…` donnent `404`. Le projet doit figurer dans l'arbre des projets du launcher : par
-  exemple un dossier `<rootBase>/PROJETS/<catégorie>/<projet>` (un dépôt `git init` suffit pour un essai), que le launcher
-  voit et nomme `<catégorie>-<projet>`. Si deux projets portent le même nom, rien n'est servi (`404`, journalisé côté serveur). Les sessions du cluster utilisent
+- **Fichiers des projets** : `https://launcher.local/files/<identité>/<catégorie>/<projet>/<chemin relatif>` (**v7.1.0,
+  BREAKING**). `<identité>` est le login GitHub en minuscules, ou `_admin` pour l'espace de l'administrateur. Un autre espace
+  renvoie `403`. Les anciennes formes `/files/<catégorie>-<projet>/…` et `/files/<catégorie>/<projet>/…` sont redirigées en `301`
+  jusqu'à la v7.2.0 ; `/files/<projet>/…` n'existe plus pour un utilisateur. Le projet doit figurer dans l'arbre du launcher :
+  par exemple un dossier `<rootBase>/PROJETS/<catégorie>/<projet>` (un dépôt `git init` suffit pour un essai). Si deux projets
+  identiques existent dans le même espace, rien n'est servi (`404`, journalisé côté serveur). Les sessions du cluster utilisent
   `CL_WEB_URL/files` ; le chemin interne du pod n'apparaît jamais. Les fichiers sont servis avec une CSP `sandbox` (origine
-  opaque) et les fichiers sensibles sont exclus (voir §9).
+  opaque) et les fichiers sensibles sont exclus (voir §9). Détail : [Fichiers des projets](saas.md#8-fichiers-des-projets-files).
 - La CA doit être installée sur le poste, sinon le navigateur refuse le certificat.
 
 #### 4b. Authentification (v7.0.0)
@@ -348,11 +349,16 @@ Le mode `oauth` du jeton GitHub (`contracts/user-backends.md` §8) l'exige, avec
 de l'utilisateur. Le jeton expire 8 h après sa réception ; un PAT reste conseillé pour les sessions longues. La valeur `true`
 est posée en QUALIF ; sa tenue réelle avec le sidecar oauth2-proxy reste à valider.
 
+**Consommation claude (v7.1.0, #290, #291).** Pas de paramètre chart. La consommation est lue par le launcher avec le jeton
+`claude setup-token` des utilisateurs : une requête minimale par lecture, dont seuls les en-têtes de limites sont lus. Chaque
+lecture prend environ un jeton sur le quota ; la cadence est d'au moins 300 s pour l'utilisateur (`USAGE_REFRESH_SEC`).
+
 **Durées de session (v7.1.0, #284).** `auth.sessionDuration` et `auth.sessionRefresh` règlent le cookie oauth2-proxy ;
 `externalIngress.sessionDuration` règle la session de l'accès externe. Ils se règlent dans `values-<env>.yaml`. L'instance
 d'interface garde 10 min ; le jeton GitHub de connexion, lui, expire 8 h après sa réception.
 
-**Pools de machines des utilisateurs (v7.1.0, #285).** `users.maxPools` (défaut 5, de 1 à 50) et `users.maxPoolHosts` (défaut 10,
+**Pools de machines des utilisateurs (v7.1.0, #285).** Procédure pour l'utilisateur, Role minimale et dépannage :
+[Backends de l'utilisateur](backends-utilisateur.md). `users.maxPools` (défaut 5, de 1 à 50) et `users.maxPoolHosts` (défaut 10,
 de 1 à 100) fixent les plafonds des pools de chaque utilisateur (5 pools, 10 machines par pool). Une valeur hors bornes est refusée
 par le launcher, à l'enregistrement et à l'usage. Transmises au launcher par `CL_USERS_MAX_POOLS` et `CL_USERS_MAX_POOL_HOSTS` ; au-delà, refus nommé à
 l'enregistrement et à l'usage.
