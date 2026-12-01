@@ -28,6 +28,17 @@ func killClients259(t *testing.T, u *ut4) {
 	}
 }
 
+// noTermLeft259 : plus aucune goroutine de terminal (flusher/watcher) après la fin de l'onglet — attente active bornée, jamais de sleep fixe.
+func noTermLeft259(t *testing.T) {
+	t.Helper()
+	for i := 0; i < 100 && len(terminalGoroutines()) > 0; i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if gs := terminalGoroutines(); len(gs) > 0 {
+		t.Errorf("%d goroutine(s) de terminal laissée(s) après la fin de l'onglet (fuite produit)", len(gs))
+	}
+}
+
 func startCalls259(u *ut4) int { return strings.Count(u.calls(), "ARGV: start ") }
 
 // Exec coupé (backend injoignable) : l'onglet reste OUVERT « déconnecté » avec la raison, la saisie est refusée ; au retour, rattachement automatique à la MÊME session (même date de
@@ -89,6 +100,7 @@ func TestTerminalObjetRecreeSansDemarrage259(t *testing.T) {
 	if startCalls259(u) != starts {
 		t.Errorf("démarrage lancé (%d → %d) : « Ouvrir » seulement", starts, startCalls259(u))
 	}
+	noTermLeft259(t)
 }
 
 // Sécurité (b1) : un objet de même nom qui porte le cl.user d'un AUTRE propriétaire n'est jamais rattaché ni démarré — l'onglet se termine.
@@ -120,4 +132,5 @@ func TestTerminalAutreProprietaireJamaisRattache259(t *testing.T) {
 	if startCalls259(u) != starts {
 		t.Errorf("démarrage lancé (%d → %d)", starts, startCalls259(u))
 	}
+	noTermLeft259(t)
 }

@@ -294,6 +294,7 @@ func (t *projTerm) run() {
 			break
 		}
 		if !t.userReconnect() { // fermé, projet redémarré ou arrêté : la fin est déjà dite
+			t.closeStop() // l'onglet est retiré : plus de flusher ni de watcher vivants derrière lui (fuite produit corrigée)
 			return
 		}
 	}
