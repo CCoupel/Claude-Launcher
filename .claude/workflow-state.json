@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T10:54:59Z",
+  "updated_at": "2026-12-01T11:00:31Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -116,8 +116,8 @@
         "phase": "gate-lot-5",
         "ci_sha": "fc22b15",
         "qa": "VALIDATED WITH RESERVATIONS (_work/reports/qa-lot5-conformite.md)",
-        "qualif": "7.1.0.35 (rév. helm 90, bump e713549) ; 7.1.0.34 (rév. 89) remplacée",
-        "notes": "GATE en cours ; #302 : « container not found » corrigé (c5b082c + a5e04b9, QUALIF .35) ; l'utilisateur confirme la création OK, mais le serveur n'a vu qu'un échec (10:53:46) et aucune création réussie : à vérifier"
+        "qualif": "7.1.0.36 (rév. helm 91, bump 4b47afe)",
+        "notes": "GATE en cours ; #302 : correctif 55e21a9 (chown non récursif du dossier de projet) déployé en QUALIF .36, création à valider sous un nouveau nom (toto/test3)"
       }
     }
   },
