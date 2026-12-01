@@ -6,13 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
-## [Unreleased]
+## [7.1.0] — à publier
 
 ### ⚠️ Notes de mise à jour — opération obligatoire (incident argv)
 
 Après la mise à jour, **fermez puis rouvrez chaque projet en marche** (ou `tmux kill-server` dans son conteneur, ou recréez
 le conteneur). Les sessions créées avant le correctif gardent leurs valeurs dans l'argv du serveur tmux, lisible par tout
 processus du même hôte ou de la même collecte. Un bandeau prévient à la réouverture d'une session ancienne.
+
+Migration de la release 7.1.0 (à faire dans l'ordre) :
+- **Projets utilisateur** : fermer puis rouvrir chaque projet en marche (le script de démarrage est mis à jour à l'ouverture, marqueur `cl.boot`).
+- **Docker et podman** : recréer le conteneur des projets en marche.
+- **Jeton claude** : régénérer `claude setup-token` et coller le nouveau jeton (l'ancien est révoqué) ; faire tourner le PAT GitHub et les secrets des variables d'environnement.
+- **Image de base** : préinstaller `tmux`, `git`, `curl` et `gh` dans l'image (l'installation au démarrage dépend du miroir de paquets et peut être lente).
 
 Puis **faites tourner** (révoquez et recréez) :
 - le PAT GitHub (`GH_TOKEN`, `GITHUB_PERSONAL_ACCESS_TOKEN`) ;
@@ -23,12 +29,7 @@ Puis **faites tourner** (révoquez et recréez) :
 Les versions de PROD (v7.0.0) n'ont jamais reçu ces mécanismes. Le correctif exige un **tmpfs** (`/dev/shm` ou
 `$XDG_RUNTIME_DIR`) ; sans lui, la note « variables non posées » s'affiche et rien n'est écrit sur disque.
 
-### Security
-- **Incident argv (ab6b785, 5a481d9)** : depuis LOT-3.3, les jetons GitHub et claude, `EXTRA_ENVS`, `env:` du projet et le jeton
-  d'appariement du navigateur étaient visibles en clair dans l'argv du serveur tmux (`/proc/<pid>/cmdline`, lisible par tous).
-  Correction : la session est créée sans variable ; les variables sont posées par `tmux source-file` depuis un fichier `0600` sur
-  tmpfs, supprimé aussitôt. Plus aucune valeur secrète en argv, ni tapée par `send-keys`. Les valeurs non secrètes (`ProjectEnvExports`,
-  `ClaudeOptions`) restent tapées, validées. Le `GITHUB_TOKEN` de l'admin est encore écrit dans le `settings.json` commun (#288).
+### Added
 - Espace par utilisateur (#255) : chaque utilisateur GitHub a son propre espace (backends, coffre, réglages, trace des projets
   vus) sous `users/<uid>/` ; un utilisateur sans backend voit « Ajoute ton premier backend ». Identité GitHub numérique
   (résolue depuis le login, cache 24 h ; un login dont l'identifiant change est refusé jusqu'à action de l'admin)
@@ -147,6 +148,21 @@ Les versions de PROD (v7.0.0) n'ont jamais reçu ces mécanismes. Le correctif e
   listant les variables. **Pas de secret dans `env.yaml`** : il est versionné avec le dépôt
 - Bootstrap du conteneur (#281) : `gh` est installé comme tmux, git et curl, au mieux ; un échec n'est pas rejoué avant 24 h
   (marqueur `gh-install-tried`), bandeau nommé. Une image sans `gh` dans ses dépôts demande une image personnelle
+- Backend injoignable (#259) : états classés `ok`, « injoignable depuis … », « identifiants à renouveler », « droits insuffisants »,
+  `degraded`, `refused` et « ⏸ en pause » dans la colonne État de la page Backends ; alerte orange non masquable après 5 min ;
+  terminaux déconnectés, puis rattachés à la **même** session tmux (même objet, même date de création)
+- Mise en pause d'un backend (#259) : case « En pause » dans la fiche (`paused: true` dans `backends.yaml`) ; sondage, alertes et
+  tentatives arrêtés, rien n'est arrêté ni supprimé sur le backend ; la reprise relance un sondage immédiat
+- Démarrage d'un projet utilisateur (#302) : contrôles du stockage et `chown` avant toute installation réseau ; `apt-get update`
+  borné (IPv4, délais 10 s et 120 s, délai global) ; attente du démarrage jusqu'à 300 s, avec le message « installation des outils… (N s) »
+- Échec d'environnement (#302) : outils manquants, refus du bootstrap, réseau ou apt, le projet et son objet sont **conservés**,
+  arrêtés (0 réplique ou `stop`), sans boucle de redémarrage ; la cause est nommée ; « Ouvrir » réessaie ; l'image et les options
+  restent modifiables. Seuls l'annulation et l'échec du clone ou du `git init` défont ce qu'ils ont créé
+- `gh` (#292) : installé après le démarrage, en arrière-plan, journal `gh-install.log` ; après un échec, nouvel essai après 15 min
+  (`CL_GH_RETRY`, 900 s par défaut). Le marqueur d'échec est dans `/space/.claude`, inscriptible
+- Carte Team d'un projet d'utilisateur (#303) : œil de masquage des teammates inactifs, même comportement que chez l'administrateur
+- Consommation claude par en-têtes de limites (#291) : une requête minimale par lecture avec le jeton `setup-token` ; les en-têtes
+  de limites sont lus aussi sur un 429 de limite atteinte
 
 ### Changed
 - Utilisateur (#255) : instance restreinte. Ses méthodes servent l'état de son espace (`clientInfo`, `init`, `setPrefs`,
@@ -184,7 +200,16 @@ Les versions de PROD (v7.0.0) n'ont jamais reçu ces mécanismes. Le correctif e
 - Carte d'un projet d'utilisateur (#275) : relue toutes les 3 s et après chaque action ; le projet pointé est sélectionné dès
   l'ouverture de l'espace, la carte est tenue à jour sans clic
 
+- Alerte de seuil de consommation retirée (#291) : la barre orange et son infobulle suffisent ; l'alerte rouge de limite atteinte reste
+- Purger (#282, #283) : efface la trace seule, message nommé, disparition immédiate de la ligne ; rien n'est supprimé sur le backend
+- Stockage partagé (#293) : le `.claude` commun d'un stockage est partagé par tous les projets de ce stockage (accepté en v7.1.0 ; isolé par identité en v8)
+
 ### Security
+- **Incident argv (ab6b785, 5a481d9)** : depuis LOT-3.3, les jetons GitHub et claude, `EXTRA_ENVS`, `env:` du projet et le jeton
+  d'appariement du navigateur étaient visibles en clair dans l'argv du serveur tmux (`/proc/<pid>/cmdline`, lisible par tous).
+  Correction : la session est créée sans variable ; les variables sont posées par `tmux source-file` depuis un fichier `0600` sur
+  tmpfs, supprimé aussitôt. Plus aucune valeur secrète en argv, ni tapée par `send-keys`. Les valeurs non secrètes (`ProjectEnvExports`,
+  `ClaudeOptions`) restent tapées, validées. Le `GITHUB_TOKEN` de l'admin est encore écrit dans le `settings.json` commun (#288).
 - Backends d'utilisateur (#257) : résolution DNS en échec fermé (aucune résolution = refus, non mis en cache) ; clés
   kubeconfig et backends.yaml en doublon à la casse près refusés ; environnement des commandes nettoyé (`DOCKER_CONFIG` sur un
   dossier vide privé) ; coffre refusé si lien symbolique ou droits > 0600 ; plafond des dépôts de secrets (60 par minute)
@@ -201,6 +226,10 @@ Les versions de PROD (v7.0.0) n'ont jamais reçu ces mécanismes. Le correctif e
   TOCTOU entre `realpath` et lecture (le lecteur est le propriétaire du conteneur) ; `env -u` (environnement nettoyé) valable
   sous Linux seulement ; caches de création et de découverte d'un backend retiré non purgés
 - **Dette** : coffre des backends en clair (#279)
+- Bootstrap sans chown destructif (#293, I1) : jamais de `chown -R` sur un stockage non vide d'un autre uid ; refus nommé avec le remède `run_as`
+- Partage avec la plateforme (#294, I2) : un backend qui désigne le stockage ou le namespace de la plateforme reçoit un avertissement nommé, sans refus
+- Reconnexion des terminaux (#259) : fail-closed ; date de création inconnue ou propriétaire différent : aucun rattachement
+- Fichiers de variables tmpfs (#302) : balayage des fichiers résiduels au démarrage, tmpfs vérifié avant toute écriture
 
 ### Fixed
 - Fermeture des projets Kubernetes (#269) : un pod à l'ancien modèle de montage n'est plus un problème du backend mais un
@@ -212,6 +241,11 @@ Les versions de PROD (v7.0.0) n'ont jamais reçu ces mécanismes. Le correctif e
   « réservée à l'administrateur » ; le genre demandé n'est plus réinjecté dans la réponse
 - Éditeur de backends bloqué après un refus (#257) : un refus laissait ses erreurs dans l'éditeur, « Enregistrer » restait
   grisé après correction ; toute modification efface désormais l'erreur, et un échec d'appel s'affiche
+
+- Erreur de configuration tmux (#302) : la vraie cause est dite (erreur d'exec, permission, disque…) ; « configuration tmux impossible à écrire dans ton stockage : <cause> »
+- Message du stockage (#302) : « Le stockage n'est pas accessible en écriture à l'utilisateur <uid>:<gid> … » avec le remède `run_as`
+- Création d'un projet utilisateur (#302) : le conteneur est attendu avant tout exec ; un exec sur un conteneur pas encore en marche est repris, borné à 90 s
+- Dossier de projet monté en `root:root` (#302) : donné à l'uid du traitement à chaque démarrage, sans récursion
 
 ## [7.0.0] — 2026-11-26
 
