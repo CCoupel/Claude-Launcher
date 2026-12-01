@@ -137,7 +137,7 @@ func (e Engine) UserGitSetup(obj, image, tok string) []string {
 				why = " (installation de gh échouée : voir /var/log/cl-gh-install.log dans le conteneur)"
 			}
 		}
-		return []string{"`gh` absent de l'image " + img + why + " : git https sans jeton (push/pull demanderont un mot de passe) — ajoute `gh` à ton image ou utilise une image qui le contient"}
+		return []string{"`gh` absent de l'image " + img + why + " : git https sans jeton (push/pull demanderont un mot de passe) — l'installation de gh se refait à la prochaine ouverture ; rouvre le projet pour réessayer"}
 	}
 	if out, err := e.execOut(obj, userCmdTimeout, 4<<10, tokenStdin(tok), "sh", "-c", ghSetupGitScript); err != nil {
 		first := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])

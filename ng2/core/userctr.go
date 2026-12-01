@@ -143,7 +143,7 @@ func (e Engine) waitUserReady(obj string, out io.Writer, wait time.Duration) err
 			// prêt, mais le bootstrap a pu ne pas installer les outils (réseau du backend) : dit clairement plutôt qu'un échec muet plus loin
 			if b, err := e.execOut(obj, userReadTimeout, 256, nil, "cat", "/space/.claude-launcher/tools-missing"); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "tools-missing:") {
 				e.stopObj(obj) // arrêté, pas supprimé : « Ouvrir » relance le bootstrap, qui réessaie l'installation
-				return errors.New("outils manquants dans le conteneur :" + ScrubMessage(" "+strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:"))) + " — leur installation a échoué (réseau du backend ?) ; utilise une image qui les contient")
+				return errors.New("outils manquants dans le conteneur :" + ScrubMessage(" "+strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:"))) + " — installation échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer")
 			}
 			return nil
 		}

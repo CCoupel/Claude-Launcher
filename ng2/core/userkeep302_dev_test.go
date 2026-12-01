@@ -61,6 +61,9 @@ func TestCreateK8sKeepsOnToolsMissing302(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "outils manquants") || !strings.Contains(err.Error(), "conservé") {
 		t.Fatalf("erreur nommée attendue : %v", err)
 	}
+	if strings.Contains(err.Error(), "image qui les contient") || !strings.Contains(err.Error(), "dépôts de la distribution") || !strings.Contains(err.Error(), "rouvre-le") {
+		t.Errorf("message : %v (plus de recommandation d'image préinstallée ; dépôts + rouvrir attendus)", err)
+	}
 	scale0, deletes := keepKubectlCalls(env)
 	if len(scale0) == 0 || !strings.Contains(scale0[0], "statefulset") {
 		t.Errorf("kubectl scale --replicas=0 statefulset non émis :\n%s", env.calls())

@@ -456,7 +456,7 @@ func ValidateUserEnv(content []byte) []ConfigProblem {
 	}
 	if e, err := parseEnvFile(content, "env.yaml"); err == nil && (len(e.Packages) > 0 || len(e.PackagesByManager) > 0) {
 		ps = append(ps, ConfigProblem{Line: keyLine(content, "packages"), Severity: SevWarning,
-			Message: "packages : non installés dans ton conteneur (il n'a pas de root) — utilise « setup » (installation dans ton $HOME) ou une image qui les contient"})
+			Message: "packages : non installés dans ton conteneur (il n'a pas de root) — utilise « setup » (installation dans ton $HOME)"})
 	}
 	return ps
 }

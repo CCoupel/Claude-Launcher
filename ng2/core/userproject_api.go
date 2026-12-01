@@ -529,6 +529,9 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 			return fail(err)
 		}
 		e.stopObj(obj)
+		if strings.Contains(err.Error(), "conservé") { // le message nommé le dit déjà (outils manquants)
+			return err
+		}
 		return fmt.Errorf("%s — le projet est conservé (arrêté) : change l'image ou rouvre-le pour réessayer", err.Error())
 	}
 	progress("démarrage", 30)
