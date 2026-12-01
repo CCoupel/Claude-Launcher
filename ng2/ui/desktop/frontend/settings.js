@@ -481,7 +481,7 @@ function stStateCell(name) {
   const s = ST.states[name];
   if (!s) return el('span', 'dim', '…');
   if (s.pending) return el('span', 'dim', '… test en cours');
-  const view = s.state && ST_STATE_VIEW[s.state];
+  const view = s.state && s.code !== 'secret_missing' && ST_STATE_VIEW[s.state]; // un secret manquant garde son texte nommé (kubeconfig / certificats à coller), même classé « forbidden »
   if (view) {
     const [tone, txt] = view(s), c = el('span', tone, txt);
     c.title = [s.reason, (s.machines || []).map((m) => m.name + ' : ' + (m.state || '') + (m.reason ? ' (' + m.reason + ')' : '')).join(' ; ')].filter(Boolean).join(' — ') || txt;

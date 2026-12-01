@@ -43,6 +43,10 @@ check('colonne État : un texte par état (§10)', () => {
   assert.ok(/⏸ en pause/.test(cell({ state: 'paused' }).text));
   assert.ok(/^t-green/.test(cell({ ok: true, text: 'ok' }).cls));
 });
+check('secret manquant (code secret_missing, state forbidden) : le texte nommé du serveur reste affiché', () => {
+  const c = cell({ ok: false, state: 'forbidden', code: 'secret_missing', text: 'kubeconfig manquant — colle-le dans Réglages → Backends' }); assert.ok(/kubeconfig manquant/.test(c.text) && !/identifiants à renouveler/.test(c.text), c.text);
+});
+check('unreachable sans since (série de 3 échecs incomplète) : pas de « depuis »', () => { assert.ok(!/depuis/.test(cell({ state: 'unreachable' }).text)); });
 check('colonne État : pool = infobulle par machine', () => {
   const c = cell({ state: 'unreachable', since: ago(3), reason: 'injoignable (peut-être sur m1, m2)', machines: [{ name: 'm1', state: 'unreachable' }, { name: 'm2', state: 'ok' }] });
   assert.ok(/m1 : unreachable/.test(c.title) && /m2 : ok/.test(c.title), c.title);
