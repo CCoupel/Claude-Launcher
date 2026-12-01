@@ -238,6 +238,16 @@ func (u *userSpace) invalidate() {
 	u.proj.mu.Unlock()
 }
 
+// pushWarm : renvoie l'état tout de suite SANS provoquer de lecture du backend — seulement si la découverte est déjà en cache (quelqu'un regarde l'arbre) ; sinon le prochain état la lira.
+func (u *userSpace) pushWarm() {
+	u.proj.mu.Lock()
+	warm := u.proj.disc != nil
+	u.proj.mu.Unlock()
+	if warm {
+		u.pushState()
+	}
+}
+
 func (u *userSpace) pushState() {
 	if u.emit != nil {
 		u.tabs.pushMu.Lock()
@@ -1038,7 +1048,7 @@ func (u *userSpace) projectPurge(a userProjArgs) (any, error) {
 		return refusal("", "io", "traces illisibles ou non inscriptibles : "+core.ScrubMessage(perr.Error())), nil
 	}
 	if n == 0 { // la ligne affichée n'a plus de trace (déjà purgée, ou liste périmée) : succès idempotent, la liste est relue — jamais un refus muet
-		u.invalidate() // sans lecture ni commande ici : la prochaine liste repart d'une découverte neuve
+		u.pushWarm() // la ligne disparaît tout de suite (les traces sont relues sur disque à chaque état) ; sans lecture ni commande vers le backend
 		return map[string]any{"ok": true, "msg": "aucune trace à purger (déjà purgée) ; la liste est relue"}, nil
 	}
 	where := "le stockage de ton backend"
@@ -1051,7 +1061,7 @@ func (u *userSpace) projectPurge(a userProjArgs) (any, error) {
 			}
 		}
 	}
-	u.invalidate() // sans lecture ni commande ici : la prochaine liste repart d'une découverte neuve
+	u.pushWarm() // la ligne disparaît tout de suite : l'état est renvoyé (traces relues sur disque, découverte en cache) — sans lecture ni commande vers le backend
 	return map[string]any{"ok": true, "msg": "trace purgée ; les fichiers éventuels restent dans " + where}, nil
 }
 
