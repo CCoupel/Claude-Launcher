@@ -164,7 +164,13 @@ func (e Engine) runInCtx(ctx context.Context, d time.Duration, obj string, argv 
 	c.Stderr = eb
 	out, err := readBounded(c, maxSmallOut)
 	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
-		return errors.New("commande dans le conteneur impossible : " + ScrubMessage(firstLine(string(out)+eb.b.String(), err)))
+		msg := ScrubMessage(firstLine(string(out)+eb.b.String(), err))
+		if isContainerGone(msg) { // conteneur arrêté au démarrage : sa raison (refus du bootstrap) plutôt que l'erreur technique
+			if r := e.bootstrapRefusal(obj); r != "" {
+				return errors.New(r)
+			}
+		}
+		return errors.New("commande dans le conteneur impossible : " + msg)
 	}
 	return nil
 }
@@ -500,6 +506,10 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	}
 	progress("démarrage", 30)
 	if err := e.startRaw(cat, name); err != nil {
+		return fail(err)
+	}
+	// le conteneur doit avoir FINI son démarrage (marqueur) avant tout exec : sinon « container not found » ; s'il s'est arrêté sur un refus du bootstrap, c'est cette raison qui est dite
+	if err := e.waitUserReady(obj, io.Discard, userReadyWait); err != nil {
 		return fail(err)
 	}
 	// échec fermé : « absent » doit être AFFIRMÉ sur la sortie standard (un code de sortie 1 est ambigu : kubectl exec l'emploie aussi pour ses propres

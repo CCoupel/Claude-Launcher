@@ -137,9 +137,14 @@ func userEnvFromFiles(files map[string][]byte) (EnvSpec, error) {
 // waitUserReady : le démarrage du conteneur (bootstrap root puis setpriv) est terminé quand le marqueur existe.
 func (e Engine) waitUserReady(obj string, out io.Writer, wait time.Duration) error {
 	deadline := time.Now().Add(wait)
-	for {
+	for tries := 1; ; tries++ {
 		if e.ExecD(userReadTimeout, obj, false, nil, io.Discard, "test", "-f", "/space/.claude-launcher/ready") == nil {
 			return nil
+		}
+		if tries%3 == 0 { // le conteneur s'est peut-être arrêté sur un refus du bootstrap : sa raison, tout de suite, plutôt qu'au bout du délai
+			if r := e.bootstrapRefusal(obj); r != "" {
+				return errors.New(r)
+			}
 		}
 		if time.Now().After(deadline) {
 			return errors.New("le conteneur n'est pas prêt (démarrage trop long) : voir ses journaux sur ton backend")
