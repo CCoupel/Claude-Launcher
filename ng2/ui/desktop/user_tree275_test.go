@@ -227,3 +227,16 @@ func TestClientEtatsBackend259(t *testing.T) {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}
 }
+
+// Œil du masquage (#188, #209) sur la carte Team d'un projet d'utilisateur : app.js RÉEL sous node, minuteries strictes (la carte serveur porte teamHead.hideIdle : userhideeye_test.go).
+func TestClientOeilMasquageUtilisateur(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "hide_eye_user.js"), filepath.Join(wd, "frontend", "app.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}

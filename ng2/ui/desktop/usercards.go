@@ -34,6 +34,8 @@ func (u *userSpace) cardFor(id string) userCard {
 	c := empty
 	c.Open = pi.Open
 	out := userCard{Cards: c, Found: true, Backend: p.Backend, Image: p.Image, Stopped: !p.Running}
+	// œil du masquage des teammates inactifs (#188, #209) : l'état est celui du PROJET de l'utilisateur (config() = ses réglages, jamais ceux de l'admin) — sans cet en-tête la carte n'a pas d'œil
+	out.TeamHead = &core.TeamHead{HideIdle: u.config().HideIdleOf(id), ModelEfforts: map[string][]string{}}
 	switch {
 	case p.Running:
 		if card, cerr := e.ReadUserCard(p.Category, p.Project); cerr == nil {
