@@ -905,6 +905,9 @@ type UsageRow struct {
 	// Approx : estimation sur échantillon court (#268) — ni ResetLevel ni Alert ; Estimate : « ≈ épuisement ~HH:MM ».
 	Approx   bool   `json:"approx,omitempty"`
 	Estimate string `json:"estimate,omitempty"`
+	// Limiting : la fenêtre qui limite (en-tête representative-claim, jeton setup-token) ; Tip : infobulle (« seuil de 75 % dépassé »).
+	Limiting bool   `json:"limiting,omitempty"`
+	Tip      string `json:"tip,omitempty"`
 }
 
 // Snapshot : tout ce que montre la colonne de gauche, et les onglets.
@@ -1060,7 +1063,7 @@ func fillUsageRows(s *Snapshot, u core.Usage, refreshSec int) {
 		case l.Severity == "warning" || pct >= 70:
 			tone = "yellow"
 		}
-		row := UsageRow{Label: l.Label(), Pct: min(100, max(0, pct)), Reset: reset, Tone: tone, Passed: reset == "passée"}
+		row := UsageRow{Label: l.Label(), Pct: min(100, max(0, pct)), Reset: reset, Tone: tone, Passed: reset == "passée", Limiting: l.Limiting, Tip: l.Tip}
 		if tone != "dim" {
 			now := time.Now()
 			ex := l.Exhaustion(now)

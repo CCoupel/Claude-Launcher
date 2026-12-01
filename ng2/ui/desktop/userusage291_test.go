@@ -1,5 +1,3 @@
-//go:build lot5
-
 package desktop
 
 // LOT-5 volet jeton (#291, #290), tests T — consommation lue par les EN-TÊTES `anthropic-ratelimit-unified-*` d'une requête minimale POST /v1/messages avec le jeton

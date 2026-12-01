@@ -191,7 +191,7 @@ func (u *userSpace) githubAlerts() []Alert {
 	for _, k := range kinds {
 		out = append(out, Alert{Kind: k, Text: core.ScrubMessage(m[k]), Color: "orange", Click: false})
 	}
-	return out
+	return append(out, u.claudeUsageAlerts()...)
 }
 
 // githubModeCached : choix du jeton (pat | oauth), relu au plus toutes les 5 s — githubAlerts est appelé à chaque envoi d'état. githubTokenMode l'invalide.

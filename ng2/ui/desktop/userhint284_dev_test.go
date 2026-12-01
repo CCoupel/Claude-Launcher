@@ -24,6 +24,9 @@ func claudeOpen286(t *testing.T, u *ut4) {
 
 func stdinLog286(u *ut4) string { return readStdinNorm(u) }
 
+// fill286 : un état d'interface de l'instance (la lecture de la consommation part en tâche de fond).
+func fill286(u *userSpace) Snapshot { var s Snapshot; u.fillUserUsage(&s); return s }
+
 // setEnvRE : une ligne du fichier de commandes tmux reçu sur le stdin (« set-environment -t =cl NOM "valeur" ») — plus de variable en argv (audit sécurité LOT-4).
 var setEnvRE = regexp.MustCompile(`(?m)^set-environment -t =cl ([A-Za-z_][A-Za-z0-9_]*) "(.*)"$`)
 

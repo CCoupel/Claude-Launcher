@@ -37,8 +37,8 @@ var userConfKeys = func() map[string]bool {
 // UserConfKeyAllowed : la clé est ouverte à l'utilisateur.
 func UserConfKeyAllowed(key string) bool { return userConfKeys[key] }
 
-// MinUserUsageRefreshSec : borne basse de USAGE_REFRESH_SEC pour un utilisateur (120 s : la lecture se fait par le launcher depuis l'IP commune, sans plafond global de lectures ; l'admin garde 60 s, §7 bis).
-const MinUserUsageRefreshSec = 120
+// MinUserUsageRefreshSec : borne basse de USAGE_REFRESH_SEC pour un utilisateur (300 s : chaque lecture est une requête minimale sur le quota de l'utilisateur ; l'admin garde 60 s avec les identifiants du hub, §7 bis).
+const MinUserUsageRefreshSec = 300
 
 // maxUserEnvBytes : taille de users/<uid>/env.yaml.
 const maxUserEnvBytes = 64 << 10
@@ -169,7 +169,7 @@ func (s Space) UserConfModel(iface string) (ConfModel, error) {
 	for i := range settings {
 		if settings[i].Key == "USAGE_REFRESH_SEC" {
 			settings[i].Min = ip(MinUserUsageRefreshSec)
-			settings[i].Help = "Minimum 120 s : le launcher lit ta consommation avec ton jeton claude."
+			settings[i].Help = "Minimum 300 s : le launcher lit ta consommation avec ton jeton claude (une lecture coûte un jeton généré)."
 			if n, ok := settings[i].Default.(int); ok && n < MinUserUsageRefreshSec {
 				settings[i].Default = MinUserUsageRefreshSec
 			}
@@ -191,7 +191,7 @@ func userConfProblem(msg string) []ConfigProblem {
 
 // ParseUserConfText : texte proposé (éditeur de texte ou changements appliqués) → conf validée. Chaque clé hors liste blanche est refusée nommément, une
 // instruction autre qu'une affectation simple aussi ; chaque valeur passe par le validateur de confmodel (types, bornes, EXTRA_ENVS) puis les règles propres
-// à l'utilisateur (borne de 120 s, noms réservés). Rien n'est écrit ici.
+// à l'utilisateur (borne de 300 s, noms réservés). Rien n'est écrit ici.
 func ParseUserConfText(text string) (map[string]any, []ConfigProblem) {
 	if len(text) > maxUserEnvBytes {
 		return nil, userConfProblem("réglages trop volumineux (64 Kio au plus)")
@@ -299,7 +299,7 @@ func (s Space) ApplyUserConfChanges(changes []ConfigChange, version string) ([]C
 			if !ok {
 				return userConfProblem(key + " : valeur invalide (type attendu : " + set.Type + ")"), ErrConfigInvalid
 			}
-			if msg := userConfRule(key, nv); msg != "" { // bornes et noms propres à l'utilisateur d'abord : le message nomme la borne de 120 s
+			if msg := userConfRule(key, nv); msg != "" { // bornes et noms propres à l'utilisateur d'abord : le message nomme la borne de 300 s
 				return userConfProblem(msg), ErrConfigInvalid
 			}
 			cur, _ := confStrings(ch.Value)
@@ -347,7 +347,7 @@ var UserPalette = []string{"17", "52", "22", "53", "58", "23", "54", "238", "18"
 
 // DefaultUserConfig : les défauts de la plateforme (ceux de LoadConfig) sans aucune lecture du config.conf de l'admin.
 func DefaultUserConfig() Config {
-	return Config{AttentionNotify: true, UsageRefreshSec: 120, ShareWriteTimeoutSec: 10,
+	return Config{AttentionNotify: true, UsageRefreshSec: MinUserUsageRefreshSec, ShareWriteTimeoutSec: 10,
 		ProjectColors: map[string]string{}, ProjectLayouts: map[string]string{}, ProjectHideIdle: map[string]string{},
 		LayoutMode: LayoutTop, LayoutLeftLeaderPct: 46, Layout2RowLeaderPct: 50, Layout3RowLeaderNum: 3, Layout3RowMidNum: 2, Layout3RowDen: 7,
 		BrightenStep: 1, DarkenStep: 1, TeamHideIdle: 30, ResumeMode: "ask", ResumeMaxAgeH: 24,

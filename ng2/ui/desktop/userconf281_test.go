@@ -206,18 +206,18 @@ func TestUserConf281WriteIsolated(t *testing.T) {
 	}
 }
 
-// Borne de 120 s pour l'utilisateur (l'admin : 60 s ; audit sécurité D6, m2) : USAGE_REFRESH_SEC < 120 refusé avec un message nommé ; 120 accepté.
+// Borne de 300 s pour l'utilisateur (une lecture = une requête minimale sur son quota ; l'admin : 60 s) : USAGE_REFRESH_SEC < 300 refusé avec un message nommé ; 300 accepté.
 func TestUserConf281UsageRefreshFloor(t *testing.T) {
 	s := ed255Start(t)
-	for _, v := range []any{0, 60, 119} {
+	for _, v := range []any{0, 60, 120, 299} {
 		raw, errMsg, res := apply281(t, s, "alice", "config.conf", set281("USAGE_REFRESH_SEC", v))
 		msg, refused := ed255Refusal(res, errMsg)
-		if !refused || res["saved"] == true || !strings.Contains(msg+raw, "USAGE_REFRESH_SEC") || !strings.Contains(msg+raw, "120") {
-			t.Errorf("USAGE_REFRESH_SEC=%v : %s (refus nommé avec la borne 120 attendu)", v, raw)
+		if !refused || res["saved"] == true || !strings.Contains(msg+raw, "USAGE_REFRESH_SEC") || !strings.Contains(msg+raw, "300") {
+			t.Errorf("USAGE_REFRESH_SEC=%v : %s (refus nommé avec la borne 300 attendu)", v, raw)
 		}
 	}
-	if raw, errMsg, res := apply281(t, s, "alice", "config.conf", set281("USAGE_REFRESH_SEC", 120)); errMsg != "" || res["saved"] != true {
-		t.Errorf("USAGE_REFRESH_SEC=120 refusé : %s", raw)
+	if raw, errMsg, res := apply281(t, s, "alice", "config.conf", set281("USAGE_REFRESH_SEC", 300)); errMsg != "" || res["saved"] != true {
+		t.Errorf("USAGE_REFRESH_SEC=300 refusé : %s", raw)
 	}
 }
 

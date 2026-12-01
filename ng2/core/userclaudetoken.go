@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,47 +35,24 @@ var claudeTokenRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,512}$`)
 // ValidClaudeToken : le jeton a la forme attendue (1 à 512 caractères [A-Za-z0-9_-]).
 func ValidClaudeToken(t string) bool { return claudeTokenRE.MatchString(t) }
 
-// claudeUsageBase : point de consommation (remplacé par un faux serveur dans les tests : SetClaudeUsageURLForTest).
+// claudeUsageBase : racine de l'API Anthropic (remplacée par un faux serveur dans les tests : SetClaudeUsageURLForTest).
 var claudeUsageBase atomic.Pointer[string]
 
-func claudeUsageURL() string {
+func claudeAPIBase() string {
 	if p := claudeUsageBase.Load(); p != nil {
-		return *p
+		return strings.TrimRight(*p, "/")
 	}
-	return userUsageURL
+	return "https://api.anthropic.com"
 }
 
-// SetClaudeUsageURLForTest : remplace le point de consommation (tests d'autres paquets) ; rend la restauration.
+// SetClaudeUsageURLForTest : remplace la racine de l'API (tests d'autres paquets) ; rend la restauration.
 func SetClaudeUsageURLForTest(u string) (restore func()) {
 	old := claudeUsageBase.Swap(&u)
 	return func() { claudeUsageBase.Store(old) }
 }
 
-// claudeVerifyTimeout : délai de la vérification d'un jeton.
-var claudeVerifyTimeout = 5 * time.Second
-
-// claudeUsageCall : GET du point de consommation avec le jeton (en-tête Authorization seulement), aucune redirection suivie. Rend le statut, le corps (≤ 1 Mio)
-// et Retry-After ; l'erreur ne dit rien du jeton.
-func claudeUsageCall(ctx context.Context, token string) (code int, body []byte, retryAfter string, err error) {
-	ctx, cancel := context.WithTimeout(ctx, claudeVerifyTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, claudeUsageURL(), nil)
-	if err != nil {
-		return 0, nil, "", errors.New("point de consommation injoignable")
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "claude-launcher-ng2")
-	cl := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := cl.Do(req)
-	if err != nil {
-		return 0, nil, "", errors.New("point de consommation injoignable")
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	return resp.StatusCode, b, resp.Header.Get("Retry-After"), nil
-}
+// TokenFingerprint : clé du cache partagé de la consommation — l'empreinte du jeton (jamais la valeur) et le serveur d'API lu (deux serveurs ne partagent rien).
+func TokenFingerprint(token string) string { return shortSHA(token) + "@" + claudeAPIBase() }
 
 // ClaudeTokenInfo : état du jeton (jamais la valeur).
 type ClaudeTokenInfo struct {
@@ -216,21 +192,34 @@ func (s ClaudeStore) ClaudeTokenStatus() (ClaudeTokenInfo, error) {
 	return info, nil
 }
 
-// ClaudeTokenSet : sonde le jeton auprès du point de consommation PUIS l'écrit dans le coffre (0600, atomique, sous le verrou du coffre). 200 : enregistré ;
-// 401/403 : enregistré aussi, marqué « consommation non lisible » (un jeton setup-token est valide pour l'inférence mais refusé par ce point : ne pas le refuser à
-// tort) ; autre ou injoignable : « non vérifié », rien d'écrit. Les formes invalides sont refusées.
-func (s ClaudeStore) ClaudeTokenSet(ctx context.Context, token string, w SecretWrite) (since time.Time, err error) {
-	if !ValidClaudeToken(token) {
-		return time.Time{}, errors.New("jeton claude invalide : 1 à 512 caractères parmi lettres, chiffres, « - » et « _ » — rien n'a été enregistré")
-	}
-	code, _, _, cerr := claudeUsageCall(ctx, token)
-	unreadable := false
+// ClaudeTokenForm : refus nommé de la FORME d'un jeton avant tout appel réseau : une clé API (sk-ant-api…) n'est pas un jeton « claude setup-token » ; tout autre préfixe que sk-ant-oat01- est
+// inattendu. "" : forme acceptée.
+func ClaudeTokenForm(token string) string {
 	switch {
-	case cerr != nil || code == 0:
+	case strings.HasPrefix(token, "sk-ant-api"):
+		return "c'est une clé API, pas un jeton `claude setup-token` : sur ton poste, lance `claude setup-token` et colle le jeton sk-ant-oat01-… — rien n'a été enregistré"
+	case !ValidClaudeToken(token) || !strings.HasPrefix(token, "sk-ant-oat01-"):
+		return "forme inattendue : attendu sk-ant-oat01-… (jeton de `claude setup-token`, lettres, chiffres, - et _) — rien n'a été enregistré"
+	}
+	return ""
+}
+
+// ClaudeTokenSet : vérifie le jeton par UNE LECTURE de la consommation (requête minimale, en-têtes de limites, ReadClaudeLimits) PUIS l'écrit dans le coffre (0600, atomique, sous le verrou). 200 avec
+// les en-têtes de limites : enregistré ; 200 sans eux : refus « ce jeton authentifie claude mais ne donne pas la consommation » ; 401/403 : refus « refusé ou révoqué » ; injoignable ou autre :
+// « non vérifié ». Rien n'est écrit sur un refus.
+func (s ClaudeStore) ClaudeTokenSet(ctx context.Context, token string, w SecretWrite) (since time.Time, err error) {
+	if m := ClaudeTokenForm(token); m != "" {
+		return time.Time{}, errors.New(m)
+	}
+	r := ReadClaudeLimits(ctx, token)
+	switch {
+	case r.Net:
 		return time.Time{}, errors.New("point de consommation injoignable : jeton non vérifié, rien n'a été enregistré")
-	case code == http.StatusUnauthorized || code == http.StatusForbidden:
-		unreadable = true
-	case code != http.StatusOK:
+	case r.Code == http.StatusUnauthorized || r.Code == http.StatusForbidden:
+		return time.Time{}, errors.New("jeton claude refusé ou révoqué : recrée-le avec `claude setup-token` — rien n'a été enregistré")
+	case r.Code == http.StatusOK && !r.Have:
+		return time.Time{}, errors.New("ce jeton authentifie claude mais ne donne pas la consommation — rien n'a été enregistré")
+	case r.Code != http.StatusOK:
 		return time.Time{}, errors.New("jeton claude non vérifié (point de consommation indisponible), rien n'a été enregistré")
 	}
 	d, err := s.claudeVault(true)
@@ -241,7 +230,7 @@ func (s ClaudeStore) ClaudeTokenSet(ctx context.Context, token string, w SecretW
 		return time.Time{}, err
 	}
 	since = time.Now().UTC().Truncate(time.Second)
-	meta, _ := json.Marshal(claudeMeta{Since: since.Format(time.RFC3339), SHA256: shortSHA(token), Usage: map[bool]string{true: "unreadable"}[unreadable]})
+	meta, _ := json.Marshal(claudeMeta{Since: since.Format(time.RFC3339), SHA256: shortSHA(token)})
 	err = WithFileLock(filepath.Join(s.vaultDir, vaultLockName), func() error {
 		if err := writeSecretFile(filepath.Join(d, claudeTokenFile), []byte(token+"\n")); err != nil {
 			return err

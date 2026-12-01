@@ -17,11 +17,12 @@ import (
 const adminUsageNote = "consommation actuellement lue avec les identifiants du hub ; ton jeton collé sera utilisé pour la consommation dans une prochaine version (v7.2.0)"
 
 type adminClaudeState struct {
-	mu      sync.Mutex
-	verifs  map[string][]time.Time               // vérifications de jeton par compte (plafond dédié)
-	openers map[string]string                    // projet → compte qui a CRÉÉ la session ouverte (posé à la création de l'onglet, effacé à la fermeture)
-	next    map[string]string                    // projet → compte dont l'ouverture est demandée (consommé par adminTokenForOpen)
-	apply   func(e core.Engine, ctr, tok string) // pose ou retire le jeton d'une session ouverte (remplacé par les tests)
+	mu        sync.Mutex
+	verifs    map[string][]time.Time // vérifications de jeton par compte (plafond dédié)
+	openers   map[string]string      // projet → compte qui a CRÉÉ la session ouverte (posé à la création de l'onglet, effacé à la fermeture)
+	refreshed time.Time
+	next      map[string]string                    // projet → compte dont l'ouverture est demandée (consommé par adminTokenForOpen)
+	apply     func(e core.Engine, ctr, tok string) // pose ou retire le jeton d'une session ouverte (remplacé par les tests)
 }
 
 func adminAccount(c webCall) (string, error) {
@@ -98,6 +99,17 @@ func (a *App) adminClaudeCall(c webCall, method string, raw json.RawMessage) (an
 	}
 	st := core.AdminClaudeStore(acc)
 	switch method {
+	case "claudeUsageRefresh": // v7.1.0 : la consommation de l'admin est celle des identifiants du hub (relevé commun) ; relecture demandée, au plus une par minute
+		a.adminClaude.mu.Lock()
+		left := time.Minute - time.Since(a.adminClaude.refreshed)
+		if !a.adminClaude.refreshed.IsZero() && left > 0 {
+			a.adminClaude.mu.Unlock()
+			return map[string]any{"ok": false, "retryIn": int(left/time.Second) + 1, "msg": "une lecture par minute au plus : réessaie dans un instant"}, nil
+		}
+		a.adminClaude.refreshed = time.Now()
+		a.adminClaude.mu.Unlock()
+		go a.readUsage()
+		return map[string]any{"ok": true}, nil
 	case "claudeTokenStatus":
 		return a.adminClaudeStatus(st), nil
 	case "claudeTokenSet":

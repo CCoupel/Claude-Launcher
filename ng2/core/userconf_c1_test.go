@@ -50,7 +50,7 @@ func TestUserConfListeBlanche281(t *testing.T) {
 func TestUserConfBornesEtReserves281(t *testing.T) {
 	sp := confSpace281(t)
 	bad := []ConfigChange{
-		set281("USAGE_REFRESH_SEC", 119), set281("USAGE_REFRESH_SEC", "abc"), set281("LAYOUT_MODE", "diagonal"), set281("RESUME_MAX_AGE_H", 0),
+		set281("USAGE_REFRESH_SEC", 299), set281("USAGE_REFRESH_SEC", "abc"), set281("LAYOUT_MODE", "diagonal"), set281("RESUME_MAX_AGE_H", 0),
 		set281("EXTRA_ENVS", []any{"GH_TOKEN=x"}), set281("EXTRA_ENVS", []any{"GITHUB_TOKEN=x"}), set281("EXTRA_ENVS", []any{"CL_ROOT_BASE=/"}),
 		set281("EXTRA_ENVS", []any{"PATH=/x"}), set281("EXTRA_ENVS", []any{"XDG_CONFIG_HOME=/x"}), set281("EXTRA_ENVS", []any{"TMUX_TMPDIR=/x"}),
 		set281("EXTRA_ENVS", []any{"HOME=/x"}), set281("EXTRA_ENVS", []any{"LANG=C"}), set281("EXTRA_ENVS", []any{"CLAUDE_CONFIG_DIR=/x"}),
@@ -102,7 +102,7 @@ func TestUserConfEcritureVersionEtMigration281(t *testing.T) {
 	}
 }
 
-// Le modèle ne rend que les clés ouvertes : ni Projets ni Couleurs ; la borne basse de la consommation de l'utilisateur est 120 (l'admin : 60).
+// Le modèle ne rend que les clés ouvertes : ni Projets ni Couleurs ; la borne basse de la consommation de l'utilisateur est 300 (l'admin : 60).
 func TestUserConfModeleFiltre281(t *testing.T) {
 	sp := confSpace281(t)
 	m, err := sp.UserConfModel(IfaceDesktop)
@@ -114,7 +114,7 @@ func TestUserConfModeleFiltre281(t *testing.T) {
 		if !UserConfKeyAllowed(s.Key) {
 			t.Errorf("clé réservée rendue : %s", s.Key)
 		}
-		if s.Key == "USAGE_REFRESH_SEC" && (s.Min == nil || *s.Min != 120) {
+		if s.Key == "USAGE_REFRESH_SEC" && (s.Min == nil || *s.Min != 300) {
 			t.Errorf("borne de la consommation : %v", s.Min)
 		}
 		n++
@@ -168,7 +168,7 @@ func TestUserConfEffective281(t *testing.T) {
 		t.Errorf("config effective : %+v", c)
 	}
 	d := DefaultUserConfig()
-	if !d.AttentionNotify || d.ResumeMode != "ask" || d.LayoutMode != LayoutTop || d.UsageRefreshSec != 120 {
+	if !d.AttentionNotify || d.ResumeMode != "ask" || d.LayoutMode != LayoutTop || d.UsageRefreshSec != 300 {
 		t.Errorf("défauts : %+v", d)
 	}
 }

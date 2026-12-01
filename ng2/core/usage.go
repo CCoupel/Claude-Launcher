@@ -115,6 +115,11 @@ type Limit struct {
 	Percent  float64 `json:"percent"`
 	Severity string  `json:"severity"`
 	ResetsAt string  `json:"resets_at"`
+	// En-têtes de limites d'un jeton setup-token (#291) : titre à afficher, fenêtre qui limite, infobulle, statut (allowed | allowed_warning | rejected)
+	Title    string `json:"-"`
+	Limiting bool   `json:"-"`
+	Tip      string `json:"-"`
+	Status   string `json:"-"`
 	Scope    struct {
 		Surface string `json:"surface"`
 		Model   struct {
@@ -125,6 +130,9 @@ type Limit struct {
 }
 
 func (l Limit) Label() string {
+	if l.Title != "" {
+		return l.Title
+	}
 	switch l.Kind {
 	case "session":
 		return "Session"

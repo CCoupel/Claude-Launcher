@@ -11,7 +11,7 @@ func DisableExternalNetworkForTests() {
 	githubAPIBase = dead
 	GithubUsersURL = dead + "/users/"
 	usageURL = dead + "/api/oauth/usage"
-	claudeUsageBase.Store(strPtr(dead + "/api/oauth/usage"))
+	claudeUsageBase.Store(strPtr(dead))
 }
 
 func strPtr(s string) *string { return &s }

@@ -12,34 +12,6 @@ import (
 	"testing"
 )
 
-// 401/403 du point de consommation : le jeton (setup-token : inférence seulement) est ENREGISTRÉ, marqué « consommation non lisible » ; les formes invalides restent refusées.
-func TestClaudeTokenSetup401Enregistre286(t *testing.T) {
-	for _, status := range []int{401, 403} {
-		f := &fakeClaudeUsage286{status: status}
-		f.serve(t)
-		sp := claudeSpace286(t)
-		if _, err := claudeSet286(sp); err != nil {
-			t.Fatalf("HTTP %d : refusé à tort : %v", status, err)
-		}
-		info, err := sp.ClaudeTokenStatus()
-		if err != nil || !info.Set || !info.UsageUnreadable {
-			t.Errorf("HTTP %d : état %+v %v", status, info, err)
-		}
-		if tok, _ := sp.ReadClaudeToken(); tok != claudeTok286 {
-			t.Errorf("HTTP %d : jeton non injectable", status)
-		}
-	}
-	f := &fakeClaudeUsage286{status: 200}
-	f.serve(t)
-	sp := claudeSpace286(t)
-	if _, err := claudeSet286(sp); err != nil {
-		t.Fatal(err)
-	}
-	if info, _ := sp.ClaudeTokenStatus(); info.UsageUnreadable {
-		t.Error("un 200 marqué non lisible")
-	}
-}
-
 // Un jeton supprimé est retiré des sessions ouvertes, un nouveau y est posé par le stdin (jamais argv).
 func TestJetonClaudeDansLesSessionsOuvertes286(t *testing.T) {
 	dir, e := lotFake281(t)

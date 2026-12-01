@@ -15,6 +15,8 @@ import (
 func (u *userSpace) claudeCall(c webCall, method string, raw json.RawMessage) (any, error) {
 	fail := func(msg string) (any, error) { return map[string]any{"ok": false, "msg": core.ScrubMessage(msg)}, nil }
 	switch method {
+	case "claudeUsageRefresh":
+		return u.claudeUsageRefresh(), nil
 	case "claudeTokenStatus":
 		return u.claudeStatus(), nil
 	case "claudeTokenSet":

@@ -41,7 +41,10 @@ func (f *fakeClaudeUsage286) serve(t *testing.T) {
 			w.WriteHeader(f.status)
 			return
 		}
-		_, _ = w.Write([]byte(`{"limits":[{"kind":"session","percent":12,"severity":"ok"}]}`))
+		w.Header().Set("anthropic-ratelimit-unified-5h-utilization", "0.12") // LOT-5 : la consommation est lue dans les en-têtes de limites
+		w.Header().Set("anthropic-ratelimit-unified-5h-reset", "1767225600")
+		w.Header().Set("anthropic-ratelimit-unified-5h-status", "allowed")
+		_, _ = w.Write([]byte(`{"content":[]}`))
 	}))
 	t.Cleanup(srv.Close)
 	t.Cleanup(SetClaudeUsageURLForTest(srv.URL))
@@ -66,70 +69,6 @@ func claudeSet286(sp Space) (time.Time, error) {
 	return sp.ClaudeTokenSet(context.Background(), claudeTok286, SecretWrite{Source: "test"})
 }
 
-// 200 : vérifié (jeton dans l'en-tête Authorization, en-tête anthropic-beta, jamais dans l'URL), écrit en 0600 dans un dossier 0700, état = empreinte + date, jamais la valeur.
-func TestClaudeToken286cSetVerifiedStoredNeverShown(t *testing.T) {
-	f := &fakeClaudeUsage286{status: 200}
-	f.serve(t)
-	sp := claudeSpace286(t)
-	since, err := claudeSet286(sp)
-	if err != nil {
-		t.Fatalf("jeton valide refusé : %v", err)
-	}
-	if a, _ := f.auth.Load().(string); a != "Bearer "+claudeTok286 {
-		t.Errorf("Authorization = %q", a)
-	}
-	if b, _ := f.beta.Load().(string); b != "oauth-2025-04-20" {
-		t.Errorf("anthropic-beta = %q", b)
-	}
-	if q, _ := f.query.Load().(string); strings.Contains(q, "CANARYCLAUDE286") {
-		t.Errorf("jeton dans l'URL : %q", q)
-	}
-	p := filepath.Join(sp.VaultDir(), "_claude", "token")
-	if st, e := os.Stat(p); e != nil || st.Mode().Perm() != 0o600 {
-		t.Errorf("fichier du jeton : %v %v, attendu 0600", st, e)
-	}
-	if st, e := os.Stat(filepath.Dir(p)); e != nil || st.Mode().Perm() != 0o700 {
-		t.Errorf("dossier _claude : %v %v, attendu 0700", st, e)
-	}
-	info, err := sp.ClaudeTokenStatus()
-	if err != nil || !info.Set || info.Since.Sub(since).Abs() > 2*time.Second {
-		t.Errorf("état : %+v %v", info, err)
-	}
-	if h := strings.ReplaceAll(info.SHA256, "…", ""); strings.Contains(info.SHA256, "CANARY") || len([]rune(h)) != 12 {
-		t.Errorf("empreinte = %q, attendu 8+4 caractères sans valeur", info.SHA256)
-	}
-	if tok, err := sp.ReadClaudeToken(); err != nil || tok != claudeTok286 {
-		t.Errorf("relecture : %q %v", tok, err)
-	}
-}
-
-// 429/500 et injoignable : « non vérifié », rien écrit, valeur absente du message. (401/403 : enregistré, consommation non lisible — TestClaudeTokenSetup401Enregistre286.)
-func TestClaudeToken286cRefusalsWriteNothing(t *testing.T) {
-	for status, want := range map[int]string{429: "non vérifié", 500: "non vérifié", 503: "non vérifié"} {
-		f := &fakeClaudeUsage286{status: status}
-		f.serve(t)
-		sp := claudeSpace286(t)
-		_, err := claudeSet286(sp)
-		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "rien n'a été enregistré") {
-			t.Errorf("HTTP %d : %v, attendu un refus « %s … rien n'a été enregistré »", status, err, want)
-		}
-		if err != nil && strings.Contains(err.Error(), "CANARYCLAUDE286") {
-			t.Errorf("HTTP %d : valeur dans le message", status)
-		}
-		if _, e := os.Stat(filepath.Join(sp.VaultDir(), "_claude")); e == nil {
-			t.Errorf("HTTP %d : coffre créé malgré le refus", status)
-		}
-	}
-	srv := httptest.NewServer(http.NotFoundHandler())
-	restore := SetClaudeUsageURLForTest(srv.URL)
-	srv.Close() // injoignable
-	defer restore()
-	sp := claudeSpace286(t)
-	if _, err := claudeSet286(sp); err == nil || !strings.Contains(err.Error(), "non vérifié") {
-		t.Errorf("injoignable : %v", err)
-	}
-}
-
 // Formes refusées AVANT tout appel réseau : vide, > 512, espace, accent, retour ligne, « / ».
 func TestClaudeToken286cFormRefusedBeforeNetwork(t *testing.T) {
 	f := &fakeClaudeUsage286{status: 200}
@@ -147,29 +86,6 @@ func TestClaudeToken286cFormRefusedBeforeNetwork(t *testing.T) {
 		if !ValidClaudeToken(ok) {
 			t.Errorf("forme valide refusée : %.20s", ok)
 		}
-	}
-}
-
-// Aucune redirection suivie : le jeton n'est jamais présenté à un autre hôte.
-func TestClaudeToken286cNoRedirect(t *testing.T) {
-	var other int32
-	evil := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { atomic.AddInt32(&other, 1) }))
-	defer evil.Close()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, evil.URL, http.StatusFound) }))
-	defer srv.Close()
-	defer SetClaudeUsageURLForTest(srv.URL)()
-	sp := claudeSpace286(t)
-	if _, err := claudeSet286(sp); err == nil {
-		t.Error("redirection acceptée")
-	}
-	if atomic.LoadInt32(&other) != 0 {
-		t.Error("jeton présenté à l'hôte de redirection")
-	}
-	if r := FetchUserUsage(context.Background(), claudeTok286); r.Err == "" && !r.Refused {
-		t.Errorf("lecture de consommation à travers une redirection : %+v", r)
-	}
-	if atomic.LoadInt32(&other) != 0 {
-		t.Error("lecture : jeton présenté à l'hôte de redirection")
 	}
 }
 
@@ -272,63 +188,6 @@ func TestClaudeToken286cIsolationAndAdmin(t *testing.T) {
 	}
 	if _, err := AdminSpace().ClaudeTokenSet(context.Background(), claudeTok286, SecretWrite{Source: "test"}); err == nil {
 		t.Error("jeton claude accepté dans l'espace de l'admin (Q6 : inexistant pour lui)")
-	}
-}
-
-// Consommation par utilisateur : 200 → limites ; 401/403 → Refused ; 429 → TooMany avec Retry-After ; indisponible → Err nommé ; jamais de valeur dans les résultats.
-func TestClaudeUsage286cFetchUserUsage(t *testing.T) {
-	f := &fakeClaudeUsage286{status: 200}
-	f.serve(t)
-	if r := FetchUserUsage(context.Background(), claudeTok286); len(r.Limits) != 1 || r.Refused || r.TooMany || r.Err != "" {
-		t.Errorf("200 : %+v", r)
-	}
-	for _, c := range []struct {
-		status int
-		retry  string
-		check  func(UserUsageResult) bool
-	}{
-		{401, "", func(r UserUsageResult) bool { return r.Refused && len(r.Limits) == 0 }},
-		{403, "", func(r UserUsageResult) bool { return r.Refused }},
-		{429, "120", func(r UserUsageResult) bool { return r.TooMany && r.Wait == 120*time.Second }},
-		{429, "", func(r UserUsageResult) bool { return r.TooMany && r.Wait == 0 }},
-		{500, "", func(r UserUsageResult) bool { return r.Err != "" && !r.Refused && !r.TooMany }},
-	} {
-		f.status, f.retry = c.status, c.retry
-		r := FetchUserUsage(context.Background(), claudeTok286)
-		if !c.check(r) {
-			t.Errorf("HTTP %d (Retry-After %q) : %+v", c.status, c.retry, r)
-		}
-		if strings.Contains(r.Err, "CANARYCLAUDE286") {
-			t.Errorf("HTTP %d : valeur dans l'erreur", c.status)
-		}
-	}
-}
-
-// Recul sur 429 : Retry-After respecté ; sinon doublement ; bornes minimale et maximale (mêmes que l'admin).
-func TestClaudeUsage286cNextWaitBackoff(t *testing.T) {
-	min := NextUsageWait(0, 0)
-	if min <= 0 {
-		t.Fatalf("attente minimale = %v", min)
-	}
-	if got := NextUsageWait(0, 10*time.Minute); got != 10*time.Minute {
-		t.Errorf("Retry-After 10 min : %v", got)
-	}
-	if got := NextUsageWait(min, 0); got < min || got > 2*min && got != min {
-		t.Errorf("doublement : %v après %v", got, min)
-	}
-	if got := NextUsageWait(100*time.Hour, 0); got > 24*time.Hour {
-		t.Errorf("plafond non appliqué : %v", got)
-	}
-	prev := min
-	for i := 0; i < 20; i++ {
-		next := NextUsageWait(prev, 0)
-		if next < prev {
-			t.Fatalf("l'attente diminue : %v → %v", prev, next)
-		}
-		prev = next
-	}
-	if prev > 24*time.Hour {
-		t.Errorf("attente non plafonnée : %v", prev)
 	}
 }
 
