@@ -13,9 +13,6 @@ import (
 // Jeton claude d'un COMPTE ADMIN (contracts/user-backends.md §4 « Admin : même mécanique que l'utilisateur », #286, PA1) : même boîte, mêmes méthodes, coffre propre à chaque
 // compte (<config>/admins/<compte>/vault/_claude/). Source : le jeton collé, sinon les identifiants du hub (.claude commun, /login), sinon rien — et la source est dite.
 
-// adminUsageNote : ce qui est vrai tant que l'instantané est commun à tous les clients de l'admin.
-const adminUsageNote = "consommation actuellement lue avec les identifiants du hub ; ton jeton collé sera utilisé pour la consommation dans une prochaine version (v7.2.0)"
-
 type adminClaudeState struct {
 	mu        sync.Mutex
 	verifs    map[string][]time.Time // vérifications de jeton par compte (plafond dédié)
@@ -112,7 +109,7 @@ func (a *App) adminClaudeCall(c webCall, method string, raw json.RawMessage) (an
 		go a.readUsage()
 		return map[string]any{"ok": true}, nil
 	case "claudeTokenStatus":
-		return a.adminClaudeStatus(st), nil
+		return a.adminClaudeStatus(acc, st), nil
 	case "claudeTokenSet":
 		var in struct {
 			Token string `json:"token"`
@@ -138,6 +135,7 @@ func (a *App) adminClaudeCall(c webCall, method string, raw json.RawMessage) (an
 		if serr != nil {
 			return fail(serr.Error())
 		}
+		a.adminAcct(acc).claudeUsageForget() // la consommation de ce compte est relue avec le nouveau jeton
 		a.propagateAdminClaude(acc, st)
 		out := map[string]any{"ok": true, "since": since.Format(time.RFC3339), "usageReadable": true}
 		if info, _ := st.ClaudeTokenStatus(); info.UsageUnreadable {
@@ -148,6 +146,7 @@ func (a *App) adminClaudeCall(c webCall, method string, raw json.RawMessage) (an
 		if derr := st.ClaudeTokenDelete(core.SecretWrite{Source: "navigateur", User: c.userLabel()}); derr != nil {
 			return fail(derr.Error())
 		}
+		a.adminAcct(acc).claudeUsageForget() // la consommation de ce compte est relue avec le nouveau jeton
 		a.propagateAdminClaude(acc, st)
 		return map[string]any{"ok": true}, nil
 	}
@@ -155,7 +154,7 @@ func (a *App) adminClaudeCall(c webCall, method string, raw json.RawMessage) (an
 }
 
 // adminClaudeStatus : {set, sha256, since, source: token|hub|none, hub, usage} — la source est dite ; jamais la valeur.
-func (a *App) adminClaudeStatus(st core.ClaudeStore) map[string]any {
+func (a *App) adminClaudeStatus(acc string, st core.ClaudeStore) map[string]any {
 	info, err := st.ClaudeTokenStatus()
 	out := map[string]any{"set": info.Set, "hub": core.HubClaudeLogin(), "source": "none"}
 	switch {
@@ -167,13 +166,14 @@ func (a *App) adminClaudeStatus(st core.ClaudeStore) map[string]any {
 	case core.HubClaudeLogin():
 		out["source"] = "hub"
 	}
-	// source EFFECTIVE de la consommation (v7.1.0) : toujours les identifiants du hub — le jeton collé n'est pas encore lu pour l'affichage (instantané par client : v7.2.0)
+	// source EFFECTIVE de la consommation (#290) : le jeton collé du compte s'il y en a un (instantané par client), sinon les identifiants du hub
 	out["tokenSet"], out["usageSource"] = info.Set, "none"
-	if core.HubClaudeLogin() {
+	switch {
+	case info.Set:
+		out["usageSource"] = "token"
+		out["usage"] = a.adminAcct(acc).claudeUsageState()
+	case core.HubClaudeLogin():
 		out["usageSource"] = "hub"
-	}
-	if info.Set {
-		out["usageNote"] = adminUsageNote
 	}
 	if err != nil {
 		out["error"] = core.ScrubMessage(err.Error())
@@ -188,8 +188,9 @@ func (a *App) adminClaudeStatus(st core.ClaudeStore) map[string]any {
 func (a *App) propagateAdminClaude(acc string, st core.ClaudeStore) {
 	tok, _ := st.ReadClaudeToken()
 	type target struct {
-		e   core.Engine
-		ctr string
+		e    core.Engine
+		ctr  string
+		host *projTerm
 	}
 	var ts []target
 	a.mu.Lock()
@@ -200,7 +201,9 @@ func (a *App) propagateAdminClaude(acc string, st core.ClaudeStore) {
 			e, ctr := t.e, t.ctr
 			t.mu.Unlock()
 			if ctr != "" {
-				ts = append(ts, target{e, ctr})
+				ts = append(ts, target{e: e, ctr: ctr})
+			} else if t.host.Load() {
+				ts = append(ts, target{host: t})
 			}
 		}
 	}
@@ -215,6 +218,13 @@ func (a *App) propagateAdminClaude(acc string, st core.ClaudeStore) {
 	}
 	go func() {
 		for _, t := range ts {
+			if t.host != nil { // session de l'hôte : variable de session du tmux local ; le claude déjà lancé garde l'ancienne valeur
+				_, sess := t.host.hostTarget()
+				if sess != "" {
+					_ = setHostClaudeToken(t.host.localTmux, "="+sess, tok)
+				}
+				continue
+			}
 			apply(t.e, t.ctr, tok)
 		}
 	}()

@@ -397,6 +397,15 @@ func (t *projTerm) prepareHost(cfg core.Config, start, copyInit string, synced b
 	}
 	_ = t.localTmux("set-option", "-t", "="+t.sess, "status", "off").Run()
 	_ = t.localTmux("set-option", "-p", "-t", t.win, "window-style", "bg=colour"+t.col()).Run()
+	// jeton claude collé du compte qui ouvre (#290, parité avec le conteneur) : posé dans l'environnement de la session par fichier de commandes sur tmpfs (jamais en argv ni tapé),
+	// puis le shell est relancé pour l'hériter ; sans jeton collé, les identifiants du hub restent ceux que claude lit
+	if tok := t.a.adminTokenForOpen(t.path); tok != "" {
+		if err := setHostClaudeToken(t.localTmux, "="+t.sess, tok); err != nil {
+			fmt.Fprintf(t, "\033[33m⚠ %s\033[0m\r\n", "jeton claude non transmis à la session : "+core.ScrubMessage(err.Error()))
+		} else {
+			_ = t.localTmux("respawn-pane", "-k", "-t", t.win, "-c", t.path).Run()
+		}
+	}
 	keys := core.HostStartKeys(cfg, t.path, start, copyInit, synced)
 	if out, err := t.localTmux("send-keys", "-t", t.win, keys, "Enter").CombinedOutput(); err != nil {
 		// session créée mais démarrage non envoyé : la laisser vivante ferait rattacher les ouvertures suivantes à un
@@ -405,6 +414,19 @@ func (t *projTerm) prepareHost(cfg core.Config, start, copyInit string, synced b
 		return fmt.Errorf("send-keys : %s", strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// setHostClaudeToken : pose (tok) ou retire (tok vide) CLAUDE_CODE_OAUTH_TOKEN dans l'environnement de la session tmux de l'hôte — jamais dans l'argv.
+func setHostClaudeToken(tmux func(args ...string) *exec.Cmd, session, tok string) error {
+	const name = "CLAUDE_CODE_OAUTH_TOKEN"
+	if tok == "" {
+		return tmux("set-environment", "-r", "-t", session, name).Run()
+	}
+	cmds, err := core.SessionEnvCommands(session, []string{name + "=" + tok})
+	if err != nil {
+		return err
+	}
+	return core.SourceEnvLocal(tmux, cmds)
 }
 
 // isDuplicateSession : tmux refuse new-session parce que la session existe déjà.

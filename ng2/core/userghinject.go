@@ -212,6 +212,11 @@ func (e Engine) SessionAbsentSure(obj string) bool {
 	return err == nil && strings.TrimSpace(string(out)) == "ABSENT"
 }
 
+// SessionEnvCommands : les commandes « set-environment -t <session> NOM "valeur" » d'une session tmux (valeurs échappées pour tmux).
+func SessionEnvCommands(session string, env []string) (string, error) {
+	return tmuxEnvCommands(env, "-t "+session)
+}
+
 // TmuxGlobalEnvCommands : les commandes « set-environment -g NOM "valeur" » du tmux du hub (valeurs échappées pour tmux).
 func TmuxGlobalEnvCommands(env []string) (string, error) { return tmuxEnvCommands(env, "-g") }
 
