@@ -42,7 +42,7 @@ elif [ "$own" != "$U:$G" ]; then chown -h %[1]d:%[2]d /space 2>/dev/null
 fi
 %[8]s
 if ! E=$(%[3]s true 2>&1); then echo "échec de l'abandon des privilèges : $(printf %%s "$E" | head -c 300)" >&2; exit 1; fi
-%[3]s sh -c 'test -w /space && mkdir -p /space/.claude/home/.config' || { echo "%[4]s" >&2; exit 1; }
+%[3]s sh -c 'test -w /space && test -w . && mkdir -p /space/.claude/home/.config' || { echo "%[4]s" >&2; exit 1; }
 %[3]s sh -c ': > /space/.claude-launcher/ready' 2>/dev/null || { mkdir -p /space/.claude-launcher && : > "$R"; }
 P='trap "exit 0" TERM INT; while :; do sleep 3600 & wait $!; done'
 exec %[3]s env %[5]s sh -c "$P"
@@ -66,7 +66,7 @@ fi`
 // présent (le .claude commun est déjà géré, donc aucun « chown -R »), ce dossier et ses parents jusqu'à /space sont donnés à l'uid du traitement, SANS récursion et seulement s'ils appartiennent à
 // root : un dossier d'un autre uid n'est jamais touché (I1). Variables : U, G, ROOTU (0 ; tests).
 const StorageWorkdirFix = `W=$(pwd); case "$W" in /space/*) p="$W"; while [ "$p" != /space ] && [ "$p" != / ]; do
-  [ "$(stat -c %u "$p" 2>/dev/null)" = "${ROOTU:-0}" ] && chown -h "$U:$G" "$p" 2>/dev/null
+  if [ "$(stat -c %u "$p" 2>/dev/null)" = "${ROOTU:-0}" ]; then chown -h "$U:$G" "$p" 2>/dev/null || echo "changement de propriétaire de $p impossible (stockage sans droit de chown ?)" >&2; fi
   p=$(dirname "$p")
 done ;; esac`
 

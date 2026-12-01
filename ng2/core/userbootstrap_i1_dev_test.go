@@ -80,3 +80,14 @@ func TestStorageWorkdirFix(t *testing.T) {
 		t.Error("correctif absent du script")
 	}
 }
+
+// Le dossier de travail doit être inscriptible à l'uid du traitement AVANT « ready » : sinon refus nommé (au lieu d'un pod « lancé » qui ne répond jamais).
+func TestBootstrapChecksWorkdirWritable(t *testing.T) {
+	s := UserBootstrapScript(2000, 2000)
+	if !strings.Contains(s, "test -w /space && test -w . &&") {
+		t.Error("contrôle d'écriture du dossier de travail absent avant ready")
+	}
+	if !strings.Contains(s, "impossible (stockage sans droit de chown ?)") {
+		t.Error("échec du chown du dossier de projet non dit")
+	}
+}
