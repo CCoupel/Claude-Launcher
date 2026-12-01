@@ -617,9 +617,33 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   1. Helm `users.runAs.uid` / `users.runAs.gid` ;
   2. `run_as: {uid, gid}` du backend ;
   3. champs « Utilisateur » du projet (M4).
-  - **Bootstrap** (`pid1`, root) : installation des paquets système (`tmux`, `git`, `gh`, `curl`) par le gestionnaire de
-    paquets de l'image, **sans** `sudo` ni création d'entrée `sudoers`, comme le démarrage actuel de l'admin. Ensuite, le
-    `pid1` passe **définitivement** à l'utilisateur du traitement :
+  - **Bootstrap** (`pid1`, root) : installation des paquets système (`tmux`, `git`, `curl`, puis `gh` après « prêt »)
+    par le gestionnaire de paquets de l'image, **sans** `sudo` ni création d'entrée `sudoers`, comme le démarrage actuel
+    de l'admin. Ensuite, le `pid1` passe **définitivement** à l'utilisateur du traitement.
+  - **Ordre du bootstrap** **[CHANGED #302, code `f03d19f`, `83d88ed`, `73af78d`]** :
+    1. **contrôles** : liens symboliques retirés (`.claude-launcher`, `.claude`, marqueur) ; refus d'un stockage étranger
+       (I1, ci-dessous) ;
+    2. **propriétaire** :
+       - `chown -R` une seule fois (marqueur `.cl-owner`) ;
+       - puis **`StorageWorkdirFix`** : sans récursion, le dossier de travail monté et ses parents jusqu'à `/space`, ainsi
+         que `/space/.claude`, sont donnés à l'uid du traitement **seulement s'ils appartiennent à root** (le kubelet les
+         crée en root) ;
+       - un dossier d'un autre uid n'est jamais touché ;
+    3. **abandon des privilèges** vérifié (`setpriv … true`), puis **inscriptibilité** sous l'uid du traitement : `/space`,
+       le dossier de travail et `/space/.claude` (sinon refus nommé, sans démarrer de session) ;
+    4. **outils essentiels** `tmux`, `git` et `curl` :
+       - un seul `apt-get update` partagé ;
+       - `apt` borné (`Acquire::ForceIPv4`, délais HTTP de 10 s, 1 nouvel essai) ;
+       - délai global `timeout 120` s (`CL_PKG_TIMEOUT`) ;
+       - `apk` / `dnf` sinon ;
+       - un outil encore absent → marqueur `/space/.claude-launcher/tools-missing` (`tools-missing:<outils>`) ;
+    5. **« prêt »** : `/space/.claude-launcher/ready`. Le launcher l'attend **300 s au plus** (`userReadyWait`), puis, si
+       le marqueur `tools-missing` existe : refus nommé « outils manquants dans le conteneur : … — leur installation a
+       échoué (réseau du backend ?) ; utilise une image qui les contient » (projet conservé, arrêté : #302 ci-dessous) ;
+    6. **`gh` après « prêt », en arrière-plan** : `timeout 90` s (`CL_PKG_TIMEOUT_GH`), son **propre** `apt-get update`
+       (l'index est vidé après la première installation), journal `/space/.claude-launcher/gh-install.log`. Le marqueur
+       d'échec suit §8. `gh` absent ne bloque jamais l'ouverture ;
+    7. le `pid1` attend, sous l'uid du traitement.
     `setpriv --reuid=<uid> --regid=<gid> --clear-groups --no-new-privs --inh-caps=-all` (sans `--bounding-set` : le réduire exige
     `CAP_SETPCAP`, absente des cinq capacités ; le conteneur est déjà en `drop ALL` + cinq, le passage de l'uid 0 à l'uid du
     traitement vide les capacités permises et effectives, `no_new_privs` interdit tout regain).
@@ -1068,9 +1092,14 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   `credential.https://gist.github.com.helper` (`git config --global --unset-all … '<regex>'`). **[CHANGED, audit security m2]**
   La valeur vide n'est **pas** retirée. Les helpers de l'utilisateur (`store`, `cache`…) et le reste du `.gitconfig`
   (`user.name`…) restent intacts.
-- **Installation de `gh` par le bootstrap** (§5 bis) : une installation qui a échoué n'est **pas rejouée à chaque
-  démarrage**. Le marqueur `/space/.claude-launcher/gh-install-tried` empêche toute nouvelle tentative pendant **24 h**.
-  Au-delà, une tentative de plus ; une fois `gh` présent, plus aucune tentative.
+- **Installation de `gh` par le bootstrap** (§5 bis, étape 6, **après « prêt »**, en arrière-plan) :
+  - une installation qui a échoué n'est **pas rejouée à chaque démarrage** ;
+  - le marqueur **d'échec seulement**, horodaté, `/space/.claude-launcher/gh-install-tried`, empêche une nouvelle
+    tentative pendant **15 min** (`CL_GH_RETRY`, 900 s) **[CHANGED `73af78d`, remplace 24 h]**. Au-delà, l'ouverture
+    suivante réessaie ;
+  - une fois `gh` installé, le marqueur est retiré et plus aucune tentative n'a lieu ;
+  - journal de l'installation : `/space/.claude-launcher/gh-install.log` ;
+  - le bandeau « `gh` absent » dit si l'installation est **en cours** ou **a échoué**.
 - **`gh` absent de l'image** (`command -v gh` échoue) : pas d'échec silencieux, le projet s'ouvre quand même.
   - `GH_TOKEN` est injecté quand même.
   - Aucun `.gitconfig` n'est modifié.

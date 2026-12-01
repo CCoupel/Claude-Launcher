@@ -2,6 +2,19 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261201] — v7.1.0 LOT-5 (#302, #292, #281) : contrat aligné sur le bootstrap livré
+
+- **[CHANGED]** `user-backends.md` §5 bis : ordre du bootstrap écrit tel que livré :
+  - contrôles, puis `chown` une fois, puis `StorageWorkdirFix` (sans récursion, éléments de root seulement) ;
+  - abandon des privilèges, puis inscriptibilité (`/space`, dossier de travail, `.claude`) ;
+  - outils essentiels (`apt` en IPv4, délais de 10 s, `timeout 120`, marqueur `tools-missing`) ;
+  - « prêt » (attente du launcher : 300 s), puis `gh` en arrière-plan (`timeout 90`, son propre `apt-get update`,
+    `gh-install.log`).
+- **[CHANGED]** §8 : nouvel essai de `gh` après **15 min** (`CL_GH_RETRY`, 900 s) au lieu de 24 h ; marqueur d'échec
+  seulement ; journal ; bandeau « en cours / échouée ».
+- Vérifié sans écart : §5 bis I1, I2 et #302 (projet conservé sur échec d'environnement) ; §4 (alerte « limite
+  atteinte » gardée, aucune alerte de seuil).
+
 ## [20261201] — v7.1.0 LOT-5 (#286) : alerte de seuil retirée
 
 - **[CHANGED]** `user-backends.md` §4 : plus d'alerte « seuil d'avertissement » (`allowed_warning`), redondante avec le
