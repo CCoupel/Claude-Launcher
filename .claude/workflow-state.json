@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T10:17:16Z",
+  "updated_at": "2026-12-01T10:47:36Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -24,7 +24,8 @@
     291,
     292,
     293,
-    294
+    294,
+    302
   ],
   "milestone_num": 37,
   "plan": ".claude/workflow/plan-v7.1.0.md",
@@ -99,7 +100,7 @@
         "validation": "GATE LOT-4 : 22 OK, 0 KO (7.1.0.33)"
       },
       "LOT-5": {
-        "status": "pending",
+        "status": "in_progress",
         "issues": [
           259,
           249,
@@ -109,8 +110,14 @@
           293,
           294,
           282,
-          283
-        ]
+          283,
+          302
+        ],
+        "phase": "gate-lot-5",
+        "ci_sha": "fc22b15",
+        "qa": "VALIDATED WITH RESERVATIONS (_work/reports/qa-lot5-conformite.md)",
+        "qualif": "7.1.0.34 (rév. helm 89, bump 637f945)",
+        "notes": "GATE en cours ; régression #302 (création de projet utilisateur : container not found main) en correction (c5b082c)"
       }
     }
   },
@@ -168,7 +175,7 @@
       }
     }
   },
-  "phase": "batch1",
+  "phase": "gate-lot-5",
   "notes": [
     "LOT-3.2: QA validée; QUALIF 7.1.0.9 OK (k8s+docker); plan de test HUMAIN commandé"
   ]
