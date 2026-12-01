@@ -54,7 +54,7 @@ echo "ARGV: $*" >> "` + u.dir + `/calls.log"
 env | grep CANARY | sed 's/^/ENV: /' >> "` + u.dir + `/calls.log"
 S="` + u.state + `"; F="` + u.files + `"; touch "$S"
 lock() { while ! mkdir "$S.lock" 2>/dev/null; do sleep 0.01; done; }  # « sed -i » et « >> » concurrents (ouvertures en tâche de fond) ne perdent plus de ligne d'état
-unlock() { rmdir "$S.lock"; }
+unlock() { rmdir "$S.lock" 2>/dev/null; true; } # le statut de la commande ne dépend jamais du verrou (tests concurrents : dossier déjà retiré)
 prev=""; prev2=""
 for a in "$@"; do prev2="$prev"; prev="$a"; done
 case "$1" in

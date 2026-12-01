@@ -7,6 +7,7 @@ import (
 )
 
 func TestSweepEnvFilesOnlyOurs292(t *testing.T) {
+	unixOnly(t)
 	d := t.TempDir()
 	t.Setenv("XDG_RUNTIME_DIR", d)
 	mk := func(name string, perm os.FileMode) string {

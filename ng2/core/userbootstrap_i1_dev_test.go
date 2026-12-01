@@ -11,6 +11,7 @@ import (
 
 // I1 : sur un vrai sh, le contrôle refuse un stockage non vide d'un autre uid (remède run_as nommé) et laisse passer vide / à nous / géré.
 func TestStorageForeignCheckI1(t *testing.T) {
+	unixOnly(t)
 	me := os.Getuid()
 	run := func(d string, u int, cur string) (string, error) {
 		sc := "D=" + d + "; U=" + strconv.Itoa(u) + "; G=" + strconv.Itoa(u) + "; cur=" + cur + "\n" + StorageForeignCheck + "\n"
@@ -48,6 +49,7 @@ func TestStorageForeignCheckI1(t *testing.T) {
 
 // Le dossier de projet monté (root:root créé par le kubelet) et ses parents sont donnés à l'uid du traitement sans récursion, même marqueur présent ; un dossier d'un autre uid : jamais.
 func TestStorageWorkdirFix(t *testing.T) {
+	unixOnly(t)
 	me := strconv.Itoa(os.Getuid())
 	base := t.TempDir()
 	space := filepath.Join(base, "space")

@@ -27,6 +27,7 @@ type ms281Call struct{ token, owner, repo string }
 // ms281Setup : espace d'utilisateur isolé, lecteur REST factice (appels enregistrés).
 func ms281Setup(t *testing.T, mode string, withPAT, withOAuth bool, res func() (core.MsState, error)) (*userSpace, *[]ms281Call, *sync.Mutex) {
 	t.Helper()
+	unixOnly(t) // coffre 0600 : mode serveur utilisateur, pas sous Windows
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	t.Setenv("CL_CACHE_DIR", t.TempDir())
 	sp, err := core.UserSpace("github-7")

@@ -175,6 +175,7 @@ func TestUserConfEffective281(t *testing.T) {
 
 // env.yaml commun : packages, paquets par gestionnaire, setup, on_start seulement ; image, mounts, env… refusés nommément.
 func TestUserEnvCommun281(t *testing.T) {
+	unixOnly(t)
 	sp := confSpace281(t)
 	for _, k := range []string{"image: x", "mounts: []", "env: {A: b}", "prefer: x", "inconnue: 1"} {
 		ps := ValidateUserEnv([]byte(k + "\n"))

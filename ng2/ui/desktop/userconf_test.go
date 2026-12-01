@@ -382,7 +382,7 @@ const gitFake = `      *" git "*) if [ -f "$F/slow" ]; then sleep 20; fi; echo o
 func (u *ut4) gitCalls() string {
 	var out []string
 	for _, c := range strings.Split(u.calls(), "\n") {
-		if strings.HasPrefix(c, "ARGV: exec ") && strings.Contains(c, " git ") {
+		if strings.HasPrefix(c, "ARGV: exec ") && strings.Contains(c, " git ") && !strings.Contains(c, "gh auth git-credential") { // le retrait du helper gh (script du launcher, ouverture) n'est pas un git de projet
 			out = append(out, c)
 		}
 	}

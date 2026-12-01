@@ -10,6 +10,7 @@ import (
 
 // revue LOT-3.3 : un autre jeton (PAT remplacé, mode changé) ne reprend jamais l'état lu avec l'ancien — clé du cache liée au jeton.
 func TestCacheMilestonesLieAuJeton281(t *testing.T) {
+	unixOnly(t)
 	u, calls, _ := ms281Setup(t, core.GithubTokenPAT, true, true, ms281OK)
 	ms281Wait(t, u, "cat/p", "https://github.com/o/r")
 	if len(*calls) != 1 || (*calls)[0].token != ms281PAT {

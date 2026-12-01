@@ -1,7 +1,7 @@
 // #275 (« fermeture 15 s ») : COMPORTEMENT, app.js RÉEL — un onglet fermé / détaché reste caché tant que le serveur le liste (pas de vue « ⏳ » ressuscitée), est rétabli si le serveur
 // refuse, et Ouvrir lève le masquage AVANT l'appel serveur. Minuteries strictes. Usage : node detach_behavior.js app.js
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
-const src = fs.readFileSync(process.argv[2], 'utf8');
+const src = fs.readFileSync(process.argv[2], 'utf8').replace(/\r/g, ''); // checkout Windows en CRLF : `.` de JS exclut \r, les regex d'une ligne ne se terminaient jamais
 const grab = (re) => { const i = src.search(re); assert.ok(i >= 0, 'absent : ' + re); const one = src.slice(i, src.indexOf('\n', i)); if (/^(const|let) /.test(one) && /;\s*(\/\/.*)?$/.test(one)) return one; let d = 0; for (let k = src.indexOf('{', i); k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && --d === 0) return src.slice(i, k + 1); } };
 function strictT(fn) { return function () { 'use strict'; if (this !== undefined) throw new TypeError('Illegal invocation'); return fn.apply(undefined, arguments); }; }
 const log = []; let reply = { ok: true }, snap = { tabs: [] }, view = 'leaders';

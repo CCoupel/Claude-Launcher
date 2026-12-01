@@ -108,6 +108,7 @@ func (a *fakeAPI291) last() req291 {
 
 func space291(t *testing.T, tok string) *userSpace {
 	t.Helper()
+	unixOnly(t) // coffre 0600 : mode serveur utilisateur, pas sous Windows
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	t.Setenv("CL_CACHE_DIR", t.TempDir())
 	sp, err := core.UserSpace("github-291")

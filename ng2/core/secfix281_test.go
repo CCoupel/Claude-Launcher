@@ -86,6 +86,7 @@ func TestOAuthExpireNonInjecte281(t *testing.T) {
 
 // mineur 4 : meta.json lu avec Lstat — lien symbolique ou droits trop larges ignorés (login et expiration non repris).
 func TestMetaPatLien281(t *testing.T) {
+	unixOnly(t)
 	ghFake281(t, 200, "alice", "2027-01-01 00:00:00 UTC")
 	sp := ghSpace281(t)
 	if _, err := sp.PatSet(context.Background(), canaryPAT, "alice", SecretWrite{Source: "test"}); err != nil {

@@ -100,6 +100,7 @@ func TestUserStartCommandResume281(t *testing.T) {
 
 // Le script fixe, joué pour de vrai sur un dossier .claude factice : id, date, marque /end-session, team, leader vivant ou disparu.
 func TestUserLastSessionScript281(t *testing.T) {
+	unixOnly(t)
 	d := t.TempDir()
 	dir := "/space/PROJETS/cat/p"
 	pd := filepath.Join(d, "projects", ProjectDirName(dir))

@@ -11,6 +11,7 @@ import (
 // #281 gate scénario 15 : gh est fourni par le bootstrap comme tmux, git et curl — au mieux, séparément, idempotent.
 func toolsBin281(t *testing.T, present ...string) (dir string, log string) {
 	t.Helper()
+	unixOnly(t) // scripts sh / gestionnaires de paquets : pas sous Windows
 	dir = t.TempDir()
 	log = filepath.Join(dir, "calls.log")
 	for _, c := range []string{"chmod", "dirname", "mkdir", "date", "stat"} { // seul outil externe des faux gestionnaires de paquets

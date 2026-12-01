@@ -43,6 +43,7 @@ func ghSpace281(t *testing.T) Space {
 }
 
 func TestPatSetVerifieEtEcritEn0600(t *testing.T) {
+	unixOnly(t)
 	ghFake281(t, 200, "alice", "2027-01-01 00:00:00 UTC")
 	sp := ghSpace281(t)
 	res, err := sp.PatSet(context.Background(), canaryPAT, "alice", SecretWrite{Source: "test"})
