@@ -95,7 +95,7 @@
 (4) projet arrete : etat date (branche, modifie) lu sans demarrer, `/files` → 404 ; (5) Fermer puis constater l'absence de relance par le sondage ;
 (6) options de pod / conteneur (CPU, memoire, zone JSON, refus nommes avec chemin), recreation avec confirmation (shm_size) ;
 (7) stockage `root:root` : premiere ouverture OK (chown par le bootstrap), 2e ouverture sans chown, stockage refusant le chown : refus nomme avec `chown -R 2000:2000` ;
-(8) namespace en PSA restricted : refus nomme ; (9) Purger un projet disparu : fichiers conserves ; (10) approbation d'un env.yaml clone, image ≠ defaut refusee ; (11) approbation : annuler ne demarre rien, accepter ouvre, modifier l'env.yaml la redemande ; (12) ouvrir un chemin de projet inexistant (URL) : refuse, rien cree ; (13) second compte : ne voit ni n'agit sur l'onglet du premier.
+(8) namespace en PSA restricted : refus nomme ; (9) Purger un projet disparu : faire disparaitre le projet par **`kubectl delete statefulset <objet>` (le StatefulSet, PAS le pod : un pod supprime est recree par son StatefulSet et le projet ne « disparait » pas)** ; docker/podman : `docker rm -f <conteneur>` ; constater « ⊘ projet disparu » puis Purger = **trace seule**, jamais de commande vers le backend (P18), fichiers du volume conserves (voir `tests/procedures/ui-desktop/complements-lot5/`) ; (10) approbation d'un env.yaml clone, image ≠ defaut refusee ; (11) approbation : annuler ne demarre rien, accepter ouvre, modifier l'env.yaml la redemande ; (12) ouvrir un chemin de projet inexistant (URL) : refuse, rien cree ; (13) second compte : ne voit ni n'agit sur l'onglet du premier.
 
 ## Notes QA
 
