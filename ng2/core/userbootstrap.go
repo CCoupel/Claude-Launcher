@@ -45,8 +45,9 @@ if ! E=$(%[3]s true 2>&1); then echo "échec de l'abandon des privilèges : $(pr
 %[3]s sh -c 'test -w /space && test -w . && mkdir -p /space/.claude/home/.config' || { echo "%[4]s" >&2; exit 1; }
 %[6]s%[3]s env MISS="$miss" sh -c 'mkdir -p /space/.claude-launcher 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > /space/.claude-launcher/tools-missing; else rm -f /space/.claude-launcher/tools-missing; fi; : > /space/.claude-launcher/ready' 2>/dev/null || { mkdir -p /space/.claude-launcher && : > "$R"; }
 P='trap "exit 0" TERM INT; while :; do sleep 3600 & wait $!; done'
+( %[9]s ) </dev/null >/dev/null 2>&1 &
 exec %[3]s env %[5]s sh -c "$P"
-`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsScript, StorageForeignCheck, StorageWorkdirFix)
+`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsEssential, StorageForeignCheck, StorageWorkdirFix, UserToolsGh)
 }
 
 // StorageForeignCheck : (I1) le bootstrap ne fait JAMAIS « chown -R » sur un stockage déjà rempli par un AUTRE uid. Sans marqueur du launcher ($cur vide), s'il existe un fichier (hors dossiers
@@ -104,24 +105,32 @@ func ExplainApplyError(stderr string) error {
 //     distribution de l'image (signatures du gestionnaire de paquets) : aucun binaire téléchargé hors dépôt.
 //
 // claude est installé plus tard par l'uid du traitement (installUserClaude). Aucun « % » dans ce texte (inséré dans un Sprintf).
-const UserToolsScript = `T=""; command -v timeout >/dev/null 2>&1 && T="timeout ${CL_PKG_TIMEOUT:-90}"
-TG=""; command -v timeout >/dev/null 2>&1 && TG="timeout ${CL_PKG_TIMEOUT_GH:-40}"
-AO="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1"
+const UserToolsEssential = `T=""; command -v timeout >/dev/null 2>&1 && T="timeout ${CL_PKG_TIMEOUT:-120}"
+TG=""; command -v timeout >/dev/null 2>&1 && TG="timeout ${CL_PKG_TIMEOUT_GH:-90}"
+AO="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::Retries=1"
+upd=0
+aptupd() { [ "$upd" = 1 ] || { DEBIAN_FRONTEND=noninteractive $1 apt-get $AO update -qq; upd=1; }; }
 need=""
 for c in tmux git curl; do command -v $c >/dev/null 2>&1 || need="$need $c"; done
 if [ -n "$need" ]; then
-  if command -v apt-get >/dev/null 2>&1; then { DEBIAN_FRONTEND=noninteractive $T apt-get $AO update -qq && DEBIAN_FRONTEND=noninteractive $T apt-get $AO install -y -qq $need; } >/dev/null 2>&1
+  if command -v apt-get >/dev/null 2>&1; then { aptupd "$T" && DEBIAN_FRONTEND=noninteractive $T apt-get $AO install -y -qq $need; } >/dev/null 2>&1
   elif command -v apk >/dev/null 2>&1; then $T apk add --no-cache $need >/dev/null 2>&1
   elif command -v dnf >/dev/null 2>&1; then $T dnf install -y -q $need >/dev/null 2>&1
   fi
 fi
 miss=""; for c in tmux git curl; do command -v $c >/dev/null 2>&1 || miss="$miss $c"; done
-gt="${CL_GH_TRIED:-/space/.claude-launcher/gh-install-tried}"
+`
+
+// UserToolsGh : gh, APRÈS ready et en arrière-plan (au mieux) — partage la mise à jour d'index déjà faite (upd), idempotent (marqueur gh-install-tried).
+const UserToolsGh = `gt="${CL_GH_TRIED:-/space/.claude-launcher/gh-install-tried}"
 if ! command -v gh >/dev/null 2>&1 && ! { [ -f "$gt" ] && [ $(( $(date +%s) - $(stat -c %Y "$gt" 2>/dev/null || echo 0) )) -lt 86400 ]; }; then
-  if command -v apt-get >/dev/null 2>&1; then { DEBIAN_FRONTEND=noninteractive $TG apt-get $AO update -qq && DEBIAN_FRONTEND=noninteractive $TG apt-get $AO install -y -qq gh; } >/dev/null 2>&1
+  if command -v apt-get >/dev/null 2>&1; then { aptupd "$TG" && DEBIAN_FRONTEND=noninteractive $TG apt-get $AO install -y -qq gh; } >/dev/null 2>&1
   elif command -v apk >/dev/null 2>&1; then $TG apk add --no-cache github-cli >/dev/null 2>&1
   elif command -v dnf >/dev/null 2>&1; then $TG dnf install -y -q gh >/dev/null 2>&1
   fi
   command -v gh >/dev/null 2>&1 || { mkdir -p "$(dirname "$gt")" 2>/dev/null && : > "$gt" 2>/dev/null; }
 fi
 `
+
+// UserToolsScript : les deux blocs à la suite (tests).
+const UserToolsScript = UserToolsEssential + UserToolsGh

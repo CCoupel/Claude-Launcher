@@ -162,7 +162,7 @@ func (e Engine) waitUserReady(obj string, out io.Writer, wait time.Duration) err
 }
 
 // userReadyWait : délai d'attente du démarrage (variable : tests).
-var userReadyWait = 180 * time.Second
+var userReadyWait = 300 * time.Second
 
 // OpenUserProject : conteneur prêt, environnement approuvé, claude installé, session tmux créée (démarrage tapé). L'approbation est vérifiée à CHAQUE
 // ouverture (key : clé d'approbation de l'utilisateur) ; non approuvé → ErrUserEnvNotApproved, rien d'autre n'est fait que le démarrage du conteneur.

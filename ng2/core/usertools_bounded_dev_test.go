@@ -35,7 +35,7 @@ func TestToolsInstallBoundedAndMissingReported(t *testing.T) {
 		t.Errorf("outils manquants non rapportés : %q", out)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
-	if !strings.Contains(string(b), "Acquire::ForceIPv4=true") || !strings.Contains(string(b), "Acquire::http::Timeout=15") {
+	if !strings.Contains(string(b), "Acquire::ForceIPv4=true") || !strings.Contains(string(b), "Acquire::http::Timeout=10") {
 		t.Errorf("options apt bornées absentes :\n%s", b)
 	}
 }
@@ -50,5 +50,31 @@ func TestBootstrapOrderStorageBeforeTools(t *testing.T) {
 	}
 	if strings.Index(s, "StorageForeign") >= 0 || idx("find \"$D\"") > tools {
 		t.Error("contrôle I1 après les outils")
+	}
+}
+
+// UN seul « apt-get update » pour tmux/git/curl ET gh ; gh est installé APRÈS ready (en arrière-plan) dans le script du conteneur.
+func TestToolsSingleAptUpdateAndGhAfterReady(t *testing.T) {
+	dir, _ := toolsBin281(t) // rien de présent
+	fakePM281(t, dir, "apt-get", `exit 0`)
+	c := exec.Command("/bin/sh", "-c", UserToolsScript+"\ntrue")
+	c.Env = []string{"PATH=" + dir, "CL_GH_TRIED=" + filepath.Join(dir, "state", "gh-tried")}
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
+	if n := strings.Count(string(b), " update "); n != 1 {
+		t.Errorf("%d « apt-get update » (1 attendu) :\n%s", n, b)
+	}
+	if !strings.Contains(string(b), "install -y -qq gh") || !strings.Contains(string(b), "install -y -qq tmux git curl") {
+		t.Errorf("installations attendues absentes :\n%s", b)
+	}
+	s := UserBootstrapScript(2000, 2000)
+	ready, gh := strings.Index(s, ": > /space/.claude-launcher/ready"), strings.Index(s, "gh-install-tried")
+	if !(ready > 0 && gh > ready) {
+		t.Errorf("gh doit venir APRÈS ready : ready=%d gh=%d", ready, gh)
+	}
+	if !strings.Contains(s, "</dev/null >/dev/null 2>&1 &") {
+		t.Error("gh non lancé en arrière-plan")
 	}
 }
