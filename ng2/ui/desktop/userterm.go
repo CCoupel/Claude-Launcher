@@ -101,7 +101,8 @@ func (h userHost) readCtr() { h.u.invalidateSoft("", nil); h.changed() }
 func (h userHost) removeTab(path string, t *projTerm) {
 	ts := &h.u.tabs
 	ts.mu.Lock()
-	if cur := ts.terms[path]; cur == nil || t != nil && cur != t {
+	removed := ts.terms[path]
+	if removed == nil || t != nil && removed != t {
 		ts.mu.Unlock()
 		return
 	}
@@ -113,6 +114,7 @@ func (h userHost) removeTab(path string, t *projTerm) {
 		}
 	}
 	ts.mu.Unlock()
+	removed.closeStop() // un onglet retiré (même en erreur) n'a plus de flusher ni de watcher vivants derrière lui
 	if cur := cur0(t); cur != nil {
 		cur.releaseGate()
 	}

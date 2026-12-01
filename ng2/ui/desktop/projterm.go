@@ -853,7 +853,13 @@ func (t *projTerm) paneInfos() []core.PaneInfo {
 }
 
 // closeStop : fin de l'onglet (session terminée ou détachement), une seule fois.
-func (t *projTerm) closeStop() { t.stopOnce.Do(func() { close(t.stop) }) }
+func (t *projTerm) closeStop() {
+	t.stopOnce.Do(func() {
+		if t.stop != nil { // un terminal construit sans canal (tests) : rien à fermer
+			close(t.stop)
+		}
+	})
+}
 
 // ── Mise en page (règles de core, comme le layout-watch de la coque) ──────
 

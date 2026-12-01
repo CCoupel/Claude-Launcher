@@ -29,13 +29,13 @@ func killClients259(t *testing.T, u *ut4) {
 }
 
 // noTermLeft259 : plus aucune goroutine de terminal (flusher/watcher) après la fin de l'onglet — attente active bornée, jamais de sleep fixe.
-func noTermLeft259(t *testing.T) {
+func noTermLeft259(t *testing.T, before int) {
 	t.Helper()
-	for i := 0; i < 100 && len(terminalGoroutines()) > 0; i++ {
+	for i := 0; i < 100 && len(terminalGoroutines()) > before; i++ {
 		time.Sleep(50 * time.Millisecond)
 	}
-	if gs := terminalGoroutines(); len(gs) > 0 {
-		t.Errorf("%d goroutine(s) de terminal laissée(s) après la fin de l'onglet (fuite produit)", len(gs))
+	if gs := terminalGoroutines(); len(gs) > before {
+		t.Errorf("%d goroutine(s) de terminal de plus qu'au début du test après la fin de l'onglet (fuite produit)", len(gs)-before)
 	}
 }
 
@@ -74,6 +74,7 @@ func TestTerminalDeconnecteRattache259(t *testing.T) {
 
 // Objet recréé (autre date de création) : jamais rattaché ni démarré — « projet redémarré ou arrêté : Ouvrir pour le relancer », l'onglet se termine.
 func TestTerminalObjetRecreeSansDemarrage259(t *testing.T) {
+	before := len(terminalGoroutines()) // fuites héritées d'autres tests : seule l'augmentation de CE test compte
 	old := userReconnectEvery.Set(300 * time.Millisecond)
 	defer userReconnectEvery.Set(old)
 	u := ut4Start(t)
@@ -100,11 +101,12 @@ func TestTerminalObjetRecreeSansDemarrage259(t *testing.T) {
 	if startCalls259(u) != starts {
 		t.Errorf("démarrage lancé (%d → %d) : « Ouvrir » seulement", starts, startCalls259(u))
 	}
-	noTermLeft259(t)
+	noTermLeft259(t, before)
 }
 
 // Sécurité (b1) : un objet de même nom qui porte le cl.user d'un AUTRE propriétaire n'est jamais rattaché ni démarré — l'onglet se termine.
 func TestTerminalAutreProprietaireJamaisRattache259(t *testing.T) {
+	before := len(terminalGoroutines()) // fuites héritées d'autres tests : seule l'augmentation de CE test compte
 	old := userReconnectEvery.Set(300 * time.Millisecond)
 	defer userReconnectEvery.Set(old)
 	u := ut4Start(t)
@@ -132,5 +134,5 @@ func TestTerminalAutreProprietaireJamaisRattache259(t *testing.T) {
 	if startCalls259(u) != starts {
 		t.Errorf("démarrage lancé (%d → %d)", starts, startCalls259(u))
 	}
-	noTermLeft259(t)
+	noTermLeft259(t, before)
 }
