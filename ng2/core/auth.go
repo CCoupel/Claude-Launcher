@@ -218,7 +218,7 @@ var methodClass = map[string]Class{}
 
 // r1Methods : méthodes R1 par nature (configSave / configApply : R1 selon le fichier, ConfigKindR1 / AdminFieldsChanged).
 var r1Methods = map[string]bool{"configSave": true, "configApply": true, "backendSecretSet": true, "backendSecretDelete": true,
-	"backendKnownHostsSet": true, "relaunch": true, "login": true}
+	"backendKnownHostsSet": true, "relaunch": true, "login": true, "userList": true}
 
 func init() {
 	for m := range r1Methods { // configSave / configApply : R1 ou projet selon le fichier ; classés « R1 » ici (échec fermé)
@@ -227,11 +227,12 @@ func init() {
 	for _, m := range []string{"create", "createCancel", "projectSettings", "projectApply", "execApply", "envTrustAnswer",
 		"initProposalAnswer", "projectMove", "projectMoveResume", "projectMoveAbort", "categoryCreate", "backendTest",
 		"backendHostScan", "open", "reattach", "refreshProject", "forceClose", "forceCloseConfirm", "close", "closeConfirm",
-		"detach", "refresh", "rescan", "teamToggle", "relayout", "select", "cardsFor", "setPrefs", "setTheme", "dismiss", "alert"} {
+		"detach", "refresh", "rescan", "teamToggle", "relayout", "select", "cardsFor", "setPrefs", "setTheme", "dismiss", "alert",
+		"userBackendAdd", "userBackendRemove", "projectPurge", "projectDelete", "githubTokenMode", "githubPatSet", "githubPatDelete", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh"} {
 		methodClass[m] = ClassProject
 	}
 	for _, m := range []string{"init", "clientInfo", "diag", "tools", "newInfo", "projectMoveInfo", "envTrustInfo", "projectBases",
-		"projectCategories", "configFiles", "configOpen", "configValidate", "configModel", "backendStates", "launcherInfo", "backendSecretGet"} {
+		"projectCategories", "configFiles", "configOpen", "configValidate", "configModel", "backendStates", "launcherInfo", "backendSecretGet", "githubTokenStatus", "claudeTokenStatus"} {
 		methodClass[m] = ClassRead
 	}
 	for _, m := range []string{"termInput", "launchInput", "resizePane", "termResize", "termFocus", "termZoom", "termSync"} {

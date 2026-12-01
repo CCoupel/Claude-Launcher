@@ -88,6 +88,25 @@ spec:
               value: "1"
             - name: CL_UPDATE_MODE
               value: notify
+            # limites des backends d'utilisateur (v7.1.0, users.*)
+            - name: CL_USERS_ENABLED
+              value: {{ if eq (toString (.Values.users | default dict).enabled) "false" }}"false"{{ else }}"true"{{ end }}
+            - name: CL_USERS_MAX_PROJECTS
+              value: {{ (.Values.users | default dict).maxProjects | default 30 | quote }}
+            - name: CL_USERS_ALLOW_PRIVATE
+              value: {{ if eq (toString (.Values.users | default dict).allowPrivateNetworks) "true" }}"true"{{ else }}"false"{{ end }}
+            - name: CL_USERS_RUN_AS_UID
+              value: {{ (((.Values.users | default dict).runAs | default dict).uid | default 2000) | quote }}
+            - name: CL_USERS_RUN_AS_GID
+              value: {{ (((.Values.users | default dict).runAs | default dict).gid | default 2000) | quote }}
+            - name: CL_USERS_MAX_BACKENDS
+              value: {{ (.Values.users | default dict).maxBackends | default 10 | quote }}
+            - name: CL_USERS_MAX_POOLS
+              value: {{ (.Values.users | default dict).maxPools | default 5 | quote }}
+            - name: CL_USERS_MAX_POOL_HOSTS
+              value: {{ (.Values.users | default dict).maxPoolHosts | default 10 | quote }}
+            - name: CL_USERS_BACKEND_TESTS_PER_MINUTE
+              value: {{ (.Values.users | default dict).backendTestsPerMinute | default 6 | quote }}
             # interface web : none = sans jeton (Ingress = seule barrière), token = URL d'amorçage avec jeton
             - name: CL_WEB_ACCESS
               value: {{ if $auth }}proxy{{ else }}{{ .Values.web.access | default "none" }}{{ end }}
@@ -107,6 +126,11 @@ spec:
               value: {{ $a.sessionRefresh | quote }}
             - name: CL_AUTH_LOCAL_ADMIN_HOSTS
               value: {{ include "cl.localHosts" . | quote }}
+            {{- if $a.passAccessToken }}
+            # jeton de la connexion transmis par les sidecars (#281, auth.md §2) : lu seulement pour le rôle user, en mémoire
+            - name: CL_AUTH_PASS_ACCESS_TOKEN
+              value: "1"
+            {{- end }}
             {{- end }}
             {{- if include "cl.primaryURL" . }}
             - name: CL_WEB_URL

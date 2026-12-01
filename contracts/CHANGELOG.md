@@ -2,6 +2,379 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261201] — v7.1.0 LOT-5 (#302, #281) : image générique (#308 non retenue)
+
+- **[CHANGED]** `user-backends.md` §5 bis (étape 5) : le refus « outils manquants » invite à **rouvrir le projet** (nouvel
+  essai d'installation) et non plus à changer d'image. **Image générique** : aucune image avec les outils préinstallés
+  n'est recommandée (décision de l'utilisateur, #308 non retenue).
+- **[CHANGED]** §8 : bandeau « `gh` absent » : « l'installation de gh se refait à la prochaine ouverture ; rouvre le
+  projet pour réessayer » (au lieu de « ajoute gh à ton image »).
+
+## [20261201] — v7.1.0 LOT-5 (#302, #292, #281) : contrat aligné sur le bootstrap livré
+
+- **[CHANGED]** `user-backends.md` §5 bis : ordre du bootstrap écrit tel que livré :
+  - contrôles, puis `chown` une fois, puis `StorageWorkdirFix` (sans récursion, éléments de root seulement) ;
+  - abandon des privilèges, puis inscriptibilité (`/space`, dossier de travail, `.claude`) ;
+  - outils essentiels (`apt` en IPv4, délais de 10 s, `timeout 120`, marqueur `tools-missing`) ;
+  - « prêt » (attente du launcher : 300 s), puis `gh` en arrière-plan (`timeout 90`, son propre `apt-get update`,
+    `gh-install.log`).
+- **[CHANGED]** §8 : nouvel essai de `gh` après **15 min** (`CL_GH_RETRY`, 900 s) au lieu de 24 h ; marqueur d'échec
+  seulement ; journal ; bandeau « en cours / échouée ».
+- Vérifié sans écart : §5 bis I1, I2 et #302 (projet conservé sur échec d'environnement) ; §4 (alerte « limite
+  atteinte » gardée, aucune alerte de seuil).
+
+## [20261201] — v7.1.0 LOT-5 (#286) : alerte de seuil retirée
+
+- **[CHANGED]** `user-backends.md` §4 : plus d'alerte « seuil d'avertissement » (`allowed_warning`), redondante avec le
+  ton de la barre (retour du GATE LOT-5). L'alerte « limite atteinte » (`rejected`) et l'état « à renouveler »
+  (`401/403`) sont gardés.
+
+## [20261201] — v8.0.0 (brouillon) : V4 launcher natif, deux configurations
+
+- **[NEW, BREAKING v8]** `contracts/v8-regle-unique.md` (brouillon, à compléter en V0) : launcher natif en **mode A**
+  (racine = dossier d'identité, `IDENTITY` vide, identité déduite) ou en **mode B** (racine = stockage,
+  `IDENTITY=<auth>-<id>`, arborescence du SaaS).
+  - Même comportement dans les deux modes : isolation, `.claude` par identité, consommation, `/files`, jetons.
+  - Identité **déclarative** en mode poste (pas une frontière de sécurité).
+
+## [20261201] — v7.1.0 LOT-5 (#286, #290) : consommation lue par les en-têtes de limites (essai S0)
+
+- **[CHANGED]** `user-backends.md` §4 : consommation de l'utilisateur lue dans les en-têtes
+  `anthropic-ratelimit-unified-*` d'un `POST /v1/messages` minimal (modèle le moins coûteux, `max_tokens: 1`, `system`
+  exigé pour un jeton OAuth, corps de la réponse ignoré), au lieu de `/api/oauth/usage` qui refuse `setup-token`.
+  - Vérification du jeton par la même lecture ; forme `sk-ant-oat01-` exigée (clé API refusée) ; procédure affichée
+    (« regénérer révoque le précédent »).
+  - Cadence : au moins 300 s, une lecture en vol, seulement si le compte est actif ; recul `retry-after` / 401 / 5xx ;
+    cache par empreinte.
+  - Correspondance : 5 h et 7 j (utilisation, réinitialisation, statut → ton) ; alertes `allowed_warning` et
+    `rejected`.
+- **[CHANGED]** §7 bis : `USAGE_REFRESH_SEC` ≥ 300 s pour l'utilisateur (au lieu de 120 s), car chaque lecture coûte un
+  jeton. 60 s pour l'admin avec les identifiants du hub (repli `/api/oauth/usage` conservé).
+- Pas de `/login`, pas de relevé par backend ; Q1 de l'analyse jeton sans objet.
+
+## [20261201] — v7.1.0 LOT-5 (#259) : backend de l'utilisateur injoignable
+
+- **[CHANGED]** `user-backends.md` §10 réécrit :
+  - états `unreachable` (3 échecs réseau), `forbidden`, `degraded`, `refused`, `paused`, classés par code ou type
+    d'erreur ;
+  - `since` transmis à l'arbre (`rowUnreach`) et à `backendStates` ; colonne « État » de la page Backends ;
+  - terminaux : ligne dans le terminal, onglet déconnecté, rattachement automatique à la même session tmux au rythme
+    du sondeur, sans démarrage ;
+  - écritures refusées hors ligne ;
+  - alerte par backend après 5 min, **non masquable** et retirée seule ; même alerte immédiate pour `forbidden` et
+    `degraded` ;
+  - audit `backend.unreachable` / `backend.ok` (avec la durée).
+- **[NEW]** Mise en pause d'un backend (`paused: true`, liste blanche §3) : contournement pour un backend éteint
+  volontairement (plus de sondage, d'alerte ni de tentative) ; audit `backend.paused` / `backend.resumed`.
+- **[CHANGED]** §11 : forme de `backendStates` pour l'utilisateur.
+
+## [20261130] — v7.1.0 LOT-4 (#286, #284) : incident argv — canal unique des variables de session
+
+- **[CHANGED]** `user-backends.md` §8 « Canal unique des variables de session » :
+  - **règle** : aucune valeur secrète, ou qui pourrait l'être, dans l'`argv` d'un processus (`new-session -e`, valeur de
+    `set-environment`, `send-keys`, `-e` d'un exec) ;
+  - **canal** : session créée sans variable, puis `source-file` d'un fichier de commandes `0600` sur tmpfs (`stat -f`,
+    `mktemp O_EXCL`, `trap` sur toutes les sorties, balayage des `.cl-env.*` de plus de 2 min), puis `respawn-pane -k` ;
+    retrait par `set-environment -r` ;
+  - **échappement** de `\`, `"` et `$` ; retour à la ligne et NUL refusés ;
+  - **valeurs tapées** : non secrètes, validées ; `CLAUDE_OPTIONS` et `env:` refusent les motifs de secrets ;
+  - le **jeton d'appariement** du navigateur est traité comme un secret ;
+  - **migration** : détection des `-e NOM=` hors liste blanche dans l'`argv` du serveur tmux (note avec les noms
+    seulement) ; opération obligatoire : fermer et rouvrir, ou `kill-server`, puis rotation des secrets.
+- Remplace l'injection « stdin → `tmux -e` » et le repli « tmux < 3.2 » de LOT-3.3.
+
+## [20261130] — v7.1.0 LOT-4 (#284, #286) : /files avec identité, hint pour les sessions de l'utilisateur, jeton claude de l'utilisateur
+
+- **[BREAKING]** `web-server.md` : `/files/<identité>/<catégorie>/<projet>/<chemin>`.
+  - L'identité est le login canonique de l'utilisateur, ou `_admin` pour l'espace de l'admin.
+  - Un accès hors de son espace donne `403` (partage : v7.3).
+  - Les anciennes formes sont redirigées en `301` vers l'espace de la session quand elles sont sans ambiguïté, `404`
+    sinon. Retrait en v7.2.0.
+- **[NEW]** `user-backends.md` §8 : `CL_BROWSER_HINT` / `CL_BROWSER_PATH_MAP` dans les sessions de l'utilisateur (parité
+  admin), recalculés à chaque session.
+  Hook SessionStart posé à chaque ouverture dans `/space/.claude/settings.json` (idempotent, autres hooks conservés,
+  JSON illisible laissé tel quel avec bandeau, exec sous l'uid du traitement, 64 Kio, sans secret). Le template ne
+  fournit aucun hook.
+- **[CHANGED]** §4 : consommation **par utilisateur**, lue par le launcher avec le jeton `setup-token` du coffre (code de
+  l'admin) ; relevé par backend du LOT-3.3 retiré.
+- **[NEW]** §8 : `CLAUDE_CODE_OAUTH_TOKEN` (jeton global de l'utilisateur) fourni à **toutes** ses sessions de projet
+  (stdin), jamais au backend ; bandeau si le jeton est absent, refusé ou vieux de 11 mois. Pas de réglage par projet
+  (PJ1 annulée : jeton par projet reporté à une issue dédiée).
+- **[NEW]** §11 : `claudeTokenStatus`, `claudeTokenSet`, `claudeTokenDelete`. `auth.md` §4 :
+  hors R1 pour l'utilisateur ; segment d'identité de `/files`.
+- **[CHANGED]** Parité admin (retour du GATE LOT-4, remplace Q6) : même boîte « Claude » et même jeton pour l'admin.
+  - Coffre **par compte** (`admins/<compte>/vault/_claude/`, PA1).
+  - Source : jeton collé, sinon identifiants du hub.
+  - Consommation par compte connecté ; injection par stdin dans ses sessions, jamais dans `settings.json`.
+  - `USAGE_REFRESH_SEC` : borne basse de **120 s pour l'utilisateur** (son défaut, au lieu de 300 s) et de **60 s pour
+    l'admin** (audit m2 : le pod lit pour tous les utilisateurs ; un plafond global des lectures est la piste pour
+    descendre à 60 s).
+  - Ouvreur d'une session admin enregistré seulement à la création réelle, effacé à la fermeture, jamais pour un
+    non-admin (`users.enabled=false`) ; propagation limitée aux sessions créées par le compte ; échec d'injection →
+    avertissement nommé.
+  - `auth.md` §4 : `claudeToken*` hors R1 pour tout compte.
+  - **Livré en v7.1.0** (instantané de l'admin commun à ses clients) : la consommation affichée chez l'admin reste celle
+    des identifiants du hub. Le jeton collé est injecté dans les sessions en conteneur. La lecture par jeton, les
+    bandeaux de l'admin et l'injection sur l'hôte sont reportés en v7.2.0 (#290).
+  - `claudeTokenStatus` porte `source`, plus `tokenSet`, `usageSource` et `usageNote` pour l'admin.
+
+## [20261130] — v7.1.0 LOT-3.3 (#285) : plafonds des pools d'utilisateur, concurrence bornée, env: cloné
+
+- **[CHANGED]** `user-backends.md` §3 : « pas de plafond propre aux pools » (Q2) est remplacé par 10 machines par pool et
+  5 pools par utilisateur.
+  - Ces plafonds sont paramétrables globalement (Helm `users.maxPoolHosts` / `users.maxPools`, env
+    `CL_USERS_MAX_POOL_HOSTS` / `CL_USERS_MAX_POOLS`), et plus tard par utilisateur (#246, v7.2.0).
+  - Concurrence : `AcquireExec` (40), sémaphore de pool, un appel par machine, E3.
+  - `backendTest` consomme un jeton par machine (`429` nommé si le reste est insuffisant).
+- **[NEW]** `helm-values.md` : `users.maxPools` (5, bornes 1–50) et `users.maxPoolHosts` (10, bornes 1–100), en variables réservées. Sémaphores de pool : 6 par utilisateur et 48 au total ; `backendTest` teste 3 machines à la fois ; DNS : 8 noms au plus en parallèle. Ce sont des constantes du code, non réglables, qui protègent le pod commun. Les plafonds sont vérifiés à trois niveaux : enregistrement, liste blanche, usage.
+- **[CHANGED]** §6 bis `env:` (revue cycle 3) :
+  - noms réservés et liste sensible refusés pour l'admin **et** l'utilisateur (seul l'`EXTRA_ENVS` de l'utilisateur est
+    exempté) ;
+  - valeurs ressemblant à un secret refusées sans écho ;
+  - ouverture refusée nommément sans session ;
+  - résumé d'approbation avec `env:` (nom, origine, refus) et compteur de risque.
+- **[CHANGED]** §5 : seconde confirmation avant de supprimer un conteneur en doublon ; quota de création compté sur toutes
+  les machines, non mutualisé. §8 : marqueur d'échec d'installation de `gh` (24 h).
+- **[CHANGED]** §6 bis `env:` :
+  - la liste sensible `confDangerousEnv` s'applique à l'utilisateur pour un `env.yaml` cloné ;
+  - les variables apparaissent dans le résumé d'approbation (nom, valeur, origine) ;
+  - une valeur qui ressemble à un secret est refusée.
+- Aucun changement BREAKING.
+
+## [20261130] — v7.1.0 LOT-3.3 (#281, #285) cycle 3 : espaces Mes paramètres / Administration, Pools de l'utilisateur, variables par projet
+
+- **[NEW]** `user-backends.md` §3 « Pools de machines de l'utilisateur » :
+  - `pools:` et `pool` admis pour docker/podman (règles de forme de l'admin) ;
+  - chaque adresse obtenue est bornée (S1–S9) à l'enregistrement et avant chaque appel ;
+  - pas de plafond propre (Q2) : le risque du sondage est documenté et borné par `AcquireExec`, un appel en vol par
+    machine et E3 ;
+  - `backendTest` par machine.
+- **[NEW]** §5 « Projet d'un utilisateur sur un pool » : règles v6 reprises telles quelles (Q4).
+  - Aucun registre ni label `cl.host` : la machine est celle où le conteneur est trouvé.
+  - À l'ouverture, sous verrou : la machine du conteneur est gardée, sinon la moins chargée hors drain (charge commune du
+    pool).
+  - Question en cas de machine injoignable, résolution des doublons.
+  - Volume local à chaque machine : le risque est signalé.
+- **[NEW]** §6 bis : `env:` dans l'`env.yaml` du projet (admin et utilisateur). Le projet l'emporte sur `EXTRA_ENVS` ;
+  même validation et même injection ; versionné, donc pas de secret (Q3).
+- **[CHANGED]** §7 bis : onglets « Mes paramètres » (deux rôles, fichiers de l'espace de la personne) et
+  « Administration » (admin seul : Plateforme, Ce poste, Maquettes, Web), maquette M1 A.
+  - Chez l'admin, Launcher est scindé en clés communes et Plateforme (clés réservées), sans changement de valeur (Q1).
+- **[CHANGED]** §11 : `configSave` (`backends.yaml`, `pools:` de l'utilisateur) hors R1, `backendTest` par machine.
+  `auth.md` §4 : l'espace Administration est R1 et n'est pas rendu pour un `user`.
+- Aucun changement BREAKING.
+
+## [20261130] — v7.1.0 LOT-3.3 (#281) cycle 2 : configuration de l'utilisateur = configuration de l'admin filtrée, cohérence des niveaux
+
+- **[NEW]** `user-backends.md` §7 bis : pages Launcher et Conteneurs de l'admin rouvertes à l'utilisateur, filtrées par clé
+  côté serveur.
+  - Clés admises : Mise en page, Claude Code (`EXTRA_ENVS` par stdin, noms réservés refusés), Reprise (lecture par exec),
+    Teams et panes, `CTR_STOP_ON_EXIT` (P17 précisé), `USAGE_REFRESH_SEC` (≥ 300 s).
+  - Rubriques Projets et Couleurs absentes.
+  - Stockage : `users/<uid>/config.json` › `conf` et `users/<uid>/env.yaml` ; fusion commun → template → projet.
+- **[NEW]** `user-backends.md` §7 bis « Cohérence » : niveaux plateforme < utilisateur < projet, champ par champ ; bornes
+  non surchargeables ; réglages hérités en direct ou copiés à la création (PC1) ; affichage hérité / surchargé avec les
+  composants existants ; validation croisée (image retirée de la liste, défaut de backend, ressources, uid,
+  `EXTRA_ENVS`) ; un seul endroit par réglage et par niveau.
+- **[CHANGED]** §2 et §12.10 : `env.yaml` dans `users/<uid>/`. §11 : `configModel/Open/Validate/Save` (`config.conf`,
+  `env.yaml`) dans l'espace de l'utilisateur. `auth.md` §4 : ces écritures sont hors R1 pour l'utilisateur, sur ses propres
+  fichiers.
+- **[CHANGED]** `claude_options` de `config.json` est migré dans `conf.CLAUDE_OPTIONS` (lu, puis retiré à la première
+  écriture). Aucun changement BREAKING.
+
+## [20261129] — v7.1.0 LOT-3.3 (#281) : jeton GitHub PAT/OAuth, connexion claude.ai et consommation par backend
+
+- **[NEW]** `user-backends.md` §11 : méthodes `githubTokenStatus`, `githubPatSet`, `githubPatDelete` ; consommation et connexion
+  du backend du projet sélectionné, servies dans les champs existants de l'admin (présentation inchangée, aucune maquette).
+- **[CHANGED]** `user-backends.md` §8 réécrit :
+  - PAT vérifié par `GET /user`, accepté avec un avertissement s'il appartient à un autre compte (P2) ;
+  - jeton OAuth en mémoire seulement, expiration 8 h ;
+  - mode `oauth` sans jeton → ouverture sans jeton + bandeau, sans repli (P1) ;
+  - injection par stdin → `tmux new-session -e` / `set-environment` (P4) ;
+  - git par `gh auth setup-git` (P3) : helper qui lit l'environnement, idempotent, retiré quand le jeton est supprimé, bandeau
+    nommé si `gh` est absent ;
+  - milestones des projets d'utilisateur en REST.
+- **[CHANGED]** `user-backends.md` §2 : PAT rangé dans `vault/_github/token`. §4 : connexion claude.ai (présence de
+  `.credentials.json`) et consommation relevées par backend, sur le composant de l'admin sans changement. §12.7 : périmètre du test canari étendu.
+- **[NEW]** `auth.md` §2 : `X-Forwarded-Access-Token`, lu seulement si mode proxy + boucle locale +
+  `CL_AUTH_PASS_ACCESS_TOKEN=1` + rôle user + une seule valeur valide ; ignoré sinon (audit `auth.token.ignored`).
+- **[NEW]** `helm-values.md` : `auth.passAccessToken` (défaut `false`) → `--pass-access-token` sur les deux instances
+  d'oauth2-proxy + `CL_AUTH_PASS_ACCESS_TOKEN`.
+- Aucun changement BREAKING : par défaut, le comportement reste celui de v7.0.0 (`pat`, `passAccessToken: false`).
+
+## [20261128] — v7.1.0 LOT-3.2 (#275) : correctif QUALIF — `setpriv` sans `--bounding-set`
+- **[CHANGED]** docker/podman : une option `--cap-add=<CAP>` PAR capacité (une liste est refusée par le moteur) ; marqueur de propriété du stockage déplacé
+  en `/space/.claude/.cl-owner` (volume `.claude`, persistant : le `chown -R` n'est plus rejoué à chaque création de pod).
+- **[CHANGED]** `user-backends.md` §3 : le port du `server:` d'un kubeconfig est facultatif (443 par défaut, comme kubectl) ; messages de refus du `server:`
+  propres au kubeconfig (forme `https://hôte[:port]`, réseau privé / réservé), jamais la forme `tcp://` d'un hôte docker.
+
+- **[CHANGED]** `user-backends.md` §5 bis : `--bounding-set=-all` retiré du passage à l'uid du traitement (exige `CAP_SETPCAP`, hors des
+  cinq capacités → CrashLoopBackOff en QUALIF 7.1.0.7). Inchangé : `drop ALL` + cinq capacités, `--no-new-privs`,
+  `--inh-caps=-all`, `--clear-groups`. Un échec de `setpriv` est dit « échec de l'abandon des privilèges », plus « stockage non inscriptible ».
+
+## [20261127] — v7.1.0 LOT-3.2 (#275) : chown du stockage par le bootstrap (P30)
+
+- **[CHANGED]** `user-backends.md` §5 bis : le bootstrap root fait **une fois** `chown -R <uid>:<gid>` de `/space` / du
+  `subPath` (marqueur `.claude-launcher/owner`, liens non suivis), sans étape root ajoutée ; contrôle d'inscriptibilité
+  ensuite, refus nommé avec la commande `chown -R 2000:2000` si le chown échoue.
+
+## [20261127] — v7.1.0 LOT-3.2 (#275) : D3 révisée (P28, P29) — bootstrap root, traitement sans root
+
+- **[CHANGED]** `user-backends.md` §5 bis : bootstrap en root (paquets système, sans `sudo`), puis passage définitif à
+  l'uid du traitement (`setpriv … --no-new-privs --bounding-set=-all`) ; sessions, terminaux et exec toujours sous
+  `2000:2000` (`setpriv` / `docker exec --user`) ; claude installé dans `$HOME` par l'utilisateur. k8s :
+  `runAsUser: 0`, `runAsNonRoot` non posé, `allowPrivilegeEscalation: false`, `drop ALL` + `CHOWN, DAC_OVERRIDE, FOWNER,
+  SETUID, SETGID`, PSA **baseline** (restricted refusé nommément) ; docker : mêmes capacités, `no-new-privileges`.
+- **[CHANGED]** P29 : pas de chown par le launcher ; stockage non inscriptible par 2000 → refus nommé avec la commande
+  `chown -R 2000:2000` (P30 ouverte : chown par le bootstrap déjà root).
+
+## [20261127] — v7.1.0 LOT-3.2 (#275) : décisions D1–D4 de la revue de sécurité
+
+- **[CHANGED]** D1 : `users.allowPrivateNetworks` reste un booléen seul ; texte de risque dans `values.yaml`, `NOTES.txt`,
+  documentation ; NetworkPolicy de sortie recommandée.
+- **[CHANGED]** D2 : noms d'objets `cl-<h8>-<cat>-<proj>` (condensé d'uid), vérification `cl.user` avant tout usage, alerte
+  « backend partagé » dans les `warnings` et la documentation ; pas de `cl.sig`.
+- **[NEW]** D3 : pods et conteneurs de projet **sans root** par défaut (`2000:2000`, surchargeable mais jamais 0) ;
+  `securityContext` durci (non root, sans élévation, seccomp, capacités retirées) ; docker `--user`, `--cap-drop=ALL`,
+  `no-new-privileges` ; Helm `users.runAs.uid/gid`, backend `run_as`.
+- **[CHANGED]** D4 : image d'`env.yaml` = image par défaut (LOT-3.2), puis liste `images:` (LOT-3.3) ; `mounts`/`local`
+  d'`env.yaml` refusés ; MAC d'approbation non ambigu.
+- **[CHANGED]** §5 bis : constructeur dédié, liste « Jamais » complète (k8s, docker, podman `gpus` refusé), gabarit
+  docker ; recréation identifiée par `cl.recreate-of` / `cl.state=old`, verrou par projet, jamais `rm -v`.
+- **[NEW]** D5 : 40 exec et 4 flux `/files` par utilisateur ; D6 : pas de plafond CPU/mémoire (risque accepté).
+
+## [20261127] — v7.1.0 LOT-3.2 (#275) : options du pod, champs simples + zone JSON (M4 retenue)
+
+- **[CHANGED]** `user-backends.md` §5 bis : k8s = champs simples (CPU, mémoire, stockage éphémère) + zone JSON
+  « Spécification du pod » (ressources étendues, `nodeSelector`, `tolerations`, `affinity`) validée contre la liste
+  blanche, refus par chemin JSON (`path: "$.tolerations[1].effect"`, liste `problems`) ; docker/podman = cinq champs
+  simples, sans zone JSON.
+
+## [20261127] — v7.1.0 LOT-3.2 (#275) : recréation du conteneur après confirmation (P27)
+
+- **[CHANGED]** `user-backends.md` §5 bis : `shm_size` / `gpus` modifiés après la création → conteneur **recréé après
+  confirmation** (liste de ce qui est perdu ou gardé ; projet ouvert fermé d'abord), avec retour arrière (ancien conteneur
+  renommé puis restauré si la recréation échoue) ; volume jamais touché ; audit `project.recreate`. `cpus`, `memory`,
+  `pids_limit` restent modifiables à chaud.
+
+## [20261127] — v7.1.0 LOT-3.2 (#275) : réseaux privés par paramètre, limite de projets, options par projet
+
+- **[NEW]** Helm `users.allowPrivateNetworks` (défaut `false`, `CL_USERS_ALLOW_PRIVATE`) : plages privées et noms internes
+  admis pour les backends des utilisateurs (QUALIF) ; loopback, link-local, métadonnées, multicast toujours refusés ;
+  journalisé au démarrage.
+- **[NEW]** Helm `users.maxProjects` (défaut 30).
+- **[CHANGED]** `user-backends.md` §3, §5 bis : pas de plafond CPU ni mémoire (l'utilisateur est responsable) ; options du pod
+  (k8s) et du conteneur (docker/podman) **par projet**, sur l'objet du projet, en liste blanche fermée avec des défauts ;
+  `pod:` / `container:` du backend = défauts.
+
+## [20261127] — v7.1.0 LOT-3.1 cycle 2 (#257) : reprise du coffre orphelin, plafonds
+
+- **[CHANGED]** `user-backends.md` §3, §7 : à `userBackendAdd`, un coffre **non déclaré** (orphelin) est repris (supprimé
+  puis recréé) ; un nom déclaré avec coffre existant reste `conflict`. `userBackendRemove` supprime déclaration et coffre
+  sous le même verrou, purge un coffre orphelin, signale un échec de suppression du coffre (« réessaie ») ; lien
+  symbolique jamais suivi.
+- **[CHANGED]** `user-backends.md` §3, §11 : plafond commun de 60/min pour `backendSecretSet`/`Delete`, `userBackendAdd`,
+  `userBackendRemove` ; `configOpen`/`Model`/`Validate`/`Save`/`Apply` d'un utilisateur plafonnés à 60/min (`429`,
+  `code: "rate"`).
+
+## [20261127] — v7.1.0 LOT-3.1 (#257, GATE refusé) : création atomique d'un backend utilisateur
+
+- **[CHANGED]** `user-backends.md` §3, §7, §11 : `userBackendAdd` crée un backend **avec ses secrets dans le même envoi**
+  (`backend` + `secrets: {kubeconfig | tls: {ca, cert, key}}` + `mtime`). Validation complète avant toute écriture, puis
+  écriture tout ou rien (coffre, puis `backends.yaml`, coffre retiré si l'écriture échoue). Refus nommé :
+  `{ok:false, field, code, msg}` (codes `required`, `invalid`, `forbidden_address`, `forbidden_field`, `too_large`,
+  `conflict`, `limit`, `rate`), `429` pour le débit. Brouillon conservé après un refus, jamais de bouton grisé sans
+  raison. Modification d'un backend existant : `configApply` + `backendSecretSet` séparés (inchangé) ; ajout par
+  `configApply` d'un k8s sans kubeconfig → refusé avec le même message.
+
+## [20261127] — v7.1.0 LOT-3.1 (#257) : TLS docker par chemins du coffre
+
+- **[CHANGED]** `user-backends.md` §3 et §7 : certificats TLS et kubeconfig passés par **les chemins du coffre**
+  (`--tls*`, `--kubeconfig`), sans copie temporaire ; droits et liens vérifiés à l'usage (remplace « fichier temporaire
+  privé »).
+- **[CHANGED]** `helm-values.md` : `users.enabled: false` (`CL_USERS_ENABLED=false`) = instance de l'admin pour tout
+  compte authentifié, aucun dossier `users/` lu ni créé.
+
+## [20261127] — v7.1.0 LOT-3.1 (#257) : `CL_USERS_ENABLED`, plafond des dépôts, DNS fermé
+
+- **[NEW]** `helm-values.md` : `users.enabled` transmis par `CL_USERS_ENABLED` (`false` → espace commun v7.0.0).
+- **[CHANGED]** `user-backends.md` : `backendSecretSet` plafonné à 10 × `users.backendTestsPerMinute` par minute (60,
+  `429`) ; résolution DNS en erreur = refus uniforme, jamais mis en cache ; fichier du coffre en lien symbolique ou
+  droits > `0600` refusé ; avertissement pour un certificat expiré ou à moins de 30 jours ; `DOCKER_CONFIG` = dossier
+  vide privé.
+
+## [20261127] — v7.1.0 LOT-3.1 (#257) : `backendSecret*` dans l'espace de l'utilisateur
+
+- **[CHANGED]** `auth.md` §4 : `backendSecretSet` / `backendSecretDelete` **hors R1** pour un `user` sur les backends de son
+  `backends.yaml`, limités à `users/<uid>/vault/<backend>/` ; coffre commun (admin), `backendKnownHostsSet` et
+  `secretReveal` restent R1 / refusés. `user-backends.md` §7 aligné.
+
+## [20261127] — v7.1.0 LOT-3.1 (#257) : bornage des hôtes, kubeconfig obligatoire, limites
+
+- **[CHANGED]** `user-backends.md` §3 : backend d'un utilisateur = **Internet public seulement** (loopback, link-local,
+  métadonnées, plages privées et réservées, noms internes refusés ; contrôle à l'enregistrement et avant chaque appel,
+  cache DNS 30 s) ; admin sans contrainte. Backend k8s d'un utilisateur : `kubeconfig: true` obligatoire (jamais le
+  ServiceAccount du launcher). Environnement des appels nettoyé, erreurs filtrées, `proxy-url` refusé, kubeconfig ≤ 64 Kio.
+  `pod.affinity` admis. Audit `backend.call`.
+- **[NEW]** Helm : `users.maxBackends` (défaut 10), `users.backendTestsPerMinute` (défaut 6).
+
+## [20261127] — v7.1.0 LOT-2 (#255) : `backends.yaml` d'un utilisateur en liste blanche, conflit de version
+
+- **[CHANGED]** `user-backends.md` §3 : validation en **liste blanche**, échec fermé : rubrique `backends:` seule ; `type` ∈
+  {k8s, docker, podman} ; docker/podman : `host` obligatoire en `tcp://` (`https://` non admis), ni pool, hosts, engine,
+  engine_host, shared, volumes, context ; k8s : `namespace` libre, pas de `host` ; ssh et host refusés. Remplace le
+  refus par liste noire (contournable par un pool ou un `host` absent, revue LOT-2 cycle 2).
+- **[CHANGED]** `user-backends.md` §3 : `mtime` absent avec un fichier existant = conflit (« rouvre l'éditeur »).
+
+## [20261127] — v7.1.0 LOT-2 (#255) : `auth.admins` vide permis avec `admin@local`
+
+- **[CHANGED]** `helm-values.md` : `auth.admins` peut être vide quand `auth.localAdmin.enabled` (admin de fait, hôte
+  interne seul) ; refus conservé si GitHub activé + admins vide + compte local inactif ; `NOTES.txt` le signale.
+- **[CHANGED]** `auth.md` §2 : sans administrateur GitHub, les actions R1 ne se font que depuis l'hôte interne par
+  `admin@local` ; un login GitHub reste `user`. Enrôlement (demande, validation, profil) : v7.2.0 (#278, #261, #247).
+- **[CHANGED]** `helm-values.md` : sans `auth.admins` ni `auth.users`, `--github-user=-` (login impossible) au lieu d'une
+  valeur vide (= tout compte GitHub pour oauth2-proxy) ; l'ouverture à tout compte GitHub viendra en v7.2.0, avec le
+  registre des comptes actif (#278).
+
+## [20261126] — v7.1.0 LOT-2 (#255) : formes livrées, `userList` en R1
+
+- **[CHANGED]** `auth.md` §4 : `userList` classée **R1** (admin). Instance d'un utilisateur : méthodes R1 → refus R1,
+  méthodes non servies → « indisponible dans votre espace » ; champs R1 de son propre `backends.yaml` sans `namespace`
+  (libre, #257), liste complète inchangée pour le `backends.yaml` de l'admin.
+- **[CHANGED]** `user-backends.md` §9 : formes livrées de `init` / `clientInfo` (`space = {admin, login, backends[{name,
+  type}], empty, error?}`), méthodes servies par l'instance d'un utilisateur, SSE par identité, `/files` → `404` pour
+  un utilisateur en LOT-2 ; §11 : `userList → {users: [{login, backends, state}]}` ; §2 : cache login → id (24 h),
+  repli sur le dernier id connu, `503` sans id connu.
+
+## [20261126] — v7.1.0 (plan rév. 3, modèle sans agent, réponses GATE 2) : espace par utilisateur, backends de l'utilisateur
+
+- **[NEW]** `contracts/user-backends.md` :
+  - espace par utilisateur dans l'état du launcher (`users/<uid>/` : backends, coffre en clair, réglages globaux,
+    trace minimale des projets vus) ; **aucune donnée projet côté launcher** ;
+  - projets **découverts** sur les backends (labels `cl.user`) ; état d'un projet arrêté gardé sur le backend
+    (annotation k8s `cl.meta`) ; F5 démarre si besoin ; pas d'arrêt automatique ; projet disparu visible en erreur avec
+    « Purger » (trace seulement) ; docker/podman arrêté : état lu sans démarrer (fichier dans le volume, API archive) ;
+  - approbation `env.yaml` par projet **dans le volume du projet**, scellée par HMAC (clé par utilisateur côté launcher) ;
+  - identifiants **collés** dans l'éditeur de backends actuel (kubeconfig ; TLS docker/podman : CA du serveur, certificat
+    et clé client), validation PEM, masqués après l'envoi ; jamais de fichier ni de chemin local ; compte k8s trop
+    puissant = avertissement ;
+  - backends `k8s` (kubeconfig, namespace, droits vérifiés) et `docker`/`podman` (`tcp://`, TLS activable, vérification
+    désactivable, avertissement « root sur l'hôte ») ;
+  - stockage = PVC / volume **nommé par l'utilisateur** (aucun stockage créé par le launcher) ;
+  - jeton GitHub PAT ou OAuth ; routage par identité ; backend injoignable.
+- **[CHANGED]** mode serveur : **ssh refusé pour tous** (écarté au chargement avec diagnostic, refusé à l'enregistrement) ;
+  mode poste inchangé. Aucun backend ssh en QUALIF ni en PROD au 2026-11-26.
+- **[NEW]** méthodes web `userBackendAdd`, `userBackendRemove`, `githubTokenMode`, `projectPurge`, `userList` ; méthodes existantes
+  limitées à l'espace de l'identité.
+- **[NEW]** Helm : `users.enabled`, `auth.passAccessToken`.
+- **[CHANGED]** identité : clé = identifiant numérique GitHub (login résolu par l'API GitHub, login repris → refus).
+- **[CHANGED]** client web : SSE, terminaux et `/files` limités à l'espace de l'identité ; `/files` d'un projet arrêté → `404`.
+- **[CHANGED]** `/files` : `_work/test-plan/` servi comme `_work/mockup/` (#271).
+- **[CHANGED]** diagnostic k8s : un pod projet en marche à l'ancien modèle (sans `cl.mounts`) est un **avertissement**,
+  plus un problème bloquant du backend (#269) ; Fermer et Forcer fermer arrêtent ces pods.
+- Aucun BREAKING de contrat : le pod launcher garde la racine, `users.enabled: false` rend le comportement v7.0.0.
+  Comportement : un backend ssh de la config partagée n'est plus utilisé par le launcher de cluster (aucun en service).
+
 ## [20261125] — v7.0.0 (correctif cycle 1 LOT-2, audit sécurité final et revue)
 
 - **[CHANGED]** audit `auth.md` §5 : toute action **R1** autorisée est précédée d'une ligne d'**intention** (`"phase":"intent"`,

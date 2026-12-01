@@ -21,7 +21,7 @@ func TestBrowserEnvEnClusterParProjet(t *testing.T) {
 	t.Setenv("CL_IN_CLUSTER", "1")
 	t.Setenv("CL_WEB_URL", "https://launcher-qualif.local/")
 	proj := "/share/ROOT/PROJETS/QUALIF/factice-1"
-	name := CtrName(proj)
+	name := "_admin/QUALIF/factice-1" // #284 : /files/_admin/<catégorie>/<projet>
 	env := map[string]string{}
 	for _, v := range BrowserEnvVarsFor(proj) {
 		env[v.K] = v.V
@@ -74,7 +74,7 @@ func TestServerFilesBase(t *testing.T) {
 	}
 }
 
-// NewFilesHandler : forme unique /files/<projet>/<relatif>, aucun chemin interne dans une URL ni une liste.
+// NewFilesHandler : forme unique /files/_admin/<cat>/<projet>/<relatif> (#284), aucun chemin interne dans une URL ni une liste.
 func TestFilesHandlerFormeProjet(t *testing.T) {
 	root := t.TempDir()
 	proj := filepath.Join(root, "PROJETS", "QUALIF", "factice-1")
@@ -83,13 +83,11 @@ func TestFilesHandlerFormeProjet(t *testing.T) {
 		_ = os.MkdirAll(filepath.Dir(p), 0o755)
 		_ = os.WriteFile(p, []byte(c), 0o644)
 	}
-	name := CtrName(proj)
+	legacy := CtrName(proj)
+	name := "_admin/QUALIF/factice-1"
 	t.Setenv("CL_CACHE_DIR", filepath.Join(t.TempDir(), "cache"))
-	h := NewFilesHandler(func(n string) (string, bool) {
-		if n == name {
-			return proj, true
-		}
-		return "", false
+	h := NewFilesHandler(func() []FilesEntry {
+		return []FilesEntry{{Cat: "QUALIF", Proj: "factice-1", Root: proj, Legacy: legacy}}
 	})
 	do := func(p string) (int, string, http.Header) {
 		w := httptest.NewRecorder()
@@ -101,12 +99,21 @@ func TestFilesHandlerFormeProjet(t *testing.T) {
 		t.Errorf("fichier : %d %q", c, b)
 	}
 	// 404 : racine, projet inconnu, ancienne forme (chemin interne), noms réservés, appariement hors « pair »
-	for _, p := range []string{"/files", "/files/", "/files//", "/files/inconnu/doc/m.html", "/files" + proj + "/doc/m.html", "/files/__x/doc",
+	for _, p := range []string{"/files", "/files/", "/files//", "/files/__x/doc",
 		"/files/__claude-launcher__", "/files/__claude-launcher__/autre", "/files/" + name + "/../" + name + "/doc/.env", "/files/" + name + "/doc/.env",
 		"/files/" + name + "/_work/reports/r.md"} {
 		if c, b, _ := do(p); c != 404 {
 			t.Errorf("%s : %d %.40q (404 attendu)", p, c, b)
 		}
+	}
+	// un autre espace (403) ; l'ancienne forme <catégorie>-<projet> est redirigée vers l'espace de la session (301)
+	for _, p := range []string{"/files/inconnu/doc/m.html", "/files" + proj + "/doc/m.html", "/files/autre-login/QUALIF/factice-1/doc/m.html"} {
+		if c, _, _ := do(p); c != 403 {
+			t.Errorf("%s : %d (403 attendu)", p, c)
+		}
+	}
+	if c, _, hd := do("/files/" + legacy + "/doc/m.html"); c != 301 || hd.Get("Location") != "/files/"+name+"/doc/m.html" {
+		t.Errorf("ancienne forme : %d %q", c, hd.Get("Location"))
 	}
 	// redirection et liste : jamais le chemin interne
 	c, _, hd := do("/files/" + name + "/doc")
@@ -153,7 +160,7 @@ func TestFilesRacineSansSlashInitial(t *testing.T) {
 		}
 		return p
 	}
-	fs := projectFileServer("p", root, local)
+	fs := projectFileServer("/files/_admin/c/p", root, local)
 	get := func(rel string) (int, string) {
 		// comme NewFilesHandler : le chemin interne est posé tel quel dans l'URL de la requête (pas de « / » initial)
 		w := httptest.NewRecorder()

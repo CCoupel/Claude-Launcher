@@ -1,0 +1,1262 @@
+# Contrat — espace par utilisateur et backends de l'utilisateur, sans agent (v7.1.0)
+
+> Issues : #255 (réécrite : espace par utilisateur), #257 (réécrite : backends k8s et docker/podman de l'utilisateur),
+> #259 (réécrite : backend injoignable), #275 (configuration par utilisateur), parapluie #249. #256 et #258 : fermées
+> sans objet. Décisions utilisateur au GATE 2 (2026-11-26) :
+> - **modèle sans agent** : rien n'est installé chez l'utilisateur. Le launcher découvre les projets qui existent sur les
+>   backends, les démarre si besoin, et y accède comme aujourd'hui (exec, terminaux).
+> - Le launcher **fournit une interface, ni stockage ni calcul** (P15).
+> - Backends en mode serveur : **k8s, docker, podman** ; **ssh refusé pour tous** (P13).
+>
+> - **Les données projet restent chez l'utilisateur** (P18, principe) : le launcher ne garde par utilisateur que ses
+>   backends, ses identifiants, ses réglages et une **trace** minimale des projets vus (§2) ; projets découverts sur le
+>   backend, métadonnées lues dans le projet ou sur l'objet du backend.
+> - Pas d'arrêt automatique (P17) ; relance seulement sur Ouvrir ou F5 (P20) ; compte k8s trop puissant = avertissement
+>   (P19) ; approbation `env.yaml` dans le volume, scellée par le launcher (P21) ; chown du stockage par le bootstrap
+>   root (P30). Aucun point ouvert. **Mode poste inchangé** (hub tmux Linux, exe Windows, fenêtre native : ssh compris).
+
+## 1. Vocabulaire et règles
+
+| Terme | Sens |
+|---|---|
+| **Mode serveur** | Le launcher de cluster (`desktop --web`, `CL_IN_CLUSTER=1`, `CL_WEB_ACCESS=proxy`). Les règles de ce contrat ne s'appliquent qu'à lui. |
+| **Espace d'un utilisateur** | Ce que le launcher garde pour lui **dans son propre état** : ses backends, son coffre, ses réglages, la trace des projets vus (§2). **Aucune donnée projet** (ni fichier, ni métadonnée git) ; la liste des projets vient de ses backends (§5). |
+| **Backend de l'utilisateur** | Un k8s (kubeconfig) ou un docker/podman (`tcp://`, TLS activable) **déclaré par l'utilisateur**, joint par le launcher en connexion **entrante** vers l'API du backend, avec les accès fournis par l'utilisateur. |
+| **Stockage d'un backend** | Le PVC (k8s) ou le volume (docker/podman) **nommé par l'utilisateur** dans la déclaration du backend (§4). Le launcher ne crée ni ne nomme aucun stockage. |
+| **Conteneur du projet** | Le pod/conteneur qui monte le dossier du projet ; **seul** processus qui lit ou exécute le contenu de l'utilisateur. |
+| **Espace de l'admin** | La racine actuelle (MooseFS) et ses backends existants, inchangés : le pod launcher monte toujours la racine (H1). |
+
+- **Règle n°1 (F2) maintenue pour les tiers** : le processus du launcher ne lit **jamais** le stockage d'un utilisateur
+  autre que l'admin et n'y exécute rien (`git status`, `.git/config`, hooks). Tout passe par le conteneur du projet, **sur
+  le backend de l'utilisateur**.
+- **Règle n°2 (P15)** : la plateforme ne fournit ni stockage ni calcul. Un utilisateur qui veut utiliser le k8s de la
+  plateforme le déclare comme n'importe quel backend, avec ses propres accès (namespace, ServiceAccount, PVC).
+- **Règle n°3** : aucun contenu d'utilisateur tiers n'est écrit sur la racine de l'admin (seul l'état du launcher, §2).
+
+## 2. État par utilisateur (pas de base de données)
+
+```
+<racine>/.config/claude-launcher-ng2/users/<uid>/     (0700 ; <uid> = "github-<id numérique>" — P2)
+├── backends.yaml      backends de l'utilisateur (k8s, docker, podman), images et défauts — §3
+├── vault/             identifiants des backends (vault/<backend>/), PAT GitHub (vault/_github/token, §8), clé d'approbation (§6 bis), EN CLAIR 0600 (§7)
+├── config.json        réglages **globaux** de l'utilisateur : affichage, choix du jeton GitHub (§8), section `conf` (§7 bis)
+├── env.yaml           ajouts communs aux conteneurs de l'utilisateur (onglet Conteneurs, §7 bis)
+└── traces.json        trace des projets vus (§5) — seul résidu lié aux projets
+```
+
+- **Règle de rangement** (décision utilisateur, GATE 2) : ce qui concerne **un projet** vit dans le stockage du projet ou
+  sur son objet, **sur le backend** (état §6, approbation `env.yaml` scellée §6 bis) ; ce qui concerne **l'utilisateur
+  globalement** vit dans le launcher (backends, identifiants, réglages). Seule exception : la trace ci-dessous.
+- **Trace** (`traces.json`), une entrée par projet vu à la dernière découverte réussie :
+  `{backend, kind (k8s|docker|podman), object (nom du StatefulSet ou du conteneur), project (cl.project),
+  category (cl.category), first_seen, last_seen}`. **Rien d'autre** : ni branche, ni état git, ni chemin de fichier, ni
+  dépôt. Rôle : afficher en erreur un projet dont l'objet ou le backend a disparu (§5). Durée : jusqu'à « Purger », ou
+  jusqu'au retrait du backend par son propriétaire (traces purgées avec lui, après confirmation listant les projets).
+  Pas d'expiration automatique.
+- Écriture atomique + verrou (`core/lockfile.go`) ; aucune lecture croisée entre `<uid>`.
+- **Admin** : son `<uid>` désigne l'espace actuel (`backends.yaml`, `projects.json`, coffre de la racine), sans migration ni
+  changement de comportement. Compte local `admin@local` = l'admin.
+- **Utilisateur sans backend** : espace vide → interface « Ajoute ton premier backend » (M1).
+- Identifiant numérique : résolu depuis le login (`X-Forwarded-User`) par `GET https://api.github.com/users/<login>`,
+  mis en cache (`users/index.json` : login → id, date ; nouvelle résolution après 24 h). Un login dont l'id change est
+  refusé (`401` + audit) jusqu'à action de l'admin (`ForgetUserLogin`). API GitHub injoignable : dernier id connu ;
+  sans id connu → `503`.
+
+## 3. Backends en mode serveur **[NEW / CHANGED]** (#257, P12, P13)
+
+| Type | Connexion (entrante, depuis le pod launcher) | Identifiants (coffre) | Refus |
+|---|---|---|---|
+| `k8s` | API du cluster (URL du kubeconfig), `namespace` obligatoire | kubeconfig à jeton (ServiceAccount) ou certificat client | `exec:` / `auth-provider:` dans le kubeconfig (commande exécutée dans le launcher) ; namespace absent |
+| `docker` | `host: tcp://hôte:port` | si `tls.enabled` : `ca.pem` (si `tls.verify`), `cert.pem`, `key.pem` | `unix://` et moteur local pour un utilisateur (calcul sur la plateforme, règle n°2) ; `ssh://` |
+| `podman` | `host: tcp://hôte:port` (API compatible docker ; TLS via un proxy, podman n'en ayant pas) | idem docker | idem docker |
+| `ssh` ; tout `host`/`engine_host` en `ssh://` ; pools d'hôtes ssh | — | — | **refusés pour tous en mode serveur** (P13) |
+| `host` | — | — | refusé en mode serveur (déjà le cas derrière le proxy, v7.0.0) |
+
+### Validation du `backends.yaml` d'un utilisateur : liste blanche, échec fermé (#255, revue LOT-2)
+
+Tout ce qui n'est pas listé ici est **refusé** (« réservé à l'administrateur » ou « non autorisé en mode serveur ») ;
+rien n'est écrit. YAML illisible, ancres / alias / fusion `<<`, clés en double (casse comprise) → refus.
+
+| Niveau | Autorisé | Refusé (exemples, liste non limitative) |
+|---|---|---|
+| Rubriques | `backends:`, `pools:` (**[NEW #285]**, ci-dessous), `images:` (≤ 20) et `defaults: {backend, image}` (#275, LOT-3.2 ; **la liste blanche d'images d'un utilisateur est SA liste `images:`** ∪ l'image par défaut de la plateforme : seule elle est admise à la création et dans `env.yaml`) | `pools` (avant #285), `hubs`, `defaults`, `images` (avant LOT-3.2), `desktop_web`, `browser_server`, `browser_paths`, `browser_device`, toute autre |
+| Tout backend | `type` (obligatoire) ∈ {`k8s`, `docker`, `podman`} | `type: host`, `type: ssh`, type absent ou autre |
+| `docker` / `podman` | `host` **obligatoire**, de la forme `tcp://hôte:port` (`https://` **non admis** : docker et podman utilisent `tcp://` avec TLS) ; `volume` (LOT-3.2) ; `tls: {enabled, verify}` (LOT-3.1) ; `container:` = options **par défaut** des conteneurs de projet (LOT-3.2, §5 bis) ; `run_as: {uid, gid}` (non nuls, D3) ; `paused` (**[NEW #259]** booléen, §10) ; `pool` (**[NEW #285]** : nom d'un pool de **son** `pools:`, `host` est alors un modèle `tcp://{}:port`) | `host` absent ou vide (moteur local du launcher), `unix://`, `npipe://`, `fd://`, `ssh://`, chemin de socket ; `hosts` (passer par `pool`), `engine`, `engine_host`, `shared`, `volumes`, `context`, `kubeconfig`, `pod`, `spread` |
+| `k8s` | `run_as: {uid, gid}` (non nuls, D3) ; `paused` (**[NEW #259]**, §10) ; `namespace` (obligatoire, libre) ; `pvc` (LOT-3.2) ; `kubeconfig: true` (**obligatoire** dès LOT-3.1, posé par l'envoi du kubeconfig collé ; jamais un chemin) ; `spread` ; `pod:` = options **par défaut** des pods de projet (§5 bis : `resources`, `nodeSelector`, `affinity`, `tolerations`) | `host`, `hosts`, `pool`, `context`, `volumes`, `kubeconfig` autre que `true`, toute autre clé de `pod` (dont les clés R1 de `auth.md` §4) |
+
+- Le champ refusé est nommé dans le message (« `pool` : non autorisé pour un utilisateur »), sans recopier de valeur.
+- Le `backends.yaml` de l'admin n'est pas concerné (règle R1 de `auth.md` §4, inchangée).
+
+### Pools de machines de l'utilisateur **[NEW #285, LOT-3.3 cycle 3]**
+
+- **Même modèle que l'admin** (#64, v5.3).
+  - Forme : `pools: {<nom>: {hosts: [m1, m2], drain: [m2]}}`.
+  - Un backend `docker` / `podman` qui cite `pool: <nom>` devient un groupe de serveurs : l'adresse de chaque machine est le
+    modèle `host`, où `{}` est remplacé par la machine.
+  - Les backends d'un même pool partagent la charge de chaque machine (`Mates`).
+  - Les règles de forme de l'admin s'appliquent (`checkPools`, `usePool`) :
+    - pool non vide, sans doublon ;
+    - `drain` ⊂ `hosts` ;
+    - `pool` ou `hosts`, jamais les deux ;
+    - `host` avec `{}` obligatoire ;
+    - pool inconnu → refus nommé.
+- **Propres à l'utilisateur** :
+  - nom de pool en DNS-1123 ;
+  - **chaque adresse obtenue** (modèle + machine) passe le bornage des hôtes (§3, S1–S9, `users.allowPrivateNetworks`), à
+    l'enregistrement **et** avant chaque appel, avec le message uniforme « adresse non autorisée pour un utilisateur » ;
+  - ssh, `type: ssh` et pools cités par un backend k8s sont refusés (P13) ;
+  - les identifiants (TLS) et le `volume` du backend valent pour **toutes** les machines du pool : mêmes certificats, et
+    un volume du même nom à créer sur chaque machine.
+- **Plafonds des pools** **[CHANGED — décision utilisateur après l'audit sécurité du cycle 3, M1 ; remplace « pas de
+  plafond propre » (Q2)]** :
+  - **10 machines par pool** au plus. Au-delà → refus nommé « pool « `<p>` » : N machines, la limite est de M par
+    pool ».
+  - **5 pools par utilisateur** au plus. Au-delà → refus nommé « trop de pools : N déclarés, la limite est de M par
+    utilisateur ».
+  - **Trois niveaux de vérification** :
+    1. **enregistrement** (`configSave`) : refus nommé, rien n'est écrit ;
+    2. **liste blanche** du `backends.yaml` de l'utilisateur (validation et `configValidate`) : même refus ;
+    3. **usage** : `Space.LoadBackends` refuse le fichier **entier**, en échec fermé (m5), par exemple pour un fichier
+       modifié hors du launcher ou des plafonds abaissés par l'admin.
+  - **paramétrables globalement par l'admin** : valeurs Helm `users.maxPoolHosts` et `users.maxPools` (`helm-values.md`),
+    transmises par `CL_USERS_MAX_POOL_HOSTS` (1–100) et `CL_USERS_MAX_POOLS` (1–50), deux variables réservées. Il n'y a
+    pas encore de clé par utilisateur.
+  - plus tard, **par utilisateur** via son profil (issue #246 « Limites », v7.2.0). Hors v7.1.0.
+- **Concurrence bornée** : un backend sur un pool de N machines coûte jusqu'à N appels par sondage et par découverte.
+  Les valeurs ci-dessous sont des **constantes du code, non réglables**. Elles protègent le **pod du launcher**, partagé
+  par tous (processus, descripteurs, mémoire, résolveur DNS), et non le quota d'un utilisateur. Les rendre réglables
+  permettrait de relever la charge commune sans en mesurer l'effet. Seuls les plafonds de **déclaration** (pools,
+  machines) sont des choix de plateforme, donc réglables.
+  - **Plafond d'exec de l'utilisateur** : `AcquireExec`, 40 en vol, tous ses backends confondus.
+  - **Sémaphores de pool** : au plus **6 processus docker de pool par utilisateur** et **48 au total** (tous les
+    utilisateurs). Le reste attend son tour, sans dépasser le délai du sondage.
+  - Un appel en vol au plus par machine ; attente croissante (10 s → 5 min) d'une machine injoignable (E3).
+  - **Résolution DNS** des machines, à l'enregistrement : 8 noms au plus en parallèle, dans un budget de 5 s. Un nom
+    non résolu dans le délai est refusé (échec fermé).
+- `backendTest` d'un backend sur un pool : chaque machine est testée (joignable, TLS, volume), avec un diagnostic **par
+  machine**. Les machines sont testées **3 à la fois**.
+  - **Un jeton du plafond `users.backendTestsPerMinute` par machine testée** : un pool de 10 machines consomme 10 jetons.
+  - S'il reste moins de jetons que de machines → `429` nommé « test du pool : N machines, M tests disponibles cette
+    minute ». Aucune machine n'est testée partiellement.
+- Page **Pools** de l'utilisateur : même composant que l'admin (maquette M1 A, #285), avec les colonnes Machines, Drain,
+  Charge commune et « Utilisé par ». Renommer un pool renomme le `pool` des backends qui le citent, comme chez l'admin.
+
+### Enregistrement : conflit de version
+
+- L'éditeur envoie le `mtime` du fichier lu à l'ouverture. Sous verrou, le launcher refuse l'écriture si le fichier a
+  changé depuis (`mtime` différent), **ou si le `mtime` est absent alors que le fichier existe**. Message : « Le fichier
+  a changé depuis l'ouverture de l'éditeur : rouvre l'éditeur pour repartir de la dernière version. »
+- Fichier absent et `mtime` absent : création. Écriture atomique `0600`, copie `.bak` de la version précédente.
+
+### TLS docker/podman (P12)
+
+```yaml
+backends:
+  nas:
+    type: docker
+    host: tcp://nas.lan:2376
+    volume: projets-alice          # §4
+    tls:
+      enabled: true                # false : connexion en clair
+      verify: true                 # false : certificat du serveur non vérifié (LAN, certificat auto-signé)
+```
+
+- Mise en place côté hôte : procédure officielle <https://docs.docker.com/engine/security/protect-access/> (TLS,
+  `dockerd --tlsverify`), à reprendre dans `ng2/docs/backends-utilisateur.md`.
+- **Avertissement affiché à l'enregistrement, et en permanence sur la carte du backend** quand TLS est désactivé ou non
+  vérifié : « Accès docker sans TLS vérifié : quiconque atteint ce port est root sur l'hôte. À réserver à un réseau de
+  confiance. » Le même texte vaut, sous une forme courte, pour tout accès docker distant : « un accès docker donne
+  l'équivalent de root sur l'hôte ».
+- Le backend `srv1-docker` existant de l'admin (`tcp://192.168.1.211:2375`, sans TLS) reste accepté, avec l'avertissement.
+
+### Saisie des identifiants : par collage, jamais par fichier (éditeur de backends actuel)
+
+- L'éditeur de backends actuel (Réglages › Backends, `settings.js`) est conservé. Pour un utilisateur en mode serveur :
+  type limité à docker / podman / k8s ; champ `volume` (docker/podman) ou `pvc` (k8s) ; le bouton « Fichier » de
+  l'encadré kubeconfig est **retiré** (collage seulement) ; nouvel encadré **TLS** pour docker/podman.
+- **Encadré TLS** : `tls.enabled`, `tls.verify` ; **CA du serveur à coller** (`ca.pem`, exigée si `tls.verify`),
+  certificat client (`cert.pem`) et clé client (`key.pem`) collés. Envoi par `backendSecretSet` (`ca`, `cert`, `key`),
+  comme le kubeconfig et les clés ssh aujourd'hui.
+- Aucun chemin local lu par le launcher pour un utilisateur : `kubeconfig.path`, `DOCKER_CERT_PATH`, `context` docker
+  (fichier local du poste) refusés.
+- Contrôles à la réception (refus avec message, rien n'est écrit) : taille ≤ 64 Kio par champ ; kubeconfig = YAML valide,
+  formes `*-data` seulement, sans `exec` / `auth-provider` ; `ca` et `cert` = exactement un bloc `CERTIFICATE` valide
+  (dates affichées, `ca` avec `CA:TRUE` ou auto-signé) ; `key` = un bloc de clé privée **non chiffrée**
+  (`PRIVATE KEY`, `RSA PRIVATE KEY`, `EC PRIVATE KEY`), qui correspond au certificat client.
+- Après l'envoi : champ vidé, contenu **jamais réaffiché** ; état affiché = « enregistré · empreinte SHA256 · sujet ·
+  expiration » (clé : « enregistrée », sans détail). Remplacer / Supprimer comme l'encadré ssh actuel.
+
+### Création d'un backend d'utilisateur : une seule action atomique **[NEW]** (GATE LOT-3.1 refusé, B9/B12/B13)
+
+Un backend d'utilisateur se crée **avec ses identifiants, dans le même envoi**. Il n'y a plus de « crée d'abord, dépose
+ensuite » : un backend k8s sans kubeconfig est refusé (S15), et il est impossible d'y joindre un kubeconfig avant qu'il
+existe.
+
+**Interface** : « + Ajouter » ouvre un brouillon de fiche (non enregistré) qui contient, selon le type :
+- k8s : la zone de **kubeconfig collé** ;
+- docker/podman : l'**encadré TLS** (activer, vérifier, CA, certificat, clé).
+
+« Enregistrer » envoie **une** requête `userBackendAdd`.
+
+**Requête** `userBackendAdd` :
+
+```json
+{ "backend": { "name": "k8s-maison", "type": "k8s", "namespace": "claude-alice", "pvc": "projets-alice",
+               "pod": { "resources": {…}, "nodeSelector": {…}, "affinity": {…} } },
+  "secrets": { "kubeconfig": "apiVersion: v1\n…" },
+  "mtime": "<mtime du backends.yaml lu à l'ouverture de l'éditeur, ou vide si absent>" }
+```
+
+docker/podman : `"backend": {"name", "type", "host": "tcp://…", "volume", "tls": {"enabled", "verify"}}` et
+`"secrets": {"tls": {"ca", "cert", "key"}}`. Les champs `kubeconfig: true` et la présence des fichiers TLS sont posés
+par le serveur, jamais par le client.
+
+**Validation complète avant toute écriture** (rien n'est écrit si une règle échoue) :
+1. liste blanche de la déclaration (§3), nom DNS-1123, nom pas déjà pris (`conflict`) ;
+2. bornage de l'hôte (`host`, et `server:` de tous les clusters du kubeconfig), DNS compris ;
+3. secrets obligatoires selon le type :
+   - k8s → `secrets.kubeconfig` **obligatoire** ;
+   - docker/podman avec `tls.enabled` → `cert` et `key` obligatoires, plus `ca` si `tls.verify` ;
+4. contrôles des secrets : kubeconfig durci, PEM, tailles (§3) ;
+5. limites : 11ᵉ backend (`users.maxBackends`), débit des dépôts (60/min), conflit de version (`mtime`).
+
+**Écriture tout ou rien** (sous le verrou de l'espace) :
+1. le dossier `users/<uid>/vault/<nom>/` est écrit (fichiers `0600`, dossier `0700`). Un coffre **non déclaré**
+   (orphelin : déclaration retirée par l'éditeur YAML, arrêt entre les deux étapes) est **repris** : supprimé puis
+   recréé. Un nom **déclaré** dont le coffre existe déjà est refusé (`conflict`). Un lien symbolique au nom du coffre
+   n'est jamais suivi (refus) ;
+2. puis `backends.yaml` (écriture atomique, contrôle `mtime`, `.bak`) ;
+3. si l'étape 2 échoue, le dossier du coffre créé à l'étape 1 est supprimé. Aucun backend sans ses secrets, aucun secret
+   sans son backend. Tout se fait sous le verrou de `backends.yaml`.
+
+**Retrait** (`userBackendRemove`, sous le même verrou) : la déclaration et le coffre sont supprimés ensemble.
+- Nom non déclaré mais coffre présent : le coffre orphelin est purgé.
+- Ni déclaration ni coffre : « backend inconnu ».
+- Échec de la suppression du coffre : erreur claire, « le backend est retiré mais son coffre n'a pas pu être supprimé :
+  réessaie » (un nouvel appel purge le coffre orphelin).
+- Un lien symbolique au nom du coffre n'est jamais suivi.
+
+Aucun test n'est lancé automatiquement : « Tester » reste une action séparée (plafond de 6 par minute).
+
+**Réponses** :
+
+| Cas | Réponse |
+|---|---|
+| Succès | `{ "ok": true, "backend": {"name", "type"}, "warnings": ["…"] }` (avertissements : compte trop puissant, TLS non vérifié, root sur l'hôte, certificat proche de l'expiration) |
+| Refus de validation | `{ "ok": false, "field": "<champ>", "code": "<code>", "msg": "<raison en clair>" }` |
+| Débit dépassé | HTTP `429`, même forme, `code: "rate"` |
+| Règle R1 (admin) | forme R1 inchangée (`auth.md` §4) |
+
+- `field` désigne l'élément du formulaire à corriger : `name`, `type`, `host`, `namespace`, `pvc`, `volume`, `pod`,
+  `kubeconfig`, `tls.ca`, `tls.cert`, `tls.key`, ou absent pour une erreur globale (`limit`, `conflict`).
+- Codes : `required`, `invalid`, `forbidden_address`, `forbidden_field`, `too_large`, `conflict`, `limit`, `rate`.
+- Messages, exemples (jamais de contenu de secret ni d'IP résolue) :
+  - « kubeconfig obligatoire pour un backend k8s » ;
+  - « adresse non autorisée pour un utilisateur » ;
+  - « kubeconfig refusé : commande exec interdite » ;
+  - « clé privée chiffrée : colle la clé déchiffrée » ;
+  - « nombre maximal de backends atteint (10) » ;
+  - « un backend porte déjà ce nom » ;
+  - « le fichier a changé depuis l'ouverture de l'éditeur : rouvre l'éditeur ».
+
+**Comportement de l'éditeur** :
+- Après un refus, la fiche reste ouverte et **modifiable**. Le brouillon est conservé, y compris le contenu collé, gardé
+  en mémoire de la page seulement (jamais stocké ni journalisé). Le champ nommé par `field` est mis en évidence avec le
+  message : on corrige et on réenvoie, sans passer par le YAML.
+- **Jamais de bouton grisé muet** : un bouton désactivé affiche à côté la raison (« colle le kubeconfig pour enregistrer
+  un backend k8s »).
+- **Modification d'un backend existant** : les champs non secrets passent par `configApply` / `configSave` (comme en
+  LOT-2). Le remplacement ou la suppression d'un secret reste possible séparément (`backendSecretSet` /
+  `backendSecretDelete`, `auth.md` §4). Passer un backend existant en `type: k8s` sans kubeconfig déjà présent est
+  refusé (`field: "kubeconfig"`, `code: "required"`).
+- `configApply` / `configSave` qui **ajoutent** un backend k8s, ou docker/podman avec TLS, sans ses secrets sont refusés
+  avec le même message, et renvoient vers « + Ajouter ».
+
+### Droits vérifiés à l'enregistrement (`backendTest` étendu)
+
+- k8s : `SelfSubjectAccessReview` sur les verbes requis dans le namespace (statefulsets CRUD + scale, pods
+  get/list/watch/delete, `pods/exec` create, pvc get, events list). S'il en manque, refus avec la Role à appliquer
+  (documentée). Des droits **au-delà** du namespace (`*` sur `*`, ressources de cluster) donnent un **avertissement**
+  (P19 tranché), sans refus : « Compte plus puissant que nécessaire. Le coffre est en clair : préfère un ServiceAccount
+  limité au namespace » + la Role minimale suggérée. Risque documenté (`backends-utilisateur.md`). `insecure-skip-tls-verify` est accepté avec
+  l'avertissement « certificat de l'API non vérifié » (même logique que `tls.verify: false`).
+- docker/podman : `version`, `info` ; le volume déclaré doit exister (`volume inspect`), sinon refus.
+- **Joignabilité et bornage des hôtes (décision 2026-11-27)** :
+  - backend d'un **utilisateur** : **Internet public seulement**, sauf si l'admin pose **`users.allowPrivateNetworks: true`**
+    (Helm, défaut `false`, décision P25) : les plages privées `10/8`, `172.16/12`, `192.168/16` et les adresses IPv6 ULA
+    `fc00::/7` sont alors admises, ainsi que les noms internes qui y mènent (`*.lan`, `*.local`, `*.internal`, `*.home.arpa`,
+    `*.svc`, `*.cluster.local`, noms sans point). **Toujours refusés**, même avec le paramètre : loopback et `localhost*`,
+    `0.0.0.0` / `::`, link-local et métadonnées, multicast, `100.64/10`, `192.0.0/24`, `198.18/15`, documentation, `240/4`,
+    diffusion. Au démarrage, le launcher journalise « réseaux privés autorisés aux utilisateurs : un utilisateur peut
+    viser le LAN de la plateforme ». Usage prévu : la QUALIF. **Booléen seul (D1)** : ni plages de la plateforme
+    exclues, ni liste de CIDR. Texte de risque repris tel quel dans `values.yaml`, `NOTES.txt` et la documentation :
+    « `users.allowPrivateNetworks: true` autorise **tout utilisateur authentifié** à faire joindre par le pod du launcher
+    n'importe quelle adresse privée ou interne (réseau de l'infrastructure, services et API du cluster plateforme, DNS
+    interne). Il peut ainsi **cartographier** ce réseau et envoyer des requêtes API docker/Kubernetes à des services
+    internes. À réserver à un environnement de test ; **jamais en production partagée**. » Une NetworkPolicy de sortie du
+    pod launcher reste recommandée ;
+  - un **admin** n'a aucune contrainte : LAN permis, `backends.yaml` inchangé.
+  - Pour un utilisateur, refus (échec fermé, message unique « adresse non autorisée pour un utilisateur ») de :
+    - loopback, `0.0.0.0`, link-local et métadonnées (`169.254/16`, `fe80::/10`, `100.100.100.200`, `fd00:ec2::254`) ;
+    - plages privées et réservées (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `fc00::/7`, `192.0.0/24`, `198.18/15`, documentation, multicast, `240/4`, diffusion) ;
+    - noms internes (sans point, `*.local`, `*.lan`, `*.internal`, `*.home.arpa`, `*.svc`, `*.cluster.local`, `localhost*`, `kubernetes.default`).
+  - Hôte analysé strictement (`url.Parse` / `net/netip`) : formes numériques non canoniques, zone IPv6, userinfo, chemin, requête refusés ; IPv4-mappée, NAT64 et 6to4 déballées puis contrôlées ; port obligatoire 1–65535.
+  - Appliqué au `host` docker/podman **et** au `server:` (en `https://`) de tous les clusters du kubeconfig.
+  Pour le `server:` d'un kubeconfig, le **port est facultatif** (`https://hôte` ⇒ 443, comme kubectl ; décision de l'utilisateur, GATE
+  LOT-3.2) : mêmes contrôles réseau avec le port effectif ; le `server:` stocké n'est jamais réécrit. Message de forme :
+  « forme attendue du server: https://hôte[:port] » ; IP privée : « réseau privé non autorisé par l'administrateur
+  (users.allowPrivateNetworks) » ; IP réservée : « adresse réservée … toujours refusée » ; nom refusé : texte sans distinction.
+  - **Contrôle à l'enregistrement et avant chaque appel** : résolution DNS par le launcher, cache 30 s, une seule IP interdite parmi celles rendues suffit à refuser. **Résolution en erreur** (NXDOMAIN, délai, serveur injoignable) → même refus uniforme, **jamais mis en cache** (échec fermé).
+  - Risque résiduel accepté : le CLI résout à nouveau (fenêtre de rebinding de quelques ms).
+  - Un backend derrière un NAT sans redirection de port ni tunnel reste impossible (« injoignable depuis la plateforme »).
+- **Backend k8s d'un utilisateur** : `kubeconfig: true` (kubeconfig collé dans son coffre) **obligatoire**. Sans lui, refus à la déclaration et à l'exécution : jamais le ServiceAccount du launcher, jamais `~/.kube/config`. Coffre : `users/<uid>/vault/<backend>/` uniquement.
+- **Appels d'un utilisateur** : environnement nettoyé (`HTTP(S)_PROXY`, `ALL_PROXY`, `NO_PROXY`, `DOCKER_*`, `CONTAINER_HOST`, `KUBECONFIG` retirés ; `DOCKER_CONFIG` pointé vers un dossier vide privé, pour que la configuration docker du launcher ne s'applique jamais) ; certificats TLS passés à `docker` par les **chemins du coffre** (`--tlscacert`, `--tlscert`, `--tlskey` → `users/<uid>/vault/<backend>/…`), sans copie : seuls des chemins figurent dans `argv`, fichiers `0600` et dossiers `0700` vérifiés à l'usage (`Lstat`, pas de lien symbolique) ; erreurs filtrées (joignable / non joignable, sans corps de réponse ni secret) ; `proxy-url` refusé ; kubeconfig ≤ 64 Kio, sans alias ni ancre.
+- **Limites (D5)** :
+  - `users.maxBackends` backends par utilisateur (Helm, défaut 10) ;
+  - `users.maxProjects` projets par utilisateur, tous backends confondus (Helm, défaut 30 ; objets `cl.user` existants comptés à la création) ; au-delà, refus nommé « nombre maximal de projets atteint (30) » (P26) ;
+  - **aucun plafond de CPU ni de mémoire** imposé par le launcher : l'utilisateur est responsable de sa consommation sur ses backends (P26, risque accepté) ;
+  - `backendTest` : `users.backendTestsPerMinute` par utilisateur (défaut 6) et un seul test à la fois (`429` au-delà) ;
+  - `backendSecretSet`, `backendSecretDelete`, `userBackendAdd` et `userBackendRemove` : plafond commun de 10 × `users.backendTestsPerMinute` par minute et par utilisateur (60 par défaut), `429` au-delà ;
+  - `configOpen`, `configModel`, `configValidate`, `configSave`, `configApply` (espace d'un utilisateur) : 60 par minute, `429` avec `code: "rate"` ;
+  - sondage : un appel en vol par backend, attente croissante (10 s → 5 min) quand il est injoignable ;
+  - audit `backend.call` de chaque appel sortant (utilisateur, backend, opération, résultat, durée ; sans secret ; agrégé par minute pour le sondage).
+- Pools nommés, `hosts` multiples, `spread` : non proposés aux utilisateurs en v7.1.0.
+
+### ssh en mode serveur : refus explicite, jamais silencieux (P13)
+
+- **Chargement** de `backends.yaml` (admin compris) en mode serveur : un backend ssh (liste ci-dessus) est **écarté avec
+  un diagnostic visible** sur sa carte et au démarrage : « backend `<nom>` ignoré : ssh est interdit en mode serveur ;
+  utilise docker (TLS) ou k8s ». Ses projets apparaissent « backend refusé », sans aucune suppression. Le fichier reste
+  lisible : le hub Linux et l'exe Windows, qui partagent la racine, continuent d'utiliser ces backends.
+- **Enregistrement / validation** (`configValidate`, `configSave`, `userBackendAdd`) depuis le mode serveur : un backend
+  ssh est **refusé** avec le même message.
+- **Mode poste** (hub, exe Windows) : ssh **conservé**, sans changement.
+- État constaté le 2026-11-26 : **aucun backend ssh** dans les `backends.yaml` de QUALIF ni de PROD (seulement `podman`
+  local, `srv1-docker`, `k8s`) : migration nulle. Les backends ssh éventuels du hub restent en mode poste.
+
+## 4. Stockage d'un backend **[NEW]** (P10, P11)
+
+| Backend | Paramètre (nommé par l'utilisateur) | Montage dans le conteneur du projet |
+|---|---|---|
+| `k8s` | `pvc: <nom>` : PVC **existant** du namespace (RWX, pour que plusieurs projets ouverts le montent), créé par l'utilisateur | `subPath` `PROJETS/<catégorie>/<projet>` + `subPath` `.claude` sur `CLAUDE_CONFIG_DIR` (règle #253) |
+| `docker` / `podman` | `volume: <nom>` : volume **existant** de l'hôte, créé par l'utilisateur | volume monté entier sur `/space` ; travail dans `/space/PROJETS/<catégorie>/<projet>` ; `CLAUDE_CONFIG_DIR=/space/.claude` |
+
+- Le launcher ne crée ni ne supprime aucun PVC ni volume (règle n°2). Un PVC ou volume absent donne un refus à
+  l'enregistrement et un diagnostic à l'usage.
+- `.claude` = un par backend : la connexion claude.ai se fait **une fois par backend** (`claude /login` dans un terminal
+  du premier projet), puis sert à tous les projets de ce backend.
+  **[CHANGED LOT-4, #286]** Ce `/login` n'est plus nécessaire quand le jeton de l'utilisateur est fourni à la session
+  (§8 « Connexion de claude dans la session »). Sans jeton, il reste possible.
+- Le backend `k8s` de l'admin garde sa déclaration actuelle (`volumes:`), sans changement.
+
+### Consommation claude de l'utilisateur et jeton `setup-token` **[CHANGED #286, LOT-4 — remplace « par backend » (LOT-3.3)]**
+
+- **Décision utilisateur (N2)** : « la notion de consommation claude par backend n'a pas de sens ». Il y a **une
+  consommation par utilisateur**, lue **par le launcher**.
+  - **[CHANGED LOT-5, essai S0 réussi le 2026-12-01]** Elle n'est **plus** lue par `/api/oauth/usage`, qui refuse le
+    jeton `setup-token`. Elle est lue dans les **en-têtes de limites** d'une requête minimale (ci-dessous).
+  - Pas de `/login`, pas de relevé par backend.
+  - Le relevé par backend du LOT-3.3 est **retiré** : script de relevé dans un conteneur, `usage.json` du `.claude` d'un
+    backend, test `test -s .credentials.json`, ligne « connexion à faire pour le backend ».
+- **Jeton claude de l'utilisateur** (créé par `claude setup-token` sur son poste) : boîte « Claude » de « Mes
+  paramètres › Launcher › Consommation », avec le **composant de la boîte GitHub** (§8).
+  - Il est collé : 1 à 512 caractères `[A-Za-z0-9_-]`, de la forme **`sk-ant-oat01-…`**.
+    - Une **clé API** (`sk-ant-api…`) est refusée nommément : « c'est une clé API, pas un jeton `claude setup-token` ».
+    - Un autre préfixe est refusé : « forme inattendue : attendu sk-ant-oat01-… ».
+  - **Procédure affichée dans la boîte** : « Sur ton poste : `claude setup-token`, puis colle le jeton (sk-ant-oat01-…).
+    Il vaut environ 1 an. **Regénérer un jeton révoque le précédent** : colle alors le nouveau ici. »
+  - **Vérification** = une **lecture** (requête minimale, ci-dessous) :
+    - `200` **avec** les en-têtes `anthropic-ratelimit-unified-*` → enregistré, et première consommation affichée ;
+    - `200` **sans** ces en-têtes → refus « ce jeton authentifie claude mais ne donne pas la consommation » ;
+    - `401/403` → refus nommé « jeton claude refusé ou révoqué : recrée-le avec `claude setup-token` », rien n'est
+      écrit ;
+    - injoignable → refus « non vérifié, rien n'a été enregistré ».
+  - Ensuite, il n'est **jamais réaffiché**. État affiché : `{set, sha256 (8+4), since}` (« enregistré · empreinte ·
+    collé le … · valable environ 1 an ») ; `claudeTokenDelete` le supprime.
+  - Stockage : `vault/_claude/token` (`0600`, pas de lien, **en clair : #279**, risque écrit dans l'aide, `saas.md` et
+    `secrets.md`) ; `vault/_claude/meta.json` (date, empreinte), lu avec `Lstat`.
+- **Lecture (requête minimale, résultat de l'essai S0)** :
+  - **Requête** : `POST https://api.anthropic.com/v1/messages`.
+    - En-têtes : `Authorization: Bearer <jeton>`, `anthropic-version: 2023-06-01`, `anthropic-beta: oauth-2025-04-20`.
+    - Corps fixe : modèle le moins coûteux (`claude-haiku-4-5`, constante du code ; modèle inconnu → le suivant d'une
+      liste fixe), `max_tokens: 1`, message fixe d'un mot, et le `system` exigé pour un jeton OAuth (« You are Claude
+      Code, Anthropic's official CLI for Claude. »).
+    - Délai de 10 s, aucune redirection.
+    - **Le corps de la réponse est ignoré** : seuls les en-têtes sont lus.
+    - `count_tokens` ne renvoie aucun en-tête de limite : il n'est pas utilisable.
+  - **Coût** : environ 1 jeton généré, plus quelques jetons d'entrée, par lecture (sur le quota de l'utilisateur).
+  - **Cadence** :
+    - intervalle `USAGE_REFRESH_SEC` du compte, **≥ 300 s pour une lecture par jeton** (utilisateur, ou admin avec un
+      jeton collé). C'est la borne de l'utilisateur, §7 bis ;
+    - une seule lecture en vol par jeton ;
+    - **lecture seulement si le compte est actif** : au moins un client web connecté **et** (un projet ouvert, **ou**
+      dernière lecture de plus de 30 min) ;
+    - sinon, la dernière valeur reste affichée et datée (`stale`) ;
+    - une lecture immédiate à l'enregistrement du jeton et sur « Rafraîchir » (au plus une par minute).
+  - **Recul** :
+    - `429` → attente `retry-after` (sinon le double de l'intervalle, jusqu'à 1 h) ;
+    - `401/403` → plus de lecture jusqu'à un nouveau jeton (état « à renouveler ») ;
+    - `5xx`, réseau → nouvel essai à l'intervalle suivant, valeur datée.
+  - **Cache** : en mémoire, **par empreinte du jeton**, partagé par les instances du même compte (aucun fichier : §12.10
+    inchangé). Le jeton n'est en mémoire que le temps de l'appel.
+- **Correspondance des en-têtes** (`anthropic-ratelimit-unified-*`) vers les champs affichés (`usage`, composant de
+  l'admin) :
+
+  | En-tête | Champ affiché |
+  |---|---|
+  | `5h-utilization` (0–1) | ligne « Session (5 h) », pourcentage = valeur × 100 |
+  | `5h-reset` (horodatage Unix) | réinitialisation de la ligne Session |
+  | `7d-utilization`, `7d-reset` | ligne « Semaine (7 j) » |
+  | `5h-status` / `7d-status` | `allowed` → ton normal ; `allowed_warning` → **ton orange** ; `rejected` → **ton rouge** (« limite atteinte jusqu'à <reset> ») |
+  | `7d-surpassed-threshold` | seuil franchi, dans l'infobulle (« seuil de 75 % dépassé ») |
+  | `representative-claim` | fenêtre qui limite (`five_hour` / `seven_day`), ligne mise en avant |
+  | `status`, `overage-status`, `fallback-percentage` | lus, non affichés en v7.1.0 (infobulle au plus) |
+  - En-têtes absents ou illisibles → valeur précédente datée et `usageMsg` « consommation non lue (réponse sans
+    limites) ».
+- **Affichage** : composant `#usage` / `#login` de l'admin, mêmes champs (`usage`, `usageMsg`, `stale`, `login`,
+  `loginBad`), consommation **de l'utilisateur**, quel que soit le projet sélectionné.
+  - Jeton absent → `usageMsg` « jeton claude absent : colle un jeton (claude setup-token) dans Réglages › Launcher ›
+    Consommation ».
+  - `401/403` → `login` + `loginBad` « jeton claude refusé ou révoqué (un nouveau jeton révoque l'ancien) : recrée-le
+    avec `claude setup-token` » ; la boîte affiche « à renouveler ».
+  - `rejected` → alerte rouge « limite claude atteinte jusqu'à <reset> » (utile : donne la date de reprise).
+  - **[CHANGED, retour du GATE LOT-5]** `allowed_warning` → **pas d'alerte** : le ton orange de la barre et l'infobulle
+    « seuil de 75 % dépassé » suffisent. Le seuil est fixé par le **fournisseur** (statut `allowed_warning`, en-tête
+    `surpassed-threshold`), pas par le launcher.
+  - 11 mois après `since` → `login` « jeton claude créé il y a 11 mois : à renouveler ».
+- **Jamais** : dans `argv`, l'URL, un journal, `audit.jsonl` (audit `user.vault.set {kind: claude}` sans valeur), le
+  navigateur.
+- **Fourni aux projets (N1)** : voir §8 « Connexion de claude dans la session » ; **jamais au backend** (ni manifeste, ni
+  `docker create -e`, ni fichier du volume).
+- **Admin : même mécanique que l'utilisateur** **[CHANGED — retour du GATE LOT-4 : « l'admin est un utilisateur comme
+  un autre, avec plus de droits » ; remplace le défaut Q6 « admin inchangé »]**.
+  - **Même boîte** « Claude » dans Mes paramètres › Launcher › Consommation, et même jeton `setup-token` : vérifié,
+    jamais réaffiché, empreinte et date, suppression, plafond des dépôts, alerte à 11 mois.
+  - **Jeton par compte admin (PA1, recommandation retenue en attendant la réponse)**, dans le coffre du compte :
+    - `<config>/admins/<compte>/vault/_claude/`, où `<compte>` = `github-<id>` pour un login de `auth.admins`, ou
+      `local-admin` pour `admin@local` ;
+    - même forme de fichiers que `users/<uid>/vault/_claude/`, mêmes règles (`0600`, `Lstat`, en clair : #279) ;
+    - les autres réglages de l'espace `_admin` restent communs (racine).
+  - **Ce que l'admin a en plus** : les identifiants du hub (`.credentials.json` du `.claude` commun, obtenus par
+    `/login`).
+  - **Règle de source** (consommation **et** injection) :
+    1. **jeton collé du compte**, s'il existe ;
+    2. sinon les **identifiants du hub**, comme aujourd'hui ;
+    3. sinon rien.
+    - Pourquoi le jeton d'abord : c'est la règle de l'utilisateur, donc un admin qui colle un jeton obtient exactement le
+      comportement d'un utilisateur. Les identifiants du hub restent le repli, ce qui ne casse aucune installation
+      existante.
+    - L'ordre inverse rendrait le jeton collé inopérant dès qu'un admin a fait `/login` une fois : c'est incompréhensible
+      dans l'interface.
+  - **Source affichée** : dans la boîte « Claude » (« jeton collé · empreinte · date » ou « identifiants du hub
+    (/login) »), et dans l'infobulle de `#usage`.
+  - **Livré en v7.1.0 (décision de l'utilisateur au GATE LOT-4 : « issue v7.2.0, boîte admin visible » ; `6877bc6`, `4677356`, `8756ff6`)** :
+    l'instantané de l'interface de l'admin est **commun à tous ses clients**.
+    - La consommation **affichée** chez l'admin est donc celle des **identifiants du hub**, même quand un jeton est
+      collé.
+    - Le jeton collé sert dès la v7.1.0 à l'**injection dans les sessions en conteneur** ouvertes par ce compte.
+  - **Repli de l'admin conservé** : sans jeton collé, la consommation de l'admin est lue avec les **identifiants du hub**
+    par `/api/oauth/usage` (gratuit, borne de 60 s), comme aujourd'hui.
+  - **Reporté en v7.2.0, issue #290** (« instantané par client ») : la lecture de la consommation avec le jeton collé
+    (**par les en-têtes de limites, même code que l'utilisateur**, borne de 300 s ; consommation par compte connecté,
+    recul `429` par jeton), les bandeaux `claude-*` de l'admin et l'injection dans
+    les sessions **sur l'hôte** (sans conteneur).
+  - **Injection** : `CLAUDE_CODE_OAUTH_TOKEN` (jeton collé seulement) dans l'environnement de la session tmux des
+    sessions de projet **en conteneur** ouvertes par ce compte (v7.1.0). Sessions sur l'hôte : v7.2.0 (#290).
+    - Elle passe par l'entrée standard d'une commande tmux, **jamais dans `argv` ni dans le `settings.json`** du
+      `.claude` commun (à la différence du `GH_TOKEN` de l'admin aujourd'hui, écrit dans ce `settings.json` par `core/settingsenv.go:37` : écart connu, hors #286).
+    - Avec les identifiants du hub, rien n'est injecté : claude les lit lui-même dans le `.claude` commun.
+    - **Ouvreur** **[CHANGED, audit sécurité]** :
+      - il n'est enregistré qu'à la **création réelle** de la session (pas à un rattachement), et effacé à la
+        fermeture de l'onglet ;
+      - jamais pour un non-admin quand `users.enabled=false` (espace commun : aucun jeton de compte n'est injecté).
+    - **Propagation** (pose ou retrait du jeton après `claudeTokenSet` / `claudeTokenDelete`) : elle ne vise que les
+      sessions **créées par ce compte**. Une session existante reçoit le jeton courant (`set-environment`) ou le perd
+      (`set-environment -r`).
+    - **Échec d'injection** → avertissement nommé, ouverture poursuivie sans jeton.
+    - Un autre admin qui s'attache à une session ouverte par un admin A utilise le jeton de A (espace partagé). C'est
+      documenté.
+  - **Bandeaux** `claude-*` : chez l'admin en v7.2.0 (#290). En v7.1.0, la boîte « Claude » affiche `usageNote` (source
+    réelle de la consommation affichée).
+  - **Hook et hint** : inchangés chez l'admin. Le hook est déjà posé par `SyncBrowserHook(ClaudeDir())`, et `/files/_admin/…`
+    est commun aux admins.
+
+## 5. Source de vérité et cycle de vie d'un projet
+
+- **Source de vérité = le backend** : les projets d'un utilisateur sont les objets qui **existent** sur ses backends,
+  découverts par le launcher en s'y connectant (`ReadCtrView` / `K8sList` actuels) :
+  - k8s : StatefulSets `cl.launcher=ng2, cl.user=<uid>` du namespace ;
+  - docker/podman : conteneurs (arrêtés compris, `ps -a`) aux mêmes labels.
+  Sondage toutes les 10 s (cadence actuelle de `readCtr`). Chaque découverte réussie met à jour la trace (§2).
+- Labels posés à la création (immuables), par le launcher seulement, jamais par la saisie, `env.yaml` ni le dépôt :
+  `cl.launcher`, `cl.user`, `cl.project`, `cl.category`, `cl.backend`, `cl.created`, `cl.ctr` ; `cl.repo` (URL validée)
+  en **annotation** k8s / label docker.
+- **Nom d'objet avec un condensé d'uid** (D2, T9) : `cl-<h8>-<catégorie>-<projet>` (`h8` = 8 premiers caractères
+  hexadécimaux du SHA-256 de l'uid, DNS-1123, ≤ 63). Deux utilisateurs sur le même hôte ou namespace n'entrent jamais en
+  collision. Noms de projet et de catégorie : DNS-1123, motif `-old-<chiffres>` réservé (T14).
+- **Vérification `cl.user` avant tout usage** (T10) : aucune opération (exec, ouverture, F5, suppression, `update`,
+  patch, recréation) sur un objet sans label `cl.user` égal à l'uid de l'appelant, qu'il soit trouvé par label ou par nom.
+- **Backend partagé entre utilisateurs** (D2) : non interdit, c'est l'utilisateur qui gère son backend. Une **alerte**
+  figure dans les `warnings` de `userBackendAdd` et de `backendTest`, sur la carte du backend et dans la documentation :
+  « Si ce backend est partagé avec d'autres utilisateurs, leurs projets ne sont pas isolés des vôtres (un autre compte
+  peut créer un objet qui imite les vôtres). » Pas de signature d'objet (`cl.sig`) en v7.1.0.
+
+### Projet d'un utilisateur sur un pool : règles de la v6, reprises telles quelles (Q4)
+
+Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans changement au projet d'un utilisateur :
+
+1. **Aucun registre de placement.** Le conteneur est la seule source de vérité. La machine d'un projet est **celle où son
+   conteneur est trouvé** (labels du launcher existants : `cl.user`, `cl.project`, `cl.category`…).
+   - **Aucun label `cl.host`** n'est ajouté, et la trace (§2) ne change pas : pas de champ machine.
+2. **Découverte et affichage** : le sondage interroge **chaque machine du pool en parallèle** (`ListPool`). Une machine qui
+   ne répond pas est listée « injoignable » (`DownText`).
+3. **Ouverture** : toutes les machines sont réinterrogées **sous un verrou par projet** (`Place`).
+   - Conteneur trouvé → le projet **garde sa machine**.
+   - Aucun conteneur → machine **joignable, hors drain, la moins chargée**. La charge est le nombre de conteneurs NG2 en
+     marche de tous les backends du même pool sur cette machine. En cas d'égalité, l'ordre de `hosts` décide.
+   - Toutes les machines en drain → refus « aucun serveur disponible (tous en drain) ».
+   - Aucune machine ne répond → refus nommé, avec les machines en cause.
+   - Une machine injoignable pendant le choix → la question de l'admin, posée dans le terminal d'ouverture : « ⚠ <machines>
+     injoignable(s) : le projet y est peut-être. Démarrer quand même sur <machine> ? [o/N] ».
+   - Conteneur trouvé sur **plusieurs** machines → la résolution des doublons de l'admin (`resolveDup`, question).
+     **[CHANGED, revue cycle 3]** Choisir la machine à garder ne supprime rien. Une **seconde confirmation** est demandée
+     avant la suppression : « supprimer le conteneur de <machines> (le projet reste sur <machine>) ? [o/N] ». Une réponse
+     autre que oui → rien n'est supprimé, ouverture annulée (« doublon non résolu »).
+   - **Quota de création** (`users.maxProjects`) : il compte les objets `cl.user` de **toutes les machines** de chaque
+     pool, avec tous les backends de l'utilisateur, comme sans pool. Un pool n'ouvre aucun quota propre. Les backends d'un
+     même pool ne partagent pas de quota séparé : le quota reste celui de l'utilisateur, non mutualisé entre backends.
+4. **Drain** : plus aucun nouveau projet sur la machine, qui reste interrogée. Ses projets existants y restent.
+5. **Conséquence propre à l'utilisateur** (signalée, sans changer la règle) :
+   - Chez l'admin, le stockage est partagé (racine). Chez l'utilisateur, le **volume est local à chaque machine** (§4).
+   - Un projet dont le conteneur a disparu (supprimé hors du launcher, puis « Ouvrir ») repart sur la machine la moins
+     chargée, **avec le dossier de ce volume-là**, éventuellement vide. Les fichiers restent sur l'ancienne machine.
+   - La documentation conseille un volume partagé (NFS, par exemple) pour les pools. Le projet en erreur (§5
+     « Disparition ») le rappelle.
+   - La recréation E1c (§5 bis) reste sur la même machine (moteur de la machine du conteneur).
+6. **Trace et « injoignable »** : un projet de la trace qui n'est trouvé sur aucune machine joignable, alors qu'au moins une
+   machine du pool est injoignable, est affiché « injoignable (peut-être sur <machines>) ». Il n'est pas en erreur §5.
+   Purger reste disponible.
+
+### Disparition (P18)
+
+| Situation | Affichage | Action |
+|---|---|---|
+| Objet absent du backend joignable, trace présente | projet **visible en erreur** : « introuvable sur `<backend>` (vu le …) » | **Purger** : efface la trace seulement ; message « les fichiers éventuels restent dans `<PVC/volume>` » ; **aucune** suppression chez l'utilisateur |
+| Backend retiré de la déclaration par l'utilisateur | — | confirmation listant les projets, puis traces purgées ; rien n'est supprimé sur le backend |
+| Backend injoignable | projets de la trace visibles « backend injoignable » (§10) | aucune (attente du retour) ; Purger disponible |
+| Dossier dans le stockage sans objet **et** sans trace | invisible (orphelin) | aucune en v7.1.0 ; documenté : recréer un projet du même nom réutilise les fichiers |
+
+### Actions
+
+| Action | Où | Détail |
+|---|---|---|
+| **Créer** | launcher → backend choisi | l'utilisateur choisit backend, catégorie et nom ; le launcher crée l'objet labellisé, monte le stockage déclaré (§4), le dossier est créé au premier démarrage |
+| Cloner | conteneur du projet | création puis `git clone` lancé **dans** le conteneur (uid de session), URL validée (`ValidateCloneURL`) ; progression en job |
+| Ouvrir | API + exec | démarre le conteneur s'il est arrêté, puis session et terminaux comme aujourd'hui (`Engine`, exec, `tmux -C`) |
+| **F5** | API + exec | démarre le conteneur s'il est arrêté (sans session claude), relit l'état, met à jour `cl.meta` (k8s) |
+| Fermer / Forcer fermer | API + exec | comme aujourd'hui (#269) : fin de session puis arrêt du conteneur. **Pas d'arrêt automatique** (P17). **Relance** : seulement sur action explicite (Ouvrir, F5), jamais par le sondage de 10 s **(P20 tranché)** |
+| Déplacer / renommer | conteneur (démarré au besoin) | dans le **même** backend : déplacement du dossier + recréation de l'objet aux nouveaux labels ; vers un autre backend : refusé (hors v7.1.0) |
+| Supprimer | conteneur puis API | suppression du dossier (confirmation détaillée existante) puis de l'objet et de la trace |
+| Purger | launcher | trace seulement (§2) |
+| Approbation `env.yaml` (#215) | conteneur à la première ouverture | condensés lus dans le conteneur, approbation scellée (HMAC) écrite dans le volume du projet (§6 bis) |
+
+## 5 bis. Options du pod ou du conteneur, par projet **[NEW]** (P26)
+
+- Les options vivent **sur l'objet du projet** (règle de rangement) : spec du StatefulSet (k8s) ou configuration du
+  conteneur (docker/podman, lue par `inspect`). Le `pod:` / `container:` du backend fournit les **valeurs par défaut** d'un
+  nouveau projet.
+- Édition dans l'interface (réglages du projet, maquette M4). Le launcher construit le manifeste ou l'`argv` sur une
+  **liste blanche fermée** : aucun champ libre, aucun texte recopié tel quel.
+
+| Backend | Champs simples (un champ chacun, défaut en regard) | Zone « Spécification du pod » (JSON, avancé) | Défauts proposés |
+|---|---|---|---|
+| k8s | `cpu` et `memory` en `requests` et `limits` ; `ephemeral-storage` en `limits` | objet JSON aux seules clés : `resources` (`requests` / `limits` de **ressources étendues** seulement : `<domaine>/<nom>` comme `nvidia.com/gpu`, `hugepages-<taille>`) ; `nodeSelector` (≤ 16 paires, format des labels) ; `tolerations` (≤ 16 ; `key`, `operator` ∈ {Equal, Exists}, `value`, `effect` ∈ {NoSchedule, PreferNoSchedule, NoExecute}, `tolerationSeconds`) ; `affinity` (`nodeAffinity`, `podAffinity`, `podAntiAffinity`, schéma k8s) | champs : requests `100m` / `256Mi`, limits `2` / `4Gi` ; zone : `{}` |
+| docker/podman | `cpus` (décimal > 0), `memory` (quantité ≥ 64m), `pids_limit` (entier), `shm_size` (quantité), `gpus` (`all` ou entier) | aucune (cinq options plates) | `cpus 2`, `memory 4g`, `pids_limit 4096`, `shm_size 256m` |
+
+- **Zone JSON** : ≤ 16 Kio, profondeur ≤ 20, clés en double refusées, préremplie avec les défauts du backend
+  (`pod.spec` du backend), « ↺ défauts du backend ». `cpu`, `memory` ou `ephemeral-storage` saisis dans la zone →
+  refus (« utilise les champs CPU / mémoire »). Le launcher **ne recopie jamais** l'objet : il en extrait les seuls
+  champs listés et construit le manifeste lui-même.
+- **Validation en direct** (`projectSettings` / `projectApply`, même code côté serveur) : chaque problème est rendu avec
+  son **chemin JSON** : `{ok:false, field:"pod.spec", path:"$.tolerations[1].effect", code:"invalid", msg:"…"}` ;
+  plusieurs problèmes → liste `problems: [{field, path, code, msg}]`. Exemples :
+  - `$.hostNetwork` : « champ non autorisé » ;
+  - `$.resources.limits.cpu` : « utilise le champ CPU » ;
+  - `$.nodeSelector.<clé>` : « clé de label invalide » ;
+  - `$.affinity.podAffinity.…namespaceSelector` : accepté (cluster de l'utilisateur).
+- Champs simples : `field: "pod.limits.memory"` etc. ; incohérence `limits < requests` → refus nommé.
+- Jamais de bouton grisé muet : l'enregistrement refusé affiche la liste des problèmes à côté.
+
+- **Constructeur dédié** (T1, T2) : le manifeste et l'`argv` d'un projet d'utilisateur sont produits par un constructeur
+  distinct (`userManifest` / `userRunArgs`). Jamais par `placePod`, `withResources` ni `runArgs` du mode admin, qui
+  recopient des champs. Tout champ non listé est **absent** du résultat (test par instantané).
+- **Jamais**, quelle que soit la saisie. Le champ est refusé nommément à la saisie et absent du résultat.
+  - k8s : `serviceAccountName`, `nodeName`, `schedulerName`, `runtimeClassName`, `priorityClassName`, `priority`,
+    `preemptionPolicy`, `imagePullSecrets`, `dnsPolicy`, `dnsConfig`, `hostAliases`, `hostNetwork`, `hostPID`, `hostIPC`,
+    `hostUsers`, `shareProcessNamespace`, `initContainers`, `ephemeralContainers`, `env`, `envFrom`, `command`, `args`,
+    `ports`, `lifecycle`, sondes (`livenessProbe`…), `resources.claims`, `securityContext` (tout niveau), `volumes` hors
+    PVC déclaré et `emptyDir` du launcher, `hostPath`, `enableServiceLinks`, `restartPolicy`, `overhead`,
+    `activeDeadlineSeconds`, `subdomain`, `setHostnameAsFQDN`, `os`, `topologySpreadConstraints` (posé par le launcher
+    seulement).
+  - docker/podman : `--privileged`, `--cap-add`, `--cap-drop`, `--security-opt`, `--ulimit`, `--sysctl`, `--userns`,
+    `--pid`, `--ipc`, `--uts`, `--cgroup-parent`, `--cgroupns`, `--network`, `--net`, `--dns*`, `--add-host`, `-p` /
+    `-P` / `--expose`, `--device*`, `--volumes-from`, `-v`, `--mount` hors gabarit, `--env` / `--env-file`, `--entrypoint`,
+    `--user`, `--restart`, `--log-*`, `--label-file`, `--runtime`, `--storage-opt`, `--tmpfs`, `--init`, `--oom-*`,
+    `--cpuset-*`, `--blkio-*`, `--read-only`, `--platform`, tous **venus du client**. **podman** : `gpus` refusé
+    nommément (pas de `--gpus` ; CDI via `--device` interdit).
+- **Gabarit docker/podman** : `create` puis `start` ; options `--opt=valeur`, jamais de shell :
+  - `--name=cl-<h8>-<cat>-<proj>`, `--hostname=<proj>`, labels du launcher ;
+  - `--mount=type=volume,src=<volume>,dst=/space` (jamais `type=bind` ni `-v`) ;
+  - `--workdir`, `-e HOME=/space/.claude/home`, `-e CLAUDE_CONFIG_DIR=/space/.claude`, `XDG_CONFIG_HOME`, `LANG`, `DISABLE_AUTOUPDATER` ;
+  - options du client (`--cpus` `--memory` `--pids-limit` `--shm-size` `--gpus`, valeurs par expression stricte) ;
+  - capacités et options de sécurité fixées par le launcher (D3 révisée, ci-dessous) ;
+  - image validée (jamais un `-` initial), puis la commande `pid1` fixe.
+- **Démarrage root, traitement standard sans root (D3 révisée par P28, 2026-11-27)**. « Jamais root pour le traitement
+  standard ; root pour le bootstrap seulement. » Utilisateur du traitement : `uid 2000`, `gid 2000` par défaut,
+  surchargeable avec un uid et un gid **non nuls**, dans cet ordre :
+  1. Helm `users.runAs.uid` / `users.runAs.gid` ;
+  2. `run_as: {uid, gid}` du backend ;
+  3. champs « Utilisateur » du projet (M4).
+  - **Bootstrap** (`pid1`, root) : installation des paquets système (`tmux`, `git`, `curl`, puis `gh` après « prêt »)
+    par le gestionnaire de paquets de l'image, **sans** `sudo` ni création d'entrée `sudoers`, comme le démarrage actuel
+    de l'admin. Ensuite, le `pid1` passe **définitivement** à l'utilisateur du traitement.
+  - **Ordre du bootstrap** **[CHANGED #302, code `f03d19f`, `83d88ed`, `73af78d`]** :
+    1. **contrôles** : liens symboliques retirés (`.claude-launcher`, `.claude`, marqueur) ; refus d'un stockage étranger
+       (I1, ci-dessous) ;
+    2. **propriétaire** :
+       - `chown -R` une seule fois (marqueur `.cl-owner`) ;
+       - puis **`StorageWorkdirFix`** : sans récursion, le dossier de travail monté et ses parents jusqu'à `/space`, ainsi
+         que `/space/.claude`, sont donnés à l'uid du traitement **seulement s'ils appartiennent à root** (le kubelet les
+         crée en root) ;
+       - un dossier d'un autre uid n'est jamais touché ;
+    3. **abandon des privilèges** vérifié (`setpriv … true`), puis **inscriptibilité** sous l'uid du traitement : `/space`,
+       le dossier de travail et `/space/.claude` (sinon refus nommé, sans démarrer de session) ;
+    4. **outils essentiels** `tmux`, `git` et `curl` :
+       - un seul `apt-get update` partagé ;
+       - `apt` borné (`Acquire::ForceIPv4`, délais HTTP de 10 s, 1 nouvel essai) ;
+       - délai global `timeout 120` s (`CL_PKG_TIMEOUT`) ;
+       - `apk` / `dnf` sinon ;
+       - un outil encore absent → marqueur `/space/.claude-launcher/tools-missing` (`tools-missing:<outils>`) ;
+    5. **« prêt »** : `/space/.claude-launcher/ready`. Le launcher l'attend **300 s au plus** (`userReadyWait`), puis, si
+       le marqueur `tools-missing` existe : refus nommé « outils manquants dans le conteneur : … — installation
+       échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer » (#302
+       ci-dessous). **Image générique** (décision de l'utilisateur, #308 non retenue) : aucune image avec les outils
+       préinstallés n'est recommandée ; les outils sont installés au besoin par le bootstrap ;
+    6. **`gh` après « prêt », en arrière-plan** : `timeout 90` s (`CL_PKG_TIMEOUT_GH`), son **propre** `apt-get update`
+       (l'index est vidé après la première installation), journal `/space/.claude-launcher/gh-install.log`. Le marqueur
+       d'échec suit §8. `gh` absent ne bloque jamais l'ouverture ;
+    7. le `pid1` attend, sous l'uid du traitement.
+    `setpriv --reuid=<uid> --regid=<gid> --clear-groups --no-new-privs --inh-caps=-all` (sans `--bounding-set` : le réduire exige
+    `CAP_SETPCAP`, absente des cinq capacités ; le conteneur est déjà en `drop ALL` + cinq, le passage de l'uid 0 à l'uid du
+    traitement vide les capacités permises et effectives, `no_new_privs` interdit tout regain).
+    claude est installé par l'utilisateur du traitement dans `$HOME` (`/space/.claude/home`, installeur natif, sans
+    root) : il survit à la recréation du conteneur et se met à jour seul.
+  - **Traitement standard** (sessions claude, serveur tmux, terminaux, lectures git/état/fichiers, `/files`) : toujours sous
+    l'uid du traitement. Chaque `exec` du launcher passe par `setpriv` (k8s) ou `docker exec --user=<uid>:<gid>`
+    (docker/podman) ; jamais un `exec` en root. `sudo` n'est **pas** installé pour l'utilisateur et serait inopérant
+    (`no-new-privs`).
+  - **k8s** : `securityContext` du conteneur fixé par le launcher : `runAsUser: 0` (bootstrap), `runAsNonRoot` **non posé**,
+    `allowPrivilegeEscalation: false`, `seccompProfile: RuntimeDefault`, `capabilities.drop: [ALL]` puis
+    `add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]` (paquets, `setpriv` ; justifiés), `privileged: false`. Ces
+    capacités ne sont plus présentes dans le processus de session (permitted/effective vidées par le changement d'uid, `no_new_privs`). **PSA requise : `baseline`**
+    (le profil `restricted` refuse root) ; namespace en `restricted` → refus nommé « le namespace impose le profil
+    restricted : le démarrage d'un projet exige baseline ».
+  - **docker/podman** : `--cap-drop=ALL`, `--cap-add=CHOWN,DAC_OVERRIDE,FOWNER,SETUID,SETGID`,
+    `--security-opt=no-new-privileges`, conteneur démarré en root pour le bootstrap ; `exec` avec `--user=<uid>:<gid>`.
+  - `HOME=/space/.claude/home`, `CLAUDE_CONFIG_DIR=/space/.claude`, `XDG_CONFIG_HOME=/space/.claude/home/.config`.
+  - **Stockage (P29, P30 tranchée)** : au premier démarrage, le **bootstrap, déjà root**, donne le stockage à l'uid du
+    traitement : `chown -R <uid>:<gid>` de `/space` (docker/podman) ou du `subPath` monté (k8s), **une seule fois**. Aucune
+    étape root ajoutée (pas d'initContainer de chown, pas de conteneur ponctuel `--user 0`).
+    - Idempotence : marqueur `/space/.claude/.cl-owner` (dans le volume `.claude`, persistant sous k8s) (`<uid>:<gid>`, écrit après le chown). Marqueur présent → aucun `chown -R`
+      (seul le dossier `/space` lui-même est re-donné, sans récursion, quand son propriétaire a changé : nouveau pod k8s) ; uid du projet changé (M4) → nouveau chown, marqueur mis à jour.
+    - Le chown ne suit pas les liens symboliques (`chown -R -h` sans `-L`) et ne sort pas de `/space`.
+    - **[NEW I1]** Jamais de `chown -R` sur un stockage **existant non vide d'un autre uid** : sans marqueur, s'il existe sous `/space` un fichier (hors dossiers et hors `.claude-launcher`) qui n'appartient pas à l'uid du traitement,
+      le démarrage est **refusé** (refus nommé, `exit 1`, aucun changement de propriétaire) avec le remède `run_as: {uid: <propriétaire>, gid: <groupe>}` (partage avec un autre uid) ou le `chown` à faire soi-même (propriétaire root).
+      Un stockage vide, déjà géré (marqueur) ou à l'uid du traitement n'est pas concerné.
+    - **[NEW #302] Pas de rollback destructif sur échec d'environnement** : si le démarrage du projet échoue pour une raison liée à l'environnement (bootstrap refusé, outils manquants, réseau/apt, droits du stockage), la création **conserve** le projet, son objet (StatefulSet / conteneur) et son dossier : l'objet est **arrêté** (k8s : 0 réplique ; docker/podman : stop — jamais de boucle de redémarrage), l'erreur nomme la cause (« outils manquants : … — le projet est conservé (arrêté) : change l'image ou rouvre-le pour réessayer »). « Ouvrir » relance le bootstrap (nouvel essai) ; un échec « outils manquants » ou « refus du bootstrap » à l'ouverture arrête aussi l'objet sans le supprimer. Seul l'abandon par l'utilisateur (annulation) ou un échec du clone / du `git init` annule et supprime ce que cet appel a créé.
+    - **[NEW I2]** Un backend d'utilisateur qui désigne le PVC / volume / namespace d'un backend de l'administrateur n'est **pas refusé** : un avertissement nommé est ajouté à la déclaration (`warnings`) et au test du backend (étape « partage avec la plateforme », `warn`) ; le partage est sous la responsabilité du déclarant.
+    - **Contrôle d'inscriptibilité** ensuite, sous l'uid du traitement : si `/space` n'est pas inscriptible (stockage qui
+      refuse le chown, NFS `root_squash`, MooseFS sans droits…), **refus nommé** sans démarrer de session : « Le stockage
+      n'est pas accessible en écriture à l'utilisateur 2000:2000 et le launcher n'a pas pu en changer le propriétaire.
+      Exécute sur ton stockage : `chown -R 2000:2000 <dossier>` (procédure dans la documentation). »
+- **Modification après création** :
+  - k8s : patch du StatefulSet, appliqué au prochain démarrage du pod ;
+  - docker/podman : `cpus`, `memory`, `pids_limit` changés **à chaud** par `docker update`, sans recréer. `shm_size` et
+    `gpus` ne se changent pas sur un conteneur existant : le changement **recrée le conteneur après confirmation**
+    (P27 tranché).
+- **Recréation d'un conteneur (P27)** :
+  - **Confirmation explicite** : la boîte de dialogue liste ce qui est **perdu** (tout ce qui a été installé ou modifié dans
+    le conteneur hors du volume : paquets, fichiers hors `/space`) et ce qui est **gardé** (dossier du projet, `.claude`,
+    état et approbation sous `.claude-launcher/`, tous dans le volume).
+  - **Session claude en cours ou terminal ouvert** : la confirmation annonce que le projet sera d'abord fermé (comme
+    « Fermer ») ; sans confirmation, rien ne change.
+  - **Verrou par projet** (une seule recréation à la fois, la seconde est refusée nommément). La confirmation porte un
+    jeton à usage unique lié au projet et aux options demandées.
+  - **Déroulé, avec retour arrière** :
+    1. arrêt du conteneur ;
+    2. renommage en `<nom>-old-<ns>-<aléa>` et étiquetage `cl.recreate-of=<nom>`, `cl.state=old` ;
+    3. création du nouveau conteneur (mêmes labels, nouvelles options, même volume) puis démarrage ;
+    4. suppression de l'ancien seulement après démarrage **et** `inspect` du nouveau (labels, image, montage `/space`) ;
+    5. échec → suppression du nouveau, ancien renommé et redémarré s'il tournait, erreur nommée.
+  - La sauvegarde est **identifiée par ses labels, jamais par un motif de nom** ; la découverte exclut `cl.state=old`.
+    Reprise après un arrêt brutal : ancienne présente et nominale absente → restaurée ; les deux présentes → rien n'est
+    supprimé, « doublon » signalé.
+  - Le volume n'est jamais touché : `docker rm` **sans `-v`**, aucune commande `volume`. Le sondage ne relance ni ne crée
+    rien pendant une recréation. Audit `project.recreate` (options changées, résultat, sans contenu).
+  - k8s : rien de tel. Un changement d'options patche le StatefulSet, et le pod est recréé à son prochain démarrage (un pod k8s ne garde
+    jamais ses installations hors volume).
+
+## 6. Projet arrêté **[NEW]** (P9, principe P18)
+
+**Seul l'état est conservé, et il est conservé sur le backend**, jamais dans le launcher.
+
+| Information | Projet arrêté | Projet en marche (exec, comme aujourd'hui) |
+|---|---|---|
+| Nom, catégorie, backend, état, image, dépôt, création | labels de l'objet | idem |
+| Git (branche, modifié, en avance/retard, dernier commit), template, team | **dernier état connu + date**, lu **sans démarrer** : k8s → annotation `cl.meta` du StatefulSet (lisible à 0 réplique) ; docker/podman → fichier `.claude-launcher/state.json` du projet, dans le volume, lu dans le conteneur arrêté (`docker cp` / `podman cp`, API archive) | en direct, toutes les 30 s ; état réécrit à chaque lecture et avant l'arrêt |
+| Milestones GitHub | API GitHub à partir de `cl.repo` | idem |
+| Attention, sessions en attente | aucune | en direct |
+| Consommation claude.ai du backend | inconnue | lue dans un conteneur en marche de ce backend |
+| `/files/<login>/<cat>/<proj>/…` (LOT-4, `web-server.md`) | **`404 projet arrêté`** (aucune lecture, aucun démarrage) | flux `exec cat` / `tar`, règles `sensitiveRel` appliquées par le launcher, liens résolus dans le conteneur (`realpath`) |
+
+- **Où est écrit le dernier état** (par le launcher, jamais par le projet) :
+  - k8s : annotation `cl.meta` du StatefulSet (patch par l'API ; le pod n'a pas de jeton de ServiceAccount, il ne peut
+    pas l'écrire) ;
+  - docker/podman : fichier `<projet>/.claude-launcher/state.json` **dans le volume** (survit à la recréation du
+    conteneur), écrit par exec à chaque lecture et avant l'arrêt, lu à l'arrêt par l'API archive (`docker cp`).
+    Vérifié le 2026-11-26 sur docker 29.2.1 (srv1) : `inspect` et `cp` d'un conteneur arrêté lisent les labels, le
+    système de fichiers et les volumes sans le démarrer. podman : `podman cp` et l'API archive compatible lisent aussi un
+    conteneur arrêté (documentation ; à confirmer en QUALIF).
+  - Pourquoi k8s diffère : un PVC ne se lit pas sans pod en marche ; l'annotation de l'objet, elle, reste lisible.
+  - Le contenu est **affiché seulement**, jamais exécuté : JSON ≤ 4 Kio, schéma fixe, valeurs échappées. Le fichier
+    étant dans le volume, le contenu du projet peut le modifier : au pire, un état affiché faux, sans autre effet.
+- **Objet supprimé** : plus d'objet, donc plus d'état ; c'est le rôle de la **trace** (§2, §5) : projet visible en
+  erreur avec « Purger ». **Backend injoignable** : ni inspect ni cp possibles, donc trace seulement (§10).
+- **F5** sur un projet arrêté : démarrage (docker/podman `start` 1 à 3 s ; k8s `scale 0→1` 5 à 30 s, jusqu'à 2 min si
+  l'image n'est pas en cache du nœud), relecture, le conteneur **reste en marche** (pas d'arrêt automatique).
+- **Ressources d'un conteneur sans session** (image du projet au repos : `sh` + serveur tmux) : environ 5 à 20 Mio de
+  mémoire, CPU nul ; en k8s, un emplacement de pod du nœud (110 par défaut) et les requêtes de `pod.resources` si
+  l'utilisateur en déclare (réservées même au repos). C'est le calcul de l'utilisateur, pas de la plateforme (règle n°2).
+- `cl.meta` : JSON ≤ 4 Kio (`branch`, `dirty`, `ahead`, `behind`, `head`, `tpl`, `team`, `seen`) ; jamais de contenu de
+  fichier ni de secret. Exige le verbe `patch` sur `statefulsets` (déjà dans la Role requise).
+
+### Plafonds du launcher par utilisateur (D5)
+
+- ≤ **40** processus d'exec simultanés (terminaux, lectures) et ≤ **4** flux `/files` par utilisateur ; au-delà, refus
+  nommé ; compteurs libérés à la fermeture. Aucun plafond de CPU ni de mémoire sur ses backends (D6, risque accepté).
+
+## 6 bis. Approbation de l'environnement d'un projet cloné (#215) **[CHANGED]** (P21)
+
+- **Existant** : registre `trust.json` dans la config partagée du launcher (`core/envtrust.go:71`), hors projet. (L'annotation
+  `cl.trust` de la révision 5 n'était qu'une proposition.) L'espace de l'admin et le mode poste **gardent** ce registre.
+- **Utilisateurs en mode serveur** — règle : par projet, donc **dans le volume du projet**, pour k8s comme pour
+  docker/podman (survit à la recréation du conteneur) : fichier `<projet>/.claude-launcher/trust.json`.
+- **Sécurité : approbation scellée** — le fichier contient, pour chaque fichier d'environnement approuvé, son condensé
+  SHA-256, la date, et `mac = HMAC-SHA256(clé d'approbation de l'utilisateur, uid ‖ liste triée des condensés)`.
+  - La clé d'approbation (32 octets aléatoires, une par utilisateur, créée au premier besoin) est rangée dans le coffre de
+    l'utilisateur **côté launcher** (`users/<uid>/vault/approval.key`) : réglage global de l'utilisateur, jamais
+    envoyée au backend.
+  - À l'ouverture, le launcher lit les fichiers d'environnement et `trust.json` dans le conteneur (exec), recalcule les
+    condensés et le HMAC : approbation valide seulement si tout correspond ; sinon il redemande (#215 : redemandée si ces
+    fichiers changent).
+  - Un dépôt cloné qui embarque un `trust.json` ne peut pas le forger (pas de clé) ; du code déjà exécuté dans le conteneur
+    non plus. Copier l'approbation d'un autre projet de l'utilisateur ne vaut que pour un contenu identique, donc déjà approuvé.
+- **Limites** :
+  - perte ou rotation de la clé → toutes les approbations sont redemandées (échec sûr) ;
+  - le coffre étant en clair (P14), qui lit la racine peut forger une approbation. Mais il a déjà les identifiants des
+    backends ;
+  - le fichier est versionnable par erreur : exclu de git (`.git/info/exclude`, comme le dossier d'attention).
+
+### `env.yaml` d'un projet d'utilisateur (D4, T4, T5)
+
+- **Approbation scellée** (ci-dessus), **et** l'`image` est obligatoirement autorisée :
+  - LOT-3.2 : l'image d'`env.yaml` doit être **égale à l'image par défaut des projets de l'utilisateur**, sinon refus nommé
+    « image non autorisée : seule l'image par défaut est admise (liste d'images : LOT-3.3) ». L'image par défaut est la
+    première image proposée par la plateforme.
+  - LOT-3.3 : elle doit figurer dans la liste `images:` de l'utilisateur.
+  - Syntaxe de l'image validée avant tout usage (`<registre>/<nom>:<tag>` ou `@sha256:`, ≤ 255, jamais de `-` initial ni
+    d'espace).
+- **`env:`** **[NEW #285 cycle 3, Q3]** : table `NOM: valeur` de variables du projet, **pour l'admin comme pour
+  l'utilisateur** (parité).
+  - Fusion `env-template.yaml` → `env.yaml` du projet. Pour un même nom, le **projet l'emporte sur `EXTRA_ENVS`**
+    (niveau projet > utilisateur > plateforme, §7 bis).
+  - Validation d'`EXTRA_ENVS` : noms réservés refusés (`GH_*`, `GITHUB_*`, `GIT_CONFIG*`, `CL_*`, `HOME`, `PATH`…), `$`
+    refusé, valeurs posées telles quelles.
+  - Injection par le **canal unique** (§8 : `source-file` d'un fichier tmpfs `0600`), jamais dans un `argv`, le manifeste
+    ou le `docker create -e`.
+  - **Contenu non fiable** : un `env.yaml` ou un `env-template.yaml` vient du dépôt, parfois cloné. Pour **l'admin comme
+    pour l'utilisateur** **[CHANGED, revue cycle 3]**, `env:` refuse :
+    - les **noms réservés** (ci-dessus) ;
+    - la **liste sensible** d'`EXTRA_ENVS` (`confDangerousEnv` : `ANTHROPIC_*`, `*_PROXY`, `LD_*`, `NODE_OPTIONS`,
+      `BASH_ENV`, `PYTHON*`, `GIT_SSH*`…). Ces variables permettent d'exfiltrer des jetons ou d'exécuter du code.
+    - **Seul l'`EXTRA_ENVS` de l'utilisateur** est exempté de la liste sensible : c'est son propre réglage, pas le contenu
+      d'un dépôt.
+  - **Valeurs qui ressemblent à un secret** → refus nommé, **sans jamais répéter la valeur**. Formes reconnues :
+    `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `sk-ant-`, `AKIA` / `ASIA`, `xox…` (Slack), bloc PEM de clé
+    privée, `Bearer …`.
+  - **Effet d'un refus** : l'ouverture est **refusée nommément, sans démarrer de session** (« variable `<NOM>` de env.yaml :
+    <raison> »). Rien n'est injecté.
+  - **Approbation scellée** d'un dépôt cloné : le **résumé d'approbation** inclut les variables `env:` (nom, origine
+    template ou projet, et le refus éventuel avec sa raison ; jamais la valeur d'un secret reconnu). Le **compteur de
+    risque** compte les variables : jamais « 0 commande » en silence.
+  - **Versionnée avec le dépôt : pas de secret.** L'aide de la ligne « Variables » le dit et renvoie vers `EXTRA_ENVS`
+    pour un secret.
+- `mounts` et `local` d'`env.yaml` sont **refusés** pour un utilisateur (pas de liaison hôte, pas de volume anonyme), et le
+  launcher ne fait **aucun** `os.Stat` ni aucune lecture de son propre système de fichiers à partir d'une valeur du dépôt.
+- MAC de l'approbation non ambigu (§6 bis) : `HMAC(clé, "cl-trust-v1" ‖ longueurs ‖ uid ‖ backend ‖ chemin du projet ‖
+  pour chaque fichier trié : nom ‖ sha256)`, `hmac.Equal`, clé créée en `O_EXCL`, une seule lecture des octets hachés
+  puis analysés.
+
+## 7. Coffre de l'utilisateur **[NEW]** (P14 : en clair)
+
+- `users/<uid>/vault/<backend>/` **en clair**, `0700` / `0600`, comme le coffre actuel de l'admin (risque accepté
+  v6.5.0) : lisible par les administrateurs du stockage partagé et dans les instantanés MooseFS.
+- **Dette assumée** : chiffrement au repos (clé hors racine) dans une prochaine version (issue de suivi proposée).
+- **Création** : le coffre d'un nouveau backend est écrit **dans la même action** que sa déclaration (`userBackendAdd`, §3),
+  tout ou rien ; ensuite, remplacement et suppression par `backendSecretSet` / `backendSecretDelete`. Un coffre orphelin
+  (sans déclaration) est repris à la création ou purgé au retrait (§3) ; le retrait supprime déclaration et coffre
+  ensemble.
+- **Lecture du coffre** : un fichier du coffre qui est un lien symbolique, ou dont les droits dépassent `0600` (dossier
+  `0700`), est **refusé** (le backend est signalé « coffre non conforme », rien n'est lancé).
+- **Certificats** (CA, certificat client, certificat du kubeconfig) : avertissement s'ils sont expirés ou s'ils expirent dans
+  moins de 30 jours (carte du backend et `backendTest`), sans refus.
+- Écrit par l'interface (`backendSecretSet` / `backendSecretDelete`, **hors R1 pour l'utilisateur sur ses propres
+  backends**, `auth.md` §4), aucune relecture sauf état et empreinte ; jamais journalisé, jamais rendu, jamais transmis au
+  navigateur ; passé à `kubectl` (`--kubeconfig`) ou `docker` (`--tls*`) par **le chemin du fichier dans le coffre**, sans
+  copie temporaire (décision security et revue LOT-3.1 : jamais de contenu dans `argv` ni dans l'environnement ; droits et
+  absence de lien vérifiés à chaque usage).
+
+## 7 bis. Configuration de l'utilisateur = configuration de l'admin filtrée **[NEW #281, cycle 2]**
+
+- **Espaces de la fenêtre de réglages (#285, maquette M1 A retenue)** : deux onglets en tête de la fenêtre, « 👤 Mes
+  paramètres » et « 🛡 Administration » (admin seul). Le rail ne montre que les pages de l'onglet actif ; le navigateur,
+  l'en-tête et l'arbre ne changent pas.
+
+  | Espace | Rôles | Pages | Fichiers lus et écrits |
+  |---|---|---|---|
+  | **Mes paramètres** | admin et utilisateur | Backends, Pools, Défauts, Launcher (clés communes ci-dessous), Conteneurs ; Projet sélectionné | ceux de **l'espace de la personne** : pour l'admin, la racine (`backends.yaml`, `config.conf`, `env.yaml` du launcher) ; pour l'utilisateur, `users/<uid>/` |
+  | **Administration** | admin seul (onglet absent pour un utilisateur) | **Plateforme** (clés réservées de `config.conf` : Projets, Couleurs, `CLAUDE_CONFIG_DIR`, `GITHUB_TOKEN` de l'admin), Ce poste, Serveur de maquettes, Interface web | racine et `hubs.<machine>` (inchangés) |
+
+  - **Q1 tranchée, « scinder »** : chez l'admin, « Mes paramètres › Launcher » montre **les mêmes clés communes** que chez
+    l'utilisateur (liste ci-dessous), écrites dans son `config.conf`. Les clés réservées passent dans « Administration ›
+    Plateforme », avec le même composant et les mêmes rubriques. Les valeurs ne bougent pas : seule la page change.
+  - Clé `GITHUB_TOKEN` de l'admin : boîte GitHub de « Plateforme », comme avant. La boîte GitHub de « Mes paramètres »
+    est celle de l'utilisateur (§8) et n'est pas rendue pour l'admin.
+- **Règle de parité** : les pages **Launcher** et **Conteneurs** de l'utilisateur sont celles de l'admin, avec le même
+  composant, la même disposition et les mêmes pastilles d'effet.
+  - Le **filtre se fait par clé côté serveur** : `configModel` / `configOpen` ne renvoient à l'utilisateur que les clés de
+    la liste ci-dessous.
+  - Une rubrique sans clé n'est pas rendue, comme chez l'admin. Aucune nouvelle maquette.
+- **Liste blanche** des clés de `config.conf` admises dans `config.json` › `conf`. Types, bornes, aides, défauts et effets
+  sont ceux de `confmodel` (même validateur) :
+
+| Rubrique | Clés | Particularités pour l'utilisateur |
+|---|---|---|
+| Mise en page des panes | `LAYOUT_MODE`, `LAYOUT_LEFT_LEADER_PCT` | — |
+| Claude Code | `CLAUDE_OPTIONS`, `CLAUDE_DISABLE_MOUSE`, `CLAUDE_EXPERIMENTAL_TEAMS`, `EXTRA_ENVS` | **`CLAUDE_OPTIONS`** **[CHANGED, audit]** : seuls les lettres, chiffres, espaces, `- _ = . , : / @ +` et `${NOM}` sont admis ; `; \| & ' < > ( ) ! * ? ~ #` (et tout autre caractère) sont refusés nommément. **`EXTRA_ENVS`** : noms réservés refusés (`GH_TOKEN`, `GH_*`, `GITHUB_*`, `GIT_CONFIG*`, `CLAUDE_CONFIG_DIR`, `HOME`, `PATH`, `XDG_*`, `LANG`, `CL_*`, `TMUX*`) ; `$` refusé dans les valeurs, qui sont posées **telles quelles** (aucune expansion) ; valeurs injectées comme les jetons (canal unique, §8), jamais dans `argv`, l'URL de l'exec, le manifeste ou le `docker create -e` ; audit : noms seulement |
+| GitHub | (aucune clé de `config.conf`) | la boîte GitHub de l'admin est rendue avec le choix PAT / connexion (§8) ; `GITHUB_TOKEN` de l'admin n'est jamais lu |
+| Reprise de session | `RESUME_MODE`, `RESUME_MAX_AGE_H` | lecture par exec, voir « Reprise » ci-dessous |
+| Teams et panes | `ATTENTION_NOTIFY`, `TEAM_HIDE_IDLE_ENABLED`, `TEAM_HIDE_IDLE`, `LAYOUT_2ROW_LEADER_PCT`, `LAYOUT_3ROW_LEADER_NUM`, `LAYOUT_3ROW_MID_NUM`, `LAYOUT_3ROW_DEN` | — |
+| Conteneurs | `CTR_STOP_ON_EXIT` (défaut désactivé) | arrêt de **ses** conteneurs à la fin de claude, à sa demande, **seulement si l'absence de session tmux est certaine** (`SessionAbsentSure`) : une erreur d'exec, un délai dépassé ou une réponse ambiguë **ne ferment rien** ; **P17 précisé** : le launcher n'arrête jamais un conteneur d'utilisateur de lui-même ; relance sur Ouvrir ou F5 seulement (P20) |
+| Consommation | `USAGE_REFRESH_SEC` | borne basse **300 s pour l'utilisateur** (défaut 300 s) **[CHANGED LOT-5, S0]**, parce que chaque lecture par jeton est une vraie requête : environ 1 jeton pris sur son quota (§4). **60 s pour l'admin** quand il lit avec les identifiants du hub (`/api/oauth/usage`, gratuit). Une lecture par jeton est toujours espacée d'au moins 300 s. Remplace la borne de 120 s du LOT-4 (audit m2), qui supposait un appel gratuit. Une valeur plus basse est refusée avec un message nommé. **[#286]** La rubrique porte aussi la boîte « Claude » (jeton `setup-token`, §4) |
+
+- **Réservées à l'admin, jamais renvoyées** : `GITHUB_DIR`, `GITHUB_DIRS`, `SHARE_WRITE_TIMEOUT` (la rubrique Projets
+  disparaît donc), `CLAUDE_CONFIG_DIR`, `GITHUB_TOKEN`, toute la rubrique Couleurs (`PANE_*`, `COLOR_PALETTE`). Les pages
+  Pools, Poste, Maquettes et Web restent réservées.
+- **Écriture** : `configSave {kind: "config.conf"}` dans l'espace d'un utilisateur écrit `config.json` › `conf`. Les autres
+  champs de `config.json` sont conservés.
+  - Écriture atomique, verrou, `0600`, conflit de version par `mtime` (§3).
+  - Une clé hors liste blanche → refus nommé « `<clé>` : réservée à l'administrateur », rien n'est écrit.
+  - Clé absente de `conf` = défaut de la plateforme (`↺ défaut` la retire).
+  - L'ancien champ `claude_options` est lu comme `conf.CLAUDE_OPTIONS`, puis retiré à la première écriture.
+- **Onglet Conteneurs** : `configSave {kind: "env.yaml"}` écrit `users/<uid>/env.yaml`. Il a les mêmes champs que
+  l'`env.yaml` du launcher de l'admin (`packages`, paquets par gestionnaire, `setup`, `on_start`) et aucun autre : `image`,
+  `mounts`, `env` et toute autre clé sont refusés nommément. Taille ≤ 64 Kio, même analyseur.
+  - Fusion à l'ouverture : **commun de l'utilisateur → `env-template.yaml` → `env.yaml` du projet**, comme l'admin
+    (commun du launcher → template → projet).
+  - L'admin et son `env.yaml` ne sont jamais lus pour un utilisateur.
+  - `setup` et `on_start` s'exécutent dans **ses** conteneurs, sous l'uid du traitement.
+- **Effets** : ceux de `confmodel`, avec la même pastille.
+  - **Immédiat** (dans l'instance de l'utilisateur) : mise en page, masquage, notifications, consommation.
+  - **Sessions claude** (à la prochaine ouverture) : Claude Code, Reprise.
+  - **Réouverture du projet** : Conteneurs, `CTR_STOP_ON_EXIT`.
+  - Les chemins de l'utilisateur lisent la configuration de **son espace**, jamais `a.conf()` de l'admin (test d'isolement).
+- **Reprise de session** : `lastSession` lu **dans le conteneur en marche**, à l'ouverture ou par la boucle de cartes,
+  jamais en démarrant pour lire.
+  - Exec fixe sous `AcquireExec`, 15 s, sortie ≤ 64 Kio, sur `/space/.claude/projects/<ProjectDirName(dossier)>/`.
+  - Lignes émises :
+    - dernier `.jsonl` non vide : identifiant validé `^[0-9a-f-]{36}$`, date ;
+    - `E` si la marque `/end-session` est présente (`grep -qF` dans le conteneur) ;
+    - teammates de `teams/session-<id8>/config.json` : noms ≤ 64 caractères, 50 au plus ;
+    - leader vivant (`kill -0` dans le conteneur).
+  - Mêmes règles que l'admin pour `ResumeShell` (`never` / `ask` / `always`, âge maximal, invite de respawn de la team).
+    Commande tapée : `claude --resume <id>` (id validé). Icône « ↺ » de l'arbre : comme l'admin, d'après la dernière
+    lecture.
+
+### Cohérence des niveaux de réglage (projet, utilisateur, plateforme)
+
+| Niveau (du plus faible au plus fort) | Où | Contenu |
+|---|---|---|
+| **P — plateforme** | chart (`users.*`), constantes du launcher, défauts de `confmodel`, image par défaut de la plateforme | **bornes** (`users.maxProjects`, `users.maxBackends`, `users.runAs`, `allowPrivateNetworks`, borne de 300 s, liste blanche des champs) et **valeurs par défaut** |
+| **U — utilisateur** | `config.json` › `conf` (§7 bis), `users/<uid>/env.yaml`, `backends.yaml` (`images:`, `defaults:`, `pod:` / `container:` et `run_as` de chaque backend) | réglages de l'utilisateur et **défauts de création** de ses projets |
+| **J — projet** | sur le backend : objet (options du pod ou du conteneur §5 bis, uid), `cl.meta` / `state.json` (couleur, mise en page, masquage), `.claude-launcher/env.yaml` (image, environnement) | exceptions propres au projet |
+
+1. **Qui gagne** : valeur effective = **J si posée, sinon U si posée, sinon P**, champ par champ. Une **borne** de P
+   n'est jamais une valeur par défaut : elle s'applique à tous les niveaux et ne se surcharge pas. Une valeur hors borne
+   est refusée nommément, à l'enregistrement **et** à l'usage.
+2. **Deux natures de réglage** :
+   - **Hérités en direct** (mise en page, masquage, Claude Code, Reprise, Consommation, `CTR_STOP_ON_EXIT`, commun
+     Conteneurs) : un projet sans exception suit la valeur actuelle de U ou P. Changer U change tous les projets qui
+     n'ont pas d'exception.
+   - **Copiés à la création** (backend, image, options du pod ou du conteneur, uid) : la valeur de U (`defaults:`,
+     `pod:` / `container:`, `run_as`) est **recopiée sur l'objet** quand le projet est créé, car le projet doit être
+     complet sur son backend (règle de rangement, P18). Changer ces défauts ensuite **ne modifie pas** les projets
+     existants (point **PC1**).
+3. **Affichage** : composants existants seulement, sans nouvel indicateur.
+   - **Hérité** : « Comme le réglage global (`<valeur>`) » (mise en page, masquage d'un projet), ou « défaut : `<valeur>` »
+     sous le champ (pages Launcher et Conteneurs).
+   - **Surchargé** : la valeur est sélectionnée avec « ↺ défaut » ou « ↺ » pour revenir à l'héritage.
+   - **Copiés** : le défaut actuel du backend est affiché **en regard** du champ du projet (M4). Un écart entre la valeur
+     du projet et le défaut actuel n'est pas une erreur.
+4. **Validation croisée** (même code à l'enregistrement et à l'usage) :
+   - **Image** : la liste blanche est `images:` ∪ l'image de la plateforme.
+     - Image du projet absente de la liste (retirée depuis) → refus à l'ouverture, nommé : « image `<x>` retirée de ta
+       liste d'images : rajoute-la (Réglages › Défauts) ou choisis une autre image du projet ». La valeur est montrée
+       hors liste (en rouge) dans les réglages du projet.
+     - `defaults.image` doit être dans la liste (déjà en place).
+     - L'`env.yaml` commun ne peut pas porter d'image.
+   - **Backend par défaut** : `defaults.backend` doit être déclaré. Retirer ce backend sans changer le défaut → refus
+     nommé « `defaults.backend` désigne ce backend : choisis-en un autre avant de le retirer ».
+   - **Ressources** : `limits ≥ requests` ; quantités analysées strictement (§5 bis) ; aucun plafond CPU ni mémoire (P26) ;
+     `users.maxProjects` vérifié à la création.
+   - **uid** : non nul à tous les niveaux (D3) ; ordre Helm → backend → projet (§5 bis).
+   - **Consommation** : `USAGE_REFRESH_SEC ≥ 300`.
+   - **`EXTRA_ENVS`** : noms réservés refusés ; collision avec une variable du launcher refusée.
+5. **Aucun doublon d'écran** : chaque réglage n'a qu'**un** endroit par niveau.
+   - Mise en page : Launcher (U), Projet (J).
+   - Image : Défauts (U : liste et défaut), Projet (J : choix).
+   - Ressources : Backends (U : défauts du backend), Projet (J).
+   - Paquets : Conteneurs (U, commun), `env.yaml` du projet (J).
+   - Les rubriques « Conteneurs » de la page Launcher (comportement : `CTR_STOP_ON_EXIT`) et `container:` d'un backend
+     (ressources par défaut) gardent leurs libellés distincts de l'admin. Aucune valeur n'est éditable à deux endroits du
+     même niveau.
+
+- **PC1 (à confirmer par l'utilisateur, recommandation retenue en attendant)** : un défaut copié qui change ne se propage
+  pas aux projets existants. L'écart est visible dans les réglages du projet (défaut en regard), et « ↺ défauts du
+  backend » l'aligne projet par projet.
+
+## 8. Jeton GitHub de l'utilisateur **[NEW / CHANGED #281]** (P5 « les 2 », LOT-3.3)
+
+| Choix (`config.json` › `github_token`) | Source | Usage |
+|---|---|---|
+| `pat` (défaut) | PAT collé par l'utilisateur, coffre `vault/_github/token` (§7 ; `_` hors DNS-1123 : aucun backend ne porte ce nom) | milestones (launcher), `GH_TOKEN` / `GITHUB_PERSONAL_ACCESS_TOKEN` et git des sessions |
+| `oauth` | jeton de la connexion : en-tête `X-Forwarded-Access-Token`, lu selon `auth.md` §2 (chart `auth.passAccessToken`) | idem ; **en mémoire seulement** |
+
+### PAT
+- Envoi par `githubPatSet {token}` : 1 à 255 caractères `[A-Za-z0-9_]`. Avant toute écriture, le launcher le vérifie par
+  `GET https://api.github.com/user` (`net/http`, 5 s, aucune redirection suivie). Il lit le login du compte et l'en-tête
+  `github-authentication-token-expiration`.
+  - Réponse `401` ou `403` → refus « PAT refusé par GitHub (401) : jeton invalide ou expiré — rien n'a été enregistré ».
+  - GitHub injoignable → refus « GitHub injoignable : PAT non vérifié, rien n'a été enregistré ».
+- **PAT d'un autre compte que le login de l'utilisateur (P2)** : accepté, avec l'avertissement « ce PAT appartient au compte
+  `<login>`, pas à `<ton login>` : tes sessions agiront au nom de ce compte ».
+- Écriture atomique `0600` dans le coffre (§7 : lien symbolique et droits trop larges refusés à la lecture). Le champ est vidé
+  dans l'interface.
+- Le PAT n'est **jamais renvoyé** au navigateur. État exposé : `{set, sha256 (8+4 caractères), login, expires}`.
+  `githubPatDelete` supprime le fichier.
+- Métadonnées du PAT (`login`, `expires`) dans `vault/_github/meta.json`. Elles sont lues avec `Lstat` : un lien symbolique ou
+  des droits plus larges que `0600` → fichier ignoré (état sans login ni expiration), jamais suivi.
+- La révélation (œil) est **refusée** dans l'espace d'un utilisateur, car l'accès est toujours web distant (`DECISIONS.md`
+  config_ui H7).
+
+### Jeton de la connexion (OAuth)
+- Gardé **en mémoire** dans l'instance de l'espace (§9), en une seule valeur : la plus récente reçue. Il est effacé à la
+  libération de l'instance (10 min sans client).
+- `since` = heure de la première réception de cette valeur ; `expires` = `since + 8 h` (jetons d'utilisateur de GitHub App, sans
+  renouvellement). Bandeau 30 min avant `expires`, puis bandeau « expiré » après.
+- **Jeton de la connexion vieux de 8 h ou plus** (`expires` dépassé) : il n'est **pas injecté** à l'ouverture. Le projet
+  s'ouvre comme sans jeton (P1), avec le bandeau « jeton de la connexion expiré (8 h) : reconnecte-toi ou utilise un PAT ».
+- **Jamais écrit** : ni disque, ni `config.json`, ni `settings.json`, ni coffre, ni `audit.jsonl`, ni journal, ni message
+  d'erreur. Jamais transmis au navigateur. Jamais dans `argv` ni dans l'URL d'un `kubectl` ou d'un `docker`, ni dans le
+  manifeste (`env:`) ou le `docker create -e`.
+- `oauth` impose une GitHub App avec les permissions dépôts (contents, issues, pull requests, metadata) et organisation en lecture,
+  **installée** sur les dépôts de l'utilisateur. L'interface le rappelle et conseille un PAT pour les sessions longues.
+- **Mode `oauth` sans jeton (P1)** : plateforme sans `passAccessToken`, ou jeton absent de la requête. Le projet **s'ouvre
+  sans jeton** ; un bandeau nommé l'indique : « jeton de la connexion absent : `gh`, git et milestones sans accès GitHub —
+  choisis un PAT ou demande l'activation à l'administrateur ». **Pas de repli** sur le PAT. Si la plateforme ne transmet pas
+  le jeton, l'interface le dit dès le choix du mode (option grisée avec sa raison).
+
+### Connexion de claude dans la session **[NEW #286, LOT-4]**
+
+- **Jeton de l'utilisateur fourni aux projets (N1)** : `CLAUDE_CODE_OAUTH_TOKEN` posé dans l'environnement de la
+  **session tmux du projet**, par le **canal unique** (§8 « Canal unique des variables de session » ; jamais un `argv`, l'URL,
+  le disque hors tmpfs éphémère, le manifeste ni le `docker create -e`).
+  - Il est pris à la prochaine ouverture ; un changement passe aux nouveaux panes par `set-environment` (P4).
+  - Canari de test sur toutes les sorties.
+- **Un seul jeton, global à l'utilisateur (décision utilisateur, PJ1 annulée)** : le même jeton est injecté dans
+  **toutes** les sessions de projet de l'utilisateur, sur tous ses backends.
+  - Il n'y a **ni réglage par projet, ni « connexion propre au projet », ni priorité** entre sources.
+  - Un jeton par projet est un besoin reporté (issue dédiée, plus tard).
+- **Jeton absent ou refusé** : la session s'ouvre quand même, sans `CLAUDE_CODE_OAUTH_TOKEN`, et claude demandera
+  `/login`. Bandeau (composant d'alertes, orange, non cliquable) :
+  - absent → « claude sans jeton : colle un jeton (claude setup-token) dans Réglages › Launcher › Consommation » ;
+  - refusé (`401` au dernier relevé de consommation) → « jeton claude refusé ou expiré : recrée-le » ;
+  - 11 mois après le collage → « jeton claude créé il y a 11 mois : à renouveler ».
+- Aucun écran de projet ne change : la source est le jeton de l'utilisateur, affiché dans sa boîte « Claude » (§4).
+
+### Variables du navigateur dans la session **[NEW #284, LOT-4 — parité admin]**
+
+- Les sessions des projets d'un **utilisateur** reçoivent, comme celles de l'admin, `CL_BROWSER_HINT` et
+  `CL_BROWSER_PATH_MAP`, par le **canal unique** (§8).
+  - La correspondance va de `/space/PROJETS/<cat>/<proj>` vers `<CL_WEB_URL>/files/<login>/<cat>/<proj>`
+    (`web-server.md`, LOT-4).
+  - Le hint annonce cette URL et l'appariement (`/files/__claude-launcher__/pair`), avec le texte de l'admin.
+  - Pour l'admin : `<CL_WEB_URL>/files/_admin/<cat>/<proj>`.
+  - L'URL est **recalculée à chaque lancement de session** : un login renommé reçoit la nouvelle.
+  - **Le hint contient le jeton d'appariement du navigateur, traité comme un secret** : il passe par le canal unique,
+    jamais par un `argv` (incident argv).
+- **Hook SessionStart qui affiche le hint** **[NEW #284, LOT-4]** :
+  - Le **template ne fournit aucun hook** : `TEMPLATE_claude/settings.json` = `{}`, et `/init-project` n'écrit dans le
+    `.claude/settings.json` du projet que le modèle et l'effort. Rien n'est à changer côté template. Côté admin, c'est
+    le launcher qui le pose dans le `settings.json` de `CLAUDE_CONFIG_DIR` (`SyncBrowserHook(ClaudeDir())`).
+  - Pour un utilisateur, l'équivalent est posé **à chaque ouverture d'un projet** dans `/space/.claude/settings.json`
+    du conteneur (son `CLAUDE_CONFIG_DIR`, commun aux projets du backend).
+    - Idempotent : le hook est reconnu par son marqueur `browserHookMark`, jamais dupliqué, et les **autres hooks et
+      réglages sont conservés** (même édition qu'`editBrowserHook`).
+    - JSON illisible → **laissé tel quel**, rien n'est écrit. Bandeau nommé (composant d'alertes, orange) : « réglages
+      de claude illisibles dans ton stockage : consigne du navigateur non installée ».
+    - Lecture et écriture **par exec, sous l'uid du traitement**, en écriture sûre (`safeWrite` : temporaire puis
+      renommage, aucun lien suivi), taille bornée (64 Kio en lecture comme en écriture ; au-delà, rien n'est écrit, avec
+      le même bandeau).
+    - La commande du hook est fixe, en `sh` pur, et n'affiche que `$CL_BROWSER_HINT` : **aucun jeton ni secret** dans
+      `settings.json`.
+
+### Canal unique des variables de session **[CHANGED — incident argv, `ab6b785`, `5a481d9`, `550e052` ; rapports `security-20261130-argv*.md`]**
+
+1. **Règle** : **aucune valeur secrète, ou qui pourrait l'être, dans l'`argv` d'aucun processus**. Sont visés :
+   `tmux new-session -e`, la valeur d'un `set-environment`, `send-keys`, et `-e` / `env` de `docker exec`,
+   `podman exec` et `kubectl exec`.
+   - Sont concernés : jetons GitHub (PAT, OAuth), `CLAUDE_CODE_OAUTH_TOKEN`, `EXTRA_ENVS`, `env:` du projet,
+     `CL_BROWSER_HINT` et `CL_BROWSER_PATH_MAP`.
+   - Le **jeton d'appariement du navigateur**, contenu dans le hint, est **traité comme un secret**.
+   - Seules les variables fixes et non secrètes du launcher (`userEnvPairs` : `HOME`, `CLAUDE_CONFIG_DIR`,
+     `XDG_CONFIG_HOME`…) restent en `-e` de l'exec.
+2. **Canal unique** (admin et utilisateur, hub et conteneurs) :
+   - la session tmux est créée **sans aucune variable** (`argv` constant) ;
+   - les variables sont posées par **`tmux source-file`** d'un **fichier de commandes** `set-environment NOM "valeur"` :
+     - fichier en **`0600`, sur tmpfs** (`/dev/shm` ou `$XDG_RUNTIME_DIR`), **vérifié** par `stat -f` (type `tmpfs`,
+       sinon refus nommé, sans repli sur disque) ;
+     - créé par `mktemp` (`O_EXCL`, nom `.cl-env.XXXXXX` imprévisible) sous `umask 077` ;
+     - contenu écrit depuis le **stdin** de l'exec ;
+     - supprimé par un `trap` sur **toutes** les sorties (`EXIT HUP INT TERM`) ;
+     - les `.cl-env.*` de plus de 2 min sont **balayés** à chaque usage ;
+   - puis le premier pane est relancé par **`respawn-pane -k`**, pour qu'il hérite des variables ;
+   - **retrait** : `set-environment -r NOM`, sans valeur ;
+   - **session existante** (P4) : même fichier. Les nouveaux panes et teammates héritent des variables ; le claude déjà
+     lancé garde ses valeurs (pastille « sessions claude »).
+   - Hub (admin, sans conteneur) : même principe dans le processus du launcher (fichier temporaire `0600` sur
+     `/dev/shm`, `source-file`, suppression).
+3. **Échappement** : chaque valeur est entre guillemets doubles, avec `\`, `"` et `$` échappés. Un retour à la ligne, un
+   `\r` ou un NUL → **refus nommé** (aucune seconde commande possible). Le nom est validé (`validEnvName`).
+4. **Échec du canal** (pas de tmpfs, `source-file` en erreur) → l'ouverture continue **sans variables**, avec une note
+   nommée (bandeau). Si `respawn-pane` échoue, seuls les nouveaux panes ont les variables, et la note le dit.
+5. **Valeurs tapées dans le shell** (`send-keys` : exports du projet, `CLAUDE_OPTIONS`, souris, teams) :
+   - uniquement des valeurs **non secrètes et validées** ;
+   - `CLAUDE_OPTIONS` et `env:` du projet **refusent les motifs de secrets** (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`,
+     `github_pat_`, `sk-ant-`, `AKIA` / `ASIA`, `xox…`, PEM, `Bearer`), sans écho de la valeur ;
+   - chez l'admin, sans recopie dans `settings.json`, aucun secret n'est tapé et un avertissement est affiché.
+6. **Migration** : à l'ouverture d'une session **existante**, le launcher regarde l'`argv` du serveur tmux.
+   - Tout `-e NOM=` hors de la liste blanche (`userEnvPairs`) donne une note qui ne cite **que les noms**, jamais une
+     valeur.
+   - **Opération obligatoire de mise à jour** (notes de version et procédure de déploiement) :
+     1. fermer et rouvrir chaque projet, ou faire `tmux kill-server` dans les conteneurs de projet existants ;
+     2. **rotation** des secrets qui ont pu être exposés : PAT GitHub, jeton claude, jeton d'appariement.
+- Le jeton reste visible dans l'environnement des processus **du conteneur de l'utilisateur** (son propre conteneur,
+  risque accepté). Il n'est jamais visible dans un `argv`, côté launcher, ni dans l'API du backend.
+
+### git dans la session : `gh auth setup-git` (P3, choix de l'utilisateur)
+- **Jeton non vide, `gh` présent dans l'image** : à chaque ouverture, le launcher exécute par exec, sous l'uid du traitement :
+  `GH_TOKEN="$t" gh auth setup-git --hostname github.com`, avec le jeton lu sur stdin.
+  - Cette commande écrit dans `$HOME/.gitconfig` (persistant dans `.claude/home`) `credential.https://github.com.helper` (une
+    entrée vide, puis `!<chemin de gh> auth git-credential`) et la même chose pour `gist.github.com`.
+  - Le helper **lit `GH_TOKEN` dans l'environnement** au moment de l'appel. La **valeur du jeton n'est jamais écrite** dans le
+    `.gitconfig`. Test : canari absent du fichier.
+- **Marqueur** : `/space/.claude-launcher/gh-helper-set` est posé **seulement si** `setup-git` réussit. Le retrait décrit
+  ci-dessous n'a lieu que si ce marqueur existe ; le marqueur est supprimé ensuite.
+  - **Limite assumée** : un helper `gh` posé à la fois par l'utilisateur et par le launcher ne se distingue pas. Il est
+    retiré au même titre.
+- **Idempotent** : `setup-git` remplace ses propres entrées (`--replace-all`). Le rejouer à chaque ouverture remet le chemin
+  de `gh` à jour si l'image change et ne crée pas de doublon. Les autres entrées du `.gitconfig` ne sont pas touchées.
+- **Jeton changé** : rien à réécrire, puisque le helper lit l'environnement. Les nouvelles valeurs arrivent par
+  `set-environment` (ci-dessus).
+- **Jeton supprimé ou absent** : à l'ouverture suivante, et seulement si le marqueur existe, le launcher retire **seulement** les valeurs
+  `!…gh auth git-credential` (le helper posé par `setup-git`) de `credential.https://github.com.helper` et
+  `credential.https://gist.github.com.helper` (`git config --global --unset-all … '<regex>'`). **[CHANGED, audit security m2]**
+  La valeur vide n'est **pas** retirée. Les helpers de l'utilisateur (`store`, `cache`…) et le reste du `.gitconfig`
+  (`user.name`…) restent intacts.
+- **Installation de `gh` par le bootstrap** (§5 bis, étape 6, **après « prêt »**, en arrière-plan) :
+  - une installation qui a échoué n'est **pas rejouée à chaque démarrage** ;
+  - le marqueur **d'échec seulement**, horodaté, `/space/.claude-launcher/gh-install-tried`, empêche une nouvelle
+    tentative pendant **15 min** (`CL_GH_RETRY`, 900 s) **[CHANGED `73af78d`, remplace 24 h]**. Au-delà, l'ouverture
+    suivante réessaie ;
+  - une fois `gh` installé, le marqueur est retiré et plus aucune tentative n'a lieu ;
+  - journal de l'installation : `/space/.claude-launcher/gh-install.log` ;
+  - le bandeau « `gh` absent » dit si l'installation est **en cours** ou **a échoué**.
+- **`gh` absent de l'image** (`command -v gh` échoue) : pas d'échec silencieux, le projet s'ouvre quand même.
+  - `GH_TOKEN` est injecté quand même.
+  - Aucun `.gitconfig` n'est modifié.
+  - Bandeau nommé : « `gh` absent de l'image `<image>` : git https sans jeton (push/pull demanderont un mot de passe) —
+    l'installation de gh se refait à la prochaine ouverture ; rouvre le projet pour réessayer ».
+- **Échec de `setup-git`** : bandeau « configuration git impossible : `<première ligne filtrée>` » (`ScrubMessage`), ouverture
+  poursuivie.
+
+### Milestones d'un projet d'utilisateur
+- Le dépôt vient de `remote.origin.url`, lu par l'exec de la carte (ligne `O`, 500 caractères au plus). Il est analysé par le
+  launcher : `github.com` seulement, formes https et ssh, identifiants (userinfo) retirés. Sinon : pas de milestones.
+- Le launcher fait 4 appels REST : milestones, issues ouvertes, PR ouvertes, dernière release. Ils partent en `net/http` vers
+  `api.github.com`, avec le jeton en mémoire ; aucun processus `gh` du launcher.
+  - Sémaphore dédié aux utilisateurs, `userMsSem` (2 en vol, tous utilisateurs confondus), distinct de `MsSem` de l'admin.
+  - Clé du cache = projet + empreinte du jeton (4 premiers octets du SHA-256, jamais le jeton). Un changement de jeton
+    donne donc une nouvelle lecture ; les entrées d'une autre empreinte sont purgées.
+  - Le résultat est présenté par le composant de l'admin.
+- Sans jeton : la carte affiche « milestones : jeton GitHub absent ». Un `401` donne « milestones : jeton refusé par GitHub ».
+
+- Audit : `user.github.mode {mode}`, `user.vault.set {kind: github, login}`, `user.vault.delete {kind: github}`,
+  `auth.token.ignored {reason}`. Jamais de valeur ni d'empreinte complète.
+- Hors périmètre (#281) : clone d'un dépôt privé avec ce jeton (issue de suivi).
+- **Présentation** : les bandeaux de ce paragraphe passent par le composant d'alertes existant de l'admin (`alerts` du
+  snapshot de l'utilisateur), en **orange**, **non cliquables** et non masquables.
+  - Un bandeau par type : `github-gh` (`gh` absent), `github-tmux` (canal des variables en échec, ou `respawn-pane` en échec), `github-oauth` (jeton de la connexion
+    absent), `github-expire` (échéance ou expiration), `github-setup` (échec de `setup-git`), `github-vault` (coffre non
+    conforme), `github-misc` (autre).
+  - Les notes de la dernière ouverture remplacent les précédentes.
+  - Le choix du jeton (`github_token` de `config.json`) lu pour ces bandeaux est gardé en cache 5 s ; `githubTokenMode`
+    invalide ce cache.
+  - La boîte GitHub reprend la page Launcher de l'admin
+  (maquette M1 A). L'organisation du navigateur n'est pas modifiée.
+
+## 9. Routage par utilisateur (P1) — formes livrées en LOT-2
+
+- Une identité → son espace : une instance d'état d'interface par utilisateur (créée à la première connexion, libérée
+  10 min après le dernier client). SSE, terminaux et `/files` sont filtrés par identité : chaque client ne reçoit que
+  les événements de son espace (`hello` et `ping` compris), plus de diffusion commune. Admin et modes sans identité :
+  inchangés.
+- **Instance d'un utilisateur** (LOT-2) : méthodes servies `clientInfo`, `init`, `setPrefs`, `setTheme`, `configFiles`,
+  `configOpen`, `configValidate`, `configSave` (fichier `backends.yaml` de l'espace seulement). Méthodes R1 → refus R1 ;
+  autres → `error` « … indisponible dans votre espace » (projets, coffre et tests de backend arrivent en LOT-3).
+- `init` (utilisateur) : `{state: {rows: []}, cards: null, help, prefs (config.json › affichage), server, access, user, space}`.
+- `clientInfo` : `{remote, access, user, space}`.
+- `space` = `{admin: bool, login, backends: [{name, type}], empty: bool, error?}`. `empty` vrai → « Ajoute ton premier
+  backend ». Jamais d'identifiant numérique ni de chemin serveur.
+- `/files/…` pour un utilisateur : `404` en LOT-2 (aucun projet) ; servi par exec à partir de LOT-3.2 (§6).
+- Un utilisateur ne voit que ses backends et projets. L'admin voit son espace (la racine) ; il ne voit pas les espaces
+  des autres (méthode `userList` seulement, §11).
+
+## 10. Backend injoignable **[NEW / CHANGED LOT-5]** (#259)
+
+| État d'un backend | Condition | Interface |
+|---|---|---|
+| `ok` | dernier sondage réussi | normal |
+| `unreachable` | **3 échecs consécutifs** du sondage (E3, attente croissante de 10 s à 5 min) de type réseau : refus de connexion, délai, DNS, TLS injoignable | projets de la **trace** affichés « ⊘ injoignable depuis … » (nom et catégorie seulement : l'état vit sur le backend), actions désactivées avec la raison, Purger disponible |
+| `forbidden` | identifiants refusés : `401`, jeton révoqué, certificat client ou CA expiré, `Unauthorized` du moteur | « identifiants à renouveler » + lien vers la fiche du backend |
+| `degraded` | `403` sur un verbe requis, PVC ou volume absent | message précis : verbe et ressource, ou « PVC <nom> absent » |
+| `refused` | ssh en mode serveur (§3) | « ssh interdit en mode serveur » |
+| `paused` **[NEW]** | backend mis **en pause** par l'utilisateur (`paused: true`, ci-dessous) | « ⏸ en pause » ; aucun sondage, aucune alerte, actions désactivées avec « backend en pause : reprends-le dans sa fiche » |
+
+- **Classement** : sur le **code ou le type** d'erreur (code HTTP de l'API k8s ou du moteur, erreur réseau ou TLS typée), **jamais** sur un texte de sortie.
+  - `forbidden`, `degraded` et `refused` sont posés **dès le premier** sondage qui les constate.
+  - `unreachable` est posé après 3 échecs réseau consécutifs.
+  - Un seul succès → `ok`.
+- **`since`** : date du **premier** échec de la série (pour `unreachable`), ou du constat (autres états). Elle est
+  transmise dans `rowUnreach {backend, state, reason, since}` (arbre) et dans `backendStates` (fiche).
+- **Page Backends** : la colonne « État » existante affiche `ok` / « injoignable depuis … » / « identifiants à
+  renouveler » / « droits insuffisants : <verbe> » / « ⏸ en pause ». Pour un utilisateur, `backendStates` est
+  alimenté par le sondeur, en plus des secrets manquants (`secret_missing`).
+- **Terminaux** : un exec coupé (terminal d'un projet ouvert) donne :
+  - une ligne dans le terminal : « ⊘ backend <nom> injoignable — nouvelle tentative dans N s (session tmux intacte sur
+    le backend) » ;
+  - l'onglet reste ouvert, **déconnecté**, et la saisie est refusée avec la raison ;
+  - **nouvelle tentative au rythme du sondeur**, une seule en vol par onglet. Au retour, **rattachement automatique**
+    à la **même** session tmux (`tmux -C attach`), avec la ligne « ✓ rattaché » ;
+  - **même session seulement** : même objet (nom et date de création du conteneur ou du pod) et même session tmux.
+    Sinon, la ligne « projet redémarré ou arrêté : Ouvrir pour le relancer », **sans démarrage** (P20) ;
+  - fermer l'onglet arrête les tentatives ;
+  - pas de tentative tant que le backend est `paused`.
+- **Écritures** refusées hors ligne, avec la raison, **jamais mises en file** : actions de projet, `projectApply`,
+  `configSave` d'un projet, terminal.
+- **Alerte après 5 min** (décision utilisateur Q1) : **une alerte par backend** (`backend-<nom>`, composant d'alertes,
+  orange) : « backend <nom> injoignable depuis 5 min ».
+  - Elle est **non masquable** (pas de ✕) tant que le backend reste `unreachable`.
+  - Elle est **retirée seule** au retour (`ok`) ou à la mise en pause.
+  - Les états `forbidden` et `degraded` ont la même alerte (« identifiants à renouveler » / « droits insuffisants »),
+    immédiate et non masquable.
+- **Backend éteint volontairement : mise en pause** (contournement de l'alerte non masquable, sans la rendre masquable) :
+  - case « En pause » dans la fiche du backend (Mes paramètres › Backends), écrite `paused: true` dans **son**
+    `backends.yaml` (liste blanche §3) ;
+  - effets : sondage, découverte, alertes et tentatives des terminaux **arrêtés** ; projets de la trace affichés « ⏸ en
+    pause » ; rien n'est arrêté ni supprimé sur le backend ;
+  - la reprise (case décochée) relance un sondage immédiat ;
+  - audit `backend.paused` / `backend.resumed`.
+- **Audit** (sans secret, sans message brut) :
+  - `backend.unreachable {backend, state, since}` au passage dans un état autre que `ok` ;
+  - `backend.ok {backend, duration}` au retour ;
+  - `backend.paused`, `backend.resumed`.
+- **Pools** : l'état est **par machine** (« injoignable (peut-être sur m1, m2) », §5). L'alerte de 5 min vise le backend
+  quand **toutes** ses machines sont injoignables, sinon une alerte nomme les machines en cause.
+- **Admin** : inchangé (diagnostics actuels de ses backends). L'alerte de 5 min pour ses backends distants est une
+  proposition pour plus tard.
+
+## 11. Méthodes web **[NEW / CHANGED]**
+
+| Méthode | Rôle | Effet |
+|---|---|---|
+| (existantes) `configOpen/Save/Validate` sur `backends.yaml`, `secretSet/Delete/Status`, `backendTest`, `create`, `open`, `refresh`… | user | **portée = espace de l'identité** ; fichiers de l'admin réservés à l'admin (R1 inchangée) ; `refresh` démarre un projet arrêté (§5) |
+| `userBackendAdd` | user | **création atomique** d'un backend avec ses secrets (§3 « Création ») ; validation complète, puis écriture tout ou rien ; réponse `{ok, backend, warnings}` ou `{ok:false, field, code, msg}` ; aucun test automatique |
+| `userBackendRemove` | user | retire la déclaration **et** le coffre sous le même verrou (coffre orphelin purgé ; « backend inconnu » sans l'un ni l'autre ; échec de suppression du coffre → erreur « réessaie ») ; plafond des dépôts (60/min) ; ses projets disparaissent de l'arbre (traces purgées après confirmation), rien n'est supprimé chez l'utilisateur |
+| `configModel` / `configOpen` / `configValidate` / `configSave` `{kind: "config.conf"}` | user | **[CHANGED #281]** espace de l'utilisateur → `config.json` › `conf`, modèle filtré par la liste blanche (§7 bis) ; clé hors liste → refus nommé ; audit `user.config.save {kind, keys}` (noms seulement) |
+| `configOpen` / `configValidate` / `configSave` `{kind: "env.yaml"}` | user | **[NEW #281]** `users/<uid>/env.yaml` (champs de l'`env.yaml` du launcher seulement, §7 bis) ; audit `user.config.save` |
+| `configSave` `{kind: "backends.yaml"}` avec `pools:` / `pool` | user | **[NEW #285]** sa propre rubrique `pools:` (§3 « Pools ») **hors R1** ; bornage de chaque adresse obtenue ; refus nommés ; audit `user.backend.pools {pools, hosts}` (noms seulement) |
+| `backendTest` (backend sur un pool) | user | **[CHANGED #285]** un résultat par machine (`steps` préfixés par la machine) ; un jeton du plafond par minute **par machine**, `429` nommé si le reste est insuffisant |
+| `claudeTokenStatus` | user **et admin** (par compte, §4) | **[NEW #286]** `{set, sha256, since, usage: {ok, err?}}` (§4) ; jamais de valeur. Utilisateur : + `source` (`token`\|`none`). Admin : + `source` (`token`\|`hub`\|`none`, source effective de l'injection), `tokenSet`, `usageSource` (`hub`\|`none`), `usageNote` (texte affiché dans la boîte) |
+| `claudeTokenSet` / `claudeTokenDelete` | user **et admin** (coffre du compte) | **[NEW #286]** `{token}` → vérifié puis écrit dans `vault/_claude/` (§4) ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set {kind: claude}` / `user.vault.delete {kind: claude}` |
+| `backendStates` | user | **[CHANGED #259]** par backend : `{state: ok\|unreachable\|forbidden\|degraded\|refused\|paused, since, reason, machines?}` (§10), plus `secret_missing` comme avant ; jamais de message brut |
+| `githubTokenStatus` | user | **[NEW #281]** `{mode, pat: {set, sha256, login, expires}, oauth: {available, present, since, expires}}` (§8) ; jamais de valeur de jeton |
+| `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
+| `githubPatSet` | user | **[NEW #281]** `{token}` → vérifié (`GET /user`), écrit dans le coffre ; réponse `{ok, login, expires, warning?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) |
+| `githubPatDelete` | user | **[NEW #281]** supprime le PAT du coffre ; `{ok}` |
+| `usage` (état d'interface) | user | **[NEW #281]** consommation et connexion du backend du projet sélectionné, dans les champs existants de l'admin (`usage`, `usageMsg`, `stale`, `login`, `loginBad`, §4) ; aucun champ ni composant nouveau |
+| `projectPurge` | user | efface la trace d'un projet introuvable (§5) ; jamais de suppression sur le backend |
+| `userList` | admin (R1, `auth.md` §4) | `{users: [{login, backends, state}]}` : login, nombre de backends, état ; jamais d'identifiant numérique |
+
+- Audit : `user.backend.add/remove`, `user.vault.set`, `user.github.mode`, `auth.token.ignored`, `backend.unreachable/ok`, `backend.refused`, `project.refreshstart`,
+  `project.purge`.
+
+## 12. Sécurité — règles vérifiables
+
+1. Le processus du launcher n'exécute **aucun** `git` ni lecture de fichier sur le stockage d'un utilisateur tiers (test :
+   espace tiers simulé, traçage des appels `exec.Command` / `os.Open`).
+2. Kubeconfig avec `exec` ou `auth-provider` → refus à l'enregistrement (test).
+3. Compte k8s trop puissant → avertissement avec la Role minimale, enregistrement accepté (P19, faux `SelfSubjectAccessReview`). ssh (type, `ssh://`, pool ssh) en mode serveur : écarté au chargement avec diagnostic, refusé à l'enregistrement ;
+   conservé en mode poste (tests des deux modes).
+4. docker/podman sans TLS ou sans vérification : accepté avec l'avertissement « root sur l'hôte » (test du texte) ;
+   `unix://` pour un utilisateur → refus.
+5. Coffre : `0700`/`0600`, jamais journalisé ni rendu (test) ; chiffrement = dette.
+6. Aucune donnée d'un utilisateur visible par un autre (SSE, terminaux, `/files`, état) — test d'isolement critique.
+7. Jeton OAuth, jeton claude (`setup-token`, #286) : jamais écrits hors du coffre (le jeton claude) ni sur disque (le jeton OAuth), ni dans un journal. Test canari : recherche dans `audit.jsonl`, les journaux, `users/`,
+   tout `settings.json`, le `.gitconfig` du conteneur (qui ne garde que le helper `gh` ; les helpers de l'utilisateur sont
+   intacts après un retrait), l'`argv` et l'URL des `kubectl`/`docker` factices, et les réponses au
+   navigateur. Il n'est présent que dans le stdin de l'exec. En-tête ignoré dans chacun des cas de `auth.md` §2 (test).
+8. `/files` d'un projet arrêté → `404` sans démarrage ; F5 → démarrage sans session claude ; aucun arrêt automatique ;
+   le sondage ne relance jamais un projet arrêté (P20 tranché).
+10. **Aucune donnée projet dans le launcher** : `users/<uid>/` ne contient que `backends.yaml`, `vault/`, `config.json`,
+   `env.yaml` (§7 bis), `traces.json` (champs de §2 seulement) — test de schéma. Purger n'émet aucune commande vers le backend.
+11. Identifiants **collés** seulement : aucune API ne lit un chemin local ; contrôles PEM/YAML/taille (test).
+13. **[NEW #281 cycle 2]** Config de l'utilisateur (§7 bis), tests de table :
+   - `CLAUDE_OPTIONS` avec un caractère interdit → refus ;
+   - `EXTRA_ENVS` avec un nom réservé (dont `GH_*`, `GIT_CONFIG*`) ou un `$` dans la valeur → refus ;
+   - canari d'`EXTRA_ENVS` absent de l'`argv` et de l'URL de l'exec ;
+   - `CTR_STOP_ON_EXIT` avec exec en erreur → aucun arrêt ;
+   - repli tmux (`-e` en échec) → variables présentes après `respawn-pane`.
+12. Approbation : un `trust.json` sans HMAC valide (forgé, copié pour un autre contenu, clé changée) est ignoré et
+   l'approbation redemandée (tests) ; la clé d'approbation n'est jamais envoyée au backend.
+9. Aucun PVC ni volume créé ou supprimé par le launcher (test : kubectl/docker factices, aucun `create pvc` / `volume create`).

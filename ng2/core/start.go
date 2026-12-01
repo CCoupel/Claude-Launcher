@@ -81,6 +81,9 @@ func StartCommands(cfg Config, path, latest string, mode LaunchMode) (start, cop
 			initPre += `if [[ -z $_ip_arg ]]; then read -rp ` + Shq(q) + ` _r; [[ "$_r" == [nN]* ]] || _ip_arg='/start-session'; fi; `
 		}
 	}
+	// ATTENTION : tout ce qui est composé ici est TAPÉ dans le shell du projet (argv, scrollback tmux, historique). Seules des valeurs NON secrètes y figurent : ClaudeOptions
+	// (refusé à l'enregistrement s'il ressemble à un secret : confmodel.go) et les env: du projet (versionnées avec le dépôt, valeur ressemblant à un secret refusée :
+	// CheckProjectEnvVars, ProjectEnvExports). Les secrets passent par settings.json ou le fichier de commandes sur tmpfs (userghinject.go), jamais par ce texte.
 	start = initPre + ClaudeBin() + " " + cfg.ClaudeOptions + initArg
 
 	// Reprise de la dernière conversation (resume.go) : si elle est choisie, ni
@@ -93,6 +96,9 @@ func StartCommands(cfg Config, path, latest string, mode LaunchMode) (start, cop
 			}
 			start = pre + "if [[ -n $_rs ]]; then " + resume + "; else " + start + "; fi"
 		}
+	}
+	if env, err := LoadEnvFull(path); err == nil { // variables du projet (env: de env.yaml / env-template.yaml, #285) : exportées dans le shell de démarrage, reprise comprise
+		start = ProjectEnvExports(env.Env) + start
 	}
 	// teamleader en attente (#223) : dossier d'état vu de la session (le script a déjà fait cd dans le projet : hôte,
 	// conteneur et pod), exporté dans le shell du pane du teamleader seulement — les teammates (autres panes) ne

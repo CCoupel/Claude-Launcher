@@ -14,7 +14,8 @@ import (
 	"time"
 )
 
-const usageURL = "https://api.anthropic.com/api/oauth/usage"
+// usageURL : point de consommation de l'admin ; var pour que les tests ne joignent jamais le vrai service (DisableExternalNetworkForTests).
+var usageURL = "https://api.anthropic.com/api/oauth/usage"
 
 // Contrat avec le template : le panneau milestone des projets lit (et alimente)
 // ~/.cache/claude-launcher/usage.json (et usage.json.err) — chemin partagé avec
@@ -114,6 +115,11 @@ type Limit struct {
 	Percent  float64 `json:"percent"`
 	Severity string  `json:"severity"`
 	ResetsAt string  `json:"resets_at"`
+	// En-têtes de limites d'un jeton setup-token (#291) : titre à afficher, fenêtre qui limite, infobulle, statut (allowed | allowed_warning | rejected)
+	Title    string `json:"-"`
+	Limiting bool   `json:"-"`
+	Tip      string `json:"-"`
+	Status   string `json:"-"`
 	Scope    struct {
 		Surface string `json:"surface"`
 		Model   struct {
@@ -124,6 +130,9 @@ type Limit struct {
 }
 
 func (l Limit) Label() string {
+	if l.Title != "" {
+		return l.Title
+	}
 	switch l.Kind {
 	case "session":
 		return "Session"
@@ -222,24 +231,31 @@ func ReadUsage() Usage {
 	u.ReadAt = st.ModTime()
 	SyncUsageLevels(time.Now()) // niveaux du panneau milestone (#237) : stat seul si à jour
 	b, _ := os.ReadFile(path)
+	u.Limits = ParseUsageLimits(b)
+	return u
+}
+
+// ParseUsageLimits : limites d'un usage.json (format de l'endpoint), triées comme l'affichage de l'admin ; vide si illisible.
+func ParseUsageLimits(b []byte) []Limit {
 	var doc struct {
 		Limits []Limit `json:"limits"`
 	}
+	var out []Limit
 	if json.Unmarshal(b, &doc) == nil {
 		for _, l := range doc.Limits {
 			if l.Kind != "" {
-				u.Limits = append(u.Limits, l)
+				out = append(out, l)
 			}
 		}
 	}
-	sort.SliceStable(u.Limits, func(i, j int) bool {
-		a, b := u.Limits[i], u.Limits[j]
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
 		if a.rank() != b.rank() {
 			return a.rank() < b.rank()
 		}
 		return a.Label() < b.Label()
 	})
-	return u
+	return out
 }
 
 // credentialsPath : identifiants de claude, dans SA config (CLAUDE_CONFIG_DIR

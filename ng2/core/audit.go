@@ -46,6 +46,7 @@ type AuditEntry struct {
 	Target  string // méthodes R1 : identifiant court (kind de config, nom de backend), jamais une valeur
 	OK      bool
 	Err     string // court : forbidden, invalid, error
+	Reason  string // raison interne d'un refus d'hôte (form | range | dns) : diagnostic administrateur, jamais montrée à l'utilisateur
 }
 
 type auditAgg struct {
@@ -165,6 +166,9 @@ func (a *Audit) Record(e AuditEntry) error {
 	}
 	if e.Phase != "" {
 		rec["phase"] = e.Phase
+	}
+	if e.Reason != "" {
+		rec["reason"] = e.Reason
 	}
 	if werr := a.writeLocked(rec); werr != nil {
 		return werr
@@ -296,7 +300,7 @@ func auditClean(e AuditEntry) AuditEntry {
 		return s
 	}
 	e.Method = cut(e.Method, 64)
-	if _, known := ClassOf(e.Method); !known && e.Method != "events" && e.Method != "files" {
+	if _, known := ClassOf(e.Method); !known && e.Method != "events" && e.Method != "files" && e.Method != "backend.call" && e.Method != "backend.refused" && e.Method != "project.recreate" && e.Method != "auth.token.ignored" {
 		e.Method = "unknown"
 	}
 	e.Target, e.Project = cut(e.Target, 128), cut(e.Project, 128)

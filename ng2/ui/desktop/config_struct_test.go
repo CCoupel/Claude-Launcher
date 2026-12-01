@@ -286,21 +286,40 @@ func TestProjectSettingsCalls(t *testing.T) {
 			close(release)
 		}
 	})
-	t0 := time.Now()
-	s := call("projectSettings", map[string]any{"path": proj})
-	if d := time.Since(t0); d > time.Second {
-		t.Errorf("projectSettings : %v avec a.mu tenu", d)
+	// preuve déterministe (pas de seuil de durée) : l'appel TERMINE pendant que a.mu est tenu — s'il l'attendait, il ne finirait jamais avant la libération (jamais faite avant la fin du test)
+	heldCall := func(m string, args map[string]any) map[string]any {
+		t.Helper()
+		done := make(chan map[string]any, 1)
+		go func() {
+			b, _ := json.Marshal(args)
+			res, err := a.Dispatch(m, b)
+			if err != nil {
+				done <- map[string]any{"__err": err.Error()}
+				return
+			}
+			out, _ := json.Marshal(res)
+			var v map[string]any
+			_ = json.Unmarshal(out, &v)
+			done <- v
+		}()
+		select {
+		case v := <-done:
+			if e, ok := v["__err"]; ok {
+				t.Fatalf("%s : %v", m, e)
+			}
+			return v
+		case <-time.After(60 * time.Second): // borne de sécurité seulement : le verrou n'est PAS libéré pendant l'attente
+			t.Fatalf("%s bloqué par a.mu tenu", m)
+			return nil
+		}
 	}
+	s := heldCall("projectSettings", map[string]any{"path": proj})
 	if s["open"] != false || s["envExists"] != true || s["image"] != "docker.io/library/debian:12" || s["colorAuto"] != true ||
 		len(s["merged"].([]any)) == 0 || s["envMtime"] == "" {
 		t.Fatalf("réglages : %v", s)
 	}
-	t0 = time.Now()
-	ap := call("projectApply", map[string]any{"path": proj, "color": "22", "env": map[string]any{
+	ap := heldCall("projectApply", map[string]any{"path": proj, "color": "22", "env": map[string]any{
 		"mtime": s["envMtime"], "changes": []any{map[string]any{"op": "set", "at": []string{"packages"}, "value": []any{"jq", "git"}}}}})
-	if d := time.Since(t0); d > time.Second {
-		t.Errorf("projectApply : %v avec a.mu tenu", d)
-	}
 	if ap["ok"] != true || ap["env"].(map[string]any)["saved"] != true {
 		t.Fatalf("écriture : %v", ap)
 	}
@@ -478,5 +497,57 @@ func TestProjectApplyColorSavedWhenBackendFails(t *testing.T) {
 	}
 	if a.conf().ProjectColors["alpha"] != "22" {
 		t.Errorf("config.conf non relue à chaud : %v", a.conf().ProjectColors)
+	}
+}
+
+// #285 : le découpage Launcher / Plateforme de l'interface (ST_COMMON_KEYS de settings.js) coïncide EXACTEMENT avec la liste blanche du serveur
+// (core.UserConfKeyAllowed) sur toutes les clés du modèle de config.conf — sinon une clé commune tomberait en Plateforme (inaccessible à l'utilisateur) ou
+// une clé réservée s'afficherait dans Launcher.
+func TestLauncherScindeCoincideAvecListeBlanche285(t *testing.T) {
+	sandbox(t, "", "alpha")
+	var r recorder
+	a := newApp(t, r.emit)
+	res, err := a.Dispatch("configModel", json.RawMessage(`{"kind":"config.conf"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(res)
+	var m struct {
+		Model struct {
+			Settings []struct{ Key string } `json:"settings"`
+		} `json:"model"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil || len(m.Model.Settings) == 0 {
+		t.Fatalf("modèle de config.conf illisible : %v", err)
+	}
+	js, err := os.ReadFile(filepath.Join("frontend", "settings.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(js)
+	i := strings.Index(src, "const ST_COMMON_KEYS = new Set([")
+	if i < 0 {
+		t.Fatal("ST_COMMON_KEYS absent de settings.js")
+	}
+	blk := src[i : i+strings.Index(src[i:], "]);")]
+	common := map[string]bool{}
+	for _, f := range strings.Split(blk, "'") {
+		if f != "" && strings.ToUpper(f) == f && !strings.ContainsAny(f, " ()[]=") {
+			common[f] = true
+		}
+	}
+	for _, s := range m.Model.Settings {
+		if got, want := common[s.Key], core.UserConfKeyAllowed(s.Key); got != want {
+			t.Errorf("%s : ST_COMMON_KEYS=%v, liste blanche du serveur=%v", s.Key, got, want)
+		}
+	}
+	for k := range common {
+		found := false
+		for _, s := range m.Model.Settings {
+			found = found || s.Key == k
+		}
+		if !found {
+			t.Errorf("ST_COMMON_KEYS cite %s, absent du modèle de config.conf", k)
+		}
 	}
 }

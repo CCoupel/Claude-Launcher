@@ -152,11 +152,12 @@ que l'ingress externe attend v7.0.0.
 | `auth.existingSecret` | chaîne | — | **oui** si `auth.github.enabled` | Secret du namespace, clés `client-id`, `client-secret` (application **GitHub App** de l'environnement, P8) ; jamais dans les valeurs ; absent du cluster → le pod ne démarre pas (nommé par `NOTES.txt`) |
 | — (cookie) | — | — | — | **[rev1]** `cookie-secret` généré par le chart (Secret `<release>-auth-cookie`, 32 caractères, `keep`, réutilisé par `lookup`) |
 | `auth.github.clientId` / `auth.github.clientSecret` | chaînes | `""` | — | **[addendum 3, LOT-3]** alternative à `auth.existingSecret` : le chart crée le Secret `<release>-github` (`client-id`, `client-secret`). Réservé à `PRIVATE/<ENV>/values-local.yaml` (jamais commité). **Avertissement** (`values.yaml`, `NOTES.txt`, guide) : `helm get values` et `helm template` l'affichent en clair, il est stocké dans le Secret de release Helm ; `existingSecret` reste **recommandé**. Rendu : les deux posés → refus (« auth.existingSecret et auth.github.clientId/clientSecret sont exclusifs ») ; `clientId` sans `clientSecret` (ou l'inverse) → refus ; GitHub activé sans aucun des deux → refus. `NOTES.txt` ne l'affiche jamais. Contrôle `scripts/ci.sh` : `clientSecret` non vide dans un fichier suivi par git (`deploy/helm/values-*.yaml`, tout `*.yaml` suivi) → échec (Helm ne sait pas d'où vient une valeur) |
-| `auth.admins` | liste de logins GitHub | `[]` | **oui**, non vide, si `auth.github.enabled` | rôle `admin` (R1) ; chaque entrée validée (forme d'un login, sans doublon) |
+| `auth.admins` | liste de logins GitHub | `[]` | **[CHANGED v7.1.0]** non vide si `auth.github.enabled` **et** `auth.localAdmin.enabled: false` ; **vide permis** avec le compte local (admin de fait, hôte interne seul) | rôle `admin` (R1) ; chaque entrée validée (forme d'un login, sans doublon). Vide : aucun login GitHub n'est admin, les actions R1 ne se font que par `admin@local` depuis l'hôte interne (`auth.md` §2 bis) |
 | `auth.localAdmin.enabled` | booléen | `true` (P9) | — | **[rev1]** compte `admin@local` (`contracts/auth.md` §8) |
 | `auth.localAdmin.existingSecret` | chaîne | `""` | — | **[rev1]** Secret fourni (clé `htpasswd`, ligne `admin@local:$2[aby]$<coût≥10>$…`, contrôlée au rendu par `lookup` quand le cluster est joignable ; mot de passe ≥ 20 caractères aléatoires : consigne) ; vide : Secret `<release>-local-admin` généré (P11) |
 | `auth.localAdmin.hosts` | liste | `[<ingress.host>]` | — | **[rev1]** hôtes où le compte local est admis (`CL_AUTH_LOCAL_ADMIN_HOSTS`) ; l'hôte externe y est **refusé au rendu** (P10) |
 | `auth.users` | liste de logins GitHub | `[]` | — | rôle `user` (P2) : terminaux et projets, pas d'écriture R1 ; un login présent dans les deux listes est refusé au rendu |
+| `auth.passAccessToken` | booléen | `false` | — | **[NEW v7.1.0, #281]** `--pass-access-token` des **deux** instances d'oauth2-proxy (interne et externe) et `CL_AUTH_PASS_ACCESS_TOKEN=1` dans le conteneur `launcher`. Sert au mode « jeton de la connexion » des utilisateurs (`user-backends.md` §8, `auth.md` §2). Exige une **GitHub App** avec les permissions dépôts (contents, issues, pull requests, metadata) et organisation en lecture, **installée** sur les comptes ou organisations des utilisateurs. Le jeton d'utilisateur expire au bout de 8 h, sans renouvellement (voir `auth.sessionRefresh`). `NOTES.txt` l'indique quand la valeur est `true`. QUALIF : `true` ; PROD : au choix de l'admin |
 | `auth.sessionDuration` | durée (`h`, `m`) | `8h` | — | `--cookie-expire` ; minimum `15m`, maximum `168h` |
 | `auth.sessionRefresh` | durée | `1h` | — | `--cookie-refresh` (< `sessionDuration`, `0` interdit). **[addendum 2, m6]** Le fournisseur GitHub n'a pas de jeton de renouvellement : rien n'est revérifié chez GitHub ; la révocation est la liste du launcher (`CL_AUTH_*`, relue à chaque requête) ou la rotation du `cookie-secret` |
 | `auth.proxy.image.repository` | chaîne | `quay.io/oauth2-proxy/oauth2-proxy` | — | image du sidecar |
@@ -178,9 +179,9 @@ que l'ingress externe attend v7.0.0.
 
 | Conteneur | Port | Rôle |
 |-----------|------|------|
-| `auth-proxy` (oauth2-proxy) | `http` 8080 (seul port du Service) | `--provider=github`, `--github-user=<admins ∪ users>`, `--email-domain=*`, `--upstream=http://127.0.0.1:8081/`, `--http-address=0.0.0.0:8080`, `--reverse-proxy=true`, `--pass-user-headers=true`, `--pass-access-token=false`, `--skip-provider-button=true`, `--api-route=^/api/`, `--skip-auth-route=GET=^/signed-out$`, `--cookie-name=_cl_auth`, `--cookie-secure=true`, `--cookie-samesite=lax`, `--cookie-expire`, `--cookie-refresh`, `--custom-templates-dir=/etc/cl-auth/templates`, `--request-logging=false`, `--auth-logging=true`, `--ping-path=/ping` ; identifiants par `envFrom`/`secretKeyRef` du Secret (`OAUTH2_PROXY_CLIENT_ID`, `_CLIENT_SECRET`, `_COOKIE_SECRET`) ; `runAsNonRoot`, `readOnlyRootFilesystem`, capacités retirées ; sondes `httpGet /ping` |
+| `auth-proxy` (oauth2-proxy) | `http` 8080 (seul port du Service) | `--provider=github`, `--github-user=<admins ∪ users>`, `--email-domain=*`, `--upstream=http://127.0.0.1:8081/`, `--http-address=0.0.0.0:8080`, `--reverse-proxy=true`, `--pass-user-headers=true`, `--pass-access-token=<auth.passAccessToken>` (défaut `false`), `--skip-provider-button=true`, `--api-route=^/api/`, `--skip-auth-route=GET=^/signed-out$`, `--cookie-name=_cl_auth`, `--cookie-secure=true`, `--cookie-samesite=lax`, `--cookie-expire`, `--cookie-refresh`, `--custom-templates-dir=/etc/cl-auth/templates`, `--request-logging=false`, `--auth-logging=true`, `--ping-path=/ping` ; identifiants par `envFrom`/`secretKeyRef` du Secret (`OAUTH2_PROXY_CLIENT_ID`, `_CLIENT_SECRET`, `_COOKIE_SECRET`) ; `runAsNonRoot`, `readOnlyRootFilesystem`, capacités retirées ; sondes `httpGet /ping` |
 | `auth-proxy-ext` (oauth2-proxy, **[rev1]** si `externalIngress.enabled`) | `http-ext` 8083 | mêmes arguments que `auth-proxy`, **sans** `--htpasswd-file` ni formulaire ; seule cible de l'Ingress externe |
-| `launcher` | `health` 8082 (non exposé par le Service) | `CL_WEB_ACCESS=proxy`, `CL_WEB_ADDR=127.0.0.1:8081`, `CL_HEALTH_ADDR=0.0.0.0:8082` ; sondes `startup` / `liveness` / `readiness` sur `health` |
+| `launcher` | `health` 8082 (non exposé par le Service) | `CL_WEB_ACCESS=proxy`, `CL_WEB_ADDR=127.0.0.1:8081`, `CL_HEALTH_ADDR=0.0.0.0:8082`, `CL_AUTH_PASS_ACCESS_TOKEN=1` si `auth.passAccessToken` ; sondes `startup` / `liveness` / `readiness` sur `health` |
 
 - ConfigMap `<release>-auth-templates` : `error.html`, `sign_in.html` (`contracts/auth.md` §6), montée en lecture seule.
 - Redirection OAuth : `https://<hôte de la requête>/oauth2/callback` (hôte interne et, s'il est activé, hôte externe) ;
@@ -251,3 +252,39 @@ Manifeste produit par le launcher (`core/k8s.go`), sans valeur du chart :
   carte « Montages d'avant v7.0.0 : fermer puis rouvrir le projet pour les restreindre » et ligne du diagnostic ;
   pod arrêté ou à recréer : recréé au nouveau modèle (P6).
 - Docker / podman / ssh : inchangés (ils ne montent déjà que le projet et `CLAUDE_CONFIG_DIR`).
+
+## v7.1.0 — espace par utilisateur, backends de l'utilisateur **[NEW]** (#257, #275 ; `contracts/user-backends.md`)
+
+| Valeur | Type | Défaut | Rôle |
+|---|---|---|---|
+| `users.enabled` | booléen | `true` | espaces par utilisateur (`users/<uid>/` sous la config de la racine) ; `false` : comportement v7.0.0 (un espace commun). Transmis au launcher par **`CL_USERS_ENABLED`** (`true`/`false`, variable réservée) ; absente ou autre valeur que `false` → espaces actifs. **`false`** : tout compte authentifié (admin ou user) est servi par l'instance de l'admin (espace commun, règle R1 de v7.0.0) ; aucun dossier `users/` n'est lu ni créé |
+| `users.maxBackends` | entier 1–100 | `10` | backends par utilisateur (D5) ; au-delà, refus à l'enregistrement |
+| `users.runAs.uid` / `users.runAs.gid` | entiers ≥ 1 | `2000` / `2000` | utilisateur du **traitement standard** des projets des utilisateurs (sessions, terminaux, exec) ; le bootstrap tourne en root puis passe à cet uid (D3 révisée, P28) ; jamais 0 ; surchargeable par backend (`run_as`) et par projet |
+| `users.maxProjects` | entier 1–1000 | `30` | projets par utilisateur, tous backends confondus (P26) ; au-delà, refus à la création |
+| `users.allowPrivateNetworks` | booléen | `false` | **[P25]** admet pour les backends des utilisateurs les plages privées (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`) et les noms internes ; loopback, link-local, métadonnées, multicast toujours refusés. Journalisé au démarrage ; **risque (texte repris dans `values.yaml` et `NOTES.txt`) : tout utilisateur authentifié peut faire joindre par le pod du launcher n'importe quelle adresse privée ou interne (infrastructure, API et services du cluster plateforme, DNS) et cartographier ce réseau ; jamais en production partagée**. Booléen seul (D1). NetworkPolicy de sortie recommandée. Transmis par `CL_USERS_ALLOW_PRIVATE` |
+| `users.backendTestsPerMinute` | entier 1–60 | `6` | `backendTest` par utilisateur et par minute, un seul à la fois (`429`). Backend sur un pool : **un jeton par machine testée** (#285) |
+| `users.maxPools` | entier 1–50 | `5` | **[NEW #285]** pools de machines par utilisateur (`user-backends.md` §3 « Pools ») ; au-delà, refus à l'enregistrement et fichier refusé à la lecture. Transmis par **`CL_USERS_MAX_POOLS`** (variable réservée). Paramétrage par utilisateur : #246 (v7.2.0) |
+| `users.maxPoolHosts` | entier 1–100 | `10` | **[NEW #285]** machines par pool d'utilisateur ; au-delà, refus. Transmis par **`CL_USERS_MAX_POOL_HOSTS`** (variable réservée, `_helpers.tpl`). Valeur absente ou invalide côté launcher → défaut (5 / 10) |
+| `auth.passAccessToken` | booléen | `false` | `--pass-access-token` sur les sidecars oauth2-proxy (choix `oauth` du jeton GitHub, P5) ; exige une GitHub App avec permissions dépôts |
+
+- Rien d'autre ne change : le pod launcher **monte toujours la racine** (espace de l'admin), RBAC et NetworkPolicy
+  d'entrée inchangés. Sortie (egress) : libre aujourd'hui (rapport infra) — les API des backends des utilisateurs
+  (443/6443/2376) doivent rester joignables ; ne pas poser de `policyTypes: [Egress]` restrictive.
+- Coffre des utilisateurs en clair sous la racine (P14) : aucune valeur Helm ; chiffrement = version ultérieure.
+- La plateforme ne crée aucun stockage ni calcul pour les utilisateurs (P15) : aucune valeur de PVC/namespace par utilisateur.
+
+### v7.1.0 — administrateur local de fait **[CHANGED]** (#255, décision utilisateur au GATE LOT-2)
+
+- Rendu : `auth.github.enabled` + `auth.admins` vide + `auth.localAdmin.enabled: false` → **refus** (inchangé : aucun
+  administrateur). `auth.admins` vide + `auth.localAdmin.enabled: true` → **accepté** : `admin@local` est l'administrateur
+  de fait, sur l'hôte interne seul (P10 inchangée).
+- `CL_AUTH_ADMINS` vide dans ce cas (le launcher l'accepte déjà avec le compte local, `auth.md` §2) ; `--github-user` =
+  `auth.users` seuls.
+- **Aucune liste** (`auth.admins` et `auth.users` vides) : le chart émet `--github-user=-`, un login impossible. Une valeur
+  vide serait lue par oauth2-proxy comme « tout compte GitHub authentifié ». Personne ne passe donc par GitHub tant qu'aucune
+  liste n'est renseignée, et seul `admin@local` entre (hôte interne). Test de rendu obligatoire.
+- **v7.2.0, avec le registre des comptes actif** (#278, #261) : l'inverse sera voulu. Le proxy admettra tout compte GitHub
+  authentifié, et le launcher filtrera (« demande en attente »). Ce sera un changement explicite, lié à l'activation du
+  registre, jamais un effet de bord d'une liste vide. `NOTES.txt` signale « aucun administrateur GitHub : les réglages globaux se font depuis l'hôte
+  interne avec admin@local ».
+

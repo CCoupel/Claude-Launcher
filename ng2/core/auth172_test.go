@@ -184,13 +184,14 @@ func TestAuth172EffectiveAccessProxy(t *testing.T) {
 func TestAuth172MethodClasses(t *testing.T) {
 	t.Parallel()
 	want := map[Class][]string{
-		ClassR1: {"configSave", "configApply", "backendSecretSet", "backendSecretDelete", "backendKnownHostsSet", "relaunch", "login"},
+		ClassR1: {"configSave", "configApply", "backendSecretSet", "backendSecretDelete", "backendKnownHostsSet", "relaunch", "login", "userList"},
 		ClassProject: {"create", "createCancel", "projectSettings", "projectApply", "execApply", "envTrustAnswer", "initProposalAnswer",
 			"projectMove", "projectMoveResume", "projectMoveAbort", "categoryCreate", "backendTest", "backendHostScan", "open", "reattach",
 			"refreshProject", "forceClose", "forceCloseConfirm", "close", "closeConfirm", "detach", "refresh", "rescan", "teamToggle",
-			"relayout", "select", "cardsFor", "setPrefs", "setTheme", "dismiss", "alert"},
+			"relayout", "select", "cardsFor", "setPrefs", "setTheme", "dismiss", "alert", "userBackendAdd", "userBackendRemove", "projectPurge", "projectDelete",
+			"githubTokenMode", "githubPatSet", "githubPatDelete", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh"},
 		ClassRead: {"init", "clientInfo", "diag", "tools", "newInfo", "projectMoveInfo", "envTrustInfo", "projectBases", "projectCategories",
-			"configFiles", "configOpen", "configValidate", "configModel", "backendStates", "launcherInfo", "backendSecretGet"},
+			"configFiles", "configOpen", "configValidate", "configModel", "backendStates", "launcherInfo", "backendSecretGet", "githubTokenStatus", "claudeTokenStatus"},
 		ClassTerminal:    {"termInput", "launchInput", "resizePane", "termResize", "termFocus", "termZoom", "termSync"},
 		ClassProxyDenied: {"quit", "webUIOpen", "webUIRegen", "clipboardRead", "clipboardWrite", "teamAgentSet", "secretReveal"},
 	}

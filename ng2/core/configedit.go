@@ -61,6 +61,8 @@ type ConfigProblem struct {
 	Line     int    `json:"line"`
 	Severity string `json:"severity"` // error, warning
 	Message  string `json:"message"`
+	// Cat : catégorie d'un refus d'hôte (forme, plage, résolution) pour l'audit serveur — jamais montrée à l'utilisateur
+	Cat string `json:"-"`
 }
 
 const (
@@ -315,6 +317,9 @@ func validateProjectEnv(content []byte, project string) []ConfigProblem {
 	if e.Image == "" {
 		ps = append(ps, ConfigProblem{Severity: SevError, Message: "« image » manquante (ni dans env.yaml ni dans env-template.yaml)"})
 	}
+	for _, m := range CheckProjectEnvVars(e.Env, false) { // variables du projet (#285)
+		ps = append(ps, ConfigProblem{Line: lineOf(content, "env"), Severity: SevError, Message: m})
+	}
 	if pr, ok := keys["prefer"].(string); ok && pr != "" {
 		if _, found := FindBackend(pr); !found {
 			ps = append(ps, ConfigProblem{Line: lineOf(content, "prefer"), Severity: SevWarning, Message: "prefer : backend « " + pr + " » absent de backends.yaml"})
@@ -376,6 +381,13 @@ func validateBackends(content []byte, goos, host string) []ConfigProblem {
 		if !in {
 			ps = append(ps, ConfigProblem{Line: lineOf(content, d), Severity: SevWarning,
 				Message: "defaults.image « " + d + " » n'est pas dans la liste images (elle sera proposée en plus)"})
+		}
+	}
+	if InCluster() { // mode serveur : ssh refusé à l'enregistrement (P13) ; le mode poste le garde
+		for _, b := range bs {
+			if sshBackend(b) {
+				ps = append(ps, ConfigProblem{Line: keyLine(content, b.Name), Severity: SevError, Message: "backend " + b.Name + " : " + SSHRefusal})
+			}
 		}
 	}
 	ev := runtimeEngineEnv()

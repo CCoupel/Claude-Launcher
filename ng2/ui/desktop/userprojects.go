@@ -1,0 +1,1410 @@
+package desktop
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"claude-launcher-ng2/core"
+)
+
+// Projets d'un UTILISATEUR (LOT-3.2, contrat §5, §5 bis, §6) : la liste vient du BACKEND (découverte par labels) complétée par la trace ; un projet est
+// identifié par « <backend>/<catégorie>/<nom> » (jamais un chemin du serveur). Aucune lecture du stockage de l'utilisateur par le launcher.
+
+// rowGone : projet dont l'objet a disparu du backend (trace sans objet).
+type rowGone struct {
+	Backend string `json:"backend"`
+	Seen    string `json:"seen"`
+}
+
+// rowUnreach : projet d'un backend injoignable (trace seulement).
+type rowUnreach struct {
+	Backend string `json:"backend"`
+	State   string `json:"state,omitempty"` // unreachable | forbidden | degraded | refused | paused (§10)
+	Reason  string `json:"reason"`
+	Since   string `json:"since,omitempty"`
+}
+
+// userRow : ligne de l'arbre d'un utilisateur. « missing » (objet) masque le booléen de Row du même nom.
+type userRow struct {
+	Row
+	Missing     *rowGone    `json:"missing,omitempty"`
+	Stopped     bool        `json:"stopped,omitempty"`
+	StateAt     string      `json:"stateAt,omitempty"`
+	Unreachable *rowUnreach `json:"unreachable,omitempty"`
+	Backend     string      `json:"backend,omitempty"`
+}
+
+// userSnapshot : état d'interface d'un utilisateur (rows de projets).
+type userSnapshot struct {
+	Snapshot
+	Rows []userRow `json:"rows"`
+}
+
+// découverte : cache de 10 s par backend (la cadence du sondage), jamais plusieurs lectures simultanées d'un même backend.
+type userDisc struct {
+	at       time.Time
+	projects []core.UserProject
+	err      error
+	loaded   bool
+	paused   bool     // backend en pause : jamais lu (#259)
+	down     []string // pool (#285) : machines qui n'ont pas répondu (triées) ; les projets des autres sont listés
+}
+
+type userProjects struct {
+	flight          map[string]chan struct{} // lectures synchrones en cours, par backend
+	gen             int                      // invalidate() l'incrémente : un résultat de sondage lancé avant n'écrase jamais une relecture plus récente
+	pr              *core.Prober
+	mu              sync.Mutex
+	disc            map[string]*userDisc
+	last            map[string][3]string // identifiant backend/catégorie/projet → couleur, organisation, masquage : derniers réglages connus (voir config())
+	soft, softAgain bool                 // invalidateSoft : une relecture de fond tourne / une autre est demandée
+	disp            map[string]dispEntry // réglages d'affichage lus (docker / podman), par objet
+}
+
+const userDiscTTL = 10 * time.Second
+
+func (u *userSpace) engines() (map[string]core.Engine, []core.BackendConf, error) {
+	bs, err := u.sp.LoadBackends()
+	if err != nil {
+		return nil, nil, err
+	}
+	m := map[string]core.Engine{}
+	for i := range bs {
+		bs[i] = bs[i].WithGate(u.gateOf()) // appels de pool sous le plafond d'exec de l'utilisateur (#285)
+		if e, ok := core.EngineOf(bs[i]); ok {
+			m[bs[i].Name] = e
+		}
+	}
+	return m, bs, nil
+}
+
+// discover : projets découverts par backend (cache), trace mise à jour pour chaque découverte réussie. force : relecture immédiate.
+func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendConf) {
+	es, bs, err := u.engines()
+	if err != nil {
+		return map[string]*userDisc{}, nil
+	}
+	u.syncPause(bs) // pause déclarée appliquée au sondeur AVANT toute lecture (#259)
+	// Le verrou ne protège QUE la table : jamais tenu pendant un appel au backend (un backend qui ne répond pas ne bloque ni la liste, ni /files, ni F5).
+	// Première lecture ou demande explicite : synchrone, en parallèle d'un backend à l'autre, bornée par le délai des commandes ; un seul vol par backend.
+	var wg sync.WaitGroup
+	for _, b := range bs {
+		u.proj.mu.Lock()
+		if u.proj.disc == nil {
+			u.proj.disc = map[string]*userDisc{}
+		}
+		if u.proj.flight == nil {
+			u.proj.flight = map[string]chan struct{}{}
+		}
+		if b.Paused { // en pause (#259) : aucune découverte, aucune commande vers le backend ; la fiche et l'arbre le disent
+			u.proj.disc[b.Name] = &userDisc{at: time.Now(), err: errBackendPaused, loaded: true, paused: true}
+			u.proj.mu.Unlock()
+			continue
+		}
+		d, fl := u.proj.disc[b.Name], u.proj.flight[b.Name]
+		syncRead := d == nil || force || d.paused
+		if syncRead && fl == nil {
+			fl = make(chan struct{})
+			u.proj.flight[b.Name] = fl
+			gen := u.proj.gen
+			u.proj.mu.Unlock()
+			wg.Add(1)
+			go func(b core.BackendConf, e core.Engine, fl chan struct{}) {
+				defer wg.Done()
+				nd := u.probeOnce(b, e)
+				u.observeHealth(b.Name, nd.err) // première lecture : même classement et même audit qu'un sondage
+				u.proj.mu.Lock()
+				if u.proj.disc == nil {
+					u.proj.disc = map[string]*userDisc{}
+				}
+				if gen == u.proj.gen { // lecture lancée AVANT une invalidation (création, suppression, purge, déplacement) : périmée, jamais gardée
+					u.proj.disc[b.Name] = nd
+				}
+				if u.proj.flight[b.Name] == fl { // jamais le vol d'une lecture plus récente
+					delete(u.proj.flight, b.Name)
+				}
+				u.proj.mu.Unlock()
+				close(fl)
+			}(b, es[b.Name], fl)
+			continue
+		}
+		u.proj.mu.Unlock()
+		if syncRead { // un autre appel lit déjà ce backend : attendre son résultat (borné)
+			wg.Add(1)
+			go func(fl chan struct{}) { defer wg.Done(); <-fl }(fl)
+			continue
+		}
+		if time.Since(d.at) > userDiscTTL { // rafraîchissement : sondeur (10 s → 5 min d'attente en cas d'échec, 16 en vol au plus), hors de l'appel
+			b, e := b, es[b.Name]
+			u.proj.mu.Lock()
+			gen := u.proj.gen
+			u.proj.mu.Unlock()
+			u.sondeur().Run(b.Name, func() error {
+				nd := u.probeOnce(b, e)
+				u.proj.mu.Lock()
+				if u.proj.disc != nil && gen == u.proj.gen {
+					u.proj.disc[b.Name] = nd
+				}
+				u.proj.mu.Unlock()
+				u.pushState()
+				return nd.err
+			})
+		}
+	}
+	wg.Wait()
+	out := map[string]*userDisc{}
+	var stale []core.BackendConf
+	u.proj.mu.Lock()
+	for _, b := range bs {
+		out[b.Name] = u.proj.disc[b.Name]
+		if out[b.Name] == nil {
+			stale = append(stale, b)
+		}
+	}
+	u.proj.mu.Unlock()
+	for _, b := range stale { // lecture écartée (invalidée en cours de route) : relue maintenant, jamais rendue périmée ni absente
+		d := u.probeOnce(b, es[b.Name])
+		u.proj.mu.Lock()
+		if u.proj.disc == nil {
+			u.proj.disc = map[string]*userDisc{}
+		}
+		if cur := u.proj.disc[b.Name]; cur != nil {
+			d = cur
+		} else {
+			u.proj.disc[b.Name] = d
+		}
+		u.proj.mu.Unlock()
+		out[b.Name] = d
+	}
+	return out, bs
+}
+
+// probeOnce : une lecture du backend (découverte) et mise à jour de la trace.
+func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
+	var ps []core.UserProject
+	var derr error
+	var down []string
+	if e.B.IsPool() { // pool : toutes les machines en parallèle ; une machine injoignable ne cache pas les autres
+		var dm map[string]error
+		ps, dm, derr = e.DiscoverUserProjectsPool()
+		for m := range dm {
+			down = append(down, m)
+		}
+		sort.Strings(down)
+	} else {
+		ps, derr = e.DiscoverUserProjects()
+	}
+	if derr == nil && !b.K8s() { // docker / podman : réglages d'affichage lus dans state.json (une lecture par projet et par 5 min, bornée)
+		for i := range ps {
+			ps[i].Color, ps[i].Layout, ps[i].HideIdle = u.displayOf(e, ps[i])
+		}
+	}
+	if derr == nil && b.K8s() { // k8s : l'annotation est dans la découverte, donc toujours fraîche
+		for _, p := range ps {
+			c, l, h := p.Color, p.Layout, p.HideIdle
+			u.rememberDisplay(core.UserProjectID(p.Backend, p.Category, p.Project), &c, &l, &h)
+		}
+	}
+	if derr == nil {
+		for _, p := range ps {
+			_ = u.sp.RecordTrace(core.Trace{Backend: b.Name, Kind: b.Type, Object: p.Object, Project: p.Project, Category: p.Category})
+		}
+	}
+	if derr != nil { // erreur TYPÉE (code ou type, jamais le texte) pour le classement des états (#259)
+		derr = e.ProbeBackendError(derr)
+	}
+	return &userDisc{at: time.Now(), projects: ps, err: derr, loaded: true, down: down}
+}
+
+func (p *userProjects) prober() *core.Prober {
+	if p.pr == nil {
+		p.pr = core.NewProber(userBackendClock)
+	}
+	return p.pr
+}
+
+func (u *userSpace) invalidate() {
+	u.proj.mu.Lock()
+	u.proj.gen++
+	u.proj.disc = nil
+	u.proj.flight = nil // un vol commencé avant n'est ni réutilisé ni attendu : la prochaine lecture repart d'une lecture neuve
+	u.proj.mu.Unlock()
+}
+
+// pushWarm : renvoie l'état tout de suite SANS provoquer de lecture du backend — seulement si la découverte est déjà en cache (quelqu'un regarde l'arbre) ; sinon le prochain état la lira.
+func (u *userSpace) pushWarm() {
+	u.proj.mu.Lock()
+	warm := u.proj.disc != nil
+	u.proj.mu.Unlock()
+	if warm {
+		u.pushState()
+	}
+}
+
+func (u *userSpace) pushState() {
+	if u.emit != nil {
+		u.tabs.pushMu.Lock()
+		defer u.tabs.pushMu.Unlock()
+		u.emit("state", u.snapshot())
+	}
+}
+
+// invalidateSoft : la découverte en cache reste servie (l'arbre et les onglets ne attendent jamais une relecture de backend, qui peut durer des
+// secondes) ; elle est relue en arrière-plan puis l'état est renvoyé. running (non nil) corrige tout de suite l'état en marche du projet id dans le cache.
+func (u *userSpace) invalidateSoft(id string, running *bool) {
+	u.proj.mu.Lock()
+	u.proj.gen++
+	if running != nil {
+		for _, d := range u.proj.disc {
+			if d == nil {
+				continue
+			}
+			for i, p := range d.projects {
+				if core.UserProjectID(p.Backend, p.Category, p.Project) == id && p.Running != *running {
+					nd := *d
+					nd.projects = append([]core.UserProject(nil), d.projects...)
+					nd.projects[i].Running = *running
+					u.proj.disc[p.Backend] = &nd
+					break
+				}
+			}
+		}
+	}
+	u.proj.flight = nil
+	empty := u.proj.disc == nil
+	if u.proj.soft {
+		u.proj.softAgain = true
+		u.proj.mu.Unlock()
+		return
+	}
+	u.proj.soft = true
+	u.proj.mu.Unlock()
+	if empty {
+		u.proj.mu.Lock()
+		u.proj.soft = false
+		u.proj.mu.Unlock()
+		return // rien en cache : la prochaine lecture est de toute façon neuve
+	}
+	go func() {
+		for {
+			u.proj.mu.Lock()
+			u.proj.softAgain = false
+			gen := u.proj.gen
+			u.proj.mu.Unlock()
+			es, bs, err := u.engines()
+			if err == nil {
+				for _, b := range bs {
+					nd := u.probeOnce(b, es[b.Name])
+					u.proj.mu.Lock()
+					if u.proj.disc != nil && gen == u.proj.gen {
+						u.proj.disc[b.Name] = nd
+					}
+					u.proj.mu.Unlock()
+				}
+			}
+			u.pushState()
+			u.kickCard()
+			u.proj.mu.Lock()
+			if !u.proj.softAgain {
+				u.proj.soft = false
+				u.proj.mu.Unlock()
+				return
+			}
+			u.proj.mu.Unlock()
+		}
+	}()
+}
+
+// userRootPath : chemin de l'UNIQUE racine virtuelle de l'arbre d'un utilisateur (équivalent de la base d'un administrateur) ; userRootName : son nom affiché.
+const (
+	userRootPath = "PROJETS"
+	userRootName = "Mes projets"
+)
+
+// userProjInfo : ProjInfo (mêmes indicateurs que l'admin : point de session, pastilles git et conteneur) d'un projet de l'utilisateur.
+func (u *userSpace) userProjInfo(bn string, p core.UserProject, open bool) core.ProjInfo {
+	pi := core.ProjInfo{Open: open, Backend: bn, CtrKnown: true, Ctr: core.Found{Backend: bn, Name: p.Object, Project: p.Project, Running: p.Running}}
+	if m := p.Meta; m != nil {
+		pi.GitOK = true
+		pi.Git = core.GitInfo{IsRepo: m.Branch != "", Branch: m.Branch, Main: "main", Dirty: m.Dirty, Upstream: true, Ahead: m.Ahead, Behind: m.Behind}
+		if m.Branch == "master" {
+			pi.Git.Main = "master"
+		}
+	}
+	if !open { // ↺ comme l'admin : conversation en suspens d'un projet fermé
+		pi.Sess, pi.HasSess = u.pendingSession(core.UserProjectID(bn, p.Category, p.Project))
+	}
+	d, why := core.SessionOf(pi)
+	pi.Dot, pi.DotWhy = d, why
+	return pi
+}
+
+// rows : arbre de l'utilisateur, MÊME FORME que celui de l'administrateur — racine virtuelle → catégories (union de celles de tous ses backends) →
+// projets ; le backend n'est qu'un attribut du projet (jamais un niveau). Découverte + trace.
+func (u *userSpace) rows() []userRow {
+	disc, bs := u.discover(false)
+	traces, _ := u.sp.LoadTraces()
+	type item struct {
+		cat, name, bn string
+		row           userRow
+	}
+	var items []item
+	seen := map[string]bool{}
+	reach := map[string]bool{}
+	downOf := map[string][]string{} // pool : machines injoignables par backend
+	for _, b := range bs {
+		d := disc[b.Name]
+		reach[b.Name] = d != nil && d.err == nil
+		if d != nil && len(d.down) > 0 {
+			downOf[b.Name] = d.down
+		}
+		if !reach[b.Name] {
+			continue
+		}
+		for _, p := range d.projects {
+			id := core.UserProjectID(b.Name, p.Category, p.Project)
+			seen[id] = true
+			pi := u.userProjInfo(b.Name, p, u.term(id) != nil)
+			dot := core.DotIndicator(pi)
+			r := userRow{Row: Row{Kind: "project", Name: p.Project, Path: id, Depth: 1, Dot: &dot, Badges: core.BadgeIndicators(pi), GitOK: pi.GitOK, Open: pi.Open,
+				Color: core.Colour256Hex(u.colorOf(p))}, Backend: b.Name, Stopped: !p.Running}
+			r.Closing = u.closingOf(id)
+			if at, ok := u.attnOf(id); ok {
+				r.Attention = attentionInfo(at)
+			}
+			r.Refreshing = u.isRefreshing(id)
+			r.CanForce, _, _ = core.ForceCloseable(userForceInput(pi, u.term(id), b.K8s(), ""))
+			if p.Meta != nil {
+				r.StateAt = p.Meta.Seen.UTC().Format(time.RFC3339)
+			}
+			if p.Running {
+				r.StateAt = time.Now().UTC().Format(time.RFC3339)
+			}
+			items = append(items, item{p.Category, p.Project, b.Name, r})
+		}
+	}
+	known := map[string]bool{}
+	for _, b := range bs {
+		known[b.Name] = true
+	}
+	for _, t := range traces {
+		id := core.UserProjectID(t.Backend, t.Category, t.Project)
+		if !known[t.Backend] || seen[id] {
+			continue
+		}
+		r := userRow{Row: Row{Kind: "project", Name: t.Project, Path: id, Depth: 1}, Backend: t.Backend}
+		if !reach[t.Backend] { // backend injoignable : la trace seule
+			h := u.healthOf(t.Backend)
+			state := string(h.State)
+			if h.State == core.StateOK { // l'erreur de la lecture est là mais la série de 3 échecs n'est pas complète : « injoignable » sans date
+				state = string(core.StateUnreachable)
+			}
+			reason := stateText(h)
+			if m := u.secretMessages()[t.Backend]; m != "" {
+				reason = m
+			}
+			ru := &rowUnreach{Backend: t.Backend, State: state, Reason: reason}
+			if !h.Since.IsZero() {
+				ru.Since = h.Since.UTC().Format(time.RFC3339)
+			}
+			r.Unreachable = ru
+			tone, icon := core.ToneRed, "✕"
+			if h.State == core.StatePaused {
+				tone, icon = core.ToneDim, "⏸"
+			}
+			r.Dot = &core.Indicator{Icon: icon, Tone: tone, Text: reason}
+		} else if dm := downOf[t.Backend]; len(dm) > 0 { // pool (#285) : une machine ne répond pas — le projet y est peut-être, ce n'est pas une erreur (§5)
+			r.Unreachable = &rowUnreach{Backend: t.Backend, State: string(core.StateUnreachable), Reason: "injoignable (peut-être sur " + strings.Join(dm, ", ") + ")"}
+			r.Dot = &core.Indicator{Icon: "✕", Tone: core.ToneRed, Text: "injoignable (peut-être sur " + strings.Join(dm, ", ") + ")"}
+		} else { // objet disparu d'un backend joignable
+			r.Missing = &rowGone{Backend: t.Backend, Seen: t.LastSeen.UTC().Format(time.RFC3339)}
+			r.Dot = &core.Indicator{Icon: "✕", Tone: core.ToneRed, Text: "projet disparu du backend (Purger pour effacer la trace)"}
+		}
+		items = append(items, item{t.Category, t.Project, t.Backend, r})
+	}
+	rows := []userRow{}
+	if len(items) == 0 { // comme l'admin : une racine sans projet n'est pas affichée
+		return rows
+	}
+	sort.Slice(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if a.cat != b.cat {
+			return a.cat < b.cat
+		}
+		if a.name != b.name {
+			return a.name < b.name
+		}
+		return a.bn < b.bn
+	})
+	count := map[string]int{}
+	for _, it := range items {
+		count[it.name]++
+	}
+	rows = append(rows, userRow{Row: Row{Kind: "root", Name: userRootName, Path: userRootPath}})
+	cat := ""
+	catAt := -1
+	for k, it := range items {
+		if it.cat != cat || catAt < 0 {
+			cat = it.cat
+			rows = append(rows, userRow{Row: Row{Kind: "cat", Name: cat, Path: cat}})
+			catAt = len(rows) - 1
+		}
+		r := it.row
+		r.Key = it.name
+		if count[it.name] > 1 {
+			r.Key = it.cat + "-" + it.name
+		}
+		r.Last = k+1 == len(items) || items[k+1].cat != it.cat
+		rows = append(rows, r)
+	}
+	// dernier enfant de chaque niveau (catégories) : comme ScanTree
+	for i := range rows {
+		if rows[i].Kind != "cat" {
+			continue
+		}
+		rows[i].Last = true
+		for j := i + 1; j < len(rows); j++ {
+			if rows[j].Kind == "cat" {
+				rows[i].Last = false
+				break
+			}
+		}
+	}
+	return rows
+}
+
+// projectCount : projets de l'utilisateur, tous backends confondus (limite users.maxProjects).
+func (u *userSpace) projectCount() int {
+	disc, _ := u.discover(false)
+	n := 0
+	for _, d := range disc {
+		if d != nil && d.err == nil {
+			n += len(d.projects)
+		}
+	}
+	return n
+}
+
+func (u *userSpace) findProject(id string) (core.Engine, core.UserProject, *core.BackendConf, bool, error) {
+	bn, cat, name, err := core.ParseUserProjectID(id)
+	if err != nil {
+		return core.Engine{}, core.UserProject{}, nil, false, err
+	}
+	es, bs, lerr := u.engines()
+	e, ok := es[bn]
+	if lerr != nil || !ok {
+		return core.Engine{}, core.UserProject{}, nil, false, fmt.Errorf("backend inconnu")
+	}
+	var b *core.BackendConf
+	for i := range bs {
+		if bs[i].Name == bn {
+			b = &bs[i]
+		}
+	}
+	disc, _ := u.discover(false)
+	if d := disc[bn]; d != nil && d.err == nil {
+		for _, p := range d.projects {
+			if p.Category == cat && p.Project == name {
+				return e.ForProject(p), p, b, true, nil // pool : le moteur de la machine où le conteneur est trouvé
+			}
+		}
+	}
+	return e, core.UserProject{Backend: bn, Category: cat, Project: name}, b, false, nil
+}
+
+// refusal : refus nommé {ok:false, field?, code, msg}.
+func refusal(field, code, msg string) map[string]any {
+	m := map[string]any{"ok": false, "code": code, "msg": core.ScrubMessage(msg)}
+	if field != "" {
+		m["field"] = field
+	}
+	return m
+}
+
+type userProjArgs struct {
+	Path, Backend, Project, Category, Name, Image, Repo string
+	Confirm                                             string
+	Pane, Data, Kind, Choice, SHA, Base                 string
+	NewCategory                                         bool
+	Binary                                              bool
+	Cols, Rows                                          int
+	Source, URL, Remote, Job                            string
+	Run                                                 bool
+	DryRun                                              bool
+	Options                                             json.RawMessage
+}
+
+// projectCall : méthodes projets de l'instance utilisateur.
+func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (any, error) {
+	var a userProjArgs
+	if len(raw) > 0 && string(raw) != "null" {
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, fmt.Errorf("%s : arguments invalides", method)
+		}
+	}
+	switch method {
+	case "select":
+		u.selectCard(a.Path)
+		return u.cardFor(a.Path), nil
+	case "cardsFor":
+		return u.cardFor(a.Path), nil
+	case "refresh", "refreshProject":
+		return u.refreshProject(a.Path)
+	case "projectPurge":
+		return u.projectPurge(a)
+	case "projectMove":
+		return u.projectMove(a)
+	case "projectDelete":
+		return u.projectDelete(a)
+	case "open":
+		return u.openUserProject(a.Path)
+	case "close":
+		return u.askCloseUser(a.Path)
+	case "closeConfirm":
+		return u.confirmCloseUser(a.Path)
+	case "forceClose":
+		return u.forceCloseUser(a.Path)
+	case "forceCloseConfirm":
+		return u.forceCloseConfirmUser(a.Path)
+	case "teamToggle": // double-clic sur un teammate de la carte Team : même effet que chez l'admin, sur l'onglet de l'utilisateur
+		t := u.term(a.Path)
+		if t == nil {
+			return map[string]any{"ok": false, "msg": "projet fermé"}, nil
+		}
+		if ok, msg := t.teamToggle(a.Pane); !ok {
+			return map[string]any{"ok": false, "msg": msg}, nil
+		}
+		return map[string]any{"ok": true}, nil
+	case "envTrustInfo":
+		return u.envTrustInfoUser(a.Path)
+	case "tools":
+		return toolsUser(), nil
+	case "projectMoveInfo":
+		return u.projectMoveInfo(a)
+	case "projectMoveResume", "projectMoveAbort":
+		return u.projectMoveJournal()
+	case "reattach":
+		return u.reattachUser(a.Path)
+	case "rescan":
+		u.rescanUser()
+		return nil, nil
+	case "relayout":
+		u.relayoutUser(a.Path)
+		return nil, nil
+	case "detach": // × de l'onglet : comme chez l'admin (detachTab), l'onglet est retiré et la session continue dans le conteneur
+		return u.detachUserTab(a.Path)
+	case "envTrustAnswer":
+		return u.envTrustAnswer(a)
+	case "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync":
+		return u.termCall(method, a)
+	case "newInfo":
+		return u.newInfo(a.Path), nil
+	case "projectBases":
+		return u.projectBases(), nil
+	case "projectCategories":
+		return u.projectCategories(a)
+	case "categoryCreate":
+		return u.categoryCreate(a)
+	case "create":
+		return u.createProject(c, a)
+	case "createCancel":
+		return u.createCancel(a.Job)
+	case "initProposalAnswer":
+		return u.initProposalAnswer(a)
+	case "projectSettings":
+		return u.projectSettings(a, raw)
+	case "projectApply":
+		return u.projectApply(a, raw)
+	}
+	return nil, fmt.Errorf("%s : %s", method, msgNoSpaceMethod)
+}
+
+// imageList : socles proposés à l'utilisateur (le premier : l'image par défaut) et l'index de celle qui est présélectionnée.
+func (u *userSpace) imageList() (images []string, def int) {
+	images, def, _ = u.sp.ImageChoices()
+	return images, def
+}
+
+// newInfo : MÊME FORME que celle de l'administrateur (actions.go newInfo) — roots, bases, default, auth, template, exec, images, labels, backends, backend —
+// complétée de maxProjects et count. exec : 0 = « hôte » (n'existe pas pour un utilisateur), k+1 = images[k].
+func (u *userSpace) newInfo(path string) map[string]any {
+	_, bs, _ := u.engines()
+	names := make([]string, 0, len(bs))
+	keys := map[string]bool{}
+	for _, b := range bs {
+		names = append(names, b.Name)
+		keys[b.Name] = false // pas de clé SSH de clonage pour un utilisateur (jeton GitHub : LOT-3.3)
+	}
+	out := map[string]any{"roots": []string{userRootPath}, "bases": []BaseInfo{{Path: userRootPath}}, "default": userRootPath,
+		"auth": map[string]any{"token": false, "sshKey": keys}, "template": core.OrQ(core.ReadTrim(core.TplVersionPath())), "maxProjects": core.UserMaxProjects(), "count": u.projectCount()}
+	images, idx := u.imageList()
+	_, _, defBe := u.sp.ImageChoices()
+	be := ""
+	if len(names) > 0 {
+		be = names[0]
+	}
+	for _, n := range names {
+		if n == defBe {
+			be = defBe // defaults.backend de l'utilisateur
+		}
+	}
+	exec := idx + 1
+	if path != "" { // F2 d'un projet existant : son backend et son socle
+		if _, p, _, found, err := u.findProject(path); err == nil && found {
+			be = p.Backend
+			if p.Image != "" {
+				k := -1
+				for i, im := range images {
+					if im == p.Image {
+						k = i
+					}
+				}
+				if k < 0 {
+					images, k = append([]string{p.Image}, images...), 0
+				}
+				exec = k + 1
+			}
+			out["path"], out["name"] = path, p.Project
+		}
+	}
+	labels := make([]string, len(images))
+	for i, im := range images {
+		labels[i] = core.ImageLabel(im)
+	}
+	out["exec"], out["images"], out["labels"], out["backends"], out["backend"] = exec, images, labels, names, be
+	return out
+}
+
+// projectBases : la base virtuelle unique (forme de l'admin : {bases:[{path,missing}], default}).
+func (u *userSpace) projectBases() map[string]any {
+	return map[string]any{"bases": []BaseInfo{{Path: userRootPath}}, "default": userRootPath}
+}
+
+// categories : union des catégories des projets découverts (cache) et tracés, tous backends (ou le seul backend donné), triée ; chacune avec son nombre
+// de projets (forme core.Category de l'admin : {path, projects}).
+func (u *userSpace) categories(backend string) []core.Category {
+	disc, _ := u.discover(false)
+	count := map[string]int{}
+	seen := map[string]bool{}
+	for bn, d := range disc {
+		if backend != "" && bn != backend || d == nil || d.err != nil {
+			continue
+		}
+		for _, p := range d.projects {
+			id := core.UserProjectID(bn, p.Category, p.Project)
+			seen[id] = true
+			count[p.Category]++
+		}
+	}
+	if traces, err := u.sp.LoadTraces(); err == nil {
+		for _, t := range traces {
+			id := core.UserProjectID(t.Backend, t.Category, t.Project)
+			if (backend == "" || t.Backend == backend) && !seen[id] {
+				seen[id] = true
+				count[t.Category]++
+			}
+		}
+	}
+	out := make([]core.Category, 0, len(count))
+	for c, n := range count {
+		out = append(out, core.Category{Path: c, Projects: n})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out
+}
+
+// projectCategories : {categories:[…]} comme l'admin ; base : la racine virtuelle seulement.
+func (u *userSpace) projectCategories(a userProjArgs) (any, error) {
+	if a.Base != "" && a.Base != userRootPath {
+		return map[string]any{"ok": false, "field": "base", "msg": "base inconnue"}, nil
+	}
+	return map[string]any{"categories": u.categories(a.Backend)}, nil
+}
+
+// categoryCreate : une catégorie n'est qu'un label des projets (aucun objet, aucun dossier) : « création » virtuelle — nom validé, existed vrai si un
+// projet la porte déjà ; elle n'existe réellement qu'avec son premier projet.
+func (u *userSpace) categoryCreate(a userProjArgs) (any, error) {
+	if a.Base != "" && a.Base != userRootPath {
+		return map[string]any{"ok": false, "field": "base", "msg": "base inconnue"}, nil
+	}
+	if msg := core.ValidUserProjectName(a.Category); msg != "" {
+		return map[string]any{"ok": false, "field": "category", "msg": msg}, nil
+	}
+	existed := false
+	for _, c := range u.categories("") {
+		existed = existed || c.Path == a.Category
+	}
+	return map[string]any{"ok": true, "path": a.Category, "existed": existed}, nil
+}
+
+// createProject : MÊMES arguments et réponses que `create` de l'admin (newproject.go) — source empty | template | git, remote, url, image, backend,
+// category/newCategory, name. empty/template : synchrone, le projet créé est OUVERT (comme l'admin) ; git : asynchrone ({job}), progression dans le
+// snapshot (newJob), annulable (createCancel), UNE création à la fois par utilisateur. Refus : {ok:false, field, code, msg}.
+func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
+	if msg := u.admitCfg(time.Now()); msg != "" {
+		return map[string]any{"ok": false, "code": "rate", "status": 429, "msg": msg}, nil
+	}
+	source := a.Source
+	if source == "" {
+		source = "empty"
+	}
+	if a.Base != "" && a.Base != userRootPath {
+		return refusal("base", "invalid", "base inconnue"), nil
+	}
+	es, _, _ := u.engines()
+	e, ok := es[a.Backend]
+	if !ok {
+		return refusal("backend", "invalid", "backend inconnu dans vos réglages"), nil
+	}
+	if g := u.secretGate(a.Backend); g != nil {
+		return g, nil
+	}
+	if msg := core.ValidUserProjectName(a.Category); msg != "" {
+		return refusal("category", "invalid", msg), nil
+	}
+	if msg := core.ValidUserProjectName(a.Name); msg != "" {
+		return refusal("name", "invalid", msg), nil
+	}
+	switch source {
+	case "empty", "template":
+		if why := core.ValidateRemote(a.Remote); why != "" {
+			return refusal("remote", "invalid", why), nil
+		}
+	case "git":
+		if _, err := core.ValidateCloneURL(a.URL); err != nil {
+			return refusal("url", "invalid", err.Error()), nil
+		}
+	default:
+		return nil, fmt.Errorf("source inconnue : %q", a.Source)
+	}
+	image := a.Image
+	if image == "" {
+		image = u.sp.UserDefaultImageOf()
+	}
+	if err := core.CheckUserImage(image); err != nil {
+		return refusal("image", "invalid", err.Error()), nil
+	}
+	if !u.sp.ImageAllowed(image) { // liste blanche de l'utilisateur (Réglages → Défauts) : jamais une image libre (m7)
+		return refusal("image", "forbidden", "image hors de ta liste de socles : ajoute-la dans Réglages → Défauts"), nil
+	}
+	opts := core.CreateOpts{Source: source, URL: a.URL, Remote: a.Remote, Image: image}
+	id := core.UserProjectID(a.Backend, a.Category, a.Name)
+	if source == "git" {
+		return u.startCloneJob(e, a, opts, id)
+	}
+	if err := u.sp.CreateProjectFull(context.Background(), e, a.Category, a.Name, opts); err != nil {
+		m := u.createRefusal(err)
+		if msg, _ := m["msg"].(string); msg != "" && m["field"] == nil { // l'échec nomme le projet (#311) ; un refus de champ reste sur son champ
+			m["msg"] = a.Category + "/" + a.Name + " : " + msg
+			m["project"] = id
+		}
+		return m, nil
+	}
+	return u.finishCreate(id)
+}
+
+// createRefusal : refus nommé d'une création.
+func (u *userSpace) createRefusal(err error) map[string]any {
+	u.invalidate() // une création en échec a pu créer puis défaire un objet : la découverte repart de zéro
+	var lim core.ErrProjectLimit
+	switch {
+	case errors.As(err, &lim):
+		return refusal("", "limit", lim.Msg)
+	case strings.Contains(err.Error(), "déjà ce nom"):
+		return refusal("name", "conflict", err.Error())
+	case strings.HasPrefix(err.Error(), "dépôt"):
+		return refusal("url", "invalid", err.Error())
+	}
+	return refusal("", "invalid", err.Error())
+}
+
+// finishCreate : arbre relu, projet ouvert (comme l'admin : le projet créé est lancé aussitôt).
+func (u *userSpace) finishCreate(id string) (any, error) {
+	u.invalidate()
+	r, err := u.openUserProject(id)
+	u.pushState()
+	if err != nil {
+		return nil, err
+	}
+	if m, ok := r.(map[string]any); ok && m["tab"] != nil {
+		m["ok"], m["path"] = true, id
+		return m, nil
+	}
+	return map[string]any{"ok": true, "path": id}, nil
+}
+
+// ── création asynchrone (source git) ────────────────────────────────────────
+
+// jobSnap : copie de l'état de la création de CETTE identité (jamais celle d'un autre).
+func (u *userSpace) jobSnap() *NewJob {
+	u.jobMu.Lock()
+	defer u.jobMu.Unlock()
+	if u.job == nil {
+		return nil
+	}
+	j := u.job.NewJob
+	return &j
+}
+
+func (u *userSpace) setJob(id string, fn func(j *createJob)) {
+	u.jobMu.Lock()
+	if u.job != nil && u.job.ID == id {
+		fn(u.job)
+	}
+	u.jobMu.Unlock()
+	userHost{u}.changed()
+}
+
+func (u *userSpace) holdJob(id string) {
+	time.AfterFunc(newJobHold.Get(), func() {
+		u.jobMu.Lock()
+		if u.job != nil && u.job.ID == id && u.job.State != "running" {
+			u.job = nil
+		}
+		u.jobMu.Unlock()
+		userHost{u}.changed()
+	})
+}
+
+// startCloneJob : place réservée AVANT toute écriture (une création à la fois par utilisateur), clone DANS le conteneur en tâche de fond, 30 min au plus.
+func (u *userSpace) startCloneJob(e core.Engine, a userProjArgs, o core.CreateOpts, id string) (any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	job := &createJob{NewJob: NewJob{ID: newToken(), Name: strings.TrimSpace(a.Name), Step: "préparation", State: "running"}, cancel: cancel, ctx: ctx}
+	u.jobMu.Lock()
+	if u.job != nil && u.job.State == "running" {
+		u.jobMu.Unlock()
+		cancel()
+		return map[string]any{"ok": false, "msg": "création en cours"}, nil
+	}
+	u.job = job
+	u.jobMu.Unlock()
+	userHost{u}.changed()
+	jid := job.ID
+	o.Progress = func(step string, pct int) { u.setJob(jid, func(j *createJob) { j.Step, j.Pct = step, pct }) }
+	go func() {
+		defer cancel()
+		err := u.sp.CreateProjectFull(ctx, e, a.Category, a.Name, o)
+		if err != nil {
+			u.invalidate()
+		}
+		switch {
+		case errors.Is(err, context.Canceled):
+			u.setJob(jid, func(j *createJob) { j.State, j.Msg = "failed", "annulée — projet défait" })
+		case err != nil:
+			u.setJob(jid, func(j *createJob) { j.State, j.Msg = "failed", core.ScrubMessage(err.Error()) })
+		default:
+			// « terminé » seulement si le projet s'ouvre ; sinon échec visible (le dépôt cloné reste en place)
+			if _, oerr := u.finishCreate(id); oerr != nil {
+				u.setJob(jid, func(j *createJob) {
+					j.State, j.Msg = "failed", "cloné, mais ouverture impossible : "+core.ScrubMessage(oerr.Error())
+				})
+			} else {
+				u.setJob(jid, func(j *createJob) { j.State, j.Step, j.Pct, j.Msg = "done", "terminé", 100, "" })
+			}
+		}
+		u.holdJob(jid)
+	}()
+	return map[string]any{"job": jid}, nil
+}
+
+// createCancel : arrête le clonage (nettoyage = celui d'un échec) ; sur une création terminée : retire son état.
+func (u *userSpace) createCancel(id string) (any, error) {
+	u.jobMu.Lock()
+	j := u.job
+	u.jobMu.Unlock()
+	if j == nil || j.ID != id {
+		return map[string]any{"ok": false, "msg": "aucune création"}, nil
+	}
+	if j.State == "running" {
+		j.cancel()
+		return map[string]any{"ok": true}, nil
+	}
+	u.jobMu.Lock()
+	u.job = nil
+	u.jobMu.Unlock()
+	userHost{u}.changed()
+	return map[string]any{"ok": true}, nil
+}
+
+// ── proposition /init-project d'un projet créé depuis le template ───────────
+
+// proposeInit : à l'ouverture (état « ready »), évènement initProposal une fois par projet et par instance.
+func (u *userSpace) proposeInit(path string) {
+	t := u.term(path)
+	if t == nil || t.user == nil {
+		return
+	}
+	u.proposedMu.Lock()
+	if u.proposed == nil {
+		u.proposed = map[string]bool{}
+	}
+	done := u.proposed[path]
+	u.proposedMu.Unlock()
+	if done || !t.user.e.InitProposalPending(t.user.cat, t.user.nm) {
+		return
+	}
+	u.proposedMu.Lock()
+	u.proposed[path] = true
+	u.proposedMu.Unlock()
+	if u.emit != nil {
+		u.emit("initProposal", map[string]any{"path": path})
+	}
+}
+
+// initProposalAnswer : run → « /init-project » est tapé dans le leader et le marqueur retiré ; sinon plus de proposition avant le prochain lancement.
+func (u *userSpace) initProposalAnswer(a userProjArgs) (any, error) {
+	t := u.term(a.Path)
+	if t == nil || t.user == nil || !t.user.e.InitProposalPending(t.user.cat, t.user.nm) {
+		return map[string]any{"ok": false, "msg": "aucune proposition en attente"}, nil
+	}
+	u.proposedMu.Lock()
+	if u.proposed == nil {
+		u.proposed = map[string]bool{}
+	}
+	u.proposed[a.Path] = true
+	u.proposedMu.Unlock()
+	if !a.Run {
+		return map[string]any{"ok": true}, nil
+	}
+	leader := ""
+	if l := t.lastLayout(); l != nil {
+		leader = l.Leader
+	}
+	if leader == "" {
+		return map[string]any{"ok": false, "msg": "le leader n'est pas encore prêt : réessayer dans un instant"}, nil
+	}
+	if why := t.input(leader, "/init-project\r"); why != "" {
+		return map[string]any{"ok": false, "msg": "saisie refusée : " + why}, nil
+	}
+	t.user.e.ClearInitProposal(t.user.cat, t.user.nm)
+	return map[string]any{"ok": true}, nil
+}
+
+// userRefreshHook : point d'arrêt des tests (rafraîchissement lent) ; vide en production.
+var userRefreshHook = func() {}
+
+// refreshProject (F5) : un projet arrêté est démarré (sans session claude), puis l'état est relu ; jamais par le sondage.
+func (u *userSpace) refreshProject(id string) (any, error) {
+	if msg := u.admitCfg(time.Now()); msg != "" {
+		return map[string]any{"ok": false, "code": "rate", "status": 429, "msg": msg}, nil
+	}
+	if bn, _, _, perr := core.ParseUserProjectID(id); perr == nil {
+		if g := u.secretGate(bn); g != nil {
+			return g, nil
+		}
+	}
+	if !u.beginRefresh(id) {
+		return map[string]any{"ok": false, "msg": "rafraîchissement déjà en cours"}, nil
+	}
+	defer func() { u.endRefresh(id); u.pushState() }()
+	u.pushState() // la ligne passe en « rafraîchissement » (F5 désactivé)
+	userRefreshHook()
+	u.invalidate() // F5 : relecture immédiate du backend
+	e, p, _, found, err := u.findProject(id)
+	if err != nil {
+		return refusal("path", "invalid", err.Error()), nil
+	}
+	if !found {
+		u.invalidate()
+		u.pushState()
+		return refusal("", "invalid", "projet introuvable sur le backend"), nil
+	}
+	started := false
+	if !p.Running {
+		if err := e.StartUserProject(p.Category, p.Project); err != nil {
+			return refusal("", "invalid", err.Error()), nil
+		}
+		started = true
+	}
+	_ = e.RefreshUserMeta(p.Category, p.Project, time.Now()) // état rangé sur le backend ; un échec n'empêche pas le F5
+	u.invalidate()
+	u.pushState()
+	return map[string]any{"ok": true, "started": started, "steps": []string{"start"}}, nil
+}
+
+// projectPurge : efface la TRACE d'un projet dont l'objet a disparu ; jamais une commande vers le backend ni une suppression chez l'utilisateur.
+func (u *userSpace) projectPurge(a userProjArgs) (any, error) {
+	bn, cat, name := a.Backend, "", a.Project
+	if a.Path != "" {
+		var err error
+		if bn, cat, name, err = core.ParseUserProjectID(a.Path); err != nil {
+			return refusal("path", "invalid", err.Error()), nil
+		}
+	}
+	if core.CheckUserBackendName(bn) != nil || core.ValidUserProjectName(name) != "" || (cat != "" && core.ValidUserProjectName(cat) != "") {
+		return refusal("path", "invalid", "identifiant de projet invalide"), nil
+	}
+	// trace seulement : AUCUNE commande vers le backend (ni découverte ni suppression)
+	var n int
+	var perr error
+	if cat != "" {
+		n, perr = u.sp.PurgeProjectTrace(bn, cat, name)
+	} else {
+		n, perr = u.sp.PurgeTrace(bn, name)
+	}
+	if perr != nil { // une erreur de lecture ou d'écriture des traces n'est PAS « rien à purger » : elle est dite
+		return refusal("", "io", "traces illisibles ou non inscriptibles : "+core.ScrubMessage(perr.Error())), nil
+	}
+	if n == 0 { // la ligne affichée n'a plus de trace (déjà purgée, ou liste périmée) : succès idempotent, la liste est relue — jamais un refus muet
+		u.pushWarm() // la ligne disparaît tout de suite (les traces sont relues sur disque à chaque état) ; sans lecture ni commande vers le backend
+		return map[string]any{"ok": true, "msg": "aucune trace à purger (déjà purgée) ; la liste est relue"}, nil
+	}
+	where := "le stockage de ton backend"
+	if bs, err := u.sp.LoadBackends(); err == nil {
+		for _, b := range bs {
+			if b.Name == bn && b.PVC != "" {
+				where = "le PVC " + b.PVC
+			} else if b.Name == bn && b.Volume != "" {
+				where = "le volume " + b.Volume
+			}
+		}
+	}
+	u.pushWarm() // la ligne disparaît tout de suite : l'état est renvoyé (traces relues sur disque, découverte en cache) — sans lecture ni commande vers le backend
+	return map[string]any{"ok": true, "msg": "trace purgée ; les fichiers éventuels restent dans " + where}, nil
+}
+
+// options d'un projet : formes échangées avec l'interface (champs simples + zone JSON « Spécification du pod »).
+type userOptionsIn struct {
+	Values  map[string]string `json:"values"`
+	PodJSON string            `json:"podJson"`
+	RunAs   struct {
+		UID string `json:"uid"`
+		GID string `json:"gid"`
+	} `json:"runAs"`
+}
+
+func problemMaps(ps []core.OptionProblem) []map[string]any {
+	out := make([]map[string]any, 0, len(ps))
+	for _, p := range ps {
+		m := map[string]any{"field": p.Field, "code": p.Code, "msg": p.Msg}
+		if p.Path != "" {
+			m["path"] = p.Path
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func (u *userSpace) optionsSettings(a userProjArgs) (map[string]any, error) {
+	e, p, b, found, err := u.findProject(a.Path)
+	if err != nil || b == nil {
+		return refusal("path", "invalid", "projet inconnu"), nil
+	}
+	if !found {
+		return refusal("", "invalid", "projet introuvable sur le backend"), nil
+	}
+	values, verr := e.UserProjectValues(p.Category, p.Project)
+	if verr != nil {
+		values = map[string]string{}
+	}
+	uid, gid := b.RunAsValues()
+	ra := map[string]int64{"uid": uid, "gid": gid}
+	opts := map[string]any{"backend": p.Backend, "image": p.Image, "shared": true, "values": values, "runAs": ra, "runAsDefault": ra}
+	if b.K8s() {
+		d := core.DefaultPodSimple()
+		opts["kind"] = "k8s"
+		opts["defaults"] = map[string]string{"cpuRequest": d.CPURequest, "memRequest": d.MemRequest, "cpuLimit": d.CPULimit, "memLimit": d.MemLimit, "ephemeral": d.Ephemeral}
+		opts["podJson"], opts["podJsonDefault"] = "{}", "{}"
+	} else {
+		d := core.DefaultContainerRaw()
+		opts["kind"] = "container"
+		opts["defaults"] = map[string]string{"cpus": d.Cpus, "memory": d.Memory, "pids_limit": d.PidsLimit, "shm_size": d.ShmSize, "gpus": d.Gpus}
+	}
+	return map[string]any{"options": opts, "warnings": []string{core.SharedBackendWarning}}, nil
+}
+
+// projectApply : valide les options (même code que la saisie en direct : dryRun), puis les applique — k8s : patch du StatefulSet (au prochain
+// démarrage) ; docker/podman : cpus, memory, pids_limit à chaud ; shm_size et gpus : recréation après confirmation (jeton lié au projet et aux options).
+func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
+	var in struct {
+		Options userOptionsIn `json:"options"`
+	}
+	if len(a.Options) > 0 {
+		var o userOptionsIn
+		if err := json.Unmarshal(a.Options, &o); err != nil {
+			return refusal("options", "invalid", "options illisibles"), nil
+		}
+		in.Options = o
+	}
+	e, p, b, found, err := u.findProject(a.Path)
+	if err != nil || b == nil || !found {
+		return refusal("path", "invalid", "projet introuvable sur le backend"), nil
+	}
+	o := in.Options
+	var problems []core.OptionProblem
+	if o.RunAs.UID != "" || o.RunAs.GID != "" {
+		if ra, ps := core.ParseRunAs(o.RunAs.UID, o.RunAs.GID); len(ps) > 0 {
+			problems = append(problems, ps...)
+		} else if cu, cg := b.RunAsValues(); int64(ra.UID) != cu || int64(ra.GID) != cg {
+			problems = append(problems, core.OptionProblem{Field: "pod.run_as", Code: "invalid", Msg: "changer l'utilisateur d'un projet existant n'est pas disponible dans cette version"})
+		}
+	}
+	if b.K8s() {
+		simple := core.PodSimple{CPURequest: o.Values["cpuRequest"], CPULimit: o.Values["cpuLimit"], MemRequest: o.Values["memRequest"], MemLimit: o.Values["memLimit"], Ephemeral: o.Values["ephemeral"]}
+		var spec map[string]any
+		if strings.TrimSpace(o.PodJSON) != "" {
+			var sps []core.OptionProblem
+			if spec, sps = core.ParsePodSpecJSON([]byte(o.PodJSON)); len(sps) > 0 {
+				problems = append(problems, sps...)
+				spec = nil
+			}
+		}
+		po, ps := core.ParsePodOptions(simple, spec)
+		problems = append(problems, ps...)
+		if len(problems) > 0 {
+			return map[string]any{"ok": false, "problems": problemMaps(problems)}, nil
+		}
+		if a.DryRun {
+			return map[string]any{"ok": true, "dryRun": true}, nil
+		}
+		if err := e.ApplyPodOptions(p.Category, p.Project, po); err != nil {
+			return refusal("", "invalid", err.Error()), nil
+		}
+		u.invalidate()
+		return map[string]any{"ok": true, "applied": "next-start"}, nil
+	}
+	raw := core.ContainerRaw{Cpus: o.Values["cpus"], Memory: o.Values["memory"], PidsLimit: o.Values["pids_limit"], ShmSize: o.Values["shm_size"], Gpus: o.Values["gpus"]}
+	co, ps := core.ParseContainerOptionsFor(b.Type, raw)
+	problems = append(problems, ps...)
+	if len(problems) > 0 {
+		return map[string]any{"ok": false, "problems": problemMaps(problems)}, nil
+	}
+	if a.DryRun {
+		return map[string]any{"ok": true, "dryRun": true}, nil
+	}
+	cur, _ := e.UserProjectValues(p.Category, p.Project)
+	var changes []map[string]string
+	for k, nv := range map[string]string{"shm_size": co.ShmSize, "gpus": co.Gpus} {
+		if nv != "" && nv != cur[k] {
+			changes = append(changes, map[string]string{"key": k, "from": cur[k], "to": nv})
+		}
+	}
+	if len(changes) == 0 { // cpus, memory, pids_limit : à chaud, sans recréer
+		if err := e.UpdateContainerHot(p.Category, p.Project, co); err != nil {
+			return refusal("", "invalid", err.Error()), nil
+		}
+		u.invalidate()
+		return map[string]any{"ok": true, "applied": "hot"}, nil
+	}
+	args, aerr := e.RecreateArgs(p.Category, p.Project, p.Image, co)
+	if aerr != nil {
+		return refusal("", "invalid", aerr.Error()), nil
+	}
+	if a.Confirm == "" {
+		sort.Slice(changes, func(i, j int) bool { return changes[i]["key"] < changes[j]["key"] })
+		return map[string]any{"ok": false, "recreate": map[string]any{"token": e.RecreateToken(e.ObjectName(p.Category, p.Project), args),
+			"lost": []string{"les paquets et fichiers installés dans le conteneur hors du volume"}, "kept": []string{"le dossier du projet", ".claude", "l'état et l'approbation sous .claude-launcher/"},
+			"sessionOpen": p.Running, "changes": changes}}, nil
+	}
+	if err := e.RecreateContainer(e.ObjectName(p.Category, p.Project), args, a.Confirm, p.Running, time.Now()); err != nil {
+		return refusal("", "invalid", err.Error()), nil
+	}
+	u.invalidate()
+	u.pushState()
+	return map[string]any{"ok": true, "applied": "recreated"}, nil
+}
+
+// gate : plafonds par utilisateur (40 exec, 4 flux /files).
+
+// serveFiles : /files/<login>/<catégorie>/<projet>/… d'un projet de l'utilisateur (#284). Résolution dans SON espace seulement (core.ResolveFiles :
+// exact puis sans casse, ancienne forme /files/<catégorie>/<projet>/ redirigée en 301, autre espace 403, forme courte supprimée). Décision d'après la
+// DERNIÈRE découverte connue (jamais de commande vers le backend pour décider) : projet inconnu ou arrêté → 404 « projet arrêté » sans lecture ni démarrage.
+func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
+	id := strings.ToLower(u.loginName())
+	entries := func(disc map[string]*userDisc) []core.FilesEntry {
+		var es []core.FilesEntry
+		for b, d := range disc {
+			if d == nil || d.err != nil {
+				continue
+			}
+			for i := range d.projects {
+				p := d.projects[i]
+				es = append(es, core.FilesEntry{Cat: p.Category, Proj: p.Project, Tag: filesTag{backend: b, running: p.Running}})
+			}
+		}
+		return es
+	}
+	u.proj.mu.Lock()
+	es := entries(u.proj.disc)
+	u.proj.mu.Unlock()
+	if len(es) == 0 { // cache de découverte vide (démarrage, relecture forcée) : les traces locales (fichier du launcher, AUCUNE commande vers le backend) disent quels projets existent ; jamais « en marche »
+		if ts, err := u.sp.LoadTraces(); err == nil {
+			for _, tr := range ts {
+				es = append(es, core.FilesEntry{Cat: tr.Category, Proj: tr.Project, Tag: filesTag{backend: tr.Backend}})
+			}
+		}
+	}
+	t := core.ResolveFiles(r.URL.Path, id, es)
+	switch t.Status {
+	case 301:
+		http.Redirect(rw, r, core.FilesLocation(t, r), http.StatusMovedPermanently)
+		return
+	case 403:
+		http.Error(rw, t.Msg, http.StatusForbidden)
+		return
+	case 0:
+	default:
+		http.NotFound(rw, r)
+		return
+	}
+	tag, _ := t.Entry.Tag.(filesTag)
+	if !tag.running {
+		http.Error(rw, "projet arrêté", http.StatusNotFound)
+		return
+	}
+	e, ok := u.engineFor(core.UserProjectID(tag.backend, t.Entry.Cat, t.Entry.Proj))
+	if !ok {
+		http.NotFound(rw, r)
+		return
+	}
+	e.ServeUserFile(rw, r, t.Entry.Cat, t.Entry.Proj, t.Sub, u.gateOf())
+}
+
+// filesTag : ce que la découverte sait d'un projet pour /files.
+type filesTag struct {
+	backend string
+	running bool
+}
+
+// projectMove : renomme / déplace un projet du MÊME backend (dossier déplacé dans le conteneur, objet recréé aux nouveaux labels).
+func (u *userSpace) projectMove(a userProjArgs) (any, error) {
+	bn, cat, name, err := core.ParseUserProjectID(a.Path)
+	if err != nil {
+		return refusal("path", "invalid", err.Error()), nil
+	}
+	if _, _, ok := u.owned(a.Path); !ok {
+		return refusal("path", "invalid", "projet introuvable"), nil
+	}
+	e, ok := u.engineFor(a.Path)
+	if !ok {
+		return refusal("backend", "invalid", "backend inconnu"), nil
+	}
+	nc, nn := a.Category, a.Name
+	if nc == "" {
+		nc = cat
+	}
+	if nn == "" {
+		nn = name
+	}
+	if msg := core.ValidUserProjectName(nc); msg != "" {
+		return refusal("category", "invalid", msg), nil
+	}
+	if msg := core.ValidUserProjectName(nn); msg != "" {
+		return refusal("name", "invalid", msg), nil
+	}
+	if err := u.sp.MoveProject(e, cat, name, nc, nn); err != nil {
+		return refusal("", "invalid", err.Error()), nil
+	}
+	u.invalidate()
+	u.pushState()
+	return map[string]any{"ok": true, "path": core.UserProjectID(bn, nc, nn)}, nil
+}
+
+// projectDelete : supprime le dossier du projet (dans le conteneur) puis l'objet ; jamais le volume ni le PVC.
+func (u *userSpace) projectDelete(a userProjArgs) (any, error) {
+	bn, cat, name, err := core.ParseUserProjectID(a.Path)
+	if err != nil {
+		return refusal("path", "invalid", err.Error()), nil
+	}
+	if _, _, ok := u.owned(a.Path); !ok {
+		return refusal("path", "invalid", "projet introuvable"), nil
+	}
+	es, _, _ := u.engines()
+	e, ok := es[bn]
+	if !ok {
+		return refusal("backend", "invalid", "backend inconnu"), nil
+	}
+	if err := u.sp.DeleteProject(e, cat, name); err != nil {
+		return refusal("", "invalid", err.Error()), nil
+	}
+	_, _ = u.sp.PurgeProjectTrace(bn, cat, name)
+	u.invalidate()
+	u.pushState()
+	return map[string]any{"ok": true}, nil
+}
+
+// owned : le projet figure dans la découverte (objets cl.user=<uid>) de CE utilisateur — relue si le cache ne le connaît pas. Contrôle d'appartenance
+// commun à tout point d'entrée par chemin, AVANT toute commande de création, de démarrage, d'arrêt ou de lecture : jamais de création par un chemin
+// qui n'est pas « create » (noms, motif réservé, limite et options y sont validés).
+func (u *userSpace) owned(id string) (core.Engine, core.UserProject, bool) {
+	e, p, _, found, err := u.findProject(id)
+	if err == nil && !found {
+		u.invalidate()
+		e, p, _, found, err = u.findProject(id)
+	}
+	return e, p, err == nil && found
+}
+
+// secretMessages : nom du backend → message « secret manquant » (kubeconfig, certificats TLS) des backends déclarés.
+func (u *userSpace) secretMessages() map[string]string {
+	out := map[string]string{}
+	if bs, err := u.sp.LoadBackends(); err == nil {
+		for _, b := range bs {
+			if m := b.MissingSecret(); m != "" {
+				out[b.Name] = m
+			}
+		}
+	}
+	return out
+}
+
+// secretStates : forme de backendStates pour les backends dont un secret manque.
+func (u *userSpace) secretStates() map[string]any {
+	out := map[string]any{}
+	for n, m := range u.secretMessages() {
+		out[n] = map[string]any{"ok": false, "text": m, "code": core.SecretMissingCode}
+	}
+	return out
+}
+
+// secretGate : refus nommé si un secret du backend manque (aucune commande vers lui) ; nil sinon.
+func (u *userSpace) secretGate(backend string) map[string]any {
+	if m := u.secretMessages()[backend]; m != "" {
+		return refusal("backend", core.SecretMissingCode, m)
+	}
+	return u.stateGate(backend) // hors ligne ou en pause : aucune commande vers lui
+}
+
+type dispEntry struct {
+	color, layout, hideIdle string
+	at                      time.Time
+}
+
+const userDispTTL = 5 * time.Minute
+
+// displayOf : réglages d'affichage d'un projet docker / podman (state.json), mis en cache ; une lecture échouée garde les valeurs par défaut.
+func (u *userSpace) displayOf(e core.Engine, p core.UserProject) (color, layout, hideIdle string) {
+	u.proj.mu.Lock()
+	d, ok := u.proj.disp[p.Object]
+	u.proj.mu.Unlock()
+	if ok && time.Since(d.at) < userDispTTL {
+		return d.color, d.layout, d.hideIdle
+	}
+	d = dispEntry{at: time.Now()}
+	if m, err := e.ReadStoppedState(p.Category, p.Project); err == nil && m != nil {
+		d.color, d.layout, d.hideIdle = m.Color, m.Layout, m.HideIdle
+		u.rememberDisplay(core.UserProjectID(p.Backend, p.Category, p.Project), &d.color, &d.layout, &d.hideIdle) // lecture réussie : les derniers réglages connus (config()) la suivent, vides compris
+	} else if err != nil {
+		d.at = time.Now().Add(-(userDispTTL - time.Minute)) // lecture ratée : réessayée dans 1 min (la couleur ne « saute » pas 5 min)
+	}
+	u.proj.mu.Lock()
+	if u.proj.disp == nil {
+		u.proj.disp = map[string]dispEntry{}
+	}
+	u.proj.disp[p.Object] = d
+	u.proj.mu.Unlock()
+	return d.color, d.layout, d.hideIdle
+}
+
+// engineFor : moteur d'un projet connu — sur un pool, celui de la machine où son conteneur est trouvé (jamais le moteur du pool, qui refuse tout appel : hôte vide).
+func (u *userSpace) engineFor(id string) (core.Engine, bool) {
+	e, _, _, _, err := u.findProject(id)
+	return e, err == nil && e.B.Name != ""
+}

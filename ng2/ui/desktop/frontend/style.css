@@ -126,7 +126,9 @@ html, body { margin: 0; height: 100%; background: var(--bg-deep); color: var(--t
 .alert.green { background: var(--alert-green); color: var(--green); }
 .alert.yellow { background: var(--alert-yellow); color: var(--yellow); }
 .alert.orange { background: var(--alert-orange); color: var(--orange); }
+.alert.red { background: var(--alert-red); color: var(--red); } /* #291 : limite claude atteinte (rejected) */
 #usage { display: grid; grid-template-columns: minmax(calc(56 * var(--tu)), auto) minmax(0, 1fr) calc(40 * var(--tu)) auto; gap: calc(5 * var(--tu)) calc(8 * var(--tu)); align-items: center; font-size: calc(12 * var(--tu)); }
+#usage .lab.lim { color: var(--text); font-weight: 600; }
 #usage .lab { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #usage .bar { height: calc(6 * var(--tu)); border-radius: calc(3 * var(--tu)); background: var(--bar); overflow: hidden; }
 #usage .bar > div { height: calc(6 * var(--tu)); border-radius: calc(3 * var(--tu)); }
@@ -211,6 +213,8 @@ body.kbd #nav:focus .row.cur { outline: 1px solid var(--accent); outline-offset:
 #foot { flex: none; display: flex; flex-direction: column; gap: calc(2 * var(--tu)); padding: calc(6 * var(--tu)) calc(12 * var(--tu)); border-top: 1px solid var(--line); font-size: calc(11 * var(--tu)); }
 #msg { color: var(--yellow); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #msg:empty { display: none; }
+#msg.link { cursor: pointer; text-decoration: underline dotted; }
+.row.errproj .name { color: var(--orange); font-weight: 600; } /* projet cité par une erreur (#259) */
 
 /* ── Droite : onglets et terminaux ── */
 #main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -556,3 +560,50 @@ body.cardsfolded #hsplit { display: none; }
 .expdlg { background: var(--panel); border: 1px solid var(--orange); border-radius: 8px; padding: 18px 20px; max-width: min(420px, 92vw); color: var(--text2); line-height: 1.5; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
 .expdlg b { color: var(--text); font-size: 15px; } .expdlg p { margin: 6px 0; } .expdlg .btns { display: flex; justify-content: flex-end; margin-top: 12px; }
 #usage .rst-est { color: var(--dim); }
+
+/* utilisateur sans backend (#255) */
+.nobackend { max-width: 460px; }
+.nobackend h2 { margin: 0 0 10px; font-size: 18px; color: var(--text); }
+.nobackend p { margin: 0 0 14px; }
+.nobackend .btn.primary { background: var(--orange); color: #0B0D11; border: 0; border-radius: 4px; padding: 6px 14px; font-weight: 700; cursor: pointer; }
+
+/* éditeur de backends : TLS collé, avertissements, Role minimale (#257) */
+.stwarn { margin: 8px 0 0; padding: 6px 10px; border: 1px solid var(--orange); border-radius: 5px; color: var(--orange); font-size: 12.5px; }
+.stchks { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 6px; }
+.pemst { font-size: 12.5px; margin-bottom: 4px; }
+.strole { margin-top: 6px; }
+.strole pre { white-space: pre-wrap; max-height: 220px; overflow: auto; margin: 4px 0 0; padding: 6px 8px; background: var(--input); border: 1px solid var(--line2); border-radius: 4px; font-size: 11.5px; }
+.stin.bad, textarea.stin.bad { border-color: var(--red, #D14B4B); box-shadow: 0 0 0 1px var(--red, #D14B4B); }
+
+/* options du pod / conteneur d'un projet (#275, M4) */
+.pjrecreate { border: 1px solid var(--orange); border-radius: 6px; padding: 10px; }
+.pjrecreate h4 { margin: 0 0 8px; }
+.stin.sm { max-width: 160px; }
+
+/* projets d'un utilisateur : arrêté, disparu, injoignable (#275, M2 A) */
+.row.project.stopped .name, .row.project.unreach .name { color: var(--muted); }
+.row.project.gone .name { color: var(--red); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--red) 50%, transparent); }
+.row.project .stlabel { margin-left: 6px; font-size: 11px; color: var(--muted); }
+.row.project.gone .stlabel { color: var(--red); }
+.stopbanner { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
+.stopbanner .sp { flex: 1; }
+.pjopt td { white-space: normal; vertical-align: top; }
+.pjopt td .hint { margin: 2px 0 0; }
+
+/* Jeton GitHub de l'utilisateur (#281, M1 A) : même boîte et même formulaire que les autres secrets */
+.ghuser .fe { margin: 8px 0 0; font-size: 12px; line-height: 1.45; border-radius: 4px; padding: 5px 8px; }
+.ghuser .fe.err { color: var(--red); border: 1px solid var(--red); }
+.ghuser .fe.ok { color: var(--green); }
+.ghuser .fe.warn { color: var(--yellow); border: 1px solid var(--yellow); }
+.ghuser .ghmode { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ghuser .secwrap { flex-direction: row; align-items: center; gap: 6px; }
+.ghuser .secwrap .ghfield { order: 3; }
+.ghuser .secwrap .stin { flex: 1; }
+
+/* Espaces de la fenêtre de réglages (#285, M1 A) : « Mes paramètres » / « Administration » */
+.stspaces { display: flex; gap: 6px; margin: 6px 0 -1px; flex: none; }
+.stspaces .stsp { padding: 5px 14px; border: 1px solid var(--line2); border-bottom: 0; border-radius: 6px 6px 0 0; cursor: pointer; color: var(--text2); background: var(--bg); }
+.stspaces .stsp:hover { background: rgba(127,127,127,.12); }
+.stspaces .stsp.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); font-weight: 600; box-shadow: inset 0 -3px 0 var(--accent); }
+.stspaces .stsp.adm.on { box-shadow: inset 0 -3px 0 var(--orange); }
+.cehead .stwho { font-size: 12px; }

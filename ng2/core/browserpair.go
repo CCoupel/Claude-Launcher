@@ -163,6 +163,38 @@ func BrowserEnvVars() []envVar { return BrowserEnvVarsFor("") }
 // correspondance est celle de CE projet seulement : sa racine (vue par la session) → <CL_WEB_URL>/files/<projet> ; un fichier
 // hors du projet n'a pas d'URL. proj "" : variables communes (hub, exe, coque tmux).
 func BrowserEnvVarsFor(proj string) []envVar {
+	if base := ServerFilesBase(); base != "" && proj != "" { // #284 : /files/_admin/<catégorie>/<projet>
+		cat, name := FilesNames(proj)
+		return browserEnvVarsAt(RemotePath(proj), base+strings.TrimPrefix(FilesURLPrefix(FilesAdminID, cat, name), FilesPrefix))
+	}
+	return browserEnvVarsAt("", "")
+}
+
+// BrowserEnvVarsForUser : variables du navigateur pour la session d'un projet d'UTILISATEUR (#284, parité avec l'admin) : l'URL
+// /files/<login>/<catégorie>/<projet> et la racine du projet dans son conteneur. Recalculées à chaque ouverture (un login renommé est
+// annoncé). Hors cluster (aucune adresse publique) : aucune variable.
+func BrowserEnvVarsForUser(login, cat, name string) []envVar {
+	base := ServerFilesBase()
+	if base == "" || login == "" {
+		return nil
+	}
+	// jamais le jeton d'appariement, le deviceId ni les réglages de l'admin : seulement où lire les fichiers de CE projet
+	root, projBase := UserProjectDir(cat, name), base+strings.TrimPrefix(FilesURLPrefix(strings.ToLower(login), cat, name), FilesPrefix)
+	ps := []BrowserPath{{Container: root, Host: projBase, OS: "url"}}
+	return []envVar{{browserPathVar, browserPathJSON(ps)}, {browserHintVar, browserHint(serverConf{Base: projBase, ProjectRoot: root, PairBase: base}, "", "", "", "", ps)}}
+}
+
+// UserBrowserSessionEnv : BrowserEnvVarsForUser sous la forme « NOM=valeur » de l'environnement de session d'un projet d'utilisateur.
+func UserBrowserSessionEnv(login, cat, name string) []string {
+	var out []string
+	for _, v := range BrowserEnvVarsForUser(login, cat, name) {
+		out = append(out, v.K+"="+v.V)
+	}
+	return out
+}
+
+// browserEnvVarsAt : root/projBase vides : variables communes (hub, exe, coque tmux) ; sinon la correspondance du projet seul.
+func browserEnvVarsAt(root, projBase string) []envVar {
 	f := readBackendsFile()
 	machine := hubName()
 	// réglages du système de ce launcher : l'exe Windows et le hub Linux du
@@ -176,9 +208,9 @@ func BrowserEnvVarsFor(proj string) []envVar {
 		c.Off, c.PairBase = false, base
 		c.Base = base
 		ps = []BrowserPath{}
-		if proj != "" {
-			c.ProjectRoot = RemotePath(proj)
-			c.Base = base + "/" + CtrName(proj)
+		if root != "" {
+			c.ProjectRoot = root
+			c.Base = projBase
 			ps = []BrowserPath{{Container: c.ProjectRoot, Host: c.Base, OS: "url"}}
 		}
 	}
@@ -209,34 +241,49 @@ func SyncBrowserHook(dir string) error {
 
 func syncBrowserHook(dir string) error {
 	path := filepath.Join(dir, "settings.json")
-	doc := map[string]json.RawMessage{}
+	var cur []byte
 	mode := os.FileMode(0o644)
 	if b, err := os.ReadFile(path); err == nil {
-		if len(bytes.TrimSpace(b)) > 0 {
-			if err := json.Unmarshal(b, &doc); err != nil {
-				return err
-			}
-		}
+		cur = b
 		if fi, err := os.Stat(path); err == nil {
 			mode = fi.Mode().Perm()
 		}
 	} else if !os.IsNotExist(err) {
 		return err
 	}
+	out, changed, err := editBrowserHook(cur, false)
+	if err != nil || !changed {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return WriteFileAtomic(path, out, mode)
+}
+
+// editBrowserHook : le contenu de settings.json (vide : fichier absent) avec le hook SessionStart du launcher posé (remove faux) ou retiré (remove vrai) ;
+// tout le reste du document est conservé tel quel (autres hooks, env, permissions). changed faux : rien à écrire. JSON illisible : erreur, jamais de perte.
+func editBrowserHook(cur []byte, remove bool) (out []byte, changed bool, err error) {
+	doc := map[string]json.RawMessage{}
+	if len(bytes.TrimSpace(cur)) > 0 {
+		if err := json.Unmarshal(cur, &doc); err != nil {
+			return nil, false, err
+		}
+	}
 	hooks := map[string]json.RawMessage{}
 	if raw, ok := doc["hooks"]; ok {
 		if err := json.Unmarshal(raw, &hooks); err != nil {
-			return err
+			return nil, false, err
 		}
 	}
 	var groups []map[string]any
 	if raw, ok := hooks["SessionStart"]; ok {
 		if err := json.Unmarshal(raw, &groups); err != nil {
-			return err
+			return nil, false, err
 		}
 	}
 	// groupes du launcher retirés (version précédente de la commande), puis le bon
-	kept := groups[:0]
+	kept := groups[:0:0]
 	found := false
 	for _, g := range groups {
 		mine, same := false, false
@@ -249,17 +296,20 @@ func syncBrowserHook(dir string) error {
 				}
 			}
 		}
-		if mine && same && !found {
+		if mine && same && !found && !remove {
 			found = true
 			kept = append(kept, g)
 		} else if !mine {
 			kept = append(kept, g)
 		}
 	}
-	if found && len(kept) == len(groups) {
-		return nil // déjà en place
+	if !remove && found && len(kept) == len(groups) {
+		return cur, false, nil // déjà en place
 	}
-	if !found {
+	if remove && len(kept) == len(groups) {
+		return cur, false, nil // rien à retirer
+	}
+	if !remove && !found {
 		kept = append(kept, map[string]any{"hooks": []any{map[string]any{"type": "command", "command": browserHookCommand}}})
 	}
 	enc := func(v any) (json.RawMessage, error) {
@@ -271,24 +321,29 @@ func syncBrowserHook(dir string) error {
 		}
 		return json.RawMessage(bytes.TrimSpace(b.Bytes())), nil
 	}
-	var err error
-	if hooks["SessionStart"], err = enc(kept); err != nil {
-		return err
+	switch {
+	case len(kept) > 0:
+		if hooks["SessionStart"], err = enc(kept); err != nil {
+			return nil, false, err
+		}
+	default:
+		delete(hooks, "SessionStart")
 	}
-	if doc["hooks"], err = enc(hooks); err != nil {
-		return err
+	if len(hooks) > 0 {
+		if doc["hooks"], err = enc(hooks); err != nil {
+			return nil, false, err
+		}
+	} else {
+		delete(doc, "hooks")
 	}
 	var buf bytes.Buffer
 	e := json.NewEncoder(&buf)
 	e.SetEscapeHTML(false)
 	e.SetIndent("", "  ")
 	if err := e.Encode(doc); err != nil {
-		return err
+		return nil, false, err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	return WriteFileAtomic(path, buf.Bytes(), mode)
+	return buf.Bytes(), true, nil
 }
 
 // PrintBrowserDevice : section de « claude-launcher-ng2 backends ».

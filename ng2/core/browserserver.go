@@ -283,7 +283,7 @@ func hasAnySuffix(l string, sufs []string) bool {
 // sensitiveRel : le chemin relatif à une racine (segments séparés par « / ») contient-il un élément jamais servi ?
 // Un segment PRIVATE, .git, .claude, .ssh, .aws, .kube, .gnupg, .docker, .azure ou un fichier d'identifiants d'outil
 // (.netrc, .git-credentials, .gitconfig, .npmrc, .pypirc, .pgpass, .htpasswd, .terraformrc…) ; un nom commençant par .env,
-// id_ ou kubeconfig ; un nom en .pem, .key, .p12, .pfx, .jks, .keystore, .pkcs12, .ppk, .kdbx, .tfstate ou .tfvars ; tout _work SAUF _work/mockup (les maquettes y vivent ; rapports d'audit, handoff, tâches, tmp… ne sont jamais servis). Casse
+// id_ ou kubeconfig ; un nom en .pem, .key, .p12, .pfx, .jks, .keystore, .pkcs12, .ppk, .kdbx, .tfstate ou .tfvars ; tout _work SAUF _work/mockup et _work/test-plan (maquettes et plans de test ; rapports d'audit, handoff, tâches, tmp… ne sont jamais servis). Casse
 // ignorée (systèmes de fichiers insensibles à la casse). Aussi .config/claude-launcher* (coffre commun des secrets sous la racine, #201).
 func sensitiveRel(rel string) bool {
 	segs := strings.Split(rel, "/")
@@ -296,8 +296,8 @@ func sensitiveRel(rel string) bool {
 			return true
 		case l == ".config" && i+1 < len(segs) && strings.HasPrefix(strings.ToLower(segs[i+1]), "claude-launcher"):
 			return true // configuration et coffre des secrets du launcher (<racine>/.config/claude-launcher-ng2/secrets), #201
-		case l == "_work" && i+1 < len(segs) && segs[i+1] != "" && !strings.EqualFold(segs[i+1], "mockup"):
-			return true // de _work, seul _work/mockup (les maquettes) est servi : rapports, handoff, tâches, tmp… jamais
+		case l == "_work" && i+1 < len(segs) && segs[i+1] != "" && !strings.EqualFold(segs[i+1], "mockup") && !strings.EqualFold(segs[i+1], "test-plan"):
+			return true // de _work, seuls _work/mockup (maquettes) et _work/test-plan (plans de test, #271) sont servis : rapports, handoff, tâches, tmp… jamais
 		}
 	}
 	return false
@@ -438,7 +438,11 @@ func (s fileServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if st.IsDir() {
 		if !strings.HasSuffix(r.URL.Path, "/") {
-			http.Redirect(w, r, s.prefix+escapePath(s.display(p))+"/", http.StatusMovedPermanently)
+			loc := s.prefix + escapePath(s.display(p)) + "/"
+			if r.URL.RawQuery != "" {
+				loc += "?" + r.URL.RawQuery
+			}
+			http.Redirect(w, r, loc, http.StatusMovedPermanently)
 			return
 		}
 		if idx := filepath.Join(real, "index.html"); fileExists(idx) {
@@ -754,22 +758,22 @@ const filesCSP = "sandbox allow-scripts allow-forms allow-modals allow-popups; f
 // FilesPairName : premier segment réservé de l'appariement du navigateur (/files/__claude-launcher__/pair).
 const FilesPairName = "__claude-launcher__"
 
-// NewFilesHandler : les fichiers des projets sous FilesPrefix, forme unique /files/<projet>/<chemin relatif à la racine du
-// projet> (#174). <projet> = nom du projet dans le launcher (CtrName), résolu en racine par resolve parmi les projets
-// connus ; inconnu, racine /files/, ancienne forme (chemin interne) : 404 ; premier segment en « __ » réservé au launcher
-// (seul /files/__claude-launcher__/pair existe). Règles du serveur de maquettes : lecture seule, rien hors de la
-// racine du projet (liens symboliques compris), éléments sensibles jamais servis ni listés. L'hôte est contrôlé par
-// le serveur web ; session, origine : voir ui/desktop.
-func NewFilesHandler(resolve func(name string) (root string, ok bool)) http.Handler {
+// NewFilesHandler : les fichiers des projets de l'ADMIN sous FilesPrefix, forme unique /files/_admin/<catégorie>/<projet>/<chemin
+// relatif à la racine du projet> (#284, ResolveFiles : résolution exacte puis sans casse, ancien nom <catégorie>-<projet> redirigé
+// en 301, autre espace 403, ambiguïté 404). Racine /files/, formes inconnues : 404 ; premier segment en « __ » réservé au launcher
+// (seul /files/__claude-launcher__/pair existe). Règles du serveur de maquettes : lecture seule, rien hors de la racine du projet
+// (liens symboliques compris), éléments sensibles jamais servis ni listés. L'hôte est contrôlé par le serveur web ; session,
+// origine : voir ui/desktop.
+func NewFilesHandler(list func() []FilesEntry) http.Handler {
 	pair := fileServer{token: browserToken, csp: filesCSP}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rest := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, FilesPrefix), "/")
-		name, sub, hasSlash := strings.Cut(rest, "/")
-		switch {
-		case name == "":
+		name, sub, _ := strings.Cut(rest, "/")
+		if name == "" {
 			http.NotFound(w, r) // aucune liste à la racine : ni contenu ni nom de projet
 			return
-		case strings.HasPrefix(name, "__"): // réservé : jamais résolu comme un projet
+		}
+		if strings.HasPrefix(name, "__") { // réservé : jamais résolu comme un projet
 			if name == FilesPairName && sub == "pair" {
 				r2 := r.Clone(r.Context())
 				r2.URL.Path = browserPairPath
@@ -779,32 +783,39 @@ func NewFilesHandler(resolve func(name string) (root string, ok bool)) http.Hand
 			http.NotFound(w, r)
 			return
 		}
-		root, ok := resolve(name)
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		if !hasSlash { // /files/<projet> : la forme avec « / » liste la racine du projet
-			w.Header().Set("Cache-Control", "no-store")
-			http.Redirect(w, r, FilesPrefix+"/"+url.PathEscape(name)+"/", http.StatusMovedPermanently)
-			return
-		}
-		// chemin interne = racine + chemin relatif nettoyé (« .. » ne remonte jamais au-dessus de la racine)
-		inner := path.Join(root, path.Clean("/"+sub))
-		if strings.HasSuffix(sub, "/") || sub == "" {
-			inner += "/"
-		}
-		r2 := r.Clone(r.Context())
-		r2.URL.Path, r2.URL.RawPath = inner, ""
-		projectFileServer(name, root, LocalPath).ServeHTTP(w, r2)
+		ServeFilesTarget(w, r, FilesAdminID, ResolveFiles(r.URL.Path, FilesAdminID, list()))
 	})
 }
 
+// ServeFilesTarget : applique la décision de ResolveFiles pour un projet de l'admin (racine locale) ; 301, 403 et 404 sont répondus ici.
+func ServeFilesTarget(w http.ResponseWriter, r *http.Request, id string, t FilesTarget) {
+	w.Header().Set("Cache-Control", "no-store")
+	switch t.Status {
+	case 0:
+	case 301:
+		http.Redirect(w, r, FilesLocation(t, r), http.StatusMovedPermanently)
+		return
+	case 403:
+		http.Error(w, t.Msg, http.StatusForbidden)
+		return
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	// chemin interne = racine + chemin relatif nettoyé (« .. » ne remonte jamais au-dessus de la racine)
+	inner := path.Join(t.Entry.Root, path.Clean("/"+t.Sub))
+	if strings.HasSuffix(t.Sub, "/") || t.Sub == "" {
+		inner += "/"
+	}
+	r2 := r.Clone(r.Context())
+	r2.URL.Path, r2.URL.RawPath = inner, ""
+	projectFileServer(FilesURLPrefix(id, t.Entry.Cat, t.Entry.Proj), t.Entry.Root, LocalPath).ServeHTTP(w, r2)
+}
+
 // projectFileServer : le serveur de fichiers d'UN projet (racine root dans l'espace des URL internes ; local : chemin
-// interne → chemin local).
-func projectFileServer(name, root string, local func(string) string) fileServer {
-	return fileServer{roots: func() []string { return []string{root} }, local: local, root: root,
-		prefix: FilesPrefix + "/" + url.PathEscape(name), csp: filesCSP}
+// interne → chemin local ; prefix : /files/<identité>/<catégorie>/<projet>).
+func projectFileServer(prefix, root string, local func(string) string) fileServer {
+	return fileServer{roots: func() []string { return []string{root} }, local: local, root: root, prefix: prefix, csp: filesCSP}
 }
 
 // ServerFilesBase : base d'URL des fichiers pour les sessions en mode serveur dans un cluster

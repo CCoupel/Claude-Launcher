@@ -16,8 +16,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"claude-launcher-ng2/core"
 )
 
 type files174 struct {
@@ -59,7 +57,7 @@ func files174Start(t *testing.T, mode string) *files174 {
 		_ = exec.Command("git", "-C", f.beta, "init", "-q").Run()
 	}
 	app.rescan()
-	f.nameA, f.nameB = core.CtrName(f.alpha), core.CtrName(f.beta)
+	f.nameA, f.nameB = strings.TrimPrefix(filesURL284(f.alpha), "/files/"), strings.TrimPrefix(filesURL284(f.beta), "/files/") // #284 : _admin/<catégorie>/<projet>
 	w := func(p, s string) {
 		_ = os.MkdirAll(filepath.Dir(p), 0o755)
 		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
@@ -157,7 +155,7 @@ func TestFilesProjetInconnuEtAncienneForme404174(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			resp, body := f.get(t, c.path, nil, true)
-			if resp.StatusCode != 404 || strings.Contains(body, "MAQUETTE-174") || strings.Contains(body, "root:x:") {
+			if resp.StatusCode != 404 && resp.StatusCode != 403 || strings.Contains(body, "MAQUETTE-174") || strings.Contains(body, "root:x:") {
 				t.Errorf("%d %.80q, attendu 404 sans contenu", resp.StatusCode, body)
 			}
 		})

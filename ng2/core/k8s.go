@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -30,6 +31,17 @@ import (
 func (b BackendConf) K8s() bool { return b.Type == "k8s" }
 
 func (e Engine) kubectl(args ...string) []string {
+	if e.B.user { // backend d'utilisateur : kubeconfig de SON coffre et namespace déclaré, sinon kubectl n'est pas lancé (S15, S30)
+		ka, err := e.B.kubeconfigArgs()
+		if err != nil {
+			return kubectlRefused(err)
+		}
+		if e.B.Namespace == "" {
+			return kubectlRefused(errors.New("namespace obligatoire pour un backend d'utilisateur"))
+		}
+		out := append(append(envUnset(), "kubectl"), ka...)
+		return append(append(out, "-n", e.B.Namespace), args...)
+	}
 	out := []string{"kubectl"}
 	if (k8sViaServiceAccount(e.B) || e.B.hasKubeconfig()) && os.Getenv("KUBECONFIG") != "" {
 		out = []string{"env", "-u", "KUBECONFIG", "kubectl"} // ServiceAccount du pod ou kubeconfig du backend : jamais le kubeconfig de l'environnement
@@ -47,9 +59,11 @@ func (e Engine) kubectl(args ...string) []string {
 	return append(append(out, "-n", k8sNamespace(e.B)), args...)
 }
 
-func (e Engine) kcmd(args ...string) *exec.Cmd {
-	a := e.kubectl(args...)
-	return platform.NoWindow(exec.Command(a[0], a[1:]...))
+func (e Engine) kcmd(args ...string) *exec.Cmd { return e.kcmdD(userCmdTimeout, args...) }
+
+// kcmdD : kcmd avec le délai d (backend d'utilisateur ; sans effet pour l'admin).
+func (e Engine) kcmdD(d time.Duration, args ...string) *exec.Cmd {
+	return e.newCmd(d, e.kubectl(args...))
 }
 
 // k8sName : nom du StatefulSet d'un projet, « <catégorie>-<projet> » ; son pod
@@ -159,6 +173,9 @@ func (e Engine) k8sPodCurrent(pod string, env EnvSpec) bool {
 }
 
 func (e Engine) k8sEnsure(proj string, env EnvSpec, log io.Writer) (string, error) {
+	if e.B.user {
+		return e.ensureUser(proj, env, log)
+	}
 	if err := e.checkShared(proj); err != nil {
 		return "", err
 	}
@@ -316,6 +333,9 @@ func (e Engine) sharedMounts(paths ...string) (mounts, vols []map[string]any, er
 }
 
 func (e Engine) k8sManifest(proj string, env EnvSpec) ([]byte, error) {
+	if e.B.user { // constructeur DÉDIÉ : jamais placePod ni withResources (liste blanche fermée, non root)
+		return e.userManifest(proj, env)
+	}
 	// chemins et identité vus du pod (pathmap.go ; Linux : inchangés)
 	home := CtrUser().Home
 	rp := RemotePath(proj)
@@ -660,7 +680,7 @@ func podMounts(podJSON string) map[string]string {
 func k8sProblems(b BackendConf) []Problem {
 	var out []Problem
 	for _, st := range k8sSteps(b) {
-		if !st.OK {
+		if !st.OK && !st.Warn { // un avertissement ne bloque pas le backend (#269)
 			out = append(out, Problem{st.Detail, st.Fix})
 		}
 	}
@@ -730,7 +750,7 @@ func k8sHardeningSteps(b BackendConf, e Engine) []TestStep {
 		}
 		if len(old) > 0 {
 			sort.Strings(old)
-			steps = append(steps, TestStep{Label: "montages des pods projets",
+			steps = append(steps, TestStep{Label: "montages des pods projets", Warn: true,
 				Detail: OldMountsNote + " (" + strings.Join(old, ", ") + ")",
 				Fix:    "fermer puis rouvrir ces projets : leurs pods sont recréés avec le dossier du projet et CLAUDE_CONFIG_DIR seulement"})
 		}

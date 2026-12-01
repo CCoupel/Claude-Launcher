@@ -40,6 +40,16 @@ kubelet ──http──► [launcher :8082] /healthz /readyz seulement (aucune 
 | `desktop_web.access: proxy` hors cluster (fichier `backends.yaml`) | « accès proxy : réservé au launcher de cluster » — la fenêtre native et le hub n'ont pas ce mode |
 | `CL_ALLOW_HOST_BACKEND` posé **[addendum 2, MAJ-3]** | « backend host interdit derrière le proxy d'authentification » : une session tmux dans le conteneur du launcher pourrait joindre `127.0.0.1:8081` et forger l'identité ; le chart refuse aussi `allowHostBackend: true` avec `auth.enabled` |
 
+### Sans administrateur GitHub : `admin@local` administrateur de fait **[CHANGED v7.1.0]** (#255)
+
+- `CL_AUTH_ADMINS` peut être **vide** quand le compte local est actif (`CL_AUTH_LOCAL_ADMIN_HOSTS` non vide) : c'est
+  déjà la règle de démarrage ci-dessus. Le chart l'accepte désormais aussi (`helm-values.md`, v7.1.0).
+- Conséquence : les actions R1 (§4) ne se font **que depuis l'hôte interne**, par `admin@local`. Un login GitHub admis
+  (`CL_AUTH_USERS`) reste `user`, quel que soit l'hôte.
+- Inchangé : aucun administrateur (admins vides **et** compte local inactif) → refus de démarrer.
+- À venir (v7.2.0, #278, #261, #247) : demande d'inscription par l'utilisateur GitHub, validation et attribution du
+  profil par l'admin local, révocation. En v7.1.0, l'attribution se fait encore par les listes Helm.
+
 ### Identité d'une requête
 
 - En-tête **`X-Forwarded-User`** posé par oauth2-proxy (`--pass-user-headers`) = **login GitHub**. Aucun autre en-tête
@@ -53,6 +63,17 @@ kubelet ──http──► [launcher :8082] /healthz /readyz seulement (aucune 
 - **Rôle** : `admin` si le login est dans `CL_AUTH_ADMINS` ou s'il vaut `admin@local` et que le compte local est
   admis pour l'hôte de la requête (§8), `user` s'il est dans `CL_AUTH_USERS` (P2), sinon refus.
   Listes : logins séparés par des virgules, espaces ignorés, entrée invalide → refus de démarrer en la nommant.
+- **[NEW v7.1.0, #281] Jeton de la connexion `X-Forwarded-Access-Token`** : ce n'est **jamais** une identité. Le launcher le lit
+  **seulement si toutes** ces conditions sont réunies, sinon l'en-tête est ignoré (ni lu, ni gardé, ni journalisé) :
+  1. mode `proxy`, requête de la boucle locale (sidecar) ;
+  2. `CL_AUTH_PASS_ACCESS_TOKEN=1` (posé par le chart quand `auth.passAccessToken: true`, `helm-values.md`). Sans lui,
+     oauth2-proxy ne pose pas l'en-tête et ne garantit pas de retirer celui du client ;
+  3. identité validée de rôle **`user`**. Pour un admin GitHub ou `admin@local`, l'en-tête est ignoré (l'admin garde le
+     `GITHUB_TOKEN` de config.conf) ;
+  4. exactement **une** valeur, 1 à 255 caractères `[A-Za-z0-9_]`. Toute autre forme est ignorée, avec un audit
+     `auth.token.ignored` (raison seulement, jamais la valeur).
+  La valeur est gardée en mémoire par l'espace de l'utilisateur (`user-backends.md` §8). Elle ne figure jamais dans
+  `audit.jsonl`, un journal, un message d'erreur ou une réponse.
 
 | Requête (toutes routes sauf santé et `/signed-out`) | Réponse |
 |------------------------------------------------------|---------|
@@ -158,7 +179,7 @@ kubelet ──http──► [launcher :8082] /healthz /readyz seulement (aucune 
 
 | Classe | Méthodes | `admin` | `user` | mode `none` (web) |
 |--------|----------|---------|--------|-------------------|
-| **R1** — serveur, options globales | `configSave` / `configApply` sur `config.conf`, `env.yaml` (launcher), `hub` ; `configSave` / `configApply` sur `backends.yaml` **quand un champ R1 change** (ci-dessous) ; `backendSecretSet`, `backendSecretDelete`, `backendKnownHostsSet` ; `relaunch` ; `login` | oui | **non** | non |
+| **R1** — serveur, options globales | `configSave` / `configApply` sur `config.conf`, `env.yaml` (launcher), `hub` ; `configSave` / `configApply` sur `backends.yaml` **quand un champ R1 change** (ci-dessous) ; `backendSecretSet`, `backendSecretDelete`, `backendKnownHostsSet` **sur le coffre commun (espace de l'admin)** ; `relaunch` ; `login` ; **`userList`** (v7.1.0, #255 : utilisateurs connus, jamais d'identifiant) | oui | **non** | non |
 | **Projets et backends** (`user` libre) | `create`, `createCancel`, `projectSettings`, `projectApply`, `execApply`, `envTrustAnswer`, `initProposalAnswer`, `projectMove`, `projectMoveResume`, `projectMoveAbort`, `categoryCreate`, `configSave` / `configApply` sur `project-env` et sur `backends.yaml` hors champs R1, `backendTest`, `backendHostScan`, `open`, `reattach`, `refreshProject`, `forceClose`, `forceCloseConfirm`, `close`, `closeConfirm`, `detach`, `refresh`, `rescan`, `teamToggle`, `relayout`, `select`, `cardsFor`, `setPrefs`, `setTheme`, `dismiss`, `alert` | oui | oui | oui |
 | **Lecture** | `init`, `clientInfo`, `diag`, `tools`, `newInfo`, `projectMoveInfo`, `envTrustInfo`, `projectBases`, `projectCategories`, `configFiles`, `configOpen`, `configValidate`, `configModel`, `backendStates`, `launcherInfo`, `backendSecretGet` | oui | oui | oui |
 | **Terminal** | `termInput`, `launchInput`, `resizePane`, `termResize`, `termFocus`, `termZoom`, `termSync` | oui | oui | oui |
@@ -168,6 +189,30 @@ kubelet ──http──► [launcher :8082] /healthz /readyz seulement (aucune 
   refusé (`400` sur `/api/call`) ; la décision R1 lit les arguments avec le même décodeur que l'exécution.
 - **`backendTest` (cycle 1)** : un `user` teste un backend **déjà déclaré** tel quel (champs R1 et de connexion `host`, `hosts`,
   `pool`, `engine`, `engine_host` identiques) ou un **nouveau** backend sans champ R1 ; sinon R1 (refus).
+- **v7.1.0 — instance d'un utilisateur** (`users.enabled`, `contracts/user-backends.md` §9) : un `user` n'atteint que son
+  espace ; les méthodes R1 y répondent le refus R1 habituel, les autres méthodes non encore servies dans son espace
+  répondent `error: « … indisponible dans votre espace »`. **Champs R1 de son propre `backends.yaml`** : `type: host`,
+  `kubeconfig`, `context`, `volumes` et les clés de pod ci-dessous ; **`namespace` y est libre** (il déclare le sien,
+  #257). Le `backends.yaml` de l'admin garde la liste complète ci-dessous (dont `namespace`).
+- **[NEW v7.1.0, #281 cycle 2]** Dans l'instance d'un `user`, `configSave` / `configApply` sur `config.conf` et sur
+  `env.yaml` (launcher) sont **hors R1**. Ils n'écrivent que dans **son** espace (`users/<uid>/config.json` › `conf`,
+  `users/<uid>/env.yaml`) et sur la liste blanche de `user-backends.md` §7 bis. Ils n'écrivent jamais le `config.conf` ni
+  l'`env.yaml` de l'admin, qui restent R1. Une clé réservée → refus nommé, rien n'est écrit.
+- **[NEW v7.1.0, #285]** **Espace « Administration »** de la fenêtre de réglages (`user-backends.md` §7 bis) : toutes ses
+  pages sont **R1** (Plateforme = clés réservées de `config.conf`, Ce poste, Serveur de maquettes, Interface web).
+  - L'onglet n'est **pas rendu** pour un `user`. Une méthode appelée quand même (ex. `configSave` d'une clé réservée,
+    `hub`) reçoit le refus R1 habituel.
+  - « Mes paramètres » : pour un `user`, ses propres fichiers (hors R1, liste blanche) ; pour l'admin, les fichiers de la
+    racine, avec les règles actuelles.
+  - La rubrique `pools:` du `backends.yaml` **d'un utilisateur** est hors R1 (sa propre rubrique, bornée). Celle de
+    l'admin reste R1.
+- **[NEW v7.1.0, LOT-4]** `claudeTokenStatus` / `claudeTokenSet` / `claudeTokenDelete` (jeton claude de l'utilisateur,
+  `user-backends.md` §4) sont **hors R1** pour **tout compte** : un `user` comme un admin (logins de `auth.admins`,
+  `admin@local`). Chacun n'écrit que **son** coffre de compte ; personne n'écrit celui d'un autre, pas même un admin.
+  **[CHANGED]** : remplace « n'existent pas pour l'admin (Q6) ».
+- **[NEW v7.1.0, LOT-4]** `/files/<identité>/…` (`web-server.md`) : le segment d'identité doit être celui de la session
+  (login de l'utilisateur, ou `_admin` pour un admin). Sinon `403`, y compris pour un admin vers l'espace d'un
+  utilisateur (partage : v7.3).
 - **Échec fermé** : une méthode absente de ce classement est traitée comme **R1**. Un test énumère les `case` du
   dispatch (et `secretMethods`) et échoue si une méthode n'est pas classée (MAJ-2).
 - **Champs R1 de `backends.yaml`** (empreinte `AdminFieldsChanged(old, new)`, échec fermé : YAML illisible = changé) :
@@ -184,7 +229,18 @@ kubelet ──http──► [launcher :8082] /healthz /readyz seulement (aucune 
   `error` ; rien n'est écrit ; journalisé (§5, `ok: false`, `err: "forbidden"`, `target`).
 - **Journal des secrets** `<CacheDir>/secrets-journal.jsonl` : champ **`user`** ajouté.
 
-### Secrets des backends (coffre) : **R1 (admin)** en v7.0.0 — décision proposée
+### Secrets des backends d'un utilisateur : **hors R1** **[CHANGED v7.1.0]** (#257, LOT-3.1)
+
+- Dans l'instance d'un `user` (espace `users/<uid>/`), `backendSecretSet` et `backendSecretDelete` sont **permis** pour
+  les backends déclarés dans **son** `backends.yaml`. Ils n'écrivent et ne suppriment que dans
+  `users/<uid>/vault/<backend>/` (`user-backends.md` §7), **jamais** dans le coffre commun ni dans le coffre d'un autre
+  utilisateur. Un nom de backend absent de son `backends.yaml`, ou non conforme (DNS-1123), est refusé.
+- Restent **R1** : toute écriture du coffre commun (backends de l'admin), `backendKnownHostsSet` (ssh, refusé en mode
+  serveur pour un utilisateur), et `secretReveal` (refus distant inchangé).
+- Contenu jamais relu (`backendSecretGet` : état et empreinte seulement), jamais journalisé ; journal des secrets avec
+  `user`.
+
+### Secrets des backends (coffre commun) : **R1 (admin)** en v7.0.0 — décision proposée
 
 - En v7.0.0 les backends et le coffre sont **communs** (un seul `backends.yaml`, un dossier par backend, aucune notion
   de propriétaire avant v7.1.0) : « ses backends » n'existe pas encore. Un `user` qui remplacerait la clé ssh ou le

@@ -3,8 +3,6 @@ package desktop
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"log"
-	"strings"
 	"time"
 
 	"claude-launcher-ng2/core"
@@ -32,25 +30,18 @@ var serverBoot = func() string {
 
 func serverInfo() ServerInfo { return ServerInfo{Version: core.Version(), Boot: serverBoot} }
 
-// projectRootByName : racine (chemin vu des sessions) du projet connu de ce launcher dont le nom est name — le nom du
-// projet dans le launcher, <catégorie>-<projet> (core.CtrName) ; ce que /files/<projet>/… résout (#174). Un nom porté par
-// PLUSIEURS projets (même catégorie et même nom sous des racines différentes, ou collision après troncature du nom)
-// est ambigu : rien n'est servi (404), l'ambiguïté est journalisée côté serveur — jamais de chemin dans la réponse.
-func (a *App) projectRootByName(name string) (string, bool) {
+// filesEntries : les projets connus de ce launcher (l'espace de l'admin) pour /files/_admin/<catégorie>/<projet>/… (#284) : noms exacts
+// de l'arbre, racine vue des sessions, et l'ancien nom <catégorie>-<projet> (core.CtrName) que ResolveFiles redirige en 301. Un même
+// couple catégorie/projet à deux endroits est ambigu : ResolveFiles le refuse (404) et le journalise, sans chemin dans la réponse.
+func (a *App) filesEntries() []core.FilesEntry {
 	a.mu.Lock()
-	var found []string
+	defer a.mu.Unlock()
+	var out []core.FilesEntry
 	for _, n := range a.nodes {
-		if n.Project && core.CtrName(n.Path) == name {
-			found = append(found, n.Path)
+		if n.Project {
+			cat, name := core.FilesNames(n.Path)
+			out = append(out, core.FilesEntry{Cat: cat, Proj: name, Root: core.RemotePath(n.Path), Legacy: core.CtrName(n.Path)})
 		}
 	}
-	a.mu.Unlock()
-	switch len(found) {
-	case 0:
-		return "", false
-	case 1:
-		return core.RemotePath(found[0]), true
-	}
-	log.Printf("/files : le nom de projet %q désigne %d projets (%s) : refusé (404) tant qu'il est ambigu", name, len(found), strings.Join(found, ", "))
-	return "", false
+	return out
 }

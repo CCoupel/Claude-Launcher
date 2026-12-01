@@ -261,13 +261,14 @@ Le chart ne crée ni ne supprime aucun PVC existant. Les pods de projets sont cr
 - **`web.access: token`** : le jeton ne s'affiche jamais dans les journaux du pod. Lisez-le dans le fichier
   `<rootBase>/.cache/claude-launcher-ng2/<hubName>/desktop-web-token` du pod, par `kubectl exec`, puis donnez-le à l'utilisateur
   par un canal sûr. Ne l'écrivez pas sur un partage.
-- **Fichiers des projets** : `https://launcher.local/files/<projet>/<chemin relatif>`. `<projet>` n'est pas le nom court :
-  c'est le nom du projet dans le launcher, `<catégorie>-<projet>` (ex. `guide-p1` pour le projet `p1` de la catégorie `guide`).
-  `/files/p1/…` et `/files/GUIDE/p1/…` donnent `404`. Le projet doit figurer dans l'arbre des projets du launcher : par
-  exemple un dossier `<rootBase>/PROJETS/<catégorie>/<projet>` (un dépôt `git init` suffit pour un essai), que le launcher
-  voit et nomme `<catégorie>-<projet>`. Si deux projets portent le même nom, rien n'est servi (`404`, journalisé côté serveur). Les sessions du cluster utilisent
+- **Fichiers des projets** : `https://launcher.local/files/<identité>/<catégorie>/<projet>/<chemin relatif>` (**v7.1.0,
+  BREAKING**). `<identité>` est le login GitHub en minuscules, ou `_admin` pour l'espace de l'administrateur. Un autre espace
+  renvoie `403`. Les anciennes formes `/files/<catégorie>-<projet>/…` et `/files/<catégorie>/<projet>/…` sont redirigées en `301`
+  jusqu'à la v7.2.0 ; `/files/<projet>/…` n'existe plus pour un utilisateur. Le projet doit figurer dans l'arbre du launcher :
+  par exemple un dossier `<rootBase>/PROJETS/<catégorie>/<projet>` (un dépôt `git init` suffit pour un essai). Si deux projets
+  identiques existent dans le même espace, rien n'est servi (`404`, journalisé côté serveur). Les sessions du cluster utilisent
   `CL_WEB_URL/files` ; le chemin interne du pod n'apparaît jamais. Les fichiers sont servis avec une CSP `sandbox` (origine
-  opaque) et les fichiers sensibles sont exclus (voir §9).
+  opaque) et les fichiers sensibles sont exclus (voir §9). Détail : [Fichiers des projets](saas.md#8-fichiers-des-projets-files).
 - La CA doit être installée sur le poste, sinon le navigateur refuse le certificat.
 
 #### 4b. Authentification (v7.0.0)
@@ -336,6 +337,35 @@ listes (refus au rendu). Un login absent des deux listes reçoit `403`.
 - Variante sans mot de passe généré : `auth.localAdmin.existingSecret` (clé `htpasswd`, bcrypt `$2a$`, `$2b$` ou `$2y$`, coût ≥ 10, mot de passe ≥ 20 caractères aléatoires).
 - Désactivation : `auth.localAdmin.enabled: false`. Le compte est refusé sur l'hôte externe, par construction et par le launcher.
 - Force brute : `rateLimit` Traefik sur `/oauth2/` (10 essais par minute en moyenne, 20 en rafale, par adresse source), puis `429`.
+- **Liste `auth.admins` vide (v7.1.0)** : permise seulement si `auth.localAdmin.enabled: true` ; `admin@local` devient alors
+  l'administrateur de fait. Il n'est admis que sur l'hôte interne (refusé sur l'hôte externe, par construction et par le
+  launcher). Sans aucune liste (`auth.admins` et `auth.users` vides), le chart émet `--github-user=-` : aucun compte GitHub ne
+  passe, seul `admin@local` entre. Avec `auth.localAdmin.enabled: false`, un `auth.admins` vide reste refusé au rendu.
+  `NOTES.txt` signale l'absence d'administrateur GitHub. Contrat : `contracts/helm-values.md` (`auth.admins`).
+
+**Jeton de la connexion GitHub (`auth.passAccessToken`, v7.1.0, #281).** Défaut `false`. À `true`, oauth2-proxy transmet le
+jeton de la connexion (`X-Forwarded-Access-Token`) aux deux instances, et le launcher l'accepte pour un utilisateur seulement.
+Le mode `oauth` du jeton GitHub (`contracts/user-backends.md` §8) l'exige, avec une GitHub App **installée** sur les dépôts
+de l'utilisateur. Le jeton expire 8 h après sa réception ; un PAT reste conseillé pour les sessions longues. La valeur `true`
+est posée en QUALIF ; sa tenue réelle avec le sidecar oauth2-proxy reste à valider.
+
+**Pod Security Admission des projets d'utilisateur (v7.1.0).** Le bootstrap d'un projet démarre en root, puis passe à l'uid du
+traitement (`users.runAs`, `2000:2000` par défaut). Le namespace des backends d'utilisateur doit donc être en PSA `baseline` ;
+en `restricted`, le démarrage est refusé avec un message nommé. Les capacités sont réduites à celles du bootstrap (`drop ALL`).
+
+**Consommation claude (v7.1.0, #290, #291).** Pas de paramètre chart. La consommation est lue par le launcher avec le jeton
+`claude setup-token` des utilisateurs : une requête minimale par lecture, dont seuls les en-têtes de limites sont lus. Chaque
+lecture prend environ un jeton sur le quota ; la cadence est d'au moins 300 s pour l'utilisateur (`USAGE_REFRESH_SEC`).
+
+**Durées de session (v7.1.0, #284).** `auth.sessionDuration` et `auth.sessionRefresh` règlent le cookie oauth2-proxy ;
+`externalIngress.sessionDuration` règle la session de l'accès externe. Ils se règlent dans `values-<env>.yaml`. L'instance
+d'interface garde 10 min ; le jeton GitHub de connexion, lui, expire 8 h après sa réception.
+
+**Pools de machines des utilisateurs (v7.1.0, #285).** Procédure pour l'utilisateur, Role minimale et dépannage :
+[Backends de l'utilisateur](backends-utilisateur.md). `users.maxPools` (défaut 5, de 1 à 50) et `users.maxPoolHosts` (défaut 10,
+de 1 à 100) fixent les plafonds des pools de chaque utilisateur (5 pools, 10 machines par pool). Une valeur hors bornes est refusée
+par le launcher, à l'enregistrement et à l'usage. Transmises au launcher par `CL_USERS_MAX_POOLS` et `CL_USERS_MAX_POOL_HOSTS` ; au-delà, refus nommé à
+l'enregistrement et à l'usage.
 
 **4. Ingress externe** (`externalIngress.enabled: true`) : accès depuis Internet, derrière l'authentification.
 
@@ -399,6 +429,23 @@ admin est écrite avant son exécution (`phase: intent`). Aucun contenu, aucune 
   version testée en QUALIF (revue #172-3).
 - **Backends** (`contracts/auth.md` §4) : un `user` peut tester un backend déjà déclaré tel quel. Il ne peut plus tester un
   backend dont il a modifié l'hôte ou le pool.
+
+#### 4bis. Espaces et backends des utilisateurs (v7.1.0, chart `users.*`)
+
+- **`users.enabled`** (défaut `true`) : chaque utilisateur a son espace sous `users/<uid>/` (contrat `contracts/user-backends.md`).
+  Transmis au launcher par `CL_USERS_ENABLED`. `false` rétablit l'espace commun de la v7.0.0.
+- **`users.maxBackends`** (1 à 100, défaut `10`) : backends déclarés par utilisateur ; au-delà, refus à l'enregistrement.
+- **`users.backendTestsPerMinute`** (1 à 60, défaut `6`) : `backendTest` par utilisateur et par minute, un seul à la fois (`429` au-delà).
+  Les dépôts de secrets sont plafonnés à 10 fois cette valeur par minute (`429` au-delà).
+- **Hôtes des backends d'utilisateur** : Internet public seulement. Un nom qui ne se résout pas (ou se résout en adresse privée,
+  loopback ou lien local) est refusé ; la résolution est revérifiée avant chaque appel, cache 30 s.
+  **Risque accepté** : un DNS qui change entre la vérification et l'appel de `kubectl` ou `docker` (rebinding) n'est pas couvert.
+- **Mode serveur** : `ssh` refusé pour tous (`contracts/user-backends.md` §3). Le `backendTest` d'un utilisateur est audité
+  (`backend.call`), sans secret. Un refus de création ou d'adresse est audité (`backend.refused`, `reason` = `form`, `range` ou
+  `dns`), sans adresse ni secret.
+- **Création d'un backend** (`userBackendAdd`) : écrit le backend et ses secrets tout ou rien ; un refus de forme indique le champ
+  fautif. Le plafond de débit des dépôts (60 par minute) couvre aussi `userBackendAdd` et `userBackendRemove`.
+- **Sortie réseau du pod** : non restreinte par le chart (valeurs `networkPolicy`, voir §4b) ; les backends d'utilisateur s'appuient sur le bornage d'hôte ci-dessus.
 
 #### 4c. Créer la GitHub App
 
@@ -614,8 +661,9 @@ refusées (erreur « deux PVC »).
 - **Jeton de ServiceAccount** : non monté (`automountServiceAccountToken: false`). Pour le remonter, poser
   `pod.automountServiceAccountToken: true` dans `backends.yaml` ; le diagnostic le signale (« jeton de ServiceAccount monté »).
 - **Pods en marche à l'ancien modèle** (sans l'annotation `cl.mounts: "v2"`) : conservés, leur session continue. La carte
-  affiche « Montages d'avant v7.0.0 : fermer puis rouvrir le projet pour les restreindre », et le diagnostic le signale.
-  Un pod arrêté, ou à recréer, est recréé au nouveau modèle.
+  affiche « Montages d'avant v7.0.0 : fermer puis rouvrir le projet pour les restreindre ». Le diagnostic le signale en
+  **avertissement** (il ne bloque pas le backend). « Fermer » et « Forcer fermer » arrêtent ce pod ; la réouverture le
+  recrée au nouveau modèle. Un pod arrêté, ou à recréer, est recréé au nouveau modèle.
 - Docker, podman et ssh : inchangés (ils ne montent déjà que le projet et `CLAUDE_CONFIG_DIR`).
 - Le coffre est hors des pods, mais **pas les jetons GitHub** : `GH_TOKEN` et `GITHUB_PERSONAL_ACCESS_TOKEN` figurent dans
   `.claude/settings.json` (`CLAUDE_CONFIG_DIR`, monté) et sont lisibles par les sessions du pod (voir [secrets.md](secrets.md)).
@@ -638,7 +686,8 @@ Les points ci-dessous restent vrais, sauf mention contraire.
   `auth.users` ; un autre compte pourrait reprendre le login.
 - **`/files` lisible depuis le LAN** : les fichiers des projets sont servis, sauf les éléments sensibles (`PRIVATE`, `.git`,
   `.claude`, `.env*`, clés, identifiants d'outils comme `.git-credentials`, `.npmrc`, `.docker`, `*.p12`, `*.pfx`, `*.jks`),
-  les dossiers d'état du launcher et `_work/tmp`. Dans `_work`, seul `_work/mockup` est servi. Les requêtes cross-site sont
+  les dossiers d'état du launcher et `_work/tmp`. Dans `_work`, seuls `_work/mockup` et `_work/test-plan` sont servis ;
+  `_work/reports`, `_work/handoff` et `_work/tasks` sont refusés (404) et masqués dans les listes. Les requêtes cross-site sont
   refusées, sauf les sous-ressources de maquette et la navigation de premier niveau (ouverture d'une maquette par l'extension ou un lien), acceptée de toute provenance.
 - **Script cross-site d'une maquette** : une page tierce peut exécuter un fichier `.js` d'un projet servi sous `/files` et lire
   ses variables globales. Les scripts de maquette ne sont pas restreints en `connect-src` (CDN et API publiques).

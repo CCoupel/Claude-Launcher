@@ -25,6 +25,7 @@ function r1Info(r) {
     const u = r.user;
     whoUser = u && u.login ? { login: String(u.login), role: u.role === 'admin' ? 'admin' : 'user', kind: u.kind === 'local' || u.login === 'admin@local' ? 'local' : 'github', logout: typeof u.logout === 'string' ? u.logout : '', session: u.session && typeof u.session === 'object' ? u.session : null } : null;
   }
+  if (r.space !== undefined) { const was = noBackend(); whoSpace = r.space && typeof r.space === 'object' ? r.space : null; if (was !== noBackend() && typeof renderTree === 'function' && S.snap) { renderTree(); if (typeof leaders !== 'undefined') leaders.layout(); } }
   renderWho(); r1Apply();
 }
 const fmtDur = (d) => { const m = /^(\d+)\s*(h|m)$/.exec(String(d || '')); return m ? m[1] + (m[2] === 'h' ? ' h' : ' min') : String(d || ''); };
@@ -227,7 +228,33 @@ const S = {
   focusNav: true,
 };
 
-function flash(m) { const e = $('msg'); e.textContent = m; }
+function flash(m, path) {
+  const e = $('msg'); e.textContent = m;
+  // message lié à un projet (#259) : cliquable → le projet est sélectionné, déplié et mis en évidence dans l'arbre
+  if (typeof path === 'string' && path) { e.dataset.path = path; e.classList.add('link'); e.title = 'cliquer : aller au projet dans l\'arbre'; } else { delete e.dataset.path; e.classList.remove('link'); e.title = ''; }
+}
+// « <catégorie>/<projet> » d'un chemin (admin : …/cat/proj ; utilisateur : backend/cat/proj) : l'utilisateur sait sur quel projet agir
+function projLabel(path) { const r = rowOf(path); const segs = String(path || '').split(/[\\/]/).filter(Boolean); return segs.length >= 2 ? segs.slice(-2).join('/') : (r && r.name) || segs.join('/'); }
+// Erreur d'un projet : « ⚠ cat/proj : <erreur> », cliquable, et le projet est signalé dans l'arbre quelques secondes (S.errProj) ; jamais d'ordre de l'arbre modifié
+function projFlash(path, text) {
+  flash('⚠ ' + projLabel(path) + ' : ' + text, path);
+  S.errProj = S.errProj || {}; S.errProj[path] = Date.now() + 15000;
+  if (typeof renderTree === 'function' && S.snap) { renderTree(); const row = document.querySelector && document.querySelector('#tree .row[data-path="' + String(path).replace(/"/g, '\\"') + '"]'); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' }); }
+  setTimeout(() => { if (S.errProj && S.errProj[path] <= Date.now() && typeof renderTree === 'function') renderTree(); }, 15100);
+}
+const isErrProj = (path) => !!(S.errProj && S.errProj[path] > Date.now());
+// aller au projet : ancêtres dépliés, ligne sélectionnée et visible
+function focusProject(path) {
+  if (!path || !rowOf(path)) return;
+  const rows = (S.snap && S.snap.rows) || []; let lv = level(rowOf(path));
+  for (let i = rows.findIndex((r) => r.path === path) - 1; i >= 0 && lv > 0; i--) { const l2 = level(rows[i]); if (l2 < lv) { if (isCollapsed(rows[i].path)) setCollapsed(rows[i].path, false); lv = l2; } }
+  select(path);
+  const row = document.querySelector && document.querySelector('#tree .row[data-path="' + String(path).replace(/"/g, '\\"') + '"]'); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'center' });
+}
+// appel lié à un projet : une exception est dite avec le nom du projet (au lieu du message nu de `call`)
+const callP = (path, m, a) => transport.call(m, a).catch((e) => { projFlash(path, e.message); throw e; });
+
+$('msg').addEventListener('click', () => { const p = $('msg').dataset.path; if (p) focusProject(p); });
 
 // Message bref dans le pied de volet : s'efface seul s'il n'a pas été remplacé entre-temps.
 let flashTimer = null;
@@ -240,26 +267,32 @@ function flashBrief(m, ms) {
 // ── Presse-papiers et collage dans les terminaux (#155, LOT-4) ──────────────
 // Fenêtre native : clipboardWrite / clipboardRead du Go (presse-papiers du poste, sans invite
 // WebView2). « unavailable » (--web) : navigator.clipboard, en contexte sécurisé seulement.
+// Diagnostic (activable sans rebuild : localStorage.clDebug = '1', puis recharger) : chaque étape du copier-coller dans la console.
+function clDbg(...a) { try { if (localStorage.getItem('clDebug') === '1') console.log('[clip]', ...a); } catch (e) { /* stockage indisponible */ } }
+// Échec de copie / collage : message PERSISTANT (jusqu'à la tentative suivante), avec la cause — jamais un « rien ne se passe ».
+function clipFail(what, msg) { clDbg(what, 'ÉCHEC', msg); flash('⚠ ' + what + ' impossible : ' + msg); }
 async function clipCall(method, args) {
-  try { return (await transport.call(method, args)) || { ok: false, unavailable: true }; }
-  catch (e) { return { ok: false, unavailable: true, msg: e.message }; }
+  clDbg('clipCall →', method, 'transport natif=' + !isWebClient());
+  try { const r = (await transport.call(method, args)) || { ok: false, unavailable: true }; clDbg('clipCall ←', method, JSON.stringify(Object.assign({}, r, { text: r.text == null ? undefined : '(' + String(r.text).length + ' car.)' }))); return r; }
+  catch (e) { clDbg('clipCall ✗', method, e.message); return { ok: false, unavailable: true, msg: e.message }; }
 }
 async function clipWrite(text) {
   const r = await clipCall('clipboardWrite', { text });
   if (r.ok || !r.unavailable) return r;
   if (!window.isSecureContext || !navigator.clipboard) return { ok: false, msg: r.msg || 'presse-papiers indisponible : page hors contexte sécurisé (utiliser http://localhost)' };
-  try { await navigator.clipboard.writeText(text); return { ok: true }; } catch (e) { return { ok: false, msg: 'copie refusée par le navigateur : ' + e.message }; }
+  try { await navigator.clipboard.writeText(text); clDbg('navigator.clipboard.writeText OK', text.length, 'car.'); return { ok: true }; } catch (e) { clDbg('navigator.clipboard.writeText ✗', e.name, e.message); return { ok: false, msg: 'copie refusée par le navigateur : ' + e.message }; }
 }
 async function clipRead() {
   const r = await clipCall('clipboardRead', {});
   if (r.ok || !r.unavailable) return r;
   if (!window.isSecureContext || !navigator.clipboard) return { ok: false, msg: r.msg || 'presse-papiers indisponible : page hors contexte sécurisé (utiliser http://localhost)' };
-  try { return { ok: true, text: await navigator.clipboard.readText() }; } catch (e) { return { ok: false, msg: 'lecture refusée par le navigateur : ' + e.message }; }
+  try { const t = await navigator.clipboard.readText(); clDbg('navigator.clipboard.readText OK', t.length, 'car.'); return { ok: true, text: t }; } catch (e) { clDbg('navigator.clipboard.readText ✗', e.name, e.message); return { ok: false, msg: 'lecture refusée par le navigateur (' + e.name + ') : ' + e.message + ' — autoriser le presse-papiers pour ce site dans Chrome' }; }
 }
 // Résultat de termInput : vide si la saisie est partie ; sinon {ok:false, msg}.
 const termInLast = {}; // motif -> date du dernier message (au plus un par seconde et par motif, comme côté Go)
 const isMouseInput = (a) => a.binary || /^\x1b\[(<|M)/.test(a.data || ''); // souris X10 / SGR : jamais de message
 const termIn = (a) => call('termInput', a).then((r) => {
+  if ((a.data || '').length > 8) clDbg('termInput ←', a.path, JSON.stringify(r), (a.data || '').length, 'car.');
   if (r && r.ok === false && !isMouseInput(a)) { // reason : 'readonly' (un autre launcher a la main) | 'toobig' (collage > 4 Mo)
     const k = r.reason || 'refus', now = Date.now();
     if (!termInLast[k] || now - termInLast[k] >= 1000) {
@@ -273,16 +306,20 @@ const termIn = (a) => call('termInput', a).then((r) => {
 // Copie / collage d'un terminal. clip = { term, readOnly(): bool } ; la saisie collée passe par term.paste
 // (collage entre crochets si le programme l'a demandé), donc par le onData du terminal.
 async function clipCopy(term) {
+  clDbg('clipCopy : sélection=' + term.hasSelection());
   if (!term.hasSelection()) return;
   const r = await clipWrite(term.getSelection());
-  if (r.ok) flashBrief('Copié'); else flashBrief('⚠ Copie impossible : ' + (r.msg || 'refusée'), 4000);
+  if (r.ok) flashBrief('Copié'); else clipFail('Copie', r.msg || 'refusée');
 }
 async function clipPaste(clip) {
-  if (clip.readOnly()) { flashBrief('⚠ Collage refusé : projet en lecture seule (un autre launcher a la main)', 4000); return; }
-  const r = await clipRead();
-  if (!r.ok) { flashBrief('⚠ Collage impossible : ' + (r.msg || 'refusé'), 4000); return; }
-  if (!r.text) { flashBrief('Presse-papiers vide (pas de texte)'); return; }
-  clip.term.paste(r.text);
+  clDbg('clipPaste : lecture seule=' + clip.readOnly());
+  if (clip.readOnly()) { clipFail('Collage', 'projet en lecture seule (un autre launcher a la main)'); return; }
+  let r;
+  try { r = await clipRead(); } catch (e) { clipFail('Collage', 'erreur inattendue : ' + e.message); return; }
+  if (!r.ok) { clipFail('Collage', r.msg || 'refusé'); return; }
+  if (!r.text) { clDbg('clipPaste : presse-papiers sans texte'); flashBrief('Presse-papiers vide (pas de texte)', 4000); return; }
+  clDbg('clipPaste : term.paste', r.text.length, 'car.');
+  try { clip.term.paste(r.text); flash(''); } catch (e) { clipFail('Collage', 'terminal : ' + e.message); }
 }
 function attachClip(clip) {
   const term = clip.term, el0 = term.element;
@@ -299,6 +336,7 @@ function attachClip(clip) {
     try { tracking = term.modes.mouseTrackingMode !== 'none'; } catch (err) { /* API absente : collage */ }
     if (tracking && !e.shiftKey) return;
     e.preventDefault();
+    clDbg('clic droit : collage');
     clipPaste(clip);
   });
 }
@@ -369,8 +407,9 @@ function renderHead() {
     const d = el('div', 'alert ' + a.color + (a.click ? ' click' : '') + (a.notify ? ' notify' : '')); // notify : annonce seule (CL_UPDATE_MODE=notify), ni clic ni installation
     const t = el('span', 'txt', a.text); t.title = a.text;
     if (a.click) t.onclick = () => (a.kind === 'hubcfg' ? diagBox() : call('alert', { kind: a.kind }));
+    else if (a.project) { d.classList.add('click'); t.title = a.text + ' — cliquer : aller au projet'; t.onclick = () => focusProject(a.project); } // alerte d'un projet (champ `project`) : cliquable vers l'arbre
     const x = el('span', 'x', '✕'); x.title = 'masquer (Ctrl+U)'; x.onclick = () => call('dismiss', { kind: a.kind });
-    if (a.kind === 'github') d.append(t); else d.append(t, x); // alerte GitHub (quota / injoignable) : non masquable (#199)
+    if (/^(github|claude|backend-)/.test(a.kind)) d.append(t); else d.append(t, x); // alerte GitHub (quota / injoignable, #199 ; « github-… » : jeton GitHub de l'utilisateur, #281 ; « claude-… » : jeton claude, #286 ; « backend-<nom> » : backend injoignable depuis 5 min, retirée seule au retour ou à la pause, #259) : non masquable
     al.appendChild(d);
   }
   const u = $('usage'); u.textContent = '';
@@ -379,7 +418,7 @@ function renderHead() {
   } else {
     const col = { blue: 'var(--blue)', yellow: 'var(--yellow)', red: 'var(--red)', dim: 'var(--dim)' };
     for (const r of s.usage) {
-      const lab = el('span', 'lab', r.label); lab.title = r.label;
+      const lab = el('span', 'lab' + (r.limiting ? ' lim' : ''), (r.limiting ? '◂ ' : '') + r.label); lab.title = r.tip || (r.limiting ? r.label + ' : fenêtre qui limite' : r.label); // #291 : fenêtre représentative qui limite mise en avant, infobulle (seuil franchi, statut)
       const bar = el('div', 'bar'); const f = el('div'); f.style.width = (r.passed ? 0 : r.pct) + '%'; f.style.background = col[r.tone] || col.blue; bar.appendChild(f);
       const pct = el('span', 'pct t-' + (r.tone === 'blue' ? 'blue' : r.tone), r.passed ? '—' : r.pct + ' %');
       const rst = el('span', 'rst', r.passed ? 'réinit. passée' : r.reset);
@@ -418,11 +457,16 @@ function quitText() {
 const SLOTS = ['local', 'remote', 'tpl', 'ctr', 'ms', 'pr', 'resume'];
 
 // level : niveau dans l'arbre (racine 0, catégorie et projet selon leur profondeur).
-const level = (r) => (r.kind === 'root' ? 0 : r.depth + 1);
+// Arbre d'un utilisateur (#275) : jamais de niveau « backend » — le backend est un ATTRIBUT du projet (aucune pastille), comme dans l’admin où
+// il se règle par projet. Les lignes `root` ne sont pas rendues et les niveaux sont recalés pour que les catégories soient au niveau 0.
+function treeShift(rows, user) { if (!user) return 0; let m = Infinity; for (const r of rows) if (r.kind !== 'root') m = Math.min(m, r.depth + 1); return m === Infinity ? 0 : m; }
+function treeRowsOf(rows, user) { return user ? rows.filter((r) => r.kind !== 'root') : rows; }
+function levelOf(r, shift) { return r.kind === 'root' ? 0 : r.depth + 1 - (shift || 0); }
+const level = (r) => levelOf(r, S.treeShift);
 
 // visibleRows : arbre, ou projets filtrés (sans hiérarchie, comme la coque).
 function visibleRows() {
-  const rows = (S.snap && S.snap.rows) || [];
+  const rows = treeRowsOf((S.snap && S.snap.rows) || [], !!(whoSpace && whoSpace.admin === false));
   if (S.filter) {
     const f = S.filter.toLowerCase();
     return rows.filter((r) => r.kind === 'project' && r.name.toLowerCase().includes(f));
@@ -485,10 +529,66 @@ function badgeCells(r) {
   return cols;
 }
 
+// ── Utilisateur sans backend (#255, M1) : espace vide, ni projet ni terminal, invitation à ajouter un backend.
+// Source : `space.empty` de la réponse `init` (le serveur reste seul juge).
+let whoSpace = null; // `space` de init/clientInfo : { admin, login, backends[], empty, error? } (absent pour l'admin)
+const noBackend = () => !!(whoSpace && whoSpace.empty === true);
+function noBackendBox() {
+  const d = el('div', 'nobackend');
+  d.append(el('h2', '', 'Ajoute ton premier backend'));
+  d.append(el('p', '', 'Tes projets s\'exécutent sur tes propres serveurs (Kubernetes, Docker ou Podman). Le launcher ne stocke rien pour toi : il se connecte à ton backend, y retrouve tes projets et les démarre.'));
+  const b = el('button', 'btn primary', '+ Ajouter un backend');
+  b.onclick = () => { if (typeof openSettings === 'function') openSettings('', 'backends'); };
+  d.append(b);
+  const lg = (whoSpace && whoSpace.login) || (whoUser && whoUser.login);
+  if (whoSpace && whoSpace.error) d.append(el('p', 't-red', '⚠ ' + String(whoSpace.error)));
+  if (lg) d.append(el('p', 'dim', 'Connecté en tant que ' + lg));
+  return d;
+}
+
+// ── Projets d'un utilisateur (#275, M2 A) : état de la ligne d'après les champs du serveur (arrêté, disparu, injoignable) ──
+const fmtDate = (iso) => { const t = Date.parse(iso || ''); return isNaN(t) ? '' : new Date(t).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+function fmtAge(iso) {
+  const t = Date.parse(iso || ''); if (isNaN(t)) return '';
+  const m = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (m < 2) return 'à l\'instant'; if (m < 60) return 'il y a ' + m + ' min'; const h = Math.round(m / 60); if (h < 48) return 'il y a ' + h + ' h'; return 'il y a ' + Math.round(h / 24) + ' j';
+}
+function projState(r) {
+  const gone = r.missing && typeof r.missing === 'object' ? r.missing : null, un = r.unreachable && typeof r.unreachable === 'object' ? r.unreachable : null;
+  if (gone) return { kind: 'gone', icon: '✗', tone: 't-red', label: 'introuvable', title: 'introuvable sur ' + (gone.backend || 'le backend') + (gone.seen ? ' (vu le ' + fmtDate(gone.seen) + ')' : '') + ' — Purger efface la trace seulement' };
+  if (un && un.state === 'paused') return { kind: 'unreach', icon: '⏸', tone: 't-dim', label: 'en pause', title: 'backend ' + (un.backend || '') + ' en pause : reprends-le dans sa fiche (Mes paramètres › Backends) · nom et catégorie seulement ; ouvrir / fermer / F5 désactivés' };
+  if (un && (un.state === 'forbidden' || un.state === 'degraded')) return { kind: 'unreach', icon: '⊘', tone: 't-yellow', label: '', title: 'backend ' + (un.backend || '') + (un.state === 'forbidden' ? ' : identifiants à renouveler' : ' : droits insuffisants') + (un.since ? ' depuis ' + fmtAge(un.since).replace('il y a ', '') : '') + (un.reason ? ' — ' + un.reason : '') + ' · nom et catégorie seulement ; ouvrir / fermer / F5 désactivés' };
+  if (un) return { kind: 'unreach', icon: '⊘', tone: 't-dim', label: '', title: (un.backend ? 'backend ' + un.backend + ' injoignable' : 'backend injoignable') + (un.since ? ' depuis ' + fmtAge(un.since).replace('il y a ', '') : '') + (un.reason ? ' — ' + un.reason : '') + ' · nom et catégorie seulement ; ouvrir / fermer / F5 désactivés' };
+  if (r.stopped) return { kind: 'stopped', icon: '○', tone: 't-dim', label: 'arrêté', title: 'arrêté' + (r.stateAt ? ' · état du ' + fmtDate(r.stateAt) + ' (' + fmtAge(r.stateAt) + ')' : '') };
+  return {};
+}
+// raison d'un projet qu'on ne peut ni ouvrir ni rafraîchir (disparu, injoignable) ; '' : possible
+function projBlocked(r) { const st = r ? projState(r) : {}; return st.kind === 'gone' || st.kind === 'unreach' ? st.title : ''; }
+function purgeProject(r) {
+  const gone = r.missing && typeof r.missing === 'object' ? r.missing : {}, name = (r.path || '').split('/').filter(Boolean).pop() || r.name;
+  openModal((b) => {
+    b.append(el('h2', '', 'Purger « ' + name + ' » ?'));
+    b.append(el('p', '', 'Purger efface seulement la trace de ce projet dans le launcher. Rien n\'est supprimé chez toi : les fichiers éventuels restent dans le stockage du backend' + (gone.backend ? ' « ' + gone.backend + ' »' : '') + '.'));
+    const err = el('div', 't-red'); b.appendChild(err);
+    const btns = el('div', 'btns');
+    const no = el('button', 'btn', 'Annuler'); no.onclick = closeModal;
+    const yes = el('button', 'btn danger', 'Purger');
+    yes.onclick = async () => {
+      err.textContent = ''; yes.disabled = true;
+      const segs = (r.path || '').split('/').filter(Boolean);
+      let res; try { res = await call('projectPurge', { path: r.path, backend: gone.backend || segs[0] || '', project: segs[segs.length - 1] || '' }); } catch (e) { res = { ok: false, msg: e.message }; }
+      yes.disabled = false;
+      if (res && res.ok === false) { err.textContent = '✗ ' + (res.msg || 'purge refusée'); return; }
+      closeModal(); if (res && res.msg) flash(res.msg);
+    };
+    btns.append(no, yes); b.appendChild(btns); no.focus();
+  });
+}
+
 function renderTree() {
   const tree = $('tree'); tree.textContent = '';
   const rows = visibleRows();
-  if (!rows.length) tree.appendChild(el('div', 'row empty dim', 'aucun projet'));
+  if (!rows.length) tree.appendChild(el('div', 'row empty dim', noBackend() ? 'aucun backend' : 'aucun projet'));
   for (const r of rows) {
     const d = el('div', 'row ' + r.kind);
     d.dataset.path = r.path;
@@ -511,6 +611,15 @@ function renderTree() {
       const name = el('span', 'name', r.name);
       name.title = r.path;
       d.append(dot, name);
+      // M2 A (#275) : projet arrêté grisé et daté, projet disparu en erreur, backend injoignable ⊘ (raison en infobulle)
+      const st = projState(r);
+      if (st.kind) {
+        d.classList.add(st.kind);
+        if (st.icon) { dot.textContent = st.icon; dot.className = 'dot ' + st.tone; }
+        if (st.title) { dot.title = st.title; name.title = st.title; }
+        if (st.label) d.appendChild(el('span', 'stlabel', st.label));
+      }
+      if (isErrProj(r.path)) { d.classList.add('errproj'); name.append(' ⚠'); } // projet cité par une erreur (#259)
       if (r.attention) { const ab = el('span', 'attnbadge', '❓ en attente'); ab.title = attnText(r.attention); d.appendChild(ab); }
       d.append(el('span', 'rel', r.release || ''), badgeCells(r));
       if (r.open) {
@@ -529,7 +638,7 @@ function renderTree() {
 // ── Rafraîchir un projet, bandeau d'étapes (#158) ───────────────────────────
 // Un bandeau par projet rafraîchi, en tête de ses cartes : une coche par étape de l'évènement `refresh`.
 // Fin sans erreur : il disparaît ; avec erreur : il reste en rouge jusqu'à × ou au rafraîchissement suivant.
-const REFRESH_LABELS = { ctr: 'conteneur / pod', session: 'session', git: 'git', github: 'GitHub', tpl: 'template', usage: 'consommation' };
+const REFRESH_LABELS = { start: 'démarrage', ctr: 'conteneur / pod', session: 'session', git: 'git', github: 'GitHub', tpl: 'template', usage: 'consommation' };
 const REFRESH_IDS = ['ctr', 'session', 'git', 'github', 'tpl', 'usage'];
 const refreshBands = {};
 function refreshBand(path) {
@@ -561,19 +670,26 @@ function onRefresh(ev) {
 }
 async function refreshProject(path) {
   const r0 = rowOf(path);
+  { const why = projBlocked(r0); if (why) { projFlash(path, why); return; } }
   // bandeau posé avant l'appel : un évènement `done` arrivé avant le retour du call le remplace/l'efface correctement
   const prev = refreshBands[path];
-  refreshBands[path] = { name: r0 ? r0.name : '', steps: REFRESH_IDS.map((id) => ({ id, state: 'wait' })), done: false, msg: '' };
+  refreshBands[path] = { name: r0 ? r0.name : '', steps: (r0 && r0.stopped ? ['start'].concat(REFRESH_IDS) : REFRESH_IDS).map((id) => ({ id, state: 'wait' })), done: false, msg: '' }; // projet arrêté : étape « démarrage » en tête
   if (path === S.cursor) renderCards();
   let r;
   try { r = await call('refreshProject', { path }); } catch (e) { r = { ok: false, msg: e.message }; }
   if (r && r.ok === false) {
     if (prev) refreshBands[path] = prev; else delete refreshBands[path];
     if (path === S.cursor) renderCards();
-    flash(r.msg || 'rafraîchissement impossible');
+    projFlash(path, r.msg || 'rafraîchissement impossible');
+  } else if (r && r.ok && Array.isArray(r.steps)) { // projet d'un utilisateur : réponse directe, sans évènements d'étapes
+    delete refreshBands[path];
+    flashBrief((rowOf(path) || {}).name ? (rowOf(path).name + ' : ' + (r.started ? 'projet démarré, état relu' : 'état relu')) : 'projet rafraîchi', 4000);
+    call('select', { path }).then((c) => { delete cardsCache[path]; takeCards(c); }).catch(() => {});
   }
 }
 
+// Corps de la carte Milestone quand la lecture échoue (« milestones : jeton GitHub absent », 401, 404…) : message nommé, texte seul.
+function milestoneMsgBody(msg) { const b = el('div', 'cb'); b.appendChild(el('div', 't-orange', '⚑ ' + String(msg))); return b; }
 let teamClick = { key: null, at: 0 };
 function renderCards() {
   const c = S.cards, box = $('cards');
@@ -586,14 +702,19 @@ function renderCards() {
     const bl = refreshBand(c.path); if (bl) box.insertBefore(bl, t.nextSibling);
     return;
   }
+  if (c.found === false) { // projet d'un utilisateur disparu de son backend : la trace seule reste (Purger)
+    const t0 = el('div', 'cardstitle'); t0.append(el('span', '', '◈ ÉTAT · ' + c.name)); box.appendChild(t0);
+    box.appendChild(el('div', 't-red', '✗ introuvable sur ' + (c.backend || 'le backend') + ' — Purger efface la trace seulement'));
+    return;
+  }
   const pend = new Set(c.pending || []);
   const hidden = prefs.get('cardsHidden', false);
   const t = el('div', 'cardstitle');
   const fold = el('span', 'fold' + (hidden ? '' : ' open'), '›');
   fold.title = hidden ? 'afficher les cartes' : 'masquer les cartes';
   t.onclick = (e) => { if (e.target.closest('.cfglink')) return; e.stopPropagation(); setCardsHidden(!hidden); };
-  t.append(fold, el('span', '', '◈ ÉTAT · ' + c.name));
-  const ce = el('span', 'cfglink', '⚙ env.yaml'); ce.title = 'environnement du projet (.claude-launcher/env.yaml)'; ce.onclick = (e) => { e.stopPropagation(); configEditor(c.path, 'project-env'); };
+  t.append(fold, el('span', '', '◈ ÉTAT · ' + c.name + (c.stopped ? ' · arrêté' : '')));
+  const ce = el('span', 'cfglink', '⚙ env.yaml'); ce.title = 'environnement du projet (.claude-launcher/env.yaml)'; ce.onclick = (e) => { e.stopPropagation(); if (whoSpace && whoSpace.admin === false) openSettings(c.path, 'projet', 'pjf-env'); else configEditor(c.path, 'project-env'); };
   if (c.updated) t.append(el('span', c.staleUpd ? 't-yellow' : '', '· mis à jour ' + c.updated));
   t.append(el('span', 'sp'), ce);
   box.appendChild(t);
@@ -621,10 +742,17 @@ function renderCards() {
   };
   // Projet : légende des icônes de la ligne, puis git et versions
   const pb = el('div', 'cb');
+  if (c.stopped) { // projet arrêté (M2 A) : dernier état connu daté, lu sans démarrer ; F5 démarre et relit
+    const sb = el('div', 'stopbanner');
+    sb.append(el('span', 't-orange', '○ arrêté'), el('span', 'dim', c.stateAt ? ' · état du ' + fmtDate(c.stateAt) + ' (' + fmtAge(c.stateAt) + ')' : ' · état inconnu'), el('span', 'sp'));
+    const f5 = el('button', 'btn sm pri', 'F5 · démarrer et rafraîchir'); f5.title = 'démarre le projet (5 à 30 s) puis relit son état ; il reste en marche';
+    f5.onclick = (e) => { e.stopPropagation(); refreshProject(c.path); };
+    sb.appendChild(f5); pb.appendChild(sb);
+  }
   const lg = el('div', 'legend');
   for (const i of c.legend || []) lg.append(el('span', 'i ' + tone(i.tone), i.icon), el('span', 't', i.text));
   pb.appendChild(lg);
-  if (!c.loaded) pb.appendChild(el('div', 'dim', pend.has('état') ? 'lecture du projet…' : 'préparation en cours…'));
+  if (!c.loaded) pb.appendChild(el('div', 'dim', c.stopped ? 'état non connu — F5 pour démarrer le projet et le lire' : (pend.has('état') ? 'lecture du projet…' : 'préparation en cours…')));
   else if (!c.isRepo) pb.appendChild(el('div', 'dim', 'pas un dépôt git'));
   else {
     const kv = el('div', 'kv');
@@ -672,7 +800,7 @@ function renderCards() {
       mb.appendChild(d);
     }
     card('Milestone', m.readAgo ? 'lu ' + m.readAgo : '', mb);
-  }
+  } else if (c.milestoneMsg) card('Milestone', '', milestoneMsgBody(c.milestoneMsg)); // espace utilisateur (#281) : pourquoi la lecture des milestones échoue (texte du serveur, jamais de HTML)
   // Team
   const tb = el('div', 'cb');
   if ((!c.team || !c.team.length) && pend.has('team')) tb.appendChild(el('div', 'dim', 'lecture de la team…'));
@@ -722,7 +850,7 @@ function renderCards() {
   const hi = th.hideIdle;
   card('Team', sub, tb, hi && hi.mode ? hideEye(c.path, hi) : null);
   // Fichiers
-  if (c.loaded) {
+  if (c.loaded || c.stopped) {
     const fb = el('div', 'cb'); const g = el('div', 'files');
     const mark = (ch) => (!ch ? ['', ''] : ch === 'D' ? ['t-red', ch] : (ch === '?' || ch === 'A') ? ['t-green', ch] : ['t-yellow', ch]);
     for (const f of c.files || []) {
@@ -730,9 +858,10 @@ function renderCards() {
       const n = el('span', 'n' + (f.dir ? ' dir' : ''), f.name + (f.dir ? '/' : '')); n.title = f.name;
       g.append(el('span', cls, ch), n, el('span', 'dim', f.meta));
     }
-    if (!c.files || !c.files.length) g.append(el('span'), el('span', 'dim', '(vide)'), el('span'));
+    if (c.stopped) g.append(el('span'), el('span', 'dim', 'projet arrêté — F5 pour le démarrer'), el('span')); // jamais une erreur muette
+    else if (!c.files || !c.files.length) g.append(el('span'), el('span', 'dim', '(vide)'), el('span'));
     fb.appendChild(g);
-    card('Fichiers', String((c.files || []).length), fb);
+    card('Fichiers', c.stopped ? 'projet arrêté' : String((c.files || []).length), fb);
   }
 }
 
@@ -792,7 +921,9 @@ function move(d) {
 
 async function openProject(path, mode) {
   if (path === 'new') return newProject('');
-  const r = await call('open', { path });
+  { const why = projBlocked(rowOf(path)); if (why) { projFlash(path, why); return; } } // disparu / injoignable : la raison, jamais un échec muet
+  detaching.delete(path);
+  const r = await callP(path, 'open', { path });
   if (!r) return;
   if (r.execChoice) return execChoice(r.execChoice, true);
   if (r.needTrust) return envTrustBox(r.path || path); // #215 : environnement d'un dépôt cloné, à approuver
@@ -800,17 +931,17 @@ async function openProject(path, mode) {
 }
 
 async function askClose(path) {
-  const r = await call('close', { path });
+  const r = await callP(path, 'close', { path });
   if (!r) return;
   if (r.msg) flash(r.msg);
   if (r.question) {
-    confirmBox(r.question.replace(/ · o\/N$/, ''), 'Fermer', async () => { await call('closeConfirm', { path }); }, true);
+    confirmBox(r.question.replace(/ · o\/N$/, ''), 'Fermer', async () => { await closeHiding('closeConfirm', path); }, true);
   }
 }
 
 // Forcer la fermeture (#158) : boîte de confirmation (raison, ce qui est nettoyé).
 async function askForceClose(path) {
-  const r = await call('forceClose', { path });
+  const r = await callP(path, 'forceClose', { path });
   if (!r) return;
   if (r.msg) flash(r.msg);
   if (!r.question) return;
@@ -823,7 +954,7 @@ async function askForceClose(path) {
     const yes = el('button', 'btn danger', 'Forcer la fermeture');
     yes.onclick = async () => {
       closeModal();
-      const c = await call('forceCloseConfirm', { path });
+      const c = await closeHiding('forceCloseConfirm', path);
       if (c && c.msg) flash(c.msg);
     };
     btns.append(no, yes); b.appendChild(btns);
@@ -1069,21 +1200,33 @@ function showProjectMenu(path, x, y) {
     m.appendChild(d);
     return d;
   };
+  { // projet disparu ou backend injoignable : seules actions possibles, avec la raison
+    const why = projBlocked(r);
+    if (why) {
+      m.appendChild(Object.assign(el('div', 'dis hd', why)));
+      it('Ouvrir', 'Entrée', () => {}, true); it('⟳ Rafraîchir', 'F5', () => {}, true);
+      m.appendChild(el('hr'));
+      it('Purger…', '', () => purgeProject(r));
+      document.body.appendChild(m);
+      m.style.left = Math.max(0, Math.min(x, window.innerWidth - m.offsetWidth - 4)) + 'px'; m.style.top = Math.max(0, Math.min(y, window.innerHeight - m.offsetHeight - 4)) + 'px';
+      return;
+    }
+  }
   it('Ouvrir', 'Entrée', () => openProject(path));
   // Fermer : selon l'état de la ligne (ouvert ou pastille autre que ○), plus selon la présence d'un onglet (#158)
   it('Fermer', 'Suppr', () => askClose(path), !(r.open || (r.dot && r.dot.icon && r.dot.icon !== '○')));
-  it('⟳ Rafraîchir', 'F5', () => refreshProject(path), !!r.refreshing);
+  it(r.stopped ? '⟳ F5 · démarrer et rafraîchir' : '⟳ Rafraîchir', 'F5', () => refreshProject(path), !!r.refreshing);
   it('Forcer la fermeture…', '', () => askForceClose(path), !r.canForce);
   m.appendChild(el('hr'));
   const mv = moveMenuState(r); // #216 : projet ouvert = grisé (les autres blocages restent dans le dialogue)
   const mi = it('⇄ Déplacer / renommer…', '', () => moveBox(path), mv.disabled);
   if (mv.why) mi.title = mv.why;
   it('⚙ Réglages du projet…', '', () => openSettings(path, 'projet'));
-  it('Changer de backend…', 'F2', () => openSettings(path, 'projet', 'pjf-backend'));
+  if (!(whoSpace && whoSpace.admin === false)) it('Changer de backend…', 'F2', () => openSettings(path, 'projet', 'pjf-backend')); // déplacement entre backends : hors périmètre de l'espace utilisateur (le champ y est figé)
   it('Environnement du conteneur…', '', () => openSettings(path, 'projet', 'pjf-env'));
   it('Couleur…', '', () => openSettings(path, 'projet', 'pjf-color'));
   m.appendChild(el('hr'));
-  it('Éditer env.yaml en YAML', '', () => configEditor(path, 'project-env'));
+  if (!(whoSpace && whoSpace.admin === false)) it('Éditer env.yaml en YAML', '', () => configEditor(path, 'project-env')); // réservé à l'admin (le serveur le refuse à l'utilisateur)
   document.body.appendChild(m);
   const w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.max(0, Math.min(x, window.innerWidth - w - 4)) + 'px';
@@ -1303,8 +1446,12 @@ function tabDragStep(state, ev) {
 }
 function savedTabOrder() { try { return tabOrderLoad(localStorage); } catch (e) { return []; } }
 // Onglets dans l'ordre affiché (ordre enregistré par poste, nouveaux à la fin).
+// Onglets retirés par l'utilisateur (× ou Fermer) et que le serveur liste encore : masqués jusqu'à leur disparition de l'instantané
+// (#275 : sinon l'instantané reçu pendant l'arrêt recréait la vue, onglet « ⏳ » ressuscité). Repli : 60 s.
+const detaching = new Map(); // chemin -> échéance
+const isDetaching = (p) => detaching.has(p) && (detaching.get(p) > Date.now() || (detaching.delete(p), false));
 function displayedTabs() {
-  const tabs = (S.snap && S.snap.tabs) || [];
+  const tabs = ((S.snap && S.snap.tabs) || []).filter((t) => !isDetaching(t.path));
   const by = new Map(tabs.map((t) => [t.path, t]));
   return tabOrder(tabs.map((t) => t.path), savedTabOrder()).map((p) => by.get(p));
 }
@@ -1376,6 +1523,7 @@ function renderTabs() {
     if (tv.tip) d.title = tv.tip;
     d.append(el('span', '', tv.title), el('span', 'slot'));
     if (t.state === 'opening') d.append(el('span', 'st', '⏳'));
+    if (t.state === 'disconnected') { const dc = el('span', 'st t-yellow', '⊘'); dc.title = 'déconnecté' + (t.reason ? ' : ' + t.reason : ' : backend injoignable') + ' — la session tmux est intacte, reprise automatique'; d.append(dc); } // #259
     if (t.state === 'error') d.append(el('span', 'st t-red', '⚠'));
     if (t.readOnly) d.append(el('span', 'st', '👁'));
     const x = el('span', 'x', '×'); x.title = 'détacher (la session continue dans tmux)';
@@ -1474,7 +1622,22 @@ function cycleTab(d) {
   const ids = ['leaders'].concat(tabs.map((t) => t.path));
   showView(tabCycleTarget(ids, S.view, d), true); // (i + d + ids.length) % ids.length : circulaire
 }
+function detachTab0(path) { // retrait immédiat de l'onglet, sans appel serveur (Fermer : closeConfirm détache lui-même)
+  detaching.set(path, Date.now() + 60000);
+  dropView(path);
+  if (S.view === path) showView('leaders');
+  renderTabs();
+}
+// Fermer / Forcer fermer confirmé : l'onglet disparaît tout de suite ; si le serveur refuse (ok:false) ou échoue, il est rétabli (#275).
+async function closeHiding(method, path) {
+  detachTab0(path);
+  let r;
+  try { r = await call(method, { path }); } catch (e) { r = { ok: false }; }
+  if (r && r.ok === false) { detaching.delete(path); if (S.snap) applyState(S.snap); }
+  return r;
+}
 function detachTab(path) {
+  detaching.set(path, Date.now() + 60000);
   call('detach', { path });
   dropView(path);
   if (S.view === path) showView('leaders');
@@ -1735,15 +1898,22 @@ function paneBorder(panes, cx, cy, gap) {
 // terminalKey : raccourcis de l'application pris dans un terminal (false : pas pour lui).
 function terminalKey(ev, clip) {
   if (ev.type !== 'keydown') return true;
-  if (!$('modal').classList.contains('hidden')) return false; // boîte ouverte : rien ne part au terminal (#158)
+  if (!$('modal').classList.contains('hidden')) { clDbg('keydown ignoré : une boîte de dialogue est ouverte'); return false; } // boîte ouverte : rien ne part au terminal (#158)
   if (clip) {
     // Ctrl+Maj+C copie la sélection (Ctrl+C reste l'interruption) ; Ctrl+V, Ctrl+Maj+V et Maj+Inser collent par
     // ce seul chemin (preventDefault : pas de second collage par l'évènement natif « paste »)
     const k = ev.key;
+    if (ev.ctrlKey || (ev.shiftKey && k === 'Insert')) clDbg('keydown', JSON.stringify({ key: k, ctrl: ev.ctrlKey, shift: ev.shiftKey, alt: ev.altKey, prefix: S.prefix }));
     if (ev.ctrlKey && ev.shiftKey && !ev.altKey && (k === 'C' || k === 'c')) { ev.preventDefault(); clipCopy(clip.term); return false; }
     // Ctrl+B puis Ctrl+V : ^V brut au programme (collage d'image de Claude Code, vim, nano) — préfixe armé : on laisse xterm l'envoyer
     if (S.prefix && ev.ctrlKey && !ev.shiftKey && !ev.altKey && (k === 'V' || k === 'v')) { ev.preventDefault(); return true; }
-    if ((ev.ctrlKey && !ev.altKey && (k === 'V' || k === 'v')) || (ev.shiftKey && !ev.ctrlKey && k === 'Insert')) { ev.preventDefault(); clipPaste(clip); return false; }
+    if ((ev.ctrlKey && !ev.altKey && (k === 'V' || k === 'v')) || (ev.shiftKey && !ev.ctrlKey && k === 'Insert')) {
+      // Navigateur : l'évènement natif « paste » (xterm, collage entre crochets compris) lit le presse-papiers SANS autorisation ni contexte
+      // sécurisé ; navigator.clipboard.readText exige l'invite « presse-papiers » du site (refusée ou jamais acceptée : « le collé ne marche pas »,
+      // #275). On ne retient donc pas l'évènement (ni preventDefault ni ^V envoyé : retour false). Fenêtre native : presse-papiers du Go.
+      if (isWebClient() && !clip.readOnly()) { clDbg('collage : évènement natif paste'); return false; }
+      ev.preventDefault(); clipPaste(clip); return false;
+    }
   }
   if (ev.ctrlKey && ev.key === 'Tab') { ev.preventDefault(); cycleTab(ev.shiftKey ? -1 : 1); return false; }
   if (ev.altKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && !ev.ctrlKey) { ev.preventDefault(); $('nav').focus(); S.focusNav = true; return false; }
@@ -1810,7 +1980,9 @@ const leaders = {
     const g = this.grid;
     g.querySelectorAll('.empty').forEach((e) => e.remove());
     if (!n) {
-      const e = el('div', 'empty'); e.innerHTML = 'Aucun projet ouvert.<br>Entrée ou double-clic sur un projet pour l\'ouvrir ; ses teamleaders apparaîtront ici.';
+      const e = el('div', 'empty');
+      if (noBackend()) e.append(noBackendBox());
+      else e.innerHTML = 'Aucun projet ouvert.<br>Entrée ou double-clic sur un projet pour l\'ouvrir ; ses teamleaders apparaîtront ici.';
       g.appendChild(e); g.style.gridTemplateColumns = '1fr'; return;
     }
     const cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
@@ -1951,8 +2123,11 @@ function nameFromUrl(u) {
   return m ? m[1] : '';
 }
 // ligne d'authentification (présence seulement, jamais de valeur) : { ok, text }
-function authLine(auth, url, backend) {
+function authLine(auth, url, backend, user) {
   const k = gitUrlKind(url), a = auth || {};
+  // utilisateur (mode serveur) : jamais de renvoi vers config.conf ni « ce poste » (fichiers de l'admin) ; jeton GitHub / clés par backend = version suivante
+  if (user && k === 'https') return { ok: true, text: 'clone sans jeton : seuls les dépôts publics sont accessibles pour l\'instant (jeton GitHub : version suivante)' };
+  if (user && k === 'ssh') return { ok: true, text: 'clone ssh : pas de clé dans ton espace pour l\'instant (clés : version suivante)' };
   if (k === 'https') return a.token ? { ok: true, text: '🔑 jeton GitHub (config.conf) ✓' } : { ok: false, text: '⚠ dépôt public seulement — ajouter un jeton (⚙ config.conf)' };
   if (k === 'ssh') {
     const ks = a.sshKey || {};
@@ -1992,6 +2167,9 @@ function trustRows(info) {
   add('setup', sp.setup, 'warn'); add('on_start', sp.onStart, 'warn'); add('watch', sp.watch);
   add('Montages', (sp.mounts || []).map((m) => (m.path || '') + (m.ro ? ' (lecture)' : ' (écriture)')), 'err');
   add('Scripts du dépôt', (info && info.risk && info.risk.scripts) || [], 'err');
+  // Variables d'environnement (env:, #285) : nom, valeur, origine (projet / template) ; « refusée » + raison pour une variable que le launcher n'appliquera pas
+  const vars = sp.env || [];
+  add('Variables d\'environnement', vars.map((v) => v.name + (v.value !== undefined && v.value !== '' ? '=' + v.value : '') + ' (' + (v.from || 'projet') + ')' + (v.refused ? ' — refusée : ' + v.refused : '')), vars.some((v) => v.refused) ? 'err' : 'warn');
   add('local', sp.local); if (sp.prefer) add('Backend préféré', [sp.prefer]);
   return rows;
 }
@@ -2000,6 +2178,7 @@ const trustNote = (info) => {
   if (r.exec) n.push(r.exec + ' commande' + (r.exec > 1 ? 's' : '') + ' exécutée' + (r.exec > 1 ? 's' : '') + ' dans le conteneur');
   if (r.hostMounts) n.push(r.hostMounts + ' montage' + (r.hostMounts > 1 ? 's' : '') + ' hors du projet');
   if (r.packages) n.push(r.packages + ' paquet' + (r.packages > 1 ? 's' : ''));
+  if (r.env) n.push(r.env + ' variable' + (r.env > 1 ? 's' : '') + ' d\'environnement');
   if (r.watch) n.push(r.watch + ' surveillance' + (r.watch > 1 ? 's' : ''));
   if (r.local) n.push(r.local + ' entrée' + (r.local > 1 ? 's' : '') + ' locale' + (r.local > 1 ? 's' : ''));
   return n.join(' · ');
@@ -2010,13 +2189,14 @@ async function envTrustBox(src) {
   if (!info || !info.path) { if (info && info.ok === false) flash('⚠ ' + safeText(info.msg || 'environnement illisible')); return; }
   const name = String(info.path).split(/[\\/]/).filter(Boolean).pop() || info.path;
   const draw = (info, note) => openModal((b) => {
-    b.append(el('h2', '', '⚠ Environnement fourni par le dépôt — ' + safeText(name)));
-    b.append(el('div', 'dim', 'Cloné depuis ' + safeText(info.source || 'un dépôt externe') + '. Rien n\'est appliqué sans ton accord.'));
+    const usr = !!(whoSpace && whoSpace.admin === false); // projet d'un utilisateur : fichiers lus dans le volume du projet
+    b.append(el('h2', '', (usr ? '⚠ Environnement du projet — ' : '⚠ Environnement fourni par le dépôt — ') + safeText(name)));
+    b.append(el('div', 'dim', (usr ? 'Fichiers env.yaml lus dans le volume du projet.' : 'Cloné depuis ' + safeText(info.source || 'un dépôt externe') + '.') + ' Rien n\'est appliqué sans ton accord.'));
     if (info.broken) b.append(el('div', 'err', '⚠ ' + safeText(info.broken))); // registre illisible : texte du serveur, échappé
     if (info.changed === true) b.append(el('div', 'err', 'L\'environnement du dépôt a changé depuis votre approbation.'));
     if (note) b.append(el('div', 'err', note));
     const cols = el('div', 'trustcols');
-    const left = el('div'); left.append(el('div', 'cap', 'Ce que le dépôt demande'));
+    const left = el('div'); left.append(el('div', 'cap', usr ? 'Ce que le projet demande' : 'Ce que le dépôt demande'));
     const rows = trustRows(info);
     if (!rows.length) left.append(el('div', 'dim', 'rien de particulier'));
     for (const r of rows) {
@@ -2028,7 +2208,7 @@ async function envTrustBox(src) {
     if (info.scriptNote) left.append(el('div', 'err', safeText(info.scriptNote))); // scripts du dépôt : non couverts par l'approbation
     const right = el('div');
     for (const [fn, txt] of Object.entries(info.files || {})) {
-      right.append(el('div', 'cap', '.claude-launcher/' + fn));
+      right.append(el('div', 'cap', usr ? fn : '.claude-launcher/' + fn));
       right.append(txt ? el('pre', 'trustraw', safeText(txt)) : el('div', 'dim', 'absent'));
     }
     cols.append(left, right); b.appendChild(cols);
@@ -2048,7 +2228,8 @@ async function envTrustBox(src) {
     const no = el('button', 'btn', 'Annuler'); no.onclick = () => answer('cancel');
     const ign = el('button', 'btn', 'Ouvrir sans'); ign.title = 'Socle choisi à la création, sans paquets, commandes ni montages du dépôt'; ign.onclick = () => answer('ignore');
     const acc = el('button', 'btn pri', 'Accepter et ouvrir'); acc.onclick = () => answer('accept');
-    btns.append(no, ign, acc); b.appendChild(btns);
+    if (usr) btns.append(no, acc); else btns.append(no, ign, acc); // « Ouvrir sans » n'existe pas pour un projet d'utilisateur
+    b.appendChild(btns);
     setTimeout(() => no.focus(), 0); // défaut sûr : Entrée n'accepte pas
   });
   draw(info, '');
@@ -2097,7 +2278,9 @@ function runEffectLink(l) {
 // champ éditable ni dans le stockage du navigateur ; `onChange(state)` reçoit { shown, value, left, msg, busy }.
 const EYES = new Set();
 function createEye(fetchValue, onChange, opt) {
-  const o = Object.assign({ ms: 30000, setT: setTimeout, clearT: clearTimeout, setI: setInterval, clearI: clearInterval }, opt || {});
+  // Minuteries natives enveloppées : appelées comme MÉTHODES de `o` (o.clearT(...)), `this` serait `o` et Chrome lève « Illegal invocation » (setTimeout / clearTimeout
+// exigent `this === window`) : le rendu des réglages se figeait dès qu'un œil existait (page Plateforme, #285).
+  const o = Object.assign({ ms: 30000, setT: (f, d) => setTimeout(f, d), clearT: (t) => clearTimeout(t), setI: (f, d) => setInterval(f, d), clearI: (t) => clearInterval(t) }, opt || {});
   let value = null, left = 0, msg = '', busy = false, tm = null, iv = null, gen = 0;
   const state = () => ({ shown: value !== null, value, left, msg, busy });
   const emit = () => onChange(state());
@@ -2126,7 +2309,7 @@ const eyesShown = () => [...EYES].some((e) => e.state().shown); // une valeur es
 const canReveal = (x) => !!x && x.reveal === true;
 // texte d'état après enregistrement : `note` (backends.yaml, hub, env.yaml ; absent pour config.conf, remplacé par `apply`)
 const savedNote = (note) => (note ? ' ' + note : '');
-function eyesHide() { for (const e of [...EYES]) e.hide(); EYES.clear(); }
+function eyesHide() { for (const e of [...EYES]) { try { e.hide(); } catch (err) { /* un œil défaillant ne doit jamais bloquer un rendu */ } } EYES.clear(); }
 // Déplacer / renommer un projet (#216) ─────────────────────────────────────
 // Fonctions pures (testdata/project_move.js).
 // env.yaml d'un projet : lecture seule tant que le projet est ouvert (formulaire Réglages et éditeur YAML).
@@ -2331,6 +2514,7 @@ function sourceArgs(src, url, remote) {
 // création d'un projet : base, catégorie, nom, source (brut, template, dépôt Git), exécution
 // `pre` : dossier de l'arbre (base ou catégorie) à pré-sélectionner, '' sinon.
 async function newProject(pre) {
+  const user = !!(whoSpace && whoSpace.admin === false); // espace utilisateur : MÊME dialogue, la base est la racine virtuelle ; le backend se choisit dans « Exécution »
   const info = await call('newInfo', {});
   const bases = (info.bases || (info.roots || []).map((r) => ({ path: r }))).filter((x) => x && !x.missing).map((x) => x.path);
   const sp = splitPreselect(bases, pre);
@@ -2357,7 +2541,9 @@ async function newProject(pre) {
     const base = el('select');
     for (const x of bases) { const o = el('option', '', x); o.value = x; base.appendChild(o); }
     base.value = sp.base || info.default || bases[0] || '';
+    const nBefore = f.children.length;
     const baseErr = field('Base', base);
+    if (user) for (const n of [...f.children].slice(nBefore)) n.classList.add('hidden'); // racine virtuelle unique : rien à choisir
     const cat = el('select');
     const catNew = el('input'); catNew.placeholder = 'nouvelle catégorie (a/b : imbriquée)'; catNew.classList.add('hidden');
     const catWrap = el('div', 'catwrap'); catWrap.append(cat, catNew);
@@ -2367,16 +2553,17 @@ async function newProject(pre) {
     const final = el('div', 'ro');
     f.append(el('label', '', 'Chemin'), final);
     const curCat = () => (cat.value === NEWCAT ? catNew.value.trim() : cat.value);
-    const upd = () => { final.textContent = base.value ? joinNewPath(base.value, curCat(), name.value.trim() || '<nom>') : '—'; };
+    let exRef = null; // zone « Exécution » (créée plus bas) : le backend choisi fait partie du chemin d'un utilisateur
+    const upd = () => { final.textContent = user ? ((exRef ? exRef().backend : info.backend) || '?') + ' / ' + (curCat() || '<catégorie>') + ' / ' + (name.value.trim() || '<nom>') : (base.value ? joinNewPath(base.value, curCat(), name.value.trim() || '<nom>') : '—'); };
     let want = sp.category; // catégorie à sélectionner au prochain rechargement (pré-sélection)
     const loadCats = makeCatLoader((bs) => transport.call('projectCategories', { base: bs }), (bs, cats) => {
       if (bs !== base.value) return;
       cat.textContent = '';
-      const o0 = el('option', '', '(directement sous la base)'); o0.value = ''; cat.appendChild(o0);
+      if (!user) { const o0 = el('option', '', '(directement sous la base)'); o0.value = ''; cat.appendChild(o0); } // un projet d'utilisateur a toujours une catégorie
       const known = cats.map((c) => c.path);
       for (const c of cats) { const o = el('option', '', c.path + ' (' + c.projects + ')'); o.value = c.path; cat.appendChild(o); }
       const o1 = el('option', '', '＋ nouvelle catégorie…'); o1.value = NEWCAT; cat.appendChild(o1);
-      cat.value = want && known.includes(want) ? want : ''; want = '';
+      cat.value = want && known.includes(want) ? want : (user ? (known[0] || NEWCAT) : ''); want = '';
       catNew.classList.toggle('hidden', cat.value !== NEWCAT); upd();
     });
     if (base.value) loadCats(base.value);
@@ -2387,9 +2574,9 @@ async function newProject(pre) {
     const remote = el('input'); remote.placeholder = 'URL du remote, ex. git@github.com:moi/projet.git (facultatif : sans URL, pas de remote)';
     const remoteL = el('label', '', 'Remote git');
     f.append(remoteL, remote);
-    const ex = execFields(info, f);
+    const ex = execFields(info, f); exRef = ex; if (user) f.addEventListener('change', upd); // le backend choisi fait partie du chemin d'un utilisateur
     let nameTouched = false;
-    const updAuth = () => { const a = authLine(info.auth, url.value, ex().backend || ''); auth.textContent = a.text; auth.className = 'authline ' + (a.ok ? 'ok' : 'warn'); };
+    const updAuth = () => { const a = authLine(info.auth, url.value, ex().backend || '', user); auth.textContent = a.text; auth.className = 'authline ' + (a.ok ? 'ok' : 'warn'); };
     const setSrc = (v) => {
       src = v;
       for (const k of Object.keys(cardEls)) cardEls[k].classList.toggle('on', k === v);
@@ -2430,6 +2617,7 @@ async function newProject(pre) {
         if (r && r.ok === false) { showFail(r); return; }
         if (r && r.job) { watchJob(r.job); return; }
         closeModal();
+        if (r && r.path && !r.tab) { S.selectAfter = r.path; if (rowOf(r.path)) { S.selectAfter = ''; select(r.path); } } // projet d'un utilisateur : sélectionné dès que sa ligne arrive
         if (r && r.tab) showView(r.tab, true);
       } catch (e) { showFail({ msg: e.message }); }
     };
@@ -2477,14 +2665,15 @@ async function newProject(pre) {
 // execFields : choix de l'exécution (hôte, ou socle sur un backend conteneur)
 function execFields(info, f) {
   if (info.exec == null) return () => ({});
+  const user = !!(whoSpace && whoSpace.admin === false); // un projet d'utilisateur s'exécute toujours dans un conteneur de SON backend (pas d'hôte)
   const sock = el('select');
-  const h = el('option', '', 'hôte (sans conteneur)'); h.value = ''; sock.appendChild(h);
+  if (!user) { const h = el('option', '', 'hôte (sans conteneur)'); h.value = ''; sock.appendChild(h); }
   (info.images || []).forEach((im, i) => { const o = el('option', '', '⬡ ' + info.labels[i]); o.value = im; sock.appendChild(o); });
-  sock.selectedIndex = info.exec;
+  sock.selectedIndex = user ? Math.max(0, info.exec - 1) : info.exec;
   const be = el('select');
   for (const n of info.backends || []) { const o = el('option', '', n); o.value = n; be.appendChild(o); }
   be.value = info.backend;
-  const sync = () => { be.disabled = !sock.value; };
+  const sync = () => { be.disabled = user ? false : !sock.value; };
   sock.onchange = sync; sync();
   f.append(el('label', '', 'Exécution'), sock, el('label', '', 'Backend'), be);
   return () => ({ image: sock.value, backend: be.value });
@@ -2714,17 +2903,26 @@ function notifyChanges(s) {
   notified.upd = g ? g.text : '';
 }
 
+// Onglet « déconnecté » (#259) : au rattachement automatique (retour à un autre état) le terminal est resynchronisé (replay du serveur).
+function reattachedTabs(prev, next) {
+  const was = new Set(((prev && prev.tabs) || []).filter((t) => t.state === 'disconnected').map((t) => t.path));
+  return ((next && next.tabs) || []).filter((t) => was.has(t.path) && t.state !== 'disconnected').map((t) => t.path);
+}
 function applyState(s) {
   notifyChanges(s);
+  for (const p of reattachedTabs(S.snap, s)) call('termSync', { path: p }).catch(() => {});
   S.snap = s;
+  S.treeShift = treeShift(s.rows || [], !!(whoSpace && whoSpace.admin === false));
   attnSync();
   if (!S.cursor || (S.cursor !== 'new' && !s.rows.find((r) => r.path === S.cursor))) S.cursor = s.selected || (projectRows()[0] || {}).path || 'new';
   // onglets disparus (session terminée, détachée)
-  const open = new Set((s.tabs || []).map((t) => t.path));
+  for (const p of [...detaching.keys()]) if (!(s.tabs || []).some((t) => t.path === p)) detaching.delete(p); // disparu côté serveur
+  const open = new Set((s.tabs || []).filter((t) => !isDetaching(t.path)).map((t) => t.path));
   for (const p of Object.keys(S.views)) if (!open.has(p) && !(S.grace && S.grace.pending.has(p))) { dropView(p); if (S.view === p) S.view = 'leaders'; }
   for (const p of open) if (!S.views[p]) ensureView(p);
   if (S.view !== 'leaders' && !open.has(S.view) && !(S.grace && S.grace.pending.has(S.view))) S.view = 'leaders';
   renderHead(); renderTree(); renderTabs(); lanBanner(); launcherBar(); newJobSync(s.newJob);
+  if (S.selectAfter && (s.rows || []).some((x) => x.path === S.selectAfter)) { const p0 = S.selectAfter; S.selectAfter = ''; select(p0); }
   if (typeof dwRefresh === 'function') dwRefresh();
   for (const [p, v] of Object.entries(S.views)) v.root.classList.toggle('hidden', p !== S.view);
   leaders.root.classList.toggle('hidden', S.view !== 'leaders');
@@ -2938,6 +3136,9 @@ function applyInit(r) {
   applyLayoutPrefs();
   applyState(r.state);
   if (r.cards && r.cards.path) { cardsCache[r.cards.path] = r.cards; if (!S.cursor || S.cursor === r.cards.path) { S.cards = r.cards; renderCards(); } }
+  // Espace d'un utilisateur : l'init ne porte pas de carte (aucune sélection côté serveur) ; sans `select`, la boucle qui tient la carte à jour
+  // ne démarre qu'au premier clic (#275 : « la card ne se maintient pas à jour »). Le projet déjà pointé est donc sélectionné d'office.
+  else { const row = S.cursor && S.cursor !== 'new' && rowOf(S.cursor); if (row && row.kind === 'project') select(S.cursor); }
 }
 
 function onEvent(name, data) {
@@ -2952,6 +3153,7 @@ function onEvent(name, data) {
     case 'envTrust': if (data && data.path) envTrustBox(data); break; // #215 : approbation de l'environnement du dépôt
     case 'initProposal': initProposalBar(data && data.path); break; // #215 : proposition /init-project (projet Template)
     case 'term': {
+      if (isDetaching(data.path)) break;
       const v = ensureView(data.path);
       switch (data.kind) {
         case 'launch': v.launch.write(data.data); break;

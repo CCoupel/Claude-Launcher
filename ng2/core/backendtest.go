@@ -24,8 +24,10 @@ import (
 type TestStep struct {
 	Label  string `json:"label"`
 	OK     bool   `json:"ok"`
+	Warn   bool   `json:"warn,omitempty"` // avertissement : jamais un problème bloquant du backend (#269)
 	Detail string `json:"detail,omitempty"`
 	Fix    string `json:"fix,omitempty"`
+	Cat    string `json:"-"` // catégorie d'un refus d'hôte (audit serveur)
 }
 
 // TestBackendTimeout borne le test entier (un ssh ou un cluster lent).
@@ -159,7 +161,8 @@ func (e BackendEntry) Conf(pools []PoolEntry) (BackendConf, error) {
 		name = "essai"
 	}
 	f.Backends = map[string]BackendConf{name: {Type: e.Type, Context: e.Context, Host: e.Host, Hosts: e.Hosts, Pool: e.Pool,
-		Engine: e.Engine, EngHost: e.EngineHost, Shared: e.Shared, Namespace: e.Namespace, Volumes: e.Volumes, Spread: e.Spread, Pod: e.Pod, Kubeconfig: kubeconfigFromAny(e.Kubeconfig)}}
+		Engine: e.Engine, EngHost: e.EngineHost, Shared: e.Shared, Namespace: e.Namespace, Volumes: e.Volumes, Spread: e.Spread, Pod: e.Pod, Kubeconfig: kubeconfigFromAny(e.Kubeconfig),
+		PVC: e.PVC, Volume: e.Volume, TLS: e.TLS}}
 	bs, err := backendsOf(f)
 	if err != nil {
 		return BackendConf{}, err

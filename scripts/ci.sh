@@ -9,6 +9,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../ng2"
 
+# Mémoire bornée (OOM du pod de travail) : -race multiplie la mémoire par paquet et par processus ; sans borne,
+# GOMAXPROCS = nb de CPU et -p = nb de CPU. Surchargeables : CI_GOMAXPROCS (6), GOMEMLIMIT (2GiB), CI_TEST_P (3).
+export GOMAXPROCS="${CI_GOMAXPROCS:-6}" GOMEMLIMIT="${GOMEMLIMIT:-2GiB}"
+ci_test_p="${CI_TEST_P:-3}"
+[[ "$ci_test_p" =~ ^[1-9][0-9]*$ ]] || { echo "ECHEC : CI_TEST_P doit être un entier ≥ 1 (reçu « $ci_test_p »)" >&2; exit 1; }
+
 # #204 : sur une branche milestone/vX.Y.Z, Chart.yaml doit déjà porter la version du milestone (sinon la release
 # échoue tard, au tag : « Version du chart = tag » de release.yml). Même contrôle et même message que release.yml ;
 # hors branche milestone (main, tag, PR, HEAD détaché) : ignoré.
@@ -70,7 +76,7 @@ cleanup_tmp() {
 }
 tdir=""
 # en échec aussi, les durées des étapes passées (l'étape en échec n'y figure pas)
-on_exit() { local rc=$?; cleanup_tmp "$out" "$tdir"; [ "$rc" = 0 ] || print_durations >&2; }
+on_exit() { local rc=$?; [ -z "${ngpid:-}" ] || kill "$ngpid" 2>/dev/null || true; cleanup_tmp "$out" "$tdir"; [ "$rc" = 0 ] || print_durations >&2; }
 trap on_exit EXIT
 
 case "$(uname -s)" in
@@ -161,14 +167,30 @@ case "$(uname -s)" in
     fi
     others=$(go list ./... | grep -vx "claude-launcher-ng2/ui/desktop")
     step_done "compilation tests"
+    # garde « aucun réseau externe » (scripts/netguard-proxy.py) : les tests tournent avec HTTP(S)_PROXY vers un proxy factice qui enregistre et refuse toute tentative vers un hôte
+    # externe (api.anthropic.com, api.github.com…) ; la boucle locale (httptest, 127.0.0.1) n'y passe pas. Un test qui dépend du réseau du poste est instable : échec en fin d'étape.
+    netenv=(); ngpid=""
+    ngpy="$(cd .. && pwd)/scripts/netguard-proxy.py"
+    if command -v python3 >/dev/null 2>&1 && [ -f "$ngpy" ]; then
+      python3 "$ngpy" "$tdir/netguard.log" "$tdir/netguard.port" & ngpid=$!
+      for _ in $(seq 1 50); do [ -s "$tdir/netguard.port" ] && break; sleep 0.1; done
+      if [ -s "$tdir/netguard.port" ]; then
+        ngp="http://127.0.0.1:$(cat "$tdir/netguard.port")"
+        netenv=(HTTP_PROXY="$ngp" HTTPS_PROXY="$ngp" http_proxy="$ngp" https_proxy="$ngp" NO_PROXY="127.0.0.1,localhost,::1" no_proxy="127.0.0.1,localhost,::1")
+      else
+        echo "garde réseau : proxy non démarré, ignorée" >&2
+      fi
+    else
+      echo "garde réseau : python3 absent, ignorée" >&2
+    fi
     pids=(); logs=(); names=()
     mkdir -p "$tdir/others"
-    CGO_ENABLED=1 TMUX_TMPDIR="$tdir/others" TMPDIR="$tdir/others" go test -race $others >"$tdir/others.log" 2>&1 &
+    env "${netenv[@]}" CGO_ENABLED=1 TMUX_TMPDIR="$tdir/others" TMPDIR="$tdir/others" go test -race -p "$ci_test_p" $others >"$tdir/others.log" 2>&1 &
     pids+=($!); logs+=("$tdir/others.log"); names+=("autres paquets")
     for k in "${!sel[@]}"; do
       sd="$tdir/d$k"; mkdir -p "$sd"
       # le binaire tourne dans le dossier du paquet, comme sous go test (fichiers relatifs des tests)
-      ( cd "$dpkg" && TMUX_TMPDIR="$sd" TMPDIR="$sd" "$dbin" -test.run "^(${sel[k]})\$" ) >"$tdir/d$k.log" 2>&1 &
+      ( cd "$dpkg" && env "${netenv[@]}" TMUX_TMPDIR="$sd" TMPDIR="$sd" "$dbin" -test.run "^(${sel[k]})\$" ) >"$tdir/d$k.log" 2>&1 &
       pids+=($!); logs+=("$tdir/d$k.log"); names+=("ui/desktop tranche $((k + 1))/$slices")
     done
     trc=0
@@ -179,6 +201,12 @@ case "$(uname -s)" in
         trc=1; echo "FAIL ${names[j]} :" >&2; cat "${logs[j]}" >&2
       fi
     done
+    [ -z "$ngpid" ] || { kill "$ngpid" 2>/dev/null || true; wait "$ngpid" 2>/dev/null || true; }
+    if [ -s "$tdir/netguard.log" ]; then
+      echo "ECHEC : des tests ont tenté de joindre un service EXTERNE (garde réseau) — un faux local (SetXxxURLForTest, httptest) est attendu :" >&2
+      awk '{print $2, $3}' "$tdir/netguard.log" | sort | uniq -c >&2
+      exit 1
+    fi
     [ "$trc" = 0 ] || { echo "ECHEC : go test -race" >&2; exit 1; }
     step_done "tests ($slices tranches ui/desktop)"
     socks=$(find "$tdir" -type s 2>/dev/null || true)

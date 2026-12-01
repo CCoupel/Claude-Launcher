@@ -27,6 +27,8 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	os.Setenv("CL_API_BASE", "http://127.0.0.1:1") // jamais le réseau réel : le binaire compilé et ses sous-processus joignent une adresse fermée (garde CI : netguard)
+	os.Setenv("CL_RAW_BASE", "http://127.0.0.1:1")
 	os.Setenv("CL_TEST_ISOLATION", "1") // le binaire compilé et ses sous-processus refusent d'écrire config/secrets hors dossier temporaire
 	dir, err := os.MkdirTemp("", "cl-rootbase-bin-")
 	if err != nil {

@@ -32,6 +32,7 @@ type EnvModel struct {
 	Local             []string            `json:"local"`
 	Mounts            []MountModel        `json:"mounts"`
 	Prefer            string              `json:"prefer"`
+	Env               map[string]string   `json:"env"` // variables du projet (#285) : NOM → valeur
 }
 
 // MountModel : un montage en plus ; RO absent = lecture seule par défaut.
@@ -43,7 +44,7 @@ type MountModel struct {
 // ReadEnvModel : modèle d'un env.yaml (contenu vide : modèle vide).
 func ReadEnvModel(content []byte) (EnvModel, error) {
 	m := EnvModel{Packages: []string{}, PackagesByManager: map[string][]string{}, Setup: []string{}, Watch: []string{},
-		OnStart: []string{}, Local: []string{}, Mounts: []MountModel{}}
+		OnStart: []string{}, Local: []string{}, Mounts: []MountModel{}, Env: map[string]string{}}
 	var e EnvSpec
 	if err := yaml.Unmarshal(content, &e); err != nil {
 		return m, fmt.Errorf("env.yaml : %w", err)
@@ -62,6 +63,9 @@ func ReadEnvModel(content []byte) (EnvModel, error) {
 	}
 	for _, mt := range e.Mounts {
 		m.Mounts = append(m.Mounts, MountModel{Path: mt.Path, RO: mt.RO})
+	}
+	for k, v := range e.Env {
+		m.Env[k] = v
 	}
 	return m, nil
 }
@@ -99,6 +103,27 @@ func MergedEnvLines(proj string, projectContent []byte) ([]MergedLine, error) {
 	if err != nil {
 		return nil, err
 	}
+	return mergedLines(p, t, l), nil
+}
+
+// MergedUserEnvLines : MergedEnvLines d'un projet d'UTILISATEUR — textes lus par exec, AUCUN env.yaml du launcher (jamais celui de l'administrateur).
+func MergedUserEnvLines(projectContent, templateContent []byte) ([]MergedLine, error) {
+	var p, t EnvSpec
+	var err error
+	if len(strings.TrimSpace(string(projectContent))) > 0 {
+		if p, err = parseEnvFile(projectContent, envFile); err != nil {
+			return nil, err
+		}
+	}
+	if len(strings.TrimSpace(string(templateContent))) > 0 {
+		if t, err = parseEnvFile(templateContent, envTemplateFile); err != nil {
+			return nil, err
+		}
+	}
+	return mergedLines(p, t, EnvSpec{}), nil
+}
+
+func mergedLines(p, t, l EnvSpec) []MergedLine {
 	var out []MergedLine
 	add := func(text, from string) { out = append(out, MergedLine{text, from}) }
 
@@ -196,20 +221,46 @@ func MergedEnvLines(proj string, projectContent []byte) ([]MergedLine, error) {
 		}
 	}
 	list("mounts", mounts)
-	return out, nil
+	if len(p.Env)+len(t.Env) > 0 { // variables : le projet l'emporte sur le template ; l'origine de chaque valeur est dite
+		names := map[string]string{}
+		for k := range t.Env {
+			names[k] = "template"
+		}
+		for k := range p.Env {
+			names[k] = "project"
+		}
+		keys := make([]string, 0, len(names))
+		for k := range names {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		add("env:", "")
+		for _, k := range keys {
+			v := t.Env[k]
+			if names[k] == "project" {
+				v = p.Env[k]
+			}
+			add("  "+k+": "+v, names[k])
+		}
+	}
+	return out
 }
 
 // ProjectSettings : ce que projectSettings rend (hors « open », connu de
 // l'interface).
 type ProjectSettings struct {
-	Assigned  bool     `json:"assigned"`
-	Backend   string   `json:"backend"`
-	Backends  []string `json:"backends"`
-	Image     string   `json:"image"`
-	Images    []string `json:"images"`
-	Color     string   `json:"color"`
-	ColorAuto bool     `json:"colorAuto"`
-	Palette   []string `json:"palette"`
+	Assigned bool     `json:"assigned"`
+	Backend  string   `json:"backend"`
+	Backends []string `json:"backends"`
+	Image    string   `json:"image"`
+	Images   []string `json:"images"`
+	// ImageOutOfList : l'image du projet n'est plus dans la liste de l'utilisateur (retirée depuis) — montrée hors liste, refusée à l'ouverture (§7 bis) ;
+	// ImageDefault : le défaut actuel de l'utilisateur, en regard (↺ pour s'y aligner : copié à la création, jamais propagé aux projets existants, PC1)
+	ImageOutOfList bool     `json:"imageOutOfList,omitempty"`
+	ImageDefault   string   `json:"imageDefault,omitempty"`
+	Color          string   `json:"color"`
+	ColorAuto      bool     `json:"colorAuto"`
+	Palette        []string `json:"palette"`
 	// organisation de la fenêtre du projet (#153) : effective, vraie tant que le projet suit LAYOUT_MODE
 	Layout     string         `json:"layout"`
 	LayoutAuto bool           `json:"layoutAuto"`

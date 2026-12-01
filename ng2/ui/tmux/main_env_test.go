@@ -20,6 +20,7 @@ import (
 // stockage partagé) n'est jamais celle des tests — un test qui ne la redéfinit
 // pas écrirait dans le vrai cache de consommation commun (usage.go).
 func TestMain(m *testing.M) {
+	core.DisableExternalNetworkForTests() // jamais le réseau réel (garde CI : netguard)
 	core.NoExecSelf = true                // jamais « <binaire de test> version » (#219)
 	core.TestIsolation = true             // écritures de config/secrets hors dossier temporaire refusées (isolation.go)
 	os.Setenv(core.TestIsolationVar, "1") // … aussi dans les sous-processus lancés par les tests

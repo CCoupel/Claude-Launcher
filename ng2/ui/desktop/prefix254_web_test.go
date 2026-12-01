@@ -280,7 +280,7 @@ func TestPrefix254OriginAndForwardedPrefix(t *testing.T) {
 func TestPrefix254R1AndAuditUnchanged(t *testing.T) {
 	px254Env(t)
 	s := px254Start(t)
-	v, st := s.callAt("alice", px172Ext, px254Base+"/api/call", `{"method":"configSave","args":{"kind":"config.conf","content":"x"}}`, nil)
+	v, st := s.callAt("alice", px172Ext, px254Base+"/api/call", `{"method":"configApply","args":{"kind":"hub","changes":[]}}`, nil)
 	if st != 200 || d183Find(v, "forbidden") != "admin" {
 		t.Errorf("R1 sous la base : HTTP %d %v, attendu forbidden:admin", st, v)
 	}

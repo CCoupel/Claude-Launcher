@@ -48,41 +48,42 @@ type App struct {
 	mirror atomic.Pointer[Emitter]
 	webui  webUI
 
-	mu         sync.Mutex
-	nodes      []core.Node
-	git        map[string]core.GitInfo
-	tpl        map[string]core.TemplateState
-	detail     map[string]core.GitDetail
-	sessions   map[string]core.Resumable
-	ctr        core.CtrView
-	milestones map[string]core.MsState
-	usage      core.Usage
-	tplVer     string
-	sel        string // projet sélectionné
-	msg        string
-	closing    map[string]string    // projet -> étape de sa fermeture en cours
-	plans      map[string]closePlan // fermetures en attente de confirmation
-	terms      map[string]*projTerm
-	attnOnce   sync.Once
-	notifMu    sync.Mutex
-	notifPast  map[string]string         // attentes terminées (≤ 64) : un clic tardif trouve encore le projet
-	notified   map[string]string         // id d'attente notifié -> projet (#223)
-	attn       map[string]core.Attention // teamleaders en attente de réponse par projet (#223), sous a.mu
-	fromCache  map[string]bool           // projets dont l'état vient d'un cache (git en tâche de fond inutile)
-	order      []string                  // onglets, dans l'ordre d'ouverture
-	started    time.Time
-	loadedAt   time.Duration
-	mgr        *core.StateMgr
-	upd        updState
-	perf       perfLog
-	jobMu      sync.Mutex // création asynchrone (source git, newproject.go)
-	job        *createJob
-	proposedMu sync.Mutex // projets dont la proposition /init-project a été faite (ou refusée) dans ce processus
-	proposed   map[string]bool
-	bgGate     openGate // tâches de fond (bg), attendues par Stop (borné) et waitBackground ; compteur sous verrou : pas de course Add/Wait
-	treeCached bool     // arbre repris du lancement précédent (relu en tâche de fond)
-	hubCache   string   // cache d'état du hub Linux (hubs.<machine>.hub_cache)
-	hubWarns   []string // clés inconnues de hubs: dans backends.yaml (#127), ignorées
+	mu          sync.Mutex
+	nodes       []core.Node
+	git         map[string]core.GitInfo
+	tpl         map[string]core.TemplateState
+	detail      map[string]core.GitDetail
+	sessions    map[string]core.Resumable
+	ctr         core.CtrView
+	milestones  map[string]core.MsState
+	usage       core.Usage
+	tplVer      string
+	sel         string // projet sélectionné
+	msg         string
+	closing     map[string]string    // projet -> étape de sa fermeture en cours
+	plans       map[string]closePlan // fermetures en attente de confirmation
+	terms       map[string]*projTerm
+	adminClaude adminClaudeState // jeton claude des comptes admin (#286)
+	attnOnce    sync.Once
+	notifMu     sync.Mutex
+	notifPast   map[string]string         // attentes terminées (≤ 64) : un clic tardif trouve encore le projet
+	notified    map[string]string         // id d'attente notifié -> projet (#223)
+	attn        map[string]core.Attention // teamleaders en attente de réponse par projet (#223), sous a.mu
+	fromCache   map[string]bool           // projets dont l'état vient d'un cache (git en tâche de fond inutile)
+	order       []string                  // onglets, dans l'ordre d'ouverture
+	started     time.Time
+	loadedAt    time.Duration
+	mgr         *core.StateMgr
+	upd         updState
+	perf        perfLog
+	jobMu       sync.Mutex // création asynchrone (source git, newproject.go)
+	job         *createJob
+	proposedMu  sync.Mutex // projets dont la proposition /init-project a été faite (ou refusée) dans ce processus
+	proposed    map[string]bool
+	bgGate      openGate // tâches de fond (bg), attendues par Stop (borné) et waitBackground ; compteur sous verrou : pas de course Add/Wait
+	treeCached  bool     // arbre repris du lancement précédent (relu en tâche de fond)
+	hubCache    string   // cache d'état du hub Linux (hubs.<machine>.hub_cache)
+	hubWarns    []string // clés inconnues de hubs: dans backends.yaml (#127), ignorées
 
 	// instantanés lus sans a.mu par les méthodes de la fenêtre Réglages (#118) :
 	// un rafraîchissement lent (conteneurs, partage réseau) ne doit pas les retarder
@@ -887,6 +888,8 @@ type Alert struct {
 	Click bool   `json:"click"` // un clic agit (installer, adopter, réessayer)
 	// Notify : annonce seulement (CL_UPDATE_MODE=notify) : mise à jour par l'image, aucun bouton (#167)
 	Notify bool `json:"notify,omitempty"`
+	// Project : chemin de ligne du projet concerné (utilisateur : backend/catégorie/projet) ; le texte nomme alors le projet (« cat/proj : … ») et l'interface rend l'alerte cliquable (focus du projet, #311)
+	Project string `json:"project,omitempty"`
 }
 
 // UsageRow : une ligne de consommation.
@@ -904,6 +907,9 @@ type UsageRow struct {
 	// Approx : estimation sur échantillon court (#268) — ni ResetLevel ni Alert ; Estimate : « ≈ épuisement ~HH:MM ».
 	Approx   bool   `json:"approx,omitempty"`
 	Estimate string `json:"estimate,omitempty"`
+	// Limiting : la fenêtre qui limite (en-tête representative-claim, jeton setup-token) ; Tip : infobulle (« seuil de 75 % dépassé »).
+	Limiting bool   `json:"limiting,omitempty"`
+	Tip      string `json:"tip,omitempty"`
 }
 
 // Snapshot : tout ce que montre la colonne de gauche, et les onglets.
@@ -940,7 +946,8 @@ type TabInfo struct {
 	Name     string `json:"name"`
 	Color    string `json:"color"`
 	Busy     bool   `json:"busy"`
-	State    string `json:"state"` // opening, ready, closed, error
+	State    string `json:"state"`            // opening, ready, closed, error, disconnected (#259 : backend injoignable, session intacte)
+	Reason   string `json:"reason,omitempty"` // disconnected : la raison, sans message brut
 	ReadOnly bool   `json:"readOnly"`
 	// Attention : le teamleader du projet attend une réponse (#223)
 	Attention *AttentionInfo `json:"attention,omitempty"`
@@ -1015,7 +1022,12 @@ func (a *App) Snapshot() Snapshot {
 }
 
 func (a *App) usageRows(s *Snapshot) {
-	u := a.usage
+	fillUsageRows(s, a.usage, a.conf().UsageRefreshSec)
+}
+
+// fillUsageRows : consommation et alerte de connexion d'un Usage dans l'état d'interface — le MÊME calcul pour l'admin (cache du hub) et pour un
+// utilisateur (cache de SON backend, #281) : présentation identique.
+func fillUsageRows(s *Snapshot, u core.Usage, refreshSec int) {
 	switch {
 	case u.Expired:
 		s.Login, s.LoginBad = "✗ connexion claude.ai expirée · cliquer pour /login", true
@@ -1035,7 +1047,7 @@ func (a *App) usageRows(s *Snapshot) {
 		}
 		return
 	}
-	if u.Err != "" || time.Since(u.ReadAt) > time.Duration(a.conf().UsageRefreshSec)*5*time.Second {
+	if u.Err != "" || time.Since(u.ReadAt) > time.Duration(refreshSec)*5*time.Second {
 		s.Stale = "⚠ données de " + u.ReadAt.Format("15:04")
 		if u.Err != "" {
 			s.Stale += " — " + u.Err
@@ -1053,7 +1065,7 @@ func (a *App) usageRows(s *Snapshot) {
 		case l.Severity == "warning" || pct >= 70:
 			tone = "yellow"
 		}
-		row := UsageRow{Label: l.Label(), Pct: min(100, max(0, pct)), Reset: reset, Tone: tone, Passed: reset == "passée"}
+		row := UsageRow{Label: l.Label(), Pct: min(100, max(0, pct)), Reset: reset, Tone: tone, Passed: reset == "passée", Limiting: l.Limiting, Tip: l.Tip}
 		if tone != "dim" {
 			now := time.Now()
 			ex := l.Exhaustion(now)
@@ -1700,3 +1712,38 @@ func (a *App) manualRefresh() {
 }
 
 var goos = runtime.GOOS
+
+// Hôte de terminal : ce que projTerm attend de son environnement. L'App commune l'implémente telle quelle (comportement admin inchangé) ; l'instance
+// d'un utilisateur en fournit une, sans fichier ni configuration de l'administrateur.
+type termHost interface {
+	Emit(name string, data any)
+	changed()
+	proposeInit(path string)
+	endOpen()
+	confNow() core.Config
+	conf() core.Config
+	confRefresh(force bool)
+	removeTab(path string, t *projTerm)
+	stopped() bool
+	setMsg(m string)
+	setMsgSoon(m string)
+	clearMsgIf(m string)
+	readCtr()
+	readSessions()
+	pushTeam(path string)
+	trace(step, path string, d time.Duration, detail ...string)
+}
+
+// hs : hôte du terminal.
+func (t *projTerm) hs() termHost {
+	if t.h != nil {
+		return t.h
+	}
+	return t.a
+}
+
+func (a *App) Emit(name string, data any) { a.emit(name, data) }
+func (a *App) endOpen()                   { a.openGate.end() }
+func (a *App) trace(step, path string, d time.Duration, detail ...string) {
+	a.perf.trace(step, path, d, detail...)
+}

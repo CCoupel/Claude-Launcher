@@ -444,6 +444,49 @@ type EnvTrustSpec struct {
 	Mounts            []EnvTrustMount     `json:"mounts"`
 	Local             []string            `json:"local"`
 	Prefer            string              `json:"prefer"`
+	Env               []EnvTrustVar       `json:"env"` // variables du projet (env:, #285) : montrées à l'approbation, nom, valeur et origine
+}
+
+// EnvTrustVar : une variable de env: dans le résumé d'approbation. Refused : la raison si elle sera refusée (réservée, sensible, ressemble à un secret) — la valeur d'un
+// secret reconnu n'est jamais renvoyée.
+type EnvTrustVar struct {
+	Name    string `json:"name"`
+	Value   string `json:"value,omitempty"`
+	From    string `json:"from"` // « projet » ou « template »
+	Refused string `json:"refused,omitempty"`
+}
+
+// EnvTrustVars : variables env: du projet et du template avec leur origine (le projet l'emporte), triées ; valeurs tronquées, jamais celle d'un secret reconnu.
+func EnvTrustVars(project, template EnvSpec) []EnvTrustVar {
+	from := map[string]string{}
+	val := map[string]string{}
+	for k, v := range template.Env {
+		from[k], val[k] = "template", v
+	}
+	for k, v := range project.Env {
+		from[k], val[k] = "projet", v
+	}
+	names := make([]string, 0, len(from))
+	for k := range from {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	out := []EnvTrustVar{}
+	for _, k := range names {
+		tv := EnvTrustVar{Name: nameForMsg(k), From: from[k]}
+		if msgs := CheckProjectEnvVars(map[string]string{k: val[k]}, true); len(msgs) > 0 {
+			tv.Refused = msgs[0]
+		}
+		if !SecretLooking(val[k]) {
+			v := val[k]
+			if r := []rune(v); len(r) > 200 {
+				v = string(r[:200]) + "…"
+			}
+			tv.Value = v
+		}
+		out = append(out, tv)
+	}
+	return out
 }
 
 // EnvTrustRisk : nombre de commandes exécutées (setup + on_start) et de montages hors du projet.
@@ -453,6 +496,7 @@ type EnvTrustRisk struct {
 	Packages   int `json:"packages"` // paquets installés (packages + packages_by_manager)
 	Watch      int `json:"watch"`
 	Local      int `json:"local"`
+	Env        int `json:"env"` // variables d'environnement du projet (env:) : visibles à l'approbation, jamais « 0 commande » en silence
 	// Scripts : scripts DU DÉPÔT que setup / on_start appellent (chemins relatifs, ./x, *.sh…) — leur version courante est
 	// exécutée, elle n'est pas couverte par l'approbation (seuls env.yaml / env-template.yaml le sont)
 	Scripts []string `json:"scripts"`
@@ -503,7 +547,7 @@ func EnvTrustInfoFor(proj string) (EnvTrustInfo, error) {
 	}
 	info.Risk.Scripts = []string{}
 	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesByManager: map[string][]string{}, Setup: []string{}, OnStart: []string{},
-		Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}}
+		Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
 	if e, err := loadEnvRaw(proj); err == nil || e.Image != "" || len(e.Setup) > 0 || len(e.Mounts) > 0 {
 		nz := func(l []string) []string {
 			if l == nil {
@@ -530,6 +574,10 @@ func EnvTrustInfoFor(proj string) (EnvTrustInfo, error) {
 			info.Risk.Packages += len(l)
 		}
 		info.Risk.Watch, info.Risk.Local = len(e.Watch), len(e.Local)
+		pe, _ := parseEnvFile([]byte(readLimited(EnvPath(proj))), envFile)
+		te, _ := parseEnvFile([]byte(readLimited(envTemplatePath(proj))), envTemplateFile)
+		info.Spec.Env = EnvTrustVars(pe, te)
+		info.Risk.Env = len(info.Spec.Env)
 		info.Risk.Scripts = repoScripts(append(append([]string(nil), e.Setup...), e.OnStart...))
 		if len(info.Risk.Scripts) > 0 {
 			info.ScriptNote = ScriptNote

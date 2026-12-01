@@ -39,13 +39,14 @@ func TestEnvVars(t *testing.T) {
 			t.Errorf("%s = %q, attendu %q", k, got[k], v)
 		}
 	}
-	// secrets jamais tapés dans le shell quand settings.json est à jour
-	e := c.Exports(false)
-	if strings.Contains(e, "ghp_x") || strings.Contains(e, "GH_TOKEN") || !strings.Contains(e, "export PLAIN='v'") {
-		t.Errorf("exports(false) = %q", e)
-	}
-	if e := c.Exports(true); !strings.Contains(e, "export GITHUB_PERSONAL_ACCESS_TOKEN='ghp_x'") {
-		t.Errorf("exports(true) = %q", e)
+	// audit sécurité argv : on ne tape JAMAIS un secret ni une valeur d'EXTRA_ENVS (argv, scrollback, historique) — seulement les réglages fixes (souris, teams), que
+	// settings.json soit à jour ou non
+	for _, inline := range []bool{false, true} {
+		e := c.Exports(inline)
+		if strings.Contains(e, "ghp_x") || strings.Contains(e, "GH_TOKEN") || strings.Contains(e, "PLAIN") || strings.Contains(e, "MY_URL") ||
+			!strings.Contains(e, "export CLAUDE_CODE_DISABLE_MOUSE='1'") || !strings.Contains(e, "export CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS='1'") {
+			t.Errorf("exports(%v) = %q", inline, e)
+		}
 	}
 }
 

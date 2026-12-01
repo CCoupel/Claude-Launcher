@@ -180,3 +180,54 @@ le reste de ce contrat est inchangé.
 **[addendum 4]** Accès par sous-chemin (`externalIngress.pathPrefix`) : toutes les routes de ce contrat (`/files/…`,
 `/api/…`, `/healthz` excepté) sont servies sous `<base>` pour l'hôte externe ; le client web n'emploie que des chemins
 relatifs avec `<base href>` injecté — `contracts/auth.md` §9.
+
+## v7.1.0 — `/files` des projets d'un utilisateur, `_work/test-plan` **[CHANGED]** (#271, `contracts/user-backends.md` §6)
+
+- **#271** : dossiers de `_work/` servis = `mockup` **et** `test-plan` (casse ignorée) ; `reports`, `handoff`, `tasks`, `tmp`
+  et tout autre sous-dossier de `_work/` restent refusés (`404`) et absents des listes.
+- Projet d'un utilisateur sur son backend : `/files/<projet>/<chemin>` lu **dans le conteneur du projet** (`exec`),
+  règles `sensitiveRel` appliquées par le launcher au chemin, liens résolus dans le conteneur ; projet arrêté :
+  `404 projet arrêté`, sans démarrage ni lecture (P9). Espace de l'admin : inchangé (lecture directe de la racine).
+
+## v7.1.0 LOT-4 — `/files/<identité>/<catégorie>/<projet>/<chemin>` **[BREAKING]** (#284, décisions utilisateur du 2026-11-30)
+
+- **Forme unique**, pour l'admin et l'utilisateur : `GET /files/<identité>/<catégorie>/<projet>/<chemin relatif>`,
+  segments encodés. Elle remplace `/files/<catégorie>-<projet>/…` (admin, #174) et `/files/<catégorie>/<projet>/…` /
+  `/files/<projet>/…` (utilisateur, LOT-3.2).
+- **`<identité>`** :
+  - utilisateur : son **login GitHub canonique** (minuscules, la forme validée par `auth.md` §2). GitHub garantit
+    l'unicité d'un login, et le launcher refuse un login repris par un autre compte (§2 de `user-backends.md`) : aucune
+    collision entre utilisateurs ;
+  - **espace de l'admin** : **`_admin`**, partagé par tous les comptes admin (logins de `auth.admins` et `admin@local`),
+    qui partagent le même espace. Le `_` n'existe dans aucun login GitHub (lettres, chiffres, tirets), donc aucun
+    utilisateur ne peut porter ce nom. Choisi plutôt qu'un login d'admin, qui différerait d'un admin à l'autre pour le
+    même espace.
+  - Justification du login plutôt que l'uid `github-<id>` : lisible dans les liens et les rapports. Un renommage est
+    absorbé par l'annonce de l'URL à chaque session (ci-dessous).
+- **Accès** : le segment `<identité>` doit être **celui de la session** (login de l'utilisateur, ou `_admin` pour un
+  admin). Sinon → **`403`** « fichiers d'un autre espace : partage non disponible (v7.3) », sans rien révéler de
+  l'existence du projet. L'admin non plus n'ouvre pas les fichiers d'un utilisateur (§9 : il ne voit pas les autres
+  espaces). Le login dans l'URL est une divulgation **volontaire** (décision utilisateur).
+- **Résolution** dans l'espace de la session : noms exacts de l'arbre (catégorie, projet), puis repli **sans casse**
+  s'il n'y a qu'un seul projet correspondant (Q2). Même catégorie et même projet à deux endroits **du même espace** (deux
+  racines, deux backends) → `404` journalisé, sans chemin dans la réponse.
+- `/files/<identité>/<cat>/<proj>` → `301` vers `…/` ; `/files/`, `/files/<identité>/`, `/files/<identité>/<cat>/` →
+  `404`, sans liste.
+- **Renommage d'un login** : la nouvelle URL est annoncée au **lancement de chaque session** de projet
+  (`CL_BROWSER_HINT`, `CL_BROWSER_PATH_MAP`, admin **et** utilisateur, `user-backends.md` §8). Un lien écrit avec
+  l'ancien login → `403`/`404`, jamais le projet d'un autre.
+- **Anciennes formes (Q1bis, recommandation appliquée par défaut)** : `301` vers la nouvelle forme **de l'espace de la
+  session** quand elle désigne un seul projet de cet espace, `404` sinon. Retrait en v7.2.0.
+  - La cible est **construite par le launcher** (`/files/<identité de session>/<cat>/<proj>/` + chemin nettoyé), même
+    hôte, jamais tirée d'une valeur du client : pas de redirection ouverte.
+  - Un premier segment égal au login de la session, ou `_admin` pour un admin, est toujours lu comme la nouvelle forme.
+    Une ancienne URL dont la catégorie porterait le même nom que le login n'est pas redirigée (`404`).
+- **Inchangés** :
+  - `/files/__claude-launcher__/pair` (segment réservé) ; un segment d'identité qui commence par `__` est refusé ;
+  - lecture seule, traversée refusée (`..` encodé ou non), liens symboliques sortants refusés ;
+  - éléments sensibles, `_work` limité à `mockup` et `test-plan` ;
+  - CSP `sandbox`, `Sec-Fetch-*`, `nosniff`, `no-store` ;
+  - projet d'utilisateur arrêté → `404 projet arrêté`.
+- Serveur 8765 du hub (poste de l'admin, hors cluster) : **inchangé**. Sa correspondance de chemins est celle de
+  `browser_server` et non `/files`.
+

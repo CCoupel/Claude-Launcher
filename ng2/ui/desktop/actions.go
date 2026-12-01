@@ -41,11 +41,13 @@ func (a *App) addTab(t *projTerm) bool {
 // pas l'onglet qui l'a remplacée.
 func (a *App) removeTab(path string, t *projTerm) {
 	a.mu.Lock()
-	if cur := a.terms[path]; cur == nil || t != nil && cur != t {
+	removed := a.terms[path]
+	if removed == nil || t != nil && removed != t {
 		a.mu.Unlock()
 		return
 	}
 	delete(a.terms, path)
+	a.forgetOpener(path) // la session est fermée : son ouvreur n'est plus connu (le prochain à ouvrir l'est)
 	a.openTabs.Delete(path)
 	for i, p := range a.order {
 		if p == path {
@@ -54,6 +56,7 @@ func (a *App) removeTab(path string, t *projTerm) {
 		}
 	}
 	a.mu.Unlock()
+	removed.closeStop() // un onglet retiré (même en erreur) n'a plus de flusher ni de watcher vivants derrière lui
 	a.changed()
 	a.cardsChanged()
 }

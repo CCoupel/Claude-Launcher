@@ -1,0 +1,400 @@
+package core
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Ouverture d'un projet d'UTILISATEUR (LOT-3.2 jalon 4) : même parcours que OpenCtr (conteneur prêt, claude, session tmux, propriétaire) mais SANS rien
+// de l'administrateur : backend fixé, env.yaml lu par exec dans le volume du projet puis vérifié par l'approbation scellée (§6 bis), chemin
+// /space/PROJETS/<catégorie>/<nom>, ni Place ni table de montages, ni env.yaml du launcher, ni configuration de l'admin.
+
+// UserTmuxConf : configuration tmux écrite dans le stockage de l'utilisateur (le conteneur ne s'installe pas en root).
+const UserTmuxConf = "/space/.claude/cl-tmux.conf"
+
+const userTmuxConfText = `set -g default-shell /bin/bash
+set -g default-terminal tmux-256color
+set -g prefix C-b
+set -g status off
+set -g mouse on
+set -g escape-time 10
+set -g history-limit 50000
+bind-key -n DoubleClick1Pane select-pane -t = \; resize-pane -Z -t =
+bind-key R set -wF @cl_relayout "#{e|+:#{?@cl_relayout,#{@cl_relayout},0},1}" \; display-message "relayout demandé"
+`
+
+// ErrUserEnvNotApproved : l'environnement du projet (env.yaml) n'est pas approuvé (jamais, modifié depuis, forgé, clé changée) : rien n'est démarré
+// tant que l'utilisateur n'a pas répondu.
+type ErrUserEnvNotApproved struct {
+	Files   []string // fichiers à approuver (noms)
+	Changed bool     // une approbation existait mais ne couvre plus ces fichiers
+}
+
+func (e ErrUserEnvNotApproved) Error() string {
+	if e.Changed {
+		return "l'environnement du projet a changé depuis son approbation"
+	}
+	return "l'environnement du projet n'est pas approuvé"
+}
+
+var userEnvFiles = []string{"env.yaml", "env-template.yaml"}
+
+const maxUserEnvFile = 64 << 10
+
+// readUserFile : contenu d'un fichier du projet lu PAR EXEC (borné), ok faux si absent.
+func (e Engine) readUserFile(obj, abs string, max int) ([]byte, bool) {
+	b, err := e.execOut(obj, userReadTimeout, int64(max)+1, nil, "sh", "-c", `test -f "$1" && head -c $2 -- "$1"`, "sh", abs, fmt.Sprint(max+1))
+	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
+		return nil, false
+	}
+	return b, true
+}
+
+// UserEnvFiles : fichiers d'environnement présents dans le projet (nom → contenu).
+func (e Engine) UserEnvFiles(cat, name string) (map[string][]byte, error) {
+	obj, dir := e.ObjectName(cat, name), UserProjectDir(cat, name)
+	files := map[string][]byte{}
+	for _, f := range userEnvFiles {
+		if b, ok := e.readUserFile(obj, dir+"/"+f, maxUserEnvFile); ok {
+			if len(b) > maxUserEnvFile {
+				return nil, fmt.Errorf("%s : fichier trop gros (64 Kio au plus)", f)
+			}
+			files[f] = b
+		}
+	}
+	return files, nil
+}
+
+func userTrustPath(cat, name string) string {
+	return UserProjectDir(cat, name) + "/.claude-launcher/trust.json"
+}
+
+// CheckUserEnvApproved : l'approbation scellée du projet couvre les fichiers ACTUELS ; sinon ErrUserEnvNotApproved. Sans fichier d'environnement : rien à approuver.
+func (e Engine) CheckUserEnvApproved(key []byte, cat, name string, files map[string][]byte) error {
+	if len(files) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(files))
+	for n := range files {
+		names = append(names, n)
+	}
+	raw, have := e.readUserFile(e.ObjectName(cat, name), userTrustPath(cat, name), 16<<10)
+	if have && VerifyTrust(key, e.B.uid, e.B.Name, UserProjectDir(cat, name), files, raw) {
+		return nil
+	}
+	return ErrUserEnvNotApproved{Files: names, Changed: have}
+}
+
+// ApproveUserEnv : l'utilisateur approuve les fichiers actuels : trust.json scellé (clé de l'utilisateur) écrit dans le volume du projet.
+func (e Engine) ApproveUserEnv(key []byte, cat, name string, files map[string][]byte) error {
+	tr, err := BuildTrust(key, e.B.uid, e.B.Name, UserProjectDir(cat, name), files)
+	if err != nil {
+		return err
+	}
+	obj := e.ObjectName(cat, name)
+	if err := e.ownerOf(obj); err != nil {
+		return err
+	}
+	return e.safeWrite(obj, userTrustPath(cat, name), tr, 16<<10)
+}
+
+// userEnvFromFiles : EnvSpec de l'utilisateur d'après ses fichiers (même fusion template + projet que l'admin, SANS le launcher).
+func userEnvFromFiles(files map[string][]byte) (EnvSpec, error) {
+	var p, t EnvSpec
+	var err error
+	pb, hasP := files["env.yaml"]
+	tb, hasT := files["env-template.yaml"]
+	if hasP {
+		if p, err = parseEnvFile(pb, envFile); err != nil {
+			return p, err
+		}
+	}
+	e := p
+	if hasT {
+		var keys map[string]any
+		if yaml.Unmarshal(tb, &keys) == nil {
+			if _, ok := keys["prefer"]; ok {
+				return e, fmt.Errorf("%s : « prefer » réservé à %s", envTemplateFile, envFile)
+			}
+		}
+		if t, err = parseEnvFile(tb, envTemplateFile); err != nil {
+			return t, err
+		}
+		e = t.withProject(p)
+	}
+	return e, nil
+}
+
+// waitUserReady : le démarrage du conteneur (bootstrap root puis setpriv) est terminé quand le marqueur existe.
+func (e Engine) waitUserReady(obj string, out io.Writer, wait time.Duration) error {
+	start := time.Now()
+	deadline := start.Add(wait)
+	for tries := 1; ; tries++ {
+		if e.ExecD(userReadTimeout, obj, false, nil, io.Discard, "test", "-f", "/space/.claude-launcher/ready") == nil && e.podUsable(obj) {
+			// prêt, mais le bootstrap a pu ne pas installer les outils (réseau du backend) : dit clairement plutôt qu'un échec muet plus loin
+			if b, err := e.execOut(obj, userReadTimeout, 256, nil, "cat", "/space/.claude-launcher/tools-missing"); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "tools-missing:") {
+				e.stopObj(obj) // arrêté, pas supprimé : « Ouvrir » relance le bootstrap, qui réessaie l'installation
+				return errors.New("outils manquants dans le conteneur :" + ScrubMessage(" "+strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:"))) + " — installation échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer")
+			}
+			return nil
+		}
+		if tries%15 == 0 { // le bootstrap installe les outils : l'attente est dite, avec le temps écoulé
+			fmt.Fprintf(out, "\033[2m… installation des outils dans le conteneur (%d s)\033[0m\r\n", int(time.Since(start).Seconds()))
+		}
+		if tries%3 == 0 { // le conteneur s'est peut-être arrêté sur un refus du bootstrap : sa raison, tout de suite, plutôt qu'au bout du délai
+			if r := e.bootstrapRefusal(obj); r != "" {
+				e.stopObj(obj) // pas de redémarrage en boucle d'un conteneur qui refuse : arrêté, conservé
+				return errors.New(r)
+			}
+		}
+		if time.Now().After(deadline) {
+			return errors.New("le conteneur n'est pas prêt (démarrage trop long) : voir ses journaux sur ton backend")
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// podUsable : k8s — le pod est en marche et n'est pas en cours de suppression. Pendant le remplacement d'un pod (changement d'image, redémarrage), l'ancien pod garde son marqueur « ready » mais son
+// conteneur a terminé (phase Succeeded/Failed, deletionTimestamp posé) : un exec y échoue (« completed pod »). Illisible ou autre backend : utilisable (on ne bloque jamais sur un doute).
+func (e Engine) podUsable(obj string) bool {
+	if !e.B.K8s() {
+		return true
+	}
+	out, err := e.output(e.kcmdD(userReadTimeout, "get", "pod", UserPodName(obj), "-o", `jsonpath={.status.phase}{" "}{.metadata.deletionTimestamp}`), 256)
+	if err != nil {
+		return true
+	}
+	f := strings.Fields(string(out))
+	if len(f) == 0 {
+		return true
+	}
+	if f[0] == "Succeeded" || f[0] == "Failed" || len(f) > 1 {
+		return false
+	}
+	return true
+}
+
+// userReadyWait : délai d'attente du démarrage (variable : tests).
+var userReadyWait = 300 * time.Second
+
+// OpenUserProject : conteneur prêt, environnement approuvé, claude installé, session tmux créée (démarrage tapé). L'approbation est vérifiée à CHAQUE
+// ouverture (key : clé d'approbation de l'utilisateur) ; non approuvé → ErrUserEnvNotApproved, rien d'autre n'est fait que le démarrage du conteneur.
+func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrOpen, error) {
+	out := t.Out
+	if out == nil {
+		out = io.Discard
+	}
+	if !e.B.user {
+		return CtrOpen{}, errors.New("backend d'utilisateur attendu")
+	}
+	if e.B.IsPool() { // pool de l'utilisateur (#285) : machine du projet (conteneur trouvé), sinon la moins chargée hors drain — règles de la v6
+		pe, unlock, perr := e.PlaceUser(cat, name, Asker{Out: out, In: t.In})
+		if perr != nil {
+			return CtrOpen{}, perr
+		}
+		defer unlock()
+		e = pe
+	}
+	obj, err := e.ensureUser(UserProjectDir(cat, name), EnvSpec{}, out)
+	if err != nil {
+		return CtrOpen{}, err
+	}
+	fmt.Fprintf(out, "\033[1m⬡ %s/%s — %s\033[0m\n", cat, name, e.B.Name)
+	if err := e.waitUserReady(obj, out, userReadyWait); err != nil {
+		return CtrOpen{}, err
+	}
+	files, err := e.UserEnvFiles(cat, name)
+	if err != nil {
+		return CtrOpen{}, err
+	}
+	if err := e.CheckUserEnvApproved(key, cat, name, files); err != nil {
+		return CtrOpen{}, err
+	}
+	env, err := userEnvFromFiles(files)
+	if err != nil {
+		return CtrOpen{}, err
+	}
+	allowed := []string{UserDefaultImage()}
+	if sp, serr := UserSpace(e.B.uid); serr == nil {
+		allowed, _, _ = sp.ImageChoices()
+	}
+	if ps := CheckUserEnvAllowed(env, allowed); len(ps) > 0 {
+		return CtrOpen{}, errors.New(ps[0].Field + " : " + ps[0].Msg)
+	}
+	if err := e.safeWrite(obj, UserTmuxConf, []byte(userTmuxConfText), 4<<10); err != nil {
+		return CtrOpen{}, fmt.Errorf("configuration tmux impossible à écrire dans ton stockage : %w", err) // la vraie cause (conteneur absent, permission, disque…), nommée par safeWrite
+	}
+	if err := e.installUserClaude(obj, out); err != nil {
+		return CtrOpen{}, err
+	}
+	image := env.Image
+	browserNotes := e.InstallUserBrowserHook(obj)         // où lire les fichiers du projet : le hint est affiché à claude (#284)
+	t.SessionEnv = MergeSessionEnv(t.SessionEnv, env.Env) // variables du projet (#285) : le projet l'emporte sur EXTRA_ENVS ; déjà validées (CheckUserEnvAllowed)
+	if t.ClaudeToken != "" {                              // le jeton du coffre de l'utilisateur ; aucune autre source ne peut poser ce nom (réservé, UserEnvNameReserved)
+		t.SessionEnv = append(append([]string(nil), t.SessionEnv...), "CLAUDE_CODE_OAUTH_TOKEN="+t.ClaudeToken)
+	}
+	existing := e.HasSession(obj)
+	var common EnvSpec
+	if sp, serr := UserSpace(e.B.uid); serr == nil {
+		common = sp.UserEnvSpec() // l'env.yaml commun de SON espace, jamais celui de l'admin
+	}
+	hookNotes := e.userHooks(obj, UserProjectDir(cat, name), MergeUserEnv(common, env), !existing, out)
+	tok, notes := e.userGithubNotes(obj, image, t.GithubToken, existing, out)
+	if existing && len(t.SessionEnv) > 0 {
+		if err := e.userSetSessionEnv(obj, out, t.SessionEnv); err != nil {
+			notes = append(notes, "variables d'environnement non transmises à la session ouverte : "+ScrubMessage(err.Error()))
+		}
+	}
+	if existing {
+		if n := e.legacyArgvNotice(obj); n != "" { // créée avant le correctif : ses jetons sont dans l'argv du serveur tmux jusqu'à sa fermeture
+			notes = append(notes, n)
+		}
+	}
+	if existing && t.ClaudeToken == "" { // jeton supprimé depuis la création de la session : plus transmis aux nouveaux panes
+		_ = e.Exec(obj, false, nil, io.Discard, TmuxIn("set-environment", "-r", "-t", "="+CtrSession, "CLAUDE_CODE_OAUTH_TOKEN")...)
+	}
+	for _, n := range notes {
+		fmt.Fprintf(out, "\033[33m⚠ %s\033[0m\n", n)
+	}
+	if !existing {
+		var start []byte
+		for i := 0; i < 50 && len(start) == 0 && t.Start != nil; i++ {
+			if start = t.Start(); len(start) == 0 {
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+		w, h := 200, 50
+		if t.Size != nil {
+			w, h = t.Size()
+		}
+		dir := UserProjectDir(cat, name)
+		if err := e.runIn(obj, "mkdir", "-p", "--", dir); err != nil {
+			return CtrOpen{}, err
+		}
+		if t.Resume != nil { // reprise de la dernière conversation (lue dans CE conteneur, déjà en marche) selon les règles de l'utilisateur
+			r, rok, _ := e.UserLastSession(obj, dir)
+			start = []byte(UserStartCommandResume(cat, name, t.Resume.ClaudeOptions, *t.Resume, r, rok))
+		}
+		snotes, serr := e.userNewSessionWithEnv(obj, out, tok, t.SessionEnv, image, "new-session", "-d", "-s", CtrSession, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h), "-c", dir)
+		if serr != nil {
+			return CtrOpen{}, fmt.Errorf("tmux du projet : %w", serr)
+		}
+		notes = append(notes, snotes...)
+		if len(start) > 0 {
+			_ = e.Exec(obj, false, nil, out, TmuxIn("send-keys", "-t", "="+CtrSession+":", string(start), "Enter")...)
+		}
+	}
+	if t.Done != nil {
+		t.Done()
+	}
+	notes = append(notes, hookNotes...)
+	notes = append(notes, browserNotes...)
+	res := CtrOpen{E: e, Name: obj, Notices: notes}
+	if o := e.Owner(obj); o.Alive() && o.Id != LauncherID() && t.Owner != nil {
+		switch t.Owner(o) {
+		case "l":
+			res.ReadOnly = true
+		case "p":
+			e.TakeOver(obj)
+		default:
+			res.Canceled = true
+		}
+	} else {
+		e.ClaimFree(obj)
+	}
+	return res, nil
+}
+
+// UserStartCommand : ce qui est tapé dans la session du projet — claude, installé dans le $HOME de l'utilisateur.
+func UserStartCommand(cat, name string) string { return UserStartCommandWith(cat, name, "") }
+
+// UserStartCommandWith : UserStartCommand avec les options de claude de l'utilisateur (CLAUDE_OPTIONS de SA conf, déjà validées : ni guillemet, ni antislash, ni
+// substitution de commande).
+func UserStartCommandWith(cat, name, claudeOptions string) string {
+	dir := UserProjectDir(cat, name)
+	if o := strings.TrimSpace(claudeOptions); o != "" {
+		claudeOptions = o + " "
+	} else {
+		claudeOptions = ""
+	}
+	// CL_ATTENTION_DIR + hooks d'attente (« teamleader en attente ») passés à claude par --settings : rien n'est écrit dans les réglages de l'utilisateur
+	return "cd " + Shq(dir) + " && export PATH=\"$HOME/.local/bin:$PATH\" && export CL_ATTENTION_DIR=" + Shq(dir+"/.claude-launcher/attention") +
+		" && rm -f \"$CL_ATTENTION_DIR/${TMUX_PANE#%}.json\" && claude " + claudeOptions + "--settings " + Shq(UserAttentionHooksSettings())
+}
+
+// installUserClaude : claude dans $HOME par l'uid du traitement (jamais en root) ; déjà installé : rien.
+func (e Engine) installUserClaude(obj string, out io.Writer) error {
+	if os.Getenv("CL_CTR_SKIP_CLAUDE") == "1" {
+		return nil
+	}
+	script := "export PATH=\"$HOME/.local/bin:$PATH\"\ncommand -v claude >/dev/null 2>&1 && exit 0\necho '  installation de claude'\ncurl -fsSL https://claude.ai/install.sh | bash\n"
+	if err := e.ExecD(userLongTimeout, obj, false, strings.NewReader(script), out, "bash", "-e", "-s"); err != nil {
+		return fmt.Errorf("installation de claude : %w", err)
+	}
+	return nil
+}
+
+// UserEnvSHA : empreinte des fichiers d'environnement affichés à l'utilisateur ; la réponse « accepter » doit la rappeler (fichier modifié pendant la question → retry).
+func UserEnvSHA(files map[string][]byte) string {
+	d := digestsOf(files)
+	names := make([]string, 0, len(d))
+	for n := range d {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	for _, n := range names {
+		b.WriteString(n + "=" + d[n] + "\n")
+	}
+	h := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(h[:])
+}
+
+// UserEnvTrustInfo : charge utile de la question d'approbation d'un projet d'utilisateur (même forme que celle de l'admin : l'interface la rend telle quelle).
+func UserEnvTrustInfo(id string, files map[string][]byte, changed bool) EnvTrustInfo {
+	info := EnvTrustInfo{Path: id, State: TrustPending, Changed: changed, SHA: UserEnvSHA(files), Source: "projet", Files: map[string]string{}}
+	for n, b := range files {
+		info.Files[n] = string(b)
+	}
+	nz := func(l []string) []string {
+		if l == nil {
+			return []string{}
+		}
+		return l
+	}
+	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesByManager: map[string][]string{}, Setup: []string{}, OnStart: []string{}, Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
+	info.Risk.Scripts = []string{}
+	if e, err := userEnvFromFiles(files); err == nil {
+		info.Spec.Image, info.Spec.Packages, info.Spec.Setup, info.Spec.OnStart = e.Image, nz(e.Packages), nz(e.Setup), nz(e.OnStart)
+		info.Spec.Watch, info.Spec.Local = nz(e.Watch), nz(e.Local)
+		if e.PackagesByManager != nil {
+			info.Spec.PackagesByManager = e.PackagesByManager
+		}
+		for _, m := range e.Mounts {
+			info.Spec.Mounts = append(info.Spec.Mounts, EnvTrustMount{Path: m.Path, RO: m.RO == nil || *m.RO})
+			info.Risk.HostMounts++
+		}
+		info.Risk.Exec = len(e.Setup) + len(e.OnStart)
+		info.Risk.Packages = len(e.Packages)
+		info.Risk.Watch, info.Risk.Local = len(e.Watch), len(e.Local)
+		var pe, te EnvSpec
+		if b, ok := files["env.yaml"]; ok {
+			pe, _ = parseEnvFile(b, envFile)
+		}
+		if b, ok := files["env-template.yaml"]; ok {
+			te, _ = parseEnvFile(b, envTemplateFile)
+		}
+		info.Spec.Env = EnvTrustVars(pe, te) // variables du projet : nom, valeur et origine à l'approbation
+		info.Risk.Env = len(info.Spec.Env)
+	}
+	return info
+}

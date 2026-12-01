@@ -23,10 +23,10 @@ func TestFilesSousRessourcesDeMaquette(t *testing.T) {
 		_ = os.MkdirAll(filepath.Join(ps[0], "_work", "mockup"), 0o755)
 		_ = os.WriteFile(filepath.Join(ps[0], "_work", "mockup", "m.css"), []byte("a{}"), 0o644)
 		_ = os.WriteFile(filepath.Join(ps[0], ".env"), []byte("SECRET=1"), 0o644)
-		u := "/files/" + core.CtrName(ps[0]) // forme unique /files/<projet>/<chemin relatif> (contrat 8b8e0cb)
+		u := filesURL284(ps[0]) // forme unique /files/<projet>/<chemin relatif> (contrat 8b8e0cb)
 		// chemins comparés : dans la sortie du test seulement (jamais dans la réponse HTTP) — diagnostic des CI Windows
 		diag := func() string {
-			root, ok := a.projectRootByName(core.CtrName(ps[0]))
+			root, ok := rootOf284(a, ps[0])
 			return fmt.Sprintf(" [nom %q, projet %q, RemotePath %q, racine résolue %q (%v)]", core.CtrName(ps[0]), ps[0], core.RemotePath(ps[0]), root, ok)
 		}
 		var cookie *http.Cookie

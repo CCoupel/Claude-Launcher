@@ -7,12 +7,21 @@ Adresse : https://{{ .Values.ingress.host }}  (adresses admises : {{ join ", " .
 Aucun Ingress : kubectl -n {{ .Release.Namespace }} port-forward statefulset/{{ include "cl.fullname" . }} 8080:8080
 {{- end }}
 
+{{- if and .Values.auth.enabled .Values.auth.passAccessToken }}
+Jeton de la connexion transmis aux utilisateurs (auth.passAccessToken) : exige une GitHub App avec les permissions dépôts (contents, issues, pull requests, metadata) et organisation en lecture, INSTALLÉE sur les comptes ou organisations des utilisateurs ; le jeton expire au bout de 8 h, sans renouvellement (un PAT est conseillé pour les sessions longues).
+{{- end }}
 {{- if .Values.auth.enabled }}
 Accès AUTHENTIFIÉ (oauth2-proxy, sidecar du pod) : le launcher n'écoute que sur la boucle locale du pod.
 {{- if .Values.auth.github.enabled }}
 Logins : copier ceux de GitHub tels qu'affichés (la casse compte pour oauth2-proxy ; le launcher l'ignore).
-Connexion GitHub : {{ len .Values.auth.admins }} administrateur(s), {{ len (.Values.auth.users | default list) }} utilisateur(s) ; Secret de l'application GitHub : {{ include "cl.githubSecretName" . }} (clés client-id, client-secret){{ if .Values.auth.existingSecret }} — le pod ne démarre pas s'il est absent.{{ else }} — créé par le chart depuis auth.github.clientId / clientSecret.
+Connexion GitHub : {{ len (.Values.auth.admins | default list) }} administrateur(s), {{ len (.Values.auth.users | default list) }} utilisateur(s) ; Secret de l'application GitHub : {{ include "cl.githubSecretName" . }} (clés client-id, client-secret){{ if .Values.auth.existingSecret }} — le pod ne démarre pas s'il est absent.{{ else }} — créé par le chart depuis auth.github.clientId / clientSecret.
 ATTENTION : le secret de la GitHub App est dans les valeurs Helm (lisible par « helm get values », stocké dans le Secret de release) : préférer auth.existingSecret.{{ end }}
+{{- if not (.Values.auth.admins | default list) }}
+ATTENTION : aucune administration GitHub (auth.admins vide) : les actions admin (R1 : réglages, coffre, backends de la plateforme) se font uniquement avec admin@local depuis l'hôte interne.
+{{- end }}
+{{- if not (concat (.Values.auth.admins | default list) (.Values.auth.users | default list)) }}
+ATTENTION : aucun login GitHub déclaré (--github-user=-) : personne ne passe la connexion GitHub, seul admin@local entre (hôte interne).
+{{- end }}
 {{- else }}
 Connexion GitHub DÉSACTIVÉE (auth.github.enabled: false) : seul le compte local ouvre l'interface.
 {{- end }}
@@ -26,6 +35,9 @@ Compte local de secours « admin@local » (hôtes admis : {{ include "cl.localHo
   (rotation : supprimer ce Secret puis helm upgrade ; désactivation : auth.localAdmin.enabled: false)
 {{- else }}
 Compte local : désactivé.
+{{- end }}
+{{- if eq (toString (.Values.users | default dict).allowPrivateNetworks) "true" }}
+⚠ users.allowPrivateNetworks: true — RISQUE : tout utilisateur authentifié peut faire joindre par le pod du launcher n'importe quelle adresse privée ou interne (infrastructure, API et services du cluster plateforme, DNS) et cartographier ce réseau. Jamais en production partagée ; une NetworkPolicy de sortie est recommandée.
 {{- end }}
 {{- if .Values.externalIngress.enabled }}
 Ingress externe : https://{{ .Values.externalIngress.host }}{{ .Values.externalIngress.pathPrefix }}{{ if .Values.externalIngress.pathPrefix }} (sous-chemin : le certificat de l'hôte partagé est réutilisé, aucun Certificat n'est créé par ce chart){{ end }} (adresse principale annoncée aux sessions claude) — GitHub seulement, sans liste d'adresses.

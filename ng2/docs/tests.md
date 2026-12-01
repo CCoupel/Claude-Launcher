@@ -30,6 +30,36 @@ réel `cl`, `cl-hidden` et le serveur `claude-desk-ng2` sont ignorés), ou si un
 `git rev-parse --git-path index.lock`, valable en worktree). Les lectures git du launcher ne prennent plus de verrou (`GIT_OPTIONAL_LOCKS=0`) et n'exécutent plus
 `git describe --dirty` : le suffixe `-dirty` vient de `git status --porcelain`.
 
+Tests de la v7.1.0 D6 (parité admin du jeton claude, #286) : coffre par compte admin (`admins/<compte>/vault/_claude/`), source
+(jeton collé, puis identifiants du hub, puis rien), plafonds de vérification 6/min par compte et 30/min global (429 nommé sans
+appel), `USAGE_REFRESH_SEC` ≥ 60 s, injection `CLAUDE_CODE_OAUTH_TOKEN` par stdin dans les sessions conteneur de l'admin seulement.
+
+Tests de la v7.1.0 LOT-4 (#284, #286) : `/files/<identité>/…` (exact puis sans casse, ambiguïté `404`, autre espace `403`, `_admin`,
+anciennes formes en `301` construites par le launcher, segment `__` refusé, traversée refusée) ; hook `SessionStart` fusionné sans
+écraser les réglages ; jeton `setup-token` (vérification 200/401/403, coffre `0600`, canari sur toutes les sorties) ; consommation
+par utilisateur (cache, recul sur 429, ancien jeton, bandeaux, plafond des dépôts) ; `CLAUDE_CODE_OAUTH_TOKEN` par stdin.
+
+Tests de la v7.1.0 LOT-3.3 cycle 3 (#281, #285) : espaces « Mes paramètres » / « Administration » (onglet absent pour un utilisateur,
+rail par rôle, Launcher scindé coïncidant avec la liste blanche du serveur) ; pools de l'utilisateur (isolement, unicité, question,
+trace, refus de bout en bout, plafonds 10 et 5, quota) ; `env:` du projet (priorité, refus, stdin, export quoté, aperçu d'origine) ;
+`gh` du bootstrap (échec et nouvel essai après 15 min) ; `access.deny` de l'administrateur inchangé. Les tests sont rouges d'abord.
+
+Tests de la v7.1.0 LOT-3.3 cycle 2 (#281) : configuration filtrée (clés hors liste refusées, rubriques réservées absentes, client
+test sur la page Launcher et Conteneurs), isolement (aucun chemin de l'utilisateur ne lit la configuration de l'administrateur),
+cohérence des niveaux (image retirée, `defaults.backend`, bornes), `EXTRA_ENVS` (stdin, noms réservés, `$`), `CLAUDE_OPTIONS`
+(caractères admis), reprise de session (cas hostiles et limites), repli tmux, `CTR_STOP_ON_EXIT` sur absence de session certaine.
+
+Tests de la v7.1.0 LOT-3.3 (#281) : canari du jeton OAuth (absent de l'arbre `users/`, de l'audit, des journaux, de `argv`,
+des URL factices et des réponses HTTP ; présent seulement dans le stdin de l'exec) ; capture de `X-Forwarded-Access-Token`
+(6 cas : drapeau off, hors proxy, deux valeurs, admin, `admin@local`, utilisateur) ; PAT contre un GitHub factice (200, 401,
+expiration, coffre `0600`, lien refusé) ; `setup-git` (idempotence, marqueur, retrait ciblé, `gh` absent, `.gitconfig` sans
+canari) ; milestones REST factices ; connexion et consommation (exec factice). Rendu du chart `auth.passAccessToken` à
+`true` et à `false`. Les tests partagent des compteurs de faux serveur et des cadences lues en atomique : la course entre un
+test et la boucle d'un test précédent est corrigée (`go test -race` vert).
+
+Bornes de charge de `scripts/ci.sh` (pour un pod de CI à mémoire limitée) : `CI_GOMAXPROCS` (défaut 6, `GOMAXPROCS` du
+script), `GOMEMLIMIT` (défaut 2GiB) et `CI_TEST_P` (défaut 3, entier ≥ 1, parallélisme des tests ; valeur invalide = échec immédiat).
+
 Durée de la CI : `scripts/ci.sh` tient en moins de 60 s hors étape image (moyenne de trois passes : 56 s
 sur le conteneur de développement, contre 119 s avant les attentes sur évènement de `ui/desktop`). Le chemin critique est
 `go test -race` de `ui/desktop` (~48 s) ; `go vet`, la compilation croisée Windows et `govulncheck` prennent quelques secondes

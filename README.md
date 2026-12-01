@@ -253,10 +253,35 @@ réseau : la liste d'adresses reste une barrière en amont.
 
 Le guide complet (schéma des zones de confiance, valeurs, vérifications de la liste d'adresses, mise à jour, retour arrière,
 cohabitation avec le hub et l'exe Windows, backends distants) est dans
-[`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md#installer-le-launcher-dans-kubernetes-par-helm-accès-interne). L'étude multi-utilisateur qui prépare v7.1 et au-delà : [`ng2/docs/saas.md`](ng2/docs/saas.md). Pour passer d'un hub à un
+[`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md#installer-le-launcher-dans-kubernetes-par-helm-accès-interne). Le modèle multi-utilisateur (v7.1.0) est décrit dans la section suivante. Pour passer d'un hub à un
 launcher de cluster sans perte : [`ng2/MIGRATION.md`](ng2/MIGRATION.md#14-passer-dun-hub-à-un-launcher-de-cluster-ou-en-ajouter-un-à-côté).
 
 ---
+
+## Mode serveur multi-utilisateur (v7.1.0)
+
+Le launcher de cluster sert plusieurs personnes, authentifiées par GitHub. Chacune a **son espace** : ses backends (un cluster
+Kubernetes ou un moteur docker ou podman qu'elle possède), son coffre et ses réglages. **La plateforme ne fournit ni stockage
+ni calcul** : vos projets tournent sur vos backends, avec vos accès. L'administrateur est un utilisateur comme les autres, avec
+en plus l'administration du serveur.
+
+- Modèle, schémas et règles : [`ng2/docs/saas.md`](ng2/docs/saas.md).
+- Déclarer un backend (Role minimale, TLS docker, pools, mise en pause, dépannage) : [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
+- Secrets et jetons (PAT GitHub, `claude setup-token`) : [`ng2/docs/secrets.md`](ng2/docs/secrets.md).
+- Installation dans le cluster et valeurs Helm : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md).
+- Les fichiers d'un projet ont une nouvelle adresse : `/files/<identité>/<catégorie>/<projet>/…` (**v7.1.0, incompatible**).
+  Les anciennes adresses sont redirigées jusqu'à la v7.2.0.
+- Un projet qui ne peut pas s'installer (outils manquants, bootstrap refusé, réseau) **reste**, arrêté, avec la cause nommée ;
+  « Ouvrir » réessaie. Les outils (`tmux`, `git`, `curl`, `gh`) sont installés au démarrage depuis les dépôts de la distribution ; vous pouvez changer l'image du projet.
+- Procédure de déploiement et dépannage des backends : [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
+
+> **Avant de coller un jeton `claude setup-token`** : il est exposé à toutes vos sessions de projet, y compris à un dépôt cloné
+> malveillant. Il est rangé en clair dans votre coffre.
+
+> **Mise à jour vers v7.1.0 (opération obligatoire)** : fermez puis rouvrez chaque projet en marche (ou `tmux kill-server` dans
+> son conteneur), puis faites tourner les secrets : PAT GitHub, jeton `claude setup-token`, variables d'environnement et jeton
+> d'appariement du navigateur. Les sessions anciennes gardent leurs valeurs dans l'`argv` du serveur tmux jusqu'à ce qu'elles
+> soient recréées. Le correctif exige un tmpfs (`/dev/shm` ou `$XDG_RUNTIME_DIR`).
 
 ## Installation
 
@@ -543,6 +568,18 @@ La v7.0.0 active l'authentification du mode serveur (cluster). **Poste et hub Li
 3. **Commandes** : `web.access` ne se règle plus à la main avec `auth.enabled: true`.
 
 Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
+
+## Passage à la v7.1.0 (mode serveur multi-utilisateur)
+
+**Poste et hub Linux : rien ne change.** Sur le cluster, les points à faire, dans l'ordre :
+
+1. **Projets** : fermez puis rouvrez chaque projet en marche (ou `tmux kill-server`) ; sur docker et podman, recréez le conteneur.
+2. **Secrets** : faites tourner le PAT GitHub, les variables d'environnement et le jeton d'appariement du navigateur ; régénérez
+   le jeton `claude setup-token` (l'ancien est révoqué).
+3. **Adresse des fichiers** : `/files/<identité>/<catégorie>/<projet>/…`. Les anciennes adresses sont redirigées jusqu'à la v7.2.0.
+4. **tmpfs** : le conteneur doit avoir un tmpfs (`/dev/shm` ou `$XDG_RUNTIME_DIR`), sans lequel les variables de session ne sont pas posées.
+
+Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
 
 ## Passage à la v6
 

@@ -55,6 +55,7 @@ type EnvSpec struct {
 	Local             []string            `yaml:"local"`    // dossiers du projet privés au conteneur (masqués)
 	Mounts            []EnvMount          `yaml:"mounts"`
 	Prefer            string              `yaml:"prefer"`
+	Env               map[string]string   `yaml:"env"` // variables du projet (#285, Q3) : NOM: valeur, posées dans la session ; versionnées avec le dépôt : PAS de secret
 	raw               []byte
 }
 
@@ -217,6 +218,16 @@ func (e EnvSpec) withProject(p EnvSpec) EnvSpec {
 	e.OnStart = append(append([]string(nil), e.OnStart...), p.OnStart...)
 	e.Watch = union(e.Watch, p.Watch)
 	e.Local = union(e.Local, p.Local)
+	if len(p.Env) > 0 { // le projet l'emporte sur le template, pour un même nom
+		m := map[string]string{}
+		for k, v := range e.Env {
+			m[k] = v
+		}
+		for k, v := range p.Env {
+			m[k] = v
+		}
+		e.Env = m
+	}
 	var mounts []EnvMount
 	idx := map[string]int{}
 	for _, m := range append(append([]EnvMount(nil), e.Mounts...), p.Mounts...) {
@@ -397,8 +408,34 @@ type BackendConf struct {
 	Volumes    map[string]string `yaml:"volumes"`              // k8s : racine partagée → PVC ReadWriteMany monté à ce chemin
 	Spread     *bool             `yaml:"spread"`               // k8s : répartir les pods NG2 sur les nodes (défaut : oui, #60)
 	Pod        map[string]any    `yaml:"pod"`                  // k8s : ajouté au spec du pod (nodeSelector, affinity, tolerations, resources…)
+	PVC        string            `yaml:"pvc"`                  // k8s (#257) : PVC existant du namespace qui porte les projets
+	Volume     string            `yaml:"volume"`               // docker / podman (#257) : volume existant de l'hôte
+	TLS        *TLSConf          `yaml:"tls,omitempty"`        // docker / podman (#257) : TLS vers le démon
+	Paused     bool              `yaml:"paused,omitempty"`     // backend d'utilisateur (#259) : en pause — aucun sondage, aucune découverte, aucune alerte ; le backend n'est ni arrêté ni modifié
+	RunAs      *RunAsConf        `yaml:"run_as,omitempty"`     // backend d'utilisateur (#275) : identité des pods et conteneurs de projet (jamais 0)
 	implicit   bool              // host ajouté sans déclaration sous Windows (addImplicitHost)
+	// backend DÉCLARÉ PAR UN UTILISATEUR (Space.LoadBackends) : son coffre est vault (users/<uid>/vault), jamais le coffre commun de
+	// l'admin (S16) ; jamais de repli sur le ServiceAccount du launcher ni sur ~/.kube/config (S15)
+	user  bool
+	gate  *UserGate // backend d'utilisateur : plafond d'exec de l'utilisateur (appels de pool, #285) ; nil hors espace d'utilisateur
+	vault string
+	uid   string // espace de l'utilisateur propriétaire (« github-<id> ») : étiquette cl.user, condensé des noms d'objets
 }
+
+// RunAsConf : « run_as: {uid, gid} » d'un backend d'utilisateur — entiers de 1 à 4294967294 (root jamais).
+type RunAsConf struct {
+	UID int64 `yaml:"uid" json:"uid"`
+	GID int64 `yaml:"gid" json:"gid"`
+}
+
+// TLSConf : « tls: » d'un backend docker / podman. verify faux : certificat du serveur non vérifié (avertissement).
+type TLSConf struct {
+	Enabled bool  `yaml:"enabled" json:"enabled"`
+	Verify  *bool `yaml:"verify,omitempty" json:"verify,omitempty"`
+}
+
+// verifies : le certificat du serveur est vérifié (défaut : oui quand TLS est activé).
+func (t *TLSConf) verifies() bool { return t != nil && t.Enabled && (t.Verify == nil || *t.Verify) }
 
 // engine : moteur réellement piloté (podman ou docker).
 func (b BackendConf) engine() string {
@@ -449,8 +486,13 @@ func BackendsPath() string { return filepath.Join(Ng2ConfigDir(), "backends.yaml
 // LoadBackends : backends déclarés, triés (host en premier). Sans fichier :
 // host + les moteurs de conteneurs trouvés dans le PATH.
 func LoadBackends() ([]BackendConf, error) {
-	var f backendsFile
 	b, err := os.ReadFile(BackendsPath())
+	return loadBackendsData(b, err)
+}
+
+// loadBackendsData : LoadBackends sur le contenu (b, err) d'une lecture de backends.yaml.
+func loadBackendsData(b []byte, err error) ([]BackendConf, error) {
+	var f backendsFile
 	switch {
 	case err == nil:
 		if err := yaml.Unmarshal(b, &f); err != nil {
@@ -910,6 +952,9 @@ func (e Engine) cli(args ...string) []string { return e.cliT(false, args...) }
 // Par ssh, la commande distante est une seule chaîne passée au shell distant :
 // chaque argument y est protégé.
 func (e Engine) cliT(tty bool, args ...string) []string {
+	if e.B.user && (e.B.Type == "docker" || e.B.Type == "podman") {
+		return e.userCli(args)
+	}
 	switch e.B.Type {
 	case "ssh":
 		out := append(append([]string{"ssh"}, sshBaseArgs(e.B.Name, "10")...), sshMux()...)
@@ -941,9 +986,11 @@ func (e Engine) quick(args ...string) ([]byte, error) {
 	return out, err
 }
 
-func (e Engine) cmd(args ...string) *exec.Cmd {
-	a := e.cli(args...)
-	return platform.NoWindow(exec.Command(a[0], a[1:]...))
+func (e Engine) cmd(args ...string) *exec.Cmd { return e.cmdD(userCmdTimeout, args...) }
+
+// cmdD : cmd avec le délai d (backend d'utilisateur ; sans effet pour l'admin).
+func (e Engine) cmdD(d time.Duration, args ...string) *exec.Cmd {
+	return e.newCmd(d, e.cli(args...))
 }
 
 // dnsSlug : s réduit à un label DNS (minuscules, chiffres, « - »), au plus max
@@ -1064,6 +1111,9 @@ func (e Engine) Ensure(proj string, env EnvSpec, log io.Writer) (string, error) 
 	if err := refusalErr(e.B); err != nil {
 		return "", err
 	}
+	if e.B.user { // backend d'utilisateur : constructeurs dédiés, jamais le chemin de l'admin
+		return e.ensureUser(proj, env, log)
+	}
 	if e.B.K8s() {
 		return e.k8sEnsure(proj, env, log)
 	}
@@ -1118,6 +1168,9 @@ func (e Engine) Ensure(proj string, env EnvSpec, log io.Writer) (string, error) 
 }
 
 func (e Engine) runArgs(name, proj string, env EnvSpec) ([]string, error) {
+	if e.B.user { // constructeur DÉDIÉ : jamais l'argv du backend de l'admin (liste blanche fermée, non root)
+		return e.userRunArgs(name, proj, env)
+	}
 	// chemins et identité vus du moteur (pathmap.go ; Linux : inchangés)
 	home := CtrUser().Home
 	cd := RemotePath(ClaudeDir())
@@ -1207,6 +1260,9 @@ func ensureSharedConfig() error {
 // ExecArgv : commande exécutée dans le conteneur ; root : en root, sinon en
 // utilisateur de l'hôte (uid:gid) ; tty : terminal interactif (attach).
 func (e Engine) ExecArgv(name string, root, tty bool, argv ...string) []string {
+	if e.B.user { // backend d'utilisateur : JAMAIS un exec en root (le paramètre root est ignoré), sous l'uid du traitement
+		return e.userExecArgv(name, tty, argv...)
+	}
 	if e.B.K8s() {
 		return e.k8sExecArgv(name, root, tty, argv...)
 	}
@@ -1233,8 +1289,13 @@ func (e Engine) ExecArgv(name string, root, tty bool, argv ...string) []string {
 }
 
 func (e Engine) Exec(name string, root bool, stdin io.Reader, out io.Writer, argv ...string) error {
+	return e.ExecD(userCmdTimeout, name, root, stdin, out, argv...)
+}
+
+// ExecD : Exec avec le délai d (backend d'utilisateur : la commande est tuée à l'échéance ; sans effet pour l'admin).
+func (e Engine) ExecD(d time.Duration, name string, root bool, stdin io.Reader, out io.Writer, argv ...string) error {
 	a := e.ExecArgv(name, root, false, argv...)
-	c := platform.NoWindow(exec.Command(a[0], a[1:]...))
+	c := e.newCmd(d, a)
 	c.Stdin, c.Stdout, c.Stderr = stdin, out, out
 	return c.Run()
 }
@@ -1246,9 +1307,13 @@ func ctrUIDGID() string {
 }
 
 func (e Engine) Output(name string, argv ...string) (string, error) {
-	var b bytes.Buffer
 	a := e.ExecArgv(name, false, false, argv...)
-	c := platform.NoWindow(exec.Command(a[0], a[1:]...))
+	c := e.newCmd(userCmdTimeout, a)
+	if e.B.user { // sortie bornée : un conteneur hostile ne remplit pas la mémoire du launcher
+		b, err := readBounded(c, maxSmallOut)
+		return strings.TrimSpace(string(b)), err
+	}
+	var b bytes.Buffer
 	c.Stdout = &b
 	err := c.Run()
 	return strings.TrimSpace(b.String()), err

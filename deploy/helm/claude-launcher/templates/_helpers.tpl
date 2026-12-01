@@ -77,7 +77,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $_ := set $seen .name true -}}
 {{- end -}}
 {{- /* variables posées par le chart : extraEnv ne peut pas les remplacer (le dernier doublon l'emporterait) */ -}}
-{{- $reservedEnv := list "CL_ROOT_BASE" "CL_HUB_NAME" "CL_CACHE_DIR" "CL_K8S_VOLUMES" "CL_IN_CLUSTER" "CL_UPDATE_MODE" "CL_WEB_URL" "CL_ALLOW_HOST_BACKEND" "CL_WEB_ACCESS" "CL_WEB_ADDR" "CL_HEALTH_ADDR" "CL_WEB_ALT_URLS" "CL_AUTH_ADMINS" "CL_AUTH_USERS" "CL_AUTH_LOCAL_ADMIN_HOSTS" "CL_AUTH_SESSION_DURATION" "CL_AUTH_SESSION_REFRESH" "CL_SECRETS_DIR" "CL_SECRETS_LEGACY_DIR" "DOCKER_CERT_PATH" "DOCKER_TLS_VERIFY" -}}
+{{- $reservedEnv := list "CL_ROOT_BASE" "CL_HUB_NAME" "CL_CACHE_DIR" "CL_K8S_VOLUMES" "CL_IN_CLUSTER" "CL_UPDATE_MODE" "CL_WEB_URL" "CL_ALLOW_HOST_BACKEND" "CL_WEB_ACCESS" "CL_WEB_ADDR" "CL_HEALTH_ADDR" "CL_WEB_ALT_URLS" "CL_AUTH_ADMINS" "CL_AUTH_USERS" "CL_AUTH_LOCAL_ADMIN_HOSTS" "CL_AUTH_SESSION_DURATION" "CL_AUTH_SESSION_REFRESH" "CL_AUTH_PASS_ACCESS_TOKEN" "CL_USERS_MAX_POOLS" "CL_USERS_MAX_POOL_HOSTS" "CL_SECRETS_DIR" "CL_SECRETS_LEGACY_DIR" "DOCKER_CERT_PATH" "DOCKER_TLS_VERIFY" -}}
 {{- range .Values.extraEnv -}}
 {{- if has .name $reservedEnv -}}
 {{- fail (printf "extraEnv : %s est posée par le chart (valeur dédiée : rootBase, hubName, allowHostBackend, web.access, ingress.host, auth.*…), refusée" .name) -}}
@@ -289,8 +289,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if not (or $a.existingSecret $a.github.clientId) -}}
 {{- fail "auth.github.enabled : donner auth.existingSecret (recommandé : Secret du namespace, clés client-id et client-secret de la GitHub App) ou la paire auth.github.clientId / clientSecret" -}}
 {{- end -}}
-{{- if not $a.admins -}}
-{{- fail "auth.admins est obligatoire et non vide quand auth.github.enabled (logins GitHub administrateurs)" -}}
+{{- if and (not $a.admins) (not $a.localAdmin.enabled) -}}
+{{- fail "auth.admins est obligatoire et non vide quand auth.github.enabled, sauf si auth.localAdmin.enabled (compte local admin@local, sur l'hôte interne) : sans l'un ni l'autre, plus aucun administrateur" -}}
 {{- end -}}
 {{- end -}}
 {{- include "cl.checkLogins" (dict "name" "auth.admins" "list" $a.admins) -}}
@@ -379,7 +379,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
     - --provider=github
     {{- if $a.github.enabled }}
     # casse CONSERVÉE : oauth2-proxy compare le login GitHub à --github-user en respectant la casse (le launcher, lui, la ignore)
-    - --github-user={{ join "," $uniq }}
+    # aucun login (admins vide avec admin@local, users vide) : « - » n'est le login d'aucun compte GitHub (invalide) → personne ne passe le proxy, jamais « tout le monde »
+    - --github-user={{ if $uniq }}{{ join "," $uniq }}{{ else }}-{{ end }}
     {{- else }}
     # sans connexion GitHub : client factice (le bouton GitHub n'est pas rendu), aucun Secret exigé
     - --client-id=disabled
@@ -390,7 +391,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
     - --http-address=0.0.0.0:{{ .port }}
     - --reverse-proxy=true
     - --pass-user-headers=true
-    - --pass-access-token=false
+    - --pass-access-token={{ if $a.passAccessToken }}true{{ else }}false{{ end }}
     - --skip-provider-button={{ if .local }}false{{ else }}true{{ end }}
     - --api-route=^{{ .base }}/api/
     {{- if .base }}

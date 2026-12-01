@@ -1,23 +1,52 @@
 {
   "type": "FEATURE",
-  "description": "Milestone v7.0.0 — Accès authentifié du launcher (mono-utilisateur) : #172 #184 #251 #252 #253 #254",
-  "status": "completed",
-  "branch": "milestone/v7.0.0",
-  "version": "7.0.0",
-  "started_at": "2026-11-25T14:35:00Z",
-  "updated_at": "2026-11-26T13:00:26Z",
-  "cycles": 0,
+  "description": "Milestone v7.1.0 — Espace par utilisateur et backends de l'utilisateur, sans agent (#255 #257 #259 #275 #249 #269 #271)",
+  "status": "in_progress",
+  "branch": "milestone/v7.1.0",
+  "version": "7.1.0",
+  "started_at": "2026-11-26T13:40:00Z",
+  "updated_at": "2026-12-01T16:12:14Z",
+  "cycles": 1,
   "issue_nums": [
-    172,
-    184,
-    251,
-    252,
-    253,
-    254,
-    268
+    249,
+    255,
+    257,
+    259,
+    269,
+    271,
+    275,
+    282,
+    283,
+    284,
+    285,
+    286,
+    290,
+    291,
+    292,
+    293,
+    294,
+    302,
+    303,
+    304,
+    305,
+    306,
+    307,
+    309,
+    311,
+    312,
+    313,
+    314,
+    315,
+    316,
+    317,
+    318,
+    319,
+    320,
+    321,
+    322
   ],
-  "milestone_num": 27,
-  "plan": ".claude/workflow/plan-v7.0.0.md",
+  "milestone_num": 37,
+  "plan": ".claude/workflow/plan-v7.1.0.md",
   "cadrage": {
     "intensite": "complet",
     "test_writer": true,
@@ -35,50 +64,138 @@
     "valide": "GATE 2"
   },
   "lots": {
-    "current": null,
+    "current": "LOT-5",
     "items": {
       "LOT-1": {
         "status": "completed",
         "issues": [
-          253
+          269,
+          271
         ],
-        "ci_sha": "ffc96f8"
+        "ci_sha": "bd7ebde"
       },
       "LOT-2": {
         "status": "completed",
         "issues": [
-          172,
-          251,
-          252,
-          268
+          255
         ],
-        "ci_sha": "f7c4acb"
+        "ci_sha": "4ba0261",
+        "validation": "GATE LOT-2 : 8 OK, 1 KO consigné (scénario 6 userList sans interface, reportée à #278)"
       },
-      "LOT-3": {
+      "LOT-3.1": {
+        "status": "completed",
+        "issues": [
+          257
+        ],
+        "ci_sha": "b193be6",
+        "validation": "GATE LOT-3.1 2e passage : 7 OK (cycle 2) ; 1er passage 10 OK 1 KO refusé"
+      },
+      "LOT-3.2": {
+        "status": "completed",
+        "issues": [
+          275
+        ],
+        "ci_sha": "7a025ef",
+        "validation": "GATE LOT-3.2 cycle 2 : 14 OK, 1 KO consigné (Purger k8s : le StatefulSet recrée le pod supprimé), 1 N/T (carte Team, pas de projet avec team)"
+      },
+      "LOT-3.3": {
+        "status": "completed",
+        "issues": [
+          281,
+          285
+        ],
+        "plan": ".claude/workflow/plan-lot-3.3.md",
+        "ci_sha": "b7c3e3c",
+        "validation": "GATE LOT-3.3 cycle 3 : validé par l'utilisateur ; 3 GATE refusés/ajustés avant"
+      },
+      "LOT-4": {
+        "status": "completed",
+        "issues": [
+          284,
+          286
+        ],
+        "ci_sha": "932f470",
+        "validation": "GATE LOT-4 : 22 OK, 0 KO (7.1.0.33)"
+      },
+      "LOT-5": {
         "status": "in_progress",
         "issues": [
-          254,
-          184
+          259,
+          249,
+          290,
+          291,
+          292,
+          282,
+          283,
+          293,
+          294,
+          302,
+          303,
+          321,
+          322,
+          305,
+          311
         ],
-        "phase": "dev-backend"
+        "phase": "release-prep",
+        "ci_sha": "fc22b15",
+        "qa": "VALIDATED WITH RESERVATIONS (_work/reports/qa-lot5-conformite.md)",
+        "qualif": "7.1.0.43 (rév. helm 98, bump f350cc1) ; version finale 7.1.0 commitée (80c8d36)",
+        "notes": "Préparation de la release 7.1.0 ; LOT-5 = issues validées seulement ; #304 #305 #311 #312 (+ #306-#309) en v7.1.1 ; plan : _work/reports/plan-publication-7.1.0.md ; attente des décisions utilisateur sur la publication",
+        "validations": {
+          "259": "B1–B7 (sc. 4-10) OK, QUALIF .34",
+          "291": "J1 (sc. 11) OK, QUALIF .34 ; alerte de seuil retirée b655a9c à revérifier",
+          "290": "J2 (sc. 12) OK, QUALIF .34",
+          "293": "A1 (sc. 13) OK .34",
+          "294": "A2 (sc. 14) OK .34",
+          "282": "C1 (sc. 15) OK .34",
+          "283": "C2 (sc. 16) OK .34",
+          "292": "C3 (sc. 17) OK .34",
+          "249": "D1 relecture doc (sc. 19) OK .34",
+          "303": "O1+O2 plan complémentaire OK, QUALIF .37 ; validée utilisateur .43",
+          "securite": "C4 (18), S1/S2 (2, 3) OK",
+          "302": "création toto/test2 OK, QUALIF .40 (ready 2 min 13 s ; tmux/git/curl OK ; gh absent) ; validée utilisateur .43",
+          "305": "alerte limite validée par l'utilisateur, QUALIF .43",
+          "311": "bandeau nommant le projet validé, QUALIF .43"
+        },
+        "reste": "CI ci-branch (#322) ; à fermer à la release : 249 259 282 283 290 291 292 293 294 302 303 305 311 321 (+322 quand la CI sera verte)",
+        "validations_differees": {
+          "304": "gh : validation d'un pod neuf différée (dépôts Ubuntu HS)",
+          "312": "changement d'image : différée",
+          "309": "cause d'un échec d'environnement sur la ligne du projet arrêté : non livrée, rouverte en 7.1.1"
+        },
+        "reportees_7_1_1": [
+          304,
+          309,
+          312,
+          313,
+          314,
+          315,
+          317,
+          318,
+          319,
+          320
+        ],
+        "securite": "réserve : 4 mineurs — a1/b1 corrigés avant release (dev-backend) ; a2 #313, a3 #314, f1 #315 en 7.1.1 ; Point C #316 en v8.0.0",
+        "revue_relais": "APPROUVE AVEC RÉSERVES : I-3 = a1 (avant release) ; I-1 #317, I-2 #318, I-4 #319, nits #320 en v7.1.1 (bloquants avant PROD)",
+        "publication": "branche poussée (45d20cd, fast-forward) ; ci-branch : windows VERT, ubuntu 1 échec (TestAdminHostClaudeToken290, tmux source-file) → #322 en cours chez dev-backend ; puis commit, fast-forward sans force, ci-branch vert ubuntu ET windows sur le SHA exact, puis PR (pas de merge ni tag)",
+        "epuration_7_1_1": "2026-12-01 : #308 non retenue ; #307 → #320 ; #309 → #311 ; #306 sans objet (→ #317) ; fermées avec commentaire de renvoi"
       }
     }
   },
   "phases": {
     "clarification": {
       "status": "completed",
-      "skipped": true
-    },
-    "init": {
-      "status": "completed",
-      "sha": "f2bed1b"
+      "skipped": false
     },
     "plan": {
       "status": "completed",
-      "report": "_work/reports/plan-20261125-171500-rev1.md",
-      "timestamp": "2026-11-25T15:08:00Z"
+      "report": "_work/reports/plan-20261126-134958.md",
+      "timestamp": "2026-11-26T15:30:00Z"
     },
     "dev-backend": {
+      "status": "pending"
+    },
+    "dev-frontend": {
       "status": "pending"
     },
     "test-writer": {
@@ -94,11 +211,33 @@
       "status": "pending"
     },
     "deploy-qualif": {
-      "status": "pending"
+      "status": "pending",
+      "steps": {
+        "build": {
+          "status": "pending"
+        },
+        "publish": {
+          "status": "pending"
+        },
+        "deploy": {
+          "status": "pending"
+        }
+      }
     },
     "deploy-prod": {
-      "status": "pending"
+      "status": "pending",
+      "steps": {
+        "publish": {
+          "status": "pending"
+        },
+        "deploy": {
+          "status": "pending"
+        }
+      }
     }
   },
-  "note": "Reconcilie au /start-session 2026-11-26 : v7.0.0 publie (tag + release), issues DONE, branche fusionnee"
+  "phase": "release-prep",
+  "notes": [
+    "LOT-3.2: QA validée; QUALIF 7.1.0.9 OK (k8s+docker); plan de test HUMAIN commandé"
+  ]
 }

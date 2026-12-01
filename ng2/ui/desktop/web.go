@@ -70,6 +70,9 @@ type webBridge struct {
 	subMu   sync.Mutex // abonnés SSE : jamais tenu en même temps que mu, jamais pendant une attente
 	subs    map[chan []byte]bool
 	subSess map[chan []byte]string // session de chaque abonné : fermé avec elle (expiration, éviction, révocation)
+	subAcct map[chan []byte]string // compte admin de chaque abonné de l'App commune (personnalisation de l'état, J3)
+	subUID  map[chan []byte]string // espace de chaque abonné d'un utilisateur (v7.1.0) ; absent : espace de l'admin (App commune)
+	spaces  spaceHub               // instances d'état d'interface des utilisateurs (spaces.go)
 	active  atomic.Int32           // gestionnaires de flux vivants (jusqu'à leur vraie sortie, même retirés de subs)
 }
 
@@ -166,6 +169,15 @@ func injectBase(page []byte, base string) []byte {
 }
 
 type ctxKey struct{}
+type spaceKey struct{}
+
+// spaceOf : espace de la requête (mode proxy : celui de l'identité) ; l'espace de l'admin ailleurs.
+func spaceOf(r *http.Request) core.Space {
+	if sp, ok := r.Context().Value(spaceKey{}).(core.Space); ok {
+		return sp
+	}
+	return core.AdminSpace()
+}
 
 // identityOf : identité posée par le contrôle du mode proxy (nil ailleurs).
 func identityOf(r *http.Request) *core.Identity {
@@ -281,6 +293,7 @@ func (w *webBridge) dropSubs(ids ...string) {
 		if gone[id] && w.subs[ch] {
 			delete(w.subs, ch)
 			delete(w.subSess, ch)
+			delete(w.subUID, ch)
 			close(ch)
 		}
 	}
@@ -321,6 +334,42 @@ func newToken() string {
 	return hex.EncodeToString(b)
 }
 
+// attachAdminSub : résout le compte admin du flux (le premier appel peut interroger GitHub) puis l'inscrit ; le flux compte alors comme client actif de ce compte.
+func (w *webBridge) attachAdminSub(ch chan []byte, id core.Identity) {
+	acc, err := core.AdminAccountOf(id)
+	if err != nil {
+		return
+	}
+	proxy := w.app.adminAcct(acc)
+	w.subMu.Lock()
+	if !w.subs[ch] {
+		w.subMu.Unlock()
+		return
+	}
+	if w.subAcct == nil {
+		w.subAcct = map[chan []byte]string{}
+	}
+	w.subAcct[ch] = acc
+	w.subMu.Unlock()
+	proxy.clients.Add(1)
+	w.app.changed() // l'état suivant porte déjà SA consommation
+	go func() {
+		for { // le flux fini, le compte n'a plus ce client
+			time.Sleep(time.Second)
+			w.subMu.Lock()
+			alive := w.subs[ch]
+			if !alive {
+				delete(w.subAcct, ch)
+			}
+			w.subMu.Unlock()
+			if !alive {
+				proxy.clients.Add(-1)
+				return
+			}
+		}
+	}()
+}
+
 // emit : évènement à chaque abonné, sans attente — un client dont le tampon est plein est abandonné
 // (il se reconnecte) : ni l'émission, ni l'authentification, ni les autres abonnés n'attendent un client lent.
 func (w *webBridge) emit(name string, data any) {
@@ -328,14 +377,44 @@ func (w *webBridge) emit(name string, data any) {
 	if err != nil {
 		return
 	}
+	w.sendTo("", b)
+}
+
+// emitTo : évènement aux seuls flux de l'espace uid (instance d'un utilisateur) — jamais à l'App commune ni aux autres.
+func (w *webBridge) emitTo(uid, name string, data any) {
+	b, err := json.Marshal(map[string]any{"name": name, "data": data})
+	if err != nil {
+		return
+	}
+	w.sendTo(uid, b)
+}
+
+// sendTo : b aux abonnés de l'espace uid (« » : l'App commune, c'est-à-dire l'admin et les modes sans identité).
+func (w *webBridge) sendTo(uid string, b []byte) {
 	w.subMu.Lock()
 	defer w.subMu.Unlock()
+	per := map[string][]byte{} // état personnalisé par compte admin (J3), calculé une fois par compte
 	for ch := range w.subs {
+		if w.subUID[ch] != uid {
+			continue
+		}
+		out := b
+		if uid == "" && w.app != nil {
+			if acc := w.subAcct[ch]; acc != "" {
+				p, ok := per[acc]
+				if !ok {
+					p = w.app.personalizeState(b, acc)
+					per[acc] = p
+				}
+				out = p
+			}
+		}
 		select {
-		case ch <- b:
+		case ch <- out:
 		default:
 			delete(w.subs, ch)
 			delete(w.subSess, ch)
+			delete(w.subUID, ch)
 			close(ch)
 		}
 	}
@@ -461,6 +540,8 @@ func (w *webBridge) secured(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		accessTokens := r.Header.Values("X-Forwarded-Access-Token") // jeton de la connexion (#281) : lu une fois, jamais gardé dans la requête
+		r.Header.Del("X-Forwarded-Access-Token")
 		if w.access == core.AccessProxy && !publicStatic(r) { // identité exigée partout sauf santé, /signed-out et /too-many
 			// seul le sidecar (même espace réseau que le pod) est un client : toute autre source est refusée à CHAQUE requête
 			if !loopbackSource(r.RemoteAddr) {
@@ -480,9 +561,44 @@ func (w *webBridge) secured(next http.Handler) http.Handler {
 				return
 			}
 			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, &id))
+			// espace de l'identité : l'identifiant numérique GitHub d'un utilisateur est résolu (puis mis en cache) ; un login
+			// repris par un autre compte est refusé (401 + audit) jusqu'à l'action de l'admin
+			sp, err := core.SpaceOf(id)
+			switch {
+			case errors.Is(err, core.ErrLoginReused):
+				w.auditDeny(r, id.Login, http.StatusUnauthorized)
+				refuseIdentity(rw, core.RefusalIdentity)
+				return
+			case err != nil:
+				w.auditDeny(r, id.Login, http.StatusServiceUnavailable)
+				rw.Header().Set("Cache-Control", "no-store")
+				http.Error(rw, "espace indisponible : identifiant GitHub introuvable", http.StatusServiceUnavailable)
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), spaceKey{}, sp))
+			w.captureAccessToken(r, id, sp, accessTokens)
 		}
 		next.ServeHTTP(rw, r)
 	})
+}
+
+// captureAccessToken : jeton de la connexion (X-Forwarded-Access-Token, auth.md §2) — lu SEULEMENT si le drapeau du chart est posé (le sidecar est
+// alors garanti de retirer celui du client) ET que l'identité validée est de rôle user (jamais l'admin ni admin@local). Exactement une valeur de forme
+// valide ; sinon ignoré, avec l'audit auth.token.ignored (raison seulement, jamais la valeur). Gardé en mémoire dans l'instance de l'utilisateur.
+func (w *webBridge) captureAccessToken(r *http.Request, id core.Identity, sp core.Space, values []string) {
+	if len(values) == 0 || !githubPassAccessToken() || id.Role != core.RoleUser || id.Local() || sp.Admin {
+		return
+	}
+	tok, why := core.AccessTokenFromHeader(values)
+	if why != "" {
+		if w.audit != nil {
+			_ = w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: "auth.token.ignored", Reason: why})
+		}
+		return
+	}
+	if tok != "" {
+		w.spaces.get(sp, id.Login).ghOAuth.Offer(tok, time.Now())
+	}
 }
 
 // isHealth : sonde du cluster (GET ou HEAD /healthz, /readyz).
@@ -603,7 +719,7 @@ func (w *webBridge) handler() http.Handler {
 	})
 	// fichiers des projets (#174) : même serveur que celui des maquettes, sous /files ; sans session en mode « none » (la
 	// protection est l'ingress interne), session exigée en mode jeton ; l'appariement du navigateur a son propre jeton
-	filesH := core.NewFilesHandler(w.app.projectRootByName)
+	filesH := core.NewFilesHandler(w.app.filesEntries)
 	filesRoute := func(rw http.ResponseWriter, r *http.Request) {
 		// Sec-Fetch-Site comme pour l'interface (contrat « Contrôles ») : une page ou un document venu d'un autre site
 		// est refusé (même site : refusé aussi en mode « none », aucun jeton ne le distingue) ; navigation de
@@ -622,6 +738,14 @@ func (w *webBridge) handler() http.Handler {
 			return
 		}
 		w.auditRecord(r, identityOf(r), "files", filesProject(r.URL.Path), true, "")
+		if sp := spaceOf(r); !sp.Admin { // un utilisateur : SES projets sur SON backend (lecture par exec), jamais ceux de l'admin
+			if id := identityOf(r); id != nil {
+				w.spaces.get(sp, id.Login).serveFiles(rw, r)
+				return
+			}
+			http.NotFound(rw, r)
+			return
+		}
 		filesH.ServeHTTP(rw, r)
 	}
 	// page de déconnexion (mode proxy, contracts/auth.md §2) : statique, sans identité ni appel /api
@@ -680,6 +804,33 @@ func (w *webBridge) handler() http.Handler {
 			http.Error(rw, serr.Error(), http.StatusBadRequest)
 			return
 		}
+		if sp := spaceOf(r); !sp.Admin { // instance de l'utilisateur : ses méthodes seulement, jamais l'App commune
+			u := w.spaces.get(sp, id.Login)
+			note := func(cat string) {
+				op := req.Method
+				if w.audit != nil && cat != "" {
+					_ = w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: "backend.refused", Target: op, Reason: cat, OK: false, Err: "refused"})
+				}
+			}
+			res, err := u.dispatch(webCall{Src: requestSource(r), Remote: w.remoteAccess(r), Sid: w.sessionID(r), Access: w.access, User: id, Base: baseOf(r), Note: note}, req.Method, req.Args)
+			refused := false
+			if m, ok := res.(map[string]any); ok && m["forbidden"] != nil { // refus R1 : cible journalisée, comme pour l'App commune
+				refused = true
+			}
+			w.auditCall(r, id, req.Method, req.Args, res, err, userTarget(req.Method, req.Args), refused)
+			w.auditBackendCall(r, id, req.Method, req.Args, res, err)
+			w.auditRecreate(r, id, req.Method, req.Args, res)
+			out := map[string]any{"result": res}
+			if err != nil {
+				out["error"] = err.Error()
+			}
+			rw.Header().Set("Content-Type", "application/json")
+			if m, ok := res.(map[string]any); ok && m["status"] == 429 && m["code"] == "rate" { // débit des dépôts dépassé : HTTP 429, même corps
+				rw.WriteHeader(http.StatusTooManyRequests)
+			}
+			_ = json.NewEncoder(rw).Encode(out)
+			return
+		}
 		target, r1 := w.app.r1Info(req.Method, req.Args)
 		// action R1 : l'INTENTION est journalisée avant l'exécution ; journal inaccessible : l'écriture sensible est refusée
 		if w.audit != nil && id != nil && r1 && core.R1Allowed(w.access, id) {
@@ -733,12 +884,28 @@ func (w *webBridge) handler() http.Handler {
 			w.subSess = map[chan []byte]string{}
 		}
 		w.subs[ch], w.subSess[ch] = true, sid
+		var userInst *userSpace
+		if sp := spaceOf(r); !sp.Admin { // flux d'un utilisateur : ses évènements seulement (jamais ceux de l'App commune)
+			if w.subUID == nil {
+				w.subUID = map[chan []byte]string{}
+			}
+			w.subUID[ch] = sp.UID
+			userInst = w.spaces.get(sp, identityOf(r).Login)
+			userInst.clients.Add(1)
+		}
+		adminID := identityOf(r)
 		w.subMu.Unlock()
+		if userInst != nil {
+			defer func() { userInst.touch(); userInst.clients.Add(-1) }()
+		} else if adminID != nil && adminID.Role == core.RoleAdmin && w.app != nil { // abonné admin : son compte (résolu hors verrou) personnalise l'état envoyé à ce flux
+			go w.attachAdminSub(ch, *adminID)
+		}
 		defer func() {
 			w.subMu.Lock()
 			if w.subs[ch] {
 				delete(w.subs, ch)
 				delete(w.subSess, ch)
+				delete(w.subUID, ch)
 				close(ch)
 			}
 			w.subMu.Unlock()
@@ -908,7 +1075,9 @@ var runWebApp = tun.Of(func(*App) {})
 // RunWeb : interface servie sur addr (« 127.0.0.1:0 » : port libre) ; open :
 // ouvrir le navigateur par défaut. Bloque jusqu'à la sortie.
 func RunWeb(addr string, open bool) error {
+	core.SweepEnvFiles() // fichiers de variables résiduels d'un arrêt brutal (SIGKILL) : supprimés au démarrage
 	w := &webBridge{token: newToken(), subs: map[chan []byte]bool{}}
+	w.spaces.emitTo = w.emitTo
 	// adresse publique : --url > CL_WEB_URL > desktop_web.url ; invalide : le serveur ne démarre pas
 	c, _ := core.DesktopWebSetting() // c.URL : desktop_web.url, même quand l'interface de la fenêtre est éteinte
 	pub, _, perr := effectivePublicURL(c)
@@ -946,6 +1115,10 @@ func RunWeb(addr string, open bool) error {
 			return err
 		}
 		w.auth, w.alts, w.audit = auth, alts, core.NewAudit("")
+		w.spaces.audit = func(e core.AuditEntry) { _ = w.audit.Record(e) } // backend.unreachable / ok / paused / resumed (#259)
+		if core.UsersAllowPrivate() {                                      // journalisé au démarrage (users.allowPrivateNetworks) : risque assumé par l'administrateur
+			fmt.Println("⚠ users.allowPrivateNetworks actif : les backends des utilisateurs peuvent viser les plages privées et les noms internes (loopback, link-local, métadonnées, multicast restent refusés)")
+		}
 	}
 	// jeton (mode « token » seulement) : CL_DESKTOP_TOKEN, sinon — dans un pod — le jeton conservé (il ne change plus à
 	// chaque redémarrage du pod : un lien déjà distribué reste valable) ; hors cluster, toujours un nouveau jeton (#167).
@@ -963,6 +1136,10 @@ func RunWeb(addr string, open bool) error {
 			}
 		}
 	}
+	reapStop := make(chan struct{})
+	defer close(reapStop)
+	defer w.spaces.releaseAll()     // arrêt du serveur : les terminaux des utilisateurs sont détachés, leurs boucles de rattachement arrêtées
+	go w.spaces.runReaper(reapStop) // instances des utilisateurs libérées après 10 min sans client
 	a := NewApp(w.emit)
 	runWebApp.Get()(a) // crochet de test : le test arrête et attend les tâches de fond de CETTE App (#270)
 	a.web = true       // le presse-papiers de cette machine n'est jamais exposé à un client web
@@ -1188,4 +1365,72 @@ func filesSubresource(dest string) bool {
 		return true
 	}
 	return false
+}
+
+// auditBackendCall : audit « backend.call » d'un appel sortant d'un utilisateur vers un de ses backends (D5) — utilisateur, backend,
+// opération, résultat ; JAMAIS d'adresse, de secret ni de réponse du backend.
+func (w *webBridge) auditBackendCall(r *http.Request, id *core.Identity, method string, args json.RawMessage, res any, err error) {
+	if w.audit == nil || id == nil {
+		return
+	}
+	switch method {
+	case "backendTest", "backendSecretSet", "backendSecretGet", "backendSecretDelete", "userBackendAdd", "userBackendRemove":
+	default:
+		return
+	}
+	var a struct {
+		Backend json.RawMessage `json:"backend"`
+		Name    string          `json:"name"`
+	}
+	_ = json.Unmarshal(args, &a)
+	name := a.Name
+	if json.Unmarshal(a.Backend, &name) != nil { // backendTest : objet {name…}
+		var o struct {
+			Name string `json:"name"`
+		}
+		_ = json.Unmarshal(a.Backend, &o)
+		name = o.Name
+	}
+	if len([]rune(name)) > 63 || !auditNameRE.MatchString(name) {
+		name = ""
+	}
+	ok, es := err == nil, ""
+	if err != nil {
+		es = "error"
+	}
+	if m, isMap := res.(map[string]any); isMap {
+		if v, has := m["ok"].(bool); has && !v {
+			ok, es = false, "refused"
+			if st, _ := m["status"].(int); st == 429 {
+				es = "rate"
+			}
+		}
+	}
+	_ = w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: "backend.call", Target: method + ":" + name, OK: ok, Err: es})
+}
+
+var auditNameRE = regexp.MustCompile(`^[a-z0-9-]*$`)
+
+// auditRecreate : audit « project.recreate » d'une recréation CONFIRMÉE de conteneur (projectApply avec jeton) : utilisateur, projet, résultat ; jamais
+// les options ni le jeton.
+func (w *webBridge) auditRecreate(r *http.Request, id *core.Identity, method string, args json.RawMessage, res any) {
+	if w.audit == nil || id == nil || method != "projectApply" {
+		return
+	}
+	var a struct {
+		Path    string `json:"path"`
+		Confirm string `json:"confirm"`
+	}
+	if json.Unmarshal(args, &a) != nil || a.Confirm == "" {
+		return
+	}
+	ok := false
+	if m, isMap := res.(map[string]any); isMap {
+		ok, _ = m["ok"].(bool)
+	}
+	es := ""
+	if !ok {
+		es = "refused"
+	}
+	_ = w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: "project.recreate", Target: a.Path, OK: ok, Err: es})
 }

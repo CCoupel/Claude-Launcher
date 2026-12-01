@@ -106,6 +106,8 @@ type webCall struct {
 	User   *core.Identity
 	// Base : sous-chemin public de la requête (contracts/auth.md §9) ; "" : racine
 	Base string
+	// Note : diagnostic serveur d'un refus d'hôte (catégorie forme / plage / résolution) — audit « backend.refused », sans adresse ni secret
+	Note func(cat string)
 }
 
 // msgR1 : refus d'une écriture sensible (règle R1, contracts/auth.md §4).
@@ -225,6 +227,12 @@ func (a *App) DispatchWebAs(c webCall, method string, raw json.RawMessage) (any,
 		return map[string]any{"ok": false, "forbidden": core.RoleAdmin, "msg": msgR1}, nil
 	}
 	switch method {
+	case "claudeTokenStatus", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh": // jeton claude de CE compte admin (PA1), hors R1
+		return a.adminClaudeCall(c, method, raw)
+	case "open", "reattach": // le compte qui ouvre : son jeton va dans la session (le jeton de celui qui l'a ouverte, un autre admin qui s'y attache l'utilise)
+		a.noteOpener(c, raw)
+	case "userList": // v7.1.0 : utilisateurs connus (admin seulement : R1 vérifiée ci-dessus), jamais d'identifiant
+		return userList(), nil
 	case "clientInfo": // #250 : l'interface grise le réglage modèle · effort d'un accès distant
 		out := map[string]any{"remote": remote, "access": c.accessInfo()}
 		if u := c.userInfo(); u != nil {

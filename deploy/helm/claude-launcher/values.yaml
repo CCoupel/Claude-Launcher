@@ -90,13 +90,16 @@ auth:
     clientSecret: ""
   existingSecret: ""        # Secret du namespace, clés client-id et client-secret (GitHub App) — RECOMMANDÉ ; jamais la valeur ici.
                             # OBLIGATOIRE si github.enabled, sauf si github.clientId / github.clientSecret sont donnés (exclusifs)
-  admins: []                # OBLIGATOIRE non vide si github.enabled — logins GitHub, rôle admin (écritures sensibles R1 permises) ;
+  admins: []                # OBLIGATOIRE non vide si github.enabled, SAUF si localAdmin.enabled (admin@local, hôte interne seulement : les actions R1 se font alors depuis l'hôte interne) — logins GitHub, rôle admin (écritures sensibles R1 permises) ;
                             # copier le login TEL QU'AFFICHÉ par GitHub (casse comprise : oauth2-proxy la respecte)
   users: []                 # logins GitHub (casse de GitHub, comme admins), rôle user (terminaux et projets, pas d'écriture R1)
   localAdmin:               # compte local de secours admin@local (htpasswd d'oauth2-proxy), jamais sur l'hôte externe
     enabled: true
     existingSecret: ""      # Secret fourni (clé htpasswd : admin@local:$2y$<coût ≥ 10>$…) ; vide : Secret <release>-local-admin généré
     hosts: []               # hôtes où le compte local est admis ; défaut : [ingress.host] ; l'hôte externe y est refusé
+  passAccessToken: false    # v7.1.0 (#281) : --pass-access-token des DEUX oauth2-proxy + CL_AUTH_PASS_ACCESS_TOKEN=1 ; sert au mode « jeton de la connexion » des
+                            # utilisateurs. Exige une GitHub App (contents, issues, pull requests, metadata ; organisation en lecture) INSTALLÉE sur les
+                            # comptes des utilisateurs ; le jeton expire au bout de 8 h, sans renouvellement
   sessionDuration: 8h       # --cookie-expire (15m à 168h)
   sessionRefresh: 1h        # --cookie-refresh (inférieur à la durée)
   proxy:
@@ -141,3 +144,20 @@ backends:
 extraEnv: []              # [{name: X, value: y}]
 
 terminationGracePeriodSeconds: 30
+
+# Espaces et backends des utilisateurs (v7.1.0, contracts/user-backends.md, helm-values.md « users.* »)
+users:
+  enabled: true             # espaces par utilisateur (users/<uid>/ sous la config de la racine) ; false : comportement v7.0.0 (CL_USERS_ENABLED=false, lu par le launcher : un seul espace commun, règles R1 inchangées)
+  maxBackends: 10           # backends par utilisateur (1 à 100) ; au-delà, refus à l'enregistrement
+  maxPools: 5               # pools de machines par utilisateur (1 à 50) ; au-delà, refus à l'enregistrement et à l'usage (#285)
+  maxPoolHosts: 10          # machines par pool (1 à 100) ; au-delà, refus à l'enregistrement et à l'usage (#285)
+  backendTestsPerMinute: 6  # backendTest par utilisateur et par minute (1 à 60), un seul à la fois (429)
+  maxProjects: 30           # projets par utilisateur, tous backends confondus (1 à 1000) ; au-delà, refus à la création
+  runAs:                    # identité des pods et conteneurs de projet des utilisateurs : jamais root (surchargeable par backend et par projet)
+    uid: 2000
+    gid: 2000
+  # ⚠ RISQUE — jamais en production partagée : « true » admet pour les backends des utilisateurs les plages privées (10/8, 172.16/12,
+  # 192.168/16, fc00::/7) et les noms internes. Tout utilisateur authentifié peut alors faire joindre par le pod du launcher n'importe quelle
+  # adresse privée ou interne (infrastructure, API et services du cluster plateforme, DNS) et cartographier ce réseau. Loopback, link-local,
+  # métadonnées, multicast restent refusés. Journalisé au démarrage. Une NetworkPolicy de sortie est recommandée.
+  allowPrivateNetworks: false

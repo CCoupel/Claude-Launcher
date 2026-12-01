@@ -25,6 +25,7 @@
   - [Launcher arrêté, hub fermé](#launcher-arrêté-hub-fermé)
   - [Fermer un projet](#fermer-un-projet)
   - [Rafraîchir et forcer la fermeture (v6.2.0, #158)](#rafraîchir-et-forcer-la-fermeture-v620-158)
+  - [Projets d'un utilisateur en mode serveur (v7.1.0, #275)](#projets-dun-utilisateur-en-mode-serveur-v710-275)
   - [Plusieurs launchers sur un même projet](#plusieurs-launchers-sur-un-même-projet)
   - [Config de claude dans les conteneurs](#config-de-claude-dans-les-conteneurs)
   - [Consommation du compte : un seul cache pour tous](#consommation-du-compte--un-seul-cache-pour-tous)
@@ -850,6 +851,7 @@ est ouverte ou que sa pastille n'est pas `○`.
   sera nettoyé. Le nettoyage est local : marque de sortie, verrou périmé, fichier d'ordre, panes cachés orphelins.
   `projects.json` n'est jamais modifié. La fermeture est refusée si un autre launcher pilote le projet, ou si le projet
   revit entre la question et la confirmation (la question expire au bout de 2 min).
+  Un pod k8s en marche à l'ancien modèle de montage (avant v7.0.0) est arrêté par « Forcer la fermeture… » comme par « Fermer ».
 - **Backend injoignable** : la fermeture forcée est proposée avec l'avertissement « le projet tourne peut-être encore ».
   Seul le nettoyage local est fait : aucun arrêt du conteneur n'est demandé au backend.
 - **« dubious ownership » (Windows, dépôt sur un partage)** : git refuse les dépôts dont le propriétaire est un autre
@@ -861,6 +863,106 @@ est ouverte ou que sa pastille n'est pas `○`.
   l'exécutez que pour vos propres dépôts.
 
 Dans la coque Linux, `Suppr` sur un projet propose la fermeture forcée (`o/N`) quand elle est possible ; `F1` la décrit.
+
+### Projets d'un utilisateur en mode serveur (v7.1.0, #275)
+
+Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres backends (voir `contracts/user-backends.md` §5 à §6 bis).
+
+- **Découverte** : les projets sont les objets qui existent sur le backend (labels `cl.user`). Rien n'est installé chez vous.
+  Le launcher garde seulement une trace des projets vus (nom, catégorie, backend, date).
+- **États** : `arrêté` (objet présent, conteneur à l'arrêt, dernier état connu affiché avec sa date) ; `introuvable` (objet
+  absent, trace présente) : seul **Purger** est proposé, il efface la trace et ne supprime rien sur le backend ;
+  `injoignable` (backend hors ligne) : les projets restent visibles, les actions sont désactivées avec la raison.
+- **F5** sur un projet arrêté démarre le conteneur sans session claude et met à jour le dernier état. Le launcher ne démarre
+  jamais un projet par lui-même : seuls **Ouvrir** et **F5** le relancent.
+- **Options du conteneur** (réglages du projet) : CPU, mémoire, PIDs, mémoire partagée et GPU pour docker/podman ; CPU et
+  mémoire demandés ou limités, éphémère et zone JSON avancée pour k8s. Les valeurs hors liste blanche sont refusées avec le
+  chemin du champ fautif. Modifier une option qui exige une recréation demande une confirmation : les données du projet sont
+  conservées, les sessions ouvertes sont coupées.
+- **Approbation de `env.yaml`** : à la première ouverture d'un projet cloné, le launcher demande d'approuver le fichier
+  (image et paquets affichés). L'approbation est scellée par une clé propre à votre compte ; elle est redemandée si le fichier change.
+- **Réglages d'affichage** : couleur, mise en page et masquage des teammates inactifs sont rangés par backend, catégorie et projet
+  (deux projets de même nom sur deux backends ne se partagent plus leurs réglages). Ils survivent au F5 et s'appliquent à chaud
+  sur l'onglet ouvert ; « Changer de backend… » n'est pas proposé pour un projet d'utilisateur.
+- **Attention et carte Team** : un teamleader en attente affiche le même badge et la même notification que sur l'admin ; la carte
+  Team (modèle et effort de chaque teammate) fonctionne comme sur l'admin.
+- **Forcer la fermeture…** : proposée comme sur l'admin quand le projet est ouvert ou en erreur sans conteneur ni pod ; elle demande
+  une question puis une confirmation. **F5** ne se lance pas deux fois à la fois.
+- **Plafonds** : nombre de projets (`users.maxProjects`, défaut 30) et de terminaux ou lectures simultanés (40 par utilisateur).
+- **Jeton GitHub** (page Launcher, boîte GitHub) : un **PAT** (recommandé pour les sessions longues) ou le jeton de la connexion
+  (mode `oauth`, valable 8 h, gardé en mémoire seulement). Le PAT est vérifié avant enregistrement ; son état (empreinte, compte,
+  expiration) s'affiche, sa valeur jamais. Le jeton est injecté dans les sessions de vos projets : `gh`, `git` https et les
+  milestones fonctionnent. Si `gh` manque dans l'image, ou si tmux est antérieur à 3.2, un bandeau orange le signale et le projet
+  s'ouvre quand même. Le mode `oauth` exige une GitHub App installée sur vos dépôts.
+- **Milestones** : la carte d'un projet lit les milestones, issues et PR ouvertes et la dernière release de son dépôt `github.com`
+  (API GitHub, avec votre jeton). Sans jeton, la carte le dit.
+- **Consommation claude** : une seule par utilisateur, lue par le launcher avec le même affichage que l'administrateur. Elle
+  demande un jeton créé par `claude setup-token` sur votre poste, à coller dans **Mes paramètres › Launcher › Consommation**.
+  Le jeton est vérifié, jamais réaffiché, et rangé dans votre coffre **en clair**. Une alerte signale un jeton vieux de 11 mois.
+  - **Attention** : ce jeton est fourni à **toutes** vos sessions de projet (`CLAUDE_CODE_OAUTH_TOKEN`), sur tous vos backends.
+    Un dépôt cloné malveillant peut donc l'utiliser. Ne le collez qu'en le sachant. Un jeton par projet est reporté.
+  - Sans jeton, la session s'ouvre quand même et claude demande `/login`.
+  - **Administrateur** : la même boîte et le même jeton, rangés dans votre coffre de compte. La consommation affichée reste celle
+    des identifiants du hub (`/login`) même si vous collez un jeton ; le jeton sert à l'injection dans vos sessions en conteneur.
+    Un autre administrateur qui s'attache à une session utilise le jeton de celui qui l'a ouverte.
+- **Launcher et Conteneurs** : mêmes pages que l'administrateur, filtrées (17 réglages : mise en page, Claude Code, reprise, teams
+  et panes, `CTR_STOP_ON_EXIT`, consommation ≥ 60 s). Projets, Couleurs, Pools, Poste, Maquettes et Web n'apparaissent pas. Vos
+  réglages sont dans votre espace (`config.json`, `env.yaml`) ; la configuration de l'administrateur ne vous est jamais lue.
+- **Cohérence** : valeur effective = réglage du projet, sinon le vôtre, sinon celui de la plateforme. Un défaut « copié à la
+  création » (backend, image, ressources) n'est pas propagé aux projets existants : le défaut actuel est affiché en regard, et
+  « ↺ défauts du backend » aligne un projet.
+- **Reprise** : à l'ouverture, la dernière conversation de votre projet est proposée selon `RESUME_MODE` (`never`, `ask`,
+  `always`) et `RESUME_MAX_AGE_H`. La lecture se fait dans votre conteneur en marche ; rien ne démarre pour lire.
+- **`CTR_STOP_ON_EXIT`** (désactivé par défaut) : arrête vos conteneurs à la fin de claude seulement si l'absence de session est
+  certaine. Une erreur ou un délai ne l'entraîne jamais. Relance uniquement par Ouvrir ou F5.
+- **`EXTRA_ENVS`** : variables passées à la session par stdin. Les noms `GH_*`, `GIT_CONFIG*` et les noms réservés sont refusés ;
+  un `$` n'est pas développé. **`CLAUDE_OPTIONS`** n'admet que lettres, chiffres, espaces, `- _ = . , : / @ +` et `${NOM}` (pas
+  de chaînage, de redirection ni de `;`).
+- **Paquets dans vos conteneurs** : sans root, les `packages` de votre `env.yaml` ne sont **pas** installés (la page Conteneurs
+  le signale). Installez-les avec un `setup` dans `$HOME`.
+- **tmux plus ancien que 3.2** : les variables sont posées par `set-environment` puis le premier pane est relancé ; un bandeau nommé
+  signale le cas si cela échoue (seuls les nouveaux panes les reçoivent).
+- **Deux espaces de réglages** : « ⚙ Mes paramètres » (Backends, Pools, Défauts, Launcher, Conteneurs) et, pour l'administrateur
+  seul, « 🛡 Administration » (Plateforme, Ce poste, Serveur de maquettes, Interface web). Votre Launcher n'affiche que les clés
+  communes ; les clés de la plateforme sont dans Administration.
+- **Pools de machines** : un backend `docker` ou `podman` peut citer un pool. Son adresse est un modèle `tcp://{}:2376` où `{}` est
+  remplacé par chaque machine (TLS, même certificat pour toutes). Pas de ssh. Plafonds : 10 machines par pool, 5 pools (réglables
+  par l'administrateur). Le placement suit les règles de la v6 : le projet reste sur la machine où son conteneur est trouvé ;
+  à l'ouverture, la machine la moins chargée hors drain est choisie.
+  - **Attention** : le volume est **local à chaque machine**. Si le conteneur d'un projet disparaît, il repart sur une autre
+    machine, avec un dossier éventuellement **vide**. Utilisez un volume partagé (NFS, par exemple) pour les pools.
+- **Variables `env:` d'un projet** : `env.yaml` du projet accepte `env:` (`NOM: valeur`). Il l'emporte sur `EXTRA_ENVS` pour un même
+  nom. Les variables sensibles (`ANTHROPIC_*`, `*_PROXY`, `LD_*`, `NODE_OPTIONS`…) et les valeurs qui ressemblent à un secret sont
+  refusées, sans que la valeur soit répétée. **N'y mettez pas de secret** : `env.yaml` est versionné avec le dépôt.
+- **Installation de `gh`** : fournie par le bootstrap du conteneur, comme tmux, git et curl. Après un échec, un nouvel essai a lieu après 15 min ;
+  un bandeau le signale. Si la distribution de l'image ne fournit pas `gh`, le bandeau le signale ; vous pouvez alors changer l'image du projet.
+- **Adresse des fichiers** : `/files/<identité>/<catégorie>/<projet>/…`, où `<identité>` est votre login GitHub en minuscules. Un
+  ancien lien `/files/<catégorie>/<projet>/…` est redirigé jusqu'à la v7.2.0 ; `/files/<projet>/…` ne fonctionne plus. L'URL
+  de vos projets est donnée à chaque session par la consigne du navigateur. Un autre espace renvoie `403`.
+- **Purger** : efface la trace du launcher pour un projet introuvable sur son backend. La ligne disparaît tout de suite. **Rien
+  n'est supprimé sur le backend**, et un message nommé le dit.
+- **Carte Team** : l'œil de masquage des teammates inactifs est là, comme chez l'administrateur (#303).
+- **Consommation** : pas d'alerte de seuil. La barre orange et son infobulle suffisent ; une limite atteinte reste signalée en rouge.
+- **Échec d'environnement** : un projet qui ne peut pas s'installer (outils manquants, bootstrap refusé, réseau) n'est pas supprimé.
+  Il reste arrêté, avec la cause nommée ; « Ouvrir » réessaie. Détail : [Créer et ouvrir un projet](backends-utilisateur.md#4-bis-créer-et-ouvrir-un-projet--le-démarrage).
+
+### Après la mise à jour : opération obligatoire (incident argv, v7.1.0)
+
+Les sessions tmux créées avant le correctif gardent, dans l'argv de leur serveur tmux, les jetons et variables d'environnement
+qui y ont été passés. Pour chaque projet en marche :
+
+1. **fermez puis rouvrez le projet** (ou `tmux kill-server` dans son conteneur, ou recréez le conteneur) ;
+2. faites tourner le PAT GitHub, le jeton `claude setup-token`, les secrets de `EXTRA_ENVS` et de `env:`, et le jeton d'appariement
+   du navigateur.
+
+Un bandeau signale une session ancienne à la réouverture. Le correctif a besoin d'un **tmpfs** (`/dev/shm` ou `$XDG_RUNTIME_DIR`) ;
+sans lui, les variables ne sont pas posées et la note le dit.
+
+**Migration de la release 7.1.0.** Dans l'ordre : fermez puis rouvrez les projets utilisateur en marche (le script de démarrage
+est mis à jour à l'ouverture, marqueur `cl.boot`) ; sur docker ou podman, recréez le conteneur ; régénérez le jeton
+`claude setup-token` et collez le nouveau (l'ancien est révoqué) ; faites tourner le PAT GitHub et les secrets des variables.
+Les outils (`tmux`, `git`, `curl`, `gh`) sont installés par le bootstrap dans l'image générique du projet ; si les dépôts de la distribution sont lents ou injoignables, l'attente peut atteindre quelques minutes au premier démarrage.
+Le guide des backends (Role minimale, pools, dépannage) est dans [backends-utilisateur.md](backends-utilisateur.md).
 
 ### Plusieurs launchers sur un même projet
 

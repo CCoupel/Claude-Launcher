@@ -280,8 +280,13 @@ func (c Config) ResumeShell(path string) (pre string, r Resumable, ok bool) {
 	if r, ok = c.PendingSession(path); !ok {
 		return "", r, false
 	}
+	return c.resumePre(r), r, true
+}
+
+// resumePre : préambule bash de la question de reprise (always : sans question) pour la conversation r.
+func (c Config) resumePre(r Resumable) string {
 	if c.ResumeMode == "always" {
-		return "_rs=1; ", r, true
+		return "_rs=1; "
 	}
 	q := "↺ session précédente (il y a " + AgeLabel(time.Since(r.Mod)) + ")"
 	if r.Crashed {
@@ -291,7 +296,7 @@ func (c Config) ResumeShell(path string) (pre string, r Resumable, ok bool) {
 		q += fmt.Sprintf(", team de %d teammate(s) à relancer", n)
 	}
 	q += " — la reprendre ? [O/n] "
-	return "_rs=1; read -rp " + Shq(q) + ` _r; [[ "$_r" == [nN]* ]] && _rs=''; `, r, true
+	return "_rs=1; read -rp " + Shq(q) + ` _r; [[ "$_r" == [nN]* ]] && _rs=''; `
 }
 
 // PendingSession : dernière conversation du projet restée en suspens — ni close

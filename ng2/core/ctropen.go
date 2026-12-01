@@ -23,10 +23,11 @@ import (
 
 // CtrOpen : projet en conteneur prêt, dans son tmux.
 type CtrOpen struct {
-	E        Engine // moteur (serveur du conteneur pour un groupe)
-	Name     string // conteneur (pod sous k8s)
-	ReadOnly bool   // un autre launcher a la main : lecture seule
-	Canceled bool   // l'utilisateur a annulé (autre propriétaire)
+	E        Engine   // moteur (serveur du conteneur pour un groupe)
+	Name     string   // conteneur (pod sous k8s)
+	ReadOnly bool     // un autre launcher a la main : lecture seule
+	Canceled bool     // l'utilisateur a annulé (autre propriétaire)
+	Notices  []string // avertissements nommés de l'ouverture (jeton GitHub, gh, tmux) — ouverture poursuivie
 }
 
 // CtrOpenIO : terminal du projet et fonctions de l'interface.
@@ -37,6 +38,16 @@ type CtrOpenIO struct {
 	Size  func() (int, int)      // taille de la première fenêtre du tmux du projet
 	Done  func()                 // appelée une fois la session prête (script consommé)
 	Owner func(OwnerInfo) string // question du propriétaire (défaut : OwnerChoiceIO)
+	// GithubToken : jeton GitHub de l'utilisateur (projets d'utilisateur, #281) ; "" = aucun. Jamais journalisé : passé par le stdin d'un exec fixe.
+	GithubToken string
+	// ClaudeToken : jeton claude de l'utilisateur (vault/_claude, #286), le MÊME pour toutes ses sessions : posé dans la session comme CLAUDE_CODE_OAUTH_TOKEN par le stdin
+	// (jamais argv, manifeste ni disque) ; "" = aucun, la session demandera /login.
+	ClaudeToken string
+	// SessionEnv : variables NOM=valeur du launcher de l'utilisateur (Config.UserSessionEnv) posées dans la session tmux, par le stdin (jamais en argv)
+	SessionEnv []string
+	// Resume : configuration de l'utilisateur (RESUME_MODE, RESUME_MAX_AGE_H, CLAUDE_OPTIONS) — la dernière conversation est alors lue dans le conteneur et reprise selon
+	// ses règles (UserStartCommandResume) ; nil : démarrage ordinaire de Start
+	Resume *Config
 }
 
 // OpenCtr : prépare le conteneur du projet proj et sa session tmux.
@@ -89,6 +100,7 @@ func OpenCtr(proj string, t CtrOpenIO) (CtrOpen, error) {
 		KillHiddenPanes(func(args ...string) (string, error) { return e.Output(name, TmuxIn(args...)...) }, HomeCtr)
 		_ = e.Exec(name, false, nil, io.Discard, TmuxIn("kill-session", "-t", "="+CtrSession)...)
 	}
+	var notices []string
 	if !e.HasSession(name) {
 		if err := e.OnStartTo(name, proj, env, out); err != nil {
 			return CtrOpen{}, err
@@ -102,11 +114,26 @@ func OpenCtr(proj string, t CtrOpenIO) (CtrOpen, error) {
 			}
 		}
 		w, h := t.Size()
-		if err := e.NewCtrSessionTo(name, proj, w, h, out); err != nil {
+		var extra []string
+		if t.ClaudeToken != "" { // jeton collé du compte (#286) : posé avec les variables du navigateur AVANT que claude démarre (même fichier de commandes sur tmpfs, aucun argv)
+			extra = []string{"CLAUDE_CODE_OAUTH_TOKEN=" + t.ClaudeToken}
+		}
+		sn, err := e.NewCtrSessionWith(name, proj, w, h, out, extra)
+		if err != nil {
 			return CtrOpen{}, err
+		}
+		for _, n := range sn {
+			notices = append(notices, n)
 		}
 		if len(start) > 0 {
 			_ = e.Exec(name, false, nil, out, TmuxIn("send-keys", "-t", "="+CtrSession+":", string(start), "Enter")...)
+		}
+	} else {
+		if serr := e.SetSessionClaudeToken(name, t.ClaudeToken); serr != nil { // session existante du MÊME compte : le jeton courant (nouveaux panes), ou retiré s'il n'y en a plus
+			notices = append(notices, "injection du jeton claude impossible : "+ScrubMessage(serr.Error()))
+		}
+		if n := e.legacyArgvNotice(name); n != "" {
+			notices = append(notices, n)
 		}
 	}
 	if t.Done != nil {
@@ -114,7 +141,7 @@ func OpenCtr(proj string, t CtrOpenIO) (CtrOpen, error) {
 	}
 	e.SetCtrBrowserPathsFor(name, proj)
 	// propriétaire (#48) : un seul launcher pilote la session
-	res := CtrOpen{E: e, Name: name}
+	res := CtrOpen{E: e, Name: name, Notices: notices}
 	if o := e.Owner(name); o.Alive() && o.Id != LauncherID() {
 		ask := t.Owner
 		if ask == nil {

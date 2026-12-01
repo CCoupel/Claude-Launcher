@@ -160,19 +160,39 @@ func (e Engine) NewCtrSession(name, proj string, w, h int) error {
 
 // NewCtrSessionTo : NewCtrSession, sortie d'erreur de tmux dans out.
 func (e Engine) NewCtrSessionTo(name, proj string, w, h int, out io.Writer) error {
+	_, err := e.NewCtrSessionWith(name, proj, w, h, out, nil)
+	return err
+}
+
+// NewCtrSessionWith : crée la session SANS aucune variable dans l'argv (celui du client est celui du serveur tmux, lisible par tout processus du conteneur), puis y pose les chemins
+// du navigateur (leur consigne porte le jeton d'appariement) et extra (NOM=valeur, ex. le jeton claude) par un fichier de commandes sur tmpfs, puis relance le shell du premier pane
+// (respawn-pane) pour qu'il les reçoive avant le démarrage de claude. Un échec des variables n'empêche pas l'ouverture : une note le dit.
+func (e Engine) NewCtrSessionWith(name, proj string, w, h int, out io.Writer, extra []string) (notes []string, err error) {
 	ns := []string{"new-session", "-d", "-s", CtrSession, "-x", strconv.Itoa(w), "-y", strconv.Itoa(h), "-c", RemotePath(proj)}
-	withEnv := []string{"new-session", "-d"}
-	for _, v := range BrowserEnvVarsFor(proj) {
-		withEnv = append(withEnv, "-e", v.K+"="+v.V)
-	}
-	withEnv = append(withEnv, ns[2:]...)
-	if e.Exec(name, false, nil, io.Discard, TmuxIn(withEnv...)...) == nil {
-		return nil
-	}
 	if err := e.Exec(name, false, nil, out, TmuxIn(ns...)...); err != nil {
-		return fmt.Errorf("tmux du projet : %w", err)
+		return nil, fmt.Errorf("tmux du projet : %w", err)
 	}
-	return nil
+	vars := browserVarsKV(proj)
+	vars = append(vars, extra...)
+	if len(vars) == 0 {
+		return nil, nil
+	}
+	if serr := e.userSetSessionEnv(name, io.Discard, vars); serr != nil {
+		return []string{"variables d'environnement non transmises à la session : " + ScrubMessage(serr.Error())}, nil
+	}
+	if rerr := e.Exec(name, false, nil, io.Discard, TmuxIn("respawn-pane", "-k", "-t", "="+CtrSession+":")...); rerr != nil {
+		notes = append(notes, "variables posées dans la session : disponibles pour les nouveaux panes seulement")
+	}
+	return notes, nil
+}
+
+// browserVarsKV : les variables du navigateur du projet proj sous la forme NOM=valeur.
+func browserVarsKV(proj string) []string {
+	var out []string
+	for _, v := range BrowserEnvVarsFor(proj) {
+		out = append(out, v.K+"="+v.V)
+	}
+	return out
 }
 
 // SetCtrBrowserPaths : à chaque ouverture ou rattachement, correspondance à
@@ -180,11 +200,9 @@ func (e Engine) NewCtrSessionTo(name, proj string, w, h int, out io.Writer) erro
 // (teammates) la prennent, sans recréer le conteneur ni le pod (#104).
 func (e Engine) SetCtrBrowserPaths(name string) { e.SetCtrBrowserPathsFor(name, "") }
 
-// SetCtrBrowserPathsFor : SetCtrBrowserPaths avec la correspondance du projet proj (mode serveur, #174).
+// SetCtrBrowserPathsFor : SetCtrBrowserPaths avec la correspondance du projet proj (mode serveur, #174). Aucune valeur en argv : fichier de commandes sur tmpfs.
 func (e Engine) SetCtrBrowserPathsFor(name, proj string) {
-	for _, v := range BrowserEnvVarsFor(proj) {
-		_ = e.Exec(name, false, nil, io.Discard, TmuxIn("set-environment", "-t", "="+CtrSession, v.K, v.V)...)
-	}
+	_ = e.userSetSessionEnv(name, io.Discard, browserVarsKV(proj))
 }
 
 func (e Engine) HasSession(name string) bool {

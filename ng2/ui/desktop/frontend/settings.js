@@ -8,47 +8,95 @@
 // Chargé après app.js : utilise ses globales (el, $, call, flash, openModal,
 // closeModal, configEditor, prefs, setFontSize, S).
 const ST = {
-  on: false, page: 'backends', project: '', model: null, orig: null, path: '', mtime: '', exists: true,
+  on: false, page: 'backends', space: 'me', project: '', model: null, orig: null, path: '', mtime: '', exists: true,
   loadProblems: [], draft: null, sel: { backend: 0, pool: 0 }, states: {}, load: {}, timer: null,
   result: null,        // dernier résultat d'enregistrement : {kind, problems, note, mtime}
   test: null,          // {name, running, steps}
 };
 
 const ST_TYPES = ['host', 'podman', 'docker', 'ssh', 'k8s'];
-const ST_RAIL = [
-  ['GLOBAL', [['backends', 'Backends'], ['pools', 'Pools'], ['defauts', 'Défauts'], ['launcher', 'Launcher'], ['conteneurs', 'Conteneurs']]],
-  ['CE POSTE', [['poste', 'Ce poste'], ['maquettes', 'Serveur de maquettes'], ['web', 'Interface web']]],
-  ['PROJET SÉLECTIONNÉ', [['projet', 'Projet']]],
-];
-const ST_KIND = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf', conteneurs: 'env.yaml', poste: 'backends.yaml', maquettes: 'backends.yaml', web: 'backends.yaml', projet: 'project-env' };
-const ST_FILE = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf', conteneurs: 'env.yaml (launcher)', poste: 'backends.yaml → hubs.<machine> ; desktop-ui.json', maquettes: 'backends.yaml → hubs.<machine>.browser_server, browser_paths, browser_device', web: 'backends.yaml → hubs.<machine>.desktop_web', projet: '.claude-launcher/env.yaml du projet' };
+const ST_TYPES_USER = ['podman', 'docker', 'k8s']; // espace utilisateur : ni host ni ssh (#257, P13)
+const stTypes = () => (stUserSpace() ? ST_TYPES_USER : ST_TYPES);
+// Fenêtre de réglages en deux ESPACES (#285, maquette M1 A) : « Mes paramètres » (admin ET utilisateur : chaque page lit les fichiers de l'espace de la
+// personne connectée) et « Administration » (admin seul, jamais rendu pour un utilisateur : plateforme, poste, maquettes, web).
+const ST_SPACES = [['me', '👤 Mes paramètres'], ['admin', '🛡 Administration']];
+const ST_RAIL = {
+  me: [['Mes paramètres', [['backends', 'Backends'], ['pools', 'Pools'], ['defauts', 'Défauts'], ['launcher', 'Launcher'], ['conteneurs', 'Conteneurs']]],
+    ['PROJET SÉLECTIONNÉ', [['projet', 'Projet']]]],
+  admin: [['Administration 🛡', [['plateforme', 'Plateforme'], ['poste', 'Ce poste'], ['maquettes', 'Serveur de maquettes'], ['web', 'Interface web']]]],
+};
+const ST_ADMIN_PAGES = ['plateforme', 'poste', 'maquettes', 'web'];
+const stSpaceOf = (page) => (ST_ADMIN_PAGES.includes(page) ? 'admin' : 'me');
+const stSpacesShown = () => (stUserSpace() ? [ST_SPACES[0]] : ST_SPACES);
+// Clés de config.conf communes (page « Mes paramètres › Launcher », identiques pour l'admin et l'utilisateur — liste blanche serveur, contrat §7 bis) ;
+// les autres sont réservées : « Administration › Plateforme ».
+const ST_COMMON_KEYS = new Set(['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT', 'CLAUDE_OPTIONS', 'CLAUDE_DISABLE_MOUSE', 'CLAUDE_EXPERIMENTAL_TEAMS', 'EXTRA_ENVS', 'RESUME_MODE', 'RESUME_MAX_AGE_H',
+  'ATTENTION_NOTIFY', 'TEAM_HIDE_IDLE_ENABLED', 'TEAM_HIDE_IDLE', 'LAYOUT_2ROW_LEADER_PCT', 'LAYOUT_3ROW_LEADER_NUM', 'LAYOUT_3ROW_MID_NUM', 'LAYOUT_3ROW_DEN', 'CTR_STOP_ON_EXIT', 'USAGE_REFRESH_SEC']);
+const ST_KIND = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf', plateforme: 'config.conf', conteneurs: 'env.yaml', poste: 'backends.yaml', maquettes: 'backends.yaml', web: 'backends.yaml', projet: 'project-env' };
+const ST_FILE = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf (réglages communs)', plateforme: 'config.conf (réservé à la plateforme)', conteneurs: 'env.yaml (launcher)', poste: 'backends.yaml → hubs.<machine> ; desktop-ui.json', maquettes: 'backends.yaml → hubs.<machine>.browser_server, browser_paths, browser_device', web: 'backends.yaml → hubs.<machine>.desktop_web', projet: '.claude-launcher/env.yaml du projet' };
 
 const stClone = (o) => JSON.parse(JSON.stringify(o));
+// Toute modification du brouillon efface un refus d'enregistrement : le serveur rejugera au prochain essai. Sans cela les
+// erreurs du refus restaient et « Enregistrer » restait grisé après correction (#257, B6/B9).
+// Secrets collés d'un brouillon : gardés en mémoire de la page seulement tant que SA fiche est ouverte (#257). Effacés dès que
+// l'on change de backend, à l'annulation et à la fermeture.
+function stWipe(keep) {
+  if (ST.draft) for (const b of ST.draft.backends) if (b !== keep && b._secrets) delete b._secrets;
+  stKeepClear();
+}
+function stEdited() {
+  if (!stUserSpace()) return; // comportement de l'admin strictement d'origine (règle permanente : le multiuser ne change pas les écrans validés)
+  if (ST.result && (ST.result.refused || ST.result.saved)) ST.result = null; // un message d'avant la modification ne vaut plus
+  if (ST.fieldErr) { ST.fieldErr = null; document.querySelectorAll('#stpg .bad').forEach((x) => x.classList.remove('bad')); document.querySelectorAll('#stpg .fielderr').forEach((x) => x.remove()); }
+}
 const stLines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(Boolean);
 
+// Espace d'un utilisateur (mode serveur, `space` présent et non admin, #255) : seule la rubrique Backends (backends.yaml
+// de son espace) est utilisable ; ni config.conf, env.yaml, poste, ni projet sélectionné.
+const stUserSpace = () => typeof whoSpace !== 'undefined' && !!whoSpace && whoSpace.admin === false;
+// rubriques de l'espace utilisateur : Backends, Défauts (SES images proposées et SES défauts backend/image) et le Projet sélectionné
+const stUserPageAllowed = (page, project) => page === 'backends' || page === 'pools' || page === 'defauts' || page === 'launcher' || page === 'conteneurs' || (page === 'projet' && !!project && project !== 'new');
+
+// Entrée dans les réglages d'un utilisateur : comme l'admin, le projet pointé reste sélectionné (rubrique « Projet » au rail) quel que soit le
+// bouton / raccourci d'ouverture ; seule une rubrique interdite est ramenée à Backends. (#281 : « config » masquait l'onglet du projet en cours.)
+function stUserEntry(project, page, cur) {
+  const proj = project && project !== 'new' ? project : '';
+  const pg = page || cur;
+  return { project: proj, page: stUserPageAllowed(pg, proj) ? page : 'backends' };
+}
 async function openSettings(project, page, focus) {
+  if (stUserSpace()) ({ project, page } = stUserEntry(project, page, ST.page));
   ST.project = project || '';
   if (page) ST.page = page;
+  if (stUserSpace() && ST_ADMIN_PAGES.includes(ST.page)) ST.page = 'backends'; // jamais d'espace Administration pour un utilisateur
+  ST.space = stSpaceOf(ST.page);
   ST.result = null; ST.test = null;
-  ST.pj = null; ST.docs = {}; ST.draft = null; ST.loading = true; ST.states = {}; ST.load = {}; // fenêtre affichée tout de suite, données ensuite
+  ST.gh = null; ST.cl = null; ST.tls = null; ST.fieldErr = null; ST.pj = null; ST.docs = {}; ST.draft = null; ST.loading = true; ST.states = {}; ST.load = {}; // fenêtre affichée tout de suite, données ensuite
   openModal((b) => {
     b.classList.add('wide');
     b.innerHTML = '';
     const head = el('div', 'cehead');
     const ttl = el('h2', '', 'Réglages'); const path = el('span', 'cepath'); path.id = 'stpath';
+    const who = el('span', 'dim stwho', whoUser && whoUser.login ? '— ' + whoUser.login + (stUserSpace() ? ' (utilisateur)' : '') : '');
     const x = el('button', 'btn sm', '✕'); x.onclick = () => stClose();
-    head.append(ttl, path, el('span', 'sp'), x);
+    head.append(ttl, who, path, el('span', 'sp'), x);
+    const spaces = el('div', 'stspaces'); spaces.id = 'stspaces';
     const body = el('div', 'stbody');
     const rail = el('div', 'strail'); rail.id = 'strail';
     const pg = el('div', 'stpg'); pg.id = 'stpg';
     body.append(rail, pg);
     const foot = el('div', 'stfoot'); foot.id = 'stfoot';
-    b.append(head, body, foot);
+    b.append(head, spaces, body, foot);
   });
   ST.on = true;
   stRender();
-  stLoad().then(() => { if (!ST.on) return; ST.loading = false; stRender(); });
-  for (const id of Object.keys(DOCS)) docLoad(id); // chargements en parallèle, sans bloquer l'affichage
+  stLoad().then(() => {
+    if (!ST.on) return; ST.loading = false;
+    // lecture impossible dans l'espace de l'utilisateur : repli direct sur l'éditeur YAML (pas d'impasse)
+    if (stUserSpace() && !ST.draft) { stText('backends.yaml'); return; }
+    stRender();
+  });
+  for (const id of Object.keys(DOCS)) if (!stUserSpace() || id !== 'hub') docLoad(id); // chargements en parallèle, sans bloquer l'affichage ; utilisateur : config.conf et env.yaml filtrés par le serveur (§7 bis)
   stPoll(); // états des backends : appel séparé, ne retarde jamais l'affichage
   if (ST.project && ST.project !== 'new') { await pjLoad(); if (!ST.on) return; if (ST.pj && focus) ST.pj.focus = focus; stRenderPage(); stRenderFoot(); }
 }
@@ -58,6 +106,7 @@ async function stLoad() {
     const r = await call('configModel', { kind: 'backends.yaml' });
     ST.model = r.model; ST.orig = stClone(r.model); ST.draft = stClone(r.model);
     ST.path = r.path; ST.mtime = r.mtime; ST.exists = r.exists; ST.loadProblems = r.problems || [];
+    ST.secretsMissing = (r.secretsMissing && typeof r.secretsMissing === 'object') ? r.secretsMissing : {}; // backends déclarés dont le secret manque (kubeconfig, certificats)
     for (const b of ST.draft.backends || []) b._orig = b.name;
     for (const p of ST.draft.pools || []) p._orig = p.name;
     ST.draft.backends = ST.draft.backends || []; ST.draft.pools = ST.draft.pools || [];
@@ -81,12 +130,14 @@ function stPoll() {
 // ── Changements = différence entre le brouillon et le fichier lu ────────────
 function stBackendValue(b) {
   const v = {};
-  for (const k of ['type', 'context', 'host', 'pool', 'engine', 'engine_host', 'namespace']) if (b[k]) v[k] = b[k];
+  for (const k of ['type', 'context', 'host', 'pool', 'engine', 'engine_host', 'namespace', 'volume', 'pvc']) if (b[k]) v[k] = b[k];
+  if (b.tls && typeof b.tls === 'object') v.tls = { enabled: !!b.tls.enabled, verify: b.tls.verify !== false }; // #257
   if (b.hosts && b.hosts.length) v.hosts = b.hosts;
   if (b.shared && b.shared.length) v.shared = b.shared;
   if (b.volumes && Object.keys(b.volumes).length) v.volumes = b.volumes;
   if (b.kubeconfig) v.kubeconfig = b.kubeconfig; // true (coffre) ou chemin (#193)
   if (b.spread != null) v.spread = !!b.spread;
+  if (b.paused === true) v.paused = true; // backend mis en pause par l'utilisateur (#259) : plus de sondage, d'alerte ni de tentative de terminal
   if (b.pod && Object.keys(b.pod).length) v.pod = b.pod;
   return v;
 }
@@ -160,6 +211,14 @@ function stLocalProblems() {
     else if (seen.has(b.name)) ps.push({ severity: 'error', message: 'backend « ' + b.name + ' » en double' });
     seen.add(b.name);
     if (b._podErr) ps.push({ severity: 'error', message: 'backend « ' + b.name + ' » : options du pod : ' + b._podErr });
+    if (stUserSpace() && !b._orig && b.name && !b.implicit) { // brouillon : les secrets partent avec la fiche (#257) ; raison visible
+      const sc = b._secrets || {}, pre = 'backend « ' + b.name + ' » : ';
+      if (b.type === 'k8s' && !String(sc.kubeconfig || '').trim()) ps.push({ severity: 'error', message: pre + 'colle le kubeconfig pour enregistrer un backend k8s' });
+      if ((b.type === 'docker' || b.type === 'podman') && b.tls && b.tls.enabled) {
+        if (!String(sc.cert || '').trim() || !String(sc.key || '').trim()) ps.push({ severity: 'error', message: pre + 'colle le certificat et la clé client pour activer TLS (ou décoche « activer TLS »)' });
+        if (b.tls.verify !== false && !String(sc.ca || '').trim()) ps.push({ severity: 'error', message: pre + 'colle la CA du serveur (ou décoche « vérifier le certificat du serveur »)' });
+      }
+    }
   }
   const sp = new Set();
   for (const p of d.pools) {
@@ -171,12 +230,35 @@ function stLocalProblems() {
 }
 
 // ── Cadre : rubriques, pied (problèmes, boutons) ────────────────────────────
-function stRender() { stRenderRail(); stRenderPage(); stRenderFoot(); }
+// Chaque étape du rendu est isolée : une exception dans une page (ou dans le pied) ne doit JAMAIS figer la navigation (rail et onglets d'espace restent
+// vivants) ; l'erreur est dite dans la page et dans la console (#285 : « plus rien ne change » après l'onglet Administration).
+function stSafe(what, fn) {
+  try { fn(); return true; } catch (e) {
+    try { console.error('[réglages] ' + what + ' :', e); } catch (e2) { /* console absente */ }
+    const p = what === 'page' && typeof $ === 'function' ? $('stpg') : null;
+    if (p) p.appendChild(el('div', 't-red', '⚠ Cette rubrique n\'a pas pu être affichée : ' + (e && e.message ? e.message : e) + ' — changer de rubrique ou rouvrir les réglages.'));
+    return false;
+  }
+}
+function stRender() { stTrace('rendu espace=' + ST.space + ' page=' + ST.page); stSafe('rail', stRenderRail); stSafe('page', stRenderPage); stSafe('pied', stRenderFoot); }
 
+function stRenderSpaces() {
+  const t = $('stspaces'); if (!t) return;
+  t.textContent = '';
+  for (const [k, label] of stSpacesShown()) {
+    const b = el('span', 'stsp' + (k === ST.space ? ' on' : '') + (k === 'admin' ? ' adm' : ''), label);
+    b.onclick = () => { if (k === ST.space) return; ST.spacePage = ST.spacePage || {}; ST.spacePage[ST.space] = ST.page; stKeepClear(); ST.space = k; ST.page = (ST.spacePage[k]) || ST_RAIL[k][0][1][0][0]; ST.test = null; stRender(); };
+    t.appendChild(b);
+  }
+}
 function stRenderRail() {
+  stRenderSpaces();
   const r = $('strail'); if (!r) return;
   r.textContent = '';
-  for (const [g, items] of ST_RAIL) {
+  const us = stUserSpace();
+  for (const [g, items0] of ST_RAIL[ST.space] || ST_RAIL.me) {
+    const items = us ? items0.filter(([k]) => stUserPageAllowed(k, ST.project)) : items0;
+    if (!items.length) continue;
     r.appendChild(el('div', 'rg', g));
     for (const [k, t] of items) {
       const it = el('div', 'ri' + (k === ST.page ? ' on' : ''), t);
@@ -184,7 +266,7 @@ function stRenderRail() {
       r.appendChild(it);
     }
   }
-  $('stpath').textContent = ST_FILE[ST.page] || '';
+  $('stpath').textContent = (stUserSpace() && ST.page === 'projet') ? 'options du projet' : (stUserSpace() && ST.page === 'launcher') ? 'config.json › conf + coffre' : (stUserSpace() && ST.page === 'conteneurs') ? 'env.yaml (ton espace)' : (ST_FILE[ST.page] || '');
 }
 
 function stRenderFoot() {
@@ -195,7 +277,7 @@ function stRenderFoot() {
   const ch = stBuildChanges(), local = stLocalProblems();
   const res = ST.result;
   const probs = local.concat(res && res.problems ? res.problems : [], res ? [] : ST.loadProblems);
-  const errs = probs.filter((p) => p.severity === 'error').length;
+  const errs = probs.filter((p) => p.severity === 'error' && !(res && res.retry && res.problems && res.problems.includes(p))).length;
   const left = el('div', 'stmsg');
   if (res && res.conflict) {
     left.append(el('span', 't-orange', 'Le fichier a changé sur le disque depuis son ouverture. '));
@@ -212,6 +294,7 @@ function stRenderFoot() {
     left.appendChild(el('span', 'dim', 'Chargement…'));
   } else {
     left.appendChild(el('span', 't-green', '✓ valide'));
+    if (!ch.length && stUserSpace()) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé sans raison affichée
   }
   const txt = el('button', 'btn', 'Éditer en YAML'); txt.onclick = () => stText(ST_KIND[ST.page]);
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
@@ -225,9 +308,65 @@ function stRenderFoot() {
 const stEditable = () => ST.page === 'backends' || ST.page === 'pools' || ST.page === 'defauts';
 const stDirty = () => stBuildChanges().length > 0 || pjDirty() || docDirty();
 
+// Enregistrement dans l'espace d'un utilisateur : les champs des backends existants par configApply, puis chaque NOUVEAU
+// backend avec ses secrets collés, en une seule requête `userBackendAdd` (tout ou rien côté serveur, #257).
+async function stSaveUser() {
+  const d = ST.draft; if (!d) return;
+  const news = d.backends.filter((b) => !b._orig && !b.implicit);
+  const isNew = new Set(news.map((b) => b.name));
+  const all = stBuildChanges().filter((c) => !(c.op === 'set' && c.at && c.at[0] === 'backends' && isNew.has(c.at[1])));
+  // suppression d'un backend existant : `userBackendRemove` (déclaration, coffre et traces ; rien chez l'utilisateur)
+  const rm = all.filter((c) => c.op === 'delete' && c.at && c.at[0] === 'backends').map((c) => c.at[1]);
+  const ch = all.filter((c) => !(c.op === 'delete' && c.at && c.at[0] === 'backends'));
+  const reload = async (rest) => { const pg = ST.page; await stLoad(); ST.page = pg; if (ST.draft) for (const b of rest) ST.draft.backends.push(b); };
+  const refuse = async (b, r, added) => {
+    if (added.length) await reload(news.filter((x) => !added.includes(x)));
+    const cur = (ST.draft || d).backends;
+    const i = cur.indexOf(b);
+    if (i >= 0) ST.sel.backend = i;
+    ST.fieldErr = r.field && i >= 0 ? { ref: b, field: r.field, msg: r.msg || 'refusé' } : null;
+    ST.result = { problems: [{ severity: 'error', message: (b ? 'backend « ' + b.name + ' » : ' : '') + (r.msg || 'refusé') }], refused: true, retry: !r.field }; // refus sans champ (limite, débit, version) : on peut réessayer tel quel
+    stRender();
+  };
+  const fresh = async () => { try { const m = await call('configModel', { kind: 'backends.yaml' }); ST.mtime = m.mtime; ST.exists = m.exists; } catch (e) { /* relu au rechargement */ } };
+  for (const name of rm) {
+    let r;
+    try { r = await call('userBackendRemove', { name }); }
+    catch (e) { ST.result = { problems: [{ severity: 'error', message: stErrText(e) }], refused: true }; stRenderFoot(); return; }
+    if (!r || r.ok === false) { ST.result = { problems: [{ severity: 'error', message: 'backend « ' + name + ' » : ' + ((r && r.msg) || 'suppression refusée') }], refused: true }; stRenderFoot(); return; }
+    await fresh();
+  }
+  if (!ch.length && !news.length && rm.length) { const pg = ST.page; await stLoad(); ST.page = pg; ST.result = { saved: true, note: '', warn: '', problems: [] }; stRender(); stPoll(); return; }
+  if (ch.length) {
+    let r;
+    try { r = await call('configApply', { kind: 'backends.yaml', path: '', mtime: ST.mtime, changes: ch }); }
+    catch (e) { ST.result = { problems: [{ severity: 'error', message: stErrText(e) }], refused: true }; stRenderFoot(); return; }
+    if (r.conflict) { ST.result = { conflict: true, mtime: r.mtime }; stRenderFoot(); return; }
+    if (r.invalid) { ST.result = { problems: r.problems || [], refused: true }; stRenderFoot(); return; }
+    await reload(news);
+  }
+  const added = [], warns = [];
+  for (const b of news) {
+    const v = stBackendValue(b); v.name = b.name;
+    const sc = b._secrets || {}, secrets = {};
+    if (b.type === 'k8s') secrets.kubeconfig = sc.kubeconfig || '';
+    else if (b.tls && b.tls.enabled) secrets.tls = { ca: sc.ca || '', cert: sc.cert || '', key: sc.key || '' };
+    let r;
+    try { r = await call('userBackendAdd', { backend: v, secrets, mtime: ST.exists ? ST.mtime : '' }); }
+    catch (e) { await refuse(b, { msg: stErrText(e) }, added); return; }
+    if (!r || r.ok === false) { await refuse(b, r || {}, added); return; }
+    added.push(b); for (const w of r.warnings || []) warns.push(w);
+    await fresh();
+  }
+  const pg = ST.page; await stLoad(); ST.page = pg; ST.fieldErr = null;
+  ST.result = { saved: true, note: '', warn: warns.join(' · '), problems: [] };
+  stRender(); stPoll();
+}
+
 async function stSave() {
   if (ST.page === 'projet') return pjSave();
   if (docOfPage()) return docSave(docOfPage());
+  if (stUserSpace()) return stSaveUser();
   const ch = stBuildChanges();
   if (!ch.length) return;
   let r;
@@ -262,8 +401,11 @@ function stKeepClear(prefix) { for (const k of [...STKEEP.keys()]) if (!prefix |
 function stClose(force) {
   stKeepClear();
   if (!force && stDirty() && !confirm('Fermer sans enregistrer ? Les modifications seront perdues.')) return;
+  stWipe(null); ST.draft = null; ST.orig = null; ST.model = null; ST.tls = null; ST.fieldErr = null; ST.result = null; ST.pj = null; ST.docs = {}; // plus aucun secret collé en mémoire
   ST.on = false; clearTimeout(ST.timer);
   $('modalbox').classList.remove('wide');
+  $('modalbox').querySelectorAll('textarea,input').forEach((x) => { x.value = ''; }); // aucun texte collé ne reste dans la page masquée
+  $('modalbox').textContent = '';
   closeModal();
 }
 
@@ -271,31 +413,35 @@ function stClose(force) {
 function stInput(val, on, ph, cls) {
   const i = el('input', 'stin' + (cls ? ' ' + cls : '')); i.type = 'text'; i.value = val == null ? '' : val; i.spellcheck = false;
   if (ph) i.placeholder = ph;
-  i.addEventListener('input', () => { on(i.value); stRenderFoot(); });
+  i.addEventListener('input', () => { on(i.value); stEdited(); stRenderFoot(); });
   return i;
 }
 function stSelect(val, opts, on) {
   const s = el('select', 'stin');
   for (const [v, t] of opts) { const o = el('option', '', t); o.value = v; s.appendChild(o); }
-  s.value = val || ''; s.addEventListener('change', () => { on(s.value); stRenderFoot(); });
+  s.value = val || ''; s.addEventListener('change', () => { on(s.value); stEdited(); stRenderFoot(); });
   return s;
 }
 function stCheck(on, text, fn) {
   const l = el('label', 'stchk'); const c = el('input'); c.type = 'checkbox'; c.checked = !!on;
-  c.addEventListener('change', () => fn(c.checked));
+  c.addEventListener('change', () => { stEdited(); fn(c.checked); });
   l.append(c, el('span', '', text)); return l;
 }
 function stArea(val, on, rows, ph) {
   const t = el('textarea', 'stin stta'); t.rows = rows || 3; t.value = val || ''; t.spellcheck = false;
   if (ph) t.placeholder = ph;
-  t.addEventListener('input', () => { on(t.value); stRenderFoot(); });
+  t.addEventListener('input', () => { on(t.value); stEdited(); stRenderFoot(); });
   return t;
 }
-function stForm(rows) {
-  const f = el('div', 'stform');
+// fmap : libellé de ligne → champ du contrat (`field` d'un refus) ; le champ fautif est mis en évidence avec son message (#257)
+const ST_FIELDS = { Nom: 'name', Type: 'type', Adresse: 'host', Volume: 'volume', Namespace: 'namespace', PVC: 'pvc', 'Options du pod': 'pod' };
+function stForm(rows, fmap) {
+  const f = el('div', 'stform'), fe = ST.fieldErr, cur = ST.draft && ST.draft.backends[ST.sel.backend];
   for (const [label, node, hint] of rows) {
     f.appendChild(el('label', '', label));
     f.appendChild(node);
+    const bad = !!(fe && fmap && fmap[label] && fe.field === fmap[label] && fe.ref === cur);
+    if (bad) { node.classList.add('bad'); f.appendChild(el('span')); f.appendChild(el('span', 'hint t-red fielderr', '✗ ' + fe.msg)); }
     if (hint) { f.appendChild(el('span')); f.appendChild(el('span', 'hint', hint)); }
   }
   return f;
@@ -317,16 +463,30 @@ function stRenderPage(soft) {
   p.textContent = '';
   if (ST.loading && stEditable()) { p.appendChild(el('p', 'dim', 'Chargement…')); return; }
   if (!ST.draft && stEditable()) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + ((ST.loadProblems[0] || {}).message || 'erreur') + ' — utiliser « Éditer en YAML ».')); return; }
-  const fn = { backends: stPageBackends, pools: stPagePools, defauts: stPageDefaults, launcher: stPageConf, conteneurs: stPageEnv, poste: stPageHub, maquettes: stPageMaq, web: stPageWeb, projet: stPageProjet }[ST.page];
+  const fn = { backends: stPageBackends, pools: stPagePools, defauts: stPageDefaults, launcher: stPageConf, plateforme: stPageConf, conteneurs: stPageEnv, poste: stPageHub, maquettes: stPageMaq, web: stPageWeb, projet: stPageProjet }[ST.page];
   fn(p);
   p.scrollTop = top;
 }
 
 // ── Backends ───────────────────────────────────────────────────────────────
+// États d'un backend (#259, contrat §10) : texte et ton par état, d'après `state` ; sans `state` (admin, ancien serveur) : ok / text comme avant.
+const ST_STATE_VIEW = {
+  unreachable: (s) => ['t-yellow', '⊘ injoignable' + (s.since ? ' depuis ' + fmtAge(s.since).replace('il y a ', '') : '')],
+  forbidden: () => ['t-yellow', '⚠ identifiants à renouveler'],
+  degraded: (s) => ['t-yellow', '⚠ ' + (s.reason || 'droits insuffisants')],
+  refused: (s) => ['t-yellow', '⚠ ' + (s.reason || 'ssh interdit en mode serveur')],
+  paused: () => ['t-dim', '⏸ en pause'],
+};
 function stStateCell(name) {
   const s = ST.states[name];
   if (!s) return el('span', 'dim', '…');
   if (s.pending) return el('span', 'dim', '… test en cours');
+  const view = s.state && s.code !== 'secret_missing' && ST_STATE_VIEW[s.state]; // un secret manquant garde son texte nommé (kubeconfig / certificats à coller), même classé « forbidden »
+  if (view) {
+    const [tone, txt] = view(s), c = el('span', tone, txt);
+    c.title = [s.reason, (s.machines || []).map((m) => m.name + ' : ' + (m.state || '') + (m.reason ? ' (' + m.reason + ')' : '')).join(' ; ')].filter(Boolean).join(' — ') || txt;
+    return c;
+  }
   const c = el('span', s.ok ? 't-green' : 't-yellow', (s.ok ? '● ' : '⚠ ') + (s.text || ''));
   c.title = s.text || ''; // texte complet en infobulle (la cellule le coupe par « … »)
   return c;
@@ -348,26 +508,28 @@ function stPageBackends(p) {
     if (d.defaults.backend && d.defaults.backend === b.name) n.appendChild(el('span', 'pill', 'défaut'));
     r.append(n, el('td', '', b.type), (() => { const c = el('td', 'm sta', stAddr(b)); c.title = stAddr(b); return c; })(), el('td', 'm', b.pool || ''), el('td'));
     r.lastChild.className = 'stst'; r.lastChild.appendChild(b._orig ? stStateCell(b._orig) : el('span', 'dim', 'nouveau'));
-    r.onclick = () => { stKeepClear(); ST.sel.backend = i; ST.test = null; stRenderPage(); };
+    r.onclick = () => { stKeepClear(); ST.sel.backend = i; stWipe(d.backends[i]); ST.fieldErr = null; ST.test = null; stRenderPage(); };
     t.appendChild(r);
   });
   left.appendChild(t);
   const bar = el('div', 'stbar');
-  bar.append(stBtn('+ Ajouter', () => { d.backends.push({ name: stUniqueName('nouveau', d.backends), type: 'docker' }); ST.sel.backend = d.backends.length - 1; ST.test = null; stRenderPage(); stRenderFoot(); }),
+  bar.append(stBtn('+ Ajouter', () => { stEdited(); d.backends.push({ name: stUniqueName('nouveau', d.backends), type: 'docker' }); ST.sel.backend = d.backends.length - 1; stWipe(d.backends[ST.sel.backend]); ST.test = null; stRenderPage(); stRenderFoot(); }),
     stBtn('Dupliquer', () => {
       const b = d.backends[ST.sel.backend]; if (!b || b.implicit) return;
-      const c = stClone(b); delete c._orig; delete c.implicit; c.name = stUniqueName(b.name + '-copie', d.backends);
+      stEdited();
+      const c = stClone(b); delete c._orig; delete c.implicit; delete c._secrets; c.name = stUniqueName(b.name + '-copie', d.backends);
       d.backends.push(c); ST.sel.backend = d.backends.length - 1; ST.test = null; stRenderPage(); stRenderFoot();
     }),
     stBtn('Supprimer', () => {
       const b = d.backends[ST.sel.backend]; if (!b || b.implicit) return;
       const isDef = !!b.name && d.defaults.backend === b.name;
       if (!confirm('Supprimer le backend « ' + b.name + ' » ?' + (isDef ? '\nC\'est le backend par défaut : il sera retiré des défauts dans le même enregistrement.' : ''))) return;
+      stEdited();
       if (isDef) d.defaults.backend = '';
       d.backends.splice(ST.sel.backend, 1); ST.test = null; stRenderPage(); stRenderFoot();
     }, 'dg'));
   left.appendChild(bar);
-  left.appendChild(el('p', 'note', 'podman / docker : adresse (tcp:// ou ssh://) ou groupe de serveurs ou pool, contexte, stockage partagé. ssh : destination(s) ou pool, moteur, adresse du démon distant. k8s : contexte, namespace, volumes (racine → PVC), répartition, options du pod. hôte : aucun champ.'));
+  if (!stUserSpace()) left.appendChild(el('p', 'note', 'podman / docker : adresse (tcp:// ou ssh://) ou groupe de serveurs ou pool, contexte, stockage partagé. ssh : destination(s) ou pool, moteur, adresse du démon distant. k8s : contexte, namespace, volumes (racine → PVC), répartition, options du pod. hôte : aucun champ.'));
   const b = d.backends[ST.sel.backend];
   if (b) split.appendChild(stBackendForm(b));
 }
@@ -390,16 +552,39 @@ function stBackendForm(b) {
     if (d.defaults.backend === old) d.defaults.backend = v;
   };
   const rows = [['Nom', stInput(b.name, rename)]];
-  const typeSel = stSelect(b.type, ST_TYPES.map((x) => [x, x]), (v) => { b.type = v; ST.test = null; stRenderPage(); });
+  const typeSel = stSelect(b.type, stTypes().map((x) => [x, x]), (v) => { b.type = v; ST.test = null; stRenderPage(); });
   if (r1Admin()) { const oh = [...typeSel.options].find((o) => o.value === 'host'); if (oh && b.type !== 'host') { oh.disabled = true; oh.title = R1_TIP; } else if (b.type === 'host') { typeSel.disabled = true; typeSel.title = R1_TIP; } }
-  rows.push(['Type', typeSel]);
+  // espace utilisateur : le type d'un backend ENREGISTRÉ ne change pas (un kubeconfig ou des certificats ne se déposent que sur un backend
+  // déjà du bon type, et un k8s sans kubeconfig est refusé : c'était l'impasse « enregistrer d'abord / déposer d'abord ») ; on ajoute un nouveau backend
+  if (stUserSpace() && b._orig) { typeSel.disabled = true; typeSel.title = 'le type d\'un backend enregistré ne change pas : ajoute un nouveau backend'; }
+  const typeRow = ['Type', typeSel, stUserSpace() && b._orig ? 'le type d\'un backend enregistré ne change pas : « + Ajouter » pour en créer un d\'un autre type (kubeconfig ou TLS collés avec la fiche)' : ''];
+  rows.push(typeRow);
+  // « En pause » (#259, espace utilisateur) : backend éteint volontairement — plus de sondage, de découverte, d'alerte ni de reprise de terminal ; rien n'est arrêté ni supprimé
+  if (stUserSpace()) rows.push(['En pause', stCheck(b.paused === true, 'mettre ce backend en pause', (v) => { stEdited(); b.paused = v ? true : false; stRenderPage(); stRenderFoot(); }), b.paused ? 'backend en pause : aucun sondage ni alerte ; reprends-le en décochant, un sondage repart aussitôt' : 'à cocher quand tu éteins ce backend volontairement : évite l\'alerte « injoignable » ; rien n\'est arrêté ni supprimé']);
   const t = b.type;
-  if (t === 'podman' || t === 'docker' || t === 'ssh') {
+  const us = stUserSpace();
+  if (us && (t === 'podman' || t === 'docker')) {
+    // une adresse, ou un POOL de l'utilisateur (#285) : l'adresse est alors un modèle dont « {} » est la machine ; ni groupe de serveurs ni ssh
+    const mode = b.pool ? 'pool' : 'adresse';
+    const m = el('span', 'stmode');
+    for (const [v, txt] of [['adresse', 'une adresse'], ['pool', 'pool']]) {
+      const l = el('label', 'stchk'); const r = el('input'); r.type = 'radio'; r.name = 'stmode'; r.checked = mode === v;
+      r.onchange = () => { stEdited(); if (v === 'adresse') { b.pool = ''; } else { b.hosts = []; if (!b.pool) b.pool = (d.pools[0] || {}).name || ''; } stRenderPage(); stRenderFoot(); };
+      l.append(r, el('span', '', txt)); m.appendChild(l);
+    }
+    rows.push(['Serveurs', m]);
+    if (mode === 'pool') {
+      rows.push(['Pool', stSelect(b.pool, d.pools.map((x) => [x.name, x.name]), (v) => { b.pool = v; }), d.pools.length ? 'machines du pool : voir la rubrique Pools' : 'aucun pool : crée-en un dans la rubrique Pools']);
+      rows.push(['Adresse (modèle)', stInput(b.host, (v) => { b.host = v; }, 'tcp://{}:2376'), '« {} » = la machine du pool ; mêmes certificats TLS et même volume sur chaque machine']);
+    } else rows.push(['Adresse', stInput(b.host, (v) => { b.host = v; }, 'tcp://hôte:port'), 'tcp://hôte:port (Internet public) ; ssh et unix:// sont interdits en mode serveur']);
+    rows.push(['Volume', stInput(b.volume, (v) => { b.volume = v; }, 'projets-alice'), 'volume existant de l\'hôte ; un dossier par projet, .claude partagé']);
+  } else if (t === 'podman' || t === 'docker' || t === 'ssh') {
     const mode = b.pool ? 'pool' : (b.hosts && b.hosts.length) ? 'groupe' : 'adresse';
     const m = el('span', 'stmode');
     for (const [v, txt] of [['adresse', 'une adresse'], ['groupe', 'groupe'], ['pool', 'pool']]) {
       const l = el('label', 'stchk'); const r = el('input'); r.type = 'radio'; r.name = 'stmode'; r.checked = mode === v;
       r.onchange = () => {
+        stEdited();
         if (v === 'adresse') { b.hosts = []; b.pool = ''; } else if (v === 'groupe') { b.host = ''; b.pool = ''; if (!b.hosts || !b.hosts.length) b.hosts = ['']; } else { b.host = ''; b.hosts = []; if (!b.pool) b.pool = (d.pools[0] || {}).name || ''; }
         stRenderPage(); stRenderFoot();
       };
@@ -414,40 +599,56 @@ function stBackendForm(b) {
       rows.push(['Moteur', stSelect(b.engine || 'podman', [['podman', 'podman'], ['docker', 'docker']], (v) => { b.engine = v; })]);
       rows.push(['Adresse du démon', stInput(b.engine_host, (v) => { b.engine_host = v; }), 'adresse du démon vu depuis le serveur ; facultatif']);
     } else rows.push(['Contexte ' + t, stInput(b.context, (v) => { b.context = v; }, '(aucun)')]);
-    rows.push(['Stockage partagé', stArea((b.shared || []).join('\n'), (v) => { b.shared = stLines(v); }, 2), 'racines vues à l\'identique par le launcher et le serveur ; une par ligne']);
+    if (!us) rows.push(['Stockage partagé', stArea((b.shared || []).join('\n'), (v) => { b.shared = stLines(v); }, 2), 'racines vues à l\'identique par le launcher et le serveur ; une par ligne']);
   } else if (t === 'k8s') {
     // launcher dans un pod (#168) : sans contexte, le ServiceAccount du pod ; sans namespace, celui du pod
     const ic = !!(ST.model && ST.model.inCluster), pns = (ST.model && ST.model.podNamespace) || '';
+    if (us) {
+      rows.push(['Namespace', stInput(b.namespace, (v) => { b.namespace = v; }, 'claude-alice'), 'obligatoire : le namespace de ton cluster où tourneront les projets']);
+      rows.push(['PVC', stInput(b.pvc, (v) => { b.pvc = v; }, 'projets-alice'), 'PVC existant du namespace, en RWX ; un dossier par projet, .claude partagé']);
+    } else {
     rows.push(['Contexte', r1Adm(stInput(b.context, (v) => { b.context = v; }, ic ? 'ServiceAccount du pod' : '')), ic ? 'vide : le launcher utilise le ServiceAccount de son pod (pas de kubeconfig)' : '']);
     rows.push(['Namespace', r1Adm(stInput(b.namespace, (v) => { b.namespace = v; }, ic ? (pns ? 'namespace du pod : ' + pns : 'namespace du pod') : '')), ic ? 'vide : namespace du pod du launcher (et non « default »)' : '']);
+    rows.push(['PVC', stInput(b.pvc, (v) => { b.pvc = v; }, 'projets-alice'), 'PVC existant du namespace (RWX), monté en sous-dossiers par projet ; facultatif pour l\'admin (voir Volumes)']);
     rows.push(['Volumes', r1Adm(stArea(Object.entries(b.volumes || {}).map(([k, v]) => k + '=' + v).join('\n'), (v) => {
       const o = {}; for (const l of stLines(v)) { const i = l.indexOf('='); if (i > 0) o[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }
       b.volumes = o;
     }, 3)), 'racine=PVC, une par ligne']);
     rows.push(['Répartition', stCheck(b.spread, 'répartir les pods sur les nœuds', (v) => { b.spread = v; stRenderFoot(); })]);
-    rows.push(['Options du pod', r1Adm(stArea(b.pod && Object.keys(b.pod).length ? JSON.stringify(b.pod, null, 2) : '', (v) => {
+    }
+    rows.push(['Options du pod', (us ? (x) => x : r1Adm)(stArea(b.pod && Object.keys(b.pod).length ? JSON.stringify(b.pod, null, 2) : '', (v) => {
       b._podErr = '';
       if (!v.trim()) { b.pod = {}; return; }
       try { const o = JSON.parse(v); if (typeof o !== 'object' || Array.isArray(o)) throw new Error('un objet est attendu'); b.pod = o; } catch (e) { b._podErr = e.message; }
-    }, 5, '{ "nodeSelector": { … } }')), 'objet JSON (nodeSelector, tolerations, resources…)']);
+    }, 5, '{ "nodeSelector": { … } }')), us ? 'objet JSON : resources, nodeSelector, affinity' : 'objet JSON (nodeSelector, tolerations, resources…)']);
   }
   rows.push(['', stCheck(d.defaults.backend === b.name && !!b.name, 'backend par défaut', (v) => { if (v) d.defaults.backend = b.name; else if (d.defaults.backend === b.name) d.defaults.backend = ''; stRenderFoot(); })]);
-  body.appendChild(stForm(rows));
+  body.appendChild(stForm(rows, ST_FIELDS));
+  { const sm = b._orig && ST.secretsMissing && ST.secretsMissing[b._orig]; if (sm) body.appendChild(el('div', 'stwarn', '⚠ ' + String(sm))); } // secret manquant : dit clairement, avec où le déposer
   // identifiants (#194, #193) : juste sous les champs de connexion ; le coffre exige un backend déjà déclaré
-  if (t === 'ssh' || t === 'k8s') body.appendChild(b.name && b._orig ? (t === 'ssh' ? stSshBox(b) : stKubeBox(b)) : stSecretWait(b, t));
+  if (stUserSpace() && !b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) { // création atomique : secrets collés dans la fiche (#257)
+    body.appendChild(stDraftSecrets(b));
+    if (t !== 'k8s') for (const w of stWarns(b)) body.appendChild(el('div', 'stwarn', '⚠ ' + w));
+  } else if (t === 'podman' || t === 'docker') {
+    body.appendChild(b.name && b._orig ? stTlsBox(b) : stSecretWait(b, 'tls'));
+    for (const w of stWarns(b)) body.appendChild(el('div', 'stwarn', '⚠ ' + w));
+  } else if (t === 'ssh' || t === 'k8s') body.appendChild(b.name && b._orig ? (t === 'ssh' ? stSshBox(b) : stKubeBox(b)) : stSecretWait(b, t));
   // test par étapes (jusqu'à 45 s : état « en cours »)
   const test = el('button', 'btn sm pri', ST.test && ST.test.running && ST.test.name === b.name ? 'Test en cours…' : 'Tester');
   test.disabled = !!(ST.test && ST.test.running);
+  const draftUser = stUserSpace() && !b._orig; // brouillon : rien à tester avant l'enregistrement (la raison est affichée)
+  if (draftUser) { test.disabled = true; test.title = 'Enregistre le backend pour pouvoir le tester'; }
   test.onclick = () => stTest(b);
   const out = el('div', 'sttests'); out.id = 'sttests';
   stFillTests(out, b);
+  if (draftUser) { out.classList.remove('hidden'); out.appendChild(el('div', 'dim', 'Enregistre le backend pour pouvoir le tester.')); }
   body.appendChild(out);
   return stBox(b.name || '(sans nom)', body, test);
 }
 
 function stSecretWait(b, t) {
   const box = el('div', 'stbox stssh'); const h = el('div', 'bh');
-  h.append(el('span', '', t === 'ssh' ? '🔑 Identifiants ssh' : '🔑 Kubeconfig'));
+  h.append(el('span', '', t === 'ssh' ? '🔑 Identifiants ssh' : t === 'tls' ? '🔐 TLS' : '🔑 Kubeconfig'));
   const bb = el('div', 'bb', b.name ? 'Enregistrez d\'abord le backend (bouton Enregistrer en bas de la fenêtre) : le coffre n\'accepte que les backends déclarés.' : 'Nommez puis enregistrez d\'abord le backend : le coffre n\'accepte que les backends déclarés.');
   box.append(h, bb); return box;
 }
@@ -456,7 +657,7 @@ function stSecretWait(b, t) {
 function stSecretRefresh(kind) {
   const box = $('st' + kind + 'box'), b = ST.draft && ST.draft.backends[ST.sel.backend];
   if (!box || !b || !ST[kind] || ST[kind].name !== b.name) return;
-  (kind === 'ssh' ? stSshFill : stKubeFill)(b, box);
+  ({ ssh: stSshFill, kube: stKubeFill, tls: stTlsFill })[kind](b, box);
 }
 
 // ── Identifiants ssh d'un backend (#194) : clé et empreinte de l'hôte, coffre du launcher ──
@@ -509,6 +710,7 @@ function stKubeFill(b, box) {
     const st = el('div');
     if (isPath) st.append(el('span', 'm', 'chemin : ' + b.kubeconfig), el('span', 'dim', '  (fichier du poste, jamais relu ici)'));
     else if (i.hasKubeconfig) st.append(el('span', 't-green', 'déposé'), el('span', 'dim', ' (contenu jamais affiché)' + when(i.kubeconfigModified)), b.kubeconfig ? el('span') : el('span', 't-orange', ' · non activé : enregistrer la fiche'));
+    else if (stUserSpace()) st.append(el('span', 't-orange', 'obligatoire : colle le kubeconfig de ton cluster (jamais le ServiceAccount du launcher)'));
     else st.append(el('span', 'dim', 'aucun : kubectl utilise le contexte du poste ou le ServiceAccount du pod'));
     bb.appendChild(st);
     const ctxs = i.kubeContexts || [];
@@ -524,7 +726,9 @@ function stKubeFill(b, box) {
       const ta = el('textarea', 'stin stta'); ta.rows = 6; ta.spellcheck = false; ta.autocomplete = 'off'; ta.placeholder = 'apiVersion: v1\nkind: Config\n…'; stKeep('kube:' + b.name, ta);
       const file = el('input'); file.type = 'file';
       file.onchange = () => { const f = file.files[0]; if (f) f.text().then((t) => { ta.value = t; }); };
-      bb.appendChild(stForm([['Fichier', file, 'ou coller le contenu ci-dessous'], ['Contenu', ta, 'formes *-data seulement (pas d\'exec, de chemins de fichiers ni de auth-provider) ; jamais relu après l\'envoi']]));
+      const hintKc = 'formes *-data seulement (pas d\'exec, de chemins de fichiers ni de auth-provider) ; jamais relu après l\'envoi';
+      if (stUserSpace()) { ta.rows = 10; ta.placeholder = 'apiVersion: v1\nkind: Config\n…   (colle le contenu ; formes *-data seulement, pas d\'exec ni de chemins)'; bb.appendChild(stForm([['Contenu', ta, hintKc + ' ; 64 Kio au plus']])); } // collage seulement : aucun chemin local (#257)
+      else bb.appendChild(stForm([['Fichier', file, 'ou coller le contenu ci-dessous'], ['Contenu', ta, hintKc]]));
       const bar = el('div', 'stbar');
       bar.append(stBtn('Enregistrer', () => act(async () => {
         let r;
@@ -540,6 +744,169 @@ function stKubeFill(b, box) {
   for (const w of K.warns || []) bb.appendChild(el('div', 't-orange', '⚠ ' + w));
   if (K.err) bb.appendChild(el('div', 't-red', '⚠ ' + K.err));
   box.append(h, bb);
+}
+// ── TLS docker/podman (#257, maquette M1 proposition A) : CA, certificat client et clé COLLÉS ─────────────────
+// Trois zones empilées, état PEM sous chaque zone ; une fois enregistré : « enregistré · sujet · empreinte · expire »
+// (la clé : « enregistrée », sans détail). Rien n'est jamais relu ni réaffiché ; zones vidées après l'envoi.
+const TLS_PARTS = [
+  ['ca', 'CA du serveur', 'ca.pem', 'exigée si le certificat du serveur est vérifié', /-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----/],
+  ['cert', 'Certificat client', 'cert.pem', 'certificat présenté au serveur', /-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----/],
+  ['key', 'Clé client', 'key.pem', 'clé privée non chiffrée, qui correspond au certificat', /-----BEGIN (RSA |EC )?PRIVATE KEY-----[\s\S]+-----END (RSA |EC )?PRIVATE KEY-----/],
+];
+// contrôle local léger (le serveur reste seul juge) : texte affiché sous la zone
+function stPemHint(part, v) {
+  v = String(v || '').trim();
+  if (!v) return null;
+  if (/ENCRYPTED/.test(v)) return { ok: false, t: 'clé chiffrée par mot de passe : colle la clé déchiffrée (openssl pkey -in key.pem)' };
+  if (v.length > 65536) return { ok: false, t: 'trop long (64 Kio au plus)' };
+  const re = TLS_PARTS.find((x) => x[0] === part)[4];
+  if (!re.test(v)) return { ok: false, t: part === 'key' ? 'illisible : bloc « PRIVATE KEY » attendu' : 'illisible : bloc « CERTIFICATE » attendu' };
+  if (part !== 'key' && (v.match(/-----BEGIN CERTIFICATE-----/g) || []).length > 1) return { ok: false, t: 'un seul certificat attendu' };
+  return { ok: true, t: part === 'key' ? 'bloc de clé reconnu' : 'bloc certificat reconnu' };
+}
+function stWarns(b) { // avertissements permanents de la fiche (#257)
+  const w = [];
+  if ((b.type === 'docker' || b.type === 'podman') && b.host && (!b.tls || !b.tls.enabled || b.tls.verify === false)) w.push('Accès docker sans TLS vérifié : quiconque atteint ce port est root sur l\'hôte. À réserver à un réseau de confiance.');
+  return w;
+}
+// ── Brouillon d'un backend d'utilisateur (« + Ajouter ») : kubeconfig ou TLS COLLÉS dans la fiche, envoyés avec elle ──
+// Le contenu collé reste dans l'objet brouillon (mémoire de la page seulement, jamais stocké ni journalisé), conservé après
+// un refus pour corriger et réenvoyer ; il disparaît avec le brouillon, une fois l'enregistrement accepté.
+function stDraftArea(b, k, rows, ph, hintKey) {
+  const ta = el('textarea', 'stin stta'); ta.rows = rows; ta.spellcheck = false; ta.autocomplete = 'off'; ta.placeholder = ph;
+  ta.value = b._secrets[k] || '';
+  const hs = el('div', 'hint');
+  const upd = () => { const r = hintKey ? stPemHint(hintKey, ta.value) : null; hs.textContent = r ? (r.ok ? '✓ ' : '✗ ') + r.t : ''; hs.className = 'hint ' + (r ? (r.ok ? 't-green' : 't-red') : ''); };
+  ta.addEventListener('input', () => { b._secrets[k] = ta.value; stEdited(); upd(); stRenderFoot(); });
+  upd();
+  return [ta, hs];
+}
+function stDraftSecrets(b) {
+  b._secrets = b._secrets || {};
+  const fe = ST.fieldErr, bad = (f) => !!(fe && fe.ref === b && fe.field === f);
+  const box = el('div', 'stbox stssh'); box.id = 'stdraftbox';
+  const h = el('div', 'bh'), bb = el('div', 'bb');
+  const errLine = (f) => (bad(f) ? el('div', 't-red fielderr', '✗ ' + fe.msg) : null);
+  if (b.type === 'k8s') {
+    h.append(el('span', '', '🔑 Kubeconfig'), el('span', 'dim', ' — enregistré avec le backend, dans le coffre du launcher (en clair)'));
+    const [ta, hs] = stDraftArea(b, 'kubeconfig', 10, 'apiVersion: v1\nkind: Config\n…   (colle le contenu ; formes *-data seulement, pas d\'exec ni de chemins)');
+    if (bad('kubeconfig')) ta.classList.add('bad');
+    bb.append(stForm([['Contenu', ta, 'obligatoire pour un backend k8s ; 64 Kio au plus ; jamais relu après l\'envoi']]));
+    const e = errLine('kubeconfig'); if (e) bb.appendChild(e);
+  } else {
+    h.append(el('span', '', '🔐 TLS'), el('span', 'dim', ' — enregistré avec le backend, dans le coffre du launcher (en clair)'));
+    const tl = b.tls || {}, on = !!tl.enabled, verify = tl.verify !== false;
+    const chk = el('div', 'stchks');
+    chk.append(stCheck(on, 'activer TLS', (v) => { b.tls = { enabled: v, verify: v ? (b.tls ? b.tls.verify !== false : true) : true }; stRenderPage(); stRenderFoot(); }));
+    if (on) chk.append(stCheck(verify, 'vérifier le certificat du serveur', (v) => { b.tls = { enabled: true, verify: v }; stRenderPage(); stRenderFoot(); }));
+    bb.appendChild(chk);
+    { const e = errLine('tls'); if (e) bb.appendChild(e); }
+    if (on) {
+      const rows = [];
+      for (const [k, label, file, hint] of TLS_PARTS) {
+        const [ta, hs] = stDraftArea(b, k, k === 'key' ? 4 : 5, k === 'key' ? 'Colle ici le contenu « -----BEGIN PRIVATE KEY----- … »' : 'Colle ici le contenu « -----BEGIN CERTIFICATE----- … »', k);
+        if (bad('tls.' + k)) ta.classList.add('bad');
+        const c = el('div'); c.append(ta, hs); const e = errLine('tls.' + k); if (e) c.appendChild(e);
+        rows.push([label + ' (' + file + ')', c, k === 'ca' ? hint + ' ; exigée si le certificat du serveur est vérifié' : hint]);
+      }
+      bb.appendChild(stForm(rows));
+      bb.appendChild(el('div', 'dim', 'procédure côté hôte : docs.docker.com › Protect the Docker daemon socket'));
+    }
+  }
+  box.append(h, bb);
+  return box;
+}
+function stTlsBox(b) {
+  const box = el('div', 'stbox stssh'); box.id = 'sttlsbox';
+  if (!ST.tls || ST.tls.name !== b.name) { ST.tls = { name: b.name, info: null, edit: {}, msg: '', err: '', errs: {}, warns: [], busy: false, loading: true }; stTlsLoad(b); }
+  stTlsFill(b, box);
+  return box;
+}
+async function stTlsLoad(b) {
+  const T = ST.tls;
+  try { T.info = await call('backendSecretGet', { backend: b.name }); } catch (e) { T.err = stErrText(e); }
+  T.loading = false;
+  if (ST.tls === T) stSecretRefresh('tls');
+}
+function stTlsFill(b, box) {
+  const T = ST.tls, gi = T.info || {}, info = { ca: (gi.tls && gi.tls.ca) || null, cert: (gi.tls && gi.tls.cert) || null, key: !!gi.hasTlsKey };
+  box.textContent = '';
+  const h = el('div', 'bh'); h.append(el('span', '', '🔐 TLS'), el('span', 'dim', stUserSpace() ? ' — coffre du launcher (en clair), jamais réaffiché' : ' — coffre du launcher, jamais réaffiché'));
+  const bb = el('div', 'bb');
+  const redo = () => stSecretRefresh('tls');
+  const tl = b.tls || {};
+  const on = !!tl.enabled, verify = tl.verify !== false;
+  const chk = el('div', 'stchks');
+  chk.append(stCheck(on, 'activer TLS', (v) => { b.tls = { enabled: v, verify: v ? (b.tls ? b.tls.verify !== false : true) : true }; stRenderPage(); stRenderFoot(); }));
+  if (on) chk.append(stCheck(verify, 'vérifier le certificat du serveur', (v) => { b.tls = { enabled: true, verify: v }; stRenderPage(); stRenderFoot(); }));
+  bb.appendChild(chk);
+  if (on) {
+    if (T.loading) bb.appendChild(el('div', 'dim', 'lecture du coffre…'));
+    else {
+      const rows = [], inputs = {};
+      const exp = (c) => (c && (c.notAfter || c.expires)) ? el('span', 'dim', ' · expire le ' + new Date(c.notAfter || c.expires).toLocaleDateString('fr-FR')) : null;
+      const certState = (c) => [c.subject ? el('span', 'm', ' · ' + c.subject) : null, c.fingerprint ? el('span', 'dim', ' · ' + c.fingerprint) : null, exp(c)].filter(Boolean);
+      // zone de collage d'une pièce : état PEM local sous la zone (le serveur reste seul juge)
+      const zone = (k) => {
+        const cell = el('div');
+        const ta = el('textarea', 'stin stta'); ta.rows = k === 'key' ? 4 : 5; ta.spellcheck = false; ta.autocomplete = 'off';
+        ta.placeholder = k === 'key' ? 'Colle ici le contenu « -----BEGIN PRIVATE KEY----- … »' : 'Colle ici le contenu « -----BEGIN CERTIFICATE----- … »';
+        stKeep('tls:' + b.name + ':' + k, ta); inputs[k] = ta;
+        const hs = el('div', 'hint'); hs.id = 'pem-' + k;
+        const upd = () => { const r = stPemHint(k, ta.value); hs.textContent = r ? (r.ok ? '✓ ' : '✗ ') + r.t : ''; hs.className = 'hint ' + (r ? (r.ok ? 't-green' : 't-red') : ''); };
+        ta.addEventListener('input', upd); upd();
+        cell.append(ta, hs);
+        return cell;
+      };
+      const cancelBtn = (k) => stBtn('Annuler', () => { for (const x of k) { delete T.edit[x]; stKeepClear('tls:' + b.name + ':' + x); } redo(); });
+      // CA du serveur (facultative, exigée si le certificat du serveur est vérifié)
+      if (info.ca && !T.edit.ca) {
+        const c = el('div'); const st = el('div', 'pemst'); st.append(el('span', 't-green', 'enregistrée'), ...certState(info.ca));
+        c.append(st, stBtn('Remplacer', () => { T.edit.ca = true; T.msg = ''; redo(); }, '', 'backendSecretSet'));
+        rows.push(['CA du serveur (ca.pem)', c, 'exigée si le certificat du serveur est vérifié']);
+      } else { const c = zone('ca'); if (T.edit.ca) c.appendChild(cancelBtn(['ca'])); rows.push(['CA du serveur (ca.pem)', c, 'exigée si le certificat du serveur est vérifié']); }
+      // certificat et clé client : déposés ensemble (la clé doit correspondre au certificat)
+      if (info.cert && info.key && !T.edit.pair) {
+        const c = el('div'); const st = el('div', 'pemst'); st.append(el('span', 't-green', 'enregistré'), ...certState(info.cert));
+        const st2 = el('div', 'pemst'); st2.append(el('span', 't-green', 'clé enregistrée'), el('span', 'dim', ' (jamais affichée)'));
+        c.append(st, st2, stBtn('Remplacer la paire', () => { T.edit.pair = true; T.msg = ''; redo(); }, '', 'backendSecretSet'));
+        rows.push(['Certificat et clé client', c, 'certificat présenté au serveur et sa clé']);
+      } else {
+        const c1 = zone('cert'), c2 = zone('key'); if (T.edit.pair) c2.appendChild(cancelBtn(['cert', 'key']));
+        rows.push(['Certificat client (cert.pem)', c1, 'certificat présenté au serveur ; se dépose avec sa clé']);
+        rows.push(['Clé client (key.pem)', c2, 'clé privée non chiffrée, qui correspond au certificat']);
+      }
+      bb.appendChild(stForm(rows));
+      const bar = el('div', 'stbar');
+      bar.append(stBtn('Enregistrer les certificats', () => stTlsAct(b, async () => {
+        const args = { backend: b.name };
+        for (const k of Object.keys(inputs)) if (inputs[k].value.trim()) args[k] = inputs[k].value;
+        if (Object.keys(args).length === 1) { T.err = 'rien à enregistrer : colle au moins une zone'; return; }
+        if ((args.cert && !args.key) || (args.key && !args.cert)) { T.err = 'le certificat et la clé client se déposent ensemble'; return; }
+        let r;
+        try { r = await call('backendSecretSet', args); }
+        finally { for (const k of Object.keys(inputs)) { inputs[k].value = ''; stKeepClear('tls:' + b.name + ':' + k); } }
+        if (r.ok) { T.warns = r.warnings || []; T.edit = {}; T.msg = 'certificats enregistrés'; }
+        else T.err = r.msg || 'dépôt refusé';
+      }), 'pri', 'backendSecretSet'));
+      if (info.ca || info.cert || info.key) bar.append(stBtn('Supprimer les certificats', () => { if (!confirm('Supprimer les certificats TLS du backend « ' + b.name + ' » ?')) return; stTlsAct(b, async () => { const r = await call('backendSecretDelete', { backend: b.name, what: 'tls' }); if (r && r.ok === false) T.err = r.msg || 'suppression refusée'; else { T.msg = 'certificats supprimés'; T.edit = {}; } }); }, 'dg', 'backendSecretDelete'));
+      bar.append(el('span', 'dim', ' procédure côté hôte : docs.docker.com › Protect the Docker daemon socket'));
+      bb.appendChild(bar);
+    }
+  }
+  if (T.busy) bb.appendChild(el('div', 'dim', 'en cours…'));
+  if (T.msg) bb.appendChild(el('div', 't-green', T.msg));
+  for (const w of T.warns || []) bb.appendChild(el('div', 't-orange', '⚠ ' + w));
+  if (T.err) bb.appendChild(el('div', 't-red', '⚠ ' + T.err));
+  box.append(h, bb);
+}
+async function stTlsAct(b, fn) {
+  const T = ST.tls; if (!T || T.busy) return;
+  T.busy = true; T.err = ''; T.msg = ''; T.warns = []; T.errs = {}; stSecretRefresh('tls');
+  try { await fn(); } catch (e) { T.err = stErrText(e); }
+  T.busy = false;
+  try { T.info = await call('backendSecretGet', { backend: b.name }); } catch (e) { /* conservé */ }
+  if (ST.tls === T) { stSecretRefresh('tls'); stRenderFoot(); }
 }
 function stSshFill(b, box) {
   const S2 = ST.ssh, i = S2.info || {};
@@ -636,11 +1003,26 @@ function stFillTests(out, b) {
   out.classList.remove('hidden');
   if (t.running) { out.appendChild(el('div', 'dim', 'test en cours… (jusqu\'à 45 s)')); return; }
   for (const s of t.steps || []) {
-    const r = el('div'); r.append(el('span', s.ok ? 't-green' : 't-red', s.ok ? '✓ ' : '✗ '), el('span', '', s.label + (s.detail ? ' : ' + s.detail : '')));
+    const r = el('div'); r.append(el('span', s.ok ? 't-green' : (s.warn ? 't-yellow' : 't-red'), s.ok ? '✓ ' : (s.warn ? '⚠ ' : '✗ ')), el('span', '', s.label + (s.detail ? ' : ' + s.detail : '')));
     out.appendChild(r);
-    if (!s.ok && s.fix) out.appendChild(el('div', 'dim', '   → ' + s.fix));
+    if (!s.ok && s.fix) {
+      if (stUserSpace() && (/^Role minimale/.test(String(s.fix)) || String(s.fix).includes('\n'))) { // Role minimale suggérée : bloc repliable, texte seulement
+        const d = el('details', 'strole'); d.append(el('summary', '', 'Role minimale suggérée'), el('pre', 'm', String(s.fix)));
+        out.appendChild(d);
+      } else out.appendChild(el('div', 'dim', '   → ' + s.fix));
+    }
   }
   if (t.err) out.appendChild(el('div', 't-red', t.err));
+  if (t.role) { // Role minimale suggérée (compte k8s trop puissant, ou droits manquants) : texte seulement, jamais de HTML
+    const d = el('details', 'strole'); d.append(el('summary', '', 'Role minimale suggérée'), el('pre', 'm', String(t.role)));
+    out.appendChild(d);
+  }
+}
+// messages d'erreur lisibles d'un appel d'utilisateur (limites, refus d'hôte)
+function stErrText(e) {
+  const m = String((e && e.message) || e || '');
+  if (/429|trop de tests|too many/i.test(m)) return 'Trop de tests : un seul à la fois, 6 par minute au plus. Réessaie dans une minute.';
+  return m;
 }
 
 async function stTest(b) {
@@ -649,8 +1031,10 @@ async function stTest(b) {
   stRenderPage();
   try {
     const r = await call('backendTest', { backend: f });
-    ST.test = { name: b.name, running: false, steps: r.steps || [] };
-  } catch (e) { ST.test = { name: b.name, running: false, steps: [], err: e.message }; }
+    if (!stUserSpace()) ST.test = { name: b.name, running: false, steps: r.steps || [] };
+    else if (r && r.ok === false) ST.test = { name: b.name, running: false, steps: [], err: stErrText({ message: (r.status ? r.status + ' ' : '') + (r.msg || 'test refusé') }) };
+    else ST.test = { name: b.name, running: false, steps: (r && r.steps) || [], role: (r && r.role) || '' };
+  } catch (e) { ST.test = { name: b.name, running: false, steps: [], err: stUserSpace() ? stErrText(e) : e.message }; }
   if (ST.on) stRenderPage();
 }
 
@@ -700,11 +1084,12 @@ function stPagePools(p) {
     mt.appendChild(r);
   });
   body.appendChild(mt);
-  const add = el('div', 'stbar'); const ni = stInput('', () => {}, 'nouvelle machine', 'w');
+  const add = el('div', 'stbar'); const ni = stInput('', () => {}, stUserSpace() ? 'nom d\'hôte ou IP' : 'nouvelle machine', 'w');
   const doAdd = () => { const v = ni.value.trim(); if (!v || (pl.hosts || []).includes(v)) return; pl.hosts = (pl.hosts || []).concat(v); stRenderPage(); stRenderFoot(); };
   ni.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
   add.append(ni, stBtn('+ Ajouter', doAdd));
   body.append(add, el('p', 'note', 'Drain : la machine ne reçoit plus de nouveau conteneur ; ceux en cours continuent. La charge compte les conteneurs de tous les backends du pool.'));
+  if (stUserSpace()) body.appendChild(el('p', 'note', 'Adresse d\'une machine = modèle du backend, « {} » = la machine (ex. tcp://{}:2376). Mêmes certificats TLS et même volume nommé sur chaque machine. Contrôlée à l\'enregistrement et avant chaque appel. Pas de ssh.'));
   split.appendChild(stBox(pl.name || '(sans nom)', body));
 }
 
@@ -743,7 +1128,7 @@ function stPageDefaults(p) {
     for (const x of bp) { const r = el('tr'); r.append(el('td', 'm', x.container || ''), el('td', 'm', x.host || ''), el('td', '', x.os || '')); t2.appendChild(r); }
     n.appendChild(t2);
   } else n.appendChild(el('div', 'dim', '(aucun)'));
-  g.appendChild(stBox('Navigateur', n));
+  if (!stUserSpace()) g.appendChild(stBox('Navigateur', n)); // serveur de maquettes / chemins du navigateur : propres au poste et à la plateforme, sans objet pour un utilisateur
 }
 
 // ── Rubriques des sous-lots suivants : renvoi à l'éditeur de texte ──────────
@@ -751,7 +1136,7 @@ function stPageDefaults(p) {
 // Trois documents lus par configModel (config.conf, env.yaml du launcher, hub =
 // hubs.<machine> de backends.yaml) et écrits par configApply, chacun avec son
 // brouillon, sa date, son résultat : même comportement que backends.yaml.
-const DOCS = { conf: { kind: 'config.conf', pages: ['launcher'] }, env: { kind: 'env.yaml', pages: ['conteneurs'] }, hub: { kind: 'hub', pages: ['poste', 'maquettes', 'web'] } };
+const DOCS = { conf: { kind: 'config.conf', pages: ['launcher', 'plateforme'] }, env: { kind: 'env.yaml', pages: ['conteneurs'] }, hub: { kind: 'hub', pages: ['poste', 'maquettes', 'web'] } };
 const HUB_EFF = ['browser_paths', 'browser_server', 'browser_device', 'desktop_web']; // clés des rubriques « Serveur de maquettes » / « Interface web » : résolues par le Go (model.resolved)
 const docOfPage = () => Object.keys(DOCS).find((k) => DOCS[k].pages.includes(ST.page)) || '';
 
@@ -795,16 +1180,23 @@ function confValue(x, v) {
   }
 }
 
+// Trace de diagnostic (#285) : console.warn horodaté « [réglages] » à chaque étape d'ouverture / de navigation (lue par F12 si une rubrique « fige »).
+function stTrace(what, extra) { try { console.warn('[réglages] ' + new Date().toISOString().slice(11, 23) + ' ' + what, extra === undefined ? '' : extra); } catch (e) { /* console absente */ } }
+// Délai de chargement d'un document / modèle : jamais d'attente sans fin — au-delà, la rubrique le dit (« chargement de … impossible »).
+const stTimeout = (pr, ms, what) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('chargement de ' + what + ' impossible : pas de réponse en ' + Math.round(ms / 1000) + ' s')), ms))]);
 async function docLoad(id, keep) {
   const dd = DOCS[id];
   if (!keep || !ST.docs[id]) ST.docs[id] = { loading: true };
+  const seq = (dd.seq = (dd.seq || 0) + 1), t0 = Date.now(); // seule la DERNIÈRE lecture de ce document est prise en compte
+  stTrace('docLoad ' + id + ' (' + dd.kind + ') : demandé');
   try {
-    const r = await call('configModel', { kind: dd.kind });
-    if (!ST.on) return;
+    const r = await stTimeout(call('configModel', { kind: dd.kind }), ST.loadMs || 10000, dd.kind);
+    if (!ST.on || seq !== dd.seq) return;
     const old = ST.docs[id];
     ST.docs[id] = { loading: false, model: r.model, path: r.path, mtime: r.mtime, exists: r.exists, problems: r.problems || [], d: docDraftOf(id, r.model), o: docDraftOf(id, r.model), res: keep && old ? old.res : null };
-  } catch (e) { ST.docs[id] = { loading: false, err: e.message }; }
-  if (ST.on && dd.pages.includes(ST.page)) { stRenderPage(true); stRenderFoot(); }
+    stTrace('docLoad ' + id + ' : reçu en ' + (Date.now() - t0) + ' ms');
+  } catch (e) { if (seq !== dd.seq) return; ST.docs[id] = { loading: false, err: e.message }; stTrace('docLoad ' + id + ' : ÉCHEC ' + e.message); }
+  if (ST.on && dd.pages.includes(ST.page)) { stSafe('page', () => stRenderPage(true)); stSafe('pied', stRenderFoot); }
 }
 
 function docChanges(id) {
@@ -1022,10 +1414,14 @@ function applyBar(p, D) {
   const x = el('button', 'btn sm', '✕'); x.title = 'Masquer'; x.onclick = () => { D.res.apply = null; bar.remove(); }; bar.appendChild(x);
   p.appendChild(bar);
 }
+// Deux pages, un seul composant (#285, Q1 « scinder ») : « Mes paramètres › Launcher » = clés communes (admin et utilisateur), « Administration › Plateforme »
+// = clés réservées (Projets, Couleurs, CLAUDE_CONFIG_DIR, GITHUB_TOKEN…). Les valeurs ne bougent pas : seule la page change.
 function stPageConf(p) {
-  docPage(p, 'conf', 'Launcher', 'Réglages généraux du launcher, communs aux interfaces Linux et Windows.', (D) => {
+  const platform = ST.page === 'plateforme';
+  const inScope = (x) => (platform ? !ST_COMMON_KEYS.has(x.key) : ST_COMMON_KEYS.has(x.key));
+  docPage(p, 'conf', platform ? 'Plateforme' : 'Launcher', platform ? 'Réglages réservés à l\'administrateur de la plateforme (dossiers de projets, couleurs, compte Claude, jeton GitHub).' : 'Réglages généraux du launcher, communs aux interfaces Linux et Windows.', (D) => {
     const bySet = {};
-    for (const x of D.model.settings || []) (bySet[x.group] = bySet[x.group] || []).push(x);
+    for (const x of (D.model.settings || []).filter(inScope)) (bySet[x.group] = bySet[x.group] || []).push(x);
     applyBar(p, D);
     // Mise en page des panes (#153) : boîte dédiée en tête de page (LAYOUT_MODE, LAYOUT_LEFT_LEADER_PCT), pas noyée dans « Teams et panes »
     const layKeys = ['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT'], layLabels = { LAYOUT_MODE: 'Mise en page des panes', LAYOUT_LEFT_LEADER_PCT: 'Largeur du leader (leader à gauche, %)' };
@@ -1038,11 +1434,12 @@ function stPageConf(p) {
       }
       return [label || x.label, cell, hint];
     };
-    const layRows = (D.model.settings || []).filter((x) => layKeys.includes(x.key)).sort((a, b) => layKeys.indexOf(a.key) - layKeys.indexOf(b.key)).map((x) => confRow(x, layLabels[x.key]));
+    const layRows = (D.model.settings || []).filter((x) => inScope(x) && layKeys.includes(x.key)).sort((a, b) => layKeys.indexOf(a.key) - layKeys.indexOf(b.key)).map((x) => confRow(x, layLabels[x.key]));
     if (layRows.length) {
       layRows.push(['', el('span'), 'Chaque projet peut avoir la sienne : Réglages du projet › Mise en page des panes, ou le bouton à droite de la barre d\'onglets.']);
       p.appendChild(stBox('Mise en page des panes', stForm(layRows)));
     }
+    let ghDone = false, clDone = false;
     for (const g of D.model.groups || []) {
       const rows = [];
       const hideOn = (bySet[g.id] || []).find((x) => x.key === 'TEAM_HIDE_IDLE_ENABLED'), hideDelay = (bySet[g.id] || []).find((x) => x.key === 'TEAM_HIDE_IDLE');
@@ -1060,14 +1457,18 @@ function stPageConf(p) {
         rows.push([x.label, cell, hint]);
       }
       if (rows.length) p.appendChild(stBox(g.label, stForm(rows)));
+      if (g.id === 'conso' && !platform) { stPageClaudeUser(p); clDone = true; } // admin ET utilisateur (parité, D6) // jeton claude (setup-token) : boîte « Claude » sous « Consommation » (#286)
+      if (!rows.length && g.id === 'github' && stUserSpace() && !platform) { stPageGithubUser(p); ghDone = true; } // groupe sans clé : boîte §8 (PAT / jeton de la connexion)
     }
-    if ((D.model.unrecognized || []).length) {
+    if (stUserSpace() && !platform && !ghDone) stPageGithubUser(p);
+    if (!platform && !clDone) stPageClaudeUser(p);
+    if (platform && (D.model.unrecognized || []).length) {
       const b = el('div');
       b.append(el('p', 'note', 'Variables de config.conf écrites sous une forme non reconnue (boucle, eval, +=, valeur composée…) : elles sont conservées telles quelles et ne se modifient que dans l\'éditeur YAML.'), el('p', 'm', D.model.unrecognized.join(', ')));
       b.appendChild(stBtn('Éditer en YAML', () => stText('config.conf')));
       p.appendChild(stBox('Non modifiables ici', b));
     }
-    if (!D.exists) p.appendChild(el('p', 'note', 'config.conf n\'existe pas encore : il sera créé à l\'enregistrement.'));
+    if (!D.exists && !stUserSpace() && platform) p.appendChild(el('p', 'note', 'config.conf n\'existe pas encore : il sera créé à l\'enregistrement.'));
   });
 }
 // masquage des teammates inactifs (#188, variante A) : « [commutateur] Masquer après [30] s » ; désactivé, le délai reste affiché, grisé
@@ -1288,6 +1689,9 @@ function pjColorCss(n) { // indice tmux 256 → couleur CSS
   return 'rgb(' + c(Math.floor(m / 36)) + ',' + c(Math.floor(m / 6) % 6) + ',' + c(m % 6) + ')';
 }
 const pjPbmText = (m) => Object.keys(m || {}).sort().map((k) => k + ': ' + (m[k] || []).join(' ')).join('\n');
+// Variables d'environnement du projet (#285, `env:` de l'env.yaml) : une ligne NOM=valeur ; le projet l'emporte sur EXTRA_ENVS (Launcher › Claude Code).
+const pjVarsText = (m) => Object.keys(m || {}).sort().map((k) => k + '=' + m[k]).join('\n');
+function pjParseVars(t) { const o = {}; for (const l of stLines(t)) { const i = l.indexOf('='); if (i > 0) o[l.slice(0, i).trim()] = l.slice(i + 1); } return o; }
 const pjMountsText = (a) => (a || []).map((x) => x.path + (x.ro === false ? ':rw' : '')).join('\n');
 function pjParsePbm(t) {
   const o = {};
@@ -1309,8 +1713,8 @@ async function pjLoad(keepDraft) {
     const e = r.env || {};
     const txt = {};
     for (const k of PJ_LISTS) txt[k] = (e[k] || []).join('\n');
-    txt.pbm = pjPbmText(e.packages_by_manager); txt.mounts = pjMountsText(e.mounts);
-    ST.pj = { path, loading: false, data: r, orig: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', txt: stClone(txt) } },
+    txt.pbm = pjPbmText(e.packages_by_manager); txt.mounts = pjMountsText(e.mounts); txt.vars = pjVarsText(e.env);
+    ST.pj = { path, loading: false, data: r, opt: pjOptInit(r.options, r.warnings), orig: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', txt: stClone(txt) } },
       d: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', txt } },
       merged: r.merged || [], mergedProblems: null, result: null, mtime: r.envMtime || '' };
   } catch (e) { ST.pj = { path, loading: false, err: e.message }; }
@@ -1330,12 +1734,15 @@ function pjEnvChanges() {
   if (pjSorted(nm) !== pjSorted(om)) ch.push(Object.keys(nm).length ? { op: 'set', at: ['packages_by_manager'], value: nm } : { op: 'delete', at: ['packages_by_manager'] });
   const nmo = pjParseMounts(n.txt.mounts), omo = pjParseMounts(o.txt.mounts);
   put('mounts', nmo, omo, !nmo.length);
+  const nv = pjParseVars(n.txt.vars), ov = pjParseVars(o.txt.vars); // une variable = une entrée d'`env:` (le serveur valide : noms réservés, `$`, tailles)
+  for (const k of Object.keys(nv)) if (!(k in ov) || ov[k] !== nv[k]) ch.push({ op: 'set', at: ['env', k], value: nv[k] });
+  for (const k of Object.keys(ov)) if (!(k in nv)) ch.push({ op: 'delete', at: ['env', k] });
   return ch;
 }
 function pjExecChanged() { const p = ST.pj; return !!(p && p.d && (p.d.backend !== p.orig.backend || p.d.image !== p.orig.image)); }
 const pjColorChanged = () => !!(ST.pj && ST.pj.d && ST.pj.d.color !== ST.pj.orig.color);
 const pjLayoutChanged = () => !!(ST.pj && ST.pj.d && ST.pj.d.layout !== ST.pj.orig.layout);
-const pjDirty = () => !!(ST.pj && ST.pj.d && (pjEnvChanges().length || pjExecChanged() || pjColorChanged() || pjLayoutChanged()));
+const pjDirty = () => !!(ST.pj && ST.pj.d && (pjEnvChanges().length || pjExecChanged() || pjColorChanged() || pjLayoutChanged() || pjOptChanged()));
 
 // aperçu fusionné en direct : le Go fusionne, rien n'est écrit
 function pjPreview() {
@@ -1380,7 +1787,7 @@ function stPageProjet(p) {
   const names = (r.backends || []).slice(); if (d.backend && !names.includes(d.backend)) names.push(d.backend);
   if (!d.backend) be.appendChild(Object.assign(el('option', '', '(non configuré)'), { value: '' }));
   for (const n of names) be.appendChild(Object.assign(el('option', '', n === 'host' ? 'host (hôte local)' : n), { value: n }));
-  be.value = d.backend; be.disabled = open;
+  be.value = d.backend; be.disabled = open || stUserSpace(); if (stUserSpace()) be.title = 'le backend d\'un projet existant ne se change pas : crée le projet sur l\'autre backend (ou déplace-le)';
   be.addEventListener('change', () => { d.backend = be.value; stRenderFoot(); });
   // #234 : select de la liste complète (backends.yaml ∪ défauts ∪ image courante), indépendante de la valeur pré-remplie ; « Autre… » = saisie libre
   const im = el('select', 'stin w'); im.id = 'pjf-image'; im.disabled = open;
@@ -1408,7 +1815,7 @@ function stPageProjet(p) {
   };
   mk('', 'couleur automatique', '');
   for (const c of r.palette || []) mk(String(c), 'couleur ' + c, pjColorCss(c));
-  rows.push(['Couleur', sw, r.colorAuto && !d.color ? 'automatique (aucune couleur fixée)' : '']);
+  rows.push(['Couleur', sw, r.colorAuto && !d.color ? 'automatique (aucune couleur fixée)' : '']); // même composant pour l'admin et l'utilisateur (réglage d'affichage par projet)
   // Mise en page (#153) : « Comme le réglage global » retire l'exception du projet (PROJECT_LAYOUTS)
   const lays = r.layouts || [{ id: 'top', label: 'Leader en haut' }, { id: 'left', label: 'Leader à gauche' }];
   const eff = (lays.find((l) => l.id === r.layout) || {}).label || r.layout || '';
@@ -1417,10 +1824,11 @@ function stPageProjet(p) {
   for (const l of lays) ls.appendChild(Object.assign(el('option', '', l.label), { value: l.id }));
   ls.value = d.layout || '';
   ls.addEventListener('change', () => { d.layout = ls.value; stRenderFoot(); });
-  const layBox = stBox('Mise en page des panes', stForm([['Mise en page des panes', ls, 'appliquée aux fenêtres ouvertes sans relance ; réglage global : Réglages › Launcher › Mise en page des panes']]), el('span', 'dim', 'config.conf'));
+  const layBox = stBox('Mise en page des panes', stForm([['Mise en page des panes', ls, 'appliquée aux fenêtres ouvertes sans relance' + (stUserSpace() ? '' : ' ; réglage global : Réglages › Launcher › Mise en page des panes')]]), el('span', 'dim', stUserSpace() ? '' : 'config.conf'));
   const ex = stForm(rows);
-  p.appendChild(layBox);
-  p.appendChild(stBox('Exécution', ex, el('span', 'dim', 'projects.json · config.conf')));
+  p.appendChild(layBox); // mise en page des panes : même composant pour l'admin et l'utilisateur
+  p.appendChild(stBox('Exécution', ex, el('span', 'dim', stUserSpace() ? '' : 'projects.json · config.conf')));
+  { const ob = pjOptBox(pj); if (ob) p.appendChild(ob); } // options du pod / conteneur (#275, M4)
   if (r.envTrust) { // #215 : environnement d'un dépôt cloné — état et « Revoir »
     const et = r.envTrust, box = el('div');
     const lbl = { pending: 'à approuver (la question vient à la prochaine ouverture en conteneur)', none: 'aucun fichier d\'environnement dans ce dépôt', accepted: 'accepté', ignored: 'ignoré — seul le socle choisi à la création est utilisé' }[et.state] || et.state;
@@ -1443,6 +1851,7 @@ function stPageProjet(p) {
   for (const k of PJ_LISTS) f2.push([PJ_LABEL[k], pjArea(k, k === 'packages' ? 4 : 3), PJ_HINT[k]]);
   f2.push(['Paquets par gestionnaire', stArea(d.env.txt.pbm, (v) => { d.env.txt.pbm = v; pjPreview(); }, 2), 'une ligne par gestionnaire : apt: git jq']);
   f2.push(['Montages', stArea(d.env.txt.mounts, (v) => { d.env.txt.mounts = v; pjPreview(); }, 3), 'un chemin par ligne, lecture seule ; « :rw » en fin de ligne pour écrire']);
+  f2.push(['Variables', stArea(d.env.txt.vars || '', (v) => { d.env.txt.vars = v; pjPreview(); }, 3), 'NOM=valeur, une par ligne ; l\'emporte sur le réglage global EXTRA_ENVS · pas de secret ici : le fichier est versionné avec le dépôt, utilise EXTRA_ENVS (Launcher › Claude Code) pour un secret']);
   env.appendChild(stForm(f2)); env.id = 'pjf-env';
   const lk = envLock({ open }, 'project-env', r); // #216 : env.yaml en lecture seule (projet ouvert, autre launcher, conteneur actif : serveur)
   if (lk.locked) {
@@ -1463,7 +1872,7 @@ function pjFoot(f) {
   const pj = ST.pj;
   const left = el('div', 'stmsg');
   const dirty = pjDirty();
-  const probs = pj && pj.res && pj.res.problems ? pj.res.problems : (pj && pj.mergedProblems ? pj.mergedProblems : (pj && pj.data ? pj.data.problems || [] : []));
+  const probs = (pj && pj.res && pj.res.problems ? pj.res.problems : (pj && pj.mergedProblems ? pj.mergedProblems : (pj && pj.data ? pj.data.problems || [] : []))).concat(pjOptProblems());
   const errs = probs.filter((x) => x.severity === 'error').length;
   const res = pj && pj.res;
   if (res && res.conflict) {
@@ -1487,8 +1896,10 @@ function pjFoot(f) {
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
   save.disabled = !dirty || errs > 0 || !(pj && pj.d);
   save.title = errs ? 'Corriger les erreurs avant d\'enregistrer' : !dirty ? 'aucun changement' : '';
+  if (!dirty && !errs && stUserSpace()) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé muet
   save.onclick = () => pjSave();
-  f.append(left, el('span', 'sp'), txt, cancel, save);
+  if (stUserSpace()) f.append(left, el('span', 'sp'), cancel, save); // pas d'édition YAML d'env.yaml dans l'espace utilisateur
+  else f.append(left, el('span', 'sp'), txt, cancel, save);
 }
 
 async function pjSave() {
@@ -1499,8 +1910,10 @@ async function pjSave() {
   if (pjLayoutChanged()) { arg.layout = pj.d.layout; if (typeof layoutDrop === 'function') layoutDrop(pj.path); } // '' : retire l'exception
   const ch = pjEnvChanges();
   if (ch.length) arg.env = { mtime: pj.mtime, changes: ch };
+  if (pjOptChanged()) arg.options = pjOptArg();
   let r;
-  try { r = await call('projectApply', arg); } catch (e) { return; }
+  try { r = await call('projectApply', arg); } catch (e) { if (stUserSpace()) { pj.res = { msg: stErrText(e) }; stRenderFoot(); } return; }
+  if (pjOptHandle(r, arg)) return; // options : refus par champ / recréation à confirmer
   if (!r.ok && ((r.env && r.env.saved) || r.colorSaved)) { // résultat partiel : env.yaml et/ou couleur écrits, la suite a échoué — relire (nouvelle date) et dire quoi
     const done = [(r.env && r.env.saved) ? 'env.yaml' : '', r.colorSaved ? 'config.conf (couleur / mise en page)' : ''].filter(Boolean).join(' et ');
     const msg = (r.msg || 'refusé') + ' — ' + done + ' enregistré' + (done.includes(' et ') ? 's' : '') + '.';
@@ -1515,8 +1928,327 @@ async function pjSave() {
   const keep = pj.focus;
   if (typeof layoutDrop === 'function') { layoutDrop(pj.path); if (typeof paintLayoutButton === 'function') paintLayoutButton(); } // relecture après écriture
   await pjLoad();
-  if (ST.pj) ST.pj.res = { saved: true, note: r.note || '', warn: r.warn || '' };
+  if (ST.pj) ST.pj.res = { saved: true, note: r.note || pjAppliedNote(r.applied), warn: r.warn || '' };
   stRender();
 }
+const pjAppliedNote = (a) => ({ hot: 'options appliquées à chaud', 'next-start': 'options appliquées au prochain démarrage du pod', recreated: 'conteneur recréé avec les nouvelles options' }[a] || '');
 
 $('cfgbtn').title = 'Réglages (Ctrl+,)';
+
+// ── Options du pod (k8s) ou du conteneur (docker/podman) d'un projet — M4 « A simplifiée » (#275, contrat §5 bis) ──────────
+// Champs simples avec le défaut du backend en regard et ↺ ; zone JSON « Spécification du pod » (k8s) préremplie ; refus nommés
+// par champ / chemin JSON, listés ensemble ; changement de shm_size / gpus : recréation du conteneur après confirmation (P27).
+// Le serveur reste seul juge : l'interface ne garde aucune liste de champs autorisés hors des libellés.
+// [clé de valeur, libellé, note, nom de champ du serveur dans un refus (`field`)]
+const PJ_OPT_K8S = [['cpuRequest', 'CPU demandé', '', 'pod.requests.cpu'], ['memRequest', 'Mémoire demandée', '', 'pod.requests.memory'], ['cpuLimit', 'CPU limite', '', 'pod.limits.cpu'], ['memLimit', 'Mémoire limite', '', 'pod.limits.memory'], ['ephemeral', 'Stockage éphémère (limite)', '', 'pod.limits.ephemeral-storage']];
+const PJ_OPT_CTR = [['cpus', 'CPU (cpus)', 'appliqué à chaud (docker update), sans redémarrage', 'container.cpus'], ['memory', 'Mémoire (memory)', 'appliquée à chaud', 'container.memory'],
+  ['pids_limit', 'Processus (pids_limit)', 'appliqué à chaud', 'container.pids_limit'], ['shm_size', 'Mémoire partagée (shm_size)', 'recrée le conteneur après confirmation', 'container.shm_size'], ['gpus', 'GPU (gpus)', 'recrée le conteneur après confirmation', 'container.gpus']];
+function pjOptInit(o, warnings) {
+  if (!o || !o.kind) return null;
+  const cur = { values: Object.assign({}, o.values || {}), podJson: o.podJson || '', uid: o.runAs ? String(o.runAs.uid || '') : '', gid: o.runAs ? String(o.runAs.gid || '') : '' };
+  return { o, cur, orig: stClone(cur), problems: [], jsonErr: '', recreate: null, busy: false, warnings: Array.isArray(warnings) ? warnings.map(String) : [] };
+}
+const pjOptFields = (op) => (op.o.kind === 'k8s' ? PJ_OPT_K8S : PJ_OPT_CTR);
+function pjOptChanged() { const op = ST.pj && ST.pj.opt; return !!(op && JSON.stringify(op.cur) !== JSON.stringify(op.orig)); }
+// seuls les champs modifiés partent ; chaîne vide = défaut du backend
+function pjOptArg() {
+  const op = ST.pj.opt, a = { values: {} };
+  for (const k of Object.keys(op.cur.values)) if ((op.cur.values[k] || '') !== (op.orig.values[k] || '')) a.values[k] = op.cur.values[k] || '';
+  if (op.cur.podJson !== op.orig.podJson) a.podJson = op.cur.podJson;
+  if (op.cur.uid !== op.orig.uid || op.cur.gid !== op.orig.gid) a.runAs = { uid: Number(op.cur.uid) || 0, gid: Number(op.cur.gid) || 0 };
+  return a;
+}
+// problèmes affichés au pied : locaux (JSON, uid/gid) puis ceux du serveur, avec chemin JSON ou champ
+function pjOptProblems() {
+  const op = ST.pj && ST.pj.opt; if (!op) return [];
+  const ps = [];
+  if (op.jsonErr) ps.push({ severity: 'error', message: 'Spécification du pod : ' + op.jsonErr });
+  for (const k of ['uid', 'gid']) { const v = op.cur[k]; if (v !== '' && !(/^\d+$/.test(v) && Number(v) > 0)) ps.push({ severity: 'error', message: 'Utilisateur ' + k + ' : un entier non nul est attendu' }); }
+  for (const x of op.problems) ps.push({ severity: 'error', message: (x.path ? x.path + ' : ' : (x.field ? x.field + ' : ' : '')) + (x.msg || 'refusé') });
+  return ps;
+}
+function pjOptEdited() {
+  const op = ST.pj && ST.pj.opt; if (op) { op.problems = []; clearTimeout(op.timer); op.timer = setTimeout(pjOptLive, 450); }
+  if (ST.pj) ST.pj.res = null;
+}
+// validation en direct par le serveur (même code que l'enregistrement, rien n'est écrit) : refus nommés par champ / chemin JSON
+async function pjOptLive() {
+  const pj = ST.pj, op = pj && pj.opt; if (!op || !ST.on || op.jsonErr || !pjOptChanged()) return;
+  const seq = op.seq = (op.seq || 0) + 1;
+  let r; try { r = await call('projectApply', { path: pj.path, options: pjOptArg(), dryRun: true }); } catch (e) { return; }
+  if (!ST.on || ST.pj !== pj || op.seq !== seq) return;
+  op.problems = r && r.ok === false ? ((r.problems && r.problems.length) ? r.problems : [{ field: r.field, path: r.path, code: r.code, msg: r.msg }]) : [];
+  if (r && r.recreate) op.recreateNote = true; // la confirmation viendra à l'enregistrement
+  const a = document.activeElement;
+  if (a && a.id === 'pjopt-json') { stRenderFoot(); pjOptPaintJsonProblems(); } else { stRenderPage(); stRenderFoot(); }
+}
+function pjOptPaintJsonProblems(el0) {
+  const op = ST.pj && ST.pj.opt, box = el0 || $('pjopt-jsonprobs'); if (!op || !box) return;
+  box.textContent = '';
+  for (const x of op.problems.filter((q) => q.path || q.field === 'pod.spec')) box.appendChild(el('div', 't-red', '✗ ' + (x.path ? x.path + ' : ' : '') + x.msg));
+}
+function pjOptCheckJson(v) {
+  const op = ST.pj.opt; op.jsonErr = '';
+  if (!v.trim()) return;
+  if (v.length > 16384) { op.jsonErr = 'trop long (16 Kio au plus)'; return; }
+  try { const o = JSON.parse(v); if (!o || typeof o !== 'object' || Array.isArray(o)) op.jsonErr = 'un objet JSON est attendu'; } catch (e) { op.jsonErr = 'JSON illisible : ' + e.message; }
+}
+function pjOptBox(pj) {
+  const op = pj.opt; if (!op) return null;
+  const o = op.o, k8s = o.kind === 'k8s', def = o.defaults || {};
+  const body = el('div');
+  if (op.recreate) { body.appendChild(pjRecreateBox(pj)); return stBox(k8s ? 'Ressources et placement du pod' : 'Ressources du conteneur', body); }
+  const bad = (f) => op.problems.filter((x) => x.field === f && !x.path);
+  const t = el('table', 'sttable pjopt'); const hr = el('tr');
+  for (const h of ['option', 'valeur du projet', 'défaut du backend', '']) hr.appendChild(el('th', '', h));
+  t.appendChild(hr);
+  for (const [key, label, note, fld] of pjOptFields(op)) {
+    const nogpu = key === 'gpus' && o.backendType === 'podman'; // podman : pas de --gpus (refusé nommément)
+    const tr = el('tr');
+    const inp = stInput(op.cur.values[key] || '', (v) => { op.cur.values[key] = v; pjOptEdited(); }, def[key] ? String(def[key]) : '(aucun)');
+    inp.classList.add('sm'); if (nogpu) { inp.disabled = true; inp.title = 'podman ne gère pas --gpus'; }
+    const tdv = el('td'); tdv.appendChild(inp);
+    if (note && !k8s) tdv.appendChild(el('div', 'hint', nogpu ? 'non disponible avec podman' : note));
+    for (const b of bad(fld)) { inp.classList.add('bad'); tdv.appendChild(el('div', 't-red hint fielderr', '✗ ' + b.msg)); }
+    const rs = stBtn('↺', () => { op.cur.values[key] = ''; pjOptEdited(); stRenderPage(); stRenderFoot(); }, '');
+    rs.title = 'revenir au défaut du backend'; rs.disabled = nogpu || !(op.cur.values[key] || ''); 
+    tr.append(el('td', '', label), tdv, el('td', 'm dim', def[key] ? String(def[key]) : '(aucun)'), Object.assign(el('td'), {}));
+    tr.lastChild.appendChild(rs);
+    t.appendChild(tr);
+  }
+  const allDef = stBtn('↺ tout au défaut', () => { for (const [key] of pjOptFields(op)) op.cur.values[key] = ''; if (k8s) op.cur.podJson = o.podJsonDefault || ''; pjOptCheckJson(op.cur.podJson); pjOptEdited(); stRenderPage(); stRenderFoot(); });
+  allDef.disabled = !pjOptChanged() && pjOptFields(op).every(([key]) => !(op.cur.values[key] || ''));
+  allDef.title = allDef.disabled ? 'rien à réinitialiser : tout est déjà au défaut du backend' : 'remet les valeurs du backend (champs et zone JSON)';
+  const head = el('div', 'stbar'); head.append(el('span', 'dim', k8s ? 'Les options du pod sont appliquées au prochain démarrage du pod.' : 'cpus, memory, pids_limit : à chaud. shm_size et gpus : recréent le conteneur après confirmation.'), el('span', 'sp'), allDef);
+  body.append(head, t);
+  if (k8s) { // zone JSON « Spécification du pod » : avancé
+    const ta = stArea(op.cur.podJson, (v) => { op.cur.podJson = v; pjOptCheckJson(v); pjOptEdited(); const m = $('pjopt-jsonmsg'); if (m) m.textContent = op.jsonErr ? '✗ ' + op.jsonErr : ''; }, 9, '{}');
+    ta.id = 'pjopt-json';
+    const jh = el('div', 'stbar'); jh.append(el('b', '', 'Spécification du pod'), el('span', 'dim', ' (avancé : ressources étendues, nodeSelector, tolerations, affinity — JSON)'), el('span', 'sp'),
+      stBtn('↺ défauts du backend', () => { op.cur.podJson = o.podJsonDefault || ''; pjOptCheckJson(op.cur.podJson); pjOptEdited(); stRenderPage(); stRenderFoot(); }));
+    const jm = el('div', 't-red'); jm.id = 'pjopt-jsonmsg'; if (op.jsonErr) jm.textContent = '✗ ' + op.jsonErr;
+    body.append(jh, ta, jm);
+    const jp = el('div'); jp.id = 'pjopt-jsonprobs'; body.appendChild(jp); pjOptPaintJsonProblems(jp);
+    body.appendChild(el('p', 'note', 'Défaut du backend pour cette zone : ' + (o.podJsonDefault || '{}') + '. CPU et mémoire se règlent dans les champs ci-dessus. Pas de plafond : tu es responsable de la consommation sur ton cluster ; privileged, capacités, securityContext, hostPath, hostNetwork, volumes, serviceAccountName… sont refusés nommément.'));
+  } else body.appendChild(el('p', 'note', 'Pas de plafond : tu es responsable de la consommation sur ton hôte.'));
+  // utilisateur du traitement : uid / gid non nuls
+  const ra = o.runAsDefault || {};
+  const ug = stForm([['Utilisateur (uid)', (() => { const i = stInput(op.cur.uid, (v) => { op.cur.uid = v; pjOptEdited(); }, ra.uid ? String(ra.uid) : '2000'); i.classList.add('sm'); return i; })(), 'non nul ; défaut ' + (ra.uid || 2000) + ' (backend ou Helm)'],
+    ['Groupe (gid)', (() => { const i = stInput(op.cur.gid, (v) => { op.cur.gid = v; pjOptEdited(); }, ra.gid ? String(ra.gid) : '2000'); i.classList.add('sm'); return i; })(), 'non nul ; changer l\'uid refait le chown du stockage au prochain démarrage']]);
+  body.appendChild(ug);
+  for (const w of op.warnings) body.appendChild(el('div', 'stwarn', '⚠ ' + w)); // avertissements du serveur (textContent)
+  if (o.shared && !op.warnings.some((w) => /partag/i.test(w))) body.appendChild(el('div', 'stwarn', '⚠ Si ce backend est partagé avec d\'autres utilisateurs, leurs projets ne sont pas isolés des vôtres (un autre compte peut créer un objet qui imite les vôtres).'));
+  return stBox(k8s ? 'Ressources et placement du pod' : 'Ressources du conteneur', body, el('span', 'dim', 'objet du projet'));
+}
+// confirmation de recréation (P27) : perdu / gardé, fermeture annoncée, jeton à usage unique renvoyé à la confirmation
+function pjRecreateBox(pj) {
+  const op = pj.opt, rc = op.recreate, name = pj.path.split(/[\\/]/).filter(Boolean).pop();
+  const b = el('div', 'pjrecreate');
+  b.appendChild(el('h4', '', 'Recréer le conteneur de ' + name + ' ?'));
+  const g = el('div', 'stform');
+  g.append(el('label', 't-red', 'Perdu'), el('div', '', (rc.lost && rc.lost.length ? rc.lost : ['tout ce qui a été installé dans le conteneur (paquets, outils)', 'les fichiers hors du volume (hors /space)']).join(' · ')));
+  g.append(el('label', 't-green', 'Gardé'), el('div', '', (rc.kept && rc.kept.length ? rc.kept : ['le dossier du projet', 'la connexion claude.ai (.claude)', 'l\'état et l\'approbation (.claude-launcher/)']).join(' · ')));
+  b.appendChild(g);
+  if (rc.sessionOpen) b.appendChild(el('p', 't-orange', 'Une session claude est en cours : le projet sera d\'abord fermé.'));
+  if (rc.changes && rc.changes.length) b.appendChild(el('p', 'note', 'Nouvelles options : ' + rc.changes.map((c) => c.key + ' ' + (c.to || '(défaut)') + (c.from ? ' (au lieu de ' + c.from + ')' : '')).join(', ') + '. En cas d\'échec, l\'ancien conteneur est remis en place.'));
+  if (op.err) b.appendChild(el('p', 't-red', '✗ ' + op.err));
+  const bar = el('div', 'stbar');
+  bar.append(stBtn('Annuler', () => { op.recreate = null; op.err = ''; stRender(); }),
+    stBtn(rc.sessionOpen ? 'Fermer et recréer' : 'Recréer', async () => {
+      if (op.busy) return; op.busy = true; op.err = ''; stRenderPage();
+      let r; try { r = await call('projectApply', { path: pj.path, options: pjOptArg(), confirm: rc.token }); } catch (e) { r = { ok: false, msg: stErrText(e) }; }
+      op.busy = false;
+      if (r && r.ok) { op.recreate = null; await pjLoad(); if (ST.pj) ST.pj.res = { saved: true, note: pjAppliedNote(r.applied), warn: '' }; stRender(); return; }
+      op.err = (r && (r.msg || (r.problems && r.problems[0] && r.problems[0].msg))) || 'recréation refusée';
+      stRender();
+    }, 'pri'));
+  if (op.busy) b.appendChild(el('p', 'dim', 'recréation en cours…'));
+  b.appendChild(bar);
+  return b;
+}
+// réponse de projectApply pour la part « options » : true si traitée (refus par champ, recréation à confirmer)
+function pjOptHandle(r, arg) {
+  const pj = ST.pj, op = pj && pj.opt;
+  if (!op || !arg.options || !r) return false;
+  if (r.recreate) { op.recreate = r.recreate; op.err = ''; stRender(); return true; }
+  if (r.ok === false && (r.problems || r.field)) {
+    op.problems = (r.problems && r.problems.length) ? r.problems : [{ field: r.field, path: r.path, code: r.code, msg: r.msg }];
+    stRender(); return true;
+  }
+  return false;
+}
+
+
+// ── Jeton GitHub de l'utilisateur (#281, maquette M1 A) : page « Launcher » réduite à la boîte GitHub ──────────────────────────
+// Contrat user-backends.md §8 / §11 : githubTokenStatus, githubTokenMode, githubPatSet, githubPatDelete. Le PAT n'est jamais renvoyé ni
+// réaffiché : l'état est une empreinte, un compte, une expiration ; le champ est vidé après l'envoi. Les actions sont immédiates.
+const GH_OAUTH_WARN_MIN = 30; // bandeau orange à 30 min de l'échéance du jeton de la connexion
+function ghTime(v) { // ISO 8601 ou époque (s / ms) -> Date, null si absent
+  if (v == null || v === '' || v === 0) return null;
+  const d = typeof v === 'number' ? new Date(v < 1e12 ? v * 1000 : v) : new Date(v);
+  return isNaN(d.getTime()) ? null : d;
+}
+const ghDay = (d) => d.toISOString().slice(0, 10);
+const ghHour = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+async function ghLoad() {
+  const G = ST.gh;
+  try { G.st = await call('githubTokenStatus'); G.err = ''; } catch (e) { G.err = e.message; }
+  G.loading = false;
+  if (ST.gh === G && ST.page === 'launcher') { stRenderPage(true); stRenderFoot(); }
+}
+async function ghAct(fn) { // action immédiate : relit l'état ensuite
+  const G = ST.gh; if (G.busy) return; G.busy = true; stRenderPage();
+  try { await fn(G); } catch (e) { G.res = { err: e.message }; }
+  G.busy = false;
+  try { G.st = await call('githubTokenStatus'); } catch (e) { G.err = e.message; }
+  if (ST.gh === G) { stRenderPage(); stRenderFoot(); }
+}
+function stPageGithubUser(p) {
+  if (!ST.gh) { ST.gh = { st: null, loading: true, busy: false, err: '', res: null, effect: false }; ghLoad(); }
+  const G = ST.gh, st = G.st || {}, pat = st.pat || {}, oa = st.oauth || {};
+  if (G.loading) { p.appendChild(el('p', 'dim', 'Chargement de la boîte GitHub…')); return; }
+  if (!G.st) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + (G.err || 'erreur'))); return; }
+  const mode = st.mode === 'oauth' ? 'oauth' : 'pat';
+  const body = el('div', 'ghuser'), rows = [];
+  const modeBtn = (m, label) => {
+    const b = stBtn((mode === m ? '● ' : '○ ') + label, () => { if (mode === m) return; ghAct(async (g) => { const r = await call('githubTokenMode', { mode: m }); g.res = r && r.ok === false ? { err: r.msg || 'choix refusé' } : { ok: 'Source du jeton : ' + (m === 'oauth' ? 'jeton de la connexion' : 'PAT collé'), effect: true }; if (!(r && r.ok === false)) g.effect = true; }); }, mode === m ? 'pri' : '');
+    return b;
+  };
+  const choice = el('div', 'ghmode');
+  const oBtn = modeBtn('oauth', 'Jeton de la connexion');
+  if (oa.available === false) { oBtn.disabled = true; oBtn.title = oa.reason || 'la plateforme ne transmet pas le jeton de connexion'; }
+  choice.append(modeBtn('pat', 'PAT collé'), oBtn);
+  if (oa.available === false) choice.appendChild(el('span', 'dim', ' — indisponible : ' + (oa.reason || 'la plateforme ne transmet pas le jeton de connexion (demande à l\'administrateur)')));
+  rows.push(['Source du jeton', choice, mode === 'pat' ? 'PAT : tu le crées sur github.com (droits : contents, issues, metadata ; read:org). Conseillé pour les sessions longues.' : '']);
+  if (mode === 'pat') {
+    const w = el('span', 'stfont secwrap');
+    const i = el('input', 'stin'); i.type = 'password'; i.autocomplete = 'off'; i.spellcheck = false;
+    i.placeholder = pat.set ? 'saisir pour remplacer' : 'colle ton jeton GitHub (PAT)';
+    const eye = el('button', 'eye'); eye.type = 'button'; eye.textContent = '👁'; eye.disabled = true; eye.title = 'révélation refusée depuis un accès web distant';
+    const send = stBtn('Enregistrer le jeton', () => {
+      const v = i.value.trim(); if (!v) return;
+      i.value = ''; // vidé dès l'envoi, jamais réaffiché
+      ghAct(async (g) => {
+        const r = await call('githubPatSet', { token: v });
+        if (!r || r.ok === false) { g.res = { err: (r && r.msg) || 'jeton refusé : rien n\'a été enregistré' }; return; }
+        const me = (whoSpace && whoSpace.login) || '';
+        g.res = { ok: 'Jeton enregistré pour le compte ' + (r.login || '?') + '.', warn: r.warning || (r.login && me && r.login.toLowerCase() !== me.toLowerCase() ? 'ce PAT appartient au compte ' + r.login + ', pas à ' + me + ' : tes sessions agiront au nom de ce compte' : '') };
+        g.effect = true;
+      });
+    }, 'pri');
+    send.disabled = !!G.busy;
+    i.addEventListener('keydown', (e) => { if (e.key === 'Enter') send.click(); });
+    w.append(el('span', 'ghfield'), i, send);
+    w.firstChild.append(eye);
+    const exp = ghTime(pat.expires);
+    const hint = el('span', '');
+    if (pat.set) {
+      hint.append('enregistré · empreinte SHA256 ' + (pat.sha256 || '?') + ' · compte ', el('b', '', pat.login || '?'),
+        exp ? ' · expire le ' + ghDay(exp) : ' · sans expiration connue', ' — jamais réaffiché : colle un nouveau jeton pour le remplacer · ');
+      hint.appendChild(stBtn('Supprimer', () => ghAct(async (g) => { const r = await call('githubPatDelete'); g.res = r && r.ok === false ? { err: r.msg || 'suppression refusée' } : { ok: 'Jeton supprimé.' }; if (!(r && r.ok === false)) g.effect = true; }), 'danger'));
+      if (exp && exp.getTime() < Date.now()) hint.append(el('span', 't-red', ' · expiré'));
+    } else hint.textContent = 'aucun jeton enregistré — colle un PAT : il est vérifié auprès de GitHub avant d\'être gardé dans ton coffre, jamais réaffiché.';
+    rows.push(['Jeton GitHub', w, '']);
+    rows.push(['', hint, '']);
+  } else {
+    const since = ghTime(oa.since), exp = ghTime(oa.expires), st2 = el('span', 'm');
+    if (oa.present) {
+      const left = exp ? (exp.getTime() - Date.now()) / 60000 : null;
+      st2.append(el('span', 't-green', '● présent'), since ? ' · reçu à ' + ghHour(since) + ' · ' : ' · ');
+      st2.append(el('span', left != null && left <= 0 ? 't-red' : left != null && left <= GH_OAUTH_WARN_MIN ? 't-orange' : 't-yellow', exp ? (left <= 0 ? 'expiré depuis ' + ghHour(exp) : 'expire vers ' + ghHour(exp) + ' (8 h)') : 'expiration inconnue'));
+    } else st2.append(el('span', 't-orange', '○ absent'));
+    rows.push(['État', st2, 'Jamais écrit (ni disque, ni journal) : gardé en mémoire et passé à tes sessions à l\'ouverture. Une session claude ouverte plus de 8 h perd l\'accès git : rouvre le projet après t\'être reconnecté, ou choisis un PAT.']);
+  }
+  const f = stForm(rows); f.classList.add('ghform');
+  body.appendChild(f);
+  if (mode === 'oauth') {
+    if (!oa.present) body.appendChild(el('div', 'fe err', 'jeton de la connexion absent : gh, git et milestones sans accès GitHub — choisis un PAT ou demande l\'activation à l\'administrateur'));
+    body.appendChild(el('div', 'fe warn', 'L\'application GitHub du launcher doit être installée sur ton compte ou ton organisation pour que ce jeton accède à tes dépôts.'));
+  }
+  if (G.res) body.appendChild(el('div', 'fe ' + (G.res.err ? 'err' : 'ok'), (G.res.err ? '✗ ' : '✓ ') + (G.res.err || G.res.ok)));
+  if (G.res && G.res.warn) body.appendChild(el('div', 'fe warn', '⚠ ' + G.res.warn));
+  if (G.err) body.appendChild(el('div', 'fe err', '✗ ' + G.err));
+  const extra = G.effect ? el('span', 't-orange', '⟳ sessions claude : pris à la prochaine ouverture d\'un projet') : el('span', 'dim', 'milestones des cartes, gh et git dans tes sessions claude');
+  p.appendChild(stBox('GitHub', body, extra));
+}
+
+// ── Jeton claude de l'utilisateur (#286, LOT-4) : boîte « Claude (consommation) » sous « Consommation », MÊME composant que la boîte GitHub ─────────────
+// Contrat user-backends.md §4 / §11 : claudeTokenStatus {set, sha256, since, usage:{ok, err?}}, claudeTokenSet {token} -> {ok, since} | {ok:false, msg}, claudeTokenDelete.
+// Le jeton (claude setup-token) n'est JAMAIS réaffiché : champ vidé dès l'envoi, œil grisé ; la vérification (401/403 refusés, « non vérifié » si injoignable) est celle du serveur.
+// Forme d'un jeton `claude setup-token` : sk-ant-oat01-… (contrat §4). Une clé API est refusée nommément, un autre préfixe aussi.
+function clFormCheck(v) {
+  if (/^sk-ant-api/.test(v)) return 'c\'est une clé API, pas un jeton claude setup-token';
+  if (!/^sk-ant-oat01-/.test(v)) return 'forme inattendue : attendu sk-ant-oat01-…';
+  if (!/^[A-Za-z0-9_-]{1,512}$/.test(v)) return 'jeton invalide : 1 à 512 caractères [A-Za-z0-9_-] attendus';
+  return '';
+}
+const CL_REFRESH_MS = 60000; // « Rafraîchir » : au plus une relecture par minute
+const CL_OLD_MONTHS = 11; // alerte « à renouveler » (jeton valable environ 1 an)
+function clMonthsSince(d) { const n = new Date(); return Math.max(0, (n.getFullYear() - d.getFullYear()) * 12 + (n.getMonth() - d.getMonth()) - (n.getDate() < d.getDate() ? 1 : 0)); }
+const clAgo = (m) => (m < 1 ? 'il y a moins d\'un mois' : 'il y a ' + m + ' mois');
+async function clLoad() {
+  const C = ST.cl;
+  try { C.st = await call('claudeTokenStatus'); C.err = ''; } catch (e) { C.err = e.message; }
+  C.loading = false;
+  if (ST.cl === C && ST.page === 'launcher') { stSafe('page', () => stRenderPage(true)); }
+}
+async function clAct(fn) {
+  const C = ST.cl; if (C.busy) return; C.busy = true; stRenderPage();
+  try { await fn(C); } catch (e) { C.res = { err: e.message }; }
+  C.busy = false;
+  try { C.st = await call('claudeTokenStatus'); C.err = ''; } catch (e) { C.err = e.message; }
+  if (ST.cl === C) { stRenderPage(); stRenderFoot(); }
+}
+function stPageClaudeUser(p) {
+  if (!ST.cl) { ST.cl = { st: null, loading: true, busy: false, err: '', res: null }; clLoad(); }
+  const C = ST.cl, st = C.st || {};
+  if (C.loading) { p.appendChild(el('p', 'dim', 'Chargement de la boîte Claude…')); return; }
+  if (!C.st) { p.appendChild(el('div', 't-red', 'Jeton claude : lecture impossible : ' + (C.err || 'erreur'))); return; }
+  const since = st.since ? new Date(st.since) : null, valid = since && !isNaN(since.getTime());
+  const months = valid ? clMonthsSince(since) : 0, old = months >= CL_OLD_MONTHS;
+  const body = el('div', 'ghuser clbox');
+  const w = el('span', 'stfont secwrap');
+  const i = el('input', 'stin'); i.type = 'password'; i.autocomplete = 'off'; i.spellcheck = false;
+  i.placeholder = st.set ? 'saisir pour remplacer' : 'colle ton jeton (claude setup-token)';
+  const eye = el('button', 'eye'); eye.type = 'button'; eye.textContent = '👁'; eye.disabled = true; eye.title = 'révélation refusée : un jeton claude n\'est jamais réaffiché';
+  const send = stBtn('Enregistrer le jeton', () => {
+    const v = i.value.trim(); if (!v) return;
+    i.value = ''; // vidé dès l'envoi, jamais réaffiché
+    const bad = clFormCheck(v); // contrôle de forme AVANT l'envoi : une clé API n'est jamais transmise (messages du contrat §4 ; le serveur reste l'autorité)
+    if (bad) { C.res = { err: bad }; stRenderPage(); return; }
+    clAct(async (c) => {
+      const r = await call('claudeTokenSet', { token: v });
+      c.res = !r || r.ok === false ? { err: (r && r.msg) || 'jeton refusé : rien n\'a été enregistré' } : { ok: 'Jeton claude enregistré' + (r.usageReadable === false ? '.' : ' : ta consommation est relue avec lui.'), warn: r.warning || (r.usageReadable === false ? 'jeton enregistré, mais la consommation reste illisible avec lui' : '') };
+    });
+  }, 'pri');
+  send.disabled = !!C.busy;
+  i.addEventListener('keydown', (e) => { if (e.key === 'Enter') send.click(); });
+  w.append(el('span', 'ghfield'), i, send); w.firstChild.append(eye);
+  // `usageSource` (admin) = source EFFECTIVE de la consommation affichée ; sinon `source` (jeton collé / identifiants du hub / aucune) ; ancien serveur : déduit de `set`
+  const source = st.usageSource || st.source || (st.set ? 'token' : 'none');
+  const hint = el('span', '');
+  if (st.set) {
+    hint.append('enregistré · empreinte SHA256 ' + (st.sha256 || '?') + (valid ? ' · collé le ' + ghDay(since) + ' (' + clAgo(months) + ')' : '') + ' · valable environ 1 an — jamais réaffiché : colle un nouveau jeton pour le remplacer · ');
+    hint.appendChild(stBtn('Supprimer', () => clAct(async (c) => { const r = await call('claudeTokenDelete'); c.res = r && r.ok === false ? { err: r.msg || 'suppression refusée' } : { ok: 'Jeton claude supprimé.' }; }), 'danger'));
+    if (old) hint.append(el('span', 't-orange', ' · à renouveler : créé ' + clAgo(months)));
+  } else hint.textContent = source === 'hub' ? 'aucun jeton collé : la consommation et les sessions utilisent les identifiants du hub (/login) ; colle un jeton pour le préférer.' : 'aucun jeton enregistré : sans lui, la consommation reste vide et claude demandera /login dans chaque projet.';
+  const srcTxt = source === 'token' ? 'jeton collé' + (st.sha256 ? ' · empreinte ' + st.sha256 : '') + (valid ? ' · ' + ghDay(since) : '') : source === 'hub' ? 'identifiants du hub (/login)' : 'aucune (consommation vide)';
+  const renew = !!(st.usage && st.usage.renew); // 401/403 : jeton refusé ou révoqué (un nouveau jeton révoque l'ancien)
+  const left = Math.max(0, CL_REFRESH_MS - (Date.now() - (C.refreshedAt || 0)));
+  const rb = stBtn(left > 0 ? 'Rafraîchir (' + Math.ceil(left / 1000) + ' s)' : 'Rafraîchir', () => clAct(async (c) => {
+    c.refreshedAt = Date.now();
+    const r = await call('claudeUsageRefresh');
+    if (r && r.ok === false) { if (r.retryIn) c.refreshedAt = Date.now() - CL_REFRESH_MS + r.retryIn * 1000; c.res = { err: r.msg || 'relecture refusée' }; } else c.res = { ok: 'Consommation relue.' };
+  }));
+  rb.disabled = !!C.busy || left > 0 || !st.set; rb.title = !st.set ? 'colle d\'abord un jeton' : left > 0 ? 'au plus une relecture par minute' : 'relit la consommation maintenant (au plus une fois par minute)';
+  const rows = [['Source de la consommation', (() => { const w2 = el('span', ''); w2.append(el('span', source === 'none' || renew ? 't-orange' : 't-green', srcTxt + (renew ? ' — à renouveler' : '')), ' ', rb); return w2; })(), 'le jeton collé est préféré aux identifiants du hub'],
+    ...(st.usageNote ? [['', el('span', 't-orange', st.usageNote), '']] : []), /* usageNote : texte du serveur tel quel */ ['Jeton claude', w, ''], ['', hint, ''],
+    ['', el('span', 'dim', 'Sur ton poste : claude setup-token, puis colle le jeton (sk-ant-oat01-…). Il vaut environ 1 an. Regénérer un jeton révoque le précédent : colle alors le nouveau ici. Il sert à lire ta consommation et il est fourni à toutes tes sessions de projet (jamais aux backends) ; stocké en clair dans ton coffre (#279).'), '']];
+  if (renew) rows.push(['', el('span', 't-orange', '⚠ à renouveler : jeton claude refusé ou révoqué (un nouveau jeton révoque l\'ancien) — recrée-le avec claude setup-token et colle-le ici.'), '']);
+  const f = stForm(rows); f.classList.add('ghform'); body.appendChild(f);
+  if (st.set && st.usage && st.usage.ok === false) body.appendChild(el('div', 'fe err', '✗ ' + (st.usage.unreadable ? 'jeton enregistré, consommation illisible : ' : 'dernière lecture de la consommation : ') + (st.usage.err || 'échec')));
+  if (C.res) body.appendChild(el('div', 'fe ' + (C.res.err ? 'err' : 'ok'), (C.res.err ? '✗ ' : '✓ ') + (C.res.err || C.res.ok)));
+  if (C.res && C.res.warn) body.appendChild(el('div', 'fe warn', '⚠ ' + C.res.warn));
+  if (C.err) body.appendChild(el('div', 'fe err', '✗ ' + C.err));
+  p.appendChild(stBox('Claude (consommation)', body, el('span', 'dim', 'claude setup-token · coffre')));
+}
