@@ -286,21 +286,40 @@ func TestProjectSettingsCalls(t *testing.T) {
 			close(release)
 		}
 	})
-	t0 := time.Now()
-	s := call("projectSettings", map[string]any{"path": proj})
-	if d := time.Since(t0); d > time.Second {
-		t.Errorf("projectSettings : %v avec a.mu tenu", d)
+	// preuve déterministe (pas de seuil de durée) : l'appel TERMINE pendant que a.mu est tenu — s'il l'attendait, il ne finirait jamais avant la libération (jamais faite avant la fin du test)
+	heldCall := func(m string, args map[string]any) map[string]any {
+		t.Helper()
+		done := make(chan map[string]any, 1)
+		go func() {
+			b, _ := json.Marshal(args)
+			res, err := a.Dispatch(m, b)
+			if err != nil {
+				done <- map[string]any{"__err": err.Error()}
+				return
+			}
+			out, _ := json.Marshal(res)
+			var v map[string]any
+			_ = json.Unmarshal(out, &v)
+			done <- v
+		}()
+		select {
+		case v := <-done:
+			if e, ok := v["__err"]; ok {
+				t.Fatalf("%s : %v", m, e)
+			}
+			return v
+		case <-time.After(60 * time.Second): // borne de sécurité seulement : le verrou n'est PAS libéré pendant l'attente
+			t.Fatalf("%s bloqué par a.mu tenu", m)
+			return nil
+		}
 	}
+	s := heldCall("projectSettings", map[string]any{"path": proj})
 	if s["open"] != false || s["envExists"] != true || s["image"] != "docker.io/library/debian:12" || s["colorAuto"] != true ||
 		len(s["merged"].([]any)) == 0 || s["envMtime"] == "" {
 		t.Fatalf("réglages : %v", s)
 	}
-	t0 = time.Now()
-	ap := call("projectApply", map[string]any{"path": proj, "color": "22", "env": map[string]any{
+	ap := heldCall("projectApply", map[string]any{"path": proj, "color": "22", "env": map[string]any{
 		"mtime": s["envMtime"], "changes": []any{map[string]any{"op": "set", "at": []string{"packages"}, "value": []any{"jq", "git"}}}}})
-	if d := time.Since(t0); d > time.Second {
-		t.Errorf("projectApply : %v avec a.mu tenu", d)
-	}
 	if ap["ok"] != true || ap["env"].(map[string]any)["saved"] != true {
 		t.Fatalf("écriture : %v", ap)
 	}
