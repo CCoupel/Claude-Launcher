@@ -136,10 +136,18 @@ func userEnvFromFiles(files map[string][]byte) (EnvSpec, error) {
 
 // waitUserReady : le démarrage du conteneur (bootstrap root puis setpriv) est terminé quand le marqueur existe.
 func (e Engine) waitUserReady(obj string, out io.Writer, wait time.Duration) error {
-	deadline := time.Now().Add(wait)
+	start := time.Now()
+	deadline := start.Add(wait)
 	for tries := 1; ; tries++ {
 		if e.ExecD(userReadTimeout, obj, false, nil, io.Discard, "test", "-f", "/space/.claude-launcher/ready") == nil {
+			// prêt, mais le bootstrap a pu ne pas installer les outils (réseau du backend) : dit clairement plutôt qu'un échec muet plus loin
+			if b, err := e.execOut(obj, userReadTimeout, 256, nil, "cat", "/space/.claude-launcher/tools-missing"); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "tools-missing:") {
+				return errors.New("outils manquants dans le conteneur :" + ScrubMessage(" "+strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:"))) + " — leur installation a échoué (réseau du backend ?) ; utilise une image qui les contient")
+			}
 			return nil
+		}
+		if tries%15 == 0 { // le bootstrap installe les outils : l'attente est dite, avec le temps écoulé
+			fmt.Fprintf(out, "\033[2m… installation des outils dans le conteneur (%d s)\033[0m\r\n", int(time.Since(start).Seconds()))
 		}
 		if tries%3 == 0 { // le conteneur s'est peut-être arrêté sur un refus du bootstrap : sa raison, tout de suite, plutôt qu'au bout du délai
 			if r := e.bootstrapRefusal(obj); r != "" {

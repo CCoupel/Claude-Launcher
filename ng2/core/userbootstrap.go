@@ -34,7 +34,7 @@ func UserBootstrapScript(uid, gid int) string {
 	return fmt.Sprintf(`D=/space; M=/space/.claude/.cl-owner; R=/space/.claude-launcher/ready; U=%[1]d; G=%[2]d
 [ -L "$D/.claude-launcher" ] && rm -f "$D/.claude-launcher"; [ -L "$D/.claude" ] && rm -f "$D/.claude"; [ -L "$M" ] && rm -f "$M"
 rm -f "$R" 2>/dev/null
-%[6]scur=$(cat "$M" 2>/dev/null); own=$(stat -c %%u:%%g "$D" 2>/dev/null)
+cur=$(cat "$M" 2>/dev/null); own=$(stat -c %%u:%%g "$D" 2>/dev/null)
 %[7]s
 if [ "$cur" != "$U:$G" ]; then
   if chown -R -h %[1]d:%[2]d /space 2>/dev/null; then mkdir -p $D/.claude && rm -f "$M" && (set -C; printf '%%s' "$U:$G" > "$M") && chown -h %[1]d:%[2]d $D/.claude "$M"; fi
@@ -43,7 +43,7 @@ fi
 %[8]s
 if ! E=$(%[3]s true 2>&1); then echo "échec de l'abandon des privilèges : $(printf %%s "$E" | head -c 300)" >&2; exit 1; fi
 %[3]s sh -c 'test -w /space && test -w . && mkdir -p /space/.claude/home/.config' || { echo "%[4]s" >&2; exit 1; }
-%[3]s sh -c ': > /space/.claude-launcher/ready' 2>/dev/null || { mkdir -p /space/.claude-launcher && : > "$R"; }
+%[6]s%[3]s env MISS="$miss" sh -c 'mkdir -p /space/.claude-launcher 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > /space/.claude-launcher/tools-missing; else rm -f /space/.claude-launcher/tools-missing; fi; : > /space/.claude-launcher/ready' 2>/dev/null || { mkdir -p /space/.claude-launcher && : > "$R"; }
 P='trap "exit 0" TERM INT; while :; do sleep 3600 & wait $!; done'
 exec %[3]s env %[5]s sh -c "$P"
 `, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsScript, StorageForeignCheck, StorageWorkdirFix)
@@ -104,19 +104,23 @@ func ExplainApplyError(stderr string) error {
 //     distribution de l'image (signatures du gestionnaire de paquets) : aucun binaire téléchargé hors dépôt.
 //
 // claude est installé plus tard par l'uid du traitement (installUserClaude). Aucun « % » dans ce texte (inséré dans un Sprintf).
-const UserToolsScript = `need=""
+const UserToolsScript = `T=""; command -v timeout >/dev/null 2>&1 && T="timeout ${CL_PKG_TIMEOUT:-90}"
+TG=""; command -v timeout >/dev/null 2>&1 && TG="timeout ${CL_PKG_TIMEOUT_GH:-40}"
+AO="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=1"
+need=""
 for c in tmux git curl; do command -v $c >/dev/null 2>&1 || need="$need $c"; done
 if [ -n "$need" ]; then
-  if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $need >/dev/null 2>&1
-  elif command -v apk >/dev/null 2>&1; then apk add --no-cache $need >/dev/null 2>&1
-  elif command -v dnf >/dev/null 2>&1; then dnf install -y -q $need >/dev/null 2>&1
+  if command -v apt-get >/dev/null 2>&1; then { DEBIAN_FRONTEND=noninteractive $T apt-get $AO update -qq && DEBIAN_FRONTEND=noninteractive $T apt-get $AO install -y -qq $need; } >/dev/null 2>&1
+  elif command -v apk >/dev/null 2>&1; then $T apk add --no-cache $need >/dev/null 2>&1
+  elif command -v dnf >/dev/null 2>&1; then $T dnf install -y -q $need >/dev/null 2>&1
   fi
 fi
+miss=""; for c in tmux git curl; do command -v $c >/dev/null 2>&1 || miss="$miss $c"; done
 gt="${CL_GH_TRIED:-/space/.claude-launcher/gh-install-tried}"
 if ! command -v gh >/dev/null 2>&1 && ! { [ -f "$gt" ] && [ $(( $(date +%s) - $(stat -c %Y "$gt" 2>/dev/null || echo 0) )) -lt 86400 ]; }; then
-  if command -v apt-get >/dev/null 2>&1; then { DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gh; } >/dev/null 2>&1
-  elif command -v apk >/dev/null 2>&1; then apk add --no-cache github-cli >/dev/null 2>&1
-  elif command -v dnf >/dev/null 2>&1; then dnf install -y -q gh >/dev/null 2>&1
+  if command -v apt-get >/dev/null 2>&1; then { DEBIAN_FRONTEND=noninteractive $TG apt-get $AO update -qq && DEBIAN_FRONTEND=noninteractive $TG apt-get $AO install -y -qq gh; } >/dev/null 2>&1
+  elif command -v apk >/dev/null 2>&1; then $TG apk add --no-cache github-cli >/dev/null 2>&1
+  elif command -v dnf >/dev/null 2>&1; then $TG dnf install -y -q gh >/dev/null 2>&1
   fi
   command -v gh >/dev/null 2>&1 || { mkdir -p "$(dirname "$gt")" 2>/dev/null && : > "$gt" 2>/dev/null; }
 fi

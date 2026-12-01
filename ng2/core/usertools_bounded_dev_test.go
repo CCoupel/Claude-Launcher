@@ -1,0 +1,54 @@
+package core
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Installation des outils bornée : un gestionnaire de paquets qui bloque (réseau injoignable) ne bloque jamais le bootstrap — il rend la main au délai, la liste des outils manquants est connue.
+func TestToolsInstallBoundedAndMissingReported(t *testing.T) {
+	tm, err := exec.LookPath("timeout")
+	if err != nil {
+		t.Skip("timeout absent")
+	}
+	dir, _ := toolsBin281(t, "curl") // tmux et git manquent
+	_ = os.Symlink(tm, filepath.Join(dir, "timeout"))
+	if sl, err := exec.LookPath("sleep"); err == nil {
+		_ = os.Symlink(sl, filepath.Join(dir, "sleep"))
+	}
+	fakePM281(t, dir, "apt-get", "sleep 20")
+	c := exec.Command("/bin/sh", "-c", UserToolsScript+"\necho MISS=$miss")
+	c.Env = []string{"PATH=" + dir, "CL_PKG_TIMEOUT=1", "CL_PKG_TIMEOUT_GH=1", "CL_GH_TRIED=" + filepath.Join(dir, "state", "gh-tried")}
+	start := time.Now()
+	out, err := c.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if d := time.Since(start); d > 8*time.Second {
+		t.Errorf("le bootstrap a attendu %v un gestionnaire de paquets bloqué", d)
+	}
+	if !strings.Contains(string(out), "MISS= tmux git") {
+		t.Errorf("outils manquants non rapportés : %q", out)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
+	if !strings.Contains(string(b), "Acquire::ForceIPv4=true") || !strings.Contains(string(b), "Acquire::http::Timeout=15") {
+		t.Errorf("options apt bornées absentes :\n%s", b)
+	}
+}
+
+// Ordre du script : contrôles de stockage et chown AVANT toute installation réseau ; ready après les outils.
+func TestBootstrapOrderStorageBeforeTools(t *testing.T) {
+	s := UserBootstrapScript(2000, 2000)
+	idx := func(sub string) int { return strings.Index(s, sub) }
+	chown, workdir, tools, ready := idx("chown -R -h 2000:2000"), idx(`W=$(pwd)`), idx(`command -v timeout`), idx("tools-missing")
+	if !(chown >= 0 && chown < workdir && workdir < tools && tools < ready) {
+		t.Errorf("ordre incorrect : chown=%d workdir=%d outils=%d ready=%d", chown, workdir, tools, ready)
+	}
+	if strings.Index(s, "StorageForeign") >= 0 || idx("find \"$D\"") > tools {
+		t.Error("contrôle I1 après les outils")
+	}
+}
