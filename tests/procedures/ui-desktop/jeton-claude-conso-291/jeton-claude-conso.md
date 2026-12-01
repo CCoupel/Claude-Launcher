@@ -88,13 +88,6 @@
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
--------|--------|-----------------|----------------|------|
-| 1 | Si un statut `allowed_warning` est observable (consommation elevee) : lire le bandeau et la ligne concernee. | Alerte orange « consommation claude : seuil d'avertissement atteint (semaine) » ; ligne en ton orange ; non cliquable. | | |
-| 2 | Si la limite est atteinte (`rejected`) : lire le bandeau. | Alerte rouge « limite claude atteinte jusqu'a <reinitialisation> » ; ligne en rouge. | | |
-| 3 | Si aucun des deux n'est observable | **N/T** avec le motif (couvert par les tests automatiques avec faux serveur). | | |
-
-**Verdict** : [ ] PASS  [ ] FAIL
-
 ---
 
 ### Scenario 6 — Cadence, « Rafraichir » et cout
