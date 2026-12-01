@@ -43,9 +43,10 @@ fi
 %[8]s
 if ! E=$(%[3]s true 2>&1); then echo "échec de l'abandon des privilèges : $(printf %%s "$E" | head -c 300)" >&2; exit 1; fi
 %[3]s sh -c 'test -w /space && test -w . && mkdir -p /space/.claude/home/.config && test -w /space/.claude' || { echo "%[4]s" >&2; exit 1; }
-%[6]s%[3]s env MISS="$miss" sh -c 'mkdir -p /space/.claude-launcher 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > /space/.claude-launcher/tools-missing; else rm -f /space/.claude-launcher/tools-missing; fi; : > /space/.claude-launcher/ready' 2>/dev/null || { mkdir -p /space/.claude-launcher && : > "$R"; }
+%[6]s%[3]s env MISS="$miss" sh -c 'mkdir -p /space/.claude-launcher 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > /space/.claude-launcher/tools-missing; else rm -f /space/.claude-launcher/tools-missing; fi; : > /space/.claude-launcher/ready' 2>/dev/null || { mkdir -p /space/.claude-launcher && ( set -C; : > "$R" ); }
 P='trap "exit 0" TERM INT; while :; do sleep 3600 & wait $!; done'
-( %[9]s ) </dev/null >/space/.claude-launcher/gh-install.log 2>&1 &
+SP="%[3]s"
+( %[9]s ) </dev/null >/var/log/cl-gh-install.log 2>&1 &
 exec %[3]s env %[5]s sh -c "$P"
 `, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsEssential, StorageForeignCheck, StorageWorkdirFix, UserToolsGh)
 }
@@ -131,7 +132,8 @@ if ! command -v gh >/dev/null 2>&1 && ! { [ -f "$gt" ] && [ $(( $(date +%s) - $(
   elif command -v dnf >/dev/null 2>&1; then $TG dnf install -y -q gh
   fi
   # marqueur d'ÉCHEC seulement (horodaté) : la prochaine ouverture réessaie après CL_GH_RETRY secondes ; rien n'est posé quand gh est installé
-  if command -v gh >/dev/null 2>&1; then rm -f "$gt" 2>/dev/null; else mkdir -p "$(dirname "$gt")" 2>/dev/null && : > "$gt" 2>/dev/null; fi
+  # le bootstrap tourne en ROOT : le marqueur (dossier du volume, modifiable par l'utilisateur — liens) est écrit SOUS L'UID DU TRAITEMENT ($SP), jamais en root ; le journal va sous /var/log (root seul)
+  if command -v gh >/dev/null 2>&1; then rm -f "$gt" 2>/dev/null; else $SP /bin/sh -c 'mkdir -p "$(dirname "$1")" && : > "$1"' sh "$gt" 2>/dev/null; fi
 fi
 `
 

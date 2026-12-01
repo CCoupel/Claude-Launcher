@@ -75,8 +75,8 @@ func TestToolsSingleAptUpdateAndGhAfterReady(t *testing.T) {
 	if !(ready > 0 && gh > ready) {
 		t.Errorf("gh doit venir APRÈS ready : ready=%d gh=%d", ready, gh)
 	}
-	if !strings.Contains(s, "</dev/null >/space/.claude-launcher/gh-install.log 2>&1 &") {
-		t.Error("gh non lancé en arrière-plan avec son journal gh-install.log")
+	if !strings.Contains(s, "</dev/null >/var/log/cl-gh-install.log 2>&1 &") {
+		t.Error("gh non lancé en arrière-plan avec son journal /var/log/cl-gh-install.log")
 	}
 }
 
@@ -113,5 +113,36 @@ func TestGhInstallMarkerOnlyOnFailureAndRetries(t *testing.T) {
 	}
 	if _, err := os.Stat(state); err == nil {
 		t.Error("marqueur d'échec resté après un succès")
+	}
+}
+
+// Sécurité (a1) : le bootstrap ROOT n'écrit jamais dans le dossier du volume en suivant un lien posé par l'utilisateur — marqueur gh écrit SOUS l'uid du traitement ($SP), journal sous /var/log, repli de ready en O_EXCL.
+func TestBootstrapRootNeverWritesVolumeFollowingLinks(t *testing.T) {
+	dir, _ := toolsBin281(t, "tmux", "git", "curl")
+	fakePM281(t, dir, "apt-get", `exit 1`) // échec : marqueur posé
+	splog := filepath.Join(dir, "sp.log")
+	sp := filepath.Join(dir, "sp")
+	_ = os.WriteFile(sp, []byte("#!/bin/sh\necho \"$*\" >> "+splog+"\nexec \"$@\"\n"), 0o755)
+	state := filepath.Join(dir, "state", "gh-tried")
+	c := exec.Command("/bin/sh", "-c", UserToolsScript+"\ntrue")
+	c.Env = []string{"PATH=" + dir, "CL_GH_TRIED=" + state, "SP=" + sp}
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if _, err := os.Stat(state); err != nil {
+		t.Fatal("marqueur absent")
+	}
+	if b, _ := os.ReadFile(splog); !strings.Contains(string(b), "sh -c") {
+		t.Errorf("le marqueur n'a pas été écrit par l'intermédiaire de $SP (uid du traitement) : %q", b)
+	}
+	s := UserBootstrapScript(2000, 2000)
+	if strings.Contains(s, "gh-install.log") && !strings.Contains(s, "/var/log/cl-gh-install.log") {
+		t.Error("journal gh dans le volume")
+	}
+	if strings.Contains(s, `&& : > "$R"`) || strings.Contains(s, `: > "$gt"`) && !strings.Contains(s, "$SP /bin/sh -c") {
+		t.Error("écriture ROOT suivant un lien dans le dossier du volume")
+	}
+	if !strings.Contains(s, `( set -C; : > "$R" )`) {
+		t.Error("repli de ready non exclusif (O_EXCL)")
 	}
 }

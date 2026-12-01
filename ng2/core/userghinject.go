@@ -134,7 +134,7 @@ func (e Engine) UserGitSetup(obj, image, tok string) []string {
 			case "PENDING":
 				why = " (installation de gh en cours dans le conteneur : rouvre dans un instant)"
 			case "FAILED":
-				why = " (installation de gh échouée : voir /space/.claude-launcher/gh-install.log dans le conteneur)"
+				why = " (installation de gh échouée : voir /var/log/cl-gh-install.log dans le conteneur)"
 			}
 		}
 		return []string{"`gh` absent de l'image " + img + why + " : git https sans jeton (push/pull demanderont un mot de passe) — ajoute `gh` à ton image ou utilise une image qui le contient"}
@@ -265,10 +265,16 @@ func SourceEnvLocal(tmux func(args ...string) *exec.Cmd, cmds string) error {
 	f.Close()
 	if out, err := tmux("source-file", f.Name()).CombinedOutput(); err != nil { // la raison de tmux (jamais le contenu du fichier : tmux ne le recopie pas), 1re ligne
 		why, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-		if why = ScrubMessage(why); why != "" {
-			return errors.New("tmux source-file : " + why)
+		// liste blanche (jamais la ligne brute de tmux : chemin de socket, nom de session…)
+		switch m := strings.ToLower(why); {
+		case strings.Contains(m, "no server running"), strings.Contains(m, "server exited"), strings.Contains(m, "error connecting"):
+			return errors.New("tmux source-file : serveur tmux absent")
+		case strings.Contains(m, "can't find session"), strings.Contains(m, "no current session"), strings.Contains(m, "session not found"):
+			return errors.New("tmux source-file : session tmux introuvable")
+		case strings.Contains(m, "permission denied"):
+			return errors.New("tmux source-file : Permission denied")
 		}
-		return err
+		return errors.New("tmux source-file : échec (cause non classée)")
 	}
 	return nil
 }

@@ -164,9 +164,36 @@ func (e Engine) safeWriteOnce(obj, path string, content []byte, max int) (error,
 	case errors.As(err, &ee) && ee.ExitCode() == 5:
 		return errors.New("écriture refusée : la cible est un lien ou n'est pas un fichier ordinaire"), false
 	}
-	why, _, _ := strings.Cut(strings.TrimSpace(eb.b.String()), "\n") // la vraie raison (errno de l'outil ou erreur d'exec), jamais le contenu écrit
-	if strings.TrimSpace(why) != "" {
-		return errors.New("écriture impossible dans ton stockage : " + ScrubMessage(why)), isContainerGone(why)
+	why, _, _ := strings.Cut(strings.TrimSpace(eb.b.String()), "\n")
+	code := -1
+	if ee != nil {
+		code = ee.ExitCode()
 	}
-	return errors.New("écriture impossible dans ton stockage"), false
+	// la cause est une LISTE BLANCHE (jamais la ligne brute de l'outil : elle peut citer l'API, un compte de service, un nom de pod ou un chemin)
+	if cause := WriteCause(why); cause != "" {
+		return errors.New("écriture impossible dans ton stockage : " + cause), isContainerGone(why)
+	}
+	return fmt.Errorf("écriture impossible dans ton stockage (cause non classée, code de sortie %d)", code), isContainerGone(why)
+}
+
+// WriteCause : cause nommée d'un échec d'écriture/exec d'après la sortie d'erreur de l'outil — LISTE BLANCHE ; "" si non reconnue. Le texte brut n'est jamais repris.
+func WriteCause(line string) string {
+	m := strings.ToLower(line)
+	for _, c := range []struct{ pat, say string }{
+		{"permission denied", "Permission denied"},
+		{"read-only file system", "Read-only file system"},
+		{"no space left on device", "No space left on device"},
+		{"disk quota exceeded", "Disk quota exceeded"},
+		{"operation not permitted", "Operation not permitted"},
+		{"input/output error", "Input/output error"},
+		{"too many open files", "Too many open files"},
+	} {
+		if strings.Contains(m, c.pat) {
+			return c.say
+		}
+	}
+	if isContainerGone(line) {
+		return "conteneur absent ou pas en marche"
+	}
+	return ""
 }

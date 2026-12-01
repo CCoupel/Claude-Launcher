@@ -124,3 +124,33 @@ func TestCreateKeepsProjectOnToolsMissing(t *testing.T) {
 		t.Errorf("objet arrêté=%v supprimé=%v (arrêté sans suppression attendu) :\n%v", stopped, removed, r.calls())
 	}
 }
+
+// Sécurité (b1) : la cause d'un échec d'écriture est une LISTE BLANCHE — jamais la ligne brute (IP d'API, compte de service, nom de pod, chemin).
+func TestWriteCauseWhitelist(t *testing.T) {
+	for line, want := range map[string]string{
+		"mktemp: failed to create file via template '/space/.claude/.cl-tmp.XXXXXX': Permission denied": "Permission denied",
+		"tee: /space/x: Read-only file system":                                               "Read-only file system",
+		"tee: write error: No space left on device":                                          "No space left on device",
+		"tee: Disk quota exceeded":                                                           "Disk quota exceeded",
+		"error: unable to upgrade connection: container not found (\"main\")":                "conteneur absent ou pas en marche",
+		"error: cannot exec into a container in a completed pod; current phase is Succeeded": "conteneur absent ou pas en marche",
+		"Error from server (Forbidden): pods \"cl-abc-0\" is forbidden: User \"system:serviceaccount:ns:sa\" cannot create 10.1.2.3:6443": "",
+	} {
+		got := WriteCause(line)
+		if got != want {
+			t.Errorf("%q → %q, attendu %q", line, got, want)
+		}
+		for _, bad := range []string{"10.1.2.3", "serviceaccount", "cl-abc-0", "/space/"} {
+			if strings.Contains(got, bad) {
+				t.Errorf("cause brute reprise (%s) : %q", bad, got)
+			}
+		}
+	}
+	r, _, e := ptools(t)
+	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\ncase \"$1\" in exec) cat >/dev/null; echo 'Error from server (Forbidden): pods \"cl-abc-0\" forbidden: serviceaccount ns:sa 10.1.2.3:6443' >&2; exit 3 ;; esac\n"
+	_ = os.WriteFile(filepath.Join(r.dir, "docker"), []byte(script), 0o755)
+	err := e.safeWrite("cl-x", UserTmuxConf, []byte("x"), 4<<10)
+	if err == nil || strings.Contains(err.Error(), "10.1.2.3") || strings.Contains(err.Error(), "serviceaccount") || strings.Contains(err.Error(), "cl-abc-0") || !strings.Contains(err.Error(), "code de sortie 3") {
+		t.Errorf("message : %v (cause non classée avec code de sortie, sans texte brut attendu)", err)
+	}
+}
