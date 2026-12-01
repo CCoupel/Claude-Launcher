@@ -146,7 +146,7 @@ Les versions de PROD (v7.0.0) n'ont jamais reçu ces mécanismes. Le correctif e
 - `env:` d'un projet (#285) : variables `NOM: valeur` dans `env.yaml` (projet > `EXTRA_ENVS` pour un même nom), injectées par stdin ;
   liste sensible et valeurs qui ressemblent à un secret refusées sans répéter la valeur ; résumé d'approbation d'un projet cloné
   listant les variables. **Pas de secret dans `env.yaml`** : il est versionné avec le dépôt
-- Bootstrap du conteneur (#281) : `gh` est installé comme tmux, git et curl, au mieux ; un échec n'est pas rejoué avant 24 h
+- Bootstrap du conteneur (#281) : `gh` est installé comme tmux, git et curl, au mieux ; après un échec, nouvel essai après 15 min (#292)
   (marqueur `gh-install-tried`), bandeau nommé. Une image sans `gh` dans ses dépôts demande une image personnelle
 - Backend injoignable (#259) : états classés `ok`, « injoignable depuis … », « identifiants à renouveler », « droits insuffisants »,
   `degraded`, `refused` et « ⏸ en pause » dans la colonne État de la page Backends ; alerte orange non masquable après 5 min ;
