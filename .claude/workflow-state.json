@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T13:43:47Z",
+  "updated_at": "2026-12-01T13:47:31Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -119,7 +119,7 @@
         "ci_sha": "fc22b15",
         "qa": "VALIDATED WITH RESERVATIONS (_work/reports/qa-lot5-conformite.md)",
         "qualif": "7.1.0.40 (rév. helm 95, bump 6104f8c)",
-        "notes": "GATE LOT-5 : validation partielle ; #302 EN COURS : .40 déployée (projet conservé à l'échec d'environnement, tmux/.claude), création à retester sous capture",
+        "notes": "GATE LOT-5 : validation quasi complète ; #302 DONE (vérifiée serveur QUALIF .40) ; restent G1/R1 et la validation finale",
         "validations": {
           "259": "B1–B7 (sc. 4-10) OK, QUALIF .34",
           "291": "J1 (sc. 11) OK, QUALIF .34 ; alerte de seuil retirée b655a9c à revérifier",
@@ -131,9 +131,10 @@
           "292": "C3 (sc. 17) OK .34",
           "249": "D1 relecture doc (sc. 19) OK .34",
           "303": "O1+O2 plan complémentaire OK, QUALIF .37",
-          "securite": "C4 (18), S1/S2 (2, 3) OK"
+          "securite": "C4 (18), S1/S2 (2, 3) OK",
+          "302": "création toto/test2 OK, QUALIF .40 (ready 2 min 13 s ; tmux/git/curl OK ; gh absent)"
         },
-        "reste": "#302 (création : chown corrigé en .38, mais outils absents car apt > 130 s ; décision à prendre), G1/R1 non faits"
+        "reste": "G1/R1 non faits ; gh non installé en arrière-plan (réserve)"
       }
     }
   },
