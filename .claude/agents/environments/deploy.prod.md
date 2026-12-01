@@ -93,7 +93,7 @@ Aucun certificat n'est généré ni signé à la main : `openssl` ne sert qu'à 
 
 Contrat : `contracts/helm-values.md` (« Valeurs `auth.*` », `externalIngress.*`), `contracts/auth.md`. Valeurs de PROD : `PRIVATE/PROD/values-local.yaml`
 (auth GitHub + compte local interne, `externalIngress` sur `coupel.net` + `pathPrefix: /claude`, sans certificat : celui de `coupel.net` par SNI).
-Release `claude-launcher` (namespace `claude-ng2`), révision courante **9** (v6.9.0).
+Release `claude-launcher` (namespace `claude-ng2`), révision courante **10** (v7.0.0, vérifiée le 2026-12-01).
 
 1. **Même GitHub App que QUALIF** : fichier source `PRIVATE/GLOBAL/github-app.txt` ; `PRIVATE/GLOBAL/github-client-id|secret` (600, sans fin de ligne) ;
    paire validée (`access_token` + `code=invalid` → `bad_verification_code`, corps `client_id=…&client_secret=…&code=invalid` joint par `&`, `--data @fichier`).
@@ -110,7 +110,7 @@ Release `claude-launcher` (namespace `claude-ng2`), révision courante **9** (v6
    (nom de clé à vérifier dans `contracts/auth.md` §8).
 6. **Contrôles après upgrade** : rollout ; `/healthz` interne au pod (`kubectl -n claude-ng2 exec statefulset/claude-launcher -c launcher -- curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8082/healthz` → `200`) ;
    sans identité, `https://launcher.local/` et `https://coupel.net/claude/` ne répondent que la connexion (`401` sur `/api/`, `302` ailleurs) ; connexion GitHub réelle par l'utilisateur ; pods de projets en marche conservés (P6, signalés sur les cartes, recréés à la réouverture) ; sessions claude en cours **non coupées**.
-7. **Retour arrière** : `helm rollback claude-launcher 9 -n claude-ng2` (v6.9.0, sans authentification) ; le Secret `claude-launcher-github` est inoffensif et peut rester. Un `helm upgrade` jamais avec `--reuse-values`.
+7. **Retour arrière** : `helm rollback claude-launcher 10 -n claude-ng2` (v7.0.0 ; la révision 9 est la v6.9.0, sans authentification) ; le Secret `claude-launcher-github` est inoffensif et peut rester. Un `helm upgrade` jamais avec `--reuse-values`.
 8. **Ingress externe** : ACTIVÉ en PROD v7.0.0 (décision utilisateur, `coupel.net` + `/claude`, risque d'origine partagée accepté) ; contrôler d'abord le test externe `Host: launcher.local` hors LAN (403 attendu) tant que la v6.9.0 tourne.
 9. Sidecar figé par empreinte : `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048` ; contrôler l'image rendue du sidecar comme celle du launcher (étape 2 ci-dessus).
 
