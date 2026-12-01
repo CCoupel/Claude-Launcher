@@ -66,3 +66,69 @@ exit 0
 		t.Errorf("manifeste sans cl.boot : %v", err)
 	}
 }
+
+func k8sEngine281(t *testing.T) Engine {
+	t.Helper()
+	s15Setup(t)
+	sp := s15Space(t, s15Alice, s15Yaml("mon-k8s"))
+	s15Vault(t, sp, "mon-k8s", s15Kubeconfig("k"))
+	b, ok := s15Backend(t, sp, "mon-k8s")
+	if !ok {
+		t.Fatal("backend k8s non chargé")
+	}
+	return Engine{b}
+}
+
+// docker et podman : la commande d'un conteneur ne se change pas — jamais de « kubectl patch » (ni aucun appel kubectl) pour eux.
+func TestBootstrapJamaisDePatchPourDockerEtPodman281(t *testing.T) {
+	for _, typ := range []string{"docker", "podman"} {
+		s15Setup(t)
+		sp := s15Space(t, s15Alice, "backends:\n  d:\n    type: "+typ+"\n    host: tcp://93.184.216.34:2376\n    volume: vol\n")
+		bs, err := sp.LoadBackends()
+		if err != nil || len(bs) == 0 {
+			t.Fatalf("%s : backend : %v", typ, err)
+		}
+		e := Engine{bs[0]}
+		if e.B.K8s() {
+			t.Fatalf("%s pris pour k8s", typ)
+		}
+		bin := t.TempDir()
+		log := filepath.Join(bin, "calls.log")
+		fake := "#!/bin/sh\necho \"ARGV: $*\" >> \"" + log + "\"\nexit 0\n"
+		for _, n := range []string{"kubectl", "docker", "podman"} {
+			_ = os.WriteFile(filepath.Join(bin, n), []byte(fake), 0o755)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		var out bytes.Buffer
+		e.refreshUserBootstrap(e.ObjectName("toto", "test"), &out)
+		if c, _ := os.ReadFile(log); len(c) != 0 || out.Len() != 0 {
+			t.Errorf("%s : commande lancée ou sortie : %q / %q", typ, c, out.String())
+		}
+	}
+}
+
+// Échec du « kubectl patch » : l'ouverture CONTINUE (refreshUserBootstrap ne rend aucune erreur, le démarrage suit), une note nommée est dite, rien n'est cassé.
+func TestBootstrapEchecDuPatchNeBloquePas281(t *testing.T) {
+	e := k8sEngine281(t)
+	bin := t.TempDir()
+	log := filepath.Join(bin, "calls.log")
+	script := `#!/bin/sh
+echo "ARGV: $*" >> "` + log + `"
+case "$*" in
+  *"get statefulset"*) printf '|0' ;;
+  *patch*) echo "Error from server (Forbidden)" >&2; exit 1 ;;
+esac
+exit 0
+`
+	_ = os.WriteFile(filepath.Join(bin, "kubectl"), []byte(script), 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var out bytes.Buffer
+	e.refreshUserBootstrap(e.ObjectName("toto", "test"), &out)
+	c, _ := os.ReadFile(log)
+	if !strings.Contains(string(c), "patch statefulset") {
+		t.Fatalf("patch non tenté :\n%s", c)
+	}
+	if !strings.Contains(out.String(), "mise à jour du script de démarrage impossible") || strings.Contains(out.String(), "Forbidden") {
+		t.Errorf("note attendue, sans le message brut de kubectl : %q", out.String())
+	}
+}

@@ -157,8 +157,10 @@ func TestClaude286cOldTokenBanner(t *testing.T) {
 	}
 }
 
-// claudeTokenSet : un jeton que le point de consommation ne valide pas (401, ou injoignable) → refusé, RIEN d'écrit, valeur absente de la réponse et de l'audit.
+// claudeTokenSet : un jeton que le point de consommation ne peut pas vérifier (injoignable, 429, 5xx) → refusé, RIEN d'écrit, valeur absente de la réponse et de l'audit.
 func TestClaude286cSetRefusedWritesNothing(t *testing.T) {
+	// point de consommation FACTICE injoignable : sans lui le test appelait le vrai api.anthropic.com (401 → jeton enregistré « non lisible », ou refus selon le réseau du poste)
+	t.Cleanup(core.SetClaudeUsageURLForTest("http://127.0.0.1:1/"))
 	u := ub257Start(t)
 	_, res, e := u.call(t, "alice", "claudeTokenSet", map[string]any{"token": claudeCanary286})
 	msg, refused := ub257Refusal(res, e)
