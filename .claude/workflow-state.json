@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T15:08:28Z",
+  "updated_at": "2026-12-01T15:09:45Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -112,25 +112,21 @@
         "issues": [
           259,
           249,
+          290,
           291,
           292,
-          290,
-          293,
-          294,
           282,
           283,
+          293,
+          294,
           302,
-          303,
-          304,
-          305,
-          311,
-          312
+          303
         ],
         "phase": "release-prep",
         "ci_sha": "fc22b15",
         "qa": "VALIDATED WITH RESERVATIONS (_work/reports/qa-lot5-conformite.md)",
         "qualif": "7.1.0.42 (rév. helm 97, bump 1feb090)",
-        "notes": "Préparation de la release 7.1.0 (décision du 2026-12-01) ; #306 #307 #308 #309 déplacées en v7.1.1 (milestone 42) ; plan: _work/reports/plan-publication-7.1.0.md",
+        "notes": "Préparation de la release 7.1.0 ; LOT-5 = issues validées seulement ; #304 #305 #311 #312 (+ #306-#309) en v7.1.1 ; plan : _work/reports/plan-publication-7.1.0.md",
         "validations": {
           "259": "B1–B7 (sc. 4-10) OK, QUALIF .34",
           "291": "J1 (sc. 11) OK, QUALIF .34 ; alerte de seuil retirée b655a9c à revérifier",
@@ -145,14 +141,24 @@
           "securite": "C4 (18), S1/S2 (2, 3) OK",
           "302": "création toto/test2 OK, QUALIF .40 (ready 2 min 13 s ; tmux/git/curl OK ; gh absent)"
         },
-        "reste": "aucun bloquant sauf QA rév. 5 + revue de code ; validations différées : #304, #312, #305, G1/R1 (à valider au retour des dépôts Ubuntu ou en 7.1.1) ; #311 à valider",
+        "reste": "aucun bloquant sauf QA rév. 5 + revue de code ; les issues non validées sont reportées en v7.1.1 (milestone 42) ; les issues validées sont fermées à la release",
         "validations_differees": {
           "304": "gh (73af78d) : validation d'un pod neuf différée, dépôts Ubuntu HS le 2026-12-01",
           "312": "changement d'image (ce88547) : différée (pod neuf)",
           "305": "alerte de limite de session (91f0f3e) : différée",
           "G1/R1": "scénarios du complément non faits, différés",
           "311": "UI bandeau (838851d, 2d4219b) : à valider côté utilisateur, non bloquant"
-        }
+        },
+        "reportees_7_1_1": [
+          304,
+          305,
+          306,
+          307,
+          308,
+          309,
+          311,
+          312
+        ]
       }
     }
   },
