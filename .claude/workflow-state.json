@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T11:00:31Z",
+  "updated_at": "2026-12-01T11:04:08Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -117,7 +117,7 @@
         "ci_sha": "fc22b15",
         "qa": "VALIDATED WITH RESERVATIONS (_work/reports/qa-lot5-conformite.md)",
         "qualif": "7.1.0.36 (rév. helm 91, bump 4b47afe)",
-        "notes": "GATE en cours ; #302 : correctif 55e21a9 (chown non récursif du dossier de projet) déployé en QUALIF .36, création à valider sous un nouveau nom (toto/test3)"
+        "notes": "GATE en cours ; #302 DONE (création toto/test3 vérifiée en QUALIF 7.1.0.36 par le serveur, correctifs c5b082c + a5e04b9 + 55e21a9) ; restent à valider les autres issues du lot"
       }
     }
   },
