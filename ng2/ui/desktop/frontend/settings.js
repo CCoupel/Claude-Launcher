@@ -2175,6 +2175,14 @@ function stPageGithubUser(p) {
 // ── Jeton claude de l'utilisateur (#286, LOT-4) : boîte « Claude (consommation) » sous « Consommation », MÊME composant que la boîte GitHub ─────────────
 // Contrat user-backends.md §4 / §11 : claudeTokenStatus {set, sha256, since, usage:{ok, err?}}, claudeTokenSet {token} -> {ok, since} | {ok:false, msg}, claudeTokenDelete.
 // Le jeton (claude setup-token) n'est JAMAIS réaffiché : champ vidé dès l'envoi, œil grisé ; la vérification (401/403 refusés, « non vérifié » si injoignable) est celle du serveur.
+// Forme d'un jeton `claude setup-token` : sk-ant-oat01-… (contrat §4). Une clé API est refusée nommément, un autre préfixe aussi.
+function clFormCheck(v) {
+  if (/^sk-ant-api/.test(v)) return 'c\'est une clé API, pas un jeton claude setup-token';
+  if (!/^sk-ant-oat01-/.test(v)) return 'forme inattendue : attendu sk-ant-oat01-…';
+  if (!/^[A-Za-z0-9_-]{1,512}$/.test(v)) return 'jeton invalide : 1 à 512 caractères [A-Za-z0-9_-] attendus';
+  return '';
+}
+const CL_REFRESH_MS = 60000; // « Rafraîchir » : au plus une relecture par minute
 const CL_OLD_MONTHS = 11; // alerte « à renouveler » (jeton valable environ 1 an)
 function clMonthsSince(d) { const n = new Date(); return Math.max(0, (n.getFullYear() - d.getFullYear()) * 12 + (n.getMonth() - d.getMonth()) - (n.getDate() < d.getDate() ? 1 : 0)); }
 const clAgo = (m) => (m < 1 ? 'il y a moins d\'un mois' : 'il y a ' + m + ' mois');
@@ -2206,6 +2214,8 @@ function stPageClaudeUser(p) {
   const send = stBtn('Enregistrer le jeton', () => {
     const v = i.value.trim(); if (!v) return;
     i.value = ''; // vidé dès l'envoi, jamais réaffiché
+    const bad = clFormCheck(v); // contrôle de forme AVANT l'envoi : une clé API n'est jamais transmise (messages du contrat §4 ; le serveur reste l'autorité)
+    if (bad) { C.res = { err: bad }; stRenderPage(); return; }
     clAct(async (c) => {
       const r = await call('claudeTokenSet', { token: v });
       c.res = !r || r.ok === false ? { err: (r && r.msg) || 'jeton refusé : rien n\'a été enregistré' } : { ok: 'Jeton claude enregistré' + (r.usageReadable === false ? '.' : ' : ta consommation est relue avec lui.'), warn: r.warning || (r.usageReadable === false ? 'jeton enregistré, mais la consommation reste illisible avec lui' : '') };
@@ -2223,9 +2233,18 @@ function stPageClaudeUser(p) {
     if (old) hint.append(el('span', 't-orange', ' · à renouveler : créé ' + clAgo(months)));
   } else hint.textContent = source === 'hub' ? 'aucun jeton collé : la consommation et les sessions utilisent les identifiants du hub (/login) ; colle un jeton pour le préférer.' : 'aucun jeton enregistré : sans lui, la consommation reste vide et claude demandera /login dans chaque projet.';
   const srcTxt = source === 'token' ? 'jeton collé' + (st.sha256 ? ' · empreinte ' + st.sha256 : '') + (valid ? ' · ' + ghDay(since) : '') : source === 'hub' ? 'identifiants du hub (/login)' : 'aucune (consommation vide)';
-  const rows = [['Source de la consommation', el('span', source === 'none' ? 't-orange' : 't-green', srcTxt), 'le jeton collé est préféré aux identifiants du hub'],
+  const renew = !!(st.usage && st.usage.renew); // 401/403 : jeton refusé ou révoqué (un nouveau jeton révoque l'ancien)
+  const left = Math.max(0, CL_REFRESH_MS - (Date.now() - (C.refreshedAt || 0)));
+  const rb = stBtn(left > 0 ? 'Rafraîchir (' + Math.ceil(left / 1000) + ' s)' : 'Rafraîchir', () => clAct(async (c) => {
+    c.refreshedAt = Date.now();
+    const r = await call('claudeUsageRefresh');
+    if (r && r.ok === false) { if (r.retryIn) c.refreshedAt = Date.now() - CL_REFRESH_MS + r.retryIn * 1000; c.res = { err: r.msg || 'relecture refusée' }; } else c.res = { ok: 'Consommation relue.' };
+  }));
+  rb.disabled = !!C.busy || left > 0 || !st.set; rb.title = !st.set ? 'colle d\'abord un jeton' : left > 0 ? 'au plus une relecture par minute' : 'relit la consommation maintenant (au plus une fois par minute)';
+  const rows = [['Source de la consommation', (() => { const w2 = el('span', ''); w2.append(el('span', source === 'none' || renew ? 't-orange' : 't-green', srcTxt + (renew ? ' — à renouveler' : '')), ' ', rb); return w2; })(), 'le jeton collé est préféré aux identifiants du hub'],
     ...(st.usageNote ? [['', el('span', 't-orange', st.usageNote), '']] : []), /* usageNote : texte du serveur tel quel */ ['Jeton claude', w, ''], ['', hint, ''],
-    ['', el('span', 'dim', 'Dans un terminal : claude setup-token, puis colle le jeton ; il sert à lire ta consommation et il est fourni à toutes tes sessions de projet (jamais aux backends) ; stocké en clair dans ton coffre (#279).'), '']];
+    ['', el('span', 'dim', 'Sur ton poste : claude setup-token, puis colle le jeton (sk-ant-oat01-…). Il vaut environ 1 an. Regénérer un jeton révoque le précédent : colle alors le nouveau ici. Il sert à lire ta consommation et il est fourni à toutes tes sessions de projet (jamais aux backends) ; stocké en clair dans ton coffre (#279).'), '']];
+  if (renew) rows.push(['', el('span', 't-orange', '⚠ à renouveler : jeton claude refusé ou révoqué (un nouveau jeton révoque l\'ancien) — recrée-le avec claude setup-token et colle-le ici.'), '']);
   const f = stForm(rows); f.classList.add('ghform'); body.appendChild(f);
   if (st.set && st.usage && st.usage.ok === false) body.appendChild(el('div', 'fe err', '✗ ' + (st.usage.unreadable ? 'jeton enregistré, consommation illisible : ' : 'dernière lecture de la consommation : ') + (st.usage.err || 'échec')));
   if (C.res) body.appendChild(el('div', 'fe ' + (C.res.err ? 'err' : 'ok'), (C.res.err ? '✗ ' : '✓ ') + (C.res.err || C.res.ok)));

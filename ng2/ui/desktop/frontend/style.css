@@ -126,7 +126,9 @@ html, body { margin: 0; height: 100%; background: var(--bg-deep); color: var(--t
 .alert.green { background: var(--alert-green); color: var(--green); }
 .alert.yellow { background: var(--alert-yellow); color: var(--yellow); }
 .alert.orange { background: var(--alert-orange); color: var(--orange); }
+.alert.red { background: var(--alert-red); color: var(--red); } /* #291 : limite claude atteinte (rejected) */
 #usage { display: grid; grid-template-columns: minmax(calc(56 * var(--tu)), auto) minmax(0, 1fr) calc(40 * var(--tu)) auto; gap: calc(5 * var(--tu)) calc(8 * var(--tu)); align-items: center; font-size: calc(12 * var(--tu)); }
+#usage .lab.lim { color: var(--text); font-weight: 600; }
 #usage .lab { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #usage .bar { height: calc(6 * var(--tu)); border-radius: calc(3 * var(--tu)); background: var(--bar); overflow: hidden; }
 #usage .bar > div { height: calc(6 * var(--tu)); border-radius: calc(3 * var(--tu)); }

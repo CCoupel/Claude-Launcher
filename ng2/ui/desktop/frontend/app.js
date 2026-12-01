@@ -391,7 +391,7 @@ function renderHead() {
   } else {
     const col = { blue: 'var(--blue)', yellow: 'var(--yellow)', red: 'var(--red)', dim: 'var(--dim)' };
     for (const r of s.usage) {
-      const lab = el('span', 'lab', r.label); lab.title = r.label;
+      const lab = el('span', 'lab' + (r.limiting ? ' lim' : ''), (r.limiting ? '◂ ' : '') + r.label); lab.title = r.tip || (r.limiting ? r.label + ' : fenêtre qui limite' : r.label); // #291 : fenêtre représentative qui limite mise en avant, infobulle (seuil franchi, statut)
       const bar = el('div', 'bar'); const f = el('div'); f.style.width = (r.passed ? 0 : r.pct) + '%'; f.style.background = col[r.tone] || col.blue; bar.appendChild(f);
       const pct = el('span', 'pct t-' + (r.tone === 'blue' ? 'blue' : r.tone), r.passed ? '—' : r.pct + ' %');
       const rst = el('span', 'rst', r.passed ? 'réinit. passée' : r.reset);

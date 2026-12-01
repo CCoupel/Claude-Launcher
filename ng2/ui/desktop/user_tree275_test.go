@@ -222,7 +222,7 @@ func TestClientEtatsBackend259(t *testing.T) {
 		t.Skip("node absent : simulation ignorée")
 	}
 	wd, _ := os.Getwd()
-	out, err := exec.Command(node, filepath.Join(wd, "testdata", "backend_state259.js"), filepath.Join(wd, "frontend", "settings.js")).CombinedOutput()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "backend_ui259.js"), filepath.Join(wd, "frontend", "settings.js")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}

@@ -55,7 +55,7 @@ const ago = (months) => { const d = new Date(); d.setMonth(d.getMonth() - months
   for (const [label, msg] of [['refus 401/403', 'jeton claude refusé : recrée-le avec claude setup-token'], ['non vérifié', 'non vérifié, rien n\'a été enregistré']]) {
     await check(label + ' : message nommé du serveur', async () => {
       setReply = { ok: false, msg }; const p = await render(), inp = find(p, (n) => n.tag === 'input'), btn = find(p, (n) => n.tag === 'button' && /Enregistrer le jeton/.test(n.text()));
-      inp.value = 'x'; btn.onclick(); await wait(20); assert.strictEqual(ST.cl.res.err, msg); assert.strictEqual(inp.value, '');
+      inp.value = 'sk-ant-oat01-ok'; btn.onclick(); await wait(20); assert.strictEqual(ST.cl.res.err, msg); assert.strictEqual(inp.value, '');
     });
   }
   await check('Supprimer : claudeTokenDelete', async () => { calls.length = 0; const b = find(await render(), (n) => n.tag === 'button' && n.text().trim() === 'Supprimer'); assert.ok(b); b.onclick(); await wait(20); assert.ok(calls.some((c) => c[0] === 'claudeTokenDelete')); });
@@ -65,9 +65,33 @@ const ago = (months) => { const d = new Date(); d.setMonth(d.getMonth() - months
   await check('jeton enregistré mais consommation illisible : avertissement et état dits', async () => {
     setReply = { ok: true, since: new Date().toISOString(), usageReadable: false, warning: 'consommation illisible avec ce jeton' };
     const p = await render(), inp = find(p, (n) => n.tag === 'input'), btn = find(p, (n) => n.tag === 'button' && /Enregistrer le jeton/.test(n.text()));
-    inp.value = 'x'; btn.onclick(); await wait(20); assert.strictEqual(ST.cl.res.warn, 'consommation illisible avec ce jeton');
+    inp.value = 'sk-ant-oat01-ok'; btn.onclick(); await wait(20); assert.strictEqual(ST.cl.res.warn, 'consommation illisible avec ce jeton');
     status = { set: true, sha256: 'x', since: ago(1), source: 'token', usage: { ok: false, unreadable: true, err: 'point injoignable' } };
     const t = (await render()).text(); assert.ok(/jeton enregistré, consommation illisible : point injoignable/.test(t), t.slice(0, 300));
+  });
+  // #291 : procédure, forme du jeton (contrôle AVANT envoi), « à renouveler », « Rafraîchir » (≤ 1/min)
+  await check('procédure affichée : claude setup-token, sk-ant-oat01-, ~1 an, regénérer révoque le précédent', async () => {
+    status = { set: false, usage: { ok: true } }; const t = (await render()).text();
+    assert.ok(/claude setup-token/.test(t) && /sk-ant-oat01-/.test(t) && /environ 1 an/.test(t) && /Regénérer un jeton révoque le précédent/.test(t), t.slice(0, 500));
+  });
+  for (const [label, tok, re] of [['clé API', 'sk-ant-api03-ABC', /c'est une clé API, pas un jeton claude setup-token/], ['autre préfixe', 'ghp_XYZ', /forme inattendue : attendu sk-ant-oat01-…/]]) {
+    await check('forme du jeton : ' + label + ' refusé nommément, JAMAIS envoyé, champ vidé', async () => {
+      status = { set: false, usage: { ok: true } }; calls.length = 0;
+      const p = await render(), inp = find(p, (n) => n.tag === 'input'), btn = find(p, (n) => n.tag === 'button' && /Enregistrer le jeton/.test(n.text()));
+      inp.value = tok; btn.onclick(); await wait(20);
+      assert.ok(re.test(ST.cl.res.err || ''), JSON.stringify(ST.cl.res)); assert.ok(!calls.some((c) => c[0] === 'claudeTokenSet'), 'jeton transmis au serveur'); assert.strictEqual(inp.value, '');
+    });
+  }
+  await check('401/403 : « à renouveler » (jeton refusé ou révoqué, un nouveau révoque l\'ancien)', async () => {
+    status = { set: true, sha256: 'x', since: ago(1), source: 'token', usage: { ok: false, renew: true, err: 'jeton claude refusé ou révoqué' } };
+    const t = (await render()).text(); assert.ok(/à renouveler/.test(t) && /refusé ou révoqué/.test(t) && /un nouveau jeton révoque l'ancien/.test(t), t.slice(0, 500));
+  });
+  await check('« Rafraîchir » : claudeUsageRefresh, puis grisé 60 s ; refus serveur retryIn respecté ; absent de sens sans jeton', async () => {
+    status = { set: true, sha256: 'x', since: ago(1), source: 'token', usage: { ok: true } }; calls.length = 0;
+    let p = await render(), b = find(p, (n) => n.tag === 'button' && /^Rafraîchir/.test(n.text().trim())); assert.ok(b && !b.disabled, 'bouton Rafraîchir absent ou grisé');
+    b.onclick(); await wait(20); assert.ok(calls.some((c) => c[0] === 'claudeUsageRefresh'));
+    const p2 = new N('div'); stPageClaudeUser(p2); const b2 = find(p2, (n) => n.tag === 'button' && /^Rafraîchir/.test(n.text().trim())); assert.ok(b2.disabled && /\(\d+ s\)/.test(b2.text()), 'pas grisé après relecture : ' + b2.text());
+    status = { set: false, usage: { ok: true } }; const p3 = await render(); assert.ok(find(p3, (n) => n.tag === 'button' && /^Rafraîchir/.test(n.text().trim())).disabled, 'actif sans jeton');
   });
   await check('page Launcher : boîte Claude sous « Consommation », utilisateur seulement', async () => {
     status = { set: false, usage: { ok: true } };
@@ -95,7 +119,7 @@ const ago = (months) => { const d = new Date(); d.setMonth(d.getMonth() - months
     const note = 'consommation actuellement lue avec les identifiants du hub ; ton jeton collé sera utilisé pour la consommation dans une prochaine version (v7.2.0)';
     status = { set: true, tokenSet: true, sha256: 'ab12cd34…ef56', since: ago(2), source: 'token', usageSource: 'hub', usageNote: note, usage: { ok: true } };
     const t = (await render()).text(); assert.ok(/identifiants du hub \(\/login\)/.test(t) && t.includes(note) && /empreinte SHA256 ab12cd34…ef56/.test(t), t.slice(0, 500));
-    assert.ok(/Source de la consommation\s+identifiants du hub \(\/login\)\s+le jeton collé est préféré/.test(t), 'source de consommation autre que le hub : ' + t.slice(0, 300));
+    assert.ok(/Source de la consommation\s+identifiants du hub \(\/login\)(?:\s+Rafraîchir(?: \(\d+ s\))?)?\s+le jeton collé est préféré/.test(t), 'source de consommation autre que le hub : ' + t.slice(0, 300));
   });
   await check('source absente (ancien serveur) : déduite de set', async () => { status = { set: true, sha256: 'x', since: ago(1), usage: { ok: true } }; assert.ok(/jeton collé/.test((await render()).text())); status = { set: false, usage: { ok: true } }; assert.ok(/aucune/.test((await render()).text())); });
   if (ko) { console.log(ko + ' KO'); process.exit(1); }

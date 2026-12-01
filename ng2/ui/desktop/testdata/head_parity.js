@@ -30,6 +30,12 @@ let ko = 0;
 for (const [n, s] of Object.entries(snaps)) {
   try { const a = run(null, s), u = run({ admin: false, login: 'alice' }, s); assert.strictEqual(a, u, 'rendu différent admin / utilisateur'); assert.ok(a.length > 20); } catch (e) { ko++; console.log('KO', n, '—', e.message); }
 }
+try { // #291 : ligne qui limite mise en avant + infobulle (seuil franchi), alerte rouge (limite atteinte) / orange (avertissement), identiques admin / utilisateur
+  const lim = Object.assign({}, base, { usage: [{ label: 'Session (5 h)', pct: 40, tone: 'blue', reset: 'dans 2 h' }, { label: 'Semaine (7 j)', pct: 80, tone: 'yellow', reset: 'ven.', limiting: true, tip: 'seuil de 75 % dépassé' }] });
+  const a1 = run(null, lim), u1 = run({ admin: false, login: 'alice' }, lim); assert.strictEqual(a1, u1, 'ligne qui limite : rendu différent admin / utilisateur');
+  assert.ok(/lab lim/.test(a1) && /◂ Semaine \(7 j\)/.test(a1) && !/◂ Session/.test(a1), 'fenêtre qui limite non mise en avant : ' + a1.slice(0, 200));
+  for (const [color, text] of [['orange', '⚠ consommation claude : seuil d\'avertissement atteint (semaine)'], ['red', '⚠ limite claude atteinte jusqu\'à 14:00']]) { const o = run({ admin: false }, Object.assign({}, base, { usage: [], alerts: [{ kind: 'claude-conso', color, text, click: false }] })); assert.ok(!/✕/.test(o) && o.includes(color), color + ' : masquable ou mauvaise couleur'); }
+} catch (e) { ko++; console.log('KO usage 5h/7d —', e.message); }
 try { // #259 : alerte backend-<nom> (injoignable depuis 5 min, identifiants à renouveler, droits insuffisants) : orange, non masquable
   for (const t of ['⚠ backend nas injoignable depuis 5 min', '⚠ backend nas : identifiants à renouveler', '⚠ backend nas : droits insuffisants']) { const o = run({ admin: false }, Object.assign({}, base, { usage: [], alerts: [{ kind: 'backend-nas', color: 'orange', text: t, click: false }] })); assert.ok(!/✕/.test(o) && /orange/.test(o), t + ' masquable ou non orange'); }
 } catch (e) { ko++; console.log('KO alertes backend —', e.message); }
