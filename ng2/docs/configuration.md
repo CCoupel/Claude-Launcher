@@ -919,7 +919,7 @@ Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres
   un `$` n'est pas développé. **`CLAUDE_OPTIONS`** n'admet que lettres, chiffres, espaces, `- _ = . , : / @ +` et `${NOM}` (pas
   de chaînage, de redirection ni de `;`).
 - **Paquets dans vos conteneurs** : sans root, les `packages` de votre `env.yaml` ne sont **pas** installés (la page Conteneurs
-  le signale). Utilisez une image personnelle déclarée dans `images:`, ou un `setup` dans `$HOME`.
+  le signale). Installez-les avec un `setup` dans `$HOME`.
 - **tmux plus ancien que 3.2** : les variables sont posées par `set-environment` puis le premier pane est relancé ; un bandeau nommé
   signale le cas si cela échoue (seuls les nouveaux panes les reçoivent).
 - **Deux espaces de réglages** : « ⚙ Mes paramètres » (Backends, Pools, Défauts, Launcher, Conteneurs) et, pour l'administrateur
@@ -935,7 +935,7 @@ Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres
   nom. Les variables sensibles (`ANTHROPIC_*`, `*_PROXY`, `LD_*`, `NODE_OPTIONS`…) et les valeurs qui ressemblent à un secret sont
   refusées, sans que la valeur soit répétée. **N'y mettez pas de secret** : `env.yaml` est versionné avec le dépôt.
 - **Installation de `gh`** : fournie par le bootstrap du conteneur, comme tmux, git et curl. Après un échec, un nouvel essai a lieu après 15 min ;
-  un bandeau le signale. Si `gh` manque dans vos dépôts d'image, utilisez une image personnelle.
+  un bandeau le signale. Si la distribution de l'image ne fournit pas `gh`, le bandeau le signale ; vous pouvez alors changer l'image du projet.
 - **Adresse des fichiers** : `/files/<identité>/<catégorie>/<projet>/…`, où `<identité>` est votre login GitHub en minuscules. Un
   ancien lien `/files/<catégorie>/<projet>/…` est redirigé jusqu'à la v7.2.0 ; `/files/<projet>/…` ne fonctionne plus. L'URL
   de vos projets est donnée à chaque session par la consigne du navigateur. Un autre espace renvoie `403`.
@@ -961,7 +961,7 @@ sans lui, les variables ne sont pas posées et la note le dit.
 **Migration de la release 7.1.0.** Dans l'ordre : fermez puis rouvrez les projets utilisateur en marche (le script de démarrage
 est mis à jour à l'ouverture, marqueur `cl.boot`) ; sur docker ou podman, recréez le conteneur ; régénérez le jeton
 `claude setup-token` et collez le nouveau (l'ancien est révoqué) ; faites tourner le PAT GitHub et les secrets des variables.
-Une image de base qui contient déjà `tmux`, `git`, `curl` et `gh` évite l'attente d'installation au premier démarrage.
+Les outils (`tmux`, `git`, `curl`, `gh`) sont installés par le bootstrap dans l'image générique du projet ; si les dépôts de la distribution sont lents ou injoignables, l'attente peut atteindre quelques minutes au premier démarrage.
 Le guide des backends (Role minimale, pools, dépannage) est dans [backends-utilisateur.md](backends-utilisateur.md).
 
 ### Plusieurs launchers sur un même projet

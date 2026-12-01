@@ -672,8 +672,7 @@ Contrat : `contracts/user-backends.md` §7 bis, §8 (repli tmux), `contracts/aut
   session tmux est certaine (`SessionAbsentSure`). Pas d'arrêt automatique ailleurs ; relance sur Ouvrir ou F5 seulement.
 - **Injection de l'environnement** : `EXTRA_ENVS` par stdin (noms réservés et `$` refusés). Repli pour tmux < 3.2 par
   `set-environment` puis `respawn-pane -k` ; si le respawn échoue, seuls les nouveaux panes ont les variables.
-- **Paquets sans root** : `packages` de `env.yaml` non installés dans un conteneur sans root. Passer par une image personnelle
-  (`images:`) ou un `setup` dans `$HOME`.
+- **Paquets sans root** : `packages` de `env.yaml` non installés dans un conteneur sans root. Installer ces paquets avec un `setup` dans `$HOME`.
 - **Dette** : PC1 à confirmer par l'utilisateur ; README au dernier lot.
 
 ### 10. Ajouts v7.1.0 — LOT-3.3 cycle 3 (espaces, pools, `env:`, #281 et #285)
@@ -694,7 +693,7 @@ Contrat : `contracts/user-backends.md` §3 (pools), §5 (placement v6), §6 bis 
 - **`env:` du projet** : priorité projet > `EXTRA_ENVS`, liste sensible et valeurs « secret » refusées sans écho, résumé
   d'approbation avec le nom, la valeur et l'origine. Même règle pour l'admin et l'utilisateur. `env.yaml` est versionné : pas de secret.
 - **Bootstrap `gh`** : installé au mieux, idempotent, nouvel essai après 15 min en cas d'échec (#292), bandeau
-  nommé en cas d'échec. Une image sans `gh` dans ses dépôts demande une image personnelle.
+  nommé en cas d'échec. Si la distribution de l'image ne fournit pas `gh`, le bandeau le signale.
 - **Correctifs du cycle 2** : `access.deny` d'un utilisateur ne grise plus ses propres fichiers ; le bouton « config » garde le
   projet pointé.
 - **Dette** : README au dernier lot ; PC1 à confirmer ; `backends-utilisateur.md` (cité au plan C10) n'existe pas encore.

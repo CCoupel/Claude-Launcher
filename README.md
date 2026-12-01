@@ -272,7 +272,7 @@ en plus l'administration du serveur.
 - Les fichiers d'un projet ont une nouvelle adresse : `/files/<identité>/<catégorie>/<projet>/…` (**v7.1.0, incompatible**).
   Les anciennes adresses sont redirigées jusqu'à la v7.2.0.
 - Un projet qui ne peut pas s'installer (outils manquants, bootstrap refusé, réseau) **reste**, arrêté, avec la cause nommée ;
-  « Ouvrir » réessaie. Pour éviter l'attente d'installation, utilisez une image qui contient déjà `tmux`, `git`, `curl` et `gh`.
+  « Ouvrir » réessaie. Les outils (`tmux`, `git`, `curl`, `gh`) sont installés au démarrage depuis les dépôts de la distribution ; vous pouvez changer l'image du projet.
 - Procédure de déploiement et dépannage des backends : [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
 
 > **Avant de coller un jeton `claude setup-token`** : il est exposé à toutes vos sessions de projet, y compris à un dépôt cloné

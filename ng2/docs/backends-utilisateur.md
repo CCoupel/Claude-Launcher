@@ -215,8 +215,9 @@ Un projet n'est pas un simple conteneur : au premier démarrage, un **bootstrap*
    `/var/log/cl-gh-install.log` (dans le conteneur, hors du volume). Un échec ne bloque pas le projet : après 15 min, une nouvelle tentative a lieu
    à l'ouverture suivante.
 
-**Recommandation : une image de base qui contient déjà `tmux`, `git`, `curl` et `gh`.** Le miroir de paquets de votre
-cluster peut être lent : une image préparée supprime l'attente et ses risques. Déclarez-la dans `images:` de votre `backends.yaml`.
+**Image générique.** Le launcher n'impose pas d'image préparée : le bootstrap installe `tmux`, `git`, `curl` (puis `gh`) avec le
+gestionnaire de paquets de l'image. Si les dépôts de la distribution sont lents ou injoignables, le projet est conservé arrêté avec
+un message nommé : rouvrez-le pour réessayer.
 
 ### En cas d'échec d'environnement
 

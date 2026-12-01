@@ -18,7 +18,7 @@ Migration de la release 7.1.0 (à faire dans l'ordre) :
 - **Projets utilisateur** : fermer puis rouvrir chaque projet en marche (le script de démarrage est mis à jour à l'ouverture, marqueur `cl.boot`).
 - **Docker et podman** : recréer le conteneur des projets en marche.
 - **Jeton claude** : régénérer `claude setup-token` et coller le nouveau jeton (l'ancien est révoqué) ; faire tourner le PAT GitHub et les secrets des variables d'environnement.
-- **Image de base** : préinstaller `tmux`, `git`, `curl` et `gh` dans l'image (l'installation au démarrage dépend du miroir de paquets et peut être lente).
+- **Outils du démarrage** : `tmux`, `git`, `curl` et `gh` sont installés au démarrage depuis les dépôts de la distribution de l'image ; si ces dépôts sont injoignables, le projet est conservé arrêté, « Ouvrir » réessaie, et l'image du projet peut être changée.
 
 Puis **faites tourner** (révoquez et recréez) :
 - le PAT GitHub (`GH_TOKEN`, `GITHUB_PERSONAL_ACCESS_TOKEN`) ;
@@ -136,7 +136,7 @@ Les versions de PROD (v7.0.0) n'ont jamais reçu ces mécanismes. Le correctif e
 - Repli tmux < 3.2 (#281) : variables posées par `set-environment`, puis premier pane relancé par `respawn-pane -k` ; si cela échoue,
   seuls les nouveaux panes reçoivent les variables (bandeau nommé)
 - Paquets de `env.yaml` d'un conteneur sans root (#281) : `packages` ne sont **pas** installés ; une note le dit dans la page Conteneurs.
-  Utiliser une image personnelle déclarée dans `images:`, ou `setup` dans `$HOME`
+  Utiliser `setup` dans `$HOME` pour les installer
 - Séparation « Mes paramètres » / « Administration » (#285) : la fenêtre de réglages a deux espaces. « Mes paramètres » (admin et
   utilisateur) : Backends, Pools, Défauts, Launcher (clés communes), Conteneurs. « Administration » (admin seul) : Plateforme,
   Ce poste, Serveur de maquettes, Interface web. Le Launcher de l'admin est scindé en clés communes et Plateforme, sans changement de valeur
@@ -147,7 +147,7 @@ Les versions de PROD (v7.0.0) n'ont jamais reçu ces mécanismes. Le correctif e
   liste sensible et valeurs qui ressemblent à un secret refusées sans répéter la valeur ; résumé d'approbation d'un projet cloné
   listant les variables. **Pas de secret dans `env.yaml`** : il est versionné avec le dépôt
 - Bootstrap du conteneur (#281) : `gh` est installé comme tmux, git et curl, au mieux ; après un échec, nouvel essai après 15 min (#292)
-  (marqueur `gh-install-tried`), bandeau nommé. Une image sans `gh` dans ses dépôts demande une image personnelle
+  (marqueur `gh-install-tried`), bandeau nommé. si la distribution de l'image ne fournit pas `gh`, le bandeau le signale
 - Backend injoignable (#259) : états classés `ok`, « injoignable depuis … », « identifiants à renouveler », « droits insuffisants »,
   `degraded`, `refused` et « ⏸ en pause » dans la colonne État de la page Backends ; alerte orange non masquable après 5 min ;
   terminaux déconnectés, puis rattachés à la **même** session tmux (même objet, même date de création)
