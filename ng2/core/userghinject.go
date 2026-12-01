@@ -273,6 +273,12 @@ func SourceEnvLocal(tmux func(args ...string) *exec.Cmd, cmds string) error {
 			return errors.New("tmux source-file : session tmux introuvable")
 		case strings.Contains(m, "permission denied"):
 			return errors.New("tmux source-file : Permission denied")
+		case strings.Contains(m, "too long"):
+			return errors.New("tmux source-file : chemin de socket trop long")
+		case strings.Contains(m, "unknown option"), strings.Contains(m, "unknown command"), strings.Contains(m, "command not found"):
+			return errors.New("tmux source-file : commande ou option tmux inconnue (version de tmux ?)")
+		case strings.Contains(m, "no such file or directory"):
+			return errors.New("tmux source-file : fichier ou socket introuvable")
 		}
 		return errors.New("tmux source-file : échec (cause non classée)")
 	}

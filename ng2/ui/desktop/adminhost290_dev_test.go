@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -14,11 +13,16 @@ func TestAdminHostClaudeToken290(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux absent")
 	}
-	t.Setenv("TMUX", "")                 // jamais le tmux d'une session englobante (la CI peut tourner dans tmux)
-	t.Setenv("TMUX_TMPDIR", t.TempDir()) // socket propre à CE test : aucun partage avec une autre tranche de la suite
-	sock := fmt.Sprintf("cl290-%d-%d", os.Getpid(), time.Now().UnixNano()%1000000)
+	t.Setenv("TMUX", "") // jamais le tmux d'une session englobante (la CI peut tourner dans tmux)
+	// socket Unix : sun_path ≤ 104 caractères — un t.TempDir() (nom du test + TMPDIR de la CI) dépasse vite ; dossier COURT sous /tmp, socket explicite (-S), supprimés à la fin
+	dir, derr := os.MkdirTemp("/tmp", "cl290")
+	if derr != nil {
+		t.Skipf("pas de dossier court : %v", derr)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sockPath := dir + "/s"
 	tmux := func(args ...string) *exec.Cmd {
-		c := exec.Command("tmux", append([]string{"-L", sock, "-f", "/dev/null"}, args...)...)
+		c := exec.Command("tmux", append([]string{"-S", sockPath, "-f", "/dev/null"}, args...)...)
 		c.Env = os.Environ()
 		return c
 	}
