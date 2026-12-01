@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-11-30T12:30:55Z",
+  "updated_at": "2026-12-01T08:18:46Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -17,7 +17,9 @@
     275,
     284,
     285,
-    286
+    286,
+    290,
+    291
   ],
   "milestone_num": 37,
   "plan": ".claude/workflow/plan-v7.1.0.md",
@@ -38,7 +40,7 @@
     "valide": "GATE 2"
   },
   "lots": {
-    "current": "LOT-4",
+    "current": "LOT-5",
     "items": {
       "LOT-1": {
         "status": "completed",
@@ -83,17 +85,21 @@
         "validation": "GATE LOT-3.3 cycle 3 : validé par l'utilisateur ; 3 GATE refusés/ajustés avant"
       },
       "LOT-4": {
-        "status": "pending",
+        "status": "completed",
         "issues": [
           284,
           286
-        ]
+        ],
+        "ci_sha": "932f470",
+        "validation": "GATE LOT-4 : 22 OK, 0 KO (7.1.0.33)"
       },
       "LOT-5": {
         "status": "pending",
         "issues": [
           259,
-          249
+          249,
+          290,
+          291
         ]
       }
     }
