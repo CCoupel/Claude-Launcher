@@ -214,3 +214,16 @@ func TestClientBoiteClaudeUtilisateur286(t *testing.T) {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}
 }
+
+// #259 (LOT-5, R3) : états d'un backend dans l'interface (colonne État, « En pause », arbre, onglet déconnecté, alerte non masquable) — settings.js et app.js RÉELS sous node.
+func TestClientEtatsBackend259(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "backend_state259.js"), filepath.Join(wd, "frontend", "settings.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}

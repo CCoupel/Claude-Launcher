@@ -30,6 +30,9 @@ let ko = 0;
 for (const [n, s] of Object.entries(snaps)) {
   try { const a = run(null, s), u = run({ admin: false, login: 'alice' }, s); assert.strictEqual(a, u, 'rendu différent admin / utilisateur'); assert.ok(a.length > 20); } catch (e) { ko++; console.log('KO', n, '—', e.message); }
 }
+try { // #259 : alerte backend-<nom> (injoignable depuis 5 min, identifiants à renouveler, droits insuffisants) : orange, non masquable
+  for (const t of ['⚠ backend nas injoignable depuis 5 min', '⚠ backend nas : identifiants à renouveler', '⚠ backend nas : droits insuffisants']) { const o = run({ admin: false }, Object.assign({}, base, { usage: [], alerts: [{ kind: 'backend-nas', color: 'orange', text: t, click: false }] })); assert.ok(!/✕/.test(o) && /orange/.test(o), t + ' masquable ou non orange'); }
+} catch (e) { ko++; console.log('KO alertes backend —', e.message); }
 try { // #286 : alertes claude-… (sans jeton, refusé / expiré, 11 mois) : orange, non masquables (dismiss indisponible côté utilisateur)
   for (const k of ['claude-absent', 'claude-refuse', 'claude-11mois']) { const o = run({ admin: false }, Object.assign({}, base, { usage: [], alerts: [{ kind: k, color: 'orange', text: '⚠ jeton claude', click: false }] })); assert.ok(!/✕/.test(o) && /orange/.test(o), k + ' masquable ou non orange : ' + o); }
 } catch (e) { ko++; console.log('KO alertes claude —', e.message); }

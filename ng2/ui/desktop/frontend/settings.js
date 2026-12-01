@@ -137,6 +137,7 @@ function stBackendValue(b) {
   if (b.volumes && Object.keys(b.volumes).length) v.volumes = b.volumes;
   if (b.kubeconfig) v.kubeconfig = b.kubeconfig; // true (coffre) ou chemin (#193)
   if (b.spread != null) v.spread = !!b.spread;
+  if (b.paused === true) v.paused = true; // backend mis en pause par l'utilisateur (#259) : plus de sondage, d'alerte ni de tentative de terminal
   if (b.pod && Object.keys(b.pod).length) v.pod = b.pod;
   return v;
 }
@@ -468,10 +469,24 @@ function stRenderPage(soft) {
 }
 
 // ── Backends ───────────────────────────────────────────────────────────────
+// États d'un backend (#259, contrat §10) : texte et ton par état, d'après `state` ; sans `state` (admin, ancien serveur) : ok / text comme avant.
+const ST_STATE_VIEW = {
+  unreachable: (s) => ['t-yellow', '⊘ injoignable' + (s.since ? ' depuis ' + fmtAge(s.since).replace('il y a ', '') : '')],
+  forbidden: () => ['t-yellow', '⚠ identifiants à renouveler'],
+  degraded: (s) => ['t-yellow', '⚠ ' + (s.reason || 'droits insuffisants')],
+  refused: (s) => ['t-yellow', '⚠ ' + (s.reason || 'ssh interdit en mode serveur')],
+  paused: () => ['t-dim', '⏸ en pause'],
+};
 function stStateCell(name) {
   const s = ST.states[name];
   if (!s) return el('span', 'dim', '…');
   if (s.pending) return el('span', 'dim', '… test en cours');
+  const view = s.state && ST_STATE_VIEW[s.state];
+  if (view) {
+    const [tone, txt] = view(s), c = el('span', tone, txt);
+    c.title = [s.reason, (s.machines || []).map((m) => m.name + ' : ' + (m.state || '') + (m.reason ? ' (' + m.reason + ')' : '')).join(' ; ')].filter(Boolean).join(' — ') || txt;
+    return c;
+  }
   const c = el('span', s.ok ? 't-green' : 't-yellow', (s.ok ? '● ' : '⚠ ') + (s.text || ''));
   c.title = s.text || ''; // texte complet en infobulle (la cellule le coupe par « … »)
   return c;
@@ -542,7 +557,10 @@ function stBackendForm(b) {
   // espace utilisateur : le type d'un backend ENREGISTRÉ ne change pas (un kubeconfig ou des certificats ne se déposent que sur un backend
   // déjà du bon type, et un k8s sans kubeconfig est refusé : c'était l'impasse « enregistrer d'abord / déposer d'abord ») ; on ajoute un nouveau backend
   if (stUserSpace() && b._orig) { typeSel.disabled = true; typeSel.title = 'le type d\'un backend enregistré ne change pas : ajoute un nouveau backend'; }
-  rows.push(['Type', typeSel, stUserSpace() && b._orig ? 'le type d\'un backend enregistré ne change pas : « + Ajouter » pour en créer un d\'un autre type (kubeconfig ou TLS collés avec la fiche)' : '']);
+  const typeRow = ['Type', typeSel, stUserSpace() && b._orig ? 'le type d\'un backend enregistré ne change pas : « + Ajouter » pour en créer un d\'un autre type (kubeconfig ou TLS collés avec la fiche)' : ''];
+  rows.push(typeRow);
+  // « En pause » (#259, espace utilisateur) : backend éteint volontairement — plus de sondage, de découverte, d'alerte ni de reprise de terminal ; rien n'est arrêté ni supprimé
+  if (stUserSpace()) rows.push(['En pause', stCheck(b.paused === true, 'mettre ce backend en pause', (v) => { stEdited(); b.paused = v ? true : false; stRenderPage(); stRenderFoot(); }), b.paused ? 'backend en pause : aucun sondage ni alerte ; reprends-le en décochant, un sondage repart aussitôt' : 'à cocher quand tu éteins ce backend volontairement : évite l\'alerte « injoignable » ; rien n\'est arrêté ni supprimé']);
   const t = b.type;
   const us = stUserSpace();
   if (us && (t === 'podman' || t === 'docker')) {

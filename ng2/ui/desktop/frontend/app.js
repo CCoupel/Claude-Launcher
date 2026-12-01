@@ -382,7 +382,7 @@ function renderHead() {
     const t = el('span', 'txt', a.text); t.title = a.text;
     if (a.click) t.onclick = () => (a.kind === 'hubcfg' ? diagBox() : call('alert', { kind: a.kind }));
     const x = el('span', 'x', '✕'); x.title = 'masquer (Ctrl+U)'; x.onclick = () => call('dismiss', { kind: a.kind });
-    if (/^(github|claude)/.test(a.kind)) d.append(t); else d.append(t, x); // alerte GitHub (quota / injoignable, #199 ; « github-… » : jeton GitHub de l'utilisateur, #281 ; « claude-… » : jeton claude, #286) : non masquable
+    if (/^(github|claude|backend-)/.test(a.kind)) d.append(t); else d.append(t, x); // alerte GitHub (quota / injoignable, #199 ; « github-… » : jeton GitHub de l'utilisateur, #281 ; « claude-… » : jeton claude, #286 ; « backend-<nom> » : backend injoignable depuis 5 min, retirée seule au retour ou à la pause, #259) : non masquable
     al.appendChild(d);
   }
   const u = $('usage'); u.textContent = '';
@@ -529,6 +529,8 @@ function fmtAge(iso) {
 function projState(r) {
   const gone = r.missing && typeof r.missing === 'object' ? r.missing : null, un = r.unreachable && typeof r.unreachable === 'object' ? r.unreachable : null;
   if (gone) return { kind: 'gone', icon: '✗', tone: 't-red', label: 'introuvable', title: 'introuvable sur ' + (gone.backend || 'le backend') + (gone.seen ? ' (vu le ' + fmtDate(gone.seen) + ')' : '') + ' — Purger efface la trace seulement' };
+  if (un && un.state === 'paused') return { kind: 'unreach', icon: '⏸', tone: 't-dim', label: 'en pause', title: 'backend ' + (un.backend || '') + ' en pause : reprends-le dans sa fiche (Mes paramètres › Backends) · nom et catégorie seulement ; ouvrir / fermer / F5 désactivés' };
+  if (un && (un.state === 'forbidden' || un.state === 'degraded')) return { kind: 'unreach', icon: '⊘', tone: 't-yellow', label: '', title: 'backend ' + (un.backend || '') + (un.state === 'forbidden' ? ' : identifiants à renouveler' : ' : droits insuffisants') + (un.since ? ' depuis ' + fmtAge(un.since).replace('il y a ', '') : '') + (un.reason ? ' — ' + un.reason : '') + ' · nom et catégorie seulement ; ouvrir / fermer / F5 désactivés' };
   if (un) return { kind: 'unreach', icon: '⊘', tone: 't-dim', label: '', title: (un.backend ? 'backend ' + un.backend + ' injoignable' : 'backend injoignable') + (un.since ? ' depuis ' + fmtAge(un.since).replace('il y a ', '') : '') + (un.reason ? ' — ' + un.reason : '') + ' · nom et catégorie seulement ; ouvrir / fermer / F5 désactivés' };
   if (r.stopped) return { kind: 'stopped', icon: '○', tone: 't-dim', label: 'arrêté', title: 'arrêté' + (r.stateAt ? ' · état du ' + fmtDate(r.stateAt) + ' (' + fmtAge(r.stateAt) + ')' : '') };
   return {};
@@ -1493,6 +1495,7 @@ function renderTabs() {
     if (tv.tip) d.title = tv.tip;
     d.append(el('span', '', tv.title), el('span', 'slot'));
     if (t.state === 'opening') d.append(el('span', 'st', '⏳'));
+    if (t.state === 'disconnected') { const dc = el('span', 'st t-yellow', '⊘'); dc.title = 'déconnecté' + (t.reason ? ' : ' + t.reason : ' : backend injoignable') + ' — la session tmux est intacte, reprise automatique'; d.append(dc); } // #259
     if (t.state === 'error') d.append(el('span', 'st t-red', '⚠'));
     if (t.readOnly) d.append(el('span', 'st', '👁'));
     const x = el('span', 'x', '×'); x.title = 'détacher (la session continue dans tmux)';
@@ -2872,8 +2875,14 @@ function notifyChanges(s) {
   notified.upd = g ? g.text : '';
 }
 
+// Onglet « déconnecté » (#259) : au rattachement automatique (retour à un autre état) le terminal est resynchronisé (replay du serveur).
+function reattachedTabs(prev, next) {
+  const was = new Set(((prev && prev.tabs) || []).filter((t) => t.state === 'disconnected').map((t) => t.path));
+  return ((next && next.tabs) || []).filter((t) => was.has(t.path) && t.state !== 'disconnected').map((t) => t.path);
+}
 function applyState(s) {
   notifyChanges(s);
+  for (const p of reattachedTabs(S.snap, s)) call('termSync', { path: p }).catch(() => {});
   S.snap = s;
   S.treeShift = treeShift(s.rows || [], !!(whoSpace && whoSpace.admin === false));
   attnSync();
