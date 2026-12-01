@@ -89,3 +89,29 @@ func (e Engine) ProbeBackendError(fallback error) error {
 	}
 	return err
 }
+
+// ObjectCreated : la date de création de l'objet qui porte la session — le conteneur (docker, podman) ou le POD (k8s ; obj est le nom du pod, « …-0 »). Elle identifie l'objet : un pod ou un
+// conteneur recréé a une autre date, une session retrouvée par un terminal déconnecté n'est « la même » que si la date est inchangée (#259, §10). Erreur typée (injoignable…) sinon.
+func (e Engine) ObjectCreated(obj string) (string, error) {
+	var args []string
+	if e.B.K8s() {
+		args = e.kubectl("get", "pod", UserPodName(obj), "-o", "jsonpath={.metadata.creationTimestamp}")
+	} else {
+		args = e.cli("inspect", "-f", "{{.Created}}", obj)
+	}
+	c := e.newCmd(userReadTimeout, args)
+	eb := &cappedBuf{max: 2 << 10}
+	c.Stderr = eb
+	out, err := readBounded(c, 256)
+	if err != nil {
+		if te := cliBackendError(eb.b.String()); te != nil {
+			return "", te
+		}
+		return "", err
+	}
+	v := strings.TrimSpace(string(out))
+	if v == "" {
+		return "", errors.New("date de création illisible")
+	}
+	return v, nil
+}

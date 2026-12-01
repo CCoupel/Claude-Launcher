@@ -26,6 +26,7 @@ type userOpen struct {
 	release func() // plafond d'exec : libéré à la fermeture de l'onglet
 	relOnce sync.Once
 	gateUID string
+	created string // date de création de l'objet (pod ou conteneur) à l'ouverture : « la même session » au rattachement (#259)
 }
 
 func (o *userOpen) releaseGate() {
@@ -225,6 +226,9 @@ func (t *projTerm) prepareUser() error {
 	}
 	t.sess, t.win = core.CtrSession, "="+core.CtrSession+":"
 	t.mu.Unlock()
+	if c, cerr := op.E.ObjectCreated(op.Name); cerr == nil {
+		uo.created = c
+	}
 	return nil
 }
 
@@ -371,6 +375,9 @@ func (u *userSpace) termCall(method string, a userProjArgs) (any, error) {
 		if t != nil {
 			if a.Binary {
 				a.Data = binaryBytes(a.Data)
+			}
+			if t.info().State == "disconnected" { // backend injoignable : la saisie est refusée avec la raison (§10)
+				return map[string]any{"ok": false, "reason": "disconnected", "msg": "backend " + t.user.backend + " injoignable : saisie refusée, le terminal se rattache dès son retour"}, nil
 			}
 			if why := t.input(a.Pane, a.Data); why != "" {
 				msg := "saisie refusée"

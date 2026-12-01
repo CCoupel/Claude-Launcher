@@ -136,7 +136,11 @@ type LayoutMsg struct {
 func (t *projTerm) info() TabInfo {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return TabInfo{Path: t.path, Name: t.name, Color: core.Colour256Hex(t.col()), Busy: t.busy, State: t.state, ReadOnly: t.readOnly}
+	ti := TabInfo{Path: t.path, Name: t.name, Color: core.Colour256Hex(t.col()), Busy: t.busy, State: t.state, ReadOnly: t.readOnly}
+	if t.state == "disconnected" {
+		ti.Reason = t.errMsg
+	}
+	return ti
 }
 
 func (t *projTerm) isReadOnly() bool {
@@ -284,7 +288,15 @@ func (t *projTerm) run() {
 	}
 	t.setState("ready", "")
 	t.spawn(t.watcher)
-	<-t.client.Done()
+	for {
+		<-t.client.Done()
+		if t.user == nil || !t.userConnectionLost() {
+			break
+		}
+		if !t.userReconnect() { // fermé, projet redémarré ou arrêté : la fin est déjà dite
+			return
+		}
+	}
 	t.ended()
 }
 

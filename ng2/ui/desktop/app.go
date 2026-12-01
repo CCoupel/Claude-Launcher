@@ -941,7 +941,8 @@ type TabInfo struct {
 	Name     string `json:"name"`
 	Color    string `json:"color"`
 	Busy     bool   `json:"busy"`
-	State    string `json:"state"` // opening, ready, closed, error
+	State    string `json:"state"`            // opening, ready, closed, error, disconnected (#259 : backend injoignable, session intacte)
+	Reason   string `json:"reason,omitempty"` // disconnected : la raison, sans message brut
 	ReadOnly bool   `json:"readOnly"`
 	// Attention : le teamleader du projet attend une réponse (#223)
 	Attention *AttentionInfo `json:"attention,omitempty"`

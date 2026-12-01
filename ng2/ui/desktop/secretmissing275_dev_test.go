@@ -45,8 +45,10 @@ func TestKubeconfigManquant275(t *testing.T) {
 	if r := call("create", map[string]any{"backend": "k", "category": "c", "name": "n"}); r["code"] == "secret_missing" {
 		t.Errorf("create encore refusé après dépôt : %v", r)
 	}
-	if st, _ := call("backendStates", map[string]any{})["states"].(map[string]any); st["k"] != nil {
-		t.Errorf("état « manquant » persistant : %v", st)
+	if st, _ := call("backendStates", map[string]any{})["states"].(map[string]any); st["k"] != nil { // #259 : tout backend déclaré a un état ; plus de « secret manquant »
+		if k, _ := st["k"].(map[string]any); k == nil || k["code"] != nil || k["state"] != "ok" {
+			t.Errorf("état « manquant » persistant : %v", st)
+		}
 	}
 	// 3. déclaration k8s SANS kubeconfig: true : refus avec la voie à suivre (pas de cercle « enregistrer / coller »)
 	r = call("configApply", map[string]any{"kind": "backends.yaml", "changes": []any{map[string]any{"op": "set", "at": []string{"backends", "k2"},

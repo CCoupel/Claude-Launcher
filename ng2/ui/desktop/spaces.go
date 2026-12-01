@@ -140,6 +140,21 @@ func (h *spaceHub) reap(now time.Time) int {
 	return n
 }
 
+// releaseAll : à l'arrêt du serveur, toutes les instances sont libérées — clients tmux détachés, boucles de rattachement (#259) et de fond arrêtées ; les sessions des conteneurs continuent.
+func (h *spaceHub) releaseAll() {
+	h.mu.Lock()
+	us := make([]*userSpace, 0, len(h.m))
+	for uid, u := range h.m {
+		delete(h.m, uid)
+		u.ghOAuth.Clear()
+		us = append(us, u)
+	}
+	h.mu.Unlock()
+	for _, u := range us {
+		u.closeTerms()
+	}
+}
+
 // count : instances vivantes (tests).
 func (h *spaceHub) count() int {
 	h.mu.Lock()
