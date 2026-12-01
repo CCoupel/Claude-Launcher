@@ -157,22 +157,40 @@ func (e Engine) runInD(d time.Duration, obj string, argv ...string) error {
 	return e.runInCtx(context.Background(), d, obj, argv...)
 }
 
-// runInCtx : runInD annulable par ctx.
+// goneRetryFor, goneRetryGap : une commande dont le conteneur n'existe pas (encore) — pod en ContainerCreating, conteneur qui redémarre — est reprise pendant ce délai au plus (la commande n'a
+// alors PAS tourné : la reprise ne peut pas la jouer deux fois). Variables : tests.
+var (
+	goneRetryFor = 90 * time.Second
+	goneRetryGap = 2 * time.Second
+)
+
+// runInCtx : runInD annulable par ctx ; « container not found » est repris, borné (goneRetryFor).
 func (e Engine) runInCtx(ctx context.Context, d time.Duration, obj string, argv ...string) error {
-	c := e.newCmdCtx(ctx, d, e.ExecArgv(obj, false, false, argv...))
-	eb := &cappedBuf{max: 4 << 10}
-	c.Stderr = eb
-	out, err := readBounded(c, maxSmallOut)
-	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
-		msg := ScrubMessage(firstLine(string(out)+eb.b.String(), err))
-		if isContainerGone(msg) { // conteneur arrêté au démarrage : sa raison (refus du bootstrap) plutôt que l'erreur technique
-			if r := e.bootstrapRefusal(obj); r != "" {
-				return errors.New(r)
-			}
+	deadline := time.Now().Add(goneRetryFor)
+	for {
+		c := e.newCmdCtx(ctx, d, e.ExecArgv(obj, false, false, argv...))
+		eb := &cappedBuf{max: 4 << 10}
+		c.Stderr = eb
+		out, err := readBounded(c, maxSmallOut)
+		if err == nil || errors.Is(err, ErrOutputTooLarge) {
+			return nil
 		}
-		return errors.New("commande dans le conteneur impossible : " + msg)
+		msg := ScrubMessage(firstLine(string(out)+eb.b.String(), err))
+		if !isContainerGone(msg) {
+			return errors.New("commande dans le conteneur impossible : " + msg)
+		}
+		if r := e.bootstrapRefusal(obj); r != "" { // conteneur arrêté sur un refus du bootstrap : sa raison, sans reprise
+			return errors.New(r)
+		}
+		if time.Now().Add(goneRetryGap).After(deadline) || ctx.Err() != nil {
+			return errors.New("commande dans le conteneur impossible : " + msg)
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("commande dans le conteneur impossible : " + msg)
+		case <-time.After(goneRetryGap):
+		}
 	}
-	return nil
 }
 
 // DeleteProject : supprime le dossier du projet (dans le conteneur) puis l'objet ; refuse un objet d'un autre uid. Jamais le volume ni le PVC.

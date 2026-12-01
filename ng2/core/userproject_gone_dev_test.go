@@ -1,0 +1,66 @@
+package core
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Création d'un projet : un exec sur un conteneur pas encore en marche (« is not running » / « container not found ») est repris, borné, puis réussit ; il n'est JAMAIS rejoué quand la
+// commande a tourné (échec ordinaire). Vrai argv sur un faux docker.
+func TestRunInRetriesContainerGone(t *testing.T) {
+	r, _, e := ptools(t)
+	oldF, oldG := goneRetryFor, goneRetryGap
+	goneRetryFor, goneRetryGap = 5*time.Second, 10*time.Millisecond
+	defer func() { goneRetryFor, goneRetryGap = oldF, oldG }()
+	count := filepath.Join(r.dir, "execs")
+	script := `#!/bin/sh
+[ "$1" = "-H" ] && shift 2
+echo "$*" >> "` + r.log + `"
+case "$1" in
+  exec) n=$(cat "` + count + `" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "` + count + `"
+    if [ -f "` + r.dir + `/ordinary" ]; then echo "fatal: not a git repository" >&2; exit 128; fi
+    if [ "$n" -le "$(cat "` + r.dir + `/failn")" ]; then echo "Error response from daemon: container abc is not running" >&2; exit 1; fi ;;
+  inspect) echo true ;;
+  *) : ;;
+esac
+`
+	_ = os.WriteFile(filepath.Join(r.dir, "docker"), []byte(script), 0o755)
+	execs := func() int {
+		b, _ := os.ReadFile(count)
+		return strings.Count(string(b), "\n")*0 + atoi(strings.TrimSpace(string(b)))
+	}
+	_ = os.WriteFile(filepath.Join(r.dir, "failn"), []byte("3"), 0o644)
+	if err := e.runInCtx(t.Context(), 5*time.Second, "cl-x", "true"); err != nil {
+		t.Fatalf("pas de reprise sur un conteneur pas encore en marche : %v", err)
+	}
+	if execs() != 4 {
+		t.Errorf("%d exec(s), attendu 4 (3 échecs puis le succès)", execs())
+	}
+	// toujours absent : borné
+	_ = os.Remove(count)
+	_ = os.WriteFile(filepath.Join(r.dir, "failn"), []byte("100000"), 0o644)
+	goneRetryFor = 200 * time.Millisecond
+	if err := e.runInCtx(t.Context(), 5*time.Second, "cl-x", "true"); err == nil || !strings.Contains(err.Error(), "commande dans le conteneur impossible") {
+		t.Errorf("attendu un échec nommé après le délai borné : %v", err)
+	}
+	// échec ordinaire de la commande : une seule exécution
+	_ = os.Remove(count)
+	_ = os.WriteFile(filepath.Join(r.dir, "ordinary"), nil, 0o644)
+	if err := e.runInCtx(t.Context(), 5*time.Second, "cl-x", "git", "init"); err == nil || execs() != 1 {
+		t.Errorf("échec ordinaire : err=%v, %d exécution(s), attendu 1 sans reprise", err, execs())
+	}
+}
+
+func atoi(s string) int {
+	n := 0
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return n
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
