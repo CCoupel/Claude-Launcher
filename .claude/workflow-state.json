@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T11:13:14Z",
+  "updated_at": "2026-12-01T13:10:58Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -119,7 +119,7 @@
         "ci_sha": "fc22b15",
         "qa": "VALIDATED WITH RESERVATIONS (_work/reports/qa-lot5-conformite.md)",
         "qualif": "7.1.0.37 (rév. helm 92, bump fa4d308)",
-        "notes": "GATE en cours ; #302 DONE ; #303 corrigée (15d5b0d, œil jamais fourni à l'utilisateur depuis 938041f) + purge dd9d28b/f101329, déployés en QUALIF .37, à valider"
+        "notes": "GATE en cours ; #302 de nouveau EN COURS : K2 KO en QUALIF .37 (2e projet toto/test2 : bootstrap bloqué avant ready, sans doute apt sur srv4), #303 corrigée (15d5b0d) à valider"
       }
     }
   },
