@@ -2,6 +2,12 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261201] — v7.1.0 LOT-5 (#286) : alerte de seuil retirée
+
+- **[CHANGED]** `user-backends.md` §4 : plus d'alerte « seuil d'avertissement » (`allowed_warning`), redondante avec le
+  ton de la barre (retour du GATE LOT-5). L'alerte « limite atteinte » (`rejected`) et l'état « à renouveler »
+  (`401/403`) sont gardés.
+
 ## [20261201] — v8.0.0 (brouillon) : V4 launcher natif, deux configurations
 
 - **[NEW, BREAKING v8]** `contracts/v8-regle-unique.md` (brouillon, à compléter en V0) : launcher natif en **mode A**

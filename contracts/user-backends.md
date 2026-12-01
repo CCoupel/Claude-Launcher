@@ -419,8 +419,10 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
     Consommation ».
   - `401/403` → `login` + `loginBad` « jeton claude refusé ou révoqué (un nouveau jeton révoque l'ancien) : recrée-le
     avec `claude setup-token` » ; la boîte affiche « à renouveler ».
-  - `7d-status` ou `5h-status` = `allowed_warning` → alerte orange (composant d'alertes) « consommation claude : seuil
-    d'avertissement atteint (semaine) » ; `rejected` → alerte rouge « limite claude atteinte jusqu'à <reset> ».
+  - `rejected` → alerte rouge « limite claude atteinte jusqu'à <reset> » (utile : donne la date de reprise).
+  - **[CHANGED, retour du GATE LOT-5]** `allowed_warning` → **pas d'alerte** : le ton orange de la barre et l'infobulle
+    « seuil de 75 % dépassé » suffisent. Le seuil est fixé par le **fournisseur** (statut `allowed_warning`, en-tête
+    `surpassed-threshold`), pas par le launcher.
   - 11 mois après `since` → `login` « jeton claude créé il y a 11 mois : à renouveler ».
 - **Jamais** : dans `argv`, l'URL, un journal, `audit.jsonl` (audit `user.vault.set {kind: claude}` sans valeur), le
   navigateur.
