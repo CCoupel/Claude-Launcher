@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
-  "updated_at": "2026-12-01T14:41:05Z",
+  "updated_at": "2026-12-01T14:50:41Z",
   "cycles": 1,
   "issue_nums": [
     249,
@@ -131,8 +131,8 @@
         "phase": "gate-lot-5",
         "ci_sha": "fc22b15",
         "qa": "VALIDATED WITH RESERVATIONS (_work/reports/qa-lot5-conformite.md)",
-        "qualif": "7.1.0.41 (rév. helm 96, bump 4f97fc8)",
-        "notes": "GATE LOT-5 : validation quasi complète ; #302 DONE ; #304 (gh, 73af78d) à valider sur .41 ; restent G1/R1, #305, #306, #307, validation finale",
+        "qualif": "7.1.0.42 (rév. helm 97, bump 1feb090)",
+        "notes": "GATE LOT-5 : validation quasi complète ; .42 déployée : #304 (gh), #305 (alerte limite 91f0f3e), #311 (838851d + 2d4219b), #312 (ce88547) à valider ; restent G1/R1, #306, #307",
         "validations": {
           "259": "B1–B7 (sc. 4-10) OK, QUALIF .34",
           "291": "J1 (sc. 11) OK, QUALIF .34 ; alerte de seuil retirée b655a9c à revérifier",
