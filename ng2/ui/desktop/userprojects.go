@@ -26,7 +26,9 @@ type rowGone struct {
 // rowUnreach : projet d'un backend injoignable (trace seulement).
 type rowUnreach struct {
 	Backend string `json:"backend"`
+	State   string `json:"state,omitempty"` // unreachable | forbidden | degraded | refused | paused (§10)
 	Reason  string `json:"reason"`
+	Since   string `json:"since,omitempty"`
 }
 
 // userRow : ligne de l'arbre d'un utilisateur. « missing » (objet) masque le booléen de Row du même nom.
@@ -51,6 +53,7 @@ type userDisc struct {
 	projects []core.UserProject
 	err      error
 	loaded   bool
+	paused   bool     // backend en pause : jamais lu (#259)
 	down     []string // pool (#285) : machines qui n'ont pas répondu (triées) ; les projets des autres sont listés
 }
 
@@ -88,6 +91,7 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 	if err != nil {
 		return map[string]*userDisc{}, nil
 	}
+	u.syncPause(bs) // pause déclarée appliquée au sondeur AVANT toute lecture (#259)
 	// Le verrou ne protège QUE la table : jamais tenu pendant un appel au backend (un backend qui ne répond pas ne bloque ni la liste, ni /files, ni F5).
 	// Première lecture ou demande explicite : synchrone, en parallèle d'un backend à l'autre, bornée par le délai des commandes ; un seul vol par backend.
 	var wg sync.WaitGroup
@@ -99,8 +103,13 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 		if u.proj.flight == nil {
 			u.proj.flight = map[string]chan struct{}{}
 		}
+		if b.Paused { // en pause (#259) : aucune découverte, aucune commande vers le backend ; la fiche et l'arbre le disent
+			u.proj.disc[b.Name] = &userDisc{at: time.Now(), err: errBackendPaused, loaded: true, paused: true}
+			u.proj.mu.Unlock()
+			continue
+		}
 		d, fl := u.proj.disc[b.Name], u.proj.flight[b.Name]
-		syncRead := d == nil || force
+		syncRead := d == nil || force || d.paused
 		if syncRead && fl == nil {
 			fl = make(chan struct{})
 			u.proj.flight[b.Name] = fl
@@ -110,6 +119,7 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 			go func(b core.BackendConf, e core.Engine, fl chan struct{}) {
 				defer wg.Done()
 				nd := u.probeOnce(b, e)
+				u.observeHealth(b.Name, nd.err) // première lecture : même classement et même audit qu'un sondage
 				u.proj.mu.Lock()
 				if u.proj.disc == nil {
 					u.proj.disc = map[string]*userDisc{}
@@ -136,7 +146,7 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 			u.proj.mu.Lock()
 			gen := u.proj.gen
 			u.proj.mu.Unlock()
-			u.proj.prober().Run(b.Name, func() error {
+			u.sondeur().Run(b.Name, func() error {
 				nd := u.probeOnce(b, e)
 				u.proj.mu.Lock()
 				if u.proj.disc != nil && gen == u.proj.gen {
@@ -207,12 +217,15 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 			_ = u.sp.RecordTrace(core.Trace{Backend: b.Name, Kind: b.Type, Object: p.Object, Project: p.Project, Category: p.Category})
 		}
 	}
+	if derr != nil { // erreur TYPÉE (code ou type, jamais le texte) pour le classement des états (#259)
+		derr = e.ProbeBackendError(derr)
+	}
 	return &userDisc{at: time.Now(), projects: ps, err: derr, loaded: true, down: down}
 }
 
 func (p *userProjects) prober() *core.Prober {
 	if p.pr == nil {
-		p.pr = core.NewProber(time.Now)
+		p.pr = core.NewProber(userBackendClock)
 	}
 	return p.pr
 }
@@ -378,14 +391,27 @@ func (u *userSpace) rows() []userRow {
 		}
 		r := userRow{Row: Row{Kind: "project", Name: t.Project, Path: id, Depth: 1}, Backend: t.Backend}
 		if !reach[t.Backend] { // backend injoignable : la trace seule
-			reason := "backend injoignable"
+			h := u.healthOf(t.Backend)
+			state := string(h.State)
+			if h.State == core.StateOK { // l'erreur de la lecture est là mais la série de 3 échecs n'est pas complète : « injoignable » sans date
+				state = string(core.StateUnreachable)
+			}
+			reason := stateText(h)
 			if m := u.secretMessages()[t.Backend]; m != "" {
 				reason = m
 			}
-			r.Unreachable = &rowUnreach{Backend: t.Backend, Reason: reason}
-			r.Dot = &core.Indicator{Icon: "✕", Tone: core.ToneRed, Text: reason}
+			ru := &rowUnreach{Backend: t.Backend, State: state, Reason: reason}
+			if !h.Since.IsZero() {
+				ru.Since = h.Since.UTC().Format(time.RFC3339)
+			}
+			r.Unreachable = ru
+			tone, icon := core.ToneRed, "✕"
+			if h.State == core.StatePaused {
+				tone, icon = core.ToneDim, "⏸"
+			}
+			r.Dot = &core.Indicator{Icon: icon, Tone: tone, Text: reason}
 		} else if dm := downOf[t.Backend]; len(dm) > 0 { // pool (#285) : une machine ne répond pas — le projet y est peut-être, ce n'est pas une erreur (§5)
-			r.Unreachable = &rowUnreach{Backend: t.Backend, Reason: "injoignable (peut-être sur " + strings.Join(dm, ", ") + ")"}
+			r.Unreachable = &rowUnreach{Backend: t.Backend, State: string(core.StateUnreachable), Reason: "injoignable (peut-être sur " + strings.Join(dm, ", ") + ")"}
 			r.Dot = &core.Indicator{Icon: "✕", Tone: core.ToneRed, Text: "injoignable (peut-être sur " + strings.Join(dm, ", ") + ")"}
 		} else { // objet disparu d'un backend joignable
 			r.Missing = &rowGone{Backend: t.Backend, Seen: t.LastSeen.UTC().Format(time.RFC3339)}
@@ -1324,7 +1350,7 @@ func (u *userSpace) secretGate(backend string) map[string]any {
 	if m := u.secretMessages()[backend]; m != "" {
 		return refusal("backend", core.SecretMissingCode, m)
 	}
-	return nil
+	return u.stateGate(backend) // hors ligne ou en pause : aucune commande vers lui
 }
 
 type dispEntry struct {

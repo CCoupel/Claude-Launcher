@@ -716,9 +716,14 @@ func userBackendOK(be map[string]any) bool {
 		return true
 	}
 	str := func(k string) string { s, _ := be[k].(string); return s }
+	if v, has := be["paused"]; has { // mise en pause (#259) : un booléen, rien d'autre
+		if _, isBool := v.(bool); !isBool {
+			return false
+		}
+	}
 	switch str("type") {
 	case "k8s":
-		if !allowed("type", "namespace", "pvc", "spread", "pod", "kubeconfig", "run_as") {
+		if !allowed("type", "namespace", "pvc", "spread", "pod", "kubeconfig", "run_as", "paused") {
 			return false
 		}
 		if !runAsOK(be) {
@@ -752,7 +757,7 @@ func userBackendOK(be map[string]any) bool {
 		}
 		return true
 	case "docker", "podman":
-		if !allowed("type", "host", "volume", "tls", "run_as", "pool") {
+		if !allowed("type", "host", "volume", "tls", "run_as", "pool", "paused") {
 			return false
 		}
 		if !runAsOK(be) {

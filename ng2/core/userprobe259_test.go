@@ -1,5 +1,3 @@
-//go:build lot5
-
 package core
 
 // LOT-5 (#259), R4 — états d'un backend d'utilisateur : classement des erreurs, compteur de 3 échecs, `since`, mise en pause, audit (contracts/user-backends.md §10).
@@ -7,9 +5,9 @@ package core
 // (`go test -tags lot5 -run Probe259 ./core`). Horloge injectée (NewProber), faux locaux, aucun réseau.
 //
 // API SUPPOSÉE (à confirmer / ajuster par dev-backend, voir _work/handoff/test-writer-lot5-r4.md) :
-//   type BackendState string  // StateOK, StateUnreachable, StateForbidden, StateDegraded, StateRefused, StatePaused
-//   type BackendHealth struct{ State BackendState; Since time.Time; Reason string }
-//   func ClassifyBackendError(err error) (BackendState, string)          // d'après le TYPE ou le CODE de l'erreur, jamais son texte
+//   type ProbeState string  // StateOK, StateUnreachable, StateForbidden, StateDegraded, StateRefused, StatePaused
+//   type BackendHealth struct{ State ProbeState; Since time.Time; Reason string }
+//   func ClassifyBackendError(err error) (ProbeState, string)          // d'après le TYPE ou le CODE de l'erreur, jamais son texte
 //   func (p *Prober) Health(backend string) BackendHealth
 //   func (p *Prober) SetPaused(backend string, paused bool)             // pause : plus aucun sondage ; reprise : sondage immédiatement dû
 //   type BackendHTTPError struct{ Code int; Verb, Resource string }     // 401/403/404… d'une API (k8s ou moteur)
@@ -61,7 +59,7 @@ func TestProbe259Classification(t *testing.T) {
 	expired := x509.CertificateInvalidError{Reason: x509.Expired}
 	for name, c := range map[string]struct {
 		err  error
-		want BackendState
+		want ProbeState
 	}{
 		"refus de connexion": {refused, StateUnreachable},
 		"délai":              {timeout, StateUnreachable},

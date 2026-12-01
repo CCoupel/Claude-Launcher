@@ -33,6 +33,19 @@ type probeState struct {
 	inflight bool
 	failures int
 	next     time.Time
+	// état classé (contrat §10, #259)
+	health   BackendHealth
+	netFails int       // échecs réseau consécutifs (3 → unreachable)
+	firstAt  time.Time // premier échec de la série en cours
+	paused   bool
+	pausedAt time.Time
+}
+
+// OnChange : appelé (hors verrou) quand l'état classé d'un backend change à l'issue d'un sondage — l'audit (backend.unreachable / backend.ok) s'y accroche.
+func (p *Prober) SetOnChange(fn func(backend string, before, after BackendHealth)) {
+	p.mu.Lock()
+	p.onChange = fn
+	p.mu.Unlock()
 }
 
 // Prober : état des sondages (une entrée par backend). L'horloge est injectée.
@@ -42,6 +55,8 @@ type Prober struct {
 	st  map[string]*probeState
 	wg  sync.WaitGroup
 	sem chan struct{}
+	// onChange : voir SetOnChange
+	onChange func(backend string, before, after BackendHealth)
 }
 
 // NewProber : sondeur à horloge injectée.
@@ -54,6 +69,9 @@ func (p *Prober) Due(backend string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.st[backend]
+	if s != nil && s.paused {
+		return false // en pause : jamais dû
+	}
 	return s == nil || !p.now().Before(s.next)
 }
 
@@ -66,7 +84,7 @@ func (p *Prober) Run(backend string, probe func() error) bool {
 		s = &probeState{}
 		p.st[backend] = s
 	}
-	if s.inflight || p.now().Before(s.next) {
+	if s.inflight || s.paused || p.now().Before(s.next) { // en pause : aucun appel au backend
 		p.mu.Unlock()
 		return false
 	}
@@ -84,12 +102,132 @@ func (p *Prober) Run(backend string, probe func() error) bool {
 		} else {
 			s.failures = 0
 		}
+		before := s.health
+		p.classify(s, err)
+		after := s.health
 		s.next = p.now().Add(NextProbeDelay(max(s.failures-1, 0))) // 1er échec : 10 s, 2e : 20 s…
 		s.inflight = false
+		fn := p.onChange
 		p.mu.Unlock()
+		if fn != nil && before.State != after.State {
+			fn(backend, normHealth(before), normHealth(after))
+		}
 	}()
 	return true
 }
 
 // Wait : attend la fin des sondages lancés (tests, arrêt).
 func (p *Prober) Wait() { p.wg.Wait() }
+
+// classify : met à jour l'état classé du backend d'après le résultat d'un sondage (p.mu tenu). forbidden et degraded : dès le 1er sondage ; unreachable : après 3 échecs réseau
+// consécutifs, `since` = premier échec de la série ; un succès : ok.
+func (p *Prober) classify(s *probeState, err error) {
+	if s.paused {
+		return // un sondage en vol à la mise en pause ne change plus l'état
+	}
+	now := p.now()
+	st, reason := ClassifyBackendError(err)
+	switch st {
+	case StateOK:
+		s.netFails, s.firstAt, s.health = 0, time.Time{}, BackendHealth{State: StateOK}
+	case StateUnreachable:
+		if s.netFails == 0 {
+			s.firstAt = now
+		}
+		s.netFails++
+		if s.netFails >= 3 {
+			s.health = BackendHealth{State: StateUnreachable, Since: s.firstAt, Reason: reason}
+		}
+	default: // forbidden, degraded, refused : constatés dès le premier sondage
+		s.netFails, s.firstAt = 0, time.Time{}
+		if s.health.State != st {
+			s.health = BackendHealth{State: st, Since: now, Reason: reason}
+		} else {
+			s.health.Reason = reason
+		}
+	}
+}
+
+// Health : l'état classé d'un backend (jamais sondé : ok). En pause : paused.
+func (p *Prober) Health(backend string) BackendHealth {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.st[backend]
+	switch {
+	case s == nil:
+		return BackendHealth{State: StateOK}
+	case s.paused:
+		return BackendHealth{State: StatePaused, Since: s.pausedAt, Reason: "backend en pause"}
+	case s.health.State == "":
+		return BackendHealth{State: StateOK}
+	}
+	return s.health
+}
+
+// SetPaused : met le backend en pause (plus aucun sondage, état « paused ») ou le reprend (sondage immédiatement dû, état remis à ok jusqu'au résultat).
+func (p *Prober) SetPaused(backend string, paused bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.st[backend]
+	if s == nil {
+		s = &probeState{}
+		p.st[backend] = s
+	}
+	if paused == s.paused {
+		return
+	}
+	s.paused = paused
+	if paused {
+		s.pausedAt = p.now()
+		return
+	}
+	s.next, s.failures, s.netFails, s.firstAt, s.health = time.Time{}, 0, 0, time.Time{}, BackendHealth{State: StateOK}
+}
+
+// SetRefused : pose l'état « refused » (ssh en mode serveur) — constaté, jamais sondé.
+func (p *Prober) SetRefused(backend, reason string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.st[backend]
+	if s == nil {
+		s = &probeState{}
+		p.st[backend] = s
+	}
+	if s.health.State != StateRefused {
+		s.health = BackendHealth{State: StateRefused, Since: p.now(), Reason: reason}
+	}
+}
+
+// Observe : enregistre le résultat d'une lecture faite HORS du sondeur (première lecture synchrone de la découverte) : même classement et même compteur qu'un sondage ; rend l'état
+// avant et après (pour l'audit).
+func (p *Prober) Observe(backend string, err error) (before, after BackendHealth) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.st[backend]
+	if s == nil {
+		s = &probeState{}
+		p.st[backend] = s
+	}
+	before = s.health
+	if before.State == "" {
+		before.State = StateOK
+	}
+	if err != nil {
+		s.failures++
+	} else {
+		s.failures = 0
+	}
+	p.classify(s, err)
+	after = s.health
+	if after.State == "" {
+		after.State = StateOK
+	}
+	return before, after
+}
+
+func normHealth(h BackendHealth) BackendHealth {
+	if h.State == "" {
+		h.State = StateOK
+	}
+	return h
+}

@@ -32,6 +32,7 @@ const msgNoSpaceMethod = "indisponible dans votre espace"
 
 // userSpace : l'état d'interface d'un utilisateur.
 type userSpace struct {
+	audit    func(core.AuditEntry) // audit des changements d'état des backends (#259)
 	sp       core.Space
 	login    string // login à la création ; un renommage le remplace dans loginNow (lire par loginName)
 	loginNow atomic.Pointer[string]
@@ -85,6 +86,7 @@ type spaceHub struct {
 	mu     sync.Mutex
 	m      map[string]*userSpace
 	emitTo func(uid, name string, data any) // évènements d'une identité (web.go)
+	audit  func(core.AuditEntry)            // journal d'audit du serveur (mode proxy) ; nil sans journal
 	gate   *core.UserGate                   // plafonds par utilisateur (40 exec, 4 flux) : ceux de CE serveur, jamais partagés entre deux serveurs (tests)
 }
 
@@ -108,7 +110,7 @@ func (h *spaceHub) get(sp core.Space, login string) *userSpace {
 		if h.gate == nil {
 			h.gate = core.NewUserGate()
 		}
-		u = &userSpace{sp: sp, login: login, gate: h.gate, done: make(chan struct{})}
+		u = &userSpace{sp: sp, login: login, gate: h.gate, audit: h.audit, done: make(chan struct{})}
 		if h.emitTo != nil {
 			emitTo, uid := h.emitTo, sp.UID
 			u.emit = func(name string, data any) { emitTo(uid, name, data) }
@@ -226,7 +228,7 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 	case "userBackendRemove":
 		return u.backendRemove(c, raw)
 	case "backendStates": // pas de sondage des backends ici ; seuls les secrets manquants sont dits (code secret_missing)
-		return map[string]any{"states": u.secretStates(), "load": map[string]any{}}, nil
+		return map[string]any{"states": u.backendStatesUser(), "load": map[string]any{}}, nil
 	case "clientInfo":
 		out := map[string]any{"remote": c.Remote, "access": userAccess(c), "space": u.info()}
 		if ui := c.userInfo(); ui != nil {
@@ -419,7 +421,7 @@ func (u *userSpace) snapshot() userSnapshot {
 	snap := userSnapshot{Snapshot: Snapshot{Version: core.NgName + " " + core.Version(), Tpl: "—", Alerts: []Alert{}, Usage: []UsageRow{}, Rows: []Row{},
 		Tabs: u.tabInfos(), Msg: u.tabMsg(), NewJob: u.jobSnap(), Roots: []string{}, OS: goos, Server: serverInfo(), WebUI: WebUIState{State: "on", Server: true, Enabled: true}}, Rows: rows}
 	u.fillUserUsage(&snap.Snapshot)
-	snap.Alerts = u.githubAlerts()
+	snap.Alerts = append(u.githubAlerts(), u.backendAlerts()...)
 	return snap
 }
 

@@ -411,6 +411,7 @@ type BackendConf struct {
 	PVC        string            `yaml:"pvc"`                  // k8s (#257) : PVC existant du namespace qui porte les projets
 	Volume     string            `yaml:"volume"`               // docker / podman (#257) : volume existant de l'hôte
 	TLS        *TLSConf          `yaml:"tls,omitempty"`        // docker / podman (#257) : TLS vers le démon
+	Paused     bool              `yaml:"paused,omitempty"`     // backend d'utilisateur (#259) : en pause — aucun sondage, aucune découverte, aucune alerte ; le backend n'est ni arrêté ni modifié
 	RunAs      *RunAsConf        `yaml:"run_as,omitempty"`     // backend d'utilisateur (#275) : identité des pods et conteneurs de projet (jamais 0)
 	implicit   bool              // host ajouté sans déclaration sous Windows (addImplicitHost)
 	// backend DÉCLARÉ PAR UN UTILISATEUR (Space.LoadBackends) : son coffre est vault (users/<uid>/vault), jamais le coffre commun de
