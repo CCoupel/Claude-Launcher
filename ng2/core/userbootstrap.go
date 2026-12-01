@@ -35,6 +35,7 @@ func UserBootstrapScript(uid, gid int) string {
 [ -L "$D/.claude-launcher" ] && rm -f "$D/.claude-launcher"; [ -L "$D/.claude" ] && rm -f "$D/.claude"; [ -L "$M" ] && rm -f "$M"
 rm -f "$R" 2>/dev/null
 %[6]scur=$(cat "$M" 2>/dev/null); own=$(stat -c %%u:%%g "$D" 2>/dev/null)
+%[7]s
 if [ "$cur" != "$U:$G" ]; then
   if chown -R -h %[1]d:%[2]d /space 2>/dev/null; then mkdir -p $D/.claude && rm -f "$M" && (set -C; printf '%%s' "$U:$G" > "$M") && chown -h %[1]d:%[2]d $D/.claude "$M"; fi
 elif [ "$own" != "$U:$G" ]; then chown -h %[1]d:%[2]d /space 2>/dev/null
@@ -44,8 +45,21 @@ if ! E=$(%[3]s true 2>&1); then echo "échec de l'abandon des privilèges : $(pr
 %[3]s sh -c ': > /space/.claude-launcher/ready' 2>/dev/null || { mkdir -p /space/.claude-launcher && : > "$R"; }
 P='trap "exit 0" TERM INT; while :; do sleep 3600 & wait $!; done'
 exec %[3]s env %[5]s sh -c "$P"
-`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsScript)
+`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsScript, StorageForeignCheck)
 }
+
+// StorageForeignCheck : (I1) le bootstrap ne fait JAMAIS « chown -R » sur un stockage déjà rempli par un AUTRE uid. Sans marqueur du launcher ($cur vide), s'il existe un fichier (hors dossiers
+// et hors .claude-launcher) qui n'appartient pas à $U, le démarrage est refusé avec le remède nommé : déclarer run_as sur l'uid:gid du propriétaire (partage avec l'administrateur) ou changer
+// le propriétaire soi-même. Un stockage vide, ou déjà géré (marqueur), ou à nous, n'est pas concerné. Variables : D, U, G, cur. Aucun « %% » ni valeur de l'utilisateur.
+const StorageForeignCheck = `if [ -z "$cur" ]; then
+  F=$(find "$D" -mindepth 1 ! -type d ! -path "$D/.claude-launcher/*" ! -user "$U" 2>/dev/null | head -n 1)
+  if [ -n "$F" ]; then
+    fo=$(stat -c %u:%g "$F" 2>/dev/null); fu=${fo%%:*}; fg=${fo##*:}
+    if [ "$fu" = 0 ]; then echo "Le stockage contient déjà des fichiers appartenant à root : le launcher ne change jamais le propriétaire d'un dossier existant non vide. Change-le toi-même sur ton stockage : chown -R $U:$G <dossier>." >&2
+    else echo "Le stockage contient déjà des fichiers appartenant à un autre utilisateur ($fu:$fg) : le launcher ne change jamais le propriétaire d'un dossier existant non vide. Pour le partager, déclare dans le backend run_as: {uid: $fu, gid: $fg} (ou change le propriétaire toi-même)." >&2; fi
+    exit 1
+  fi
+fi`
 
 // StorageChownNeeded : le chown du stockage est-il nécessaire ? Marqueur « <uid>:<gid> » ET propriétaire de /space égaux à l'identité du traitement :
 // non ; tout autre cas (premier démarrage, marqueur illisible, propriétaire changé de l'extérieur, uid du projet changé) : oui.
