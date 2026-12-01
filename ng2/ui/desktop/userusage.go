@@ -342,8 +342,6 @@ func (u *userSpace) claudeUsageAlerts() []Alert {
 				until = core.FormatReset(w.w.Reset.UTC().Format(time.RFC3339))
 			}
 			out = append(out, Alert{Kind: "claude-limite-" + w.name, Text: "limite claude atteinte jusqu'à " + until + " (" + w.name + ")", Color: "red", Click: false})
-		case "allowed_warning":
-			out = append(out, Alert{Kind: "claude-seuil-" + w.name, Text: "consommation claude : seuil d'avertissement atteint (" + w.name + ")", Color: "orange", Click: false})
 		}
 	}
 	return out

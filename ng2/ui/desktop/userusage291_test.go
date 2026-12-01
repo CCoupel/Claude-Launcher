@@ -294,7 +294,7 @@ func TestUsage291HeaderMapping(t *testing.T) {
 	}
 }
 
-// Statuts : allowed_warning → ton orange (yellow à l'écran) + alerte orange « seuil d'avertissement atteint » ; rejected → ton rouge + alerte rouge « limite claude atteinte jusqu'à … ».
+// Statuts : allowed_warning → ton orange (yellow à l'écran), SANS alerte (contrat §4 amendé) ; rejected → ton rouge + alerte rouge « limite claude atteinte jusqu'à … ».
 func TestUsage291StatusToneAndAlerts(t *testing.T) {
 	defer userUsageEvery.set(10 * time.Millisecond)()
 	a := newAPI291(t)
@@ -306,14 +306,10 @@ func TestUsage291StatusToneAndAlerts(t *testing.T) {
 			t.Errorf("allowed_warning : ton %q, attendu yellow (orange)", r.Tone)
 		}
 	}
-	warn := false
-	for _, al := range u.githubAlerts() {
-		if strings.Contains(al.Text, "seuil d'avertissement") {
-			warn = al.Color == "orange" && !al.Click
+	for _, al := range u.githubAlerts() { // contrat §4 amendé : plus d'alerte de seuil — la barre orange et son infobulle suffisent
+		if strings.Contains(al.Text, "seuil") || strings.HasPrefix(al.Kind, "claude-seuil") {
+			t.Errorf("alerte de seuil d'avertissement supprimée du contrat, reçue : %+v", al)
 		}
-	}
-	if !warn {
-		t.Errorf("alerte orange « consommation claude : seuil d'avertissement atteint (semaine) » absente : %+v", u.githubAlerts())
 	}
 	// rejected
 	a.headers.Store(hdr291(0.99, 1.0, "allowed_warning", "rejected"))
