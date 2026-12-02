@@ -2,6 +2,27 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261202] — v7.1.1 « Validations pods neufs et finitions » (GATE 2 validé le 2026-12-02 : P1–P5 recommandés, M1 = B)
+
+- **[BREAKING]** `user-backends.md` §5 bis Stockage (#313) : un marqueur `.cl-owner` d'un **autre** `uid:gid` provoque
+  un **refus nommé** au lieu d'un nouveau `chown -R`. Effet visible : un utilisateur qui change le `run_as` d'un backend
+  dont le stockage est déjà géré doit désormais changer le propriétaire lui-même (remède dans le message). (P3 : refus strict)
+- **[CHANGED]** §5 bis étape 0 (#317) : marqueur `cl-boot <horodatage>` en tête du journal du bootstrap ; un refus n'est
+  relu qu'après le dernier marqueur (plus de faux refus, plus d'arrêt d'un conteneur sain).
+- **[CHANGED]** §5 bis étapes 4-5, §8 (#318) : marqueurs `ready` / `tools-missing` / `gh-install-tried` propres au
+  conteneur (`/var/lib/claude-launcher/`, hors volume) ; ancien chemin lu pour les conteneurs sans label `cl.boot=2`.
+  Marqueurs des hooks (`setup-*`, `hooks.lock`) inclus. Journal gh documenté à son vrai chemin
+  `/var/log/cl-gh-install.log`. (P1, P5)
+- **[CHANGED]** §5 bis Stockage (#314) : contrôle I1 et `chown -R` bornés (`-quit`, `timeout 60` s) ; dépassement :
+  aucun `chown -R`, ligne nommée, `ready` dans le délai. (P4)
+- **[CHANGED]** §5 bis étape 5 (#319) : attente de « prêt » annulable (< 2 s).
+- **[NEW]** §6 (#309) : champ `fail {kind, msg, at}` de l'état d'un projet arrêté sur échec d'environnement ; snapshot
+  web `failKind` / `failMsg` / `failAt` ; cause conservée sur le backend ; pastille de cause (M1 B). (P2, M1)
+- **[CHANGED]** §8 Canal unique (#315) : balayage des `.cl-env.*` du hub (> 2 min) au démarrage des deux points
+  d'entrée et à l'arrêt propre.
+- **[CHANGED]** §8 Milestones (#325) : « en cours » uniquement avec une `due_on`, sans repli par label de phase ;
+  phases alignées sur le panneau du template v0.7.1.
+
 ## [20261201] — v7.1.0 LOT-5 (#302, #281) : image générique (#308 non retenue)
 
 - **[CHANGED]** `user-backends.md` §5 bis (étape 5) : le refus « outils manquants » invite à **rouvrir le projet** (nouvel

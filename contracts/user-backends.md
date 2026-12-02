@@ -621,6 +621,12 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     par le gestionnaire de paquets de l'image, **sans** `sudo` ni création d'entrée `sudoers`, comme le démarrage actuel
     de l'admin. Ensuite, le `pid1` passe **définitivement** à l'utilisateur du traitement.
   - **Ordre du bootstrap** **[CHANGED #302, code `f03d19f`, `83d88ed`, `73af78d`]** :
+    0. **[NEW #317, v7.1.1] marqueur de début de démarrage** : première ligne écrite sur la sortie d'erreur,
+       `cl-boot <horodatage UTC>` (aucune valeur de l'utilisateur). Le launcher ne relit un refus du bootstrap
+       (`bootstrapRefusal`) que **dans les lignes situées après le dernier marqueur** du journal (`--tail=50`) ; journal
+       sans marqueur (conteneur créé avant la v7.1.1, ou marqueur sorti de la fenêtre lue) → **aucun refus rapporté**
+       (jamais d'arrêt d'un conteneur sur une ligne périmée ; l'attente se termine par son délai). k8s : le journal
+       `--previous` n'est lu que si le journal courant est vide ;
     1. **contrôles** : liens symboliques retirés (`.claude-launcher`, `.claude`, marqueur) ; refus d'un stockage étranger
        (I1, ci-dessous) ;
     2. **propriétaire** :
@@ -636,15 +642,27 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
        - `apt` borné (`Acquire::ForceIPv4`, délais HTTP de 10 s, 1 nouvel essai) ;
        - délai global `timeout 120` s (`CL_PKG_TIMEOUT`) ;
        - `apk` / `dnf` sinon ;
-       - un outil encore absent → marqueur `/space/.claude-launcher/tools-missing` (`tools-missing:<outils>`) ;
-    5. **« prêt »** : `/space/.claude-launcher/ready`. Le launcher l'attend **300 s au plus** (`userReadyWait`), puis, si
+       - un outil encore absent → marqueur `tools-missing` (`tools-missing:<outils>`) ; tout chemin de repli (écriture
+         root en `O_EXCL`) retire aussi un `tools-missing` périmé (#320 nit 2) ;
+       - **[CHANGED #318, v7.1.1 — P1 tranché au GATE 2]** les marqueurs du démarrage (`ready`, `tools-missing`,
+         `gh-install-tried`) sont **liés au conteneur** (pas au projet), jamais communs aux projets d'un même volume :
+         dossier `CL_MARK=/var/lib/claude-launcher/` du système de fichiers du conteneur (hors volume ; créé par le
+         bootstrap root, donné à l'uid du traitement, écrit sous cet uid — jamais une écriture root qui suit un lien). Sous
+         k8s c'était déjà le cas (`/space` n'y est pas un volume) ; sous docker/podman, `/space` est le volume entier,
+         d'où le partage corrigé ici. Conteneur créé avant la v7.1.1 (sans le label `cl.boot=2`) : le launcher lit encore
+         l'ancien chemin `/space/.claude-launcher/` (comportement inchangé jusqu'à sa recréation). Les marqueurs des hooks
+         `setup-<empreinte>` et le verrou `hooks.lock` suivent la même règle (P5 retenu) : un `setup` est donc rejoué
+         une fois par conteneur (recréation comprise) ;
+    5. **« prêt »** : marqueur `ready` (dossier ci-dessus). Le launcher l'attend **300 s au plus** (`userReadyWait`) ;
+       l'attente est **annulable** (#319) : l'annulation de la création y met fin en moins de 2 s, puis la règle #302
+       (abandon par l'utilisateur) s'applique. Ensuite, si
        le marqueur `tools-missing` existe : refus nommé « outils manquants dans le conteneur : … — installation
        échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer » (#302
        ci-dessous). **Image générique** (décision de l'utilisateur, #308 non retenue) : aucune image avec les outils
        préinstallés n'est recommandée ; les outils sont installés au besoin par le bootstrap ;
     6. **`gh` après « prêt », en arrière-plan** : `timeout 90` s (`CL_PKG_TIMEOUT_GH`), son **propre** `apt-get update`
-       (l'index est vidé après la première installation), journal `/space/.claude-launcher/gh-install.log`. Le marqueur
-       d'échec suit §8. `gh` absent ne bloque jamais l'ouverture ;
+       (l'index est vidé après la première installation), journal `/var/log/cl-gh-install.log` (root seul, hors volume,
+       `08e1081`). Le marqueur d'échec suit §8. `gh` absent ne bloque jamais l'ouverture ;
     7. le `pid1` attend, sous l'uid du traitement.
     `setpriv --reuid=<uid> --regid=<gid> --clear-groups --no-new-privs --inh-caps=-all` (sans `--bounding-set` : le réduire exige
     `CAP_SETPCAP`, absente des cinq capacités ; le conteneur est déjà en `drop ALL` + cinq, le passage de l'uid 0 à l'uid du
@@ -673,6 +691,19 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     - **[NEW I1]** Jamais de `chown -R` sur un stockage **existant non vide d'un autre uid** : sans marqueur, s'il existe sous `/space` un fichier (hors dossiers et hors `.claude-launcher`) qui n'appartient pas à l'uid du traitement,
       le démarrage est **refusé** (refus nommé, `exit 1`, aucun changement de propriétaire) avec le remède `run_as: {uid: <propriétaire>, gid: <groupe>}` (partage avec un autre uid) ou le `chown` à faire soi-même (propriétaire root).
       Un stockage vide, déjà géré (marqueur) ou à l'uid du traitement n'est pas concerné.
+    - **[BREAKING #313, v7.1.1 — P3 tranché au GATE 2 : refus strict]** Marqueur `.cl-owner` présent mais portant un **autre**
+      `uid:gid` que celui du traitement (stockage partagé, ou `run_as` changé) : **refus nommé**, `exit 1`, **jamais de
+      `chown -R`** — « Le stockage est géré pour l'utilisateur `<a>:<b>` (marqueur du launcher), pas pour `<u>:<g>` :
+      déclare dans le backend `run_as: {uid: <a>, gid: <b>}` pour le partager, ou change le propriétaire toi-même
+      (`chown -R <u>:<g> <dossier>`, puis supprime `.claude/.cl-owner`) ». Remplace « uid du projet changé (M4) →
+      nouveau chown » ci-dessus. Marqueur illisible ou mal formé : traité comme absent (contrôle I1 complet).
+    - **[CHANGED #314, v7.1.1 — P4 tranché au GATE 2]** Contrôle I1 **borné** : `find … -print -quit` (arrêt au
+      premier fichier étranger) sous `timeout ${CL_FOREIGN_TIMEOUT:-60}` s ; le `chown -R` qui suit n'a lieu que si un
+      élément n'appartient pas déjà à l'uid du traitement, sous le même plafond. Dépassement : **aucun `chown -R`**, ligne
+      nommée dans le journal (« vérification du stockage interrompue après 60 s (volume trop gros) : propriétaire
+      inchangé »), puis le contrôle d'inscriptibilité décide (refus nommé ou démarrage) ; le marqueur `.cl-owner` est
+      posé quand le dossier racine appartient à l'uid du traitement (pas de nouveau parcours à chaque démarrage). Le
+      marqueur `ready` est donc posé dans le délai d'attente, quel que soit le nombre d'entrées du volume.
     - **[NEW #302] Pas de rollback destructif sur échec d'environnement** : si le démarrage du projet échoue pour une raison liée à l'environnement (bootstrap refusé, outils manquants, réseau/apt, droits du stockage), la création **conserve** le projet, son objet (StatefulSet / conteneur) et son dossier : l'objet est **arrêté** (k8s : 0 réplique ; docker/podman : stop — jamais de boucle de redémarrage), l'erreur nomme la cause (« outils manquants : … — le projet est conservé (arrêté) : change l'image ou rouvre-le pour réessayer »). « Ouvrir » relance le bootstrap (nouvel essai) ; un échec « outils manquants » ou « refus du bootstrap » à l'ouverture arrête aussi l'objet sans le supprimer. Seul l'abandon par l'utilisateur (annulation) ou un échec du clone / du `git init` annule et supprime ce que cet appel a créé.
     - **[NEW I2]** Un backend d'utilisateur qui désigne le PVC / volume / namespace d'un backend de l'administrateur n'est **pas refusé** : un avertissement nommé est ajouté à la déclaration (`warnings`) et au test du backend (étape « partage avec la plateforme », `warn`) ; le partage est sous la responsabilité du déclarant.
     - **Contrôle d'inscriptibilité** ensuite, sous l'uid du traitement : si `/space` n'est pas inscriptible (stockage qui
@@ -739,6 +770,23 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   l'utilisateur en déclare (réservées même au repos). C'est le calcul de l'utilisateur, pas de la plateforme (règle n°2).
 - `cl.meta` : JSON ≤ 4 Kio (`branch`, `dirty`, `ahead`, `behind`, `head`, `tpl`, `team`, `seen`) ; jamais de contenu de
   fichier ni de secret. Exige le verbe `patch` sur `statefulsets` (déjà dans la Role requise).
+- **[NEW #309, v7.1.1 — P2 (sur le backend) et M1 B tranchés au GATE 2] Cause d'un arrêt sur échec d'environnement** : champ
+  `fail: {kind, msg, at}` de l'état du projet.
+  - `kind` ∈ liste fermée `tools` (outils manquants), `storage` (stockage refusé : I1, `.cl-owner`, inscriptibilité),
+    `privs` (abandon des privilèges), `timeout` (démarrage trop long), `other` ; `msg` = message déjà filtré
+    (`ScrubMessage`) de la création / ouverture, 300 caractères au plus ; `at` = horodatage UTC.
+  - Écrit par le launcher **au moment de l'arrêt** décidé par la règle #302 (création ou ouverture) : k8s → annotation
+    `cl.meta` (patch, sans pod) ; docker/podman → `state.json` écrit par exec **avant** le `stop` quand le conteneur
+    tourne encore (outils manquants, délai) ; conteneur déjà sorti sur un refus du bootstrap → cause relue, à
+    l'affichage, dans le journal du conteneur arrêté (lignes après le dernier `cl-boot`, §5 bis étape 0 ; `docker logs`
+    lit un conteneur arrêté sans le démarrer), mise en cache comme `state.json` (5 min).
+  - Effacé par le prochain « Ouvrir » **réussi** ; un nouvel échec le remplace. Conservé après F5 (F5 démarre le
+    projet : un F5 réussi vaut ouverture réussie et l'efface) et après un redémarrage du launcher.
+  - Snapshot web : la ligne du projet porte `failKind`, `failMsg`, `failAt` (affichage seulement, échappé) ; présentation
+    selon la maquette M1 B (`project_tree__cause_arret`) : la ligne garde « ○ arrêté » (gris, daté) et ajoute une
+    pastille orange « ⚠ <cause courte> » (forme de « ❓ en attente ») ; message complet en infobulle et sur la ligne
+    « ⚠ dernier échec : … » de la carte ÉTAT. Libellés courts : `tools` « outils manquants », `storage` « stockage
+    refusé », `privs` « privilèges », `timeout` « démarrage trop long », `other` « échec du démarrage ».
 
 ### Plafonds du launcher par utilisateur (D5)
 
@@ -1056,6 +1104,11 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
      lancé garde ses valeurs (pastille « sessions claude »).
    - Hub (admin, sans conteneur) : même principe dans le processus du launcher (fichier temporaire `0600` sur
      `/dev/shm`, `source-file`, suppression).
+   - **[CHANGED #315, v7.1.1] Balayage du hub** : au **démarrage** de chaque point d'entrée du launcher qui pose des
+     variables (interface web `RunWeb` **et** coque tmux du hub) et à son **arrêt propre**, les `.cl-env.*` orphelins de
+     `/dev/shm` et `$XDG_RUNTIME_DIR` sont supprimés : fichier ordinaire (jamais un lien), de l'uid courant, droits
+     `0600`, **âgé de plus de 2 min** — un fichier récent (autre processus du launcher en train de l'utiliser) n'est
+     jamais touché.
 3. **Échappement** : chaque valeur est entre guillemets doubles, avec `\`, `"` et `$` échappés. Un retour à la ligne, un
    `\r` ou un NUL → **refus nommé** (aucune seconde commande possible). Le nom est validé (`validEnvName`).
 4. **Échec du canal** (pas de tmpfs, `source-file` en erreur) → l'ouverture continue **sans variables**, avec une note
@@ -1096,11 +1149,12 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   (`user.name`…) restent intacts.
 - **Installation de `gh` par le bootstrap** (§5 bis, étape 6, **après « prêt »**, en arrière-plan) :
   - une installation qui a échoué n'est **pas rejouée à chaque démarrage** ;
-  - le marqueur **d'échec seulement**, horodaté, `/space/.claude-launcher/gh-install-tried`, empêche une nouvelle
+  - le marqueur **d'échec seulement**, horodaté, `gh-install-tried` (dossier des marqueurs du conteneur, §5 bis étape 4,
+    **[CHANGED #318]**), empêche une nouvelle
     tentative pendant **15 min** (`CL_GH_RETRY`, 900 s) **[CHANGED `73af78d`, remplace 24 h]**. Au-delà, l'ouverture
     suivante réessaie ;
   - une fois `gh` installé, le marqueur est retiré et plus aucune tentative n'a lieu ;
-  - journal de l'installation : `/space/.claude-launcher/gh-install.log` ;
+  - journal de l'installation : `/var/log/cl-gh-install.log` (dans le conteneur, root seul) ;
   - le bandeau « `gh` absent » dit si l'installation est **en cours** ou **a échoué**.
 - **`gh` absent de l'image** (`command -v gh` échoue) : pas d'échec silencieux, le projet s'ouvre quand même.
   - `GH_TOKEN` est injecté quand même.
@@ -1120,6 +1174,13 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     donne donc une nouvelle lecture ; les entrées d'une autre empreinte sont purgées.
   - Le résultat est présenté par le composant de l'admin.
 - Sans jeton : la carte affiche « milestones : jeton GitHub absent ». Un `401` donne « milestones : jeton refusé par GitHub ».
+- **[CHANGED #325, v7.1.1] Milestone « en cours »** (carte Milestone et badge « ⚑ », admin et utilisateur — même code
+  `milestoneState`) : règle du panneau milestone du template (v0.7.1, « règle stricte, sans repli ») — **en cours** =
+  le milestone ouvert portant une `due_on`, le plus ancien daté ; **à publier** = ce milestone daté quand toutes ses
+  issues sont fermées ; **sans aucune `due_on`** : jamais de milestone en cours ni « à publier », quels que soient les
+  labels de phase → « aucun milestone en cours » et la liste des milestones en attente. Phases reconnues = celles du
+  panneau : `PLANNING`, `PLAN A VALIDER`, `PRET`, `EN COURS`, `EN REVIEW`, `EN QA`, `LOT A VALIDER`, `VALIDE`,
+  `A PUBLIER`, `DONE`.
 
 - Audit : `user.github.mode {mode}`, `user.vault.set {kind: github, login}`, `user.vault.delete {kind: github}`,
   `auth.token.ignored {reason}`. Jamais de valeur ni d'empreinte complète.
