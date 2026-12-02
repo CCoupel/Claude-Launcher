@@ -662,14 +662,21 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
          - **installation échouée** (dépôt injoignable, délai) → `tools-missing:gh`.
          Plus de marqueur `gh-install-tried` ni de règle des 900 s (**[REMOVED]**) : chaque démarrage réessaie.
          **[NEW #NEW-D, LOT-2, P5']** `sudo` rejoint les outils requis (`tmux git curl gh sudo`). Après les outils, le
-         démarrage root crée l'entrée `/etc/passwd` / `/etc/group` de l'uid s'il n'en a pas (nom `cl`, `HOME`
-         `/space/.claude/home`, shell `/bin/sh`), puis `/etc/sudoers.d/cl-user` (`cl ALL=(ALL) NOPASSWD: ALL`, `0440`,
-         root, vérifié par `visudo -cf` s'il existe ; sinon refus nommé « sudo inutilisable dans l'image »). Le
-         launcher affiche la phase (« installation de gh… ») ;
+         démarrage root détermine le **nom réel de l'entrée `passwd` de l'uid** (`getent passwd <uid>`, sinon lecture de
+         `/etc/passwd`) **[CHANGED #330]** :
+         - l'image a déjà une entrée pour cet uid (ex. `node` / 2000) → ce nom est utilisé tel quel, entrée non modifiée ;
+         - sinon → entrée `cl` créée (`HOME` `/space/.claude/home`, shell `/bin/sh`), et groupe `cl` pour le gid s'il n'a
+           pas de groupe.
+         Puis `/etc/sudoers.d/cl-user` : `<nom> ALL=(ALL) NOPASSWD: ALL`, `0440`, root, sans suivre de lien, vérifié par
+         `visudo -cf` s'il existe. Le nom lu dans l'image est validé (`^[a-z_][a-z0-9_.-]{0,31}$`) avant d'être écrit :
+         nom refusé ou `visudo` en échec → refus nommé « sudo inutilisable dans l'image ». **[NEW LOT-2, cycle 2]** Après
+         l'écriture du sudoers, le démarrage vérifie `sudo -n true` **sous l'uid** ; un échec donne le même refus nommé
+         et aucun `ready`. Le launcher affiche la phase (« installation de gh… ») ;
        - **[CHANGED #NEW-B, LOT-2 v7.1.1]** journal unique `/var/log/cl-install.log` (outils requis, gh ; puis paquets
-         et `setup` de l'utilisateur **[#NEW-C]**), **lisible par l'uid du traitement** (`0644`, ouvert par root, hors
-         volume), **borné** (fin de 1 Mio gardée à chaque démarrage) : la sortie des gestionnaires de paquets n'est plus
-         jetée. Remplace `/var/log/cl-gh-install.log` (root seul, illisible pour
+         et `setup` de l'utilisateur **[#NEW-C]**), ouvert par root hors volume, **borné** (fin de 1 Mio gardée à chaque
+         démarrage) : la sortie des gestionnaires de paquets n'est plus jetée. **[CHANGED LOT-2, cycle 2]** En `0600`
+         pendant l'installation. À la fin, les identifiants d'URL sont masqués (`://user:pass@` → `://***@`). Le journal
+         passe ensuite en `0644`, **lisible par l'uid du traitement**. Remplace `/var/log/cl-gh-install.log` (root seul, illisible pour
          l'utilisateur à qui le bandeau le désignait) ;
        - **[CHANGED #318, v7.1.1 — P1 tranché au GATE 2]** les marqueurs du démarrage (`ready`, `tools-missing`,
          `gh-install-tried`) sont **liés au conteneur** (pas au projet), jamais communs aux projets d'un même volume :
@@ -737,7 +744,9 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
        connus du launcher, qui construit la définition, P6) ;
        l'attente est **annulable** (#319) : l'annulation de la création y met fin en moins de 2 s, puis la règle #302
        (abandon par l'utilisateur) s'applique. Ensuite, si
-       le marqueur `tools-missing` existe : refus nommé « outils manquants dans le conteneur : … — installation
+       le marqueur `tools-missing` existe (**[CHANGED LOT-2, cycle 2]** seuls `tmux`, `git`, `curl`, `gh`, `sudo` et
+       `gh:norepo` y sont affichés ; tout autre mot du marqueur est ignoré) : refus nommé « outils manquants dans le
+       conteneur : … — installation
        échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer » ;
        **[NEW #304, P2]** variante `gh:norepo` : « gh n'est pas disponible dans les dépôts de l'image `<image>` (ex. Alpine
        sans le dépôt community, anciennes distributions) : le projet ne peut pas s'ouvrir sans gh. Choisis une image dont
@@ -1389,6 +1398,15 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     (`userpool.go:388-415`) : « Le conteneur a été créé par une version antérieure du démarrage (sans gh ni sudo). Le
     mettre à niveau maintenant ? La session en cours sera fermée. [o/N] » ; `o`/`y` → mise à niveau ; autre réponse, ou pas d'entrée
     interactive → ouverture sans gh, bandeau « gh absent : Ferme puis Ouvre le projet pour terminer son démarrage » ;
+  - **[NEW LOT-2, cycle 2] jamais de rétrogradation** : un label `cl.boot` (gabarit k8s ou conteneur) **supérieur** à
+    la version courante n'est pas « antérieur ». L'objet n'est pas touché, par exemple s'il a été créé par un launcher
+    plus récent ;
+  - **[NEW LOT-2, cycle 2] session illisible** (contrôle `HasSession` en échec) = session **possible** : question
+    `[o/N]`, défaut non ;
+  - **[NEW LOT-2, cycle 2] recréation docker/podman** :
+    - image du conteneur illisible → recréation **abandonnée**, conteneur inchangé, bandeau ;
+    - options illisibles (`cpus`, mémoire, `pids_limit`, `shm_size`, `gpus`…) → **défauts du backend**, avec une ligne
+      `⚠` visible dans le terminal d'ouverture ;
   - même question pour un **environnement du projet changé** (§5 bis, recréation ou redémarrage) **[NEW #NEW-C]** ;
   - seulement le conteneur de l'appelant (contrôle `cl.user`, §5), jamais un exec en root.
 - **`gh` absent** (conteneur antérieur, redémarrage refusé) : `GH_TOKEN` injecté quand même, aucun `.gitconfig` modifié,
@@ -1431,7 +1449,8 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     `allowPrivilegeEscalation: true`, admis par le profil PodSecurity `baseline`) ;
   - `setpriv` (pid 1 final, `setup`, execs de session, `on_start`) **sans** `--no-new-privs`, toujours avec
     `--reuid/--regid --clear-groups --inh-caps=-all` ;
-  - `sudo` outil requis, entrée `passwd` et sudoers créées par le démarrage root (§5 bis, étape 4) ;
+  - `sudo` outil requis ; sudoers sur le **nom réel** de l'entrée `passwd` de l'uid (celle de l'image, sinon `cl`
+    créée), par le démarrage root (§5 bis, étape 4, #330) ;
   - capacités inchangées (les cinq). Si `sudo` exige `AUDIT_WRITE` dans une image (`unable to send audit message`
     bloquant), c'est à constater en QUALIF ; ajouter cette capacité serait une décision nouvelle.
 - **Ce que deviennent les gardes du stockage (I1, `.cl-owner`, #313, #314)** : elles ne protègent plus contre

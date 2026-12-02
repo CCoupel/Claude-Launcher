@@ -14,6 +14,17 @@
 - **[CHANGED]** §8 (#NEW-A) : redémarrage à l'ouverture **redéfini** : il ne vise plus un échec de gh (désormais
   bloquant) mais un conteneur **en marche démarré par un ancien script** (sans gh) ; question `[o/N]` si une session
   existe.
+- **[CHANGED — LOT-2, cycle 2]** §5 bis étapes 4 et 5, §8 :
+  - journal `/var/log/cl-install.log` en `0600` pendant l'installation, identifiants d'URL masqués (`://***@`), puis
+    `0644` ;
+  - `sudo -n true` vérifié sous l'uid après l'écriture du sudoers ; échec → refus « sudo inutilisable dans l'image »,
+    pas de `ready` ;
+  - `tools-missing` : seuls `tmux git curl gh sudo` et `gh:norepo` sont affichés, le reste est ignoré ;
+  - mise à niveau (#NEW-A) :
+    - jamais de rétrogradation : `cl.boot` supérieur à la version courante = non antérieur ;
+    - session illisible = possible → `[o/N]`, défaut non ;
+    - image illisible à la recréation → abandon et bandeau ;
+    - options illisibles → défauts du backend, avec une ligne `⚠`.
 - **[CHANGED]** §8 (#NEW-A, élargi par #NEW-D) : un conteneur **créé** par une version antérieure du démarrage
   (`cl.boot` ≠ `3`) est **mis à niveau** à l'ouverture, plus seulement redémarré : k8s, patch du gabarit (script, label,
   `allowPrivilegeEscalation: true`) ; docker/podman, recréation (P27, volume gardé). Question `[o/N]` si une session
@@ -34,8 +45,7 @@
 - **[CHANGED — sécurité, P5' tranché le 2026-12-02]** §5 bis D3, étape 4, 4 ter, §7 bis, §8 « Risque accepté : sudo »
   (**#NEW-D, LOT-2**, avancé à la demande de l'utilisateur) : **`sudo` sans mot de passe** pour l'uid du traitement, pendant le démarrage et dans la session
   (claude, tmux et `on_start` restent sous l'uid). D3 « session sans root » est **abandonnée pour les utilisateurs** ;
-  `no_new_privs` est retiré du conteneur et des `setpriv` ; `sudo` devient un outil requis (entrée `passwd` et sudoers
-  créées par le démarrage root) ; `setup` peut appeler `sudo`. Les gardes I1, `.cl-owner` et #313 restent, mais pour le
+  `no_new_privs` est retiré du conteneur et des `setpriv` ; `sudo` devient un outil requis (sudoers sur le nom réel de l'entrée `passwd` de l'uid — celle de l'image, ex. `node`, sinon `cl` créée, #330) ; `setup` peut appeler `sudo`. Les gardes I1, `.cl-owner` et #313 restent, mais pour le
   démarrage seulement. L'audit `security` du LOT-1 est caduc : audit au LOT-2 (et au LOT-4 pour paquets/`setup`). Risque accepté (texte identique au
   §8, à l'ADR 0001 et à la mémoire) :
   « Dans le conteneur d'un projet d'utilisateur, l'uid du traitement dispose de `sudo` sans mot de passe, pendant le
