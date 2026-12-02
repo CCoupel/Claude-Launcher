@@ -81,9 +81,9 @@ func TestP30Idempotence(t *testing.T) {
 		{"première ouverture (root:root, sans marqueur)", "", 0, 0, 2000, 2000, true},
 		{"déjà fait", "2000:2000", 2000, 2000, 2000, 2000, false},
 		{"marqueur présent mais propriétaire changé de l'extérieur", "2000:2000", 0, 0, 2000, 2000, true},
-		{"uid du projet changé (M4)", "2000:2000", 2000, 2000, 3000, 4000, true},
+		{"uid du projet changé (M4) : refus strict #313, plus de chown", "2000:2000", 2000, 2000, 3000, 4000, false},
 		{"marqueur illisible", "xx", 2000, 2000, 2000, 2000, true},
-		{"marqueur d'un autre uid, propriétaire égal à l'ancien", "3000:4000", 3000, 4000, 2000, 2000, true},
+		{"marqueur d'un autre uid, propriétaire égal à l'ancien (refus #313, plus de chown)", "3000:4000", 3000, 4000, 2000, 2000, false},
 	}
 	for _, c := range cases {
 		if got := StorageChownNeeded(c.marker, c.ownerU, c.ownerG, c.uid, c.gid); got != c.want {

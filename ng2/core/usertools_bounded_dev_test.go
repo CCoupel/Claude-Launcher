@@ -71,7 +71,7 @@ func TestToolsSingleAptUpdateAndGhAfterReady(t *testing.T) {
 		t.Errorf("installations attendues absentes :\n%s", b)
 	}
 	s := UserBootstrapScript(2000, 2000)
-	ready, gh := strings.Index(s, ": > /space/.claude-launcher/ready"), strings.Index(s, "gh-install-tried")
+	ready, gh := strings.Index(s, `: > "$K/ready"`), strings.Index(s, "gh-install-tried")
 	if !(ready > 0 && gh > ready) {
 		t.Errorf("gh doit venir APRÈS ready : ready=%d gh=%d", ready, gh)
 	}
