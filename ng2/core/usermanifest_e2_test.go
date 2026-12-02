@@ -142,7 +142,7 @@ func TestE2K8sJamaisDeChampDangereux(t *testing.T) {
 	})
 	// securityContext fixé par le launcher : aucune élévation
 	ctr := m["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
-	if sc, _ := ctr["securityContext"].(map[string]any); sc == nil || sc["privileged"] == true || sc["allowPrivilegeEscalation"] == true {
+	if sc, _ := ctr["securityContext"].(map[string]any); sc == nil || sc["privileged"] == true || sc["allowPrivilegeEscalation"] != true { // rév. 3 #330 : sudo, allowPrivilegeEscalation: true (baseline)
 		t.Errorf("securityContext du conteneur : %v", sc)
 	}
 	// la commande est un script FIXE du launcher (bootstrap root puis setpriv), jamais une valeur de l'utilisateur
@@ -300,8 +300,8 @@ func TestE2K8sNonRoot(t *testing.T) {
 	if csc["runAsNonRoot"] == true || psc["runAsNonRoot"] == true {
 		t.Error("runAsNonRoot: true posé alors que le bootstrap est root (le profil restricted est refusé nommément)")
 	}
-	if csc["allowPrivilegeEscalation"] != false {
-		t.Errorf("allowPrivilegeEscalation = %v (false attendu)", csc["allowPrivilegeEscalation"])
+	if csc["allowPrivilegeEscalation"] != true { // rév. 3 #330 (CHANGELOG [20261202] BREAKING) : sudo exige que no_new_privs soit absent
+		t.Errorf("allowPrivilegeEscalation = %v (true attendu : sudo)", csc["allowPrivilegeEscalation"])
 	}
 	sp, _ := csc["seccompProfile"].(map[string]any)
 	if sp == nil {
@@ -403,7 +403,7 @@ func TestE2RunAsRefuse(t *testing.T) {
 
 // e2SetprivPrefix : préfixe imposé à tout exec k8s et au bootstrap (D3 révisée).
 func e2SetprivPrefix(uid, gid int) string {
-	return fmt.Sprintf("setpriv --reuid=%d --regid=%d --clear-groups --no-new-privs --inh-caps=-all", uid, gid)
+	return fmt.Sprintf("setpriv --reuid=%d --regid=%d --clear-groups --inh-caps=-all", uid, gid)
 }
 
 // Chaque exec du launcher : docker/podman → --user=<uid>:<gid> ; k8s → préfixe setpriv ; JAMAIS en root, même si l'appelant le demande.
@@ -489,8 +489,8 @@ func TestE2DockerNonRootEtDurci(t *testing.T) {
 				t.Errorf("%s : --cap-add %s absent : %v", typ, w, args)
 			}
 		}
-		if !e2Has(args, "--security-opt", "no-new-privileges") && !e2Has(args, "--security-opt", "no-new-privileges:true") {
-			t.Errorf("%s : --security-opt no-new-privileges absent : %v", typ, args)
+		if e2Has(args, "--security-opt", "no-new-privileges") || e2Has(args, "--security-opt", "no-new-privileges:true") || strings.Contains(strings.Join(args, " "), "no-new-privileges") {
+			t.Errorf("%s : no-new-privileges encore posé (rév. 3 #330 : sudo) : %v", typ, args)
 		}
 	}
 }
@@ -508,7 +508,7 @@ func TestE2DockerEnvEtOptionsFixes(t *testing.T) {
 				t.Errorf("variable d'environnement hors liste du launcher : %s", args[i+1])
 			}
 		}
-		if a == "--security-opt" && i+1 < len(args) && !strings.HasPrefix(args[i+1], "no-new-privileges") {
+		if a == "--security-opt" && i+1 < len(args) {
 			t.Errorf("--security-opt inattendu : %s", args[i+1])
 		}
 		if a == "--cap-drop" && i+1 < len(args) && args[i+1] != "ALL" {

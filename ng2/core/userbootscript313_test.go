@@ -42,19 +42,47 @@ func (r bs313Res) markDir() string { return filepath.Join(r.root, "mark") }
 // bs313Run : exécute le bootstrap pour uid:gid. setup(root) prépare le stockage ; slowFind : le faux « find » dort 30 s.
 func bs313Run(t *testing.T, u, g int, slowFind bool, extraEnv []string, setup func(b bs313)) bs313Res {
 	t.Helper()
+	return bsRun(t, bsOpts{U: u, G: g, SlowFind: slowFind, Env: extraEnv, Setup: setup})
+}
+
+// bsOpts : options de bsRun (LOT-2 : outils requis, sudo, journal). Fake : nom d'outil → corps du faux (« - » : outil absent). Les outils requis
+// (tmux git curl gh sudo) et visudo sont présents par défaut ; PATH = faux outils + un dossier de liens vers les seuls utilitaires de base
+// (jamais le vrai apt-get / sudo / gh de la machine).
+type bsOpts struct {
+	U, G     int
+	SlowFind bool
+	Env      []string
+	Setup    func(b bs313)
+	Fake     map[string]string
+}
+
+// bsSysUtils : utilitaires de base liés dans le PATH isolé.
+var bsSysUtils = []string{"sh", "cat", "rm", "mkdir", "stat", "find", "timeout", "date", "head", "tail", "dirname", "basename", "tr", "env", "id", "chmod",
+	"grep", "sed", "awk", "ln", "mv", "cp", "tee", "touch", "wc", "sort", "uniq", "cut", "readlink", "mktemp", "printf", "echo", "expr", "ls", "dd", "install",
+	"truncate", "xargs", "od", "true", "false", "test", "[", "getent", "sync"}
+
+func bsRun(t *testing.T, o bsOpts) bs313Res {
+	t.Helper()
 	unixOnly(t)
 	root := t.TempDir()
 	b := bs313{root: root, space: filepath.Join(root, "space"), mark: filepath.Join(root, "mark"), chownLog: filepath.Join(root, "chown.log")}
-	for _, d := range []string{b.space, filepath.Join(b.space, ".claude")} {
+	etc := filepath.Join(root, "etc")
+	for _, d := range []string{b.space, filepath.Join(b.space, ".claude"), filepath.Join(etc, "sudoers.d")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	bin := filepath.Join(root, "bin")
+	bin, sys := filepath.Join(root, "bin"), filepath.Join(root, "sys")
 	_ = os.MkdirAll(bin, 0o755)
+	_ = os.MkdirAll(sys, 0o755)
 	realSleep, err := exec.LookPath("sleep")
 	if err != nil {
 		t.Skip("sleep introuvable")
+	}
+	for _, n := range bsSysUtils {
+		if p, e := exec.LookPath(n); e == nil {
+			_ = os.Symlink(p, filepath.Join(sys, n))
+		}
 	}
 	fake := func(name, body string) {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
@@ -62,35 +90,45 @@ func bs313Run(t *testing.T, u, g int, slowFind bool, extraEnv []string, setup fu
 		}
 	}
 	fake("chown", `echo "chown $*" >> "`+b.chownLog+`"; exit 0`)
-	fake("setpriv", `while [ "${1#--}" != "$1" ]; do shift; done; exec "$@"`)
+	fake("setpriv", `echo "setpriv $*" >> "`+filepath.Join(root, "setpriv.log")+`"; while [ "${1#--}" != "$1" ]; do shift; done; exec "$@"`)
 	fake("sleep", `kill -TERM $PPID 2>/dev/null; exit 0`) // fin du pid1 final (trap TERM)
-	for _, n := range []string{"tmux", "git", "curl", "gh", "apt-get", "apk", "dnf"} {
+	fake("visudo", `echo "visudo $*" >> "`+filepath.Join(root, "visudo.log")+`"; exit 0`)
+	for _, n := range []string{"tmux", "git", "curl", "gh", "sudo", "apt-get"} {
 		fake(n, "exit 0")
 	}
-	if slowFind {
+	if o.SlowFind {
 		fake("find", `exec `+realSleep+` 30`)
 	}
-	if setup != nil {
-		setup(b)
+	for n, body := range o.Fake {
+		if body == "-" {
+			_ = os.Remove(filepath.Join(bin, n))
+			continue
+		}
+		fake(n, body)
 	}
-	s := UserBootstrapScript(u, g)
-	s = strings.ReplaceAll(s, "/var/lib/claude-launcher", b.mark)
-	s = strings.ReplaceAll(s, "/var/log/cl-gh-install.log", filepath.Join(root, "gh.log"))
-	s = strings.ReplaceAll(s, "/space", b.space)
+	if o.Setup != nil {
+		o.Setup(b)
+	}
+	s := UserBootstrapScript(o.U, o.G)
+	for _, r := range [][2]string{{"/var/lib/claude-launcher", b.mark}, {"/var/log/cl-install.log", filepath.Join(root, "install.log")},
+		{"/var/log/cl-gh-install.log", filepath.Join(root, "gh.log")}, {"/etc/", etc + "/"}, {"/space", b.space}} {
+		s = strings.ReplaceAll(s, r[0], r[1])
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", "-c", s)
+	cmd := exec.CommandContext(ctx, filepath.Join(sys, "sh"), "-c", s)
 	cmd.Dir = b.space
-	cmd.Env = append([]string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "HOME=" + root}, extraEnv...)
+	cmd.Env = append([]string{"PATH=" + bin + string(os.PathListSeparator) + sys, "HOME=" + root}, o.Env...)
 	var buf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &buf, &buf
 	start := time.Now()
 	err = cmd.Run()
 	cl, _ := os.ReadFile(b.chownLog)
-	// le dossier des marqueurs du conteneur (hors volume, créé par le bootstrap root) est donné à l'uid du traitement : sans rapport avec le stockage
+	// le dossier des marqueurs du conteneur (hors volume, créé par le bootstrap root) est donné à l'uid du traitement : sans rapport avec le stockage ;
+	// les fichiers de /etc (passwd, group, sudoers) sont traités par les tests du modèle sudo (#330)
 	var kept []string
 	for _, l := range strings.Split(string(cl), "\n") {
-		if l != "" && !strings.Contains(l, b.mark) {
+		if l != "" && !strings.Contains(l, b.mark) && !strings.Contains(l, etc) {
 			kept = append(kept, l)
 		}
 	}

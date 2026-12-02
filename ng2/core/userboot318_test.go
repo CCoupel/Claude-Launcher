@@ -185,28 +185,25 @@ func TestBootstrapScriptMarkersOutsideVolume318(t *testing.T) {
 	if !strings.Contains(s, markNew318) {
 		t.Errorf("dossier %s absent du script", markNew318)
 	}
-	for _, old := range []string{markOld318 + "/ready", markOld318 + "/tools-missing", markOld318 + "/gh-install-tried"} {
+	for _, old := range []string{markOld318 + "/ready", markOld318 + "/tools-missing"} {
 		if strings.Contains(s, old) {
 			t.Errorf("marqueur du volume partagé encore référencé : %s", old)
 		}
 	}
-	if strings.Contains(UserToolsGh, markOld318+"/gh-install-tried") {
-		t.Error("marqueur gh-install-tried encore dans le volume partagé")
-	}
-	if !strings.Contains(s, "/var/log/cl-gh-install.log") {
-		t.Error("journal gh à son vrai chemin /var/log/cl-gh-install.log absent")
+	if !strings.Contains(s, "/var/log/cl-install.log") { // rév. 3 #NEW-B : journal unique lisible par l'uid (remplace /var/log/cl-gh-install.log)
+		t.Error("journal /var/log/cl-install.log absent")
 	}
 }
 
-// Label cl.boot=2 posé à la création : docker/podman (argument) et k8s (étiquette du StatefulSet).
+// Label cl.boot=3 posé (rév. 3 #330 ; 2 reste lu au nouveau chemin) à la création : docker/podman (argument) et k8s (étiquette du StatefulSet).
 func TestBootLabelSetAtCreation318(t *testing.T) {
 	bd := e2Docker(t, "docker")
 	args, err := Engine{bd}.runArgs("cl-x", e2Proj, EnvSpec{Image: UserDefaultImage()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(args, "\x00"), "--label=cl.boot=2\x00") {
-		t.Errorf("--label=cl.boot=2 absent des arguments docker create :\n%v", args[:min(len(args), 20)])
+	if !strings.Contains(strings.Join(args, "\x00"), "--label=cl.boot=3\x00") {
+		t.Errorf("--label=cl.boot=3 absent (rév. 3 : définition sudo) des arguments docker create :\n%v", args[:min(len(args), 20)])
 	}
 	bk := e2K8s(t)
 	m, err := e2Manifest(t, bk, UserDefaultImage())
@@ -214,7 +211,7 @@ func TestBootLabelSetAtCreation318(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(m)
-	if !strings.Contains(string(raw), `"cl.boot":"2"`) {
-		t.Error(`étiquette "cl.boot":"2" absente du StatefulSet`)
+	if !strings.Contains(string(raw), `"cl.boot":"3"`) {
+		t.Error(`étiquette "cl.boot":"3" absente du StatefulSet`)
 	}
 }

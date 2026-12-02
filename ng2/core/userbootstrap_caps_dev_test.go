@@ -18,12 +18,12 @@ func TestBootstrapSansSetpcap275(t *testing.T) {
 	if strings.Contains(sc, "bounding-set") || strings.Contains(sc, "SETPCAP") {
 		t.Errorf("bounding-set / SETPCAP dans le script de démarrage :\n%s", sc)
 	}
-	for _, want := range []string{"--no-new-privs", "--inh-caps=-all", "--reuid=2000", "--regid=2000", "--clear-groups"} {
+	for _, want := range []string{"--inh-caps=-all", "--reuid=2000", "--regid=2000", "--clear-groups"} {
 		if !strings.Contains(sc, want) {
 			t.Errorf("%s absent du script", want)
 		}
 	}
-	if p := SetprivPrefix(2000, 2000); strings.Contains(p, "bounding-set") || !strings.Contains(p, "--no-new-privs") {
+	if p := SetprivPrefix(2000, 2000); strings.Contains(p, "bounding-set") || strings.Contains(p, "--no-new-privs") { // rév. 3 #330 : sudo, plus de no_new_privs
 		t.Errorf("préfixe des exec : %s", p)
 	}
 	// un échec de setpriv n'est PAS dit « stockage non inscriptible » : message propre, distinct
@@ -83,7 +83,7 @@ func TestAbandonDePrivilegesReel275(t *testing.T) {
 	for _, c := range userFiveCaps {
 		args = append(args, "--cap-add="+c)
 	}
-	args = append(args, "--security-opt=no-new-privileges", img, "sh", "-c", SetprivPrefix(2000, 2000)+` sh -c 'grep -E "^(Uid|CapInh|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs|Seccomp):" /proc/self/status'`)
+	args = append(args, img, "sh", "-c", SetprivPrefix(2000, 2000)+` sh -c 'grep -E "^(Uid|CapInh|CapPrm|CapEff|CapBnd|CapAmb|NoNewPrivs|Seccomp):" /proc/self/status'`)
 	c := exec.Command("docker", args...)
 	done := make(chan struct{})
 	var out []byte
@@ -98,7 +98,7 @@ func TestAbandonDePrivilegesReel275(t *testing.T) {
 	s := string(out)
 	// valeurs attendues (avis security) ; Seccomp 2 : profil par défaut du moteur — vérifié aussi en QUALIF sur pid 1, un shell de session tmux et un exec court
 	want := []string{"Uid:\t2000", "CapInh:\t0000000000000000", "CapPrm:\t0000000000000000", "CapEff:\t0000000000000000", "CapAmb:\t0000000000000000",
-		"CapBnd:\t00000000000000cb", "NoNewPrivs:\t1", "Seccomp:\t2"}
+		"CapBnd:\t00000000000000cb", "NoNewPrivs:\t0", "Seccomp:\t2"}
 	for _, w := range want {
 		if !strings.Contains(s, w) {
 			t.Errorf("« %s » absent (err=%v) :\n%s", w, err, s)
