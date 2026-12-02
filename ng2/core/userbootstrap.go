@@ -40,7 +40,7 @@ func UserBootstrapScript(uid, gid int) string {
 	u, g := int64(uid), int64(gid)
 	refusal := fmt.Sprintf("Le stockage n'est pas accessible en écriture à l'utilisateur %d:%d et le launcher n'a pas pu en changer le propriétaire. "+
 		"Exécute sur ton stockage : chown -R %d:%d <dossier> (procédure dans la documentation).", u, g, u, g)
-	return fmt.Sprintf(`D=/space; M=/space/.claude/.cl-owner; K=${CL_MARK:-%[10]s}; R=$K/ready; U=%[1]d; G=%[2]d
+	return fmt.Sprintf(`D=/space; M=/space/.claude/.cl-owner; K="${CL_MARK:-%[10]s}"; R=$K/ready; U=%[1]d; G=%[2]d
 echo "cl-boot $(date -u +%%Y%%m%%dT%%H%%M%%SZ)" >&2
 [ -L "$D/.claude-launcher" ] && rm -f "$D/.claude-launcher"; [ -L "$D/.claude" ] && rm -f "$D/.claude"; [ -L "$M" ] && rm -f "$M"
 rm -f "$R" 2>/dev/null
@@ -48,16 +48,17 @@ cur=$(cat "$M" 2>/dev/null); own=$(stat -c %%u:%%g "$D" 2>/dev/null)
 %[7]s
 [ -L "$K" ] && rm -f "$K"; mkdir -p "$K" 2>/dev/null && chown -h %[1]d:%[2]d "$K" 2>/dev/null
 if [ "$cur" != "$U:$G" ]; then
-  ok=""; slow=""
+  ok=""; slow=""; part=""
   if [ -z "$cslow" ]; then
     nd=$($TF find "$D" \( ! -user "$U" -o ! -group "$G" \) -print -quit 2>/dev/null); rc=$?
     if [ "$rc" = 124 ]; then slow=1
     elif [ -z "$nd" ]; then ok=1
-    else $TF chown -R -h %[1]d:%[2]d /space 2>/dev/null; rc=$?; if [ "$rc" = 0 ]; then ok=1; elif [ "$rc" = 124 ]; then slow=1; fi
+    else $TF chown -R -h %[1]d:%[2]d /space 2>/dev/null; rc=$?; if [ "$rc" = 0 ]; then ok=1; elif [ "$rc" = 124 ]; then part=1; fi
     fi
   else slow=1
   fi
-  if [ -n "$slow" ]; then echo "vérification du stockage interrompue après ${CL_FOREIGN_TIMEOUT:-60} s (volume trop gros) : propriétaire inchangé" >&2; [ "$own" = "$U:$G" ] && ok=1; fi
+  if [ -n "$slow" ]; then echo "vérification du stockage interrompue après $FT s (volume trop gros) : propriétaire inchangé" >&2; [ "$own" = "$U:$G" ] && ok=1; fi
+  if [ -n "$part" ]; then echo "changement de propriétaire du stockage interrompu après $FT s (volume trop gros) : propriétaire partiellement modifié, marqueur non posé" >&2; fi
   if [ -n "$ok" ]; then mkdir -p $D/.claude && rm -f "$M" && (set -C; printf '%%s' "$U:$G" > "$M") && chown -h %[1]d:%[2]d $D/.claude "$M"; fi
 elif [ "$own" != "$U:$G" ]; then chown -h %[1]d:%[2]d /space 2>/dev/null
 fi
@@ -80,7 +81,8 @@ exec %[3]s env %[5]s sh -c "$P"
 //     CL_FOREIGN_TIMEOUT s (60) : dépassement → $cslow=1, aucun chown -R (la suite en tient compte), ligne nommée, l'inscriptibilité décide (#314).
 //
 // Un stockage vide, ou à nous, n'est pas concerné. Variables : D, U, G, cur ; pose TF (préfixe « timeout N » ou vide) et cslow. Aucun « %% » ni valeur de l'utilisateur.
-const StorageForeignCheck = `TF=""; hash timeout >/dev/null 2>&1 && TF="timeout ${CL_FOREIGN_TIMEOUT:-60}"; cslow=""
+const StorageForeignCheck = `FT="${CL_FOREIGN_TIMEOUT:-60}"; case "$FT" in ''|*[!0-9]*) FT=60 ;; esac
+TF=""; if hash timeout >/dev/null 2>&1; then TF="timeout $FT"; else echo "commande timeout absente de l'image : parcours du stockage non borné en durée" >&2; fi; cslow=""
 case "$cur" in ''|*[!0-9:]*|:*|*:|*:*:*) cur="" ;; esac
 if [ -n "$cur" ] && [ "$cur" != "$U:$G" ]; then
   echo "Le stockage est géré pour l'utilisateur $cur (marqueur du launcher), pas pour $U:$G : déclare dans le backend run_as: {uid: ${cur%%:*}, gid: ${cur##*:}} pour le partager, ou change le propriétaire toi-même (chown -R $U:$G <dossier>, puis supprime .claude/.cl-owner)." >&2
