@@ -30,7 +30,7 @@ esac
 	_ = os.WriteFile(filepath.Join(r.dir, "docker"), []byte(script), 0o755)
 	execs := func() int {
 		b, _ := os.ReadFile(count)
-		return strings.Count(string(b), "\n")*0 + atoi(strings.TrimSpace(string(b)))
+		return atoi(strings.TrimSpace(string(b)))
 	}
 	_ = os.WriteFile(filepath.Join(r.dir, "failn"), []byte("3"), 0o644)
 	if err := e.runInCtx(t.Context(), 5*time.Second, "cl-x", "true"); err != nil {

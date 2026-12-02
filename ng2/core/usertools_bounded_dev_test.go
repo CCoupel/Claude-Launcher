@@ -43,7 +43,7 @@ func TestBootstrapOrderStorageBeforeTools(t *testing.T) {
 	if !(chown >= 0 && chown < workdir && workdir < tools && tools < ready) {
 		t.Errorf("ordre incorrect : chown=%d workdir=%d outils=%d ready=%d", chown, workdir, tools, ready)
 	}
-	if strings.Index(s, "StorageForeign") >= 0 || idx("find \"$D\"") > tools {
+	if strings.Contains(s, "StorageForeign") || idx("find \"$D\"") > tools {
 		t.Error("contrôle I1 après les outils")
 	}
 }
