@@ -161,6 +161,10 @@
 | tests/procedures/ui-desktop/espace-utilisateur-255/ | procedure | ui-desktop | Espace par utilisateur : identifiant GitHub, users/<uid>/, isolement, admin inchange (#255) | feature | |
 | tests/procedures/ui-desktop/backends-utilisateur-257/ | procedure | ui-desktop | Backends utilisateur : coffre par espace (S16), pas de repli ServiceAccount (S15) (#257) | feature | critical |
 | tests/procedures/ui-desktop/projets-utilisateur-275/ | procedure | ui-desktop | Projets d'utilisateur : options par projet, limites, reseaux prives, manifeste/argv, recreation, sondage (#275) | feature | critical |
+| tests/integration/core/demarrage-projets-317-318-313-314/ | integration | core | Bootstrap des projets : marqueur cl-boot, marqueurs lies au conteneur, I1/chown bornes et refuses, script sous sh avec faux outils — ng2/core/userboot317_test.go, userboot318_test.go, userbootscript313_test.go (#317, #318, #313, #314) | feature | critical |
+| tests/integration/core/creation-annulable-319/ | integration | core | Attente de « pret » annulable (< 2 s), creation annulee sans objet orphelin — ng2/core/userready319_test.go (#319) | feature | |
+| tests/integration/core/balayage-env-315/ | integration | core | Balayage des .cl-env.* du hub : seuil d'age 2 min, points d'entree web et tmux — ng2/core/userenvsweep315_test.go (#315) | feature | |
+| tests/procedures/ui-desktop/demarrage-pods-neufs-304-312-319/ | procedure | ui-desktop | Pods neufs en QUALIF : gh installe, changement d'image, annulation d'une creation reelle (#304, #312, #319) | feature | |
 
 ## LOT-4 — exigence → test (#284, #286)
 
@@ -180,4 +184,3 @@
 - Plafonds de vérification 6/min par utilisateur et 30/min global, 429 nommé sans appel externe → `TestVerificationDeJetonPlafondDedie284` (ui/desktop/userverify284_dev_test.go), `TestVerify284cDefaultCaps` (valeurs par défaut), `TestClaudeToken286cDepositRateLimit` (plafond des dépôts).
 - Consommation par utilisateur : sans projet / cache / lecteur unique / recul 429 borné / ancien jeton ignoré / bandeaux 401 et 11 mois → `ui/desktop/userusage286c_test.go`, `FetchUserUsage` et recul dans `core/claudetoken286c_test.go`.
 - NR : plus aucun relevé de consommation par backend → `TestClaude286cNoPerBackendUsageScript` (ui/desktop/userclaude286c_test.go).
-
