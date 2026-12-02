@@ -281,11 +281,15 @@ func (e Engine) userBootOutdated(obj string) (outdated, running, ok bool) {
 	if e.B.K8s() {
 		uid, gid := e.B.runAs()
 		want := bootHash(UserBootstrapScript(int(uid), int(gid)))
-		out, err := e.output(e.kcmd("get", "statefulset", obj, "-o", `jsonpath={.metadata.annotations.cl\.boot}|{.spec.replicas}`), 256)
+		out, err := e.output(e.kcmd("get", "statefulset", obj, "-o", `jsonpath={.metadata.annotations.cl\.boot}|{.spec.replicas}|{.spec.template.metadata.labels.cl\.boot}`), 256)
 		if err != nil {
 			return false, false, false
 		}
-		cur, rep, _ := strings.Cut(strings.TrimSpace(string(out)), "|")
+		cur, rest, _ := strings.Cut(strings.TrimSpace(string(out)), "|")
+		rep, lab, _ := strings.Cut(rest, "|")
+		if v, aerr := strconv.Atoi(lab); aerr == nil && v > bootVersionNum() { // créé par une version plus récente : jamais de retour en arrière
+			return false, rep != "0" && rep != "", true
+		}
 		return cur != want, rep != "0" && rep != "", true
 	}
 	out, err := e.output(e.cmdD(userReadTimeout, "inspect", "-f", `{{index .Config.Labels "`+userBootLabel+`"}}|{{.State.Running}}`, obj), 256)
@@ -296,8 +300,11 @@ func (e Engine) userBootOutdated(obj string) (outdated, running, ok bool) {
 	if !found { // forme inattendue (ancien moteur) : le label seul
 		cur, run = strings.TrimSpace(string(out)), ""
 	}
-	return cur != userBootVersion, run == "true", true
+	v, aerr := strconv.Atoi(cur)
+	return aerr != nil || v < bootVersionNum(), run == "true", true // un label plus récent (launcher plus ancien) n'est jamais « mis à niveau » vers un script plus ancien
 }
+
+func bootVersionNum() int { n, _ := strconv.Atoi(userBootVersion); return n }
 
 // patchUserBootstrap (k8s) : le gabarit du StatefulSet reçoit le script courant, le label cl.boot et allowPrivilegeEscalation: true (sudo, #330). Rend vrai si le patch est appliqué.
 func (e Engine) patchUserBootstrap(obj string, log io.Writer) bool {
@@ -377,25 +384,27 @@ func (e Engine) upgradeUserBoot(cat, name string, a Asker, log io.Writer) (notic
 		_ = e.kcmd("delete", "pod", UserPodName(obj), "--wait=false").Run() // pas d'attente du renouvellement progressif : le nouveau pod démarre tout de suite avec la définition courante
 		return nil
 	}
-	if err := e.recreateUserCtr(cat, name, obj, running); err != nil {
+	if err := e.recreateUserCtr(cat, name, obj, running, log); err != nil {
 		fmt.Fprintf(log, "  \033[33m⚠ mise à niveau impossible : %s\033[0m\n", ScrubMessage(err.Error()))
 		return []string{userUpgradeNotice}
 	}
 	return nil
 }
 
-// recreateUserCtr : recrée un conteneur docker/podman (déroulé P27) avec la définition courante — image et options (cpus, mémoire, pids, shm) du conteneur actuel, mêmes labels d'identité, même volume.
-func (e Engine) recreateUserCtr(cat, name, obj string, running bool) error {
+// recreateUserCtr : recrée un conteneur docker/podman (déroulé P27) avec la définition courante — image du conteneur actuel (illisible : abandon) et ses options (cpus, mémoire, pids, shm ; illisibles : défauts du backend, dits), mêmes labels d'identité, même volume.
+func (e Engine) recreateUserCtr(cat, name, obj string, running bool, log io.Writer) error {
 	img, err := e.output(e.cmdD(userReadTimeout, "inspect", "-f", "{{.Config.Image}}", obj), maxSmallOut)
 	image := strings.TrimSpace(string(img))
 	if err != nil || CheckUserImage(image) != nil {
-		image = UserDefaultImage()
+		return errors.New("image du conteneur illisible : rien n'est recréé (l'image du projet n'est jamais remplacée par celle par défaut)")
 	}
 	co := e.userDefaultOptions()
-	if v, verr := e.UserProjectValues(cat, name); verr == nil {
-		if c, ps := ParseContainerOptionsFor(e.B.Type, ContainerRaw{Cpus: v["cpus"], Memory: v["memory"], PidsLimit: v["pids_limit"], ShmSize: v["shm_size"], Gpus: v["gpus"]}); len(ps) == 0 {
-			co = c
-		}
+	if v, verr := e.UserProjectValues(cat, name); verr != nil {
+		fmt.Fprintf(log, "  \033[33m⚠ options du conteneur (cpus, mémoire…) illisibles : valeurs par défaut du backend appliquées au nouveau conteneur\033[0m\n")
+	} else if c, ps := ParseContainerOptionsFor(e.B.Type, ContainerRaw{Cpus: v["cpus"], Memory: v["memory"], PidsLimit: v["pids_limit"], ShmSize: v["shm_size"], Gpus: v["gpus"]}); len(ps) > 0 {
+		fmt.Fprintf(log, "  \033[33m⚠ options du conteneur invalides : valeurs par défaut du backend appliquées au nouveau conteneur\033[0m\n")
+	} else {
+		co = c
 	}
 	args, err := e.RecreateArgs(cat, name, image, co)
 	if err != nil {

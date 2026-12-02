@@ -219,5 +219,6 @@ const UserSudoSetup = `if [ -z "$miss" ]; then
   if ! { ( umask 077; set -C; printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$N" > "$ST" ) 2>/dev/null && chmod 0440 "$ST" && { ! command -v visudo >/dev/null 2>&1 || visudo -cf "$ST" >>"$L" 2>&1; } && mv -f "$ST" "$SF"; }; then
     rm -f "$ST" 2>/dev/null; echo "sudo inutilisable dans l'image : /etc/sudoers.d/cl-user non écrit ou refusé par visudo (voir /var/log/cl-install.log)" >&2; exit 1
   fi
+  if ! $SP sudo -n true >>"$L" 2>&1; then echo "sudo inutilisable dans l'image : « sudo -n true » échoue pour l'uid $U (sudoers.d non inclus, écriture du journal d'audit refusée ? voir /var/log/cl-install.log)" >&2; exit 1; fi
 fi
 `
