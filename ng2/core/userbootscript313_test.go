@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -93,9 +94,10 @@ func bsRun(t *testing.T, o bsOpts) bs313Res {
 	fake("setpriv", `echo "setpriv $*" >> "`+filepath.Join(root, "setpriv.log")+`"; while [ "${1#--}" != "$1" ]; do shift; done; exec "$@"`)
 	fake("sleep", `kill -TERM $PPID 2>/dev/null; exit 0`) // fin du pid1 final (trap TERM)
 	fake("visudo", `echo "visudo $*" >> "`+filepath.Join(root, "visudo.log")+`"; exit 0`)
-	for _, n := range []string{"tmux", "git", "curl", "gh", "sudo", "apt-get"} {
+	for _, n := range []string{"tmux", "git", "curl", "gh", "apt-get"} {
 		fake(n, "exit 0")
 	}
+	fake("sudo", bsFakeSudo(root, o.U)) // #333 : refuse comme PAM un uid sans ligne shadow
 	if o.SlowFind {
 		fake("find", `exec `+realSleep+` 30`)
 	}
@@ -299,4 +301,18 @@ func TestBootstrapScriptBoundsOwnershipScan314(t *testing.T) {
 			t.Errorf("« %s » absent du script (contrôle I1 non borné)", want)
 		}
 	}
+}
+
+// bsFakeSudo : faux `sudo` du harnais (#333). Comme PAM (common-account / pam_unix) il REFUSE le compte quand l'uid a une entrée passwd mais PAS de ligne dans /etc/shadow
+// (« sudo: Account validation failure, is your account locked? », rc 1) — c'est ce qui manquait au harnais. Une image SANS /etc/shadow n'est pas contrôlée (PAM ne l'exige pas).
+func bsFakeSudo(root string, uid int) string {
+	etc := filepath.Join(root, "etc")
+	return fmt.Sprintf(`E=%q
+if [ -f "$E/shadow" ]; then
+  N=$(awk -F: -v u=%d '$3==u {print $1; exit}' "$E/passwd" 2>/dev/null)
+  if [ -n "$N" ] && ! grep -q "^$N:" "$E/shadow"; then
+    echo "sudo: Account validation failure, is your account locked?" >&2; exit 1
+  fi
+fi
+exit 0`, etc, uid)
 }
