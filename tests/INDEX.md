@@ -166,7 +166,7 @@
 | tests/integration/core/balayage-env-315/ | integration | core | Balayage des .cl-env.* du hub : seuil d'age 2 min, points d'entree web et tmux — ng2/core/userenvsweep315_test.go (#315) | feature | |
 | tests/procedures/ui-desktop/demarrage-pods-neufs-304-312-319/ | procedure | ui-desktop | Pods neufs en QUALIF : gh installe, changement d'image, annulation d'une creation reelle (#304, #312, #319) | feature | |
 | tests/integration/core/gh-requis-sudo-304-327-329-330/ | integration | core | gh requis avant pret, gh:norepo, journal borne, sudo (passwd/group/sudoers/visudo, no_new_privs retire), mise a niveau des conteneurs anterieurs, textes — ng2/core/usergh304_test.go, usersudo330_test.go, userupgrade327_test.go (#304, #330, #327, #329) | feature | critical |
-| tests/procedures/ui-desktop/gh-requis-sudo-304-327-329-330/ | procedure | ui-desktop | Pods et conteneurs neufs : gh, refus norepo, sudo, mise a niveau d'un projet ancien (#304, #330, #327) | feature | |
+| tests/procedures/ui-desktop/gh-requis-sudo-304-327-329-330/ | procedure | ui-desktop | Pods et conteneurs neufs : gh, refus norepo, sudo, mise a niveau d'un projet ancien (#304, #330, #327, #333, #334) | feature | |
 
 ## LOT-4 — exigence → test (#284, #286)
 

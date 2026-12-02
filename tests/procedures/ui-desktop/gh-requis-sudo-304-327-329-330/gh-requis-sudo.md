@@ -1,4 +1,4 @@
-# Procedure de Test — gh requis, sudo dans le conteneur, mise a niveau des conteneurs anterieurs (#304, #330, #327, #329)
+# Procedure de Test — gh requis, sudo dans le conteneur, mise a niveau des conteneurs anterieurs (#304, #330, #327, #329, #333, #334)
 
 **Version** : 7.1.1
 **Date** : 2026-12-02
@@ -85,9 +85,41 @@
 
 ---
 
-### Scenario 5 — Rappel automatique (joue par QA, aucune action utilisateur)
+### Scenario 5 — sudo et PAM : l'uid a une ligne /etc/shadow (image par defaut ubuntu:26.10)
 
-**Validation** : AUTO — **Issues** : #304 #327 #329 #330
+**Validation** : HUMAIN — **Issues** : #333
+
+**Objectif** : sans ligne shadow, PAM refuse `sudo` (« Account validation failure ») meme avec un sudoers correct ; le demarrage la pose.
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Creer `cat/shadow1` (image par defaut), l'ouvrir ; `sudo -n true ; echo $?` ; `sudo -n id -u`. | Ouverture sans refus « sudo inutilisable » ; `0` ; `0`. Aucun « Account validation failure ». | | |
+| 2 | Rouvrir `toto/test2` (arrete, conserve apres l'echec). `sudo -n true ; echo $?`. | Ouverture reussie ; `0`. | | |
+| 3 | (si un refus sudo peut etre provoque) lire le message de refus. | Il contient la sortie reelle de `sudo -n true` ; projet conserve arrete. Sinon N/T + motif. | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 6 — Une confirmation fermee ne vole plus les touches de la fenetre de configuration
+
+**Validation** : HUMAIN — **Issues** : #334
+
+**Objectif** : le gestionnaire de touches d'une confirmation O/N ne reste pas actif sur les boites suivantes.
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Ouvrir une confirmation O/N (Suppr sur un projet factice, ou « Relancer le launcher »), la fermer (Annuler / Echap). | Confirmation fermee. | | |
+| 2 | Ouvrir la config (touche `,` ou env.yaml), presser `n` (puis `o`, `y` dans un champ). | La fenetre reste ouverte ; la lettre est saisie. | | |
+| 3 | Controle : dans une confirmation, `O` ou `Y` puis (autre confirmation) `N`. | `O`/`Y` confirment, `N` ferme. | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 7 — Rappel automatique (joue par QA, aucune action utilisateur)
+
+**Validation** : AUTO — **Issues** : #304 #327 #329 #330 #333
 
 **Objectif** : controles automatises du lot (`cd ng2 && go test ./core -run '304|327|329|330'`).
 
@@ -96,7 +128,8 @@
 | 1 | #304 : `TestBootstrap…304`, `TestWaitReadyGh…304`. | gh installe avant « pret », `gh:norepo`, journal 0644 borne, aucun arriere-plan ni `gh-install-tried`. | | |
 | 2 | #330 : `Test…330`. | `allowPrivilegeEscalation: true`, plus de `no-new-privileges`, `setpriv` sans `--no-new-privs`, passwd/group, sudoers `0440` + `visudo -cf`, admin inchange. | | |
 | 3 | #327 : `Test…327`. | Version 3, marqueurs lus selon le label, patch k8s, recreation docker, question `[o/N]`. | | |
-| 4 | #329 : `Test…329`. | Avertissement `setup`/`on_start` sans `sudo`, texte du bandeau `packages`. | | |
+| 4 | #333 : `Test…333`. | Ligne shadow de l'uid posee (creation, uid existant, inchangee si presente, absente = rien), droits 0640, faux sudo refusant comme PAM. | | |
+| 5 | #329 : `Test…329`. | Avertissement `setup`/`on_start` sans `sudo`, texte du bandeau `packages`. | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
