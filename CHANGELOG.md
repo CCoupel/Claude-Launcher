@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
+
+## [7.1.1] — en cours (lot 1)
+
+### ⚠️ Changement de comportement — `run_as` sur un stockage déjà géré
+
+- Un backend dont le stockage est déjà géré (marqueur `.cl-owner`) pour un autre `uid:gid` que celui déclaré est
+  **refusé** : le launcher ne fait plus de `chown -R` automatique. Le projet ne démarre pas et le message nomme
+  l'uid:gid à reprendre. Remède : déclarer `run_as: {uid, gid}` avec le propriétaire réel, ou changer le propriétaire
+  soi-même (`chown -R <uid>:<gid> <dossier>`, puis supprimer `.claude/.cl-owner`). Voir `ng2/docs/backends-utilisateur.md` §4.1.
+
+### Changed
+- Démarrage des projets d'utilisateur (#317) : le refus du bootstrap n'est relu qu'après le dernier démarrage (marqueur
+  `cl-boot`) ; plus de faux refus, plus d'arrêt d'un conteneur sain.
+- Marqueurs du bootstrap (#318) : `ready`, `tools-missing` et `gh-install-tried` vivent dans `/var/lib/claude-launcher`
+  (dans le conteneur, hors volume). Les conteneurs d'avant (sans label `cl.boot=2`) sont encore lus à l'ancien chemin.
+  Journal de `gh` : `/var/log/cl-gh-install.log`.
+- Contrôle de stockage borné (#314) : `find` et `chown -R` sous `timeout` (60 s par défaut, variable
+  `CL_FOREIGN_TIMEOUT`). Au dépassement : aucun `chown -R`, ligne « vérification du stockage interrompue » dans le
+  journal. Limite : une image sans la commande `timeout` laisse le parcours non borné (ligne nommée au journal).
+- Attente de « prêt » annulable (#319), sans attendre la fin du délai de 300 s.
+- Balayage des fichiers `.cl-env.*` du hub de plus de 2 min au démarrage et à l'arrêt propre (#315).
+- Milestones (#325) : « en cours » seulement avec une échéance ; phases alignées sur le panneau du template v0.7.1.
+
+### Fixed
+- Faux refus « stockage non accessible » et arrêts de conteneurs sains au démarrage (#317).
+- `chown -R` interrompu : le message dit « propriétaire partiellement modifié » et le marqueur `.cl-owner` n'est pas posé (#314).
+
 ## [7.1.0] — 2026-12-01
 
 ### ⚠️ Notes de mise à jour — opération obligatoire (incident argv)
