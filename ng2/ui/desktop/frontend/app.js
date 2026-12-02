@@ -2004,6 +2004,7 @@ $('views').appendChild(leaders.root);
 // ── Fenêtres modales ───────────────────────────────────────────────────────
 function openModal(build) {
   const box = $('modalbox'); box.textContent = '';
+  box.onkeydown = null; // #modalbox est réutilisé : le gestionnaire de touches (O/N) d'une boîte précédente ne doit pas survivre (« n » fermait la fenêtre de configuration)
   build(box);
   $('modal').classList.remove('hidden');
   r1Apply();
