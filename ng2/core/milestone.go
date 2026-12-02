@@ -26,11 +26,10 @@ import (
 //     `due_on` = date de démarrage, posée par MILESTONE START), la plus
 //     ancienne ; toutes ses issues fermées, il est « à publier » jusqu'à sa
 //     clôture, même si le suivant a déjà des issues en PLANNING ;
-//   - repli sans aucune due date (convention antérieure) : premier milestone
-//     ouvert (version) portant une issue avec un label de phase autre que
-//     PLANNING (un plan en cours d'élaboration ne démarre pas le milestone) ;
-//   - à publier   : à défaut, premier milestone ouvert dont toutes les issues
-//     sont fermées (le panneau : « — publication », jusqu'à sa clôture) ;
+//   - à publier   : le milestone daté dont toutes les issues sont fermées (le
+//     panneau : « — publication », jusqu'à sa clôture) ;
+//   - AUCUN repli (règle stricte, #325) : sans due date, un milestone n'est ni en
+//     cours ni « à publier », quelles que soient les phases de ses issues ;
 //   - en attente  : des milestones ouverts, aucun en cours (le panneau :
 //     « Aucun milestone en cours » et la liste des milestones ouverts) ;
 //   - publié      : plus aucun milestone ouvert, le dernier est clos.
@@ -93,7 +92,8 @@ type rawIssue struct {
 	} `json:"milestone"`
 }
 
-var msPhases = []string{"PLANNING", "PRET", "EN COURS", "EN REVIEW", "EN QA", "DONE"}
+// msPhases : les 10 phases du panneau (PHASES de skills/milestone-panel/hooks/lib.ts), dans son ordre.
+var msPhases = []string{"PLANNING", "PLAN A VALIDER", "PRET", "EN COURS", "EN REVIEW", "EN QA", "LOT A VALIDER", "VALIDE", "A PUBLIER", "DONE"}
 
 const (
 	MsRefresh = 5 * time.Minute
@@ -207,33 +207,12 @@ func milestoneState(ms []rawMilestone, issues []rawIssue) MsState {
 			break
 		}
 	}
-	var working, releasing *rawMilestone
+	var working, releasing *rawMilestone // règle stricte du panneau (v0.7.1), sans repli : pas de due date, pas de milestone en cours ni « à publier »
 	if dated != nil {
 		if isDone(*dated) {
 			releasing = dated
 		} else {
 			working = dated
-		}
-	} else {
-		started := map[string]bool{}
-		for _, i := range issues {
-			if p := phaseOf(i); i.Milestone != nil && p != "" && p != "PLANNING" {
-				started[i.Milestone.Title] = true
-			}
-		}
-		for k := range open {
-			if started[open[k].Title] {
-				working = &open[k]
-				break
-			}
-		}
-		if working == nil {
-			for k := range open {
-				if isDone(open[k]) {
-					releasing = &open[k]
-					break
-				}
-			}
 		}
 	}
 	if m := working; m != nil {
