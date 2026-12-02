@@ -140,7 +140,7 @@ func userEnvFromFiles(files map[string][]byte) (EnvSpec, error) {
 func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wait time.Duration) error {
 	start := time.Now()
 	deadline := start.Add(wait)
-	lastPhase := ""
+	lastPhase, said := "", map[string]bool{}
 	mk, known := "", false // dossier des marqueurs : lu une fois (le label du conteneur ne change pas), réessayé tant que l'objet est illisible
 	for tries := 1; ; tries++ {
 		if ctx.Err() != nil {
@@ -166,7 +166,8 @@ func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wa
 		if known && tries%3 == 1 { // phase du démarrage (écrite par le script sous l'uid) : dite quand elle change
 			if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/phase")), 64); err == nil {
 				if ph := strings.TrimSpace(string(b)); ph != lastPhase {
-					if msg := userPhaseText(ph); msg != "" {
+					if msg := userPhaseText(ph); msg != "" && !said[ph] { // une seule ligne par phase (un conteneur qui redémarre en boucle ne répète pas)
+						said[ph] = true
 						fmt.Fprintf(out, "\033[2m… %s\033[0m\r\n", msg)
 					}
 					lastPhase = ph

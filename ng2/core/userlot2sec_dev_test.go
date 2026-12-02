@@ -113,3 +113,14 @@ func TestInstallLogStaysPrivateWhenMaskingFails(t *testing.T) {
 		t.Errorf("journal non masqué lisible : %v %v (0600 attendu)", fi, err)
 	}
 }
+
+// Gate LOT-2 : la VRAIE sortie de « sudo -n true » est dans le refus (sans caractères de contrôle) et dans le journal.
+func TestSudoCheckFailureShowsRealOutput(t *testing.T) {
+	r := bsRun(t, bsOpts{U: 2000, G: 2000, Fake: map[string]string{"sudo": `printf 'sudo: unable to send audit message\033[31m\n' >&2; exit 1`}, Setup: ghSetup(nil)})
+	if !r.exit1() || !strings.Contains(r.out, "unable to send audit message") || strings.Contains(r.out, "\x1b") {
+		t.Errorf("sortie réelle absente ou brute : %v\n%q", r.err, r.out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.root, "install.log")); !strings.Contains(string(b), "unable to send audit message") {
+		t.Errorf("journal sans la sortie de sudo : %q", b)
+	}
+}
