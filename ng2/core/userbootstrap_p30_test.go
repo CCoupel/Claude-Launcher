@@ -17,8 +17,9 @@ import (
 
 func TestP30ScriptDeBootstrap(t *testing.T) {
 	s := UserBootstrapScript(2000, 2000)
-	// jamais de sudo ; jamais de chown suivant les liens ni sortant de /space
-	for _, bad := range []string{"sudo", "sudoers", "chown -R -L", "chown -RL", "chown -R 2000:2000 /\n", "chown -R 2000:2000 / ", "chmod 777", "chmod -R 777", "--init-groups"} {
+	// rév. 3 (#330) : sudo accepté pour l'uid du traitement SEUL (contrat §8) — jamais de règle pour tout utilisateur, ni de sudoers hors /etc/sudoers.d ;
+	// jamais de chown suivant les liens ni sortant de /space
+	for _, bad := range []string{"%ALL", "\nALL ALL=", "ALL ALL=(ALL)", "/etc/sudoers \"", "> /etc/sudoers\n", "chown -R -L", "chown -RL", "chown -R 2000:2000 /\n", "chown -R 2000:2000 / ", "chmod 777", "chmod -R 777", "--init-groups"} {
 		if strings.Contains(s, bad) {
 			t.Errorf("« %s » dans le script de bootstrap", bad)
 		}

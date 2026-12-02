@@ -34,7 +34,7 @@ case "$1" in
   start) sed -i "s/^$2|created|/$2|running|/; s/^$2|exited|/$2|running|/" "$S" ;;
   stop) sed -i "s/^$2|running|/$2|exited|/" "$S" ;;
   inspect) shift; [ "$1" = "-f" ] && { n="$3"; f="$2"; } || n="$1"; grep -q "^$n|" "$S" || exit 1
-    case "$f" in *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *) echo true ;; esac ;;
+    case "$f" in *cl.boot*) l=$(grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.boot=' | cut -d= -f2); echo "$l|true" ;; *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *) echo true ;; esac ;;
   exec)
     case "$*" in
       *" tmux "*)

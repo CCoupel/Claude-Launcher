@@ -40,6 +40,7 @@ case "$1" in
     shift; if [ "$1" = "-f" ]; then f="$2"; n="$3"; else n="$1"; fi
     grep -q "^$n|" "$S" || exit 1
     case "$f" in
+      *cl.boot*) l=$(grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.boot=' | cut -d= -f2); echo "$l|true" ;; 
       *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;;
       *HostConfig*) echo "2000000000|4294967296|4096|268435456" ;;
       *) echo true ;;

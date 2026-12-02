@@ -67,7 +67,7 @@ case "$1" in
   stop) lock; sed -i "s/^$2|running|/$2|exited|/" "$S"; unlock ;;
   rm) n=""; for a in "$@"; do case "$a" in rm|-f|-v) ;; *) n="$a" ;; esac; done; [ -n "$n" ] && { lock; sed -i "\\#^$n|#d" "$S"; unlock; } ;;
   inspect) shift; [ "$1" = "-f" ] && { n="$3"; f="$2"; } || n="$1"; grep -q "^$n|" "$S" || exit 1
-    case "$f" in *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *Created*) [ -f "$F/execfail" ] && exit 3; cat "$F/created" 2>/dev/null || echo T0 ;; *) echo true ;; esac ;;
+    case "$f" in *cl.boot*) l=$(grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.boot=' | cut -d= -f2); echo "$l|true" ;; *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *Created*) [ -f "$F/execfail" ] && exit 3; cat "$F/created" 2>/dev/null || echo T0 ;; *) echo true ;; esac ;;
   cp) [ -f "$F/state.json" ] && tar -C "$F" -cf - state.json || exit 1 ;;
   exec)
     ctr=""; for a in "$@"; do case "$a" in cl-*) ctr="$a"; break ;; esac; done
