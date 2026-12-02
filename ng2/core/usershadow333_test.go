@@ -233,3 +233,21 @@ func TestFakeSudoRefusesUidWithoutShadowLine333(t *testing.T) {
 		t.Errorf("image sans /etc/shadow : rc=%d %q (PAM ne l'exige pas)", rc, out)
 	}
 }
+
+// Nom d'utilisateur avec « . » : la recherche de sa ligne shadow est littérale (le point n'est pas un joker : « axb » n'est pas « a.b »).
+func TestShadowDotInNameIsLiteral333(t *testing.T) {
+	r := bsRun(t, bsOpts{U: 2000, G: 2000, Setup: func(b bs313) {
+		putEtc(t, b, "passwd", "root:x:0:0:root:/root:/bin/bash\na.b:x:2000:2000::/home/ab:/bin/sh\n")
+		putEtc(t, b, "group", "root:x:0:\na.b:x:2000:\n")
+		putShadow(t, b, "root:*:20000:0:99999:7:::\naxb:*:19000:0:99999:7:::\n")
+	}})
+	if r.err != nil {
+		t.Fatalf("démarrage refusé : %v\n%s", r.err, r.out)
+	}
+	if l := shadowLine(r, "a.b"); l == "" || !shadowFmt.MatchString(l) {
+		t.Errorf("ligne shadow de a.b absente (prise pour celle de axb ?) :\n%s", etcFile(r, "shadow"))
+	}
+	if !strings.Contains(etcFile(r, "shadow"), "axb:*:19000:0:99999:7:::") {
+		t.Errorf("ligne de axb altérée :\n%s", etcFile(r, "shadow"))
+	}
+}

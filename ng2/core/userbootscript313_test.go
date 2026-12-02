@@ -310,7 +310,7 @@ func bsFakeSudo(root string, uid int) string {
 	return fmt.Sprintf(`E=%q
 if [ -f "$E/shadow" ]; then
   N=$(awk -F: -v u=%d '$3==u {print $1; exit}' "$E/passwd" 2>/dev/null)
-  if [ -n "$N" ] && ! grep -q "^$N:" "$E/shadow"; then
+  if [ -n "$N" ] && ! awk -F: -v n="$N" '$1==n {f=1} END {exit !f}' "$E/shadow"; then
     echo "sudo: Account validation failure, is your account locked?" >&2; exit 1
   fi
 fi
