@@ -198,6 +198,7 @@ func (u *ut4) waitTab(t *testing.T, user, path, want string, d time.Duration) st
 		if st, ok := u.do(t, user, "init", map[string]any{})["state"].(map[string]any); ok {
 			t.Logf("onglet %s : %q (attendu %q) — message %v, onglets %v", path, s, want, st["msg"], st["tabs"])
 		}
+		u.logOpenFailure(t, user, path)
 		c := strings.Split(u.calls(), "\n")
 		if len(c) > 40 {
 			c = c[len(c)-40:]
@@ -484,4 +485,30 @@ func TestUT4OpenNeCreeJamais(t *testing.T) {
 
 func (u *ut4) h8(uid string) string {
 	return strings.TrimPrefix(strings.SplitN(core.UserObjName(uid, "cat", "proj"), "-cat-", 2)[0], "cl-")
+}
+
+// logOpenFailure : texte du terminal d'ouverture et message d'erreur de l'onglet (#280) — jamais exposés par l'état « init » (TabInfo.Reason n'existe que pour « disconnected ») :
+// « termSync » fait ré-émettre l'état complet de l'onglet (status + replay = sortie d'ouverture) sur un flux SSE ouvert pour l'occasion. Diagnostic seulement.
+func (u *ut4) logOpenFailure(t *testing.T, user, path string) {
+	t.Helper()
+	s, cancel := u.stream(t, user)
+	defer cancel()
+	_ = u.do(t, user, "termSync", map[string]any{"path": path})
+	dl := time.Now().Add(5 * time.Second)
+	for time.Now().Before(dl) {
+		for _, ev := range s.named("term") {
+			e, _ := ev["data"].(map[string]any)
+			if e == nil || e["path"] != path || e["kind"] != "status" {
+				continue
+			}
+			replay := fmt.Sprint(e["replay"])
+			if len(replay) > 3000 {
+				replay = "…" + replay[len(replay)-3000:]
+			}
+			t.Logf("échec d'ouverture de %s — message de l'onglet : %v\nsortie du terminal d'ouverture :\n%s", path, e["msg"], replay)
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Logf("échec d'ouverture de %s : aucun état d'onglet ré-émis par termSync (5 s)", path)
 }
