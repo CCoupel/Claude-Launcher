@@ -124,3 +124,61 @@ func TestSudoCheckFailureShowsRealOutput(t *testing.T) {
 		t.Errorf("journal sans la sortie de sudo : %q", b)
 	}
 }
+
+func shadowOf(r bs313Res) string {
+	b, _ := os.ReadFile(filepath.Join(r.root, "etc", "shadow"))
+	return string(b)
+}
+
+func shadowSetup(passwd, shadow string, haveShadow bool) func(b bs313) {
+	return ghSetup(func(b bs313) {
+		putEtc2(b, "passwd", passwd)
+		if haveShadow {
+			_ = os.WriteFile(filepath.Join(b.root, "etc", "shadow"), []byte(shadow), 0o640)
+		}
+	})
+}
+
+// #333 : uid créé dans passwd sans ligne shadow → ligne « * » ajoutée, droits gardés, aucune ligne existante perdue.
+func TestShadowEntryAddedForCreatedUser333(t *testing.T) {
+	r := bsRun(t, bsOpts{U: 2000, G: 2000, Setup: shadowSetup("root:x:0:0:root:/root:/bin/bash\n", "root:*:19000:0:99999:7:::\n", true)})
+	if r.err != nil {
+		t.Fatalf("%v\n%s", r.err, r.out)
+	}
+	s := shadowOf(r)
+	if !strings.Contains(s, "cl:*:20000:0:99999:7:::") || !strings.Contains(s, "root:*:19000") {
+		t.Errorf("shadow : %q", s)
+	}
+	if fi, _ := os.Stat(filepath.Join(r.root, "etc", "shadow")); fi == nil || fi.Mode().Perm() != 0o640 {
+		t.Errorf("droits de shadow changés : %v", fi)
+	}
+	if _, e := os.Stat(filepath.Join(r.root, "etc", "shadow.cl-new")); e == nil {
+		t.Error("fichier temporaire laissé")
+	}
+}
+
+// #333 : uid déjà dans passwd (image avec « node »/2000) sans shadow → entrée au nom réel.
+func TestShadowEntryForExistingPasswdUser333(t *testing.T) {
+	r := bsRun(t, bsOpts{U: 2000, G: 2000, Setup: shadowSetup("root:x:0:0:r:/root:/bin/bash\nnode:x:2000:2000::/home/node:/bin/bash\n", "root:*:19000:0:99999:7:::", true)})
+	if r.err != nil {
+		t.Fatalf("%v\n%s", r.err, r.out)
+	}
+	if s := shadowOf(r); !strings.Contains(s, "node:*:20000:0:99999:7:::") || !strings.Contains(s, "root:*:19000:0:99999:7:::\nnode:") {
+		t.Errorf("shadow : %q", s)
+	}
+}
+
+// #333 : entrée déjà présente → pas de doublon ; shadow absent → jamais créé.
+func TestShadowNoDuplicateAndNeverCreated333(t *testing.T) {
+	r := bsRun(t, bsOpts{U: 2000, G: 2000, Setup: shadowSetup("root:x:0:0:r:/root:/bin/bash\n", "root:*:1:0:::::\ncl:!:1:0:::::\n", true)})
+	if r.err != nil || strings.Count(shadowOf(r), "cl:") != 1 {
+		t.Errorf("doublon ou refus : %v %q", r.err, shadowOf(r))
+	}
+	r = bsRun(t, bsOpts{U: 2000, G: 2000, Setup: shadowSetup("root:x:0:0:r:/root:/bin/bash\n", "", false)})
+	if r.err != nil {
+		t.Fatalf("%v\n%s", r.err, r.out)
+	}
+	if _, e := os.Stat(filepath.Join(r.root, "etc", "shadow")); e == nil {
+		t.Error("shadow créé alors qu'il n'existait pas")
+	}
+}
