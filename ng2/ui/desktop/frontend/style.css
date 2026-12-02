@@ -532,6 +532,8 @@ body.cardsfolded #hsplit { display: none; }
 .eye { background: none; border: 0; cursor: pointer; font-size: 14px; padding: 0 2px; color: var(--text); } .eye:disabled { opacity: .35; cursor: not-allowed; }
 
 /* #223 — teamleader en attente de réponse (maquette A) */
+.row .failbadge { flex: none; background: var(--alert-orange); color: var(--orange); border: 1px solid #6a4a2c; border-radius: 9px; padding: 0 6px; margin-left: 4px; font-size: calc(10.5 * var(--tu)); line-height: 1.4; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.failline { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; margin-top: 4px; }
 .row .attnbadge, .tile .attnbadge { flex: none; background: var(--orange); color: #1b1206; border-radius: 9px; padding: 0 7px; font-size: calc(10.5 * var(--tu)); font-weight: 600; line-height: 1.5; white-space: nowrap; }
 .tile .tilebadge { margin-left: auto; font-size: 10.5px; }
 .tile.attn { border-color: var(--orange); box-shadow: 0 0 0 1px var(--orange); }

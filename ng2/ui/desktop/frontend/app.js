@@ -239,7 +239,7 @@ function projLabel(path) { const r = rowOf(path); const segs = String(path || ''
 function projFlash(path, text) {
   flash('⚠ ' + projLabel(path) + ' : ' + text, path);
   S.errProj = S.errProj || {}; S.errProj[path] = Date.now() + 15000;
-  if (typeof renderTree === 'function' && S.snap) { renderTree(); const row = document.querySelector && document.querySelector('#tree .row[data-path="' + String(path).replace(/"/g, '\\"') + '"]'); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' }); }
+  if (typeof renderTree === 'function' && S.snap) { renderTree(); const row = document.querySelector && document.querySelector('#tree .row[data-path="' + String(path).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]'); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' }); }
   setTimeout(() => { if (S.errProj && S.errProj[path] <= Date.now() && typeof renderTree === 'function') renderTree(); }, 15100);
 }
 const isErrProj = (path) => !!(S.errProj && S.errProj[path] > Date.now());
@@ -249,7 +249,7 @@ function focusProject(path) {
   const rows = (S.snap && S.snap.rows) || []; let lv = level(rowOf(path));
   for (let i = rows.findIndex((r) => r.path === path) - 1; i >= 0 && lv > 0; i--) { const l2 = level(rows[i]); if (l2 < lv) { if (isCollapsed(rows[i].path)) setCollapsed(rows[i].path, false); lv = l2; } }
   select(path);
-  const row = document.querySelector && document.querySelector('#tree .row[data-path="' + String(path).replace(/"/g, '\\"') + '"]'); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'center' });
+  const row = document.querySelector && document.querySelector('#tree .row[data-path="' + String(path).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]'); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'center' });
 }
 // appel lié à un projet : une exception est dite avec le nom du projet (au lieu du message nu de `call`)
 const callP = (path, m, a) => transport.call(m, a).catch((e) => { projFlash(path, e.message); throw e; });
@@ -562,6 +562,9 @@ function projState(r) {
   if (r.stopped) return { kind: 'stopped', icon: '○', tone: 't-dim', label: 'arrêté', title: 'arrêté' + (r.stateAt ? ' · état du ' + fmtDate(r.stateAt) + ' (' + fmtAge(r.stateAt) + ')' : '') };
   return {};
 }
+// #309 (M1 B) : cause de l'arrêt sur échec d'environnement d'un projet arrêté — libellé court de la pastille (liste fermée du serveur, autre : « échec du démarrage »)
+const FAIL_LABELS = { tools: 'outils manquants', storage: 'stockage refusé', privs: 'privilèges', timeout: 'démarrage trop long' };
+const failLabel = (kind) => FAIL_LABELS[kind] || 'échec du démarrage';
 // raison d'un projet qu'on ne peut ni ouvrir ni rafraîchir (disparu, injoignable) ; '' : possible
 function projBlocked(r) { const st = r ? projState(r) : {}; return st.kind === 'gone' || st.kind === 'unreach' ? st.title : ''; }
 function purgeProject(r) {
@@ -620,6 +623,7 @@ function renderTree() {
         if (st.label) d.appendChild(el('span', 'stlabel', st.label));
       }
       if (isErrProj(r.path)) { d.classList.add('errproj'); name.append(' ⚠'); } // projet cité par une erreur (#259)
+      if (r.stopped && r.failKind) { const fb = el('span', 'failbadge', '⚠ ' + failLabel(r.failKind)); fb.title = 'échec d\'environnement' + (r.failAt ? ' le ' + fmtDate(r.failAt) : '') + ' : ' + (r.failMsg || '') + ' — Ouvrir pour réessayer'; d.appendChild(fb); } // texte et infobulle par textContent / title, jamais innerHTML
       if (r.attention) { const ab = el('span', 'attnbadge', '❓ en attente'); ab.title = attnText(r.attention); d.appendChild(ab); }
       d.append(el('span', 'rel', r.release || ''), badgeCells(r));
       if (r.open) {
@@ -748,6 +752,7 @@ function renderCards() {
     const f5 = el('button', 'btn sm pri', 'F5 · démarrer et rafraîchir'); f5.title = 'démarre le projet (5 à 30 s) puis relit son état ; il reste en marche';
     f5.onclick = (e) => { e.stopPropagation(); refreshProject(c.path); };
     sb.appendChild(f5); pb.appendChild(sb);
+    if (c.failKind) { const fl = el('div', 'sb failline'); fl.append(el('span', 't-orange', '⚠ dernier échec :'), el('span', '', c.failMsg || failLabel(c.failKind))); if (c.failAt) fl.title = 'le ' + fmtDate(c.failAt); pb.appendChild(fl); }
   }
   const lg = el('div', 'legend');
   for (const i of c.legend || []) lg.append(el('span', 'i ' + tone(i.tone), i.icon), el('span', 't', i.text));
