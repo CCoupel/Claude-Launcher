@@ -220,7 +220,7 @@ func TestWaitReadyGhNoRepoRefusal304(t *testing.T) {
 
 // gh installé en échec (dépôt injoignable) : refus « outils manquants » qui nomme gh et invite à rouvrir.
 func TestWaitReadyGhInstallFailureRefusal304(t *testing.T) {
-	err := readyWithMarker(t, "tools-missing: gh\n")
+	err := readyWithMarker(t, "tools-missing:gh\n")
 	if err == nil || !strings.Contains(err.Error(), "outils manquants") || !strings.Contains(err.Error(), "gh") || !strings.Contains(err.Error(), "rouvre-le") {
 		t.Errorf("refus attendu : %v", err)
 	}
@@ -228,7 +228,7 @@ func TestWaitReadyGhInstallFailureRefusal304(t *testing.T) {
 
 // sudo manquant : même refus « outils manquants », sudo nommé.
 func TestWaitReadySudoMissingRefusal330(t *testing.T) {
-	err := readyWithMarker(t, "tools-missing: sudo\n")
+	err := readyWithMarker(t, "tools-missing:sudo\n")
 	if err == nil || !strings.Contains(err.Error(), "outils manquants") || !strings.Contains(err.Error(), "sudo") {
 		t.Errorf("refus attendu : %v", err)
 	}
