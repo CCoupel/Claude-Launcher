@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.1",
   "version": "7.1.1",
   "started_at": "2026-12-02T11:08:51Z",
-  "updated_at": "2026-12-02T11:08:51Z",
+  "updated_at": "2026-12-02T11:26:32Z",
   "cycles": 0,
   "issue_nums": [
     304,
@@ -21,23 +21,25 @@
     325
   ],
   "milestone_num": 42,
-  "plan": null,
+  "plan": ".claude/workflow/plan-v7.1.1.md",
   "phases": {
     "clarification": {
       "status": "completed",
       "skipped": false
     },
     "plan": {
-      "status": "pending"
+      "status": "completed",
+      "report": "_work/reports/plan-v7.1.1.md",
+      "timestamp": "2026-12-02T11:26:32Z"
     },
     "dev-backend": {
-      "status": "pending"
+      "status": "in_progress"
     },
     "dev-frontend": {
       "status": "pending"
     },
     "test-writer": {
-      "status": "pending"
+      "status": "in_progress"
     },
     "review": {
       "status": "pending"
@@ -71,6 +73,49 @@
         "deploy": {
           "status": "pending"
         }
+      }
+    }
+  },
+  "cadrage": {
+    "intensite": "complet",
+    "test_writer": true,
+    "review": true,
+    "qualif": true,
+    "doc": "agent",
+    "team": [
+      "dev-backend",
+      "dev-frontend",
+      "test-writer",
+      "code-reviewer",
+      "qa",
+      "doc-updater"
+    ],
+    "valide": "GATE 2"
+  },
+  "lots": {
+    "current": "LOT-1",
+    "items": {
+      "LOT-1": {
+        "status": "in_progress",
+        "issues": [
+          317,
+          318,
+          319,
+          313,
+          314,
+          315,
+          304,
+          312
+        ],
+        "phase": "dev-backend"
+      },
+      "LOT-2": {
+        "status": "pending",
+        "issues": [
+          309,
+          325,
+          320
+        ]
       }
     }
   }
