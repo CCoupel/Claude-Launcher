@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// #modalbox est un élément unique réutilisé par toutes les boîtes : `box.textContent = ''` ne retire pas la
+// #modalbox est un élément unique réutilisé par toutes les boîtes : `box.textContent = ”` ne retire pas la
 // propriété onkeydown posée par confirmBox / relaunchBox (O/Y confirment, N ferme). Sans remise à zéro dans
 // openModal, « n » fermait la fenêtre de configuration ouverte après une confirmation (« o »/« y » y étaient avalés).
 func TestOpenModalResetsKeyHandler(t *testing.T) {
