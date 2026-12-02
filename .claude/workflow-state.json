@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.1",
   "version": "7.1.1",
   "started_at": "2026-12-02T11:08:51Z",
-  "updated_at": "2026-12-02T11:26:32Z",
+  "updated_at": "2026-12-02T11:44:56Z",
   "cycles": 0,
   "issue_nums": [
     304,
@@ -33,16 +33,20 @@
       "timestamp": "2026-12-02T11:26:32Z"
     },
     "dev-backend": {
-      "status": "in_progress"
+      "status": "completed",
+      "sha": "fce5de0",
+      "handoff": "_work/handoff/dev-backend-lot1.md"
     },
     "dev-frontend": {
       "status": "pending"
     },
     "test-writer": {
-      "status": "in_progress"
+      "status": "completed",
+      "sha": "7e799ed",
+      "handoff": "_work/handoff/test-writer-lot1.md"
     },
     "review": {
-      "status": "pending"
+      "status": "in_progress"
     },
     "qa": {
       "status": "pending"
@@ -107,7 +111,7 @@
           304,
           312
         ],
-        "phase": "dev-backend"
+        "phase": "review"
       },
       "LOT-2": {
         "status": "pending",
