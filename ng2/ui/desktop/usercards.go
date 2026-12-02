@@ -9,11 +9,14 @@ import (
 // userCard : la carte « État » de l'ADMIN (Cards, mêmes champs) + ce qui est propre à un projet sur un backend : stopped, stateAt, found, backend, image.
 type userCard struct {
 	Cards
-	Stopped bool   `json:"stopped,omitempty"`
-	StateAt string `json:"stateAt,omitempty"`
-	Found   bool   `json:"found"`
-	Backend string `json:"backend,omitempty"`
-	Image   string `json:"image,omitempty"`
+	Stopped  bool   `json:"stopped,omitempty"`
+	StateAt  string `json:"stateAt,omitempty"`
+	Found    bool   `json:"found"`
+	Backend  string `json:"backend,omitempty"`
+	Image    string `json:"image,omitempty"`
+	FailKind string `json:"failKind,omitempty"` // cause du dernier arrêt sur échec d'environnement (#309)
+	FailMsg  string `json:"failMsg,omitempty"`
+	FailAt   string `json:"failAt,omitempty"`
 	// MilestoneMsg : pourquoi la carte Milestone est absente (« milestones : jeton GitHub absent », jeton refusé, lecture en cours…) ; vide si rien à dire (#281)
 	MilestoneMsg string `json:"milestoneMsg,omitempty"`
 }
@@ -55,6 +58,15 @@ func (u *userSpace) cardFor(id string) userCard {
 			if m, merr := e.ReadStoppedState(p.Category, p.Project); merr == nil {
 				p.Meta = m
 				pi = u.userProjInfo(p.Backend, p, pi.Open)
+			}
+		}
+		if f := p.Fail; f == nil && p.Meta != nil {
+			p.Fail = p.Meta.Fail
+		}
+		if f := p.Fail; f != nil {
+			out.FailKind, out.FailMsg = f.Kind, f.Msg
+			if !f.At.IsZero() {
+				out.FailAt = f.At.UTC().Format(time.RFC3339)
 			}
 		}
 		if m := p.Meta; m != nil {

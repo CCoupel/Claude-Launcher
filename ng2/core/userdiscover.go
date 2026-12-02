@@ -19,8 +19,9 @@ type UserProject struct {
 	Backend, Kind, Object, Category, Project string
 	Running                                  bool
 	Image                                    string
-	Meta                                     *UserMeta // dernier état connu, lisible projet arrêté (cl.meta) ; nil si absent ou illisible
-	Color, Layout, HideIdle                  string    // réglages d'affichage du projet (voir ProjectMeta) ; vides = par défaut
+	Meta                                     *UserMeta    // dernier état connu, lisible projet arrêté (cl.meta) ; nil si absent ou illisible
+	Fail                                     *ProjectFail // cause du dernier arrêt sur échec d'environnement (#309), projet arrêté seulement
+	Color, Layout, HideIdle                  string       // réglages d'affichage du projet (voir ProjectMeta) ; vides = par défaut
 	// Pool de machines (#285) : adresse du serveur où le conteneur est TROUVÉ (aucun label, aucun registre : la machine d'un projet est celle de son conteneur) et nom de
 	// la machine ; vides hors pool.
 	Server, Machine string
@@ -85,6 +86,9 @@ func (e Engine) discoverK8s() ([]UserProject, error) {
 			if m, err := ParseUserMeta([]byte(raw)); err == nil {
 				p.Meta = &m
 				p.Color, p.Layout, p.HideIdle = m.Color, m.Layout, m.HideIdle
+				if !p.Running {
+					p.Fail = m.Fail
+				}
 			}
 		}
 		ps = append(ps, p)
@@ -135,6 +139,8 @@ type ProjectMeta struct {
 	Color    string `json:"color,omitempty"`    // indice 0..255
 	Layout   string `json:"layout,omitempty"`   // top | left
 	HideIdle string `json:"hideIdle,omitempty"` // auto | none
+	// cause du dernier arrêt sur échec d'environnement (#309) ; nil = aucune
+	Fail *ProjectFail `json:"fail,omitempty"`
 }
 
 // validDisplay : bornes des réglages d'affichage (vides valides).
@@ -175,7 +181,7 @@ func ParseProjectState(raw []byte) (ProjectMeta, error) {
 	if err := dec.Decode(&m); err != nil || dec.More() {
 		return ProjectMeta{}, errors.New("état illisible")
 	}
-	bad := !m.validDisplay() || m.Ahead < 0 || m.Behind < 0 || m.Ahead > 1e6 || m.Behind > 1e6 || len(m.Team) > 32 ||
+	bad := (m.Fail != nil && !m.Fail.valid()) || !m.validDisplay() || m.Ahead < 0 || m.Behind < 0 || m.Ahead > 1e6 || m.Behind > 1e6 || len(m.Team) > 32 ||
 		badMetaStr(m.Branch, 128) || badMetaStr(m.Head, 64) || badMetaStr(m.Tpl, 64)
 	for _, t := range m.Team {
 		bad = bad || badMetaStr(t, 64)

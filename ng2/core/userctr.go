@@ -154,8 +154,10 @@ func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wa
 			if ready.Run() == nil && e.podUsable(obj) {
 				// prêt, mais un outil requis (tmux git curl gh sudo) peut manquer : refus nommé, projet conservé arrêté (#304, #330)
 				if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/tools-missing")), 256); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "tools-missing:") {
-					e.stopObj(obj) // arrêté, pas supprimé : « Ouvrir » relance le bootstrap, qui réessaie l'installation
-					return errors.New(e.toolsMissingRefusal(ctx, obj, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:"))))
+					msg := e.toolsMissingRefusal(ctx, obj, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:")))
+					recordFail(ctx, msg) // la cause est rangée AVANT l'arrêt (docker/podman : exec dans le volume)
+					e.stopObj(obj)       // arrêté, pas supprimé : « Ouvrir » relance le bootstrap, qui réessaie l'installation
+					return errors.New(msg)
 				}
 				return nil
 			}
@@ -179,6 +181,7 @@ func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wa
 		}
 		if tries%3 == 0 { // le conteneur s'est peut-être arrêté sur un refus du bootstrap : sa raison, tout de suite, plutôt qu'au bout du délai
 			if r := e.bootstrapRefusalCtx(ctx, obj); r != "" {
+				recordFail(ctx, r)
 				e.stopObj(obj) // pas de redémarrage en boucle d'un conteneur qui refuse : arrêté, conservé
 				return errors.New(r)
 			}
@@ -296,9 +299,11 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		return CtrOpen{}, err
 	}
 	fmt.Fprintf(out, "\033[1m⬡ %s/%s — %s\033[0m\n", cat, name, e.B.Name)
-	if err := e.waitUserReady(context.Background(), obj, out, userReadyWait); err != nil {
+	wctx := withFailRecorder(context.Background(), func(msg string) { e.writeFail(cat, name, msg) })
+	if err := e.waitUserReady(wctx, obj, out, userReadyWait); err != nil {
 		return CtrOpen{}, err
 	}
+	e.ClearFail(cat, name) // ouverture réussie : la cause du dernier échec est effacée
 	files, err := e.UserEnvFiles(cat, name)
 	if err != nil {
 		return CtrOpen{}, err

@@ -37,6 +37,9 @@ type userRow struct {
 	Missing     *rowGone    `json:"missing,omitempty"`
 	Stopped     bool        `json:"stopped,omitempty"`
 	StateAt     string      `json:"stateAt,omitempty"`
+	FailKind    string      `json:"failKind,omitempty"` // cause du dernier arrêt sur échec d'environnement (#309) : nature, message complet, date
+	FailMsg     string      `json:"failMsg,omitempty"`
+	FailAt      string      `json:"failAt,omitempty"`
 	Unreachable *rowUnreach `json:"unreachable,omitempty"`
 	Backend     string      `json:"backend,omitempty"`
 }
@@ -204,6 +207,7 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 	if derr == nil && !b.K8s() { // docker / podman : réglages d'affichage lus dans state.json (une lecture par projet et par 5 min, bornée)
 		for i := range ps {
 			ps[i].Color, ps[i].Layout, ps[i].HideIdle = u.displayOf(e, ps[i])
+			ps[i].Fail = u.failOf(ps[i])
 		}
 	}
 	if derr == nil && b.K8s() { // k8s : l'annotation est dans la découverte, donc toujours fraîche
@@ -386,6 +390,11 @@ func (u *userSpace) rows() []userRow {
 			}
 			if p.Running {
 				r.StateAt = time.Now().UTC().Format(time.RFC3339)
+			} else if f := p.Fail; f != nil {
+				r.FailKind, r.FailMsg = f.Kind, f.Msg
+				if !f.At.IsZero() {
+					r.FailAt = f.At.UTC().Format(time.RFC3339)
+				}
 			}
 			items = append(items, item{p.Category, p.Project, b.Name, r})
 		}
@@ -1374,6 +1383,7 @@ func (u *userSpace) secretGate(backend string) map[string]any {
 
 type dispEntry struct {
 	color, layout, hideIdle string
+	fail                    *core.ProjectFail // cause du dernier échec (#309) : état rangé, sinon refus relu au journal du conteneur arrêté
 	at                      time.Time
 }
 
@@ -1390,9 +1400,13 @@ func (u *userSpace) displayOf(e core.Engine, p core.UserProject) (color, layout,
 	d = dispEntry{at: time.Now()}
 	if m, err := e.ReadStoppedState(p.Category, p.Project); err == nil && m != nil {
 		d.color, d.layout, d.hideIdle = m.Color, m.Layout, m.HideIdle
+		d.fail = m.Fail
 		u.rememberDisplay(core.UserProjectID(p.Backend, p.Category, p.Project), &d.color, &d.layout, &d.hideIdle) // lecture réussie : les derniers réglages connus (config()) la suivent, vides compris
 	} else if err != nil {
 		d.at = time.Now().Add(-(userDispTTL - time.Minute)) // lecture ratée : réessayée dans 1 min (la couleur ne « saute » pas 5 min)
+	}
+	if !p.Running && d.fail == nil && d.at.After(time.Now().Add(-userDispTTL)) { // conteneur sorti sur un refus du bootstrap : rien rangé, la raison est au journal (même cache de 5 min)
+		d.fail = e.StoppedFail(p.Object)
 	}
 	u.proj.mu.Lock()
 	if u.proj.disp == nil {
@@ -1407,4 +1421,14 @@ func (u *userSpace) displayOf(e core.Engine, p core.UserProject) (color, layout,
 func (u *userSpace) engineFor(id string) (core.Engine, bool) {
 	e, _, _, _, err := u.findProject(id)
 	return e, err == nil && e.B.Name != ""
+}
+
+// failOf : cause du dernier échec d'un projet docker / podman arrêté, lue par displayOf (en cache) ; nil si le projet tourne.
+func (u *userSpace) failOf(p core.UserProject) *core.ProjectFail {
+	if p.Running {
+		return nil
+	}
+	u.proj.mu.Lock()
+	defer u.proj.mu.Unlock()
+	return u.proj.disp[p.Object].fail
 }

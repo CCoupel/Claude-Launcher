@@ -1,0 +1,145 @@
+package core
+
+import (
+	"context"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// Cause d'un arrêt sur échec d'environnement (#309, contrat user-backends.md §8) : champ « fail » de l'état du projet (annotation cl.meta k8s,
+// state.json docker/podman), écrit par le launcher AU MOMENT de l'arrêt, effacé par le prochain « Ouvrir » réussi (ou un F5 réussi, qui réécrit l'état).
+
+// Natures d'un échec (liste fermée) et message borné.
+const (
+	FailTools   = "tools"   // outils manquants
+	FailStorage = "storage" // stockage refusé (I1, .cl-owner, inscriptibilité)
+	FailPrivs   = "privs"   // abandon des privilèges refusé
+	FailTimeout = "timeout" // démarrage trop long
+	FailOther   = "other"
+	failMsgMax  = 300
+)
+
+// ProjectFail : dernier échec d'environnement d'un projet arrêté. Affiché seulement, jamais exécuté.
+type ProjectFail struct {
+	Kind string    `json:"kind"`
+	Msg  string    `json:"msg"`
+	At   time.Time `json:"at"`
+}
+
+func validFailKind(k string) bool {
+	switch k {
+	case FailTools, FailStorage, FailPrivs, FailTimeout, FailOther:
+		return true
+	}
+	return false
+}
+
+// valid : nature connue, message borné et sans balise ni caractère de contrôle.
+func (f ProjectFail) valid() bool {
+	return validFailKind(f.Kind) && utf8.RuneCountInString(f.Msg) <= failMsgMax && !badMetaStr(f.Msg, 4*failMsgMax)
+}
+
+// FailKindOf : nature d'un échec d'après son message (déjà filtré).
+func FailKindOf(msg string) string {
+	m := strings.ToLower(msg)
+	switch {
+	case strings.Contains(m, "outils manquants") || strings.Contains(m, "tools-missing") || strings.Contains(m, "sudo inutilisable") || strings.Contains(m, "gh absent") || strings.Contains(m, "sans gh") || strings.Contains(m, "gh n'est pas disponible"):
+		return FailTools
+	case strings.Contains(m, "stockage") || strings.Contains(m, ".cl-owner") || strings.Contains(m, "inscriptible") || strings.Contains(m, "/space"):
+		return FailStorage
+	case strings.Contains(m, "privilège") || strings.Contains(m, "privilege") || strings.Contains(m, "setpriv"):
+		return FailPrivs
+	case strings.Contains(m, "démarrage trop long") || strings.Contains(m, "pas prêt"):
+		return FailTimeout
+	}
+	return FailOther
+}
+
+// NewProjectFail : échec daté, message filtré (ScrubMessage), assaini (contrôles et balises remplacés) et borné à 300 caractères.
+func NewProjectFail(msg string, at time.Time) ProjectFail {
+	msg = ScrubMessage(msg)
+	msg = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == '<' || r == '>' {
+			return ' '
+		}
+		return r
+	}, msg)
+	msg = strings.Join(strings.Fields(msg), " ")
+	if r := []rune(msg); len(r) > failMsgMax {
+		msg = string(r[:failMsgMax-1]) + "…"
+	}
+	return ProjectFail{Kind: FailKindOf(msg), Msg: msg, At: at.UTC()}
+}
+
+// FailLabel : libellé court de la pastille.
+func FailLabel(kind string) string {
+	switch kind {
+	case FailTools:
+		return "outils manquants"
+	case FailStorage:
+		return "stockage refusé"
+	case FailPrivs:
+		return "privilèges"
+	case FailTimeout:
+		return "démarrage trop long"
+	}
+	return "échec du démarrage"
+}
+
+// writeFail : range la cause dans l'état du projet (le conteneur doit tourner pour docker/podman : appelé AVANT l'arrêt). Au mieux : un état illisible ou une
+// écriture impossible ne change rien (la cause reste dans le message de l'échec).
+func (e Engine) writeFail(cat, name, msg string) {
+	obj := e.ObjectName(cat, name)
+	defer lockMeta(obj)()
+	cur, err := e.readMetaNow(cat, name)
+	if err != nil {
+		return
+	}
+	m := ProjectMeta{Seen: time.Now().UTC(), Team: []string{}}
+	if cur != nil {
+		m = *cur
+	}
+	f := NewProjectFail(msg, time.Now())
+	m.Fail = &f
+	_ = e.writeMeta(cat, name, m)
+}
+
+// ClearFail : efface la cause de l'état du projet (ouverture réussie), sans rien écrire quand il n'y en a pas.
+func (e Engine) ClearFail(cat, name string) {
+	obj := e.ObjectName(cat, name)
+	defer lockMeta(obj)()
+	cur, err := e.readMetaNow(cat, name)
+	if err != nil || cur == nil || cur.Fail == nil {
+		return
+	}
+	m := *cur
+	m.Fail = nil
+	_ = e.writeMeta(cat, name, m)
+}
+
+// StoppedFail : docker/podman, conteneur ARRÊTÉ sans cause rangée : le refus du bootstrap relu au journal du conteneur (lignes après le dernier « cl-boot »).
+func (e Engine) StoppedFail(obj string) *ProjectFail {
+	if e.B.K8s() {
+		return nil
+	}
+	r := e.bootstrapRefusal(obj)
+	if r == "" {
+		return nil
+	}
+	f := NewProjectFail(r, time.Time{})
+	return &f
+}
+
+type failRecKey struct{}
+
+// withFailRecorder : l'appelant (création, ouverture) reçoit la cause AU MOMENT où waitUserReady arrête le conteneur.
+func withFailRecorder(ctx context.Context, f func(msg string)) context.Context {
+	return context.WithValue(ctx, failRecKey{}, f)
+}
+
+func recordFail(ctx context.Context, msg string) {
+	if f, ok := ctx.Value(failRecKey{}).(func(string)); ok {
+		f(msg)
+	}
+}

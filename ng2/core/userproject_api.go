@@ -525,9 +525,14 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	}
 	// échec de démarrage lié à l'ENVIRONNEMENT (bootstrap refusé, outils manquants, réseau, droits) : le projet, son objet et son dossier sont CONSERVÉS (arrêtés, pas de boucle de redémarrage) ;
 	// l'utilisateur change l'image ou les options puis rouvre. Seul l'abandon par l'utilisateur annule la création.
+	recorded := false
+	ctx = withFailRecorder(ctx, func(msg string) { recorded = true; e.writeFail(cat, name, msg) })
 	keep := func(err error) error {
 		if ctx.Err() != nil {
 			return fail(err)
+		}
+		if !recorded { // délai, démarrage refusé : le conteneur tourne encore (ou l'objet est lisible) : la cause est rangée avant l'arrêt
+			e.writeFail(cat, name, err.Error())
 		}
 		e.stopObj(obj)
 		if strings.Contains(err.Error(), "conservé") { // le message nommé le dit déjà (outils manquants)
