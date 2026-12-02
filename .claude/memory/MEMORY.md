@@ -11,8 +11,8 @@
   après le retour des dépôts Ubuntu (apt HS le 2026-12-01). Rollback prévu : `helm rollback claude-launcher 9 -n claude-ng2`.
 - **QUALIF** : `claude-launcher-qualif` en 7.1.0.43 (rév. 98). Binaires de test `build/qualif_v7.1.0/` à nettoyer après PROD.
 - **Branche** : `milestone/v7.1.0` conservée jusqu'à accord (non supprimée) ; `main` origin = `b9b51fc`, local en retard.
-- **Travail en cours** : aucun. Milestone **v7.1.1** « Validations pods neufs et finitions » (10 issues, non démarré, aucun label
-  de phase, GATE 2 à faire) : #304 (gh), #312 (changement d'image), #309 (cause d'un échec visible sur la ligne du projet arrêté),
+- **Travail en cours** : aucun. Milestone **v7.1.1** « Validations pods neufs et finitions » (11 issues, non démarré, aucun label
+  de phase, sans `due_on`, GATE 2 à faire ; #325 bug carte milestone du launcher ajouté) : #304 (gh), #312 (changement d'image), #309 (cause d'un échec visible sur la ligne du projet arrêté),
   sécurité #313 #314 #315, revue #317 #318 #319 (bloquants avant PROD), #320 (nits et tests à seuils).
   Puis **v8.0.0** « Règle unique et isolation par identité » (11 issues), v8.1.0 (comptes, 7), v8.2.0 (partage, 3).
 - **Issues** : fermées à la release (15) : #249 #259 #282 #283 #290 #291 #292 #293 #294 #302 #303 #305 #311 #321 #322.
@@ -21,7 +21,13 @@
   QUALIF `claude-launcher-qualif` (7.1.0.43, rév. 98) ; accès `https://coupel.net/claude-qualif` (QUALIF) et
   `https://coupel.net/claude` (PROD, sous-chemin P12).
 - **Site gh-pages** : pas à jour pour 7.1.0 (maquette à proposer avant publication ; jamais de réseaux sociaux).
-- **Template** : à mettre à jour (version et règles) après release ; mémoire utilisateur à jour.
+- **Template** : synchronisé **v5.17.2** (commit `054986f`, puis fin de session 2026-12-02). Mods redéployés à la sync (PR template #171).
+- **Règle milestone « en cours »** : uniquement avec une `due_on`, sans repli par label de phase (panneau template 0.7.1).
+  Aucun milestone n'a de `due_on` (v7.1.1, v8.0.0, v8.1.0, v8.2.0 : planifiés). Issue **#325** : `ng2/core/milestone.go`
+  (`milestoneState`) garde l'ancien repli → à aligner sur la règle stricte.
+- **Branche `fix/tests-attentes-270`** (commit `2a86aa5`, PR #273 ouverte) : conservée, à arbitrer (#270).
+- **Git** : `main` local = `054986f`, 1 commit d'avance sur `origin/main`, non poussé (passage par PR `chore/init-sync`,
+  `release.merge_mode=pr`). `.claude/settings.json` model sonnet = surcharge voulue (compagnon `teamleader.md`).
 - **Hub** : binaires `claude-launcher-ng2` à remplacer après PROD (contrôle SHA256 à faire).
 
 ## Decisions de la session (v7.1.0)
@@ -116,6 +122,8 @@ Arbitrées par l'utilisateur (`ng2/docs/saas.md` § 5.1 ; plan `plan-v7.0.0` P1�
 
 ## Points pour la prochaine session
 
+- **GATE 2 v7.1.1** : poser la `due_on` au démarrage du milestone ; corriger #325 dans le même lot.
+- **Workflow-state** : 7.1.0 clos (`completed`) après release.
 - **Accord PROD** : mise en production de la 7.1.0 (helm `upgrade` par empreinte, chart OCI 7.1.0) attend l'accord
   explicite de l'utilisateur, après le retour des dépôts Ubuntu. Rollback : rév. 9.
 - **Notes de la release GitHub 7.1.0** : auto-générées ; y placer le CHANGELOG 7.1.0 si l'utilisateur valide.
