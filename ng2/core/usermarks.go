@@ -2,12 +2,13 @@ package core
 
 import (
 	"context"
+	"strconv"
 	"strings"
 )
 
 // Dossier des marqueurs du démarrage d'un conteneur de projet d'utilisateur (#318, P1, contrat §5 bis étape 4).
 //
-// Un conteneur créé par la v7.1.1 ou après porte le label cl.boot=2 (docker/podman : label du conteneur ; k8s : label du pod, posé par le gabarit du StatefulSet) : ses marqueurs
+// Un conteneur créé par la v7.1.1 ou après porte le label cl.boot ≥ 2 (docker/podman : label du conteneur ; k8s : label du pod, posé par le gabarit du StatefulSet) : ses marqueurs
 // (ready, tools-missing, gh-install-tried, setup-<empreinte>, hooks.lock) sont dans UserMarkDir, hors volume. Un conteneur plus ancien a un script figé qui écrit encore dans
 // UserMarkDirLegacy (dossier du volume) : le launcher y lit comme avant jusqu'à sa recréation.
 
@@ -24,7 +25,7 @@ func (e Engine) userMarkDirCtx(ctx context.Context, obj string) (dir string, ok 
 	if err != nil {
 		return "", false
 	}
-	if strings.TrimSpace(string(out)) == userBootVersion {
+	if v, err := strconv.Atoi(strings.TrimSpace(string(out))); err == nil && v >= 2 { // cl.boot ≥ 2 : marqueurs hors volume (2 : #318 ; 3 : modèle sudo, #330)
 		return UserMarkDir, true
 	}
 	return UserMarkDirLegacy, true

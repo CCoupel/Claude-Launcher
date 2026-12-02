@@ -140,6 +140,7 @@ func userEnvFromFiles(files map[string][]byte) (EnvSpec, error) {
 func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wait time.Duration) error {
 	start := time.Now()
 	deadline := start.Add(wait)
+	lastPhase := ""
 	mk, known := "", false // dossier des marqueurs : lu une fois (le label du conteneur ne change pas), réessayé tant que l'objet est illisible
 	for tries := 1; ; tries++ {
 		if ctx.Err() != nil {
@@ -151,10 +152,10 @@ func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wa
 		if known {
 			ready := e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "test", "-f", mk+"/ready"))
 			if ready.Run() == nil && e.podUsable(obj) {
-				// prêt, mais le bootstrap a pu ne pas installer les outils (réseau du backend) : dit clairement plutôt qu'un échec muet plus loin
+				// prêt, mais un outil requis (tmux git curl gh sudo) peut manquer : refus nommé, projet conservé arrêté (#304, #330)
 				if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/tools-missing")), 256); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "tools-missing:") {
 					e.stopObj(obj) // arrêté, pas supprimé : « Ouvrir » relance le bootstrap, qui réessaie l'installation
-					return errors.New("outils manquants dans le conteneur :" + ScrubMessage(" "+strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:"))) + " — installation échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer")
+					return errors.New(e.toolsMissingRefusal(ctx, obj, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:"))))
 				}
 				return nil
 			}
@@ -162,8 +163,18 @@ func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wa
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if known && tries%3 == 1 { // phase du démarrage (écrite par le script sous l'uid) : dite quand elle change
+			if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/phase")), 64); err == nil {
+				if ph := strings.TrimSpace(string(b)); ph != lastPhase {
+					if msg := userPhaseText(ph); msg != "" {
+						fmt.Fprintf(out, "\033[2m… %s\033[0m\r\n", msg)
+					}
+					lastPhase = ph
+				}
+			}
+		}
 		if tries%15 == 0 { // le bootstrap installe les outils : l'attente est dite, avec le temps écoulé
-			fmt.Fprintf(out, "\033[2m… installation des outils dans le conteneur (%d s)\033[0m\r\n", int(time.Since(start).Seconds()))
+			fmt.Fprintf(out, "\033[2m… démarrage du conteneur en cours (%d s)\033[0m\r\n", int(time.Since(start).Seconds()))
 		}
 		if tries%3 == 0 { // le conteneur s'est peut-être arrêté sur un refus du bootstrap : sa raison, tout de suite, plutôt qu'au bout du délai
 			if r := e.bootstrapRefusalCtx(ctx, obj); r != "" {
@@ -180,6 +191,57 @@ func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wa
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// userPhaseText : texte de progression d'une phase du démarrage (marqueur « phase »).
+func userPhaseText(ph string) string {
+	switch ph {
+	case "tools":
+		return "installation des outils (tmux, git, curl, sudo)…"
+	case "gh":
+		return "installation de gh…"
+	case "sudo":
+		return "configuration de sudo…"
+	}
+	return ""
+}
+
+// toolsMissingRefusal : refus nommé d'après le marqueur « tools-missing:<outils> » (« gh:norepo » : gh absent des dépôts de l'image, §5 bis étape 5).
+func (e Engine) toolsMissingRefusal(ctx context.Context, obj, list string) string {
+	var tools []string
+	norepo := false
+	for _, t := range strings.Fields(list) {
+		if t == "gh:norepo" {
+			norepo = true
+			continue
+		}
+		tools = append(tools, t)
+	}
+	if !norepo {
+		return "outils manquants dans le conteneur :" + ScrubMessage(" "+strings.Join(tools, " ")) + " — installation échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer"
+	}
+	img := ""
+	if b, err := e.imageOf(ctx, obj); err == nil && CheckUserImage(b) == nil {
+		img = " `" + b + "`"
+	}
+	msg := "gh n'est pas disponible dans les dépôts de l'image" + img + " (ex. Alpine sans le dépôt community, anciennes distributions) : le projet ne peut pas s'ouvrir sans gh. " +
+		"Choisis une image dont les dépôts proposent gh, ou qui le contient déjà (Mes paramètres › Images, puis l'image du projet) ; le projet est conservé arrêté"
+	if len(tools) > 0 {
+		msg += ". Outils manquants aussi :" + ScrubMessage(" "+strings.Join(tools, " "))
+	}
+	return msg
+}
+
+// imageOf : image du conteneur (docker/podman : inspect ; k8s : spec du pod), lue pour un message seulement.
+func (e Engine) imageOf(ctx context.Context, obj string) (string, error) {
+	var out []byte
+	var err error
+	if e.B.K8s() {
+		out, err = readBounded(e.newCmdCtx(ctx, userReadTimeout, e.kubectl("get", "pod/"+UserPodName(obj), "-o", "jsonpath={.spec.containers[0].image}")), 256)
+	} else {
+		out, err = readBounded(e.newCmdCtx(ctx, userReadTimeout, e.cli("inspect", "-f", "{{.Config.Image}}", obj)), 256)
+	}
+	return strings.TrimSpace(string(out)), err
 }
 
 // podUsable : k8s — le pod est en marche et n'est pas en cours de suppression. Pendant le remplacement d'un pod (changement d'image, redémarrage), l'ancien pod garde son marqueur « ready » mais son
@@ -203,7 +265,7 @@ func (e Engine) podUsable(obj string) bool {
 }
 
 // userReadyWait : délai d'attente du démarrage (variable : tests).
-var userReadyWait = 300 * time.Second
+var userReadyWait = 360 * time.Second // 60 s stockage + 120 s outils + 90 s gh + marge (#304)
 
 // OpenUserProject : conteneur prêt, environnement approuvé, claude installé, session tmux créée (démarrage tapé). L'approbation est vérifiée à CHAQUE
 // ouverture (key : clé d'approbation de l'utilisateur) ; non approuvé → ErrUserEnvNotApproved, rien d'autre n'est fait que le démarrage du conteneur.
@@ -223,6 +285,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		defer unlock()
 		e = pe
 	}
+	upgradeNotes := e.upgradeUserBoot(cat, name, Asker{Out: out, In: t.In}, out) // conteneur d'une définition antérieure (gh, sudo) : mise à niveau, avec question si une session existe
 	obj, err := e.ensureUser(UserProjectDir(cat, name), EnvSpec{}, out)
 	if err != nil {
 		return CtrOpen{}, err
@@ -315,6 +378,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if t.Done != nil {
 		t.Done()
 	}
+	notes = append(notes, upgradeNotes...)
 	notes = append(notes, hookNotes...)
 	notes = append(notes, browserNotes...)
 	res := CtrOpen{E: e, Name: obj, Notices: notes}

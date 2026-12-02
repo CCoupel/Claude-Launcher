@@ -81,7 +81,7 @@ fi`
 // userHooksNotes : notes de l'environnement (paquets non installés).
 func (e Engine) userHooksNotes(env EnvSpec) (notes []string) {
 	if len(env.Packages) > 0 || len(env.PackagesByManager) > 0 {
-		notes = append(notes, "env.yaml : « packages » n'est pas installé dans ton conteneur (sans root) : utilise « setup » (ex. installation dans ton $HOME)")
+		notes = append(notes, "env.yaml : "+UserPackagesNotice)
 	}
 	return notes
 }

@@ -12,11 +12,11 @@ import (
 // contrôle l'inscriptibilité sous cet uid, puis passe DÉFINITIVEMENT à l'uid du traitement par setpriv. Chaque exec du launcher se fait sous
 // cet uid, jamais en root.
 
-// SetprivPrefix : bascule définitive vers uid:gid — sans groupes hérités, sans nouveaux privilèges, sans capacité héritable. Pas de « --bounding-set » :
+// SetprivPrefix : bascule définitive vers uid:gid — sans groupes hérités, sans capacité héritable. Pas de « --no-new-privs » (P5', #330) : `sudo` regagne root à la demande. Pas de « --bounding-set » :
 // le réduire exige CAP_SETPCAP, hors des cinq capacités accordées ; le conteneur démarre déjà avec « drop ALL » + ces cinq (son bounding set en est donc
-// limité), le passage de l'uid 0 à l'uid du traitement vide les capacités permises et effectives, et no_new_privs interdit tout regain (setuid, capacités de fichier).
+// limité), le passage de l'uid 0 à l'uid du traitement vide les capacités permises et effectives ; seul `sudo` (setuid) en rend, dans les limites des cinq.
 func SetprivPrefix(uid, gid int64) string {
-	return fmt.Sprintf("setpriv --reuid=%d --regid=%d --clear-groups --no-new-privs --inh-caps=-all", uid, gid)
+	return fmt.Sprintf("setpriv --reuid=%d --regid=%d --clear-groups --inh-caps=-all", uid, gid)
 }
 
 // Marqueurs du démarrage (ready, tools-missing, gh-install-tried) : propres au CONTENEUR (#318, P1), dans son système de fichiers hors volume — sous docker/podman, /space est le volume
@@ -25,7 +25,7 @@ const (
 	UserMarkDir       = "/var/lib/claude-launcher"
 	UserMarkDirLegacy = "/space/.claude-launcher"
 	userBootLabel     = "cl.boot"
-	userBootVersion   = "2"
+	userBootVersion   = "3" // 2 : marqueurs hors volume (#318) ; 3 : modèle sudo, gh requis (#304, #330)
 )
 
 // userEnvPairs : environnement fixé par le launcher pour le traitement.
@@ -40,7 +40,7 @@ func UserBootstrapScript(uid, gid int) string {
 	u, g := int64(uid), int64(gid)
 	refusal := fmt.Sprintf("Le stockage n'est pas accessible en écriture à l'utilisateur %d:%d et le launcher n'a pas pu en changer le propriétaire. "+
 		"Exécute sur ton stockage : chown -R %d:%d <dossier> (procédure dans la documentation).", u, g, u, g)
-	return fmt.Sprintf(`D=/space; M=/space/.claude/.cl-owner; K="${CL_MARK:-%[10]s}"; R=$K/ready; U=%[1]d; G=%[2]d
+	return fmt.Sprintf(`D=/space; M=/space/.claude/.cl-owner; K="${CL_MARK:-%[9]s}"; R=$K/ready; U=%[1]d; G=%[2]d
 echo "cl-boot $(date -u +%%Y%%m%%dT%%H%%M%%SZ)" >&2
 [ -L "$D/.claude-launcher" ] && rm -f "$D/.claude-launcher"; [ -L "$D/.claude" ] && rm -f "$D/.claude"; [ -L "$M" ] && rm -f "$M"
 rm -f "$R" 2>/dev/null
@@ -65,12 +65,11 @@ fi
 %[8]s
 if ! E=$(%[3]s true 2>&1); then echo "échec de l'abandon des privilèges : $(printf %%s "$E" | head -c 300)" >&2; exit 1; fi
 %[3]s sh -c 'test -w /space && test -w . && mkdir -p /space/.claude/home/.config && test -w /space/.claude' || { echo "%[4]s" >&2; exit 1; }
-%[6]s%[3]s env MISS="$miss" K="$K" sh -c 'mkdir -p "$K" 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > "$K/tools-missing"; else rm -f "$K/tools-missing"; fi; : > "$K/ready"' 2>/dev/null || { mkdir -p "$K" && rm -f "$K/tools-missing" && { [ -z "$miss" ] || ( set -C; echo "tools-missing:$miss" > "$K/tools-missing" ); } && ( set -C; : > "$R" ); }
-P='trap "exit 0" TERM INT; while :; do sleep 3600 & wait $!; done'
 SP="%[3]s"
-( %[9]s ) </dev/null >/var/log/cl-gh-install.log 2>&1 &
+%[6]s%[10]s%[3]s env MISS="$miss" K="$K" sh -c 'mkdir -p "$K" 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > "$K/tools-missing"; else rm -f "$K/tools-missing"; fi; : > "$K/ready"' 2>/dev/null || { mkdir -p "$K" && rm -f "$K/tools-missing" && { [ -z "$miss" ] || ( set -C; echo "tools-missing:$miss" > "$K/tools-missing" ); } && ( set -C; : > "$R" ); }
+P='trap "exit 0" TERM INT; while :; do sleep 3600 & wait $!; done'
 exec %[3]s env %[5]s sh -c "$P"
-`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsEssential, StorageForeignCheck, StorageWorkdirFix, UserToolsGh, UserMarkDir)
+`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsEssential, StorageForeignCheck, StorageWorkdirFix, UserMarkDir, UserSudoSetup)
 }
 
 // StorageForeignCheck : (I1, #313, #314) le bootstrap ne fait JAMAIS « chown -R » sur un stockage déjà rempli ou géré pour un AUTRE uid.
@@ -146,42 +145,78 @@ func ExplainApplyError(stderr string) error {
 	return nil
 }
 
-// UserToolsScript : outils fournis par le bootstrap (root) au conteneur d'un utilisateur, avec le gestionnaire de paquets de l'image — idempotent (rien si déjà là).
-//   - tmux, git, curl : requis pour ouvrir un projet ;
-//   - gh (client GitHub, #281 P3) : même chaîne, mais AU MIEUX et séparément — un dépôt sans « gh » (hors ligne, image sans le paquet) n'empêche ni l'installation
-//     des trois autres ni le démarrage ; l'ouverture dit alors « gh absent de l'image » (bandeau nommé) et git https reste sans jeton. Les paquets sont ceux de la
-//     distribution de l'image (signatures du gestionnaire de paquets) : aucun binaire téléchargé hors dépôt.
+// UserToolsEssential : outils REQUIS fournis par le bootstrap (root) au conteneur d'un utilisateur, avec le gestionnaire de paquets de l'image — idempotent (rien si déjà là), AVANT « prêt » (#304) :
+//   - tmux, git, curl, sudo (#330) : une transaction, délai CL_PKG_TIMEOUT (120 s) ;
+//   - gh (client GitHub) : requis lui aussi (BREAKING #304 : « si le démarrage ne réussit pas, le projet ne s'ouvre pas »), index partagé (un échec rejoue un « update ») et son délai CL_PKG_TIMEOUT_GH (90 s). Absent des dépôts de
+//     l'image (index à jour, paquet inconnu) → « gh:norepo », sinon « gh » (dépôt injoignable, délai). Paquets de la distribution de l'image (signatures du gestionnaire) : aucun binaire téléchargé hors dépôt.
 //
-// claude est installé plus tard par l'uid du traitement (installUserClaude). Aucun « % » dans ce texte (inséré dans un Sprintf).
-const UserToolsEssential = `T=""; command -v timeout >/dev/null 2>&1 && T="timeout ${CL_PKG_TIMEOUT:-120}"
-TG=""; command -v timeout >/dev/null 2>&1 && TG="timeout ${CL_PKG_TIMEOUT_GH:-90}"
+// Journal unique /var/log/cl-install.log (0644, hors volume, fin de 1 Mio gardée à chaque démarrage) ; marqueur de phase « $K/phase » écrit sous l'uid (jamais une écriture root dans un dossier de l'utilisateur).
+// Pose $miss (outils encore absents : « tmux », « gh », « gh:norepo »…). claude est installé plus tard par l'uid du traitement (installUserClaude). Variable attendue : SP, K, L.
+const UserToolsEssential = `L=/var/log/cl-install.log
+[ -L "$L" ] && rm -f "$L"
+if [ -f "$L" ] && [ "$(stat -c %s "$L" 2>/dev/null || echo 0)" -gt 1048576 ]; then tail -c 1048576 "$L" > "$L.new" 2>/dev/null && mv -f "$L.new" "$L"; fi
+( umask 022; : >> "$L" ) 2>/dev/null; chmod 0644 "$L" 2>/dev/null
+echo "== $(date -u +%Y%m%dT%H%M%SZ) démarrage : outils requis (tmux git curl gh sudo)" >> "$L"
+ph() { $SP /bin/sh -c 'rm -f "$2"; printf %s "$1" > "$2"' sh "$1" "$K/phase" 2>/dev/null; }
+T=""; TG=""; if command -v timeout >/dev/null 2>&1; then T="timeout ${CL_PKG_TIMEOUT:-120}"; TG="timeout ${CL_PKG_TIMEOUT_GH:-90}"; fi
 AO="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::Retries=1"
-upd=0
-aptupd() { [ "$upd" = 1 ] || { DEBIAN_FRONTEND=noninteractive $1 apt-get $AO update -qq; upd=1; }; }
+PM=""; if command -v apt-get >/dev/null 2>&1; then PM=apt; elif command -v apk >/dev/null 2>&1; then PM=apk; elif command -v dnf >/dev/null 2>&1; then PM=dnf; fi
+ghp=gh; [ "$PM" = apk ] && ghp=github-cli
+upd=0; updok=1
+aptupd() { [ "$upd" = 1 ] && return $updok; upd=1; DEBIAN_FRONTEND=noninteractive $1 apt-get $AO update -qq >>"$L" 2>&1; updok=$?; return $updok; }
+inst() { # $1 : délai (préfixe), $2 : paquets
+  case "$PM" in
+    apt) aptupd "$1" && DEBIAN_FRONTEND=noninteractive $1 apt-get $AO install -y -qq $2 >>"$L" 2>&1 ;;
+    apk) $1 apk add --no-cache $2 >>"$L" 2>&1 ;;
+    dnf) $1 dnf install -y -q $2 >>"$L" 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
 need=""
-for c in tmux git curl; do command -v $c >/dev/null 2>&1 || need="$need $c"; done
+for c in tmux git curl sudo; do command -v $c >/dev/null 2>&1 || need="$need $c"; done
 if [ -n "$need" ]; then
-  if command -v apt-get >/dev/null 2>&1; then { aptupd "$T" && DEBIAN_FRONTEND=noninteractive $T apt-get $AO install -y -qq $need; } >/dev/null 2>&1
-  elif command -v apk >/dev/null 2>&1; then $T apk add --no-cache $need >/dev/null 2>&1
-  elif command -v dnf >/dev/null 2>&1; then $T dnf install -y -q $need >/dev/null 2>&1
-  fi
+  ph tools; echo "-- installation :$need" >> "$L"
+  inst "$T" "$need" || for c in $need; do inst "$T" "$c"; done
 fi
-miss=""; for c in tmux git curl; do command -v $c >/dev/null 2>&1 || miss="$miss $c"; done
-`
-
-// UserToolsGh : gh, APRÈS ready et en arrière-plan (au mieux) — partage la mise à jour d'index déjà faite (upd), idempotent (marqueur gh-install-tried).
-const UserToolsGh = `gt="${CL_GH_TRIED:-${K:-/var/lib/claude-launcher}/gh-install-tried}"
-if ! command -v gh >/dev/null 2>&1 && ! { [ -f "$gt" ] && [ $(( $(date +%s) - $(stat -c %Y "$gt" 2>/dev/null || echo 0) )) -lt ${CL_GH_RETRY:-900} ]; }; then
-  upd=0 # les images Debian/Ubuntu vident l'index apt après une installation (docker-clean) : gh demande son PROPRE « update »
-  if command -v apt-get >/dev/null 2>&1; then { aptupd "$TG" && DEBIAN_FRONTEND=noninteractive $TG apt-get $AO install -y -qq gh; }
-  elif command -v apk >/dev/null 2>&1; then $TG apk add --no-cache github-cli
-  elif command -v dnf >/dev/null 2>&1; then $TG dnf install -y -q gh
-  fi
-  # marqueur d'ÉCHEC seulement (horodaté) : la prochaine ouverture réessaie après CL_GH_RETRY secondes ; rien n'est posé quand gh est installé
-  # le bootstrap tourne en ROOT : le marqueur (dossier du volume, modifiable par l'utilisateur — liens) est écrit SOUS L'UID DU TRAITEMENT ($SP), jamais en root ; le journal va sous /var/log (root seul)
-  if command -v gh >/dev/null 2>&1; then rm -f "$gt" 2>/dev/null; else $SP /bin/sh -c 'mkdir -p "$(dirname "$1")" && : > "$1"' sh "$gt" 2>/dev/null; fi
+miss=""; for c in tmux git curl sudo; do command -v $c >/dev/null 2>&1 || miss="$miss $c"; done
+if ! command -v gh >/dev/null 2>&1; then
+  ph gh; echo "-- installation : gh ($ghp)" >> "$L"
+  inst "$TG" "$ghp" || { upd=0; inst "$TG" "$ghp"; } # index partagé avec la passe précédente ; un échec seul rejoue un « update » (index vidé par l'image)
+fi
+if ! command -v gh >/dev/null 2>&1; then
+  norepo=""
+  case "$PM" in
+    apt) if [ "$updok" = 0 ] && ! apt-cache show gh >/dev/null 2>&1; then norepo=1; fi ;;
+    apk) if [ -z "$(apk search -U -x github-cli 2>/dev/null)" ]; then norepo=1; fi ;;
+    dnf) if ! dnf -q info gh >/dev/null 2>&1; then norepo=1; fi ;;
+  esac
+  if [ -n "$norepo" ]; then miss="$miss gh:norepo"; echo "-- gh absent des dépôts de l'image" >> "$L"; else miss="$miss gh"; fi
 fi
 `
 
-// UserToolsScript : les deux blocs à la suite (tests).
-const UserToolsScript = UserToolsEssential + UserToolsGh
+// UserSudoSetup : (#330, P5') le démarrage root donne « sudo » sans mot de passe à l'uid du traitement — entrée passwd/group de l'uid si l'image n'en a pas (« cl », HOME du projet, /bin/sh), puis
+// /etc/sudoers.d/cl-user sur le NOM RÉEL de l'entrée (sudo résout l'uid par son nom), 0440, écrit sans suivre de lien, vérifié par visudo -cf s'il existe. Refus nommé si impossible. Sauté quand un outil
+// requis manque ($miss non vide : le projet ne s'ouvre pas). Variables : U, G, L, miss.
+const UserSudoSetup = `if [ -z "$miss" ]; then
+  ph sudo
+  N=$(awk -F: -v u="$U" '$3==u {print $1; exit}' /etc/passwd 2>/dev/null)
+  [ -n "$N" ] || N=$(getent passwd "$U" 2>/dev/null | cut -d: -f1)
+  if [ -z "$N" ]; then
+    gn=$(awk -F: -v g="$G" '$3==g {print $1; exit}' /etc/group 2>/dev/null)
+    [ -n "$gn" ] || gn=$(getent group "$G" 2>/dev/null | cut -d: -f1)
+    if [ -z "$gn" ]; then
+      GN=cl; grep -q '^cl:' /etc/group 2>/dev/null && GN="cl$G"
+      { [ -z "$(tail -c1 /etc/group 2>/dev/null)" ] || echo >> /etc/group; } 2>/dev/null && echo "$GN:x:$G:" >> /etc/group 2>/dev/null
+    fi
+    N=cl; grep -q '^cl:' /etc/passwd 2>/dev/null && N="cl$U"
+    { [ -z "$(tail -c1 /etc/passwd 2>/dev/null)" ] || echo >> /etc/passwd; } 2>/dev/null && echo "$N:x:$U:$G::/space/.claude/home:/bin/sh" >> /etc/passwd 2>/dev/null
+    if ! awk -F: -v u="$U" -v n="$N" '$3==u && $1==n {f=1} END {exit !f}' /etc/passwd 2>/dev/null; then echo "sudo inutilisable dans l'image : entrée passwd de l'uid $U non créée (/etc/passwd inscriptible ?)" >&2; exit 1; fi
+  fi
+  printf %s "$N" | grep -Eq '^[a-z_][a-z0-9_.-]{0,31}$' || { echo "sudo inutilisable dans l'image : nom d'utilisateur de l'uid $U refusé (« $N » : lettres minuscules, chiffres, « _ », « . », « - »)" >&2; exit 1; }
+  SD=/etc/sudoers.d; SF=$SD/cl-user; ST=/etc/cl-user.sudoers.tmp
+  mkdir -p "$SD" 2>/dev/null; rm -f "$SF" "$ST" 2>/dev/null
+  if ! { ( umask 077; set -C; printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$N" > "$ST" ) 2>/dev/null && chmod 0440 "$ST" && { ! command -v visudo >/dev/null 2>&1 || visudo -cf "$ST" >>"$L" 2>&1; } && mv -f "$ST" "$SF"; }; then
+    rm -f "$ST" 2>/dev/null; echo "sudo inutilisable dans l'image : /etc/sudoers.d/cl-user non écrit ou refusé par visudo (voir /var/log/cl-install.log)" >&2; exit 1
+  fi
+fi
+`

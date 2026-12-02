@@ -149,7 +149,7 @@ func (e Engine) userManifestN(proj string, env EnvSpec, replicas int) ([]byte, e
 		"securityContext": map[string]any{
 			// démarrage ROOT pour le bootstrap seulement (D3 révisée) : paquets, chown unique du stockage, puis setpriv définitif vers uid:gid ;
 			// runAsNonRoot n'est PAS posé (le profil PodSecurity « restricted » refuse root : baseline requise)
-			"runAsUser": 0, "allowPrivilegeEscalation": false,
+			"runAsUser": 0, "allowPrivilegeEscalation": true, // sudo (P5', #330) : le profil PodSecurity baseline l'admet ; no_new_privs retiré
 			"capabilities":           map[string]any{"drop": []string{"ALL"}, "add": []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"}},
 			"seccompProfile":         map[string]any{"type": "RuntimeDefault"},
 			"privileged":             false,
@@ -175,7 +175,7 @@ func (e Engine) userManifestN(proj string, env EnvSpec, replicas int) ([]byte, e
 }
 
 // userRunArgs : argv « docker run » d'un projet d'utilisateur — volume nommé DÉCLARÉ monté sur /space (jamais un montage de l'hôte),
-// non root, toutes capacités retirées, no-new-privileges ; aucune option libre, aucune valeur de l'utilisateur interprétée.
+// démarrage root, toutes capacités retirées puis les cinq (sudo à la demande, #330) ; aucune option libre, aucune valeur de l'utilisateur interprétée.
 func (e Engine) userRunArgs(name, proj string, env EnvSpec) ([]string, error) {
 	return e.userRunArgsOpts(name, proj, env, e.userDefaultOptions().Args())
 }
@@ -209,8 +209,7 @@ func (e Engine) userRunArgsOpts(name, proj string, env EnvSpec, opts []string) (
 		"-e", "HOME=/space/.claude/home", "-e", "CLAUDE_CONFIG_DIR=/space/.claude", "-e", "XDG_CONFIG_HOME=/space/.claude/home/.config",
 		"-e", "LANG=C.UTF-8", "-e", "DISABLE_AUTOUPDATER=1",
 		// démarrage ROOT (bootstrap) : capacités minimales, passage définitif à uid:gid par setpriv ; « --user » seulement sur chaque exec
-		"--cap-drop=ALL", "--cap-add=CHOWN", "--cap-add=DAC_OVERRIDE", "--cap-add=FOWNER", "--cap-add=SETUID", "--cap-add=SETGID", // UNE option par capacité : docker et podman refusent une liste
-		"--security-opt=no-new-privileges"}
+		"--cap-drop=ALL", "--cap-add=CHOWN", "--cap-add=DAC_OVERRIDE", "--cap-add=FOWNER", "--cap-add=SETUID", "--cap-add=SETGID"} // UNE option par capacité : docker et podman refusent une liste ; pas de no-new-privileges (sudo, P5', #330)
 	args = append(args, opts...)
 	return append(args, env.Image, "sh", "-c", UserBootstrapScript(int(uid), int(gid))), nil
 }
@@ -276,36 +275,128 @@ func bootHash(script string) string {
 	return hex.EncodeToString(h[:6])
 }
 
-// refreshUserBootstrap : le script de démarrage d'un StatefulSet est celui de la version du launcher qui l'a CRÉÉ (paquets, gh…). Un projet ARRÊTÉ dont l'objet porte un script plus
-// ancien (annotation cl.boot absente ou différente) reçoit le script courant AVANT d'être démarré (patch du gabarit, sans redémarrage puisqu'il n'a aucune réplique) ; un projet en
-// marche n'est jamais touché (un patch redémarrerait son pod et tuerait la session) : une note le dit. docker/podman : la commande d'un conteneur ne se change pas (RecreateContainer).
-func (e Engine) refreshUserBootstrap(obj string, log io.Writer) {
-	if !e.B.K8s() {
-		return
+// userBootOutdated : l'objet du projet a-t-il été créé par une définition de démarrage antérieure (gh, sudo requis : label cl.boot ≠ version courante ; k8s : annotation cl.boot ≠ empreinte du
+// script courant) ? running : il a un pod / conteneur en marche (k8s : réplique ≠ 0 ; docker/podman : State.Running). ok faux : illisible (jamais de mise à niveau sur un doute).
+func (e Engine) userBootOutdated(obj string) (outdated, running, ok bool) {
+	if e.B.K8s() {
+		uid, gid := e.B.runAs()
+		want := bootHash(UserBootstrapScript(int(uid), int(gid)))
+		out, err := e.output(e.kcmd("get", "statefulset", obj, "-o", `jsonpath={.metadata.annotations.cl\.boot}|{.spec.replicas}`), 256)
+		if err != nil {
+			return false, false, false
+		}
+		cur, rep, _ := strings.Cut(strings.TrimSpace(string(out)), "|")
+		return cur != want, rep != "0" && rep != "", true
 	}
+	out, err := e.output(e.cmdD(userReadTimeout, "inspect", "-f", `{{index .Config.Labels "`+userBootLabel+`"}}|{{.State.Running}}`, obj), 256)
+	if err != nil {
+		return false, false, false
+	}
+	cur, run, found := strings.Cut(strings.TrimSpace(string(out)), "|")
+	if !found { // forme inattendue (ancien moteur) : le label seul
+		cur, run = strings.TrimSpace(string(out)), ""
+	}
+	return cur != userBootVersion, run == "true", true
+}
+
+// patchUserBootstrap (k8s) : le gabarit du StatefulSet reçoit le script courant, le label cl.boot et allowPrivilegeEscalation: true (sudo, #330). Rend vrai si le patch est appliqué.
+func (e Engine) patchUserBootstrap(obj string, log io.Writer) bool {
 	uid, gid := e.B.runAs()
 	script := UserBootstrapScript(int(uid), int(gid))
 	want := bootHash(script)
-	out, err := e.output(e.kcmd("get", "statefulset", obj, "-o", `jsonpath={.metadata.annotations.cl\.boot}|{.spec.replicas}`), 256)
-	if err != nil {
-		return
-	}
-	cur, rep, _ := strings.Cut(strings.TrimSpace(string(out)), "|")
-	if cur == want {
-		return
-	}
-	if rep != "0" {
-		fmt.Fprintf(log, "  \033[33m⚠ projet démarré par une version plus ancienne du launcher : ses outils (gh…) seront mis à jour à la prochaine ouverture après sa fermeture\033[0m\n")
-		return
-	}
 	patch, _ := json.Marshal(map[string]any{
 		"metadata": map[string]any{"annotations": map[string]string{"cl.boot": want}},
 		"spec": map[string]any{"template": map[string]any{
 			"metadata": map[string]any{"annotations": map[string]string{"cl.boot": want}, "labels": map[string]string{userBootLabel: userBootVersion}},
-			"spec":     map[string]any{"containers": []map[string]any{{"name": "main", "command": []string{"sh", "-c", script}}}},
+			"spec": map[string]any{"containers": []map[string]any{{"name": "main", "command": []string{"sh", "-c", script},
+				"securityContext": map[string]any{"allowPrivilegeEscalation": true}}}}, // sudo (#330) : la définition antérieure interdisait tout regain de privilèges
 		}},
 	})
 	if perr := e.kcmd("patch", "statefulset", obj, "-p", string(patch)).Run(); perr != nil {
 		fmt.Fprintf(log, "  \033[33m⚠ mise à jour du script de démarrage impossible : les outils fournis par le démarrage peuvent manquer\033[0m\n")
+		return false
 	}
+	return true
+}
+
+// refreshUserBootstrap : un projet k8s ARRÊTÉ dont le StatefulSet porte une définition de démarrage antérieure (annotation cl.boot absente ou différente) reçoit la définition courante AVANT
+// d'être démarré (patch du gabarit — script, label, allowPrivilegeEscalation —, sans redémarrage puisqu'il n'a aucune réplique). Un projet en marche est traité par upgradeUserBoot
+// (question si une session existe). docker/podman : la définition d'un conteneur ne se change pas (recréation, upgradeUserBoot).
+func (e Engine) refreshUserBootstrap(obj string, log io.Writer) {
+	if !e.B.K8s() {
+		return
+	}
+	outdated, running, ok := e.userBootOutdated(obj)
+	if !ok || !outdated {
+		return
+	}
+	if running { // la mise à niveau (question si une session existe) est faite par upgradeUserBoot ; ici seulement le rappel d'un refus
+		fmt.Fprintf(log, "  \033[33m⚠ %s\033[0m\n", userUpgradeNotice)
+		return
+	}
+	e.patchUserBootstrap(obj, log)
+}
+
+// userUpgradeNotice : bandeau d'un conteneur antérieur dont la mise à niveau a été refusée (§8).
+const userUpgradeNotice = "gh absent : Ferme puis Ouvre le projet pour terminer son démarrage (conteneur créé par une version antérieure du démarrage : gh et sudo manquent)"
+
+// upgradeUserBoot : (#327, #NEW-A) un conteneur EN MARCHE créé par une définition de démarrage antérieure (sans gh ni sudo) est mis à niveau à l'ouverture. Sans session : sans question
+// (k8s : patch du gabarit puis nouveau pod ; docker/podman : recréation P27, mêmes labels et même volume, retour arrière). Avec session : « [o/N] » — pas d'entrée ou autre réponse = non, rien ne change
+// et le bandeau est rendu. Un projet arrêté n'est pas traité ici (k8s : refreshUserBootstrap ; docker/podman arrêté : recréé sans question, aucune session). Seulement l'objet de l'appelant.
+func (e Engine) upgradeUserBoot(cat, name string, a Asker, log io.Writer) (notices []string) {
+	obj := e.ObjectName(cat, name)
+	if e.ownerOf(obj) != nil {
+		return nil
+	}
+	outdated, running, ok := e.userBootOutdated(obj)
+	if !ok || !outdated {
+		return nil
+	}
+	if e.B.K8s() && !running {
+		return nil // refreshUserBootstrap (ensureUser)
+	}
+	session := e.HasSession(obj) // un exec n'aboutit que sur un conteneur en marche
+	running = running || session
+	if session {
+		if a.Out == nil || a.In == nil {
+			return []string{userUpgradeNotice}
+		}
+		if r := a.ask("Le conteneur a été créé par une version antérieure du démarrage (sans gh ni sudo). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] "); r != "o" && r != "y" {
+			return []string{userUpgradeNotice}
+		}
+	} else {
+		fmt.Fprintf(log, "  conteneur créé par une version antérieure du démarrage : mise à niveau\n")
+	}
+	if e.B.K8s() {
+		if !e.patchUserBootstrap(obj, log) {
+			return []string{userUpgradeNotice}
+		}
+		_ = e.kcmd("delete", "pod", UserPodName(obj), "--wait=false").Run() // pas d'attente du renouvellement progressif : le nouveau pod démarre tout de suite avec la définition courante
+		return nil
+	}
+	if err := e.recreateUserCtr(cat, name, obj, running); err != nil {
+		fmt.Fprintf(log, "  \033[33m⚠ mise à niveau impossible : %s\033[0m\n", ScrubMessage(err.Error()))
+		return []string{userUpgradeNotice}
+	}
+	return nil
+}
+
+// recreateUserCtr : recrée un conteneur docker/podman (déroulé P27) avec la définition courante — image et options (cpus, mémoire, pids, shm) du conteneur actuel, mêmes labels d'identité, même volume.
+func (e Engine) recreateUserCtr(cat, name, obj string, running bool) error {
+	img, err := e.output(e.cmdD(userReadTimeout, "inspect", "-f", "{{.Config.Image}}", obj), maxSmallOut)
+	image := strings.TrimSpace(string(img))
+	if err != nil || CheckUserImage(image) != nil {
+		image = UserDefaultImage()
+	}
+	co := e.userDefaultOptions()
+	if v, verr := e.UserProjectValues(cat, name); verr == nil {
+		if c, ps := ParseContainerOptionsFor(e.B.Type, ContainerRaw{Cpus: v["cpus"], Memory: v["memory"], PidsLimit: v["pids_limit"], ShmSize: v["shm_size"], Gpus: v["gpus"]}); len(ps) == 0 {
+			co = c
+		}
+	}
+	args, err := e.RecreateArgs(cat, name, image, co)
+	if err != nil {
+		return err
+	}
+	return e.RecreateContainer(obj, args, e.RecreateToken(obj, args), running, time.Now())
 }

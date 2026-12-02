@@ -454,9 +454,38 @@ func ValidateUserEnv(content []byte) []ConfigProblem {
 	for i := range ps {
 		ps[i].Message = ScrubMessage(strings.Replace(ps[i].Message, "réservée au env.yaml d'un projet (ici :", "non admise dans l'env.yaml commun de ton espace (admises :", 1))
 	}
-	if e, err := parseEnvFile(content, "env.yaml"); err == nil && (len(e.Packages) > 0 || len(e.PackagesByManager) > 0) {
-		ps = append(ps, ConfigProblem{Line: keyLine(content, "packages"), Severity: SevWarning,
-			Message: "packages : non installés dans ton conteneur (il n'a pas de root) — utilise « setup » (installation dans ton $HOME)"})
+	if e, err := parseEnvFile(content, "env.yaml"); err == nil {
+		if len(e.Packages) > 0 || len(e.PackagesByManager) > 0 {
+			ps = append(ps, ConfigProblem{Line: keyLine(content, "packages"), Severity: SevWarning, Message: UserPackagesNotice})
+		}
+		ps = append(ps, setupSudoWarnings(content, "setup", e.Setup)...)
+		ps = append(ps, setupSudoWarnings(content, "on_start", e.OnStart)...)
+	}
+	return ps
+}
+
+// UserPackagesNotice : « packages » jusqu'à son installation par le démarrage (LOT-4) — le conteneur n'est plus sans root : `sudo` dans `setup` (#329, P5').
+const UserPackagesNotice = "`packages` n'est pas encore installé par le démarrage : utilise `sudo <gestionnaire> install` dans `setup`"
+
+// setupSudoWarnings : avertissement (jamais une erreur) pour chaque ligne de setup / on_start qui COMMENCE par un gestionnaire de paquets sans sudo (#329) : le traitement tourne sous l'uid.
+func setupSudoWarnings(content []byte, key string, lines []string) (ps []ConfigProblem) {
+	for _, l := range lines {
+		f := strings.Fields(l)
+		if len(f) == 0 {
+			continue
+		}
+		switch f[0] {
+		case "apt", "apt-get", "apk", "dnf", "yum":
+			line := keyLine(content, key)
+			for i, c := range strings.Split(string(content), "\n") {
+				if strings.Contains(c, strings.TrimSpace(l)) {
+					line = i + 1
+					break
+				}
+			}
+			ps = append(ps, ConfigProblem{Line: line, Severity: SevWarning,
+				Message: key + " s'exécute sous ton uid : écris `sudo <commande>` ou mets le paquet dans « Paquets » (« " + ScrubMessage(f[0]) + " » sans sudo)"})
+		}
 	}
 	return ps
 }

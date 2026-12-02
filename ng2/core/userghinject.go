@@ -128,16 +128,8 @@ func (e Engine) UserGitSetup(obj, image, tok string) []string {
 		if img == "" {
 			img = UserDefaultImage()
 		}
-		why := ""
-		if st, serr := e.execOut(obj, userReadTimeout, 64, nil, "sh", "-c", `if [ -f "$1/gh-install-tried" ]; then echo FAILED; else echo PENDING; fi`, "sh", e.userMarkDir(obj)); serr == nil {
-			switch strings.TrimSpace(string(st)) {
-			case "PENDING":
-				why = " (installation de gh en cours dans le conteneur : rouvre dans un instant)"
-			case "FAILED":
-				why = " (installation de gh échouée : voir /var/log/cl-gh-install.log dans le conteneur)"
-			}
-		}
-		return []string{"`gh` absent de l'image " + img + why + " : git https sans jeton (push/pull demanderont un mot de passe) — l'installation de gh se refait à la prochaine ouverture ; rouvre le projet pour réessayer"}
+		// gh est un outil REQUIS du démarrage (#304) : absent = conteneur créé par une version antérieure et non mis à niveau (la question de mise à niveau a été refusée) ou installation réparée à la main
+		return []string{"`gh` absent de l'image " + img + " : git https sans jeton (push/pull demanderont un mot de passe) — gh absent : Ferme puis Ouvre le projet pour terminer son démarrage (journal : /var/log/cl-install.log dans le conteneur)"}
 	}
 	if out, err := e.execOut(obj, userCmdTimeout, 4<<10, tokenStdin(tok), "sh", "-c", ghSetupGitScript); err != nil {
 		first := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
