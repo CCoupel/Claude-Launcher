@@ -273,6 +273,11 @@ en plus l'administration du serveur.
   Les anciennes adresses sont redirigées jusqu'à la v7.2.0.
 - Un projet qui ne peut pas s'installer (outils manquants, bootstrap refusé, réseau) **reste**, arrêté, avec la cause nommée ;
   « Ouvrir » réessaie. Les outils (`tmux`, `git`, `curl`, `gh`) sont installés au démarrage depuis les dépôts de la distribution ; vous pouvez changer l'image du projet.
+- **v7.1.1** : `gh` est requis avant que le projet soit prêt (sinon le projet reste arrêté, cause nommée). Dans le
+  conteneur, `sudo` sans mot de passe est disponible pour votre uid, au démarrage (`setup`) et dans la session : voir
+  [`docs/adr/0001-sudo-conteneur-utilisateur.md`](docs/adr/0001-sudo-conteneur-utilisateur.md) pour le risque accepté.
+  Les conteneurs créés avant la v7.1.1 sont mis à niveau à leur prochaine ouverture (patch k8s, recréation docker/podman ;
+  une session ouverte est fermée, après confirmation).
 - Procédure de déploiement et dépannage des backends : [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
 
 > **Avant de coller un jeton `claude setup-token`** : il est exposé à toutes vos sessions de projet, y compris à un dépôt cloné
