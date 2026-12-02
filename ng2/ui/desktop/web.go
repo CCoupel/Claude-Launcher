@@ -1075,7 +1075,8 @@ var runWebApp = tun.Of(func(*App) {})
 // RunWeb : interface servie sur addr (« 127.0.0.1:0 » : port libre) ; open :
 // ouvrir le navigateur par défaut. Bloque jusqu'à la sortie.
 func RunWeb(addr string, open bool) error {
-	core.SweepEnvFiles() // fichiers de variables résiduels d'un arrêt brutal (SIGKILL) : supprimés au démarrage
+	core.SweepEnvFiles(core.EnvSweepAge)       // fichiers de variables résiduels d'un arrêt brutal (SIGKILL) : supprimés au démarrage (> 2 min) ...
+	defer core.SweepEnvFiles(core.EnvSweepAge) // ... et à l'arrêt propre (#315)
 	w := &webBridge{token: newToken(), subs: map[chan []byte]bool{}}
 	w.spaces.emitTo = w.emitTo
 	// adresse publique : --url > CL_WEB_URL > desktop_web.url ; invalide : le serveur ne démarre pas

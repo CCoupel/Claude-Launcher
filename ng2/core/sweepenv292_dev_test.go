@@ -19,7 +19,7 @@ func TestSweepEnvFilesOnlyOurs292(t *testing.T) {
 	ours := mk(".cl-env.AAA", 0o600)
 	loose := mk(".cl-env.BBB", 0o644) // droits inattendus : pas à nous
 	other := mk("autre", 0o600)
-	SweepEnvFiles()
+	SweepEnvFiles(0)
 	if _, err := os.Stat(ours); err == nil {
 		t.Error("fichier orphelin 0600 non supprimé")
 	}

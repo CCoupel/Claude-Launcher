@@ -285,9 +285,14 @@ func SourceEnvLocal(tmux func(args ...string) *exec.Cmd, cmds string) error {
 	return nil
 }
 
-// SweepEnvFiles : au démarrage du launcher, supprime les fichiers de variables « .cl-env.* » orphelins laissés par un arrêt brutal sur les tmpfs (/dev/shm, $XDG_RUNTIME_DIR) — seulement
-// ceux qui sont à nous : fichiers ordinaires, de l'uid courant, droits 0600, jamais un lien.
-func SweepEnvFiles() (removed int) {
+// EnvSweepAge : âge (mtime) au-delà duquel un « .cl-env.* » est jugé orphelin (#315) — un fichier plus récent peut servir à un autre processus du launcher.
+const EnvSweepAge = 2 * time.Minute
+
+// SweepEnvFiles : au démarrage du launcher (interface web ET coque tmux du hub) et à son arrêt propre, supprime les fichiers de variables « .cl-env.* » orphelins laissés par un arrêt brutal
+// sur les tmpfs (/dev/shm, $XDG_RUNTIME_DIR) — seulement ceux qui sont à nous : fichiers ordinaires, de l'uid courant, droits 0600, jamais un lien, modifiés il y a plus de minAge
+// (minAge <= 0 : tout fichier à nous, même récent).
+func SweepEnvFiles(minAge time.Duration) (removed int) {
+	now := time.Now()
 	for _, dir := range []string{"/dev/shm", os.Getenv("XDG_RUNTIME_DIR")} {
 		if dir == "" {
 			continue
@@ -303,6 +308,9 @@ func SweepEnvFiles() (removed int) {
 			p := filepath.Join(dir, de.Name())
 			fi, err := os.Lstat(p)
 			if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 || !ownedByMe(fi) {
+				continue
+			}
+			if minAge > 0 && now.Sub(fi.ModTime()) <= minAge {
 				continue
 			}
 			if os.Remove(p) == nil {
