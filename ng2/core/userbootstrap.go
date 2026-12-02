@@ -192,7 +192,7 @@ if ! command -v gh >/dev/null 2>&1; then
   esac
   if [ -n "$norepo" ]; then miss="$miss gh:norepo"; echo "-- gh absent des dépôts de l'image" >> "$L"; else miss="$miss gh"; fi
 fi
-sed 's#://[^/@ ]*@#://***@#g' "$L" > "$L.new" 2>/dev/null && mv -f "$L.new" "$L"; chmod 0644 "$L" 2>/dev/null # identifiants « user:pass@ » des URL masqués avant que l'uid puisse lire le journal
+if sed 's#://[^ ]*@#://***@#g' "$L" > "$L.new" 2>/dev/null && mv -f "$L.new" "$L"; then chmod 0644 "$L" 2>/dev/null; else rm -f "$L.new" 2>/dev/null; fi # identifiants « user:pass@ » des URL masqués AVANT que l'uid puisse lire le journal : masquage en échec = reste en 0600
 `
 
 // UserSudoSetup : (#330, P5') le démarrage root donne « sudo » sans mot de passe à l'uid du traitement — entrée passwd/group de l'uid si l'image n'en a pas (« cl », HOME du projet, /bin/sh), puis

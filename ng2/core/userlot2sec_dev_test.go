@@ -81,3 +81,35 @@ exit 0
 		t.Errorf("question absente ou bandeau manquant : %q %v", out.String(), notes)
 	}
 }
+
+// F3-bis : mot de passe d'URL contenant « / » ou « @ » : masqué jusqu'au dernier « @ » du mot ; une URL sans identifiants reste intacte.
+func TestInstallLogMasksTrickyURLCredentials(t *testing.T) {
+	r := bsRun(t, bsOpts{U: 2000, G: 2000, Fake: map[string]string{"gh": "-", "apt-get": `echo "A https://user:p/ss@h.example/x"; echo "B https://user:p@ss@h.example/x"; echo "C https://plain.example/path/x amd64"; case "$*" in *install*gh*) printf '#!/bin/sh\nexit 0\n' > "$(dirname "$0")/gh"; chmod +x "$(dirname "$0")/gh";; esac; exit 0`},
+		Setup: ghSetup(nil)})
+	if r.err != nil {
+		t.Fatalf("%v\n%s", r.err, r.out)
+	}
+	b, _ := os.ReadFile(filepath.Join(r.root, "install.log"))
+	s := string(b)
+	for _, leak := range []string{"p/ss", "ss@h", ":p@"} {
+		if strings.Contains(s, leak) {
+			t.Errorf("fuite %q :\n%s", leak, s)
+		}
+	}
+	if !strings.Contains(s, "https://plain.example/path/x amd64") {
+		t.Errorf("URL sans identifiants modifiée :\n%s", s)
+	}
+}
+
+// Masquage en échec (sed KO) : le journal non masqué reste en 0600, jamais lisible par l'uid.
+func TestInstallLogStaysPrivateWhenMaskingFails(t *testing.T) {
+	r := bsRun(t, bsOpts{U: 2000, G: 2000, Fake: map[string]string{"sed": `exit 1`, "gh": "-", "apt-get": `echo "Get https://u:SECRETPW@h.example/x"; case "$*" in *install*gh*) printf '#!/bin/sh\nexit 0\n' > "$(dirname "$0")/gh"; chmod +x "$(dirname "$0")/gh";; esac; exit 0`},
+		Setup: ghSetup(nil)})
+	if r.err != nil {
+		t.Fatalf("%v\n%s", r.err, r.out)
+	}
+	fi, err := os.Stat(filepath.Join(r.root, "install.log"))
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("journal non masqué lisible : %v %v (0600 attendu)", fi, err)
+	}
+}
