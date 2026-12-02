@@ -1,7 +1,7 @@
 {
   "type": "FEATURE",
   "description": "Milestone v7.1.0 — Espace par utilisateur et backends de l'utilisateur, sans agent (#255 #257 #259 #275 #249 #269 #271)",
-  "status": "in_progress",
+  "status": "completed",
   "branch": "milestone/v7.1.0",
   "version": "7.1.0",
   "started_at": "2026-11-26T13:40:00Z",
