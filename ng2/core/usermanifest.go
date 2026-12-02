@@ -136,6 +136,7 @@ func (e Engine) userManifestN(proj string, env EnvSpec, replicas int) ([]byte, e
 	obj := UserObjName(e.B.uid, cat, name)
 	uid, gid := e.B.runAs()
 	labels := e.userLabels(obj, cat, name)
+	labels[userBootLabel] = userBootVersion // marqueurs du démarrage propres au conteneur (#318) : lu par le launcher sur le pod
 	ann := map[string]string{"cl.image": env.Image, "cl.mounts": mountsModel, "cl.boot": bootHash(UserBootstrapScript(int(uid), int(gid)))}
 	envs := []map[string]string{{"name": "HOME", "value": "/space/.claude/home"}, {"name": "CLAUDE_CONFIG_DIR", "value": "/space/.claude"},
 		{"name": "XDG_CONFIG_HOME", "value": "/space/.claude/home/.config"}, {"name": "LANG", "value": "C.UTF-8"}, {"name": "DISABLE_AUTOUPDATER", "value": "1"}}
@@ -202,7 +203,7 @@ func (e Engine) userRunArgsOpts(name, proj string, env EnvSpec, opts []string) (
 	// « create » puis « start » (contrat §5 bis) ; options en --opt=valeur, volume nommé par --mount=type=volume ; jamais « -v », jamais de
 	// montage de l'hôte ; aucune valeur de l'utilisateur n'est un argument séparé qui pourrait se lire comme un drapeau
 	args := []string{"create", "--name=" + name, "--hostname=" + dnsSlug(pname, 30, "projet"),
-		"--label=cl.launcher=ng2", "--label=cl.backend=" + l["cl.backend"], "--label=cl.user=" + l["cl.user"],
+		"--label=cl.launcher=ng2", "--label=" + userBootLabel + "=" + userBootVersion, "--label=cl.backend=" + l["cl.backend"], "--label=cl.user=" + l["cl.user"],
 		"--label=cl.category=" + cat, "--label=cl.project=" + pname, "--label=cl.image=" + env.Image, "--label=cl.created=" + time.Now().UTC().Format("20060102T150405Z"),
 		"--mount=type=volume,src=" + e.B.Volume + ",dst=/space", "--workdir=" + proj,
 		"-e", "HOME=/space/.claude/home", "-e", "CLAUDE_CONFIG_DIR=/space/.claude", "-e", "XDG_CONFIG_HOME=/space/.claude/home/.config",
@@ -300,7 +301,7 @@ func (e Engine) refreshUserBootstrap(obj string, log io.Writer) {
 	patch, _ := json.Marshal(map[string]any{
 		"metadata": map[string]any{"annotations": map[string]string{"cl.boot": want}},
 		"spec": map[string]any{"template": map[string]any{
-			"metadata": map[string]any{"annotations": map[string]string{"cl.boot": want}},
+			"metadata": map[string]any{"annotations": map[string]string{"cl.boot": want}, "labels": map[string]string{userBootLabel: userBootVersion}},
 			"spec":     map[string]any{"containers": []map[string]any{{"name": "main", "command": []string{"sh", "-c", script}}}},
 		}},
 	})

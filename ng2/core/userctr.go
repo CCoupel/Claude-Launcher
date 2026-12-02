@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -134,24 +135,38 @@ func userEnvFromFiles(files map[string][]byte) (EnvSpec, error) {
 	return e, nil
 }
 
-// waitUserReady : le démarrage du conteneur (bootstrap root puis setpriv) est terminé quand le marqueur existe.
-func (e Engine) waitUserReady(obj string, out io.Writer, wait time.Duration) error {
+// waitUserReady : le démarrage du conteneur (bootstrap root puis setpriv) est terminé quand le marqueur existe. Annulable par ctx (#319) : l'annulation interrompt la boucle ET les execs en
+// cours, et rend context.Canceled en moins de 2 s ; le conteneur n'est PAS arrêté ici (l'appelant applique la règle d'abandon).
+func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wait time.Duration) error {
 	start := time.Now()
 	deadline := start.Add(wait)
+	mk, known := "", false // dossier des marqueurs : lu une fois (le label du conteneur ne change pas), réessayé tant que l'objet est illisible
 	for tries := 1; ; tries++ {
-		if e.ExecD(userReadTimeout, obj, false, nil, io.Discard, "test", "-f", "/space/.claude-launcher/ready") == nil && e.podUsable(obj) {
-			// prêt, mais le bootstrap a pu ne pas installer les outils (réseau du backend) : dit clairement plutôt qu'un échec muet plus loin
-			if b, err := e.execOut(obj, userReadTimeout, 256, nil, "cat", "/space/.claude-launcher/tools-missing"); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "tools-missing:") {
-				e.stopObj(obj) // arrêté, pas supprimé : « Ouvrir » relance le bootstrap, qui réessaie l'installation
-				return errors.New("outils manquants dans le conteneur :" + ScrubMessage(" "+strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:"))) + " — installation échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer")
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !known {
+			mk, known = e.userMarkDirCtx(ctx, obj)
+		}
+		if known {
+			ready := e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "test", "-f", mk+"/ready"))
+			if ready.Run() == nil && e.podUsable(obj) {
+				// prêt, mais le bootstrap a pu ne pas installer les outils (réseau du backend) : dit clairement plutôt qu'un échec muet plus loin
+				if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/tools-missing")), 256); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "tools-missing:") {
+					e.stopObj(obj) // arrêté, pas supprimé : « Ouvrir » relance le bootstrap, qui réessaie l'installation
+					return errors.New("outils manquants dans le conteneur :" + ScrubMessage(" "+strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:"))) + " — installation échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer")
+				}
+				return nil
 			}
-			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if tries%15 == 0 { // le bootstrap installe les outils : l'attente est dite, avec le temps écoulé
 			fmt.Fprintf(out, "\033[2m… installation des outils dans le conteneur (%d s)\033[0m\r\n", int(time.Since(start).Seconds()))
 		}
 		if tries%3 == 0 { // le conteneur s'est peut-être arrêté sur un refus du bootstrap : sa raison, tout de suite, plutôt qu'au bout du délai
-			if r := e.bootstrapRefusal(obj); r != "" {
+			if r := e.bootstrapRefusalCtx(ctx, obj); r != "" {
 				e.stopObj(obj) // pas de redémarrage en boucle d'un conteneur qui refuse : arrêté, conservé
 				return errors.New(r)
 			}
@@ -159,7 +174,11 @@ func (e Engine) waitUserReady(obj string, out io.Writer, wait time.Duration) err
 		if time.Now().After(deadline) {
 			return errors.New("le conteneur n'est pas prêt (démarrage trop long) : voir ses journaux sur ton backend")
 		}
-		time.Sleep(time.Second)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
 	}
 }
 
@@ -209,7 +228,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		return CtrOpen{}, err
 	}
 	fmt.Fprintf(out, "\033[1m⬡ %s/%s — %s\033[0m\n", cat, name, e.B.Name)
-	if err := e.waitUserReady(obj, out, userReadyWait); err != nil {
+	if err := e.waitUserReady(context.Background(), obj, out, userReadyWait); err != nil {
 		return CtrOpen{}, err
 	}
 	files, err := e.UserEnvFiles(cat, name)

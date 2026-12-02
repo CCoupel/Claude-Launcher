@@ -129,7 +129,7 @@ func (e Engine) UserGitSetup(obj, image, tok string) []string {
 			img = UserDefaultImage()
 		}
 		why := ""
-		if st, serr := e.execOut(obj, userReadTimeout, 64, nil, "sh", "-c", `if [ -f /space/.claude-launcher/gh-install-tried ]; then echo FAILED; else echo PENDING; fi`); serr == nil {
+		if st, serr := e.execOut(obj, userReadTimeout, 64, nil, "sh", "-c", `if [ -f "$1/gh-install-tried" ]; then echo FAILED; else echo PENDING; fi`, "sh", e.userMarkDir(obj)); serr == nil {
 			switch strings.TrimSpace(string(st)) {
 			case "PENDING":
 				why = " (installation de gh en cours dans le conteneur : rouvre dans un instant)"

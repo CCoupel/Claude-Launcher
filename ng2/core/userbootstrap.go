@@ -19,6 +19,15 @@ func SetprivPrefix(uid, gid int64) string {
 	return fmt.Sprintf("setpriv --reuid=%d --regid=%d --clear-groups --no-new-privs --inh-caps=-all", uid, gid)
 }
 
+// Marqueurs du démarrage (ready, tools-missing, gh-install-tried) : propres au CONTENEUR (#318, P1), dans son système de fichiers hors volume — sous docker/podman, /space est le volume
+// entier, commun aux projets du backend. Les conteneurs d'avant la v7.1.1 (sans le label cl.boot=2, script figé) gardent l'ancien dossier dans le volume.
+const (
+	UserMarkDir       = "/var/lib/claude-launcher"
+	UserMarkDirLegacy = "/space/.claude-launcher"
+	userBootLabel     = "cl.boot"
+	userBootVersion   = "2"
+)
+
 // userEnvPairs : environnement fixé par le launcher pour le traitement.
 var userEnvPairs = []string{"HOME=/space/.claude/home", "CLAUDE_CONFIG_DIR=/space/.claude", "XDG_CONFIG_HOME=/space/.claude/home/.config"}
 
@@ -31,32 +40,56 @@ func UserBootstrapScript(uid, gid int) string {
 	u, g := int64(uid), int64(gid)
 	refusal := fmt.Sprintf("Le stockage n'est pas accessible en écriture à l'utilisateur %d:%d et le launcher n'a pas pu en changer le propriétaire. "+
 		"Exécute sur ton stockage : chown -R %d:%d <dossier> (procédure dans la documentation).", u, g, u, g)
-	return fmt.Sprintf(`D=/space; M=/space/.claude/.cl-owner; R=/space/.claude-launcher/ready; U=%[1]d; G=%[2]d
+	return fmt.Sprintf(`D=/space; M=/space/.claude/.cl-owner; K=${CL_MARK:-%[10]s}; R=$K/ready; U=%[1]d; G=%[2]d
+echo "cl-boot $(date -u +%%Y%%m%%dT%%H%%M%%SZ)" >&2
 [ -L "$D/.claude-launcher" ] && rm -f "$D/.claude-launcher"; [ -L "$D/.claude" ] && rm -f "$D/.claude"; [ -L "$M" ] && rm -f "$M"
 rm -f "$R" 2>/dev/null
 cur=$(cat "$M" 2>/dev/null); own=$(stat -c %%u:%%g "$D" 2>/dev/null)
 %[7]s
+[ -L "$K" ] && rm -f "$K"; mkdir -p "$K" 2>/dev/null && chown -h %[1]d:%[2]d "$K" 2>/dev/null
 if [ "$cur" != "$U:$G" ]; then
-  if chown -R -h %[1]d:%[2]d /space 2>/dev/null; then mkdir -p $D/.claude && rm -f "$M" && (set -C; printf '%%s' "$U:$G" > "$M") && chown -h %[1]d:%[2]d $D/.claude "$M"; fi
+  ok=""; slow=""
+  if [ -z "$cslow" ]; then
+    nd=$($TF find "$D" \( ! -user "$U" -o ! -group "$G" \) -print -quit 2>/dev/null); rc=$?
+    if [ "$rc" = 124 ]; then slow=1
+    elif [ -z "$nd" ]; then ok=1
+    else $TF chown -R -h %[1]d:%[2]d /space 2>/dev/null; rc=$?; if [ "$rc" = 0 ]; then ok=1; elif [ "$rc" = 124 ]; then slow=1; fi
+    fi
+  else slow=1
+  fi
+  if [ -n "$slow" ]; then echo "vérification du stockage interrompue après ${CL_FOREIGN_TIMEOUT:-60} s (volume trop gros) : propriétaire inchangé" >&2; [ "$own" = "$U:$G" ] && ok=1; fi
+  if [ -n "$ok" ]; then mkdir -p $D/.claude && rm -f "$M" && (set -C; printf '%%s' "$U:$G" > "$M") && chown -h %[1]d:%[2]d $D/.claude "$M"; fi
 elif [ "$own" != "$U:$G" ]; then chown -h %[1]d:%[2]d /space 2>/dev/null
 fi
 %[8]s
 if ! E=$(%[3]s true 2>&1); then echo "échec de l'abandon des privilèges : $(printf %%s "$E" | head -c 300)" >&2; exit 1; fi
 %[3]s sh -c 'test -w /space && test -w . && mkdir -p /space/.claude/home/.config && test -w /space/.claude' || { echo "%[4]s" >&2; exit 1; }
-%[6]s%[3]s env MISS="$miss" sh -c 'mkdir -p /space/.claude-launcher 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > /space/.claude-launcher/tools-missing; else rm -f /space/.claude-launcher/tools-missing; fi; : > /space/.claude-launcher/ready' 2>/dev/null || { mkdir -p /space/.claude-launcher && ( set -C; : > "$R" ); }
+%[6]s%[3]s env MISS="$miss" K="$K" sh -c 'mkdir -p "$K" 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > "$K/tools-missing"; else rm -f "$K/tools-missing"; fi; : > "$K/ready"' 2>/dev/null || { mkdir -p "$K" && rm -f "$K/tools-missing" && { [ -z "$miss" ] || ( set -C; echo "tools-missing:$miss" > "$K/tools-missing" ); } && ( set -C; : > "$R" ); }
 P='trap "exit 0" TERM INT; while :; do sleep 3600 & wait $!; done'
 SP="%[3]s"
 ( %[9]s ) </dev/null >/var/log/cl-gh-install.log 2>&1 &
 exec %[3]s env %[5]s sh -c "$P"
-`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsEssential, StorageForeignCheck, StorageWorkdirFix, UserToolsGh)
+`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsEssential, StorageForeignCheck, StorageWorkdirFix, UserToolsGh, UserMarkDir)
 }
 
-// StorageForeignCheck : (I1) le bootstrap ne fait JAMAIS « chown -R » sur un stockage déjà rempli par un AUTRE uid. Sans marqueur du launcher ($cur vide), s'il existe un fichier (hors dossiers
-// et hors .claude-launcher) qui n'appartient pas à $U, le démarrage est refusé avec le remède nommé : déclarer run_as sur l'uid:gid du propriétaire (partage avec l'administrateur) ou changer
-// le propriétaire soi-même. Un stockage vide, ou déjà géré (marqueur), ou à nous, n'est pas concerné. Variables : D, U, G, cur. Aucun « %% » ni valeur de l'utilisateur.
-const StorageForeignCheck = `if [ -z "$cur" ]; then
-  F=$(find "$D" -mindepth 1 ! -type d ! -path "$D/.claude-launcher/*" ! -user "$U" 2>/dev/null | head -n 1)
-  if [ -n "$F" ]; then
+// StorageForeignCheck : (I1, #313, #314) le bootstrap ne fait JAMAIS « chown -R » sur un stockage déjà rempli ou géré pour un AUTRE uid.
+//   - marqueur « .cl-owner » mal formé : traité comme absent ($cur vidé, contrôle complet) ;
+//   - marqueur bien formé d'un AUTRE uid:gid que le traitement (stockage partagé, run_as changé) : refus nommé strict, remède run_as ou chown manuel (#313) ;
+//   - sans marqueur ($cur vide), s'il existe un fichier (hors dossiers et hors .claude-launcher) qui n'appartient pas à $U, le démarrage est refusé avec le remède nommé : déclarer run_as sur
+//     l'uid:gid du propriétaire (partage avec l'administrateur) ou changer le propriétaire soi-même. Le parcours s'arrête au premier fichier étranger (-quit) et dure au plus
+//     CL_FOREIGN_TIMEOUT s (60) : dépassement → $cslow=1, aucun chown -R (la suite en tient compte), ligne nommée, l'inscriptibilité décide (#314).
+//
+// Un stockage vide, ou à nous, n'est pas concerné. Variables : D, U, G, cur ; pose TF (préfixe « timeout N » ou vide) et cslow. Aucun « %% » ni valeur de l'utilisateur.
+const StorageForeignCheck = `TF=""; hash timeout >/dev/null 2>&1 && TF="timeout ${CL_FOREIGN_TIMEOUT:-60}"; cslow=""
+case "$cur" in ''|*[!0-9:]*|:*|*:|*:*:*) cur="" ;; esac
+if [ -n "$cur" ] && [ "$cur" != "$U:$G" ]; then
+  echo "Le stockage est géré pour l'utilisateur $cur (marqueur du launcher), pas pour $U:$G : déclare dans le backend run_as: {uid: ${cur%%:*}, gid: ${cur##*:}} pour le partager, ou change le propriétaire toi-même (chown -R $U:$G <dossier>, puis supprime .claude/.cl-owner)." >&2
+  exit 1
+fi
+if [ -z "$cur" ]; then
+  F=$($TF find "$D" -mindepth 1 ! -type d ! -path "$D/.claude-launcher/*" ! -user "$U" -print -quit 2>/dev/null); rc=$?
+  if [ "$rc" = 124 ]; then cslow=1
+  elif [ -n "$F" ]; then
     fo=$(stat -c %u:%g "$F" 2>/dev/null); fu=${fo%%:*}; fg=${fo##*:}
     if [ "$fu" = 0 ]; then echo "Le stockage contient déjà des fichiers appartenant à root : le launcher ne change jamais le propriétaire d'un dossier existant non vide. Change-le toi-même sur ton stockage : chown -R $U:$G <dossier>." >&2
     else echo "Le stockage contient déjà des fichiers appartenant à un autre utilisateur ($fu:$fg) : le launcher ne change jamais le propriétaire d'un dossier existant non vide. Pour le partager, déclare dans le backend run_as: {uid: $fu, gid: $fg} (ou change le propriétaire toi-même)." >&2; fi
@@ -73,12 +106,23 @@ W=$(pwd); case "$W" in /space/*) p="$W"; while [ "$p" != /space ] && [ "$p" != /
   p=$(dirname "$p")
 done ;; esac`
 
-// StorageChownNeeded : le chown du stockage est-il nécessaire ? Marqueur « <uid>:<gid> » ET propriétaire de /space égaux à l'identité du traitement :
-// non ; tout autre cas (premier démarrage, marqueur illisible, propriétaire changé de l'extérieur, uid du projet changé) : oui.
+// StorageChownNeeded : le chown du stockage est-il nécessaire ? Marqueur « <uid>:<gid> » ET propriétaire de /space égaux à l'identité du traitement : non.
+// Marqueur absent ou mal formé (premier démarrage, illisible) : oui (après le contrôle I1). Marqueur bien formé d'un AUTRE uid:gid (#313, BREAKING) : non — le
+// démarrage est refusé (« chown -R » jamais fait ; remède nommé), donc aucun chown. Marqueur à nous mais propriétaire changé de l'extérieur : oui.
 func StorageChownNeeded(marker string, ownerUID, ownerGID, uid, gid int) bool {
 	want := fmt.Sprintf("%d:%d", uid, gid)
-	return strings.TrimSpace(marker) != want || ownerUID != uid || ownerGID != gid
+	m := strings.TrimSpace(marker)
+	if !markerRE.MatchString(m) {
+		return true
+	}
+	if m != want {
+		return false
+	}
+	return ownerUID != uid || ownerGID != gid
 }
+
+// markerRE : marqueur .cl-owner bien formé (« <uid>:<gid> », chiffres) — même règle que le script (case de StorageForeignCheck).
+var markerRE = regexp.MustCompile(`^[0-9]+:[0-9]+$`)
 
 var safeDirRE = regexp.MustCompile(`^[A-Za-z0-9/_.,:@+-]+$`)
 
@@ -124,7 +168,7 @@ miss=""; for c in tmux git curl; do command -v $c >/dev/null 2>&1 || miss="$miss
 `
 
 // UserToolsGh : gh, APRÈS ready et en arrière-plan (au mieux) — partage la mise à jour d'index déjà faite (upd), idempotent (marqueur gh-install-tried).
-const UserToolsGh = `gt="${CL_GH_TRIED:-/space/.claude-launcher/gh-install-tried}"
+const UserToolsGh = `gt="${CL_GH_TRIED:-${K:-/var/lib/claude-launcher}/gh-install-tried}"
 if ! command -v gh >/dev/null 2>&1 && ! { [ -f "$gt" ] && [ $(( $(date +%s) - $(stat -c %Y "$gt" 2>/dev/null || echo 0) )) -lt ${CL_GH_RETRY:-900} ]; }; then
   upd=0 # les images Debian/Ubuntu vident l'index apt après une installation (docker-clean) : gh demande son PROPRE « update »
   if command -v apt-get >/dev/null 2>&1; then { aptupd "$TG" && DEBIAN_FRONTEND=noninteractive $TG apt-get $AO install -y -qq gh; }

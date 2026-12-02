@@ -84,7 +84,7 @@ func TestOpenK8sKeepsOnToolsMissing302(t *testing.T) {
 	bs, _ := sp.LoadBackends()
 	keep302Kubectl(t, env, `case "$*" in *tools-missing*) echo 'tools-missing: tmux' ;; esac`)
 	e := Engine{bs[0]}
-	err := e.waitUserReady("cl-x", io.Discard, 5*time.Second)
+	err := e.waitUserReady(context.Background(), "cl-x", io.Discard, 5*time.Second)
 	if err == nil || !strings.Contains(err.Error(), "outils manquants") {
 		t.Fatalf("outils manquants attendu : %v", err)
 	}
@@ -147,7 +147,7 @@ exit 0
 `
 	_ = os.WriteFile(filepath.Join(bin, "kubectl"), []byte(script), 0o755)
 	e := Engine{bs[0]}
-	if err := e.waitUserReady("cl-x", io.Discard, 20*time.Second); err != nil {
+	if err := e.waitUserReady(context.Background(), "cl-x", io.Discard, 20*time.Second); err != nil {
 		t.Fatalf("attente : %v", err)
 	}
 	b, _ := os.ReadFile(cnt)

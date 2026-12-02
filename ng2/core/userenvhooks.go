@@ -17,7 +17,7 @@ func MergeUserEnv(common, project EnvSpec) EnvSpec {
 	return common.withProject(project)
 }
 
-const userSetupMarkerDir = "/space/.claude-launcher"
+// Dossier des marqueurs setup-<empreinte> et hooks.lock : celui du conteneur (usermarks.go, #318 P5) — résolu à chaque appel.
 
 // userHooks : setup (une fois par contenu, marqueur d'empreinte dans le stockage) puis on_start (à chaque création de session) ; une commande en échec
 // arrête la suite et est dite ; les paquets ne sont pas installés (pas de root dans le conteneur d'un utilisateur : à faire par setup).
@@ -25,14 +25,15 @@ func (e Engine) userHooks(obj, dir string, env EnvSpec, newSession bool, out io.
 	if len(env.Setup) == 0 && !(newSession && len(env.OnStart) > 0) {
 		return e.userHooksNotes(env)
 	}
+	markDir := e.userMarkDir(obj)
 	// une seule exécution à la fois par projet : verrou du processus, puis verrou dans le stockage (un autre launcher ou une autre ouverture)
 	mu, _ := userHookLocks.LoadOrStore(obj, &sync.Mutex{})
 	mu.(*sync.Mutex).Lock()
 	defer mu.(*sync.Mutex).Unlock()
-	if out2, err := e.execOut(obj, userReadTimeout, 64, nil, "sh", "-c", userHooksLockScript, "sh", userSetupMarkerDir); err != nil || strings.TrimSpace(string(out2)) != "OK" {
+	if out2, err := e.execOut(obj, userReadTimeout, 64, nil, "sh", "-c", userHooksLockScript, "sh", markDir); err != nil || strings.TrimSpace(string(out2)) != "OK" {
 		return append(e.userHooksNotes(env), "setup / on_start déjà en cours pour ce projet (autre ouverture) : non rejoués")
 	}
-	defer func() { _, _ = e.execOut(obj, userReadTimeout, 64, nil, "rmdir", userSetupMarkerDir+"/hooks.lock") }()
+	defer func() { _, _ = e.execOut(obj, userReadTimeout, 64, nil, "rmdir", markDir+"/hooks.lock") }()
 	notes = e.userHooksNotes(env)
 	run := func(label, line string) bool {
 		fmt.Fprintf(out, "  %s : %s\n", label, line)
@@ -44,7 +45,7 @@ func (e Engine) userHooks(obj, dir string, env EnvSpec, newSession bool, out io.
 	}
 	if len(env.Setup) > 0 {
 		sum := sha256.Sum256([]byte(strings.Join(env.Setup, "\n")))
-		marker := userSetupMarkerDir + "/setup-" + hex.EncodeToString(sum[:6])
+		marker := markDir + "/setup-" + hex.EncodeToString(sum[:6])
 		if _, err := e.execOut(obj, userReadTimeout, 64, nil, "test", "-f", marker); err != nil {
 			ok := true
 			for _, l := range env.Setup {
@@ -53,7 +54,7 @@ func (e Engine) userHooks(obj, dir string, env EnvSpec, newSession bool, out io.
 				}
 			}
 			if ok {
-				_, _ = e.execOut(obj, userReadTimeout, 64, nil, "sh", "-c", `mkdir -p "$1" && : > "$2"`, "sh", userSetupMarkerDir, marker)
+				_, _ = e.execOut(obj, userReadTimeout, 64, nil, "sh", "-c", `mkdir -p "$1" && : > "$2"`, "sh", markDir, marker)
 			}
 		}
 	}

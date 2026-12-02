@@ -539,7 +539,7 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 		return keep(err)
 	}
 	// le conteneur doit avoir FINI son démarrage (marqueur) avant tout exec : sinon « container not found » ; s'il s'est arrêté sur un refus du bootstrap, c'est cette raison qui est dite
-	if err := e.waitUserReady(obj, io.Discard, userReadyWait); err != nil {
+	if err := e.waitUserReady(ctx, obj, io.Discard, userReadyWait); err != nil {
 		return keep(err)
 	}
 	// échec fermé : « absent » doit être AFFIRMÉ sur la sortie standard (un code de sortie 1 est ambigu : kubectl exec l'emploie aussi pour ses propres
