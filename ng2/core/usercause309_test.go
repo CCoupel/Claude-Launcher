@@ -1,8 +1,3 @@
-//go:build tdd309
-
-// Tests #309 en attente de l'API de dev-backend (ProjectFail, ClassifyFail, FailLabel, SetUserFail, ClearUserFail) : `go test -tags tdd309 ./core` ; le tag est retiré quand l'API existe (le package
-// ne doit pas cesser de compiler pour les autres tests pendant le TDD).
-
 package core
 
 import (
@@ -71,7 +66,7 @@ func TestFailRefusedWhenUnreliable309(t *testing.T) {
 	}
 }
 
-func TestClassifyFailAndLabels309(t *testing.T) {
+func TestFailKindOfAndLabels309(t *testing.T) {
 	for msg, kind := range map[string]string{
 		"outils manquants dans le conteneur : tmux git — installation échouée (dépôts de la distribution injoignables ?) ; rouvre-le pour réessayer": "tools",
 		"gh n'est pas disponible dans les dépôts de l'image alpine : le projet ne peut pas s'ouvrir sans gh":                                         "tools",
@@ -82,8 +77,8 @@ func TestClassifyFailAndLabels309(t *testing.T) {
 		"quelque chose d'imprévu": "other",
 		"":                        "other",
 	} {
-		if got := ClassifyFail(msg); got != kind {
-			t.Errorf("ClassifyFail(%q) = %q, attendu %q", msg, got, kind)
+		if got := FailKindOf(msg); got != kind {
+			t.Errorf("FailKindOf(%q) = %q, attendu %q", msg, got, kind)
 		}
 	}
 	for kind, label := range map[string]string{"tools": "outils manquants", "storage": "stockage refusé", "privs": "privilèges", "timeout": "démarrage trop long", "other": "échec du démarrage", "inconnu": "échec du démarrage"} {
@@ -147,17 +142,15 @@ func (f failK8s) patched(t *testing.T) (ProjectMeta, bool) {
 const meta309 = `{"branch":"main","dirty":true,"ahead":1,"behind":0,"head":"abc1234","tpl":"v5.16.1","team":["leader"],"seen":"2026-12-01T09:00:00Z","color":"22"}`
 
 // écrite : la cause est ajoutée à l'état existant sans rien perdre (branche, couleur…), par patch d'annotation (pas d'exec, pas de pod).
-func TestSetUserFailK8sKeepsState309(t *testing.T) {
+func TestWriteFailK8sKeepsState309(t *testing.T) {
 	f := fakeKubectlMeta(t, meta309)
-	at := time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC)
-	if err := f.e.SetUserFail("cat", "p", ProjectFail{Kind: "tools", Msg: "outils manquants dans le conteneur : tmux", At: at}); err != nil {
-		t.Fatal(err)
-	}
+	before := time.Now().UTC().Add(-2 * time.Second)
+	f.e.writeFail("cat", "p", "outils manquants dans le conteneur : tmux")
 	m, ok := f.patched(t)
 	if !ok {
 		t.Fatal("aucun patch de cl.meta")
 	}
-	if m.Fail == nil || m.Fail.Kind != "tools" || !strings.Contains(m.Fail.Msg, "tmux") || !m.Fail.At.Equal(at) {
+	if m.Fail == nil || m.Fail.Kind != "tools" || !strings.Contains(m.Fail.Msg, "tmux") || m.Fail.At.Before(before) {
 		t.Errorf("cause : %+v", m.Fail)
 	}
 	if m.Branch != "main" || m.Head != "abc1234" || m.Color != "22" || !m.Dirty || len(m.Team) != 1 {
@@ -169,37 +162,31 @@ func TestSetUserFailK8sKeepsState309(t *testing.T) {
 	}
 }
 
-// un nouvel échec REMPLACE la cause précédente ; un message trop long est tronqué à 300 caractères (jamais refusé) ; un kind inconnu devient « other ».
-func TestSetUserFailReplacesAndBounds309(t *testing.T) {
+// un nouvel échec REMPLACE la cause précédente ; un message trop long est tronqué à 300 caractères, balises et contrôles retirés (jamais refusé) ; la nature vient du message (« other » sinon).
+func TestWriteFailReplacesAndBounds309(t *testing.T) {
 	prev := `{"branch":"main","team":[],"seen":"2026-12-01T09:00:00Z","fail":{"kind":"storage","msg":"ancien","at":"2026-12-01T10:00:00Z"}}`
 	f := fakeKubectlMeta(t, prev)
-	long := strings.Repeat("x", 500)
-	if err := f.e.SetUserFail("cat", "p", ProjectFail{Kind: "n'importe quoi", Msg: long, At: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	long := strings.Repeat("x", 500) + "<b>\n"
+	f.e.writeFail("cat", "p", long)
 	m, ok := f.patched(t)
 	if !ok || m.Fail == nil {
 		t.Fatal("pas de patch")
 	}
-	if m.Fail.Kind != "other" || len([]rune(m.Fail.Msg)) > 300 || strings.Contains(m.Fail.Msg, "ancien") {
+	if m.Fail.Kind != "other" || len([]rune(m.Fail.Msg)) > 300 || strings.ContainsAny(m.Fail.Msg, "<>\n") || strings.Contains(m.Fail.Msg, "ancien") {
 		t.Errorf("remplacement : kind=%q msg=%d car.", m.Fail.Kind, len([]rune(m.Fail.Msg)))
 	}
 }
 
 // effacée par l'ouverture réussie ; l'état hors cause est conservé ; SANS cause : aucune écriture (pas de patch à chaque ouverture).
-func TestClearUserFailK8s309(t *testing.T) {
+func TestClearFailK8s309(t *testing.T) {
 	f := fakeKubectlMeta(t, `{"branch":"main","team":[],"seen":"2026-12-01T09:00:00Z","color":"22","fail":{"kind":"tools","msg":"x","at":"2026-12-01T10:00:00Z"}}`)
-	if err := f.e.ClearUserFail("cat", "p"); err != nil {
-		t.Fatal(err)
-	}
+	f.e.ClearFail("cat", "p")
 	m, ok := f.patched(t)
 	if !ok || m.Fail != nil || m.Branch != "main" || m.Color != "22" {
 		t.Errorf("effacement : %+v (patché=%v)", m, ok)
 	}
 	g := fakeKubectlMeta(t, meta309)
-	if err := g.e.ClearUserFail("cat", "p"); err != nil {
-		t.Fatal(err)
-	}
+	g.e.ClearFail("cat", "p")
 	if _, wrote := g.patched(t); wrote {
 		t.Error("patch écrit alors qu'il n'y a aucune cause à effacer")
 	}
