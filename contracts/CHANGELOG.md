@@ -2,6 +2,96 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261202] — v7.1.1 révision 3 (réponses du GATE 2 rév. 2 : P1 P2 P3 P4 P6 P7 ; P5' tranché : sudo)
+
+> Remplace, là où elles diffèrent, les entrées de la révision 2 ci-dessous. Lots : LOT-2 = #304 #NEW-A #NEW-B #NEW-D ;
+> LOT-3 = #309 #325 #320 ; LOT-4 = #NEW-C.
+
+- **[BREAKING]** `user-backends.md` §5 bis étape 4, §8 (#304, P2) : **`gh` devient un outil requis** (`tmux git curl
+  gh`) ; absent → `tools-missing`, refus nommé, projet conservé arrêté. Inverse « `gh` absent ne bloque jamais
+  l'ouverture ». Nouveau refus `gh:norepo` (dépôts de l'image sans gh : « choisis une image dont les dépôts proposent
+  gh »). **[REMOVED]** marqueur `gh-install-tried` et règle des 900 s.
+- **[CHANGED]** §8 (#NEW-A) : redémarrage à l'ouverture **redéfini** : il ne vise plus un échec de gh (désormais
+  bloquant) mais un conteneur **en marche démarré par un ancien script** (sans gh) ; question `[o/N]` si une session
+  existe.
+- **[CHANGED]** §8 (#NEW-A, élargi par #NEW-D) : un conteneur **créé** par une version antérieure du démarrage
+  (`cl.boot` ≠ `3`) est **mis à niveau** à l'ouverture, plus seulement redémarré : k8s, patch du gabarit (script, label,
+  `allowPrivilegeEscalation: true`) ; docker/podman, recréation (P27, volume gardé). Question `[o/N]` si une session
+  existe.
+- **[CHANGED]** §5 bis 4 bis (P4) : un paquet non installable est **bloquant** (décidé).
+- **[NEW]** §7 bis, §5 bis (P6) : clé **`timeouts`** (`packages` 300 s [30-1 800], `setup_command` 300 s [10-1 800],
+  `setup` 900 s [30-3 600]), réglable dans le commun, le template et le projet (le plus précis l'emporte, clé par clé),
+  transmise par `CL_TIMEOUT_*`, comprise dans `cl.env` ; attente du launcher = 270 + `packages` + `setup` + 60 s.
+- **[CHANGED]** §5 bis (P7) : conteneurs existants migrés à la prochaine ouverture ; `setup` par exec à l'ouverture
+  supprimé (décidé).
+- **[CHANGED — format, rétrocompatible]** §7 bis, §5 bis 4 bis (#NEW-C, demande de l'utilisateur) : `packages` et
+  `packages_by_manager` fusionnés en **une seule liste `packages`** d'entrées `[gestionnaire:]nom` (`gh`, `apt:gh`,
+  `apk:github-cli`) ; alias `yum`/`microdnf` → `dnf` ; entrée d'un autre gestionnaire que celui de l'image ignorée ;
+  gestionnaire inconnu refusé ; dédoublonnage sur (gestionnaire, nom) ; **un seul analyseur** pour l'admin (profil
+  souple, compatible) et l'utilisateur (profil strict : une entrée = un paquet, pas d'espace) ; transport par **une
+  seule variable** `CL_PKGS` (fin de `CL_PKGS_APT/APK/DNF/ZYPPER`, admin compris). `packages_by_manager` reste lu
+  (converti, avertissement « obsolète » dans les réglages, jamais en bandeau) : **pas de BREAKING de format**.
+- **[CHANGED — sécurité, P5' tranché le 2026-12-02]** §5 bis D3, étape 4, 4 ter, §7 bis, §8 « Risque accepté : sudo »
+  (**#NEW-D, LOT-2**, avancé à la demande de l'utilisateur) : **`sudo` sans mot de passe** pour l'uid du traitement, pendant le démarrage et dans la session
+  (claude, tmux et `on_start` restent sous l'uid). D3 « session sans root » est **abandonnée pour les utilisateurs** ;
+  `no_new_privs` est retiré du conteneur et des `setpriv` ; `sudo` devient un outil requis (entrée `passwd` et sudoers
+  créées par le démarrage root) ; `setup` peut appeler `sudo`. Les gardes I1, `.cl-owner` et #313 restent, mais pour le
+  démarrage seulement. L'audit `security` du LOT-1 est caduc : audit au LOT-2 (et au LOT-4 pour paquets/`setup`). Risque accepté (texte identique au
+  §8, à l'ADR 0001 et à la mémoire) :
+  « Dans le conteneur d'un projet d'utilisateur, l'uid du traitement dispose de `sudo` sans mot de passe, pendant le
+  démarrage (`setup`) et dans toute la session (terminal, `on_start`, claude). claude et la session tournent sous l'uid,
+  mais toute commande peut passer root par `sudo`, avec les capacités du conteneur (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`,
+  `SETUID`, `SETGID`). Root peut alors :
+  - lire, modifier et changer le propriétaire de tout ce qui est monté : sous docker/podman, le volume entier du backend
+    (tous ses projets et `.claude`) ; sous k8s, le projet et `.claude` ;
+  - si le backend monte le stockage de l'admin (point C de #316), en faire autant des projets et du `.claude`
+    (identifiants) de l'admin ;
+  - contourner la garde du stockage (`.cl-owner`, I1, #313) ;
+  - falsifier les marqueurs et les journaux de son conteneur ;
+  - utiliser les binaires setuid ;
+  - laisser des processus root actifs ;
+  - en cas de faille du noyau, viser l'hôte en uid 0.
+  Un `env.yaml` cloné que l'utilisateur approuve (`setup`, `on_start`) a les mêmes droits. Restent protégés :
+  - le cloisonnement du conteneur (espaces de noms, cgroups, seccomp `RuntimeDefault`) ;
+  - aucune capacité au-delà des cinq ;
+  - aucun jeton ServiceAccount ;
+  - aucun montage de l'hôte ni des volumes des autres utilisateurs (hors stockage partagé) ;
+  - les jetons du hub, hors du conteneur ;
+  - le sceau d'approbation (clé du hub) ;
+  - le réseau, inchangé. »
+  — **accepté explicitement par l'utilisateur le 2026-12-02** (P5' du GATE 2, rév. 3 : « sudo pendant le bootstrap
+  accepté, claude tourne en tant que user mais aura la possibilité de lancer des commandes en sudo au besoin »).
+
+## [20261202] — v7.1.1 révision 2 (Cas B du GATE LOT-1, refonte du bootstrap) — à valider au GATE 2
+
+> Décisions de l'utilisateur du 2026-12-02 (E1, E2-B, E3-A, modèle de configuration). `#NEW-A/B/C` = issues à créer au
+> GATE 2. Découpage recommandé (P1, P3) : LOT-3 = #304 / #NEW-A / #NEW-B (gh avant « prêt ») ; LOT-4 = #NEW-C
+> (environnement du projet dans le démarrage), tous deux en v7.1.1.
+
+- **[CHANGED]** `user-backends.md` §5 bis étape 4, §8 (#304, LOT-3) : `gh` est installé **dans la même passe que
+  `tmux git curl`, avant « prêt »**, au mieux (non bloquant, P2) ; l'étape 6 (gh en arrière-plan après « prêt ») est
+  **supprimée** ; `userReadyWait` 300 → 420 s ; bandeau « gh absent » réécrit (plus d'« installation en cours »).
+- **[NEW]** §8 (#NEW-A, E2-B) : « Ouvrir » un projet dont le conteneur tourne et dont l'installation de gh a échoué
+  depuis plus de 900 s **redémarre le conteneur** ; question `[o/N]` dans le terminal d'ouverture si une session existe.
+- **[CHANGED]** §5 bis, §8 (#NEW-B) : journal unique `/var/log/cl-install.log` lisible par l'uid (remplace
+  `/var/log/cl-gh-install.log`, root seul) ; variables `CL_*` du script déclarées **internes** (E6) ; marqueur du helper
+  git corrigé en `/space/.claude/.cl-gh-helper-set` (E5) ; avertissement si `setup`/`on_start` appelle
+  `apt`/`apk`/`dnf`/`yum`/`sudo` (E8).
+- **[CHANGED — comportement]** §5 bis 4 bis / 4 ter / 5, §7 bis (#NEW-C, E3-A + amendement 2 du 2026-12-02) :
+  l'**environnement du projet fait partie du démarrage** — « prêt » n'est posé qu'après outils, gh, **paquets (root)**
+  puis **`setup` (sous l'uid)** ; `on_start` reste par session. Environnement effectif (fusion, après approbation)
+  transmis par la définition du conteneur (`CL_PKGS*`, `CL_SETUP`, `CL_WATCH`, empreinte `cl.env`, `--env-file` ou
+  stdin, jamais `argv`) ; noms revalidés dans le script ; `setup` une fois par conteneur et par empreinte (+ `watch`) ;
+  échec de paquets (P4) ou de `setup` = refus nommé, projet conservé arrêté ; journal unique borné ; attente de « prêt »
+  guidée par la phase (plafond 1 620 s) ; environnement changé → recréation / nouveau pod / redémarrage à l'ouverture.
+  `setup` par exec à l'ouverture **supprimé** ; l'avertissement « packages : non installés » disparaît.
+- **[BREAKING]** §7 bis (#NEW-C) : un nom de paquet hors de l'expression admise, ou une clé de `packages_by_manager`
+  autre que `apt`/`apk`/`dnf`/`zypper`, est désormais **refusé** (enregistrement du commun ; ouverture d'un projet dont
+  l'`env.yaml` / `env-template.yaml` en contient). Aujourd'hui ces valeurs sont acceptées puis ignorées.
+- **[CHANGED]** §7 bis (#NEW-C) : sémantique de la **fusion** commun → template → projet écrite clé par clé ; `watch`
+  désormais pris en compte pour un utilisateur (empreinte du `setup`) ; commun invalide signalé par un bandeau au lieu
+  d'être ignoré en silence.
+
 ## [20261202] — v7.1.1 « Validations pods neufs et finitions » (GATE 2 validé le 2026-12-02 : P1–P5 recommandés, M1 = B)
 
 - **[BREAKING]** `user-backends.md` §5 bis Stockage (#313) : un marqueur `.cl-owner` d'un **autre** `uid:gid` provoque
