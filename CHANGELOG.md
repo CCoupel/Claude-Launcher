@@ -14,7 +14,7 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
 - Un backend dont le stockage est déjà géré (marqueur `.cl-owner`) pour un autre `uid:gid` que celui déclaré est
   **refusé** : le launcher ne fait plus de `chown -R` automatique. Le projet ne démarre pas et le message nomme
   l'uid:gid à reprendre. Remède : déclarer `run_as: {uid, gid}` avec le propriétaire réel, ou changer le propriétaire
-  soi-même (`chown -R <uid>:<gid> <dossier>`, puis supprimer `.claude/.cl-owner`). Voir `ng2/docs/backends-utilisateur.md` §4.1.
+  soi-même (`chown -R <uid>:<gid> <dossier>`, puis supprimer `/space/.claude/.cl-owner`). Voir `ng2/docs/backends-utilisateur.md` §4.1.
 
 ### Changed
 - Démarrage des projets d'utilisateur (#317) : le refus du bootstrap n'est relu qu'après le dernier démarrage (marqueur

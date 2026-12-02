@@ -178,7 +178,7 @@ Le launcher ne change **jamais** le propriétaire d'un stockage déjà géré po
 
 > **Changement en 7.1.1 (rupture)** : un `run_as` modifié sur un stockage déjà géré est **refusé**. Le launcher ne lance
 > plus de `chown -R` à votre place. Pour reprendre : remettez le `run_as` d'origine, ou changez le propriétaire vous-même
-> (`chown -R <uid>:<gid> <dossier>`), puis supprimez `.claude/.cl-owner` dans le volume du projet.
+> (`chown -R <uid>:<gid> <dossier>`), puis supprimez `/space/.claude/.cl-owner` (volume `.claude` du projet).
 
 Pour lire et écrire les mêmes fichiers, vos conteneurs doivent tourner avec **le même uid:gid** que ceux de l'administrateur,
 soit `1000:1000` par défaut. Dans la déclaration du backend :
@@ -249,7 +249,7 @@ donc ce que les autres y ont mis. C'est accepté en v7.1.0 ; l'isolement par ide
 |---|---|---|
 | « configuration tmux impossible à écrire dans ton stockage : <cause> » | erreur d'exécution, permission ou disque plein | la cause est donnée ; corrigez-la sur le stockage puis rouvrez le projet |
 | « Le stockage n'est pas accessible en écriture à l'utilisateur 2000:2000 … » | stockage refusant le `chown` (NFS `root_squash`, MooseFS sans droits…) | corrigez les droits, ou déclarez le `run_as` du propriétaire réel (§4.1) |
-| « Le stockage est géré pour l'utilisateur `<a>:<b>` (marqueur du launcher), pas pour `<u>:<g>` » (7.1.1) | le marqueur `.cl-owner` porte un autre uid:gid que le `run_as` déclaré (`run_as` changé ou stockage partagé) | déclarez `run_as: {uid: <a>, gid: <b>}`, ou faites `chown -R <u>:<g> <dossier>` vous-même puis supprimez `.claude/.cl-owner` |
+| « Le stockage est géré pour l'utilisateur `<a>:<b>` (marqueur du launcher), pas pour `<u>:<g>` » (7.1.1) | le marqueur `.cl-owner` porte un autre uid:gid que le `run_as` déclaré (`run_as` changé ou stockage partagé) | déclarez `run_as: {uid: <a>, gid: <b>}`, ou faites `chown -R <u>:<g> <dossier>` vous-même puis supprimez `/space/.claude/.cl-owner` |
 | « vérification du stockage interrompue… » (7.1.1) | le contrôle dépasse 60 s (`CL_FOREIGN_TIMEOUT`) : aucun `chown -R` n'est lancé | réduisez le stockage ou augmentez `CL_FOREIGN_TIMEOUT` ; rouvrez le projet |
 | « propriétaire partiellement modifié » (7.1.1) | `chown -R` interrompu par le délai | le stockage est mélangé : refaites le `chown` à la main, puis rouvrez le projet |
 | « installation des outils… (N s) » | attente normale du bootstrap | rien à faire, jusqu'à 300 s |
