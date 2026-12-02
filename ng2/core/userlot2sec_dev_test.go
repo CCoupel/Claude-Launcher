@@ -182,3 +182,14 @@ func TestShadowNoDuplicateAndNeverCreated333(t *testing.T) {
 		t.Error("shadow créé alors qu'il n'existait pas")
 	}
 }
+
+// I4 : le nom est comparé tel quel (le « . » de a.b n'est pas un joker) : « axb » dans shadow ne vaut pas « a.b ».
+func TestShadowExactNameMatch333(t *testing.T) {
+	r := bsRun(t, bsOpts{U: 2000, G: 2000, Setup: shadowSetup("root:x:0:0:r:/root:/bin/bash\na.b:x:2000:2000::/home/ab:/bin/sh\n", "root:*:1:0:::::\naxb:*:1:0:::::\n", true)})
+	if r.err != nil {
+		t.Fatalf("%v\n%s", r.err, r.out)
+	}
+	if s := shadowOf(r); !strings.Contains(s, "a.b:*:20000:0:99999:7:::") {
+		t.Errorf("entrée a.b non ajoutée (prise pour axb) : %q", s)
+	}
+}

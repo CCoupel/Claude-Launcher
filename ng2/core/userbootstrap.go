@@ -216,7 +216,7 @@ const UserSudoSetup = `if [ -z "$miss" ]; then
   printf %s "$N" | grep -Eq '^[a-z_][a-z0-9_.-]{0,31}$' || { echo "sudo inutilisable dans l'image : nom d'utilisateur de l'uid $U refusé (« $N » : lettres minuscules, chiffres, « _ », « . », « - »)" >&2; exit 1; }
   # PAM (pam_unix, phase « account ») refuse un compte sans entrée shadow (« Account validation failure ») : sudo échoue alors même avec un sudoers correct (#333). Entrée « * » (aucun mot de passe,
   # compte non verrouillé) ajoutée seulement si /etc/shadow existe et n'a pas ce nom ; copie qui garde droits et propriétaire, puis remplacement atomique ; jamais créé s'il est absent.
-  if [ -f /etc/shadow ] && [ ! -L /etc/shadow ] && ! grep -q "^$N:" /etc/shadow 2>/dev/null; then
+  if [ -f /etc/shadow ] && [ ! -L /etc/shadow ] && ! awk -F: -v n="$N" '$1==n {f=1} END {exit !f}' /etc/shadow 2>/dev/null; then
     rm -f /etc/shadow.cl-new 2>/dev/null
     if ! { cp -p /etc/shadow /etc/shadow.cl-new && { [ -z "$(tail -c1 /etc/shadow.cl-new 2>/dev/null)" ] || echo >> /etc/shadow.cl-new; } && echo "$N:*:20000:0:99999:7:::" >> /etc/shadow.cl-new && mv -f /etc/shadow.cl-new /etc/shadow; } 2>/dev/null; then
       rm -f /etc/shadow.cl-new 2>/dev/null; echo "sudo inutilisable dans l'image : entrée /etc/shadow de « $N » non écrite (PAM refuserait le compte)" >&2; exit 1
