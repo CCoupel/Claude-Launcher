@@ -45,7 +45,7 @@
 - **[CHANGED — sécurité, P5' tranché le 2026-12-02]** §5 bis D3, étape 4, 4 ter, §7 bis, §8 « Risque accepté : sudo »
   (**#NEW-D, LOT-2**, avancé à la demande de l'utilisateur) : **`sudo` sans mot de passe** pour l'uid du traitement, pendant le démarrage et dans la session
   (claude, tmux et `on_start` restent sous l'uid). D3 « session sans root » est **abandonnée pour les utilisateurs** ;
-  `no_new_privs` est retiré du conteneur et des `setpriv` ; `sudo` devient un outil requis (sudoers sur le nom réel de l'entrée `passwd` de l'uid — celle de l'image, ex. `node`, sinon `cl` créée, #330) ; `setup` peut appeler `sudo`. Les gardes I1, `.cl-owner` et #313 restent, mais pour le
+  `no_new_privs` est retiré du conteneur et des `setpriv` ; `sudo` devient un outil requis (sudoers sur le nom réel de l'entrée `passwd` de l'uid — celle de l'image, ex. `node`, sinon `cl` créée, #330 ; entrée `/etc/shadow` posée si absente, champ `*` non verrouillé, sans mot de passe utilisable, sinon PAM refuse `sudo`, #333) ; `setup` peut appeler `sudo`. Les gardes I1, `.cl-owner` et #313 restent, mais pour le
   démarrage seulement. L'audit `security` du LOT-1 est caduc : audit au LOT-2 (et au LOT-4 pour paquets/`setup`). Risque accepté (texte identique au
   §8, à l'ADR 0001 et à la mémoire) :
   « Dans le conteneur d'un projet d'utilisateur, l'uid du traitement dispose de `sudo` sans mot de passe, pendant le

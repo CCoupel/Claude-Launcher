@@ -666,7 +666,13 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
          `/etc/passwd`) **[CHANGED #330]** :
          - l'image a déjà une entrée pour cet uid (ex. `node` / 2000) → ce nom est utilisé tel quel, entrée non modifiée ;
          - sinon → entrée `cl` créée (`HOME` `/space/.claude/home`, shell `/bin/sh`), et groupe `cl` pour le gid s'il n'a
-           pas de groupe.
+           pas de groupe ;
+         - **[NEW #333]** dans les deux cas, **entrée `/etc/shadow`** du nom retenu posée si elle est absente, y compris
+           quand l'uid existe déjà dans `passwd` sans `shadow`. Sans elle, PAM refuse `sudo` (« Account validation
+           failure »). Le compte est **non verrouillé** et n'a **aucun mot de passe utilisable** : champ `*`. Jamais de
+           champ vide, qui permettrait une connexion sans mot de passe, ni de `!`, qui verrouille le compte. Aucun
+           vieillissement. Le fichier reste à root, `0640` ou `0600` selon l'image. Une entrée existante n'est jamais
+           modifiée.
          Puis `/etc/sudoers.d/cl-user` : `<nom> ALL=(ALL) NOPASSWD: ALL`, `0440`, root, sans suivre de lien, vérifié par
          `visudo -cf` s'il existe. Le nom lu dans l'image est validé (`^[a-z_][a-z0-9_.-]{0,31}$`) avant d'être écrit :
          nom refusé ou `visudo` en échec → refus nommé « sudo inutilisable dans l'image ». **[NEW LOT-2, cycle 2]** Après
