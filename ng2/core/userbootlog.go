@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"os/exec"
 	"strings"
 )
 
@@ -22,17 +23,43 @@ func (e Engine) bootstrapRefusalCtx(ctx context.Context, obj string) string {
 	var err error
 	if e.B.K8s() {
 		pod := UserPodName(obj)
-		out, err = readBounded(e.newCmdCtx(ctx, userReadTimeout, e.kubectl("logs", pod, "-c", "main", "--tail=50")), 8<<10)
+		out, err = readLogTail(e.newCmdCtx(ctx, userReadTimeout, e.kubectl("logs", pod, "-c", "main", "--tail=50")), bootLogWindow)
 		if len(strings.TrimSpace(string(out))) == 0 && ctx.Err() == nil {
-			out, err = readBounded(e.newCmdCtx(ctx, userReadTimeout, e.kubectl("logs", pod, "-c", "main", "--previous", "--tail=50")), 8<<10)
+			out, err = readLogTail(e.newCmdCtx(ctx, userReadTimeout, e.kubectl("logs", pod, "-c", "main", "--previous", "--tail=50")), bootLogWindow)
 		}
 	} else {
-		out, err = readBounded(e.newCmdCtx(ctx, userReadTimeout, e.cli("logs", "--tail", "50", obj)), 8<<10)
+		out, err = readLogTail(e.newCmdCtx(ctx, userReadTimeout, e.cli("logs", "--tail", "50", obj)), bootLogWindow)
 	}
 	if err != nil && len(out) == 0 {
 		return ""
 	}
 	return pickBootRefusal(string(out))
+}
+
+// bootLogWindow : octets gardés du journal — la FIN (le refus du démarrage courant y est).
+const bootLogWindow = 32 << 10
+
+// readLogTail : sortie standard ET d'erreur de c (docker/podman « logs » rejoue le stderr du conteneur sur le stderr du client : le refus du bootstrap, écrit sur sa sortie d'erreur, n'est
+// que là), bornée aux max DERNIERS octets.
+func readLogTail(c *exec.Cmd, max int) ([]byte, error) {
+	tb := &tailBuf{max: max}
+	c.Stdout, c.Stderr = tb, tb // même écrivain : un seul flux, ordre conservé
+	err := c.Run()
+	return tb.b, err
+}
+
+// tailBuf : garde les max derniers octets écrits.
+type tailBuf struct {
+	b   []byte
+	max int
+}
+
+func (t *tailBuf) Write(p []byte) (int, error) {
+	t.b = append(t.b, p...)
+	if len(t.b) > t.max {
+		t.b = append([]byte(nil), t.b[len(t.b)-t.max:]...)
+	}
+	return len(p), nil
 }
 
 // bootMarker : première ligne de chaque démarrage du bootstrap (« cl-boot <horodatage UTC> »), écrite sur sa sortie d'erreur.
