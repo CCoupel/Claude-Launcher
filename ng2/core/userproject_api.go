@@ -176,7 +176,8 @@ func (e Engine) runInCtx(ctx context.Context, d time.Duration, obj string, argv 
 			return nil
 		}
 		msg := ScrubMessage(firstLine(string(out)+eb.b.String(), err))
-		if !isContainerGone(msg) {
+		// « conteneur disparu » se juge sur stderr et l'erreur d'exec SEULEMENT : une commande qui a tourné et écrit « no such container » sur sa sortie standard ne doit jamais être rejouée (#320 nit 4)
+		if !isContainerGone(ScrubMessage(firstLine(eb.b.String(), err))) {
 			return errors.New("commande dans le conteneur impossible : " + msg)
 		}
 		if r := e.bootstrapRefusal(obj); r != "" { // conteneur arrêté sur un refus du bootstrap : sa raison, sans reprise

@@ -23,7 +23,7 @@ var tmuxVersionRE = regexp.MustCompile(`(\d+)\.(\d+)`)
 
 // Aucune valeur secrète n'est JAMAIS dans un argv (audit sécurité LOT-4 : /proc/<pid>/cmdline d'un serveur tmux est lisible par tout processus du conteneur) : ni « new-session -e
 // NOM=valeur » (l'argv du premier client est celui du serveur tmux), ni « set-environment NOM valeur » (client éphémère). Les variables passent par un FICHIER de commandes tmux
-// écrit sur tmpfs (0600) depuis le stdin d'un exec fixe, lu par « tmux source-file <fichier> » puis supprimé aussitôt : l'argv ne porte que le chemin du fichier.
+// créé par mktemp (0600) dans un dossier VÉRIFIÉ tmpfs ou ramfs (/dev/shm, sinon $XDG_RUNTIME_DIR ; sinon rien n'est posé), rempli depuis le stdin d'un exec fixe, lu par « tmux … source-file <fichier> » ; il est supprimé par le trap de sortie du script, que la lecture ait réussi ou non (et les .cl-env.* de plus de 2 minutes sont balayés) : l'argv ne porte que le chemin du fichier.
 
 const (
 	// tmuxEnvFileScript : $@ = tmux … source-file ; stdin = commandes tmux. Fichier 0600 dans /dev/shm (tmpfs ; jamais sur disque : sans tmpfs inscriptible, rien n'est écrit), supprimé à la sortie.

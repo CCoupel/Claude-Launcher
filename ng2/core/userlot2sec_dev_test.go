@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Audit security LOT-2 (M1, F1, F2, F3) — tests de dev-backend.
@@ -191,5 +192,24 @@ func TestShadowExactNameMatch333(t *testing.T) {
 	}
 	if s := shadowOf(r); !strings.Contains(s, "a.b:*:20000:0:99999:7:::") {
 		t.Errorf("entrée a.b non ajoutée (prise pour axb) : %q", s)
+	}
+}
+
+// #320 nit 4 : « conteneur disparu » se juge sur stderr : une commande qui a tourné et affiche « no such container » sur sa SORTIE STANDARD n'est jamais rejouée.
+func TestRunInNeverReplaysOnStdoutText320(t *testing.T) {
+	r, _, e := ptools(t)
+	count := filepath.Join(r.dir, "execs")
+	script := `#!/bin/sh
+[ "$1" = "-H" ] && shift 2
+case "$1" in
+  exec) echo x >> "` + count + `"; echo "no such container (texte de la commande)"; exit 1 ;;
+  inspect) echo true ;;
+esac
+`
+	_ = os.WriteFile(filepath.Join(r.dir, "docker"), []byte(script), 0o755)
+	_ = e.runInCtx(t.Context(), 5*time.Second, "cl-x", "true")
+	b, _ := os.ReadFile(count)
+	if n := strings.Count(string(b), "x"); n != 1 {
+		t.Errorf("%d exécution(s), attendu 1 (stdout n'est pas un signal de conteneur disparu)", n)
 	}
 }
