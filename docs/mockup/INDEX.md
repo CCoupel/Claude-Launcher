@@ -5,6 +5,7 @@
 ## Actives
 | Composant | Feature | Fichier | Version | Relation |
 |-----------|---------|---------|---------|----------|
+| project_tree | #309 cause d'un arrêt visible sur la ligne du projet — B pastille de cause (validée 2026-12-02) | v7.1.1/ui/project_tree__cause_arret.html | 7.1.1 | complète la ligne projet #275 M2 A (non versée à docs/mockup) |
 | team_card | #250 modèle et effort d'un teammate — A menu sur « modèle · effort » + entrée Défaut, fenêtre native et web (validée 2026-11-25) | v6.9.0/ui/team_card__modele_effort.html | 6.9.0 | complète `v6.5.0/ui/team_card__masquage_par_projet_v2.html` |
 | team_card | #250 modèle et effort d'un teammate — A menu tmux au clic + entrée Défaut, coque tmux (validée 2026-11-25) | v6.9.0/ui/team_card__modele_effort_coque.html | 6.9.0 | complète `v6.5.0/ui/team_card__masquage_par_projet_v2.html` |
 | config_ui | #226 effet des options — A pastille + bulle explicative (validée 2026-11-21) | v6.6.0/ui/config_ui__effet_des_options.html | 6.6.0 | complète `v6.1.0/ui/config_ui__interface_structuree.html` |
