@@ -5,8 +5,8 @@
   "branch": "milestone/v7.1.1",
   "version": "7.1.1",
   "started_at": "2026-12-02T11:08:51Z",
-  "updated_at": "2026-12-02T12:12:54Z",
-  "cycles": 1,
+  "updated_at": "2026-12-02T14:30:59Z",
+  "cycles": 2,
   "issue_nums": [
     304,
     309,
@@ -21,7 +21,7 @@
     325
   ],
   "milestone_num": 42,
-  "plan": ".claude/workflow/plan-v7.1.1.md",
+  "plan": ".claude/workflow/plan-v7.1.1-rev3.md",
   "phases": {
     "clarification": {
       "status": "completed",
@@ -33,7 +33,7 @@
       "timestamp": "2026-12-02T11:26:32Z"
     },
     "dev-backend": {
-      "status": "completed",
+      "status": "pending",
       "sha": "fce5de0",
       "handoff": "_work/handoff/dev-backend-lot1.md"
     },
@@ -41,24 +41,24 @@
       "status": "pending"
     },
     "test-writer": {
-      "status": "completed",
+      "status": "pending",
       "sha": "7e799ed",
       "handoff": "_work/handoff/test-writer-lot1.md"
     },
     "review": {
-      "status": "completed",
+      "status": "pending",
       "report": "_work/reports/code-review-lot1.md"
     },
     "qa": {
-      "status": "completed",
+      "status": "pending",
       "report": "_work/reports/qa-lot1.md"
     },
     "doc": {
-      "status": "completed",
+      "status": "pending",
       "sha": "fbcb27f"
     },
     "deploy-qualif": {
-      "status": "completed",
+      "status": "pending",
       "steps": {
         "build": {
           "status": "completed"
@@ -97,13 +97,13 @@
       "qa",
       "doc-updater"
     ],
-    "valide": "GATE 2"
+    "valide": "GATE 2 rev3 (2026-12-02)"
   },
   "lots": {
-    "current": "LOT-1",
+    "current": "LOT-2",
     "items": {
       "LOT-1": {
-        "status": "in_progress",
+        "status": "validated",
         "issues": [
           317,
           318,
@@ -111,17 +111,32 @@
           313,
           314,
           315,
-          304,
           312
         ],
-        "phase": "plan-de-test"
+        "note": "push et CI en attente"
       },
       "LOT-2": {
+        "status": "in_progress",
+        "issues": [
+          304,
+          327,
+          "NEW-B",
+          "NEW-D"
+        ],
+        "phase": "dev-backend"
+      },
+      "LOT-3": {
         "status": "pending",
         "issues": [
           309,
           325,
           320
+        ]
+      },
+      "LOT-4": {
+        "status": "pending",
+        "issues": [
+          328
         ]
       }
     }
