@@ -8,13 +8,16 @@
   un **refus nommé** au lieu d'un nouveau `chown -R`. Effet visible : un utilisateur qui change le `run_as` d'un backend
   dont le stockage est déjà géré doit désormais changer le propriétaire lui-même (remède dans le message). (P3 : refus strict)
 - **[CHANGED]** §5 bis étape 0 (#317) : marqueur `cl-boot <horodatage>` en tête du journal du bootstrap ; un refus n'est
-  relu qu'après le dernier marqueur (plus de faux refus, plus d'arrêt d'un conteneur sain).
+  relu qu'après le dernier marqueur (plus de faux refus, plus d'arrêt d'un conteneur sain) ; journal lu sur stdout+stderr
+  fusionnés, fin de 32 Kio gardée (cycle 2).
 - **[CHANGED]** §5 bis étapes 4-5, §8 (#318) : marqueurs `ready` / `tools-missing` / `gh-install-tried` propres au
   conteneur (`/var/lib/claude-launcher/`, hors volume) ; ancien chemin lu pour les conteneurs sans label `cl.boot=2`.
   Marqueurs des hooks (`setup-*`, `hooks.lock`) inclus. Journal gh documenté à son vrai chemin
   `/var/log/cl-gh-install.log`. (P1, P5)
-- **[CHANGED]** §5 bis Stockage (#314) : contrôle I1 et `chown -R` bornés (`-quit`, `timeout 60` s) ; dépassement :
-  aucun `chown -R`, ligne nommée, `ready` dans le délai. (P4)
+- **[CHANGED]** §5 bis Stockage (#314) : contrôle I1 et `chown -R` bornés (`-quit`, `timeout 60` s,
+  `CL_FOREIGN_TIMEOUT` non numérique → 60) ; `find` expiré : aucun `chown -R`, ligne nommée, `.cl-owner` posé si la
+  racine est à l'uid ; `chown -R` interrompu : « propriétaire partiellement modifié », `.cl-owner` non posé ; `ready`
+  dans le délai. Limite : image sans `timeout` → parcours non borné, ligne nommée. (P4, cycle 2)
 - **[CHANGED]** §5 bis étape 5 (#319) : attente de « prêt » annulable (< 2 s).
 - **[NEW]** §6 (#309) : champ `fail {kind, msg, at}` de l'état d'un projet arrêté sur échec d'environnement ; snapshot
   web `failKind` / `failMsg` / `failAt` ; cause conservée sur le backend ; pastille de cause (M1 B). (P2, M1)

@@ -623,7 +623,9 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - **Ordre du bootstrap** **[CHANGED #302, code `f03d19f`, `83d88ed`, `73af78d`]** :
     0. **[NEW #317, v7.1.1] marqueur de début de démarrage** : première ligne écrite sur la sortie d'erreur,
        `cl-boot <horodatage UTC>` (aucune valeur de l'utilisateur). Le launcher ne relit un refus du bootstrap
-       (`bootstrapRefusal`) que **dans les lignes situées après le dernier marqueur** du journal (`--tail=50`) ; journal
+       (`bootstrapRefusal`) que **dans les lignes situées après le dernier marqueur** du journal (`--tail=50`, sorties
+       standard **et** d'erreur du client `docker`/`podman`/`kubectl logs` fusionnées — le stderr du conteneur est rejoué
+       sur le stderr du client —, seule la **fin** de 32 Kio est gardée) ; journal
        sans marqueur (conteneur créé avant la v7.1.1, ou marqueur sorti de la fenêtre lue) → **aucun refus rapporté**
        (jamais d'arrêt d'un conteneur sur une ligne périmée ; l'attente se termine par son délai). k8s : le journal
        `--previous` n'est lu que si le journal courant est vide ;
@@ -698,12 +700,22 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
       (`chown -R <u>:<g> <dossier>`, puis supprime `.claude/.cl-owner`) ». Remplace « uid du projet changé (M4) →
       nouveau chown » ci-dessus. Marqueur illisible ou mal formé : traité comme absent (contrôle I1 complet).
     - **[CHANGED #314, v7.1.1 — P4 tranché au GATE 2]** Contrôle I1 **borné** : `find … -print -quit` (arrêt au
-      premier fichier étranger) sous `timeout ${CL_FOREIGN_TIMEOUT:-60}` s ; le `chown -R` qui suit n'a lieu que si un
-      élément n'appartient pas déjà à l'uid du traitement, sous le même plafond. Dépassement : **aucun `chown -R`**, ligne
-      nommée dans le journal (« vérification du stockage interrompue après 60 s (volume trop gros) : propriétaire
-      inchangé »), puis le contrôle d'inscriptibilité décide (refus nommé ou démarrage) ; le marqueur `.cl-owner` est
-      posé quand le dossier racine appartient à l'uid du traitement (pas de nouveau parcours à chaque démarrage). Le
-      marqueur `ready` est donc posé dans le délai d'attente, quel que soit le nombre d'entrées du volume.
+      premier fichier étranger) sous `timeout ${CL_FOREIGN_TIMEOUT:-60}` s (valeur non numérique ou vide → 60) ; le
+      `chown -R` qui suit n'a lieu que si un élément n'appartient pas déjà à l'uid du traitement (second `find`), sous le
+      même plafond. Deux dépassements distincts :
+      - **`find` de contrôle expiré** : **aucun `chown -R`**, ligne nommée dans le journal (« vérification du stockage
+        interrompue après 60 s (volume trop gros) : propriétaire inchangé ») ; le marqueur `.cl-owner` est posé
+        **seulement dans ce cas**, et seulement si le dossier racine appartient déjà à l'uid du traitement (pas de
+        nouveau parcours à chaque démarrage) ;
+      - **`chown -R` interrompu** par `timeout` : ligne nommée « changement de propriétaire du stockage interrompu après
+        60 s (volume trop gros) : propriétaire partiellement modifié, marqueur non posé » ; `.cl-owner` **n'est pas
+        posé** (le démarrage suivant reprend le contrôle et le `chown`).
+      Ces lignes ne commencent pas par « Le stockage » : elles ne sont jamais relues comme un refus (§5 bis étape 0).
+      Puis le contrôle d'inscriptibilité décide (refus nommé ou démarrage). Le marqueur `ready` est donc posé dans le
+      délai d'attente, quel que soit le nombre d'entrées du volume.
+      - **Limite connue** : image sans commande `timeout` → ligne nommée « commande timeout absente de l'image :
+        parcours du stockage non borné en durée » ; seul `-quit` borne le `find`, le `chown -R` conditionnel n'est pas
+        borné en durée.
     - **[NEW #302] Pas de rollback destructif sur échec d'environnement** : si le démarrage du projet échoue pour une raison liée à l'environnement (bootstrap refusé, outils manquants, réseau/apt, droits du stockage), la création **conserve** le projet, son objet (StatefulSet / conteneur) et son dossier : l'objet est **arrêté** (k8s : 0 réplique ; docker/podman : stop — jamais de boucle de redémarrage), l'erreur nomme la cause (« outils manquants : … — le projet est conservé (arrêté) : change l'image ou rouvre-le pour réessayer »). « Ouvrir » relance le bootstrap (nouvel essai) ; un échec « outils manquants » ou « refus du bootstrap » à l'ouverture arrête aussi l'objet sans le supprimer. Seul l'abandon par l'utilisateur (annulation) ou un échec du clone / du `git init` annule et supprime ce que cet appel a créé.
     - **[NEW I2]** Un backend d'utilisateur qui désigne le PVC / volume / namespace d'un backend de l'administrateur n'est **pas refusé** : un avertissement nommé est ajouté à la déclaration (`warnings`) et au test du backend (étape « partage avec la plateforme », `warn`) ; le partage est sous la responsabilité du déclarant.
     - **Contrôle d'inscriptibilité** ensuite, sous l'uid du traitement : si `/space` n'est pas inscriptible (stockage qui
