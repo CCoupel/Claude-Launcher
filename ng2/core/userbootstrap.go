@@ -150,12 +150,12 @@ func ExplainApplyError(stderr string) error {
 //   - gh (client GitHub) : requis lui aussi (BREAKING #304 : « si le démarrage ne réussit pas, le projet ne s'ouvre pas »), index partagé (un échec rejoue un « update ») et son délai CL_PKG_TIMEOUT_GH (90 s). Absent des dépôts de
 //     l'image (index à jour, paquet inconnu) → « gh:norepo », sinon « gh » (dépôt injoignable, délai). Paquets de la distribution de l'image (signatures du gestionnaire) : aucun binaire téléchargé hors dépôt.
 //
-// Journal unique /var/log/cl-install.log (0644, hors volume, fin de 1 Mio gardée à chaque démarrage) ; marqueur de phase « $K/phase » écrit sous l'uid (jamais une écriture root dans un dossier de l'utilisateur).
+// Journal unique /var/log/cl-install.log (0600 pendant l'installation, 0644 ensuite après masquage des identifiants d'URL ; hors volume, fin de 1 Mio gardée à chaque démarrage) ; marqueur de phase « $K/phase » écrit sous l'uid (jamais une écriture root dans un dossier de l'utilisateur).
 // Pose $miss (outils encore absents : « tmux », « gh », « gh:norepo »…). claude est installé plus tard par l'uid du traitement (installUserClaude). Variable attendue : SP, K, L.
 const UserToolsEssential = `L=/var/log/cl-install.log
 [ -L "$L" ] && rm -f "$L"
 if [ -f "$L" ] && [ "$(stat -c %s "$L" 2>/dev/null || echo 0)" -gt 1048576 ]; then tail -c 1048576 "$L" > "$L.new" 2>/dev/null && mv -f "$L.new" "$L"; fi
-( umask 022; : >> "$L" ) 2>/dev/null; chmod 0644 "$L" 2>/dev/null
+( umask 077; : >> "$L" ) 2>/dev/null; chmod 0600 "$L" 2>/dev/null # 0600 pendant l'installation ; 0644 après masquage des identifiants d'URL (fin de cette section)
 echo "== $(date -u +%Y%m%dT%H%M%SZ) démarrage : outils requis (tmux git curl gh sudo)" >> "$L"
 ph() { $SP /bin/sh -c 'rm -f "$2"; printf %s "$1" > "$2"' sh "$1" "$K/phase" 2>/dev/null; }
 T=""; TG=""; if command -v timeout >/dev/null 2>&1; then T="timeout ${CL_PKG_TIMEOUT:-120}"; TG="timeout ${CL_PKG_TIMEOUT_GH:-90}"; fi
@@ -192,6 +192,7 @@ if ! command -v gh >/dev/null 2>&1; then
   esac
   if [ -n "$norepo" ]; then miss="$miss gh:norepo"; echo "-- gh absent des dépôts de l'image" >> "$L"; else miss="$miss gh"; fi
 fi
+sed 's#://[^/@ ]*@#://***@#g' "$L" > "$L.new" 2>/dev/null && mv -f "$L.new" "$L"; chmod 0644 "$L" 2>/dev/null # identifiants « user:pass@ » des URL masqués avant que l'uid puisse lire le journal
 `
 
 // UserSudoSetup : (#330, P5') le démarrage root donne « sudo » sans mot de passe à l'uid du traitement — entrée passwd/group de l'uid si l'image n'en a pas (« cl », HOME du projet, /bin/sh), puis

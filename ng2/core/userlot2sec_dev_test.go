@@ -1,0 +1,83 @@
+package core
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Audit security LOT-2 (M1, F1, F2, F3) — tests de dev-backend.
+
+// M1 : le marqueur tools-missing vient du conteneur : seuls les outils connus sont affichés (jamais ESC, \r, texte libre).
+func TestToolsMissingRefusalWhitelistM1(t *testing.T) {
+	e := Engine{rcBackend(t)}
+	got := e.toolsMissingRefusal(context.Background(), "cl-x", "tmux \x1b[2J\r gh evil-text sudo")
+	if strings.ContainsAny(got, "\x1b\r") || strings.Contains(got, "evil-text") {
+		t.Errorf("texte du conteneur affiché : %q", got)
+	}
+	for _, w := range []string{"tmux", "gh", "sudo"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("%s absent : %q", w, got)
+		}
+	}
+	if g := e.toolsMissingRefusal(context.Background(), "cl-x", "\x1b[31mrouge"); strings.Contains(g, "\x1b") || strings.Contains(g, "rouge") {
+		t.Errorf("rien de reconnu : texte libre affiché : %q", g)
+	}
+}
+
+// F1 : le refus « sudo inutilisable dans l'image » remonte du journal du conteneur.
+func TestSudoRefusalSurfacesF1(t *testing.T) {
+	log := "cl-boot 20261202T000000Z\nsudo inutilisable dans l'image : /etc/sudoers.d/cl-user non écrit ou refusé par visudo (voir /var/log/cl-install.log)\n"
+	if r := pickBootRefusal(log); !strings.Contains(r, "sudo inutilisable dans l'image") {
+		t.Errorf("refus non remonté : %q", r)
+	}
+}
+
+// F3 : les identifiants d'URL (user:pass@) sont masqués dans le journal, qui est ensuite lisible (0644).
+func TestInstallLogMasksURLCredentialsF3(t *testing.T) {
+	r := bsRun(t, bsOpts{U: 2000, G: 2000, Fake: map[string]string{"gh": "-", "apt-get": `echo "Get:1 https://bob:SECRETPW@repo.example/x amd64"; case "$*" in *install*gh*) printf '#!/bin/sh\nexit 0\n' > "$(dirname "$0")/gh"; chmod +x "$(dirname "$0")/gh";; esac; exit 0`},
+		Setup: ghSetup(nil)})
+	if r.err != nil {
+		t.Fatalf("%v\n%s", r.err, r.out)
+	}
+	p := filepath.Join(r.root, "install.log")
+	b, _ := os.ReadFile(p)
+	if strings.Contains(string(b), "SECRETPW") || !strings.Contains(string(b), "://***@repo.example") {
+		t.Errorf("identifiants non masqués :\n%s", b)
+	}
+	if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != 0o644 {
+		t.Errorf("droits : %v %v", fi, err)
+	}
+}
+
+// F2 : k8s, projet en marche d'une définition antérieure, session ILLISIBLE (exec impossible) : la question est posée, rien n'est supprimé ni patché sans accord.
+func TestK8sUpgradeUnreadableSessionAsksF2(t *testing.T) {
+	unixOnly(t)
+	e := k8sEngine281(t)
+	bin := t.TempDir()
+	log := filepath.Join(bin, "calls.log")
+	script := `#!/bin/sh
+echo "ARGV: $*" >> "` + log + `"
+case "$*" in
+  *'cl\.boot'*) printf 'ancien|1' ;;
+  *exec*) exit 1 ;;
+  *get*) printf '` + e.B.uid + `' ;;
+esac
+exit 0
+`
+	_ = os.WriteFile(filepath.Join(bin, "kubectl"), []byte(script), 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var out bytes.Buffer
+	notes := e.upgradeUserBoot("toto", "test", Asker{Out: &out, In: bufio.NewReader(strings.NewReader("\n"))}, &out)
+	c, _ := os.ReadFile(log)
+	if strings.Contains(string(c), "patch") || strings.Contains(string(c), "delete") {
+		t.Errorf("modifié sans accord :\n%s", c)
+	}
+	if !strings.Contains(out.String(), "[o/N]") || len(notes) == 0 {
+		t.Errorf("question absente ou bandeau manquant : %q %v", out.String(), notes)
+	}
+}

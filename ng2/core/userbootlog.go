@@ -9,7 +9,7 @@ import (
 // Refus du bootstrap rendu lisible : quand le conteneur d'un projet s'arrête au démarrage (stockage d'un autre uid, stockage inaccessible, abandon des privilèges impossible), tout exec
 // ultérieur échoue en « container not found » sans dire pourquoi. Le bootstrap écrit sa raison sur sa sortie d'erreur : elle est relue (journal du conteneur, bornée) et rendue à la place
 // de l'erreur technique. Seules les lignes de NOS messages sont reprises, jamais le reste du journal.
-var bootRefusalPrefixes = []string{"Le stockage ", "échec de l'abandon des privilèges", "identité du traitement invalide"}
+var bootRefusalPrefixes = []string{"Le stockage ", "échec de l'abandon des privilèges", "identité du traitement invalide", "sudo inutilisable dans l'image"}
 
 // bootstrapRefusal : la raison du refus du bootstrap de l'objet obj ("" : aucune ou illisible).
 func (e Engine) bootstrapRefusal(obj string) string {

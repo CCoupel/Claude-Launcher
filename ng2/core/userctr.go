@@ -210,12 +210,16 @@ func userPhaseText(ph string) string {
 func (e Engine) toolsMissingRefusal(ctx context.Context, obj, list string) string {
 	var tools []string
 	norepo := false
-	for _, t := range strings.Fields(list) {
-		if t == "gh:norepo" {
+	for _, t := range strings.Fields(list) { // liste BLANCHE : le marqueur est écrit par le conteneur, rien d'autre que ces jetons n'est jamais affiché (ESC, \r, texte libre)
+		switch t {
+		case "gh:norepo":
 			norepo = true
-			continue
+		case "tmux", "git", "curl", "gh", "sudo":
+			tools = append(tools, t)
 		}
-		tools = append(tools, t)
+	}
+	if len(tools) == 0 && !norepo {
+		tools = []string{"(non reconnu)"}
 	}
 	if !norepo {
 		return "outils manquants dans le conteneur :" + ScrubMessage(" "+strings.Join(tools, " ")) + " — installation échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer"

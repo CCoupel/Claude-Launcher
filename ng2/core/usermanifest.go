@@ -356,6 +356,9 @@ func (e Engine) upgradeUserBoot(cat, name string, a Asker, log io.Writer) (notic
 		return nil // refreshUserBootstrap (ensureUser)
 	}
 	session := e.HasSession(obj) // un exec n'aboutit que sur un conteneur en marche
+	if !session && running && e.Exec(obj, false, nil, io.Discard, "true") != nil {
+		session = true // état illisible (exec impossible) : une session est POSSIBLE → question, jamais de suppression silencieuse
+	}
 	running = running || session
 	if session {
 		if a.Out == nil || a.In == nil {
