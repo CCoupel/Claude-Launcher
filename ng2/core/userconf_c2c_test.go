@@ -45,12 +45,12 @@ func TestBornesRevérifiéesALUsage281(t *testing.T) {
 	}
 }
 
-// Note nommée : « packages » n'est pas installé (conteneur sans root) — avertissement, pas une erreur (l'enregistrement reste possible).
+// Note nommée (rév. 3 #329, texte du contrat) : « packages » n’est pas encore installé par le démarrage (LOT-4) — avertissement, pas une erreur (l'enregistrement reste possible).
 func TestNotePackagesNonInstalles281(t *testing.T) {
 	ps := ValidateUserEnv([]byte("packages: [jq]\nsetup:\n  - echo ok\n"))
 	found := false
 	for _, p := range ps {
-		found = found || (p.Severity == SevWarning && strings.Contains(p.Message, "packages : non installés"))
+		found = found || (p.Severity == SevWarning && strings.Contains(p.Message, "packages") && strings.Contains(p.Message, "sudo") && !strings.Contains(p.Message, "sans root"))
 	}
 	if !found || HasErrors(ps) {
 		t.Errorf("note attendue sans erreur : %+v", ps)

@@ -1,32 +1,24 @@
 package core
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
-// Revue cycle 3 : une installation de gh qui a échoué n'est pas rejouée à CHAQUE démarrage du conteneur (hors ligne : pas de apt-get update à chaque fois) — marqueur de
-// 24 h ; au-delà, ou une fois gh présent, plus de tentative.
-func TestBootstrapGhEchecNonRejoueAChaqueDemarrage285(t *testing.T) {
-	dir, _ := toolsBin281(t, "tmux", "git", "curl")
-	fakePM281(t, dir, "apt-get", `case "$*" in *install*) exit 100 ;; esac`)
-	if calls := runTools281(t, dir); !strings.Contains(calls, "install -y -qq gh") {
-		t.Fatalf("première tentative absente :\n%s", calls)
-	}
-	marker := filepath.Join(dir, "state", "gh-tried")
-	if _, err := os.Stat(marker); err != nil {
-		t.Fatalf("marqueur d'échec absent : %v", err)
-	}
-	_ = os.Remove(filepath.Join(dir, "calls.log"))
-	if calls := runTools281(t, dir); calls != "" {
-		t.Errorf("tentative rejouée au démarrage suivant :\n%s", calls)
-	}
-	old := time.Now().Add(-25 * time.Hour)
-	_ = os.Chtimes(marker, old, old)
-	if calls := runTools281(t, dir); !strings.Contains(calls, "install -y -qq gh") {
-		t.Errorf("marqueur périmé (24 h) : nouvelle tentative attendue :\n%s", calls)
+// #285 puis rév. 3 (#304, CHANGELOG [20261202] BREAKING) : la règle « un échec de gh n'est pas rejoué avant 24 h » (marqueur gh-install-tried) est RETIRÉE — gh est un outil
+// requis : un démarrage qui le trouve absent le réinstalle, et le launcher refuse tant qu'il manque. Aucun marqueur d'échec n'est posé.
+func TestBootstrapGhEchecRejoueAChaqueDemarrage285(t *testing.T) {
+	fake := map[string]string{"gh": "-", "apt-get": `echo "apt-get $*" >> "$(dirname "$0")/../pm.log"; case "$*" in *install*gh*) exit 100 ;; esac; exit 0`}
+	for i := 1; i <= 2; i++ {
+		r := bsRun(t, bsOpts{U: 2000, G: 2000, Fake: fake, Setup: ghSetup(nil)})
+		if r.err != nil {
+			t.Fatalf("démarrage %d : %v\n%s", i, r.err, r.out)
+		}
+		if !strings.Contains(pmLog(r), "install") || !strings.Contains(pmLog(r), "gh") {
+			t.Errorf("démarrage %d : tentative d'installation de gh absente :\n%s", i, pmLog(r))
+		}
+		if !strings.Contains(markerOf(r), "gh") {
+			t.Errorf("démarrage %d : tools-missing sans gh : %q", i, markerOf(r))
+		}
 	}
 }
