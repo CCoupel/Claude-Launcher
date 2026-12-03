@@ -542,17 +542,29 @@ func (s Space) SaveUserEnv(content []byte, expected time.Time) ([]ConfigProblem,
 	return ps, WithFileLock(p, func() error { return saveBackendsLocked(p, content, expected) })
 }
 
-// UserEnvSpec : l'env.yaml commun analysé (zéro si absent ou illisible : la fusion continue sans lui).
+// UserEnvSpec : l'env.yaml commun analysé (zéro si absent ou invalide : la fusion continue sans lui).
 func (s Space) UserEnvSpec() EnvSpec {
+	e, _ := s.UserEnvSpecNote()
+	return e
+}
+
+// UserCommonInvalidNote : bandeau d'ouverture quand l'env.yaml commun est invalide — il est ignoré, et le dit (jamais en silence).
+const UserCommonInvalidNote = "env.yaml commun de ton espace invalide : ignoré pour ce démarrage (corrige-le dans Mes paramètres › Conteneurs)"
+
+// UserEnvSpecNote : UserEnvSpec et le bandeau « commun invalide » (vide si le fichier est absent ou valide).
+func (s Space) UserEnvSpecNote() (EnvSpec, string) {
 	c, _, ok, err := s.LoadUserEnv()
-	if err != nil || !ok || HasErrors(ValidateUserEnv([]byte(c))) {
-		return EnvSpec{}
+	if err != nil || !ok {
+		return EnvSpec{}, ""
+	}
+	if HasErrors(ValidateUserEnv([]byte(c))) {
+		return EnvSpec{}, UserCommonInvalidNote
 	}
 	e, perr := parseEnvFileStrict([]byte(c), "env.yaml")
 	if perr != nil {
-		return EnvSpec{}
+		return EnvSpec{}, UserCommonInvalidNote
 	}
-	return e
+	return e, ""
 }
 
 // sortedKeys : clés d'une conf, triées (tests, journaux : noms seulement).

@@ -135,6 +135,9 @@ func userEnvFromFiles(files map[string][]byte) (EnvSpec, error) {
 	if _, err := MergePackages(PkgStrict, e.Packages); err != nil {
 		return e, err
 	}
+	if err := e.CheckTimeouts(); err != nil {
+		return e, err
+	}
 	return e, nil
 }
 
@@ -339,10 +342,18 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	}
 	existing := e.HasSession(obj)
 	var common EnvSpec
+	var commonNote string
 	if sp, serr := UserSpace(e.B.uid); serr == nil {
-		common = sp.UserEnvSpec() // l'env.yaml commun de SON espace, jamais celui de l'admin
+		common, commonNote = sp.UserEnvSpecNote() // l'env.yaml commun de SON espace, jamais celui de l'admin
 	}
-	hookNotes := e.userHooks(obj, UserProjectDir(cat, name), MergeUserEnv(common, env), !existing, out)
+	merged := MergeUserEnv(common, env)
+	if err := merged.CheckTimeouts(); err != nil {
+		return CtrOpen{}, err
+	}
+	hookNotes := e.userHooks(obj, UserProjectDir(cat, name), merged, !existing, out)
+	if commonNote != "" {
+		hookNotes = append(hookNotes, commonNote)
+	}
 	tok, notes := e.userGithubNotes(obj, image, t.GithubToken, existing, out)
 	if existing && len(t.SessionEnv) > 0 {
 		if err := e.userSetSessionEnv(obj, out, t.SessionEnv); err != nil {
