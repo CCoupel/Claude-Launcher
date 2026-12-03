@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.1",
   "version": "7.1.1",
   "started_at": "2026-12-02T11:08:51Z",
-  "updated_at": "2026-12-02T16:43:51Z",
+  "updated_at": "2026-12-03T17:33:21Z",
   "cycles": 2,
   "issue_nums": [
     304,
@@ -100,7 +100,7 @@
     "valide": "GATE 2 rev3 (2026-12-02)"
   },
   "lots": {
-    "current": "LOT-3",
+    "current": "LOT-4",
     "items": {
       "LOT-1": {
         "status": "validated",
@@ -128,15 +128,16 @@
         "note": "gate OK 14/14, QUALIF 7.1.1.3"
       },
       "LOT-3": {
-        "status": "in_progress",
+        "status": "validated",
         "issues": [
           309,
           325,
           320
-        ]
+        ],
+        "note": "gate OK 2026-12-03, #309 scénarios N/T"
       },
       "LOT-4": {
-        "status": "pending",
+        "status": "in_progress",
         "issues": [
           328
         ]
