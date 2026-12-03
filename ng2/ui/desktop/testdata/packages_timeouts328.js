@@ -1,0 +1,78 @@
+// #328 (LOT-4) : format unique des paquets et « Délais du démarrage » — exécute le settings.js RÉEL. Usage : node packages_timeouts328.js settings.js
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const byId = {};
+class N {
+  constructor(t) { this.tag = t; this.children = []; this.className = ''; this._id = ''; this._tc = ''; this.disabled = false; this.value = ''; this.style = {}; this.dataset = {};
+    this.classList = { add: (c) => { this.className += ' ' + c; }, remove: () => {}, toggle: () => {}, contains: (c) => this.className.split(' ').includes(c) }; }
+  set id(v) { this._id = v; byId[v] = this; } get id() { return this._id; }
+  append(...a) { for (const x of a) this.children.push(typeof x === 'string' ? { tag: '#t', text: () => x, children: [] } : x); }
+  appendChild(x) { this.append(x); return x; }
+  prepend(...a) { for (const x of a.reverse()) this.children.unshift(typeof x === 'string' ? { tag: '#t', text: () => x, children: [] } : x); }
+  get lastChild() { return this.children[this.children.length - 1]; } get firstChild() { return this.children[0]; }
+  addEventListener() {} contains() { return false; } focus() {} remove() {} querySelectorAll() { return []; } querySelector() { return null; }
+  set textContent(v) { if (v === '') this.children = []; this._tc = v; } get textContent() { return this._tc; }
+  text() { return this._tc + this.children.map((c) => (c.text ? c.text() : '')).join(' '); }
+}
+const walk = (n, f) => { f(n); for (const c of n.children || []) walk(c, f); };
+const calls = [];
+const ctx = {
+  document: { createElement: (t) => new N(t), activeElement: null, querySelectorAll: () => [] }, console, window: {}, setTimeout, setInterval() {}, clearTimeout() {}, confirm: () => true,
+  el: (t, c, x) => { const n = new N(t); if (c) n.className = c; if (x != null) n.append(String(x)); return n; },
+  $: (id) => byId[id] || new N('x'),
+  r1Gate: (x) => x, r1Admin: () => false, r1Denied: () => false, R1_TIP: '', flash() {}, openModal() {}, closeModal() {},
+  whoSpace: { admin: false, login: 'alice', backends: [] },
+  envLock: () => ({ locked: false }), stRender() {}, stRenderFoot() {}, stRenderPage() {}, stPoll() {},
+  call: async (m, a) => {
+    calls.push([m, a]);
+    if (m === 'userBackendAdd') return { ok: true, backend: { name: a.backend.name, type: a.backend.type }, warnings: [] };
+    if (m === 'configModel') return { exists: true, path: 'backends.yaml', mtime: 'm1', problems: [], model: { backends: [{ name: 'k8s-maison', type: 'k8s', namespace: 'claude-alice', pvc: 'projets-alice', kubeconfig: true }], pools: [], defaults: {}, images: [] } };
+    return {};
+  },
+};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges, tmValue };', ctx);
+const { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges } = ctx.__t;
+let ko = 0;
+const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
+const mk = (m) => { const d = docDraftOf('env', m); ST.docs = { env: { d, o: JSON.parse(JSON.stringify(d)), loading: false, exists: true } }; return ST.docs.env; };
+const txt = (n) => { let s = ''; walk(n, (x) => { s += ' ' + (x._tc || ''); if (x.tag === '#t') s += x.text(); }); return s; };
+const fmt = (ch) => JSON.stringify(ch);
+check('onglet Conteneurs utilisateur : pas de « Paquets par gestionnaire », 3 délais, aides', () => {
+  ctx.whoSpace = { admin: false, login: 'a', backends: [] }; mk({ packages: ['gh'], setup: [], on_start: [], timeouts: { packages: 600 } });
+  const p = new N('div'); stPageEnv(p); const x = p.text();
+  assert.ok(!/par gestionnaire/.test(x), 'ancien champ'); assert.ok(/Délais du démarrage/.test(x) && /Installation des paquets/.test(x) && /Setup en entier/.test(x));
+  assert.ok(/Une entrée = un paquet/.test(x) && /apt:gh/.test(x) && /en root/.test(x) && /global puis projet/.test(x));
+});
+check('admin : aucun délai, aide sans « en root »', () => {
+  ctx.whoSpace = null; mk({ packages: [], setup: [], on_start: [] }); const p = new N('div'); stPageEnv(p); const x = p.text();
+  assert.ok(!/Délais du démarrage/.test(x) && !/en root/.test(x));
+});
+check('note de conversion affichée ; enregistrer réécrit packages + supprime l\'ancienne clé', () => {
+  ctx.whoSpace = null; const D = mk({ packages: ['apt:gh'], setup: [], on_start: [], packages_note: 'converti depuis packages_by_manager (obsolète)' });
+  const p = new N('div'); stPageEnv(p); assert.ok(/converti depuis packages_by_manager/.test(p.text()));
+  D.d.txt.setup = 'make';
+  assert.strictEqual(fmt(docChanges('env')), fmt([{ op: 'set', at: ['setup'], value: ['make'] }, { op: 'set', at: ['packages'], value: ['apt:gh'] }, { op: 'delete', at: ['packages_by_manager'] }]));
+});
+check('aucun changement : rien n\'est envoyé', () => { ctx.whoSpace = null; mk({ packages: ['gh'] }); assert.strictEqual(docChanges('env').length, 0); });
+check('délais utilisateur : set, clés renseignées seulement, delete si tout vide', () => {
+  ctx.whoSpace = { admin: false, login: 'a', backends: [] }; const D = mk({ packages: [], timeouts: {} });
+  D.d.txt.packages = 'jq'; D.d.txt.t_setup_command = '120'; D.d.txt.t_setup = '';
+  const ch = docChanges('env'); assert.strictEqual(fmt(ch.find((c) => c.at[0] === 'timeouts')), fmt({ op: 'set', at: ['timeouts'], value: { setup_command: 120 } }));
+  const D2 = mk({ packages: [], timeouts: { setup: 900 } }); D2.d.txt.t_setup = '';
+  assert.strictEqual(fmt(docChanges('env').find((c) => c.at[0] === 'timeouts')), fmt({ op: 'delete', at: ['timeouts'] }));
+});
+check('délais jamais envoyés par l\'admin', () => {
+  ctx.whoSpace = null; const D = mk({ packages: [], timeouts: {} }); D.d.txt.t_setup = '500'; D.d.txt.packages = 'jq';
+  assert.ok(!docChanges('env').some((c) => c.at[0] === 'timeouts'));
+});
+check('réglages du projet : délais présents, pas d\'ancien champ, changements', () => {
+  const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '', packages_x: '' } } };
+  const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
+  ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
+  const p = new N('div'); stPageProjet(p); const x = p.text(); assert.ok(/Délais du démarrage/.test(x) && !/par gestionnaire/.test(x));
+  assert.strictEqual(pjEnvChanges().length, 0);
+  ST.pj.d.env.txt.packages = 'gh\napk:jq'; ST.pj.d.env.txt.t_setup = '700';
+  assert.strictEqual(fmt(pjEnvChanges()), fmt([{ op: 'set', at: ['packages'], value: ['gh', 'apk:jq'] }, { op: 'set', at: ['timeouts'], value: { setup: 700 } }, { op: 'delete', at: ['packages_by_manager'] }]));
+});
+if (ko) { console.log(ko + ' KO'); process.exit(1); }
+console.log('OK');

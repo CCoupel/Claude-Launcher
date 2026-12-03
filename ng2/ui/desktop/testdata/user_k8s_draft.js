@@ -119,7 +119,7 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
   check('Réglages projet de l\'utilisateur = page admin', () => {
     ctx.envLock = () => ({ locked: true, why: 'projet arrêté : le démarrer (F5) pour lire et modifier son environnement' }); ctx.pjRenderMerged = () => {}; ctx.ENV_LOCK_MSG = 'verrouillé';
     const r = { backend: 'd', backends: ['d'], image: 'docker.io/library/debian:12', images: ['docker.io/library/debian:12'], palette: ['75', '160', '34'], layouts: [], envExists: false, envPath: '/space/PROJETS/cat/proj/env.yaml', open: false, hasTemplate: false, options: null };
-    ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: { image: r.image, backend: 'd' }, d: { backend: 'd', image: r.image, color: '', layout: '', env: { image: '', prefer: '', txt: { packages: '', pbm: '', mounts: '' } } }, merged: [] };
+    ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: { image: r.image, backend: 'd' }, d: { backend: 'd', image: r.image, color: '', layout: '', env: { image: '', prefer: '', txt: { packages: '', note: '', mounts: '' } } }, merged: [] };
     const p = new N('div'); stPageProjet(p); const x = p.text();
     assert.ok(/Environnement du conteneur/.test(x) && /Environnement fusionné/.test(x), 'env.yaml / aperçu absents : ' + x.slice(0, 160));
     assert.ok(/Couleur/.test(x) && /Mise en page des panes/.test(x), 'couleur / mise en page absentes de la page de l\'utilisateur');
@@ -133,16 +133,16 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
   });
   // #285 : ligne « Variables » (env: de l'env.yaml du projet), même composant pour l'admin et l'utilisateur ; aide « pas de secret »
   check('ligne Variables : présente, aide « pas de secret », changements en entrées d\'env:', () => {
-    const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', txt: { packages: '', pbm: '', mounts: '', vars: 'A=1\nB=2' } } };
+    const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', txt: { packages: '', note: '', mounts: '', vars: 'A=1\nB=2' } } };
     const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
     ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
     for (const space of [{ admin: false, login: 'alice', backends: [] }, null]) { ctx.whoSpace = space; const p = new N('div'); stPageProjet(p); const x = p.text(); assert.ok(/Variables/.test(x) && /pas de secret/.test(x) && /EXTRA_ENVS/.test(x), 'ligne Variables : ' + x.slice(0, 160)); }
     ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
     ST.pj.d.env.txt.vars = 'A=1\nB=3\nC=x=y'; // B modifiée, C ajoutée, A gardée
     const ch = pjEnvChanges().map((c) => c.op + ':' + c.at.join('.') + '=' + (c.value === undefined ? '' : c.value));
-    assert.strictEqual(JSON.stringify(ch), JSON.stringify(['set:env.B=3', 'set:env.C=x=y']));
+    assert.strictEqual(JSON.stringify(ch), JSON.stringify(['set:env.B=3', 'set:env.C=x=y', 'delete:packages_by_manager='])); // forme unique (#328) : l'ancienne clé est retirée à chaque enregistrement
     ST.pj.d.env.txt.vars = 'A=1'; const del = pjEnvChanges().map((c) => c.op + ':' + c.at.join('.'));
-    assert.strictEqual(JSON.stringify(del), JSON.stringify(['delete:env.B']));
+    assert.strictEqual(JSON.stringify(del), JSON.stringify(['delete:env.B', 'delete:packages_by_manager']));
   });
   // 9. RÈGLE PERMANENTE : le multiuser ne change PAS le comportement de l'ADMIN (composants partagés restreints à l'espace utilisateur)
   ctx.whoSpace = null; // espace de l'admin

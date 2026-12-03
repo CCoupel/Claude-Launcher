@@ -2169,7 +2169,8 @@ function trustRows(info) {
   const add = (label, items, tone) => { if (items && items.length) rows.push({ label, items: items.map(safeText), tone: tone || '' }); };
   if (sp.image) add('Image', [sp.image + (info.chosenImage && info.chosenImage !== sp.image ? ' (au lieu de ' + info.chosenImage + ' choisie)' : '')]);
   add('Paquets', sp.packages);
-  add('Paquets par gestionnaire', Object.keys(sp.packagesByManager || {}).sort().map((k) => k + ' : ' + [].concat(sp.packagesByManager[k] || []).join(', ')));
+  add('Délais du démarrage', Object.keys(sp.timeouts || {}).sort().map((k) => k + ' : ' + sp.timeouts[k] + ' s'));
+  add('Paquets — avertissement', sp.packagesWarnings, 'warn'); // ex. « obsolète » : dans l'approbation, jamais en bandeau d'ouverture
   add('setup', sp.setup, 'warn'); add('on_start', sp.onStart, 'warn'); add('watch', sp.watch);
   add('Montages', (sp.mounts || []).map((m) => (m.path || '') + (m.ro ? ' (lecture)' : ' (écriture)')), 'err');
   add('Scripts du dépôt', (info && info.risk && info.risk.scripts) || [], 'err');

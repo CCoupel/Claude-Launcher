@@ -1140,13 +1140,41 @@ const DOCS = { conf: { kind: 'config.conf', pages: ['launcher', 'plateforme'] },
 const HUB_EFF = ['browser_paths', 'browser_server', 'browser_device', 'desktop_web']; // clés des rubriques « Serveur de maquettes » / « Interface web » : résolues par le Go (model.resolved)
 const docOfPage = () => Object.keys(DOCS).find((k) => DOCS[k].pages.includes(ST.page)) || '';
 
+// Format unique des paquets et délais du démarrage (#328) : une entrée = un paquet `[gestionnaire:]nom` ; délais réglables, espace utilisateur et projet seulement
+const TM_FIELDS = [
+  { key: 'packages', label: 'Installation des paquets', def: 600, min: 30, max: 1800 },
+  { key: 'setup_command', label: 'Une commande de setup', def: 300, min: 10, max: 1800 },
+  { key: 'setup', label: 'Setup en entier', def: 900, min: 30, max: 3600 },
+];
+const tmText = (m) => { const o = {}; for (const f of TM_FIELDS) o['t_' + f.key] = m && m[f.key] != null ? String(m[f.key]) : ''; return o; }; // préfixe t_ : les clés des délais ne doivent pas écraser celles des listes
+function tmValue(t) { const o = {}; for (const f of TM_FIELDS) { const v = String((t && t['t_' + f.key]) || '').trim(); if (v !== '') o[f.key] = /^\d+$/.test(v) ? Number(v) : v; } return o; }
+function tmChange(nt, ot, ch) { // brouillon texte → changement configApply ; rien si inchangé
+  const nv = tmValue(nt), ov = tmValue(ot);
+  if (JSON.stringify(nv) === JSON.stringify(ov)) return;
+  ch.push(Object.keys(nv).length ? { op: 'set', at: ['timeouts'], value: nv } : { op: 'delete', at: ['timeouts'] });
+}
+function tmRows(t, onInput) { // trois champs numériques, construits avec stInput
+  return TM_FIELDS.map((f) => {
+    const i = stInput(t['t_' + f.key] || '', (v) => { t['t_' + f.key] = v; onInput(); }, String(f.def), 'w');
+    i.inputMode = 'numeric'; i.title = 'de ' + f.min + ' à ' + f.max + ' s ; vide = ' + f.def + ' s';
+    const w = el('span', 'stfont'); w.append(i, el('span', 'dim', 's'));
+    return [f.label, w, 'de ' + f.min + ' à ' + f.max + ' s ; vide : ' + f.def + ' s'];
+  });
+}
+const PKG_HINT = 'un paquet par ligne — « gh », ou préfixé pour une distribution : « apt:gh », « apk:github-cli », « dnf:gh ». Sans préfixe : toutes les images ; une ligne d\'un autre gestionnaire que celui de l\'image est ignorée. Une entrée = un paquet.';
+const PKG_HINT_ROOT = PKG_HINT + ' Installés en root au démarrage du conteneur, avant l\'ouverture.';
+const SETUP_HINT = 'une commande par ligne, jouée sous ton uid (sudo possible) une fois tous les paquets installés, à la création ; le setup global passe avant celui du projet';
+const ONSTART_HINT = 'une commande par ligne, jouée à chaque démarrage, une fois le projet prêt (après les paquets et le setup) ; global puis projet';
+const PKG_NOTE = (n) => (n ? el('p', 'note warn', '⚠ ' + n) : null);
+
 function docDraftOf(id, m) {
   const d = {};
   if (id === 'conf') {
     d.v = {}; d.reset = {}; d.token = ''; d.tokenDel = false;
     for (const x of m.settings || []) d.v[x.key] = confDisplay(x, x.value);
   } else if (id === 'env') {
-    d.txt = { packages: (m.packages || []).join('\n'), setup: (m.setup || []).join('\n'), on_start: (m.on_start || []).join('\n'), pbm: pjPbmText(m.packages_by_manager) };
+    d.txt = Object.assign({ packages: (m.packages || []).join('\n'), setup: (m.setup || []).join('\n'), on_start: (m.on_start || []).join('\n') }, tmText(m.timeouts));
+    d.note = m.packages_note || '';
   } else {
     // valeur EFFECTIVE de ce poste et de ce système (#183) : model.resolved, calculée par le Go champ par champ
     const s = Object.assign({}, m.settings || {}), rs = m.resolved || {};
@@ -1221,8 +1249,11 @@ function docChanges(id) {
     }
   } else if (id === 'env') {
     for (const k of ['packages', 'setup', 'on_start']) put([k], stLines(d.txt[k]), stLines(o.txt[k]), !stLines(d.txt[k]).length);
-    const nm = pjParsePbm(d.txt.pbm), om = pjParsePbm(o.txt.pbm);
-    if (pjSorted(nm) !== pjSorted(om)) ch.push(Object.keys(nm).length ? { op: 'set', at: ['packages_by_manager'], value: nm } : { op: 'delete', at: ['packages_by_manager'] });
+    if (stUserSpace()) tmChange(d.txt, o.txt, ch);
+    if (ch.length) { // forme unique : l'ancienne clé est retirée à chaque enregistrement ; ses entrées (déjà converties dans « Paquets ») sont réécrites
+      if (D.d.note && !ch.some((c) => c.at[0] === 'packages' && c.op === 'set')) ch.push({ op: 'set', at: ['packages'], value: stLines(d.txt.packages) });
+      ch.push({ op: 'delete', at: ['packages_by_manager'] });
+    }
   } else {
     const pa = (t) => stLines(t).map((l) => { const [a, b] = l.split('=>'); return { local: (a || '').trim(), remote: (b || '').trim() }; });
     const bp = (t) => stLines(t).map((l) => { const [a, rest] = l.split('=>'); const [h, os] = (rest || '').split('|'); const r = { container: (a || '').trim(), host: (h || '').trim() }; if (os && os.trim()) r.os = os.trim(); return r; });
@@ -1500,11 +1531,15 @@ function confShow(x) {
 function stPageEnv(p) {
   docPage(p, 'env', 'Conteneurs — ajouts communs', 'Ajouté à l\'environnement de chaque conteneur, avant ce que demandent le template et le projet.', (D) => {
     const t = D.d.txt, f = [];
-    f.push(['Paquets', stArea(t.packages, (v) => { t.packages = v; }, 4), 'un paquet par ligne']);
-    f.push(['Paquets par gestionnaire', stArea(t.pbm, (v) => { t.pbm = v; }, 2), 'une ligne par gestionnaire : apt: git jq']);
-    f.push(['setup', stArea(t.setup, (v) => { t.setup = v; }, 3), 'une commande par ligne, jouée à la création du conteneur']);
-    f.push(['on_start', stArea(t.on_start, (v) => { t.on_start = v; }, 3), 'une commande par ligne, jouée à chaque démarrage']);
-    p.appendChild(stBox('Outillage du launcher', stForm(f), el('span', 'dim', 'env.yaml (launcher)')));
+    const usr = stUserSpace();
+    f.push(['Paquets', stArea(t.packages, (v) => { t.packages = v; }, 4), usr ? PKG_HINT_ROOT : PKG_HINT]);
+    f.push(['setup', stArea(t.setup, (v) => { t.setup = v; }, 3), SETUP_HINT]);
+    f.push(['on_start', stArea(t.on_start, (v) => { t.on_start = v; }, 3), ONSTART_HINT]);
+    const nt = PKG_NOTE(D.d.note), box = el('div');
+    if (nt) box.appendChild(nt);
+    box.appendChild(stForm(f));
+    p.appendChild(stBox('Outillage du launcher', box, el('span', 'dim', 'env.yaml (launcher)')));
+    if (usr) { const ff = tmRows(t, () => stRenderFoot()); p.appendChild(stBox('Délais du démarrage', stForm(ff), el('span', 'dim', 'secondes · jamais chez l\'admin'))); }
   });
 }
 
@@ -1676,7 +1711,7 @@ const LAYOUT_LABELS = { top: 'Leader en haut', left: 'Leader à gauche' }; // #1
 const PJ_LISTS = ['packages', 'setup', 'on_start', 'watch', 'local'];
 const PJ_LABEL = { packages: 'Paquets', setup: 'setup', on_start: 'on_start', watch: 'watch', local: 'Dossiers local' };
 const PJ_HINT = {
-  packages: 'un paquet par ligne', setup: 'une commande par ligne, jouée à la création', on_start: 'une commande par ligne, jouée à chaque démarrage',
+  packages: PKG_HINT_ROOT, setup: SETUP_HINT, on_start: ONSTART_HINT,
   watch: 'un chemin par ligne', local: 'un dossier du projet par ligne, gardé dans le conteneur (non partagé)',
 };
 
@@ -1688,20 +1723,13 @@ function pjColorCss(n) { // indice tmux 256 → couleur CSS
   const m = n - 16, c = (v) => (v ? 55 + v * 40 : 0);
   return 'rgb(' + c(Math.floor(m / 36)) + ',' + c(Math.floor(m / 6) % 6) + ',' + c(m % 6) + ')';
 }
-const pjPbmText = (m) => Object.keys(m || {}).sort().map((k) => k + ': ' + (m[k] || []).join(' ')).join('\n');
 // Variables d'environnement du projet (#285, `env:` de l'env.yaml) : une ligne NOM=valeur ; le projet l'emporte sur EXTRA_ENVS (Launcher › Claude Code).
 const pjVarsText = (m) => Object.keys(m || {}).sort().map((k) => k + '=' + m[k]).join('\n');
 function pjParseVars(t) { const o = {}; for (const l of stLines(t)) { const i = l.indexOf('='); if (i > 0) o[l.slice(0, i).trim()] = l.slice(i + 1); } return o; }
 const pjMountsText = (a) => (a || []).map((x) => x.path + (x.ro === false ? ':rw' : '')).join('\n');
-function pjParsePbm(t) {
-  const o = {};
-  for (const l of stLines(t)) { const i = l.indexOf(':'); if (i < 0) continue; const k = l.slice(0, i).trim(), v = l.slice(i + 1).split(/\s+/).filter(Boolean); if (k && v.length) o[k] = v; }
-  return o;
-}
 function pjParseMounts(t) {
   return stLines(t).map((l) => (/:rw$/.test(l) ? { path: l.replace(/:rw$/, ''), ro: false } : { path: l.replace(/:ro$/, '') }));
 }
-const pjSorted = (o) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]));
 
 async function pjLoad(keepDraft) {
   const path = ST.project;
@@ -1713,8 +1741,8 @@ async function pjLoad(keepDraft) {
     const e = r.env || {};
     const txt = {};
     for (const k of PJ_LISTS) txt[k] = (e[k] || []).join('\n');
-    txt.pbm = pjPbmText(e.packages_by_manager); txt.mounts = pjMountsText(e.mounts); txt.vars = pjVarsText(e.env);
-    ST.pj = { path, loading: false, data: r, opt: pjOptInit(r.options, r.warnings), orig: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', txt: stClone(txt) } },
+    Object.assign(txt, tmText(e.timeouts)); txt.mounts = pjMountsText(e.mounts); txt.vars = pjVarsText(e.env);
+    ST.pj = { path, loading: false, data: r, opt: pjOptInit(r.options, r.warnings), orig: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', note: e.packages_note || '', txt: stClone(txt) } },
       d: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', txt } },
       merged: r.merged || [], mergedProblems: null, result: null, mtime: r.envMtime || '' };
   } catch (e) { ST.pj = { path, loading: false, err: e.message }; }
@@ -1730,13 +1758,16 @@ function pjEnvChanges() {
   };
   for (const k of ['image', 'prefer']) put(k, n[k].trim(), o[k], !n[k].trim());
   for (const k of PJ_LISTS) put(k, stLines(n.txt[k]), stLines(o.txt[k]), !stLines(n.txt[k]).length);
-  const nm = pjParsePbm(n.txt.pbm), om = pjParsePbm(o.txt.pbm);
-  if (pjSorted(nm) !== pjSorted(om)) ch.push(Object.keys(nm).length ? { op: 'set', at: ['packages_by_manager'], value: nm } : { op: 'delete', at: ['packages_by_manager'] });
+  tmChange(n.txt, o.txt, ch);
   const nmo = pjParseMounts(n.txt.mounts), omo = pjParseMounts(o.txt.mounts);
   put('mounts', nmo, omo, !nmo.length);
   const nv = pjParseVars(n.txt.vars), ov = pjParseVars(o.txt.vars); // une variable = une entrée d'`env:` (le serveur valide : noms réservés, `$`, tailles)
   for (const k of Object.keys(nv)) if (!(k in ov) || ov[k] !== nv[k]) ch.push({ op: 'set', at: ['env', k], value: nv[k] });
   for (const k of Object.keys(ov)) if (!(k in nv)) ch.push({ op: 'delete', at: ['env', k] });
+  if (ch.length) { // forme unique : l'ancienne clé est retirée à chaque enregistrement ; ses entrées (déjà converties dans « Paquets ») sont réécrites
+    if (o.note && !ch.some((c) => c.at[0] === 'packages' && c.op === 'set')) ch.push({ op: 'set', at: ['packages'], value: stLines(n.txt.packages) });
+    ch.push({ op: 'delete', at: ['packages_by_manager'] });
+  }
   return ch;
 }
 function pjExecChanged() { const p = ST.pj; return !!(p && p.d && (p.d.backend !== p.orig.backend || p.d.image !== p.orig.image)); }
@@ -1849,9 +1880,11 @@ function stPageProjet(p) {
   const env = el('div');
   const f2 = [['Image', stInput(d.env.image, (v) => { d.env.image = v; pjPreview(); }, 'image du projet (surcharge le template)')]];
   for (const k of PJ_LISTS) f2.push([PJ_LABEL[k], pjArea(k, k === 'packages' ? 4 : 3), PJ_HINT[k]]);
-  f2.push(['Paquets par gestionnaire', stArea(d.env.txt.pbm, (v) => { d.env.txt.pbm = v; pjPreview(); }, 2), 'une ligne par gestionnaire : apt: git jq']);
+  f2.push(['Délais du démarrage', el('span', 'dim', 'en secondes ; vide = valeur par défaut'), 'attente du démarrage d\'un conteneur d\'utilisateur ; le plus précis l\'emporte (projet > espace utilisateur)']);
+  for (const row of tmRows(d.env.txt, () => { pjPreview(); stRenderFoot(); })) f2.push(row);
   f2.push(['Montages', stArea(d.env.txt.mounts, (v) => { d.env.txt.mounts = v; pjPreview(); }, 3), 'un chemin par ligne, lecture seule ; « :rw » en fin de ligne pour écrire']);
   f2.push(['Variables', stArea(d.env.txt.vars || '', (v) => { d.env.txt.vars = v; pjPreview(); }, 3), 'NOM=valeur, une par ligne ; l\'emporte sur le réglage global EXTRA_ENVS · pas de secret ici : le fichier est versionné avec le dépôt, utilise EXTRA_ENVS (Launcher › Claude Code) pour un secret']);
+  const pnote = PKG_NOTE(d.env.note); if (pnote) env.appendChild(pnote);
   env.appendChild(stForm(f2)); env.id = 'pjf-env';
   const lk = envLock({ open }, 'project-env', r); // #216 : env.yaml en lecture seule (projet ouvert, autre launcher, conteneur actif : serveur)
   if (lk.locked) {
