@@ -30,8 +30,8 @@ const ctx = {
   },
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges, tmValue };', ctx);
-const { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges, tmValue, TM_FIELDS };', ctx);
+const { TM_FIELDS, ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges } = ctx.__t;
 let ko = 0;
 const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
 const mk = (m) => { const d = docDraftOf('env', m); ST.docs = { env: { d, o: JSON.parse(JSON.stringify(d)), loading: false, exists: true } }; return ST.docs.env; };
@@ -69,10 +69,14 @@ check('réglages du projet : délais présents, pas d\'ancien champ, changements
   const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '', packages_x: '' } } };
   const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
   ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
+  ctx.whoSpace = null; const pa = new N('div'); stPageProjet(pa); assert.ok(!/Délais du démarrage/.test(pa.text()), 'projet admin : pas de délais');
+  ST.pj.d.env.txt.t_setup = '700'; assert.ok(!pjEnvChanges().some((c) => c.at[0] === 'timeouts'), 'admin : délais jamais envoyés'); ST.pj.d.env.txt.t_setup = '';
+  ctx.whoSpace = { admin: false, login: 'a', backends: [] };
   const p = new N('div'); stPageProjet(p); const x = p.text(); assert.ok(/Délais du démarrage/.test(x) && !/par gestionnaire/.test(x));
   assert.strictEqual(pjEnvChanges().length, 0);
   ST.pj.d.env.txt.packages = 'gh\napk:jq'; ST.pj.d.env.txt.t_setup = '700';
   assert.strictEqual(fmt(pjEnvChanges()), fmt([{ op: 'set', at: ['packages'], value: ['gh', 'apk:jq'] }, { op: 'set', at: ['timeouts'], value: { setup: 700 } }, { op: 'delete', at: ['packages_by_manager'] }]));
 });
+if (process.argv[3] === 'fields') { console.log(JSON.stringify(TM_FIELDS)); process.exit(0); }
 if (ko) { console.log(ko + ' KO'); process.exit(1); }
 console.log('OK');

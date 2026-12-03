@@ -1142,7 +1142,7 @@ const docOfPage = () => Object.keys(DOCS).find((k) => DOCS[k].pages.includes(ST.
 
 // Format unique des paquets et délais du démarrage (#328) : une entrée = un paquet `[gestionnaire:]nom` ; délais réglables, espace utilisateur et projet seulement
 const TM_FIELDS = [
-  { key: 'packages', label: 'Installation des paquets', def: 600, min: 30, max: 1800 },
+  { key: 'packages', label: 'Installation des paquets', def: 300, min: 30, max: 1800 },
   { key: 'setup_command', label: 'Une commande de setup', def: 300, min: 10, max: 1800 },
   { key: 'setup', label: 'Setup en entier', def: 900, min: 30, max: 3600 },
 ];
@@ -1758,7 +1758,7 @@ function pjEnvChanges() {
   };
   for (const k of ['image', 'prefer']) put(k, n[k].trim(), o[k], !n[k].trim());
   for (const k of PJ_LISTS) put(k, stLines(n.txt[k]), stLines(o.txt[k]), !stLines(n.txt[k]).length);
-  tmChange(n.txt, o.txt, ch);
+  if (stUserSpace()) tmChange(n.txt, o.txt, ch);
   const nmo = pjParseMounts(n.txt.mounts), omo = pjParseMounts(o.txt.mounts);
   put('mounts', nmo, omo, !nmo.length);
   const nv = pjParseVars(n.txt.vars), ov = pjParseVars(o.txt.vars); // une variable = une entrée d'`env:` (le serveur valide : noms réservés, `$`, tailles)
@@ -1880,8 +1880,10 @@ function stPageProjet(p) {
   const env = el('div');
   const f2 = [['Image', stInput(d.env.image, (v) => { d.env.image = v; pjPreview(); }, 'image du projet (surcharge le template)')]];
   for (const k of PJ_LISTS) f2.push([PJ_LABEL[k], pjArea(k, k === 'packages' ? 4 : 3), PJ_HINT[k]]);
-  f2.push(['Délais du démarrage', el('span', 'dim', 'en secondes ; vide = valeur par défaut'), 'attente du démarrage d\'un conteneur d\'utilisateur ; le plus précis l\'emporte (projet > espace utilisateur)']);
-  for (const row of tmRows(d.env.txt, () => { pjPreview(); stRenderFoot(); })) f2.push(row);
+  if (stUserSpace()) { // contrat §7 bis : `timeouts` réservé aux conteneurs d'utilisateur (ignoré chez l'admin)
+    f2.push(['Délais du démarrage', el('span', 'dim', 'en secondes ; vide = valeur par défaut'), 'attente du démarrage d\'un conteneur d\'utilisateur ; le plus précis l\'emporte (projet > espace utilisateur)']);
+    for (const row of tmRows(d.env.txt, () => { pjPreview(); stRenderFoot(); })) f2.push(row);
+  }
   f2.push(['Montages', stArea(d.env.txt.mounts, (v) => { d.env.txt.mounts = v; pjPreview(); }, 3), 'un chemin par ligne, lecture seule ; « :rw » en fin de ligne pour écrire']);
   f2.push(['Variables', stArea(d.env.txt.vars || '', (v) => { d.env.txt.vars = v; pjPreview(); }, 3), 'NOM=valeur, une par ligne ; l\'emporte sur le réglage global EXTRA_ENVS · pas de secret ici : le fichier est versionné avec le dépôt, utilise EXTRA_ENVS (Launcher › Claude Code) pour un secret']);
   const pnote = PKG_NOTE(d.env.note); if (pnote) env.appendChild(pnote);
