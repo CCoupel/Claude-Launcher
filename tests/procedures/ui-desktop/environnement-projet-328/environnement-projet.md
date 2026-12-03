@@ -80,18 +80,19 @@
 
 ---
 
-### Scenario 5 — #328 : changement d'environnement sur un projet ouvert
+### Scenario 5 — #328 : changement d'environnement sur un projet ouvert (redemarrage)
 
 **Validation** : HUMAIN — **Issues** : #328
 
-**Objectif** : modifier l'environnement (paquets, setup, watch, timeouts) d'un projet dont le conteneur existe est applique a l'ouverture suivante, avec accord si une session est ouverte ; le stockage est conserve.
+**Objectif** : modifier l'environnement (paquets, setup, watch, timeouts) d'un projet dont le conteneur est « pret » avec un autre environnement le **redemarre** (k8s : le pod est supprime puis recree par le StatefulSet ; docker/podman : `restart`) pour rejouer le demarrage ; avec une session ouverte, la question `[o/N]` est posee ; le stockage est conserve. Le conteneur est de definition `cl.boot=4` (marque `DISABLE_AUTOUPDATER=1`) : un projet cree avant ce lot est mis a niveau par le meme redemarrage (contrat §5 bis).
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Projet ouvert avec une session en cours ; creer `~/temoin.txt` dans le terminal. Ajouter `tree` aux paquets du projet, ouvrir de nouveau. | Question de recreation `[o/N]` (une session existe). | | |
-| 2 | Repondre `N`. | Rien n'est recree, la session continue. | | |
-| 3 | Rouvrir et repondre `o`. | Conteneur/pod recree ; `tree` repond ; `~/temoin.txt` toujours present (volume conserve). | | |
-| 4 | Modifier seulement `timeouts.packages` (ex. 600), rouvrir. | Meme comportement qu'a l'etape 1 (un delai fait partie de l'environnement). | | |
+| 1 | Projet ouvert avec une session en cours ; creer `~/temoin.txt` dans le terminal. Ajouter `tree` aux paquets du projet, ouvrir de nouveau. | Question de redemarrage `[o/N]` (une session existe). | | |
+| 2 | Repondre `N`. | Rien n'est redemarre, la session continue, un bandeau dit que le changement n'est pas applique. | | |
+| 3 | Rouvrir et repondre `o`. | Conteneur/pod redemarre (la session precedente disparait) ; ouverture reussie ; `tree` repond ; `~/temoin.txt` toujours present (stockage conserve). | | |
+| 4 | Modifier seulement `timeouts.packages` (ex. 600), rouvrir (sans session ouverte). | Redemarrage **sans question** (aucune session a perdre), puis ouverture reussie. | | |
+| 5 | Terminal : `echo $DISABLE_AUTOUPDATER` (ou inspecter le conteneur : label `cl.boot=4`). | `1` ; definition a jour. | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 

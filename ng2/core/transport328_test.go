@@ -76,3 +76,51 @@ func TestTransport328DockerArgvHasNoEnvValues(t *testing.T) {
 		}
 	}
 }
+
+// Vrai contrat du canal (§5 bis, tel que livré) : les VALEURS ne voyagent que par le stdin d'un exec sous l'uid, vers <marqueurs>/env, lu sans exécution.
+// Le texte de l'exec (argv) et le script de démarrage ne portent aucune valeur ; le fichier porte les variables, une par ligne.
+func TestTransport328EnvFileCarriesValuesOnlyThere(t *testing.T) {
+	env := canaryEnv328()
+	file, err := userEnvFile(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"CL_PKGS=" + canaryPkg328 + " apt:" + canaryPkg328 + "2\n", "CL_TIMEOUT_PACKAGES=600\n", "CL_TIMEOUT_SETUP=1200\n", "CL_TIMEOUT_SETUP_COMMAND=300\n", "CL_WATCH=" + canaryWatch328 + "\n", "CL_ENV_FP=" + UserEnvFingerprint(env) + "\n"} {
+		if !strings.Contains(file, want) {
+			t.Errorf("fichier d'environnement sans %q :\n%s", want, file)
+		}
+	}
+	if strings.Contains(file, canarySetup328) { // CL_SETUP est en base64, jamais en clair
+		t.Errorf("setup en clair dans le fichier :\n%s", file)
+	}
+	for _, l := range strings.Split(strings.TrimRight(file, "\n"), "\n") {
+		if !strings.HasPrefix(l, "CL_") || strings.Count(l, "=") < 1 {
+			t.Errorf("ligne mal formée (une variable CL_ par ligne, jamais du shell) : %q", l)
+		}
+	}
+	for name, s := range map[string]string{"dépôt (argv de l'exec)": userEnvDeposit, "script de démarrage": UserBootstrapScript(1000, 1000)} {
+		for _, c := range []string{canaryPkg328, canarySetup328, canaryWatch328} {
+			if strings.Contains(s, c) {
+				t.Errorf("%s porte la valeur %q", name, c)
+			}
+		}
+	}
+}
+
+// Bornes du canal : setup ≤ 32 Kio avant encodage, chemins watch sans caractère de contrôle ni « : » (séparateur).
+func TestTransport328EnvFileRefusals(t *testing.T) {
+	if _, err := userEnvFile(EnvSpec{Setup: []string{strings.Repeat("a", 32<<10+1)}}); err == nil {
+		t.Error("setup de plus de 32 Kio accepté")
+	}
+	if _, err := userEnvFile(EnvSpec{Setup: []string{strings.Repeat("a", 32<<10-1)}}); err != nil {
+		t.Errorf("setup de 32 Kio refusé : %v", err)
+	}
+	for _, w := range []string{"a:b", "a\nb"} {
+		if _, err := userEnvFile(EnvSpec{Watch: []string{w}}); err == nil {
+			t.Errorf("watch %q accepté", w)
+		}
+	}
+	if _, err := userEnvFile(EnvSpec{Packages: []string{"a b"}}); err == nil {
+		t.Error("paquet à espace accepté en défense en profondeur")
+	}
+}
