@@ -159,6 +159,7 @@ if [ -f "$L" ] && [ "$(stat -c %s "$L" 2>/dev/null || echo 0)" -gt 1048576 ]; th
 ( umask 077; : >> "$L" ) 2>/dev/null; chmod 0600 "$L" 2>/dev/null # 0600 pendant l'installation ; 0644 après masquage des identifiants d'URL (fin de cette section)
 echo "== $(date -u +%Y%m%dT%H%M%SZ) démarrage : outils requis (tmux git curl gh sudo)" >> "$L"
 ph() { $SP /bin/sh -c 'rm -f "$2"; printf %s "$1" > "$2"' sh "$1" "$K/phase" 2>/dev/null; }
+ph start # F1 : la phase d'un démarrage précédent (conteneur redémarré) est effacée dès le début — jamais une phase « env » périmée qui ferait déposer un environnement aussitôt supprimé
 T=""; TG=""; if command -v timeout >/dev/null 2>&1; then T="timeout ${CL_PKG_TIMEOUT:-120}"; TG="timeout ${CL_PKG_TIMEOUT_GH:-90}"; fi
 AO="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::Retries=1"
 PM=""; if command -v apt-get >/dev/null 2>&1; then PM=apt; elif command -v apk >/dev/null 2>&1; then PM=apk; elif command -v dnf >/dev/null 2>&1; then PM=dnf; fi
@@ -246,7 +247,9 @@ const UserEnvReceive = `EF="$K/env"`
 //
 // Variables attendues : SP, K, L, U, G, miss, ph(), aptupd() et upd (UserToolsEssential), PM.
 const UserEnvPhases = `num() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
+lmask() { if sed 's#://[^ ]*@#://***@#g' "$L" > "$L.new" 2>/dev/null && mv -f "$L.new" "$L"; then chmod 0644 "$L" 2>/dev/null; else rm -f "$L.new" 2>/dev/null; fi; } # masque les identifiants d'URL AVANT de rendre le journal lisible par l'uid (masquage en échec = reste en 0600)
 if [ -z "$miss" ]; then
+  chmod 0600 "$L" 2>/dev/null # le journal ne redevient lisible qu'après masquage (lmask), y compris sur échec
   # ── réception : l'environnement du projet est lu par le launcher (fichiers du volume, approbation scellée) puis déposé par un exec (stdin) — jamais dans l'argv ni le spec ──
   if [ "$DISABLE_AUTOUPDATER" = 1 ] && [ -z "${CL_PKGS+x}" ]; then
     rm -f "$EF" 2>/dev/null; ph env # le fichier d'un démarrage précédent est retiré AVANT d'annoncer la phase : le launcher dépose l'environnement frais après l'avoir vue
@@ -261,17 +264,20 @@ if [ -z "$miss" ]; then
     done < "$EF"
     rm -f "$EF" 2>/dev/null
     case "$CL_ENV_FP" in *[!0-9a-f]*) CL_ENV_FP="" ;; esac
-    case "$CL_SETUP" in *[!A-Za-z0-9+/=]*) echo "setup en échec : environnement du projet invalide (CL_SETUP)" >&2; exit 1 ;; esac
+    case "$CL_SETUP" in *[!A-Za-z0-9+/=]*) echo "setup en échec : environnement du projet invalide (CL_SETUP)" >&2; lmask; exit 1 ;; esac
   fi
   TP=$(num "$CL_TIMEOUT_PACKAGES" 300); TSC=$(num "$CL_TIMEOUT_SETUP_COMMAND" 300); TS=$(num "$CL_TIMEOUT_SETUP" 900)
   # ── 4 bis : paquets, en root ──
-  pk=""; np=0; seen=" "; set -f
+  PRC="${CL_POLICY_RC_PATH:-/usr/sbin/policy-rc.d}"; cp=""
+  # F4 : un policy-rc.d ORPHELIN du lanceur (SIGKILL, OOM : repère « # cl-boot ») bloquerait les services pour toute la vie du conteneur ; celui de l'image (sans repère) n'est jamais touché
+  if [ -f "$PRC" ] && head -n 3 "$PRC" 2>/dev/null | grep -qx '# cl-boot'; then rm -f "$PRC" 2>/dev/null; fi
+  pk=""; np=0; seen=" "; unk=""; set -f
   for w in $CL_PKGS; do
     p=""; n=$w
     case $w in *:*) p=${w%%:*}; n=${w#*:} ;; esac
     case $p in ''|apt|apk|dnf|zypper|yum|microdnf) ;; *) echo "paquet refusé (gestionnaire inconnu) : $w" >> "$L"; continue ;; esac
     case $p in yum|microdnf) p=dnf ;; esac
-    if ! printf %s "$n" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9+._-]{0,98}[A-Za-z0-9._])?$'; then echo "paquet refusé (nom invalide) : $w" >> "$L"; continue; fi
+    if ! printf %s "$n" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9+._-]{0,98}[A-Za-z0-9])?$'; then echo "paquet refusé (nom invalide) : $w" >> "$L"; continue; fi
     case "$p" in
       '') ;;
       "$PM") ;;
@@ -285,27 +291,39 @@ if [ -z "$miss" ]; then
   if [ -n "$pk" ]; then
     ph packages; echo "-- paquets du projet :$pk" >> "$L"
     todo=""
+    aexact() { apt-cache pkgnames "$1" 2>/dev/null | grep -qxF -- "$1"; } # M1 : apt-get install lit un nom inconnu comme une EXPRESSION (« x.deb » = des centaines de paquets) : le nom doit exister À L'IDENTIQUE
     for n in $pk; do
       case "$PM" in
         apt) dpkg -s "$n" 2>/dev/null | grep -q '^Status: install ok installed' && continue ;;
         apk) if apk info -e "$n" >/dev/null 2>/dev/null; then continue; fi ;;
         dnf) if rpm -q "$n" >/dev/null 2>/dev/null; then continue; fi ;;
       esac
+      if [ "$PM" = apt ] && command -v apt-cache >/dev/null 2>/dev/null; then
+        if ! aexact "$n"; then
+          aptupd ""
+          if ! aexact "$n"; then echo "paquet inconnu des dépôts de l'image : $n (nom exact absent)" >> "$L"; unk="$unk $n"; continue; fi
+        fi
+      fi
       todo="$todo $n"
     done
+    if [ -n "$unk" ]; then
+      m="paquets introuvables dans les dépôts (nom exact) :$unk — voir le journal /var/log/cl-install.log ; corrige la liste (Mes paramètres › Conteneurs ou env.yaml du projet)"
+      echo "$m" >> "$L"; lmask; echo "$m" >&2; exit 1
+    fi
     if [ -n "$todo" ]; then
-      PRC="${CL_POLICY_RC_PATH:-/usr/sbin/policy-rc.d}"; prc=""
+      prc=""
       if [ "$PM" = apt ] && [ ! -e "$PRC" ] && [ -d "$(dirname "$PRC")" ]; then
-        if printf '#!/bin/sh\nexit 101\n' > "$PRC" 2>/dev/null && chmod 0755 "$PRC" 2>/dev/null; then prc=1; trap 'rm -f "$PRC"' EXIT INT TERM; fi
+        if printf '#!/bin/sh\n# cl-boot\nexit 101\n' > "$PRC" 2>/dev/null && chmod 0755 "$PRC" 2>/dev/null; then prc=1; trap 'rm -f "$PRC"' EXIT; trap 'kill $cp 2>/dev/null; rm -f "$PRC"; exit 143' INT TERM; fi
       fi
       pdl=$(( $(date +%s) + TP ))
       pt() { r=$(( pdl - $(date +%s) )); [ "$r" -gt 0 ] || return 124; if command -v timeout >/dev/null 2>&1; then echo "timeout $r"; else echo ""; fi; }
+      bgrun() { "$@" >>"$L" 2>&1 </dev/null & cp=$!; wait $cp; } # en arrière-plan + wait : un SIGTERM interrompt l'attente (le trap tue l'enfant, retire policy-rc.d et sort)
       pm() { # $1 : préfixe de délai, $2... : paquets
         t=$1; shift
         case "$PM" in
-          apt) DEBIAN_FRONTEND=noninteractive $t apt-get $AO install -y -qq --no-install-recommends "$@" >>"$L" 2>&1 ;;
-          apk) $t apk add --no-cache "$@" >>"$L" 2>&1 ;;
-          dnf) $t dnf install -y -q "$@" >>"$L" 2>&1 ;;
+          apt) bgrun env DEBIAN_FRONTEND=noninteractive $t apt-get $AO install -y -qq --no-install-recommends "$@" ;;
+          apk) bgrun $t apk add --no-cache "$@" ;;
+          dnf) bgrun $t dnf install -y -q "$@" ;;
           *) return 1 ;;
         esac
       }
@@ -323,7 +341,7 @@ if [ -z "$miss" ]; then
       if [ "$prc" = 1 ]; then rm -f "$PRC"; trap - EXIT INT TERM; fi
       if [ -n "$bad" ]; then
         m="paquets non installés :$bad — voir le journal /var/log/cl-install.log ; corrige la liste (Mes paramètres › Conteneurs ou env.yaml du projet) ou rouvre le projet pour réessayer"
-        echo "$m" >> "$L"; echo "$m" >&2; exit 1
+        echo "$m" >> "$L"; lmask; echo "$m" >&2; exit 1
       fi
     fi
   fi
@@ -353,12 +371,12 @@ $SL
 EOS
       if [ "${rc:-0}" != 0 ]; then
         m="setup en échec : $sline (code $rc) — voir le journal /var/log/cl-install.log ; le projet est conservé arrêté ; corrige le setup ou rouvre pour réessayer"
-        echo "$m" >> "$L"; echo "$m" >&2; exit 1
+        echo "$m" >> "$L"; lmask; echo "$m" >&2; exit 1
       fi
       $SP sh -c 'rm -f "$1"/setup-*; : > "$2"' sh "$K" "$K/setup-$H" 2>/dev/null
     fi
-    sed 's#://[^ ]*@#://***@#g' "$L" > "$L.new" 2>/dev/null && mv -f "$L.new" "$L" && chmod 0644 "$L" 2>/dev/null
   fi
+  lmask
   if [ -n "$CL_ENV_FP" ]; then $SP sh -c 'printf %s "$1" > "$2"' sh "$CL_ENV_FP" "$K/env-fp" 2>/dev/null; fi
 fi
 unset CL_PKGS CL_ENV_FP CL_SETUP CL_WATCH CL_TIMEOUT_PACKAGES CL_TIMEOUT_SETUP CL_TIMEOUT_SETUP_COMMAND

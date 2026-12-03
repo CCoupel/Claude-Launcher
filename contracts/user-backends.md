@@ -689,7 +689,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
          dossier `CL_MARK=/var/lib/claude-launcher/` du système de fichiers du conteneur (hors volume ; créé par le
          bootstrap root, donné à l'uid du traitement, écrit sous cet uid — jamais une écriture root qui suit un lien). Sous
          k8s c'était déjà le cas (`/space` n'y est pas un volume) ; sous docker/podman, `/space` est le volume entier,
-         d'où le partage corrigé ici. Conteneur créé avant la v7.1.1 (sans label `cl.boot` ; `2` et `3` lisent le nouveau chemin) : le launcher lit encore
+         d'où le partage corrigé ici. Conteneur créé avant la v7.1.1 (sans label `cl.boot` ; `2`, `3` et `4` lisent le nouveau chemin) : le launcher lit encore
          l'ancien chemin `/space/.claude-launcher/` (comportement inchangé jusqu'à sa recréation). Les marqueurs des hooks
          `setup-<empreinte>` et le verrou `hooks.lock` suivent la même règle (P5 retenu) : un `setup` est donc rejoué
          une fois par conteneur (recréation comprise) ;
@@ -710,7 +710,12 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     que le script attend (phase `env`, après gh et sudo) puis **lit sans l'exécuter** (liste fermée de noms, chaque valeur
     revalidée). Même canal pour k8s et docker/podman : jamais dans un `argv`, un spec, un label ni un `docker inspect` ;
     plus de `--env-file`. Le conteneur lancé par le launcher porte `DISABLE_AUTOUPDATER=1` (liste fermée existante) : c'est
-    ce qui active l'attente. L'empreinte réelle du démarrage joué est le marqueur `env-fp` (sous l'uid), comparé à l'ouverture ;
+    ce qui active l'attente. Un test fige ce couplage : la variable dans les deux définitions (k8s, docker/podman) **et**
+    l'attente dans le script. Retirer la variable de la liste fermée sans changer le script ferait sauter les paquets et
+    le `setup` sans erreur. Le script retire le fichier `env` d'un démarrage précédent **avant** d'annoncer la phase,
+    puis attend **sans délai** (voir « Environnement du projet changé », démarrage hors ouverture). Le fichier est écrit
+    sous l'uid : le root le lit ligne à ligne, ne garde que les noms de la liste fermée, revalide chaque valeur et ne
+    l'exécute jamais. Cela ne donne rien de plus que le `sudo` de l'uid (§8). L'empreinte réelle du démarrage joué est le marqueur `env-fp` (sous l'uid), comparé à l'ouverture ;
     `userBootVersion` passe à `4` (le script change : conteneurs antérieurs mis à niveau par le flux #327).
     4 bis. **paquets de l'utilisateur, en root** (après gh) :
        - chaque mot de `CL_PKGS` est **revalidé par le script** (même expression que §7 bis, `set -f`, sans expansion) ;
@@ -840,22 +845,37 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - docker/podman : `cpus`, `memory`, `pids_limit` changés **à chaud** par `docker update`, sans recréer. `shm_size` et
     `gpus` ne se changent pas sur un conteneur existant : le changement **recrée le conteneur après confirmation**
     (P27 tranché).
-- **[NEW #NEW-C] Environnement du projet changé** (paquets, `setup`, `watch` — §7 bis) : à l'ouverture, après l'approbation
-  (§6 bis) et la fusion, le launcher compare l'empreinte effective à `cl.env` de l'objet :
-  - **paquets ou `setup` changés** (définition différente) : k8s, patch du StatefulSet (variables + annotation), donc
-    nouveau pod ; docker/podman, recréation (déroulé P27 ci-dessous : mêmes labels, même volume, retour arrière), les
-    variables d'un conteneur n'étant pas modifiables ;
-  - **seul le contenu d'un fichier `watch` a changé** (le script écrit l'empreinte de démarrage dans `setup-<empreinte>`) :
-    redémarrage du conteneur ou du pod (définition inchangée) ;
-  - **sans session** : appliqué sans question (« environnement modifié : conteneur recréé ») ; **session existante** :
-    question du terminal d'ouverture (§8, même forme que E2-B) ; « non » → ouverture sans changement, bandeau
-    « environnement modifié non appliqué : Ferme puis Ouvre le projet » ;
-  - rien d'utile n'est perdu : le traitement n'a pas de root, il n'écrit hors volume que dans `/tmp` ;
-  - **création** d'un projet dont l'`env.yaml` déclare paquets ou `setup` : l'`env.yaml` du projet n'est lisible qu'une
-    fois le conteneur démarré (il est dans le volume, approuvé ensuite) : premier démarrage avec le commun seul, puis
-    une recréation sans question avant la première session ;
-  - **conteneur créé avant #NEW-C** (sans `cl.env`) : même règle (P7, recommandé : migré à la prochaine ouverture) ;
-    l'ancien chemin « `setup` par exec à l'ouverture » (`userenvhooks.go:46-60`) est supprimé.
+- **[NEW #NEW-C, CHANGED #328 LOT-4 — réalisé ainsi] Environnement du projet changé** (paquets, `setup`, `watch`,
+  `timeouts` — §7 bis) : l'environnement n'est plus dans la définition du conteneur (transport par la phase `env`,
+  étape 4 ci-dessus), donc **un redémarrage suffit toujours**, sans patch ni recréation. À l'ouverture, après
+  l'approbation (§6 bis) et la fusion, le launcher compare l'empreinte effective (`UserEnvFingerprint`, forme
+  canonique) au marqueur **`env-fp`** du conteneur (écrit par le script à la fin du `setup`). Le label ou l'annotation
+  `cl.env` n'est qu'informatif (empreinte à la création) :
+  - **conteneur en phase `env`** (il attend) : l'environnement lui est transmis, puis le launcher attend « prêt » dans le
+    plafond calculé (§7 bis) ;
+  - **conteneur prêt, `env-fp` égal** (ou absent avec un environnement vide) : rien ;
+  - **conteneur prêt, `env-fp` différent ou absent** : redémarrage (k8s : suppression du pod, recréé par le StatefulSet ;
+    docker/podman : `restart`), attente de la phase `env`, transmission, attente de « prêt » ;
+  - **sans session** : appliqué sans question (« environnement modifié : conteneur redémarré ») ; **session existante**
+    (ou illisible) : question `[o/N]` du terminal d'ouverture (§8, même forme que E2-B), défaut non ; « non » →
+    ouverture sans changement, bandeau « environnement modifié non appliqué : Ferme puis Ouvre le projet » ;
+  - **conteneur à définition antérieure (`cl.boot` < `4`)** : il est d'abord mis à niveau par le flux #NEW-A (§8 :
+    patch k8s / recréation docker). Si la mise à niveau est **refusée**, l'environnement n'est **pas** appliqué. Il n'y
+    a ni seconde question ni redémarrage : un script antérieur ne connaît pas la phase `env`. Bandeau « environnement
+    du projet non appliqué : le conteneur doit d'abord être mis à niveau (Ferme puis Ouvre le projet) ». Un démarrage
+    qui atteint « prêt » sans passer par la phase `env` alors qu'un environnement non vide est attendu donne ce même
+    bandeau, **jamais un succès silencieux** ;
+  - ce qui est perdu au redémarrage : docker/podman, rien (le système de fichiers du conteneur est gardé) ; k8s, tout
+    ce qui est hors volume (pod neuf), y compris ce qu'un `sudo` de la session a installé. Le `setup` est rejoué, il
+    doit être idempotent ;
+  - **création** : le dépôt n'est cloné et approuvé qu'après le premier démarrage. Ce démarrage reçoit donc
+    l'environnement **commun seul** ; un `env.yaml` du projet, une fois approuvé, est appliqué par un redémarrage sans
+    question avant la première session ;
+  - **démarrage hors ouverture** (pod replanifié par k8s, redémarrage du démon docker) : le conteneur reste en phase
+    `env`, sans délai, et n'est **jamais** « prêt » sans environnement. La prochaine ouverture le trouve en phase `env` et lui transmet
+    l'environnement ;
+  - **conteneur créé avant #NEW-C** : `cl.boot` < `4`, donc mise à niveau #NEW-A (P7). L'ancien chemin « `setup` par
+    exec à l'ouverture » est supprimé.
 - **Recréation d'un conteneur (P27)** :
   - **Confirmation explicite** : la boîte de dialogue liste ce qui est **perdu** (tout ce qui a été installé ou modifié dans
     le conteneur hors du volume : paquets, fichiers hors `/space`) et ce qui est **gardé** (dossier du projet, `.claude`,
@@ -1145,9 +1165,9 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
        - **écriture** : seul un enregistrement depuis l'interface réécrit **ce** fichier, en forme unique sans
          `packages_by_manager`. Aucune réécriture automatique ; `env-template.yaml` n'est jamais réécrit (ticket au dépôt
          du template) ;
-       - **empreinte `cl.env` de l'utilisateur** : calculée sur la forme canonique fusionnée, pas sur les octets des
-         fichiers. Convertir `packages_by_manager: {apt: [gh]}` en `packages: [apt:gh]` ne la change donc pas : ni
-         recréation ni re-jeu du `setup`. **Admin** : `hash()` (octets + `bootstrap.sh`, `backend.go:383-388`) est
+       - **empreinte de l'utilisateur** (`UserEnvFingerprint`, comparée au marqueur `env-fp` du conteneur ; le label
+         `cl.env` n'est qu'informatif) : calculée sur la forme canonique fusionnée, pas sur les octets des fichiers. Convertir `packages_by_manager: {apt: [gh]}` en `packages: [apt:gh]` ne la change donc pas : ni
+         redémarrage ni re-jeu du `setup`. **Admin** : `hash()` (octets + `bootstrap.sh`, `backend.go:383-388`) est
          inchangé. Le nouveau `bootstrap.sh` relance déjà une fois le démarrage de chaque conteneur de l'admin ; une
          conversion n'ajoute rien de plus ;
        - **transport** : une seule variable `CL_PKGS` ; `CL_PKGS_APT/APK/DNF/ZYPPER` sont supprimées, chez l'admin
@@ -1168,7 +1188,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
         sert à plusieurs images), ligne au journal du démarrage ;
       - `zypper:` est admis (configuration portable) mais aucune image d'utilisateur à `zypper` n'est prise en charge :
         l'entrée y est toujours ignorée ;
-      - **nom (profil strict, utilisateur)** : `^[A-Za-z0-9]([A-Za-z0-9._+-]{0,98}[A-Za-z0-9])?$`, **jamais terminé par
+      - **nom (profil strict, utilisateur)** : `^[A-Za-z0-9]([A-Za-z0-9._+-]{0,98}[A-Za-z0-9])?$` (identique dans `packages.go` et le script, `grep -E`), **jamais terminé par
         `-` ou `+`** (suffixes « retirer » / « installer » d'`apt`), sans `=` `:` `/` `*` `?` `@` `~` ni espace : aucune
         version, architecture, chemin, URL, groupe, motif ni option. 64 entrées au plus après fusion ;
       - **entrée avec une espace** (ex. la chaîne `apt:gh tot titi`) : **refusée** pour l'utilisateur, « `apt:gh tot
@@ -1208,8 +1228,8 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
         clé de `timeouts` → refus nommé « `timeouts.<clé>` : clé inconnue (packages, setup_command, setup) » ; hors
         bornes → « `timeouts.<clé>` : entre <min> et <max> secondes ». `setup` < `setup_command` effectif → refus.
       - Les délais **fixes** ne sont pas réglables : stockage 60 s, outils 120 s, gh 90 s.
-      - Transmis au conteneur (`CL_TIMEOUT_*`, §5 bis) et compris dans l'empreinte `cl.env` : un changement s'applique
-        comme tout changement d'environnement (recréation ou nouveau pod à l'ouverture).
+      - Transmis au conteneur (`CL_TIMEOUT_*`, phase `env`, §5 bis) et compris dans l'empreinte (`env-fp`) : un
+        changement s'applique comme tout changement d'environnement (redémarrage à l'ouverture, §5 bis).
       - **Attente du launcher** : plafond = 60 + 120 + 90 + `packages` + `setup` + 60, guidée par la phase (§5 bis
         étape 5) ; avec les défauts 1 530 s, au maximum 5 730 s. L'attente reste annulable (#319).
       - Le projet **peut** surcharger le commun dans les bornes de la plateforme. Un `env.yaml` cloné passe par
@@ -1465,9 +1485,9 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   n'ont pas gh : refus `gh:norepo` (§5 bis, étape 5), remède « image dont les dépôts proposent gh ».
 - **[NEW #NEW-A — E2-B redéfini par P2, élargi par #NEW-D] Conteneur à définition antérieure** : avec gh et `sudo`
   requis, un conteneur ne tourne plus sans eux, sauf s'il a été **créé** par une version antérieure du démarrage
-  (label `cl.boot` ≠ `3`, ou annotation k8s `cl.boot` ≠ empreinte du script courant). Un redémarrage ne suffit pas :
+  (label `cl.boot` < `4` **[CHANGED #328 : 3 → 4]**, ou annotation k8s `cl.boot` ≠ empreinte du script courant). Un redémarrage ne suffit pas :
   `no-new-privileges` (docker/podman) et `allowPrivilegeEscalation: false` (k8s) sont dans la définition. À « Ouvrir » :
-  - **k8s, projet arrêté** : le gabarit du StatefulSet reçoit le script courant, le label `cl.boot=3` **et**
+  - **k8s, projet arrêté** : le gabarit du StatefulSet reçoit le script courant, le label `cl.boot=4` **et**
     `allowPrivilegeEscalation: true` avant le démarrage (aucun pod à tuer) ;
   - **aucune session** (`HasSession` faux) : mise à niveau sans question, ligne « conteneur créé par une version
     antérieure du démarrage : mise à niveau » ; k8s, patch du gabarit (nouveau pod) ; docker/podman, recréation
@@ -1485,7 +1505,14 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     - image du conteneur illisible → recréation **abandonnée**, conteneur inchangé, bandeau ;
     - options illisibles (`cpus`, mémoire, `pids_limit`, `shm_size`, `gpus`…) → **défauts du backend**, avec une ligne
       `⚠` visible dans le terminal d'ouverture ;
-  - même question pour un **environnement du projet changé** (§5 bis, recréation ou redémarrage) **[NEW #NEW-C]** ;
+  - **[CHANGED #328] texte selon la version** : la question et le bandeau ci-dessus (« sans gh ni sudo », « gh
+    absent ») valent pour `cl.boot` < `3`. Pour `cl.boot` = `3` (gh et `sudo` présents, mais pas de phase `env`), ils
+    deviennent : « Le conteneur a été créé par une version antérieure du démarrage (paquets et setup du projet non
+    appliqués au démarrage). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] » et le bandeau
+    « environnement du projet non appliqué : le conteneur doit d'abord être mis à niveau (Ferme puis Ouvre le
+    projet) ». Un refus n'est **jamais** suivi d'une seconde question sur l'environnement (§5 bis) ;
+  - question analogue pour un **environnement du projet changé** sur un conteneur à jour (§5 bis : redémarrage
+    seulement) **[NEW #NEW-C, CHANGED #328]** ;
   - seulement le conteneur de l'appelant (contrôle `cl.user`, §5), jamais un exec en root.
 - **`gh` absent** (conteneur antérieur, redémarrage refusé) : `GH_TOKEN` injecté quand même, aucun `.gitconfig` modifié,
   bandeau ci-dessus.

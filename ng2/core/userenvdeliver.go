@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -136,7 +137,7 @@ func (e Engine) restartUserCtr(obj string) error {
 // Rend changed vrai si le conteneur a été redémarré (le démarrage rejoue les phases avec l'environnement frais) ; notes : bandeau si le changement n'est pas appliqué.
 func (e Engine) applyUserEnv(obj string, a Asker, out io.Writer) (changed bool, notes []string, err error) {
 	notice := "environnement modifié non appliqué : Ferme puis Ouvre le projet"
-	if e.HasSession(obj) {
+	if !e.sessionCertainlyAbsent(obj) { // F2 : contrôle en échec (API, délai : code ≠ 1) = session POSSIBLE → question, défaut non
 		if a.Out == nil || a.In == nil {
 			return false, []string{notice}, nil
 		}
@@ -203,4 +204,21 @@ func (e Engine) applyOpenEnv(ctx context.Context, obj string, merged EnvSpec, fp
 		res.err = err
 	}
 	return res
+}
+
+// sessionCertainlyAbsent : tmux a répondu « pas de session » (code 1 du has-session, jamais un échec du contrôle : 125/126/127 du moteur, délai, signal). k8s : « kubectl exec » rend aussi 1 sur
+// un échec de l'API, donc la réponse « ABSENT » du conteneur est exigée en plus.
+func (e Engine) sessionCertainlyAbsent(obj string) bool {
+	err := e.Exec(obj, false, nil, io.Discard, TmuxIn("has-session", "-t", "="+CtrSession)...)
+	if err == nil {
+		return false
+	}
+	var xe *exec.ExitError
+	if !errors.As(err, &xe) || xe.ExitCode() != 1 {
+		return false
+	}
+	if e.B.K8s() {
+		return e.SessionAbsentSure(obj)
+	}
+	return true
 }
