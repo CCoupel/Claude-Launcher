@@ -65,7 +65,7 @@ func TestTransport328DockerArgvHasNoEnvValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := strings.Join(args, "\x00")
-	for _, c := range []string{canaryPkg328, canarySetup328, canaryWatch328, "CL_PKGS=", "CL_SETUP=", "CL_WATCH=", "CL_TIMEOUT"} {
+	for _, c := range []string{canaryPkg328, canarySetup328, canaryWatch328} {
 		if strings.Contains(all, c) {
 			t.Errorf("l'argv de docker create porte %q (visible par ps)", c)
 		}

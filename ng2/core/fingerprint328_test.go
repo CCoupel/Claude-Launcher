@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// v7.1.1 LOT-4 (#328) — empreinte `cl.env`. Sous le tag `lot4api` tant que `UserEnvFingerprint` n'existe pas (à retirer à la livraison).
+// v7.1.1 LOT-4 (#328) — empreinte `cl.env` (UserEnvFingerprint, userenvdeliver.go).
 //
-// API supposée : func UserEnvFingerprint(env EnvSpec) string — 16 hex, sur la forme canonique FUSIONNÉE (paquets canoniques, setup, on_start, watch,
+// API : func UserEnvFingerprint(env EnvSpec) string — 16 hex, sur la forme canonique FUSIONNÉE (paquets canoniques, setup, on_start, watch,
 // timeouts effectifs), jamais sur les octets des fichiers. Annotation k8s / label docker `cl.env=<empreinte>` sur l'objet (§5 bis).
 
 // Empreinte cl.env : convertir `packages_by_manager` en forme unique ne la change PAS (ni recréation, ni re-jeu du setup).
