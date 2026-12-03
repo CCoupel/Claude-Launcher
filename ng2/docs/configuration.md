@@ -46,12 +46,11 @@ Versionné avec le projet :
 
 ```yaml
 image: docker.io/library/debian:12   # obligatoire ; image « vanilla », rien à préinstaller
-packages: [python3-venv, libpq-dev]  # en plus de tmux git bash sudo curl (implicites)
-packages_by_manager:                 # noms qui diffèrent selon la distribution
-  dnf: [libpq-devel]
+packages: [python3-venv, libpq-dev, dnf:libpq-devel]  # [gestionnaire:]nom, un paquet par entrée
 setup:                               # exécuté une fois, en utilisateur, dans le projet
   - "[ -d .venv/bin ] || python3 -m venv .venv"
   - .venv/bin/pip install -r requirements.txt
+timeouts: {packages: 600, setup: 1200}  # secondes entières, facultatif (voir « Paquets, format et délais »)
 watch: [requirements.txt]            # contenu modifié → setup rejoué (seul) à l'ouverture
 on_start:                            # à chaque démarrage du projet (pas au rattachement)
   - .venv/bin/python manage.py migrate --check
@@ -60,6 +59,38 @@ mounts:                              # dossiers en plus (lecture seule par défa
   - path: ../claude_project_template
 prefer: podman                       # backend proposé par défaut (facultatif)
 ```
+
+#### Paquets, format et délais (v7.1.1, #328)
+
+- **Format unique** : chaque entrée de `packages` est `[gestionnaire:]nom` — `gh`, `apt:jq`, `apk:github-cli`,
+  `dnf:libpq-devel`. Sans préfixe, le gestionnaire de l'image est utilisé (`apt`, `apk`, `dnf`, `zypper`) ; une
+  entrée préfixée d'un autre gestionnaire que celui de l'image est **ignorée sans erreur** (une même configuration
+  sert à plusieurs images). Alias `yum` et `microdnf` → `dnf`. Préfixe inconnu → refus nommé.
+- **Un paquet doit exister tel quel** dans les dépôts de l'image : le nom est vérifié avant toute installation, et
+  les fichiers locaux (`.deb`, `.rpm`, `.apk`) sont refusés.
+- **`packages_by_manager` est obsolète** : il reste lu et converti en entrées préfixées à la suite des `packages` du
+  même niveau, avec un avertissement. Enregistrer depuis l'interface écrit la forme unique ; aucun fichier n'est
+  réécrit automatiquement. Le champ n'apparaît plus dans l'interface.
+- **Fusion** : `packages` est réuni dans cet ordre : commun (`<config>/env.yaml`, voir plus bas) → template
+  (`env-template.yaml`) → projet (`env.yaml`). Pour `setup` et `on_start`, les étapes du commun passent avant celles
+  du template, puis celles du projet. `timeouts` se résout clé par clé, le niveau le plus précis l'emportant.
+- **`setup` avant « prêt »** : un projet n'est déclaré prêt qu'après l'installation des paquets et le `setup`.
+- **`timeouts`** (en secondes entières) : réglable à chaque niveau, clé par clé (projet, puis template, puis commun,
+  puis défaut). Refusé dans le `<config>/env.yaml` de l'admin (réservé aux conteneurs d'utilisateur).
+
+| Clé | Défaut | Minimum | Maximum | Porte sur |
+|-----|--------|---------|---------|-----------|
+| `packages` | 300 s | 30 s | 1 800 s | installation des paquets, ensemble |
+| `setup_command` | 300 s | 10 s | 1 800 s | chaque commande de `setup` |
+| `setup` | 900 s | 30 s | 3 600 s | tout le `setup` ; doit être ≥ `setup_command` |
+
+Clé inconnue, valeur non entière ou hors bornes → refus nommé à l'enregistrement ou à l'ouverture. Les délais fixes
+(stockage 60 s, outils 120 s, gh 90 s) ne sont pas réglables. Le réglage est transmis au conteneur et entre dans
+l'empreinte de l'environnement : le modifier rejoue le démarrage.
+
+- **Environnement transmis au démarrage** : le projet ouvert transmet son environnement au conteneur (dépôt sous
+  votre uid, jamais sourcé ni passé dans une ligne de commande). Si le conteneur tourne déjà et que l'environnement
+  a changé, le launcher propose un redémarrage `[o/N]` (défaut : non).
 
 Le conteneur ne monte que **le dossier du projet** (au même chemin que sur
 l'hôte) et `~/.claude` (conversations, teams, réglages, connexion : partagés).
@@ -76,8 +107,8 @@ La rubrique **Projet** contient :
   pour une saisie libre), modifiables **projet fermé
   seulement** (ouvert ici, ou par l'autre launcher qui le tient, ils sont désactivés avec un message) ; le backend
   préféré ; la couleur du projet (pastilles de la palette `COLOR_PALETTE`, ou automatique).
-- **Environnement du conteneur** : image, paquets (par gestionnaire, `apt: git jq`), `setup`, `on_start`, `watch`,
-  `local`, montages (`chemin[:rw]`). Un montage sans `:rw` est **en lecture seule**. Un backend `host` n'a pas
+- **Environnement du conteneur** : image, paquets (`[gestionnaire:]nom`, par entrée, p. ex. `apt:jq`), `setup`, `on_start`, `watch`,
+  `local`, `timeouts`, montages (`chemin[:rw]`). Un montage sans `:rw` est **en lecture seule**. Un backend `host` n'a pas
   d'image : le champ est ignoré.
 - **Aperçu fusionné** : l'environnement tel qu'il sera lancé, ligne par ligne, avec la provenance de chaque élément
   (`template` en violet, `launcher` en bleu, sinon le projet) ; il se rafraîchit pendant la saisie.
@@ -105,7 +136,7 @@ L'un des deux suffit. NG2 les fusionne (après le bootstrap du launcher, ci-dess
 
 - `image`, `prefer` : ceux d'`env.yaml` l'emportent ; `prefer` est refusé dans
   `env-template.yaml` (choix du backend, propre au projet) ;
-- `packages`, `packages_by_manager`, `watch`, `local` : réunis ;
+- `packages` (format `[gestionnaire:]nom`, voir « Paquets, format et délais »), `watch`, `local` : réunis ;
 - `setup`, `on_start` : étapes du template, puis celles du projet ;
 - `mounts` : réunis par `path`, le `ro` d'`env.yaml` l'emporte.
 
@@ -130,8 +161,8 @@ setup:
   - pip install --user --break-system-packages rich
 ```
 
-Clés admises : `packages`, `packages_by_manager`, `setup`, `on_start` (les
-autres, comme `image` ou `local`, regardent un projet et sont refusées avec un
+Clés admises : `packages`, `packages_by_manager` (obsolète, converti), `setup`, `on_start` (les
+autres, comme `image`, `local` ou `timeouts`, regardent un projet et sont refusées avec un
 message clair). Les paquets sont réunis à ceux du projet, les étapes du launcher
 passent **avant** celles du projet. Modifier ce fichier rejoue le bootstrap de
 chaque conteneur à sa prochaine ouverture ; sans lui, rien ne change.
@@ -634,10 +665,11 @@ Le point devant le nom dit, lui, où en est **la session claude** (voir
    ouverture une fois arrêté (recréé, les dossiers `local` repartent à vide) ; un
    StatefulSet en marche est conservé tel quel, puis recréé sous le nouveau nom à
    la première ouverture après sa fermeture.
-2. **Bootstrap** (idempotent, rejoué seulement si `env.yaml` ou `env-template.yaml` change) : paquets
+2. **Bootstrap** (idempotent, rejoué seulement si `env.yaml`, `env-template.yaml` ou le commun change) : paquets
    système (`apt`, `dnf`, `apk`, `zypper`), utilisateur aux uid/gid de l'hôte
-   avec sudo, **installation de claude**, étapes `setup`. Compter ~20 s la
-   première fois (image en cache), une fraction de seconde ensuite. Si seul un
+   avec sudo, **installation de claude**, étapes `setup`. Le projet n'est prêt
+   qu'après ces étapes. Compter ~20 s la première fois (image en cache), une
+   fraction de seconde ensuite. Si seul un
    fichier `watch` a changé : étapes `setup` seulement. Puis, pour une nouvelle
    session, les étapes `on_start`.
 3. Le démarrage habituel (questions `/init-project` et reprise, claude, marqueur
