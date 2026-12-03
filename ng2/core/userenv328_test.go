@@ -29,6 +29,7 @@ type run328 struct {
 	fakes    map[string]string // outils : nom → corps ({ROOT} {MARK} {ORDER} substitués) ; « - » = absent
 	pm       string            // « apt » (défaut), « apk », « dnf »
 	noFinish bool
+	onRoot   func(b bs313) // préparation supplémentaire (fichiers, goroutine) dans le harnais
 }
 
 func (c run328) rep(b bs313, s string) string {
@@ -73,6 +74,9 @@ func (c run328) do(t *testing.T) bs313Res {
 		}
 		for n, body := range c.fakes {
 			put(n, body)
+		}
+		if c.onRoot != nil {
+			c.onRoot(b)
 		}
 		var setup string
 		if len(c.setup) > 0 {

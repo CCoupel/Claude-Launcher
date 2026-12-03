@@ -185,7 +185,10 @@ func (e Engine) applyOpenEnv(ctx context.Context, obj string, merged EnvSpec, fp
 			res.err = werr
 			return res
 		}
-		if !at { // « prêt » sans attendre l'environnement : démarrage d'une définition antérieure, rien à transmettre
+		if !at { // « prêt » sans attendre l'environnement : démarrage d'une définition antérieure — jamais un succès silencieux
+			if fp != userEnvEmptyFP {
+				res.notes = append(res.notes, userUpgradeNoticeV3)
+			}
 			return res
 		}
 	}

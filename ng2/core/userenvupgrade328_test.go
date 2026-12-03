@@ -46,7 +46,7 @@ func TestUpgradeV3RefusedNoSecondQuestionNoRestart328(t *testing.T) {
 			u := withEnv328(t, upgDocker(t, "3", true))
 			o, calls, out := u.open(t, input)
 			if changed(calls) || restarted328(calls) {
-				t.Errorf("conteneur modifié ou redémarré malgré le refus :\n%s", calls)
+				t.Errorf("conteneur modifié ou redémarré malgré le refus :\n%s", short328(calls))
 			}
 			if n := strings.Count(out, "[o/N]"); n > 1 {
 				t.Errorf("%d questions [o/N] (une seule : la mise à niveau) :\n%s", n, out)
@@ -63,7 +63,7 @@ func TestUpgradeV3AcceptedUpgrades328(t *testing.T) {
 	u := withEnv328(t, upgDocker(t, "3", true))
 	_, calls, out := u.open(t, "o\n")
 	if !strings.Contains(calls, "create ") || !strings.Contains(calls, "--label=cl.boot=4") {
-		t.Errorf("mise à niveau attendue :\n%s", calls)
+		t.Errorf("mise à niveau attendue :\n%s", short328(calls))
 	}
 	if !strings.HasPrefix(strings.TrimSpace(out), "Le conteneur a été créé par une version antérieure du démarrage (paquets et setup") {
 		t.Errorf("première question : texte de la version 3 attendu :\n%s", out)
@@ -95,7 +95,7 @@ func TestEnvChangedAsksOnlyWithSession328(t *testing.T) {
 	u := withEnv328(t, upgDocker(t, userBootVersion, true))
 	_, calls, out := u.open(t, "n\n")
 	if restarted328(calls) {
-		t.Errorf("redémarré sans accord :\n%s", calls)
+		t.Errorf("redémarré sans accord :\n%s", short328(calls))
 	}
 	_ = out
 }

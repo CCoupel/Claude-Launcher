@@ -372,7 +372,13 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	}
 	// environnement du projet (paquets en root, setup sous l'uid, délais) : transmis au démarrage, qui l'attend ; déjà prêt avec un autre environnement : redémarrage (question s'il y a une session)
 	fp := UserEnvFingerprint(merged)
-	envNotes := e.applyOpenEnv(wctx, obj, merged, fp, atEnv, Asker{Out: out, In: t.In}, out)
+	var envNotes openEnvResult
+	if stale, _, ok := e.userBootOutdated(e.ObjectName(cat, name)); ok && stale && fp != userEnvEmptyFP {
+		// D1 : conteneur resté à une définition antérieure (mise à niveau refusée) : son script ne connaît pas la phase env — ni question, ni redémarrage
+		envNotes.notes = []string{e.upgradeNoticeFor(e.ObjectName(cat, name))}
+	} else {
+		envNotes = e.applyOpenEnv(wctx, obj, merged, fp, atEnv, Asker{Out: out, In: t.In}, out)
+	}
 	if err := envNotes.err; err != nil {
 		return CtrOpen{}, err
 	}

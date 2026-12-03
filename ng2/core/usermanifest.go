@@ -338,13 +338,46 @@ func (e Engine) refreshUserBootstrap(obj string, log io.Writer) {
 		return
 	}
 	if running { // la mise à niveau (question si une session existe) est faite par upgradeUserBoot ; ici seulement le rappel d'un refus
-		fmt.Fprintf(log, "  \033[33m⚠ %s\033[0m\n", userUpgradeNotice)
+		fmt.Fprintf(log, "  \033[33m⚠ %s\033[0m\n", e.upgradeNoticeFor(obj))
 		return
 	}
 	e.patchUserBootstrap(obj, log)
 }
 
 // userUpgradeNotice : bandeau d'un conteneur antérieur dont la mise à niveau a été refusée (§8).
+const userUpgradeNoticeV3 = "environnement du projet non appliqué : le conteneur doit d'abord être mis à niveau (Ferme puis Ouvre le projet)"
+
+// userBootNum : version (label cl.boot) de l'objet ; 0 si absente ou illisible.
+func (e Engine) userBootNum(obj string) int {
+	var out []byte
+	var err error
+	if e.B.K8s() {
+		out, err = e.output(e.kcmd("get", "statefulset", obj, "-o", `jsonpath={.spec.template.metadata.labels.cl\.boot}`), 64)
+	} else {
+		out, err = e.output(e.cmdD(userReadTimeout, "inspect", "-f", `{{index .Config.Labels "`+userBootLabel+`"}}`, obj), 64)
+	}
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+	return n
+}
+
+// upgradeNoticeFor / upgradeQuestionFor : textes selon la version du conteneur (cl.boot 3 : gh et sudo présents, pas de phase env).
+func (e Engine) upgradeNoticeFor(obj string) string {
+	if e.userBootNum(obj) == 3 {
+		return userUpgradeNoticeV3
+	}
+	return userUpgradeNotice
+}
+
+func (e Engine) upgradeQuestionFor(obj string) string {
+	if e.userBootNum(obj) == 3 {
+		return "Le conteneur a été créé par une version antérieure du démarrage (paquets et setup du projet non appliqués au démarrage). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] "
+	}
+	return "Le conteneur a été créé par une version antérieure du démarrage (sans gh ni sudo). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] "
+}
+
 const userUpgradeNotice = "gh absent : Ferme puis Ouvre le projet pour terminer son démarrage (conteneur créé par une version antérieure du démarrage : gh et sudo manquent)"
 
 // upgradeUserBoot : (#327, #NEW-A) un conteneur EN MARCHE créé par une définition de démarrage antérieure (sans gh ni sudo) est mis à niveau à l'ouverture. Sans session : sans question
@@ -369,24 +402,24 @@ func (e Engine) upgradeUserBoot(cat, name string, a Asker, log io.Writer) (notic
 	running = running || session
 	if session {
 		if a.Out == nil || a.In == nil {
-			return []string{userUpgradeNotice}
+			return []string{e.upgradeNoticeFor(obj)}
 		}
-		if r := a.ask("Le conteneur a été créé par une version antérieure du démarrage (sans gh ni sudo). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] "); r != "o" && r != "y" {
-			return []string{userUpgradeNotice}
+		if r := a.ask(e.upgradeQuestionFor(obj)); r != "o" && r != "y" {
+			return []string{e.upgradeNoticeFor(obj)}
 		}
 	} else {
 		fmt.Fprintf(log, "  conteneur créé par une version antérieure du démarrage : mise à niveau\n")
 	}
 	if e.B.K8s() {
 		if !e.patchUserBootstrap(obj, log) {
-			return []string{userUpgradeNotice}
+			return []string{e.upgradeNoticeFor(obj)}
 		}
 		_ = e.kcmd("delete", "pod", UserPodName(obj), "--wait=false").Run() // pas d'attente du renouvellement progressif : le nouveau pod démarre tout de suite avec la définition courante
 		return nil
 	}
 	if err := e.recreateUserCtr(cat, name, obj, running, log); err != nil {
 		fmt.Fprintf(log, "  \033[33m⚠ mise à niveau impossible : %s\033[0m\n", ScrubMessage(err.Error()))
-		return []string{userUpgradeNotice}
+		return []string{e.upgradeNoticeFor(obj)}
 	}
 	return nil
 }
