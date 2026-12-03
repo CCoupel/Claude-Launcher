@@ -297,6 +297,10 @@ func TestLauncherEnvKind(t *testing.T) {
 			t.Errorf("clé %q absente du modèle : %v", k, md)
 		}
 	}
+	// #328 : plus de champ « Paquets par gestionnaire » (le rendu de `timeouts` est propre à l'espace d'un utilisateur : affaire du front)
+	if _, ok := md["packages_by_manager"]; ok {
+		t.Errorf("packages_by_manager encore dans le modèle : %v", md)
+	}
 	r, raw := apply(l, "env.yaml", m["mtime"], map[string]any{"op": "set", "at": []string{"on_start"}, "value": []any{"git config --global --add safe.directory '*'"}})
 	if r["saved"] != true {
 		t.Fatalf("env.yaml : %s", raw)
