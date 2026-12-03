@@ -144,13 +144,20 @@ func userEnvFromFiles(files map[string][]byte) (EnvSpec, error) {
 // waitUserReady : le démarrage du conteneur (bootstrap root puis setpriv) est terminé quand le marqueur existe. Annulable par ctx (#319) : l'annulation interrompt la boucle ET les execs en
 // cours, et rend context.Canceled en moins de 2 s ; le conteneur n'est PAS arrêté ici (l'appelant applique la règle d'abandon).
 func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wait time.Duration) error {
+	_, err := e.waitUserReadyEnv(ctx, obj, out, wait, false)
+	return err
+}
+
+// waitUserReadyEnv : waitUserReady, et — stopAtEnv — rend aussi (atEnv vrai, sans erreur) dès que le démarrage attend l'environnement du projet (phase « env », #328) : le launcher peut alors lire les fichiers du
+// projet, les approuver, puis déposer l'environnement (deliverUserEnv). Sans stopAtEnv, une phase « env » qui dure n'est pas une erreur : l'attente suit son plafond.
+func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer, wait time.Duration, stopAtEnv bool) (atEnv bool, err error) {
 	start := time.Now()
 	deadline := start.Add(wait)
 	lastPhase, said := "", map[string]bool{}
 	mk, known := "", false // dossier des marqueurs : lu une fois (le label du conteneur ne change pas), réessayé tant que l'objet est illisible
 	for tries := 1; ; tries++ {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return false, ctx.Err()
 		}
 		if !known {
 			mk, known = e.userMarkDirCtx(ctx, obj)
@@ -163,17 +170,19 @@ func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wa
 					msg := e.toolsMissingRefusal(ctx, obj, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:")))
 					recordFail(ctx, msg) // la cause est rangée AVANT l'arrêt (docker/podman : exec dans le volume)
 					e.stopObj(obj)       // arrêté, pas supprimé : « Ouvrir » relance le bootstrap, qui réessaie l'installation
-					return errors.New(msg)
+					return false, errors.New(msg)
 				}
-				return nil
+				return false, nil
 			}
 		}
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return false, ctx.Err()
 		}
-		if known && tries%3 == 1 { // phase du démarrage (écrite par le script sous l'uid) : dite quand elle change
+		if known && (tries%3 == 1 || stopAtEnv) { // phase du démarrage (écrite par le script sous l'uid) : dite quand elle change
 			if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/phase")), 64); err == nil {
-				if ph := strings.TrimSpace(string(b)); ph != lastPhase {
+				if ph := strings.TrimSpace(string(b)); stopAtEnv && ph == "env" {
+					return true, nil
+				} else if ph != lastPhase {
 					if msg := userPhaseText(ph); msg != "" && !said[ph] { // une seule ligne par phase (un conteneur qui redémarre en boucle ne répète pas)
 						said[ph] = true
 						fmt.Fprintf(out, "\033[2m… %s\033[0m\r\n", msg)
@@ -189,15 +198,15 @@ func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wa
 			if r := e.bootstrapRefusalCtx(ctx, obj); r != "" {
 				recordFail(ctx, r)
 				e.stopObj(obj) // pas de redémarrage en boucle d'un conteneur qui refuse : arrêté, conservé
-				return errors.New(r)
+				return false, errors.New(r)
 			}
 		}
 		if time.Now().After(deadline) {
-			return errors.New("le conteneur n'est pas prêt (démarrage trop long) : voir ses journaux sur ton backend")
+			return false, errors.New("le conteneur n'est pas prêt (démarrage trop long) : voir ses journaux sur ton backend")
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return false, ctx.Err()
 		case <-time.After(time.Second):
 		}
 	}
@@ -212,6 +221,13 @@ func userPhaseText(ph string) string {
 		return "installation de gh…"
 	case "sudo":
 		return "configuration de sudo…"
+	case "env":
+		return "lecture de l'environnement du projet…"
+	case "packages":
+		return "installation des paquets du projet…"
+	}
+	if r, ok := strings.CutPrefix(ph, "setup "); ok && len(r) <= 12 && strings.Trim(r, "0123456789/") == "" {
+		return "setup " + r + "…"
 	}
 	return ""
 }
@@ -306,10 +322,14 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	}
 	fmt.Fprintf(out, "\033[1m⬡ %s/%s — %s\033[0m\n", cat, name, e.B.Name)
 	wctx := withFailRecorder(context.Background(), func(msg string) { e.writeFail(cat, name, msg) })
-	if err := e.waitUserReady(wctx, obj, out, userReadyWait); err != nil {
+	// démarrage : tant qu'il attend l'environnement du projet (phase « env », #328) ou qu'il est déjà prêt, les fichiers du projet sont lisibles (stockage et outils faits)
+	atEnv, err := e.waitUserReadyEnv(wctx, obj, out, userReadyWait, true)
+	if err != nil {
 		return CtrOpen{}, err
 	}
-	e.ClearFail(cat, name) // ouverture réussie : la cause du dernier échec est effacée
+	if !atEnv {
+		e.ClearFail(cat, name) // déjà prêt : la cause du dernier échec est périmée
+	}
 	files, err := e.UserEnvFiles(cat, name)
 	if err != nil {
 		return CtrOpen{}, err
@@ -350,7 +370,18 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if err := merged.CheckTimeouts(); err != nil {
 		return CtrOpen{}, err
 	}
+	// environnement du projet (paquets en root, setup sous l'uid, délais) : transmis au démarrage, qui l'attend ; déjà prêt avec un autre environnement : redémarrage (question s'il y a une session)
+	fp := UserEnvFingerprint(merged)
+	envNotes := e.applyOpenEnv(wctx, obj, merged, fp, atEnv, Asker{Out: out, In: t.In}, out)
+	if err := envNotes.err; err != nil {
+		return CtrOpen{}, err
+	}
+	if envNotes.restarted {
+		existing = false // le redémarrage a fermé la session
+	}
+	e.ClearFail(cat, name) // ouverture réussie : la cause du dernier échec est effacée
 	hookNotes := e.userHooks(obj, UserProjectDir(cat, name), merged, !existing, out)
+	hookNotes = append(hookNotes, envNotes.notes...)
 	if commonNote != "" {
 		hookNotes = append(hookNotes, commonNote)
 	}

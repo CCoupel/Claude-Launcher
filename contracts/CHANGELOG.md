@@ -2,6 +2,15 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261204] — v7.1.1 LOT-4 (#328) : transport réalisé, version du démarrage
+
+- **[CHANGED — réalisation]** `user-backends.md` §5 bis : transport de `CL_PKGS`/`CL_SETUP`/`CL_WATCH`/`CL_TIMEOUT_*`/`CL_ENV_FP` par exec sous l'uid (stdin)
+  vers `<marqueurs>/env`, lu sans exécution par le script (phase `env`) ; plus de `--env-file`, ni d'env dans le spec. Raison : les fichiers du
+  projet ne sont lisibles qu'une fois le conteneur démarré ; ce canal est le seul valable avant « prêt » pour k8s comme pour docker/podman, sans exec root.
+- **[CHANGED]** `userBootVersion` 3 → 4 (script avec phases) ; l'ouverture compare l'empreinte au marqueur `env-fp` : différent → redémarrage
+  (question `[o/N]` s'il y a une session), au lieu de recréation/patch ; création : premier démarrage avec le commun seul, redémarrage éventuel avant la première session.
+- **[REMOVED]** exécution du `setup` par exec à l'ouverture (`userHooks`) : seul `on_start` reste par session.
+
 ## [20261203] — v7.1.1 LOT-4 (#328) : fusion et exécution de l'environnement, précisions
 
 - **[CHANGED — précision, rétrocompatible]** `user-backends.md` §7 bis « Ordre de fusion et d'exécution » :

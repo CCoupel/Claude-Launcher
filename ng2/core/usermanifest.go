@@ -136,8 +136,8 @@ func (e Engine) userManifestN(proj string, env EnvSpec, replicas int) ([]byte, e
 	obj := UserObjName(e.B.uid, cat, name)
 	uid, gid := e.B.runAs()
 	labels := e.userLabels(obj, cat, name)
-	labels[userBootLabel] = userBootVersion // marqueurs du démarrage propres au conteneur (#318) : lu par le launcher sur le pod
-	ann := map[string]string{"cl.image": env.Image, "cl.mounts": mountsModel, "cl.boot": bootHash(UserBootstrapScript(int(uid), int(gid)))}
+	labels[userBootLabel] = userBootVersion                                                                                                                                    // marqueurs du démarrage propres au conteneur (#318) : lu par le launcher sur le pod
+	ann := map[string]string{"cl.image": env.Image, "cl.mounts": mountsModel, "cl.boot": bootHash(UserBootstrapScript(int(uid), int(gid))), "cl.env": UserEnvFingerprint(env)} // cl.env : empreinte de l'environnement à la création (informatif ; le marqueur env-fp du conteneur fait foi)
 	envs := []map[string]string{{"name": "HOME", "value": "/space/.claude/home"}, {"name": "CLAUDE_CONFIG_DIR", "value": "/space/.claude"},
 		{"name": "XDG_CONFIG_HOME", "value": "/space/.claude/home/.config"}, {"name": "LANG", "value": "C.UTF-8"}, {"name": "DISABLE_AUTOUPDATER", "value": "1"}}
 	ctr := map[string]any{
@@ -204,7 +204,7 @@ func (e Engine) userRunArgsOpts(name, proj string, env EnvSpec, opts []string) (
 	// montage de l'hôte ; aucune valeur de l'utilisateur n'est un argument séparé qui pourrait se lire comme un drapeau
 	args := []string{"create", "--name=" + name, "--hostname=" + dnsSlug(pname, 30, "projet"),
 		"--label=cl.launcher=ng2", "--label=" + userBootLabel + "=" + userBootVersion, "--label=cl.backend=" + l["cl.backend"], "--label=cl.user=" + l["cl.user"],
-		"--label=cl.category=" + cat, "--label=cl.project=" + pname, "--label=cl.image=" + env.Image, "--label=cl.created=" + time.Now().UTC().Format("20060102T150405Z"),
+		"--label=cl.category=" + cat, "--label=cl.project=" + pname, "--label=cl.image=" + env.Image, "--label=cl.env=" + UserEnvFingerprint(env), "--label=cl.created=" + time.Now().UTC().Format("20060102T150405Z"),
 		"--mount=type=volume,src=" + e.B.Volume + ",dst=/space", "--workdir=" + proj,
 		"-e", "HOME=/space/.claude/home", "-e", "CLAUDE_CONFIG_DIR=/space/.claude", "-e", "XDG_CONFIG_HOME=/space/.claude/home/.config",
 		"-e", "LANG=C.UTF-8", "-e", "DISABLE_AUTOUPDATER=1",

@@ -89,7 +89,7 @@ func TestHooksUneSeuleExecutionParProjet281(t *testing.T) {
 		t.Fatal(err)
 	}
 	obj := e.ObjectName("cat", "p")
-	env := EnvSpec{Setup: []string{"CONCURRENT_HOOK"}}
+	env := EnvSpec{OnStart: []string{"CONCURRENT_HOOK"}}
 	var wg sync.WaitGroup
 	for i := 0; i < 3; i++ {
 		wg.Add(1)

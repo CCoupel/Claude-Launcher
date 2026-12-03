@@ -545,8 +545,24 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 		return keep(err)
 	}
 	// le conteneur doit avoir FINI son démarrage (marqueur) avant tout exec : sinon « container not found » ; s'il s'est arrêté sur un refus du bootstrap, c'est cette raison qui est dite
-	if err := e.waitUserReady(ctx, obj, io.Discard, userReadyWait); err != nil {
-		return keep(err)
+	// premier démarrage avec l'environnement COMMUN seul (celui du projet n'est lisible qu'une fois le conteneur démarré) : le démarrage l'attend, puis joue paquets et setup ; l'ouverture compare ensuite l'environnement
+	// complet (template, projet) à celui-ci et redémarre le conteneur avant la première session s'il diffère (#328)
+	atEnv, werr := e.waitUserReadyEnv(ctx, obj, io.Discard, userReadyWait, true)
+	if werr != nil {
+		return keep(werr)
+	}
+	if atEnv {
+		first := EnvSpec{Image: image}
+		if cs, cerr := UserSpace(e.B.uid); cerr == nil {
+			c, _ := cs.UserEnvSpecNote()
+			first = MergeUserEnv(c, first)
+		}
+		if err := e.deliverUserEnv(ctx, obj, first); err != nil {
+			return keep(err)
+		}
+		if err := e.waitUserReady(ctx, obj, io.Discard, time.Duration(first.UserReadyCeiling())*time.Second); err != nil {
+			return keep(err)
+		}
 	}
 	// échec fermé : « absent » doit être AFFIRMÉ sur la sortie standard (un code de sortie 1 est ambigu : kubectl exec l'emploie aussi pour ses propres
 	// erreurs) ; toute autre issue (délai, exec en erreur, sortie vide ou autre) laisse « préexistant » — le dossier n'est jamais effacé

@@ -1,5 +1,3 @@
-//go:build lot4api
-
 package core
 
 import (

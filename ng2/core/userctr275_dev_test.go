@@ -26,7 +26,7 @@ prev=""; prev2=""
 for a in "$@"; do prev2="$prev"; prev="$a"; done
 case "$1" in
   ps) cat "` + dir + `/ps.out" ;;
-  inspect) case "$*" in *cl.boot*) echo "3|true" ;; *) echo github-9 ;; esac ;;
+  inspect) case "$*" in *cl.boot*) echo "4|true" ;; *) echo github-9 ;; esac ;;
   cp) cat "` + dir + `/state.tar" ;;
   exec)
     case "$*" in

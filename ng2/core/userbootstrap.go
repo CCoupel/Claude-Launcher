@@ -25,7 +25,7 @@ const (
 	UserMarkDir       = "/var/lib/claude-launcher"
 	UserMarkDirLegacy = "/space/.claude-launcher"
 	userBootLabel     = "cl.boot"
-	userBootVersion   = "3" // 2 : marqueurs hors volume (#318) ; 3 : modèle sudo, gh requis (#304, #330)
+	userBootVersion   = "4" // 2 : marqueurs hors volume (#318) ; 3 : modèle sudo, gh requis (#304, #330) ; 4 : paquets et setup avant « prêt » (#328)
 )
 
 // userEnvPairs : environnement fixé par le launcher pour le traitement.
@@ -232,15 +232,9 @@ const UserSudoSetup = `if [ -z "$miss" ]; then
 fi
 `
 
-// UserEnvReceive : (#328) l'environnement du projet (CL_PKGS, CL_SETUP, CL_WATCH, CL_TIMEOUT_*) arrive dans les variables du processus — docker/podman : « --env-file » du hub ; k8s : jamais dans le pod spec, le launcher
-// le dépose par un exec (stdin) dans /var/lib/cl-env/env (root, 0600), que le script attend (KUBERNETES_SERVICE_HOST posée par le kubelet ; CL_ENV_WAIT : crochet de test). Le fichier reste (un redémarrage du
-// conteneur rejoue le même environnement ; il ne contient aucun secret) et est réécrit à chaque ouverture. Écrit par le launcher avec des valeurs entre apostrophes (Shq) : une seule source.
-const UserEnvReceive = `EF=/var/lib/cl-env/env
-if [ -n "$KUBERNETES_SERVICE_HOST" ] && [ -z "${CL_PKGS+x}" ]; then
-  ( umask 077; mkdir -p /var/lib/cl-env ) 2>/dev/null; chmod 0700 /var/lib/cl-env 2>/dev/null; en=0
-  while [ ! -f "$EF" ] && [ "$en" -lt "${CL_ENV_WAIT:-600}" ]; do sleep 1; en=$((en+1)); done
-  if [ -f "$EF" ]; then . "$EF"; else echo "environnement du projet non reçu du launcher (délai dépassé) : rouvre le projet pour réessayer" >&2; exit 1; fi
-fi`
+// UserEnvReceive : (#328) marque d'un conteneur lancé par le launcher — DISABLE_AUTOUPDATER=1 est posé par lui dans tout conteneur d'utilisateur (liste fermée de ses variables) : l'environnement du projet n'est alors pas dans
+// les variables du processus mais déposé par le launcher (exec sous l'uid, stdin) dans $K/env, que les phases attendent. Hors launcher (tests de ce script) : variables du processus telles quelles.
+const UserEnvReceive = `EF="$K/env"`
 
 // UserEnvPhases : (#328, contrat §5 bis, étapes 4 bis et 4 ter) paquets du projet en ROOT, puis `setup` sous l'uid du traitement, avant « prêt ». Sauté quand un outil requis manque ($miss non vide).
 //   - 4 bis : chaque mot de CL_PKGS est revalidé (même expression que core.ParsePackages, profil strict) — un mot refusé n'atteint jamais le gestionnaire (journal) ; préfixe résolu (yum, microdnf → dnf ; autre
@@ -252,8 +246,24 @@ fi`
 //
 // Variables attendues : SP, K, L, U, G, miss, ph(), aptupd() et upd (UserToolsEssential), PM.
 const UserEnvPhases = `num() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
-TP=$(num "$CL_TIMEOUT_PACKAGES" 300); TSC=$(num "$CL_TIMEOUT_SETUP_COMMAND" 300); TS=$(num "$CL_TIMEOUT_SETUP" 900)
 if [ -z "$miss" ]; then
+  # ── réception : l'environnement du projet est lu par le launcher (fichiers du volume, approbation scellée) puis déposé par un exec (stdin) — jamais dans l'argv ni le spec ──
+  if [ "$DISABLE_AUTOUPDATER" = 1 ] && [ -z "${CL_PKGS+x}" ]; then
+    rm -f "$EF" 2>/dev/null; ph env # le fichier d'un démarrage précédent est retiré AVANT d'annoncer la phase : le launcher dépose l'environnement frais après l'avoir vue
+    while [ ! -f "$EF" ]; do sleep 1; done
+    # lecture SANS exécution : NOM=valeur, noms de la liste fermée ; chaque valeur est revalidée plus bas (le fichier est écrit sous l'uid)
+    while IFS= read -r envl; do
+      v=${envl#*=}
+      case "${envl%%=*}" in
+        CL_PKGS) CL_PKGS=$v ;; CL_SETUP) CL_SETUP=$v ;; CL_WATCH) CL_WATCH=$v ;; CL_ENV_FP) CL_ENV_FP=$v ;;
+        CL_TIMEOUT_PACKAGES) CL_TIMEOUT_PACKAGES=$v ;; CL_TIMEOUT_SETUP_COMMAND) CL_TIMEOUT_SETUP_COMMAND=$v ;; CL_TIMEOUT_SETUP) CL_TIMEOUT_SETUP=$v ;;
+      esac
+    done < "$EF"
+    rm -f "$EF" 2>/dev/null
+    case "$CL_ENV_FP" in *[!0-9a-f]*) CL_ENV_FP="" ;; esac
+    case "$CL_SETUP" in *[!A-Za-z0-9+/=]*) echo "setup en échec : environnement du projet invalide (CL_SETUP)" >&2; exit 1 ;; esac
+  fi
+  TP=$(num "$CL_TIMEOUT_PACKAGES" 300); TSC=$(num "$CL_TIMEOUT_SETUP_COMMAND" 300); TS=$(num "$CL_TIMEOUT_SETUP" 900)
   # ── 4 bis : paquets, en root ──
   pk=""; np=0; seen=" "; set -f
   for w in $CL_PKGS; do
@@ -349,6 +359,7 @@ EOS
     fi
     sed 's#://[^ ]*@#://***@#g' "$L" > "$L.new" 2>/dev/null && mv -f "$L.new" "$L" && chmod 0644 "$L" 2>/dev/null
   fi
+  if [ -n "$CL_ENV_FP" ]; then $SP sh -c 'printf %s "$1" > "$2"' sh "$CL_ENV_FP" "$K/env-fp" 2>/dev/null; fi
 fi
-unset CL_PKGS CL_SETUP CL_WATCH CL_TIMEOUT_PACKAGES CL_TIMEOUT_SETUP CL_TIMEOUT_SETUP_COMMAND
+unset CL_PKGS CL_ENV_FP CL_SETUP CL_WATCH CL_TIMEOUT_PACKAGES CL_TIMEOUT_SETUP CL_TIMEOUT_SETUP_COMMAND
 `

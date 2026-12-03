@@ -704,9 +704,14 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     espace, §7 bis « Format des paquets »),
     `CL_SETUP` (commandes fusionnées, base64, 32 Kio au plus avant encodage), `CL_WATCH` (chemins `watch`),
     `CL_TIMEOUT_PACKAGES`, `CL_TIMEOUT_SETUP`, `CL_TIMEOUT_SETUP_COMMAND` (délais effectifs, P6) ; empreinte
-    `cl.env=<16 hex>` (annotation k8s / label docker). Transport : manifeste k8s par stdin (`kubectl create -f -`,
-    patch par stdin), docker/podman par `--env-file` (fichier `0600` du hub, supprimé après le `create`, balayé comme
-    les `.cl-env.*`, §8) — **jamais dans un `argv`**. Le texte du script reste constant (`cl.boot` inchangé).
+    `cl.env=<16 hex>` (annotation k8s / label docker : empreinte à la création, informative). **Transport [CHANGED #328, LOT-4 :
+    réalisé ainsi]** : l'environnement du projet n'est connu qu'une fois les fichiers du projet lus dans le conteneur et
+    l'approbation vérifiée ; le launcher le dépose donc par un exec **sous l'uid** (stdin) dans `<dossier des marqueurs>/env`,
+    que le script attend (phase `env`, après gh et sudo) puis **lit sans l'exécuter** (liste fermée de noms, chaque valeur
+    revalidée). Même canal pour k8s et docker/podman : jamais dans un `argv`, un spec, un label ni un `docker inspect` ;
+    plus de `--env-file`. Le conteneur lancé par le launcher porte `DISABLE_AUTOUPDATER=1` (liste fermée existante) : c'est
+    ce qui active l'attente. L'empreinte réelle du démarrage joué est le marqueur `env-fp` (sous l'uid), comparé à l'ouverture ;
+    `userBootVersion` passe à `4` (le script change : conteneurs antérieurs mis à niveau par le flux #327).
     4 bis. **paquets de l'utilisateur, en root** (après gh) :
        - chaque mot de `CL_PKGS` est **revalidé par le script** (même expression que §7 bis, `set -f`, sans expansion) ;
          un mot refusé n'est jamais passé au gestionnaire ; le préfixe est résolu : `yum:` / `microdnf:` → `dnf:` ; une

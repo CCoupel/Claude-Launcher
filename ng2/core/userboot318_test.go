@@ -151,31 +151,10 @@ func TestToolsMissingMarkerIsPerContainer318(t *testing.T) {
 	}
 }
 
-// P5 : marqueurs des hooks (`setup-<empreinte>`, `hooks.lock`) dans le même dossier hors volume ; un `setup` est rejoué une fois PAR CONTENEUR.
+// P5 : le dossier des marqueurs des hooks (`hooks.lock`) est hors volume, propre au conteneur. Le `setup` n'est plus joué par un exec d'ouverture (#328 : joué par le démarrage, marqueur setup-<empreinte> écrit par le script).
 func TestHooksMarkerDirIsContainerScoped318(t *testing.T) {
 	if userSetupMarkerDir != markNew318 {
 		t.Fatalf("userSetupMarkerDir = %q, attendu %q (hors volume, P5)", userSetupMarkerDir, markNew318)
-	}
-	b, a, c := bootMarkDocker(t)
-	env := EnvSpec{Setup: []string{"echo setup-ran"}}
-	for _, o := range []string{a, c} {
-		b.label(o, "2")
-		b.e.userHooks(o, "/space/PROJETS/cat/x", env, false, io.Discard)
-	}
-	runs, _ := os.ReadFile(filepath.Join(b.dir, "runs.log"))
-	got := strings.Fields(strings.ReplaceAll(string(runs), "RUN", ""))
-	if len(got) != 2 || got[0] == got[1] {
-		t.Errorf("setup rejoué une fois par conteneur attendu (a puis b), obtenu %q", strings.TrimSpace(string(runs)))
-	}
-	// second passage dans le même conteneur : marqueur propre → pas rejoué
-	b.e.userHooks(a, "/space/PROJETS/cat/x", env, false, io.Discard)
-	runs2, _ := os.ReadFile(filepath.Join(b.dir, "runs.log"))
-	if string(runs2) != string(runs) {
-		t.Errorf("setup rejoué dans un conteneur qui a déjà son marqueur : %q", string(runs2))
-	}
-	calls, _ := os.ReadFile(filepath.Join(b.dir, "calls.log"))
-	if strings.Contains(string(calls), markOld318+"/hooks.lock") || strings.Contains(string(calls), markOld318+"/setup-") {
-		t.Errorf("marqueurs des hooks encore écrits dans le volume partagé :\n%s", calls)
 	}
 }
 
@@ -195,15 +174,15 @@ func TestBootstrapScriptMarkersOutsideVolume318(t *testing.T) {
 	}
 }
 
-// Label cl.boot=3 posé (rév. 3 #330 ; 2 reste lu au nouveau chemin) à la création : docker/podman (argument) et k8s (étiquette du StatefulSet).
+// Label cl.boot=4 posé (rév. 3 #330 ; 2 reste lu au nouveau chemin) à la création : docker/podman (argument) et k8s (étiquette du StatefulSet).
 func TestBootLabelSetAtCreation318(t *testing.T) {
 	bd := e2Docker(t, "docker")
 	args, err := Engine{bd}.runArgs("cl-x", e2Proj, EnvSpec{Image: UserDefaultImage()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(args, "\x00"), "--label=cl.boot=3\x00") {
-		t.Errorf("--label=cl.boot=3 absent (rév. 3 : définition sudo) des arguments docker create :\n%v", args[:min(len(args), 20)])
+	if !strings.Contains(strings.Join(args, "\x00"), "--label=cl.boot=4\x00") {
+		t.Errorf("--label=cl.boot=4 absent (rév. 3 : définition sudo) des arguments docker create :\n%v", args[:min(len(args), 20)])
 	}
 	bk := e2K8s(t)
 	m, err := e2Manifest(t, bk, UserDefaultImage())
@@ -211,7 +190,7 @@ func TestBootLabelSetAtCreation318(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(m)
-	if !strings.Contains(string(raw), `"cl.boot":"3"`) {
-		t.Error(`étiquette "cl.boot":"3" absente du StatefulSet`)
+	if !strings.Contains(string(raw), `"cl.boot":"4"`) {
+		t.Error(`étiquette "cl.boot":"4" absente du StatefulSet`)
 	}
 }
