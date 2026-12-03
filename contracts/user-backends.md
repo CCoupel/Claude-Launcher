@@ -1054,8 +1054,10 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - Clé absente de `conf` = défaut de la plateforme (`↺ défaut` la retire).
   - L'ancien champ `claude_options` est lu comme `conf.CLAUDE_OPTIONS`, puis retiré à la première écriture.
 - **Onglet Conteneurs** : `configSave {kind: "env.yaml"}` écrit `users/<uid>/env.yaml`. Il a les mêmes champs que
-  l'`env.yaml` du launcher de l'admin (`packages`, paquets par gestionnaire, `setup`, `on_start`) et aucun autre : `image`,
-  `mounts`, `env` et toute autre clé sont refusés nommément. Taille ≤ 64 Kio, même analyseur.
+  l'`env.yaml` du launcher de l'admin (`packages`, `setup`, `on_start`) plus `timeouts` **[#328, LOT-4]**, et aucun
+  autre : `image`, `mounts`, `env`, `watch` et toute autre clé sont refusés nommément. `packages_by_manager` est encore
+  **lu** (obsolète, converti) mais n'est plus un champ de l'onglet. Taille ≤ 64 Kio, même analyseur. Détail : « Ordre de
+  fusion et d'exécution » ci-dessous.
   - Fusion à l'ouverture : **commun de l'utilisateur → `env-template.yaml` → `env.yaml` du projet**, comme l'admin
     (commun du launcher → template → projet).
   - L'admin et son `env.yaml` ne sont jamais lus pour un utilisateur.
@@ -1080,6 +1082,71 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     | `env` | dictionnaire | — | le **projet** sur le template, pour un même nom (le commun n'a pas `env`) |
     | `image` | valeur seule | — | le projet, sinon le template ; choisie à la création (pas de recréation sur changement, inchangé) |
     | `timeouts.<clé>` **[NEW P6]** | valeur seule, **clé par clé** | — | le plus précis : projet, sinon template, sinon commun, sinon défaut |
+
+    **Ordre de fusion et d'exécution — confirmé le 2026-12-03 (remarque de l'utilisateur, #328 LOT-4)** :
+    `packages` est fusionné **comme `setup`** : commun → template → projet. Ce n'est pas une liste globale seulement.
+    Même règle chez l'admin : `env.yaml` du launcher → template → projet (`withLauncher`, `backend.go:290-308`).
+    1. **Fusion, niveau par niveau.** Chaque niveau est d'abord analysé seul par `ParsePackages`, son
+       `packages_by_manager` étant converti en entrées préfixées **à la suite des `packages` de ce même niveau**. Ensuite
+       les niveaux sont réunis dans l'ordre commun → template → projet :
+       - **`packages`** : union dans l'ordre d'apparition, doublons retirés sur la forme canonique (gestionnaire après
+         alias, nom). `yum:x` et `dnf:x` font une seule entrée ; `gh` et `apt:gh` en font deux. Le plafond de 64 entrées
+         vaut après la fusion ;
+       - **`setup`** et **`on_start`** : concaténation commun → template → projet. Les doublons sont gardés : une ligne
+         répétée est jouée deux fois ;
+       - fusion **additive** : un niveau plus précis ajoute, il ne retire jamais une entrée ni une ligne d'un niveau
+         plus général. Pour qu'un projet n'ait pas un paquet du commun, il faut le retirer du commun.
+    2. **Exécution, phase par phase** (et non niveau par niveau) :
+       1. **étape 4 bis, en root** : la liste fusionnée **entière** est installée **en une seule phase**, après la
+          résolution des préfixes : entrée d'un autre gestionnaire ignorée (journal), puis doublons retirés sur le nom
+          (`gh` + `apt:gh` → un seul `gh`). Délai `timeouts.packages` pour l'ensemble ;
+       2. **étape 4 ter, sous l'uid** (`sudo` possible) : le `setup` fusionné **entier**, ligne par ligne dans l'ordre de
+          la concaténation. Délais `timeouts.setup_command` par ligne et `timeouts.setup` pour l'ensemble. Il est
+          rejoué en entier quand l'empreinte change (`setup` fusionné + fichiers `watch`) ;
+       3. **« prêt »** ;
+       4. **`on_start` fusionné** : par exec sous l'uid, à chaque nouvelle session.
+       Conséquence : une ligne de `setup` du commun peut s'appuyer sur un paquet déclaré par le projet. Tous les paquets
+       sont installés avant la première ligne de `setup`.
+    3. **Ce que chaque niveau peut définir** :
+
+       | Clé | Commun (onglet Conteneurs) | `env-template.yaml` | `env.yaml` du projet | Raison de l'absence |
+       |-----|:--:|:--:|:--:|-----|
+       | `packages` | ✓ | ✓ | ✓ | — |
+       | `packages_by_manager` | lu, obsolète (pas de champ) | lu, obsolète | lu, obsolète | remplacé par `packages` préfixé |
+       | `setup` | ✓ | ✓ | ✓ | — |
+       | `on_start` | ✓ | ✓ | ✓ | — |
+       | `timeouts` | ✓ | ✓ | ✓ | — |
+       | `watch` | ✗ refus nommé | ✓ | ✓ | chemins relatifs au dossier d'**un** projet ; le commun n'a pas de projet |
+       | `env` (variables de session) | ✗ refus nommé | ✓ | ✓ (l'emporte sur le template) | variables communes à tous ses projets : `EXTRA_ENVS` (Mes paramètres › Launcher › Claude Code, canal unique §8) ; pour un même nom, le projet l'emporte sur `EXTRA_ENVS` (§6 bis) |
+       | `image` | ✗ refus nommé | ✓ | ✓ | défaut des nouveaux projets : `defaults.image` (Défauts) |
+       | `prefer` | ✗ | ✗ | ✓ | choix du backend, propre au projet |
+       | `mounts`, `local` | ✗ | ✗ refus | ✗ refus | inchangé (§6 bis) |
+
+       - **`timeouts` chez l'admin** : la clé est lue par l'analyseur commun (un `env-template.yaml` peut la porter) mais
+         elle n'a **aucun effet sur les conteneurs de l'admin** (démarrage v7.0.0 inchangé). Dans l'`env.yaml` du
+         launcher de l'admin, elle est refusée nommément : « `timeouts` : réservé aux conteneurs d'utilisateur »
+         (`launcherEnvKeys` distingue l'espace). Le champ « Délais du démarrage » n'est rendu que dans l'espace d'un
+         utilisateur.
+    4. **Migration de `packages_by_manager`** :
+       - **lecture**, à tous les niveaux et chez l'admin : chaque `clé: [noms]` devient `clé:nom`, à la suite des
+         `packages` du même niveau. Clé `yum` ou `microdnf` → `dnf`. Clé inconnue : refus (utilisateur) ou
+         avertissement (admin). Les mêmes contrôles de nom s'appliquent ensuite ;
+       - **avertissement** « `packages_by_manager` est obsolète : utilise `packages: [apt:gh, apk:github-cli, …]` » : dans
+         les réglages (onglet Conteneurs, réglages du projet, approbation) et au journal, **jamais en bandeau
+         d'ouverture** ;
+       - **interface** : le champ « Paquets par gestionnaire » disparaît (onglet Conteneurs de l'admin et de
+         l'utilisateur, réglages du projet). À l'affichage, les entrées converties sont ajoutées dans « Paquets », avec la
+         note « converti depuis packages_by_manager (obsolète) — enregistrer écrit la forme unique » ;
+       - **écriture** : seul un enregistrement depuis l'interface réécrit **ce** fichier, en forme unique sans
+         `packages_by_manager`. Aucune réécriture automatique ; `env-template.yaml` n'est jamais réécrit (ticket au dépôt
+         du template) ;
+       - **empreinte `cl.env` de l'utilisateur** : calculée sur la forme canonique fusionnée, pas sur les octets des
+         fichiers. Convertir `packages_by_manager: {apt: [gh]}` en `packages: [apt:gh]` ne la change donc pas : ni
+         recréation ni re-jeu du `setup`. **Admin** : `hash()` (octets + `bootstrap.sh`, `backend.go:383-388`) est
+         inchangé. Le nouveau `bootstrap.sh` relance déjà une fois le démarrage de chaque conteneur de l'admin ; une
+         conversion n'ajoute rien de plus ;
+       - **transport** : une seule variable `CL_PKGS` ; `CL_PKGS_APT/APK/DNF/ZYPPER` sont supprimées, chez l'admin
+         (`ctr.go`, `bootstrap.sh`) comme chez l'utilisateur.
 
     - **Paquets** : la liste effective est **installée en root par le démarrage** (§5 bis, étape 4 bis) dans chaque
       conteneur de l'utilisateur, avant « prêt » ; un changement (dans n'importe laquelle des trois sources) est

@@ -2,6 +2,22 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261203] — v7.1.1 LOT-4 (#328) : fusion et exécution de l'environnement, précisions
+
+- **[CHANGED — précision, rétrocompatible]** `user-backends.md` §7 bis « Ordre de fusion et d'exécution » :
+  - `packages` est fusionné comme `setup` : commun → template → projet (admin : launcher → template → projet) ;
+  - doublons de `packages` retirés sur (gestionnaire après alias, nom) ; ceux de `setup` et `on_start` sont gardés ;
+  - exécution **par phase** : tous les paquets en root, puis tout le `setup` sous l'uid, puis « prêt », puis
+    `on_start` à chaque session.
+- **[CHANGED]** §7 bis, onglet Conteneurs : `packages`, `setup`, `on_start`, `timeouts`. `watch`, `env` et `image`
+  sont refusés nommément au niveau commun (variables communes : `EXTRA_ENVS`). Le champ « Paquets par gestionnaire »
+  est retiré (admin et utilisateur).
+- **[CHANGED]** §7 bis : `timeouts` est refusé dans l'`env.yaml` du launcher de l'**admin** (« réservé aux conteneurs
+  d'utilisateur ») et ignoré dans le template et le projet d'un conteneur de l'admin.
+- **[CHANGED]** §7 bis, migration de `packages_by_manager` :
+  - empreinte `cl.env` sur la forme canonique : la conversion ne recrée rien ;
+  - `CL_PKGS_APT/APK/DNF/ZYPPER` sont supprimées chez l'admin aussi.
+
 ## [20261202] — v7.1.1 révision 3 (réponses du GATE 2 rév. 2 : P1 P2 P3 P4 P6 P7 ; P5' tranché : sudo)
 
 > Remplace, là où elles diffèrent, les entrées de la révision 2 ci-dessous. Lots : LOT-2 = #304 #NEW-A #NEW-B #NEW-D ;
