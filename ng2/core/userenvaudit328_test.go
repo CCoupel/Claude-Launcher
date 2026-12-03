@@ -255,4 +255,14 @@ func TestPackageNameLastCharAlnum328(t *testing.T) {
 	r := run328{pkgs: "a. a_ a- a+ a.b a_b a+b", fakes: map[string]string{"apt-cache": repo}}.do(t)
 	names, _ := installed328(t, r)
 	eq328(t, "mots passés à apt-get par le script (derniers caractères non alphanumériques refusés)", names, "a.b", "a_b", "a+b")
+	// refus NOMMÉ « nom invalide » (Go : message citant l'entrée ; script : ligne du journal)
+	for _, bad := range []string{"a.", "a_"} {
+		_, _, err := pp328([]string{bad}, nil, PkgStrict)
+		if err == nil || !strings.Contains(err.Error(), "invalide") || !strings.Contains(err.Error(), bad) {
+			t.Errorf("Go : refus nommé « nom invalide » de %q absent : %v", bad, err)
+		}
+		if !strings.Contains(logs328(r), "nom invalide) : "+bad) {
+			t.Errorf("script : « paquet refusé (nom invalide) : %s » absent du journal :\n%s", bad, logs328(r))
+		}
+	}
 }
