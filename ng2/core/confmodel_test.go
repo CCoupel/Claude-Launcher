@@ -323,7 +323,7 @@ func TestReadHubModelAndApply(t *testing.T) {
 func TestLauncherEnvModelAndApply(t *testing.T) {
 	src := "# outillage\npackages: [ripgrep]   # recherche\nsetup:\n  - echo a\n"
 	m, err := ReadLauncherEnvModel([]byte(src))
-	if err != nil || !reflect.DeepEqual(m.Packages, []string{"ripgrep"}) || len(m.OnStart) != 0 || m.PackagesByManager == nil {
+	if err != nil || !reflect.DeepEqual(m.Packages, []string{"ripgrep"}) || len(m.OnStart) != 0 {
 		t.Fatalf("modèle : %+v %v", m, err)
 	}
 	out, err := ApplyConfigChanges(ConfLauncherEnv, []byte(src), []ConfigChange{

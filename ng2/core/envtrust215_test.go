@@ -356,7 +356,7 @@ func TestRisqueDetaille215(t *testing.T) {
 	if r.Exec != 3 || r.HostMounts != 1 || r.Packages != 5 || r.Watch != 1 || r.Local != 2 {
 		t.Errorf("risque = %+v, attendu exec 3, montages 1, paquets 5 (jq git curl wget nmap), watch 1, local 2", r)
 	}
-	if len(info.Spec.PackagesByManager["dnf"]) != 2 || len(info.Spec.Watch) != 1 || len(info.Spec.Local) != 2 {
+	if len(info.Spec.Packages) != 5 || len(info.Spec.Watch) != 1 || len(info.Spec.Local) != 2 {
 		t.Errorf("spec = %+v", info.Spec)
 	}
 }

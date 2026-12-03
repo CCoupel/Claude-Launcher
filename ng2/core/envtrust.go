@@ -435,16 +435,17 @@ type EnvTrustMount struct {
 
 // EnvTrustSpec : ce que le dépôt demande, lu des fichiers bruts.
 type EnvTrustSpec struct {
-	Image             string              `json:"image"`
-	Packages          []string            `json:"packages"`
-	PackagesByManager map[string][]string `json:"packagesByManager"`
-	Setup             []string            `json:"setup"`
-	OnStart           []string            `json:"onStart"`
-	Watch             []string            `json:"watch"`
-	Mounts            []EnvTrustMount     `json:"mounts"`
-	Local             []string            `json:"local"`
-	Prefer            string              `json:"prefer"`
-	Env               []EnvTrustVar       `json:"env"` // variables du projet (env:, #285) : montrées à l'approbation, nom, valeur et origine
+	Image            string          `json:"image"`
+	Packages         []string        `json:"packages"`
+	PackagesWarnings []string        `json:"packagesWarnings"` // avertissements de l'analyse (obsolète, découpage)
+	Timeouts         map[string]int  `json:"timeouts"`         // délais du démarrage fusionnés (clés présentes)
+	Setup            []string        `json:"setup"`
+	OnStart          []string        `json:"onStart"`
+	Watch            []string        `json:"watch"`
+	Mounts           []EnvTrustMount `json:"mounts"`
+	Local            []string        `json:"local"`
+	Prefer           string          `json:"prefer"`
+	Env              []EnvTrustVar   `json:"env"` // variables du projet (env:, #285) : montrées à l'approbation, nom, valeur et origine
 }
 
 // EnvTrustVar : une variable de env: dans le résumé d'approbation. Refused : la raison si elle sera refusée (réservée, sensible, ressemble à un secret) — la valeur d'un
@@ -493,7 +494,7 @@ func EnvTrustVars(project, template EnvSpec) []EnvTrustVar {
 type EnvTrustRisk struct {
 	Exec       int `json:"exec"`
 	HostMounts int `json:"hostMounts"`
-	Packages   int `json:"packages"` // paquets installés (packages + packages_by_manager)
+	Packages   int `json:"packages"` // paquets installés (forme unique)
 	Watch      int `json:"watch"`
 	Local      int `json:"local"`
 	Env        int `json:"env"` // variables d'environnement du projet (env:) : visibles à l'approbation, jamais « 0 commande » en silence
@@ -546,7 +547,7 @@ func EnvTrustInfoFor(proj string) (EnvTrustInfo, error) {
 		info.Broken = trustBrokenError{}.Error()
 	}
 	info.Risk.Scripts = []string{}
-	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesByManager: map[string][]string{}, Setup: []string{}, OnStart: []string{},
+	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesWarnings: []string{}, Timeouts: map[string]int{}, Setup: []string{}, OnStart: []string{},
 		Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
 	if e, err := loadEnvRaw(proj); err == nil || e.Image != "" || len(e.Setup) > 0 || len(e.Mounts) > 0 {
 		nz := func(l []string) []string {
@@ -557,8 +558,9 @@ func EnvTrustInfoFor(proj string) (EnvTrustInfo, error) {
 		}
 		info.Spec.Image, info.Spec.Packages, info.Spec.Setup, info.Spec.OnStart = e.Image, nz(e.Packages), nz(e.Setup), nz(e.OnStart)
 		info.Spec.Watch, info.Spec.Local, info.Spec.Prefer = nz(e.Watch), nz(e.Local), e.Prefer
-		if e.PackagesByManager != nil {
-			info.Spec.PackagesByManager = e.PackagesByManager
+		info.Spec.PackagesWarnings, info.Spec.Timeouts = append([]string{}, e.PackageWarnings()...), e.Timeouts
+		if info.Spec.Timeouts == nil {
+			info.Spec.Timeouts = map[string]int{}
 		}
 		rp := RemotePath(proj)
 		for _, m := range e.Mounts {
@@ -570,9 +572,6 @@ func EnvTrustInfoFor(proj string) (EnvTrustInfo, error) {
 		}
 		info.Risk.Exec = len(e.Setup) + len(e.OnStart)
 		info.Risk.Packages = len(e.Packages)
-		for _, l := range e.PackagesByManager {
-			info.Risk.Packages += len(l)
-		}
 		info.Risk.Watch, info.Risk.Local = len(e.Watch), len(e.Local)
 		pe, _ := parseEnvFile([]byte(readLimited(EnvPath(proj))), envFile)
 		te, _ := parseEnvFile([]byte(readLimited(envTemplatePath(proj))), envTemplateFile)

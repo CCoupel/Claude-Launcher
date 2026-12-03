@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -915,12 +914,6 @@ func (m model) renderTrust(w int) string {
 		sb.WriteString(" " + core.Dim.Render("image :") + "\n")
 		put("   ", sp.Image+"   (choisie à la création : "+core.OrQ(t.ChosenImage)+")")
 		list("paquets :", sp.Packages)
-		var byMgr []string
-		for mgr, l := range sp.PackagesByManager {
-			byMgr = append(byMgr, mgr+" : "+strings.Join(l, " "))
-		}
-		sort.Strings(byMgr)
-		list("paquets par gestionnaire :", byMgr)
 		list("setup (exécuté une fois) :", sp.Setup)
 		list("on_start (exécuté à chaque démarrage) :", sp.OnStart)
 		list("watch (setup rejoué si ces fichiers changent) :", sp.Watch)

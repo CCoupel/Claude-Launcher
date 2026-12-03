@@ -48,7 +48,8 @@ const (
 type EnvSpec struct {
 	Image             string              `yaml:"image"`
 	Packages          []string            `yaml:"packages"`
-	PackagesByManager map[string][]string `yaml:"packages_by_manager"`
+	PackagesByManager map[string][]string `yaml:"packages_by_manager"` // obsolète : converti en Packages par parseEnvFile (puis nil)
+	Timeouts          EnvTimeouts         `yaml:"timeouts"`            // délais du démarrage d'un conteneur d'utilisateur (#328) ; sans effet chez l'admin
 	Setup             []string            `yaml:"setup"`
 	Watch             []string            `yaml:"watch"`    // fichiers dont le contenu change → setup rejoué
 	OnStart           []string            `yaml:"on_start"` // étapes rejouées à chaque démarrage du projet
@@ -57,7 +58,15 @@ type EnvSpec struct {
 	Prefer            string              `yaml:"prefer"`
 	Env               map[string]string   `yaml:"env"` // variables du projet (#285, Q3) : NOM: valeur, posées dans la session ; versionnées avec le dépôt : PAS de secret
 	raw               []byte
+	pkgWarn           []string // avertissements de ParsePackages (obsolète, découpage…)
+	pkgConverted      bool     // packages_by_manager lu et converti
 }
+
+// PackageWarnings : avertissements de l'analyse des paquets (jamais affichés en bandeau d'ouverture).
+func (e EnvSpec) PackageWarnings() []string { return e.pkgWarn }
+
+// PackagesConverted : le fichier portait encore `packages_by_manager` (converti en entrées préfixées de `packages`).
+func (e EnvSpec) PackagesConverted() bool { return e.pkgConverted }
 
 type EnvMount struct {
 	Path string `yaml:"path"`
@@ -90,9 +99,26 @@ func HasEnv(proj string) bool {
 }
 
 // parseEnvFile : un fichier d'environnement, chemins relatifs contrôlés.
-func parseEnvFile(b []byte, name string) (EnvSpec, error) {
+func parseEnvFile(b []byte, name string) (EnvSpec, error) { return parseEnvFileP(b, name, PkgLoose) }
+
+// parseEnvFileStrict : comme parseEnvFile, avec le profil strict des paquets (espace d'un utilisateur).
+func parseEnvFileStrict(b []byte, name string) (EnvSpec, error) {
+	return parseEnvFileP(b, name, PkgStrict)
+}
+
+// parseEnvFileP : un fichier d'environnement ; `packages` et `packages_by_manager` sont convertis à la forme unique
+// (format canonique) selon le profil.
+func parseEnvFileP(b []byte, name string, profile PkgProfile) (EnvSpec, error) {
 	var e EnvSpec
 	if err := yaml.Unmarshal(b, &e); err != nil {
+		return e, fmt.Errorf("%s : %w", name, err)
+	}
+	pp, err := ParsePackages(e.Packages, e.PackagesByManager, profile)
+	if err != nil {
+		return e, fmt.Errorf("%s : %w", name, err)
+	}
+	e.Packages, e.PackagesByManager, e.pkgWarn, e.pkgConverted = pp.Entries, nil, pp.Warnings, pp.Converted
+	if err := e.Timeouts.Validate(); err != nil {
 		return e, fmt.Errorf("%s : %w", name, err)
 	}
 	for i, l := range e.Local {
@@ -204,16 +230,9 @@ func (e EnvSpec) withProject(p EnvSpec) EnvSpec {
 	}
 	e.Prefer = p.Prefer
 	e.Packages = union(e.Packages, p.Packages)
-	if len(p.PackagesByManager) > 0 {
-		m := map[string][]string{}
-		for k, v := range e.PackagesByManager {
-			m[k] = v
-		}
-		for k, v := range p.PackagesByManager {
-			m[k] = union(m[k], v)
-		}
-		e.PackagesByManager = m
-	}
+	e.pkgWarn = append(append([]string(nil), e.pkgWarn...), p.pkgWarn...)
+	e.pkgConverted = e.pkgConverted || p.pkgConverted
+	e.Timeouts = e.Timeouts.over(p.Timeouts)
 	e.Setup = append(append([]string(nil), e.Setup...), p.Setup...)
 	e.OnStart = append(append([]string(nil), e.OnStart...), p.OnStart...)
 	e.Watch = union(e.Watch, p.Watch)
@@ -273,15 +292,15 @@ func loadLauncherEnv() (EnvSpec, error) {
 		return e, fmt.Errorf("%s : %w", LauncherEnvPath(), err)
 	}
 	for k := range keys {
+		if k == "timeouts" {
+			return e, fmt.Errorf("%s : %s", LauncherEnvPath(), TimeoutsUserOnly)
+		}
 		if !launcherEnvKeys[k] {
-			return e, fmt.Errorf("%s : clé « %s » réservée au env.yaml d'un projet (ici : packages, packages_by_manager, setup, on_start)", LauncherEnvPath(), k)
+			return e, fmt.Errorf("%s : clé « %s » réservée au env.yaml d'un projet (ici : packages, setup, on_start)", LauncherEnvPath(), k)
 		}
 	}
-	if err := yaml.Unmarshal(b, &e); err != nil {
-		return e, fmt.Errorf("%s : %w", LauncherEnvPath(), err)
-	}
-	e.raw = b
-	return e, nil
+	e, err = parseEnvFile(b, LauncherEnvPath())
+	return e, err
 }
 
 // withLauncher : environnement du projet complété par celui du launcher —
@@ -292,16 +311,8 @@ func (e EnvSpec) withLauncher(l EnvSpec) EnvSpec {
 		return e
 	}
 	e.Packages = union(l.Packages, e.Packages)
-	if len(l.PackagesByManager) > 0 {
-		m := map[string][]string{}
-		for k, v := range e.PackagesByManager {
-			m[k] = v
-		}
-		for k, v := range l.PackagesByManager {
-			m[k] = union(v, m[k])
-		}
-		e.PackagesByManager = m
-	}
+	e.pkgWarn = append(append([]string(nil), l.pkgWarn...), e.pkgWarn...)
+	e.pkgConverted = e.pkgConverted || l.pkgConverted
 	e.Setup = append(append([]string(nil), l.Setup...), e.Setup...)
 	e.OnStart = append(append([]string(nil), l.OnStart...), e.OnStart...)
 	e.raw = append(append(append([]byte(nil), e.raw...), "\x00launcher\x00"...), l.raw...)

@@ -115,7 +115,7 @@ func userEnvFromFiles(files map[string][]byte) (EnvSpec, error) {
 	pb, hasP := files["env.yaml"]
 	tb, hasT := files["env-template.yaml"]
 	if hasP {
-		if p, err = parseEnvFile(pb, envFile); err != nil {
+		if p, err = parseEnvFileStrict(pb, envFile); err != nil {
 			return p, err
 		}
 	}
@@ -127,10 +127,13 @@ func userEnvFromFiles(files map[string][]byte) (EnvSpec, error) {
 				return e, fmt.Errorf("%s : « prefer » réservé à %s", envTemplateFile, envFile)
 			}
 		}
-		if t, err = parseEnvFile(tb, envTemplateFile); err != nil {
+		if t, err = parseEnvFileStrict(tb, envTemplateFile); err != nil {
 			return t, err
 		}
 		e = t.withProject(p)
+	}
+	if _, err := MergePackages(PkgStrict, e.Packages); err != nil {
+		return e, err
 	}
 	return e, nil
 }
@@ -464,13 +467,14 @@ func UserEnvTrustInfo(id string, files map[string][]byte, changed bool) EnvTrust
 		}
 		return l
 	}
-	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesByManager: map[string][]string{}, Setup: []string{}, OnStart: []string{}, Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
+	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesWarnings: []string{}, Timeouts: map[string]int{}, Setup: []string{}, OnStart: []string{}, Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
 	info.Risk.Scripts = []string{}
 	if e, err := userEnvFromFiles(files); err == nil {
 		info.Spec.Image, info.Spec.Packages, info.Spec.Setup, info.Spec.OnStart = e.Image, nz(e.Packages), nz(e.Setup), nz(e.OnStart)
 		info.Spec.Watch, info.Spec.Local = nz(e.Watch), nz(e.Local)
-		if e.PackagesByManager != nil {
-			info.Spec.PackagesByManager = e.PackagesByManager
+		info.Spec.PackagesWarnings, info.Spec.Timeouts = append([]string{}, e.PackageWarnings()...), e.Timeouts
+		if info.Spec.Timeouts == nil {
+			info.Spec.Timeouts = map[string]int{}
 		}
 		for _, m := range e.Mounts {
 			info.Spec.Mounts = append(info.Spec.Mounts, EnvTrustMount{Path: m.Path, RO: m.RO == nil || *m.RO})

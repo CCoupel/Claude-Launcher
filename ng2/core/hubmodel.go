@@ -188,14 +188,14 @@ func CurrentGOOS() string { return runtime.GOOS }
 
 // LauncherEnvModel : env.yaml du launcher (seules clés qu'il accepte).
 type LauncherEnvModel struct {
-	Packages          []string            `json:"packages"`
-	PackagesByManager map[string][]string `json:"packages_by_manager"`
-	Setup             []string            `json:"setup"`
-	OnStart           []string            `json:"on_start"`
+	Packages     []string `json:"packages"`
+	PackagesNote string   `json:"packages_note"`
+	Setup        []string `json:"setup"`
+	OnStart      []string `json:"on_start"`
 }
 
 // ReadLauncherEnvModel : modèle de l'env.yaml du launcher (contenu vide : vide).
 func ReadLauncherEnvModel(content []byte) (LauncherEnvModel, error) {
 	e, err := ReadEnvModel(content)
-	return LauncherEnvModel{Packages: e.Packages, PackagesByManager: e.PackagesByManager, Setup: e.Setup, OnStart: e.OnStart}, err
+	return LauncherEnvModel{Packages: e.Packages, PackagesNote: e.PackagesNote, Setup: e.Setup, OnStart: e.OnStart}, err
 }

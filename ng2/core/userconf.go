@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gopkg.in/yaml.v3"
 	"os"
 	"regexp"
 	"sort"
@@ -444,28 +445,43 @@ func (s Space) UserEnvPath() string {
 	return s.Dir() + "/env.yaml"
 }
 
-// ValidateUserEnv : env.yaml commun de l'utilisateur — mêmes champs que celui du launcher de l'admin (packages, paquets par gestionnaire, setup, on_start)
-// et AUCUN autre : image, mounts, env… sont refusés nommément ; 64 Kio au plus ; même analyseur.
+// userEnvKeys : clés admises dans l'env.yaml commun d'un utilisateur (#328) — `packages_by_manager` est encore LU (obsolète, converti).
+var userEnvKeys = map[string]bool{"packages": true, "packages_by_manager": true, "setup": true, "on_start": true, "timeouts": true}
+
+// maxSetupBytes : taille du `setup` fusionné transmis au conteneur (CL_SETUP) — 32 Kio.
+const maxSetupBytes = 32 << 10
+
+// ValidateUserEnv : env.yaml commun de l'utilisateur — packages (format unique, profil strict), setup, on_start et
+// timeouts ; AUCUN autre champ : image, mounts, env, watch… sont refusés nommément ; 64 Kio au plus ; même analyseur.
 func ValidateUserEnv(content []byte) []ConfigProblem {
 	if len(content) > maxUserEnvBytes {
 		return userConfProblem("env.yaml trop volumineux (64 Kio au plus)")
 	}
-	ps := ValidateConfig(ConfLauncherEnv, content)
-	for i := range ps {
-		ps[i].Message = ScrubMessage(strings.Replace(ps[i].Message, "réservée au env.yaml d'un projet (ici :", "non admise dans l'env.yaml commun de ton espace (admises :", 1))
+	var ps []ConfigProblem
+	var keys map[string]any
+	if err := yaml.Unmarshal(content, &keys); err != nil {
+		return []ConfigProblem{problemFromErr(fmt.Errorf("env.yaml : %w", err), content)}
 	}
-	if e, err := parseEnvFile(content, "env.yaml"); err == nil {
-		if len(e.Packages) > 0 || len(e.PackagesByManager) > 0 {
-			ps = append(ps, ConfigProblem{Line: keyLine(content, "packages"), Severity: SevWarning, Message: UserPackagesNotice})
+	for k := range keys {
+		if !userEnvKeys[k] {
+			ps = append(ps, ConfigProblem{Line: keyLine(content, k), Severity: SevError,
+				Message: ScrubMessage("clé « " + nameForMsg(k) + " » non admise dans l'env.yaml commun de ton espace (admises : packages, setup, on_start, timeouts)")})
 		}
-		ps = append(ps, setupSudoWarnings(content, "setup", e.Setup)...)
-		ps = append(ps, setupSudoWarnings(content, "on_start", e.OnStart)...)
 	}
+	e, err := parseEnvFileStrict(content, "env.yaml")
+	if err != nil {
+		return append(ps, problemFromErr(err, content, quotedNames(err.Error())...))
+	}
+	if e.PackagesConverted() {
+		ps = append(ps, ConfigProblem{Line: keyLine(content, "packages_by_manager"), Severity: SevWarning, Message: ParsePackagesObsolete})
+	}
+	if n := len(strings.Join(e.Setup, "\n")); n > maxSetupBytes {
+		ps = append(ps, ConfigProblem{Line: keyLine(content, "setup"), Severity: SevError, Message: "setup trop volumineux (32 Kio au plus)"})
+	}
+	ps = append(ps, setupSudoWarnings(content, "setup", e.Setup)...)
+	ps = append(ps, setupSudoWarnings(content, "on_start", e.OnStart)...)
 	return ps
 }
-
-// UserPackagesNotice : « packages » jusqu'à son installation par le démarrage (LOT-4) — le conteneur n'est plus sans root : `sudo` dans `setup` (#329, P5').
-const UserPackagesNotice = "`packages` n'est pas encore installé par le démarrage : utilise `sudo <gestionnaire> install` dans `setup`"
 
 // setupSudoWarnings : avertissement (jamais une erreur) pour chaque ligne de setup / on_start qui COMMENCE par un gestionnaire de paquets sans sudo (#329) : le traitement tourne sous l'uid.
 func setupSudoWarnings(content []byte, key string, lines []string) (ps []ConfigProblem) {
@@ -532,7 +548,7 @@ func (s Space) UserEnvSpec() EnvSpec {
 	if err != nil || !ok || HasErrors(ValidateUserEnv([]byte(c))) {
 		return EnvSpec{}
 	}
-	e, perr := parseEnvFile([]byte(c), "env.yaml")
+	e, perr := parseEnvFileStrict([]byte(c), "env.yaml")
 	if perr != nil {
 		return EnvSpec{}
 	}

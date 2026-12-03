@@ -51,8 +51,8 @@ mounts: [{path: ../ro, ro: true}, {path: ../autre}]
 			t.Fatalf("%s = %v, attendu %v", name, got, want)
 		}
 	}
-	eq("packages", e.Packages, []string{"jq", "gh", "ripgrep"})
-	eq("pbm", e.PackagesByManager, map[string][]string{"apt": {"build-essential", "libpq-dev"}, "dnf": {"gcc"}, "apk": {"x"}})
+	eq("packages", e.Packages, []string{"jq", "gh", "apt:build-essential", "dnf:gcc", "ripgrep", "apk:x", "apt:libpq-dev"})
+	eq("pbm", e.PackagesByManager, map[string][]string(nil))
 	eq("setup", e.Setup, []string{"tpl-1", "tpl-2", "proj-1"})
 	eq("on_start", e.OnStart, []string{"tpl-start", "proj-start"})
 	eq("watch", e.Watch, []string{"go.sum", "package-lock.json"})

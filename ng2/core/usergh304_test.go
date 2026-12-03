@@ -270,16 +270,3 @@ func TestSetupWithSudoOrOtherNoWarning329(t *testing.T) {
 		}
 	}
 }
-
-// Bandeau « packages » jusqu'au LOT-4 : texte du contrat, plus la mention « sans root ».
-func TestPackagesBannerTextUntilLot4329(t *testing.T) {
-	e := Engine{e2Docker(t, "docker")}
-	notes := e.userHooksNotes(EnvSpec{Packages: []string{"jq"}})
-	j := strings.Join(notes, "\n")
-	if !strings.Contains(j, "`packages` n'est pas encore installé par le démarrage : utilise `sudo <gestionnaire> install` dans `setup`") {
-		t.Errorf("bandeau packages : %q", j)
-	}
-	if strings.Contains(j, "sans root") {
-		t.Errorf("texte « sans root » périmé : %q", j)
-	}
-}

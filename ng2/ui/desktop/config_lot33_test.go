@@ -292,7 +292,7 @@ func TestLauncherEnvKind(t *testing.T) {
 	write(t, core.LauncherEnvPath(), "# outillage commun\npackages:\n  - gh   # cli\nsetup:\n  - echo hi\n")
 	m, _ := l.call("configModel", map[string]any{"kind": "env.yaml"})
 	md := m["model"].(map[string]any)
-	for _, k := range []string{"packages", "packages_by_manager", "setup", "on_start"} {
+	for _, k := range []string{"packages", "setup", "on_start"} {
 		if _, ok := md[k]; !ok {
 			t.Errorf("clé %q absente du modèle : %v", k, md)
 		}

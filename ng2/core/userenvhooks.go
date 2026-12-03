@@ -78,10 +78,5 @@ else age=$(( $(date +%s) - $(stat -c %Y "$l" 2>/dev/null || echo 0) ))
   if [ "$age" -gt 1800 ]; then rmdir "$l" 2>/dev/null; if mkdir "$l" 2>/dev/null; then echo OK; else echo BUSY; fi; else echo BUSY; fi
 fi`
 
-// userHooksNotes : notes de l'environnement (paquets non installés).
-func (e Engine) userHooksNotes(env EnvSpec) (notes []string) {
-	if len(env.Packages) > 0 || len(env.PackagesByManager) > 0 {
-		notes = append(notes, "env.yaml : "+UserPackagesNotice)
-	}
-	return notes
-}
+// userHooksNotes : notes de l'environnement à l'ouverture — aucune : `packages` est installé par le démarrage (#328) et l'avertissement « obsolète » vit dans les réglages.
+func (e Engine) userHooksNotes(env EnvSpec) (notes []string) { return nil }

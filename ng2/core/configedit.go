@@ -274,10 +274,17 @@ func validateConfig(kind ConfigKind, content []byte) []ConfigProblem {
 		var keys map[string]any
 		_ = yaml.Unmarshal(content, &keys)
 		var ps []ConfigProblem
+		if e, err := parseEnvFile(content, "env.yaml"); err == nil {
+			for _, w := range e.PackageWarnings() {
+				ps = append(ps, ConfigProblem{Line: keyLine(content, "packages"), Severity: SevWarning, Message: w})
+			}
+		}
 		for k := range keys {
-			if !launcherEnvKeys[k] {
+			if k == "timeouts" {
+				ps = append(ps, ConfigProblem{Line: keyLine(content, k), Severity: SevError, Message: TimeoutsUserOnly})
+			} else if !launcherEnvKeys[k] {
 				ps = append(ps, ConfigProblem{Line: keyLine(content, k), Severity: SevError,
-					Message: "clé « " + k + " » réservée au env.yaml d'un projet (ici : packages, packages_by_manager, setup, on_start)"})
+					Message: "clé « " + k + " » réservée au env.yaml d'un projet (ici : packages, setup, on_start)"})
 			}
 		}
 		return ps
