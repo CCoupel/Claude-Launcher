@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -139,10 +140,14 @@ exit 0`,
 // Plus de marqueur gh-install-tried (règle des 900 s retirée) ni de variables CL_GH_* ; aucun travail d'arrière-plan lancé par le script (hors le pid 1 final).
 func TestBootstrapNoGhBackgroundNoTriedMarker304(t *testing.T) {
 	s := UserBootstrapScript(2000, 2000)
-	for _, gone := range []string{"gh-install-tried", "CL_GH_TRIED", "CL_GH_RETRY", "cl-gh-install.log", "2>&1 &"} {
+	for _, gone := range []string{"gh-install-tried", "CL_GH_TRIED", "CL_GH_RETRY", "cl-gh-install.log"} {
 		if strings.Contains(s, gone) {
 			t.Errorf("« %s » encore dans le script (retiré par #304)", gone)
 		}
+	}
+	// aucun lancement en ARRIÈRE-PLAN (« … 2>&1 & ») ; « 2>&1 && … » est une conjonction, pas un arrière-plan
+	if m := regexp.MustCompile(`2>&1 &([^&]|$)`).FindString(s); m != "" {
+		t.Errorf("lancement en arrière-plan dans le script (retiré par #304) : %q", m)
 	}
 	r := bsRun(t, bsOpts{U: 2000, G: 2000, Fake: map[string]string{"gh": "-", "apt-get": `exit 100`,
 		"apt-cache": `echo "Package: gh"`}, Setup: ghSetup(nil)})
