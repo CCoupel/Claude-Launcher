@@ -18,7 +18,7 @@ const repoFake328 = `case "$1" in pkgnames) printf 'a.b\njq\ngh\nlibssl3\n' ;; *
 
 // M1 : un nom absent des dépôts n'est JAMAIS passé à apt-get (regex → ensemble non voulu installé en root).
 func TestAptUnknownNameNeverReachesAptGet328M1(t *testing.T) {
-	for _, bad := range []string{"a.c", "python3.9", "lib.ssl3"} {
+	for _, bad := range []string{"zzfoo.bar", "a.c", "python3.9", "lib.ssl3"} {
 		r := run328{pkgs: bad, fakes: map[string]string{"apt-cache": repoFake328}}.do(t)
 		names, lines := installed328(t, r)
 		if len(names) != 0 {
