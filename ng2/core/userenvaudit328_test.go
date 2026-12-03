@@ -18,7 +18,7 @@ const repoFake328 = `case "$1" in pkgnames) printf 'a.b\njq\ngh\nlibssl3\n' ;; *
 
 // M1 : un nom absent des dépôts n'est JAMAIS passé à apt-get (regex → ensemble non voulu installé en root).
 func TestAptUnknownNameNeverReachesAptGet328M1(t *testing.T) {
-	for _, bad := range []string{"x.deb", "a.c", "python3.9", "lib.ssl3"} {
+	for _, bad := range []string{"a.c", "python3.9", "lib.ssl3"} {
 		r := run328{pkgs: bad, fakes: map[string]string{"apt-cache": repoFake328}}.do(t)
 		names, lines := installed328(t, r)
 		if len(names) != 0 {
@@ -42,13 +42,12 @@ func TestAptExactNameWithDotInstalled328M1(t *testing.T) {
 	if !ready328(r) {
 		t.Errorf("pas prêt : %v\n%s", r.err, logs328(r))
 	}
+	// un nom invalide (fichier de paquet) est ignoré comme tout mot invalide : jq est installé, x.deb n'est jamais passé, le démarrage aboutit
 	r = run328{pkgs: "jq x.deb", fakes: map[string]string{"apt-cache": repoFake328}}.do(t)
-	_, lines := installed328(t, r)
-	if strings.Contains(strings.Join(lines, "\n"), "x.deb") {
-		t.Errorf("x.deb passé au gestionnaire :\n%s", strings.Join(lines, "\n"))
-	}
-	if ready328(r) || r.err == nil {
-		t.Error("démarrage abouti malgré un paquet inconnu")
+	names, _ = installed328(t, r)
+	eq328(t, "paquets avec x.deb", names, "jq")
+	if !ready328(r) {
+		t.Errorf("pas prêt : %v\n%s", r.err, logs328(r))
 	}
 }
 
@@ -264,5 +263,59 @@ func TestPackageNameLastCharAlnum328(t *testing.T) {
 		if !strings.Contains(logs328(r), "nom invalide) : "+bad) {
 			t.Errorf("script : « paquet refusé (nom invalide) : %s » absent du journal :\n%s", bad, logs328(r))
 		}
+	}
+}
+
+// Noms de FICHIERS de paquet (.deb, .rpm, .apk) : refusés (Go : « ne se termine pas par .deb » ; script : « paquet refusé (fichier de paquet, pas un nom) »), jamais passés au gestionnaire
+// (le dossier du projet est le répertoire de travail : un fichier du même nom serait installé en root).
+func TestPackageFileNamesRefused328(t *testing.T) {
+	bad := []string{"x.deb", "x.rpm", "x.apk", "foo-1.2.3.deb", "a.b.rpm"}
+	for _, n := range bad {
+		_, _, err := pp328([]string{n}, nil, PkgStrict)
+		if err == nil || !strings.Contains(err.Error(), "ne se termine pas par .") || !strings.Contains(err.Error(), n) {
+			t.Errorf("Go : %q : refus nommé attendu (« ne se termine pas par .deb/.rpm/.apk ») : %v", n, err)
+		}
+		if _, _, err := pp328([]string{"apt:" + n}, nil, PkgStrict); err == nil {
+			t.Errorf("Go : apt:%s accepté", n)
+		}
+	}
+	for _, ok := range []string{"debconf", "rpm", "apkg", "x.debug", "libdeb1"} {
+		if _, _, err := pp328([]string{ok}, nil, PkgStrict); err != nil {
+			t.Errorf("Go : %q refusé à tort : %v", ok, err)
+		}
+	}
+	repo := `case "$1" in pkgnames) printf 'x.deb\nx.rpm\nx.apk\ndebconf\nx.debug\n' ;; *) exit 0 ;; esac; exit 0`
+	r := run328{pkgs: strings.Join(bad, " ") + " debconf x.debug", fakes: map[string]string{"apt-cache": repo}}.do(t)
+	names, _ := installed328(t, r)
+	eq328(t, "mots passés à apt-get par le script", names, "debconf", "x.debug")
+	for _, n := range bad {
+		if !strings.Contains(logs328(r), "fichier de paquet, pas un nom) : "+n) {
+			t.Errorf("script : refus nommé de %s absent du journal :\n%s", n, logs328(r))
+		}
+	}
+}
+
+// F1 : la phase d'un démarrage précédent (« env » périmée) est effacée dès le début du démarrage — le launcher ne lit jamais l'ancienne.
+func TestStalePhaseClearedAtStart328F1(t *testing.T) {
+	r := run328{fakes: map[string]string{"date": `echo "date phase=[$(cat {MARK}/phase 2>/dev/null)]" >> {ORDER}; /bin/date "$@"`}, onRoot: func(b bs313) {
+		_ = os.MkdirAll(b.mark, 0o755)
+		_ = os.WriteFile(filepath.Join(b.mark, "phase"), []byte("env\n"), 0o644)
+		_ = os.WriteFile(filepath.Join(b.mark, "env-fp"), []byte("0123456789abcdef\n"), 0o644)
+	}}.do(t)
+	got := orderLog328(r)
+	if len(got) == 0 {
+		t.Skip("le script n'appelle pas date pendant le démarrage : point d'observation absent")
+	}
+	// le tout premier appel (entête du journal) peut précéder l'effacement ; ensuite la phase périmée ne doit plus jamais être lisible
+	for _, l := range got[1:] {
+		if strings.Contains(l, "phase=[env]") {
+			t.Errorf("la phase périmée « env » est encore lisible après le début du démarrage : %v", got)
+		}
+	}
+	if len(got) < 2 {
+		t.Errorf("point d'observation insuffisant : %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(r.markDir(), "env-fp")); err == nil && !ready328(r) {
+		t.Error("env-fp périmé conservé sur un démarrage inabouti")
 	}
 }
