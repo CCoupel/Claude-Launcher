@@ -42,6 +42,7 @@ func UserBootstrapScript(uid, gid int) string {
 		"Exécute sur ton stockage : chown -R %d:%d <dossier> (procédure dans la documentation).", u, g, u, g)
 	return fmt.Sprintf(`D=/space; M=/space/.claude/.cl-owner; K="${CL_MARK:-%[9]s}"; R=$K/ready; U=%[1]d; G=%[2]d
 echo "cl-boot $(date -u +%%Y%%m%%dT%%H%%M%%SZ)" >&2
+%[11]s
 [ -L "$D/.claude-launcher" ] && rm -f "$D/.claude-launcher"; [ -L "$D/.claude" ] && rm -f "$D/.claude"; [ -L "$M" ] && rm -f "$M"
 rm -f "$R" 2>/dev/null
 cur=$(cat "$M" 2>/dev/null); own=$(stat -c %%u:%%g "$D" 2>/dev/null)
@@ -66,10 +67,10 @@ fi
 if ! E=$(%[3]s true 2>&1); then echo "échec de l'abandon des privilèges : $(printf %%s "$E" | head -c 300)" >&2; exit 1; fi
 %[3]s sh -c 'test -w /space && test -w . && mkdir -p /space/.claude/home/.config && test -w /space/.claude' || { echo "%[4]s" >&2; exit 1; }
 SP="%[3]s"
-%[6]s%[10]s%[3]s env MISS="$miss" K="$K" sh -c 'mkdir -p "$K" 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > "$K/tools-missing"; else rm -f "$K/tools-missing"; fi; : > "$K/ready"' 2>/dev/null || { mkdir -p "$K" && rm -f "$K/tools-missing" && { [ -z "$miss" ] || ( set -C; echo "tools-missing:$miss" > "$K/tools-missing" ); } && ( set -C; : > "$R" ); }
+%[6]s%[10]s%[12]s%[3]s env MISS="$miss" K="$K" sh -c 'mkdir -p "$K" 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > "$K/tools-missing"; else rm -f "$K/tools-missing"; fi; : > "$K/ready"' 2>/dev/null || { mkdir -p "$K" && rm -f "$K/tools-missing" && { [ -z "$miss" ] || ( set -C; echo "tools-missing:$miss" > "$K/tools-missing" ); } && ( set -C; : > "$R" ); }
 P='trap "exit 0" TERM INT; while :; do sleep 3600 & wait $!; done'
 exec %[3]s env %[5]s sh -c "$P"
-`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsEssential, StorageForeignCheck, StorageWorkdirFix, UserMarkDir, UserSudoSetup)
+`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsEssential, StorageForeignCheck, StorageWorkdirFix, UserMarkDir, UserSudoSetup, UserEnvReceive, UserEnvPhases)
 }
 
 // StorageForeignCheck : (I1, #313, #314) le bootstrap ne fait JAMAIS « chown -R » sur un stockage déjà rempli ou géré pour un AUTRE uid.
@@ -229,4 +230,125 @@ const UserSudoSetup = `if [ -z "$miss" ]; then
   fi
   if ! SE=$($SP sudo -n true 2>&1); then SE=$(printf %s "$SE" | head -c 300 | tr -c '[:print:]' ' '); echo "sudo -n true : $SE" >> "$L"; echo "sudo inutilisable dans l'image : « sudo -n true » échoue pour l'uid $U : $SE (sudoers.d non inclus, écriture du journal d'audit refusée ? voir /var/log/cl-install.log)" >&2; exit 1; fi
 fi
+`
+
+// UserEnvReceive : (#328) l'environnement du projet (CL_PKGS, CL_SETUP, CL_WATCH, CL_TIMEOUT_*) arrive dans les variables du processus — docker/podman : « --env-file » du hub ; k8s : jamais dans le pod spec, le launcher
+// le dépose par un exec (stdin) dans /var/lib/cl-env/env (root, 0600), que le script attend (KUBERNETES_SERVICE_HOST posée par le kubelet ; CL_ENV_WAIT : crochet de test). Le fichier reste (un redémarrage du
+// conteneur rejoue le même environnement ; il ne contient aucun secret) et est réécrit à chaque ouverture. Écrit par le launcher avec des valeurs entre apostrophes (Shq) : une seule source.
+const UserEnvReceive = `EF=/var/lib/cl-env/env
+if [ -n "$KUBERNETES_SERVICE_HOST" ] && [ -z "${CL_PKGS+x}" ]; then
+  ( umask 077; mkdir -p /var/lib/cl-env ) 2>/dev/null; chmod 0700 /var/lib/cl-env 2>/dev/null; en=0
+  while [ ! -f "$EF" ] && [ "$en" -lt "${CL_ENV_WAIT:-600}" ]; do sleep 1; en=$((en+1)); done
+  if [ -f "$EF" ]; then . "$EF"; else echo "environnement du projet non reçu du launcher (délai dépassé) : rouvre le projet pour réessayer" >&2; exit 1; fi
+fi`
+
+// UserEnvPhases : (#328, contrat §5 bis, étapes 4 bis et 4 ter) paquets du projet en ROOT, puis `setup` sous l'uid du traitement, avant « prêt ». Sauté quand un outil requis manque ($miss non vide).
+//   - 4 bis : chaque mot de CL_PKGS est revalidé (même expression que core.ParsePackages, profil strict) — un mot refusé n'atteint jamais le gestionnaire (journal) ; préfixe résolu (yum, microdnf → dnf ; autre
+//     gestionnaire ignoré) ; noms dédoublonnés ; déjà présents : rien ; une transaction puis paquet par paquet ; policy-rc.d (apt) retiré par trap ; dépôts de l'image seulement, aucune option libre ;
+//     délai CL_TIMEOUT_PACKAGES pour l'ensemble. Échec : refus nommé, exit 1 (« prêt » non posé).
+//   - 4 ter : CL_SETUP (base64) ligne par ligne sous l'uid (setpriv, environnement propre env -i, stdin fermé, sortie au journal), délais CL_TIMEOUT_SETUP_COMMAND par ligne et CL_TIMEOUT_SETUP au total (le groupe de
+//     processus entier est arrêté), marqueur setup-<empreinte> (CL_SETUP + fichiers CL_WATCH) écrit sous l'uid : jamais rejoué pour la même empreinte.
+//   - les variables CL_* du projet sont retirées de l'environnement avant la suite (jamais dans le pid1 final).
+//
+// Variables attendues : SP, K, L, U, G, miss, ph(), aptupd() et upd (UserToolsEssential), PM.
+const UserEnvPhases = `num() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
+TP=$(num "$CL_TIMEOUT_PACKAGES" 300); TSC=$(num "$CL_TIMEOUT_SETUP_COMMAND" 300); TS=$(num "$CL_TIMEOUT_SETUP" 900)
+if [ -z "$miss" ]; then
+  # ── 4 bis : paquets, en root ──
+  pk=""; np=0; seen=" "; set -f
+  for w in $CL_PKGS; do
+    p=""; n=$w
+    case $w in *:*) p=${w%%:*}; n=${w#*:} ;; esac
+    case $p in ''|apt|apk|dnf|zypper|yum|microdnf) ;; *) echo "paquet refusé (gestionnaire inconnu) : $w" >> "$L"; continue ;; esac
+    case $p in yum|microdnf) p=dnf ;; esac
+    if ! printf %s "$n" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9+._-]{0,98}[A-Za-z0-9._])?$'; then echo "paquet refusé (nom invalide) : $w" >> "$L"; continue; fi
+    case "$p" in
+      '') ;;
+      "$PM") ;;
+      *) echo "paquet ignoré (autre gestionnaire que $PM) : $w" >> "$L"; continue ;;
+    esac
+    case "$seen" in *" $n "*) continue ;; esac
+    seen="$seen$n "; np=$((np+1)); [ "$np" -le 64 ] || { echo "paquet refusé (plus de 64) : $w" >> "$L"; continue; }
+    pk="$pk $n"
+  done
+  set +f
+  if [ -n "$pk" ]; then
+    ph packages; echo "-- paquets du projet :$pk" >> "$L"
+    todo=""
+    for n in $pk; do
+      case "$PM" in
+        apt) dpkg -s "$n" 2>/dev/null | grep -q '^Status: install ok installed' && continue ;;
+        apk) if apk info -e "$n" >/dev/null 2>/dev/null; then continue; fi ;;
+        dnf) if rpm -q "$n" >/dev/null 2>/dev/null; then continue; fi ;;
+      esac
+      todo="$todo $n"
+    done
+    if [ -n "$todo" ]; then
+      PRC="${CL_POLICY_RC_PATH:-/usr/sbin/policy-rc.d}"; prc=""
+      if [ "$PM" = apt ] && [ ! -e "$PRC" ] && [ -d "$(dirname "$PRC")" ]; then
+        if printf '#!/bin/sh\nexit 101\n' > "$PRC" 2>/dev/null && chmod 0755 "$PRC" 2>/dev/null; then prc=1; trap 'rm -f "$PRC"' EXIT INT TERM; fi
+      fi
+      pdl=$(( $(date +%s) + TP ))
+      pt() { r=$(( pdl - $(date +%s) )); [ "$r" -gt 0 ] || return 124; if command -v timeout >/dev/null 2>&1; then echo "timeout $r"; else echo ""; fi; }
+      pm() { # $1 : préfixe de délai, $2... : paquets
+        t=$1; shift
+        case "$PM" in
+          apt) DEBIAN_FRONTEND=noninteractive $t apt-get $AO install -y -qq --no-install-recommends "$@" >>"$L" 2>&1 ;;
+          apk) $t apk add --no-cache "$@" >>"$L" 2>&1 ;;
+          dnf) $t dnf install -y -q "$@" >>"$L" 2>&1 ;;
+          *) return 1 ;;
+        esac
+      }
+      pgo() { t=$(pt) || return 124; pm "$t" "$@"; }
+      ok=""
+      if pgo $todo; then ok=1
+      elif [ "$PM" = apt ] && [ "$upd" != 1 ]; then
+        t=$(pt) && aptupd "$t" && pgo $todo && ok=1
+      fi
+      bad=""
+      if [ -z "$ok" ]; then
+        echo "-- transaction groupée en échec : paquet par paquet" >> "$L"
+        for n in $todo; do pgo "$n" || bad="$bad $n"; done
+      fi
+      if [ "$prc" = 1 ]; then rm -f "$PRC"; trap - EXIT INT TERM; fi
+      if [ -n "$bad" ]; then
+        m="paquets non installés :$bad — voir le journal /var/log/cl-install.log ; corrige la liste (Mes paramètres › Conteneurs ou env.yaml du projet) ou rouvre le projet pour réessayer"
+        echo "$m" >> "$L"; echo "$m" >&2; exit 1
+      fi
+    fi
+  fi
+  # ── 4 ter : setup, sous l'uid du traitement ──
+  if [ -n "$CL_SETUP" ]; then
+    SL=$(printf %s "$CL_SETUP" | base64 -d 2>/dev/null)
+    H=$(printf %s "$SL" | cksum | cut -d' ' -f1,2 | tr ' ' -)
+    wh=""; oldifs=$IFS; IFS=:; set -f
+    for w in $CL_WATCH; do [ -n "$w" ] && wh="$wh $(cd "${PWD:-/}" 2>/dev/null && $SP sh -c 'cat -- "$1" 2>/dev/null; echo "-$?"' sh "$w" | cksum | cut -d' ' -f1)"; done
+    IFS=$oldifs; set +f
+    H="$H$(printf %s "$wh" | cksum | cut -d' ' -f1)"
+    if ! $SP test -f "$K/setup-$H"; then
+      n=$(printf '%s\n' "$SL" | grep -c .); i=0; sdl=$(( $(date +%s) + TS ))
+      HM=/space/.claude/home
+      echo "== setup : $n commande(s)" >> "$L"
+      while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        i=$((i+1)); ph "setup $i/$n"
+        r=$(( sdl - $(date +%s) )); [ "$r" -le 0 ] && { rc=124; sline=$line; break; }
+        [ "$r" -gt "$TSC" ] && r=$TSC
+        T=""; if command -v timeout >/dev/null 2>/dev/null; then T="timeout -k 5 $r"; fi
+        echo "-- setup $i/$n : $line" >> "$L"
+        $T $SP env -i HOME="$HM" CLAUDE_CONFIG_DIR=/space/.claude XDG_CONFIG_HOME="$HM/.config" LANG=C.UTF-8 PATH="$HM/.local/bin:$PATH" sh -c "$line" </dev/null >>"$L" 2>&1; rc=$?
+        if [ "$rc" != 0 ]; then sline=$line; break; fi
+      done <<EOS
+$SL
+EOS
+      if [ "${rc:-0}" != 0 ]; then
+        m="setup en échec : $sline (code $rc) — voir le journal /var/log/cl-install.log ; le projet est conservé arrêté ; corrige le setup ou rouvre pour réessayer"
+        echo "$m" >> "$L"; echo "$m" >&2; exit 1
+      fi
+      $SP sh -c 'rm -f "$1"/setup-*; : > "$2"' sh "$K" "$K/setup-$H" 2>/dev/null
+    fi
+    sed 's#://[^ ]*@#://***@#g' "$L" > "$L.new" 2>/dev/null && mv -f "$L.new" "$L" && chmod 0644 "$L" 2>/dev/null
+  fi
+fi
+unset CL_PKGS CL_SETUP CL_WATCH CL_TIMEOUT_PACKAGES CL_TIMEOUT_SETUP CL_TIMEOUT_SETUP_COMMAND
 `
