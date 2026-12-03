@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
-## [7.1.1] — en cours (lot 1)
+## [7.1.1] — en cours (lots 1 à 4)
+
+### Changed — LOT-4 (#328)
+- Paquets de l'utilisateur : format unique `[gestionnaire:]nom`, fusion commun → template → projet ; `packages_by_manager` obsolète (converti, avertissement).
+- `setup` terminé avant « prêt » ; délais réglables par la clé `timeouts` (bornes, défauts 300/300/900 s).
+- Environnement du projet transmis au démarrage ; redémarrage `[o/N]` si l'environnement change.
+- Détails et limites : README « Paquets, `setup` et délais d'un conteneur » ; `docs/releases/v7.1.1/release-notes.md`.
 
 ### ⚠️ Changement de comportement — `run_as` sur un stockage déjà géré
 

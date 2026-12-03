@@ -532,6 +532,33 @@ defaults: { backend: podman, image: docker.io/library/debian:12 }
   lecture seule ou en prendre la main (l'ancien propriétaire passe alors en lecture seule, et reprend
   la main par Entrée sur le projet).
 
+### Paquets, `setup` et délais d'un conteneur (v7.1.1)
+
+Dans `env.yaml` du projet (ou dans le commun / le template, fusionnés dans cet ordre : commun → template → projet) :
+
+```yaml
+packages: [gh, apt:jq, apk:github-cli]   # [gestionnaire:]nom, un paquet par entrée
+setup:                                   # une commande par ligne, sous votre uid
+  - npm install -g @anthropic-ai/claude-code
+timeouts: {packages: 600, setup: 1200}   # secondes entières, facultatif
+```
+
+- **Paquets** : sans préfixe, le gestionnaire de l'image est utilisé (`apt`, `apk`, `dnf`, `zypper`). Un préfixe
+  d'un autre gestionnaire que celui de l'image rend l'entrée **ignorée** (une même configuration sert à plusieurs
+  images). `packages_by_manager` est **obsolète** : il est converti en entrées préfixées (avertissement affiché) ;
+  enregistrer depuis l'interface écrit la forme unique.
+- **Nom exact** : un paquet doit exister tel quel dans les dépôts de l'image ; les fichiers locaux (`.deb`, `.rpm`,
+  `.apk`) sont refusés.
+- **`setup` avant « prêt »** : le projet n'est prêt qu'une fois les paquets et le `setup` terminés.
+- **Délais** : `timeouts` se règle à chaque niveau, clé par clé (projet, puis template, puis commun, puis défaut).
+  Défauts : `packages` 300 s, `setup_command` 300 s par commande, `setup` 900 s.
+- **Changement d'environnement** : à l'ouverture, un environnement modifié est transmis au conteneur. Si le
+  conteneur tourne, le launcher propose un redémarrage `[o/N]` (défaut : non).
+- **Résidus connus** : sur docker, un échec de contrôle de session peut encore être pris pour une session absente
+  (question de redémarrage posée seulement si la session est certainement absente, sinon défaut non) ; sur
+  Kubernetes, un ancien pod qui répond « prêt » pendant son remplacement peut faire afficher « doit être mis à
+  niveau » à tort. Ces deux cas sont à vérifier sur cluster et démon réels.
+
 Détails : [`ng2/docs/configuration.md` — Projets en conteneur](ng2/docs/configuration.md#projets-en-conteneur-v5).
 
 ---
