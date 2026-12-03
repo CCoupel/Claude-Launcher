@@ -18,7 +18,7 @@ const repoFake328 = `case "$1" in pkgnames) printf 'a.b\njq\ngh\nlibssl3\n' ;; *
 
 // M1 : un nom absent des dépôts n'est JAMAIS passé à apt-get (regex → ensemble non voulu installé en root).
 func TestAptUnknownNameNeverReachesAptGet328M1(t *testing.T) {
-	for _, bad := range []string{"x.deb", "a.", "a.c", "python3.9", "lib.ssl3"} {
+	for _, bad := range []string{"x.deb", "a.c", "python3.9", "lib.ssl3"} {
 		r := run328{pkgs: bad, fakes: map[string]string{"apt-cache": repoFake328}}.do(t)
 		names, lines := installed328(t, r)
 		if len(names) != 0 {
@@ -237,4 +237,22 @@ func short328(calls string) string {
 		}
 	}
 	return strings.Join(k, "\n")
+}
+
+// Nom strict : le DERNIER caractère est alphanumérique (« a. », « a_ », « a- », « a+ » refusés ; « a.b », « a_b », « a+b » admis) — Go (ParsePackages) ET script (revalidation).
+func TestPackageNameLastCharAlnum328(t *testing.T) {
+	for _, bad := range []string{"a.", "a_", "a-", "a+", "ab.", "libx++", "x_"} {
+		if _, _, err := pp328([]string{bad}, nil, PkgStrict); err == nil {
+			t.Errorf("ParsePackages : %q accepté", bad)
+		}
+	}
+	for _, good := range []string{"a.b", "a_b", "a+b", "a-b", "libstdc++6", "x1", "7zip"} {
+		if _, _, err := pp328([]string{good}, nil, PkgStrict); err != nil {
+			t.Errorf("ParsePackages : %q refusé : %v", good, err)
+		}
+	}
+	repo := `case "$1" in pkgnames) printf 'a.b\na_b\na+b\njq\n' ;; *) exit 0 ;; esac; exit 0`
+	r := run328{pkgs: "a. a_ a- a+ a.b a_b a+b", fakes: map[string]string{"apt-cache": repo}}.do(t)
+	names, _ := installed328(t, r)
+	eq328(t, "mots passés à apt-get par le script (derniers caractères non alphanumériques refusés)", names, "a.b", "a_b", "a+b")
 }
