@@ -137,6 +137,13 @@ func parseOnePkg(w, forceMgr string, profile PkgProfile, add func(string), warns
 	if profile == PkgStrict && !pkgNameStrict.MatchString(name) {
 		return fmt.Errorf("packages : « %s » : nom de paquet invalide (lettres, chiffres, + . _ - ; pas d'option, de version ni d'architecture)", clip(w))
 	}
+	if profile == PkgStrict {
+		for _, x := range []string{".deb", ".rpm", ".apk"} {
+			if strings.HasSuffix(strings.ToLower(name), x) {
+				return fmt.Errorf("packages : « %s » : un nom de paquet ne se termine pas par %s (fichier de paquet)", clip(w), x)
+			}
+		}
+	}
 	if mgr != "" {
 		add(mgr + ":" + name)
 	} else {

@@ -48,6 +48,7 @@ rm -f "$R" 2>/dev/null
 cur=$(cat "$M" 2>/dev/null); own=$(stat -c %%u:%%g "$D" 2>/dev/null)
 %[7]s
 [ -L "$K" ] && rm -f "$K"; mkdir -p "$K" 2>/dev/null && chown -h %[1]d:%[2]d "$K" 2>/dev/null
+rm -f "$K/phase" 2>/dev/null # F1 : jamais une phase périmée (« env ») lisible par le launcher après un redémarrage
 if [ "$cur" != "$U:$G" ]; then
   ok=""; slow=""; part=""
   if [ -z "$cslow" ]; then
@@ -277,6 +278,7 @@ if [ -z "$miss" ]; then
     case $w in *:*) p=${w%%:*}; n=${w#*:} ;; esac
     case $p in ''|apt|apk|dnf|zypper|yum|microdnf) ;; *) echo "paquet refusé (gestionnaire inconnu) : $w" >> "$L"; continue ;; esac
     case $p in yum|microdnf) p=dnf ;; esac
+    case $n in *.deb|*.rpm|*.apk|*.DEB|*.RPM|*.APK) echo "paquet refusé (fichier de paquet, pas un nom) : $w" >> "$L"; continue ;; esac
     if ! printf %s "$n" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9+._-]{0,98}[A-Za-z0-9])?$'; then echo "paquet refusé (nom invalide) : $w" >> "$L"; continue; fi
     case "$p" in
       '') ;;
