@@ -10,6 +10,17 @@
 - **[CHANGED]** `userBootVersion` 3 → 4 (script avec phases) ; l'ouverture compare l'empreinte au marqueur `env-fp` : différent → redémarrage
   (question `[o/N]` s'il y a une session), au lieu de recréation/patch ; création : premier démarrage avec le commun seul, redémarrage éventuel avant la première session.
 - **[REMOVED]** exécution du `setup` par exec à l'ouverture (`userHooks`) : seul `on_start` reste par session.
+- **[CHANGED — relecture du planner]** §5 bis « Environnement du projet changé » réécrit pour le transport réalisé :
+  - comparaison à `env-fp` ; `cl.env` est informatif ;
+  - redémarrage seulement : k8s, suppression du pod ; docker/podman, `restart` ;
+  - attente sans délai en phase `env` hors ouverture ;
+  - ce qui est perdu au redémarrage (k8s : hors volume).
+- **[CHANGED]** §5 bis, §8 : un conteneur à `cl.boot` < `4` dont la mise à niveau est **refusée** ne reçoit pas
+  l'environnement. Il n'y a ni seconde question ni redémarrage, et un bandeau nommé s'affiche. « Prêt » sans phase
+  `env` avec un environnement attendu donne ce même bandeau, jamais un succès silencieux. Pour `cl.boot` = `3`, la
+  question et le bandeau ne disent plus « sans gh ni sudo ».
+- **[CHANGED — précision]** §7 bis : expression des noms identique dans le code et le contrat (dernier caractère
+  alphanumérique, jamais `-` ni `+`) ; noms terminés par `.deb`, `.rpm` ou `.apk` refusés nommément. Couplage `DISABLE_AUTOUPDATER=1` ↔ attente figé par un test.
 
 ## [20261203] — v7.1.1 LOT-4 (#328) : fusion et exécution de l'environnement, précisions
 
