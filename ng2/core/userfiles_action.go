@@ -316,3 +316,8 @@ func (e Engine) holdFilesSlot(ctx context.Context, cat, name string) (release fu
 		return nil, ctx.Err()
 	}
 }
+
+// UserBootState : (obsolète, en marche) de l'objet lus sur le backend à l'instant ; ok faux : illisible. Pour les appelants hors du paquet (réglages d'un projet).
+func (e Engine) UserBootState(obj string) (outdated, running, ok bool) {
+	return e.userBootOutdated(obj)
+}
