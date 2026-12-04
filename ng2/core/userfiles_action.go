@@ -29,6 +29,8 @@ var (
 	ErrFilesTooMany = errors.New("trop d'actions en cours sur des projets fermés : réessaie dans un instant")
 	// ErrFilesCloseFailed : la fermeture du projet a échoué malgré le nouvel essai — « Forcer la fermeture… » est proposé ; jamais de démarrage complet.
 	ErrFilesCloseFailed = errors.New("fermeture du projet impossible : utilise « Forcer la fermeture… »")
+	// ErrFilesProjectOpen : le projet tourne en démarrage COMPLET (ouvert) — une action « fichiers » ne le démarre, ni ne le ferme jamais ; l'appelant lit/écrit par le chemin du conteneur ouvert, ou refuse (#353, F12).
+	ErrFilesProjectOpen = errors.New("le projet est ouvert : ferme-le ou ouvre-le pour modifier ses réglages")
 	// ErrFilesBusy : une action sur le projet dépasse le plafond (Fermer / Ouvrir ne l'attendent plus).
 	ErrFilesBusy = errors.New("une action sur les fichiers du projet est en cours depuis plus de 2 minutes : utilise « Forcer la fermeture… »")
 )
@@ -115,13 +117,30 @@ func (e Engine) WithFilesAction(ctx context.Context, cat, name string, op FilesO
 		filesActions.Delete(obj)
 		notifyFiles(uid, obj)
 	}()
+	// F12 : un projet ouvert en démarrage complet n'est ni démarré ni FERMÉ par une action « fichiers » (session perdue) — refus avant tout, et la fermeture n'a lieu que si le conteneur est encore en mode `files`
+	if _, running, ok := e.userBootOutdated(obj); ok && running && !e.UserFilesOnly(obj) {
+		return ErrFilesProjectOpen
+	}
+	started, startFailed := false, false
 	defer func() {
+		if !started {
+			return
+		}
+		if !startFailed && !e.UserFilesOnly(obj) { // plus en mode `files` (arrêté par « Forcer », ou démarré en complet par un autre launcher) : rien à refermer, jamais de stop d'une session
+			return
+		}
 		if cerr := e.closeFilesMode(cat, name); cerr != nil {
 			err = cerr // la fermeture manquée prime : le projet n'est PAS fermé
 		}
 	}()
+	started = true // le démarrage ci-dessous peut laisser un conteneur à moitié démarré : la fermeture le rattrape
 	if err := e.StartUserFilesOnly(cat, name); err != nil {
+		startFailed = true // démarrage manqué à mi-chemin : le conteneur est le nôtre, il est refermé quoi qu'il en soit
 		return err
+	}
+	if !e.UserFilesOnly(obj) { // le conteneur tourne en démarrage complet (ouvert entre-temps) : refus, rien n'est fermé
+		started = false
+		return ErrFilesProjectOpen
 	}
 	if err := actx.Err(); err != nil {
 		return err
@@ -229,6 +248,7 @@ func (e Engine) CollectFilesMode() (closed []string) {
 			continue
 		}
 		obj := p.Object
+		pe := e.ForProject(p) // pool : la machine où le conteneur est TROUVÉ (F14)
 		if _, busy := filesActions.Load(obj); busy {
 			continue
 		}
@@ -240,10 +260,10 @@ func (e Engine) CollectFilesMode() (closed []string) {
 		}
 		func() {
 			defer func() { <-slot }()
-			if _, busy := filesActions.Load(obj); busy || !e.UserFilesOnly(obj) {
+			if _, busy := filesActions.Load(obj); busy || !pe.UserFilesOnly(obj) {
 				return
 			}
-			if e.closeFilesMode(p.Category, p.Project) == nil {
+			if pe.closeFilesMode(p.Category, p.Project) == nil {
 				closed = append(closed, obj)
 				log.Printf("ramasse-miettes : %s refermé (mode fichiers sans action en cours)", obj)
 			}
@@ -272,5 +292,21 @@ func RunFilesGC(ctx context.Context, engines func() []Engine, interval time.Dura
 		case <-t.C:
 			run()
 		}
+	}
+}
+
+// holdFilesSlot : prend le verrou du projet (le même que celui des actions et du ramasse-miettes) pour toute la durée d'un démarrage complet (Ouvrir) — une action « fichiers » ne peut pas démarrer entre
+// l'attente et le démarrage (F12). Plafond d'attente : filesActionCap (ErrFilesBusy).
+func (e Engine) holdFilesSlot(ctx context.Context, cat, name string) (release func(), err error) {
+	slot := filesSlot(e.ObjectName(cat, name))
+	t := time.NewTimer(filesActionCap)
+	defer t.Stop()
+	select {
+	case slot <- struct{}{}:
+		return func() { <-slot }, nil
+	case <-t.C:
+		return nil, ErrFilesBusy
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }

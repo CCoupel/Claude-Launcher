@@ -192,45 +192,34 @@ func filesOpen340(t *testing.T, hsfail bool) upg327 {
 	return u
 }
 
-// F7 : sortie du mode fichiers = redémarrage SANS question quand l'absence de session est CERTAINE (tmux répond « absente »).
-func TestOpenFilesModeSessionAbsentRestartsNoQuestion340(t *testing.T) {
-	u := filesOpen340(t, false)
-	_, calls, out := u.open(t, "<none>")
-	if !restarted328(calls) {
-		t.Errorf("redémarrage attendu :\n%s", short328(calls))
-	}
-	if strings.Contains(out, "[o/N]") {
-		t.Errorf("question posée alors que la session est certainement absente :\n%s", out)
-	}
-}
-
-// F7 : le contrôle de session lui-même échoue (doute) → question [o/N], défaut « non » : « démarrage complet non effectué », aucun redémarrage ; « o » → redémarrage.
-func TestOpenFilesModeSessionDoubtAsksDefaultNo340(t *testing.T) {
-	for name, input := range map[string]string{"pas d'entrée": "<none>", "n": "n\n", "vide": "\n"} {
+// #353 (remplace F7 de #340) : un reste de mode « fichiers » (launcher redémarré avant le ramasse-miettes, marqueur resté) est refermé puis le démarrage complet est fait — JAMAIS de question, que
+// le contrôle de session réponde « absente » ou échoue (le mode fichiers n'a pas de session) ; jamais de « restart » du conteneur en marche.
+func TestOpenRemnantFilesModeClosedThenFullStartNoQuestion353(t *testing.T) {
+	for name, c := range map[string]struct {
+		hsfail bool
+		input  string
+	}{"session absente": {false, "<none>"}, "contrôle en échec": {true, "<none>"}, "entrée « n » ignorée": {true, "n\n"}} {
 		t.Run(name, func(t *testing.T) {
-			u := filesOpen340(t, true)
+			u := filesOpen340(t, c.hsfail)
 			var out bytes.Buffer
 			cio := CtrOpenIO{Out: &out, Start: func() []byte { return []byte(UserStartCommand("cat", "p")) }, Size: func() (int, int) { return 100, 30 }}
-			if input != "<none>" {
-				cio.In = bufio.NewReader(strings.NewReader(input))
+			if c.input != "<none>" {
+				cio.In = bufio.NewReader(strings.NewReader(c.input))
 			}
 			_, err := u.e.OpenUserProject(u.key, "cat", "p", cio)
 			b, _ := os.ReadFile(filepath.Join(u.dir, "calls.log"))
-			if err == nil || !strings.Contains(err.Error(), "démarrage complet non effectué") {
-				t.Errorf("refus « démarrage complet non effectué » attendu : %v", err)
+			calls := string(b)
+			if strings.Contains(out.String(), "[o/N]") || (err != nil && strings.Contains(err.Error(), "démarrage complet non effectué")) {
+				t.Errorf("question ou refus alors que le mode fichiers n'a aucune session : %v\n%s", err, out.String())
 			}
-			if restarted328(string(b)) {
-				t.Errorf("redémarré sans accord :\n%s", short328(string(b)))
+			is, ist := strings.LastIndex(calls, "stop cl-"), strings.LastIndex(calls, "start cl-")
+			if is < 0 || ist < is {
+				t.Errorf("fermeture (stop) puis démarrage complet (start) attendus :\n%s", short328(calls))
 			}
-			if input != "<none>" && !strings.Contains(out.String(), "[o/N]") {
-				t.Errorf("question [o/N] absente :\n%s", out.String())
+			if restarted328(calls) {
+				t.Errorf("restart du conteneur (ancienne conception) :\n%s", short328(calls))
 			}
 		})
-	}
-	u := filesOpen340(t, true)
-	_, calls, _ := u.open(t, "o\n")
-	if !restarted328(calls) {
-		t.Errorf("« o » : redémarrage attendu :\n%s", short328(calls))
 	}
 }
 
