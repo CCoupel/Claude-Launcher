@@ -1724,7 +1724,7 @@ const PJ_FILES_MSG = 'Démarré (fichiers seulement) — Ouvrir pour démarrer c
 // bouton « Démarrer (fichiers seulement) » : projectStart { path, filesOnly: true } ; bloquant (jusqu'à ~90 s), réponse { ok, ctrState } ou refus { ok:false, msg }
 const pjEnvState = (r) => (stUserSpace() && r && ['stopped', 'files', 'running'].includes(r.ctrState) ? r.ctrState : 'running');
 function pjStartFiles(path) {
-  const p = ST.pj; if (!p || p.starting) return;
+  const p = ST.pj; if (!p || p.starting) return; // un seul projectStart à la fois (double clic)
   p.starting = true; p.res = null; stRender();
   (async () => {
     let r; try { r = await call('projectStart', { path, filesOnly: true }); } catch (e) { r = { ok: false, msg: stErrText(e) }; }
@@ -1737,16 +1737,18 @@ function pjStateBox(r, path) { // message unique + boutons ; null si le conteneu
   const st = pjEnvState(r); if (st === 'running') return null;
   const b = el('div', 'note warn'); b.id = 'pjf-envstate';
   b.appendChild(el('p', '', (st === 'stopped' ? '○ ' + PJ_STOPPED_MSG : '◐ ' + PJ_FILES_MSG)));
-  const row = el('div', 'btns');
+  const row = el('div', 'btns'), busy = !!(ST.pj && ST.pj.starting);
   if (st === 'stopped') {
-    const sf = el('button', 'btn sm', ST.pj && ST.pj.starting ? 'Démarrage…' : 'Démarrer (fichiers seulement)'); sf.id = 'pjf-startfiles'; sf.disabled = !!(ST.pj && ST.pj.starting);
-    sf.title = 'démarre le conteneur sans session ni paquets, pour lire et modifier l\'environnement'; sf.onclick = () => pjStartFiles(path);
+    // #350 : le libellé ne change PAS pendant l'appel (un bouton plus court ferait glisser « Ouvrir » sous le curseur : le 2e clic d'un double clic ouvrait le projet) ; l'attente est dite à côté
+    const sf = el('button', 'btn sm', 'Démarrer (fichiers seulement)'); sf.id = 'pjf-startfiles'; sf.disabled = busy;
+    sf.title = 'démarre le conteneur sans session ni paquets, pour lire et modifier l\'environnement'; sf.onclick = (e) => { if (e && e.stopPropagation) e.stopPropagation(); pjStartFiles(path); };
     row.appendChild(sf);
     b.appendChild(el('p', 'dim', PJ_FILES_HELP));
   }
   const op = el('button', 'btn sm pri', 'Ouvrir'); op.id = 'pjf-open'; op.title = 'démarrage complet du projet';
-  op.onclick = () => { stClose(true); if (typeof openProject === 'function') openProject(path); };
-  row.appendChild(op); b.appendChild(row);
+  op.disabled = busy; if (busy) op.title = 'démarrage en cours : patiente'; // pas d'ouverture pendant le démarrage « fichiers seulement » (#350)
+  op.onclick = (e) => { if (e && e.stopPropagation) e.stopPropagation(); if (op.disabled) return; stClose(true); if (typeof openProject === 'function') openProject(path); };
+  row.appendChild(op); if (busy) row.appendChild(el('span', 'dim', ' Démarrage…')); b.appendChild(row);
   return b;
 }
 const PJ_LISTS = ['packages', 'setup', 'on_start', 'watch', 'local'];

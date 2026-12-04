@@ -31,10 +31,11 @@ const ctx = {
 };
 N.prototype.querySelectorAll = function (sel) { const tags = sel.split(',').map((x) => x.trim()), out = []; walk(this, (n) => { if (n !== this && tags.includes(n.tag)) out.push(n); }); return out; }; // sélecteur de balises seulement
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges, tmValue, TM_FIELDS, pjStateBox, pjFoot, docFoot, stEdited };', ctx);
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges, tmValue, TM_FIELDS, pjStateBox, pjFoot, docFoot, stEdited, pjStartFiles };', ctx);
 const { pjFoot, pjStateBox, TM_FIELDS, ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges } = ctx.__t;
 let ko = 0;
-const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
+const pending = [];
+const check = (name, fn) => { try { const r = fn(); if (r && r.then) pending.push(r.catch((e) => { ko++; console.log('KO', name, '—', e.message); })); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
 const mk = (m) => { const d = docDraftOf('env', m); ST.docs = { env: { d, o: JSON.parse(JSON.stringify(d)), loading: false, exists: true } }; return ST.docs.env; };
 const txt = (n) => { let s = ''; walk(n, (x) => { s += ' ' + (x._tc || ''); if (x.tag === '#t') s += x.text(); }); return s; };
 const fmt = (ch) => JSON.stringify(ch);
@@ -103,6 +104,19 @@ check('#347 : aperçu fusionné — le commun de l\'utilisateur est libellé « 
   let p = mkp({ admin: false, login: 'a', backends: [] }); assert.ok(/commun \(Mes paramètres/.test(p.text()) && !/ajouté par le launcher/.test(p.text()));
   p = mkp(null); assert.ok(/ajouté par le launcher/.test(p.text()) && !/commun \(Mes paramètres/.test(p.text()));
   const cs = fs.readFileSync(process.argv[2].replace('settings.js', 'style.css'), 'utf8'); assert.ok(/\.mg-common\s*\{/.test(cs), 'style mg-common');
+});
+check('#350 : double clic sur « Démarrer (fichiers seulement) » — un seul projectStart, libellé stable, « Ouvrir » désactivé pendant l\'appel', async () => {
+  ctx.whoSpace = { admin: false, login: 'a', backends: [] };
+  const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
+  const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], ctrState: 'stopped', envLocked: true, envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
+  ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
+  const btns = () => { const p = new N('div'); stPageProjet(p); const o = {}; walk(p, (n) => { if (n.id === 'pjf-startfiles') o.sf = n; if (n.id === 'pjf-open') o.op = n; }); o.txt = p.text(); return o; };
+  const before = btns(); assert.ok(before.sf && !before.sf.disabled && !before.op.disabled);
+  const starts = []; const saved = ctx.call; let release; ctx.call = (m, a) => { if (m === 'projectStart') { starts.push(a); return new Promise((res) => { release = () => res({ ok: false, msg: 'refusé' }); }); } return saved(m, a); };
+  ctx.__t.pjStartFiles('d/cat/proj'); ctx.__t.pjStartFiles('d/cat/proj'); // les deux clics
+  assert.strictEqual(starts.length, 1, 'un seul projectStart'); assert.strictEqual(JSON.stringify(starts[0]), JSON.stringify({ path: 'd/cat/proj', filesOnly: true }));
+  const busy = btns(); assert.strictEqual(busy.sf.disabled, true); assert.strictEqual(busy.op.disabled, true, '« Ouvrir » désactivé'); assert.ok(/Démarrer \(fichiers seulement\)/.test(busy.txt), 'libellé inchangé (pas de glissement des boutons)'); assert.ok(/Démarrage…/.test(busy.txt));
+  release(); await new Promise((res) => setTimeout(res, 5)); ctx.call = saved;
 });
 check('aucun changement : rien n\'est envoyé', () => { ctx.whoSpace = null; mk({ packages: ['gh'] }); assert.strictEqual(docChanges('env').length, 0); });
 check('délais utilisateur : set, clés renseignées seulement, delete si tout vide', () => {
@@ -174,5 +188,4 @@ check('#339 : projet arrêté — « Image de base » verrouillée avec l\'expli
   assert.ok(img && img.disabled === false, 'image libre quand le conteneur tourne');
 });
 if (process.argv[3] === 'fields') { console.log(JSON.stringify(TM_FIELDS)); process.exit(0); }
-if (ko) { console.log(ko + ' KO'); process.exit(1); }
-console.log('OK');
+Promise.all(pending).then(() => { if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('OK'); });
