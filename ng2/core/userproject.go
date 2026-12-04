@@ -95,13 +95,13 @@ func (e Engine) StartUserProject(cat, name string) error {
 func (e Engine) startRaw(cat, name string) error {
 	obj := e.ObjectName(cat, name)
 	if e.B.K8s() {
-		if out, err := combinedOut(e.kcmd("scale", "statefulset", obj, "--replicas=1")); err != nil {
-			return errors.New("démarrage impossible : " + ScrubMessage(firstLine(string(out), err)))
+		if _, err := combinedOut(e.kcmd("scale", "statefulset", obj, "--replicas=1")); err != nil {
+			return errors.New("démarrage impossible : le cluster a refusé le démarrage du projet (voir les journaux de ton backend)") // message fixe : jamais le texte de kubectl (adresse de l'API, namespace)
 		}
 		return nil
 	}
-	if out, err := combinedOut(e.cmd("start", obj)); err != nil {
-		return errors.New("démarrage impossible : " + ScrubMessage(firstLine(string(out), err)))
+	if _, err := combinedOut(e.cmd("start", obj)); err != nil {
+		return errors.New("démarrage impossible : le moteur a refusé le démarrage du conteneur (voir les journaux de ton backend)")
 	}
 	return nil
 }

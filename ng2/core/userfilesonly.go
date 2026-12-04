@@ -38,25 +38,25 @@ func (e Engine) StartUserFilesOnly(cat, name string) error {
 		return err
 	}
 	mu := filesStartLock(obj) // F6 : un démarrage « fichiers seulement » à la fois par projet ; le 2e clic voit le conteneur déjà en marche (résultat du 1er)
-	contended := !mu.TryLock()
-	if contended {
-		mu.Lock() // attend le premier démarrage
-	}
+	mu.Lock()                 // attend un démarrage en cours
 	defer mu.Unlock()
-	if contended {
-		if _, running, ok := e.userBootOutdated(obj); ok && running {
-			return nil // le 1er clic a démarré le conteneur : même résultat, aucun 2e marqueur
-		}
+	if _, running, ok := e.userBootOutdated(obj); ok && running { // F6 : l'état est relu SOUS verrou à chaque appel (le cache de l'appelant peut être périmé) : jamais un 2e marqueur dans un conteneur en marche
+		return nil
 	}
 	// F1 : un conteneur à définition antérieure (cl.boot < 5) ignorerait le mode et jouerait le démarrage complet, interdit pour un réglage : d'abord mis à la définition courante, SANS question
 	// (il est arrêté, aucune session) — k8s : patch du gabarit ; docker/podman : recréation (P27)
+	started := false
 	if outdated, _, ok := e.userBootOutdated(obj); ok && outdated {
 		if e.B.K8s() {
 			if !e.patchUserBootstrap(obj, io.Discard) {
 				return errors.New("démarrage impossible : mise à niveau de la définition du conteneur refusée")
 			}
-		} else if err := e.recreateUserCtr(cat, name, obj, false, io.Discard); err != nil {
-			return errors.New("démarrage impossible : mise à niveau de la définition du conteneur impossible")
+		} else {
+			// F10 : la recréation démarre le nouveau conteneur ; le marqueur est donc déposé AVANT ce démarrage (conteneur créé, pas encore démarré) ; échec : recréation annulée, l'ancien rétabli
+			if err := e.recreateUserCtrWith(cat, name, obj, false, io.Discard, func(n string) error { return e.depositFilesMarker(n) }); err != nil {
+				return errors.New("démarrage impossible : mise à niveau de la définition du conteneur impossible")
+			}
+			started = true
 		}
 	}
 	if e.B.K8s() {
@@ -64,15 +64,15 @@ func (e Engine) StartUserFilesOnly(cat, name string) error {
 		if _, err := combinedOut(e.kcmd("patch", "statefulset", obj, "-p", patch)); err != nil {
 			return errors.New("démarrage impossible : le cluster a refusé la préparation du démarrage « fichiers seulement » (voir les journaux de ton backend)") // message fixe : jamais le texte de kubectl (adresse de l'API, namespace)
 		}
-	} else {
-		c := e.cmd("cp", "-", obj+":/etc")
-		c.Stdin = bytes.NewReader(filesMarkerTar())
-		if _, err := combinedOut(c); err != nil {
-			return errors.New("démarrage impossible : le marqueur du démarrage « fichiers seulement » n'a pas pu être déposé dans le conteneur")
+	} else if !started {
+		if err := e.depositFilesMarker(obj); err != nil {
+			return err
 		}
 	}
-	if err := e.startRaw(cat, name); err != nil {
-		return err
+	if !started {
+		if err := e.startRaw(cat, name); err != nil {
+			return err
+		}
 	}
 	if err := e.waitUserExec(obj); err != nil {
 		return err
@@ -101,6 +101,16 @@ var filesStartLocks sync.Map // objet → *sync.Mutex
 func filesStartLock(obj string) *sync.Mutex {
 	m, _ := filesStartLocks.LoadOrStore(obj, &sync.Mutex{})
 	return m.(*sync.Mutex)
+}
+
+// depositFilesMarker : marqueur root du mode « fichiers seulement » dans /etc du conteneur (arrêté ou créé), par l'API archive.
+func (e Engine) depositFilesMarker(obj string) error {
+	c := e.cmd("cp", "-", obj+":/etc")
+	c.Stdin = bytes.NewReader(filesMarkerTar())
+	if _, err := combinedOut(c); err != nil {
+		return errors.New("démarrage impossible : le marqueur du démarrage « fichiers seulement » n'a pas pu être déposé dans le conteneur")
+	}
+	return nil
 }
 
 // waitUserExec : attend qu'un exec aboutisse dans le conteneur (démarré, répond).

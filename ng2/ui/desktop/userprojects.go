@@ -1066,7 +1066,13 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 	set(1, "ok")
 	set(2, "run")
 	if merr := e.RefreshUserMeta(p.Category, p.Project, time.Now()); merr != nil { // état rangé sur le backend
-		return fail(2, "state", "état du projet non relu : "+core.ScrubMessage(merr.Error()))
+		// le conteneur répond mais l'état git n'a pas pu être relu : le rafraîchissement n'échoue pas (le projet est démarré), la cause est dite
+		msg := "état du projet non relu : " + core.ScrubMessage(merr.Error())
+		st[2].State = "err"
+		emit(true, msg)
+		u.invalidate()
+		u.pushState()
+		return map[string]any{"ok": true, "started": started, "steps": steps, "warning": msg}, nil
 	}
 	steps = append(steps, "state")
 	st[2].State = "ok"

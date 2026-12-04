@@ -309,3 +309,49 @@ func TestWriteUserEnvMigratesRootFirst338(t *testing.T) {
 		t.Errorf(".claude-launcher/env.yaml = %q", b)
 	}
 }
+
+// ── #337 : WaitUserExec (le conteneur démarré est attendu avant de relire l'état) ──
+
+// Un conteneur lent (les exec échouent d'abord) est attendu : succès dès qu'un exec aboutit.
+func TestWaitUserExecWaitsForSlowContainer337(t *testing.T) {
+	f := newFsDock338(t)
+	b, _ := os.ReadFile(filepath.Join(f.dir, "docker"))
+	s := strings.Replace(string(b), "      *) exit 0 ;;", "      true) [ -f \"$D/execok\" ] || exit 1 ;;\n      *) exit 0 ;;", 1)
+	if s == string(b) {
+		t.Fatal("faux docker : branche exec introuvable")
+	}
+	_ = os.WriteFile(filepath.Join(f.dir, "docker"), []byte(s), 0o755)
+	old := userExecReadyWait
+	userExecReadyWait = 10 * time.Second
+	t.Cleanup(func() { userExecReadyWait = old })
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		_ = os.WriteFile(filepath.Join(f.dir, "execok"), nil, 0o644)
+	}()
+	start := time.Now()
+	if err := f.e.WaitUserExec("cat", "p"); err != nil {
+		t.Fatalf("WaitUserExec : %v", err)
+	}
+	if d := time.Since(start); d < time.Second {
+		t.Errorf("rendu après %s : le conteneur lent n'a pas été attendu", d)
+	}
+}
+
+// Délai dépassé : erreur nommée (le conteneur ne répond pas), sans le texte du moteur.
+func TestWaitUserExecTimeoutNamedError337(t *testing.T) {
+	f := newFsDock338(t)
+	b, _ := os.ReadFile(filepath.Join(f.dir, "docker"))
+	s := strings.Replace(string(b), "      *) exit 0 ;;", "      true) echo CANARY-ENGINE >&2; exit 1 ;;\n      *) exit 0 ;;", 1)
+	_ = os.WriteFile(filepath.Join(f.dir, "docker"), []byte(s), 0o755)
+	old := userExecReadyWait
+	userExecReadyWait = 1500 * time.Millisecond
+	t.Cleanup(func() { userExecReadyWait = old })
+	start := time.Now()
+	err := f.e.WaitUserExec("cat", "p")
+	if err == nil || !strings.Contains(err.Error(), "ne répond pas") || strings.Contains(err.Error(), "CANARY") {
+		t.Errorf("erreur nommée sans texte du moteur attendue : %v", err)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("délai non tenu : %s", d)
+	}
+}

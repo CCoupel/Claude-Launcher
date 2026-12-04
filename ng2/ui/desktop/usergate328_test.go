@@ -352,3 +352,83 @@ func TestGate340DemarrerFichiersSeulementPuisEdition(t *testing.T) {
 		t.Error("session créée par l'enregistrement")
 	}
 }
+
+// ── #337 : Rafraîchir un projet arrêté ──
+
+// slowDock337 : les exec « true » (attente du conteneur) échouent les n premières fois — conteneur lent à répondre.
+func slowDock337(t *testing.T, n int) *ut4 {
+	t.Helper()
+	u := ut4Start(t)
+	b, err := os.ReadFile(filepath.Join(u.dir, "docker"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := fmt.Sprintf(`  exec)
+    case "$*" in *" true") c=$(cat "$F/tcount" 2>/dev/null || echo 0); echo $((c+1)) > "$F/tcount"; [ "$c" -ge %d ] || exit 1 ;; esac
+    ctr=""`, n)
+	s := strings.Replace(string(b), "  exec)\n    ctr=\"\"", patch, 1)
+	if s == string(b) {
+		t.Fatal("faux docker : branche exec introuvable")
+	}
+	_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(s), 0o755)
+	return u
+}
+
+// Le refresh d'un projet arrêté ne répond PAS avant que le conteneur réponde ; étapes dans l'ordre ; l'état est relu ensuite.
+func TestRefresh337ArreteAttendLeConteneur(t *testing.T) {
+	u := slowDock337(t, 2)
+	u.create(t)
+	openReady328(t, u)
+	stopped328(t, u)
+	alice, ca := u.stream(t, "alice")
+	defer ca()
+	start := time.Now()
+	r := u.do(t, "alice", "refreshProject", map[string]any{"path": p4})
+	if d := time.Since(start); d < 2*time.Second {
+		t.Errorf("réponse après %s : le conteneur lent n'a pas été attendu", d)
+	}
+	if r["ok"] != true || r["started"] != true || fmt.Sprint(r["steps"]) != "[start wait state]" {
+		t.Fatalf("refresh projet arrêté : %v (attendu ok, started, steps [start wait state])", r)
+	}
+	evs := alice.named("refresh")
+	if len(evs) == 0 {
+		t.Fatal("aucun évènement d'avancement « refresh »")
+	}
+	for i, e := range evs[:len(evs)-1] {
+		if d, _ := e["data"].(map[string]any); d["done"] == true {
+			t.Errorf("évènement %d déjà terminé avant la fin : %v", i, d)
+		}
+	}
+	last, _ := evs[len(evs)-1]["data"].(map[string]any)
+	if last["done"] != true || strings.Contains(fmt.Sprint(last["steps"]), "err") {
+		t.Errorf("dernier évènement : done:true sans erreur attendu : %v", last)
+	}
+	ids := []string{}
+	if st, _ := last["steps"].([]any); true {
+		for _, x := range st {
+			ids = append(ids, fmt.Sprint(x.(map[string]any)["id"]))
+		}
+	}
+	if fmt.Sprint(ids) != "[start ctr git]" {
+		t.Errorf("étapes = %v, attendu [start ctr git]", ids)
+	}
+}
+
+// Projet en marche : rafraîchissement simple et rapide (aucun démarrage, aucune attente d'exec).
+func TestRefresh337EnMarcheRapide(t *testing.T) {
+	u := slowDock337(t, 100) // tout exec « true » échouerait : il ne doit pas être tenté
+	u.create(t)
+	openReady328(t, u)
+	before := strings.Count(u.calls(), "ARGV: start ")
+	start := time.Now()
+	r := u.do(t, "alice", "refreshProject", map[string]any{"path": p4})
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("rafraîchissement d'un projet en marche : %s", d)
+	}
+	if r["ok"] != true || r["started"] == true || strings.Contains(fmt.Sprint(r["steps"]), "start") {
+		t.Errorf("projet en marche : %v", r)
+	}
+	if strings.Count(u.calls(), "ARGV: start ") != before {
+		t.Error("démarrage d'un projet déjà en marche")
+	}
+}

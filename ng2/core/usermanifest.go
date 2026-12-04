@@ -435,6 +435,11 @@ func (e Engine) upgradeUserBoot(cat, name string, a Asker, log io.Writer) (notic
 
 // recreateUserCtr : recrée un conteneur docker/podman (déroulé P27) avec la définition courante — image du conteneur actuel (illisible : abandon) et ses options (cpus, mémoire, pids, shm ; illisibles : défauts du backend, dits), mêmes labels d'identité, même volume.
 func (e Engine) recreateUserCtr(cat, name, obj string, running bool, log io.Writer) error {
+	return e.recreateUserCtrWith(cat, name, obj, running, log, nil)
+}
+
+// recreateUserCtrWith : recreateUserCtr avec une préparation (beforeStart) du conteneur créé avant son démarrage.
+func (e Engine) recreateUserCtrWith(cat, name, obj string, running bool, log io.Writer, beforeStart func(name string) error) error {
 	img, err := e.output(e.cmdD(userReadTimeout, "inspect", "-f", "{{.Config.Image}}", obj), maxSmallOut)
 	image := strings.TrimSpace(string(img))
 	if err != nil || CheckUserImage(image) != nil {
@@ -452,5 +457,5 @@ func (e Engine) recreateUserCtr(cat, name, obj string, running bool, log io.Writ
 	if err != nil {
 		return err
 	}
-	return e.RecreateContainer(obj, args, e.RecreateToken(obj, args), running, time.Now())
+	return e.recreateContainer(obj, args, e.RecreateToken(obj, args), running, time.Now(), beforeStart)
 }
