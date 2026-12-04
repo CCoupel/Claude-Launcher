@@ -174,40 +174,38 @@
 
 ---
 
-### Scenario 11 — #340 (GATE LOT-4) : projet arrete, demarrage « fichiers seulement »
+### Scenario 11 — #353 : projet ferme, chaque lecture et chaque enregistrement demarrent puis referment
 
-**Validation** : HUMAIN — **Issues** : #340, #339
+**Validation** : HUMAIN — **Issues** : #353 #340 #339
 
-**Objectif** : sur un projet arrete, les reglages disent une seule chose et ne demarrent rien ; « Demarrer (fichiers seulement) » met en marche un conteneur minimal (sans outils, sans gh, sans session) dans lequel l'environnement s'edite ; « Ouvrir » le demarre completement sans question.
+**Objectif** : aucun bouton ; la lecture et l'ecriture des fichiers du projet se font dans un conteneur minimal demarre puis referme par le serveur, a chaque action.
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Projet factice **arrete**. Reglages du projet › Environnement. | Message unique : « Projet arrete : l'environnement est un fichier du projet. Demarre-le pour le modifier. » ; champs non editables ; rien n'est demarre ; boutons « Demarrer (fichiers seulement) » et « Ouvrir ». | | |
-| 2 | Cliquer « Demarrer (fichiers seulement) ». | Etat « demarre (fichiers seulement) — Ouvrir pour demarrer completement » ; pas de session, pas de « pret » ; les champs deviennent editables. | | |
-| 3 | Backend docker/podman : `docker exec <conteneur> ps -eo user,args` ; k8s : `kubectl -n <ns> exec <pod> -- ps -eo user,args`. | Aucun processus root ; ni tmux, ni claude, ni installation d'outils ; un `sleep` sous l'uid du projet. | | |
-| 4 | Ajouter `vim` dans les reglages, enregistrer. | Enregistre ; l'etat « fichiers seulement » demeure, rien n'est installe. | | |
-| 5 | Attendre 2 minutes (sondage). | Le projet n'est ni relance ni compte en echec. | | |
-| 6 | Cliquer « Ouvrir ». | Redemarrage complet **sans question** ; phase d'installation des paquets ; ouverture reussie ; `vim --version` repond. | | |
-| 7 | Backend k8s : verifier `kubectl -n <ns> get statefulset <nom> -o yaml \| grep CL_START_MODE` apres l'ouverture. | Variable `CL_START_MODE` absente (retiree a l'ouverture complete). | | |
+| 1 | Réglages du projet fermé › Environnement (page qui s’affiche) | La page affiche « ⏳ Lecture des fichiers du projet… », champs grisés, puis éditables. Aucun bouton « fichiers seulement », aucun bandeau « Démarre-le » | | |
+| 2 | Pendant la lecture, relever les processus : docker exec <conteneur> ps -eo user,args (k8s : kubectl -n <ns> exec <pod> -- ps -eo user,args) | Aucun processus root ; ni tmux, ni claude, ni installation d’outils ; un sleep sous l’uid du projet | | |
+| 3 | Une fois la page affichée : état du conteneur (docker ps -a ; k8s : kubectl -n <ns> get statefulset <nom> -o jsonpath='{.spec.replicas} {.spec.template.spec.containers[0].env}') | Refermé : conteneur arrêté (k8s : 0 réplique et pas de CL_START_MODE). La ligne du projet est revenue à « fermé » | | |
+| 4 | Ajouter vim dans l’environnement, Enregistrer | « ⏳ Écriture dans le projet… », champs grisés, puis « Enregistré : appliqué à la prochaine ouverture » ; aucune question ; le conteneur est de nouveau refermé | | |
+| 5 | Attendre 2 minutes (sondage), sans rien faire | Le projet reste fermé : ni relancé, ni compté en échec, ni conteneur resté en marche | | |
+| 6 | « Ouvrir » | Démarrage complet sans question : paquets installés, ouverture réussie, vim --version répond | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
 ---
 
-### Scenario 13 — #340 / #350 : « Demarrer (fichiers seulement) » — un clic, deux clics rapides, double-clic sur la carte, k8s
+### Scenario 13 — #353 : actions rapprochees, « Ouvrir » ou « Fermer » pendant une action
 
-**Validation** : HUMAIN — **Issues** : #340 #350
+**Validation** : HUMAIN — **Issues** : #353
 
-**Objectif** : le mode « fichiers seulement » ne se lance que par le **bouton** ; deux clics rapides sur le bouton ne demarrent qu'une fois ; un double-clic sur la **carte** du projet ouvre le projet (comportement normal). Projets **factices arretes**. Etapes 1-3 : docker/podman ; 4-6 : k8s.
+**Objectif** : les actions sur un projet ferme sont serialisees ; 2 au plus par personne ; « Ouvrir » attend la fin de l'action puis demarre sans question.
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Reglages du projet › environnement. Cliquer **une seule fois** sur « Demarrer (fichiers seulement) ». | Le libelle du bouton ne change pas pendant l'attente, « Ouvrir » est grise ; a la fin « fichiers seulement — Ouvrir pour demarrer completement », champs editables. **Preuve** : `docker ps` montre le conteneur en marche ; `docker exec <conteneur> cat /var/lib/claude-launcher/phase` repond `files` (jamais `ready`). | | |
-| 2 | Fermer le projet, puis cliquer **deux fois tres vite** sur le bouton (deux clics sur le meme bouton). | Un seul demarrage, le 2e clic est ignore. **Preuve** : `docker inspect -f '{{.State.StartedAt}}' <conteneur>` releve apres le 1er puis le 2e clic : meme valeur ; etat final « fichiers seulement ». | | |
-| 3 | **Double-clic sur la carte/ligne du projet** (pas sur le bouton), projet arrete. | Ouvre le projet normalement (demarrage complet, onglet du projet) — ce n'est PAS le mode fichiers. **Preuve** : phase `ready`, session presente. | | |
-| 4 | k8s, projet arrete : un clic sur « Demarrer (fichiers seulement) ». | **Preuve** : `kubectl -n <ns> get statefulset <nom> -o jsonpath='{.spec.template.spec.containers[0].env}'` contient `CL_START_MODE=files` ; le pod passe Running. | | |
-| 5 | k8s, pendant que le pod demarre : rafraichir les reglages du projet. | Etat « demarre (fichiers seulement) », jamais « arrete ». | | |
-| 6 | k8s : « Ouvrir ». | Demarrage complet sans question ; `CL_START_MODE` retire du StatefulSet ; un message d'erreur eventuel ne contient ni adresse du cluster ni namespace. | | |
+| 1 | Afficher la page Environnement du projet fermé, puis, sans attendre la fin, recliquer sur Enregistrer (deux actions rapprochées) | Les deux actions sont sérialisées : l’une après l’autre, jamais deux démarrages en même temps. Preuve : docker events (ou kubectl get pods -w) montre un démarrage, un arrêt, puis un 2ᵉ démarrage et un 2ᵉ arrêt | | |
+| 2 | Lancer rapidement trois actions de la même personne sur des projets différents (ex. 3 pages Environnement de 3 projets fermés) | Les deux premières s’exécutent ; la troisième est refusée avec un message nommé et rien n’est démarré pour elle | | |
+| 3 | Pendant une écriture (« ◐ écriture… » sur la ligne), cliquer « Ouvrir » sur ce projet | « Ouvrir » attend la fin de l’écriture, puis démarre complètement sans question ; l’enregistrement n’est pas perdu | | |
+| 4 | Pendant une lecture, cliquer « Fermer » sur ce projet | « Fermer » attend la fin de l’action ; le projet est fermé ensuite | | |
+| 5 | Fermer l’onglet/le navigateur pendant une action | Le serveur referme le projet quand même : la ligne revient à « fermé », aucun conteneur ne reste démarré (au besoin attendre 1 minute : ramasse-miettes) | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -221,8 +219,40 @@
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Projet cree par la version precedente (cl.boot=4), session ouverte ; modifier l'environnement ; Ouvrir ; repondre « n » a la mise a niveau. | Une seule question ; session intacte ; bandeau « environnement modifie non applique : ouvre le projet apres la mise a niveau du conteneur ». | | |
-| 2 | Meme projet, environnement inchange ; Ouvrir ; refuser. | Aucun bandeau d'environnement. | | |
+| 1 | Modifier l’environnement par l’interface (Enregistrer dans les réglages du projet), ouvrir, répondre « n » à la mise à niveau | Une seule question ; session intacte ; bandeau « environnement modifié non appliqué : ouvre le projet après la mise à niveau du conteneur » | | |
+| 2 | Même projet, environnement inchangé ; ouvrir ; refuser la mise à niveau | Aucun bandeau d’environnement | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 19 — #353 : la ligne du projet affiche « ◐ lecture… » / « ◐ ecriture… » puis « ferme »
+
+**Validation** : HUMAIN — **Issues** : #353
+
+**Objectif** : etat visible sur la ligne de l'arbre pendant une action ; aucune trace du mode « fichiers seulement ».
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Ouvrir la page Environnement du projet fermé en regardant sa ligne dans l’arbre | La ligne affiche « ◐ lecture… » pendant l’action puis revient à « fermé » | | |
+| 2 | Enregistrer une modification en regardant la ligne | « ◐ écriture… » puis « fermé » | | |
+| 3 | Provoquer un échec pendant l’action (ex. backend injoignable en cours de lecture) | Cause nommée dans la page avec « Réessayer » ; la ligne est à « fermé » ; le projet n’est pas resté démarré | | |
+| 4 | Aucun bouton « Démarrer (fichiers seulement) » ni aide associée, nulle part dans l’interface | Aucun bouton, aucune aide, aucun état « fichiers seulement » persistant | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 20 — #352 / #353 : k8s, « Ouvrir » juste apres un enregistrement reussit
+
+**Validation** : HUMAIN — **Issues** : #352 #353
+
+**Objectif** : sur k8s, ouvrir aussitot apres un enregistrement ne rencontre plus de pod termine.
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Réglages du projet fermé › Environnement : modifier (ex. ajouter tree), Enregistrer, attendre « Enregistré » | « Enregistré : appliqué à la prochaine ouverture » ; le projet est de nouveau fermé | | |
+| 2 | Aussitôt après, cliquer « Ouvrir » | L’ouverture réussit (plus d’échec « pod terminé / StatefulSet ») ; aucun pod n’est recréé pour sortir d’un mode ; kubectl get statefulset <nom> -o yaml \| grep CL_START_MODE : absent | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -236,7 +266,8 @@
 - [ ] L'ancien format est lu et converti sans bandeau ni reecriture automatique (scenario 6).
 - [ ] Onglet Conteneurs : champs et refus de saisie (scenario 7).
 - [ ] #338 : l'`env.yaml` du projet est lu et ecrit dans `.claude-launcher/` ; un fichier a la racine est deplace a l'ouverture (scenario 9).
-- [ ] #340 : demarrage « fichiers seulement » sur action explicite, jamais de demarrage complet par un reglage ; k8s sur le gabarit ; conteneur cl.boot=4 (scenarios 11, 13, 15).
+- [ ] #353 : projet ferme = lecture/ecriture par un conteneur minimal demarre puis referme, actions serialisees, « Ouvrir » apres l'action, ligne « ◐ lecture… / ecriture… » (scenarios 11, 13, 19, 20).
+- [ ] #340 : conteneur cl.boot=4, mise a niveau refusee (scenario 15).
 
 ## Notes QA
 
