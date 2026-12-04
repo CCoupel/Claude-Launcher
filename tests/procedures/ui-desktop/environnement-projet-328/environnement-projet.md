@@ -128,7 +128,7 @@
 |-------|-----------------|---------------------|
 | 1 | Aller a Mes parametres › Conteneurs. | Le texte « Paquets par gestionnaire » est **absent** de la page ; le champ « Paquets » est present. | 
 | 2 | Lire les champs de la section. | Le texte « Delais du demarrage » est present avec trois champs numeriques (paquets, commande de setup, setup). | 
-| 3 | Lire l'aide du champ `setup`. | L'aide contient `sudo <commande>`. | 
+| 3 | Lire l'aide du champ `setup`. | L'aide contient « sudo possible » (le texte `sudo <commande>` n'existe que dans le message de refus de validation). | 
 | 4 | Saisir `5` dans le delai des paquets, cliquer sur Enregistrer. | Un message d'erreur contient « entre 30 et 1800 secondes » ; la page n'affiche pas « Enregistre ». | 
 | 5 | Recharger la page. | La valeur saisie `5` n'est plus presente (rien n'a ete ecrit). | 
 
