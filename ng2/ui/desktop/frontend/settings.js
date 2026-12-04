@@ -1713,6 +1713,7 @@ const LAYOUT_LABELS = { top: 'Leader en haut', left: 'Leader à gauche' }; // #1
 // Environnement d'un projet d'utilisateur (#340, contrat §5 bis « Paramétrage de l'environnement du projet ») : le serveur annonce `ctrState` (stopped / files / running ;
 // absent = en marche) ; l'héritage (commun, template) est dans `merged` (aperçu fusionné). Rien n'est démarré à l'affichage.
 const PJ_STOPPED_MSG = 'Projet arrêté : l\'environnement est un fichier du projet. Démarre-le pour le modifier.';
+const PJ_STOPPED_IMG = 'projet arrêté : démarre-le (ou ouvre-le) pour changer l\'image';
 const PJ_FILES_MSG = 'Démarré (fichiers seulement) — Ouvrir pour démarrer complètement.';
 // bouton « Démarrer (fichiers seulement) » : projectStart { path, filesOnly: true } ; bloquant (jusqu'à ~90 s), réponse { ok, ctrState } ou refus { ok:false, msg }
 const pjEnvState = (r) => (stUserSpace() && r && ['stopped', 'files', 'running'].includes(r.ctrState) ? r.ctrState : 'running');
@@ -1856,13 +1857,13 @@ function stPageProjet(p) {
   be.value = d.backend; be.disabled = open || stUserSpace(); if (stUserSpace()) be.title = 'le backend d\'un projet existant ne se change pas : crée le projet sur l\'autre backend (ou déplace-le)';
   be.addEventListener('change', () => { d.backend = be.value; stRenderFoot(); });
   // #234 : select de la liste complète (backends.yaml ∪ défauts ∪ image courante), indépendante de la valeur pré-remplie ; « Autre… » = saisie libre
-  const im = el('select', 'stin w'); im.id = 'pjf-image'; im.disabled = open;
+  const im = el('select', 'stin w'); im.id = 'pjf-image'; const imStop = pjEnvState(r) === 'stopped'; im.disabled = open || imStop; if (imStop) im.title = PJ_STOPPED_IMG; // projet arrêté : le serveur refuse le changement d'image
   const imgs = (r.images || []).slice(); if (d.image && !imgs.includes(d.image)) imgs.push(d.image);
   im.appendChild(Object.assign(el('option', '', '(aucune)'), { value: '' }));
   for (const i of imgs) im.appendChild(Object.assign(el('option', '', i), { value: i }));
   im.appendChild(Object.assign(el('option', '', 'Autre…'), { value: '\u0000other' }));
   im.value = d.image || '';
-  const imo = stInput('', (v) => { d.image = v.trim() || pj.orig.image; }, 'image de base', 'w'); imo.id = 'pjf-image-other'; imo.disabled = open; imo.style.display = 'none';
+  const imo = stInput('', (v) => { d.image = v.trim() || pj.orig.image; }, 'image de base', 'w'); imo.id = 'pjf-image-other'; imo.disabled = open || imStop; if (imStop) imo.title = PJ_STOPPED_IMG; imo.style.display = 'none';
   im.addEventListener('change', () => {
     const other = im.value === '\u0000other';
     imo.style.display = other ? '' : 'none';
@@ -1872,7 +1873,7 @@ function stPageProjet(p) {
   });
   const imBox = el('span'); imBox.append(im, imo);
   const rows = [['Backend', be, open ? ENV_LOCK_MSG + ' (backend et image)' : 'hôte, ou un backend conteneur ; modifiable projet fermé'],
-    ['Image de base', imBox, 'ignorée pour le backend host'], ['Backend préféré', (() => { const pf = stInput(d.env.prefer, (v) => { d.env.prefer = v; pjPreview(); }, '(aucun)'); const l2 = envLock({ open: eopen }, 'project-env', r); if (l2.locked) { pf.disabled = true; pf.title = l2.why; } return pf; })(), envLock({ open: eopen }, 'project-env', r).locked ? envLock({ open: eopen }, 'project-env', r).why + ' (env.yaml)' : 'proposé aux autres postes (prefer, env.yaml)']];
+    ['Image de base', imBox, imStop ? PJ_STOPPED_IMG : 'ignorée pour le backend host'], ['Backend préféré', (() => { const pf = stInput(d.env.prefer, (v) => { d.env.prefer = v; pjPreview(); }, '(aucun)'); const l2 = envLock({ open: eopen }, 'project-env', r); if (l2.locked) { pf.disabled = true; pf.title = l2.why; } return pf; })(), envLock({ open: eopen }, 'project-env', r).locked ? envLock({ open: eopen }, 'project-env', r).why + ' (env.yaml)' : 'proposé aux autres postes (prefer, env.yaml)']];
   const sw = el('span', 'pjcolors'); sw.id = 'pjf-color';
   const mk = (val, label, css) => {
     const c = el('span', 'pjsw' + (d.color === val ? ' on' : '')); c.title = label; if (css) c.style.background = css; else c.textContent = 'auto';

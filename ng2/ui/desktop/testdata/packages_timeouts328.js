@@ -111,6 +111,17 @@ check('#339 : projet arrêté — couleur et mise en page enregistrables, aucun 
   const f = new N('div'); pjFoot(f); let save = null; walk(f, (n) => { if (n.id === 'stsave') save = n; });
   assert.ok(save && save.disabled === false, 'Enregistrer actif pour la couleur d\'un projet arrêté');
 });
+check('#339 : projet arrêté — « Image de base » verrouillée avec l\'explication « arrêté » ; libre quand le conteneur tourne', () => {
+  ctx.whoSpace = { admin: false, login: 'a', backends: [] };
+  const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
+  const draw = (st) => { const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], ctrState: st, envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
+    ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] }; const p = new N('div'); stPageProjet(p); return p; };
+  let img = null; let p = draw('stopped'); walk(p, (n) => { if (n.id === 'pjf-image') img = n; });
+  assert.ok(img && img.disabled === true && /arrêté/.test(img.title || ''), 'image verrouillée, titre « arrêté »'); assert.ok(/projet arrêté : démarre-le/.test(p.text()));
+  let col = null; walk(p, (n) => { if (n.id === 'pjf-color') col = n; }); if (col) assert.ok(!col.disabled, 'couleur non bloquée');
+  img = null; p = draw('running'); walk(p, (n) => { if (n.id === 'pjf-image') img = n; });
+  assert.ok(img && img.disabled === false, 'image libre quand le conteneur tourne');
+});
 if (process.argv[3] === 'fields') { console.log(JSON.stringify(TM_FIELDS)); process.exit(0); }
 if (ko) { console.log(ko + ' KO'); process.exit(1); }
 console.log('OK');
