@@ -95,6 +95,15 @@ check('#346 : après un refus, modifier un champ efface l\'erreur du serveur et 
   assert.strictEqual(Da.res, null); assert.strictEqual(saveOf((f) => ctx.__t.docFoot(f, 'env')).disabled, false, 'admin document : Enregistrer réactivé');
   ST.result = { refused: true, problems: [{ message: 'x' }] }; ctx.__t.stEdited(); assert.ok(ST.result, 'admin : ST.result inchangé');
 });
+check('#347 : aperçu fusionné — le commun de l\'utilisateur est libellé « commun » et stylé (mg-common) ; l\'admin garde « launcher »', () => {
+  const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
+  const mkp = (space) => { ctx.whoSpace = space; const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: true, options: null };
+    ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [{ from: 'common', text: 'packages: [jq]' }, { from: 'template', text: 'setup: x' }, { from: 'project', text: 'on_start: y' }] };
+    const p = new N('div'); stPageProjet(p); return p; };
+  let p = mkp({ admin: false, login: 'a', backends: [] }); assert.ok(/commun \(Mes paramètres/.test(p.text()) && !/ajouté par le launcher/.test(p.text()));
+  p = mkp(null); assert.ok(/ajouté par le launcher/.test(p.text()) && !/commun \(Mes paramètres/.test(p.text()));
+  const cs = fs.readFileSync(process.argv[2].replace('settings.js', 'style.css'), 'utf8'); assert.ok(/\.mg-common\s*\{/.test(cs), 'style mg-common');
+});
 check('aucun changement : rien n\'est envoyé', () => { ctx.whoSpace = null; mk({ packages: ['gh'] }); assert.strictEqual(docChanges('env').length, 0); });
 check('délais utilisateur : set, clés renseignées seulement, delete si tout vide', () => {
   ctx.whoSpace = { admin: false, login: 'a', backends: [] }; const D = mk({ packages: [], timeouts: {} });

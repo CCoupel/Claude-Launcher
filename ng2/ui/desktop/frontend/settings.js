@@ -1944,7 +1944,7 @@ function stPageProjet(p) {
   p.appendChild(stBox('Environnement du conteneur', env, el('span', 'dim', r.envPath ? r.envPath.split(/[\\/]/).slice(-2).join('/') + (r.envExists ? '' : ' (absent : créé à l\'enregistrement)') : '')));
   // Aperçu fusionné
   const mg = el('div', 'pjmerged'); mg.id = 'pjmerged';
-  const leg = el('p', 'note', ''); leg.append(el('span', 'mg-template', '■ apporté par env-template.yaml'), ' (non modifiable ici) · ', el('span', 'mg-launcher', '■ ajouté par le launcher'), ' · le reste vient du projet.' + (r.hasTemplate ? '' : ' (aucun env-template.yaml pour ce projet)'));
+  const leg = el('p', 'note', ''); leg.append(el('span', 'mg-template', '■ apporté par env-template.yaml'), ' (non modifiable ici) · ', (stUserSpace() ? el('span', 'mg-common', '■ commun (Mes paramètres › Conteneurs)') : el('span', 'mg-launcher', '■ ajouté par le launcher')), ' · le reste vient du projet.' + (r.hasTemplate ? '' : ' (aucun env-template.yaml pour ce projet)'));
   const box = el('div'); box.append(mg, leg);
   p.appendChild(stBox('Environnement fusionné — aperçu en lecture seule', box));
   pjRenderMerged();
