@@ -3,9 +3,11 @@ package desktop
 import (
 	"claude-launcher-ng2/core"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -479,3 +481,46 @@ func TestGate353EtatIllisibleCachePerimeRefus(t *testing.T) {
 		t.Errorf("démarré/fermé malgré l'état illisible :\n%s", short(strings.Join(c, "\n")))
 	}
 }
+
+// #357 : onglet détaché PENDANT la préparation (démarrage du conteneur en cours) : l'ouverture est annulée sans bruit — aucun « context canceled » dans le journal ni dans le message d'état, aucun échec enregistré sur la ligne du projet — puis le verrou est libre (une nouvelle ouverture aboutit).
+func TestGate353OngletDetacheDurantPreparationSansBandeauParasite(t *testing.T) {
+	var logs strings.Builder
+	var lmu sync.Mutex
+	log.SetOutput(writerFunc353(func(p []byte) { lmu.Lock(); logs.Write(p); lmu.Unlock() }))
+	defer log.SetOutput(os.Stderr)
+	u := stoppedProjectEnv353(t, false)
+	release := hold353(t, u)
+	before := len(strings.Split(u.calls(), "\n")) - 1
+	if r := u.do(t, "alice", "open", map[string]any{"path": p4}); r["tab"] == nil {
+		t.Fatalf("open : %v", r)
+	}
+	until353(t, "démarrage de l'ouverture en cours (start bloqué)", func() bool { return count353(since353(u, before), "start") == 1 })
+	u.do(t, "alice", "detach", map[string]any{"path": p4})
+	release()
+	until353(t, "onglet retiré", func() bool { return u.tabState(t, "alice", p4) == "" })
+	time.Sleep(500 * time.Millisecond) // laisse la goroutine d'ouverture se terminer (négatif : rien ne doit apparaître)
+	st, _ := u.do(t, "alice", "init", map[string]any{})["state"].(map[string]any)
+	if m := fmt.Sprint(st["msg"]); strings.Contains(strings.ToLower(m), "cancel") {
+		t.Errorf("bandeau parasite dans le message d'état : %q", m)
+	}
+	lmu.Lock()
+	lg := logs.String()
+	lmu.Unlock()
+	if strings.Contains(lg, "context canceled") {
+		t.Errorf("« context canceled » dans le journal du launcher :\n%s", lg)
+	}
+	if r := rowOf353(t, u); r != nil {
+		if d, _ := r["dot"].(map[string]any); d != nil && (d["icon"] == "✕" || strings.Contains(strings.ToLower(fmt.Sprint(d["text"])), "cancel")) {
+			t.Errorf("échec enregistré sur la ligne après un détachement : %v", d)
+		}
+	}
+	// le verrou est libre : une nouvelle ouverture aboutit
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 90*time.Second); s != "ready" {
+		t.Errorf("nouvelle ouverture : onglet %q", s)
+	}
+}
+
+type writerFunc353 func([]byte)
+
+func (w writerFunc353) Write(p []byte) (int, error) { w(p); return len(p), nil }

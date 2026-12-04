@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -139,4 +140,44 @@ esac`)
 	if b2, _ := os.ReadFile(log2); strings.Contains(string(b2), "patch ") {
 		t.Errorf("patch inutile :\n%s", b2)
 	}
+}
+
+// #357 : l'annulation (onglet fermé, Fermer, Forcer) pendant l'ATTENTE du verrou du projet — tenu par une action ou une autre ouverture — fait rendre context.Canceled en moins de 2 s, sans prendre ni garder le verrou et sans rien démarrer.
+// (Mutation holdFilesSlot(context.Background()) : l'ouverture attend le plafond de 120 s → ce test échoue.)
+func TestOpenCancelledWhileWaitingForSlot353(t *testing.T) {
+	u := upgDocker(t, userBootVersion, false)
+	defer SetFilesActionTimersForTest(120*time.Second, 5*time.Second)()
+	release := hold353(t, u.e.ObjectName("cat", "p"), time.Now()) // une action tient le verrou
+	before := callsOf353(u)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		cio := CtrOpenIO{Ctx: ctx, Out: &bytes.Buffer{}, Start: func() []byte { return []byte(UserStartCommand("cat", "p")) }, Size: func() (int, int) { return 100, 30 }}
+		_, err := u.e.OpenUserProject(u.key, "cat", "p", cio)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("l'ouverture ne devait pas aboutir tant que le verrou est tenu : %v", err)
+	case <-time.After(300 * time.Millisecond): // en attente du verrou
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("annulation attendue : %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("l'ouverture annulée continue d'attendre le verrou du projet")
+	}
+	if c := strings.TrimPrefix(callsOf353(u), before); strings.Contains(c, "start cl-") || strings.Contains(c, "create ") {
+		t.Errorf("rien ne devait être démarré :\n%s", short328(c))
+	}
+	release() // l'action rend le verrou : l'ouverture annulée ne l'a ni pris ni gardé
+	rel, err := u.e.holdFilesSlot(context.Background(), "cat", "p")
+	if err != nil {
+		t.Fatalf("verrou non disponible après l'annulation : %v", err)
+	}
+	rel()
 }
