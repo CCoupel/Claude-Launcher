@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"claude-launcher-ng2/core"
@@ -66,5 +67,20 @@ func TestClientDelaisAlignesSurBackend328(t *testing.T) {
 		if with(f.Min) != nil || with(f.Max) != nil || with(f.Min-1) == nil || with(f.Max+1) == nil {
 			t.Errorf("%s : bornes UI %d–%d différentes du backend", f.Key, f.Min, f.Max)
 		}
+	}
+}
+
+// #328 (cosmétique) : « Rafraîchir (F5) » en permanence dans l'en-tête de la carte projet ; l'ancien libellé « démarrer et rafraîchir » a disparu.
+func TestClientBoutonRafraichir328(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("frontend", "app.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if strings.Contains(s, "démarrer et rafraîchir") {
+		t.Error("ancien libellé « démarrer et rafraîchir » encore présent")
+	}
+	if !strings.Contains(s, "rf.title = 'Rafraîchir (F5)'") || !strings.Contains(s, "pk.firstChild.append(rf, mb)") {
+		t.Error("bouton Rafraîchir permanent absent de l'en-tête de la carte Projet")
 	}
 }

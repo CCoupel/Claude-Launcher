@@ -746,18 +746,16 @@ function renderCards() {
   };
   // Projet : légende des icônes de la ligne, puis git et versions
   const pb = el('div', 'cb');
-  if (c.stopped) { // projet arrêté (M2 A) : dernier état connu daté, lu sans démarrer ; F5 démarre et relit
+  if (c.stopped) { // projet arrêté (M2 A) : dernier état connu daté, lu sans démarrer ; Rafraîchir (F5) relit (et démarre un projet arrêté, comportement inchangé)
     const sb = el('div', 'stopbanner');
     sb.append(el('span', 't-orange', '○ arrêté'), el('span', 'dim', c.stateAt ? ' · état du ' + fmtDate(c.stateAt) + ' (' + fmtAge(c.stateAt) + ')' : ' · état inconnu'), el('span', 'sp'));
-    const f5 = el('button', 'btn sm pri', 'F5 · démarrer et rafraîchir'); f5.title = 'démarre le projet (5 à 30 s) puis relit son état ; il reste en marche';
-    f5.onclick = (e) => { e.stopPropagation(); refreshProject(c.path); };
-    sb.appendChild(f5); pb.appendChild(sb);
+    pb.appendChild(sb); // « Rafraîchir » : bouton permanent de l'en-tête de la carte (ci-dessous)
     if (c.failKind) { const fl = el('div', 'sb failline'); fl.append(el('span', 't-orange', '⚠ dernier échec :'), el('span', '', c.failMsg || failLabel(c.failKind))); if (c.failAt) fl.title = 'le ' + fmtDate(c.failAt); pb.appendChild(fl); }
   }
   const lg = el('div', 'legend');
   for (const i of c.legend || []) lg.append(el('span', 'i ' + tone(i.tone), i.icon), el('span', 't', i.text));
   pb.appendChild(lg);
-  if (!c.loaded) pb.appendChild(el('div', 'dim', c.stopped ? 'état non connu — F5 pour démarrer le projet et le lire' : (pend.has('état') ? 'lecture du projet…' : 'préparation en cours…')));
+  if (!c.loaded) pb.appendChild(el('div', 'dim', c.stopped ? 'état non connu — Rafraîchir (F5) pour le lire' : (pend.has('état') ? 'lecture du projet…' : 'préparation en cours…')));
   else if (!c.isRepo) pb.appendChild(el('div', 'dim', 'pas un dépôt git'));
   else {
     const kv = el('div', 'kv');
@@ -772,7 +770,9 @@ function renderCards() {
   if (pk && pk.firstChild && c.path) { // #216 : menu ⋯ de la carte (mêmes actions que le clic droit de l'arbre)
     const mb = el('span', 'cardmenu', '⋯'); mb.title = 'Actions du projet';
     mb.onclick = (e) => { e.stopPropagation(); const r = mb.getBoundingClientRect(); showProjectMenu(c.path, r.left, r.bottom); };
-    pk.firstChild.append(mb);
+    const rf = el('span', 'cardmenu cardrefresh', '⟳'); rf.id = 'cardrefresh'; rf.title = 'Rafraîchir (F5)'; // en permanence, quel que soit l'état du projet ; même action que F5 et le menu
+    rf.onclick = (e) => { e.stopPropagation(); refreshProject(c.path); };
+    pk.firstChild.append(rf, mb);
   }
   // Milestone
   const m = c.milestone;
@@ -1220,7 +1220,7 @@ function showProjectMenu(path, x, y) {
   it('Ouvrir', 'Entrée', () => openProject(path));
   // Fermer : selon l'état de la ligne (ouvert ou pastille autre que ○), plus selon la présence d'un onglet (#158)
   it('Fermer', 'Suppr', () => askClose(path), !(r.open || (r.dot && r.dot.icon && r.dot.icon !== '○')));
-  it(r.stopped ? '⟳ F5 · démarrer et rafraîchir' : '⟳ Rafraîchir', 'F5', () => refreshProject(path), !!r.refreshing);
+  it('⟳ Rafraîchir', 'F5', () => refreshProject(path), !!r.refreshing);
   it('Forcer la fermeture…', '', () => askForceClose(path), !r.canForce);
   m.appendChild(el('hr'));
   const mv = moveMenuState(r); // #216 : projet ouvert = grisé (les autres blocages restent dans le dialogue)
