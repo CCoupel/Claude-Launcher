@@ -116,8 +116,9 @@ func MergedEnvLines(proj string, projectContent []byte) ([]MergedLine, error) {
 	return mergedLines(p, t, l), nil
 }
 
-// MergedUserEnvLines : MergedEnvLines d'un projet d'UTILISATEUR — textes lus par exec, AUCUN env.yaml du launcher (jamais celui de l'administrateur).
-func MergedUserEnvLines(projectContent, templateContent []byte) ([]MergedLine, error) {
+// MergedUserEnvLines : MergedEnvLines d'un projet d'UTILISATEUR — textes lus par exec ; common : l'environnement COMMUN de l'utilisateur (Mes paramètres › Conteneurs, users/<uid>/env.yaml : paquets, setup,
+// on_start, délais), origine « common » ; jamais l'env.yaml du launcher de l'administrateur. Même fusion qu'à l'ouverture (commun → template → projet, #347).
+func MergedUserEnvLines(projectContent, templateContent []byte, common EnvSpec) ([]MergedLine, error) {
 	var p, t EnvSpec
 	var err error
 	if len(strings.TrimSpace(string(projectContent))) > 0 {
@@ -130,10 +131,13 @@ func MergedUserEnvLines(projectContent, templateContent []byte) ([]MergedLine, e
 			return nil, err
 		}
 	}
-	return mergedLines(p, t, EnvSpec{}), nil
+	return mergedLinesFrom(p, t, common, "common"), nil
 }
 
-func mergedLines(p, t, l EnvSpec) []MergedLine {
+func mergedLines(p, t, l EnvSpec) []MergedLine { return mergedLinesFrom(p, t, l, "launcher") }
+
+// mergedLinesFrom : mergedLines ; lname : origine annoncée pour l'environnement de niveau « launcher » (« launcher » chez l'admin, « common » chez l'utilisateur).
+func mergedLinesFrom(p, t, l EnvSpec, lname string) []MergedLine {
 	var out []MergedLine
 	add := func(text, from string) { out = append(out, MergedLine{text, from}) }
 
@@ -176,14 +180,36 @@ func mergedLines(p, t, l EnvSpec) []MergedLine {
 			add("  - "+it.text, it.from)
 		}
 	}
-	list("packages", union3(tag("launcher", l.Packages), tag("template", t.Packages), tag("project", p.Packages)))
+	list("packages", union3(tag(lname, l.Packages), tag("template", t.Packages), tag("project", p.Packages)))
 	// étapes : jamais dédoublonnées, dans l'ordre d'exécution
 	steps := func(name string, ls, ts, ps []string) {
-		all := append(append(tag("launcher", ls), tag("template", ts)...), tag("project", ps)...)
+		all := append(append(tag(lname, ls), tag("template", ts)...), tag("project", ps)...)
 		list(name, all)
 	}
 	steps("setup", l.Setup, t.Setup, p.Setup)
 	steps("on_start", l.OnStart, t.OnStart, p.OnStart)
+	// délais du démarrage (#328) : clé par clé, le plus spécifique l'emporte (projet > template > commun) ; origine de chaque valeur
+	if len(l.Timeouts)+len(t.Timeouts)+len(p.Timeouts) > 0 {
+		from := map[string]string{}
+		val := map[string]int{}
+		for _, src := range []struct {
+			n string
+			m EnvTimeouts
+		}{{lname, l.Timeouts}, {"template", t.Timeouts}, {"project", p.Timeouts}} {
+			for k, v := range src.m {
+				from[k], val[k] = src.n, v
+			}
+		}
+		keys := make([]string, 0, len(val))
+		for k := range val {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		add("timeouts:", "")
+		for _, k := range keys {
+			add("  "+k+": "+strconv.Itoa(val[k]), from[k])
+		}
+	}
 	list("watch", union3(tag("template", t.Watch), tag("project", p.Watch)))
 	list("local", union3(tag("template", t.Local), tag("project", p.Local)))
 	var mounts []item

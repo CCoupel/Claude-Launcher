@@ -92,7 +92,11 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 		if s.Env, merr = core.ReadEnvModel(content); merr != nil {
 			s.Problems = append(s.Problems, core.ConfigProblem{Severity: core.SevError, Message: merr.Error()})
 		}
-		if m, merr := core.MergedUserEnvLines(content, tpl); merr == nil {
+		common, commonNote := u.sp.UserEnvSpecNote() // commun de l'utilisateur : fait partie de la vue fusionnée (#347)
+		if commonNote != "" {
+			s.Problems = append(s.Problems, core.ConfigProblem{Severity: core.SevWarning, Message: commonNote})
+		}
+		if m, merr := core.MergedUserEnvLines(content, tpl, common); merr == nil {
 			s.Merged = m
 		} else {
 			s.Problems = append(s.Problems, core.ConfigProblem{Severity: core.SevError, Message: merr.Error()})
