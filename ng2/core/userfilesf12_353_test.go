@@ -6,11 +6,23 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
 // #353 F12/F14 — une action « fichiers » ne démarre ni ne ferme JAMAIS un projet ouvert en démarrage complet ; Ouvrir et le ramasse-miettes partagent le verrou du projet ; le ramasse-miettes agit sur la machine du pool qui héberge le conteneur.
+
+// holdOpen353 : simule Ouvrir en plein démarrage (verrou du projet pris comme le fait OpenUserProject) ; libération idempotente.
+func holdOpen353(t *testing.T, f fsDock338) func() {
+	t.Helper()
+	rel, err := f.e.holdFilesSlot(context.Background(), "cat", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	return func() { once.Do(rel) }
+}
 
 // Conteneur en marche en démarrage complet (découverte périmée côté appelant) : refus ErrFilesProjectOpen AVANT tout — rien démarré, rien fermé, fn jamais jouée, registre vide.
 func TestFilesActionRefusesOpenProject353F12(t *testing.T) {
@@ -67,10 +79,7 @@ func TestFilesActionStartFailureAlwaysClosesEvenWhenNotFilesMode353F12(t *testin
 // Ouvrir tient le verrou du projet pendant TOUT son démarrage : une action « fichiers » (WithFilesAction) lancée entre-temps attend, ne démarre rien ; elle part dès la fin de l'ouverture.
 func TestFilesActionWaitsForOpenHoldingSlot353F12(t *testing.T) {
 	f := docker353(t)
-	release, err := f.e.holdFilesSlot(context.Background(), "cat", "p") // = Ouvrir en plein démarrage
-	if err != nil {
-		t.Fatal(err)
-	}
+	release := holdOpen353(t, f) // = Ouvrir en plein démarrage
 	done := make(chan error, 1)
 	go func() {
 		done <- f.e.WithFilesAction(context.Background(), "cat", "p", FilesRead, func(context.Context) error { return nil })
@@ -104,10 +113,7 @@ func TestFilesGCSkipsProjectBeingOpened353F12(t *testing.T) {
 	f := docker353(t)
 	phase353(t, f, "files")
 	gcPS353(t, f, "running")
-	release, err := f.e.holdFilesSlot(context.Background(), "cat", "p")
-	if err != nil {
-		t.Fatal(err)
-	}
+	release := holdOpen353(t, f)
 	defer release()
 	start := time.Now()
 	got := f.e.CollectFilesMode()

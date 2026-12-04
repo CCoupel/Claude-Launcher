@@ -13,7 +13,7 @@ import (
 // #353 — projet FERMÉ : afficher les réglages = action de lecture (démarrer en mode fichiers, lire, refermer), Enregistrer = action d'écriture ; jamais de démarrage complet, jamais de bouton.
 
 // dock353 : (la fermeture efface le marqueur capturé : le prochain démarrage complet du faux n'est plus en phase « files »)
-// docker353 : filesOnlyDock328 + options injectables par fichier-drapeau dans le dossier des fichiers : slowstart (le démarrage dure 3 s), failstart, failstop.
+// docker353 : filesOnlyDock328 + options injectables par fichier-drapeau dans le dossier des fichiers : holdstart (le démarrage ATTEND la disparition du fichier : synchronisation par événement, jamais par durée), failstart, failstop.
 func dock353(t *testing.T) *ut4 {
 	t.Helper()
 	u := filesOnlyDock328(t)
@@ -21,10 +21,12 @@ func dock353(t *testing.T) *ut4 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := strings.Replace(string(b), "  start) lock;", `  start) [ -f "$F/failstart" ] && exit 1; [ -f "$F/slowstart" ] && sleep 3; lock;`, 1)
+	s := strings.Replace(string(b), "  start) lock;", `  start) [ -f "$F/failstart" ] && exit 1; while [ -f "$F/holdstart" ]; do sleep 0.05; done; lock;`, 1)
 	s = strings.Replace(s, "  stop) lock;", `  stop) [ -f "$F/failstop" ] && exit 1; rm -f "$F/cp.tar"; lock;`, 1)
-	if s == string(b) {
-		t.Fatal("faux docker : branches start/stop introuvables")
+	// drapeau staleps : la découverte (ps) annonce « exited » alors que le conteneur tourne — découverte périmée côté launcher
+	s = strings.Replace(s, "*State*) cat \"$S\" ;;", `*State*) if [ -f "$F/staleps" ]; then sed 's/|running|/|exited|/' "$S"; else cat "$S"; fi ;;`, 1)
+	if s == string(b) || !strings.Contains(s, "staleps") {
+		t.Fatal("faux docker : branches start/stop/ps introuvables")
 	}
 	_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(s), 0o755)
 	return u
@@ -35,6 +37,40 @@ func flag353(t *testing.T, u *ut4, name string) {
 	if err := os.WriteFile(filepath.Join(u.files, name), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// hold353 : le prochain « start » du faux docker reste bloqué ; rend la libération (idempotente, aussi appelée au Cleanup pour ne laisser aucun shell en attente).
+func hold353(t *testing.T, u *ut4) (release func()) {
+	t.Helper()
+	flag353(t, u, "holdstart")
+	rel := func() { _ = os.Remove(filepath.Join(u.files, "holdstart")) }
+	t.Cleanup(rel)
+	return rel
+}
+
+// until353 : attend une condition (événement observé, jamais une durée fixe) ; échec avec le message si elle n'arrive pas.
+func until353(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	t.Fatalf("jamais observé : %s", what)
+}
+
+// action353 : lance projectSettings (lecture d'un projet fermé) en tâche de fond ; le Cleanup attend sa fin (aucune goroutine ne survit au test).
+func action353(t *testing.T, u *ut4) <-chan map[string]any {
+	t.Helper()
+	done := make(chan map[string]any, 1)
+	go func() { done <- u.do(t, "alice", "projectSettings", map[string]any{"path": p4}) }()
+	t.Cleanup(func() {
+		select {
+		case <-done:
+		case <-time.After(60 * time.Second):
+		}
+	})
+	return done
 }
 
 func since353(u *ut4, from int) []string {
@@ -185,22 +221,18 @@ func TestGate353ProjectStartRetire(t *testing.T) {
 // La ligne de l'arbre : « ◐ lecture… » (filesOp=read, point ◐) PENDANT la lecture, puis retour à « fermé » (plus de filesOp, Stopped).
 func TestGate353LigneArbreFilesOp(t *testing.T) {
 	u := stoppedProject353(t)
-	flag353(t, u, "slowstart")
-	done := make(chan map[string]any, 1)
-	go func() { done <- u.do(t, "alice", "projectSettings", map[string]any{"path": p4}) }()
+	release := hold353(t, u)
+	done := action353(t, u)
 	var during map[string]any
-	for end := time.Now().Add(6 * time.Second); time.Now().Before(end) && during == nil; time.Sleep(150 * time.Millisecond) {
-		if r := rowOf353(t, u); r != nil && r["filesOp"] != nil {
-			during = r
-		}
-	}
-	if during == nil {
-		t.Fatal("filesOp jamais vu sur la ligne pendant la lecture")
-	}
+	until353(t, "filesOp sur la ligne pendant la lecture", func() bool {
+		during = rowOf353(t, u)
+		return during != nil && during["filesOp"] != nil
+	})
 	dot, _ := during["dot"].(map[string]any)
 	if during["filesOp"] != "read" || dot["icon"] != "◐" || !strings.Contains(fmt.Sprint(dot["text"]), "lecture") || during["stopped"] != true {
 		t.Errorf("pendant : %v", during)
 	}
+	release()
 	<-done
 	after := rowOf353(t, u)
 	if after == nil || after["filesOp"] != nil || after["stopped"] != true {
@@ -226,31 +258,31 @@ func rowOf353(t *testing.T, u *ut4) map[string]any {
 // Ouvrir pendant une lecture/écriture : l'ouverture attend la fin de l'action, puis démarre complètement SANS question.
 func TestGate353OuvrirPendantActionAttendPuisDemarre(t *testing.T) {
 	u := stoppedProjectEnv353(t, false)
-	flag353(t, u, "slowstart")
+	release := hold353(t, u)
 	before := len(strings.Split(u.calls(), "\n")) - 1
-	done := make(chan map[string]any, 1)
-	go func() { done <- u.do(t, "alice", "projectSettings", map[string]any{"path": p4}) }()
-	for end := time.Now().Add(6 * time.Second); time.Now().Before(end); time.Sleep(150 * time.Millisecond) {
-		if r := rowOf353(t, u); r != nil && r["filesOp"] != nil {
-			break
-		}
-	}
+	done := action353(t, u)
+	until353(t, "démarrage de l'action en cours (start lancé, bloqué)", func() bool { return count353(since353(u, before), "start") == 1 })
 	if r := u.do(t, "alice", "open", map[string]any{"path": p4}); r["tab"] == nil {
 		t.Fatalf("open refusé pendant l'action : %v", r)
 	}
-	if s := u.waitTab(t, "alice", p4, "ready", 60*time.Second); s != "ready" {
+	// l'ouverture est EN ATTENTE du verrou : tant que l'action tient le démarrage, aucun 2e start n'est possible (le faux est bloqué sur le 1er)
+	if n := count353(since353(u, before), "start"); n != 1 {
+		t.Errorf("démarrages pendant l'action = %d, attendu 1", n)
+	}
+	release()
+	if s := u.waitTab(t, "alice", p4, "ready", 90*time.Second); s != "ready" {
 		t.Fatalf("onglet %q", s)
 	}
 	<-done
-	for _, l := range strings.Split(u.calls(), "\n") {
+	all := since353(u, before)
+	for _, l := range all {
 		if strings.Contains(l, "[o/N]") {
 			t.Errorf("question posée : %s", l)
 		}
 	}
-	c := strings.Join(since353(u, before), "\n")
-	fs, ls := strings.Index(c, "ARGV: start "), strings.LastIndex(c, "ARGV: start ")
-	st := strings.Index(c, "ARGV: stop ")
-	if count353(since353(u, before), "start") != 2 || st < 0 || !(fs < st && st < ls) {
+	c := strings.Join(all, "\n")
+	fs, ls, st := strings.Index(c, "ARGV: start "), strings.LastIndex(c, "ARGV: start "), strings.Index(c, "ARGV: stop ")
+	if count353(all, "start") != 2 || st < 0 || !(fs < st && st < ls) {
 		t.Errorf("attendu : démarrage de l'action, sa fermeture, PUIS le démarrage complet de l'ouverture :\n%s", short(c))
 	}
 	if strings.Contains(c, "ARGV: restart ") {
@@ -285,5 +317,91 @@ func TestGate353RamasseMiettesLanceParRunWeb(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "runFilesGC(") {
 		t.Error("web.go ne lance plus le ramasse-miettes du mode fichiers")
+	}
+}
+
+// F12 : découverte périmée (le conteneur tourne, ouvert, mais « arrêté » pour le launcher) — projectSettings et projectApply lisent/écrivent par le conteneur OUVERT : rien n'est démarré, RIEN n'est fermé (la session survit).
+func TestGate353F12ProjetOuvertEntreTempsLectureEcritureDirecte(t *testing.T) {
+	u := dock353(t)
+	u.create(t)
+	openReady328(t, u)
+	_ = os.WriteFile(filepath.Join(u.files, "env.yaml"), []byte("image: "+core.UserDefaultImage()+"\npackages: [tree]\n"), 0o644)
+	flag353(t, u, "staleps")
+	before := len(strings.Split(u.calls(), "\n")) - 1
+	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
+	if ps["error"] != nil || ps["ctrState"] != "running" || !strings.Contains(fmt.Sprint(ps["env"]), "tree") {
+		t.Fatalf("lecture directe attendue (ctrState running, env lu) : %v", ps)
+	}
+	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
+	if r["ok"] != true || !strings.Contains(envFile328(u), "vim") {
+		t.Errorf("écriture directe attendue : %v", r)
+	}
+	c := since353(u, before)
+	if count353(c, "start") != 0 || count353(c, "stop") != 0 {
+		t.Errorf("projet ouvert : démarré ou FERMÉ par une action fichiers :\n%s", short(strings.Join(c, "\n")))
+	}
+	if s := u.tabState(t, "alice", p4); s != "ready" {
+		t.Errorf("la session ouverte n'est plus prête : %q", s)
+	}
+}
+
+// Cache de lecture (closedEnv) : réutilisé tant qu'aucun enregistrement n'a eu lieu (pas de cycle à chaque réaffichage), invalidé par l'enregistrement.
+func TestGate353CacheLectureInvalideParEnregistrement(t *testing.T) {
+	u := stoppedProject353(t)
+	starts := func() int { return count353(strings.Split(u.calls(), "\n"), "start") }
+	read := func() map[string]any {
+		r := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
+		if r["error"] != nil {
+			t.Fatalf("lecture : %v", r["error"])
+		}
+		return r
+	}
+	s0 := starts()
+	ps := read()
+	if starts() != s0+1 {
+		t.Fatalf("1re lecture = 1 cycle : %d → %d", s0, starts())
+	}
+	read()
+	if starts() != s0+1 {
+		t.Errorf("2e lecture : cache non réutilisé (%d démarrages)", starts()-s0)
+	}
+	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")}); r["ok"] != true {
+		t.Fatalf("écriture : %v", r)
+	}
+	s1 := starts()
+	ps = read()
+	if starts() != s1+1 || !strings.Contains(fmt.Sprint(ps["env"]), "vim") {
+		t.Errorf("après l'enregistrement : nouvelle lecture attendue (cache invalidé) avec vim : %d démarrage(s), env=%v", starts()-s1, ps["env"])
+	}
+	read()
+	if starts() != s1+1 {
+		t.Error("cache non réutilisé après la relecture")
+	}
+}
+
+// Cache de lecture : invalidé par l'ouverture du projet (la session peut modifier env.yaml) — la lecture suivante d'un projet refermé refait un cycle.
+func TestGate353CacheLectureInvalideParOuverture(t *testing.T) {
+	u := stoppedProjectEnv353(t, false)
+	starts := func() int { return count353(strings.Split(u.calls(), "\n"), "start") }
+	read := func() {
+		if r := u.do(t, "alice", "projectSettings", map[string]any{"path": p4}); r["error"] != nil {
+			t.Fatalf("lecture : %v", r["error"])
+		}
+	}
+	read()
+	s0 := starts()
+	read()
+	if starts() != s0 {
+		t.Fatalf("cache non réutilisé : %d démarrage(s)", starts()-s0)
+	}
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if s := u.waitTab(t, "alice", p4, "ready", 90*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	stopped328(t, u)
+	s1 := starts()
+	read()
+	if starts() != s1+1 {
+		t.Errorf("après ouverture + fermeture : nouvelle lecture attendue (cache invalidé) : %d démarrage(s)", starts()-s1)
 	}
 }

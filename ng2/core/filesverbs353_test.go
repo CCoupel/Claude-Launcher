@@ -21,9 +21,19 @@ func TestFilesCycleK8sVerbsWithinRole353(t *testing.T) {
 	_ = e.StopUserProject("cat", "p")
 	e.CollectFilesMode()
 	b, _ := os.ReadFile(log)
+	bad, n := verbViolations353(string(b))
+	for _, v := range bad {
+		t.Error(v)
+	}
+	if n == 0 {
+		t.Fatalf("aucun appel kubectl enregistré :\n%s", b)
+	}
+}
+
+// verbViolations353 : verbes kubectl d'un journal « ARGV: … » hors du Role (et nombre d'appels reconnus).
+func verbViolations353(log string) (bad []string, n int) {
 	allowed := map[string]bool{"get": true, "list": true, "watch": true, "patch": true, "scale": true, "delete": true, "exec": true, "logs": true, "version": true, "config": true, "auth": true}
-	n := 0
-	for _, l := range strings.Split(string(b), "\n") {
+	for _, l := range strings.Split(log, "\n") {
 		args := strings.Fields(strings.TrimPrefix(l, "ARGV: "))
 		verb := ""
 		for _, a := range args {
@@ -40,13 +50,25 @@ func TestFilesCycleK8sVerbsWithinRole353(t *testing.T) {
 		}
 		n++
 		if !allowed[verb] {
-			t.Errorf("verbe kubectl hors du Role : %q (%s)", verb, l)
+			bad = append(bad, "verbe hors du Role "+verb+" : "+l)
 		}
 		if verb == "delete" && !strings.Contains(l, " pod ") {
-			t.Errorf("delete d'autre chose qu'un pod : %s", l)
+			bad = append(bad, "delete d'autre chose qu'un pod : "+l)
 		}
 	}
-	if n == 0 {
-		t.Fatalf("aucun appel kubectl enregistré :\n%s", b)
+	return bad, n
+}
+
+// Test MUTATIONNEL du canari : il DOIT détecter chaque verbe interdit introduit dans le cycle (sinon il ne garde rien).
+func TestVerbCanaryDetectsForbiddenVerbs353(t *testing.T) {
+	for _, l := range []string{"replace statefulset x -f -", "apply -f x.yaml", "edit statefulset x", "set env statefulset x A=b", "rollout restart statefulset x", "update statefulset x", "delete statefulset x", "delete pvc x", "create statefulset x"} {
+		if bad, n := verbViolations353("ARGV: " + l); len(bad) == 0 || n != 1 {
+			t.Errorf("verbe interdit non détecté : %q (n=%d, violations=%v)", l, n, bad)
+		}
+	}
+	for _, l := range []string{"get statefulset x -o json", "patch statefulset x -p {}", "scale statefulset x --replicas=0", "delete pod x-0", "exec -i x-0 -- true", "logs x-0"} {
+		if bad, n := verbViolations353("ARGV: " + l); len(bad) != 0 || n != 1 {
+			t.Errorf("verbe permis refusé à tort : %q (n=%d, violations=%v)", l, n, bad)
+		}
 	}
 }

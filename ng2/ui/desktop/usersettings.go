@@ -308,7 +308,7 @@ func (u *userSpace) closedEnvFresh(obj string) (closedEnvText, bool) {
 
 // filesErrText : texte d'une erreur d'action « fichiers » — les erreurs FIXES du launcher (« Forcer la fermeture… », plafond…) sont dites telles quelles (ScrubMessage masquerait les guillemets), les autres sont filtrées.
 func filesErrText(err error) string {
-	for _, fixed := range []error{core.ErrFilesCloseFailed, core.ErrFilesTooMany, core.ErrFilesBusy, core.ErrFilesProjectOpen} {
+	for _, fixed := range []error{core.ErrFilesCloseFailed, core.ErrFilesTooMany, core.ErrFilesBusy, core.ErrFilesProjectOpen, core.ErrFilesStateUnreadable} {
 		if errors.Is(err, fixed) {
 			return fixed.Error()
 		}

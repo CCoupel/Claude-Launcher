@@ -31,6 +31,8 @@ var (
 	ErrFilesCloseFailed = errors.New("fermeture du projet impossible : utilise « Forcer la fermeture… »")
 	// ErrFilesProjectOpen : le projet tourne en démarrage COMPLET (ouvert) — une action « fichiers » ne le démarre, ni ne le ferme jamais ; l'appelant lit/écrit par le chemin du conteneur ouvert, ou refuse (#353, F12).
 	ErrFilesProjectOpen = errors.New("le projet est ouvert : ferme-le ou ouvre-le pour modifier ses réglages")
+	// ErrFilesStateUnreadable : l'état du conteneur (arrêté / en marche) n'a pas pu être lu — refus AVANT tout dépôt de marqueur, rien n'est démarré ni fermé (fail-closed, F17).
+	ErrFilesStateUnreadable = errors.New("état du projet illisible : réessaie dans un instant (rien n'a été démarré)")
 	// ErrFilesBusy : une action sur le projet dépasse le plafond (Fermer / Ouvrir ne l'attendent plus).
 	ErrFilesBusy = errors.New("une action sur les fichiers du projet est en cours depuis plus de 2 minutes : utilise « Forcer la fermeture… »")
 )
@@ -118,7 +120,11 @@ func (e Engine) WithFilesAction(ctx context.Context, cat, name string, op FilesO
 		notifyFiles(uid, obj)
 	}()
 	// F12 : un projet ouvert en démarrage complet n'est ni démarré ni FERMÉ par une action « fichiers » (session perdue) — refus avant tout, et la fermeture n'a lieu que si le conteneur est encore en mode `files`
-	if _, running, ok := e.userBootOutdated(obj); ok && running && !e.UserFilesOnly(obj) {
+	_, running, ok := e.userBootOutdated(obj)
+	if !ok { // F17 : état illisible = refus, avant tout dépôt de marqueur / patch ; la fermeture sur échec de démarrage ne vaut que pour un état « arrêté » (ou mode fichiers) LU ici
+		return ErrFilesStateUnreadable
+	}
+	if running && !e.UserFilesOnly(obj) {
 		return ErrFilesProjectOpen
 	}
 	started, startFailed := false, false
