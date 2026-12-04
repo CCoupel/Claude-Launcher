@@ -1252,8 +1252,8 @@ function docChanges(id) {
   } else if (id === 'env') {
     for (const k of ['packages', 'setup', 'on_start']) put([k], stLines(d.txt[k]), stLines(o.txt[k]), !stLines(d.txt[k]).length);
     if (stUserSpace()) tmChange(d.txt, o.txt, ch);
-    if (ch.length) { // forme unique : l'ancienne clé est retirée à chaque enregistrement ; ses entrées (déjà converties dans « Paquets ») sont réécrites
-      if (D.d.note && !ch.some((c) => c.at[0] === 'packages' && c.op === 'set')) ch.push({ op: 'set', at: ['packages'], value: stLines(d.txt.packages) });
+    if (ch.length && D.d.note) { // le fichier portait encore packages_by_manager (`packages_note`) : retiré à l'enregistrement, ses entrées (déjà converties dans « Paquets ») sont réécrites. Jamais de delete d'une clé absente (#345 : le serveur le refuse)
+      if (!ch.some((c) => c.at[0] === 'packages' && c.op === 'set')) ch.push({ op: 'set', at: ['packages'], value: stLines(d.txt.packages) });
       ch.push({ op: 'delete', at: ['packages_by_manager'] });
     }
   } else {
@@ -1801,8 +1801,8 @@ function pjEnvChanges() {
   const nv = pjParseVars(n.txt.vars), ov = pjParseVars(o.txt.vars); // une variable = une entrée d'`env:` (le serveur valide : noms réservés, `$`, tailles)
   for (const k of Object.keys(nv)) if (!(k in ov) || ov[k] !== nv[k]) ch.push({ op: 'set', at: ['env', k], value: nv[k] });
   for (const k of Object.keys(ov)) if (!(k in nv)) ch.push({ op: 'delete', at: ['env', k] });
-  if (ch.length) { // forme unique : l'ancienne clé est retirée à chaque enregistrement ; ses entrées (déjà converties dans « Paquets ») sont réécrites
-    if (o.note && !ch.some((c) => c.at[0] === 'packages' && c.op === 'set')) ch.push({ op: 'set', at: ['packages'], value: stLines(n.txt.packages) });
+  if (ch.length && o.note) { // le fichier portait encore packages_by_manager (`packages_note`) : retiré à l'enregistrement ; jamais de delete d'une clé absente (#345)
+    if (!ch.some((c) => c.at[0] === 'packages' && c.op === 'set')) ch.push({ op: 'set', at: ['packages'], value: stLines(n.txt.packages) });
     ch.push({ op: 'delete', at: ['packages_by_manager'] });
   }
   return ch;

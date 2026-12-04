@@ -54,6 +54,10 @@ check('note de conversion affichée ; enregistrer réécrit packages + supprime 
   D.d.txt.setup = 'make';
   assert.strictEqual(fmt(docChanges('env')), fmt([{ op: 'set', at: ['setup'], value: ['make'] }, { op: 'set', at: ['packages'], value: ['apt:gh'] }, { op: 'delete', at: ['packages_by_manager'] }]));
 });
+check('#345 : sans note, aucun delete de packages_by_manager ; avec timeouts invalides le refus du serveur est atteignable', () => {
+  ctx.whoSpace = { admin: false, login: 'a', backends: [] }; const D = mk({ packages: ['gh'], timeouts: {} }); D.d.txt.t_packages = '20';
+  const ch = docChanges('env'); assert.ok(!ch.some((c) => c.at[0] === 'packages_by_manager'), fmt(ch)); assert.strictEqual(fmt(ch), fmt([{ op: 'set', at: ['timeouts'], value: { packages: 20 } }]));
+});
 check('aucun changement : rien n\'est envoyé', () => { ctx.whoSpace = null; mk({ packages: ['gh'] }); assert.strictEqual(docChanges('env').length, 0); });
 check('délais utilisateur : set, clés renseignées seulement, delete si tout vide', () => {
   ctx.whoSpace = { admin: false, login: 'a', backends: [] }; const D = mk({ packages: [], timeouts: {} });
@@ -76,7 +80,8 @@ check('réglages du projet : délais présents, pas d\'ancien champ, changements
   const p = new N('div'); stPageProjet(p); const x = p.text(); assert.ok(/Délais du démarrage/.test(x) && !/par gestionnaire/.test(x));
   assert.strictEqual(pjEnvChanges().length, 0);
   ST.pj.d.env.txt.packages = 'gh\napk:jq'; ST.pj.d.env.txt.t_setup = '700';
-  assert.strictEqual(fmt(pjEnvChanges()), fmt([{ op: 'set', at: ['packages'], value: ['gh', 'apk:jq'] }, { op: 'set', at: ['timeouts'], value: { setup: 700 } }, { op: 'delete', at: ['packages_by_manager'] }]));
+  assert.strictEqual(fmt(pjEnvChanges()), fmt([{ op: 'set', at: ['packages'], value: ['gh', 'apk:jq'] }, { op: 'set', at: ['timeouts'], value: { setup: 700 } }]), 'clé absente (pas de note) : aucun delete');
+  ST.pj.orig.env.note = 'converti'; ST.pj.d.env.note = 'converti'; assert.ok(pjEnvChanges().some((c) => c.op === 'delete' && c.at[0] === 'packages_by_manager'), 'clé présente (note) : delete');
 });
 check('projet OUVERT : éditable pour l\'utilisateur (sauf envLocked serveur), verrouillé pour l\'admin ; aide « toujours installés » ; attente affichée', () => {
   const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };

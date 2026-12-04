@@ -140,9 +140,9 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
     ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
     ST.pj.d.env.txt.vars = 'A=1\nB=3\nC=x=y'; // B modifiée, C ajoutée, A gardée
     const ch = pjEnvChanges().map((c) => c.op + ':' + c.at.join('.') + '=' + (c.value === undefined ? '' : c.value));
-    assert.strictEqual(JSON.stringify(ch), JSON.stringify(['set:env.B=3', 'set:env.C=x=y', 'delete:packages_by_manager='])); // forme unique (#328) : l'ancienne clé est retirée à chaque enregistrement
+    assert.strictEqual(JSON.stringify(ch), JSON.stringify(['set:env.B=3', 'set:env.C=x=y'])); // #345 : pas de delete d'une clé absente
     ST.pj.d.env.txt.vars = 'A=1'; const del = pjEnvChanges().map((c) => c.op + ':' + c.at.join('.'));
-    assert.strictEqual(JSON.stringify(del), JSON.stringify(['delete:env.B', 'delete:packages_by_manager']));
+    assert.strictEqual(JSON.stringify(del), JSON.stringify(['delete:env.B']));
   });
   // 9. RÈGLE PERMANENTE : le multiuser ne change PAS le comportement de l'ADMIN (composants partagés restreints à l'espace utilisateur)
   ctx.whoSpace = null; // espace de l'admin
