@@ -31,7 +31,7 @@ const ctx = {
 };
 N.prototype.querySelectorAll = function (sel) { const tags = sel.split(',').map((x) => x.trim()), out = []; walk(this, (n) => { if (n !== this && tags.includes(n.tag)) out.push(n); }); return out; }; // sélecteur de balises seulement
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges, tmValue, TM_FIELDS, pjStateBox, pjFoot };', ctx);
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges, tmValue, TM_FIELDS, pjStateBox, pjFoot, docFoot, stEdited };', ctx);
 const { pjFoot, pjStateBox, TM_FIELDS, ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges } = ctx.__t;
 let ko = 0;
 const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
@@ -69,6 +69,25 @@ check('#345 : note de conversion + « Paquets » vidé → set packages [] (jama
   ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: { backend: 'd' }, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
   ST.pj.d.env.txt.packages = '';
   assert.strictEqual(fmt(pjEnvChanges()), fmt([{ op: 'set', at: ['packages'], value: [] }, { op: 'delete', at: ['packages_by_manager'] }]));
+});
+check('#346 : après un refus, modifier un champ efface l\'erreur du serveur et réactive Enregistrer (document et projet) ; un conflit reste', () => {
+  ctx.whoSpace = { admin: false, login: 'a', backends: [] }; ST.page = 'conteneurs';
+  const D = mk({ packages: ['gh'], timeouts: {} }); D.d.txt.t_packages = '5'; D.res = { refused: true, problems: [{ severity: 'error', message: '`timeouts.packages` : entre 30 et 1800 secondes' }] };
+  const saveOf = (fn) => { const f = new N('div'); fn(f); let sv = null; walk(f, (n) => { if (n.id === 'stsave') sv = n; }); return sv; };
+  assert.strictEqual(saveOf((f) => ctx.__t.docFoot(f, 'env')).disabled, true, 'refus affiché : Enregistrer grisé');
+  D.d.txt.t_packages = '60'; ctx.__t.stEdited(); // la saisie
+  assert.strictEqual(D.res, null, 'erreur du serveur effacée');
+  assert.strictEqual(saveOf((f) => ctx.__t.docFoot(f, 'env')).disabled, false, 'Enregistrer réactivé');
+  D.res = { conflict: true, mtime: 'm' }; ctx.__t.stEdited(); assert.ok(D.res && D.res.conflict, 'conflit conservé');
+  // projet
+  const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
+  ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: { backend: 'd' }, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
+  ST.pj.d.env.txt.t_packages = '5'; ST.pj.res = { problems: [{ severity: 'error', message: 'x' }] };
+  assert.strictEqual(saveOf((f) => ctx.__t.pjFoot(f)).disabled, true);
+  ST.pj.d.env.txt.t_packages = '60'; ctx.__t.stEdited();
+  assert.strictEqual(ST.pj.res, null); assert.strictEqual(saveOf((f) => ctx.__t.pjFoot(f)).disabled, false, 'projet : Enregistrer réactivé');
+  // admin : comportement d'origine inchangé (règle permanente)
+  ctx.whoSpace = null; ST.pj.res = { problems: [{ severity: 'error', message: 'x' }] }; ctx.__t.stEdited(); assert.ok(ST.pj.res, 'admin inchangé');
 });
 check('aucun changement : rien n\'est envoyé', () => { ctx.whoSpace = null; mk({ packages: ['gh'] }); assert.strictEqual(docChanges('env').length, 0); });
 check('délais utilisateur : set, clés renseignées seulement, delete si tout vide', () => {
