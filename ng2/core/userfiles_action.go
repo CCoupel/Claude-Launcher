@@ -104,8 +104,12 @@ func (e Engine) WithFilesAction(ctx context.Context, cat, name string, op FilesO
 	}
 	defer atomic.AddInt32(cnt.(*int32), -1)
 	slot := filesSlot(obj)
+	wt := time.NewTimer(filesActionCap) // l'attente du verrou est bornée comme une action : un verrou gardé (ouverture lente, action bloquée) ne fait pas attendre ni compter l'appelant indéfiniment (#357)
+	defer wt.Stop()
 	select { // une action à la fois par projet : la suivante attend
 	case slot <- struct{}{}:
+	case <-wt.C:
+		return ErrFilesBusy
 	case <-ctx.Done():
 		return ctx.Err()
 	}
