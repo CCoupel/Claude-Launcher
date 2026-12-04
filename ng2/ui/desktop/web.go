@@ -820,6 +820,7 @@ func (w *webBridge) handler() http.Handler {
 			w.auditCall(r, id, req.Method, req.Args, res, err, userTarget(req.Method, req.Args), refused)
 			w.auditBackendCall(r, id, req.Method, req.Args, res, err)
 			w.auditRecreate(r, id, req.Method, req.Args, res)
+			w.auditEnvSeal(r, id, req.Method, req.Args, res)
 			out := map[string]any{"result": res}
 			if err != nil {
 				out["error"] = err.Error()
@@ -1434,4 +1435,22 @@ func (w *webBridge) auditRecreate(r *http.Request, id *core.Identity, method str
 		es = "refused"
 	}
 	_ = w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: "project.recreate", Target: a.Path, OK: ok, Err: es})
+}
+
+// auditEnvSeal : audit « env.approve » (raison ui-save) d'un enregistrement de l'env.yaml du projet par l'interface qui a re-scellé l'approbation (#339) : utilisateur, projet ; jamais le contenu.
+func (w *webBridge) auditEnvSeal(r *http.Request, id *core.Identity, method string, args json.RawMessage, res any) {
+	if w.audit == nil || id == nil || method != "projectApply" {
+		return
+	}
+	m, isMap := res.(map[string]any)
+	if !isMap || m["sealed"] != true {
+		return
+	}
+	var a struct {
+		Path string `json:"path"`
+	}
+	if json.Unmarshal(args, &a) != nil {
+		return
+	}
+	_ = w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: "env.approve", Target: a.Path, Reason: "ui-save", OK: true})
 }

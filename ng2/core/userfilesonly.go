@@ -1,0 +1,122 @@
+package core
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+)
+
+// Démarrage « fichiers seulement » (#340, GATE LOT-4, contrat §5 bis « Paramétrage de l'environnement du projet ») : un projet ARRÊTÉ démarre, sur action explicite de l'utilisateur dans les réglages, sans
+// bootstrap complet (ni outils, ni paquets, ni setup, ni session) — juste de quoi lire et écrire les fichiers par exec. Phase « files », jamais « ready ». L'ouverture (démarrage complet) le remplace.
+
+// userFilesMarker : marqueur root déposé dans le système de fichiers du conteneur arrêté (docker/podman, API archive) ; lu puis retiré par le script avant toute autre action.
+const userFilesMarker = "cl-files-only"
+
+// userExecReadyWait : délai laissé à un conteneur démarré pour accepter un exec (variable : tests).
+var userExecReadyWait = 90 * time.Second
+
+// filesMarkerTar : archive tar (un fichier root 0600 vide) à décompresser dans /etc du conteneur.
+func filesMarkerTar() []byte {
+	var b bytes.Buffer
+	tw := tar.NewWriter(&b)
+	_ = tw.WriteHeader(&tar.Header{Name: userFilesMarker, Mode: 0o600, Typeflag: tar.TypeReg, Uid: 0, Gid: 0, ModTime: time.Unix(0, 0)})
+	_ = tw.Close()
+	return b.Bytes()
+}
+
+// StartUserFilesOnly : démarre le projet arrêté en mode « fichiers seulement ». k8s : variable CL_START_MODE=files du gabarit (patch), puis 1 réplique ; docker/podman : marqueur déposé dans le
+// conteneur arrêté, puis start. Rend quand le conteneur accepte un exec. Jamais appelé par un affichage ou un sondage.
+func (e Engine) StartUserFilesOnly(cat, name string) error {
+	obj := e.ObjectName(cat, name)
+	if err := e.ownerOf(obj); err != nil {
+		return err
+	}
+	if e.B.K8s() {
+		patch := `{"spec":{"template":{"spec":{"containers":[{"name":"main","env":[{"name":"CL_START_MODE","value":"files"}]}]}}}}`
+		if out, err := combinedOut(e.kcmd("patch", "statefulset", obj, "-p", patch)); err != nil {
+			return errors.New("démarrage impossible : " + ScrubMessage(firstLine(string(out), err)))
+		}
+	} else {
+		c := e.cmd("cp", "-", obj+":/etc")
+		c.Stdin = bytes.NewReader(filesMarkerTar())
+		if out, err := combinedOut(c); err != nil {
+			return errors.New("démarrage impossible : " + ScrubMessage(firstLine(string(out), err)))
+		}
+	}
+	if err := e.startRaw(cat, name); err != nil {
+		return err
+	}
+	return e.waitUserExec(obj)
+}
+
+// waitUserExec : attend qu'un exec aboutisse dans le conteneur (démarré, répond).
+func (e Engine) waitUserExec(obj string) error {
+	deadline := time.Now().Add(userExecReadyWait)
+	for {
+		if e.Exec(obj, false, nil, io.Discard, "true") == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errors.New("le conteneur du projet ne répond pas encore : réessaie dans un instant")
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// userPhase : phase du démarrage (marqueur phase du dossier des marqueurs) ; ok faux : illisible ou absente.
+func (e Engine) userPhase(ctx context.Context, obj string) (string, bool) {
+	mk, known := e.userMarkDirCtx(ctx, obj)
+	if !known {
+		return "", false
+	}
+	b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/phase")), 64)
+	if err != nil {
+		return "", false
+	}
+	ph := strings.TrimSpace(string(b))
+	return ph, ph != ""
+}
+
+// UserFilesOnly : le conteneur du projet est en mode « fichiers seulement » (phase files).
+func (e Engine) UserFilesOnly(obj string) bool {
+	ph, ok := e.userPhase(context.Background(), obj)
+	return ok && ph == "files"
+}
+
+// leaveFilesMode : le conteneur en mode « fichiers seulement » devient un démarrage complet — sans question (aucune session ne peut y exister). k8s : CL_START_MODE retiré du gabarit puis pod
+// recréé ; docker/podman : le marqueur a déjà été consommé, restart.
+func (e Engine) leaveFilesMode(obj string, out io.Writer) error {
+	fmt.Fprintf(out, "  conteneur démarré en « fichiers seulement » : démarrage complet\n")
+	if e.B.K8s() {
+		patch := `{"spec":{"template":{"spec":{"containers":[{"name":"main","env":[{"name":"CL_START_MODE","$patch":"delete"}]}]}}}}`
+		if o, err := combinedOut(e.kcmd("patch", "statefulset", obj, "-p", patch)); err != nil {
+			return errors.New("démarrage complet impossible : " + ScrubMessage(firstLine(string(o), err)))
+		}
+	}
+	return e.restartUserCtr(obj)
+}
+
+// migrateUserEnv : un env.yaml présent seulement à la racine du projet (emplacement lu à tort jusqu'à 7.1.1.6) est déplacé dans .claude-launcher/ par exec sous l'uid (mv sans écrasement) ; le contenu
+// est inchangé : l'approbation reste valide. Si les deux existent, .claude-launcher/ fait foi (ligne signalée). env-template.yaml n'est jamais déplacé (propriété du template).
+func (e Engine) migrateUserEnv(cat, name string, out io.Writer) {
+	obj := e.ObjectName(cat, name)
+	script := `r="$1/env.yaml"; n="$1/.claude-launcher/env.yaml"
+[ -f "$r" ] && [ ! -L "$r" ] || exit 0
+if [ -e "$n" ]; then echo ignored; exit 0; fi
+[ ! -L "$1/.claude-launcher" ] && mkdir -p "$1/.claude-launcher" && mv -n "$r" "$n" && echo moved`
+	b, err := e.execOut(obj, userReadTimeout, 64, nil, "sh", "-c", script, "sh", UserProjectDir(cat, name))
+	if err != nil {
+		return
+	}
+	switch strings.TrimSpace(string(b)) {
+	case "moved":
+		fmt.Fprintf(out, "  env.yaml déplacé de la racine du projet vers .claude-launcher/env.yaml\n")
+	case "ignored":
+		fmt.Fprintf(out, "  env.yaml à la racine ignoré : .claude-launcher/env.yaml fait foi\n")
+	}
+}

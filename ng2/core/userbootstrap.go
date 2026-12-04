@@ -68,8 +68,15 @@ fi
 if ! E=$(%[3]s true 2>&1); then echo "échec de l'abandon des privilèges : $(printf %%s "$E" | head -c 300)" >&2; exit 1; fi
 %[3]s sh -c 'test -w /space && test -w . && mkdir -p /space/.claude/home/.config && test -w /space/.claude' || { echo "%[4]s" >&2; exit 1; }
 SP="%[3]s"
-%[6]s%[10]s%[12]s%[3]s env MISS="$miss" K="$K" sh -c 'mkdir -p "$K" 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > "$K/tools-missing"; else rm -f "$K/tools-missing"; fi; : > "$K/ready"' 2>/dev/null || { mkdir -p "$K" && rm -f "$K/tools-missing" && { [ -z "$miss" ] || ( set -C; echo "tools-missing:$miss" > "$K/tools-missing" ); } && ( set -C; : > "$R" ); }
 P='trap "exit 0" TERM INT; while :; do sleep 3600 & wait $!; done'
+# démarrage « fichiers seulement » (#340, réglages du projet) : étapes 0 à 3 seulement — ni outils, ni gh, ni sudo, ni paquets, ni setup, ni phase env ; phase « files », JAMAIS « ready » ; pid 1 sous l'uid.
+# Signal : marqueur root /etc/cl-files-only (docker/podman : déposé dans le conteneur arrêté par l'API archive ; hors de portée de l'uid), lu puis retiré avant toute autre action ; k8s : CL_START_MODE=files.
+FO=""; if [ -f /etc/cl-files-only ]; then rm -f /etc/cl-files-only 2>/dev/null; FO=1; fi; [ "$CL_START_MODE" = files ] && FO=1
+if [ -n "$FO" ]; then
+  $SP sh -c 'mkdir -p "$1" && rm -f "$1/phase" && printf files > "$1/phase"' sh "$K" 2>/dev/null
+  exec %[3]s env %[5]s sh -c "$P"
+fi
+%[6]s%[10]s%[12]s%[3]s env MISS="$miss" K="$K" sh -c 'mkdir -p "$K" 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > "$K/tools-missing"; else rm -f "$K/tools-missing"; fi; : > "$K/ready"' 2>/dev/null || { mkdir -p "$K" && rm -f "$K/tools-missing" && { [ -z "$miss" ] || ( set -C; echo "tools-missing:$miss" > "$K/tools-missing" ); } && ( set -C; : > "$R" ); }
 exec %[3]s env %[5]s sh -c "$P"
 `, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsEssential, StorageForeignCheck, StorageWorkdirFix, UserMarkDir, UserSudoSetup, UserEnvReceive, UserEnvPhases)
 }

@@ -334,6 +334,11 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		return CtrOpen{}, err
 	}
 	fmt.Fprintf(out, "\033[1m⬡ %s/%s — %s\033[0m\n", cat, name, e.B.Name)
+	if e.UserFilesOnly(obj) { // démarré « fichiers seulement » par les réglages (#340) : l'ouverture est le démarrage complet, sans question (aucune session ne peut y exister)
+		if err := e.leaveFilesMode(obj, out); err != nil {
+			return CtrOpen{}, err
+		}
+	}
 	wctx := withFailRecorder(context.Background(), func(msg string) { e.writeFail(cat, name, msg) })
 	// démarrage : tant qu'il attend l'environnement du projet (phase « env », #328) ou qu'il est déjà prêt, les fichiers du projet sont lisibles (stockage et outils faits)
 	atEnv, err := e.waitUserReadyEnv(wctx, obj, out, userReadyWait, true)
@@ -343,6 +348,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if !atEnv {
 		e.ClearFail(cat, name) // déjà prêt : la cause du dernier échec est périmée
 	}
+	e.migrateUserEnv(cat, name, out) // env.yaml seulement à la racine (versions ≤ 7.1.1.6) → .claude-launcher/ (#338)
 	files, err := e.UserEnvFiles(cat, name)
 	if err != nil {
 		return CtrOpen{}, err

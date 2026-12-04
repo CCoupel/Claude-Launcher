@@ -631,6 +631,8 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 		return u.projectSettings(a, raw)
 	case "projectApply":
 		return u.projectApply(a, raw)
+	case "projectStart":
+		return u.projectStart(a, raw)
 	}
 	return nil, fmt.Errorf("%s : %s", method, msgNoSpaceMethod)
 }

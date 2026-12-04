@@ -65,11 +65,15 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	open := u.term(a.Path) != nil
 	lockWhy := ""
 	var proj, tpl []byte
-	if _, serr := e.EnsureUserReadable(p.Category, p.Project, p.Running); serr != nil { // #328 O1 : arrêté ou en marche, l'environnement se lit et s'édite (conteneur démarré au besoin, sans session)
-		s.Problems = append(s.Problems, core.ConfigProblem{Severity: core.SevError, Message: core.ScrubMessage(serr.Error())})
+	ctrState := "stopped"
+	if !p.Running { // arrêté : rien n'est lu ni démarré à l'affichage (#339) ; démarrage « fichiers seulement » sur clic (projectStart)
 		s.Env, _ = core.ReadEnvModel(nil)
-		lockWhy = "environnement du projet illisible : " + core.ScrubMessage(serr.Error())
+		lockWhy = userStoppedMsg
 	} else {
+		ctrState = "running"
+		if e.UserFilesOnly(e.ObjectName(p.Category, p.Project)) {
+			ctrState = "files"
+		}
 		var hasP bool
 		var terr error
 		if proj, tpl, hasP, s.HasTemplate, terr = e.UserEnvText(p.Category, p.Project); terr != nil {
@@ -115,6 +119,12 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	b2, _ := json.Marshal(s)
 	_ = json.Unmarshal(b2, &out)
 	out["open"], out["envLocked"], out["envLockReason"] = open, lockWhy != "", lockWhy
+	out["ctrState"] = ctrState
+	if ctrState == "stopped" {
+		out["envActions"] = []string{"startFiles", "open"}
+	} else if ctrState == "files" {
+		out["ctrNote"] = "démarré (fichiers seulement) — Ouvrir pour démarrer complètement"
+	}
 	if o := opts["options"]; o != nil {
 		out["options"], out["warnings"] = o, opts["warnings"]
 	}
@@ -165,8 +175,8 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 	if len(changes) == 0 {
 		return map[string]any{"ok": true}, nil
 	}
-	if _, serr := e.EnsureUserReadable(p.Category, p.Project, p.Running); serr != nil { // #328 O1 : l'enregistrement ne dépend pas de l'état du projet
-		return map[string]any{"ok": false, "saved": false, "field": "env", "msg": core.ScrubMessage(serr.Error())}, nil
+	if !p.Running { // le fichier est dans le conteneur : il doit tourner (démarrage complet ou « fichiers seulement ») ; jamais démarré par un enregistrement
+		return map[string]any{"ok": false, "saved": false, "field": "env", "code": "stopped", "msg": userStoppedMsg}, nil
 	}
 	oldFiles, ferr := e.UserEnvFiles(p.Category, p.Project)
 	if ferr != nil {
@@ -198,16 +208,51 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		return map[string]any{"ok": false, "msg": core.ScrubMessage(errors.New("écriture de env.yaml : " + werr.Error()).Error())}, nil
 	}
 	note := "env.yaml enregistré dans ton projet ; son approbation sera redemandée à la prochaine ouverture"
+	sealed := false
 	if sealKey != nil {
 		nf := map[string][]byte{"env.yaml": out}
 		if t, ok := oldFiles["env-template.yaml"]; ok {
 			nf["env-template.yaml"] = t
 		}
 		if aerr := e.ApproveUserEnv(sealKey, p.Category, p.Project, nf); aerr == nil {
+			sealed = true
 			note = "env.yaml enregistré dans ton projet ; appliqué à la prochaine ouverture (redémarrage proposé si une session est ouverte)"
 		}
 	}
 	u.invalidate()
 	userHost{u}.changed()
-	return map[string]any{"ok": true, "env": map[string]any{"saved": true, "mtime": core.UserEnvToken(out, true)}, "note": note}, nil
+	return map[string]any{"ok": true, "env": map[string]any{"saved": true, "mtime": core.UserEnvToken(out, true)}, "note": note, "sealed": sealed}, nil
+}
+
+// userStoppedMsg : message unique d'un projet arrêté (réglages : aucun champ éditable ; actions « Démarrer (fichiers seulement) » et « Ouvrir »).
+const userStoppedMsg = "Projet arrêté : l'environnement est un fichier du projet. Démarre-le pour le modifier."
+
+// projectStart : « Démarrer (fichiers seulement) » (#340) — démarrage minimal d'un projet arrêté, SANS bootstrap ni session, pour lire et écrire les fichiers de l'environnement. Bloquante.
+func (u *userSpace) projectStart(a userProjArgs, raw json.RawMessage) (any, error) {
+	var in struct{ FilesOnly bool }
+	_ = json.Unmarshal(raw, &in)
+	if !in.FilesOnly {
+		return map[string]any{"ok": false, "msg": "projectStart : seul le démarrage « fichiers seulement » existe (filesOnly:true) ; Ouvrir démarre complètement"}, nil
+	}
+	e, p, _, found, err := u.findProject(a.Path)
+	if err != nil || !found {
+		return refusal("path", "invalid", "projet introuvable sur le backend"), nil
+	}
+	if p.Running {
+		st := "running"
+		if e.UserFilesOnly(e.ObjectName(p.Category, p.Project)) {
+			st = "files"
+		}
+		return map[string]any{"ok": true, "ctrState": st}, nil
+	}
+	if err := e.StartUserFilesOnly(p.Category, p.Project); err != nil {
+		return map[string]any{"ok": false, "msg": core.ScrubMessage(err.Error())}, nil
+	}
+	u.invalidate()
+	userHost{u}.changed()
+	st := "files"
+	if !e.UserFilesOnly(e.ObjectName(p.Category, p.Project)) {
+		st = "running" // définition antérieure du démarrage : le mode est ignoré (démarrage complet)
+	}
+	return map[string]any{"ok": true, "ctrState": st}, nil
 }
