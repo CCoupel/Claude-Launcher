@@ -190,18 +190,20 @@
 
 ---
 
-### Scenario 13 — #340 (k8s) : decision « fichiers seulement » lue sur le gabarit
+### Scenario 13 — #340 / #350 : « Demarrer (fichiers seulement) » — un clic, deux clics rapides, double-clic sur la carte, k8s
 
-**Validation** : HUMAIN — **Issues** : #340
+**Validation** : HUMAIN — **Issues** : #340 #350
 
-**Objectif** : sur k8s, le mode « fichiers seulement » se decide d'apres `CL_START_MODE` du StatefulSet, meme quand le pod ne repond pas encore ; double clic sans double demarrage.
+**Objectif** : le mode « fichiers seulement » ne se lance que par le **bouton** ; deux clics rapides sur le bouton ne demarrent qu'une fois ; un double-clic sur la **carte** du projet ouvre le projet (comportement normal). Projets **factices arretes**. Etapes 1-3 : docker/podman ; 4-6 : k8s.
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Backend k8s, projet arrete : cliquer deux fois vite sur « Demarrer (fichiers seulement) ». | Un seul demarrage ; le 2e clic rend « en marche » sans rien relancer. | | |
-| 2 | `kubectl -n <ns> get statefulset <nom> -o jsonpath='{.spec.template.spec.containers[0].env}'`. | `CL_START_MODE=files` present. | | |
-| 3 | Pendant le demarrage du pod (avant sa reponse), rafraichir les reglages du projet. | Etat « demarre (fichiers seulement) », pas « arrete ». | | |
-| 4 | Cliquer « Ouvrir ». | Demarrage complet sans question ; `CL_START_MODE` retire du StatefulSet ; les messages d'erreur eventuels ne contiennent ni adresse du cluster ni namespace. | | |
+| 1 | Reglages du projet › environnement. Cliquer **une seule fois** sur « Demarrer (fichiers seulement) ». | Le libelle du bouton ne change pas pendant l'attente, « Ouvrir » est grise ; a la fin « fichiers seulement — Ouvrir pour demarrer completement », champs editables. **Preuve** : `docker ps` montre le conteneur en marche ; `docker exec <conteneur> cat /var/lib/claude-launcher/phase` repond `files` (jamais `ready`). | | |
+| 2 | Fermer le projet, puis cliquer **deux fois tres vite** sur le bouton (deux clics sur le meme bouton). | Un seul demarrage, le 2e clic est ignore. **Preuve** : `docker inspect -f '{{.State.StartedAt}}' <conteneur>` releve apres le 1er puis le 2e clic : meme valeur ; etat final « fichiers seulement ». | | |
+| 3 | **Double-clic sur la carte/ligne du projet** (pas sur le bouton), projet arrete. | Ouvre le projet normalement (demarrage complet, onglet du projet) — ce n'est PAS le mode fichiers. **Preuve** : phase `ready`, session presente. | | |
+| 4 | k8s, projet arrete : un clic sur « Demarrer (fichiers seulement) ». | **Preuve** : `kubectl -n <ns> get statefulset <nom> -o jsonpath='{.spec.template.spec.containers[0].env}'` contient `CL_START_MODE=files` ; le pod passe Running. | | |
+| 5 | k8s, pendant que le pod demarre : rafraichir les reglages du projet. | Etat « demarre (fichiers seulement) », jamais « arrete ». | | |
+| 6 | k8s : « Ouvrir ». | Demarrage complet sans question ; `CL_START_MODE` retire du StatefulSet ; un message d'erreur eventuel ne contient ni adresse du cluster ni namespace. | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
