@@ -274,9 +274,23 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 
 ### Droits vérifiés à l'enregistrement (`backendTest` étendu)
 
-- k8s : `SelfSubjectAccessReview` sur les verbes requis dans le namespace (statefulsets CRUD + scale, pods
-  get/list/watch/delete, `pods/exec` create, pvc get, events list). S'il en manque, refus avec la Role à appliquer
-  (documentée). Des droits **au-delà** du namespace (`*` sur `*`, ressources de cluster) donnent un **avertissement**
+- k8s : `SelfSubjectAccessReview` sur les verbes requis dans le namespace : `statefulsets` (create, get, list, patch,
+  delete), **`statefulsets/scale` (patch et update, les deux vérifiés)**, `pods` (get, list, watch, delete),
+  `pods/exec` (create), **`pods/log` (get, lecture seule)** **[NEW 20261204, décision de l'utilisateur, #328/#348]**,
+  `persistentvolumeclaims` (get), `events` (list).
+  - **Contrôle** (`backendTest` de l'utilisateur, et contrôle du launcher côté admin) : chaque sous-ressource par
+    `kubectl auth can-i <verbe> <ressource> --subresource=<sous-ressource>`, jamais « pods/log » écrit d'un bloc (lu
+    comme « le pod nommé log »). Droit manquant nommé : « droit manquant : get pods/log » (admin), « droits
+    manquants : … get pods/log … » (utilisateur), avec la Role minimale.
+  - **Role minimale suggérée** (`MinimalRole`) : « apiGroups [apps] statefulsets (create get list patch delete) et
+    statefulsets/scale (patch update) ; apiGroups [""] pods (get list watch delete), pods/exec (create), pods/log
+    (get), persistentvolumeclaims (get), events (list) ». Même liste pour le Role du chart (`helm-values.md`).
+  - **Usage de `pods/log`** : le **refus nommé du démarrage sur k8s** (#328, #348 : paquet introuvable, `setup` en
+    échec ou dépassé…) est lu par `kubectl logs` (journal courant, puis `--previous` après un redémarrage du
+    conteneur), borné et filtré par `ScrubMessage`. **Droit absent** : constatant que le conteneur est sorti puis
+    relancé, le launcher **arrête le projet** et dit, en message fixe sans la cause : « démarrage du conteneur refusé :
+    voir le journal du conteneur sur ton backend (le droit de lire ses journaux n'est peut-être pas accordé au
+    compte) » (dev-backend d2d39c9, F16). Des droits **au-delà** du namespace (`*` sur `*`, ressources de cluster) donnent un **avertissement**
   (P19 tranché), sans refus : « Compte plus puissant que nécessaire. Le coffre est en clair : préfère un ServiceAccount
   limité au namespace » + la Role minimale suggérée. Risque documenté (`backends-utilisateur.md`). `insecure-skip-tls-verify` est accepté avec
   l'avertissement « certificat de l'API non vérifié » (même logique que `tls.verify: false`).
@@ -608,7 +622,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - `--name=cl-<h8>-<cat>-<proj>`, `--hostname=<proj>`, labels du launcher ;
   - `--mount=type=volume,src=<volume>,dst=/space` (jamais `type=bind` ni `-v`) ;
   - `--workdir`, `-e HOME=/space/.claude/home`, `-e CLAUDE_CONFIG_DIR=/space/.claude`, `XDG_CONFIG_HOME`, `LANG`, `DISABLE_AUTOUPDATER` ;
-    (k8s : mêmes variables, plus `CL_START_MODE=files` seulement pendant un démarrage « fichiers seulement » **[#328,
+    (k8s : mêmes variables, plus `CL_START_MODE=files` seulement pendant l'état transitoire « fichiers » (§5 bis) **[#328,
     GATE LOT-4]** ; docker/podman : jamais de `CL_START_MODE`, le mode passe par le marqueur `/etc/cl-files-only`) ;
   - options du client (`--cpus` `--memory` `--pids-limit` `--shm-size` `--gpus`, valeurs par expression stricte) ;
   - capacités et options de sécurité fixées par le launcher (D3 révisée, ci-dessous) ;
@@ -878,41 +892,87 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
       est signalée par une ligne « env.yaml à la racine ignoré : `.claude-launcher/env.yaml` fait foi »). Le contenu
       est inchangé, donc l'approbation reste valide (elle porte sur le condensé). `env-template.yaml` n'est jamais
       déplacé, car il appartient au template. Une ligne au terminal d'ouverture signale le déplacement ;
-    - **éditable dès que le conteneur tourne**, en démarrage complet (avec ou sans session) ou en démarrage minimal
-      (ci-dessous). Il n'y a pas de verrou « projet ouvert » ni de lecture seule. Lecture et écriture se font **par
+    - **éditable dès que le conteneur tourne**, en démarrage complet (avec ou sans session) ou dans l'état transitoire
+      « fichiers » d'un projet fermé (ci-dessous). Il n'y a pas de verrou « projet ouvert » ni de lecture seule. Lecture et écriture se font **par
       exec sous l'uid** (contenu par stdin, remplacement atomique, ≤ 64 Kio), jamais par `docker cp`. Conflit de
       version par condensé : « env.yaml modifié depuis l'affichage : recharge », rien n'est écrit. Les entrées
       héritées du commun et du template sont montrées à part, en lecture seule (« hérité : … ») ;
-    - **projet arrêté** : rien n'est lu ni démarré à l'affichage. Les réglages montrent **un seul message**, non
-      contradictoire : « Projet arrêté : l'environnement est un fichier du projet. Démarre-le pour le modifier. » Deux
-      boutons existants sont proposés : **« Démarrer (fichiers seulement) »** et « Ouvrir » (démarrage complet). Aucun
-      champ n'est éditable tant que le conteneur ne tourne pas, et aucun enregistrement n'est refusé après coup pour
-      cause d'état ;
-    - **démarrage minimal « fichiers seulement »**, seulement **sur action explicite** de l'utilisateur :
-      - le script joue les étapes **0 à 3** (marqueur de début, contrôles et gardes du stockage I1 / `.cl-owner` /
-        #313 / #314, propriétaire, abandon des privilèges et inscriptibilité). Il ne joue **ni** l'étape 4 (outils,
-        gh, `sudo`, `passwd`, sudoers), **ni** la phase `env`, **ni** les paquets, **ni** le `setup` ;
-      - il écrit la phase `files`, **jamais `ready`**, puis remplace le pid 1 par `setpriv` vers l'uid (`sleep`) : aucun
-        processus root ne reste ;
-      - **aucune session** tmux ni claude, aucun `on_start`, aucun jeton injecté ;
-      - le launcher n'accepte la lecture ou l'écriture qu'une fois la **phase `files` atteinte**, c'est-à-dire les gardes
-        du stockage passées (plafond 120 s). Un exec qui répond ne suffit pas. Refus des étapes 1 à 3 : refus nommé avec
-        la cause (#309), conteneur conservé arrêté (#302), aucune écriture ;
-      - signal du mode : docker/podman, marqueur root `/etc/cl-files-only` déposé dans le système de fichiers du
-        conteneur arrêté (API archive, §6, hors volume, donc hors de portée de l'uid), lu puis **retiré** par le script
-        avant toute autre action ; k8s, variable `CL_START_MODE=files` du gabarit (liste fermée des variables, valeur
-        unique `files`), posée par patch avant `scale 0→1`, puis retirée par le launcher à l'ouverture complète ;
-      - état affiché : « démarré (fichiers seulement) — Ouvrir pour démarrer complètement ». Les composants existants
-        suffisent. Le sondage ne le compte ni comme prêt ni comme échec, et ne le relance jamais. `/files` le sert
-        (conteneur en marche, §6) ;
-      - « Fermer » l'arrête comme un conteneur ordinaire ;
-    - **ouverture d'un conteneur en mode « fichiers seulement »** (= démarrage complet) : redémarrage **sans question**,
-      car aucune session ne peut exister. Le mode est retiré (k8s : `CL_START_MODE` enlevé du gabarit, nouveau pod ;
-      docker/podman : le marqueur a déjà été consommé, `restart`). Suivent le démarrage complet, la phase `env`, la
-      transmission et « prêt » ;
-    - **règle précisée** : un projet arrêté n'est **jamais démarré complètement** par un réglage, un affichage, un
-      sondage ou une lecture (P20). Le seul démarrage qu'un réglage peut déclencher est le **démarrage minimal**, sur
-      clic explicite. Le démarrage complet est **l'ouverture** (ou F5, §6) ;
+    - **projet fermé : état interne transitoire « fichiers »** **[#353 ; CHANGED 20261204, GATE LOT-4A, décisions de
+      l'utilisateur (Q1 : démarrer et refermer à chaque action ; Q2 : « Ouvrir » sans question après l'action en
+      cours ; Q3 : état visible sur la ligne) ; supersède #350 et #352]** : « ce n'est pas à l'utilisateur de choisir
+      d'ouvrir en mode fichier, c'est un état interne ». Aucun bouton, aucune aide, aucun choix.
+      - **une action = un cycle complet** : projet fermé → le launcher le démarre en mode `files` → **une** lecture ou
+        **une** écriture → le launcher le **referme**. Pas de bail, pas de délai d'inactivité, rien de gardé entre
+        deux actions ;
+      - **actions** (liste fermée) :
+        - **lecture** : affichage de la page Environnement de l'onglet du projet (`projectSettings` lit `env.yaml`) ;
+          vérification avant suppression (`projectDeleteInfo`, #344) ;
+        - **écriture** : « Enregistrer » d'un réglage qui écrit un fichier du projet (`projectApply` : `env.yaml`,
+          image de base) ; suppression du dossier (`projectDelete`, #344, refermée par la suppression de l'objet) ;
+        - **jamais** : `/files`, le sondage, l'arbre, une carte, une autre page, un champ qui ne lit aucun fichier du
+          projet (couleur, mise en page, options du pod ou du conteneur, backend) ;
+      - **coût attendu** : chaque action attend le démarrage du conteneur jusqu'à la phase `files`, de l'ordre de
+        quelques secondes sur docker/podman et de **10 à 60 s sur k8s** (ordonnancement du pod, montage du volume),
+        plafond 120 s ; afficher puis enregistrer l'environnement d'un projet fermé coûte donc **deux** attentes.
+        À dire dans la documentation (README « Réglages d'un projet fermé ») ;
+      - **concurrence** :
+        - **une action à la fois par projet** (verrou par projet) : une deuxième action (autre onglet, autre client,
+          clics rapprochés) attend la fin de la première, puis fait son propre cycle ; jamais deux démarrages
+          simultanés du même projet ; conflit d'écriture par condensé (« env.yaml modifié depuis l'affichage :
+          recharge ») ;
+        - **2 actions au plus en cours par identité**, tous projets confondus ; au-delà : « trop d'actions en cours sur
+          des projets fermés : réessaie dans un instant », rien n'est démarré ;
+        - « Ouvrir » ou F5 pendant une action : **sans question** (aucune session ne peut exister) ; le launcher
+          attend la fin de l'action (verrou), la laisse refermer, puis fait le démarrage complet ordinaire ;
+        - « Fermer » ou « Forcer la fermeture… » pendant une action : attend la fin de l'action (verrou, plafond
+          120 s), puis le projet est déjà fermé ; « Forcer » au-delà du plafond arrête le conteneur et annule l'action
+          (erreur nommée dans la page) ;
+        - un démarrage complet qui trouve encore `CL_START_MODE` (k8s) le retire d'abord, conteneur arrêté ;
+      - **démarrage** : le script joue les étapes **0 à 3** (marqueur de début, gardes du stockage I1 / `.cl-owner` /
+        #313 / #314, propriétaire, abandon des privilèges, inscriptibilité). Il ne joue **ni** l'étape 4 (outils, gh,
+        `sudo`, `passwd`, sudoers), **ni** la phase `env`, **ni** les paquets, **ni** le `setup`. Il écrit la phase
+        `files`, **jamais `ready`**, puis remplace le pid 1 par `setpriv` vers l'uid (`sleep`) : aucun processus root
+        ne reste ; **aucune session** tmux ni claude, aucun `on_start`, aucun jeton injecté. Le launcher n'agit qu'une
+        fois la **phase `files` atteinte** (plafond 120 s) ; refus des étapes 1 à 3 : refus nommé avec la cause (#309),
+        aucune écriture, et le projet est **refermé** ;
+      - **signal du mode** : docker/podman, marqueur root `/etc/cl-files-only` déposé dans le système de fichiers du
+        conteneur arrêté (API archive, hors volume), lu puis **retiré** par le script en tout premier ; k8s, variable
+        `CL_START_MODE=files` du gabarit, posée par patch avant `scale 0→1` ;
+      - **fermeture garantie** : docker/podman, `stop` ; k8s, **un seul patch** qui met `replicas: 0` **et** retire
+        `CL_START_MODE` du gabarit — aucun pod n'est recréé, donc plus de « retrait du mode » sur un pod en marche
+        (cause de #352). La fermeture est faite **par le serveur**, dans la même requête que l'action, **toujours**
+        (succès, erreur, délai dépassé, client déconnecté). Échec de la fermeture : nouvel essai, puis projet signalé
+        en erreur (« fermeture du projet impossible ») avec « Forcer la fermeture… » ; **jamais** de démarrage complet ;
+      - **ramasse-miettes** : au démarrage du launcher, puis toutes les minutes, tout projet en phase `files` (ou, sur
+        k8s, dont le gabarit porte `CL_START_MODE`) **sans action en cours** dans ce launcher est refermé. Le registre
+        des actions en cours est en mémoire : un launcher redémarré n'en a aucune, il referme donc tout ce qui est
+        resté en mode `files` ;
+      - **état de la ligne du projet (Q3)** : pendant une action, la ligne de l'arbre affiche **« ◐ lecture… »** ou
+        **« ◐ écriture… »** à la place du point « fermé » :
+        - source : registre en mémoire du launcher (projet → `read` / `write`), posé au début de l'action et **retiré
+          dans tous les cas** à la fin (succès, erreur, délai) ; le point de la ligne (`dot` de la ligne de `tree`,
+          `core.Indicator` : icône `◐`, ton neutre, texte « lecture des fichiers du projet » ou « écriture dans le
+          projet ») et le nouveau champ de ligne `filesOp: "read" | "write"` en sont dérivés ; un rafraîchissement de
+          l'arbre est poussé au début et à la fin de l'action (mécanisme existant de « Rafraîchir ») ;
+        - aucune carte ni session n'existe pour ce projet ; `cards` ne change pas ;
+        - à la fin, la ligne revient à **« fermé »**, y compris en cas d'échec (la cause est dite dans la page, et sur
+          la ligne seulement si le projet ne peut pas être refermé : erreur « fermeture du projet impossible ») ;
+        - un conteneur en mode `files` **sans action en cours** (launcher redémarré, avant le ramasse-miettes) est
+          affiché « fermé », jamais « en marche » ;
+      - **écran d'un projet fermé** (onglet du projet) :
+        - **retirés** : bandeau « Projet arrêté… Démarre-le pour le modifier », bouton « Démarrer (fichiers seulement) »,
+          verrou « projet arrêté » de l'image de base. « Ouvrir » reste l'action ordinaire de la boîte d'état ;
+        - **page Environnement** : à l'affichage, réglages **en attente** — « ⏳ Lecture des fichiers du projet… » dans
+          l'en-tête de la boîte, progression existante (composant de « Déplacer »), champs grisés — puis **éditables
+          une fois la lecture faite** (le projet est déjà refermé). Échec : cause nommée dans la boîte (#309), champs
+          grisés, « Réessayer » relance une lecture ;
+        - **image de base** (page Exécution) : **éditable d'emblée**, la valeur affichée venant des labels de l'objet ;
+          aucune lecture à l'affichage ;
+        - **Enregistrer** : déclenche une écriture (démarrer → écrire → refermer) ; le pied affiche « ⏳ Écriture dans
+          le projet… » et les champs sont grisés pendant l'action, puis « Enregistré : appliqué à la prochaine
+          ouverture ». Aucune question ;
+      - **règle** : un projet fermé n'est **jamais démarré complètement** par un réglage, un affichage, un sondage ou
+        une lecture (P20). Le démarrage complet est **l'ouverture** (ou F5, §6) ;
     - **approbation** : un enregistrement par l'interface **re-scelle** l'approbation (§6 bis). Une modification hors de
       l'interface (terminal, git, fichier créé à la main) est soumise à l'approbation à l'ouverture suivante ;
     - **application** : à la prochaine ouverture, par les règles ci-dessus (redémarrage, `[o/N]` si une session existe).
@@ -977,7 +1037,8 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | Milestones GitHub | API GitHub à partir de `cl.repo` | idem |
 | Attention, sessions en attente | aucune | en direct |
 | Consommation claude.ai du backend | inconnue | lue dans un conteneur en marche de ce backend |
-| `/files/<login>/<cat>/<proj>/…` (LOT-4, `web-server.md`) | **`404 projet arrêté`** (aucune lecture, aucun démarrage) | flux `exec cat` / `tar`, règles `sensitiveRel` appliquées par le launcher, liens résolus dans le conteneur (`realpath`) |
+| Réglages du projet (`env.yaml`), vérification et suppression (#344) **[CHANGED 20261204]** | lus et écrits par **action** dans l'état transitoire « fichiers » (§5 bis) : démarré par le launcher pour l'action, refermé ensuite ; la ligne affiche « ◐ lecture… » / « ◐ écriture… » pendant l'action, puis « fermé » | exec direct |
+| `/files/<login>/<cat>/<proj>/…` (LOT-4, `web-server.md`) | **`404 projet arrêté`** (aucune lecture, aucun démarrage ; un projet en état transitoire est servi comme arrêté) | flux `exec cat` / `tar`, règles `sensitiveRel` appliquées par le launcher, liens résolus dans le conteneur (`realpath`) |
 
 - **Où est écrit le dernier état** (par le launcher, jamais par le projet) :
   - k8s : annotation `cl.meta` du StatefulSet (patch par l'API ; le pod n'a pas de jeton de ServiceAccount, il ne peut
@@ -1040,7 +1101,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     non plus. Copier l'approbation d'un autre projet de l'utilisateur ne vaut que pour un contenu identique, donc déjà approuvé.
 - **[NEW #328, GATE LOT-4] Enregistrement par l'interface = approbation** : quand l'utilisateur enregistre
   l'`env.yaml` du projet depuis les réglages du projet (§5 bis « Paramétrage de l'environnement du projet », conteneur
-  en marche, démarrage complet ou « fichiers seulement »), il vient d'en voir et d'en écrire le contenu. Le
+  en marche, démarrage complet ou état transitoire « fichiers »), il vient d'en voir et d'en écrire le contenu. Le
   launcher **recalcule le sceau** avec le condensé du fichier **écrit** (exec distinct, juste après l'écriture) :
   - **seulement si l'ensemble lu à l'affichage était approuvé** (`env.yaml` et `env-template.yaml` : leurs condensés
     correspondent au sceau en vigueur). Sinon, `env.yaml` est écrit mais l'approbation reste **en attente** pour
@@ -1605,18 +1666,18 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     appliqués au démarrage). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] » et le bandeau
     « environnement du projet non appliqué : le conteneur doit d'abord être mis à niveau (Ferme puis Ouvre le
     projet) ». Un refus n'est **jamais** suivi d'une seconde question sur l'environnement (§5 bis) ;
-  - **[NEW #328, GATE LOT-4] `cl.boot` = `4` → `5`** (la v5 ajoute le démarrage « fichiers seulement », §5 bis
+  - **[NEW #328, GATE LOT-4] `cl.boot` = `4` → `5`** (la v5 ajoute le mode `files` de l'état transitoire, §5 bis
     « Paramétrage de l'environnement du projet » ; la v4 a déjà gh, `sudo`, la phase `env`, les paquets et le
     `setup`) :
     - question : « Le conteneur a été créé par une version antérieure du démarrage (sans le démarrage « fichiers
       seulement »). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] » ;
-    - bandeau sur refus : « mise à niveau du conteneur reportée (démarrage « fichiers seulement » indisponible) :
+    - bandeau sur refus : « mise à niveau du conteneur reportée (réglages d'un projet fermé indisponibles) :
       Ferme puis Ouvre le projet » ;
     - un refus n'empêche **pas** le dépôt de l'environnement quand le conteneur **attend** en phase `env` (dépôt
       seul) ; conteneur déjà prêt avec un environnement changé : pas de redémarrage ni de seconde question, bandeau
       « environnement modifié non appliqué : ouvre le projet après la mise à niveau du conteneur » (§5 bis)
       **[CHANGED 20261204, revue addendum 5 — remplace « un refus empêche »]** ;
-  - **[NEW #328] projet arrêté et « Démarrer (fichiers seulement) »** : un conteneur à définition antérieure
+  - **[NEW #328, CHANGED 20261204] projet fermé et état transitoire « fichiers »** : un conteneur à définition antérieure
     (`cl.boot` < `5`) ne connaît pas le mode `files`. Le lancer tel quel jouerait le démarrage complet, ce qu'un réglage
     ne doit jamais faire (§5 bis). Le launcher le met donc **d'abord à la définition courante, sans question** (aucune
     session ne peut exister) : k8s, patch du gabarit (`refreshUserBootstrap`, sans pod) ; docker/podman, recréation P27
@@ -1806,7 +1867,8 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `githubPatDelete` | user | **[NEW #281]** supprime le PAT du coffre ; `{ok}` |
 | `usage` (état d'interface) | user | **[NEW #281]** consommation et connexion du backend du projet sélectionné, dans les champs existants de l'admin (`usage`, `usageMsg`, `stale`, `login`, `loginBad`, §4) ; aucun champ ni composant nouveau |
 | `projectPurge` | user | efface la trace d'un projet introuvable (§5) ; jamais de suppression sur le backend |
-| `projectDeleteInfo` **[NEW #344]** | user, admin | état, vérification git (dernier état connu), éléments supprimés et conservés, jeton ; `start:"files"` seulement sur clic (`project-delete.md` §2) |
+| `projectStart` **[REMOVED 20261204, #353]** | — | retiré : plus de démarrage « fichiers seulement » sur choix de l'utilisateur (§5 bis) |
+| `projectDeleteInfo` **[NEW #344]** | user, admin | état, vérification git (dernier état connu), éléments supprimés et conservés, jeton ; projet fermé : **une action de lecture** dans l'état transitoire « fichiers » ; l'ancien argument `start:"files"` est retiré (`project-delete.md` §2) |
 | `projectDelete` **[CHANGED #344]** | user, admin | suppression à jeton, dossier sur option, étapes idempotentes, audit `project.delete` (`project-delete.md` §2) |
 | `userList` | admin (R1, `auth.md` §4) | `{users: [{login, backends, state}]}` : login, nombre de backends, état ; jamais d'identifiant numérique |
 

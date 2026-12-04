@@ -2,6 +2,49 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261204-d] — droit k8s `get pods/log` (décision de l'utilisateur ; #328, #348)
+
+- **[CHANGED]** Role du launcher (`helm-values.md`, `_rules.tpl` : release et `rbac.extraNamespaces`) et Role
+  minimale d'un backend k8s d'utilisateur (`user-backends.md` §3, `MinimalRole`) : ajout de **`pods/log` (get, lecture
+  seule)**. Sert au **refus nommé du démarrage sur k8s** (#328, #348) : journal du bootstrap lu par `kubectl logs`
+  (courant, puis `--previous`), borné, `ScrubMessage`. Sans le droit : projet arrêté, message fixe « démarrage du
+  conteneur refusé : voir le journal du conteneur sur ton backend (le droit de lire ses journaux n'est peut-être pas
+  accordé au compte) ». Contrôle des sous-ressources par `auth can-i … --subresource=…` (d2d39c9, F16).
+- **[CHANGED]** vérifications : `backendTest` (profil utilisateur) et contrôle de démarrage du launcher en cluster
+  (`launcher-env.md` étape 3, profil du launcher) vérifient `get pods/log` et **`statefulsets/scale` en `patch` ET
+  `update`** (avant : `update` seul côté utilisateur, `patch` seul côté launcher).
+- **[NOTE]** QUALIF reçoit le droit au prochain déploiement ; **PROD le reçoit au déploiement de la release v7.1.1**
+  (`helm upgrade`). Un backend d'utilisateur existant sans `pods/log` est refusé au prochain `backendTest` avec la Role
+  à appliquer ; son enregistrement existant n'est pas invalidé, seul le message de refus du démarrage reste générique.
+
+## [20261204-c] — #353 (GATE LOT-4A, révise #340 ; supersède #350, #352) : le mode « fichiers » devient un état interne transitoire
+
+- **[CHANGED — BREAKING]** `user-backends.md` §5 bis, §6, §6 bis, §8 : plus de démarrage « fichiers seulement » au
+  choix de l'utilisateur. Décisions de l'utilisateur (2026-12-04) :
+  - **Q1 — une action = un cycle** : démarrer en mode `files` → **une** lecture ou **une** écriture → refermer. Pas
+    de bail, pas de délai d'inactivité. Lecture : affichage de la page Environnement, vérification avant suppression.
+    Écriture : « Enregistrer » (`env.yaml`, image de base), suppression (#344). Jamais `/files` ni le sondage ;
+  - **Q2** : « Ouvrir » / F5 pendant une action, sans question, après la fin de l'action ;
+  - **Q3** : ligne de l'arbre « ◐ lecture… » / « ◐ écriture… » pendant l'action (registre en mémoire, `dot` de la
+    ligne et nouveau champ `filesOp`), retour à « fermé » dans tous les cas, échec compris.
+- **[NEW]** concurrence : une action à la fois par projet (verrou), 2 actions au plus en cours par identité ;
+  fermeture faite par le serveur dans la même requête, toujours ; ramasse-miettes au démarrage du launcher et chaque
+  minute (mode `files` sans action en cours → refermé).
+- **[CHANGED]** k8s : fermeture = **un seul patch** `replicas: 0` + retrait de `CL_START_MODE` (plus de retrait du
+  mode sur un pod en marche : #352 résolu par conception) ; docker/podman : `stop`.
+- **[NEW]** coût documenté : une attente de démarrage par action (k8s : 10 à 60 s, plafond 120 s) ; afficher puis
+  enregistrer = deux attentes.
+- **[CHANGED]** écran d'un projet fermé : bandeau « Démarre-le », bouton et verrou de l'image retirés ; page
+  Environnement « ⏳ Lecture des fichiers du projet… » (champs grisés) puis éditable ; image de base éditable
+  d'emblée ; Enregistrer → « ⏳ Écriture dans le projet… » puis « Enregistré : appliqué à la prochaine ouverture ».
+- **[REMOVED]** bouton « Démarrer (fichiers seulement) » et son aide, état « démarré (fichiers seulement) — Ouvrir… »,
+  `ctrState: "files"`, `envActions`, méthode `projectStart` (`auth.md` §4), passage « ouverture d'un conteneur en
+  mode fichiers seulement » (redémarrage avec question), argument `start:"files"` de `projectDeleteInfo`.
+- **[CHANGED]** `project-delete.md` : vérification = une action de lecture, suppression = une action d'écriture ;
+  `projectDeleteInfo` passe de « Lecture » à « Projets et backends ».
+- **[CHANGED]** §8 : bandeau de refus v4→5 « mise à niveau du conteneur reportée (réglages d'un projet fermé
+  indisponibles) : Ferme puis Ouvre le projet ».
+
 ## [20261204-b] — v7.1.1 LOT-5 (#343, #344) : onglet « Projet » et suppression d'un projet
 
 - **[NEW]** `project-delete.md` (nouveau contrat) :

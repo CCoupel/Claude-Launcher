@@ -3,8 +3,9 @@
 > Issues **#343** (onglet dédié « Projet ») et **#344** (suppression d'un projet). Décisions de l'utilisateur au GATE
 > LOT-4 (2026-12-04) :
 > - Q1 : vérification git sur le **dernier état connu, sans réseau ni jeton** ;
-> - Q2 : un projet arrêté dont le dossier n'est lisible qu'à travers son conteneur se vérifie par un démarrage
->   **« fichiers seulement »** sur clic ;
+> - Q2 (**révisé le 2026-12-04**, GATE LOT-4A, #353) : un projet fermé dont le dossier n'est lisible qu'à travers son
+>   conteneur est lu et supprimé dans l'**état interne transitoire « fichiers »** (`user-backends.md` §5 bis), une
+>   action à la fois (démarrer → agir → refermer), **sans bouton ni choix** ;
 > - Q3 : livré en **LOT-5 de v7.1.1** ;
 > - Q4 : **admin et utilisateur**. Règle : « un admin est un utilisateur avec des droits de gestion supérieurs de
 >   l'application ; ce que fait un utilisateur, l'admin peut le faire » ;
@@ -12,7 +13,7 @@
 >   méthode, aucune variante selon le rôle ni selon le backend (`host` compris) ;
 > - la suppression se fait **depuis la page de configuration du projet**, jamais depuis le menu contextuel.
 >
-> Références : `user-backends.md` §4 (stockage), §5 (actions, disparition), §5 bis (démarrage « fichiers seulement »),
+> Références : `user-backends.md` §4 (stockage), §5 (actions, disparition), §5 bis (état transitoire « fichiers »),
 > §6 bis (approbation), §11 (méthodes web) ; `auth.md` §4 (classes) et §5 (audit).
 
 ## 1. Onglet « 📁 Projet » (#343)
@@ -32,7 +33,8 @@
     premier « Ouvrir » après un clone) ; elle n'a aucun effet sur un projet déjà affecté ni sur un projet d'utilisateur
     (créé sur son backend). La clé reste valide (lue, approuvée), modifiable par « Éditer en YAML » (admin) ; le choix
     global est « Backend par défaut » (Défauts) ;
-  - état du conteneur et « Démarrer (fichiers seulement) » (`user-backends.md` §5 bis) ;
+  - état du conteneur (le bouton « Démarrer (fichiers seulement) » est retiré : état interne transitoire,
+    `user-backends.md` §5 bis) ;
   - environnement : approbation du dépôt, `env.yaml` du projet, aperçu fusionné ; **bouton « Éditer en YAML » (admin ;
     remplace l'entrée du menu)** ;
   - **« Supprimer le projet »** (§2), seul point d'entrée de la suppression : **zone repliée en bas de la page
@@ -57,13 +59,17 @@
 
 | Méthode | Arguments | Réponse |
 |---|---|---|
-| `projectDeleteInfo` | `{path, start?: "files"}` | `{state, session, storage, git, keep[], remove[], token}` |
+| `projectDeleteInfo` | `{path}` | `{state, session, storage, git, keep[], remove[], token}` |
 | `projectDelete` | `{path, token, deleteStorage: bool, acceptUnverified: bool, confirmName?: string}` | job à étapes `{ok, steps[], msg}` |
 
 - **Autorisation** : seulement un projet **visible dans l'espace de l'appelant**, selon les droits d'accès existants
   (contrôle avant toute commande). Un projet hors de cet espace donne « projet introuvable ». Aucune autre règle.
-- `projectDeleteInfo` est une **lecture** : elle n'a aucun effet, sauf le démarrage « fichiers seulement » demandé par
-  `start: "files"`, sur clic explicite (Q2).
+- `projectDeleteInfo` n'est **pas** une simple lecture : sur un projet fermé dont le dossier n'est lisible qu'à travers
+  son conteneur, elle fait **une action de lecture** de l'état transitoire « fichiers » (`user-backends.md` §5 bis :
+  démarrer → vérifier → refermer ; la ligne affiche « ◐ lecture… ») ; classe « Projets et backends ».
+- `projectDelete` sur un tel projet fait **une action d'écriture** : démarrer → re-vérifier → supprimer le dossier si
+  demandé → supprimer l'objet, ce qui termine le cycle (la ligne affiche « ◐ écriture… » jusqu'à la disparition du
+  projet). Sans `deleteStorage`, le cycle sert à la re-vérification git, puis l'objet est supprimé.
 - `projectDelete` exige le `token` de la dernière `projectDeleteInfo` : à usage unique, valable 5 min, lié à
   (identité, projet, empreinte du résultat git). Jeton absent, expiré, rejoué ou d'un autre projet → refus « vérifie
   à nouveau le projet ».
@@ -76,10 +82,11 @@
   « Ferme le projet avant de le supprimer ». Rien n'est fermé d'office.
 - **Opération en cours** : déplacement, recréation, création ou mise à niveau du projet (verrous existants) → refus
   nommé.
-- **Dossier lisible seulement à travers un conteneur arrêté** :
-  - `projectDeleteInfo` rend `state: "stopped"`, `git.checked: false`, `git.reason: "arrêté"` ;
-  - la page propose « Démarrer (fichiers seulement) pour vérifier » (`start: "files"`, §5 bis) ;
-  - **jamais de démarrage complet**.
+- **Dossier lisible seulement à travers un conteneur fermé** : au dépliage de la zone, une action de lecture
+  (« ⏳ Lecture des fichiers du projet… », démarrer → vérifier → refermer) ; « ↻ Vérifier à nouveau » en refait une ;
+  « Supprimer le projet » fait l'action d'écriture ci-dessus. **Aucun bouton** de démarrage, **jamais de démarrage
+  complet**, rien n'est gardé démarré entre la vérification et la suppression : la re-vérification de l'étape 2
+  (§2.6) se fait dans le cycle de la suppression.
 
 ### 2.3 Vérification « tout est poussé » — dernier état connu (Q1)
 
@@ -107,9 +114,9 @@
   - toute réponse affiche **toujours** « comparaison avec le dernier état connu du remote (dernier fetch : <date> ou
     « jamais ») : un push fait ailleurs ou un remote changé depuis n'est pas vu » (Q1).
 - **Vérification impossible** (`checked: false`, avec sa raison) :
-  - projet arrêté, avant le démarrage « fichiers seulement » (§2.2) ;
+  - état transitoire « fichiers » impossible (refus des gardes du stockage, délai de 120 s, plafond par identité) ;
   - dossier sans `.git` (« pas un dépôt git ») ;
-  - git absent (ex. mode « fichiers seulement » sans outils) ;
+  - git absent (l'état transitoire ne joue pas l'installation des outils) ;
   - délai dépassé ;
   - configuration exécutable ;
   - dossier absent.
