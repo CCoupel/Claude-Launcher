@@ -116,13 +116,13 @@ func TestUserEnvWritesInDotDirOnly338(t *testing.T) {
 	if _, ok := f.read("env.yaml"); ok {
 		t.Error("env.yaml écrit à la racine du projet")
 	}
-	// un env.yaml hérité à la racine ne reçoit pas l'écriture : seul .claude-launcher/ est modifié
+	// les deux existent : .claude-launcher/ fait foi, la racine n'est ni écrasée ni déplacée (migration sans écrasement)
 	f.put(t, "env.yaml", "packages: [ancien]\n")
 	if err := f.e.WriteUserEnv("cat", "p", []byte("packages: [neuf]\n")); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := f.read("env.yaml"); b != "packages: [ancien]\n" {
-		t.Errorf("racine modifiée par l'écriture : %q", b)
+		t.Errorf("racine modifiée alors que .claude-launcher/ existe : %q", b)
 	}
 	if b, _ := f.read(".claude-launcher/env.yaml"); b != "packages: [neuf]\n" {
 		t.Errorf(".claude-launcher/env.yaml = %q", b)

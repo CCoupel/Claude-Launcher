@@ -84,3 +84,20 @@ func TestClientBoutonRafraichir328(t *testing.T) {
 		t.Error("bouton Rafraîchir permanent absent de l'en-tête de la carte Projet")
 	}
 }
+
+// #342 : « Réglages du projet… » seul ouvre la page de config du projet ; plus d'entrées « Environnement du conteneur… » ni « Couleur… » dans le menu contextuel.
+func TestClientMenuProjetSansDoublons342(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("frontend", "app.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, bad := range []string{"it('Environnement du conteneur…'", "it('Couleur…'"} {
+		if strings.Contains(s, bad) {
+			t.Errorf("entrée de menu supprimée encore présente : %s", bad)
+		}
+	}
+	if !strings.Contains(s, "it('⚙ Réglages du projet…'") {
+		t.Error("« Réglages du projet… » absent du menu")
+	}
+}

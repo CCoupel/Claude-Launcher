@@ -365,13 +365,22 @@ func (e Engine) userBootNum(obj string) int {
 
 // upgradeNoticeFor / upgradeQuestionFor : textes selon la version du conteneur (cl.boot 3 : gh et sudo présents, pas de phase env).
 func (e Engine) upgradeNoticeFor(obj string) string {
-	if e.userBootNum(obj) == 3 {
+	switch e.userBootNum(obj) {
+	case 4:
+		return userUpgradeNoticeV4
+	case 3:
 		return userUpgradeNoticeV3
 	}
 	return userUpgradeNotice
 }
 
+// userUpgradeNoticeV4 : cl.boot=4 (gh, sudo, phase env, paquets, setup présents) : seul le démarrage « fichiers seulement » manque ; l'environnement du projet reste appliqué.
+const userUpgradeNoticeV4 = "mise à niveau du conteneur reportée (démarrage « fichiers seulement » indisponible) : Ferme puis Ouvre le projet"
+
 func (e Engine) upgradeQuestionFor(obj string) string {
+	if e.userBootNum(obj) == 4 {
+		return "Le conteneur a été créé par une version antérieure du démarrage (sans le démarrage « fichiers seulement »). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] "
+	}
 	if e.userBootNum(obj) == 3 {
 		return "Le conteneur a été créé par une version antérieure du démarrage (paquets et setup du projet non appliqués au démarrage). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] "
 	}

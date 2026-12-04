@@ -1228,8 +1228,6 @@ function showProjectMenu(path, x, y) {
   if (mv.why) mi.title = mv.why;
   it('⚙ Réglages du projet…', '', () => openSettings(path, 'projet'));
   if (!(whoSpace && whoSpace.admin === false)) it('Changer de backend…', 'F2', () => openSettings(path, 'projet', 'pjf-backend')); // déplacement entre backends : hors périmètre de l'espace utilisateur (le champ y est figé)
-  it('Environnement du conteneur…', '', () => openSettings(path, 'projet', 'pjf-env'));
-  it('Couleur…', '', () => openSettings(path, 'projet', 'pjf-color'));
   m.appendChild(el('hr'));
   if (!(whoSpace && whoSpace.admin === false)) it('Éditer env.yaml en YAML', '', () => configEditor(path, 'project-env')); // réservé à l'admin (le serveur le refuse à l'utilisateur)
   document.body.appendChild(m);

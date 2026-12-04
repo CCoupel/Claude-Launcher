@@ -2,6 +2,7 @@ package core
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"io"
 	"os"
@@ -181,5 +182,130 @@ func TestStartFilesOnlyCurrentNoRecreateTimeout340(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(u.dir, "calls.log"))
 	if strings.Contains(string(b), "create ") {
 		t.Errorf("recréation d'un conteneur à jour :\n%s", short328(string(b)))
+	}
+}
+
+// ── F6-F8, écriture après migration ──
+
+// filesOpen340 : conteneur « fichiers seulement » (phase files) ; hsfail : le contrôle de session (has-session) échoue (125) au lieu de répondre « absente ».
+func filesOpen340(t *testing.T, hsfail bool) upg327 {
+	t.Helper()
+	u := upgDocker(t, userBootVersion, false)
+	b, err := os.ReadFile(filepath.Join(u.dir, "docker"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.Replace(string(b), "    case \"$*\" in\n      *\"head -c\"*)", "    case \"$*\" in\n      *\"/phase\"*) echo files ;;\n      *\"echo PRESENT\"*) [ -f \"$D/hsfail\" ] && exit 125; if [ -f \"$D/session\" ]; then echo PRESENT; else echo ABSENT; fi ;;\n      *\"head -c\"*)", 1)
+	s = strings.Replace(s, `*has-session*) [ -f "$D/session" ] || exit 1 ;;`, `*has-session*) [ -f "$D/hsfail" ] && exit 125; [ -f "$D/session" ] || exit 1 ;;`, 1)
+	if s == string(b) {
+		t.Fatal("faux docker : branches introuvables")
+	}
+	_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(s), 0o755)
+	if hsfail {
+		_ = os.WriteFile(filepath.Join(u.dir, "hsfail"), nil, 0o644)
+	}
+	return u
+}
+
+// F7 : sortie du mode fichiers = redémarrage SANS question quand l'absence de session est CERTAINE (tmux répond « absente »).
+func TestOpenFilesModeSessionAbsentRestartsNoQuestion340(t *testing.T) {
+	u := filesOpen340(t, false)
+	_, calls, out := u.open(t, "<none>")
+	if !restarted328(calls) {
+		t.Errorf("redémarrage attendu :\n%s", short328(calls))
+	}
+	if strings.Contains(out, "[o/N]") {
+		t.Errorf("question posée alors que la session est certainement absente :\n%s", out)
+	}
+}
+
+// F7 : le contrôle de session lui-même échoue (doute) → question [o/N], défaut « non » : « démarrage complet non effectué », aucun redémarrage ; « o » → redémarrage.
+func TestOpenFilesModeSessionDoubtAsksDefaultNo340(t *testing.T) {
+	for name, input := range map[string]string{"pas d'entrée": "<none>", "n": "n\n", "vide": "\n"} {
+		t.Run(name, func(t *testing.T) {
+			u := filesOpen340(t, true)
+			var out bytes.Buffer
+			cio := CtrOpenIO{Out: &out, Start: func() []byte { return []byte(UserStartCommand("cat", "p")) }, Size: func() (int, int) { return 100, 30 }}
+			if input != "<none>" {
+				cio.In = bufio.NewReader(strings.NewReader(input))
+			}
+			_, err := u.e.OpenUserProject(u.key, "cat", "p", cio)
+			b, _ := os.ReadFile(filepath.Join(u.dir, "calls.log"))
+			if err == nil || !strings.Contains(err.Error(), "démarrage complet non effectué") {
+				t.Errorf("refus « démarrage complet non effectué » attendu : %v", err)
+			}
+			if restarted328(string(b)) {
+				t.Errorf("redémarré sans accord :\n%s", short328(string(b)))
+			}
+			if input != "<none>" && !strings.Contains(out.String(), "[o/N]") {
+				t.Errorf("question [o/N] absente :\n%s", out.String())
+			}
+		})
+	}
+	u := filesOpen340(t, true)
+	_, calls, _ := u.open(t, "o\n")
+	if !restarted328(calls) {
+		t.Errorf("« o » : redémarrage attendu :\n%s", short328(calls))
+	}
+}
+
+// F8 : un échec du moteur au démarrage fichiers seulement ne rend JAMAIS son texte (message fixe).
+func TestStartFilesOnlyEngineFailureFixedMessage340(t *testing.T) {
+	f := newFsDock338(t)
+	b, _ := os.ReadFile(filepath.Join(f.dir, "docker"))
+	s := strings.Replace(string(b), `  cp) cat > "$D/cp.tar";`, `  cp) echo "CANARY-ENGINE-TEXT token=abc123" >&2; exit 1; cat > "$D/cp.tar";`, 1)
+	_ = os.WriteFile(filepath.Join(f.dir, "docker"), []byte(s), 0o755)
+	err := f.e.StartUserFilesOnly("cat", "p")
+	if err == nil {
+		t.Fatal("échec du moteur sans erreur")
+	}
+	if strings.Contains(err.Error(), "CANARY") || strings.Contains(err.Error(), "abc123") {
+		t.Errorf("texte du moteur dans le message : %v", err)
+	}
+}
+
+// F6 : deux clics simultanés → UN seul marqueur déposé, le 2e rend ok quand le conteneur est en marche.
+func TestStartFilesOnlyDoubleClickOneMarker340(t *testing.T) {
+	f := newFsDock338(t)
+	b, _ := os.ReadFile(filepath.Join(f.dir, "docker"))
+	s := string(b)
+	s = strings.Replace(s, `  start) echo start >> "$D/events.log" ;;`, `  start) sleep 0.4; : > "$D/running"; echo start >> "$D/events.log" ;;`, 1)
+	s = strings.Replace(s, `*cl.boot*) echo "`+userBootVersion+`|false" ;;`, `*cl.boot*) if [ -f "$D/running" ]; then echo "`+userBootVersion+`|true"; else echo "`+userBootVersion+`|false"; fi ;;`, 1)
+	if s == string(b) {
+		t.Fatal("faux docker : branches introuvables")
+	}
+	_ = os.WriteFile(filepath.Join(f.dir, "docker"), []byte(s), 0o755)
+	old := userFilesWait
+	userFilesWait = 5 * time.Second
+	t.Cleanup(func() { userFilesWait = old })
+	errs := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() { errs <- f.e.StartUserFilesOnly("cat", "p") }()
+	}
+	for i := 0; i < 2; i++ {
+		if err := <-errs; err != nil {
+			t.Errorf("clic %d : %v", i+1, err)
+		}
+	}
+	if n := strings.Count(f.events(), "cp-stdin"); n != 1 {
+		t.Errorf("%d marqueurs déposés (un seul attendu) :\n%s", n, f.events())
+	}
+	if n := strings.Count(f.events(), "start"); n != 1 {
+		t.Errorf("%d start (un seul attendu)", n)
+	}
+}
+
+// #338 (revue) : écrire l'env.yaml migre d'abord celui de la racine ; la racine est ABSENTE après l'écriture, le contenu est dans .claude-launcher/.
+func TestWriteUserEnvMigratesRootFirst338(t *testing.T) {
+	f := newFsDock338(t)
+	f.put(t, "env.yaml", "packages: [ancien]\n")
+	if err := f.e.WriteUserEnv("cat", "p", []byte("packages: [neuf]\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.read("env.yaml"); ok {
+		t.Error("env.yaml toujours à la racine après l'écriture")
+	}
+	if b, _ := f.read(".claude-launcher/env.yaml"); b != "packages: [neuf]\n" {
+		t.Errorf(".claude-launcher/env.yaml = %q", b)
 	}
 }

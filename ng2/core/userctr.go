@@ -402,7 +402,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	fp := UserEnvFingerprint(merged)
 	var envNotes openEnvResult
 	if stale, _, ok := e.userBootOutdated(e.ObjectName(cat, name)); ok && stale && fp != userEnvEmptyFP {
-		// D1 : conteneur resté à une définition antérieure (mise à niveau refusée) : son script ne connaît pas la phase env — ni question, ni redémarrage
+		// D1 : conteneur resté à une définition antérieure (mise à niveau refusée) : jamais de seconde question [o/N] ni de redémarrage — l'environnement du projet sera appliqué après la mise à niveau (bandeau selon la version) — ni question, ni redémarrage
 		envNotes.notes = []string{e.upgradeNoticeFor(e.ObjectName(cat, name))}
 	} else {
 		envNotes = e.applyOpenEnv(wctx, obj, merged, fp, atEnv, Asker{Out: out, In: t.In}, out)

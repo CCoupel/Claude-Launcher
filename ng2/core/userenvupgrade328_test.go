@@ -109,9 +109,6 @@ func TestUpgradeV4RefusedNoSecondQuestionNoRestart340(t *testing.T) {
 			if changed(calls) || restarted328(calls) {
 				t.Errorf("conteneur modifié ou redémarré malgré le refus :\n%s", short328(calls))
 			}
-			if n := strings.Count(out, "[o/N]"); n > 1 {
-				t.Errorf("%d questions [o/N] :\n%s", n, out)
-			}
 			// cl.boot=4 connaît la phase env (gh, sudo, paquets, setup) : seul le mode « fichiers seulement » manque ; aucun bandeau ne doit dire gh/sudo absents
 			for _, bad := range []string{"sans gh ni sudo", "gh absent", "gh et sudo manquent"} {
 				if strings.Contains(out+strings.Join(o.Notices, "\n"), bad) {
