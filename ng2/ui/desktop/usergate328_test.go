@@ -220,6 +220,14 @@ func TestGate328VimTransmisPuisModifieHorsInterface(t *testing.T) {
 	u := ut4StartWith(t, `      *"env.new"*) cat > "$F/delivered-env"; cat "$F/delivered-env" >> "$F/deposits.log"; echo "---" >> "$F/deposits.log" ;;
       *"test -f "*"/ready"*) [ -f "$F/delivered-env" ] ;;
       *"/phase"*) if [ -f "$F/delivered-env" ]; then echo ready; else echo env; fi ;;`)
+	// un vrai conteneur repart en phase « env » après start/restart : le faux oublie le dépôt précédent
+	if b, err := os.ReadFile(filepath.Join(u.dir, "docker")); err == nil {
+		x := strings.Replace(string(b), "  start) lock;", "  restart) rm -f \"$F/delivered-env\" \"$F/env-fp\" ;;\n  start) rm -f \"$F/delivered-env\"; lock;", 1)
+		if x == string(b) {
+			t.Fatal("faux docker : branche start introuvable")
+		}
+		_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(x), 0o755)
+	}
 	u.create(t)
 	_ = os.WriteFile(filepath.Join(u.files, "env.yaml"), []byte("image: "+core.UserDefaultImage()+"\npackages: [vim]\n"), 0o644)
 	alice, ca := u.stream(t, "alice")
