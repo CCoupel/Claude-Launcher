@@ -1857,7 +1857,8 @@ function stPageProjet(p) {
   be.value = d.backend; be.disabled = open || stUserSpace(); if (stUserSpace()) be.title = 'le backend d\'un projet existant ne se change pas : crée le projet sur l\'autre backend (ou déplace-le)';
   be.addEventListener('change', () => { d.backend = be.value; stRenderFoot(); });
   // #234 : select de la liste complète (backends.yaml ∪ défauts ∪ image courante), indépendante de la valeur pré-remplie ; « Autre… » = saisie libre
-  const im = el('select', 'stin w'); im.id = 'pjf-image'; const imStop = pjEnvState(r) === 'stopped'; im.disabled = open || imStop; if (imStop) im.title = PJ_STOPPED_IMG; // projet arrêté : le serveur refuse le changement d'image
+  const imStop = pjEnvState(r) === 'stopped'; // projet arrêté : le serveur refuse le changement d'image
+  const im = el('select', 'stin w'); im.id = 'pjf-image'; im.disabled = open || imStop; if (imStop) im.title = PJ_STOPPED_IMG;
   const imgs = (r.images || []).slice(); if (d.image && !imgs.includes(d.image)) imgs.push(d.image);
   im.appendChild(Object.assign(el('option', '', '(aucune)'), { value: '' }));
   for (const i of imgs) im.appendChild(Object.assign(el('option', '', i), { value: i }));
