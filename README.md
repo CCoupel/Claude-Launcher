@@ -115,6 +115,8 @@ Un navigateur de projets à gauche, tmux à droite :
 | `↑` `↓` `PgUp` `PgDn`, molette, clic sur un projet | sélectionner → détail sous le navigateur (un clic sur un projet ouvert bascule sur sa fenêtre) |
 | `Entrée`, double-clic sur un projet | ouvrir / rejoindre le projet (un projet jamais configuré demande d'abord où il tourne) |
 | `F2` sur un projet fermé | reconfigurer son exécution : hôte, socle, backend |
+| bouton `⟳ Rafraîchir` (en-tête de la carte) ou `F5` sur le projet | relire le projet ; sur un conteneur, attend qu'il soit prêt, avec l'avancement (#337) |
+| menu du projet : `Ouvrir`, `Fermer`, `⚙ Réglages du projet…`, `Changer de backend…`, `Éditer env.yaml` | (#342 : « Environnement du conteneur » et « Couleur » ne sont plus dans le menu, tout est dans les réglages) |
 | clic hors projet (catégorie, zone vide, en-tête) | onglet `⌗ Teamleaders` |
 | double-clic sur une catégorie ou une racine | créer un projet dans ce dossier |
 | frappe | filtrer |
@@ -526,6 +528,9 @@ defaults: { backend: podman, image: docker.io/library/debian:12 }
   les backends déclarés.
 - **Windows** : backends distants seulement ; le partage vu du poste est relié aux chemins Linux
   par `hubs.<machine>.paths` (voir [Installation — Windows](#windows)).
+- **Réglages d'un projet fermé** (#353) : pas de bouton dédié. Lire ou enregistrer démarre le projet en interne,
+  puis le referme ; la ligne affiche `◐ lecture…` / `◐ écriture…`. Comptez 10 à 60 s par action sur Kubernetes.
+  Les réglages se lisent dans `.claude-launcher/env.yaml` ; `gh` est un outil requis du démarrage, pas un paquet.
 - **Launcher arrêté** : la session du conteneur (claude et ses teammates) continue ; au relancement,
   NG2 la retrouve et rattache sa fenêtre.
 - **Plusieurs launchers sur un même projet** : un seul le pilote ; les autres peuvent le rejoindre en

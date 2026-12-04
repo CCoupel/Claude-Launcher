@@ -101,10 +101,28 @@ Le conteneur ne monte que **le dossier du projet** (au même chemin que sur
 l'hôte) et `~/.claude` (conversations, teams, réglages, connexion : partagés).
 
 **Éditer le projet** (v6.1.0, #148) : clic droit sur un projet de l'arbre, puis **Ouvrir**, **Fermer** (grisé si
-fermé), **⚙ Réglages du projet…**, **Changer de backend…** (F2), **Environnement du conteneur…**, **Couleur…**,
-**Éditer env.yaml en YAML**. Les réglages ouvrent la rubrique **Projet** de la fenêtre Réglages
-(`⚙ config`) ; « Changer de backend… », « Environnement du conteneur… » et « Couleur… » y placent le curseur sur
-leur champ. « Éditer env.yaml en YAML » ouvre l'éditeur de texte sur le fichier du projet.
+fermé), **⚙ Réglages du projet…**, **Changer de backend…** (F2), **Éditer env.yaml en YAML**. (« Environnement du
+conteneur » et « Couleur » ne sont plus dans le menu : tout est dans les réglages du projet, #342.) Les réglages ouvrent la rubrique **Projet** de la fenêtre Réglages
+(`⚙ config`) ; « Changer de backend… » y place le curseur sur son champ. « Éditer env.yaml en YAML » ouvre l'éditeur de texte sur le fichier du projet.
+
+#### Réglages d'un projet fermé (#353)
+
+Un projet **fermé** se règle sans être ouvert. Il n'existe **aucun bouton** « fichiers seulement » : le launcher
+démarre le projet fermé en interne pour lire ou écrire ses fichiers, puis le referme. C'est un état transitoire.
+
+- **Lecture** : à l'affichage de la page, le projet est démarré, ses fichiers sont lus, puis il est refermé. La ligne du
+  projet affiche **◐ lecture…** pendant l'opération.
+- **Écriture** : à l'enregistrement, le projet est démarré, les fichiers sont écrits, puis il est refermé. La ligne
+  affiche **◐ écriture…**.
+- **Coût** : quelques secondes sur docker ou podman, **10 à 60 s sur Kubernetes** par action. Afficher puis
+  enregistrer font donc deux attentes.
+- **« Ouvrir » pendant une action** : il attend la fin de l'action en cours, puis démarre le projet complet, sans
+  question.
+- **Fichiers lus** : `<projet>/.claude-launcher/env.yaml` est le dossier officiel des réglages. La racine du projet
+  n'est qu'un repli optionnel.
+- **Vue fusionnée** : la page affiche l'environnement tel qu'il sera lancé ; les éléments venant du commun sont en bleu.
+- **Paquets et `setup`** : un refus est nommé (format invalide, délai hors bornes, etc.). `gh` est un outil requis du
+  démarrage, pas un paquet : voir « Déjà installés » plus haut.
 
 La rubrique **Projet** contient :
 
@@ -876,7 +894,7 @@ simple détachement, lui, n'arrête rien. Sans cette option, le projet passe au
 Le menu du projet (fenêtre native et navigateur) propose deux actions. « Fermer » est disponible dès que la ligne
 est ouverte ou que sa pastille n'est pas `○`.
 
-- **⟳ Rafraîchir** (`F5` sur le projet sélectionné dans l'interface native ; `F5` dans la coque Linux) : relit tout le projet
+- **⟳ Rafraîchir** (#337 : bouton permanent dans l'en-tête de la carte projet ; `F5` sur le projet sélectionné dans l'interface native ; `F5` dans la coque Linux). Sur un projet conteneur, il attend d'abord que le conteneur ou le pod soit prêt, en affichant l'avancement, puis rafraîchit. Il relit tout le projet
   sans les caches — conteneur ou pod, session, git, GitHub, template, consommation (le délai minimal de l'API après un
   échec est conservé). Un bandeau d'étapes en tête des cartes montre l'avancement (`✓` fait, `⟳` en cours, `✕` erreur,
   `·` en attente). Une erreur reste affichée jusqu'à `×` ou au rafraîchissement suivant. L'étape GitHub relit le
