@@ -69,10 +69,29 @@
 
 ---
 
+### Scenario 18 — #347 : apercu fusionne, le commun de l'utilisateur est libelle
+
+**Validation** : HUMAIN — **Issues** : #347
+
+**Objectif** : l'apercu fusionne d'un projet utilisateur suit l'ordre commun → template → projet et indique l'origine ; l'admin est inchange. Projet **factice**.
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Mes parametres › Conteneurs : renseigner un paquet (`jq`), une ligne de setup, un delai (packages = 600) ; enregistrer. | Enregistrement reussi. | | |
+| 2 | Reglages d'un projet factice › apercu fusionne. | Paquet, setup et bloc `timeouts:` avec l'origine « commun » (bleu, legende « commun (Mes parametres › Conteneurs) »), ordre commun → template → projet. | | |
+| 3 | Ajouter au projet un paquet propre (`tree`), enregistrer. | Origine « projet » ; celui du commun reste « commun ». | | |
+| 4 | Ajouter au projet le meme paquet que le commun (`jq`). | Un seul `jq` dans l'apercu (pas de doublon). | | |
+| 5 | Session admin : apercu fusionne d'un projet. | Inchange : « ajoute par le launcher », aucune origine « commun ». | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
 ## Criteres de Validation
 
 - [ ] #339 : environnement editable des que le conteneur tourne, message unique projet arrete, enregistrement sans nouvelle question, fichier ecrit a la main (scenarios 10 et 12).
 - [ ] #345/#346 : erreur de validation corrigee, Enregistrer reactive, global ET projet (scenario 16).
+- [ ] #347 : apercu fusionne commun → template → projet avec origines, admin inchange (scenario 18).
 
 ## Notes QA
 
