@@ -188,3 +188,10 @@ if [ -e "$n" ]; then echo ignored; exit 0; fi
 
 // WaitUserExec : attend que le conteneur du projet accepte un exec (démarré, répond) — pour les appelants hors du paquet (F5, #337).
 func (e Engine) WaitUserExec(cat, name string) error { return e.waitUserExec(e.ObjectName(cat, name)) }
+
+// SetExecReadyWaitForTest : règle le délai d'attente d'un exec après démarrage (userExecReadyWait) — USAGE DES TESTS SEULEMENT ; rend la fonction qui le rétablit.
+func SetExecReadyWaitForTest(d time.Duration) (restore func()) {
+	old := userExecReadyWait
+	userExecReadyWait = d
+	return func() { userExecReadyWait = old }
+}
