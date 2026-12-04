@@ -247,10 +247,40 @@ func TestChartObjectsAndNoClusterWideRights(t *testing.T) {
 	}
 }
 
+// logRuleViolation : pods/log n'est accordé qu'avec le verbe get (lecture seule, #356) ; vide si la règle est conforme.
+func logRuleViolation(rm m) string {
+	for _, res := range rm["resources"].([]any) {
+		if res != "pods/log" {
+			continue
+		}
+		for _, v := range rm["verbs"].([]any) {
+			if v != "get" {
+				return fmt.Sprintf("pods/log avec le verbe %v : seul get est autorisé", v)
+			}
+		}
+	}
+	return ""
+}
+
+func TestLogRuleViolation(t *testing.T) {
+	rule := func(res string, verbs ...any) m { return m{"resources": []any{res}, "verbs": verbs} }
+	if logRuleViolation(rule("pods/log", "get")) != "" {
+		t.Error("pods/log get refusé à tort")
+	}
+	for _, v := range []string{"list", "watch", "create", "update", "patch", "delete", "*"} {
+		if logRuleViolation(rule("pods/log", "get", v)) == "" {
+			t.Errorf("pods/log avec %s accepté", v)
+		}
+	}
+	if logRuleViolation(rule("pods", "delete")) != "" {
+		t.Error("la règle ne doit viser que pods/log")
+	}
+}
+
 func TestChartRoleLimitedToLauncherRights(t *testing.T) {
 	needHelm(t)
 	o := must(t, baseValues())
-	allowed := map[string]bool{"statefulsets": true, "statefulsets/scale": true, "pods": true, "pods/exec": true, "events": true, "persistentvolumeclaims": true}
+	allowed := map[string]bool{"statefulsets": true, "statefulsets/scale": true, "pods": true, "pods/exec": true, "pods/log": true, "events": true, "persistentvolumeclaims": true}
 	if len(o["Role"]) != 1 {
 		t.Fatalf("%d Role, attendu 1", len(o["Role"]))
 	}
@@ -260,6 +290,9 @@ func TestChartRoleLimitedToLauncherRights(t *testing.T) {
 			if !allowed[res.(string)] {
 				t.Errorf("ressource %v hors du périmètre du launcher", res)
 			}
+		}
+		if err := logRuleViolation(rm); err != "" {
+			t.Error(err)
 		}
 		for _, grp := range []string{"resources", "verbs", "apiGroups"} {
 			for _, x := range rm[grp].([]any) {
