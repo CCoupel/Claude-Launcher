@@ -152,12 +152,50 @@
 
 ---
 
+### Scenario 9 — #328 (GATE LOT-4) : environnement du projet editable arrete ou demarre, enregistrement sans nouvelle question
+
+**Validation** : HUMAIN — **Issues** : #328
+
+**Objectif** : les `packages` (et le reste de l'environnement) du projet se voient et se modifient projet arrete OU demarre, sans lecture seule ni message « le projet doit etre demarre » ; un enregistrement par l'interface ne redemande pas l'approbation a l'ouverture.
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Projet factice ouvert (session en cours) : Reglages du projet › Environnement. | Les champs (Paquets, Setup, Delais…) sont editables, aucune mention « lecture seule » ni « demarrer le projet ». | | |
+| 2 | Ajouter le paquet `vim`, enregistrer. | Enregistre ; aucun message d'erreur ; pas de question d'approbation. | | |
+| 3 | Fermer le projet (arrete). Rouvrir Reglages du projet › Environnement. | `vim` est affiche dans « Paquets » ; champs editables ; aucun message « doit etre demarre ». | | |
+| 4 | Projet arrete : ajouter `tree`, enregistrer. | Enregistre sans erreur ; `tree` apparait apres relecture. | | |
+| 5 | Ouvrir le projet. | Aucun ecran d'approbation (l'enregistrement par l'interface a re-scelle l'approbation) ; redemarrage selon [o/N] si une session existe ; `vim` et `tree` repondent dans le terminal. | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 10 — #328 (GATE LOT-4) : `.claude-launcher/env.yaml` ecrit a la main
+
+**Validation** : HUMAIN — **Issues** : #328
+
+**Objectif** : un fichier d'environnement ecrit hors interface (editeur, `git pull`) est relu par l'interface, soumis a approbation, puis applique au demarrage.
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Projet factice arrete. Dans son dossier, creer `.claude-launcher/env.yaml` : `packages: [vim]` (a la main, en gardant la ligne `image:` existante). | — | | |
+| 2 | Reglages du projet › Environnement. | `vim` apparait dans « Paquets » ; l'etat d'approbation est « a approuver ». | | |
+| 3 | Ouvrir le projet. | Ecran d'approbation qui montre `vim` ; rien n'est demarre avant la reponse. | | |
+| 4 | Accepter. | Ouverture reussie ; progression « installation des paquets… » ; `vim --version` repond dans le terminal. | | |
+| 5 | Fermer, modifier a nouveau le fichier a la main (ajouter `tree`), rouvrir. | Nouvelle approbation demandee (fichier modifie hors interface) ; apres accord, `tree` repond. | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
 ## Criteres de Validation
 
 - [ ] Un projet neuf n'est « pret » qu'apres ses paquets et son setup (scenarios 1-2).
 - [ ] Un paquet ou un setup en echec est nomme et laisse le projet arrete (scenarios 3-4).
 - [ ] Un changement d'environnement est applique a la reouverture, avec accord, sans perdre le stockage (scenario 5).
 - [ ] L'ancien format est lu et converti sans bandeau ni reecriture automatique (scenario 6).
+- [ ] L'environnement du projet est editable arrete comme demarre, sans nouvelle approbation apres un enregistrement par l'interface (scenario 9).
+- [ ] Un `.claude-launcher/env.yaml` ecrit a la main est relu, approuve puis applique (scenario 10).
 
 ## Notes QA
 
