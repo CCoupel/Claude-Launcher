@@ -294,6 +294,7 @@ func TestGate353OuvrirPendantActionAttendPuisDemarre(t *testing.T) {
 
 // Ramasse-miettes branché sur le serveur web : un projet resté en mode « fichiers » (conteneur en marche, marqueur capturé, aucune action) est refermé par le serveur lui-même, sans action de l'utilisateur.
 func TestGate353RamasseMiettesBrancheAuServeur(t *testing.T) {
+	defer filesGCEnabled.Set(filesGCEnabled.Set(true)) // réactivé pour CE test seulement (désactivé par défaut dans TestMain)
 	defer filesGCEvery.Set(filesGCEvery.Set(300 * time.Millisecond))
 	u := dock353(t)
 	u.create(t)
