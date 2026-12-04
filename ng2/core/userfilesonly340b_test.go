@@ -136,3 +136,50 @@ func TestLeaveFilesModeDockerRestartsWithoutQuestion340(t *testing.T) {
 		t.Errorf("question ou recréation : %q\n%s", out.String(), f.calls())
 	}
 }
+
+// F1 : « fichiers seulement » sur un conteneur ARRÊTÉ de définition antérieure (cl.boot=4) : mis à niveau d'abord (recréation), SANS question, AVANT le marqueur et le start.
+func TestStartFilesOnlyOutdatedUpgradedFirst340(t *testing.T) {
+	u := upgDocker(t, "4", false)
+	old := userFilesWait
+	userFilesWait = time.Second
+	t.Cleanup(func() { userFilesWait = old })
+	oldx := userExecReadyWait
+	userExecReadyWait = 3 * time.Second
+	t.Cleanup(func() { userExecReadyWait = oldx })
+	_ = u.e.StartUserFilesOnly("cat", "p") // le faux n'annonce jamais « files » : l'erreur de délai est attendue, l'ordre des appels est vérifié
+	b, _ := os.ReadFile(filepath.Join(u.dir, "calls.log"))
+	calls := string(b)
+	ic := strings.Index(calls, "create ")
+	is := strings.Index(calls, "\nstart ")
+	if ic < 0 || !strings.Contains(calls, "--label=cl.boot=5") {
+		t.Fatalf("recréation cl.boot=5 attendue avant le démarrage :\n%s", short328(calls))
+	}
+	if is >= 0 && is < ic {
+		t.Errorf("start avant la mise à niveau :\n%s", short328(calls))
+	}
+}
+
+// F1 : définition à jour : aucune recréation. F2 : délai tenu (le faux n'annonce jamais « files ») → erreur nommée, pas de « ready ».
+func TestStartFilesOnlyCurrentNoRecreateTimeout340(t *testing.T) {
+	u := upgDocker(t, userBootVersion, false)
+	old := userFilesWait
+	userFilesWait = time.Second
+	t.Cleanup(func() { userFilesWait = old })
+	oldx := userExecReadyWait
+	userExecReadyWait = 3 * time.Second
+	t.Cleanup(func() { userExecReadyWait = oldx })
+	start := time.Now()
+	err := u.e.StartUserFilesOnly("cat", "p")
+	if err == nil {
+		t.Error("aucune erreur alors que la phase files n'est jamais atteinte")
+	} else if !strings.Contains(err.Error(), "fichiers seulement") && !strings.Contains(err.Error(), "journaux") {
+		t.Errorf("erreur sans cause lisible : %v", err)
+	}
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("délai non tenu : %s", d)
+	}
+	b, _ := os.ReadFile(filepath.Join(u.dir, "calls.log"))
+	if strings.Contains(string(b), "create ") {
+		t.Errorf("recréation d'un conteneur à jour :\n%s", short328(string(b)))
+	}
+}
