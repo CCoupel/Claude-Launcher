@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
@@ -1057,7 +1058,8 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 		set(1, "run")
 		// le démarrage rend la main dès `docker start` / `scale 1` : le conteneur est attendu (un exec doit aboutir) avant de relire l'état, sinon la relecture échoue en silence sur un pod en création
 		if werr := e.WaitUserExec(p.Category, p.Project); werr != nil {
-			return fail(1, "start", core.ScrubMessage(werr.Error()))
+			log.Printf("rafraîchissement %s : conteneur non joignable : %v", id, core.ScrubMessage(werr.Error())) // cause détaillée dans le journal du launcher seulement
+			return fail(1, "start", "le conteneur du projet ne répond pas encore : réessaie dans un instant")
 		}
 		steps = append(steps, "wait")
 	} else {
@@ -1067,7 +1069,8 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 	set(2, "run")
 	if merr := e.RefreshUserMeta(p.Category, p.Project, time.Now()); merr != nil { // état rangé sur le backend
 		// le conteneur répond mais l'état git n'a pas pu être relu : le rafraîchissement n'échoue pas (le projet est démarré), la cause est dite
-		msg := "état du projet non relu : " + core.ScrubMessage(merr.Error())
+		log.Printf("rafraîchissement %s : état non relu : %v", id, core.ScrubMessage(merr.Error()))
+		msg := "état du projet non relu (voir le journal du launcher)"
 		st[2].State = "err"
 		emit(true, msg)
 		u.invalidate()
