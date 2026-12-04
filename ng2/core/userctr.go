@@ -334,7 +334,16 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		return CtrOpen{}, err
 	}
 	fmt.Fprintf(out, "\033[1m⬡ %s/%s — %s\033[0m\n", cat, name, e.B.Name)
-	if e.UserFilesOnly(obj) { // démarré « fichiers seulement » par les réglages (#340) : l'ouverture est le démarrage complet, sans question (aucune session ne peut y exister)
+	if e.UserFilesOnly(obj) { // démarré « fichiers seulement » par les réglages (#340) : l'ouverture est le démarrage complet, sans question tant qu'aucune session ne peut exister (F7 : absence certaine)
+		if !e.SessionAbsentSure(obj) { // tmux absent d'un conteneur « fichiers seulement » répond ABSENT (la commande a tourné) ; un échec du contrôle lui-même = doute
+			a := Asker{Out: out, In: t.In}
+			if a.Out == nil || a.In == nil || func() bool {
+				r := a.ask("Le conteneur est en « fichiers seulement » mais une session semble exister. Le redémarrer pour le démarrage complet ? La session sera fermée. [o/N] ")
+				return r != "o" && r != "y"
+			}() {
+				return CtrOpen{}, errors.New("conteneur en « fichiers seulement » : démarrage complet non effectué")
+			}
+		}
 		if err := e.leaveFilesMode(obj, out); err != nil {
 			return CtrOpen{}, err
 		}

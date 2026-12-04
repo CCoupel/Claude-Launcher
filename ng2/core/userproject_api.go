@@ -794,5 +794,6 @@ func (e Engine) WriteUserEnv(cat, name string, content []byte) error {
 	if err := e.ownerOf(obj); err != nil {
 		return err
 	}
+	e.migrateUserEnv(cat, name, io.Discard) // un env.yaml seulement à la racine est d'abord déplacé : jamais deux fichiers (le repli de lecture reste sans ambiguïté)
 	return e.safeWrite(obj, UserEnvPathOf(cat, name, "env.yaml"), content, maxUserEnvFile)
 }

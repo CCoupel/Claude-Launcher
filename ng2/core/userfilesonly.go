@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -36,6 +37,17 @@ func (e Engine) StartUserFilesOnly(cat, name string) error {
 	if err := e.ownerOf(obj); err != nil {
 		return err
 	}
+	mu := filesStartLock(obj) // F6 : un démarrage « fichiers seulement » à la fois par projet ; le 2e clic voit le conteneur déjà en marche (résultat du 1er)
+	contended := !mu.TryLock()
+	if contended {
+		mu.Lock() // attend le premier démarrage
+	}
+	defer mu.Unlock()
+	if contended {
+		if _, running, ok := e.userBootOutdated(obj); ok && running {
+			return nil // le 1er clic a démarré le conteneur : même résultat, aucun 2e marqueur
+		}
+	}
 	// F1 : un conteneur à définition antérieure (cl.boot < 5) ignorerait le mode et jouerait le démarrage complet, interdit pour un réglage : d'abord mis à la définition courante, SANS question
 	// (il est arrêté, aucune session) — k8s : patch du gabarit ; docker/podman : recréation (P27)
 	if outdated, _, ok := e.userBootOutdated(obj); ok && outdated {
@@ -44,19 +56,19 @@ func (e Engine) StartUserFilesOnly(cat, name string) error {
 				return errors.New("démarrage impossible : mise à niveau de la définition du conteneur refusée")
 			}
 		} else if err := e.recreateUserCtr(cat, name, obj, false, io.Discard); err != nil {
-			return errors.New("démarrage impossible : mise à niveau de la définition du conteneur impossible : " + ScrubMessage(err.Error()))
+			return errors.New("démarrage impossible : mise à niveau de la définition du conteneur impossible")
 		}
 	}
 	if e.B.K8s() {
 		patch := `{"spec":{"template":{"spec":{"containers":[{"name":"main","env":[{"name":"CL_START_MODE","value":"files"}]}]}}}}`
-		if out, err := combinedOut(e.kcmd("patch", "statefulset", obj, "-p", patch)); err != nil {
-			return errors.New("démarrage impossible : " + ScrubMessage(firstLine(string(out), err)))
+		if _, err := combinedOut(e.kcmd("patch", "statefulset", obj, "-p", patch)); err != nil {
+			return errors.New("démarrage impossible : le cluster a refusé la préparation du démarrage « fichiers seulement » (voir les journaux de ton backend)") // message fixe : jamais le texte de kubectl (adresse de l'API, namespace)
 		}
 	} else {
 		c := e.cmd("cp", "-", obj+":/etc")
 		c.Stdin = bytes.NewReader(filesMarkerTar())
-		if out, err := combinedOut(c); err != nil {
-			return errors.New("démarrage impossible : " + ScrubMessage(firstLine(string(out), err)))
+		if _, err := combinedOut(c); err != nil {
+			return errors.New("démarrage impossible : le marqueur du démarrage « fichiers seulement » n'a pas pu être déposé dans le conteneur")
 		}
 	}
 	if err := e.startRaw(cat, name); err != nil {
@@ -83,6 +95,13 @@ func (e Engine) StartUserFilesOnly(cat, name string) error {
 
 // userFilesWait : délai laissé aux gardes du stockage pour atteindre la phase files (variable : tests).
 var userFilesWait = 120 * time.Second
+
+var filesStartLocks sync.Map // objet → *sync.Mutex
+
+func filesStartLock(obj string) *sync.Mutex {
+	m, _ := filesStartLocks.LoadOrStore(obj, &sync.Mutex{})
+	return m.(*sync.Mutex)
+}
 
 // waitUserExec : attend qu'un exec aboutisse dans le conteneur (démarré, répond).
 func (e Engine) waitUserExec(obj string) error {
@@ -114,6 +133,12 @@ func (e Engine) userPhase(ctx context.Context, obj string) (string, bool) {
 
 // UserFilesOnly : le conteneur du projet est en mode « fichiers seulement » (phase files).
 func (e Engine) UserFilesOnly(obj string) bool {
+	if e.B.K8s() { // F9 : le gabarit (CL_START_MODE) fait foi, lisible même quand le pod ne l'est pas encore
+		out, err := e.output(e.kcmd("get", "statefulset", obj, "-o", `jsonpath={.spec.template.spec.containers[0].env[?(@.name=="CL_START_MODE")].value}`), 64)
+		if err == nil && strings.TrimSpace(string(out)) == "files" {
+			return true
+		}
+	}
 	ph, ok := e.userPhase(context.Background(), obj)
 	return ok && ph == "files"
 }
@@ -124,8 +149,8 @@ func (e Engine) leaveFilesMode(obj string, out io.Writer) error {
 	fmt.Fprintf(out, "  conteneur démarré en « fichiers seulement » : démarrage complet\n")
 	if e.B.K8s() {
 		patch := `{"spec":{"template":{"spec":{"containers":[{"name":"main","env":[{"name":"CL_START_MODE","$patch":"delete"}]}]}}}}`
-		if o, err := combinedOut(e.kcmd("patch", "statefulset", obj, "-p", patch)); err != nil {
-			return errors.New("démarrage complet impossible : " + ScrubMessage(firstLine(string(o), err)))
+		if _, err := combinedOut(e.kcmd("patch", "statefulset", obj, "-p", patch)); err != nil {
+			return errors.New("démarrage complet impossible : le cluster a refusé le retrait du mode « fichiers seulement » (voir les journaux de ton backend)")
 		}
 	}
 	return e.restartUserCtr(obj)
