@@ -86,8 +86,14 @@ check('#346 : après un refus, modifier un champ efface l\'erreur du serveur et 
   assert.strictEqual(saveOf((f) => ctx.__t.pjFoot(f)).disabled, true);
   ST.pj.d.env.txt.t_packages = '60'; ctx.__t.stEdited();
   assert.strictEqual(ST.pj.res, null); assert.strictEqual(saveOf((f) => ctx.__t.pjFoot(f)).disabled, false, 'projet : Enregistrer réactivé');
-  // admin : comportement d'origine inchangé (règle permanente)
-  ctx.whoSpace = null; ST.pj.res = { problems: [{ severity: 'error', message: 'x' }] }; ctx.__t.stEdited(); assert.ok(ST.pj.res, 'admin inchangé');
+  // admin : même comportement (« pas de différence de traitement ») ; le reste de stEdited (ST.result, champ fautif) reste d'origine
+  ctx.whoSpace = null; ST.page = 'conteneurs'; ST.pj.d.env.txt.packages = 'gh\nvim'; ST.pj.res = { problems: [{ severity: 'error', message: 'x' }] };
+  assert.strictEqual(saveOf((f) => ctx.__t.pjFoot(f)).disabled, true); ST.pj.d.env.txt.packages = 'gh\njq'; ctx.__t.stEdited();
+  assert.strictEqual(ST.pj.res, null, 'admin : refus effacé'); assert.strictEqual(saveOf((f) => ctx.__t.pjFoot(f)).disabled, false, 'admin : Enregistrer réactivé');
+  const Da = mk({ packages: ['gh'] }); Da.d.txt.packages = 'gh\njq'; Da.res = { refused: true, problems: [{ severity: 'error', message: 'x' }] };
+  assert.strictEqual(saveOf((f) => ctx.__t.docFoot(f, 'env')).disabled, true); ctx.__t.stEdited();
+  assert.strictEqual(Da.res, null); assert.strictEqual(saveOf((f) => ctx.__t.docFoot(f, 'env')).disabled, false, 'admin document : Enregistrer réactivé');
+  ST.result = { refused: true, problems: [{ message: 'x' }] }; ctx.__t.stEdited(); assert.ok(ST.result, 'admin : ST.result inchangé');
 });
 check('aucun changement : rien n\'est envoyé', () => { ctx.whoSpace = null; mk({ packages: ['gh'] }); assert.strictEqual(docChanges('env').length, 0); });
 check('délais utilisateur : set, clés renseignées seulement, delete si tout vide', () => {

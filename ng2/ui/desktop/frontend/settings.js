@@ -45,12 +45,12 @@ function stWipe(keep) {
   stKeepClear();
 }
 function stEdited() {
-  if (!stUserSpace()) return; // comportement de l'admin strictement d'origine (règle permanente : le multiuser ne change pas les écrans validés)
-  if (ST.result && (ST.result.refused || ST.result.saved)) ST.result = null; // un message d'avant la modification ne vaut plus
-  // #346 : le refus ou l'enregistrement d'avant (document env.yaml, config.conf, réglages du projet) ne vaut plus ; sans cela son erreur de serveur restait affichée et « Enregistrer » grisé.
+  // #346 : le refus ou l'enregistrement d'avant (document env.yaml, config.conf, réglages du projet), pour l'admin comme pour l'utilisateur ne vaut plus ; sans cela son erreur de serveur restait affichée et « Enregistrer » grisé.
   // Un conflit de version reste (il demande un choix) ; les erreurs locales sont recalculées à chaque rendu, l'aperçu du projet revalide côté serveur.
   const D = ST.docs && ST.docs[docOfPage()]; if (D && D.res && !D.res.conflict) D.res = null;
   if (ST.pj && ST.pj.res && !ST.pj.res.conflict) ST.pj.res = null;
+  if (!stUserSpace()) return; // le reste (message d'enregistrement des backends, champ fautif) : admin strictement d'origine (le multiuser ne change pas les écrans validés)
+  if (ST.result && (ST.result.refused || ST.result.saved)) ST.result = null; // un message d'avant la modification ne vaut plus
   if (ST.fieldErr) { ST.fieldErr = null; document.querySelectorAll('#stpg .bad').forEach((x) => x.classList.remove('bad')); document.querySelectorAll('#stpg .fielderr').forEach((x) => x.remove()); }
 }
 const stLines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(Boolean);
