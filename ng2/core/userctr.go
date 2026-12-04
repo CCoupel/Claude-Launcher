@@ -199,6 +199,8 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 			if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/phase")), 64); err == nil {
 				if ph := strings.TrimSpace(string(b)); stopAtEnv && ph == "env" {
 					return true, nil
+				} else if ph == "files" && stopAtEnv { // le conteneur démarre en mode « fichiers » (marqueur resté) : jamais « prêt » ; l'appelant le referme et le redémarre
+					return false, errStillFilesMode
 				} else if ph != lastPhase {
 					if msg := userPhaseText(ph); msg != "" && !said[ph] { // une seule ligne par phase (un conteneur qui redémarre en boucle ne répète pas)
 						said[ph] = true
@@ -311,6 +313,9 @@ func (e Engine) podUsable(obj string) bool {
 	return true
 }
 
+// errStillFilesMode : le démarrage attendu complet est resté en mode « fichiers » (#353).
+var errStillFilesMode = errors.New("conteneur resté en mode « fichiers »")
+
 // userReadyWait : délai d'attente du démarrage (variable : tests).
 var userReadyWait = 360 * time.Second // 60 s stockage + 120 s outils + 90 s gh + marge (#304)
 
@@ -332,29 +337,34 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		defer unlock()
 		e = pe
 	}
+	if err := e.WaitFilesAction(context.Background(), cat, name); err != nil { // #353 : une action « fichiers » (lecture / écriture d'un projet fermé) est en cours : sans question, on attend qu'elle ait refermé le projet
+		return CtrOpen{}, err
+	}
+	e.clearStaleFilesVar(e.ObjectName(cat, name))                                // k8s : une CL_START_MODE restée dans le gabarit (action interrompue) est retirée AVANT tout scale 1
 	upgradeNotes := e.upgradeUserBoot(cat, name, Asker{Out: out, In: t.In}, out) // conteneur d'une définition antérieure (gh, sudo) : mise à niveau, avec question si une session existe
 	obj, err := e.ensureUser(UserProjectDir(cat, name), EnvSpec{}, out)
 	if err != nil {
 		return CtrOpen{}, err
 	}
 	fmt.Fprintf(out, "\033[1m⬡ %s/%s — %s\033[0m\n", cat, name, e.B.Name)
-	if e.UserFilesOnly(obj) { // démarré « fichiers seulement » par les réglages (#340) : l'ouverture est le démarrage complet, sans question tant qu'aucune session ne peut exister (F7 : absence certaine)
-		if !e.SessionAbsentSure(obj) { // tmux absent d'un conteneur « fichiers seulement » répond ABSENT (la commande a tourné) ; un échec du contrôle lui-même = doute
-			a := Asker{Out: out, In: t.In}
-			if a.Out == nil || a.In == nil || func() bool {
-				r := a.ask("Le conteneur est en « fichiers seulement » mais une session semble exister. Le redémarrer pour le démarrage complet ? La session sera fermée. [o/N] ")
-				return r != "o" && r != "y"
-			}() {
-				return CtrOpen{}, errors.New("conteneur en « fichiers seulement » : démarrage complet non effectué")
-			}
+	if e.UserFilesOnly(obj) { // reste d'un mode « fichiers » sans action (launcher redémarré avant le ramasse-miettes, marqueur resté après un démarrage manqué) : refermé, puis démarrage complet — aucune session ne peut y exister, aucune question
+		if err := e.closeFilesMode(cat, name); err != nil {
+			return CtrOpen{}, err
 		}
-		if err := e.leaveFilesMode(obj, out); err != nil {
+		if err := e.startRaw(cat, name); err != nil {
 			return CtrOpen{}, err
 		}
 	}
 	wctx := withFailRecorder(context.Background(), func(msg string) { e.writeFail(cat, name, msg) })
 	// démarrage : tant qu'il attend l'environnement du projet (phase « env », #328) ou qu'il est déjà prêt, les fichiers du projet sont lisibles (stockage et outils faits)
 	atEnv, err := e.waitUserReadyEnv(wctx, obj, out, userReadyWait, true)
+	if errors.Is(err, errStillFilesMode) { // marqueur « fichiers » resté sur un conteneur arrêté (démarrage manqué d'une action) : consommé par ce démarrage, le suivant est complet
+		if err = e.closeFilesMode(cat, name); err == nil {
+			if err = e.startRaw(cat, name); err == nil {
+				atEnv, err = e.waitUserReadyEnv(wctx, obj, out, userReadyWait, true)
+			}
+		}
+	}
 	if err != nil {
 		return CtrOpen{}, err
 	}

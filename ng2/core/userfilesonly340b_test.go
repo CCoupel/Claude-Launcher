@@ -123,21 +123,6 @@ func TestUserFilesOnlyReadsPhase340(t *testing.T) {
 	}
 }
 
-// #340 : leaveFilesMode (docker/podman) = restart simple, SANS question ni recréation ; le marqueur a déjà été consommé.
-func TestLeaveFilesModeDockerRestartsWithoutQuestion340(t *testing.T) {
-	f := newFsDock338(t)
-	var out bytes.Buffer
-	if err := f.e.leaveFilesMode(f.obj, &out); err != nil {
-		t.Fatalf("leaveFilesMode : %v\n%s", err, out.String())
-	}
-	if !strings.Contains(f.events(), "restart") {
-		t.Errorf("restart attendu :\n%s", f.calls())
-	}
-	if strings.Contains(out.String(), "[o/N]") || strings.Contains(f.calls(), "create ") {
-		t.Errorf("question ou recréation : %q\n%s", out.String(), f.calls())
-	}
-}
-
 // F1 : « fichiers seulement » sur un conteneur ARRÊTÉ de définition antérieure (cl.boot=4) : mis à niveau d'abord (recréation), SANS question, AVANT le marqueur et le start.
 func TestStartFilesOnlyOutdatedUpgradedFirst340(t *testing.T) {
 	u := upgDocker(t, "4", false)

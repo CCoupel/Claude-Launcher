@@ -53,12 +53,6 @@ func TestK8sFilesOnlyPatchThenScale340(t *testing.T) {
 	if is >= 0 && is < ip {
 		t.Errorf("scale avant le patch :\n%s", c)
 	}
-	e3, log3 := kubeFake340(t, `:`)
-	_ = e3.leaveFilesMode(e3.ObjectName("cat", "p"), os.Stderr)
-	b3, _ := os.ReadFile(log3)
-	if !strings.Contains(string(b3), `"$patch":"delete"`) || !strings.Contains(string(b3), "CL_START_MODE") {
-		t.Errorf("la sortie du mode ne retire pas CL_START_MODE :\n%s", b3)
-	}
 }
 
 // F8 : l'échec de kubectl ne laisse filtrer ni son texte, ni l'adresse du cluster, ni le namespace.
@@ -74,16 +68,6 @@ func TestK8sFilesOnlyFixedMessages340F8(t *testing.T) {
 	for _, bad := range []string{"Forbidden", "10.1.2.3", "6443", "secret-ns-340"} {
 		if strings.Contains(err.Error(), bad) {
 			t.Errorf("« %s » dans le message : %v", bad, err)
-		}
-	}
-	e2, _ := kubeFake340(t, `case "$*" in *patch*) echo "Forbidden https://10.1.2.3:6443 secret-ns-340" >&2; exit 1 ;; esac`)
-	lerr := e2.leaveFilesMode(e2.ObjectName("cat", "p"), os.Stderr)
-	if lerr == nil {
-		t.Fatal("échec du retrait sans erreur")
-	}
-	for _, bad := range []string{"Forbidden", "10.1.2.3", "6443", "secret-ns-340"} {
-		if strings.Contains(lerr.Error(), bad) {
-			t.Errorf("sortie du mode : « %s » dans le message : %v", bad, lerr)
 		}
 	}
 }

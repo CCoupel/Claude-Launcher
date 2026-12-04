@@ -155,18 +155,6 @@ func (e Engine) UserFilesOnly(obj string) bool {
 	return ok && ph == "files"
 }
 
-// leaveFilesMode : le conteneur en mode « fichiers seulement » devient un démarrage complet — sans question (aucune session ne peut y exister). k8s : CL_START_MODE retiré du gabarit puis pod
-// recréé ; docker/podman : le marqueur a déjà été consommé, restart.
-func (e Engine) leaveFilesMode(obj string, out io.Writer) error {
-	fmt.Fprintf(out, "  conteneur démarré en « fichiers seulement » : démarrage complet\n")
-	if e.B.K8s() {
-		if err := e.removeFilesModeVar(obj); err != nil {
-			return errors.New("démarrage complet impossible : le cluster a refusé le retrait du mode « fichiers seulement » (voir les journaux de ton backend)")
-		}
-	}
-	return e.restartUserCtr(obj)
-}
-
 // logK8sCause : la cause d'un refus de l'API (texte de kubectl : adresse, namespace) va au JOURNAL du launcher, assainie et tronquée — jamais dans l'erreur affichée (F8).
 func logK8sCause(what string, out []byte, err error) {
 	log.Printf("%s : %v : %s", what, err, SanitizeFailText(ScrubMessage(string(out))))
@@ -248,4 +236,16 @@ func SetExecReadyWaitForTest(d time.Duration) (restore func()) {
 	old := userExecReadyWait
 	userExecReadyWait = d
 	return func() { userExecReadyWait = old }
+}
+
+// clearStaleFilesVar : k8s — retire CL_START_MODE du gabarit si elle y est restée (action interrompue avant sa fermeture) ; sans effet ailleurs et si elle est absente. Appelé avant tout démarrage complet.
+func (e Engine) clearStaleFilesVar(obj string) {
+	if !e.B.K8s() {
+		return
+	}
+	if idx, err := e.filesModeVarIdx(obj); err == nil && idx >= 0 {
+		if err := e.removeFilesModeVar(obj); err != nil {
+			log.Printf("retrait de CL_START_MODE restée sur %s : %v", obj, err)
+		}
+	}
 }

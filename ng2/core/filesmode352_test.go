@@ -82,11 +82,4 @@ func TestLeaveFilesModeK8sRemovesVar352(t *testing.T) {
 			}
 		})
 	}
-	// message affiché : fixe, jamais le texte de kubectl (adresse, namespace)
-	e, _ := fakeKubectl352(t, "HOME\nCL_START_MODE\n", true, true)
-	var out strings.Builder
-	err := e.leaveFilesMode("cl-x", &out)
-	if err == nil || strings.Contains(err.Error()+out.String(), "10.9.9.9") || strings.Contains(err.Error()+out.String(), "ns-secret") {
-		t.Errorf("erreur affichée absente ou fuyant le texte de kubectl : %v / %q", err, out.String())
-	}
 }

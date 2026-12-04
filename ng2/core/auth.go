@@ -224,7 +224,7 @@ func init() {
 	for m := range r1Methods { // configSave / configApply : R1 ou projet selon le fichier ; classés « R1 » ici (échec fermé)
 		methodClass[m] = ClassR1
 	}
-	for _, m := range []string{"create", "createCancel", "projectSettings", "projectApply", "projectStart", "execApply", "envTrustAnswer",
+	for _, m := range []string{"create", "createCancel", "projectSettings", "projectApply", "execApply", "envTrustAnswer",
 		"initProposalAnswer", "projectMove", "projectMoveResume", "projectMoveAbort", "categoryCreate", "backendTest",
 		"backendHostScan", "open", "reattach", "refreshProject", "forceClose", "forceCloseConfirm", "close", "closeConfirm",
 		"detach", "refresh", "rescan", "teamToggle", "relayout", "select", "cardsFor", "setPrefs", "setTheme", "dismiss", "alert",
