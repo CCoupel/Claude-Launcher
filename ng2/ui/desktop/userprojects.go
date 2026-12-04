@@ -37,6 +37,7 @@ type userRow struct {
 	Row
 	Missing     *rowGone    `json:"missing,omitempty"`
 	Stopped     bool        `json:"stopped,omitempty"`
+	FilesOp     string      `json:"filesOp,omitempty"` // #353 : action « fichiers » en cours sur le projet fermé — read | write
 	StateAt     string      `json:"stateAt,omitempty"`
 	FailKind    string      `json:"failKind,omitempty"` // cause du dernier arrêt sur échec d'environnement (#309) : nature, message complet, date
 	FailMsg     string      `json:"failMsg,omitempty"`
@@ -380,6 +381,14 @@ func (u *userSpace) rows() []userRow {
 			dot := core.DotIndicator(pi)
 			r := userRow{Row: Row{Kind: "project", Name: p.Project, Path: id, Depth: 1, Dot: &dot, Badges: core.BadgeIndicators(pi), GitOK: pi.GitOK, Open: pi.Open,
 				Color: core.Colour256Hex(u.colorOf(p))}, Backend: b.Name, Stopped: !p.Running}
+			if op, busy := core.FilesOpOf(p.Object); busy { // #353 : le projet fermé est démarré le temps d'une action : « ◐ lecture… » / « ◐ écriture… », jamais « en marche »
+				r.FilesOp, r.Stopped = string(op), true
+				text := "lecture des fichiers du projet"
+				if op == core.FilesWrite {
+					text = "écriture dans le projet"
+				}
+				r.Dot = &core.Indicator{Icon: "◐", Tone: core.ToneCyan, Text: text}
+			}
 			r.Closing = u.closingOf(id)
 			if at, ok := u.attnOf(id); ok {
 				r.Attention = attentionInfo(at)
@@ -632,8 +641,6 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 		return u.projectSettings(a, raw)
 	case "projectApply":
 		return u.projectApply(a, raw)
-	case "projectStart":
-		return u.projectStart(a, raw)
 	}
 	return nil, fmt.Errorf("%s : %s", method, msgNoSpaceMethod)
 }

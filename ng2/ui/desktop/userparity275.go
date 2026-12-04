@@ -304,8 +304,19 @@ var userForceAskTTL = 2 * time.Minute // var : réduit par les tests
 
 // forceCloseUser : la question de la fermeture forcée, sa raison et ce qui sera nettoyé (forceClose de l'admin).
 func (u *userSpace) forceCloseUser(id string) (any, error) {
-	if _, _, _, err := core.ParseUserProjectID(id); err != nil {
+	_, fcat, fname, err := core.ParseUserProjectID(id)
+	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
+	}
+	if e, ok := u.engineFor(id); ok { // #353 : action « fichiers » bloquée au-delà du plafond (120 s) : annulée, projet arrêté
+		if forced, ferr := e.ForceFilesAction(fcat, fname); forced {
+			u.invalidate()
+			u.pushState()
+			if ferr != nil {
+				return map[string]any{"ok": false, "msg": fname + " : " + core.ScrubMessage(ferr.Error())}, nil
+			}
+			return map[string]any{"ok": true, "msg": fname + " : action sur les fichiers annulée, projet fermé"}, nil
+		}
 	}
 	name, in, ok := u.forceState(id)
 	if !ok {

@@ -1,9 +1,11 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"claude-launcher-ng2/core"
 )
@@ -63,20 +65,19 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	}
 	out := map[string]any{}
 	open := u.term(a.Path) != nil
-	lockWhy := ""
 	var proj, tpl []byte
-	ctrState := "stopped"
-	if !p.Running { // arrêté : rien n'est lu ni démarré à l'affichage (#339) ; démarrage « fichiers seulement » sur clic (projectStart)
-		s.Env, _ = core.ReadEnvModel(nil)
-		lockWhy = userStoppedMsg
-	} else {
-		ctrState = "running"
-		if e.UserFilesOnly(e.ObjectName(p.Category, p.Project)) {
-			ctrState = "files"
+	obj := e.ObjectName(p.Category, p.Project)
+	// projet FERMÉ (arrêté, ou resté en mode « fichiers » sans action) : la lecture est une ACTION de l'état transitoire « fichiers » (#353) — le serveur démarre le projet, lit, le referme ; bloquante
+	closed := !p.Running
+	if p.Running {
+		if _, busy := core.FilesOpOf(obj); busy || e.UserFilesOnly(obj) {
+			closed = true
 		}
+	}
+	readFiles := func(load func() ([]byte, []byte, bool, bool, error)) {
 		var hasP bool
 		var terr error
-		if proj, tpl, hasP, s.HasTemplate, terr = e.UserEnvText(p.Category, p.Project); terr != nil {
+		if proj, tpl, hasP, s.HasTemplate, terr = load(); terr != nil {
 			s.Problems = append(s.Problems, core.ConfigProblem{Severity: core.SevError, Message: core.ScrubMessage(terr.Error())})
 		}
 		s.EnvExists, s.EnvMtime = hasP, core.UserEnvToken(proj, hasP)
@@ -120,15 +121,38 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 			out["envTrust"] = map[string]any{"state": state, "source": "projet"}
 		}
 	}
+	ctrState := "running"
+	if !closed {
+		readFiles(func() ([]byte, []byte, bool, bool, error) { return e.UserEnvText(p.Category, p.Project) })
+	} else {
+		ctrState = "stopped"
+		if c, ok := u.closedEnvFresh(obj); ok && len(in.Changes) > 0 { // aperçu d'une saisie : jamais une action par frappe — le texte lu par l'action d'affichage fait foi quelques minutes
+			readFiles(func() ([]byte, []byte, bool, bool, error) { return c.proj, c.tpl, c.hasP, c.hasT, nil })
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), filesActionLimit)
+			defer cancel()
+			var ioErr error
+			aerr := e.WithFilesAction(ctx, p.Category, p.Project, core.FilesRead, func(context.Context) error {
+				readFiles(func() ([]byte, []byte, bool, bool, error) {
+					pr, tp, hp, ht, er := e.UserEnvText(p.Category, p.Project)
+					ioErr = er
+					if er == nil {
+						u.closedEnv.Store(obj, closedEnvText{proj: pr, tpl: tp, hasP: hp, hasT: ht, at: time.Now()})
+					}
+					return pr, tp, hp, ht, er
+				})
+				return nil
+			})
+			if aerr != nil {
+				return nil, errors.New(core.ScrubMessage(aerr.Error()))
+			}
+			_ = ioErr
+		}
+	}
 	b2, _ := json.Marshal(s)
 	_ = json.Unmarshal(b2, &out)
-	out["open"], out["envLocked"], out["envLockReason"] = open, lockWhy != "", lockWhy
+	out["open"], out["envLocked"], out["envLockReason"] = open, false, ""
 	out["ctrState"] = ctrState
-	if ctrState == "stopped" {
-		out["envActions"] = []string{"startFiles", "open"}
-	} else if ctrState == "files" {
-		out["ctrNote"] = "démarré (fichiers seulement) — Ouvrir pour démarrer complètement"
-	}
 	if o := opts["options"]; o != nil {
 		out["options"], out["warnings"] = o, opts["warnings"]
 	}
@@ -179,84 +203,97 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 	if len(changes) == 0 {
 		return map[string]any{"ok": true}, nil
 	}
-	if !p.Running { // le fichier est dans le conteneur : il doit tourner (démarrage complet ou « fichiers seulement ») ; jamais démarré par un enregistrement
-		return map[string]any{"ok": false, "saved": false, "field": "env", "code": "stopped", "msg": userStoppedMsg}, nil
-	}
-	oldFiles, ferr := e.UserEnvFiles(p.Category, p.Project)
-	if ferr != nil {
-		return map[string]any{"ok": false, "msg": core.ScrubMessage(ferr.Error())}, nil
-	}
-	proj, hasP := oldFiles["env.yaml"]
-	tpl := oldFiles["env-template.yaml"]
-	var sealKey []byte
-	if k, kerr := u.sp.ApprovalKey(); kerr == nil && e.CheckUserEnvApproved(k, p.Category, p.Project, oldFiles) == nil {
-		sealKey = k // approuvé avant l'enregistrement : le nouveau contenu est celui que l'utilisateur vient d'écrire, il est re-scellé ; sinon (fichier modifié hors interface) l'approbation reste à donner
-	}
-	cur := core.UserEnvToken(proj, hasP)
-	if mtime != "" && mtime != cur || mtime == "" && hasP && in.Env != nil {
-		return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "env.yaml modifié depuis son ouverture : rouvrir les réglages"}, nil
-	}
-	base := proj
-	if !hasP && p.Image != "" { // projet sans env.yaml : le fichier est créé avec l'image courante du projet (comme celui que l'admin écrit à la création)
-		base = []byte("image: " + p.Image + "\n")
-	}
-	out, cerr := core.ApplyConfigChanges(core.ConfProjectEnv, base, changes)
-	if cerr != nil {
-		return map[string]any{"ok": false, "env": map[string]any{"invalid": true, "problems": []core.ConfigProblem{{Severity: core.SevError, Message: cerr.Error()}}}}, nil
-	}
-	allowed, _, _ := u.sp.ImageChoices()
-	if ps := core.UserEnvProblems(out, tpl, allowed, p.Image); core.HasErrors(ps) {
-		return map[string]any{"ok": false, "msg": "environnement refusé", "env": map[string]any{"invalid": true, "problems": ps}}, nil
-	}
-	if werr := e.WriteUserEnv(p.Category, p.Project, out); werr != nil {
-		return map[string]any{"ok": false, "msg": core.ScrubMessage(errors.New("écriture de env.yaml : " + werr.Error()).Error())}, nil
-	}
-	note := "env.yaml enregistré dans ton projet ; son approbation sera redemandée à la prochaine ouverture"
-	sealed := false
-	if sealKey != nil {
-		nf := map[string][]byte{"env.yaml": out}
-		if t, ok := oldFiles["env-template.yaml"]; ok {
-			nf["env-template.yaml"] = t
-		}
-		if aerr := e.ApproveUserEnv(sealKey, p.Category, p.Project, nf); aerr == nil {
-			sealed = true
-			note = "env.yaml enregistré dans ton projet ; appliqué à la prochaine ouverture (redémarrage proposé si une session est ouverte)"
+	obj := e.ObjectName(p.Category, p.Project)
+	// projet FERMÉ : l'écriture est une ACTION de l'état transitoire « fichiers » (#353) — démarrer, lire puis écrire, refermer ; jamais un démarrage complet
+	closed := !p.Running
+	if p.Running {
+		if _, busy := core.FilesOpOf(obj); busy || e.UserFilesOnly(obj) {
+			closed = true
 		}
 	}
-	u.invalidate()
-	userHost{u}.changed()
-	return map[string]any{"ok": true, "env": map[string]any{"saved": true, "mtime": core.UserEnvToken(out, true)}, "note": note, "sealed": sealed}, nil
+	write := func() map[string]any {
+		oldFiles, ferr := e.UserEnvFiles(p.Category, p.Project)
+		if ferr != nil {
+			return map[string]any{"ok": false, "msg": core.ScrubMessage(ferr.Error())}
+		}
+		proj, hasP := oldFiles["env.yaml"]
+		tpl := oldFiles["env-template.yaml"]
+		var sealKey []byte
+		if k, kerr := u.sp.ApprovalKey(); kerr == nil && e.CheckUserEnvApproved(k, p.Category, p.Project, oldFiles) == nil {
+			sealKey = k // approuvé avant l'enregistrement : le nouveau contenu est celui que l'utilisateur vient d'écrire, il est re-scellé ; sinon (fichier modifié hors interface) l'approbation reste à donner
+		}
+		cur := core.UserEnvToken(proj, hasP)
+		if mtime != "" && mtime != cur || mtime == "" && hasP && in.Env != nil {
+			return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "env.yaml modifié depuis son ouverture : rouvrir les réglages"}
+		}
+		base := proj
+		if !hasP && p.Image != "" { // projet sans env.yaml : le fichier est créé avec l'image courante du projet (comme celui que l'admin écrit à la création)
+			base = []byte("image: " + p.Image + "\n")
+		}
+		out, cerr := core.ApplyConfigChanges(core.ConfProjectEnv, base, changes)
+		if cerr != nil {
+			return map[string]any{"ok": false, "env": map[string]any{"invalid": true, "problems": []core.ConfigProblem{{Severity: core.SevError, Message: cerr.Error()}}}}
+		}
+		allowed, _, _ := u.sp.ImageChoices()
+		if ps := core.UserEnvProblems(out, tpl, allowed, p.Image); core.HasErrors(ps) {
+			return map[string]any{"ok": false, "msg": "environnement refusé", "env": map[string]any{"invalid": true, "problems": ps}}
+		}
+		if werr := e.WriteUserEnv(p.Category, p.Project, out); werr != nil {
+			return map[string]any{"ok": false, "msg": core.ScrubMessage(errors.New("écriture de env.yaml : " + werr.Error()).Error())}
+		}
+		note := "env.yaml enregistré dans ton projet ; son approbation sera redemandée à la prochaine ouverture"
+		sealed := false
+		if sealKey != nil {
+			nf := map[string][]byte{"env.yaml": out}
+			if t, ok := oldFiles["env-template.yaml"]; ok {
+				nf["env-template.yaml"] = t
+			}
+			if aerr := e.ApproveUserEnv(sealKey, p.Category, p.Project, nf); aerr == nil {
+				sealed = true
+				note = "env.yaml enregistré dans ton projet ; appliqué à la prochaine ouverture (redémarrage proposé si une session est ouverte)"
+			}
+		}
+		u.invalidate()
+		userHost{u}.changed()
+		return map[string]any{"ok": true, "env": map[string]any{"saved": true, "mtime": core.UserEnvToken(out, true)}, "note": note, "sealed": sealed}
+	}
+	if !closed {
+		return write(), nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), filesActionLimit)
+	defer cancel()
+	var res map[string]any
+	aerr := e.WithFilesAction(ctx, p.Category, p.Project, core.FilesWrite, func(context.Context) error { res = write(); return nil })
+	switch {
+	case aerr == nil:
+		return res, nil
+	case res != nil && res["ok"] == true: // écrit, mais le projet n'a pas pu être refermé : dit, jamais passé sous silence
+		res["warning"] = core.ScrubMessage(aerr.Error())
+		return res, nil
+	}
+	return map[string]any{"ok": false, "saved": false, "field": "env", "msg": core.ScrubMessage(aerr.Error())}, nil
 }
 
-// userStoppedMsg : message unique d'un projet arrêté (réglages : aucun champ éditable ; actions « Démarrer (fichiers seulement) » et « Ouvrir »).
-const userStoppedMsg = "Projet arrêté : l'environnement est un fichier du projet. Démarre-le pour le modifier."
+// filesActionLimit : durée maximale d'une action « fichiers » d'un projet fermé, démarrage et fermeture compris (la fermeture, elle, n'est jamais annulée).
+const filesActionLimit = 5 * time.Minute
 
-// projectStart : « Démarrer (fichiers seulement) » (#340) — démarrage minimal d'un projet arrêté, SANS bootstrap ni session, pour lire et écrire les fichiers de l'environnement. Bloquante.
-func (u *userSpace) projectStart(a userProjArgs, raw json.RawMessage) (any, error) {
-	var in struct{ FilesOnly bool }
-	_ = json.Unmarshal(raw, &in)
-	if !in.FilesOnly {
-		return map[string]any{"ok": false, "msg": "projectStart : seul le démarrage « fichiers seulement » existe (filesOnly:true) ; Ouvrir démarre complètement"}, nil
+// closedEnvText : le texte de env.yaml / env-template.yaml lu par la dernière action d'affichage d'un projet fermé — sert aux aperçus de saisie (pas d'action par frappe).
+type closedEnvText struct {
+	proj, tpl  []byte
+	hasP, hasT bool
+	at         time.Time
+}
+
+// closedEnvFresh : le texte lu depuis moins de 10 minutes.
+func (u *userSpace) closedEnvFresh(obj string) (closedEnvText, bool) {
+	v, ok := u.closedEnv.Load(obj)
+	if !ok {
+		return closedEnvText{}, false
 	}
-	e, p, _, found, err := u.findProject(a.Path)
-	if err != nil || !found {
-		return refusal("path", "invalid", "projet introuvable sur le backend"), nil
+	c := v.(closedEnvText)
+	if time.Since(c.at) > 10*time.Minute {
+		u.closedEnv.Delete(obj)
+		return closedEnvText{}, false
 	}
-	if p.Running {
-		st := "running"
-		if e.UserFilesOnly(e.ObjectName(p.Category, p.Project)) {
-			st = "files"
-		}
-		return map[string]any{"ok": true, "ctrState": st}, nil
-	}
-	if err := e.StartUserFilesOnly(p.Category, p.Project); err != nil {
-		return map[string]any{"ok": false, "msg": core.ScrubMessage(err.Error())}, nil
-	}
-	u.invalidate()
-	userHost{u}.changed()
-	st := "files"
-	if !e.UserFilesOnly(e.ObjectName(p.Category, p.Project)) {
-		st = "running" // définition antérieure du démarrage : le mode est ignoré (démarrage complet)
-	}
-	return map[string]any{"ok": true, "ctrState": st}, nil
+	return c, true
 }
