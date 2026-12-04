@@ -152,37 +152,75 @@
 
 ---
 
-### Scenario 9 — #328 (GATE LOT-4) : environnement du projet editable arrete ou demarre, enregistrement sans nouvelle question
+### Scenario 9 — #338 (GATE LOT-4) : chemin `.claude-launcher/env.yaml`, repli sur la racine, deplacement a l'ouverture
 
-**Validation** : HUMAIN — **Issues** : #328
+**Validation** : HUMAIN — **Issues** : #338
 
-**Objectif** : les `packages` (et le reste de l'environnement) du projet se voient et se modifient projet arrete OU demarre, sans lecture seule ni message « le projet doit etre demarre » ; un enregistrement par l'interface ne redemande pas l'approbation a l'ouverture.
+**Objectif** : l'environnement du projet vit dans `.claude-launcher/env.yaml` ; un fichier laisse a la racine par les versions anterieures est lu puis deplace a l'ouverture, sans redemander l'approbation.
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Projet factice ouvert (session en cours) : Reglages du projet › Environnement. | Les champs (Paquets, Setup, Delais…) sont editables, aucune mention « lecture seule » ni « demarrer le projet ». | | |
-| 2 | Ajouter le paquet `vim`, enregistrer. | Enregistre ; aucun message d'erreur ; pas de question d'approbation. | | |
-| 3 | Fermer le projet (arrete). Rouvrir Reglages du projet › Environnement. | `vim` est affiche dans « Paquets » ; champs editables ; aucun message « doit etre demarre ». | | |
-| 4 | Projet arrete : ajouter `tree`, enregistrer. | Enregistre sans erreur ; `tree` apparait apres relecture. | | |
-| 5 | Ouvrir le projet. | Aucun ecran d'approbation (l'enregistrement par l'interface a re-scelle l'approbation) ; redemarrage selon [o/N] si une session existe ; `vim` et `tree` repondent dans le terminal. | | |
+| 1 | Projet factice ouvert. Dans son terminal, a la racine du projet : `printf 'image: <image du projet>\npackages: [vim]\n' > env.yaml` (pas de `.claude-launcher/env.yaml` propre), puis fermer le projet. | — | | |
+| 2 | Ouvrir le projet. | Une ligne signale le deplacement de `env.yaml` vers `.claude-launcher/` ; si le fichier etait deja approuve, aucune question d'approbation. | | |
+| 3 | Terminal : `ls env.yaml .claude-launcher/env.yaml`. | `env.yaml` a la racine : absent ; `.claude-launcher/env.yaml` : present, meme contenu. | | |
+| 4 | Recreer un `env.yaml` a la racine **et** garder `.claude-launcher/env.yaml`, fermer, ouvrir. | Ligne « env.yaml a la racine ignore : `.claude-launcher/env.yaml` fait foi » ; le fichier de `.claude-launcher/` est inchange. | | |
+| 5 | Reglages du projet › Environnement : enregistrer une modification. | Le fichier modifie est `.claude-launcher/env.yaml` (jamais la racine). | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
 ---
 
-### Scenario 10 — #328 (GATE LOT-4) : `.claude-launcher/env.yaml` ecrit a la main
+### Scenario 10 — #339 (GATE LOT-4) : environnement editable des que le conteneur tourne, enregistrement sans nouvelle question
 
-**Validation** : HUMAIN — **Issues** : #328
+**Validation** : HUMAIN — **Issues** : #339
 
-**Objectif** : un fichier d'environnement ecrit hors interface (editeur, `git pull`) est relu par l'interface, soumis a approbation, puis applique au demarrage.
+**Objectif** : avec le projet ouvert, avec ou sans session, les champs de l'environnement sont editables (pas de lecture seule) ; l'enregistrement par l'interface re-scelle l'approbation ; un conflit de version n'ecrase rien.
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Projet factice arrete. Dans son dossier, creer `.claude-launcher/env.yaml` : `packages: [vim]` (a la main, en gardant la ligne `image:` existante). | — | | |
-| 2 | Reglages du projet › Environnement. | `vim` apparait dans « Paquets » ; l'etat d'approbation est « a approuver ». | | |
-| 3 | Ouvrir le projet. | Ecran d'approbation qui montre `vim` ; rien n'est demarre avant la reponse. | | |
-| 4 | Accepter. | Ouverture reussie ; progression « installation des paquets… » ; `vim --version` repond dans le terminal. | | |
-| 5 | Fermer, modifier a nouveau le fichier a la main (ajouter `tree`), rouvrir. | Nouvelle approbation demandee (fichier modifie hors interface) ; apres accord, `tree` repond. | | |
+| 1 | Projet factice ouvert (session en cours) : Reglages du projet › Environnement. | Champs editables, aucune mention « lecture seule » ; les entrees heritees (commun, template) sont montrees a part. | | |
+| 2 | Ajouter `vim`, enregistrer. | Enregistre, aucune erreur, aucune question d'approbation ; aucun redemarrage ni demarrage declenche. | | |
+| 3 | Modifier le fichier hors interface (terminal du projet, ajouter `tree`), puis, sans recharger les reglages, enregistrer une autre modification. | Message « env.yaml modifie depuis l'affichage : recharge » ; rien n'est ecrase (`tree` toujours la). | | |
+| 4 | Fermer puis Ouvrir. | Aucun ecran d'approbation apres l'enregistrement par l'interface ; l'ajout fait hors interface (etape 3) redemande l'approbation. | | |
+| 5 | Poser un `env-template.yaml` non approuve, enregistrer l'environnement du projet. | L'approbation reste « en attente » (le template doit etre approuve). | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 11 — #340 (GATE LOT-4) : projet arrete, demarrage « fichiers seulement »
+
+**Validation** : HUMAIN — **Issues** : #340, #339
+
+**Objectif** : sur un projet arrete, les reglages disent une seule chose et ne demarrent rien ; « Demarrer (fichiers seulement) » met en marche un conteneur minimal (sans outils, sans gh, sans session) dans lequel l'environnement s'edite ; « Ouvrir » le demarre completement sans question.
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Projet factice **arrete**. Reglages du projet › Environnement. | Message unique : « Projet arrete : l'environnement est un fichier du projet. Demarre-le pour le modifier. » ; champs non editables ; rien n'est demarre ; boutons « Demarrer (fichiers seulement) » et « Ouvrir ». | | |
+| 2 | Cliquer « Demarrer (fichiers seulement) ». | Etat « demarre (fichiers seulement) — Ouvrir pour demarrer completement » ; pas de session, pas de « pret » ; les champs deviennent editables. | | |
+| 3 | Backend docker/podman : `docker exec <conteneur> ps -eo user,args` ; k8s : `kubectl -n <ns> exec <pod> -- ps -eo user,args`. | Aucun processus root ; ni tmux, ni claude, ni installation d'outils ; un `sleep` sous l'uid du projet. | | |
+| 4 | Ajouter `vim` dans les reglages, enregistrer. | Enregistre ; l'etat « fichiers seulement » demeure, rien n'est installe. | | |
+| 5 | Attendre 2 minutes (sondage). | Le projet n'est ni relance ni compte en echec. | | |
+| 6 | Cliquer « Ouvrir ». | Redemarrage complet **sans question** ; phase d'installation des paquets ; ouverture reussie ; `vim --version` repond. | | |
+| 7 | Backend k8s : verifier `kubectl -n <ns> get statefulset <nom> -o yaml \| grep CL_START_MODE` apres l'ouverture. | Variable `CL_START_MODE` absente (retiree a l'ouverture complete). | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 12 — #339 : fichier `.claude-launcher/env.yaml` ecrit a la main
+
+**Validation** : HUMAIN — **Issues** : #339, #338
+
+**Objectif** : un fichier cree hors interface est relu, affiche, soumis a approbation a l'ouverture, puis applique (redemarrage `[o/N]` si une session existe).
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Projet factice **ouvert** : dans son terminal, creer `.claude-launcher/env.yaml` avec `packages: [vim]` (garder la ligne `image:`). | — | | |
+| 2 | Reglages du projet › Environnement (recharger). | `vim` dans « Paquets » ; approbation « a approuver ». | | |
+| 3 | Fermer, puis Ouvrir. | Ecran d'approbation montrant `vim` ; rien n'est demarre avant la reponse. | | |
+| 4 | Accepter. | Progression « installation des paquets… » ; ouverture reussie ; `vim --version` repond. | | |
+| 5 | Session ouverte : ajouter `tree` a la main, Ouvrir de nouveau. | Approbation redemandee, puis question `[o/N]` de redemarrage (session en cours) ; defaut non. | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -194,8 +232,9 @@
 - [ ] Un paquet ou un setup en echec est nomme et laisse le projet arrete (scenarios 3-4).
 - [ ] Un changement d'environnement est applique a la reouverture, avec accord, sans perdre le stockage (scenario 5).
 - [ ] L'ancien format est lu et converti sans bandeau ni reecriture automatique (scenario 6).
-- [ ] L'environnement du projet est editable arrete comme demarre, sans nouvelle approbation apres un enregistrement par l'interface (scenario 9).
-- [ ] Un `.claude-launcher/env.yaml` ecrit a la main est relu, approuve puis applique (scenario 10).
+- [ ] #338 : l'`env.yaml` du projet est lu et ecrit dans `.claude-launcher/` ; un fichier a la racine est deplace a l'ouverture (scenario 9).
+- [ ] #339 : environnement editable des que le conteneur tourne, message unique projet arrete, enregistrement sans nouvelle question (scenarios 10 et 12).
+- [ ] #340 : demarrage « fichiers seulement » sur action explicite, jamais de demarrage complet par un reglage (scenario 11).
 
 ## Notes QA
 

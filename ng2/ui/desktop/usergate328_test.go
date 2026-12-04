@@ -83,58 +83,29 @@ func noLock328(t *testing.T, when string, ps map[string]any) {
 	}
 }
 
-// (2) Projet ARRÊTÉ : le modèle, les paquets et l'état de l'environnement sont lus, pas de verrou, aucune session ouverte pour lire.
-func TestGate328LectureEnvProjetArrete(t *testing.T) {
+// (#339, décision GATE) Projet ARRÊTÉ : rien n'est lu ni démarré à l'affichage ; UN SEUL message non contradictoire ; champs verrouillés ; aucun
+// enregistrement n'est refusé « après coup » (le verrou est annoncé, pas découvert à la sauvegarde).
+func TestGate328ProjetArreteMessageUniqueSansDemarrage(t *testing.T) {
 	u := ut4Start(t)
 	u.create(t)
 	openReady328(t, u)
 	stopped328(t, u)
 	_ = os.WriteFile(filepath.Join(u.files, "env.yaml"), []byte("image: "+core.UserDefaultImage()+"\npackages: [tree]\n"), 0o644)
-	before := sessions328(u)
+	before := len(strings.Split(u.calls(), "\n"))
 	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
-	noLock328(t, "arrêté", ps)
-	if !has328(envPkgs328(t, ps), "tree") || ps["envExists"] != true {
-		t.Errorf("arrêté : paquets du projet non lus : %v (envExists=%v)", ps["env"], ps["envExists"])
+	why := fmt.Sprint(ps["envLockReason"])
+	if ps["envLocked"] != true || !strings.Contains(why, "Projet arrêté") || !strings.Contains(why, "Démarre-le pour le modifier") {
+		t.Errorf("message unique attendu « Projet arrêté : l'environnement est un fichier du projet. Démarre-le pour le modifier. » : locked=%v %q", ps["envLocked"], why)
 	}
-	if ps["envMtime"] == "" || ps["envMtime"] == nil {
-		t.Error("arrêté : jeton d'édition (envMtime) absent")
+	for _, bad := range []string{"F5", "lecture seule", "doit être"} {
+		if strings.Contains(why, bad) {
+			t.Errorf("message contradictoire (%q) : %q", bad, why)
+		}
 	}
-	if sessions328(u) != before {
-		t.Error("une session claude a été créée pour lire l'environnement")
-	}
-	if !strings.Contains(u.calls(), envDir328) {
-		t.Errorf("lecture ailleurs que dans %s :\n%s", envDir328, u.calls())
-	}
-	if d := u.do(t, "alice", "configOpen", map[string]any{"kind": "project-env", "path": p4}); d["readOnly"] == true {
-		t.Errorf("éditeur YAML en lecture seule (projet arrêté) : %v", d)
-	}
-}
-
-// (2) Projet ARRÊTÉ : l'enregistrement par le formulaire réussit sans message « doit être démarré », écrit à la place officielle, sans session.
-func TestGate328EcritureEnvProjetArrete(t *testing.T) {
-	u := ut4Start(t)
-	u.create(t)
-	openReady328(t, u)
-	stopped328(t, u)
-	before := sessions328(u)
-	mt := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})["envMtime"]
-	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(mt, "vim", "tree")})
-	msg := strings.ToLower(fmt.Sprint(r["msg"]))
-	if r["ok"] != true || strings.Contains(msg, "démarr") || strings.Contains(msg, "arrêté") {
-		t.Fatalf("enregistrement projet arrêté : %v", r)
-	}
-	if f := envFile328(u); !strings.Contains(f, "vim") || !strings.Contains(f, "tree") {
-		t.Errorf("env.yaml non écrit : %q", f)
-	}
-	if !strings.Contains(u.calls(), envDir328) {
-		t.Errorf("écriture ailleurs que dans %s", envDir328)
-	}
-	if sessions328(u) != before {
-		t.Error("une session claude a été créée pour écrire l'environnement")
-	}
-	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
-	if !has328(envPkgs328(t, ps), "vim") {
-		t.Errorf("paquets relus après enregistrement : %v", ps["env"])
+	for _, l := range strings.Split(u.calls(), "\n")[before-1:] {
+		if strings.Contains(l, "ARGV: start ") || strings.Contains(l, "ARGV: restart ") || strings.Contains(l, "new-session") {
+			t.Errorf("démarrage déclenché par l'affichage des réglages : %s", l)
+		}
 	}
 }
 
@@ -156,36 +127,63 @@ func TestGate328EditionEnvProjetDemarre(t *testing.T) {
 
 // (2) Un enregistrement par l'interface re-scelle l'approbation : l'état reste « accepted », l'ouverture suivante ne pose AUCUNE question.
 func TestGate328EnregistrementResceLApprobation(t *testing.T) {
-	for _, state := range []string{"arrêté", "démarré"} {
-		t.Run(state, func(t *testing.T) {
-			u := ut4Start(t)
-			u.create(t)
-			alice, ca := u.stream(t, "alice")
-			defer ca()
-			openReady328(t, u)
-			if state == "arrêté" {
-				stopped328(t, u)
-			}
-			ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
-			r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
-			if r["ok"] != true {
-				t.Fatalf("enregistrement : %v", r)
-			}
-			if st := trustState328(u.do(t, "alice", "projectSettings", map[string]any{"path": p4})); st != "accepted" {
-				t.Errorf("approbation après enregistrement = %q, attendu accepted (re-scellée)", st)
-			}
-			if strings.Contains(fmt.Sprint(r["note"]), "redemandée") {
-				t.Errorf("note « approbation redemandée » alors qu'elle est re-scellée : %v", r["note"])
-			}
-			if state == "arrêté" {
-				n := len(alice.named("envTrust"))
-				u.do(t, "alice", "open", map[string]any{"path": p4})
-				time.Sleep(4 * time.Second) // le faux docker ne simule pas la phase « env » : on observe l'absence de question, pas « prêt »
-				if len(alice.named("envTrust")) != n {
-					t.Error("nouvelle question d'approbation à l'ouverture après un enregistrement par l'interface")
-				}
-			}
-		})
+	u := ut4Start(t)
+	u.create(t)
+	alice, ca := u.stream(t, "alice")
+	defer ca()
+	openReady328(t, u) // conteneur en marche : le paramétrage est possible
+	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
+	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
+	if r["ok"] != true {
+		t.Fatalf("enregistrement : %v", r)
+	}
+	if st := trustState328(u.do(t, "alice", "projectSettings", map[string]any{"path": p4})); st != "accepted" {
+		t.Errorf("approbation après enregistrement = %q, attendu accepted (re-scellée)", st)
+	}
+	if strings.Contains(fmt.Sprint(r["note"]), "redemandée") {
+		t.Errorf("note « approbation redemandée » alors qu'elle est re-scellée : %v", r["note"])
+	}
+	// fermer puis rouvrir : aucune question d'approbation (le faux docker ne simule pas la phase « env » : on observe l'absence de question)
+	stopped328(t, u)
+	n := len(alice.named("envTrust"))
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	time.Sleep(4 * time.Second)
+	if len(alice.named("envTrust")) != n {
+		t.Error("nouvelle question d'approbation à l'ouverture après un enregistrement par l'interface")
+	}
+}
+
+// (#339) Template non approuvé : l'enregistrement du projet re-scelle SON fichier mais l'approbation reste « en attente » (le sceau couvre aussi le template).
+func TestGate328TemplateNonApprouveResteEnAttente(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	openReady328(t, u)
+	_ = os.WriteFile(filepath.Join(u.files, "env-template.yaml"), []byte("setup: [echo tpl]"+"\n"), 0o644) // template arrivé hors interface
+	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
+	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
+	if r["ok"] != true {
+		t.Fatalf("enregistrement : %v", r)
+	}
+	if st := trustState328(u.do(t, "alice", "projectSettings", map[string]any{"path": p4})); st != "pending" {
+		t.Errorf("template non approuvé : approbation = %q, attendu pending", st)
+	}
+}
+
+// (#339) Conflit par condensé : un env.yaml modifié depuis l'affichage n'est pas écrasé.
+func TestGate328ConflitParCondense(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	openReady328(t, u)
+	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
+	mt := ps["envMtime"]
+	_ = os.WriteFile(filepath.Join(u.files, "env.yaml"), []byte("image: "+core.UserDefaultImage()+"\npackages: [ailleurs]\n"), 0o644)
+	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(mt, "vim")})
+	env, _ := r["env"].(map[string]any)
+	if r["ok"] == true || env["conflict"] != true {
+		t.Fatalf("conflit attendu : %v", r)
+	}
+	if f := envFile328(u); !strings.Contains(f, "ailleurs") || strings.Contains(f, "vim") {
+		t.Errorf("fichier écrasé malgré le conflit : %q", f)
 	}
 }
 
@@ -193,8 +191,7 @@ func TestGate328EnregistrementResceLApprobation(t *testing.T) {
 func TestGate328EnvEcritAlaMainRemonteEtApprobation(t *testing.T) {
 	u := ut4Start(t)
 	u.create(t)
-	openReady328(t, u)
-	stopped328(t, u)
+	openReady328(t, u) // conteneur en marche : le fichier est lisible (projet arrêté : rien n'est lu à l'affichage)
 	_ = os.WriteFile(filepath.Join(u.files, "env.yaml"), []byte("image: "+core.UserDefaultImage()+"\npackages: [vim]\n"), 0o644)
 	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
 	if !has328(envPkgs328(t, ps), "vim") {
@@ -203,6 +200,7 @@ func TestGate328EnvEcritAlaMainRemonteEtApprobation(t *testing.T) {
 	if st := trustState328(ps); st != "pending" {
 		t.Errorf("fichier écrit hors interface : approbation = %q, attendu pending", st)
 	}
+	stopped328(t, u)
 	alice, ca := u.stream(t, "alice")
 	defer ca()
 	u.do(t, "alice", "open", map[string]any{"path": p4})
@@ -219,7 +217,7 @@ func TestGate328EnvEcritAlaMainRemonteEtApprobation(t *testing.T) {
 // (3) Après approbation, vim est TRANSMIS au démarrage (canal d'environnement du conteneur) ; modifié hors interface ensuite : approbation redemandée.
 func TestGate328VimTransmisPuisModifieHorsInterface(t *testing.T) {
 	// le faux conteneur annonce la phase « env » (stockage prêt) et capture le dépôt de l'environnement du projet (stdin → <marqueurs>/env)
-	u := ut4StartWith(t, `      *"env.new"*) cat > "$F/delivered-env" ;;
+	u := ut4StartWith(t, `      *"env.new"*) cat > "$F/delivered-env"; cat "$F/delivered-env" >> "$F/deposits.log"; echo "---" >> "$F/deposits.log" ;;
       *"test -f "*"/ready"*) [ -f "$F/delivered-env" ] ;;
       *"/phase"*) if [ -f "$F/delivered-env" ]; then echo ready; else echo env; fi ;;`)
 	u.create(t)
@@ -240,14 +238,15 @@ func TestGate328VimTransmisPuisModifieHorsInterface(t *testing.T) {
 		t.Fatalf("onglet %q", s)
 	}
 	if b, err := os.ReadFile(filepath.Join(u.files, "delivered-env")); err != nil || !strings.Contains(string(b), "vim") {
-		t.Errorf("vim non transmis au démarrage (dépôt <marqueurs>/env : %q, %v) :\n%s", b, err, short(u.calls()))
+		dl, _ := os.ReadFile(filepath.Join(u.files, "deposits.log"))
+		t.Errorf("vim non transmis au démarrage (dépôts : %q, %v) :\n%s", dl, err, short(u.calls()))
 	}
-	// modification hors interface (éditeur, git pull) → approbation redemandée à la réouverture
-	stopped328(t, u)
+	// modification hors interface (éditeur, git pull) pendant que le conteneur tourne → approbation redemandée à la réouverture
 	_ = os.WriteFile(filepath.Join(u.files, "env.yaml"), []byte("image: "+core.UserDefaultImage()+"\npackages: [vim, tree]\n"), 0o644)
 	if st := trustState328(u.do(t, "alice", "projectSettings", map[string]any{"path": p4})); st != "pending" {
 		t.Errorf("fichier modifié hors interface : approbation = %q, attendu pending", st)
 	}
+	stopped328(t, u)
 	n := len(alice.named("envTrust"))
 	u.do(t, "alice", "open", map[string]any{"path": p4})
 	deadline := time.Now().Add(15 * time.Second)
@@ -270,4 +269,66 @@ func short(c string) string {
 		}
 	}
 	return strings.Join(k, "\n")
+}
+
+// ── #340 : « Démarrer (fichiers seulement) » ──
+
+// filesOnlyDock328 : démarre le faux docker d'ut4, apprend au « cp - ctr:/etc » à capturer le marqueur et à annoncer la phase « files » ensuite.
+func filesOnlyDock328(t *testing.T) *ut4 {
+	t.Helper()
+	u := ut4StartWith(t, `      *"/phase"*) if [ -f "$F/cp.tar" ]; then echo files; else echo env; fi ;;
+      *"test -f "*"/ready"*) [ ! -f "$F/cp.tar" ] ;;`)
+	b, err := os.ReadFile(filepath.Join(u.dir, "docker"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.Replace(string(b), "  cp) [ -f", `  cp) if [ "$2" = - ]; then cat > "$F/cp.tar"; echo "cp-marker" >> "$S.events"; else [ -f`, 1)
+	s = strings.Replace(s, `tar -C "$F" -cf - state.json || exit 1 ;;`, `tar -C "$F" -cf - state.json || exit 1; fi ;;`, 1)
+	if s == string(b) {
+		t.Fatal("faux docker : branche cp introuvable")
+	}
+	_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(s), 0o755)
+	return u
+}
+
+// Sans filesOnly:true l'action est refusée (le démarrage complet est « Ouvrir ») ; projet démarré : sans effet.
+func TestGate340ProjectStartExigeFilesOnly(t *testing.T) {
+	u := filesOnlyDock328(t)
+	u.create(t)
+	openReady328(t, u)
+	stopped328(t, u)
+	if r := u.do(t, "alice", "projectStart", map[string]any{"path": p4}); r["ok"] == true {
+		t.Errorf("projectStart sans filesOnly accepté (démarrage complet par un réglage) : %v", r)
+	}
+	if strings.Contains(u.calls(), "new-session") && sessions328(u) > 1 {
+		t.Error("session créée par projectStart")
+	}
+}
+
+// Sur action explicite : le projet arrêté démarre « fichiers seulement » (marqueur déposé, aucune session), puis l'environnement devient éditable.
+func TestGate340DemarrerFichiersSeulementPuisEdition(t *testing.T) {
+	u := filesOnlyDock328(t)
+	u.create(t)
+	openReady328(t, u)
+	stopped328(t, u)
+	before := sessions328(u)
+	r := u.do(t, "alice", "projectStart", map[string]any{"path": p4, "filesOnly": true})
+	if r["ok"] != true || r["ctrState"] != "files" {
+		t.Fatalf("démarrage fichiers seulement : %v\n%s", r, short(u.calls()))
+	}
+	if b, _ := os.ReadFile(u.state + ".events"); !strings.Contains(string(b), "cp-marker") {
+		t.Errorf("marqueur /etc/cl-files-only non déposé :\n%s", short(u.calls()))
+	}
+	if sessions328(u) != before {
+		t.Error("session claude créée par le démarrage fichiers seulement")
+	}
+	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
+	noLock328(t, "fichiers seulement", ps)
+	r = u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
+	if r["ok"] != true || !strings.Contains(envFile328(u), "vim") {
+		t.Errorf("édition en mode fichiers seulement : %v", r)
+	}
+	if sessions328(u) != before {
+		t.Error("session créée par l'enregistrement")
+	}
 }
