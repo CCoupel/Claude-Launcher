@@ -191,8 +191,14 @@ var (
 // filesGCEvery : cadence du ramasse-miettes du mode « fichiers » (#353).
 var filesGCEvery = tun.Of(time.Minute)
 
+// filesGCEnabled : interrupteur du ramasse-miettes (désactivé par les tests de l'interface qui partagent un faux moteur, #353).
+var filesGCEnabled = tun.Of(true)
+
 // runFilesGC : referme, au démarrage puis chaque minute, tout projet resté en mode « fichiers » sans action en cours (launcher redémarré, action interrompue) — tous les utilisateurs connus.
 func (h *spaceHub) runFilesGC(stop <-chan struct{}) {
+	if !filesGCEnabled.Get() {
+		return
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { <-stop; cancel() }()
