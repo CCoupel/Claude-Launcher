@@ -97,6 +97,12 @@ func TestGate328ProjetArreteMessageUniqueSansDemarrage(t *testing.T) {
 	if ps["envLocked"] != true || !strings.Contains(why, "Projet arrêté") || !strings.Contains(why, "Démarre-le pour le modifier") {
 		t.Errorf("message unique attendu « Projet arrêté : l'environnement est un fichier du projet. Démarre-le pour le modifier. » : locked=%v %q", ps["envLocked"], why)
 	}
+	if ps["ctrState"] != "stopped" || !strings.Contains(fmt.Sprint(ps["envActions"]), "startFiles") || !strings.Contains(fmt.Sprint(ps["envActions"]), "open") {
+		t.Errorf("projet arrêté : ctrState=%v envActions=%v (attendu stopped, [startFiles open])", ps["ctrState"], ps["envActions"])
+	}
+	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")}); r["ok"] == true || r["code"] != "stopped" {
+		t.Errorf("enregistrement projet arrêté : refus code « stopped » attendu : %v", r)
+	}
 	for _, bad := range []string{"F5", "lecture seule", "doit être"} {
 		if strings.Contains(why, bad) {
 			t.Errorf("message contradictoire (%q) : %q", bad, why)
@@ -136,6 +142,9 @@ func TestGate328EnregistrementResceLApprobation(t *testing.T) {
 	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
 	if r["ok"] != true {
 		t.Fatalf("enregistrement : %v", r)
+	}
+	if r["sealed"] != true {
+		t.Errorf("réponse projectApply : sealed:true attendu (approbation re-scellée) : %v", r)
 	}
 	if st := trustState328(u.do(t, "alice", "projectSettings", map[string]any{"path": p4})); st != "accepted" {
 		t.Errorf("approbation après enregistrement = %q, attendu accepted (re-scellée)", st)
@@ -332,6 +341,9 @@ func TestGate340DemarrerFichiersSeulementPuisEdition(t *testing.T) {
 	}
 	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
 	noLock328(t, "fichiers seulement", ps)
+	if ps["ctrState"] != "files" {
+		t.Errorf("ctrState après démarrage fichiers seulement = %v, attendu files", ps["ctrState"])
+	}
 	r = u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
 	if r["ok"] != true || !strings.Contains(envFile328(u), "vim") {
 		t.Errorf("édition en mode fichiers seulement : %v", r)
