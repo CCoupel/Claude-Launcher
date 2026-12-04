@@ -93,14 +93,13 @@ check('#340 : projet arrêté = message unique + boutons, champs non éditables,
   const usr = { admin: false, login: 'a', backends: [] };
   const draw = (extra, space) => { ctx.whoSpace = space; const r = Object.assign({ backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null }, extra);
     ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] }; const p = new N('div'); stPageProjet(p); return p; };
-  let p = draw({ envState: 'stopped' }, usr), x = p.text();
+  let p = draw({ ctrState: 'stopped' }, usr), x = p.text();
   assert.ok(x.includes('Projet arrêté : l\'environnement est un fichier du projet. Démarre-le pour le modifier.'), 'message exact');
   assert.ok(/Démarrer \(fichiers seulement\)/.test(x) && /Ouvrir/.test(x));
   let dis = 0; walk(p, (n) => { if (n.tag === 'textarea' && n.disabled) dis++; }); assert.ok(dis >= 3, 'champs non éditables : ' + dis);
-  p = draw({ envState: 'files' }, usr); x = p.text(); assert.ok(/fichiers seulement\) — Ouvrir pour démarrer complètement/.test(x) && !/Démarrer \(fichiers/.test(x));
-  p = draw({ envState: 'running' }, usr); assert.ok(!/Projet arrêté/.test(p.text()) && !/fichiers seulement/.test(p.text()));
-  p = draw({ envState: 'stopped' }, null); assert.ok(!/Projet arrêté/.test(p.text()), 'admin : inchangé');
-  p = draw({ envState: 'running', inherited: [{ from: 'template', label: 'paquets', items: ['apt:jq'] }] }, usr); assert.ok(/hérité \(template\) : paquets apt:jq/.test(p.text()));
+  p = draw({ ctrState: 'files' }, usr); x = p.text(); assert.ok(/fichiers seulement\) — Ouvrir pour démarrer complètement/.test(x) && !/Démarrer \(fichiers/.test(x));
+  p = draw({ ctrState: 'running' }, usr); assert.ok(!/Projet arrêté/.test(p.text()) && !/fichiers seulement/.test(p.text()));
+  p = draw({ ctrState: 'stopped' }, null); assert.ok(!/Projet arrêté/.test(p.text()), 'admin : inchangé');
 });
 if (process.argv[3] === 'fields') { console.log(JSON.stringify(TM_FIELDS)); process.exit(0); }
 if (ko) { console.log(ko + ' KO'); process.exit(1); }

@@ -1710,17 +1710,17 @@ function stPageHub(p) {
 const LAYOUT_LABELS = { top: 'Leader en haut', left: 'Leader à gauche' }; // #153
 
 // ── Projet (#148, LOT-3.2) : projectSettings / projectApply ─────────────────
-// Environnement d'un projet d'utilisateur (#340, contrat §5 bis « Paramétrage de l'environnement du projet ») : le serveur annonce `envState` (arrêté / fichiers / en marche ;
-// absent = en marche) et `inherited` (entrées du commun et du template : [{ from, label, items }]). Rien n'est démarré à l'affichage.
+// Environnement d'un projet d'utilisateur (#340, contrat §5 bis « Paramétrage de l'environnement du projet ») : le serveur annonce `ctrState` (stopped / files / running ;
+// absent = en marche) ; l'héritage (commun, template) est dans `merged` (aperçu fusionné). Rien n'est démarré à l'affichage.
 const PJ_STOPPED_MSG = 'Projet arrêté : l\'environnement est un fichier du projet. Démarre-le pour le modifier.';
 const PJ_FILES_MSG = 'Démarré (fichiers seulement) — Ouvrir pour démarrer complètement.';
-const PJ_START_CALL = 'projectStartFiles'; // appel du bouton « Démarrer (fichiers seulement) » : { path } ; bloquant, réponse { ok, msg }
-const pjEnvState = (r) => (stUserSpace() && r && ['stopped', 'files', 'running'].includes(r.envState) ? r.envState : 'running');
+// bouton « Démarrer (fichiers seulement) » : projectStart { path, filesOnly: true } ; bloquant (jusqu'à ~90 s), réponse { ok, ctrState } ou refus { ok:false, msg }
+const pjEnvState = (r) => (stUserSpace() && r && ['stopped', 'files', 'running'].includes(r.ctrState) ? r.ctrState : 'running');
 function pjStartFiles(path) {
   const p = ST.pj; if (!p || p.starting) return;
   p.starting = true; p.res = null; stRender();
   (async () => {
-    let r; try { r = await call(PJ_START_CALL, { path }); } catch (e) { r = { ok: false, msg: stErrText(e) }; }
+    let r; try { r = await call('projectStart', { path, filesOnly: true }); } catch (e) { r = { ok: false, msg: stErrText(e) }; }
     p.starting = false;
     if (!r || r.ok === false) { if (ST.pj === p) { p.res = { msg: (r && r.msg) || 'démarrage refusé' }; stRender(); } return; } // refus nommé affiché tel quel (échec du démarrage)
     await pjLoad(); stRender();
@@ -1739,12 +1739,6 @@ function pjStateBox(r, path) { // message unique + boutons ; null si le conteneu
   const op = el('button', 'btn sm pri', 'Ouvrir'); op.id = 'pjf-open'; op.title = 'démarrage complet du projet';
   op.onclick = () => { stClose(true); if (typeof openProject === 'function') openProject(path); };
   row.appendChild(op); b.appendChild(row);
-  return b;
-}
-function pjInherited(r) { // entrées héritées du commun / du template : à part, lecture seule
-  const L = (r && r.inherited) || []; if (!L.length) return null;
-  const b = el('div', 'note'); b.id = 'pjf-inherited';
-  for (const g of L) for (const it of g.items || []) { const l = el('div', 'dim'); l.textContent = 'hérité' + (g.from ? ' (' + g.from + ')' : '') + ' : ' + (g.label || '') + ' ' + it; b.appendChild(l); }
   return b;
 }
 const PJ_LISTS = ['packages', 'setup', 'on_start', 'watch', 'local'];
@@ -1930,7 +1924,6 @@ function stPageProjet(p) {
   env.appendChild(stForm(f2)); env.id = 'pjf-env';
   const sbox = pjStateBox(r, pj.path), stopped = pjEnvState(r) === 'stopped'; // projet arrêté : message unique, champs non éditables, aucun refus après coup
   if (sbox) p.appendChild(sbox);
-  const ih = pjInherited(r); if (ih) env.appendChild(ih);
   const lk = stopped ? { locked: false } : envLock({ open: eopen }, 'project-env', r); // #216 : env.yaml en lecture seule (autre launcher, environnement illisible : serveur)
   if (stopped) env.querySelectorAll('input, textarea, select, button').forEach((x) => { x.disabled = true; });
   if (lk.locked) {
