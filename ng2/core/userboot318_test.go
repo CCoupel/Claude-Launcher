@@ -174,15 +174,15 @@ func TestBootstrapScriptMarkersOutsideVolume318(t *testing.T) {
 	}
 }
 
-// Label cl.boot=4 posé (rév. 3 #330 ; 2 reste lu au nouveau chemin) à la création : docker/podman (argument) et k8s (étiquette du StatefulSet).
+// Label cl.boot=5 posé (rév. 3 #330 ; 2 reste lu au nouveau chemin) à la création : docker/podman (argument) et k8s (étiquette du StatefulSet).
 func TestBootLabelSetAtCreation318(t *testing.T) {
 	bd := e2Docker(t, "docker")
 	args, err := Engine{bd}.runArgs("cl-x", e2Proj, EnvSpec{Image: UserDefaultImage()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(args, "\x00"), "--label=cl.boot=4\x00") {
-		t.Errorf("--label=cl.boot=4 absent (rév. 3 : définition sudo) des arguments docker create :\n%v", args[:min(len(args), 20)])
+	if !strings.Contains(strings.Join(args, "\x00"), "--label=cl.boot=5\x00") {
+		t.Errorf("--label=cl.boot=5 absent (rév. 3 : définition sudo) des arguments docker create :\n%v", args[:min(len(args), 20)])
 	}
 	bk := e2K8s(t)
 	m, err := e2Manifest(t, bk, UserDefaultImage())
@@ -190,7 +190,7 @@ func TestBootLabelSetAtCreation318(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(m)
-	if !strings.Contains(string(raw), `"cl.boot":"4"`) {
-		t.Error(`étiquette "cl.boot":"4" absente du StatefulSet`)
+	if !strings.Contains(string(raw), `"cl.boot":"5"`) {
+		t.Error(`étiquette "cl.boot":"5" absente du StatefulSet`)
 	}
 }

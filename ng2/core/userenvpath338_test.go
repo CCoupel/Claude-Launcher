@@ -31,7 +31,7 @@ D="` + dir + `"; R="` + root + `"
 echo "$*" >> "$D/calls.log"
 case "$1" in
   ps) cat "$D/ps.out" ;;
-  inspect) case "$*" in *cl.boot*) echo "4|true" ;; *) echo github-9 ;; esac ;;
+  inspect) case "$*" in *cl.boot*) echo "5|true" ;; *) echo github-9 ;; esac ;;
   exec)
     shift
     while [ $# -gt 0 ]; do case "$1" in cl-*) shift; break ;; *) shift ;; esac; done

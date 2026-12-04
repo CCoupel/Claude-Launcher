@@ -25,7 +25,7 @@ const (
 	UserMarkDir       = "/var/lib/claude-launcher"
 	UserMarkDirLegacy = "/space/.claude-launcher"
 	userBootLabel     = "cl.boot"
-	userBootVersion   = "4" // 2 : marqueurs hors volume (#318) ; 3 : modèle sudo, gh requis (#304, #330) ; 4 : paquets et setup avant « prêt » (#328)
+	userBootVersion   = "5" // 5 : démarrage « fichiers seulement » (#340) ; 2 : marqueurs hors volume (#318) ; 3 : modèle sudo, gh requis (#304, #330) ; 4 : paquets et setup avant « prêt » (#328)
 )
 
 // userEnvPairs : environnement fixé par le launcher pour le traitement.

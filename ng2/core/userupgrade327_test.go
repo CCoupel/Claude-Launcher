@@ -17,7 +17,7 @@ import (
 // Contrat : user-backends.md §8 « Conteneur à définition antérieure » ; CHANGELOG [20261202] rév. 3.
 
 func TestUserBootVersionIs3327(t *testing.T) {
-	if userBootVersion != "4" {
+	if userBootVersion != "5" {
 		t.Errorf("userBootVersion = %q (« 4 » : définition #328)", userBootVersion)
 	}
 }
@@ -52,7 +52,7 @@ func TestMarkerPathByBootLabel327(t *testing.T) {
 	}
 }
 
-// k8s arrêté d'une version antérieure : patch du gabarit — script courant, label cl.boot=4, allowPrivilegeEscalation: true — avant le démarrage ; à jour : rien.
+// k8s arrêté d'une version antérieure : patch du gabarit — script courant, label cl.boot=5, allowPrivilegeEscalation: true — avant le démarrage ; à jour : rien.
 func TestK8sStoppedUpgradePatchesSecurityContext327(t *testing.T) {
 	e := k8sEngine281(t)
 	uid, gid := e.B.runAs()
@@ -78,7 +78,7 @@ exit 0
 		return string(c)
 	}
 	calls := run("ancien|0")
-	for _, w := range []string{"patch statefulset " + obj, want, `"cl.boot":"4"`, `"allowPrivilegeEscalation":true`} {
+	for _, w := range []string{"patch statefulset " + obj, want, `"cl.boot":"5"`, `"allowPrivilegeEscalation":true`} {
 		if !strings.Contains(calls, w) {
 			t.Errorf("« %s » absent du patch :\n%s", w, calls)
 		}
@@ -174,7 +174,7 @@ func changed(calls string) bool {
 	return false
 }
 
-// Sans session : mise à niveau sans question — recréation (renommage de l'ancien, nouveau conteneur cl.boot=4, même volume, mêmes labels d'identité).
+// Sans session : mise à niveau sans question — recréation (renommage de l'ancien, nouveau conteneur cl.boot=5, même volume, mêmes labels d'identité).
 func TestDockerUpgradeWithoutSessionRecreates327(t *testing.T) {
 	u := upgDocker(t, "2", false)
 	_, calls, out := u.open(t, "<none>")
@@ -187,7 +187,7 @@ func TestDockerUpgradeWithoutSessionRecreates327(t *testing.T) {
 			create = l
 		}
 	}
-	for _, w := range []string{"--label=cl.boot=4", "--name=" + u.obj, "--mount=type=volume,src=vol,dst=/space", "--label=cl.user=github-9", "--label=cl.category=cat", "--label=cl.project=p"} {
+	for _, w := range []string{"--label=cl.boot=5", "--name=" + u.obj, "--mount=type=volume,src=vol,dst=/space", "--label=cl.user=github-9", "--label=cl.category=cat", "--label=cl.project=p"} {
 		if !strings.Contains(create, w) {
 			t.Errorf("« %s » absent du create :\n%s", w, create)
 		}
@@ -226,7 +226,7 @@ func TestDockerUpgradeWithSessionAsksFirst327(t *testing.T) {
 		if !strings.Contains(out, "[o/N]") || !strings.Contains(out, "mettre à niveau") {
 			t.Errorf("question absente :\n%s", out)
 		}
-		if !strings.Contains(calls, "create ") || !strings.Contains(calls, "--label=cl.boot=4") {
+		if !strings.Contains(calls, "create ") || !strings.Contains(calls, "--label=cl.boot=5") {
 			t.Errorf("réponse %q : recréation attendue :\n%s", strings.TrimSpace(yes), calls)
 		}
 	}

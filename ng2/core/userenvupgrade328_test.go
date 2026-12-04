@@ -58,11 +58,11 @@ func TestUpgradeV3RefusedNoSecondQuestionNoRestart328(t *testing.T) {
 	}
 }
 
-// D1, accord : « o » → mise à niveau (recréation cl.boot=4) avec la question du texte de la version 3 (le faux docker ne modélise pas la phase `env` : on ne compte pas les questions suivantes).
+// D1, accord : « o » → mise à niveau (recréation cl.boot=5) avec la question du texte de la version 3 (le faux docker ne modélise pas la phase `env` : on ne compte pas les questions suivantes).
 func TestUpgradeV3AcceptedUpgrades328(t *testing.T) {
 	u := withEnv328(t, upgDocker(t, "3", true))
 	_, calls, out := u.open(t, "o\n")
-	if !strings.Contains(calls, "create ") || !strings.Contains(calls, "--label=cl.boot=4") {
+	if !strings.Contains(calls, "create ") || !strings.Contains(calls, "--label=cl.boot=5") {
 		t.Errorf("mise à niveau attendue :\n%s", short328(calls))
 	}
 	if !strings.HasPrefix(strings.TrimSpace(out), "Le conteneur a été créé par une version antérieure du démarrage (paquets et setup") {
@@ -90,7 +90,7 @@ func TestUpgradeTextsByVersion328(t *testing.T) {
 	}
 }
 
-// Conteneur à jour (cl.boot=4) dont l'environnement n'a pas de marqueur env-fp, sans session : pas de question ; avec session : redémarrage seulement après accord.
+// Conteneur à jour (cl.boot=5) dont l'environnement n'a pas de marqueur env-fp, sans session : pas de question ; avec session : redémarrage seulement après accord.
 func TestEnvChangedAsksOnlyWithSession328(t *testing.T) {
 	u := withEnv328(t, upgDocker(t, userBootVersion, true))
 	_, calls, out := u.open(t, "n\n")

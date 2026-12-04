@@ -36,6 +36,17 @@ func (e Engine) StartUserFilesOnly(cat, name string) error {
 	if err := e.ownerOf(obj); err != nil {
 		return err
 	}
+	// F1 : un conteneur à définition antérieure (cl.boot < 5) ignorerait le mode et jouerait le démarrage complet, interdit pour un réglage : d'abord mis à la définition courante, SANS question
+	// (il est arrêté, aucune session) — k8s : patch du gabarit ; docker/podman : recréation (P27)
+	if outdated, _, ok := e.userBootOutdated(obj); ok && outdated {
+		if e.B.K8s() {
+			if !e.patchUserBootstrap(obj, io.Discard) {
+				return errors.New("démarrage impossible : mise à niveau de la définition du conteneur refusée")
+			}
+		} else if err := e.recreateUserCtr(cat, name, obj, false, io.Discard); err != nil {
+			return errors.New("démarrage impossible : mise à niveau de la définition du conteneur impossible : " + ScrubMessage(err.Error()))
+		}
+	}
 	if e.B.K8s() {
 		patch := `{"spec":{"template":{"spec":{"containers":[{"name":"main","env":[{"name":"CL_START_MODE","value":"files"}]}]}}}}`
 		if out, err := combinedOut(e.kcmd("patch", "statefulset", obj, "-p", patch)); err != nil {
@@ -51,8 +62,27 @@ func (e Engine) StartUserFilesOnly(cat, name string) error {
 	if err := e.startRaw(cat, name); err != nil {
 		return err
 	}
-	return e.waitUserExec(obj)
+	if err := e.waitUserExec(obj); err != nil {
+		return err
+	}
+	// F2 : « démarré » = les gardes du stockage sont passées (phase files), pas seulement un exec qui répond ; un refus du démarrage (stockage, propriétaire…) est dit avec sa cause
+	deadline := time.Now().Add(userFilesWait)
+	for {
+		if ph, ok := e.userPhase(context.Background(), obj); ok && ph == "files" {
+			return nil
+		}
+		if r := e.bootstrapRefusal(obj); r != "" {
+			return errors.New(r)
+		}
+		if time.Now().After(deadline) {
+			return errors.New("le démarrage « fichiers seulement » n'a pas abouti : voir les journaux du conteneur sur ton backend")
+		}
+		time.Sleep(time.Second)
+	}
 }
+
+// userFilesWait : délai laissé aux gardes du stockage pour atteindre la phase files (variable : tests).
+var userFilesWait = 120 * time.Second
 
 // waitUserExec : attend qu'un exec aboutisse dans le conteneur (démarré, répond).
 func (e Engine) waitUserExec(obj string) error {
