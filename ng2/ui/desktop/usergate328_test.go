@@ -1,7 +1,9 @@
 package desktop
 
 import (
+	"bytes"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -432,5 +434,75 @@ func TestRefresh337EnMarcheRapide(t *testing.T) {
 	}
 	if strings.Count(u.calls(), "ARGV: start ") != before {
 		t.Error("démarrage d'un projet déjà en marche")
+	}
+}
+
+// #337 (ae36631) : le conteneur ne répond pas dans le délai → {ok:false, phase:"ctr"}, message fixe, cause au journal seulement.
+func TestRefresh337ConteneurMuetPhaseCtrMessageFixe(t *testing.T) {
+	u := slowDock337(t, 1000) // tout exec « true » échoue
+	u.create(t)
+	openReady328(t, u)
+	stopped328(t, u)
+	defer core.SetExecReadyWaitForTest(1500 * time.Millisecond)()
+	var jr bytes.Buffer
+	log.SetOutput(&jr)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	alice, ca := u.stream(t, "alice")
+	defer ca()
+	r := u.do(t, "alice", "refreshProject", map[string]any{"path": p4})
+	if r["ok"] != false || r["phase"] != "ctr" {
+		t.Fatalf("échec nommé phase ctr attendu : %v", r)
+	}
+	if r["msg"] != "le conteneur du projet ne répond pas encore : réessaie dans un instant" {
+		t.Errorf("message fixe attendu : %v", r["msg"])
+	}
+	evs := alice.named("refresh")
+	if len(evs) == 0 {
+		t.Fatal("aucun évènement refresh")
+	}
+	last, _ := evs[len(evs)-1]["data"].(map[string]any)
+	if last["done"] != true || !strings.Contains(fmt.Sprint(last["steps"]), "err") {
+		t.Errorf("dernier évènement : done:true avec une étape en erreur attendu : %v", last)
+	}
+	if !strings.Contains(jr.String(), "conteneur non joignable") {
+		t.Errorf("cause absente du journal : %q", jr.String())
+	}
+}
+
+// #337 (46c011e) : l'état git n'a pas pu être relu (exec en échec APRÈS que le conteneur a répondu) → ok:true + warning FIXE, étape git en erreur, cause au journal seulement.
+func TestRefresh337EtatNonRelu(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	openReady328(t, u)
+	stopped328(t, u)
+	b, _ := os.ReadFile(filepath.Join(u.dir, "docker"))
+	s := strings.Replace(string(b), "  exec)\n    ctr=\"\"", "  exec)\n    case \"$*\" in *state.json*|*git*) [ -f \"$F/failmeta\" ] && { echo \"CANARY-ENGINE tcp://10.7.7.7:2376\" >&2; exit 125; } ;; esac\n    ctr=\"\"", 1)
+	if s == string(b) {
+		t.Fatal("faux docker : branche exec introuvable")
+	}
+	_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(s), 0o755)
+	_ = os.WriteFile(filepath.Join(u.dir, "files", "failmeta"), nil, 0o644)
+	var jr bytes.Buffer
+	log.SetOutput(&jr)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	alice, ca := u.stream(t, "alice")
+	defer ca()
+	r := u.do(t, "alice", "refreshProject", map[string]any{"path": p4})
+	if r["ok"] != true || r["warning"] != "état du projet non relu (voir le journal du launcher)" {
+		t.Fatalf("ok:true + warning fixe attendus : %v", r)
+	}
+	if strings.Contains(fmt.Sprint(r), "CANARY") || strings.Contains(fmt.Sprint(r), "10.7.7.7") {
+		t.Errorf("texte du moteur dans la réponse : %v", r)
+	}
+	evs := alice.named("refresh")
+	if len(evs) == 0 {
+		t.Fatal("aucun évènement refresh")
+	}
+	last, _ := evs[len(evs)-1]["data"].(map[string]any)
+	if last["done"] != true || strings.Contains(fmt.Sprint(last["msg"]), "CANARY") {
+		t.Errorf("dernier évènement : %v", last)
+	}
+	if !strings.Contains(jr.String(), "état non relu") || strings.Contains(jr.String(), "10.7.7.7") {
+		t.Errorf("cause absente du journal : %q", jr.String())
 	}
 }
