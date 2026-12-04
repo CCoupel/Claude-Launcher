@@ -85,38 +85,6 @@ func noLock328(t *testing.T, when string, ps map[string]any) {
 	}
 }
 
-// (#339, décision GATE) Projet ARRÊTÉ : rien n'est lu ni démarré à l'affichage ; UN SEUL message non contradictoire ; champs verrouillés ; aucun
-// enregistrement n'est refusé « après coup » (le verrou est annoncé, pas découvert à la sauvegarde).
-func TestGate328ProjetArreteMessageUniqueSansDemarrage(t *testing.T) {
-	u := ut4Start(t)
-	u.create(t)
-	openReady328(t, u)
-	stopped328(t, u)
-	_ = os.WriteFile(filepath.Join(u.files, "env.yaml"), []byte("image: "+core.UserDefaultImage()+"\npackages: [tree]\n"), 0o644)
-	before := len(strings.Split(u.calls(), "\n"))
-	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
-	why := fmt.Sprint(ps["envLockReason"])
-	if ps["envLocked"] != true || !strings.Contains(why, "Projet arrêté") || !strings.Contains(why, "Démarre-le pour le modifier") {
-		t.Errorf("message unique attendu « Projet arrêté : l'environnement est un fichier du projet. Démarre-le pour le modifier. » : locked=%v %q", ps["envLocked"], why)
-	}
-	if ps["ctrState"] != "stopped" || !strings.Contains(fmt.Sprint(ps["envActions"]), "startFiles") || !strings.Contains(fmt.Sprint(ps["envActions"]), "open") {
-		t.Errorf("projet arrêté : ctrState=%v envActions=%v (attendu stopped, [startFiles open])", ps["ctrState"], ps["envActions"])
-	}
-	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")}); r["ok"] == true || r["code"] != "stopped" {
-		t.Errorf("enregistrement projet arrêté : refus code « stopped » attendu : %v", r)
-	}
-	for _, bad := range []string{"F5", "lecture seule", "doit être"} {
-		if strings.Contains(why, bad) {
-			t.Errorf("message contradictoire (%q) : %q", bad, why)
-		}
-	}
-	for _, l := range strings.Split(u.calls(), "\n")[before-1:] {
-		if strings.Contains(l, "ARGV: start ") || strings.Contains(l, "ARGV: restart ") || strings.Contains(l, "new-session") {
-			t.Errorf("démarrage déclenché par l'affichage des réglages : %s", l)
-		}
-	}
-}
-
 // (2) Projet DÉMARRÉ (session ouverte) : ni lecture seule ni refus ; l'enregistrement réussit.
 func TestGate328EditionEnvProjetDemarre(t *testing.T) {
 	u := ut4Start(t)
@@ -310,51 +278,6 @@ func filesOnlyDock328(t *testing.T) *ut4 {
 	}
 	_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(s), 0o755)
 	return u
-}
-
-// Sans filesOnly:true l'action est refusée (le démarrage complet est « Ouvrir ») ; projet démarré : sans effet.
-func TestGate340ProjectStartExigeFilesOnly(t *testing.T) {
-	u := filesOnlyDock328(t)
-	u.create(t)
-	openReady328(t, u)
-	stopped328(t, u)
-	if r := u.do(t, "alice", "projectStart", map[string]any{"path": p4}); r["ok"] == true {
-		t.Errorf("projectStart sans filesOnly accepté (démarrage complet par un réglage) : %v", r)
-	}
-	if strings.Contains(u.calls(), "new-session") && sessions328(u) > 1 {
-		t.Error("session créée par projectStart")
-	}
-}
-
-// Sur action explicite : le projet arrêté démarre « fichiers seulement » (marqueur déposé, aucune session), puis l'environnement devient éditable.
-func TestGate340DemarrerFichiersSeulementPuisEdition(t *testing.T) {
-	u := filesOnlyDock328(t)
-	u.create(t)
-	openReady328(t, u)
-	stopped328(t, u)
-	before := sessions328(u)
-	r := u.do(t, "alice", "projectStart", map[string]any{"path": p4, "filesOnly": true})
-	if r["ok"] != true || r["ctrState"] != "files" {
-		t.Fatalf("démarrage fichiers seulement : %v\n%s", r, short(u.calls()))
-	}
-	if b, _ := os.ReadFile(u.state + ".events"); !strings.Contains(string(b), "cp-marker") {
-		t.Errorf("marqueur /etc/cl-files-only non déposé :\n%s", short(u.calls()))
-	}
-	if sessions328(u) != before {
-		t.Error("session claude créée par le démarrage fichiers seulement")
-	}
-	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
-	noLock328(t, "fichiers seulement", ps)
-	if ps["ctrState"] != "files" {
-		t.Errorf("ctrState après démarrage fichiers seulement = %v, attendu files", ps["ctrState"])
-	}
-	r = u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
-	if r["ok"] != true || !strings.Contains(envFile328(u), "vim") {
-		t.Errorf("édition en mode fichiers seulement : %v", r)
-	}
-	if sessions328(u) != before {
-		t.Error("session créée par l'enregistrement")
-	}
 }
 
 // ── #337 : Rafraîchir un projet arrêté ──

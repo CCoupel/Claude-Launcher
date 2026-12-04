@@ -126,7 +126,7 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 		readFiles(func() ([]byte, []byte, bool, bool, error) { return e.UserEnvText(p.Category, p.Project) })
 	} else {
 		ctrState = "stopped"
-		if c, ok := u.closedEnvFresh(obj); ok && len(in.Changes) > 0 { // aperçu d'une saisie : jamais une action par frappe — le texte lu par l'action d'affichage fait foi quelques minutes
+		if c, ok := u.closedEnvFresh(obj); ok { // texte lu par l'action d'affichage précédente (< 10 min) : ni action par frappe, ni cycle à chaque réaffichage ; invalidé par tout enregistrement, tout conflit et toute ouverture
 			readFiles(func() ([]byte, []byte, bool, bool, error) { return c.proj, c.tpl, c.hasP, c.hasT, nil })
 		} else {
 			ctx, cancel := context.WithTimeout(context.Background(), filesActionLimit)
@@ -143,8 +143,11 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 				})
 				return nil
 			})
-			if aerr != nil {
-				return nil, errors.New(core.ScrubMessage(aerr.Error()))
+			if errors.Is(aerr, core.ErrFilesProjectOpen) { // ouvert entre-temps (découverte périmée) : lecture par le chemin du conteneur ouvert, rien n'est démarré ni fermé (F12)
+				ctrState = "running"
+				readFiles(func() ([]byte, []byte, bool, bool, error) { return e.UserEnvText(p.Category, p.Project) })
+			} else if aerr != nil {
+				return nil, errors.New(filesErrText(aerr))
 			}
 			_ = ioErr
 		}
@@ -258,20 +261,25 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		return map[string]any{"ok": true, "env": map[string]any{"saved": true, "mtime": core.UserEnvToken(out, true)}, "note": note, "sealed": sealed}
 	}
 	if !closed {
+		u.closedEnv.Delete(obj)
 		return write(), nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), filesActionLimit)
 	defer cancel()
 	var res map[string]any
 	aerr := e.WithFilesAction(ctx, p.Category, p.Project, core.FilesWrite, func(context.Context) error { res = write(); return nil })
+	u.closedEnv.Delete(obj)                        // le texte lu avant l'écriture (ou périmé par un conflit) ne sert plus
+	if errors.Is(aerr, core.ErrFilesProjectOpen) { // ouvert entre-temps : écriture par le chemin du conteneur ouvert (F12)
+		return write(), nil
+	}
 	switch {
 	case aerr == nil:
 		return res, nil
 	case res != nil && res["ok"] == true: // écrit, mais le projet n'a pas pu être refermé : dit, jamais passé sous silence
-		res["warning"] = core.ScrubMessage(aerr.Error())
+		res["warning"] = filesErrText(aerr)
 		return res, nil
 	}
-	return map[string]any{"ok": false, "saved": false, "field": "env", "msg": core.ScrubMessage(aerr.Error())}, nil
+	return map[string]any{"ok": false, "saved": false, "field": "env", "msg": filesErrText(aerr)}, nil
 }
 
 // filesActionLimit : durée maximale d'une action « fichiers » d'un projet fermé, démarrage et fermeture compris (la fermeture, elle, n'est jamais annulée).
@@ -296,4 +304,14 @@ func (u *userSpace) closedEnvFresh(obj string) (closedEnvText, bool) {
 		return closedEnvText{}, false
 	}
 	return c, true
+}
+
+// filesErrText : texte d'une erreur d'action « fichiers » — les erreurs FIXES du launcher (« Forcer la fermeture… », plafond…) sont dites telles quelles (ScrubMessage masquerait les guillemets), les autres sont filtrées.
+func filesErrText(err error) string {
+	for _, fixed := range []error{core.ErrFilesCloseFailed, core.ErrFilesTooMany, core.ErrFilesBusy, core.ErrFilesProjectOpen} {
+		if errors.Is(err, fixed) {
+			return fixed.Error()
+		}
+	}
+	return core.ScrubMessage(err.Error())
 }
