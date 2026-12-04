@@ -506,3 +506,30 @@ func TestRefresh337EtatNonRelu(t *testing.T) {
 		t.Errorf("cause absente du journal : %q", jr.String())
 	}
 }
+
+// #345 : `delete` d'une clé ABSENTE (packages_by_manager) dans projectApply.env → refus nommé « introuvable », fichier inchangé, lot entier refusé (transactionnel : le set valide du même lot n'est pas écrit).
+func TestGate345ProjectApplyDeleteCleAbsenteRefuseLotEntier(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	openReady328(t, u)
+	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
+	before := envFile328(u)
+	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": map[string]any{"mtime": ps["envMtime"], "changes": []any{
+		map[string]any{"op": "set", "at": []string{"packages"}, "value": []any{"vim-345"}},
+		map[string]any{"op": "delete", "at": []string{"packages_by_manager"}},
+	}}})
+	if r["ok"] == true {
+		t.Fatalf("delete d'une clé absente accepté : %v", r)
+	}
+	if !strings.Contains(fmt.Sprint(r), "introuvable") {
+		t.Errorf("refus nommé « introuvable » attendu : %v", r)
+	}
+	if after := envFile328(u); after != before || strings.Contains(after, "vim-345") {
+		t.Errorf("fichier modifié par un lot refusé :\n%s\n--- avant ---\n%s", after, before)
+	}
+	// le même lot SANS le delete absent aboutit
+	ps = u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
+	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim-345")}); r["ok"] != true || !strings.Contains(envFile328(u), "vim-345") {
+		t.Errorf("enregistrement valide refusé : %v", r)
+	}
+}
