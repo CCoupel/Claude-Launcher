@@ -13,16 +13,17 @@ import (
 // SOURCE UNIQUE des débuts de message de refus que le script de démarrage peut émettre (#348) : bootRefusalPrefixes les reconnaît, TestBootRefusalsRecognized348 vérifie que CHAQUE refus du script
 // commence par l'un d'eux — un nouveau refus du script sans entrée ici fait échouer ce test (jamais plus un refus que le launcher ne reconnaît pas, donc silencieux).
 const (
-	refusalStorage    = "Le stockage "
-	refusalPrivileges = "échec de l'abandon des privilèges"
-	refusalIdentity   = "identité du traitement invalide"
-	refusalSudo       = "sudo inutilisable dans l'image"
-	refusalPkgUnknown = "paquets introuvables"
-	refusalPkgFailed  = "paquets non installés"
-	refusalSetup      = "setup en échec"
+	refusalStorage     = "Le stockage "
+	refusalPrivileges  = "échec de l'abandon des privilèges"
+	refusalIdentity    = "identité du traitement invalide"
+	refusalSudo        = "sudo inutilisable dans l'image"
+	refusalPkgUnknown  = "paquets introuvables"
+	refusalPkgFailed   = "paquets non installés"
+	refusalSetup       = "setup en échec"
+	refusalStartFailed = "démarrage du conteneur refusé"
 )
 
-var bootRefusalPrefixes = []string{refusalStorage, refusalPrivileges, refusalIdentity, refusalSudo, refusalPkgUnknown, refusalPkgFailed, refusalSetup}
+var bootRefusalPrefixes = []string{refusalStorage, refusalPrivileges, refusalIdentity, refusalSudo, refusalPkgUnknown, refusalPkgFailed, refusalSetup, refusalStartFailed}
 
 // bootstrapRefusal : la raison du refus du bootstrap de l'objet obj ("" : aucune ou illisible).
 func (e Engine) bootstrapRefusal(obj string) string {
@@ -57,8 +58,12 @@ func (e Engine) bootstrapRefusalSince(ctx context.Context, obj string, base int)
 		return r
 	}
 	if n := e.podRestarts(ctx, obj); n > base {
-		out, _ := readLogTail(e.newCmdCtx(ctx, userReadTimeout, e.kubectl("logs", UserPodName(obj), "-c", "main", "--previous", "--tail=50")), bootLogWindow)
-		return pickBootRefusal(string(out))
+		out, lerr := readLogTail(e.newCmdCtx(ctx, userReadTimeout, e.kubectl("logs", UserPodName(obj), "-c", "main", "--previous", "--tail=50")), bootLogWindow)
+		if r := pickBootRefusal(string(out)); r != "" || lerr == nil {
+			return r
+		}
+		// le conteneur est SORTI puis redémarré et son journal est illisible (droit « get pods/log » absent du Role) : refus sans cause, dit comme tel — jamais une attente muette (F16)
+		return bootRefusalUnreadable
 	}
 	return ""
 }
@@ -80,6 +85,9 @@ func (e Engine) bootstrapRefusalRaw(ctx context.Context, obj string) string {
 	}
 	return pickBootRefusal(string(out))
 }
+
+// bootRefusalUnreadable : le conteneur a refusé son démarrage (sorti puis relancé) mais le journal est illisible — message fixe, la cause est dans le journal du conteneur sur le backend. Se commence par un début de refus reconnu.
+const bootRefusalUnreadable = refusalStartFailed + " : voir le journal du conteneur sur ton backend (le droit de lire ses journaux n'est peut-être pas accordé au compte)"
 
 // bootLogWindow : octets gardés du journal — la FIN (le refus du démarrage courant y est).
 const bootLogWindow = 32 << 10

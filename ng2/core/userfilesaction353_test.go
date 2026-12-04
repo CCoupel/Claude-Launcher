@@ -27,6 +27,12 @@ func docker353(t *testing.T) fsDock338 {
 	if s == string(b) {
 		t.Fatal("faux docker : branche start introuvable")
 	}
+	// drapeau runfull : le conteneur est EN MARCHE en démarrage complet (inspect « true », phase non « files »)
+	s2 := strings.Replace(s, `echo "`+userBootVersion+`|false"`, `if [ -f "$D/runfull" ]; then echo "`+userBootVersion+`|true"; else echo "`+userBootVersion+`|false"; fi`, 1)
+	if s2 == s {
+		t.Fatal("faux docker : branche inspect cl.boot introuvable")
+	}
+	s = s2
 	if err := os.WriteFile(filepath.Join(f.dir, "docker"), []byte(s), 0o755); err != nil {
 		t.Fatal(err)
 	}
