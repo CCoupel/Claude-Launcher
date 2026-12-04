@@ -101,3 +101,48 @@ func TestClientMenuProjetSansDoublons342(t *testing.T) {
 		t.Error("« Réglages du projet… » absent du menu")
 	}
 }
+
+// #342 : liste figée des entrées du menu contextuel du projet (identique admin / utilisateur, ouvert / arrêté) et du menu dégradé.
+func TestClientMenuProjetListeFigee342(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("frontend", "app.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	i := strings.Index(s, "function showProjectMenu(")
+	j := strings.Index(s, "$('tree').addEventListener('contextmenu'")
+	if i < 0 || j < i {
+		t.Fatal("showProjectMenu introuvable")
+	}
+	body := s[i:j]
+	var got []string
+	for _, l := range strings.Split(body, "\n") {
+		for _, p := range strings.Split(l, "it('")[1:] {
+			got = append(got, p[:strings.Index(p, "'")])
+		}
+	}
+	want := []string{"Ouvrir", "⟳ Rafraîchir", "Purger…", "Ouvrir", "Fermer", "⟳ Rafraîchir", "Forcer la fermeture…", "⇄ Déplacer / renommer…", "⚙ Réglages du projet…"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("entrées du menu : %v, attendu %v", got, want)
+	}
+	if strings.Contains(body, "whoSpace") {
+		t.Error("le menu ne doit plus dépendre de l'espace (admin / utilisateur identiques)")
+	}
+	if !strings.Contains(body, "!(r.open || (r.dot && r.dot.icon && r.dot.icon !== '○'))") {
+		t.Error("« Fermer » doit rester grisé quand le projet n'est pas ouvert")
+	}
+}
+
+// #337 : bandeau de rafraîchissement d'un projet d'utilisateur — étape en cours visible pendant l'appel, échec nommé conservé.
+func TestClientBandeauRafraichir337(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("frontend", "app.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, need := range []string{"['start', 'wait', 'state']", "usr && i === 0 ? 'run'", "done: true, msg: r.msg || 'rafraîchissement impossible'", "wait: 'attente du conteneur'"} {
+		if !strings.Contains(s, need) {
+			t.Errorf("bandeau #337 : %q absent", need)
+		}
+	}
+}

@@ -642,7 +642,7 @@ function renderTree() {
 // ── Rafraîchir un projet, bandeau d'étapes (#158) ───────────────────────────
 // Un bandeau par projet rafraîchi, en tête de ses cartes : une coche par étape de l'évènement `refresh`.
 // Fin sans erreur : il disparaît ; avec erreur : il reste en rouge jusqu'à × ou au rafraîchissement suivant.
-const REFRESH_LABELS = { start: 'démarrage', ctr: 'conteneur / pod', session: 'session', git: 'git', github: 'GitHub', tpl: 'template', usage: 'consommation' };
+const REFRESH_LABELS = { start: 'démarrage', wait: 'attente du conteneur', state: 'état', ctr: 'conteneur / pod', session: 'session', git: 'git', github: 'GitHub', tpl: 'template', usage: 'consommation' };
 const REFRESH_IDS = ['ctr', 'session', 'git', 'github', 'tpl', 'usage'];
 const refreshBands = {};
 function refreshBand(path) {
@@ -677,11 +677,18 @@ async function refreshProject(path) {
   { const why = projBlocked(r0); if (why) { projFlash(path, why); return; } }
   // bandeau posé avant l'appel : un évènement `done` arrivé avant le retour du call le remplace/l'efface correctement
   const prev = refreshBands[path];
-  refreshBands[path] = { name: r0 ? r0.name : '', steps: (r0 && r0.stopped ? ['start'].concat(REFRESH_IDS) : REFRESH_IDS).map((id) => ({ id, state: 'wait' })), done: false, msg: '' }; // projet arrêté : étape « démarrage » en tête
+  const usr = !!(whoSpace && whoSpace.admin === false); // espace utilisateur : appel bloquant (démarrage, attente d'un exec, relecture), sans évènements d'étapes
+  const ids = usr ? (r0 && r0.stopped ? ['start', 'wait', 'state'] : ['state']) : (r0 && r0.stopped ? ['start'].concat(REFRESH_IDS) : REFRESH_IDS); // projet arrêté : étape « démarrage » en tête
+  refreshBands[path] = { name: r0 ? r0.name : '', steps: ids.map((id, i) => ({ id, state: usr && i === 0 ? 'run' : 'wait' })), done: false, msg: '' };
   if (path === S.cursor) renderCards();
   let r;
   try { r = await call('refreshProject', { path }); } catch (e) { r = { ok: false, msg: e.message }; }
-  if (r && r.ok === false) {
+  if (r && r.ok === false && usr && Array.isArray(r.steps)) { // échec nommé : le bandeau reste, en rouge, sur l'étape en défaut (× pour le fermer)
+    const done = new Set(r.steps), bad = r.phase === 'state' ? 'state' : (r.phase === 'start' && !done.has('start') ? 'start' : 'wait');
+    refreshBands[path] = { name: r0 ? r0.name : '', steps: ids.map((id) => ({ id, state: id === bad ? 'err' : (done.has(id) ? 'ok' : 'wait') })), done: true, msg: r.msg || 'rafraîchissement impossible' };
+    if (path === S.cursor) renderCards();
+    projFlash(path, r.msg || 'rafraîchissement impossible');
+  } else if (r && r.ok === false) {
     if (prev) refreshBands[path] = prev; else delete refreshBands[path];
     if (path === S.cursor) renderCards();
     projFlash(path, r.msg || 'rafraîchissement impossible');
@@ -1227,9 +1234,7 @@ function showProjectMenu(path, x, y) {
   const mi = it('⇄ Déplacer / renommer…', '', () => moveBox(path), mv.disabled);
   if (mv.why) mi.title = mv.why;
   it('⚙ Réglages du projet…', '', () => openSettings(path, 'projet'));
-  if (!(whoSpace && whoSpace.admin === false)) it('Changer de backend…', 'F2', () => openSettings(path, 'projet', 'pjf-backend')); // déplacement entre backends : hors périmètre de l'espace utilisateur (le champ y est figé)
-  m.appendChild(el('hr'));
-  if (!(whoSpace && whoSpace.admin === false)) it('Éditer env.yaml en YAML', '', () => configEditor(path, 'project-env')); // réservé à l'admin (le serveur le refuse à l'utilisateur)
+  // #342 : menu = Ouvrir, Fermer, Rafraîchir, Forcer la fermeture…, Déplacer, Réglages ; changer de backend (F2) et l'édition YAML restent dans Réglages du projet
   document.body.appendChild(m);
   const w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.max(0, Math.min(x, window.innerWidth - w - 4)) + 'px';

@@ -1028,29 +1028,49 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 		return refusal("", "invalid", "projet introuvable sur le backend"), nil
 	}
 	started := false
+	steps := []string{}
+	// avancement (#337) : évènements `refresh` au format de l'admin, étapes start (démarrage), ctr (conteneur prêt à répondre), git (état relu) ; le dernier porte done:true (échec : msg nommé)
+	st := []RefreshStep{{ID: "start", State: "wait"}, {ID: "ctr", State: "wait"}, {ID: "git", State: "wait"}}
+	emit := func(done bool, msg string) {
+		u.emit("refresh", RefreshEvent{Path: id, Steps: append([]RefreshStep(nil), st...), Done: done, Msg: msg})
+	}
+	set := func(i int, state string) { st[i].State = state; emit(false, "") }
+	fail := func(i int, phase, msg string) (any, error) {
+		st[i].State = "err"
+		emit(true, msg)
+		u.invalidate()
+		u.pushState()
+		return map[string]any{"ok": false, "started": started, "steps": steps, "phase": phase, "msg": msg}, nil
+	}
 	if !p.Running {
+		set(0, "run")
 		if err := e.StartUserProject(p.Category, p.Project); err != nil {
+			st[0].State = "err"
+			emit(true, err.Error())
 			return refusal("", "invalid", err.Error()), nil
 		}
 		started = true
 	}
-	steps := []string{}
 	if started {
 		steps = append(steps, "start")
-		// #337 : le démarrage rend la main dès `docker start` / `scale 1` : le conteneur est attendu (un exec doit aboutir) avant de relire l'état, sinon la relecture échoue en silence sur un pod encore en création
+		set(0, "ok")
+		set(1, "run")
+		// le démarrage rend la main dès `docker start` / `scale 1` : le conteneur est attendu (un exec doit aboutir) avant de relire l'état, sinon la relecture échoue en silence sur un pod en création
 		if werr := e.WaitUserExec(p.Category, p.Project); werr != nil {
-			u.invalidate()
-			u.pushState()
-			return map[string]any{"ok": false, "started": true, "steps": steps, "phase": "start", "msg": core.ScrubMessage(werr.Error())}, nil
+			return fail(1, "start", core.ScrubMessage(werr.Error()))
 		}
 		steps = append(steps, "wait")
+	} else {
+		st[0].State, st[1].State = "ok", "ok"
 	}
+	set(1, "ok")
+	set(2, "run")
 	if merr := e.RefreshUserMeta(p.Category, p.Project, time.Now()); merr != nil { // état rangé sur le backend
-		u.invalidate()
-		u.pushState()
-		return map[string]any{"ok": false, "started": started, "steps": steps, "phase": "state", "msg": "état du projet non relu : " + core.ScrubMessage(merr.Error())}, nil
+		return fail(2, "state", "état du projet non relu : "+core.ScrubMessage(merr.Error()))
 	}
 	steps = append(steps, "state")
+	st[2].State = "ok"
+	emit(true, "")
 	u.invalidate()
 	u.pushState()
 	return map[string]any{"ok": true, "started": started, "steps": steps}, nil

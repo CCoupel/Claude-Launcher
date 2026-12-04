@@ -1,5 +1,5 @@
-// Simulation (node) — #275 : menu contextuel d'un projet. L'utilisateur n'a PAS « Changer de backend… » (déplacement entre backends hors périmètre) ;
-// l'admin l'a, et tout le reste du menu est identique. showProjectMenu RÉEL de app.js. Usage : node project_menu.js app.js
+// Simulation (node) — #275 puis #342 : menu contextuel d'un projet. Depuis #342, admin et utilisateur ont le MÊME menu : Ouvrir, Fermer, Rafraîchir, Forcer la fermeture…,
+// Déplacer, Réglages (changer de backend et l'édition YAML restent dans Réglages du projet). showProjectMenu RÉEL de app.js. Usage : node project_menu.js app.js
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const src = fs.readFileSync(process.argv[2], 'utf8');
 function grab(name) {
@@ -20,8 +20,9 @@ vm.runInContext(grab('closeCtx') + '\n' + grab('showProjectMenu'), ctx);
 const labels = (space) => { menus.length = 0; ctx.whoSpace = space; ctx.showProjectMenu('d/cat/p', 5, 5); return menus[0].children.map((c) => c.txt).filter(Boolean); };
 let ko = 0; const check = (n, f) => { try { f(); } catch (e) { ko++; console.log('KO', n, '—', e.message); } };
 const adm = labels(null), usr = labels({ admin: false, login: 'alice', backends: [] });
-check('admin : « Changer de backend… » présent', () => assert.ok(adm.includes('Changer de backend…'), adm.join(' | ')));
-check('utilisateur : « Changer de backend… » absent', () => assert.ok(!usr.includes('Changer de backend…'), usr.join(' | ')));
-check('utilisateur : le reste du menu = admin (hors env.yaml YAML)', () => assert.deepStrictEqual(usr, adm.filter((l) => l !== 'Changer de backend…' && l !== 'Éditer env.yaml en YAML')));
+const WANT = ['Ouvrir', 'Fermer', '⟳ Rafraîchir', 'Forcer la fermeture…', '⇄ Déplacer / renommer…', '⚙ Réglages du projet…'];
+check('admin : liste figée des entrées', () => assert.deepStrictEqual(adm, WANT));
+check('utilisateur : liste figée des entrées', () => assert.deepStrictEqual(usr, WANT));
+check('plus de « Changer de backend… », « Éditer env.yaml en YAML », « Couleur… », « Environnement du conteneur… »', () => { for (const bad of ['Changer de backend…', 'Éditer env.yaml en YAML', 'Couleur…', 'Environnement du conteneur…']) assert.ok(!adm.includes(bad) && !usr.includes(bad), bad); });
 if (ko) { console.log(ko + ' KO'); process.exit(1); }
 console.log('ok');
