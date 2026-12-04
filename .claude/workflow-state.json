@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.1",
   "version": "7.1.1",
   "started_at": "2026-12-02T11:08:51Z",
-  "updated_at": "2026-12-03T17:33:21Z",
+  "updated_at": "2026-12-04T10:40:00Z",
   "cycles": 2,
   "issue_nums": [
     304,
@@ -18,7 +18,9 @@
     318,
     319,
     320,
-    325
+    325,
+    343,
+    344
   ],
   "milestone_num": 42,
   "plan": ".claude/workflow/plan-v7.1.1-rev3.md",
@@ -141,6 +143,41 @@
         "issues": [
           328
         ]
+      },
+      "LOT-5": {
+        "status": "pending",
+        "issues": [
+          343,
+          344
+        ],
+        "depends_on": "LOT-4 validé",
+        "plan": "_work/reports/plan-lot5-20261204-101500.md",
+        "contract": "contracts/project-delete.md",
+        "mockups": {
+          "M1": "_work/mockup/v7.1.1/ui/config_ui__onglet_projet.html (A)",
+          "M2": "_work/mockup/v7.1.1/ui/config_ui__supprimer_projet.html (A)"
+        },
+        "sublots": {
+          "LOT-5.1": {
+            "status": "pending",
+            "issues": [
+              343
+            ],
+            "qa_parallelizable": true
+          },
+          "LOT-5.2": {
+            "status": "pending",
+            "issues": [
+              344
+            ],
+            "qa_parallelizable": false,
+            "security_audit": true
+          }
+        },
+        "team_extra": [
+          "security (ponctuel, audit LOT-5.2)"
+        ],
+        "note": "GATE plan LOT-5 validé 2026-12-04 (P1 remplacer projectDelete, P2 projet admin host même page, P3 sous-lots) ; livré après validation LOT-4"
       }
     }
   }
