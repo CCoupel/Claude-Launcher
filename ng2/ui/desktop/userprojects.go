@@ -1059,7 +1059,7 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 		// le démarrage rend la main dès `docker start` / `scale 1` : le conteneur est attendu (un exec doit aboutir) avant de relire l'état, sinon la relecture échoue en silence sur un pod en création
 		if werr := e.WaitUserExec(p.Category, p.Project); werr != nil {
 			log.Printf("rafraîchissement %s : conteneur non joignable : %v", id, core.ScrubMessage(werr.Error())) // cause détaillée dans le journal du launcher seulement
-			return fail(1, "start", "le conteneur du projet ne répond pas encore : réessaie dans un instant")
+			return fail(1, "ctr", "le conteneur du projet ne répond pas encore : réessaie dans un instant")
 		}
 		steps = append(steps, "wait")
 	} else {

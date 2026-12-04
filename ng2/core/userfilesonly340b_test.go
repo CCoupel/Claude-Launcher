@@ -355,3 +355,44 @@ func TestWaitUserExecTimeoutNamedError337(t *testing.T) {
 		t.Errorf("délai non tenu : %s", d)
 	}
 }
+
+// F10 : docker/podman, conteneur de définition antérieure : le marqueur est déposé dans le conteneur RECRÉÉ avant son premier start (sinon il démarrerait en complet).
+func TestStartFilesOnlyRecreateDropsMarkerBeforeStart340F10(t *testing.T) {
+	u := upgDocker(t, "4", false)
+	old, oldx := userFilesWait, userExecReadyWait
+	userFilesWait, userExecReadyWait = time.Second, 2*time.Second
+	t.Cleanup(func() { userFilesWait, userExecReadyWait = old, oldx })
+	_ = u.e.StartUserFilesOnly("cat", "p") // délai attendu (le faux n'annonce pas files)
+	b, _ := os.ReadFile(filepath.Join(u.dir, "calls.log"))
+	c := string(b)
+	ic := strings.Index(c, "\ncreate ")
+	if ic < 0 {
+		ic = strings.Index(c, "create ")
+	}
+	im := strings.Index(c[max(ic, 0):], "cp - ")
+	is := strings.Index(c[max(ic, 0):], "\nstart ")
+	if ic < 0 || im < 0 {
+		t.Fatalf("recréation puis dépôt du marqueur attendus :\n%s", short328(c))
+	}
+	if is >= 0 && is < im {
+		t.Errorf("start du conteneur recréé AVANT le dépôt du marqueur :\n%s", c)
+	}
+}
+
+// F8 : l'échec du `start` du moteur ne rend jamais son texte.
+func TestStartRawFailureFixedMessage340F8(t *testing.T) {
+	f := newFsDock338(t)
+	b, _ := os.ReadFile(filepath.Join(f.dir, "docker"))
+	s := strings.Replace(string(b), `  start) echo start >> "$D/events.log" ;;`, `  start) echo "CANARY-START-TEXT tcp://10.9.9.9:2376" >&2; exit 1 ;;`, 1)
+	if s == string(b) {
+		t.Fatal("faux docker : branche start introuvable")
+	}
+	_ = os.WriteFile(filepath.Join(f.dir, "docker"), []byte(s), 0o755)
+	err := f.e.StartUserProject("cat", "p")
+	if err == nil {
+		t.Fatal("échec du start sans erreur")
+	}
+	if strings.Contains(err.Error(), "CANARY") || strings.Contains(err.Error(), "10.9.9.9") {
+		t.Errorf("texte du moteur dans le message : %v", err)
+	}
+}
