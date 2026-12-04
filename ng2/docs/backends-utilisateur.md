@@ -83,6 +83,9 @@ rules:
     resources: ["pods/exec"]
     verbs: ["create"]
   - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]   # lecture seule : sans elle, le refus du démarrage reste générique (pas de cause nommée)
+  - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
     verbs: ["get"]
   - apiGroups: [""]

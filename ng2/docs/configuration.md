@@ -573,8 +573,9 @@ StatefulSets, des PVC ReadWriteMany liés (ex. MooseFS : PV `csi.moosefs.com`
 avec `volumeAttributes.mfsSubDir`), et un namespace qui autorise les pods root.
 `claude-launcher-ng2 backends` signale ce qui manque, commande à l'appui.
 Droits minimaux dans le namespace : StatefulSets (et `statefulsets/scale`),
-pods, `pods/exec`, events et PVC en lecture, plus `get` sur le namespace
-lui-même (exemple complet : `.claude-launcher/k8s-acces-pod.sh` de ce dépôt).
+pods, `pods/exec`, `pods/log` en lecture (sert à nommer la cause d'un démarrage
+refusé : paquet impossible, `setup` en échec, conteneur qui redémarre ; sans ce droit, le refus reste générique),
+events et PVC en lecture, plus `get` sur le namespace lui-même (exemple complet : `.claude-launcher/k8s-acces-pod.sh` de ce dépôt).
 
 **Placement des pods** (#60) : par défaut, les pods NG2 d'un backend sont
 **répartis sur les nodes**. NG2 ajoute une contrainte `topologySpreadConstraints`
