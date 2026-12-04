@@ -29,9 +29,10 @@ const ctx = {
     return {};
   },
 };
+N.prototype.querySelectorAll = function (sel) { const tags = sel.split(',').map((x) => x.trim()), out = []; walk(this, (n) => { if (n !== this && tags.includes(n.tag)) out.push(n); }); return out; }; // sélecteur de balises seulement
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges, tmValue, TM_FIELDS };', ctx);
-const { TM_FIELDS, ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges, tmValue, TM_FIELDS, pjStateBox };', ctx);
+const { pjStateBox, TM_FIELDS, ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges } = ctx.__t;
 let ko = 0;
 const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
 const mk = (m) => { const d = docDraftOf('env', m); ST.docs = { env: { d, o: JSON.parse(JSON.stringify(d)), loading: false, exists: true } }; return ST.docs.env; };
@@ -85,7 +86,21 @@ check('projet OUVERT : éditable pour l\'utilisateur (sauf envLocked serveur), v
   let x = draw(mkr({}), usr); assert.ok(!/🔒/.test(x), 'utilisateur, projet ouvert : pas de lecture seule'); assert.ok(/toujours installés/.test(x) && /gh et sudo/.test(x));
   x = draw(mkr({ envLocked: true, envLockReason: 'autre launcher' }), usr); assert.ok(/🔒/.test(x), 'envLocked du serveur respecté');
   x = draw(mkr({}), null); assert.ok(/🔒/.test(x), 'admin : projet ouvert verrouillé (#216)'); assert.ok(!/toujours installés/.test(x));
-  ctx.whoSpace = usr; ST.pj = { path: 'p', loading: true }; const q = new N('div'); stPageProjet(q); assert.ok(/conteneur démarre au besoin/.test(q.text()), 'attente au chargement');
+  ctx.whoSpace = usr; ST.pj = { path: 'p', loading: true }; const q = new N('div'); stPageProjet(q); assert.ok(/Chargement…/.test(q.text()) && !/démarre au besoin/.test(q.text()), 'chargement sans promesse de démarrage');
+});
+check('#340 : projet arrêté = message unique + boutons, champs non éditables, enregistrement impossible ; fichiers = Ouvrir seul ; en marche = rien', () => {
+  const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
+  const usr = { admin: false, login: 'a', backends: [] };
+  const draw = (extra, space) => { ctx.whoSpace = space; const r = Object.assign({ backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null }, extra);
+    ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] }; const p = new N('div'); stPageProjet(p); return p; };
+  let p = draw({ envState: 'stopped' }, usr), x = p.text();
+  assert.ok(x.includes('Projet arrêté : l\'environnement est un fichier du projet. Démarre-le pour le modifier.'), 'message exact');
+  assert.ok(/Démarrer \(fichiers seulement\)/.test(x) && /Ouvrir/.test(x));
+  let dis = 0; walk(p, (n) => { if (n.tag === 'textarea' && n.disabled) dis++; }); assert.ok(dis >= 3, 'champs non éditables : ' + dis);
+  p = draw({ envState: 'files' }, usr); x = p.text(); assert.ok(/fichiers seulement\) — Ouvrir pour démarrer complètement/.test(x) && !/Démarrer \(fichiers/.test(x));
+  p = draw({ envState: 'running' }, usr); assert.ok(!/Projet arrêté/.test(p.text()) && !/fichiers seulement/.test(p.text()));
+  p = draw({ envState: 'stopped' }, null); assert.ok(!/Projet arrêté/.test(p.text()), 'admin : inchangé');
+  p = draw({ envState: 'running', inherited: [{ from: 'template', label: 'paquets', items: ['apt:jq'] }] }, usr); assert.ok(/hérité \(template\) : paquets apt:jq/.test(p.text()));
 });
 if (process.argv[3] === 'fields') { console.log(JSON.stringify(TM_FIELDS)); process.exit(0); }
 if (ko) { console.log(ko + ' KO'); process.exit(1); }

@@ -1710,7 +1710,43 @@ function stPageHub(p) {
 const LAYOUT_LABELS = { top: 'Leader en haut', left: 'Leader à gauche' }; // #153
 
 // ── Projet (#148, LOT-3.2) : projectSettings / projectApply ─────────────────
-const PJ_WAIT = 'Le conteneur démarre au besoin (quelques secondes à quelques minutes) — merci de patienter…'; // espace utilisateur : le serveur démarre le conteneur du projet pour lire / écrire env.yaml (aucune session requise)
+// Environnement d'un projet d'utilisateur (#340, contrat §5 bis « Paramétrage de l'environnement du projet ») : le serveur annonce `envState` (arrêté / fichiers / en marche ;
+// absent = en marche) et `inherited` (entrées du commun et du template : [{ from, label, items }]). Rien n'est démarré à l'affichage.
+const PJ_STOPPED_MSG = 'Projet arrêté : l\'environnement est un fichier du projet. Démarre-le pour le modifier.';
+const PJ_FILES_MSG = 'Démarré (fichiers seulement) — Ouvrir pour démarrer complètement.';
+const PJ_START_CALL = 'projectStartFiles'; // appel du bouton « Démarrer (fichiers seulement) » : { path } ; bloquant, réponse { ok, msg }
+const pjEnvState = (r) => (stUserSpace() && r && ['stopped', 'files', 'running'].includes(r.envState) ? r.envState : 'running');
+function pjStartFiles(path) {
+  const p = ST.pj; if (!p || p.starting) return;
+  p.starting = true; p.res = null; stRender();
+  (async () => {
+    let r; try { r = await call(PJ_START_CALL, { path }); } catch (e) { r = { ok: false, msg: stErrText(e) }; }
+    p.starting = false;
+    if (!r || r.ok === false) { if (ST.pj === p) { p.res = { msg: (r && r.msg) || 'démarrage refusé' }; stRender(); } return; } // refus nommé affiché tel quel (échec du démarrage)
+    await pjLoad(); stRender();
+  })();
+}
+function pjStateBox(r, path) { // message unique + boutons ; null si le conteneur tourne en démarrage complet
+  const st = pjEnvState(r); if (st === 'running') return null;
+  const b = el('div', 'note warn'); b.id = 'pjf-envstate';
+  b.appendChild(el('p', '', (st === 'stopped' ? '○ ' + PJ_STOPPED_MSG : '◐ ' + PJ_FILES_MSG)));
+  const row = el('div', 'btns');
+  if (st === 'stopped') {
+    const sf = el('button', 'btn sm', ST.pj && ST.pj.starting ? 'Démarrage…' : 'Démarrer (fichiers seulement)'); sf.id = 'pjf-startfiles'; sf.disabled = !!(ST.pj && ST.pj.starting);
+    sf.title = 'démarre le conteneur sans session ni paquets, pour lire et modifier l\'environnement'; sf.onclick = () => pjStartFiles(path);
+    row.appendChild(sf);
+  }
+  const op = el('button', 'btn sm pri', 'Ouvrir'); op.id = 'pjf-open'; op.title = 'démarrage complet du projet';
+  op.onclick = () => { stClose(true); if (typeof openProject === 'function') openProject(path); };
+  row.appendChild(op); b.appendChild(row);
+  return b;
+}
+function pjInherited(r) { // entrées héritées du commun / du template : à part, lecture seule
+  const L = (r && r.inherited) || []; if (!L.length) return null;
+  const b = el('div', 'note'); b.id = 'pjf-inherited';
+  for (const g of L) for (const it of g.items || []) { const l = el('div', 'dim'); l.textContent = 'hérité' + (g.from ? ' (' + g.from + ')' : '') + ' : ' + (g.label || '') + ' ' + it; b.appendChild(l); }
+  return b;
+}
 const PJ_LISTS = ['packages', 'setup', 'on_start', 'watch', 'local'];
 const PJ_LABEL = { packages: 'Paquets', setup: 'setup', on_start: 'on_start', watch: 'watch', local: 'Dossiers local' };
 const PJ_HINT = {
@@ -1813,7 +1849,7 @@ function stPageProjet(p) {
   const h = el('h4', '', 'Projet — ' + name);
   if (pj && pj.data) h.appendChild(el('span', 'pill', pj.data.open ? 'ouvert' : 'fermé'));
   p.append(h, el('p', 'ex', 'Ce qui est propre à ce projet. Le reste vient du template (violet) et du launcher (bleu).'));
-  if (!pj || pj.loading) { p.appendChild(el('p', 'dim', stUserSpace() ? 'Chargement… ' + PJ_WAIT : 'Chargement…')); return; }
+  if (!pj || pj.loading) { p.appendChild(el('p', 'dim', 'Chargement…')); return; }
   if (pj.err) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + pj.err + ' — utiliser « Éditer en YAML ».')); return; }
   const r = pj.data, d = pj.d, open = r.open;
   const eopen = stUserSpace() ? false : open; // projet d'utilisateur : env.yaml éditable ouvert ou fermé ; seul `envLocked` du serveur grise
@@ -1892,7 +1928,11 @@ function stPageProjet(p) {
   f2.push(['Variables', stArea(d.env.txt.vars || '', (v) => { d.env.txt.vars = v; pjPreview(); }, 3), 'NOM=valeur, une par ligne ; l\'emporte sur le réglage global EXTRA_ENVS · pas de secret ici : le fichier est versionné avec le dépôt, utilise EXTRA_ENVS (Launcher › Claude Code) pour un secret']);
   const pnote = PKG_NOTE(d.env.note); if (pnote) env.appendChild(pnote);
   env.appendChild(stForm(f2)); env.id = 'pjf-env';
-  const lk = envLock({ open: eopen }, 'project-env', r); // #216 : env.yaml en lecture seule (projet ouvert, autre launcher, conteneur actif : serveur)
+  const sbox = pjStateBox(r, pj.path), stopped = pjEnvState(r) === 'stopped'; // projet arrêté : message unique, champs non éditables, aucun refus après coup
+  if (sbox) p.appendChild(sbox);
+  const ih = pjInherited(r); if (ih) env.appendChild(ih);
+  const lk = stopped ? { locked: false } : envLock({ open: eopen }, 'project-env', r); // #216 : env.yaml en lecture seule (autre launcher, environnement illisible : serveur)
+  if (stopped) env.querySelectorAll('input, textarea, select, button').forEach((x) => { x.disabled = true; });
   if (lk.locked) {
     env.prepend(el('p', 'note warn', '🔒 ' + lk.why + ' (lecture seule).'));
     env.querySelectorAll('input, textarea, select, button').forEach((x) => { x.disabled = true; x.title = lk.why; });
@@ -1929,13 +1969,13 @@ function pjFoot(f) {
   } else if (!pj || pj.loading) {
     left.appendChild(el('span', 'dim', 'Chargement…'));
   } else if (pj.saving) {
-    left.appendChild(el('span', 'dim', 'Enregistrement… ' + (stUserSpace() ? PJ_WAIT : '')));
+    left.appendChild(el('span', 'dim', 'Enregistrement…'));
   } else left.appendChild(el('span', 't-green', '✓ valide'));
   const txt = el('button', 'btn', 'Éditer env.yaml en YAML'); txt.onclick = () => stText('project-env');
   txt.disabled = !ST.project || ST.project === 'new';
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
-  save.disabled = !dirty || errs > 0 || !(pj && pj.d) || !!pj.saving;
+  save.disabled = !dirty || errs > 0 || !(pj && pj.d) || !!pj.saving || !!pj.starting || (pj.data && pjEnvState(pj.data) === 'stopped');
   save.title = errs ? 'Corriger les erreurs avant d\'enregistrer' : !dirty ? 'aucun changement' : '';
   if (!dirty && !errs && stUserSpace()) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé muet
   save.onclick = () => pjSave();
