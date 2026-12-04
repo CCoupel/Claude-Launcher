@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -61,7 +62,8 @@ func (e Engine) StartUserFilesOnly(cat, name string) error {
 	}
 	if e.B.K8s() {
 		patch := `{"spec":{"template":{"spec":{"containers":[{"name":"main","env":[{"name":"CL_START_MODE","value":"files"}]}]}}}}`
-		if _, err := combinedOut(e.kcmd("patch", "statefulset", obj, "-p", patch)); err != nil {
+		if out, err := combinedOut(e.kcmd("patch", "statefulset", obj, "-p", patch)); err != nil {
+			logK8sCause("pose de CL_START_MODE=files sur "+obj, out, err)
 			return errors.New("démarrage impossible : le cluster a refusé la préparation du démarrage « fichiers seulement » (voir les journaux de ton backend)") // message fixe : jamais le texte de kubectl (adresse de l'API, namespace)
 		}
 	} else if !started {
@@ -158,12 +160,64 @@ func (e Engine) UserFilesOnly(obj string) bool {
 func (e Engine) leaveFilesMode(obj string, out io.Writer) error {
 	fmt.Fprintf(out, "  conteneur démarré en « fichiers seulement » : démarrage complet\n")
 	if e.B.K8s() {
-		patch := `{"spec":{"template":{"spec":{"containers":[{"name":"main","env":[{"name":"CL_START_MODE","$patch":"delete"}]}]}}}}`
-		if _, err := combinedOut(e.kcmd("patch", "statefulset", obj, "-p", patch)); err != nil {
+		if err := e.removeFilesModeVar(obj); err != nil {
 			return errors.New("démarrage complet impossible : le cluster a refusé le retrait du mode « fichiers seulement » (voir les journaux de ton backend)")
 		}
 	}
 	return e.restartUserCtr(obj)
+}
+
+// logK8sCause : la cause d'un refus de l'API (texte de kubectl : adresse, namespace) va au JOURNAL du launcher, assainie et tronquée — jamais dans l'erreur affichée (F8).
+func logK8sCause(what string, out []byte, err error) {
+	log.Printf("%s : %v : %s", what, err, SanitizeFailText(ScrubMessage(string(out))))
+}
+
+// filesModeVarIdx : index de CL_START_MODE dans l'env du conteneur main du gabarit (-1 : absente) ; err : gabarit illisible.
+func (e Engine) filesModeVarIdx(obj string) (idx int, err error) {
+	b, err := e.output(e.kcmd("get", "statefulset", obj, "-o", `jsonpath={range .spec.template.spec.containers[0].env[*]}{.name}{"\n"}{end}`), maxSmallOut)
+	if err != nil {
+		return -1, err
+	}
+	for i, n := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
+		if strings.TrimSpace(n) == "CL_START_MODE" {
+			return i, nil
+		}
+	}
+	return -1, nil
+}
+
+// removeFilesModeVar : retire CL_START_MODE du gabarit du StatefulSet (#352). Patch stratégique « $patch: delete » d'abord ; en cas d'échec (cause journalisée), repli : patch JSON « remove » à l'index lu
+// dans le gabarit. Le retrait est VÉRIFIÉ en relisant le gabarit : jamais un succès annoncé avec la variable encore présente.
+func (e Engine) removeFilesModeVar(obj string) error {
+	patch := `{"spec":{"template":{"spec":{"containers":[{"name":"main","env":[{"name":"CL_START_MODE","$patch":"delete"}]}]}}}}`
+	out, perr := combinedOut(e.kcmd("patch", "statefulset", obj, "-p", patch)) // retirer une variable absente est sans effet : le patch est toujours tenté
+	if perr != nil {
+		logK8sCause("retrait de CL_START_MODE (patch stratégique) de "+obj, out, perr)
+	}
+	idx, err := e.filesModeVarIdx(obj)
+	if err != nil { // gabarit illisible : impossible de vérifier ni de viser l'index
+		if perr != nil {
+			return perr
+		}
+		return err
+	}
+	if idx < 0 { // retirée
+		return perr // patch refusé alors que la variable est absente : l'API a refusé, dit
+	}
+	jp := fmt.Sprintf(`[{"op":"remove","path":"/spec/template/spec/containers/0/env/%d"}]`, idx)
+	out, jerr := combinedOut(e.kcmd("patch", "statefulset", obj, "--type=json", "-p", jp))
+	if jerr != nil {
+		logK8sCause("retrait de CL_START_MODE (patch JSON) de "+obj, out, jerr)
+		return jerr
+	}
+	if idx, err = e.filesModeVarIdx(obj); err != nil || idx >= 0 {
+		if err == nil {
+			err = errors.New("variable encore présente après le retrait")
+		}
+		logK8sCause("vérification du retrait de CL_START_MODE de "+obj, nil, err)
+		return err
+	}
+	return nil
 }
 
 // migrateUserEnv : un env.yaml présent seulement à la racine du projet (emplacement lu à tort jusqu'à 7.1.1.6) est déplacé dans .claude-launcher/ par exec sous l'uid (mv sans écrasement) ; le contenu
