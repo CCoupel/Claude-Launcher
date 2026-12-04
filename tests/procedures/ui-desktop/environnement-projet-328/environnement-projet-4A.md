@@ -80,19 +80,23 @@
 
 ---
 
-### Scenario 5 — #328 : changement d'environnement sur un projet ouvert (redemarrage)
+### Scenario 5 — #328 / #349 : changement d'environnement sur un projet ouvert — (A) par l'interface, (B) a la main
 
-**Validation** : HUMAIN — **Issues** : #328
+**Validation** : HUMAIN — **Issues** : #328 #349
 
-**Objectif** : modifier l'environnement (paquets, setup, watch, timeouts) d'un projet dont le conteneur est « pret » avec un autre environnement le **redemarre** (k8s : le pod est supprime puis recree par le StatefulSet ; docker/podman : `restart`) pour rejouer le demarrage ; avec une session ouverte, la question `[o/N]` est posee ; le stockage est conserve. Le conteneur est de definition `cl.boot=4` (marque `DISABLE_AUTOUPDATER=1`) : un projet cree avant ce lot est mis a niveau par le meme redemarrage (contrat §5 bis).
+**Objectif** : modifier l'environnement d'un projet dont le conteneur est « pret » le **redemarre** (k8s : pod supprime puis recree ; docker/podman : `restart`) ; avec une session ouverte, la question `[o/N]` est posee ; le stockage est conserve. **Deux facons de modifier, deux comportements** : (A) par l'interface (re-sceau, pas d'ecran d'approbation) ; (B) a la main dans le fichier (ecran d'approbation AVANT la question).
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Projet ouvert avec une session en cours ; creer `~/temoin.txt` dans le terminal. Ajouter `tree` aux paquets du projet, ouvrir de nouveau. | Question de redemarrage `[o/N]` (une session existe). | | |
-| 2 | Repondre `N`. | Rien n'est redemarre, la session continue, un bandeau dit que le changement n'est pas applique. | | |
-| 3 | Rouvrir et repondre `o`. | Conteneur/pod redemarre (la session precedente disparait) ; ouverture reussie ; `tree` repond ; `~/temoin.txt` toujours present (stockage conserve). | | |
-| 4 | Modifier seulement `timeouts.packages` (ex. 600), rouvrir (sans session ouverte). | Redemarrage **sans question** (aucune session a perdre), puis ouverture reussie. | | |
-| 5 | Terminal : `echo $DISABLE_AUTOUPDATER` (ou inspecter le conteneur : label `cl.boot=4`). | `1` ; definition a jour. | | |
+| 1 | **(A)** Projet ouvert avec session ; creer `~/temoin.txt`. Reglages du projet › environnement : ajouter `tree`, **Enregistrer**. | Enregistrement reussi, **aucun ecran d'approbation** (re-sceau). | | |
+| 2 | (A) Ouvrir de nouveau le projet. | Question `[o/N]` (une session existe). | | |
+| 3 | (A) Repondre `N` (ou Entree). | Rien n'est redemarre, session continue ; **bandeau** « environnement modifie non applique ». **Preuve** : `~/temoin.txt` present, `tree` absent. | | |
+| 4 | (A) Rouvrir, repondre `o`. | Redemarrage (session disparait), ouverture reussie, `tree` repond, `~/temoin.txt` present. | | |
+| 5 | (A) Modifier seulement `timeouts.packages` (ex. 600) par l'interface, rouvrir **sans** session. | Redemarrage **sans question**, puis ouverture reussie. | | |
+| 6 | Terminal : `echo $DISABLE_AUTOUPDATER` (ou label `cl.boot=4`). | `1` ; definition a jour. | | |
+| 7 | **(B)** Projet ouvert avec session ; dans un terminal, editer `.claude-launcher/env.yaml` (ajouter `tree`) **sans passer par l'interface**, puis ouvrir de nouveau. | **Ecran d'approbation d'abord** : l'onglet ne s'ouvre pas tant que tu n'as pas decide ; **ni question [o/N] ni bandeau « modifie » a ce stade** (normal). **Preuve** : l'ecran liste le changement. | | |
+| 8 | (B) **Approuver**. | L'ouverture continue : question `[o/N]` ; `N` → bandeau « environnement modifie non applique », session intacte. | | |
+| 9 | (B) Refaire l'edition a la main, ouvrir, **Refuser** l'approbation. | Rien n'est applique, conteneur et session intacts, aucune question de redemarrage. | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
