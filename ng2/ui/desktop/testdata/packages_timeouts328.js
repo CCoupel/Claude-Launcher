@@ -31,8 +31,8 @@ const ctx = {
 };
 N.prototype.querySelectorAll = function (sel) { const tags = sel.split(',').map((x) => x.trim()), out = []; walk(this, (n) => { if (n !== this && tags.includes(n.tag)) out.push(n); }); return out; }; // sélecteur de balises seulement
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges, tmValue, TM_FIELDS, pjStateBox, pjFoot, docFoot, stEdited, pjStartFiles };', ctx);
-const { pjFoot, pjStateBox, TM_FIELDS, ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges, tmValue, TM_FIELDS, pjFoot, docFoot, stEdited, pjSave };', ctx);
+const { pjFoot, TM_FIELDS, ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges } = ctx.__t;
 let ko = 0;
 const pending = [];
 const check = (name, fn) => { try { const r = fn(); if (r && r.then) pending.push(r.catch((e) => { ko++; console.log('KO', name, '—', e.message); })); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
@@ -105,19 +105,6 @@ check('#347 : aperçu fusionné — le commun de l\'utilisateur est libellé « 
   p = mkp(null); assert.ok(/ajouté par le launcher/.test(p.text()) && !/commun \(Mes paramètres/.test(p.text()));
   const cs = fs.readFileSync(process.argv[2].replace('settings.js', 'style.css'), 'utf8'); assert.ok(/\.mg-common\s*\{/.test(cs), 'style mg-common');
 });
-check('#350 : double clic sur « Démarrer (fichiers seulement) » — un seul projectStart, libellé stable, « Ouvrir » désactivé pendant l\'appel', async () => {
-  ctx.whoSpace = { admin: false, login: 'a', backends: [] };
-  const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
-  const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], ctrState: 'stopped', envLocked: true, envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
-  ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
-  const btns = () => { const p = new N('div'); stPageProjet(p); const o = {}; walk(p, (n) => { if (n.id === 'pjf-startfiles') o.sf = n; if (n.id === 'pjf-open') o.op = n; }); o.txt = p.text(); return o; };
-  const before = btns(); assert.ok(before.sf && !before.sf.disabled && !before.op.disabled);
-  const starts = []; const saved = ctx.call; let release; ctx.call = (m, a) => { if (m === 'projectStart') { starts.push(a); return new Promise((res) => { release = () => res({ ok: false, msg: 'refusé' }); }); } return saved(m, a); };
-  ctx.__t.pjStartFiles('d/cat/proj'); ctx.__t.pjStartFiles('d/cat/proj'); // les deux clics
-  assert.strictEqual(starts.length, 1, 'un seul projectStart'); assert.strictEqual(JSON.stringify(starts[0]), JSON.stringify({ path: 'd/cat/proj', filesOnly: true }));
-  const busy = btns(); assert.strictEqual(busy.sf.disabled, true); assert.strictEqual(busy.op.disabled, true, '« Ouvrir » désactivé'); assert.ok(/Démarrer \(fichiers seulement\)/.test(busy.txt), 'libellé inchangé (pas de glissement des boutons)'); assert.ok(/Démarrage…/.test(busy.txt));
-  release(); await new Promise((res) => setTimeout(res, 5)); ctx.call = saved;
-});
 check('aucun changement : rien n\'est envoyé', () => { ctx.whoSpace = null; mk({ packages: ['gh'] }); assert.strictEqual(docChanges('env').length, 0); });
 check('délais utilisateur : set, clés renseignées seulement, delete si tout vide', () => {
   ctx.whoSpace = { admin: false, login: 'a', backends: [] }; const D = mk({ packages: [], timeouts: {} });
@@ -153,39 +140,50 @@ check('projet OUVERT : éditable pour l\'utilisateur (sauf envLocked serveur), v
   x = draw(mkr({}), null); assert.ok(/🔒/.test(x), 'admin : projet ouvert verrouillé (#216)'); assert.ok(!/toujours installés/.test(x));
   ctx.whoSpace = usr; ST.pj = { path: 'p', loading: true }; const q = new N('div'); stPageProjet(q); assert.ok(/Chargement…/.test(q.text()) && !/démarre au besoin/.test(q.text()), 'chargement sans promesse de démarrage');
 });
-check('#340 : projet arrêté = message unique + boutons, champs non éditables, enregistrement impossible ; fichiers = Ouvrir seul ; en marche = rien', () => {
-  const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
-  const usr = { admin: false, login: 'a', backends: [] };
-  const draw = (extra, space) => { ctx.whoSpace = space; const r = Object.assign({ backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null }, extra);
-    ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] }; const p = new N('div'); stPageProjet(p); return p; };
-  let p = draw({ ctrState: 'stopped' }, usr), x = p.text();
-  assert.ok(x.includes('Projet arrêté : l\'environnement est un fichier du projet. Démarre-le pour le modifier.'), 'message exact');
-  assert.ok(/Démarrer \(fichiers seulement\)/.test(x) && /Ouvrir/.test(x));
-  let dis = 0; walk(p, (n) => { if (n.tag === 'textarea' && n.disabled) dis++; }); assert.ok(dis >= 3, 'champs non éditables : ' + dis);
-  p = draw({ ctrState: 'files' }, usr); x = p.text(); assert.ok(/fichiers seulement\) — Ouvrir pour démarrer complètement/.test(x) && !/Démarrer \(fichiers/.test(x));
-  p = draw({ ctrState: 'running' }, usr); assert.ok(!/Projet arrêté/.test(p.text()) && !/fichiers seulement/.test(p.text()));
-  p = draw({ ctrState: 'stopped' }, null); assert.ok(!/Projet arrêté/.test(p.text()), 'admin : inchangé');
-});
-check('#339 : projet arrêté — couleur et mise en page enregistrables, aucun changement d\'environnement envoyé', () => {
+check('#339 : projet fermé — couleur et mise en page enregistrables avec l\'environnement', () => {
   ctx.whoSpace = { admin: false, login: 'a', backends: [] };
   const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
   const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], ctrState: 'stopped', envLocked: true, envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
   ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
   ST.pj.d.color = '75'; ST.pj.d.env.txt.packages = 'gh\njq'; // l'env éventuellement modifié en mémoire n'est jamais envoyé
-  assert.strictEqual(pjEnvChanges().length, 0, 'env verrouillé : aucun changement');
+  assert.ok(pjEnvChanges().length > 0, 'projet fermé (#353) : l\'environnement s\'enregistre aussi');
   const f = new N('div'); pjFoot(f); let save = null; walk(f, (n) => { if (n.id === 'stsave') save = n; });
   assert.ok(save && save.disabled === false, 'Enregistrer actif pour la couleur d\'un projet arrêté');
 });
-check('#339 : projet arrêté — « Image de base » verrouillée avec l\'explication « arrêté » ; libre quand le conteneur tourne', () => {
+check('#353 : projet fermé — lecture annoncée, champs grisés ; échec = cause + Réessayer ; plus de bouton « fichiers seulement » ; image éditable', () => {
+  const usr = { admin: false, login: 'a', backends: [] }; ctx.whoSpace = usr;
+  const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
+  ctx.rowOf = () => ({ stopped: true });
+  ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: true };
+  let p = new N('div'); stPageProjet(p); let x = p.text();
+  assert.ok(/⏳ Lecture des fichiers du projet…/.test(x), 'lecture annoncée');
+  let ta = 0, en = 0; walk(p, (n) => { if (n.tag === 'textarea') { ta++; if (!n.disabled) en++; } }); assert.ok(ta >= 3 && en === 0, 'champs grisés : ' + ta + '/' + en);
+  ctx.rowOf = () => ({ stopped: false }); p = new N('div'); stPageProjet(p); assert.ok(!/Lecture des fichiers/.test(p.text()), 'projet ouvert : pas de message de lecture');
+  ctx.rowOf = () => ({ stopped: true });
+  ST.pj = { path: 'd/cat/proj', loading: false, err: 'le conteneur ne démarre pas' }; p = new N('div'); stPageProjet(p); x = p.text(); let rt = null; walk(p, (n) => { if (n.id === 'pjf-retry') rt = n; });
+  assert.ok(/Lecture impossible : le conteneur ne démarre pas/.test(x) && rt, 'cause + Réessayer'); assert.ok(!/YAML/.test(x), 'pas d\'édition YAML pour l\'utilisateur');
+  const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
+  ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
+  p = new N('div'); stPageProjet(p); x = p.text(); let img = null; walk(p, (n) => { if (n.id === 'pjf-image') img = n; });
+  assert.ok(!/Démarrer \(fichiers seulement\)|Projet arrêté : l/.test(x), 'plus de bouton ni de bandeau'); assert.ok(img && img.disabled === false, 'image éditable d\'emblée');
+  // écriture : message et champs grisés ; footer
+  ST.pj.saving = true; p = new N('div'); stPageProjet(p); let en2 = 0; walk(p, (n) => { if (n.tag === 'textarea' && !n.disabled) en2++; }); assert.strictEqual(en2, 0, 'champs grisés pendant l\'écriture');
+  const f = new N('div'); pjFoot(f); assert.ok(/⏳ Écriture dans le projet…/.test(f.text()), 'écriture annoncée');
+  ST.pj.saving = false; ST.pj.d.env.txt.packages = 'gh\njq'; assert.ok(pjEnvChanges().length > 0, 'env enregistrable projet fermé');
+  delete ctx.rowOf;
+});
+check('#353 : pjSave d\'un projet fermé — « Appliqué à la prochaine ouverture » ; champs dégrisés après un refus', async () => {
   ctx.whoSpace = { admin: false, login: 'a', backends: [] };
   const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
-  const draw = (st) => { const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], ctrState: st, envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
-    ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] }; const p = new N('div'); stPageProjet(p); return p; };
-  let img = null; let p = draw('stopped'); walk(p, (n) => { if (n.id === 'pjf-image') img = n; });
-  assert.ok(img && img.disabled === true && /arrêté/.test(img.title || ''), 'image verrouillée, titre « arrêté »'); assert.ok(/projet arrêté : démarre-le/.test(p.text()));
-  let col = null; walk(p, (n) => { if (n.id === 'pjf-color') col = n; }); if (col) assert.ok(!col.disabled, 'couleur non bloquée');
-  img = null; p = draw('running'); walk(p, (n) => { if (n.id === 'pjf-image') img = n; });
-  assert.ok(img && img.disabled === false, 'image libre quand le conteneur tourne');
+  const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
+  const mkp = () => { ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] }; ST.pj.d.env.txt.packages = 'gh\njq'; };
+  const saved = ctx.call; let phase = '';
+  ctx.call = async (m, a) => { if (m === 'projectApply') { phase = 'apply:' + (ST.pj && ST.pj.saving); return { ok: true, env: { saved: true, mtime: 'm2' } }; } if (m === 'projectSettings') return Object.assign({}, r); return saved(m, a); };
+  mkp(); await ctx.__t.pjSave(); assert.strictEqual(phase, 'apply:true', 'saving posé pendant l\'appel');
+  assert.ok(ST.pj.res && ST.pj.res.saved && /prochaine ouverture/.test(ST.pj.res.note), JSON.stringify(ST.pj.res));
+  ctx.call = async (m) => (m === 'projectApply' ? { ok: false, msg: 'refusé' } : saved(m));
+  mkp(); await ctx.__t.pjSave(); assert.ok(!ST.pj.saving && ST.pj.res && ST.pj.res.msg, 'refus : saving retombé, message');
+  ctx.call = saved;
 });
 if (process.argv[3] === 'fields') { console.log(JSON.stringify(TM_FIELDS)); process.exit(0); }
 Promise.all(pending).then(() => { if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('OK'); });
