@@ -189,7 +189,7 @@ func mergedLinesFrom(p, t, l EnvSpec, lname string) []MergedLine {
 	steps("setup", l.Setup, t.Setup, p.Setup)
 	steps("on_start", l.OnStart, t.OnStart, p.OnStart)
 	// délais du démarrage (#328) : clé par clé, le plus spécifique l'emporte (projet > template > commun) ; origine de chaque valeur
-	if len(l.Timeouts)+len(t.Timeouts)+len(p.Timeouts) > 0 {
+	if lname == "common" && len(l.Timeouts)+len(t.Timeouts)+len(p.Timeouts) > 0 { // aperçu utilisateur seulement : ignoré pour les conteneurs de l'admin
 		from := map[string]string{}
 		val := map[string]int{}
 		for _, src := range []struct {

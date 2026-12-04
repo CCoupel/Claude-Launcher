@@ -31,3 +31,12 @@ func TestMergedUserEnvLinesIncludesCommon347(t *testing.T) {
 		t.Errorf("origine « launcher » chez un utilisateur :\n%s", got)
 	}
 }
+
+// #347 : l'aperçu fusionné de l'ADMIN n'affiche pas de bloc timeouts (ignoré pour ses conteneurs).
+func TestMergedAdminNoTimeouts347(t *testing.T) {
+	for _, l := range mergedLines(EnvSpec{Timeouts: EnvTimeouts{"setup": 5}}, EnvSpec{}, EnvSpec{Timeouts: EnvTimeouts{"setup": 9}}) {
+		if strings.HasPrefix(l.Text, "timeouts") {
+			t.Errorf("timeouts dans l'aperçu admin : %+v", l)
+		}
+	}
+}
