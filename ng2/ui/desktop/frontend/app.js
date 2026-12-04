@@ -677,7 +677,7 @@ async function refreshProject(path) {
   { const why = projBlocked(r0); if (why) { projFlash(path, why); return; } }
   // bandeau posé avant l'appel : un évènement `done` arrivé avant le retour du call le remplace/l'efface correctement
   const prev = refreshBands[path];
-  const usr = !!(whoSpace && whoSpace.admin === false); // espace utilisateur : appel bloquant (démarrage, attente d'un exec, relecture), sans évènements d'étapes
+  const usr = !!(whoSpace && whoSpace.admin === false); // espace utilisateur : appel bloquant (démarrage, attente d'un exec, relecture) ; le core émet des évènements `refresh` start / ctr / git (pas session / github / tpl / usage)
   const ids = usr ? (r0 && r0.stopped ? ['start', 'ctr', 'git'] : ['ctr', 'git']) : (r0 && r0.stopped ? ['start'].concat(REFRESH_IDS) : REFRESH_IDS); // projet arrêté : étape « démarrage » en tête
   refreshBands[path] = { name: r0 ? r0.name : '', steps: ids.map((id, i) => ({ id, state: usr && i === 0 ? 'run' : 'wait' })), done: false, msg: '' };
   if (path === S.cursor) renderCards();
@@ -692,7 +692,7 @@ async function refreshProject(path) {
     if (prev) refreshBands[path] = prev; else delete refreshBands[path];
     if (path === S.cursor) renderCards();
     projFlash(path, r.msg || 'rafraîchissement impossible');
-  } else if (r && r.ok && Array.isArray(r.steps)) { // projet d'un utilisateur : réponse directe, sans évènements d'étapes
+  } else if (r && r.ok && Array.isArray(r.steps)) { // projet d'un utilisateur : réponse en fin d'appel (les évènements ont déjà mis le bandeau à jour) ; elle le retire et relit les cartes
     delete refreshBands[path];
     flashBrief((rowOf(path) || {}).name ? (rowOf(path).name + ' : ' + (r.started ? 'projet démarré, état relu' : 'état relu')) : 'projet rafraîchi', 4000);
     call('select', { path }).then((c) => { delete cardsCache[path]; takeCards(c); }).catch(() => {});
