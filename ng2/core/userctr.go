@@ -401,10 +401,17 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	// environnement du projet (paquets en root, setup sous l'uid, délais) : transmis au démarrage, qui l'attend ; déjà prêt avec un autre environnement : redémarrage (question s'il y a une session)
 	fp := UserEnvFingerprint(merged)
 	var envNotes openEnvResult
-	if stale, _, ok := e.userBootOutdated(e.ObjectName(cat, name)); ok && stale && fp != userEnvEmptyFP {
-		// D1 : conteneur resté à une définition antérieure (mise à niveau refusée) : jamais de seconde question [o/N] ni de redémarrage — l'environnement du projet sera appliqué après la mise à niveau (bandeau selon la version) — ni question, ni redémarrage
+	switch stale, _, ok := e.userBootOutdated(e.ObjectName(cat, name)); {
+	case ok && stale && fp != userEnvEmptyFP && e.userBootNum(e.ObjectName(cat, name)) < 4:
+		// D1 : définition < 4 (mise à niveau refusée) : son script ne connaît pas la phase env — ni 2e question [o/N], ni redémarrage ; l'environnement sera appliqué après la mise à niveau
 		envNotes.notes = []string{e.upgradeNoticeFor(e.ObjectName(cat, name))}
-	} else {
+	case ok && stale && fp != userEnvEmptyFP && !atEnv:
+		// cl.boot=4 refusé, conteneur déjà prêt : jamais de 2e question ; si l'environnement a changé, il n'est pas appliqué (dit)
+		if cur, have := e.userEnvMarker(wctx, obj); !have || cur != fp {
+			envNotes.notes = []string{"environnement modifié non appliqué : ouvre le projet après la mise à niveau du conteneur"}
+		}
+	default:
+		// cl.boot=4 qui ATTEND l'environnement (phase env) : dépôt seul, sans redémarrage ni question (applyOpenEnv, atEnv)
 		envNotes = e.applyOpenEnv(wctx, obj, merged, fp, atEnv, Asker{Out: out, In: t.In}, out)
 	}
 	if err := envNotes.err; err != nil {

@@ -374,7 +374,7 @@ func (e Engine) upgradeNoticeFor(obj string) string {
 	return userUpgradeNotice
 }
 
-// userUpgradeNoticeV4 : cl.boot=4 (gh, sudo, phase env, paquets, setup présents) : seul le démarrage « fichiers seulement » manque ; l'environnement du projet reste appliqué.
+// userUpgradeNoticeV4 : cl.boot=4 (gh, sudo, phase env, paquets, setup présents) : seul le démarrage « fichiers seulement » manque ; en phase env l'environnement est déposé quand même, sinon un environnement modifié n'est pas appliqué (bandeau à l'ouverture).
 const userUpgradeNoticeV4 = "mise à niveau du conteneur reportée (démarrage « fichiers seulement » indisponible) : Ferme puis Ouvre le projet"
 
 func (e Engine) upgradeQuestionFor(obj string) string {
