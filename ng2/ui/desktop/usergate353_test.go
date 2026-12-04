@@ -24,7 +24,7 @@ func dock353(t *testing.T) *ut4 {
 	s := strings.Replace(string(b), "  start) lock;", `  start) [ -f "$F/failstart" ] && exit 1; while [ -f "$F/holdstart" ]; do sleep 0.05; done; lock;`, 1)
 	s = strings.Replace(s, "  stop) lock;", `  stop) [ -f "$F/failstop" ] && exit 1; rm -f "$F/cp.tar"; lock;`, 1)
 	// drapeau staleps : la découverte (ps) annonce « exited » alors que le conteneur tourne — découverte périmée côté launcher
-	s = strings.Replace(s, "*State*) cat \"$S\" ;;", `*State*) if [ -f "$F/staleps" ]; then sed 's/|running|/|exited|/' "$S"; else cat "$S"; fi ;;`, 1)
+	s = strings.Replace(s, "*State*) cat \"$S\" ;;", `*State*) if [ -f "$F/staleps" ]; then sed 's/|running|/|exited|/' "$S"; elif [ -f "$F/staleup" ]; then sed 's/|exited|/|running|/' "$S"; else cat "$S"; fi ;;`, 1)
 	// drapeau failinspect : l'état du conteneur (inspect cl.boot) est illisible
 	s = strings.Replace(s, "  inspect) shift;", `  inspect) if [ -f "$F/failinspect" ]; then case "$*" in *cl.boot*) exit 1 ;; esac; fi; shift;`, 1)
 	if s == string(b) || !strings.Contains(s, "staleps") || !strings.Contains(s, "failinspect") {
@@ -425,5 +425,57 @@ func TestGate353F17EtatIllisibleRefusSansRienDemarrer(t *testing.T) {
 	c := since353(u, before)
 	if count353(c, "start") != 0 || count353(c, "stop") != 0 || strings.Contains(strings.Join(c, "\n"), "cp - ") {
 		t.Errorf("démarré, fermé ou marqueur déposé malgré l'état illisible :\n%s", short(strings.Join(c, "\n")))
+	}
+}
+
+// staleCache353 : amène le cache de découverte à annoncer « en marche » alors que le conteneur est ARRÊTÉ (découverte lancée pendant une action, finie après sa fermeture) ; rend faux si l'état périmé n'a pu être obtenu.
+func staleCache353(t *testing.T, u *ut4) {
+	t.Helper()
+	flag353(t, u, "staleup")
+	u.do(t, "alice", "refresh", map[string]any{}) // une seule relecture forcée de la découverte, pendant que le faux ment
+	if r := rowOf353(t, u); r == nil || r["stopped"] == true {
+		t.Fatalf("cache de découverte périmé non obtenu (prérequis du test) : %v", r)
+	}
+	_ = os.Remove(filepath.Join(u.files, "staleup")) // la vérité redevient « arrêté » ; le cache, lui, reste périmé jusqu'à sa prochaine relecture
+}
+
+// Découverte en cache « en marche » PÉRIMÉE alors que le conteneur est arrêté (course constatée en CI) : lecture et écriture relisent l'état réel et font leur cycle (1 démarrage + 1 fermeture), jamais une lecture directe.
+func TestGate353DecouvertePerimeeEnMarcheMaisArrete(t *testing.T) {
+	u := stoppedProject353(t)
+	staleCache353(t, u)
+	before := len(strings.Split(u.calls(), "\n")) - 1
+	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
+	if ps["error"] != nil || !strings.Contains(fmt.Sprint(ps["env"]), "tree") {
+		t.Fatalf("lecture : contenu réel (packages: [tree]) attendu : %v", ps)
+	}
+	c := since353(u, before)
+	if count353(c, "start") != 1 || count353(c, "stop") != 1 {
+		t.Errorf("lecture : 1 démarrage + 1 fermeture attendus (pas de lecture directe d'un conteneur arrêté) :\n%s", short(strings.Join(c, "\n")))
+	}
+	staleCache353(t, u)
+	before = len(strings.Split(u.calls(), "\n")) - 1
+	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
+	if r["ok"] != true || !strings.Contains(envFile328(u), "vim") {
+		t.Fatalf("écriture : %v", r)
+	}
+	c = since353(u, before)
+	if count353(c, "start") != 1 || count353(c, "stop") != 1 {
+		t.Errorf("écriture : 1 démarrage + 1 fermeture attendus :\n%s", short(strings.Join(c, "\n")))
+	}
+}
+
+// État illisible + cache périmé « en marche » : refus F17 (rien démarré, rien fermé, rien écrit) — jamais une lecture directe sur la foi du cache.
+func TestGate353EtatIllisibleCachePerimeRefus(t *testing.T) {
+	u := stoppedProject353(t)
+	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
+	staleCache353(t, u)
+	flag353(t, u, "failinspect")
+	before := len(strings.Split(u.calls(), "\n")) - 1
+	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
+	if r["ok"] == true || strings.Contains(envFile328(u), "vim") {
+		t.Errorf("écriture acceptée malgré l'état illisible : %v", r)
+	}
+	if c := since353(u, before); count353(c, "start") != 0 || count353(c, "stop") != 0 {
+		t.Errorf("démarré/fermé malgré l'état illisible :\n%s", short(strings.Join(c, "\n")))
 	}
 }
