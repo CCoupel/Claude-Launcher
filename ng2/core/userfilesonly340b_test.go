@@ -396,3 +396,58 @@ func TestStartRawFailureFixedMessage340F8(t *testing.T) {
 		t.Errorf("texte du moteur dans le message : %v", err)
 	}
 }
+
+// F10 rollback : le dépôt du marqueur dans le conteneur recréé échoue → le nouveau est supprimé SANS -v, l'ancien reprend son nom, jamais de start du nouveau, aucun marqueur déposé.
+func TestStartFilesOnlyRecreateMarkerFailureRollsBack340F10(t *testing.T) {
+	u := upgDocker(t, "4", false)
+	b, _ := os.ReadFile(filepath.Join(u.dir, "docker"))
+	s := strings.Replace(string(b), "  exec)\n", "  cp) echo \"CANARY-CP tcp://10.5.5.5:2376\" >&2; exit 1 ;;\n  exec)\n", 1)
+	if s == string(b) {
+		t.Fatal("faux docker : branche exec introuvable")
+	}
+	_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(s), 0o755)
+	old, oldx := userFilesWait, userExecReadyWait
+	userFilesWait, userExecReadyWait = time.Second, time.Second
+	t.Cleanup(func() { userFilesWait, userExecReadyWait = old, oldx })
+	err := u.e.StartUserFilesOnly("cat", "p")
+	if err == nil {
+		t.Fatal("échec du dépôt du marqueur sans erreur")
+	}
+	if strings.Contains(err.Error(), "CANARY") || strings.Contains(err.Error(), "10.5.5.5") {
+		t.Errorf("texte du moteur dans le message : %v", err)
+	}
+	cb, _ := os.ReadFile(filepath.Join(u.dir, "calls.log"))
+	var lines []string
+	for _, l := range strings.Split(string(cb), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	idx := func(prefix string, from int) int {
+		for i := from; i < len(lines); i++ {
+			if strings.HasPrefix(lines[i], prefix) {
+				return i
+			}
+		}
+		return -1
+	}
+	ic := idx("create ", 0)
+	icp := idx("cp ", ic+1)
+	irm := idx("rm -f ", icp+1)
+	ire := idx("rename ", irm+1)
+	if ic < 0 || icp < 0 || irm < 0 || ire < 0 {
+		t.Fatalf("create → cp → rm -f → rename attendus :\n%s", short328(string(cb)))
+	}
+	if strings.Contains(lines[irm], " -v") {
+		t.Errorf("suppression du nouveau conteneur avec -v : %s", lines[irm])
+	}
+	if !strings.HasSuffix(lines[ire], " "+u.obj) || strings.Contains(lines[ire], u.obj+" ") && strings.HasPrefix(lines[ire], "rename "+u.obj+" ") {
+		t.Errorf("l'ancien n'est pas rétabli sous le nom du projet : %s", lines[ire])
+	}
+	if s := idx("start ", icp+1); s >= 0 && s < irm {
+		t.Errorf("start du nouveau conteneur avant le rollback :\n%s", short328(string(cb)))
+	}
+	if _, serr := os.Stat(filepath.Join(u.dir, "files", "cl-files-only")); serr == nil {
+		t.Error("marqueur orphelin")
+	}
+}
