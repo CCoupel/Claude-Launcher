@@ -794,5 +794,30 @@ func (e Engine) WriteUserEnv(cat, name string, content []byte) error {
 	if err := e.ownerOf(obj); err != nil {
 		return err
 	}
-	return e.safeWrite(obj, UserProjectDir(cat, name)+"/env.yaml", content, maxUserEnvFile)
+	return e.safeWrite(obj, UserEnvPathOf(cat, name, "env.yaml"), content, maxUserEnvFile)
 }
+
+// EnsureUserReadable : le conteneur du projet est en marche et répond à un exec — démarré au besoin SANS session (lecture et édition de l'environnement du projet, arrêté ou non : #328 O1, comme F5).
+// started : il vient d'être démarré. Aucune ouverture : le démarrage du conteneur attend l'environnement du projet (phase env) jusqu'à la prochaine ouverture.
+func (e Engine) EnsureUserReadable(cat, name string, running bool) (started bool, err error) {
+	obj := e.ObjectName(cat, name)
+	if !running {
+		if err := e.StartUserProject(cat, name); err != nil {
+			return false, err
+		}
+		started = true
+	}
+	deadline := time.Now().Add(userExecReadyWait)
+	for {
+		if e.Exec(obj, false, nil, io.Discard, "true") == nil {
+			return started, nil
+		}
+		if time.Now().After(deadline) {
+			return started, errors.New("le conteneur du projet ne répond pas encore : réessaie dans un instant")
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// userExecReadyWait : délai laissé à un conteneur démarré pour accepter un exec (variable : tests).
+var userExecReadyWait = 90 * time.Second

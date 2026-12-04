@@ -60,12 +60,25 @@ func (e Engine) readUserFile(obj, abs string, max int) ([]byte, bool) {
 	return b, true
 }
 
-// UserEnvFiles : fichiers d'environnement présents dans le projet (nom → contenu).
+// userEnvDirName : dossier des fichiers d'environnement d'un projet (versionnés), comme pour l'admin et le contrat : <projet>/.claude-launcher/env.yaml.
+const userEnvDirName = ".claude-launcher"
+
+// UserEnvPathOf : chemin (dans le conteneur) d'un fichier d'environnement du projet : <projet>/.claude-launcher/<f>.
+func UserEnvPathOf(cat, name, f string) string {
+	return UserProjectDir(cat, name) + "/" + userEnvDirName + "/" + f
+}
+
+// UserEnvFiles : fichiers d'environnement présents dans le projet (nom → contenu), lus à <projet>/.claude-launcher/ ; repli en lecture sur la racine du projet (emplacement des
+// versions antérieures à #328) quand le fichier n'existe pas à la place officielle.
 func (e Engine) UserEnvFiles(cat, name string) (map[string][]byte, error) {
 	obj, dir := e.ObjectName(cat, name), UserProjectDir(cat, name)
 	files := map[string][]byte{}
 	for _, f := range userEnvFiles {
-		if b, ok := e.readUserFile(obj, dir+"/"+f, maxUserEnvFile); ok {
+		b, ok := e.readUserFile(obj, UserEnvPathOf(cat, name, f), maxUserEnvFile)
+		if !ok {
+			b, ok = e.readUserFile(obj, dir+"/"+f, maxUserEnvFile)
+		}
+		if ok {
 			if len(b) > maxUserEnvFile {
 				return nil, fmt.Errorf("%s : fichier trop gros (64 Kio au plus)", f)
 			}
