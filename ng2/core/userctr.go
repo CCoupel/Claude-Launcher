@@ -483,11 +483,16 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 			start = []byte(UserStartCommandResume(cat, name, t.Resume.ClaudeOptions, *t.Resume, r, rok))
 		}
 		snotes, serr := e.userNewSessionWithEnv(obj, out, tok, t.SessionEnv, image, "new-session", "-d", "-s", CtrSession, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h), "-c", dir)
+		raced := false
 		if serr != nil {
-			return CtrOpen{}, fmt.Errorf("tmux du projet : %w", serr)
+			// un 2e ouvreur (autre launcher) a créé la session entre notre contrôle et notre création (« duplicate session », #354) : on s'y rattache, sans rien retaper dedans
+			if e.Exec(obj, false, nil, io.Discard, TmuxIn("has-session", "-t", "="+CtrSession)...) != nil {
+				return CtrOpen{}, fmt.Errorf("tmux du projet : %w", serr)
+			}
+			raced = true
 		}
 		notes = append(notes, snotes...)
-		if len(start) > 0 {
+		if len(start) > 0 && !raced {
 			_ = e.Exec(obj, false, nil, out, TmuxIn("send-keys", "-t", "="+CtrSession+":", string(start), "Enter")...)
 		}
 	}
