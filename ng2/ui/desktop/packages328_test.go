@@ -140,7 +140,7 @@ func TestClientBandeauRafraichir337(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(b)
-	for _, need := range []string{"['start', 'wait', 'state']", "usr && i === 0 ? 'run'", "done: true, msg: r.msg || 'rafraîchissement impossible'", "wait: 'attente du conteneur'"} {
+	for _, need := range []string{"['start', 'ctr', 'git']", "usr && i === 0 ? 'run'", "done: true, msg: r.msg || 'rafraîchissement impossible'"} {
 		if !strings.Contains(s, need) {
 			t.Errorf("bandeau #337 : %q absent", need)
 		}

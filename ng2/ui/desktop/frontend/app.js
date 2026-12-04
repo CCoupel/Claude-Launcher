@@ -642,7 +642,7 @@ function renderTree() {
 // ── Rafraîchir un projet, bandeau d'étapes (#158) ───────────────────────────
 // Un bandeau par projet rafraîchi, en tête de ses cartes : une coche par étape de l'évènement `refresh`.
 // Fin sans erreur : il disparaît ; avec erreur : il reste en rouge jusqu'à × ou au rafraîchissement suivant.
-const REFRESH_LABELS = { start: 'démarrage', wait: 'attente du conteneur', state: 'état', ctr: 'conteneur / pod', session: 'session', git: 'git', github: 'GitHub', tpl: 'template', usage: 'consommation' };
+const REFRESH_LABELS = { start: 'démarrage', ctr: 'conteneur / pod', session: 'session', git: 'git', github: 'GitHub', tpl: 'template', usage: 'consommation' };
 const REFRESH_IDS = ['ctr', 'session', 'git', 'github', 'tpl', 'usage'];
 const refreshBands = {};
 function refreshBand(path) {
@@ -678,13 +678,13 @@ async function refreshProject(path) {
   // bandeau posé avant l'appel : un évènement `done` arrivé avant le retour du call le remplace/l'efface correctement
   const prev = refreshBands[path];
   const usr = !!(whoSpace && whoSpace.admin === false); // espace utilisateur : appel bloquant (démarrage, attente d'un exec, relecture), sans évènements d'étapes
-  const ids = usr ? (r0 && r0.stopped ? ['start', 'wait', 'state'] : ['state']) : (r0 && r0.stopped ? ['start'].concat(REFRESH_IDS) : REFRESH_IDS); // projet arrêté : étape « démarrage » en tête
+  const ids = usr ? (r0 && r0.stopped ? ['start', 'ctr', 'git'] : ['ctr', 'git']) : (r0 && r0.stopped ? ['start'].concat(REFRESH_IDS) : REFRESH_IDS); // projet arrêté : étape « démarrage » en tête
   refreshBands[path] = { name: r0 ? r0.name : '', steps: ids.map((id, i) => ({ id, state: usr && i === 0 ? 'run' : 'wait' })), done: false, msg: '' };
   if (path === S.cursor) renderCards();
   let r;
   try { r = await call('refreshProject', { path }); } catch (e) { r = { ok: false, msg: e.message }; }
   if (r && r.ok === false && usr && Array.isArray(r.steps)) { // échec nommé : le bandeau reste, en rouge, sur l'étape en défaut (× pour le fermer)
-    const done = new Set(r.steps), bad = r.phase === 'state' ? 'state' : (r.phase === 'start' && !done.has('start') ? 'start' : 'wait');
+    const done = new Set((r.steps || []).map((x) => (x === 'wait' ? 'ctr' : x === 'state' ? 'git' : x))), bad = r.phase === 'state' || r.phase === 'git' ? 'git' : (r.phase === 'start' ? 'start' : 'ctr'); // évènements : start (si arrêté), ctr (le conteneur répond), git (état relu)
     refreshBands[path] = { name: r0 ? r0.name : '', steps: ids.map((id) => ({ id, state: id === bad ? 'err' : (done.has(id) ? 'ok' : 'wait') })), done: true, msg: r.msg || 'rafraîchissement impossible' };
     if (path === S.cursor) renderCards();
     projFlash(path, r.msg || 'rafraîchissement impossible');

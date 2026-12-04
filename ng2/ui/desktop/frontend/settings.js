@@ -1714,6 +1714,7 @@ const LAYOUT_LABELS = { top: 'Leader en haut', left: 'Leader à gauche' }; // #1
 // absent = en marche) ; l'héritage (commun, template) est dans `merged` (aperçu fusionné). Rien n'est démarré à l'affichage.
 const PJ_STOPPED_MSG = 'Projet arrêté : l\'environnement est un fichier du projet. Démarre-le pour le modifier.';
 const PJ_STOPPED_IMG = 'projet arrêté : démarre-le (ou ouvre-le) pour changer l\'image';
+const PJ_FILES_HELP = 'docker / podman : un conteneur créé par une ancienne version est recréé par ce démarrage (son système de fichiers est perdu, le setup est rejoué à la prochaine ouverture) ; le volume du projet est conservé.';
 const PJ_FILES_MSG = 'Démarré (fichiers seulement) — Ouvrir pour démarrer complètement.';
 // bouton « Démarrer (fichiers seulement) » : projectStart { path, filesOnly: true } ; bloquant (jusqu'à ~90 s), réponse { ok, ctrState } ou refus { ok:false, msg }
 const pjEnvState = (r) => (stUserSpace() && r && ['stopped', 'files', 'running'].includes(r.ctrState) ? r.ctrState : 'running');
@@ -1736,6 +1737,7 @@ function pjStateBox(r, path) { // message unique + boutons ; null si le conteneu
     const sf = el('button', 'btn sm', ST.pj && ST.pj.starting ? 'Démarrage…' : 'Démarrer (fichiers seulement)'); sf.id = 'pjf-startfiles'; sf.disabled = !!(ST.pj && ST.pj.starting);
     sf.title = 'démarre le conteneur sans session ni paquets, pour lire et modifier l\'environnement'; sf.onclick = () => pjStartFiles(path);
     row.appendChild(sf);
+    b.appendChild(el('p', 'dim', PJ_FILES_HELP));
   }
   const op = el('button', 'btn sm pri', 'Ouvrir'); op.id = 'pjf-open'; op.title = 'démarrage complet du projet';
   op.onclick = () => { stClose(true); if (typeof openProject === 'function') openProject(path); };
