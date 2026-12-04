@@ -337,7 +337,11 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		defer unlock()
 		e = pe
 	}
-	release, herr := e.holdFilesSlot(context.Background(), cat, name) // #353 : une action « fichiers » en cours : sans question, on attend qu'elle ait refermé le projet ; le verrou est gardé pendant le démarrage (aucune action ne s'intercale, F12)
+	base := t.Ctx
+	if base == nil {
+		base = context.Background()
+	}
+	release, herr := e.holdFilesSlot(base, cat, name) // #353 : une action « fichiers » en cours : sans question, on attend qu'elle ait refermé le projet ; le verrou est gardé pendant le démarrage (aucune action ne s'intercale, F12)
 	if herr != nil {
 		return CtrOpen{}, herr
 	}
@@ -357,7 +361,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 			return CtrOpen{}, err
 		}
 	}
-	wctx := withFailRecorder(context.Background(), func(msg string) { e.writeFail(cat, name, msg) })
+	wctx := withFailRecorder(base, func(msg string) { e.writeFail(cat, name, msg) })
 	// démarrage : tant qu'il attend l'environnement du projet (phase « env », #328) ou qu'il est déjà prêt, les fichiers du projet sont lisibles (stockage et outils faits)
 	atEnv, err := e.waitUserReadyEnv(wctx, obj, out, userReadyWait, true)
 	if errors.Is(err, errStillFilesMode) { // marqueur « fichiers » resté sur un conteneur arrêté (démarrage manqué d'une action) : consommé par ce démarrage, le suivant est complet

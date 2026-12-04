@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -180,7 +181,18 @@ func (t *projTerm) prepareUser() error {
 	ct, ctNotes := uo.u.claudeForOpen()
 	ghNotes = append(ghNotes, ctNotes...)
 	ucfg := uo.u.config() // la configuration de SON espace, jamais celle de l'admin (§7 bis)
+	// l'ouverture s'arrête avec l'onglet (Fermer, Forcer, détachement) : sans cela l'attente du démarrage et le verrou du projet survivent à la fermeture et la relance reste sur « démarrage en cours »
+	octx, ocancel := context.WithCancel(context.Background())
+	defer ocancel()
+	go func() {
+		select {
+		case <-t.stop:
+			ocancel()
+		case <-octx.Done():
+		}
+	}()
 	op, err := uo.e.OpenUserProject(uo.key, uo.cat, uo.nm, core.CtrOpenIO{
+		Ctx:         octx,
 		Out:         t,
 		In:          bufio.NewReader(&lineReader{t: t}),
 		Start:       func() []byte { return []byte(core.UserStartCommandWith(uo.cat, uo.nm, ucfg.ClaudeOptions)) },
