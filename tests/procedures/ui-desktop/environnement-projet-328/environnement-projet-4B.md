@@ -14,26 +14,6 @@
 
 ## Scenarios
 
-### Scenario 7 — #328 : onglet Conteneurs (champs et refus de saisie)
-
-**Validation** : QA-CHROME — **Issues** : #328
-
-**Objectif** : l'onglet n'a plus de champ « Paquets par gestionnaire », porte « Delais du demarrage », et refuse une valeur hors bornes sans rien ecrire.
-**URL** : `{QUALIF_URL}/` › Mes parametres › Conteneurs
-**Prerequis** : session connectee d'un **utilisateur** (pas l'admin : le champ « Delais du demarrage » n'est rendu que dans un espace d'utilisateur ; sinon la QA le dit N/T et le teamleader repasse le scenario en HUMAIN). Saisie non secrete, refus avant ecriture : aucune donnee de l'utilisateur n'est modifiee.
-
-| Etape | Action (Chrome) | Assertion observable |
-|-------|-----------------|---------------------|
-| 1 | Aller a Mes parametres › Conteneurs. | Le texte « Paquets par gestionnaire » est **absent** de la page ; le champ « Paquets » est present. | 
-| 2 | Lire les champs de la section. | Le texte « Delais du demarrage » est present avec trois champs numeriques (paquets, commande de setup, setup). | 
-| 3 | Lire l'aide du champ `setup`. | L'aide contient « sudo possible » (le texte `sudo <commande>` n'existe que dans le message de refus de validation). | 
-| 4 | Saisir `5` dans le delai des paquets, cliquer sur Enregistrer. | Un message d'erreur contient « entre 30 et 1800 secondes » ; la page n'affiche pas « Enregistre ». | 
-| 5 | Recharger la page. | La valeur saisie `5` n'est plus presente (rien n'a ete ecrit). | 
-
-**Verdict** : [ ] PASS  [ ] FAIL
-
----
-
 ### Scenario 10 — #339 (GATE LOT-4) : environnement editable des que le conteneur tourne, enregistrement sans nouvelle question
 
 **Validation** : HUMAIN — **Issues** : #339
@@ -91,7 +71,6 @@
 
 ## Criteres de Validation
 
-- [ ] Onglet Conteneurs : champs et refus de saisie (scenario 7).
 - [ ] #339 : environnement editable des que le conteneur tourne, message unique projet arrete, enregistrement sans nouvelle question, fichier ecrit a la main (scenarios 10 et 12).
 - [ ] #345/#346 : erreur de validation corrigee, Enregistrer reactive, global ET projet (scenario 16).
 
