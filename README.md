@@ -543,6 +543,10 @@ setup:                                   # une commande par ligne, sous votre ui
 timeouts: {packages: 600, setup: 1200}   # secondes entières, facultatif
 ```
 
+- **Déjà installés, inutile de les déclarer** : `tmux`, `git`, `curl`, `gh` et `sudo` sont toujours présents dans
+  le conteneur d'utilisateur. `gh` n'est pas un « paquet » parce qu'il sert à la connexion git de chaque session
+  (`gh auth setup-git`) : il doit exister avant l'approbation de l'environnement du projet, et un paquet pourrait
+  être retiré d'une configuration et casser git. Il a donc son propre traitement, pas celui de `packages`.
 - **Paquets** : sans préfixe, le gestionnaire de l'image est utilisé (`apt`, `apk`, `dnf`, `zypper`). Un préfixe
   d'un autre gestionnaire que celui de l'image rend l'entrée **ignorée** (une même configuration sert à plusieurs
   images). `packages_by_manager` est **obsolète** : il est converti en entrées préfixées (avertissement affiché) ;

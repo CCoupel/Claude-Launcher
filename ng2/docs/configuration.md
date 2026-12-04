@@ -62,6 +62,11 @@ prefer: podman                       # backend proposé par défaut (facultatif)
 
 #### Paquets, format et délais (v7.1.1, #328)
 
+- **Déjà installés, inutile de les déclarer** : `tmux`, `git`, `curl`, `gh` et `sudo` sont toujours présents dans le
+  conteneur d'utilisateur. `gh` n'est pas un paquet d'environnement : le launcher l'utilise pour la connexion git de
+  chaque session (`gh auth setup-git`), donc il doit exister avant l'approbation de l'environnement du projet
+  (qui n'est connu qu'après elle). Un paquet pourrait être retiré de la configuration et casser git ; `gh` a donc
+  son propre traitement (nom selon la distribution, délai fixe de 90 s).
 - **Format unique** : chaque entrée de `packages` est `[gestionnaire:]nom` — `gh`, `apt:jq`, `apk:github-cli`,
   `dnf:libpq-devel`. Sans préfixe, le gestionnaire de l'image est utilisé (`apt`, `apk`, `dnf`, `zypper`) ; une
   entrée préfixée d'un autre gestionnaire que celui de l'image est **ignorée sans erreur** (une même configuration
