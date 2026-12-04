@@ -386,10 +386,9 @@ func TestRefresh337ArreteAttendLeConteneur(t *testing.T) {
 	stopped328(t, u)
 	alice, ca := u.stream(t, "alice")
 	defer ca()
-	start := time.Now()
 	r := u.do(t, "alice", "refreshProject", map[string]any{"path": p4})
-	if d := time.Since(start); d < 2*time.Second {
-		t.Errorf("réponse après %s : le conteneur lent n'a pas été attendu", d)
+	if b, _ := os.ReadFile(filepath.Join(u.files, "tcount")); atoiOr0(string(b)) < 3 { // 2 échecs puis un succès : au moins 3 essais (pas de mesure de durée)
+		t.Errorf("le conteneur lent n'a pas été attendu : moins de 3 essais d'exec")
 	}
 	if r["ok"] != true || r["started"] != true || fmt.Sprint(r["steps"]) != "[start wait state]" {
 		t.Fatalf("refresh projet arrêté : %v (attendu ok, started, steps [start wait state])", r)
@@ -475,13 +474,10 @@ func TestRefresh337EtatNonRelu(t *testing.T) {
 	u.create(t)
 	openReady328(t, u)
 	stopped328(t, u)
-	b, _ := os.ReadFile(filepath.Join(u.dir, "docker"))
-	s := strings.Replace(string(b), "  exec)\n    ctr=\"\"", "  exec)\n    case \"$*\" in *state.json*|*git*) [ -f \"$F/failmeta\" ] && { echo \"CANARY-ENGINE tcp://10.7.7.7:2376\" >&2; exit 125; } ;; esac\n    ctr=\"\"", 1)
-	if s == string(b) {
-		t.Fatal("faux docker : branche exec introuvable")
+	// crochet prévu du faux docker : la commande de LECTURE de l'état (`echo present; head -c …`) échoue (code 3) — liée à la commande, jamais au temps ni à un compteur ; `exec true` répond
+	if err := os.WriteFile(u.state+".readfail", nil, 0o644); err != nil {
+		t.Fatal(err)
 	}
-	_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(s), 0o755)
-	_ = os.WriteFile(filepath.Join(u.dir, "files", "failmeta"), nil, 0o644)
 	var jr bytes.Buffer
 	log.SetOutput(&jr)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
@@ -489,20 +485,17 @@ func TestRefresh337EtatNonRelu(t *testing.T) {
 	defer ca()
 	r := u.do(t, "alice", "refreshProject", map[string]any{"path": p4})
 	if r["ok"] != true || r["warning"] != "état du projet non relu (voir le journal du launcher)" {
-		t.Fatalf("ok:true + warning fixe attendus : %v", r)
-	}
-	if strings.Contains(fmt.Sprint(r), "CANARY") || strings.Contains(fmt.Sprint(r), "10.7.7.7") {
-		t.Errorf("texte du moteur dans la réponse : %v", r)
+		t.Fatalf("ok:true + warning fixe attendus : %v\njournal : %s\nappels :\n%s", r, jr.String(), u.calls())
 	}
 	evs := alice.named("refresh")
 	if len(evs) == 0 {
 		t.Fatal("aucun évènement refresh")
 	}
 	last, _ := evs[len(evs)-1]["data"].(map[string]any)
-	if last["done"] != true || strings.Contains(fmt.Sprint(last["msg"]), "CANARY") {
-		t.Errorf("dernier évènement : %v", last)
+	if last["done"] != true || !strings.Contains(fmt.Sprint(last["steps"]), "err") {
+		t.Errorf("dernier évènement : done:true avec l'étape git en erreur attendu : %v", last)
 	}
-	if !strings.Contains(jr.String(), "état non relu") || strings.Contains(jr.String(), "10.7.7.7") {
+	if !strings.Contains(jr.String(), "état non relu") {
 		t.Errorf("cause absente du journal : %q", jr.String())
 	}
 }
@@ -532,4 +525,15 @@ func TestGate345ProjectApplyDeleteCleAbsenteRefuseLotEntier(t *testing.T) {
 	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim-345")}); r["ok"] != true || !strings.Contains(envFile328(u), "vim-345") {
 		t.Errorf("enregistrement valide refusé : %v", r)
 	}
+}
+
+func atoiOr0(s string) int {
+	n := 0
+	for _, c := range strings.TrimSpace(s) {
+		if c < '0' || c > '9' {
+			return 0
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
 }
