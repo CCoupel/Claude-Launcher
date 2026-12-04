@@ -2,6 +2,32 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261204-b] — v7.1.1 LOT-5 (#343, #344) : onglet « Projet » et suppression d'un projet
+
+- **[NEW]** `project-delete.md` (nouveau contrat) :
+  - onglet « 📁 Projet » dans la fenêtre de réglages (admin et utilisateur) ;
+  - rubrique « PROJET SÉLECTIONNÉ » retirée de « Mes paramètres » ;
+  - menu contextuel inchangé depuis #342 (Ouvrir, Fermer, Rafraîchir, Forcer la fermeture…, Déplacer, Réglages ;
+    dégradé : Purger…) ; « Réglages » ouvre l'onglet ; backend (admin) et « Éditer en YAML » sont dans l'onglet ;
+    aucune entrée « Supprimer ».
+- **[NEW]** méthode `projectDeleteInfo` (classe Lecture) : état, vérification git **sans réseau ni jeton** (dernier
+  état connu, date du dernier fetch), éléments supprimés et conservés, jeton à usage unique de 5 min.
+  `start:"files"` sur clic seulement.
+- **[CHANGED — BREAKING interne]** `projectDelete` :
+  - jeton obligatoire ;
+  - dossier du projet supprimé **seulement** si `deleteStorage` ;
+  - `acceptUnverified` exigé si git n'est pas propre ou pas vérifié ; `confirmName` exigé si en plus le stockage est
+    supprimé ;
+  - refus si une session existe ;
+  - plus de démarrage complet ;
+  - vaut aussi pour les projets de l'**admin** (dossier sur le hub, affectation, couleur, `trust.json`).
+  - L'ancien `projectDelete` (sans interface, absent de `auth.md`, dossier toujours supprimé, démarrage complet) est
+    **remplacé** sous le même nom et désormais **déclaré** dans `auth.md` §4.
+- **[NEW]** git durci (configuration du dépôt qui exécute une commande → vérification impossible) ; garde du dossier
+  (`realpath` exact, aucun lien) ; audit `project.delete` ; jamais de PVC, volume ni `sudo`.
+- **[NEW]** `auth.md` §4 : `projectDelete` (Projets et backends), `projectDeleteInfo` (Lecture). L'admin ne
+  supprime jamais le projet d'un autre utilisateur (méthode R1 distincte, non livrée).
+
 ## [20261204] — v7.1.1 LOT-4 (#328) : transport réalisé, version du démarrage
 
 - **[CHANGED — réalisation]** `user-backends.md` §5 bis : transport de `CL_PKGS`/`CL_SETUP`/`CL_WATCH`/`CL_TIMEOUT_*`/`CL_ENV_FP` par exec sous l'uid (stdin)
@@ -15,10 +41,43 @@
   - redémarrage seulement : k8s, suppression du pod ; docker/podman, `restart` ;
   - attente sans délai en phase `env` hors ouverture ;
   - ce qui est perdu au redémarrage (k8s : hors volume).
-- **[CHANGED]** §5 bis, §8 : un conteneur à `cl.boot` < `4` dont la mise à niveau est **refusée** ne reçoit pas
+- **[CHANGED]** §5 bis, §8 : un conteneur à `cl.boot` < `4` (puis < `5`, voir plus bas) dont la mise à niveau est **refusée** ne reçoit pas
   l'environnement. Il n'y a ni seconde question ni redémarrage, et un bandeau nommé s'affiche. « Prêt » sans phase
   `env` avec un environnement attendu donne ce même bandeau, jamais un succès silencieux. Pour `cl.boot` = `3`, la
   question et le bandeau ne disent plus « sans gh ni sudo ».
+- **[CHANGED — GATE LOT-4, décision de l'utilisateur du 2026-12-04 ; remplace O1]** §5 bis « Paramétrage de
+  l'environnement du projet », §6 bis, §7 bis :
+  - **chemin** `<projet>/.claude-launcher/env.yaml` (et `env-template.yaml`), avec repli de lecture sur la racine et
+    écriture dans `.claude-launcher/`. À l'ouverture, un `env.yaml` présent seulement à la racine est déplacé ; son
+    contenu est inchangé, donc l'approbation reste valide. Correction d'un écart du code, qui lisait la racine ;
+  - **éditable dès que le conteneur tourne** (exec sous l'uid) : fin du verrou « projet ouvert » et de la lecture
+    seule. Conflit par condensé ;
+  - **projet arrêté** : un message unique et deux actions, « Démarrer (fichiers seulement) » ou « Ouvrir ». Rien
+    n'est démarré à l'affichage ;
+  - **[NEW] démarrage minimal « fichiers seulement »**, sur action explicite seulement :
+    - il joue les étapes 0 à 3 (gardes du stockage comprises), puis la phase `files` ; jamais `ready` ;
+    - pid 1 sous l'uid ; ni outils, ni gh, ni sudo, ni session, ni jeton ;
+    - signal du mode : marqueur `/etc/cl-files-only` (docker/podman) ou `CL_START_MODE=files` (k8s, liste fermée) ;
+    - l'ouverture redémarre complètement, sans question ;
+  - **règle précisée** : un projet arrêté n'est jamais démarré complètement par un réglage ; seul le démarrage
+    minimal, sur clic, est possible ;
+  - **[NEW]** un enregistrement par l'interface re-scelle l'approbation, si le template est déjà approuvé. Une
+    modification hors de l'interface reste soumise à l'approbation.
+- **[CHANGED]** §8 : `userBootVersion` **4 → 5** (script avec le mode `files`). Un conteneur `cl.boot=4` est mis à
+  niveau à l'ouverture, avec `[o/N]` si une session existe. Textes propres à la v4 → v5. Un refus **empêche** l'application de
+  l'environnement, comme pour `cl.boot` < `4` : l'appliquer exigerait un redémarrage, donc une seconde question,
+  interdite. Bandeau « mise à niveau du conteneur reportée (démarrage « fichiers seulement » indisponible) : Ferme
+  puis Ouvre le projet » ; l'environnement s'applique à l'ouverture qui suit la mise à niveau (aligné sur le code,
+  5b6dabb).
+- **[NEW]** §8, §5 bis : avant un démarrage « fichiers seulement », un conteneur arrêté à `cl.boot` < `5` est mis à la
+  définition courante sans question (k8s : patch du gabarit ; docker/podman : recréation P27). Le launcher attend la
+  **phase `files`** (gardes du stockage passées, 120 s), pas seulement un exec qui répond.
+- **[CHANGED — aligné sur le code, plus strict]** §6 bis : le re-scellement se fait dans un exec distinct, sur le
+  condensé du contenu écrit, et seulement si **tout** l'ensemble lu à l'affichage était approuvé (template **et**
+  `env.yaml`).
+- **[NEW]** `auth.md` §4 : méthode `projectStart` (`filesOnly: true`), classe « Projets et backends » (vérifiée).
+- **[CHANGED — doc]** §5 bis étape 4, §7 bis (aide du champ « Paquets ») : `tmux git curl gh sudo` sont **toujours
+  installés** par le démarrage, inutile de les déclarer.
 - **[CHANGED — précision]** §7 bis : expression des noms identique dans le code et le contrat (dernier caractère
   alphanumérique, jamais `-` ni `+`) ; noms terminés par `.deb`, `.rpm` ou `.apk` refusés nommément. Couplage `DISABLE_AUTOUPDATER=1` ↔ attente figé par un test.
 
