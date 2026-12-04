@@ -260,6 +260,21 @@
 
 ---
 
+### Scenario 15 — #340 : conteneur ancien (cl.boot=4), mise a niveau refusee
+
+**Validation** : HUMAIN — **Issues** : #340
+
+**Objectif** : refuser la mise a niveau d'un conteneur cl.boot=4 ne pose jamais de 2e question et ne redemarre rien ; l'environnement modifie est dit non applique.
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Projet cree par la version precedente (cl.boot=4), session ouverte ; modifier l'environnement ; Ouvrir ; repondre « n » a la mise a niveau. | Une seule question ; session intacte ; bandeau « environnement modifie non applique : ouvre le projet apres la mise a niveau du conteneur ». | | |
+| 2 | Meme projet, environnement inchange ; Ouvrir ; refuser. | Aucun bandeau d'environnement. | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
 ## Criteres de Validation
 
 - [ ] Un projet neuf n'est « pret » qu'apres ses paquets et son setup (scenarios 1-2).

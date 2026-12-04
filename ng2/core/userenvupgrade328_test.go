@@ -146,3 +146,85 @@ func TestUpgradeV4NoSessionAndCurrentUntouched340(t *testing.T) {
 		t.Errorf("conteneur à jour recréé :\n%s", short328(calls))
 	}
 }
+
+// ── cl.boot=4 refusé de mise à niveau (#340) : quatre cas, jamais de 2e question ni de restart ──
+
+const notAppliedV4_340 = "environnement modifié non appliqué : ouvre le projet après la mise à niveau du conteneur"
+
+// v4Faux340 : faux docker à marqueurs. phase/env-fp/ready lus dans files/ ; un dépôt d'environnement (sh -c … env.new) est journalisé dans deposited et fait passer en « prêt ».
+func v4Faux340(t *testing.T, phase string, ready bool, envFP string) upg327 {
+	t.Helper()
+	u := withEnv328(t, upgDocker(t, "4", true))
+	f := filepath.Join(u.dir, "files")
+	if phase != "" {
+		_ = os.WriteFile(filepath.Join(f, "phase"), []byte(phase), 0o644)
+	}
+	if ready {
+		_ = os.WriteFile(filepath.Join(f, "ready"), nil, 0o644)
+	}
+	if envFP != "" {
+		_ = os.WriteFile(filepath.Join(f, "env-fp"), []byte(envFP), 0o644)
+	}
+	b, _ := os.ReadFile(filepath.Join(u.dir, "docker"))
+	s := strings.Replace(string(b), "      *tee*)", `      *"cat "*"/phase") cat "$F/phase" 2>/dev/null || exit 1 ;;
+      *"cat "*"/env-fp") cat "$F/env-fp" 2>/dev/null || exit 1 ;;
+      *"test -f "*"/ready") [ -f "$F/ready" ] || exit 1 ;;
+      *env.new*) cat > "$D/deposited"; : > "$F/ready"; echo ready > "$F/phase" ;;
+      *tee*)`, 1)
+	if s == string(b) {
+		t.Fatal("faux docker : branche tee introuvable")
+	}
+	_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(s), 0o755)
+	return u
+}
+
+func deposited340(u upg327) bool {
+	_, err := os.Stat(filepath.Join(u.dir, "deposited"))
+	return err == nil
+}
+
+// (b) conteneur qui ATTEND l'environnement (phase env) : dépôt seul, « prêt » atteint, ni question ni restart.
+func TestV4RefusedAtEnvPhaseDepositOnly340(t *testing.T) {
+	u := v4Faux340(t, "env", false, "")
+	_, calls, out := u.open(t, "n\n")
+	if !deposited340(u) {
+		t.Errorf("environnement non déposé en phase env :\n%s", short328(calls))
+	}
+	if ph, _ := os.ReadFile(filepath.Join(u.dir, "files", "phase")); strings.TrimSpace(string(ph)) == "env" {
+		t.Error("le conteneur est resté en phase env")
+	}
+	if restarted328(calls) || changed(calls) {
+		t.Errorf("restart/modification :\n%s", short328(calls))
+	}
+	if strings.Count(out, "[o/N]") > 1 {
+		t.Errorf("2e question :\n%s", out)
+	}
+}
+
+// (c) déjà prêt, env-fp différent : rien n'est déposé, bandeau « modifié non appliqué ».
+func TestV4RefusedReadyEnvChangedBanner340(t *testing.T) {
+	u := v4Faux340(t, "ready", true, "0000000000000000")
+	o, calls, out := u.open(t, "n\n")
+	if deposited340(u) || restarted328(calls) || changed(calls) {
+		t.Errorf("dépôt, restart ou modification :\n%s", short328(calls))
+	}
+	if !strings.Contains(out+strings.Join(o.Notices, "\n"), notAppliedV4_340) {
+		t.Errorf("bandeau absent : %q\n%s", o.Notices, out)
+	}
+	if strings.Count(out, "[o/N]") > 1 {
+		t.Errorf("2e question :\n%s", out)
+	}
+}
+
+// (d) déjà prêt, env-fp identique : aucun bandeau d'environnement.
+func TestV4RefusedReadyEnvUnchangedNoBanner340(t *testing.T) {
+	fp := UserEnvFingerprint(MergeUserEnv(EnvSpec{}, lvl328(t, "packages: [jq]\n")))
+	u := v4Faux340(t, "ready", true, fp)
+	o, calls, out := u.open(t, "n\n")
+	if deposited340(u) || restarted328(calls) || changed(calls) {
+		t.Errorf("dépôt, restart ou modification :\n%s", short328(calls))
+	}
+	if strings.Contains(out+strings.Join(o.Notices, "\n"), "environnement modifié non appliqué") || strings.Contains(out+strings.Join(o.Notices, "\n"), "environnement du projet non appliqué") {
+		t.Errorf("bandeau d'environnement à tort : %q\n%s", o.Notices, out)
+	}
+}
