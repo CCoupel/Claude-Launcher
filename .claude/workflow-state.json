@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.1",
   "version": "7.1.1",
   "started_at": "2026-12-02T11:08:51Z",
-  "updated_at": "2026-12-04T10:40:00Z",
+  "updated_at": "2026-12-04T12:00:00Z",
   "cycles": 2,
   "issue_nums": [
     304,
@@ -19,8 +19,17 @@
     319,
     320,
     325,
+    328,
+    337,
+    338,
+    339,
+    340,
+    342,
     343,
-    344
+    344,
+    345,
+    346,
+    347
   ],
   "milestone_num": 42,
   "plan": ".claude/workflow/plan-v7.1.1-rev3.md",
@@ -141,7 +150,112 @@
       "LOT-4": {
         "status": "in_progress",
         "issues": [
-          328
+          328,
+          338,
+          340,
+          339,
+          345,
+          346,
+          347,
+          337,
+          342
+        ],
+        "qualif": "7.1.1.9",
+        "note": "validé en trois GATE (décision utilisateur 2026-12-04) : même branche, même QUALIF, périmètre de plan de test par GATE",
+        "gate_order": [
+          "LOT-4A",
+          "LOT-4B",
+          "LOT-4C"
+        ],
+        "gates": {
+          "LOT-4A": {
+            "status": "pending",
+            "issues": [
+              328,
+              338,
+              340
+            ],
+            "depends_on": "aucune (indépendant de #347)",
+            "humain": {
+              "procedure": "tests/procedures/ui-desktop/environnement-projet-328/environnement-projet.md",
+              "scenarios": {
+                "328": [
+                  "1",
+                  "2",
+                  "3",
+                  "4",
+                  "5",
+                  "6",
+                  "7 QA-CHROME",
+                  "8 AUTO"
+                ],
+                "338": [
+                  "9"
+                ],
+                "340": [
+                  "11",
+                  "13",
+                  "15"
+                ]
+              }
+            }
+          },
+          "LOT-4B": {
+            "status": "pending",
+            "issues": [
+              339,
+              345,
+              346,
+              347
+            ],
+            "depends_on": "GATE LOT-4A + #347 corrigé et cycle QUALIF",
+            "humain": {
+              "procedure": "tests/procedures/ui-desktop/environnement-projet-328/environnement-projet.md",
+              "scenarios": {
+                "339": [
+                  "10",
+                  "12"
+                ],
+                "345": [
+                  "16"
+                ],
+                "346": [
+                  "16"
+                ],
+                "347": [
+                  "À ÉCRIRE après correction (vue fusionnée avec les paramètres globaux)"
+                ]
+              }
+            }
+          },
+          "LOT-4C": {
+            "status": "pending",
+            "issues": [
+              337,
+              342
+            ],
+            "depends_on": "GATE LOT-4B",
+            "humain": {
+              "procedure": "tests/procedures/ui-desktop/environnement-projet-328/environnement-projet.md",
+              "scenarios": {
+                "337": [
+                  "14"
+                ],
+                "342": [
+                  "À ÉCRIRE (menu final et menu dégradé), QA-CHROME possible"
+                ]
+              }
+            }
+          }
+        },
+        "labels_valid_humaine_a_poser": [
+          337,
+          345,
+          346
+        ],
+        "labels_valid_humaine_apres_scenario": [
+          347,
+          342
         ]
       },
       "LOT-5": {
@@ -150,7 +264,7 @@
           343,
           344
         ],
-        "depends_on": "LOT-4 validé",
+        "depends_on": "GATE LOT-4C",
         "plan": "_work/reports/plan-lot5-20261204-101500.md",
         "contract": "contracts/project-delete.md",
         "mockups": {
