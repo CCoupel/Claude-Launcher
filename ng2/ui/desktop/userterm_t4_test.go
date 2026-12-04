@@ -199,11 +199,20 @@ func (u *ut4) waitTab(t *testing.T, user, path, want string, d time.Duration) st
 			t.Logf("onglet %s : %q (attendu %q) — message %v, onglets %v", path, s, want, st["msg"], st["tabs"])
 		}
 		u.logOpenFailure(t, user, path)
-		c := strings.Split(u.calls(), "\n")
-		if len(c) > 40 {
-			c = c[len(c)-40:]
+		var c []string // les lignes ENV (canaris) et les sondages ps noient les commandes utiles : seules les commandes d'ouverture sont gardées, tronquées
+		for _, l := range strings.Split(u.calls(), "\n") {
+			if l == "" || strings.HasPrefix(l, "ENV:") || strings.Contains(l, "ARGV: ps ") {
+				continue
+			}
+			if len(l) > 230 {
+				l = l[:230] + "…"
+			}
+			c = append(c, l)
 		}
-		t.Logf("dernières commandes :\n%s", strings.Join(c, "\n"))
+		if len(c) > 60 {
+			c = c[len(c)-60:]
+		}
+		t.Logf("dernières commandes (sans ps ni ENV) :\n%s", strings.Join(c, "\n"))
 	}
 	return s
 }
