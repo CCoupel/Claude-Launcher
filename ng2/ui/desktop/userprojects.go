@@ -1034,10 +1034,26 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 		}
 		started = true
 	}
-	_ = e.RefreshUserMeta(p.Category, p.Project, time.Now()) // état rangé sur le backend ; un échec n'empêche pas le F5
+	steps := []string{}
+	if started {
+		steps = append(steps, "start")
+		// #337 : le démarrage rend la main dès `docker start` / `scale 1` : le conteneur est attendu (un exec doit aboutir) avant de relire l'état, sinon la relecture échoue en silence sur un pod encore en création
+		if werr := e.WaitUserExec(p.Category, p.Project); werr != nil {
+			u.invalidate()
+			u.pushState()
+			return map[string]any{"ok": false, "started": true, "steps": steps, "phase": "start", "msg": core.ScrubMessage(werr.Error())}, nil
+		}
+		steps = append(steps, "wait")
+	}
+	if merr := e.RefreshUserMeta(p.Category, p.Project, time.Now()); merr != nil { // état rangé sur le backend
+		u.invalidate()
+		u.pushState()
+		return map[string]any{"ok": false, "started": started, "steps": steps, "phase": "state", "msg": "état du projet non relu : " + core.ScrubMessage(merr.Error())}, nil
+	}
+	steps = append(steps, "state")
 	u.invalidate()
 	u.pushState()
-	return map[string]any{"ok": true, "started": started, "steps": []string{"start"}}, nil
+	return map[string]any{"ok": true, "started": started, "steps": steps}, nil
 }
 
 // projectPurge : efface la TRACE d'un projet dont l'objet a disparu ; jamais une commande vers le backend ni une suppression chez l'utilisateur.

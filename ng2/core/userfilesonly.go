@@ -175,3 +175,6 @@ if [ -e "$n" ]; then echo ignored; exit 0; fi
 		fmt.Fprintf(out, "  env.yaml à la racine ignoré : .claude-launcher/env.yaml fait foi\n")
 	}
 }
+
+// WaitUserExec : attend que le conteneur du projet accepte un exec (démarré, répond) — pour les appelants hors du paquet (F5, #337).
+func (e Engine) WaitUserExec(cat, name string) error { return e.waitUserExec(e.ObjectName(cat, name)) }
