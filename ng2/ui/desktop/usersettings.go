@@ -68,7 +68,7 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	var proj, tpl []byte
 	obj := e.ObjectName(p.Category, p.Project)
 	// projet FERMÉ (arrêté, ou resté en mode « fichiers » sans action) : la lecture est une ACTION de l'état transitoire « fichiers » (#353) — le serveur démarre le projet, lit, le referme ; bloquante
-	closed := projectClosed(e, p, obj)
+	closed, certain := projectClosed(e, p, obj)
 	readFiles := func(load func() ([]byte, []byte, bool, bool, error)) {
 		var hasP bool
 		var terr error
@@ -121,7 +121,7 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 		readFiles(func() ([]byte, []byte, bool, bool, error) { return e.UserEnvText(p.Category, p.Project) })
 	} else {
 		ctrState = "stopped"
-		if c, ok := u.closedEnvFresh(obj); ok { // texte lu par l'action d'affichage précédente (< 10 min) : ni action par frappe, ni cycle à chaque réaffichage ; invalidé par tout enregistrement, tout conflit et toute ouverture
+		if c, ok := u.closedEnvFresh(obj); ok && certain { // texte lu par l'action d'affichage précédente (< 10 min) : ni action par frappe, ni cycle à chaque réaffichage ; invalidé par tout enregistrement, tout conflit et toute ouverture
 			readFiles(func() ([]byte, []byte, bool, bool, error) { return c.proj, c.tpl, c.hasP, c.hasT, nil })
 		} else {
 			ctx, cancel := context.WithTimeout(context.Background(), filesActionLimit)
@@ -203,7 +203,7 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 	}
 	obj := e.ObjectName(p.Category, p.Project)
 	// projet FERMÉ : l'écriture est une ACTION de l'état transitoire « fichiers » (#353) — démarrer, lire puis écrire, refermer ; jamais un démarrage complet
-	closed := projectClosed(e, p, obj)
+	closed, _ := projectClosed(e, p, obj)
 	write := func() map[string]any {
 		oldFiles, ferr := e.UserEnvFiles(p.Category, p.Project)
 		if ferr != nil {
@@ -306,16 +306,16 @@ func filesErrText(err error) string {
 	return core.ScrubMessage(err.Error())
 }
 
-// projectClosed : le projet est FERMÉ (arrêté, ou resté en mode « fichiers » / en pleine action) — état RELU sur le backend, jamais le cache de découverte (périmé juste après une action qui vient de refermer le
-// projet : « en marche » lu avant la fermeture ferait lire un conteneur arrêté). Lecture impossible : repli sur le cache.
-func projectClosed(e core.Engine, p core.UserProject, obj string) bool {
-	running := p.Running
-	if _, r, ok := e.UserBootState(obj); ok {
-		running = r
+// projectClosed : le projet est FERMÉ (arrêté, ou resté en mode « fichiers » / en pleine action) — état RELU sur le backend, JAMAIS le p.Running de la découverte en cache (périmé juste après une action qui vient de
+// refermer le conteneur). certain faux : état illisible → fermé par prudence (WithFilesAction relit et refuse proprement, ErrFilesStateUnreadable) et jamais de texte en cache.
+func projectClosed(e core.Engine, p core.UserProject, obj string) (closed, certain bool) {
+	_, running, ok := e.UserBootState(obj)
+	if !ok {
+		return true, false
 	}
 	if !running {
-		return true
+		return true, true
 	}
 	_, busy := core.FilesOpOf(obj)
-	return busy || e.UserFilesOnly(obj)
+	return busy || e.UserFilesOnly(obj), true
 }
