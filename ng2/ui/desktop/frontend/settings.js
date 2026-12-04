@@ -1163,6 +1163,8 @@ function tmRows(t, onInput) { // trois champs numériques, construits avec stInp
 }
 const PKG_HINT = 'un paquet par ligne — « gh », ou préfixé pour une distribution : « apt:gh », « apk:github-cli », « dnf:gh ». Sans préfixe : toutes les images ; une ligne d\'un autre gestionnaire que celui de l\'image est ignorée. Une entrée = un paquet.';
 const PKG_HINT_ROOT = PKG_HINT + ' Installés en root au démarrage du conteneur, avant l\'ouverture.';
+const PKG_ALWAYS = ' tmux, git, curl, gh et sudo sont toujours installés : inutile de les déclarer.'; // conteneurs d\'utilisateur seulement
+const pkgHint = () => PKG_HINT_ROOT + (stUserSpace() ? PKG_ALWAYS : '');
 const SETUP_HINT = 'une commande par ligne, jouée sous ton uid (sudo possible) une fois tous les paquets installés, à la création ; le setup global passe avant celui du projet';
 const ONSTART_HINT = 'une commande par ligne, jouée à chaque démarrage, une fois le projet prêt (après les paquets et le setup) ; global puis projet';
 const PKG_NOTE = (n) => (n ? el('p', 'note warn', '⚠ ' + n) : null);
@@ -1532,7 +1534,7 @@ function stPageEnv(p) {
   docPage(p, 'env', 'Conteneurs — ajouts communs', 'Ajouté à l\'environnement de chaque conteneur, avant ce que demandent le template et le projet.', (D) => {
     const t = D.d.txt, f = [];
     const usr = stUserSpace();
-    f.push(['Paquets', stArea(t.packages, (v) => { t.packages = v; }, 4), usr ? PKG_HINT_ROOT : PKG_HINT]);
+    f.push(['Paquets', stArea(t.packages, (v) => { t.packages = v; }, 4), usr ? pkgHint() : PKG_HINT]);
     f.push(['setup', stArea(t.setup, (v) => { t.setup = v; }, 3), SETUP_HINT]);
     f.push(['on_start', stArea(t.on_start, (v) => { t.on_start = v; }, 3), ONSTART_HINT]);
     const nt = PKG_NOTE(D.d.note), box = el('div');
@@ -1708,6 +1710,7 @@ function stPageHub(p) {
 const LAYOUT_LABELS = { top: 'Leader en haut', left: 'Leader à gauche' }; // #153
 
 // ── Projet (#148, LOT-3.2) : projectSettings / projectApply ─────────────────
+const PJ_WAIT = 'Le conteneur démarre au besoin (quelques secondes à quelques minutes) — merci de patienter…'; // espace utilisateur : le serveur démarre le conteneur du projet pour lire / écrire env.yaml (aucune session requise)
 const PJ_LISTS = ['packages', 'setup', 'on_start', 'watch', 'local'];
 const PJ_LABEL = { packages: 'Paquets', setup: 'setup', on_start: 'on_start', watch: 'watch', local: 'Dossiers local' };
 const PJ_HINT = {
@@ -1810,9 +1813,10 @@ function stPageProjet(p) {
   const h = el('h4', '', 'Projet — ' + name);
   if (pj && pj.data) h.appendChild(el('span', 'pill', pj.data.open ? 'ouvert' : 'fermé'));
   p.append(h, el('p', 'ex', 'Ce qui est propre à ce projet. Le reste vient du template (violet) et du launcher (bleu).'));
-  if (!pj || pj.loading) { p.appendChild(el('p', 'dim', 'Chargement…')); return; }
+  if (!pj || pj.loading) { p.appendChild(el('p', 'dim', stUserSpace() ? 'Chargement… ' + PJ_WAIT : 'Chargement…')); return; }
   if (pj.err) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + pj.err + ' — utiliser « Éditer en YAML ».')); return; }
   const r = pj.data, d = pj.d, open = r.open;
+  const eopen = stUserSpace() ? false : open; // projet d'utilisateur : env.yaml éditable ouvert ou fermé ; seul `envLocked` du serveur grise
   // Exécution
   const be = el('select', 'stin'); be.id = 'pjf-backend';
   const names = (r.backends || []).slice(); if (d.backend && !names.includes(d.backend)) names.push(d.backend);
@@ -1837,7 +1841,7 @@ function stPageProjet(p) {
   });
   const imBox = el('span'); imBox.append(im, imo);
   const rows = [['Backend', be, open ? ENV_LOCK_MSG + ' (backend et image)' : 'hôte, ou un backend conteneur ; modifiable projet fermé'],
-    ['Image de base', imBox, 'ignorée pour le backend host'], ['Backend préféré', (() => { const pf = stInput(d.env.prefer, (v) => { d.env.prefer = v; pjPreview(); }, '(aucun)'); const l2 = envLock({ open }, 'project-env', r); if (l2.locked) { pf.disabled = true; pf.title = l2.why; } return pf; })(), envLock({ open }, 'project-env', r).locked ? envLock({ open }, 'project-env', r).why + ' (env.yaml)' : 'proposé aux autres postes (prefer, env.yaml)']];
+    ['Image de base', imBox, 'ignorée pour le backend host'], ['Backend préféré', (() => { const pf = stInput(d.env.prefer, (v) => { d.env.prefer = v; pjPreview(); }, '(aucun)'); const l2 = envLock({ open: eopen }, 'project-env', r); if (l2.locked) { pf.disabled = true; pf.title = l2.why; } return pf; })(), envLock({ open: eopen }, 'project-env', r).locked ? envLock({ open: eopen }, 'project-env', r).why + ' (env.yaml)' : 'proposé aux autres postes (prefer, env.yaml)']];
   const sw = el('span', 'pjcolors'); sw.id = 'pjf-color';
   const mk = (val, label, css) => {
     const c = el('span', 'pjsw' + (d.color === val ? ' on' : '')); c.title = label; if (css) c.style.background = css; else c.textContent = 'auto';
@@ -1879,7 +1883,7 @@ function stPageProjet(p) {
   // Environnement
   const env = el('div');
   const f2 = [['Image', stInput(d.env.image, (v) => { d.env.image = v; pjPreview(); }, 'image du projet (surcharge le template)')]];
-  for (const k of PJ_LISTS) f2.push([PJ_LABEL[k], pjArea(k, k === 'packages' ? 4 : 3), PJ_HINT[k]]);
+  for (const k of PJ_LISTS) f2.push([PJ_LABEL[k], pjArea(k, k === 'packages' ? 4 : 3), k === 'packages' ? pkgHint() : PJ_HINT[k]]);
   if (stUserSpace()) { // contrat §7 bis : `timeouts` réservé aux conteneurs d'utilisateur (ignoré chez l'admin)
     f2.push(['Délais du démarrage', el('span', 'dim', 'en secondes ; vide = valeur par défaut'), 'attente du démarrage d\'un conteneur d\'utilisateur ; le plus précis l\'emporte (projet > espace utilisateur)']);
     for (const row of tmRows(d.env.txt, () => { pjPreview(); stRenderFoot(); })) f2.push(row);
@@ -1888,7 +1892,7 @@ function stPageProjet(p) {
   f2.push(['Variables', stArea(d.env.txt.vars || '', (v) => { d.env.txt.vars = v; pjPreview(); }, 3), 'NOM=valeur, une par ligne ; l\'emporte sur le réglage global EXTRA_ENVS · pas de secret ici : le fichier est versionné avec le dépôt, utilise EXTRA_ENVS (Launcher › Claude Code) pour un secret']);
   const pnote = PKG_NOTE(d.env.note); if (pnote) env.appendChild(pnote);
   env.appendChild(stForm(f2)); env.id = 'pjf-env';
-  const lk = envLock({ open }, 'project-env', r); // #216 : env.yaml en lecture seule (projet ouvert, autre launcher, conteneur actif : serveur)
+  const lk = envLock({ open: eopen }, 'project-env', r); // #216 : env.yaml en lecture seule (projet ouvert, autre launcher, conteneur actif : serveur)
   if (lk.locked) {
     env.prepend(el('p', 'note warn', '🔒 ' + lk.why + ' (lecture seule).'));
     env.querySelectorAll('input, textarea, select, button').forEach((x) => { x.disabled = true; x.title = lk.why; });
@@ -1924,12 +1928,14 @@ function pjFoot(f) {
     if (res.warn) left.appendChild(el('span', 't-orange', ' ⚠ ' + res.warn)); // enregistré avec avertissement (ex. backend injoignable)
   } else if (!pj || pj.loading) {
     left.appendChild(el('span', 'dim', 'Chargement…'));
+  } else if (pj.saving) {
+    left.appendChild(el('span', 'dim', 'Enregistrement… ' + (stUserSpace() ? PJ_WAIT : '')));
   } else left.appendChild(el('span', 't-green', '✓ valide'));
   const txt = el('button', 'btn', 'Éditer env.yaml en YAML'); txt.onclick = () => stText('project-env');
   txt.disabled = !ST.project || ST.project === 'new';
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
-  save.disabled = !dirty || errs > 0 || !(pj && pj.d);
+  save.disabled = !dirty || errs > 0 || !(pj && pj.d) || !!pj.saving;
   save.title = errs ? 'Corriger les erreurs avant d\'enregistrer' : !dirty ? 'aucun changement' : '';
   if (!dirty && !errs && stUserSpace()) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé muet
   save.onclick = () => pjSave();
@@ -1947,7 +1953,9 @@ async function pjSave() {
   if (ch.length) arg.env = { mtime: pj.mtime, changes: ch };
   if (pjOptChanged()) arg.options = pjOptArg();
   let r;
-  try { r = await call('projectApply', arg); } catch (e) { if (stUserSpace()) { pj.res = { msg: stErrText(e) }; stRenderFoot(); } return; }
+  pj.saving = true; pj.res = null; stRenderFoot(); // attente visible : le conteneur peut devoir démarrer
+  try { r = await call('projectApply', arg); } catch (e) { pj.saving = false; if (stUserSpace()) { pj.res = { msg: stErrText(e) }; } stRenderFoot(); return; }
+  pj.saving = false;
   if (pjOptHandle(r, arg)) return; // options : refus par champ / recréation à confirmer
   if (!r.ok && ((r.env && r.env.saved) || r.colorSaved)) { // résultat partiel : env.yaml et/ou couleur écrits, la suite a échoué — relire (nouvelle date) et dire quoi
     const done = [(r.env && r.env.saved) ? 'env.yaml' : '', r.colorSaved ? 'config.conf (couleur / mise en page)' : ''].filter(Boolean).join(' et ');

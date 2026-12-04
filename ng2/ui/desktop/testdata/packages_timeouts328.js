@@ -21,7 +21,7 @@ const ctx = {
   $: (id) => byId[id] || new N('x'),
   r1Gate: (x) => x, r1Admin: () => false, r1Denied: () => false, R1_TIP: '', flash() {}, openModal() {}, closeModal() {},
   whoSpace: { admin: false, login: 'alice', backends: [] },
-  envLock: () => ({ locked: false }), stRender() {}, stRenderFoot() {}, stRenderPage() {}, stPoll() {},
+  ENV_LOCK_MSG: 'verrou', pjRenderMerged() {}, envLock: (row, k, src) => ({ locked: !!(src && src.envLocked) || !!(row && row.open), why: 'verrou' }), stRender() {}, stRenderFoot() {}, stRenderPage() {}, stPoll() {},
   call: async (m, a) => {
     calls.push([m, a]);
     if (m === 'userBackendAdd') return { ok: true, backend: { name: a.backend.name, type: a.backend.type }, warnings: [] };
@@ -76,6 +76,16 @@ check('réglages du projet : délais présents, pas d\'ancien champ, changements
   assert.strictEqual(pjEnvChanges().length, 0);
   ST.pj.d.env.txt.packages = 'gh\napk:jq'; ST.pj.d.env.txt.t_setup = '700';
   assert.strictEqual(fmt(pjEnvChanges()), fmt([{ op: 'set', at: ['packages'], value: ['gh', 'apk:jq'] }, { op: 'set', at: ['timeouts'], value: { setup: 700 } }, { op: 'delete', at: ['packages_by_manager'] }]));
+});
+check('projet OUVERT : éditable pour l\'utilisateur (sauf envLocked serveur), verrouillé pour l\'admin ; aide « toujours installés » ; attente affichée', () => {
+  const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
+  const mkr = (extra) => Object.assign({ backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: true, hasTemplate: false, options: null }, extra);
+  const draw = (r, space) => { ctx.whoSpace = space; ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] }; const p = new N('div'); stPageProjet(p); return p.text(); };
+  const usr = { admin: false, login: 'a', backends: [] };
+  let x = draw(mkr({}), usr); assert.ok(!/🔒/.test(x), 'utilisateur, projet ouvert : pas de lecture seule'); assert.ok(/toujours installés/.test(x) && /gh et sudo/.test(x));
+  x = draw(mkr({ envLocked: true, envLockReason: 'autre launcher' }), usr); assert.ok(/🔒/.test(x), 'envLocked du serveur respecté');
+  x = draw(mkr({}), null); assert.ok(/🔒/.test(x), 'admin : projet ouvert verrouillé (#216)'); assert.ok(!/toujours installés/.test(x));
+  ctx.whoSpace = usr; ST.pj = { path: 'p', loading: true }; const q = new N('div'); stPageProjet(q); assert.ok(/conteneur démarre au besoin/.test(q.text()), 'attente au chargement');
 });
 if (process.argv[3] === 'fields') { console.log(JSON.stringify(TM_FIELDS)); process.exit(0); }
 if (ko) { console.log(ko + ' KO'); process.exit(1); }
