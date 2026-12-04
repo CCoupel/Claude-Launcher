@@ -127,7 +127,7 @@ func pickBootRefusal(log string) string {
 		l := strings.TrimSpace(lines[i])
 		for _, p := range bootRefusalPrefixes {
 			if strings.HasPrefix(l, p) {
-				return ScrubMessage(l)
+				return SanitizeFailText(ScrubMessage(l))
 			}
 		}
 	}

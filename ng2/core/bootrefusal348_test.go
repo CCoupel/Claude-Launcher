@@ -44,3 +44,20 @@ func TestBootRefusalsRecognized348(t *testing.T) {
 		t.Fatalf("seulement %d refus trouvés dans le script : l'analyse du test est cassée", n)
 	}
 }
+
+// F11 (#348) : une ligne de refus forgée (ESC, CR, BEL, 32 Kio) rend un texte propre et borné ; préfixe de refus et nom du paquet fautif conservés.
+func TestBootRefusalSanitized348F11(t *testing.T) {
+	forged := "paquets introuvables dans les dépôts (nom exact) : zz-fautif \x1b[31m\a\r" + strings.Repeat("A", 32<<10)
+	got := pickBootRefusal(bootMarker + "x\n" + forged + "\n")
+	if !strings.HasPrefix(got, refusalPkgUnknown) || !strings.Contains(got, "zz-fautif") {
+		t.Errorf("préfixe ou nom du paquet perdu : %.120q", got)
+	}
+	if len([]rune(got)) > 300 {
+		t.Errorf("non borné : %d caractères", len([]rune(got)))
+	}
+	for _, r := range got {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+			t.Fatalf("caractère de contrôle %U conservé : %.120q", r, got)
+		}
+	}
+}

@@ -58,9 +58,14 @@ func FailKindOf(msg string) string {
 
 // NewProjectFail : échec daté, message filtré (ScrubMessage), assaini (contrôles et balises remplacés) et borné à 300 caractères.
 func NewProjectFail(msg string, at time.Time) ProjectFail {
-	msg = ScrubMessage(msg)
+	msg = SanitizeFailText(ScrubMessage(msg))
+	return ProjectFail{Kind: FailKindOf(msg), Msg: msg, At: at.UTC()}
+}
+
+// SanitizeFailText : texte d'un échec rendu affichable — contrôles (C0, DEL, C1), balises et retours remplacés par des espaces, espaces réduits, 300 caractères au plus (la tête, où est la cause, est gardée).
+func SanitizeFailText(msg string) string {
 	msg = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || r == '<' || r == '>' {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || r == '<' || r == '>' {
 			return ' '
 		}
 		return r
@@ -69,7 +74,7 @@ func NewProjectFail(msg string, at time.Time) ProjectFail {
 	if r := []rune(msg); len(r) > failMsgMax {
 		msg = string(r[:failMsgMax-1]) + "…"
 	}
-	return ProjectFail{Kind: FailKindOf(msg), Msg: msg, At: at.UTC()}
+	return msg
 }
 
 // FailLabel : libellé court de la pastille.
