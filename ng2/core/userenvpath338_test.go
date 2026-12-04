@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -31,7 +32,7 @@ D="` + dir + `"; R="` + root + `"
 echo "$*" >> "$D/calls.log"
 case "$1" in
   ps) cat "$D/ps.out" ;;
-  inspect) case "$*" in *cl.boot*) echo "5|true" ;; *) echo github-9 ;; esac ;;
+  inspect) case "$*" in *cl.boot*) echo "VER|false" ;; *) echo github-9 ;; esac ;;
   exec)
     shift
     while [ $# -gt 0 ]; do case "$1" in cl-*) shift; break ;; *) shift ;; esac; done
@@ -47,13 +48,14 @@ case "$1" in
         exec "$@" ;;
       *) exit 0 ;;
     esac ;;
-  cp) cat > "$D/cp.tar"; echo "cp-stdin" >> "$D/events.log" ;;
+  cp) cat > "$D/cp.tar"; echo "cp-stdin" >> "$D/events.log"; mkdir -p "$R/space/.claude-launcher"; printf files > "$R/space/.claude-launcher/phase" ;;
   start) echo start >> "$D/events.log" ;;
   restart) echo restart >> "$D/events.log"; rm -f "$R/space/.claude-launcher/phase"; mkdir -p "$R/space/.claude-launcher"; : > "$R/space/.claude-launcher/ready" ;;
   *) : ;;
 esac
 exit 0
 `
+	script = strings.Replace(script, "VER", userBootVersion, 1)
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
