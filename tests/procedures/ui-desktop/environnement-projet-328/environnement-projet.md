@@ -275,6 +275,25 @@
 
 ---
 
+### Scenario 16 — #346 : erreur de validation des delais, correction, enregistrement (global ET projet)
+
+**Validation** : HUMAIN — **Issues** : #346 #345
+
+**Objectif** : une valeur refusee affiche l'erreur ; la corriger la fait disparaitre, « Enregistrer » se reactive, l'enregistrement aboutit et la valeur est relue. Projet **factice** uniquement.
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Mes parametres › Conteneurs (session utilisateur) : « Installation des paquets » = 5, Enregistrer. | Refus « entre 30 et 1800 secondes » ; Enregistrer grise tant que l'erreur est la. | | |
+| 2 | Corriger la valeur en 60. | L'erreur disparait, Enregistrer se reactive ; enregistrer : succes. | | |
+| 3 | Recharger les parametres. | 60 est relu. | | |
+| 4 | Memes etapes 1 a 3 dans les reglages d'un projet **factice** (onglet environnement). | Memes resultats (refus, correction, enregistrement, valeur relue). | | |
+| 5 | (cas c) Fichier env.yaml ne contenant que l'ancienne cle `packages_by_manager` : vider « Paquets », Enregistrer. | Enregistrement reussi, pas d'erreur « introuvable » ; fichier relu coherent. | | |
+| 6 | (cas d-b) Reglages du projet factice : saisir une valeur valide (ex. delai 600, un paquet), Enregistrer. | Enregistrement reussi ; valeur relue apres rechargement. | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
 ## Criteres de Validation
 
 - [ ] Un projet neuf n'est « pret » qu'apres ses paquets et son setup (scenarios 1-2).
