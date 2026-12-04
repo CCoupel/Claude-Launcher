@@ -25,7 +25,9 @@ func dock353(t *testing.T) *ut4 {
 	s = strings.Replace(s, "  stop) lock;", `  stop) [ -f "$F/failstop" ] && exit 1; rm -f "$F/cp.tar"; lock;`, 1)
 	// drapeau staleps : la découverte (ps) annonce « exited » alors que le conteneur tourne — découverte périmée côté launcher
 	s = strings.Replace(s, "*State*) cat \"$S\" ;;", `*State*) if [ -f "$F/staleps" ]; then sed 's/|running|/|exited|/' "$S"; else cat "$S"; fi ;;`, 1)
-	if s == string(b) || !strings.Contains(s, "staleps") {
+	// drapeau failinspect : l'état du conteneur (inspect cl.boot) est illisible
+	s = strings.Replace(s, "  inspect) shift;", `  inspect) if [ -f "$F/failinspect" ]; then case "$*" in *cl.boot*) exit 1 ;; esac; fi; shift;`, 1)
+	if s == string(b) || !strings.Contains(s, "staleps") || !strings.Contains(s, "failinspect") {
 		t.Fatal("faux docker : branches start/stop/ps introuvables")
 	}
 	_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(s), 0o755)
@@ -403,5 +405,24 @@ func TestGate353CacheLectureInvalideParOuverture(t *testing.T) {
 	read()
 	if starts() != s1+1 {
 		t.Errorf("après ouverture + fermeture : nouvelle lecture attendue (cache invalidé) : %d démarrage(s)", starts()-s1)
+	}
+}
+
+// F17 : état du conteneur illisible → refus AVANT tout (rien démarré ni fermé), message fixe dit tel quel (lecture comme écriture).
+func TestGate353F17EtatIllisibleRefusSansRienDemarrer(t *testing.T) {
+	u := stoppedProject353(t)
+	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4}) // lecture saine (cache) pour disposer du mtime
+	flag353(t, u, "failinspect")
+	before := len(strings.Split(u.calls(), "\n")) - 1
+	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
+	if r["ok"] == true || !strings.Contains(fmt.Sprint(r["msg"]), "état du projet illisible") {
+		t.Errorf("écriture : refus « état du projet illisible » attendu : %v", r)
+	}
+	if strings.Contains(envFile328(u), "vim") {
+		t.Error("env.yaml écrit malgré l'état illisible")
+	}
+	c := since353(u, before)
+	if count353(c, "start") != 0 || count353(c, "stop") != 0 || strings.Contains(strings.Join(c, "\n"), "cp - ") {
+		t.Errorf("démarré, fermé ou marqueur déposé malgré l'état illisible :\n%s", short(strings.Join(c, "\n")))
 	}
 }

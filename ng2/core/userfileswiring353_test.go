@@ -16,6 +16,7 @@ import (
 // hold353 : simule une action « fichiers » en cours sur le projet (registre + verrou), sans moteur ; rend la libération.
 func hold353(t *testing.T, obj string, started time.Time) (release func()) {
 	t.Helper()
+	isolate353(t)
 	slot := filesSlot(obj)
 	slot <- struct{}{}
 	filesActions.Store(obj, &filesAction{op: FilesWrite, started: started, cancel: func() {}})

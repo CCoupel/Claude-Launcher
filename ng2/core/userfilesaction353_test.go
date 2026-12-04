@@ -14,8 +14,22 @@ import (
 // #353 — état transitoire « fichiers » : une action = un cycle (démarrer en mode files, UNE lecture/écriture, refermer TOUJOURS). Faux docker (fsDock338 + start/stop journalisés,
 // échecs injectables par fichier-drapeau) et faux kubectl (kubeFake340) : jamais de vrai moteur.
 
+// isolate353 : l'état des actions « fichiers » est GLOBAL au paquet (registre, verrous par objet, compteurs par identité) et les tests partagent les mêmes noms d'objet : remis à zéro avant ET après chaque test,
+// pour qu'un test en échec (verrou resté pris) ne bloque jamais les suivants.
+func isolate353(t *testing.T) {
+	t.Helper()
+	reset := func() {
+		for _, m := range []*sync.Map{&filesActions, &filesSlots, &filesIdents} {
+			m.Range(func(k, _ any) bool { m.Delete(k); return true })
+		}
+	}
+	reset()
+	t.Cleanup(reset)
+}
+
 func docker353(t *testing.T) fsDock338 {
 	t.Helper()
+	isolate353(t)
 	f := newFsDock338(t)
 	b, err := os.ReadFile(filepath.Join(f.dir, "docker"))
 	if err != nil {
@@ -453,6 +467,7 @@ func TestRunFilesGCRunsAtStartAndStops353(t *testing.T) {
 
 // k8s : fermeture = UN SEUL patch (replicas 0 + retrait de CL_START_MODE), jamais de « scale --replicas=0 » ni de 2e patch ; « scale 1 » seulement DANS l'action, après la pose de la variable.
 func TestK8sFilesActionSinglePatchClose353(t *testing.T) {
+	isolate353(t)
 	e, log := kubeFake340(t, `case "$*" in
   *"get statefulset"*) printf 'x|0|99' ;;
   *" exec "*) echo files ;;
@@ -499,6 +514,7 @@ esac`)
 
 // k8s : démarrage raté → fermeture quand même (un patch replicas 0 + retrait), jamais de scale 1 avec CL_START_MODE laissé sans action.
 func TestK8sFilesActionStartFailureStillCloses353(t *testing.T) {
+	isolate353(t)
 	e, log := kubeFake340(t, `case "$*" in
   *"get statefulset"*) printf 'x|0|99' ;;
   *"--replicas=1"*) echo "Forbidden https://10.1.2.3:6443" >&2; exit 1 ;;
