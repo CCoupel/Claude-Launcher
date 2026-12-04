@@ -80,7 +80,7 @@ func TestClientBoutonRafraichir328(t *testing.T) {
 	if strings.Contains(s, "démarrer et rafraîchir") {
 		t.Error("ancien libellé « démarrer et rafraîchir » encore présent")
 	}
-	if !strings.Contains(s, "rf.title = 'Rafraîchir (F5)'") || !strings.Contains(s, "pk.firstChild.append(rf, mb)") {
+	if !strings.Contains(s, "rf.title = 'Rafraîchir (F5) — démarre le projet s\\'il est arrêté'") || !strings.Contains(s, "pk.firstChild.append(rf, mb)") {
 		t.Error("bouton Rafraîchir permanent absent de l'en-tête de la carte Projet")
 	}
 }

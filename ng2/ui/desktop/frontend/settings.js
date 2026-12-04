@@ -1784,6 +1784,7 @@ async function pjLoad(keepDraft) {
 // changements d'env.yaml du projet (même forme que configApply)
 function pjEnvChanges() {
   const p = ST.pj; if (!p || !p.d) return [];
+  if (pjEnvState(p.data) === 'stopped') return []; // projet arrêté : l'environnement n'est ni lu ni éditable ; couleur, mise en page… restent enregistrables
   const o = p.orig.env, n = p.d.env, ch = [];
   const put = (k, nv, ov, empty) => {
     if (JSON.stringify(nv) === JSON.stringify(ov)) return;
@@ -1968,7 +1969,7 @@ function pjFoot(f) {
   txt.disabled = !ST.project || ST.project === 'new';
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
-  save.disabled = !dirty || errs > 0 || !(pj && pj.d) || !!pj.saving || !!pj.starting || (pj.data && pjEnvState(pj.data) === 'stopped');
+  save.disabled = !dirty || errs > 0 || !(pj && pj.d) || !!pj.saving || !!pj.starting;
   save.title = errs ? 'Corriger les erreurs avant d\'enregistrer' : !dirty ? 'aucun changement' : '';
   if (!dirty && !errs && stUserSpace()) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé muet
   save.onclick = () => pjSave();

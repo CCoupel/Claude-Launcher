@@ -31,8 +31,8 @@ const ctx = {
 };
 N.prototype.querySelectorAll = function (sel) { const tags = sel.split(',').map((x) => x.trim()), out = []; walk(this, (n) => { if (n !== this && tags.includes(n.tag)) out.push(n); }); return out; }; // sélecteur de balises seulement
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges, tmValue, TM_FIELDS, pjStateBox };', ctx);
-const { pjStateBox, TM_FIELDS, ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges, tmValue, TM_FIELDS, pjStateBox, pjFoot };', ctx);
+const { pjFoot, pjStateBox, TM_FIELDS, ST, docDraftOf, docChanges, stPageEnv, stPageProjet, pjEnvChanges } = ctx.__t;
 let ko = 0;
 const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
 const mk = (m) => { const d = docDraftOf('env', m); ST.docs = { env: { d, o: JSON.parse(JSON.stringify(d)), loading: false, exists: true } }; return ST.docs.env; };
@@ -100,6 +100,16 @@ check('#340 : projet arrêté = message unique + boutons, champs non éditables,
   p = draw({ ctrState: 'files' }, usr); x = p.text(); assert.ok(/fichiers seulement\) — Ouvrir pour démarrer complètement/.test(x) && !/Démarrer \(fichiers/.test(x));
   p = draw({ ctrState: 'running' }, usr); assert.ok(!/Projet arrêté/.test(p.text()) && !/fichiers seulement/.test(p.text()));
   p = draw({ ctrState: 'stopped' }, null); assert.ok(!/Projet arrêté/.test(p.text()), 'admin : inchangé');
+});
+check('#339 : projet arrêté — couleur et mise en page enregistrables, aucun changement d\'environnement envoyé', () => {
+  ctx.whoSpace = { admin: false, login: 'a', backends: [] };
+  const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
+  const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], ctrState: 'stopped', envLocked: true, envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
+  ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
+  ST.pj.d.color = '75'; ST.pj.d.env.txt.packages = 'gh\njq'; // l'env éventuellement modifié en mémoire n'est jamais envoyé
+  assert.strictEqual(pjEnvChanges().length, 0, 'env verrouillé : aucun changement');
+  const f = new N('div'); pjFoot(f); let save = null; walk(f, (n) => { if (n.id === 'stsave') save = n; });
+  assert.ok(save && save.disabled === false, 'Enregistrer actif pour la couleur d\'un projet arrêté');
 });
 if (process.argv[3] === 'fields') { console.log(JSON.stringify(TM_FIELDS)); process.exit(0); }
 if (ko) { console.log(ko + ' KO'); process.exit(1); }

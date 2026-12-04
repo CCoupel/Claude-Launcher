@@ -770,7 +770,7 @@ function renderCards() {
   if (pk && pk.firstChild && c.path) { // #216 : menu ⋯ de la carte (mêmes actions que le clic droit de l'arbre)
     const mb = el('span', 'cardmenu', '⋯'); mb.title = 'Actions du projet';
     mb.onclick = (e) => { e.stopPropagation(); const r = mb.getBoundingClientRect(); showProjectMenu(c.path, r.left, r.bottom); };
-    const rf = el('span', 'cardmenu cardrefresh', '⟳'); rf.id = 'cardrefresh'; rf.title = 'Rafraîchir (F5)'; // en permanence, quel que soit l'état du projet ; même action que F5 et le menu
+    const rf = el('span', 'cardmenu cardrefresh', '⟳'); rf.id = 'cardrefresh'; rf.title = 'Rafraîchir (F5) — démarre le projet s\'il est arrêté'; // en permanence, quel que soit l'état du projet ; même action que F5 et le menu
     rf.onclick = (e) => { e.stopPropagation(); refreshProject(c.path); };
     pk.firstChild.append(rf, mb);
   }
