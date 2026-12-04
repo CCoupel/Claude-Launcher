@@ -920,12 +920,17 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     - un fichier créé à la main (ex. `packages: [vim]` dans `.claude-launcher/env.yaml`, ou à la racine pendant la
       transition) est relu, affiché, approuvé à l'ouverture, puis appliqué ;
   - **conteneur à définition antérieure (`cl.boot` < `5`)** : il est d'abord mis à niveau par le flux #NEW-A (§8 :
-    patch k8s / recréation docker). Si la mise à niveau est **refusée**, l'environnement n'est **pas** appliqué. Il n'y
-    a ni seconde question ni redémarrage : avant `4`, le script ne connaît pas la phase `env` ; à `4`, l'appliquer
-    exigerait un redémarrage, donc une seconde question (« une seule question »). Il s'applique à l'ouverture qui suit
-    la mise à niveau. Bandeau (texte par version, §8) : `cl.boot` < `4`, « environnement du projet non appliqué : le
-    conteneur doit d'abord être mis à niveau (Ferme puis Ouvre le projet) » ; `cl.boot` = `4`, « mise à niveau du
-    conteneur reportée (démarrage « fichiers seulement » indisponible) : Ferme puis Ouvre le projet ». Un démarrage
+    patch k8s / recréation docker). Si la mise à niveau est **refusée**, il n'y a **jamais** de seconde question ni
+    de redémarrage, et le traitement dépend de la version **[CHANGED 20261204, revue addendum 5]** :
+    - `cl.boot` < `4` : le script ne connaît pas la phase `env` ; l'environnement n'est **pas** appliqué. Bandeau
+      « environnement du projet non appliqué : le conteneur doit d'abord être mis à niveau (Ferme puis Ouvre le
+      projet) » ;
+    - `cl.boot` = `4`, conteneur **en phase `env`** (il attend l'environnement, sans limite) : l'environnement est
+      **déposé** comme pour un conteneur à jour (dépôt seul, ni redémarrage ni question). Le sauter laisserait le
+      conteneur bloqué en phase `env`, jamais « prêt ». Bandeau de refus de la mise à niveau seulement (§8) ;
+    - `cl.boot` = `4`, conteneur **déjà prêt** : rien n'est redémarré. Si l'environnement attendu diffère de celui
+      appliqué (marqueur `env-fp`), bandeau « environnement modifié non appliqué : ouvre le projet après la mise à
+      niveau du conteneur » ; sinon, rien. Un démarrage
     qui atteint « prêt » sans passer par la phase `env` alors qu'un environnement non vide est attendu donne ce même
     bandeau, **jamais un succès silencieux** ;
   - ce qui est perdu au redémarrage : docker/podman, rien (le système de fichiers du conteneur est gardé) ; k8s, tout
@@ -1607,9 +1612,10 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
       seulement »). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] » ;
     - bandeau sur refus : « mise à niveau du conteneur reportée (démarrage « fichiers seulement » indisponible) :
       Ferme puis Ouvre le projet » ;
-    - un refus **empêche** l'application de l'environnement, comme pour `cl.boot` < `4` (§5 bis) : l'appliquer
-      exigerait un redémarrage, donc une seconde question, interdite. Il s'applique à l'ouverture qui suit la mise à
-      niveau **[CHANGED 20261204 — aligné sur le code, 5b6dabb]** ;
+    - un refus n'empêche **pas** le dépôt de l'environnement quand le conteneur **attend** en phase `env` (dépôt
+      seul) ; conteneur déjà prêt avec un environnement changé : pas de redémarrage ni de seconde question, bandeau
+      « environnement modifié non appliqué : ouvre le projet après la mise à niveau du conteneur » (§5 bis)
+      **[CHANGED 20261204, revue addendum 5 — remplace « un refus empêche »]** ;
   - **[NEW #328] projet arrêté et « Démarrer (fichiers seulement) »** : un conteneur à définition antérieure
     (`cl.boot` < `5`) ne connaît pas le mode `files`. Le lancer tel quel jouerait le démarrage complet, ce qu'un réglage
     ne doit jamais faire (§5 bis). Le launcher le met donc **d'abord à la définition courante, sans question** (aucune

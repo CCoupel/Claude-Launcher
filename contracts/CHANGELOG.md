@@ -6,7 +6,10 @@
 
 - **[NEW]** `project-delete.md` (nouveau contrat) :
   - onglet « 📁 Projet » dans la fenêtre de réglages (admin et utilisateur) ;
-  - rubrique « PROJET SÉLECTIONNÉ » retirée de « Mes paramètres » ;
+  - rubrique « PROJET SÉLECTIONNÉ » retirée de « Mes paramètres » ; rail Affichage · Exécution · Environnement (M1 A),
+    zone de suppression repliée en bas de la page Environnement (M2 A) ;
+  - **[CHANGED]** champ « Backend préféré » retiré de la page du projet : la clé `prefer` de l'`env.yaml` reste valide,
+    modifiable en YAML (admin) ;
   - menu contextuel inchangé depuis #342 (Ouvrir, Fermer, Rafraîchir, Forcer la fermeture…, Déplacer, Réglages ;
     dégradé : Purger…) ; « Réglages » ouvre l'onglet ; backend (admin) et « Éditer en YAML » sont dans l'onglet ;
     aucune entrée « Supprimer ».
@@ -20,13 +23,16 @@
     supprimé ;
   - refus si une session existe ;
   - plus de démarrage complet ;
-  - vaut aussi pour les projets de l'**admin** (dossier sur le hub, affectation, couleur, `trust.json`).
+  - **une seule suppression** pour tout projet (retour de l'utilisateur sur M2) : mêmes écrans, vérifications,
+    validations et méthode, sans variante selon le rôle ni selon le backend (`host` compris) ; seule limite : les
+    droits d'accès existants (on ne voit que les projets de son espace) ;
+  - entrées du launcher purgées, celles qui existent : affectation, couleur, mise en page, `trust.json`, trace, caches.
   - L'ancien `projectDelete` (sans interface, absent de `auth.md`, dossier toujours supprimé, démarrage complet) est
     **remplacé** sous le même nom et désormais **déclaré** dans `auth.md` §4.
 - **[NEW]** git durci (configuration du dépôt qui exécute une commande → vérification impossible) ; garde du dossier
   (`realpath` exact, aucun lien) ; audit `project.delete` ; jamais de PVC, volume ni `sudo`.
-- **[NEW]** `auth.md` §4 : `projectDelete` (Projets et backends), `projectDeleteInfo` (Lecture). L'admin ne
-  supprime jamais le projet d'un autre utilisateur (méthode R1 distincte, non livrée).
+- **[NEW]** `auth.md` §4 : `projectDelete` (Projets et backends), `projectDeleteInfo` (Lecture). Un projet hors
+  de l'espace de l'appelant n'est ni vu ni supprimé.
 
 ## [20261204] — v7.1.1 LOT-4 (#328) : transport réalisé, version du démarrage
 
@@ -64,11 +70,14 @@
   - **[NEW]** un enregistrement par l'interface re-scelle l'approbation, si le template est déjà approuvé. Une
     modification hors de l'interface reste soumise à l'approbation.
 - **[CHANGED]** §8 : `userBootVersion` **4 → 5** (script avec le mode `files`). Un conteneur `cl.boot=4` est mis à
-  niveau à l'ouverture, avec `[o/N]` si une session existe. Textes propres à la v4 → v5. Un refus **empêche** l'application de
-  l'environnement, comme pour `cl.boot` < `4` : l'appliquer exigerait un redémarrage, donc une seconde question,
-  interdite. Bandeau « mise à niveau du conteneur reportée (démarrage « fichiers seulement » indisponible) : Ferme
-  puis Ouvre le projet » ; l'environnement s'applique à l'ouverture qui suit la mise à niveau (aligné sur le code,
-  5b6dabb).
+  niveau à l'ouverture, avec `[o/N]` si une session existe. Textes propres à la v4 → v5. Sur refus (bandeau « mise à niveau du
+  conteneur reportée (démarrage « fichiers seulement » indisponible) : Ferme puis Ouvre le projet »), jamais de seconde
+  question ni de redémarrage :
+  - conteneur en phase `env` : l'environnement est **déposé** (sinon il resterait bloqué, jamais « prêt ») ;
+  - conteneur déjà prêt avec un environnement changé : non appliqué, bandeau « environnement modifié non appliqué :
+    ouvre le projet après la mise à niveau du conteneur » ;
+  - le saut total (environnement non appliqué) reste réservé à `cl.boot` < `4`.
+  (Corrige la version précédente de cette entrée, « un refus empêche », qui bloquait le conteneur — revue addendum 5.)
 - **[NEW]** §8, §5 bis : avant un démarrage « fichiers seulement », un conteneur arrêté à `cl.boot` < `5` est mis à la
   définition courante sans question (k8s : patch du gabarit ; docker/podman : recréation P27). Le launcher attend la
   **phase `files`** (gardes du stockage passées, 120 s), pas seulement un exec qui répond.
