@@ -58,6 +58,18 @@ check('#345 : sans note, aucun delete de packages_by_manager ; avec timeouts inv
   ctx.whoSpace = { admin: false, login: 'a', backends: [] }; const D = mk({ packages: ['gh'], timeouts: {} }); D.d.txt.t_packages = '20';
   const ch = docChanges('env'); assert.ok(!ch.some((c) => c.at[0] === 'packages_by_manager'), fmt(ch)); assert.strictEqual(fmt(ch), fmt([{ op: 'set', at: ['timeouts'], value: { packages: 20 } }]));
 });
+check('#345 : note de conversion + « Paquets » vidé → set packages [] (jamais delete packages) ; sans note, delete seulement si la clé était montrée', () => {
+  ctx.whoSpace = null; const D = mk({ packages: ['apt:gh'], setup: [], on_start: [], packages_note: 'converti depuis packages_by_manager (obsolète)' });
+  D.d.txt.packages = '';
+  assert.strictEqual(fmt(docChanges('env')), fmt([{ op: 'set', at: ['packages'], value: [] }, { op: 'delete', at: ['packages_by_manager'] }]));
+  const D2 = mk({ packages: ['gh'], setup: [], on_start: [] }); D2.d.txt.packages = '';
+  assert.strictEqual(fmt(docChanges('env')), fmt([{ op: 'delete', at: ['packages'] }]), 'clé montrée écrite : delete');
+  // réglages du projet
+  const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: 'converti', txt: { packages: 'apt:gh', mounts: '', vars: '' } } };
+  ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: { backend: 'd' }, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
+  ST.pj.d.env.txt.packages = '';
+  assert.strictEqual(fmt(pjEnvChanges()), fmt([{ op: 'set', at: ['packages'], value: [] }, { op: 'delete', at: ['packages_by_manager'] }]));
+});
 check('aucun changement : rien n\'est envoyé', () => { ctx.whoSpace = null; mk({ packages: ['gh'] }); assert.strictEqual(docChanges('env').length, 0); });
 check('délais utilisateur : set, clés renseignées seulement, delete si tout vide', () => {
   ctx.whoSpace = { admin: false, login: 'a', backends: [] }; const D = mk({ packages: [], timeouts: {} });
