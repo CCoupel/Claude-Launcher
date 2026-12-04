@@ -226,6 +226,23 @@
 
 ---
 
+### Scenario 13 — #340 (k8s) : decision « fichiers seulement » lue sur le gabarit
+
+**Validation** : HUMAIN — **Issues** : #340
+
+**Objectif** : sur k8s, le mode « fichiers seulement » se decide d'apres `CL_START_MODE` du StatefulSet, meme quand le pod ne repond pas encore ; double clic sans double demarrage.
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Backend k8s, projet arrete : cliquer deux fois vite sur « Demarrer (fichiers seulement) ». | Un seul demarrage ; le 2e clic rend « en marche » sans rien relancer. | | |
+| 2 | `kubectl -n <ns> get statefulset <nom> -o jsonpath='{.spec.template.spec.containers[0].env}'`. | `CL_START_MODE=files` present. | | |
+| 3 | Pendant le demarrage du pod (avant sa reponse), rafraichir les reglages du projet. | Etat « demarre (fichiers seulement) », pas « arrete ». | | |
+| 4 | Cliquer « Ouvrir ». | Demarrage complet sans question ; `CL_START_MODE` retire du StatefulSet ; les messages d'erreur eventuels ne contiennent ni adresse du cluster ni namespace. | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
 ## Criteres de Validation
 
 - [ ] Un projet neuf n'est « pret » qu'apres ses paquets et son setup (scenarios 1-2).
