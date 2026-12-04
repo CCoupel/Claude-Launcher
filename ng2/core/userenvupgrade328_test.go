@@ -154,7 +154,12 @@ const notAppliedV4_340 = "environnement modifié non appliqué : ouvre le projet
 // v4Faux340 : faux docker à marqueurs. phase/env-fp/ready lus dans files/ ; un dépôt d'environnement (sh -c … env.new) est journalisé dans deposited et fait passer en « prêt ».
 func v4Faux340(t *testing.T, phase string, ready bool, envFP string) upg327 {
 	t.Helper()
-	u := withEnv328(t, upgDocker(t, "4", true))
+	return fauxLabel340(t, "4", phase, ready, envFP)
+}
+
+func fauxLabel340(t *testing.T, label, phase string, ready bool, envFP string) upg327 {
+	t.Helper()
+	u := withEnv328(t, upgDocker(t, label, true))
 	f := filepath.Join(u.dir, "files")
 	if phase != "" {
 		_ = os.WriteFile(filepath.Join(f, "phase"), []byte(phase), 0o644)
@@ -166,7 +171,8 @@ func v4Faux340(t *testing.T, phase string, ready bool, envFP string) upg327 {
 		_ = os.WriteFile(filepath.Join(f, "env-fp"), []byte(envFP), 0o644)
 	}
 	b, _ := os.ReadFile(filepath.Join(u.dir, "docker"))
-	s := strings.Replace(string(b), "      *tee*)", `      *"cat "*"/phase") cat "$F/phase" 2>/dev/null || exit 1 ;;
+	s := strings.Replace(string(b), "  exec)\n", "  restart) rm -f \"$F/ready\"; echo env > \"$F/phase\" ;; # un redémarrage rejoue le démarrage : il attend de nouveau l'environnement\n  exec)\n", 1)
+	s = strings.Replace(s, "      *tee*)", `      *"cat "*"/phase") cat "$F/phase" 2>/dev/null || exit 1 ;;
       *"cat "*"/env-fp") cat "$F/env-fp" 2>/dev/null || exit 1 ;;
       *"test -f "*"/ready") [ -f "$F/ready" ] || exit 1 ;;
       *env.new*) cat > "$D/deposited"; : > "$F/ready"; echo ready > "$F/phase" ;;
@@ -226,5 +232,41 @@ func TestV4RefusedReadyEnvUnchangedNoBanner340(t *testing.T) {
 	}
 	if strings.Contains(out+strings.Join(o.Notices, "\n"), "environnement modifié non appliqué") || strings.Contains(out+strings.Join(o.Notices, "\n"), "environnement du projet non appliqué") {
 		t.Errorf("bandeau d'environnement à tort : %q\n%s", o.Notices, out)
+	}
+}
+
+// #349 (GATE 4A, K3) — conteneur à jour (cl.boot=5), session ouverte, environnement modifié, question « redémarrer ? » REFUSÉE : la session n'est pas touchée ET un bandeau dit que
+// l'environnement modifié n'est pas appliqué (sinon l'utilisateur croit qu'il l'est). Jamais de redémarrage sans accord.
+func TestEnvChangedSessionRefusedBanner349(t *testing.T) {
+	for name, input := range map[string]string{"n": "n\n", "entrée": "\n", "pas d'entrée": "<none>"} {
+		t.Run(name, func(t *testing.T) {
+			u := fauxLabel340(t, userBootVersion, "ready", true, "0000000000000000") // prêt avec un AUTRE environnement que celui du projet
+			o, calls, out := u.open(t, input)
+			if restarted328(calls) || changed(calls) {
+				t.Errorf("redémarré ou modifié sans accord :\n%s", short328(calls))
+			}
+			if deposited340(u) {
+				t.Error("environnement déposé sans accord")
+			}
+			all := out + strings.Join(o.Notices, "\n")
+			if !strings.Contains(all, "environnement") || !strings.Contains(all, "non appliqué") {
+				t.Errorf("bandeau « environnement modifié non appliqué » absent :\nnotices=%q\n%s", o.Notices, out)
+			}
+			if strings.Count(out, "[o/N]") > 1 {
+				t.Errorf("plus d'une question :\n%s", out)
+			}
+		})
+	}
+}
+
+// Accord : redémarrage, aucun bandeau d'environnement non appliqué.
+func TestEnvChangedSessionAcceptedNoBanner349(t *testing.T) {
+	u := fauxLabel340(t, userBootVersion, "ready", true, "0000000000000000")
+	o, calls, out := u.open(t, "o\n")
+	if !restarted328(calls) {
+		t.Errorf("redémarrage attendu après accord :\n%s", short328(calls))
+	}
+	if strings.Contains(out+strings.Join(o.Notices, "\n"), "non appliqué") {
+		t.Errorf("bandeau « non appliqué » alors que l'environnement l'est : %q", o.Notices)
 	}
 }

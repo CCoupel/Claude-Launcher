@@ -3,13 +3,26 @@ package core
 import (
 	"context"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
 // Refus du bootstrap rendu lisible : quand le conteneur d'un projet s'arrête au démarrage (stockage d'un autre uid, stockage inaccessible, abandon des privilèges impossible), tout exec
 // ultérieur échoue en « container not found » sans dire pourquoi. Le bootstrap écrit sa raison sur sa sortie d'erreur : elle est relue (journal du conteneur, bornée) et rendue à la place
 // de l'erreur technique. Seules les lignes de NOS messages sont reprises, jamais le reste du journal.
-var bootRefusalPrefixes = []string{"Le stockage ", "échec de l'abandon des privilèges", "identité du traitement invalide", "sudo inutilisable dans l'image", "paquets non installés", "setup en échec"}
+// SOURCE UNIQUE des débuts de message de refus que le script de démarrage peut émettre (#348) : bootRefusalPrefixes les reconnaît, TestBootRefusalsRecognized348 vérifie que CHAQUE refus du script
+// commence par l'un d'eux — un nouveau refus du script sans entrée ici fait échouer ce test (jamais plus un refus que le launcher ne reconnaît pas, donc silencieux).
+const (
+	refusalStorage    = "Le stockage "
+	refusalPrivileges = "échec de l'abandon des privilèges"
+	refusalIdentity   = "identité du traitement invalide"
+	refusalSudo       = "sudo inutilisable dans l'image"
+	refusalPkgUnknown = "paquets introuvables"
+	refusalPkgFailed  = "paquets non installés"
+	refusalSetup      = "setup en échec"
+)
+
+var bootRefusalPrefixes = []string{refusalStorage, refusalPrivileges, refusalIdentity, refusalSudo, refusalPkgUnknown, refusalPkgFailed, refusalSetup}
 
 // bootstrapRefusal : la raison du refus du bootstrap de l'objet obj ("" : aucune ou illisible).
 func (e Engine) bootstrapRefusal(obj string) string {
@@ -19,6 +32,38 @@ func (e Engine) bootstrapRefusal(obj string) string {
 // bootstrapRefusalCtx : bootstrapRefusal annulable par ctx. Fenêtre lue : 50 lignes ; seul le dernier démarrage compte (marqueur « cl-boot », #317). k8s : le journal du conteneur
 // précédent n'est lu que si le journal courant est VIDE (pod redémarré qui n'a encore rien écrit) — jamais en complément d'un journal courant.
 func (e Engine) bootstrapRefusalCtx(ctx context.Context, obj string) string {
+	return e.bootstrapRefusalSince(ctx, obj, -1)
+}
+
+// podRestarts : nombre de redémarrages du conteneur « main » du pod (k8s) ; -1 : illisible.
+func (e Engine) podRestarts(ctx context.Context, obj string) int {
+	b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.kubectl("get", "pod", UserPodName(obj), "-o", `jsonpath={.status.containerStatuses[?(@.name=="main")].restartCount}`)), 16)
+	if err != nil {
+		return -1
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		return -1
+	}
+	return n
+}
+
+// bootstrapRefusalSince : bootstrapRefusalCtx ; k8s : un pod dont le conteneur a REDÉMARRÉ depuis l'attente (restartCount > base, base ≥ 0) a déjà écrit le marqueur de son nouveau démarrage — le refus qui l'a fait
+// sortir est dans le journal PRÉCÉDENT (--previous), lu alors aussi quand le journal courant n'en porte pas (#348, K2). Jamais sans redémarrage constaté depuis le début de l'attente : un refus ancien ne
+// peut pas arrêter un conteneur sain.
+func (e Engine) bootstrapRefusalSince(ctx context.Context, obj string, base int) string {
+	r := e.bootstrapRefusalRaw(ctx, obj)
+	if r != "" || base < 0 || !e.B.K8s() {
+		return r
+	}
+	if n := e.podRestarts(ctx, obj); n > base {
+		out, _ := readLogTail(e.newCmdCtx(ctx, userReadTimeout, e.kubectl("logs", UserPodName(obj), "-c", "main", "--previous", "--tail=50")), bootLogWindow)
+		return pickBootRefusal(string(out))
+	}
+	return ""
+}
+
+func (e Engine) bootstrapRefusalRaw(ctx context.Context, obj string) string {
 	var out []byte
 	var err error
 	if e.B.K8s() {

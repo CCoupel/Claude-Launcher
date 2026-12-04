@@ -167,6 +167,10 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 	start := time.Now()
 	deadline := start.Add(wait)
 	lastPhase, said := "", map[string]bool{}
+	restarts0 := -1 // k8s : redémarrages du conteneur au début de l'attente (un redémarrage ensuite = sortie sur refus, lue dans le journal précédent, #348)
+	if e.B.K8s() {
+		restarts0 = e.podRestarts(ctx, obj)
+	}
 	mk, known := "", false // dossier des marqueurs : lu une fois (le label du conteneur ne change pas), réessayé tant que l'objet est illisible
 	for tries := 1; ; tries++ {
 		if ctx.Err() != nil {
@@ -208,7 +212,7 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 			fmt.Fprintf(out, "\033[2m… démarrage du conteneur en cours (%d s)\033[0m\r\n", int(time.Since(start).Seconds()))
 		}
 		if tries%3 == 0 { // le conteneur s'est peut-être arrêté sur un refus du bootstrap : sa raison, tout de suite, plutôt qu'au bout du délai
-			if r := e.bootstrapRefusalCtx(ctx, obj); r != "" {
+			if r := e.bootstrapRefusalSince(ctx, obj, restarts0); r != "" {
 				recordFail(ctx, r)
 				e.stopObj(obj) // pas de redémarrage en boucle d'un conteneur qui refuse : arrêté, conservé
 				return false, errors.New(r)
