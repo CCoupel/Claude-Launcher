@@ -116,17 +116,19 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
     assert.ok(!/Navigateur|Serveur web|Chemins pour le navigateur/.test(x), 'zone « Navigateur » (plateforme) présente');
   });
   // 8. Réglages › Projet d'un utilisateur = la page de l'ADMIN : image modifiable, env.yaml et aperçu fusionné présents ; couleur et mise en page y sont aussi (même composant, parité avec l'admin)
+  // #343 : la page du projet est répartie en 3 pages du rail (Affichage, Exécution, Environnement) : on les rend toutes
+  const pjAll = () => { const p = new N('div'); for (const pg of ['pj-aff', 'pj-exe', 'pj-env']) { ST.page = pg; stPageProjet(p); } return p; };
   check('Réglages projet de l\'utilisateur = page admin', () => {
     ctx.envLock = () => ({ locked: true, why: 'projet arrêté : le démarrer (F5) pour lire et modifier son environnement' }); ctx.pjRenderMerged = () => {}; ctx.ENV_LOCK_MSG = 'verrouillé';
     const r = { backend: 'd', backends: ['d'], image: 'docker.io/library/debian:12', images: ['docker.io/library/debian:12'], palette: ['75', '160', '34'], layouts: [], envExists: false, envPath: '/space/PROJETS/cat/proj/env.yaml', open: false, hasTemplate: false, options: null };
     ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: { image: r.image, backend: 'd' }, d: { backend: 'd', image: r.image, color: '', layout: '', env: { image: '', prefer: '', txt: { packages: '', note: '', mounts: '' } } }, merged: [] };
-    const p = new N('div'); stPageProjet(p); const x = p.text();
+    const p = pjAll(); const x = p.text();
     assert.ok(/Environnement du conteneur/.test(x) && /Environnement fusionné/.test(x), 'env.yaml / aperçu absents : ' + x.slice(0, 160));
     assert.ok(/Couleur/.test(x) && /Mise en page des panes/.test(x), 'couleur / mise en page absentes de la page de l\'utilisateur');
     const sw = (n0) => { let k = 0; walk(n0, (n) => { if (/\bpjsw\b/.test(n.className || '')) k++; }); return k; };
     assert.strictEqual(sw(p), 4, 'pastilles : « auto » + 3 couleurs attendues, ' + sw(p));
     assert.ok(!/Réglages › Launcher/.test(x), 'renvoi à une page réservée à l\'admin');
-    ctx.whoSpace = null; const pa = new N('div'); stPageProjet(pa); ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
+    ctx.whoSpace = null; const pa = pjAll(); ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
     assert.strictEqual(sw(pa), sw(p), 'même composant que l\'admin : mêmes pastilles');
     let img = null; walk(p, (n) => { if (n.id === 'pjf-image') img = n; });
     assert.ok(img && img.disabled === false, 'image non modifiable');
@@ -136,7 +138,7 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
     const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', txt: { packages: '', note: '', mounts: '', vars: 'A=1\nB=2' } } };
     const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
     ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
-    for (const space of [{ admin: false, login: 'alice', backends: [] }, null]) { ctx.whoSpace = space; const p = new N('div'); stPageProjet(p); const x = p.text(); assert.ok(/Variables/.test(x) && /pas de secret/.test(x) && /EXTRA_ENVS/.test(x), 'ligne Variables : ' + x.slice(0, 160)); }
+    for (const space of [{ admin: false, login: 'alice', backends: [] }, null]) { ctx.whoSpace = space; const p = pjAll(); const x = p.text(); assert.ok(/Variables/.test(x) && /pas de secret/.test(x) && /EXTRA_ENVS/.test(x), 'ligne Variables : ' + x.slice(0, 160)); }
     ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
     ST.pj.d.env.txt.vars = 'A=1\nB=3\nC=x=y'; // B modifiée, C ajoutée, A gardée
     const ch = pjEnvChanges().map((c) => c.op + ':' + c.at.join('.') + '=' + (c.value === undefined ? '' : c.value));

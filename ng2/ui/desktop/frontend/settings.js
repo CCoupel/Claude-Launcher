@@ -21,19 +21,25 @@ const stTypes = () => (stUserSpace() ? ST_TYPES_USER : ST_TYPES);
 // personne connectée) et « Administration » (admin seul, jamais rendu pour un utilisateur : plateforme, poste, maquettes, web).
 const ST_SPACES = [['me', '👤 Mes paramètres'], ['admin', '🛡 Administration']];
 const ST_RAIL = {
-  me: [['Mes paramètres', [['backends', 'Backends'], ['pools', 'Pools'], ['defauts', 'Défauts'], ['launcher', 'Launcher'], ['conteneurs', 'Conteneurs']]],
-    ['PROJET SÉLECTIONNÉ', [['projet', 'Projet']]]],
+  me: [['Mes paramètres', [['backends', 'Backends'], ['pools', 'Pools'], ['defauts', 'Défauts'], ['launcher', 'Launcher'], ['conteneurs', 'Conteneurs']]]],
+  // #343 (maquette M1 A) : 3e espace « 📁 <projet> », présent seulement si un projet est sélectionné (stSpacesShown) ; les ancres pjf-* ciblent la bonne page (stPjPageOf)
+  projet: [['Projet', [['pj-aff', 'Affichage'], ['pj-exe', 'Exécution'], ['pj-env', 'Environnement']]]],
   admin: [['Administration 🛡', [['plateforme', 'Plateforme'], ['poste', 'Ce poste'], ['maquettes', 'Serveur de maquettes'], ['web', 'Interface web']]]],
 };
 const ST_ADMIN_PAGES = ['plateforme', 'poste', 'maquettes', 'web'];
-const stSpaceOf = (page) => (ST_ADMIN_PAGES.includes(page) ? 'admin' : 'me');
-const stSpacesShown = () => (stUserSpace() ? [ST_SPACES[0]] : ST_SPACES);
+const stIsPj = (page) => typeof page === 'string' && page.startsWith('pj-');
+const stSpaceOf = (page) => (stIsPj(page) ? 'projet' : ST_ADMIN_PAGES.includes(page) ? 'admin' : 'me');
+const stPjName = () => (ST.project ? ST.project.split(/[\\/]/).filter(Boolean).pop() : '');
+const stSpacesShown = () => (stUserSpace() ? [ST_SPACES[0]] : ST_SPACES).concat(ST.project && ST.project !== 'new' ? [['projet', '📁 ' + stPjName()]] : []);
+// page « projet » demandée (menu, lien env.yaml d'une carte) → page du rail selon l'ancre : le champ visé reste atteignable (#343)
+const PJ_ANCHOR_PAGE = { 'pjf-env': 'pj-env', 'pjf-trustreview': 'pj-env', 'pjf-backend': 'pj-exe', 'pjf-image': 'pj-exe', 'pjf-image-other': 'pj-exe', 'pjf-color': 'pj-aff', 'pjf-layout': 'pj-aff' };
+const stPjPageOf = (focus) => PJ_ANCHOR_PAGE[focus] || (/^pjopt/.test(focus || '') ? 'pj-exe' : 'pj-aff');
 // Clés de config.conf communes (page « Mes paramètres › Launcher », identiques pour l'admin et l'utilisateur — liste blanche serveur, contrat §7 bis) ;
 // les autres sont réservées : « Administration › Plateforme ».
 const ST_COMMON_KEYS = new Set(['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT', 'CLAUDE_OPTIONS', 'CLAUDE_DISABLE_MOUSE', 'CLAUDE_EXPERIMENTAL_TEAMS', 'EXTRA_ENVS', 'RESUME_MODE', 'RESUME_MAX_AGE_H',
   'ATTENTION_NOTIFY', 'TEAM_HIDE_IDLE_ENABLED', 'TEAM_HIDE_IDLE', 'LAYOUT_2ROW_LEADER_PCT', 'LAYOUT_3ROW_LEADER_NUM', 'LAYOUT_3ROW_MID_NUM', 'LAYOUT_3ROW_DEN', 'CTR_STOP_ON_EXIT', 'USAGE_REFRESH_SEC']);
 const ST_KIND = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf', plateforme: 'config.conf', conteneurs: 'env.yaml', poste: 'backends.yaml', maquettes: 'backends.yaml', web: 'backends.yaml', projet: 'project-env' };
-const ST_FILE = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf (réglages communs)', plateforme: 'config.conf (réservé à la plateforme)', conteneurs: 'env.yaml (launcher)', poste: 'backends.yaml → hubs.<machine> ; desktop-ui.json', maquettes: 'backends.yaml → hubs.<machine>.browser_server, browser_paths, browser_device', web: 'backends.yaml → hubs.<machine>.desktop_web', projet: '.claude-launcher/env.yaml du projet' };
+const ST_FILE = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf (réglages communs)', plateforme: 'config.conf (réservé à la plateforme)', conteneurs: 'env.yaml (launcher)', poste: 'backends.yaml → hubs.<machine> ; desktop-ui.json', maquettes: 'backends.yaml → hubs.<machine>.browser_server, browser_paths, browser_device', web: 'backends.yaml → hubs.<machine>.desktop_web', 'pj-aff': 'config.conf · projects.json', 'pj-exe': 'projects.json · objet du projet', 'pj-env': '.claude-launcher/env.yaml du projet' };
 
 const stClone = (o) => JSON.parse(JSON.stringify(o));
 // Toute modification du brouillon efface un refus d'enregistrement : le serveur rejugera au prochain essai. Sans cela les
@@ -59,7 +65,7 @@ const stLines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(B
 // de son espace) est utilisable ; ni config.conf, env.yaml, poste, ni projet sélectionné.
 const stUserSpace = () => typeof whoSpace !== 'undefined' && !!whoSpace && whoSpace.admin === false;
 // rubriques de l'espace utilisateur : Backends, Défauts (SES images proposées et SES défauts backend/image) et le Projet sélectionné
-const stUserPageAllowed = (page, project) => page === 'backends' || page === 'pools' || page === 'defauts' || page === 'launcher' || page === 'conteneurs' || (page === 'projet' && !!project && project !== 'new');
+const stUserPageAllowed = (page, project) => page === 'backends' || page === 'pools' || page === 'defauts' || page === 'launcher' || page === 'conteneurs' || ((page === 'projet' || stIsPj(page)) && !!project && project !== 'new');
 
 // Entrée dans les réglages d'un utilisateur : comme l'admin, le projet pointé reste sélectionné (rubrique « Projet » au rail) quel que soit le
 // bouton / raccourci d'ouverture ; seule une rubrique interdite est ramenée à Backends. (#281 : « config » masquait l'onglet du projet en cours.)
@@ -71,7 +77,8 @@ function stUserEntry(project, page, cur) {
 async function openSettings(project, page, focus) {
   if (stUserSpace()) ({ project, page } = stUserEntry(project, page, ST.page));
   ST.project = project || '';
-  if (page) ST.page = page;
+  if (page) ST.page = page === 'projet' ? stPjPageOf(focus) : page; // #343 : « projet » = l'espace 📁, page choisie d'après l'ancre
+  if (stIsPj(ST.page) && (!ST.project || ST.project === 'new')) ST.page = 'backends'; // pas de projet sélectionné : pas d'onglet
   if (stUserSpace() && ST_ADMIN_PAGES.includes(ST.page)) ST.page = 'backends'; // jamais d'espace Administration pour un utilisateur
   ST.space = stSpaceOf(ST.page);
   ST.result = null; ST.test = null;
@@ -263,20 +270,20 @@ function stRenderRail() {
   for (const [g, items0] of ST_RAIL[ST.space] || ST_RAIL.me) {
     const items = us ? items0.filter(([k]) => stUserPageAllowed(k, ST.project)) : items0;
     if (!items.length) continue;
-    r.appendChild(el('div', 'rg', g));
+    r.appendChild(el('div', 'rg', ST.space === 'projet' ? 'Projet « ' + stPjName() + ' »' : g));
     for (const [k, t] of items) {
       const it = el('div', 'ri' + (k === ST.page ? ' on' : ''), t);
-      it.onclick = () => { stKeepClear(); ST.page = k; ST.test = null; stRender(); if (k === 'projet') pjRefreshOnEnter(); };
+      it.onclick = () => { stKeepClear(); ST.page = k; ST.test = null; stRender(); if (stIsPj(k)) pjRefreshOnEnter(); };
       r.appendChild(it);
     }
   }
-  $('stpath').textContent = (stUserSpace() && ST.page === 'projet') ? 'options du projet' : (stUserSpace() && ST.page === 'launcher') ? 'config.json › conf + coffre' : (stUserSpace() && ST.page === 'conteneurs') ? 'env.yaml (ton espace)' : (ST_FILE[ST.page] || '');
+  $('stpath').textContent = (stUserSpace() && stIsPj(ST.page)) ? 'options du projet' : (stUserSpace() && ST.page === 'launcher') ? 'config.json › conf + coffre' : (stUserSpace() && ST.page === 'conteneurs') ? 'env.yaml (ton espace)' : (ST_FILE[ST.page] || '');
 }
 
 function stRenderFoot() {
   const f = $('stfoot'); if (!f) return;
   f.textContent = '';
-  if (ST.page === 'projet') return pjFoot(f);
+  if (stIsPj(ST.page)) return pjFoot(f);
   if (docOfPage()) return docFoot(f, docOfPage());
   const ch = stBuildChanges(), local = stLocalProblems();
   const res = ST.result;
@@ -368,7 +375,7 @@ async function stSaveUser() {
 }
 
 async function stSave() {
-  if (ST.page === 'projet') return pjSave();
+  if (stIsPj(ST.page)) return pjSave();
   if (docOfPage()) return docSave(docOfPage());
   if (stUserSpace()) return stSaveUser();
   const ch = stBuildChanges();
@@ -467,7 +474,7 @@ function stRenderPage(soft) {
   p.textContent = '';
   if (ST.loading && stEditable()) { p.appendChild(el('p', 'dim', 'Chargement…')); return; }
   if (!ST.draft && stEditable()) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + ((ST.loadProblems[0] || {}).message || 'erreur') + ' — utiliser « Éditer en YAML ».')); return; }
-  const fn = { backends: stPageBackends, pools: stPagePools, defauts: stPageDefaults, launcher: stPageConf, plateforme: stPageConf, conteneurs: stPageEnv, poste: stPageHub, maquettes: stPageMaq, web: stPageWeb, projet: stPageProjet }[ST.page];
+  const fn = { backends: stPageBackends, pools: stPagePools, defauts: stPageDefaults, launcher: stPageConf, plateforme: stPageConf, conteneurs: stPageEnv, poste: stPageHub, maquettes: stPageMaq, web: stPageWeb, 'pj-aff': stPageProjet, 'pj-exe': stPageProjet, 'pj-env': stPageProjet }[ST.page];
   fn(p);
   p.scrollTop = top;
 }
@@ -1767,7 +1774,7 @@ async function pjRefreshOnEnter() {
   const p = ST.pj;
   if (!ST.on || !ST.project || ST.project === 'new' || (p && (p.loading || p.saving || pjDirty()))) return;
   await pjLoad(true);
-  if (ST.on && ST.page === 'projet') stRender();
+  if (ST.on && stIsPj(ST.page)) stRender();
 }
 
 // changements d'env.yaml du projet (même forme que configApply)
@@ -1848,6 +1855,7 @@ function stPageProjet(p) {
     return;
   }
   const r = pj.data, d = pj.d, open = r.open;
+  const S = { 'pj-aff': el('div'), 'pj-exe': el('div'), 'pj-env': el('div') }; // une page du rail à la fois (#343) ; ids et logique inchangés
   const eopen = stUserSpace() ? false : open; // projet d'utilisateur : env.yaml éditable ouvert ou fermé ; seul `envLocked` du serveur grise
   // Exécution
   const be = el('select', 'stin'); be.id = 'pjf-backend';
@@ -1873,7 +1881,7 @@ function stPageProjet(p) {
   });
   const imBox = el('span'); imBox.append(im, imo);
   const rows = [['Backend', be, open ? ENV_LOCK_MSG + ' (backend et image)' : 'hôte, ou un backend conteneur ; modifiable projet fermé'],
-    ['Image de base', imBox, 'ignorée pour le backend host'], ['Backend préféré', (() => { const pf = stInput(d.env.prefer, (v) => { d.env.prefer = v; pjPreview(); }, '(aucun)'); const l2 = envLock({ open: eopen }, 'project-env', r); if (l2.locked) { pf.disabled = true; pf.title = l2.why; } return pf; })(), envLock({ open: eopen }, 'project-env', r).locked ? envLock({ open: eopen }, 'project-env', r).why + ' (env.yaml)' : 'proposé aux autres postes (prefer, env.yaml)']];
+    ['Image de base', imBox, 'ignorée pour le backend host']];
   const sw = el('span', 'pjcolors'); sw.id = 'pjf-color';
   const mk = (val, label, css) => {
     const c = el('span', 'pjsw' + (d.color === val ? ' on' : '')); c.title = label; if (css) c.style.background = css; else c.textContent = 'auto';
@@ -1882,7 +1890,7 @@ function stPageProjet(p) {
   };
   mk('', 'couleur automatique', '');
   for (const c of r.palette || []) mk(String(c), 'couleur ' + c, pjColorCss(c));
-  rows.push(['Couleur', sw, r.colorAuto && !d.color ? 'automatique (aucune couleur fixée)' : '']); // même composant pour l'admin et l'utilisateur (réglage d'affichage par projet)
+  const colRow = ['Couleur', sw, r.colorAuto && !d.color ? 'automatique (aucune couleur fixée)' : '']; // même composant pour l'admin et l'utilisateur (réglage d'affichage par projet) ; page Affichage (#343)
   // Mise en page (#153) : « Comme le réglage global » retire l'exception du projet (PROJECT_LAYOUTS)
   const lays = r.layouts || [{ id: 'top', label: 'Leader en haut' }, { id: 'left', label: 'Leader à gauche' }];
   const eff = (lays.find((l) => l.id === r.layout) || {}).label || r.layout || '';
@@ -1891,11 +1899,11 @@ function stPageProjet(p) {
   for (const l of lays) ls.appendChild(Object.assign(el('option', '', l.label), { value: l.id }));
   ls.value = d.layout || '';
   ls.addEventListener('change', () => { d.layout = ls.value; stRenderFoot(); });
-  const layBox = stBox('Mise en page des panes', stForm([['Mise en page des panes', ls, 'appliquée aux fenêtres ouvertes sans relance' + (stUserSpace() ? '' : ' ; réglage global : Réglages › Launcher › Mise en page des panes')]]), el('span', 'dim', stUserSpace() ? '' : 'config.conf'));
+  const layBox = stBox('Affichage', stForm([colRow, ['Mise en page des panes', ls, 'appliquée aux fenêtres ouvertes sans relance' + (stUserSpace() ? '' : ' ; réglage global : Réglages › Launcher › Mise en page des panes')]]), el('span', 'dim', stUserSpace() ? '' : 'config.conf'));
   const ex = stForm(rows);
-  p.appendChild(layBox); // mise en page des panes : même composant pour l'admin et l'utilisateur
-  p.appendChild(stBox('Exécution', ex, el('span', 'dim', stUserSpace() ? '' : 'projects.json · config.conf')));
-  { const ob = pjOptBox(pj); if (ob) p.appendChild(ob); } // options du pod / conteneur (#275, M4)
+  S['pj-aff'].appendChild(layBox); // mise en page des panes : même composant pour l'admin et l'utilisateur
+  S['pj-exe'].appendChild(stBox('Exécution', ex, el('span', 'dim', stUserSpace() ? '' : 'projects.json · config.conf')));
+  { const ob = pjOptBox(pj); if (ob) S['pj-exe'].appendChild(ob); } // options du pod / conteneur (#275, M4)
   if (r.envTrust) { // #215 : environnement d'un dépôt cloné — état et « Revoir »
     const et = r.envTrust, box = el('div');
     const lbl = { pending: 'à approuver (la question vient à la prochaine ouverture en conteneur)', none: 'aucun fichier d\'environnement dans ce dépôt', accepted: 'accepté', ignored: 'ignoré — seul le socle choisi à la création est utilisé' }[et.state] || et.state;
@@ -1910,7 +1918,7 @@ function stPageProjet(p) {
       };
       box.append(rv);
     }
-    p.appendChild(stBox('Environnement du dépôt', box, el('span', 'dim', 'trust.json')));
+    S['pj-env'].appendChild(stBox('Environnement du dépôt', box, el('span', 'dim', 'trust.json')));
   }
   // Environnement
   const env = el('div');
@@ -1930,12 +1938,15 @@ function stPageProjet(p) {
     env.prepend(el('p', 'note warn', '🔒 ' + lk.why + ' (lecture seule).'));
     env.querySelectorAll('input, textarea, select, button').forEach((x) => { x.disabled = true; x.title = lk.why; });
   }
-  p.appendChild(stBox('Environnement du conteneur', env, el('span', 'dim', r.envPath ? r.envPath.split(/[\\/]/).slice(-2).join('/') + (r.envExists ? '' : ' (absent : créé à l\'enregistrement)') : '')));
+  const envRight = el('span', 'dim', r.envPath ? r.envPath.split(/[\\/]/).slice(-2).join('/') + (r.envExists ? '' : ' (absent : créé à l\'enregistrement)') : '');
+  if (!stUserSpace()) { const txt = el('button', 'btn sm', 'Éditer en YAML'); txt.id = 'pjf-yaml'; txt.onclick = () => stText('project-env'); envRight.append(' ', txt); } // ex-bouton du pied et ex-entrée du menu (#343) : admin seul
+  S['pj-env'].appendChild(stBox('Environnement du conteneur', env, envRight));
   // Aperçu fusionné
   const mg = el('div', 'pjmerged'); mg.id = 'pjmerged';
   const leg = el('p', 'note', ''); leg.append(el('span', 'mg-template', '■ apporté par env-template.yaml'), ' (non modifiable ici) · ', (stUserSpace() ? el('span', 'mg-common', '■ commun (Mes paramètres › Conteneurs)') : el('span', 'mg-launcher', '■ ajouté par le launcher')), ' · le reste vient du projet.' + (r.hasTemplate ? '' : ' (aucun env-template.yaml pour ce projet)'));
   const box = el('div'); box.append(mg, leg);
-  p.appendChild(stBox('Environnement fusionné — aperçu en lecture seule', box));
+  S['pj-env'].appendChild(stBox('Environnement fusionné — aperçu en lecture seule', box));
+  p.appendChild(S[stIsPj(ST.page) ? ST.page : 'pj-aff']); // attaché avant le rendu de l'aperçu et le focus
   pjRenderMerged();
   if (pj.focus) { const t = $(pj.focus); pj.focus = ''; if (t) { t.scrollIntoView({ block: 'center' }); const f = t.matches('input,select,textarea') ? t : t.querySelector('input,select,textarea'); if (f && !f.disabled) f.focus(); } }
 }
@@ -1964,16 +1975,13 @@ function pjFoot(f) {
   } else if (pj.saving) {
     left.appendChild(el('span', 'dim', stUserSpace() && pjRowStopped(pj.path) ? PJ_WRITE_MSG : 'Enregistrement…'));
   } else left.appendChild(el('span', 't-green', '✓ valide'));
-  const txt = el('button', 'btn', 'Éditer env.yaml en YAML'); txt.onclick = () => stText('project-env');
-  txt.disabled = !ST.project || ST.project === 'new';
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
   save.disabled = !dirty || errs > 0 || !(pj && pj.d) || !!pj.saving;
   save.title = errs ? 'Corriger les erreurs avant d\'enregistrer' : !dirty ? 'aucun changement' : '';
   if (!dirty && !errs && stUserSpace()) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé muet
   save.onclick = () => pjSave();
-  if (stUserSpace()) f.append(left, el('span', 'sp'), cancel, save); // pas d'édition YAML d'env.yaml dans l'espace utilisateur
-  else f.append(left, el('span', 'sp'), txt, cancel, save);
+  f.append(left, el('span', 'sp'), cancel, save); // « Éditer en YAML » : dans la boîte Environnement du conteneur (admin), #343
 }
 
 async function pjSave() {

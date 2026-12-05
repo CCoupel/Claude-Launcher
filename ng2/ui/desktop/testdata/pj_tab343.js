@@ -1,0 +1,70 @@
+// #343 (maquette M1 A) : onglet « 📁 Projet » — espace, rail (Affichage · Exécution · Environnement), ancres, Backend préféré retiré, YAML dans la boîte. settings.js RÉEL sous node.
+// Usage : node pj_tab343.js settings.js
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const byId = {};
+class N {
+  constructor(t) { this.tag = t; this.children = []; this.className = ''; this._id = ''; this._tc = ''; this.disabled = false; this.value = ''; this.style = {}; this.dataset = {};
+    this.classList = { add: (c) => { this.className += ' ' + c; }, remove: () => {}, toggle: () => {}, contains: (c) => this.className.split(' ').includes(c) }; }
+  set id(v) { this._id = v; byId[v] = this; } get id() { return this._id; }
+  append(...a) { for (const x of a) this.children.push(typeof x === 'string' ? { tag: '#t', text: () => x, children: [] } : x); }
+  appendChild(x) { this.append(x); return x; }
+  prepend(...a) { for (const x of a.reverse()) this.children.unshift(typeof x === 'string' ? { tag: '#t', text: () => x, children: [] } : x); }
+  get lastChild() { return this.children[this.children.length - 1]; } get firstChild() { return this.children[0]; }
+  addEventListener() {} contains() { return false; } focus() {} remove() {} querySelectorAll() { return []; } querySelector() { return null; } setAttribute() {}
+  set textContent(v) { if (v === '') this.children = []; this._tc = v; } get textContent() { return this._tc; }
+  text() { return this._tc + this.children.map((c) => (c.text ? c.text() : '')).join(' '); }
+}
+const walk = (n, f) => { f(n); for (const c of n.children || []) walk(c, f); };
+const ctx = {
+  document: { createElement: (t) => new N(t), activeElement: null, querySelectorAll: () => [] }, console, window: {}, setTimeout, setInterval() {}, clearTimeout() {}, confirm: () => true,
+  el: (t, c, x) => { const n = new N(t); if (c) n.className = c; if (x != null) n.append(String(x)); return n; },
+  $: (id) => byId[id] || new N('x'),
+  r1Gate: (x) => x, flash() {}, openModal() {}, closeModal() {}, S: { snap: { rows: [] } }, effectBubble: () => null, isWebClient: () => true, canReveal: () => false,
+  whoSpace: null, whoUser: { login: 'admin@local' }, call: async () => ({}),
+};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot };', ctx);
+const { ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot } = ctx.__t;
+let ko = 0;
+const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
+const labels = (root, cls) => { const o = []; walk(root, (n) => { if (new RegExp('\\b' + cls + '\\b').test(n.className || '')) o.push(n.text().trim()); }); return o; };
+ctx.envLock = () => ({ locked: false, why: '' }); ctx.pjRenderMerged = () => {}; ctx.ENV_LOCK_MSG = 'verrouillé';
+const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
+const base = () => ({ backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: 'poste-b', note: '', txt: { packages: '', mounts: '', vars: '' } } });
+const setPj = () => { ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: base(), d: base(), merged: [] }; };
+const page = (pg, admin) => { ctx.whoSpace = admin ? null : { admin: false, login: 'alice', backends: [] }; ST.page = pg; const p = new N('div'); stPageProjet(p); return p; };
+check('espace 📁 seulement avec un projet sélectionné (admin et utilisateur)', () => {
+  for (const admin of [true, false]) {
+    ctx.whoSpace = admin ? null : { admin: false, login: 'alice', backends: [] };
+    ST.project = ''; assert.ok(!stSpacesShown().some(([k]) => k === 'projet'), 'sans projet');
+    ST.project = 'd/cat/proj'; assert.ok(stSpacesShown().some(([k, l]) => k === 'projet' && l === '📁 proj'), 'avec projet');
+  }
+});
+check('rail du projet : Affichage · Exécution · Environnement ; « PROJET SÉLECTIONNÉ » retiré de Mes paramètres', () => {
+  ctx.whoSpace = null; ST.project = 'd/cat/proj'; ST.page = 'pj-exe'; ST.space = stSpaceOf('pj-exe'); assert.strictEqual(ST.space, 'projet');
+  const rail = new N('div'); byId.strail = rail; byId.stspaces = new N('div'); byId.stpath = new N('span'); stRenderRail();
+  assert.strictEqual(JSON.stringify(labels(rail, 'ri')), JSON.stringify(['Affichage', 'Exécution', 'Environnement']));
+  ST.page = 'launcher'; ST.space = 'me'; const rm = new N('div'); byId.strail = rm; stRenderRail();
+  assert.ok(!labels(rm, 'rg').some((g) => /PROJET/.test(g)), 'rubrique retirée');
+});
+check('ancres pjf-* : la page du rail qui porte le champ', () => {
+  const m = { 'pjf-env': 'pj-env', 'pjf-trustreview': 'pj-env', 'pjf-backend': 'pj-exe', 'pjf-image': 'pj-exe', 'pjf-color': 'pj-aff', 'pjf-layout': 'pj-aff', '': 'pj-aff', 'pjopt-json': 'pj-exe' };
+  for (const k of Object.keys(m)) assert.strictEqual(stPjPageOf(k), m[k], k);
+  setPj();
+  const has = (pg, id) => { let f = false; walk(page(pg, true), (n) => { if (n.id === id) f = true; }); return f; };
+  for (const [pg, id] of [['pj-aff', 'pjf-color'], ['pj-aff', 'pjf-layout'], ['pj-exe', 'pjf-backend'], ['pj-exe', 'pjf-image'], ['pj-env', 'pjf-env']]) assert.ok(has(pg, id), pg + ' ' + id);
+  assert.ok(!has('pj-aff', 'pjf-env') && !has('pj-env', 'pjf-color'), 'une page à la fois');
+});
+check('Backend préféré retiré ; la clé prefer est conservée à l\'enregistrement', () => {
+  setPj();
+  assert.ok(!/Backend préféré/.test(page('pj-exe', true).text()));
+  ST.pj.d.env.txt.packages = 'vim';
+  const ch = pjEnvChanges(); assert.ok(!ch.some((c) => c.at[0] === 'prefer'), JSON.stringify(ch)); assert.ok(ch.some((c) => c.at[0] === 'packages'));
+});
+check('« Éditer en YAML » : dans la boîte Environnement (admin), plus dans le pied ni pour l\'utilisateur', () => {
+  setPj();
+  const btn = (p) => { let f = null; walk(p, (n) => { if (n.id === 'pjf-yaml') f = n; }); return f; };
+  assert.ok(btn(page('pj-env', true)), 'admin'); assert.ok(!btn(page('pj-env', false)), 'utilisateur');
+  const foot = new N('div'); ctx.whoSpace = null; pjFoot(foot); assert.ok(!/Éditer env\.yaml en YAML/.test(foot.text()), 'pied');
+});
+if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');

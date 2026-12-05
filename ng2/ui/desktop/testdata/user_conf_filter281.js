@@ -41,17 +41,17 @@ const check = async (name, fn) => { try { await fn(); } catch (e) { ko++; consol
   for (const p of ['plateforme', 'poste', 'maquettes', 'web']) { // #285 : espace « Administration » (admin seul)
     await check('page « ' + p + ' » fermée à l\'utilisateur', () => assert.strictEqual(stUserPageAllowed(p, 'cat/p'), false, p));
   }
-  await check('rail : l\'utilisateur voit Backends, Pools, Défauts, Launcher, Conteneurs et Projet, rien d\'autre', () => {
+  await check('rail : l\'utilisateur voit Backends, Pools, Défauts, Launcher et Conteneurs, rien d\'autre', () => {
     ctx.whoSpace.admin = false; ST.project = 'cat/p'; ST.page = 'launcher';
     const rail = new N('div'); byId.strail = rail; ctx.__t.stRenderRail();
     const labels = []; walk(rail, (n) => { if (/\bri\b/.test(n.className)) labels.push(n.text().trim()); });
-    assert.strictEqual(JSON.stringify(labels.slice().sort()), JSON.stringify(['Backends', 'Conteneurs', 'Défauts', 'Launcher', 'Pools', 'Projet'].sort()), JSON.stringify(labels));
+    assert.strictEqual(JSON.stringify(labels.slice().sort()), JSON.stringify(['Backends', 'Conteneurs', 'Défauts', 'Launcher', 'Pools'].sort()), JSON.stringify(labels));
   });
   await check('admin : « Mes paramètres » = mêmes pages que l\'utilisateur ; « Administration » = Plateforme, Ce poste, Serveur de maquettes, Interface web', () => {
     const labelsOf = (page) => { ctx.whoSpace = null; ST.project = ''; ST.page = page; ST.space = ctx.__t.stSpaceOf ? ctx.__t.stSpaceOf(page) : ST.space;
       const rail = new N('div'); byId.strail = rail; byId.stspaces = new N('div'); byId.stpath = new N('span'); ctx.__t.stRenderRail();
       const l = []; walk(rail, (n) => { if (/\bri\b/.test(n.className)) l.push(n.text().trim()); }); return l; };
-    assert.strictEqual(JSON.stringify(labelsOf('launcher')), JSON.stringify(['Backends', 'Pools', 'Défauts', 'Launcher', 'Conteneurs', 'Projet']));
+    assert.strictEqual(JSON.stringify(labelsOf('launcher')), JSON.stringify(['Backends', 'Pools', 'Défauts', 'Launcher', 'Conteneurs']));
     assert.strictEqual(JSON.stringify(labelsOf('poste')), JSON.stringify(['Plateforme', 'Ce poste', 'Serveur de maquettes', 'Interface web']));
     ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
   });
