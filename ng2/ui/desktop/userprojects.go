@@ -1435,34 +1435,14 @@ func (u *userSpace) projectDeleteInfo(a userProjArgs) (any, error) {
 
 // projectDelete : suppression vérifiée (contracts/project-delete.md) ; jamais le PVC ni le volume, jamais de démarrage complet.
 func (u *userSpace) projectDelete(a userProjArgs) (any, error) {
-	t, bn, _, _, ok := u.deleteTarget(a.Path)
+	t, _, _, _, ok := u.deleteTarget(a.Path)
 	if !ok {
-		u.auditDelete(a.Path, "", core.DeleteResult{Msg: "projet introuvable"}, false)
 		return refusal("path", "invalid", "projet introuvable"), nil
 	}
 	res := core.Delete(context.Background(), t, core.DeleteRequest{Token: a.Token, DeleteStorage: a.DeleteStorage, AcceptUnverified: a.AcceptUnverified, ConfirmName: a.ConfirmName})
-	u.auditDelete(a.Path, bn, res, a.DeleteStorage)
 	u.invalidate()
 	u.pushState()
 	return res, nil
-}
-
-// auditDelete : entrée `project.delete` sans nom de fichier, de branche ni contenu ; un refus est aussi audité.
-func (u *userSpace) auditDelete(path, backend string, r core.DeleteResult, deleteStorage bool) {
-	if u.audit == nil {
-		return
-	}
-	done := 0
-	for _, s := range r.Steps {
-		if s.OK {
-			done++
-		}
-	}
-	reason := ""
-	if !r.OK {
-		reason = "refused"
-	}
-	u.audit(core.AuditEntry{User: u.login, Role: core.RoleUser, Method: "project.delete", Target: fmt.Sprintf("backend=%s storage=%t git=%s steps=%d", backend, deleteStorage, r.Git, done), Reason: reason, OK: r.OK, Err: reason})
 }
 
 // owned : le projet figure dans la découverte (objets cl.user=<uid>) de CE utilisateur — relue si le cache ne le connaît pas. Contrôle d'appartenance

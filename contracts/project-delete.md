@@ -59,8 +59,20 @@
 
 | Méthode | Arguments | Réponse |
 |---|---|---|
-| `projectDeleteInfo` | `{path}` | `{state, session, storage, git, keep[], remove[], token}` |
-| `projectDelete` | `{path, token, deleteStorage: bool, acceptUnverified: bool, confirmName?: string}` | job à étapes `{ok, steps[], msg}` |
+| `projectDeleteInfo` | `{path}` | `{ok, state, session, storage, git, keep[], remove[], token, note}` |
+| `projectDelete` | `{path, token, deleteStorage: bool, acceptUnverified: bool, confirmName?: string}` | `{ok, steps[], msg?}` |
+
+- **Formes** (précisées à l'implémentation, LOT-5) :
+  - `keep[]` et `remove[]` : `{key, label, optional?}` ; `remove` contient `dir` avec `optional: true` (supprimé seulement si
+    `deleteStorage`) et `object` seulement si l'objet d'exécution existe ; `note` = mention « dernier état connu du remote » ;
+  - `git` : `{checked, reason, dirty[], dirtyCount, untrackedCount, unpushed[{branch, ahead}], noUpstream[], stash, remote, fetchedAt}` ;
+    pas de champ `clean` (= `checked` et tous les compteurs à 0, `remote == "ok"`) ; `session: true` → ni `git` ni `token` ;
+  - `steps[]` : `{name, ok, skipped?, msg?}`, noms `verification`, `dossier`, `objet`, `entrees` ; un refus : `ok: false` + `msg`.
+- **Synchrone** : `projectDelete` rend sa réponse à la fin du travail ; il n'y a pas de progression intermédiaire (l'interface
+  affiche l'attente « ◐ écriture… » jusqu'à la réponse).
+- Côté code, l'ancien `Space.DeleteProject` devient `Space.DeleteProjectObject` (objet seulement : ni démarrage, ni dossier).
+- **Relance** après un échec sur l'objet d'exécution : le projet n'est plus listé, la relance répond « projet introuvable » et
+  « Purger » nettoie la trace. Une relance après un échec sur le dossier saute les étapes déjà faites.
 
 - **Autorisation** : seulement un projet **visible dans l'espace de l'appelant**, selon les droits d'accès existants
   (contrôle avant toute commande). Un projet hors de cet espace donne « projet introuvable ». Aucune autre règle.
@@ -172,7 +184,7 @@
 
 ### 2.7 Audit (`auth.md` §5)
 
-- Entrée `project.delete` :
+- Entrée `project.delete` (écrite par la couche web, **commune** à l'espace admin et à l'espace utilisateur) :
   - qui (identité, rôle, source) ;
   - projet (nom, forme de `/files`), backend ;
   - options (`deleteStorage`) ;
