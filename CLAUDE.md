@@ -53,7 +53,7 @@
 > (stack définie par le compagnon `<nom>.md`, obligatoire).
 
 > **Spawn** (`agents/context/MILESTONE_CADRAGE.md` 4.1) : `socle` = au `/start-session`, toujours ; `milestone` = si
-> l'agent est dans la team du milestone, validée au GATE 2 (la team d'un milestone en cours est respawnée au
+> l'agent est dans la team du milestone, validée au GATE 2 (la team du milestone en cours — milestone ouvert **avec due date** — est respawnée au
 > `/start-session`) ; `ponctuel` = à la demande, puis arrêté. Valeur historique `permanent` = `socle`.
 
 > **Fichier** pointe vers le `.template.md` — géré par sync, toujours présent. Un compagnon
@@ -164,7 +164,7 @@ Contient : version courante, travail en cours (branche, phase, issues), décisio
   sensible — `/tmp` est partagé par tout le poste/conteneur) → `_work/tmp/`. Jamais de worktree, de livrable, de
   rapport/handoff ni d'élément privé dans `/tmp`. Supprimer son dossier `/tmp/<projet>-…` en fin de tâche.
 - Worktrees : `git worktree add --detach .claude/worktrees/<nom> <ref>` (sans créer de branche) puis `git worktree remove` en fin de tâche.
-- Branche courante : fixée par le teamleader seul ; les agents ne font ni `checkout`/`switch`/`reset` ni retour à un commit précédent dans le checkout principal (`BRANCH REQUEST` au teamleader) — voir `agents/context/COMMON.md`.
+- Branche courante : fixée par le teamleader seul ; les agents ne font ni `checkout`/`switch`/`reset` ni retour à un commit précédent dans le checkout principal (`BRANCH REQUEST` au teamleader ; sur `BRANCH CHANGE PENDING` : commiter, s'arrêter, répondre `BRANCH CHANGE ACK`) — voir `agents/context/COMMON.md`.
 - Ces dossiers sont gitignorés (`_work/`, `.claude/worktrees/`) — ne jamais les commiter.
 - Si un outil impose un emplacement externe : accepté s'il s'agit de temporaire non vital (`/tmp`, `$TMPDIR`) ;
   sinon rediriger via `TMPDIR=$PWD/_work/tmp` ; en cas d'impossibilité, **BLOQUE** et demande au teamleader/utilisateur.
