@@ -367,8 +367,8 @@ func TestGate353CacheLectureInvalideParEnregistrement(t *testing.T) {
 		t.Fatalf("1re lecture = 1 cycle : %d → %d", s0, starts())
 	}
 	read()
-	if starts() != s0+1 {
-		t.Errorf("2e lecture : cache non réutilisé (%d démarrages)", starts()-s0)
+	if starts() != s0+2 {
+		t.Errorf("2e lecture : relecture réelle attendue (#358) (%d démarrages)", starts()-s0)
 	}
 	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")}); r["ok"] != true {
 		t.Fatalf("écriture : %v", r)
@@ -377,10 +377,6 @@ func TestGate353CacheLectureInvalideParEnregistrement(t *testing.T) {
 	ps = read()
 	if starts() != s1+1 || !strings.Contains(fmt.Sprint(ps["env"]), "vim") {
 		t.Errorf("après l'enregistrement : nouvelle lecture attendue (cache invalidé) avec vim : %d démarrage(s), env=%v", starts()-s1, ps["env"])
-	}
-	read()
-	if starts() != s1+1 {
-		t.Error("cache non réutilisé après la relecture")
 	}
 }
 
@@ -396,9 +392,10 @@ func TestGate353CacheLectureInvalideParOuverture(t *testing.T) {
 	read()
 	s0 := starts()
 	read()
-	if starts() != s0 {
-		t.Fatalf("cache non réutilisé : %d démarrage(s)", starts()-s0)
+	if starts() != s0+1 { // #358 : plus de cache sur une lecture simple
+		t.Fatalf("relecture réelle attendue : %d démarrage(s)", starts()-s0)
 	}
+	s0 = starts()
 	u.do(t, "alice", "open", map[string]any{"path": p4})
 	if s := u.waitTab(t, "alice", p4, "ready", 90*time.Second); s != "ready" {
 		t.Fatalf("onglet %q", s)
@@ -407,7 +404,7 @@ func TestGate353CacheLectureInvalideParOuverture(t *testing.T) {
 	s1 := starts()
 	read()
 	if starts() != s1+1 {
-		t.Errorf("après ouverture + fermeture : nouvelle lecture attendue (cache invalidé) : %d démarrage(s)", starts()-s1)
+		t.Errorf("après ouverture + fermeture : nouvelle lecture attendue : %d démarrage(s)", starts()-s1)
 	}
 }
 
@@ -524,3 +521,34 @@ func TestGate353OngletDetacheDurantPreparationSansBandeauParasite(t *testing.T) 
 type writerFunc353 func([]byte)
 
 func (w writerFunc353) Write(p []byte) (int, error) { w(p); return len(p), nil }
+
+// #358 : env.yaml modifié à la main sur un projet FERMÉ — chaque ouverture des réglages (sans aperçu) relit le fichier ; le cache ne sert qu'aux aperçus de saisie (changes).
+func TestGate358ReglagesRelisentEnvEditeAMainProjetFerme(t *testing.T) {
+	u := stoppedProject353(t)
+	read := func(extra map[string]any) map[string]any {
+		a := map[string]any{"path": p4}
+		for k, v := range extra {
+			a[k] = v
+		}
+		r := u.do(t, "alice", "projectSettings", a)
+		if r["error"] != nil {
+			t.Fatalf("lecture : %v", r["error"])
+		}
+		return r
+	}
+	if ps := read(nil); !strings.Contains(fmt.Sprint(ps["env"]), "tree") {
+		t.Fatalf("1re lecture : tree attendu : %v", ps["env"])
+	}
+	_ = os.WriteFile(filepath.Join(u.files, "env.yaml"), []byte("image: "+core.UserDefaultImage()+"\npackages: [htop]\n"), 0o644) // édition à la main, projet fermé
+	ps := read(nil)
+	if !strings.Contains(fmt.Sprint(ps["env"]), "htop") || strings.Contains(fmt.Sprint(ps["env"]), "tree") {
+		t.Errorf("2e ouverture des réglages : htop attendu (relecture réelle), env=%v", ps["env"])
+	}
+	// l'aperçu de saisie (changes) reste servi par le cache : pas de cycle par frappe
+	starts := func() int { return count353(strings.Split(u.calls(), "\n"), "start") }
+	s0 := starts()
+	read(map[string]any{"changes": pkgChange328("", "vim")["changes"]})
+	if starts() != s0 {
+		t.Errorf("aperçu : cache attendu, %d démarrage(s)", starts()-s0)
+	}
+}

@@ -121,7 +121,7 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 		readFiles(func() ([]byte, []byte, bool, bool, error) { return e.UserEnvText(p.Category, p.Project) })
 	} else {
 		ctrState = "stopped"
-		if c, ok := u.closedEnvFresh(obj); ok && certain { // texte lu par l'action d'affichage précédente (< 10 min) : ni action par frappe, ni cycle à chaque réaffichage ; invalidé par tout enregistrement, tout conflit et toute ouverture
+		if c, ok := u.closedEnvFresh(obj); ok && certain && len(in.Changes) > 0 { // cache réservé aux APERÇUS de saisie (changes : pas d'action par frappe, < 10 min) ; toute ouverture des réglages (sans changes) relit le fichier, édité à la main ou non (#358)
 			readFiles(func() ([]byte, []byte, bool, bool, error) { return c.proj, c.tpl, c.hasP, c.hasT, nil })
 		} else {
 			ctx, cancel := context.WithTimeout(context.Background(), filesActionLimit)
