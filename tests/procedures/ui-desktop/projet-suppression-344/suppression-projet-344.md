@@ -142,7 +142,7 @@
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | `cd ng2 && go test ./core -run 'Delete\|Projectdelete'` | PASS (garde du dossier, git durci/fsmonitor, jeton, canaris sans volume/pvc/sudo) | | |
+| 1 | `cd ng2 && go test ./core -run '344'` | PASS (garde du dossier, git durci/fsmonitor, jeton, canaris sans volume/pvc/sudo) | | |
 | 2 | `cd ng2 && go test ./ui/desktop -run '344'` | PASS (methodes admin et utilisateur, parite, audit `project.delete` sans contenu, garde frontend `pj_delete344`) | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
