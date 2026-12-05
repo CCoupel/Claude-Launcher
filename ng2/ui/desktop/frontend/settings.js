@@ -266,7 +266,7 @@ function stRenderRail() {
     r.appendChild(el('div', 'rg', g));
     for (const [k, t] of items) {
       const it = el('div', 'ri' + (k === ST.page ? ' on' : ''), t);
-      it.onclick = () => { stKeepClear(); ST.page = k; ST.test = null; stRender(); };
+      it.onclick = () => { stKeepClear(); ST.page = k; ST.test = null; stRender(); if (k === 'projet') pjRefreshOnEnter(); };
       r.appendChild(it);
     }
   }
@@ -1760,6 +1760,14 @@ async function pjLoad(keepDraft) {
       d: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', txt } },
       merged: r.merged || [], mergedProblems: null, result: null, mtime: r.envMtime || '' };
   } catch (e) { ST.pj = { path, loading: false, err: e.message }; }
+}
+
+// #358 : revenir sur la page du projet relit les fichiers (env.yaml modifié entre-temps) — sauf saisie en cours ou écriture en cours (jamais de brouillon perdu)
+async function pjRefreshOnEnter() {
+  const p = ST.pj;
+  if (!ST.on || !ST.project || ST.project === 'new' || (p && (p.loading || p.saving || pjDirty()))) return;
+  await pjLoad(true);
+  if (ST.on && ST.page === 'projet') stRender();
 }
 
 // changements d'env.yaml du projet (même forme que configApply)
