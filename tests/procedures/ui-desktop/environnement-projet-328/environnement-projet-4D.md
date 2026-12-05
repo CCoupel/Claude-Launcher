@@ -44,7 +44,7 @@
 
 ---
 
-### Scenario 27 — #358 : projet ferme, cycle « ◐ lecture… » visible a chaque ouverture des reglages, retour « ferme »
+### Scenario 27 — #358 : projet ferme, cycle « ◐ lecture… » visible a chaque ouverture des reglages, retour « arrêté »
 
 **Validation** : QA-CHROME — **Issues** : #358
 
@@ -56,8 +56,8 @@
 | Etape | Action (Chrome) | Assertion observable |
 |-------|-----------------|---------------------|
 | 1 | projet factice **ferme** ; ouvrir ses reglages › Environnement | La ligne du projet affiche « ◐ lecture… » pendant l'action |
-| 2 | Attendre la fin de la lecture | La ligne revient a « fermé » ; les champs sont editables |
-| 3 | Changer d'onglet du rail puis revenir sur « projet » | La ligne affiche de nouveau « ◐ lecture… » puis revient a « fermé » |
+| 2 | Attendre la fin de la lecture | La ligne revient à « arrêté » ; les champs sont editables |
+| 3 | Changer d'onglet du rail puis revenir sur « projet » | La ligne affiche de nouveau « ◐ lecture… » puis revient à « arrêté » |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
