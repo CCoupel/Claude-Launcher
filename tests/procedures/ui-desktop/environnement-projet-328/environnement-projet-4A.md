@@ -258,6 +258,71 @@
 
 ---
 
+### Scenario 21 — #357 : projet en erreur, Fermer / « Forcer la fermeture » remet le compteur a zero
+
+**Validation** : QA-CHROME — **Issues** : #357
+
+**Objectif** : apres un refus de paquet, fermer (ou forcer la fermeture) puis relancer repart de zero : plus de « trop d'actions en cours », plus de « Demarrage du conteneur… » fige.
+**URL** : `{QUALIF_URL}/` › projet factice `toto/qualif-factice-1` (k8s) › Mes parametres › Conteneurs
+**Prerequis** : session connectee de l'utilisateur ; projet factice uniquement ; aucun secret.
+
+| Etape | Action (Chrome) | Assertion observable |
+|-------|-----------------|---------------------|
+| 1 | Packages `[jq, paquet-qui-nexiste-pas-328]`, Ouvrir. | Le terminal affiche « paquets introuvables dans les depots (nom exact) : paquet-qui-nexiste-pas-328 » ; etat stable 30 s, pas de boucle. |
+| 2 | Retirer le paquet fautif, Fermer, lire les reglages du projet. | Champs lisibles et enregistrables ; aucun message « trop d'actions en cours ». |
+| 3 | Relancer l'ouverture. | « demarrage du conteneur en cours » avec compteur remis a zero, puis session atteinte. |
+| 4 | Si Fermer est refuse : « Forcer la fermeture… » puis relance. | Carte « arrete » + « ⚠ dernier echec : paquets introuvables… » ; la relance repart de zero. |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 22 — #348 : setup en echec, projet conserve arrete
+
+**Validation** : QA-CHROME — **Issues** : #348
+
+**Objectif** : un `setup` qui echoue est nomme et le projet est conserve arrete.
+**URL** : `{QUALIF_URL}/` › projet factice `toto/qualif-factice-1`
+**Prerequis** : session connectee ; projet factice ; saisie non secrete.
+
+| Etape | Action (Chrome) | Assertion observable |
+|-------|-----------------|---------------------|
+| 1 | `setup: [false]`, Enregistrer, Ouvrir. | « setup en echec : false (code 1) — voir le journal /var/log/cl-install.log ; le projet est conserve arrete ; corrige le setup ou rouvre pour reessayer ». |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 23 — #354 : double-clic rapide sur « Ouvrir » = une seule session
+
+**Validation** : QA-CHROME — **Issues** : #354
+
+**Objectif** : deux ouvertures rapprochees ne creent qu'une session, sans erreur « duplicate session ».
+**URL** : `{QUALIF_URL}/` › projet factice `toto/qualif-factice-1`
+**Prerequis** : session connectee ; projet factice.
+
+| Etape | Action (Chrome) | Assertion observable |
+|-------|-----------------|---------------------|
+| 1 | Double-cliquer deux fois de suite, rapidement, sur Ouvrir. | Un seul onglet « qualif-factice-1 », une session ; le texte « duplicate session » est absent. |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 24 — #349 / #357 : apres un refus, la ligne du projet reste « ouvert ici ▲ »
+
+**Validation** : HUMAIN — **Issues** : #349 #357
+
+**Objectif** : trancher si la ligne du projet qui reste « ouvert ici ▲ » apres un refus (paquet absent, setup en echec), jusqu'a Fermer / Forcer, est acceptable.
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Provoquer un refus (paquet inexistant), regarder la ligne du projet dans l'arbre et sa carte | Ligne « ouvert ici ▲ » avec un onglet en erreur ; carte « conteneur en marche » ; Fermer ou Forcer la remet « arrete ». **Acceptable : OK ; sinon KO + commentaire** | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
 ## Criteres de Validation
 
 - [ ] Un projet neuf n'est « pret » qu'apres ses paquets et son setup (scenarios 1-2).
@@ -268,6 +333,7 @@
 - [ ] #338 : l'`env.yaml` du projet est lu et ecrit dans `.claude-launcher/` ; un fichier a la racine est deplace a l'ouverture (scenario 9).
 - [ ] #353 : projet ferme = lecture/ecriture par un conteneur minimal demarre puis referme, actions serialisees, « Ouvrir » apres l'action, ligne « ◐ lecture… / ecriture… » (scenarios 11, 13, 19, 20).
 - [ ] #340 : conteneur cl.boot=4, mise a niveau refusee (scenario 15).
+- [ ] #357 / #348 / #354 : fermeture apres refus sans « trop d'actions », setup en echec nomme, double ouverture = une session (scenarios 21-23, QA-CHROME) ; ligne « ouvert ici ▲ » apres refus a trancher (scenario 24).
 
 ## Notes QA
 
