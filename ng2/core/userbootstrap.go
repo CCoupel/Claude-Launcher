@@ -155,8 +155,8 @@ func ExplainApplyError(stderr string) error {
 }
 
 // UserToolsEssential : outils REQUIS fournis par le bootstrap (root) au conteneur d'un utilisateur, avec le gestionnaire de paquets de l'image — idempotent (rien si déjà là), AVANT « prêt » (#304) :
-//   - tmux, git, curl, sudo (#330) : une transaction, délai CL_PKG_TIMEOUT (120 s) ;
-//   - gh (client GitHub) : requis lui aussi (BREAKING #304 : « si le démarrage ne réussit pas, le projet ne s'ouvre pas »), index partagé (un échec rejoue un « update ») et son délai CL_PKG_TIMEOUT_GH (90 s). Absent des dépôts de
+//   - tmux, git, curl, sudo (#330) ET gh (#304, #359) : une seule transaction, un seul délai CL_PKG_TIMEOUT (120 s), repli paquet par paquet (un échec isolé rejoue un « update ») ;
+//   - gh (client GitHub) : requis lui aussi (BREAKING #304 : « si le démarrage ne réussit pas, le projet ne s'ouvre pas »). Absent des dépôts de
 //     l'image (index à jour, paquet inconnu) → « gh:norepo », sinon « gh » (dépôt injoignable, délai). Paquets de la distribution de l'image (signatures du gestionnaire) : aucun binaire téléchargé hors dépôt.
 //
 // Journal unique /var/log/cl-install.log (0600 pendant l'installation, 0644 ensuite après masquage des identifiants d'URL ; hors volume, fin de 1 Mio gardée à chaque démarrage) ; marqueur de phase « $K/phase » écrit sous l'uid (jamais une écriture root dans un dossier de l'utilisateur).
@@ -168,7 +168,7 @@ if [ -f "$L" ] && [ "$(stat -c %s "$L" 2>/dev/null || echo 0)" -gt 1048576 ]; th
 echo "== $(date -u +%Y%m%dT%H%M%SZ) démarrage : outils requis (tmux git curl gh sudo)" >> "$L"
 ph() { $SP /bin/sh -c 'rm -f "$2"; printf %s "$1" > "$2"' sh "$1" "$K/phase" 2>/dev/null; }
 ph start # F1 : la phase d'un démarrage précédent (conteneur redémarré) est effacée dès le début — jamais une phase « env » périmée qui ferait déposer un environnement aussitôt supprimé
-T=""; TG=""; if command -v timeout >/dev/null 2>&1; then T="timeout ${CL_PKG_TIMEOUT:-120}"; TG="timeout ${CL_PKG_TIMEOUT_GH:-90}"; fi
+T=""; if command -v timeout >/dev/null 2>&1; then T="timeout ${CL_PKG_TIMEOUT:-120}"; fi
 AO="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::Retries=1"
 PM=""; if command -v apt-get >/dev/null 2>&1; then PM=apt; elif command -v apk >/dev/null 2>&1; then PM=apk; elif command -v dnf >/dev/null 2>&1; then PM=dnf; fi
 ghp=gh; [ "$PM" = apk ] && ghp=github-cli
@@ -182,17 +182,15 @@ inst() { # $1 : délai (préfixe), $2 : paquets
     *) return 1 ;;
   esac
 }
-need=""
+need=""; ghneed=0
 for c in tmux git curl sudo; do command -v $c >/dev/null 2>&1 || need="$need $c"; done
+command -v gh >/dev/null 2>&1 || { ghneed=1; need="$need $ghp"; }
 if [ -n "$need" ]; then
   ph tools; echo "-- installation :$need" >> "$L"
-  inst "$T" "$need" || for c in $need; do inst "$T" "$c"; done
+  # une seule passe (#359), délai unique CL_PKG_TIMEOUT ; repli paquet par paquet : un paquet introuvable (gh sous Debian < 12, Alpine sans community) ne fait pas échouer les autres
+  inst "$T" "$need" || for c in $need; do inst "$T" "$c" || { upd=0; inst "$T" "$c"; }; done # un échec isolé rejoue un « update » (index vidé par l'image)
 fi
 miss=""; for c in tmux git curl sudo; do command -v $c >/dev/null 2>&1 || miss="$miss $c"; done
-if ! command -v gh >/dev/null 2>&1; then
-  ph gh; echo "-- installation : gh ($ghp)" >> "$L"
-  inst "$TG" "$ghp" || { upd=0; inst "$TG" "$ghp"; } # index partagé avec la passe précédente ; un échec seul rejoue un « update » (index vidé par l'image)
-fi
 if ! command -v gh >/dev/null 2>&1; then
   norepo=""
   case "$PM" in

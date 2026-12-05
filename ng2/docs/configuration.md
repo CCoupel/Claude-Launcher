@@ -66,7 +66,7 @@ prefer: podman                       # backend proposé par défaut (facultatif)
   conteneur d'utilisateur. `gh` n'est pas un paquet d'environnement : le launcher l'utilise pour la connexion git de
   chaque session (`gh auth setup-git`), donc il doit exister avant l'approbation de l'environnement du projet
   (qui n'est connu qu'après elle). Un paquet pourrait être retiré de la configuration et casser git ; `gh` a donc
-  son propre traitement (nom selon la distribution, délai fixe de 90 s).
+  son propre traitement (nom selon la distribution, installé dans la même passe que les outils de base).
 - **Format unique** : chaque entrée de `packages` est `[gestionnaire:]nom` — `gh`, `apt:jq`, `apk:github-cli`,
   `dnf:libpq-devel`. Sans préfixe, le gestionnaire de l'image est utilisé (`apt`, `apk`, `dnf`, `zypper`) ; une
   entrée préfixée d'un autre gestionnaire que celui de l'image est **ignorée sans erreur** (une même configuration
@@ -90,7 +90,7 @@ prefer: podman                       # backend proposé par défaut (facultatif)
 | `setup` | 900 s | 30 s | 3 600 s | tout le `setup` ; doit être ≥ `setup_command` |
 
 Clé inconnue, valeur non entière ou hors bornes → refus nommé à l'enregistrement ou à l'ouverture. Les délais fixes
-(stockage 60 s, outils 120 s, gh 90 s) ne sont pas réglables. Le réglage est transmis au conteneur et entre dans
+(stockage 60 s, outils 120 s, gh compris) ne sont pas réglables. Le réglage est transmis au conteneur et entre dans
 l'empreinte de l'environnement : le modifier rejoue le démarrage.
 
 - **Environnement transmis au démarrage** : le projet ouvert transmet son environnement au conteneur (dépôt sous

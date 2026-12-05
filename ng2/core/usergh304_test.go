@@ -275,3 +275,43 @@ func TestSetupWithSudoOrOtherNoWarning329(t *testing.T) {
 		}
 	}
 }
+
+// #359 : gh est installé dans la MÊME passe que les autres outils (une seule transaction apt « install », un seul update).
+func TestBootstrapGhSamePassAsTools359(t *testing.T) {
+	fake := `echo "apt-get $*" >> "$(dirname "$0")/../apt.log"
+case "$*" in
+  *install*)
+    for p in tmux git gh; do case "$*" in *$p*) printf '#!/bin/sh\nexit 0\n' > "$(dirname "$0")/$p"; chmod +x "$(dirname "$0")/$p" ;; esac; done ;;
+esac
+exit 0`
+	r := bsRun(t, bsOpts{U: 2000, G: 2000, Fake: map[string]string{"tmux": "-", "git": "-", "gh": "-", "apt-get": fake}, Setup: ghSetup(nil)})
+	if r.err != nil {
+		t.Fatalf("démarrage refusé : %v\n%s", r.err, r.out)
+	}
+	var inst []string
+	for _, l := range strings.Split(aptLog(r), "\n") {
+		if strings.Contains(l, " install ") {
+			inst = append(inst, l)
+		}
+	}
+	if len(inst) != 1 || !strings.Contains(inst[0], "tmux") || !strings.Contains(inst[0], "git") || !strings.Contains(inst[0], " gh") {
+		t.Errorf("une seule passe tmux git … gh attendue, obtenu %d : %q", len(inst), inst)
+	}
+}
+
+// #359 : gh introuvable dans les dépôts ne fait pas échouer les autres outils : repli paquet par paquet, tmux/git installés, refus gh:norepo.
+func TestBootstrapGhNoRepoDoesNotBlockOthers359(t *testing.T) {
+	fake := `echo "apt-get $*" >> "$(dirname "$0")/../apt.log"
+case "$*" in
+  *update*) exit 0 ;;
+  *install*gh*) exit 100 ;;
+  *install*) for p in tmux git; do case "$*" in *$p*) printf '#!/bin/sh\nexit 0\n' > "$(dirname "$0")/$p"; chmod +x "$(dirname "$0")/$p" ;; esac; done ;;
+esac
+exit 0`
+	r := bsRun(t, bsOpts{U: 2000, G: 2000, Fake: map[string]string{"tmux": "-", "git": "-", "gh": "-", "apt-get": fake, "apt-cache": "exit 100"}, Setup: ghSetup(nil)})
+	_ = r.err
+	m := markerOf(r)
+	if strings.Contains(m, "tmux") || strings.Contains(m, "git") || !strings.Contains(m, "gh") {
+		t.Errorf("seul gh doit manquer : %q\n%s", m, aptLog(r))
+	}
+}

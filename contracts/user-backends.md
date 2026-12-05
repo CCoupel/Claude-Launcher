@@ -669,9 +669,9 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
        - un outil encore absent → marqueur `tools-missing` (`tools-missing:<outils>`) ; tout chemin de repli (écriture
          root en `O_EXCL`) retire aussi un `tools-missing` périmé (#320 nit 2) ;
        - **[BREAKING #304, LOT-2 v7.1.1 — décisions E1 et P2 du 2026-12-02]** **`gh` est un outil requis**, installé
-         dans la même passe que `tmux git curl`, avant « prêt » : `tmux git curl gh`. Règle de l'utilisateur : « si le
+         dans la même passe que `tmux git curl sudo`, avant « prêt » : une seule transaction `tmux git curl sudo gh`, un seul délai `CL_PKG_TIMEOUT` (**[CHANGED #359]** plus de délai ni d'appel séparé pour gh) ; repli paquet par paquet si la transaction échoue (gh absent des dépôts ne fait pas échouer tmux/git/curl/sudo, mais reste requis : refus `gh:norepo`). Règle de l'utilisateur : « si le
          bootstrap ne se termine pas en succès, le projet ne s'ouvre pas ». Paquet `gh` (apt, dnf) ou `github-cli`
-         (apk) ; l'index `apt` déjà chargé est réutilisé ; `timeout 90` s pour gh, en plus des 120 s des trois autres.
+         (apk) ; l'index `apt` déjà chargé est réutilisé ; délai unique de 120 s.
          gh encore absent → `tools-missing`, refus nommé, projet conservé arrêté (étape 5). Le script distingue :
          - **gh absent des dépôts de l'image** (`apt-cache show gh` / `apk search -x github-cli` / `dnf info gh` sans
            résultat après un index à jour) → `tools-missing:gh:norepo` ;
@@ -697,7 +697,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
          `visudo -cf` s'il existe. Le nom lu dans l'image est validé (`^[a-z_][a-z0-9_.-]{0,31}$`) avant d'être écrit :
          nom refusé ou `visudo` en échec → refus nommé « sudo inutilisable dans l'image ». **[NEW LOT-2, cycle 2]** Après
          l'écriture du sudoers, le démarrage vérifie `sudo -n true` **sous l'uid** ; un échec donne le même refus nommé
-         et aucun `ready`. Le launcher affiche la phase (« installation de gh… ») ;
+         et aucun `ready`. Le launcher affiche la phase (« installation des outils… ») ;
        - **[CHANGED #NEW-B, LOT-2 v7.1.1]** journal unique `/var/log/cl-install.log` (outils requis, gh ; puis paquets
          et `setup` de l'utilisateur **[#NEW-C]**), ouvert par root hors volume, **borné** (fin de 1 Mio gardée à chaque
          démarrage) : la sortie des gestionnaires de paquets n'est plus jetée. **[CHANGED LOT-2, cycle 2]** En `0600`
@@ -770,10 +770,10 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
        - échec : refus nommé « setup en échec : `<commande>` (code `<n>`) — voir `/var/log/cl-install.log` ; le projet
          est conservé arrêté ; corrige le setup ou rouvre pour réessayer », `ready` non posé, projet conservé arrêté
          (#302), cause affichée (#309) ;
-       - progression : marqueur `phase` (sous l'uid) — `tools`, `gh`, `packages`, `setup <i>/<n>` — rafraîchi à
+       - progression : marqueur `phase` (sous l'uid) — `tools` (gh inclus, #359), `packages`, `setup <i>/<n>` — rafraîchi à
          chaque étape ; le launcher l'affiche (« installation des paquets… », « setup 2/5 : `<commande>` »).
     5. **« prêt »** : marqueur `ready` (dossier ci-dessus). Le launcher l'attend **360 s au plus** (`userReadyWait`,
-       **[CHANGED #304]** : 60 s stockage + 120 s outils + 90 s gh + marge ;
+       **[CHANGED #304]** : 60 s stockage + 120 s outils (gh inclus, #359) + marge (la marge de 90 s de l'ancien délai gh est conservée pour le repli paquet par paquet) ;
        **[NEW #NEW-C]** avec paquets et `setup` : l'attente suit le marqueur `phase` — elle dure tant que
        la phase change ou que son délai n'est pas écoulé, plafond = 60 (stockage) + 120 (outils) + 90 (gh) +
        `timeouts.packages` + `timeouts.setup` + 60 de marge, soit **1 530 s** avec les défauts ; les délais effectifs sont
@@ -1382,7 +1382,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
       - Validation (enregistrement du commun, ouverture pour template et projet) : entier, dans les bornes ; toute autre
         clé de `timeouts` → refus nommé « `timeouts.<clé>` : clé inconnue (packages, setup_command, setup) » ; hors
         bornes → « `timeouts.<clé>` : entre <min> et <max> secondes ». `setup` < `setup_command` effectif → refus.
-      - Les délais **fixes** ne sont pas réglables : stockage 60 s, outils 120 s, gh 90 s.
+      - Les délais **fixes** ne sont pas réglables : stockage 60 s, outils (gh inclus) 120 s.
       - Transmis au conteneur (`CL_TIMEOUT_*`, phase `env`, §5 bis) et compris dans l'empreinte (`env-fp`) : un
         changement s'applique comme tout changement d'environnement (redémarrage à l'ouverture, §5 bis).
       - **Attente du launcher** : plafond = 60 + 120 + 90 + `packages` + `setup` + 60, guidée par la phase (§5 bis

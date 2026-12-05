@@ -2,6 +2,10 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261205] — #359 : gh installé dans la même passe que les outils de base
+
+- **[CHANGED]** `user-backends.md` §5 bis : une seule transaction `tmux git curl sudo gh` et un seul délai (`CL_PKG_TIMEOUT`, 120 s) ; plus de délai `CL_PKG_TIMEOUT_GH` (90 s) ni de phase `gh` (le marqueur `phase` reste `tools`). Repli paquet par paquet et refus `gh:norepo` inchangés ; attente « prêt » inchangée (360 s).
+
 ## [20261204-d] — droit k8s `get pods/log` (décision de l'utilisateur ; #328, #348)
 
 - **[CHANGED]** Role du launcher (`helm-values.md`, `_rules.tpl` : release et `rbac.extraNamespaces`) et Role

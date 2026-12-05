@@ -235,7 +235,7 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 func userPhaseText(ph string) string {
 	switch ph {
 	case "tools":
-		return "installation des outils (tmux, git, curl, sudo)…"
+		return "installation des outils (tmux, git, curl, sudo, gh)…"
 	case "gh":
 		return "installation de gh…"
 	case "sudo":

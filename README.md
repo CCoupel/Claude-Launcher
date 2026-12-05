@@ -551,7 +551,7 @@ timeouts: {packages: 600, setup: 1200}   # secondes entières, facultatif
 - **Déjà installés, inutile de les déclarer** : `tmux`, `git`, `curl`, `gh` et `sudo` sont toujours présents dans
   le conteneur d'utilisateur. `gh` n'est pas un « paquet » parce qu'il sert à la connexion git de chaque session
   (`gh auth setup-git`) : il doit exister avant l'approbation de l'environnement du projet, et un paquet pourrait
-  être retiré d'une configuration et casser git. Il a donc son propre traitement, pas celui de `packages`.
+  être retiré d'une configuration et casser git. Il est installé dans la même passe que les outils de base (une seule transaction), pas par `packages`; absent des dépôts de l'image, il fait refuser le démarrage (« gh introuvable dans les dépôts de l'image »).
 - **Paquets** : sans préfixe, le gestionnaire de l'image est utilisé (`apt`, `apk`, `dnf`, `zypper`). Un préfixe
   d'un autre gestionnaire que celui de l'image rend l'entrée **ignorée** (une même configuration sert à plusieurs
   images). `packages_by_manager` est **obsolète** : il est converti en entrées préfixées (avertissement affiché) ;
