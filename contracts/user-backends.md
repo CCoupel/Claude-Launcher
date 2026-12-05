@@ -698,7 +698,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
          nom refusé ou `visudo` en échec → refus nommé « sudo inutilisable dans l'image ». **[NEW LOT-2, cycle 2]** Après
          l'écriture du sudoers, le démarrage vérifie `sudo -n true` **sous l'uid** ; un échec donne le même refus nommé
          et aucun `ready`. Le launcher affiche la phase (« installation des outils… ») ;
-       - **[CHANGED #NEW-B, LOT-2 v7.1.1]** journal unique `/var/log/cl-install.log` (outils requis, gh ; puis paquets
+       - **[CHANGED #NEW-B, LOT-2 v7.1.1]** journal unique `/var/log/cl-install.log` (outils requis dont gh ; puis paquets
          et `setup` de l'utilisateur **[#NEW-C]**), ouvert par root hors volume, **borné** (fin de 1 Mio gardée à chaque
          démarrage) : la sortie des gestionnaires de paquets n'est plus jetée. **[CHANGED LOT-2, cycle 2]** En `0600`
          pendant l'installation. À la fin, les identifiants d'URL sont masqués (`://user:pass@` → `://***@`). Le journal
@@ -773,9 +773,9 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
        - progression : marqueur `phase` (sous l'uid) — `tools` (gh inclus, #359), `packages`, `setup <i>/<n>` — rafraîchi à
          chaque étape ; le launcher l'affiche (« installation des paquets… », « setup 2/5 : `<commande>` »).
     5. **« prêt »** : marqueur `ready` (dossier ci-dessus). Le launcher l'attend **360 s au plus** (`userReadyWait`,
-       **[CHANGED #304]** : 60 s stockage + 120 s outils (gh inclus, #359) + marge (la marge de 90 s de l'ancien délai gh est conservée pour le repli paquet par paquet) ;
+       **[CHANGED #304]** : 60 s stockage + 120 s outils (gh inclus, #359) + marge (marge de repli de 90 s : le repli paquet par paquet rejoue l'index une seule fois et est borné à 90 s au total) ;
        **[NEW #NEW-C]** avec paquets et `setup` : l'attente suit le marqueur `phase` — elle dure tant que
-       la phase change ou que son délai n'est pas écoulé, plafond = 60 (stockage) + 120 (outils) + 90 (gh) +
+       la phase change ou que son délai n'est pas écoulé, plafond = 60 (stockage) + 120 (outils, gh inclus) + 90 (marge de repli) +
        `timeouts.packages` + `timeouts.setup` + 60 de marge, soit **1 530 s** avec les défauts ; les délais effectifs sont
        connus du launcher, qui construit la définition, P6) ;
        l'attente est **annulable** (#319) : l'annulation de la création y met fin en moins de 2 s, puis la règle #302

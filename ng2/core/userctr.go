@@ -236,8 +236,6 @@ func userPhaseText(ph string) string {
 	switch ph {
 	case "tools":
 		return "installation des outils (tmux, git, curl, sudo, gh)…"
-	case "gh":
-		return "installation de gh…"
 	case "sudo":
 		return "configuration de sudo…"
 	case "env":

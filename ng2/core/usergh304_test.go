@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -313,5 +314,46 @@ exit 0`
 	m := markerOf(r)
 	if strings.Contains(m, "tmux") || strings.Contains(m, "git") || !strings.Contains(m, "gh") {
 		t.Errorf("seul gh doit manquer : %q\n%s", m, aptLog(r))
+	}
+}
+
+// #359 (revue) : tous les installs échouent → l'index est rejoué UNE seule fois pour tout le repli (2 « update » au total : initial + rejeu), jamais un par paquet ; le repli reste borné.
+func TestBootstrapFallbackReplaysUpdateOnce359(t *testing.T) {
+	fake := `echo "apt-get $*" >> "$(dirname "$0")/../apt.log"
+case "$*" in *install*) exit 100 ;; esac
+exit 0`
+	r := bsRun(t, bsOpts{U: 2000, G: 2000, Fake: map[string]string{"tmux": "-", "git": "-", "gh": "-", "apt-get": fake, "apt-cache": "exit 100"}, Setup: ghSetup(nil)})
+	_ = r.err
+	n, ni := 0, 0
+	for _, l := range strings.Split(aptLog(r), "\n") {
+		if strings.HasSuffix(l, " update -qq") {
+			n++
+		}
+		if strings.Contains(l, " install ") {
+			ni++
+		}
+	}
+	if n != 2 {
+		t.Errorf("2 « update » attendus (initial + un rejeu pour tout le repli), obtenu %d\n%s", n, aptLog(r))
+	}
+	if ni < 4 { // transaction groupée + au moins un essai par paquet (tmux, git, gh)
+		t.Errorf("repli paquet par paquet absent : %d install\n%s", ni, aptLog(r))
+	}
+}
+
+// #359 : le repli est borné au total (CL_PKG_TIMEOUT_FALLBACK) même quand chaque appel bloque.
+func TestBootstrapFallbackBounded359(t *testing.T) {
+	realSleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("sleep absent")
+	}
+	if _, err := exec.LookPath("timeout"); err != nil {
+		t.Skip("timeout absent")
+	}
+	r := bsRun(t, bsOpts{U: 2000, G: 2000, Env: []string{"CL_PKG_TIMEOUT=1", "CL_PKG_TIMEOUT_FALLBACK=2"},
+		Fake: map[string]string{"tmux": "-", "git": "-", "gh": "-", "apt-get": `exec ` + realSleep + ` 30`}, Setup: ghSetup(nil)})
+	_ = r.err
+	if r.elapsed > 12*time.Second {
+		t.Errorf("repli non borné : %v", r.elapsed)
 	}
 }

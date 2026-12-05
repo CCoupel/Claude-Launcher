@@ -182,13 +182,21 @@ inst() { # $1 : délai (préfixe), $2 : paquets
     *) return 1 ;;
   esac
 }
-need=""; ghneed=0
+need=""
 for c in tmux git curl sudo; do command -v $c >/dev/null 2>&1 || need="$need $c"; done
-command -v gh >/dev/null 2>&1 || { ghneed=1; need="$need $ghp"; }
+command -v gh >/dev/null 2>&1 || need="$need $ghp"
 if [ -n "$need" ]; then
   ph tools; echo "-- installation :$need" >> "$L"
   # une seule passe (#359), délai unique CL_PKG_TIMEOUT ; repli paquet par paquet : un paquet introuvable (gh sous Debian < 12, Alpine sans community) ne fait pas échouer les autres
-  inst "$T" "$need" || for c in $need; do inst "$T" "$c" || { upd=0; inst "$T" "$c"; }; done # un échec isolé rejoue un « update » (index vidé par l'image)
+  if ! inst "$T" "$need"; then
+    # repli : l'index est rejoué UNE fois pour tout le repli (index vidé par l'image), et le repli entier est borné (CL_PKG_TIMEOUT_FALLBACK, 90 s) pour rester sous l'attente de « prêt »
+    upd=0; fb0=$SECONDS; fbmax=${CL_PKG_TIMEOUT_FALLBACK:-90}
+    for c in $need; do
+      r=$((fbmax-(SECONDS-fb0))); [ "$r" -gt 0 ] || { echo "-- repli : délai épuisé avant $c" >> "$L"; continue; }
+      tp=${CL_PKG_TIMEOUT:-120}; [ "$r" -lt "$tp" ] && tp=$r; TF=""; command -v timeout >/dev/null 2>&1 && TF="timeout $tp"
+      inst "$TF" "$c"
+    done
+  fi
 fi
 miss=""; for c in tmux git curl sudo; do command -v $c >/dev/null 2>&1 || miss="$miss $c"; done
 if ! command -v gh >/dev/null 2>&1; then
