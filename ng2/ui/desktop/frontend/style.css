@@ -610,3 +610,15 @@ body.cardsfolded #hsplit { display: none; }
 .stspaces .stsp.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); font-weight: 600; box-shadow: inset 0 -3px 0 var(--accent); }
 .stspaces .stsp.adm.on { box-shadow: inset 0 -3px 0 var(--orange); }
 .cehead .stwho { font-size: 12px; }
+
+/* #344 : zone « Supprimer le projet » (onglet Projet › Environnement) */
+.pjdel { border-color: color-mix(in srgb, var(--red) 55%, var(--line)); }
+.pjdel > .bh { background: color-mix(in srgb, var(--red) 14%, var(--card-head, transparent)); }
+.pjdel-git { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
+.pjdel-git h4 { margin: 0 0 4px; font-size: 12.5px; } .pjdel-git ul { margin: 0; padding-left: 18px; }
+.pjdel-git.ok { border-color: var(--green); } .pjdel-git.ko { border-color: var(--orange); } .pjdel-git.na { border-color: var(--red); }
+.pjdel-git .stale { color: var(--yellow); font-size: 12px; margin-top: 4px; }
+.pjdel-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0; }
+.pjdel-lists .col { border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
+.pjdel-lists h5 { margin: 0 0 4px; font-size: 12px; } .pjdel-lists ul { margin: 0; padding-left: 16px; }
+.pjdel-lists .rm h5 { color: var(--red); } .pjdel-lists .kp h5 { color: var(--green); }

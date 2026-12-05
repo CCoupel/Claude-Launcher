@@ -1946,9 +1946,96 @@ function stPageProjet(p) {
   const leg = el('p', 'note', ''); leg.append(el('span', 'mg-template', '■ apporté par env-template.yaml'), ' (non modifiable ici) · ', (stUserSpace() ? el('span', 'mg-common', '■ commun (Mes paramètres › Conteneurs)') : el('span', 'mg-launcher', '■ ajouté par le launcher')), ' · le reste vient du projet.' + (r.hasTemplate ? '' : ' (aucun env-template.yaml pour ce projet)'));
   const box = el('div'); box.append(mg, leg);
   S['pj-env'].appendChild(stBox('Environnement fusionné — aperçu en lecture seule', box));
+  S['pj-env'].appendChild(pjDelBox(pj, name)); // #344 : seul point d'entrée de la suppression (zone repliée)
   p.appendChild(S[stIsPj(ST.page) ? ST.page : 'pj-aff']); // attaché avant le rendu de l'aperçu et le focus
   pjRenderMerged();
   if (pj.focus) { const t = $(pj.focus); pj.focus = ''; if (t) { t.scrollIntoView({ block: 'center' }); const f = t.matches('input,select,textarea') ? t : t.querySelector('input,select,textarea'); if (f && !f.disabled) f.focus(); } }
+}
+
+// ── #344 : « Supprimer le projet » — zone repliée en bas de la page Environnement (M2 A) ; même zone pour tout rôle et tout backend ──
+// contrat : contracts/project-delete.md — projectDeleteInfo {path} -> {state, session, storage, git, keep[], remove[], token} ; projectDelete {path, token, deleteStorage, acceptUnverified, confirmName?}
+const PJ_DEL_STALE = (g) => '⚠ Comparaison avec le dernier état connu du remote (dernier fetch : ' + ((g && g.fetchedAt) ? String(g.fetchedAt).replace('T', ' ').slice(0, 16) : 'jamais') + ') : un push fait ailleurs depuis n\'est pas vu.';
+// « propre » = vérifié et rien à signaler (calculé ici : le serveur renvoie les compteurs)
+const pjDelClean = (g) => !!(g && g.checked && !g.dirtyCount && !g.untrackedCount && !(g.unpushed || []).length && !(g.noUpstream || []).length && !g.stash && g.remote === 'ok');
+function pjDelState(pj) { if (!pj.del) pj.del = { open: false, info: null, loading: false, busy: false, res: null, storage: false, confirm: false, accept: false, name: '', err: '' }; return pj.del; }
+function pjDelNeedsAccept(info) { return !pjDelClean(info && info.git); }
+function pjDelOk(pj, d, name) {
+  const info = d.info; if (!info || d.loading || d.busy || info.session || !d.confirm) return false;
+  const acc = pjDelNeedsAccept(info); if (acc && !d.accept) return false;
+  if (d.storage && acc && d.name !== name) return false;
+  return !!info.token;
+}
+async function pjDelLoad(pj) { // une action de lecture (projet fermé : « Lecture des fichiers du projet… »)
+  const d = pjDelState(pj); d.loading = true; d.err = ''; d.info = null; d.confirm = d.accept = false; d.name = ''; stRender();
+  try { const r = await call('projectDeleteInfo', { path: pj.path }); if (ST.pj !== pj) return; d.info = r || null; if (r && r.ok === false) d.err = r.msg || 'vérification impossible'; }
+  catch (e) { if (ST.pj !== pj) return; d.err = e.message; }
+  d.loading = false; if (ST.pj === pj && ST.on) stRender();
+}
+async function pjDelRun(pj, name) {
+  const d = pjDelState(pj); if (!pjDelOk(pj, d, name)) return;
+  d.busy = true; d.res = null; d.err = ''; stRender();
+  let r; try { r = await call('projectDelete', { path: pj.path, token: d.info.token, deleteStorage: d.storage, acceptUnverified: pjDelNeedsAccept(d.info) ? d.accept : false, confirmName: d.storage && pjDelNeedsAccept(d.info) ? d.name : undefined }); } catch (e) { r = { ok: false, msg: e.message }; }
+  if (ST.pj !== pj) return;
+  d.busy = false; d.res = r || { ok: false, msg: 'réponse vide' };
+  if (d.res.ok === true) { flash('✓ Projet supprimé : ' + name); stClose(true); return; }
+  d.info = d.res.token ? Object.assign({}, d.info, { token: d.res.token }) : Object.assign({}, d.info, { token: '' }); // jeton à usage unique : « Vérifier à nouveau » avant de relancer
+  if (ST.on) stRender();
+}
+function pjDelLists(info, storage, name) { // remove[]/keep[] = {key, label, optional?} ; `optional` (dossier) : supprimé seulement si la case est cochée, sinon conservé
+  const mk = (cls, t, items) => { const c = el('div', 'col ' + cls); c.appendChild(el('h5', '', t)); const u = el('ul'); for (const x of items) u.appendChild(el('li', '', x)); c.appendChild(u); return c; };
+  const rm = [], kp = [];
+  for (const x of info.remove || []) { if (x.optional && !storage) kp.push(x.label + ' — réutilisé si tu recrées un projet du même nom'); else rm.push(x.label); }
+  for (const x of info.keep || []) kp.push(x.label);
+  const row = el('div', 'pjdel-lists'); row.append(mk('rm', 'Supprimé', rm), mk('kp', 'Conservé', kp)); return row;
+}
+function pjDelGit(info) {
+  const g = info.git || {}, b = el('div', 'pjdel-git');
+  if (!g.checked) { b.classList.add('na'); b.append(el('h4', '', 'Vérification impossible'), el('div', '', g.reason || 'raison inconnue')); return b; }
+  if (pjDelClean(g)) { b.classList.add('ok'); b.append(el('h4', '', '✓ Tout est commité et poussé'), el('div', 'stale', PJ_DEL_STALE(g))); return b; }
+  b.classList.add('ko'); b.appendChild(el('h4', '', '⚠ Tout n\'est pas poussé'));
+  const u = el('ul'), li = (t) => u.appendChild(el('li', '', t));
+  if (g.dirtyCount || g.untrackedCount) li((g.dirtyCount || 0) + ' fichier(s) modifié(s)' + (g.untrackedCount ? ', ' + g.untrackedCount + ' non suivi(s)' : '') + ((g.dirty || []).length ? ' : ' + g.dirty.join(', ') : ''));
+  for (const x of g.unpushed || []) li('branche ' + x.branch + ' : ' + x.ahead + ' commit(s) non poussé(s)');
+  if ((g.noUpstream || []).length) li('branche(s) sans suivi distant : ' + g.noUpstream.join(', '));
+  if (g.stash) li(g.stash + ' entrée(s) de stash');
+  if (g.remote === 'none') li('aucun remote configuré');
+  b.append(u, el('div', 'stale', PJ_DEL_STALE(g))); return b;
+}
+function pjDelBox(pj, name) {
+  const d = pjDelState(pj), info = d.info;
+  const body = el('div'); body.id = 'pjf-delete';
+  const head = el('span'); const tg = el('button', 'btn sm', d.open ? 'Replier ▴' : 'Déplier ▾'); tg.id = 'pjf-del-toggle';
+  tg.onclick = () => { d.open = !d.open; if (d.open && !d.info && !d.loading) pjDelLoad(pj); else stRender(); };
+  head.appendChild(tg);
+  const box = stBox('🗑 Supprimer le projet', body, head); box.classList.add('pjdel');
+  if (!d.open) { body.appendChild(el('div', 'dim', 'Supprime l\'objet du projet et ses entrées du launcher ; le dossier du projet seulement sur option. Vérification git avant.')); return box; }
+  if (d.loading) { body.appendChild(el('div', 'pjdel-git', PJ_READ_MSG)); return box; }
+  if (d.busy) { body.appendChild(el('div', 'pjdel-git', '◐ Suppression en cours…')); return box; }
+  if (info && info.ok === false) d.err = info.msg || d.err || 'projet introuvable';
+  if (d.err && (!info || info.ok === false)) { body.appendChild(el('div', 't-red', 'Vérification impossible : ' + d.err)); const rt = el('button', 'btn sm', '↻ Vérifier à nouveau'); rt.id = 'pjf-del-recheck'; rt.onclick = () => pjDelLoad(pj); body.appendChild(rt); return box; }
+  if (!info) return box;
+  const sto = el('label', 'stchk'); const sc = el('input'); sc.type = 'checkbox'; sc.checked = d.storage; sc.id = 'pjf-del-storage';
+  sto.append(sc, el('span', '', 'Supprimer aussi le dossier du projet (non coché : le dossier reste dans le stockage)'));
+  const rc = el('div'); const rb = el('button', 'btn sm', '↻ Vérifier à nouveau'); rb.id = 'pjf-del-recheck'; rb.onclick = () => pjDelLoad(pj); rc.append(rb, ' ', el('span', 'dim', 'dernier état connu, sans réseau'));
+  body.append(sto, rc);
+  if (info.session) { body.appendChild(el('div', 't-red', 'Ferme le projet avant de le supprimer.')); } // le serveur ne renvoie alors ni git ni jeton
+  else body.appendChild(pjDelGit(info));
+  if (info.note) body.appendChild(el('div', 'dim', info.note));
+  const lists = el('div'); lists.id = 'pjf-del-lists'; body.appendChild(lists);
+  const acc = pjDelNeedsAccept(info), mkCk = (id, on, text, fn) => { const l = el('label', 'stchk'); const c = el('input'); c.type = 'checkbox'; c.id = id; c.checked = on; c.addEventListener('change', () => fn(c.checked)); l.append(c, el('span', '', text)); return l; };
+  const go = el('button', 'btn danger', 'Supprimer le projet'); go.id = 'pjf-del-go';
+  const nb = el('div'); nb.id = 'pjf-del-namebox'; const ni = el('input', 'stin'); ni.type = 'text'; ni.id = 'pjf-del-name'; ni.placeholder = name; ni.value = d.name; ni.spellcheck = false;
+  nb.append(el('span', '', 'Tape le nom du projet pour supprimer aussi son dossier : '), ni);
+  const upd = () => { nb.style.display = d.storage && acc ? '' : 'none'; go.disabled = !pjDelOk(pj, d, name); lists.textContent = ''; lists.appendChild(pjDelLists(info, d.storage, name)); };
+  sc.addEventListener('change', () => { d.storage = sc.checked; upd(); });
+  ni.addEventListener('input', () => { d.name = ni.value; upd(); });
+  body.appendChild(mkCk('pjf-del-confirm', d.confirm, 'Je confirme la suppression du projet « ' + name + ' »', (v) => { d.confirm = v; upd(); }));
+  if (acc) body.appendChild(mkCk('pjf-del-accept', d.accept, (info.git && info.git.checked) ? 'Je supprime malgré ce qui n\'est pas poussé' : 'Je supprime sans vérification', (v) => { d.accept = v; upd(); }));
+  body.append(nb, go);
+  go.onclick = () => pjDelRun(pj, name);
+  if (d.res && d.res.ok === false) { const e = el('div', 't-red', (d.res.msg || 'suppression refusée') + (d.res.token === undefined ? ' — vérifie à nouveau le projet avant de relancer.' : '')); e.id = 'pjf-del-err'; if (Array.isArray(d.res.steps)) e.appendChild(el('div', 'dim', 'Étapes faites : ' + d.res.steps.filter((x) => x && x.ok).map((x) => x.name).join(', '))); body.appendChild(e); }
+  upd();
+  return box;
 }
 
 function pjFoot(f) {
