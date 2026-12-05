@@ -64,6 +64,8 @@ type DeleteTarget struct {
 	Session func() bool
 	// With : exécute fn avec le FS du projet. Projet fermé en conteneur : WithFilesAction (op read / write) ; local : appel direct.
 	With func(ctx context.Context, op FilesOp, fn func(context.Context, DeleteFS) error) error
+	// ValidName : règles de nom du projet (message de refus, "" = valide) ; nil : règles génériques de GuardDeleteDir.
+	ValidName func(name string) string
 	// Lock : verrou du projet (déplacer / recréer) ; nil : aucun.
 	Lock func() (unlock func(), err error)
 	// RemoveObject : objet d'exécution (nil : sans objet). Idempotent : objet absent = succès. Jamais `-v`, jamais PVC ni volume.
@@ -127,13 +129,13 @@ func (g GitCheck) Fingerprint() string {
 }
 
 // gitHardEnv : variables toujours posées (le dépôt est du contenu non fiable).
-func gitHardEnv() []string {
-	return []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_PAGER=cat"}
+func gitHardEnv(devNull string) []string {
+	return []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + devNull, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_PAGER=cat"}
 }
 
 // gitArgv : git durci dans dir.
-func gitArgv(dir string, args ...string) []string {
-	a := []string{"git", "-C", dir, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull, "-c", "core.untrackedCache=false", "-c", "diff.ignoreSubmodules=all"}
+func gitArgv(dir, devNull string, args ...string) []string {
+	a := []string{"git", "-C", dir, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + devNull, "-c", "core.untrackedCache=false", "-c", "diff.ignoreSubmodules=all"}
 	return append(a, args...)
 }
 
@@ -156,7 +158,8 @@ func GitConfigExecutable(cfg string) (bool, string) {
 			if i := strings.IndexAny(head, " \t"); i >= 0 {
 				section, sub = head[:i], strings.Trim(strings.TrimSpace(head[i:]), `"`)
 			}
-			section = strings.ToLower(section)
+			// ancienne syntaxe `[filter.x]` : la section est le segment avant le premier « . » (git la lit ainsi)
+			section = strings.SplitN(strings.ToLower(section), ".", 2)[0]
 			_ = sub
 			if section == "include" || section == "includeif" {
 				return true, "configuration git du dépôt exécutable"
@@ -179,6 +182,14 @@ func GitConfigExecutable(cfg string) (bool, string) {
 		}
 	}
 	return false, ""
+}
+
+// devNullOf : « fichier nul » du système où git s'exécute (le FS d'un conteneur Linux : /dev/null, même si le hub est Windows).
+func devNullOf(fs DeleteFS) string {
+	if d, ok := fs.(interface{ DevNullPath() string }); ok {
+		return d.DevNullPath()
+	}
+	return "/dev/null"
 }
 
 // CheckGit : vérification git SANS réseau ni jeton, dans dir, par fs. Jamais d'erreur : `Checked:false` et la raison.
@@ -206,11 +217,12 @@ func CheckGit(ctx context.Context, fs DeleteFS, dir string) GitCheck {
 	if exec, why := GitConfigExecutable(string(cfg)); exec {
 		return bad(why)
 	}
-	env := gitHardEnv()
+	dn := devNullOf(fs)
+	env := gitHardEnv(dn)
 	run := func(args ...string) ([]byte, error) {
 		c, cancel := context.WithTimeout(ctx, deleteGitTimeout)
 		defer cancel()
-		return fs.Run(c, env, gitArgv(dir, args...)...)
+		return fs.Run(c, env, gitArgv(dir, dn, args...)...)
 	}
 	out, err := run("status", "--porcelain=v1", "--untracked-files=normal", "--no-renames")
 	if err != nil {
@@ -336,6 +348,9 @@ func GuardDeleteDir(ctx context.Context, fs DeleteFS, dir string, roots, protect
 		if rel, err := filepath.Rel(dir, filepath.Clean(p)); err == nil && !strings.HasPrefix(rel, "..") {
 			return errors.New("garde du dossier : il contient le launcher")
 		}
+	}
+	if base := filepath.Base(dir); base == "." || base == ".." || base == "" || strings.ContainsAny(base, "\\\x00\n\r\t") {
+		return errors.New("garde du dossier : nom de projet invalide")
 	}
 	kind, _, err := fs.Lstat(ctx, dir)
 	if err != nil {
@@ -537,6 +552,12 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 			res.step("dossier", nil, true)
 			return nil
 		}
+		if t.ValidName != nil {
+			if msg := t.ValidName(filepath.Base(t.Dir)); msg != "" {
+				dirErr = errors.New("garde du dossier : " + msg)
+				return nil
+			}
+		}
 		if gerr := GuardDeleteDir(c, fs, t.Dir, t.Roots, t.Protect); gerr != nil {
 			dirErr = gerr
 			return nil
@@ -584,6 +605,9 @@ var errStopDelete = errors.New("arrêt de la suppression")
 
 // LocalDeleteFS : le dossier est lisible directement par le launcher (projet du partage).
 type LocalDeleteFS struct{}
+
+// DevNullPath : celui du système du launcher.
+func (LocalDeleteFS) DevNullPath() string { return os.DevNull }
 
 func (LocalDeleteFS) Run(ctx context.Context, env []string, argv ...string) ([]byte, error) {
 	c := platform.NoWindow(exec.CommandContext(ctx, argv[0], argv[1:]...))
@@ -653,6 +677,9 @@ func (c ContainerDeleteFS) run(ctx context.Context, env []string, argv ...string
 	cmd := c.E.newCmdCtx(ctx, deleteGitTimeout+10*time.Second, c.E.ExecArgv(c.Obj, false, false, full...))
 	return readBounded(cmd, deleteGitMaxOut)
 }
+
+// DevNullPath : conteneur Linux.
+func (c ContainerDeleteFS) DevNullPath() string { return "/dev/null" }
 
 func (c ContainerDeleteFS) Run(ctx context.Context, env []string, argv ...string) ([]byte, error) {
 	return c.run(ctx, env, argv...)

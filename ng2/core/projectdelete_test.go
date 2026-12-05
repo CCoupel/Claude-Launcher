@@ -59,6 +59,11 @@ func TestGitConfigExecutable344(t *testing.T) {
 		{"[includeIf \"gitdir:/\"]\n\tpath = x\n", true},
 		{"[alias]\n\tco = checkout\n", false},
 		{"[core\n", true},
+		{"[filter.x]\n\tclean = cmd\n", true},
+		{"[Filter \"x\"]\n\tSmudge = cmd\n", true},
+		{"[diff.y]\n\ttextconv = cmd\n", true},
+		{"[Core]\n\tFsMonitor = x\n", true},
+		{"[filter.x]\n\trequired = true\n", false},
 	} {
 		if got, _ := GitConfigExecutable(c.cfg); got != c.want {
 			t.Errorf("%q : %v, attendu %v", c.cfg, got, c.want)
@@ -323,5 +328,37 @@ func TestDeleteNoForbiddenCommands344(t *testing.T) {
 		if strings.Contains(string(src), bad) {
 			t.Errorf("canari : %s présent dans projectdelete.go", bad)
 		}
+	}
+}
+
+// MINEUR-4 : nom de projet invalide refusé par la garde ; MINEUR-3 : /dev/null du conteneur, quel que soit le hub.
+func TestGuardNameAndDevNull344(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	root, _ = filepath.EvalSymlinks(root)
+	if err := GuardDeleteDir(ctx, LocalDeleteFS{}, root+"/cat/..", []string{root}, nil); err == nil {
+		t.Error("nom « .. » accepté")
+	}
+	bad := root + "/cat/a\nb"
+	os.MkdirAll(bad, 0o755)
+	if err := GuardDeleteDir(ctx, LocalDeleteFS{}, bad, []string{root}, nil); err == nil {
+		t.Error("nom avec retour à la ligne accepté")
+	}
+	if devNullOf(ContainerDeleteFS{}) != "/dev/null" {
+		t.Error("conteneur : /dev/null attendu")
+	}
+	if devNullOf(LocalDeleteFS{}) != os.DevNull {
+		t.Error("local : os.DevNull attendu")
+	}
+	root2, dir := cleanRepo(t)
+	rec := &delRec{}
+	tg := targetFor(t, dir, root2, rec)
+	tg.ValidName = func(string) string { return "nom refusé" }
+	info, _ := DeleteInfo(ctx, tg)
+	if r := Delete(ctx, tg, DeleteRequest{Token: info.Token, DeleteStorage: true}); r.OK || !strings.Contains(r.Msg, "nom refusé") {
+		t.Fatalf("ValidName ignoré : %+v", r)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatal("dossier supprimé malgré le nom refusé")
 	}
 }

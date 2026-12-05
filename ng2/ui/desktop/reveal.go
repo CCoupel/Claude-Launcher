@@ -248,6 +248,18 @@ func (a *App) DispatchWebAs(c webCall, method string, raw json.RawMessage) (any,
 			}
 		}
 		return res, err
+	case "projectDeleteInfo", "projectDelete": // #344 : jeton lié au compte appelant (deux admins ne s'invalident pas)
+		var arg struct {
+			Path, Token, ConfirmName        string
+			DeleteStorage, AcceptUnverified bool
+		}
+		if err := json.Unmarshal(raw, &arg); err != nil {
+			return nil, fmt.Errorf("%s : arguments invalides", method)
+		}
+		if method == "projectDeleteInfo" {
+			return a.projectDeleteInfo(arg.Path, c.userLabel())
+		}
+		return a.projectDelete(arg.Path, c.userLabel(), core.DeleteRequest{Token: arg.Token, DeleteStorage: arg.DeleteStorage, AcceptUnverified: arg.AcceptUnverified, ConfirmName: arg.ConfirmName})
 	case "teamAgentSet": // #250 : refusé côté serveur pour un accès distant
 		return a.teamAgentSet(remote, raw)
 	case "secretReveal":

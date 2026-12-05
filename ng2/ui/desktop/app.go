@@ -1554,9 +1554,9 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 	case "projectMove":
 		return a.projectMove(moveArgs{Path: arg.Path, Base: arg.Base, Category: arg.Category, Name: arg.Name, NewCategory: arg.NewCategory})
 	case "projectDeleteInfo":
-		return a.projectDeleteInfo(arg.Path)
+		return a.projectDeleteInfo(arg.Path, "")
 	case "projectDelete":
-		return a.projectDelete(arg.Path, core.DeleteRequest{Token: arg.Token, DeleteStorage: arg.DeleteStorage, AcceptUnverified: arg.AcceptUnverified, ConfirmName: arg.ConfirmName})
+		return a.projectDelete(arg.Path, "", core.DeleteRequest{Token: arg.Token, DeleteStorage: arg.DeleteStorage, AcceptUnverified: arg.AcceptUnverified, ConfirmName: arg.ConfirmName})
 	case "projectMoveResume":
 		return a.projectMoveResume(arg.ID)
 	case "projectMoveAbort":

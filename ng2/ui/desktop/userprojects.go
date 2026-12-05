@@ -1412,6 +1412,7 @@ func (u *userSpace) deleteTarget(id string) (core.DeleteTarget, string, string, 
 			fs := core.ContainerDeleteFS{E: e, Obj: obj}
 			return e.WithFilesAction(ctx, cat, name, op, func(c context.Context) error { return fn(c, fs) })
 		},
+		ValidName:    core.ValidUserProjectName,
 		Lock:         func() (func(), error) { return lockDelete(id) },
 		RemoveObject: func(context.Context) error { return u.sp.DeleteProjectObject(e, cat, name) },
 		PurgeEntries: func() error { _, err := u.sp.PurgeProjectTrace(bn, cat, name); return err },

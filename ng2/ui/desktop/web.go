@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -1452,9 +1453,14 @@ func (w *webBridge) auditDelete(r *http.Request, id *core.Identity, method strin
 
 func deleteAuditEntry(id *core.Identity, src string, args json.RawMessage, res any) core.AuditEntry {
 	var a struct {
-		DeleteStorage bool `json:"deleteStorage"`
+		Path          string `json:"path"`
+		DeleteStorage bool   `json:"deleteStorage"`
 	}
 	_ = json.Unmarshal(args, &a)
+	backend, name := "local", filepath.Base(a.Path) // projet du partage : nom du dossier ; projet d'utilisateur : backend/catégorie/nom
+	if bn, _, n, err := core.ParseUserProjectID(a.Path); err == nil {
+		backend, name = bn, n
+	}
 	ok, gitSum, done := false, "none", 0
 	switch v := res.(type) {
 	case core.DeleteResult:
@@ -1473,7 +1479,7 @@ func deleteAuditEntry(id *core.Identity, src string, args json.RawMessage, res a
 		es = "refused"
 	}
 	return core.AuditEntry{User: id.Login, Role: id.Role, Src: src, Method: "project.delete",
-		Target: fmt.Sprintf("storage=%t git=%s steps=%d", a.DeleteStorage, gitSum, done), OK: ok, Err: es}
+		Target: fmt.Sprintf("project=%s backend=%s storage=%t git=%s steps=%d", name, backend, a.DeleteStorage, gitSum, done), OK: ok, Err: es}
 }
 
 // auditEnvSeal : audit « env.approve » (raison ui-save) d'un enregistrement de l'env.yaml du projet par l'interface qui a re-scellé l'approbation (#339) : utilisateur, projet ; jamais le contenu.

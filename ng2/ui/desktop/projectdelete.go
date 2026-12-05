@@ -11,7 +11,7 @@ import (
 // ── Suppression d'un projet de l'admin (#344) : MÊME code que l'espace utilisateur (core.DeleteInfo / core.Delete) ──
 // Seuls changent les adaptateurs : le dossier est lu en local, l'objet d'exécution (s'il existe) est retiré sur son backend.
 
-func (a *App) deleteTarget(path string) (core.DeleteTarget, bool) {
+func (a *App) deleteTarget(path, who string) (core.DeleteTarget, bool) {
 	if !a.knownProject(path) {
 		return core.DeleteTarget{}, false
 	}
@@ -25,7 +25,7 @@ func (a *App) deleteTarget(path string) (core.DeleteTarget, bool) {
 	hasObject := backend != "" && backend != "host"
 	keep, remove := core.DeleteLists(hasObject)
 	return core.DeleteTarget{
-		ID: "admin|" + path, Name: name, Dir: filepath.Clean(path), Roots: conf.Roots, Protect: protect, State: "host", Keep: keep, Remove: remove,
+		ID: "admin:" + who + "|" + path, Name: name, Dir: filepath.Clean(path), Roots: conf.Roots, Protect: protect, State: "host", Keep: keep, Remove: remove,
 		Session: func() bool { return a.projectOpen(path) || core.RunningCtr(path) != "" },
 		With: func(ctx context.Context, _ core.FilesOp, fn func(context.Context, core.DeleteFS) error) error {
 			return fn(ctx, core.LocalDeleteFS{})
@@ -41,8 +41,8 @@ func (a *App) deleteTarget(path string) (core.DeleteTarget, bool) {
 	}, true
 }
 
-func (a *App) projectDeleteInfo(path string) (any, error) {
-	t, ok := a.deleteTarget(path)
+func (a *App) projectDeleteInfo(path, who string) (any, error) {
+	t, ok := a.deleteTarget(path, who)
 	if !ok {
 		return map[string]any{"ok": false, "msg": "projet introuvable"}, nil
 	}
@@ -54,8 +54,8 @@ func (a *App) projectDeleteInfo(path string) (any, error) {
 		"keep": info.Keep, "remove": info.Remove, "token": info.Token, "note": info.Note}, nil
 }
 
-func (a *App) projectDelete(path string, req core.DeleteRequest) (any, error) {
-	t, ok := a.deleteTarget(path)
+func (a *App) projectDelete(path, who string, req core.DeleteRequest) (any, error) {
+	t, ok := a.deleteTarget(path, who)
 	if !ok {
 		return core.DeleteResult{Steps: []core.DeleteStep{}, Msg: "projet introuvable"}, nil
 	}
