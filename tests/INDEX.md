@@ -190,3 +190,5 @@
 - Plafonds de vérification 6/min par utilisateur et 30/min global, 429 nommé sans appel externe → `TestVerificationDeJetonPlafondDedie284` (ui/desktop/userverify284_dev_test.go), `TestVerify284cDefaultCaps` (valeurs par défaut), `TestClaudeToken286cDepositRateLimit` (plafond des dépôts).
 - Consommation par utilisateur : sans projet / cache / lecteur unique / recul 429 borné / ancien jeton ignoré / bandeaux 401 et 11 mois → `ui/desktop/userusage286c_test.go`, `FetchUserUsage` et recul dans `core/claudetoken286c_test.go`.
 - NR : plus aucun relevé de consommation par backend → `TestClaude286cNoPerBackendUsageScript` (ui/desktop/userclaude286c_test.go).
+| tests/procedures/ui-desktop/projet-onglet-343/ | procedure | ui-desktop | Onglet « 📁 projet » des reglages : rail, ancres pjf-*, Éditer en YAML, Backend prefere retire, menu reduit (#343) | feature | |
+| tests/procedures/ui-desktop/projet-suppression-344/ | procedure | ui-desktop | Zone « Supprimer le projet » : verification git, validations, jeton, session ouverte, parite admin/utilisateur (#344) | feature | |
