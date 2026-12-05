@@ -194,19 +194,22 @@ func (e Engine) runInCtx(ctx context.Context, d time.Duration, obj string, argv 
 	}
 }
 
-// DeleteProject : supprime le dossier du projet (dans le conteneur) puis l'objet ; refuse un objet d'un autre uid. Jamais le volume ni le PVC.
-func (sp Space) DeleteProject(e Engine, cat, name string) error {
+// DeleteProjectObject : supprime l'OBJET d'exécution du projet (StatefulSet, ou conteneur sans `-v`) ; refuse un objet d'un autre uid ; objet absent = succès
+// (reprise sûre). Ne démarre rien, ne touche ni au dossier, ni au PVC, ni au volume (#344, remplace l'ancien DeleteProject).
+func (sp Space) DeleteProjectObject(e Engine, cat, name string) error {
 	obj := e.ObjectName(cat, name)
 	if err := e.ownerOf(obj); err != nil {
-		return err
-	}
-	if err := e.StartUserProject(cat, name); err != nil {
-		return err
-	}
-	if err := e.runIn(obj, "rm", "-rf", "--", UserProjectDir(cat, name)); err != nil {
+		if isObjectAbsent(err) {
+			return nil
+		}
 		return err
 	}
 	return e.removeObject(obj)
+}
+
+func isObjectAbsent(err error) bool {
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "not found") || strings.Contains(m, "no such") || strings.Contains(m, "introuvable")
 }
 
 func (e Engine) ownerOf(obj string) error {
@@ -221,10 +224,13 @@ func (e Engine) OwnerOf(obj string) error { return e.ownerOf(obj) }
 
 func (e Engine) removeObject(obj string) error {
 	if e.B.K8s() {
-		return e.kcmd("delete", "statefulset", obj, "--wait=true").Run()
+		return e.kcmd("delete", "statefulset", obj, "--wait=true", "--ignore-not-found").Run()
 	}
 	_ = e.cmd("stop", obj).Run()
-	return e.cmd("rm", "-f", obj).Run()
+	if out, err := e.cmd("rm", "-f", obj).CombinedOutput(); err != nil && !isObjectAbsent(errors.New(string(out))) {
+		return err
+	}
+	return nil
 }
 
 // MoveProject : déplace/renomme un projet DANS LE MÊME backend : dossier déplacé dans le conteneur (mv --), puis objet recréé aux nouveaux labels.

@@ -252,7 +252,7 @@ var userMethods = map[string]bool{
 	"userBackendAdd": true, "userBackendRemove": true,
 	"githubTokenStatus": true, "githubTokenMode": true, "githubPatSet": true, "githubPatDelete": true,
 	"claudeTokenStatus": true, "claudeTokenSet": true, "claudeTokenDelete": true, "claudeUsageRefresh": true,
-	"select": true, "cardsFor": true, "refresh": true, "refreshProject": true, "projectPurge": true, "open": true, "close": true, "detach": true, "forceClose": true, "closeConfirm": true, "forceCloseConfirm": true, "envTrustAnswer": true, "termInput": true, "termResize": true, "termFocus": true, "termZoom": true, "resizePane": true, "launchInput": true, "termSync": true, "projectMove": true, "projectDelete": true, "newInfo": true, "projectBases": true, "projectCategories": true, "categoryCreate": true, "create": true, "createCancel": true, "initProposalAnswer": true,
+	"select": true, "cardsFor": true, "refresh": true, "refreshProject": true, "projectPurge": true, "open": true, "close": true, "detach": true, "forceClose": true, "closeConfirm": true, "forceCloseConfirm": true, "envTrustAnswer": true, "termInput": true, "termResize": true, "termFocus": true, "termZoom": true, "resizePane": true, "launchInput": true, "termSync": true, "projectMove": true, "projectDelete": true, "projectDeleteInfo": true, "newInfo": true, "projectBases": true, "projectCategories": true, "categoryCreate": true, "create": true, "createCancel": true, "initProposalAnswer": true,
 	"projectSettings": true, "projectApply": true,
 	"tools": true, "teamToggle": true, "envTrustInfo": true, "projectMoveInfo": true, "projectMoveResume": true, "projectMoveAbort": true, "reattach": true, "rescan": true, "relayout": true,
 }
@@ -300,7 +300,7 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return u.githubCall(c, method, raw)
 	case "claudeTokenStatus", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh":
 		return u.claudeCall(c, method, raw)
-	case "select", "cardsFor", "refresh", "refreshProject", "projectPurge", "open", "close", "detach", "forceClose", "closeConfirm", "forceCloseConfirm", "envTrustAnswer", "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync", "projectMove", "projectDelete", "newInfo", "projectBases", "projectCategories", "categoryCreate", "create", "createCancel", "initProposalAnswer", "projectSettings", "projectApply", "tools", "projectMoveInfo", "projectMoveResume", "projectMoveAbort", "reattach", "rescan", "relayout", "envTrustInfo", "teamToggle":
+	case "select", "cardsFor", "refresh", "refreshProject", "projectPurge", "open", "close", "detach", "forceClose", "closeConfirm", "forceCloseConfirm", "envTrustAnswer", "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync", "projectMove", "projectDelete", "projectDeleteInfo", "newInfo", "projectBases", "projectCategories", "categoryCreate", "create", "createCancel", "initProposalAnswer", "projectSettings", "projectApply", "tools", "projectMoveInfo", "projectMoveResume", "projectMoveAbort", "reattach", "rescan", "relayout", "envTrustInfo", "teamToggle":
 		return u.projectCall(c, method, raw)
 	case "userBackendAdd":
 		return u.backendAdd(c, raw)

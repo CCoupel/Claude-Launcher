@@ -556,6 +556,8 @@ type userProjArgs struct {
 	Cols, Rows                                          int
 	Source, URL, Remote, Job                            string
 	Run                                                 bool
+	Token, ConfirmName                                  string
+	DeleteStorage, AcceptUnverified                     bool
 	DryRun                                              bool
 	Options                                             json.RawMessage
 }
@@ -582,6 +584,8 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 		return u.projectMove(a)
 	case "projectDelete":
 		return u.projectDelete(a)
+	case "projectDeleteInfo":
+		return u.projectDeleteInfo(a)
 	case "open":
 		return u.openUserProject(a.Path)
 	case "close":
@@ -1370,27 +1374,95 @@ func (u *userSpace) projectMove(a userProjArgs) (any, error) {
 	return map[string]any{"ok": true, "path": core.UserProjectID(bn, nc, nn)}, nil
 }
 
-// projectDelete : supprime le dossier du projet (dans le conteneur) puis l'objet ; jamais le volume ni le PVC.
-func (u *userSpace) projectDelete(a userProjArgs) (any, error) {
-	bn, cat, name, err := core.ParseUserProjectID(a.Path)
-	if err != nil {
-		return refusal("path", "invalid", err.Error()), nil
+// deleteLocks : un verrou par projet (identifiant complet) ; une suppression déjà en cours est refusée, jamais mise en file.
+var deleteLocks sync.Map
+
+func lockDelete(id string) (func(), error) {
+	m, _ := deleteLocks.LoadOrStore(id, new(sync.Mutex))
+	mu := m.(*sync.Mutex)
+	if !mu.TryLock() {
+		return nil, errors.New("une suppression de ce projet est déjà en cours")
 	}
-	if _, _, ok := u.owned(a.Path); !ok {
+	return mu.Unlock, nil
+}
+
+// deleteTarget : ce que la suppression (core.Delete, commune à l'admin et à l'utilisateur) sait d'un projet de CE conteneur.
+func (u *userSpace) deleteTarget(id string) (core.DeleteTarget, string, string, string, bool) {
+	bn, cat, name, err := core.ParseUserProjectID(id)
+	if err != nil {
+		return core.DeleteTarget{}, "", "", "", false
+	}
+	e, p, ok := u.owned(id)
+	if !ok {
+		return core.DeleteTarget{}, "", "", "", false
+	}
+	obj := e.ObjectName(cat, name)
+	state := "stopped"
+	if p.Running {
+		state = "running"
+	}
+	keep, remove := core.DeleteLists(true)
+	t := core.DeleteTarget{
+		ID: strings.ToLower(u.loginName()) + "|" + id, Name: name, Dir: core.UserProjectDir(cat, name),
+		Roots: []string{"/space/PROJETS"}, State: state, Keep: keep, Remove: remove,
+		Session: func() bool {
+			return u.term(id) != nil || (p.Running && !e.UserFilesOnly(obj))
+		},
+		With: func(ctx context.Context, op core.FilesOp, fn func(context.Context, core.DeleteFS) error) error {
+			fs := core.ContainerDeleteFS{E: e, Obj: obj}
+			return e.WithFilesAction(ctx, cat, name, op, func(c context.Context) error { return fn(c, fs) })
+		},
+		Lock:         func() (func(), error) { return lockDelete(id) },
+		RemoveObject: func(context.Context) error { return u.sp.DeleteProjectObject(e, cat, name) },
+		PurgeEntries: func() error { _, err := u.sp.PurgeProjectTrace(bn, cat, name); return err },
+	}
+	return t, bn, cat, name, true
+}
+
+// projectDeleteInfo : état, session, vérification git (dernier état connu, sans réseau), listes « supprimé / conservé » et jeton à usage unique.
+func (u *userSpace) projectDeleteInfo(a userProjArgs) (any, error) {
+	t, _, _, _, ok := u.deleteTarget(a.Path)
+	if !ok {
 		return refusal("path", "invalid", "projet introuvable"), nil
 	}
-	es, _, _ := u.engines()
-	e, ok := es[bn]
-	if !ok {
-		return refusal("backend", "invalid", "backend inconnu"), nil
-	}
-	if err := u.sp.DeleteProject(e, cat, name); err != nil {
+	info, err := core.DeleteInfo(context.Background(), t)
+	if err != nil {
 		return refusal("", "invalid", err.Error()), nil
 	}
-	_, _ = u.sp.PurgeProjectTrace(bn, cat, name)
+	return map[string]any{"ok": true, "state": info.State, "session": info.Session, "storage": info.Storage, "git": info.Git,
+		"keep": info.Keep, "remove": info.Remove, "token": info.Token, "note": info.Note}, nil
+}
+
+// projectDelete : suppression vérifiée (contracts/project-delete.md) ; jamais le PVC ni le volume, jamais de démarrage complet.
+func (u *userSpace) projectDelete(a userProjArgs) (any, error) {
+	t, bn, _, _, ok := u.deleteTarget(a.Path)
+	if !ok {
+		u.auditDelete(a.Path, "", core.DeleteResult{Msg: "projet introuvable"}, false)
+		return refusal("path", "invalid", "projet introuvable"), nil
+	}
+	res := core.Delete(context.Background(), t, core.DeleteRequest{Token: a.Token, DeleteStorage: a.DeleteStorage, AcceptUnverified: a.AcceptUnverified, ConfirmName: a.ConfirmName})
+	u.auditDelete(a.Path, bn, res, a.DeleteStorage)
 	u.invalidate()
 	u.pushState()
-	return map[string]any{"ok": true}, nil
+	return res, nil
+}
+
+// auditDelete : entrée `project.delete` sans nom de fichier, de branche ni contenu ; un refus est aussi audité.
+func (u *userSpace) auditDelete(path, backend string, r core.DeleteResult, deleteStorage bool) {
+	if u.audit == nil {
+		return
+	}
+	done := 0
+	for _, s := range r.Steps {
+		if s.OK {
+			done++
+		}
+	}
+	reason := ""
+	if !r.OK {
+		reason = "refused"
+	}
+	u.audit(core.AuditEntry{User: u.login, Role: core.RoleUser, Method: "project.delete", Target: fmt.Sprintf("backend=%s storage=%t git=%s steps=%d", backend, deleteStorage, r.Git, done), Reason: reason, OK: r.OK, Err: reason})
 }
 
 // owned : le projet figure dans la découverte (objets cl.user=<uid>) de CE utilisateur — relue si le cache ne le connaît pas. Contrôle d'appartenance
