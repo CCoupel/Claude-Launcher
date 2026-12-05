@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.1",
   "version": "7.1.1",
   "started_at": "2026-12-02T11:08:51Z",
-  "updated_at": "2026-12-04T12:00:00Z",
+  "updated_at": "2026-12-05T14:00:00Z",
   "cycles": 2,
   "issue_nums": [
     304,
@@ -20,16 +20,35 @@
     320,
     325,
     328,
+    329,
+    330,
+    331,
+    332,
+    333,
+    334,
+    335,
+    336,
     337,
     338,
     339,
     340,
+    341,
     342,
     343,
     344,
     345,
     346,
-    347
+    347,
+    348,
+    349,
+    351,
+    353,
+    354,
+    355,
+    356,
+    357,
+    358,
+    359
   ],
   "milestone_num": 42,
   "plan": ".claude/workflow/plan-v7.1.1-rev3.md",
@@ -111,7 +130,7 @@
     "valide": "GATE 2 rev3 (2026-12-02)"
   },
   "lots": {
-    "current": "LOT-4",
+    "current": "LOT-5",
     "items": {
       "LOT-1": {
         "status": "validated",
@@ -148,20 +167,41 @@
         "note": "gate OK 2026-12-03, #309 scénarios N/T"
       },
       "LOT-4": {
-        "status": "in_progress",
+        "status": "validated",
         "issues": [
           328,
+          329,
+          330,
+          331,
+          332,
+          333,
+          334,
+          335,
+          336,
+          337,
           338,
-          340,
           339,
+          340,
+          341,
+          342,
+          343,
+          344,
           345,
           346,
           347,
-          337,
-          342
+          348,
+          349,
+          351,
+          353,
+          354,
+          355,
+          356,
+          357,
+          358,
+          359
         ],
-        "qualif": "7.1.1.9",
-        "note": "validé en trois GATE (décision utilisateur 2026-12-04) : même branche, même QUALIF, périmètre de plan de test par GATE",
+        "qualif": "7.1.1.17",
+        "note": "validé GATE 4A-4D ; sous-lots LOT-4.1/4.2/4.3 ; QUALIF 7.1.1.17 ; #350/#352 annulées",
         "gate_order": [
           "LOT-4A",
           "LOT-4B",
@@ -256,10 +296,22 @@
         "labels_valid_humaine_apres_scenario": [
           347,
           342
-        ]
+        ],
+        "sublots": {
+          "LOT-4.1": {
+            "status": "validated"
+          },
+          "LOT-4.2": {
+            "status": "validated"
+          },
+          "LOT-4.3": {
+            "status": "validated"
+          }
+        },
+        "gate_4D": "validé (utilisateur)"
       },
       "LOT-5": {
-        "status": "pending",
+        "status": "in_progress",
         "issues": [
           343,
           344
@@ -291,7 +343,7 @@
         "team_extra": [
           "security (ponctuel, audit LOT-5.2)"
         ],
-        "note": "GATE plan LOT-5 validé 2026-12-04 (P1 remplacer projectDelete, P2 projet admin host même page, P3 sous-lots) ; livré après validation LOT-4"
+        "note": "GATE plan LOT-5 validé 2026-12-04 (P1 remplacer projectDelete, P2 projet admin host même page, P3 sous-lots) ; livré après validation LOT-4 ; code #343 conservé (341ca26, 67d8e54)"
       }
     }
   }
