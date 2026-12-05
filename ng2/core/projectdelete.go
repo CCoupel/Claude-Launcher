@@ -212,6 +212,9 @@ func CheckGit(ctx context.Context, fs DeleteFS, dir string) GitCheck {
 	}
 	cfg, err := fs.ReadFile(ctx, gd+"/config", 1<<20)
 	if err != nil {
+		if k, _, e := fs.Lstat(ctx, gd+"/config"); e == nil && k == "" { // `.git` sans configuration : pas un dépôt
+			return bad("pas un dépôt git")
+		}
 		return bad("configuration git illisible")
 	}
 	if exec, why := GitConfigExecutable(string(cfg)); exec {
@@ -226,6 +229,9 @@ func CheckGit(ctx context.Context, fs DeleteFS, dir string) GitCheck {
 	}
 	out, err := run("status", "--porcelain=v1", "--untracked-files=normal", "--no-renames")
 	if err != nil {
+		if _, perr := run("rev-parse", "--git-dir"); perr != nil && !errors.Is(perr, context.DeadlineExceeded) && gitFailReason(perr) != "git absent" {
+			return bad("pas un dépôt git") // `.git` inutilisable (sans HEAD, vide) : git ne reconnaît pas le dossier
+		}
 		return bad(gitFailReason(err))
 	}
 	for _, l := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {

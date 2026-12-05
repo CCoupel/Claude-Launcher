@@ -362,3 +362,19 @@ func TestGuardNameAndDevNull344(t *testing.T) {
 		t.Fatal("dossier supprimé malgré le nom refusé")
 	}
 }
+
+// QA sc.38.6 : un `.git` inutilisable (vide, sans HEAD) donne « pas un dépôt git », jamais « git a échoué ».
+func TestCheckGitBrokenGitDirReason344(t *testing.T) {
+	ctx := context.Background()
+	empty := t.TempDir()
+	os.MkdirAll(filepath.Join(empty, ".git"), 0o755)
+	if g := CheckGit(ctx, LocalDeleteFS{}, empty); g.Checked || g.Reason != "pas un dépôt git" {
+		t.Errorf(".git vide : %+v", g)
+	}
+	nohead := t.TempDir()
+	os.MkdirAll(filepath.Join(nohead, ".git"), 0o755)
+	os.WriteFile(filepath.Join(nohead, ".git", "config"), []byte("[core]\n\tbare = false\n"), 0o644)
+	if g := CheckGit(ctx, LocalDeleteFS{}, nohead); g.Checked || g.Reason != "pas un dépôt git" {
+		t.Errorf(".git sans HEAD : %+v", g)
+	}
+}
