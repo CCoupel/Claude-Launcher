@@ -100,7 +100,7 @@ check('#347 : aperçu fusionné — le commun de l\'utilisateur est libellé « 
   const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
   const mkp = (space) => { ctx.whoSpace = space; const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: true, options: null };
     ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [{ from: 'common', text: 'packages: [jq]' }, { from: 'template', text: 'setup: x' }, { from: 'project', text: 'on_start: y' }] };
-    const p = new N('div'); stPageProjet(p); return p; };
+    ST.page = 'pj-env'; const p = new N('div'); stPageProjet(p); return p; }; // #343 : l'aperçu fusionné est sur la page Environnement du rail
   let p = mkp({ admin: false, login: 'a', backends: [] }); assert.ok(/commun \(Mes paramètres/.test(p.text()) && !/ajouté par le launcher/.test(p.text()));
   p = mkp(null); assert.ok(/ajouté par le launcher/.test(p.text()) && !/commun \(Mes paramètres/.test(p.text()));
   const cs = fs.readFileSync(process.argv[2].replace('settings.js', 'style.css'), 'utf8'); assert.ok(/\.mg-common\s*\{/.test(cs), 'style mg-common');
@@ -121,7 +121,7 @@ check('réglages du projet : délais présents, pas d\'ancien champ, changements
   const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '', packages_x: '' } } };
   const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
   ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
-  ctx.whoSpace = null; const pa = new N('div'); stPageProjet(pa); assert.ok(!/Délais du démarrage/.test(pa.text()), 'projet admin : pas de délais');
+  ST.page = 'pj-env'; ctx.whoSpace = null; const pa = new N('div'); stPageProjet(pa); assert.ok(!/Délais du démarrage/.test(pa.text()), 'projet admin : pas de délais');
   ST.pj.d.env.txt.t_setup = '700'; assert.ok(!pjEnvChanges().some((c) => c.at[0] === 'timeouts'), 'admin : délais jamais envoyés'); ST.pj.d.env.txt.t_setup = '';
   ctx.whoSpace = { admin: false, login: 'a', backends: [] };
   const p = new N('div'); stPageProjet(p); const x = p.text(); assert.ok(/Délais du démarrage/.test(x) && !/par gestionnaire/.test(x));
@@ -133,7 +133,7 @@ check('réglages du projet : délais présents, pas d\'ancien champ, changements
 check('projet OUVERT : éditable pour l\'utilisateur (sauf envLocked serveur), verrouillé pour l\'admin ; aide « toujours installés » ; attente affichée', () => {
   const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
   const mkr = (extra) => Object.assign({ backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: true, hasTemplate: false, options: null }, extra);
-  const draw = (r, space) => { ctx.whoSpace = space; ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] }; const p = new N('div'); stPageProjet(p); return p.text(); };
+  const draw = (r, space) => { ctx.whoSpace = space; ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] }; ST.page = 'pj-env'; const p = new N('div'); stPageProjet(p); return p.text(); };
   const usr = { admin: false, login: 'a', backends: [] };
   let x = draw(mkr({}), usr); assert.ok(!/🔒/.test(x), 'utilisateur, projet ouvert : pas de lecture seule'); assert.ok(/toujours installés/.test(x) && /gh et sudo/.test(x));
   x = draw(mkr({ envLocked: true, envLockReason: 'autre launcher' }), usr); assert.ok(/🔒/.test(x), 'envLocked du serveur respecté');
@@ -164,10 +164,10 @@ check('#353 : projet fermé — lecture annoncée, champs grisés ; échec = cau
   assert.ok(/Lecture impossible : le conteneur ne démarre pas/.test(x) && rt, 'cause + Réessayer'); assert.ok(!/YAML/.test(x), 'pas d\'édition YAML pour l\'utilisateur');
   const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
   ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
-  p = new N('div'); stPageProjet(p); x = p.text(); let img = null; walk(p, (n) => { if (n.id === 'pjf-image') img = n; });
+  ST.page = 'pj-exe'; p = new N('div'); stPageProjet(p); x = p.text(); let img = null; walk(p, (n) => { if (n.id === 'pjf-image') img = n; });
   assert.ok(!/Démarrer \(fichiers seulement\)|Projet arrêté : l/.test(x), 'plus de bouton ni de bandeau'); assert.ok(img && img.disabled === false, 'image éditable d\'emblée');
   // écriture : message et champs grisés ; footer
-  ST.pj.saving = true; p = new N('div'); stPageProjet(p); let en2 = 0; walk(p, (n) => { if (n.tag === 'textarea' && !n.disabled) en2++; }); assert.strictEqual(en2, 0, 'champs grisés pendant l\'écriture');
+  ST.page = 'pj-env'; ST.pj.saving = true; p = new N('div'); stPageProjet(p); let en2 = 0; walk(p, (n) => { if (n.tag === 'textarea' && !n.disabled) en2++; }); assert.strictEqual(en2, 0, 'champs grisés pendant l\'écriture');
   const f = new N('div'); pjFoot(f); assert.ok(/⏳ Écriture dans le projet…/.test(f.text()), 'écriture annoncée');
   ST.pj.saving = false; ST.pj.d.env.txt.packages = 'gh\njq'; assert.ok(pjEnvChanges().length > 0, 'env enregistrable projet fermé');
   delete ctx.rowOf;
