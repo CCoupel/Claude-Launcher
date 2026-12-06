@@ -723,6 +723,10 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     jamais le conteneur). Variables du conteneur : `CL_PKGS` (**une seule liste**, entrées `[gestionnaire:]nom` canoniques séparées par une
     espace, §7 bis « Format des paquets »),
     `CL_SETUP` (commandes fusionnées, base64, 32 Kio au plus avant encodage), `CL_WATCH` (chemins `watch`),
+    **[CHANGED #335, LOT-6.2 — deux groupes, voir « Groupes Commun / Projet » ci-dessous]** : `CL_PKGS_COMMON` (paquets
+    du groupe **commun**) et `CL_PKGS` (paquets du groupe **projet**, sans ceux déjà dans `CL_PKGS_COMMON`) ;
+    `CL_SETUP_COMMON` (setup commun, base64) et `CL_SETUP` (setup du projet, base64) ; 32 Kio au plus pour les deux
+    setups réunis, avant encodage ;
     `CL_TIMEOUT_PACKAGES`, `CL_TIMEOUT_SETUP`, `CL_TIMEOUT_SETUP_COMMAND` (délais effectifs, P6) ; empreinte
     `cl.env=<16 hex>` (annotation k8s / label docker : empreinte à la création, informative). **Transport [CHANGED #328, LOT-4 :
     réalisé ainsi]** : l'environnement du projet n'est connu qu'une fois les fichiers du projet lus dans le conteneur et
@@ -772,6 +776,47 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
          (#302), cause affichée (#309) ;
        - progression : marqueur `phase` (sous l'uid) — `tools` (gh inclus, #359), `packages`, `setup <i>/<n>` — rafraîchi à
          chaque étape ; le launcher l'affiche (« installation des paquets… », « setup 2/5 : `<commande>` »).
+    **Groupes Commun / Projet [CHANGED #335, LOT-6.2 — maquette M1 retenue `project_open__progression_phases`, GATE 2
+    du 2026-12-06 ; `cl.boot` `5` → `6`]** :
+       - **origine** : groupe **commun** = étapes du launcher (`withLauncher`) + commun de l'utilisateur (Mes paramètres ›
+         Conteneurs) ; groupe **projet** = `env-template.yaml` + `env.yaml` du projet. Le launcher calcule les deux
+         groupes (il connaît l'origine de chaque entrée) ; un paquet présent dans les deux reste dans le groupe commun ;
+       - **ordre d'exécution** (remplace « tous les paquets avant tout setup », §7 bis) : outils (`tools`) → `sudo` →
+         phase `env` → paquets communs (`pkgs-common`, root) → setup commun (`setup-common <i>/<n>`, uid) → paquets du
+         projet (`packages`, root) → setup du projet (`setup <i>/<n>`, uid) → `ready`. Un groupe vide est sauté (aucune
+         phase écrite). Les règles des étapes 4 bis et 4 ter s'appliquent **à chaque groupe** (revalidation, transaction
+         puis repli paquet par paquet, `sudo`, environnement propre, première commande en échec qui arrête tout) ; l'index
+         du gestionnaire n'est mis à jour qu'une fois par démarrage ;
+       - **délais** : `timeouts.packages` vaut pour les deux transactions réunies, `timeouts.setup` pour les deux setups
+         réunis, `timeouts.setup_command` par commande ; plafond d'attente du launcher inchangé ;
+       - **« une fois par empreinte », par groupe** : marqueurs `setup-common-<empreinte commune>` (empreinte =
+         `CL_SETUP_COMMON`) et `setup-<empreinte projet>` (empreinte = `CL_SETUP_COMMON` + `CL_SETUP` + fichiers
+         `CL_WATCH`) : un changement du setup commun rejoue les deux groupes ; un changement du projet ne rejoue que le
+         groupe projet ;
+       - **échecs** : messages inchangés (« paquets non installés : … », « setup en échec : `<commande>` (code `<n>`) … »),
+         projet conservé arrêté (#302), cause affichée (#309) ;
+       - **Progression affichée** (terminal de l'onglet pendant « Ouvrir », et `newJob.steps[].phase` de la création,
+         `desktop-dispatch.md` v7.1.1) :
+         - en-tête `⬡ <catégorie>/<nom> — <backend>` (inchangé), puis le titre **`Commun`** (« (socle et Mes paramètres ›
+           Conteneurs) ») avant la première phase commune et le titre **`Projet`** (« <catégorie>/<nom>
+           (env-template.yaml + env.yaml) ») avant la première phase du projet ; un groupe sans phase n'a pas de titre ;
+         - une ligne par phase observée : `tools` « installation des outils (tmux, git, curl, sudo, gh)… », `sudo`
+           « configuration de sudo… », `env` « transmission de l'environnement… », `pkgs-common` « paquets communs (<n>) :
+           <noms>… », `setup-common i/n` « setup commun <i>/<n> : <commande>… », `packages` « paquets du projet (<n>) :
+           <noms>… », `setup i/n` « setup du projet <i>/<n> : <commande>… » ; `<noms>` et `<commande>` viennent de
+           l'environnement **transmis par le launcher** (jamais lus dans le conteneur), filtrés comme une cause d'arrêt
+           (`SanitizeFailText` : contrôles C0/C1, bidi, balises) et coupés à 60 caractères (« … ») ;
+         - la ligne en cours est réécrite sur place (`\r` + effacement de ligne) avec le temps écoulé (« ◌ 12 s », jaune),
+           puis fermée par **`✓`** (vert, SGR 32) ou **`✗`** (rouge, SGR 31) suivi de la durée, au changement de phase, à
+           « prêt », à la phase `env` rendue à l'appelant, au refus, au délai ou à l'annulation ; une ligne ouverte est
+           toujours fermée avant tout autre texte écrit dans le terminal ; aucune autre séquence ANSI que SGR 0/1/2/31/32/33
+           et l'effacement de ligne ;
+         - les lignes « … démarrage du conteneur en cours (<n> s) » disparaissent ;
+         - **conteneur `cl.boot` = `5`** (ancienne définition, encore en marche) : phases `packages` / `setup i/n` sur
+           l'environnement fusionné, affichées sans titre de groupe (« paquets… », « setup <i>/<n> : <commande>… »).
+       - **mise à niveau `5` → `6` sans question** : le script ne change que l'ordre et l'affichage ; un conteneur en marche
+         garde sa définition jusqu'à son prochain démarrage ; un conteneur arrêté est mis à la définition courante avant
+         d'être démarré (flux de mise à niveau #327, même mécanisme que « projet fermé et état transitoire « fichiers » »).
     5. **« prêt »** : marqueur `ready` (dossier ci-dessus). Le launcher l'attend **360 s au plus** (`userReadyWait`,
        **[CHANGED #304]** : 60 s stockage + 120 s outils (gh inclus, #359) + marge (marge de repli de 90 s : le repli paquet par paquet rejoue l'index une seule fois et est borné à 90 s au total) ;
        **[NEW #NEW-C]** avec paquets et `setup` : l'attente suit le marqueur `phase` — elle dure tant que
@@ -797,7 +842,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     **[CHANGED #NEW-B, LOT-2 v7.1.1 — E6]** Les variables `CL_*` lues par le script (`CL_MARK`, `CL_FOREIGN_TIMEOUT`,
     `CL_PKG_TIMEOUT`, `CL_PKG_TIMEOUT_GH`, `ROOTU` ; `CL_GH_TRIED`, `CL_GH_RETRY` retirées avec le marqueur gh) sont des
     **crochets de test internes** : le launcher ne les pose jamais dans un conteneur et elles ne sont pas réglables par
-    l'utilisateur ni par l'admin. Seules exceptions : `CL_PKGS` (paquets de l'utilisateur, une seule liste, §7 bis), `CL_SETUP`, `CL_WATCH`, `CL_TIMEOUT_*` **[NEW #NEW-C]**, retirées de l'environnement du `pid1` avant
+    l'utilisateur ni par l'admin. Seules exceptions : `CL_PKGS` (paquets de l'utilisateur, une seule liste, §7 bis), `CL_SETUP`, `CL_WATCH`, `CL_TIMEOUT_*` **[NEW #NEW-C]**, `CL_PKGS_COMMON`, `CL_SETUP_COMMON` **[NEW #335]**, retirées de l'environnement du `pid1` avant
     l'`exec setpriv` final.
     `setpriv --reuid=<uid> --regid=<gid> --clear-groups --inh-caps=-all` (sans `--bounding-set` : le réduire exige
     `CAP_SETPCAP`, absente des cinq capacités ; le conteneur est déjà en `drop ALL` + cinq, le passage de l'uid 0 à l'uid du
@@ -1069,7 +1114,16 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     `cl.meta` (patch, sans pod) ; docker/podman → `state.json` écrit par exec **avant** le `stop` quand le conteneur
     tourne encore (outils manquants, délai) ; conteneur déjà sorti sur un refus du bootstrap → cause relue, à
     l'affichage, dans le journal du conteneur arrêté (lignes après le dernier `cl-boot`, §5 bis étape 0 ; `docker logs`
-    lit un conteneur arrêté sans le démarrer), mise en cache comme `state.json` (5 min).
+    lit un conteneur arrêté sans le démarrer), mise en cache comme `state.json` (5 min). **[CHANGED #336, LOT-6.3]**
+    cette cause relue est **datée** : `at` = `State.FinishedAt` du conteneur (`docker inspect`, même lecture bornée) ;
+    date absente ou nulle → sans date, comme avant.
+  - **[CHANGED #336, LOT-6.3] Filtrage** : `msg` est assaini par `SanitizeFailText` — contrôles C0, DEL, **C1
+    (U+0080–U+009F)**, **bidi** (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), `<`, `>` et retours remplacés par
+    une espace, espaces réduites, 300 caractères au plus. La lecture de l'état (`ParseProjectState`) **refuse** les mêmes
+    caractères dans toutes ses chaînes (`branch`, `head`, `tpl`, `team`, `fail.msg`) : état « illisible ».
+  - **[CHANGED #336, LOT-6.3] Taille** : l'état écrit reste ≤ 4 Kio. S'il dépasse, le launcher le **réduit dans cet
+    ordre** au lieu d'échouer (une cause n'est jamais perdue pour une question de taille) : `fail.msg` coupé à 120
+    caractères, puis `team` vidé. Encore trop gros : écriture refusée comme avant (journal du launcher).
   - Effacé par le prochain « Ouvrir » **réussi** ; un nouvel échec le remplace. Conservé après F5 (F5 démarre le
     projet : un F5 réussi vaut ouverture réussie et l'efface) et après un redémarrage du launcher.
   - Snapshot web : la ligne du projet porte `failKind`, `failMsg`, `failAt` (affichage seulement, échappé) ; présentation
@@ -1278,6 +1332,11 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
        4. **`on_start` fusionné** : par exec sous l'uid, à chaque nouvelle session.
        Conséquence : une ligne de `setup` du commun peut s'appuyer sur un paquet déclaré par le projet. Tous les paquets
        sont installés avant la première ligne de `setup`.
+       **[CHANGED — BREAKING de comportement, #335 LOT-6.2, décision de l'utilisateur 2026-12-06]** : les points 1 et 2
+       ci-dessus sont remplacés par l'exécution **par groupe** de §5 bis « Groupes Commun / Projet » : paquets puis setup
+       du groupe commun, puis paquets puis setup du groupe projet. Le setup commun ne peut plus s'appuyer sur un paquet
+       déclaré seulement par le projet (il doit le déclarer dans le commun) ; le setup du projet voit toujours tous les
+       paquets. La fusion (point 1 : union des paquets, concaténation des setups) reste la même, à l'origine près.
     3. **Ce que chaque niveau peut définir** :
 
        | Clé | Commun (onglet Conteneurs) | `env-template.yaml` | `env.yaml` du projet | Raison de l'absence |

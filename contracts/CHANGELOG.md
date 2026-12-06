@@ -2,6 +2,37 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261206] — LOT-6 v7.1.1 (#351, #335, #336, #361, #362) — plan `plan-lot6-20261206-141505.md` rév. 2
+
+- **[BREAKING — interne]** `desktop-dispatch.md` v7.1.1 `create` : **toutes les sources** (`empty`, `template`, `git`)
+  sont asynchrones, dans les deux espaces : réponse `{ok:true, job}`, plus de `{tab}` ; une création à la fois par
+  identité (utilisateur) / par launcher (admin), toutes sources confondues (`code: "busy"`). Interface et serveur livrés
+  ensemble (LOT-6.2) ; le client accepte encore `{tab}` pendant un déploiement. Cause : création k8s synchrone > 30 s
+  → 504 du proxy (#351).
+- **[CHANGED]** instantané `newJob` : `path`, `source`, `steps[]` (liste fermée par source, `todo|running|done|failed`,
+  `s`), `phase` (libellé de phase du démarrage, groupe `commun`/`projet`), `tab` (done), `kept` (failed : projet
+  conservé arrêté, règle #302). `createCancel` vaut pour toutes les sources.
+- **[NEW]** `desktop-dispatch.md` « Réponses de `/api/call` et erreurs de transport » : une réponse non JSON vient d'un
+  intermédiaire ; le client classe redirection / HTML 200 (session perdue), 502-504 (« n'a pas répondu à temps »), autre ;
+  jamais d'erreur d'analyse JSON affichée (#351).
+- **[BREAKING — comportement]** `user-backends.md` §5 bis « Groupes Commun / Projet » et §7 bis : ordre du démarrage
+  **par groupe** (paquets communs → setup commun → paquets du projet → setup du projet) au lieu de « tous les paquets
+  puis tout le setup » ; un setup **commun** ne voit plus un paquet déclaré seulement par le projet. Variables
+  `CL_PKGS_COMMON`, `CL_SETUP_COMMON` (+ `CL_PKGS`, `CL_SETUP` = groupe projet) ; phases `pkgs-common`,
+  `setup-common i/n` ; marqueur de setup par groupe ; `cl.boot` `5` → `6`, mise à niveau sans question (#335, décision
+  de l'utilisateur 2026-12-06, maquette M1 retenue).
+- **[CHANGED]** `user-backends.md` §5 bis « Progression affichée » : titres `Commun` / `Projet`, une ligne par phase
+  réécrite sur place, `✓`/`✗` + durée, commande et paquets filtrés et coupés à 60 caractères, lignes « démarrage du
+  conteneur en cours (N s) » supprimées (#335).
+- **[CHANGED]** `user-backends.md` §6 cause d'arrêt : filtrage C1 + bidi (`SanitizeFailText`, refus à la lecture de
+  l'état), cause docker relue au journal datée par `State.FinishedAt`, état > 4 Kio réduit (`fail.msg` 120, puis `team`)
+  au lieu d'échouer (#336).
+- **[CHANGED]** `project-delete.md` §2.5 : dossier vide **gardé** (décision 2026-12-06), `steps[].msg` « dossier vidé,
+  conservé (point de montage) », profondeur 2 imposée par la garde ; **[NEW]** §2.6 bis : arbres relus et
+  `desktop-tree.json` réécrit après suppression, un dossier vide n'est pas un projet pour l'arbre admin (#361, #362).
+- **[NOTE]** #355 (débit des cycles du mode fichiers) **différée** jusqu'au conteneur compagnon #363 (LOT-7) : aucun
+  changement de contrat ; constat F13 de l'audit #353 ouvert (risque accepté).
+
 ## [20261205] — #359 : gh installé dans la même passe que les outils de base
 
 - **[CHANGED]** `user-backends.md` §5 bis : une seule transaction `tmux git curl sudo gh` et un seul délai (`CL_PKG_TIMEOUT`, 120 s) ; plus de délai `CL_PKG_TIMEOUT_GH` (90 s) ni de phase `gh` (le marqueur `phase` reste `tools`). Repli paquet par paquet et refus `gh:norepo` inchangés ; attente « prêt » inchangée (360 s).

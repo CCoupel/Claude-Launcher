@@ -167,8 +167,10 @@
   - `realpath` égal **exactement** au chemin attendu ;
   - ni le dossier ni un de ses parents sous la racine des projets n'est un lien ;
   - nom validé par les règles de nom de projet ;
+  - **[NEW #361, LOT-6.3]** profondeur imposée : le dossier est exactement `<racine des projets>/<catégorie>/<nom>`
+    (deux niveaux sous la racine) ; tout autre chemin est refusé ;
   - refus si le dossier est une racine de projets, en contient une, ou contient le launcher ;
-  - suppression récursive sans suivre les liens ni changer de système de fichiers : le CONTENU du dossier (dotfiles compris) est supprimé (`find <dossier> -xdev -mindepth 1 -delete`), puis le dossier lui-même (`rmdir`) s'il peut l'être. Sur k8s le dossier du projet est un POINT DE MONTAGE du pod (PVC en `subPath` sur `/space/PROJETS/<cat>/<nom>`) : `rm -rf <dossier>` y échoue en « Device or resource busy » (cause réelle constatée sur QUALIF 7.1.1.22). L'étape « dossier » est réussie quand le dossier est absent OU vide ; un dossier vide laissé par le point de montage reste dans le PVC (gardé, comme le stockage) ;
+  - suppression récursive sans suivre les liens ni changer de système de fichiers : le CONTENU du dossier (dotfiles compris) est supprimé (`find <dossier> -xdev -mindepth 1 -delete`), puis le dossier lui-même (`rmdir`) s'il peut l'être. Sur k8s le dossier du projet est un POINT DE MONTAGE du pod (PVC en `subPath` sur `/space/PROJETS/<cat>/<nom>`) : `rm -rf <dossier>` y échoue en « Device or resource busy » (cause réelle constatée sur QUALIF 7.1.1.22). L'étape « dossier » est réussie quand le dossier est absent OU vide ; un dossier vide laissé par le point de montage reste dans le PVC (gardé, comme le stockage) ; **[CHANGED #361/#362, LOT-6.3 — décision de l'utilisateur 2026-12-06 : le dossier vide est GARDÉ]** l'étape `dossier` le dit : `steps[].msg` = « dossier vidé, conservé (point de montage) » quand le dossier reste vide, y compris quand `rmdir` échoue pour une autre raison (son erreur n'est plus avalée en silence : elle part au journal du launcher) ; un dossier vide sous une racine n'est **jamais** un projet pour les arbres (voir 2.6 bis) ;
   - refus nommé si une condition manque, et rien n'est supprimé.
 
 ### 2.6 Ordre, échec partiel, reprise
@@ -186,6 +188,17 @@
 - **Relancer** « Supprimer » est sûr : les étapes déjà faites sont sautées (dossier absent, objet absent). Ce qui
   manque est signalé, pas une erreur.
 - Progression par étapes (composant de « Déplacer »). L'interface ne propose rien tant que le job n'est pas fini.
+
+### 2.6 bis Arbres et caches après suppression **[NEW #362, LOT-6.3]**
+
+- Après une suppression réussie (espace admin ou utilisateur, même chemin `core.Delete`), le launcher relit l'arbre
+  de l'espace concerné **et** l'arbre admin (scan des racines), puis réécrit le cache `desktop-tree.json` sans le
+  projet. « Rafraîchir » et une relance du launcher ne font jamais réapparaître le projet (pas de fantôme).
+- Le dossier vide gardé (2.5) n'est pas listé comme projet dans l'arbre admin tant qu'il est vide : il ne contient
+  ni fichier ni `.claude-launcher/` (règle d'affichage, rien n'est écrit dans le PVC). Recréer un projet du même nom
+  le réutilise (règle « orphelin »).
+- Un cache `desktop-tree.json` qui cite un projet absent au scan suivant est corrigé par ce scan (il ne fait jamais
+  foi contre le scan).
 
 ### 2.7 Audit (`auth.md` §5)
 

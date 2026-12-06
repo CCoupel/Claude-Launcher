@@ -1386,3 +1386,68 @@ En mode `proxy`, `/api/call` et `/api/events` peuvent répondre `401` (session o
 Voir `contracts/auth.md` « Précisions client » : `access = {mode, role, deny[], backendsAdminFields}` dans tous les modes
 du serveur web (absent dans la fenêtre native) — seule source du grisage côté client ; `configModel` marque les champs
 R1 de `backends.yaml` par `adminOnly: true`. `user.session = {duration, refresh}`, `user.kind = github | local`.
+
+## v7.1.1 — LOT-6.2 : création suivie et réponses non JSON (#351, #335)
+
+### `create` **[CHANGED — BREAKING interne : forme de la réponse]** (#351)
+- **Toutes les sources** (`empty`, `template`, `git`) sont **asynchrones**, dans l'espace utilisateur comme dans
+  l'espace admin : réponse immédiate `{ "ok": true, "job": "<id>" }` ; aucun appel ne dure plus que la validation des
+  arguments (cause du 504 du proxy et du message « Unexpected token '<' » de QUALIF 7.1.1.22–.24 : la création k8s
+  synchrone durait plus de 30 s).
+- Refus **avant** le job (arguments, nom pris, image hors liste, limite, `rate`) : inchangés,
+  `{ "ok": false, "field"?, "code", "msg" }`, synchrones.
+- **Une création à la fois** par identité (espace utilisateur) et par launcher (espace admin), toutes sources
+  confondues : la place est réservée avant toute écriture ; deuxième `create` → `{ok:false, code:"busy", msg:"création
+  en cours : attends sa fin ou annule-la"}`.
+- Le client accepte encore une réponse `{ "tab" }` ou `{ "path" }` (compatibilité pendant un déploiement), mais le
+  serveur n'en émet plus.
+
+### Instantané — champ `newJob` **[CHANGED]**
+```json
+"newJob": { "id": "…", "name": "demo", "path": "<id du projet>", "source": "empty|template|git",
+            "step": "démarrage", "pct": 38, "state": "running"|"done"|"failed",
+            "steps": [ {"name": "préparation", "state": "done", "s": 1},
+                       {"name": "création du conteneur", "state": "done", "s": 4},
+                       {"name": "démarrage", "state": "running", "s": 34,
+                        "phase": "commun : installation des outils (tmux, git, curl, sudo, gh)…"},
+                       {"name": "git init", "state": "todo"} ],
+            "tab": "<id d'onglet, state done>", "kept": false, "msg": "…" }
+```
+- `steps[]` : liste **fermée par source**, émise en entier dès le début (`todo` → `running` → `done` | `failed`),
+  `s` = secondes écoulées (entier). Projet en conteneur (`empty`/`template`) : `préparation`, `création du conteneur`,
+  `démarrage`, `git init` ; `git` : étapes existantes du clonage (`préparation`, `réception`, `résolution des deltas`,
+  `extraction`) puis `démarrage` si le projet est en conteneur ; projet hôte de l'admin : `préparation`, `git init`.
+- `phase` (étape `démarrage` seulement) : libellé de la phase du conteneur, **le même texte** que la ligne du terminal
+  d'ouverture (`user-backends.md` §5 bis « Progression affichée », groupes `commun` / `projet`), préfixé du groupe ;
+  texte déjà filtré par le serveur, affiché en `textContent`.
+- `step` / `pct` : gardés (compatibilité) = étape en cours et avancement global.
+- `state: "done"` : `path` et `tab` (onglet ouvert) ; le client ferme la boîte et montre l'onglet.
+- `state: "failed"` : `msg` = cause nommée (filtrée) ; `kept: true` quand le projet est **conservé arrêté** (échec
+  d'environnement, règle #302 : outils manquants, setup en échec, délai) — le message le dit ; `kept: false` quand
+  tout ce que la création avait fait est défait.
+- Fin du job (`done`/`failed`) : gardé 30 s dans l'instantané, ou jusqu'à `createCancel` sur son id.
+- La perte de la session ou la fermeture de la boîte **n'arrêtent pas** le job ; seul `createCancel` l'arrête.
+
+### `createCancel` **[CHANGED]**
+Valable pour **toutes les sources** : arrête le job (clonage tué, attente de démarrage annulée en moins de 2 s) puis
+défait la création comme un abandon (règle #302 : objet, dossier créé par cet appel et entrée retirés).
+
+### Réponses de `/api/call` et erreurs de transport **[NEW]** (#351)
+- Le serveur répond **toujours** en JSON : `{ "result": … }` ou `{ "error": "<message>" }` (statut 200), ou un refus
+  `401`/`403` avec `X-Launcher-Refusal` (`auth.md`). Une réponse **non JSON** ne vient donc jamais du launcher : elle
+  vient d'un intermédiaire (proxy de connexion, ingress).
+- Le client vérifie le statut **et** l'en-tête `Content-Type` (`application/json`) **avant** de lire le corps ; il
+  n'affiche **jamais** une erreur d'analyse JSON. Classement, dans cet ordre :
+
+| Réponse reçue | Traitement | Message exact |
+|---|---|---|
+| `401` / `403` (avec ou sans `X-Launcher-Refusal`) | règle existante (`auth.md`) : `sessionLost()` ou `accessDenied()` | messages existants |
+| redirection suivie (`res.redirected`) ou HTML en `200` (page de connexion du proxy) | comme un `401` de session : `sessionLost()` | bandeau existant (`SESSION_MSG`) |
+| `502`, `503`, `504` | erreur de l'appel ; l'arbre est relu | « Le serveur n'a pas répondu à temps (HTTP <n>). L'action a peut-être abouti : vérifie avant de réessayer. » |
+| autre statut ou autre corps non JSON | erreur de l'appel | « Réponse inattendue du serveur (HTTP <n>) : réessaie ; si cela continue, recharge la page. » |
+
+- Fenêtre native (Wails) : non concernée (pas de HTTP).
+- **Boîte « Nouveau projet »** (maquette M2 retenue, `new_project__creation_suivie`) : sur session perdue (les deux
+  premières lignes du tableau), elle affiche « Ta session a expiré. Reconnecte-toi puis vérifie l'arbre : la création a
+  pu aboutir côté serveur. » avec les boutons « Fermer » et « Se reconnecter » (recharge la page) ; sur `5xx`, le
+  message de la 3e ligne. Jamais le formulaire vidé : « Revenir au formulaire » le rend tel qu'il était.
