@@ -1,4 +1,4 @@
-# Procedure de Test — LOT-6.1 : tests instables stabilises (#360, #331, #332)
+# Procedure de Test — LOT-6.1 : tests instables stabilises (#360, #331, #332, #364)
 
 **Version** : 7.1.1 (QUALIF non concernee : sous-lot CI)
 **Date** : 2026-12-06
@@ -83,7 +83,8 @@ GOMAXPROCS=2 go test -race -count="$N" -run '^TestPresenceSuccessionSamePid$' ./
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
 | 1 | Jouer le bloc ci-dessus | `OK`, **0 echec sur 100 executions** (30 si la duree depasse le budget QA) | | |
-| 2 | Verifier que le produit n'a pas change | `git diff --stat <base>..HEAD -- ng2/core/ ':!*_test.go'` ne montre aucun fichier de production de `core/presence*` modifie | | |
+| 2 | Verifier les seuls changements de production attendus | `git diff --stat <base>..HEAD -- ng2 ':!*_test.go'` : uniquement `ng2/core/presence.go` (6d6cda7 : `presencePoll`, pas d'attente reglable) et `ng2/ui/desktop/web.go` (28f628f : +1 ligne `app.changed()`, correctif #360) ; aucun autre fichier de production du sous-lot | | |
+| 3 | Verifier la valeur par defaut du pas | `grep -n 'presencePoll *=' ng2/core/presence.go` : `tun.Of(250 * time.Millisecond)` (250 ms par defaut) | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -116,7 +117,7 @@ done; echo FIN
 
 ### Scenario 5 — Trois CI vertes de suite, sans rerun
 
-**Validation** : AUTO — **Issues** : #360 #331 #332
+**Validation** : AUTO — **Issues** : #360 #331 #332 #364
 
 **Objectif** : apres la livraison du sous-lot, trois executions consecutives de la CI sont vertes, sans relance manuelle (`attempt` = 1).
 
@@ -134,9 +135,31 @@ Si la CI distante n'est pas accessible a QA : rejouer `scripts/ci.sh` trois fois
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
+### Scenario 6 — #364 : `TestWebAccessNoneKeepsHostOriginMethodAndJSONChecks` stable sous charge
+
+**Validation** : AUTO — **Issues** : #364
+
+**Objectif** : le test attend `/readyz` en 200 (echeance 30 s) avant d'interroger le serveur : plus d'echec intermittent sous `-race` et CPU contraint (correctif 14526ad).
+
+```bash
+cd ng2
+N=${N:-30}; LOAD=$(( $(nproc) > 1 ? $(nproc) : 1 ))
+pids=""; trap 'kill $pids 2>/dev/null' EXIT
+for i in $(seq "$LOAD"); do yes >/dev/null & pids="$pids $!"; done
+GOMAXPROCS=2 go test -race -count="$N" -run '^TestWebAccessNoneKeepsHostOriginMethodAndJSONChecks$' ./ui/desktop/ \
+  && echo OK || echo ECHEC
+```
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Jouer le bloc ci-dessus | `OK`, **0 echec sur 30 executions** | | |
+| 2 | Verifier le correctif | `grep -n 'readyz' ng2/ui/desktop/web184_test.go` : attente d'un 200 de `/readyz` avec echeance de 30 s avant les requetes | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
 ## Criteres de Validation
 
-- [ ] Scenarios 1 a 4 : 0 echec
+- [ ] Scenarios 1 a 4 et 6 : 0 echec
 - [ ] Scenario 5 : 3 CI vertes sans rerun (ou 3 passes locales de `scripts/ci.sh`)
 - [ ] Aucun test existant modifie hors correction de stabilite (non-regression)
 
