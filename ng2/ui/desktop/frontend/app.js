@@ -173,7 +173,13 @@ function classifyResponse(status, redirected, contentType) {
 }
 function transportError(kind, msg) { const e = new Error(msg); e.transport = kind; return e; }
 // relecture de l'arbre après un délai dépassé (échec sans effet : le flux le rattrapera)
-function refreshTreeQuietly() { try { transport.call('init').then((r) => { if (r) applyInit(r); }).catch(() => {}); } catch (e) { /* sans effet */ } }
+// une relecture à la fois, et jamais déclenchée par l'échec de la relecture elle-même (sinon boucle de requêtes pendant une erreur du proxy)
+let treeRefreshing = false;
+function refreshTreeQuietly() {
+  if (treeRefreshing) return;
+  treeRefreshing = true;
+  try { transport.call('init').then((r) => { if (r) applyInit(r); }).catch(() => {}).finally(() => { treeRefreshing = false; }); } catch (e) { treeRefreshing = false; }
+}
 const transport = (() => {
   const wails = () => window.go && window.go.desktop && window.go.desktop.Bridge;
   return {
@@ -192,7 +198,7 @@ const transport = (() => {
       const c = classifyResponse(res.status, !!res.redirected, res.headers.get('Content-Type'));
       if (c.kind === 'session') { sessionLost(); throw transportError('session', SESSION_MSG); }
       if (c.kind !== 'ok') {
-        if (c.kind === 'timeout') refreshTreeQuietly(); // l'action a peut-être abouti : l'arbre est relu
+        if (c.kind === 'timeout' && method !== 'init') refreshTreeQuietly(); // l'action a peut-être abouti : l'arbre est relu
         throw transportError(c.kind, c.msg);
       }
       let j;

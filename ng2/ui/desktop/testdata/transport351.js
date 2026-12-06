@@ -7,10 +7,10 @@ function grab(sig) {
   for (let k = open; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && --d === 0) return src.slice(at, k + 1); }
 }
 const consts = src.split('\n').filter((l) => /^const (TIMEOUT_MSG|OTHER_MSG) = /.test(l)).join('\n');
-const ctx = {}; vm.createContext(ctx);
-vm.runInContext(consts + '\n' + grab('function classifyResponse(') + '\n' + grab('function transportError(') + '\nglobalThis.t = { classifyResponse, transportError, TIMEOUT_MSG, OTHER_MSG };', ctx);
-const { classifyResponse: C, transportError, TIMEOUT_MSG, OTHER_MSG } = ctx.t;
-let ko = 0; const check = (n, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', n, '—', e.message); } };
+let inits = 0; const ctx = { applyInit() {}, transport: { call() { inits++; return Promise.reject(new Error('504')); } } }; vm.createContext(ctx);
+vm.runInContext('let treeRefreshing = false;\n' + grab('function refreshTreeQuietly(') + '\n' + consts + '\n' + grab('function classifyResponse(') + '\n' + grab('function transportError(') + '\nglobalThis.t = { refreshTreeQuietly, classifyResponse, transportError, TIMEOUT_MSG, OTHER_MSG };', ctx);
+const { refreshTreeQuietly, classifyResponse: C, transportError, TIMEOUT_MSG, OTHER_MSG } = ctx.t;
+let ko = 0, chain = Promise.resolve(); const check = (n, fn) => { chain = chain.then(async () => { try { await fn(); } catch (e) { ko++; console.log('KO', n, '—', e.message); } }); };
 check('JSON 200 : lu', () => assert.strictEqual(C(200, false, 'application/json; charset=utf-8').kind, 'ok'));
 check('HTML en 200 (page de connexion) : session', () => assert.strictEqual(C(200, false, 'text/html; charset=utf-8').kind, 'session'));
 check('redirection suivie : session', () => { assert.strictEqual(C(200, true, 'text/html').kind, 'session'); assert.strictEqual(C(200, true, 'application/json').kind, 'session'); });
@@ -19,4 +19,10 @@ check('autre statut non JSON : réponse inattendue', () => { const c = C(500, fa
 check('200 sans Content-Type : réponse inattendue', () => assert.strictEqual(C(200, false, null).kind, 'other'));
 check('aucun message ne contient « Unexpected token » ni « JSON »', () => { for (const m of [TIMEOUT_MSG(504), OTHER_MSG(500)]) assert.ok(!/Unexpected|JSON|<!DOCTYPE/i.test(m)); });
 check('erreur de transport étiquetée', () => assert.strictEqual(transportError('timeout', 'x').transport, 'timeout'));
-if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
+check('relecture de l\'arbre : une à la fois, pas de boucle sur sa propre erreur (504 de init)', async () => {
+  // l'erreur de la relecture ne la relance pas : simulation du chemin transport.call('init') -> 504 -> (method === 'init') pas de nouvelle relecture
+  inits = 0; refreshTreeQuietly(); refreshTreeQuietly(); refreshTreeQuietly(); await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(inits, 1, 'trois demandes simultanées = une relecture'); refreshTreeQuietly(); await new Promise((r) => setTimeout(r, 10)); assert.strictEqual(inits, 2, 'libérée après la fin');
+});
+check('transport : la relecture « init » ne se relance pas elle-même', () => { assert.ok(/c\.kind === 'timeout' && method !== 'init'\) refreshTreeQuietly\(\)/.test(src)); });
+chain.then(() => { if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok'); });
