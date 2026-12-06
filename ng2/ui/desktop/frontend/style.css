@@ -625,3 +625,8 @@ body.cardsfolded #hsplit { display: none; }
 
 .pjdel-state { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
 .pjdel-state.run { color: var(--green); } .pjdel-state.stop { color: var(--muted); } .pjdel-state.files { color: var(--cyan); }
+
+/* #351 : création suivie dans la boîte « Nouveau projet » (M2 A) */
+.jsteps { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
+.jstep { display: flex; gap: 8px; } .jstep .jn { flex: 1; } .jstep .jm { color: var(--muted); font-family: var(--mono); }
+.jstep.done .jm { color: var(--green); } .jstep.failed .jm { color: var(--red); } .jstep.running .jm { color: var(--yellow); } .jstep.todo { color: var(--muted); }

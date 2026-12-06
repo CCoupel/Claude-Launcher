@@ -1,0 +1,27 @@
+// #351 (M2 A) : étapes de la création suivie dans la boîte « Nouveau projet ». Usage : node new_job351.js app.js
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const src = fs.readFileSync(process.argv[2], 'utf8');
+function grab(sig) {
+  const at = src.indexOf(sig); if (at < 0) { console.log('KO : ' + sig + ' absente'); process.exit(1); }
+  const open = src.indexOf('{', src.indexOf(')', at)); let d = 0;
+  for (let k = open; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && --d === 0) return src.slice(at, k + 1); }
+}
+const ctx = {}; vm.createContext(ctx);
+vm.runInContext(src.split('\n').filter((l) => /^const JOB_MARK = /.test(l)).join('\n') + '\n' + grab('function jobSteps(') + '\n' + grab('function jobView(') + '\nconst jobIcon = (src) => (src === \'git\' ? \'⎇\' : src === \'template\' ? \'◇\' : \'▢\');\nglobalThis.t = { jobSteps, jobIcon, jobView };', ctx);
+const { jobSteps, jobIcon, jobView } = ctx.t;
+let ko = 0; const check = (n, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', n, '—', e.message); } };
+const J = { id: 'j1', name: 'toto/demo', source: 'empty', step: 'démarrage', pct: 38, state: 'running', steps: [
+  { name: 'préparation', state: 'done', s: 1 }, { name: 'création du conteneur', state: 'done', s: 4 },
+  { name: 'démarrage', state: 'running', s: 34.4, phase: 'commun : installation des outils (tmux, git, curl, sudo, gh)…' }, { name: 'git init', state: 'todo' }] };
+check('étapes : ✓ ✓ ◌ ○, temps et phase seulement sur l\'étape en cours', () => {
+  const v = jobSteps(J); assert.deepStrictEqual(v.map((x) => x.mark), ['✓', '✓', '◌', '○']);
+  assert.strictEqual(v[2].s, 34); assert.ok(/^commun : installation des outils/.test(v[2].phase)); assert.strictEqual(v[0].s, null); assert.strictEqual(v[3].phase, '');
+});
+check('échec : ✗ sur l\'étape en défaut', () => { const v = jobSteps({ steps: [{ name: 'préparation', state: 'done' }, { name: 'démarrage', state: 'failed' }] }); assert.deepStrictEqual(v.map((x) => x.mark), ['✓', '✗']); });
+check('sans étapes (ancien serveur) : liste vide, jobView inchangé', () => { assert.strictEqual(jobSteps({ pct: 3 }).length, 0); assert.strictEqual(jobSteps(null).length, 0); assert.strictEqual(jobView({ pct: 3 }).label, 'clonage — 3 %'); });
+check('icône par source', () => { assert.strictEqual(['empty', 'template', 'git'].map(jobIcon).join(''), '▢◇⎇'); });
+check('câblage de la boîte : annulation, fermeture sans arrêt, session expirée, onglet à la fin', () => {
+  for (const re of [/call\('createCancel', \{ job: id \}\)/, /Annuler la création/, /La création continue si cette boîte est fermée/, /e\.transport === 'session'/, /Se reconnecter/, /location\.reload\(\)/, /if \(j\.tab\) showView\(j\.tab, true\)/, /if \(r && r\.job\) \{ watchJob\(r\.job\)/]) assert.ok(re.test(src), String(re));
+  assert.ok(!/innerHTML/.test(grab('function jobSteps(')), 'jamais innerHTML');
+});
+if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');

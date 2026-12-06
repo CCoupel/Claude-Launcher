@@ -2179,6 +2179,13 @@ function jobView(j) {
   const pct = Math.max(0, Math.min(100, Math.round(Number(j.pct) || 0)));
   return { state: j.state || 'running', pct, label: (j.step || 'clonage') + ' — ' + pct + ' %', msg: j.msg || '' };
 }
+// #351 (M2 A) : étapes du job de création — [{ name, mark, s, phase, cls }] ; liste fermée émise en entier par le serveur (todo → running → done | failed).
+// L'étape en cours porte son temps écoulé ; pour `démarrage`, la phase du conteneur (texte déjà filtré par le serveur, affiché en textContent).
+const JOB_MARK = { done: '✓', running: '◌', todo: '○', failed: '✗' };
+function jobSteps(j) {
+  return ((j && j.steps) || []).map((x) => ({ name: x.name || '', mark: JOB_MARK[x.state] || '○', state: x.state || 'todo', s: x.state === 'running' && Number.isFinite(Number(x.s)) ? Math.max(0, Math.round(Number(x.s))) : null, phase: x.state === 'running' && x.phase ? String(x.phase) : '' }));
+}
+const jobIcon = (src) => (src === 'git' ? '⎇' : src === 'template' ? '◇' : '▢');
 // Job disparu de l'instantané (retiré après la durée de garde, ou reconnexion tardive) : vrai quand le panneau doit
 // cesser d'attendre — dès qu'il l'a vu une fois, sinon après `graceMs` sans le voir (le premier instantané peut
 // précéder l'enregistrement du job).
@@ -2656,9 +2663,19 @@ async function newProject(pre) {
         closeModal();
         if (r && r.path && !r.tab) { S.selectAfter = r.path; if (rowOf(r.path)) { S.selectAfter = ''; select(r.path); } } // projet d'un utilisateur : sélectionné dès que sa ligne arrive
         if (r && r.tab) showView(r.tab, true);
-      } catch (e) { showFail({ msg: e.message }); }
+      } catch (e) {
+        if (e && e.transport === 'session') { sessionPanel(); return; }
+        showFail({ msg: e.message }); // délai / réponse inattendue : message lisible, formulaire intact (« jamais le formulaire vidé »)
+      }
     };
-    // clonage : le dialogue montre l'avancement (instantané `newJob`), Annuler tue le clone ; échec : retour au formulaire
+    // session expirée pendant ou avant la création (M2 3a) : la création a pu aboutir côté serveur
+    const sessionPanel = () => {
+      f.classList.add('hidden'); b.querySelectorAll('.cap, .srccards, .urlbox').forEach((x) => x.classList.add('hidden')); btns.classList.add('hidden'); prog.classList.remove('hidden'); prog.textContent = '';
+      const close = el('button', 'btn', 'Fermer'); close.onclick = closeModal; const rc = el('button', 'btn pri', 'Se reconnecter'); rc.id = 'newreconnect'; rc.onclick = () => location.reload();
+      prog.append(el('h3', '', jobIcon(src) + ' Création de ' + (name.value || '') ), el('div', 'err', '⚠ Ta session a expiré. Reconnecte-toi puis vérifie l\'arbre : la création a pu aboutir côté serveur.'), el('div', 'btns', ''));
+      prog.lastChild.append(close, rc);
+    };
+    // suivi du job de création (toutes sources) : le dialogue montre l'avancement (instantané `newJob`), Annuler tue le clone ; échec : retour au formulaire
     const watchJob = (id) => {
       f.classList.add('hidden'); b.querySelectorAll('.cap, .srccards, .urlbox').forEach((x) => x.classList.add('hidden'));
       btns.classList.add('hidden'); prog.classList.remove('hidden');
@@ -2671,25 +2688,32 @@ async function newProject(pre) {
           // job retiré sans état final vu : le panneau ne reste pas figé
           S.newDlg = null; prog.textContent = '';
           const close = el('button', 'btn pri', 'Fermer'); close.onclick = closeModal;
-          prog.append(el('h3', '', '⎇ Création : état inconnu'), el('div', 'dim', 'Le serveur ne signale plus ce clonage (connexion coupée ou relance). En cas d\'échec le dossier est supprimé : vérifier l\'arbre des projets.'), el('div', 'btns', ''));
+          prog.append(el('h3', '', '⎇ Création : état inconnu'), el('div', 'dim', 'Le serveur ne signale plus cette création (connexion coupée ou relance). En cas d\'échec le dossier est supprimé : vérifier l\'arbre des projets.'), el('div', 'btns', ''));
           prog.lastChild.appendChild(close); return;
         }
         seen = true; missAt = null;
         const v = jobView(j);
         prog.textContent = '';
-        if (v.state === 'done') { S.newDlg = null; closeModal(); return; }
+        const ico = jobIcon(j.source || src), nm = j.name || name.value;
+        const stepsBox = () => { const ul = el('div', 'jsteps'); for (const x of jobSteps(j)) { const row = el('div', 'jstep ' + x.state); row.append(el('span', 'jn', x.name + (x.phase ? ' — ' + x.phase : '')), el('span', 'jm', x.mark + (x.s != null ? ' ' + x.s + ' s' : ''))); ul.appendChild(row); } return ul; };
+        if (v.state === 'done') {
+          S.newDlg = null; closeModal();
+          if (j.tab) showView(j.tab, true); else if (j.path) { S.selectAfter = j.path; if (rowOf(j.path)) { S.selectAfter = ''; select(j.path); } }
+          return;
+        }
         if (v.state === 'failed') {
           S.newDlg = null;
           const e = el('div', 'err', v.msg || 'création échouée'); const back = el('button', 'btn pri', 'Revenir au formulaire');
           back.onclick = () => { prog.classList.add('hidden'); f.classList.remove('hidden'); btns.classList.remove('hidden'); b.querySelectorAll('.cap, .srccards').forEach((x) => x.classList.remove('hidden')); setSrc(src); };
           const close = el('button', 'btn', 'Fermer'); close.onclick = closeModal;
-          prog.append(el('h3', '', '⎇ Création de ' + (j.name || '') + ' échouée'), e, el('div', 'btns', ''));
+          prog.append(el('h3', '', ico + ' Création de ' + nm + ' échouée'), stepsBox(), e, el('div', 'btns', ''));
           prog.lastChild.append(close, back); return;
         }
-        const bar = el('div', 'pbar'); const fill = el('span', ''); fill.style.width = v.pct + '%'; bar.appendChild(fill);
-        const cn = el('button', 'btn', 'Annuler le clonage'); cn.onclick = () => { cn.disabled = true; call('createCancel', { job: id }).catch(() => {}); };
-        prog.append(el('h3', '', '⎇ Clonage de ' + (j.name || name.value) + '…'), el('div', 'dim', v.label), bar, el('div', 'btns', ''));
-        prog.lastChild.appendChild(cn);
+        const cn = el('button', 'btn', 'Annuler la création'); cn.id = 'newcancel'; cn.onclick = () => { cn.disabled = true; call('createCancel', { job: id }).catch(() => { cn.disabled = false; }); };
+        const close = el('button', 'btn', 'Fermer'); close.onclick = closeModal; // le job continue : seule l'annulation l'arrête
+        const body = (j.steps || []).length ? stepsBox() : (() => { const bar = el('div', 'pbar'); const fill = el('span', ''); fill.style.width = v.pct + '%'; bar.appendChild(fill); const d = el('div'); d.append(el('div', 'dim', v.label), bar); return d; })();
+        prog.append(el('h3', '', ico + ' Création de ' + nm + '…'), body, el('div', 'dim', 'La création continue si cette boîte est fermée ; le projet apparaîtra dans l\'arbre.'), el('div', 'btns', ''));
+        prog.lastChild.append(close, cn);
       };
       S.newDlg = render; render(S.newJob);
     };
