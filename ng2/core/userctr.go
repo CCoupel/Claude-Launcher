@@ -192,6 +192,7 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 					e.stopObj(obj)       // arrêté, pas supprimé : « Ouvrir » relance le bootstrap, qui réessaie l'installation
 					return false, errors.New(msg)
 				}
+				userEnvDelivered.Delete(obj) // démarré : les noms affichés ne sont plus utiles
 				return false, nil
 			}
 		}
@@ -208,7 +209,7 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 				} else if ph != lastPhase {
 					if !said[ph] { // une seule ligne par phase (un conteneur qui redémarre en boucle ne répète pas)
 						if !bootKnown {
-							boot, bootKnown = e.userBootNum(obj), true
+							boot, bootKnown = e.userBootNumOK(obj) // lecture échouée : version inconnue, réessayée à la phase suivante
 						}
 						g, have := userEnvDelivered.Load(obj)
 						eg, _ := g.(envGroups)

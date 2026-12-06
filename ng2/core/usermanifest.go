@@ -348,7 +348,10 @@ func (e Engine) refreshUserBootstrap(obj string, log io.Writer) {
 const userUpgradeNoticeV3 = "environnement du projet non appliqué : le conteneur doit d'abord être mis à niveau (Ferme puis Ouvre le projet)"
 
 // userBootNum : version (label cl.boot) de l'objet ; 0 si absente ou illisible.
-func (e Engine) userBootNum(obj string) int {
+func (e Engine) userBootNum(obj string) int { n, _ := e.userBootNumOK(obj); return n }
+
+// userBootNumOK : ok faux quand la lecture a échoué (version inconnue, jamais confondue avec « 0 »).
+func (e Engine) userBootNumOK(obj string) (int, bool) {
 	var out []byte
 	var err error
 	if e.B.K8s() {
@@ -357,10 +360,10 @@ func (e Engine) userBootNum(obj string) int {
 		out, err = e.output(e.cmdD(userReadTimeout, "inspect", "-f", `{{index .Config.Labels "`+userBootLabel+`"}}`, obj), 64)
 	}
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
-	return n
+	return n, true
 }
 
 // upgradeNoticeFor / upgradeQuestionFor : textes selon la version du conteneur (cl.boot 3 : gh et sudo présents, pas de phase env).
