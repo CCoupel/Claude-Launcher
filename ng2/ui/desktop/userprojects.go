@@ -79,6 +79,18 @@ var undoneAt sync.Map
 
 func undoneKey(uid, b, c, p string) string { return uid + "\x00" + b + "\x00" + c + "\x00" + p }
 
+// markUndone : pose la marque et élague celles de plus de 10 min (aucune lecture ne dure autant).
+func markUndone(key string) {
+	now := time.Now()
+	undoneAt.Range(func(k, v any) bool {
+		if now.Sub(v.(time.Time)) > 10*time.Minute {
+			undoneAt.Delete(k)
+		}
+		return true
+	})
+	undoneAt.Store(key, now)
+}
+
 const userDiscTTL = 10 * time.Second
 
 func (u *userSpace) engines() (map[string]core.Engine, []core.BackendConf, error) {
@@ -157,7 +169,9 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 			u.proj.mu.Lock()
 			gen := u.proj.gen
 			u.proj.mu.Unlock()
-			u.sondeur().Run(b.Name, func() error {
+			u.proj.probing.inc() // compté AVANT la mise en file du sondeur (16 en vol au plus : un sondage en attente compte déjà, #361)
+			if !u.sondeur().Run(b.Name, func() error {
+				defer u.proj.probing.dec()
 				nd := u.probeOnce(b, e)
 				u.proj.mu.Lock()
 				if u.proj.disc != nil && gen == u.proj.gen {
@@ -166,7 +180,9 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 				u.proj.mu.Unlock()
 				u.pushState()
 				return nd.err
-			})
+			}) {
+				u.proj.probing.dec() // pas lancé (en vol, en pause, pas dû)
+			}
 		}
 	}
 	wg.Wait()
@@ -948,7 +964,7 @@ func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateO
 			var limit core.ErrProjectLimit
 			// refus de nom pris / de limite : l'objet et la trace existants sont ceux d'un AUTRE projet — jamais purgés. Les deux gestes ci-dessous ne sont pas atomiques avec une lecture en vol (marque « défait » puis purge) : une lecture qui rend l'objet avant son retrait peut ranger la trace, la prochaine lecture la reclasse « disparu » (Purger) — fenêtre de quelques ms, acceptée.
 			if !errors.As(err, &kept) && !errors.As(err, &limit) && !core.IsNameTaken(err) { // tout est défait (échec, annulation) : la trace rangée par une découverte pendant la création est effacée — sinon « introuvable » reste dans l'arbre (QA 6.2 sc.52.3)
-				undoneAt.Store(undoneKey(u.sp.UID, e.B.Name, a.Category, a.Name), time.Now())
+				markUndone(undoneKey(u.sp.UID, e.B.Name, a.Category, a.Name))
 				_, _ = u.sp.PurgeProjectTrace(e.B.Name, a.Category, a.Name)
 			}
 			u.invalidate()
@@ -1621,9 +1637,9 @@ type probeCount struct {
 func (c *probeCount) inc() { c.mu.Lock(); c.n++; c.mu.Unlock() }
 func (c *probeCount) dec() { c.mu.Lock(); c.n--; c.mu.Unlock() }
 
-// waitIdle : attend qu'aucune lecture ne soit en cours, au plus max.
-func (c *probeCount) waitIdle(max time.Duration) {
-	for end := time.Now().Add(max); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+// waitIdle : attend qu'aucune lecture ne soit en cours, jusqu'à l'échéance end.
+func (c *probeCount) waitIdle(end time.Time) {
+	for ; time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		c.mu.Lock()
 		n := c.n
 		c.mu.Unlock()

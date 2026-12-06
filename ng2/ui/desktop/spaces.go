@@ -171,10 +171,11 @@ func (h *spaceHub) releaseAll() {
 		us = append(us, u)
 	}
 	h.mu.Unlock()
+	deadline := time.Now().Add(10 * time.Second) // une seule échéance pour tous les utilisateurs (pas 10 s chacun, en séquence)
 	for _, u := range us {
 		u.closeTerms()
 		// pas de Prober.Wait : son Add concurrent d'un Wait est une course ; les corps de sondage sont des probeOnce, comptés ci-dessous
-		u.proj.probing.waitIdle(10 * time.Second) // lectures de backend en cours : finies avant de rendre la main
+		u.proj.probing.waitIdle(deadline) // lectures de backend en cours : finies avant de rendre la main
 	}
 }
 

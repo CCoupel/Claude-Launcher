@@ -480,6 +480,11 @@ func (a *App) everyTimed(step string, d time.Duration, f func()) {
 }
 
 func (a *App) every(d time.Duration, f func()) {
+	select {
+	case <-a.quit: // arrêté avant le premier tour : aucun relevé ne part
+		return
+	default:
+	}
 	f()
 	t := time.NewTicker(d)
 	defer t.Stop()
