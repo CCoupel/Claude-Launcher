@@ -122,8 +122,11 @@ M2 `_work/mockup/v7.1.1/ui/new_project__creation_suivie.html`. Contrats : `contr
 |-------|--------|-----------------|----------------|------|
 | 1 | Projet **sans** paquet ni setup commun (vider Mes parametres › Conteneurs) ; « Ouvrir » | Le groupe Commun s'arrete a « transmission de l'environnement » ; **aucun titre** pour un groupe vide ni ligne pour une phase sans objet | | |
 | 2 | Projet sans aucun paquet ni setup | Ni titre « Projet » ni lignes de paquets/setup ; ouverture normale | | |
-| 3 | Une commande de setup tres longue (> 60 caracteres) ou avec caracteres de controle (`echo ok; printf '\033[31m'`) | Commande **coupee a 60 caracteres** (« … »), sans couleur ni effet de terminal parasite (seuls les ✓/✗ et le gris/jaune du launcher) | | |
-| 4 | Rouvrir le projet deja prepare (conteneur redemarre, setup deja joue) | Les setups deja joues pour la meme empreinte ne sont pas rejoues (pas de ligne setup) ; modifier le setup **commun** puis rouvrir → les deux groupes rejoues ; modifier seulement le setup **du projet** → seul le groupe Projet rejoue | | |
+| 3 | Une commande de setup tres longue (> 60 caracteres) ou avec caracteres de controle (`echo ok; printf '\033[31m'`) | Commande **coupee a 60 caracteres avec une seule ellipse** (« … », jamais « …… » ni ellipse apres une coupe deja nette), sans couleur ni effet de terminal parasite (seuls les ✓/✗ et le gris/jaune du launcher) | | |
+| 4 | **docker/podman** : arreter puis rouvrir un projet deja prepare (setup deja joue, fichiers du conteneur gardes a l'arret) | Les setups deja joues pour la meme empreinte ne sont **pas rejoues** (pas de ligne setup) | | |
+| 5 | **k8s** : arreter puis rouvrir le meme projet | Pod neuf (marqueurs `setup-<empreinte>` dans le systeme de fichiers du conteneur, hors volume) : paquets perdus et setup **rejoue** (le setup doit etre idempotent) : les lignes setup reapparaissent | | |
+| 6 | Modifier le setup **commun** puis rouvrir | Les deux groupes rejoues | | |
+| 7 | Modifier seulement le setup **du projet** puis rouvrir | Seul le groupe Projet rejoue (docker/podman) ; sur k8s les deux groupes sont rejoues de toute facon (pod neuf) | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -135,7 +138,7 @@ M2 `_work/mockup/v7.1.1/ui/new_project__creation_suivie.html`. Contrats : `contr
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Projet dont le setup du projet echoue (`false`) ; « Ouvrir » | La phase en cours est fermee par **✗** rouge et sa duree ; message existant « setup en echec : `false` (code 1) … » ; projet conserve arrete | | |
+| 1 | Projet dont le setup du projet echoue (`false`) ; « Ouvrir » | Le setup en echec marque **✗** rouge **sa propre ligne** (« setup du projet 1/n : false… ✗ <duree> ») et la phase **precedente** reste **✓** (jamais le ✗ sur la phase d'avant) ; message existant « setup en echec : `false` (code 1) … » ; projet conserve arrete | | |
 | 2 | Echec d'une action commune (paquet inexistant `paquet-inexistant-351` dans Mes parametres › Conteneurs) | ✗ dans le groupe **Commun** ; le groupe Projet n'est pas demarre ; message « paquets non installes : … » | | |
 | 3 | Creation (scenario 51) avec ce meme echec | La boite de creation affiche l'etape « demarrage » en ✗ avec la cause ; « le projet est conserve (arrete) » ; boutons **Fermer** / **Revenir au formulaire** (formulaire intact) | | |
 | 4 | Fermer un onglet en cours d'ouverture (annulation) | La ligne ouverte est fermee (✗) avant tout autre texte | | |
@@ -164,7 +167,7 @@ M2 `_work/mockup/v7.1.1/ui/new_project__creation_suivie.html`. Contrats : `contr
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
 | 1 | `cd ng2 && go test ./ui/desktop -run '351\|Transport'` | PASS (create asynchrone empty/template/git, busy, refus synchrones, transport non JSON) | | |
-| 2 | `cd ng2 && go test ./core -run '335'` | PASS (script version 6 et ordre des phases, titres Commun/Projet, ✓/✗, ANSI limite, ancienne definition) | | |
+| 2 | `cd ng2 && go test ./core -run '335'` | PASS (un setup en echec marque ✗ sa propre ligne et la phase precedente ✓ — TestProgressEchecDeSetupMarqueLaBonneLigne335 ; coupe a 60 caracteres avec une seule ellipse — TestPhaseDetailCoupeProprement335 ; script version 6 et ordre des phases, titres Commun/Projet, ✓/✗, ANSI limite, ancienne definition) | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
