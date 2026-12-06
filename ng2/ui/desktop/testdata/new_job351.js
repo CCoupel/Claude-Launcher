@@ -17,6 +17,11 @@ check('étapes : ✓ ✓ ◌ ○, temps et phase seulement sur l\'étape en cour
   const v = jobSteps(J); assert.deepStrictEqual(v.map((x) => x.mark), ['✓', '✓', '◌', '○']);
   assert.strictEqual(v[2].s, 34); assert.ok(/^commun : installation des outils/.test(v[2].phase)); assert.strictEqual(v[0].s, null); assert.strictEqual(v[3].phase, '');
 });
+check('#335 : la phase du serveur « <groupe> : <texte> » est affichée telle quelle (aucune réécriture ni HTML) sur l\'étape en cours seulement', () => {
+  for (const ph of ['commun : installation des outils (tmux, git, curl, sudo, gh)…', 'projet : setup du projet 1/2 : pnpm install…', 'projet : paquets du projet (2) : <b>x</b> …']) assert.strictEqual(jobSteps({ steps: [{ name: 'démarrage', state: 'running', s: 1, phase: ph }] })[0].phase, ph);
+  assert.strictEqual(jobSteps({ steps: [{ name: 'démarrage', state: 'done', phase: 'commun : x' }] })[0].phase, '', 'étape terminée : plus de phase');
+  assert.ok(/el\('span', 'jn', x\.name \+ \(x\.phase \? ' — ' \+ x\.phase : ''\)\)/.test(src), 'texte posé par el() (textContent)');
+});
 check('échec : ✗ sur l\'étape en défaut', () => { const v = jobSteps({ steps: [{ name: 'préparation', state: 'done' }, { name: 'démarrage', state: 'failed' }] }); assert.deepStrictEqual(v.map((x) => x.mark), ['✓', '✗']); });
 check('sans étapes (ancien serveur) : liste vide, jobView inchangé', () => { assert.strictEqual(jobSteps({ pct: 3 }).length, 0); assert.strictEqual(jobSteps(null).length, 0); assert.strictEqual(jobView({ pct: 3 }).label, 'clonage — 3 %'); });
 check('icône par source', () => { assert.strictEqual(['empty', 'template', 'git'].map(jobIcon).join(''), '▢◇⎇'); });
