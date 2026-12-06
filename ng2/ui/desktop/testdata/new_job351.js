@@ -35,6 +35,10 @@ check('annulation voulue ≠ échec : titre « annulée », pas d\'erreur rouge,
   assert.strictEqual(jobCancelled({ state: 'running', msg: '' }, true), false); assert.strictEqual(jobCancelled({ state: 'failed', msg: 'git : annulée par erreur' }, false), false);
   for (const re of [/' annulée' : ' échouée'/, /cancelled \? 'dim' : 'err'/, /const kept = cancelled \? '' : jobKeptNote\(j\)/, /cancelAsked = true/]) assert.ok(re.test(src), String(re));
 });
+check('M2 3b : échec avec projet conservé → « Fermer » + « Revenir au formulaire » (le formulaire refuse un nom pris), note conservé gardée', () => {
+  assert.ok(/prog\.lastChild\.append\(close, back\); return;/.test(src), 'les deux boutons'); assert.ok(!/j\.kept === true && !cancelled\) prog\.lastChild\.append\(close\)/.test(src), 'pas de variante sans retour');
+  assert.ok(!/Ouvrir le projet conservé/.test(src), 'pas de bouton « Ouvrir le projet conservé »'); assert.ok(/jobKeptNote\(j\)/.test(src));
+});
 check('câblage de la boîte : annulation, fermeture sans arrêt, session expirée, onglet à la fin', () => {
   for (const re of [/call\('createCancel', \{ job: id \}\)/, /Annuler la création/, /La création continue si cette boîte est fermée/, /e\.transport === 'session'/, /Se reconnecter/, /location\.reload\(\)/, /if \(j\.tab\) showView\(j\.tab, true\)/, /if \(r && r\.job\) \{ watchJob\(r\.job\)/]) assert.ok(re.test(src), String(re));
   assert.ok(!/innerHTML/.test(grab('function jobSteps(')), 'jamais innerHTML');
