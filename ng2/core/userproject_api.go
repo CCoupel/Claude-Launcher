@@ -518,6 +518,10 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	}
 	progress("création du conteneur", 15)
 	if err := e.CreateUserProject(cat, name, image); err != nil {
+		if ctx.Err() != nil { // annulée pendant la création : l'objet a pu être créé juste avant l'arrêt de la commande — retiré (le nom était libre, vérifié sous le verrou), jamais laissé orphelin
+			e.discardProject(cat, name, false)
+			return context.Canceled
+		}
 		return err
 	}
 	release() // le nom et le quota sont réservés (l'objet existe) : le verrou ne couvre PAS la durée du clone
