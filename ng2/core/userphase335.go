@@ -65,8 +65,16 @@ func phaseDetail(s string) string {
 	}, s)
 	s = maskPhaseSecrets(s)
 	s = SanitizeFailText(s)
+	for strings.Contains(s, "……") {
+		s = strings.ReplaceAll(s, "……", "…") // plusieurs masques contigus : une seule ellipse
+	}
 	if r := []rune(s); len(r) > phaseDetailMax {
-		s = string(r[:phaseDetailMax-1]) + "…"
+		r = r[:phaseDetailMax]
+		r[phaseDetailMax-1] = '…'
+		if r[phaseDetailMax-2] == '…' { // la coupe tombe sur un masque : pas de double ellipse
+			r = r[:phaseDetailMax-1]
+		}
+		s = string(r)
 	}
 	return s
 }

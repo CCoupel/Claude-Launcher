@@ -23,3 +23,27 @@ func TestPhaseDetailMasqueLesSecrets335(t *testing.T) {
 		t.Errorf("secret coupé par la troncature : %q", got)
 	}
 }
+
+// QA 6.2 (mineur) : coupe à 60 caractères, une seule ellipse.
+func TestPhaseDetailCoupeProprement335(t *testing.T) {
+	for _, in := range []string{
+		strings.Repeat("abcdefghi ", 12),
+		strings.Repeat("a", 58) + " " + strings.Repeat("S", 50),
+		"echo " + strings.Repeat("x", 54) + " API_KEY=" + strings.Repeat("S", 80),
+		"# " + strings.Repeat("Z", 60) + " " + strings.Repeat("Y", 60),
+	} {
+		got := phaseDetail(in)
+		if n := len([]rune(got)); n > 60 {
+			t.Errorf("%q : %d caractères", got, n)
+		}
+		if strings.Contains(got, "……") { // deux masques distincts séparés par une espace restent permis
+			t.Errorf("%q : ellipse doublée", got)
+		}
+		if len([]rune(in)) > 70 && len([]rune(got)) < 55 && !strings.Contains(got, "…") {
+			t.Errorf("%q : coupe sans ellipse", got)
+		}
+	}
+	if got := phaseDetail(strings.Repeat("abcdefghi ", 12)); len([]rune(got)) != 60 || !strings.HasSuffix(got, "…") {
+		t.Errorf("coupe d'une commande longue : %q (%d)", got, len([]rune(got)))
+	}
+}
