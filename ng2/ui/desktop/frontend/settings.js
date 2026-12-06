@@ -1966,12 +1966,15 @@ function pjDelOk(pj, d, name) {
   if (d.storage && acc && d.name !== name) return false;
   return !!info.token;
 }
+// #361 : la réponse d'un appel de la zone est destinée à SON état `d`, pas à l'objet ST.pj qui l'a lancée (pjLoad remplace ST.pj à chaque relecture,
+// l'état de la zone lui survit : comparer ST.pj à l'objet d'origine abandonnait la réponse et laissait « Lecture des fichiers… » / « Suppression en cours… » figés)
+const pjDelLive = (d) => !!(ST.pj && ST.pj.del === d);
 async function pjDelLoad(pj, silent) { // une action de lecture (projet fermé : « Lecture des fichiers du projet… ») ; silent : relecture d'arrière-plan (état changé), sans écran d'attente ni perte des cases cochées
   const d = pjDelState(pj); d.err = '';
   if (!silent) { d.loading = true; d.info = null; d.confirm = d.accept = false; d.name = ''; stRender(); }
-  try { const r = await call('projectDeleteInfo', { path: pj.path }); if (ST.pj !== pj) return; d.info = r || null; d.rowStopped = pjRowStopped(pj.path); if (r && r.ok === false) d.err = r.msg || 'vérification impossible'; }
-  catch (e) { if (ST.pj !== pj) return; d.err = e.message; }
-  d.loading = false; if (ST.pj === pj && ST.on) stRender();
+  try { const r = await call('projectDeleteInfo', { path: pj.path }); if (!pjDelLive(d)) return; d.info = r || null; d.rowStopped = pjRowStopped(pj.path); if (r && r.ok === false) d.err = r.msg || 'vérification impossible'; }
+  catch (e) { if (!pjDelLive(d)) return; d.err = e.message; }
+  d.loading = false; if (ST.on) stRender();
 }
 // #344 (GATE LOT-5) : la pastille et la garde suivent l'état en direct de l'arbre (stopped ↔ running ; le mode fichiers compte pour « arrêté »).
 // Un changement d'état met l'écran à jour SANS nouvel appel (le jeton déjà obtenu reste valable : le serveur re-vérifie tout à la suppression) ;
@@ -1993,9 +1996,10 @@ async function pjDelRun(pj, name) {
   const d = pjDelState(pj); if (!pjDelOk(pj, d, name)) return;
   d.busy = true; d.res = null; d.err = ''; stRender();
   let r; try { r = await call('projectDelete', { path: pj.path, token: d.info.token, deleteStorage: d.storage, acceptUnverified: pjDelNeedsAccept(d.info) ? d.accept : false, confirmName: d.storage && pjDelNeedsAccept(d.info) ? d.name : undefined }); } catch (e) { r = { ok: false, msg: e.message }; }
-  if (ST.pj !== pj) return;
+  if (r && r.ok === true) flash('✓ Projet supprimé : ' + name); // même si la fenêtre a été fermée entre-temps
+  if (!pjDelLive(d)) return;
   d.busy = false; d.res = r || { ok: false, msg: 'réponse vide' };
-  if (d.res.ok === true) { flash('✓ Projet supprimé : ' + name); stClose(true); return; }
+  if (d.res.ok === true) { stClose(true); return; }
   d.info = d.res.token ? Object.assign({}, d.info, { token: d.res.token }) : Object.assign({}, d.info, { token: '' }); // jeton à usage unique : « Vérifier à nouveau » avant de relancer
   if (ST.on) stRender();
 }

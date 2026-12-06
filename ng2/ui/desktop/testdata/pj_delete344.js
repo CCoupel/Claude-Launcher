@@ -24,8 +24,8 @@ const ctx = {
   whoSpace: null, stRender() { ctx.renders = (ctx.renders || 0) + 1; }, stClose() { ctx.closed = true; }, whoUser: { login: 'admin@local' }, call: async () => ({}),
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { pjLoad, pjDelBox, pjDelState, pjDelNeedsAccept, pjDelOnState, ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot };', ctx);
-const { pjLoad, pjDelBox, pjDelState, pjDelNeedsAccept, pjDelOnState, ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { pjDelLoad, pjDelRun, pjLoad, pjDelLoad, pjDelRun, pjDelBox, pjDelState, pjDelNeedsAccept, pjDelOnState, ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot };', ctx);
+const { pjDelLoad, pjDelRun, pjLoad, pjDelBox, pjDelState, pjDelNeedsAccept, pjDelOnState, ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot } = ctx.__t;
 let ko = 0;
 let chain = Promise.resolve(); const pend = [];
 const check = (name, fn) => { chain = chain.then(async () => { try { await fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } }); pend.push(chain); }; // séquentiel : les essais asynchrones partagent ctx.call
@@ -102,6 +102,26 @@ check('#361 : la zone Supprimer reste dépliée après une relecture des réglag
   await pjLoad(true); assert.ok(ST.pj !== pj, 'objet remplacé'); assert.strictEqual(ST.pj.del, d, 'même état de zone'); assert.ok(ST.pj.del.open && ST.pj.del.confirm && ST.pj.del.storage && ST.pj.del.info);
   await pjLoad(false); assert.strictEqual(ST.pj.del, d, 'relecture complète : conservé aussi');
   ST.project = 'd/cat/autre'; ctx.call = async () => ({ backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: [], layouts: [], env: {}, merged: [] }); await pjLoad(false); assert.ok(!ST.pj.del, 'autre projet : état de zone neuf'); ST.on = false;
+});
+check('#361 R1 : une relecture des réglages PENDANT l\'appel ne fige pas la zone — la réponse repeint, l\'état dépliée reste', async () => {
+  ctx.whoSpace = null; ST.on = true; ST.page = 'pj-exe'; const pj0 = setPj(); const d = pjDelState(pj0); d.open = true;
+  const settings = () => ({ backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: [], layouts: [], env: {}, merged: [], open: false });
+  let release; let renders = 0; ctx.stRender = () => { renders++; };
+  ctx.call = (m) => (m === 'projectSettings' ? Promise.resolve(settings()) : new Promise((res) => { release = () => res(mkInfo(gitClean, { state: 'stopped' })); }));
+  const p = pjDelLoad(pj0); assert.strictEqual(d.loading, true, 'attente affichée');
+  await pjLoad(true); assert.ok(ST.pj !== pj0 && ST.pj.del === d, 'ST.pj remplacé pendant l\'attente, zone conservée');
+  const before = renders; release(); await p;
+  assert.strictEqual(d.loading, false, 'plus figée'); assert.ok(d.info && d.info.token === 'tok', 'info reçue'); assert.ok(renders > before, 'repeint'); assert.strictEqual(ST.pj.del.open, true, 'toujours dépliée');
+  // suppression : réponse après une relecture d'arbre
+  d.confirm = true; d.accept = false; d.info = mkInfo(gitClean); const pj1 = ST.pj; let relRun;
+  ctx.call = (m) => (m === 'projectSettings' ? Promise.resolve(settings()) : new Promise((res) => { relRun = () => res({ ok: false, msg: 'dossier non supprimé', steps: [{ name: 'verification', ok: true }] }); }));
+  const q = pjDelRun(pj1, 'proj'); assert.strictEqual(d.busy, true); await pjLoad(true); assert.ok(ST.pj !== pj1);
+  relRun(); await q; assert.strictEqual(d.busy, false, 'plus figée sur « Suppression en cours… »'); assert.strictEqual(d.res.ok, false); assert.strictEqual(ST.pj.del.open, true);
+  // succès pendant une relecture : l\'onglet se ferme
+  d.confirm = true; d.info = mkInfo(gitClean); ctx.closed = false; const pj2 = ST.pj; let okRun;
+  ctx.call = (m) => (m === 'projectSettings' ? Promise.resolve(settings()) : new Promise((res) => { okRun = () => res({ ok: true, steps: [] }); }));
+  const w = pjDelRun(pj2, 'proj'); await pjLoad(true); okRun(); await w; assert.ok(ctx.closed, 'succès : fenêtre fermée');
+  ctx.stRender = () => {}; ctx.closed = false; ST.on = false;
 });
 check('lecture en cours : message, aucun bouton ; échec : cause + Vérifier à nouveau', () => {
   const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.loading = true;
