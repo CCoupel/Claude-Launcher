@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,22 @@ var userEnvDelivered sync.Map
 
 const phaseDetailMax = 60
 
+var (
+	phaseBearerRE  = regexp.MustCompile(`(?i)(\b(?:bearer|basic)\s+)\S+`)
+	phaseURLCredRE = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/@]+@`)                                                                           // https://user:pw@hôte → https://…@hôte
+	phaseNameValRE = regexp.MustCompile(`(?i)(\b[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)`) // NOM=valeur secret
+	phaseOptValRE  = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\S+)`)                        // --password=… / --token …
+)
+
+// maskPhaseSecrets : identifiants d'URL, NOM=valeur et options secrètes, jetons et « Bearer » masqués AVANT toute troncature (une coupe ne doit jamais laisser un début de secret).
+func maskPhaseSecrets(s string) string {
+	s = phaseBearerRE.ReplaceAllString(s, "${1}…")
+	s = phaseURLCredRE.ReplaceAllString(s, "${1}…@")
+	s = phaseNameValRE.ReplaceAllString(s, "${1}…")
+	s = phaseOptValRE.ReplaceAllString(s, "${1}…")
+	return ScrubMessage(s)
+}
+
 // phaseDetail : texte venant de l'environnement transmis, filtré comme une cause d'arrêt (contrôles C0/C1, bidi, balises) et coupé à 60 caractères.
 func phaseDetail(s string) string {
 	s = strings.Map(func(r rune) rune {
@@ -46,6 +63,7 @@ func phaseDetail(s string) string {
 		}
 		return r
 	}, s)
+	s = maskPhaseSecrets(s)
 	s = SanitizeFailText(s)
 	if r := []rune(s); len(r) > phaseDetailMax {
 		s = string(r[:phaseDetailMax-1]) + "…"
