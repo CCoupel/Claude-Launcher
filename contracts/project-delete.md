@@ -168,7 +168,7 @@
   - ni le dossier ni un de ses parents sous la racine des projets n'est un lien ;
   - nom validé par les règles de nom de projet ;
   - refus si le dossier est une racine de projets, en contient une, ou contient le launcher ;
-  - suppression récursive sans suivre les liens ni changer de système de fichiers (`rm -rf --one-file-system --`) ;
+  - suppression récursive sans suivre les liens ni changer de système de fichiers : le CONTENU du dossier (dotfiles compris) est supprimé (`find <dossier> -xdev -mindepth 1 -delete`), puis le dossier lui-même (`rmdir`) s'il peut l'être. Sur k8s le dossier du projet est un POINT DE MONTAGE du pod (PVC en `subPath` sur `/space/PROJETS/<cat>/<nom>`) : `rm -rf <dossier>` y échoue en « Device or resource busy » (cause réelle constatée sur QUALIF 7.1.1.22). L'étape « dossier » est réussie quand le dossier est absent OU vide ; un dossier vide laissé par le point de montage reste dans le PVC (gardé, comme le stockage) ;
   - refus nommé si une condition manque, et rien n'est supprimé.
 
 ### 2.6 Ordre, échec partiel, reprise

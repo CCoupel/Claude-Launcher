@@ -383,7 +383,7 @@ func TestCheckGitBrokenGitDirReason344(t *testing.T) {
 func TestContainerRemoveAllReportsCause344(t *testing.T) {
 	unixOnly(t)
 	dir := t.TempDir()
-	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\ncase \"$*\" in *\" rm -rf \"*) echo \"rm: cannot remove '/space/PROJETS/c/p/x': Permission denied\" >&2; exit 1 ;; esac\n"
+	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\ncase \"$*\" in *\" find \"*) echo \"find: cannot delete '/space/PROJETS/c/p/x': Permission denied\" >&2; exit 1 ;; esac\n"
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -396,4 +396,57 @@ func TestContainerRemoveAllReportsCause344(t *testing.T) {
 	if deleteRemoveTimeout < 5*time.Minute {
 		t.Errorf("délai de suppression trop court : %v", deleteRemoveTimeout)
 	}
+}
+
+// GATE LOT-5 point 3 (cause réelle) : le dossier du projet est un point de montage k8s (PVC en subPath) — `rm -rf <dossier>` y échoue en EBUSY. Le script vide le contenu (dotfiles compris), garde
+// le dossier si le retrait est impossible (parent non modifiable = même effet que le point de montage), et échoue seulement si du contenu reste.
+func TestDeleteEmptyScriptMountPoint344(t *testing.T) {
+	unixOnly(t)
+	if os.Geteuid() == 0 {
+		t.Skip("root : un parent en lecture seule ne bloque pas rmdir")
+	}
+	run := func(p string) error { return exec.Command("sh", "-c", deleteEmptyScript, "sh", p).Run() }
+	mk := func() (parent, proj string) {
+		parent = t.TempDir()
+		proj = filepath.Join(parent, "projet")
+		for _, f := range []string{".git/objects/ab/cd", "src/a.go", ".env", "x/.hidden/y"} {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(proj, f)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(proj, f), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return
+	}
+	// dossier retirable : tout disparaît
+	parent, proj := mk()
+	if err := run(proj); err != nil {
+		t.Fatalf("dossier retirable : %v", err)
+	}
+	if _, err := os.Stat(proj); !os.IsNotExist(err) {
+		t.Errorf("dossier encore là : %v", err)
+	}
+	// point de montage simulé (rmdir impossible : parent non modifiable) : contenu vidé, dossier gardé, succès
+	parent, proj = mk()
+	if err := os.Chmod(parent, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(parent, 0o755)
+	if err := run(proj); err != nil {
+		t.Fatalf("point de montage : %v", err)
+	}
+	if ents, _ := os.ReadDir(proj); len(ents) != 0 {
+		t.Errorf("contenu restant : %v", ents)
+	}
+	// contenu impossible à retirer : échec (jamais un faux succès)
+	parent, proj = mk()
+	if err := os.Chmod(filepath.Join(proj, "src"), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(filepath.Join(proj, "src"), 0o755)
+	if err := run(proj); err == nil {
+		t.Error("du contenu non supprimé doit échouer")
+	}
+	_ = parent
 }

@@ -737,9 +737,14 @@ func (c ContainerDeleteFS) Realpath(ctx context.Context, p string) (string, erro
 // 40 s des commandes de lecture) ; variable : tests.
 var deleteRemoveTimeout = 15 * time.Minute
 
-// RemoveAll : `rm -rf --one-file-system --` sous l'identité du projet, délai long, et la CAUSE de l'échec (stderr de rm, bornée) dans l'erreur.
+// deleteEmptyScript : vide le dossier du projet (dotfiles compris, sans suivre les liens ni sortir du système de fichiers), puis retire le dossier lui-même SI C'EST POSSIBLE. Sur k8s le dossier du
+// projet est un POINT DE MONTAGE du pod (PVC en subPath sur /space/PROJETS/<cat>/<nom>) : `rm -rf <dossier>` y échoue toujours en « Device or resource busy » ; le dossier vidé reste alors (le volume
+// est gardé, contrat §3) et ne compte plus comme du contenu. Réussi = dossier absent OU vide.
+const deleteEmptyScript = `p="$1"; find "$p" -xdev -mindepth 1 -delete || exit 1; rmdir -- "$p" 2>/dev/null; [ ! -e "$p" ] || [ -z "$(ls -A -- "$p")" ]`
+
+// RemoveAll : vide le dossier puis le retire s'il n'est pas un point de montage, sous l'identité du projet, délai long, et la CAUSE de l'échec (stderr, bornée) dans l'erreur.
 func (c ContainerDeleteFS) RemoveAll(ctx context.Context, p string) error {
-	cmd := c.E.newCmdCtx(ctx, deleteRemoveTimeout, c.E.ExecArgv(c.Obj, false, false, "rm", "-rf", "--one-file-system", "--", p))
+	cmd := c.E.newCmdCtx(ctx, deleteRemoveTimeout, c.E.ExecArgv(c.Obj, false, false, "sh", "-c", deleteEmptyScript, "sh", p))
 	eb := &cappedBuf{max: 2 << 10}
 	cmd.Stderr = eb
 	if _, err := readBounded(cmd, deleteGitMaxOut); err != nil {
