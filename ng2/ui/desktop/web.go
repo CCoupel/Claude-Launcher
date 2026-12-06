@@ -337,6 +337,7 @@ func newToken() string {
 
 // attachAdminSub : résout le compte admin du flux (le premier appel peut interroger GitHub) puis l'inscrit ; le flux compte alors comme client actif de ce compte.
 func (w *webBridge) attachAdminSub(ch chan []byte, id core.Identity) {
+	w.app.changed() // l'état part DÈS l'ouverture du flux (commun) : la résolution du compte (API GitHub, lente ou en échec) ne retarde ni n'empêche son premier état (#360)
 	acc, err := core.AdminAccountOf(id)
 	if err != nil {
 		return

@@ -113,3 +113,18 @@ func streamOf285(t *testing.T, s *px172, user string) (*sse, context.CancelFunc)
 	}()
 	return ev, cancel
 }
+
+// #360 : le flux d'un admin dont le compte GitHub n'est pas résolu (API indisponible ou login inconnu) reçoit QUAND MÊME l'état à l'ouverture — jamais seulement au prochain changement (qui,
+// en CI, n'arrive pas dans les 5 s). Le compte non résolu est la cause : attachAdminSub sortait sans rien émettre. ccoupel est inconnu du faux GitHub de ed255Start.
+func TestAdminStreamStateWithoutResolvedAccount360(t *testing.T) {
+	s := ed255Start(t)
+	if _, errMsg, res := ed255Do(t, s, "ccoupel", "clientInfo", map[string]any{}); errMsg != "" || res == nil {
+		t.Fatalf("clientInfo : %s", errMsg)
+	}
+	time.Sleep(300 * time.Millisecond) // laisse passer l'éventuel état de démarrage : seul celui provoqué par l'OUVERTURE du flux compte
+	ev, cancel := streamOf285(t, s, "ccoupel")
+	defer cancel()
+	if len(ev.wait("state", 1500*time.Millisecond)) == 0 {
+		t.Errorf("aucun état dans les 1,5 s après l'ouverture du flux admin (évènements : %v)", ev.evs)
+	}
+}
