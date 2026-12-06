@@ -572,7 +572,7 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 			dirErr = fmt.Errorf("dossier du projet non supprimé : %w", rerr)
 			res.step("dossier", dirErr, false)
 			dirErr = nil
-			res.OK, res.Msg = false, "le dossier n'a pas été supprimé ; l'objet est gardé : relance la suppression"
+			res.OK, res.Msg = false, "le dossier n'a pas été supprimé ("+ScrubMessage(rerr.Error())+") ; l'objet est gardé : relance la suppression"
 			return errStopDelete
 		}
 		res.step("dossier", nil, false)
@@ -733,9 +733,33 @@ func (c ContainerDeleteFS) Realpath(ctx context.Context, p string) (string, erro
 	return strings.TrimSpace(string(b)), err
 }
 
+// deleteRemoveTimeout : délai de la suppression récursive du dossier (un dépôt de milliers de fichiers sur un stockage réparti dépasse largement les
+// 40 s des commandes de lecture) ; variable : tests.
+var deleteRemoveTimeout = 15 * time.Minute
+
+// RemoveAll : `rm -rf --one-file-system --` sous l'identité du projet, délai long, et la CAUSE de l'échec (stderr de rm, bornée) dans l'erreur.
 func (c ContainerDeleteFS) RemoveAll(ctx context.Context, p string) error {
-	_, err := c.run(ctx, nil, "rm", "-rf", "--one-file-system", "--", p)
-	return err
+	cmd := c.E.newCmdCtx(ctx, deleteRemoveTimeout, c.E.ExecArgv(c.Obj, false, false, "rm", "-rf", "--one-file-system", "--", p))
+	eb := &cappedBuf{max: 2 << 10}
+	cmd.Stderr = eb
+	if _, err := readBounded(cmd, deleteGitMaxOut); err != nil {
+		cause, _, _ := strings.Cut(strings.TrimSpace(eb.b.String()), "\n")
+		if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "killed") {
+			cause = "délai dépassé (" + deleteRemoveTimeout.String() + ")" + ifNotEmpty(" : ", cause)
+		}
+		if cause == "" {
+			return err
+		}
+		return fmt.Errorf("%w : %s", err, ScrubMessage(cause))
+	}
+	return nil
+}
+
+func ifNotEmpty(sep, s string) string {
+	if s == "" {
+		return ""
+	}
+	return sep + s
 }
 
 // ── entrées du launcher d'un projet (chemin local) ──────────────────────────

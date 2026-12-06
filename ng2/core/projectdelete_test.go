@@ -378,3 +378,22 @@ func TestCheckGitBrokenGitDirReason344(t *testing.T) {
 		t.Errorf(".git sans HEAD : %+v", g)
 	}
 }
+
+// Point 3 du GATE LOT-5 : l'échec de `rm` dit sa CAUSE (stderr) et dispose d'un délai long, jamais celui des commandes de lecture.
+func TestContainerRemoveAllReportsCause344(t *testing.T) {
+	unixOnly(t)
+	dir := t.TempDir()
+	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\ncase \"$*\" in *\" rm -rf \"*) echo \"rm: cannot remove '/space/PROJETS/c/p/x': Permission denied\" >&2; exit 1 ;; esac\n"
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fs := ContainerDeleteFS{E: Engine{rcBackend(t)}, Obj: "cl-x"}
+	err := fs.RemoveAll(context.Background(), "/space/PROJETS/c/p")
+	if err == nil || !strings.Contains(err.Error(), "Permission denied") {
+		t.Fatalf("cause absente : %v", err)
+	}
+	if deleteRemoveTimeout < 5*time.Minute {
+		t.Errorf("délai de suppression trop court : %v", deleteRemoveTimeout)
+	}
+}
