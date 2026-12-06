@@ -546,9 +546,9 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 		}
 		e.stopObj(obj)
 		if strings.Contains(err.Error(), "conservé") { // le message nommé le dit déjà (outils manquants)
-			return err
+			return &ProjectKeptError{Msg: err.Error()}
 		}
-		return fmt.Errorf("%s — le projet est conservé (arrêté) : change l'image ou rouvre-le pour réessayer", err.Error())
+		return &ProjectKeptError{Msg: fmt.Sprintf("%s — le projet est conservé (arrêté) : change l'image ou rouvre-le pour réessayer", err.Error())}
 	}
 	progress("démarrage", 30)
 	if err := e.startRaw(cat, name); err != nil {
@@ -806,3 +806,8 @@ func (e Engine) WriteUserEnv(cat, name string, content []byte) error {
 	e.migrateUserEnv(cat, name, io.Discard) // un env.yaml seulement à la racine est d'abord déplacé : jamais deux fichiers (le repli de lecture reste sans ambiguïté)
 	return e.safeWrite(obj, UserEnvPathOf(cat, name, "env.yaml"), content, maxUserEnvFile)
 }
+
+// ProjectKeptError : la création a échoué après la création du conteneur ; le projet est conservé arrêté (règle #302). Drapeau explicite pour l'appelant (newJob.kept), sans lire le texte du message.
+type ProjectKeptError struct{ Msg string }
+
+func (e *ProjectKeptError) Error() string { return e.Msg }

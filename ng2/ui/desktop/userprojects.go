@@ -938,8 +938,10 @@ func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateO
 			u.setJob(jid, func(j *createJob) { j.State, j.Msg = "failed", "annulée — projet défait"; j.endSteps(false) })
 		case err != nil:
 			msg := core.ScrubMessage(err.Error())
+			var kept *core.ProjectKeptError
+			isKept := errors.As(err, &kept)
 			u.setJob(jid, func(j *createJob) {
-				j.State, j.Msg, j.Kept = "failed", msg, strings.Contains(msg, "conservé") // règle #302 : le projet est gardé arrêté, le message le dit
+				j.State, j.Msg, j.Kept = "failed", msg, isKept // règle #302 : le projet est gardé arrêté (type d'erreur, pas le texte)
 				j.endSteps(false)
 			})
 		default:
