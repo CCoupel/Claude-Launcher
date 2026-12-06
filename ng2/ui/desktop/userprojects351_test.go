@@ -116,7 +116,14 @@ func TestUserCreateBusyEtCancel351(t *testing.T) {
 	}
 	failed := up351Wait(t, u, "alice", "failed")
 	if ts, _ := sp.LoadTraces(); len(ts) != 0 {
-		t.Errorf("trace du projet défait restée (ligne « introuvable » fantôme dans l'arbre) : %v", ts)
+		cl, _ := os.ReadFile(filepath.Join(u.dir, "calls.log"))
+		var short []string
+		for _, l := range strings.Split(string(cl), "\n") {
+			if strings.HasPrefix(l, "ps ") || strings.HasPrefix(l, "create ") || strings.HasPrefix(l, "rm ") || strings.HasPrefix(l, "stop ") || strings.HasPrefix(l, "start ") {
+				short = append(short, l[:min(len(l), 60)])
+			}
+		}
+		t.Errorf("trace du projet défait restée (ligne « introuvable » fantôme dans l'arbre) : %v\nappels : %s", ts, strings.Join(short, " | "))
 	}
 	if failed["kept"] == true || !strings.Contains(failed["msg"].(string), "annulée") {
 		t.Errorf("job annulé = %v", failed)
