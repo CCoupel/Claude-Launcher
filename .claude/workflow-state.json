@@ -384,7 +384,11 @@
               351,
               335
             ],
-            "note": "#351 #335 revus OK ; QA apres QA 6.1"
+            "note": "#351 #335 revus OK, en QA ; VALID-HUMAINE posé (procédure creation-progression-351-335)",
+            "valid_humaine": [
+              351,
+              335
+            ]
           },
           "LOT-6.3": {
             "status": "pending",
