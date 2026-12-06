@@ -280,11 +280,11 @@ func (a *App) Start() {
 	if gitWorkers(a.conf().Roots) < 8 {
 		sessEvery = 30 * time.Second
 	}
-	go a.every(sessEvery, a.readSessions)
-	go a.everyTimed("conteneurs", 10*time.Second, a.readCtr)
-	go a.everyTimed("conso", 30*time.Second, a.readUsage)
-	go a.everyTimed("milestones", time.Minute, func() { a.readMilestones(false) })
-	go a.every(2*time.Second, a.refreshCards)
+	a.bg(func() { a.every(sessEvery, a.readSessions) })
+	a.bg(func() { a.everyTimed("conteneurs", 10*time.Second, a.readCtr) }) // suivies par bg : un relevé en cours (commande vers un backend) est attendu à l'arrêt, jamais lancé après lui
+	a.bg(func() { a.everyTimed("conso", 30*time.Second, a.readUsage) })
+	a.bg(func() { a.everyTimed("milestones", time.Minute, func() { a.readMilestones(false) }) })
+	a.bg(func() { a.every(2*time.Second, a.refreshCards) })
 	a.startAttention() // teamleaders en attente (#223)
 	a.bg(a.updateLoop) // suivie : une recherche en cours écrit update-check.json AVANT que Stop ne rende la main (#270)
 	if a.mgr != nil {
