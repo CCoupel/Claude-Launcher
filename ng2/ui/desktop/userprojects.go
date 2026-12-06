@@ -63,7 +63,7 @@ type userDisc struct {
 }
 
 type userProjects struct {
-	probing         sync.WaitGroup           // lectures de backend (probeOnce) en cours
+	probing         probeCount               // lectures de backend (probeOnce) en cours
 	flight          map[string]chan struct{} // lectures synchrones en cours, par backend
 	gen             int                      // invalidate() l'incrémente : un résultat de sondage lancé avant n'écrase jamais une relecture plus récente
 	pr              *core.Prober
@@ -197,8 +197,8 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 
 // probeOnce : une lecture du backend (découverte) et mise à jour de la trace.
 func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
-	u.proj.probing.Add(1) // attendu à l'arrêt du serveur (spaceHub.releaseAll) : aucune lecture de backend ni trace rangée après lui
-	defer u.proj.probing.Done()
+	u.proj.probing.inc() // attendu à l'arrêt du serveur (spaceHub.releaseAll) : aucune lecture de backend ni trace rangée après lui
+	defer u.proj.probing.dec()
 	began := time.Now()
 	var ps []core.UserProject
 	var derr error
@@ -1607,4 +1607,25 @@ func (u *userSpace) failOf(p core.UserProject) *core.ProjectFail {
 	u.proj.mu.Lock()
 	defer u.proj.mu.Unlock()
 	return u.proj.disp[p.Object].fail
+}
+
+// probeCount : lectures en cours. Un compteur sous verrou, pas un WaitGroup : une lecture peut démarrer pendant l'attente de l'arrêt (Add concurrent d'un Wait = course).
+type probeCount struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *probeCount) inc() { c.mu.Lock(); c.n++; c.mu.Unlock() }
+func (c *probeCount) dec() { c.mu.Lock(); c.n--; c.mu.Unlock() }
+
+// waitIdle : attend qu'aucune lecture ne soit en cours, au plus max.
+func (c *probeCount) waitIdle(max time.Duration) {
+	for end := time.Now().Add(max); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		c.mu.Lock()
+		n := c.n
+		c.mu.Unlock()
+		if n == 0 {
+			return
+		}
+	}
 }
