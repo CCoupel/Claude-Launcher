@@ -242,9 +242,5 @@ func (p *phaseLine) close(ok bool) {
 	p.text = ""
 }
 
-// SafeJobMessage : message d'état affiché à l'interface (newJob.msg) — identifiants d'URL et Bearer masqués, jetons connus masqués (ScrubMessage), contrôles C0/C1, bidi et balises retirés, borné (audit sécurité LOT-6).
-func SafeJobMessage(s string) string {
-	s = phaseBearerRE.ReplaceAllString(s, "${1}…")
-	s = phaseURLCredRE.ReplaceAllString(s, "${1}…@")
-	return SanitizeFailText(ScrubMessage(s))
-}
+// SafeJobMessage : message d'état affiché à l'interface (newJob.msg) — mêmes masques que les phases (Bearer/Basic, identifiants d'URL, NOM=valeur, options secrètes, jetons connus), PUIS contrôles C0/C1, bidi et balises retirés et borne de 300 caractères : une coupe ne laisse jamais un début de secret (audit sécurité LOT-6, revue majeur 34).
+func SafeJobMessage(s string) string { return SanitizeFailText(maskPhaseSecrets(s)) }
