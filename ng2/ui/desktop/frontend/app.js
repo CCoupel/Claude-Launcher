@@ -159,6 +159,21 @@ function connBanner(on) {
   const main = document.getElementById('main'), tabs = document.getElementById('tabs');
   if (main && tabs && tabs.parentNode === main) main.insertBefore(b, tabs); else document.body.insertBefore(b, document.body.firstChild);
 }
+// ── Réponses de /api/call : classement avant lecture du corps (#351, contracts/desktop-dispatch.md « erreurs de transport ») ──
+const TIMEOUT_MSG = (n) => 'Le serveur n\'a pas répondu à temps (HTTP ' + n + '). L\'action a peut-être abouti : vérifie avant de réessayer.';
+const OTHER_MSG = (n) => 'Réponse inattendue du serveur (HTTP ' + n + ') : réessaie ; si cela continue, recharge la page.';
+// kind : ok (JSON, à lire) | session (redirection ou page HTML : page de connexion du proxy) | timeout (502/503/504) | other
+function classifyResponse(status, redirected, contentType) {
+  const json = /^\s*application\/(?:[\w.+-]*\+)?json\b/i.test(contentType || '');
+  if (redirected) return { kind: 'session' };
+  if (status === 502 || status === 503 || status === 504) return { kind: 'timeout', msg: TIMEOUT_MSG(status) };
+  if (json) return { kind: 'ok' }; // JSON : toujours du launcher (erreurs applicatives en 200 {error})
+  if (!json && status === 200 && /html/i.test(contentType || '')) return { kind: 'session' }; // HTML en 200 : page de connexion
+  return { kind: 'other', msg: OTHER_MSG(status) };
+}
+function transportError(kind, msg) { const e = new Error(msg); e.transport = kind; return e; }
+// relecture de l'arbre après un délai dépassé (échec sans effet : le flux le rattrapera)
+function refreshTreeQuietly() { try { transport.call('init').then((r) => { if (r) applyInit(r); }).catch(() => {}); } catch (e) { /* sans effet */ } }
 const transport = (() => {
   const wails = () => window.go && window.go.desktop && window.go.desktop.Bridge;
   return {
@@ -173,7 +188,15 @@ const transport = (() => {
         if (why === 'host' || why === 'origin') { accessDenied(); throw new Error(DENIED_MSG); }
         sessionLost(); throw new Error(SESSION_MSG); // `session`, ou refus sans en-tête
       }
-      const j = await res.json();
+      // #351 : jamais d'erreur d'analyse JSON brute. Une réponse non JSON vient d'un intermédiaire (proxy de connexion, ingress), pas du launcher.
+      const c = classifyResponse(res.status, !!res.redirected, res.headers.get('Content-Type'));
+      if (c.kind === 'session') { sessionLost(); throw transportError('session', SESSION_MSG); }
+      if (c.kind !== 'ok') {
+        if (c.kind === 'timeout') refreshTreeQuietly(); // l'action a peut-être abouti : l'arbre est relu
+        throw transportError(c.kind, c.msg);
+      }
+      let j;
+      try { j = await res.json(); } catch (e) { throw transportError('other', OTHER_MSG(res.status)); }
       if (j.error) throw new Error(j.error);
       return j.result;
     },
