@@ -7,8 +7,8 @@ function grab(sig) {
   for (let k = open; k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && --d === 0) return src.slice(at, k + 1); }
 }
 const ctx = {}; vm.createContext(ctx);
-vm.runInContext(src.split('\n').filter((l) => /^const JOB_MARK = /.test(l)).join('\n') + '\n' + grab('function jobSteps(') + '\n' + grab('function jobKeptNote(') + '\n' + grab('function jobView(') + '\nconst jobIcon = (src) => (src === \'git\' ? \'⎇\' : src === \'template\' ? \'◇\' : \'▢\');\nglobalThis.t = { jobKeptNote, jobSteps, jobIcon, jobView };', ctx);
-const { jobSteps, jobIcon, jobView, jobKeptNote } = ctx.t;
+vm.runInContext(src.split('\n').filter((l) => /^const JOB_MARK = /.test(l)).join('\n') + '\n' + grab('function jobSteps(') + '\n' + grab('function jobCancelled(') + '\n' + grab('function jobKeptNote(') + '\n' + grab('function jobView(') + '\nconst jobIcon = (src) => (src === \'git\' ? \'⎇\' : src === \'template\' ? \'◇\' : \'▢\');\nglobalThis.t = { jobCancelled, jobKeptNote, jobSteps, jobIcon, jobView };', ctx);
+const { jobSteps, jobIcon, jobView, jobKeptNote, jobCancelled } = ctx.t;
 let ko = 0; const check = (n, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', n, '—', e.message); } };
 const J = { id: 'j1', name: 'toto/demo', source: 'empty', step: 'démarrage', pct: 38, state: 'running', steps: [
   { name: 'préparation', state: 'done', s: 1 }, { name: 'création du conteneur', state: 'done', s: 4 },
@@ -28,6 +28,12 @@ check('icône par source', () => { assert.strictEqual(['empty', 'template', 'git
 check('kept : projet conservé arrêté annoncé (sans doublon si le message le dit déjà)', () => {
   assert.ok(/conservé \(arrêté\)/.test(jobKeptNote({ kept: true, msg: 'outils manquants : gh' })));
   assert.strictEqual(jobKeptNote({ kept: true, msg: 'outils manquants — le projet est conservé (arrêté)' }), ''); assert.strictEqual(jobKeptNote({ kept: false, msg: 'x' }), ''); assert.strictEqual(jobKeptNote({ msg: 'x' }), '');
+});
+check('annulation voulue ≠ échec : titre « annulée », pas d\'erreur rouge, pas de note « conservé »', () => {
+  assert.strictEqual(jobCancelled({ state: 'failed', msg: 'annulée — projet défait' }, false), true);
+  assert.strictEqual(jobCancelled({ state: 'failed', msg: 'outils manquants : gh' }, true), false, 'un vrai échec reste un échec même après un clic sur Annuler');
+  assert.strictEqual(jobCancelled({ state: 'running', msg: '' }, true), false); assert.strictEqual(jobCancelled({ state: 'failed', msg: 'git : annulée par erreur' }, false), false);
+  for (const re of [/' annulée' : ' échouée'/, /cancelled \? 'dim' : 'err'/, /const kept = cancelled \? '' : jobKeptNote\(j\)/, /cancelAsked = true/]) assert.ok(re.test(src), String(re));
 });
 check('câblage de la boîte : annulation, fermeture sans arrêt, session expirée, onglet à la fin', () => {
   for (const re of [/call\('createCancel', \{ job: id \}\)/, /Annuler la création/, /La création continue si cette boîte est fermée/, /e\.transport === 'session'/, /Se reconnecter/, /location\.reload\(\)/, /if \(j\.tab\) showView\(j\.tab, true\)/, /if \(r && r\.job\) \{ watchJob\(r\.job\)/]) assert.ok(re.test(src), String(re));
