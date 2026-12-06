@@ -187,7 +187,7 @@ func badMetaStr(s string, n int) bool {
 		return true
 	}
 	for _, r := range s {
-		if r < 0x20 || r == 0x7f || r == '<' || r == '>' {
+		if badTextRune(r) {
 			return true
 		}
 	}
@@ -222,6 +222,19 @@ func ParseUserMeta(raw []byte) (ProjectMeta, error) { return ParseProjectState(r
 // BuildClMeta : forme écrite (≤ 4 Kio, jamais tronquée).
 func BuildClMeta(m ProjectMeta) (string, error) {
 	b, err := json.Marshal(m)
+	if err == nil && len(b) > maxUserMeta && m.Fail != nil {
+		// la cause d'arrêt ne fait jamais échouer l'écriture ni ne se perd : réduction ordonnée — message de la cause à 120 caractères, puis équipe vidée (#336)
+		f := *m.Fail
+		if r := []rune(f.Msg); len(r) > 120 {
+			f.Msg = string(r[:119]) + "…"
+		}
+		m.Fail = &f
+		b, err = json.Marshal(m)
+		if err == nil && len(b) > maxUserMeta {
+			m.Team = []string{}
+			b, err = json.Marshal(m)
+		}
+	}
 	if err == nil && len(b) > maxUserMeta {
 		return "", errors.New("état trop gros")
 	}

@@ -65,7 +65,7 @@ func NewProjectFail(msg string, at time.Time) ProjectFail {
 // SanitizeFailText : texte d'un échec rendu affichable — contrôles (C0, DEL, C1), balises et retours remplacés par des espaces, espaces réduits, 300 caractères au plus (la tête, où est la cause, est gardée).
 func SanitizeFailText(msg string) string {
 	msg = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || r == '<' || r == '>' {
+		if badTextRune(r) {
 			return ' '
 		}
 		return r
@@ -75,6 +75,17 @@ func SanitizeFailText(msg string) string {
 		msg = string(r[:failMsgMax-1]) + "…"
 	}
 	return msg
+}
+
+// badTextRune : caractère jamais affiché ni rangé dans une cause — contrôles C0 et DEL, contrôles C1 (U+0080–009F), balises, marques et isolats bidirectionnels (U+061C, U+200E/F, U+202A–202E, U+2066–2069 : ils réordonnent l'affichage).
+func badTextRune(r rune) bool {
+	switch {
+	case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || r == '<' || r == '>':
+		return true
+	case r == 0x061C || r == 0x200E || r == 0x200F || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069):
+		return true
+	}
+	return false
 }
 
 // FailLabel : libellé court de la pastille.
@@ -132,7 +143,7 @@ func (e Engine) StoppedFail(obj string) *ProjectFail {
 	if r == "" {
 		return nil
 	}
-	f := NewProjectFail(r, time.Time{})
+	f := NewProjectFail(r, e.exitedAt(obj))
 	return &f
 }
 
@@ -147,4 +158,17 @@ func recordFail(ctx context.Context, msg string) {
 	if f, ok := ctx.Value(failRecKey{}).(func(string)); ok {
 		f(msg)
 	}
+}
+
+// exitedAt : date de sortie du conteneur (State.FinishedAt) — la cause relue au journal est datée de l'arrêt, pas sans date. Zéro si illisible ou jamais arrêté.
+func (e Engine) exitedAt(obj string) time.Time {
+	out, err := e.output(e.cmdD(userReadTimeout, "inspect", "-f", "{{.State.FinishedAt}}", obj), 64)
+	if err != nil {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(string(out)))
+	if err != nil || t.Year() < 2000 { // « 0001-01-01T00:00:00Z » : jamais arrêté
+		return time.Time{}
+	}
+	return t.UTC()
 }
