@@ -72,6 +72,8 @@ type DeleteTarget struct {
 	RemoveObject func(ctx context.Context) error
 	// PurgeEntries : entrées du launcher qui existent pour ce projet.
 	PurgeEntries func() error
+	// Depth : nombre de segments exigé entre la racine et le dossier (espace utilisateur : 2, <catégorie>/<projet>) ; 0 : libre.
+	Depth int
 	// Keep / Remove : listes montrées à l'interface (« supprimé » / « conservé »).
 	Keep, Remove []DeleteItem
 }
@@ -325,6 +327,11 @@ func aheadOf(track string) int {
 
 // GuardDeleteDir : refus nommé tant qu'une condition manque ; "" = suppression permise.
 func GuardDeleteDir(ctx context.Context, fs DeleteFS, dir string, roots, protect []string) error {
+	return GuardDeleteDirDepth(ctx, fs, dir, roots, protect, 0)
+}
+
+// GuardDeleteDirDepth : GuardDeleteDir qui impose, si depth > 0, exactement depth segments sous la racine (jamais une catégorie entière).
+func GuardDeleteDirDepth(ctx context.Context, fs DeleteFS, dir string, roots, protect []string, depth int) error {
 	if dir == "" || !strings.HasPrefix(dir, "/") && !filepath.IsAbs(dir) {
 		return errors.New("garde du dossier : chemin non absolu")
 	}
@@ -338,6 +345,9 @@ func GuardDeleteDir(ctx context.Context, fs DeleteFS, dir string, roots, protect
 			return errors.New("garde du dossier : c'est une racine de projets")
 		}
 		if rel, err := filepath.Rel(rc, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			if depth > 0 && len(strings.Split(rel, "/")) != depth {
+				return errors.New("garde du dossier : le dossier n'est pas à la profondeur d'un projet")
+			}
 			under = true
 		}
 		if rel, err := filepath.Rel(dir, rc); err == nil && !strings.HasPrefix(rel, "..") {
@@ -564,7 +574,7 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 				return nil
 			}
 		}
-		if gerr := GuardDeleteDir(c, fs, t.Dir, t.Roots, t.Protect); gerr != nil {
+		if gerr := GuardDeleteDirDepth(c, fs, t.Dir, t.Roots, t.Protect, t.Depth); gerr != nil {
 			dirErr = gerr
 			return nil
 		}
@@ -576,6 +586,9 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 			return errStopDelete
 		}
 		res.step("dossier", nil, false)
+		if k, ok := fs.(interface{ KeptEmpty() bool }); ok && k.KeptEmpty() { // point de montage (k8s) : le contenu est supprimé, le dossier vide reste (contrat §2.5)
+			res.Steps[len(res.Steps)-1].Msg = "dossier vidé, conservé"
+		}
 		return nil
 	})
 	if errors.Is(err, errStopDelete) {
@@ -671,9 +684,13 @@ func (LocalDeleteFS) RemoveAll(_ context.Context, p string) error { return os.Re
 
 // ContainerDeleteFS : commandes fixes exécutées dans le conteneur du projet (jamais sudo, jamais un shell construit).
 type ContainerDeleteFS struct {
-	E   Engine
-	Obj string
+	E    Engine
+	Obj  string
+	Kept *bool // optionnel : posé à vrai quand le dossier a été vidé mais conservé (point de montage), lu par KeptEmpty
 }
+
+// KeptEmpty : le dernier RemoveAll a vidé le dossier sans pouvoir le retirer (point de montage).
+func (c ContainerDeleteFS) KeptEmpty() bool { return c.Kept != nil && *c.Kept }
 
 func (c ContainerDeleteFS) run(ctx context.Context, env []string, argv ...string) ([]byte, error) {
 	full := argv
@@ -740,14 +757,21 @@ var deleteRemoveTimeout = 15 * time.Minute
 // deleteEmptyScript : vide le dossier du projet (dotfiles compris, sans suivre les liens ni sortir du système de fichiers), puis retire le dossier lui-même SI C'EST POSSIBLE. Sur k8s le dossier du
 // projet est un POINT DE MONTAGE du pod (PVC en subPath sur /space/PROJETS/<cat>/<nom>) : `rm -rf <dossier>` y échoue toujours en « Device or resource busy » ; le dossier vidé reste alors (le volume
 // est gardé, contrat §3) et ne compte plus comme du contenu. Réussi = dossier absent OU vide.
-const deleteEmptyScript = `p="$1"; find "$p" -xdev -mindepth 1 -delete || exit 1; rmdir -- "$p" 2>/dev/null; [ ! -e "$p" ] || [ -z "$(ls -A -- "$p")" ]`
+const deleteEmptyScript = `p="$1"; find "$p" -xdev -mindepth 1 -delete || exit 1; rmdir -- "$p" 2>/dev/null; if [ -e "$p" ]; then [ -z "$(ls -A -- "$p")" ] || exit 1; echo kept-empty; fi`
+
+// deleteKeptEmpty : sortie du script quand le dossier est vidé mais pas retiré (point de montage).
+const deleteKeptEmpty = "kept-empty"
 
 // RemoveAll : vide le dossier puis le retire s'il n'est pas un point de montage, sous l'identité du projet, délai long, et la CAUSE de l'échec (stderr, bornée) dans l'erreur.
 func (c ContainerDeleteFS) RemoveAll(ctx context.Context, p string) error {
 	cmd := c.E.newCmdCtx(ctx, deleteRemoveTimeout, c.E.ExecArgv(c.Obj, false, false, "sh", "-c", deleteEmptyScript, "sh", p))
 	eb := &cappedBuf{max: 2 << 10}
 	cmd.Stderr = eb
-	if _, err := readBounded(cmd, deleteGitMaxOut); err != nil {
+	out, err := readBounded(cmd, deleteGitMaxOut)
+	if c.Kept != nil {
+		*c.Kept = err == nil && strings.Contains(string(out), deleteKeptEmpty)
+	}
+	if err != nil {
 		cause, _, _ := strings.Cut(strings.TrimSpace(eb.b.String()), "\n")
 		if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "killed") {
 			cause = "délai dépassé (" + deleteRemoveTimeout.String() + ")" + ifNotEmpty(" : ", cause)

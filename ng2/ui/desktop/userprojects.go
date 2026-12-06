@@ -1462,18 +1462,26 @@ func (u *userSpace) deleteTarget(id string) (core.DeleteTarget, string, string, 
 	case p.FilesMode: // état interne transitoire (#353) : ni « en marche » ni session
 		state = "files"
 	}
-	if live, ok := e.LiveState(obj); ok { // l'état affiché dans la zone « Supprimer » est celui d'À L'INSTANT, jamais celui d'un cache pris pendant le mode fichiers ou la fermeture
+	live, liveOK := e.LiveState(obj)
+	if liveOK { // l'état affiché dans la zone « Supprimer » est celui d'À L'INSTANT, jamais celui d'un cache pris pendant le mode fichiers ou la fermeture
 		state = live
 	}
 	keep, remove := core.DeleteLists(true)
 	t := core.DeleteTarget{
 		ID: strings.ToLower(u.loginName()) + "|" + id, Name: name, Dir: core.UserProjectDir(cat, name),
-		Roots: []string{"/space/PROJETS"}, State: state, Keep: keep, Remove: remove,
+		Roots: []string{"/space/PROJETS"}, Depth: 2, State: state, Keep: keep, Remove: remove,
 		Session: func() bool {
-			return u.term(id) != nil || e.OpenNow(obj, p.Running) // état lu en direct : le cache peut dater d'un pod en cours de fermeture
+			if u.term(id) != nil {
+				return true
+			}
+			if liveOK { // déjà lu en direct pour cet appel : une seule lecture (6 requêtes kubectl en k8s)
+				return live == "running"
+			}
+			return e.OpenNow(obj, p.Running) // état illisible : repli sur le cache
 		},
 		With: func(ctx context.Context, op core.FilesOp, fn func(context.Context, core.DeleteFS) error) error {
-			fs := core.ContainerDeleteFS{E: e, Obj: obj}
+			var kept bool
+			fs := core.ContainerDeleteFS{E: e, Obj: obj, Kept: &kept}
 			return e.WithFilesAction(ctx, cat, name, op, func(c context.Context) error { return fn(c, fs) })
 		},
 		ValidName:    core.ValidUserProjectName,
