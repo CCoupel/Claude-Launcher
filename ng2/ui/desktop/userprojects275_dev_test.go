@@ -46,7 +46,7 @@ case "$1" in
       *) echo true ;;
     esac ;;
   update) : ;;
-  rm) n="$2"; sed -i "/^$n|/d" "$S" ;;
+  rm) n="$2"; [ "$n" = "-f" ] && n="$3"; sed -i "/^$n|/d" "$S" ;;
   *) echo 27.0 ;;
 esac
 `

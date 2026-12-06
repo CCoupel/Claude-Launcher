@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"claude-launcher-ng2/core"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,10 +107,17 @@ func TestUserCreateBusyEtCancel351(t *testing.T) {
 	if r2["ok"] != false || r2["code"] != "busy" || !strings.Contains(r2["msg"].(string), "création en cours") || r2["job"] != nil {
 		t.Errorf("2e création = %v, attendu {ok:false, code:busy}", r2)
 	}
+	sp, _ := core.UserSpace("github-1111") // QA 6.2 sc.52.3 : une découverte pendant la création a rangé la trace du projet
+	if err := sp.RecordTrace(core.Trace{Backend: "d", Kind: "docker", Object: "cl-un", Project: "un", Category: "cat"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, rc, _ := u.call(t, "alice", "createCancel", map[string]any{"job": r1["job"]}); rc["ok"] != true {
 		t.Fatalf("createCancel : %v", rc)
 	}
 	failed := up351Wait(t, u, "alice", "failed")
+	if ts, _ := sp.LoadTraces(); len(ts) != 0 {
+		t.Errorf("trace du projet défait restée (ligne « introuvable » fantôme dans l'arbre) : %v", ts)
+	}
 	if failed["kept"] == true || !strings.Contains(failed["msg"].(string), "annulée") {
 		t.Errorf("job annulé = %v", failed)
 	}
