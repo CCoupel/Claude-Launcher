@@ -934,6 +934,22 @@ function showCardsOf(path, name) {
   S.cards = cardsCache[path] || { path, name, loading: true };
   renderCards();
 }
+// #361 : les cartes suivent l'arbre. Un projet disparu (supprimé, déplacé) n'a plus de cartes en cache, et les cartes affichées ne restent jamais
+// celles d'un projet absent ; un projet dont l'état arrêté/en marche a changé relit ses cartes (cardsFor, lecture seule : ne démarre rien).
+const cardsStamp = {}, cardsPending = new Set();
+function cardsSync(rows, cursor) {
+  const have = new Set((rows || []).map((r) => r.path));
+  for (const p of Object.keys(cardsCache)) if (!have.has(p)) { delete cardsCache[p]; delete cardsStamp[p]; }
+  for (const p of Object.keys(cardsStamp)) if (!have.has(p)) delete cardsStamp[p];
+  let stale = '';
+  for (const r of rows || []) {
+    const st = r.stopped ? 'stopped' : 'up';
+    if (cardsStamp[r.path] !== undefined && cardsStamp[r.path] !== st && cardsCache[r.path]) { delete cardsCache[r.path]; if (r.path === cursor) stale = r.path; }
+    cardsStamp[r.path] = st;
+  }
+  if (S.cards && S.cards.path && !have.has(S.cards.path)) { S.cards = null; }
+  return stale; // projet sélectionné à relire
+}
 function takeCards(c) {
   if (!c || !c.path) return;
   hideOverlay(c);
@@ -2993,6 +3009,11 @@ function applyState(s) {
   for (const p of Object.keys(S.views)) if (!open.has(p) && !(S.grace && S.grace.pending.has(p))) { dropView(p); if (S.view === p) S.view = 'leaders'; }
   for (const p of open) if (!S.views[p]) ensureView(p);
   if (S.view !== 'leaders' && !open.has(S.view) && !(S.grace && S.grace.pending.has(S.view))) S.view = 'leaders';
+  { const stale = cardsSync(s.rows, S.cursor); // #361
+    if (S.cursor && S.cursor !== 'new' && (!S.cards || S.cards.path !== S.cursor || stale)) {
+      const p = S.cursor; showCardsOf(p, ((s.rows || []).find((r) => r.path === p) || {}).name || '');
+      if ((stale || !cardsCache[p]) && !cardsPending.has(p)) { cardsPending.add(p); call('cardsFor', { path: p }).then((c) => { if (c && c.path === p) takeCards(c); }).catch(() => {}).finally(() => cardsPending.delete(p)); } // une lecture à la fois par projet
+    } }
   renderHead(); renderTree(); renderTabs(); lanBanner(); launcherBar(); newJobSync(s.newJob);
   if (S.selectAfter && (s.rows || []).some((x) => x.path === S.selectAfter)) { const p0 = S.selectAfter; S.selectAfter = ''; select(p0); }
   if (typeof dwRefresh === 'function') dwRefresh();
