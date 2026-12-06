@@ -1009,17 +1009,18 @@ func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateO
 
 // createCancel : arrête le clonage (nettoyage = celui d'un échec) ; sur une création terminée : retire son état.
 func (u *userSpace) createCancel(id string) (any, error) {
-	u.jobMu.Lock()
+	u.jobMu.Lock() // l'état est lu SOUS le verrou : une création qui finit en même temps n'est ni annulée ni retirée à tort
 	j := u.job
-	u.jobMu.Unlock()
 	if j == nil || j.ID != id {
+		u.jobMu.Unlock()
 		return map[string]any{"ok": false, "msg": "aucune création"}, nil
 	}
 	if j.State == "running" {
-		j.cancel()
+		cancel := j.cancel
+		u.jobMu.Unlock()
+		cancel()
 		return map[string]any{"ok": true}, nil
 	}
-	u.jobMu.Lock()
 	u.job = nil
 	u.jobMu.Unlock()
 	userHost{u}.changed()

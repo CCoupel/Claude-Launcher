@@ -189,6 +189,7 @@ func (j *createJob) setPhase(phase string) {
 
 // frozen : copie de l'état pour l'instantané (étapes copiées, secondes des étapes en cours calculées à l'instant).
 func (n NewJob) frozen() NewJob {
+	n.Msg = core.SafeJobMessage(n.Msg) // un seul point pour tous les messages (admin, utilisateur, échec, annulation, conservé) : secrets masqués, contrôles C0/C1 et bidi retirés, borné
 	n.Steps = append([]NewJobStep{}, n.Steps...)
 	now := time.Now()
 	for i := range n.Steps {
@@ -415,12 +416,12 @@ func (a *App) createCancel(id string) (any, error) {
 		return map[string]any{"ok": false, "msg": "aucune création"}, nil
 	}
 	if j.State == "running" {
-		noCancel := j.noCancel
+		noCancel, cancel := j.noCancel, j.cancel
 		a.jobMu.Unlock()
 		if noCancel {
 			return map[string]any{"ok": false, "msg": "annulation impossible : le projet est créé, son démarrage est en cours (annulation possible jusqu'au démarrage) — supprime-le ensuite si besoin"}, nil
 		}
-		j.cancel()
+		cancel()
 		return map[string]any{"ok": true}, nil
 	}
 	a.job = nil
