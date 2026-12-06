@@ -2734,8 +2734,7 @@ async function newProject(pre) {
           const close = el('button', 'btn', 'Fermer'); close.onclick = closeModal;
           const kept = cancelled ? '' : jobKeptNote(j); // projet conservé arrêté (échec d'environnement, règle #302) : dit explicitement, même si le message serveur ne le répète pas
           prog.append(el('h3', cancelled ? 'cancelled' : '', ico + ' Création de ' + nm + (cancelled ? ' annulée' : ' échouée')), stepsBox(), e, ...(kept ? [el('div', 'note', kept)] : []), el('div', 'btns', ''));
-          if (j.kept === true && !cancelled) prog.lastChild.append(close); else prog.lastChild.append(close, back); // projet conservé arrêté : le nom est pris, pas de retour au formulaire (#361)
-          return;
+          prog.lastChild.append(close, back); return;
         }
         const cn = el('button', 'btn', 'Annuler la création'); cn.id = 'newcancel'; cn.onclick = () => { cancelAsked = true; cn.disabled = true; call('createCancel', { job: id }).catch(() => { cn.disabled = false; }); };
         const close = el('button', 'btn', 'Fermer'); close.onclick = closeModal; // le job continue : seule l'annulation l'arrête
