@@ -2,6 +2,13 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261206] — LOT-6.3 v7.1.1 (#361, mineurs 21 et 22)
+
+- **[CHANGED]** `user-backends.md` §5 bis : version `cl.boot` illisible ou absente = ancien conteneur (environnement livré
+  fusionné dans `CL_PKGS` / `CL_SETUP`), au lieu d'être traitée comme le format à groupes (aucun setup perdu).
+- **[ADDED]** `user-backends.md` §5 bis : limite documentée du masquage des phases (options courtes `-u` / `-p` non
+  masquées).
+
 ## [20261206] — LOT-6 v7.1.1 (#351, #335, #336, #361, #362) — plan `plan-lot6-20261206-141505.md` rév. 2
 
 - **[BREAKING — interne]** `desktop-dispatch.md` v7.1.1 `create` : **toutes les sources** (`empty`, `template`, `git`)

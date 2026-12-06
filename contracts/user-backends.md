@@ -814,6 +814,14 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
          - les lignes « … démarrage du conteneur en cours (<n> s) » disparaissent ;
          - **conteneur `cl.boot` = `5`** (ancienne définition, encore en marche) : phases `packages` / `setup i/n` sur
            l'environnement fusionné, affichées sans titre de groupe (« paquets… », « setup <i>/<n> : <commande>… »).
+         - **version `cl.boot` illisible ou absente** (lecture impossible, valeur non numérique) : traitée comme un ancien
+           conteneur — l'environnement est livré **fusionné** dans `CL_PKGS` / `CL_SETUP` (le script courant lit aussi ces
+           variables), jamais perdu en silence ; au pire les éléments communs s'affichent dans le groupe « Projet ».
+         - **détail des phases affichées** (`phaseDetail`) : les secrets sont masqués avant la coupe à 60 caractères
+           (identifiants d'URL, `Bearer`/`Basic`, `NOM=valeur`, options longues `--password` / `--token` / `--secret`…).
+           **Limite connue (mineur 21)** : les options courtes (`-u`, `-p`, `--user` sans valeur secrète reconnaissable)
+           ne sont **pas** masquées — une commande de setup ne doit pas porter de secret en argument ; passer par une
+           variable d'environnement (masquée par son nom) ou un fichier.
        - **mise à niveau `5` → `6` sans question** : le script ne change que l'ordre et l'affichage ; un conteneur en marche
          garde sa définition jusqu'à son prochain démarrage ; un conteneur arrêté est mis à la définition courante avant
          d'être démarré (flux de mise à niveau #327, même mécanisme que « projet fermé et état transitoire « fichiers » »).
