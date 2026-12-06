@@ -1755,7 +1755,8 @@ function pjParseMounts(t) {
 async function pjLoad(keepDraft) {
   const path = ST.project;
   if (!path || path === 'new') { ST.pj = null; return; }
-  if (!keepDraft) ST.pj = { loading: true, path };
+  const kept = ST.pj && ST.pj.path === path && ST.pj.del ? ST.pj.del : null; // #361 : l'état de la zone « Supprimer le projet » (dépliée, cases) survit à une relecture
+  if (!keepDraft) ST.pj = { loading: true, path, del: kept };
   try {
     const r = await call('projectSettings', { path });
     if (!ST.on || !ST.pj || ST.pj.path !== path) return;
@@ -1763,10 +1764,10 @@ async function pjLoad(keepDraft) {
     const txt = {};
     for (const k of PJ_LISTS) txt[k] = (e[k] || []).join('\n');
     Object.assign(txt, tmText(e.timeouts)); txt.mounts = pjMountsText(e.mounts); txt.vars = pjVarsText(e.env);
-    ST.pj = { path, loading: false, data: r, opt: pjOptInit(r.options, r.warnings), orig: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', note: e.packages_note || '', txt: stClone(txt) } },
+    ST.pj = { del: kept, path, loading: false, data: r, opt: pjOptInit(r.options, r.warnings), orig: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', note: e.packages_note || '', txt: stClone(txt) } },
       d: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', txt } },
       merged: r.merged || [], mergedProblems: null, result: null, mtime: r.envMtime || '' };
-  } catch (e) { ST.pj = { path, loading: false, err: e.message }; }
+  } catch (e) { ST.pj = { path, loading: false, err: e.message, del: kept }; }
 }
 
 // #358 : revenir sur la page du projet relit les fichiers (env.yaml modifié entre-temps) — sauf saisie en cours ou écriture en cours (jamais de brouillon perdu)

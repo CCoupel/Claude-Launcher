@@ -24,8 +24,8 @@ const ctx = {
   whoSpace: null, stRender() { ctx.renders = (ctx.renders || 0) + 1; }, stClose() { ctx.closed = true; }, whoUser: { login: 'admin@local' }, call: async () => ({}),
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { pjDelBox, pjDelState, pjDelNeedsAccept, pjDelOnState, ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot };', ctx);
-const { pjDelBox, pjDelState, pjDelNeedsAccept, pjDelOnState, ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { pjLoad, pjDelBox, pjDelState, pjDelNeedsAccept, pjDelOnState, ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot };', ctx);
+const { pjLoad, pjDelBox, pjDelState, pjDelNeedsAccept, pjDelOnState, ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot } = ctx.__t;
 let ko = 0;
 let chain = Promise.resolve(); const pend = [];
 const check = (name, fn) => { chain = chain.then(async () => { try { await fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } }); pend.push(chain); }; // séquentiel : les essais asynchrones partagent ctx.call
@@ -95,6 +95,13 @@ check('l\'état suit l\'arbre : running → arrêté sans nouvel appel (jeton ga
   assert.deepStrictEqual(calls, ['projectDeleteInfo']); assert.strictEqual(d.info.state, 'files'); assert.strictEqual(d.info.token, 'tok'); assert.strictEqual(d.loading, false);
   pjDelOnState(); assert.strictEqual(calls.length, 1, 'la lecture ne relance pas une lecture');
   delete ctx.rowOf; ST.on = false;
+});
+check('#361 : la zone Supprimer reste dépliée après une relecture des réglages (pjLoad), cases comprises', async () => {
+  const pj = setPj(); ctx.whoSpace = null; ST.on = true; const d = pjDelState(pj); d.open = true; d.confirm = true; d.storage = true; d.info = mkInfo(gitClean);
+  ctx.call = async () => ({ backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: [], layouts: [], env: {}, merged: [], open: false });
+  await pjLoad(true); assert.ok(ST.pj !== pj, 'objet remplacé'); assert.strictEqual(ST.pj.del, d, 'même état de zone'); assert.ok(ST.pj.del.open && ST.pj.del.confirm && ST.pj.del.storage && ST.pj.del.info);
+  await pjLoad(false); assert.strictEqual(ST.pj.del, d, 'relecture complète : conservé aussi');
+  ST.project = 'd/cat/autre'; ctx.call = async () => ({ backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: [], layouts: [], env: {}, merged: [] }); await pjLoad(false); assert.ok(!ST.pj.del, 'autre projet : état de zone neuf'); ST.on = false;
 });
 check('lecture en cours : message, aucun bouton ; échec : cause + Vérifier à nouveau', () => {
   const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.loading = true;
