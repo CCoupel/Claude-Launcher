@@ -32,7 +32,7 @@ const stSpaceOf = (page) => (stIsPj(page) ? 'projet' : ST_ADMIN_PAGES.includes(p
 const stPjName = () => (ST.project ? ST.project.split(/[\\/]/).filter(Boolean).pop() : '');
 const stSpacesShown = () => (stUserSpace() ? [ST_SPACES[0]] : ST_SPACES).concat(ST.project && ST.project !== 'new' ? [['projet', '📁 ' + stPjName()]] : []);
 // page « projet » demandée (menu, lien env.yaml d'une carte) → page du rail selon l'ancre : le champ visé reste atteignable (#343)
-const PJ_ANCHOR_PAGE = { 'pjf-env': 'pj-env', 'pjf-trustreview': 'pj-env', 'pjf-backend': 'pj-exe', 'pjf-image': 'pj-exe', 'pjf-image-other': 'pj-exe', 'pjf-color': 'pj-aff', 'pjf-layout': 'pj-aff' };
+const PJ_ANCHOR_PAGE = { 'pjf-env': 'pj-env', 'pjf-trustreview': 'pj-env', 'pjf-backend': 'pj-exe', 'pjf-delete': 'pj-exe', 'pjf-image': 'pj-exe', 'pjf-image-other': 'pj-exe', 'pjf-color': 'pj-aff', 'pjf-layout': 'pj-aff' };
 const stPjPageOf = (focus) => PJ_ANCHOR_PAGE[focus] || (/^pjopt/.test(focus || '') ? 'pj-exe' : 'pj-aff');
 // Clés de config.conf communes (page « Mes paramètres › Launcher », identiques pour l'admin et l'utilisateur — liste blanche serveur, contrat §7 bis) ;
 // les autres sont réservées : « Administration › Plateforme ».
@@ -1904,6 +1904,7 @@ function stPageProjet(p) {
   S['pj-aff'].appendChild(layBox); // mise en page des panes : même composant pour l'admin et l'utilisateur
   S['pj-exe'].appendChild(stBox('Exécution', ex, el('span', 'dim', stUserSpace() ? '' : 'projects.json · config.conf')));
   { const ob = pjOptBox(pj); if (ob) S['pj-exe'].appendChild(ob); } // options du pod / conteneur (#275, M4)
+  S['pj-exe'].appendChild(pjDelBox(pj, name)); // #344 : seul point d'entrée de la suppression (zone repliée, en bas de la page Exécution — GATE LOT-5)
   if (r.envTrust) { // #215 : environnement d'un dépôt cloné — état et « Revoir »
     const et = r.envTrust, box = el('div');
     const lbl = { pending: 'à approuver (la question vient à la prochaine ouverture en conteneur)', none: 'aucun fichier d\'environnement dans ce dépôt', accepted: 'accepté', ignored: 'ignoré — seul le socle choisi à la création est utilisé' }[et.state] || et.state;
@@ -1946,7 +1947,6 @@ function stPageProjet(p) {
   const leg = el('p', 'note', ''); leg.append(el('span', 'mg-template', '■ apporté par env-template.yaml'), ' (non modifiable ici) · ', (stUserSpace() ? el('span', 'mg-common', '■ commun (Mes paramètres › Conteneurs)') : el('span', 'mg-launcher', '■ ajouté par le launcher')), ' · le reste vient du projet.' + (r.hasTemplate ? '' : ' (aucun env-template.yaml pour ce projet)'));
   const box = el('div'); box.append(mg, leg);
   S['pj-env'].appendChild(stBox('Environnement fusionné — aperçu en lecture seule', box));
-  S['pj-env'].appendChild(pjDelBox(pj, name)); // #344 : seul point d'entrée de la suppression (zone repliée)
   p.appendChild(S[stIsPj(ST.page) ? ST.page : 'pj-aff']); // attaché avant le rendu de l'aperçu et le focus
   pjRenderMerged();
   if (pj.focus) { const t = $(pj.focus); pj.focus = ''; if (t) { t.scrollIntoView({ block: 'center' }); const f = t.matches('input,select,textarea') ? t : t.querySelector('input,select,textarea'); if (f && !f.disabled) f.focus(); } }
@@ -2001,10 +2001,15 @@ function pjDelGit(info) {
   if (g.remote === 'none') li('aucun remote configuré');
   b.append(u, el('div', 'stale', PJ_DEL_STALE(g))); return b;
 }
+// état d'exécution (serveur : running | files | stopped | host) : le mode fichiers (état interne transitoire, #353) n'est JAMAIS « en marche »
+function pjDelStateTag(info) {
+  const m = { running: ['● en marche', 'state run'], files: ['◐ fichiers seulement', 'state files'], stopped: ['○ arrêté', 'state stop'], host: ['hôte', 'state stop'] }[info && info.state];
+  return m ? el('span', 'pjdel-state ' + m[1], m[0]) : el('span');
+}
 function pjDelBox(pj, name) {
   const d = pjDelState(pj), info = d.info;
   const body = el('div'); body.id = 'pjf-delete';
-  const head = el('span'); const tg = el('button', 'btn sm', d.open ? 'Replier ▴' : 'Déplier ▾'); tg.id = 'pjf-del-toggle';
+  const head = el('span'); head.appendChild(pjDelStateTag(info)); head.append(' '); const tg = el('button', 'btn sm', d.open ? 'Replier ▴' : 'Déplier ▾'); tg.id = 'pjf-del-toggle';
   tg.onclick = () => { d.open = !d.open; if (d.open && !d.info && !d.loading) pjDelLoad(pj); else stRender(); };
   head.appendChild(tg);
   const box = stBox('🗑 Supprimer le projet', body, head); box.classList.add('pjdel');

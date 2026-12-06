@@ -41,28 +41,28 @@ const fire = (n, ev, props) => { Object.assign(n, props || {}); n.h[ev](); };
 const gitDirty = { checked: true, dirtyCount: 2, untrackedCount: 0, dirty: ['M a'], unpushed: [{ branch: 'main', ahead: 1 }], noUpstream: [], stash: 0, remote: 'ok', fetchedAt: '2026-12-01T10:00:00Z' };
 const gitClean = { checked: true, dirtyCount: 0, untrackedCount: 0, dirty: [], unpushed: [], noUpstream: [], stash: 0, remote: 'ok', fetchedAt: '2026-12-04T08:12:00Z' };
 const mkInfo = (git, extra) => Object.assign({ state: 'stopped', session: false, remove: [{ key: 'object', label: 'Objet du projet' }, { key: 'dir', label: 'Le dossier du projet et ses fichiers', optional: true }], keep: [{ key: 'storage', label: 'PVC ou volume' }], git, token: 'tok' }, extra);
-check('présente sur la page Environnement seulement, repliée, pour l\'admin et l\'utilisateur ; aucun texte propre à un rôle', () => {
+check('présente sur la page Exécution seulement, repliée, pour l\'admin et l\'utilisateur ; aucun texte propre à un rôle', () => {
   for (const admin of [true, false]) {
-    const pj = setPj(); ctx.whoSpace = admin ? null : { admin: false, login: 'a', backends: [] }; ST.page = 'pj-env';
+    const pj = setPj(); ctx.whoSpace = admin ? null : { admin: false, login: 'a', backends: [] }; ST.page = 'pj-exe';
     const p = new N('div'); stPageProjet(p); const x = p.text();
     assert.ok(find(p, 'pjf-delete') && find(p, 'pjf-del-toggle'), 'zone'); assert.ok(/Supprimer le projet/.test(x) && !/Supprimer le projet\s+Je confirme/.test(x));
     assert.ok(!find(p, 'pjf-del-go'), 'repliée : pas de bouton');
-    ST.page = 'pj-aff'; const q = new N('div'); stPageProjet(q); assert.ok(!find(q, 'pjf-delete'), 'pas sur Affichage');
+    ST.page = 'pj-env'; const q = new N('div'); stPageProjet(q); assert.ok(!find(q, 'pjf-delete'), 'pas sur Environnement');
     assert.strictEqual(pj.del && pj.del.open, undefined === pj.del ? undefined : false);
   }
-  const a = (() => { ctx.whoSpace = null; ST.page = 'pj-env'; setPj(); const p = new N('div'); stPageProjet(p); return find(p, 'pjf-delete').text(); })();
+  const a = (() => { ctx.whoSpace = null; ST.page = 'pj-exe'; setPj(); const p = new N('div'); stPageProjet(p); return find(p, 'pjf-delete').text(); })();
   const u = (() => { ctx.whoSpace = { admin: false, login: 'a', backends: [] }; setPj(); const p = new N('div'); stPageProjet(p); return find(p, 'pjf-delete').text(); })();
   assert.strictEqual(a, u, 'même zone admin et utilisateur');
 });
 check('dépliée, propre : confirmation seule, dossier non coché par défaut', () => {
-  const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-env'; const d = pjDelState(pj); d.open = true; d.info = mkInfo(gitClean);
+  const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.info = mkInfo(gitClean);
   const p = new N('div'); stPageProjet(p); const x = p.text();
   assert.strictEqual(find(p, 'pjf-del-storage').checked, false); assert.ok(/Tout est commité et poussé/.test(x) && /dernier fetch : 2026-12-04 08:12/.test(x));
   assert.ok(!find(p, 'pjf-del-accept'), 'pas de case « malgré »'); assert.strictEqual(find(p, 'pjf-del-go').disabled, true);
   fire(find(p, 'pjf-del-confirm'), 'change', { checked: true }); assert.strictEqual(find(p, 'pjf-del-go').disabled, false);
 });
 check('non poussé : détail, case « malgré » ; nom exigé seulement si dossier supprimé', () => {
-  const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-env'; const d = pjDelState(pj); d.open = true; d.info = mkInfo(gitDirty);
+  const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.info = mkInfo(gitDirty);
   const p = new N('div'); stPageProjet(p); const x = p.text(); const go = find(p, 'pjf-del-go');
   assert.ok(/Tout n'est pas poussé/.test(x) && /branche main : 1 commit/.test(x) && /M a/.test(x));
   const ck = (id, v) => fire(find(p, id), 'change', { checked: v });
@@ -73,19 +73,24 @@ check('non poussé : détail, case « malgré » ; nom exigé seulement si dossi
   ck('pjf-del-storage', false); assert.ok(/réutilisé si tu recrées/.test(find(p, 'pjf-del-lists').text()), 'dossier dans « Conservé »');
 });
 check('vérification impossible : raison + « sans vérification » ; session : refus affiché, bouton grisé', () => {
-  const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-env'; const d = pjDelState(pj); d.open = true; d.info = mkInfo({ checked: false, reason: 'git absent', remote: '' });
+  const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.info = mkInfo({ checked: false, reason: 'git absent', remote: '' });
   let p = new N('div'); stPageProjet(p); assert.ok(/Vérification impossible/.test(p.text()) && /git absent/.test(p.text()) && /sans vérification/.test(p.text()));
   d.info = mkInfo(null, { session: true, token: '' }); d.confirm = true; p = new N('div'); stPageProjet(p);
   assert.ok(/Ferme le projet avant de le supprimer/.test(p.text()) && !/Tout est commité/.test(p.text()) && find(p, 'pjf-del-go').disabled === true);
 });
 check('projet propre mais sans remote : traité comme non poussé', () => { assert.ok(pjDelNeedsAccept(mkInfo(Object.assign({}, gitClean, { remote: 'none' })))); assert.ok(!pjDelNeedsAccept(mkInfo(gitClean))); });
+check('état affiché : « fichiers seulement » ≠ « en marche » ; l\'état n\'est jamais déduit de la présence du pod', () => {
+  const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true;
+  const txt = (st) => { d.info = mkInfo(gitClean, { state: st }); const p = new N('div'); stPageProjet(p); return p.text(); };
+  assert.ok(/fichiers seulement/.test(txt('files')) && !/en marche/.test(txt('files')), 'files'); assert.ok(/en marche/.test(txt('running')), 'running'); assert.ok(/arrêté/.test(txt('stopped')), 'stopped');
+});
 check('lecture en cours : message, aucun bouton ; échec : cause + Vérifier à nouveau', () => {
-  const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-env'; const d = pjDelState(pj); d.open = true; d.loading = true;
+  const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.loading = true;
   let p = new N('div'); stPageProjet(p); assert.ok(/Lecture des fichiers du projet/.test(p.text()) && !find(p, 'pjf-del-go'));
   d.loading = false; d.err = 'conteneur injoignable'; p = new N('div'); stPageProjet(p); assert.ok(/conteneur injoignable/.test(p.text()) && find(p, 'pjf-del-recheck'));
 });
 check('projectDelete : arguments du contrat ; succès ferme l\'onglet ; refus garde la zone et exige une nouvelle vérification', async () => {
-  const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-env'; const d = pjDelState(pj); d.open = true; d.info = mkInfo(gitDirty); d.confirm = true; d.accept = true; d.storage = true; d.name = 'proj';
+  const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.info = mkInfo(gitDirty); d.confirm = true; d.accept = true; d.storage = true; d.name = 'proj';
   const calls = []; ctx.call = async (m, a) => { calls.push([m, a]); return { ok: true, steps: [{ name: 'verification', ok: true }] }; };
   await ctx.pjDelRun(pj, 'proj');
   assert.strictEqual(JSON.stringify(calls), JSON.stringify([['projectDelete', { path: 'd/cat/proj', token: 'tok', deleteStorage: true, acceptUnverified: true, confirmName: 'proj' }]]));

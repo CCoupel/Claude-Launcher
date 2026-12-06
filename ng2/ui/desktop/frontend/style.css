@@ -622,3 +622,6 @@ body.cardsfolded #hsplit { display: none; }
 .pjdel-lists .col { border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
 .pjdel-lists h5 { margin: 0 0 4px; font-size: 12px; } .pjdel-lists ul { margin: 0; padding-left: 16px; }
 .pjdel-lists .rm h5 { color: var(--red); } .pjdel-lists .kp h5 { color: var(--green); }
+
+.pjdel-state { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
+.pjdel-state.run { color: var(--green); } .pjdel-state.stop { color: var(--muted); } .pjdel-state.files { color: var(--cyan); }
