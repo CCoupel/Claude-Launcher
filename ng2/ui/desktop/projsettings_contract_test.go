@@ -227,8 +227,16 @@ func TestProjectApplyBackendClosed(t *testing.T) {
 	if s["backend"] != "srv1" || s["assigned"] != true {
 		t.Errorf("relu : %v", s)
 	}
-	if r := f.call("projectApply", map[string]any{"path": f.proj, "backend": "host"}); r["ok"] != true {
-		t.Errorf("host : %v", r)
+	// #343 : projet déjà affecté → plus de changement de backend (même règle que l'espace utilisateur), rien d'écrit
+	if r := f.call("projectApply", map[string]any{"path": f.proj, "backend": "host"}); r["ok"] != false || r["field"] != "backend" || r["msg"] != msgBackendFixed {
+		t.Errorf("changement de backend d'un projet affecté : %v", r)
+	}
+	if got := core.ReadAssignments()[f.proj]; got != "srv1" {
+		t.Errorf("affectation modifiée malgré le refus : %q", got)
+	}
+	// même backend + autre image : accepté
+	if r := f.call("projectApply", map[string]any{"path": f.proj, "backend": "srv1", "image": "docker.io/library/alpine:3.20"}); r["ok"] != true {
+		t.Errorf("même backend, autre image : %v", r)
 	}
 }
 

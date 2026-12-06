@@ -26,8 +26,13 @@
   onglet, sans changement de règle ; disposition retenue (M1 A) : rail de pages Affichage · Exécution · Environnement,
   comme les deux autres espaces :
   - affichage : couleur, mise en page des panes ;
-  - exécution : **backend (admin ; remplace « Changer de backend… » du menu)**, image, options du pod ou du conteneur,
-    utilisateur ;
+  - exécution : **backend (affiché, non modifiable pour un projet déjà affecté)**, image, options du pod ou du conteneur,
+    utilisateur. **Décision de l'utilisateur (GATE LOT-5, 2026-12-05)** : le changement de backend d'un projet existant est
+    **hors périmètre** (aucun transfert de dossier entre backends), pour l'admin comme pour l'utilisateur (même identité et
+    mêmes règles pour les projets) : `projectApply` refuse `backend` s'il diffère du backend affecté
+    (`{ok:false, field:"backend", msg:"le backend d'un projet existant ne se change pas : crée un nouveau projet sur l'autre
+    backend, puis supprime l'ancien"}`). Seule une **première affectation** (projet sans entrée dans `projects.json`) reste
+    possible côté admin. « Changer de backend… » du menu n'a donc **pas** de remplaçant ;
   - **pas de champ « Backend préféré »** (décision de l'utilisateur, 2026-12-04) : `prefer` est une clé de l'`env.yaml`
     versionné du dépôt, lue seulement par un poste qui n'a pas encore d'affectation pour ce projet (`ProjectBackend`,
     premier « Ouvrir » après un clone) ; elle n'a aucun effet sur un projet déjà affecté ni sur un projet d'utilisateur

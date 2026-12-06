@@ -183,7 +183,7 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		return nil, fmt.Errorf("projectApply : envTrust « %s » inconnu", *in.EnvTrust)
 	}
 	if in.Backend != nil && *in.Backend != p.Backend {
-		return map[string]any{"ok": false, "field": "backend", "msg": "le backend d'un projet existant ne se change pas : crée le projet sur l'autre backend (ou déplace-le)"}, nil
+		return map[string]any{"ok": false, "field": "backend", "msg": msgBackendFixed}, nil
 	}
 	if in.Color != nil || in.Layout != nil || in.HideIdle != nil {
 		if r := u.applyDisplay(e, p, in.Color, in.Layout, in.HideIdle); r["ok"] != true || (in.Image == nil && in.Env == nil && len(in.Changes) == 0) {
