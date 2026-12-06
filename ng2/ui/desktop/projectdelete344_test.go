@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // #344 : projectDeleteInfo / projectDelete côté utilisateur — projet hors espace, jeton absent ou inventé : refus, aucune commande destructive.
@@ -29,7 +28,7 @@ func TestUserProjectDelete344Refus(t *testing.T) {
 	if r := call("create", map[string]any{"backend": "d", "category": "cat", "name": "proj"}); r["ok"] != true {
 		t.Fatalf("create : %v", r)
 	}
-	time.Sleep(600 * time.Millisecond)
+	up351Wait(t, u, "alice", "done") // la création asynchrone est finie (attente de l'état du job, jamais une pause fixe)
 	if r := stopProject(func(m string, a map[string]any) map[string]any { return call(m, a) }, "d/cat/proj"); r["ok"] != true {
 		t.Fatalf("close : %v", r)
 	}
