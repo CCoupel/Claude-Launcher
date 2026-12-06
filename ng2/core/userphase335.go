@@ -241,3 +241,10 @@ func (p *phaseLine) close(ok bool) {
 	fmt.Fprintf(p.out, "\r\033[K\033[%sm%s\033[0m %s \033[2m%d s\033[0m\r\n", col, mark, p.text, int(time.Since(p.started).Seconds()))
 	p.text = ""
 }
+
+// SafeJobMessage : message d'état affiché à l'interface (newJob.msg) — identifiants d'URL et Bearer masqués, jetons connus masqués (ScrubMessage), contrôles C0/C1, bidi et balises retirés, borné (audit sécurité LOT-6).
+func SafeJobMessage(s string) string {
+	s = phaseBearerRE.ReplaceAllString(s, "${1}…")
+	s = phaseURLCredRE.ReplaceAllString(s, "${1}…@")
+	return SanitizeFailText(ScrubMessage(s))
+}
