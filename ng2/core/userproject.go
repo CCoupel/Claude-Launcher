@@ -55,7 +55,7 @@ func (e Engine) CreateUserProject(cat, name, image string) error {
 	}
 	for _, o := range objs {
 		if o.Name == e.ObjectName(cat, name) {
-			return errors.New("un projet porte déjà ce nom")
+			return ErrNameTaken
 		}
 	}
 	if e.B.K8s() {
@@ -67,6 +67,9 @@ func (e Engine) CreateUserProject(cat, name, image string) error {
 		c.Stdin = bytes.NewReader(raw)
 		out, err := combinedOut(c)
 		if err != nil {
+			if nameTakenOutput(string(out)) {
+				return &nameTakenError{"création du projet impossible : un objet porte déjà ce nom"}
+			}
 			if pe := ExplainApplyError(string(out)); pe != nil {
 				return pe
 			}
@@ -79,6 +82,9 @@ func (e Engine) CreateUserProject(cat, name, image string) error {
 		return err
 	}
 	if out, err := combinedOut(e.cmd(args...)); err != nil {
+		if nameTakenOutput(string(out)) {
+			return &nameTakenError{"création du projet impossible : un objet porte déjà ce nom"}
+		}
 		return errors.New("création du projet impossible : " + ScrubMessage(firstLine(string(out), err)))
 	}
 	return nil
@@ -289,4 +295,25 @@ func (e Engine) ensureUser(proj string, env EnvSpec, log io.Writer) (string, err
 		return obj + "-0", nil
 	}
 	return obj, nil
+}
+
+// nameTakenError : le nom de l'objet est déjà pris (par un autre projet, éventuellement créé par un autre launcher) — l'objet qui existe N'EST PAS celui de cet appel : jamais retiré par un échec ou une annulation.
+type nameTakenError struct{ msg string }
+
+func (e *nameTakenError) Error() string { return e.msg }
+
+// ErrNameTaken : un projet porte déjà ce nom (lecture de la liste).
+var ErrNameTaken error = &nameTakenError{"un projet porte déjà ce nom"}
+
+// IsNameTaken : l'échec vient d'un nom déjà pris (le projet existant n'est pas celui de l'appelant).
+func IsNameTaken(err error) bool { return isNameTaken(err) }
+
+func isNameTaken(err error) bool {
+	var n *nameTakenError
+	return errors.As(err, &n)
+}
+
+func nameTakenOutput(out string) bool {
+	low := strings.ToLower(out)
+	return strings.Contains(low, "already in use") || strings.Contains(low, "alreadyexists") || strings.Contains(low, "already exists")
 }

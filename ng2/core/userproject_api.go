@@ -509,7 +509,7 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	obj := e.ObjectName(cat, name)
 	for _, x := range objs {
 		if x.Name == obj {
-			return errors.New("un projet porte déjà ce nom")
+			return ErrNameTaken
 		}
 	}
 	image := o.Image
@@ -518,8 +518,10 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	}
 	progress("création du conteneur", 15)
 	if err := e.CreateUserProject(cat, name, image); err != nil {
-		if ctx.Err() != nil { // annulée pendant la création : l'objet a pu être créé juste avant l'arrêt de la commande — retiré (le nom était libre, vérifié sous le verrou), jamais laissé orphelin
-			e.discardProject(cat, name, false)
+		if ctx.Err() != nil { // annulée pendant la création : l'objet a pu être créé juste avant l'arrêt de la commande — retiré, jamais laissé orphelin ; mais JAMAIS si le nom était déjà pris : l'objet qui existe est celui d'un autre projet
+			if !isNameTaken(err) {
+				e.discardProject(cat, name, false)
+			}
 			return context.Canceled
 		}
 		return err
