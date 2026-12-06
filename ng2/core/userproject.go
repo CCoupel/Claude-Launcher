@@ -313,7 +313,11 @@ func isNameTaken(err error) bool {
 	return errors.As(err, &n)
 }
 
+// nameTakenOutput : conflit de NOM de l'objet du projet, reconnu sur les messages exacts des moteurs — docker/podman « the container name … is already in use », k8s « (AlreadyExists) … statefulsets… already exists ». Un échec voisin (réseau, volume, port, autre ressource) n'est PAS reconnu : l'objet créé par l'appel est alors retiré (audit sécurité LOT-6).
 func nameTakenOutput(out string) bool {
 	low := strings.ToLower(out)
-	return strings.Contains(low, "already in use") || strings.Contains(low, "alreadyexists") || strings.Contains(low, "already exists")
+	if strings.Contains(low, "the container name") && strings.Contains(low, "is already in use") {
+		return true
+	}
+	return strings.Contains(low, "(alreadyexists)") && strings.Contains(low, "statefulsets") && strings.Contains(low, "already exists")
 }
