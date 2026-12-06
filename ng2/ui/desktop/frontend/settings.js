@@ -1862,7 +1862,7 @@ function stPageProjet(p) {
   const names = (r.backends || []).slice(); if (d.backend && !names.includes(d.backend)) names.push(d.backend);
   if (!d.backend) be.appendChild(Object.assign(el('option', '', '(non configuré)'), { value: '' }));
   for (const n of names) be.appendChild(Object.assign(el('option', '', n === 'host' ? 'host (hôte local)' : n), { value: n }));
-  be.value = d.backend; be.disabled = open || stUserSpace(); if (stUserSpace()) be.title = 'le backend d\'un projet existant ne se change pas : crée le projet sur l\'autre backend (ou déplace-le)';
+  be.value = d.backend; be.disabled = true; // lecture seule pour tous (admin = utilisateur) : un projet garde son backend ; changer = créer un nouveau projet puis supprimer l'ancien (hors périmètre)
   be.addEventListener('change', () => { d.backend = be.value; stRenderFoot(); });
   // #234 : select de la liste complète (backends.yaml ∪ défauts ∪ image courante), indépendante de la valeur pré-remplie ; « Autre… » = saisie libre
   const im = el('select', 'stin w'); im.id = 'pjf-image'; im.disabled = open;
@@ -1880,7 +1880,7 @@ function stPageProjet(p) {
     stRenderFoot();
   });
   const imBox = el('span'); imBox.append(im, imo);
-  const rows = [['Backend', be, open ? ENV_LOCK_MSG + ' (backend et image)' : 'hôte, ou un backend conteneur ; modifiable projet fermé'],
+  const rows = [['Backend', be, 'Un projet garde son backend. Pour en changer, créez un nouveau projet puis supprimez l\'ancien.'],
     ['Image de base', imBox, 'ignorée pour le backend host']];
   const sw = el('span', 'pjcolors'); sw.id = 'pjf-color';
   const mk = (val, label, css) => {

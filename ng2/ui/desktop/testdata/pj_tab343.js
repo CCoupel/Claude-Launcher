@@ -67,4 +67,16 @@ check('« Éditer en YAML » : dans la boîte Environnement (admin), plus dans l
   assert.ok(btn(page('pj-env', true)), 'admin'); assert.ok(!btn(page('pj-env', false)), 'utilisateur');
   const foot = new N('div'); ctx.whoSpace = null; pjFoot(foot); assert.ok(!/Éditer env\.yaml en YAML/.test(foot.text()), 'pied');
 });
+check('#pjf-backend : lecture seule pour l\'admin ET l\'utilisateur, ouvert ou fermé ; aide « Un projet garde son backend »', () => {
+  for (const open of [false, true]) {
+    r.open = open; setPj();
+    for (const admin of [true, false]) {
+      const p = page('pj-exe', admin); const be = byId['pjf-backend'];
+      assert.ok(be && be.disabled === true, (admin ? 'admin' : 'utilisateur') + ' : select grisé'); assert.strictEqual(be.value, 'd', 'affiche le backend du projet');
+      const x = p.text(); assert.ok(/Un projet garde son backend\. Pour en changer, créez un nouveau projet puis supprimez l'ancien\./.test(x), 'aide');
+      assert.ok(!/modifiable projet fermé|prochain démarrage/.test(x), 'anciennes formulations retirées');
+    }
+  }
+  r.open = false;
+});
 if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
