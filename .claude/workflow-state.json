@@ -376,15 +376,15 @@
               332,
               364
             ],
-            "note": "#360 #332 revus OK, en QA ; #331 non reproduit (fermer apres QA) ; #364 PRET"
+            "note": "#360 #332 #364 revus OK, en QA ; #331 non reproduit (fermer apres QA)"
           },
           "LOT-6.2": {
-            "status": "in_progress",
+            "status": "qa",
             "issues": [
               351,
               335
             ],
-            "note": "#351 T4/T5 revus, #335 T6 en cours"
+            "note": "#351 #335 revus OK ; QA apres QA 6.1"
           },
           "LOT-6.3": {
             "status": "pending",
