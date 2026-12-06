@@ -20,7 +20,7 @@
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Reglages du projet propre › Environnement, bas de page | Zone « 🗑 Supprimer le projet » **repliee**, bouton « Deplier ▾ » (`#pjf-del-toggle`), une phrase d'explication | | |
+| 1 | Reglages du projet propre › page **Execution**, bas de page (et non Environnement : la page Environnement ne porte plus la zone) | Zone « 🗑 Supprimer le projet » **repliee**, bouton « Deplier ▾ » (`#pjf-del-toggle`), une phrase d'explication | | |
 | 2 | Deplier | (projet ferme en conteneur : message « Lecture des fichiers du projet… ») puis resultat de verification | | |
 | 3 | Cliquer « ↻ Verifier a nouveau » (`#pjf-del-recheck`) | Nouvelle lecture ; la mention « dernier etat connu, sans reseau » reste affichee | | |
 | 4 | Replier (« Replier ▴ ») | Zone repliee, rien n'est supprime | | |
@@ -75,9 +75,10 @@
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Ouvrir le projet factice (onglet attache), ouvrir ses reglages › Environnement, deplier la zone | Message « Ferme le projet avant de le supprimer. » ; **pas** d'encadre git ; « Supprimer » desactive | | |
+| 1 | Ouvrir le projet factice (onglet attache), ouvrir ses reglages › Execution, deplier la zone | Message « Ferme le projet avant de le supprimer. » ; **pas** d'encadre git ; « Supprimer » desactive | | |
 | 2 | Verifier le projet apres | Toujours ouvert, session intacte | | |
 | 3 | Fermer le projet, « ↻ Verifier a nouveau » | Verification git affichee, suppression possible | | |
+| 4 | Projet **arrete** : deplier la zone (lecture en mode fichiers), puis observer la pastille du projet, l'etat dans les reglages et « ↻ Verifier a nouveau » plusieurs fois | Le projet n'est **jamais** presente « running » / en marche apres la lecture (le mode fichiers n'est pas un etat running) ; jamais « Ferme le projet avant de le supprimer. » pour un projet arrete ; la suppression reste possible | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -95,6 +96,8 @@
 | 2 | Verifier le stockage (terminal d'un autre projet) | Le dossier du projet **existe encore** | | |
 | 3 | Recreer un projet du meme nom | Il reutilise le dossier existant | | |
 | 4 | Le supprimer a nouveau, dossier **coche**, confirmer | Projet supprime ; le dossier a disparu du stockage ; les autres projets et la racine sont intacts | | |
+| 5 | **Projet k8s** factice (pas de projet reel) : projet **arrete**, zone depliee (page Execution), dossier **coche**, confirmer, « Supprimer le projet » | Suppression complete : etapes verification, dossier, objet, entrees faites ; **plus de StatefulSet** (`kubectl get sts` n'en liste plus) ni de pod ; dossier disparu du stockage ; **aucun** message « le dossier n'a pas ete supprime ; l'objet est garde » ; PVC conserve | | |
+| 6 | Apres la suppression k8s, observer l'arbre | Le projet n'apparait plus, jamais en « running » pendant ni apres l'operation | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 

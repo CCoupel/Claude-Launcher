@@ -39,8 +39,8 @@
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
 | 1 | Page Affichage | Couleur (`#pjf-color`) et mise en page (`#pjf-layout`) | | |
-| 2 | Page Exécution (admin **et** utilisateur) | Backend (`#pjf-backend`, **lecture seule / grise**, affiche le backend du projet ; aide « Un projet garde son backend. Pour en changer, créez un nouveau projet puis supprimez l'ancien. »), image (`#pjf-image`), options, utilisateur ; **aucun champ « Backend prefere »** ; aucun bouton « Demarrer (fichiers seulement) » | | |
-| 3 | Page Environnement | Approbation du depot (`#pjf-trustreview` « Revoir »), env.yaml (`#pjf-env`), apercu fusionne, zone repliee « 🗑 Supprimer le projet » en bas | | |
+| 2 | Page Exécution (admin **et** utilisateur) | Backend (`#pjf-backend`, **lecture seule / grise**, affiche le backend du projet ; aide « Un projet garde son backend. Pour en changer, créez un nouveau projet puis supprimez l'ancien. »), image (`#pjf-image`), options, utilisateur, **zone repliee « 🗑 Supprimer le projet » en bas (#344)** ; **aucun champ « Backend prefere »** ; aucun bouton « Demarrer (fichiers seulement) » | | |
+| 3 | Page Environnement | Approbation du depot (`#pjf-trustreview` « Revoir »), env.yaml (`#pjf-env`), apercu fusionne ; **aucune** zone « Supprimer le projet » sur cette page | | |
 | 4 | Declencher un probleme d'approbation / un lien vers `pjf-image` depuis un bandeau ou une pastille | L'onglet bascule sur la page qui porte l'ancre (Exécution pour `pjf-image`, Environnement pour `pjf-env`) | | |
 | 5 | Utilisateur (non admin) : page Exécution | Meme `#pjf-backend` **lecture seule / grise** que pour l'admin (admin = utilisateur), meme aide « Un projet garde son backend. Pour en changer, créez un nouveau projet puis supprimez l'ancien. » ; image et options comme avant | | |
 
