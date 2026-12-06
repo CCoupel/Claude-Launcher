@@ -1418,7 +1418,7 @@ R1 de `backends.yaml` par `adminOnly: true`. `user.session = {duration, refresh}
   `démarrage`, `git init` ; `git` dans l'espace utilisateur (clonage dans le conteneur, `CreateProjectFull`) :
   `préparation`, `création du conteneur`, `démarrage`, `clonage` ; `git` d'un projet hôte de l'admin : étapes du
   clonage local (`préparation`, `réception`, `résolution des deltas`, `extraction`) ; projet hôte de l'admin
-  (`empty`/`template`) : `préparation`, `git init`.
+  (`empty`/`template`) : `préparation`, `git init` (+ `démarrage` quand un backend conteneur est choisi).
 - `phase` (étape `démarrage` seulement) : libellé de la phase du conteneur, **le même texte** que la ligne du terminal
   d'ouverture (`user-backends.md` §5 bis « Progression affichée », groupes `commun` / `projet`), préfixé du groupe ;
   texte déjà filtré par le serveur, affiché en `textContent`.
@@ -1433,6 +1433,7 @@ R1 de `backends.yaml` par `adminOnly: true`. `user.session = {duration, refresh}
 ### `createCancel` **[CHANGED]**
 Valable pour **toutes les sources** : arrête le job (clonage tué, attente de démarrage annulée en moins de 2 s) puis
 défait la création comme un abandon (règle #302 : objet, dossier créé par cet appel et entrée retirés).
+Projet hôte de l'admin : l'annulation n'est possible **que jusqu'au démarrage** ; une fois l'étape `démarrage` lancée, `createCancel` répond `{ok:false, msg:"annulation impossible : …"}` (le projet est créé ; le supprimer ensuite).
 
 ### Réponses de `/api/call` et erreurs de transport **[NEW]** (#351)
 - Le serveur répond **toujours** en JSON : `{ "result": … }` ou `{ "error": "<message>" }` (statut 200), ou un refus

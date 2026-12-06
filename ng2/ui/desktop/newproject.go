@@ -132,6 +132,9 @@ func jobSteps(source string, userSpace, container bool) []string {
 		}
 		return s
 	}
+	if container {
+		return []string{"préparation", "git init", "démarrage"}
+	}
 	return []string{"préparation", "git init"}
 }
 
@@ -203,6 +206,8 @@ type createJob struct {
 	NewJob
 	cancel context.CancelFunc
 	ctx    context.Context
+	// noCancel : le démarrage du conteneur est lancé (admin) : l'annulation n'est plus possible, elle est refusée avec un message (revue #351)
+	noCancel bool
 }
 
 // newJobSnapLocked : copie de l'état de la création (verrou propre, indépendant de a.mu).
@@ -361,6 +366,7 @@ func (a *App) startCreateJob(in createArgs, source, dir string, undo func() stri
 			}
 		}
 		if in.Backend != "" {
+			a.setJob(id, func(j *createJob) { j.noCancel = true })
 			step("démarrage")
 		}
 		// « terminé » seulement si le projet s'ouvre ; sinon échec visible (le projet créé reste en place : kept)
@@ -404,15 +410,19 @@ func (a *App) holdJob(id string) {
 func (a *App) createCancel(id string) (any, error) {
 	a.jobMu.Lock()
 	j := a.job
-	a.jobMu.Unlock()
 	if j == nil || j.ID != id {
+		a.jobMu.Unlock()
 		return map[string]any{"ok": false, "msg": "aucune création"}, nil
 	}
 	if j.State == "running" {
+		noCancel := j.noCancel
+		a.jobMu.Unlock()
+		if noCancel {
+			return map[string]any{"ok": false, "msg": "annulation impossible : le projet est créé, son démarrage est en cours (annulation possible jusqu'au démarrage) — supprime-le ensuite si besoin"}, nil
+		}
 		j.cancel()
 		return map[string]any{"ok": true}, nil
 	}
-	a.jobMu.Lock()
 	a.job = nil
 	a.jobMu.Unlock()
 	a.changed()
