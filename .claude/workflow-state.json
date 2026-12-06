@@ -405,7 +405,8 @@
             ]
           }
         },
-        "note": "#355 différé jusqu au conteneur compagnon #363 (LOT-7)"
+        "note": "#355 différé jusqu au conteneur compagnon #363 (LOT-7)",
+        "security": "audit LOT-6 : OK AVEC RÉSERVES 91/100 ; F1 F2 I1-I3 suivis dans #365"
       },
       "LOT-7": {
         "status": "pending",
