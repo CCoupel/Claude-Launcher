@@ -254,7 +254,7 @@ func (e Engine) CollectFilesMode() (closed []string) {
 		return nil
 	}
 	for _, p := range ps {
-		if !p.Running {
+		if !p.Running && !p.FilesMode { // le mode « fichiers » n'est plus « running » (découverte) : c'est justement lui que le ramasse-miettes referme
 			continue
 		}
 		obj := p.Object

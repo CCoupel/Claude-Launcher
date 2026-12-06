@@ -276,7 +276,7 @@ func (u *userSpace) invalidateSoft(id string, running *bool) {
 				if core.UserProjectID(p.Backend, p.Category, p.Project) == id && p.Running != *running {
 					nd := *d
 					nd.projects = append([]core.UserProject(nil), d.projects...)
-					nd.projects[i].Running = *running
+					nd.projects[i].Running, nd.projects[i].FilesMode = *running, false // sondé : ouvert ou arrêté, jamais « fichiers »
 					u.proj.disc[p.Backend] = &nd
 					break
 				}
