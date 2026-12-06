@@ -105,7 +105,7 @@ const userEnvDeposit = `umask 077; mkdir -p "$1" && cat > "$1/env.new" && mv -f 
 
 // deliverUserEnv : dépose l'environnement dans le conteneur (exec sous l'uid, stdin) ; le contenu ne figure jamais dans un argv.
 func (e Engine) deliverUserEnv(ctx context.Context, obj string, g envGroups) error {
-	if n, ok := e.userBootNumOK(obj); ok && n >= 1 && n < 6 {
+	if n, ok := e.userBootNumOK(obj); !ok || n < 6 { // version illisible : traitée comme un ancien conteneur (mineur 22, #361)
 		g = envGroups{Project: g.merged()} // script d'avant les groupes : il ignore CL_*_COMMON — tout est fusionné dans CL_PKGS / CL_SETUP (#335)
 	}
 	content, err := userEnvFileGroups(g)

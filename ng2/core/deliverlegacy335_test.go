@@ -14,10 +14,14 @@ func TestDeliverFormatAncienPourBootInferieur6_335(t *testing.T) {
 	for _, c := range []struct {
 		label  string
 		legacy bool
-	}{{"5", true}, {"3", true}, {"6", false}} {
+	}{{"5", true}, {"3", true}, {"6", false}, {"FAIL", true}} {
 		e := Engine{rcBackend(t)}
 		dir := t.TempDir()
-		script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\ncase \"$1\" in\n inspect) case \"$*\" in *cl.boot*) echo " + c.label + " ;; *) echo true ;; esac ;;\n exec) case \"$*\" in *env.new*) cat > \"" + dir + "/stdin\" ;; esac ;;\nesac\nexit 0\n"
+		bootOut := "echo " + c.label
+		if c.label == "FAIL" { // lecture de la version impossible : traité comme un ancien conteneur, le setup n'est jamais perdu (mineur 22)
+			bootOut = "echo illisible"
+		}
+		script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\ncase \"$1\" in\n inspect) case \"$*\" in *cl.boot*) " + bootOut + " ;; *) echo true ;; esac ;;\n exec) case \"$*\" in *env.new*) cat > \"" + dir + "/stdin\" ;; esac ;;\nesac\nexit 0\n"
 		if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
