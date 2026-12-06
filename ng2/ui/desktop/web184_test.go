@@ -228,7 +228,14 @@ func TestWebAccessNoneKeepsHostOriginMethodAndJSONChecks(t *testing.T) {
 	}
 	// sondes sans session ni contrôle de Host
 	for _, path := range []string{"/healthz", "/readyz"} {
-		if r, _ := w171Do(t, p, "GET", path, "10.1.2.3:"+strconv.Itoa(p), nil, ""); r.StatusCode != 200 {
+		// /readyz répond 503 tant que le chargement initial de l'arbre n'est pas fini (voulu) : sous charge (CI) il dure — attente avec échéance (#364)
+		var r *http.Response
+		for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			if r, _ = w171Do(t, p, "GET", path, "10.1.2.3:"+strconv.Itoa(p), nil, ""); r.StatusCode == 200 || time.Now().After(end) {
+				break
+			}
+		}
+		if r.StatusCode != 200 {
 			t.Errorf("%s : %d", path, r.StatusCode)
 		}
 	}
