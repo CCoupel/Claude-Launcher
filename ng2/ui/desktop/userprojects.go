@@ -942,7 +942,9 @@ func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateO
 		err := u.sp.CreateProjectFull(ctx, e, a.Category, a.Name, o)
 		if err != nil {
 			var kept *core.ProjectKeptError
-			if !errors.As(err, &kept) { // tout est défait (échec, annulation) : la trace rangée par une découverte pendant la création est effacée — sinon « introuvable » reste dans l'arbre (QA 6.2 sc.52.3)
+			var limit core.ErrProjectLimit
+			// refus de nom pris / de limite : l'objet et la trace existants sont ceux d'un AUTRE projet — jamais purgés. Les deux gestes ci-dessous ne sont pas atomiques avec une lecture en vol (marque « défait » puis purge) : une lecture qui rend l'objet avant son retrait peut ranger la trace, la prochaine lecture la reclasse « disparu » (Purger) — fenêtre de quelques ms, acceptée.
+			if !errors.As(err, &kept) && !errors.As(err, &limit) && !core.IsNameTaken(err) { // tout est défait (échec, annulation) : la trace rangée par une découverte pendant la création est effacée — sinon « introuvable » reste dans l'arbre (QA 6.2 sc.52.3)
 				u.proj.mu.Lock()
 				if u.proj.undone == nil {
 					u.proj.undone = map[string]time.Time{}
