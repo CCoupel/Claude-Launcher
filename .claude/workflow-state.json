@@ -397,7 +397,12 @@
               361,
               362
             ],
-            "note": "#336 #361 #362 EN COURS"
+            "note": "#336 #361 #362 EN COURS ; VALID-HUMAINE (robustesse-projets-336-361-362, sc. 61-70)",
+            "valid_humaine": [
+              336,
+              361,
+              362
+            ]
           }
         },
         "note": "#355 différé jusqu au conteneur compagnon #363 (LOT-7)"
