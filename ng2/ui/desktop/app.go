@@ -581,7 +581,11 @@ func (a *App) rescan() {
 	nodes := core.ScanTree(a.conf().Roots)
 	a.mu.Lock()
 	if reflect.DeepEqual(nodes, a.nodes) {
+		roots := a.conf().Roots
 		a.mu.Unlock()
+		if c, ok := cachedTree(roots); !ok || !reflect.DeepEqual(c, nodes) { // le scan fait foi : un cache qui cite un projet supprimé (ou absent) est réécrit même quand l'arbre en mémoire n'a pas changé (#362)
+			saveTree(roots, nodes)
+		}
 		return
 	}
 	known := map[string]bool{}
@@ -596,6 +600,9 @@ func (a *App) rescan() {
 			fresh = append(fresh, p)
 		}
 		delete(known, p)
+	}
+	if a.sel != "" && known[a.sel] { // la sélection pointait un projet disparu (supprimé, cache périmé) : plus de projet fantôme sélectionné (#362)
+		a.sel = ""
 	}
 	for p := range known {
 		delete(a.git, p)
