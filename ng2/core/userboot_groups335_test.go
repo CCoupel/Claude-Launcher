@@ -50,6 +50,9 @@ func TestBootGroupsScriptOrdreEtMarqueurs335(t *testing.T) {
 	}
 }
 
+// fake335Logs : journal rendu par « logs » du prochain faux docker (refus du bootstrap).
+var fake335Logs string
+
 // fakeDocker335 : faux docker dont le conteneur annonce la suite de phases (une par lecture du marqueur « phase ») puis devient prêt.
 // label = valeur de cl.boot du conteneur.
 func fakeDocker335(t *testing.T, label string, phases []string, ready bool) (e Engine) {
@@ -57,6 +60,10 @@ func fakeDocker335(t *testing.T, label string, phases []string, ready bool) (e E
 	unixOnly(t)
 	e = Engine{rcBackend(t)}
 	dir := t.TempDir()
+	if fake335Logs != "" {
+		_ = os.WriteFile(filepath.Join(dir, "logs"), []byte(fake335Logs), 0o644)
+		fake335Logs = ""
+	}
 	_ = os.WriteFile(filepath.Join(dir, "phases"), []byte(strings.Join(phases, "\n")+"\n"), 0o644)
 	rd := "exit 1"
 	if ready {
@@ -74,7 +81,8 @@ case "$1" in
       *"cat "*) exit 1 ;;
       *) : ;;
     esac ;;
-  ps|logs) : ;;
+  logs) [ -f "$D/logs" ] && cat "$D/logs" ;;
+  ps) : ;;
 esac
 exit 0
 `
@@ -192,5 +200,33 @@ func TestProgressUnSeulTitreParGroupeSurPlusieursAttentes335(t *testing.T) {
 		if n := strings.Count(s, w); n != 1 {
 			t.Errorf("%q affiché %d fois, attendu 1\n%q", w, n, s)
 		}
+	}
+}
+
+// QA 6.2 sc.58.1 : un setup en échec — la ligne de SA phase est ouverte puis fermée par ✗ (pas la phase précédente), avec la commande filtrée.
+func TestProgressEchecDeSetupMarqueLaBonneLigne335(t *testing.T) {
+	fake335Logs = bootMarker + "x\nsetup en échec : commande 1/1 (exit 1)\n"
+	e := fakeDocker335(t, "6", []string{"packages", "setup 1/1"}, false)
+	userEnvDelivered.Store("cl-x", envGroups{Project: EnvSpec{Packages: []string{"tree"}, Setup: []string{"false https://bob:pw12345@h/x"}}})
+	defer userEnvDelivered.Delete("cl-x")
+	var out bytes.Buffer
+	_, err := e.waitUserReadyEnv(context.Background(), "cl-x", &out, 30*time.Second, false)
+	if err == nil || !strings.Contains(err.Error(), "setup en échec") {
+		t.Fatalf("erreur = %v, attendu le refus « setup en échec »", err)
+	}
+	s := out.String()
+	i := strings.LastIndex(s, "\x1b[31m✗")
+	if i < 0 {
+		t.Fatalf("aucun ✗ rouge\n%q", s)
+	}
+	line := s[i:]
+	if !strings.Contains(line, "setup du projet 1/1") || !strings.Contains(line, "false") {
+		t.Errorf("✗ sur la mauvaise ligne : %q", line)
+	}
+	if strings.Contains(line, "pw12345") || regexp.MustCompile(`\d+ s`).FindString(line) == "" {
+		t.Errorf("ligne en échec : secret affiché ou durée absente : %q", line)
+	}
+	if !strings.Contains(s, "\x1b[32m✓\x1b[0m paquets du projet") {
+		t.Errorf("la phase précédente doit être fermée par ✓\n%q", s)
 	}
 }

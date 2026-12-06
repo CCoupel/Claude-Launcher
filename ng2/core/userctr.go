@@ -175,6 +175,24 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 	if e.B.K8s() {
 		restarts0 = e.podRestarts(ctx, obj)
 	}
+	// showPhase : la ligne d'une phase nouvelle (une seule par phase : un conteneur qui redémarre en boucle ne répète pas)
+	showPhase := func(ph string) {
+		if ph == lastPhase {
+			return
+		}
+		if !said[ph] {
+			if !bootKnown {
+				boot, bootKnown = e.userBootNumOK(obj) // lecture échouée : version inconnue, réessayée à la phase suivante
+			}
+			g, have := userEnvDelivered.Load(obj)
+			eg, _ := g.(envGroups)
+			if grp, msg := phaseInfo(ph, boot > 0 && boot < 6, eg, have); msg != "" {
+				said[ph] = true
+				pl.begin(grp, msg)
+			}
+		}
+		lastPhase = ph
+	}
 	mk, known := "", false // dossier des marqueurs : lu une fois (le label du conteneur ne change pas), réessayé tant que l'objet est illisible
 	for tries := 1; ; tries++ {
 		if ctx.Err() != nil {
@@ -210,25 +228,19 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 					return true, nil
 				} else if ph == "files" && stopAtEnv { // le conteneur démarre en mode « fichiers » (marqueur resté) : jamais « prêt » ; l'appelant le referme et le redémarre
 					return false, errStillFilesMode
-				} else if ph != lastPhase {
-					if !said[ph] { // une seule ligne par phase (un conteneur qui redémarre en boucle ne répète pas)
-						if !bootKnown {
-							boot, bootKnown = e.userBootNumOK(obj) // lecture échouée : version inconnue, réessayée à la phase suivante
-						}
-						g, have := userEnvDelivered.Load(obj)
-						eg, _ := g.(envGroups)
-						if grp, msg := phaseInfo(ph, boot > 0 && boot < 6, eg, have); msg != "" {
-							said[ph] = true
-							pl.begin(grp, msg)
-						}
-					}
-					lastPhase = ph
+				} else {
+					showPhase(ph)
 				}
 			}
 		}
 		pl.tick()         // la ligne de la phase en cours est réécrite sur place avec le temps écoulé
 		if tries%3 == 0 { // le conteneur s'est peut-être arrêté sur un refus du bootstrap : sa raison, tout de suite, plutôt qu'au bout du délai
 			if r := e.bootstrapRefusalSince(ctx, obj, restarts0); r != "" {
+				if known { // la phase en échec (ex. une commande de setup) n'a peut-être pas encore été lue : sa ligne est ouverte avant d'être fermée par ✗ (QA 6.2 sc.58.1)
+					if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/phase")), 64); err == nil {
+						showPhase(strings.TrimSpace(string(b)))
+					}
+				}
 				recordFail(ctx, r)
 				e.stopObj(obj) // pas de redémarrage en boucle d'un conteneur qui refuse : arrêté, conservé
 				return false, errors.New(r)
