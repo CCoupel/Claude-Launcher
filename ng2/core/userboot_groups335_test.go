@@ -230,3 +230,33 @@ func TestProgressEchecDeSetupMarqueLaBonneLigne335(t *testing.T) {
 		t.Errorf("la phase précédente doit être fermée par ✓\n%q", s)
 	}
 }
+
+// Revue LOT-6 mineur 30 (#361) : conteneur qui redémarre en boucle — une phase déjà dite qui revient ne laisse pas la ligne précédente ouverte pour y recevoir le ✗ du refus.
+func TestProgressBoucleSansEchecSurLaMauvaiseLigne361(t *testing.T) {
+	fake335Logs = bootMarker + "x\nsetup en échec : commande 1/1 (exit 1)\n"
+	e := fakeDocker335(t, "6", []string{"packages", "setup 1/1", "packages"}, false)
+	userEnvDelivered.Store("cl-x", envGroups{Project: EnvSpec{Packages: []string{"tree"}, Setup: []string{"make"}}})
+	defer userEnvDelivered.Delete("cl-x")
+	var out bytes.Buffer
+	if _, err := e.waitUserReadyEnv(context.Background(), "cl-x", &out, 30*time.Second, true); err == nil {
+		t.Fatal("refus attendu")
+	}
+	s := out.String()
+	if i := strings.Index(s, "\x1b[31m✗"); i >= 0 {
+		t.Errorf("✗ posé alors que la phase qui échoue n'est pas ouverte : %q", s[i:])
+	}
+	if !strings.Contains(s, "\x1b[32m✓\x1b[0m setup du projet 1/1") {
+		t.Errorf("la phase terminée doit être close par ✓\n%q", s)
+	}
+}
+
+// R2 (QA 6.2) : jamais deux « … » de suite en fin de ligne.
+func TestPhaseInfoUneSeuleEllipse361(t *testing.T) {
+	g := envGroups{Project: EnvSpec{Packages: []string{strings.Repeat("p", 80)}, Setup: []string{"echo " + strings.Repeat("x", 90)}}}
+	for _, ph := range []string{"packages", "setup 1/1"} {
+		_, txt := phaseInfo(ph, false, g, true)
+		if strings.Contains(txt, "……") {
+			t.Errorf("%s : %q", ph, txt)
+		}
+	}
+}

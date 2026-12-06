@@ -180,7 +180,9 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 		if ph == lastPhase {
 			return
 		}
-		if !said[ph] {
+		if said[ph] { // phase déjà dite (conteneur qui redémarre en boucle) : la ligne ouverte est close par ✓, jamais laissée ouverte pour recevoir un ✗ d'une autre phase (#361, mineur 30)
+			pl.close(true)
+		} else {
 			if !bootKnown {
 				boot, bootKnown = e.userBootNumOK(obj) // lecture échouée : version inconnue, réessayée à la phase suivante
 			}

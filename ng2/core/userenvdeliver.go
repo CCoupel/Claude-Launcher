@@ -116,14 +116,15 @@ func (e Engine) deliverUserEnv(ctx context.Context, obj string, g envGroups) err
 	if !known {
 		return errors.New("environnement du projet non transmis au conteneur : dossier des marqueurs illisible")
 	}
+	userEnvDelivered.Store(obj, g) // AVANT le dépôt : le script lit l'environnement dès qu'il est déposé, ses premières phases (paquets communs…) sont affichées avec leurs noms (R2, QA 6.2)
 	c := e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "sh", "-c", userEnvDeposit, "sh", mk))
 	c.Stdin = strings.NewReader(content)
 	var out bytes.Buffer
 	c.Stdout, c.Stderr = &out, &out
 	if err := c.Run(); err != nil {
+		userEnvDelivered.Delete(obj)
 		return fmt.Errorf("environnement du projet non transmis au conteneur : %s", ScrubMessage(firstLine(out.String(), err)))
 	}
-	userEnvDelivered.Store(obj, g) // noms de paquets et commandes affichés pendant le démarrage (#335)
 	return nil
 }
 

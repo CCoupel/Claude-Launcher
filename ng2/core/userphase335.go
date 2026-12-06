@@ -38,6 +38,14 @@ var userEnvDelivered sync.Map
 
 const phaseDetailMax = 60
 
+// withEllipsis : « … » de fin de ligne, sans doubler celui d'une coupe ou d'un masque (R2 de la QA 6.2).
+func withEllipsis(s string) string {
+	if strings.HasSuffix(s, "…") {
+		return s
+	}
+	return s + "…"
+}
+
 var (
 	phaseBearerRE  = regexp.MustCompile(`(?i)(\b(?:bearer|basic)\s+)\S+`)
 	phaseURLCredRE = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/@]+@`)                                                                           // https://user:pw@hôte → https://…@hôte
@@ -95,7 +103,7 @@ func phaseInfo(ph string, legacy bool, g envGroups, have bool) (group, text stri
 		if !have || len(list) == 0 {
 			return label + "…"
 		}
-		return fmt.Sprintf("%s (%d) : %s…", label, len(list), phaseDetail(strings.Join(list, ", ")))
+		return fmt.Sprintf("%s (%d) : %s", label, len(list), withEllipsis(phaseDetail(strings.Join(list, ", "))))
 	}
 	setup := func(label string, lines []string, rest string) string {
 		i, ok := idx(rest)
@@ -104,7 +112,7 @@ func phaseInfo(ph string, legacy bool, g envGroups, have bool) (group, text stri
 		}
 		t := label + " " + rest
 		if have && i >= 1 && i <= len(lines) {
-			return t + " : " + phaseDetail(lines[i-1]) + "…"
+			return t + " : " + withEllipsis(phaseDetail(lines[i-1]))
 		}
 		return t + "…"
 	}
