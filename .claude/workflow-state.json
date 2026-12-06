@@ -369,21 +369,22 @@
         "gate": "GATE LOT unique en fin de LOT-6.3",
         "sublots": {
           "LOT-6.1": {
-            "status": "in_progress",
+            "status": "qa",
             "issues": [
               360,
               331,
               332,
               364
             ],
-            "note": "CI : tests instables"
+            "note": "#360 #332 revus OK, en QA ; #331 non reproduit (fermer apres QA) ; #364 PRET"
           },
           "LOT-6.2": {
-            "status": "pending",
+            "status": "in_progress",
             "issues": [
               351,
               335
-            ]
+            ],
+            "note": "#351 T4/T5 revus, #335 T6 en cours"
           },
           "LOT-6.3": {
             "status": "pending",
