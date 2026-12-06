@@ -926,6 +926,7 @@ func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateO
 	o.Progress = func(step string, pct int) {
 		u.setJob(jid, func(j *createJob) { j.Step, j.Pct = step, pct; j.stepTo(step) })
 	}
+	o.Phase = func(phase string) { u.setJob(jid, func(j *createJob) { j.setPhase(phase) }) } // même texte que la ligne du terminal d'ouverture (#335)
 	go func() {
 		defer cancel()
 		err := u.sp.CreateProjectFull(ctx, e, a.Category, a.Name, o)

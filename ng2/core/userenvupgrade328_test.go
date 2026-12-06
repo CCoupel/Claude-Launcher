@@ -62,7 +62,7 @@ func TestUpgradeV3RefusedNoSecondQuestionNoRestart328(t *testing.T) {
 func TestUpgradeV3AcceptedUpgrades328(t *testing.T) {
 	u := withEnv328(t, upgDocker(t, "3", true))
 	_, calls, out := u.open(t, "o\n")
-	if !strings.Contains(calls, "create ") || !strings.Contains(calls, "--label=cl.boot=5") {
+	if !strings.Contains(calls, "create ") || !strings.Contains(calls, "--label=cl.boot=6") {
 		t.Errorf("mise à niveau attendue :\n%s", short328(calls))
 	}
 	if !strings.HasPrefix(strings.TrimSpace(out), "Le conteneur a été créé par une version antérieure du démarrage (paquets et setup") {
@@ -123,7 +123,7 @@ func TestUpgradeV4RefusedNoSecondQuestionNoRestart340(t *testing.T) {
 func TestUpgradeV4AcceptedUpgrades340(t *testing.T) {
 	u := withEnv328(t, upgDocker(t, "4", true))
 	_, calls, out := u.open(t, "o\n")
-	if !strings.Contains(calls, "create ") || !strings.Contains(calls, "--label=cl.boot=5") {
+	if !strings.Contains(calls, "create ") || !strings.Contains(calls, "--label=cl.boot=6") {
 		t.Errorf("mise à niveau attendue :\n%s", short328(calls))
 	}
 	for _, bad := range []string{"sans gh ni sudo", "gh absent", "gh et sudo manquent"} {
@@ -137,7 +137,7 @@ func TestUpgradeV4AcceptedUpgrades340(t *testing.T) {
 func TestUpgradeV4NoSessionAndCurrentUntouched340(t *testing.T) {
 	u := withEnv328(t, upgDocker(t, "4", false))
 	_, calls, out := u.open(t, "<none>")
-	if !strings.Contains(calls, "--label=cl.boot=5") || strings.Contains(out, "[o/N]") {
+	if !strings.Contains(calls, "--label=cl.boot=6") || strings.Contains(out, "[o/N]") {
 		t.Errorf("sans session : recréation sans question attendue :\n%s\n%s", short328(calls), out)
 	}
 	cur := withEnv328(t, upgDocker(t, userBootVersion, false))

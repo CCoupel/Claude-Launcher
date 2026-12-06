@@ -167,6 +167,9 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 	start := time.Now()
 	deadline := start.Add(wait)
 	lastPhase, said := "", map[string]bool{}
+	pl := newPhaseLine(ctx, out)
+	defer func() { pl.close(err == nil) }() // la ligne ouverte est fermée (✓ ou ✗) avant tout autre texte de l'appelant
+	boot, bootKnown := 0, false
 	restarts0 := -1 // k8s : redémarrages du conteneur au début de l'attente (un redémarrage ensuite = sortie sur refus, lue dans le journal précédent, #348)
 	if e.B.K8s() {
 		restarts0 = e.podRestarts(ctx, obj)
@@ -198,21 +201,27 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 		if known && (tries%3 == 1 || stopAtEnv) { // phase du démarrage (écrite par le script sous l'uid) : dite quand elle change
 			if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/phase")), 64); err == nil {
 				if ph := strings.TrimSpace(string(b)); stopAtEnv && ph == "env" {
+					pl.begin(phaseInfo("env", false, envGroups{}, false))
 					return true, nil
 				} else if ph == "files" && stopAtEnv { // le conteneur démarre en mode « fichiers » (marqueur resté) : jamais « prêt » ; l'appelant le referme et le redémarre
 					return false, errStillFilesMode
 				} else if ph != lastPhase {
-					if msg := userPhaseText(ph); msg != "" && !said[ph] { // une seule ligne par phase (un conteneur qui redémarre en boucle ne répète pas)
-						said[ph] = true
-						fmt.Fprintf(out, "\033[2m… %s\033[0m\r\n", msg)
+					if !said[ph] { // une seule ligne par phase (un conteneur qui redémarre en boucle ne répète pas)
+						if !bootKnown {
+							boot, bootKnown = e.userBootNum(obj), true
+						}
+						g, have := userEnvDelivered.Load(obj)
+						eg, _ := g.(envGroups)
+						if grp, msg := phaseInfo(ph, boot > 0 && boot < 6, eg, have); msg != "" {
+							said[ph] = true
+							pl.begin(grp, msg)
+						}
 					}
 					lastPhase = ph
 				}
 			}
 		}
-		if tries%15 == 0 { // le bootstrap installe les outils : l'attente est dite, avec le temps écoulé
-			fmt.Fprintf(out, "\033[2m… démarrage du conteneur en cours (%d s)\033[0m\r\n", int(time.Since(start).Seconds()))
-		}
+		pl.tick()         // la ligne de la phase en cours est réécrite sur place avec le temps écoulé
 		if tries%3 == 0 { // le conteneur s'est peut-être arrêté sur un refus du bootstrap : sa raison, tout de suite, plutôt qu'au bout du délai
 			if r := e.bootstrapRefusalSince(ctx, obj, restarts0); r != "" {
 				recordFail(ctx, r)
@@ -229,24 +238,6 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 		case <-time.After(time.Second):
 		}
 	}
-}
-
-// userPhaseText : texte de progression d'une phase du démarrage (marqueur « phase »).
-func userPhaseText(ph string) string {
-	switch ph {
-	case "tools":
-		return "installation des outils (tmux, git, curl, sudo, gh)…"
-	case "sudo":
-		return "configuration de sudo…"
-	case "env":
-		return "lecture de l'environnement du projet…"
-	case "packages":
-		return "installation des paquets du projet…"
-	}
-	if r, ok := strings.CutPrefix(ph, "setup "); ok && len(r) <= 12 && strings.Trim(r, "0123456789/") == "" {
-		return "setup " + r + "…"
-	}
-	return ""
 }
 
 // toolsMissingRefusal : refus nommé d'après le marqueur « tools-missing:<outils> » (« gh:norepo » : gh absent des dépôts de l'image, §5 bis étape 5).
@@ -430,7 +421,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		}
 	default:
 		// cl.boot=4 qui ATTEND l'environnement (phase env) : dépôt seul, sans redémarrage ni question (applyOpenEnv, atEnv)
-		envNotes = e.applyOpenEnv(wctx, obj, merged, fp, atEnv, Asker{Out: out, In: t.In}, out)
+		envNotes = e.applyOpenEnv(wctx, obj, envGroups{Common: common, Project: env}, fp, atEnv, Asker{Out: out, In: t.In}, out)
 	}
 	if err := envNotes.err; err != nil {
 		return CtrOpen{}, err

@@ -25,7 +25,7 @@ const (
 	UserMarkDir       = "/var/lib/claude-launcher"
 	UserMarkDirLegacy = "/space/.claude-launcher"
 	userBootLabel     = "cl.boot"
-	userBootVersion   = "5" // 5 : démarrage « fichiers seulement » (#340) ; 2 : marqueurs hors volume (#318) ; 3 : modèle sudo, gh requis (#304, #330) ; 4 : paquets et setup avant « prêt » (#328)
+	userBootVersion   = "6" // 6 : groupes Commun / Projet (#335) ; 5 : démarrage « fichiers seulement » (#340) ; 2 : marqueurs hors volume (#318) ; 3 : modèle sudo, gh requis (#304, #330) ; 4 : paquets et setup avant « prêt » (#328)
 )
 
 // userEnvPairs : environnement fixé par le launcher pour le traitement.
@@ -260,7 +260,7 @@ const UserEnvReceive = `EF="$K/env"`
 //   - les variables CL_* du projet sont retirées de l'environnement avant la suite (jamais dans le pid1 final).
 //
 // Variables attendues : SP, K, L, U, G, miss, ph(), aptupd() et upd (UserToolsEssential), PM.
-const UserEnvPhases = `num() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
+const userEnvPhasesHead = `num() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
 lmask() { if sed 's#://[^ ]*@#://***@#g' "$L" > "$L.new" 2>/dev/null && mv -f "$L.new" "$L"; then chmod 0644 "$L" 2>/dev/null; else rm -f "$L.new" 2>/dev/null; fi; } # masque les identifiants d'URL AVANT de rendre le journal lisible par l'uid (masquage en échec = reste en 0600)
 if [ -z "$miss" ]; then
   chmod 0600 "$L" 2>/dev/null # le journal ne redevient lisible qu'après masquage (lmask), y compris sur échec
@@ -272,21 +272,26 @@ if [ -z "$miss" ]; then
     while IFS= read -r envl; do
       v=${envl#*=}
       case "${envl%%=*}" in
-        CL_PKGS) CL_PKGS=$v ;; CL_SETUP) CL_SETUP=$v ;; CL_WATCH) CL_WATCH=$v ;; CL_ENV_FP) CL_ENV_FP=$v ;;
+        CL_PKGS) CL_PKGS=$v ;; CL_PKGS_COMMON) CL_PKGS_COMMON=$v ;; CL_SETUP) CL_SETUP=$v ;; CL_SETUP_COMMON) CL_SETUP_COMMON=$v ;; CL_WATCH) CL_WATCH=$v ;; CL_ENV_FP) CL_ENV_FP=$v ;;
         CL_TIMEOUT_PACKAGES) CL_TIMEOUT_PACKAGES=$v ;; CL_TIMEOUT_SETUP_COMMAND) CL_TIMEOUT_SETUP_COMMAND=$v ;; CL_TIMEOUT_SETUP) CL_TIMEOUT_SETUP=$v ;;
       esac
     done < "$EF"
     rm -f "$EF" 2>/dev/null
     case "$CL_ENV_FP" in *[!0-9a-f]*) CL_ENV_FP="" ;; esac
     case "$CL_SETUP" in *[!A-Za-z0-9+/=]*) echo "setup en échec : environnement du projet invalide (CL_SETUP)" >&2; lmask; exit 1 ;; esac
+    case "$CL_SETUP_COMMON" in *[!A-Za-z0-9+/=]*) echo "setup en échec : environnement commun invalide (CL_SETUP_COMMON)" >&2; lmask; exit 1 ;; esac
   fi
   TP=$(num "$CL_TIMEOUT_PACKAGES" 300); TSC=$(num "$CL_TIMEOUT_SETUP_COMMAND" 300); TS=$(num "$CL_TIMEOUT_SETUP" 900)
   # ── 4 bis : paquets, en root ──
   PRC="${CL_POLICY_RC_PATH:-/usr/sbin/policy-rc.d}"; cp=""
   # F4 : un policy-rc.d ORPHELIN du lanceur (SIGKILL, OOM : repère « # cl-boot ») bloquerait les services pour toute la vie du conteneur ; celui de l'image (sans repère) n'est jamais touché
   if [ -f "$PRC" ] && head -n 3 "$PRC" 2>/dev/null | grep -qx '# cl-boot'; then rm -f "$PRC" 2>/dev/null; fi
-  pk=""; np=0; seen=" "; unk=""; set -f
-  for w in $CL_PKGS; do
+  SLC=$(printf %s "$CL_SETUP_COMMON" | base64 -d 2>/dev/null); pdl=""; sdl="" # setup commun décodé (empreinte du groupe projet) ; budgets de temps communs aux deux groupes
+`
+
+// userEnvPkgsTpl : un groupe de paquets (@PKGS@ : variable, @PHPK@ : phase, @LABEL@ : libellé du journal).
+const userEnvPkgsTpl = `  pk=""; np=0; seen=" "; unk=""; set -f
+  for w in $@PKGS@; do
     p=""; n=$w
     case $w in *:*) p=${w%%:*}; n=${w#*:} ;; esac
     case $p in ''|apt|apk|dnf|zypper|yum|microdnf) ;; *) echo "paquet refusé (gestionnaire inconnu) : $w" >> "$L"; continue ;; esac
@@ -304,7 +309,7 @@ if [ -z "$miss" ]; then
   done
   set +f
   if [ -n "$pk" ]; then
-    ph packages; echo "-- paquets du projet :$pk" >> "$L"
+    ph @PHPK@; echo "-- @LABEL@ :$pk" >> "$L"
     todo=""
     aexact() { apt-cache pkgnames "$1" 2>/dev/null | grep -qxF -- "$1"; } # M1 : apt-get install lit un nom inconnu comme une EXPRESSION (« x.deb » = des centaines de paquets) : le nom doit exister À L'IDENTIQUE
     for n in $pk; do
@@ -330,7 +335,7 @@ if [ -z "$miss" ]; then
       if [ "$PM" = apt ] && [ ! -e "$PRC" ] && [ -d "$(dirname "$PRC")" ]; then
         if printf '#!/bin/sh\n# cl-boot\nexit 101\n' > "$PRC" 2>/dev/null && chmod 0755 "$PRC" 2>/dev/null; then prc=1; trap 'rm -f "$PRC"' EXIT; trap 'kill $cp 2>/dev/null; rm -f "$PRC"; exit 143' INT TERM; fi
       fi
-      pdl=$(( $(date +%s) + TP ))
+      [ -n "$pdl" ] || pdl=$(( $(date +%s) + TP )) # timeouts.packages vaut pour les deux transactions réunies
       pt() { r=$(( pdl - $(date +%s) )); [ "$r" -gt 0 ] || return 124; if command -v timeout >/dev/null 2>&1; then echo "timeout $r"; else echo ""; fi; }
       bgrun() { "$@" >>"$L" 2>&1 </dev/null & cp=$!; wait $cp; } # en arrière-plan + wait : un SIGTERM interrompt l'attente (le trap tue l'enfant, retire policy-rc.d et sort)
       pm() { # $1 : préfixe de délai, $2... : paquets
@@ -360,25 +365,22 @@ if [ -z "$miss" ]; then
       fi
     fi
   fi
-  # ── 4 ter : setup, sous l'uid du traitement ──
-  if [ -n "$CL_SETUP" ]; then
-    SL=$(printf %s "$CL_SETUP" | base64 -d 2>/dev/null)
-    H=$(printf %s "$SL" | cksum | cut -d' ' -f1,2 | tr ' ' -)
-    wh=""; oldifs=$IFS; IFS=:; set -f
-    for w in $CL_WATCH; do [ -n "$w" ] && wh="$wh $(cd "${PWD:-/}" 2>/dev/null && $SP sh -c 'cat -- "$1" 2>/dev/null; echo "-$?"' sh "$w" | cksum | cut -d' ' -f1)"; done
-    IFS=$oldifs; set +f
-    H="$H$(printf %s "$wh" | cksum | cut -d' ' -f1)"
-    if ! $SP test -f "$K/setup-$H"; then
-      n=$(printf '%s\n' "$SL" | grep -c .); i=0; sdl=$(( $(date +%s) + TS ))
+`
+
+// userEnvSetupTpl : un groupe de setup (@SETUP@ : variable base64, @HASH@ : calcul de l'empreinte H, @MARK@ : préfixe du marqueur, @RMGLOB@ : anciens marqueurs du groupe, @PHS@ : phase, @SLABEL@ : libellé du journal).
+const userEnvSetupTpl = `  if [ -n "$@SETUP@" ]; then
+    SL=$(printf %s "$@SETUP@" | base64 -d 2>/dev/null)
+@HASH@    if ! $SP test -f "$K/@MARK@-$H"; then
+      n=$(printf '%s\n' "$SL" | grep -c .); i=0; [ -n "$sdl" ] || sdl=$(( $(date +%s) + TS )) # timeouts.setup vaut pour les deux groupes réunis
       HM=/space/.claude/home
-      echo "== setup : $n commande(s)" >> "$L"
+      echo "== @SLABEL@ : $n commande(s)" >> "$L"
       while IFS= read -r line; do
         [ -n "$line" ] || continue
-        i=$((i+1)); ph "setup $i/$n"
+        i=$((i+1)); ph "@PHS@ $i/$n"
         r=$(( sdl - $(date +%s) )); [ "$r" -le 0 ] && { rc=124; sline=$line; break; }
         [ "$r" -gt "$TSC" ] && r=$TSC
         T=""; if command -v timeout >/dev/null 2>/dev/null; then T="timeout -k 5 $r"; fi
-        echo "-- setup $i/$n : $line" >> "$L"
+        echo "-- @PHS@ $i/$n : $line" >> "$L"
         $T $SP env -i HOME="$HM" CLAUDE_CONFIG_DIR=/space/.claude XDG_CONFIG_HOME="$HM/.config" LANG=C.UTF-8 PATH="$HM/.local/bin:$PATH" sh -c "$line" </dev/null >>"$L" 2>&1; rc=$?
         if [ "$rc" != 0 ]; then sline=$line; break; fi
       done <<EOS
@@ -388,11 +390,37 @@ EOS
         m="setup en échec : $sline (code $rc) — voir le journal /var/log/cl-install.log ; le projet est conservé arrêté ; corrige le setup ou rouvre pour réessayer"
         echo "$m" >> "$L"; lmask; echo "$m" >&2; exit 1
       fi
-      $SP sh -c 'rm -f "$1"/setup-*; : > "$2"' sh "$K" "$K/setup-$H" 2>/dev/null
+      $SP sh -c 'rm -f "$1"/@RMGLOB@; : > "$2"' sh "$K" "$K/@MARK@-$H" 2>/dev/null
     fi
   fi
-  lmask
+`
+
+const userEnvPhasesTail = `  lmask
   if [ -n "$CL_ENV_FP" ]; then $SP sh -c 'printf %s "$1" > "$2"' sh "$CL_ENV_FP" "$K/env-fp" 2>/dev/null; fi
 fi
-unset CL_PKGS CL_ENV_FP CL_SETUP CL_WATCH CL_TIMEOUT_PACKAGES CL_TIMEOUT_SETUP CL_TIMEOUT_SETUP_COMMAND
+unset CL_PKGS CL_PKGS_COMMON CL_ENV_FP CL_SETUP CL_SETUP_COMMON CL_WATCH CL_TIMEOUT_PACKAGES CL_TIMEOUT_SETUP CL_TIMEOUT_SETUP_COMMAND
 `
+
+// UserEnvPhases : les deux groupes, dans l'ordre du contrat — paquets communs (root), setup commun (uid), paquets du projet (root), setup du projet (uid). Un groupe vide est sauté (aucune phase écrite).
+var UserEnvPhases = userEnvPhasesHead +
+	userEnvGroup(userEnvPkgsTpl, map[string]string{"@PKGS@": "CL_PKGS_COMMON", "@PHPK@": "pkgs-common", "@LABEL@": "paquets communs"}) +
+	userEnvGroup(userEnvSetupTpl, map[string]string{
+		"@SETUP@": "CL_SETUP_COMMON", "@MARK@": "setup-common", "@RMGLOB@": "setup-common-*", "@PHS@": "setup-common", "@SLABEL@": "setup commun",
+		"@HASH@": "    H=$(printf %s \"$SL\" | cksum | cut -d' ' -f1,2 | tr ' ' -)\n"}) +
+	userEnvGroup(userEnvPkgsTpl, map[string]string{"@PKGS@": "CL_PKGS", "@PHPK@": "packages", "@LABEL@": "paquets du projet"}) +
+	userEnvGroup(userEnvSetupTpl, map[string]string{
+		"@SETUP@": "CL_SETUP", "@MARK@": "setup", "@RMGLOB@": "setup-[0-9]*", "@PHS@": "setup", "@SLABEL@": "setup",
+		"@HASH@": `    H=$(printf %s "$SLC$SL" | cksum | cut -d' ' -f1,2 | tr ' ' -)
+    wh=""; oldifs=$IFS; IFS=:; set -f
+    for w in $CL_WATCH; do [ -n "$w" ] && wh="$wh $(cd "${PWD:-/}" 2>/dev/null && $SP sh -c 'cat -- "$1" 2>/dev/null; echo "-$?"' sh "$w" | cksum | cut -d' ' -f1)"; done
+    IFS=$oldifs; set +f
+    H="$H$(printf %s "$wh" | cksum | cut -d' ' -f1)"
+`}) +
+	userEnvPhasesTail
+
+func userEnvGroup(tpl string, r map[string]string) string {
+	for k, v := range r {
+		tpl = strings.ReplaceAll(tpl, k, v)
+	}
+	return tpl
+}

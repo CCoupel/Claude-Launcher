@@ -181,8 +181,8 @@ func TestBootLabelSetAtCreation318(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(args, "\x00"), "--label=cl.boot=5\x00") {
-		t.Errorf("--label=cl.boot=5 absent (rév. 3 : définition sudo) des arguments docker create :\n%v", args[:min(len(args), 20)])
+	if !strings.Contains(strings.Join(args, "\x00"), "--label=cl.boot=6\x00") {
+		t.Errorf("--label=cl.boot=6 absent (rév. 3 : définition sudo) des arguments docker create :\n%v", args[:min(len(args), 20)])
 	}
 	bk := e2K8s(t)
 	m, err := e2Manifest(t, bk, UserDefaultImage())
@@ -190,7 +190,7 @@ func TestBootLabelSetAtCreation318(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(m)
-	if !strings.Contains(string(raw), `"cl.boot":"5"`) {
-		t.Error(`étiquette "cl.boot":"5" absente du StatefulSet`)
+	if !strings.Contains(string(raw), `"cl.boot":"6"`) {
+		t.Error(`étiquette "cl.boot":"6" absente du StatefulSet`)
 	}
 }

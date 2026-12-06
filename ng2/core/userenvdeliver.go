@@ -41,13 +41,25 @@ func UserEnvFingerprint(env EnvSpec) string {
 // userEnvEmptyFP : empreinte d'un environnement sans paquet, setup ni watch, aux délais par défaut.
 var userEnvEmptyFP = UserEnvFingerprint(EnvSpec{})
 
-// userEnvVars : variables CL_* de l'environnement — CL_PKGS (une liste), CL_SETUP (base64, 32 Kio au plus avant encodage), CL_WATCH, CL_TIMEOUT_*, CL_ENV_FP.
-func userEnvVars(env EnvSpec) ([][2]string, error) {
-	setup := strings.Join(env.Setup, "\n")
-	if setup != "" {
-		setup += "\n"
+// userEnvVars : variables CL_* de l'environnement d'un seul groupe (le projet) — compatibilité ; voir userEnvVarsGroups.
+func userEnvVars(env EnvSpec) ([][2]string, error) { return userEnvVarsGroups(envGroups{Project: env}) }
+
+func encodeSetup(lines []string) (string, int) {
+	setup := strings.Join(lines, "\n")
+	if setup == "" {
+		return "", 0
 	}
-	if len(setup) > maxSetupBytes {
+	setup += "\n"
+	return base64.StdEncoding.EncodeToString([]byte(setup)), len(setup)
+}
+
+// userEnvVarsGroups : variables CL_* de l'environnement, par groupe (#335) — CL_PKGS_COMMON / CL_PKGS (une liste chacune ; un paquet du commun n'est pas répété dans le projet), CL_SETUP_COMMON / CL_SETUP (base64,
+// 32 Kio au plus pour les deux, avant encodage), CL_WATCH, CL_TIMEOUT_*, CL_ENV_FP (calculés sur l'environnement fusionné).
+func userEnvVarsGroups(g envGroups) ([][2]string, error) {
+	env := g.merged()
+	encC, nC := encodeSetup(g.Common.Setup)
+	encP, nP := encodeSetup(g.Project.Setup)
+	if nC+nP > maxSetupBytes {
 		return nil, errors.New("setup trop volumineux (32 Kio au plus)")
 	}
 	if len(env.Watch) > maxUserWatch {
@@ -63,21 +75,21 @@ func userEnvVars(env EnvSpec) ([][2]string, error) {
 			return nil, errors.New("packages : entrée invalide")
 		}
 	}
-	enc := ""
-	if setup != "" {
-		enc = base64.StdEncoding.EncodeToString([]byte(setup))
-	}
 	p, sc, s := env.TimeoutsEffective()
 	return [][2]string{
-		{"CL_PKGS", strings.Join(env.Packages, " ")}, {"CL_SETUP", enc}, {"CL_WATCH", strings.Join(env.Watch, ":")},
+		{"CL_PKGS_COMMON", strings.Join(g.Common.Packages, " ")}, {"CL_PKGS", strings.Join(g.projectPackages(), " ")},
+		{"CL_SETUP_COMMON", encC}, {"CL_SETUP", encP}, {"CL_WATCH", strings.Join(env.Watch, ":")},
 		{"CL_TIMEOUT_PACKAGES", strconv.Itoa(p)}, {"CL_TIMEOUT_SETUP_COMMAND", strconv.Itoa(sc)}, {"CL_TIMEOUT_SETUP", strconv.Itoa(s)},
 		{"CL_ENV_FP", UserEnvFingerprint(env)},
 	}, nil
 }
 
-// userEnvFile : contenu du fichier d'environnement (lignes NOM=valeur) lu — jamais exécuté — par le script du conteneur.
-func userEnvFile(env EnvSpec) (string, error) {
-	vars, err := userEnvVars(env)
+// userEnvFile : contenu du fichier d'environnement d'un seul groupe (le projet) — compatibilité ; voir userEnvFileGroups.
+func userEnvFile(env EnvSpec) (string, error) { return userEnvFileGroups(envGroups{Project: env}) }
+
+// userEnvFileGroups : contenu du fichier d'environnement (lignes NOM=valeur) lu — jamais exécuté — par le script du conteneur.
+func userEnvFileGroups(g envGroups) (string, error) {
+	vars, err := userEnvVarsGroups(g)
 	if err != nil {
 		return "", err
 	}
@@ -92,8 +104,8 @@ func userEnvFile(env EnvSpec) (string, error) {
 const userEnvDeposit = `umask 077; mkdir -p "$1" && cat > "$1/env.new" && mv -f "$1/env.new" "$1/env"`
 
 // deliverUserEnv : dépose l'environnement dans le conteneur (exec sous l'uid, stdin) ; le contenu ne figure jamais dans un argv.
-func (e Engine) deliverUserEnv(ctx context.Context, obj string, env EnvSpec) error {
-	content, err := userEnvFile(env)
+func (e Engine) deliverUserEnv(ctx context.Context, obj string, g envGroups) error {
+	content, err := userEnvFileGroups(g)
 	if err != nil {
 		return err
 	}
@@ -108,6 +120,7 @@ func (e Engine) deliverUserEnv(ctx context.Context, obj string, env EnvSpec) err
 	if err := c.Run(); err != nil {
 		return fmt.Errorf("environnement du projet non transmis au conteneur : %s", ScrubMessage(firstLine(out.String(), err)))
 	}
+	userEnvDelivered.Store(obj, g) // noms de paquets et commandes affichés pendant le démarrage (#335)
 	return nil
 }
 
@@ -165,7 +178,7 @@ type openEnvResult struct {
 
 // applyOpenEnv : à l'ouverture, l'environnement fusionné merged (empreinte fp) est transmis au conteneur — qui l'attend (atEnv) — ou comparé à celui avec lequel il est « prêt » (marqueur env-fp) ; différent :
 // redémarrage (applyUserEnv) puis transmission. Attend ensuite « prêt » (paquets, setup) dans le plafond calculé des délais effectifs.
-func (e Engine) applyOpenEnv(ctx context.Context, obj string, merged EnvSpec, fp string, atEnv bool, a Asker, out io.Writer) (res openEnvResult) {
+func (e Engine) applyOpenEnv(ctx context.Context, obj string, groups envGroups, fp string, atEnv bool, a Asker, out io.Writer) (res openEnvResult) {
 	if !atEnv {
 		cur, ok := e.userEnvMarker(ctx, obj)
 		if (ok && cur == fp) || (!ok && fp == userEnvEmptyFP) {
@@ -193,7 +206,8 @@ func (e Engine) applyOpenEnv(ctx context.Context, obj string, merged EnvSpec, fp
 			return res
 		}
 	}
-	if err := e.deliverUserEnv(ctx, obj, merged); err != nil {
+	merged := groups.merged()
+	if err := e.deliverUserEnv(ctx, obj, groups); err != nil {
 		res.err = err
 		return res
 	}

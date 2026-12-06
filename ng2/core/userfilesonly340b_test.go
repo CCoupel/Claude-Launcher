@@ -137,8 +137,8 @@ func TestStartFilesOnlyOutdatedUpgradedFirst340(t *testing.T) {
 	calls := string(b)
 	ic := strings.Index(calls, "create ")
 	is := strings.Index(calls, "\nstart ")
-	if ic < 0 || !strings.Contains(calls, "--label=cl.boot=5") {
-		t.Fatalf("recréation cl.boot=5 attendue avant le démarrage :\n%s", short328(calls))
+	if ic < 0 || !strings.Contains(calls, "--label=cl.boot=6") {
+		t.Fatalf("recréation cl.boot=6 attendue avant le démarrage :\n%s", short328(calls))
 	}
 	if is >= 0 && is < ic {
 		t.Errorf("start avant la mise à niveau :\n%s", short328(calls))

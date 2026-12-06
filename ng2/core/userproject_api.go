@@ -446,6 +446,7 @@ func (e Engine) objectImage(obj string) string {
 type CreateOpts struct {
 	Source, URL, Remote, Image string
 	Progress                   func(step string, pct int)
+	Phase                      func(phase string) // libellé de la phase du démarrage, « <groupe> : <texte> » (newJob.steps[].phase, #335)
 }
 
 // gitHardening : options de git dans un dépôt potentiellement hostile (aucun programme lancé par le .git/config du projet).
@@ -532,6 +533,9 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	// échec de démarrage lié à l'ENVIRONNEMENT (bootstrap refusé, outils manquants, réseau, droits) : le projet, son objet et son dossier sont CONSERVÉS (arrêtés, pas de boucle de redémarrage) ;
 	// l'utilisateur change l'image ou les options puis rouvre. Seul l'abandon par l'utilisateur annule la création.
 	recorded := false
+	if o.Phase != nil {
+		ctx = withPhaseHook(ctx, o.Phase)
+	}
 	ctx = withFailRecorder(ctx, func(msg string) { recorded = true; e.writeFail(cat, name, msg) })
 	keep := func(err error) error {
 		if ctx.Err() != nil {
@@ -558,15 +562,14 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 		return keep(werr)
 	}
 	if atEnv {
-		first := EnvSpec{Image: image}
+		first := envGroups{Project: EnvSpec{Image: image}}
 		if cs, cerr := UserSpace(e.B.uid); cerr == nil {
-			c, _ := cs.UserEnvSpecNote()
-			first = MergeUserEnv(c, first)
+			first.Common, _ = cs.UserEnvSpecNote()
 		}
 		if err := e.deliverUserEnv(ctx, obj, first); err != nil {
 			return keep(err)
 		}
-		if err := e.waitUserReady(ctx, obj, io.Discard, time.Duration(first.UserReadyCeiling())*time.Second); err != nil {
+		if err := e.waitUserReady(ctx, obj, io.Discard, time.Duration(first.merged().UserReadyCeiling())*time.Second); err != nil {
 			return keep(err)
 		}
 	}
