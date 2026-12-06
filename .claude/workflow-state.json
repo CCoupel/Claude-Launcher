@@ -5,7 +5,7 @@
   "branch": "milestone/v7.1.1",
   "version": "7.1.1",
   "started_at": "2026-12-02T11:08:51Z",
-  "updated_at": "2026-12-05T14:00:00Z",
+  "updated_at": "2026-12-06T14:00:00Z",
   "cycles": 2,
   "issue_nums": [
     304,
@@ -130,7 +130,7 @@
     "valide": "GATE 2 rev3 (2026-12-02)"
   },
   "lots": {
-    "current": "LOT-5",
+    "current": "LOT-6",
     "items": {
       "LOT-1": {
         "status": "validated",
@@ -311,7 +311,7 @@
         "gate_4D": "validé (utilisateur)"
       },
       "LOT-5": {
-        "status": "in_progress",
+        "status": "validated",
         "issues": [
           343,
           344
@@ -325,14 +325,14 @@
         },
         "sublots": {
           "LOT-5.1": {
-            "status": "pending",
+            "status": "validated",
             "issues": [
               343
             ],
             "qa_parallelizable": true
           },
           "LOT-5.2": {
-            "status": "pending",
+            "status": "validated",
             "issues": [
               344
             ],
@@ -343,7 +343,9 @@
         "team_extra": [
           "security (ponctuel, audit LOT-5.2)"
         ],
-        "note": "GATE plan LOT-5 validé 2026-12-04 (P1 remplacer projectDelete, P2 projet admin host même page, P3 sous-lots) ; livré après validation LOT-4 ; code #343 conservé (341ca26, 67d8e54)"
+        "note": "GATE plan LOT-5 validé 2026-12-04 (P1 remplacer projectDelete, P2 projet admin host même page, P3 sous-lots) ; livré après validation LOT-4 ; code #343 conservé (341ca26, 67d8e54)",
+        "qualif": "7.1.1.24",
+        "gate": "validé 2026-12-06 (22 OK, 0 KO)"
       }
     }
   }
