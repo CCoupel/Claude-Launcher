@@ -7,7 +7,8 @@ import (
 	"testing"
 )
 
-// #351 : le client classe les réponses de /api/call avant de lire le corps (jamais « Unexpected token '<' ») — app.js RÉEL sous node.
+// #351 : transport.call du app.js RÉEL exécuté par node (source-only) — réponses non JSON classées avant json(), messages exacts du contrat
+// desktop-dispatch.md « Réponses de /api/call et erreurs de transport ».
 func TestTransportReponsesNonJSON351(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {

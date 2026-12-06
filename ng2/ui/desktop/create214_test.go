@@ -341,7 +341,7 @@ func TestCreateSuccesChemins214(t *testing.T) {
 			for _, p := range stableSnap214(t, base) { // le projet du sous-test précédent a fini d'écrire en arrière-plan (#270)
 				avant[p] = true
 			}
-			v := dispatchJSON(t, a, "create", c.args)
+			v := settle351(t, a, dispatchJSON(t, a, "create", c.args))
 			if v["ok"] == false || v["tab"] == nil {
 				t.Fatalf("create = %v, attendu un succès (tab)", v)
 			}
@@ -404,8 +404,8 @@ func TestCreateProjetBrutAvecEtSansRemote214(t *testing.T) {
 	a := newApp(t, r.emit)
 	cleanupApp(t, a)
 	dir := filepath.Join(base, "TEST", "brut-remote")
-	v := dispatchJSON(t, a, "create", map[string]any{"base": base, "category": "TEST", "name": "brut-remote", "source": "empty",
-		"remote": "git@github.com:moi/depot-test.git"})
+	v := settle351(t, a, dispatchJSON(t, a, "create", map[string]any{"base": base, "category": "TEST", "name": "brut-remote", "source": "empty",
+		"remote": "git@github.com:moi/depot-test.git"}))
 	if v["tab"] != dir {
 		t.Fatalf("create = %v", v)
 	}
@@ -439,6 +439,9 @@ func TestCreateProjetBrutRemoteEnOption214(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{"base": base, "category": "NEUVE", "newCategory": true, "name": "p", "source": "empty", "remote": remote})
 		res, err := a.Dispatch("create", b)
 		if err == nil {
+			if m, _ := res.(map[string]any); m != nil && m["job"] != nil { // forme asynchrone (#351) : on attend la fin du job avant de relire le disque
+				res = settle351(t, a, m)
+			}
 			if m, _ := res.(map[string]any); m["tab"] != nil {
 				t.Errorf("remote %q accepté : %v", remote, res)
 			}
