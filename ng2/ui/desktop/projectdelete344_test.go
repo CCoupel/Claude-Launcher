@@ -50,8 +50,8 @@ func TestUserProjectDelete344Refus(t *testing.T) {
 			}
 		}
 	}
-	// le projet est toujours là
-	if r := call("projectDeleteInfo", map[string]any{"path": "d/cat/proj"}); r["ok"] != true || r["token"] == "" {
-		t.Errorf("info : %v", r)
+	// le projet est toujours là (l'info n'est pas rappelée : le faux docker n'a pas d'exec, la lecture git démarrerait le mode fichiers et attendrait son délai)
+	if st, _ := os.ReadFile(filepath.Join(u.dir, "state")); !strings.Contains(string(st), "|exited|") {
+		t.Errorf("le conteneur du projet a disparu ou n'est pas arrêté : %s", st)
 	}
 }

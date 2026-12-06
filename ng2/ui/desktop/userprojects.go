@@ -1408,12 +1408,15 @@ func (u *userSpace) deleteTarget(id string) (core.DeleteTarget, string, string, 
 	case p.FilesMode: // état interne transitoire (#353) : ni « en marche » ni session
 		state = "files"
 	}
+	if live, ok := e.LiveState(obj); ok { // l'état affiché dans la zone « Supprimer » est celui d'À L'INSTANT, jamais celui d'un cache pris pendant le mode fichiers ou la fermeture
+		state = live
+	}
 	keep, remove := core.DeleteLists(true)
 	t := core.DeleteTarget{
 		ID: strings.ToLower(u.loginName()) + "|" + id, Name: name, Dir: core.UserProjectDir(cat, name),
 		Roots: []string{"/space/PROJETS"}, State: state, Keep: keep, Remove: remove,
 		Session: func() bool {
-			return u.term(id) != nil || (p.Running && !e.UserFilesOnly(obj))
+			return u.term(id) != nil || e.OpenNow(obj, p.Running) // état lu en direct : le cache peut dater d'un pod en cours de fermeture
 		},
 		With: func(ctx context.Context, op core.FilesOp, fn func(context.Context, core.DeleteFS) error) error {
 			fs := core.ContainerDeleteFS{E: e, Obj: obj}

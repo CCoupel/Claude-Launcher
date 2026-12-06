@@ -155,6 +155,30 @@ func (e Engine) UserFilesOnly(obj string) bool {
 	return ok && ph == "files"
 }
 
+// OpenNow : le projet est OUVERT à l'instant (démarrage complet), lu EN DIRECT sur le backend — jamais d'après un cache de découverte, qui peut dater d'un pod en cours de fermeture ou du mode
+// fichiers. k8s : une réplique demandée (spec.replicas) ; docker/podman : conteneur en marche ; dans les deux cas hors mode « fichiers ». État illisible : repli sur cached (la valeur du cache).
+func (e Engine) OpenNow(obj string, cached bool) bool {
+	st, ok := e.LiveState(obj)
+	if !ok {
+		return cached && !e.UserFilesOnly(obj)
+	}
+	return st == "running"
+}
+
+// LiveState : état du projet lu EN DIRECT — "stopped", "files" (mode fichiers, pas ouvert) ou "running" (démarrage complet). ok faux : illisible (l'appelant garde son cache).
+func (e Engine) LiveState(obj string) (state string, ok bool) {
+	_, running, ok := e.userBootOutdated(obj)
+	switch {
+	case !ok:
+		return "", false
+	case !running:
+		return "stopped", true
+	case e.UserFilesOnly(obj):
+		return "files", true
+	}
+	return "running", true
+}
+
 // logK8sCause : la cause d'un refus de l'API (texte de kubectl : adresse, namespace) va au JOURNAL du launcher, assainie et tronquée — jamais dans l'erreur affichée (F8).
 func logK8sCause(what string, out []byte, err error) {
 	log.Printf("%s : %v : %s", what, err, SanitizeFailText(ScrubMessage(string(out))))

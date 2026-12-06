@@ -93,7 +93,9 @@ func (e Engine) discoverK8s() ([]UserProject, error) {
 		if !ok {
 			continue
 		}
-		p.Running, p.Image = it.Status.ReadyReplicas > 0, it.Metadata.Annotations["cl.image"]
+		// « en marche » = une réplique DEMANDÉE ET prête : un pod qui se termine (replicas 0, readyReplicas encore > 0 le temps de l'arrêt, 30 s ou plus) est déjà arrêté — sinon la fermeture
+		// du mode fichiers ou d'une session laissait le projet « en marche » (pastille, garde de suppression) bien après sa fermeture (GATE LOT-5 points 2 et 3, QA 7.1.1.22)
+		p.Running, p.Image = it.Spec.Replicas > 0 && it.Status.ReadyReplicas > 0, it.Metadata.Annotations["cl.image"]
 		for _, c := range it.Spec.Template.Spec.Containers { // F9 : le gabarit (CL_START_MODE=files) fait foi — le mode « fichiers » n'est pas « en marche »
 			for _, ev := range c.Env {
 				if c.Name == "main" && ev.Name == "CL_START_MODE" && ev.Value == "files" && it.Spec.Replicas > 0 {
