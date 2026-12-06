@@ -2191,6 +2191,7 @@ const JOB_MARK = { done: '✓', running: '◌', todo: '○', failed: '✗' };
 function jobSteps(j) {
   return ((j && j.steps) || []).map((x) => ({ name: x.name || '', mark: JOB_MARK[x.state] || '○', state: x.state || 'todo', s: x.state === 'running' && Number.isFinite(Number(x.s)) ? Math.max(0, Math.round(Number(x.s))) : null, phase: x.state === 'running' && x.phase ? String(x.phase) : '' }));
 }
+function jobKeptNote(j) { return j && j.kept === true && !/conserv/i.test(String(j.msg || '')) ? 'Le projet est conservé (arrêté) : change l\'image ou rouvre-le pour réessayer.' : ''; }
 const jobIcon = (src) => (src === 'git' ? '⎇' : src === 'template' ? '◇' : '▢');
 // Job disparu de l'instantané (retiré après la durée de garde, ou reconnexion tardive) : vrai quand le panneau doit
 // cesser d'attendre — dès qu'il l'a vu une fois, sinon après `graceMs` sans le voir (le premier instantané peut
@@ -2712,7 +2713,8 @@ async function newProject(pre) {
           const e = el('div', 'err', v.msg || 'création échouée'); const back = el('button', 'btn pri', 'Revenir au formulaire');
           back.onclick = () => { prog.classList.add('hidden'); f.classList.remove('hidden'); btns.classList.remove('hidden'); b.querySelectorAll('.cap, .srccards').forEach((x) => x.classList.remove('hidden')); setSrc(src); };
           const close = el('button', 'btn', 'Fermer'); close.onclick = closeModal;
-          prog.append(el('h3', '', ico + ' Création de ' + nm + ' échouée'), stepsBox(), e, el('div', 'btns', ''));
+          const kept = jobKeptNote(j); // projet conservé arrêté (échec d'environnement, règle #302) : dit explicitement, même si le message serveur ne le répète pas
+          prog.append(el('h3', '', ico + ' Création de ' + nm + ' échouée'), stepsBox(), e, ...(kept ? [el('div', 'note', kept)] : []), el('div', 'btns', ''));
           prog.lastChild.append(close, back); return;
         }
         const cn = el('button', 'btn', 'Annuler la création'); cn.id = 'newcancel'; cn.onclick = () => { cn.disabled = true; call('createCancel', { job: id }).catch(() => { cn.disabled = false; }); };
