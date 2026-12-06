@@ -5,6 +5,7 @@ package desktop
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -48,7 +49,7 @@ func TestDeuxCreateGitConcurrentsUnSeulJob215(t *testing.T) {
 		case m["job"] != nil:
 			jobs++
 			id, _ = m["job"].(string)
-		case m["msg"] == "création en cours":
+		case m["code"] == "busy" && strings.Contains(m["msg"].(string), "création en cours"):
 			busy++
 		default:
 			t.Errorf("réponse inattendue : %v", m)

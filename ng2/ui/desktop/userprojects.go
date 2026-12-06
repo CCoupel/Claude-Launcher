@@ -819,18 +819,28 @@ func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 	}
 	opts := core.CreateOpts{Source: source, URL: a.URL, Remote: a.Remote, Image: image}
 	id := core.UserProjectID(a.Backend, a.Category, a.Name)
-	if source == "git" {
-		return u.startCloneJob(e, a, opts, id)
-	}
-	if err := u.sp.CreateProjectFull(context.Background(), e, a.Category, a.Name, opts); err != nil {
-		m := u.createRefusal(err)
-		if msg, _ := m["msg"].(string); msg != "" && m["field"] == nil { // l'échec nomme le projet (#311) ; un refus de champ reste sur son champ
-			m["msg"] = a.Category + "/" + a.Name + " : " + msg
-			m["project"] = id
-		}
+	if m := u.precheckCreate(a, id); m != nil { // nom pris, limite : refus SYNCHRONES d'après la dernière découverte ; la vérification définitive reste celle du job
 		return m, nil
 	}
-	return u.finishCreate(id)
+	return u.startCreateJob(e, a, opts, id)
+}
+
+// precheckCreate : refus sans appel au backend, d'après la découverte en cache de CE backend (nom déjà pris, limite de projets). nil : rien à refuser ici.
+func (u *userSpace) precheckCreate(a userProjArgs, id string) map[string]any {
+	disc, _ := u.discover(false)
+	d := disc[a.Backend]
+	if d == nil || d.err != nil {
+		return nil
+	}
+	for _, p := range d.projects {
+		if core.UserProjectID(p.Backend, p.Category, p.Project) == id {
+			return refusal("name", "conflict", "un projet porte déjà ce nom")
+		}
+	}
+	if p := core.CheckProjectLimit(len(d.projects)); p != nil {
+		return refusal("", "limit", p.Msg)
+	}
+	return nil
 }
 
 // createRefusal : refus nommé d'une création.
@@ -872,7 +882,7 @@ func (u *userSpace) jobSnap() *NewJob {
 	if u.job == nil {
 		return nil
 	}
-	j := u.job.NewJob
+	j := u.job.NewJob.frozen()
 	return &j
 }
 
@@ -896,21 +906,26 @@ func (u *userSpace) holdJob(id string) {
 	})
 }
 
-// startCloneJob : place réservée AVANT toute écriture (une création à la fois par utilisateur), clone DANS le conteneur en tâche de fond, 30 min au plus.
-func (u *userSpace) startCloneJob(e core.Engine, a userProjArgs, o core.CreateOpts, id string) (any, error) {
+// startCreateJob : TOUTES les sources (empty, template, git) — place réservée AVANT toute écriture (une création à la fois par utilisateur), création DANS le conteneur
+// en tâche de fond (30 min au plus), progression par étapes dans l'instantané (newJob). L'appel rend {job} aussitôt (jamais un 504 de proxy, #351).
+func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateOpts, id string) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	job := &createJob{NewJob: NewJob{ID: newToken(), Name: strings.TrimSpace(a.Name), Step: "préparation", State: "running"}, cancel: cancel, ctx: ctx}
+	steps := jobSteps(o.Source, true, true)
+	job := &createJob{NewJob: NewJob{ID: newToken(), Name: strings.TrimSpace(a.Name), Path: id, Source: o.Source, Step: steps[0], State: "running", Steps: newSteps(steps...)}, cancel: cancel, ctx: ctx}
+	job.stepTo(steps[0])
 	u.jobMu.Lock()
 	if u.job != nil && u.job.State == "running" {
 		u.jobMu.Unlock()
 		cancel()
-		return map[string]any{"ok": false, "msg": "création en cours"}, nil
+		return refusal("", "busy", "création en cours : attends sa fin ou annule-la"), nil
 	}
 	u.job = job
 	u.jobMu.Unlock()
 	userHost{u}.changed()
 	jid := job.ID
-	o.Progress = func(step string, pct int) { u.setJob(jid, func(j *createJob) { j.Step, j.Pct = step, pct }) }
+	o.Progress = func(step string, pct int) {
+		u.setJob(jid, func(j *createJob) { j.Step, j.Pct = step, pct; j.stepTo(step) })
+	}
 	go func() {
 		defer cancel()
 		err := u.sp.CreateProjectFull(ctx, e, a.Category, a.Name, o)
@@ -919,22 +934,38 @@ func (u *userSpace) startCloneJob(e core.Engine, a userProjArgs, o core.CreateOp
 		}
 		switch {
 		case errors.Is(err, context.Canceled):
-			u.setJob(jid, func(j *createJob) { j.State, j.Msg = "failed", "annulée — projet défait" })
+			u.setJob(jid, func(j *createJob) { j.State, j.Msg = "failed", "annulée — projet défait"; j.endSteps(false) })
 		case err != nil:
-			u.setJob(jid, func(j *createJob) { j.State, j.Msg = "failed", core.ScrubMessage(err.Error()) })
+			msg := core.ScrubMessage(err.Error())
+			u.setJob(jid, func(j *createJob) {
+				j.State, j.Msg, j.Kept = "failed", msg, strings.Contains(msg, "conservé") // règle #302 : le projet est gardé arrêté, le message le dit
+				j.endSteps(false)
+			})
 		default:
-			// « terminé » seulement si le projet s'ouvre ; sinon échec visible (le dépôt cloné reste en place)
-			if _, oerr := u.finishCreate(id); oerr != nil {
+			// « terminé » seulement si le projet s'ouvre ; sinon échec visible (le projet créé reste en place)
+			r, oerr := u.finishCreate(id)
+			if oerr != nil {
 				u.setJob(jid, func(j *createJob) {
-					j.State, j.Msg = "failed", "cloné, mais ouverture impossible : "+core.ScrubMessage(oerr.Error())
+					j.State, j.Msg, j.Kept = "failed", "créé, mais ouverture impossible : "+core.ScrubMessage(oerr.Error()), true
+					j.endSteps(false)
 				})
 			} else {
-				u.setJob(jid, func(j *createJob) { j.State, j.Step, j.Pct, j.Msg = "done", "terminé", 100, "" })
+				tab := ""
+				if m, ok := r.(map[string]any); ok {
+					tab, _ = m["tab"].(string)
+				}
+				if tab == "" {
+					tab = id
+				}
+				u.setJob(jid, func(j *createJob) {
+					j.State, j.Step, j.Pct, j.Msg, j.Tab = "done", "terminé", 100, "", tab
+					j.endSteps(true)
+				})
 			}
 		}
 		u.holdJob(jid)
 	}()
-	return map[string]any{"job": jid}, nil
+	return map[string]any{"ok": true, "job": jid}, nil
 }
 
 // createCancel : arrête le clonage (nettoyage = celui d'un échec) ; sur une création terminée : retire son état.

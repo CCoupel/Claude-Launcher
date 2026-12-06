@@ -335,7 +335,7 @@ func TestCreateTemplateMarqueurEtProposition215(t *testing.T) {
 func TestInitProposalLancerTapeDansLeLeader215(t *testing.T) {
 	f := newFix215(t, "")
 	dir := filepath.Join(f.base, "TEST", "tpl2")
-	if v := f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": "tpl2", "source": "template"}); v["tab"] != dir {
+	if v := settle351(t, f.a, f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": "tpl2", "source": "template"})); v["tab"] != dir {
 		t.Fatalf("create template = %v", v)
 	}
 	f.r.wait(t, 20*time.Second, "layout", isTerm(dir, "layout", nil))

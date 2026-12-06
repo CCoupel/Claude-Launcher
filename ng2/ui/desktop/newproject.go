@@ -85,14 +85,115 @@ type createArgs struct {
 	Image, Backend string
 }
 
-// NewJob : création asynchrone en cours ou terminée (source « git ») ; champ `newJob` de l'instantané.
+// NewJob : création asynchrone en cours ou terminée (toutes sources : empty, template, git) ; champ `newJob` de l'instantané (contrat desktop-dispatch.md v7.1.1).
 type NewJob struct {
-	ID    string `json:"id"`
+	ID     string       `json:"id"`
+	Name   string       `json:"name"`
+	Path   string       `json:"path,omitempty"`   // id du projet, connu dès la place réservée
+	Source string       `json:"source,omitempty"` // empty | template | git
+	Step   string       `json:"step"`
+	Pct    int          `json:"pct"`
+	State  string       `json:"state"`          // running, done, failed
+	Steps  []NewJobStep `json:"steps"`          // liste fermée par source, émise en entier dès le début
+	Tab    string       `json:"tab,omitempty"`  // state done : onglet ouvert
+	Kept   bool         `json:"kept,omitempty"` // state failed : projet conservé arrêté (règle #302)
+	Msg    string       `json:"msg,omitempty"`
+}
+
+// NewJobStep : une étape de la création : todo | running | done | failed ; s = secondes écoulées (figées une fois l'étape finie) ; phase : libellé de la phase du démarrage (étape « démarrage »).
+type NewJobStep struct {
 	Name  string `json:"name"`
-	Step  string `json:"step"`
-	Pct   int    `json:"pct"`
-	State string `json:"state"` // running, done, failed
-	Msg   string `json:"msg,omitempty"`
+	State string `json:"state"`
+	S     int    `json:"s"`
+	Phase string `json:"phase,omitempty"`
+	at    time.Time
+}
+
+// newSteps : toutes les étapes à faire.
+func newSteps(names ...string) []NewJobStep {
+	out := make([]NewJobStep, len(names))
+	for i, n := range names {
+		out[i] = NewJobStep{Name: n, State: "todo"}
+	}
+	return out
+}
+
+// jobSteps : liste fermée des étapes d'une création. container : le projet vit dans un conteneur (espace utilisateur, ou backend de l'admin).
+func jobSteps(source string, userSpace, container bool) []string {
+	switch {
+	case userSpace && source == "git":
+		return []string{"préparation", "création du conteneur", "démarrage", "clonage"}
+	case userSpace:
+		return []string{"préparation", "création du conteneur", "démarrage", "git init"}
+	case source == "git":
+		s := []string{"préparation", "réception", "résolution des deltas", "extraction"}
+		if container {
+			s = append(s, "démarrage")
+		}
+		return s
+	}
+	return []string{"préparation", "git init"}
+}
+
+// stepTo : l'étape name devient « en cours », les précédentes (en cours) sont finies ; un nom hors liste ne change aucune étape. Appelé sous le verrou du job.
+func (j *createJob) stepTo(name string) {
+	idx := -1
+	for i := range j.Steps {
+		if j.Steps[i].Name == name {
+			idx = i
+		}
+	}
+	if idx < 0 || j.Steps[idx].State != "todo" {
+		return
+	}
+	now := time.Now()
+	for i := 0; i < idx; i++ {
+		if st := &j.Steps[i]; st.State == "todo" || st.State == "running" {
+			if st.State == "todo" {
+				st.at = now
+			}
+			st.State, st.S = "done", int(now.Sub(st.at).Seconds())
+		}
+	}
+	j.Steps[idx].State, j.Steps[idx].at = "running", now
+}
+
+// endSteps : fin du job — ok : tout est fait ; sinon l'étape en cours est en échec (les suivantes restent à faire).
+func (j *createJob) endSteps(ok bool) {
+	now := time.Now()
+	for i := range j.Steps {
+		st := &j.Steps[i]
+		switch {
+		case ok && st.State != "done":
+			if st.State == "todo" {
+				st.at = now
+			}
+			st.State, st.S = "done", int(now.Sub(st.at).Seconds())
+		case !ok && st.State == "running":
+			st.State, st.S = "failed", int(now.Sub(st.at).Seconds())
+		}
+	}
+}
+
+// setPhase : libellé de phase de l'étape « démarrage ». Appelé sous le verrou du job.
+func (j *createJob) setPhase(phase string) {
+	for i := range j.Steps {
+		if j.Steps[i].Name == "démarrage" {
+			j.Steps[i].Phase = phase
+		}
+	}
+}
+
+// frozen : copie de l'état pour l'instantané (étapes copiées, secondes des étapes en cours calculées à l'instant).
+func (n NewJob) frozen() NewJob {
+	n.Steps = append([]NewJobStep{}, n.Steps...)
+	now := time.Now()
+	for i := range n.Steps {
+		if n.Steps[i].State == "running" {
+			n.Steps[i].S = int(now.Sub(n.Steps[i].at).Seconds())
+		}
+	}
+	return n
 }
 
 // newJobHold : durée pendant laquelle une création terminée reste dans l'instantané.
@@ -111,7 +212,7 @@ func (a *App) newJobSnapLocked() *NewJob {
 	if a.job == nil {
 		return nil
 	}
-	j := a.job.NewJob
+	j := a.job.NewJob.frozen()
 	return &j
 }
 
@@ -144,57 +245,40 @@ func (a *App) create(in createArgs) (any, error) {
 		}
 	}
 	roots := a.confNow().Roots
-	var job *createJob // source git : place réservée AVANT toute écriture, test et pose sous un seul verrou (jamais deux clones)
 	if source == "git" {
 		if _, err := core.ValidateCloneURL(in.URL); err != nil {
 			return map[string]any{"ok": false, "field": "url", "msg": err.Error()}, nil
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-		job = &createJob{NewJob: NewJob{ID: newToken(), Name: strings.TrimSpace(in.Name), Step: "préparation", State: "running"}, cancel: cancel, ctx: ctx}
+	}
+	// TOUTES les sources sont asynchrones (#351) : place réservée AVANT toute écriture, test et pose sous un seul verrou (jamais deux créations à la fois)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	steps := jobSteps(source, false, in.Backend != "")
+	job := &createJob{NewJob: NewJob{ID: newToken(), Name: strings.TrimSpace(in.Name), Source: source, Step: steps[0], State: "running", Steps: newSteps(steps...)}, cancel: cancel, ctx: ctx}
+	job.stepTo(steps[0])
+	a.jobMu.Lock()
+	if a.job != nil && a.job.State == "running" {
+		a.jobMu.Unlock()
+		cancel()
+		return map[string]any{"ok": false, "code": "busy", "msg": "création en cours : attends sa fin ou annule-la"}, nil
+	}
+	a.job = job
+	a.jobMu.Unlock()
+	a.changed()
+	releaseJob := func() { // refus avant la création : la réservation est rendue
+		job.cancel()
 		a.jobMu.Lock()
-		if a.job != nil && a.job.State == "running" {
-			a.jobMu.Unlock()
-			cancel()
-			return map[string]any{"ok": false, "msg": "création en cours"}, nil
+		if a.job == job {
+			a.job = nil
 		}
-		a.job = job
 		a.jobMu.Unlock()
 		a.changed()
-	}
-	releaseJob := func() { // refus avant le clonage : la réservation est rendue
-		if job != nil {
-			job.cancel()
-			a.jobMu.Lock()
-			if a.job == job {
-				a.job = nil
-			}
-			a.jobMu.Unlock()
-			a.changed()
-		}
 	}
 	dir, undo, err := core.CreateProjectDir(roots, in.Base, in.Category, in.NewCategory, in.Name)
 	if err != nil {
 		releaseJob()
 		return pathFail(err)
 	}
-	if source == "git" {
-		return a.startCloneJob(in, dir, undo, job)
-	}
-	if err := core.ApplyExec(dir, in.Image, in.Backend); err != nil {
-		return nil, fmt.Errorf("env.yaml : %v — %s", err, undo())
-	}
-	// Projet brut (empty) et Template projet : dossier + git init, remote lié seulement s'il est fourni. Jamais de
-	// /init-project d'office ni de CLAUDE.md minimal : `raw` (obsolète) est ignoré (#215).
-	mode := core.LaunchNormal
-	if err := core.InitProject(dir, false, in.Remote); err != nil {
-		return nil, fmt.Errorf("%v — %s", err, undo())
-	}
-	if source == "template" {
-		if err := core.MarkInitProposed(dir); err != nil {
-			return nil, fmt.Errorf("marqueur /init-project : %v — %s", err, undo())
-		}
-	}
-	return a.finishCreate(dir, mode)
+	return a.startCreateJob(in, source, dir, undo, job)
 }
 
 // finishCreate : arbre relu, projet sélectionné et ouvert.
@@ -211,35 +295,38 @@ func (a *App) finishCreate(dir string, mode core.LaunchMode) (any, error) {
 	return r, err
 }
 
-// startCloneJob : clonage en tâche de fond de la place réservée par create ; progression dans l'instantané (newJob),
-// annulable (createCancel).
-func (a *App) startCloneJob(in createArgs, dir string, undo func() string, job *createJob) (any, error) {
+// startCreateJob : création en tâche de fond de la place réservée par create ; progression par étapes dans l'instantané (newJob), annulable (createCancel).
+func (a *App) startCreateJob(in createArgs, source, dir string, undo func() string, job *createJob) (any, error) {
 	id, ctx, cancel := job.ID, job.ctx, job.cancel
-	a.setJob(id, func(j *createJob) { j.Name = filepath.Base(dir) })
+	a.setJob(id, func(j *createJob) { j.Name, j.Path = filepath.Base(dir), dir })
 	a.bgGate.begin()
 	go func() {
 		defer a.bgGate.end()
 		defer cancel()
-		fail := func(msg string) {
+		fail := func(msg string) { // tout ce que la création avait fait est défait
 			note := undo()
-			a.setJob(id, func(j *createJob) { j.State, j.Msg = "failed", msg+" — "+note })
+			a.setJob(id, func(j *createJob) { j.State, j.Msg = "failed", msg+" — "+note; j.endSteps(false) })
 			a.holdJob(id)
 		}
-		// entrée d'approbation posée AVANT le clonage : un clone interrompu ne devient jamais de confiance (retirée par undo)
-		if err := core.RegisterClone(dir, in.URL, in.Image); err != nil {
-			fail("registre d'approbation : " + err.Error())
-			return
-		}
-		auth := core.CloneAuth{Token: a.confNow().GithubToken, Backend: in.Backend}
-		err := core.CloneProject(ctx, in.URL, dir, auth, func(step string, pct int) {
-			a.setJob(id, func(j *createJob) { j.Step, j.Pct = step, pct })
-		})
-		switch {
-		case errors.Is(err, context.Canceled):
-			fail("annulée")
-		case err != nil:
-			fail(err.Error())
-		default:
+		step := func(name string) { a.setJob(id, func(j *createJob) { j.Step = name; j.stepTo(name) }) }
+		if source == "git" {
+			// entrée d'approbation posée AVANT le clonage : un clone interrompu ne devient jamais de confiance (retirée par undo)
+			if err := core.RegisterClone(dir, in.URL, in.Image); err != nil {
+				fail("registre d'approbation : " + err.Error())
+				return
+			}
+			auth := core.CloneAuth{Token: a.confNow().GithubToken, Backend: in.Backend}
+			err := core.CloneProject(ctx, in.URL, dir, auth, func(name string, pct int) {
+				a.setJob(id, func(j *createJob) { j.Step, j.Pct = name, pct; j.stepTo(name) })
+			})
+			switch {
+			case errors.Is(err, context.Canceled):
+				fail("annulée")
+				return
+			case err != nil:
+				fail(err.Error())
+				return
+			}
 			// l'état (none / pending) est décidé sur le contenu du DÉPÔT seul, AVANT ApplyExec : l'env.yaml qu'ApplyExec écrit
 			// ensuite est celui du launcher (empreinte re-scellée), jamais un « pending » sur son propre fichier (#215)
 			if _, err := core.MarkEnvPending(dir, in.URL, in.Image); err != nil {
@@ -250,16 +337,55 @@ func (a *App) startCloneJob(in createArgs, dir string, undo func() string, job *
 				fail("env.yaml : " + err.Error())
 				return
 			}
-			// « terminé » seulement si le projet s'ouvre ; sinon échec visible (le dépôt cloné reste en place)
-			if _, err := a.finishCreate(dir, core.LaunchNormal); err != nil {
-				a.setJob(id, func(j *createJob) { j.State, j.Msg = "failed", "cloné, mais ouverture impossible : "+err.Error() })
-			} else {
-				a.setJob(id, func(j *createJob) { j.State, j.Step, j.Pct, j.Msg = "done", "terminé", 100, "" })
+		} else {
+			if err := core.ApplyExec(dir, in.Image, in.Backend); err != nil {
+				fail("env.yaml : " + err.Error())
+				return
 			}
-			a.holdJob(id)
+			step("git init")
+			// Projet brut (empty) et Template projet : dossier + git init, remote lié seulement s'il est fourni. Jamais de
+			// /init-project d'office ni de CLAUDE.md minimal : `raw` (obsolète) est ignoré (#215).
+			if err := core.InitProject(dir, false, in.Remote); err != nil {
+				fail(err.Error())
+				return
+			}
+			if source == "template" {
+				if err := core.MarkInitProposed(dir); err != nil {
+					fail("marqueur /init-project : " + err.Error())
+					return
+				}
+			}
+			if ctx.Err() != nil {
+				fail("annulée")
+				return
+			}
 		}
+		if in.Backend != "" {
+			step("démarrage")
+		}
+		// « terminé » seulement si le projet s'ouvre ; sinon échec visible (le projet créé reste en place : kept)
+		r, err := a.finishCreate(dir, core.LaunchNormal)
+		if err != nil {
+			a.setJob(id, func(j *createJob) {
+				j.State, j.Msg, j.Kept = "failed", "créé, mais ouverture impossible : "+err.Error(), true
+				j.endSteps(false)
+			})
+		} else {
+			tab := ""
+			if m, ok := r.(map[string]any); ok {
+				tab, _ = m["tab"].(string)
+			}
+			if tab == "" {
+				tab = dir // admin : l'id d'onglet est le chemin du projet
+			}
+			a.setJob(id, func(j *createJob) {
+				j.State, j.Step, j.Pct, j.Msg, j.Tab = "done", "terminé", 100, "", tab
+				j.endSteps(true)
+			})
+		}
+		a.holdJob(id)
 	}()
-	return map[string]any{"job": id}, nil
+	return map[string]any{"ok": true, "job": id}, nil
 }
 
 // holdJob : l'état final reste lisible newJobHold, puis disparaît de l'instantané.
