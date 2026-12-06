@@ -17,7 +17,8 @@ import (
 // UserProject : un projet découvert.
 type UserProject struct {
 	Backend, Kind, Object, Category, Project string
-	Running                                  bool
+	Running                                  bool // le projet est OUVERT (démarrage complet) — jamais vrai pour le mode « fichiers » (état interne transitoire, #353)
+	FilesMode                                bool // le conteneur tourne en mode « fichiers seulement » : ni « running » ni fermé tout à fait (une action est en cours)
 	Image                                    string
 	Meta                                     *UserMeta    // dernier état connu, lisible projet arrêté (cl.meta) ; nil si absent ou illisible
 	Fail                                     *ProjectFail // cause du dernier arrêt sur échec d'environnement (#309), projet arrêté seulement
@@ -66,6 +67,17 @@ func (e Engine) discoverK8s() ([]UserProject, error) {
 			} `json:"metadata"`
 			Spec struct {
 				Replicas int `json:"replicas"`
+				Template struct {
+					Spec struct {
+						Containers []struct {
+							Name string `json:"name"`
+							Env  []struct {
+								Name  string `json:"name"`
+								Value string `json:"value"`
+							} `json:"env"`
+						} `json:"containers"`
+					} `json:"spec"`
+				} `json:"template"`
 			} `json:"spec"`
 			Status struct {
 				ReadyReplicas int `json:"readyReplicas"`
@@ -82,6 +94,13 @@ func (e Engine) discoverK8s() ([]UserProject, error) {
 			continue
 		}
 		p.Running, p.Image = it.Status.ReadyReplicas > 0, it.Metadata.Annotations["cl.image"]
+		for _, c := range it.Spec.Template.Spec.Containers { // F9 : le gabarit (CL_START_MODE=files) fait foi — le mode « fichiers » n'est pas « en marche »
+			for _, ev := range c.Env {
+				if c.Name == "main" && ev.Name == "CL_START_MODE" && ev.Value == "files" && it.Spec.Replicas > 0 {
+					p.Running, p.FilesMode = false, true
+				}
+			}
+		}
 		if raw := it.Metadata.Annotations["cl.meta"]; raw != "" {
 			if m, err := ParseUserMeta([]byte(raw)); err == nil {
 				p.Meta = &m
@@ -116,6 +135,9 @@ func (e Engine) discoverDocker() ([]UserProject, error) {
 		}
 		if p, ok := e.userProjectFrom(f[0], labels); ok {
 			p.Running, p.Image = f[1] == "running", labels["cl.image"]
+			if _, inAction := FilesOpOf(p.Object); inAction && p.Running { // docker : le registre des actions dit que ce conteneur n'est démarré que pour une action « fichiers »
+				p.Running, p.FilesMode = false, true
+			}
 			ps = append(ps, p)
 		}
 	}

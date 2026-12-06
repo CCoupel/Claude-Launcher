@@ -1398,8 +1398,11 @@ func (u *userSpace) deleteTarget(id string) (core.DeleteTarget, string, string, 
 	}
 	obj := e.ObjectName(cat, name)
 	state := "stopped"
-	if p.Running {
+	switch {
+	case p.Running:
 		state = "running"
+	case p.FilesMode: // état interne transitoire (#353) : ni « en marche » ni session
+		state = "files"
 	}
 	keep, remove := core.DeleteLists(true)
 	t := core.DeleteTarget{
