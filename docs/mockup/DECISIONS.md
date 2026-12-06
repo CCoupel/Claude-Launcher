@@ -47,3 +47,14 @@
 
 ## attente_teamleader
 - L'attente se signale par une pastille texte « ❓ en attente » (arbre, coque, titre de vignette), pas par une couleur seule ni par un réordonnancement. _(v6.7.0, attente_teamleader — B, C écartées)_
+
+## Décisions produit (2026-12-06)
+
+> Décisions utilisateur hors maquette (fonctionnel / backend), consignées ici faute d'autre fichier `DECISIONS.md` du projet.
+
+## project_open_progress
+- Progression d'ouverture d'un projet (#335) : groupes titrés « Commun » / « Projet », un compteur par groupe ; jamais de compteur n/m mélangeant setup global et setup projet. Bootstrap : paquets + setup communs, puis paquets + setup du projet. _(2026-12-06, #335)_
+
+## project_backend
+- Le backend d'un projet existant n'est pas modifiable (admin comme utilisateur, mêmes règles). Pour en changer : créer un nouveau projet puis supprimer l'ancien ; pas de transfert de dossier entre backends. _(2026-12-06)_
+- Suppression sur k8s : le dossier du projet est un point de montage (subPath du PVC) ; « dossier supprimé » = dossier vidé. Le dossier vide est conservé et documenté. Piste LOT-7 : conteneur compagnon de fichiers par utilisateur×backend (#363, à démontrer) ; #355 différé jusqu'à lui. _(2026-12-06, #355, #363)_
