@@ -78,7 +78,7 @@
 | 1 | Ouvrir le projet factice (onglet attache), ouvrir ses reglages › Execution, deplier la zone | Message « Ferme le projet avant de le supprimer. » ; **pas** d'encadre git ; « Supprimer » desactive | | |
 | 2 | Verifier le projet apres | Toujours ouvert, session intacte | | |
 | 3 | Fermer le projet, « ↻ Verifier a nouveau » | Verification git affichee, suppression possible | | |
-| 4 | Projet **arrete** : deplier la zone (lecture en mode fichiers), puis observer la pastille du projet, l'etat dans les reglages et « ↻ Verifier a nouveau » plusieurs fois | Le projet n'est **jamais** presente « running » / en marche apres la lecture (le mode fichiers n'est pas un etat running) ; jamais « Ferme le projet avant de le supprimer. » pour un projet arrete ; la suppression reste possible | | |
+| 4 | Projet **arrete** : deplier la zone (lecture en mode fichiers), puis observer la pastille du projet, l'etat dans les reglages et « ↻ Verifier a nouveau » plusieurs fois | Le projet n'est **jamais** presente « running » / en marche apres la lecture (le mode fichiers n'est pas un etat running) ; la zone se met a jour **toute seule** apres la lecture (pastille « arrete »), **sans** devoir cliquer « Verifier a nouveau » ; jamais « Ferme le projet avant de le supprimer. » pour un projet arrete ; la suppression reste possible | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -95,8 +95,8 @@
 | 1 | Projet propre, dossier **non coche**, confirmer, « Supprimer le projet » | « ◐ Suppression en cours… » puis bandeau « ✓ Projet supprime : <nom> » ; l'onglet projet se ferme ; le projet disparait de l'arbre | | |
 | 2 | Verifier le stockage (terminal d'un autre projet) | Le dossier du projet **existe encore** | | |
 | 3 | Recreer un projet du meme nom | Il reutilise le dossier existant | | |
-| 4 | Le supprimer a nouveau, dossier **coche**, confirmer | Projet supprime ; le dossier a disparu du stockage ; les autres projets et la racine sont intacts | | |
-| 5 | **Projet k8s** factice (pas de projet reel) : projet **arrete**, zone depliee (page Execution), dossier **coche**, confirmer, « Supprimer le projet » | Suppression complete : etapes verification, dossier, objet, entrees faites ; **plus de StatefulSet** (`kubectl get sts` n'en liste plus) ni de pod ; dossier disparu du stockage ; **aucun** message « le dossier n'a pas ete supprime ; l'objet est garde » ; PVC conserve | | |
+| 4 | Le supprimer a nouveau, dossier **coche**, confirmer | Projet supprime ; docker/podman : le dossier (non monte) a **disparu** du stockage ; k8s : dossier **absent ou vide** (voir ét. 5) ; les autres projets et la racine sont intacts | | |
+| 5 | **Projet k8s** factice (pas de projet reel) : projet **arrete**, zone depliee (page Execution), dossier **coche**, confirmer, « Supprimer le projet » | Suppression complete : etapes verification, dossier, objet, entrees faites ; **plus de StatefulSet** (`kubectl get sts` n'en liste plus) ni de pod ; dossier **absent ou VIDE** (sur k8s le dossier est un point de montage, subPath du PVC : son contenu est vide, un dossier vide peut persister, PVC conserve) — verifier `ls -A` du dossier : rien ; **aucun** message « le dossier n'a pas ete supprime ; l'objet est garde » | | |
 | 6 | Apres la suppression k8s, observer l'arbre | Le projet n'apparait plus, jamais en « running » pendant ni apres l'operation | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
