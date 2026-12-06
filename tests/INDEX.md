@@ -192,3 +192,4 @@
 - NR : plus aucun relevé de consommation par backend → `TestClaude286cNoPerBackendUsageScript` (ui/desktop/userclaude286c_test.go).
 | tests/procedures/ui-desktop/projet-onglet-343/ | procedure | ui-desktop | Onglet « 📁 projet » des reglages : rail, ancres pjf-*, Éditer en YAML, Backend prefere retire, menu reduit (#343) | feature | |
 | tests/procedures/ui-desktop/projet-suppression-344/ | procedure | ui-desktop | Zone « Supprimer le projet » : verification git, validations, jeton, session ouverte, parite admin/utilisateur (#344) | feature | |
+| tests/procedures/ci/tests-instables-360-331-332/ | procedure | main | Tests instables sous -race et CPU contraint : 0 echec sur N executions, trois CI vertes sans rerun (#360 #331 #332) | feature | slow |
