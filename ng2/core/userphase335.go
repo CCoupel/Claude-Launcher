@@ -136,6 +136,21 @@ func userPhaseText(ph string) string { _, t := phaseInfo(ph, false, envGroups{},
 
 type phaseHookKey struct{}
 
+// phaseState : titres et phases déjà dits pendant UNE ouverture — plusieurs attentes se suivent (jusqu'à la phase env, puis après le dépôt) : un seul titre par groupe, une seule ligne par phase.
+type phaseState struct {
+	group string
+	said  map[string]bool
+}
+
+type phaseStateKey struct{}
+
+func withPhaseState(ctx context.Context) context.Context {
+	if _, ok := ctx.Value(phaseStateKey{}).(*phaseState); ok {
+		return ctx
+	}
+	return context.WithValue(ctx, phaseStateKey{}, &phaseState{said: map[string]bool{}})
+}
+
 // withPhaseHook : l'appelant (création) reçoit « <groupe> : <texte> » à chaque phase affichée (newJob.steps[].phase, desktop-dispatch.md v7.1.1).
 func withPhaseHook(ctx context.Context, f func(phase string)) context.Context {
 	return context.WithValue(ctx, phaseHookKey{}, f)
@@ -145,22 +160,25 @@ func withPhaseHook(ctx context.Context, f func(phase string)) context.Context {
 type phaseLine struct {
 	out     io.Writer
 	hook    func(string)
-	group   string // dernier groupe titré
-	text    string // ligne ouverte (vide : aucune)
+	st      *phaseState // groupe titré et phases dites (partagé entre les attentes d'une ouverture)
+	text    string      // ligne ouverte (vide : aucune)
 	started time.Time
 }
 
 func newPhaseLine(ctx context.Context, out io.Writer) *phaseLine {
-	pl := &phaseLine{out: out}
+	pl := &phaseLine{out: out, st: &phaseState{said: map[string]bool{}}}
+	if st, ok := ctx.Value(phaseStateKey{}).(*phaseState); ok {
+		pl.st = st
+	}
 	pl.hook, _ = ctx.Value(phaseHookKey{}).(func(string))
 	return pl
 }
 
 func (p *phaseLine) title(group string) {
-	if group == "" || group == p.group {
+	if group == "" || group == p.st.group {
 		return
 	}
-	p.group = group
+	p.st.group = group
 	switch group {
 	case "commun":
 		fmt.Fprintf(p.out, "\033[1mCommun\033[0m \033[2m(socle et Mes paramètres › Conteneurs)\033[0m\r\n")

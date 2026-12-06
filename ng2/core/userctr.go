@@ -166,8 +166,9 @@ func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wa
 func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer, wait time.Duration, stopAtEnv bool) (atEnv bool, err error) {
 	start := time.Now()
 	deadline := start.Add(wait)
-	lastPhase, said := "", map[string]bool{}
+	lastPhase := ""
 	pl := newPhaseLine(ctx, out)
+	said := pl.st.said
 	defer func() { pl.close(err == nil) }() // la ligne ouverte est fermée (✓ ou ✗) avant tout autre texte de l'appelant
 	boot, bootKnown := 0, false
 	restarts0 := -1 // k8s : redémarrages du conteneur au début de l'attente (un redémarrage ensuite = sortie sur refus, lue dans le journal précédent, #348)
@@ -202,7 +203,10 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 		if known && (tries%3 == 1 || stopAtEnv) { // phase du démarrage (écrite par le script sous l'uid) : dite quand elle change
 			if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/phase")), 64); err == nil {
 				if ph := strings.TrimSpace(string(b)); stopAtEnv && ph == "env" {
-					pl.begin(phaseInfo("env", false, envGroups{}, false))
+					if !said["env"] {
+						said["env"] = true
+						pl.begin(phaseInfo("env", false, envGroups{}, false))
+					}
 					return true, nil
 				} else if ph == "files" && stopAtEnv { // le conteneur démarre en mode « fichiers » (marqueur resté) : jamais « prêt » ; l'appelant le referme et le redémarre
 					return false, errStillFilesMode
@@ -351,7 +355,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 			return CtrOpen{}, err
 		}
 	}
-	wctx := withFailRecorder(base, func(msg string) { e.writeFail(cat, name, msg) })
+	wctx := withPhaseState(withFailRecorder(base, func(msg string) { e.writeFail(cat, name, msg) }))
 	// démarrage : tant qu'il attend l'environnement du projet (phase « env », #328) ou qu'il est déjà prêt, les fichiers du projet sont lisibles (stockage et outils faits)
 	atEnv, err := e.waitUserReadyEnv(wctx, obj, out, userReadyWait, true)
 	if errors.Is(err, errStillFilesMode) { // marqueur « fichiers » resté sur un conteneur arrêté (démarrage manqué d'une action) : consommé par ce démarrage, le suivant est complet

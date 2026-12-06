@@ -174,3 +174,23 @@ func TestProgressAncienneDefinitionSansTitres335(t *testing.T) {
 	}
 	checkAnsi335(t, s)
 }
+
+// QA 6.2 sc.56 : deux attentes successives d'une même ouverture (jusqu'à la phase env, puis après le dépôt) — un seul titre par groupe, une seule ligne par phase.
+func TestProgressUnSeulTitreParGroupeSurPlusieursAttentes335(t *testing.T) {
+	e := fakeDocker335(t, "6", []string{"tools", "env", "env", "pkgs-common", "packages"}, true)
+	ctx := withPhaseState(context.Background())
+	var out bytes.Buffer
+	at, err := e.waitUserReadyEnv(ctx, "cl-x", &out, 60*time.Second, true)
+	if err != nil || !at {
+		t.Fatalf("première attente : atEnv=%v err=%v", at, err)
+	}
+	if _, err := e.waitUserReadyEnv(ctx, "cl-x", &out, 60*time.Second, true); err != nil {
+		t.Fatalf("seconde attente : %v", err)
+	}
+	s := out.String()
+	for _, w := range []string{"Commun", "✓\x1b[0m transmission de l'environnement"} { // la phase : une ligne ouverte puis fermée
+		if n := strings.Count(s, w); n != 1 {
+			t.Errorf("%q affiché %d fois, attendu 1\n%q", w, n, s)
+		}
+	}
+}
