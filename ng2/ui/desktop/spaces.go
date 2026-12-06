@@ -173,6 +173,20 @@ func (h *spaceHub) releaseAll() {
 	h.mu.Unlock()
 	for _, u := range us {
 		u.closeTerms()
+		if u.proj.pr != nil {
+			u.proj.pr.Wait()
+		}
+		waitGroupMax(&u.proj.probing, 10*time.Second) // lectures de backend en cours : finies avant de rendre la main
+	}
+}
+
+// waitGroupMax : attend wg au plus max.
+func waitGroupMax(wg *sync.WaitGroup, max time.Duration) {
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(max):
 	}
 }
 

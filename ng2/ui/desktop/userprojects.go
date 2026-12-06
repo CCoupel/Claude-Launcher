@@ -63,6 +63,7 @@ type userDisc struct {
 }
 
 type userProjects struct {
+	probing         sync.WaitGroup           // lectures de backend (probeOnce) en cours
 	flight          map[string]chan struct{} // lectures synchrones en cours, par backend
 	gen             int                      // invalidate() l'incrémente : un résultat de sondage lancé avant n'écrase jamais une relecture plus récente
 	pr              *core.Prober
@@ -196,6 +197,8 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 
 // probeOnce : une lecture du backend (découverte) et mise à jour de la trace.
 func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
+	u.proj.probing.Add(1) // attendu à l'arrêt du serveur (spaceHub.releaseAll) : aucune lecture de backend ni trace rangée après lui
+	defer u.proj.probing.Done()
 	began := time.Now()
 	var ps []core.UserProject
 	var derr error
