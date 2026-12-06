@@ -3,7 +3,9 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // Point 2 du GATE LOT-5 : un StatefulSet en mode « fichiers » (CL_START_MODE=files) n'est PAS « running » ; un projet ouvert l'est.
@@ -68,5 +70,28 @@ esac`)
 	b, _ := os.ReadFile(log)
 	if len(closed) != 1 || closed[0] != orphan {
 		t.Fatalf("refermé : %v (seul le pod en mode fichiers attendu) ; appels :\n%s", closed, b)
+	}
+}
+
+// Revue : pas de recréation sous une action « fichiers » en cours (conteneur actif renommé, action perdue) ; le jeton n'est pas consommé.
+func TestRecreateRefusedDuringFilesAction353(t *testing.T) {
+	r := rcTools(t, true)
+	e := Engine{rcBackend(t)}
+	name := "cl-proj"
+	args := []string{"create", "--name", name, "--shm-size", "1g", "debian:12"}
+	filesActions.Store(name, &filesAction{op: FilesWrite, started: time.Now(), cancel: func() {}})
+	tok := e.RecreateToken(name, args)
+	err := e.RecreateContainer(name, args, tok, true, rcNow)
+	filesActions.Delete(name)
+	if err != ErrRecreateFilesAction {
+		t.Fatalf("recréation sous action : %v", err)
+	}
+	for _, c := range r.calls() {
+		if strings.HasPrefix(c, "stop") || strings.HasPrefix(c, "rename") || strings.HasPrefix(c, "create") || strings.HasPrefix(c, "rm") {
+			t.Errorf("commande lancée malgré le refus : %s", c)
+		}
+	}
+	if err := e.RecreateContainer(name, args, tok, true, rcNow); err == ErrRecreateFilesAction || err == ErrRecreateUnconfirmed {
+		t.Errorf("après l'action, le même jeton doit rester valable : %v", err)
 	}
 }

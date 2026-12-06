@@ -20,6 +20,7 @@ import (
 var (
 	ErrRecreateUnconfirmed = errors.New("recréation non confirmée : jeton absent, périmé, déjà utilisé ou pour d'autres options")
 	ErrRecreateBusy        = errors.New("une recréation de ce projet est déjà en cours")
+	ErrRecreateFilesAction = errors.New("une action sur les fichiers du projet est en cours : réessaie quand elle est terminée")
 	ErrRecreateNothing     = errors.New("aucune sauvegarde de recréation à reprendre")
 	ErrRecreateDuplicate   = errors.New("doublon : le conteneur et sa sauvegarde existent tous deux — rien n'a été supprimé")
 )
@@ -166,6 +167,9 @@ func (e Engine) recreateContainer(name string, createArgs []string, token string
 	}
 	if e.ownerRefused(name) {
 		return errors.New("l'objet n'appartient pas à cet utilisateur")
+	}
+	if _, busy := FilesOpOf(name); busy { // #353 : un conteneur démarré pour une action « fichiers » (lecture, écriture, suppression) n'est jamais renommé ni remplacé sous elle — avant tout, jeton non consommé
+		return ErrRecreateFilesAction
 	}
 	if !e.consumeRecreateToken(token, name, createArgs) {
 		return ErrRecreateUnconfirmed

@@ -1264,13 +1264,17 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 	if aerr != nil {
 		return refusal("", "invalid", aerr.Error()), nil
 	}
+	if _, busy := e.FilesOpOfProject(p.Category, p.Project); busy { // refus dès la demande : jamais une question dont la confirmation échouerait
+		return refusal("", "busy", core.ErrRecreateFilesAction.Error()), nil
+	}
+	open := p.Running || p.FilesMode // un conteneur en mode « fichiers » est actif : arrêté avant le renommage (jamais renommé en marche)
 	if a.Confirm == "" {
 		sort.Slice(changes, func(i, j int) bool { return changes[i]["key"] < changes[j]["key"] })
 		return map[string]any{"ok": false, "recreate": map[string]any{"token": e.RecreateToken(e.ObjectName(p.Category, p.Project), args),
 			"lost": []string{"les paquets et fichiers installés dans le conteneur hors du volume"}, "kept": []string{"le dossier du projet", ".claude", "l'état et l'approbation sous .claude-launcher/"},
 			"sessionOpen": p.Running, "changes": changes}}, nil
 	}
-	if err := e.RecreateContainer(e.ObjectName(p.Category, p.Project), args, a.Confirm, p.Running, time.Now()); err != nil {
+	if err := e.RecreateContainer(e.ObjectName(p.Category, p.Project), args, a.Confirm, open, time.Now()); err != nil {
 		return refusal("", "invalid", err.Error()), nil
 	}
 	u.invalidate()
