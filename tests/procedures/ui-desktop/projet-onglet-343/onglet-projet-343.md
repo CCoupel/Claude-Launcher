@@ -39,10 +39,10 @@
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
 | 1 | Page Affichage | Couleur (`#pjf-color`) et mise en page (`#pjf-layout`) | | |
-| 2 | Page Exécution (admin) | Backend (`#pjf-backend`), image (`#pjf-image`), options, utilisateur ; **aucun champ « Backend prefere »** ; aucun bouton « Demarrer (fichiers seulement) » | | |
+| 2 | Page Exécution (admin **et** utilisateur) | Backend (`#pjf-backend`, select **editable en permanence**, aide « pris en compte au prochain demarrage »), image (`#pjf-image`), options, utilisateur ; **aucun champ « Backend prefere »** ; aucun bouton « Demarrer (fichiers seulement) » | | |
 | 3 | Page Environnement | Approbation du depot (`#pjf-trustreview` « Revoir »), env.yaml (`#pjf-env`), apercu fusionne, zone repliee « 🗑 Supprimer le projet » en bas | | |
 | 4 | Declencher un probleme d'approbation / un lien vers `pjf-image` depuis un bandeau ou une pastille | L'onglet bascule sur la page qui porte l'ancre (Exécution pour `pjf-image`, Environnement pour `pjf-env`) | | |
-| 5 | Utilisateur (non admin) : page Exécution | Pas de choix de backend ; image et options comme avant | | |
+| 5 | Utilisateur (non admin) : page Exécution | Meme select `#pjf-backend` **editable** (non grise), meme aide « pris en compte au prochain demarrage » ; image et options comme avant | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
