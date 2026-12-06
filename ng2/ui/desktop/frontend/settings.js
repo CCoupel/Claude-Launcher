@@ -1965,11 +1965,28 @@ function pjDelOk(pj, d, name) {
   if (d.storage && acc && d.name !== name) return false;
   return !!info.token;
 }
-async function pjDelLoad(pj) { // une action de lecture (projet fermé : « Lecture des fichiers du projet… »)
-  const d = pjDelState(pj); d.loading = true; d.err = ''; d.info = null; d.confirm = d.accept = false; d.name = ''; stRender();
-  try { const r = await call('projectDeleteInfo', { path: pj.path }); if (ST.pj !== pj) return; d.info = r || null; if (r && r.ok === false) d.err = r.msg || 'vérification impossible'; }
+async function pjDelLoad(pj, silent) { // une action de lecture (projet fermé : « Lecture des fichiers du projet… ») ; silent : relecture d'arrière-plan (état changé), sans écran d'attente ni perte des cases cochées
+  const d = pjDelState(pj); d.err = '';
+  if (!silent) { d.loading = true; d.info = null; d.confirm = d.accept = false; d.name = ''; stRender(); }
+  try { const r = await call('projectDeleteInfo', { path: pj.path }); if (ST.pj !== pj) return; d.info = r || null; d.rowStopped = pjRowStopped(pj.path); if (r && r.ok === false) d.err = r.msg || 'vérification impossible'; }
   catch (e) { if (ST.pj !== pj) return; d.err = e.message; }
   d.loading = false; if (ST.pj === pj && ST.on) stRender();
+}
+// #344 (GATE LOT-5) : la pastille et la garde suivent l'état en direct de l'arbre (stopped ↔ running ; le mode fichiers compte pour « arrêté »).
+// Un changement d'état met l'écran à jour SANS nouvel appel (le jeton déjà obtenu reste valable : le serveur re-vérifie tout à la suppression) ;
+// seule la sortie d'un état « session ouverte » (ni git ni jeton) impose une relecture. Appelée à chaque instantané ; la lecture elle-même ne change pas l'état (mode fichiers = arrêté) : pas de boucle.
+function pjDelOnState() {
+  const pj = ST.pj, d = pj && pj.del;
+  if (!ST.on || !pj || !d || !d.open || !d.info || d.loading || d.busy || !pj.path) return;
+  const r = typeof rowOf === 'function' ? rowOf(pj.path) : null; if (!r) return;
+  const stopped = !!r.stopped; if (d.rowStopped === stopped) return;
+  const first = d.rowStopped === undefined; d.rowStopped = stopped; if (first) return;
+  const info = d.info; if (info.state === 'host') return;
+  if (stopped) {
+    if (info.session || !info.token) { pjDelLoad(pj, true); return; }
+    if (info.state !== 'files') info.state = 'stopped';
+  } else { info.state = 'running'; info.session = true; }
+  if (ST.page === 'pj-exe') stRender();
 }
 async function pjDelRun(pj, name) {
   const d = pjDelState(pj); if (!pjDelOk(pj, d, name)) return;

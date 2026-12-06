@@ -24,11 +24,11 @@ const ctx = {
   whoSpace: null, stRender() { ctx.renders = (ctx.renders || 0) + 1; }, stClose() { ctx.closed = true; }, whoUser: { login: 'admin@local' }, call: async () => ({}),
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { pjDelBox, pjDelState, pjDelNeedsAccept, ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot };', ctx);
-const { pjDelBox, pjDelState, pjDelNeedsAccept, ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { pjDelBox, pjDelState, pjDelNeedsAccept, pjDelOnState, ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot };', ctx);
+const { pjDelBox, pjDelState, pjDelNeedsAccept, pjDelOnState, ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot } = ctx.__t;
 let ko = 0;
-const pend = [];
-const check = (name, fn) => { try { const r = fn(); if (r && r.then) pend.push(r.catch((e) => { ko++; console.log('KO', name, '—', e.message); })); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
+let chain = Promise.resolve(); const pend = [];
+const check = (name, fn) => { chain = chain.then(async () => { try { await fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } }); pend.push(chain); }; // séquentiel : les essais asynchrones partagent ctx.call
 ctx.stRender = () => {}; ctx.stClose = () => { ctx.closed = true; }; ctx.flash = () => {};
 const labels = (root, cls) => { const o = []; walk(root, (n) => { if (new RegExp('\\b' + cls + '\\b').test(n.className || '')) o.push(n.text().trim()); }); return o; };
 ctx.envLock = () => ({ locked: false, why: '' }); ctx.pjRenderMerged = () => {}; ctx.ENV_LOCK_MSG = 'verrouillé';
@@ -83,6 +83,18 @@ check('état affiché : « fichiers seulement » ≠ « en marche » ; l\'état 
   const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true;
   const txt = (st) => { d.info = mkInfo(gitClean, { state: st }); const p = new N('div'); stPageProjet(p); return p.text(); };
   assert.ok(/fichiers seulement/.test(txt('files')) && !/en marche/.test(txt('files')), 'files'); assert.ok(/en marche/.test(txt('running')), 'running'); assert.ok(/arrêté/.test(txt('stopped')), 'stopped');
+});
+check('l\'état suit l\'arbre : running → arrêté sans nouvel appel (jeton gardé) ; session → relecture silencieuse ; pas de boucle', async () => {
+  const pj = setPj(); ctx.whoSpace = null; ST.on = true; const d = pjDelState(pj); d.open = true; d.info = mkInfo(gitClean, { state: 'running' }); d.rowStopped = false;
+  const calls = []; ctx.call = async (m) => { calls.push(m); return mkInfo(gitClean, { state: 'files' }); }; ctx.rowOf = () => ({ stopped: false });
+  pjDelOnState(); assert.strictEqual(calls.length, 0, 'pas de changement : rien');
+  ctx.rowOf = () => ({ stopped: true }); pjDelOnState(); assert.strictEqual(d.info.state, 'stopped'); assert.strictEqual(d.info.token, 'tok', 'jeton gardé'); assert.strictEqual(calls.length, 0, 'aucun appel');
+  pjDelOnState(); assert.strictEqual(calls.length, 0, 'même état : aucun appel');
+  ctx.rowOf = () => ({ stopped: false }); pjDelOnState(); assert.strictEqual(d.info.state, 'running'); assert.strictEqual(d.info.session, true);
+  ctx.rowOf = () => ({ stopped: true }); pjDelOnState(); await new Promise((r) => setTimeout(r, 5)); // session levée : plus de jeton → relecture silencieuse
+  assert.deepStrictEqual(calls, ['projectDeleteInfo']); assert.strictEqual(d.info.state, 'files'); assert.strictEqual(d.info.token, 'tok'); assert.strictEqual(d.loading, false);
+  pjDelOnState(); assert.strictEqual(calls.length, 1, 'la lecture ne relance pas une lecture');
+  delete ctx.rowOf; ST.on = false;
 });
 check('lecture en cours : message, aucun bouton ; échec : cause + Vérifier à nouveau', () => {
   const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.loading = true;
