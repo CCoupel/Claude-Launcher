@@ -12,7 +12,7 @@ import (
 // #361 (mineurs de la revue LOT-5) : profondeur imposée par la garde, message « dossier vidé, conservé ».
 
 func TestGuardDeleteDirDepth361(t *testing.T) {
-	root := t.TempDir()
+	root, _ := filepath.EvalSymlinks(t.TempDir()) // chemin canonique (Windows : nom court 8.3 RUNNER~1, sinon « passe par un lien »)
 	proj := filepath.Join(root, "cat", "p")
 	if err := os.MkdirAll(proj, 0o755); err != nil {
 		t.Fatal(err)

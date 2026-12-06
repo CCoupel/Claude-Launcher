@@ -345,7 +345,7 @@ func GuardDeleteDirDepth(ctx context.Context, fs DeleteFS, dir string, roots, pr
 			return errors.New("garde du dossier : c'est une racine de projets")
 		}
 		if rel, err := filepath.Rel(rc, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-			if depth > 0 && len(strings.Split(rel, "/")) != depth {
+			if depth > 0 && len(strings.Split(filepath.ToSlash(rel), "/")) != depth {
 				return errors.New("garde du dossier : le dossier n'est pas à la profondeur d'un projet")
 			}
 			under = true
