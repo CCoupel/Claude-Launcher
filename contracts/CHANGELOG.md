@@ -30,6 +30,9 @@
 - **[CHANGED]** `project-delete.md` §2.5 : dossier vide **gardé** (décision 2026-12-06), `steps[].msg` « dossier vidé,
   conservé (point de montage) », profondeur 2 imposée par la garde ; **[NEW]** §2.6 bis : arbres relus et
   `desktop-tree.json` réécrit après suppression, un dossier vide n'est pas un projet pour l'arbre admin (#361, #362).
+- **[CHANGED]** (précision 2026-12-06) `newJob.steps[]` d'une création `git` dans l'espace utilisateur = étapes
+  réellement émises par `CreateProjectFull` : `préparation`, `création du conteneur`, `démarrage`, `clonage` (et non
+  les étapes du clonage local `réception` / `résolution des deltas` / `extraction`, réservées au projet hôte de l'admin).
 - **[NOTE]** #355 (débit des cycles du mode fichiers) **différée** jusqu'au conteneur compagnon #363 (LOT-7) : aucun
   changement de contrat ; constat F13 de l'audit #353 ouvert (risque accepté).
 

@@ -1415,8 +1415,10 @@ R1 de `backends.yaml` par `adminOnly: true`. `user.session = {duration, refresh}
 ```
 - `steps[]` : liste **fermée par source**, émise en entier dès le début (`todo` → `running` → `done` | `failed`),
   `s` = secondes écoulées (entier). Projet en conteneur (`empty`/`template`) : `préparation`, `création du conteneur`,
-  `démarrage`, `git init` ; `git` : étapes existantes du clonage (`préparation`, `réception`, `résolution des deltas`,
-  `extraction`) puis `démarrage` si le projet est en conteneur ; projet hôte de l'admin : `préparation`, `git init`.
+  `démarrage`, `git init` ; `git` dans l'espace utilisateur (clonage dans le conteneur, `CreateProjectFull`) :
+  `préparation`, `création du conteneur`, `démarrage`, `clonage` ; `git` d'un projet hôte de l'admin : étapes du
+  clonage local (`préparation`, `réception`, `résolution des deltas`, `extraction`) ; projet hôte de l'admin
+  (`empty`/`template`) : `préparation`, `git init`.
 - `phase` (étape `démarrage` seulement) : libellé de la phase du conteneur, **le même texte** que la ligne du terminal
   d'ouverture (`user-backends.md` §5 bis « Progression affichée », groupes `commun` / `projet`), préfixé du groupe ;
   texte déjà filtré par le serveur, affiché en `textContent`.
