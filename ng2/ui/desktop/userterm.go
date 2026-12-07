@@ -299,7 +299,9 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	u.tabs.mu.Unlock()
 	userHost{u}.changed()
 	u.attnOnce.Do(func() { go u.attentionLoop() })
+	t.runWG.Add(1)
 	go func() {
+		defer t.runWG.Done()
 		t.run()
 		u.invalidateSoft("", nil)
 	}()

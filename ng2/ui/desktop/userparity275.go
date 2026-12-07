@@ -142,6 +142,10 @@ func (u *userSpace) runCloseUser(pl userClosePlan, step func(string)) error {
 	if t := u.term(pl.id); t != nil {
 		userHost{u}.removeTab(pl.id, t) // l'onglet quitte l'état poussé AVANT l'attente (bornée) de la fin du terminal (#275)
 		t.detach()
+		// l'ouverture encore en cours (création juste terminée) redémarrerait le conteneur APRÈS l'arrêt : elle est annulée par le détachement, on attend sa fin (#367)
+		if !t.waitRun(30 * time.Second) {
+			return errors.New("l'ouverture du projet n'est pas terminée : réessaie dans un instant")
+		}
 	}
 	step("arrêt du conteneur…")
 	if err := pl.e.StopUserProject(pl.cat, pl.nm); err != nil {
