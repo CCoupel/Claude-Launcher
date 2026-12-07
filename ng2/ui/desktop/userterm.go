@@ -301,7 +301,7 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	u.attnOnce.Do(func() { go u.attentionLoop() })
 	t.runWG.Add(1)
 	go func() {
-		defer t.runWG.Done()
+		defer t.endPrep()
 		t.run()
 		u.invalidateSoft("", nil)
 	}()

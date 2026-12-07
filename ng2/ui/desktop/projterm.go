@@ -71,7 +71,8 @@ type projTerm struct {
 	reads, finds    int32           // list-panes et recherches de team (tests)
 	infos           []core.PaneInfo // panes au dernier tour (carte Team, sans appel tmux)
 	stopOnce        sync.Once
-	runWG           sync.WaitGroup  // run() de l'onglet utilisateur : Fermer l'attend avant d'arrêter le conteneur (#367)
+	runWG           sync.WaitGroup // ouverture (prepare) de l'onglet utilisateur : Fermer l'attend avant d'arrêter le conteneur (#367)
+	prepOnce        sync.Once
 	tasks           openGate        // goroutines du terminal (flusher, watcher…) : attendues par detach (#221)
 	fbSaid          atomic.Bool     // repli « leader en haut » déjà annoncé (#222)
 	tmuxVer         string          // version du tmux du projet (drapeaux de client : 3.2)
@@ -272,6 +273,7 @@ func (t *projTerm) run() {
 	// ouverture déjà inscrite par open() (openGate.begin) : l'arrêt du launcher l'attend (Stop, #198) ; terminée ici
 	err := func() error {
 		defer t.hs().endOpen()
+		defer t.endPrep()
 		return t.prepare()
 	}()
 	if err != nil {
@@ -1780,7 +1782,10 @@ func (t *projTerm) col() string {
 // setColor : nouvelle couleur de l'onglet ouvert (réglage du projet changé).
 func (t *projTerm) setColor(c string) { t.colorA.Store(&c) }
 
-// waitRun : attend la fin de run() (ouverture incluse) — au plus d. Faux : toujours en cours à l'échéance.
+// endPrep : l'ouverture est terminée (une seule fois).
+func (t *projTerm) endPrep() { t.prepOnce.Do(t.runWG.Done) }
+
+// waitRun : attend la fin de l'ouverture (prepare) — au plus d. Faux : toujours en cours à l'échéance.
 func (t *projTerm) waitRun(d time.Duration) bool {
 	done := make(chan struct{})
 	go func() { t.runWG.Wait(); close(done) }()
