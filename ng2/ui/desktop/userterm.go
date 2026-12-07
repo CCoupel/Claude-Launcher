@@ -283,7 +283,8 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	uo := &userOpen{u: u, e: e, backend: bn, cat: cat, nm: name, key: key, release: rel}
 	t := &projTerm{h: userHost{u}, user: uo, path: id, key: id, name: name, color: u.colorOfID(id), mode: core.LaunchNormal,
 		lines: make(chan string, 16), state: "opening", seen: map[string]bool{}, seeding: map[string]bool{},
-		carry: map[string][]byte{}, flushCh: make(chan struct{}, 1), stop: make(chan struct{})}
+		carry: map[string][]byte{}, flushCh: make(chan struct{}, 1), stop: make(chan struct{}),
+		prepDone: make(chan struct{})} // créé AVANT la publication de l'onglet : Fermer le lit sans verrou (#367)
 	u.tabs.mu.Lock()
 	if u.tabs.terms == nil {
 		u.tabs.terms = map[string]*projTerm{}
@@ -297,16 +298,19 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	u.tabs.order = append(u.tabs.order, id)
 	u.tabs.shut.Store(false)
 	u.tabs.mu.Unlock()
+	userTermPublishedHook(t)
 	userHost{u}.changed()
 	u.attnOnce.Do(func() { go u.attentionLoop() })
-	t.prepDone = make(chan struct{})
 	go func() {
-		defer t.endPrep()
+		defer t.endPrep() // filet : aucune ouverture n'a été tentée (run rend la main sans prepare)
 		t.run()
 		u.invalidateSoft("", nil)
 	}()
 	return map[string]any{"tab": id}, nil
 }
+
+// userTermPublishedHook : point d'observation des tests, appelé dès que l'onglet est publié ; vide en production.
+var userTermPublishedHook = func(*projTerm) {}
 
 // detachUserTab : l'onglet est détaché (client tmux fermé) et retiré côté serveur ; le conteneur et la session claude continuent.
 func (u *userSpace) detachUserTab(id string) (any, error) {

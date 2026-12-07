@@ -111,3 +111,20 @@ esac
 		t.Errorf("projet relancé après Fermer :\n%s", b)
 	}
 }
+
+// #367 : prepDone est posé à la construction de l'onglet — un lecteur concurrent (Fermer) ne doit jamais voir de course ni de canal nil (go test -race).
+func TestPrepDonePoseAvantPublication367(t *testing.T) {
+	u := ut4Start(t)
+	seen := make(chan chan struct{}, 4)
+	userTermPublishedHook = func(tm *projTerm) { go func() { seen <- tm.prepDone }() } // lecture sans verrou, comme waitRun, dès la publication
+	t.Cleanup(func() { userTermPublishedHook = func(*projTerm) {} })
+	u.create(t) // la création ouvre l'onglet
+	select {
+	case ch := <-seen:
+		if ch == nil {
+			t.Fatal("prepDone nil sur un onglet utilisateur publié")
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("onglet jamais publié")
+	}
+}

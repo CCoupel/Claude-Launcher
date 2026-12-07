@@ -71,7 +71,7 @@ type projTerm struct {
 	reads, finds    int32           // list-panes et recherches de team (tests)
 	infos           []core.PaneInfo // panes au dernier tour (carte Team, sans appel tmux)
 	stopOnce        sync.Once
-	prepDone        chan struct{} // onglet utilisateur : fermé à la fin de l'ouverture (prepare), Fermer l'attend avant d'arrêter le conteneur (#367) ; nil ailleurs
+	prepDone        chan struct{} // onglet utilisateur : fermé quand prepare() a rendu la main (ouverture réussie ou non), Fermer l'attend avant d'arrêter le conteneur (#367) ; nil pour les onglets admin. Posé à la construction, jamais modifié ensuite
 	prepOnce        sync.Once
 	tasks           openGate        // goroutines du terminal (flusher, watcher…) : attendues par detach (#221)
 	fbSaid          atomic.Bool     // repli « leader en haut » déjà annoncé (#222)
@@ -1782,14 +1782,14 @@ func (t *projTerm) col() string {
 // setColor : nouvelle couleur de l'onglet ouvert (réglage du projet changé).
 func (t *projTerm) setColor(c string) { t.colorA.Store(&c) }
 
-// endPrep : l'ouverture est terminée (une seule fois).
+// endPrep : ferme prepDone (une seule fois) — appelé quand prepare() rend la main, et en filet à la sortie de run().
 func (t *projTerm) endPrep() {
 	if t.prepDone != nil {
 		t.prepOnce.Do(func() { close(t.prepDone) })
 	}
 }
 
-// waitRun : attend la fin de l'ouverture (prepare) — au plus d. Faux : toujours en cours à l'échéance.
+// waitRun : attend que prepare() ait rendu la main — au plus d. Faux : ouverture toujours en cours à l'échéance. Onglet admin (prepDone nil) : rend aussitôt.
 func (t *projTerm) waitRun(d time.Duration) bool {
 	if t.prepDone == nil {
 		return true
