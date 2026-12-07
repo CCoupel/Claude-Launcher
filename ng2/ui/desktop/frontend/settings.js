@@ -502,8 +502,9 @@ function stCompanionRow(b) {
     tone = 't-yellow';
     // « outils » : outils standard absents (missing : git, tmux…) ≠ prérequis d'image absent (missing vide, msg « outils manquants : setpriv ») ; jamais de doublon avec msg
     txt = c.kind === 'tools' ? '⚠ ' + ((c.missing || []).length ? 'outils standard non installés : ' + c.missing.join(', ') : (c.msg || 'outils manquants')) : '✗ ' + (c.msg || 'compagnon en erreur');
-    extra = gitMissing ? ' · réglages possibles ; suppression des projets refusée tant que git manque' : '';
-  } else extra = img + ((c.missing || []).length ? ' · manque : ' + c.missing.join(', ') : ' · git ✓');
+    const rin = c.retryAt ? Math.max(1, Math.round((Date.parse(c.retryAt) - Date.now()) / 60000)) : 0; // minutes avant le nouvel essai des outils
+    extra = (rin && !isNaN(rin) ? ' · nouvel essai dans ' + rin + ' min' : '') + (gitMissing ? ' · réglages possibles ; suppression des projets refusée tant que git manque' : '');
+  } else extra = img + ((c.missing || []).length ? ' · manque : ' + c.missing.join(', ') : ' · git ✓') + (c.since ? ' · depuis ' + fmtAge(c.since).replace('il y a ', '') : '');
   box.appendChild(el('span', tone, txt));
   if (extra) box.appendChild(el('span', 'dim', ' ' + extra));
   const rb = stBtn('↻ Recréer', () => stCompanionRecreate(b, rb), 'sm');
@@ -669,7 +670,7 @@ function stBackendForm(b) {
   if (us && b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) rows.push(['Compagnon', stCompanionRow(b), 'lit et écrit les fichiers des projets (réglages), vérifie (git) et supprime leurs dossiers ; jamais de démarrage du projet']);
   rows.push(['', stCheck(d.defaults.backend === b.name && !!b.name, 'backend par défaut', (v) => { if (v) d.defaults.backend = b.name; else if (d.defaults.backend === b.name) d.defaults.backend = ''; stRenderFoot(); })]);
   body.appendChild(stForm(rows, ST_FIELDS));
-  { const rs = us && b._orig && ST.states[b._orig]; if (rs && rs.state === 'refused' && rs.reason === 'shared') body.appendChild(el('div', 'stwarn', '✗ Backend refusé : ' + (rs.text || 'volume non partagé') + ' Ses projets restent intacts (rien n\'est arrêté ni supprimé) ; seul « Fermer » reste permis. Ouvrir, réglages, création et suppression sont refusés. Après correction, « Tester » lève le refus.')); }
+  { const rs = us && b._orig && ST.states[b._orig]; if (rs && rs.state === 'refused' && rs.reason === 'shared') body.appendChild(el('div', 'stwarn', '✗ Backend refusé' + (rs.since ? ' depuis ' + fmtAge(rs.since).replace('il y a ', '') : '') + ' : ' + (rs.text || 'volume non partagé') + ' Ses projets restent intacts (rien n\'est arrêté ni supprimé) ; seul « Fermer » reste permis. Ouvrir, réglages, création et suppression sont refusés. Après correction, « Tester » lève le refus.')); }
   { const sm = b._orig && ST.secretsMissing && ST.secretsMissing[b._orig]; if (sm) body.appendChild(el('div', 'stwarn', '⚠ ' + String(sm))); } // secret manquant : dit clairement, avec où le déposer
   // identifiants (#194, #193) : juste sous les champs de connexion ; le coffre exige un backend déjà déclaré
   if (stUserSpace() && !b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) { // création atomique : secrets collés dans la fiche (#257)

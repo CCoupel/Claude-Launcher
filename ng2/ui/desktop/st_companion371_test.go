@@ -34,3 +34,13 @@ func TestInterfaceCompagnon371Revue(t *testing.T) {
 		t.Error("libellé outils : doublon avec msg")
 	}
 }
+
+// Champs since / retryAt de backendStates.companion (dev-backend, #371) : « depuis N j » et « nouvel essai dans N min ».
+func TestInterfaceCompagnon371Duree(t *testing.T) {
+	st := asset(t, "settings.js")
+	for _, k := range []string{"c.since ? ' · depuis '", "c.retryAt", "' · nouvel essai dans '", "'✗ Backend refusé' + (rs.since"} {
+		if !strings.Contains(st, k) {
+			t.Errorf("%q absent", k)
+		}
+	}
+}
