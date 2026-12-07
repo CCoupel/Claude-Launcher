@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!--
+mockup:
+  composant: project_delete
+  feature: compagnon
+  version: 7.2.0
+  type: ui
+  issue: "#363"
+  validee_le: 2026-12-07
+  proposition_retenue: "A — Blocage complet"
+  complete: []
+  remplace: []
+-->
+<html lang="fr"><head><meta charset="utf-8"><title>M2 · project_delete</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--type:#2f6fed;--fg:#1c2330;--soft:#f4f6fa;--line:#d9dee8}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--fg);background:var(--soft);border-top:6px solid var(--type)}
+main{max-width:1100px;margin:0 auto;padding:0 20px 30px}h1{font-size:1.3rem;margin:16px 0 2px}.sub{color:#5b6677;margin:0 0 12px;font-size:.9rem}
+.panel{background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px}
+
+.app{--bg:#0F1217;--panel:#12151B;--ch:#1E232C;--l:#1F242D;--l2:#262C36;--tx:#E6E8EC;--tx2:#C9CED6;--mu:#8B93A1;--dim:#5B6372;--gr:#6EE7A8;--ye:#F5D76B;--or:#F0A868;--re:#F87171;--bl:#7AA7FF;--in:#0A0C10;
+ background:var(--bg);color:var(--tx);font:13px/1.45 "Segoe UI",Inter,system-ui,sans-serif;border-radius:8px;padding:12px;margin:10px 0 16px;border:1px solid #333}
+.app .cap{font:600 12px system-ui;color:#9aa;margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em}
+.app .split{display:grid;grid-template-columns:230px 1fr;gap:14px;align-items:start}
+.app .list{border:1px solid var(--l2);border-radius:6px;overflow:hidden}
+.app .list .h{background:var(--ch);padding:5px 10px;font-weight:600}
+.app .list .r{display:flex;justify-content:space-between;gap:6px;padding:5px 10px;border-top:1px solid var(--l)}
+.app .list .r.sel{background:#1A2130}
+.app .box{border:1px solid var(--l2);border-radius:6px;overflow:hidden;margin-bottom:10px}
+.app .box>.bh{background:var(--ch);padding:5px 10px;font-weight:600;display:flex;gap:8px;align-items:center}
+.app .box>.bh .sp{flex:1}
+.app .box>.bb{padding:10px}
+.app .form{display:grid;grid-template-columns:150px 1fr;gap:6px 10px}
+.app .form>label{color:var(--tx2);padding-top:3px}
+.app .in{background:var(--in);border:1px solid var(--l2);border-radius:4px;padding:3px 7px;font:12px monospace;color:var(--tx)}
+.app .hint{color:var(--mu);font-size:11.5px}
+.app .btn{display:inline-block;background:var(--ch);color:var(--tx);border:1px solid var(--l2);border-radius:5px;padding:2px 8px;font-size:12px}
+.app .btn.pri{background:#3A2818;border-color:var(--or);color:var(--or);font-weight:600}
+.app .btn.dg{background:#3A1818;border-color:var(--re);color:var(--re);font-weight:600}
+.app .tests{font:12px/1.6 monospace;background:var(--in);border:1px solid var(--l);border-radius:6px;padding:8px 10px;margin-top:8px}
+.app .g{color:var(--gr)}.app .y{color:var(--ye)}.app .o{color:var(--or)}.app .re{color:var(--re)}.app .d{color:var(--dim)}.app .m{color:var(--mu)}
+.app .warn{margin:8px 0 0;padding:6px 10px;border:1px solid var(--or);border-radius:5px;color:var(--or);font-size:12.5px}
+.app .new{outline:2px dashed #60CDFF;outline-offset:2px;border-radius:4px}
+.legend{font-size:.85rem;color:#3d4757;margin:4px 0 0}.legend span{outline:2px dashed #60CDFF;padding:0 4px;border-radius:3px}
+
+</style></head><body><main>
+<h1>M2 · project_delete — suppression via le compagnon <span style="font-weight:400;color:#5b6677">(v7.2.0 · version retenue : A — Blocage complet)</span></h1>
+<p class="sub">Choix de l'utilisateur (GATE 2, 2026-12-07) : A. Commentaire intégré : git est nécessaire dans le compagnon pour vérifier que le projet est propre (écran 1 : vérification complète ; écran 3 : installation des outils standard en échec = refus nommé).</p>
+<div class="panel">
+<p class="legend">Éléments nouveaux ou changés : <span>pointillés bleus</span>. Le reste est la zone #344 existante (M2 A de v7.1.1).</p><div class="app"><p class="cap">Écran 1 — cas normal (compagnon en marche, git vérifié)</p><div class="m" style="margin-bottom:8px">Onglet 📁 Projet › page Exécution — projet <b>k8s-perso / cat / proj</b> (fermé) — en bas de page :</div><div class="box"><div class="bh">🗑 Supprimer le projet<span class="sp"></span><span class="d">○ fermé</span> <span class="btn">Replier ▴</span></div><div class="bb"><div class="hint new" style="margin:6px 0">Ouverture de la zone immédiate : plus de « ⏳ Lecture des fichiers du projet… » (le projet n'est plus démarré).</div><div class="new" style="border:1px solid #6EE7A8;border-radius:6px;padding:8px;margin-bottom:8px"><b class="g">✓ Tout est commité et poussé</b><div class="hint">vérifié par le compagnon (git, sous l'uid du projet), sans réseau ni démarrage du projet · dernier fetch : il y a 2 h</div></div><div>☑ supprimer aussi le dossier du projet</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0"><div><b>Supprimé</b><div class="hint">• L'objet d'exécution du projet (StatefulSet)<br>• Le dossier du projet et ses fichiers<br>• Les entrées du launcher</div></div><div><b>Conservé</b><div class="hint">• Le stockage lui-même (PVC)<br>• L'historique des sessions claude (.claude)<br>• Les autres projets</div></div></div><span class="btn dg">Supprimer le projet</span><div class="tests new"><div><span class="g">✓ </span>vérification (git : tout est poussé)</div><div><span class="g">✓ </span>objet : StatefulSet supprimé</div><div><span class="g">✓ </span>dossier : supprimé par le compagnon <span class="d">(plus de « dossier vidé, conservé »)</span></div><div><span class="g">✓ </span>entrées du launcher</div><div><span class="g">Projet supprimé.</span></div></div></div></div></div><div class="app"><p class="cap">Écran 2 — compagnon indisponible : rien n'est supprimé</p><div class="m" style="margin-bottom:8px">Onglet 📁 Projet › page Exécution — projet <b>k8s-perso / cat / proj</b> (fermé) — en bas de page :</div><div class="box"><div class="bh">🗑 Supprimer le projet<span class="sp"></span><span class="d">○ fermé</span> <span class="btn">Replier ▴</span></div><div class="bb"><div class="warn new" style="border-color:#F87171;color:#F87171">✗ Suppression indisponible : le compagnon de fichiers du backend « k8s-perso » ne répond pas (image introuvable). Rien n'a été supprimé. <span class="btn">Voir le backend</span> <span class="btn">↻ Vérifier à nouveau</span></div><div style="opacity:.45"><div>☑ supprimer aussi le dossier du projet</div><div>☑ j'accepte de perdre ce qui n'a pas pu être vérifié</div><div style="margin:6px 0">Nom du projet : <span class="in">proj</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0"><div><b>Supprimé</b><div class="hint">• L'objet d'exécution du projet (StatefulSet)<br>• Le dossier du projet et ses fichiers<br>• Les entrées du launcher</div></div><div><b>Conservé</b><div class="hint">• Le stockage lui-même (PVC)<br>• L'historique des sessions claude (.claude)<br>• Les autres projets</div></div></div><span class="btn dg">Supprimer le projet</span></div></div></div></div><div class="app"><p class="cap">Écran 3 — outils standard non installés dans le compagnon (git absent) : rien n'est supprimé</p><div class="m" style="margin-bottom:8px">Onglet 📁 Projet › page Exécution — projet <b>k8s-perso / cat / proj</b> (fermé) — en bas de page :</div><div class="box"><div class="bh">🗑 Supprimer le projet<span class="sp"></span><span class="d">○ fermé</span> <span class="btn">Replier ▴</span></div><div class="bb"><div class="warn new" style="border-color:#F87171;color:#F87171">✗ Suppression impossible : outil standard manquant dans le compagnon : git (installation en échec : dépôts de paquets injoignables). La vérification que tout est poussé ne peut pas être faite. Rien n'a été supprimé. <span class="btn">Voir le backend</span> <span class="btn">↻ Vérifier à nouveau</span></div><div style="opacity:.45"><div>☑ supprimer aussi le dossier du projet</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0"><div><b>Supprimé</b><div class="hint">• L'objet d'exécution du projet (StatefulSet)<br>• Le dossier du projet et ses fichiers<br>• Les entrées du launcher</div></div><div><b>Conservé</b><div class="hint">• Le stockage lui-même (PVC)<br>• L'historique des sessions claude (.claude)<br>• Les autres projets</div></div></div><span class="btn dg">Supprimer le projet</span></div></div></div></div>
+</div></main></body></html>
