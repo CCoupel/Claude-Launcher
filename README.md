@@ -559,6 +559,8 @@ timeouts: {packages: 600, setup: 1200}   # secondes entières, facultatif
 - **Nom exact** : un paquet doit exister tel quel dans les dépôts de l'image ; les fichiers locaux (`.deb`, `.rpm`,
   `.apk`) sont refusés.
 - **`setup` avant « prêt »** : le projet n'est prêt qu'une fois les paquets et le `setup` terminés.
+- **Ordre au démarrage** (v7.1.1, `cl.boot` 6) : paquets et `setup` **communs** (commun → template), puis paquets et
+  `setup` du **projet**. La progression affiche deux groupes, « Commun » et « Projet », chacun avec ses coches `✓` / `✗`.
 - **Délais** : `timeouts` se règle à chaque niveau, clé par clé (projet, puis template, puis commun, puis défaut).
   Défauts : `packages` 300 s, `setup_command` 300 s par commande, `setup` 900 s.
 - **Changement d'environnement** : à l'ouverture, un environnement modifié est transmis au conteneur. Si le
@@ -617,10 +619,30 @@ Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
 1. **Projets** : fermez puis rouvrez chaque projet en marche (ou `tmux kill-server`) ; sur docker et podman, recréez le conteneur.
 2. **Secrets** : faites tourner le PAT GitHub, les variables d'environnement et le jeton d'appariement du navigateur ; régénérez
    le jeton `claude setup-token` (l'ancien est révoqué).
-3. **Adresse des fichiers** : `/files/<identité>/<catégorie>/<projet>/…`. Les anciennes adresses sont redirigées jusqu'à la v7.2.0.
+3. **Adresse des fichiers** : `/files/<projet>/<chemin relatif>`, où `<projet>` est le nom du projet dans le launcher (forme `<catégorie>-<projet>`). Les anciennes adresses (chemin interne complet) renvoient `404`.
 4. **tmpfs** : le conteneur doit avoir un tmpfs (`/dev/shm` ou `$XDG_RUNTIME_DIR`), sans lequel les variables de session ne sont pas posées.
 
 Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
+
+## Passage à la v7.1.1 (depuis la v7.0.0)
+
+La 7.1.0 n'a pas été déployée en PROD : ce passage part de la v7.0.0. Il reprend les points de
+[Passage à la v7.1.0](#passage-à-la-v710-mode-serveur-multi-utilisateur) (projets en marche à fermer et rouvrir, secrets
+à faire tourner) et ajoute :
+
+1. **Bootstrap** : `cl.boot` passe à `6`. Ordre du démarrage : paquets et `setup` **communs**, puis paquets et `setup`
+   du **projet** (changement d'ordre, mise à niveau sans question à la prochaine ouverture).
+2. **`gh`** : requis au démarrage des conteneurs d'utilisateur, installé dans la même passe que `tmux`, `git`, `curl`, `sudo`.
+3. **`sudo` sans mot de passe** : le conteneur d'utilisateur reçoit `sudo NOPASSWD` (`/etc/sudoers.d/cl-user`). Risque
+   accepté explicitement.
+4. **Kubernetes** : la Role du launcher et celle des backends d'utilisateur reçoivent `pods/log` (lecture seule) ; à
+   appliquer par le `helm upgrade`.
+5. **Backend** : un projet existant ne change pas de backend. Pour en changer, créer un nouveau projet puis supprimer
+   l'ancien (pas de transfert de dossier entre backends).
+6. **Suppression sur Kubernetes** : le dossier du projet (point de montage du volume) est **vidé**, pas retiré ; le dossier
+   vide est conservé.
+
+Détails : [`CHANGELOG.md`](CHANGELOG.md) (section 7.1.1) et `contracts/user-backends.md`.
 
 ## Passage à la v6
 
