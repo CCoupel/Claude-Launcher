@@ -7,7 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
-## [7.1.1] — en cours (lots 1 à 4)
+## [7.1.1] — en cours (lots 1 à 6)
+
+### Migration depuis 7.0.0
+
+La 7.1.0 n'a pas été déployée en PROD : la mise à niveau se fait depuis la 7.0.0 et reprend les points de la
+[7.1.0](#710--2026-12-01) (projets en marche à fermer/rouvrir, secrets à faire tourner). Points propres à la 7.1.1 :
+
+- **Bootstrap** : `cl.boot` passe à `6`. Les paquets et le `setup` **communs** s'exécutent avant ceux du **projet**
+  (changement d'ordre, voir LOT-6) ; la mise à niveau se fait sans question à la prochaine ouverture.
+- **`gh` requis** : `gh` est installé au démarrage des conteneurs d'utilisateur, dans la même passe que `tmux`, `git`,
+  `curl` et `sudo` ; absent des dépôts de l'image, il fait refuser le démarrage.
+- **`sudo` sans mot de passe** : le conteneur d'utilisateur reçoit `sudo NOPASSWD` (`/etc/sudoers.d/cl-user`). Risque
+  accepté explicitement, voir `contracts/user-backends.md`.
+- **Droit Kubernetes** : la Role du launcher et celle d'un backend d'utilisateur reçoivent `pods/log` (lecture seule) ;
+  sans ce droit, un refus de démarrage reste générique (LOT-4). Le chart le donne au `helm upgrade`.
+- **Backend** : le backend d'un projet existant n'est pas modifiable (décision de l'utilisateur, 2026-12-06) ; pour en
+  changer, créer un nouveau projet puis supprimer l'ancien (pas de transfert de dossier entre backends).
+- **`auth.admins`** : toujours requis en mode serveur (v7.0.0, inchangé).
+
+### Changed — LOT-6 (#351, #335, #336, #361, #362)
+
+- **Création de projet en arrière-plan (#351)** : toutes les sources (`vide`, `modèle`, `git`) sont asynchrones et
+  suivies par une progression ; une seule création à la fois par identité. Une session expirée pendant la création
+  affiche un message clair (reconnexion) au lieu d'une erreur JSON brute.
+- **Progression d'ouverture (#335)** : groupes titrés « Commun » / « Projet », une coche `✓` ou une croix `✗` et la
+  durée par phase ; jamais de compteur mêlant setup global et setup projet.
+- **Bootstrap `cl.boot` 6 (#335, BREAKING)** : ordre par groupe — paquets communs, setup commun, puis paquets du projet,
+  setup du projet. Un setup commun ne voit plus un paquet déclaré seulement par le projet.
+- **Cause d'arrêt (#336)** : texte filtré (caractères de contrôle et sens bidi retirés) ; cause Docker relue au journal
+  datée ; un état trop long est réduit au lieu d'échouer.
+- **Suppression de projet (#361, #362)** : après une suppression, les arbres sont relus et le cache est réécrit ; un
+  dossier vide n'est plus pris pour un projet. Sur Kubernetes, le dossier du projet est un point de montage : « supprimer
+  le dossier » le **vide** et le dossier vide est conservé.
+
+### Changed — LOT-5 (#343, #344, #353)
+
+- **Onglet « 📁 Projet »** dans la fenêtre de réglages (admin et utilisateur) ; le champ « Backend préféré » est retiré
+  de la page (la clé `prefer` de `env.yaml` reste valide, modifiable en YAML pour l'admin).
+- **Suppression d'un projet** depuis son onglet : vérification git (sans réseau), confirmation par le nom si le dossier
+  est supprimé, puis retrait du StatefulSet et des entrées du launcher.
+- **Mode « fichiers » (#353)** : plus de démarrage « fichiers seulement » au choix de l'utilisateur. Lire ou enregistrer
+  démarre le projet en interne le temps de l'action, puis le referme (ligne `◐ lecture…` / `◐ écriture…`). Comptez
+  10 à 60 s par action sur Kubernetes.
 
 ### Changed — LOT-4 (#328)
 - Paquets de l'utilisateur : format unique `[gestionnaire:]nom`, fusion commun → template → projet ; `packages_by_manager` obsolète (converti, avertissement).
