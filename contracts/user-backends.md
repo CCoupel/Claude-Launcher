@@ -531,9 +531,32 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
 | Nom | `cl-<h8>-files` : un seul segment après `h8`. Un projet est toujours `cl-<h8>-<cat>-<proj>` : pas de collision. |
 | Labels | `cl.companion=files`, `cl.user`, `cl.backend`, `cl.companion.def=<schéma>.<empreinte>` (image, version de la définition, uid/gid, montage). **Jamais `cl.launcher=ng2`** : le compagnon n'est **jamais** vu comme un projet, ni une trace, ni compté dans `users.maxProjects`, la charge d'un pool (`userLoad`) ou la purge. |
 | k8s | StatefulSet, 1 réplique. Volume = PVC du backend (§4) en **`subPath: PROJETS`** sur `/space/PROJETS`, **jamais `.claude`**. `securityContext` comme les projets (`drop ALL` + cinq capacités, `privileged: false`), `runAsUser: 0` pour le pid 1 et les exec. Aucun Service, aucun port, `automountServiceAccountToken: false`. Ressources `requests 10m/32Mi`, `limits 200m/128Mi`. **Aucun nouveau verbe RBAC** (la Role requise, §3 « Droits vérifiés », couvre `statefulsets` et `pods/exec`). |
-| docker / podman | Conteneur `--restart unless-stopped`, réseau par défaut **sans port publié** (le réseau sortant sert seulement à l'installation des outils standard), capacités et options de sécurité des projets. Volume du backend en **sous-chemin `PROJETS`** (docker `--mount=type=volume,src=<volume>,dst=/space/PROJETS,volume-subpath=PROJETS` ; podman `subpath=PROJETS`), **jamais `.claude`**. Moteur sans sous-chemin de volume → compagnon en erreur `storage` nommée « le moteur ne gère pas les sous-chemins de volume : mets-le à jour » (versions minimales à vérifier en QUALIF : docker 26, podman 5) ; aucun repli sur le volume entier. |
+| docker / podman | Conteneur `--restart unless-stopped`, réseau par défaut **sans port publié** (le réseau sortant sert seulement à l'installation des outils standard), capacités et options de sécurité des projets. Volume du backend en **sous-chemin `PROJETS`** (docker `--mount=type=volume,src=<volume>,dst=/space/PROJETS,volume-subpath=PROJETS` ; podman `subpath=PROJETS`), sans `.claude`. **Repli « moteur ancien »** (risque accepté par l'utilisateur le 2026-12-07, ADR 0002) : moteur sans sous-chemin de volume → le compagnon monte le **volume entier sur `/space`** (mêmes chemins `/space/PROJETS/…`), **`.claude` visible** ; ce n'est pas une erreur bloquante (voir « Repli moteur ancien » ci-dessous). |
 | Montage et nouveaux projets | Le compagnon monte **`PROJETS/` entier** : un nouveau projet est un sous-dossier visible immédiatement, **sans nouveau montage ni recréation**. La définition (`cl.companion.def`) ne dépend jamais de la liste des projets. |
 | Image | `defaults.image` de l'utilisateur, sinon l'image par défaut de la plateforme (`DefaultImages`) ; **jamais l'image d'un projet**. Prérequis d'image, comme pour les projets : `sh`, coreutils (`test`, `head`, `tee`, `mktemp`, `mv`, `rm`, `mkdir`, `realpath`, `rmdir`, `ls`), `find` GNU (`-printf`, `-xdev`, `-delete`), `setpriv` (k8s). |
+
+### Repli moteur ancien (docker / podman sans sous-chemin de volume)
+
+- **Détection**, à chaque création ou recréation du compagnon : version du moteur (`docker version` ≥ 26, `podman
+  version` ≥ 5 → sous-chemin) ; version illisible ou inférieure → **essai** de création avec le sous-chemin ; refus de
+  l'option par le moteur (erreur typée ou code de sortie de `create`, jamais un texte de sortie libre) → repli. Un
+  moteur mis à jour repasse en sous-chemin à la recréation suivante (la définition `cl.companion.def` inclut le mode de
+  montage).
+- **Exposé** : `backendStates.companion.claudeVisible: true` ; ligne « Compagnon » de la fiche du backend (M1 B) :
+  « ℹ `.claude` visible (moteur sans sous-chemin de volume : mets à jour docker ≥ 26 / podman ≥ 5) ».
+- **Journalisé** : entrée d'audit `backend.companion.fallback {backend, engine, version}` à chaque création en repli,
+  et ligne du journal du launcher.
+- **Gardes inchangés, et renforcés en repli** :
+  - toute opération passe à l'**uid du projet** (`exec -u`), jamais root sur le contenu ;
+  - chemins **construits par le launcher**, limités à `/space/PROJETS/<cat>/<proj>` (profondeur 2) ; `realpath` égal
+    exactement au chemin attendu ;
+  - **refus explicite** de tout chemin dont le `realpath` est `/space/.claude` ou en dessous, et de tout chemin hors de
+    `/space/PROJETS/`, **même en repli** (garde de chemin, avant toute commande) ;
+  - aucune opération du launcher ne lit ni n'écrit `.claude` par le compagnon ; le pid 1 (`sleep`) ne lit rien.
+- **Risque résiduel accepté** : un processus sous l'uid du backend dans le compagnon pourrait lire `.claude`
+  (connexion claude, historique). Le compagnon n'exécute que les commandes fixes du launcher (pas de session, pas de
+  code de l'utilisateur, git durci) ; l'accès au compagnon exige déjà les identifiants du backend, qui donnent le même
+  accès au volume. Revue par `security` à l'audit de fin de lot.
 
 ### Démarrage
 
@@ -1997,7 +2020,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `backendTest` (backend sur un pool) | user | **[CHANGED #285]** un résultat par machine (`steps` préfixés par la machine) ; un jeton du plafond par minute **par machine**, `429` nommé si le reste est insuffisant |
 | `claudeTokenStatus` | user **et admin** (par compte, §4) | **[NEW #286]** `{set, sha256, since, usage: {ok, err?}}` (§4) ; jamais de valeur. Utilisateur : + `source` (`token`\|`none`). Admin : + `source` (`token`\|`hub`\|`none`, source effective de l'injection), `tokenSet`, `usageSource` (`hub`\|`none`), `usageNote` (texte affiché dans la boîte) |
 | `claudeTokenSet` / `claudeTokenDelete` | user **et admin** (coffre du compte) | **[NEW #286]** `{token}` → vérifié puis écrit dans `vault/_claude/` (§4) ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set {kind: claude}` / `user.vault.delete {kind: claude}` |
-| `backendStates` | user | **[CHANGED #259]** par backend : `{state: ok\|unreachable\|forbidden\|degraded\|refused\|paused, since, reason, machines?}` (§10), plus `secret_missing` comme avant ; jamais de message brut. **[NEW v7.2.0]** `reason: shared` pour un pool non partagé ; champ `companion: {state, phase?, kind?, msg?, image, missing?}` (§4 bis) |
+| `backendStates` | user | **[CHANGED #259]** par backend : `{state: ok\|unreachable\|forbidden\|degraded\|refused\|paused, since, reason, machines?}` (§10), plus `secret_missing` comme avant ; jamais de message brut. **[NEW v7.2.0]** `reason: shared` pour un pool non partagé ; champ `companion: {state, phase?, kind?, msg?, image, missing?, claudeVisible?}` (§4 bis) |
 | `githubTokenStatus` | user | **[NEW #281]** `{mode, pat: {set, sha256, login, expires}, oauth: {available, present, since, expires}}` (§8) ; jamais de valeur de jeton |
 | `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
 | `githubPatSet` | user | **[NEW #281]** `{token}` → vérifié (`GET /user`), écrit dans le coffre ; réponse `{ok, login, expires, warning?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) |
@@ -2011,7 +2034,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `userList` | admin (R1, `auth.md` §4) | `{users: [{login, backends, state}]}` : login, nombre de backends, état ; jamais d'identifiant numérique |
 
 - **[BREAKING v7.2.0]** ligne de `tree` : champ `filesOp` et état `files` retirés (`desktop-dispatch.md`).
-- Audit : `user.backend.add/remove`, `user.vault.set`, `user.github.mode`, `auth.token.ignored`, `backend.unreachable/ok`, `backend.refused`, `backend.companion.recreate`, `project.refreshstart`,
+- Audit : `user.backend.add/remove`, `user.vault.set`, `user.github.mode`, `auth.token.ignored`, `backend.unreachable/ok`, `backend.refused`, `backend.companion.recreate`, `backend.companion.fallback`, `project.refreshstart`,
   `project.purge`.
 
 ## 12. Sécurité — règles vérifiables
@@ -2048,7 +2071,11 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
      (labels sans `cl.launcher=ng2`) ;
    - aucune commande en root sur le contenu : chaque exec d'opération passe à l'uid du projet (`exec -u` / `setpriv`) ;
    - aucune écriture hors `PROJETS/<cat>/<proj>/` (seule exception : le repère `PROJETS/.cl-companion/id` du test de
-     pool) ; jamais de création d'un dossier de projet absent hors création du projet ; `.claude` jamais monté ;
+     pool) ; jamais de création d'un dossier de projet absent hors création du projet ;
+   - `.claude` **jamais monté**, sauf **repli moteur ancien** docker/podman (§4 bis, risque accepté) : alors état exposé
+     (`claudeVisible`, ligne « Compagnon »), audit `backend.companion.fallback`, et **garde de chemin** qui refuse
+     `/space/.claude` et tout chemin hors `/space/PROJETS/<cat>/<proj>` (test : chemin piégé vers `.claude`, lien,
+     `..` → refus sans commande émise) ;
    - aucun démarrage du conteneur d'un projet pour un réglage, un affichage ou une suppression (aucun `start`, `scale`
      ni `CL_START_MODE`) ;
    - `UserBootstrapScript` et son empreinte inchangés ; `UserToolsEssential` inclus à l'identique ; aucun sudoers dans

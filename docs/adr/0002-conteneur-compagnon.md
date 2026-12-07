@@ -18,7 +18,7 @@ ouvre des courses.
 ## Décision
 
 1. **Un compagnon permanent par utilisateur × backend** (pool : un pour le pool), sans session, sans port, qui monte
-   `PROJETS/` du stockage du backend (jamais `.claude`).
+   `PROJETS/` du stockage du backend (jamais `.claude`, sauf repli moteur ancien ci-dessous).
 2. **Seul chemin** des fichiers des projets : le launcher lit et écrit les fichiers d'un projet **uniquement** par le
    compagnon, projet ouvert ou fermé (P5) ; un projet n'est plus jamais démarré pour un réglage, un affichage ou une
    suppression.
@@ -64,6 +64,24 @@ ne monte donc jamais `.claude` (ni connexion claude, ni historique). `cl-tmux.co
 projet, hors stockage. Un montage de `.claude` limité à quelques fichiers n'est pas viable (`rename` sur un point de
 montage → `EBUSY` ; k8s crée un dossier si le fichier manque).
 
+## Risque accepté : repli « moteur ancien » sur docker / podman (2026-12-07)
+
+Décision de l'utilisateur (question Q1 du Batch 0, 2026-12-07) : si le moteur docker/podman ne gère pas les
+sous-chemins de volume (docker < 26, podman < 5), le compagnon **monte le volume entier**, `.claude` compris, au lieu de
+refuser de démarrer.
+
+- **Risque** : `.claude` (connexion claude, historique des sessions) est visible dans le compagnon. Un processus sous
+  l'uid du backend dans le compagnon pourrait le lire.
+- **Pourquoi c'est acceptable** : le compagnon n'exécute que des commandes fixes du launcher (aucune session, aucun
+  code de l'utilisateur, git durci) ; l'accès au compagnon exige les identifiants du backend, qui donnent déjà accès au
+  même volume ; les opérations passent à l'uid du projet ; la garde de chemin refuse `/space/.claude` et tout chemin
+  hors `/space/PROJETS/<cat>/<proj>`, même en repli.
+- **Mesures** : détection par version puis essai ; état exposé (`claudeVisible`, ligne « ℹ `.claude` visible » dans la
+  fiche du backend) ; audit `backend.companion.fallback` ; retour au sous-chemin à la recréation après mise à jour du
+  moteur.
+- **Audit** : ce repli est un point d'attention de l'audit `security` de fin de LOT-2 (garde de chemin, absence
+  d'accès à `.claude` par les commandes du launcher, journalisation).
+
 ## Conséquences
 
 - **Positives** : réglages et suppression d'un projet fermé immédiats (un exec au lieu d'un démarrage) ; un seul chemin
@@ -72,5 +90,5 @@ montage → `EBUSY` ; k8s crée un dossier si le fichier manque).
 - **Négatives / risques** : nouvelle dépendance (compagnon indisponible → réglages, création et suppression bloqués,
   avec cause nommée et « Recréer ») ; installation des outils standard dépendante des dépôts de l'image (une fois par
   compagnon) ; pools à volume local refusés à la mise à jour (inventaire QUALIF/PROD avant la PROD, **[BREAKING]**) ;
-  docker/podman doivent gérer les sous-chemins de volume.
+  docker/podman sans sous-chemin de volume → repli avec `.claude` visible (risque accepté ci-dessus).
 - **v8** : nom et montage du compagnon à reprendre au jalon V0 (`contracts/v8-regle-unique.md`).

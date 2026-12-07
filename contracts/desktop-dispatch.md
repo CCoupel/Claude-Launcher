@@ -1470,9 +1470,11 @@ Projet hôte de l'admin : l'annulation n'est possible **que jusqu'au démarrage*
 
 ### `backendStates` — champ `companion` et raison `shared` **[CHANGED]**
 - Par backend, en plus des champs existants :
-  `"companion": { "state": "running|starting|error|paused|absent", "phase": "tools", "kind": "tools|image|storage|shared|unreachable", "msg": "…", "image": "debian:12", "missing": ["git"] }`
+  `"companion": { "state": "running|starting|error|paused|absent", "phase": "tools", "kind": "tools|image|storage|shared|unreachable", "msg": "…", "image": "debian:12", "missing": ["git"], "claudeVisible": true }`
   (`phase` seulement en `starting`, `kind`/`msg` seulement en `error`, `missing` = outils standard absents après
-  échec, ex. `["git"]` ou `["gh:norepo"]`).
+  échec, ex. `["git"]` ou `["gh:norepo"]` ; `claudeVisible` seulement en repli moteur ancien docker/podman, §4 bis).
+- Repli moteur ancien : ligne d'information « ℹ `.claude` visible (moteur sans sous-chemin de volume : mets à jour
+  docker ≥ 26 / podman ≥ 5) » sous la ligne « Compagnon » (M1 B, écran 5), pastille 📂 inchangée (en marche).
 - Pool à volume non partagé : `state: "refused"`, `reason: "shared"`, `text` = message nommé + remède
   (`user-backends.md` §10).
 - Affichage (M1 B) : ligne « Compagnon » dans la fiche du backend (état, image, phase « ⏳ installation des outils

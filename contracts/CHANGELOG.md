@@ -5,7 +5,7 @@
 ## [20261207] — v7.2.0 LOT-2 : conteneur compagnon de fichiers (#363) — plan `plan-v7.2.0.md`, ADR 0002
 
 - **[NEW]** `user-backends.md` §4 bis — compagnon de fichiers par utilisateur × backend (StatefulSet / conteneur
-  permanent `cl-<h8>-files`, sans port, `PROJETS/` monté, jamais `.claude`, labels sans `cl.launcher=ng2`) ; jeu
+  permanent `cl-<h8>-files`, sans port, `PROJETS/` monté, jamais `.claude` hors repli moteur ancien, labels sans `cl.launcher=ng2`) ; jeu
   d'outils standard installé par `UserToolsEssential` à l'identique (`cl.boot` des projets inchangé) ; `setpriv`
   prérequis d'image ; superviseur, drain, verrous et atomicité.
 - **[BREAKING]** `user-backends.md` §3 « Pools » / §5 point 5 — le volume d'un pool docker/podman doit être **partagé**
@@ -27,6 +27,10 @@
 - **[CHANGED]** `user-backends.md` §12 — règle 14 (compagnon jamais vu comme un projet, aucune commande root sur le
   contenu, aucune écriture hors du dossier du projet, aucun démarrage pour un réglage).
 - **[ADDED]** `v8-regle-unique.md` — note : nom et montage du compagnon à reprendre au jalon V0.
+- **[CHANGED]** `user-backends.md` §4 bis / §11 / §12, ADR 0002 (décisions Q1/Q2 du 2026-12-07) — **repli moteur
+  ancien** docker/podman sans sous-chemin de volume : volume entier monté, **`.claude` visible** (risque accepté),
+  détection par version puis essai, `backendStates.companion.claudeVisible`, audit `backend.companion.fallback`, garde
+  de chemin refusant `/space/.claude` même en repli ; `state.json` lu et écrit par le compagnon (confirmé).
 
 ## [20261206] — LOT-6.3 v7.1.1 (#361, mineurs 21 et 22)
 
