@@ -63,3 +63,5 @@
 ## compagnon de fichiers (v7.2.0, 2026-12-07)
 
 Maquettes retenues (version sans onglets) : `v7.2.0/ui/backend_settings__compagnon.html`, `v7.2.0/ui/project_delete__compagnon.html`, `v7.2.0/architecture/user_backend__compagnon_fichiers.html` ; brouillons `*.propositions.html` conservés dans `_work/mockup/v7.2.0/`.
+
+Contrainte M1 (compagnon, écran 5 « .claude visible », décision utilisateur) : le repli « volume entier » est signalé par une ligne d'info ℹ.
