@@ -21,3 +21,16 @@ func TestInterfaceCompagnon371(t *testing.T) {
 		t.Error("le compagnon ne doit jamais passer par innerHTML (messages du serveur)")
 	}
 }
+
+// Revue cycle 1 : pas de libellé « outils » en doublon ni « ? », machine du compagnon affichée, actions refusées nommées.
+func TestInterfaceCompagnon371Revue(t *testing.T) {
+	st := asset(t, "settings.js")
+	for _, k := range []string{"(c.missing || []).length ? 'outils standard non installés : '", "' · machine ' + c.machine", "Ouvrir, réglages, création et suppression sont refusés."} {
+		if !strings.Contains(st, k) {
+			t.Errorf("%q absent", k)
+		}
+	}
+	if strings.Contains(st, "|| '?') + (c.msg") {
+		t.Error("libellé outils : doublon avec msg")
+	}
+}

@@ -494,13 +494,14 @@ function stCompanionRow(b) {
   const st = ST.states[b._orig] || {}, c = st.companion, box = el('div');
   if (st.state === 'refused' && st.reason === 'shared') { box.appendChild(el('span', 'dim', '— non créé (backend refusé)')); return box; }
   if (!c || c.state === 'absent') { box.appendChild(el('span', 'dim', '— pas encore créé (au premier projet)')); return box; }
-  const img = c.image ? ' ' + c.image : '', gitMissing = (c.missing || []).includes('git');
+  const img = (c.image ? ' ' + c.image : '') + (c.machine ? ' · machine ' + c.machine : ''), gitMissing = (c.missing || []).includes('git');
   let tone = 't-green', txt = '● en marche', extra = '';
   if (c.state === 'starting') { tone = 'dim'; txt = c.phase === 'tools' ? '⏳ installation des outils standard…' : '⏳ démarrage…'; extra = img + (c.phase === 'tools' ? ' · tmux git curl sudo gh · même installation que le démarrage des projets' : ''); }
   else if (c.state === 'paused') { tone = 'dim'; txt = '⏸ en pause'; extra = img; }
   else if (c.state === 'error') {
     tone = 't-yellow';
-    txt = c.kind === 'tools' ? '⚠ outils standard non installés : ' + ((c.missing || []).join(', ') || '?') + (c.msg ? ' (' + c.msg + ')' : '') : '✗ ' + (c.msg || 'compagnon en erreur');
+    // « outils » : outils standard absents (missing : git, tmux…) ≠ prérequis d'image absent (missing vide, msg « outils manquants : setpriv ») ; jamais de doublon avec msg
+    txt = c.kind === 'tools' ? '⚠ ' + ((c.missing || []).length ? 'outils standard non installés : ' + c.missing.join(', ') : (c.msg || 'outils manquants')) : '✗ ' + (c.msg || 'compagnon en erreur');
     extra = gitMissing ? ' · réglages possibles ; suppression des projets refusée tant que git manque' : '';
   } else extra = img + ((c.missing || []).length ? ' · manque : ' + c.missing.join(', ') : ' · git ✓');
   box.appendChild(el('span', tone, txt));
@@ -668,7 +669,7 @@ function stBackendForm(b) {
   if (us && b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) rows.push(['Compagnon', stCompanionRow(b), 'lit et écrit les fichiers des projets (réglages), vérifie (git) et supprime leurs dossiers ; jamais de démarrage du projet']);
   rows.push(['', stCheck(d.defaults.backend === b.name && !!b.name, 'backend par défaut', (v) => { if (v) d.defaults.backend = b.name; else if (d.defaults.backend === b.name) d.defaults.backend = ''; stRenderFoot(); })]);
   body.appendChild(stForm(rows, ST_FIELDS));
-  { const rs = us && b._orig && ST.states[b._orig]; if (rs && rs.state === 'refused' && rs.reason === 'shared') body.appendChild(el('div', 'stwarn', '✗ Backend refusé : ' + (rs.text || 'volume non partagé') + ' Ses projets restent intacts (rien n\'est arrêté ni supprimé) ; seul « Fermer » reste permis. Après correction, « Tester » lève le refus.')); }
+  { const rs = us && b._orig && ST.states[b._orig]; if (rs && rs.state === 'refused' && rs.reason === 'shared') body.appendChild(el('div', 'stwarn', '✗ Backend refusé : ' + (rs.text || 'volume non partagé') + ' Ses projets restent intacts (rien n\'est arrêté ni supprimé) ; seul « Fermer » reste permis. Ouvrir, réglages, création et suppression sont refusés. Après correction, « Tester » lève le refus.')); }
   { const sm = b._orig && ST.secretsMissing && ST.secretsMissing[b._orig]; if (sm) body.appendChild(el('div', 'stwarn', '⚠ ' + String(sm))); } // secret manquant : dit clairement, avec où le déposer
   // identifiants (#194, #193) : juste sous les champs de connexion ; le coffre exige un backend déjà déclaré
   if (stUserSpace() && !b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) { // création atomique : secrets collés dans la fiche (#257)
