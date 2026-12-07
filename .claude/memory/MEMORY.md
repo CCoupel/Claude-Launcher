@@ -4,22 +4,17 @@
 
 ## Etat courant
 
-- **Version** : **v7.1.0 PUBLIÉE** le 2026-12-01 (PR #323 mergée dans `main` = `b9b51fc`, tag `v7.1.0`, CI de release verte,
-  release GitHub publique avec 9 assets, chart OCI 7.1.0, image `v7.1.0@sha256:…`). Milestone v7.1.0 clos (24 fermées).
-  Notes de release GitHub = notes auto-générées (pas le CHANGELOG 7.1.0) : à éditer si l'utilisateur valide.
-- **PROD : toujours en v7.0.0 (helm rév. 9)**. Aucune mise en production de la 7.1.0 : accord distinct de l'utilisateur,
-  après le retour des dépôts Ubuntu (apt HS le 2026-12-01). Rollback prévu : `helm rollback claude-launcher 9 -n claude-ng2`.
-- **QUALIF** : `claude-launcher-qualif` en 7.1.0.43 (rév. 98). Binaires de test `build/qualif_v7.1.0/` à nettoyer après PROD.
-- **Branche** : `milestone/v7.1.0` conservée jusqu'à accord (non supprimée) ; `main` origin = `b9b51fc`, local en retard.
-- **Travail en cours** : aucun. Milestone **v7.1.1** « Validations pods neufs et finitions » (11 issues, non démarré, aucun label
-  de phase, sans `due_on`, GATE 2 à faire ; #325 bug carte milestone du launcher ajouté) : #304 (gh), #312 (changement d'image), #309 (cause d'un échec visible sur la ligne du projet arrêté),
-  sécurité #313 #314 #315, revue #317 #318 #319 (bloquants avant PROD), #320 (nits et tests à seuils).
-  Puis **v8.0.0** « Règle unique et isolation par identité » (11 issues), v8.1.0 (comptes, 7), v8.2.0 (partage, 3).
-- **Issues** : fermées à la release (15) : #249 #259 #282 #283 #290 #291 #292 #293 #294 #302 #303 #305 #311 #321 #322.
-  Sans milestone : #270 (test instable, PR #273 ouverte, non touchée) et #280.
-- **Environnements** : PROD `claude-ng2` (v7.0.0, rév. 9 ; le plan de publication mentionnait la rév. 10, à vérifier) ;
-  QUALIF `claude-launcher-qualif` (7.1.0.43, rév. 98) ; accès `https://coupel.net/claude-qualif` (QUALIF) et
-  `https://coupel.net/claude` (PROD, sous-chemin P12).
+- **Version** : **v7.1.1 EN PROD** depuis le 2026-12-07 (PR #366 mergée = `66fefec`, tag `v7.1.1`, helm rév. 11). Précédemment :
+  v7.1.0 taguée 2026-12-01 (PR #323), jamais déployée en PROD.
+- **Rollback PROD** : `helm rollback claude-launcher 10 -n claude-ng2` + binaire hub `.bak-v7.0.0`.
+- **PROD** : `claude-ng2`, 7.1.1 (rév. 11). Accès `https://coupel.net/claude` (sous-chemin P12).
+- **QUALIF** : `claude-launcher-qualif` (version courante non relevée à cette session).
+- **Travail en cours** : aucun workflow. Hub : l'utilisateur relance le hub après mise à jour (`pkill -f 'claude-launcher-ng2 mirror'`, Esc l).
+- **Prochain milestone : v7.2.0** (n° 43, « Conteneur compagnon de fichiers ») : #363 (compagnon), #355 (débit du mode fichiers,
+  différé jusqu'à #363), #367 (flake `TestUserProjectDelete344Refus`, cause à trouver — pas seulement le sleep), #368.
+  #365 sans milestone. Puis v8.0.0 « Règle unique et isolation par identité » (#316 notamment).
+- **Issues** : v7.1.1 fermée (LOT-1 à LOT-6, #304–#364 ; #350, #352 annulées au profit de #353).
+  Sans milestone : #270 (test instable, PR #273 ouverte, non touchée), #280, #365.
 - **Site gh-pages** : pas à jour pour 7.1.0 (maquette à proposer avant publication ; jamais de réseaux sociaux).
 - **Template** : synchronisé **v5.17.2** (commit `054986f`, puis fin de session 2026-12-02). Mods redéployés à la sync (PR template #171).
 - **Règle milestone « en cours »** : uniquement avec une `due_on`, sans repli par label de phase (panneau template 0.7.1).
@@ -29,6 +24,22 @@
 - **Git** : `main` local = `054986f`, 1 commit d'avance sur `origin/main`, non poussé (passage par PR `chore/init-sync`,
   `release.merge_mode=pr`). `.claude/settings.json` model sonnet = surcharge voulue (compagnon `teamleader.md`).
 - **Hub** : binaires `claude-launcher-ng2` à remplacer après PROD (contrôle SHA256 à faire).
+
+## Decisions de la session (v7.1.1)
+
+- **Progression d'ouverture (#335)** : groupes « Commun » / « Projet », compteur par groupe, jamais de n/m mêlé. Bootstrap
+  `cl.boot` 6 : paquets + setup communs, puis paquets + setup du projet (changement d'ordre, BREAKING).
+- **Backend d'un projet existant non modifiable** (admin comme utilisateur) : pour en changer, nouveau projet puis suppression
+  de l'ancien ; pas de transfert de dossier entre backends.
+- **Suppression k8s** : le dossier projet est un point de montage (subPath du PVC) ; « dossier supprimé » = dossier **vidé**,
+  dossier vide conservé et documenté (#362).
+- **Conteneur compagnon (#363, v7.2.0)** : PVC en RWX ; le conteneur du projet écrit le projet, le compagnon écrit la
+  configuration. Suppression validée → suppression du StatefulSet → dossier via le compagnon si coché → remontage ou
+  suppression du compagnon. #355 différé jusqu'à lui.
+- **Validation** : NR complète avant PROD. Règles : verrou LOT-N ; `GOOS=windows go vet` + `go test -race -count=1` complets
+  avant tout DONE dev ; VALID-HUMAINE dès la livraison d'une procédure HUMAIN.
+- **Client natif Windows** : `claude-launcher-ng2.exe`, compilé dans l'étape « Build Claude-Launcher-NG2 » de `release.yml`.
+- **Site marketing** : non mis à jour (refusé par l'utilisateur).
 
 ## Decisions de la session (v7.1.0)
 
@@ -122,7 +133,11 @@ Arbitrées par l'utilisateur (`ng2/docs/saas.md` § 5.1 ; plan `plan-v7.0.0` P1�
 
 ## Points pour la prochaine session
 
-- **GATE 2 v7.1.1** : poser la `due_on` au démarrage du milestone ; corriger #325 dans le même lot.
+- **GATE 2 v7.2.0** (milestone n° 43) : poser la `due_on` au démarrage ; #363 en premier lot.
+- **CHANGELOG 7.1.1** : à dater dans la prochaine PR (« en cours » aujourd'hui).
+- **À jouer en PROD** (v7.1.1) : pod projet neuf (sudo, gh) et arbre admin ; `pkill -f 'claude-launcher-ng2 mirror'` après mise à jour du hub.
+- **Branches** : `milestone/v7.1.1` à supprimer plus tard ; `fix/tests-attentes-270` (PR #273) conservée.
+- **Site gh-pages** : non mis à jour pour 7.1.1 (refusé) ; maquette à reproposer si l'utilisateur change d'avis.
 - **Workflow-state** : 7.1.0 clos (`completed`) après release.
 - **Accord PROD** : mise en production de la 7.1.0 (helm `upgrade` par empreinte, chart OCI 7.1.0) attend l'accord
   explicite de l'utilisateur, après le retour des dépôts Ubuntu. Rollback : rév. 9.
