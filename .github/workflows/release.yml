@@ -131,12 +131,21 @@ jobs:
               -ldflags "-s -w -X claude-launcher-ng2/core.NgVersion=${GITHUB_REF_NAME}" \
               -o ../dist/claude-launcher-ng2-$os-$arch .
           done
-          # Windows (#111, #112) : interface native Wails (WebView2), exécutable
-          # graphique ; balises desktop,production exigées par Wails, sans cgo
+
+      # Windows (#111, #112, #368) : interface native Wails (WebView2), exécutable
+      # graphique ; balises desktop,production exigées par Wails, sans cgo
+      - name: Build exe Windows
+        working-directory: ng2
+        run: |
+          mkdir -p ../dist
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags desktop,production -trimpath \
             -ldflags "-s -w -H windowsgui -X claude-launcher-ng2/core.NgVersion=${GITHUB_REF_NAME}" \
             -o ../dist/claude-launcher-ng2.exe .
-          cd ../dist && sha256sum claude-launcher-ng2-* claude-launcher-ng2.exe > SHA256SUMS
+
+      - name: Sommes de contrôle NG2
+        working-directory: dist
+        run: |
+          sha256sum claude-launcher-ng2-* claude-launcher-ng2.exe > SHA256SUMS
 
       # release en BROUILLON : publiée par publish-ng2 une fois l'image et le chart en place (jamais d'état partiel)
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
