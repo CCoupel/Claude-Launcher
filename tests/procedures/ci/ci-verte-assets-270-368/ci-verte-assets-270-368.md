@@ -80,11 +80,7 @@ actionlint $F && echo ACTIONLINT_OK
 ```bash
 set -e
 ROOT=$(git rev-parse --show-toplevel); OUT=$(mktemp -d -p "$ROOT/_work/tmp" ci368-XXXX)
-# Extraire le bloc `run` de l'etape de build de chaque version du workflow et l'executer avec un tag fixe
-for side in avant apres; do
-  REF=$([ $side = avant ] && git log -1 --format=%H --before-the-commit-of-368 2>/dev/null || echo HEAD)
-done
-# Version simple : pour chaque ref (REF_AVANT = parent du commit #368 sur release.yml, HEAD), rejouer :
+# Rejouer les etapes de build du job release-ng2 : avant (parent du commit #368) et apres (HEAD)
 export GITHUB_REF_NAME=v0.0.0-ci368
 for side in avant apres; do
   REF=$([ $side = avant ] && echo "$(git log --format=%H -1 -S'name: Build exe Windows' -- .github/workflows/release.yml)^" || echo HEAD)

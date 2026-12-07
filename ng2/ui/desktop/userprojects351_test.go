@@ -45,7 +45,10 @@ func up351Wait(t *testing.T, u *ub257, user, state string) map[string]any {
 	t.Helper()
 	var j map[string]any
 	for dl := time.Now().Add(40 * time.Second); time.Now().Before(dl); time.Sleep(100 * time.Millisecond) {
-		if j = up351Job(t, u, user); j != nil && j["state"] == state {
+		if j = up351Job(t, u, user); j != nil && (j["state"] == state || j["state"] == "failed") { // « failed » est terminal : inutile d'attendre 40 s
+			if j["state"] != state {
+				t.Fatalf("le job a échoué au lieu d'atteindre %q : %v", state, j)
+			}
 			return j
 		}
 	}

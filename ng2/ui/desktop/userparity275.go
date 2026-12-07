@@ -47,10 +47,16 @@ func (u *userSpace) askCloseUser(id string) (any, error) {
 	t := u.term(id)
 	obj := e.ObjectName(cat, name)
 	pl := userClosePlan{id: id, name: name, cat: cat, nm: name, e: e, tab: t != nil}
-	if !p.Running && t == nil {
+	// « rien ne tourne » d'après l'état d'À L'INSTANT, jamais d'après le cache de découverte (#367) : un cache pris avant le démarrage du conteneur
+	// annonçait « rien à fermer » alors qu'il tournait. État illisible : repli sur le cache.
+	running := p.Running
+	if live, ok := e.LiveState(obj); ok {
+		running = live == "running"
+	}
+	if !running && t == nil {
 		return map[string]any{"msg": name + " : rien ne tourne, rien à fermer"}, nil
 	}
-	pl.session = t != nil || (p.Running && e.HasSession(obj))
+	pl.session = t != nil || (running && e.HasSession(obj))
 	if !pl.session { // conteneur sans claude : arrêté sans question (comme l'admin)
 		u.startCloseUser(pl)
 		return map[string]any{"msg": "⏻ " + name + " : arrêt du conteneur vide"}, nil
