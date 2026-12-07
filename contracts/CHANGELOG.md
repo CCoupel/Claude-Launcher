@@ -2,6 +2,32 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261207] — v7.2.0 LOT-2 : conteneur compagnon de fichiers (#363) — plan `plan-v7.2.0.md`, ADR 0002
+
+- **[NEW]** `user-backends.md` §4 bis — compagnon de fichiers par utilisateur × backend (StatefulSet / conteneur
+  permanent `cl-<h8>-files`, sans port, `PROJETS/` monté, jamais `.claude`, labels sans `cl.launcher=ng2`) ; jeu
+  d'outils standard installé par `UserToolsEssential` à l'identique (`cl.boot` des projets inchangé) ; `setpriv`
+  prérequis d'image ; superviseur, drain, verrous et atomicité.
+- **[BREAKING]** `user-backends.md` §3 « Pools » / §5 point 5 — le volume d'un pool docker/podman doit être **partagé**
+  entre ses machines (vérifié par repère) ; refus à l'enregistrement.
+- **[CHANGED]** `user-backends.md` §10 — état `refused`, nouvelle raison `shared` : pool non conforme **même déjà
+  enregistré**, projets intacts, seul « Fermer » permis, levée au premier test réussi.
+- **[BREAKING]** `user-backends.md` §5 bis — état transitoire « fichiers » **retiré** (`CL_START_MODE`,
+  `/etc/cl-files-only`, ramasse-miettes, « ◐ lecture/écriture », plafonds d'actions) ; branche `files` du script
+  dormante ; nettoyage unique à la migration.
+- **[CHANGED]** `user-backends.md` §6 — réglages, `state.json` et suppression d'un projet (fermé ou ouvert) lus et
+  écrits par le compagnon, sans démarrage.
+- **[BREAKING]** `desktop-dispatch.md` v7.2.0 / `user-backends.md` §11 — champ `filesOp` et état `files` retirés de la
+  ligne de `tree` (client et serveur à la même version).
+- **[NEW]** `desktop-dispatch.md` / `user-backends.md` §11 — `backendCompanionRecreate {backend}` ; `backendStates` :
+  champ `companion`, `reason: shared`.
+- **[CHANGED]** `project-delete.md` §2 — ordre vérification → **objet** → **dossier (par le compagnon, entièrement)**
+  → entrées ; « dossier vidé, conservé » **retiré** ; compagnon ou git indisponible → **refus avant toute
+  suppression** (M2 A) ; reprise sur la trace.
+- **[CHANGED]** `user-backends.md` §12 — règle 14 (compagnon jamais vu comme un projet, aucune commande root sur le
+  contenu, aucune écriture hors du dossier du projet, aucun démarrage pour un réglage).
+- **[ADDED]** `v8-regle-unique.md` — note : nom et montage du compagnon à reprendre au jalon V0.
+
 ## [20261206] — LOT-6.3 v7.1.1 (#361, mineurs 21 et 22)
 
 - **[CHANGED]** `user-backends.md` §5 bis : version `cl.boot` illisible ou absente = ancien conteneur (environnement livré
