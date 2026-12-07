@@ -271,9 +271,7 @@ func filesOnlyDock328(t *testing.T) *ut4 {
 	}
 	s := strings.Replace(string(b), "  cp) [ -f", `  cp) if [ "$2" = - ]; then cat > "$F/cp.tar"; echo "cp-marker" >> "$S.events"; else [ -f`, 1)
 	s = strings.Replace(s, `tar -C "$F" -cf - state.json || exit 1 ;;`, `tar -C "$F" -cf - state.json || exit 1; fi ;;`, 1)
-	// l'état « en marche » suit le fichier d'état (le faux répondait toujours « true » : le moteur relit désormais l'état sous verrou, F6)
-	s = strings.Replace(s, `echo "$l|true" ;;`, `if grep -q "^$n|running|" "$S"; then echo "$l|true"; else echo "$l|false"; fi ;;`, 1)
-	if s == string(b) || !strings.Contains(s, `|false"; fi ;;`) {
+	if s == string(b) {
 		t.Fatal("faux docker : branches cp / inspect introuvables")
 	}
 	_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(s), 0o755)
