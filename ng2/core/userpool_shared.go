@@ -27,8 +27,9 @@ func (r PoolSharedResult) OK() bool { return r.Kind == "shared" || r.Kind == "si
 
 var poolRefusals = struct {
 	sync.Mutex
-	m map[string]string // uid|backend → message du refus
-}{m: map[string]string{}}
+	m  map[string]string    // uid|backend → message du refus
+	at map[string]time.Time // uid|backend → depuis quand le pool est refusé
+}{m: map[string]string{}, at: map[string]time.Time{}}
 
 // poolRefused : le pool de ce moteur est connu non conforme (dernier constat) : état `refused`, aucun compagnon, toutes les actions refusées sauf « Fermer ».
 func poolRefused(e Engine) bool {
@@ -48,6 +49,13 @@ func (e Engine) PoolRefusal() string {
 	return poolRefusals.m[e.B.uid+"|"+e.B.Name]
 }
 
+// PoolRefusedSince : depuis quand le pool est refusé (zéro : conforme).
+func (e Engine) PoolRefusedSince() time.Time {
+	poolRefusals.Lock()
+	defer poolRefusals.Unlock()
+	return poolRefusals.at[e.B.uid+"|"+e.B.Name]
+}
+
 // PoolRefusedReason : raison de l'état `refused` d'un pool non conforme.
 const PoolRefusedReason = "volume non partagé"
 
@@ -57,9 +65,14 @@ func (e Engine) RefreshPoolShared(ctx context.Context) PoolSharedResult {
 	poolRefusals.Lock()
 	switch {
 	case r.Kind == "refused":
-		poolRefusals.m[e.B.uid+"|"+e.B.Name] = r.Msg + " : " + r.Remedy
+		k := e.B.uid + "|" + e.B.Name
+		if _, was := poolRefusals.m[k]; !was {
+			poolRefusals.at[k] = time.Now()
+		}
+		poolRefusals.m[k] = r.Msg + " : " + r.Remedy
 	case r.OK():
 		delete(poolRefusals.m, e.B.uid+"|"+e.B.Name)
+		delete(poolRefusals.at, e.B.uid+"|"+e.B.Name)
 	}
 	poolRefusals.Unlock()
 	return r

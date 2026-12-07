@@ -138,6 +138,9 @@ func (u *userSpace) backendStatesUser() map[string]any {
 		if e, ok := es[b.Name]; ok {
 			if e.B.IsPool() && e.PoolRefusal() != "" { // pool au volume non partagé : refused, seul « Fermer » reste permis
 				m["state"], m["reason"], m["text"] = "refused", "shared", core.ScrubMessage(e.PoolRefusal())
+				if t := e.PoolRefusedSince(); !t.IsZero() {
+					m["since"] = t.UTC().Format(time.RFC3339)
+				}
 			}
 			m["companion"] = companionState(e.CompanionStatus())
 		}

@@ -130,6 +130,12 @@ func companionState(st core.CompanionState) map[string]any {
 	if st.Machine != "" {
 		m["machine"] = st.Machine
 	}
+	if st.Since != "" {
+		m["since"] = st.Since
+	}
+	if st.RetryIn > 0 {
+		m["retryIn"] = st.RetryIn
+	}
 	return m
 }
 

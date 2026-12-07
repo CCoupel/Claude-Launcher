@@ -86,7 +86,13 @@ func (e Engine) CompanionStatus() CompanionState {
 	if !c.known {
 		return CompanionState{Kind: "absent"}
 	}
-	return c.state
+	st := c.state
+	if len(st.Missing) > 0 && !c.nextRetry.IsZero() {
+		if d := time.Until(c.nextRetry); d > 0 {
+			st.RetryIn = int(d.Round(time.Second) / time.Second)
+		}
+	}
+	return st
 }
 
 func (c *companion) knownHost() string {
@@ -97,6 +103,11 @@ func (c *companion) knownHost() string {
 
 func (c *companion) set(s CompanionState) CompanionState {
 	c.mu.Lock()
+	if c.known && c.state.Kind == s.Kind && c.state.ErrKind == s.ErrKind && c.state.Since != "" {
+		s.Since = c.state.Since // même état qu'avant : l'ancienneté se conserve
+	} else {
+		s.Since = time.Now().UTC().Format(time.RFC3339)
+	}
 	c.state, c.known = s, true
 	c.mu.Unlock()
 	return s

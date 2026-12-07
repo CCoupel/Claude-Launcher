@@ -80,6 +80,8 @@ type CompanionState struct {
 	ClaudeVisible bool     `json:"claudeVisible,omitempty"` // repli moteur ancien : .claude visible
 	GitMissing    bool     `json:"gitMissing,omitempty"`    // git absent après échec : suppression refusée
 	Missing       []string `json:"missing,omitempty"`       // outils standard absents (mention)
+	Since         string   `json:"since,omitempty"`         // RFC3339 : depuis quand l'état dure (vu par ce launcher)
+	RetryIn       int      `json:"retryIn,omitempty"`       // secondes avant le prochain nouvel essai des outils standard (0 : aucun prévu)
 }
 
 // Usable : les lectures et écritures de fichiers sont possibles (en marche, ou git seul manquant).
