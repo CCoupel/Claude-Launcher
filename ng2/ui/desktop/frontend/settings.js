@@ -133,7 +133,7 @@ function stPoll() {
     if (!ST.on) return;
     ST.states = r.states || {}; ST.load = r.load || {};
     if (ST.page === 'backends' || ST.page === 'pools') stRenderPage(true);
-    const pend = Object.values(ST.states).some((s) => s.pending);
+    const pend = Object.values(ST.states).some((s) => s.pending || (s.companion && s.companion.state === 'starting')); // compagnon en démarrage : relire vite
     ST.timer = setTimeout(stPoll, pend ? 3000 : 30000);
   }).catch(() => { ST.timer = setTimeout(stPoll, 30000); });
 }
@@ -485,9 +485,39 @@ const ST_STATE_VIEW = {
   unreachable: (s) => ['t-yellow', '⊘ injoignable' + (s.since ? ' depuis ' + fmtAge(s.since).replace('il y a ', '') : '')],
   forbidden: () => ['t-yellow', '⚠ identifiants à renouveler'],
   degraded: (s) => ['t-yellow', '⚠ ' + (s.reason || 'droits insuffisants')],
-  refused: (s) => ['t-yellow', '⚠ ' + (s.reason || 'ssh interdit en mode serveur')],
+  refused: (s) => ['t-yellow', s.reason === 'shared' ? '⚠ volume non partagé' : '⚠ ' + (s.reason || 'ssh interdit en mode serveur')], // v7.2.0 : pool au volume non partagé (§10)
   paused: () => ['t-dim', '⏸ en pause'],
 };
+// ── Compagnon de fichiers (v7.2.0, #363 ; contrat §4 bis ; maquette M1 B) ──
+const stCompanionOn = (s) => !!(s && s.companion && s.companion.state === 'running');
+function stCompanionRow(b) {
+  const st = ST.states[b._orig] || {}, c = st.companion, box = el('div');
+  if (st.state === 'refused' && st.reason === 'shared') { box.appendChild(el('span', 'dim', '— non créé (backend refusé)')); return box; }
+  if (!c || c.state === 'absent') { box.appendChild(el('span', 'dim', '— pas encore créé (au premier projet)')); return box; }
+  const img = c.image ? ' ' + c.image : '', gitMissing = (c.missing || []).includes('git');
+  let tone = 't-green', txt = '● en marche', extra = '';
+  if (c.state === 'starting') { tone = 'dim'; txt = c.phase === 'tools' ? '⏳ installation des outils standard…' : '⏳ démarrage…'; extra = img + (c.phase === 'tools' ? ' · tmux git curl sudo gh · même installation que le démarrage des projets' : ''); }
+  else if (c.state === 'paused') { tone = 'dim'; txt = '⏸ en pause'; extra = img; }
+  else if (c.state === 'error') {
+    tone = 't-yellow';
+    txt = c.kind === 'tools' ? '⚠ outils standard non installés : ' + ((c.missing || []).join(', ') || '?') + (c.msg ? ' (' + c.msg + ')' : '') : '✗ ' + (c.msg || 'compagnon en erreur');
+    extra = gitMissing ? ' · réglages possibles ; suppression des projets refusée tant que git manque' : '';
+  } else extra = img + ((c.missing || []).length ? ' · manque : ' + c.missing.join(', ') : ' · git ✓');
+  box.appendChild(el('span', tone, txt));
+  if (extra) box.appendChild(el('span', 'dim', ' ' + extra));
+  const rb = stBtn('↻ Recréer', () => stCompanionRecreate(b, rb), 'sm');
+  rb.title = 'drain des opérations en cours, puis recréation du compagnon ; le stockage n\'est pas touché';
+  box.append(' ', rb);
+  if (c.claudeVisible) box.appendChild(el('div', 'hint', 'ℹ .claude visible (moteur sans sous-chemin de volume : mets à jour docker ≥ 26 / podman ≥ 5). Volume entier monté ; les opérations restent limitées aux dossiers des projets (risque accepté).'));
+  return box;
+}
+async function stCompanionRecreate(b, btn) {
+  btn.disabled = true; btn.textContent = '↻ Recréation…';
+  let r; try { r = await call('backendCompanionRecreate', { backend: b._orig }); } catch (e) { r = { ok: false, msg: stErrText(e) }; }
+  if (r && r.ok === false) flash('⚠ ' + (r.msg || 'recréation refusée'));
+  try { const q = await call('backendStates'); ST.states = q.states || ST.states; } catch (e) { /* le prochain sondage relira */ }
+  if (ST.on) stRenderPage();
+}
 function stStateCell(name) {
   const s = ST.states[name];
   if (!s) return el('span', 'dim', '…');
@@ -495,11 +525,13 @@ function stStateCell(name) {
   const view = s.state && s.code !== 'secret_missing' && ST_STATE_VIEW[s.state]; // un secret manquant garde son texte nommé (kubeconfig / certificats à coller), même classé « forbidden »
   if (view) {
     const [tone, txt] = view(s), c = el('span', tone, txt);
-    c.title = [s.reason, (s.machines || []).map((m) => m.name + ' : ' + (m.state || '') + (m.reason ? ' (' + m.reason + ')' : '')).join(' ; ')].filter(Boolean).join(' — ') || txt;
+    if (stCompanionOn(s)) { const pd = el('span', 't-green', ' 📂'); pd.title = 'compagnon de fichiers en marche'; c.appendChild(pd); } // M1 B
+    c.title = [s.reason === 'shared' ? s.text : s.reason, (s.machines || []).map((m) => m.name + ' : ' + (m.state || '') + (m.reason ? ' (' + m.reason + ')' : '')).join(' ; ')].filter(Boolean).join(' — ') || txt;
     return c;
   }
   const c = el('span', s.ok ? 't-green' : 't-yellow', (s.ok ? '● ' : '⚠ ') + (s.text || ''));
   c.title = s.text || ''; // texte complet en infobulle (la cellule le coupe par « … »)
+  if (stCompanionOn(s)) { const pd = el('span', 't-green', ' 📂'); pd.title = 'compagnon de fichiers en marche'; c.appendChild(pd); } // M1 B
   return c;
 }
 function stAddr(b) { return b.host || (b.hosts && b.hosts.length ? b.hosts.join(', ') : '') || (b.type === 'k8s' ? ([b.context, b.namespace].filter(Boolean).join(' / ') || (ST.model && ST.model.inCluster ? '(pod du launcher)' : '')) : (b.type === 'host' ? '' : '(local)')); }
@@ -633,8 +665,10 @@ function stBackendForm(b) {
       try { const o = JSON.parse(v); if (typeof o !== 'object' || Array.isArray(o)) throw new Error('un objet est attendu'); b.pod = o; } catch (e) { b._podErr = e.message; }
     }, 5, '{ "nodeSelector": { … } }')), us ? 'objet JSON : resources, nodeSelector, affinity' : 'objet JSON (nodeSelector, tolerations, resources…)']);
   }
+  if (us && b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) rows.push(['Compagnon', stCompanionRow(b), 'lit et écrit les fichiers des projets (réglages), vérifie (git) et supprime leurs dossiers ; jamais de démarrage du projet']);
   rows.push(['', stCheck(d.defaults.backend === b.name && !!b.name, 'backend par défaut', (v) => { if (v) d.defaults.backend = b.name; else if (d.defaults.backend === b.name) d.defaults.backend = ''; stRenderFoot(); })]);
   body.appendChild(stForm(rows, ST_FIELDS));
+  { const rs = us && b._orig && ST.states[b._orig]; if (rs && rs.state === 'refused' && rs.reason === 'shared') body.appendChild(el('div', 'stwarn', '✗ Backend refusé : ' + (rs.text || 'volume non partagé') + ' Ses projets restent intacts (rien n\'est arrêté ni supprimé) ; seul « Fermer » reste permis. Après correction, « Tester » lève le refus.')); }
   { const sm = b._orig && ST.secretsMissing && ST.secretsMissing[b._orig]; if (sm) body.appendChild(el('div', 'stwarn', '⚠ ' + String(sm))); } // secret manquant : dit clairement, avec où le déposer
   // identifiants (#194, #193) : juste sous les champs de connexion ; le coffre exige un backend déjà déclaré
   if (stUserSpace() && !b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) { // création atomique : secrets collés dans la fiche (#257)

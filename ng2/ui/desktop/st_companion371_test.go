@@ -1,0 +1,23 @@
+package desktop
+
+import (
+	"strings"
+	"testing"
+)
+
+// #363 / #371 (maquette M1 B) : ligne « Compagnon » de la fiche, pastille 📂, état « volume non partagé », bouton Recréer.
+func TestInterfaceCompagnon371(t *testing.T) {
+	st := asset(t, "settings.js")
+	for _, k := range []string{
+		"function stCompanionRow(b)", "'Compagnon', stCompanionRow(b)", "backendCompanionRecreate",
+		"📂", "⚠ volume non partagé", "installation des outils standard…", "outils standard non installés",
+		"— non créé (backend refusé)", ".claude visible", "↻ Recréer", "suppression des projets refusée tant que git manque",
+	} {
+		if !strings.Contains(st, k) {
+			t.Errorf("%q absent", k)
+		}
+	}
+	if strings.Contains(st, "innerHTML") && strings.Contains(st[strings.Index(st, "function stCompanionRow"):strings.Index(st, "function stStateCell")], "innerHTML") {
+		t.Error("le compagnon ne doit jamais passer par innerHTML (messages du serveur)")
+	}
+}
