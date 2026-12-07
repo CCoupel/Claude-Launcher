@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Champs d'état pour l'interface (since, retryIn) : contracts/user-backends.md §11.
+// Champs d'état pour l'interface (since, retryAt) : contracts/user-backends.md §11.
 func TestCompanionStateSinceStableEtRetryIn(t *testing.T) {
 	e := ccEngine(t)
 	e.forgetCompanion()
@@ -33,8 +33,9 @@ func TestCompanionStateSinceStableEtRetryIn(t *testing.T) {
 	if got.Kind != "error" || got.Since == "" {
 		t.Errorf("état error avec since attendu : %+v", got)
 	}
-	if got.RetryIn < 230 || got.RetryIn > 240 {
-		t.Errorf("retryIn ≈ 240 s attendu : %d", got.RetryIn)
+	at, err := time.Parse(time.RFC3339, got.RetryAt)
+	if err != nil || time.Until(at) < 230*time.Second || time.Until(at) > 241*time.Second {
+		t.Errorf("retryAt ≈ dans 4 min attendu : %q (%v)", got.RetryAt, err)
 	}
 }
 

@@ -1470,7 +1470,7 @@ Projet hôte de l'admin : l'annulation n'est possible **que jusqu'au démarrage*
 
 ### `backendStates` — champ `companion` et raison `shared` **[CHANGED]**
 - Par backend, en plus des champs existants :
-  `"companion": { "state": "running|starting|error|paused|absent", "phase": "tools", "kind": "tools|image|storage|shared|unreachable", "msg": "…", "image": "debian:12", "missing": ["git"], "claudeVisible": true, "machine": "srv2", "since": "2026-12-07T10:00:00Z", "retryIn": 240 }`
+  `"companion": { "state": "running|starting|error|paused|absent", "phase": "tools", "kind": "tools|image|storage|shared|unreachable", "msg": "…", "image": "debian:12", "missing": ["git"], "claudeVisible": true, "machine": "srv2", "since": "2026-12-07T10:00:00Z", "retryAt": "2026-12-07T10:04:00Z" }`
   (`phase` seulement en `starting`, `kind`/`msg` seulement en `error`, `missing` = outils standard absents après
   échec, ex. `["git"]` ou `["gh:norepo"]` ; `claudeVisible` seulement en repli moteur ancien docker/podman, §4 bis).
 - Repli moteur ancien : ligne d'information « ℹ `.claude` visible (moteur sans sous-chemin de volume : mets à jour

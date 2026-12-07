@@ -88,9 +88,7 @@ func (e Engine) CompanionStatus() CompanionState {
 	}
 	st := c.state
 	if len(st.Missing) > 0 && !c.nextRetry.IsZero() {
-		if d := time.Until(c.nextRetry); d > 0 {
-			st.RetryIn = int(d.Round(time.Second) / time.Second)
-		}
+		st.RetryAt = c.nextRetry.UTC().Format(time.RFC3339)
 	}
 	return st
 }

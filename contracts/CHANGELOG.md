@@ -4,7 +4,7 @@
 
 ## [20261207] — v7.2.0 LOT-2 : conteneur compagnon de fichiers (#363) — plan `plan-v7.2.0.md`, ADR 0002
 
-- **[ADDED]** `backendStates.companion.since` (RFC3339, ancienneté de l'état) et `retryIn` (secondes avant le nouvel essai des outils) ; `since` aussi pour un backend `refused` — pour les bandeaux de la maquette M1 B (#371).
+- **[ADDED]** `backendStates.companion.since` (RFC3339, ancienneté de l'état) et `retryAt` (RFC3339, prochain nouvel essai des outils) ; `since` aussi pour un backend `refused` — pour les bandeaux de la maquette M1 B (#371).
 - **[ADDED]** `desktop-dispatch.md` `backendStates.companion.machine` (pool : machine qui porte le compagnon) — implémentation Batch 1 (#371).
 - **[NEW]** `user-backends.md` §4 bis — compagnon de fichiers par utilisateur × backend (StatefulSet / conteneur
   permanent `cl-<h8>-files`, sans port, `PROJETS/` monté, jamais `.claude` hors repli moteur ancien, labels sans `cl.launcher=ng2`) ; jeu

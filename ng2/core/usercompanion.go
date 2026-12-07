@@ -81,7 +81,7 @@ type CompanionState struct {
 	GitMissing    bool     `json:"gitMissing,omitempty"`    // git absent après échec : suppression refusée
 	Missing       []string `json:"missing,omitempty"`       // outils standard absents (mention)
 	Since         string   `json:"since,omitempty"`         // RFC3339 : depuis quand l'état dure (vu par ce launcher)
-	RetryIn       int      `json:"retryIn,omitempty"`       // secondes avant le prochain nouvel essai des outils standard (0 : aucun prévu)
+	RetryAt       string   `json:"retryAt,omitempty"`       // RFC3339 : prochain nouvel essai des outils standard (seulement avec Missing)
 }
 
 // Usable : les lectures et écritures de fichiers sont possibles (en marche, ou git seul manquant).
