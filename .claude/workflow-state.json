@@ -1,11 +1,12 @@
 {
   "type": "FEATURE",
   "description": "Démarrer le milestone v7.1.1 — Validations pods neufs et finitions",
-  "status": "in_progress",
+  "status": "completed",
   "branch": "milestone/v7.1.1",
   "version": "7.1.1",
   "started_at": "2026-12-02T11:08:51Z",
-  "updated_at": "2026-12-06T15:00:00Z",
+  "updated_at": "2026-12-07T09:10:00Z",
+  "delivered": "v7.1.1 en PROD le 2026-12-07 (PR #366, merge 66fefec, tag v7.1.1, helm rév. 11)",
   "cycles": 2,
   "issue_nums": [
     304,
@@ -105,13 +106,13 @@
       }
     },
     "deploy-prod": {
-      "status": "pending",
+      "status": "completed",
       "steps": {
         "publish": {
-          "status": "pending"
+          "status": "completed"
         },
         "deploy": {
-          "status": "pending"
+          "status": "completed"
         }
       }
     }
