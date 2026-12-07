@@ -41,16 +41,6 @@ func poolRefused(e Engine) bool {
 	return ok
 }
 
-var poolChecked sync.Map // uid|backend → vérifié au moins une fois (conforme ou refusé)
-
-func (e Engine) poolUnchecked() bool {
-	if !e.B.IsPool() || len(e.B.Hosts) < 2 {
-		return false
-	}
-	_, ok := poolChecked.Load(e.B.uid + "|" + e.B.Name)
-	return !ok
-}
-
 // PoolRefusal : message et remède du refus enregistré ("" : pool conforme ou jamais vérifié).
 func (e Engine) PoolRefusal() string {
 	poolRefusals.Lock()
@@ -64,9 +54,6 @@ const PoolRefusedReason = "volume non partagé"
 // RefreshPoolShared : PoolShared puis mémorisation — refused enregistre le refus (levé au premier constat conforme) ; unreachable ne change rien.
 func (e Engine) RefreshPoolShared(ctx context.Context) PoolSharedResult {
 	r := e.PoolShared(ctx)
-	if r.Kind != "unreachable" {
-		poolChecked.Store(e.B.uid+"|"+e.B.Name, true)
-	}
 	poolRefusals.Lock()
 	switch {
 	case r.Kind == "refused":

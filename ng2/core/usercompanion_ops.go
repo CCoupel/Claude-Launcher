@@ -89,6 +89,12 @@ func (e Engine) CompanionStatus() CompanionState {
 	return c.state
 }
 
+func (c *companion) knownHost() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.host
+}
+
 func (c *companion) set(s CompanionState) CompanionState {
 	c.mu.Lock()
 	c.state, c.known = s, true
@@ -179,7 +185,16 @@ func (e Engine) companionEngine() (eng Engine, found bool, down map[string]error
 	}
 	down = map[string]error{}
 	var firstUp *Engine
-	for _, h := range e.B.Hosts {
+	hosts := e.B.Hosts
+	if k := e.supervisor().knownHost(); k != "" { // machine connue du compagnon d'abord : un seul inspect en régime normal
+		for i, h := range hosts {
+			if h == k {
+				hosts = append([]string{h}, append(append([]string{}, hosts[:i]...), hosts[i+1:]...)...)
+				break
+			}
+		}
+	}
+	for _, h := range hosts {
 		he := Engine{e.B.At(h)}
 		rel, serr := he.B.poolSlot()
 		if serr != nil {
@@ -366,10 +381,10 @@ func (e Engine) createCompanion(ctx context.Context, image string) error {
 		return nil
 	}
 	var ee *exec.ExitError
-	if !errors.As(err, &ee) || ee.ExitCode() != 125 { // le repli ne se décide que sur le code de sortie du moteur (125 : requête refusée), jamais sur un texte
+	// repli : version du moteur ancienne ou illisible, ET code de sortie 125 (requête refusée) — jamais un texte, jamais un moteur récent (docker ≥ 26 / podman ≥ 5 : erreur nommée)
+	if (known && sub) || !errors.As(err, &ee) || ee.ExitCode() != 125 {
 		return errors.New("création du compagnon impossible : " + ScrubMessage(firstLine(string(out), err)))
 	}
-	_, _ = sub, known
 	out, err = run(false) // repli « moteur ancien » : volume entier, .claude visible
 	if err != nil {
 		if nameTakenOutput(string(out)) {
@@ -454,11 +469,8 @@ func (e Engine) EnsureCompanion(ctx context.Context) error {
 }
 
 func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
-	if e.poolUnchecked() || poolRefused(e) { // pool : volume partagé vérifié avant toute création ; un refus est revu à chaque passe (levé au premier constat conforme)
-		if r := e.RefreshPoolShared(ctx); r.Kind == "refused" {
-			c.set(CompanionState{Kind: "error", ErrKind: "shared", Msg: "volume non partagé entre les machines du pool"})
-			return ErrCompanionRefused
-		}
+	if poolRefused(e) && e.refusedStill(ctx, c) { // un refus est revu à chaque passe (levé au premier constat conforme)
+		return ErrCompanionRefused
 	}
 	im := e.companionImage()
 	eng, found, _, err := e.companionEngine()
@@ -467,6 +479,9 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 		return err
 	}
 	if !found {
+		if e.refusedStill(ctx, c) { // jamais de création sans volume partagé vérifié
+			return ErrCompanionRefused
+		}
 		if cerr := eng.createCompanion(ctx, im); cerr != nil {
 			c.set(CompanionState{Kind: "error", ErrKind: "image", Msg: cerr.Error(), Image: im})
 			return cerr
@@ -477,6 +492,9 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 	obj, ierr := eng.companionInspect()
 	switch {
 	case errors.Is(ierr, errCompanionAbsent):
+		if e.refusedStill(ctx, c) {
+			return ErrCompanionRefused
+		}
 		if cerr := eng.createCompanion(ctx, im); cerr != nil {
 			return cerr
 		}
@@ -514,26 +532,39 @@ func (e Engine) RecreateCompanion(ctx context.Context, auto bool) error {
 		return errors.New("backend d'utilisateur attendu")
 	}
 	c := e.supervisor()
+	if !auto { // « Recréer » : le drain (attente des opérations en cours) se fait SANS tenir flight, les autres passes ne sont pas bloquées derrière lui
+		if err := c.life.Lock(ctx, 24*time.Hour); err != nil {
+			return err
+		}
+		defer c.life.Unlock()
+		c.flight.Lock()
+		defer c.flight.Unlock()
+		if poolRefused(e) {
+			return ErrCompanionRefused
+		}
+		return e.recreateBody(ctx, c)
+	}
 	c.flight.Lock()
 	defer c.flight.Unlock()
 	if poolRefused(e) {
 		return ErrCompanionRefused
 	}
-	return e.recreateLocked(ctx, c, auto)
+	return e.recreateLocked(ctx, c, true)
 }
 
 func (e Engine) recreateLocked(ctx context.Context, c *companion, auto bool) error {
-	max := companionDrainMax
-	if !auto {
-		max = 24 * time.Hour
-	}
-	if err := c.life.Lock(ctx, max); err != nil {
+	if err := c.life.Lock(ctx, companionDrainMax); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return errCompanionDrain
 		}
 		return err
 	}
 	defer c.life.Unlock()
+	return e.recreateBody(ctx, c)
+}
+
+// recreateBody : suppression puis création, verrou de cycle de vie exclusif tenu par l'appelant.
+func (e Engine) recreateBody(ctx context.Context, c *companion) error {
 	im := e.companionImage()
 	eng, found, _, err := e.companionEngine()
 	if err != nil {
@@ -623,9 +654,7 @@ func (e Engine) ReconcileCompanion(ctx context.Context, hasProjects, paused, del
 		e.RefreshCompanionState(ctx)
 		return nil
 	}
-	if err := e.EnsureCompanion(ctx); err != nil && !errors.Is(err, errCompanionDrain) {
-		return err
-	} else if errors.Is(err, errCompanionDrain) {
+	if err := e.EnsureCompanion(ctx); err != nil {
 		return err
 	}
 	e.retryCompanionTools(ctx)
@@ -922,4 +951,16 @@ func (s Space) PoolsSharedProblem(ctx context.Context, content []byte) string {
 		}
 	}
 	return ""
+}
+
+// refusedStill : pool dont le volume n'est pas partagé (vérifié maintenant par le repère) ; état d'erreur posé. Hors pool : faux. Machine muette : faux (jamais un faux refus).
+func (e Engine) refusedStill(ctx context.Context, c *companion) bool {
+	if !e.B.IsPool() || len(e.B.Hosts) < 2 {
+		return false
+	}
+	if r := e.RefreshPoolShared(ctx); r.Kind == "refused" {
+		c.set(CompanionState{Kind: "error", ErrKind: "shared", Msg: "volume non partagé entre les machines du pool"})
+		return true
+	}
+	return false
 }
