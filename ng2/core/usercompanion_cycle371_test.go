@@ -297,3 +297,52 @@ func TestCompanionOperationPendantRecreationRefusNomme(t *testing.T) {
 		t.Errorf("Recréer : %v", err)
 	}
 }
+
+// Repli « moteur ancien » : seulement si la version est ancienne (< 26) ou illisible ET que le moteur refuse l'option (code 125 de `run`).
+// Version suffisante + refus = erreur nommée, aucun repli, aucun audit de repli ; moteur ancien sans refus = sous-chemin quand même (essai d'abord).
+func TestCompanionRepliSelonVersionDuMoteur(t *testing.T) {
+	cas := []struct {
+		nom, version string
+		nosubpath    bool
+		wantErr      bool
+		wantVisible  bool
+		maxRuns      int
+	}{
+		{"version suffisante et refus : erreur, jamais de repli", "27.0.0", true, true, false, 1},
+		{"version illisible et refus : repli", "abc", true, false, true, 2},
+		{"version ancienne et refus : repli", "25.0.0", true, false, true, 2},
+		{"version ancienne sans refus : sous-chemin quand même", "25.0.0", false, false, false, 1},
+	}
+	for _, c := range cas {
+		t.Run(c.nom, func(t *testing.T) {
+			e := ccEngine(t)
+			d := os.Getenv("FAKE_CC")
+			ccVersion(t, d, c.version)
+			if c.nosubpath {
+				ccTouch(t, d, "nosubpath")
+			}
+			var audits []string
+			CompanionAuditHook = func(uid, event, backend string, f map[string]string) { audits = append(audits, event) }
+			defer func() { CompanionAuditHook = nil }()
+			err := e.EnsureCompanion(ccCtx(t))
+			if (err != nil) != c.wantErr {
+				t.Fatalf("erreur = %v, attendu erreur : %v", err, c.wantErr)
+			}
+			if n := len(ccRuns(t, d)); n < 1 || n > c.maxRuns {
+				t.Errorf("%d `run`, entre 1 et %d attendus", n, c.maxRuns)
+			}
+			if got := e.CompanionStatus().ClaudeVisible; got != c.wantVisible {
+				t.Errorf("ClaudeVisible = %v, attendu %v", got, c.wantVisible)
+			}
+			fell := false
+			for _, a := range audits {
+				if a == "backend.companion.fallback" {
+					fell = true
+				}
+			}
+			if fell != c.wantVisible {
+				t.Errorf("audit backend.companion.fallback = %v, attendu %v (audits %v)", fell, c.wantVisible, audits)
+			}
+		})
+	}
+}

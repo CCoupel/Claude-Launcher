@@ -206,3 +206,11 @@ func ccCtx(t *testing.T) context.Context {
 	t.Cleanup(cancel)
 	return ctx
 }
+
+// ccVersion : version rendue par `docker version` du faux (« abc » = illisible).
+func ccVersion(t *testing.T, d, v string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(d, "engine-version"), []byte(v+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

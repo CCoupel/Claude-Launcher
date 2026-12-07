@@ -156,6 +156,7 @@ func TestCompanionExecClaudeRefuseMemeEnRepli(t *testing.T) {
 	d := os.Getenv("FAKE_CC")
 	uid := ccUser(t)
 	ccTouch(t, d, "nosubpath")
+	ccVersion(t, d, "25.0.0") // moteur ancien (docker < 26) qui refuse le sous-chemin
 	if err := e.EnsureCompanion(ccCtx(t)); err != nil {
 		t.Fatalf("repli : la création ne doit pas échouer : %v", err)
 	}
