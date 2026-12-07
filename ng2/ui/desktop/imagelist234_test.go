@@ -61,6 +61,7 @@ const el = (tag, cls, text) => ({ tag, cls, text, style: {}, children: [], handl
   addEventListener(n, f) { this.handlers[n] = f; }, focus() {}, set textContent(v) {}, });
 const stInput = (v, on) => { const i = el('input'); i.value = v; i.on = on; return i; };
 const stRenderFoot = () => {};
+const imStop = false, PJ_STOPPED_IMG = ''; // #339 : le bloc extrait lit l'état « projet arrêté » (défini avant lui dans settings.js)
 const assert = require('assert');
 function make(image) {
   const d = { image }, pj = { orig: { image: 'orig:1' } }, r = { images: ['a:1', 'b:2'] }, open = false;

@@ -370,6 +370,7 @@ func innerCommand() string {
 }
 
 func RunShell() error {
+	core.SweepEnvFiles(core.EnvSweepAge) // fichiers de variables résiduels d'un arrêt brutal du hub (#315) : le même balayage que l'interface web
 	exe, err := platform.SelfExe()
 	if err != nil {
 		return err

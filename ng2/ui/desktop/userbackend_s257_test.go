@@ -35,6 +35,7 @@ type ub257 struct {
 	s    *px172
 	dir  string   // faux outils
 	seen []string // toutes les réponses brutes (contrôle des fuites)
+	raw  bool     // vrai : create rend {ok, job} tel quel (tests de la forme asynchrone, #351) ; faux : l'appel attend la fin du job
 	mu   sync.Mutex
 }
 
@@ -70,6 +71,35 @@ func (u *ub257) call(t *testing.T, user, method string, args any) (raw string, r
 	u.mu.Lock()
 	u.seen = append(u.seen, raw)
 	u.mu.Unlock()
+	if method == "create" && !u.raw && res != nil && res["job"] != nil {
+		return u.settleCreate(t, user, res)
+	}
+	return
+}
+
+// settleCreate : create est asynchrone (#351) ; les tests qui n'en vérifient pas la forme attendent la fin du job et lisent le résultat comme avant
+// (ok + path + tab, ou ok:false + msg).
+func (u *ub257) settleCreate(t *testing.T, user string, res map[string]any) (raw string, out map[string]any, errMsg string) {
+	t.Helper()
+	for dl := time.Now().Add(60 * time.Second); time.Now().Before(dl); time.Sleep(50 * time.Millisecond) {
+		_, _, r := ed255Do(t, u.s, user, "init", map[string]any{})
+		st, _ := r["state"].(map[string]any)
+		j, _ := st["newJob"].(map[string]any)
+		if j == nil || j["id"] != res["job"] {
+			continue
+		}
+		switch j["state"] {
+		case "done":
+			out = map[string]any{"ok": true, "path": j["path"], "tab": j["tab"]}
+		case "failed":
+			out = map[string]any{"ok": false, "code": "invalid", "msg": j["msg"]}
+		default:
+			continue
+		}
+		b, _ := json.Marshal(map[string]any{"result": out})
+		return string(b), out, ""
+	}
+	t.Fatalf("le job de création %v n'atteint ni done ni failed", res["job"])
 	return
 }
 

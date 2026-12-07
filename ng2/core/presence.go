@@ -30,6 +30,7 @@ var (
 	// dans le processus, que ce silence soit établi avant de refuser.
 	presenceSuccessorStale = tun.Of(6 * time.Second)
 	presenceWait           = tun.Of(15 * time.Second)
+	presencePoll           = tun.Of(250 * time.Millisecond) // pas d'attente du silence d'un prédécesseur (variable : le test en fait un pas large, devant lequel la gigue d'un runner lent ne compte plus)
 )
 
 func presencePath() string { return filepath.Join(CacheDir(), "hub-"+HubNameSafe()+".presence") }
@@ -99,7 +100,7 @@ func AcquirePresence() (release func(), err error) {
 		case successor && time.Now().Before(waitUntil):
 			// peut-être un prédécesseur qui vient d'être arrêté : attendre ICI le silence de son battement (jamais de
 			// sortie en code 1 : le pod ne redémarre pas pour rien), puis le reprendre
-			time.Sleep(250 * time.Millisecond)
+			time.Sleep(presencePoll.Get())
 			continue
 		default:
 			return nil, fmt.Errorf("launcher « %s » déjà actif (%s) sur %s : un second launcher de même nom est refusé — choisir un autre CL_HUB_NAME",

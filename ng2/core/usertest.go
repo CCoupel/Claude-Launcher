@@ -52,15 +52,24 @@ func ScrubProblems(ps []ConfigProblem) []ConfigProblem {
 // requiredVerbs : droits nécessaires dans le namespace de l'utilisateur (vérifiés par SelfSubjectAccessReview : « auth can-i »).
 var requiredVerbs = []struct{ verb, resource string }{
 	{"create", "statefulsets"}, {"get", "statefulsets"}, {"list", "statefulsets"}, {"patch", "statefulsets"}, {"delete", "statefulsets"},
-	{"update", "statefulsets/scale"}, {"get", "pods"}, {"list", "pods"}, {"watch", "pods"}, {"delete", "pods"},
-	{"create", "pods/exec"}, {"get", "persistentvolumeclaims"}, {"list", "events"},
+	{"patch", "statefulsets/scale"}, {"update", "statefulsets/scale"}, {"get", "pods"}, {"list", "pods"}, {"watch", "pods"}, {"delete", "pods"},
+	{"create", "pods/exec"}, {"get", "pods/log"}, {"get", "persistentvolumeclaims"}, {"list", "events"},
+}
+
+// canIUserArgs : arguments de « kubectl auth can-i » d'un droit de requiredVerbs — une sous-ressource (« pods/log ») se donne par --subresource : écrite « pods/log », kubectl la lit comme « le pod nommé log »
+// (faux négatif ou faux positif).
+func canIUserArgs(verb, res string) []string {
+	if i := strings.IndexByte(res, '/'); i >= 0 {
+		return []string{"auth", "can-i", verb, res[:i], "--subresource=" + res[i+1:]}
+	}
+	return []string{"auth", "can-i", verb, res}
 }
 
 // MinimalRole : Role minimale suggérée (namespace de l'utilisateur) quand des droits manquent ou que le compte est trop puissant.
 func MinimalRole(ns string) string {
 	return "Role minimale à appliquer dans le namespace " + ns + " (puis un RoleBinding sur votre ServiceAccount) : " +
-		"apiGroups [apps] statefulsets (create get list patch delete) et statefulsets/scale (update) ; " +
-		"apiGroups [\"\"] pods (get list watch delete), pods/exec (create), persistentvolumeclaims (get), events (list)"
+		"apiGroups [apps] statefulsets (create get list patch delete) et statefulsets/scale (patch update) ; " +
+		"apiGroups [\"\"] pods (get list watch delete), pods/exec (create), pods/log (get), persistentvolumeclaims (get), events (list)"
 }
 
 func userStep(label string, ok bool, detail, fix string) TestStep {
@@ -240,7 +249,7 @@ func userK8sSteps(b BackendConf) []TestStep {
 		return append(steps, userStep("cluster joignable", false, "backend injoignable ou accès refusé", "vérifier le serveur du kubeconfig, le jeton et le namespace"))
 	}
 	steps = append(steps, userStep("cluster joignable, namespace "+b.Namespace, true, "", ""))
-	// 13 revues de droits (« auth can-i ») en parallèle, 4 à la fois : un backend lointain ne coûte pas 13 allers-retours en série
+	// 15 revues de droits (« auth can-i ») en parallèle, 4 à la fois : un backend lointain ne coûte pas 13 allers-retours en série
 	denied := make([]bool, len(requiredVerbs))
 	sem := make(chan struct{}, 4)
 	var wg sync.WaitGroup
@@ -250,7 +259,7 @@ func userK8sSteps(b BackendConf) []TestStep {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			out, _ := runQuiet(15*time.Second, e.kubectl("auth", "can-i", verb, res)...)
+			out, _ := runQuiet(15*time.Second, e.kubectl(canIUserArgs(verb, res)...)...)
 			denied[i] = strings.TrimSpace(out) != "yes"
 		}(i, r.verb, r.resource)
 	}

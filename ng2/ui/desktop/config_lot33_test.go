@@ -292,10 +292,14 @@ func TestLauncherEnvKind(t *testing.T) {
 	write(t, core.LauncherEnvPath(), "# outillage commun\npackages:\n  - gh   # cli\nsetup:\n  - echo hi\n")
 	m, _ := l.call("configModel", map[string]any{"kind": "env.yaml"})
 	md := m["model"].(map[string]any)
-	for _, k := range []string{"packages", "packages_by_manager", "setup", "on_start"} {
+	for _, k := range []string{"packages", "setup", "on_start"} {
 		if _, ok := md[k]; !ok {
 			t.Errorf("clé %q absente du modèle : %v", k, md)
 		}
+	}
+	// #328 : plus de champ « Paquets par gestionnaire » (le rendu de `timeouts` est propre à l'espace d'un utilisateur : affaire du front)
+	if _, ok := md["packages_by_manager"]; ok {
+		t.Errorf("packages_by_manager encore dans le modèle : %v", md)
 	}
 	r, raw := apply(l, "env.yaml", m["mtime"], map[string]any{"op": "set", "at": []string{"on_start"}, "value": []any{"git config --global --add safe.directory '*'"}})
 	if r["saved"] != true {

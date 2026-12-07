@@ -16,10 +16,13 @@ func TestPresenceSuccessionSamePid(t *testing.T) {
 	withHome(t)
 	t.Setenv("CL_CACHE_DIR", t.TempDir())
 	t.Setenv("CL_HUB_NAME", "hub-succession")
-	oldW, oldS := presenceWait.Get(), presenceSuccessorStale.Get()
-	presenceWait.Set(700 * time.Millisecond)
+	// Pas d'attente de 1 s : « repris tout de suite » (aucune attente) et « attend le silence puis reprend » (au moins un pas) sont séparés par 1 s, pas par 250 ms que la gigue
+	// d'un runner lent (-race, CI) fait franchir (#332 : 698 ms mesurés pour ~500 attendus). presenceWait (6 s) reste très au-dessus : l'attente se termine sur le silence, jamais sur son délai.
+	oldW, oldS, oldP := presenceWait.Get(), presenceSuccessorStale.Get(), presencePoll.Get()
+	presenceWait.Set(6 * time.Second)
 	presenceSuccessorStale.Set(400 * time.Millisecond)
-	defer func() { presenceWait.Set(oldW); presenceSuccessorStale.Set(oldS) }()
+	presencePoll.Set(time.Second)
+	defer func() { presenceWait.Set(oldW); presenceSuccessorStale.Set(oldS); presencePoll.Set(oldP) }()
 	host, pid := platform.RealHostName(), os.Getpid()
 	now := time.Now().Format(time.RFC3339)
 	write := func(content string, age time.Duration) {
@@ -40,7 +43,7 @@ func TestPresenceSuccessionSamePid(t *testing.T) {
 	}
 	// prédécesseur de même pid, SANS battement depuis assez longtemps : repris tout de suite
 	write(fmt.Sprintf("%s %d %s tok autre-processus", host, pid, now), time.Second)
-	if d, err := acquire(); err != nil || d > 300*time.Millisecond {
+	if d, err := acquire(); err != nil || d > 800*time.Millisecond {
 		t.Errorf("prédécesseur silencieux : %v en %v (repris tout de suite attendu)", err, d)
 	}
 	// prédécesseur de même pid au battement FRAIS (nœud isolé, pod forcé) : jamais écrasé — le démarrage attend dans le
@@ -64,22 +67,22 @@ func TestPresenceSuccessionSamePid(t *testing.T) {
 	write(fmt.Sprintf("%s %d %s tok vivant", host, pid, now), 0)
 	d, err := acquire()
 	close(stop)
-	presenceWait.Set(700 * time.Millisecond)
+	presenceWait.Set(6 * time.Second)
 	presenceSuccessorStale.Set(400 * time.Millisecond) // marges d'origine pour la suite
 	if err == nil || !strings.Contains(err.Error(), "vivant") || d < time.Second {
 		t.Errorf("prédécesseur au battement frais : erreur %v après %v (attente puis refus nommant le prédécesseur attendus)", err, d)
 	}
 	// prédécesseur fraîchement arrêté : le démarrage ATTEND le silence de son battement puis le reprend (pas de sortie)
 	write(fmt.Sprintf("%s %d %s tok arrete", host, pid, now), 0)
-	if d, err := acquire(); err != nil || d < 300*time.Millisecond || d > 650*time.Millisecond {
-		t.Errorf("prédécesseur arrêté à l'instant : %v après %v (attente d'environ 400 ms puis reprise attendues)", err, d)
+	if d, err := acquire(); err != nil || d < 300*time.Millisecond || d > 3500*time.Millisecond {
+		t.Errorf("prédécesseur arrêté à l'instant : %v après %v (attente du silence — un pas de 1 s —, puis reprise ; jamais le délai de 6 s)", err, d)
 	}
 	write(fmt.Sprintf("%s %d %s tok %s", host, pid, now, processNonce), time.Hour) // le même processus : jamais repris comme prédécesseur
 	if _, err := acquire(); err != nil {                                           // périmé (une heure) : repris pour cause de péremption, pas comme prédécesseur
 		t.Errorf("témoin périmé du même processus : %v", err)
 	}
 	write(fmt.Sprintf("%s %d %s tok %s", host, pid, now, processNonce), 0) // le même processus, frais
-	if d, err := acquire(); err == nil || d > 300*time.Millisecond {
+	if d, err := acquire(); err == nil || d > 800*time.Millisecond {
 		t.Errorf("le même processus doit être refusé tout de suite : %v en %v", err, d)
 	}
 	write(fmt.Sprintf("%s %d %s tok x", host, os.Getppid(), now), 0) // un autre processus vivant

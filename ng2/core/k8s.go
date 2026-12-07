@@ -537,9 +537,9 @@ func k8sReachFix(goos, msg string) string {
 // droits exigés du ServiceAccount du pod, dans l'ordre (contracts/launcher-env.md) : verbe, ressource.
 var k8sRequiredRights = [][3]string{ // verbe, ressource, sous-ressource (« kubectl auth can-i … --subresource= »)
 	{"get", "statefulsets", ""}, {"list", "statefulsets", ""}, {"create", "statefulsets", ""}, {"patch", "statefulsets", ""}, {"delete", "statefulsets", ""},
-	{"patch", "statefulsets", "scale"},
+	{"patch", "statefulsets", "scale"}, {"update", "statefulsets", "scale"},
 	{"get", "pods", ""}, {"list", "pods", ""}, {"delete", "pods", ""},
-	{"create", "pods", "exec"},
+	{"create", "pods", "exec"}, {"get", "pods", "log"},
 	{"list", "events", ""},
 	{"get", "persistentvolumeclaims", ""},
 }

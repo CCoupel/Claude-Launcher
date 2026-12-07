@@ -16,6 +16,7 @@ import (
 // dossier temporaire dédié, supprimé à la fin — jamais dans /tmp/tmux-<uid> (#154).
 func TestMain(m *testing.M) {
 	core.DisableExternalNetworkForTests() // jamais le réseau réel (garde CI : netguard) ; les tests posent leurs faux serveurs
+	filesGCEnabled.Set(false)             // le ramasse-miettes du mode fichiers (#353) n'envoie jamais de commande au faux moteur des tests : seul son test dédié le réactive
 	core.NoExecSelf = true                // jamais « <binaire de test> version » (#219)
 	core.TestIsolation = true             // écritures de config/secrets hors dossier temporaire refusées (isolation.go)
 	os.Setenv(core.TestIsolationVar, "1") // … aussi dans les sous-processus lancés par les tests

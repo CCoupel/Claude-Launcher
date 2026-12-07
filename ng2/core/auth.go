@@ -231,7 +231,7 @@ func init() {
 		"userBackendAdd", "userBackendRemove", "projectPurge", "projectDelete", "githubTokenMode", "githubPatSet", "githubPatDelete", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh"} {
 		methodClass[m] = ClassProject
 	}
-	for _, m := range []string{"init", "clientInfo", "diag", "tools", "newInfo", "projectMoveInfo", "envTrustInfo", "projectBases",
+	for _, m := range []string{"init", "clientInfo", "diag", "tools", "newInfo", "projectMoveInfo", "projectDeleteInfo", "envTrustInfo", "projectBases",
 		"projectCategories", "configFiles", "configOpen", "configValidate", "configModel", "backendStates", "launcherInfo", "backendSecretGet", "githubTokenStatus", "claudeTokenStatus"} {
 		methodClass[m] = ClassRead
 	}

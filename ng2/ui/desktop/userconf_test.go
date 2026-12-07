@@ -465,6 +465,7 @@ func TestConf275CreerDepuisLeTemplate(t *testing.T) {
 
 func TestConf275CloneGitJobAnnulationEtUnParUtilisateur(t *testing.T) {
 	u := ut4StartWith(t, gitFake)
+	u.raw = true // la forme asynchrone elle-même : le job est suivi dans l'instantané (#351)
 	u.twoBackends(t, "github-1111", "d")
 	u.twoBackends(t, "github-2222", "e")
 	glog := u.launcherGit(t)
@@ -493,7 +494,7 @@ func TestConf275CloneGitJobAnnulationEtUnParUtilisateur(t *testing.T) {
 	if nj == nil || nj["state"] != "running" || nj["id"] == nil || nj["name"] != "g1" {
 		t.Fatalf("job : %v (running, id, name attendus dans state.newJob)", nj)
 	}
-	if r2 := u.do(t, "alice", "create", map[string]any{"backend": "d", "category": "cat", "name": "g2", "source": "git", "url": url}); r2["ok"] != false || !strings.Contains(fmt.Sprint(r2["msg"]), "création en cours") {
+	if r2 := u.do(t, "alice", "create", map[string]any{"backend": "d", "category": "cat", "name": "g2", "source": "git", "url": url}); r2["ok"] != false || r2["code"] != "busy" || !strings.Contains(fmt.Sprint(r2["msg"]), "création en cours") {
 		t.Errorf("2e clone d'alice : %v (« création en cours »)", r2)
 	}
 	if r3 := u.do(t, "bob", "create", map[string]any{"backend": "e", "category": "cat", "name": "g3", "source": "git", "url": url}); r3["ok"] == false {

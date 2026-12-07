@@ -17,8 +17,9 @@ import (
 
 func TestP30ScriptDeBootstrap(t *testing.T) {
 	s := UserBootstrapScript(2000, 2000)
-	// jamais de sudo ; jamais de chown suivant les liens ni sortant de /space
-	for _, bad := range []string{"sudo", "sudoers", "chown -R -L", "chown -RL", "chown -R 2000:2000 /\n", "chown -R 2000:2000 / ", "chmod 777", "chmod -R 777", "--init-groups"} {
+	// rév. 3 (#330) : sudo accepté pour l'uid du traitement SEUL (contrat §8) — jamais de règle pour tout utilisateur, ni de sudoers hors /etc/sudoers.d ;
+	// jamais de chown suivant les liens ni sortant de /space
+	for _, bad := range []string{"%ALL", "\nALL ALL=", "ALL ALL=(ALL)", "/etc/sudoers \"", "> /etc/sudoers\n", "chown -R -L", "chown -RL", "chown -R 2000:2000 /\n", "chown -R 2000:2000 / ", "chmod 777", "chmod -R 777", "--init-groups"} {
 		if strings.Contains(s, bad) {
 			t.Errorf("« %s » dans le script de bootstrap", bad)
 		}
@@ -81,9 +82,9 @@ func TestP30Idempotence(t *testing.T) {
 		{"première ouverture (root:root, sans marqueur)", "", 0, 0, 2000, 2000, true},
 		{"déjà fait", "2000:2000", 2000, 2000, 2000, 2000, false},
 		{"marqueur présent mais propriétaire changé de l'extérieur", "2000:2000", 0, 0, 2000, 2000, true},
-		{"uid du projet changé (M4)", "2000:2000", 2000, 2000, 3000, 4000, true},
+		{"uid du projet changé (M4) : refus strict #313, plus de chown", "2000:2000", 2000, 2000, 3000, 4000, false},
 		{"marqueur illisible", "xx", 2000, 2000, 2000, 2000, true},
-		{"marqueur d'un autre uid, propriétaire égal à l'ancien", "3000:4000", 3000, 4000, 2000, 2000, true},
+		{"marqueur d'un autre uid, propriétaire égal à l'ancien (refus #313, plus de chown)", "3000:4000", 3000, 4000, 2000, 2000, false},
 	}
 	for _, c := range cases {
 		if got := StorageChownNeeded(c.marker, c.ownerU, c.ownerG, c.uid, c.gid); got != c.want {

@@ -159,6 +159,27 @@ function connBanner(on) {
   const main = document.getElementById('main'), tabs = document.getElementById('tabs');
   if (main && tabs && tabs.parentNode === main) main.insertBefore(b, tabs); else document.body.insertBefore(b, document.body.firstChild);
 }
+// ── Réponses de /api/call : classement avant lecture du corps (#351, contracts/desktop-dispatch.md « erreurs de transport ») ──
+const TIMEOUT_MSG = (n) => 'Le serveur n\'a pas répondu à temps (HTTP ' + n + '). L\'action a peut-être abouti : vérifie avant de réessayer.';
+const OTHER_MSG = (n) => 'Réponse inattendue du serveur (HTTP ' + n + ') : réessaie ; si cela continue, recharge la page.';
+// kind : ok (JSON, à lire) | session (redirection ou page HTML : page de connexion du proxy) | timeout (502/503/504) | other
+function classifyResponse(status, redirected, contentType) {
+  const json = /^\s*application\/(?:[\w.+-]*\+)?json\b/i.test(contentType || '');
+  if (redirected) return { kind: 'session' };
+  if (status === 502 || status === 503 || status === 504) return { kind: 'timeout', msg: TIMEOUT_MSG(status) };
+  if (json) return { kind: 'ok' }; // JSON : toujours du launcher (erreurs applicatives en 200 {error})
+  if (!json && status === 200 && /html/i.test(contentType || '')) return { kind: 'session' }; // HTML en 200 : page de connexion
+  return { kind: 'other', msg: OTHER_MSG(status) };
+}
+function transportError(kind, msg) { const e = new Error(msg); e.transport = kind; return e; }
+// relecture de l'arbre après un délai dépassé (échec sans effet : le flux le rattrapera)
+// une relecture à la fois, et jamais déclenchée par l'échec de la relecture elle-même (sinon boucle de requêtes pendant une erreur du proxy)
+let treeRefreshing = false;
+function refreshTreeQuietly() {
+  if (treeRefreshing) return;
+  treeRefreshing = true;
+  try { transport.call('init').then((r) => { if (r) applyInit(r); }).catch(() => {}).finally(() => { treeRefreshing = false; }); } catch (e) { treeRefreshing = false; }
+}
 const transport = (() => {
   const wails = () => window.go && window.go.desktop && window.go.desktop.Bridge;
   return {
@@ -173,7 +194,15 @@ const transport = (() => {
         if (why === 'host' || why === 'origin') { accessDenied(); throw new Error(DENIED_MSG); }
         sessionLost(); throw new Error(SESSION_MSG); // `session`, ou refus sans en-tête
       }
-      const j = await res.json();
+      // #351 : jamais d'erreur d'analyse JSON brute. Une réponse non JSON vient d'un intermédiaire (proxy de connexion, ingress), pas du launcher.
+      const c = classifyResponse(res.status, !!res.redirected, res.headers.get('Content-Type'));
+      if (c.kind === 'session') { sessionLost(); throw transportError('session', SESSION_MSG); }
+      if (c.kind !== 'ok') {
+        if (c.kind === 'timeout' && method !== 'init') refreshTreeQuietly(); // l'action a peut-être abouti : l'arbre est relu
+        throw transportError(c.kind, c.msg);
+      }
+      let j;
+      try { j = await res.json(); } catch (e) { throw transportError('other', OTHER_MSG(res.status)); }
       if (j.error) throw new Error(j.error);
       return j.result;
     },
@@ -239,7 +268,7 @@ function projLabel(path) { const r = rowOf(path); const segs = String(path || ''
 function projFlash(path, text) {
   flash('⚠ ' + projLabel(path) + ' : ' + text, path);
   S.errProj = S.errProj || {}; S.errProj[path] = Date.now() + 15000;
-  if (typeof renderTree === 'function' && S.snap) { renderTree(); const row = document.querySelector && document.querySelector('#tree .row[data-path="' + String(path).replace(/"/g, '\\"') + '"]'); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' }); }
+  if (typeof renderTree === 'function' && S.snap) { renderTree(); const row = document.querySelector && document.querySelector('#tree .row[data-path="' + String(path).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]'); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' }); }
   setTimeout(() => { if (S.errProj && S.errProj[path] <= Date.now() && typeof renderTree === 'function') renderTree(); }, 15100);
 }
 const isErrProj = (path) => !!(S.errProj && S.errProj[path] > Date.now());
@@ -249,7 +278,7 @@ function focusProject(path) {
   const rows = (S.snap && S.snap.rows) || []; let lv = level(rowOf(path));
   for (let i = rows.findIndex((r) => r.path === path) - 1; i >= 0 && lv > 0; i--) { const l2 = level(rows[i]); if (l2 < lv) { if (isCollapsed(rows[i].path)) setCollapsed(rows[i].path, false); lv = l2; } }
   select(path);
-  const row = document.querySelector && document.querySelector('#tree .row[data-path="' + String(path).replace(/"/g, '\\"') + '"]'); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'center' });
+  const row = document.querySelector && document.querySelector('#tree .row[data-path="' + String(path).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]'); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'center' });
 }
 // appel lié à un projet : une exception est dite avec le nom du projet (au lieu du message nu de `call`)
 const callP = (path, m, a) => transport.call(m, a).catch((e) => { projFlash(path, e.message); throw e; });
@@ -562,6 +591,9 @@ function projState(r) {
   if (r.stopped) return { kind: 'stopped', icon: '○', tone: 't-dim', label: 'arrêté', title: 'arrêté' + (r.stateAt ? ' · état du ' + fmtDate(r.stateAt) + ' (' + fmtAge(r.stateAt) + ')' : '') };
   return {};
 }
+// #309 (M1 B) : cause de l'arrêt sur échec d'environnement d'un projet arrêté — libellé court de la pastille (liste fermée du serveur, autre : « échec du démarrage »)
+const FAIL_LABELS = { tools: 'outils manquants', storage: 'stockage refusé', privs: 'privilèges', timeout: 'démarrage trop long' };
+const failLabel = (kind) => FAIL_LABELS[kind] || 'échec du démarrage';
 // raison d'un projet qu'on ne peut ni ouvrir ni rafraîchir (disparu, injoignable) ; '' : possible
 function projBlocked(r) { const st = r ? projState(r) : {}; return st.kind === 'gone' || st.kind === 'unreach' ? st.title : ''; }
 function purgeProject(r) {
@@ -606,11 +638,15 @@ function renderTree() {
       if (r.missing) d.classList.add('missing');
     } else {
       d.appendChild(el('span', 'chev none'));
-      const dot = el('span', 'dot ' + tone(r.closing ? { color: 'cyan' } : r.dot), r.closing ? '⏻' : (r.dot ? r.dot.icon : '○'));
-      dot.title = r.closing || (r.dot ? r.dot.text : '');
+      // #353 : action sur un projet fermé (le serveur le démarre, lit ou écrit, puis le referme) : « ◐ lecture… » / « ◐ écriture… » (champ `filesOp`) ; retour à « fermé » à la fin
+      const fop = r.filesOp === 'read' ? { icon: '◐', color: 'cyan', text: 'lecture des fichiers du projet', short: 'lecture…' } : r.filesOp === 'write' ? { icon: '◐', color: 'cyan', text: 'écriture dans le projet', short: 'écriture…' } : null;
+      const dv = fop || r.dot;
+      const dot = el('span', 'dot ' + tone(r.closing ? { color: 'cyan' } : dv), r.closing ? '⏻' : (dv ? dv.icon : '○'));
+      dot.title = r.closing || (dv ? dv.text : '');
       const name = el('span', 'name', r.name);
       name.title = r.path;
       d.append(dot, name);
+      if (fop && !r.closing) d.appendChild(el('span', 'dim', ' ◐ ' + fop.short));
       // M2 A (#275) : projet arrêté grisé et daté, projet disparu en erreur, backend injoignable ⊘ (raison en infobulle)
       const st = projState(r);
       if (st.kind) {
@@ -620,6 +656,7 @@ function renderTree() {
         if (st.label) d.appendChild(el('span', 'stlabel', st.label));
       }
       if (isErrProj(r.path)) { d.classList.add('errproj'); name.append(' ⚠'); } // projet cité par une erreur (#259)
+      if (r.stopped && r.failKind) { const fb = el('span', 'failbadge', '⚠ ' + failLabel(r.failKind)); fb.title = 'échec d\'environnement' + (r.failAt ? ' le ' + fmtDate(r.failAt) : '') + ' : ' + (r.failMsg || '') + ' — Ouvrir pour réessayer'; d.appendChild(fb); } // texte et infobulle par textContent / title, jamais innerHTML
       if (r.attention) { const ab = el('span', 'attnbadge', '❓ en attente'); ab.title = attnText(r.attention); d.appendChild(ab); }
       d.append(el('span', 'rel', r.release || ''), badgeCells(r));
       if (r.open) {
@@ -673,15 +710,22 @@ async function refreshProject(path) {
   { const why = projBlocked(r0); if (why) { projFlash(path, why); return; } }
   // bandeau posé avant l'appel : un évènement `done` arrivé avant le retour du call le remplace/l'efface correctement
   const prev = refreshBands[path];
-  refreshBands[path] = { name: r0 ? r0.name : '', steps: (r0 && r0.stopped ? ['start'].concat(REFRESH_IDS) : REFRESH_IDS).map((id) => ({ id, state: 'wait' })), done: false, msg: '' }; // projet arrêté : étape « démarrage » en tête
+  const usr = !!(whoSpace && whoSpace.admin === false); // espace utilisateur : appel bloquant (démarrage, attente d'un exec, relecture) ; le core émet des évènements `refresh` start / ctr / git (pas session / github / tpl / usage)
+  const ids = usr ? (r0 && r0.stopped ? ['start', 'ctr', 'git'] : ['ctr', 'git']) : (r0 && r0.stopped ? ['start'].concat(REFRESH_IDS) : REFRESH_IDS); // projet arrêté : étape « démarrage » en tête
+  refreshBands[path] = { name: r0 ? r0.name : '', steps: ids.map((id, i) => ({ id, state: usr && i === 0 ? 'run' : 'wait' })), done: false, msg: '' };
   if (path === S.cursor) renderCards();
   let r;
   try { r = await call('refreshProject', { path }); } catch (e) { r = { ok: false, msg: e.message }; }
-  if (r && r.ok === false) {
+  if (r && r.ok === false && usr && Array.isArray(r.steps)) { // échec nommé : le bandeau reste, en rouge, sur l'étape en défaut (× pour le fermer)
+    const done = new Set((r.steps || []).map((x) => (x === 'wait' ? 'ctr' : x === 'state' ? 'git' : x))), bad = r.phase === 'state' || r.phase === 'git' ? 'git' : (r.phase === 'start' ? 'start' : 'ctr'); // évènements : start (si arrêté), ctr (le conteneur répond), git (état relu)
+    refreshBands[path] = { name: r0 ? r0.name : '', steps: ids.map((id) => ({ id, state: id === bad ? 'err' : (done.has(id) ? 'ok' : 'wait') })), done: true, msg: r.msg || 'rafraîchissement impossible' };
+    if (path === S.cursor) renderCards();
+    projFlash(path, r.msg || 'rafraîchissement impossible');
+  } else if (r && r.ok === false) {
     if (prev) refreshBands[path] = prev; else delete refreshBands[path];
     if (path === S.cursor) renderCards();
     projFlash(path, r.msg || 'rafraîchissement impossible');
-  } else if (r && r.ok && Array.isArray(r.steps)) { // projet d'un utilisateur : réponse directe, sans évènements d'étapes
+  } else if (r && r.ok && Array.isArray(r.steps)) { // projet d'un utilisateur : réponse en fin d'appel (les évènements ont déjà mis le bandeau à jour) ; elle le retire et relit les cartes
     delete refreshBands[path];
     flashBrief((rowOf(path) || {}).name ? (rowOf(path).name + ' : ' + (r.started ? 'projet démarré, état relu' : 'état relu')) : 'projet rafraîchi', 4000);
     call('select', { path }).then((c) => { delete cardsCache[path]; takeCards(c); }).catch(() => {});
@@ -742,17 +786,16 @@ function renderCards() {
   };
   // Projet : légende des icônes de la ligne, puis git et versions
   const pb = el('div', 'cb');
-  if (c.stopped) { // projet arrêté (M2 A) : dernier état connu daté, lu sans démarrer ; F5 démarre et relit
+  if (c.stopped) { // projet arrêté (M2 A) : dernier état connu daté, lu sans démarrer ; Rafraîchir (F5) relit (et démarre un projet arrêté, comportement inchangé)
     const sb = el('div', 'stopbanner');
     sb.append(el('span', 't-orange', '○ arrêté'), el('span', 'dim', c.stateAt ? ' · état du ' + fmtDate(c.stateAt) + ' (' + fmtAge(c.stateAt) + ')' : ' · état inconnu'), el('span', 'sp'));
-    const f5 = el('button', 'btn sm pri', 'F5 · démarrer et rafraîchir'); f5.title = 'démarre le projet (5 à 30 s) puis relit son état ; il reste en marche';
-    f5.onclick = (e) => { e.stopPropagation(); refreshProject(c.path); };
-    sb.appendChild(f5); pb.appendChild(sb);
+    pb.appendChild(sb); // « Rafraîchir » : bouton permanent de l'en-tête de la carte (ci-dessous)
+    if (c.failKind) { const fl = el('div', 'sb failline'); fl.append(el('span', 't-orange', '⚠ dernier échec :'), el('span', '', c.failMsg || failLabel(c.failKind))); if (c.failAt) fl.title = 'le ' + fmtDate(c.failAt); pb.appendChild(fl); }
   }
   const lg = el('div', 'legend');
   for (const i of c.legend || []) lg.append(el('span', 'i ' + tone(i.tone), i.icon), el('span', 't', i.text));
   pb.appendChild(lg);
-  if (!c.loaded) pb.appendChild(el('div', 'dim', c.stopped ? 'état non connu — F5 pour démarrer le projet et le lire' : (pend.has('état') ? 'lecture du projet…' : 'préparation en cours…')));
+  if (!c.loaded) pb.appendChild(el('div', 'dim', c.stopped ? 'état non connu — Rafraîchir (F5) pour le lire' : (pend.has('état') ? 'lecture du projet…' : 'préparation en cours…')));
   else if (!c.isRepo) pb.appendChild(el('div', 'dim', 'pas un dépôt git'));
   else {
     const kv = el('div', 'kv');
@@ -767,7 +810,9 @@ function renderCards() {
   if (pk && pk.firstChild && c.path) { // #216 : menu ⋯ de la carte (mêmes actions que le clic droit de l'arbre)
     const mb = el('span', 'cardmenu', '⋯'); mb.title = 'Actions du projet';
     mb.onclick = (e) => { e.stopPropagation(); const r = mb.getBoundingClientRect(); showProjectMenu(c.path, r.left, r.bottom); };
-    pk.firstChild.append(mb);
+    const rf = el('span', 'cardmenu cardrefresh', '⟳'); rf.id = 'cardrefresh'; rf.title = 'Rafraîchir (F5) — démarre le projet s\'il est arrêté'; // en permanence, quel que soit l'état du projet ; même action que F5 et le menu
+    rf.onclick = (e) => { e.stopPropagation(); refreshProject(c.path); };
+    pk.firstChild.append(rf, mb);
   }
   // Milestone
   const m = c.milestone;
@@ -888,6 +933,22 @@ const cardsCache = {};
 function showCardsOf(path, name) {
   S.cards = cardsCache[path] || { path, name, loading: true };
   renderCards();
+}
+// #361 : les cartes suivent l'arbre. Un projet disparu (supprimé, déplacé) n'a plus de cartes en cache, et les cartes affichées ne restent jamais
+// celles d'un projet absent ; un projet dont l'état arrêté/en marche a changé relit ses cartes (cardsFor, lecture seule : ne démarre rien).
+const cardsStamp = {}, cardsPending = new Set();
+function cardsSync(rows, cursor) {
+  const have = new Set((rows || []).map((r) => r.path));
+  for (const p of Object.keys(cardsCache)) if (!have.has(p)) { delete cardsCache[p]; delete cardsStamp[p]; }
+  for (const p of Object.keys(cardsStamp)) if (!have.has(p)) delete cardsStamp[p];
+  let stale = '';
+  for (const r of rows || []) {
+    const st = r.stopped ? 'stopped' : 'up';
+    if (cardsStamp[r.path] !== undefined && cardsStamp[r.path] !== st && cardsCache[r.path]) { delete cardsCache[r.path]; if (r.path === cursor) stale = r.path; }
+    cardsStamp[r.path] = st;
+  }
+  if (S.cards && S.cards.path && !have.has(S.cards.path)) { S.cards = null; }
+  return stale; // projet sélectionné à relire
 }
 function takeCards(c) {
   if (!c || !c.path) return;
@@ -1215,18 +1276,14 @@ function showProjectMenu(path, x, y) {
   it('Ouvrir', 'Entrée', () => openProject(path));
   // Fermer : selon l'état de la ligne (ouvert ou pastille autre que ○), plus selon la présence d'un onglet (#158)
   it('Fermer', 'Suppr', () => askClose(path), !(r.open || (r.dot && r.dot.icon && r.dot.icon !== '○')));
-  it(r.stopped ? '⟳ F5 · démarrer et rafraîchir' : '⟳ Rafraîchir', 'F5', () => refreshProject(path), !!r.refreshing);
+  it('⟳ Rafraîchir', 'F5', () => refreshProject(path), !!r.refreshing);
   it('Forcer la fermeture…', '', () => askForceClose(path), !r.canForce);
   m.appendChild(el('hr'));
   const mv = moveMenuState(r); // #216 : projet ouvert = grisé (les autres blocages restent dans le dialogue)
   const mi = it('⇄ Déplacer / renommer…', '', () => moveBox(path), mv.disabled);
   if (mv.why) mi.title = mv.why;
   it('⚙ Réglages du projet…', '', () => openSettings(path, 'projet'));
-  if (!(whoSpace && whoSpace.admin === false)) it('Changer de backend…', 'F2', () => openSettings(path, 'projet', 'pjf-backend')); // déplacement entre backends : hors périmètre de l'espace utilisateur (le champ y est figé)
-  it('Environnement du conteneur…', '', () => openSettings(path, 'projet', 'pjf-env'));
-  it('Couleur…', '', () => openSettings(path, 'projet', 'pjf-color'));
-  m.appendChild(el('hr'));
-  if (!(whoSpace && whoSpace.admin === false)) it('Éditer env.yaml en YAML', '', () => configEditor(path, 'project-env')); // réservé à l'admin (le serveur le refuse à l'utilisateur)
+  // #342 : menu = Ouvrir, Fermer, Rafraîchir, Forcer la fermeture…, Déplacer, Réglages ; changer de backend (F2) et l'édition YAML restent dans Réglages du projet
   document.body.appendChild(m);
   const w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.max(0, Math.min(x, window.innerWidth - w - 4)) + 'px';
@@ -2004,6 +2061,7 @@ $('views').appendChild(leaders.root);
 // ── Fenêtres modales ───────────────────────────────────────────────────────
 function openModal(build) {
   const box = $('modalbox'); box.textContent = '';
+  box.onkeydown = null; // #modalbox est réutilisé : le gestionnaire de touches (O/N) d'une boîte précédente ne doit pas survivre (« n » fermait la fenêtre de configuration)
   build(box);
   $('modal').classList.remove('hidden');
   r1Apply();
@@ -2143,6 +2201,16 @@ function jobView(j) {
   const pct = Math.max(0, Math.min(100, Math.round(Number(j.pct) || 0)));
   return { state: j.state || 'running', pct, label: (j.step || 'clonage') + ' — ' + pct + ' %', msg: j.msg || '' };
 }
+// #351 (M2 A) : étapes du job de création — [{ name, mark, s, phase, cls }] ; liste fermée émise en entier par le serveur (todo → running → done | failed).
+// L'étape en cours porte son temps écoulé ; pour `démarrage`, la phase du conteneur (texte déjà filtré par le serveur, affiché en textContent).
+const JOB_MARK = { done: '✓', running: '◌', todo: '○', failed: '✗' };
+function jobSteps(j) {
+  return ((j && j.steps) || []).map((x) => ({ name: x.name || '', mark: JOB_MARK[x.state] || '○', state: x.state || 'todo', s: x.state === 'running' && Number.isFinite(Number(x.s)) ? Math.max(0, Math.round(Number(x.s))) : null, phase: x.state === 'running' && x.phase ? String(x.phase) : '' }));
+}
+// annulation voulue (createCancel) : le serveur garde state « failed » avec un message « annulée — … » ; ce n'est pas une erreur
+function jobCancelled(j, asked) { return !!j && j.state === 'failed' && (/^\s*annulée\b/i.test(String(j.msg || '')) || (!!asked && j.kept !== true && !(j.msg))); }
+function jobKeptNote(j) { return j && j.kept === true && !/conserv/i.test(String(j.msg || '')) ? 'Le projet est conservé (arrêté) : change l\'image ou rouvre-le pour réessayer.' : ''; }
+const jobIcon = (src) => (src === 'git' ? '⎇' : src === 'template' ? '◇' : '▢');
 // Job disparu de l'instantané (retiré après la durée de garde, ou reconnexion tardive) : vrai quand le panneau doit
 // cesser d'attendre — dès qu'il l'a vu une fois, sinon après `graceMs` sans le voir (le premier instantané peut
 // précéder l'enregistrement du job).
@@ -2163,7 +2231,8 @@ function trustRows(info) {
   const add = (label, items, tone) => { if (items && items.length) rows.push({ label, items: items.map(safeText), tone: tone || '' }); };
   if (sp.image) add('Image', [sp.image + (info.chosenImage && info.chosenImage !== sp.image ? ' (au lieu de ' + info.chosenImage + ' choisie)' : '')]);
   add('Paquets', sp.packages);
-  add('Paquets par gestionnaire', Object.keys(sp.packagesByManager || {}).sort().map((k) => k + ' : ' + [].concat(sp.packagesByManager[k] || []).join(', ')));
+  add('Délais du démarrage', Object.keys(sp.timeouts || {}).sort().map((k) => k + ' : ' + sp.timeouts[k] + ' s'));
+  add('Paquets — avertissement', sp.packagesWarnings, 'warn'); // ex. « obsolète » : dans l'approbation, jamais en bandeau d'ouverture
   add('setup', sp.setup, 'warn'); add('on_start', sp.onStart, 'warn'); add('watch', sp.watch);
   add('Montages', (sp.mounts || []).map((m) => (m.path || '') + (m.ro ? ' (lecture)' : ' (écriture)')), 'err');
   add('Scripts du dépôt', (info && info.risk && info.risk.scripts) || [], 'err');
@@ -2619,13 +2688,23 @@ async function newProject(pre) {
         closeModal();
         if (r && r.path && !r.tab) { S.selectAfter = r.path; if (rowOf(r.path)) { S.selectAfter = ''; select(r.path); } } // projet d'un utilisateur : sélectionné dès que sa ligne arrive
         if (r && r.tab) showView(r.tab, true);
-      } catch (e) { showFail({ msg: e.message }); }
+      } catch (e) {
+        if (e && e.transport === 'session') { sessionPanel(); return; }
+        showFail({ msg: e.message }); // délai / réponse inattendue : message lisible, formulaire intact (« jamais le formulaire vidé »)
+      }
     };
-    // clonage : le dialogue montre l'avancement (instantané `newJob`), Annuler tue le clone ; échec : retour au formulaire
+    // session expirée pendant ou avant la création (M2 3a) : la création a pu aboutir côté serveur
+    const sessionPanel = () => {
+      f.classList.add('hidden'); b.querySelectorAll('.cap, .srccards, .urlbox').forEach((x) => x.classList.add('hidden')); btns.classList.add('hidden'); prog.classList.remove('hidden'); prog.textContent = '';
+      const close = el('button', 'btn', 'Fermer'); close.onclick = closeModal; const rc = el('button', 'btn pri', 'Se reconnecter'); rc.id = 'newreconnect'; rc.onclick = () => location.reload();
+      prog.append(el('h3', '', jobIcon(src) + ' Création de ' + (name.value || '') ), el('div', 'err', '⚠ Ta session a expiré. Reconnecte-toi puis vérifie l\'arbre : la création a pu aboutir côté serveur.'), el('div', 'btns', ''));
+      prog.lastChild.append(close, rc);
+    };
+    // suivi du job de création (toutes sources) : le dialogue montre l'avancement (instantané `newJob`), Annuler tue le clone ; échec : retour au formulaire
     const watchJob = (id) => {
       f.classList.add('hidden'); b.querySelectorAll('.cap, .srccards, .urlbox').forEach((x) => x.classList.add('hidden'));
       btns.classList.add('hidden'); prog.classList.remove('hidden');
-      let seen = false, missAt = null, tm = null;
+      let seen = false, missAt = null, tm = null, cancelAsked = false;
       const render = (j) => {
         clearTimeout(tm);
         if (!j || j.id !== id) {
@@ -2634,25 +2713,34 @@ async function newProject(pre) {
           // job retiré sans état final vu : le panneau ne reste pas figé
           S.newDlg = null; prog.textContent = '';
           const close = el('button', 'btn pri', 'Fermer'); close.onclick = closeModal;
-          prog.append(el('h3', '', '⎇ Création : état inconnu'), el('div', 'dim', 'Le serveur ne signale plus ce clonage (connexion coupée ou relance). En cas d\'échec le dossier est supprimé : vérifier l\'arbre des projets.'), el('div', 'btns', ''));
+          prog.append(el('h3', '', '⎇ Création : état inconnu'), el('div', 'dim', 'Le serveur ne signale plus cette création (connexion coupée ou relance). En cas d\'échec le dossier est supprimé : vérifier l\'arbre des projets.'), el('div', 'btns', ''));
           prog.lastChild.appendChild(close); return;
         }
         seen = true; missAt = null;
         const v = jobView(j);
         prog.textContent = '';
-        if (v.state === 'done') { S.newDlg = null; closeModal(); return; }
+        const ico = jobIcon(j.source || src), nm = j.name || name.value;
+        const stepsBox = () => { const ul = el('div', 'jsteps'); for (const x of jobSteps(j)) { const row = el('div', 'jstep ' + x.state); row.append(el('span', 'jn', x.name + (x.phase ? ' — ' + x.phase : '')), el('span', 'jm', x.mark + (x.s != null ? ' ' + x.s + ' s' : ''))); ul.appendChild(row); } return ul; };
+        if (v.state === 'done') {
+          S.newDlg = null; closeModal();
+          if (j.tab) showView(j.tab, true); else if (j.path) { S.selectAfter = j.path; if (rowOf(j.path)) { S.selectAfter = ''; select(j.path); } }
+          return;
+        }
         if (v.state === 'failed') {
           S.newDlg = null;
-          const e = el('div', 'err', v.msg || 'création échouée'); const back = el('button', 'btn pri', 'Revenir au formulaire');
+          const cancelled = jobCancelled(j, cancelAsked);
+          const e = el('div', cancelled ? 'dim' : 'err', v.msg || (cancelled ? 'création annulée' : 'création échouée')); const back = el('button', 'btn pri', 'Revenir au formulaire');
           back.onclick = () => { prog.classList.add('hidden'); f.classList.remove('hidden'); btns.classList.remove('hidden'); b.querySelectorAll('.cap, .srccards').forEach((x) => x.classList.remove('hidden')); setSrc(src); };
           const close = el('button', 'btn', 'Fermer'); close.onclick = closeModal;
-          prog.append(el('h3', '', '⎇ Création de ' + (j.name || '') + ' échouée'), e, el('div', 'btns', ''));
+          const kept = cancelled ? '' : jobKeptNote(j); // projet conservé arrêté (échec d'environnement, règle #302) : dit explicitement, même si le message serveur ne le répète pas
+          prog.append(el('h3', cancelled ? 'cancelled' : '', ico + ' Création de ' + nm + (cancelled ? ' annulée' : ' échouée')), stepsBox(), e, ...(kept ? [el('div', 'note', kept)] : []), el('div', 'btns', ''));
           prog.lastChild.append(close, back); return;
         }
-        const bar = el('div', 'pbar'); const fill = el('span', ''); fill.style.width = v.pct + '%'; bar.appendChild(fill);
-        const cn = el('button', 'btn', 'Annuler le clonage'); cn.onclick = () => { cn.disabled = true; call('createCancel', { job: id }).catch(() => {}); };
-        prog.append(el('h3', '', '⎇ Clonage de ' + (j.name || name.value) + '…'), el('div', 'dim', v.label), bar, el('div', 'btns', ''));
-        prog.lastChild.appendChild(cn);
+        const cn = el('button', 'btn', 'Annuler la création'); cn.id = 'newcancel'; cn.onclick = () => { cancelAsked = true; cn.disabled = true; call('createCancel', { job: id }).catch(() => { cn.disabled = false; }); };
+        const close = el('button', 'btn', 'Fermer'); close.onclick = closeModal; // le job continue : seule l'annulation l'arrête
+        const body = (j.steps || []).length ? stepsBox() : (() => { const bar = el('div', 'pbar'); const fill = el('span', ''); fill.style.width = v.pct + '%'; bar.appendChild(fill); const d = el('div'); d.append(el('div', 'dim', v.label), bar); return d; })();
+        prog.append(el('h3', '', ico + ' Création de ' + nm + '…'), body, el('div', 'dim', 'La création continue si cette boîte est fermée ; le projet apparaîtra dans l\'arbre.'), el('div', 'btns', ''));
+        prog.lastChild.append(close, cn);
       };
       S.newDlg = render; render(S.newJob);
     };
@@ -2921,9 +3009,15 @@ function applyState(s) {
   for (const p of Object.keys(S.views)) if (!open.has(p) && !(S.grace && S.grace.pending.has(p))) { dropView(p); if (S.view === p) S.view = 'leaders'; }
   for (const p of open) if (!S.views[p]) ensureView(p);
   if (S.view !== 'leaders' && !open.has(S.view) && !(S.grace && S.grace.pending.has(S.view))) S.view = 'leaders';
+  { const stale = cardsSync(s.rows, S.cursor); // #361
+    if (S.cursor && S.cursor !== 'new' && (!S.cards || S.cards.path !== S.cursor || stale)) {
+      const p = S.cursor; showCardsOf(p, ((s.rows || []).find((r) => r.path === p) || {}).name || '');
+      if ((stale || !cardsCache[p]) && !cardsPending.has(p)) { cardsPending.add(p); call('cardsFor', { path: p }).then((c) => { if (c && c.path === p) takeCards(c); }).catch(() => {}).finally(() => cardsPending.delete(p)); } // une lecture à la fois par projet
+    } }
   renderHead(); renderTree(); renderTabs(); lanBanner(); launcherBar(); newJobSync(s.newJob);
   if (S.selectAfter && (s.rows || []).some((x) => x.path === S.selectAfter)) { const p0 = S.selectAfter; S.selectAfter = ''; select(p0); }
   if (typeof dwRefresh === 'function') dwRefresh();
+  if (typeof pjDelOnState === 'function') pjDelOnState(); // zone « Supprimer le projet » ouverte : état en direct (#344)
   for (const [p, v] of Object.entries(S.views)) v.root.classList.toggle('hidden', p !== S.view);
   leaders.root.classList.toggle('hidden', S.view !== 'leaders');
   if (S.view === 'leaders') leaders.layout();

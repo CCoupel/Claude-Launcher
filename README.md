@@ -115,6 +115,8 @@ Un navigateur de projets à gauche, tmux à droite :
 | `↑` `↓` `PgUp` `PgDn`, molette, clic sur un projet | sélectionner → détail sous le navigateur (un clic sur un projet ouvert bascule sur sa fenêtre) |
 | `Entrée`, double-clic sur un projet | ouvrir / rejoindre le projet (un projet jamais configuré demande d'abord où il tourne) |
 | `F2` sur un projet fermé | reconfigurer son exécution : hôte, socle, backend |
+| bouton `⟳ Rafraîchir` (en-tête de la carte) ou `F5` sur le projet | relire le projet ; sur un conteneur, attend qu'il soit prêt, avec l'avancement (#337) |
+| menu du projet : `Ouvrir`, `Fermer`, `⚙ Réglages du projet…`, `Changer de backend…`, `Éditer env.yaml` | (#342 : « Environnement du conteneur » et « Couleur » ne sont plus dans le menu, tout est dans les réglages) |
 | clic hors projet (catégorie, zone vide, en-tête) | onglet `⌗ Teamleaders` |
 | double-clic sur une catégorie ou une racine | créer un projet dans ce dossier |
 | frappe | filtrer |
@@ -273,6 +275,11 @@ en plus l'administration du serveur.
   Les anciennes adresses sont redirigées jusqu'à la v7.2.0.
 - Un projet qui ne peut pas s'installer (outils manquants, bootstrap refusé, réseau) **reste**, arrêté, avec la cause nommée ;
   « Ouvrir » réessaie. Les outils (`tmux`, `git`, `curl`, `gh`) sont installés au démarrage depuis les dépôts de la distribution ; vous pouvez changer l'image du projet.
+- **v7.1.1** : `gh` est requis avant que le projet soit prêt (sinon le projet reste arrêté, cause nommée). Dans le
+  conteneur, `sudo` sans mot de passe est disponible pour votre uid, au démarrage (`setup`) et dans la session : voir
+  [`docs/adr/0001-sudo-conteneur-utilisateur.md`](docs/adr/0001-sudo-conteneur-utilisateur.md) pour le risque accepté.
+  Les conteneurs créés avant la v7.1.1 sont mis à niveau à leur prochaine ouverture (patch k8s, recréation docker/podman ;
+  une session ouverte est fermée, après confirmation).
 - Procédure de déploiement et dépannage des backends : [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
 
 > **Avant de coller un jeton `claude setup-token`** : il est exposé à toutes vos sessions de projet, y compris à un dépôt cloné
@@ -521,11 +528,47 @@ defaults: { backend: podman, image: docker.io/library/debian:12 }
   les backends déclarés.
 - **Windows** : backends distants seulement ; le partage vu du poste est relié aux chemins Linux
   par `hubs.<machine>.paths` (voir [Installation — Windows](#windows)).
+- **Réglages d'un projet fermé** (#353) : pas de bouton dédié. Lire ou enregistrer démarre le projet en interne,
+  puis le referme ; la ligne affiche `◐ lecture…` / `◐ écriture…`. Comptez 10 à 60 s par action sur Kubernetes.
+  Les réglages se lisent dans `.claude-launcher/env.yaml` ; `gh` est un outil requis du démarrage, pas un paquet.
 - **Launcher arrêté** : la session du conteneur (claude et ses teammates) continue ; au relancement,
   NG2 la retrouve et rattache sa fenêtre.
 - **Plusieurs launchers sur un même projet** : un seul le pilote ; les autres peuvent le rejoindre en
   lecture seule ou en prendre la main (l'ancien propriétaire passe alors en lecture seule, et reprend
   la main par Entrée sur le projet).
+
+### Paquets, `setup` et délais d'un conteneur (v7.1.1)
+
+Dans `env.yaml` du projet (ou dans le commun / le template, fusionnés dans cet ordre : commun → template → projet) :
+
+```yaml
+packages: [gh, apt:jq, apk:github-cli]   # [gestionnaire:]nom, un paquet par entrée
+setup:                                   # une commande par ligne, sous votre uid
+  - npm install -g @anthropic-ai/claude-code
+timeouts: {packages: 600, setup: 1200}   # secondes entières, facultatif
+```
+
+- **Déjà installés, inutile de les déclarer** : `tmux`, `git`, `curl`, `gh` et `sudo` sont toujours présents dans
+  le conteneur d'utilisateur. `gh` n'est pas un « paquet » parce qu'il sert à la connexion git de chaque session
+  (`gh auth setup-git`) : il doit exister avant l'approbation de l'environnement du projet, et un paquet pourrait
+  être retiré d'une configuration et casser git. Il est installé dans la même passe que les outils de base (une seule transaction), pas par `packages`; absent des dépôts de l'image, il fait refuser le démarrage (« gh introuvable dans les dépôts de l'image »).
+- **Paquets** : sans préfixe, le gestionnaire de l'image est utilisé (`apt`, `apk`, `dnf`, `zypper`). Un préfixe
+  d'un autre gestionnaire que celui de l'image rend l'entrée **ignorée** (une même configuration sert à plusieurs
+  images). `packages_by_manager` est **obsolète** : il est converti en entrées préfixées (avertissement affiché) ;
+  enregistrer depuis l'interface écrit la forme unique.
+- **Nom exact** : un paquet doit exister tel quel dans les dépôts de l'image ; les fichiers locaux (`.deb`, `.rpm`,
+  `.apk`) sont refusés.
+- **`setup` avant « prêt »** : le projet n'est prêt qu'une fois les paquets et le `setup` terminés.
+- **Ordre au démarrage** (v7.1.1, `cl.boot` 6) : paquets et `setup` **communs** (commun → template), puis paquets et
+  `setup` du **projet**. La progression affiche deux groupes, « Commun » et « Projet », chacun avec ses coches `✓` / `✗`.
+- **Délais** : `timeouts` se règle à chaque niveau, clé par clé (projet, puis template, puis commun, puis défaut).
+  Défauts : `packages` 300 s, `setup_command` 300 s par commande, `setup` 900 s.
+- **Changement d'environnement** : à l'ouverture, un environnement modifié est transmis au conteneur. Si le
+  conteneur tourne, le launcher propose un redémarrage `[o/N]` (défaut : non).
+- **Résidus connus** : sur docker, un échec de contrôle de session peut encore être pris pour une session absente
+  (question de redémarrage posée seulement si la session est certainement absente, sinon défaut non) ; sur
+  Kubernetes, un ancien pod qui répond « prêt » pendant son remplacement peut faire afficher « doit être mis à
+  niveau » à tort. Ces deux cas sont à vérifier sur cluster et démon réels.
 
 Détails : [`ng2/docs/configuration.md` — Projets en conteneur](ng2/docs/configuration.md#projets-en-conteneur-v5).
 
@@ -576,10 +619,30 @@ Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
 1. **Projets** : fermez puis rouvrez chaque projet en marche (ou `tmux kill-server`) ; sur docker et podman, recréez le conteneur.
 2. **Secrets** : faites tourner le PAT GitHub, les variables d'environnement et le jeton d'appariement du navigateur ; régénérez
    le jeton `claude setup-token` (l'ancien est révoqué).
-3. **Adresse des fichiers** : `/files/<identité>/<catégorie>/<projet>/…`. Les anciennes adresses sont redirigées jusqu'à la v7.2.0.
+3. **Adresse des fichiers** : `/files/<projet>/<chemin relatif>`, où `<projet>` est le nom du projet dans le launcher (forme `<catégorie>-<projet>`). Les anciennes adresses (chemin interne complet) renvoient `404`.
 4. **tmpfs** : le conteneur doit avoir un tmpfs (`/dev/shm` ou `$XDG_RUNTIME_DIR`), sans lequel les variables de session ne sont pas posées.
 
 Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
+
+## Passage à la v7.1.1 (depuis la v7.0.0)
+
+La 7.1.0 n'a pas été déployée en PROD : ce passage part de la v7.0.0. Il reprend les points de
+[Passage à la v7.1.0](#passage-à-la-v710-mode-serveur-multi-utilisateur) (projets en marche à fermer et rouvrir, secrets
+à faire tourner) et ajoute :
+
+1. **Bootstrap** : `cl.boot` passe à `6`. Ordre du démarrage : paquets et `setup` **communs**, puis paquets et `setup`
+   du **projet** (changement d'ordre, mise à niveau sans question à la prochaine ouverture).
+2. **`gh`** : requis au démarrage des conteneurs d'utilisateur, installé dans la même passe que `tmux`, `git`, `curl`, `sudo`.
+3. **`sudo` sans mot de passe** : le conteneur d'utilisateur reçoit `sudo NOPASSWD` (`/etc/sudoers.d/cl-user`). Risque
+   accepté explicitement.
+4. **Kubernetes** : la Role du launcher et celle des backends d'utilisateur reçoivent `pods/log` (lecture seule) ; à
+   appliquer par le `helm upgrade`.
+5. **Backend** : un projet existant ne change pas de backend. Pour en changer, créer un nouveau projet puis supprimer
+   l'ancien (pas de transfert de dossier entre backends).
+6. **Suppression sur Kubernetes** : le dossier du projet (point de montage du volume) est **vidé**, pas retiré ; le dossier
+   vide est conservé.
+
+Détails : [`CHANGELOG.md`](CHANGELOG.md) (section 7.1.1) et `contracts/user-backends.md`.
 
 ## Passage à la v6
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"gopkg.in/yaml.v3"
 	"os"
 	"regexp"
 	"sort"
@@ -444,19 +445,63 @@ func (s Space) UserEnvPath() string {
 	return s.Dir() + "/env.yaml"
 }
 
-// ValidateUserEnv : env.yaml commun de l'utilisateur — mêmes champs que celui du launcher de l'admin (packages, paquets par gestionnaire, setup, on_start)
-// et AUCUN autre : image, mounts, env… sont refusés nommément ; 64 Kio au plus ; même analyseur.
+// userEnvKeys : clés admises dans l'env.yaml commun d'un utilisateur (#328) — `packages_by_manager` est encore LU (obsolète, converti).
+var userEnvKeys = map[string]bool{"packages": true, "packages_by_manager": true, "setup": true, "on_start": true, "timeouts": true}
+
+// maxSetupBytes : taille du `setup` fusionné transmis au conteneur (CL_SETUP) — 32 Kio.
+const maxSetupBytes = 32 << 10
+
+// ValidateUserEnv : env.yaml commun de l'utilisateur — packages (format unique, profil strict), setup, on_start et
+// timeouts ; AUCUN autre champ : image, mounts, env, watch… sont refusés nommément ; 64 Kio au plus ; même analyseur.
 func ValidateUserEnv(content []byte) []ConfigProblem {
 	if len(content) > maxUserEnvBytes {
 		return userConfProblem("env.yaml trop volumineux (64 Kio au plus)")
 	}
-	ps := ValidateConfig(ConfLauncherEnv, content)
-	for i := range ps {
-		ps[i].Message = ScrubMessage(strings.Replace(ps[i].Message, "réservée au env.yaml d'un projet (ici :", "non admise dans l'env.yaml commun de ton espace (admises :", 1))
+	var ps []ConfigProblem
+	var keys map[string]any
+	if err := yaml.Unmarshal(content, &keys); err != nil {
+		return []ConfigProblem{problemFromErr(fmt.Errorf("env.yaml : %w", err), content)}
 	}
-	if e, err := parseEnvFile(content, "env.yaml"); err == nil && (len(e.Packages) > 0 || len(e.PackagesByManager) > 0) {
-		ps = append(ps, ConfigProblem{Line: keyLine(content, "packages"), Severity: SevWarning,
-			Message: "packages : non installés dans ton conteneur (il n'a pas de root) — utilise « setup » (installation dans ton $HOME)"})
+	for k := range keys {
+		if !userEnvKeys[k] {
+			ps = append(ps, ConfigProblem{Line: keyLine(content, k), Severity: SevError,
+				Message: ScrubMessage("clé « " + nameForMsg(k) + " » non admise dans l'env.yaml commun de ton espace (admises : packages, setup, on_start, timeouts)")})
+		}
+	}
+	e, err := parseEnvFileStrict(content, "env.yaml")
+	if err != nil {
+		return append(ps, problemFromErr(err, content, quotedNames(err.Error())...))
+	}
+	if e.PackagesConverted() {
+		ps = append(ps, ConfigProblem{Line: keyLine(content, "packages_by_manager"), Severity: SevWarning, Message: ParsePackagesObsolete})
+	}
+	if n := len(strings.Join(e.Setup, "\n")); n > maxSetupBytes {
+		ps = append(ps, ConfigProblem{Line: keyLine(content, "setup"), Severity: SevError, Message: "setup trop volumineux (32 Kio au plus)"})
+	}
+	ps = append(ps, setupSudoWarnings(content, "setup", e.Setup)...)
+	ps = append(ps, setupSudoWarnings(content, "on_start", e.OnStart)...)
+	return ps
+}
+
+// setupSudoWarnings : avertissement (jamais une erreur) pour chaque ligne de setup / on_start qui COMMENCE par un gestionnaire de paquets sans sudo (#329) : le traitement tourne sous l'uid.
+func setupSudoWarnings(content []byte, key string, lines []string) (ps []ConfigProblem) {
+	for _, l := range lines {
+		f := strings.Fields(l)
+		if len(f) == 0 {
+			continue
+		}
+		switch f[0] {
+		case "apt", "apt-get", "apk", "dnf", "yum":
+			line := keyLine(content, key)
+			for i, c := range strings.Split(string(content), "\n") {
+				if strings.Contains(c, strings.TrimSpace(l)) {
+					line = i + 1
+					break
+				}
+			}
+			ps = append(ps, ConfigProblem{Line: line, Severity: SevWarning,
+				Message: key + " s'exécute sous ton uid : écris `sudo <commande>` ou mets le paquet dans « Paquets » (« " + ScrubMessage(f[0]) + " » sans sudo)"})
+		}
 	}
 	return ps
 }
@@ -497,17 +542,29 @@ func (s Space) SaveUserEnv(content []byte, expected time.Time) ([]ConfigProblem,
 	return ps, WithFileLock(p, func() error { return saveBackendsLocked(p, content, expected) })
 }
 
-// UserEnvSpec : l'env.yaml commun analysé (zéro si absent ou illisible : la fusion continue sans lui).
+// UserEnvSpec : l'env.yaml commun analysé (zéro si absent ou invalide : la fusion continue sans lui).
 func (s Space) UserEnvSpec() EnvSpec {
-	c, _, ok, err := s.LoadUserEnv()
-	if err != nil || !ok || HasErrors(ValidateUserEnv([]byte(c))) {
-		return EnvSpec{}
-	}
-	e, perr := parseEnvFile([]byte(c), "env.yaml")
-	if perr != nil {
-		return EnvSpec{}
-	}
+	e, _ := s.UserEnvSpecNote()
 	return e
+}
+
+// UserCommonInvalidNote : bandeau d'ouverture quand l'env.yaml commun est invalide — il est ignoré, et le dit (jamais en silence).
+const UserCommonInvalidNote = "env.yaml commun de ton espace invalide : ignoré pour ce démarrage (corrige-le dans Mes paramètres › Conteneurs)"
+
+// UserEnvSpecNote : UserEnvSpec et le bandeau « commun invalide » (vide si le fichier est absent ou valide).
+func (s Space) UserEnvSpecNote() (EnvSpec, string) {
+	c, _, ok, err := s.LoadUserEnv()
+	if err != nil || !ok {
+		return EnvSpec{}, ""
+	}
+	if HasErrors(ValidateUserEnv([]byte(c))) {
+		return EnvSpec{}, UserCommonInvalidNote
+	}
+	e, perr := parseEnvFileStrict([]byte(c), "env.yaml")
+	if perr != nil {
+		return EnvSpec{}, UserCommonInvalidNote
+	}
+	return e, ""
 }
 
 // sortedKeys : clés d'une conf, triées (tests, journaux : noms seulement).

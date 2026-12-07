@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -336,6 +337,7 @@ func newToken() string {
 
 // attachAdminSub : résout le compte admin du flux (le premier appel peut interroger GitHub) puis l'inscrit ; le flux compte alors comme client actif de ce compte.
 func (w *webBridge) attachAdminSub(ch chan []byte, id core.Identity) {
+	w.app.changed() // l'état part DÈS l'ouverture du flux (commun) : la résolution du compte (API GitHub, lente ou en échec) ne retarde ni n'empêche son premier état (#360)
 	acc, err := core.AdminAccountOf(id)
 	if err != nil {
 		return
@@ -820,6 +822,8 @@ func (w *webBridge) handler() http.Handler {
 			w.auditCall(r, id, req.Method, req.Args, res, err, userTarget(req.Method, req.Args), refused)
 			w.auditBackendCall(r, id, req.Method, req.Args, res, err)
 			w.auditRecreate(r, id, req.Method, req.Args, res)
+			w.auditDelete(r, id, req.Method, req.Args, res)
+			w.auditEnvSeal(r, id, req.Method, req.Args, res)
 			out := map[string]any{"result": res}
 			if err != nil {
 				out["error"] = err.Error()
@@ -842,6 +846,7 @@ func (w *webBridge) handler() http.Handler {
 		}
 		res, err := w.app.DispatchWebAs(webCall{Src: requestSource(r), Remote: w.remoteAccess(r), Sid: w.sessionID(r), Access: w.access, User: id, Base: baseOf(r)}, req.Method, req.Args)
 		w.auditCall(r, id, req.Method, req.Args, res, err, target, r1)
+		w.auditDelete(r, id, req.Method, req.Args, res)
 		out := map[string]any{"result": res}
 		if err != nil {
 			out["error"] = err.Error()
@@ -1075,7 +1080,8 @@ var runWebApp = tun.Of(func(*App) {})
 // RunWeb : interface servie sur addr (« 127.0.0.1:0 » : port libre) ; open :
 // ouvrir le navigateur par défaut. Bloque jusqu'à la sortie.
 func RunWeb(addr string, open bool) error {
-	core.SweepEnvFiles() // fichiers de variables résiduels d'un arrêt brutal (SIGKILL) : supprimés au démarrage
+	core.SweepEnvFiles(core.EnvSweepAge)       // fichiers de variables résiduels d'un arrêt brutal (SIGKILL) : supprimés au démarrage (> 2 min) ...
+	defer core.SweepEnvFiles(core.EnvSweepAge) // ... et à l'arrêt propre (#315)
 	w := &webBridge{token: newToken(), subs: map[chan []byte]bool{}}
 	w.spaces.emitTo = w.emitTo
 	// adresse publique : --url > CL_WEB_URL > desktop_web.url ; invalide : le serveur ne démarre pas
@@ -1138,8 +1144,9 @@ func RunWeb(addr string, open bool) error {
 	}
 	reapStop := make(chan struct{})
 	defer close(reapStop)
-	defer w.spaces.releaseAll()     // arrêt du serveur : les terminaux des utilisateurs sont détachés, leurs boucles de rattachement arrêtées
-	go w.spaces.runReaper(reapStop) // instances des utilisateurs libérées après 10 min sans client
+	defer w.spaces.releaseAll()      // arrêt du serveur : les terminaux des utilisateurs sont détachés, leurs boucles de rattachement arrêtées
+	go w.spaces.runReaper(reapStop)  // instances des utilisateurs libérées après 10 min sans client
+	go w.spaces.runFilesGC(reapStop) // #353 : projets restés en mode « fichiers » sans action refermés au démarrage puis chaque minute
 	a := NewApp(w.emit)
 	runWebApp.Get()(a) // crochet de test : le test arrête et attend les tâches de fond de CETTE App (#270)
 	a.web = true       // le presse-papiers de cette machine n'est jamais exposé à un client web
@@ -1433,4 +1440,63 @@ func (w *webBridge) auditRecreate(r *http.Request, id *core.Identity, method str
 		es = "refused"
 	}
 	_ = w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: "project.recreate", Target: a.Path, OK: ok, Err: es})
+}
+
+// auditDelete : audit « project.delete » (#344), commun à l'espace admin et à l'espace utilisateur : qui, option de stockage, résumé git
+// (clean / unverified / impossible:<raison>), nombre d'étapes réussies, résultat — jamais un nom de fichier, de branche ni un contenu.
+// Un refus est aussi audité.
+func (w *webBridge) auditDelete(r *http.Request, id *core.Identity, method string, args json.RawMessage, res any) {
+	if w.audit == nil || id == nil || method != "projectDelete" {
+		return
+	}
+	_ = w.audit.Record(deleteAuditEntry(id, requestSource(r), args, res))
+}
+
+func deleteAuditEntry(id *core.Identity, src string, args json.RawMessage, res any) core.AuditEntry {
+	var a struct {
+		Path          string `json:"path"`
+		DeleteStorage bool   `json:"deleteStorage"`
+	}
+	_ = json.Unmarshal(args, &a)
+	backend, name := "local", filepath.Base(a.Path) // projet du partage : nom du dossier ; projet d'utilisateur : backend/catégorie/nom
+	if bn, _, n, err := core.ParseUserProjectID(a.Path); err == nil {
+		backend, name = bn, n
+	}
+	ok, gitSum, done := false, "none", 0
+	switch v := res.(type) {
+	case core.DeleteResult:
+		ok = v.OK
+		if v.Git != "" {
+			gitSum = v.Git
+		}
+		for _, s := range v.Steps {
+			if s.OK {
+				done++
+			}
+		}
+	}
+	es := ""
+	if !ok {
+		es = "refused"
+	}
+	return core.AuditEntry{User: id.Login, Role: id.Role, Src: src, Method: "project.delete",
+		Target: fmt.Sprintf("project=%s backend=%s storage=%t git=%s steps=%d", name, backend, a.DeleteStorage, gitSum, done), OK: ok, Err: es}
+}
+
+// auditEnvSeal : audit « env.approve » (raison ui-save) d'un enregistrement de l'env.yaml du projet par l'interface qui a re-scellé l'approbation (#339) : utilisateur, projet ; jamais le contenu.
+func (w *webBridge) auditEnvSeal(r *http.Request, id *core.Identity, method string, args json.RawMessage, res any) {
+	if w.audit == nil || id == nil || method != "projectApply" {
+		return
+	}
+	m, isMap := res.(map[string]any)
+	if !isMap || m["sealed"] != true {
+		return
+	}
+	var a struct {
+		Path string `json:"path"`
+	}
+	if json.Unmarshal(args, &a) != nil {
+		return
+	}
+	_ = w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: "env.approve", Target: a.Path, Reason: "ui-save", OK: true})
 }

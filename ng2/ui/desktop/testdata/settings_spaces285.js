@@ -36,15 +36,15 @@ const draw = (admin, page, project) => {
 };
 check('utilisateur : un seul espace « Mes paramètres », Pools ouvert, pas d\'Administration', () => {
   const r = draw(false, 'pools', 'cat/p');
-  assert.strictEqual(JSON.stringify(r.tabs), JSON.stringify(['👤 Mes paramètres']));
-  assert.strictEqual(JSON.stringify(r.rail), JSON.stringify(['Backends', 'Pools', 'Défauts', 'Launcher', 'Conteneurs', 'Projet']));
+  assert.strictEqual(JSON.stringify(r.tabs), JSON.stringify(['👤 Mes paramètres', '📁 p'])); // #343 : l'espace 📁 apparaît avec un projet sélectionné
+  assert.strictEqual(JSON.stringify(r.rail), JSON.stringify(['Backends', 'Pools', 'Défauts', 'Launcher', 'Conteneurs']));
   for (const p of ['plateforme', 'poste', 'maquettes', 'web']) assert.strictEqual(stUserPageAllowed(p, 'cat/p'), false, p);
 });
 check('utilisateur : page d\'administration demandée -> Mes paramètres', () => { assert.strictEqual(ctx.__t.stUserEntry('', 'poste', 'backends').page, 'backends'); });
 check('admin : deux espaces ; Mes paramètres = mêmes pages que l\'utilisateur', () => {
   const r = draw(true, 'launcher', '');
   assert.strictEqual(JSON.stringify(r.tabs), JSON.stringify(['👤 Mes paramètres', '🛡 Administration']));
-  assert.strictEqual(JSON.stringify(r.rail), JSON.stringify(['Backends', 'Pools', 'Défauts', 'Launcher', 'Conteneurs', 'Projet']));
+  assert.strictEqual(JSON.stringify(r.rail), JSON.stringify(['Backends', 'Pools', 'Défauts', 'Launcher', 'Conteneurs']));
 });
 check('admin : espace Administration = Plateforme, Ce poste, Serveur de maquettes, Interface web', () => {
   const r = draw(true, 'poste', '');

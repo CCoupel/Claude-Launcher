@@ -190,7 +190,7 @@ func TestRenduCompletEtBidi215(t *testing.T) {
 	tr := m.form.trust
 	tr.Spec.OnStart = []string{long}
 	tr.Spec.Setup = []string{"echo \u202eevil\u202c \u200bx\u2066y\u2069 \ufeffz"}
-	tr.Spec.PackagesByManager = map[string][]string{"apt": {"jq", "curl"}, "dnf": {"wget"}}
+	tr.Spec.Packages = []string{"apt:jq", "apt:curl", "dnf:wget"}
 	tr.Spec.Watch = []string{"package.json"}
 	tr.Spec.Local = []string{"node_modules"}
 	tr.Spec.Prefer = "podman"

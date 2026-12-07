@@ -276,7 +276,7 @@ func (e Engine) userLoad(ps []UserProject, down map[string]error) map[string]int
 		}
 	}
 	for _, p := range ps {
-		if _, ok := load[p.Server]; ok && p.Running {
+		if _, ok := load[p.Server]; ok && (p.Running || p.FilesMode) { // un pod en mode « fichiers » pèse sur la machine comme un projet ouvert
 			load[p.Server]++
 		}
 	}
@@ -297,7 +297,7 @@ func (e Engine) userLoad(ps []UserProject, down map[string]error) map[string]int
 			mu.Lock()
 			defer mu.Unlock()
 			for _, p := range mps {
-				if h, ok := own[p.Machine]; ok && p.Running {
+				if h, ok := own[p.Machine]; ok && (p.Running || p.FilesMode) {
 					if _, up := load[h]; up {
 						load[h]++
 					}

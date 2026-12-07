@@ -283,7 +283,7 @@ func countProposals215(r *recorder, path string) int {
 
 func TestCreateTemplateMarqueurEtProposition215(t *testing.T) {
 	f := newFix215(t, "")
-	v := f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": "tpl", "source": "template"})
+	v := settle351(t, f.a, f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": "tpl", "source": "template"}))
 	dir := filepath.Join(f.base, "TEST", "tpl")
 	if v["tab"] != dir {
 		t.Fatalf("create template = %v, attendu {tab:%s}", v, dir)
@@ -335,7 +335,7 @@ func TestCreateTemplateMarqueurEtProposition215(t *testing.T) {
 func TestInitProposalLancerTapeDansLeLeader215(t *testing.T) {
 	f := newFix215(t, "")
 	dir := filepath.Join(f.base, "TEST", "tpl2")
-	if v := f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": "tpl2", "source": "template"}); v["tab"] != dir {
+	if v := settle351(t, f.a, f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": "tpl2", "source": "template"})); v["tab"] != dir {
 		t.Fatalf("create template = %v", v)
 	}
 	f.r.wait(t, 20*time.Second, "layout", isTerm(dir, "layout", nil))
@@ -362,7 +362,7 @@ func TestInitProposalLancerTapeDansLeLeader215(t *testing.T) {
 func TestCreateEmptyNePoseAucunMarqueur215(t *testing.T) {
 	f := newFix215(t, "")
 	dir := filepath.Join(f.base, "TEST", "vide")
-	v := f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": "vide"})
+	v := settle351(t, f.a, f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": "vide"}))
 	if v["tab"] != dir {
 		t.Fatalf("create = %v", v)
 	}

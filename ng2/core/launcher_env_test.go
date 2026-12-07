@@ -28,10 +28,10 @@ func TestLauncherEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(full.Packages, " "); got != "python3 git make" {
+	if got := strings.Join(full.Packages, " "); got != "python3 git apk:py3-pip apt:jq make apt:libssl-dev" {
 		t.Errorf("paquets : %q", got)
 	}
-	if got := full.PackagesByManager; strings.Join(got["apt"], " ") != "jq libssl-dev" || strings.Join(got["apk"], " ") != "py3-pip" {
+	if got := full.PackagesByManager; got != nil {
 		t.Errorf("paquets par gestionnaire : %v", got)
 	}
 	if strings.Join(full.Setup, "|") != "echo launcher|echo projet" || strings.Join(full.OnStart, "|") != "echo l-start|echo start" {
@@ -41,7 +41,7 @@ func TestLauncherEnv(t *testing.T) {
 		t.Errorf("image / empreintes : %q %s %s", full.Image, full.hash(), base.hash())
 	}
 	// le projet lui-même n'est pas modifié (fusion sur une copie)
-	if again, _ := LoadEnv(proj); strings.Join(again.Packages, " ") != "git make" {
+	if again, _ := LoadEnv(proj); strings.Join(again.Packages, " ") != "git make apt:libssl-dev" {
 		t.Errorf("projet modifié : %v", again.Packages)
 	}
 

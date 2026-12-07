@@ -44,15 +44,15 @@ exit 0
 	}
 	// ancien script (annotation absente), arrêté : patché avec le script courant
 	calls, out := run("|0")
-	if !strings.Contains(calls, "patch statefulset "+obj) || !strings.Contains(calls, "cl.boot") || !strings.Contains(calls, want) || !strings.Contains(calls, "gh-install-tried") {
+	if !strings.Contains(calls, "patch statefulset "+obj) || !strings.Contains(calls, "cl.boot") || !strings.Contains(calls, want) || !strings.Contains(calls, "allowPrivilegeEscalation") || strings.Contains(calls, "gh-install-tried") {
 		t.Errorf("patch attendu pour un projet arrêté d'une version plus ancienne :\n%s", calls)
 	}
 	if out != "" {
 		t.Errorf("sortie : %q", out)
 	}
-	// en marche : jamais patché, une note le dit
+	// en marche : jamais patché sans accord (rév. 3 : la question [o/N] est posée par l'ouverture, #327), une note le dit
 	calls, out = run("ancien|1")
-	if strings.Contains(calls, "patch") || !strings.Contains(out, "version plus ancienne") {
+	if strings.Contains(calls, "patch") || !(strings.Contains(out, "version plus ancienne") || strings.Contains(out, "gh absent")) {
 		t.Errorf("projet en marche : %s / %q", calls, out)
 	}
 	// déjà à jour : rien

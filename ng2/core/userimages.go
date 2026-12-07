@@ -186,6 +186,15 @@ func CheckUserEnvAllowed(env EnvSpec, allowed []string) []OptionProblem {
 	if len(env.Local) > 0 {
 		ps = append(ps, prob("env.local", "", "forbidden", "« local » n'est pas admis sur un backend d'utilisateur"))
 	}
+	if len(env.Packages) > MaxUserPackages {
+		ps = append(ps, prob("env.packages", "", "invalid", fmt.Sprintf("%d paquets après fusion, %d au plus", len(env.Packages), MaxUserPackages)))
+	}
+	if err := env.CheckTimeouts(); err != nil {
+		ps = append(ps, prob("env.timeouts", "", "invalid", err.Error()))
+	}
+	if n := len(strings.Join(env.Setup, "\n")); n > maxSetupBytes {
+		ps = append(ps, prob("env.setup", "", "invalid", "setup fusionné trop volumineux (32 Kio au plus)"))
+	}
 	for _, m := range CheckProjectEnvVars(env.Env, true) { // variables du projet (#285) : mêmes règles qu'EXTRA_ENVS
 		ps = append(ps, prob("env.env", "", "forbidden", m))
 	}

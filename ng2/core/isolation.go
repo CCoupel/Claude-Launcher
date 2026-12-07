@@ -75,18 +75,21 @@ func underTemp(path string) bool {
 			p = a
 		}
 	}
+	// plus proche ancêtre qui existe ET se résout : un dossier effacé entre le test d'existence et la résolution (bac à sable vidé pendant qu'un écrivain tardif écrit) est
+	// remplacé par son parent — jamais comparé sous une forme non canonique (nom court 8.3)
 	d := filepath.Dir(p)
 	for {
 		if _, err := os.Stat(d); err == nil {
-			break
+			if c, ok := canonExisting(d); ok {
+				return pathUnder(tmp, c)
+			}
 		}
 		up := filepath.Dir(d)
 		if up == d {
-			break
+			return pathUnder(tmp, canonPath(d))
 		}
 		d = up
 	}
-	return pathUnder(tmp, canonPath(d))
 }
 
 // pathUnder : d est tmp ou dessous (les deux déjà canoniques : voir canonPath — nom court 8.3 et casse sous Windows).

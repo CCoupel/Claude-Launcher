@@ -83,6 +83,9 @@ rules:
     resources: ["pods/exec"]
     verbs: ["create"]
   - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]   # lecture seule : sans elle, le refus du démarrage reste générique (pas de cause nommée)
+  - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
     verbs: ["get"]
   - apiGroups: [""]
@@ -173,8 +176,12 @@ Vous pouvez déclarer un backend qui pointe sur **le même PVC ou le même volum
 **ne refuse pas** cette configuration : elle relève de votre responsabilité, en tant que déclarant. Il vous **avertit** à la
 déclaration et lors du test du backend (« partage avec la plateforme »).
 
-Le launcher ne change **jamais** le propriétaire d'un stockage déjà rempli par un autre uid : si vous ne déclarez pas le bon
+Le launcher ne change **jamais** le propriétaire d'un stockage déjà géré pour un autre uid : si vous ne déclarez pas le bon
 `run_as`, le projet ne démarre pas et le message nomme l'uid:gid du propriétaire à reprendre.
+
+> **Changement en 7.1.1 (rupture)** : un `run_as` modifié sur un stockage déjà géré est **refusé**. Le launcher ne lance
+> plus de `chown -R` à votre place. Pour reprendre : remettez le `run_as` d'origine, ou changez le propriétaire vous-même
+> (`chown -R <uid>:<gid> <dossier>`), puis supprimez `/space/.claude/.cl-owner` (volume `.claude` du projet).
 
 Pour lire et écrire les mêmes fichiers, vos conteneurs doivent tourner avec **le même uid:gid** que ceux de l'administrateur,
 soit `1000:1000` par défaut. Dans la déclaration du backend :
@@ -215,6 +222,10 @@ Un projet n'est pas un simple conteneur : au premier démarrage, un **bootstrap*
    `/var/log/cl-gh-install.log` (dans le conteneur, hors du volume). Un échec ne bloque pas le projet : après 15 min, une nouvelle tentative a lieu
    à l'ouverture suivante.
 
+Les marqueurs du bootstrap (`ready`, `tools-missing`, `gh-install-tried`) sont propres au conteneur, dans
+`/var/lib/claude-launcher` (hors du volume) ; les conteneurs d'avant la 7.1.1 sont encore lus à l'ancien chemin.
+Les **hooks** `setup` sont rejoués à chaque recréation du conteneur : leurs scripts doivent donc être **idempotents**.
+
 **Image générique.** Le launcher n'impose pas d'image préparée : le bootstrap installe `tmux`, `git`, `curl` (puis `gh`) avec le
 gestionnaire de paquets de l'image. Si les dépôts de la distribution sont lents ou injoignables, le projet est conservé arrêté avec
 un message nommé : rouvrez-le pour réessayer.
@@ -241,7 +252,9 @@ donc ce que les autres y ont mis. C'est accepté en v7.1.0 ; l'isolement par ide
 |---|---|---|
 | « configuration tmux impossible à écrire dans ton stockage : <cause> » | erreur d'exécution, permission ou disque plein | la cause est donnée ; corrigez-la sur le stockage puis rouvrez le projet |
 | « Le stockage n'est pas accessible en écriture à l'utilisateur 2000:2000 … » | stockage refusant le `chown` (NFS `root_squash`, MooseFS sans droits…) | corrigez les droits, ou déclarez le `run_as` du propriétaire réel (§4.1) |
-| refus d'un `chown -R` sur un stockage non vide d'un autre uid | le stockage appartient déjà à un autre uid | déclarez `run_as: {uid, gid}` avec le propriétaire, ou faites le `chown` vous-même |
+| « Le stockage est géré pour l'utilisateur `<a>:<b>` (marqueur du launcher), pas pour `<u>:<g>` » (7.1.1) | le marqueur `.cl-owner` porte un autre uid:gid que le `run_as` déclaré (`run_as` changé ou stockage partagé) | déclarez `run_as: {uid: <a>, gid: <b>}`, ou faites `chown -R <u>:<g> <dossier>` vous-même puis supprimez `/space/.claude/.cl-owner` |
+| « vérification du stockage interrompue… » (7.1.1) | le contrôle dépasse 60 s (`CL_FOREIGN_TIMEOUT`) : aucun `chown -R` n'est lancé | réduisez le stockage ou augmentez `CL_FOREIGN_TIMEOUT` ; rouvrez le projet |
+| « propriétaire partiellement modifié » (7.1.1) | `chown -R` interrompu par le délai | le stockage est mélangé : refaites le `chown` à la main, puis rouvrez le projet |
 | « installation des outils… (N s) » | attente normale du bootstrap | rien à faire, jusqu'à 300 s |
 
 ---

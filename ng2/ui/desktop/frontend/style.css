@@ -408,6 +408,7 @@ body.cardsfolded #hsplit { display: none; }
 .pjmerged { font-family: var(--mono); font-size: 12px; white-space: pre; overflow: auto; max-height: 260px; border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; }
 .mg-template { color: #b48cf0; }
 .mg-launcher { color: #5fa8ff; }
+.mg-common { color: #5fa8ff; } /* commun de l'utilisateur : même teinte que le launcher de l'admin (#347) */
 .stbox .m { font-family: var(--mono); font-size: 12px; margin: 2px 0; }
 .stform .btn.dim { margin-top: 4px; opacity: .8; }
 
@@ -532,6 +533,8 @@ body.cardsfolded #hsplit { display: none; }
 .eye { background: none; border: 0; cursor: pointer; font-size: 14px; padding: 0 2px; color: var(--text); } .eye:disabled { opacity: .35; cursor: not-allowed; }
 
 /* #223 — teamleader en attente de réponse (maquette A) */
+.row .failbadge { flex: none; background: var(--alert-orange); color: var(--orange); border: 1px solid #6a4a2c; border-radius: 9px; padding: 0 6px; margin-left: 4px; font-size: calc(10.5 * var(--tu)); line-height: 1.4; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.failline { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; margin-top: 4px; }
 .row .attnbadge, .tile .attnbadge { flex: none; background: var(--orange); color: #1b1206; border-radius: 9px; padding: 0 7px; font-size: calc(10.5 * var(--tu)); font-weight: 600; line-height: 1.5; white-space: nowrap; }
 .tile .tilebadge { margin-left: auto; font-size: 10.5px; }
 .tile.attn { border-color: var(--orange); box-shadow: 0 0 0 1px var(--orange); }
@@ -607,3 +610,23 @@ body.cardsfolded #hsplit { display: none; }
 .stspaces .stsp.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); font-weight: 600; box-shadow: inset 0 -3px 0 var(--accent); }
 .stspaces .stsp.adm.on { box-shadow: inset 0 -3px 0 var(--orange); }
 .cehead .stwho { font-size: 12px; }
+
+/* #344 : zone « Supprimer le projet » (onglet Projet › Environnement) */
+.pjdel { border-color: color-mix(in srgb, var(--red) 55%, var(--line)); }
+.pjdel > .bh { background: color-mix(in srgb, var(--red) 14%, var(--card-head, transparent)); }
+.pjdel-git { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
+.pjdel-git h4 { margin: 0 0 4px; font-size: 12.5px; } .pjdel-git ul { margin: 0; padding-left: 18px; }
+.pjdel-git.ok { border-color: var(--green); } .pjdel-git.ko { border-color: var(--orange); } .pjdel-git.na { border-color: var(--red); }
+.pjdel-git .stale { color: var(--yellow); font-size: 12px; margin-top: 4px; }
+.pjdel-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0; }
+.pjdel-lists .col { border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
+.pjdel-lists h5 { margin: 0 0 4px; font-size: 12px; } .pjdel-lists ul { margin: 0; padding-left: 16px; }
+.pjdel-lists .rm h5 { color: var(--red); } .pjdel-lists .kp h5 { color: var(--green); }
+
+.pjdel-state { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
+.pjdel-state.run { color: var(--green); } .pjdel-state.stop { color: var(--muted); } .pjdel-state.files { color: var(--cyan); }
+
+/* #351 : création suivie dans la boîte « Nouveau projet » (M2 A) */
+.jsteps { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
+.jstep { display: flex; gap: 8px; } .jstep .jn { flex: 1; } .jstep .jm { color: var(--muted); font-family: var(--mono); }
+.jstep.done .jm { color: var(--green); } .jstep.failed .jm { color: var(--red); } .jstep.running .jm { color: var(--yellow); } .jstep.todo { color: var(--muted); }

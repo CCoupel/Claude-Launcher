@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,6 +69,7 @@ type userSpace struct {
 	ghNotices    map[string]string // bandeaux nommés de la dernière ouverture (kind github-… → texte), sous tabs.mu
 	usageCache   userUsageCache    // consommation de l'utilisateur, lue par le launcher avec son jeton claude (#286)
 	resumeCache  userResumeCache   // dernière conversation par projet (icône ↺, #281)
+	closedEnv    sync.Map          // objet → closedEnvText : dernier texte lu par l'action d'affichage d'un projet fermé (#353)
 	msCache      userMsCache       // milestones par projet (REST GitHub, #281)
 	ghOAuth      core.MemToken     // jeton de la connexion (X-Forwarded-Access-Token) : mémoire seulement, effacé à la libération de l'instance (#281)
 	doneOnce     sync.Once
@@ -118,6 +120,16 @@ func (h *spaceHub) get(sp core.Space, login string) *userSpace {
 			h.gate = core.NewUserGate()
 		}
 		u = &userSpace{sp: sp, login: login, gate: h.gate, audit: h.audit, done: make(chan struct{})}
+		filesNotifyOnce.Do(func() { // #353 : la ligne de l'arbre suit l'action « fichiers » (début et fin) de l'espace concerné
+			core.SetFilesOpNotifier(func(uid, obj string) {
+				if v, ok := spacesByUID.Load(uid); ok {
+					uu := v.(*userSpace)
+					uu.invalidateSoft("", nil)
+					userHost{uu}.changed()
+				}
+			})
+		})
+		spacesByUID.Store(sp.UID, u)
 		if h.emitTo != nil {
 			emitTo, uid := h.emitTo, sp.UID
 			u.emit = func(name string, data any) { emitTo(uid, name, data) }
@@ -139,6 +151,7 @@ func (h *spaceHub) reap(now time.Time) int {
 	for uid, u := range h.m {
 		if u.idleSince(now) > spaceIdle.Get() {
 			delete(h.m, uid)
+			spacesByUID.Delete(uid)
 			u.ghOAuth.Clear() // le jeton de la connexion ne survit pas à l'instance
 			go u.closeTerms() // sessions gardées dans les conteneurs ; seuls les clients tmux sont détachés
 			n++
@@ -153,12 +166,16 @@ func (h *spaceHub) releaseAll() {
 	us := make([]*userSpace, 0, len(h.m))
 	for uid, u := range h.m {
 		delete(h.m, uid)
+		spacesByUID.Delete(uid)
 		u.ghOAuth.Clear()
 		us = append(us, u)
 	}
 	h.mu.Unlock()
+	deadline := time.Now().Add(10 * time.Second) // une seule échéance pour tous les utilisateurs (pas 10 s chacun, en séquence)
 	for _, u := range us {
 		u.closeTerms()
+		// pas de Prober.Wait : son Add concurrent d'un Wait est une course ; les corps de sondage sont des probeOnce, comptés ci-dessous
+		u.proj.probing.waitIdle(deadline) // lectures de backend en cours : finies avant de rendre la main
 	}
 }
 
@@ -167,6 +184,49 @@ func (h *spaceHub) count() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return len(h.m)
+}
+
+var (
+	filesNotifyOnce sync.Once
+	spacesByUID     sync.Map // uid → *userSpace : destinataires des notifications d'action « fichiers » (#353)
+)
+
+// filesGCEvery : cadence du ramasse-miettes du mode « fichiers » (#353).
+var filesGCEvery = tun.Of(time.Minute)
+
+// filesGCEnabled : interrupteur du ramasse-miettes (désactivé par les tests de l'interface qui partagent un faux moteur, #353).
+var filesGCEnabled = tun.Of(true)
+
+// runFilesGC : referme, au démarrage puis chaque minute, tout projet resté en mode « fichiers » sans action en cours (launcher redémarré, action interrompue) — tous les utilisateurs connus.
+func (h *spaceHub) runFilesGC(stop <-chan struct{}) {
+	if !filesGCEnabled.Get() {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { <-stop; cancel() }()
+	core.RunFilesGC(ctx, knownUserEngines, filesGCEvery.Get())
+}
+
+// knownUserEngines : un moteur par backend d'utilisateur de chaque compte connu (users/index.json).
+func knownUserEngines() []core.Engine {
+	var out []core.Engine
+	for _, uid := range core.UserIndexLogins() {
+		sp, err := core.UserSpace(uid)
+		if err != nil {
+			continue
+		}
+		bs, err := sp.LoadBackends()
+		if err != nil {
+			continue
+		}
+		for _, b := range bs {
+			if e, ok := core.EngineOf(b); ok {
+				out = append(out, e)
+			}
+		}
+	}
+	return out
 }
 
 // reapEvery : cadence du balayage des instances inactives.
@@ -195,7 +255,7 @@ var userMethods = map[string]bool{
 	"userBackendAdd": true, "userBackendRemove": true,
 	"githubTokenStatus": true, "githubTokenMode": true, "githubPatSet": true, "githubPatDelete": true,
 	"claudeTokenStatus": true, "claudeTokenSet": true, "claudeTokenDelete": true, "claudeUsageRefresh": true,
-	"select": true, "cardsFor": true, "refresh": true, "refreshProject": true, "projectPurge": true, "open": true, "close": true, "detach": true, "forceClose": true, "closeConfirm": true, "forceCloseConfirm": true, "envTrustAnswer": true, "termInput": true, "termResize": true, "termFocus": true, "termZoom": true, "resizePane": true, "launchInput": true, "termSync": true, "projectMove": true, "projectDelete": true, "newInfo": true, "projectBases": true, "projectCategories": true, "categoryCreate": true, "create": true, "createCancel": true, "initProposalAnswer": true,
+	"select": true, "cardsFor": true, "refresh": true, "refreshProject": true, "projectPurge": true, "open": true, "close": true, "detach": true, "forceClose": true, "closeConfirm": true, "forceCloseConfirm": true, "envTrustAnswer": true, "termInput": true, "termResize": true, "termFocus": true, "termZoom": true, "resizePane": true, "launchInput": true, "termSync": true, "projectMove": true, "projectDelete": true, "projectDeleteInfo": true, "newInfo": true, "projectBases": true, "projectCategories": true, "categoryCreate": true, "create": true, "createCancel": true, "initProposalAnswer": true,
 	"projectSettings": true, "projectApply": true,
 	"tools": true, "teamToggle": true, "envTrustInfo": true, "projectMoveInfo": true, "projectMoveResume": true, "projectMoveAbort": true, "reattach": true, "rescan": true, "relayout": true,
 }
@@ -243,7 +303,7 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return u.githubCall(c, method, raw)
 	case "claudeTokenStatus", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh":
 		return u.claudeCall(c, method, raw)
-	case "select", "cardsFor", "refresh", "refreshProject", "projectPurge", "open", "close", "detach", "forceClose", "closeConfirm", "forceCloseConfirm", "envTrustAnswer", "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync", "projectMove", "projectDelete", "newInfo", "projectBases", "projectCategories", "categoryCreate", "create", "createCancel", "initProposalAnswer", "projectSettings", "projectApply", "tools", "projectMoveInfo", "projectMoveResume", "projectMoveAbort", "reattach", "rescan", "relayout", "envTrustInfo", "teamToggle":
+	case "select", "cardsFor", "refresh", "refreshProject", "projectPurge", "open", "close", "detach", "forceClose", "closeConfirm", "forceCloseConfirm", "envTrustAnswer", "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync", "projectMove", "projectDelete", "projectDeleteInfo", "newInfo", "projectBases", "projectCategories", "categoryCreate", "create", "createCancel", "initProposalAnswer", "projectSettings", "projectApply", "tools", "projectMoveInfo", "projectMoveResume", "projectMoveAbort", "reattach", "rescan", "relayout", "envTrustInfo", "teamToggle":
 		return u.projectCall(c, method, raw)
 	case "userBackendAdd":
 		return u.backendAdd(c, raw)

@@ -12,6 +12,10 @@
   - apiGroups: [""]
     resources: [pods]
     verbs: [get, list, watch, delete]
+  # journaux du pod (kubectl logs) : lecture seule, get seul (#356)
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
   # kubectl exec (terminaux) : create seul
   - apiGroups: [""]
     resources: [pods/exec]

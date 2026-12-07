@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,7 +55,7 @@ func (e Engine) CreateUserProject(cat, name, image string) error {
 	}
 	for _, o := range objs {
 		if o.Name == e.ObjectName(cat, name) {
-			return errors.New("un projet porte déjà ce nom")
+			return ErrNameTaken
 		}
 	}
 	if e.B.K8s() {
@@ -66,6 +67,9 @@ func (e Engine) CreateUserProject(cat, name, image string) error {
 		c.Stdin = bytes.NewReader(raw)
 		out, err := combinedOut(c)
 		if err != nil {
+			if nameTakenOutput(string(out)) {
+				return &nameTakenError{"création du projet impossible : un objet porte déjà ce nom"}
+			}
 			if pe := ExplainApplyError(string(out)); pe != nil {
 				return pe
 			}
@@ -78,6 +82,9 @@ func (e Engine) CreateUserProject(cat, name, image string) error {
 		return err
 	}
 	if out, err := combinedOut(e.cmd(args...)); err != nil {
+		if nameTakenOutput(string(out)) {
+			return &nameTakenError{"création du projet impossible : un objet porte déjà ce nom"}
+		}
 		return errors.New("création du projet impossible : " + ScrubMessage(firstLine(string(out), err)))
 	}
 	return nil
@@ -95,19 +102,22 @@ func (e Engine) StartUserProject(cat, name string) error {
 func (e Engine) startRaw(cat, name string) error {
 	obj := e.ObjectName(cat, name)
 	if e.B.K8s() {
-		if out, err := combinedOut(e.kcmd("scale", "statefulset", obj, "--replicas=1")); err != nil {
-			return errors.New("démarrage impossible : " + ScrubMessage(firstLine(string(out), err)))
+		if _, err := combinedOut(e.kcmd("scale", "statefulset", obj, "--replicas=1")); err != nil {
+			return errors.New("démarrage impossible : le cluster a refusé le démarrage du projet (voir les journaux de ton backend)") // message fixe : jamais le texte de kubectl (adresse de l'API, namespace)
 		}
 		return nil
 	}
-	if out, err := combinedOut(e.cmd("start", obj)); err != nil {
-		return errors.New("démarrage impossible : " + ScrubMessage(firstLine(string(out), err)))
+	if _, err := combinedOut(e.cmd("start", obj)); err != nil {
+		return errors.New("démarrage impossible : le moteur a refusé le démarrage du conteneur (voir les journaux de ton backend)")
 	}
 	return nil
 }
 
 // StopUserProject : arrête le projet (k8s : 0 réplique ; docker/podman : stop) — action explicite de l'utilisateur (Fermer), jamais automatique.
 func (e Engine) StopUserProject(cat, name string) error {
+	if err := e.WaitFilesAction(context.Background(), cat, name); err != nil { // #353 : une action « fichiers » en cours referme le projet elle-même ; au-delà de 120 s : « Forcer »
+		return err
+	}
 	obj := e.ObjectName(cat, name)
 	if e.B.K8s() {
 		if err := e.VerifyOwnerK8s(obj); err != nil {
@@ -285,4 +295,29 @@ func (e Engine) ensureUser(proj string, env EnvSpec, log io.Writer) (string, err
 		return obj + "-0", nil
 	}
 	return obj, nil
+}
+
+// nameTakenError : le nom de l'objet est déjà pris (par un autre projet, éventuellement créé par un autre launcher) — l'objet qui existe N'EST PAS celui de cet appel : jamais retiré par un échec ou une annulation.
+type nameTakenError struct{ msg string }
+
+func (e *nameTakenError) Error() string { return e.msg }
+
+// ErrNameTaken : un projet porte déjà ce nom (lecture de la liste).
+var ErrNameTaken error = &nameTakenError{"un projet porte déjà ce nom"}
+
+// IsNameTaken : l'échec vient d'un nom déjà pris (le projet existant n'est pas celui de l'appelant).
+func IsNameTaken(err error) bool { return isNameTaken(err) }
+
+func isNameTaken(err error) bool {
+	var n *nameTakenError
+	return errors.As(err, &n)
+}
+
+// nameTakenOutput : conflit de NOM de l'objet du projet, reconnu sur les messages exacts des moteurs — docker/podman « the container name … is already in use », k8s « (AlreadyExists) … statefulsets… already exists ». Un échec voisin (réseau, volume, port, autre ressource) n'est PAS reconnu : l'objet créé par l'appel est alors retiré (audit sécurité LOT-6).
+func nameTakenOutput(out string) bool {
+	low := strings.ToLower(out)
+	if strings.Contains(low, "the container name") && strings.Contains(low, "is already in use") {
+		return true
+	}
+	return strings.Contains(low, "(alreadyexists)") && strings.Contains(low, "statefulsets") && strings.Contains(low, "already exists")
 }

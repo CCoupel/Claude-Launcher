@@ -23,7 +23,7 @@ var tmuxVersionRE = regexp.MustCompile(`(\d+)\.(\d+)`)
 
 // Aucune valeur secrète n'est JAMAIS dans un argv (audit sécurité LOT-4 : /proc/<pid>/cmdline d'un serveur tmux est lisible par tout processus du conteneur) : ni « new-session -e
 // NOM=valeur » (l'argv du premier client est celui du serveur tmux), ni « set-environment NOM valeur » (client éphémère). Les variables passent par un FICHIER de commandes tmux
-// écrit sur tmpfs (0600) depuis le stdin d'un exec fixe, lu par « tmux source-file <fichier> » puis supprimé aussitôt : l'argv ne porte que le chemin du fichier.
+// créé par mktemp (0600) dans un dossier VÉRIFIÉ tmpfs ou ramfs (/dev/shm, sinon $XDG_RUNTIME_DIR ; sinon rien n'est posé), rempli depuis le stdin d'un exec fixe, lu par « tmux … source-file <fichier> » ; il est supprimé par le trap de sortie du script, que la lecture ait réussi ou non (et les .cl-env.* de plus de 2 minutes sont balayés) : l'argv ne porte que le chemin du fichier.
 
 const (
 	// tmuxEnvFileScript : $@ = tmux … source-file ; stdin = commandes tmux. Fichier 0600 dans /dev/shm (tmpfs ; jamais sur disque : sans tmpfs inscriptible, rien n'est écrit), supprimé à la sortie.
@@ -128,16 +128,8 @@ func (e Engine) UserGitSetup(obj, image, tok string) []string {
 		if img == "" {
 			img = UserDefaultImage()
 		}
-		why := ""
-		if st, serr := e.execOut(obj, userReadTimeout, 64, nil, "sh", "-c", `if [ -f /space/.claude-launcher/gh-install-tried ]; then echo FAILED; else echo PENDING; fi`); serr == nil {
-			switch strings.TrimSpace(string(st)) {
-			case "PENDING":
-				why = " (installation de gh en cours dans le conteneur : rouvre dans un instant)"
-			case "FAILED":
-				why = " (installation de gh échouée : voir /var/log/cl-gh-install.log dans le conteneur)"
-			}
-		}
-		return []string{"`gh` absent de l'image " + img + why + " : git https sans jeton (push/pull demanderont un mot de passe) — l'installation de gh se refait à la prochaine ouverture ; rouvre le projet pour réessayer"}
+		// gh est un outil REQUIS du démarrage (#304) : absent = conteneur créé par une version antérieure et non mis à niveau (la question de mise à niveau a été refusée) ou installation réparée à la main
+		return []string{"`gh` absent de l'image " + img + " : git https sans jeton (push/pull demanderont un mot de passe) — gh absent : Ferme puis Ouvre le projet pour terminer son démarrage (journal : /var/log/cl-install.log dans le conteneur)"}
 	}
 	if out, err := e.execOut(obj, userCmdTimeout, 4<<10, tokenStdin(tok), "sh", "-c", ghSetupGitScript); err != nil {
 		first := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
@@ -285,9 +277,14 @@ func SourceEnvLocal(tmux func(args ...string) *exec.Cmd, cmds string) error {
 	return nil
 }
 
-// SweepEnvFiles : au démarrage du launcher, supprime les fichiers de variables « .cl-env.* » orphelins laissés par un arrêt brutal sur les tmpfs (/dev/shm, $XDG_RUNTIME_DIR) — seulement
-// ceux qui sont à nous : fichiers ordinaires, de l'uid courant, droits 0600, jamais un lien.
-func SweepEnvFiles() (removed int) {
+// EnvSweepAge : âge (mtime) au-delà duquel un « .cl-env.* » est jugé orphelin (#315) — un fichier plus récent peut servir à un autre processus du launcher.
+const EnvSweepAge = 2 * time.Minute
+
+// SweepEnvFiles : au démarrage du launcher (interface web ET coque tmux du hub) et à son arrêt propre, supprime les fichiers de variables « .cl-env.* » orphelins laissés par un arrêt brutal
+// sur les tmpfs (/dev/shm, $XDG_RUNTIME_DIR) — seulement ceux qui sont à nous : fichiers ordinaires, de l'uid courant, droits 0600, jamais un lien, modifiés il y a plus de minAge
+// (minAge <= 0 : tout fichier à nous, même récent).
+func SweepEnvFiles(minAge time.Duration) (removed int) {
+	now := time.Now()
 	for _, dir := range []string{"/dev/shm", os.Getenv("XDG_RUNTIME_DIR")} {
 		if dir == "" {
 			continue
@@ -303,6 +300,9 @@ func SweepEnvFiles() (removed int) {
 			p := filepath.Join(dir, de.Name())
 			fi, err := os.Lstat(p)
 			if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 || !ownedByMe(fi) {
+				continue
+			}
+			if minAge > 0 && now.Sub(fi.ModTime()) <= minAge {
 				continue
 			}
 			if os.Remove(p) == nil {

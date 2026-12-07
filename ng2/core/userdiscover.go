@@ -17,10 +17,12 @@ import (
 // UserProject : un projet découvert.
 type UserProject struct {
 	Backend, Kind, Object, Category, Project string
-	Running                                  bool
+	Running                                  bool // le projet est OUVERT (démarrage complet) — jamais vrai pour le mode « fichiers » (état interne transitoire, #353)
+	FilesMode                                bool // le conteneur tourne en mode « fichiers seulement » : ni « running » ni fermé tout à fait (une action est en cours)
 	Image                                    string
-	Meta                                     *UserMeta // dernier état connu, lisible projet arrêté (cl.meta) ; nil si absent ou illisible
-	Color, Layout, HideIdle                  string    // réglages d'affichage du projet (voir ProjectMeta) ; vides = par défaut
+	Meta                                     *UserMeta    // dernier état connu, lisible projet arrêté (cl.meta) ; nil si absent ou illisible
+	Fail                                     *ProjectFail // cause du dernier arrêt sur échec d'environnement (#309), projet arrêté seulement
+	Color, Layout, HideIdle                  string       // réglages d'affichage du projet (voir ProjectMeta) ; vides = par défaut
 	// Pool de machines (#285) : adresse du serveur où le conteneur est TROUVÉ (aucun label, aucun registre : la machine d'un projet est celle de son conteneur) et nom de
 	// la machine ; vides hors pool.
 	Server, Machine string
@@ -65,6 +67,17 @@ func (e Engine) discoverK8s() ([]UserProject, error) {
 			} `json:"metadata"`
 			Spec struct {
 				Replicas int `json:"replicas"`
+				Template struct {
+					Spec struct {
+						Containers []struct {
+							Name string `json:"name"`
+							Env  []struct {
+								Name  string `json:"name"`
+								Value string `json:"value"`
+							} `json:"env"`
+						} `json:"containers"`
+					} `json:"spec"`
+				} `json:"template"`
 			} `json:"spec"`
 			Status struct {
 				ReadyReplicas int `json:"readyReplicas"`
@@ -80,11 +93,23 @@ func (e Engine) discoverK8s() ([]UserProject, error) {
 		if !ok {
 			continue
 		}
-		p.Running, p.Image = it.Status.ReadyReplicas > 0, it.Metadata.Annotations["cl.image"]
+		// « en marche » = une réplique DEMANDÉE ET prête : un pod qui se termine (replicas 0, readyReplicas encore > 0 le temps de l'arrêt, 30 s ou plus) est déjà arrêté — sinon la fermeture
+		// du mode fichiers ou d'une session laissait le projet « en marche » (pastille, garde de suppression) bien après sa fermeture (GATE LOT-5 points 2 et 3, QA 7.1.1.22)
+		p.Running, p.Image = it.Spec.Replicas > 0 && it.Status.ReadyReplicas > 0, it.Metadata.Annotations["cl.image"]
+		for _, c := range it.Spec.Template.Spec.Containers { // F9 : le gabarit (CL_START_MODE=files) fait foi — le mode « fichiers » n'est pas « en marche »
+			for _, ev := range c.Env {
+				if c.Name == "main" && ev.Name == "CL_START_MODE" && ev.Value == "files" && it.Spec.Replicas > 0 {
+					p.Running, p.FilesMode = false, true
+				}
+			}
+		}
 		if raw := it.Metadata.Annotations["cl.meta"]; raw != "" {
 			if m, err := ParseUserMeta([]byte(raw)); err == nil {
 				p.Meta = &m
 				p.Color, p.Layout, p.HideIdle = m.Color, m.Layout, m.HideIdle
+				if !p.Running {
+					p.Fail = m.Fail
+				}
 			}
 		}
 		ps = append(ps, p)
@@ -112,6 +137,9 @@ func (e Engine) discoverDocker() ([]UserProject, error) {
 		}
 		if p, ok := e.userProjectFrom(f[0], labels); ok {
 			p.Running, p.Image = f[1] == "running", labels["cl.image"]
+			if _, inAction := FilesOpOf(p.Object); inAction && p.Running { // docker : le registre des actions dit que ce conteneur n'est démarré que pour une action « fichiers »
+				p.Running, p.FilesMode = false, true
+			}
 			ps = append(ps, p)
 		}
 	}
@@ -135,6 +163,8 @@ type ProjectMeta struct {
 	Color    string `json:"color,omitempty"`    // indice 0..255
 	Layout   string `json:"layout,omitempty"`   // top | left
 	HideIdle string `json:"hideIdle,omitempty"` // auto | none
+	// cause du dernier arrêt sur échec d'environnement (#309) ; nil = aucune
+	Fail *ProjectFail `json:"fail,omitempty"`
 }
 
 // validDisplay : bornes des réglages d'affichage (vides valides).
@@ -157,7 +187,7 @@ func badMetaStr(s string, n int) bool {
 		return true
 	}
 	for _, r := range s {
-		if r < 0x20 || r == 0x7f || r == '<' || r == '>' {
+		if badTextRune(r) {
 			return true
 		}
 	}
@@ -175,7 +205,7 @@ func ParseProjectState(raw []byte) (ProjectMeta, error) {
 	if err := dec.Decode(&m); err != nil || dec.More() {
 		return ProjectMeta{}, errors.New("état illisible")
 	}
-	bad := !m.validDisplay() || m.Ahead < 0 || m.Behind < 0 || m.Ahead > 1e6 || m.Behind > 1e6 || len(m.Team) > 32 ||
+	bad := (m.Fail != nil && !m.Fail.valid()) || !m.validDisplay() || m.Ahead < 0 || m.Behind < 0 || m.Ahead > 1e6 || m.Behind > 1e6 || len(m.Team) > 32 ||
 		badMetaStr(m.Branch, 128) || badMetaStr(m.Head, 64) || badMetaStr(m.Tpl, 64)
 	for _, t := range m.Team {
 		bad = bad || badMetaStr(t, 64)
@@ -192,6 +222,19 @@ func ParseUserMeta(raw []byte) (ProjectMeta, error) { return ParseProjectState(r
 // BuildClMeta : forme écrite (≤ 4 Kio, jamais tronquée).
 func BuildClMeta(m ProjectMeta) (string, error) {
 	b, err := json.Marshal(m)
+	if err == nil && len(b) > maxUserMeta && m.Fail != nil {
+		// la cause d'arrêt ne fait jamais échouer l'écriture ni ne se perd : réduction ordonnée — message de la cause à 120 caractères, puis équipe vidée (#336)
+		f := *m.Fail
+		if r := []rune(f.Msg); len(r) > 120 {
+			f.Msg = string(r[:119]) + "…"
+		}
+		m.Fail = &f
+		b, err = json.Marshal(m)
+		if err == nil && len(b) > maxUserMeta {
+			m.Team = []string{}
+			b, err = json.Marshal(m)
+		}
+	}
 	if err == nil && len(b) > maxUserMeta {
 		return "", errors.New("état trop gros")
 	}

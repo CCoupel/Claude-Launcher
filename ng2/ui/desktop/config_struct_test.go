@@ -206,17 +206,14 @@ func TestSettingsCallsDoNotWaitForAppLock(t *testing.T) {
 	}
 	for _, m := range []string{"configModel", "backendStates", "backendTest", "configApply"} {
 		done := make(chan error, 1)
-		t0 := time.Now()
 		go func() { _, err := a.Dispatch(m, json.RawMessage(calls[m])); done <- err }()
 		select {
 		case err := <-done:
 			if err != nil {
 				t.Errorf("%s : %v", m, err)
 			}
-			if d := time.Since(t0); d > time.Second {
-				t.Errorf("%s : %v avec a.mu tenu", m, d)
-			}
-		case <-time.After(2 * time.Second):
+			// preuve déterministe (#320 nit 8) : l'appel a RÉPONDU alors que a.mu est encore tenu (release n'est fermé qu'après la boucle) — aucun seuil de durée
+		case <-time.After(time.Minute): // garde anti-blocage seulement, jamais un critère de latence
 			t.Fatalf("%s attend a.mu", m)
 		}
 	}
@@ -460,14 +457,11 @@ func TestProjectApplyForeignOwnerTimeout(t *testing.T) {
 		foreignOwner.Set(oldO)
 		foreignOwnerTimeout.Set(oldT)
 	})
-	t0 := time.Now()
 	res, err := a.projectApply(proj, core.ProjectChange{Backend: ptr("lab"), Image: ptr("docker.io/library/debian:12")})
 	if err != nil || res["ok"] != false || !strings.Contains(res["msg"].(string), "impossible de vérifier si le projet est ouvert ailleurs") {
 		t.Fatalf("délai : %v %v", res, err)
 	}
-	if d := time.Since(t0); d > 2*time.Second {
-		t.Errorf("la vérification n'est pas bornée : %v", d)
-	}
+	// borné, preuve déterministe (#320 nit 8) : projectApply a répondu alors que foreignOwner est ENCORE bloqué (release n'est fermé qu'au nettoyage) — aucun seuil de durée
 	<-started // happens-before : la lecture de foreignOwner par la goroutine précède la restauration
 	if core.Assigned(proj) {
 		t.Fatal("affectation écrite malgré l'impossibilité de vérifier")

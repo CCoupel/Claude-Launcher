@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -59,12 +60,25 @@ func (e Engine) readUserFile(obj, abs string, max int) ([]byte, bool) {
 	return b, true
 }
 
-// UserEnvFiles : fichiers d'environnement présents dans le projet (nom → contenu).
+// userEnvDirName : dossier des fichiers d'environnement d'un projet (versionnés), comme pour l'admin et le contrat : <projet>/.claude-launcher/env.yaml.
+const userEnvDirName = ".claude-launcher"
+
+// UserEnvPathOf : chemin (dans le conteneur) d'un fichier d'environnement du projet : <projet>/.claude-launcher/<f>.
+func UserEnvPathOf(cat, name, f string) string {
+	return UserProjectDir(cat, name) + "/" + userEnvDirName + "/" + f
+}
+
+// UserEnvFiles : fichiers d'environnement présents dans le projet (nom → contenu), lus à <projet>/.claude-launcher/ ; repli en lecture sur la racine du projet (emplacement des
+// versions antérieures à #328) quand le fichier n'existe pas à la place officielle.
 func (e Engine) UserEnvFiles(cat, name string) (map[string][]byte, error) {
 	obj, dir := e.ObjectName(cat, name), UserProjectDir(cat, name)
 	files := map[string][]byte{}
 	for _, f := range userEnvFiles {
-		if b, ok := e.readUserFile(obj, dir+"/"+f, maxUserEnvFile); ok {
+		b, ok := e.readUserFile(obj, UserEnvPathOf(cat, name, f), maxUserEnvFile)
+		if !ok {
+			b, ok = e.readUserFile(obj, dir+"/"+f, maxUserEnvFile)
+		}
+		if ok {
 			if len(b) > maxUserEnvFile {
 				return nil, fmt.Errorf("%s : fichier trop gros (64 Kio au plus)", f)
 			}
@@ -114,7 +128,7 @@ func userEnvFromFiles(files map[string][]byte) (EnvSpec, error) {
 	pb, hasP := files["env.yaml"]
 	tb, hasT := files["env-template.yaml"]
 	if hasP {
-		if p, err = parseEnvFile(pb, envFile); err != nil {
+		if p, err = parseEnvFileStrict(pb, envFile); err != nil {
 			return p, err
 		}
 	}
@@ -126,41 +140,165 @@ func userEnvFromFiles(files map[string][]byte) (EnvSpec, error) {
 				return e, fmt.Errorf("%s : « prefer » réservé à %s", envTemplateFile, envFile)
 			}
 		}
-		if t, err = parseEnvFile(tb, envTemplateFile); err != nil {
+		if t, err = parseEnvFileStrict(tb, envTemplateFile); err != nil {
 			return t, err
 		}
 		e = t.withProject(p)
 	}
+	if _, err := MergePackages(PkgStrict, e.Packages); err != nil {
+		return e, err
+	}
+	if err := e.CheckTimeouts(); err != nil {
+		return e, err
+	}
 	return e, nil
 }
 
-// waitUserReady : le démarrage du conteneur (bootstrap root puis setpriv) est terminé quand le marqueur existe.
-func (e Engine) waitUserReady(obj string, out io.Writer, wait time.Duration) error {
+// waitUserReady : le démarrage du conteneur (bootstrap root puis setpriv) est terminé quand le marqueur existe. Annulable par ctx (#319) : l'annulation interrompt la boucle ET les execs en
+// cours, et rend context.Canceled en moins de 2 s ; le conteneur n'est PAS arrêté ici (l'appelant applique la règle d'abandon).
+func (e Engine) waitUserReady(ctx context.Context, obj string, out io.Writer, wait time.Duration) error {
+	_, err := e.waitUserReadyEnv(ctx, obj, out, wait, false)
+	return err
+}
+
+// waitUserReadyEnv : waitUserReady, et — stopAtEnv — rend aussi (atEnv vrai, sans erreur) dès que le démarrage attend l'environnement du projet (phase « env », #328) : le launcher peut alors lire les fichiers du
+// projet, les approuver, puis déposer l'environnement (deliverUserEnv). Sans stopAtEnv, une phase « env » qui dure n'est pas une erreur : l'attente suit son plafond.
+func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer, wait time.Duration, stopAtEnv bool) (atEnv bool, err error) {
 	start := time.Now()
 	deadline := start.Add(wait)
-	for tries := 1; ; tries++ {
-		if e.ExecD(userReadTimeout, obj, false, nil, io.Discard, "test", "-f", "/space/.claude-launcher/ready") == nil && e.podUsable(obj) {
-			// prêt, mais le bootstrap a pu ne pas installer les outils (réseau du backend) : dit clairement plutôt qu'un échec muet plus loin
-			if b, err := e.execOut(obj, userReadTimeout, 256, nil, "cat", "/space/.claude-launcher/tools-missing"); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "tools-missing:") {
-				e.stopObj(obj) // arrêté, pas supprimé : « Ouvrir » relance le bootstrap, qui réessaie l'installation
-				return errors.New("outils manquants dans le conteneur :" + ScrubMessage(" "+strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:"))) + " — installation échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer")
+	lastPhase := ""
+	pl := newPhaseLine(ctx, out)
+	said := pl.st.said
+	defer func() { pl.close(err == nil) }() // la ligne ouverte est fermée (✓ ou ✗) avant tout autre texte de l'appelant
+	boot, bootKnown := 0, false
+	restarts0 := -1 // k8s : redémarrages du conteneur au début de l'attente (un redémarrage ensuite = sortie sur refus, lue dans le journal précédent, #348)
+	if e.B.K8s() {
+		restarts0 = e.podRestarts(ctx, obj)
+	}
+	// showPhase : la ligne d'une phase nouvelle (une seule par phase : un conteneur qui redémarre en boucle ne répète pas)
+	showPhase := func(ph string) {
+		if ph == lastPhase {
+			return
+		}
+		if said[ph] { // phase déjà dite (conteneur qui redémarre en boucle) : la ligne ouverte est close par ✓, jamais laissée ouverte pour recevoir un ✗ d'une autre phase (#361, mineur 30)
+			pl.close(true)
+		} else {
+			if !bootKnown {
+				boot, bootKnown = e.userBootNumOK(obj) // lecture échouée : version inconnue, réessayée à la phase suivante
 			}
-			return nil
+			g, have := userEnvDelivered.Load(obj)
+			eg, _ := g.(envGroups)
+			if grp, msg := phaseInfo(ph, boot > 0 && boot < 6, eg, have); msg != "" {
+				said[ph] = true
+				pl.begin(grp, msg)
+			}
 		}
-		if tries%15 == 0 { // le bootstrap installe les outils : l'attente est dite, avec le temps écoulé
-			fmt.Fprintf(out, "\033[2m… installation des outils dans le conteneur (%d s)\033[0m\r\n", int(time.Since(start).Seconds()))
+		lastPhase = ph
+	}
+	mk, known := "", false // dossier des marqueurs : lu une fois (le label du conteneur ne change pas), réessayé tant que l'objet est illisible
+	for tries := 1; ; tries++ {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
 		}
+		if !known {
+			mk, known = e.userMarkDirCtx(ctx, obj)
+		}
+		if known {
+			ready := e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "test", "-f", mk+"/ready"))
+			if ready.Run() == nil && e.podUsable(obj) {
+				// prêt, mais un outil requis (tmux git curl gh sudo) peut manquer : refus nommé, projet conservé arrêté (#304, #330)
+				if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/tools-missing")), 256); err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "tools-missing:") {
+					msg := e.toolsMissingRefusal(ctx, obj, strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "tools-missing:")))
+					recordFail(ctx, msg) // la cause est rangée AVANT l'arrêt (docker/podman : exec dans le volume)
+					e.stopObj(obj)       // arrêté, pas supprimé : « Ouvrir » relance le bootstrap, qui réessaie l'installation
+					return false, errors.New(msg)
+				}
+				userEnvDelivered.Delete(obj) // démarré : les noms affichés ne sont plus utiles
+				return false, nil
+			}
+		}
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if known && (tries%3 == 1 || stopAtEnv) { // phase du démarrage (écrite par le script sous l'uid) : dite quand elle change
+			if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/phase")), 64); err == nil {
+				if ph := strings.TrimSpace(string(b)); stopAtEnv && ph == "env" {
+					if !said["env"] {
+						said["env"] = true
+						pl.begin(phaseInfo("env", false, envGroups{}, false))
+					}
+					return true, nil
+				} else if ph == "files" && stopAtEnv { // le conteneur démarre en mode « fichiers » (marqueur resté) : jamais « prêt » ; l'appelant le referme et le redémarre
+					return false, errStillFilesMode
+				} else {
+					showPhase(ph)
+				}
+			}
+		}
+		pl.tick()         // la ligne de la phase en cours est réécrite sur place avec le temps écoulé
 		if tries%3 == 0 { // le conteneur s'est peut-être arrêté sur un refus du bootstrap : sa raison, tout de suite, plutôt qu'au bout du délai
-			if r := e.bootstrapRefusal(obj); r != "" {
+			if r := e.bootstrapRefusalSince(ctx, obj, restarts0); r != "" {
+				if known { // la phase en échec (ex. une commande de setup) n'a peut-être pas encore été lue : sa ligne est ouverte avant d'être fermée par ✗ (QA 6.2 sc.58.1)
+					if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/phase")), 64); err == nil {
+						showPhase(strings.TrimSpace(string(b)))
+					}
+				}
+				recordFail(ctx, r)
 				e.stopObj(obj) // pas de redémarrage en boucle d'un conteneur qui refuse : arrêté, conservé
-				return errors.New(r)
+				return false, errors.New(r)
 			}
 		}
 		if time.Now().After(deadline) {
-			return errors.New("le conteneur n'est pas prêt (démarrage trop long) : voir ses journaux sur ton backend")
+			return false, errors.New("le conteneur n'est pas prêt (démarrage trop long) : voir ses journaux sur ton backend")
 		}
-		time.Sleep(time.Second)
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(time.Second):
+		}
 	}
+}
+
+// toolsMissingRefusal : refus nommé d'après le marqueur « tools-missing:<outils> » (« gh:norepo » : gh absent des dépôts de l'image, §5 bis étape 5).
+func (e Engine) toolsMissingRefusal(ctx context.Context, obj, list string) string {
+	var tools []string
+	norepo := false
+	for _, t := range strings.Fields(list) { // liste BLANCHE : le marqueur est écrit par le conteneur, rien d'autre que ces jetons n'est jamais affiché (ESC, \r, texte libre)
+		switch t {
+		case "gh:norepo":
+			norepo = true
+		case "tmux", "git", "curl", "gh", "sudo":
+			tools = append(tools, t)
+		}
+	}
+	if len(tools) == 0 && !norepo {
+		tools = []string{"(non reconnu)"}
+	}
+	if !norepo {
+		return "outils manquants dans le conteneur :" + ScrubMessage(" "+strings.Join(tools, " ")) + " — installation échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer"
+	}
+	img := ""
+	if b, err := e.imageOf(ctx, obj); err == nil && CheckUserImage(b) == nil {
+		img = " `" + b + "`"
+	}
+	msg := "gh n'est pas disponible dans les dépôts de l'image" + img + " (ex. Alpine sans le dépôt community, anciennes distributions) : le projet ne peut pas s'ouvrir sans gh. " +
+		"Choisis une image dont les dépôts proposent gh, ou qui le contient déjà (Mes paramètres › Images, puis l'image du projet) ; le projet est conservé arrêté"
+	if len(tools) > 0 {
+		msg += ". Outils manquants aussi :" + ScrubMessage(" "+strings.Join(tools, " "))
+	}
+	return msg
+}
+
+// imageOf : image du conteneur (docker/podman : inspect ; k8s : spec du pod), lue pour un message seulement.
+func (e Engine) imageOf(ctx context.Context, obj string) (string, error) {
+	var out []byte
+	var err error
+	if e.B.K8s() {
+		out, err = readBounded(e.newCmdCtx(ctx, userReadTimeout, e.kubectl("get", "pod/"+UserPodName(obj), "-o", "jsonpath={.spec.containers[0].image}")), 256)
+	} else {
+		out, err = readBounded(e.newCmdCtx(ctx, userReadTimeout, e.cli("inspect", "-f", "{{.Config.Image}}", obj)), 256)
+	}
+	return strings.TrimSpace(string(out)), err
 }
 
 // podUsable : k8s — le pod est en marche et n'est pas en cours de suppression. Pendant le remplacement d'un pod (changement d'image, redémarrage), l'ancien pod garde son marqueur « ready » mais son
@@ -183,8 +321,11 @@ func (e Engine) podUsable(obj string) bool {
 	return true
 }
 
+// errStillFilesMode : le démarrage attendu complet est resté en mode « fichiers » (#353).
+var errStillFilesMode = errors.New("conteneur resté en mode « fichiers »")
+
 // userReadyWait : délai d'attente du démarrage (variable : tests).
-var userReadyWait = 300 * time.Second
+var userReadyWait = 360 * time.Second // 60 s stockage + 120 s outils + 90 s gh + marge (#304)
 
 // OpenUserProject : conteneur prêt, environnement approuvé, claude installé, session tmux créée (démarrage tapé). L'approbation est vérifiée à CHAQUE
 // ouverture (key : clé d'approbation de l'utilisateur) ; non approuvé → ErrUserEnvNotApproved, rien d'autre n'est fait que le démarrage du conteneur.
@@ -204,14 +345,47 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		defer unlock()
 		e = pe
 	}
+	base := t.Ctx
+	if base == nil {
+		base = context.Background()
+	}
+	release, herr := e.holdFilesSlot(base, cat, name) // #353 : une action « fichiers » en cours : sans question, on attend qu'elle ait refermé le projet ; le verrou est gardé pendant le démarrage (aucune action ne s'intercale, F12)
+	if herr != nil {
+		return CtrOpen{}, herr
+	}
+	defer release()
+	e.clearStaleFilesVar(e.ObjectName(cat, name))                                // k8s : une CL_START_MODE restée dans le gabarit (action interrompue) est retirée AVANT tout scale 1
+	upgradeNotes := e.upgradeUserBoot(cat, name, Asker{Out: out, In: t.In}, out) // conteneur d'une définition antérieure (gh, sudo) : mise à niveau, avec question si une session existe
 	obj, err := e.ensureUser(UserProjectDir(cat, name), EnvSpec{}, out)
 	if err != nil {
 		return CtrOpen{}, err
 	}
 	fmt.Fprintf(out, "\033[1m⬡ %s/%s — %s\033[0m\n", cat, name, e.B.Name)
-	if err := e.waitUserReady(obj, out, userReadyWait); err != nil {
+	if e.UserFilesOnly(obj) { // reste d'un mode « fichiers » sans action (launcher redémarré avant le ramasse-miettes, marqueur resté après un démarrage manqué) : refermé, puis démarrage complet — aucune session ne peut y exister, aucune question
+		if err := e.closeFilesMode(cat, name); err != nil {
+			return CtrOpen{}, err
+		}
+		if err := e.startRaw(cat, name); err != nil {
+			return CtrOpen{}, err
+		}
+	}
+	wctx := withPhaseState(withFailRecorder(base, func(msg string) { e.writeFail(cat, name, msg) }))
+	// démarrage : tant qu'il attend l'environnement du projet (phase « env », #328) ou qu'il est déjà prêt, les fichiers du projet sont lisibles (stockage et outils faits)
+	atEnv, err := e.waitUserReadyEnv(wctx, obj, out, userReadyWait, true)
+	if errors.Is(err, errStillFilesMode) { // marqueur « fichiers » resté sur un conteneur arrêté (démarrage manqué d'une action) : consommé par ce démarrage, le suivant est complet
+		if err = e.closeFilesMode(cat, name); err == nil {
+			if err = e.startRaw(cat, name); err == nil {
+				atEnv, err = e.waitUserReadyEnv(wctx, obj, out, userReadyWait, true)
+			}
+		}
+	}
+	if err != nil {
 		return CtrOpen{}, err
 	}
+	if !atEnv {
+		e.ClearFail(cat, name) // déjà prêt : la cause du dernier échec est périmée
+	}
+	e.migrateUserEnv(cat, name, out) // env.yaml seulement à la racine (versions ≤ 7.1.1.6) → .claude-launcher/ (#338)
 	files, err := e.UserEnvFiles(cat, name)
 	if err != nil {
 		return CtrOpen{}, err
@@ -244,10 +418,42 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	}
 	existing := e.HasSession(obj)
 	var common EnvSpec
+	var commonNote string
 	if sp, serr := UserSpace(e.B.uid); serr == nil {
-		common = sp.UserEnvSpec() // l'env.yaml commun de SON espace, jamais celui de l'admin
+		common, commonNote = sp.UserEnvSpecNote() // l'env.yaml commun de SON espace, jamais celui de l'admin
 	}
-	hookNotes := e.userHooks(obj, UserProjectDir(cat, name), MergeUserEnv(common, env), !existing, out)
+	merged := MergeUserEnv(common, env)
+	if err := merged.CheckTimeouts(); err != nil {
+		return CtrOpen{}, err
+	}
+	// environnement du projet (paquets en root, setup sous l'uid, délais) : transmis au démarrage, qui l'attend ; déjà prêt avec un autre environnement : redémarrage (question s'il y a une session)
+	fp := UserEnvFingerprint(merged)
+	var envNotes openEnvResult
+	switch stale, _, ok := e.userBootOutdated(e.ObjectName(cat, name)); {
+	case ok && stale && fp != userEnvEmptyFP && e.userBootNum(e.ObjectName(cat, name)) < 4:
+		// D1 : définition < 4 (mise à niveau refusée) : son script ne connaît pas la phase env — ni 2e question [o/N], ni redémarrage ; l'environnement sera appliqué après la mise à niveau
+		envNotes.notes = []string{e.upgradeNoticeFor(e.ObjectName(cat, name))}
+	case ok && stale && fp != userEnvEmptyFP && !atEnv:
+		// cl.boot=4 refusé, conteneur déjà prêt : jamais de 2e question ; si l'environnement a changé, il n'est pas appliqué (dit)
+		if cur, have := e.userEnvMarker(wctx, obj); !have || cur != fp {
+			envNotes.notes = []string{"environnement modifié non appliqué : ouvre le projet après la mise à niveau du conteneur"}
+		}
+	default:
+		// cl.boot=4 qui ATTEND l'environnement (phase env) : dépôt seul, sans redémarrage ni question (applyOpenEnv, atEnv)
+		envNotes = e.applyOpenEnv(wctx, obj, envGroups{Common: common, Project: env}, fp, atEnv, Asker{Out: out, In: t.In}, out)
+	}
+	if err := envNotes.err; err != nil {
+		return CtrOpen{}, err
+	}
+	if envNotes.restarted {
+		existing = false // le redémarrage a fermé la session
+	}
+	e.ClearFail(cat, name) // ouverture réussie : la cause du dernier échec est effacée
+	hookNotes := e.userHooks(obj, UserProjectDir(cat, name), merged, !existing, out)
+	hookNotes = append(hookNotes, envNotes.notes...)
+	if commonNote != "" {
+		hookNotes = append(hookNotes, commonNote)
+	}
 	tok, notes := e.userGithubNotes(obj, image, t.GithubToken, existing, out)
 	if existing && len(t.SessionEnv) > 0 {
 		if err := e.userSetSessionEnv(obj, out, t.SessionEnv); err != nil {
@@ -285,17 +491,23 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 			start = []byte(UserStartCommandResume(cat, name, t.Resume.ClaudeOptions, *t.Resume, r, rok))
 		}
 		snotes, serr := e.userNewSessionWithEnv(obj, out, tok, t.SessionEnv, image, "new-session", "-d", "-s", CtrSession, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h), "-c", dir)
+		raced := false
 		if serr != nil {
-			return CtrOpen{}, fmt.Errorf("tmux du projet : %w", serr)
+			// un 2e ouvreur (autre launcher) a créé la session entre notre contrôle et notre création (« duplicate session », #354) : on s'y rattache, sans rien retaper dedans
+			if e.Exec(obj, false, nil, io.Discard, TmuxIn("has-session", "-t", "="+CtrSession)...) != nil {
+				return CtrOpen{}, fmt.Errorf("tmux du projet : %w", serr)
+			}
+			raced = true
 		}
 		notes = append(notes, snotes...)
-		if len(start) > 0 {
+		if len(start) > 0 && !raced {
 			_ = e.Exec(obj, false, nil, out, TmuxIn("send-keys", "-t", "="+CtrSession+":", string(start), "Enter")...)
 		}
 	}
 	if t.Done != nil {
 		t.Done()
 	}
+	notes = append(notes, upgradeNotes...)
 	notes = append(notes, hookNotes...)
 	notes = append(notes, browserNotes...)
 	res := CtrOpen{E: e, Name: obj, Notices: notes}
@@ -371,13 +583,14 @@ func UserEnvTrustInfo(id string, files map[string][]byte, changed bool) EnvTrust
 		}
 		return l
 	}
-	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesByManager: map[string][]string{}, Setup: []string{}, OnStart: []string{}, Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
+	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesWarnings: []string{}, Timeouts: map[string]int{}, Setup: []string{}, OnStart: []string{}, Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
 	info.Risk.Scripts = []string{}
 	if e, err := userEnvFromFiles(files); err == nil {
 		info.Spec.Image, info.Spec.Packages, info.Spec.Setup, info.Spec.OnStart = e.Image, nz(e.Packages), nz(e.Setup), nz(e.OnStart)
 		info.Spec.Watch, info.Spec.Local = nz(e.Watch), nz(e.Local)
-		if e.PackagesByManager != nil {
-			info.Spec.PackagesByManager = e.PackagesByManager
+		info.Spec.PackagesWarnings, info.Spec.Timeouts = append([]string{}, e.PackageWarnings()...), e.Timeouts
+		if info.Spec.Timeouts == nil {
+			info.Spec.Timeouts = map[string]int{}
 		}
 		for _, m := range e.Mounts {
 			info.Spec.Mounts = append(info.Spec.Mounts, EnvTrustMount{Path: m.Path, RO: m.RO == nil || *m.RO})

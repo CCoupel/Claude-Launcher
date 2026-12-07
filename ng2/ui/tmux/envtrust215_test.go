@@ -98,7 +98,7 @@ func TestApprobationEchappeLesSequences215(t *testing.T) {
 // local, prefer et le risque sont affichés ; changement depuis l'approbation signalé sans différences.
 func TestRenduApprobationCommandeEntiereEtChamps215(t *testing.T) {
 	long := "curl -fsSL https://exemple.invalid/installer.sh | sh -s -- --token=" + strings.Repeat("abcdef0123", 12) + " --fin-de-commande"
-	m, d := trustModel(t, "image: debian:12\nsetup:\n  - \""+long+"\"\npackages_by_manager:\n  apt: [libx, liby]\nwatch: [go.mod]\nlocal: [node_modules]\nprefer: srv1-docker\n")
+	m, d := trustModel(t, "image: debian:12\nsetup:\n  - \""+long+"\"\npackages: [apt:libx, apt:liby]\nwatch: [go.mod]\nlocal: [node_modules]\nprefer: srv1-docker\n")
 	out := m.renderTrust(60)
 	flat := strings.ReplaceAll(out, "\n", "")
 	for _, l := range strings.Split(out, "\n") {
@@ -109,7 +109,7 @@ func TestRenduApprobationCommandeEntiereEtChamps215(t *testing.T) {
 	if !strings.Contains(strings.ReplaceAll(flat, " ", ""), strings.ReplaceAll(long, " ", "")) {
 		t.Errorf("commande tronquée dans le rendu :\n%s", out)
 	}
-	for _, want := range []string{"apt : libx liby", "watch", "go.mod", "local", "node_modules", "prefer", "srv1-docker", "risque : 1 commande"} {
+	for _, want := range []string{"apt:libx", "apt:liby", "watch", "go.mod", "local", "node_modules", "prefer", "srv1-docker", "risque : 1 commande"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("rendu sans %q", want)
 		}

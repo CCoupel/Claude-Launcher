@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strings"
@@ -36,7 +37,11 @@ type userRow struct {
 	Row
 	Missing     *rowGone    `json:"missing,omitempty"`
 	Stopped     bool        `json:"stopped,omitempty"`
+	FilesOp     string      `json:"filesOp,omitempty"` // #353 : action « fichiers » en cours sur le projet fermé — read | write
 	StateAt     string      `json:"stateAt,omitempty"`
+	FailKind    string      `json:"failKind,omitempty"` // cause du dernier arrêt sur échec d'environnement (#309) : nature, message complet, date
+	FailMsg     string      `json:"failMsg,omitempty"`
+	FailAt      string      `json:"failAt,omitempty"`
 	Unreachable *rowUnreach `json:"unreachable,omitempty"`
 	Backend     string      `json:"backend,omitempty"`
 }
@@ -58,6 +63,7 @@ type userDisc struct {
 }
 
 type userProjects struct {
+	probing         probeCount               // lectures de backend (probeOnce) en cours
 	flight          map[string]chan struct{} // lectures synchrones en cours, par backend
 	gen             int                      // invalidate() l'incrémente : un résultat de sondage lancé avant n'écrase jamais une relecture plus récente
 	pr              *core.Prober
@@ -66,6 +72,23 @@ type userProjects struct {
 	last            map[string][3]string // identifiant backend/catégorie/projet → couleur, organisation, masquage : derniers réglages connus (voir config())
 	soft, softAgain bool                 // invalidateSoft : une relecture de fond tourne / une autre est demandée
 	disp            map[string]dispEntry // réglages d'affichage lus (docker / podman), par objet
+}
+
+// undoneAt : (uid, backend, catégorie, projet) → instant où la création a été défaite. Commun à toutes les instances de l'espace d'un uid (elles peuvent être recréées pendant la durée d'une création) : une lecture commencée avant cet instant n'en range pas la trace.
+var undoneAt sync.Map
+
+func undoneKey(uid, b, c, p string) string { return uid + "\x00" + b + "\x00" + c + "\x00" + p }
+
+// markUndone : pose la marque et élague celles de plus de 10 min (aucune lecture ne dure autant).
+func markUndone(key string) {
+	now := time.Now()
+	undoneAt.Range(func(k, v any) bool {
+		if now.Sub(v.(time.Time)) > 10*time.Minute {
+			undoneAt.Delete(k)
+		}
+		return true
+	})
+	undoneAt.Store(key, now)
 }
 
 const userDiscTTL = 10 * time.Second
@@ -146,7 +169,9 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 			u.proj.mu.Lock()
 			gen := u.proj.gen
 			u.proj.mu.Unlock()
-			u.sondeur().Run(b.Name, func() error {
+			u.proj.probing.inc() // compté AVANT la mise en file du sondeur (16 en vol au plus : un sondage en attente compte déjà, #361)
+			if !u.sondeur().Run(b.Name, func() error {
+				defer u.proj.probing.dec()
 				nd := u.probeOnce(b, e)
 				u.proj.mu.Lock()
 				if u.proj.disc != nil && gen == u.proj.gen {
@@ -155,7 +180,9 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 				u.proj.mu.Unlock()
 				u.pushState()
 				return nd.err
-			})
+			}) {
+				u.proj.probing.dec() // pas lancé (en vol, en pause, pas dû)
+			}
 		}
 	}
 	wg.Wait()
@@ -188,6 +215,9 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 
 // probeOnce : une lecture du backend (découverte) et mise à jour de la trace.
 func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
+	u.proj.probing.inc() // attendu à l'arrêt du serveur (spaceHub.releaseAll) : aucune lecture de backend ni trace rangée après lui
+	defer u.proj.probing.dec()
+	began := time.Now()
 	var ps []core.UserProject
 	var derr error
 	var down []string
@@ -204,6 +234,7 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 	if derr == nil && !b.K8s() { // docker / podman : réglages d'affichage lus dans state.json (une lecture par projet et par 5 min, bornée)
 		for i := range ps {
 			ps[i].Color, ps[i].Layout, ps[i].HideIdle = u.displayOf(e, ps[i])
+			ps[i].Fail = u.failOf(ps[i])
 		}
 	}
 	if derr == nil && b.K8s() { // k8s : l'annotation est dans la découverte, donc toujours fraîche
@@ -214,6 +245,10 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 	}
 	if derr == nil {
 		for _, p := range ps {
+			v, undone := undoneAt.Load(undoneKey(u.sp.UID, b.Name, p.Category, p.Project))
+			if undone && v.(time.Time).After(began) { // lecture commencée avant que la création soit défaite : l'objet vu est déjà retiré, sa trace ne doit pas revenir (QA 6.2 sc.52.3)
+				continue
+			}
 			_ = u.sp.RecordTrace(core.Trace{Backend: b.Name, Kind: b.Type, Object: p.Object, Project: p.Project, Category: p.Category})
 		}
 	}
@@ -270,7 +305,7 @@ func (u *userSpace) invalidateSoft(id string, running *bool) {
 				if core.UserProjectID(p.Backend, p.Category, p.Project) == id && p.Running != *running {
 					nd := *d
 					nd.projects = append([]core.UserProject(nil), d.projects...)
-					nd.projects[i].Running = *running
+					nd.projects[i].Running, nd.projects[i].FilesMode = *running, false // sondé : ouvert ou arrêté, jamais « fichiers »
 					u.proj.disc[p.Backend] = &nd
 					break
 				}
@@ -375,6 +410,14 @@ func (u *userSpace) rows() []userRow {
 			dot := core.DotIndicator(pi)
 			r := userRow{Row: Row{Kind: "project", Name: p.Project, Path: id, Depth: 1, Dot: &dot, Badges: core.BadgeIndicators(pi), GitOK: pi.GitOK, Open: pi.Open,
 				Color: core.Colour256Hex(u.colorOf(p))}, Backend: b.Name, Stopped: !p.Running}
+			if op, busy := core.FilesOpOf(p.Object); busy { // #353 : le projet fermé est démarré le temps d'une action : « ◐ lecture… » / « ◐ écriture… », jamais « en marche »
+				r.FilesOp, r.Stopped = string(op), true
+				text := "lecture des fichiers du projet"
+				if op == core.FilesWrite {
+					text = "écriture dans le projet"
+				}
+				r.Dot = &core.Indicator{Icon: "◐", Tone: core.ToneCyan, Text: text}
+			}
 			r.Closing = u.closingOf(id)
 			if at, ok := u.attnOf(id); ok {
 				r.Attention = attentionInfo(at)
@@ -386,6 +429,11 @@ func (u *userSpace) rows() []userRow {
 			}
 			if p.Running {
 				r.StateAt = time.Now().UTC().Format(time.RFC3339)
+			} else if f := p.Fail; f != nil {
+				r.FailKind, r.FailMsg = f.Kind, f.Msg
+				if !f.At.IsZero() {
+					r.FailAt = f.At.UTC().Format(time.RFC3339)
+				}
 			}
 			items = append(items, item{p.Category, p.Project, b.Name, r})
 		}
@@ -537,6 +585,8 @@ type userProjArgs struct {
 	Cols, Rows                                          int
 	Source, URL, Remote, Job                            string
 	Run                                                 bool
+	Token, ConfirmName                                  string
+	DeleteStorage, AcceptUnverified                     bool
 	DryRun                                              bool
 	Options                                             json.RawMessage
 }
@@ -563,6 +613,8 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 		return u.projectMove(a)
 	case "projectDelete":
 		return u.projectDelete(a)
+	case "projectDeleteInfo":
+		return u.projectDeleteInfo(a)
 	case "open":
 		return u.openUserProject(a.Path)
 	case "close":
@@ -796,18 +848,28 @@ func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 	}
 	opts := core.CreateOpts{Source: source, URL: a.URL, Remote: a.Remote, Image: image}
 	id := core.UserProjectID(a.Backend, a.Category, a.Name)
-	if source == "git" {
-		return u.startCloneJob(e, a, opts, id)
-	}
-	if err := u.sp.CreateProjectFull(context.Background(), e, a.Category, a.Name, opts); err != nil {
-		m := u.createRefusal(err)
-		if msg, _ := m["msg"].(string); msg != "" && m["field"] == nil { // l'échec nomme le projet (#311) ; un refus de champ reste sur son champ
-			m["msg"] = a.Category + "/" + a.Name + " : " + msg
-			m["project"] = id
-		}
+	if m := u.precheckCreate(a, id); m != nil { // nom pris, limite : refus SYNCHRONES d'après la dernière découverte ; la vérification définitive reste celle du job
 		return m, nil
 	}
-	return u.finishCreate(id)
+	return u.startCreateJob(e, a, opts, id)
+}
+
+// precheckCreate : refus sans appel au backend, d'après la découverte en cache de CE backend (nom déjà pris, limite de projets). nil : rien à refuser ici.
+func (u *userSpace) precheckCreate(a userProjArgs, id string) map[string]any {
+	disc, _ := u.discover(false)
+	d := disc[a.Backend]
+	if d == nil || d.err != nil {
+		return nil
+	}
+	for _, p := range d.projects {
+		if core.UserProjectID(p.Backend, p.Category, p.Project) == id {
+			return refusal("name", "conflict", "un projet porte déjà ce nom")
+		}
+	}
+	if p := core.CheckProjectLimit(len(d.projects)); p != nil {
+		return refusal("", "limit", p.Msg)
+	}
+	return nil
 }
 
 // createRefusal : refus nommé d'une création.
@@ -849,7 +911,7 @@ func (u *userSpace) jobSnap() *NewJob {
 	if u.job == nil {
 		return nil
 	}
-	j := u.job.NewJob
+	j := u.job.NewJob.frozen()
 	return &j
 }
 
@@ -873,60 +935,92 @@ func (u *userSpace) holdJob(id string) {
 	})
 }
 
-// startCloneJob : place réservée AVANT toute écriture (une création à la fois par utilisateur), clone DANS le conteneur en tâche de fond, 30 min au plus.
-func (u *userSpace) startCloneJob(e core.Engine, a userProjArgs, o core.CreateOpts, id string) (any, error) {
+// startCreateJob : TOUTES les sources (empty, template, git) — place réservée AVANT toute écriture (une création à la fois par utilisateur), création DANS le conteneur
+// en tâche de fond (30 min au plus), progression par étapes dans l'instantané (newJob). L'appel rend {job} aussitôt (jamais un 504 de proxy, #351).
+func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateOpts, id string) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	job := &createJob{NewJob: NewJob{ID: newToken(), Name: strings.TrimSpace(a.Name), Step: "préparation", State: "running"}, cancel: cancel, ctx: ctx}
+	steps := jobSteps(o.Source, true, true)
+	job := &createJob{NewJob: NewJob{ID: newToken(), Name: strings.TrimSpace(a.Name), Path: id, Source: o.Source, Step: steps[0], State: "running", Steps: newSteps(steps...)}, cancel: cancel, ctx: ctx}
+	job.stepTo(steps[0])
 	u.jobMu.Lock()
 	if u.job != nil && u.job.State == "running" {
 		u.jobMu.Unlock()
 		cancel()
-		return map[string]any{"ok": false, "msg": "création en cours"}, nil
+		return refusal("", "busy", "création en cours : attends sa fin ou annule-la"), nil
 	}
 	u.job = job
 	u.jobMu.Unlock()
 	userHost{u}.changed()
 	jid := job.ID
-	o.Progress = func(step string, pct int) { u.setJob(jid, func(j *createJob) { j.Step, j.Pct = step, pct }) }
+	o.Progress = func(step string, pct int) {
+		u.setJob(jid, func(j *createJob) { j.Step, j.Pct = step, pct; j.stepTo(step) })
+	}
+	o.Phase = func(phase string) { u.setJob(jid, func(j *createJob) { j.setPhase(phase) }) } // même texte que la ligne du terminal d'ouverture (#335)
 	go func() {
 		defer cancel()
 		err := u.sp.CreateProjectFull(ctx, e, a.Category, a.Name, o)
 		if err != nil {
+			var kept *core.ProjectKeptError
+			var limit core.ErrProjectLimit
+			// refus de nom pris / de limite : l'objet et la trace existants sont ceux d'un AUTRE projet — jamais purgés. Les deux gestes ci-dessous ne sont pas atomiques avec une lecture en vol (marque « défait » puis purge) : une lecture qui rend l'objet avant son retrait peut ranger la trace, la prochaine lecture la reclasse « disparu » (Purger) — fenêtre de quelques ms, acceptée.
+			if !errors.As(err, &kept) && !errors.As(err, &limit) && !core.IsNameTaken(err) { // tout est défait (échec, annulation) : la trace rangée par une découverte pendant la création est effacée — sinon « introuvable » reste dans l'arbre (QA 6.2 sc.52.3)
+				markUndone(undoneKey(u.sp.UID, e.B.Name, a.Category, a.Name))
+				_, _ = u.sp.PurgeProjectTrace(e.B.Name, a.Category, a.Name)
+			}
 			u.invalidate()
 		}
 		switch {
 		case errors.Is(err, context.Canceled):
-			u.setJob(jid, func(j *createJob) { j.State, j.Msg = "failed", "annulée — projet défait" })
+			u.setJob(jid, func(j *createJob) { j.State, j.Msg = "failed", "annulée — projet défait"; j.endSteps(false) })
 		case err != nil:
-			u.setJob(jid, func(j *createJob) { j.State, j.Msg = "failed", core.ScrubMessage(err.Error()) })
+			msg := core.ScrubMessage(err.Error())
+			var kept *core.ProjectKeptError
+			isKept := errors.As(err, &kept)
+			u.setJob(jid, func(j *createJob) {
+				j.State, j.Msg, j.Kept = "failed", msg, isKept // règle #302 : le projet est gardé arrêté (type d'erreur, pas le texte)
+				j.endSteps(false)
+			})
 		default:
-			// « terminé » seulement si le projet s'ouvre ; sinon échec visible (le dépôt cloné reste en place)
-			if _, oerr := u.finishCreate(id); oerr != nil {
+			// « terminé » seulement si le projet s'ouvre ; sinon échec visible (le projet créé reste en place)
+			r, oerr := u.finishCreate(id)
+			if oerr != nil {
 				u.setJob(jid, func(j *createJob) {
-					j.State, j.Msg = "failed", "cloné, mais ouverture impossible : "+core.ScrubMessage(oerr.Error())
+					j.State, j.Msg, j.Kept = "failed", "créé, mais ouverture impossible : "+core.ScrubMessage(oerr.Error()), true
+					j.endSteps(false)
 				})
 			} else {
-				u.setJob(jid, func(j *createJob) { j.State, j.Step, j.Pct, j.Msg = "done", "terminé", 100, "" })
+				tab := ""
+				if m, ok := r.(map[string]any); ok {
+					tab, _ = m["tab"].(string)
+				}
+				if tab == "" {
+					tab = id
+				}
+				u.setJob(jid, func(j *createJob) {
+					j.State, j.Step, j.Pct, j.Msg, j.Tab = "done", "terminé", 100, "", tab
+					j.endSteps(true)
+				})
 			}
 		}
 		u.holdJob(jid)
 	}()
-	return map[string]any{"job": jid}, nil
+	return map[string]any{"ok": true, "job": jid}, nil
 }
 
 // createCancel : arrête le clonage (nettoyage = celui d'un échec) ; sur une création terminée : retire son état.
 func (u *userSpace) createCancel(id string) (any, error) {
-	u.jobMu.Lock()
+	u.jobMu.Lock() // l'état est lu SOUS le verrou : une création qui finit en même temps n'est ni annulée ni retirée à tort
 	j := u.job
-	u.jobMu.Unlock()
 	if j == nil || j.ID != id {
+		u.jobMu.Unlock()
 		return map[string]any{"ok": false, "msg": "aucune création"}, nil
 	}
 	if j.State == "running" {
-		j.cancel()
+		cancel := j.cancel
+		u.jobMu.Unlock()
+		cancel()
 		return map[string]any{"ok": true}, nil
 	}
-	u.jobMu.Lock()
 	u.job = nil
 	u.jobMu.Unlock()
 	userHost{u}.changed()
@@ -1017,16 +1111,60 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 		return refusal("", "invalid", "projet introuvable sur le backend"), nil
 	}
 	started := false
+	steps := []string{}
+	// avancement (#337) : évènements `refresh` au format de l'admin, étapes start (démarrage), ctr (conteneur prêt à répondre), git (état relu) ; le dernier porte done:true (échec : msg nommé)
+	st := []RefreshStep{{ID: "start", State: "wait"}, {ID: "ctr", State: "wait"}, {ID: "git", State: "wait"}}
+	emit := func(done bool, msg string) {
+		u.emit("refresh", RefreshEvent{Path: id, Steps: append([]RefreshStep(nil), st...), Done: done, Msg: msg})
+	}
+	set := func(i int, state string) { st[i].State = state; emit(false, "") }
+	fail := func(i int, phase, msg string) (any, error) {
+		st[i].State = "err"
+		emit(true, msg)
+		u.invalidate()
+		u.pushState()
+		return map[string]any{"ok": false, "started": started, "steps": steps, "phase": phase, "msg": msg}, nil
+	}
 	if !p.Running {
+		set(0, "run")
 		if err := e.StartUserProject(p.Category, p.Project); err != nil {
+			st[0].State = "err"
+			emit(true, err.Error())
 			return refusal("", "invalid", err.Error()), nil
 		}
 		started = true
 	}
-	_ = e.RefreshUserMeta(p.Category, p.Project, time.Now()) // état rangé sur le backend ; un échec n'empêche pas le F5
+	if started {
+		steps = append(steps, "start")
+		set(0, "ok")
+		set(1, "run")
+		// le démarrage rend la main dès `docker start` / `scale 1` : le conteneur est attendu (un exec doit aboutir) avant de relire l'état, sinon la relecture échoue en silence sur un pod en création
+		if werr := e.WaitUserExec(p.Category, p.Project); werr != nil {
+			log.Printf("rafraîchissement %s : conteneur non joignable : %v", id, core.ScrubMessage(werr.Error())) // cause détaillée dans le journal du launcher seulement
+			return fail(1, "ctr", "le conteneur du projet ne répond pas encore : réessaie dans un instant")
+		}
+		steps = append(steps, "wait")
+	} else {
+		st[0].State, st[1].State = "ok", "ok"
+	}
+	set(1, "ok")
+	set(2, "run")
+	if merr := e.RefreshUserMeta(p.Category, p.Project, time.Now()); merr != nil { // état rangé sur le backend
+		// le conteneur répond mais l'état git n'a pas pu être relu : le rafraîchissement n'échoue pas (le projet est démarré), la cause est dite
+		log.Printf("rafraîchissement %s : état non relu : %v", id, core.ScrubMessage(merr.Error()))
+		msg := "état du projet non relu (voir le journal du launcher)"
+		st[2].State = "err"
+		emit(true, msg)
+		u.invalidate()
+		u.pushState()
+		return map[string]any{"ok": true, "started": started, "steps": steps, "warning": msg}, nil
+	}
+	steps = append(steps, "state")
+	st[2].State = "ok"
+	emit(true, "")
 	u.invalidate()
 	u.pushState()
-	return map[string]any{"ok": true, "started": started, "steps": []string{"start"}}, nil
+	return map[string]any{"ok": true, "started": started, "steps": steps}, nil
 }
 
 // projectPurge : efface la TRACE d'un projet dont l'objet a disparu ; jamais une commande vers le backend ni une suppression chez l'utilisateur.
@@ -1197,13 +1335,17 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 	if aerr != nil {
 		return refusal("", "invalid", aerr.Error()), nil
 	}
+	if _, busy := e.FilesOpOfProject(p.Category, p.Project); busy { // refus dès la demande : jamais une question dont la confirmation échouerait
+		return refusal("", "busy", core.ErrRecreateFilesAction.Error()), nil
+	}
+	open := p.Running || p.FilesMode // un conteneur en mode « fichiers » est actif : arrêté avant le renommage (jamais renommé en marche)
 	if a.Confirm == "" {
 		sort.Slice(changes, func(i, j int) bool { return changes[i]["key"] < changes[j]["key"] })
 		return map[string]any{"ok": false, "recreate": map[string]any{"token": e.RecreateToken(e.ObjectName(p.Category, p.Project), args),
 			"lost": []string{"les paquets et fichiers installés dans le conteneur hors du volume"}, "kept": []string{"le dossier du projet", ".claude", "l'état et l'approbation sous .claude-launcher/"},
 			"sessionOpen": p.Running, "changes": changes}}, nil
 	}
-	if err := e.RecreateContainer(e.ObjectName(p.Category, p.Project), args, a.Confirm, p.Running, time.Now()); err != nil {
+	if err := e.RecreateContainer(e.ObjectName(p.Category, p.Project), args, a.Confirm, open, time.Now()); err != nil {
 		return refusal("", "invalid", err.Error()), nil
 	}
 	u.invalidate()
@@ -1307,27 +1449,90 @@ func (u *userSpace) projectMove(a userProjArgs) (any, error) {
 	return map[string]any{"ok": true, "path": core.UserProjectID(bn, nc, nn)}, nil
 }
 
-// projectDelete : supprime le dossier du projet (dans le conteneur) puis l'objet ; jamais le volume ni le PVC.
-func (u *userSpace) projectDelete(a userProjArgs) (any, error) {
-	bn, cat, name, err := core.ParseUserProjectID(a.Path)
-	if err != nil {
-		return refusal("path", "invalid", err.Error()), nil
+// deleteLocks : un verrou par projet (identifiant complet) ; une suppression déjà en cours est refusée, jamais mise en file.
+var deleteLocks sync.Map
+
+func lockDelete(id string) (func(), error) {
+	m, _ := deleteLocks.LoadOrStore(id, new(sync.Mutex))
+	mu := m.(*sync.Mutex)
+	if !mu.TryLock() {
+		return nil, errors.New("une suppression de ce projet est déjà en cours")
 	}
-	if _, _, ok := u.owned(a.Path); !ok {
+	return mu.Unlock, nil
+}
+
+// deleteTarget : ce que la suppression (core.Delete, commune à l'admin et à l'utilisateur) sait d'un projet de CE conteneur.
+func (u *userSpace) deleteTarget(id string) (core.DeleteTarget, string, string, string, bool) {
+	bn, cat, name, err := core.ParseUserProjectID(id)
+	if err != nil {
+		return core.DeleteTarget{}, "", "", "", false
+	}
+	e, p, ok := u.owned(id)
+	if !ok {
+		return core.DeleteTarget{}, "", "", "", false
+	}
+	obj := e.ObjectName(cat, name)
+	state := "stopped"
+	switch {
+	case p.Running:
+		state = "running"
+	case p.FilesMode: // état interne transitoire (#353) : ni « en marche » ni session
+		state = "files"
+	}
+	live, liveOK := e.LiveState(obj)
+	if liveOK { // l'état affiché dans la zone « Supprimer » est celui d'À L'INSTANT, jamais celui d'un cache pris pendant le mode fichiers ou la fermeture
+		state = live
+	}
+	keep, remove := core.DeleteLists(true)
+	t := core.DeleteTarget{
+		ID: strings.ToLower(u.loginName()) + "|" + id, Name: name, Dir: core.UserProjectDir(cat, name),
+		Roots: []string{"/space/PROJETS"}, Depth: 2, State: state, Keep: keep, Remove: remove,
+		Session: func() bool {
+			if u.term(id) != nil {
+				return true
+			}
+			if liveOK { // déjà lu en direct pour cet appel : une seule lecture (6 requêtes kubectl en k8s)
+				return live == "running"
+			}
+			return e.OpenNow(obj, p.Running) // état illisible : repli sur le cache
+		},
+		With: func(ctx context.Context, op core.FilesOp, fn func(context.Context, core.DeleteFS) error) error {
+			var kept bool
+			fs := core.ContainerDeleteFS{E: e, Obj: obj, Kept: &kept}
+			return e.WithFilesAction(ctx, cat, name, op, func(c context.Context) error { return fn(c, fs) })
+		},
+		ValidName:    core.ValidUserProjectName,
+		Lock:         func() (func(), error) { return lockDelete(id) },
+		RemoveObject: func(context.Context) error { return u.sp.DeleteProjectObject(e, cat, name) },
+		PurgeEntries: func() error { _, err := u.sp.PurgeProjectTrace(bn, cat, name); return err },
+	}
+	return t, bn, cat, name, true
+}
+
+// projectDeleteInfo : état, session, vérification git (dernier état connu, sans réseau), listes « supprimé / conservé » et jeton à usage unique.
+func (u *userSpace) projectDeleteInfo(a userProjArgs) (any, error) {
+	t, _, _, _, ok := u.deleteTarget(a.Path)
+	if !ok {
 		return refusal("path", "invalid", "projet introuvable"), nil
 	}
-	es, _, _ := u.engines()
-	e, ok := es[bn]
-	if !ok {
-		return refusal("backend", "invalid", "backend inconnu"), nil
-	}
-	if err := u.sp.DeleteProject(e, cat, name); err != nil {
+	info, err := core.DeleteInfo(context.Background(), t)
+	if err != nil {
 		return refusal("", "invalid", err.Error()), nil
 	}
-	_, _ = u.sp.PurgeProjectTrace(bn, cat, name)
+	return map[string]any{"ok": true, "state": info.State, "session": info.Session, "storage": info.Storage, "git": info.Git,
+		"keep": info.Keep, "remove": info.Remove, "token": info.Token, "note": info.Note}, nil
+}
+
+// projectDelete : suppression vérifiée (contracts/project-delete.md) ; jamais le PVC ni le volume, jamais de démarrage complet.
+func (u *userSpace) projectDelete(a userProjArgs) (any, error) {
+	t, _, _, _, ok := u.deleteTarget(a.Path)
+	if !ok {
+		return refusal("path", "invalid", "projet introuvable"), nil
+	}
+	res := core.Delete(context.Background(), t, core.DeleteRequest{Token: a.Token, DeleteStorage: a.DeleteStorage, AcceptUnverified: a.AcceptUnverified, ConfirmName: a.ConfirmName})
 	u.invalidate()
 	u.pushState()
-	return map[string]any{"ok": true}, nil
+	return res, nil
 }
 
 // owned : le projet figure dans la découverte (objets cl.user=<uid>) de CE utilisateur — relue si le cache ne le connaît pas. Contrôle d'appartenance
@@ -1374,6 +1579,7 @@ func (u *userSpace) secretGate(backend string) map[string]any {
 
 type dispEntry struct {
 	color, layout, hideIdle string
+	fail                    *core.ProjectFail // cause du dernier échec (#309) : état rangé, sinon refus relu au journal du conteneur arrêté
 	at                      time.Time
 }
 
@@ -1390,9 +1596,13 @@ func (u *userSpace) displayOf(e core.Engine, p core.UserProject) (color, layout,
 	d = dispEntry{at: time.Now()}
 	if m, err := e.ReadStoppedState(p.Category, p.Project); err == nil && m != nil {
 		d.color, d.layout, d.hideIdle = m.Color, m.Layout, m.HideIdle
+		d.fail = m.Fail
 		u.rememberDisplay(core.UserProjectID(p.Backend, p.Category, p.Project), &d.color, &d.layout, &d.hideIdle) // lecture réussie : les derniers réglages connus (config()) la suivent, vides compris
 	} else if err != nil {
 		d.at = time.Now().Add(-(userDispTTL - time.Minute)) // lecture ratée : réessayée dans 1 min (la couleur ne « saute » pas 5 min)
+	}
+	if !p.Running && d.fail == nil && d.at.After(time.Now().Add(-userDispTTL)) { // conteneur sorti sur un refus du bootstrap : rien rangé, la raison est au journal (même cache de 5 min)
+		d.fail = e.StoppedFail(p.Object)
 	}
 	u.proj.mu.Lock()
 	if u.proj.disp == nil {
@@ -1407,4 +1617,35 @@ func (u *userSpace) displayOf(e core.Engine, p core.UserProject) (color, layout,
 func (u *userSpace) engineFor(id string) (core.Engine, bool) {
 	e, _, _, _, err := u.findProject(id)
 	return e, err == nil && e.B.Name != ""
+}
+
+// failOf : cause du dernier échec d'un projet docker / podman arrêté, lue par displayOf (en cache) ; nil si le projet tourne.
+func (u *userSpace) failOf(p core.UserProject) *core.ProjectFail {
+	if p.Running {
+		return nil
+	}
+	u.proj.mu.Lock()
+	defer u.proj.mu.Unlock()
+	return u.proj.disp[p.Object].fail
+}
+
+// probeCount : lectures en cours. Un compteur sous verrou, pas un WaitGroup : une lecture peut démarrer pendant l'attente de l'arrêt (Add concurrent d'un Wait = course).
+type probeCount struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *probeCount) inc() { c.mu.Lock(); c.n++; c.mu.Unlock() }
+func (c *probeCount) dec() { c.mu.Lock(); c.n--; c.mu.Unlock() }
+
+// waitIdle : attend qu'aucune lecture ne soit en cours, jusqu'à l'échéance end.
+func (c *probeCount) waitIdle(end time.Time) {
+	for ; time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		c.mu.Lock()
+		n := c.n
+		c.mu.Unlock()
+		if n == 0 {
+			return
+		}
+	}
 }

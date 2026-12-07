@@ -20,6 +20,7 @@ import (
 var (
 	ErrRecreateUnconfirmed = errors.New("recréation non confirmée : jeton absent, périmé, déjà utilisé ou pour d'autres options")
 	ErrRecreateBusy        = errors.New("une recréation de ce projet est déjà en cours")
+	ErrRecreateFilesAction = errors.New("une action sur les fichiers du projet est en cours : réessaie quand elle est terminée")
 	ErrRecreateNothing     = errors.New("aucune sauvegarde de recréation à reprendre")
 	ErrRecreateDuplicate   = errors.New("doublon : le conteneur et sa sauvegarde existent tous deux — rien n'a été supprimé")
 )
@@ -153,6 +154,11 @@ var userUIDRE = regexp.MustCompile(`^github-[0-9]+$`)
 // RecreateContainer : recrée le conteneur `name` avec l'argv `createArgs` (« create … »). token : celui de RecreateToken pour CES options.
 // wasRunning : l'ancien tournait (arrêté, puis redémarré si la recréation échoue).
 func (e Engine) RecreateContainer(name string, createArgs []string, token string, wasRunning bool, now time.Time) error {
+	return e.recreateContainer(name, createArgs, token, wasRunning, now, nil)
+}
+
+// recreateContainer : RecreateContainer ; beforeStart (non nil) s'exécute sur le conteneur CRÉÉ et pas encore démarré (marqueur du démarrage « fichiers seulement », #340) ; son échec annule la recréation.
+func (e Engine) recreateContainer(name string, createArgs []string, token string, wasRunning bool, now time.Time, beforeStart func(name string) error) error {
 	if !e.B.user || !userCtrRE.MatchString(name) {
 		return errors.New("recréation : conteneur d'un projet d'utilisateur attendu")
 	}
@@ -161,6 +167,9 @@ func (e Engine) RecreateContainer(name string, createArgs []string, token string
 	}
 	if e.ownerRefused(name) {
 		return errors.New("l'objet n'appartient pas à cet utilisateur")
+	}
+	if _, busy := FilesOpOf(name); busy { // #353 : un conteneur démarré pour une action « fichiers » (lecture, écriture, suppression) n'est jamais renommé ni remplacé sous elle — avant tout, jeton non consommé
+		return ErrRecreateFilesAction
 	}
 	if !e.consumeRecreateToken(token, name, createArgs) {
 		return ErrRecreateUnconfirmed
@@ -198,6 +207,11 @@ func (e Engine) RecreateContainer(name string, createArgs []string, token string
 	}
 	if err := run(createArgs...); err != nil {
 		return rollback("création du nouveau conteneur impossible : l'ancien est rétabli")
+	}
+	if beforeStart != nil {
+		if err := beforeStart(name); err != nil {
+			return rollback("préparation du nouveau conteneur impossible : l'ancien est rétabli")
+		}
 	}
 	if err := run("start", name); err != nil {
 		return rollback("démarrage du nouveau conteneur impossible : l'ancien est rétabli")

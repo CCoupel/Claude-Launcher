@@ -6,6 +6,81 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
+
+## [7.1.1] — en cours (lots 1 à 6)
+
+### Migration depuis 7.0.0
+
+La 7.1.0 n'a pas été déployée en PROD : la mise à niveau se fait depuis la 7.0.0 et reprend les points de la
+[7.1.0](#710--2026-12-01) (projets en marche à fermer/rouvrir, secrets à faire tourner). Points propres à la 7.1.1 :
+
+- **Bootstrap** : `cl.boot` passe à `6`. Les paquets et le `setup` **communs** s'exécutent avant ceux du **projet**
+  (changement d'ordre, voir LOT-6) ; la mise à niveau se fait sans question à la prochaine ouverture.
+- **`gh` requis** : `gh` est installé au démarrage des conteneurs d'utilisateur, dans la même passe que `tmux`, `git`,
+  `curl` et `sudo` ; absent des dépôts de l'image, il fait refuser le démarrage.
+- **`sudo` sans mot de passe** : le conteneur d'utilisateur reçoit `sudo NOPASSWD` (`/etc/sudoers.d/cl-user`). Risque
+  accepté explicitement, voir `contracts/user-backends.md`.
+- **Droit Kubernetes** : la Role du launcher et celle d'un backend d'utilisateur reçoivent `pods/log` (lecture seule) ;
+  sans ce droit, un refus de démarrage reste générique (LOT-4). Le chart le donne au `helm upgrade`.
+- **Backend** : le backend d'un projet existant n'est pas modifiable (décision de l'utilisateur, 2026-12-06) ; pour en
+  changer, créer un nouveau projet puis supprimer l'ancien (pas de transfert de dossier entre backends).
+- **`auth.admins`** : toujours requis en mode serveur (v7.0.0, inchangé).
+
+### Changed — LOT-6 (#351, #335, #336, #361, #362)
+
+- **Création de projet en arrière-plan (#351)** : toutes les sources (`vide`, `modèle`, `git`) sont asynchrones et
+  suivies par une progression ; une seule création à la fois par identité. Une session expirée pendant la création
+  affiche un message clair (reconnexion) au lieu d'une erreur JSON brute.
+- **Progression d'ouverture (#335)** : groupes titrés « Commun » / « Projet », une coche `✓` ou une croix `✗` et la
+  durée par phase ; jamais de compteur mêlant setup global et setup projet.
+- **Bootstrap `cl.boot` 6 (#335, BREAKING)** : ordre par groupe — paquets communs, setup commun, puis paquets du projet,
+  setup du projet. Un setup commun ne voit plus un paquet déclaré seulement par le projet.
+- **Cause d'arrêt (#336)** : texte filtré (caractères de contrôle et sens bidi retirés) ; cause Docker relue au journal
+  datée ; un état trop long est réduit au lieu d'échouer.
+- **Suppression de projet (#361, #362)** : après une suppression, les arbres sont relus et le cache est réécrit ; un
+  dossier vide n'est plus pris pour un projet. Sur Kubernetes, le dossier du projet est un point de montage : « supprimer
+  le dossier » le **vide** et le dossier vide est conservé.
+
+### Changed — LOT-5 (#343, #344, #353)
+
+- **Onglet « 📁 Projet »** dans la fenêtre de réglages (admin et utilisateur) ; le champ « Backend préféré » est retiré
+  de la page (la clé `prefer` de `env.yaml` reste valide, modifiable en YAML pour l'admin).
+- **Suppression d'un projet** depuis son onglet : vérification git (sans réseau), confirmation par le nom si le dossier
+  est supprimé, puis retrait du StatefulSet et des entrées du launcher.
+- **Mode « fichiers » (#353)** : plus de démarrage « fichiers seulement » au choix de l'utilisateur. Lire ou enregistrer
+  démarre le projet en interne le temps de l'action, puis le referme (ligne `◐ lecture…` / `◐ écriture…`). Comptez
+  10 à 60 s par action sur Kubernetes.
+
+### Changed — LOT-4 (#328)
+- Paquets de l'utilisateur : format unique `[gestionnaire:]nom`, fusion commun → template → projet ; `packages_by_manager` obsolète (converti, avertissement).
+- `setup` terminé avant « prêt » ; délais réglables par la clé `timeouts` (bornes, défauts 300/300/900 s).
+- Environnement du projet transmis au démarrage ; redémarrage `[o/N]` si l'environnement change.
+- Détails et limites : README « Paquets, `setup` et délais d'un conteneur » ; `docs/releases/v7.1.1/release-notes.md`.
+
+### ⚠️ Changement de comportement — `run_as` sur un stockage déjà géré
+
+- Un backend dont le stockage est déjà géré (marqueur `.cl-owner`) pour un autre `uid:gid` que celui déclaré est
+  **refusé** : le launcher ne fait plus de `chown -R` automatique. Le projet ne démarre pas et le message nomme
+  l'uid:gid à reprendre. Remède : déclarer `run_as: {uid, gid}` avec le propriétaire réel, ou changer le propriétaire
+  soi-même (`chown -R <uid>:<gid> <dossier>`, puis supprimer `/space/.claude/.cl-owner`). Voir `ng2/docs/backends-utilisateur.md` §4.1.
+
+### Changed
+- Démarrage des projets d'utilisateur (#317) : le refus du bootstrap n'est relu qu'après le dernier démarrage (marqueur
+  `cl-boot`) ; plus de faux refus, plus d'arrêt d'un conteneur sain.
+- Marqueurs du bootstrap (#318) : `ready`, `tools-missing` et `gh-install-tried` vivent dans `/var/lib/claude-launcher`
+  (dans le conteneur, hors volume). Les conteneurs d'avant (sans label `cl.boot=2`) sont encore lus à l'ancien chemin.
+  Journal de `gh` : `/var/log/cl-gh-install.log`.
+- Contrôle de stockage borné (#314) : `find` et `chown -R` sous `timeout` (60 s par défaut, variable
+  `CL_FOREIGN_TIMEOUT`). Au dépassement : aucun `chown -R`, ligne « vérification du stockage interrompue » dans le
+  journal. Limite : une image sans la commande `timeout` laisse le parcours non borné (ligne nommée au journal).
+- Attente de « prêt » annulable (#319), sans attendre la fin du délai de 300 s.
+- Balayage des fichiers `.cl-env.*` du hub de plus de 2 min au démarrage et à l'arrêt propre (#315).
+- Milestones (#325) : « en cours » seulement avec une échéance ; phases alignées sur le panneau du template v0.7.1.
+
+### Fixed
+- Faux refus « stockage non accessible » et arrêts de conteneurs sains au démarrage (#317).
+- `chown -R` interrompu : le message dit « propriétaire partiellement modifié » et le marqueur `.cl-owner` n'est pas posé (#314).
+
 ## [7.1.0] — 2026-12-01
 
 ### ⚠️ Notes de mise à jour — opération obligatoire (incident argv)

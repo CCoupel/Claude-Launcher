@@ -14,7 +14,7 @@ func TestCreateIgnoreRaw215(t *testing.T) {
 	for i, raw := range []bool{true, false} {
 		name := []string{"brutA", "brutB"}[i]
 		dir := filepath.Join(f.base, "TEST", name)
-		v := f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": name, "source": "empty", "raw": raw})
+		v := settle351(t, f.a, f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": name, "source": "empty", "raw": raw}))
 		if v["tab"] != dir {
 			t.Fatalf("create(raw=%v) = %v", raw, v)
 		}

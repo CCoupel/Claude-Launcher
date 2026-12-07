@@ -153,20 +153,29 @@ func githubAlertKind(note string) string {
 func (u *userSpace) setGithubNotices(notes []string) { u.setProjectNotices(notes, "", "") }
 
 // setProjectNotices : comme setGithubNotices, pour les notes d'UN projet (#311) : chaque texte nomme le projet (« cat/proj : … ») et l'alerte porte son chemin de ligne (champ project).
+// #349 : les notes sont rangées PAR PROJET (clé « projet|genre ») : l'ouverture d'un projet ne remplace que les siennes — sinon l'ouverture d'un autre projet (ou la reconnexion d'un onglet) effaçait aussitôt le bandeau « environnement modifié non appliqué ».
+// project vide (setGithubNotices) : notes du compte, qui remplacent l'ensemble comme avant.
 func (u *userSpace) setProjectNotices(notes []string, project, label string) {
-	m, pm := map[string]string{}, map[string]string{}
+	u.tabs.mu.Lock()
+	defer u.tabs.mu.Unlock()
+	if u.ghNotices == nil {
+		u.ghNotices, u.ghNoticeProj = map[string]string{}, map[string]string{}
+	}
+	for key := range u.ghNotices { // les notes précédentes de CE projet (ou du compte) sont remplacées
+		if project == "" || u.ghNoticeProj[key] == project { // notes du compte (setGithubNotices) : remplacent tout, comme avant
+			delete(u.ghNotices, key)
+			delete(u.ghNoticeProj, key)
+		}
+	}
 	for _, n := range notes {
-		k := githubAlertKind(n)
-		if m[k] == "" {
+		key := project + "|" + githubAlertKind(n)
+		if u.ghNotices[key] == "" {
 			if label != "" {
 				n = label + " : " + n
 			}
-			m[k], pm[k] = n, project
+			u.ghNotices[key], u.ghNoticeProj[key] = n, project
 		}
 	}
-	u.tabs.mu.Lock()
-	u.ghNotices, u.ghNoticeProj = m, pm
-	u.tabs.mu.Unlock()
 }
 
 // githubAlerts : bandeaux nommés du snapshot de l'utilisateur — les notes de la dernière ouverture et l'échéance du jeton de la connexion (orange,
@@ -186,9 +195,9 @@ func (u *userSpace) githubAlerts() []Alert {
 		if o := u.ghOAuth.State(); o.Present {
 			switch left := time.Until(o.Expires); {
 			case left <= 0:
-				m["github-expire"] = "jeton de la connexion expiré (8 h) : reconnecte-toi ou utilise un PAT"
+				m["|github-expire"] = "jeton de la connexion expiré (8 h) : reconnecte-toi ou utilise un PAT"
 			case left <= 30*time.Minute:
-				m["github-expire"] = "jeton de la connexion : expire à " + o.Expires.Local().Format("15:04") + " (8 h après la connexion)"
+				m["|github-expire"] = "jeton de la connexion : expire à " + o.Expires.Local().Format("15:04") + " (8 h après la connexion)"
 			}
 		}
 	}
@@ -199,7 +208,8 @@ func (u *userSpace) githubAlerts() []Alert {
 	sort.Strings(kinds)
 	out := []Alert{}
 	for _, k := range kinds {
-		out = append(out, Alert{Kind: k, Text: core.ScrubMessage(m[k]), Color: "orange", Click: false, Project: pm[k]})
+		kind := k[strings.LastIndex(k, "|")+1:] // clé « projet|genre » (#349)
+		out = append(out, Alert{Kind: kind, Text: core.ScrubMessage(m[k]), Color: "orange", Click: false, Project: pm[k]})
 	}
 	return append(out, u.claudeUsageAlerts()...)
 }

@@ -12,3 +12,12 @@ func canonPath(p string) string {
 	}
 	return p
 }
+
+// canonExisting : canonPath d'un dossier qui existe ; ok faux s'il n'a pas pu être résolu (supprimé entre-temps).
+func canonExisting(p string) (string, bool) {
+	r, err := filepath.EvalSymlinks(filepath.Clean(p))
+	if err != nil {
+		return "", false
+	}
+	return filepath.Clean(r), true
+}

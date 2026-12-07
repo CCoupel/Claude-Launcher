@@ -21,18 +21,22 @@ import (
 // backends.yaml) et l'environnement fusionné avec la provenance de chaque
 // élément. Mêmes validations que le chargement réel (un seul code).
 
+// PackagesConvertedNote : note affichée avec les entrées converties de packages_by_manager.
+const PackagesConvertedNote = "converti depuis packages_by_manager (obsolète) — enregistrer écrit la forme unique"
+
 // EnvModel : env.yaml du projet en modèle (clés absentes : listes vides).
 type EnvModel struct {
-	Image             string              `json:"image"`
-	Packages          []string            `json:"packages"`
-	PackagesByManager map[string][]string `json:"packages_by_manager"`
-	Setup             []string            `json:"setup"`
-	Watch             []string            `json:"watch"`
-	OnStart           []string            `json:"on_start"`
-	Local             []string            `json:"local"`
-	Mounts            []MountModel        `json:"mounts"`
-	Prefer            string              `json:"prefer"`
-	Env               map[string]string   `json:"env"` // variables du projet (#285) : NOM → valeur
+	Image        string            `json:"image"`
+	Packages     []string          `json:"packages"`
+	PackagesNote string            `json:"packages_note"` // non vide : le fichier portait packages_by_manager (obsolète), converti dans « packages » — enregistrer écrit la forme unique
+	Timeouts     map[string]int    `json:"timeouts"`      // délais du démarrage (conteneurs d'utilisateur) : clés présentes seulement
+	Setup        []string          `json:"setup"`
+	Watch        []string          `json:"watch"`
+	OnStart      []string          `json:"on_start"`
+	Local        []string          `json:"local"`
+	Mounts       []MountModel      `json:"mounts"`
+	Prefer       string            `json:"prefer"`
+	Env          map[string]string `json:"env"` // variables du projet (#285) : NOM → valeur
 }
 
 // MountModel : un montage en plus ; RO absent = lecture seule par défaut.
@@ -43,7 +47,7 @@ type MountModel struct {
 
 // ReadEnvModel : modèle d'un env.yaml (contenu vide : modèle vide).
 func ReadEnvModel(content []byte) (EnvModel, error) {
-	m := EnvModel{Packages: []string{}, PackagesByManager: map[string][]string{}, Setup: []string{}, Watch: []string{},
+	m := EnvModel{Packages: []string{}, Timeouts: map[string]int{}, Setup: []string{}, Watch: []string{},
 		OnStart: []string{}, Local: []string{}, Mounts: []MountModel{}, Env: map[string]string{}}
 	var e EnvSpec
 	if err := yaml.Unmarshal(content, &e); err != nil {
@@ -58,8 +62,14 @@ func ReadEnvModel(content []byte) (EnvModel, error) {
 			*p.dst = p.src
 		}
 	}
-	for k, v := range e.PackagesByManager {
-		m.PackagesByManager[k] = v
+	if pp, err := ParsePackages(e.Packages, e.PackagesByManager, PkgLoose); err == nil {
+		m.Packages = append([]string{}, pp.Entries...)
+		if pp.Converted {
+			m.PackagesNote = PackagesConvertedNote
+		}
+	}
+	for k, v := range e.Timeouts {
+		m.Timeouts[k] = v
 	}
 	for _, mt := range e.Mounts {
 		m.Mounts = append(m.Mounts, MountModel{Path: mt.Path, RO: mt.RO})
@@ -106,8 +116,9 @@ func MergedEnvLines(proj string, projectContent []byte) ([]MergedLine, error) {
 	return mergedLines(p, t, l), nil
 }
 
-// MergedUserEnvLines : MergedEnvLines d'un projet d'UTILISATEUR — textes lus par exec, AUCUN env.yaml du launcher (jamais celui de l'administrateur).
-func MergedUserEnvLines(projectContent, templateContent []byte) ([]MergedLine, error) {
+// MergedUserEnvLines : MergedEnvLines d'un projet d'UTILISATEUR — textes lus par exec ; common : l'environnement COMMUN de l'utilisateur (Mes paramètres › Conteneurs, users/<uid>/env.yaml : paquets, setup,
+// on_start, délais), origine « common » ; jamais l'env.yaml du launcher de l'administrateur. Même fusion qu'à l'ouverture (commun → template → projet, #347).
+func MergedUserEnvLines(projectContent, templateContent []byte, common EnvSpec) ([]MergedLine, error) {
 	var p, t EnvSpec
 	var err error
 	if len(strings.TrimSpace(string(projectContent))) > 0 {
@@ -120,10 +131,13 @@ func MergedUserEnvLines(projectContent, templateContent []byte) ([]MergedLine, e
 			return nil, err
 		}
 	}
-	return mergedLines(p, t, EnvSpec{}), nil
+	return mergedLinesFrom(p, t, common, "common"), nil
 }
 
-func mergedLines(p, t, l EnvSpec) []MergedLine {
+func mergedLines(p, t, l EnvSpec) []MergedLine { return mergedLinesFrom(p, t, l, "launcher") }
+
+// mergedLinesFrom : mergedLines ; lname : origine annoncée pour l'environnement de niveau « launcher » (« launcher » chez l'admin, « common » chez l'utilisateur).
+func mergedLinesFrom(p, t, l EnvSpec, lname string) []MergedLine {
 	var out []MergedLine
 	add := func(text, from string) { out = append(out, MergedLine{text, from}) }
 
@@ -166,36 +180,36 @@ func mergedLines(p, t, l EnvSpec) []MergedLine {
 			add("  - "+it.text, it.from)
 		}
 	}
-	list("packages", union3(tag("launcher", l.Packages), tag("template", t.Packages), tag("project", p.Packages)))
-	mgrs := map[string]bool{}
-	for _, e := range []EnvSpec{l, t, p} {
-		for k := range e.PackagesByManager {
-			mgrs[k] = true
-		}
-	}
-	names := make([]string, 0, len(mgrs))
-	for k := range mgrs {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	if len(names) > 0 {
-		add("packages_by_manager:", "")
-		for _, k := range names {
-			if items := union3(tag("launcher", l.PackagesByManager[k]), tag("template", t.PackagesByManager[k]), tag("project", p.PackagesByManager[k])); len(items) > 0 {
-				add("  "+k+":", "")
-				for _, it := range items {
-					add("    - "+it.text, it.from)
-				}
-			}
-		}
-	}
+	list("packages", union3(tag(lname, l.Packages), tag("template", t.Packages), tag("project", p.Packages)))
 	// étapes : jamais dédoublonnées, dans l'ordre d'exécution
 	steps := func(name string, ls, ts, ps []string) {
-		all := append(append(tag("launcher", ls), tag("template", ts)...), tag("project", ps)...)
+		all := append(append(tag(lname, ls), tag("template", ts)...), tag("project", ps)...)
 		list(name, all)
 	}
 	steps("setup", l.Setup, t.Setup, p.Setup)
 	steps("on_start", l.OnStart, t.OnStart, p.OnStart)
+	// délais du démarrage (#328) : clé par clé, le plus spécifique l'emporte (projet > template > commun) ; origine de chaque valeur
+	if lname == "common" && len(l.Timeouts)+len(t.Timeouts)+len(p.Timeouts) > 0 { // aperçu utilisateur seulement : ignoré pour les conteneurs de l'admin
+		from := map[string]string{}
+		val := map[string]int{}
+		for _, src := range []struct {
+			n string
+			m EnvTimeouts
+		}{{lname, l.Timeouts}, {"template", t.Timeouts}, {"project", p.Timeouts}} {
+			for k, v := range src.m {
+				from[k], val[k] = src.n, v
+			}
+		}
+		keys := make([]string, 0, len(val))
+		for k := range val {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		add("timeouts:", "")
+		for _, k := range keys {
+			add("  "+k+": "+strconv.Itoa(val[k]), from[k])
+		}
+	}
 	list("watch", union3(tag("template", t.Watch), tag("project", p.Watch)))
 	list("local", union3(tag("template", t.Local), tag("project", p.Local)))
 	var mounts []item

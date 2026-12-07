@@ -176,7 +176,8 @@ func (e Engine) runInCtx(ctx context.Context, d time.Duration, obj string, argv 
 			return nil
 		}
 		msg := ScrubMessage(firstLine(string(out)+eb.b.String(), err))
-		if !isContainerGone(msg) {
+		// « conteneur disparu » se juge sur stderr et l'erreur d'exec SEULEMENT : une commande qui a tourné et écrit « no such container » sur sa sortie standard ne doit jamais être rejouée (#320 nit 4)
+		if !isContainerGone(ScrubMessage(firstLine(eb.b.String(), err))) {
 			return errors.New("commande dans le conteneur impossible : " + msg)
 		}
 		if r := e.bootstrapRefusal(obj); r != "" { // conteneur arrêté sur un refus du bootstrap : sa raison, sans reprise
@@ -193,19 +194,22 @@ func (e Engine) runInCtx(ctx context.Context, d time.Duration, obj string, argv 
 	}
 }
 
-// DeleteProject : supprime le dossier du projet (dans le conteneur) puis l'objet ; refuse un objet d'un autre uid. Jamais le volume ni le PVC.
-func (sp Space) DeleteProject(e Engine, cat, name string) error {
+// DeleteProjectObject : supprime l'OBJET d'exécution du projet (StatefulSet, ou conteneur sans `-v`) ; refuse un objet d'un autre uid ; objet absent = succès
+// (reprise sûre). Ne démarre rien, ne touche ni au dossier, ni au PVC, ni au volume (#344, remplace l'ancien DeleteProject).
+func (sp Space) DeleteProjectObject(e Engine, cat, name string) error {
 	obj := e.ObjectName(cat, name)
 	if err := e.ownerOf(obj); err != nil {
-		return err
-	}
-	if err := e.StartUserProject(cat, name); err != nil {
-		return err
-	}
-	if err := e.runIn(obj, "rm", "-rf", "--", UserProjectDir(cat, name)); err != nil {
+		if isObjectAbsent(err) {
+			return nil
+		}
 		return err
 	}
 	return e.removeObject(obj)
+}
+
+func isObjectAbsent(err error) bool {
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "not found") || strings.Contains(m, "no such") || strings.Contains(m, "introuvable")
 }
 
 func (e Engine) ownerOf(obj string) error {
@@ -220,10 +224,13 @@ func (e Engine) OwnerOf(obj string) error { return e.ownerOf(obj) }
 
 func (e Engine) removeObject(obj string) error {
 	if e.B.K8s() {
-		return e.kcmd("delete", "statefulset", obj, "--wait=true").Run()
+		return e.kcmd("delete", "statefulset", obj, "--wait=true", "--ignore-not-found").Run()
 	}
 	_ = e.cmd("stop", obj).Run()
-	return e.cmd("rm", "-f", obj).Run()
+	if out, err := e.cmd("rm", "-f", obj).CombinedOutput(); err != nil && !isObjectAbsent(errors.New(string(out))) {
+		return err
+	}
+	return nil
 }
 
 // MoveProject : déplace/renomme un projet DANS LE MÊME backend : dossier déplacé dans le conteneur (mv --), puis objet recréé aux nouveaux labels.
@@ -439,6 +446,7 @@ func (e Engine) objectImage(obj string) string {
 type CreateOpts struct {
 	Source, URL, Remote, Image string
 	Progress                   func(step string, pct int)
+	Phase                      func(phase string) // libellé de la phase du démarrage, « <groupe> : <texte> » (newJob.steps[].phase, #335)
 }
 
 // gitHardening : options de git dans un dépôt potentiellement hostile (aucun programme lancé par le .git/config du projet).
@@ -501,7 +509,7 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	obj := e.ObjectName(cat, name)
 	for _, x := range objs {
 		if x.Name == obj {
-			return errors.New("un projet porte déjà ce nom")
+			return ErrNameTaken
 		}
 	}
 	image := o.Image
@@ -510,6 +518,12 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	}
 	progress("création du conteneur", 15)
 	if err := e.CreateUserProject(cat, name, image); err != nil {
+		if ctx.Err() != nil { // annulée pendant la création : l'objet a pu être créé juste avant l'arrêt de la commande — retiré, jamais laissé orphelin ; mais JAMAIS si le nom était déjà pris : l'objet qui existe est celui d'un autre projet
+			if !isNameTaken(err) {
+				e.discardProject(cat, name, false)
+			}
+			return context.Canceled
+		}
 		return err
 	}
 	release() // le nom et le quota sont réservés (l'objet existe) : le verrou ne couvre PAS la durée du clone
@@ -524,23 +538,46 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	}
 	// échec de démarrage lié à l'ENVIRONNEMENT (bootstrap refusé, outils manquants, réseau, droits) : le projet, son objet et son dossier sont CONSERVÉS (arrêtés, pas de boucle de redémarrage) ;
 	// l'utilisateur change l'image ou les options puis rouvre. Seul l'abandon par l'utilisateur annule la création.
+	recorded := false
+	if o.Phase != nil {
+		ctx = withPhaseHook(ctx, o.Phase)
+	}
+	ctx = withFailRecorder(ctx, func(msg string) { recorded = true; e.writeFail(cat, name, msg) })
 	keep := func(err error) error {
 		if ctx.Err() != nil {
 			return fail(err)
 		}
+		if !recorded { // délai, démarrage refusé : le conteneur tourne encore (ou l'objet est lisible) : la cause est rangée avant l'arrêt
+			e.writeFail(cat, name, err.Error())
+		}
 		e.stopObj(obj)
 		if strings.Contains(err.Error(), "conservé") { // le message nommé le dit déjà (outils manquants)
-			return err
+			return &ProjectKeptError{Msg: err.Error()}
 		}
-		return fmt.Errorf("%s — le projet est conservé (arrêté) : change l'image ou rouvre-le pour réessayer", err.Error())
+		return &ProjectKeptError{Msg: fmt.Sprintf("%s — le projet est conservé (arrêté) : change l'image ou rouvre-le pour réessayer", err.Error())}
 	}
 	progress("démarrage", 30)
 	if err := e.startRaw(cat, name); err != nil {
 		return keep(err)
 	}
 	// le conteneur doit avoir FINI son démarrage (marqueur) avant tout exec : sinon « container not found » ; s'il s'est arrêté sur un refus du bootstrap, c'est cette raison qui est dite
-	if err := e.waitUserReady(obj, io.Discard, userReadyWait); err != nil {
-		return keep(err)
+	// premier démarrage avec l'environnement COMMUN seul (celui du projet n'est lisible qu'une fois le conteneur démarré) : le démarrage l'attend, puis joue paquets et setup ; l'ouverture compare ensuite l'environnement
+	// complet (template, projet) à celui-ci et redémarre le conteneur avant la première session s'il diffère (#328)
+	atEnv, werr := e.waitUserReadyEnv(ctx, obj, io.Discard, userReadyWait, true)
+	if werr != nil {
+		return keep(werr)
+	}
+	if atEnv {
+		first := envGroups{Project: EnvSpec{Image: image}}
+		if cs, cerr := UserSpace(e.B.uid); cerr == nil {
+			first.Common, _ = cs.UserEnvSpecNote()
+		}
+		if err := e.deliverUserEnv(ctx, obj, first); err != nil {
+			return keep(err)
+		}
+		if err := e.waitUserReady(ctx, obj, io.Discard, time.Duration(first.merged().UserReadyCeiling())*time.Second); err != nil {
+			return keep(err)
+		}
 	}
 	// échec fermé : « absent » doit être AFFIRMÉ sur la sortie standard (un code de sortie 1 est ambigu : kubectl exec l'emploie aussi pour ses propres
 	// erreurs) ; toute autre issue (délai, exec en erreur, sortie vide ou autre) laisse « préexistant » — le dossier n'est jamais effacé
@@ -772,5 +809,11 @@ func (e Engine) WriteUserEnv(cat, name string, content []byte) error {
 	if err := e.ownerOf(obj); err != nil {
 		return err
 	}
-	return e.safeWrite(obj, UserProjectDir(cat, name)+"/env.yaml", content, maxUserEnvFile)
+	e.migrateUserEnv(cat, name, io.Discard) // un env.yaml seulement à la racine est d'abord déplacé : jamais deux fichiers (le repli de lecture reste sans ambiguïté)
+	return e.safeWrite(obj, UserEnvPathOf(cat, name, "env.yaml"), content, maxUserEnvFile)
 }
+
+// ProjectKeptError : la création a échoué après la création du conteneur ; le projet est conservé arrêté (règle #302). Drapeau explicite pour l'appelant (newJob.kept), sans lire le texte du message.
+type ProjectKeptError struct{ Msg string }
+
+func (e *ProjectKeptError) Error() string { return e.Msg }

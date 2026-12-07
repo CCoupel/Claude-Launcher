@@ -1,0 +1,131 @@
+<!--
+mockup:
+  composant: project_tree
+  feature: cause_arret
+  version: 7.1.1
+  type: ui
+  issue: "#309"
+  validee_le: 2026-12-02
+  proposition_retenue: "B — Pastille de cause"
+  complete: []
+  remplace: []
+-->
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>project_tree — cause d'arrêt (#309)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E">
+<style>
+:root {
+  --type: #2f6fed;
+  --bg: #0F1217; --bg-deep: #0B0D11; --panel: #12151B; --card-head: #1E232C; --line: #1F242D; --line2: #262C36;
+  --text: #E6E8EC; --text2: #C9CED6; --muted: #8B93A1; --dim: #5B6372;
+  --green: #6EE7A8; --blue: #7AA7FF; --orange: #F0A868; --yellow: #F5D76B; --red: #F87171; --cyan: #67D4E8;
+  --accent: #60CDFF; --hover: rgba(255,255,255,.055); --selbg-focus: rgba(96,205,255,.16);
+  --alert-orange: #3A2818; --alert-red: #3A1818;
+  --ui: "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg-deep); color: var(--text); font-family: var(--ui); font-size: 13px; }
+body { border-top: 6px solid var(--type); }
+header.top { padding: 12px 16px 6px; }
+header.top h1 { margin: 0 0 4px; font-size: 16px; }
+header.top p { margin: 2px 0; color: var(--muted); font-size: 12px; max-width: 1100px; }
+section[data-proposition] { display: none; padding: 14px 16px 24px; }
+section[data-proposition].on { display: block; }
+.win { display: flex; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; max-width: 1100px; min-height: 420px; background: var(--bg); }
+.nav { width: 330px; flex: none; background: var(--bg-deep); border-right: 1px solid var(--line); padding: 6px 4px; }
+.newproj { padding: 6px 12px; color: var(--orange); font-weight: 500; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.row { position: relative; display: flex; align-items: center; gap: 3px; height: 19px; line-height: 19px; padding: 0 6px 0 2px; border-radius: 3px; white-space: nowrap; }
+.row:hover { background: var(--hover); }
+.row.cur { background: var(--selbg-focus); }
+.row.cur::before { content: ""; position: absolute; left: 0; top: 50%; width: 3px; height: 11px; margin-top: -5.5px; border-radius: 2px; background: var(--accent); }
+.ind { flex: none; }
+.chev { width: 10px; flex: none; color: #9AA3B2; font-size: 9px; text-align: center; }
+.dot { width: 12px; flex: none; text-align: center; font-family: var(--mono); font-size: 12px; }
+.name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
+.row.cat .name, .row.root .name { font-weight: 600; color: var(--text2); }
+.rel { flex: none; color: var(--muted); font-family: var(--mono); font-size: 11px; }
+.cols { flex: none; font-family: var(--mono); font-size: 12px; color: var(--muted); width: 34px; text-align: right; }
+.stlabel { flex: none; font-size: 11px; color: var(--dim); margin-left: 4px; }
+.row.stopped .name { color: var(--muted); }
+.row.open { background: color-mix(in srgb, #1F4FD1 70%, transparent); }
+.row.open .name { font-weight: 700; color: #fff; }
+.row.gone .name { color: var(--red); }
+.t-dim { color: var(--dim); } .t-green { color: var(--green); } .t-orange { color: var(--orange); } .t-red { color: var(--red); } .t-yellow { color: var(--yellow); }
+/* B */
+.pill { flex: none; font-size: 10.5px; padding: 0 5px; line-height: 14px; border-radius: 7px; background: var(--alert-orange); color: var(--orange); border: 1px solid #6a4a2c; margin-left: 4px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+.main { flex: 1; min-width: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.card { border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; }
+.card .ch { padding: 5px 10px; background: var(--card-head); font-weight: 600; }
+.card .ch .dim { font-weight: 400; color: var(--dim); }
+.card .cb { padding: 7px 10px; font-size: 12px; line-height: 1.55; }
+.sb { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.dim { color: var(--dim); }
+.cardwarn { border: 1px solid var(--orange); border-radius: 6px; padding: 4px 10px; background: var(--alert-orange); color: var(--orange); font-size: 12px; line-height: 1.45; }
+.cardwarn b { color: #ffd2a8; }
+.kv { display: grid; grid-template-columns: 120px 1fr; gap: 2px 8px; }
+.kv span:nth-child(odd) { color: var(--muted); }
+.tip { position: relative; }
+.bubble { position: absolute; left: 150px; top: 20px; z-index: 5; background: #222833; border: 1px solid var(--line2); border-radius: 6px; padding: 6px 8px; width: 300px; font-size: 11.5px; color: var(--text2); white-space: normal; line-height: 1.4; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.note { margin-top: 12px; max-width: 1100px; color: var(--muted); font-size: 12px; }
+.note li { margin: 2px 0; }
+.legend { color: var(--dim); font-size: 11px; padding: 6px 12px; border-top: 1px solid var(--line); margin-top: 8px; }
+@media (max-width: 760px) { .win { flex-direction: column; } .nav { width: auto; border-right: 0; border-bottom: 1px solid var(--line); } .bubble { left: 20px; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Arbre des projets et carte ÉTAT — cause d'un échec d'environnement sur la ligne du projet arrêté (#309)</h1>
+  <p>Projet arrêté après un échec d'environnement (outils manquants, bootstrap refusé, démarrage trop long). La cause est conservée dans l'état du projet (sur le backend — k8s : <code>cl.meta</code> ; docker/podman : <code>state.json</code> écrit avant l'arrêt, ou journal du conteneur pour un refus du bootstrap) et reste affichée après F5 et redémarrage du launcher, jusqu'au prochain « Ouvrir » réussi. Un nouvel échec remplace la cause.</p>
+  <p>Les états existants de la ligne (#275 M2 A : arrêté grisé et daté, introuvable en rouge, backend injoignable ⊘, pastille « ❓ en attente ») sont inchangés. Sélection : <b>toto/test2</b>.</p>
+  <p><b>Proposition retenue : B — Pastille de cause</b> (validée au GATE 2 le 2026-12-02) — l'état « arrêté » reste tel quel (○ gris, daté) ; la cause courte s'ajoute en pastille orange, même forme que « ❓ en attente » (#223) ; message complet en infobulle et dans la carte ÉTAT.</p>
+</header>
+
+<!-- ================= B ================= -->
+<section data-proposition="B" class="on">
+  <div class="win">
+    <div class="nav">
+      <div class="newproj">+ Nouveau projet</div>
+      <div class="row root"><span class="chev">▾</span><span class="name">QUALIF-k8s</span></div>
+      <div class="row cat"><span class="ind" style="width:9px"></span><span class="chev">▾</span><span class="name">toto</span></div>
+      <div class="row open"><span class="ind" style="width:18px"></span><span class="dot t-green">●</span><span class="name">site-web</span><span class="rel">v1.4.0</span><span class="cols">✓</span></div>
+      <div class="row"><span class="ind" style="width:18px"></span><span class="dot t-green">○</span><span class="name">api</span><span class="rel">v0.9.2</span><span class="cols">↑2</span></div>
+      <div class="row stopped"><span class="ind" style="width:18px"></span><span class="dot t-dim">○</span><span class="name">notes</span><span class="stlabel">arrêté</span></div>
+      <div class="row stopped cur tip"><span class="ind" style="width:18px"></span><span class="dot t-dim">○</span><span class="name">test2</span><span class="stlabel">arrêté</span><span class="pill">⚠ outils manquants</span>
+        <div class="bubble">échec d'environnement le 02/12 10:41 :<br><b>outils manquants dans le conteneur : tmux git</b> — installation échouée (dépôts de la distribution injoignables ?)<br>Ouvrir pour réessayer.</div></div>
+      <div class="row stopped"><span class="ind" style="width:18px"></span><span class="dot t-dim">○</span><span class="name">data-lake</span><span class="stlabel">arrêté</span><span class="pill">⚠ stockage refusé</span></div>
+      <div class="row cat"><span class="ind" style="width:9px"></span><span class="chev">▾</span><span class="name">perso</span></div>
+      <div class="row stopped"><span class="ind" style="width:18px"></span><span class="dot t-dim">○</span><span class="name">bac-a-sable</span><span class="stlabel">arrêté</span><span class="pill">⚠ démarrage trop long</span></div>
+      <div class="row gone"><span class="ind" style="width:18px"></span><span class="dot t-red">✗</span><span class="name">ancien</span><span class="stlabel">introuvable</span></div>
+      <div class="row root"><span class="chev">▾</span><span class="name">srv1-docker</span></div>
+      <div class="row"><span class="ind" style="width:9px"></span><span class="dot t-dim">⊘</span><span class="name">outils</span></div>
+      <div class="legend">pastille orange = cause du dernier échec d'environnement · infobulle = message complet</div>
+    </div>
+    <div class="main">
+      <div class="card"><div class="ch">◈ ÉTAT · test2 · arrêté</div>
+        <div class="cb">
+          <div class="sb"><span class="t-orange">○ arrêté</span><span class="dim">· état du 02/12 10:41 (il y a 12 min)</span></div>
+          <div class="sb" style="margin-top:4px"><span class="t-orange">⚠ dernier échec :</span><span>outils manquants dans le conteneur : tmux git — installation échouée (dépôts de la distribution injoignables ?) ; rouvre-le pour réessayer.</span></div>
+          <div class="kv" style="margin-top:6px"><span>backend</span><span>QUALIF-k8s</span><span>image</span><span>ubuntu:26.10</span><span>dépôt</span><span class="dim">état non connu — F5 pour démarrer le projet et le lire</span></div>
+        </div></div>
+      <div class="card"><div class="ch">Git <span class="dim">· projet arrêté</span></div><div class="cb dim">projet arrêté — F5 pour le démarrer</div></div>
+      <div class="card"><div class="ch">Fichiers <span class="dim">· projet arrêté</span></div><div class="cb dim">—</div></div>
+    </div>
+  </div>
+</section>
+
+<div class="note" style="padding:0 16px 20px">
+  <b>Règles</b>
+  <ul>
+    <li>Causes courtes (liste fermée, fournie par le serveur) : « outils manquants », « stockage refusé », « privilèges », « démarrage trop long », « échec du démarrage » (autre). Le message complet est celui déjà filtré (<code>ScrubMessage</code>) de la création / ouverture.</li>
+    <li>La cause disparaît au prochain « Ouvrir » réussi ; un nouvel échec la remplace. F5 et le redémarrage du launcher la conservent.</li>
+    <li>Périmètre : projets d'un utilisateur (espace web) ; les projets de l'administrateur ne sont pas concernés.</li>
+  </ul>
+</div>
+
+</body>
+</html>

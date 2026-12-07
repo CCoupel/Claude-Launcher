@@ -2,6 +2,7 @@ package core
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -32,8 +33,10 @@ type CtrOpen struct {
 
 // CtrOpenIO : terminal du projet et fonctions de l'interface.
 type CtrOpenIO struct {
-	Out   io.Writer
-	In    *bufio.Reader
+	Out io.Writer
+	In  *bufio.Reader
+	// Ctx : annule l'ouverture (onglet fermé, Fermer / Forcer) — l'attente du démarrage et celle du verrou de projet s'arrêtent en moins de 2 s et libèrent le projet ; nil : jamais annulée (#353)
+	Ctx   context.Context
 	Start func() []byte          // script de démarrage (vide : attendu jusqu'à 5 s)
 	Size  func() (int, int)      // taille de la première fenêtre du tmux du projet
 	Done  func()                 // appelée une fois la session prête (script consommé)

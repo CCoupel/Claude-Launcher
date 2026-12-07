@@ -15,7 +15,7 @@ import (
 //	type ObjMeta struct{ Name string; Labels, Annotations map[string]string; Running bool }
 //	func OwnedProjects(uid string, objs []ObjMeta) []ObjMeta                        // cl.launcher=ng2 ET cl.user==uid ; hors cl.state=old / cl.recreate-of
 //	func (sp Space) CreateProject(e Engine, cat, name, repo string) error           // objet labellisé (+ clone dans le conteneur si repo), limite maxProjects
-//	func (sp Space) DeleteProject(e Engine, cat, name string) error                 // dossier puis objet ; refuse un objet dont cl.user ≠ uid
+//	func (sp Space) DeleteProjectObject(e Engine, cat, name string) error           // objet seulement ; refuse un objet dont cl.user ≠ uid
 //	func (sp Space) MoveProject(e Engine, cat, name, newCat, newName string) error  // même backend seulement
 //	type ProjectMeta struct{ Branch string; Dirty bool; Ahead, Behind int; Head, Tpl string; Team []string; Seen time.Time }
 //	func BuildClMeta(m ProjectMeta) (string, error)                                 // JSON ≤ 4 Kio, schéma fixe, marshalé par Go
@@ -163,7 +163,7 @@ func TestProj275AucunGitDuLauncher(t *testing.T) {
 	_ = sp.CreateProject(e, "cat", "proj", "")
 	_ = sp.CreateProject(e, "cat", "clone", "https://github.com/CCoupel/Claude-Launcher.git")
 	_ = sp.MoveProject(e, "cat", "proj", "cat2", "proj2")
-	_ = sp.DeleteProject(e, "cat2", "proj2")
+	_ = sp.DeleteProjectObject(e, "cat2", "proj2")
 	if b, _ := os.ReadFile(glog); len(b) != 0 {
 		t.Errorf("git du launcher lancé pour un projet d'utilisateur : %s", b)
 	}
@@ -175,7 +175,7 @@ func TestProj275SupprimerEtDeplacer(t *testing.T) {
 	owner := filepath.Join(r.dir, "owner")
 	_ = os.WriteFile(owner, []byte("github-10"), 0o644)
 	_ = os.Remove(r.log)
-	if err := sp.DeleteProject(e, "cat", "proj"); err == nil {
+	if err := sp.DeleteProjectObject(e, "cat", "proj"); err == nil {
 		t.Error("suppression d'un objet d'un autre utilisateur acceptée")
 	}
 	if err := sp.MoveProject(e, "cat", "proj", "cat2", "proj2"); err == nil {
@@ -196,7 +196,7 @@ func TestProj275SupprimerEtDeplacer(t *testing.T) {
 		t.Errorf("déplacement : dossier déplacé (mv -- …) puis objet recréé aux nouveaux labels attendus :\n%s", j)
 	}
 	_ = os.Remove(r.log)
-	if err := sp.DeleteProject(e, "cat2", "proj2"); err != nil {
+	if err := sp.DeleteProjectObject(e, "cat2", "proj2"); err != nil {
 		t.Fatalf("suppression : %v", err)
 	}
 	j = strings.Join(r.calls(), "\n")

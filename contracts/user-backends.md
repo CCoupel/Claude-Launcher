@@ -274,9 +274,23 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
 
 ### Droits vérifiés à l'enregistrement (`backendTest` étendu)
 
-- k8s : `SelfSubjectAccessReview` sur les verbes requis dans le namespace (statefulsets CRUD + scale, pods
-  get/list/watch/delete, `pods/exec` create, pvc get, events list). S'il en manque, refus avec la Role à appliquer
-  (documentée). Des droits **au-delà** du namespace (`*` sur `*`, ressources de cluster) donnent un **avertissement**
+- k8s : `SelfSubjectAccessReview` sur les verbes requis dans le namespace : `statefulsets` (create, get, list, patch,
+  delete), **`statefulsets/scale` (patch et update, les deux vérifiés)**, `pods` (get, list, watch, delete),
+  `pods/exec` (create), **`pods/log` (get, lecture seule)** **[NEW 20261204, décision de l'utilisateur, #328/#348]**,
+  `persistentvolumeclaims` (get), `events` (list).
+  - **Contrôle** (`backendTest` de l'utilisateur, et contrôle du launcher côté admin) : chaque sous-ressource par
+    `kubectl auth can-i <verbe> <ressource> --subresource=<sous-ressource>`, jamais « pods/log » écrit d'un bloc (lu
+    comme « le pod nommé log »). Droit manquant nommé : « droit manquant : get pods/log » (admin), « droits
+    manquants : … get pods/log … » (utilisateur), avec la Role minimale.
+  - **Role minimale suggérée** (`MinimalRole`) : « apiGroups [apps] statefulsets (create get list patch delete) et
+    statefulsets/scale (patch update) ; apiGroups [""] pods (get list watch delete), pods/exec (create), pods/log
+    (get), persistentvolumeclaims (get), events (list) ». Même liste pour le Role du chart (`helm-values.md`).
+  - **Usage de `pods/log`** : le **refus nommé du démarrage sur k8s** (#328, #348 : paquet introuvable, `setup` en
+    échec ou dépassé…) est lu par `kubectl logs` (journal courant, puis `--previous` après un redémarrage du
+    conteneur), borné et filtré par `ScrubMessage`. **Droit absent** : constatant que le conteneur est sorti puis
+    relancé, le launcher **arrête le projet** et dit, en message fixe sans la cause : « démarrage du conteneur refusé :
+    voir le journal du conteneur sur ton backend (le droit de lire ses journaux n'est peut-être pas accordé au
+    compte) » (dev-backend d2d39c9, F16). Des droits **au-delà** du namespace (`*` sur `*`, ressources de cluster) donnent un **avertissement**
   (P19 tranché), sans refus : « Compte plus puissant que nécessaire. Le coffre est en clair : préfère un ServiceAccount
   limité au namespace » + la Role minimale suggérée. Risque documenté (`backends-utilisateur.md`). `insecure-skip-tls-verify` est accepté avec
   l'avertissement « certificat de l'API non vérifié » (même logique que `tls.verify: false`).
@@ -556,7 +570,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | **F5** | API + exec | démarre le conteneur s'il est arrêté (sans session claude), relit l'état, met à jour `cl.meta` (k8s) |
 | Fermer / Forcer fermer | API + exec | comme aujourd'hui (#269) : fin de session puis arrêt du conteneur. **Pas d'arrêt automatique** (P17). **Relance** : seulement sur action explicite (Ouvrir, F5), jamais par le sondage de 10 s **(P20 tranché)** |
 | Déplacer / renommer | conteneur (démarré au besoin) | dans le **même** backend : déplacement du dossier + recréation de l'objet aux nouveaux labels ; vers un autre backend : refusé (hors v7.1.0) |
-| Supprimer | conteneur puis API | suppression du dossier (confirmation détaillée existante) puis de l'objet et de la trace |
+| Supprimer **[CHANGED #344, LOT-5 v7.1.1]** | onglet « 📁 Projet » seulement | vérification git (dernier état connu), dossier supprimé **seulement sur option**, puis objet et trace ; jamais le PVC ni le volume — **`project-delete.md`** |
 | Purger | launcher | trace seulement (§2) |
 | Approbation `env.yaml` (#215) | conteneur à la première ouverture | condensés lus dans le conteneur, approbation scellée (HMAC) écrite dans le volume du projet (§6 bis) |
 
@@ -608,19 +622,35 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - `--name=cl-<h8>-<cat>-<proj>`, `--hostname=<proj>`, labels du launcher ;
   - `--mount=type=volume,src=<volume>,dst=/space` (jamais `type=bind` ni `-v`) ;
   - `--workdir`, `-e HOME=/space/.claude/home`, `-e CLAUDE_CONFIG_DIR=/space/.claude`, `XDG_CONFIG_HOME`, `LANG`, `DISABLE_AUTOUPDATER` ;
+    (k8s : mêmes variables, plus `CL_START_MODE=files` seulement pendant l'état transitoire « fichiers » (§5 bis) **[#328,
+    GATE LOT-4]** ; docker/podman : jamais de `CL_START_MODE`, le mode passe par le marqueur `/etc/cl-files-only`) ;
   - options du client (`--cpus` `--memory` `--pids-limit` `--shm-size` `--gpus`, valeurs par expression stricte) ;
   - capacités et options de sécurité fixées par le launcher (D3 révisée, ci-dessous) ;
   - image validée (jamais un `-` initial), puis la commande `pid1` fixe.
-- **Démarrage root, traitement standard sans root (D3 révisée par P28, 2026-11-27)**. « Jamais root pour le traitement
-  standard ; root pour le bootstrap seulement. » Utilisateur du traitement : `uid 2000`, `gid 2000` par défaut,
+- **[CHANGED — sécurité, #NEW-D LOT-2 — P5' tranché le 2026-12-02] D3 « session sans root » abandonnée pour les
+  utilisateurs.** L'uid du traitement reste l'identité de la session, du `setup`, de `on_start` et de claude (jamais
+  root par défaut), mais il dispose de **`sudo` sans mot de passe**, pendant le démarrage et dans la session — modèle du
+  conteneur de l'admin v7.0.0 (`bootstrap.sh:71`). `no_new_privs` est retiré du conteneur et de tous les `setpriv`.
+  Risque accepté et conséquences : §8 « Risque accepté : sudo ». Le texte de D3 ci-dessous reste vrai pour le seul
+  `pid1` : root pour le démarrage, puis passage définitif à l'uid.
+- **Démarrage root, traitement standard sous l'uid (D3 révisée par P28, 2026-11-27 ; par P5', 2026-12-02)**. « Jamais root
+  par défaut pour le traitement standard ; root pour le bootstrap, et par `sudo` à la demande de l'utilisateur (P5'). » Utilisateur du traitement : `uid 2000`, `gid 2000` par défaut,
   surchargeable avec un uid et un gid **non nuls**, dans cet ordre :
   1. Helm `users.runAs.uid` / `users.runAs.gid` ;
   2. `run_as: {uid, gid}` du backend ;
   3. champs « Utilisateur » du projet (M4).
-  - **Bootstrap** (`pid1`, root) : installation des paquets système (`tmux`, `git`, `curl`, puis `gh` après « prêt »)
+  - **Bootstrap** (`pid1`, root) : installation des paquets système (`tmux`, `git`, `curl` et `gh`, puis les paquets demandés par l'utilisateur **[NEW #NEW-C]**, tous **avant** « prêt » — suivis du `setup` de l'utilisateur, **sous son uid**, toujours avant « prêt » **[NEW #NEW-C]** **[CHANGED #304, LOT-2 v7.1.1]**)
     par le gestionnaire de paquets de l'image, **sans** `sudo` ni création d'entrée `sudoers`, comme le démarrage actuel
     de l'admin. Ensuite, le `pid1` passe **définitivement** à l'utilisateur du traitement.
   - **Ordre du bootstrap** **[CHANGED #302, code `f03d19f`, `83d88ed`, `73af78d`]** :
+    0. **[NEW #317, v7.1.1] marqueur de début de démarrage** : première ligne écrite sur la sortie d'erreur,
+       `cl-boot <horodatage UTC>` (aucune valeur de l'utilisateur). Le launcher ne relit un refus du bootstrap
+       (`bootstrapRefusal`) que **dans les lignes situées après le dernier marqueur** du journal (`--tail=50`, sorties
+       standard **et** d'erreur du client `docker`/`podman`/`kubectl logs` fusionnées — le stderr du conteneur est rejoué
+       sur le stderr du client —, seule la **fin** de 32 Kio est gardée) ; journal
+       sans marqueur (conteneur créé avant la v7.1.1, ou marqueur sorti de la fenêtre lue) → **aucun refus rapporté**
+       (jamais d'arrêt d'un conteneur sur une ligne périmée ; l'attente se termine par son délai). k8s : le journal
+       `--previous` n'est lu que si le journal courant est vide ;
     1. **contrôles** : liens symboliques retirés (`.claude-launcher`, `.claude`, marqueur) ; refus d'un stockage étranger
        (I1, ci-dessous) ;
     2. **propriétaire** :
@@ -636,33 +666,214 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
        - `apt` borné (`Acquire::ForceIPv4`, délais HTTP de 10 s, 1 nouvel essai) ;
        - délai global `timeout 120` s (`CL_PKG_TIMEOUT`) ;
        - `apk` / `dnf` sinon ;
-       - un outil encore absent → marqueur `/space/.claude-launcher/tools-missing` (`tools-missing:<outils>`) ;
-    5. **« prêt »** : `/space/.claude-launcher/ready`. Le launcher l'attend **300 s au plus** (`userReadyWait`), puis, si
-       le marqueur `tools-missing` existe : refus nommé « outils manquants dans le conteneur : … — installation
-       échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer » (#302
+       - un outil encore absent → marqueur `tools-missing` (`tools-missing:<outils>`) ; tout chemin de repli (écriture
+         root en `O_EXCL`) retire aussi un `tools-missing` périmé (#320 nit 2) ;
+       - **[BREAKING #304, LOT-2 v7.1.1 — décisions E1 et P2 du 2026-12-02]** **`gh` est un outil requis**, installé
+         dans la même passe que `tmux git curl sudo`, avant « prêt » : une seule transaction `tmux git curl sudo gh`, un seul délai `CL_PKG_TIMEOUT` (**[CHANGED #359]** plus de délai ni d'appel séparé pour gh) ; repli paquet par paquet si la transaction échoue (gh absent des dépôts ne fait pas échouer tmux/git/curl/sudo, mais reste requis : refus `gh:norepo`). Règle de l'utilisateur : « si le
+         bootstrap ne se termine pas en succès, le projet ne s'ouvre pas ». Paquet `gh` (apt, dnf) ou `github-cli`
+         (apk) ; l'index `apt` déjà chargé est réutilisé ; délai unique de 120 s.
+         gh encore absent → `tools-missing`, refus nommé, projet conservé arrêté (étape 5). Le script distingue :
+         - **gh absent des dépôts de l'image** (`apt-cache show gh` / `apk search -x github-cli` / `dnf info gh` sans
+           résultat après un index à jour) → `tools-missing:gh:norepo` ;
+         - **installation échouée** (dépôt injoignable, délai) → `tools-missing:gh`.
+         Plus de marqueur `gh-install-tried` ni de règle des 900 s (**[REMOVED]**) : chaque démarrage réessaie.
+         **[NEW #328, GATE LOT-4]** Ces outils (`tmux git curl gh sudo`) sont **toujours installés** dans un conteneur
+         d'utilisateur, par le démarrage et pas par « Paquets » : ils servent au launcher (terminal, git, connexion gh)
+         et doivent exister même si l'environnement du projet est vide ou pas encore approuvé. L'utilisateur n'a pas à
+         les déclarer et ne peut pas les retirer. Un doublon dans « Paquets » est sans effet (déjà présent).
+         **[NEW #NEW-D, LOT-2, P5']** `sudo` rejoint les outils requis (`tmux git curl gh sudo`). Après les outils, le
+         démarrage root détermine le **nom réel de l'entrée `passwd` de l'uid** (`getent passwd <uid>`, sinon lecture de
+         `/etc/passwd`) **[CHANGED #330]** :
+         - l'image a déjà une entrée pour cet uid (ex. `node` / 2000) → ce nom est utilisé tel quel, entrée non modifiée ;
+         - sinon → entrée `cl` créée (`HOME` `/space/.claude/home`, shell `/bin/sh`), et groupe `cl` pour le gid s'il n'a
+           pas de groupe ;
+         - **[NEW #333]** dans les deux cas, **entrée `/etc/shadow`** du nom retenu posée si elle est absente, y compris
+           quand l'uid existe déjà dans `passwd` sans `shadow`. Sans elle, PAM refuse `sudo` (« Account validation
+           failure »). Le compte est **non verrouillé** et n'a **aucun mot de passe utilisable** : champ `*`. Jamais de
+           champ vide, qui permettrait une connexion sans mot de passe, ni de `!`, qui verrouille le compte. Aucun
+           vieillissement. Le fichier reste à root, `0640` ou `0600` selon l'image. Une entrée existante n'est jamais
+           modifiée.
+         Puis `/etc/sudoers.d/cl-user` : `<nom> ALL=(ALL) NOPASSWD: ALL`, `0440`, root, sans suivre de lien, vérifié par
+         `visudo -cf` s'il existe. Le nom lu dans l'image est validé (`^[a-z_][a-z0-9_.-]{0,31}$`) avant d'être écrit :
+         nom refusé ou `visudo` en échec → refus nommé « sudo inutilisable dans l'image ». **[NEW LOT-2, cycle 2]** Après
+         l'écriture du sudoers, le démarrage vérifie `sudo -n true` **sous l'uid** ; un échec donne le même refus nommé
+         et aucun `ready`. Le launcher affiche la phase (« installation des outils… ») ;
+       - **[CHANGED #NEW-B, LOT-2 v7.1.1]** journal unique `/var/log/cl-install.log` (outils requis dont gh ; puis paquets
+         et `setup` de l'utilisateur **[#NEW-C]**), ouvert par root hors volume, **borné** (fin de 1 Mio gardée à chaque
+         démarrage) : la sortie des gestionnaires de paquets n'est plus jetée. **[CHANGED LOT-2, cycle 2]** En `0600`
+         pendant l'installation. À la fin, les identifiants d'URL sont masqués (`://user:pass@` → `://***@`). Le journal
+         passe ensuite en `0644`, **lisible par l'uid du traitement**. Remplace `/var/log/cl-gh-install.log` (root seul, illisible pour
+         l'utilisateur à qui le bandeau le désignait) ;
+       - **[CHANGED #318, v7.1.1 — P1 tranché au GATE 2]** les marqueurs du démarrage (`ready`, `tools-missing`,
+         `gh-install-tried`) sont **liés au conteneur** (pas au projet), jamais communs aux projets d'un même volume :
+         dossier `CL_MARK=/var/lib/claude-launcher/` du système de fichiers du conteneur (hors volume ; créé par le
+         bootstrap root, donné à l'uid du traitement, écrit sous cet uid — jamais une écriture root qui suit un lien). Sous
+         k8s c'était déjà le cas (`/space` n'y est pas un volume) ; sous docker/podman, `/space` est le volume entier,
+         d'où le partage corrigé ici. Conteneur créé avant la v7.1.1 (sans label `cl.boot` ; `2` à `5` lisent le nouveau chemin) : le launcher lit encore
+         l'ancien chemin `/space/.claude-launcher/` (comportement inchangé jusqu'à sa recréation). Les marqueurs des hooks
+         `setup-<empreinte>` et le verrou `hooks.lock` suivent la même règle (P5 retenu) : un `setup` est donc rejoué
+         une fois par conteneur (recréation comprise) ;
+    **[NEW #NEW-C — décision de l'utilisateur du 2026-12-02 (amendements 1-2), LOT-4 v7.1.1 (P3)] L'environnement
+    du projet fait partie du démarrage** : « prêt » n'est posé qu'une fois les outils, gh, les **paquets** puis le
+    **`setup`** terminés ; l'ouverture n'a plus rien à rattraper ensuite (seul `on_start` reste par session). Numérotation
+    de la page d'état des lieux : son étape 5 = étape 4 ci-dessus, son « 5 bis » = étapes 4 bis et 4 ter ci-dessous.
+    Source : l'**environnement effectif** (fusion §7 bis : commun → template → projet), calculé par le launcher **après
+    l'approbation** (§6 bis) et transmis dans la **définition du conteneur** — jamais lu par le script dans le volume
+    (le script ne sait ni lire le YAML ni vérifier l'approbation scellée : un `env.yaml` cloné non approuvé n'atteint
+    jamais le conteneur). Variables du conteneur : `CL_PKGS` (**une seule liste**, entrées `[gestionnaire:]nom` canoniques séparées par une
+    espace, §7 bis « Format des paquets »),
+    `CL_SETUP` (commandes fusionnées, base64, 32 Kio au plus avant encodage), `CL_WATCH` (chemins `watch`),
+    **[CHANGED #335, LOT-6.2 — deux groupes, voir « Groupes Commun / Projet » ci-dessous]** : `CL_PKGS_COMMON` (paquets
+    du groupe **commun**) et `CL_PKGS` (paquets du groupe **projet**, sans ceux déjà dans `CL_PKGS_COMMON`) ;
+    `CL_SETUP_COMMON` (setup commun, base64) et `CL_SETUP` (setup du projet, base64) ; 32 Kio au plus pour les deux
+    setups réunis, avant encodage ;
+    `CL_TIMEOUT_PACKAGES`, `CL_TIMEOUT_SETUP`, `CL_TIMEOUT_SETUP_COMMAND` (délais effectifs, P6) ; empreinte
+    `cl.env=<16 hex>` (annotation k8s / label docker : empreinte à la création, informative). **Transport [CHANGED #328, LOT-4 :
+    réalisé ainsi]** : l'environnement du projet n'est connu qu'une fois les fichiers du projet lus dans le conteneur et
+    l'approbation vérifiée ; le launcher le dépose donc par un exec **sous l'uid** (stdin) dans `<dossier des marqueurs>/env`,
+    que le script attend (phase `env`, après gh et sudo) puis **lit sans l'exécuter** (liste fermée de noms, chaque valeur
+    revalidée). Même canal pour k8s et docker/podman : jamais dans un `argv`, un spec, un label ni un `docker inspect` ;
+    plus de `--env-file`. Le conteneur lancé par le launcher porte `DISABLE_AUTOUPDATER=1` (liste fermée existante) : c'est
+    ce qui active l'attente. Un test fige ce couplage : la variable dans les deux définitions (k8s, docker/podman) **et**
+    l'attente dans le script. Retirer la variable de la liste fermée sans changer le script ferait sauter les paquets et
+    le `setup` sans erreur. Le script retire le fichier `env` d'un démarrage précédent **avant** d'annoncer la phase,
+    puis attend **sans délai** (voir « Environnement du projet changé », démarrage hors ouverture). Le fichier est écrit
+    sous l'uid : le root le lit ligne à ligne, ne garde que les noms de la liste fermée, revalide chaque valeur et ne
+    l'exécute jamais. Cela ne donne rien de plus que le `sudo` de l'uid (§8). L'empreinte réelle du démarrage joué est le marqueur `env-fp` (sous l'uid), comparé à l'ouverture ;
+    `userBootVersion` passe à `4` (le script change : conteneurs antérieurs mis à niveau par le flux #327).
+    4 bis. **paquets de l'utilisateur, en root** (après gh) :
+       - chaque mot de `CL_PKGS` est **revalidé par le script** (même expression que §7 bis, `set -f`, sans expansion) ;
+         un mot refusé n'est jamais passé au gestionnaire ; le préfixe est résolu : `yum:` / `microdnf:` → `dnf:` ; une
+         entrée **sans préfixe** ou dont le préfixe est le gestionnaire de l'image (`apt-get` → `apt`, `apk`,
+         `dnf`/`yum`/`microdnf` → `dnf`) est gardée, **sans son préfixe** ; une entrée d'un autre gestionnaire est
+         ignorée (ligne au journal) ; les noms gardés sont dédoublonnés ;
+       - paquets déjà présents (`dpkg -s` / `apk info -e` / `rpm -q`) : rien n'est fait ;
+       - une transaction, puis paquet par paquet si elle échoue (le journal nomme chaque paquet en échec) ;
+         `apt` avec `--no-install-recommends` et un `policy-rc.d` qui refuse le démarrage de services pendant
+         l'installation (retiré ensuite) ;
+       - dépôts **configurés dans l'image** seulement : aucun ajout de dépôt, de clé, d'URL, de chemin ni de `.deb` ;
+       - délai `timeouts.packages` (défaut 300 s, réglable, §7 bis, P6) pour l'ensemble ;
+       - échec (**bloquant**, P4 décidé) : refus nommé « paquets non installés : `<liste>` — voir
+         `/var/log/cl-install.log` ; corrige la liste (Mes paramètres › Conteneurs ou env.yaml du projet) ou rouvre le
+         projet pour réessayer », `ready` non posé, projet **conservé arrêté** (#302), cause affichée (#309) ;
+       - **dernière étape root du démarrage** : après elle, plus aucune action root ne lit un fichier que le `setup`
+         ou la session ont pu modifier.
+    4 ter. **`setup`, sous l'uid du traitement** (après les paquets, dans le dossier du projet) :
+       - lancé par `setpriv` (même abandon de privilèges qu'à l'étape 7), environnement **propre** (`HOME`,
+         `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME`, `LANG`, `PATH` seulement : ni `CL_*`, ni jeton — aucun jeton n'est
+         jamais dans le `pid1`, §8 ; `sudo` ne les ajoute pas), descripteurs fermés sauf le journal (ajout seul) ;
+       - **root dans `setup` : par `sudo`** (P5', §8 « Risque accepté : sudo ») — `setpriv` **sans** `--no-new-privs` ;
+         une commande qui exige root écrit `sudo <commande>` (ex. `sudo apt-get install -y …`, `sudo tee /etc/…`) ;
+       - une commande par ligne, dans l'ordre, `sh -c` ; délais `timeouts.setup_command` (défaut 300 s) par commande et
+         `timeouts.setup` (défaut 900 s) pour l'ensemble, **réglables** (§7 bis, P6) ; la première commande en échec
+         arrête la suite ;
+       - **une fois par conteneur et par empreinte** : marqueur `setup-<empreinte>` (dossier des marqueurs du
+         conteneur, sous l'uid) ; empreinte = `CL_SETUP` + contenu des fichiers `CL_WATCH` (lus sous l'uid). Rejoué à
+         chaque nouveau conteneur ou pod (recréation, k8s : chaque démarrage, le système de fichiers du pod étant neuf) :
+         un `setup` doit être **idempotent** ;
+       - échec : refus nommé « setup en échec : `<commande>` (code `<n>`) — voir `/var/log/cl-install.log` ; le projet
+         est conservé arrêté ; corrige le setup ou rouvre pour réessayer », `ready` non posé, projet conservé arrêté
+         (#302), cause affichée (#309) ;
+       - progression : marqueur `phase` (sous l'uid) — `tools` (gh inclus, #359), `packages`, `setup <i>/<n>` — rafraîchi à
+         chaque étape ; le launcher l'affiche (« installation des paquets… », « setup 2/5 : `<commande>` »).
+    **Groupes Commun / Projet [CHANGED #335, LOT-6.2 — maquette M1 retenue `project_open__progression_phases`, GATE 2
+    du 2026-12-06 ; `cl.boot` `5` → `6`]** :
+       - **origine** : groupe **commun** = étapes du launcher (`withLauncher`) + commun de l'utilisateur (Mes paramètres ›
+         Conteneurs) ; groupe **projet** = `env-template.yaml` + `env.yaml` du projet. Le launcher calcule les deux
+         groupes (il connaît l'origine de chaque entrée) ; un paquet présent dans les deux reste dans le groupe commun ;
+       - **ordre d'exécution** (remplace « tous les paquets avant tout setup », §7 bis) : outils (`tools`) → `sudo` →
+         phase `env` → paquets communs (`pkgs-common`, root) → setup commun (`setup-common <i>/<n>`, uid) → paquets du
+         projet (`packages`, root) → setup du projet (`setup <i>/<n>`, uid) → `ready`. Un groupe vide est sauté (aucune
+         phase écrite). Les règles des étapes 4 bis et 4 ter s'appliquent **à chaque groupe** (revalidation, transaction
+         puis repli paquet par paquet, `sudo`, environnement propre, première commande en échec qui arrête tout) ; l'index
+         du gestionnaire n'est mis à jour qu'une fois par démarrage ;
+       - **délais** : `timeouts.packages` vaut pour les deux transactions réunies, `timeouts.setup` pour les deux setups
+         réunis, `timeouts.setup_command` par commande ; plafond d'attente du launcher inchangé ;
+       - **« une fois par empreinte », par groupe** : marqueurs `setup-common-<empreinte commune>` (empreinte =
+         `CL_SETUP_COMMON`) et `setup-<empreinte projet>` (empreinte = `CL_SETUP_COMMON` + `CL_SETUP` + fichiers
+         `CL_WATCH`) : un changement du setup commun rejoue les deux groupes ; un changement du projet ne rejoue que le
+         groupe projet ;
+       - **échecs** : messages inchangés (« paquets non installés : … », « setup en échec : `<commande>` (code `<n>`) … »),
+         projet conservé arrêté (#302), cause affichée (#309) ;
+       - **Progression affichée** (terminal de l'onglet pendant « Ouvrir », et `newJob.steps[].phase` de la création,
+         `desktop-dispatch.md` v7.1.1) :
+         - en-tête `⬡ <catégorie>/<nom> — <backend>` (inchangé), puis le titre **`Commun`** (« (socle et Mes paramètres ›
+           Conteneurs) ») avant la première phase commune et le titre **`Projet`** (« <catégorie>/<nom>
+           (env-template.yaml + env.yaml) ») avant la première phase du projet ; un groupe sans phase n'a pas de titre ;
+         - une ligne par phase observée : `tools` « installation des outils (tmux, git, curl, sudo, gh)… », `sudo`
+           « configuration de sudo… », `env` « transmission de l'environnement… », `pkgs-common` « paquets communs (<n>) :
+           <noms>… », `setup-common i/n` « setup commun <i>/<n> : <commande>… », `packages` « paquets du projet (<n>) :
+           <noms>… », `setup i/n` « setup du projet <i>/<n> : <commande>… » ; `<noms>` et `<commande>` viennent de
+           l'environnement **transmis par le launcher** (jamais lus dans le conteneur), filtrés comme une cause d'arrêt
+           (`SanitizeFailText` : contrôles C0/C1, bidi, balises) et coupés à 60 caractères (« … ») ;
+         - la ligne en cours est réécrite sur place (`\r` + effacement de ligne) avec le temps écoulé (« ◌ 12 s », jaune),
+           puis fermée par **`✓`** (vert, SGR 32) ou **`✗`** (rouge, SGR 31) suivi de la durée, au changement de phase, à
+           « prêt », à la phase `env` rendue à l'appelant, au refus, au délai ou à l'annulation ; une ligne ouverte est
+           toujours fermée avant tout autre texte écrit dans le terminal ; aucune autre séquence ANSI que SGR 0/1/2/31/32/33
+           et l'effacement de ligne ;
+         - les lignes « … démarrage du conteneur en cours (<n> s) » disparaissent ;
+         - **conteneur `cl.boot` = `5`** (ancienne définition, encore en marche) : phases `packages` / `setup i/n` sur
+           l'environnement fusionné, affichées sans titre de groupe (« paquets… », « setup <i>/<n> : <commande>… »).
+         - **version `cl.boot` illisible ou absente** (lecture impossible, valeur non numérique) : traitée comme un ancien
+           conteneur — l'environnement est livré **fusionné** dans `CL_PKGS` / `CL_SETUP` (le script courant lit aussi ces
+           variables), jamais perdu en silence ; au pire les éléments communs s'affichent dans le groupe « Projet ».
+         - **détail des phases affichées** (`phaseDetail`) : les secrets sont masqués avant la coupe à 60 caractères
+           (identifiants d'URL, `Bearer`/`Basic`, `NOM=valeur`, options longues `--password` / `--token` / `--secret`…).
+           **Limite connue (mineur 21)** : les options courtes (`-u`, `-p`, `--user` sans valeur secrète reconnaissable)
+           ne sont **pas** masquées — une commande de setup ne doit pas porter de secret en argument ; passer par une
+           variable d'environnement (masquée par son nom) ou un fichier.
+       - **mise à niveau `5` → `6` sans question** : le script ne change que l'ordre et l'affichage ; un conteneur en marche
+         garde sa définition jusqu'à son prochain démarrage ; un conteneur arrêté est mis à la définition courante avant
+         d'être démarré (flux de mise à niveau #327, même mécanisme que « projet fermé et état transitoire « fichiers » »).
+    5. **« prêt »** : marqueur `ready` (dossier ci-dessus). Le launcher l'attend **360 s au plus** (`userReadyWait`,
+       **[CHANGED #304]** : 60 s stockage + 120 s outils (gh inclus, #359) + marge (marge de repli de 90 s : le repli paquet par paquet rejoue l'index une seule fois et est borné à 90 s au total) ;
+       **[NEW #NEW-C]** avec paquets et `setup` : l'attente suit le marqueur `phase` — elle dure tant que
+       la phase change ou que son délai n'est pas écoulé, plafond = 60 (stockage) + 120 (outils, gh inclus) + 90 (marge de repli) +
+       `timeouts.packages` + `timeouts.setup` + 60 de marge, soit **1 530 s** avec les défauts ; les délais effectifs sont
+       connus du launcher, qui construit la définition, P6) ;
+       l'attente est **annulable** (#319) : l'annulation de la création y met fin en moins de 2 s, puis la règle #302
+       (abandon par l'utilisateur) s'applique. Ensuite, si
+       le marqueur `tools-missing` existe (**[CHANGED LOT-2, cycle 2]** seuls `tmux`, `git`, `curl`, `gh`, `sudo` et
+       `gh:norepo` y sont affichés ; tout autre mot du marqueur est ignoré) : refus nommé « outils manquants dans le
+       conteneur : … — installation
+       échouée (dépôts de la distribution injoignables ?) : le projet est conservé arrêté ; rouvre-le pour réessayer » ;
+       **[NEW #304, P2]** variante `gh:norepo` : « gh n'est pas disponible dans les dépôts de l'image `<image>` (ex. Alpine
+       sans le dépôt community, anciennes distributions) : le projet ne peut pas s'ouvrir sans gh. Choisis une image dont
+       les dépôts proposent gh, ou qui le contient déjà (Mes paramètres › Images, puis l'image du projet) ; le projet est
+       conservé arrêté » (#302
        ci-dessous). **Image générique** (décision de l'utilisateur, #308 non retenue) : aucune image avec les outils
        préinstallés n'est recommandée ; les outils sont installés au besoin par le bootstrap ;
-    6. **`gh` après « prêt », en arrière-plan** : `timeout 90` s (`CL_PKG_TIMEOUT_GH`), son **propre** `apt-get update`
-       (l'index est vidé après la première installation), journal `/space/.claude-launcher/gh-install.log`. Le marqueur
-       d'échec suit §8. `gh` absent ne bloque jamais l'ouverture ;
+    6. ~~`gh` après « prêt », en arrière-plan~~ **[REMOVED #304, LOT-2 v7.1.1 — décision E1]** : l'installation en
+       arrière-plan après « prêt » est supprimée (l'ouverture testait `gh` pendant son installation : premier terminal
+       sans `gh` ni `setup-git`, cause du refus de #304). gh est installé à l'étape 4 ;
     7. le `pid1` attend, sous l'uid du traitement.
-    `setpriv --reuid=<uid> --regid=<gid> --clear-groups --no-new-privs --inh-caps=-all` (sans `--bounding-set` : le réduire exige
+    **[CHANGED #NEW-B, LOT-2 v7.1.1 — E6]** Les variables `CL_*` lues par le script (`CL_MARK`, `CL_FOREIGN_TIMEOUT`,
+    `CL_PKG_TIMEOUT`, `CL_PKG_TIMEOUT_GH`, `ROOTU` ; `CL_GH_TRIED`, `CL_GH_RETRY` retirées avec le marqueur gh) sont des
+    **crochets de test internes** : le launcher ne les pose jamais dans un conteneur et elles ne sont pas réglables par
+    l'utilisateur ni par l'admin. Seules exceptions : `CL_PKGS` (paquets de l'utilisateur, une seule liste, §7 bis), `CL_SETUP`, `CL_WATCH`, `CL_TIMEOUT_*` **[NEW #NEW-C]**, `CL_PKGS_COMMON`, `CL_SETUP_COMMON` **[NEW #335]**, retirées de l'environnement du `pid1` avant
+    l'`exec setpriv` final.
+    `setpriv --reuid=<uid> --regid=<gid> --clear-groups --inh-caps=-all` (sans `--bounding-set` : le réduire exige
     `CAP_SETPCAP`, absente des cinq capacités ; le conteneur est déjà en `drop ALL` + cinq, le passage de l'uid 0 à l'uid du
-    traitement vide les capacités permises et effectives, `no_new_privs` interdit tout regain).
+    traitement vide les capacités permises et effectives). **[CHANGED #NEW-D LOT-2, P5']** `--no-new-privs` est retiré :
+    il interdisait tout regain, y compris par `sudo` ; le regain de root se fait désormais **seulement** par `sudo`
+    (§8 « Risque accepté : sudo »).
     claude est installé par l'utilisateur du traitement dans `$HOME` (`/space/.claude/home`, installeur natif, sans
     root) : il survit à la recréation du conteneur et se met à jour seul.
   - **Traitement standard** (sessions claude, serveur tmux, terminaux, lectures git/état/fichiers, `/files`) : toujours sous
     l'uid du traitement. Chaque `exec` du launcher passe par `setpriv` (k8s) ou `docker exec --user=<uid>:<gid>`
-    (docker/podman) ; jamais un `exec` en root. `sudo` n'est **pas** installé pour l'utilisateur et serait inopérant
-    (`no-new-privs`).
+    (docker/podman) ; jamais un `exec` en root. **[CHANGED #NEW-D LOT-2, P5']** `sudo` est installé et utilisable sans
+    mot de passe par l'uid (§8 « Risque accepté : sudo ») : la session n'est **jamais root par défaut**, root s'obtient
+    à la demande par `sudo`.
   - **k8s** : `securityContext` du conteneur fixé par le launcher : `runAsUser: 0` (bootstrap), `runAsNonRoot` **non posé**,
-    `allowPrivilegeEscalation: false`, `seccompProfile: RuntimeDefault`, `capabilities.drop: [ALL]` puis
+    `allowPrivilegeEscalation: true` **[CHANGED #NEW-D LOT-2, P5' — était `false`]**, `seccompProfile: RuntimeDefault`, `capabilities.drop: [ALL]` puis
     `add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]` (paquets, `setpriv` ; justifiés), `privileged: false`. Ces
-    capacités ne sont plus présentes dans le processus de session (permitted/effective vidées par le changement d'uid, `no_new_privs`). **PSA requise : `baseline`**
+    capacités ne sont plus présentes dans le processus de session (permitted/effective vidées par le changement d'uid ; `sudo` les rend). **PSA requise : `baseline`** (qui admet
+    `allowPrivilegeEscalation: true`)
     (le profil `restricted` refuse root) ; namespace en `restricted` → refus nommé « le namespace impose le profil
     restricted : le démarrage d'un projet exige baseline ».
   - **docker/podman** : `--cap-drop=ALL`, `--cap-add=CHOWN,DAC_OVERRIDE,FOWNER,SETUID,SETGID`,
-    `--security-opt=no-new-privileges`, conteneur démarré en root pour le bootstrap ; `exec` avec `--user=<uid>:<gid>`.
+    **sans** `--security-opt=no-new-privileges` **[CHANGED #NEW-D LOT-2, P5' — était posé]**, conteneur démarré en root
+    pour le bootstrap ; `exec` avec `--user=<uid>:<gid>`.
   - `HOME=/space/.claude/home`, `CLAUDE_CONFIG_DIR=/space/.claude`, `XDG_CONFIG_HOME=/space/.claude/home/.config`.
   - **Stockage (P29, P30 tranchée)** : au premier démarrage, le **bootstrap, déjà root**, donne le stockage à l'uid du
     traitement : `chown -R <uid>:<gid>` de `/space` (docker/podman) ou du `subPath` monté (k8s), **une seule fois**. Aucune
@@ -673,6 +884,29 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     - **[NEW I1]** Jamais de `chown -R` sur un stockage **existant non vide d'un autre uid** : sans marqueur, s'il existe sous `/space` un fichier (hors dossiers et hors `.claude-launcher`) qui n'appartient pas à l'uid du traitement,
       le démarrage est **refusé** (refus nommé, `exit 1`, aucun changement de propriétaire) avec le remède `run_as: {uid: <propriétaire>, gid: <groupe>}` (partage avec un autre uid) ou le `chown` à faire soi-même (propriétaire root).
       Un stockage vide, déjà géré (marqueur) ou à l'uid du traitement n'est pas concerné.
+    - **[BREAKING #313, v7.1.1 — P3 tranché au GATE 2 : refus strict]** Marqueur `.cl-owner` présent mais portant un **autre**
+      `uid:gid` que celui du traitement (stockage partagé, ou `run_as` changé) : **refus nommé**, `exit 1`, **jamais de
+      `chown -R`** — « Le stockage est géré pour l'utilisateur `<a>:<b>` (marqueur du launcher), pas pour `<u>:<g>` :
+      déclare dans le backend `run_as: {uid: <a>, gid: <b>}` pour le partager, ou change le propriétaire toi-même
+      (`chown -R <u>:<g> <dossier>`, puis supprime `.claude/.cl-owner`) ». Remplace « uid du projet changé (M4) →
+      nouveau chown » ci-dessus. Marqueur illisible ou mal formé : traité comme absent (contrôle I1 complet).
+    - **[CHANGED #314, v7.1.1 — P4 tranché au GATE 2]** Contrôle I1 **borné** : `find … -print -quit` (arrêt au
+      premier fichier étranger) sous `timeout ${CL_FOREIGN_TIMEOUT:-60}` s (valeur non numérique ou vide → 60) ; le
+      `chown -R` qui suit n'a lieu que si un élément n'appartient pas déjà à l'uid du traitement (second `find`), sous le
+      même plafond. Deux dépassements distincts :
+      - **`find` de contrôle expiré** : **aucun `chown -R`**, ligne nommée dans le journal (« vérification du stockage
+        interrompue après 60 s (volume trop gros) : propriétaire inchangé ») ; le marqueur `.cl-owner` est posé
+        **seulement dans ce cas**, et seulement si le dossier racine appartient déjà à l'uid du traitement (pas de
+        nouveau parcours à chaque démarrage) ;
+      - **`chown -R` interrompu** par `timeout` : ligne nommée « changement de propriétaire du stockage interrompu après
+        60 s (volume trop gros) : propriétaire partiellement modifié, marqueur non posé » ; `.cl-owner` **n'est pas
+        posé** (le démarrage suivant reprend le contrôle et le `chown`).
+      Ces lignes ne commencent pas par « Le stockage » : elles ne sont jamais relues comme un refus (§5 bis étape 0).
+      Puis le contrôle d'inscriptibilité décide (refus nommé ou démarrage). Le marqueur `ready` est donc posé dans le
+      délai d'attente, quel que soit le nombre d'entrées du volume.
+      - **Limite connue** : image sans commande `timeout` → ligne nommée « commande timeout absente de l'image :
+        parcours du stockage non borné en durée » ; seul `-quit` borne le `find`, le `chown -R` conditionnel n'est pas
+        borné en durée.
     - **[NEW #302] Pas de rollback destructif sur échec d'environnement** : si le démarrage du projet échoue pour une raison liée à l'environnement (bootstrap refusé, outils manquants, réseau/apt, droits du stockage), la création **conserve** le projet, son objet (StatefulSet / conteneur) et son dossier : l'objet est **arrêté** (k8s : 0 réplique ; docker/podman : stop — jamais de boucle de redémarrage), l'erreur nomme la cause (« outils manquants : … — le projet est conservé (arrêté) : change l'image ou rouvre-le pour réessayer »). « Ouvrir » relance le bootstrap (nouvel essai) ; un échec « outils manquants » ou « refus du bootstrap » à l'ouverture arrête aussi l'objet sans le supprimer. Seul l'abandon par l'utilisateur (annulation) ou un échec du clone / du `git init` annule et supprime ce que cet appel a créé.
     - **[NEW I2]** Un backend d'utilisateur qui désigne le PVC / volume / namespace d'un backend de l'administrateur n'est **pas refusé** : un avertissement nommé est ajouté à la déclaration (`warnings`) et au test du backend (étape « partage avec la plateforme », `warn`) ; le partage est sous la responsabilité du déclarant.
     - **Contrôle d'inscriptibilité** ensuite, sous l'uid du traitement : si `/space` n'est pas inscriptible (stockage qui
@@ -684,6 +918,145 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - docker/podman : `cpus`, `memory`, `pids_limit` changés **à chaud** par `docker update`, sans recréer. `shm_size` et
     `gpus` ne se changent pas sur un conteneur existant : le changement **recrée le conteneur après confirmation**
     (P27 tranché).
+- **[NEW #NEW-C, CHANGED #328 LOT-4 — réalisé ainsi] Environnement du projet changé** (paquets, `setup`, `watch`,
+  `timeouts` — §7 bis) : l'environnement n'est plus dans la définition du conteneur (transport par la phase `env`,
+  étape 4 ci-dessus), donc **un redémarrage suffit toujours**, sans patch ni recréation. À l'ouverture, après
+  l'approbation (§6 bis) et la fusion, le launcher compare l'empreinte effective (`UserEnvFingerprint`, forme
+  canonique) au marqueur **`env-fp`** du conteneur (écrit par le script à la fin du `setup`). Le label ou l'annotation
+  `cl.env` n'est qu'informatif (empreinte à la création) :
+  - **conteneur en phase `env`** (il attend) : l'environnement lui est transmis, puis le launcher attend « prêt » dans le
+    plafond calculé (§7 bis) ;
+  - **conteneur prêt, `env-fp` égal** (ou absent avec un environnement vide) : rien ;
+  - **conteneur prêt, `env-fp` différent ou absent** : redémarrage (k8s : suppression du pod, recréé par le StatefulSet ;
+    docker/podman : `restart`), attente de la phase `env`, transmission, attente de « prêt » ;
+  - **sans session** : appliqué sans question (« environnement modifié : conteneur redémarré ») ; **session existante**
+    (ou illisible) : question `[o/N]` du terminal d'ouverture (§8, même forme que E2-B), défaut non ; « non » →
+    ouverture sans changement, bandeau « environnement modifié non appliqué : Ferme puis Ouvre le projet » ;
+  - **[NEW #328, GATE LOT-4 — décision de l'utilisateur du 2026-12-04, remplace O1] Paramétrage de l'environnement du
+    projet** (réglages du projet, `env.yaml`). Décision : « démarrage sans bootstrap ni claude uniquement pour manipuler
+    les fichiers » ; « le paramétrage du projet doit pouvoir être fait que projet démarré vu que le fichier doit y être
+    écrit ». Même règle pour docker, podman et k8s, et pour l'admin :
+    - **chemin de référence** : `<projet>/.claude-launcher/env.yaml` et `<projet>/.claude-launcher/env-template.yaml`.
+      **Lecture** : `.claude-launcher/` d'abord, sinon **repli** sur la racine du projet (`<projet>/env.yaml`,
+      `<projet>/env-template.yaml`, emplacement lu à tort par le code jusqu'à 7.1.1.6). **Écriture** : toujours dans
+      `.claude-launcher/` ;
+    - **migration à l'ouverture** : un `env.yaml` présent seulement à la racine est déplacé dans `.claude-launcher/` par
+      exec sous l'uid (`mv` sans écrasement ; si les deux existent, celui de `.claude-launcher/` fait foi et la racine
+      est signalée par une ligne « env.yaml à la racine ignoré : `.claude-launcher/env.yaml` fait foi »). Le contenu
+      est inchangé, donc l'approbation reste valide (elle porte sur le condensé). `env-template.yaml` n'est jamais
+      déplacé, car il appartient au template. Une ligne au terminal d'ouverture signale le déplacement ;
+    - **éditable dès que le conteneur tourne**, en démarrage complet (avec ou sans session) ou dans l'état transitoire
+      « fichiers » d'un projet fermé (ci-dessous). Il n'y a pas de verrou « projet ouvert » ni de lecture seule. Lecture et écriture se font **par
+      exec sous l'uid** (contenu par stdin, remplacement atomique, ≤ 64 Kio), jamais par `docker cp`. Conflit de
+      version par condensé : « env.yaml modifié depuis l'affichage : recharge », rien n'est écrit. Les entrées
+      héritées du commun et du template sont montrées à part, en lecture seule (« hérité : … ») ;
+    - **projet fermé : état interne transitoire « fichiers »** **[#353 ; CHANGED 20261204, GATE LOT-4A, décisions de
+      l'utilisateur (Q1 : démarrer et refermer à chaque action ; Q2 : « Ouvrir » sans question après l'action en
+      cours ; Q3 : état visible sur la ligne) ; supersède #350 et #352]** : « ce n'est pas à l'utilisateur de choisir
+      d'ouvrir en mode fichier, c'est un état interne ». Aucun bouton, aucune aide, aucun choix.
+      - **une action = un cycle complet** : projet fermé → le launcher le démarre en mode `files` → **une** lecture ou
+        **une** écriture → le launcher le **referme**. Pas de bail, pas de délai d'inactivité, rien de gardé entre
+        deux actions ;
+      - **actions** (liste fermée) :
+        - **lecture** : affichage de la page Environnement de l'onglet du projet (`projectSettings` lit `env.yaml`) ;
+          vérification avant suppression (`projectDeleteInfo`, #344) ;
+        - **écriture** : « Enregistrer » d'un réglage qui écrit un fichier du projet (`projectApply` : `env.yaml`,
+          image de base) ; suppression du dossier (`projectDelete`, #344, refermée par la suppression de l'objet) ;
+        - **jamais** : `/files`, le sondage, l'arbre, une carte, une autre page, un champ qui ne lit aucun fichier du
+          projet (couleur, mise en page, options du pod ou du conteneur, backend) ;
+      - **coût attendu** : chaque action attend le démarrage du conteneur jusqu'à la phase `files`, de l'ordre de
+        quelques secondes sur docker/podman et de **10 à 60 s sur k8s** (ordonnancement du pod, montage du volume),
+        plafond 120 s ; afficher puis enregistrer l'environnement d'un projet fermé coûte donc **deux** attentes.
+        À dire dans la documentation (README « Réglages d'un projet fermé ») ;
+      - **concurrence** :
+        - **une action à la fois par projet** (verrou par projet) : une deuxième action (autre onglet, autre client,
+          clics rapprochés) attend la fin de la première, puis fait son propre cycle ; jamais deux démarrages
+          simultanés du même projet ; conflit d'écriture par condensé (« env.yaml modifié depuis l'affichage :
+          recharge ») ;
+        - **2 actions au plus en cours par identité**, tous projets confondus ; au-delà : « trop d'actions en cours sur
+          des projets fermés : réessaie dans un instant », rien n'est démarré ;
+        - « Ouvrir » ou F5 pendant une action : **sans question** (aucune session ne peut exister) ; le launcher
+          attend la fin de l'action (verrou), la laisse refermer, puis fait le démarrage complet ordinaire ;
+        - « Fermer » ou « Forcer la fermeture… » pendant une action : attend la fin de l'action (verrou, plafond
+          120 s), puis le projet est déjà fermé ; « Forcer » au-delà du plafond arrête le conteneur et annule l'action
+          (erreur nommée dans la page) ;
+        - un démarrage complet qui trouve encore `CL_START_MODE` (k8s) le retire d'abord, conteneur arrêté ;
+      - **démarrage** : le script joue les étapes **0 à 3** (marqueur de début, gardes du stockage I1 / `.cl-owner` /
+        #313 / #314, propriétaire, abandon des privilèges, inscriptibilité). Il ne joue **ni** l'étape 4 (outils, gh,
+        `sudo`, `passwd`, sudoers), **ni** la phase `env`, **ni** les paquets, **ni** le `setup`. Il écrit la phase
+        `files`, **jamais `ready`**, puis remplace le pid 1 par `setpriv` vers l'uid (`sleep`) : aucun processus root
+        ne reste ; **aucune session** tmux ni claude, aucun `on_start`, aucun jeton injecté. Le launcher n'agit qu'une
+        fois la **phase `files` atteinte** (plafond 120 s) ; refus des étapes 1 à 3 : refus nommé avec la cause (#309),
+        aucune écriture, et le projet est **refermé** ;
+      - **signal du mode** : docker/podman, marqueur root `/etc/cl-files-only` déposé dans le système de fichiers du
+        conteneur arrêté (API archive, hors volume), lu puis **retiré** par le script en tout premier ; k8s, variable
+        `CL_START_MODE=files` du gabarit, posée par patch avant `scale 0→1` ;
+      - **fermeture garantie** : docker/podman, `stop` ; k8s, **un seul patch** qui met `replicas: 0` **et** retire
+        `CL_START_MODE` du gabarit — aucun pod n'est recréé, donc plus de « retrait du mode » sur un pod en marche
+        (cause de #352). La fermeture est faite **par le serveur**, dans la même requête que l'action, **toujours**
+        (succès, erreur, délai dépassé, client déconnecté). Échec de la fermeture : nouvel essai, puis projet signalé
+        en erreur (« fermeture du projet impossible ») avec « Forcer la fermeture… » ; **jamais** de démarrage complet ;
+      - **ramasse-miettes** : au démarrage du launcher, puis toutes les minutes, tout projet en phase `files` (ou, sur
+        k8s, dont le gabarit porte `CL_START_MODE`) **sans action en cours** dans ce launcher est refermé. Le registre
+        des actions en cours est en mémoire : un launcher redémarré n'en a aucune, il referme donc tout ce qui est
+        resté en mode `files` ;
+      - **état de la ligne du projet (Q3)** : pendant une action, la ligne de l'arbre affiche **« ◐ lecture… »** ou
+        **« ◐ écriture… »** à la place du point « fermé » :
+        - source : registre en mémoire du launcher (projet → `read` / `write`), posé au début de l'action et **retiré
+          dans tous les cas** à la fin (succès, erreur, délai) ; le point de la ligne (`dot` de la ligne de `tree`,
+          `core.Indicator` : icône `◐`, ton neutre, texte « lecture des fichiers du projet » ou « écriture dans le
+          projet ») et le nouveau champ de ligne `filesOp: "read" | "write"` en sont dérivés ; un rafraîchissement de
+          l'arbre est poussé au début et à la fin de l'action (mécanisme existant de « Rafraîchir ») ;
+        - aucune carte ni session n'existe pour ce projet ; `cards` ne change pas ;
+        - à la fin, la ligne revient à **« fermé »**, y compris en cas d'échec (la cause est dite dans la page, et sur
+          la ligne seulement si le projet ne peut pas être refermé : erreur « fermeture du projet impossible ») ;
+        - un conteneur en mode `files` **sans action en cours** (launcher redémarré, avant le ramasse-miettes) est
+          affiché « fermé », jamais « en marche » ;
+      - **écran d'un projet fermé** (onglet du projet) :
+        - **retirés** : bandeau « Projet arrêté… Démarre-le pour le modifier », bouton « Démarrer (fichiers seulement) »,
+          verrou « projet arrêté » de l'image de base. « Ouvrir » reste l'action ordinaire de la boîte d'état ;
+        - **page Environnement** : à l'affichage, réglages **en attente** — « ⏳ Lecture des fichiers du projet… » dans
+          l'en-tête de la boîte, progression existante (composant de « Déplacer »), champs grisés — puis **éditables
+          une fois la lecture faite** (le projet est déjà refermé). Échec : cause nommée dans la boîte (#309), champs
+          grisés, « Réessayer » relance une lecture ;
+        - **image de base** (page Exécution) : **éditable d'emblée**, la valeur affichée venant des labels de l'objet ;
+          aucune lecture à l'affichage ;
+        - **Enregistrer** : déclenche une écriture (démarrer → écrire → refermer) ; le pied affiche « ⏳ Écriture dans
+          le projet… » et les champs sont grisés pendant l'action, puis « Enregistré : appliqué à la prochaine
+          ouverture ». Aucune question ;
+      - **règle** : un projet fermé n'est **jamais démarré complètement** par un réglage, un affichage, un sondage ou
+        une lecture (P20). Le démarrage complet est **l'ouverture** (ou F5, §6) ;
+    - **approbation** : un enregistrement par l'interface **re-scelle** l'approbation (§6 bis). Une modification hors de
+      l'interface (terminal, git, fichier créé à la main) est soumise à l'approbation à l'ouverture suivante ;
+    - **application** : à la prochaine ouverture, par les règles ci-dessus (redémarrage, `[o/N]` si une session existe).
+      L'enregistrement ne redémarre rien et ne transmet rien ;
+    - un fichier créé à la main (ex. `packages: [vim]` dans `.claude-launcher/env.yaml`, ou à la racine pendant la
+      transition) est relu, affiché, approuvé à l'ouverture, puis appliqué ;
+  - **conteneur à définition antérieure (`cl.boot` < `5`)** : il est d'abord mis à niveau par le flux #NEW-A (§8 :
+    patch k8s / recréation docker). Si la mise à niveau est **refusée**, il n'y a **jamais** de seconde question ni
+    de redémarrage, et le traitement dépend de la version **[CHANGED 20261204, revue addendum 5]** :
+    - `cl.boot` < `4` : le script ne connaît pas la phase `env` ; l'environnement n'est **pas** appliqué. Bandeau
+      « environnement du projet non appliqué : le conteneur doit d'abord être mis à niveau (Ferme puis Ouvre le
+      projet) » ;
+    - `cl.boot` = `4`, conteneur **en phase `env`** (il attend l'environnement, sans limite) : l'environnement est
+      **déposé** comme pour un conteneur à jour (dépôt seul, ni redémarrage ni question). Le sauter laisserait le
+      conteneur bloqué en phase `env`, jamais « prêt ». Bandeau de refus de la mise à niveau seulement (§8) ;
+    - `cl.boot` = `4`, conteneur **déjà prêt** : rien n'est redémarré. Si l'environnement attendu diffère de celui
+      appliqué (marqueur `env-fp`), bandeau « environnement modifié non appliqué : ouvre le projet après la mise à
+      niveau du conteneur » ; sinon, rien. Un démarrage
+    qui atteint « prêt » sans passer par la phase `env` alors qu'un environnement non vide est attendu donne ce même
+    bandeau, **jamais un succès silencieux** ;
+  - ce qui est perdu au redémarrage : docker/podman, rien (le système de fichiers du conteneur est gardé) ; k8s, tout
+    ce qui est hors volume (pod neuf), y compris ce qu'un `sudo` de la session a installé. Le `setup` est rejoué, il
+    doit être idempotent ;
+  - **création** : le dépôt n'est cloné et approuvé qu'après le premier démarrage. Ce démarrage reçoit donc
+    l'environnement **commun seul** ; un `env.yaml` du projet, une fois approuvé, est appliqué par un redémarrage sans
+    question avant la première session ;
+  - **démarrage hors ouverture** (pod replanifié par k8s, redémarrage du démon docker) : le conteneur reste en phase
+    `env`, sans délai, et n'est **jamais** « prêt » sans environnement. La prochaine ouverture le trouve en phase `env` et lui transmet
+    l'environnement ;
+  - **conteneur créé avant #NEW-C** : `cl.boot` < `4`, donc mise à niveau #NEW-A (P7). L'ancien chemin « `setup` par
+    exec à l'ouverture » est supprimé.
 - **Recréation d'un conteneur (P27)** :
   - **Confirmation explicite** : la boîte de dialogue liste ce qui est **perdu** (tout ce qui a été installé ou modifié dans
     le conteneur hors du volume : paquets, fichiers hors `/space`) et ce qui est **gardé** (dossier du projet, `.claude`,
@@ -717,7 +1090,8 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | Milestones GitHub | API GitHub à partir de `cl.repo` | idem |
 | Attention, sessions en attente | aucune | en direct |
 | Consommation claude.ai du backend | inconnue | lue dans un conteneur en marche de ce backend |
-| `/files/<login>/<cat>/<proj>/…` (LOT-4, `web-server.md`) | **`404 projet arrêté`** (aucune lecture, aucun démarrage) | flux `exec cat` / `tar`, règles `sensitiveRel` appliquées par le launcher, liens résolus dans le conteneur (`realpath`) |
+| Réglages du projet (`env.yaml`), vérification et suppression (#344) **[CHANGED 20261204]** | lus et écrits par **action** dans l'état transitoire « fichiers » (§5 bis) : démarré par le launcher pour l'action, refermé ensuite ; la ligne affiche « ◐ lecture… » / « ◐ écriture… » pendant l'action, puis « fermé » | exec direct |
+| `/files/<login>/<cat>/<proj>/…` (LOT-4, `web-server.md`) | **`404 projet arrêté`** (aucune lecture, aucun démarrage ; un projet en état transitoire est servi comme arrêté) | flux `exec cat` / `tar`, règles `sensitiveRel` appliquées par le launcher, liens résolus dans le conteneur (`realpath`) |
 
 - **Où est écrit le dernier état** (par le launcher, jamais par le projet) :
   - k8s : annotation `cl.meta` du StatefulSet (patch par l'API ; le pod n'a pas de jeton de ServiceAccount, il ne peut
@@ -739,6 +1113,32 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   l'utilisateur en déclare (réservées même au repos). C'est le calcul de l'utilisateur, pas de la plateforme (règle n°2).
 - `cl.meta` : JSON ≤ 4 Kio (`branch`, `dirty`, `ahead`, `behind`, `head`, `tpl`, `team`, `seen`) ; jamais de contenu de
   fichier ni de secret. Exige le verbe `patch` sur `statefulsets` (déjà dans la Role requise).
+- **[NEW #309, v7.1.1 — P2 (sur le backend) et M1 B tranchés au GATE 2] Cause d'un arrêt sur échec d'environnement** : champ
+  `fail: {kind, msg, at}` de l'état du projet.
+  - `kind` ∈ liste fermée `tools` (outils manquants), `storage` (stockage refusé : I1, `.cl-owner`, inscriptibilité),
+    `privs` (abandon des privilèges), `timeout` (démarrage trop long), `other` ; `msg` = message déjà filtré
+    (`ScrubMessage`) de la création / ouverture, 300 caractères au plus ; `at` = horodatage UTC.
+  - Écrit par le launcher **au moment de l'arrêt** décidé par la règle #302 (création ou ouverture) : k8s → annotation
+    `cl.meta` (patch, sans pod) ; docker/podman → `state.json` écrit par exec **avant** le `stop` quand le conteneur
+    tourne encore (outils manquants, délai) ; conteneur déjà sorti sur un refus du bootstrap → cause relue, à
+    l'affichage, dans le journal du conteneur arrêté (lignes après le dernier `cl-boot`, §5 bis étape 0 ; `docker logs`
+    lit un conteneur arrêté sans le démarrer), mise en cache comme `state.json` (5 min). **[CHANGED #336, LOT-6.3]**
+    cette cause relue est **datée** : `at` = `State.FinishedAt` du conteneur (`docker inspect`, même lecture bornée) ;
+    date absente ou nulle → sans date, comme avant.
+  - **[CHANGED #336, LOT-6.3] Filtrage** : `msg` est assaini par `SanitizeFailText` — contrôles C0, DEL, **C1
+    (U+0080–U+009F)**, **bidi** (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), `<`, `>` et retours remplacés par
+    une espace, espaces réduites, 300 caractères au plus. La lecture de l'état (`ParseProjectState`) **refuse** les mêmes
+    caractères dans toutes ses chaînes (`branch`, `head`, `tpl`, `team`, `fail.msg`) : état « illisible ».
+  - **[CHANGED #336, LOT-6.3] Taille** : l'état écrit reste ≤ 4 Kio. S'il dépasse, le launcher le **réduit dans cet
+    ordre** au lieu d'échouer (une cause n'est jamais perdue pour une question de taille) : `fail.msg` coupé à 120
+    caractères, puis `team` vidé. Encore trop gros : écriture refusée comme avant (journal du launcher).
+  - Effacé par le prochain « Ouvrir » **réussi** ; un nouvel échec le remplace. Conservé après F5 (F5 démarre le
+    projet : un F5 réussi vaut ouverture réussie et l'efface) et après un redémarrage du launcher.
+  - Snapshot web : la ligne du projet porte `failKind`, `failMsg`, `failAt` (affichage seulement, échappé) ; présentation
+    selon la maquette M1 B (`project_tree__cause_arret`) : la ligne garde « ○ arrêté » (gris, daté) et ajoute une
+    pastille orange « ⚠ <cause courte> » (forme de « ❓ en attente ») ; message complet en infobulle et sur la ligne
+    « ⚠ dernier échec : … » de la carte ÉTAT. Libellés courts : `tools` « outils manquants », `storage` « stockage
+    refusé », `privs` « privilèges », `timeout` « démarrage trop long », `other` « échec du démarrage ».
 
 ### Plafonds du launcher par utilisateur (D5)
 
@@ -761,6 +1161,23 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     fichiers changent).
   - Un dépôt cloné qui embarque un `trust.json` ne peut pas le forger (pas de clé) ; du code déjà exécuté dans le conteneur
     non plus. Copier l'approbation d'un autre projet de l'utilisateur ne vaut que pour un contenu identique, donc déjà approuvé.
+- **[NEW #328, GATE LOT-4] Enregistrement par l'interface = approbation** : quand l'utilisateur enregistre
+  l'`env.yaml` du projet depuis les réglages du projet (§5 bis « Paramétrage de l'environnement du projet », conteneur
+  en marche, démarrage complet ou état transitoire « fichiers »), il vient d'en voir et d'en écrire le contenu. Le
+  launcher **recalcule le sceau** avec le condensé du fichier **écrit** (exec distinct, juste après l'écriture) :
+  - **seulement si l'ensemble lu à l'affichage était approuvé** (`env.yaml` et `env-template.yaml` : leurs condensés
+    correspondent au sceau en vigueur). Sinon, `env.yaml` est écrit mais l'approbation reste **en attente** pour
+    l'ensemble. Un enregistrement n'approuve donc jamais en silence un template, ni un `env.yaml` modifié hors de
+    l'interface dont les réglages ne montrent pas toutes les clés. Message : « son approbation sera redemandée à la
+    prochaine ouverture » ;
+  - le condensé scellé est celui du contenu écrit par le launcher, jamais celui d'une relecture. Une modification
+    concurrente entre l'écriture et le sceau, ou un échec du sceau, donne un sceau qui ne correspond pas : approbation
+    redemandée (échec sûr) ;
+  - une modification **hors de l'interface** (terminal, `git pull`, script du projet) change le condensé, donc
+    l'approbation est redemandée à l'ouverture, comme avant ;
+  - même règle chez l'admin (registre `trust.json` du launcher) : un enregistrement par ses réglages du projet vaut
+    approbation, aux mêmes conditions ;
+  - audit `env.approve` (projet, origine `ui-save`, condensés, sans contenu).
 - **Limites** :
   - perte ou rotation de la clé → toutes les approbations sont redemandées (échec sûr) ;
   - le coffre étant en clair (P14), qui lit la racine peut forger une approbation. Mais il a déjà les identifiants des
@@ -870,12 +1287,196 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - Clé absente de `conf` = défaut de la plateforme (`↺ défaut` la retire).
   - L'ancien champ `claude_options` est lu comme `conf.CLAUDE_OPTIONS`, puis retiré à la première écriture.
 - **Onglet Conteneurs** : `configSave {kind: "env.yaml"}` écrit `users/<uid>/env.yaml`. Il a les mêmes champs que
-  l'`env.yaml` du launcher de l'admin (`packages`, paquets par gestionnaire, `setup`, `on_start`) et aucun autre : `image`,
-  `mounts`, `env` et toute autre clé sont refusés nommément. Taille ≤ 64 Kio, même analyseur.
+  l'`env.yaml` du launcher de l'admin (`packages`, `setup`, `on_start`) plus `timeouts` **[#328, LOT-4]**, et aucun
+  autre : `image`, `mounts`, `env`, `watch` et toute autre clé sont refusés nommément. `packages_by_manager` est encore
+  **lu** (obsolète, converti) mais n'est plus un champ de l'onglet. Taille ≤ 64 Kio, même analyseur. Détail : « Ordre de
+  fusion et d'exécution » ci-dessous.
   - Fusion à l'ouverture : **commun de l'utilisateur → `env-template.yaml` → `env.yaml` du projet**, comme l'admin
     (commun du launcher → template → projet).
   - L'admin et son `env.yaml` ne sont jamais lus pour un utilisateur.
   - `setup` et `on_start` s'exécutent dans **ses** conteneurs, sous l'uid du traitement.
+  - **[NEW #NEW-C — modèle de configuration décidé le 2026-12-02 ; LOT-4 v7.1.1 (P3)] Ce qui s'applique = la fusion**
+    des trois sources, dans cet ordre (du plus général au plus précis) :
+    1. **commun de l'utilisateur** `users/<uid>/env.yaml` (onglet Conteneurs, tous ses projets) : `packages`,
+       `packages_by_manager`, `setup`, `on_start`, **`timeouts`** **[NEW #NEW-C, P6]** — et rien d'autre (refus nommé à
+       l'enregistrement) ;
+    2. **`env-template.yaml`** du projet (fourni par le template) ;
+    3. **`env.yaml`** du projet : les mêmes clés **plus** `watch`, `env` (variables de la session) et `image`
+       (`mounts`, `local` refusés, inchangé ; `prefer` admis seulement ici).
+    Règles, par clé (fusion **additive** : un niveau plus précis ne retire jamais un élément d'un niveau plus général) :
+
+    | Clé | Fusion | Doublons | Qui l'emporte |
+    |-----|--------|----------|---------------|
+    | `packages` | union des entrées `[gestionnaire:]nom`, ordre d'apparition (commun, puis template, puis projet) | retirés sur le couple (gestionnaire, nom) — `gh` et `apt:gh` restent deux entrées, résolues en un seul paquet à l'installation | — (additif) |
+    | `packages_by_manager` | **obsolète** : converti en entrées préfixées de `packages` du même niveau (« Format des paquets ») | idem | — |
+    | `setup` | concaténation commun → template → projet ; exécuté au démarrage sous l'uid, avant « prêt » | **gardés** (ordre des commandes significatif) | — |
+    | `on_start` | concaténation commun → template → projet | gardés | — |
+    | `watch` | union template ∪ projet | retirés | — |
+    | `env` | dictionnaire | — | le **projet** sur le template, pour un même nom (le commun n'a pas `env`) |
+    | `image` | valeur seule | — | le projet, sinon le template ; choisie à la création (pas de recréation sur changement, inchangé) |
+    | `timeouts.<clé>` **[NEW P6]** | valeur seule, **clé par clé** | — | le plus précis : projet, sinon template, sinon commun, sinon défaut |
+
+    **Ordre de fusion et d'exécution — confirmé le 2026-12-03 (remarque de l'utilisateur, #328 LOT-4)** :
+    `packages` est fusionné **comme `setup`** : commun → template → projet. Ce n'est pas une liste globale seulement.
+    Même règle chez l'admin : `env.yaml` du launcher → template → projet (`withLauncher`, `backend.go:290-308`).
+    1. **Fusion, niveau par niveau.** Chaque niveau est d'abord analysé seul par `ParsePackages`, son
+       `packages_by_manager` étant converti en entrées préfixées **à la suite des `packages` de ce même niveau**. Ensuite
+       les niveaux sont réunis dans l'ordre commun → template → projet :
+       - **`packages`** : union dans l'ordre d'apparition, doublons retirés sur la forme canonique (gestionnaire après
+         alias, nom). `yum:x` et `dnf:x` font une seule entrée ; `gh` et `apt:gh` en font deux. Le plafond de 64 entrées
+         vaut après la fusion ;
+       - **`setup`** et **`on_start`** : concaténation commun → template → projet. Les doublons sont gardés : une ligne
+         répétée est jouée deux fois ;
+       - fusion **additive** : un niveau plus précis ajoute, il ne retire jamais une entrée ni une ligne d'un niveau
+         plus général. Pour qu'un projet n'ait pas un paquet du commun, il faut le retirer du commun.
+    2. **Exécution, phase par phase** (et non niveau par niveau) :
+       1. **étape 4 bis, en root** : la liste fusionnée **entière** est installée **en une seule phase**, après la
+          résolution des préfixes : entrée d'un autre gestionnaire ignorée (journal), puis doublons retirés sur le nom
+          (`gh` + `apt:gh` → un seul `gh`). Délai `timeouts.packages` pour l'ensemble ;
+       2. **étape 4 ter, sous l'uid** (`sudo` possible) : le `setup` fusionné **entier**, ligne par ligne dans l'ordre de
+          la concaténation. Délais `timeouts.setup_command` par ligne et `timeouts.setup` pour l'ensemble. Il est
+          rejoué en entier quand l'empreinte change (`setup` fusionné + fichiers `watch`) ;
+       3. **« prêt »** ;
+       4. **`on_start` fusionné** : par exec sous l'uid, à chaque nouvelle session.
+       Conséquence : une ligne de `setup` du commun peut s'appuyer sur un paquet déclaré par le projet. Tous les paquets
+       sont installés avant la première ligne de `setup`.
+       **[CHANGED — BREAKING de comportement, #335 LOT-6.2, décision de l'utilisateur 2026-12-06]** : les points 1 et 2
+       ci-dessus sont remplacés par l'exécution **par groupe** de §5 bis « Groupes Commun / Projet » : paquets puis setup
+       du groupe commun, puis paquets puis setup du groupe projet. Le setup commun ne peut plus s'appuyer sur un paquet
+       déclaré seulement par le projet (il doit le déclarer dans le commun) ; le setup du projet voit toujours tous les
+       paquets. La fusion (point 1 : union des paquets, concaténation des setups) reste la même, à l'origine près.
+    3. **Ce que chaque niveau peut définir** :
+
+       | Clé | Commun (onglet Conteneurs) | `env-template.yaml` | `env.yaml` du projet | Raison de l'absence |
+       |-----|:--:|:--:|:--:|-----|
+       | `packages` | ✓ | ✓ | ✓ | — |
+       | `packages_by_manager` | lu, obsolète (pas de champ) | lu, obsolète | lu, obsolète | remplacé par `packages` préfixé |
+       | `setup` | ✓ | ✓ | ✓ | — |
+       | `on_start` | ✓ | ✓ | ✓ | — |
+       | `timeouts` | ✓ | ✓ | ✓ | — |
+       | `watch` | ✗ refus nommé | ✓ | ✓ | chemins relatifs au dossier d'**un** projet ; le commun n'a pas de projet |
+       | `env` (variables de session) | ✗ refus nommé | ✓ | ✓ (l'emporte sur le template) | variables communes à tous ses projets : `EXTRA_ENVS` (Mes paramètres › Launcher › Claude Code, canal unique §8) ; pour un même nom, le projet l'emporte sur `EXTRA_ENVS` (§6 bis) |
+       | `image` | ✗ refus nommé | ✓ | ✓ | défaut des nouveaux projets : `defaults.image` (Défauts) |
+       | `prefer` | ✗ | ✗ | ✓ | choix du backend, propre au projet |
+       | `mounts`, `local` | ✗ | ✗ refus | ✗ refus | inchangé (§6 bis) |
+
+       - **`timeouts` chez l'admin** : la clé est lue par l'analyseur commun (un `env-template.yaml` peut la porter) mais
+         elle n'a **aucun effet sur les conteneurs de l'admin** (démarrage v7.0.0 inchangé). Dans l'`env.yaml` du
+         launcher de l'admin, elle est refusée nommément : « `timeouts` : réservé aux conteneurs d'utilisateur »
+         (`launcherEnvKeys` distingue l'espace). Le champ « Délais du démarrage » n'est rendu que dans l'espace d'un
+         utilisateur.
+    4. **Migration de `packages_by_manager`** :
+       - **lecture**, à tous les niveaux et chez l'admin : chaque `clé: [noms]` devient `clé:nom`, à la suite des
+         `packages` du même niveau. Clé `yum` ou `microdnf` → `dnf`. Clé inconnue : refus (utilisateur) ou
+         avertissement (admin). Les mêmes contrôles de nom s'appliquent ensuite ;
+       - **avertissement** « `packages_by_manager` est obsolète : utilise `packages: [apt:gh, apk:github-cli, …]` » : dans
+         les réglages (onglet Conteneurs, réglages du projet, approbation) et au journal, **jamais en bandeau
+         d'ouverture** ;
+       - **interface** : le champ « Paquets par gestionnaire » disparaît (onglet Conteneurs de l'admin et de
+         l'utilisateur, réglages du projet). À l'affichage, les entrées converties sont ajoutées dans « Paquets », avec la
+         note « converti depuis packages_by_manager (obsolète) — enregistrer écrit la forme unique » ;
+       - **écriture** : seul un enregistrement depuis l'interface réécrit **ce** fichier, en forme unique sans
+         `packages_by_manager`. Aucune réécriture automatique ; `env-template.yaml` n'est jamais réécrit (ticket au dépôt
+         du template) ;
+       - **empreinte de l'utilisateur** (`UserEnvFingerprint`, comparée au marqueur `env-fp` du conteneur ; le label
+         `cl.env` n'est qu'informatif) : calculée sur la forme canonique fusionnée, pas sur les octets des fichiers. Convertir `packages_by_manager: {apt: [gh]}` en `packages: [apt:gh]` ne la change donc pas : ni
+         redémarrage ni re-jeu du `setup`. **Admin** : `hash()` (octets + `bootstrap.sh`, `backend.go:383-388`) est
+         inchangé. Le nouveau `bootstrap.sh` relance déjà une fois le démarrage de chaque conteneur de l'admin ; une
+         conversion n'ajoute rien de plus ;
+       - **transport** : une seule variable `CL_PKGS` ; `CL_PKGS_APT/APK/DNF/ZYPPER` sont supprimées, chez l'admin
+         (`ctr.go`, `bootstrap.sh`) comme chez l'utilisateur.
+
+    - **Paquets** : la liste effective est **installée en root par le démarrage** (§5 bis, étape 4 bis) dans chaque
+      conteneur de l'utilisateur, avant « prêt » ; un changement (dans n'importe laquelle des trois sources) est
+      appliqué à la prochaine ouverture de chaque projet concerné (§5 bis « Environnement du projet changé »). L'ancien avertissement « packages : non
+      installés dans ton conteneur… » est **retiré** (enregistrement et bandeau d'ouverture).
+    - **[NEW #NEW-C — demande de l'utilisateur, rév. 3] Format des paquets : une seule liste `packages`**, chaque entrée
+      `[gestionnaire:]<nom>` — `gh`, `apt:gh`, `apk:github-cli`, `dnf:gh`. Même format pour l'admin et l'utilisateur,
+      **un seul analyseur** dans le launcher (`ParsePackages`, profil strict pour l'utilisateur, souple pour l'admin) :
+      - **une entrée = un paquet** (élément de liste YAML). Le préfixe ne vaut que pour son entrée ;
+      - **sans préfixe** : installé par le gestionnaire de l'image (détecté au démarrage : `apt-get`, `apk`, `dnf`) ;
+      - **gestionnaires** : `apt`, `apk`, `dnf`, `zypper` ; alias `yum` et `microdnf` → `dnf` ; en minuscules ;
+        préfixe inconnu → refus nommé « `<entrée>` : gestionnaire inconnu (apt, apk, dnf, yum, zypper) » ;
+      - **préfixe d'un autre gestionnaire que celui de l'image** : entrée **ignorée sans erreur** (une même configuration
+        sert à plusieurs images), ligne au journal du démarrage ;
+      - `zypper:` est admis (configuration portable) mais aucune image d'utilisateur à `zypper` n'est prise en charge :
+        l'entrée y est toujours ignorée ;
+      - **nom (profil strict, utilisateur)** : `^[A-Za-z0-9]([A-Za-z0-9._+-]{0,98}[A-Za-z0-9])?$` (identique dans `packages.go` et le script, `grep -E`), **jamais terminé par
+        `-` ou `+`** (suffixes « retirer » / « installer » d'`apt`) ni par `.deb`, `.rpm`, `.apk` (fichier de paquet, refus
+        nommé), sans `=` `:` `/` `*` `?` `@` `~` ni espace : aucune
+        version, architecture, chemin, URL, groupe, motif ni option. 64 entrées au plus après fusion ;
+      - **entrée avec une espace** (ex. la chaîne `apt:gh tot titi`) : **refusée** pour l'utilisateur, « `apt:gh tot
+        titi` : une entrée = un paquet ; écris une ligne par paquet (apt:gh, tot, titi — le préfixe ne vaut que pour
+        sa ligne) ». Raison : le script root découpe `CL_PKGS` sur les espaces. Une entrée à espaces ferait passer des
+        mots que l'utilisateur n'a pas préfixés comme il le croit. Surtout, tout caractère hors de l'expression est un
+        vecteur d'injection : par exemple `-o DPkg::Pre-Invoke::=<commande>` exécuterait une commande **en root** via
+        `apt-get`. Seule l'expression stricte, appliquée au launcher **et** dans le script, l'exclut ;
+      - **profil souple (admin, de confiance, compatibilité)** : le préfixe n'est reconnu que s'il est un gestionnaire
+        connu. Sinon toute l'entrée est le nom (`libc6:i386`, `jq=1.6` restent possibles, comme aujourd'hui). Une entrée à
+        espaces est **découpée** en mots, avec un avertissement, le préfixe ne valant que pour son mot. Aucun BREAKING
+        pour l'admin ;
+      - **`packages_by_manager` (obsolète, encore lu)** : chaque `clé: [noms]` devient `clé:nom` à la suite des
+        `packages` du **même niveau**, puis passe par les mêmes contrôles. Clé `yum` → `dnf` ; clé inconnue → refus
+        (utilisateur) ou avertissement (admin). Avertissement « `packages_by_manager` est obsolète : utilise
+        `packages: [apt:gh, apk:github-cli, …]` », montré dans les réglages (onglet Conteneurs, réglages du projet,
+        boîte d'approbation) et au journal, **jamais en bandeau d'ouverture** : `env-template.yaml` est réécrit par le
+        template, l'utilisateur ne peut pas le corriger ;
+      - **écriture** : un enregistrement depuis l'interface (onglet Conteneurs, réglages du projet, page de l'admin)
+        écrit la forme unique et retire `packages_by_manager` de **ce** fichier. Un fichier n'est jamais réécrit sans
+        enregistrement de l'utilisateur ; `env-template.yaml` ne l'est jamais. L'`env.yaml` du projet se lit et
+        s'écrit dans `<projet>/.claude-launcher/` **dès que le conteneur tourne** (démarrage complet ou « fichiers
+        seulement », §5 bis « Paramétrage de l'environnement du projet ») ; l'enregistrement re-scelle l'approbation
+        (§6 bis) **[#328, GATE LOT-4]** ;
+      - **aide du champ « Paquets »** (utilisateur ; onglet Conteneurs et réglages du projet) **[#328, GATE LOT-4]** : « un
+        paquet par ligne — `gh`, ou préfixé pour une distribution : `apt:gh`, `apk:github-cli`, `dnf:gh`. Sans
+        préfixe : toutes les images ; une ligne d'un autre gestionnaire que celui de l'image est ignorée. Installés en
+        root au démarrage du conteneur, avant l'ouverture. `tmux`, `git`, `curl`, `gh` et `sudo` sont toujours
+        installés : inutile de les déclarer. » (admin : sans « en root… ouverture » ni la dernière phrase) ;
+      - **forme canonique** (transport et empreinte) : `gestionnaire:nom` après alias, ou `nom`, dans l'ordre de la
+        fusion. Refus nommés à l'enregistrement (commun) et à l'ouverture (template, projet : ouverture refusée, comme
+        `mounts`) ;
+      - **pas de BREAKING de format** : l'ancienne syntaxe reste lue. Le BREAKING du profil strict (noms refusés pour
+        l'utilisateur) est celui déjà noté pour #NEW-C.
+    - **[NEW #NEW-C, P6 décidé] `timeouts`** (délais du démarrage, en **secondes entières**) :
+
+      | Clé | Défaut | Minimum | Maximum | Borne |
+      |-----|--------|---------|---------|-------|
+      | `packages` | 300 | 30 | 1 800 | installation des paquets de l'utilisateur (4 bis), ensemble |
+      | `setup_command` | 300 | 10 | 1 800 | chaque commande de `setup` (4 ter) |
+      | `setup` | 900 | 30 | 3 600 | tout le `setup` (4 ter) ; doit être ≥ `setup_command` |
+
+      - Exemple : `timeouts: {packages: 600, setup: 1200}` ; clé absente = niveau moins précis, puis défaut.
+      - Validation (enregistrement du commun, ouverture pour template et projet) : entier, dans les bornes ; toute autre
+        clé de `timeouts` → refus nommé « `timeouts.<clé>` : clé inconnue (packages, setup_command, setup) » ; hors
+        bornes → « `timeouts.<clé>` : entre <min> et <max> secondes ». `setup` < `setup_command` effectif → refus.
+      - Les délais **fixes** ne sont pas réglables : stockage 60 s, outils (gh inclus) 120 s.
+      - Transmis au conteneur (`CL_TIMEOUT_*`, phase `env`, §5 bis) et compris dans l'empreinte (`env-fp`) : un
+        changement s'applique comme tout changement d'environnement (redémarrage à l'ouverture, §5 bis).
+      - **Attente du launcher** : plafond = 60 + 120 + 90 + `packages` + `setup` + 60, guidée par la phase (§5 bis
+        étape 5) ; avec les défauts 1 530 s, au maximum 5 730 s. L'attente reste annulable (#319).
+      - Le projet **peut** surcharger le commun dans les bornes de la plateforme. Un `env.yaml` cloné passe par
+        l'approbation (§6 bis), qui montre ses `timeouts`.
+    - **`setup`** **[CHANGED #NEW-C, amendement 2]** : exécuté **par le démarrage, sous l'uid du traitement, après les
+      paquets et avant « prêt »** (§5 bis, étape 4 ter) — plus par exec à l'ouverture. Une fois par **conteneur** et par
+      **empreinte** (`setup` fusionné + contenu des fichiers `watch`, comme chez l'admin, `setupHash`). Changer une ligne
+      de n'importe quelle source rejoue **tout** le `setup` fusionné. Échec = refus nommé, projet conservé arrêté.
+      **Root dans `setup` : `sudo <commande>`** (P5', §8 « Risque accepté : sudo »). « Paquets » reste la voie simple
+      pour installer des paquets de la distribution, mais n'est plus la seule voie vers root.
+      Avertissement à l'enregistrement si une ligne de `setup` / `on_start` **commence** par `apt`, `apt-get`, `apk`,
+      `dnf` ou `yum` (sans `sudo`) : « `setup` s'exécute sous ton uid : écris `sudo <commande>` ou mets le paquet dans
+      « Paquets » » **[#NEW-B, texte révisé par P5']**.
+    - **`on_start`** : inchangé — par exec sous l'uid, à chaque **nouvelle session**, après « prêt ».
+    - **Commun invalide** (YAML illisible, clé refusée) : aujourd'hui ignoré en silence (`userconf.go:503`) ; désormais
+      bandeau à l'ouverture « env.yaml commun (Mes paramètres › Conteneurs) invalide : ignoré — `<erreur>` » **[#NEW-C]**.
+    - **État du code à `d727a75`** : ordre et règles du tableau déjà appliqués (`MergeUserEnv` = `withProject`,
+      `backend.go:201-248`, `userctr.go:112-136, 265-269`) ; **écarts** : `packages` jamais installés
+      (`userenvhooks.go:82-86`), `watch` ignoré pour un utilisateur (l'empreinte du `setup` ne couvre que le texte,
+      `userenvhooks.go:47`), commun invalide ignoré en silence. Comparaison admin : mêmes règles de fusion (commun du
+      launcher → template → projet, `withLauncher`), paquets installés par `bootstrap.sh` en root via `CL_PKGS*` (désormais une seule liste `CL_PKGS` au format unique, même
+      analyseur, profil souple)
+      (`ctr.go:31-37`) sans validation de nom (admin de confiance) et avec `yum`, `microdnf`, `zypper` en plus ; `setup`
+      de l'admin exécuté dans son bootstrap par `su` vers son utilisateur (`bootstrap.sh:110-119`, conteneur sans
+      `no_new_privs`, utilisateur sudo NOPASSWD) — chemin de la v7.0.0, inchangé et propre à l'admin.
 - **Effets** : ceux de `confmodel`, avec la même pastille.
   - **Immédiat** (dans l'instance de l'utilisateur) : mise en page, masquage, notifications, consommation.
   - **Sessions claude** (à la prochaine ouverture) : Claude Code, Reprise.
@@ -1056,6 +1657,11 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
      lancé garde ses valeurs (pastille « sessions claude »).
    - Hub (admin, sans conteneur) : même principe dans le processus du launcher (fichier temporaire `0600` sur
      `/dev/shm`, `source-file`, suppression).
+   - **[CHANGED #315, v7.1.1] Balayage du hub** : au **démarrage** de chaque point d'entrée du launcher qui pose des
+     variables (interface web `RunWeb` **et** coque tmux du hub) et à son **arrêt propre**, les `.cl-env.*` orphelins de
+     `/dev/shm` et `$XDG_RUNTIME_DIR` sont supprimés : fichier ordinaire (jamais un lien), de l'uid courant, droits
+     `0600`, **âgé de plus de 2 min** — un fichier récent (autre processus du launcher en train de l'utiliser) n'est
+     jamais touché.
 3. **Échappement** : chaque valeur est entre guillemets doubles, avec `\`, `"` et `$` échappés. Un retour à la ligne, un
    `\r` ou un NUL → **refus nommé** (aucune seconde commande possible). Le nom est validé (`validEnvName`).
 4. **Échec du canal** (pas de tmpfs, `source-file` en erreur) → l'ouverture continue **sans variables**, avec une note
@@ -1081,7 +1687,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     entrée vide, puis `!<chemin de gh> auth git-credential`) et la même chose pour `gist.github.com`.
   - Le helper **lit `GH_TOKEN` dans l'environnement** au moment de l'appel. La **valeur du jeton n'est jamais écrite** dans le
     `.gitconfig`. Test : canari absent du fichier.
-- **Marqueur** : `/space/.claude-launcher/gh-helper-set` est posé **seulement si** `setup-git` réussit. Le retrait décrit
+- **Marqueur** : `/space/.claude/.cl-gh-helper-set` **[CHANGED #NEW-B — E5 : chemin réel du code, `userghinject.go:41` ; l'ancien texte disait `/space/.claude-launcher/gh-helper-set`]** est posé **seulement si** `setup-git` réussit. Le retrait décrit
   ci-dessous n'a lieu que si ce marqueur existe ; le marqueur est supprimé ensuite.
   - **Limite assumée** : un helper `gh` posé à la fois par l'utilisateur et par le launcher ne se distingue pas. Il est
     retiré au même titre.
@@ -1094,21 +1700,116 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   `credential.https://gist.github.com.helper` (`git config --global --unset-all … '<regex>'`). **[CHANGED, audit security m2]**
   La valeur vide n'est **pas** retirée. Les helpers de l'utilisateur (`store`, `cache`…) et le reste du `.gitconfig`
   (`user.name`…) restent intacts.
-- **Installation de `gh` par le bootstrap** (§5 bis, étape 6, **après « prêt »**, en arrière-plan) :
-  - une installation qui a échoué n'est **pas rejouée à chaque démarrage** ;
-  - le marqueur **d'échec seulement**, horodaté, `/space/.claude-launcher/gh-install-tried`, empêche une nouvelle
-    tentative pendant **15 min** (`CL_GH_RETRY`, 900 s) **[CHANGED `73af78d`, remplace 24 h]**. Au-delà, l'ouverture
-    suivante réessaie ;
-  - une fois `gh` installé, le marqueur est retiré et plus aucune tentative n'a lieu ;
-  - journal de l'installation : `/space/.claude-launcher/gh-install.log` ;
-  - le bandeau « `gh` absent » dit si l'installation est **en cours** ou **a échoué**.
-- **`gh` absent de l'image** (`command -v gh` échoue) : pas d'échec silencieux, le projet s'ouvre quand même.
-  - `GH_TOKEN` est injecté quand même.
-  - Aucun `.gitconfig` n'est modifié.
-  - Bandeau nommé : « `gh` absent de l'image `<image>` : git https sans jeton (push/pull demanderont un mot de passe) —
-    l'installation de gh se refait à la prochaine ouverture ; rouvre le projet pour réessayer ».
+- **Installation de `gh` par le bootstrap** **[BREAKING #304, LOT-2 v7.1.1 — P2]** : outil **requis** (§5 bis, étape 4),
+  avant « prêt ». Échec → `tools-missing`, refus nommé, projet conservé arrêté ; « Ouvrir » relance le conteneur, donc
+  un nouvel essai. **Remplace** « `gh` absent ne bloque jamais l'ouverture » et le marqueur `gh-install-tried` (15 min),
+  **retirés**. Journal : `/var/log/cl-install.log` (lisible par l'uid, **[CHANGED #NEW-B]**). Images dont les dépôts
+  n'ont pas gh : refus `gh:norepo` (§5 bis, étape 5), remède « image dont les dépôts proposent gh ».
+- **[NEW #NEW-A — E2-B redéfini par P2, élargi par #NEW-D] Conteneur à définition antérieure** : avec gh et `sudo`
+  requis, un conteneur ne tourne plus sans eux, sauf s'il a été **créé** par une version antérieure du démarrage
+  (label `cl.boot` < `5` **[CHANGED #328 : 3 → 4 → 5, version courante `5`]**, ou annotation k8s `cl.boot` ≠ empreinte du script courant). Un redémarrage ne suffit pas :
+  `no-new-privileges` (docker/podman) et `allowPrivilegeEscalation: false` (k8s) sont dans la définition. À « Ouvrir » :
+  - **k8s, projet arrêté** : le gabarit du StatefulSet reçoit le script courant, le label `cl.boot=5` **et**
+    `allowPrivilegeEscalation: true` avant le démarrage (aucun pod à tuer) ;
+  - **aucune session** (`HasSession` faux) : mise à niveau sans question, ligne « conteneur créé par une version
+    antérieure du démarrage : mise à niveau » ; k8s, patch du gabarit (nouveau pod) ; docker/podman, recréation
+    (déroulé P27 : mêmes labels, même volume, retour arrière) ; puis attente de « prêt » ;
+  - **session existante** : question du terminal d'ouverture, même forme que les questions du pool
+    (`userpool.go:388-415`) : « Le conteneur a été créé par une version antérieure du démarrage (sans gh ni sudo). Le
+    mettre à niveau maintenant ? La session en cours sera fermée. [o/N] » ; `o`/`y` → mise à niveau ; autre réponse, ou pas d'entrée
+    interactive → ouverture sans gh, bandeau « gh absent : Ferme puis Ouvre le projet pour terminer son démarrage » ;
+  - **[NEW LOT-2, cycle 2] jamais de rétrogradation** : un label `cl.boot` (gabarit k8s ou conteneur) **supérieur** à
+    la version courante n'est pas « antérieur ». L'objet n'est pas touché, par exemple s'il a été créé par un launcher
+    plus récent ;
+  - **[NEW LOT-2, cycle 2] session illisible** (contrôle `HasSession` en échec) = session **possible** : question
+    `[o/N]`, défaut non ;
+  - **[NEW LOT-2, cycle 2] recréation docker/podman** :
+    - image du conteneur illisible → recréation **abandonnée**, conteneur inchangé, bandeau ;
+    - options illisibles (`cpus`, mémoire, `pids_limit`, `shm_size`, `gpus`…) → **défauts du backend**, avec une ligne
+      `⚠` visible dans le terminal d'ouverture ;
+  - **[CHANGED #328] texte selon la version** : la question et le bandeau ci-dessus (« sans gh ni sudo », « gh
+    absent ») valent pour `cl.boot` < `3`. Pour `cl.boot` = `3` (gh et `sudo` présents, mais pas de phase `env`), ils
+    deviennent : « Le conteneur a été créé par une version antérieure du démarrage (paquets et setup du projet non
+    appliqués au démarrage). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] » et le bandeau
+    « environnement du projet non appliqué : le conteneur doit d'abord être mis à niveau (Ferme puis Ouvre le
+    projet) ». Un refus n'est **jamais** suivi d'une seconde question sur l'environnement (§5 bis) ;
+  - **[NEW #328, GATE LOT-4] `cl.boot` = `4` → `5`** (la v5 ajoute le mode `files` de l'état transitoire, §5 bis
+    « Paramétrage de l'environnement du projet » ; la v4 a déjà gh, `sudo`, la phase `env`, les paquets et le
+    `setup`) :
+    - question : « Le conteneur a été créé par une version antérieure du démarrage (sans le démarrage « fichiers
+      seulement »). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] » ;
+    - bandeau sur refus : « mise à niveau du conteneur reportée (réglages d'un projet fermé indisponibles) :
+      Ferme puis Ouvre le projet » ;
+    - un refus n'empêche **pas** le dépôt de l'environnement quand le conteneur **attend** en phase `env` (dépôt
+      seul) ; conteneur déjà prêt avec un environnement changé : pas de redémarrage ni de seconde question, bandeau
+      « environnement modifié non appliqué : ouvre le projet après la mise à niveau du conteneur » (§5 bis)
+      **[CHANGED 20261204, revue addendum 5 — remplace « un refus empêche »]** ;
+  - **[NEW #328, CHANGED 20261204] projet fermé et état transitoire « fichiers »** : un conteneur à définition antérieure
+    (`cl.boot` < `5`) ne connaît pas le mode `files`. Le lancer tel quel jouerait le démarrage complet, ce qu'un réglage
+    ne doit jamais faire (§5 bis). Le launcher le met donc **d'abord à la définition courante, sans question** (aucune
+    session ne peut exister) : k8s, patch du gabarit (`refreshUserBootstrap`, sans pod) ; docker/podman, recréation P27
+    (mêmes labels, même volume, retour arrière). Ensuite seulement viennent le marqueur ou la variable, puis le
+    démarrage. Si la mise à niveau échoue : refus nommé, rien n'est démarré ;
+  - question analogue pour un **environnement du projet changé** sur un conteneur à jour (§5 bis : redémarrage
+    seulement) **[NEW #NEW-C, CHANGED #328]** ;
+  - seulement le conteneur de l'appelant (contrôle `cl.user`, §5), jamais un exec en root.
+- **`gh` absent** (conteneur antérieur, redémarrage refusé) : `GH_TOKEN` injecté quand même, aucun `.gitconfig` modifié,
+  bandeau ci-dessus.
 - **Échec de `setup-git`** : bandeau « configuration git impossible : `<première ligne filtrée>` » (`ScrubMessage`), ouverture
   poursuivie.
+
+### Risque accepté : `sudo` dans un conteneur d'utilisateur **[NEW — P5' tranché le 2026-12-02, #NEW-D LOT-2]**
+- **Décision** : `sudo` sans mot de passe pour l'uid du traitement, **pendant le démarrage et dans la session**. claude,
+  tmux et `on_start` tournent sous l'uid (jamais root par défaut) et peuvent lancer `sudo` au besoin. C'est le modèle du
+  conteneur de l'admin v7.0.0 (pod root, `sudo NOPASSWD`, `bootstrap.sh:71`, pas de `no_new_privs`), appliqué aux
+  utilisateurs.
+- **Texte du risque accepté** (recopié mot pour mot dans l'ADR `docs/adr/0001-sudo-conteneur-utilisateur.md`, le
+  `CHANGELOG` et la mémoire du projet) :
+  « Dans le conteneur d'un projet d'utilisateur, l'uid du traitement dispose de `sudo` sans mot de passe, pendant le
+  démarrage (`setup`) et dans toute la session (terminal, `on_start`, claude). claude et la session tournent sous l'uid,
+  mais toute commande peut passer root par `sudo`, avec les capacités du conteneur (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`,
+  `SETUID`, `SETGID`). Root peut alors :
+  - lire, modifier et changer le propriétaire de tout ce qui est monté : sous docker/podman, le volume entier du backend
+    (tous ses projets et `.claude`) ; sous k8s, le projet et `.claude` ;
+  - si le backend monte le stockage de l'admin (point C de #316), en faire autant des projets et du `.claude`
+    (identifiants) de l'admin ;
+  - contourner la garde du stockage (`.cl-owner`, I1, #313) ;
+  - falsifier les marqueurs et les journaux de son conteneur ;
+  - utiliser les binaires setuid ;
+  - laisser des processus root actifs ;
+  - en cas de faille du noyau, viser l'hôte en uid 0.
+  Un `env.yaml` cloné que l'utilisateur approuve (`setup`, `on_start`) a les mêmes droits. Restent protégés :
+  - le cloisonnement du conteneur (espaces de noms, cgroups, seccomp `RuntimeDefault`) ;
+  - aucune capacité au-delà des cinq ;
+  - aucun jeton ServiceAccount ;
+  - aucun montage de l'hôte ni des volumes des autres utilisateurs (hors stockage partagé) ;
+  - les jetons du hub, hors du conteneur ;
+  - le sceau d'approbation (clé du hub) ;
+  - le réseau, inchangé. »
+  — **accepté explicitement par l'utilisateur le 2026-12-02** (P5' du GATE 2, rév. 3 : « sudo pendant le bootstrap
+  accepté, claude tourne en tant que user mais aura la possibilité de lancer des commandes en sudo au besoin »).
+- **Mise en œuvre** :
+  - conteneur sans `no-new-privileges` (docker/podman : `--security-opt=no-new-privileges` retiré ; k8s :
+    `allowPrivilegeEscalation: true`, admis par le profil PodSecurity `baseline`) ;
+  - `setpriv` (pid 1 final, `setup`, execs de session, `on_start`) **sans** `--no-new-privs`, toujours avec
+    `--reuid/--regid --clear-groups --inh-caps=-all` ;
+  - `sudo` outil requis ; sudoers sur le **nom réel** de l'entrée `passwd` de l'uid (celle de l'image, sinon `cl`
+    créée), par le démarrage root (§5 bis, étape 4, #330) ;
+  - capacités inchangées (les cinq). Si `sudo` exige `AUDIT_WRITE` dans une image (`unable to send audit message`
+    bloquant), c'est à constater en QUALIF ; ajouter cette capacité serait une décision nouvelle.
+- **Ce que deviennent les gardes du stockage (I1, `.cl-owner`, #313, #314)** : elles ne protègent plus contre
+  l'utilisateur lui-même, qui peut faire `sudo chown`. Elles restent utiles :
+  - au **démarrage**, avant toute commande de l'utilisateur : un `run_as` changé, ou un stockage d'une autre identité,
+    est refusé au lieu d'être repris silencieusement par le root du launcher ;
+  - pour que le launcher lui-même ne change **jamais** la propriété des données d'un autre ;
+  - comme diagnostic (refus nommé).
+  Elles sont gardées telles quelles.
+- **Ce qui reste fiable côté launcher** : il ne fait pas confiance au contenu du conteneur. Il lit les fichiers par
+  exec, bornés (64 Kio) ; le sceau d'approbation est vérifié avec la clé du hub ; jetons par canal unique. Les marqueurs
+  (`ready`, `setup-*`) sont falsifiables par l'utilisateur, mais seulement pour **son** conteneur.
+- **Revues caduques** : l'audit `security` du LOT-1 (91/100) et l'analyse du point C de #316 supposaient une session
+  sans root. **Audit `security` obligatoire au LOT-2** (modèle `sudo`, stockage partagé, gardes, execs), puis au LOT-4 (paquets,
+  `setup`).
 
 ### Milestones d'un projet d'utilisateur
 - Le dépôt vient de `remote.origin.url`, lu par l'exec de la carte (ligne `O`, 500 caractères au plus). Il est analysé par le
@@ -1120,6 +1821,13 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     donne donc une nouvelle lecture ; les entrées d'une autre empreinte sont purgées.
   - Le résultat est présenté par le composant de l'admin.
 - Sans jeton : la carte affiche « milestones : jeton GitHub absent ». Un `401` donne « milestones : jeton refusé par GitHub ».
+- **[CHANGED #325, v7.1.1] Milestone « en cours »** (carte Milestone et badge « ⚑ », admin et utilisateur — même code
+  `milestoneState`) : règle du panneau milestone du template (v0.7.1, « règle stricte, sans repli ») — **en cours** =
+  le milestone ouvert portant une `due_on`, le plus ancien daté ; **à publier** = ce milestone daté quand toutes ses
+  issues sont fermées ; **sans aucune `due_on`** : jamais de milestone en cours ni « à publier », quels que soient les
+  labels de phase → « aucun milestone en cours » et la liste des milestones en attente. Phases reconnues = celles du
+  panneau : `PLANNING`, `PLAN A VALIDER`, `PRET`, `EN COURS`, `EN REVIEW`, `EN QA`, `LOT A VALIDER`, `VALIDE`,
+  `A PUBLIER`, `DONE`.
 
 - Audit : `user.github.mode {mode}`, `user.vault.set {kind: github, login}`, `user.vault.delete {kind: github}`,
   `auth.token.ignored {reason}`. Jamais de valeur ni d'empreinte complète.
@@ -1226,6 +1934,9 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `githubPatDelete` | user | **[NEW #281]** supprime le PAT du coffre ; `{ok}` |
 | `usage` (état d'interface) | user | **[NEW #281]** consommation et connexion du backend du projet sélectionné, dans les champs existants de l'admin (`usage`, `usageMsg`, `stale`, `login`, `loginBad`, §4) ; aucun champ ni composant nouveau |
 | `projectPurge` | user | efface la trace d'un projet introuvable (§5) ; jamais de suppression sur le backend |
+| `projectStart` **[REMOVED 20261204, #353]** | — | retiré : plus de démarrage « fichiers seulement » sur choix de l'utilisateur (§5 bis) |
+| `projectDeleteInfo` **[NEW #344]** | user, admin | état, vérification git (dernier état connu), éléments supprimés et conservés, jeton ; projet fermé : **une action de lecture** dans l'état transitoire « fichiers » ; l'ancien argument `start:"files"` est retiré (`project-delete.md` §2) |
+| `projectDelete` **[CHANGED #344]** | user, admin | suppression à jeton, dossier sur option, étapes idempotentes, audit `project.delete` (`project-delete.md` §2) |
 | `userList` | admin (R1, `auth.md` §4) | `{users: [{login, backends, state}]}` : login, nombre de backends, état ; jamais d'identifiant numérique |
 
 - Audit : `user.backend.add/remove`, `user.vault.set`, `user.github.mode`, `auth.token.ignored`, `backend.unreachable/ok`, `backend.refused`, `project.refreshstart`,

@@ -67,7 +67,7 @@ case "$1" in
   stop) lock; sed -i "s/^$2|running|/$2|exited|/" "$S"; unlock ;;
   rm) n=""; for a in "$@"; do case "$a" in rm|-f|-v) ;; *) n="$a" ;; esac; done; [ -n "$n" ] && { lock; sed -i "\\#^$n|#d" "$S"; unlock; } ;;
   inspect) shift; [ "$1" = "-f" ] && { n="$3"; f="$2"; } || n="$1"; grep -q "^$n|" "$S" || exit 1
-    case "$f" in *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *Created*) [ -f "$F/execfail" ] && exit 3; cat "$F/created" 2>/dev/null || echo T0 ;; *) echo true ;; esac ;;
+    case "$f" in *cl.boot*) l=$(grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.boot=' | cut -d= -f2); echo "$l|true" ;; *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *Created*) [ -f "$F/execfail" ] && exit 3; cat "$F/created" 2>/dev/null || echo T0 ;; *) echo true ;; esac ;;
   cp) [ -f "$F/state.json" ] && tar -C "$F" -cf - state.json || exit 1 ;;
   exec)
     ctr=""; for a in "$@"; do case "$a" in cl-*) ctr="$a"; break ;; esac; done
@@ -198,11 +198,21 @@ func (u *ut4) waitTab(t *testing.T, user, path, want string, d time.Duration) st
 		if st, ok := u.do(t, user, "init", map[string]any{})["state"].(map[string]any); ok {
 			t.Logf("onglet %s : %q (attendu %q) — message %v, onglets %v", path, s, want, st["msg"], st["tabs"])
 		}
-		c := strings.Split(u.calls(), "\n")
-		if len(c) > 40 {
-			c = c[len(c)-40:]
+		u.logOpenFailure(t, user, path)
+		var c []string // les lignes ENV (canaris) et les sondages ps noient les commandes utiles : seules les commandes d'ouverture sont gardées, tronquées
+		for _, l := range strings.Split(u.calls(), "\n") {
+			if l == "" || strings.HasPrefix(l, "ENV:") || strings.Contains(l, "ARGV: ps ") {
+				continue
+			}
+			if len(l) > 230 {
+				l = l[:230] + "…"
+			}
+			c = append(c, l)
 		}
-		t.Logf("dernières commandes :\n%s", strings.Join(c, "\n"))
+		if len(c) > 60 {
+			c = c[len(c)-60:]
+		}
+		t.Logf("dernières commandes (sans ps ni ENV) :\n%s", strings.Join(c, "\n"))
 	}
 	return s
 }
@@ -484,4 +494,30 @@ func TestUT4OpenNeCreeJamais(t *testing.T) {
 
 func (u *ut4) h8(uid string) string {
 	return strings.TrimPrefix(strings.SplitN(core.UserObjName(uid, "cat", "proj"), "-cat-", 2)[0], "cl-")
+}
+
+// logOpenFailure : texte du terminal d'ouverture et message d'erreur de l'onglet (#280) — jamais exposés par l'état « init » (TabInfo.Reason n'existe que pour « disconnected ») :
+// « termSync » fait ré-émettre l'état complet de l'onglet (status + replay = sortie d'ouverture) sur un flux SSE ouvert pour l'occasion. Diagnostic seulement.
+func (u *ut4) logOpenFailure(t *testing.T, user, path string) {
+	t.Helper()
+	s, cancel := u.stream(t, user)
+	defer cancel()
+	_ = u.do(t, user, "termSync", map[string]any{"path": path})
+	dl := time.Now().Add(5 * time.Second)
+	for time.Now().Before(dl) {
+		for _, ev := range s.named("term") {
+			e, _ := ev["data"].(map[string]any)
+			if e == nil || e["path"] != path || e["kind"] != "status" {
+				continue
+			}
+			replay := fmt.Sprint(e["replay"])
+			if len(replay) > 3000 {
+				replay = "…" + replay[len(replay)-3000:]
+			}
+			t.Logf("échec d'ouverture de %s — message de l'onglet : %v\nsortie du terminal d'ouverture :\n%s", path, e["msg"], replay)
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Logf("échec d'ouverture de %s : aucun état d'onglet ré-émis par termSync (5 s)", path)
 }

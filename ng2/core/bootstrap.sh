@@ -2,11 +2,12 @@
 # Bootstrap d'un conteneur vanilla de projet (Claude-Launcher-NG2).
 # Envoyé par stdin (exec -i -u 0 … sh -s), précédé des variables CL_* :
 #   CL_UID CL_GID CL_USER CL_HOME CL_PROJ CL_HASH CL_SKIP_CLAUDE
-#   CL_PKGS (génériques) CL_PKGS_APT CL_PKGS_DNF CL_PKGS_APK CL_PKGS_ZYPPER
+#   CL_PKGS (une seule liste d'entrées [gestionnaire:]nom, résolue par cl_pkgs_for)
 #   CL_SETUP (étapes du projet, en base64) CL_SETUP_HASH (setup + fichiers watch)
 #   CL_LOCAL (dossiers « local », chemins absolus, un par ligne)
 # Idempotent : rien n'est refait si le marqueur porte déjà CL_HASH ; si seul
 # CL_SETUP_HASH a changé (fichier watch modifié), seules les étapes setup sont rejouées.
+#@PKGRESOLVE@
 set -e
 MARK=/var/lib/cl/bootstrap
 SMARK=/var/lib/cl/setup
@@ -27,18 +28,18 @@ command -v curl >/dev/null 2>&1 || BASE="$BASE curl"
 if command -v apt-get >/dev/null 2>&1; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends $BASE procps $CL_PKGS $CL_PKGS_APT >/dev/null
+  apt-get install -y -qq --no-install-recommends $BASE procps $(cl_pkgs_for apt) >/dev/null
 elif command -v dnf >/dev/null 2>&1; then
-  dnf install -y -q $BASE procps-ng $CL_PKGS $CL_PKGS_DNF
+  dnf install -y -q $BASE procps-ng $(cl_pkgs_for dnf)
 elif command -v microdnf >/dev/null 2>&1; then
-  microdnf install -y $BASE procps-ng $CL_PKGS $CL_PKGS_DNF
+  microdnf install -y $BASE procps-ng $(cl_pkgs_for dnf)
 elif command -v yum >/dev/null 2>&1; then
-  yum install -y -q $BASE procps-ng $CL_PKGS $CL_PKGS_DNF
+  yum install -y -q $BASE procps-ng $(cl_pkgs_for dnf)
 elif command -v apk >/dev/null 2>&1; then
   # claude (variante musl) a besoin de libgcc, libstdc++ et ripgrep
-  apk add -q --no-cache $BASE procps libgcc libstdc++ ripgrep shadow setpriv $CL_PKGS $CL_PKGS_APK
+  apk add -q --no-cache $BASE procps libgcc libstdc++ ripgrep shadow setpriv $(cl_pkgs_for apk)
 elif command -v zypper >/dev/null 2>&1; then
-  zypper -nq install $BASE procps $CL_PKGS $CL_PKGS_ZYPPER
+  zypper -nq install $BASE procps $(cl_pkgs_for zypper)
 else
   echo "aucun gestionnaire de paquets connu (apt, dnf, yum, apk, zypper)" >&2
   exit 2

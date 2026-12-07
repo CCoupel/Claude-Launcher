@@ -12,14 +12,20 @@ import (
 )
 
 //go:embed bootstrap.sh
-var bootstrapScript string
+var bootstrapSrc string
+
+//go:embed pkgresolve.sh
+var pkgResolveSh string
+
+// bootstrapScript : bootstrap.sh, la fonction cl_pkgs_for (pkgresolve.sh, commune avec le démarrage des utilisateurs)
+// insérée au repère #@PKGRESOLVE@.
+var bootstrapScript = strings.Replace(bootstrapSrc, "#@PKGRESOLVE@\n", pkgResolveSh, 1)
 
 // bootstrapVars : variables CL_* placées en tête du script de bootstrap.
 func bootstrapVars(proj string, env EnvSpec) string {
 	// identité et chemins vus du conteneur (pathmap.go ; Linux : ceux du launcher)
 	u := CtrUser()
 	home, name := u.Home, u.Name
-	byMgr := func(m string) string { return strings.Join(env.PackagesByManager[m], " ") }
 	setup := ""
 	if len(env.Setup) > 0 {
 		setup = base64.StdEncoding.EncodeToString([]byte(strings.Join(env.Setup, "\n") + "\n"))
@@ -33,8 +39,6 @@ func bootstrapVars(proj string, env EnvSpec) string {
 		{"CL_USER", name}, {"CL_HOME", home}, {"CL_PROJ", RemotePath(proj)}, {"CL_HASH", env.hash()},
 		{"CL_SKIP_CLAUDE", skip}, {"CLAUDE_CONFIG_DIR", RemotePath(ClaudeDir())},
 		{"CL_PKGS", strings.Join(env.Packages, " ")},
-		{"CL_PKGS_APT", byMgr("apt")}, {"CL_PKGS_DNF", byMgr("dnf")},
-		{"CL_PKGS_APK", byMgr("apk")}, {"CL_PKGS_ZYPPER", byMgr("zypper")},
 		{"CL_SETUP", setup}, {"CL_SETUP_HASH", env.setupHash(proj)},
 		{"CL_LOCAL", strings.Join(env.localPaths(proj), "\n")},
 	}

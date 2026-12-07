@@ -45,15 +45,11 @@ func TestBornesRevérifiéesALUsage281(t *testing.T) {
 	}
 }
 
-// Note nommée : « packages » n'est pas installé (conteneur sans root) — avertissement, pas une erreur (l'enregistrement reste possible).
+// Note nommée (rév. 3 #329, texte du contrat) : « packages » n’est pas encore installé par le démarrage (LOT-4) — avertissement, pas une erreur (l'enregistrement reste possible).
 func TestNotePackagesNonInstalles281(t *testing.T) {
-	ps := ValidateUserEnv([]byte("packages: [jq]\nsetup:\n  - echo ok\n"))
-	found := false
-	for _, p := range ps {
-		found = found || (p.Severity == SevWarning && strings.Contains(p.Message, "packages : non installés"))
-	}
-	if !found || HasErrors(ps) {
-		t.Errorf("note attendue sans erreur : %+v", ps)
+	// #328 : « packages » est installé par le démarrage — plus aucune note « non installé »
+	if ps := ValidateUserEnv([]byte("packages: [jq]\nsetup:\n  - echo ok\n")); len(ps) != 0 {
+		t.Errorf("packages sans note attendu : %+v", ps)
 	}
 	if ps := ValidateUserEnv([]byte("setup:\n  - echo ok\n")); len(ps) != 0 {
 		t.Errorf("env sans packages : %+v", ps)
@@ -93,7 +89,7 @@ func TestHooksUneSeuleExecutionParProjet281(t *testing.T) {
 		t.Fatal(err)
 	}
 	obj := e.ObjectName("cat", "p")
-	env := EnvSpec{Setup: []string{"CONCURRENT_HOOK"}}
+	env := EnvSpec{OnStart: []string{"CONCURRENT_HOOK"}}
 	var wg sync.WaitGroup
 	for i := 0; i < 3; i++ {
 		wg.Add(1)

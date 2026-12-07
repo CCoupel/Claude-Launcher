@@ -280,11 +280,11 @@ func (a *App) Start() {
 	if gitWorkers(a.conf().Roots) < 8 {
 		sessEvery = 30 * time.Second
 	}
-	go a.every(sessEvery, a.readSessions)
-	go a.everyTimed("conteneurs", 10*time.Second, a.readCtr)
-	go a.everyTimed("conso", 30*time.Second, a.readUsage)
-	go a.everyTimed("milestones", time.Minute, func() { a.readMilestones(false) })
-	go a.every(2*time.Second, a.refreshCards)
+	a.bg(func() { a.every(sessEvery, a.readSessions) })
+	a.bg(func() { a.everyTimed("conteneurs", 10*time.Second, a.readCtr) }) // suivies par bg : un relevé en cours (commande vers un backend) est attendu à l'arrêt, jamais lancé après lui
+	a.bg(func() { a.everyTimed("conso", 30*time.Second, a.readUsage) })
+	a.bg(func() { a.everyTimed("milestones", time.Minute, func() { a.readMilestones(false) }) })
+	a.bg(func() { a.every(2*time.Second, a.refreshCards) })
 	a.startAttention() // teamleaders en attente (#223)
 	a.bg(a.updateLoop) // suivie : une recherche en cours écrit update-check.json AVANT que Stop ne rende la main (#270)
 	if a.mgr != nil {
@@ -480,6 +480,11 @@ func (a *App) everyTimed(step string, d time.Duration, f func()) {
 }
 
 func (a *App) every(d time.Duration, f func()) {
+	select {
+	case <-a.quit: // arrêté avant le premier tour : aucun relevé ne part
+		return
+	default:
+	}
 	f()
 	t := time.NewTicker(d)
 	defer t.Stop()
@@ -576,7 +581,11 @@ func (a *App) rescan() {
 	nodes := core.ScanTree(a.conf().Roots)
 	a.mu.Lock()
 	if reflect.DeepEqual(nodes, a.nodes) {
+		roots := a.conf().Roots
 		a.mu.Unlock()
+		if c, ok := cachedTree(roots); !ok || !reflect.DeepEqual(c, nodes) { // le scan fait foi : un cache qui cite un projet supprimé (ou absent) est réécrit même quand l'arbre en mémoire n'a pas changé (#362)
+			saveTree(roots, nodes)
+		}
 		return
 	}
 	known := map[string]bool{}
@@ -591,6 +600,9 @@ func (a *App) rescan() {
 			fresh = append(fresh, p)
 		}
 		delete(known, p)
+	}
+	if a.sel != "" && known[a.sel] { // la sélection pointait un projet disparu (supprimé, cache périmé) : plus de projet fantôme sélectionné (#362)
+		a.sel = ""
 	}
 	for p := range known {
 		delete(a.git, p)
@@ -1447,6 +1459,8 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 		Path, Pane, Data, Base, Name, Remote, Image, Backend, Kind, Mode string
 		Category, Source, URL                                            string
 		NewCategory, Run                                                 bool
+		Token, ConfirmName                                               string
+		DeleteStorage, AcceptUnverified                                  bool
 		Job, Choice, SHA, ID                                             string
 		Content, MTime, Text                                             string
 		Cols, Rows                                                       int
@@ -1551,6 +1565,10 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 		return a.projectMoveInfo(arg.Path, dest)
 	case "projectMove":
 		return a.projectMove(moveArgs{Path: arg.Path, Base: arg.Base, Category: arg.Category, Name: arg.Name, NewCategory: arg.NewCategory})
+	case "projectDeleteInfo":
+		return a.projectDeleteInfo(arg.Path, "")
+	case "projectDelete":
+		return a.projectDelete(arg.Path, "", core.DeleteRequest{Token: arg.Token, DeleteStorage: arg.DeleteStorage, AcceptUnverified: arg.AcceptUnverified, ConfirmName: arg.ConfirmName})
 	case "projectMoveResume":
 		return a.projectMoveResume(arg.ID)
 	case "projectMoveAbort":

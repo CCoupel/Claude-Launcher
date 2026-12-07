@@ -52,19 +52,20 @@ func TestMilestoneState(t *testing.T) {
 			[]rawMilestone{closed("v3.0.3", 1), open("v3.0.4 — Confiance", 1, 10), open("v3.0.5 — Durcissement", 23, 0)},
 			[]rawIssue{issue("v3.0.4 — Confiance", "bug"), issue("v3.0.5 — Durcissement", "status:todo")},
 			MsIdle, ""},
-		{"en cours : issue avec phase",
-			[]rawMilestone{open("v1.1.0", 2, 5)},
+		// #325 (CHANGED, CHANGELOG [20261202]) : règle stricte du panneau — sans due_on, jamais « en cours », quels que soient les labels de phase
+		{"en cours : daté, issue avec phase",
+			[]rawMilestone{dated("v1.1.0", 2, 5, "2026-11-01T00:00:00Z")},
 			[]rawIssue{issue("v1.1.0", "EN COURS"), issue("v1.1.0", "bug")}, MsWorking, "v1.1.0"},
-		{"en cours : le premier par version, pas le plus avancé",
+		{"sans due_on : phases PRET / EN COURS ignorées, aucun en cours",
 			[]rawMilestone{open("v1.10.0", 2, 1), open("v1.9.0", 4, 0)},
-			[]rawIssue{issue("v1.10.0", "PRET"), issue("v1.9.0", "EN COURS")}, MsWorking, "v1.9.0"},
+			[]rawIssue{issue("v1.10.0", "PRET"), issue("v1.9.0", "EN COURS")}, MsIdle, ""},
 		// cas BuzzMaster : v11.5.0 n'a que des issues en PLANNING, pas de due date → non démarré
 		{"PLANNING seul, sans due date : en attente",
 			[]rawMilestone{open("v11.5.0 — Optimisation des tests", 4, 0)},
 			[]rawIssue{issue("v11.5.0 — Optimisation des tests", "PLANNING")}, MsIdle, ""},
-		{"PLANNING ne démarre pas, le suivant en PRET oui",
+		{"sans due_on : PLANNING puis PRET, aucun en cours",
 			[]rawMilestone{open("v1.9.0", 4, 0), open("v1.10.0", 2, 1)},
-			[]rawIssue{issue("v1.9.0", "PLANNING"), issue("v1.10.0", "PRET")}, MsWorking, "v1.10.0"},
+			[]rawIssue{issue("v1.9.0", "PLANNING"), issue("v1.10.0", "PRET")}, MsIdle, ""},
 		{"due date : en cours même sans phase, devant un milestone en PRET",
 			[]rawMilestone{dated("v1.2.0", 3, 1, "2026-11-01T00:00:00Z"), open("v1.1.0", 2, 0)},
 			[]rawIssue{issue("v1.1.0", "PRET")}, MsWorking, "v1.2.0"},
@@ -74,12 +75,9 @@ func TestMilestoneState(t *testing.T) {
 		{"due date toutes fermées : à publier, même si le suivant est en PLANNING",
 			[]rawMilestone{dated("v1.1.0", 0, 4, "2026-11-01T00:00:00Z"), open("v1.2.0", 3, 0)},
 			[]rawIssue{issue("v1.2.0", "PLANNING")}, MsReleasing, "v1.1.0"},
-		{"en cours passe devant à publier (comme le panneau)",
+		{"sans due_on : toutes fermées n'est PAS « à publier » (règle stricte)",
 			[]rawMilestone{open("v1.1.0", 0, 4), open("v1.2.0", 3, 0)},
-			[]rawIssue{issue("v1.2.0", "EN COURS")}, MsWorking, "v1.2.0"},
-		{"à publier : toutes fermées, rien de démarré",
-			[]rawMilestone{open("v1.1.0", 0, 4), open("v1.2.0", 3, 0)},
-			[]rawIssue{issue("v1.2.0")}, MsReleasing, "v1.1.0"},
+			[]rawIssue{issue("v1.2.0", "EN COURS")}, MsIdle, ""},
 		{"phase sans milestone ignorée", []rawMilestone{open("v2.0.0", 1, 0)}, []rawIssue{issue("", "EN COURS")}, MsIdle, ""},
 	}
 	for _, c := range cases {
@@ -89,7 +87,7 @@ func TestMilestoneState(t *testing.T) {
 	}
 
 	// détail du milestone en cours : phases dans l'ordre du panneau, bloquées
-	st := milestoneState([]rawMilestone{open("v1.1.0", 4, 6)}, []rawIssue{
+	st := milestoneState([]rawMilestone{dated("v1.1.0", 4, 6, "2026-11-01T00:00:00Z")}, []rawIssue{
 		issue("v1.1.0", "EN REVIEW"), issue("v1.1.0", "PRET", "BLOQUE"), issue("v1.1.0", "PRET"), issue("v1.1.0", "bug")})
 	want := []MsPhase{{"PRET", 2}, {"EN REVIEW", 1}, {msNoPhase, 1}}
 	if !reflect.DeepEqual(st.Phases, want) || st.Blocked != 1 || st.Open != 4 || st.Closed != 6 {

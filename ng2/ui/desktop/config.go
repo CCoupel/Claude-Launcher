@@ -770,6 +770,13 @@ func (a *App) projectApply(path string, in core.ProjectChange) (map[string]any, 
 	if in.Layout != nil && in.Backend == nil && in.Image == nil && in.Color == nil && in.Env == nil && in.HideIdle == nil {
 		return a.applyLayoutFirst(path, *in.Layout) // bouton de bascule : mise en page avant persistance
 	}
+	// #343 : le backend d'un projet DÉJÀ affecté ne change plus (aucun transfert de dossier entre backends) — même règle et même message que l'espace
+	// utilisateur ; une première affectation (projet sans entrée dans projects.json) reste possible. Refus avant toute écriture.
+	if in.Backend != nil {
+		if cur, assigned := core.ReadAssignments()[path]; assigned && cur != *in.Backend {
+			return map[string]any{"ok": false, "field": "backend", "msg": msgBackendFixed}, nil
+		}
+	}
 	open := a.projectOpen(path)
 	if !open && (in.Backend != nil || in.Image != nil) {
 		// session d'un autre launcher, vérifiée à la source — bornée : un backend
@@ -830,3 +837,6 @@ func (a *App) projectApply(path string, in core.ProjectChange) (map[string]any, 
 	}
 	return out, nil
 }
+
+// msgBackendFixed : refus d'un changement de backend d'un projet existant (admin et utilisateur : mêmes règles).
+const msgBackendFixed = "le backend d'un projet existant ne se change pas : crée un nouveau projet sur l'autre backend, puis supprime l'ancien"
