@@ -71,7 +71,7 @@ type projTerm struct {
 	reads, finds    int32           // list-panes et recherches de team (tests)
 	infos           []core.PaneInfo // panes au dernier tour (carte Team, sans appel tmux)
 	stopOnce        sync.Once
-	runWG           sync.WaitGroup // ouverture (prepare) de l'onglet utilisateur : Fermer l'attend avant d'arrêter le conteneur (#367)
+	prepDone        chan struct{} // onglet utilisateur : fermé à la fin de l'ouverture (prepare), Fermer l'attend avant d'arrêter le conteneur (#367) ; nil ailleurs
 	prepOnce        sync.Once
 	tasks           openGate        // goroutines du terminal (flusher, watcher…) : attendues par detach (#221)
 	fbSaid          atomic.Bool     // repli « leader en haut » déjà annoncé (#222)
@@ -1783,14 +1783,19 @@ func (t *projTerm) col() string {
 func (t *projTerm) setColor(c string) { t.colorA.Store(&c) }
 
 // endPrep : l'ouverture est terminée (une seule fois).
-func (t *projTerm) endPrep() { t.prepOnce.Do(t.runWG.Done) }
+func (t *projTerm) endPrep() {
+	if t.prepDone != nil {
+		t.prepOnce.Do(func() { close(t.prepDone) })
+	}
+}
 
 // waitRun : attend la fin de l'ouverture (prepare) — au plus d. Faux : toujours en cours à l'échéance.
 func (t *projTerm) waitRun(d time.Duration) bool {
-	done := make(chan struct{})
-	go func() { t.runWG.Wait(); close(done) }()
+	if t.prepDone == nil {
+		return true
+	}
 	select {
-	case <-done:
+	case <-t.prepDone:
 		return true
 	case <-time.After(d):
 		return false
