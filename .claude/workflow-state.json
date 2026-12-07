@@ -1,7 +1,88 @@
-{"status":"in_progress","type":"FEATURE","version":"7.2.0","branch":"milestone/v7.2.0","milestone_num":43,"started_at":"2026-12-07T10:46:22Z","updated_at":"2026-12-07T10:46:22Z",
-"plan":".claude/workflow/plan-v7.2.0.md","cycles":0,
-"issue_nums":[367,270,368,371,372,373,363,365],
-"cadrage":{"intensite":"complet","test_writer":true,"review":true,"qualif":true,"doc":"agent","team":["dev-backend","dev-frontend","test-writer","code-reviewer","qa","doc-updater"],"valide":"GATE 2 (2026-12-07)"},
-"phases":{"clarification":{"status":"completed"},"plan":{"status":"completed","report":"_work/reports/plan-v7.2.0.md"},"dev":{"status":"in_progress"}},
-"lots":{"current":"LOT-1","items":{"LOT-1":{"status":"in_progress","issues":[367,270,368]},"LOT-2.1":{"status":"pending","issues":[371]},"LOT-2.2":{"status":"pending","issues":[372]},"LOT-2.3":{"status":"pending","issues":[373,363]},"LOT-3":{"status":"pending","issues":[365]}}},
-"note":"qa parallele a la revue : oui LOT-1/LOT-3, non LOT-2 ; VALID-HUMAINE LOT-2 ; ponctuels infra, security ; issue P6 = #374 (backlog)"}
+{
+  "status": "in_progress",
+  "type": "FEATURE",
+  "version": "7.2.0",
+  "branch": "milestone/v7.2.0",
+  "milestone_num": 43,
+  "started_at": "2026-12-07T10:46:22Z",
+  "updated_at": "2026-12-07T12:44:26Z",
+  "plan": ".claude/workflow/plan-v7.2.0.md",
+  "cycles": 0,
+  "issue_nums": [
+    367,
+    270,
+    368,
+    371,
+    372,
+    373,
+    363,
+    365
+  ],
+  "cadrage": {
+    "intensite": "complet",
+    "test_writer": true,
+    "review": true,
+    "qualif": true,
+    "doc": "agent",
+    "team": [
+      "dev-backend",
+      "dev-frontend",
+      "test-writer",
+      "code-reviewer",
+      "qa",
+      "doc-updater"
+    ],
+    "valide": "GATE 2 (2026-12-07)"
+  },
+  "phases": {
+    "clarification": {
+      "status": "completed"
+    },
+    "plan": {
+      "status": "completed",
+      "report": "_work/reports/plan-v7.2.0.md"
+    },
+    "dev": {
+      "status": "in_progress"
+    }
+  },
+  "lots": {
+    "current": "LOT-2.1",
+    "items": {
+      "LOT-1": {
+        "status": "validated",
+        "issues": [
+          367,
+          270,
+          368
+        ]
+      },
+      "LOT-2.1": {
+        "status": "in_progress",
+        "issues": [
+          371
+        ]
+      },
+      "LOT-2.2": {
+        "status": "pending",
+        "issues": [
+          372
+        ]
+      },
+      "LOT-2.3": {
+        "status": "pending",
+        "issues": [
+          373,
+          363
+        ]
+      },
+      "LOT-3": {
+        "status": "pending",
+        "issues": [
+          365
+        ]
+      }
+    }
+  },
+  "note": "qa parallele a la revue : oui LOT-1/LOT-3, non LOT-2 ; VALID-HUMAINE LOT-2 ; ponctuels infra, security ; issue P6 = #374 (backlog)"
+}
