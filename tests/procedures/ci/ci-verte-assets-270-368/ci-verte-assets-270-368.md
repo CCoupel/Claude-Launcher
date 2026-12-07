@@ -75,44 +75,48 @@ actionlint $F && echo ACTIONLINT_OK
 
 **Validation** : AUTO — **Issues** : #368
 
-**Objectif** : en rejouant localement les commandes de build du workflow modifie et du workflow de reference (commit parent de la modification #368), on obtient les memes noms de fichiers et les memes empreintes, et la version est bien embarquee.
+**Objectif** : construire les **deux versions du workflow** (celle d'avant #368 et celle d'apres) sur **la meme source** (HEAD), avec le meme tag : les noms, `SHA256SUMS` et empreintes doivent etre identiques. Aucune dependance Python/yq : les scripts `run:` des etapes de build/somme du job `release-ng2` sont extraits par `awk`.
 
 ```bash
 set -e
-ROOT=$(git rev-parse --show-toplevel); OUT=$(mktemp -d -p "$ROOT/_work/tmp" ci368-XXXX)
-# Rejouer les etapes de build du job release-ng2 : avant (parent du commit #368) et apres (HEAD)
-export GITHUB_REF_NAME=v0.0.0-ci368
+ROOT=$(git rev-parse --show-toplevel)
+mkdir -p "$ROOT/_work/tmp"; OUT=$(mktemp -d -p "$ROOT/_work/tmp" ci368-XXXX); OUT=$(cd "$OUT" && pwd -P)   # chemin ABSOLU
+export GITHUB_REF_NAME=v0.0.0-ci368 CGO_ENABLED=0
+C368=$(git log --format=%H -1 -S'name: Build exe Windows' -- .github/workflows/release.yml)   # commit de #368
+# extraction : pour chaque etape "Build ..." / "Sommes de controle ..." du job release-ng2 -> ( cd <working-directory> ; <run> )
+extract() { awk '
+  /^  [a-z0-9-]+:/ { job=$1 }
+  job!="release-ng2:" { next }
+  /^      - / { if (keep) print "cd \"$SRC/" wd "\"\n" body "cd \"$SRC\""; keep=0; wd="."; body=""; inrun=0 }
+  /^      - name: (Build|Sommes)/ { keep=1 }
+  keep && /^        working-directory:/ { wd=$2 }
+  keep && inrun { if ($0 ~ /^          /) { sub(/^          /,""); body=body $0 "\n"; next } else inrun=0 }
+  keep && /^        run: \|/ { inrun=1 }
+  END { if (keep) print "cd \"$SRC/" wd "\"\n" body "cd \"$SRC\"" }' ; }
+W=$(mktemp -d -p "$OUT" src-XXXX); git worktree add --detach "$W/src" HEAD >/dev/null
 for side in avant apres; do
-  REF=$([ $side = avant ] && echo "$(git log --format=%H -1 -S'name: Build exe Windows' -- .github/workflows/release.yml)^" || echo HEAD)
-  W=$(mktemp -d -p "$OUT" w-XXXX); git worktree add --detach "$W/src" "$REF" >/dev/null
-  # les etapes de build du job release-ng2 sont executees telles quelles, dans ng2/ du worktree
-  python3 - "$W/src/.github/workflows/release.yml" > "$W/build.sh" <<'PY'
-import sys,re,yaml
-steps=yaml.safe_load(open(sys.argv[1]))["jobs"]["release-ng2"]["steps"]
-for s in steps:
-    if s.get("name","").startswith("Build") and "NG2" in s["name"] or s.get("name")=="Build exe Windows":
-        print("cd ng2"); print(s["run"]); print("cd ..")
-PY
-  (cd "$W/src" && bash -e "$W/build.sh"); mv "$W/src/dist" "$OUT/$side"; git worktree remove --force "$W/src"
+  if [ $side = avant ]; then git show "$C368^:.github/workflows/release.yml" > "$OUT/$side.yml"; else git show HEAD:.github/workflows/release.yml > "$OUT/$side.yml"; fi
+  extract < "$OUT/$side.yml" > "$OUT/$side.sh"; test -s "$OUT/$side.sh"
+  rm -rf "$W/src/dist"; (SRC="$W/src" bash -e "$OUT/$side.sh"); mv "$W/src/dist" "$OUT/$side"
 done
-(cd "$OUT/avant" && ls | sort > ../avant.txt); (cd "$OUT/apres" && ls | sort > ../apres.txt)
+git worktree remove --force "$W/src"
+(cd "$OUT/avant" && ls | sort) > "$OUT/avant.txt"; (cd "$OUT/apres" && ls | sort) > "$OUT/apres.txt"
 diff "$OUT/avant.txt" "$OUT/apres.txt" && echo NOMS_IDENTIQUES
 diff "$OUT/avant/SHA256SUMS" "$OUT/apres/SHA256SUMS" && echo SHA256SUMS_IDENTIQUES
-go version -m "$OUT/apres/claude-launcher-ng2.exe" | grep -i "ldflags\|NgVersion\|tags"
+strings "$OUT/apres/claude-launcher-ng2.exe" | grep -m1 -o 'v0.0.0-ci368' && echo VERSION_EMBARQUEE
+wc -l < "$OUT/apres/SHA256SUMS"
 rm -rf "$OUT"
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Jouer le bloc ci-dessus (builds avant / apres) | 5 binaires dans chaque `dist/` : `claude-launcher-ng2-{linux,darwin}-{amd64,arm64}` + `claude-launcher-ng2.exe`, plus `SHA256SUMS` | | |
+| 1 | Jouer le bloc ci-dessus (deux versions du workflow, meme source HEAD) | 5 binaires dans chaque `dist/` : `claude-launcher-ng2-{linux,darwin}-{amd64,arm64}` + `claude-launcher-ng2.exe`, plus `SHA256SUMS` | | |
 | 2 | Comparer les listes | `NOMS_IDENTIQUES` | | |
-| 3 | Comparer `SHA256SUMS` | `SHA256SUMS_IDENTIQUES` (build `-trimpath`, `CGO_ENABLED=0` : reproductible a meme version) ; sinon, comparer au moins les noms de ligne et signaler les empreintes | | |
-| 4 | `go version -m` de l'exe | `-ldflags` contient `-H windowsgui` et `core.NgVersion=v0.0.0-ci368` ; `-tags=desktop,production` | | |
-| 5 | Verifier que `SHA256SUMS` couvre les 5 binaires, exe compris | 5 lignes, `claude-launcher-ng2.exe` presente | | |
+| 3 | Comparer `SHA256SUMS` | `SHA256SUMS_IDENTIQUES` (meme source, meme tag, `-trimpath`, `CGO_ENABLED=0` : build reproductible) | | |
+| 4 | `strings` de l'exe | `VERSION_EMBARQUEE` (`v0.0.0-ci368` presente) ; les drapeaux `-H windowsgui` / `-tags` sont verifies au scenario 2 etape 3 | | |
+| 5 | Dernier `wc -l` | `5` : `SHA256SUMS` couvre les 5 binaires, exe compris ; `claude-launcher-ng2.exe` presente | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
-
-Note : si le commit de reference ne se retrouve pas (`git log -S`), comparer a l'asset de la derniere release : `gh release download v7.1.1 -p SHA256SUMS` (les noms doivent etre identiques ; les empreintes different car la version embarquee change).
 
 ## Criteres de Validation
 
