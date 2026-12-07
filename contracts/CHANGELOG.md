@@ -4,6 +4,7 @@
 
 ## [20261207] — v7.2.0 LOT-2 : conteneur compagnon de fichiers (#363) — plan `plan-v7.2.0.md`, ADR 0002
 
+- **[ADDED]** `desktop-dispatch.md` `backendStates.companion.machine` (pool : machine qui porte le compagnon) — implémentation Batch 1 (#371).
 - **[NEW]** `user-backends.md` §4 bis — compagnon de fichiers par utilisateur × backend (StatefulSet / conteneur
   permanent `cl-<h8>-files`, sans port, `PROJETS/` monté, jamais `.claude` hors repli moteur ancien, labels sans `cl.launcher=ng2`) ; jeu
   d'outils standard installé par `UserToolsEssential` à l'identique (`cl.boot` des projets inchangé) ; `setpriv`

@@ -148,6 +148,7 @@ func (s Space) LoadBackends() ([]BackendConf, error) {
 		if err := userFieldsOK(c); err != nil { // défense en profondeur : le fichier a pu être posé hors de l'API (S14, S29)
 			return nil, err
 		}
+		c.CompanionImg = companionImageFrom(b)
 		c.user, c.vault, c.uid = true, s.VaultDir(), s.UID // S15 / S16 : son coffre, jamais celui de l'admin ni le ServiceAccount
 		out = append(out, c)
 	}

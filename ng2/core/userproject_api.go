@@ -59,6 +59,9 @@ func (e Engine) listObjects() ([]ObjMeta, error) {
 		}
 		var objs []ObjMeta
 		for _, it := range l.Items {
+			if IsCompanionObject(it.Metadata.Name, it.Metadata.Labels) {
+				continue
+			}
 			objs = append(objs, ObjMeta{Name: it.Metadata.Name, Labels: it.Metadata.Labels})
 		}
 		return objs, nil
@@ -78,6 +81,9 @@ func (e Engine) listObjects() ([]ObjMeta, error) {
 			if k, v, ok := strings.Cut(kv, "="); ok {
 				o.Labels[k] = v
 			}
+		}
+		if IsCompanionObject(o.Name, o.Labels) {
+			continue
 		}
 		objs = append(objs, o)
 	}

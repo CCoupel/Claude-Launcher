@@ -31,6 +31,9 @@ type UserProject struct {
 // userProjectFrom : valide les labels d'un objet et rend le projet, ou faux (objet à ignorer).
 func (e Engine) userProjectFrom(object string, labels map[string]string) (UserProject, bool) {
 	cat, proj := labels["cl.category"], labels["cl.project"]
+	if IsCompanionObject(object, labels) { // le compagnon de fichiers n'est jamais un projet, une trace, une charge ni compté dans maxProjects
+		return UserProject{}, false
+	}
 	if labels["cl.launcher"] != "ng2" || labels["cl.user"] != e.B.uid || labels["cl.backend"] != e.B.Name || labels["cl.state"] == "old" ||
 		!userSegRE.MatchString(cat) || !userSegRE.MatchString(proj) || UserObjName(e.B.uid, cat, proj) != object {
 		return UserProject{}, false

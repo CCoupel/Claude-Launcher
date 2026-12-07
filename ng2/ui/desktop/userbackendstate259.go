@@ -120,6 +120,7 @@ func (u *userSpace) backendStatesUser() map[string]any {
 	}
 	u.syncPause(bs)
 	disc, _ := u.discoverCached()
+	es, _, _ := u.engines()
 	secrets := u.secretMessages()
 	out := map[string]any{}
 	for _, b := range bs {
@@ -133,6 +134,12 @@ func (u *userSpace) backendStatesUser() map[string]any {
 		}
 		if msg := secrets[b.Name]; msg != "" {
 			m["ok"], m["text"], m["code"], m["state"], m["reason"] = false, msg, core.SecretMissingCode, string(core.StateForbidden), msg
+		}
+		if e, ok := es[b.Name]; ok {
+			if e.B.IsPool() && e.PoolRefusal() != "" { // pool au volume non partagé : refused, seul « Fermer » reste permis
+				m["state"], m["reason"], m["text"] = "refused", "shared", core.ScrubMessage(e.PoolRefusal())
+			}
+			m["companion"] = companionState(e.CompanionStatus())
 		}
 		if d := disc[b.Name]; d != nil && len(d.down) > 0 { // pool : l'état est par machine
 			var ms []map[string]any

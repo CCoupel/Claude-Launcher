@@ -59,7 +59,8 @@ type userSpace struct {
 	proposedMu   sync.Mutex
 	proposed     map[string]bool
 	attnOnce     sync.Once
-	cfgMu        sync.Mutex // configuration de base de l'espace en cache (baseConfig)
+	comp         companionRun // réconciliation du compagnon de fichiers (#363)
+	cfgMu        sync.Mutex   // configuration de base de l'espace en cache (baseConfig)
 	cfgBase      core.Config
 	cfgAt        time.Time
 	modeMu       sync.Mutex // choix du jeton lu en cache (githubModeCached)
@@ -252,7 +253,7 @@ var userMethods = map[string]bool{
 	"configFiles": true, "configOpen": true, "configValidate": true, "configSave": true,
 	"configModel": true, "configApply": true, "backendStates": true,
 	"backendSecretSet": true, "backendSecretGet": true, "backendSecretDelete": true, "backendTest": true,
-	"userBackendAdd": true, "userBackendRemove": true,
+	"userBackendAdd": true, "userBackendRemove": true, "backendCompanionRecreate": true,
 	"githubTokenStatus": true, "githubTokenMode": true, "githubPatSet": true, "githubPatDelete": true,
 	"claudeTokenStatus": true, "claudeTokenSet": true, "claudeTokenDelete": true, "claudeUsageRefresh": true,
 	"select": true, "cardsFor": true, "refresh": true, "refreshProject": true, "projectPurge": true, "open": true, "close": true, "detach": true, "forceClose": true, "closeConfirm": true, "forceCloseConfirm": true, "envTrustAnswer": true, "termInput": true, "termResize": true, "termFocus": true, "termZoom": true, "resizePane": true, "launchInput": true, "termSync": true, "projectMove": true, "projectDelete": true, "projectDeleteInfo": true, "newInfo": true, "projectBases": true, "projectCategories": true, "categoryCreate": true, "create": true, "createCancel": true, "initProposalAnswer": true,
@@ -264,6 +265,7 @@ var userMethods = map[string]bool{
 // par le serveur d'après l'en-tête de la requête, jamais d'après les arguments.
 func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any, error) {
 	u.touch()
+	u.startCompanionLoop()
 	// règle R1 inchangée (v7.0.0) : une écriture réservée à l'admin répond « forbidden », jamais « indisponible ». Seule
 	// exception : configSave et configApply du backends.yaml de SON espace
 	forbidden := map[string]any{"ok": false, "forbidden": core.RoleAdmin, "msg": msgR1}
@@ -309,6 +311,8 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return u.backendAdd(c, raw)
 	case "userBackendRemove":
 		return u.backendRemove(c, raw)
+	case "backendCompanionRecreate":
+		return u.backendCompanionRecreate(c, raw)
 	case "backendStates": // pas de sondage des backends ici ; seuls les secrets manquants sont dits (code secret_missing)
 		return map[string]any{"states": u.backendStatesUser(), "load": map[string]any{}}, nil
 	case "clientInfo":
@@ -460,6 +464,9 @@ func (u *userSpace) configSave(c webCall, content, mtime string) (any, error) {
 		if expected, err = time.Parse(time.RFC3339Nano, mtime); err != nil {
 			return nil, fmt.Errorf("date d'ouverture invalide : %v", err)
 		}
+	}
+	if msg := u.sp.PoolsSharedProblem(context.Background(), []byte(content)); msg != "" { // pool au volume non partagé : refusé à l'enregistrement (#363, P3)
+		return map[string]any{"invalid": true, "problems": []core.ConfigProblem{{Severity: core.SevError, Message: msg}}, "mtime": u.currentMTime()}, nil
 	}
 	ps, err := u.sp.SaveBackends([]byte(content), expected)
 	switch {
