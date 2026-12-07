@@ -44,7 +44,6 @@
     351,
     353,
     354,
-    355,
     356,
     357,
     358,
@@ -52,7 +51,6 @@
     360,
     361,
     362,
-    363,
     364
   ],
   "milestone_num": 42,
@@ -135,7 +133,7 @@
     "valide": "GATE 2 rev3 (2026-12-02)"
   },
   "lots": {
-    "current": "LOT-7",
+    "current": null,
     "items": {
       "LOT-1": {
         "status": "validated",
@@ -408,15 +406,8 @@
         "note": "#355 différé jusqu au conteneur compagnon #363 (LOT-7)",
         "security": "audit LOT-6 : OK AVEC RÉSERVES 91/100 ; F1 F2 I1-I3 suivis dans #365",
         "qualif": "7.1.1.29"
-      },
-      "LOT-7": {
-        "status": "pending",
-        "issues": [
-          363,
-          355
-        ],
-        "note": "à définir ; #355 différé ici"
       }
-    }
+    },
+    "note": "LOT-7 (#363, #355) déplacé vers milestone v7.2.0 (2026-12-07) ; v7.1.1 = LOT-1 à 6"
   }
 }
