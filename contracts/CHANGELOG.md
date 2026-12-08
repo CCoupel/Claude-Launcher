@@ -9,6 +9,7 @@
 - **[CHANGED]** `user-backends.md` §6 : masquage des phases — normalisation (invisibles, espaces exotiques, pleine chasse) AVANT le masque, cause d'arrêt masquée, valeurs à guillemets mixtes/espace échappée (audit court LOT-3, #365). `project-delete.md` : garde admin = projet connu + protégé par ses projets imbriqués, `RemoveAll` local exige un chemin absolu nettoyé.
 - **[CHANGED]** `user-backends.md` §6 : valeur à guillemet non fermé masquée jusqu'à la fin de ligne, marques combinantes retirées avant le masque ; limites connues : homoglyphes et secrets sans clé reconnaissable (vérification security LOT-3, #365).
 - **[CHANGED]** `user-backends.md` §6 : guillemet non fermé masqué aussi sans `=` (`PASS "abc S`, `-p"abc S`), cause d'arrêt masquée avant le nettoyage de `ScrubMessage` (#365).
+- **[CHANGED]** `user-backends.md` §6 : jeton coupé par un invisible/combinant reconnu en entier (ScrubMessage sur la copie normalisée, original rendu seulement si rien n'a changé) ; guillemet non fermé multi-ligne et `su -c 'cmd -pS` analysés (#365, #375).
 - **[CHANGED]** `project-delete.md` §2.6 : suppression locale revérifiée avant `RemoveAll` (F2) ; `Depth` pour la garde de l'admin (I3).
 
 ## [20261207] — v7.2.0 LOT-2 : conteneur compagnon de fichiers (#363) — plan `plan-v7.2.0.md`, ADR 0002

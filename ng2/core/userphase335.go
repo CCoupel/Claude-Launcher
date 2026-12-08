@@ -58,7 +58,7 @@ var (
 	phaseHereStringRE = regexp.MustCompile(`(<<<\s*)(?:"[^"]*"|'[^']*'|[^\s|;&]+)`)
 	phaseTokRE        = regexp.MustCompile(`(?:[^\s"']|"[^"]*"|'[^']*'|["'].*)+|["']`) // un guillemet non fermé court jusqu'à la fin du segment
 	// clé + espace + guillemet NON FERMÉ (aucun guillemet de même sorte ensuite) : `PASS "abc S` — le reste de la ligne est masqué
-	phaseKeyOpenQuoteRE = regexp.MustCompile(`(?i)((?:^|[^\w])(?:[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*|(?:[\w.-]*[_.-])?(?:pat|pass|passphrase|cred)(?:[_.-][\w.-]*)?)\s+)(?:"[^"\n]*|'[^'\n]*)$`)
+	phaseKeyOpenQuoteRE = regexp.MustCompile(`(?im)((?:^|[^\w])(?:[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*|(?:[\w.-]*[_.-])?(?:pat|pass|passphrase|cred)(?:[_.-][\w.-]*)?)\s+)(?:"[^"\n]*|'[^'\n]*)$`)
 	phaseSegmentRE      = regexp.MustCompile(`[^|;&\n]+`)
 	phaseOptValRE       = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\]|["'][^\n]*)+`) // --password=… / --token …
 )
@@ -78,10 +78,11 @@ func maskPhaseSecrets(orig string) string {
 	s = phasePrintfFmtRE.ReplaceAllString(s, "${1}…${2}")
 	s = phaseHereStringRE.ReplaceAllString(s, "${1}…")
 	s = phaseSegmentRE.ReplaceAllStringFunc(s, maskShortOpts)
-	if s == n { // le masque n'a rien changé : le texte ORIGINAL est rendu tel quel (accents décomposés, combinants et scripts intacts)
-		return ScrubMessage(orig)
+	sc := ScrubMessage(s) // sur la copie normalisée : un jeton coupé par un invisible ou un combinant est reconnu en entier
+	if sc == n {          // ni le masque ni ScrubMessage n'ont rien changé : le texte ORIGINAL est rendu tel quel (accents décomposés, combinants et scripts intacts)
+		return orig
 	}
-	return ScrubMessage(s)
+	return sc
 }
 
 // phaseOptOK : liste blanche par COUPLE commande + option (lettres de -u / -p dont la valeur n'est jamais un secret) ; toute autre commande, ou toute autre option, est masquée (en cas de doute, on masque).
@@ -120,6 +121,9 @@ func maskShortOpts(seg string) string {
 func maskQuoted(tok string) string {
 	if n := len(tok); n >= 2 && (tok[0] == '\'' || tok[0] == '"') && tok[n-1] == tok[0] {
 		return tok[:1] + phaseSegmentRE.ReplaceAllStringFunc(tok[1:n-1], maskShortOpts) + tok[n-1:]
+	}
+	if len(tok) >= 1 && (tok[0] == '\'' || tok[0] == '"') { // guillemet non fermé : tout le reste est une commande à analyser
+		return tok[:1] + phaseSegmentRE.ReplaceAllStringFunc(tok[1:], maskShortOpts)
 	}
 	return phaseSegmentRE.ReplaceAllStringFunc(tok, maskShortOpts)
 }
