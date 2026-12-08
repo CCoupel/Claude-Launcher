@@ -16,7 +16,7 @@ func deletedNames373(log string) []string {
 	b, _ := os.ReadFile(log)
 	var out []string
 	for _, l := range strings.Split(string(b), "\n") {
-		if strings.Contains(l, "ARGV: rm ") || strings.Contains(l, "ARGV: delete ") || strings.Contains(l, "ARGV: stop ") {
+		if strings.Contains(l, "ARGV: rm ") || strings.Contains(l, "ARGV: delete ") || strings.Contains(l, " delete statefulset") || strings.Contains(l, " delete pod") || strings.Contains(l, "ARGV: stop ") {
 			out = append(out, l)
 		}
 	}
@@ -96,5 +96,80 @@ exit 0 ;; esac`)
 		if strings.Contains(d, "cl-aaaaaaaa-cat-proj") || strings.Contains(d, "cl-bbbbbbbb--files-x") {
 			t.Errorf("objet étranger supprimé : %s", d)
 		}
+	}
+}
+
+// Revue LOT-2.3 (re-revue, mineur) : compagnon VALIDE + compagnon d'un AUTRE utilisateur de même nom de backend, le moteur ignorant les filtres. Seul le valide est recréé/supprimé ; l'autre n'est
+// JAMAIS touché (sans le contrôle cl.user, il passerait dans « Others » et serait supprimé). Test discriminant : le valide est bien visé (preuve que le chemin destructif s'exécute).
+
+func TestCompagnonDockerValideEtCeluiDUnAutreUtilisateur373(t *testing.T) {
+	unixOnly(t)
+	e := Engine{rcBackend(t)}
+	e.forgetCompanion()
+	t.Cleanup(e.forgetCompanion)
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls.log")
+	valid, other := e.CompanionName(), "cl-bbbbbbbb--files-"+e.B.Name
+	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\necho \"ARGV: $*\" >> '" + log + "'\ncase \"$1\" in ps) " +
+		"echo '" + other + "|running|img|cl.companion=files,cl.backend=" + e.B.Name + ",cl.user=github-AUTRE'; " +
+		"echo '" + valid + "|running|img|cl.companion=files,cl.backend=" + e.B.Name + ",cl.user=" + e.B.uid + "' ;; esac\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	obj, err := e.companionInspect()
+	if err != nil || obj.Name != valid || len(obj.Others) != 0 {
+		t.Fatalf("compagnon valide attendu seul : obj=%+v err=%v", obj, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_ = e.RecreateCompanion(ctx, true)
+	_ = e.RemoveCompanion(ctx)
+	hitValid := false
+	for _, d := range deletedNames373(log) {
+		if strings.Contains(d, other) {
+			t.Errorf("compagnon d'un AUTRE utilisateur touché : %s", d)
+		}
+		if strings.Contains(d, valid) {
+			hitValid = true
+		}
+	}
+	if !hitValid {
+		t.Errorf("le compagnon valide n'a jamais été visé : le test ne prouve rien (appels : %v)", deletedNames373(log))
+	}
+}
+
+func TestCompagnonK8sValideEtCeluiDUnAutreUtilisateur373(t *testing.T) {
+	e := k8sEngine281(t)
+	valid, other := e.CompanionName(), "cl-bbbbbbbb--files-"+e.B.Name
+	json := `{"items":[` +
+		`{"metadata":{"name":"` + other + `","labels":{"cl.companion":"files","cl.backend":"` + e.B.Name + `","cl.user":"github-AUTRE"}},"spec":{"replicas":1},"status":{"readyReplicas":1}},` +
+		`{"metadata":{"name":"` + valid + `","labels":{"cl.companion":"files","cl.backend":"` + e.B.Name + `","cl.user":"` + e.B.uid + `"}},"spec":{"replicas":1},"status":{"readyReplicas":1}}]}`
+	e, log := kubeFake340(t, `case "$*" in *"get statefulsets"*) cat <<'J'
+`+json+`
+J
+exit 0 ;; esac`)
+	e.forgetCompanion()
+	t.Cleanup(e.forgetCompanion)
+	obj, err := e.companionInspect()
+	if err != nil || obj.Name != valid || len(obj.Others) != 0 {
+		t.Fatalf("compagnon valide attendu seul : obj=%+v err=%v", obj, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_ = e.RecreateCompanion(ctx, true)
+	_ = e.RemoveCompanion(ctx)
+	hitValid := false
+	for _, d := range deletedNames373(log) {
+		if strings.Contains(d, other) {
+			t.Errorf("compagnon d'un AUTRE utilisateur touché : %s", d)
+		}
+		if strings.Contains(d, valid) {
+			hitValid = true
+		}
+	}
+	if !hitValid {
+		b, _ := os.ReadFile(log)
+		t.Errorf("le compagnon valide n'a jamais été visé : le test ne prouve rien (journal : %s)", b)
 	}
 }
