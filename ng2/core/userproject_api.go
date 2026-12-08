@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -658,12 +659,13 @@ func (e Engine) DiscardProject(cat, name string) { e.discardProject(cat, name, t
 // l'objet créé par cet appel est retiré.
 func (e Engine) discardProject(cat, name string, removeDir bool) {
 	obj := e.ObjectName(cat, name)
-	if e.ownerOf(obj) != nil { // jamais l'objet (ni le dossier) d'un autre : propriété vérifiée comme partout (audit sécurité m6)
+	if oerr := e.ownerOf(obj); oerr != nil { // jamais l'objet (ni le dossier) d'un autre : propriété vérifiée comme partout (audit sécurité m6) ; l'échec est dit, pas silencieux
+		log.Printf("création annulée : objet %s non retiré (propriété non vérifiée : %s) — objet orphelin à supprimer", obj, ScrubMessage(oerr.Error()))
 		return
 	}
 	if removeDir { // par le compagnon (seul chemin des fichiers), jamais par le conteneur du projet
 		if p, perr := companionPath(cat, name); perr == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), userCmdTimeout)
+			ctx, cancel := context.WithTimeout(context.Background(), deleteRemoveTimeout)
 			_ = CompanionDeleteFS{E: e, Cat: cat, Proj: name}.RemoveAll(ctx, p)
 			cancel()
 		}

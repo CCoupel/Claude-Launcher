@@ -211,12 +211,13 @@ var gitPinnedConfig = map[string]string{"core.fsmonitor": "false", "core.hookspa
 // GitConfigListExecutable : sortie de `git config --list --no-includes -z` (configuration EFFECTIVE, lue par git, sans rien exécuter) : déclare-t-elle une clé qui peut lancer une commande ? Échec fermé.
 func GitConfigListExecutable(out []byte) (bool, string) {
 	const why = "configuration git du dépôt exécutable"
-	if len(out) == 0 {
-		return false, ""
+	if len(out) == 0 { // jamais « sain » : nos -c épinglés figurent toujours dans la sortie
+		return true, "configuration git illisible (sortie vide)"
 	}
 	if out[len(out)-1] != 0 {
 		return true, "configuration git illisible (sortie tronquée)"
 	}
+	seen := map[string]bool{}
 	for _, ent := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
 		key, val := ent, ""
 		if i := strings.IndexByte(ent, '\n'); i >= 0 {
@@ -224,6 +225,7 @@ func GitConfigListExecutable(out []byte) (bool, string) {
 		}
 		key = strings.ToLower(key)
 		if v, pinned := gitPinnedConfig[key]; pinned && v == val { // nos propres -c (gitArgv), valeurs inoffensives : jamais une clé du dépôt
+			seen[key] = true
 			continue
 		}
 		if key == "" {
@@ -232,11 +234,16 @@ func GitConfigListExecutable(out []byte) (bool, string) {
 		last := key[strings.LastIndexByte(key, '.')+1:]
 		switch {
 		case strings.HasPrefix(key, "filter."), strings.HasPrefix(key, "alias."), strings.HasPrefix(key, "include."), strings.HasPrefix(key, "includeif."),
-			strings.HasPrefix(key, "pager."), strings.HasPrefix(key, "trailer."),
+			strings.HasPrefix(key, "pager."), strings.HasPrefix(key, "trailer."), strings.HasPrefix(key, "trace2."),
 			key == "extensions.worktreeconfig", key == "diff.external", key == "core.worktree":
 			return true, why
 		case gitExecKeyLast[last]:
 			return true, why
+		}
+	}
+	for k := range gitPinnedConfig {
+		if !seen[k] { // sortie sans nos propres clés : lecture suspecte, échec fermé
+			return true, "configuration git illisible (clés attendues absentes)"
 		}
 	}
 	return false, ""

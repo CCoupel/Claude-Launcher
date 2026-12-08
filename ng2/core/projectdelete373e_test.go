@@ -83,17 +83,26 @@ func TestCheckGitRedirectionsEtConfigEffectiveRefusees373(t *testing.T) {
 }
 
 func TestGitConfigListExecutableTronque373(t *testing.T) {
+	pinned := "core.fsmonitor\nfalse\x00core.hookspath\n/dev/null\x00core.untrackedcache\nfalse\x00diff.ignoresubmodules\nall\x00"
 	if exec, _ := GitConfigListExecutable([]byte("core.bare\nfalse")); !exec { // pas de \0 final : sortie tronquée = échec fermé
 		t.Error("sortie tronquée acceptée")
 	}
-	if exec, _ := GitConfigListExecutable([]byte("core.bare\nfalse\x00user.name\nn\x00")); exec {
-		t.Error("configuration inoffensive refusée")
+	if exec, _ := GitConfigListExecutable(nil); !exec { // sortie vide : jamais « saine » (nos -c y figurent toujours)
+		t.Error("sortie vide acceptée")
 	}
-	if exec, _ := GitConfigListExecutable([]byte("core.fsmonitor\n/bin/evil\x00")); !exec {
+	if exec, _ := GitConfigListExecutable([]byte("core.bare\nfalse\x00user.name\nn\x00")); !exec { // sans nos 4 clés épinglées : lecture suspecte
+		t.Error("sortie sans les clés épinglées acceptée")
+	}
+	if exec, _ := GitConfigListExecutable([]byte("core.bare\nfalse\x00user.name\nn\x00" + pinned)); exec {
+		t.Error("configuration inoffensive (avec nos -c) refusée")
+	}
+	if exec, _ := GitConfigListExecutable([]byte("core.fsmonitor\n/bin/evil\x00" + pinned)); !exec {
 		t.Error("core.fsmonitor exécutable accepté")
 	}
-	if exec, _ := GitConfigListExecutable([]byte("core.fsmonitor\nfalse\x00core.hookspath\n/dev/null\x00")); exec {
-		t.Error("nos propres -c refusés")
+	for _, k := range []string{"trace2.eventtarget", "trace2.normaltarget", "foo.command", "trace2.perftarget"} {
+		if exec, _ := GitConfigListExecutable([]byte(k + "\n/tmp/x\x00" + pinned)); !exec {
+			t.Errorf("%s accepté", k)
+		}
 	}
 }
 
