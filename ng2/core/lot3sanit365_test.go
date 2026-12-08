@@ -1,8 +1,12 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -150,3 +154,181 @@ func equalMsWithoutAt(a, b MsState) bool {
 }
 
 var reflectDeepEqual = reflect.DeepEqual
+
+// 31 (lecture) : un état rangé contenant un de ces caractères est refusé à la lecture.
+func TestParseProjectStateRefuseInvisibles365(t *testing.T) {
+	for _, r := range []rune{0x2028, 0x2029, 0x200B, 0x200C, 0x200D, 0xFEFF} {
+		raw := fmt.Sprintf(`{"branch":"ma%cin","dirty":false,"ahead":0,"behind":0,"head":"","tpl":"","team":[],"seen":"2026-12-08T10:00:00Z"}`, r)
+		if _, err := ParseProjectState([]byte(raw)); err == nil {
+			t.Errorf("U+%04X accepté dans un état lu", r)
+		}
+	}
+	ok := `{"branch":"main","dirty":false,"ahead":0,"behind":0,"head":"","tpl":"","team":[],"seen":"2026-12-08T10:00:00Z"}`
+	if _, err := ParseProjectState([]byte(ok)); err != nil {
+		t.Errorf("état valide refusé : %v", err)
+	}
+}
+
+// Masquage : formes exactes (la valeur disparaît, le reste de la commande est lisible) et faux positifs de la liste blanche (jamais masqués).
+func TestMasqueFormesEtFauxPositifs365(t *testing.T) {
+	for in, want := range map[string]string{
+		"sshpass -p hunter2 ssh h":   "sshpass -p … ssh h",
+		"curl -u bob:pw https://x/y": "curl -u … https://x/y",
+		"echo s3cret | sudo tee /x":  "echo … | sudo tee /x",
+	} {
+		if got := SafeJobMessage(in); got != want {
+			t.Errorf("SafeJobMessage(%q) = %q (%q attendu)", in, got, want)
+		}
+	}
+	for _, in := range []string{"mkdir -p /opt/x", "sudo -u alice id", "PATH=/usr/bin ls", "echo hello", "ls -l path=/x", "cp -r a b"} {
+		if got := SafeJobMessage(in); got != in {
+			t.Errorf("faux positif : SafeJobMessage(%q) = %q (inchangé attendu)", in, got)
+		}
+	}
+	for _, in := range []string{"mysql -u root -pXYZ db", "GH_PAT=ghp_xyz", "db_pass: s3", "passphrase=abc", "cred = zzz"} {
+		got := SafeJobMessage(in)
+		for _, sec := range []string{"XYZ", "ghp_xyz", "s3", "abc", "zzz"} {
+			if strings.Contains(in, sec) && strings.Contains(got, sec) && sec != "s3" {
+				t.Errorf("SafeJobMessage(%q) = %q : %q visible", in, got, sec)
+			}
+		}
+		if strings.Contains(in, "s3") && strings.Contains(got, "s3") {
+			t.Errorf("SafeJobMessage(%q) = %q : secret visible", in, got)
+		}
+	}
+}
+
+// 32 : cause ramenée à 120 d'abord ; si cela suffit, rien d'autre ne change (équipe conservée) ; si même 60 ne suffit pas, l'équipe est vidée en dernier recours.
+func TestReductionMetaEtapes365(t *testing.T) {
+	long := strings.Repeat("é", 300)
+	build := func(n int) (ProjectMeta, string) {
+		team := make([]string, n)
+		for i := range team {
+			team[i] = fmt.Sprintf("membre-%04d", i)
+		}
+		m := ProjectMeta{Team: team, Seen: time.Now().UTC(), Fail: &ProjectFail{Kind: FailOther, Msg: long, At: time.Now().UTC()}}
+		s, err := BuildClMeta(m)
+		if err != nil {
+			t.Fatalf("n=%d : %v", n, err)
+		}
+		return m, s
+	}
+	n := 0
+	for ; n < 400; n++ { // plus petite équipe pour laquelle la cause complète ne tient pas mais « cause à 120 » tient
+		m := ProjectMeta{Team: make([]string, n), Seen: time.Now().UTC(), Fail: &ProjectFail{Kind: FailOther, Msg: long}}
+		for i := range m.Team {
+			m.Team[i] = fmt.Sprintf("membre-%04d", i)
+		}
+		full, _ := json.Marshal(m)
+		m.Fail.Msg = string([]rune(long)[:119]) + "…"
+		cut, _ := json.Marshal(m)
+		if len(full) > maxUserMeta && len(cut) <= maxUserMeta {
+			break
+		}
+	}
+	if n == 400 {
+		t.Fatal("fixture : aucune taille d'équipe discriminante")
+	}
+	_, s := build(n)
+	var got ProjectMeta
+	_ = json.Unmarshal([]byte(s), &got)
+	if len(got.Team) != n || got.Fail == nil || len([]rune(got.Fail.Msg)) < 100 || len([]rune(got.Fail.Msg)) > 120 {
+		t.Errorf("réduction à 120 : équipe=%d/%d cause=%d caractères", len(got.Team), n, len([]rune(got.Fail.Msg)))
+	}
+	// équipe (32 noms max à la lecture) : on force la taille avec des noms longs
+	big := make([]string, 32)
+	for i := range big {
+		big[i] = strings.Repeat("x", 120) + fmt.Sprint(i)
+	}
+	m := ProjectMeta{Team: big, Seen: time.Now().UTC(), Fail: &ProjectFail{Kind: FailOther, Msg: long, At: time.Now().UTC()}}
+	if s2, err := BuildClMeta(m); err != nil {
+		t.Fatalf("grande équipe : %v", err)
+	} else {
+		var g2 ProjectMeta
+		_ = json.Unmarshal([]byte(s2), &g2)
+		if len(s2) > maxUserMeta || len(g2.Team) != 0 || g2.Fail == nil || len([]rune(g2.Fail.Msg)) > 60 {
+			t.Errorf("dernier recours : %d octets, équipe=%d, cause=%v", len(s2), len(g2.Team), g2.Fail)
+		}
+	}
+}
+
+// F2 : la suppression locale revérifie le dossier juste avant — un lien (ou un chemin passant par un lien) est refusé, la cible du lien reste intacte.
+func TestLocalRemoveAllRefuseLiens365(t *testing.T) {
+	root := t.TempDir()
+	root, _ = filepathEvalSymlinks(root)
+	cible := root + "/cible"
+	_ = os.MkdirAll(cible, 0o755)
+	_ = os.WriteFile(cible+"/precieux", []byte("x"), 0o644)
+	// 1. le dossier à supprimer est devenu un lien
+	_ = os.MkdirAll(root+"/projets", 0o755)
+	if err := os.Symlink(cible, root+"/projets/p"); err != nil {
+		t.Skip("liens indisponibles")
+	}
+	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), root+"/projets/p"); err == nil {
+		t.Error("dossier devenu lien : refus attendu")
+	}
+	// 2. un composant du chemin est un lien
+	if err := os.Symlink(cible, root+"/lien"); err != nil {
+		t.Fatal(err)
+	}
+	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), root+"/lien/precieux"); err == nil {
+		t.Error("chemin passant par un lien : refus attendu")
+	}
+	if _, err := os.Stat(cible + "/precieux"); err != nil {
+		t.Errorf("la cible du lien a été supprimée : %v", err)
+	}
+	// témoin : un vrai dossier est supprimé, un dossier absent = succès
+	_ = os.MkdirAll(root+"/vrai/sous", 0o755)
+	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), root+"/vrai"); err != nil {
+		t.Errorf("dossier ordinaire : %v", err)
+	}
+	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), root+"/absent"); err != nil {
+		t.Errorf("dossier absent : succès attendu, vu %v", err)
+	}
+}
+
+// I3 : la garde de suppression avec Depth refuse une catégorie entière (et tout chemin à une autre profondeur) ; le projet exact est accepté.
+func TestGardeSuppressionDepthRefuseCategorie365(t *testing.T) {
+	root := t.TempDir()
+	root, _ = filepathEvalSymlinks(root)
+	proj := root + "/A/B/proj"
+	_ = os.MkdirAll(proj+"/sub", 0o755)
+	ctx := context.Background()
+	if err := GuardDeleteDirDepth(ctx, LocalDeleteFS{}, proj, []string{root}, nil, 3); err != nil {
+		t.Errorf("projet exact refusé : %v", err)
+	}
+	for _, d := range []string{root + "/A", root + "/A/B", proj + "/sub"} {
+		if err := GuardDeleteDirDepth(ctx, LocalDeleteFS{}, d, []string{root}, nil, 3); err == nil {
+			t.Errorf("%s accepté avec Depth=3 (catégorie ou sous-dossier)", d)
+		}
+	}
+}
+
+// I1 : quelle que soit la sortie de l'attente (annulation, délai), l'entrée userEnvDelivered de l'objet est retirée.
+func TestEnvLivreRetireeSurToutesLesSorties365(t *testing.T) {
+	for name, run := range map[string]func(e Engine) error{
+		"annulation": func(e Engine) error {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			return e.waitUserReady(ctx, "cl-i1-annule", io.Discard, time.Minute)
+		},
+		"délai": func(e Engine) error {
+			return e.waitUserReady(context.Background(), "cl-i1-delai", io.Discard, 300*time.Millisecond)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, _ := bootNeverReadyDocker(t, false)
+			obj := "cl-i1-" + map[string]string{"annulation": "annule", "délai": "delai"}[name]
+			userEnvDelivered.Store(obj, envGroups{})
+			t.Cleanup(func() { userEnvDelivered.Delete(obj) })
+			if err := run(e); err == nil {
+				t.Fatal("erreur attendue (jamais prêt)")
+			}
+			if _, still := userEnvDelivered.Load(obj); still {
+				t.Error("userEnvDelivered garde l'entrée après la sortie (fuite)")
+			}
+		})
+	}
+}
+
+var filepathEvalSymlinks = filepath.EvalSymlinks
