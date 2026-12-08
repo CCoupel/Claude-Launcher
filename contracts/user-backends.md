@@ -613,7 +613,7 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
 
 ### État et interface
 
-- **État** par backend : `running` | `starting{phase}` | `error{kind: tools | image | storage | shared | unreachable,
+- **État** par backend : `running` | `starting{phase}` | `error{kind: tools | image | storage | shared | unreachable | newer | crashloop,
   msg}` | `paused` | `absent`, lu par la réconciliation, en cache par backend, exposé par `backendStates` (champ
   `companion`).
 - **Outils standard incomplets après échec** :
