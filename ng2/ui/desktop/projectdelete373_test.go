@@ -468,3 +468,68 @@ func TestRetraitModeFichiers373(t *testing.T) {
 		}
 	}
 }
+
+// ── corrections de revue (M-B) : preuve de propriété à la reprise sur trace ──────────────────────────
+
+func repriseRefusee373(t *testing.T, u *ut4, r map[string]any, canary string, from int) {
+	t.Helper()
+	if r["ok"] == true {
+		t.Fatalf("reprise acceptée sans preuve de propriété : %v", r)
+	}
+	if m := strings.ToLower(fmt.Sprint(r["msg"])); !strings.Contains(m, "reprise impossible") || !strings.Contains(m, "pas celui du projet") {
+		t.Errorf("refus nommé « reprise impossible : le dossier n'est pas celui du projet supprimé » attendu : %v", r)
+	}
+	if _, err := os.Stat(canary); err != nil {
+		t.Errorf("le dossier d'un autre projet / utilisateur a été supprimé : %v", err)
+	}
+	for _, l := range strings.Split(u.calls(), "\n")[from:] {
+		if strings.HasPrefix(l, "ARGV: ") && strings.Contains(l, "-delete") {
+			t.Errorf("find -delete lancé malgré le refus : %s", l)
+		}
+	}
+	if !listed373(t, u) {
+		t.Error("la trace doit être conservée (relance ou « Purger » possibles)")
+	}
+}
+
+// Volume partagé : le dossier de même nom a été remplacé par celui d'un AUTRE (identité différente de celle de la trace) entre l'interruption et la reprise.
+func TestSuppression373RepriseDossierDunAutreRefuse(t *testing.T) {
+	u, from := del373(t)
+	in := info373(t, u)
+	_ = os.WriteFile(filepath.Join(u.dir, "failfind"), nil, 0o644)
+	if r := delete373(t, u, in["token"].(string), true); r["ok"] == true {
+		t.Fatalf("suppression interrompue acceptée : %v", r)
+	}
+	if err := os.Rename(u.files, u.files+".ancien"); err != nil { // le dossier du projet disparaît, un autre (autre inode) prend sa place
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(u.files, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	canary := filepath.Join(u.files, "dossier-dun-autre.txt")
+	_ = os.WriteFile(canary, []byte("ne jamais supprimer"), 0o644)
+	in2 := info373(t, u)
+	tok, _ := in2["token"].(string)
+	mark := len(strings.Split(u.calls(), "\n"))
+	r := u.do(t, "alice", "projectDelete", map[string]any{"path": p4, "token": tok, "deleteStorage": true, "acceptUnverified": true, "confirmName": "proj"})
+	repriseRefusee373(t, u, r, canary, mark)
+	_ = from
+}
+
+// Trace sans identité (objet disparu HORS du launcher, jamais de suppression commencée par lui) : aucun dossier n'est supprimé sur la seule foi d'une trace.
+func TestSuppression373RepriseTraceSansIdentiteRefusee(t *testing.T) {
+	u, _ := del373(t)
+	in := info373(t, u)
+	b, _ := os.ReadFile(u.state)
+	var keep []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if !strings.HasPrefix(l, "cl-") { // l'objet du projet est supprimé directement sur le backend
+			keep = append(keep, l)
+		}
+	}
+	_ = os.WriteFile(u.state, []byte(strings.Join(keep, "\n")), 0o644)
+	canary := filepath.Join(u.files, "README.md")
+	mark := len(strings.Split(u.calls(), "\n"))
+	r := u.do(t, "alice", "projectDelete", map[string]any{"path": p4, "token": in["token"], "deleteStorage": true, "acceptUnverified": true, "confirmName": "proj"})
+	repriseRefusee373(t, u, r, canary, mark)
+}

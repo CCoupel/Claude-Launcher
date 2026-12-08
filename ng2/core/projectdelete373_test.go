@@ -73,7 +73,7 @@ func TestCompanionDeleteFSRefuseToutAutreChemin(t *testing.T) {
 		}
 	}
 	// lectures : jamais hors /space/PROJETS non plus
-	for _, p := range []string{"/space/.claude/creds", "/etc/passwd", "/space/PROJETS/../.claude/creds"} {
+	for _, p := range []string{"/space/.claude/creds", "/etc/passwd", "/space/PROJETS/../.claude/creds", "/space//.claude/creds", "//space/.claude", "/space/PROJETS/./../.claude", "/space/PROJETS/perso/p/../../../.claude"} {
 		if _, _, err := fs.Lstat(ccCtx(t), p); err == nil {
 			t.Errorf("Lstat(%q) accepté", p)
 		}

@@ -119,9 +119,26 @@ gt ./core 5 'TestCompanionDeleteCanaris373|TestMigrateFilesMode' -race -count=3
 
 ---
 
+### Scenario 7 — Une panne n'est jamais « absent » ; reprise seulement avec la preuve de propriete (revue LOT-2.3, M-A / M-B)
+
+**Validation** : AUTO — **QA Chrome** : non — **Issues** : #373
+
+```bash
+gt ./core 8 'TestCompanionDeleteFSLstat|TestDeleteCompagnonKOPendant|TestDeleteProjectObject|TestCompanionDeleteFSRunRefuse' -race -count=3
+gt ./ui/desktop 3 'TestSuppression373Reprise|TestSuppression373ExecInterrompu' -race -count=1 -timeout 15m
+```
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Jouer les deux blocs | `ok` : compagnon KO ou en recreation = erreur nommee (jamais « dossier absent »), etape dossier en echec, trace NON purgee, dossier intact, relance possible ; erreur reseau / autorisation / « no such host » / « not found in $PATH » / « permission denied » jamais lue « objet absent » (aucun stop/rm/delete), « No such object », NotFound et liste filtree vide = objet absent legitime ; `Run` du compagnon refuse `rm`, `sh -c`, `find -delete`, `sudo` ; reprise sur trace : dossier remplace par celui d'un autre (autre identite) ou trace sans identite = refus « reprise impossible : le dossier n'est pas celui du projet supprime », rien supprime, trace gardee | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
 ## Criteres de Validation
 
-- [ ] Scenarios 1 a 4 (AUTO) : `ok`, 0 data race, aucun motif perime
+- [ ] Scenarios 1 a 4 et 7 (AUTO) : `ok`, 0 data race, aucun motif perime
 - [ ] Scenarios 5 et 6 (HUMAIN) : jugement de lisibilite valide par l'utilisateur
 - [ ] Aucune suppression hors `/space/PROJETS/<cat>/<proj>` ; `.claude` jamais touche
 
