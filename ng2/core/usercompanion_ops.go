@@ -391,6 +391,7 @@ func (e Engine) RefreshCompanionState(ctx context.Context) CompanionState {
 		return c.set(CompanionState{Kind: "absent", Image: im})
 	case ierr != nil:
 		return c.set(CompanionState{Kind: "error", ErrKind: "unreachable", Msg: "backend injoignable"})
+	// redondant avec companionInspect (filtre cl.user/cl.backend/cl.companion côté launcher) : défense en profondeur avant destruction
 	case obj.User != e.B.uid || (obj.Backend != "" && obj.Backend != e.B.Name):
 		return c.set(CompanionState{Kind: "error", ErrKind: "storage", Msg: "un autre backend de ton compte utilise déjà le compagnon de ce moteur"})
 	}
@@ -571,6 +572,7 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 	case ierr != nil:
 		c.set(CompanionState{Kind: "error", ErrKind: "unreachable", Msg: "backend injoignable"})
 		return ierr
+	// redondant avec companionInspect (filtre cl.user/cl.backend/cl.companion côté launcher) : défense en profondeur avant destruction
 	case obj.User != e.B.uid || (obj.Backend != "" && obj.Backend != e.B.Name):
 		c.set(CompanionState{Kind: "error", ErrKind: "storage", Msg: "un autre backend de ton compte utilise déjà le compagnon de ce moteur"})
 		return errors.New("compagnon d'un autre backend")
@@ -639,6 +641,7 @@ func (e Engine) recreateBody(ctx context.Context, c *companion) error {
 				c.set(CompanionState{Kind: "error", ErrKind: "newer", Msg: ErrCompanionNewer.Error()})
 				return ErrCompanionNewer
 			}
+			// redondant avec companionInspect (filtre cl.user/cl.backend/cl.companion côté launcher) : défense en profondeur avant destruction
 			if obj.User != e.B.uid {
 				return errors.New("compagnon d'un autre utilisateur")
 			}
