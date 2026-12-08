@@ -659,7 +659,7 @@ func (t DeleteTarget) proveDir(c context.Context, fs DeleteFS) error {
 	}
 	if t.Resumed {
 		if t.LoadDirID == nil || t.LoadDirID() == "" || t.LoadDirID() != id {
-			return errors.New("reprise impossible : le dossier n'est pas celui du projet supprimé (identité absente ou différente) — rien n'a été supprimé")
+			return errors.New("reprise impossible : le dossier n'est pas celui du projet supprimé (identité absente ou différente) — rien n'a été supprimé. Dossier conservé : « Purger » n'efface que la trace")
 		}
 		return nil
 	}

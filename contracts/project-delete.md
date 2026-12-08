@@ -219,11 +219,15 @@
   filtrée par nom vide, `NotFound`), jamais une recherche dans un texte d'erreur (« no such host » n'est pas un objet absent) ;
   toute autre erreur (réseau, autorisation) est une erreur nommée.
 - **Preuve de propriété à la reprise (revue M-B)** : avant la suppression de l'objet, le launcher enregistre dans la trace
-  l'**identité du dossier** (`dir_id` = `<périphérique>:<inode>`, aucun chemin ni contenu). Une reprise sur trace (objet déjà
+  l'**identité du dossier** (`dir_id` = `v2:<inode>[:<date de naissance>]`, **sans numéro de périphérique** — instable sur FUSE/MooseFS/NFS/k8s multi-nœuds ; aucun chemin ni contenu ; une trace d'un autre format est refusée, échec fermé). Une reprise sur trace (objet déjà
   absent) ne supprime le dossier que si son identité **égale** celle de la trace ; trace sans identité (jamais supprimée
   par le launcher) ou identité différente → refus nommé « reprise impossible : le dossier n'est pas celui du projet
-  supprimé », rien n'est supprimé, aucun dossier d'un autre utilisateur (volume partagé) n'est jamais touché. « Purger » la
+  supprimé … Dossier conservé : « Purger » n'efface que la trace », rien n'est supprimé, aucun dossier d'un autre utilisateur (volume partagé) n'est jamais touché. « Purger » la
   trace reste possible (le dossier est alors conservé, règle « orphelin »).
+- **« Absent » et ancêtres (revue 2)** : le sondage ne répond `ABSENT` que si le plus proche ancêtre existant du chemin est un
+  dossier traversable ; un ancêtre non traversable (EACCES) est une erreur nommée, pas « absent ». Le canal d'exécution
+  `Run` du compagnon n'admet que le git durci de la vérification (préfixe épinglé, sous-commandes `status`, `rev-parse
+  --git-dir`, `for-each-ref`, `stash list`, `remote`) ; les autres lectures ont leur méthode dédiée.
 - Suppression du dossier : après les gardes, le compagnon se place dans le dossier (`cd`, `pwd -P` égal au chemin garanti)
   puis supprime son contenu (`find . -xdev -mindepth 1 -delete`) et le dossier (`rmdir`) : un composant du chemin remplacé
   par un lien entre la garde et la suppression n'est pas suivi.

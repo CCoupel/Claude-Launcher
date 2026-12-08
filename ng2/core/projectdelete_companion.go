@@ -43,16 +43,31 @@ func (c CompanionDeleteFS) run(ctx context.Context, env []string, argv ...string
 
 func (c CompanionDeleteFS) DevNullPath() string { return "/dev/null" }
 
-// deleteRunAllowed : commandes de LECTURE que Run accepte (jamais une suppression sans les gardes de RemoveAll).
-var deleteRunAllowed = map[string]bool{"git": true, "find": true, "head": true, "realpath": true, "test": true, "stat": true}
+// deleteGitSubs : sous-commandes git de LECTURE que Run admet (celles de CheckGit), avec leurs arguments exacts quand ils sont fixes.
+var deleteGitSubs = map[string][]string{"status": nil, "rev-parse": {"--git-dir"}, "for-each-ref": nil, "stash": {"list"}, "remote": nil}
 
+// Run : UNIQUEMENT le git durci de CheckGit (`gitArgv`) — préfixe épinglé (-C dir, options -c fixes : aucun autre -c, pas de --exec-path), sous-commande de lecture connue. Toute autre commande (find, rm, sh…) est refusée : les lectures passent par Lstat/ReadFile/Realpath/DirID, la suppression par RemoveAll (gardée).
 func (c CompanionDeleteFS) Run(ctx context.Context, env []string, argv ...string) ([]byte, error) {
-	if len(argv) == 0 || !deleteRunAllowed[argv[0]] {
-		return nil, fmt.Errorf("commande %q refusée (lecture seulement : git, find, head, realpath, test, stat)", firstOf(argv))
+	const pre = 11 // git -C <dir> + 4 × (-c clé)
+	if len(argv) <= pre || argv[0] != "git" || argv[1] != "-C" {
+		return nil, fmt.Errorf("commande %q refusée (lecture git seulement)", firstOf(argv))
 	}
-	for _, a := range argv[1:] {
-		if a == "-delete" || a == "-exec" || a == "-execdir" || a == "-ok" || a == "-fprint" {
-			return nil, fmt.Errorf("option %q refusée (lecture seulement)", a)
+	want := gitArgv(argv[2], c.DevNullPath())
+	for i := 0; i < pre; i++ {
+		if argv[i] != want[i] {
+			return nil, fmt.Errorf("option git %q refusée (préfixe durci imposé)", argv[i])
+		}
+	}
+	fixed, ok := deleteGitSubs[argv[pre]]
+	if !ok {
+		return nil, fmt.Errorf("sous-commande git %q refusée (lecture seulement)", argv[pre])
+	}
+	if fixed != nil && strings.Join(argv[pre+1:], "\x00") != strings.Join(fixed, "\x00") {
+		return nil, fmt.Errorf("arguments git refusés pour %q", argv[pre])
+	}
+	for _, a := range argv[pre+1:] {
+		if strings.HasPrefix(a, "-c") || strings.HasPrefix(a, "--exec-path") || strings.HasPrefix(a, "--output") {
+			return nil, fmt.Errorf("option git %q refusée", a)
 		}
 	}
 	return c.run(ctx, env, argv...)
@@ -67,7 +82,13 @@ func firstOf(a []string) string {
 
 // lstatScript : nature du chemin (sans suivre les liens) et date. Réponse DÉFINITIVE « absent » : `ABSENT` sur la sortie ET code 3 ; toute autre issue est une erreur (jamais un « absent » déduit d'un échec).
 const lstatScript = `p="$1"
-if [ -L "$p" ]; then k=l; elif [ -d "$p" ]; then k=d; elif [ -e "$p" ]; then k=f; else echo ABSENT; exit 3; fi
+if [ -L "$p" ]; then k=l; elif [ -d "$p" ]; then k=d; elif [ -e "$p" ]; then k=f; else
+  q="${p%/*}"
+  while [ -n "$q" ] && [ ! -e "$q" ] && [ ! -L "$q" ]; do q="${q%/*}"; done
+  [ -n "$q" ] || q=/
+  if [ -d "$q" ] && [ ! -L "$q" ] && [ -x "$q" ]; then echo ABSENT; exit 3; fi
+  echo "ancetre non traversable" >&2; exit 4
+fi
 printf '%s %s\n' "$k" "$(stat -c %Y -- "$p" 2>/dev/null || echo 0)"
 `
 
@@ -100,18 +121,25 @@ func (c CompanionDeleteFS) Lstat(ctx context.Context, p string) (string, time.Ti
 	return "", time.Time{}, errors.New("réponse du compagnon illisible")
 }
 
-// DirID : identité du dossier du projet (`<périphérique>:<inode>`) — preuve de propriété d'une reprise sur trace (project-delete.md §2.6). Erreur si illisible.
+// DirID : identité du dossier du projet — inode + date de naissance (`v2:<inode>[:<naissance>]`), SANS numéro de périphérique (instable sur FUSE/MooseFS/NFS/k8s multi-nœuds) — preuve de propriété d'une reprise sur trace (project-delete.md §2.6). Une trace d'un ancien format est donc refusée (échec fermé). Erreur si illisible.
 func (c CompanionDeleteFS) DirID(ctx context.Context, p string) (string, error) {
 	if err := readOnlyPath(p); err != nil {
 		return "", err
 	}
-	out, err := c.run(ctx, nil, "stat", "-c", "%d:%i", "--", p)
+	out, err := c.run(ctx, nil, "stat", "-c", "%i %W", "--", p)
 	if err != nil {
 		return "", fmt.Errorf("identité du dossier illisible : %w", err)
 	}
-	id := strings.TrimSpace(string(out))
-	if id == "" || strings.ContainsAny(id, " \n") {
+	f := strings.Fields(strings.TrimSpace(string(out)))
+	if len(f) != 2 {
 		return "", errors.New("identité du dossier illisible")
+	}
+	if _, e := strconv.ParseUint(f[0], 10, 64); e != nil || f[0] == "0" {
+		return "", errors.New("identité du dossier illisible")
+	}
+	id := "v2:" + f[0]
+	if w, e := strconv.ParseUint(f[1], 10, 64); e == nil && w > 0 {
+		id += ":" + f[1]
 	}
 	return id, nil
 }
