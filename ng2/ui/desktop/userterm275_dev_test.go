@@ -26,6 +26,10 @@ func TestOuvrirEtFermerProjetUtilisateur275(t *testing.T) {
 echo "ARGV: $*" >> "` + u.dir + `/calls.log"
 S="` + st + `"; touch "$S"
 case "$1" in
+  run) # compagnon de fichiers (création : attendu prêt avant tout projet)
+    name=""; labels=""; prev=""
+    for a in "$@"; do [ "$prev" = "--name" ] && name="$a"; [ "$prev" = "--label" ] && labels="$labels,$a"; prev="$a"; done
+    grep -q "^$name|" "$S" || echo "$name|running|img|${labels#,},cl.image=img" >> "$S"; echo id ;;
   create)
     name=""; labels=""
     for a in "$@"; do case "$a" in --name=*) name="${a#--name=}" ;; --label=*) labels="$labels,${a#--label=}" ;; esac; done
@@ -37,6 +41,7 @@ case "$1" in
     case "$f" in *cl.boot*) l=$(grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.boot=' | cut -d= -f2); r=false; grep -q "^$n|running|" "$S" && r=true; echo "$l|$r" ;; *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *) echo true ;; esac ;;
   exec)
     case "$*" in
+      *--files-*) case "$*" in *ready*) echo ready ;; esac ;;
       *" tmux "*)
         args=""; seen=0; skip=0
         for a in "$@"; do
