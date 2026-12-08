@@ -13,6 +13,12 @@ Tests Go colocalises : `ng2/core/usercompanion_files372_test.go`, `usertmuxconf3
 - [ ] HUMAIN : QUALIF en 7.2.0.x, compagnon « en marche » sur un backend docker et sur un backend k8s, un projet **ferme** sur chacun, `debian:12` en cache.
 - [ ] Hors lot : la suppression d'un projet par le compagnon et le retrait du mode fichiers (LOT-2.3).
 
+**Aide `gt` (à coller une fois dans le terminal, depuis la racine du dépôt)** — lance les tests d'un motif ET échoue si le motif ne trouve plus assez de tests (un motif périmé après un renommage ne passe plus silencieusement) :
+
+```bash
+gt() { ( cd ng2 || exit 1; pkg=$1; min=$2; pat=$3; shift 3; n=$(go test "$pkg" -list "$pat" | grep -c '^Test'); [ "$n" -ge "$min" ] || { echo "MOTIF PÉRIMÉ : $n test(s) trouvé(s) < $min attendus"; return 1; }; go test "$pkg" -run "$pat" "$@" ); }
+```
+
 ## Scenarios
 
 ### Scenario 1 — Ecriture atomique, condense attendu, aucun lien, aucune creation de dossier
@@ -20,7 +26,7 @@ Tests Go colocalises : `ng2/core/usercompanion_files372_test.go`, `usertmuxconf3
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #372
 
 ```bash
-cd ng2 && go test ./core -race -count=3 -run 'TestCompanionWrite|TestCompanionReadFile'
+gt ./core 8 'TestCompanionWrite|TestCompanionReadFile' -race -count=3
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -36,7 +42,7 @@ cd ng2 && go test ./core -race -count=3 -run 'TestCompanionWrite|TestCompanionRe
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #372
 
 ```bash
-cd ng2 && go test ./core -race -count=3 -run 'TestProjectFileKey|TestTryLockProjectFiles|TestLockProjectFiles|TestVerrouEcritureEtSuppression|TestCompanionWriteVerrouDuProjet|TestCompanionRecreerEtReconcilier'
+gt ./core 6 'TestProjectFileKey|TestTryLockProjectFiles|TestLockProjectFiles|TestVerrouEcritureEtSuppression|TestCompanionWriteVerrouDuProjet|TestCompanionRecreerEtReconcilier' -race -count=3
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -52,7 +58,7 @@ cd ng2 && go test ./core -race -count=3 -run 'TestProjectFileKey|TestTryLockProj
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #372
 
 ```bash
-cd ng2 && go test ./core -count=1 -run 'TestUserTmuxConf|TestUserExecArgvTmux|TestAucuneSourceNeReference'
+gt ./core 3 'TestUserTmuxConf|TestUserExecArgvTmux|TestAucuneSourceNeReference' -count=1
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -68,7 +74,7 @@ cd ng2 && go test ./core -count=1 -run 'TestUserTmuxConf|TestUserExecArgvTmux|Te
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #372
 
 ```bash
-cd ng2 && go test ./core -race -count=3 -run 'TestCompanionK8s'
+gt ./core 9 'TestCompanionK8s' -race -count=3
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -84,12 +90,12 @@ cd ng2 && go test ./core -race -count=3 -run 'TestCompanionK8s'
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #372
 
 ```bash
-cd ng2 && go test ./ui/desktop -race -count=1 -run 'TestReglagesProjetFerme|TestEnregistrerReglagesProjetFerme|TestPrepDonePoseAvantPublication367'
+gt ./ui/desktop 17 'TestProjetFermeExistantSansCompagnon|TestGate353|TestGate358|TestPrepDonePoseAvantPublication367' -race -count=1
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Jouer le bloc | `ok` : sans compagnon, `projectSettings` repond en moins de 5 s avec la cause nommee (« compagnon ») ; aucune commande `start`/`stop`/`restart`/`cp`/`scale`, aucun `CL_START_MODE` ni `cl-files-only` ; `projectApply` refuse sans rien demarrer ; `prepDone` lu sans verrou sans course | | |
+| 1 | Jouer le bloc | `ok` (17 tests) : projet ferme EXISTANT sans compagnon : `projectSettings` et `projectApply` refusent aussitot en citant le compagnon, sans `start`/`stop`/`restart`/`cp`/`scale` ; avec compagnon : lecture et ecriture d'un projet ferme par le compagnon, jamais de demarrage, ligne de l'arbre sans `filesOp`, reglages relus sans cycle, ouverture = un seul demarrage sans question ; `prepDone` lu sans verrou sans course | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 

@@ -13,6 +13,12 @@ Reference : `contracts/user-backends.md` §4 bis, §3 « Pools », §10 ; `_work
 - [ ] HUMAIN : QUALIF en 7.2.0.x ; backends de test (k8s RWX, docker 1 hote, pool de 2 machines a volume partage ET a volume local) ; image `debian:12` en cache.
 - [ ] Limites connues du lot : l'ecriture/lecture des fichiers par le compagnon (condense, `env.yaml`) est testee au LOT-2.2 ; la suppression (ordre objet puis dossier) au LOT-2.3.
 
+**Aide `gt` (à coller une fois dans le terminal, depuis la racine du dépôt)** — lance les tests d'un motif ET échoue si le motif ne trouve plus assez de tests (un motif périmé après un renommage ne passe plus silencieusement) :
+
+```bash
+gt() { ( cd ng2 || exit 1; pkg=$1; min=$2; pat=$3; shift 3; n=$(go test "$pkg" -list "$pat" | grep -c '^Test'); [ "$n" -ge "$min" ] || { echo "MOTIF PÉRIMÉ : $n test(s) trouvé(s) < $min attendus"; return 1; }; go test "$pkg" -run "$pat" "$@" ); }
+```
+
 ## Scenarios
 
 ### Scenario 1 — Definition, argv, manifeste, empreintes (unitaire)
@@ -22,7 +28,7 @@ Reference : `contracts/user-backends.md` §4 bis, §3 « Pools », §10 ; `_work
 **Objectif** : nom `cl-<h8>-files`, labels (jamais `cl.launcher=ng2`), aucun port, volume en sous-chemin `PROJETS` (jamais `.claude`), repli « moteur ancien », manifeste k8s, empreinte independante de la liste des projets, `UserBootstrapScript` inchange (empreinte) et `UserToolsEssential` inclus a l'octet pres.
 
 ```bash
-cd ng2 && go test ./core -count=1 -run 'TestCompanionNom|TestCompanionIsCompanionObject|TestCompanionArgv|TestCompanionManifestK8s|TestCompanionDef|TestUserBootstrapScriptEmpreinteInchangee|TestCompanionScriptInclut'
+gt ./core 9 'TestCompanionNom|TestCompanionIsCompanionObject|TestCompanionArgv|TestCompanionManifestK8s|TestCompanionDef|TestUserBootstrapScriptEmpreinteInchangee|TestCompanionScriptInclut' -count=1
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -38,7 +44,7 @@ cd ng2 && go test ./core -count=1 -run 'TestCompanionNom|TestCompanionIsCompanio
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #371
 
 ```bash
-cd ng2 && go test ./core -count=1 -run 'TestCompanionAbsentDeLaDecouverte|TestCompanionUserProjectFromRefuse|TestCompanionNonCompteQuotaNiCharge|TestCompanionSupprimeAvecLeBackend'
+gt ./core 4 'TestCompanionAbsentDeLaDecouverte|TestCompanionUserProjectFromRefuse|TestCompanionNonCompteQuotaNiCharge|TestCompanionSupprimeAvecLeBackend' -count=1
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -54,7 +60,7 @@ cd ng2 && go test ./core -count=1 -run 'TestCompanionAbsentDeLaDecouverte|TestCo
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #371
 
 ```bash
-cd ng2 && go test ./core -count=1 -run 'TestGuardCompanionPathTable|TestCompanionPathConstruit|TestCompanionExec'
+gt ./core 8 'TestGuardCompanionPathTable|TestCompanionPathConstruit|TestCompanionExec' -count=1
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -70,7 +76,7 @@ cd ng2 && go test ./core -count=1 -run 'TestGuardCompanionPathTable|TestCompanio
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #371
 
 ```bash
-cd ng2 && go test ./core -count=1 -run 'TestCompanionSingleton|TestCompanionCreationIdempotente|TestCompanionSchemaPlusRecent|TestCompanionReconciliation|TestCompanionNouveauProjetAucuneRecreation'
+gt ./core 5 'TestCompanionSingleton|TestCompanionCreationIdempotente|TestCompanionSchemaPlusRecent|TestCompanionReconciliation|TestCompanionNouveauProjetAucuneRecreation' -count=1
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -86,7 +92,7 @@ cd ng2 && go test ./core -count=1 -run 'TestCompanionSingleton|TestCompanionCrea
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #371
 
 ```bash
-cd ng2 && go test ./core -race -count=5 -run 'TestCompanionOperationsEnParallele|TestCompanionDrain|TestCompanionOperationPendantRecreation'
+gt ./core 4 'TestCompanionOperationsEnParallele|TestCompanionDrain|TestCompanionOperationPendantRecreation' -race -count=5
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -102,7 +108,7 @@ cd ng2 && go test ./core -race -count=5 -run 'TestCompanionOperationsEnParallele
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #371
 
 ```bash
-cd ng2 && go test ./core -count=1 -run 'TestPoolShared|TestPoolCompagnon'
+gt ./core 6 'TestPoolShared|TestPoolCompagnon' -count=1
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
