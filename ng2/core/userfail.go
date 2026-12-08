@@ -58,7 +58,7 @@ func FailKindOf(msg string) string {
 
 // NewProjectFail : échec daté, message filtré (ScrubMessage), assaini (contrôles et balises remplacés) et borné à 300 caractères.
 func NewProjectFail(msg string, at time.Time) ProjectFail {
-	msg = SanitizeFailText(maskPhaseSecrets(ScrubMessage(msg))) // secrets masqués AVANT l'assainissement (#365, audit m1)
+	msg = SanitizeFailText(maskPhaseSecrets(msg)) // secrets masqués AVANT l'assainissement (#365, audit m1)
 	return ProjectFail{Kind: FailKindOf(msg), Msg: msg, At: at.UTC()}
 }
 

@@ -56,9 +56,11 @@ var (
 	phaseEchoPipeRE   = regexp.MustCompile(`(?i)(\b(?:echo|printf)\s+(?:-[a-z]+\s+)*)(?:"[^"]*"|'[^']*'|[^\s|;&]+)(\s*\|)`)
 	phasePrintfFmtRE  = regexp.MustCompile(`(?i)(\bprintf\s+(?:"[^"]*"|'[^']*')\s+)(?:"[^"]*"|'[^']*'|[^\s|;&]+)(\s*\|)`)
 	phaseHereStringRE = regexp.MustCompile(`(<<<\s*)(?:"[^"]*"|'[^']*'|[^\s|;&]+)`)
-	phaseTokRE        = regexp.MustCompile(`(?:[^\s"']|"[^"]*"|'[^']*')+|["']`)
-	phaseSegmentRE    = regexp.MustCompile(`[^|;&\n]+`)
-	phaseOptValRE     = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\]|["'][^\n]*)+`) // --password=… / --token …
+	phaseTokRE        = regexp.MustCompile(`(?:[^\s"']|"[^"]*"|'[^']*'|["'].*)+|["']`) // un guillemet non fermé court jusqu'à la fin du segment
+	// clé + espace + guillemet NON FERMÉ (aucun guillemet de même sorte ensuite) : `PASS "abc S` — le reste de la ligne est masqué
+	phaseKeyOpenQuoteRE = regexp.MustCompile(`(?i)((?:^|[^\w])(?:[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*|(?:[\w.-]*[_.-])?(?:pat|pass|passphrase|cred)(?:[_.-][\w.-]*)?)\s+)(?:"[^"\n]*|'[^'\n]*)$`)
+	phaseSegmentRE      = regexp.MustCompile(`[^|;&\n]+`)
+	phaseOptValRE       = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\]|["'][^\n]*)+`) // --password=… / --token …
 )
 
 // maskPhaseSecrets : identifiants d'URL, NOM=valeur et options secrètes, jetons et « Bearer » masqués AVANT toute troncature (une coupe ne doit jamais laisser un début de secret).
@@ -71,6 +73,7 @@ func maskPhaseSecrets(orig string) string {
 	s = phaseNameValRE.ReplaceAllString(s, "${1}…")
 	s = phaseOptValRE.ReplaceAllString(s, "${1}…")
 	s = phaseShortKeyRE.ReplaceAllString(s, "${1}…")
+	s = phaseKeyOpenQuoteRE.ReplaceAllString(s, "${1}…")
 	s = phaseEchoPipeRE.ReplaceAllString(s, "${1}…${2}")
 	s = phasePrintfFmtRE.ReplaceAllString(s, "${1}…${2}")
 	s = phaseHereStringRE.ReplaceAllString(s, "${1}…")
@@ -170,7 +173,11 @@ func maskCmdTokens(t []string) []string {
 		return r
 	}
 	allowed := phaseOptOK[name]
-	for j := i + 1; j < len(t); j++ {
+	start := i + 1
+	if strings.HasPrefix(t[i], "-") { // pas de commande (segment qui commence par une option) : évalué comme option, jamais ignoré
+		start, allowed = i, ""
+	}
+	for j := start; j < len(t); j++ {
 		tok := t[j]
 		if strings.HasPrefix(tok, "--") {
 			nm, _, hasEq := strings.Cut(tok, "=")
