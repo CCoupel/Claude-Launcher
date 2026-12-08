@@ -116,8 +116,8 @@ esac
 func TestPrepDonePoseAvantPublication367(t *testing.T) {
 	u := ut4Start(t)
 	seen := make(chan chan struct{}, 4)
-	userTermPublishedHook = func(tm *projTerm) { go func() { seen <- tm.prepDone }() } // lecture sans verrou, comme waitRun, dès la publication
-	t.Cleanup(func() { userTermPublishedHook = func(*projTerm) {} })
+	restore := userTermPublishedHook.Set(func(tm *projTerm) { go func() { seen <- tm.prepDone }() }) // lecture sans verrou, comme waitRun, dès la publication
+	t.Cleanup(func() { userTermPublishedHook.Set(restore) })
 	u.create(t) // la création ouvre l'onglet
 	select {
 	case ch := <-seen:

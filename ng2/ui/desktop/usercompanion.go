@@ -159,7 +159,7 @@ func (u *userSpace) backendCompanionRecreate(c webCall, raw json.RawMessage) (an
 	defer cancel()
 	if err := e.RecreateCompanion(ctx, false); err != nil {
 		msg := err.Error()
-		if errors.Is(err, context.DeadlineExceeded) {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, core.ErrCompanionDrain) {
 			msg = fmt.Sprintf("attente de %d opérations en cours", e.CompanionOps())
 		}
 		return map[string]any{"ok": false, "msg": core.ScrubMessage(msg)}, nil

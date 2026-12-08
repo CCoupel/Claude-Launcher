@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -43,6 +44,7 @@ type companion struct {
 	life   lifeLock
 	flight sync.Mutex // une création / réconciliation à la fois : les appels concurrents attendent, puis trouvent l'objet existant (« existe déjà » = succès)
 
+	kicking   atomic.Bool // une création en tâche de fond est en cours (kickCompanion)
 	mu        sync.Mutex
 	state     CompanionState
 	known     bool
@@ -581,31 +583,19 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 	return nil
 }
 
-// RecreateCompanion : supprime puis recrée le compagnon, sans toucher au stockage. auto : drain borné (2 min), au-delà reporté (errCompanionDrain) ; sinon (« Recréer ») attend jusqu'à l'annulation
+// RecreateCompanion : supprime puis recrée le compagnon, sans toucher au stockage. Drain borné (2 min) dans les deux cas ; au-delà : ErrCompanionDrain (auto : reporté à la réconciliation suivante ; « Recréer » : « attente de N opérations en cours »)
 // de ctx (« attente de N opérations en cours » : CompanionOps).
 func (e Engine) RecreateCompanion(ctx context.Context, auto bool) error {
 	if !e.B.user || e.B.uid == "" {
 		return errors.New("backend d'utilisateur attendu")
 	}
 	c := e.supervisor()
-	if !auto { // « Recréer » : le drain (attente des opérations en cours) se fait SANS tenir flight, les autres passes ne sont pas bloquées derrière lui
-		if err := c.life.Lock(ctx, 24*time.Hour); err != nil {
-			return err
-		}
-		defer c.life.Unlock()
-		c.flight.Lock()
-		defer c.flight.Unlock()
-		if poolRefused(e) {
-			return ErrCompanionRefused
-		}
-		return e.recreateBody(ctx, c)
-	}
-	c.flight.Lock()
+	c.flight.Lock() // ordre unique des verrous : flight, puis cycle de vie (jamais l'inverse)
 	defer c.flight.Unlock()
 	if poolRefused(e) {
 		return ErrCompanionRefused
 	}
-	return e.recreateLocked(ctx, c, true)
+	return e.recreateLocked(ctx, c, auto)
 }
 
 func (e Engine) recreateLocked(ctx context.Context, c *companion, auto bool) error {
@@ -905,7 +895,7 @@ if [ "$4" = absent ]; then [ ! -e "$t" ] || exit 6
 elif [ -n "$4" ]; then cur=""; [ -f "$t" ] && cur=$(sha256sum -- "$t" | cut -d' ' -f1); [ "$cur" = "$4" ] || exit 6; fi
 tmp=$(mktemp -- "$d/.cl-tmp.XXXXXX") || exit 2
 trap 'rm -f -- "$tmp"' EXIT
-head -qc "$3" | tee -- "$tmp" >/dev/null
+head -qc "$3" | tee -- "$tmp" >/dev/null || exit 2
 mv -f -- "$tmp" "$t" && trap - EXIT`
 
 // CompanionWriteFile : écrit rel (relatif au dossier du projet) par le compagnon. expectSum : condensé attendu ("" aucun, CompanionExpectAbsent, ou sha256 hex du contenu lu) ; fichier changé
@@ -1037,38 +1027,52 @@ const companionLoopRestarts = 3
 
 // companionPodHealth : redémarrages et cause du dernier arrêt du pod du compagnon k8s (une lecture ; échec : rien n'est ajouté, l'état reste « démarrage »).
 func (e Engine) companionPodHealth(obj *companionObj, name string) {
-	out, err := e.output(e.kcmdD(userReadTimeout, "get", "pod", UserPodName(name), "-o", "json"), maxSmallOut)
+	out, err := e.output(e.kcmdD(userReadTimeout, "get", "pods", "-l", "cl.ctr="+name, "-o", "json"), maxSmallOut) // liste filtrée : un pod pas encore créé n'est PAS une erreur (NotFound)
 	if err != nil {
 		obj.PodErr = true
 		return
 	}
-	var p struct {
-		Status struct {
-			ContainerStatuses []struct {
-				Name         string `json:"name"`
-				RestartCount int    `json:"restartCount"`
-				State        struct {
-					Waiting struct {
-						Reason string `json:"reason"`
-					} `json:"waiting"`
-				} `json:"state"`
-				LastState struct {
-					Terminated struct {
-						Reason     string    `json:"reason"`
-						FinishedAt time.Time `json:"finishedAt"`
-					} `json:"terminated"`
-				} `json:"lastState"`
-			} `json:"containerStatuses"`
-		} `json:"status"`
+	var pl struct {
+		Items []struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+			Status podStatus `json:"status"`
+		} `json:"items"`
 	}
-	if json.Unmarshal(out, &p) != nil {
+	if json.Unmarshal(out, &pl) != nil {
+		obj.PodErr = true
 		return
 	}
-	for _, c := range p.Status.ContainerStatuses {
-		if c.Name == "main" {
-			obj.Restarts, obj.Last, obj.Waiting, obj.Finished = c.RestartCount, c.LastState.Terminated.Reason, c.State.Waiting.Reason, c.LastState.Terminated.FinishedAt
+	for _, it := range pl.Items {
+		if it.Metadata.Name != UserPodName(name) {
+			continue
+		}
+		for _, c := range it.Status.ContainerStatuses {
+			if c.Name == "main" {
+				obj.Restarts, obj.Last, obj.Waiting, obj.Finished = c.RestartCount, c.LastState.Terminated.Reason, c.State.Waiting.Reason, c.LastState.Terminated.FinishedAt
+			}
 		}
 	}
+}
+
+// podStatus : état des conteneurs d'un pod (redémarrages, cause du dernier arrêt, attente en cours).
+type podStatus struct {
+	ContainerStatuses []struct {
+		Name         string `json:"name"`
+		RestartCount int    `json:"restartCount"`
+		State        struct {
+			Waiting struct {
+				Reason string `json:"reason"`
+			} `json:"waiting"`
+		} `json:"state"`
+		LastState struct {
+			Terminated struct {
+				Reason     string    `json:"reason"`
+				FinishedAt time.Time `json:"finishedAt"`
+			} `json:"terminated"`
+		} `json:"lastState"`
+	} `json:"containerStatuses"`
 }
 
 // companionLoopRecent : un arrêt plus ancien n'est plus une boucle (restartCount ne redescend jamais : un pod sain redémarré il y a une semaine reste « running »).

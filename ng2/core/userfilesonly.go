@@ -235,12 +235,17 @@ func (e Engine) removeFilesModeVar(obj string) error {
 // migrateUserEnv : un env.yaml présent seulement à la racine du projet (emplacement lu à tort jusqu'à 7.1.1.6) est déplacé dans .claude-launcher/ par exec sous l'uid (mv sans écrasement) ; le contenu
 // est inchangé : l'approbation reste valide. Si les deux existent, .claude-launcher/ fait foi (ligne signalée). env-template.yaml n'est jamais déplacé (propriété du template).
 func (e Engine) migrateUserEnv(cat, name string, out io.Writer) {
-	obj := e.ObjectName(cat, name)
 	script := `r="$1/env.yaml"; n="$1/.claude-launcher/env.yaml"
 [ -f "$r" ] && [ ! -L "$r" ] || exit 0
 if [ -e "$n" ]; then echo ignored; exit 0; fi
 [ ! -L "$1/.claude-launcher" ] && mkdir -p "$1/.claude-launcher" && mv -n "$r" "$n" && echo moved`
-	b, err := e.execOut(obj, userReadTimeout, 64, nil, "sh", "-c", script, "sh", UserProjectDir(cat, name))
+	ctx, cancel := context.WithTimeout(context.Background(), userCmdTimeout)
+	defer cancel()
+	if e.companionUsable(ctx) != nil { // par le compagnon (LOT-2.2) : compagnon indisponible, rien n'est déplacé (la lecture dit la cause)
+		return
+	}
+	uid, gid := e.B.runAs()
+	b, err := e.CompanionExec(ctx, int(uid), int(gid), cat, name, nil, script)
 	if err != nil {
 		return
 	}

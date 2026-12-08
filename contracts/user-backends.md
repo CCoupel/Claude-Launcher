@@ -598,9 +598,11 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
   absent »).
 - **Hors routage** : `/space/.claude/…` (hook de `settings.json`, config de `gh`/git, P4), écrits par les chemins de
   l'ouverture ; `cl-tmux.conf` est écrit dans **`/tmp/cl-tmux.conf` du conteneur du projet** (plus dans le volume).
-- **Compagnon prêt à la demande** : avant une lecture ou écriture, le launcher s'assure que le compagnon existe et
-  tourne (création idempotente, attente bornée 60 s de l'état `running`) ; sinon refus nommé « compagnon de fichiers du
-  backend « <b> » : <cause> » (état `error`/`paused`/`absent`/`starting`, §4 bis « État et interface »).
+- **Compagnon absent ou pas prêt** : **refus nommé immédiat** « compagnon de fichiers du backend « <b> » : <cause> »
+  (jamais d'attente) ; le launcher lance en tâche de fond la création/le démarrage du compagnon pour que le réessai
+  aboutisse, sans démarrer le projet. Exception : projet **en marche**, lecture/écriture de repli par exec dans son
+  conteneur (Ouvrir et F5 ne dépendent pas du compagnon). L'attente (30 s) ne vaut que pour une opération arrivée
+  pendant un drain/une recréation.
 - **Écriture** `env.yaml` avec **condensé attendu** : `sha256` du contenu lu à l'ouverture, ou `absent` ; fichier changé
   depuis → refus « modifié depuis l'affichage : recharge » (`conflict`), rien n'est écrit. Les autres écritures (trust,
   state, marqueurs) sont sans condensé.

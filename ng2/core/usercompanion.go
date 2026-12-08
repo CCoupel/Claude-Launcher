@@ -59,6 +59,7 @@ var (
 	ErrCompanionRefused    = errors.New("compagnon indisponible : volume du pool non partagé entre les machines")
 	ErrCompanionBusy       = errors.New("compagnon occupé : des opérations sont encore en cours")
 	errCompanionDrain      = errors.New("recréation reportée : opérations encore en cours après 2 min")
+	ErrCompanionDrain      = errCompanionDrain // exporté : « Recréer » dit « attente de N opérations en cours »
 )
 
 // CompanionAuditHook : journal d'audit (entrées backend.companion.*), posé par la liaison ; nil hors espace d'utilisateur.

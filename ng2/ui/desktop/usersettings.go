@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,7 +67,7 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	var proj, tpl []byte
 	obj := e.ObjectName(p.Category, p.Project)
 	// projet FERMÉ (arrêté, ou resté en mode « fichiers » sans action) : la lecture est une ACTION de l'état transitoire « fichiers » (#353) — le serveur démarre le projet, lit, le referme ; bloquante
-	closed, certain := projectClosed(e, p, obj)
+	closed, _ := projectClosed(e, p, obj)
 	readFiles := func(load func() ([]byte, []byte, bool, bool, error)) {
 		var hasP bool
 		var terr error
@@ -117,36 +116,11 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 		}
 	}
 	ctrState := "running"
-	if !closed {
-		readFiles(func() ([]byte, []byte, bool, bool, error) { return e.UserEnvText(p.Category, p.Project) })
-	} else {
+	if closed {
 		ctrState = "stopped"
-		if c, ok := u.closedEnvFresh(obj); ok && certain && len(in.Changes) > 0 { // cache réservé aux APERÇUS de saisie (changes : pas d'action par frappe, < 10 min) ; toute ouverture des réglages (sans changes) relit le fichier, édité à la main ou non (#358)
-			readFiles(func() ([]byte, []byte, bool, bool, error) { return c.proj, c.tpl, c.hasP, c.hasT, nil })
-		} else {
-			ctx, cancel := context.WithTimeout(context.Background(), filesActionLimit)
-			defer cancel()
-			var ioErr error
-			aerr := e.WithFilesAction(ctx, p.Category, p.Project, core.FilesRead, func(context.Context) error {
-				readFiles(func() ([]byte, []byte, bool, bool, error) {
-					pr, tp, hp, ht, er := e.UserEnvText(p.Category, p.Project)
-					ioErr = er
-					if er == nil {
-						u.closedEnv.Store(obj, closedEnvText{proj: pr, tpl: tp, hasP: hp, hasT: ht, at: time.Now()})
-					}
-					return pr, tp, hp, ht, er
-				})
-				return nil
-			})
-			if errors.Is(aerr, core.ErrFilesProjectOpen) { // ouvert entre-temps (découverte périmée) : lecture par le chemin du conteneur ouvert, rien n'est démarré ni fermé (F12)
-				ctrState = "running"
-				readFiles(func() ([]byte, []byte, bool, bool, error) { return e.UserEnvText(p.Category, p.Project) })
-			} else if aerr != nil {
-				return nil, errors.New(filesErrText(aerr))
-			}
-			_ = ioErr
-		}
 	}
+	// LOT-2.2 : les fichiers du projet, ouvert OU fermé, sont lus par le compagnon — jamais de démarrage ; compagnon indisponible : cause nommée dans les problèmes
+	readFiles(func() ([]byte, []byte, bool, bool, error) { return e.UserEnvText(p.Category, p.Project) })
 	b2, _ := json.Marshal(s)
 	_ = json.Unmarshal(b2, &out)
 	out["open"], out["envLocked"], out["envLockReason"] = open, false, ""
@@ -202,8 +176,7 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		return map[string]any{"ok": true}, nil
 	}
 	obj := e.ObjectName(p.Category, p.Project)
-	// projet FERMÉ : l'écriture est une ACTION de l'état transitoire « fichiers » (#353) — démarrer, lire puis écrire, refermer ; jamais un démarrage complet
-	closed, _ := projectClosed(e, p, obj)
+	// LOT-2.2 : écriture par le compagnon, projet ouvert ou fermé (jamais de démarrage) ; condensé attendu = celui du fichier lu juste avant
 	write := func() map[string]any {
 		oldFiles, ferr := e.UserEnvFiles(p.Category, p.Project)
 		if ferr != nil {
@@ -231,7 +204,11 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		if ps := core.UserEnvProblems(out, tpl, allowed, p.Image); core.HasErrors(ps) {
 			return map[string]any{"ok": false, "msg": "environnement refusé", "env": map[string]any{"invalid": true, "problems": ps}}
 		}
-		if werr := e.WriteUserEnv(p.Category, p.Project, out); werr != nil {
+		werr := e.WriteUserEnvIf(p.Category, p.Project, out, core.UserFileSum(proj, hasP))
+		if errors.Is(werr, core.ErrCompanionStale) { // changé entre la lecture et l'écriture : refus, rien n'est écrit
+			return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "env.yaml modifié depuis son ouverture : rouvrir les réglages"}
+		}
+		if werr != nil {
 			return map[string]any{"ok": false, "msg": core.ScrubMessage(errors.New("écriture de env.yaml : " + werr.Error()).Error())}
 		}
 		note := "env.yaml enregistré dans ton projet ; son approbation sera redemandée à la prochaine ouverture"
@@ -250,26 +227,8 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		userHost{u}.changed()
 		return map[string]any{"ok": true, "env": map[string]any{"saved": true, "mtime": core.UserEnvToken(out, true)}, "note": note, "sealed": sealed}
 	}
-	if !closed {
-		u.closedEnv.Delete(obj)
-		return write(), nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), filesActionLimit)
-	defer cancel()
-	var res map[string]any
-	aerr := e.WithFilesAction(ctx, p.Category, p.Project, core.FilesWrite, func(context.Context) error { res = write(); return nil })
-	u.closedEnv.Delete(obj)                        // le texte lu avant l'écriture (ou périmé par un conflit) ne sert plus
-	if errors.Is(aerr, core.ErrFilesProjectOpen) { // ouvert entre-temps : écriture par le chemin du conteneur ouvert (F12)
-		return write(), nil
-	}
-	switch {
-	case aerr == nil:
-		return res, nil
-	case res != nil && res["ok"] == true: // écrit, mais le projet n'a pas pu être refermé : dit, jamais passé sous silence
-		res["warning"] = filesErrText(aerr)
-		return res, nil
-	}
-	return map[string]any{"ok": false, "saved": false, "field": "env", "msg": filesErrText(aerr)}, nil
+	u.closedEnv.Delete(obj)
+	return write(), nil
 }
 
 // filesActionLimit : durée maximale d'une action « fichiers » d'un projet fermé, démarrage et fermeture compris (la fermeture, elle, n'est jamais annulée).

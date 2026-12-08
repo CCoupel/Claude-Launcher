@@ -1,7 +1,6 @@
 package core
 
 import (
-	"archive/tar"
 	"context"
 	"encoding/json"
 	"errors"
@@ -386,30 +385,20 @@ func (e Engine) RefreshUserMeta(cat, name string, now time.Time) error {
 	return e.safeWrite(obj, dir+"/.claude-launcher/state.json", b, maxUserMeta)
 }
 
-// ReadStoppedState : état (state.json) d'un projet docker/podman ARRÊTÉ, lu par « cp » (archive tar sur la sortie, 4 Kio au plus, une seule entrée) ;
+// ReadStoppedState : état (state.json) d'un projet docker/podman ARRÊTÉ, lu par le compagnon (4 Kio au plus) ;
 // jamais exécuté ni démarré. k8s : l'état est dans l'annotation cl.meta (découverte).
 func (e Engine) ReadStoppedState(cat, name string) (*ProjectMeta, error) {
 	if e.B.K8s() {
 		return nil, errors.New("k8s : annotation cl.meta")
 	}
-	obj := e.ObjectName(cat, name)
-	if err := e.VerifyOwner(e.B.uid, obj); err != nil {
+	raw, found, err := e.readProjectFile(UserProjectDir(cat, name)+"/.claude-launcher/state.json", maxUserMeta+1) // par le compagnon (LOT-2.2), jamais « cp » depuis le conteneur du projet
+	if err != nil {
 		return nil, err
 	}
-	// archive tar lue EN FLUX : en-tête d'abord (régulier, taille ≤ 4 Kio), puis au plus 4 Kio ; au-delà la commande est tuée (jamais tout en mémoire)
-	c := e.cmdD(userReadTimeout, "cp", obj+":"+UserProjectDir(cat, name)+"/.claude-launcher/state.json", "-")
-	pipe, err := c.StdoutPipe()
-	if err != nil || c.Start() != nil {
+	if !found {
 		return nil, errors.New("état absent")
 	}
-	defer func() { _ = c.Process.Kill(); _ = c.Wait() }()
-	tr := tar.NewReader(io.LimitReader(pipe, 64<<10))
-	h, err := tr.Next()
-	if err != nil || h.Typeflag != tar.TypeReg || h.Size > maxUserMeta {
-		return nil, errors.New("état illisible")
-	}
-	raw, err := io.ReadAll(io.LimitReader(tr, maxUserMeta+1))
-	if err != nil || len(raw) > maxUserMeta {
+	if len(raw) > maxUserMeta {
 		return nil, errors.New("état illisible")
 	}
 	m, err := ParseProjectState(raw)
@@ -654,7 +643,7 @@ func (e Engine) MarkUserInitProposed(cat, name string) error {
 	}
 	// exclu de git : ligne ajoutée au .git/info/exclude (lu, complété, réécrit sans suivre de lien)
 	exc := dir + "/.git/info/exclude"
-	cur, _ := e.readUserFile(obj, exc, 64<<10)
+	cur, _, _ := e.readUserFile(exc, 64<<10)
 	if !strings.Contains(string(cur), "/.claude-launcher/init-proposed") {
 		_ = e.safeWrite(obj, exc, append(cur, []byte("/.claude-launcher/init-proposed\n")...), 64<<10+64)
 	}
@@ -808,6 +797,11 @@ func UserEnvToken(content []byte, exists bool) string {
 
 // WriteUserEnv : écrit l'env.yaml du projet (≤ 64 Kio) sous l'uid du traitement ; l'approbation scellée n'est plus valable (contenu changé : redemandée).
 func (e Engine) WriteUserEnv(cat, name string, content []byte) error {
+	return e.WriteUserEnvIf(cat, name, content, "")
+}
+
+// WriteUserEnvIf : WriteUserEnv avec condensé attendu (UserFileSum du contenu lu à l'ouverture, ou CompanionExpectAbsent) ; fichier changé depuis : ErrCompanionStale, rien n'est écrit.
+func (e Engine) WriteUserEnvIf(cat, name string, content []byte, expectSum string) error {
 	if len(content) > maxUserEnvFile {
 		return errors.New("env.yaml trop gros (64 Kio au plus)")
 	}
@@ -816,7 +810,7 @@ func (e Engine) WriteUserEnv(cat, name string, content []byte) error {
 		return err
 	}
 	e.migrateUserEnv(cat, name, io.Discard) // un env.yaml seulement à la racine est d'abord déplacé : jamais deux fichiers (le repli de lecture reste sans ambiguïté)
-	return e.safeWrite(obj, UserEnvPathOf(cat, name, "env.yaml"), content, maxUserEnvFile)
+	return e.writeProjectFile(UserEnvPathOf(cat, name, "env.yaml"), content, maxUserEnvFile, expectSum)
 }
 
 // ProjectKeptError : la création a échoué après la création du conteneur ; le projet est conservé arrêté (règle #302). Drapeau explicite pour l'appelant (newJob.kept), sans lire le texte du message.

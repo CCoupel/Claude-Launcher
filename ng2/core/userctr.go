@@ -19,8 +19,8 @@ import (
 // de l'administrateur : backend fixé, env.yaml lu par exec dans le volume du projet puis vérifié par l'approbation scellée (§6 bis), chemin
 // /space/PROJETS/<catégorie>/<nom>, ni Place ni table de montages, ni env.yaml du launcher, ni configuration de l'admin.
 
-// UserTmuxConf : configuration tmux écrite dans le stockage de l'utilisateur (le conteneur ne s'installe pas en root).
-const UserTmuxConf = "/space/.claude/cl-tmux.conf"
+// UserTmuxConf : configuration tmux écrite dans /tmp du conteneur du projet (LOT-2.2 : plus dans le volume ; le conteneur ne s'installe pas en root).
+const UserTmuxConf = "/tmp/cl-tmux.conf"
 
 const userTmuxConfText = `set -g default-shell /bin/bash
 set -g default-terminal tmux-256color
@@ -51,13 +51,9 @@ var userEnvFiles = []string{"env.yaml", "env-template.yaml"}
 
 const maxUserEnvFile = 64 << 10
 
-// readUserFile : contenu d'un fichier du projet lu PAR EXEC (borné), ok faux si absent.
-func (e Engine) readUserFile(obj, abs string, max int) ([]byte, bool) {
-	b, err := e.execOut(obj, userReadTimeout, int64(max)+1, nil, "sh", "-c", `test -f "$1" && head -c $2 -- "$1"`, "sh", abs, fmt.Sprint(max+1))
-	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
-		return nil, false
-	}
-	return b, true
+// readUserFile : contenu d'un fichier du projet (borné), lu PAR LE COMPAGNON (LOT-2.2) ; found faux si absent ; erreur : compagnon indisponible ou dossier du projet absent.
+func (e Engine) readUserFile(abs string, max int) ([]byte, bool, error) {
+	return e.readProjectFile(abs, max)
 }
 
 // userEnvDirName : dossier des fichiers d'environnement d'un projet (versionnés), comme pour l'admin et le contrat : <projet>/.claude-launcher/env.yaml.
@@ -71,12 +67,15 @@ func UserEnvPathOf(cat, name, f string) string {
 // UserEnvFiles : fichiers d'environnement présents dans le projet (nom → contenu), lus à <projet>/.claude-launcher/ ; repli en lecture sur la racine du projet (emplacement des
 // versions antérieures à #328) quand le fichier n'existe pas à la place officielle.
 func (e Engine) UserEnvFiles(cat, name string) (map[string][]byte, error) {
-	obj, dir := e.ObjectName(cat, name), UserProjectDir(cat, name)
+	dir := UserProjectDir(cat, name)
 	files := map[string][]byte{}
 	for _, f := range userEnvFiles {
-		b, ok := e.readUserFile(obj, UserEnvPathOf(cat, name, f), maxUserEnvFile)
-		if !ok {
-			b, ok = e.readUserFile(obj, dir+"/"+f, maxUserEnvFile)
+		b, ok, rerr := e.readUserFile(UserEnvPathOf(cat, name, f), maxUserEnvFile)
+		if rerr == nil && !ok {
+			b, ok, rerr = e.readUserFile(dir+"/"+f, maxUserEnvFile)
+		}
+		if rerr != nil {
+			return nil, rerr
 		}
 		if ok {
 			if len(b) > maxUserEnvFile {
@@ -101,7 +100,10 @@ func (e Engine) CheckUserEnvApproved(key []byte, cat, name string, files map[str
 	for n := range files {
 		names = append(names, n)
 	}
-	raw, have := e.readUserFile(e.ObjectName(cat, name), userTrustPath(cat, name), 16<<10)
+	raw, have, rerr := e.readUserFile(userTrustPath(cat, name), 16<<10)
+	if rerr != nil {
+		return rerr // compagnon indisponible : jamais « non approuvé » à tort
+	}
 	if have && VerifyTrust(key, e.B.uid, e.B.Name, UserProjectDir(cat, name), files, raw) {
 		return nil
 	}

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bufio"
+	"claude-launcher-ng2/internal/tun"
 	"context"
 	"errors"
 	"fmt"
@@ -298,7 +299,7 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	u.tabs.order = append(u.tabs.order, id)
 	u.tabs.shut.Store(false)
 	u.tabs.mu.Unlock()
-	userTermPublishedHook(t)
+	userTermPublishedHook.Get()(t)
 	userHost{u}.changed()
 	u.attnOnce.Do(func() { go u.attentionLoop() })
 	go func() {
@@ -310,7 +311,7 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 }
 
 // userTermPublishedHook : point d'observation des tests, appelé dès que l'onglet est publié ; vide en production.
-var userTermPublishedHook = func(*projTerm) {}
+var userTermPublishedHook = tun.Of(func(*projTerm) {})
 
 // detachUserTab : l'onglet est détaché (client tmux fermé) et retiré côté serveur ; le conteneur et la session claude continuent.
 func (u *userSpace) detachUserTab(id string) (any, error) {

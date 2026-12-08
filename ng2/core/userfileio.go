@@ -1,0 +1,144 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io/fs"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Routage des fichiers d'un projet par le compagnon (LOT-2.2, #372) : contracts/user-backends.md §4 bis « Routage des fichiers d'un projet ».
+
+// projectRel : « /space/PROJETS/<cat>/<proj>/<rel> » → catégorie, projet et chemin relatif ; faux hors du dossier d'un projet (le .claude et le reste ne sont pas routés).
+func projectRel(abs string) (cat, proj, rel string, ok bool) {
+	rest, found := strings.CutPrefix(abs, companionMount+"/")
+	if !found {
+		return "", "", "", false
+	}
+	p := strings.SplitN(rest, "/", 3)
+	if len(p) != 3 || p[2] == "" || !userSegRE.MatchString(p[0]) || !userSegRE.MatchString(p[1]) {
+		return "", "", "", false
+	}
+	return p[0], p[1], p[2], true
+}
+
+// UserFileSum : condensé attendu d'une écriture d'après le contenu lu (has faux : le fichier n'existait pas).
+func UserFileSum(content []byte, has bool) string {
+	if !has {
+		return CompanionExpectAbsent
+	}
+	h := sha256.Sum256(content)
+	return hex.EncodeToString(h[:])
+}
+
+// companionUsable : le compagnon du backend est utilisable maintenant (cache, puis une relecture). Sinon : création lancée EN ARRIÈRE-PLAN (jamais d'attente : un affichage ne bloque pas sur un
+// démarrage d'image) et refus nommé avec la cause (« en démarrage : réessaie », « en pause », « absent »…).
+func (e Engine) companionUsable(ctx context.Context) error {
+	if e.CompanionStatus().Usable() {
+		return nil
+	}
+	st := e.RefreshCompanionState(ctx)
+	if st.Usable() {
+		return nil
+	}
+	if st.Kind == "absent" || st.Kind == "starting" {
+		e.kickCompanion()
+	}
+	return e.companionErr(errors.New(st.Refusal()))
+}
+
+// kickCompanion : EnsureCompanion en tâche de fond (un seul à la fois par superviseur).
+func (e Engine) kickCompanion() {
+	c := e.supervisor()
+	if !c.kicking.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer c.kicking.Store(false)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		_ = e.EnsureCompanion(ctx)
+	}()
+}
+
+func (e Engine) companionErr(cause error) error {
+	return errors.New("compagnon de fichiers du backend « " + shortName(e.B.Name) + " » : " + ScrubMessage(cause.Error()))
+}
+
+// readProjectFile : lit un fichier du dossier d'un projet (≤ max octets) PAR LE COMPAGNON. Compagnon indisponible : si le conteneur du projet tourne (ouverture, F5), lecture de repli par exec dans
+// ce conteneur — Ouvrir ne dépend pas du compagnon ; sinon refus nommé du compagnon. found faux : fichier absent.
+func (e Engine) readProjectFile(abs string, max int) (b []byte, found bool, err error) {
+	cat, proj, rel, ok := projectRel(abs)
+	if !ok {
+		return nil, false, errors.New("chemin hors du dossier d'un projet")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), userCmdTimeout)
+	defer cancel()
+	if uerr := e.companionUsable(ctx); uerr != nil {
+		if fb, ffound, ferr := e.readFileInContainer(e.ObjectName(cat, proj), abs, max); ferr == nil {
+			return fb, ffound, nil
+		}
+		return nil, false, uerr
+	}
+	uid, gid := e.B.runAs()
+	b, err = e.CompanionReadFile(ctx, int(uid), int(gid), cat, proj, rel)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, false, nil
+	case err != nil:
+		return nil, false, err
+	}
+	if len(b) > max {
+		b = b[:max]
+	}
+	return b, true, nil
+}
+
+// readFileInContainer : lecture de repli par exec dans le conteneur du projet EN MARCHE (erreur : conteneur absent ou arrêté).
+func (e Engine) readFileInContainer(obj, abs string, max int) ([]byte, bool, error) {
+	out, err := e.execOut(obj, userReadTimeout, int64(max)+64, nil, "sh", "-c",
+		`if [ -f "$1" ] && [ ! -L "$1" ]; then echo present; head -c $2 -- "$1"; else echo absent; fi`, "sh", abs, strconv.Itoa(max+1))
+	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
+		return nil, false, err
+	}
+	head, body, _ := bytes.Cut(out, []byte("\n"))
+	if string(head) != "present" {
+		return nil, false, nil
+	}
+	return body, true, nil
+}
+
+// writeProjectFile : écrit un fichier du dossier d'un projet PAR LE COMPAGNON, sous le verrou d'écriture du projet ; expectSum : condensé attendu ("" aucun, CompanionExpectAbsent, sha256 du contenu
+// lu). Compagnon indisponible et conteneur du projet en marche : écriture de repli par exec dans ce conteneur (sans condensé) ; sinon refus nommé du compagnon.
+func (e Engine) writeProjectFile(abs string, content []byte, max int, expectSum string) error {
+	cat, proj, rel, ok := projectRel(abs)
+	if !ok {
+		return errors.New("chemin hors du dossier d'un projet")
+	}
+	if len(content) > max {
+		return errors.New("contenu trop gros")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), userCmdTimeout+projectLockWait)
+	defer cancel()
+	if uerr := e.companionUsable(ctx); uerr != nil {
+		if ferr, _ := e.safeWriteOnce(e.ObjectName(cat, proj), abs, content, max); ferr == nil {
+			return nil
+		}
+		return uerr
+	}
+	unlock, err := LockProjectFiles(ctx, ProjectFileKey(e.B.uid, e.B.Name, cat, proj), projectLockWait)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	uid, gid := e.B.runAs()
+	return e.CompanionWriteFile(ctx, int(uid), int(gid), cat, proj, rel, content, expectSum)
+}
+
+// projectLockWait : attente du verrou d'écriture d'un projet.
+const projectLockWait = 30 * time.Second
