@@ -2070,7 +2070,8 @@ function pjDelStateTag(info) {
   return m ? el('span', 'pjdel-state ' + m[1], m[0]) : el('span');
 }
 // v7.2.0 (#373, maquette M2 A écrans 2-3) : compagnon indisponible ou git absent → blocage COMPLET (ni jeton ni « j'accepte »), rien n'est supprimé ; renvoi vers la fiche du backend
-const pjDelCompanionRefusal = (msg) => /compagnon/i.test(String(msg || ''));
+// `blockKind` (serveur, project-delete.md §2.1) : « companion » (compagnon indisponible : écran 2) | « git » (git absent du compagnon : écran 3) ; absent = autre refus (« projet introuvable »…)
+const pjDelBlockKind = (info) => (info && (info.blockKind === 'companion' || info.blockKind === 'git')) ? info.blockKind : '';
 const PJ_DEL_STATIC = {
   remove: ['L\'objet d\'exécution du projet (StatefulSet)', 'Le dossier du projet et ses fichiers', 'Les entrées du launcher'].map((label) => ({ label })),
   keep: ['Le stockage lui-même (PVC)', 'L\'historique des sessions claude (.claude)', 'Les autres projets'].map((label) => ({ label })),
@@ -2080,7 +2081,7 @@ async function pjSeeBackend(name) { // « Voir le backend » : la fiche du backe
   const bs = (ST.draft && ST.draft.backends) || [], i = bs.findIndex((b) => b.name === name);
   if (i >= 0) { ST.sel.backend = i; stRenderPage(); }
 }
-function pjDelBlocked(pj, name, body, msg) {
+function pjDelBlocked(pj, name, body, msg, kind) {
   const w = el('div', 'stwarn pjdel-blocked'); w.id = 'pjf-del-blocked';
   w.appendChild(el('span', 't-red', '✗ Suppression indisponible : ' + msg + ' Rien n\'a été supprimé. '));
   const see = el('button', 'btn sm', 'Voir le backend'); see.id = 'pjf-del-backend'; see.onclick = () => pjSeeBackend(pj.data && pj.data.backend);
@@ -2089,7 +2090,7 @@ function pjDelBlocked(pj, name, body, msg) {
   const dim = el('div'); dim.id = 'pjf-del-dim'; dim.style.opacity = '.45';
   const ck = el('input'); ck.type = 'checkbox'; ck.checked = true; ck.disabled = true; const l = el('label', 'stchk'); l.append(ck, el('span', '', 'supprimer aussi le dossier du projet'));
   dim.appendChild(l);
-  if (!/\bgit\b/i.test(msg)) { // écran 2 de la maquette : « j'accepte » et le nom du projet, visibles mais grisés (rien n'est actionnable) ; écran 3 (git absent) : ni l'un ni l'autre
+  if (kind === 'companion') { // écran 2 de la maquette : « j'accepte » et le nom du projet, visibles mais grisés (rien n'est actionnable) ; écran 3 (git absent) : ni l'un ni l'autre
     const ak = el('input'); ak.type = 'checkbox'; ak.checked = true; ak.disabled = true; ak.id = 'pjf-del-accept-off';
     const al = el('label', 'stchk'); al.append(ak, el('span', '', 'j\'accepte de perdre ce qui n\'a pas pu être vérifié')); dim.appendChild(al);
     const nm = el('div'); nm.id = 'pjf-del-name-off'; const ni = el('input', 'stin'); ni.type = 'text'; ni.value = name; ni.disabled = true;
@@ -2117,7 +2118,7 @@ function pjDelBox(pj, name) {
   if (d.loading) { body.appendChild(el('div', 'pjdel-git', 'Chargement…')); return box; } // ouverture immédiate : le projet n'est plus démarré pour lire ses fichiers
   if (d.busy) { body.appendChild(el('div', 'pjdel-git', '◐ Suppression en cours…')); return box; }
   if (info && info.ok === false) d.err = info.msg || d.err || 'projet introuvable';
-  if (d.err && (!info || info.ok === false) && pjDelCompanionRefusal(d.err)) { pjDelBlocked(pj, name, body, d.err); return box; }
+  if (d.err && info && info.ok === false && pjDelBlockKind(info)) { pjDelBlocked(pj, name, body, d.err, pjDelBlockKind(info)); return box; }
   if (d.err && (!info || info.ok === false)) { body.appendChild(el('div', 't-red', 'Vérification impossible : ' + d.err)); const rt = el('button', 'btn sm', '↻ Vérifier à nouveau'); rt.id = 'pjf-del-recheck'; rt.onclick = () => pjDelLoad(pj); body.appendChild(rt); return box; }
   if (!info) return box;
   const sto = el('label', 'stchk'); const sc = el('input'); sc.type = 'checkbox'; sc.checked = d.storage; sc.id = 'pjf-del-storage';

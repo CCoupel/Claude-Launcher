@@ -139,10 +139,10 @@ check('projectDelete : arguments du contrat ; succès ferme l\'onglet ; refus ga
   const p = new N('div'); stPageProjet(p); assert.ok(/l'état du projet a changé/.test(find(p, 'pjf-del-err').text()) && find(p, 'pjf-del-go').disabled === true);
 });
 // ── #373 (maquette M2 A écrans 2-3, v7.2.0) : compagnon indisponible / git absent = blocage complet ; étapes dans l'ordre ; plus de mode « fichiers » ──
-const blockedBox = (msg) => { const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.loading = false; d.info = { ok: false, msg }; d.err = msg; const p = new N('div'); stPageProjet(p); return { pj, d, p }; };
+const blockedBox = (msg, blockKind) => { const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.loading = false; d.info = { ok: false, code: 'invalid', msg, blockKind }; d.err = msg; const p = new N('div'); stPageProjet(p); return { pj, d, p }; };
 check('#373 écran 2 : compagnon indisponible — bandeau, Voir le backend, Vérifier à nouveau, tout grisé, aucun « j\'accepte »', () => {
   const m = 'compagnon de fichiers du backend « d » : ne répond pas (image introuvable)';
-  const { p } = blockedBox(m); const x = p.text();
+  const { p } = blockedBox(m, 'companion'); const x = p.text();
   assert.ok(/Suppression indisponible : compagnon de fichiers du backend « d »/.test(x) && /Rien n'a été supprimé/.test(x), x);
   assert.ok(find(p, 'pjf-del-backend') && find(p, 'pjf-del-recheck'), 'boutons');
   assert.strictEqual(find(p, 'pjf-del-go').disabled, true); assert.ok(!find(p, 'pjf-del-accept') && !find(p, 'pjf-del-confirm') && !find(p, 'pjf-del-namebox'), 'aucun contrôle actif');
@@ -151,14 +151,15 @@ check('#373 écran 2 : compagnon indisponible — bandeau, Voir le backend, Vér
   assert.strictEqual(find(p, 'pjf-del-dim').style.opacity, '.45'); assert.ok(/StatefulSet/.test(x) && /\.claude/.test(x), 'listes de la maquette');
 });
 check('#373 écran 3 : git absent — même blocage, cause nommée', () => {
-  const { p } = blockedBox('compagnon de fichiers du backend « d » : git absent du compagnon (dépôts de paquets injoignables)');
+  const { p } = blockedBox('compagnon de fichiers du backend « d » : git absent du compagnon (dépôts de paquets injoignables)', 'git');
   assert.ok(/git absent du compagnon/.test(p.text()) && find(p, 'pjf-del-go').disabled === true && !find(p, 'pjf-del-accept') && !find(p, 'pjf-del-accept-off') && !find(p, 'pjf-del-name-off'), 'écran 3 : ni accepte ni nom');
 });
 check('#373 : une autre erreur de lecture garde « Vérification impossible » (sans bandeau compagnon)', () => {
   const { p } = blockedBox('projet introuvable'); assert.ok(/Vérification impossible : projet introuvable/.test(p.text()) && !find(p, 'pjf-del-blocked'));
+  const q = blockedBox('compagnon de fichiers : texte sans blockKind').p; assert.ok(!find(q, 'pjf-del-blocked'), 'le texte ne décide plus : seul blockKind');
 });
 check('#373 : « Voir le backend » ouvre Mes paramètres › Backends sur le backend du projet', async () => {
-  const { p } = blockedBox('compagnon de fichiers du backend « d » : absent'); const calls = [];
+  const { p } = blockedBox('compagnon de fichiers du backend « d » : absent', 'companion'); const calls = [];
   ctx.openSettings = async (proj, page) => { calls.push([proj, page]); ST.draft = { backends: [{ name: 'x' }, { name: 'd' }] }; }; ctx.stRenderPage = () => { calls.push('render'); };
   find(p, 'pjf-del-backend').onclick(); await new Promise((r) => setTimeout(r, 5));
   assert.strictEqual(JSON.stringify(calls[0]), JSON.stringify(['', 'backends'])); assert.strictEqual(ST.sel.backend, 1);
