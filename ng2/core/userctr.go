@@ -351,12 +351,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if base == nil {
 		base = context.Background()
 	}
-	release, herr := e.holdFilesSlot(base, cat, name) // #353 : une action « fichiers » en cours : sans question, on attend qu'elle ait refermé le projet ; le verrou est gardé pendant le démarrage (aucune action ne s'intercale, F12)
-	if herr != nil {
-		return CtrOpen{}, herr
-	}
-	defer release()
-	e.clearStaleFilesVar(e.ObjectName(cat, name))                                // k8s : une CL_START_MODE restée dans le gabarit (action interrompue) est retirée AVANT tout scale 1
+	e.clearStaleFilesVar(e.ObjectName(cat, name))                                // k8s : une CL_START_MODE restée dans le gabarit d'un projet de v7.1.1 est retirée AVANT tout scale 1
 	upgradeNotes := e.upgradeUserBoot(cat, name, Asker{Out: out, In: t.In}, out) // conteneur d'une définition antérieure (gh, sudo) : mise à niveau, avec question si une session existe
 	obj, err := e.ensureUser(UserProjectDir(cat, name), EnvSpec{}, out)
 	if err != nil {

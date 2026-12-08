@@ -120,15 +120,6 @@ func (h *spaceHub) get(sp core.Space, login string) *userSpace {
 			h.gate = core.NewUserGate()
 		}
 		u = &userSpace{sp: sp, login: login, gate: h.gate, audit: h.audit, done: make(chan struct{})}
-		filesNotifyOnce.Do(func() { // #353 : la ligne de l'arbre suit l'action « fichiers » (début et fin) de l'espace concerné
-			core.SetFilesOpNotifier(func(uid, obj string) {
-				if v, ok := spacesByUID.Load(uid); ok {
-					uu := v.(*userSpace)
-					uu.invalidateSoft("", nil)
-					userHost{uu}.changed()
-				}
-			})
-		})
 		spacesByUID.Store(sp.UID, u)
 		if h.emitTo != nil {
 			emitTo, uid := h.emitTo, sp.UID
@@ -186,26 +177,30 @@ func (h *spaceHub) count() int {
 	return len(h.m)
 }
 
-var (
-	filesNotifyOnce sync.Once
-	spacesByUID     sync.Map // uid → *userSpace : destinataires des notifications d'action « fichiers » (#353)
-)
+// spacesByUID : uid → *userSpace (destinataires des notifications du hub).
+var spacesByUID sync.Map
 
-// filesGCEvery : cadence du ramasse-miettes du mode « fichiers » (#353).
-var filesGCEvery = tun.Of(time.Minute)
-
-// filesGCEnabled : interrupteur du ramasse-miettes (désactivé par les tests de l'interface qui partagent un faux moteur, #353).
+// filesGCEnabled : interrupteur du nettoyage unique des restes du mode « fichiers » (désactivé par les tests de l'interface qui partagent un faux moteur).
 var filesGCEnabled = tun.Of(true)
 
-// runFilesGC : referme, au démarrage puis chaque minute, tout projet resté en mode « fichiers » sans action en cours (launcher redémarré, action interrompue) — tous les utilisateurs connus.
-func (h *spaceHub) runFilesGC(stop <-chan struct{}) {
+// runFilesMigration : referme UNE fois, au démarrage, les restes du mode « fichiers » de v7.1.1 (projet resté démarré en mode `files`, CL_START_MODE du gabarit k8s) de tous les utilisateurs connus (LOT-2.3, #363-c).
+func (h *spaceHub) runFilesMigration(stop <-chan struct{}) {
 	if !filesGCEnabled.Get() {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { <-stop; cancel() }()
-	core.RunFilesGC(ctx, knownUserEngines, filesGCEvery.Get())
+	for _, e := range knownUserEngines() {
+		if ctx.Err() != nil {
+			return
+		}
+		e.MigrateFilesMode(ctx, func(a core.MigrationAction) {
+			if h.audit != nil {
+				h.audit(core.AuditEntry{User: a.UID, Role: core.RoleUser, Method: "backend.migration.filesmode", Target: a.Backend, Project: a.Object, Reason: a.Action, OK: true})
+			}
+		})
+	}
 }
 
 // knownUserEngines : un moteur par backend d'utilisateur de chaque compte connu (users/index.json).

@@ -677,7 +677,7 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
 
 ### Migration v7.1.1 → v7.2.0
 
-- Au démarrage du launcher, **une passe** (`MigrateFilesMode`, idempotente, sans marqueur « déjà fait ») : les projets
+- **Nettoyage idempotent à chaque démarrage du launcher, tant que 7.2.x** (`MigrateFilesMode`, sans marqueur « déjà fait ») ; ne touche **jamais** un projet en phase `ready`, une session tmux existante ni un état illisible ; ne supprime ni ne vide rien ; chaque action réelle (patch du gabarit, `stop` / réplique 0) est tracée : audit `backend.migration.filesmode` (backend, objet, action) + ligne de journal. Détail : les projets
   restés en mode `files` (phase `files` ou `CL_START_MODE=files` avec réplique, sans session) sont **arrêtés**
   (`stop` / réplique 0) et `CL_START_MODE` est retirée du gabarit k8s ; **jamais** de suppression ni de vidage (aucun
   fichier, dossier, volume, objet ni entrée du launcher), un projet ouvert (phase `ready`) est ignoré ; un échec est

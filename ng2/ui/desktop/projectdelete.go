@@ -27,7 +27,7 @@ func (a *App) deleteTarget(path, who string) (core.DeleteTarget, bool) {
 	return core.DeleteTarget{
 		ID: "admin:" + who + "|" + path, Name: name, Dir: filepath.Clean(path), Roots: conf.Roots, Protect: protect, State: "host", Keep: keep, Remove: remove,
 		Session: func() bool { return a.projectOpen(path) || core.RunningCtr(path) != "" },
-		With: func(ctx context.Context, _ core.FilesOp, fn func(context.Context, core.DeleteFS) error) error {
+		With: func(ctx context.Context, _ bool, fn func(context.Context, core.DeleteFS) error) error {
 			return fn(ctx, core.LocalDeleteFS{})
 		},
 		Lock: func() (func(), error) { return core.LockProject(path) },

@@ -81,7 +81,6 @@ func (e Engine) forgetCompanion() {
 // CompanionOps : opérations en cours (« attente de N opérations en cours »).
 func (e Engine) CompanionOps() int { return e.supervisor().life.Ops() }
 
-// CompanionStatus : dernier état connu (cache de la réconciliation) — jamais une lecture du backend. Jamais lu : « absent ».
 // companionStateAge : ancienneté de l'état en cache (grande si jamais lu).
 func (e Engine) companionStateAge() time.Duration {
 	c := e.supervisor()
@@ -93,6 +92,7 @@ func (e Engine) companionStateAge() time.Duration {
 	return time.Since(c.setAt)
 }
 
+// CompanionStatus : dernier état connu (cache de la réconciliation) — jamais une lecture du backend. Jamais lu : « absent ».
 func (e Engine) CompanionStatus() CompanionState {
 	c := e.supervisor()
 	c.mu.Lock()
@@ -822,6 +822,12 @@ func (e Engine) CompanionExec(ctx context.Context, uid, gid int, cat, proj strin
 
 // companionExecArgs : CompanionExec avec des arguments positionnels supplémentaires ($2, $3…).
 func (e Engine) companionExecArgs(ctx context.Context, uid, gid int, cat, proj string, stdin io.Reader, script string, args ...string) ([]byte, error) {
+	return e.companionRun(ctx, 2*time.Minute, true, uid, gid, cat, proj, stdin, script, args...)
+}
+
+// companionRun : exécution dans le compagnon sous l'uid du projet. guard : gardes du dossier (companionGuardSrc) avant script ; faux (lectures de la suppression : le dossier peut être absent) : argv direct,
+// script = programme et args = ses arguments, sans shell — réservé à des commandes de LECTURE fixes (la suppression, elle, passe toujours par guard).
+func (e Engine) companionRun(ctx context.Context, timeout time.Duration, guard bool, uid, gid int, cat, proj string, stdin io.Reader, script string, args ...string) ([]byte, error) {
 	path, err := companionPath(cat, proj)
 	if err != nil {
 		return nil, err
@@ -848,8 +854,11 @@ func (e Engine) companionExecArgs(ctx context.Context, uid, gid int, cat, proj s
 	if eerr != nil || !found {
 		return nil, errors.New("compagnon injoignable ou absent")
 	}
-	full := fmt.Sprintf(companionGuardSrc, uid) + script
-	cmd := eng.newCmdCtx(ctx, 2*time.Minute, eng.companionExecArgv(int64(uid), int64(gid), false, append([]string{"sh", "-c", full, "sh", path}, args...)...))
+	argv := append([]string{script}, args...)
+	if guard {
+		argv = append([]string{"sh", "-c", fmt.Sprintf(companionGuardSrc, uid) + script, "sh", path}, args...)
+	}
+	cmd := eng.newCmdCtx(ctx, timeout, eng.companionExecArgv(int64(uid), int64(gid), false, argv...))
 	if stdin != nil {
 		cmd.Stdin = stdin
 	}

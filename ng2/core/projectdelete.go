@@ -62,8 +62,10 @@ type DeleteTarget struct {
 	Protect []string // chemins à ne jamais contenir (launcher, config)
 	State   string   // running | files | stopped | host
 	Session func() bool
-	// With : exécute fn avec le FS du projet. Projet fermé en conteneur : WithFilesAction (op read / write) ; local : appel direct.
-	With func(ctx context.Context, op FilesOp, fn func(context.Context, DeleteFS) error) error
+	// With : exécute fn avec le FS du projet (write : lecture seule ou suppression). Projet d'utilisateur : CompanionDeleteFS (aucun démarrage) ; local : appel direct.
+	With func(ctx context.Context, write bool, fn func(context.Context, DeleteFS) error) error
+	// Ready : compagnon de fichiers prêt ET git présent (projet d'utilisateur) ; erreur nommée sinon. Vérifié AVANT toute suppression ; nil : sans objet (projet local).
+	Ready func(ctx context.Context) error
 	// ValidName : règles de nom du projet (message de refus, "" = valide) ; nil : règles génériques de GuardDeleteDir.
 	ValidName func(name string) string
 	// Lock : verrou du projet (déplacer / recréer) ; nil : aucun.
@@ -454,8 +456,13 @@ func DeleteInfo(ctx context.Context, t DeleteTarget) (DeleteInfoResult, error) {
 		r.Session = true
 		return r, nil
 	}
+	if t.Ready != nil {
+		if err := t.Ready(ctx); err != nil { // compagnon indisponible ou git absent : aucun jeton, la cause est nommée (project-delete.md §2.1)
+			return r, err
+		}
+	}
 	var g GitCheck
-	err := t.With(ctx, FilesRead, func(c context.Context, fs DeleteFS) error {
+	err := t.With(ctx, false, func(c context.Context, fs DeleteFS) error {
 		g = CheckGit(c, fs, t.Dir)
 		return nil
 	})
@@ -475,9 +482,6 @@ func nonNilItems(l []DeleteItem) []DeleteItem {
 }
 
 func deleteReason(err error) string {
-	if errors.Is(err, ErrFilesProjectOpen) {
-		return "Ferme le projet avant de le supprimer"
-	}
 	return ScrubMessage(firstLine("", err))
 }
 
@@ -538,9 +542,14 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 	if err != nil {
 		return res.refuse(err)
 	}
-	// re-vérification (git recalculé, garde, validations, suppression du dossier) dans UN cycle d'action
+	if t.Ready != nil { // rien n'est supprimé si le compagnon ou git manque (M2 A)
+		if err := t.Ready(ctx); err != nil {
+			return res.refuse(fmt.Errorf("suppression impossible : %s — rien n'a été supprimé", ScrubMessage(err.Error())))
+		}
+	}
+	// 1. re-vérification : git recalculé, validations, garde du dossier — AVANT toute suppression
 	dirErr := error(nil)
-	err = t.With(ctx, FilesWrite, func(c context.Context, fs DeleteFS) error {
+	err = t.With(ctx, false, func(c context.Context, fs DeleteFS) error {
 		g := CheckGit(c, fs, t.Dir)
 		res.Git = g.Summary()
 		if g.Fingerprint() != fp {
@@ -555,59 +564,54 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 			dirErr = errors.New("saisis le nom exact du projet pour supprimer son dossier")
 			return nil
 		}
-		res.step("verification", nil, false)
-		if !req.DeleteStorage {
-			return nil
-		}
-		kind, _, lerr := fs.Lstat(c, t.Dir)
-		if lerr != nil {
-			dirErr = fmt.Errorf("dossier du projet : %w", lerr)
-			return nil
-		}
-		if kind == "" { // déjà supprimé : étape sautée
-			res.step("dossier", nil, true)
-			return nil
-		}
-		if t.ValidName != nil {
-			if msg := t.ValidName(filepath.Base(t.Dir)); msg != "" {
-				dirErr = errors.New("garde du dossier : " + msg)
-				return nil
-			}
-		}
-		if gerr := GuardDeleteDirDepth(c, fs, t.Dir, t.Roots, t.Protect, t.Depth); gerr != nil {
-			dirErr = gerr
-			return nil
-		}
-		if rerr := fs.RemoveAll(c, t.Dir); rerr != nil {
-			dirErr = fmt.Errorf("dossier du projet non supprimé : %w", rerr)
-			res.step("dossier", dirErr, false)
-			dirErr = nil
-			res.OK, res.Msg = false, "le dossier n'a pas été supprimé ("+ScrubMessage(rerr.Error())+") ; l'objet est gardé : relance la suppression"
-			return errStopDelete
-		}
-		res.step("dossier", nil, false)
-		if k, ok := fs.(interface{ KeptEmpty() bool }); ok && k.KeptEmpty() { // point de montage (k8s) : le contenu est supprimé, le dossier vide reste (contrat §2.5)
-			res.Steps[len(res.Steps)-1].Msg = "dossier vidé, conservé"
+		if req.DeleteStorage {
+			dirErr = t.guardDir(c, fs)
 		}
 		return nil
 	})
-	if errors.Is(err, errStopDelete) {
-		return res
-	}
 	if dirErr != nil {
 		return res.refuse(dirErr)
 	}
 	if err != nil {
 		return res.refuse(errors.New(deleteReason(err)))
 	}
+	res.step("verification", nil, false)
+	// 2. objet d'exécution (le dossier n'est plus monté par le projet)
 	if t.RemoveObject != nil {
 		if !res.step("objet", t.RemoveObject(ctx), false) {
-			res.OK, res.Msg = false, "l'objet d'exécution n'a pas été supprimé : « Purger » reste disponible, relance la suppression"
+			res.OK, res.Msg = false, "l'objet d'exécution n'a pas été supprimé : rien d'autre n'a été supprimé, relance la suppression"
 			return res
 		}
 	} else {
 		res.step("objet", nil, true)
 	}
+	// 3. dossier entier, par le compagnon (ou en local) ; échec : l'objet est supprimé, la trace est gardée, la relance reprend ici
+	if req.DeleteStorage {
+		err = t.With(ctx, true, func(c context.Context, fs DeleteFS) error {
+			kind, _, lerr := fs.Lstat(c, t.Dir)
+			if lerr != nil {
+				return fmt.Errorf("dossier du projet : %w", lerr)
+			}
+			if kind == "" { // déjà supprimé (reprise) : étape sautée
+				res.step("dossier", nil, true)
+				return nil
+			}
+			if gerr := t.guardDir(c, fs); gerr != nil {
+				return gerr
+			}
+			if rerr := fs.RemoveAll(c, t.Dir); rerr != nil {
+				return fmt.Errorf("dossier du projet non supprimé : %w", rerr)
+			}
+			res.step("dossier", nil, false)
+			return nil
+		})
+		if err != nil {
+			res.step("dossier", err, false)
+			res.OK, res.Msg = false, "le dossier n'a pas été supprimé ("+ScrubMessage(err.Error())+") ; l'objet est supprimé : relance la suppression"
+			return res
+		}
+	}
+	// 4. entrées du launcher (la trace en dernier)
 	if t.PurgeEntries != nil {
 		if !res.step("entrees", t.PurgeEntries(), false) {
 			res.OK, res.Msg = false, "des entrées du launcher restent : relance la suppression"
@@ -618,7 +622,22 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 	return res
 }
 
-var errStopDelete = errors.New("arrêt de la suppression")
+// guardDir : nom valide, garde du dossier (chemin, profondeur, liens, racines) — refuse sans rien supprimer.
+func (t DeleteTarget) guardDir(c context.Context, fs DeleteFS) error {
+	kind, _, lerr := fs.Lstat(c, t.Dir)
+	if lerr != nil {
+		return fmt.Errorf("dossier du projet : %w", lerr)
+	}
+	if kind == "" { // absent (reprise) : rien à garder
+		return nil
+	}
+	if t.ValidName != nil {
+		if msg := t.ValidName(filepath.Base(t.Dir)); msg != "" {
+			return errors.New("garde du dossier : " + msg)
+		}
+	}
+	return GuardDeleteDirDepth(c, fs, t.Dir, t.Roots, t.Protect, t.Depth)
+}
 
 // ── FS local ────────────────────────────────────────────────────────────────
 
@@ -682,107 +701,8 @@ func (LocalDeleteFS) RemoveAll(_ context.Context, p string) error { return os.Re
 
 // ── FS d'un conteneur (exec sous l'identité du projet) ──────────────────────
 
-// ContainerDeleteFS : commandes fixes exécutées dans le conteneur du projet (jamais sudo, jamais un shell construit).
-type ContainerDeleteFS struct {
-	E    Engine
-	Obj  string
-	Kept *bool // optionnel : posé à vrai quand le dossier a été vidé mais conservé (point de montage), lu par KeptEmpty
-}
-
-// KeptEmpty : le dernier RemoveAll a vidé le dossier sans pouvoir le retirer (point de montage).
-func (c ContainerDeleteFS) KeptEmpty() bool { return c.Kept != nil && *c.Kept }
-
-func (c ContainerDeleteFS) run(ctx context.Context, env []string, argv ...string) ([]byte, error) {
-	full := argv
-	if len(env) > 0 {
-		full = append(append([]string{"env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin"}, env...), argv...)
-	}
-	cmd := c.E.newCmdCtx(ctx, deleteGitTimeout+10*time.Second, c.E.ExecArgv(c.Obj, false, false, full...))
-	return readBounded(cmd, deleteGitMaxOut)
-}
-
-// DevNullPath : conteneur Linux.
-func (c ContainerDeleteFS) DevNullPath() string { return "/dev/null" }
-
-func (c ContainerDeleteFS) Run(ctx context.Context, env []string, argv ...string) ([]byte, error) {
-	return c.run(ctx, env, argv...)
-}
-
-func (c ContainerDeleteFS) Lstat(ctx context.Context, p string) (string, time.Time, error) {
-	// find ne suit pas les liens : %y = d | f | l ; %T@ = date en secondes
-	out, err := c.run(ctx, nil, "find", p, "-maxdepth", "0", "-printf", "%y %T@\n")
-	if err != nil {
-		_, e1 := c.run(ctx, nil, "test", "-e", p)
-		_, e2 := c.run(ctx, nil, "test", "-L", p)
-		if e1 != nil && e2 != nil { // ni fichier ni lien (même cassé) : absent
-			return "", time.Time{}, nil
-		}
-		return "", time.Time{}, err
-	}
-	f := strings.Fields(strings.TrimSpace(string(out)))
-	if len(f) < 2 {
-		return "", time.Time{}, errors.New("réponse illisible")
-	}
-	secs, _ := strconv.ParseFloat(f[1], 64)
-	mod := time.Unix(int64(secs), 0)
-	switch f[0] {
-	case "d":
-		return "dir", mod, nil
-	case "l":
-		return "link", mod, nil
-	}
-	return "file", mod, nil
-}
-
-func (c ContainerDeleteFS) ReadFile(ctx context.Context, p string, max int) ([]byte, error) {
-	b, err := c.run(ctx, nil, "head", "-c", strconv.Itoa(max+1), "--", p)
-	if err != nil {
-		return nil, err
-	}
-	if len(b) > max {
-		return nil, errors.New("fichier trop grand")
-	}
-	return b, nil
-}
-
-func (c ContainerDeleteFS) Realpath(ctx context.Context, p string) (string, error) {
-	b, err := c.run(ctx, nil, "realpath", "--", p)
-	return strings.TrimSpace(string(b)), err
-}
-
-// deleteRemoveTimeout : délai de la suppression récursive du dossier (un dépôt de milliers de fichiers sur un stockage réparti dépasse largement les
-// 40 s des commandes de lecture) ; variable : tests.
+// deleteRemoveTimeout : délai de la suppression récursive du dossier (un dépôt de milliers de fichiers sur un stockage réparti dépasse largement les 40 s des commandes de lecture) ; variable : tests.
 var deleteRemoveTimeout = 15 * time.Minute
-
-// deleteEmptyScript : vide le dossier du projet (dotfiles compris, sans suivre les liens ni sortir du système de fichiers), puis retire le dossier lui-même SI C'EST POSSIBLE. Sur k8s le dossier du
-// projet est un POINT DE MONTAGE du pod (PVC en subPath sur /space/PROJETS/<cat>/<nom>) : `rm -rf <dossier>` y échoue toujours en « Device or resource busy » ; le dossier vidé reste alors (le volume
-// est gardé, contrat §3) et ne compte plus comme du contenu. Réussi = dossier absent OU vide.
-const deleteEmptyScript = `p="$1"; find "$p" -xdev -mindepth 1 -delete || exit 1; rmdir -- "$p" 2>/dev/null; if [ -e "$p" ]; then [ -z "$(ls -A -- "$p")" ] || exit 1; echo kept-empty; fi`
-
-// deleteKeptEmpty : sortie du script quand le dossier est vidé mais pas retiré (point de montage).
-const deleteKeptEmpty = "kept-empty"
-
-// RemoveAll : vide le dossier puis le retire s'il n'est pas un point de montage, sous l'identité du projet, délai long, et la CAUSE de l'échec (stderr, bornée) dans l'erreur.
-func (c ContainerDeleteFS) RemoveAll(ctx context.Context, p string) error {
-	cmd := c.E.newCmdCtx(ctx, deleteRemoveTimeout, c.E.ExecArgv(c.Obj, false, false, "sh", "-c", deleteEmptyScript, "sh", p))
-	eb := &cappedBuf{max: 2 << 10}
-	cmd.Stderr = eb
-	out, err := readBounded(cmd, deleteGitMaxOut)
-	if c.Kept != nil {
-		*c.Kept = err == nil && strings.Contains(string(out), deleteKeptEmpty)
-	}
-	if err != nil {
-		cause, _, _ := strings.Cut(strings.TrimSpace(eb.b.String()), "\n")
-		if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "killed") {
-			cause = "délai dépassé (" + deleteRemoveTimeout.String() + ")" + ifNotEmpty(" : ", cause)
-		}
-		if cause == "" {
-			return err
-		}
-		return fmt.Errorf("%w : %s", err, ScrubMessage(cause))
-	}
-	return nil
-}
 
 func ifNotEmpty(sep, s string) string {
 	if s == "" {

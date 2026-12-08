@@ -17,7 +17,7 @@ import (
 // UserProject : un projet découvert.
 type UserProject struct {
 	Backend, Kind, Object, Category, Project string
-	Running                                  bool // le projet est OUVERT (démarrage complet) — jamais vrai pour le mode « fichiers » (état interne transitoire, #353)
+	Running                                  bool // le projet est OUVERT (démarrage complet) — jamais vrai pour un reste du mode « fichiers » de v7.1.1 (FilesMode, refermé par la migration)
 	FilesMode                                bool // le conteneur tourne en mode « fichiers seulement » : ni « running » ni fermé tout à fait (une action est en cours)
 	Image                                    string
 	Meta                                     *UserMeta    // dernier état connu, lisible projet arrêté (cl.meta) ; nil si absent ou illisible
@@ -140,9 +140,6 @@ func (e Engine) discoverDocker() ([]UserProject, error) {
 		}
 		if p, ok := e.userProjectFrom(f[0], labels); ok {
 			p.Running, p.Image = f[1] == "running", labels["cl.image"]
-			if _, inAction := FilesOpOf(p.Object); inAction && p.Running { // docker : le registre des actions dit que ce conteneur n'est démarré que pour une action « fichiers »
-				p.Running, p.FilesMode = false, true
-			}
 			ps = append(ps, p)
 		}
 	}

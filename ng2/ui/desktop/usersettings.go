@@ -65,7 +65,6 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	open := u.term(a.Path) != nil
 	var proj, tpl []byte
 	obj := e.ObjectName(p.Category, p.Project)
-	// projet FERMÉ (arrêté, ou resté en mode « fichiers » sans action) : la lecture est une ACTION de l'état transitoire « fichiers » (#353) — le serveur démarre le projet, lit, le referme ; bloquante
 	closed, _ := projectClosed(e, p, obj)
 	readFiles := func(load func() ([]byte, []byte, bool, bool, error)) {
 		var hasP bool
@@ -238,6 +237,5 @@ func projectClosed(e core.Engine, p core.UserProject, obj string) (closed, certa
 	if !running {
 		return true, true
 	}
-	_, busy := core.FilesOpOf(obj)
-	return busy || e.UserFilesOnly(obj), true
+	return e.UserFilesOnly(obj), true // reste du mode « fichiers » de v7.1.1 : refermé par la migration ; jamais « en marche »
 }

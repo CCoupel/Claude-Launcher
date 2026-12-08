@@ -147,3 +147,19 @@ func (e Engine) writeProjectFile(abs string, content []byte, max int, expectSum 
 
 // projectLockWait : attente du verrou d'écriture d'un projet.
 const projectLockWait = 30 * time.Second
+
+// ProjectFilesKey : clé du verrou d'opération de fichiers d'un projet (écritures par le compagnon et suppression).
+func (e Engine) ProjectFilesKey(cat, name string) string {
+	return ProjectFileKey(e.B.uid, e.B.Name, cat, name)
+}
+
+// CompanionDeleteReady : le compagnon est prêt ET git y est présent (outils standard) — sinon refus nommé, rien n'est supprimé (project-delete.md §2.1). Jamais d'attente ni de démarrage du projet.
+func (e Engine) CompanionDeleteReady(ctx context.Context) error {
+	if err := e.companionUsable(ctx); err != nil {
+		return err
+	}
+	if st := e.CompanionStatus(); !st.DeleteOK() {
+		return e.companionErr(errors.New("outils standard non installés : git absent du compagnon"))
+	}
+	return nil
+}
