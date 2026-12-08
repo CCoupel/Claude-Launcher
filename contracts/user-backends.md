@@ -589,6 +589,26 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
 - Les exec comptent dans `AcquireExec` (40 par utilisateur). Le registre « 2 actions par identité » de l'état
   transitoire disparaît avec lui.
 
+### Routage des fichiers d'un projet **[NEW LOT-2.2, #372 / #363-b]**
+
+- **Tout** fichier du dossier d'un projet (`/space/PROJETS/<cat>/<proj>/…` : `.claude-launcher/env.yaml`,
+  `env-template.yaml`, `trust.json`, `state.json`, `init-proposed`, `.git/info/exclude`) est lu et écrit **par le
+  compagnon** (exec sous l'uid du projet), projet **ouvert ou fermé** : plus de démarrage « fichiers », plus de lecture
+  par exec dans le conteneur du projet. Le launcher ne crée jamais le dossier du projet (refus « dossier du projet
+  absent »).
+- **Hors routage** : `/space/.claude/…` (hook de `settings.json`, config de `gh`/git, P4), écrits par les chemins de
+  l'ouverture ; `cl-tmux.conf` est écrit dans **`/tmp/cl-tmux.conf` du conteneur du projet** (plus dans le volume).
+- **Compagnon prêt à la demande** : avant une lecture ou écriture, le launcher s'assure que le compagnon existe et
+  tourne (création idempotente, attente bornée 60 s de l'état `running`) ; sinon refus nommé « compagnon de fichiers du
+  backend « <b> » : <cause> » (état `error`/`paused`/`absent`/`starting`, §4 bis « État et interface »).
+- **Écriture** `env.yaml` avec **condensé attendu** : `sha256` du contenu lu à l'ouverture, ou `absent` ; fichier changé
+  depuis → refus « modifié depuis l'affichage : recharge » (`conflict`), rien n'est écrit. Les autres écritures (trust,
+  state, marqueurs) sont sans condensé.
+- **Verrou d'écriture par projet** (`ProjectFileKey` = utilisateur|backend|catégorie|projet) : les écritures d'un même
+  projet sont sérialisées (attente 30 s au plus, puis refus nommé) ; la suppression (LOT-2.3) prendra le même verrou en
+  `TryLock`. **Ordre des verrous** : cycle de vie (partagé) → verrou de projet ; la recréation prend toujours
+  `flight` après le verrou de cycle de vie exclusif.
+
 ### État et interface
 
 - **État** par backend : `running` | `starting{phase}` | `error{kind: tools | image | storage | shared | unreachable,
