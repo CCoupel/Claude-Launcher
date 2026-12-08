@@ -44,3 +44,13 @@ func TestInterfaceCompagnon371Duree(t *testing.T) {
 		}
 	}
 }
+
+// kind « crashloop » (tué / redémarré en boucle) : pastille 📂 rouge, cause nommée, « ↻ Recréer » proposé.
+func TestInterfaceCompagnon371Crashloop(t *testing.T) {
+	st := asset(t, "settings.js")
+	for _, k := range []string{"s.companion.kind === 'crashloop'", "function stCompanionDot(s)", "'t-red', ' 📂'"} {
+		if !strings.Contains(st, k) {
+			t.Errorf("%q absent", k)
+		}
+	}
+}

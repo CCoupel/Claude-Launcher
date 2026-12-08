@@ -490,6 +490,12 @@ const ST_STATE_VIEW = {
 };
 // ── Compagnon de fichiers (v7.2.0, #363 ; contrat §4 bis ; maquette M1 B) ──
 const stCompanionOn = (s) => !!(s && s.companion && s.companion.state === 'running');
+const stCompanionCrash = (s) => !!(s && s.companion && s.companion.state === 'error' && s.companion.kind === 'crashloop'); // tué / redémarré en boucle (OOMKilled…)
+function stCompanionDot(s) {
+  if (stCompanionOn(s)) { const d = el('span', 't-green', ' 📂'); d.title = 'compagnon de fichiers en marche'; return d; }
+  if (stCompanionCrash(s)) { const d = el('span', 't-red', ' 📂'); d.title = s.companion.msg || 'compagnon de fichiers en erreur'; return d; }
+  return null;
+}
 function stCompanionRow(b) {
   const st = ST.states[b._orig] || {}, c = st.companion, box = el('div');
   if (st.state === 'refused' && st.reason === 'shared') { box.appendChild(el('span', 'dim', '— non créé (backend refusé)')); return box; }
@@ -527,13 +533,13 @@ function stStateCell(name) {
   const view = s.state && s.code !== 'secret_missing' && ST_STATE_VIEW[s.state]; // un secret manquant garde son texte nommé (kubeconfig / certificats à coller), même classé « forbidden »
   if (view) {
     const [tone, txt] = view(s), c = el('span', tone, txt);
-    if (stCompanionOn(s)) { const pd = el('span', 't-green', ' 📂'); pd.title = 'compagnon de fichiers en marche'; c.appendChild(pd); } // M1 B
+    { const pd = stCompanionDot(s); if (pd) c.appendChild(pd); } // M1 B
     c.title = [s.reason === 'shared' ? s.text : s.reason, (s.machines || []).map((m) => m.name + ' : ' + (m.state || '') + (m.reason ? ' (' + m.reason + ')' : '')).join(' ; ')].filter(Boolean).join(' — ') || txt;
     return c;
   }
   const c = el('span', s.ok ? 't-green' : 't-yellow', (s.ok ? '● ' : '⚠ ') + (s.text || ''));
   c.title = s.text || ''; // texte complet en infobulle (la cellule le coupe par « … »)
-  if (stCompanionOn(s)) { const pd = el('span', 't-green', ' 📂'); pd.title = 'compagnon de fichiers en marche'; c.appendChild(pd); } // M1 B
+  { const pd = stCompanionDot(s); if (pd) c.appendChild(pd); } // M1 B
   return c;
 }
 function stAddr(b) { return b.host || (b.hosts && b.hosts.length ? b.hosts.join(', ') : '') || (b.type === 'k8s' ? ([b.context, b.namespace].filter(Boolean).join(' / ') || (ST.model && ST.model.inCluster ? '(pod du launcher)' : '')) : (b.type === 'host' ? '' : '(local)')); }
