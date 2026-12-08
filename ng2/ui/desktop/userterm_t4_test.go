@@ -105,7 +105,7 @@ case "$1" in
         eval "exec env -u TMUX tmux $args" ;;
       *tee*) cat > "$F/$(basename "$prev")" ;;
 ` + extra + `
-      *"head -c"*) f="$F/$(basename "$prev2")"; [ -f "$f" ] && cat "$f" || exit 1 ;;
+      *"head -c"*) f="$F/$(basename "$prev2")"; [ -f "$f" ] && cat "$f" || exit 3 ;;
       *) : ;;
     esac ;;
   *) : ;;

@@ -48,7 +48,7 @@ case "$1" in
         done
         eval "exec env -u TMUX tmux $args" ;;
       *tee*) cat >/dev/null ;;
-      *"head -c"*) exit 1 ;;
+      *"head -c"*) exit 3 ;;
       *) : ;;
     esac ;;
   *) : ;;
