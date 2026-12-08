@@ -118,6 +118,12 @@ func TestUserCreateBusyEtCancel351(t *testing.T) {
 	if err := sp.RecordTrace(core.Trace{Backend: "d", Kind: "docker", Object: "cl-un", Project: "un", Category: "cat"}); err != nil {
 		t.Fatal(err)
 	}
+	// le compagnon est vérifié AVANT toute création : l'annulation visée ici est celle d'un objet déjà créé (appel `create` du faux, en cours) — on l'attend, jamais un délai fixe
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if cl, _ := os.ReadFile(filepath.Join(u.dir, "calls.log")); strings.Contains(string(cl), "\ncreate ") || strings.HasPrefix(string(cl), "create ") {
+			break
+		}
+	}
 	if _, rc, _ := u.call(t, "alice", "createCancel", map[string]any{"job": r1["job"]}); rc["ok"] != true {
 		t.Fatalf("createCancel : %v", rc)
 	}
