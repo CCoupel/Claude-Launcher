@@ -19,7 +19,7 @@ func up275Docker(t *testing.T, dir string) {
 echo "$*" >> "` + dir + `/calls.log"
 S="` + st + `"
 touch "$S"
-L="$S.lock"; n=0; while ! mkdir "$L" 2>/dev/null; do n=$((n+1)); p=$(cat "$L/pid" 2>/dev/null); if { [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null; } || { [ -z "$p" ] && [ $n -gt 200 ]; }; then rm -rf "$L"; n=0; fi; sleep 0.01; done; echo $$ > "$L/pid"; trap 'rm -rf "$L"' EXIT # état partagé par plusieurs processus : sed -i et ajouts ne se croisent pas ; un processus tué (SIGKILL de l'annulation) ne laisse pas son verrou (#367)
+L="$S.lock"; n=0; while ! mkdir "$L" 2>/dev/null; do p=$(cat "$L/pid" 2>/dev/null); if [ -n "$p" ]; then n=0; kill -0 "$p" 2>/dev/null || { rm -rf "$L"; continue; }; else n=$((n+1)); [ $n -gt 3000 ] && { rm -rf "$L"; n=0; }; fi; sleep 0.01; done; echo $$ > "$L/pid"; trap 'rm -rf "$L"' EXIT # état partagé par plusieurs processus : sed -i et ajouts ne se croisent pas ; un processus tué (SIGKILL de l'annulation) ne laisse pas son verrou (#367)
 case "$1" in
   create)
     name=""; labels=""; image=""
