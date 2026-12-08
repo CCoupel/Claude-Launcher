@@ -48,15 +48,16 @@ func withEllipsis(s string) string {
 
 var (
 	phaseBearerRE  = regexp.MustCompile(`(?i)(\b(?:bearer|basic)\s+)\S+`)
-	phaseURLCredRE = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/@]+@`)                                                                           // https://user:pw@hôte → https://…@hôte
-	phaseNameValRE = regexp.MustCompile(`(?i)(\b[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)`) // NOM=valeur secret
+	phaseURLCredRE = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/@]+@`)                                                                                // https://user:pw@hôte → https://…@hôte
+	phaseNameValRE = regexp.MustCompile(`(?i)(\b[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)`) // NOM=valeur secret (nom éventuellement entre guillemets : JSON)
 	// F1 (#365) : noms courts de secrets — pass, passphrase, pat, cred (seuls ou en composant : GH_PAT=, db_pass: ; jamais « path », « patch ») ; `echo <secret> |` ; options courtes -u / -p
-	phaseShortKeyRE = regexp.MustCompile(`(?i)((?:^|[^\w])(?:[\w.-]*[_.-])?(?:pat|pass|passphrase|cred)(?:[_.-][\w.-]*)?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)`)
-	phaseEchoPipeRE = regexp.MustCompile(`(?i)(\becho\s+(?:-[a-z]+\s+)*)(?:"[^"]*"|'[^']*'|[^\s|;&]+)(\s*\|)`)
-	phaseShortOptRE = regexp.MustCompile(`(?i)(\s-[up](?:\s+|=))(?:"[^"]*"|'[^']*'|[^\s|;&]+)`)
-	phaseGluedOptRE = regexp.MustCompile(`(?i)(\s-[up])[^\s=|;&-][^\s|;&]*`) // -pSECRET (valeur collée à l'option)
-	phaseSegmentRE  = regexp.MustCompile(`[^|;&\n]+`)
-	phaseOptValRE   = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\S+)`) // --password=… / --token …
+	phaseShortKeyRE   = regexp.MustCompile(`(?i)((?:^|[^\w])(?:[\w.-]*[_.-])?(?:pat|pass|passphrase|cred)(?:[_.-][\w.-]*)?["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)`)
+	phaseEchoPipeRE   = regexp.MustCompile(`(?i)(\b(?:echo|printf)\s+(?:-[a-z]+\s+)*)(?:"[^"]*"|'[^']*'|[^\s|;&]+)(\s*\|)`)
+	phasePrintfFmtRE  = regexp.MustCompile(`(?i)(\bprintf\s+(?:"[^"]*"|'[^']*')\s+)(?:"[^"]*"|'[^']*'|[^\s|;&]+)(\s*\|)`)
+	phaseHereStringRE = regexp.MustCompile(`(<<<\s*)(?:"[^"]*"|'[^']*'|[^\s|;&]+)`)
+	phaseTokRE        = regexp.MustCompile(`(?:[^\s"']|"[^"]*"|'[^']*')+|["']`)
+	phaseSegmentRE    = regexp.MustCompile(`[^|;&\n]+`)
+	phaseOptValRE     = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\S+)`) // --password=… / --token …
 )
 
 // maskPhaseSecrets : identifiants d'URL, NOM=valeur et options secrètes, jetons et « Bearer » masqués AVANT toute troncature (une coupe ne doit jamais laisser un début de secret).
@@ -67,24 +68,119 @@ func maskPhaseSecrets(s string) string {
 	s = phaseOptValRE.ReplaceAllString(s, "${1}…")
 	s = phaseShortKeyRE.ReplaceAllString(s, "${1}…")
 	s = phaseEchoPipeRE.ReplaceAllString(s, "${1}…${2}")
+	s = phasePrintfFmtRE.ReplaceAllString(s, "${1}…${2}")
+	s = phaseHereStringRE.ReplaceAllString(s, "${1}…")
 	s = phaseSegmentRE.ReplaceAllStringFunc(s, maskShortOpts)
 	return ScrubMessage(s)
 }
 
-// phaseNoSecretCmd : commandes dont -u / -p ne portent jamais un secret (liste blanche étroite ; en cas de doute on masque).
-var phaseNoSecretCmd = map[string]bool{"mkdir": true, "sudo": true, "su": true, "cp": true, "mv": true, "ln": true, "install": true, "rm": true, "ls": true, "tar": true, "chown": true, "chmod": true, "mktemp": true, "useradd": true, "usermod": true, "ps": true, "id": true, "git": true}
+// phaseOptOK : liste blanche par COUPLE commande + option (lettres de -u / -p dont la valeur n'est jamais un secret) ; toute autre commande, ou toute autre option, est masquée (en cas de doute, on masque).
+var phaseEnvPrefixRE = regexp.MustCompile(`^[A-Za-z_]\w*=`)
 
-// maskShortOpts : masque la valeur de -u / -p dans un segment de commande, sauf pour une commande de la liste blanche (mkdir -p, sudo -u…).
+var phaseOptOK = map[string]string{"mkdir": "p", "ps": "pu", "ls": "p", "cp": "p", "install": "p", "tar": "p", "git": "p", "useradd": "u", "usermod": "u", "id": "u", "mktemp": "u", "pip": "U", "pip3": "U", "cd": "P"}
+
+// phaseWrapper : enveloppes dont les options sont ignorées pour évaluer la commande ENVELOPPÉE ; valeur = options qui prennent un argument.
+var phaseWrapper = map[string]string{"sudo": "-u -g -h -p -C -T -r -t -D -R -U", "doas": "-u -C", "env": "-u -C -S", "nohup": "", "exec": "-a", "time": "-f -o", "nice": "-n", "command": "", "stdbuf": "-i -o -e", "timeout": "-s -k", "setsid": "", "xargs": "-n -I -P -L -d -E -s", "ionice": "-c -n"}
+
+// phaseShell : commandes dont l'argument de -c est lui-même une commande à analyser.
+var phaseShell = map[string]bool{"sh": true, "bash": true, "dash": true, "zsh": true, "su": true, "ksh": true}
+
+// maskShortOpts : masque la valeur de -u / -p dans un segment de commande (séparée, « = » ou collée), sauf couple commande+option de la liste blanche.
 func maskShortOpts(seg string) string {
-	f := strings.Fields(seg)
-	for len(f) > 0 && (strings.Contains(f[0], "=") && !strings.HasPrefix(f[0], "-")) { // préfixes d'environnement NOM=valeur
-		f = f[1:]
+	idx := phaseTokRE.FindAllStringIndex(seg, -1)
+	toks := make([]string, len(idx))
+	for i, ix := range idx {
+		toks[i] = seg[ix[0]:ix[1]]
 	}
-	if len(f) > 0 && phaseNoSecretCmd[strings.TrimPrefix(f[0], "/usr/bin/")] {
-		return seg
+	r := maskCmdTokens(toks)
+	var b strings.Builder
+	last := 0
+	for i, ix := range idx {
+		b.WriteString(seg[last:ix[0]])
+		b.WriteString(r[i])
+		last = ix[1]
 	}
-	seg = phaseShortOptRE.ReplaceAllString(seg, "${1}…")
-	return phaseGluedOptRE.ReplaceAllString(seg, "${1}…")
+	b.WriteString(seg[last:])
+	return b.String()
+}
+
+func maskQuoted(tok string) string {
+	if n := len(tok); n >= 2 && (tok[0] == '\'' || tok[0] == '"') && tok[n-1] == tok[0] {
+		return tok[:1] + phaseSegmentRE.ReplaceAllStringFunc(tok[1:n-1], maskShortOpts) + tok[n-1:]
+	}
+	return phaseSegmentRE.ReplaceAllStringFunc(tok, maskShortOpts)
+}
+
+func maskCmdTokens(t []string) []string {
+	r := append([]string(nil), t...)
+	i := 0
+	for i < len(t) && phaseEnvPrefixRE.MatchString(t[i]) { // préfixes d'environnement
+		i++
+	}
+	for i < len(t) {
+		name := t[i]
+		if k := strings.LastIndex(name, "/"); k >= 0 {
+			name = name[k+1:]
+		}
+		valued, wrap := phaseWrapper[name]
+		if !wrap {
+			break
+		}
+		i++
+		for i < len(t) && strings.HasPrefix(t[i], "-") && len(t[i]) > 1 {
+			opt := t[i]
+			i++
+			for _, v := range strings.Fields(valued) {
+				if v == opt && i < len(t) {
+					i++
+					break
+				}
+			}
+		}
+		for name == "env" && i < len(t) && phaseEnvPrefixRE.MatchString(t[i]) {
+			i++
+		}
+		if name == "timeout" && i < len(t) { // durée
+			i++
+		}
+	}
+	if i >= len(t) {
+		return r
+	}
+	name := t[i]
+	if k := strings.LastIndex(name, "/"); k >= 0 {
+		name = name[k+1:]
+	}
+	if phaseShell[name] {
+		for j := i + 1; j+1 < len(t); j++ {
+			if t[j] == "-c" || (len(t[j]) > 2 && t[j][0] == '-' && t[j][1] != '-' && strings.HasSuffix(t[j], "c")) {
+				r[j+1] = maskQuoted(t[j+1])
+			}
+		}
+		return r
+	}
+	allowed := phaseOptOK[name]
+	for j := i + 1; j < len(t); j++ {
+		tok := t[j]
+		if len(tok) < 2 || tok[0] != '-' || (tok[1] != 'u' && tok[1] != 'p' && tok[1] != 'U' && tok[1] != 'P') {
+			continue
+		}
+		if strings.IndexByte(allowed, tok[1]) >= 0 {
+			continue
+		}
+		switch rest := tok[2:]; {
+		case rest == "":
+			if j+1 < len(t) {
+				r[j+1] = "…"
+				j++
+			}
+		case rest[0] == '=':
+			r[j] = tok[:2] + "=…"
+		default:
+			r[j] = tok[:2] + "…"
+		}
+	}
+	return r
 }
 
 // phaseDetail : texte venant de l'environnement transmis, filtré comme une cause d'arrêt (contrôles C0/C1, bidi, balises) et coupé à 60 caractères.

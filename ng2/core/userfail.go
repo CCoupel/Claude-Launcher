@@ -84,6 +84,8 @@ func badTextRune(r rune) bool {
 		return true
 	case r == 0x061C || r == 0x200E || r == 0x200F || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069):
 		return true
+	case r == 0xAD || r == 0x034F || r == 0x180E || (r >= 0x2060 && r <= 0x2064) || (r >= 0xE0001 && r <= 0xE007F): // césure conditionnelle, jonction de graphèmes, séparateur mongol, invisibles mathématiques, balises Unicode
+		return true
 	case r == 0x2028 || r == 0x2029 || (r >= 0x200B && r <= 0x200D) || r == 0xFEFF:
 		return true
 	}
