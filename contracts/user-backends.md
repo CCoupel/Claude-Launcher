@@ -611,6 +611,24 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
   `TryLock`. **Ordre des verrous** : cycle de vie (partagé) → verrou de projet ; la recréation prend toujours
   `flight` après le verrou de cycle de vie exclusif.
 
+### Suppression d'un projet par le compagnon **[NEW LOT-2.3, #373 / #363-c]**
+
+- Ordre (`project-delete.md` §2.6) : vérification (compagnon prêt, git présent, empreinte git, garde du dossier) →
+  **objet** (conteneur / StatefulSet, jamais le volume) → **dossier entier supprimé par le compagnon** → entrées du
+  launcher (la trace en dernier). Aucun démarrage du projet.
+- **Suppression du dossier** : exec dans le compagnon sous l'uid du projet, garde `companionGuardSrc` (chemin
+  `/space/PROJETS/<cat>/<proj>` exactement, dossier présent, propriétaire = uid, `realpath` égal, aucun lien), puis
+  `find <dossier> -xdev -mindepth 1 -delete` et `rmdir` ; jamais `.claude`, jamais hors du dossier du projet (le
+  chemin est reconstruit par le launcher et comparé, aucun repli). Délai long (15 min), reprise sûre : un `find`
+  interrompu laisse un dossier partiel, la relance (trace gardée) le termine ; dossier déjà absent = étape sautée.
+- **Verrou par projet** : `deleteLocks` est le verrou d'opération de fichiers (`ProjectFileKey`) : la suppression le
+  prend en `TryLock` (refus immédiat « une opération sur les fichiers du projet est en cours »), une écriture arrivée
+  pendant la suppression est refusée de même ; jamais d'attente.
+- **Compagnon indisponible ou git absent** : `projectDeleteInfo` → `{ok:false, msg}` sans jeton ; `projectDelete` →
+  refus avant toute suppression.
+- **Mode « fichiers » retiré** : plus de `filesOp`, de démarrage/arrêt « fichiers », de `KeptEmpty` ni de
+  `CL_START_MODE` (nettoyage unique au premier démarrage, §« Migration »).
+
 ### État et interface
 
 - **État** par backend : `running` | `starting{phase}` | `error{kind: tools | image | storage | shared | unreachable | newer | crashloop,
