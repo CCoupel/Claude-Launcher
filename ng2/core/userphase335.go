@@ -75,9 +75,12 @@ func maskPhaseSecrets(s string) string {
 }
 
 // phaseOptOK : liste blanche par COUPLE commande + option (lettres de -u / -p dont la valeur n'est jamais un secret) ; toute autre commande, ou toute autre option, est masquée (en cas de doute, on masque).
+// phaseSecretLong : options LONGUES dont la valeur est un secret (nom exact : « --password-stdin » est un drapeau, pas masqué), avec « = » ou valeur séparée.
+var phaseSecretLong = map[string]bool{"--user": true, "--proxy-user": true, "--password": true, "--passwd": true, "--pass": true, "--token": true, "--secret": true, "--api-key": true, "--apikey": true, "--auth": true}
+
 var phaseEnvPrefixRE = regexp.MustCompile(`^[A-Za-z_]\w*=`)
 
-var phaseOptOK = map[string]string{"mkdir": "p", "ps": "pu", "ls": "p", "cp": "p", "install": "p", "tar": "p", "git": "p", "useradd": "u", "usermod": "u", "id": "u", "mktemp": "u", "pip": "U", "pip3": "U", "cd": "P"}
+var phaseOptOK = map[string]string{"mkdir": "p", "ps": "pu", "ls": "p", "cp": "p", "install": "p", "tar": "p", "git": "pu", "find": "pu", "sort": "u", "python": "u", "python3": "u", "useradd": "u", "usermod": "u", "id": "u", "mktemp": "u", "pip": "U", "pip3": "U", "cd": "P"}
 
 // phaseWrapper : enveloppes dont les options sont ignorées pour évaluer la commande ENVELOPPÉE ; valeur = options qui prennent un argument.
 var phaseWrapper = map[string]string{"sudo": "-u -g -h -p -C -T -r -t -D -R -U", "doas": "-u -C", "env": "-u -C -S", "nohup": "", "exec": "-a", "time": "-f -o", "nice": "-n", "command": "", "stdbuf": "-i -o -e", "timeout": "-s -k", "setsid": "", "xargs": "-n -I -P -L -d -E -s", "ionice": "-c -n"}
@@ -162,6 +165,18 @@ func maskCmdTokens(t []string) []string {
 	allowed := phaseOptOK[name]
 	for j := i + 1; j < len(t); j++ {
 		tok := t[j]
+		if strings.HasPrefix(tok, "--") {
+			nm, _, hasEq := strings.Cut(tok, "=")
+			if phaseSecretLong[strings.ToLower(nm)] {
+				if hasEq {
+					r[j] = nm + "=…"
+				} else if j+1 < len(t) {
+					r[j+1] = "…"
+					j++
+				}
+			}
+			continue
+		}
 		if len(tok) < 2 || tok[0] != '-' || (tok[1] != 'u' && tok[1] != 'p' && tok[1] != 'U' && tok[1] != 'P') {
 			continue
 		}

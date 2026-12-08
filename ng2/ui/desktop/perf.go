@@ -127,8 +127,13 @@ func writeJSON(path string, v any) {
 	}
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
 	tmp := path + ".tmp"
-	_ = os.Remove(tmp) // un ancien .tmp (0644) garde son mode : jamais réutilisé
-	if os.WriteFile(tmp, b, 0o600) == nil && os.Chmod(tmp, 0o600) == nil {
+	_ = os.Remove(tmp) // un ancien .tmp (0644, ou un lien) n'est jamais réutilisé : création exclusive en 0600
+	f, ferr := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if ferr != nil {
+		return
+	}
+	_, werr := f.Write(b)
+	if cerr := f.Close(); werr == nil && cerr == nil {
 		_ = os.Rename(tmp, path)
 	}
 }

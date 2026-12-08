@@ -628,9 +628,9 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
   `env`, `nohup`, `exec`, `time`, `nice`, `timeout`, `xargs`…) sont traversées (leurs options ignorées, la commande enveloppée
   évaluée) ; `su -c` / `sh -c` / `bash -c` : la chaîne interne est analysée. Liste blanche par **couple commande + option** :
   `mkdir -p`, `ls -p`, `cp -p`, `install -p`, `tar -p`, `git -p`, `ps -p/-u`, `useradd -u`, `usermod -u`, `id -u`, `mktemp -u`,
-  `pip -U`, `cd -P` (chemin absolu = même commande) ; `useradd -p` / `usermod -p` (mot de passe) sont masqués. Tout le reste :
-  masqué (faux positifs cosmétiques acceptés, ex. `docker run -p`). Invisibles filtrés en plus : U+00AD, U+034F, U+180E,
-  U+2060–2064, U+E0001–E007F.
+  `git -p/-u`, `find -p…/-u…`, `sort -u`, `python -u`, `pip -U`, `cd -P` (chemin absolu = même commande) ; `useradd -p` / `usermod -p` (mot de passe) sont masqués. Tout le reste :
+  masqué (faux positifs cosmétiques acceptés, ex. `docker run -p`). Options longues à valeur secrète masquées (`=` ou séparée) : `--user`, `--proxy-user`, `--password`, `--passwd`, `--pass`, `--token`, `--secret`, `--api-key`, `--apikey`, `--auth`. **Limites connues** : un heredoc multi-lignes et `echo S > fichier` ne sont pas détectables. Invisibles filtrés en plus : U+00AD, U+034F, U+180E,
+  U+2060–2064, U+FFF9–FFFB, U+E0001–E007F.
 - **État du projet (#365)** : dépassement des 4 Kio de `cl.meta` / `state.json` : la cause d'arrêt est d'abord ramenée à
   120 puis **60 caractères** ; l'équipe n'est vidée qu'en dernier recours.
 - **Création d'un projet (revue LOT-2.3)** : le compagnon est garanti **prêt avant la moindre création** (aucun objet, aucun
