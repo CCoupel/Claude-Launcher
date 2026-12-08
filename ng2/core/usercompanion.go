@@ -177,7 +177,7 @@ func (e Engine) companionDef(image string, subpath bool) string {
 		mount = companionFull
 	}
 	src := strings.Join([]string{strconv.Itoa(CompanionSchema), image, strconv.FormatInt(uid, 10), strconv.FormatInt(gid, 10), mount,
-		e.B.Volume, e.B.PVC, e.B.Namespace, e.B.Type, companionScript}, "\x00")
+		e.B.Volume, e.B.PVC, e.B.Namespace, e.B.Type, companionScript, companionResources}, "\x00") // les ressources font partie de la définition : les changer recrée les compagnons
 	h := sha256.Sum256([]byte(src))
 	return strconv.Itoa(CompanionSchema) + "." + hex.EncodeToString(h[:6])
 }
@@ -190,6 +190,14 @@ func companionDefSchema(def string) (int, bool) {
 }
 
 // ── manifeste k8s et arguments docker/podman ───────────────────────────────
+
+// Ressources du compagnon k8s : requests modestes (il dort), limites assez larges pour l'installation des outils standard (apt-get update + install tmux git curl sudo gh dépasse
+// 128 Mi : OOMKilled en boucle, #371 QUALIF 7.2.0.1). docker/podman : aucune limite posée par le launcher, donc pas de OOM de son fait.
+const (
+	companionReqCPU, companionReqMem = "10m", "32Mi"
+	companionLimCPU, companionLimMem = "500m", "512Mi"
+	companionResources               = companionReqCPU + "/" + companionReqMem + "/" + companionLimCPU + "/" + companionLimMem
+)
 
 // companionK8sManifest : StatefulSet du compagnon k8s — 1 réplique, PVC du backend en subPath PROJETS (jamais .claude), root pour le pid 1 et les exec, aucun Service ni port, aucun jeton de ServiceAccount.
 func (e Engine) companionK8sManifest(image string) ([]byte, error) {
@@ -210,7 +218,7 @@ func (e Engine) companionK8sManifest(image string) ([]byte, error) {
 			"privileged":             false,
 			"readOnlyRootFilesystem": false,
 		},
-		"resources": map[string]any{"requests": map[string]string{"cpu": "10m", "memory": "32Mi"}, "limits": map[string]string{"cpu": "200m", "memory": "128Mi"}},
+		"resources": map[string]any{"requests": map[string]string{"cpu": companionReqCPU, "memory": companionReqMem}, "limits": map[string]string{"cpu": companionLimCPU, "memory": companionLimMem}},
 	}
 	spec := map[string]any{
 		"terminationGracePeriodSeconds": 5, "automountServiceAccountToken": false, "enableServiceLinks": false,

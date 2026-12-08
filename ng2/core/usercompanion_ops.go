@@ -117,11 +117,14 @@ var errCompanionAbsent = errors.New("compagnon absent")
 
 // companionObj : ce que le backend dit de l'objet compagnon.
 type companionObj struct {
-	Running bool
-	Def     string
-	User    string
-	Backend string
-	Image   string
+	Restarts int    // k8s : redémarrages du conteneur
+	Last     string // k8s : raison de la dernière fin (OOMKilled, Error…)
+	Waiting  string // k8s : raison d'attente en cours (CrashLoopBackOff…)
+	Running  bool
+	Def      string
+	User     string
+	Backend  string
+	Image    string
 }
 
 func labelsOf(s string) map[string]string {
@@ -162,8 +165,10 @@ func (e Engine) companionInspect() (companionObj, error) {
 		}
 		for _, it := range l.Items {
 			if it.Metadata.Name == name {
-				return companionObj{Running: it.Spec.Replicas > 0 && it.Status.ReadyReplicas > 0, Def: it.Metadata.Labels[companionDef],
-					User: it.Metadata.Labels["cl.user"], Backend: it.Metadata.Labels["cl.backend"], Image: it.Metadata.Annotations["cl.image"]}, nil
+				obj := companionObj{Running: it.Spec.Replicas > 0 && it.Status.ReadyReplicas > 0, Def: it.Metadata.Labels[companionDef],
+					User: it.Metadata.Labels["cl.user"], Backend: it.Metadata.Labels["cl.backend"], Image: it.Metadata.Annotations["cl.image"]}
+				e.companionPodHealth(&obj, name)
+				return obj, nil
 			}
 		}
 		return companionObj{}, errCompanionAbsent
@@ -263,6 +268,11 @@ func (e Engine) companionStateFrom(ctx context.Context, obj companionObj, image 
 	st := CompanionState{Image: obj.Image}
 	if st.Image == "" {
 		st.Image = image
+	}
+	if msg := obj.crashLoop(); msg != "" { // jamais « démarrage… » sans fin : l'état d'erreur nomme la cause ; le nouvel essai est la prochaine passe de réconciliation
+		st.Kind, st.ErrKind, st.Msg = "error", "crashloop", msg
+		st.RetryAt = time.Now().Add(companionRecheck).UTC().Format(time.RFC3339)
+		return st
 	}
 	if !obj.Running {
 		st.Kind = "starting"
@@ -972,4 +982,58 @@ func (e Engine) refusedStill(ctx context.Context, c *companion) bool {
 		return true
 	}
 	return false
+}
+
+// companionRecheck : cadence de la réconciliation (prochain constat d'un compagnon en boucle).
+const companionRecheck = time.Minute
+
+// Seuils de la boucle de redémarrage : au moins 3 redémarrages avec une cause d'arrêt brutale (OOMKilled / Error) ou l'attente CrashLoopBackOff.
+const companionLoopRestarts = 3
+
+// companionPodHealth : redémarrages et cause du dernier arrêt du pod du compagnon k8s (une lecture ; échec : rien n'est ajouté, l'état reste « démarrage »).
+func (e Engine) companionPodHealth(obj *companionObj, name string) {
+	out, err := e.output(e.kcmdD(userReadTimeout, "get", "pod", UserPodName(name), "-o", "json"), maxSmallOut)
+	if err != nil {
+		return
+	}
+	var p struct {
+		Status struct {
+			ContainerStatuses []struct {
+				Name         string `json:"name"`
+				RestartCount int    `json:"restartCount"`
+				State        struct {
+					Waiting struct {
+						Reason string `json:"reason"`
+					} `json:"waiting"`
+				} `json:"state"`
+				LastState struct {
+					Terminated struct {
+						Reason string `json:"reason"`
+					} `json:"terminated"`
+				} `json:"lastState"`
+			} `json:"containerStatuses"`
+		} `json:"status"`
+	}
+	if json.Unmarshal(out, &p) != nil {
+		return
+	}
+	for _, c := range p.Status.ContainerStatuses {
+		if c.Name == "main" {
+			obj.Restarts, obj.Last, obj.Waiting = c.RestartCount, c.LastState.Terminated.Reason, c.State.Waiting.Reason
+		}
+	}
+}
+
+// crashLoop : le compagnon redémarre en boucle (cause nommée), sinon "".
+func (o companionObj) crashLoop() string {
+	if o.Restarts < companionLoopRestarts {
+		return ""
+	}
+	switch {
+	case o.Last == "OOMKilled":
+		return fmt.Sprintf("le compagnon est tué en boucle : mémoire insuffisante (OOMKilled, %d redémarrages)", o.Restarts)
+	case o.Waiting == "CrashLoopBackOff" || o.Last == "Error":
+		return fmt.Sprintf("le compagnon redémarre en boucle (%d redémarrages) : voir les journaux du pod", o.Restarts)
+	}
+	return ""
 }

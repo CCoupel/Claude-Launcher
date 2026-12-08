@@ -122,7 +122,7 @@ func TestCompanionManifestK8s(t *testing.T) {
 		`"subPath":"PROJETS"`, `"mountPath":"/space/PROJETS"`,
 		`"runAsUser":0`, `"automountServiceAccountToken":false`,
 		`"replicas":1`, `"privileged":false`,
-		`"cpu":"10m"`, `"memory":"32Mi"`, `"cpu":"200m"`, `"memory":"128Mi"`,
+		`"cpu":"10m"`, `"memory":"32Mi"`, `"cpu":"500m"`, `"memory":"512Mi"`,
 	} {
 		if !strings.Contains(strings.ReplaceAll(txt, " ", ""), want) {
 			t.Errorf("manifeste k8s : %q attendu", want)

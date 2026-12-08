@@ -4,6 +4,7 @@
 
 ## [20261207] — v7.2.0 LOT-2 : conteneur compagnon de fichiers (#363) — plan `plan-v7.2.0.md`, ADR 0002
 
+- **[CHANGED]** `user-backends.md` §4 bis — limites du compagnon k8s `500m/512Mi` (128 Mi : OOMKilled en boucle sur la QUALIF 7.2.0.1, #371) ; ressources dans l'empreinte de définition (recréation des compagnons existants) ; `backendStates.companion` : `state: error`, `kind: crashloop` (≥ 3 redémarrages OOMKilled/Error/CrashLoopBackOff) avec `msg` nommé, `since`, `retryAt`.
 - **[ADDED]** `backendStates.companion.since` (RFC3339, ancienneté de l'état) et `retryAt` (RFC3339, prochain nouvel essai des outils) ; `since` aussi pour un backend `refused` — pour les bandeaux de la maquette M1 B (#371).
 - **[ADDED]** `desktop-dispatch.md` `backendStates.companion.machine` (pool : machine qui porte le compagnon) — implémentation Batch 1 (#371).
 - **[NEW]** `user-backends.md` §4 bis — compagnon de fichiers par utilisateur × backend (StatefulSet / conteneur
