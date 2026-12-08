@@ -246,6 +246,14 @@
   compagnon ; écriture du compagnon : aucun `mkdir -p` avant le contrôle de chaque composant, taille exacte vérifiée avant
   le `mv` (une écriture tronquée n'est jamais validée) ; lecture : le chemin réel est celui lu ; repli de lecture : chemin
   relatif validé, liens refusés.
+- **Sortie de `git config --list` (revue de l'audit)** : elle contient TOUJOURS nos quatre `-c` épinglés (`core.fsmonitor=false`,
+  `core.hookspath=/dev/null`, `core.untrackedcache=false`, `diff.ignoresubmodules=all`) ; une sortie vide ou sans ces clés est
+  une erreur nommée (échec fermé : jamais lue « saine »). Liste noire complétée : `trace2.*` (écrit ou exécute une cible).
+- **Limites connues (audit sécurité LOT-2, acceptées)** : (1) lecture : une course entre `realpath` et `head` (même uid, lecture
+  seule) ; (2) la vérification git fait deux exec (`config` puis `status`) : la configuration peut changer entre les deux (même
+  uid, sans élévation) ; (3) repli de lecture dans le conteneur du projet : le lien n'est testé que sur le dernier composant ;
+  (4) annulation d'une création : si la propriété de l'objet ne peut pas être vérifiée (échec momentané), l'objet n'est pas
+  retiré et reste orphelin — l'échec est journalisé (« objet orphelin »), pas silencieux.
 - **Limite connue (identité du dossier)** : sur un système de fichiers qui ne donne pas de date de naissance (`%W` = 0, ex. MooseFS), l'identité se réduit à l'inode ; un inode recyclé pour un dossier de même chemin, même uid, sur volume partagé, serait pris pour le même dossier (probabilité très faible, égalité exacte exigée). Remède possible pour une version ultérieure : un témoin posé dans le dossier à la création du projet. Accepté pour ce lot, à l'audit security.
 - Suppression du dossier : après les gardes, le compagnon se place dans le dossier (`cd`, `pwd -P` égal au chemin garanti)
   puis supprime son contenu (`find . -xdev -mindepth 1 -delete`) et le dossier (`rmdir`) : un composant du chemin remplacé
