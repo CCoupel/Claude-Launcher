@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -168,5 +169,41 @@ func TestCibleAdminHorsRacines365(t *testing.T) {
 	a.rescan()
 	if _, ok := a.deleteTarget(filepath.Join(t.TempDir(), "ailleurs"), "test"); ok {
 		t.Error("chemin hors des racines : cible acceptée")
+	}
+}
+
+// Invariant Protect : un dossier qui contient un autre projet connu est refusé (message nommant « inner » et « protégé ») ; le dossier reste intact.
+func TestSuppressionAdminProjetContenantUnAutre365(t *testing.T) {
+	ps := sandbox(t, "", "alpha")
+	root := filepath.Dir(ps[0])
+	outer := filepath.Join(root, "outer")
+	inner := filepath.Join(outer, "inner")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var r recorder
+	a := newApp(t, r.emit)
+	a.projSet.Store(&map[string]bool{outer: true, inner: true})
+	tg, ok := a.deleteTarget(outer, "test")
+	if !ok {
+		t.Fatal("projet connu sans cible")
+	}
+	err := core.GuardDeleteDirDepth(context.Background(), core.LocalDeleteFS{}, tg.Dir, tg.Roots, tg.Protect, tg.Depth)
+	if err == nil {
+		t.Fatal("dossier contenant un projet connu : suppression acceptée")
+	}
+	if !strings.Contains(err.Error(), "inner") || !strings.Contains(err.Error(), "protégé") {
+		t.Errorf("message de refus à nommer le projet contenu : %v", err)
+	}
+	if _, serr := os.Stat(inner); serr != nil {
+		t.Errorf("dossier touché : %v", serr)
+	}
+	// le projet intérieur, lui, reste supprimable (rien en dessous)
+	ti, ok := a.deleteTarget(inner, "test")
+	if !ok {
+		t.Fatal("projet intérieur sans cible")
+	}
+	if err := core.GuardDeleteDirDepth(context.Background(), core.LocalDeleteFS{}, ti.Dir, ti.Roots, ti.Protect, ti.Depth); err != nil {
+		t.Errorf("projet intérieur refusé : %v", err)
 	}
 }

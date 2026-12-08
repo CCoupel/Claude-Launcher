@@ -560,3 +560,22 @@ func TestMasqueGuillemetNonFermeSansEgal365(t *testing.T) {
 		})
 	}
 }
+
+// Texte à combinants légitimes (NFD, devanagari) : rendu octet pour octet sans secret ; avec un secret : masqué, secret absent.
+func TestCombinantsLegitimesInchanges365(t *testing.T) {
+	const s = "hunter2-S3CR3T"
+	for _, in := range []string{"échec de l'installation", "हिन्दी में संदेश : विफल", "échec précomposé et 日本語"} {
+		if got := SafeJobMessage(in); got != in {
+			t.Errorf("texte à combinants altéré : %q → %q", in, got)
+		}
+		if got := phaseDetail(in); got != in {
+			t.Errorf("phaseDetail altère %q → %q", in, got)
+		}
+	}
+	in := "échec PASS=" + s
+	for name, got := range map[string]string{"SafeJobMessage": SafeJobMessage(in), "phaseDetail": phaseDetail(in), "NewProjectFail": NewProjectFail(in, time.Now()).Msg} {
+		if strings.Contains(got, s) {
+			t.Errorf("%s : secret visible : %q", name, got)
+		}
+	}
+}
