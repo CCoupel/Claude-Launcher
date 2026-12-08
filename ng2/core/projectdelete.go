@@ -210,6 +210,11 @@ var gitPinnedConfig = map[string]string{"core.fsmonitor": "false", "core.hookspa
 
 // GitConfigListExecutable : sortie de `git config --list --no-includes -z` (configuration EFFECTIVE, lue par git, sans rien exécuter) : déclare-t-elle une clé qui peut lancer une commande ? Échec fermé.
 func GitConfigListExecutable(out []byte) (bool, string) {
+	return GitConfigListExecutableDev(out, "/dev/null")
+}
+
+// GitConfigListExecutableDev : GitConfigListExecutable pour un système dont le « fichier nul » est devNull (Windows : NUL) — la valeur épinglée de core.hooksPath (gitArgv) en dépend.
+func GitConfigListExecutableDev(out []byte, devNull string) (bool, string) {
 	const why = "configuration git du dépôt exécutable"
 	if len(out) == 0 { // jamais « sain » : nos -c épinglés figurent toujours dans la sortie
 		return true, "configuration git illisible (sortie vide)"
@@ -224,7 +229,11 @@ func GitConfigListExecutable(out []byte) (bool, string) {
 			key, val = ent[:i], ent[i+1:]
 		}
 		key = strings.ToLower(key)
-		if v, pinned := gitPinnedConfig[key]; pinned && v == val { // nos propres -c (gitArgv), valeurs inoffensives : jamais une clé du dépôt
+		pv, pinned := gitPinnedConfig[key]
+		if key == "core.hookspath" {
+			pv = devNull
+		}
+		if pinned && pv == val { // nos propres -c (gitArgv), valeurs inoffensives : jamais une clé du dépôt
 			seen[key] = true
 			continue
 		}
@@ -310,7 +319,7 @@ func CheckGit(ctx context.Context, fs DeleteFS, dir string) GitCheck {
 		}
 		return bad("configuration git illisible")
 	}
-	if exec, why := GitConfigListExecutable(cfgOut); exec {
+	if exec, why := GitConfigListExecutableDev(cfgOut, dn); exec {
 		return bad(why)
 	}
 	out, err := run("status", "--porcelain=v1", "--untracked-files=normal", "--no-renames")
@@ -463,7 +472,7 @@ func GuardDeleteDirDepth(ctx context.Context, fs DeleteFS, dir string, roots, pr
 	if err != nil {
 		return errors.New("garde du dossier : chemin réel illisible")
 	}
-	if rp != dir {
+	if !samePath(rp, dir) {
 		return errors.New("garde du dossier : le chemin passe par un lien (" + rp + ")")
 	}
 	return nil
@@ -848,7 +857,7 @@ func (LocalDeleteFS) RemoveAll(_ context.Context, p string) error {
 	if st.Mode()&os.ModeSymlink != 0 {
 		return errors.New("suppression refusée : le dossier est un lien")
 	}
-	if rp, rerr := filepath.EvalSymlinks(p); rerr != nil || rp != p {
+	if rp, rerr := filepath.EvalSymlinks(p); rerr != nil || !samePath(rp, p) {
 		return errors.New("suppression refusée : le chemin passe par un lien")
 	}
 	return os.RemoveAll(p)
