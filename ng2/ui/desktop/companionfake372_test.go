@@ -22,7 +22,7 @@ last="${args[$((${#args[@]}-1))]}"
 case "${args[0]}" in
   run) name=""; labels=""; a=""; for x in "${args[@]}"; do case "$a" in --name) name="$x";; --label|-l) labels="$labels,$x";; esac; a="$x"; done
     [ -f "$F/nocompanion" ] && { echo "docker: refusé (test : compagnon impossible à créer)" >&2; exit 1; }
-    lock; echo "$name|running|fake-image|${labels#,}" >> "$S"; unlock; mkdir -p "$F/marks"; : > "$F/marks/ready"; echo abc123 ;;
+    lock; echo "$name|running|fake-image|${labels#,}" >> "$S"; unlock; M="$D/marks"; mkdir -p "$M"; : > "$M/ready"; echo abc123 ;;
   ps) fl=(); a=""; for x in "${args[@]}"; do [ "$a" = --filter ] && fl+=("${x#label=}"); a="$x"; done
     while IFS= read -r l; do [ -n "$l" ] || continue; ok=1; lab="${l#*|*|*|}"; for q in "${fl[@]}"; do case ",$lab," in *",$q,"*) ;; *) ok=0;; esac; done; [ $ok = 1 ] && echo "$l"; done < "$S"; exit 0 ;;
   inspect) n="$last"; l=$(grep "^$n|" "$S" | head -1); [ -n "$l" ] || { echo "Error: No such object: $n" >&2; exit 1; }

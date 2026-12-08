@@ -71,7 +71,7 @@ case "$1" in
   run) # LOT-2.2 : le compagnon de fichiers est créé par « run -d --name <…>--files-<…> » ; il tourne tout de suite, prêt
     name=""; labels=""; a=""; for x in "$@"; do case "$a" in --name) name="$x";; --label|-l) labels="$labels,$x";; esac; a="$x"; done
     [ -f "$F/nocompanion" ] && { echo "docker: refusé (test : compagnon impossible à créer)" >&2; exit 1; }
-    case "$name" in *--files-*) lock; echo "$name|running|fake-image|${labels#,}" >> "$S.co"; unlock; mkdir -p "$F/marks"; : > "$F/marks/ready"; echo abc123 ;; *) : ;; esac ;;
+    case "$name" in *--files-*) lock; echo "$name|running|fake-image|${labels#,}" >> "$S.co"; unlock; M="$(dirname "$F")/marks"; mkdir -p "$M"; : > "$M/ready"; echo abc123 ;; *) : ;; esac ;;
   start) lock; sed -i "s/^$2|created|/$2|running|/; s/^$2|exited|/$2|running|/" "$S"; unlock ;;
   stop) lock; sed -i "s/^$2|running|/$2|exited|/" "$S"; unlock ;;
   rm) n=""; for a in "$@"; do case "$a" in rm|-f|-v) ;; *) n="$a" ;; esac; done; [ -n "$n" ] && { lock; sed -i "\\#^$n|#d" "$S"; [ -f "$S.co" ] && sed -i "\\#^$n|#d" "$S.co"; unlock; } ;;
@@ -80,7 +80,7 @@ case "$1" in
       l=$(grep "^$n|" "$S.co" | head -1); [ -n "$l" ] || { echo "Error: No such object: $n" >&2; exit 1; }
       lab=$(echo "$l" | cut -d'|' -f4-); g() { printf %s "$lab" | tr ',' '\n' | grep "^$1=" | head -1 | cut -d= -f2; }
       r=false; echo "$l" | grep -q "|running|" && r=true; echo "$r|$(g cl.companion.def)|$(g cl.user)|$(g cl.image)"; exit 0 ;; esac
-    grep -q "^$n|" "$S" || exit 1
+    grep -q "^$n|" "$S" || { echo "Error: No such object: $n" >&2; exit 1; }
     case "$f" in *cl.boot*) l=$(grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.boot=' | cut -d= -f2); if grep -q "^$n|running|" "$S"; then echo "$l|true"; else echo "$l|false"; fi ;; *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *Created*) [ -f "$F/execfail" ] && exit 3; cat "$F/created" 2>/dev/null || echo T0 ;; *) echo true ;; esac ;;
   cp) [ -f "$F/state.json" ] && tar -C "$F" -cf - state.json || exit 1 ;;
   exec)
@@ -558,12 +558,16 @@ func (u *ut4) logOpenFailure(t *testing.T, user, path string) {
 // le garde de propriétaire (uid du traitement, 2000) est neutralisé : le dossier appartient à l'utilisateur du test.
 const cexec372 = `#!/bin/bash
 F="$1"; shift; shift # « exec »
+D="$(dirname "$F")" # marqueurs du compagnon ($D/marks) HORS du dossier du projet : la suppression du projet ne les emporte pas
 while [ "${1#-}" != "$1" ]; do case "$1" in -u|-e|-w) shift 2;; *) shift;; esac; done
 shift # nom du conteneur
-rw() { printf %s "$1" | sed -e 's#^\.claude-launcher/##' -e 's#\$1/\.claude-launcher#$1#g' -e "s#/space/PROJETS/[^/ \"']*/[^/ \"']*/\.claude-launcher#$F#g" -e "s#/space/PROJETS/[^/ \"']*/[^/ \"']*#$F#g" -e "s#/var/lib/claude-launcher#$F/marks#g" -e "s#/space#$F/space#g" -e 's#stat -c %u -- "$p"#echo 2000#'; }
+rw() { printf %s "$1" | sed -e 's#^\.claude-launcher/##' -e 's#\$1/\.claude-launcher#$1#g' -e "s#/space/PROJETS/[^/ \"']*/[^/ \"']*/\.claude-launcher#$F#g" -e "s#/space/PROJETS/[^/ \"']*/[^/ \"']*#$F#g" -e "s#/var/lib/claude-launcher#$D/marks#g" -e "s#/space#$F/space#g" -e 's#stat -c %u -- "$p"#echo 2000#'; }
 A=(); for x in "$@"; do A+=("$(rw "$x")"); done
 [ -f "$F/../state.readfail" ] && case "${A[*]}" in *state.json*) exit 3;; esac # crochet « lecture de l'état en échec » (state.readfail), lié au fichier lu
-"${A[@]}"
+# crochets de test (LOT-2.3) : find -delete interrompu une fois (failfind) ; git absent du compagnon (nogit : PATH réduit, sans git)
+case "${A[*]}" in *"-delete"*) if [ -f "$D/failfind" ]; then rm -f "$D/failfind"; f=$(find "$F" -type f 2>/dev/null | head -1); [ -n "$f" ] && rm -f "$f"; exit 137; fi;; esac
+if [ "${A[0]}" = realpath ]; then o=$("${A[@]}"); r=$?; printf '%s\n' "$o" | sed -e "s#^$F\$#/space/PROJETS/cat/proj#" -e "s#^$F/#/space/PROJETS/cat/proj/#"; exit $r; fi # chemin vu du compagnon (garde « lien » du launcher)
+if [ -f "$D/nogit" ]; then PATH="$D/nogitbin" "${A[@]}"; else "${A[@]}"; fi
 `
 
 // ut4Companion : le compagnon de fichiers du backend de l'utilisateur est créé et prêt (LOT-2.2 : tout fichier d'un projet passe par lui). Le superviseur est global au processus :

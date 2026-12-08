@@ -252,34 +252,17 @@ func TestGate353OuvrirProjetFermeDemarreUneFoisSansQuestion(t *testing.T) {
 	}
 }
 
-// Ramasse-miettes branché sur le serveur web : un projet resté en mode « fichiers » (conteneur en marche, marqueur capturé, aucune action) est refermé par le serveur lui-même, sans action de l'utilisateur.
-func TestGate353RamasseMiettesBrancheAuServeur(t *testing.T) {
-	defer filesGCEnabled.Set(filesGCEnabled.Set(true)) // réactivé pour CE test seulement (désactivé par défaut dans TestMain)
-	defer filesGCEvery.Set(filesGCEvery.Set(300 * time.Millisecond))
-	u := dock353(t)
-	u.create(t)
-	openReady328(t, u)
-	stopped328(t, u)
-	before := len(strings.Split(u.calls(), "\n")) - 1
-	// reste d'un mode fichiers : en marche, marqueur déposé (phase files), personne n'agit
-	_ = os.WriteFile(filepath.Join(u.files, "cp.tar"), []byte("x"), 0o644)
-	b, _ := os.ReadFile(u.state)
-	_ = os.WriteFile(u.state, []byte(strings.ReplaceAll(string(b), "|exited|", "|running|")), 0o644)
-	for end := time.Now().Add(8 * time.Second); time.Now().Before(end) && count353(since353(u, before), "stop") == 0; time.Sleep(100 * time.Millisecond) {
-	}
-	if count353(since353(u, before), "stop") == 0 {
-		t.Errorf("le serveur n'a pas refermé le reste de mode fichiers :\n%s", short(strings.Join(since353(u, before), "\n")))
-	}
-}
-
-// Canari source : le ramasse-miettes est lancé au démarrage du serveur web (et arrêté avec lui).
-func TestGate353RamasseMiettesLanceParRunWeb(t *testing.T) {
+// Canari source : la migration UNIQUE des restes du mode fichiers est lancée au démarrage du serveur web (plus de ramasse-miettes périodique, #363-c).
+func TestGate353MigrationFichiersLanceeParRunWeb(t *testing.T) {
 	b, err := os.ReadFile("web.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), "runFilesGC(") {
-		t.Error("web.go ne lance plus le ramasse-miettes du mode fichiers")
+	if !strings.Contains(string(b), "runFilesMigration(") {
+		t.Error("web.go ne lance plus la migration unique des restes du mode fichiers")
+	}
+	if strings.Contains(string(b), "runFilesGC(") {
+		t.Error("web.go lance encore le ramasse-miettes périodique du mode fichiers (retiré)")
 	}
 }
 

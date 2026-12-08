@@ -1,8 +1,6 @@
 package core
 
 import (
-	"archive/tar"
-	"bufio"
 	"bytes"
 	"io"
 	"os"
@@ -80,96 +78,6 @@ func TestMigrateNeverMovesTemplate338(t *testing.T) {
 	}
 }
 
-// #340 docker/podman : le marqueur est déposé (archive vers /etc, un fichier root 0600 « cl-files-only »), PUIS le conteneur démarre ; aucune session ni outil.
-func TestStartFilesOnlyDockerDropsMarkerThenStarts340(t *testing.T) {
-	f := newFsDock338(t)
-	old := userExecReadyWait
-	userExecReadyWait = 5 * time.Second
-	t.Cleanup(func() { userExecReadyWait = old })
-	if err := f.e.StartUserFilesOnly("cat", "p"); err != nil {
-		t.Fatalf("StartUserFilesOnly : %v", err)
-	}
-	ev := strings.Fields(f.events())
-	if len(ev) < 2 || ev[0] != "cp-stdin" || ev[1] != "start" {
-		t.Errorf("ordre attendu : dépôt du marqueur puis start, obtenu %v", ev)
-	}
-	b, _ := os.ReadFile(filepath.Join(f.dir, "cp.tar"))
-	h, err := tar.NewReader(bytes.NewReader(b)).Next()
-	if err != nil || h.Name != "cl-files-only" || h.Uid != 0 || h.Mode&0o077 != 0 {
-		t.Errorf("archive du marqueur : %+v %v (attendu cl-files-only, root, 0600)", h, err)
-	}
-	if !strings.Contains(f.calls(), "cp - "+f.obj+":/etc") {
-		t.Errorf("marqueur non déposé dans /etc du conteneur :\n%s", f.calls())
-	}
-	for _, bad := range []string{"tmux", "new-session", "create ", "rm "} {
-		if strings.Contains(f.calls(), bad) {
-			t.Errorf("« %s » appelé par le démarrage fichiers seulement :\n%s", bad, f.calls())
-		}
-	}
-}
-
-// #340 : UserFilesOnly lit la phase « files » (et seulement elle).
-func TestUserFilesOnlyReadsPhase340(t *testing.T) {
-	f := newFsDock338(t)
-	if f.e.UserFilesOnly(f.obj) {
-		t.Error("sans phase : pas de mode fichiers")
-	}
-	for ph, want := range map[string]bool{"files": true, "env": false, "ready": false, "tools": false} {
-		_ = os.MkdirAll(filepath.Join(f.root, "space/.claude-launcher"), 0o755)
-		_ = os.WriteFile(filepath.Join(f.root, "space/.claude-launcher/phase"), []byte(ph+"\n"), 0o644)
-		if got := f.e.UserFilesOnly(f.obj); got != want {
-			t.Errorf("phase %q : UserFilesOnly = %v, attendu %v", ph, got, want)
-		}
-	}
-}
-
-// F1 : « fichiers seulement » sur un conteneur ARRÊTÉ de définition antérieure (cl.boot=4) : mis à niveau d'abord (recréation), SANS question, AVANT le marqueur et le start.
-func TestStartFilesOnlyOutdatedUpgradedFirst340(t *testing.T) {
-	u := upgDocker(t, "4", false)
-	old := userFilesWait
-	userFilesWait = time.Second
-	t.Cleanup(func() { userFilesWait = old })
-	oldx := userExecReadyWait
-	userExecReadyWait = 3 * time.Second
-	t.Cleanup(func() { userExecReadyWait = oldx })
-	_ = u.e.StartUserFilesOnly("cat", "p") // le faux n'annonce jamais « files » : l'erreur de délai est attendue, l'ordre des appels est vérifié
-	b, _ := os.ReadFile(filepath.Join(u.dir, "calls.log"))
-	calls := string(b)
-	ic := strings.Index(calls, "create ")
-	is := strings.Index(calls, "\nstart ")
-	if ic < 0 || !strings.Contains(calls, "--label=cl.boot=6") {
-		t.Fatalf("recréation cl.boot=6 attendue avant le démarrage :\n%s", short328(calls))
-	}
-	if is >= 0 && is < ic {
-		t.Errorf("start avant la mise à niveau :\n%s", short328(calls))
-	}
-}
-
-// F1 : définition à jour : aucune recréation. F2 : délai tenu (le faux n'annonce jamais « files ») → erreur nommée, pas de « ready ».
-func TestStartFilesOnlyCurrentNoRecreateTimeout340(t *testing.T) {
-	u := upgDocker(t, userBootVersion, false)
-	old := userFilesWait
-	userFilesWait = time.Second
-	t.Cleanup(func() { userFilesWait = old })
-	oldx := userExecReadyWait
-	userExecReadyWait = 3 * time.Second
-	t.Cleanup(func() { userExecReadyWait = oldx })
-	start := time.Now()
-	err := u.e.StartUserFilesOnly("cat", "p")
-	if err == nil {
-		t.Error("aucune erreur alors que la phase files n'est jamais atteinte")
-	} else if !strings.Contains(err.Error(), "fichiers seulement") && !strings.Contains(err.Error(), "journaux") {
-		t.Errorf("erreur sans cause lisible : %v", err)
-	}
-	if d := time.Since(start); d > 20*time.Second {
-		t.Errorf("délai non tenu : %s", d)
-	}
-	b, _ := os.ReadFile(filepath.Join(u.dir, "calls.log"))
-	if strings.Contains(string(b), "create ") {
-		t.Errorf("recréation d'un conteneur à jour :\n%s", short328(string(b)))
-	}
-}
-
 // ── F6-F8, écriture après migration ──
 
 // filesOpen340 : conteneur « fichiers seulement » (phase files) ; hsfail : le contrôle de session (has-session) échoue (125) au lieu de répondre « absente ».
@@ -190,83 +98,6 @@ func filesOpen340(t *testing.T, hsfail bool) upg327 {
 		_ = os.WriteFile(filepath.Join(u.dir, "hsfail"), nil, 0o644)
 	}
 	return u
-}
-
-// #353 (remplace F7 de #340) : un reste de mode « fichiers » (launcher redémarré avant le ramasse-miettes, marqueur resté) est refermé puis le démarrage complet est fait — JAMAIS de question, que
-// le contrôle de session réponde « absente » ou échoue (le mode fichiers n'a pas de session) ; jamais de « restart » du conteneur en marche.
-func TestOpenRemnantFilesModeClosedThenFullStartNoQuestion353(t *testing.T) {
-	for name, c := range map[string]struct {
-		hsfail bool
-		input  string
-	}{"session absente": {false, "<none>"}, "contrôle en échec": {true, "<none>"}, "entrée « n » ignorée": {true, "n\n"}} {
-		t.Run(name, func(t *testing.T) {
-			u := filesOpen340(t, c.hsfail)
-			var out bytes.Buffer
-			cio := CtrOpenIO{Out: &out, Start: func() []byte { return []byte(UserStartCommand("cat", "p")) }, Size: func() (int, int) { return 100, 30 }}
-			if c.input != "<none>" {
-				cio.In = bufio.NewReader(strings.NewReader(c.input))
-			}
-			_, err := u.e.OpenUserProject(u.key, "cat", "p", cio)
-			b, _ := os.ReadFile(filepath.Join(u.dir, "calls.log"))
-			calls := string(b)
-			if strings.Contains(out.String(), "[o/N]") || (err != nil && strings.Contains(err.Error(), "démarrage complet non effectué")) {
-				t.Errorf("question ou refus alors que le mode fichiers n'a aucune session : %v\n%s", err, out.String())
-			}
-			is, ist := strings.LastIndex(calls, "stop cl-"), strings.LastIndex(calls, "start cl-")
-			if is < 0 || ist < is {
-				t.Errorf("fermeture (stop) puis démarrage complet (start) attendus :\n%s", short328(calls))
-			}
-			if restarted328(calls) {
-				t.Errorf("restart du conteneur (ancienne conception) :\n%s", short328(calls))
-			}
-		})
-	}
-}
-
-// F8 : un échec du moteur au démarrage fichiers seulement ne rend JAMAIS son texte (message fixe).
-func TestStartFilesOnlyEngineFailureFixedMessage340(t *testing.T) {
-	f := newFsDock338(t)
-	b, _ := os.ReadFile(filepath.Join(f.dir, "docker"))
-	s := strings.Replace(string(b), `  cp) cat > "$D/cp.tar";`, `  cp) echo "CANARY-ENGINE-TEXT token=abc123" >&2; exit 1; cat > "$D/cp.tar";`, 1)
-	_ = os.WriteFile(filepath.Join(f.dir, "docker"), []byte(s), 0o755)
-	err := f.e.StartUserFilesOnly("cat", "p")
-	if err == nil {
-		t.Fatal("échec du moteur sans erreur")
-	}
-	if strings.Contains(err.Error(), "CANARY") || strings.Contains(err.Error(), "abc123") {
-		t.Errorf("texte du moteur dans le message : %v", err)
-	}
-}
-
-// F6 : deux clics simultanés → UN seul marqueur déposé, le 2e rend ok quand le conteneur est en marche.
-func TestStartFilesOnlyDoubleClickOneMarker340(t *testing.T) {
-	f := newFsDock338(t)
-	b, _ := os.ReadFile(filepath.Join(f.dir, "docker"))
-	s := string(b)
-	s = strings.Replace(s, `  start) echo start >> "$D/events.log" ;;`, `  start) sleep 0.4; : > "$D/running"; echo start >> "$D/events.log" ;;`, 1)
-	s = strings.Replace(s, `*cl.boot*) echo "`+userBootVersion+`|false" ;;`, `*cl.boot*) if [ -f "$D/running" ]; then echo "`+userBootVersion+`|true"; else echo "`+userBootVersion+`|false"; fi ;;`, 1)
-	if s == string(b) {
-		t.Fatal("faux docker : branches introuvables")
-	}
-	_ = os.WriteFile(filepath.Join(f.dir, "docker"), []byte(s), 0o755)
-	old := userFilesWait
-	userFilesWait = 5 * time.Second
-	t.Cleanup(func() { userFilesWait = old })
-	errs := make(chan error, 2)
-	for i := 0; i < 2; i++ {
-		go func() { errs <- f.e.StartUserFilesOnly("cat", "p") }()
-	}
-	for i := 0; i < 2; i++ {
-		if err := <-errs; err != nil {
-			t.Errorf("clic %d : %v", i+1, err)
-		}
-	}
-	if n := strings.Count(f.events(), "cp-stdin"); n != 1 {
-		t.Errorf("%d marqueurs déposés (un seul attendu) :\n%s", n, f.events())
-	}
-	if n := strings.Count(f.events(), "start"); n != 1 {
-		t.Errorf("%d start (un seul attendu)", n)
-	}
 }
 
 // #338 (revue) : écrire l'env.yaml migre d'abord celui de la racine ; la racine est ABSENTE après l'écriture, le contenu est dans .claude-launcher/.
@@ -330,29 +161,6 @@ func TestWaitUserExecTimeoutNamedError337(t *testing.T) {
 	}
 }
 
-// F10 : docker/podman, conteneur de définition antérieure : le marqueur est déposé dans le conteneur RECRÉÉ avant son premier start (sinon il démarrerait en complet).
-func TestStartFilesOnlyRecreateDropsMarkerBeforeStart340F10(t *testing.T) {
-	u := upgDocker(t, "4", false)
-	old, oldx := userFilesWait, userExecReadyWait
-	userFilesWait, userExecReadyWait = time.Second, 2*time.Second
-	t.Cleanup(func() { userFilesWait, userExecReadyWait = old, oldx })
-	_ = u.e.StartUserFilesOnly("cat", "p") // délai attendu (le faux n'annonce pas files)
-	b, _ := os.ReadFile(filepath.Join(u.dir, "calls.log"))
-	c := string(b)
-	ic := strings.Index(c, "\ncreate ")
-	if ic < 0 {
-		ic = strings.Index(c, "create ")
-	}
-	im := strings.Index(c[max(ic, 0):], "cp - ")
-	is := strings.Index(c[max(ic, 0):], "\nstart ")
-	if ic < 0 || im < 0 {
-		t.Fatalf("recréation puis dépôt du marqueur attendus :\n%s", short328(c))
-	}
-	if is >= 0 && is < im {
-		t.Errorf("start du conteneur recréé AVANT le dépôt du marqueur :\n%s", c)
-	}
-}
-
 // F8 : l'échec du `start` du moteur ne rend jamais son texte.
 func TestStartRawFailureFixedMessage340F8(t *testing.T) {
 	f := newFsDock338(t)
@@ -368,60 +176,5 @@ func TestStartRawFailureFixedMessage340F8(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "CANARY") || strings.Contains(err.Error(), "10.9.9.9") {
 		t.Errorf("texte du moteur dans le message : %v", err)
-	}
-}
-
-// F10 rollback : le dépôt du marqueur dans le conteneur recréé échoue → le nouveau est supprimé SANS -v, l'ancien reprend son nom, jamais de start du nouveau, aucun marqueur déposé.
-func TestStartFilesOnlyRecreateMarkerFailureRollsBack340F10(t *testing.T) {
-	u := upgDocker(t, "4", false)
-	b, _ := os.ReadFile(filepath.Join(u.dir, "docker"))
-	s := strings.Replace(string(b), "  exec)\n", "  cp) echo \"CANARY-CP tcp://10.5.5.5:2376\" >&2; exit 1 ;;\n  exec)\n", 1)
-	if s == string(b) {
-		t.Fatal("faux docker : branche exec introuvable")
-	}
-	_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(s), 0o755)
-	old, oldx := userFilesWait, userExecReadyWait
-	userFilesWait, userExecReadyWait = time.Second, time.Second
-	t.Cleanup(func() { userFilesWait, userExecReadyWait = old, oldx })
-	err := u.e.StartUserFilesOnly("cat", "p")
-	if err == nil {
-		t.Fatal("échec du dépôt du marqueur sans erreur")
-	}
-	if strings.Contains(err.Error(), "CANARY") || strings.Contains(err.Error(), "10.5.5.5") {
-		t.Errorf("texte du moteur dans le message : %v", err)
-	}
-	cb, _ := os.ReadFile(filepath.Join(u.dir, "calls.log"))
-	var lines []string
-	for _, l := range strings.Split(string(cb), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			lines = append(lines, l)
-		}
-	}
-	idx := func(prefix string, from int) int {
-		for i := from; i < len(lines); i++ {
-			if strings.HasPrefix(lines[i], prefix) {
-				return i
-			}
-		}
-		return -1
-	}
-	ic := idx("create ", 0)
-	icp := idx("cp ", ic+1)
-	irm := idx("rm -f ", icp+1)
-	ire := idx("rename ", irm+1)
-	if ic < 0 || icp < 0 || irm < 0 || ire < 0 {
-		t.Fatalf("create → cp → rm -f → rename attendus :\n%s", short328(string(cb)))
-	}
-	if strings.Contains(lines[irm], " -v") {
-		t.Errorf("suppression du nouveau conteneur avec -v : %s", lines[irm])
-	}
-	if !strings.HasSuffix(lines[ire], " "+u.obj) || strings.Contains(lines[ire], u.obj+" ") && strings.HasPrefix(lines[ire], "rename "+u.obj+" ") {
-		t.Errorf("l'ancien n'est pas rétabli sous le nom du projet : %s", lines[ire])
-	}
-	if s := idx("start ", icp+1); s >= 0 && s < irm {
-		t.Errorf("start du nouveau conteneur avant le rollback :\n%s", short328(string(cb)))
-	}
-	if _, serr := os.Stat(filepath.Join(u.dir, "files", "cl-files-only")); serr == nil {
-		t.Error("marqueur orphelin")
 	}
 }
