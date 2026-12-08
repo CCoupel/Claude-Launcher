@@ -147,15 +147,15 @@ func TestClientBandeauRafraichir337(t *testing.T) {
 	}
 }
 
-// #353 (tâche 9) : la ligne de l'arbre affiche l'action en cours sur un projet fermé (filesOp read / write) ; plus aucune trace du mode « fichiers » choisi par l'utilisateur.
+// #353 → #373 (v7.2.0) : la ligne de l'arbre n'affiche plus d'action « lecture / écriture » sur un projet fermé (champ filesOp retiré, compagnon) ; plus aucune trace du mode « fichiers ».
 func TestClientLigneFilesOp353(t *testing.T) {
 	app, err := os.ReadFile(filepath.Join("frontend", "app.js"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, need := range []string{"r.filesOp === 'read'", "r.filesOp === 'write'", "lecture…", "écriture…"} {
-		if !strings.Contains(string(app), need) {
-			t.Errorf("ligne de l'arbre : %q absent", need)
+	for _, gone := range []string{"r.filesOp", "const fop"} {
+		if strings.Contains(string(app), gone) {
+			t.Errorf("ligne de l'arbre : %q devrait avoir disparu (#373)", gone)
 		}
 	}
 	set, err := os.ReadFile(filepath.Join("frontend", "settings.js"))

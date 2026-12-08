@@ -1775,8 +1775,7 @@ const LAYOUT_LABELS = { top: 'Leader en haut', left: 'Leader à gauche' }; // #1
 
 // ── Projet (#148, LOT-3.2) : projectSettings / projectApply ─────────────────
 // Projet fermé (v7.2.0, #372) : les fichiers sont lus et écrits par le compagnon de fichiers du backend, immédiatement, sans démarrer le projet : plus d'état d'attente « fichiers » sur la page
-// Environnement (progression courte « Chargement… » / « Enregistrement… » seulement). PJ_READ_MSG ne sert plus que la zone « Supprimer » (retirée en LOT-2.3, #373).
-const PJ_READ_MSG = '⏳ Lecture des fichiers du projet…';
+// Environnement (progression courte « Chargement… » / « Enregistrement… » seulement) ; idem zone « Supprimer » (#373).
 const PJ_NEXT_OPEN = 'Appliqué à la prochaine ouverture.';
 const pjRowStopped = (path) => { try { const r = typeof rowOf === 'function' ? rowOf(path) : null; return !!(r && r.stopped); } catch (e) { return false; } };
 const PJ_LISTS = ['packages', 'setup', 'on_start', 'watch', 'local'];
@@ -2009,18 +2008,18 @@ function pjDelOk(pj, d, name) {
   return !!info.token;
 }
 // #361 : la réponse d'un appel de la zone est destinée à SON état `d`, pas à l'objet ST.pj qui l'a lancée (pjLoad remplace ST.pj à chaque relecture,
-// l'état de la zone lui survit : comparer ST.pj à l'objet d'origine abandonnait la réponse et laissait « Lecture des fichiers… » / « Suppression en cours… » figés)
+// l'état de la zone lui survit : comparer ST.pj à l'objet d'origine abandonnait la réponse et laissait « Chargement… » / « Suppression en cours… » figés)
 const pjDelLive = (d) => !!(ST.pj && ST.pj.del === d);
-async function pjDelLoad(pj, silent) { // une action de lecture (projet fermé : « Lecture des fichiers du projet… ») ; silent : relecture d'arrière-plan (état changé), sans écran d'attente ni perte des cases cochées
+async function pjDelLoad(pj, silent) { // lecture immédiate par le compagnon (sans démarrer le projet) ; silent : relecture d'arrière-plan (état changé), sans écran d'attente ni perte des cases cochées
   const d = pjDelState(pj); d.err = '';
   if (!silent) { d.loading = true; d.info = null; d.confirm = d.accept = false; d.name = ''; stRender(); }
   try { const r = await call('projectDeleteInfo', { path: pj.path }); if (!pjDelLive(d)) return; d.info = r || null; d.rowStopped = pjRowStopped(pj.path); if (r && r.ok === false) d.err = r.msg || 'vérification impossible'; }
   catch (e) { if (!pjDelLive(d)) return; d.err = e.message; }
   d.loading = false; if (ST.on) stRender();
 }
-// #344 (GATE LOT-5) : la pastille et la garde suivent l'état en direct de l'arbre (stopped ↔ running ; le mode fichiers compte pour « arrêté »).
+// #344 (GATE LOT-5) : la pastille et la garde suivent l'état en direct de l'arbre (stopped ↔ running).
 // Un changement d'état met l'écran à jour SANS nouvel appel (le jeton déjà obtenu reste valable : le serveur re-vérifie tout à la suppression) ;
-// seule la sortie d'un état « session ouverte » (ni git ni jeton) impose une relecture. Appelée à chaque instantané ; la lecture elle-même ne change pas l'état (mode fichiers = arrêté) : pas de boucle.
+// seule la sortie d'un état « session ouverte » (ni git ni jeton) impose une relecture. Appelée à chaque instantané ; la lecture elle-même ne change pas l'état (compagnon, sans démarrage) : pas de boucle.
 function pjDelOnState() {
   const pj = ST.pj, d = pj && pj.del;
   if (!ST.on || !pj || !d || !d.open || !d.info || d.loading || d.busy || !pj.path) return;
@@ -2030,7 +2029,7 @@ function pjDelOnState() {
   const info = d.info; if (info.state === 'host') return;
   if (stopped) {
     if (info.session || !info.token) { pjDelLoad(pj, true); return; }
-    if (info.state !== 'files') info.state = 'stopped';
+    info.state = 'stopped';
   } else { info.state = 'running'; info.session = true; }
   if (ST.page === 'pj-exe') stRender();
 }
@@ -2055,7 +2054,7 @@ function pjDelLists(info, storage, name) { // remove[]/keep[] = {key, label, opt
 function pjDelGit(info) {
   const g = info.git || {}, b = el('div', 'pjdel-git');
   if (!g.checked) { b.classList.add('na'); b.append(el('h4', '', 'Vérification impossible'), el('div', '', g.reason || 'raison inconnue')); return b; }
-  if (pjDelClean(g)) { b.classList.add('ok'); b.append(el('h4', '', '✓ Tout est commité et poussé'), el('div', 'stale', PJ_DEL_STALE(g))); return b; }
+  if (pjDelClean(g)) { b.classList.add('ok'); b.append(el('h4', '', '✓ Tout est commité et poussé'), el('div', 'stale', 'vérifié par le compagnon (git, sous l\'uid du projet), sans réseau ni démarrage du projet · dernier fetch : ' + (g.fetchedAt ? (fmtAge(g.fetchedAt) || 'date illisible') : 'jamais'))); return b; }
   b.classList.add('ko'); b.appendChild(el('h4', '', '⚠ Tout n\'est pas poussé'));
   const u = el('ul'), li = (t) => u.appendChild(el('li', '', t));
   if (g.dirtyCount || g.untrackedCount) li((g.dirtyCount || 0) + ' fichier(s) modifié(s)' + (g.untrackedCount ? ', ' + g.untrackedCount + ' non suivi(s)' : '') + ((g.dirty || []).length ? ' : ' + g.dirty.join(', ') : ''));
@@ -2065,10 +2064,47 @@ function pjDelGit(info) {
   if (g.remote === 'none') li('aucun remote configuré');
   b.append(u, el('div', 'stale', PJ_DEL_STALE(g))); return b;
 }
-// état d'exécution (serveur : running | files | stopped | host) : le mode fichiers (état interne transitoire, #353) n'est JAMAIS « en marche »
+// état d'exécution (serveur : running | stopped | host) ; le mode « fichiers » n'existe plus (v7.2.0, #373 : compagnon)
 function pjDelStateTag(info) {
-  const m = { running: ['● en marche', 'state run'], files: ['◐ fichiers seulement', 'state files'], stopped: ['○ arrêté', 'state stop'], host: ['hôte', 'state stop'] }[info && info.state];
+  const m = { running: ['● en marche', 'state run'], stopped: ['○ arrêté', 'state stop'], host: ['hôte', 'state stop'] }[info && info.state];
   return m ? el('span', 'pjdel-state ' + m[1], m[0]) : el('span');
+}
+// v7.2.0 (#373, maquette M2 A écrans 2-3) : compagnon indisponible ou git absent → blocage COMPLET (ni jeton ni « j'accepte »), rien n'est supprimé ; renvoi vers la fiche du backend
+const pjDelCompanionRefusal = (msg) => /compagnon/i.test(String(msg || ''));
+const PJ_DEL_STATIC = {
+  remove: ['L\'objet d\'exécution du projet (StatefulSet)', 'Le dossier du projet et ses fichiers', 'Les entrées du launcher'].map((label) => ({ label })),
+  keep: ['Le stockage lui-même (PVC)', 'L\'historique des sessions claude (.claude)', 'Les autres projets'].map((label) => ({ label })),
+};
+async function pjSeeBackend(name) { // « Voir le backend » : la fiche du backend dans Mes paramètres › Backends
+  await openSettings('', 'backends');
+  const bs = (ST.draft && ST.draft.backends) || [], i = bs.findIndex((b) => b.name === name);
+  if (i >= 0) { ST.sel.backend = i; stRenderPage(); }
+}
+function pjDelBlocked(pj, name, body, msg) {
+  const w = el('div', 'stwarn pjdel-blocked'); w.id = 'pjf-del-blocked';
+  w.appendChild(el('span', 't-red', '✗ Suppression indisponible : ' + msg + ' Rien n\'a été supprimé. '));
+  const see = el('button', 'btn sm', 'Voir le backend'); see.id = 'pjf-del-backend'; see.onclick = () => pjSeeBackend(pj.data && pj.data.backend);
+  const rt = el('button', 'btn sm', '↻ Vérifier à nouveau'); rt.id = 'pjf-del-recheck'; rt.onclick = () => pjDelLoad(pj);
+  w.append(see, ' ', rt); body.appendChild(w);
+  const dim = el('div'); dim.id = 'pjf-del-dim'; dim.style.opacity = '.45';
+  const ck = el('input'); ck.type = 'checkbox'; ck.checked = true; ck.disabled = true; const l = el('label', 'stchk'); l.append(ck, el('span', '', 'supprimer aussi le dossier du projet'));
+  dim.appendChild(l);
+  if (!/\bgit\b/i.test(msg)) { // écran 2 de la maquette : « j'accepte » et le nom du projet, visibles mais grisés (rien n'est actionnable) ; écran 3 (git absent) : ni l'un ni l'autre
+    const ak = el('input'); ak.type = 'checkbox'; ak.checked = true; ak.disabled = true; ak.id = 'pjf-del-accept-off';
+    const al = el('label', 'stchk'); al.append(ak, el('span', '', 'j\'accepte de perdre ce qui n\'a pas pu être vérifié')); dim.appendChild(al);
+    const nm = el('div'); nm.id = 'pjf-del-name-off'; const ni = el('input', 'stin'); ni.type = 'text'; ni.value = name; ni.disabled = true;
+    nm.append(el('span', '', 'Nom du projet : '), ni); dim.appendChild(nm);
+  }
+  dim.appendChild(pjDelLists(PJ_DEL_STATIC, true, name));
+  const go = el('button', 'btn danger', 'Supprimer le projet'); go.id = 'pjf-del-go'; go.disabled = true; dim.appendChild(go);
+  body.appendChild(dim);
+}
+// étapes de la suppression, dans l'ordre du serveur : verification, objet, dossier, entrees
+const PJ_DEL_STEP = { verification: 'vérification', objet: 'objet', dossier: 'dossier', entrees: 'entrées du launcher' };
+function pjDelSteps(steps) {
+  const u = el('div', 'dim'); u.id = 'pjf-del-steps';
+  for (const x of steps) if (x && x.name) u.appendChild(el('div', x.ok ? 't-green' : 't-red', (x.ok ? '✓ ' : '✗ ') + (PJ_DEL_STEP[x.name] || x.name) + (x.detail ? ' : ' + x.detail : '')));
+  return u;
 }
 function pjDelBox(pj, name) {
   const d = pjDelState(pj), info = d.info;
@@ -2077,14 +2113,15 @@ function pjDelBox(pj, name) {
   tg.onclick = () => { d.open = !d.open; if (d.open && !d.info && !d.loading) pjDelLoad(pj); else stRender(); };
   head.appendChild(tg);
   const box = stBox('🗑 Supprimer le projet', body, head); box.classList.add('pjdel');
-  if (!d.open) { body.appendChild(el('div', 'dim', 'Supprime l\'objet du projet et ses entrées du launcher ; le dossier du projet seulement sur option. Vérification git avant.')); return box; }
-  if (d.loading) { body.appendChild(el('div', 'pjdel-git', PJ_READ_MSG)); return box; }
+  if (!d.open) { body.appendChild(el('div', 'dim', 'Supprime l\'objet du projet, son dossier (par le compagnon, sur option) et ses entrées du launcher. Vérification git avant.')); return box; }
+  if (d.loading) { body.appendChild(el('div', 'pjdel-git', 'Chargement…')); return box; } // ouverture immédiate : le projet n'est plus démarré pour lire ses fichiers
   if (d.busy) { body.appendChild(el('div', 'pjdel-git', '◐ Suppression en cours…')); return box; }
   if (info && info.ok === false) d.err = info.msg || d.err || 'projet introuvable';
+  if (d.err && (!info || info.ok === false) && pjDelCompanionRefusal(d.err)) { pjDelBlocked(pj, name, body, d.err); return box; }
   if (d.err && (!info || info.ok === false)) { body.appendChild(el('div', 't-red', 'Vérification impossible : ' + d.err)); const rt = el('button', 'btn sm', '↻ Vérifier à nouveau'); rt.id = 'pjf-del-recheck'; rt.onclick = () => pjDelLoad(pj); body.appendChild(rt); return box; }
   if (!info) return box;
   const sto = el('label', 'stchk'); const sc = el('input'); sc.type = 'checkbox'; sc.checked = d.storage; sc.id = 'pjf-del-storage';
-  sto.append(sc, el('span', '', 'Supprimer aussi le dossier du projet (non coché : le dossier reste dans le stockage)'));
+  sto.append(sc, el('span', '', 'supprimer aussi le dossier du projet'));
   const rc = el('div'); const rb = el('button', 'btn sm', '↻ Vérifier à nouveau'); rb.id = 'pjf-del-recheck'; rb.onclick = () => pjDelLoad(pj); rc.append(rb, ' ', el('span', 'dim', 'dernier état connu, sans réseau'));
   body.append(sto, rc);
   if (info.session) { body.appendChild(el('div', 't-red', 'Ferme le projet avant de le supprimer.')); } // le serveur ne renvoie alors ni git ni jeton
@@ -2102,7 +2139,7 @@ function pjDelBox(pj, name) {
   if (acc) body.appendChild(mkCk('pjf-del-accept', d.accept, (info.git && info.git.checked) ? 'Je supprime malgré ce qui n\'est pas poussé' : 'Je supprime sans vérification', (v) => { d.accept = v; upd(); }));
   body.append(nb, go);
   go.onclick = () => pjDelRun(pj, name);
-  if (d.res && d.res.ok === false) { const e = el('div', 't-red', (d.res.msg || 'suppression refusée') + (d.res.token === undefined ? ' — vérifie à nouveau le projet avant de relancer.' : '')); e.id = 'pjf-del-err'; if (Array.isArray(d.res.steps)) e.appendChild(el('div', 'dim', 'Étapes faites : ' + d.res.steps.filter((x) => x && x.ok).map((x) => x.name).join(', '))); body.appendChild(e); }
+  if (d.res && d.res.ok === false) { const e = el('div', 't-red', (d.res.msg || 'suppression refusée') + (d.res.token === undefined ? ' — vérifie à nouveau le projet avant de relancer.' : '')); e.id = 'pjf-del-err'; if (Array.isArray(d.res.steps) && d.res.steps.length) e.appendChild(pjDelSteps(d.res.steps)); body.appendChild(e); }
   upd();
   return box;
 }
