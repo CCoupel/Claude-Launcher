@@ -228,6 +228,7 @@
   dossier traversable ; un ancêtre non traversable (EACCES) est une erreur nommée, pas « absent ». Le canal d'exécution
   `Run` du compagnon n'admet que le git durci de la vérification (préfixe épinglé, sous-commandes `status`, `rev-parse
   --git-dir`, `for-each-ref`, `stash list`, `remote`) ; les autres lectures ont leur méthode dédiée.
+- **Limite connue (identité du dossier)** : sur un système de fichiers qui ne donne pas de date de naissance (`%W` = 0, ex. MooseFS), l'identité se réduit à l'inode ; un inode recyclé pour un dossier de même chemin, même uid, sur volume partagé, serait pris pour le même dossier (probabilité très faible, égalité exacte exigée). Remède possible pour une version ultérieure : un témoin posé dans le dossier à la création du projet. Accepté pour ce lot, à l'audit security.
 - Suppression du dossier : après les gardes, le compagnon se place dans le dossier (`cd`, `pwd -P` égal au chemin garanti)
   puis supprime son contenu (`find . -xdev -mindepth 1 -delete`) et le dossier (`rmdir`) : un composant du chemin remplacé
   par un lien entre la garde et la suppression n'est pas suivi.

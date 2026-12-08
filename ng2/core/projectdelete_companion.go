@@ -44,7 +44,7 @@ func (c CompanionDeleteFS) run(ctx context.Context, env []string, argv ...string
 func (c CompanionDeleteFS) DevNullPath() string { return "/dev/null" }
 
 // deleteGitSubs : sous-commandes git de LECTURE que Run admet (celles de CheckGit), avec leurs arguments exacts quand ils sont fixes.
-var deleteGitSubs = map[string][]string{"status": nil, "rev-parse": {"--git-dir"}, "for-each-ref": nil, "stash": {"list"}, "remote": nil}
+var deleteGitSubs = map[string][]string{"status": nil, "rev-parse": {"--git-dir"}, "for-each-ref": nil, "stash": {"list"}, "remote": {}}
 
 // Run : UNIQUEMENT le git durci de CheckGit (`gitArgv`) — préfixe épinglé (-C dir, options -c fixes : aucun autre -c, pas de --exec-path), sous-commande de lecture connue. Toute autre commande (find, rm, sh…) est refusée : les lectures passent par Lstat/ReadFile/Realpath/DirID, la suppression par RemoveAll (gardée).
 func (c CompanionDeleteFS) Run(ctx context.Context, env []string, argv ...string) ([]byte, error) {

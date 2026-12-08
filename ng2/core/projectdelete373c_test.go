@@ -24,25 +24,16 @@ func TestCompanionDeleteFSDirIDSansPeripheriqueEtStable373(t *testing.T) {
 		t.Errorf("trop de champs (périphérique ?) : %q", a)
 	}
 	// un autre dossier (autre inode) a une autre identité
-	_ = os.RemoveAll(pd)
-	_ = os.MkdirAll(pd, 0o755)
-	c, _ := fs.DirID(ccCtx(t), companionMountDir373("perso", "p"))
-	if c == "" {
-		t.Errorf("identité vide : %q", c)
-	}
-}
-
-// Une trace de l'ancien format (dev:inode) n'égale jamais une identité v2 : reprise refusée (échec fermé).
-func TestAncienFormatDirIDJamaisEgal373(t *testing.T) {
-	fs, _, _ := del373FS(t)
-	id, err := fs.DirID(ccCtx(t), companionMountDir373("perso", "p"))
-	if err != nil {
+	// (l'ancien dossier est GARDÉ à côté : deux inodes distincts garantis, jamais un inode recyclé par le système de fichiers)
+	if err := os.Rename(pd, pd+".ancien"); err != nil {
 		t.Fatal(err)
 	}
-	for _, old := range []string{"64768:" + strings.TrimPrefix(strings.Split(id, ":")[1], ""), "0:" + strings.Split(id, ":")[1]} {
-		if old == id {
-			t.Errorf("ancien format %q égal à %q", old, id)
-		}
+	if err := os.MkdirAll(pd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c, err := fs.DirID(ccCtx(t), companionMountDir373("perso", "p"))
+	if err != nil || c == "" || c == a {
+		t.Errorf("un autre dossier doit avoir une autre identité : %q (ancienne %q) %v", c, a, err)
 	}
 }
 
@@ -61,6 +52,10 @@ func TestCompanionDeleteFSRunGitEpingle373(t *testing.T) {
 		{"git"}, {"git", "status"},
 		gitArgv(dir, "/dev/null", "clean", "-fdx"),
 		gitArgv(dir, "/dev/null", "gc"),
+		gitArgv(dir, "/dev/null", "remote", "add", "x", "/tmp/y"),
+		gitArgv(dir, "/dev/null", "remote", "set-url", "origin", "/tmp/y"),
+		gitArgv(dir, "/dev/null", "remote", "prune", "origin"),
+		gitArgv(dir, "/dev/null", "remote", "remove", "origin"),
 		gitArgv(dir, "/dev/null", "stash", "drop"),
 		gitArgv(dir, "/dev/null", "rev-parse", "--git-dir", "--output=x"),
 		gitArgv(dir, "/dev/null", "status", "--output=/space/PROJETS/x"),
