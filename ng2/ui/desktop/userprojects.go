@@ -1488,7 +1488,12 @@ func (u *userSpace) deleteTarget(id string) (core.DeleteTarget, string, string, 
 		With: func(ctx context.Context, _ bool, fn func(context.Context, core.DeleteFS) error) error {
 			return fn(ctx, core.CompanionDeleteFS{E: e, Cat: cat, Proj: name})
 		},
-		Ready:        func(ctx context.Context) error { return e.CompanionDeleteReady(ctx) },
+		Ready:     func(ctx context.Context) error { return e.CompanionDeleteReady(ctx) },
+		Resumed:   !hasObject,
+		LoadDirID: func() string { return u.sp.TraceDirID(bn, cat, name) },
+		SaveDirID: func(id string) error {
+			return u.sp.SetTraceDirID(bn, e.B.Type, e.ObjectName(cat, name), cat, name, id)
+		},
 		ValidName:    core.ValidUserProjectName,
 		Lock:         func() (func(), error) { return lockDelete(e.ProjectFilesKey(cat, name)) },
 		RemoveObject: func(context.Context) error { return u.sp.DeleteProjectObject(e, cat, name) },

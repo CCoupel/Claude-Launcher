@@ -96,7 +96,10 @@ func (e Engine) MigrateFilesMode(ctx context.Context, note func(MigrationAction)
 			continue // pas certain : on ne touche à rien
 		}
 		if pe.B.K8s() && !filesNow { // seulement un projet FERMÉ : modifier le gabarit d'un pod en marche le redémarrerait
-			if p.Running {
+			if p.Running { // découverte (cache)
+				continue
+			}
+			if _, running, ok := pe.UserBootState(p.Object); !ok || running { // état RELU juste avant le patch : un projet ouvert entre-temps (ou illisible) n'est jamais touché
 				continue
 			}
 			if idx, ierr := pe.filesModeVarIdx(p.Object); ierr == nil && idx >= 0 && pe.removeFilesModeVar(p.Object) == nil {

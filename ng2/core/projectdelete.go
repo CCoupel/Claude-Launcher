@@ -74,6 +74,11 @@ type DeleteTarget struct {
 	RemoveObject func(ctx context.Context) error
 	// PurgeEntries : entrées du launcher qui existent pour ce projet.
 	PurgeEntries func() error
+	// Resumed : reprise sur trace (l'objet n'existe plus). LoadDirID / SaveDirID : identité du dossier gardée dans la trace (preuve de propriété) — enregistrée AVANT la suppression de l'objet, exigée égale à la
+	// reprise (project-delete.md §2.6) ; nil : sans preuve (projet local de l'admin).
+	Resumed   bool
+	LoadDirID func() string
+	SaveDirID func(id string) error
 	// Depth : nombre de segments exigé entre la racine et le dossier (espace utilisateur : 2, <catégorie>/<projet>) ; 0 : libre.
 	Depth int
 	// Keep / Remove : listes montrées à l'interface (« supprimé » / « conservé »).
@@ -570,7 +575,9 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 			return nil
 		}
 		if req.DeleteStorage {
-			dirErr = t.guardDir(c, fs)
+			if dirErr = t.guardDir(c, fs); dirErr == nil {
+				dirErr = t.proveDir(c, fs)
+			}
 		}
 		return nil
 	})
@@ -625,6 +632,41 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 	}
 	res.OK = true
 	return res
+}
+
+// dirIDer : un FS qui sait donner l'identité du dossier (compagnon).
+type dirIDer interface {
+	DirID(ctx context.Context, path string) (string, error)
+}
+
+// proveDir : preuve de propriété du dossier AVANT toute suppression. Premier passage (objet présent, propriété prouvée par son étiquette) : l'identité du dossier est enregistrée dans la trace ; reprise sur trace
+// (objet absent) : elle doit être égale à celle de la trace, sinon refus — jamais le dossier d'un autre (volume partagé, même uid). Dossier absent : rien à prouver.
+func (t DeleteTarget) proveDir(c context.Context, fs DeleteFS) error {
+	d, ok := fs.(dirIDer)
+	if !ok || t.SaveDirID == nil {
+		return nil
+	}
+	kind, _, err := fs.Lstat(c, t.Dir)
+	if err != nil {
+		return fmt.Errorf("dossier du projet : %w", err)
+	}
+	if kind == "" {
+		return nil
+	}
+	id, err := d.DirID(c, t.Dir)
+	if err != nil {
+		return err
+	}
+	if t.Resumed {
+		if t.LoadDirID == nil || t.LoadDirID() == "" || t.LoadDirID() != id {
+			return errors.New("reprise impossible : le dossier n'est pas celui du projet supprimé (identité absente ou différente) — rien n'a été supprimé")
+		}
+		return nil
+	}
+	if err := t.SaveDirID(id); err != nil {
+		return fmt.Errorf("identité du dossier non enregistrée dans la trace : %w", err)
+	}
+	return nil
 }
 
 // guardDir : nom valide, garde du dossier (chemin, profondeur, liens, racines) — refuse sans rien supprimer.

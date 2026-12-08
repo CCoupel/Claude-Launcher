@@ -203,19 +203,21 @@ func (e Engine) runInCtx(ctx context.Context, d time.Duration, obj string, argv 
 // (reprise sûre). Ne démarre rien, ne touche ni au dossier, ni au PVC, ni au volume (#344, remplace l'ancien DeleteProject).
 func (sp Space) DeleteProjectObject(e Engine, cat, name string) error {
 	obj := e.ObjectName(cat, name)
-	if gone, known := e.objectGone(obj); known && gone { // reprise après interruption : objet déjà supprimé = succès (jamais « n'appartient pas » pour un objet absent)
+	gone, known := e.objectGone(obj)
+	if !known {
+		return errors.New("l'état de l'objet du projet n'a pas pu être lu (réseau ou autorisation) : réessaie, rien n'a été supprimé")
+	}
+	if gone { // reprise après interruption : objet déjà supprimé (réponse DÉFINITIVE de l'API) = succès
 		return nil
 	}
 	if err := e.ownerOf(obj); err != nil {
-		if isObjectAbsent(err) {
-			return nil
-		}
 		return err
 	}
 	return e.removeObject(obj)
 }
 
-// objectGone : l'objet n'existe PLUS (known vrai) — l'API le dit explicitement (« No such object » / liste vide) ; un échec d'une autre nature (réseau, droit) est known faux : l'appelant garde ses gardes.
+// objectGone : réponse DÉFINITIVE de l'API sur l'existence de l'objet — gone vrai = il n'existe plus ; known faux = réponse impossible (réseau, autorisation, outil absent) : jamais « absent » déduit d'un texte d'erreur.
+// docker/podman : liste filtrée par nom, comparaison EXACTE du nom ; k8s : `get --ignore-not-found`.
 func (e Engine) objectGone(obj string) (gone, known bool) {
 	if e.B.K8s() {
 		out, err := e.output(e.kcmdD(userReadTimeout, "get", "statefulset", obj, "--ignore-not-found", "-o", "name"), maxSmallOut)
@@ -224,11 +226,16 @@ func (e Engine) objectGone(obj string) (gone, known bool) {
 		}
 		return strings.TrimSpace(string(out)) == "", true
 	}
-	out, err := combinedOut(e.cmdD(userReadTimeout, "inspect", "-f", "{{.Name}}", obj))
-	if err == nil {
-		return false, true
+	out, err := e.output(e.cmdD(userReadTimeout, "ps", "-a", "--filter", "name="+obj, "--format", "{{.Names}}"), maxSmallOut)
+	if err != nil {
+		return false, false
 	}
-	return isObjectAbsent(errors.New(string(out))), isObjectAbsent(errors.New(string(out)))
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.TrimPrefix(strings.TrimSpace(l), "/") == obj {
+			return false, true
+		}
+	}
+	return true, true
 }
 
 func isObjectAbsent(err error) bool {
