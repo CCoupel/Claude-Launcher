@@ -118,6 +118,9 @@ func TestArbreConformeAdmin275(t *testing.T) {
 		t.Errorf("base étrangère : %v", r)
 	}
 	u.scanLeaks(t)
+	if b, err := os.ReadFile(filepath.Join(u.dir, "trace.log")); err == nil && os.Getenv("ARBRE275_TRACE") != "" {
+		_ = os.WriteFile(os.Getenv("ARBRE275_TRACE"), b, 0o644)
+	}
 }
 
 // Socles de l'utilisateur : « Défauts » (images:, defaults:{backend,image}) par configApply ; newInfo et create n'admettent que sa liste.

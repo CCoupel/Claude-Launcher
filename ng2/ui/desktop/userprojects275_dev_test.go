@@ -17,6 +17,7 @@ func up275Docker(t *testing.T, dir string) {
 	script := `#!/bin/sh
 [ "$1" = "-H" ] && shift 2
 echo "$*" >> "` + dir + `/calls.log"
+echo "$(date +%s.%N) PID=$$ ARGV: $*" | head -c 600 >> "` + dir + `/trace.log"; echo >> "` + dir + `/trace.log"
 S="` + st + `"
 touch "$S"
 L="$S.lock"; n=0; while ! mkdir "$L" 2>/dev/null; do p=$(cat "$L/pid" 2>/dev/null); if [ -n "$p" ]; then n=0; kill -0 "$p" 2>/dev/null || { rm -rf "$L"; continue; }; else n=$((n+1)); [ $n -gt 3000 ] && { rm -rf "$L"; n=0; }; fi; sleep 0.01; done; echo $$ > "$L/pid"; trap 'rm -rf "$L"' EXIT # état partagé par plusieurs processus : sed -i et ajouts ne se croisent pas ; un processus tué (SIGKILL de l'annulation) ne laisse pas son verrou (#367)
@@ -46,7 +47,7 @@ case "$1" in
       *) echo true ;;
     esac ;;
   update) : ;;
-  rm) n="$2"; [ "$n" = "-f" ] && n="$3"; sed -i "/^$n|/d" "$S" ;;
+  rm) n="$2"; [ "$n" = "-f" ] && n="$3"; { echo "$(date +%s.%N)   AVANT RM de $n : $(grep "^$n|" "$S" | cut -c1-700)"; } >> "` + dir + `/trace.log"; sed -i "/^$n|/d" "$S" ;;
   *) echo 27.0 ;;
 esac
 `
