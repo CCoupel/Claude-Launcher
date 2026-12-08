@@ -228,6 +228,24 @@
   dossier traversable ; un ancêtre non traversable (EACCES) est une erreur nommée, pas « absent ». Le canal d'exécution
   `Run` du compagnon n'admet que le git durci de la vérification (préfixe épinglé, sous-commandes `status`, `rev-parse
   --git-dir`, `for-each-ref`, `stash list`, `remote`) ; les autres lectures ont leur méthode dédiée.
+- **Audit sécurité LOT-2 (M1)** : la vérification git ne lit plus la configuration à la main (un scanner à limite de ligne se
+  laissait contourner) : le launcher demande à git sa configuration effective, **sans l'exécuter** (`git config --list
+  --no-includes -z`, environnement durci), et refuse (refus nommé, `Checked:false`) : toute clé qui peut lancer une
+  commande (`filter.*`, `alias.*`, `include*`, `core.fsmonitor|sshCommand|pager|editor|gitProxy|hooksPath|askPass`,
+  `diff.*.textconv|command`, `diff.external`, `merge.*.driver`, `*.helper`, `*.program`, `remote.*.vcs`, `*.process`…),
+  `extensions.worktreeConfig`, un `.git/commondir` ou `.git/config.worktree` ou `.git/gitdir`, **et toute lecture
+  tronquée, trop longue ou en erreur (échec fermé)**. Le pré-scan du fichier est conservé en seconde barrière, lui aussi
+  fermé sur erreur.
+- **Audit sécurité LOT-2 (M2)** : l'identité du dossier est opposée **dans le même exec** que la suppression : après `cd` +
+  `pwd -P` et AVANT `find -delete`, le script compare `stat -c '%i %W' .` à l'identité enregistrée (passée en argument),
+  y compris au premier passage ; différente → refus nommé (code 15), rien n'est supprimé (un dossier substitué entre la
+  vérification et la suppression n'est jamais vidé).
+- **Audit sécurité LOT-2 (mineurs)** : `Run`, `Lstat`, `ReadFile`, `Realpath`, `DirID` du compagnon sont limités au dossier
+  du projet exact (`/space/PROJETS/<cat>/<proj>`) et `Run` n'admet que des arguments fixes (liste blanche) ; `ReadFile` refuse
+  un lien ; l'annulation d'une création (`discardProject`) vérifie la propriété de l'objet et supprime le dossier par le
+  compagnon ; écriture du compagnon : aucun `mkdir -p` avant le contrôle de chaque composant, taille exacte vérifiée avant
+  le `mv` (une écriture tronquée n'est jamais validée) ; lecture : le chemin réel est celui lu ; repli de lecture : chemin
+  relatif validé, liens refusés.
 - **Limite connue (identité du dossier)** : sur un système de fichiers qui ne donne pas de date de naissance (`%W` = 0, ex. MooseFS), l'identité se réduit à l'inode ; un inode recyclé pour un dossier de même chemin, même uid, sur volume partagé, serait pris pour le même dossier (probabilité très faible, égalité exacte exigée). Remède possible pour une version ultérieure : un témoin posé dans le dossier à la création du projet. Accepté pour ce lot, à l'audit security.
 - Suppression du dossier : après les gardes, le compagnon se place dans le dossier (`cd`, `pwd -P` égal au chemin garanti)
   puis supprime son contenu (`find . -xdev -mindepth 1 -delete`) et le dossier (`rmdir`) : un composant du chemin remplacé
