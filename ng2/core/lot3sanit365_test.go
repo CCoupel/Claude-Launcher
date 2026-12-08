@@ -45,7 +45,6 @@ func TestMasqueSecretsOptionsCourtesEtNoms365(t *testing.T) {
 	for name, in := range map[string]string{
 		"-u user:pass":      "curl -u alice:" + s + " https://example.org",
 		"-p valeur":         "mysql -u root -p " + s + " db",
-		"-p collé":          "mysql -p" + s + " db",
 		"pass=":             "pass=" + s,
 		"passphrase":        "passphrase: " + s,
 		"passphrase=":       "ssh-add passphrase=" + s,
@@ -490,5 +489,74 @@ func TestMasqueOrdinaireInchangeEtCauseDArret365(t *testing.T) {
 	back, perr := ParseProjectState([]byte(js))
 	if perr != nil || back.Fail == nil || strings.Contains(back.Fail.Msg, "SECRET9") {
 		t.Errorf("état relu : %v %+v", perr, back.Fail)
+	}
+}
+
+// Vérification security LOT-3 : guillemet non fermé (masqué jusqu'à la fin de la ligne, jamais au-delà ni en deçà) et marques combinantes dans le nom ; phrases ordinaires à guillemets fermés intactes.
+func TestMasqueGuillemetNonFermeEtMarquesCombinantes365(t *testing.T) {
+	const s = "hunter2-S3CR3T"
+	for name, in := range map[string]string{
+		"guillemet non fermé":        `PASS="unterminated ` + s,
+		"guillemet simple non fermé": `PASS='unterminated ` + s,
+		"marque combinante":          "PASS̀WORD=" + s,
+		"marque combinante TOKEN":    "TOḰEN=" + s,
+		"milieu de ligne":            `x PASS="a b ` + s + ` autres mots`,
+		"--password":                 `--password "unterm ` + s,
+		"-p collé":                   `-p"unterm ` + s,
+		"marque + deux-points":       "TOK\u0301EN: \"x " + s,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := SafeJobMessage(in); strings.Contains(got, s) {
+				t.Errorf("message d'état %q : secret visible", got)
+			}
+			if got := phaseDetail(in); strings.Contains(got, s) {
+				t.Errorf("détail de phase %q : secret visible", got)
+			}
+			f := NewProjectFail(in, time.Now())
+			if strings.Contains(f.Msg, s) {
+				t.Errorf("NewProjectFail %q : secret visible", f.Msg)
+			}
+			if js, err := BuildClMeta(ProjectMeta{Team: []string{}, Seen: time.Now().UTC(), Fail: &f}); err != nil || strings.Contains(js, s) {
+				t.Errorf("cl.meta : %v %s", err, js)
+			}
+		})
+	}
+	// guillemet non fermé : la partie AVANT la clé reste lisible
+	if got := SafeJobMessage(`échec de la tâche PASS="unterminated ` + s); !strings.HasPrefix(got, "échec de la tâche PASS=") {
+		t.Errorf("le début de la phrase est perdu : %q", got)
+	}
+	// guillemet non fermé : la suite de la ligne est avalée (fail-closed, comportement verrouillé)
+	if got := SafeJobMessage(`x PASS="unterminated ` + s + ` suite du message`); strings.Contains(got, "suite du message") || strings.Contains(got, s) {
+		t.Errorf("guillemet non fermé : la suite de la ligne doit être masquée avec le secret : %q", got)
+	}
+	// phrases ordinaires avec guillemets FERMÉS : jamais défigurées
+	for _, in := range []string{`le fichier "config.yaml" est introuvable`, `impossible de lire 'notes.txt' puis "a.log"`, `message : "bonjour" et 'au revoir'`} {
+		if got := SafeJobMessage(in); got != in {
+			t.Errorf("phrase ordinaire défigurée : %q → %q", in, got)
+		}
+	}
+}
+
+// Résidus du guillemet non fermé SANS « = » collé : option courte collée (-p"…), clé suivie d'un espace ou de « : » puis d'un guillemet non fermé.
+// Rouge sur c88f0f83 tant que ces formes ne sont pas masquées (signalé à dev-backend).
+func TestMasqueGuillemetNonFermeSansEgal365(t *testing.T) {
+	const s = "hunter2-S3CR3T"
+	for name, in := range map[string]string{
+		"token deux-points": `token: "unterm ` + s,
+		"-p collé":          `-p"unterm ` + s,
+		"sans égal":         `PASS "unterm ` + s,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := SafeJobMessage(in); strings.Contains(got, s) {
+				t.Errorf("message d'état %q : secret visible", got)
+			}
+			if got := phaseDetail(in); strings.Contains(got, s) {
+				t.Errorf("détail de phase %q : secret visible", got)
+			}
+			f := NewProjectFail(in, time.Now())
+			if strings.Contains(f.Msg, s) {
+				t.Errorf("NewProjectFail %q : secret visible", f.Msg)
+			}
+		})
 	}
 }
