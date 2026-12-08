@@ -145,6 +145,7 @@ exit 0
 	if err != nil {
 		t.Fatal(err)
 	}
+	coCompanion372(t, dir, e)
 	return upg327{dir: dir, e: e, key: key, obj: obj}
 }
 
