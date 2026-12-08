@@ -254,6 +254,9 @@
   uid, sans élévation) ; (3) repli de lecture dans le conteneur du projet : le lien n'est testé que sur le dernier composant ;
   (4) annulation d'une création : si la propriété de l'objet ne peut pas être vérifiée (échec momentané), l'objet n'est pas
   retiré et reste orphelin — l'échec est journalisé (« objet orphelin »), pas silencieux.
+- **Suppression locale de l'admin (#365, F2/I3)** : `LocalDeleteFS.RemoveAll` revérifie juste avant la suppression (ni lien, ni
+  chemin passant par un lien) ; la garde du dossier de l'admin impose la profondeur exacte du projet connu (`Depth`, jamais
+  une catégorie entière).
 - **Limite connue (identité du dossier)** : sur un système de fichiers qui ne donne pas de date de naissance (`%W` = 0, ex. MooseFS), l'identité se réduit à l'inode ; un inode recyclé pour un dossier de même chemin, même uid, sur volume partagé, serait pris pour le même dossier (probabilité très faible, égalité exacte exigée). Remède possible pour une version ultérieure : un témoin posé dans le dossier à la création du projet. Accepté pour ce lot, à l'audit security.
 - Suppression du dossier : après les gardes, le compagnon se place dans le dossier (`cd`, `pwd -P` égal au chemin garanti)
   puis supprime son contenu (`find . -xdev -mindepth 1 -delete`) et le dossier (`rmdir`) : un composant du chemin remplacé

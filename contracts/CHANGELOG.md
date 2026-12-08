@@ -2,6 +2,11 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261208] — v7.2.0 LOT-3 : mineurs de la revue et de l'audit LOT-6 (#365)
+
+- **[CHANGED]** `user-backends.md` §6 : `badTextRune` filtre aussi U+2028/2029, U+200B–200D, U+FEFF ; masquage des phases : `pass`/`passphrase`/`pat`/`cred`, `echo <secret> |`, options courtes `-u`/`-p` (liste blanche étroite) ; réduction de `cl.meta` : cause à 120 puis 60 caractères avant de vider l'équipe.
+- **[CHANGED]** `project-delete.md` §2.6 : suppression locale revérifiée avant `RemoveAll` (F2) ; `Depth` pour la garde de l'admin (I3).
+
 ## [20261207] — v7.2.0 LOT-2 : conteneur compagnon de fichiers (#363) — plan `plan-v7.2.0.md`, ADR 0002
 
 - **[NEW]** `user-backends.md` §4 bis « Routage des fichiers d'un projet » (LOT-2.2, #372) — toute lecture/écriture de fichier du dossier d'un projet par le compagnon, ouvert ou fermé ; écriture de `env.yaml` avec condensé attendu (`conflict`) ; verrou d'écriture par projet ; `cl-tmux.conf` dans `/tmp` du conteneur du projet ; compagnon absent/pas prêt = refus nommé immédiat (création en tâche de fond) ; exception à valider : lecture seule de repli par exec si le conteneur du projet tourne, aucune écriture hors compagnon.

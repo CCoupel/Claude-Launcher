@@ -621,6 +621,14 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
   `find <dossier> -xdev -mindepth 1 -delete` et `rmdir` ; jamais `.claude`, jamais hors du dossier du projet (le
   chemin est reconstruit par le launcher et comparé, aucun repli). Délai long (15 min), reprise sûre : un `find`
   interrompu laisse un dossier partiel, la relance (trace gardée) le termine ; dossier déjà absent = étape sautée.
+- **Masquage des secrets des phases (#365)** : en plus des noms de clés (`key`, `token`, `secret`, `password`, `pwd`,
+  `credential`, `auth`), sont masqués les noms courts `pass`, `passphrase`, `pat`, `cred` (seuls ou en composant : `GH_PAT=`,
+  `db_pass:` ; jamais « path »), le secret de `echo <secret> |` et la valeur des options courtes `-u` / `-p` (séparée,
+  `=` ou collée) — **par défaut**, sauf pour une liste blanche étroite de commandes sans secret (`mkdir -p`, `sudo -u`,
+  `su`, `cp`, `mv`, `ln`, `install`, `rm`, `ls`, `tar`, `chown`, `chmod`, `mktemp`, `useradd`, `usermod`, `ps`, `id`,
+  `git`) ; en cas de doute on masque.
+- **État du projet (#365)** : dépassement des 4 Kio de `cl.meta` / `state.json` : la cause d'arrêt est d'abord ramenée à
+  120 puis **60 caractères** ; l'équipe n'est vidée qu'en dernier recours.
 - **Création d'un projet (revue LOT-2.3)** : le compagnon est garanti **prêt avant la moindre création** (aucun objet, aucun
   dossier) : créé s'il manque, puis attendu jusqu'à « running » (outils standard compris) — attente **bornée** (2 min),
   **annulable**, avec la progression « compagnon de fichiers » ; état terminal (erreur, pause, refus du pool) ou délai =
@@ -1272,7 +1280,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     cette cause relue est **datée** : `at` = `State.FinishedAt` du conteneur (`docker inspect`, même lecture bornée) ;
     date absente ou nulle → sans date, comme avant.
   - **[CHANGED #336, LOT-6.3] Filtrage** : `msg` est assaini par `SanitizeFailText` — contrôles C0, DEL, **C1
-    (U+0080–U+009F)**, **bidi** (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), `<`, `>` et retours remplacés par
+    (U+0080–U+009F)**, **bidi** (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), **séparateurs U+2028/U+2029 et invisibles U+200B–U+200D, U+FEFF** (#365), `<`, `>` et retours remplacés par
     une espace, espaces réduites, 300 caractères au plus. La lecture de l'état (`ParseProjectState`) **refuse** les mêmes
     caractères dans toutes ses chaînes (`branch`, `head`, `tpl`, `team`, `fail.msg`) : état « illisible ».
   - **[CHANGED #336, LOT-6.3] Taille** : l'état écrit reste ≤ 4 Kio. S'il dépasse, le launcher le **réduit dans cet
