@@ -216,6 +216,9 @@ func (sp Space) DeleteProjectObject(e Engine, cat, name string) error {
 	return e.removeObject(obj)
 }
 
+// ObjectGone : objectGone pour les appelants hors du paquet.
+func (e Engine) ObjectGone(obj string) (gone, known bool) { return e.objectGone(obj) }
+
 // objectGone : réponse DÉFINITIVE de l'API sur l'existence de l'objet — gone vrai = il n'existe plus ; known faux = réponse impossible (réseau, autorisation, outil absent) : jamais « absent » déduit d'un texte d'erreur.
 // docker/podman : liste filtrée par nom, comparaison EXACTE du nom ; k8s : `get --ignore-not-found`.
 func (e Engine) objectGone(obj string) (gone, known bool) {

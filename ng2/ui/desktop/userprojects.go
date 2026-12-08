@@ -1451,6 +1451,11 @@ func (u *userSpace) deleteTarget(id string) (core.DeleteTarget, string, string, 
 	}
 	e, p, ok := u.owned(id)
 	hasObject := ok
+	if ok { // la découverte est un cache : l'objet a pu disparaître HORS du launcher — réponse définitive de l'API (reprise, donc preuve de propriété exigée)
+		if gone, known := e.ObjectGone(e.ObjectName(cat, name)); known && gone {
+			hasObject = false
+		}
+	}
 	if !ok { // objet disparu (suppression interrompue après l'objet) : le projet reste dans la TRACE — la relance reprend au dossier
 		var found bool
 		if e, found = u.traced(bn, cat, name); !found {

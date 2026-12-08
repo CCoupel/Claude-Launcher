@@ -99,7 +99,7 @@ func (e Engine) MigrateFilesMode(ctx context.Context, note func(MigrationAction)
 			if p.Running { // découverte (cache)
 				continue
 			}
-			if _, running, ok := pe.UserBootState(p.Object); !ok || running { // état RELU juste avant le patch : un projet ouvert entre-temps (ou illisible) n'est jamais touché
+			if !pe.stillClosed(p.Object) { // état RELU juste avant le patch : un projet ouvert entre-temps (ou illisible) n'est jamais touché
 				continue
 			}
 			if idx, ierr := pe.filesModeVarIdx(p.Object); ierr == nil && idx >= 0 && pe.removeFilesModeVar(p.Object) == nil {
@@ -116,4 +116,10 @@ func (e Engine) MigrateFilesMode(ctx context.Context, note func(MigrationAction)
 // UserBootState : (obsolète, en marche) de l'objet lus sur le backend à l'instant ; ok faux : illisible. Pour les appelants hors du paquet (réglages d'un projet).
 func (e Engine) UserBootState(obj string) (outdated, running, ok bool) {
 	return e.userBootOutdated(obj)
+}
+
+// stillClosed : le projet est CERTAINEMENT fermé à l'instant (état relu sur le backend ; illisible = faux).
+func (e Engine) stillClosed(obj string) bool {
+	_, running, ok := e.UserBootState(obj)
+	return ok && !running
 }
