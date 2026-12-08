@@ -1493,6 +1493,6 @@ Drain puis suppression et recréation du compagnon, sans toucher au stockage ; a
 
 ### `projectDeleteInfo` / `projectDelete` **[CHANGED]**
 - Formes inchangées (`project-delete.md` §2.1). Compagnon indisponible ou git absent du compagnon :
-  `projectDeleteInfo` → `{ "ok": false, "msg": "…" }` sans `token` ; `projectDelete` → refus avant toute étape,
+  `projectDeleteInfo` → `{ "ok": false, "msg": "…", "blockKind": "companion|git" }` sans `token` (`blockKind` : `companion` = compagnon indisponible, `git` = git absent du compagnon ; champ structuré, l'interface ne déduit jamais la cause du texte) ; `projectDelete` → refus avant toute étape,
   `steps` vide (M2 A).
 - L'étape `dossier` ne rend plus jamais « dossier vidé, conservé (point de montage) ».

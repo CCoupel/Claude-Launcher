@@ -304,7 +304,7 @@ func (u *userSpace) invalidateSoft(id string, running *bool) {
 				if core.UserProjectID(p.Backend, p.Category, p.Project) == id && p.Running != *running {
 					nd := *d
 					nd.projects = append([]core.UserProject(nil), d.projects...)
-					nd.projects[i].Running, nd.projects[i].FilesMode = *running, false // sondé : ouvert ou arrêté, jamais « fichiers »
+					nd.projects[i].Running = *running // sondé : ouvert ou arrêté
 					u.proj.disc[p.Backend] = &nd
 					break
 				}
@@ -1326,7 +1326,7 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 	if aerr != nil {
 		return refusal("", "invalid", aerr.Error()), nil
 	}
-	open := p.Running || p.FilesMode // un conteneur en mode « fichiers » est actif : arrêté avant le renommage (jamais renommé en marche)
+	open := p.Running // arrêté avant le renommage (jamais renommé en marche)
 	if a.Confirm == "" {
 		sort.Slice(changes, func(i, j int) bool { return changes[i]["key"] < changes[j]["key"] })
 		return map[string]any{"ok": false, "recreate": map[string]any{"token": e.RecreateToken(e.ObjectName(p.Category, p.Project), args),
@@ -1524,7 +1524,12 @@ func (u *userSpace) projectDeleteInfo(a userProjArgs) (any, error) {
 	}
 	info, err := core.DeleteInfo(context.Background(), t)
 	if err != nil {
-		return refusal("", "invalid", err.Error()), nil
+		r := refusal("", "invalid", err.Error())
+		var blk core.DeleteBlocked
+		if errors.As(err, &blk) { // blocage structuré (M2 A) : l'interface ne déduit plus la cause du texte
+			r["blockKind"] = blk.Kind
+		}
+		return r, nil
 	}
 	return map[string]any{"ok": true, "state": info.State, "session": info.Session, "storage": info.Storage, "git": info.Git,
 		"keep": info.Keep, "remove": info.Remove, "token": info.Token, "note": info.Note}, nil

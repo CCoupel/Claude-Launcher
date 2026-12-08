@@ -92,6 +92,7 @@
   est retiré). Projet de l'admin : en local, sans changement. Classe « Projets et backends ».
 - `projectDelete` passe aussi par le compagnon (re-vérification git, suppression du dossier sous l'uid du projet), dans
   l'ordre du §2.6. Sans `deleteStorage`, le compagnon sert à la re-vérification git, puis l'objet est supprimé.
+- **`blockKind`** **[NEW LOT-2.3]** : la réponse de blocage porte `blockKind` ∈ `companion` (compagnon indisponible) | `git` (git absent du compagnon) ; l'interface choisit l'écran d'après ce champ, jamais d'après le texte.
 - **Compagnon indisponible** (absent, en démarrage, en erreur, backend injoignable) **ou git absent du compagnon**
   (outils standard non installés) : `projectDeleteInfo` répond `{ok:false, msg}` avec la cause nommée, sans `token`, et
   `projectDelete` refuse **avant toute suppression** : « suppression impossible : <cause> — rien n'a été supprimé »

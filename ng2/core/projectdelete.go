@@ -449,6 +449,11 @@ type DeleteInfoResult struct {
 
 const deleteStaleNote = "comparaison avec le dernier état connu du remote : un push fait ailleurs ou un remote changé depuis n'est pas vu"
 
+// DeleteBlocked : suppression bloquée avant toute action (projet d'utilisateur) — Kind : "companion" (compagnon de fichiers indisponible) | "git" (git absent du compagnon). Champ `blockKind` de projectDeleteInfo.
+type DeleteBlocked struct{ Kind, Msg string }
+
+func (b DeleteBlocked) Error() string { return b.Msg }
+
 // DeleteInfo : état, session, git durci, listes, jeton. Une session existante : aucune lecture, aucun jeton.
 func DeleteInfo(ctx context.Context, t DeleteTarget) (DeleteInfoResult, error) {
 	r := DeleteInfoResult{State: t.State, Storage: t.Dir, Keep: nonNilItems(t.Keep), Remove: nonNilItems(t.Remove), Note: deleteStaleNote}

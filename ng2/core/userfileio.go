@@ -156,10 +156,10 @@ func (e Engine) ProjectFilesKey(cat, name string) string {
 // CompanionDeleteReady : le compagnon est prêt ET git y est présent (outils standard) — sinon refus nommé, rien n'est supprimé (project-delete.md §2.1). Jamais d'attente ni de démarrage du projet.
 func (e Engine) CompanionDeleteReady(ctx context.Context) error {
 	if err := e.companionUsable(ctx); err != nil {
-		return err
+		return DeleteBlocked{Kind: "companion", Msg: err.Error()}
 	}
 	if st := e.CompanionStatus(); !st.DeleteOK() {
-		return e.companionErr(errors.New("outils standard non installés : git absent du compagnon"))
+		return DeleteBlocked{Kind: "git", Msg: e.companionErr(errors.New("outils standard non installés : git absent du compagnon")).Error()}
 	}
 	return nil
 }
