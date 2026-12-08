@@ -1774,11 +1774,9 @@ function stPageHub(p) {
 const LAYOUT_LABELS = { top: 'Leader en haut', left: 'Leader à gauche' }; // #153
 
 // ── Projet (#148, LOT-3.2) : projectSettings / projectApply ─────────────────
-// Projet fermé (#353, contrat auth.md §4) : le mode « fichiers » est un état INTERNE et transitoire du serveur — une action (lecture à l'affichage, écriture à l'enregistrement) démarre le
-// conteneur, lit ou écrit, puis le referme. L'écran ne propose ni bouton ni choix : il dit seulement l'attente.
+// Projet fermé (v7.2.0, #372) : les fichiers sont lus et écrits par le compagnon de fichiers du backend, immédiatement, sans démarrer le projet : plus d'état d'attente « fichiers » sur la page
+// Environnement (progression courte « Chargement… » / « Enregistrement… » seulement). PJ_READ_MSG ne sert plus que la zone « Supprimer » (retirée en LOT-2.3, #373).
 const PJ_READ_MSG = '⏳ Lecture des fichiers du projet…';
-const PJ_READ_HINT = 'le conteneur est démarré le temps de la lecture, puis refermé (de 10 à 60 s)';
-const PJ_WRITE_MSG = '⏳ Écriture dans le projet…';
 const PJ_NEXT_OPEN = 'Appliqué à la prochaine ouverture.';
 const pjRowStopped = (path) => { try { const r = typeof rowOf === 'function' ? rowOf(path) : null; return !!(r && r.stopped); } catch (e) { return false; } };
 const PJ_LISTS = ['packages', 'setup', 'on_start', 'watch', 'local'];
@@ -1893,15 +1891,7 @@ function stPageProjet(p) {
   const h = el('h4', '', 'Projet — ' + name);
   if (pj && pj.data) h.appendChild(el('span', 'pill', pj.data.open ? 'ouvert' : 'fermé'));
   p.append(h, el('p', 'ex', 'Ce qui est propre à ce projet. Le reste vient du template (violet) et du launcher (bleu).'));
-  if (!pj || pj.loading) { // projet fermé d'un utilisateur : lecture des fichiers (conteneur démarré puis refermé par le serveur), champs grisés
-    if (pj && stUserSpace() && pjRowStopped(pj.path)) {
-      p.appendChild(el('p', 'note', PJ_READ_MSG + ' ' + PJ_READ_HINT));
-      const ph = el('div'); ph.id = 'pjf-reading';
-      ph.appendChild(stForm(['Paquets', 'setup', 'on_start', 'Variables'].map((l) => [l, Object.assign(stArea('', () => {}, 2), { disabled: true }), ''])));
-      p.appendChild(stBox('Environnement du conteneur', ph, el('span', 'dim', PJ_READ_HINT)));
-    } else p.appendChild(el('p', 'dim', 'Chargement…'));
-    return;
-  }
+  if (!pj || pj.loading) { p.appendChild(el('p', 'dim', 'Chargement…')); return; } // projet ouvert ou fermé : lecture immédiate (compagnon), progression courte seulement
   if (pj.err) { // échec : cause nommée et « Réessayer » (pas d'édition YAML dans l'espace utilisateur)
     p.appendChild(el('div', 't-red', 'Lecture impossible : ' + pj.err + (stUserSpace() ? '' : ' — utiliser « Éditer en YAML ».')));
     if (stUserSpace()) { const rt = el('button', 'btn sm', 'Réessayer'); rt.id = 'pjf-retry'; rt.onclick = async () => { await pjLoad(); stRender(); }; p.appendChild(rt); }
@@ -2139,7 +2129,7 @@ function pjFoot(f) {
   } else if (!pj || pj.loading) {
     left.appendChild(el('span', 'dim', 'Chargement…'));
   } else if (pj.saving) {
-    left.appendChild(el('span', 'dim', stUserSpace() && pjRowStopped(pj.path) ? PJ_WRITE_MSG : 'Enregistrement…'));
+    left.appendChild(el('span', 'dim', 'Enregistrement…'));
   } else left.appendChild(el('span', 't-green', '✓ valide'));
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
@@ -2160,7 +2150,7 @@ async function pjSave() {
   if (ch.length) arg.env = { mtime: pj.mtime, changes: ch };
   if (pjOptChanged()) arg.options = pjOptArg();
   let r;
-  pj.saving = true; pj.res = null; stRender(); // attente visible (champs grisés) : un projet fermé est démarré le temps de l'écriture puis refermé
+  pj.saving = true; pj.res = null; stRender(); // attente visible (champs grisés) : écriture par le compagnon, sans démarrer le projet
   try { r = await call('projectApply', arg); } catch (e) { pj.saving = false; if (stUserSpace()) { pj.res = { msg: stErrText(e) }; } stRender(); return; }
   pj.saving = false;
   if (pjOptHandle(r, arg)) return; // options : refus par champ / recréation à confirmer
