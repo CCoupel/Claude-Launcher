@@ -31,7 +31,7 @@ echo "$*" >> "` + dir + `/calls.log"
 ` + compReadyDocker + `case "$1" in
   ps) : ;;
   create) echo newid ;;
-  inspect) echo true ;;
+  inspect) case "$*" in *cl.user*) echo github-9 ;; *) echo true ;; esac ;;
   exec) ` + slow + `; exit 1 ;;
   *) : ;;
 esac

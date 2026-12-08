@@ -106,7 +106,7 @@ func TestCreateUndoneOnCloneAndInitFailure302(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r, sp, e := ptools(t)
 			script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\necho \"$*\" >> " + r.log + "\n" + compReadyDocker +
-				"case \"$1\" in\n  exec) case \"$*\" in *\" git \"*) echo 'fatal: échec' >&2; exit 128 ;; esac ;;\n  create) echo newid ;;\n  ps) : ;;\n  inspect) echo true ;;\nesac\nexit 0\n"
+				"case \"$1\" in\n  exec) case \"$*\" in *\" git \"*) echo 'fatal: échec' >&2; exit 128 ;; esac ;;\n  create) echo newid ;;\n  ps) : ;;\n  inspect) case \"$*\" in *cl.user*) echo github-9 ;; *) echo true ;; esac ;;\nesac\nexit 0\n"
 			_ = os.WriteFile(filepath.Join(r.dir, "docker"), []byte(script), 0o755)
 			if err := sp.CreateProjectFull(t.Context(), e, "cat", "rate", opts); err == nil {
 				t.Fatal("échec attendu")
