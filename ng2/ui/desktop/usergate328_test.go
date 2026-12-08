@@ -280,7 +280,7 @@ func filesOnlyDock328(t *testing.T) *ut4 {
 
 // ── #337 : Rafraîchir un projet arrêté ──
 
-// slowDock337 : les exec « true » (attente du conteneur) échouent les n premières fois — conteneur lent à répondre.
+// slowDock337 : les exec « true » (attente du conteneur) du PROJET — jamais ceux du compagnon (sa sonde de prêt, nom « --files- ») — échouent les n premières fois — conteneur lent à répondre.
 func slowDock337(t *testing.T, n int) *ut4 {
 	t.Helper()
 	u := ut4Start(t)
@@ -289,7 +289,7 @@ func slowDock337(t *testing.T, n int) *ut4 {
 		t.Fatal(err)
 	}
 	patch := fmt.Sprintf(`  exec)
-    case "$*" in *" true") c=$(cat "$F/tcount" 2>/dev/null || echo 0); echo $((c+1)) > "$F/tcount"; [ "$c" -ge %d ] || exit 1 ;; esac
+    case "$*" in *--files-*) : ;; *" true") c=$(cat "$F/tcount" 2>/dev/null || echo 0); echo $((c+1)) > "$F/tcount"; [ "$c" -ge %d ] || exit 1 ;; esac
     ctr=""`, n)
 	s := strings.Replace(string(b), "  exec)\n    ctr=\"\"", patch, 1)
 	if s == string(b) {
