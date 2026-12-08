@@ -528,14 +528,75 @@ defaults: { backend: podman, image: docker.io/library/debian:12 }
   les backends déclarés.
 - **Windows** : backends distants seulement ; le partage vu du poste est relié aux chemins Linux
   par `hubs.<machine>.paths` (voir [Installation — Windows](#windows)).
-- **Réglages d'un projet fermé** (#353) : pas de bouton dédié. Lire ou enregistrer démarre le projet en interne,
-  puis le referme ; la ligne affiche `◐ lecture…` / `◐ écriture…`. Comptez 10 à 60 s par action sur Kubernetes.
-  Les réglages se lisent dans `.claude-launcher/env.yaml` ; `gh` est un outil requis du démarrage, pas un paquet.
+- **Réglages d'un projet fermé** (v7.2.0) : le launcher ne démarre plus aucun conteneur de projet pour lire ou
+  enregistrer un réglage. Tout passe par le **compagnon de fichiers** de votre backend (voir ci-dessous) : lecture et
+  écriture de `.claude-launcher/env.yaml`, couleur, mise en page, « masquer inactif ». Un projet ouvert est lu et écrit
+  de la même façon. L'écriture de `env.yaml` vérifie le contenu lu à l'ouverture : si le fichier a changé entre-temps,
+  rien n'est écrit et le launcher demande de recharger. `gh` est un outil requis du démarrage, pas un paquet.
+- **Compagnon de fichiers** (v7.2.0) : un conteneur permanent, sans session, **un par utilisateur × backend** (pour un
+  pool, un seul sur une des machines du pool). Il monte le dossier `PROJETS/` du stockage du backend, jamais `.claude`.
+  Un nouveau projet apparaît dans ce dossier sans nouveau montage. Il se nomme `cl-<h8>--files-<backend>` (lisible : utilisateur
+  et backend), a une limite de 512 Mi de mémoire sur Kubernetes, et installe au démarrage les outils
+  standard des projets (`tmux git curl sudo gh`, même liste que les conteneurs de projet).
+  - États affichés dans la fiche du backend : `running` (prêt), `starting` (en cours de création ou de démarrage, avec sa
+    phase), `error` avec une cause nommée (`tools`, `image`, `storage`, `shared`, `unreachable`, `newer`, `crashloop`),
+    `paused`, `absent`. `crashloop` : le compagnon est tué en boucle (par exemple OOMKilled répété) ; le bouton
+    « ↻ Recréer » est la seule action (aucune relance automatique).
+  - **Création d'un projet** : le compagnon doit être prêt avant toute création ; le launcher l'attend jusqu'à **2 min**
+    (annulable, progression « compagnon de fichiers »). Passé ce délai, ou sur un état terminal, la création est refusée
+    par un message nommé : rien n'est créé, ni dossier ni objet.
+  - Si le compagnon est indisponible, lectures, réglages, création et suppression sont refusés avec la cause et un lien
+    vers la fiche du backend. Ouvrir, Fermer, F5 et les sessions n'en dépendent pas.
+  - Si git manque dans le compagnon (installation des outils en échec), les réglages restent possibles, mais la
+    **suppression du projet est refusée** avant toute action.
+  - **Repli sur docker < 26 ou podman < 5** (moteur sans sous-chemin de volume) : le compagnon monte le volume entier,
+    donc `.claude` (connexion claude, historique) est visible. Une ligne « ℹ `.claude` visible » s'affiche dans la fiche
+    du backend ; mettre le moteur à jour supprime ce repli à la recréation suivante.
 - **Launcher arrêté** : la session du conteneur (claude et ses teammates) continue ; au relancement,
   NG2 la retrouve et rattache sa fenêtre.
 - **Plusieurs launchers sur un même projet** : un seul le pilote ; les autres peuvent le rejoindre en
   lecture seule ou en prendre la main (l'ancien propriétaire passe alors en lecture seule, et reprend
   la main par Entrée sur le projet).
+
+### Pools : volume partagé (v7.2.0)
+
+Un pool de machines (docker ou podman) peut placer un projet sur **n'importe laquelle** de ses machines. Le dossier
+du projet doit donc être visible de toutes : **le volume du backend doit être partagé** (NFS, MooseFS…).
+
+- **Vérification** : le launcher écrit un petit fichier repère et vérifie qu'il est vu depuis chaque machine ; rien
+  d'autre n'est écrit hors de `PROJETS/<catégorie>/<projet>/`. Une machine injoignable est signalée injoignable, jamais
+  « non partagée ».
+- **Refus** : un pool dont le volume n'est pas partagé est refusé à l'enregistrement, sans rien écrire. Un pool déjà
+  enregistré dans ce cas passe **`refused`** dès le premier constat : ses projets restent intacts, seul « Fermer » reste
+  possible. La levée est automatique au premier test qui voit le repère partout.
+- **Limites** : 10 machines par pool, 5 pools par utilisateur.
+- **Migration** : un pool à volume local est refusé à la mise à jour (voir [Passage à la v7.2.0](#passage-à-la-v720)).
+
+### Suppression d'un projet (v7.2.0)
+
+Supprimer un projet d'utilisateur est fait par le **compagnon de fichiers**, projet fermé ou ouvert, sans démarrer le
+conteneur du projet. L'ordre est : vérification (compagnon prêt, git présent, « tout est poussé », garde du dossier) →
+**objet** du projet (conteneur ou StatefulSet, jamais le volume) → **dossier entier** supprimé par le compagnon (si le
+dossier est demandé à la suppression) → entrées du launcher. La trace de la suppression est retirée en dernier.
+
+- **Refus avant toute suppression** si le compagnon est indisponible ou si git est absent dans le compagnon.
+- **Échec en cours de route** : si le dossier reste (interruption, délai), l'objet est déjà retiré, la **trace est
+  gardée** et le projet reste listé avec l'erreur nommée. « Supprimer » peut être relancé : les étapes faites sont
+  sautées.
+- **Reprise sûre** : la reprise ne supprime le dossier que s'il est celui du projet supprimé (identité du dossier
+  enregistrée dans la trace). Sinon elle est refusée et rien n'est supprimé.
+- **« Purger la trace »** n'efface que la trace ; le dossier est alors conservé.
+- **Hub Windows** : un hub Windows ne peut pas supprimer un projet de conteneur ; la suppression est refusée.
+- **Annulation d'une création** (côté utilisateur) : `createCancel` arrête le clonage ou l'attente de démarrage et
+  défait la création (objet, dossier créé par cet appel, entrée). Il n'est pas aligné sur l'annulation de l'admin, qui
+  n'est possible que jusqu'au démarrage.
+
+### Masquage des secrets dans les messages (v7.2.0)
+
+Les mots de passe, jetons et secrets qui apparaissent dans les commandes affichées (clés `key`, `token`, `secret`,
+`password`, `pass`, `pat`, `cred`, options `-u`/`-p` et options longues comme `--password` ou `--token`, `echo <secret> |`)
+sont masqués par défaut. **Limites connues** : un heredoc multi-lignes et `echo <secret> > fichier` ne sont pas
+détectés. Les caractères invisibles (U+200B–U+200D, U+2028/2029, U+FEFF…) sont retirés des messages.
 
 ### Paquets, `setup` et délais d'un conteneur (v7.1.1)
 
@@ -623,6 +684,24 @@ Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
 4. **tmpfs** : le conteneur doit avoir un tmpfs (`/dev/shm` ou `$XDG_RUNTIME_DIR`), sans lequel les variables de session ne sont pas posées.
 
 Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
+
+## Passage à la v7.2.0
+
+1. **Pools à volume local : refusés** ([BREAKING]) : un pool docker/podman dont le volume n'est pas partagé entre ses
+   machines passe `refused` à la mise à jour, ses projets restent intacts (seul « Fermer » est permis). Avant la mise
+   en PROD, inventorier ces pools et leur donner un volume partagé (NFS, MooseFS…).
+2. **Compagnon de fichiers** : créé automatiquement pour chaque utilisateur × backend qui a des projets. La première
+   création d'un projet attend qu'il soit prêt (2 min au plus).
+3. **Mode « fichiers » retiré** : les projets restés dans ce mode sont arrêtés au premier démarrage de la 7.2.x (rien
+   n'est supprimé ni vidé ; un projet ouvert n'est pas touché). Le nettoyage est rejoué à chaque démarrage tant que
+   la 7.2.x est installée.
+4. **Suppression sur Kubernetes** : le dossier du projet est supprimé **entièrement** par le compagnon (la 7.1.1 le
+   vidait et conservait le dossier vide).
+5. **Suppressions interrompues avant la 7.2.0** : leur trace n'a pas d'identité de dossier ; le launcher ne supprime
+   pas le dossier restant. Il faut le retirer à la main, puis « Purger la trace ».
+
+Détails : [`CHANGELOG.md`](CHANGELOG.md) (section 7.2.0), [`docs/adr/0002-conteneur-compagnon.md`](docs/adr/0002-conteneur-compagnon.md)
+et `contracts/user-backends.md` §4 bis.
 
 ## Passage à la v7.1.1 (depuis la v7.0.0)
 

@@ -91,6 +91,27 @@ refuser de démarrer.
 - **Audit** : ce repli est un point d'attention de l'audit `security` de fin de LOT-2 (garde de chemin, absence
   d'accès à `.claude` par les commandes du launcher, journalisation).
 
+## Audit sécurité LOT-2 : état final et limites acceptées
+
+Audit `security` (2026-12-08, rapports `security-20261208-190500` et `-201500`) : les majeurs M1 (configuration git) et
+M2 (identité du dossier) sont **clos** ; les mineurs m1, m2, m4, m5, m6 sont clos et m3 est atténué. Résidus acceptés
+(voir `contracts/project-delete.md` §2.6, « Limites connues ») :
+
+1. **Configuration git** : lue puis `status` lancé dans un second exec ; un processus de même uid peut la modifier entre
+   les deux (fenêtre étroite, sans élévation).
+2. **Liste noire** : `trace2.*` et les suffixes `command` ne sont pas encore couverts (aucune commande concernée n'est
+   lancée).
+3. **Repli de lecture** dans le conteneur du projet : seul le dernier composant est testé `-L` (pas de `realpath`) ;
+   lecture seule, sous l'uid du projet.
+4. **Annulation d'une création** : si `ownerOf` échoue transitoirement, l'objet reste orphelin (échec journalisé, nettoyable) ;
+   le dossier, créé par cet appel, est supprimé sans identité.
+
+**Identité du dossier sur MooseFS** : `%W` vaut 0 (pas de date de naissance), l'identité se réduit à l'inode. Un inode
+recyclé pour un dossier de même chemin, même uid, sur volume partagé, serait pris pour le même dossier : probabilité très
+faible, égalité exacte exigée. Le remède « témoin » (un fichier posé à la création) est **écarté** : le projet, qui a
+l'uid du backend, pourrait le falsifier ; il ne protège que contre l'accident. Le remède retenu est la comparaison
+d'inode dans le **même exec** que la suppression (M2).
+
 ## Conséquences
 
 - **Positives** : réglages et suppression d'un projet fermé immédiats (un exec au lieu d'un démarrage) ; un seul chemin
