@@ -70,7 +70,6 @@ type userSpace struct {
 	ghNotices    map[string]string // bandeaux nommés de la dernière ouverture (kind github-… → texte), sous tabs.mu
 	usageCache   userUsageCache    // consommation de l'utilisateur, lue par le launcher avec son jeton claude (#286)
 	resumeCache  userResumeCache   // dernière conversation par projet (icône ↺, #281)
-	closedEnv    sync.Map          // objet → closedEnvText : dernier texte lu par l'action d'affichage d'un projet fermé (#353)
 	msCache      userMsCache       // milestones par projet (REST GitHub, #281)
 	ghOAuth      core.MemToken     // jeton de la connexion (X-Forwarded-Access-Token) : mémoire seulement, effacé à la libération de l'instance (#281)
 	doneOnce     sync.Once

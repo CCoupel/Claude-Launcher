@@ -48,6 +48,7 @@ type companion struct {
 	mu        sync.Mutex
 	state     CompanionState
 	known     bool
+	setAt     time.Time // dernière pose de l'état (relecture récente : companionFresh)
 	retryStep int       // outils standard : 1 → 2 → 4 → 8 → 16 → 30 min
 	nextRetry time.Time // prochain nouvel essai des outils (zéro : aucun en attente)
 	host      string    // pool : serveur du compagnon (adresse), appris à la dernière lecture
@@ -81,6 +82,17 @@ func (e Engine) forgetCompanion() {
 func (e Engine) CompanionOps() int { return e.supervisor().life.Ops() }
 
 // CompanionStatus : dernier état connu (cache de la réconciliation) — jamais une lecture du backend. Jamais lu : « absent ».
+// companionStateAge : ancienneté de l'état en cache (grande si jamais lu).
+func (e Engine) companionStateAge() time.Duration {
+	c := e.supervisor()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.known {
+		return time.Hour
+	}
+	return time.Since(c.setAt)
+}
+
 func (e Engine) CompanionStatus() CompanionState {
 	c := e.supervisor()
 	c.mu.Lock()
@@ -108,7 +120,7 @@ func (c *companion) set(s CompanionState) CompanionState {
 	} else {
 		s.Since = time.Now().UTC().Format(time.RFC3339)
 	}
-	c.state, c.known = s, true
+	c.state, c.known, c.setAt = s, true, time.Now()
 	c.mu.Unlock()
 	return s
 }

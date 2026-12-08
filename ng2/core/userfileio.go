@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -38,10 +39,14 @@ func UserFileSum(content []byte, has bool) string {
 // companionUsable : le compagnon du backend est utilisable maintenant (cache, puis une relecture). Sinon : création lancée EN ARRIÈRE-PLAN (jamais d'attente : un affichage ne bloque pas sur un
 // démarrage d'image) et refus nommé avec la cause (« en démarrage : réessaie », « en pause », « absent »…).
 func (e Engine) companionUsable(ctx context.Context) error {
-	if e.CompanionStatus().Usable() {
+	cached := e.CompanionStatus()
+	if cached.Usable() {
 		return nil
 	}
-	st := e.RefreshCompanionState(ctx)
+	st := cached
+	if e.companionStateAge() > 5*time.Second { // une relecture au plus toutes les 5 s (30 projets arrêtés : un seul inspect par passe)
+		st = e.RefreshCompanionState(ctx)
+	}
 	if st.Usable() {
 		return nil
 	}
@@ -79,8 +84,10 @@ func (e Engine) readProjectFile(abs string, max int) (b []byte, found bool, err 
 	ctx, cancel := context.WithTimeout(context.Background(), userCmdTimeout)
 	defer cancel()
 	if uerr := e.companionUsable(ctx); uerr != nil {
-		if fb, ffound, ferr := e.readFileInContainer(e.ObjectName(cat, proj), abs, max); ferr == nil {
-			return fb, ffound, nil
+		if st := e.CompanionStatus(); st.Kind == "starting" || st.Kind == "absent" || st.ErrKind == "unreachable" { // pool refusé, erreur, pause : tout est refusé, aucune lecture de repli
+			if fb, ffound, ferr := e.readFileInContainer(e.ObjectName(cat, proj), abs, max); ferr == nil {
+				return fb, ffound, nil
+			}
 		}
 		return nil, false, uerr
 	}
@@ -103,11 +110,15 @@ func (e Engine) readFileInContainer(obj, abs string, max int) ([]byte, bool, err
 	if _, running, ok := e.UserBootState(obj); !ok || !running {
 		return nil, false, errors.New("conteneur du projet arrêté")
 	}
-	b, err := e.execOut(obj, userReadTimeout, int64(max)+1, nil, "sh", "-c", `test -f "$1" && head -c $2 -- "$1"`, "sh", abs, strconv.Itoa(max+1))
-	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
-		return nil, false, nil
+	b, err := e.execOut(obj, userReadTimeout, int64(max)+1, nil, "sh", "-c", `[ -f "$1" ] || exit 3; head -c $2 -- "$1"`, "sh", abs, strconv.Itoa(max+1))
+	var ee *exec.ExitError
+	switch {
+	case err == nil || errors.Is(err, ErrOutputTooLarge):
+		return b, true, nil
+	case errors.As(err, &ee) && ee.ExitCode() == 3:
+		return nil, false, nil // fichier absent
 	}
-	return b, true, nil
+	return nil, false, err // erreur d'exec ou lecture : jamais « absent »
 }
 
 // writeProjectFile : écrit un fichier du dossier d'un projet PAR LE COMPAGNON, sous le verrou d'écriture du projet ; expectSum : condensé attendu ("" aucun, CompanionExpectAbsent, sha256 du contenu

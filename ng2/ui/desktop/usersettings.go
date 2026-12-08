@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"claude-launcher-ng2/core"
 )
@@ -175,7 +174,6 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 	if len(changes) == 0 {
 		return map[string]any{"ok": true}, nil
 	}
-	obj := e.ObjectName(p.Category, p.Project)
 	// LOT-2.2 : écriture par le compagnon, projet ouvert ou fermé (jamais de démarrage) ; condensé attendu = celui du fichier lu juste avant
 	write := func() map[string]any {
 		oldFiles, ferr := e.UserEnvFiles(p.Category, p.Project)
@@ -190,7 +188,7 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		}
 		cur := core.UserEnvToken(proj, hasP)
 		if mtime != "" && mtime != cur || mtime == "" && hasP && in.Env != nil {
-			return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "env.yaml modifié depuis son ouverture : rouvrir les réglages"}
+			return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "env.yaml modifié pendant l'enregistrement : rouvre les réglages"}
 		}
 		base := proj
 		if !hasP && p.Image != "" { // projet sans env.yaml : le fichier est créé avec l'image courante du projet (comme celui que l'admin écrit à la création)
@@ -227,46 +225,11 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		userHost{u}.changed()
 		return map[string]any{"ok": true, "env": map[string]any{"saved": true, "mtime": core.UserEnvToken(out, true)}, "note": note, "sealed": sealed}
 	}
-	u.closedEnv.Delete(obj)
 	return write(), nil
 }
 
-// filesActionLimit : durée maximale d'une action « fichiers » d'un projet fermé, démarrage et fermeture compris (la fermeture, elle, n'est jamais annulée).
-const filesActionLimit = 5 * time.Minute
-
-// closedEnvText : le texte de env.yaml / env-template.yaml lu par la dernière action d'affichage d'un projet fermé — sert aux aperçus de saisie (pas d'action par frappe).
-type closedEnvText struct {
-	proj, tpl  []byte
-	hasP, hasT bool
-	at         time.Time
-}
-
-// closedEnvFresh : le texte lu depuis moins de 10 minutes.
-func (u *userSpace) closedEnvFresh(obj string) (closedEnvText, bool) {
-	v, ok := u.closedEnv.Load(obj)
-	if !ok {
-		return closedEnvText{}, false
-	}
-	c := v.(closedEnvText)
-	if time.Since(c.at) > 10*time.Minute {
-		u.closedEnv.Delete(obj)
-		return closedEnvText{}, false
-	}
-	return c, true
-}
-
-// filesErrText : texte d'une erreur d'action « fichiers » — les erreurs FIXES du launcher (« Forcer la fermeture… », plafond…) sont dites telles quelles (ScrubMessage masquerait les guillemets), les autres sont filtrées.
-func filesErrText(err error) string {
-	for _, fixed := range []error{core.ErrFilesCloseFailed, core.ErrFilesTooMany, core.ErrFilesBusy, core.ErrFilesProjectOpen, core.ErrFilesStateUnreadable} {
-		if errors.Is(err, fixed) {
-			return fixed.Error()
-		}
-	}
-	return core.ScrubMessage(err.Error())
-}
-
 // projectClosed : le projet est FERMÉ (arrêté, ou resté en mode « fichiers » / en pleine action) — état RELU sur le backend, JAMAIS le p.Running de la découverte en cache (périmé juste après une action qui vient de
-// refermer le conteneur). certain faux : état illisible → fermé par prudence (WithFilesAction relit et refuse proprement, ErrFilesStateUnreadable) et jamais de texte en cache.
+// refermer le conteneur). certain faux : état illisible → fermé par prudence.
 func projectClosed(e core.Engine, p core.UserProject, obj string) (closed, certain bool) {
 	_, running, ok := e.UserBootState(obj)
 	if !ok {

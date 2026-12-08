@@ -643,9 +643,12 @@ func (e Engine) MarkUserInitProposed(cat, name string) error {
 	}
 	// exclu de git : ligne ajoutée au .git/info/exclude (lu, complété, réécrit sans suivre de lien)
 	exc := dir + "/.git/info/exclude"
-	cur, _, _ := e.readUserFile(exc, 64<<10)
+	cur, has, rerr := e.readUserFile(exc, 64<<10)
+	if rerr != nil { // jamais d'écriture sans lecture réussie : un échec de lecture ne doit pas remplacer le fichier existant
+		return nil
+	}
 	if !strings.Contains(string(cur), "/.claude-launcher/init-proposed") {
-		_ = e.safeWrite(obj, exc, append(cur, []byte("/.claude-launcher/init-proposed\n")...), 64<<10+64)
+		_ = e.writeProjectFile(exc, append(cur, []byte("/.claude-launcher/init-proposed\n")...), 64<<10+64, UserFileSum(cur, has)) // condensé : changé entre-temps → refus, rien d'écrit
 	}
 	return nil
 }
