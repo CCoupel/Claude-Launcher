@@ -159,3 +159,14 @@ func TestGardeAdminCategorieEntiereRefusee365(t *testing.T) {
 		}
 	}
 }
+
+// Admin : un chemin hors des racines configurées n'a pas de cible. (Le cas « projet contenant un autre projet connu » n'est pas atteignable par le scan : un projet n'est jamais exploré en dessous de lui-même ; il reste couvert au niveau de la garde de core.)
+func TestCibleAdminHorsRacines365(t *testing.T) {
+	sandbox(t, "", "alpha")
+	var r recorder
+	a := newApp(t, r.emit)
+	a.rescan()
+	if _, ok := a.deleteTarget(filepath.Join(t.TempDir(), "ailleurs"), "test"); ok {
+		t.Error("chemin hors des racines : cible acceptée")
+	}
+}

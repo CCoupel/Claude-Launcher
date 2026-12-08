@@ -471,3 +471,24 @@ func TestLocalRemoveAllCheminAbsoluEtNettoye365(t *testing.T) {
 		t.Errorf("chemin absolu et nettoyé : %v", err)
 	}
 }
+
+// Audit court (cas de dev-backend) : texte ordinaire accentué/CJK inchangé ; cause d'arrêt masquée de bout en bout (NewProjectFail → cl.meta → relue).
+func TestMasqueOrdinaireInchangeEtCauseDArret365(t *testing.T) {
+	for _, in := range []string{"échec de l'installation : fichier introuvable", "项目 构建 失败 日本語のテキスト", "démarrage trop long (120 s)"} {
+		if got := SafeJobMessage(in); got != in {
+			t.Errorf("texte ordinaire altéré : %q → %q", in, got)
+		}
+	}
+	f := NewProjectFail("mysql -u root -pSECRET9 failed", time.Now())
+	if strings.Contains(f.Msg, "SECRET9") {
+		t.Fatalf("cause d'arrêt non masquée : %q", f.Msg)
+	}
+	js, err := BuildClMeta(ProjectMeta{Team: []string{}, Seen: time.Now().UTC(), Fail: &f})
+	if err != nil || strings.Contains(js, "SECRET9") {
+		t.Errorf("cl.meta : %v %s", err, js)
+	}
+	back, perr := ParseProjectState([]byte(js))
+	if perr != nil || back.Fail == nil || strings.Contains(back.Fail.Msg, "SECRET9") {
+		t.Errorf("état relu : %v %+v", perr, back.Fail)
+	}
+}
