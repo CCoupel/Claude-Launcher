@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -125,5 +127,35 @@ func TestWriteJSONTmpLienNonSuivi365(t *testing.T) {
 	}
 	if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 != 0 {
 		t.Errorf("cache final en mode %o (0600 attendu)", fi.Mode().Perm())
+	}
+}
+
+// m3 : la garde admin impose la profondeur d'un projet CONNU : une catégorie entière est refusée, un projet connu accepté, un chemin inconnu de l'arbre refusé (échec fermé).
+func TestGardeAdminCategorieEntiereRefusee365(t *testing.T) {
+	ps := sandbox(t, "", "alpha")
+	root := filepath.Dir(ps[0]) // PROJETS/TEST : catégorie contenant les projets
+	_ = os.MkdirAll(filepath.Join(root, "cat", "proj", ".git"), 0o755)
+	inconnu := filepath.Join(root, "inconnu")
+	_ = os.MkdirAll(inconnu, 0o755)
+	var r recorder
+	a := newApp(t, r.emit)
+	a.rescan()
+	guard := func(path string) error {
+		tg, ok := a.deleteTarget(path, "test")
+		if !ok {
+			return errors.New("cible refusée (inconnue de l'arbre)")
+		}
+		return core.GuardDeleteDirDepth(context.Background(), core.LocalDeleteFS{}, tg.Dir, tg.Roots, tg.Protect, tg.Depth)
+	}
+	if err := guard(ps[0]); err != nil {
+		t.Errorf("projet connu refusé : %v", err)
+	}
+	if err := guard(filepath.Join(root, "cat", "proj")); err != nil {
+		t.Errorf("projet connu en catégorie refusé : %v", err)
+	}
+	for name, p := range map[string]string{"catégorie entière": filepath.Join(root, "cat"), "racine de la catégorie TEST": root, "dossier inconnu": inconnu} {
+		if err := guard(p); err == nil {
+			t.Errorf("%s (%s) : suppression acceptée", name, p)
+		}
 	}
 }

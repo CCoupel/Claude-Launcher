@@ -415,3 +415,59 @@ func TestMasqueOptionsLonguesEtContreCas365(t *testing.T) {
 		}
 	}
 }
+
+// Audit court LOT-3 (M1, m1, m2) : le masque n'est pas contourné par des invisibles, espaces exotiques ou pleine chasse avant « = » ; NewProjectFail masque aussi ; valeurs à échappements.
+func TestMasqueContournementsUnicodeEtFail365(t *testing.T) {
+	const s = "hunter2-S3CR3T"
+	for name, in := range map[string]string{
+		"TOKEN+U+200B=":       "TOKEN​=" + s,
+		"password+NBSP=":      "password =" + s,
+		"pleine chasse":       "ＰＡＳＳＷＯＲＤ=" + s,
+		"pass+U+3000=":        "pass　=" + s,
+		"valeur échappée":     `PASS=a\ ` + s,
+		"valeur 2 guillemets": `PASS="a"'` + s + ` b'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := SafeJobMessage(in); strings.Contains(got, s) {
+				t.Errorf("message d'état %q : secret visible", got)
+			}
+			if got := phaseDetail(in); strings.Contains(got, s) {
+				t.Errorf("détail de phase %q : secret visible", got)
+			}
+			f := NewProjectFail(in, time.Now())
+			if strings.Contains(f.Msg, s) {
+				t.Errorf("NewProjectFail %q : secret visible", f.Msg)
+			}
+			m := ProjectMeta{Team: []string{}, Seen: time.Now().UTC(), Fail: &f}
+			if js, err := BuildClMeta(m); err != nil || strings.Contains(js, s) {
+				t.Errorf("cl.meta : secret visible ou erreur (%v) : %s", err, js)
+			}
+		})
+	}
+	// NewProjectFail masque un secret simple (F1) comme les messages d'état
+	if f := NewProjectFail("démarrage refusé : PASS="+s+" sshpass -p "+s+" x", time.Now()); strings.Contains(f.Msg, s) {
+		t.Errorf("NewProjectFail sans masque : %q", f.Msg)
+	}
+}
+
+// m4 : la suppression locale exige un chemin absolu et nettoyé ; relatif, « . », « .. », vide, non nettoyé sont refusés sans rien supprimer.
+func TestLocalRemoveAllCheminAbsoluEtNettoye365(t *testing.T) {
+	base, _ := filepathEvalSymlinks(t.TempDir())
+	_ = os.MkdirAll(base+"/proj/sous", 0o755)
+	_ = os.WriteFile(base+"/proj/sous/f", []byte("x"), 0o644)
+	_ = os.MkdirAll(base+"/autre", 0o755)
+	t.Chdir(base)
+	for name, p := range map[string]string{
+		"relatif": "proj", ".": ".", "..": "..", "vide": "", "non nettoyé": base + "/autre/../proj", "double slash": base + "//proj", "slash final": base + "/proj/",
+	} {
+		if err := (LocalDeleteFS{}).RemoveAll(context.Background(), p); err == nil {
+			t.Errorf("%s (%q) : refus attendu", name, p)
+		}
+	}
+	if _, err := os.Stat(base + "/proj/sous/f"); err != nil {
+		t.Errorf("un chemin refusé a supprimé quelque chose : %v", err)
+	}
+	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), base+"/proj"); err != nil {
+		t.Errorf("chemin absolu et nettoyé : %v", err)
+	}
+}
