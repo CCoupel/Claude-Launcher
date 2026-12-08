@@ -677,8 +677,12 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
 
 ### Migration v7.1.1 → v7.2.0
 
-- Au premier démarrage, nettoyage **unique** : les projets restés en mode `files` (`CL_START_MODE` du gabarit k8s ou
-  marqueur `/etc/cl-files-only`) sont refermés comme avant.
+- Au démarrage du launcher, **une passe** (`MigrateFilesMode`, idempotente, sans marqueur « déjà fait ») : les projets
+  restés en mode `files` (phase `files` ou `CL_START_MODE=files` avec réplique, sans session) sont **arrêtés**
+  (`stop` / réplique 0) et `CL_START_MODE` est retirée du gabarit k8s ; **jamais** de suppression ni de vidage (aucun
+  fichier, dossier, volume, objet ni entrée du launcher), un projet ouvert (phase `ready`) est ignoré ; un échec est
+  journalisé, la passe continue et se rejoue au démarrage suivant. Marqueur `/etc/cl-files-only` : consommé par le
+  script au prochain démarrage.
 - La branche `files` du script de démarrage reste **dormante** (script inchangé, `cl.boot` et son empreinte inchangés) ; le
   launcher ne pose plus jamais `CL_START_MODE` ni `/etc/cl-files-only`.
 
