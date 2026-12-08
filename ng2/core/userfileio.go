@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -99,18 +98,16 @@ func (e Engine) readProjectFile(abs string, max int) (b []byte, found bool, err 
 	return b, true, nil
 }
 
-// readFileInContainer : lecture de repli par exec dans le conteneur du projet EN MARCHE (erreur : conteneur absent ou arrêté).
+// readFileInContainer : lecture de repli par exec dans le conteneur du projet (Ouvrir/F5 ne dépendent pas du compagnon). Échec d'exec : fichier absent (comme avant) ; conteneur arrêté : l'appelant garde le refus du compagnon.
 func (e Engine) readFileInContainer(obj, abs string, max int) ([]byte, bool, error) {
-	out, err := e.execOut(obj, userReadTimeout, int64(max)+64, nil, "sh", "-c",
-		`if [ -f "$1" ] && [ ! -L "$1" ]; then echo present; head -c $2 -- "$1"; else echo absent; fi`, "sh", abs, strconv.Itoa(max+1))
-	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
-		return nil, false, err
+	if _, running, ok := e.UserBootState(obj); !ok || !running {
+		return nil, false, errors.New("conteneur du projet arrêté")
 	}
-	head, body, _ := bytes.Cut(out, []byte("\n"))
-	if string(head) != "present" {
+	b, err := e.execOut(obj, userReadTimeout, int64(max)+1, nil, "sh", "-c", `test -f "$1" && head -c $2 -- "$1"`, "sh", abs, strconv.Itoa(max+1))
+	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
 		return nil, false, nil
 	}
-	return body, true, nil
+	return b, true, nil
 }
 
 // writeProjectFile : écrit un fichier du dossier d'un projet PAR LE COMPAGNON, sous le verrou d'écriture du projet ; expectSum : condensé attendu ("" aucun, CompanionExpectAbsent, sha256 du contenu
