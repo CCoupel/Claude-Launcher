@@ -914,7 +914,10 @@ func companionRel(rel string) error {
 // (« » aucun, « absent » le fichier n'existe pas, sinon sha256 du contenu lu). Dossier du projet jamais créé ; sous-dossiers créés ; temporaires .cl-tmp.* de plus de 10 min nettoyés.
 const companionWriteSrc = `rel="$2"; t="$p/$rel"; d=${t%/*}
 case "$rel" in /*|*..*) exit 2 ;; esac
-[ ! -L "$d" ] || exit 4
+dr=${rel%/*}; [ "$dr" != "$rel" ] || dr=""
+c="$p"; oi=$IFS; IFS=/
+for s in $dr; do c="$c/$s"; if [ -L "$c" ]; then IFS=$oi; exit 4; fi; if [ -e "$c" ] && [ ! -d "$c" ]; then IFS=$oi; exit 4; fi; done
+IFS=$oi
 mkdir -p -- "$d" || exit 2
 rd=$(realpath -- "$d") || exit 4; case "$rd" in "$p"|"$p"/*) ;; *) exit 4 ;; esac
 if [ -L "$t" ] || [ -d "$t" ] || [ -p "$t" ] || [ -S "$t" ] || [ -b "$t" ] || [ -c "$t" ]; then exit 5; fi
@@ -924,6 +927,7 @@ elif [ -n "$4" ]; then cur=""; [ -f "$t" ] && cur=$(sha256sum -- "$t" | cut -d' 
 tmp=$(mktemp -- "$d/.cl-tmp.XXXXXX") || exit 2
 trap 'rm -f -- "$tmp"' EXIT
 head -qc "$3" | tee -- "$tmp" >/dev/null || exit 2
+[ "$(wc -c < "$tmp" | tr -d ' ')" = "$5" ] || exit 2
 mv -f -- "$tmp" "$t" && trap - EXIT`
 
 // CompanionWriteFile : écrit rel (relatif au dossier du projet) par le compagnon. expectSum : condensé attendu ("" aucun, CompanionExpectAbsent, ou sha256 hex du contenu lu) ; fichier changé
@@ -939,7 +943,7 @@ func (e Engine) CompanionWriteFile(ctx context.Context, uid, gid int, cat, proj,
 		return errors.New("condensé attendu invalide")
 	}
 	script := companionWriteSrc + "\n"
-	_, err := e.companionExecArgs(ctx, uid, gid, cat, proj, bytes.NewReader(content), script, rel, strconv.Itoa(len(content)+1), expectSum)
+	_, err := e.companionExecArgs(ctx, uid, gid, cat, proj, bytes.NewReader(content), script, rel, strconv.Itoa(len(content)+1), expectSum, strconv.Itoa(len(content)))
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		switch ee.ExitCode() {
@@ -963,7 +967,7 @@ func (e Engine) CompanionReadFile(ctx context.Context, uid, gid int, cat, proj, 
 	const src = `t="$p/$2"; [ -e "$t" ] || exit 20
 [ -f "$t" ] && [ ! -L "$t" ] || exit 5
 rt=$(realpath -- "$t") || exit 4; case "$rt" in "$p"/*) ;; *) exit 4 ;; esac
-head -c "$3" -- "$t"`
+head -c "$3" -- "$rt"`
 	out, err := e.companionExecArgs(ctx, uid, gid, cat, proj, nil, src, rel, strconv.Itoa(companionMaxFile))
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {

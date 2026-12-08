@@ -658,8 +658,15 @@ func (e Engine) DiscardProject(cat, name string) { e.discardProject(cat, name, t
 // l'objet créé par cet appel est retiré.
 func (e Engine) discardProject(cat, name string, removeDir bool) {
 	obj := e.ObjectName(cat, name)
-	if removeDir {
-		_ = e.runIn(obj, "rm", "-rf", "--", UserProjectDir(cat, name))
+	if e.ownerOf(obj) != nil { // jamais l'objet (ni le dossier) d'un autre : propriété vérifiée comme partout (audit sécurité m6)
+		return
+	}
+	if removeDir { // par le compagnon (seul chemin des fichiers), jamais par le conteneur du projet
+		if p, perr := companionPath(cat, name); perr == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), userCmdTimeout)
+			_ = CompanionDeleteFS{E: e, Cat: cat, Proj: name}.RemoveAll(ctx, p)
+			cancel()
+		}
 	}
 	_ = e.removeObject(obj)
 }

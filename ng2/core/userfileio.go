@@ -25,6 +25,9 @@ func projectRel(abs string) (cat, proj, rel string, ok bool) {
 	if len(p) != 3 || p[2] == "" || !userSegRE.MatchString(p[0]) || !userSegRE.MatchString(p[1]) {
 		return "", "", "", false
 	}
+	if companionRel(p[2]) != nil { // « .. », segments vides ou exotiques : refusés comme pour le compagnon (audit sécurité m4)
+		return "", "", "", false
+	}
 	return p[0], p[1], p[2], true
 }
 
@@ -111,7 +114,7 @@ func (e Engine) readFileInContainer(obj, abs string, max int) ([]byte, bool, err
 	if _, running, ok := e.UserBootState(obj); !ok || !running {
 		return nil, false, errors.New("conteneur du projet arrêté")
 	}
-	b, err := e.execOut(obj, userReadTimeout, int64(max)+1, nil, "sh", "-c", `[ -f "$1" ] || exit 3; head -c $2 -- "$1"`, "sh", abs, strconv.Itoa(max+1))
+	b, err := e.execOut(obj, userReadTimeout, int64(max)+1, nil, "sh", "-c", `[ ! -L "$1" ] || exit 4; [ -f "$1" ] || exit 3; head -c $2 -- "$1"`, "sh", abs, strconv.Itoa(max+1))
 	var ee *exec.ExitError
 	switch {
 	case err == nil || errors.Is(err, ErrOutputTooLarge):

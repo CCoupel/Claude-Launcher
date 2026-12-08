@@ -152,6 +152,7 @@ func gitArgv(dir, devNull string, args ...string) []string {
 func GitConfigExecutable(cfg string) (bool, string) {
 	section, sub := "", ""
 	sc := bufio.NewScanner(strings.NewReader(cfg))
+	sc.Buffer(make([]byte, 64<<10), 4<<20) // git lit sans limite de ligne : une ligne trop longue n'est jamais « rien lu »
 	for sc.Scan() {
 		l := strings.TrimSpace(sc.Text())
 		if l == "" || l[0] == '#' || l[0] == ';' {
@@ -188,6 +189,54 @@ func GitConfigExecutable(cfg string) (bool, string) {
 			section == "core" && (key == "fsmonitor" || key == "sshcommand"),
 			section == "diff" && (key == "textconv" || key == "external"):
 			return true, "configuration git du dépôt exécutable"
+		}
+	}
+	if sc.Err() != nil { // lecture interrompue (ligne trop longue…) : échec fermé
+		return true, "configuration git illisible"
+	}
+	return false, ""
+}
+
+// gitForEachRefFormat : format fixe de la lecture des branches (CheckGit et liste blanche de Run).
+const gitForEachRefFormat = "--format=%(refname:short)%09%(upstream:short)%09%(upstream:track)"
+
+// gitExecKeyLast : clés de configuration git qui peuvent lancer une commande (audit sécurité M1).
+var gitExecKeyLast = map[string]bool{"command": true, "textconv": true, "external": true, "driver": true, "process": true, "clean": true, "smudge": true, "sshcommand": true,
+	"fsmonitor": true, "pager": true, "editor": true, "gitproxy": true, "hookspath": true, "askpass": true, "helper": true, "program": true, "vcs": true, "packobjectshook": true, "cmd": true,
+	"proxycommand": true, "tool": true, "mergetool": true, "difftool": true}
+
+// gitPinnedConfig : les options -c épinglées de gitArgv, telles que `git config --list` les rend (clé en minuscules).
+var gitPinnedConfig = map[string]string{"core.fsmonitor": "false", "core.hookspath": "/dev/null", "core.untrackedcache": "false", "diff.ignoresubmodules": "all"}
+
+// GitConfigListExecutable : sortie de `git config --list --no-includes -z` (configuration EFFECTIVE, lue par git, sans rien exécuter) : déclare-t-elle une clé qui peut lancer une commande ? Échec fermé.
+func GitConfigListExecutable(out []byte) (bool, string) {
+	const why = "configuration git du dépôt exécutable"
+	if len(out) == 0 {
+		return false, ""
+	}
+	if out[len(out)-1] != 0 {
+		return true, "configuration git illisible (sortie tronquée)"
+	}
+	for _, ent := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		key, val := ent, ""
+		if i := strings.IndexByte(ent, '\n'); i >= 0 {
+			key, val = ent[:i], ent[i+1:]
+		}
+		key = strings.ToLower(key)
+		if v, pinned := gitPinnedConfig[key]; pinned && v == val { // nos propres -c (gitArgv), valeurs inoffensives : jamais une clé du dépôt
+			continue
+		}
+		if key == "" {
+			return true, "configuration git illisible"
+		}
+		last := key[strings.LastIndexByte(key, '.')+1:]
+		switch {
+		case strings.HasPrefix(key, "filter."), strings.HasPrefix(key, "alias."), strings.HasPrefix(key, "include."), strings.HasPrefix(key, "includeif."),
+			strings.HasPrefix(key, "pager."), strings.HasPrefix(key, "trailer."),
+			key == "extensions.worktreeconfig", key == "diff.external", key == "core.worktree":
+			return true, why
+		case gitExecKeyLast[last]:
+			return true, why
 		}
 	}
 	return false, ""
@@ -229,12 +278,33 @@ func CheckGit(ctx context.Context, fs DeleteFS, dir string) GitCheck {
 	if exec, why := GitConfigExecutable(string(cfg)); exec {
 		return bad(why)
 	}
+	// redirections de dépôt : git lirait la configuration (ou le dépôt) d'ailleurs, au choix du contenu — jamais (échec fermé sur toute erreur)
+	for _, f := range []string{"/commondir", "/config.worktree", "/gitdir"} {
+		k, _, e := fs.Lstat(ctx, gd+f)
+		if e != nil {
+			return bad("dossier illisible")
+		}
+		if k != "" {
+			return bad("configuration git du dépôt exécutable")
+		}
+	}
 	dn := devNullOf(fs)
 	env := gitHardEnv(dn)
 	run := func(args ...string) ([]byte, error) {
 		c, cancel := context.WithTimeout(ctx, deleteGitTimeout)
 		defer cancel()
 		return fs.Run(c, env, gitArgv(dir, dn, args...)...)
+	}
+	// configuration EFFECTIVE lue par git lui-même, sans exécution (audit sécurité M1) : le pré-scan du fichier ne suffit pas
+	cfgOut, cerr := run("config", "--list", "--no-includes", "-z")
+	if cerr != nil {
+		if gitFailReason(cerr) == "git absent" {
+			return bad(gitFailReason(cerr))
+		}
+		return bad("configuration git illisible")
+	}
+	if exec, why := GitConfigListExecutable(cfgOut); exec {
+		return bad(why)
 	}
 	out, err := run("status", "--porcelain=v1", "--untracked-files=normal", "--no-renames")
 	if err != nil {
@@ -256,7 +326,7 @@ func CheckGit(ctx context.Context, fs DeleteFS, dir string) GitCheck {
 			g.Dirty = append(g.Dirty, l[3:])
 		}
 	}
-	out, err = run("for-each-ref", "--format=%(refname:short)%09%(upstream:short)%09%(upstream:track)", "refs/heads")
+	out, err = run("for-each-ref", gitForEachRefFormat, "refs/heads")
 	if err != nil {
 		return bad(gitFailReason(err))
 	}
@@ -559,6 +629,7 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 	}
 	// 1. re-vérification : git recalculé, validations, garde du dossier — AVANT toute suppression
 	dirErr := error(nil)
+	provedID := ""
 	err = t.With(ctx, false, func(c context.Context, fs DeleteFS) error {
 		g := CheckGit(c, fs, t.Dir)
 		res.Git = g.Summary()
@@ -576,7 +647,7 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 		}
 		if req.DeleteStorage {
 			if dirErr = t.guardDir(c, fs); dirErr == nil {
-				dirErr = t.proveDir(c, fs)
+				provedID, dirErr = t.proveDir(c, fs)
 			}
 		}
 		return nil
@@ -611,7 +682,13 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 			if gerr := t.guardDir(c, fs); gerr != nil {
 				return gerr
 			}
-			if rerr := fs.RemoveAll(c, t.Dir); rerr != nil {
+			var rerr error
+			if ir, ok := fs.(idRemover); ok && provedID != "" {
+				rerr = ir.RemoveAllWithID(c, t.Dir, provedID) // l'identité prouvée est opposée dans le même exec que la suppression
+			} else {
+				rerr = fs.RemoveAll(c, t.Dir)
+			}
+			if rerr != nil {
 				return fmt.Errorf("dossier du projet non supprimé : %w", rerr)
 			}
 			res.step("dossier", nil, false)
@@ -641,32 +718,37 @@ type dirIDer interface {
 
 // proveDir : preuve de propriété du dossier AVANT toute suppression. Premier passage (objet présent, propriété prouvée par son étiquette) : l'identité du dossier est enregistrée dans la trace ; reprise sur trace
 // (objet absent) : elle doit être égale à celle de la trace, sinon refus — jamais le dossier d'un autre (volume partagé, même uid). Dossier absent : rien à prouver.
-func (t DeleteTarget) proveDir(c context.Context, fs DeleteFS) error {
+func (t DeleteTarget) proveDir(c context.Context, fs DeleteFS) (string, error) {
 	d, ok := fs.(dirIDer)
 	if !ok || t.SaveDirID == nil {
-		return nil
+		return "", nil
 	}
 	kind, _, err := fs.Lstat(c, t.Dir)
 	if err != nil {
-		return fmt.Errorf("dossier du projet : %w", err)
+		return "", fmt.Errorf("dossier du projet : %w", err)
 	}
 	if kind == "" {
-		return nil
+		return "", nil
 	}
 	id, err := d.DirID(c, t.Dir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if t.Resumed {
 		if t.LoadDirID == nil || t.LoadDirID() == "" || t.LoadDirID() != id {
-			return errors.New("reprise impossible : le dossier n'est pas celui du projet supprimé (identité absente ou différente) — rien n'a été supprimé. Dossier conservé : « Purger » n'efface que la trace")
+			return "", errors.New("reprise impossible : le dossier n'est pas celui du projet supprimé (identité absente ou différente) — rien n'a été supprimé. Dossier conservé : « Purger » n'efface que la trace")
 		}
-		return nil
+		return id, nil
 	}
 	if err := t.SaveDirID(id); err != nil {
-		return fmt.Errorf("identité du dossier non enregistrée dans la trace : %w", err)
+		return "", fmt.Errorf("identité du dossier non enregistrée dans la trace : %w", err)
 	}
-	return nil
+	return id, nil
+}
+
+// idRemover : un FS qui oppose l'identité prouvée du dossier DANS LE MÊME exec que la suppression (audit sécurité M2).
+type idRemover interface {
+	RemoveAllWithID(ctx context.Context, path, id string) error
 }
 
 // guardDir : nom valide, garde du dossier (chemin, profondeur, liens, racines) — refuse sans rien supprimer.

@@ -41,7 +41,7 @@ func TestCompanionDeleteFSDirIDSansPeripheriqueEtStable373(t *testing.T) {
 func TestCompanionDeleteFSRunGitEpingle373(t *testing.T) {
 	fs, pd, _ := del373FS(t)
 	dir := companionMountDir373("perso", "p")
-	hard := gitArgv(dir, "/dev/null", "status", "--porcelain=v1")
+	hard := gitArgv(dir, "/dev/null", "status", "--porcelain=v1", "--untracked-files=normal", "--no-renames")
 	if _, err := fs.Run(ccCtx(t), gitHardEnv("/dev/null"), hard...); err != nil && strings.Contains(err.Error(), "refusé") {
 		t.Fatalf("le git de CheckGit doit passer : %v", err)
 	}

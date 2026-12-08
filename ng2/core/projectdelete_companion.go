@@ -24,6 +24,21 @@ func (c CompanionDeleteFS) ids() (int, int) {
 	return int(u), int(g)
 }
 
+// inProject : le chemin lu est le dossier de CE projet ou dessous (jamais un autre projet, ni /space/.claude).
+func (c CompanionDeleteFS) inProject(p string) error {
+	if err := readOnlyPath(p); err != nil {
+		return err
+	}
+	pd, err := companionPath(c.Cat, c.Proj)
+	if err != nil {
+		return err
+	}
+	if p != pd && !strings.HasPrefix(p, pd+"/") {
+		return fmt.Errorf("chemin hors du dossier du projet refusé")
+	}
+	return nil
+}
+
 // readOnly : un chemin lu doit rester sous /space/PROJETS (jamais /space/.claude ni ailleurs).
 func readOnlyPath(p string) error {
 	if p != companionMount && !strings.HasPrefix(p, companionMount+"/") || strings.Contains(p, "/../") || strings.HasSuffix(p, "/..") {
@@ -44,13 +59,23 @@ func (c CompanionDeleteFS) run(ctx context.Context, env []string, argv ...string
 func (c CompanionDeleteFS) DevNullPath() string { return "/dev/null" }
 
 // deleteGitSubs : sous-commandes git de LECTURE que Run admet (celles de CheckGit), avec leurs arguments exacts quand ils sont fixes.
-var deleteGitSubs = map[string][]string{"status": nil, "rev-parse": {"--git-dir"}, "for-each-ref": nil, "stash": {"list"}, "remote": {}}
+var deleteGitSubs = map[string][]string{
+	"status":       {"--porcelain=v1", "--untracked-files=normal", "--no-renames"},
+	"rev-parse":    {"--git-dir"},
+	"for-each-ref": {gitForEachRefFormat, "refs/heads"},
+	"stash":        {"list"},
+	"remote":       {},
+	"config":       {"--list", "--no-includes", "-z"},
+}
 
 // Run : UNIQUEMENT le git durci de CheckGit (`gitArgv`) — préfixe épinglé (-C dir, options -c fixes : aucun autre -c, pas de --exec-path), sous-commande de lecture connue. Toute autre commande (find, rm, sh…) est refusée : les lectures passent par Lstat/ReadFile/Realpath/DirID, la suppression par RemoveAll (gardée).
 func (c CompanionDeleteFS) Run(ctx context.Context, env []string, argv ...string) ([]byte, error) {
 	const pre = 11 // git -C <dir> + 4 × (-c clé)
 	if len(argv) <= pre || argv[0] != "git" || argv[1] != "-C" {
 		return nil, fmt.Errorf("commande %q refusée (lecture git seulement)", firstOf(argv))
+	}
+	if pd, perr := companionPath(c.Cat, c.Proj); perr != nil || argv[2] != pd { // git ne s'exécute QUE dans le dossier de ce projet
+		return nil, fmt.Errorf("répertoire git %q refusé (le dossier du projet seulement)", argv[2])
 	}
 	want := gitArgv(argv[2], c.DevNullPath())
 	for i := 0; i < pre; i++ {
@@ -62,7 +87,7 @@ func (c CompanionDeleteFS) Run(ctx context.Context, env []string, argv ...string
 	if !ok {
 		return nil, fmt.Errorf("sous-commande git %q refusée (lecture seulement)", argv[pre])
 	}
-	if fixed != nil && strings.Join(argv[pre+1:], "\x00") != strings.Join(fixed, "\x00") {
+	if strings.Join(argv[pre+1:], "\x00") != strings.Join(fixed, "\x00") {
 		return nil, fmt.Errorf("arguments git refusés pour %q", argv[pre])
 	}
 	for _, a := range argv[pre+1:] {
@@ -93,7 +118,7 @@ printf '%s %s\n' "$k" "$(stat -c %Y -- "$p" 2>/dev/null || echo 0)"
 `
 
 func (c CompanionDeleteFS) Lstat(ctx context.Context, p string) (string, time.Time, error) {
-	if err := readOnlyPath(p); err != nil {
+	if err := c.inProject(p); err != nil {
 		return "", time.Time{}, err
 	}
 	u, g := c.ids()
@@ -123,7 +148,7 @@ func (c CompanionDeleteFS) Lstat(ctx context.Context, p string) (string, time.Ti
 
 // DirID : identité du dossier du projet — inode + date de naissance (`v2:<inode>[:<naissance>]`), SANS numéro de périphérique (instable sur FUSE/MooseFS/NFS/k8s multi-nœuds) — preuve de propriété d'une reprise sur trace (project-delete.md §2.6). Une trace d'un ancien format est donc refusée (échec fermé). Erreur si illisible.
 func (c CompanionDeleteFS) DirID(ctx context.Context, p string) (string, error) {
-	if err := readOnlyPath(p); err != nil {
+	if err := c.inProject(p); err != nil {
 		return "", err
 	}
 	out, err := c.run(ctx, nil, "stat", "-c", "%i %W", "--", p)
@@ -144,11 +169,19 @@ func (c CompanionDeleteFS) DirID(ctx context.Context, p string) (string, error) 
 	return id, nil
 }
 
+// readFileScript : lecture d'un fichier ordinaire, sans lien (ni lui ni un composant : le chemin réel est le chemin demandé), sur le chemin réel.
+const readFileScript = `[ ! -L "$1" ] || exit 4
+[ -f "$1" ] || exit 3
+r=$(realpath -- "$1") || exit 4
+[ "$r" = "$1" ] || exit 4
+head -c "$2" -- "$r"
+`
+
 func (c CompanionDeleteFS) ReadFile(ctx context.Context, p string, max int) ([]byte, error) {
-	if err := readOnlyPath(p); err != nil {
+	if err := c.inProject(p); err != nil {
 		return nil, err
 	}
-	b, err := c.run(ctx, nil, "head", "-c", strconv.Itoa(max+1), "--", p)
+	b, err := c.run(ctx, nil, "sh", "-c", readFileScript, "sh", p, strconv.Itoa(max+1))
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +192,7 @@ func (c CompanionDeleteFS) ReadFile(ctx context.Context, p string, max int) ([]b
 }
 
 func (c CompanionDeleteFS) Realpath(ctx context.Context, p string) (string, error) {
-	if err := readOnlyPath(p); err != nil {
+	if err := c.inProject(p); err != nil {
 		return "", err
 	}
 	b, err := c.run(ctx, nil, "realpath", "--", p)
@@ -168,8 +201,14 @@ func (c CompanionDeleteFS) Realpath(ctx context.Context, p string) (string, erro
 
 // companionRemoveScript : après les gardes (companionGuardSrc : chemin, présence, propriétaire, realpath, aucun lien) — contenu (dotfiles compris, sans suivre de lien ni changer de système de
 // fichiers), puis le dossier lui-même. Le dossier n'est plus un point de montage : il est supprimé ENTIÈREMENT.
-const companionRemoveScript = `cd -- "$p" || exit 14
+const companionRemoveScript = `exp="$2"
+cd -- "$p" || exit 14
 [ "$(pwd -P)" = "$p" ] || exit 14
+if [ -n "$exp" ]; then
+  v=$(stat -c '%i %W' .) || exit 15
+  id="v2:${v% *}"; w=${v#* }; [ "$w" -gt 0 ] 2>/dev/null && id="$id:$w"
+  [ "$id" = "$exp" ] || exit 15
+fi
 find . -xdev -mindepth 1 -delete || exit 1
 cd / || exit 1
 rmdir -- "$p"
@@ -178,6 +217,11 @@ rmdir -- "$p"
 // RemoveAll : supprime le dossier du projet (et seulement lui : le chemin doit être exactement /space/PROJETS/<cat>/<proj>), délai long, cause de l'échec dans l'erreur. Dossier déjà absent : succès
 // (reprise après interruption).
 func (c CompanionDeleteFS) RemoveAll(ctx context.Context, p string) error {
+	return c.RemoveAllWithID(ctx, p, "")
+}
+
+// RemoveAllWithID : RemoveAll qui oppose, après le cd et AVANT toute suppression, l'identité prouvée du dossier (id vide : sans contrôle d'identité) — audit sécurité M2.
+func (c CompanionDeleteFS) RemoveAllWithID(ctx context.Context, p, id string) error {
 	want, err := companionPath(c.Cat, c.Proj)
 	if err != nil {
 		return err
@@ -188,12 +232,15 @@ func (c CompanionDeleteFS) RemoveAll(ctx context.Context, p string) error {
 	u, g := c.ids()
 	rctx, cancel := context.WithTimeout(ctx, deleteRemoveTimeout)
 	defer cancel()
-	_, rerr := c.E.companionRun(rctx, deleteRemoveTimeout, true, u, g, c.Cat, c.Proj, nil, companionRemoveScript)
+	_, rerr := c.E.companionRun(rctx, deleteRemoveTimeout, true, u, g, c.Cat, c.Proj, nil, companionRemoveScript, id)
 	if rerr != nil {
 		if strings.Contains(rerr.Error(), "dossier du projet absent") { // déjà supprimé
 			return nil
 		}
 		var ee *exec.ExitError
+		if errors.As(rerr, &ee) && ee.ExitCode() == 15 {
+			return errors.New("le dossier n'est plus celui qui a été vérifié (identité différente) : rien n'est supprimé")
+		}
 		if errors.As(rerr, &ee) && ee.ExitCode() == 14 {
 			return errors.New("le chemin du projet a changé pendant la suppression : rien de plus n'est supprimé")
 		}
