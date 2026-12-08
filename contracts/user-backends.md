@@ -621,6 +621,14 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
   `find <dossier> -xdev -mindepth 1 -delete` et `rmdir` ; jamais `.claude`, jamais hors du dossier du projet (le
   chemin est reconstruit par le launcher et comparé, aucun repli). Délai long (15 min), reprise sûre : un `find`
   interrompu laisse un dossier partiel, la relance (trace gardée) le termine ; dossier déjà absent = étape sautée.
+- **Création d'un projet (revue LOT-2.3)** : le compagnon est garanti **prêt avant la moindre création** (aucun objet, aucun
+  dossier) : créé s'il manque, puis attendu jusqu'à « running » (outils standard compris) — attente **bornée** (2 min),
+  **annulable**, avec la progression « compagnon de fichiers » ; état terminal (erreur, pause, refus du pool) ou délai =
+  erreur nommée « compagnon de fichiers du backend … » et **rien n'est créé** (jamais de projet à moitié créé, jamais d'objet
+  de projet retiré faute de compagnon).
+- **Identification du compagnon (revue LOT-2.3)** : jamais sur la foi du filtre du moteur — côté launcher, un objet n'est le
+  compagnon que s'il porte `cl.companion=files` **et** `cl.user` = l'utilisateur **et** `cl.backend` = ce backend ; tout autre
+  objet (projet, compagnon d'un autre utilisateur) n'est ni recréé ni supprimé, même si le moteur ignore les filtres.
 - **Sondages et reprise** : « dossier absent » = réponse définitive du compagnon (code 3), jamais un échec d'exec ;
   la reprise sur trace exige l'identité du dossier enregistrée dans la trace avant la suppression de l'objet
   (`project-delete.md` §2.6) ; les lectures du compagnon pour la suppression sont limitées à une liste blanche de
