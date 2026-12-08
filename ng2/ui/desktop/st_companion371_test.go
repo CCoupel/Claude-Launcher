@@ -1,6 +1,9 @@
 package desktop
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -38,7 +41,7 @@ func TestInterfaceCompagnon371Revue(t *testing.T) {
 // Champs since / retryAt de backendStates.companion (dev-backend, #371) : « depuis N j » et « nouvel essai dans N min ».
 func TestInterfaceCompagnon371Duree(t *testing.T) {
 	st := asset(t, "settings.js")
-	for _, k := range []string{"c.since ? ' · depuis '", "c.retryAt", "' · nouvel essai dans '", "'✗ Backend refusé' + (rs.since"} {
+	for _, k := range []string{"c.since && stDepuis(c.since)", "c.retryAt", "' · nouvel essai dans '", "'✗ Backend refusé' + (rs.since ? stDepuis(rs.since)"} {
 		if !strings.Contains(st, k) {
 			t.Errorf("%q absent", k)
 		}
@@ -62,5 +65,31 @@ func TestInterfaceCompagnon371StartingMsg(t *testing.T) {
 		if !strings.Contains(st, k) {
 			t.Errorf("%q absent", k)
 		}
+	}
+}
+
+// Cosmétique LOT-2.1 reportée (#372) : « depuis » jamais pendu ni « à l'instant », cellule État jamais « ⚠ » vide.
+func TestInterfaceCompagnon371Cosmetique(t *testing.T) {
+	st := asset(t, "settings.js")
+	for _, k := range []string{"function stDepuis(iso)", "depuis moins de 2 min", "s.ok === true || s.state === 'ok'", "état inconnu"} {
+		if !strings.Contains(st, k) {
+			t.Errorf("%q absent", k)
+		}
+	}
+	if strings.Contains(st, "fmtAge(c.since).replace") || strings.Contains(st, "fmtAge(rs.since).replace") {
+		t.Error("« depuis » doit passer par stDepuis")
+	}
+}
+
+// Comportement réel (node) des cosmétiques reportées #372 : « depuis », « nouvel essai », cellule État.
+func TestCompagnonCosmetique372Node(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "companion_cosmetic372.js"), filepath.Join(wd, "frontend", "settings.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("cosmétiques compagnon : %v\n%s", err, out)
 	}
 }

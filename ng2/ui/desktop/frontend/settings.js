@@ -482,7 +482,7 @@ function stRenderPage(soft) {
 // ── Backends ───────────────────────────────────────────────────────────────
 // États d'un backend (#259, contrat §10) : texte et ton par état, d'après `state` ; sans `state` (admin, ancien serveur) : ok / text comme avant.
 const ST_STATE_VIEW = {
-  unreachable: (s) => ['t-yellow', '⊘ injoignable' + (s.since ? ' depuis ' + fmtAge(s.since).replace('il y a ', '') : '')],
+  unreachable: (s) => ['t-yellow', '⊘ injoignable' + (s.since ? stDepuis(s.since) : '')],
   forbidden: () => ['t-yellow', '⚠ identifiants à renouveler'],
   degraded: (s) => ['t-yellow', '⚠ ' + (s.reason || 'droits insuffisants')],
   refused: (s) => ['t-yellow', s.reason === 'shared' ? '⚠ volume non partagé' : '⚠ ' + (s.reason || 'ssh interdit en mode serveur')], // v7.2.0 : pool au volume non partagé (§10)
@@ -513,7 +513,7 @@ function stCompanionRow(b) {
     txt = c.kind === 'tools' ? '⚠ ' + ((c.missing || []).length ? 'outils standard non installés : ' + c.missing.join(', ') : (c.msg || 'outils manquants')) : '✗ ' + (c.msg || 'compagnon en erreur');
     const rin = c.retryAt ? Math.max(1, Math.round((Date.parse(c.retryAt) - Date.now()) / 60000)) : 0; // minutes avant le nouvel essai des outils
     extra = (rin && !isNaN(rin) ? ' · nouvel essai dans ' + rin + ' min' : '') + (gitMissing ? ' · réglages possibles ; suppression des projets refusée tant que git manque' : '');
-  } else extra = img + ((c.missing || []).length ? ' · manque : ' + c.missing.join(', ') : ' · git ✓') + (c.since ? ' · depuis ' + fmtAge(c.since).replace('il y a ', '') : '');
+  } else extra = img + ((c.missing || []).length ? ' · manque : ' + c.missing.join(', ') : ' · git ✓') + (c.since && stDepuis(c.since) ? ' ·' + stDepuis(c.since) : '');
   box.appendChild(el('span', tone, txt));
   if (extra) box.appendChild(el('span', 'dim', ' ' + extra));
   const rb = stBtn('↻ Recréer', () => stCompanionRecreate(b, rb), 'sm');
@@ -529,6 +529,11 @@ async function stCompanionRecreate(b, btn) {
   try { const q = await call('backendStates'); ST.states = q.states || ST.states; } catch (e) { /* le prochain sondage relira */ }
   if (ST.on) stRenderPage();
 }
+// « depuis … » : jamais pendu (date illisible → rien) ni « depuis à l'instant » (moins de 2 min → « depuis moins de 2 min »)
+function stDepuis(iso) {
+  const a = fmtAge(iso); if (!a) return '';
+  return a === 'à l\'instant' ? ' depuis moins de 2 min' : ' depuis ' + a.replace('il y a ', '');
+}
 function stStateCell(name) {
   const s = ST.states[name];
   if (!s) return el('span', 'dim', '…');
@@ -540,8 +545,10 @@ function stStateCell(name) {
     c.title = [s.reason === 'shared' ? s.text : s.reason, (s.machines || []).map((m) => m.name + ' : ' + (m.state || '') + (m.reason ? ' (' + m.reason + ')' : '')).join(' ; ')].filter(Boolean).join(' — ') || txt;
     return c;
   }
-  const c = el('span', s.ok ? 't-green' : 't-yellow', (s.ok ? '● ' : '⚠ ') + (s.text || ''));
-  c.title = s.text || ''; // texte complet en infobulle (la cellule le coupe par « … »)
+  // espace utilisateur : l'état « ok » n'a pas de champ ok/text (contrat §10) ; jamais une cellule « ⚠ » vide : la cause (texte, raison, compagnon) ou l'état
+  const good = s.ok === true || s.state === 'ok', why = s.text || s.reason || (s.companion && s.companion.msg) || '';
+  const c = el('span', good ? 't-green' : 't-yellow', (good ? '● ' : '⚠ ') + (s.text || (good ? 'ok' : (why || s.state || 'état inconnu'))));
+  c.title = why || (good ? 'ok' : (s.state || '')); // texte complet en infobulle (la cellule le coupe par « … »)
   { const pd = stCompanionDot(s); if (pd) c.appendChild(pd); } // M1 B
   return c;
 }
@@ -679,7 +686,7 @@ function stBackendForm(b) {
   if (us && b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) rows.push(['Compagnon', stCompanionRow(b), 'lit et écrit les fichiers des projets (réglages), vérifie (git) et supprime leurs dossiers ; jamais de démarrage du projet']);
   rows.push(['', stCheck(d.defaults.backend === b.name && !!b.name, 'backend par défaut', (v) => { if (v) d.defaults.backend = b.name; else if (d.defaults.backend === b.name) d.defaults.backend = ''; stRenderFoot(); })]);
   body.appendChild(stForm(rows, ST_FIELDS));
-  { const rs = us && b._orig && ST.states[b._orig]; if (rs && rs.state === 'refused' && rs.reason === 'shared') body.appendChild(el('div', 'stwarn', '✗ Backend refusé' + (rs.since ? ' depuis ' + fmtAge(rs.since).replace('il y a ', '') : '') + ' : ' + (rs.text || 'volume non partagé') + ' Ses projets restent intacts (rien n\'est arrêté ni supprimé) ; seul « Fermer » reste permis. Ouvrir, réglages, création et suppression sont refusés. Après correction, « Tester » lève le refus.')); }
+  { const rs = us && b._orig && ST.states[b._orig]; if (rs && rs.state === 'refused' && rs.reason === 'shared') body.appendChild(el('div', 'stwarn', '✗ Backend refusé' + (rs.since ? stDepuis(rs.since) : '') + ' : ' + (rs.text || 'volume non partagé') + ' Ses projets restent intacts (rien n\'est arrêté ni supprimé) ; seul « Fermer » reste permis. Ouvrir, réglages, création et suppression sont refusés. Après correction, « Tester » lève le refus.')); }
   { const sm = b._orig && ST.secretsMissing && ST.secretsMissing[b._orig]; if (sm) body.appendChild(el('div', 'stwarn', '⚠ ' + String(sm))); } // secret manquant : dit clairement, avec où le déposer
   // identifiants (#194, #193) : juste sous les champs de connexion ; le coffre exige un backend déjà déclaré
   if (stUserSpace() && !b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) { // création atomique : secrets collés dans la fiche (#257)
