@@ -26,7 +26,9 @@ case "$1 $2" in
   "get statefulsets")
     case "$*" in *"-o name"*) echo "statefulset.apps/$(cat "$D/name" 2>/dev/null)"; exit 0;; esac
     if [ -f "$D/sts.json" ]; then cat "$D/sts.json"; else echo '{"items":[]}'; fi ;;
-  "get pod") [ -f "$D/pod.json" ] && cat "$D/pod.json" || { echo "Error from server (NotFound)" >&2; exit 1; } ;;
+  "get pods")
+    if [ -f "$D/pod.err" ]; then cat "$D/pod.err" >&2; exit 1; fi
+    if [ -f "$D/pod.json" ]; then cat "$D/pod.json"; else echo '{"items":[]}'; fi ;;
   "exec -i") [ -f "$D/ready" ] && echo ready; exit 0 ;;
   "create -f"|"apply -f") cat > "$D/created.json" ;;
   *) exit 0 ;;
@@ -56,7 +58,10 @@ func ccK8s(t *testing.T) (Engine, string) {
 }
 
 // ccK8sSts : pose le StatefulSet du compagnon (1 réplique prête) ; def = valeur de cl.companion.def (vide : celle de la définition courante).
-func ccK8sSts(t *testing.T, e Engine, d, def string) {
+func ccK8sSts(t *testing.T, e Engine, d, def string) { ccK8sStsReady(t, e, d, def, 1) }
+
+// ccK8sStsReady : idem avec le nombre de répliques prêtes (0 : le pod n'est pas encore prêt, juste après la création).
+func ccK8sStsReady(t *testing.T, e Engine, d, def string, ready int) {
 	t.Helper()
 	if def == "" {
 		def = e.companionDef(e.companionImage(), true)
@@ -65,7 +70,7 @@ func ccK8sSts(t *testing.T, e Engine, d, def string) {
 		"metadata": map[string]any{"name": e.CompanionName(),
 			"labels":      map[string]string{CompanionLabel: "files", "cl.user": ccUID, "cl.backend": e.B.Name, "cl.companion.def": def},
 			"annotations": map[string]string{"cl.image": e.companionImage()}},
-		"spec": map[string]any{"replicas": 1}, "status": map[string]any{"readyReplicas": 1},
+		"spec": map[string]any{"replicas": 1}, "status": map[string]any{"readyReplicas": ready},
 	}
 	b, _ := json.Marshal(map[string]any{"items": []any{it}})
 	if err := os.WriteFile(filepath.Join(d, "sts.json"), b, 0o644); err != nil {
@@ -89,8 +94,11 @@ func ccK8sPodAt(t *testing.T, d string, restarts int, last, waiting string, fini
 	if last != "" {
 		cs["lastState"] = map[string]any{"terminated": map[string]any{"reason": last, "exitCode": 137, "finishedAt": finished.UTC().Format(time.RFC3339)}}
 	}
-	other := map[string]any{"name": "autre", "restartCount": 99, "lastState": map[string]any{"terminated": map[string]any{"reason": "OOMKilled"}}}
-	b, _ := json.Marshal(map[string]any{"status": map[string]any{"containerStatuses": []any{other, cs}}})
+	pod := map[string]any{"metadata": map[string]any{"name": UserPodName(CompanionObjName(ccUID, "k"))}, "status": map[string]any{"containerStatuses": []any{cs}}}
+	// un autre pod du même filtre (même étiquette) : jamais lu, quel que soit son état
+	other := map[string]any{"metadata": map[string]any{"name": "autre-0"}, "status": map[string]any{"containerStatuses": []any{
+		map[string]any{"name": "main", "restartCount": 99, "state": map[string]any{"waiting": map[string]any{"reason": "CrashLoopBackOff"}}}}}}
+	b, _ := json.Marshal(map[string]any{"items": []any{other, pod}})
 	if err := os.WriteFile(filepath.Join(d, "pod.json"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}

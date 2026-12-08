@@ -109,7 +109,10 @@ func ccEngine(t *testing.T) Engine {
 	t.Helper()
 	d := ccFake(t)
 	ccTouch(t, d, "shared") // une seule machine : un seul espace $FAKE_CC/space
-	return Engine{rcBackend(t)}
+	e := Engine{rcBackend(t)}
+	e.forgetCompanion() // le superviseur est unique par utilisateur × backend dans le processus : aucun état d'un test précédent (verrou, cache)
+	t.Cleanup(e.forgetCompanion)
+	return e
 }
 
 // ccHost : serveur docker de l'état du faux (la machine du backend, ou la 1re du pool).
@@ -129,7 +132,10 @@ func ccPool(t *testing.T) Engine {
 	if err != nil || len(bs) == 0 {
 		t.Fatalf("pool : %v", err)
 	}
-	return Engine{bs[0]}
+	e := Engine{bs[0]}
+	e.forgetCompanion()
+	t.Cleanup(e.forgetCompanion)
+	return e
 }
 
 // ccCalls : lignes du journal des appels du faux docker, filtrées par sous-chaîne (vide = toutes).

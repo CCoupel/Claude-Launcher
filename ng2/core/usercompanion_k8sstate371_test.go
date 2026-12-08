@@ -192,12 +192,35 @@ func TestCompanionK8sPodSainAncienRedemarrageResteRunning(t *testing.T) {
 	}
 }
 
-// Lecture du pod refusée (droit « get pods » manquant) : « starting » avec la cause nommée, jamais silencieux.
+// Lecture du pod refusée (droit « get pods » manquant, Forbidden) : « starting » avec la cause nommée, jamais silencieux.
 func TestCompanionK8sPodIllisibleNommeLeDroit(t *testing.T) {
 	e, d := ccK8s(t)
 	ccK8sSts(t, e, d, "")
+	if err := os.WriteFile(filepath.Join(d, "pod.err"), []byte(`Error from server (Forbidden): pods is forbidden: User "u" cannot list resource "pods"`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	st := e.RefreshCompanionState(ccCtx(t))
 	if st.Kind != "starting" || !strings.Contains(st.Msg, "get pods") {
 		t.Errorf("starting + « get pods » nommé attendu, vu %+v", st)
+	}
+}
+
+// #372 point 2 : juste après la création, le StatefulSet existe mais son pod pas encore (NotFound / liste vide) : « starting » SANS message de droit manquant.
+func TestCompanionK8sPodPasEncoreCreeSansFauxMessageDeDroit(t *testing.T) {
+	e, d := ccK8s(t)
+	ccK8sStsReady(t, e, d, "", 0) // replicas 1, aucune réplique prête, aucun pod
+	st := e.RefreshCompanionState(ccCtx(t))
+	if st.Kind != "starting" {
+		t.Fatalf("pod pas encore créé : starting attendu, vu %+v", st)
+	}
+	for _, bad := range []string{"get pods", "illisible", "droit"} {
+		if strings.Contains(st.Msg, bad) {
+			t.Errorf("message %q inventé pour un pod simplement pas encore créé : %q", bad, st.Msg)
+		}
+	}
+	// le pod apparaît (pas encore prêt) : toujours « starting » sans message
+	ccK8sPod(t, d, 0, "", "")
+	if st := e.RefreshCompanionState(ccCtx(t)); st.Kind != "starting" || st.Msg != "" {
+		t.Errorf("pod créé, pas prêt : starting sans message attendu, vu %+v", st)
 	}
 }
