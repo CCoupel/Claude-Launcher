@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // Progression du démarrage d'un conteneur d'utilisateur (#335, maquette M1 retenue ; contrat user-backends.md §5 bis « Progression affichée ») : titres de groupe Commun / Projet, une ligne par phase
@@ -48,16 +49,16 @@ func withEllipsis(s string) string {
 
 var (
 	phaseBearerRE  = regexp.MustCompile(`(?i)(\b(?:bearer|basic)\s+)\S+`)
-	phaseURLCredRE = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/@]+@`)                                                                                           // https://user:pw@hôte → https://…@hôte
-	phaseNameValRE = regexp.MustCompile(`(?i)(\b[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+`) // NOM=valeur secret (nom éventuellement entre guillemets : JSON)
+	phaseURLCredRE = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/@]+@`)                                                                                                      // https://user:pw@hôte → https://…@hôte
+	phaseNameValRE = regexp.MustCompile(`(?i)(\b[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\]|["'][^\n]*)+`) // NOM=valeur secret (nom éventuellement entre guillemets : JSON)
 	// F1 (#365) : noms courts de secrets — pass, passphrase, pat, cred (seuls ou en composant : GH_PAT=, db_pass: ; jamais « path », « patch ») ; `echo <secret> |` ; options courtes -u / -p
-	phaseShortKeyRE   = regexp.MustCompile(`(?i)((?:^|[^\w])(?:[\w.-]*[_.-])?(?:pat|pass|passphrase|cred)(?:[_.-][\w.-]*)?["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+`)
+	phaseShortKeyRE   = regexp.MustCompile(`(?i)((?:^|[^\w])(?:[\w.-]*[_.-])?(?:pat|pass|passphrase|cred)(?:[_.-][\w.-]*)?["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\]|["'][^\n]*)+`)
 	phaseEchoPipeRE   = regexp.MustCompile(`(?i)(\b(?:echo|printf)\s+(?:-[a-z]+\s+)*)(?:"[^"]*"|'[^']*'|[^\s|;&]+)(\s*\|)`)
 	phasePrintfFmtRE  = regexp.MustCompile(`(?i)(\bprintf\s+(?:"[^"]*"|'[^']*')\s+)(?:"[^"]*"|'[^']*'|[^\s|;&]+)(\s*\|)`)
 	phaseHereStringRE = regexp.MustCompile(`(<<<\s*)(?:"[^"]*"|'[^']*'|[^\s|;&]+)`)
 	phaseTokRE        = regexp.MustCompile(`(?:[^\s"']|"[^"]*"|'[^']*')+|["']`)
 	phaseSegmentRE    = regexp.MustCompile(`[^|;&\n]+`)
-	phaseOptValRE     = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+`) // --password=… / --token …
+	phaseOptValRE     = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\]|["'][^\n]*)+`) // --password=… / --token …
 )
 
 // maskPhaseSecrets : identifiants d'URL, NOM=valeur et options secrètes, jetons et « Bearer » masqués AVANT toute troncature (une coupe ne doit jamais laisser un début de secret).
@@ -394,7 +395,7 @@ func normalizeForMask(s string) string {
 			return '\n'
 		case r >= 0xFF01 && r <= 0xFF5E:
 			return r - 0xFEE0
-		case badTextRune(r):
+		case badTextRune(r), unicode.Is(unicode.Mn, r), unicode.Is(unicode.Me, r): // invisibles, marques combinantes (PASS<U+0300>WORD)
 			return -1
 		}
 		return r
