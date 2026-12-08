@@ -599,7 +599,9 @@ Les mots de passe, jetons et secrets qui apparaissent dans les commandes affich�
 sont masqués par défaut. **Limites connues** : un heredoc multi-lignes et `echo <secret> > fichier` ne sont pas
 détectés. Les mots de passe passés en **argument positionnel** d'une commande de setup (ex. `htpasswd -b fichier user motdepasse`,
 `mysqladmin password X`) ne peuvent pas être masqués dans l'affichage du démarrage : fournissez-les par variable
-d'environnement ou par fichier de secret, jamais en argument de commande. Les caractères invisibles (U+200B–U+200D, U+2028/2029, U+FEFF…) sont retirés des messages.
+d'environnement ou par fichier de secret, jamais en argument de commande. Un secret sans nom de clé reconnaissable
+(ex. `htpasswd -b f u S`) ou écrit avec des homoglyphes n'est pas masqué dans l'affichage du démarrage : fournissez les
+secrets par variable d'environnement ou fichier de secret. Les caractères invisibles (U+200B–U+200D, U+2028/2029, U+FEFF…) sont retirés des messages.
 
 ### Paquets, `setup` et délais d'un conteneur (v7.1.1)
 
