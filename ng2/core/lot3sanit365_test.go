@@ -332,3 +332,58 @@ func TestEnvLivreRetireeSurToutesLesSorties365(t *testing.T) {
 }
 
 var filepathEvalSymlinks = filepath.EvalSymlinks
+
+// Revue LOT-3 (masquage, fuites) : le secret ne doit apparaître nulle part — commandes enveloppées (sudo, su -c, env, nohup, bash -c), useradd/usermod -p, mot de passe par stdin, JSON/YAML.
+func TestMasqueFuitesCommandesEnveloppees365(t *testing.T) {
+	const s = "hunter2-S3CR3T"
+	for name, in := range map[string]string{
+		"sudo mysql":     "sudo mysql -u root -p" + s,
+		"sudo sshpass":   "sudo sshpass -p " + s + " ssh h",
+		"su -c":          "su -c 'mysql -p" + s + "' x",
+		"useradd -p":     "useradd -p " + s + " bob",
+		"usermod -p":     "usermod -p " + s + " bob",
+		"printf | login": "printf " + s + " | docker login --password-stdin",
+		"json pass":      `{"pass":"` + s + `"}`,
+		"yaml pass":      `'pass': '` + s + `'`,
+		"env FOO":        "env FOO=1 mysql -p" + s,
+		"nohup mysql":    "nohup mysql -u r -p" + s,
+		"bash -c":        "bash -c 'mysql -p" + s + "'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := SafeJobMessage(in); strings.Contains(got, s) {
+				t.Errorf("SafeJobMessage(%q) = %q : secret visible", in, got)
+			}
+			if got := phaseDetail(in); strings.Contains(got, s) {
+				t.Errorf("phaseDetail(%q) = %q : secret visible", in, got)
+			}
+		})
+	}
+	// contre-cas : jamais masqués (option d'une commande connue pour NE PAS porter de secret)
+	for _, in := range []string{"mkdir -p /x", "sudo -u bob ls", "useradd -u 1000 x", "/bin/mkdir -p /x", "sudo mkdir -p /opt/x", "cp -p a b"} {
+		if got := SafeJobMessage(in); got != in {
+			t.Errorf("faux positif : SafeJobMessage(%q) = %q (inchangé attendu)", in, got)
+		}
+	}
+	// option inconnue : masquée par défaut (échec fermé)
+	if got := SafeJobMessage("outil-inconnu -p " + s); strings.Contains(got, s) {
+		t.Errorf("option -p d'une commande inconnue : secret visible : %q", got)
+	}
+}
+
+// m-2 : autres caractères invisibles ou de formatage remplacés par des espaces.
+func TestInvisiblesSupplementaires365(t *testing.T) {
+	rs := []rune{0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x00AD, 0x034F, 0x180E, 0xE0001, 0xE0020, 0xE007F}
+	for _, r := range rs {
+		in := "a" + string(r) + "b"
+		if got := SanitizeFailText(in); strings.ContainsRune(got, r) || got != "a b" {
+			t.Errorf("SanitizeFailText(U+%04X) = %q (« a b » attendu)", r, got)
+		}
+		if !badTextRune(r) {
+			t.Errorf("badTextRune(U+%04X) = faux", r)
+		}
+		raw := fmt.Sprintf(`{"branch":"ma%cin","dirty":false,"ahead":0,"behind":0,"head":"","tpl":"","team":[],"seen":"2026-12-08T10:00:00Z"}`, r)
+		if _, err := ParseProjectState([]byte(raw)); err == nil {
+			t.Errorf("U+%04X accepté dans un état lu", r)
+		}
+	}
+}

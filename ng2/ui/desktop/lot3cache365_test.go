@@ -84,3 +84,23 @@ func TestCibleSuppressionAdminPoseDepth365(t *testing.T) {
 		}
 	}
 }
+
+// m-3 : writeJSON sur un ancien .tmp resté en 0644 (écriture interrompue d'une version précédente) : le résultat est en 0600, jamais lisible par d'autres.
+func TestWriteJSONAncienTmp0644Resserre365(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("modes POSIX")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cache.json")
+	if err := os.WriteFile(path+".tmp", []byte("ancien"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeJSON(path, map[string]int{"a": 1})
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("cache non écrit : %v", err)
+	}
+	if fi.Mode().Perm()&0o077 != 0 {
+		t.Errorf("mode %o (0600 attendu) : l'ancien .tmp 0644 a conservé son mode", fi.Mode().Perm())
+	}
+}

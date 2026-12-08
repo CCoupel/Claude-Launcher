@@ -23,7 +23,7 @@ gt() { ( cd ng2 || exit 1; pkg=$1; min=$2; pat=$3; shift 3; n=$(go test "$pkg" -
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #365
 
 ```bash
-gt ./core 2 'TestInvisiblesFiltres365|TestParseProjectStateRefuseInvisibles365' -race -count=1
+gt ./core 3 'TestInvisiblesFiltres365|TestParseProjectStateRefuseInvisibles365|TestInvisiblesSupplementaires365' -race -count=1
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -39,7 +39,7 @@ gt ./core 2 'TestInvisiblesFiltres365|TestParseProjectStateRefuseInvisibles365' 
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #365
 
 ```bash
-gt ./core 2 'TestMasqueSecretsOptionsCourtesEtNoms365|TestMasqueFormesEtFauxPositifs365' -race -count=1
+gt ./core 3 'TestMasqueSecretsOptionsCourtesEtNoms365|TestMasqueFormesEtFauxPositifs365|TestMasqueFuitesCommandesEnveloppees365' -race -count=1
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -72,7 +72,7 @@ gt ./ui/desktop 1 'TestRescanSansChangementNeReecritPasLeCache365' -race -count=
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #365
 
 ```bash
-gt ./ui/desktop 1 'TestCachesDuPosteEn0600365' -race -count=1
+gt ./ui/desktop 2 'TestCachesDuPosteEn0600365|TestWriteJSONAncienTmp0644Resserre365' -race -count=1
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
