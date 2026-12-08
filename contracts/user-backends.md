@@ -747,6 +747,10 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 - Les options vivent **sur l'objet du projet** (règle de rangement) : spec du StatefulSet (k8s) ou configuration du
   conteneur (docker/podman, lue par `inspect`). Le `pod:` / `container:` du backend fournit les **valeurs par défaut** d'un
   nouveau projet.
+- **Projet arrêté (LOT-2.2)** : les réglages d'un projet **fermé** sont acceptés sans le démarrer — « Couleur », mise en
+  page et mode « masquer inactif » (état d'affichage `meta`) et `env.yaml` sont **écrits par le compagnon** (§4 bis
+  « Routage des fichiers d'un projet », verrou par projet + condensé attendu) ; compagnon indisponible : refus nommé,
+  jamais de démarrage ni d'écriture hors compagnon. Les options du pod/conteneur, elles, restent portées par l'objet.
 - Édition dans l'interface (réglages du projet, maquette M4). Le launcher construit le manifeste ou l'`argv` sur une
   **liste blanche fermée** : aucun champ libre, aucun texte recopié tel quel.
 
