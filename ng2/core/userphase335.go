@@ -50,7 +50,13 @@ var (
 	phaseBearerRE  = regexp.MustCompile(`(?i)(\b(?:bearer|basic)\s+)\S+`)
 	phaseURLCredRE = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/@]+@`)                                                                           // https://user:pw@hôte → https://…@hôte
 	phaseNameValRE = regexp.MustCompile(`(?i)(\b[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)`) // NOM=valeur secret
-	phaseOptValRE  = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\S+)`)                        // --password=… / --token …
+	// F1 (#365) : noms courts de secrets — pass, passphrase, pat, cred (seuls ou en composant : GH_PAT=, db_pass: ; jamais « path », « patch ») ; `echo <secret> |` ; options courtes -u / -p
+	phaseShortKeyRE = regexp.MustCompile(`(?i)((?:^|[^\w])(?:[\w.-]*[_.-])?(?:pat|pass|passphrase|cred)(?:[_.-][\w.-]*)?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)`)
+	phaseEchoPipeRE = regexp.MustCompile(`(?i)(\becho\s+(?:-[a-z]+\s+)*)(?:"[^"]*"|'[^']*'|[^\s|;&]+)(\s*\|)`)
+	phaseShortOptRE = regexp.MustCompile(`(?i)(\s-[up](?:\s+|=))(?:"[^"]*"|'[^']*'|[^\s|;&]+)`)
+	phaseGluedOptRE = regexp.MustCompile(`(?i)(\s-[up])[^\s=|;&-][^\s|;&]*`) // -pSECRET (valeur collée à l'option)
+	phaseSegmentRE  = regexp.MustCompile(`[^|;&\n]+`)
+	phaseOptValRE   = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\S+)`) // --password=… / --token …
 )
 
 // maskPhaseSecrets : identifiants d'URL, NOM=valeur et options secrètes, jetons et « Bearer » masqués AVANT toute troncature (une coupe ne doit jamais laisser un début de secret).
@@ -59,7 +65,26 @@ func maskPhaseSecrets(s string) string {
 	s = phaseURLCredRE.ReplaceAllString(s, "${1}…@")
 	s = phaseNameValRE.ReplaceAllString(s, "${1}…")
 	s = phaseOptValRE.ReplaceAllString(s, "${1}…")
+	s = phaseShortKeyRE.ReplaceAllString(s, "${1}…")
+	s = phaseEchoPipeRE.ReplaceAllString(s, "${1}…${2}")
+	s = phaseSegmentRE.ReplaceAllStringFunc(s, maskShortOpts)
 	return ScrubMessage(s)
+}
+
+// phaseNoSecretCmd : commandes dont -u / -p ne portent jamais un secret (liste blanche étroite ; en cas de doute on masque).
+var phaseNoSecretCmd = map[string]bool{"mkdir": true, "sudo": true, "su": true, "cp": true, "mv": true, "ln": true, "install": true, "rm": true, "ls": true, "tar": true, "chown": true, "chmod": true, "mktemp": true, "useradd": true, "usermod": true, "ps": true, "id": true, "git": true}
+
+// maskShortOpts : masque la valeur de -u / -p dans un segment de commande, sauf pour une commande de la liste blanche (mkdir -p, sudo -u…).
+func maskShortOpts(seg string) string {
+	f := strings.Fields(seg)
+	for len(f) > 0 && (strings.Contains(f[0], "=") && !strings.HasPrefix(f[0], "-")) { // préfixes d'environnement NOM=valeur
+		f = f[1:]
+	}
+	if len(f) > 0 && phaseNoSecretCmd[strings.TrimPrefix(f[0], "/usr/bin/")] {
+		return seg
+	}
+	seg = phaseShortOptRE.ReplaceAllString(seg, "${1}…")
+	return phaseGluedOptRE.ReplaceAllString(seg, "${1}…")
 }
 
 // phaseDetail : texte venant de l'environnement transmis, filtré comme une cause d'arrêt (contrôles C0/C1, bidi, balises) et coupé à 60 caractères.

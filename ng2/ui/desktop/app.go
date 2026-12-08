@@ -583,7 +583,7 @@ func (a *App) rescan() {
 	if reflect.DeepEqual(nodes, a.nodes) {
 		roots := a.conf().Roots
 		a.mu.Unlock()
-		if c, ok := cachedTree(roots); !ok || !reflect.DeepEqual(c, nodes) { // le scan fait foi : un cache qui cite un projet supprimé (ou absent) est réécrit même quand l'arbre en mémoire n'a pas changé (#362)
+		if c, ok := cachedTree(roots); !ok || !reflect.DeepEqual(c, jsonRoundTrip(nodes)) { // le scan fait foi : un cache qui cite un projet supprimé (ou absent) est réécrit même quand l'arbre en mémoire n'a pas changé (#362)
 			saveTree(roots, nodes)
 		}
 		return
@@ -1764,4 +1764,17 @@ func (a *App) Emit(name string, data any) { a.emit(name, data) }
 func (a *App) endOpen()                   { a.openGate.end() }
 func (a *App) trace(step, path string, d time.Duration, detail ...string) {
 	a.perf.trace(step, path, d, detail...)
+}
+
+// jsonRoundTrip : les nœuds tels que le cache JSON les relit (nil et [] ne se distinguent plus) — la comparaison au cache ne réécrit plus à chaque évènement (#365, point 33).
+func jsonRoundTrip(nodes []core.Node) []core.Node {
+	b, err := json.Marshal(nodes)
+	if err != nil {
+		return nodes
+	}
+	var out []core.Node
+	if json.Unmarshal(b, &out) != nil {
+		return nodes
+	}
+	return out
 }

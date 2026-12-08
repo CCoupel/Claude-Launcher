@@ -223,13 +223,21 @@ func ParseUserMeta(raw []byte) (ProjectMeta, error) { return ParseProjectState(r
 func BuildClMeta(m ProjectMeta) (string, error) {
 	b, err := json.Marshal(m)
 	if err == nil && len(b) > maxUserMeta && m.Fail != nil {
-		// la cause d'arrêt ne fait jamais échouer l'écriture ni ne se perd : réduction ordonnée — message de la cause à 120 caractères, puis équipe vidée (#336)
+		// la cause d'arrêt ne fait jamais échouer l'écriture ni ne se perd : réduction ordonnée — message de la cause à 120 caractères, puis à 60, puis seulement l'équipe vidée (#336, #365)
 		f := *m.Fail
 		if r := []rune(f.Msg); len(r) > 120 {
 			f.Msg = string(r[:119]) + "…"
 		}
 		m.Fail = &f
 		b, err = json.Marshal(m)
+		if err == nil && len(b) > maxUserMeta { // d'abord la cause ramenée à 60 caractères (#365, point 32) : l'équipe n'est vidée qu'en dernier recours
+			f2 := *m.Fail
+			if r := []rune(f2.Msg); len(r) > 60 {
+				f2.Msg = string(r[:59]) + "…"
+			}
+			m.Fail = &f2
+			b, err = json.Marshal(m)
+		}
 		if err == nil && len(b) > maxUserMeta {
 			m.Team = []string{}
 			b, err = json.Marshal(m)

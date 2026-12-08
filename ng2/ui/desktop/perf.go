@@ -127,7 +127,7 @@ func writeJSON(path string, v any) {
 	}
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
 	tmp := path + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
+	if os.WriteFile(tmp, b, 0o600) == nil {
 		_ = os.Rename(tmp, path)
 	}
 }

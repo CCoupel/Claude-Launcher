@@ -171,6 +171,7 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 	lastPhase := ""
 	pl := newPhaseLine(ctx, out)
 	said := pl.st.said
+	defer userEnvDelivered.Delete(obj)      // quelle que soit la sortie (prêt, délai, refus, annulation) : les noms affichés ne sont plus utiles, jamais d'entrée qui fuit (#365, I1)
 	defer func() { pl.close(err == nil) }() // la ligne ouverte est fermée (✓ ou ✗) avant tout autre texte de l'appelant
 	boot, bootKnown := 0, false
 	restarts0 := -1 // k8s : redémarrages du conteneur au début de l'attente (un redémarrage ensuite = sortie sur refus, lue dans le journal précédent, #348)

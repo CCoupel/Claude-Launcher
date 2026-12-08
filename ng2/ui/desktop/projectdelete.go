@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"claude-launcher-ng2/core"
 )
@@ -22,10 +23,17 @@ func (a *App) deleteTarget(path, who string) (core.DeleteTarget, bool) {
 		protect = append(protect, exe)
 	}
 	_, _, name, _ := core.SplitProjectPath(conf.Roots, path)
+	depth := 0 // I3 (#365) : le dossier est EXACTEMENT à la profondeur d'un projet connu (jamais une catégorie entière)
+	if _, cat, n, ok := core.SplitProjectPath(conf.Roots, path); ok && n != "" {
+		depth = 1
+		if cat != "" {
+			depth += len(strings.Split(cat, "/"))
+		}
+	}
 	hasObject := backend != "" && backend != "host"
 	keep, remove := core.DeleteLists(hasObject)
 	return core.DeleteTarget{
-		ID: "admin:" + who + "|" + path, Name: name, Dir: filepath.Clean(path), Roots: conf.Roots, Protect: protect, State: "host", Keep: keep, Remove: remove,
+		ID: "admin:" + who + "|" + path, Name: name, Dir: filepath.Clean(path), Roots: conf.Roots, Depth: depth, Protect: protect, State: "host", Keep: keep, Remove: remove,
 		Session: func() bool { return a.projectOpen(path) || core.RunningCtr(path) != "" },
 		With: func(ctx context.Context, _ bool, fn func(context.Context, core.DeleteFS) error) error {
 			return fn(ctx, core.LocalDeleteFS{})

@@ -833,7 +833,23 @@ func (LocalDeleteFS) Realpath(_ context.Context, p string) (string, error) {
 	return filepath.EvalSymlinks(p)
 }
 
-func (LocalDeleteFS) RemoveAll(_ context.Context, p string) error { return os.RemoveAll(p) }
+// RemoveAll : suppression locale, REVÉRIFIÉE juste avant (#365, F2) : ni lien, ni chemin passant par un lien — la garde du dossier de l'appelant n'est jamais la seule barrière entre la lecture et la suppression.
+func (LocalDeleteFS) RemoveAll(_ context.Context, p string) error {
+	st, err := os.Lstat(p)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if st.Mode()&os.ModeSymlink != 0 {
+		return errors.New("suppression refusée : le dossier est un lien")
+	}
+	if rp, rerr := filepath.EvalSymlinks(p); rerr != nil || rp != p {
+		return errors.New("suppression refusée : le chemin passe par un lien")
+	}
+	return os.RemoveAll(p)
+}
 
 // ── FS d'un conteneur (exec sous l'identité du projet) ──────────────────────
 
