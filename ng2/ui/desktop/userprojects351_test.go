@@ -15,6 +15,9 @@ import (
 func up351Hook(t *testing.T, dir, old, inj string) {
 	t.Helper()
 	p := filepath.Join(dir, "docker")
+	if _, err := os.Stat(filepath.Join(dir, "docker.base")); err == nil { // enveloppe du compagnon : le faux d'origine est docker.base
+		p = filepath.Join(dir, "docker.base")
+	}
 	b, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +74,7 @@ func up351Start(t *testing.T) *ub257 {
 	u.raw = true // ces tests vérifient la forme asynchrone elle-même
 	up275Docker(t, u.dir)
 	ub257DeclareDocker(t, "github-1111", "d", "tcp://93.184.216.34:2376", "")
+	ub257Companion(t, u.dir, "github-1111")
 	return u
 }
 

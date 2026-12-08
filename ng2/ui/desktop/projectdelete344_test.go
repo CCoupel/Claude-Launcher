@@ -12,6 +12,7 @@ func TestUserProjectDelete344Refus(t *testing.T) {
 	u := ub257Start(t)
 	up275Docker(t, u.dir)
 	ub257DeclareDocker(t, "github-1111", "d", "tcp://93.184.216.34:2376", "")
+	ub257Companion(t, u.dir, "github-1111")
 	call := func(m string, args any) map[string]any {
 		t.Helper()
 		_, res, e := u.call(t, "alice", m, args)

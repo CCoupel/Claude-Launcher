@@ -93,7 +93,7 @@ esac
 		t.Errorf("session tmux « cl » absente : %q", out)
 	}
 	for _, c := range strings.Split(u.calls(), "\n") {
-		if strings.HasPrefix(c, "ARGV: exec ") && !strings.Contains(c, "--user=2000:2000") {
+		if strings.HasPrefix(c, "ARGV: exec ") && !strings.Contains(c, "--user=2000:2000") && !strings.Contains(c, "-u 2000:2000 ") { // compagnon : « -u uid:gid »
 			t.Errorf("exec hors uid du traitement : %s", c)
 		}
 	}

@@ -445,12 +445,13 @@ func TestConf275CreerDepuisLeTemplate(t *testing.T) {
 	// marqueur « /init-project à proposer » posé SOUS l'uid, dans le volume du projet
 	found := false
 	for _, c := range strings.Split(u.calls(), "\n") {
-		if strings.HasPrefix(c, "ARGV: exec ") && strings.Contains(c, ".claude-launcher") && (strings.Contains(c, "init") || strings.Contains(c, "touch") || strings.Contains(c, "tee")) {
-			found = true
-			if !strings.Contains(c, "--user=2000:2000") {
-				t.Errorf("marqueur posé hors uid : %s", c)
-			}
+		if strings.HasPrefix(c, "ARGV: exec ") && strings.Contains(c, "--files-") && !strings.Contains(c, "-u 2000:2000") {
+			t.Errorf("écriture par le compagnon hors uid du projet : %s", c)
 		}
+	}
+	// LOT-2.2 : le marqueur est posé par le compagnon (sous l'uid du projet), dans le dossier du projet — fichier observé, pas une ligne de commande
+	if _, err := os.Stat(filepath.Join(u.files, "init-proposed")); err == nil {
+		found = true
 	}
 	if !found {
 		t.Errorf("marqueur /init-project absent des commandes :\n%s", u.calls())
@@ -623,7 +624,7 @@ func TestConf275ReglagesEtEnvYAMLParExec(t *testing.T) {
 		t.Errorf("env.yaml non réécrit par exec : %q", b)
 	}
 	for _, c := range strings.Split(u.calls(), "\n")[mark:] {
-		if strings.HasPrefix(c, "ARGV: exec ") && !strings.Contains(c, "--user=2000:2000") {
+		if strings.HasPrefix(c, "ARGV: exec ") && !strings.Contains(c, "--user=2000:2000") && !strings.Contains(c, "-u 2000:2000") { // compagnon : « -u uid:gid »
 			t.Errorf("écriture hors uid : %s", c)
 		}
 	}

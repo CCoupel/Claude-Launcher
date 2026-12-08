@@ -432,13 +432,13 @@ func TestEtatIllisibleEtProjetArrete275(t *testing.T) {
 		t.Errorf("état réécrit malgré une lecture en échec :\n%s\n→\n%s", before, after)
 	}
 	_ = os.Remove(u.state + ".readfail")
-	// projet arrêté : « Couleur » refusée, conteneur NON démarré
+	// projet arrêté : LOT-2.2 — « Couleur » est écrite par le compagnon (state.json), le projet n'est JAMAIS démarré (avant : refusée, un projet arrêté ne pouvant être écrit)
 	if r := stopProject(func(m string, a map[string]any) map[string]any { return u.do(t, "alice", m, a) }, p4); r["ok"] != true {
 		t.Fatalf("arrêt : %v", r)
 	}
 	mark := len(strings.Split(u.calls(), "\n"))
-	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "color": "33"}); r["ok"] == true {
-		t.Errorf("couleur acceptée sur un projet arrêté : %v", r)
+	if r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "color": "33"}); r["ok"] != true {
+		t.Errorf("couleur refusée sur un projet arrêté (écrite par le compagnon) : %v", r)
 	}
 	for _, c := range strings.Split(u.calls(), "\n")[mark:] {
 		if strings.HasPrefix(c, "ARGV: start") {
@@ -448,8 +448,8 @@ func TestEtatIllisibleEtProjetArrete275(t *testing.T) {
 	if b, _ := os.ReadFile(u.state); strings.Contains(string(b), "|running|") {
 		t.Errorf("conteneur redémarré :\n%s", b)
 	}
-	if after, _ := os.ReadFile(state); string(after) != string(before) {
-		t.Errorf("état modifié sur un projet arrêté : %s", after)
+	if after, _ := os.ReadFile(state); !strings.Contains(string(after), `"color":"33"`) || !strings.Contains(string(after), `"layout":"left"`) {
+		t.Errorf("couleur non écrite par le compagnon (ou autres réglages perdus) : %s", after)
 	}
 }
 
