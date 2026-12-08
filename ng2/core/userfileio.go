@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os/exec"
 	"strconv"
@@ -162,4 +163,53 @@ func (e Engine) CompanionDeleteReady(ctx context.Context) error {
 		return DeleteBlocked{Kind: "git", Msg: e.companionErr(errors.New("outils standard non installés : git absent du compagnon")).Error()}
 	}
 	return nil
+}
+
+// companionCreateWait / companionPollEvery : attente bornée du compagnon à la création d'un projet (variables : réglées par les tests).
+var (
+	companionCreateWait = 2 * time.Minute
+	companionPollEvery  = time.Second
+)
+
+// SetCompanionCreateWaitForTest : attente et pas de sondage du compagnon à la création (tests) ; rend la restauration.
+func SetCompanionCreateWaitForTest(wait, every time.Duration) func() {
+	ow, oe := companionCreateWait, companionPollEvery
+	companionCreateWait, companionPollEvery = wait, every
+	return func() { companionCreateWait, companionPollEvery = ow, oe }
+}
+
+// awaitCompanion : le compagnon est créé s'il manque puis ATTENDU jusqu'à Usable(), dans la limite de companionCreateWait ; progression visible, annulable par ctx ; un état terminal (erreur, pause, refus) ou le délai
+// = erreur nommée (rien n'a été créé). Appelé AVANT toute création d'objet du projet.
+func (e Engine) awaitCompanion(ctx context.Context, progress func(string, int)) error {
+	if !e.B.user || e.B.uid == "" {
+		return nil
+	}
+	if st := e.RefreshCompanionState(ctx); st.Usable() {
+		return nil
+	}
+	progress("compagnon de fichiers", 8)
+	if err := e.EnsureCompanion(ctx); err != nil {
+		if ctx.Err() != nil {
+			return context.Canceled
+		}
+		return e.companionErr(err)
+	}
+	deadline := time.Now().Add(companionCreateWait)
+	for {
+		st := e.RefreshCompanionState(ctx)
+		if st.Usable() {
+			return nil
+		}
+		if st.Kind == "error" || st.Kind == "paused" {
+			return e.companionErr(errors.New(st.Refusal()))
+		}
+		if !time.Now().Before(deadline) {
+			return e.companionErr(fmt.Errorf("pas prêt après %s : %s", companionCreateWait.Round(time.Second), st.Refusal()))
+		}
+		select {
+		case <-ctx.Done():
+			return context.Canceled
+		case <-time.After(companionPollEvery):
+		}
+	}
 }

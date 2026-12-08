@@ -183,7 +183,7 @@ func (e Engine) companionInspect() (companionObj, error) {
 		}
 		var objs []companionObj
 		for _, it := range l.Items {
-			if it.Metadata.Labels["cl.backend"] != e.B.Name || it.Metadata.Labels[CompanionLabel] != "files" {
+			if it.Metadata.Labels["cl.backend"] != e.B.Name || it.Metadata.Labels[CompanionLabel] != "files" || it.Metadata.Labels["cl.user"] != e.B.uid {
 				continue
 			}
 			objs = append(objs, companionObj{Name: it.Metadata.Name, Running: it.Spec.Replicas > 0 && it.Status.ReadyReplicas > 0, Def: it.Metadata.Labels[companionDef],
@@ -207,7 +207,7 @@ func (e Engine) companionInspect() (companionObj, error) {
 			continue
 		}
 		l := labelsOf(f[3])
-		if l["cl.backend"] != e.B.Name || l[CompanionLabel] != "files" { // le filtre du moteur n'est pas une preuve : seul un objet portant l'étiquette du compagnon peut être pris pour lui (et donc recréé/supprimé)
+		if l["cl.backend"] != e.B.Name || l[CompanionLabel] != "files" || l["cl.user"] != e.B.uid { // le filtre du moteur n'est pas une preuve : seul un objet portant l'étiquette du compagnon peut être pris pour lui (et donc recréé/supprimé)
 			continue
 		}
 		objs = append(objs, companionObj{Name: f[0], Running: f[1] == "running", Def: l[companionDef], User: l["cl.user"], Backend: l["cl.backend"], Image: l["cl.image"]})
@@ -629,8 +629,12 @@ func (e Engine) recreateBody(ctx context.Context, c *companion) error {
 		return err
 	}
 	if found {
-		names := []string{e.CompanionName()}
-		if obj, ierr := eng.companionInspect(); ierr == nil {
+		var names []string // jamais de repli « par nom » : un inspect en échec est une erreur nommée (rien n'est supprimé), seul « absent » (réponse définitive) n'a rien à retirer
+		obj, ierr := eng.companionInspect()
+		if ierr != nil && !errors.Is(ierr, errCompanionAbsent) {
+			return ierr
+		}
+		if ierr == nil {
 			if n, ok := companionDefSchema(obj.Def); ok && n > CompanionSchema {
 				c.set(CompanionState{Kind: "error", ErrKind: "newer", Msg: ErrCompanionNewer.Error()})
 				return ErrCompanionNewer

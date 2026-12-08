@@ -502,6 +502,11 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	default:
 		return fmt.Errorf("source inconnue : %q", o.Source)
 	}
+	// les fichiers du projet (marqueur, env.yaml) s'écrivent PAR LE COMPAGNON (LOT-2.2) : il est garanti PRÊT avant la moindre création (jamais de projet à moitié créé ni d'objet retiré faute de compagnon) ; attente
+	// bornée et annulable, refus nommé sinon (user-backends.md §4 bis « Création »)
+	if err := e.awaitCompanion(ctx, progress); err != nil {
+		return err
+	}
 	unlock := lockUserCreate(e.B.uid)
 	released := false
 	release := func() {
@@ -616,12 +621,6 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 		}
 		progress("terminé", 95)
 		return nil
-	}
-	// les fichiers du projet (marqueur, env.yaml) s'écrivent PAR LE COMPAGNON (LOT-2.2) : à la création il peut ne pas exister encore — on l'attend ici (borné par ctx) ; sans cela l'écriture était refusée et le projet
-	// tout juste créé défait (rm de l'objet) puis recréé par le réessai
-	progress("compagnon de fichiers", 55)
-	if err := e.EnsureCompanion(ctx); err != nil {
-		return fail(e.companionErr(err))
 	}
 	progress("git init", 60)
 	if err := e.runInCtx(ctx, userCmdTimeout, obj, append(append([]string{"git"}, gitHardening...), "init", "--", dir)...); err != nil {
