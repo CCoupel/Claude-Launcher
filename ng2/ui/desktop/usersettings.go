@@ -188,7 +188,7 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		}
 		cur := core.UserEnvToken(proj, hasP)
 		if mtime != "" && mtime != cur || mtime == "" && hasP && in.Env != nil {
-			return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "env.yaml modifié pendant l'enregistrement : rouvre les réglages"}
+			return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "le fichier env.yaml a été modifié ailleurs depuis son chargement : recharge les réglages"}
 		}
 		base := proj
 		if !hasP && p.Image != "" { // projet sans env.yaml : le fichier est créé avec l'image courante du projet (comme celui que l'admin écrit à la création)
@@ -204,7 +204,7 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		}
 		werr := e.WriteUserEnvIf(p.Category, p.Project, out, core.UserFileSum(proj, hasP))
 		if errors.Is(werr, core.ErrCompanionStale) { // changé entre la lecture et l'écriture : refus, rien n'est écrit
-			return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "env.yaml modifié depuis son ouverture : rouvrir les réglages"}
+			return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "le fichier env.yaml a été modifié pendant l'enregistrement : recharge puis réessaie"}
 		}
 		if werr != nil {
 			return map[string]any{"ok": false, "msg": core.ScrubMessage(errors.New("écriture de env.yaml : " + werr.Error()).Error())}
