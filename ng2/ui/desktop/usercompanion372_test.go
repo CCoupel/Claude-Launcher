@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -80,5 +81,55 @@ func TestEnregistrerReglagesProjetFermeSansCompagnonRefusSansDemarrage(t *testin
 	if res["ok"] == true {
 		t.Errorf("sans compagnon, rien ne peut être écrit : %v", res)
 	}
+	no372(t, since372(u, from), "enregistrement")
+}
+
+// existing372 : un projet EXISTANT et FERMÉ posé directement dans l'état du faux docker (conteneur « exited »), sans création, donc sans compagnon.
+func existing372(t *testing.T) (*ut4, int) {
+	t.Helper()
+	u := ut4Start(t)
+	line := "cl-4f3724e9-cat-proj|exited|img|cl.launcher=ng2,cl.boot=6,cl.backend=d,cl.user=github-1111,cl.category=cat,cl.project=proj,cl.image=docker.io/library/debian:12\n"
+	if err := os.WriteFile(u.state, []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return u, len(strings.Split(u.calls(), "\n"))
+}
+
+func settingsWithin372(t *testing.T, u *ut4, method string, args string) map[string]any {
+	t.Helper()
+	got := make(chan map[string]any, 1)
+	go func() {
+		v, _ := u.s.call("alice", px172Ext, `{"method":"`+method+`","args":`+args+`}`)
+		got <- v
+	}()
+	select {
+	case v := <-got:
+		return v
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s d'un projet fermé sans compagnon : aucune réponse en 5 s (refus nommé immédiat attendu)", method)
+		return nil
+	}
+}
+
+func refusCompagnon372(t *testing.T, v map[string]any) {
+	t.Helper()
+	text := strings.ToLower(fmt.Sprint(v))
+	if !strings.Contains(text, "compagnon") {
+		t.Errorf("refus citant le compagnon attendu, vu : %v", v)
+	}
+	if strings.Contains(text, "introuvable") {
+		t.Errorf("« introuvable » : le projet existe, la cause est le compagnon : %v", v)
+	}
+}
+
+func TestProjetFermeExistantSansCompagnonLectureRefusNommeImmediat(t *testing.T) {
+	u, from := existing372(t)
+	refusCompagnon372(t, settingsWithin372(t, u, "projectSettings", `{"path":"`+p4+`"}`))
+	no372(t, since372(u, from), "lecture")
+}
+
+func TestProjetFermeExistantSansCompagnonEnregistrementRefusNommeImmediat(t *testing.T) {
+	u, from := existing372(t)
+	refusCompagnon372(t, settingsWithin372(t, u, "projectApply", `{"path":"`+p4+`","env":{"mtime":"x","changes":[{"op":"set","at":["packages"],"value":["tree"]}]}}`))
 	no372(t, since372(u, from), "enregistrement")
 }
