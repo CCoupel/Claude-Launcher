@@ -65,7 +65,7 @@ case "$1" in
     name=""; labels=""
     for a in "$@"; do case "$a" in --name=*) name="${a#--name=}" ;; --label=*) labels="$labels,${a#--label=}" ;; esac; done
     lock; echo "$name|created|img|${labels#,}" >> "$S"; unlock; echo id ;;
-  ps) case "$*" in *cl.companion=files*) fl=""; a=""; for x in "$@"; do [ "$a" = --filter ] && fl="$fl ${x#label=}"; a="$x"; done
+  ps) case "$*" in *"--filter name="*"{{.Names}}"*) nm=""; a=""; for x in "$@"; do [ "$a" = --filter ] && nm="${x#name=}"; a="$x"; done; awk -F"|" -v n="$nm" 'index($1,n){print $1}' "$S" 2>/dev/null; true ;; *cl.companion=files*) fl=""; a=""; for x in "$@"; do [ "$a" = --filter ] && fl="$fl ${x#label=}"; a="$x"; done
       touch "$S.co"; while IFS= read -r l; do [ -n "$l" ] || continue; ok=1; lab="${l#*|*|*|}"; for q in $fl; do case ",$lab," in *",$q,"*) ;; *) ok=0;; esac; done; [ $ok = 1 ] && echo "$l"; done < "$S.co"; true ;;
     *State*) cat "$S" ;; *) awk -F"|" '{print $1" "$4}' "$S" ;; esac ;;
   run) # LOT-2.2 : le compagnon de fichiers est créé par « run -d --name <…>--files-<…> » ; il tourne tout de suite, prêt

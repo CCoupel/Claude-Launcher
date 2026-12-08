@@ -126,7 +126,7 @@ func docker373(t *testing.T, stderr string, code int) (Engine, string) {
 	e := Engine{rcBackend(t)}
 	dir := t.TempDir()
 	log := filepath.Join(dir, "calls.log")
-	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\necho \"ARGV: $*\" >> '" + log + "'\ncase \"$1\" in inspect) echo \"" + stderr + "\" >&2; exit " + intStr373(code) + " ;; esac\nexit 0\n"
+	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\necho \"ARGV: $*\" >> '" + log + "'\ncase \"$1\" in inspect|ps) echo \"" + stderr + "\" >&2; exit " + intStr373(code) + " ;; esac\nexit 0\n"
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -167,14 +167,21 @@ func TestDeleteProjectObjectErreurDInfrastructureJamaisObjetAbsent(t *testing.T)
 }
 
 func TestDeleteProjectObjectObjetReellementAbsentReprise(t *testing.T) {
-	for _, msg := range []string{"Error: No such object: cl-x", "Error response from daemon: No such container: cl-x", "Error: No such object: cl-x (podman)"} {
-		e, log := docker373(t, msg, 1)
-		if err := (Space{}).DeleteProjectObject(e, "cat", "proj"); err != nil {
-			t.Errorf("%q : objet absent légitime = succès attendu : %v", msg, err)
-		}
-		if d := destructive373(log); len(d) != 0 {
-			t.Errorf("%q : rien à supprimer, commande émise : %v", msg, d)
-		}
+	// l'absence se lit sur la LISTE filtrée vide (réponse définitive de l'API, code 0), jamais sur un texte d'erreur
+	e, log := docker373(t, "", 0)
+	if err := (Space{}).DeleteProjectObject(e, "cat", "proj"); err != nil {
+		t.Errorf("liste filtrée vide : objet absent légitime = succès attendu : %v", err)
+	}
+	if d := destructive373(log); len(d) != 0 {
+		t.Errorf("rien à supprimer, commande émise : %v", d)
+	}
+	// même une phrase « No such object » dans une ERREUR (code 1) n'est pas une preuve d'absence : erreur nommée, rien d'émis
+	e, log = docker373(t, "Error: No such object: cl-x", 1)
+	if err := (Space{}).DeleteProjectObject(e, "cat", "proj"); err == nil {
+		t.Error("une erreur de lecture n'est jamais un objet absent")
+	}
+	if d := destructive373(log); len(d) != 0 {
+		t.Errorf("commande destructive sur une erreur : %v", d)
 	}
 }
 
