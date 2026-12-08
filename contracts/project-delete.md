@@ -257,6 +257,9 @@
 - **Suppression locale de l'admin (#365, F2/I3)** : `LocalDeleteFS.RemoveAll` revérifie juste avant la suppression (ni lien, ni
   chemin passant par un lien) ; la garde du dossier de l'admin impose la profondeur exacte du projet connu (`Depth`, jamais
   une catégorie entière).
+- **Garde admin (#365, audit m3/m4)** : le dossier doit être un projet CONNU sous une racine configurée (échec fermé sinon) ; `Depth` = sa
+  profondeur sous cette racine ; tout autre projet connu situé SOUS le dossier le protège (jamais un dossier qui en contient un autre). `LocalDeleteFS.RemoveAll`
+  exige un chemin absolu et nettoyé, jamais une racine, ni un lien, ni un chemin passant par un lien.
 - **Limite connue (identité du dossier)** : sur un système de fichiers qui ne donne pas de date de naissance (`%W` = 0, ex. MooseFS), l'identité se réduit à l'inode ; un inode recyclé pour un dossier de même chemin, même uid, sur volume partagé, serait pris pour le même dossier (probabilité très faible, égalité exacte exigée). Remède possible pour une version ultérieure : un témoin posé dans le dossier à la création du projet. Accepté pour ce lot, à l'audit security.
 - Suppression du dossier : après les gardes, le compagnon se place dans le dossier (`cd`, `pwd -P` égal au chemin garanti)
   puis supprime son contenu (`find . -xdev -mindepth 1 -delete`) et le dossier (`rmdir`) : un composant du chemin remplacé

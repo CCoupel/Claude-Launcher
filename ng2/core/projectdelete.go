@@ -835,6 +835,9 @@ func (LocalDeleteFS) Realpath(_ context.Context, p string) (string, error) {
 
 // RemoveAll : suppression locale, REVÉRIFIÉE juste avant (#365, F2) : ni lien, ni chemin passant par un lien — la garde du dossier de l'appelant n'est jamais la seule barrière entre la lecture et la suppression.
 func (LocalDeleteFS) RemoveAll(_ context.Context, p string) error {
+	if p == "" || !filepath.IsAbs(p) || filepath.Clean(p) != p || filepath.Dir(p) == p || strings.Contains(p, "\x00") { // absolu, nettoyé, jamais une racine (#365, audit m4)
+		return errors.New("suppression refusée : chemin non absolu, non nettoyé ou racine")
+	}
 	st, err := os.Lstat(p)
 	if err != nil {
 		if os.IsNotExist(err) {

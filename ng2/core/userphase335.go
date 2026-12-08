@@ -48,20 +48,21 @@ func withEllipsis(s string) string {
 
 var (
 	phaseBearerRE  = regexp.MustCompile(`(?i)(\b(?:bearer|basic)\s+)\S+`)
-	phaseURLCredRE = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/@]+@`)                                                                                // https://user:pw@hôte → https://…@hôte
-	phaseNameValRE = regexp.MustCompile(`(?i)(\b[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)`) // NOM=valeur secret (nom éventuellement entre guillemets : JSON)
+	phaseURLCredRE = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/@]+@`)                                                                                           // https://user:pw@hôte → https://…@hôte
+	phaseNameValRE = regexp.MustCompile(`(?i)(\b[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+`) // NOM=valeur secret (nom éventuellement entre guillemets : JSON)
 	// F1 (#365) : noms courts de secrets — pass, passphrase, pat, cred (seuls ou en composant : GH_PAT=, db_pass: ; jamais « path », « patch ») ; `echo <secret> |` ; options courtes -u / -p
-	phaseShortKeyRE   = regexp.MustCompile(`(?i)((?:^|[^\w])(?:[\w.-]*[_.-])?(?:pat|pass|passphrase|cred)(?:[_.-][\w.-]*)?["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)`)
+	phaseShortKeyRE   = regexp.MustCompile(`(?i)((?:^|[^\w])(?:[\w.-]*[_.-])?(?:pat|pass|passphrase|cred)(?:[_.-][\w.-]*)?["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+`)
 	phaseEchoPipeRE   = regexp.MustCompile(`(?i)(\b(?:echo|printf)\s+(?:-[a-z]+\s+)*)(?:"[^"]*"|'[^']*'|[^\s|;&]+)(\s*\|)`)
 	phasePrintfFmtRE  = regexp.MustCompile(`(?i)(\bprintf\s+(?:"[^"]*"|'[^']*')\s+)(?:"[^"]*"|'[^']*'|[^\s|;&]+)(\s*\|)`)
 	phaseHereStringRE = regexp.MustCompile(`(<<<\s*)(?:"[^"]*"|'[^']*'|[^\s|;&]+)`)
 	phaseTokRE        = regexp.MustCompile(`(?:[^\s"']|"[^"]*"|'[^']*')+|["']`)
 	phaseSegmentRE    = regexp.MustCompile(`[^|;&\n]+`)
-	phaseOptValRE     = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\S+)`) // --password=… / --token …
+	phaseOptValRE     = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+`) // --password=… / --token …
 )
 
 // maskPhaseSecrets : identifiants d'URL, NOM=valeur et options secrètes, jetons et « Bearer » masqués AVANT toute troncature (une coupe ne doit jamais laisser un début de secret).
 func maskPhaseSecrets(s string) string {
+	s = normalizeForMask(s) // AVANT de masquer : un invisible, une espace exotique ou une lettre pleine chasse ne contourne jamais le masque (#365, audit M1)
 	s = phaseBearerRE.ReplaceAllString(s, "${1}…")
 	s = phaseURLCredRE.ReplaceAllString(s, "${1}…@")
 	s = phaseNameValRE.ReplaceAllString(s, "${1}…")
@@ -380,3 +381,22 @@ func (p *phaseLine) close(ok bool) {
 
 // SafeJobMessage : message d'état affiché à l'interface (newJob.msg) — mêmes masques que les phases (Bearer/Basic, identifiants d'URL, NOM=valeur, options secrètes, jetons connus), PUIS contrôles C0/C1, bidi et balises retirés et borne de 300 caractères : une coupe ne laisse jamais un début de secret (audit sécurité LOT-6, revue majeur 34).
 func SafeJobMessage(s string) string { return SanitizeFailText(maskPhaseSecrets(s)) }
+
+// normalizeForMask : texte replié pour le masquage — invisibles et bidi retirés, espaces exotiques (U+00A0, U+2000–200A, U+202F, U+205F, U+3000…) en espace, U+2028/2029 en retour à la ligne, ASCII pleine chasse (U+FF01–FF5E) ramené à l'ASCII, C1 en espace.
+func normalizeForMask(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r < 0x80:
+			return r
+		case r >= 0x80 && r <= 0x9F, r == 0xA0, r == 0x1680, r >= 0x2000 && r <= 0x200A, r == 0x202F, r == 0x205F, r == 0x3000:
+			return ' '
+		case r == 0x2028 || r == 0x2029:
+			return '\n'
+		case r >= 0xFF01 && r <= 0xFF5E:
+			return r - 0xFEE0
+		case badTextRune(r):
+			return -1
+		}
+		return r
+	}, s)
+}

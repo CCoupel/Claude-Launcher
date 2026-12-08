@@ -6,6 +6,7 @@
 
 - **[CHANGED]** `user-backends.md` §6 : `badTextRune` filtre aussi U+2028/2029, U+200B–200D, U+FEFF ; masquage des phases : `pass`/`passphrase`/`pat`/`cred`, `echo <secret> |`, options courtes `-u`/`-p` (liste blanche étroite) ; réduction de `cl.meta` : cause à 120 puis 60 caractères avant de vider l'équipe.
 - **[CHANGED]** `user-backends.md` : limite connue du masquage des phases — mots de passe en argument POSITIONNEL (`htpasswd -b`, `mysqladmin password`…) non détectables ; à fournir par variable d'environnement ou fichier de secret (#365).
+- **[CHANGED]** `user-backends.md` §6 : masquage des phases — normalisation (invisibles, espaces exotiques, pleine chasse) AVANT le masque, cause d'arrêt masquée, valeurs à guillemets mixtes/espace échappée (audit court LOT-3, #365). `project-delete.md` : garde admin = projet connu + protégé par ses projets imbriqués, `RemoveAll` local exige un chemin absolu nettoyé.
 - **[CHANGED]** `project-delete.md` §2.6 : suppression locale revérifiée avant `RemoveAll` (F2) ; `Depth` pour la garde de l'admin (I3).
 
 ## [20261207] — v7.2.0 LOT-2 : conteneur compagnon de fichiers (#363) — plan `plan-v7.2.0.md`, ADR 0002
