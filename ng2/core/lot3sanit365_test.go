@@ -579,3 +579,36 @@ func TestCombinantsLegitimesInchanges365(t *testing.T) {
 		}
 	}
 }
+
+// Revue M-2 / #375 : jetons longs coupés par un invisible ou une marque combinante, saut de ligne après un guillemet non fermé, su -c, contre-cas.
+func TestMasqueJetonsCoupesEtSuC365(t *testing.T) {
+	tok20 := "A1b2C3d4E5f6G7h8I9j0"
+	long := strings.Repeat("Zx9", 14) // 42 car.
+	check := func(t *testing.T, in string, secrets ...string) {
+		t.Helper()
+		f := NewProjectFail(in, time.Now())
+		js, err := BuildClMeta(ProjectMeta{Team: []string{}, Seen: time.Now().UTC(), Fail: &f})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, got := range map[string]string{"état": SafeJobMessage(in), "phase": phaseDetail(in), "fail": f.Msg, "cl.meta": js} {
+			for _, s := range secrets {
+				if strings.Contains(got, s) {
+					t.Errorf("%s : %q visible dans %q", name, s, got)
+				}
+			}
+		}
+	}
+	t.Run("ghp coupé par U+200B", func(t *testing.T) { check(t, "ghp_"+tok20+"​"+tok20, tok20) })
+	t.Run("long coupé par U+200B", func(t *testing.T) { check(t, long[:20]+"​"+long[20:], long[:20], long[20:]) })
+	t.Run("long coupé par combinante", func(t *testing.T) { check(t, long[:20]+"́"+long[20:], long[:20], long[20:]) })
+	t.Run("su -c quote ouverte", func(t *testing.T) { check(t, "su -c 'mysql -pS3CR3T9", "S3CR3T9") })
+	t.Run("sudo su -c ZWSP", func(t *testing.T) { check(t, "sudo su -c \"mysql -p​'S3CR3T9", "S3CR3T9") })
+	t.Run("guillemet non fermé + ligne suivante", func(t *testing.T) {
+		in := "PASS \"S3CR3T9\nsuite du journal"
+		check(t, in, "S3CR3T9")
+	})
+	if in := "journal : étape 3/5 terminée sans erreur, 42 fichiers copiés"; SafeJobMessage(in) != in {
+		t.Errorf("texte ordinaire altéré : %q", SafeJobMessage(in))
+	}
+}
