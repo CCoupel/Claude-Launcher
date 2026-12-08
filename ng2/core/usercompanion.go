@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -121,11 +122,29 @@ func uidHash8(uid string) string {
 	return hex.EncodeToString(h[:4])
 }
 
-// CompanionObjName : « cl-<h8>-files » — un seul segment après h8 (un projet est toujours cl-<h8>-<cat>-<projet> : aucune collision).
-func CompanionObjName(uid string) string { return "cl-" + uidHash8(uid) + "-files" }
+// CompanionObjName : « cl-<h8>--files-<backend> » (lisible : l'utilisateur et le backend s'y reconnaissent). Le double tiret après h8 est IMPOSSIBLE pour un projet — un projet est
+// « cl-<h8>-<cat>-<projet> » avec une catégorie non vide qui ne commence pas par « - » (dnsSlug) : aucune collision possible, quelle que soit la catégorie ou le nom du projet.
+// Le nom du backend est repris tel quel s'il est déjà un label DNS de 24 caractères au plus ; sinon son slug suivi de 6 hex de son condensé (deux backends distincts, deux noms distincts).
+// Au plus 3+8+8+24+7 = 50 caractères : pod « -0 » et hostname restent sous 63. Ancien nom (QUALIF 7.2.0.1) : « cl-<h8>-files », reconnu par son label et remplacé à la réconciliation.
+func CompanionObjName(uid, backend string) string {
+	return "cl-" + uidHash8(uid) + "--files-" + companionBackendSlug(backend)
+}
+
+var companionSlugRE = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+
+func companionBackendSlug(b string) string {
+	if len(b) <= 24 && companionSlugRE.MatchString(b) {
+		return b
+	}
+	h := sha256.Sum256([]byte(b))
+	return dnsSlug(b, 17, "backend") + "-" + hex.EncodeToString(h[:3])
+}
 
 // CompanionName : nom de l'objet compagnon de ce backend.
-func (e Engine) CompanionName() string { return CompanionObjName(e.B.uid) }
+func (e Engine) CompanionName() string { return CompanionObjName(e.B.uid, e.B.Name) }
+
+// legacyCompanionName : nom d'avant #371 cycle 2 (un seul compagnon par utilisateur et moteur).
+func legacyCompanionName(uid string) string { return "cl-" + uidHash8(uid) + "-files" }
 
 // IsCompanionObject : l'objet est un compagnon (label cl.companion=files) — jamais un projet, une trace, une charge ni une purge.
 func IsCompanionObject(name string, labels map[string]string) bool {

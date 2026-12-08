@@ -102,7 +102,7 @@ func TestPoolCompagnonRefuseOuUnique(t *testing.T) {
 		t.Errorf("pool non partagé : ErrCompanionRefused attendu, vu %v", err)
 	}
 	for _, l := range ccVerb(t, d, "run") {
-		if strings.Contains(l, "--name "+CompanionObjName(ccUID)) {
+		if strings.Contains(l, "--name "+CompanionObjName(ccUID, e.B.Name)) {
 			t.Errorf("compagnon créé sur un pool refusé : %q", l)
 		}
 	}
@@ -114,7 +114,7 @@ func TestPoolCompagnonRefuseOuUnique(t *testing.T) {
 	}
 	n := 0
 	for _, l := range ccVerb(t, d, "run") {
-		if strings.Contains(l, "--name "+CompanionObjName(ccUID)) {
+		if strings.Contains(l, "--name "+CompanionObjName(ccUID, e.B.Name)) {
 			n++
 		}
 	}
@@ -130,14 +130,14 @@ func TestPoolCompagnonRecreeSurAutreMachine(t *testing.T) {
 	d := os.Getenv("FAKE_CC")
 	ccTouch(t, d, "shared")
 	h0, h1 := e.B.Hosts[0], e.B.Hosts[1]
-	ccPut(t, d, h0, CompanionObjName(ccUID), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+e.companionDef(e.companionImage(), true))
+	ccPut(t, d, h0, CompanionObjName(ccUID, e.B.Name), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+e.companionDef(e.companionImage(), true))
 	if err := os.WriteFile(filepath.Join(d, "down"), []byte(h0+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.ReconcileCompanion(ccCtx(t), true, false, false); err != nil {
 		t.Fatalf("machine du compagnon injoignable : recréation ailleurs attendue : %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(d, "h", sanitizeHost(h1), CompanionObjName(ccUID))); err != nil {
+	if _, err := os.Stat(filepath.Join(d, "h", sanitizeHost(h1), CompanionObjName(ccUID, e.B.Name))); err != nil {
 		t.Errorf("compagnon attendu sur %s : %v", h1, err)
 	}
 }

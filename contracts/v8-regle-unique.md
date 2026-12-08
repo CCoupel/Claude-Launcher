@@ -5,7 +5,7 @@
 > `<auth>-<id>`, `_admin` supprimé, arborescence `<stockage>/<identité>/<catégorie>/<projet>`, ancien format non lu.
 > V0 complétera §1 à §3 (identité, arborescence, objets). Seule la section V4 est fixée ici.
 >
-> **Note v7.2.0 (#363)** : le compagnon de fichiers (`user-backends.md` §4 bis) s'appelle `cl-<h8>-files` et porte
+> **Note v7.2.0 (#363)** : le compagnon de fichiers (`user-backends.md` §4 bis) s'appelle `cl-<h8>--files-<backend>` et porte
 > `cl.companion=files`, `cl.user`, `cl.backend`, sans `cl.launcher=ng2`. Son nom, ses labels et son montage
 > (`PROJETS/` du stockage, jamais `.claude`) sont **à reprendre au jalon V0** avec le nommage commun de la v8 et
 > l'arborescence `<stockage>/<identité>/…` (le compagnon montera le dossier de l'identité, toujours sans `.claude`).

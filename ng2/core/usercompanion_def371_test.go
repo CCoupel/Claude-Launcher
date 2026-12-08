@@ -11,19 +11,36 @@ import (
 // LOT-2.1 (#371) — définition du compagnon : nom, étiquettes, manifeste k8s, argv docker/podman (avec et sans sous-chemin),
 // empreinte de définition, version de schéma. Contrat : contracts/user-backends.md §4 bis « Objet ».
 
-func TestCompanionNomUnSeulSegmentApresH8(t *testing.T) {
+func TestCompanionNomLisibleEtDisjointDesProjets(t *testing.T) {
 	h := sha256.Sum256([]byte(ccUID))
-	want := fmt.Sprintf("cl-%x-files", h[:4])
-	if got := CompanionObjName(ccUID); got != want {
-		t.Fatalf("nom du compagnon = %q, attendu %q", got, want)
+	h8 := fmt.Sprintf("%x", h[:4])
+	if got, want := CompanionObjName(ccUID, "maison"), "cl-"+h8+"--files-maison"; got != want {
+		t.Fatalf("nom du compagnon = %q, attendu %q (utilisateur et backend lisibles)", got, want)
 	}
-	// un projet est toujours cl-<h8>-<cat>-<proj> : jamais de collision avec le compagnon
-	for _, cat := range []string{"files", "projets", "a"} {
-		for _, proj := range []string{"files", "x"} {
-			if UserObjName(ccUID, cat, proj) == CompanionObjName(ccUID) {
-				t.Errorf("collision entre le projet %s/%s et le compagnon", cat, proj)
+	// aucun projet ne peut produire « cl-<h8>--… » : catégories et projets pièges, y compris « files » / le nom du backend
+	for _, cat := range []string{"files", "-files", "--files", "projets", "a", "-"} {
+		for _, proj := range []string{"files", "maison", "-maison", "x"} {
+			for _, b := range []string{"maison", "files", "x"} {
+				if UserObjName(ccUID, cat, proj) == CompanionObjName(ccUID, b) {
+					t.Errorf("collision entre le projet %s/%s et le compagnon du backend %s", cat, proj, b)
+				}
 			}
 		}
+	}
+	// noms de backend longs, majuscules, caractères spéciaux : DNS-1123, ≤ 63 avec « -0 », distincts entre eux
+	seen := map[string]string{}
+	for _, b := range []string{"Mon_K8s", "mon-k8s", "mon.k8s", strings.Repeat("a", 60), strings.Repeat("a", 61), "é-backend", "maison"} {
+		n := CompanionObjName(ccUID, b)
+		if !userCtrRE.MatchString(n) || len(n)+2 > 63 || strings.HasSuffix(n, "-") {
+			t.Errorf("nom %q (backend %q) invalide : label DNS ≤ 63 attendu", n, b)
+		}
+		if o, dup := seen[n]; dup {
+			t.Errorf("backends %q et %q : même nom %q", o, b, n)
+		}
+		seen[n] = b
+	}
+	if CompanionObjName(ccUID, "maison") != CompanionObjName(ccUID, "maison") || CompanionObjName(ccUID, "Mon_K8s") != CompanionObjName(ccUID, "Mon_K8s") {
+		t.Error("nom stable attendu")
 	}
 }
 
@@ -53,7 +70,7 @@ func TestCompanionArgvDockerSousChemin(t *testing.T) {
 	argv := e.companionRunArgv("debian:12", true)
 	s := ccHead(argv, "debian:12")
 	for _, want := range []string{
-		"--name " + CompanionObjName(ccUID),
+		"--name " + CompanionObjName(ccUID, e.B.Name),
 		"--restart unless-stopped",
 		"cl.companion=files", "cl.user=" + ccUID, "cl.backend=" + e.B.Name,
 		"cl.companion.def=",
@@ -117,7 +134,7 @@ func TestCompanionManifestK8s(t *testing.T) {
 		t.Errorf("kind = %v, StatefulSet attendu", m["kind"])
 	}
 	for _, want := range []string{
-		`"name":"` + CompanionObjName(ccUID) + `"`,
+		`"name":"` + CompanionObjName(ccUID, e.B.Name) + `"`,
 		`"cl.companion":"files"`, `"cl.user":"` + ccUID + `"`, `"cl.backend":"k"`, `"cl.companion.def":`,
 		`"subPath":"PROJETS"`, `"mountPath":"/space/PROJETS"`,
 		`"runAsUser":0`, `"automountServiceAccountToken":false`,

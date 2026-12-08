@@ -65,7 +65,7 @@ func ccUser(t *testing.T) int {
 
 func ccRunning(t *testing.T, e Engine, d string) {
 	t.Helper()
-	ccPut(t, d, ccHost(e), CompanionObjName(ccUID), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name)
+	ccPut(t, d, ccHost(e), CompanionObjName(ccUID, e.B.Name), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name)
 }
 
 func TestCompanionExecSousUidDuProjetJamaisRoot(t *testing.T) {

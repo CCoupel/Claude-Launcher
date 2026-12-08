@@ -117,9 +117,11 @@ var errCompanionAbsent = errors.New("compagnon absent")
 
 // companionObj : ce que le backend dit de l'objet compagnon.
 type companionObj struct {
-	Restarts int    // k8s : redémarrages du conteneur
-	Last     string // k8s : raison de la dernière fin (OOMKilled, Error…)
-	Waiting  string // k8s : raison d'attente en cours (CrashLoopBackOff…)
+	Name     string   // nom de l'objet trouvé (le nom courant, ou un ancien nom à remplacer)
+	Others   []string // autres objets du même utilisateur × backend (doublons, anciens noms) : supprimés à la recréation
+	Restarts int      // k8s : redémarrages du conteneur
+	Last     string   // k8s : raison de la dernière fin (OOMKilled, Error…)
+	Waiting  string   // k8s : raison d'attente en cours (CrashLoopBackOff…)
 	Running  bool
 	Def      string
 	User     string
@@ -163,13 +165,17 @@ func (e Engine) companionInspect() (companionObj, error) {
 		if json.Unmarshal(out, &l) != nil {
 			return companionObj{}, errors.New("réponse illisible")
 		}
+		var objs []companionObj
 		for _, it := range l.Items {
-			if it.Metadata.Name == name {
-				obj := companionObj{Running: it.Spec.Replicas > 0 && it.Status.ReadyReplicas > 0, Def: it.Metadata.Labels[companionDef],
-					User: it.Metadata.Labels["cl.user"], Backend: it.Metadata.Labels["cl.backend"], Image: it.Metadata.Annotations["cl.image"]}
-				e.companionPodHealth(&obj, name)
-				return obj, nil
+			if it.Metadata.Labels["cl.backend"] != e.B.Name {
+				continue
 			}
+			objs = append(objs, companionObj{Name: it.Metadata.Name, Running: it.Spec.Replicas > 0 && it.Status.ReadyReplicas > 0, Def: it.Metadata.Labels[companionDef],
+				User: it.Metadata.Labels["cl.user"], Backend: it.Metadata.Labels["cl.backend"], Image: it.Metadata.Annotations["cl.image"]})
+		}
+		if obj, ok := e.pickCompanion(objs, name); ok {
+			e.companionPodHealth(&obj, obj.Name)
+			return obj, nil
 		}
 		return companionObj{}, errCompanionAbsent
 	}
@@ -178,16 +184,49 @@ func (e Engine) companionInspect() (companionObj, error) {
 	if err != nil {
 		return companionObj{}, errors.New("lecture du compagnon impossible")
 	}
+	var objs []companionObj
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		f := strings.SplitN(line, "|", 4)
-		if len(f) != 4 || f[0] != name {
+		if len(f) != 4 {
 			continue
 		}
 		l := labelsOf(f[3])
-		return companionObj{Running: f[1] == "running", Def: l[companionDef], User: l["cl.user"], Backend: l["cl.backend"], Image: l["cl.image"]}, nil
+		if l["cl.backend"] != e.B.Name {
+			continue
+		}
+		objs = append(objs, companionObj{Name: f[0], Running: f[1] == "running", Def: l[companionDef], User: l["cl.user"], Backend: l["cl.backend"], Image: l["cl.image"]})
+	}
+	if obj, ok := e.pickCompanion(objs, name); ok {
+		return obj, nil
 	}
 	return companionObj{}, errCompanionAbsent
 }
+
+// pickCompanion : l'objet de ce backend — celui qui porte le nom courant, sinon le premier ; les autres (anciens noms, doublons) sont rendus dans Others pour être supprimés.
+func (e Engine) pickCompanion(objs []companionObj, current string) (companionObj, bool) {
+	if len(objs) == 0 {
+		return companionObj{}, false
+	}
+	i := 0
+	for k, o := range objs {
+		if o.Name == current {
+			i = k
+		}
+	}
+	obj := objs[i]
+	for k, o := range objs {
+		if k != i {
+			obj.Others = append(obj.Others, o.Name)
+		}
+	}
+	return obj, true
+}
+
+// renamed : l'objet porte un ancien nom ou existe en double : à remplacer.
+func (o companionObj) renamed(current string) bool { return o.Name != current || len(o.Others) > 0 }
+
+// names : tous les noms d'objets à supprimer pour ce compagnon.
+func (o companionObj) names() []string { return append([]string{o.Name}, o.Others...) }
 
 // ── pool : machine du compagnon ────────────────────────────────────────────
 
@@ -415,8 +454,7 @@ func (e Engine) createCompanion(ctx context.Context, image string) error {
 	return nil
 }
 
-func (e Engine) startCompanion(ctx context.Context) error {
-	name := e.CompanionName()
+func (e Engine) startCompanion(ctx context.Context, name string) error {
 	var c *exec.Cmd
 	if e.B.K8s() {
 		c = e.newCmdCtx(ctx, userCmdTimeout, e.kubectl("scale", "statefulset", name, "--replicas=1"))
@@ -429,8 +467,7 @@ func (e Engine) startCompanion(ctx context.Context) error {
 	return nil
 }
 
-func (e Engine) stopCompanionObj(ctx context.Context) error {
-	name := e.CompanionName()
+func (e Engine) stopCompanionObj(ctx context.Context, name string) error {
 	var c *exec.Cmd
 	if e.B.K8s() {
 		c = e.newCmdCtx(ctx, userCmdTimeout, e.kubectl("scale", "statefulset", name, "--replicas=0"))
@@ -444,8 +481,7 @@ func (e Engine) stopCompanionObj(ctx context.Context) error {
 }
 
 // removeCompanionObj : supprime l'objet (jamais le volume ni le PVC).
-func (e Engine) removeCompanionObj(ctx context.Context) error {
-	name := e.CompanionName()
+func (e Engine) removeCompanionObj(ctx context.Context, name string) error {
 	var c *exec.Cmd
 	if e.B.K8s() {
 		c = e.newCmdCtx(ctx, userCmdTimeout, e.kubectl("delete", "statefulset", name, "--ignore-not-found"))
@@ -528,14 +564,14 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 			c.set(CompanionState{Kind: "error", ErrKind: "newer", Msg: ErrCompanionNewer.Error(), Image: obj.Image})
 			return ErrCompanionNewer
 		}
-		if e.companionObsolete(obj.Def, im) {
+		if e.companionObsolete(obj.Def, im) || obj.renamed(e.CompanionName()) { // définition obsolète, ancien nom (cl-<h8>-files) ou doublon : remplacé, jamais deux compagnons pour un utilisateur × backend
 			if rerr := e.recreateLocked(ctx, c, true); rerr != nil {
 				return rerr
 			}
 			break
 		}
 		if !obj.Running {
-			if serr := eng.startCompanion(ctx); serr != nil {
+			if serr := eng.startCompanion(ctx, obj.Name); serr != nil {
 				return serr
 			}
 		}
@@ -590,6 +626,7 @@ func (e Engine) recreateBody(ctx context.Context, c *companion) error {
 		return err
 	}
 	if found {
+		names := []string{e.CompanionName()}
 		if obj, ierr := eng.companionInspect(); ierr == nil {
 			if n, ok := companionDefSchema(obj.Def); ok && n > CompanionSchema {
 				c.set(CompanionState{Kind: "error", ErrKind: "newer", Msg: ErrCompanionNewer.Error()})
@@ -598,9 +635,12 @@ func (e Engine) recreateBody(ctx context.Context, c *companion) error {
 			if obj.User != e.B.uid {
 				return errors.New("compagnon d'un autre utilisateur")
 			}
+			names = obj.names()
 		}
-		if rerr := eng.removeCompanionObj(ctx); rerr != nil {
-			return rerr
+		for _, n := range names {
+			if rerr := eng.removeCompanionObj(ctx, n); rerr != nil {
+				return rerr
+			}
 		}
 	}
 	c.mu.Lock()
@@ -633,8 +673,10 @@ func (e Engine) RemoveCompanion(ctx context.Context) error {
 	}
 	if found {
 		if obj, ierr := eng.companionInspect(); ierr == nil && obj.User == e.B.uid {
-			if rerr := eng.removeCompanionObj(ctx); rerr != nil {
-				return rerr
+			for _, n := range obj.names() {
+				if rerr := eng.removeCompanionObj(ctx, n); rerr != nil {
+					return rerr
+				}
 			}
 		}
 	}
@@ -660,7 +702,12 @@ func (e Engine) ReconcileCompanion(ctx context.Context, hasProjects, paused, del
 				if serr := c.life.Lock(ctx, companionDrainMax); serr != nil {
 					return errCompanionDrain
 				}
-				err := eng.stopCompanionObj(ctx)
+				var err error
+				for _, n := range obj.names() {
+					if err = eng.stopCompanionObj(ctx, n); err != nil {
+						break
+					}
+				}
 				c.life.Unlock()
 				if err != nil {
 					return err

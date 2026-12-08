@@ -16,9 +16,9 @@ func TestCompanionAbsentDeLaDecouverte(t *testing.T) {
 	e := ccEngine(t)
 	d := os.Getenv("FAKE_CC")
 	ccPut(t, d, ccHost(e), UserObjName(ccUID, "perso", "p1"), "running", ccProjLabels(e, "perso", "p1"))
-	ccPut(t, d, ccHost(e), CompanionObjName(ccUID), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name)
+	ccPut(t, d, ccHost(e), CompanionObjName(ccUID, e.B.Name), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name)
 	// pire cas : un compagnon qui porterait par erreur les étiquettes de projet
-	ccPut(t, d, ccHost(e), "cl-"+strings.TrimPrefix(CompanionObjName(ccUID), "cl-")[:8]+"-x-y", "running", "cl.companion=files,"+ccProjLabels(e, "files", "x"))
+	ccPut(t, d, ccHost(e), "cl-"+strings.TrimPrefix(CompanionObjName(ccUID, e.B.Name), "cl-")[:8]+"-x-y", "running", "cl.companion=files,"+ccProjLabels(e, "files", "x"))
 	ps, err := e.DiscoverUserProjects()
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func TestCompanionUserProjectFromRefuseEtiquettesCompagnon(t *testing.T) {
 	if _, ok := e.userProjectFrom(UserObjName(ccUID, "files", "x"), lab); ok {
 		t.Error("un objet étiqueté cl.companion=files n'est jamais un projet, même avec des étiquettes de projet")
 	}
-	if _, ok := e.userProjectFrom(CompanionObjName(ccUID), map[string]string{"cl.companion": "files", "cl.user": ccUID, "cl.backend": e.B.Name}); ok {
+	if _, ok := e.userProjectFrom(CompanionObjName(ccUID, e.B.Name), map[string]string{"cl.companion": "files", "cl.user": ccUID, "cl.backend": e.B.Name}); ok {
 		t.Error("le nom du compagnon ne redonne aucun projet")
 	}
 }
@@ -45,7 +45,7 @@ func TestCompanionNonCompteQuotaNiCharge(t *testing.T) {
 	d := os.Getenv("FAKE_CC")
 	h0 := e.B.Hosts[0]
 	ccPut(t, d, h0, UserObjName(ccUID, "perso", "p1"), "running", ccProjLabels(e, "perso", "p1"))
-	ccPut(t, d, h0, CompanionObjName(ccUID), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name)
+	ccPut(t, d, h0, CompanionObjName(ccUID, e.B.Name), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name)
 	ps, down, err := e.DiscoverUserProjectsPool()
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestCompanionSupprimeAvecLeBackend(t *testing.T) {
 		t.Fatal(err)
 	}
 	rm := ccVerb(t, d, "rm")
-	if len(rm) != 1 || !strings.Contains(rm[0], CompanionObjName(ccUID)) {
+	if len(rm) != 1 || !strings.Contains(rm[0], CompanionObjName(ccUID, e.B.Name)) {
 		t.Errorf("seul le compagnon est supprimé à la suppression du backend (les projets sont traités par leur propre chemin) : %v", rm)
 	}
 }

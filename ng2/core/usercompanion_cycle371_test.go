@@ -58,7 +58,7 @@ func TestCompanionCreationIdempotenteExisteDeja(t *testing.T) {
 func TestCompanionSchemaPlusRecentJamaisRecree(t *testing.T) {
 	e := ccEngine(t)
 	d := os.Getenv("FAKE_CC")
-	ccPut(t, d, ccHost(e), CompanionObjName(ccUID), "running",
+	ccPut(t, d, ccHost(e), CompanionObjName(ccUID, e.B.Name), "running",
 		"cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+strconv.Itoa(CompanionSchema+1)+".futur")
 	err := e.ReconcileCompanion(ccCtx(t), true, false, false)
 	if !errors.Is(err, ErrCompanionNewer) {
@@ -101,7 +101,7 @@ func TestCompanionReconciliation(t *testing.T) {
 		e := ccEngine(t)
 		d := os.Getenv("FAKE_CC")
 		def := e.companionDef(e.companionImage(), true)
-		ccPut(t, d, ccHost(e), CompanionObjName(ccUID), "exited", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+def)
+		ccPut(t, d, ccHost(e), CompanionObjName(ccUID, e.B.Name), "exited", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+def)
 		if err := e.ReconcileCompanion(ccCtx(t), true, false, false); err != nil {
 			t.Fatal(err)
 		}
@@ -112,7 +112,7 @@ func TestCompanionReconciliation(t *testing.T) {
 	t.Run("définition obsolète est recréée", func(t *testing.T) {
 		e := ccEngine(t)
 		d := os.Getenv("FAKE_CC")
-		ccPut(t, d, ccHost(e), CompanionObjName(ccUID), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+strconv.Itoa(CompanionSchema)+".vieille")
+		ccPut(t, d, ccHost(e), CompanionObjName(ccUID, e.B.Name), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+strconv.Itoa(CompanionSchema)+".vieille")
 		if err := e.ReconcileCompanion(ccCtx(t), true, false, false); err != nil {
 			t.Fatal(err)
 		}
@@ -141,7 +141,7 @@ func TestCompanionReconciliation(t *testing.T) {
 	t.Run("backend en pause est arrêté", func(t *testing.T) {
 		e := ccEngine(t)
 		d := os.Getenv("FAKE_CC")
-		ccPut(t, d, ccHost(e), CompanionObjName(ccUID), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+e.companionDef(e.companionImage(), true))
+		ccPut(t, d, ccHost(e), CompanionObjName(ccUID, e.B.Name), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+e.companionDef(e.companionImage(), true))
 		if err := e.ReconcileCompanion(ccCtx(t), true, true, false); err != nil {
 			t.Fatal(err)
 		}

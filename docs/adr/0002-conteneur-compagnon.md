@@ -40,6 +40,15 @@ ouvre des courses.
    recréation exclusive avec drain borné), verrou par projet, écritures atomiques avec condensé attendu. La sûreté des
    données ne dépend pas des verrous.
 
+## Nommage et ressources (cycle 2, QUALIF 7.2.0.1)
+
+- Nom : `cl-<h8>--files-<backend>`. Lisible, un objet par utilisateur × backend (deux backends d'un même moteur ne
+  partagent plus le même objet) ; le double tiret ne peut jamais être produit par un projet (`cl-<h8>-<cat>-<proj>`).
+  Ancien nom `cl-<h8>-files` migré à la réconciliation.
+- k8s : requests `10m/32Mi`, limites `500m/512Mi` (128 Mi : l'installation apt des outils standard était tuée,
+  OOMKilled en boucle) ; les ressources sont dans l'empreinte de définition. État `error/crashloop` nommé au lieu d'un
+  « démarrage… » sans fin.
+
 ## Granularité : pourquoi « utilisateur × backend » (P1)
 
 | Granularité | Pour | Contre |
