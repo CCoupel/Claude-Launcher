@@ -502,7 +502,10 @@ function stCompanionRow(b) {
   if (!c || c.state === 'absent') { box.appendChild(el('span', 'dim', '— pas encore créé (au premier projet)')); return box; }
   const img = (c.image ? ' ' + c.image : '') + (c.machine ? ' · machine ' + c.machine : ''), gitMissing = (c.missing || []).includes('git');
   let tone = 't-green', txt = '● en marche', extra = '';
-  if (c.state === 'starting') { tone = 'dim'; txt = c.phase === 'tools' ? '⏳ installation des outils standard…' : '⏳ démarrage…'; extra = img + (c.phase === 'tools' ? ' · tmux git curl sudo gh · même installation que le démarrage des projets' : ''); }
+  if (c.state === 'starting') {
+    tone = 'dim'; txt = c.phase === 'tools' ? '⏳ installation des outils standard…' : '⏳ démarrage…'; extra = img + (c.phase === 'tools' ? ' · tmux git curl sudo gh · même installation que le démarrage des projets' : '');
+    if (c.msg) { tone = 't-yellow'; extra += ' · ' + c.msg; } // ex. état du pod illisible : vérifie le droit « get pods »
+  }
   else if (c.state === 'paused') { tone = 'dim'; txt = '⏸ en pause'; extra = img; }
   else if (c.state === 'error') {
     tone = 't-yellow';

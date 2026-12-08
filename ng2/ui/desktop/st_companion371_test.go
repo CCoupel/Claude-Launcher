@@ -54,3 +54,13 @@ func TestInterfaceCompagnon371Crashloop(t *testing.T) {
 		}
 	}
 }
+
+// starting avec msg (pod illisible, droit « get pods ») : la cause est affichée ; retryAt seulement quand le serveur le fournit.
+func TestInterfaceCompagnon371StartingMsg(t *testing.T) {
+	st := asset(t, "settings.js")
+	for _, k := range []string{"if (c.msg) { tone = 't-yellow'; extra += ' · ' + c.msg; }", "c.retryAt ? Math.max"} {
+		if !strings.Contains(st, k) {
+			t.Errorf("%q absent", k)
+		}
+	}
+}
