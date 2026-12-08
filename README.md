@@ -597,7 +597,9 @@ dossier est demandé à la suppression) → entrées du launcher. La trace de la
 Les mots de passe, jetons et secrets qui apparaissent dans les commandes affichées (clés `key`, `token`, `secret`,
 `password`, `pass`, `pat`, `cred`, options `-u`/`-p` et options longues comme `--password` ou `--token`, `echo <secret> |`)
 sont masqués par défaut. **Limites connues** : un heredoc multi-lignes et `echo <secret> > fichier` ne sont pas
-détectés. Les caractères invisibles (U+200B–U+200D, U+2028/2029, U+FEFF…) sont retirés des messages.
+détectés. Les mots de passe passés en **argument positionnel** d'une commande de setup (ex. `htpasswd -b fichier user motdepasse`,
+`mysqladmin password X`) ne peuvent pas être masqués dans l'affichage du démarrage : fournissez-les par variable
+d'environnement ou par fichier de secret, jamais en argument de commande. Les caractères invisibles (U+200B–U+200D, U+2028/2029, U+FEFF…) sont retirés des messages.
 
 ### Paquets, `setup` et délais d'un conteneur (v7.1.1)
 
