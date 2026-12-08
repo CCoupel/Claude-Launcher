@@ -359,7 +359,7 @@ func TestMasqueFuitesCommandesEnveloppees365(t *testing.T) {
 		})
 	}
 	// contre-cas : jamais masqués (option d'une commande connue pour NE PAS porter de secret)
-	for _, in := range []string{"mkdir -p /x", "sudo -u bob ls", "useradd -u 1000 x", "/bin/mkdir -p /x", "sudo mkdir -p /opt/x", "cp -p a b"} {
+	for _, in := range []string{"mkdir -p /x", "sudo -u bob ls", "useradd -u 1000 x", "/bin/mkdir -p /x", "sudo mkdir -p /opt/x", "cp -p a b", "/bin/mkdir -pv /x", "pip install -U pip", "cd -P /x", "ls -p", "ps -p 12"} {
 		if got := SafeJobMessage(in); got != in {
 			t.Errorf("faux positif : SafeJobMessage(%q) = %q (inchangé attendu)", in, got)
 		}
