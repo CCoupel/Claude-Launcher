@@ -62,8 +62,10 @@ var (
 )
 
 // maskPhaseSecrets : identifiants d'URL, NOM=valeur et options secrètes, jetons et « Bearer » masqués AVANT toute troncature (une coupe ne doit jamais laisser un début de secret).
-func maskPhaseSecrets(s string) string {
-	s = normalizeForMask(s) // AVANT de masquer : un invisible, une espace exotique ou une lettre pleine chasse ne contourne jamais le masque (#365, audit M1)
+func maskPhaseSecrets(orig string) string {
+	s := orig
+	n := normalizeForMask(s)
+	s = n // AVANT de masquer : un invisible, une espace exotique ou une lettre pleine chasse ne contourne jamais le masque (#365, audit M1)
 	s = phaseBearerRE.ReplaceAllString(s, "${1}…")
 	s = phaseURLCredRE.ReplaceAllString(s, "${1}…@")
 	s = phaseNameValRE.ReplaceAllString(s, "${1}…")
@@ -73,6 +75,9 @@ func maskPhaseSecrets(s string) string {
 	s = phasePrintfFmtRE.ReplaceAllString(s, "${1}…${2}")
 	s = phaseHereStringRE.ReplaceAllString(s, "${1}…")
 	s = phaseSegmentRE.ReplaceAllStringFunc(s, maskShortOpts)
+	if s == n { // le masque n'a rien changé : le texte ORIGINAL est rendu tel quel (accents décomposés, combinants et scripts intacts)
+		return ScrubMessage(orig)
+	}
 	return ScrubMessage(s)
 }
 

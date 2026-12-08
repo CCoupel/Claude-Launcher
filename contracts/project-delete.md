@@ -180,7 +180,7 @@
   - nom validé par les règles de nom de projet ;
   - **[NEW #361, LOT-6.3]** profondeur imposée : le dossier est exactement `<racine des projets>/<catégorie>/<nom>`
     (deux niveaux sous la racine) ; tout autre chemin est refusé ;
-  - refus si le dossier est une racine de projets, en contient une, ou contient le launcher ;
+  - refus si le dossier est une racine de projets, en contient une, ou contient un chemin protégé (launcher, configuration, autre projet connu) — message « il contient « <nom> » (launcher, configuration ou autre projet protégé) » ;
   - suppression récursive sans suivre les liens ni changer de système de fichiers, **sous l'uid du projet** : le
     contenu du dossier (dotfiles compris) est supprimé (`find <dossier> -xdev -mindepth 1 -delete`), puis le dossier
     lui-même (`rmdir`). **[CHANGED v7.2.0, #363]** Projet d'utilisateur : la suppression a lieu **dans le compagnon**,

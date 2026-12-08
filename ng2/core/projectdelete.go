@@ -446,7 +446,7 @@ func GuardDeleteDirDepth(ctx context.Context, fs DeleteFS, dir string, roots, pr
 			continue
 		}
 		if rel, err := filepath.Rel(dir, filepath.Clean(p)); err == nil && !strings.HasPrefix(rel, "..") {
-			return errors.New("garde du dossier : il contient le launcher")
+			return errors.New("garde du dossier : il contient « " + filepath.Base(filepath.Clean(p)) + " » (launcher, configuration ou autre projet protégé)")
 		}
 	}
 	if base := filepath.Base(dir); base == "." || base == ".." || base == "" || strings.ContainsAny(base, "\\\x00\n\r\t") {
