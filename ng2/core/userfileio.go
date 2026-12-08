@@ -69,7 +69,7 @@ func (e Engine) companionErr(cause error) error {
 	return errors.New("compagnon de fichiers du backend « " + shortName(e.B.Name) + " » : " + ScrubMessage(cause.Error()))
 }
 
-// readProjectFile : lit un fichier du dossier d'un projet (≤ max octets) PAR LE COMPAGNON. Compagnon indisponible : si le conteneur du projet tourne (ouverture, F5), lecture de repli par exec dans
+// readProjectFile : lit un fichier du dossier d'un projet (≤ max octets) PAR LE COMPAGNON. Compagnon indisponible : si le conteneur du projet tourne (ouverture, F5), lecture de repli EN LECTURE SEULE par exec dans
 // ce conteneur — Ouvrir ne dépend pas du compagnon ; sinon refus nommé du compagnon. found faux : fichier absent.
 func (e Engine) readProjectFile(abs string, max int) (b []byte, found bool, err error) {
 	cat, proj, rel, ok := projectRel(abs)
@@ -111,7 +111,7 @@ func (e Engine) readFileInContainer(obj, abs string, max int) ([]byte, bool, err
 }
 
 // writeProjectFile : écrit un fichier du dossier d'un projet PAR LE COMPAGNON, sous le verrou d'écriture du projet ; expectSum : condensé attendu ("" aucun, CompanionExpectAbsent, sha256 du contenu
-// lu). Compagnon indisponible et conteneur du projet en marche : écriture de repli par exec dans ce conteneur (sans condensé) ; sinon refus nommé du compagnon.
+// lu). Compagnon indisponible : refus nommé, JAMAIS d'écriture de repli.
 func (e Engine) writeProjectFile(abs string, content []byte, max int, expectSum string) error {
 	cat, proj, rel, ok := projectRel(abs)
 	if !ok {
@@ -123,10 +123,7 @@ func (e Engine) writeProjectFile(abs string, content []byte, max int, expectSum 
 	ctx, cancel := context.WithTimeout(context.Background(), userCmdTimeout+projectLockWait)
 	defer cancel()
 	if uerr := e.companionUsable(ctx); uerr != nil {
-		if ferr, _ := e.safeWriteOnce(e.ObjectName(cat, proj), abs, content, max); ferr == nil {
-			return nil
-		}
-		return uerr
+		return uerr // jamais d'écriture hors compagnon (décision GATE 2, P5) : refus nommé
 	}
 	unlock, err := LockProjectFiles(ctx, ProjectFileKey(e.B.uid, e.B.Name, cat, proj), projectLockWait)
 	if err != nil {
