@@ -1,6 +1,9 @@
 package core
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -118,5 +121,48 @@ func TestCompanionK8sAncienneDefinitionObsolete(t *testing.T) {
 		if strings.Contains(l, "pvc") && (strings.HasPrefix(l, "delete") || strings.Contains(l, "delete pvc")) {
 			t.Errorf("une recréation ne touche jamais le volume : %q", l)
 		}
+	}
+}
+
+// Migration k8s : un StatefulSet à l'ancien nom « cl-<h8>-files » (QUALIF 7.2.0.1), reconnu par ses étiquettes, est supprimé et remplacé par le nouveau nom ;
+// jamais deux compagnons, jamais le volume.
+func TestCompanionK8sAncienNomRemplace(t *testing.T) {
+	e, d := ccK8s(t)
+	e.forgetCompanion()
+	t.Cleanup(e.forgetCompanion)
+	old := legacyCompanionName(ccUID)
+	if old == e.CompanionName() {
+		t.Fatal("le nouveau nom doit différer de l'ancien")
+	}
+	it := map[string]any{
+		"metadata": map[string]any{"name": old, "labels": map[string]string{CompanionLabel: "files", "cl.user": ccUID, "cl.backend": e.B.Name, "cl.companion.def": "1.aaaaaaaaaaaa"}},
+		"spec":     map[string]any{"replicas": 1}, "status": map[string]any{"readyReplicas": 1},
+	}
+	b, _ := json.Marshal(map[string]any{"items": []any{it}})
+	if err := os.WriteFile(filepath.Join(d, "sts.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ccK8sPod(t, d, 0, "", "")
+	if err := e.ReconcileCompanion(ccCtx(t), true, false, false); err != nil {
+		t.Fatalf("réconciliation : %v", err)
+	}
+	var deleted bool
+	for _, l := range ccK8sCalls(t, d) {
+		f := strings.Fields(l)
+		if len(f) > 0 && f[0] == "delete" {
+			if strings.Contains(l, "pvc") || strings.Contains(l, "persistentvolume") {
+				t.Errorf("jamais le volume : %q", l)
+			}
+			if strings.Contains(l, old) {
+				deleted = true
+			}
+		}
+	}
+	if !deleted {
+		t.Errorf("l'ancien StatefulSet %s doit être supprimé : %v", old, ccK8sCalls(t, d))
+	}
+	m, err := os.ReadFile(filepath.Join(d, "created.json"))
+	if err != nil || !strings.Contains(string(m), `"name":"`+e.CompanionName()+`"`) {
+		t.Errorf("le compagnon au nouveau nom %s doit être créé (manifeste reçu : %q, %v)", e.CompanionName(), m, err)
 	}
 }

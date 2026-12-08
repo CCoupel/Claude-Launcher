@@ -27,6 +27,7 @@ case "$1 $2" in
     if [ -f "$D/sts.json" ]; then cat "$D/sts.json"; else echo '{"items":[]}'; fi ;;
   "get pod") [ -f "$D/pod.json" ] && cat "$D/pod.json" || { echo "Error from server (NotFound)" >&2; exit 1; } ;;
   "exec -i") [ -f "$D/ready" ] && echo ready; exit 0 ;;
+  "create -f"|"apply -f") cat > "$D/created.json" ;;
   *) exit 0 ;;
 esac
 `
