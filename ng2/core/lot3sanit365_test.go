@@ -254,8 +254,7 @@ func TestReductionMetaEtapes365(t *testing.T) {
 
 // F2 : la suppression locale revérifie le dossier juste avant — un lien (ou un chemin passant par un lien) est refusé, la cible du lien reste intacte.
 func TestLocalRemoveAllRefuseLiens365(t *testing.T) {
-	root := t.TempDir()
-	root, _ = filepathEvalSymlinks(root)
+	root := canonDir365(t)
 	cible := filepath.Join(root, "cible")
 	_ = os.MkdirAll(cible, 0o755)
 	_ = os.WriteFile(filepath.Join(cible, "precieux"), []byte("x"), 0o644)
@@ -289,8 +288,7 @@ func TestLocalRemoveAllRefuseLiens365(t *testing.T) {
 
 // I3 : la garde de suppression avec Depth refuse une catégorie entière (et tout chemin à une autre profondeur) ; le projet exact est accepté.
 func TestGardeSuppressionDepthRefuseCategorie365(t *testing.T) {
-	root := t.TempDir()
-	root, _ = filepathEvalSymlinks(root)
+	root := canonDir365(t)
 	proj := filepath.Join(root, "A", "B", "proj")
 	_ = os.MkdirAll(filepath.Join(proj, "sub"), 0o755)
 	ctx := context.Background()
@@ -331,7 +329,15 @@ func TestEnvLivreRetireeSurToutesLesSorties365(t *testing.T) {
 	}
 }
 
-var filepathEvalSymlinks = filepath.EvalSymlinks
+// canonDir365 : dossier temporaire sous sa forme canonique (EvalSymlinks) ; une erreur de résolution saute le test au lieu de produire une racine vide.
+func canonDir365(t *testing.T) string {
+	t.Helper()
+	d, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil || d == "" {
+		t.Skipf("dossier temporaire non résolu : %v", err)
+	}
+	return d
+}
 
 // Revue LOT-3 (masquage, fuites) : le secret ne doit apparaître nulle part — commandes enveloppées (sudo, su -c, env, nohup, bash -c), useradd/usermod -p, mot de passe par stdin, JSON/YAML.
 func TestMasqueFuitesCommandesEnveloppees365(t *testing.T) {
@@ -452,7 +458,7 @@ func TestMasqueContournementsUnicodeEtFail365(t *testing.T) {
 
 // m4 : la suppression locale exige un chemin absolu et nettoyé ; relatif, « . », « .. », vide, non nettoyé sont refusés sans rien supprimer.
 func TestLocalRemoveAllCheminAbsoluEtNettoye365(t *testing.T) {
-	base, _ := filepathEvalSymlinks(t.TempDir())
+	base := canonDir365(t)
 	_ = os.MkdirAll(filepath.Join(base, "proj", "sous"), 0o755)
 	_ = os.WriteFile(filepath.Join(base, "proj", "sous", "f"), []byte("x"), 0o644)
 	_ = os.MkdirAll(filepath.Join(base, "autre"), 0o755)

@@ -216,8 +216,9 @@ func canonTempRoot(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c, err := filepath.EvalSymlinks(root); err == nil {
-		root = c
+	c, err := filepath.EvalSymlinks(root)
+	if err != nil || c == "" {
+		t.Skipf("racine temporaire non résolue : %v", err)
 	}
-	return root
+	return c
 }
