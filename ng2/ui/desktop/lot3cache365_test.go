@@ -133,7 +133,7 @@ func TestWriteJSONTmpLienNonSuivi365(t *testing.T) {
 
 // m3 : la garde admin impose la profondeur d'un projet CONNU : une catégorie entière est refusée, un projet connu accepté, un chemin inconnu de l'arbre refusé (échec fermé).
 func TestGardeAdminCategorieEntiereRefusee365(t *testing.T) {
-	ps := sandbox(t, "", "alpha")
+	ps := sandbox(t, canonTempRoot(t), "alpha")
 	root := filepath.Dir(ps[0]) // PROJETS/TEST : catégorie contenant les projets
 	_ = os.MkdirAll(filepath.Join(root, "cat", "proj", ".git"), 0o755)
 	inconnu := filepath.Join(root, "inconnu")
@@ -174,7 +174,7 @@ func TestCibleAdminHorsRacines365(t *testing.T) {
 
 // Invariant Protect : un dossier qui contient un autre projet connu est refusé (message nommant « inner » et « protégé ») ; le dossier reste intact.
 func TestSuppressionAdminProjetContenantUnAutre365(t *testing.T) {
-	ps := sandbox(t, "", "alpha")
+	ps := sandbox(t, canonTempRoot(t), "alpha")
 	root := filepath.Dir(ps[0])
 	outer := filepath.Join(root, "outer")
 	inner := filepath.Join(outer, "inner")
@@ -206,4 +206,18 @@ func TestSuppressionAdminProjetContenantUnAutre365(t *testing.T) {
 	if err := core.GuardDeleteDirDepth(context.Background(), core.LocalDeleteFS{}, ti.Dir, ti.Roots, ti.Protect, ti.Depth); err != nil {
 		t.Errorf("projet intérieur refusé : %v", err)
 	}
+}
+
+// canonTempRoot : racine temporaire sous sa forme canonique (EvalSymlinks) — sous Windows, le dossier temporaire peut passer par un nom court 8.3
+// (RUNNER~1) que les gardes de suppression, qui comparent le chemin à sa forme résolue, refusent à raison.
+func canonTempRoot(t *testing.T) string {
+	t.Helper()
+	root, err := os.MkdirTemp("", sandboxDirPattern(t.Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := filepath.EvalSymlinks(root); err == nil {
+		root = c
+	}
+	return root
 }

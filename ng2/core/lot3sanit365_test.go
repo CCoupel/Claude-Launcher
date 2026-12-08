@@ -256,33 +256,33 @@ func TestReductionMetaEtapes365(t *testing.T) {
 func TestLocalRemoveAllRefuseLiens365(t *testing.T) {
 	root := t.TempDir()
 	root, _ = filepathEvalSymlinks(root)
-	cible := root + "/cible"
+	cible := filepath.Join(root, "cible")
 	_ = os.MkdirAll(cible, 0o755)
-	_ = os.WriteFile(cible+"/precieux", []byte("x"), 0o644)
+	_ = os.WriteFile(filepath.Join(cible, "precieux"), []byte("x"), 0o644)
 	// 1. le dossier à supprimer est devenu un lien
-	_ = os.MkdirAll(root+"/projets", 0o755)
-	if err := os.Symlink(cible, root+"/projets/p"); err != nil {
+	_ = os.MkdirAll(filepath.Join(root, "projets"), 0o755)
+	if err := os.Symlink(cible, filepath.Join(root, "projets", "p")); err != nil {
 		t.Skip("liens indisponibles")
 	}
-	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), root+"/projets/p"); err == nil {
+	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), filepath.Join(root, "projets", "p")); err == nil {
 		t.Error("dossier devenu lien : refus attendu")
 	}
 	// 2. un composant du chemin est un lien
-	if err := os.Symlink(cible, root+"/lien"); err != nil {
+	if err := os.Symlink(cible, filepath.Join(root, "lien")); err != nil {
 		t.Fatal(err)
 	}
-	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), root+"/lien/precieux"); err == nil {
+	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), filepath.Join(root, "lien", "precieux")); err == nil {
 		t.Error("chemin passant par un lien : refus attendu")
 	}
 	if _, err := os.Stat(cible + "/precieux"); err != nil {
 		t.Errorf("la cible du lien a été supprimée : %v", err)
 	}
 	// témoin : un vrai dossier est supprimé, un dossier absent = succès
-	_ = os.MkdirAll(root+"/vrai/sous", 0o755)
-	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), root+"/vrai"); err != nil {
+	_ = os.MkdirAll(filepath.Join(root, "vrai", "sous"), 0o755)
+	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), filepath.Join(root, "vrai")); err != nil {
 		t.Errorf("dossier ordinaire : %v", err)
 	}
-	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), root+"/absent"); err != nil {
+	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), filepath.Join(root, "absent")); err != nil {
 		t.Errorf("dossier absent : succès attendu, vu %v", err)
 	}
 }
@@ -291,13 +291,13 @@ func TestLocalRemoveAllRefuseLiens365(t *testing.T) {
 func TestGardeSuppressionDepthRefuseCategorie365(t *testing.T) {
 	root := t.TempDir()
 	root, _ = filepathEvalSymlinks(root)
-	proj := root + "/A/B/proj"
-	_ = os.MkdirAll(proj+"/sub", 0o755)
+	proj := filepath.Join(root, "A", "B", "proj")
+	_ = os.MkdirAll(filepath.Join(proj, "sub"), 0o755)
 	ctx := context.Background()
 	if err := GuardDeleteDirDepth(ctx, LocalDeleteFS{}, proj, []string{root}, nil, 3); err != nil {
 		t.Errorf("projet exact refusé : %v", err)
 	}
-	for _, d := range []string{root + "/A", root + "/A/B", proj + "/sub"} {
+	for _, d := range []string{filepath.Join(root, "A"), filepath.Join(root, "A", "B"), proj + "/sub"} {
 		if err := GuardDeleteDirDepth(ctx, LocalDeleteFS{}, d, []string{root}, nil, 3); err == nil {
 			t.Errorf("%s accepté avec Depth=3 (catégorie ou sous-dossier)", d)
 		}
@@ -453,12 +453,12 @@ func TestMasqueContournementsUnicodeEtFail365(t *testing.T) {
 // m4 : la suppression locale exige un chemin absolu et nettoyé ; relatif, « . », « .. », vide, non nettoyé sont refusés sans rien supprimer.
 func TestLocalRemoveAllCheminAbsoluEtNettoye365(t *testing.T) {
 	base, _ := filepathEvalSymlinks(t.TempDir())
-	_ = os.MkdirAll(base+"/proj/sous", 0o755)
-	_ = os.WriteFile(base+"/proj/sous/f", []byte("x"), 0o644)
-	_ = os.MkdirAll(base+"/autre", 0o755)
+	_ = os.MkdirAll(filepath.Join(base, "proj", "sous"), 0o755)
+	_ = os.WriteFile(filepath.Join(base, "proj", "sous", "f"), []byte("x"), 0o644)
+	_ = os.MkdirAll(filepath.Join(base, "autre"), 0o755)
 	t.Chdir(base)
 	for name, p := range map[string]string{
-		"relatif": "proj", ".": ".", "..": "..", "vide": "", "non nettoyé": base + "/autre/../proj", "double slash": base + "//proj", "slash final": base + "/proj/",
+		"relatif": "proj", ".": ".", "..": "..", "vide": "", "non nettoyé": base + string(filepath.Separator) + "autre" + string(filepath.Separator) + ".." + string(filepath.Separator) + "proj", "double séparateur": base + string(filepath.Separator) + string(filepath.Separator) + "proj", "séparateur final": filepath.Join(base, "proj") + string(filepath.Separator),
 	} {
 		if err := (LocalDeleteFS{}).RemoveAll(context.Background(), p); err == nil {
 			t.Errorf("%s (%q) : refus attendu", name, p)
@@ -467,7 +467,7 @@ func TestLocalRemoveAllCheminAbsoluEtNettoye365(t *testing.T) {
 	if _, err := os.Stat(base + "/proj/sous/f"); err != nil {
 		t.Errorf("un chemin refusé a supprimé quelque chose : %v", err)
 	}
-	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), base+"/proj"); err != nil {
+	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), filepath.Join(base, "proj")); err != nil {
 		t.Errorf("chemin absolu et nettoyé : %v", err)
 	}
 }
