@@ -23,7 +23,7 @@ gt() { ( cd ng2 || exit 1; pkg=$1; min=$2; pat=$3; shift 3; n=$(go test "$pkg" -
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #365
 
 ```bash
-gt ./core 1 'TestInvisiblesFiltres365' -race -count=1
+gt ./core 2 'TestInvisiblesFiltres365|TestParseProjectStateRefuseInvisibles365' -race -count=1
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -39,7 +39,7 @@ gt ./core 1 'TestInvisiblesFiltres365' -race -count=1
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #365
 
 ```bash
-gt ./core 1 'TestMasqueSecretsOptionsCourtesEtNoms365' -race -count=1
+gt ./core 2 'TestMasqueSecretsOptionsCourtesEtNoms365|TestMasqueFormesEtFauxPositifs365' -race -count=1
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -55,7 +55,8 @@ gt ./core 1 'TestMasqueSecretsOptionsCourtesEtNoms365' -race -count=1
 **Validation** : AUTO — **QA Chrome** : non — **Issues** : #365
 
 ```bash
-gt ./core 2 'TestReductionMetaCauseA60AvantEquipe365|TestMsStateNilEtVideEgauxApresJSON365' -race -count=1
+gt ./core 3 'TestReductionMetaCauseA60AvantEquipe365|TestReductionMetaEtapes365|TestMsStateNilEtVideEgauxApresJSON365' -race -count=1
+gt ./ui/desktop 1 'TestRescanSansChangementNeReecritPasLeCache365' -race -count=1
 ```
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
@@ -82,6 +83,23 @@ gt ./ui/desktop 1 'TestCachesDuPosteEn0600365' -race -count=1
 
 ---
 
+### Scenario 5 — Gardes de suppression et d'environnement livré (F2, I3, I1)
+
+**Validation** : AUTO — **QA Chrome** : non — **Issues** : #365
+
+```bash
+gt ./core 3 'TestLocalRemoveAllRefuseLiens365|TestGardeSuppressionDepthRefuseCategorie365|TestEnvLivreRetireeSurToutesLesSorties365' -race -count=1
+gt ./ui/desktop 1 'TestCibleSuppressionAdminPoseDepth365' -race -count=1
+```
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Jouer les blocs | `ok` : la suppression locale revérifie le dossier juste avant (lien ou chemin passant par un lien refusé, cible intacte) ; la garde avec Depth refuse une catégorie entière ; la cible admin pose Depth ; l'environnement livré est retiré à toute sortie de l'attente (annulation, délai) | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
 ## Criteres de Validation
 
 - [ ] Tous les scenarios passent, 0 data race
@@ -89,4 +107,4 @@ gt ./ui/desktop 1 'TestCachesDuPosteEn0600365' -race -count=1
 
 ## Notes QA
 
-Scenarios F2, I1, I3 : à ajouter ici des que `dev-backend` annonce les points retenus (certains peuvent etre sans objet apres LOT-2.3, avec preuve).
+Les tests `TestGardeSuppressionDepthRefuseCategorie365` et `TestRescanSansChangementNeReecritPasLeCache365` sont des garde-fous de non-regression (ils passent aussi sur l'ancien code : la garde Depth existait deja, et les nœuds de l'arbre n'ont aucun slice nil/[]).

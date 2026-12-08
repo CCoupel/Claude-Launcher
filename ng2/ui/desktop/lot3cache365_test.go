@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"claude-launcher-ng2/core"
 )
@@ -36,5 +37,50 @@ func TestCachesDuPosteEn0600365(t *testing.T) {
 	}
 	if _, ok := cachedTree([]string{"/r"}); !ok {
 		t.Error("le cache écrit doit rester relisible par son propriétaire")
+	}
+}
+
+// 33 : arbre identique et cache relu après JSON ⇒ desktop-tree.json n'est PAS réécrit (pas de réécriture à chaque évènement du système de fichiers).
+func TestRescanSansChangementNeReecritPasLeCache365(t *testing.T) {
+	sandbox(t, "", "alpha", "beta")
+	var r recorder
+	a := newApp(t, r.emit)
+	a.rescan()
+	a.rescan()
+	old := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(treeCachePath(), old, old); err != nil {
+		t.Fatalf("cache absent : %v", err)
+	}
+	for i := 0; i < 3; i++ {
+		a.rescan()
+	}
+	fi, err := os.Stat(treeCachePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fi.ModTime().Equal(old) {
+		t.Errorf("desktop-tree.json réécrit alors que l'arbre n'a pas changé (mtime %v)", fi.ModTime())
+	}
+}
+
+// I3 : la cible de suppression de l'administrateur porte Depth = profondeur du projet (nombre de segments sous la racine configurée : la sandbox range ses projets dans la catégorie TEST, donc 2, 3 et 4) — la garde refuse alors une catégorie entière.
+func TestCibleSuppressionAdminPoseDepth365(t *testing.T) {
+	ps := sandbox(t, "", "alpha")
+	root := filepath.Dir(ps[0])
+	for _, rel := range []string{"cat/proj", "A/B/proj3"} {
+		_ = os.MkdirAll(filepath.Join(root, rel, ".git"), 0o755)
+	}
+	var r recorder
+	a := newApp(t, r.emit)
+	a.rescan()
+	for path, want := range map[string]int{ps[0]: 2, filepath.Join(root, "cat/proj"): 3, filepath.Join(root, "A/B/proj3"): 4} {
+		tg, ok := a.deleteTarget(path, "test")
+		if !ok {
+			t.Errorf("%s : projet inconnu de l'arbre", path)
+			continue
+		}
+		if tg.Depth != want {
+			t.Errorf("%s : Depth = %d (%d attendu)", path, tg.Depth, want)
+		}
 	}
 }
