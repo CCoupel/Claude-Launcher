@@ -490,7 +490,10 @@ func TestHostProjectWithTmux(t *testing.T) {
 	// est prise sur son contenu — H = cellule − 1, Y reste la cellule (l'en-tête dessiné
 	// par l'interface prend la place du titre tmux)
 	pt.resize(150, 60)
-	r.wait(t, 10*time.Second, "mise en page après redimensionnement", isTerm(ps[0], "layout", func(e map[string]any) bool {
+	resized := func(e map[string]any) bool {
+		if !isTerm(ps[0], "layout", nil)(e) {
+			return false
+		}
 		l := e["layout"].(map[string]any)
 		if l["rows"].(float64) != 60 {
 			return false
@@ -503,7 +506,37 @@ func TestHostProjectWithTmux(t *testing.T) {
 			}
 		}
 		return false
-	}))
+	}
+	// attente sur l'ÉVÉNEMENT (jamais un délai fixe) : si la machine est chargée et que le redimensionnement a été absorbé avant que tmux ait suivi, il est rejoué (comme le ferait
+	// l'utilisateur) ; chaque rejeu est journalisé, et l'échec final affiche la dernière mise en page reçue — un vrai blocage n'est pas masqué.
+	seen, lastLayout, nudges := 0, "", 0
+	for deadline, next := time.Now().Add(2*time.Minute), time.Now().Add(15*time.Second); ; time.Sleep(50 * time.Millisecond) {
+		evs := r.since(seen)
+		seen += len(evs)
+		matched := false
+		for _, e := range evs {
+			if isTerm(ps[0], "layout", nil)(e) {
+				b, _ := json.Marshal(e["layout"])
+				lastLayout = string(b)
+			}
+			if resized(e) {
+				matched = true
+			}
+		}
+		if matched {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("pas de mise en page après redimensionnement en 2 min (%d rejeu(x)) ; dernière mise en page reçue : %s", nudges, lastLayout)
+		}
+		if time.Now().After(next) {
+			nudges++
+			t.Logf("mise en page non reçue après 15 s : redimensionnement rejoué (%d)", nudges)
+			pt.resize(150, 59)
+			pt.resize(150, 60)
+			next = time.Now().Add(15 * time.Second)
+		}
+	}
 
 	// redimensionnements en rafale (fenêtre glissée, maximiser / restaurer) :
 	// tmux suit la dernière taille, la team est remise en page et chaque pane

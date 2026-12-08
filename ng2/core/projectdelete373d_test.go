@@ -29,10 +29,16 @@ func newResume373(t *testing.T, current string, resumed bool, loaded string) *re
 	root, dir := cleanRepo(t)
 	rec := &delRec{}
 	r := &resume373{rec: rec, dir: dir, tg: targetFor(t, dir, root, rec)}
-	r.tg.With = func(c context.Context, write bool, fn func(context.Context, DeleteFS) error) error { return fn(c, idFS{id: current}) }
+	r.tg.With = func(c context.Context, write bool, fn func(context.Context, DeleteFS) error) error {
+		return fn(c, idFS{id: current})
+	}
 	r.tg.Resumed = resumed
 	r.tg.LoadDirID = func() string { return loaded }
-	r.tg.SaveDirID = func(id string) error { rec.calls = append(rec.calls, "saveid:"+id); r.saved = append(r.saved, id); return nil }
+	r.tg.SaveDirID = func(id string) error {
+		rec.calls = append(rec.calls, "saveid:"+id)
+		r.saved = append(r.saved, id)
+		return nil
+	}
 	return r
 }
 
