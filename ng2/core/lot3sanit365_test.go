@@ -329,12 +329,12 @@ func TestEnvLivreRetireeSurToutesLesSorties365(t *testing.T) {
 	}
 }
 
-// canonDir365 : dossier temporaire sous sa forme canonique (EvalSymlinks) ; une erreur de résolution saute le test au lieu de produire une racine vide.
+// canonDir365 : dossier temporaire sous sa forme canonique (EvalSymlinks) ; une erreur de résolution fait échouer le test (jamais de racine vide ni de saut silencieux).
 func canonDir365(t *testing.T) string {
 	t.Helper()
 	d, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil || d == "" {
-		t.Skipf("dossier temporaire non résolu : %v", err)
+		t.Fatalf("dossier temporaire non résolu par EvalSymlinks (%q) : %v", d, err)
 	}
 	return d
 }

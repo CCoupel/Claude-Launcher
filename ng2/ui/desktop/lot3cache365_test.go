@@ -218,7 +218,7 @@ func canonTempRoot(t *testing.T) string {
 	}
 	c, err := filepath.EvalSymlinks(root)
 	if err != nil || c == "" {
-		t.Skipf("racine temporaire non résolue : %v", err)
+		t.Fatalf("racine temporaire non résolue par EvalSymlinks (%q) : %v", c, err)
 	}
 	return c
 }
