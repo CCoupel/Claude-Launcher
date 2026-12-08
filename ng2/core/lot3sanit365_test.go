@@ -387,3 +387,31 @@ func TestInvisiblesSupplementaires365(t *testing.T) {
 		}
 	}
 }
+
+// Re-revue LOT-3 : options longues secrètes (avec = et séparées), contre-cas visibles, annotations interlinéaires.
+func TestMasqueOptionsLonguesEtContreCas365(t *testing.T) {
+	const s = "hunter2-S3CR3T"
+	for _, in := range []string{
+		"curl --user user:" + s + " x", "curl --proxy-user=u:" + s + " x", "curl --password=" + s + " x", "sudo curl --user a:" + s + " x",
+		"tool --passwd " + s, "tool --passwd=" + s, "tool --pass " + s, "tool --pass=" + s, "tool --token " + s, "tool --token=" + s,
+		"tool --secret " + s, "tool --secret=" + s, "tool --api-key " + s, "tool --api-key=" + s, "tool --apikey " + s, "tool --apikey=" + s,
+		"tool --auth " + s, "tool --auth=" + s,
+	} {
+		if got := SafeJobMessage(in); strings.Contains(got, s) {
+			t.Errorf("SafeJobMessage(%q) = %q : secret visible", in, got)
+		}
+		if got := phaseDetail(in); strings.Contains(got, s) {
+			t.Errorf("phaseDetail(%q) = %q : secret visible", in, got)
+		}
+	}
+	for _, in := range []string{"docker login --password-stdin", "git push -u origin main", "sort -u f", "python -u x.py", "find . -perm 600 -print"} {
+		if got := SafeJobMessage(in); got != in {
+			t.Errorf("faux positif : SafeJobMessage(%q) = %q (inchangé attendu)", in, got)
+		}
+	}
+	for _, r := range []rune{0xFFF9, 0xFFFA, 0xFFFB} {
+		if got := SanitizeFailText("a" + string(r) + "b"); strings.ContainsRune(got, r) || got != "a b" {
+			t.Errorf("SanitizeFailText(U+%04X) = %q (« a b » attendu)", r, got)
+		}
+	}
+}

@@ -104,3 +104,26 @@ func TestWriteJSONAncienTmp0644Resserre365(t *testing.T) {
 		t.Errorf("mode %o (0600 attendu) : l'ancien .tmp 0644 a conservé son mode", fi.Mode().Perm())
 	}
 }
+
+// writeJSON : le temporaire est créé en exclusif (O_EXCL, 0600) — un lien posé en « .tmp » n'est pas suivi, sa cible reste intacte.
+func TestWriteJSONTmpLienNonSuivi365(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("modes POSIX")
+	}
+	dir := t.TempDir()
+	cible := filepath.Join(dir, "cible")
+	if err := os.WriteFile(cible, []byte("INTACT"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "cache.json")
+	if err := os.Symlink(cible, path+".tmp"); err != nil {
+		t.Skip("liens indisponibles")
+	}
+	writeJSON(path, map[string]int{"a": 1})
+	if b, _ := os.ReadFile(cible); string(b) != "INTACT" {
+		t.Errorf("la cible du lien .tmp a été écrasée : %q", b)
+	}
+	if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 != 0 {
+		t.Errorf("cache final en mode %o (0600 attendu)", fi.Mode().Perm())
+	}
+}
