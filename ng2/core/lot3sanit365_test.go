@@ -45,6 +45,7 @@ func TestMasqueSecretsOptionsCourtesEtNoms365(t *testing.T) {
 	for name, in := range map[string]string{
 		"-u user:pass":      "curl -u alice:" + s + " https://example.org",
 		"-p valeur":         "mysql -u root -p " + s + " db",
+		"-p collé":          "mysql -p" + s + " db",
 		"pass=":             "pass=" + s,
 		"passphrase":        "passphrase: " + s,
 		"passphrase=":       "ssh-add passphrase=" + s,
@@ -502,7 +503,6 @@ func TestMasqueGuillemetNonFermeEtMarquesCombinantes365(t *testing.T) {
 		"marque combinante TOKEN":    "TOḰEN=" + s,
 		"milieu de ligne":            `x PASS="a b ` + s + ` autres mots`,
 		"--password":                 `--password "unterm ` + s,
-		"-p collé":                   `-p"unterm ` + s,
 		"marque + deux-points":       "TOK\u0301EN: \"x " + s,
 	} {
 		t.Run(name, func(t *testing.T) {
