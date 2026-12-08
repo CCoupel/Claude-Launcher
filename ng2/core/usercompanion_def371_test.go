@@ -27,6 +27,10 @@ func TestCompanionNomLisibleEtDisjointDesProjets(t *testing.T) {
 			}
 		}
 	}
+	// un nom brut ne finit jamais par « -<6 hex> » (forme réservée aux noms réduits) : « x-abcdef » est réduit, donc distinct du réduit d'un autre nom
+	if a, b := CompanionObjName(ccUID, "x-abcdef"), CompanionObjName(ccUID, "x"); a == b || a == "cl-"+fmt.Sprintf("%x", h[:4])+"--files-x-abcdef" {
+		t.Errorf("nom brut ambigu : %q %q", a, b)
+	}
 	// noms de backend longs, majuscules, caractères spéciaux : DNS-1123, ≤ 63 avec « -0 », distincts entre eux
 	seen := map[string]string{}
 	for _, b := range []string{"Mon_K8s", "mon-k8s", "mon.k8s", strings.Repeat("a", 60), strings.Repeat("a", 61), "é-backend", "maison"} {

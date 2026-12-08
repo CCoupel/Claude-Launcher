@@ -24,8 +24,8 @@ func TestCompanionK8sOOMKilledEnBoucleEstEnErreurNommee(t *testing.T) {
 			t.Errorf("message de cause : %q attendu dans %q", want, st.Msg)
 		}
 	}
-	if _, err := time.Parse(time.RFC3339, st.RetryAt); err != nil {
-		t.Errorf("retryAt RFC3339 attendu (prochain constat), vu %q : %v", st.RetryAt, err)
+	if st.RetryAt != "" {
+		t.Errorf("aucun « nouvel essai » n'est promis pour une boucle (aucune action automatique) : retryAt = %q", st.RetryAt)
 	}
 	if _, err := time.Parse(time.RFC3339, st.Since); err != nil {
 		t.Errorf("since RFC3339 attendu, vu %q : %v", st.Since, err)
@@ -164,5 +164,40 @@ func TestCompanionK8sAncienNomRemplace(t *testing.T) {
 	m, err := os.ReadFile(filepath.Join(d, "created.json"))
 	if err != nil || !strings.Contains(string(m), `"name":"`+e.CompanionName()+`"`) {
 		t.Errorf("le compagnon au nouveau nom %s doit être créé (manifeste reçu : %q, %v)", e.CompanionName(), m, err)
+	}
+}
+
+// Faux positif durable : restartCount ne redescend jamais ; un pod sain (prêt) dont le dernier arrêt est ANCIEN n'est pas une boucle.
+func TestCompanionK8sPodSainAncienRedemarrageResteRunning(t *testing.T) {
+	e, d := ccK8s(t)
+	ccK8sSts(t, e, d, "")
+	ccK8sPodAt(t, d, 7, "OOMKilled", "", time.Now().Add(-3*time.Hour))
+	ccTouch(t, d, "ready")
+	st := e.RefreshCompanionState(ccCtx(t))
+	if st.Kind != "running" || st.ErrKind != "" {
+		t.Fatalf("pod sain, 7 redémarrages anciens : running attendu, vu %+v", st)
+	}
+	if !st.Usable() {
+		t.Error("un pod sain est utilisable")
+	}
+	// récent (3 min) : la boucle est en cours, même sans CrashLoopBackOff affiché
+	ccK8sPodAt(t, d, 7, "OOMKilled", "", time.Now().Add(-3*time.Minute))
+	if st := e.RefreshCompanionState(ccCtx(t)); st.ErrKind != "crashloop" {
+		t.Errorf("arrêt récent : crashloop attendu, vu %+v", st)
+	}
+	// CrashLoopBackOff en cours : boucle quelle que soit la date
+	ccK8sPodAt(t, d, 7, "OOMKilled", "CrashLoopBackOff", time.Now().Add(-3*time.Hour))
+	if st := e.RefreshCompanionState(ccCtx(t)); st.ErrKind != "crashloop" {
+		t.Errorf("CrashLoopBackOff : crashloop attendu, vu %+v", st)
+	}
+}
+
+// Lecture du pod refusée (droit « get pods » manquant) : « starting » avec la cause nommée, jamais silencieux.
+func TestCompanionK8sPodIllisibleNommeLeDroit(t *testing.T) {
+	e, d := ccK8s(t)
+	ccK8sSts(t, e, d, "")
+	st := e.RefreshCompanionState(ccCtx(t))
+	if st.Kind != "starting" || !strings.Contains(st.Msg, "get pods") {
+		t.Errorf("starting + « get pods » nommé attendu, vu %+v", st)
 	}
 }

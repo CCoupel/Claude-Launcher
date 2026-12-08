@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // LOT-2.1 (#371, cycle 2 : compagnon k8s OOMKilled en boucle sur la QUALIF) — faux kubectl du compagnon, en tête du PATH. État dans $FAKE_KC :
@@ -75,12 +76,18 @@ func ccK8sSts(t *testing.T, e Engine, d, def string) {
 // ccK8sPod : pose l'état du conteneur « main » du pod du compagnon ; restarts, dernière fin (« OOMKilled », « Error », « Completed » ou ""), attente (« CrashLoopBackOff » ou "").
 func ccK8sPod(t *testing.T, d string, restarts int, last, waiting string) {
 	t.Helper()
+	ccK8sPodAt(t, d, restarts, last, waiting, time.Now().Add(-time.Minute)) // dernier arrêt : il y a une minute (boucle en cours)
+}
+
+// ccK8sPodAt : comme ccK8sPod, avec la date de fin du dernier arrêt (lastState.terminated.finishedAt).
+func ccK8sPodAt(t *testing.T, d string, restarts int, last, waiting string, finished time.Time) {
+	t.Helper()
 	cs := map[string]any{"name": "main", "restartCount": restarts, "state": map[string]any{}, "lastState": map[string]any{}}
 	if waiting != "" {
 		cs["state"] = map[string]any{"waiting": map[string]any{"reason": waiting}}
 	}
 	if last != "" {
-		cs["lastState"] = map[string]any{"terminated": map[string]any{"reason": last, "exitCode": 137}}
+		cs["lastState"] = map[string]any{"terminated": map[string]any{"reason": last, "exitCode": 137, "finishedAt": finished.UTC().Format(time.RFC3339)}}
 	}
 	other := map[string]any{"name": "autre", "restartCount": 99, "lastState": map[string]any{"terminated": map[string]any{"reason": "OOMKilled"}}}
 	b, _ := json.Marshal(map[string]any{"status": map[string]any{"containerStatuses": []any{other, cs}}})

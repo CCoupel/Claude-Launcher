@@ -117,11 +117,13 @@ var errCompanionAbsent = errors.New("compagnon absent")
 
 // companionObj : ce que le backend dit de l'objet compagnon.
 type companionObj struct {
-	Name     string   // nom de l'objet trouvé (le nom courant, ou un ancien nom à remplacer)
-	Others   []string // autres objets du même utilisateur × backend (doublons, anciens noms) : supprimés à la recréation
-	Restarts int      // k8s : redémarrages du conteneur
-	Last     string   // k8s : raison de la dernière fin (OOMKilled, Error…)
-	Waiting  string   // k8s : raison d'attente en cours (CrashLoopBackOff…)
+	Name     string    // nom de l'objet trouvé (le nom courant, ou un ancien nom à remplacer)
+	Others   []string  // autres objets du même utilisateur × backend (doublons, anciens noms) : supprimés à la recréation
+	Restarts int       // k8s : redémarrages du conteneur
+	Last     string    // k8s : raison de la dernière fin (OOMKilled, Error…)
+	Waiting  string    // k8s : raison d'attente en cours (CrashLoopBackOff…)
+	Finished time.Time // k8s : fin du dernier arrêt du conteneur (zéro : inconnue)
+	PodErr   bool      // k8s : la lecture du pod a échoué (droit « get pods » manquant ou API muette)
 	Running  bool
 	Def      string
 	User     string
@@ -310,12 +312,11 @@ func (e Engine) companionStateFrom(ctx context.Context, obj companionObj, image 
 	}
 	if msg := obj.crashLoop(); msg != "" { // jamais « démarrage… » sans fin : l'état d'erreur nomme la cause ; le nouvel essai est la prochaine passe de réconciliation
 		st.Kind, st.ErrKind, st.Msg = "error", "crashloop", msg
-		st.RetryAt = time.Now().Add(companionRecheck).UTC().Format(time.RFC3339)
-		return st
+		return st // pas de « nouvel essai » : aucune action automatique, seul « Recréer » agit ; l'état est relu à chaque passe
 	}
 	if !obj.Running {
 		st.Kind = "starting"
-		return st
+		return st.withPodErr(obj)
 	}
 	ready, phase, tools, prereq, err := e.readMarks(ctx)
 	switch {
@@ -343,7 +344,7 @@ func (e Engine) companionStateFrom(ctx context.Context, obj companionObj, image 
 			}
 		}
 	}
-	return st
+	return st.withPodErr(obj)
 }
 
 // RefreshCompanionState : état lu maintenant (objet puis marqueurs), mis en cache. Ne crée ni ne modifie rien.
@@ -1031,9 +1032,6 @@ func (e Engine) refusedStill(ctx context.Context, c *companion) bool {
 	return false
 }
 
-// companionRecheck : cadence de la réconciliation (prochain constat d'un compagnon en boucle).
-const companionRecheck = time.Minute
-
 // Seuils de la boucle de redémarrage : au moins 3 redémarrages avec une cause d'arrêt brutale (OOMKilled / Error) ou l'attente CrashLoopBackOff.
 const companionLoopRestarts = 3
 
@@ -1041,6 +1039,7 @@ const companionLoopRestarts = 3
 func (e Engine) companionPodHealth(obj *companionObj, name string) {
 	out, err := e.output(e.kcmdD(userReadTimeout, "get", "pod", UserPodName(name), "-o", "json"), maxSmallOut)
 	if err != nil {
+		obj.PodErr = true
 		return
 	}
 	var p struct {
@@ -1055,7 +1054,8 @@ func (e Engine) companionPodHealth(obj *companionObj, name string) {
 				} `json:"state"`
 				LastState struct {
 					Terminated struct {
-						Reason string `json:"reason"`
+						Reason     string    `json:"reason"`
+						FinishedAt time.Time `json:"finishedAt"`
 					} `json:"terminated"`
 				} `json:"lastState"`
 			} `json:"containerStatuses"`
@@ -1066,14 +1066,21 @@ func (e Engine) companionPodHealth(obj *companionObj, name string) {
 	}
 	for _, c := range p.Status.ContainerStatuses {
 		if c.Name == "main" {
-			obj.Restarts, obj.Last, obj.Waiting = c.RestartCount, c.LastState.Terminated.Reason, c.State.Waiting.Reason
+			obj.Restarts, obj.Last, obj.Waiting, obj.Finished = c.RestartCount, c.LastState.Terminated.Reason, c.State.Waiting.Reason, c.LastState.Terminated.FinishedAt
 		}
 	}
 }
 
-// crashLoop : le compagnon redémarre en boucle (cause nommée), sinon "".
+// companionLoopRecent : un arrêt plus ancien n'est plus une boucle (restartCount ne redescend jamais : un pod sain redémarré il y a une semaine reste « running »).
+const companionLoopRecent = 15 * time.Minute
+
+// crashLoop : le compagnon redémarre en boucle (cause nommée), sinon "". Boucle = au moins 3 redémarrages ET (attente CrashLoopBackOff en cours, OU dernier arrêt brutal récent, ≤ 15 min).
 func (o companionObj) crashLoop() string {
 	if o.Restarts < companionLoopRestarts {
+		return ""
+	}
+	recent := !o.Finished.IsZero() && time.Since(o.Finished) <= companionLoopRecent
+	if o.Waiting != "CrashLoopBackOff" && !recent {
 		return ""
 	}
 	switch {
@@ -1083,4 +1090,12 @@ func (o companionObj) crashLoop() string {
 		return fmt.Sprintf("le compagnon redémarre en boucle (%d redémarrages) : voir les journaux du pod", o.Restarts)
 	}
 	return ""
+}
+
+// withPodErr : état « starting » dont le pod n'a pas pu être lu : la cause probable est nommée (jamais silencieux).
+func (st CompanionState) withPodErr(o companionObj) CompanionState {
+	if st.Kind == "starting" && o.PodErr && st.Msg == "" {
+		st.Msg = "état du pod illisible : vérifie le droit « get pods » du backend (Tester)"
+	}
+	return st
 }

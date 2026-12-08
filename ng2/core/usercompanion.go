@@ -132,8 +132,12 @@ func CompanionObjName(uid, backend string) string {
 
 var companionSlugRE = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 
+var companionHashedRE = regexp.MustCompile(`-[0-9a-f]{6}$`)
+
+// companionBackendSlug : jamais ambigu — un nom repris tel quel ne finit pas par « -<6 hex> » (forme réservée aux noms réduits), donc un nom brut ne peut égaler un nom réduit.
+// Deux noms réduits distincts ne collisionnent que sur 24 bits de condensé ET le même slug de 17 caractères (même utilisateur seulement) : accepté.
 func companionBackendSlug(b string) string {
-	if len(b) <= 24 && companionSlugRE.MatchString(b) {
+	if len(b) <= 24 && companionSlugRE.MatchString(b) && !companionHashedRE.MatchString(b) {
 		return b
 	}
 	h := sha256.Sum256([]byte(b))

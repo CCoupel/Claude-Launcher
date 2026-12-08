@@ -5,7 +5,7 @@
 ## [20261207] — v7.2.0 LOT-2 : conteneur compagnon de fichiers (#363) — plan `plan-v7.2.0.md`, ADR 0002
 
 - **[CHANGED]** `user-backends.md` §4 bis « Nom » — compagnon nommé `cl-<h8>--files-<backend>` (double tiret impossible pour un projet) ; ancien nom `cl-<h8>-files` migré à la réconciliation (#371 cycle 2).
-- **[CHANGED]** `user-backends.md` §4 bis — limites du compagnon k8s `500m/512Mi` (128 Mi : OOMKilled en boucle sur la QUALIF 7.2.0.1, #371) ; ressources dans l'empreinte de définition (recréation des compagnons existants) ; `backendStates.companion` : `state: error`, `kind: crashloop` (≥ 3 redémarrages OOMKilled/Error/CrashLoopBackOff) avec `msg` nommé, `since`, `retryAt`.
+- **[CHANGED]** `user-backends.md` §4 bis — limites du compagnon k8s `500m/512Mi` (128 Mi : OOMKilled en boucle sur la QUALIF 7.2.0.1, #371) ; ressources dans l'empreinte de définition (recréation des compagnons existants) ; `backendStates.companion` : `state: error`, `kind: crashloop` (≥ 3 redémarrages ET CrashLoopBackOff en cours ou dernier arrêt OOMKilled/Error de ≤ 15 min) avec `msg` nommé et `since` — **sans `retryAt`** ; lecture du pod refusée : `starting` + `msg` nommant le droit `get pods`.
 - **[ADDED]** `backendStates.companion.since` (RFC3339, ancienneté de l'état) et `retryAt` (RFC3339, prochain nouvel essai des outils) ; `since` aussi pour un backend `refused` — pour les bandeaux de la maquette M1 B (#371).
 - **[ADDED]** `desktop-dispatch.md` `backendStates.companion.machine` (pool : machine qui porte le compagnon) — implémentation Batch 1 (#371).
 - **[NEW]** `user-backends.md` §4 bis — compagnon de fichiers par utilisateur × backend (StatefulSet / conteneur
