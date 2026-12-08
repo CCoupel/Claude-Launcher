@@ -621,6 +621,10 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
   `find <dossier> -xdev -mindepth 1 -delete` et `rmdir` ; jamais `.claude`, jamais hors du dossier du projet (le
   chemin est reconstruit par le launcher et comparé, aucun repli). Délai long (15 min), reprise sûre : un `find`
   interrompu laisse un dossier partiel, la relance (trace gardée) le termine ; dossier déjà absent = étape sautée.
+- **Sondages et reprise** : « dossier absent » = réponse définitive du compagnon (code 3), jamais un échec d'exec ;
+  la reprise sur trace exige l'identité du dossier enregistrée dans la trace avant la suppression de l'objet
+  (`project-delete.md` §2.6) ; les lectures du compagnon pour la suppression sont limitées à une liste blanche de
+  commandes fixes (`git`, `find`, `head`, `realpath`, `test`, `stat`).
 - **Verrou par projet** : `deleteLocks` est le verrou d'opération de fichiers (`ProjectFileKey`) : la suppression le
   prend en `TryLock` (refus immédiat « une opération sur les fichiers du projet est en cours »), une écriture arrivée
   pendant la suppression est refusée de même ; jamais d'attente.

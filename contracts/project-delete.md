@@ -212,6 +212,21 @@
   supprimé est signalé tel quel. Ce qui manque est signalé, pas une erreur.
 - **Interruption** (compagnon recréé ou redémarré pendant l'étape 4) : même règle que l'échec de l'étape 4 ; la
   recréation attend la fin des opérations en cours (drain, `user-backends.md` §4 bis).
+- **Réponse définitive exigée (LOT-2.3, revue M-A)** : « dossier absent » n'est retenu que sur une réponse DÉFINITIVE du
+  compagnon (le script de sondage répond `ABSENT` avec le code de sortie 3). Toute autre issue (compagnon injoignable ou
+  en recréation, délai, exec refusé, code inattendu) est une **erreur nommée** : l'étape `dossier` échoue, la **trace est
+  conservée**, rien n'est purgé, la relance est possible. De même « objet absent » : réponse définitive de l'API (liste
+  filtrée par nom vide, `NotFound`), jamais une recherche dans un texte d'erreur (« no such host » n'est pas un objet absent) ;
+  toute autre erreur (réseau, autorisation) est une erreur nommée.
+- **Preuve de propriété à la reprise (revue M-B)** : avant la suppression de l'objet, le launcher enregistre dans la trace
+  l'**identité du dossier** (`dir_id` = `<périphérique>:<inode>`, aucun chemin ni contenu). Une reprise sur trace (objet déjà
+  absent) ne supprime le dossier que si son identité **égale** celle de la trace ; trace sans identité (jamais supprimée
+  par le launcher) ou identité différente → refus nommé « reprise impossible : le dossier n'est pas celui du projet
+  supprimé », rien n'est supprimé, aucun dossier d'un autre utilisateur (volume partagé) n'est jamais touché. « Purger » la
+  trace reste possible (le dossier est alors conservé, règle « orphelin »).
+- Suppression du dossier : après les gardes, le compagnon se place dans le dossier (`cd`, `pwd -P` égal au chemin garanti)
+  puis supprime son contenu (`find . -xdev -mindepth 1 -delete`) et le dossier (`rmdir`) : un composant du chemin remplacé
+  par un lien entre la garde et la suppression n'est pas suivi.
 - Progression par étapes (composant de « Déplacer »). L'interface ne propose rien tant que le job n'est pas fini.
 
 ### 2.6 bis Arbres et caches après suppression **[NEW #362, LOT-6.3]**
