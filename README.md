@@ -589,7 +589,8 @@ dossier est demandé à la suppression) → entrées du launcher. La trace de la
 - **Hub Windows** : un hub Windows ne peut pas supprimer un projet de conteneur ; la suppression est refusée.
 - **Annulation d'une création** (côté utilisateur) : `createCancel` arrête le clonage ou l'attente de démarrage et
   défait la création (objet, dossier créé par cet appel, entrée). Il n'est pas aligné sur l'annulation de l'admin, qui
-  n'est possible que jusqu'au démarrage.
+  n'est possible que jusqu'au démarrage : côté utilisateur, le client peut afficher « annulée — projet défait » alors
+  que le conteneur démarrait déjà (l'annulation défait le projet dans tous les cas, commit 597319b).
 
 ### Masquage des secrets dans les messages (v7.2.0)
 
