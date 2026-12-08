@@ -74,7 +74,7 @@ func a1Fake(t *testing.T) (dir string, e Engine) {
 	script := `#!/bin/sh
 [ "$1" = "-H" ] && shift 2
 echo "$*" >> "` + dir + `/calls.log"
-case "$1" in
+` + compReadyDocker + `case "$1" in
   ps) : ;;
   inspect) echo github-9 ;;
   exec)

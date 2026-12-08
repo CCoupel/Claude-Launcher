@@ -28,7 +28,7 @@ func bootNeverReadyDocker(t *testing.T, execSlow bool) (e Engine, calls func() s
 	script := `#!/bin/sh
 [ "$1" = "-H" ] && shift 2
 echo "$*" >> "` + dir + `/calls.log"
-case "$1" in
+` + compReadyDocker + `case "$1" in
   ps) : ;;
   create) echo newid ;;
   inspect) echo true ;;
