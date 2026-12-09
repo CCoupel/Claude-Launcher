@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // QA Chrome 7.2.0.4 (#372/#373) — un échec d'exec du compagnon est toujours une CAUSE NOMMÉE, jamais « exit status N » seul : compagnon devenu indisponible
@@ -26,8 +27,23 @@ func ccPret373g(t *testing.T) (Engine, int) {
 	return e, uid
 }
 
+// pret373g : le compagnon est relu « utilisable » avant le cas (attente bornée, sans sommeil fixe long) : un cas ne dépend jamais de l'état laissé par le précédent.
+func pret373g(t *testing.T, e Engine) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if st := e.RefreshCompanionState(ccCtx(t)); st.Usable() {
+			return
+		} else if time.Now().After(deadline) {
+			t.Fatalf("compagnon prêt attendu avant le cas, état %+v", st)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func execCode373g(t *testing.T, e Engine, uid int, script string) error {
 	t.Helper()
+	pret373g(t, e)
 	_, err := e.CompanionExec(ccCtx(t), uid, uid, "perso", "p", nil, script)
 	if err == nil {
 		t.Fatalf("« %s » : échec attendu", script)
