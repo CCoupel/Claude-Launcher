@@ -64,7 +64,7 @@ func TestCompanionExecCodesTraduitsCompagnonUtilisable373(t *testing.T) {
 		script string
 		want   []string
 	}{
-		{"exit 1", []string{"compagnon de fichiers du backend « d »", "refusée", "permission", "non vide", "verrouillé"}},
+		{"exit 1", []string{"compagnon de fichiers du backend « d » : opération refusée ou exécution impossible dans le compagnon (code 1) : permission refusée, dossier non vide, fichier verrouillé ou pod injoignable"}},
 		{"exit 126", []string{"compagnon de fichiers du backend « d »", "outil absent", "126"}},
 		{"exit 127", []string{"compagnon de fichiers du backend « d »", "outil absent", "127"}},
 		{"exit 137", []string{"compagnon de fichiers du backend « d »", "interrompu"}},
@@ -183,4 +183,98 @@ func TestCompanionRemoveAllCausesNommees373(t *testing.T) {
 			t.Errorf("cause « dossier du projet non supprimé : permission refusée sur le dossier parent » attendue, vu %q", err)
 		}
 	})
+}
+
+// ── lectures de la suppression (Lstat, DirID, ReadFile, Realpath) : cause nommée, codes 3/4 conservés (c291d327) ──
+
+func execExit373g(t *testing.T, spec string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(os.Getenv("FAKE_CC"), "exec-exit"), []byte(spec+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func fsLectures373g(t *testing.T) (CompanionDeleteFS, map[string]func(fs CompanionDeleteFS) error) {
+	t.Helper()
+	e, _ := ccPret373g(t)
+	const pd = "/space/PROJETS/perso/p"
+	return CompanionDeleteFS{E: e, Cat: "perso", Proj: "p"}, map[string]func(fs CompanionDeleteFS) error{
+		"Lstat":    func(fs CompanionDeleteFS) error { _, _, err := fs.Lstat(ccCtx(t), pd); return err },
+		"DirID":    func(fs CompanionDeleteFS) error { _, err := fs.DirID(ccCtx(t), pd); return err },
+		"ReadFile": func(fs CompanionDeleteFS) error { _, err := fs.ReadFile(ccCtx(t), pd+"/.git/config", 1024); return err },
+		"Realpath": func(fs CompanionDeleteFS) error { _, err := fs.Realpath(ccCtx(t), pd); return err },
+	}
+}
+
+func TestLecturesSuppressionCompagnonIndisponibleNomme373(t *testing.T) {
+	fs, lectures := fsLectures373g(t)
+	d := os.Getenv("FAKE_CC")
+	ccPut(t, d, ccHost(fs.E), CompanionObjName(ccUID, fs.E.B.Name), "exited", "cl.companion=files,cl.user="+ccUID+",cl.backend="+fs.E.B.Name)
+	execExit373g(t, "1")
+	for name, f := range lectures {
+		err := f(fs)
+		if err == nil {
+			t.Errorf("%s : échec attendu", name)
+			continue
+		}
+		jamaisExitStatus373g(t, err)
+		if !strings.Contains(err.Error(), "compagnon de fichiers du backend « d »") {
+			t.Errorf("%s : refus nommant le compagnon et son état attendu, vu %q", name, err)
+		}
+	}
+	if err := lectures["Lstat"](fs); err == nil || !strings.Contains(err.Error(), "sondage du dossier impossible") {
+		t.Errorf("Lstat : « sondage du dossier impossible : compagnon … » attendu, vu %v", err)
+	}
+}
+
+func TestLecturesSuppressionCodeInconnuNomme373(t *testing.T) {
+	fs, lectures := fsLectures373g(t)
+	execExit373g(t, "9")
+	for name, f := range lectures {
+		err := f(fs)
+		if err == nil {
+			t.Errorf("%s : échec attendu", name)
+			continue
+		}
+		jamaisExitStatus373g(t, err)
+		if !strings.Contains(err.Error(), "compagnon de fichiers du backend « d »") || !strings.Contains(err.Error(), "(code 9)") {
+			t.Errorf("%s : cause « … (code 9) » nommant le compagnon attendue, vu %q", name, err)
+		}
+	}
+}
+
+// Lstat : exit 3 + ABSENT = réponse DÉFINITIVE « absent » (nil), quel que soit l'état du compagnon ; exit 3 sans ABSENT, exit 4 : erreur NON traduite (preuve conservée).
+func TestLstatAbsentProuveEtCodes3et4Conserves373(t *testing.T) {
+	fs, lectures := fsLectures373g(t)
+	d := os.Getenv("FAKE_CC")
+	// absent réel : le dossier de la catégorie existe, pas le projet
+	_ = os.MkdirAll(filepath.Join(d, "space", "PROJETS", "perso"), 0o755)
+	abs := CompanionDeleteFS{E: fs.E, Cat: "perso", Proj: "absent"}
+	if k, _, err := abs.Lstat(ccCtx(t), "/space/PROJETS/perso/absent"); err != nil || k != "" {
+		t.Errorf("dossier absent (exit 3 + ABSENT) : (\"\", nil) attendu, vu (%q, %v)", k, err)
+	}
+	// absent forcé (sortie « ABSENT », code 3) : TOUJOURS « absent » (réponse définitive du script), jamais retraduit en cause du compagnon
+	execExit373g(t, "3:ABSENT")
+	if k, _, err := fs.Lstat(ccCtx(t), "/space/PROJETS/perso/p"); err != nil || k != "" {
+		t.Errorf("exit 3 + ABSENT : toujours « absent » (nil), vu (%q, %v)", k, err)
+	}
+	// exit 3 sans ABSENT, exit 4 : erreurs brutes (jamais « absent », jamais traduites)
+	for _, spec := range []string{"3", "4"} {
+		execExit373g(t, spec)
+		err := lectures["Lstat"](fs)
+		if err == nil {
+			t.Errorf("exit %s sans ABSENT : erreur attendue (jamais « absent »)", spec)
+			continue
+		}
+		if !strings.Contains(err.Error(), "exit status "+spec) {
+			t.Errorf("exit %s : erreur brute conservée attendue, vue %q", spec, err)
+		}
+	}
+	// ReadFile : 3 et 4 inchangés (fichier absent / lien), eux aussi bruts
+	for _, spec := range []string{"3", "4"} {
+		execExit373g(t, spec)
+		if err := lectures["ReadFile"](fs); err == nil || !strings.Contains(err.Error(), "exit status "+spec) {
+			t.Errorf("ReadFile exit %s : erreur brute attendue, vue %v", spec, err)
+		}
+	}
 }

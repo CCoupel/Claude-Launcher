@@ -20,6 +20,7 @@ import (
 //	exec-block / exec-release  tant que exec-block existe et pas exec-release : `exec` signale « exec-started.<pid> » et attend
 //	run-block / run-release    idem pour `run -d` (recréation en cours)
 //	down                       (fichier) liste de serveurs injoignables, un par ligne
+//	exec-exit                  (fichier « code[:sortie] ») : tout `exec` (sauf la sonde des marqueurs du compagnon) sort avec ce code, en écrivant « sortie » (QA Chrome 7.2.0.4)
 //	shared                     (fichier) le volume est PARTAGÉ : tous les serveurs voient le même $FAKE_CC/space ; sinon $FAKE_CC/space-<serveur>
 //
 // Les commandes `exec` et `run --rm` qui lancent `sh -c <script>` sont EXÉCUTÉES pour de vrai en réécrivant /space → dossier du serveur :
@@ -84,6 +85,7 @@ case "$1" in
     IFS='|' read -r st img lab < "$S/$n"; [ "$st" = running ] || { echo "Error response from daemon: container is not running" >&2; exit 1; }
     echo "EXEC $H -u=$u $n" >> "$D/exec.log"
     wait_for exec-block exec-release
+    if [ -s "$D/exec-exit" ]; then case "$*" in *claude-launcher*) ;; *) IFS=: read -r xc xo < "$D/exec-exit"; [ -n "$xo" ] && printf '%s\n' "$xo"; exit "$xc" ;; esac; fi
     REST=("$@"); rewrite; "${REST[@]}"; exit $? ;;
   *) echo "fake docker : $*" >&2; exit 2 ;;
 esac
