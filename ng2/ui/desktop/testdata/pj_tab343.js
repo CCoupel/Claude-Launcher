@@ -79,4 +79,23 @@ check('#pjf-backend : lecture seule pour l\'admin ET l\'utilisateur, ouvert ou f
   }
   r.open = false;
 });
+// ── v7.2.0 (contrat user-backends.md §6, QA Chrome 7.2.0.4) : env.yaml illisible (compagnon indisponible) ≠ « absent » : formulaire verrouillé, cause nommée, lien vers la fiche du backend ──
+check('env illisible : formulaire verrouillé, cause affichée, jamais « absent », lien « Voir le backend » actif', () => {
+  const realLock = ctx.envLock; ctx.envLock = (row, kind, src) => { const s2 = src || {}, srv = s2.envLocked === true; return { locked: kind === 'project-env' && (srv || !!(row && row.open)), why: (srv && s2.envLockReason) || 'Fermez le projet pour modifier son environnement' }; }; // copie de app.js envLock (le harnais le neutralise)
+  const save = { envLocked: r.envLocked, envLockReason: r.envLockReason, envUnreadable: r.envUnreadable, envBackend: r.envBackend, envExists: r.envExists };
+  Object.assign(r, { envLocked: true, envLockReason: 'compagnon de fichiers du backend « d » : arrêté', envUnreadable: true, envBackend: 'd', envExists: false });
+  try {
+    setPj(); const p = page('pj-env', false); const x = p.text();
+    assert.ok(/🔒 compagnon de fichiers du backend « d » : arrêté \(lecture seule\)/.test(x), x);
+    assert.ok(!/absent : créé à l'enregistrement/.test(x), 'jamais « absent »');
+    assert.ok(byId['pjf-env-lock'], 'bandeau de verrouillage (le grisage des champs passe par querySelectorAll, absent du harnais ; testé en Chrome)');
+    const see = byId['pjf-env-backend']; assert.ok(see && see.disabled === false, 'lien actif');
+    const calls = []; ctx.openSettings = async (proj, pg) => { calls.push([proj, pg]); ST.draft = { backends: [{ name: 'x' }, { name: 'd' }] }; }; ctx.stRenderPage = () => {};
+    see.onclick(); return new Promise((res) => setTimeout(() => { assert.strictEqual(JSON.stringify(calls[0]), JSON.stringify(['', 'backends'])); assert.strictEqual(ST.sel.backend, 1); res(); }, 5));
+  } finally { Object.assign(r, save); delete ctx.openSettings; ctx.envLock = realLock; }
+});
+check('env absent sur preuve (lisible) : mention « absent » conservée, pas de lien backend', () => {
+  r.envExists = false; r.envUnreadable = false; r.envLocked = false; setPj(); byId['pjf-env-backend'] = undefined;
+  const p = page('pj-env', false); assert.ok(/absent : créé à l'enregistrement/.test(p.text()) && !byId['pjf-env-backend']); r.envExists = true;
+});
 if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');

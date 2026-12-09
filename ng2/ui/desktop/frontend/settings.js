@@ -1978,10 +1978,15 @@ function stPageProjet(p) {
   const lk = envLock({ open: eopen }, 'project-env', r); // #216 : env.yaml en lecture seule (autre launcher, environnement illisible : serveur)
   if (pj.saving) env.querySelectorAll('input, textarea, select, button').forEach((x) => { x.disabled = true; }); // écriture en cours : champs grisés
   if (lk.locked) {
-    env.prepend(el('p', 'note warn', '🔒 ' + lk.why + ' (lecture seule).'));
+    const ln = el('p', 'note warn', '🔒 ' + lk.why + ' (lecture seule).'); ln.id = 'pjf-env-lock';
+    env.prepend(ln);
     env.querySelectorAll('input, textarea, select, button').forEach((x) => { x.disabled = true; x.title = lk.why; });
+    if (r.envUnreadable === true && (r.envBackend || r.backend)) { // v7.2.0 (contrat §6) : lecture impossible (compagnon indisponible) → lien vers la fiche du backend, même mécanisme que la zone Supprimer ; ajouté APRÈS le grisage (reste actif)
+      const see = el('button', 'btn sm', 'Voir le backend'); see.id = 'pjf-env-backend'; see.onclick = () => pjSeeBackend(r.envBackend || r.backend);
+      ln.append(' ', see);
+    }
   }
-  const envRight = el('span', 'dim', r.envPath ? r.envPath.split(/[\\/]/).slice(-2).join('/') + (r.envExists ? '' : ' (absent : créé à l\'enregistrement)') : '');
+  const envRight = el('span', 'dim', r.envPath ? r.envPath.split(/[\\/]/).slice(-2).join('/') + (r.envExists || r.envUnreadable === true ? '' : ' (absent : créé à l\'enregistrement)') : '');
   if (!stUserSpace()) { const txt = el('button', 'btn sm', 'Éditer en YAML'); txt.id = 'pjf-yaml'; txt.onclick = () => stText('project-env'); envRight.append(' ', txt); } // ex-bouton du pied et ex-entrée du menu (#343) : admin seul
   S['pj-env'].appendChild(stBox('Environnement du conteneur', env, envRight));
   // Aperçu fusionné

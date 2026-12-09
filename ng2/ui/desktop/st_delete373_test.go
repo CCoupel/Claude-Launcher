@@ -28,3 +28,13 @@ func TestZoneSupprimerSansInnerHTML373(t *testing.T) {
 		t.Error("zone Supprimer : innerHTML interdit")
 	}
 }
+
+// Contrat user-backends.md §6 : env.yaml illisible ≠ absent — lien « Voir le backend » (envBackend), jamais « absent » sur lecture impossible.
+func TestEnvIllisibleLienBackend372(t *testing.T) {
+	st := asset(t, "settings.js")
+	for _, k := range []string{"r.envUnreadable === true", "'pjf-env-backend'", "r.envBackend || r.backend", "r.envExists || r.envUnreadable === true ? ''"} {
+		if !strings.Contains(st, k) {
+			t.Errorf("%q absent", k)
+		}
+	}
+}
