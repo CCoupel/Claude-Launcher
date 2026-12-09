@@ -532,7 +532,9 @@ defaults: { backend: podman, image: docker.io/library/debian:12 }
   enregistrer un réglage. Tout passe par le **compagnon de fichiers** de votre backend (voir ci-dessous) : lecture et
   écriture de `.claude-launcher/env.yaml`, couleur, mise en page, « masquer inactif ». Un projet ouvert est lu et écrit
   de la même façon. L'écriture de `env.yaml` vérifie le contenu lu à l'ouverture : si le fichier a changé entre-temps,
-  rien n'est écrit et le launcher demande de recharger. `gh` est un outil requis du démarrage, pas un paquet.
+  rien n'est écrit et le launcher demande de recharger. Si `env.yaml` ne peut pas être lu (compagnon indisponible),
+  il n'est pas dit « absent » : les réglages sont verrouillés et l'enregistrement refusé. `gh` est un outil requis du
+  démarrage, pas un paquet.
 - **Compagnon de fichiers** (v7.2.0) : un conteneur permanent, sans session, **un par utilisateur × backend** (pour un
   pool, un seul sur une des machines du pool). Il monte le dossier `PROJETS/` du stockage du backend, jamais `.claude`.
   Un nouveau projet apparaît dans ce dossier sans nouveau montage. Il se nomme `cl-<h8>--files-<backend>` (lisible : utilisateur
@@ -580,6 +582,8 @@ conteneur du projet. L'ordre est : vérification (compagnon prêt, git présent,
 dossier est demandé à la suppression) → entrées du launcher. La trace de la suppression est retirée en dernier.
 
 - **Refus avant toute suppression** si le compagnon est indisponible ou si git est absent dans le compagnon.
+- **Causes nommées** : un contenu non supprimé (permission refusée ou fichier verrouillé) et un dossier parent refusé
+  (permission ou dossier non vide) sont signalés avec leur cause ; jamais « exit status N » seul.
 - **Échec en cours de route** : si le dossier reste (interruption, délai), l'objet est déjà retiré, la **trace est
   gardée** et le projet reste listé avec l'erreur nommée. « Supprimer » peut être relancé : les étapes faites sont
   sautées.
@@ -596,12 +600,19 @@ dossier est demandé à la suppression) → entrées du launcher. La trace de la
 
 Les mots de passe, jetons et secrets qui apparaissent dans les commandes affichées (clés `key`, `token`, `secret`,
 `password`, `pass`, `pat`, `cred`, options `-u`/`-p` et options longues comme `--password` ou `--token`, `echo <secret> |`)
-sont masqués par défaut. **Limites connues** : un heredoc multi-lignes et `echo <secret> > fichier` ne sont pas
-détectés. Les mots de passe passés en **argument positionnel** d'une commande de setup (ex. `htpasswd -b fichier user motdepasse`,
-`mysqladmin password X`) ne peuvent pas être masqués dans l'affichage du démarrage : fournissez-les par variable
-d'environnement ou par fichier de secret, jamais en argument de commande. Un secret sans nom de clé reconnaissable
-(ex. `htpasswd -b f u S`) ou écrit avec des homoglyphes n'est pas masqué dans l'affichage du démarrage : fournissez les
-secrets par variable d'environnement ou fichier de secret. Les caractères invisibles (U+200B–U+200D, U+2028/2029, U+FEFF…) sont retirés des messages.
+sont masqués par défaut. Les caractères invisibles (U+200B–U+200D, U+2028/2029, U+FEFF…) sont retirés des messages.
+
+**Limites connues** (à retenir pour les secrets) :
+- Les mots de passe passés en **argument positionnel** d'une commande de setup (ex. `htpasswd -b fichier user motdepasse`,
+  `mysqladmin password X`) ne sont pas masqués dans l'affichage du démarrage.
+- Un secret sans nom de clé reconnaissable (ex. `htpasswd -b f u S`, ni jeton connu ni 40 caractères et plus) ou écrit
+  avec des homoglyphes (cyrillique, grec dans un nom de clé) n'est pas détecté.
+- Un heredoc multi-lignes et `echo <secret> > fichier` ne sont pas détectés.
+- La sortie est **monoligne** : la ligne suivant un retour à la ligne n'est jamais affichée.
+- Une valeur entre guillemets qui n'est pas un simple nom est masquée en entier (`mkdir -p "/a b"` s'affiche `mkdir -p "…"`) ;
+  un guillemet non fermé masque jusqu'à la fin de ligne.
+
+**Fournissez donc les secrets par variable d'environnement ou par fichier de secret, jamais en argument de commande.**
 
 ### Paquets, `setup` et délais d'un conteneur (v7.1.1)
 
