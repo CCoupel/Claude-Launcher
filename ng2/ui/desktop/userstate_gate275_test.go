@@ -190,13 +190,26 @@ func stopProject(call func(string, map[string]any) map[string]any, id string) ma
 	if r["question"] != nil {
 		call("closeConfirm", a)
 	}
-	for i := 0; i < 100; i++ {
-		if m, _ := call("close", a)["msg"].(string); strings.Contains(m, "rien ne tourne") {
+	// attente à ÉCHÉANCE (jamais un nombre fixe de tours) : une ouverture encore en cours sous charge termine avant la fermeture
+	deadline := time.Now().Add(60 * time.Second)
+	last := ""
+	for {
+		r := call("close", a)
+		m, _ := r["msg"].(string)
+		if strings.Contains(m, "rien ne tourne") {
 			return map[string]any{"ok": true}
 		}
-		time.Sleep(100 * time.Millisecond)
+		if q := r["question"]; q != nil { // une confirmation est redemandée (session apparue entre-temps)
+			call("closeConfirm", a)
+		}
+		if m != "" {
+			last = m
+		}
+		if time.Now().After(deadline) {
+			return map[string]any{"ok": false, "msg": "arrêt non terminé après 60 s (dernier message : " + last + ")"}
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
-	return map[string]any{"ok": false, "msg": "arrêt non terminé"}
 }
 
 // Jalon 4 (parité) : « refreshing » pendant un F5 (second F5 refusé), « canForce » seulement quand la session a disparu, question puis confirmation.
