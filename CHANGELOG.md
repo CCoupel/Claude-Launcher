@@ -40,6 +40,17 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
   du compagnon limitées au dossier du projet ; taille exacte vérifiée avant `mv`.
 - Tests instables : `TestUserProjectDelete344Refus` (#367), `TestCreateSuccesChemins214` (#270).
 - Release : étape visible « Build exe Windows » (#368).
+- **Corrections de la QA Chrome 7.2.0.4 (#372, #373)** :
+  - `env.yaml` illisible (compagnon indisponible) n'est plus pris pour « absent » : réglages verrouillés, enregistrement
+    refusé, cause nommée (le compagnon) ; « absent » n'est dit que sur preuve.
+  - Le lien « Voir le backend » présélectionne le backend du projet par son nom, y compris depuis la zone « Supprimer ».
+  - Échecs d'exécution du compagnon nommés par leur cause (jamais « exit status N » seul).
+  - Suppression : codes 16 (contenu non supprimé) et 17 (dossier parent refusé) avec une cause lisible ; libellé neutre
+    du code 1 (`kubectl exec` sort aussi en 1) ; les lectures de la suppression (git, `Lstat`, `DirID`, `ReadFile`,
+    `Realpath`) traduites en causes nommées, codes 3 et 4 conservés.
+- **Windows (#365, #373)** : `core.hooksPath` épinglé vers le fichier nul de Windows (`NUL`) dans la lecture de la
+  configuration git ; chemin réel comparé sans distinction de casse. Fixtures de test : séparateurs natifs, racine
+  temporaire canonisée (nom court 8.3 résolu).
 
 ### Security
 
