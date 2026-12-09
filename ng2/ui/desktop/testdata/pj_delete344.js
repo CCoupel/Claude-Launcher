@@ -158,12 +158,13 @@ check('#373 : une autre erreur de lecture garde « Vérification impossible » (
   const { p } = blockedBox('projet introuvable'); assert.ok(/Vérification impossible : projet introuvable/.test(p.text()) && !find(p, 'pjf-del-blocked'));
   const q = blockedBox('compagnon de fichiers : texte sans blockKind').p; assert.ok(!find(q, 'pjf-del-blocked'), 'le texte ne décide plus : seul blockKind');
 });
-check('#373 : « Voir le backend » ouvre Mes paramètres › Backends sur le backend du projet', async () => {
-  const { p } = blockedBox('compagnon de fichiers du backend « d » : absent', 'companion'); const calls = [];
-  ctx.openSettings = async (proj, page) => { calls.push([proj, page]); ST.draft = { backends: [{ name: 'x' }, { name: 'd' }] }; }; ctx.stRenderPage = () => { calls.push('render'); };
-  find(p, 'pjf-del-backend').onclick(); await new Promise((r) => setTimeout(r, 5));
-  assert.strictEqual(JSON.stringify(calls[0]), JSON.stringify(['', 'backends'])); assert.strictEqual(ST.sel.backend, 1);
-  delete ctx.openSettings; delete ctx.stRender_; ctx.stRenderPage = undefined;
+check('#373 : « Voir le backend » (zone Supprimer) présélectionne le backend du projet par nom exact, flux réel d\'openSettings', async () => {
+  const pj = setPj(); pj.data = Object.assign({}, r, { backend: 'nouveau-2' }); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.loading = false; d.info = { ok: false, code: 'invalid', msg: 'compagnon de fichiers du backend « nouveau-2 » : absent', blockKind: 'companion' }; d.err = d.info.msg;
+  const p = new N('div'); stPageProjet(p);
+  const model = { backends: [{ name: 'nouveau', type: 'docker' }, { name: 'nouveau-2', type: 'k8s' }], pools: [], images: [], defaults: {} };
+  ctx.call = async (m) => (m === 'configModel' ? { model, path: '', mtime: '', exists: true, problems: [] } : {}); ctx.stRenderPage = () => {}; ST.sel.backend = 0;
+  find(p, 'pjf-del-backend').onclick(); await new Promise((res) => setTimeout(res, 30));
+  assert.strictEqual(ST.page, 'backends'); assert.strictEqual(ST.sel.backend, 1, 'nouveau-2'); ctx.call = async () => ({}); ctx.stRenderPage = undefined; ST.on = false; clearTimeout(ST.timer); // le vrai openSettings arme stPoll (setTimeout) : sans cela node ne se termine pas
 });
 check('#373 : échec du dossier — étapes dans l\'ordre vérification, objet, dossier ; projet relançable', async () => {
   const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.info = mkInfo(gitClean); d.confirm = true;
@@ -176,4 +177,4 @@ check('#373 : plus d\'état « fichiers seulement » dans la zone', () => {
   const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.info = mkInfo(gitClean, { state: 'files' });
   const p = new N('div'); stPageProjet(p); assert.ok(!/fichiers seulement/.test(p.text()));
 });
-Promise.all(pend).then(() => { if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok'); });
+Promise.all(pend).then(() => { if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok'); process.exit(0); }); // le vrai openSettings arme des minuteurs de sondage : sortie explicite

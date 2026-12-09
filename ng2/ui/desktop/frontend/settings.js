@@ -103,6 +103,7 @@ async function openSettings(project, page, focus) {
   stRender();
   stLoad().then(() => {
     if (!ST.on) return; ST.loading = false;
+    if (ST.wantBackend) { const i = ((ST.draft && ST.draft.backends) || []).findIndex((b) => b.name === ST.wantBackend); if (i >= 0) ST.sel.backend = i; ST.wantBackend = ''; } // « Voir le backend » : par nom exact
     // lecture impossible dans l'espace de l'utilisateur : repli direct sur l'éditeur YAML (pas d'impasse)
     if (stUserSpace() && !ST.draft) { stText('backends.yaml'); return; }
     stRender();
@@ -2081,10 +2082,11 @@ const PJ_DEL_STATIC = {
   remove: ['L\'objet d\'exécution du projet (StatefulSet)', 'Le dossier du projet et ses fichiers', 'Les entrées du launcher'].map((label) => ({ label })),
   keep: ['Le stockage lui-même (PVC)', 'L\'historique des sessions claude (.claude)', 'Les autres projets'].map((label) => ({ label })),
 };
+// openSettings ne ATTEND PAS la lecture du modèle (stLoad().then) : à son retour ST.draft est encore nul. Le backend voulu est donc mémorisé (ST.wantBackend) et sélectionné par NOM (égalité stricte)
+// dès que le modèle est chargé (openSettings) ; sans cela la sélection restait sur le premier backend de la liste (QA Chrome 7.2.0.5).
 async function pjSeeBackend(name) { // « Voir le backend » : la fiche du backend dans Mes paramètres › Backends
+  ST.wantBackend = name || '';
   await openSettings('', 'backends');
-  const bs = (ST.draft && ST.draft.backends) || [], i = bs.findIndex((b) => b.name === name);
-  if (i >= 0) { ST.sel.backend = i; stRenderPage(); }
 }
 function pjDelBlocked(pj, name, body, msg, kind) {
   const w = el('div', 'stwarn pjdel-blocked'); w.id = 'pjf-del-blocked';

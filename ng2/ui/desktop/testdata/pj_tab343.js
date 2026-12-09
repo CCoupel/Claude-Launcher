@@ -90,12 +90,15 @@ check('env illisible : formulaire verrouillé, cause affichée, jamais « absent
     assert.ok(!/absent : créé à l'enregistrement/.test(x), 'jamais « absent »');
     assert.ok(byId['pjf-env-lock'], 'bandeau de verrouillage (le grisage des champs passe par querySelectorAll, absent du harnais ; testé en Chrome)');
     const see = byId['pjf-env-backend']; assert.ok(see && see.disabled === false, 'lien actif');
-    const calls = []; ctx.openSettings = async (proj, pg) => { calls.push([proj, pg]); ST.draft = { backends: [{ name: 'x' }, { name: 'd' }] }; }; ctx.stRenderPage = () => {};
-    see.onclick(); return new Promise((res) => setTimeout(() => { assert.strictEqual(JSON.stringify(calls[0]), JSON.stringify(['', 'backends'])); assert.strictEqual(ST.sel.backend, 1); res(); }, 5));
-  } finally { Object.assign(r, save); delete ctx.openSettings; ctx.envLock = realLock; }
+    // flux RÉEL d'openSettings (le modèle n'est lu qu'APRÈS son retour) : deux backends « nouveau » et « nouveau-2 » → le bon est présélectionné (QA Chrome 7.2.0.5)
+    const model = { backends: [{ name: 'nouveau', type: 'docker' }, { name: 'nouveau-2', type: 'k8s' }], pools: [], images: [], defaults: {} };
+    ctx.call = async (m) => (m === 'configModel' ? { model, path: '', mtime: '', exists: true, problems: [] } : {}); ctx.stRenderPage = () => {}; ST.sel.backend = 0;
+    r.envBackend = 'nouveau-2'; setPj(); const p2 = page('pj-env', false); const see2 = byId['pjf-env-backend']; assert.ok(see2, 'lien');
+    see2.onclick(); return new Promise((res) => setTimeout(() => { assert.strictEqual(ST.sel.backend, 1, 'nouveau-2 présélectionné (pas le premier, ni « nouveau » par préfixe)'); assert.strictEqual(ST.wantBackend, '', 'consommé'); ST.on = false; clearTimeout(ST.timer); res(); }, 30)); // stPoll (armé par le vrai openSettings) est arrêté ci-dessus
+  } finally { Object.assign(r, save); ctx.envLock = realLock; ctx.call = async () => ({}); }
 });
 check('env absent sur preuve (lisible) : mention « absent » conservée, pas de lien backend', () => {
   r.envExists = false; r.envUnreadable = false; r.envLocked = false; setPj(); byId['pjf-env-backend'] = undefined;
   const p = page('pj-env', false); assert.ok(/absent : créé à l'enregistrement/.test(p.text()) && !byId['pjf-env-backend']); r.envExists = true;
 });
-if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
+if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok'); process.exit(0); // le vrai openSettings (test « Voir le backend ») arme des minuteurs de sondage : sortie explicite
