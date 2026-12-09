@@ -881,7 +881,32 @@ func (e Engine) companionRun(ctx context.Context, timeout time.Duration, guard b
 			return out, errors.New("refusé : le dossier n'appartient pas à l'utilisateur du projet")
 		}
 	}
+	if guard && rerr != nil && errors.As(rerr, &ee) && !errors.Is(rerr, context.DeadlineExceeded) && ctx.Err() == nil { // lectures de la suppression (guard faux) : codes propres, traduits par CompanionDeleteFS
+		switch ee.ExitCode() {
+		case 2, 4, 5, 6, 14, 15, 16, 17, 20: // codes propres aux scripts : traduits par leurs appelants
+		default:
+			return out, e.companionExecFailure(ctx, ee, rerr)
+		}
+	}
 	return out, rerr
+}
+
+// companionExecFailure : cause NOMMÉE d'un échec d'exec dans le compagnon — jamais « exit status N » seul. Compagnon devenu indisponible (arrêté, à 0 réplique, pause…) : refus nommant le compagnon (état relu) ;
+// sinon code de sortie traduit (le script ne sort avec 1 que sur une commande refusée : permission, dossier non vide…). Les codes propres aux scripts (2, 4, 5, 6, 11–15, 20…) sont traduits par leurs appelants.
+func (e Engine) companionExecFailure(ctx context.Context, ee *exec.ExitError, raw error) error {
+	if st := e.RefreshCompanionState(ctx); !st.Usable() {
+		return e.companionErr(errors.New(st.Refusal()))
+	}
+	switch code := ee.ExitCode(); code {
+	case 126, 127:
+		return e.companionErr(errors.New("outil absent ou non exécutable dans le compagnon (code " + strconv.Itoa(code) + ")"))
+	case 137, 143, -1:
+		return e.companionErr(errors.New("opération interrompue (le compagnon a été arrêté ou a manqué de mémoire)"))
+	case 1:
+		return e.companionErr(errors.New("opération refusée par ton stockage (permission refusée, dossier non vide ou fichier verrouillé)"))
+	default:
+		return e.companionErr(errors.New("opération en échec dans ton stockage (code " + strconv.Itoa(code) + ")"))
+	}
 }
 
 var sha256HexRE = regexp.MustCompile(`^[0-9a-f]{64}$`)

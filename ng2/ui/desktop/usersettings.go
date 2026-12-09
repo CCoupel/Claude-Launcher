@@ -64,12 +64,14 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	out := map[string]any{}
 	open := u.term(a.Path) != nil
 	var proj, tpl []byte
+	envReadErr := "" // lecture de env.yaml impossible (compagnon indisponible…) : JAMAIS « absent » — formulaire verrouillé, rien ne peut être écrit par-dessus le vrai fichier
 	obj := e.ObjectName(p.Category, p.Project)
 	closed, _ := projectClosed(e, p, obj)
 	readFiles := func(load func() ([]byte, []byte, bool, bool, error)) {
 		var hasP bool
 		var terr error
 		if proj, tpl, hasP, s.HasTemplate, terr = load(); terr != nil {
+			envReadErr = core.ScrubMessage(terr.Error())
 			s.Problems = append(s.Problems, core.ConfigProblem{Severity: core.SevError, Message: core.ScrubMessage(terr.Error())})
 		}
 		s.EnvExists, s.EnvMtime = hasP, core.UserEnvToken(proj, hasP)
@@ -121,7 +123,8 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	readFiles(func() ([]byte, []byte, bool, bool, error) { return e.UserEnvText(p.Category, p.Project) })
 	b2, _ := json.Marshal(s)
 	_ = json.Unmarshal(b2, &out)
-	out["open"], out["envLocked"], out["envLockReason"] = open, false, ""
+	out["open"], out["envLocked"], out["envLockReason"] = open, envReadErr != "", envReadErr
+	out["envUnreadable"], out["envBackend"] = envReadErr != "", p.Backend // l'interface nomme le compagnon et renvoie à la fiche du backend
 	out["ctrState"] = ctrState
 	if o := opts["options"]; o != nil {
 		out["options"], out["warnings"] = o, opts["warnings"]

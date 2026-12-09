@@ -11,6 +11,7 @@
 - **[CHANGED]** `user-backends.md` §6 : guillemet non fermé masqué aussi sans `=` (`PASS "abc S`, `-p"abc S`), cause d'arrêt masquée avant le nettoyage de `ScrubMessage` (#365).
 - **[CHANGED]** `user-backends.md` §6 : jeton coupé par un invisible/combinant reconnu en entier (ScrubMessage sur la copie normalisée, original rendu seulement si rien n'a changé) ; guillemet non fermé multi-ligne et `su -c 'cmd -pS` analysés (#365, #375).
 - **[CHANGED]** `project-delete.md` : Windows — valeur épinglée de `core.hooksPath` = fichier nul du système (`NUL`), chemin réel comparé sans tenir compte de la casse (CI Windows #365/#373).
+- **[CHANGED]** `user-backends.md` §6 : env.yaml illisible (compagnon indisponible) ≠ « absent » : `envLocked`/`envLockReason`/`envUnreadable`/`envBackend`, enregistrement refusé ; échecs d'exec du compagnon traduits en causes nommées (jamais « exit status N »). `project-delete.md` : codes 16/17 du script de suppression (QA Chrome 7.2.0.4, #372/#373).
 - **[CHANGED]** `project-delete.md` §2.6 : suppression locale revérifiée avant `RemoveAll` (F2) ; `Depth` pour la garde de l'admin (I3).
 
 ## [20261207] — v7.2.0 LOT-2 : conteneur compagnon de fichiers (#363) — plan `plan-v7.2.0.md`, ADR 0002

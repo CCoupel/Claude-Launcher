@@ -797,6 +797,15 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   page et mode « masquer inactif » (état d'affichage `meta`) et `env.yaml` sont **écrits par le compagnon** (§4 bis
   « Routage des fichiers d'un projet », verrou par projet + condensé attendu) ; compagnon indisponible : refus nommé,
   jamais de démarrage ni d'écriture hors compagnon. Les options du pod/conteneur, elles, restent portées par l'objet.
+- **Lecture impossible ≠ « absent » (QA Chrome 7.2.0.4, #372)** : si l'`env.yaml` d'un projet ne peut pas être lu (compagnon
+  indisponible : arrêté, 0 réplica, pause, erreur…), `projectSettings` répond `envLocked: true`, `envLockReason: <cause nommant le
+  compagnon>`, `envUnreadable: true` et `envBackend: <backend>` (l'interface renvoie à la fiche du backend) ; le formulaire n'affiche
+  JAMAIS « absent : créé à l'enregistrement » et l'enregistrement est refusé côté serveur (la lecture préalable échoue : rien n'est
+  écrit par-dessus le vrai fichier). « absent » n'est dit que sur preuve (sortie 20 du script de lecture du compagnon).
+- **Échecs d'exec du compagnon nommés (QA Chrome, #373)** : jamais « exit status N » seul. Compagnon devenu indisponible → refus
+  « compagnon de fichiers du backend « X » : <état> » (état relu) ; sinon code traduit : 1 « opération refusée par ton stockage
+  (permission refusée, dossier non vide ou fichier verrouillé) », 126/127 « outil absent », 137/143 « interrompu », autre « opération
+  en échec dans ton stockage (code N) ». Codes propres aux scripts (2, 4, 5, 6, 11–17, 20) traduits par leur appelant.
 - Édition dans l'interface (réglages du projet, maquette M4). Le launcher construit le manifeste ou l'`argv` sur une
   **liste blanche fermée** : aucun champ libre, aucun texte recopié tel quel.
 

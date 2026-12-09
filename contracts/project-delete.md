@@ -257,6 +257,9 @@
 - **Suppression locale de l'admin (#365, F2/I3)** : `LocalDeleteFS.RemoveAll` revérifie juste avant la suppression (ni lien, ni
   chemin passant par un lien) ; la garde du dossier de l'admin impose la profondeur exacte du projet connu (`Depth`, jamais
   une catégorie entière).
+- **Causes nommées de l'échec du dossier (QA Chrome 7.2.0.4)** : le script de suppression du compagnon sort avec 16 (contenu non supprimé : « permission
+  refusée ou fichier verrouillé dans ton stockage ») ou 17 (`rmdir` du dossier refusé : « permission refusée sur le dossier parent (catégorie) ou dossier
+  non vide — le contenu est supprimé, relance la suppression après avoir corrigé les droits ») ; 14 et 15 inchangés. Jamais « exit status 1 » seul (journal et interface).
 - **Windows (CI #365)** : la valeur épinglée de `core.hooksPath` attendue dans `git config --list` est le « fichier nul » du système où git s'exécute (`NUL` sous Windows, `/dev/null` ailleurs) ; la comparaison du chemin réel (`EvalSymlinks`) au chemin du dossier ignore la casse sous Windows.
 - **Garde admin (#365, audit m3/m4)** : le dossier doit être un projet CONNU sous une racine configurée (échec fermé sinon) ; `Depth` = sa
   profondeur sous cette racine ; tout autre projet connu situé SOUS le dossier le protège (jamais un dossier qui en contient un autre). `LocalDeleteFS.RemoveAll`

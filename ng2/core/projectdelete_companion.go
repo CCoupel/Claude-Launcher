@@ -209,9 +209,9 @@ if [ -n "$exp" ]; then
   id="v2:${v% *}"; w=${v#* }; [ "$w" -gt 0 ] 2>/dev/null && id="$id:$w"
   [ "$id" = "$exp" ] || exit 15
 fi
-find . -xdev -mindepth 1 -delete || exit 1
-cd / || exit 1
-rmdir -- "$p"
+find . -xdev -mindepth 1 -delete || exit 16
+cd / || exit 17
+rmdir -- "$p" || exit 17
 `
 
 // RemoveAll : supprime le dossier du projet (et seulement lui : le chemin doit être exactement /space/PROJETS/<cat>/<proj>), délai long, cause de l'échec dans l'erreur. Dossier déjà absent : succès
@@ -243,6 +243,12 @@ func (c CompanionDeleteFS) RemoveAllWithID(ctx context.Context, p, id string) er
 		}
 		if errors.As(rerr, &ee) && ee.ExitCode() == 14 {
 			return errors.New("le chemin du projet a changé pendant la suppression : rien de plus n'est supprimé")
+		}
+		if errors.As(rerr, &ee) && ee.ExitCode() == 16 {
+			return errors.New("contenu du projet non supprimé : permission refusée ou fichier verrouillé dans ton stockage")
+		}
+		if errors.As(rerr, &ee) && ee.ExitCode() == 17 {
+			return errors.New("dossier du projet non supprimé : permission refusée sur le dossier parent (catégorie) ou dossier non vide — le contenu est supprimé, relance la suppression après avoir corrigé les droits")
 		}
 		if errors.Is(rerr, context.DeadlineExceeded) || strings.Contains(rerr.Error(), "killed") {
 			return fmt.Errorf("délai dépassé (%s) : %w", deleteRemoveTimeout, rerr)
