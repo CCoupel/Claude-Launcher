@@ -112,6 +112,11 @@ faible, égalité exacte exigée. Le remède « témoin » (un fichier posé à 
 l'uid du backend, pourrait le falsifier ; il ne protège que contre l'accident. Le remède retenu est la comparaison
 d'inode dans le **même exec** que la suppression (M2).
 
+**Mise à jour (QA Chrome 7.2.0.4, 2026-12-08/09)** : un `env.yaml` illisible à cause du compagnon n'est plus traité
+comme absent (réglages verrouillés, enregistrement refusé) ; les échecs d'exécution du compagnon et les codes 16/17 de
+la suppression ont une cause nommée. Ces écarts ne changent pas le modèle ci-dessus. Les limites du masquage des
+secrets (README, « Masquage des secrets dans les messages ») sont hors de cet ADR.
+
 ## Conséquences
 
 - **Positives** : réglages et suppression d'un projet fermé immédiats (un exec au lieu d'un démarrage) ; un seul chemin
