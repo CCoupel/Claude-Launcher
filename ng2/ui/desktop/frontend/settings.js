@@ -75,6 +75,7 @@ function stUserEntry(project, page, cur) {
   return { project: proj, page: stUserPageAllowed(pg, proj) ? page : 'backends' };
 }
 async function openSettings(project, page, focus) {
+  const wantBackend = ST.wantBackend || ''; ST.wantBackend = ''; // « Voir le backend » : demande de CETTE ouverture seulement (jamais reportée sur une ouverture suivante, même si la fenêtre est fermée avant la fin du chargement)
   if (stUserSpace()) ({ project, page } = stUserEntry(project, page, ST.page));
   ST.project = project || '';
   if (page) ST.page = page === 'projet' ? stPjPageOf(focus) : page; // #343 : « projet » = l'espace 📁, page choisie d'après l'ancre
@@ -103,7 +104,7 @@ async function openSettings(project, page, focus) {
   stRender();
   stLoad().then(() => {
     if (!ST.on) return; ST.loading = false;
-    if (ST.wantBackend) { const i = ((ST.draft && ST.draft.backends) || []).findIndex((b) => b.name === ST.wantBackend); if (i >= 0) ST.sel.backend = i; ST.wantBackend = ''; } // « Voir le backend » : par nom exact
+    if (wantBackend) { const i = ((ST.draft && ST.draft.backends) || []).findIndex((b) => b.name === wantBackend); if (i >= 0) ST.sel.backend = i; } // « Voir le backend » : par nom exact
     // lecture impossible dans l'espace de l'utilisateur : repli direct sur l'éditeur YAML (pas d'impasse)
     if (stUserSpace() && !ST.draft) { stText('backends.yaml'); return; }
     stRender();
