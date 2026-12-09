@@ -803,9 +803,8 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   JAMAIS « absent : créé à l'enregistrement » et l'enregistrement est refusé côté serveur (la lecture préalable échoue : rien n'est
   écrit par-dessus le vrai fichier). « absent » n'est dit que sur preuve (sortie 20 du script de lecture du compagnon).
 - **Échecs d'exec du compagnon nommés (QA Chrome, #373)** : jamais « exit status N » seul. Compagnon devenu indisponible → refus
-  « compagnon de fichiers du backend « X » : <état> » (état relu) ; sinon code traduit : 1 « opération refusée par ton stockage
-  (permission refusée, dossier non vide ou fichier verrouillé) », 126/127 « outil absent », 137/143 « interrompu », autre « opération
-  en échec dans ton stockage (code N) ». Codes propres aux scripts (2, 4, 5, 6, 11–17, 20) traduits par leur appelant.
+  « compagnon de fichiers du backend « X » : <état> » (état relu) ; sinon code traduit : 1 « opération refusée ou exécution impossible dans le compagnon (code 1) : permission refusée, dossier non vide, fichier verrouillé ou pod injoignable » (kubectl exec sort aussi en 1), 126/127 « outil absent », 137/143 « interrompu », autre « opération
+  en échec dans ton stockage (code N) ». Codes propres aux scripts (2, 4, 5, 6, 11–17, 20) traduits par leur appelant. Même traduction pour les lectures de la suppression (git, sondage `Lstat`, identité, lecture, chemin réel : « sondage du dossier impossible : compagnon de fichiers du backend « X » : … ») ; les codes 3 (« absent » prouvé par `ABSENT`) et 4 (ancêtre non traversable / lien) restent des preuves, jamais traduits.
 - Édition dans l'interface (réglages du projet, maquette M4). Le launcher construit le manifeste ou l'`argv` sur une
   **liste blanche fermée** : aucun champ libre, aucun texte recopié tel quel.
 

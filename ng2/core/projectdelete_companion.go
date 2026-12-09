@@ -53,7 +53,8 @@ func (c CompanionDeleteFS) run(ctx context.Context, env []string, argv ...string
 		full = append(append([]string{"env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin"}, env...), argv...)
 	}
 	u, g := c.ids()
-	return c.E.companionRun(ctx, deleteGitTimeout+10*time.Second, false, u, g, c.Cat, c.Proj, nil, full[0], full[1:]...)
+	out, err := c.E.companionRun(ctx, deleteGitTimeout+10*time.Second, false, u, g, c.Cat, c.Proj, nil, full[0], full[1:]...)
+	return out, c.E.translateExecErr(ctx, err, 3, 4) // jamais « exit status N » seul ; 3 (absent) et 4 (lien) restent les preuves des scripts de lecture
 }
 
 func (c CompanionDeleteFS) DevNullPath() string { return "/dev/null" }
@@ -123,6 +124,7 @@ func (c CompanionDeleteFS) Lstat(ctx context.Context, p string) (string, time.Ti
 	}
 	u, g := c.ids()
 	out, err := c.E.companionRun(ctx, deleteGitTimeout+10*time.Second, false, u, g, c.Cat, c.Proj, nil, "sh", "-c", lstatScript, "sh", p)
+	err = c.E.translateExecErr(ctx, err, 3, 4) // 3 + ABSENT = réponse définitive « absent » ; 4 = ancêtre non traversable (erreur, jamais « absent »)
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && ee.ExitCode() == 3 && strings.TrimSpace(string(out)) == "ABSENT" {

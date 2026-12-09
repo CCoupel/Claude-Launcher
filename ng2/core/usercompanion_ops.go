@@ -881,12 +881,8 @@ func (e Engine) companionRun(ctx context.Context, timeout time.Duration, guard b
 			return out, errors.New("refusé : le dossier n'appartient pas à l'utilisateur du projet")
 		}
 	}
-	if guard && rerr != nil && errors.As(rerr, &ee) && !errors.Is(rerr, context.DeadlineExceeded) && ctx.Err() == nil { // lectures de la suppression (guard faux) : codes propres, traduits par CompanionDeleteFS
-		switch ee.ExitCode() {
-		case 2, 4, 5, 6, 14, 15, 16, 17, 20: // codes propres aux scripts : traduits par leurs appelants
-		default:
-			return out, e.companionExecFailure(ctx, ee, rerr)
-		}
+	if guard && rerr != nil && errors.As(rerr, &ee) && !errors.Is(rerr, context.DeadlineExceeded) && ctx.Err() == nil { // guard faux (lectures de la suppression) : traduit par CompanionDeleteFS (run, Lstat), qui garde les codes 3 et 4 propres à ses scripts
+		return out, e.translateExecErr(ctx, rerr, 2, 4, 5, 6, 14, 15, 16, 17, 20) // codes propres aux scripts : traduits par leurs appelants
 	}
 	return out, rerr
 }
@@ -902,8 +898,8 @@ func (e Engine) companionExecFailure(ctx context.Context, ee *exec.ExitError, ra
 		return e.companionErr(errors.New("outil absent ou non exécutable dans le compagnon (code " + strconv.Itoa(code) + ")"))
 	case 137, 143, -1:
 		return e.companionErr(errors.New("opération interrompue (le compagnon a été arrêté ou a manqué de mémoire)"))
-	case 1:
-		return e.companionErr(errors.New("opération refusée par ton stockage (permission refusée, dossier non vide ou fichier verrouillé)"))
+	case 1: // sortie 1 : commande refusée dans le compagnon (permission, dossier non vide, fichier verrouillé) OU échec de l'exec lui-même (kubectl sort aussi en 1)
+		return e.companionErr(errors.New("opération refusée ou exécution impossible dans le compagnon (code 1) : permission refusée, dossier non vide, fichier verrouillé ou pod injoignable"))
 	default:
 		return e.companionErr(errors.New("opération en échec dans ton stockage (code " + strconv.Itoa(code) + ")"))
 	}
@@ -1159,4 +1155,18 @@ func (st CompanionState) withPodErr(o companionObj) CompanionState {
 		st.Msg = "état du pod illisible : vérifie le droit « get pods » du backend (Tester)"
 	}
 	return st
+}
+
+// translateExecErr : err (échec d'exec dans le compagnon) en cause nommée, sauf les codes de sortie `keep` (propres à l'appelant, laissés bruts) ; autre erreur : inchangée.
+func (e Engine) translateExecErr(ctx context.Context, err error, keep ...int) error {
+	var ee *exec.ExitError
+	if err == nil || !errors.As(err, &ee) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		return err
+	}
+	for _, k := range keep {
+		if ee.ExitCode() == k {
+			return err
+		}
+	}
+	return e.companionExecFailure(ctx, ee, err)
 }
