@@ -2,6 +2,10 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261210] — v7.2.0 : « Voir le backend » (correctif de la QA Chrome 7.2.0.5, #372)
+
+- **[CHANGED]** `user-backends.md` §6 « Voir le backend » : présélection du backend du projet par nom exact (`envBackend` puis `backend`), égalité stricte, demande consommée à l'ouverture (jamais reportée) ; test `pj_tab343` (#372) et `pj_delete344` (#373).
+
 ## [20261208] — v7.2.0 LOT-3 : mineurs de la revue et de l'audit LOT-6 (#365)
 
 - **[CHANGED]** `user-backends.md` §6 : `badTextRune` filtre aussi U+2028/2029, U+200B–200D, U+FEFF ; masquage des phases : `pass`/`passphrase`/`pat`/`cred`, `echo <secret> |`, options courtes `-u`/`-p` (liste blanche étroite) ; réduction de `cl.meta` : cause à 120 puis 60 caractères avant de vider l'équipe.

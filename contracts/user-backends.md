@@ -1306,6 +1306,19 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     « ⚠ dernier échec : … » de la carte ÉTAT. Libellés courts : `tools` « outils manquants », `storage` « stockage
     refusé », `privs` « privilèges », `timeout` « démarrage trop long », `other` « échec du démarrage ».
 
+### « Voir le backend » : présélection du backend du projet **[CHANGED v7.2.0, #372]**
+
+- Le lien « Voir le backend » (réglages d'un projet dont `env.yaml` est illisible, zone « Supprimer » quand le compagnon
+  est indisponible, `project-delete.md` §2.2) ouvre **Mes paramètres › Backends** avec le backend **du projet**
+  présélectionné.
+- Identifiant : le **nom exact** du backend du projet (`envBackend` s'il est renseigné, sinon `backend`). Égalité
+  stricte : ni préfixe, ni « premier de la liste ». Nom absent de la liste → aucune présélection (la sélection reste
+  celle par défaut).
+- La demande vaut pour **cette ouverture seulement** : elle est consommée à l'ouverture, jamais reportée sur une
+  ouverture suivante, même si la fenêtre est fermée avant la fin du chargement de la liste.
+- Vérifié par `ng2/ui/desktop/testdata/pj_tab343.js` (`nouveau-2` présélectionné, et non `nouveau`) et
+  `pj_delete344.js` (#373, flux réel d'`openSettings`).
+
 ### Plafonds du launcher par utilisateur (D5)
 
 - ≤ **40** processus d'exec simultanés (terminaux, lectures) et ≤ **4** flux `/files` par utilisateur ; au-delà, refus
