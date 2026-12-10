@@ -29,8 +29,8 @@ func TestFilesSousLeSousChemin284(t *testing.T) {
 	if c, loc, _ := get(base); c != 301 || loc != base+"/" {
 		t.Errorf("projet sans / : %d %q", c, loc)
 	}
-	if c, loc, _ := get(px254Base + "/files/TEST-alpha/doc/m.html"); c != 301 || loc != base+"/doc/m.html" {
-		t.Errorf("ancienne forme : %d %q, attendu 301 vers %s/doc/m.html", c, loc, base)
+	if c, loc, _ := get(px254Base + "/files/TEST-alpha/doc/m.html"); c != 404 || loc != "" {
+		t.Errorf("ancienne forme : %d %q, attendu 404 sans redirection (retirée en v7.2.0)", c, loc)
 	}
 	c, _, body := get(base + "/doc/")
 	if c != 200 || !strings.Contains(body, `href="m.html"`) || !strings.Contains(body, `href="sous/"`) || !strings.Contains(body, `href="../"`) || strings.Contains(body, root) {

@@ -1344,7 +1344,7 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 // gate : plafonds par utilisateur (40 exec, 4 flux /files).
 
 // serveFiles : /files/<login>/<catégorie>/<projet>/… d'un projet de l'utilisateur (#284). Résolution dans SON espace seulement (core.ResolveFiles :
-// exact puis sans casse, ancienne forme /files/<catégorie>/<projet>/ redirigée en 301, autre espace 403, forme courte supprimée). Décision d'après la
+// exact puis sans casse, anciennes formes refusées (404, retirées en v7.2.0), autre espace 403, forme courte supprimée). Décision d'après la
 // DERNIÈRE découverte connue (jamais de commande vers le backend pour décider) : projet inconnu ou arrêté → 404 « projet arrêté » sans lecture ni démarrage.
 func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
 	id := strings.ToLower(u.loginName())

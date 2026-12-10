@@ -97,7 +97,7 @@ func TestHookNavigateurRelitSiModifie284(t *testing.T) {
 	}
 }
 
-// 301 des anciennes formes et des dossiers : la query est conservée telle que reçue, sans changer l'hôte ni le chemin (aucune redirection ouverte).
+// 301 des dossiers (forme courante) : la query est conservée telle que reçue, sans changer l'hôte ni le chemin (aucune redirection ouverte).
 func TestFilesRedirectionGardeLaQuery284(t *testing.T) {
 	root := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(root, "doc"), 0o755)
@@ -105,7 +105,6 @@ func TestFilesRedirectionGardeLaQuery284(t *testing.T) {
 		return []FilesEntry{{Cat: "TEST", Proj: "alpha", Root: root, Legacy: "test-alpha"}}
 	})
 	for _, c := range []struct{ path, want string }{
-		{"/files/test-alpha/doc/x.html?v=1&a=%2F%2Fevil", "/files/_admin/TEST/alpha/doc/x.html?v=1&a=%2F%2Fevil"},
 		{"/files/_admin/TEST/alpha?z=1", "/files/_admin/TEST/alpha/?z=1"},
 		{"/files/_admin/TEST/alpha/doc?z=1", "/files/_admin/TEST/alpha/doc/?z=1"},
 	} {
@@ -114,5 +113,11 @@ func TestFilesRedirectionGardeLaQuery284(t *testing.T) {
 		if rec.Code != 301 || rec.Header().Get("Location") != c.want {
 			t.Errorf("%s : %d %q, attendu 301 vers %q", c.path, rec.Code, rec.Header().Get("Location"), c.want)
 		}
+	}
+	// ancienne forme (retirée en v7.2.0) : 404, aucune redirection, query ignorée
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/files/test-alpha/doc/x.html?v=1&a=%2F%2Fevil", nil))
+	if rec.Code != 404 || rec.Header().Get("Location") != "" {
+		t.Errorf("ancienne forme : %d %q, attendu 404 sans redirection", rec.Code, rec.Header().Get("Location"))
 	}
 }

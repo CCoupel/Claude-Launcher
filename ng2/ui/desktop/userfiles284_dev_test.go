@@ -27,11 +27,11 @@ func TestFilesAncienneFormeUtilisateurCategorieProcheDUnLogin284(t *testing.T) {
 		if cold { // cache de découverte vidé (relecture forcée, redémarrage du launcher)
 			u.do(t, "alice", "rescan", map[string]any{})
 		}
-		if c, loc := get("/files/toto/test/"); c != 301 || loc != "/files/alice/toto/test/" {
-			t.Errorf("(cache vide : %v) ancienne forme : %d %q, attendu 301 vers /files/alice/toto/test/", cold, c, loc)
+		if c, loc := get("/files/toto/test/"); c != 404 { // get rend Location s'il y en a une : un 301 serait vu ici
+			t.Errorf("(cache vide : %v) ancienne forme : %d %q, attendu 404 sans redirection (retirée en v7.2.0)", cold, c, loc)
 		}
-		if c, loc := get("/files/toto/test/CLAUDE.md?x=1"); c != 301 || loc != "/files/alice/toto/test/CLAUDE.md?x=1" {
-			t.Errorf("(cache vide : %v) ancienne forme + query : %d %q", cold, c, loc)
+		if c, loc := get("/files/toto/test/CLAUDE.md?x=1"); c != 404 {
+			t.Errorf("(cache vide : %v) ancienne forme + query : %d %q, attendu 404", cold, c, loc)
 		}
 		if c, _ := get("/files/toto/inconnu/x"); c != 404 { // « toto » est une catégorie de l'espace : jamais un login
 			t.Errorf("(cache vide : %v) catégorie existante, projet inconnu : %d, attendu 404", cold, c)

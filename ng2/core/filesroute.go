@@ -25,7 +25,7 @@ type FilesEntry struct {
 
 // FilesTarget : décision de la résolution.
 type FilesTarget struct {
-	Status   int    // 0 : servir Entry/Sub ; sinon 301 (Location), 403 ou 404
+	Status   int    // 0 : servir Entry/Sub ; sinon 301 (Location, forme courante sans « / » final), 403 ou 404
 	Location string // 301 : chemin absolu SANS la base publique (ajoutée par le serveur web)
 	Msg      string
 	Entry    FilesEntry
@@ -75,9 +75,8 @@ func filesFind(es []FilesEntry, cat, proj string) (FilesEntry, int) {
 }
 
 // ResolveFiles : décision pour l'URL urlPath (/files/…) de la session d'identité id (login de l'utilisateur, ou FilesAdminID).
-// Forme unique /files/<id>/<cat>/<proj>/…; un autre espace : 403 ; anciennes formes (admin : <catégorie>-<projet> ; utilisateur :
-// <catégorie>/<projet>) : 301 vers l'espace DE LA SESSION quand un seul projet y correspond (retrait en v7.2.0), sinon 404 ; la forme
-// courte /files/<projet>/ de l'utilisateur n'existe plus. Une ambiguïté (même catégorie et même projet à deux endroits du même
+// Forme unique /files/<id>/<cat>/<proj>/…; un autre espace : 403 ; les anciennes formes (admin : <catégorie>-<projet> ; utilisateur :
+// <catégorie>/<projet> et <projet>) sont retirées depuis v7.2.0 : 404. Une ambiguïté (même catégorie et même projet à deux endroits du même
 // espace) est journalisée (sans chemin dans la réponse) et refusée.
 func ResolveFiles(urlPath, id string, es []FilesEntry) FilesTarget {
 	nf := FilesTarget{Status: 404, Msg: "not found"}
@@ -109,41 +108,13 @@ func ResolveFiles(urlPath, id string, es []FilesEntry) FilesTarget {
 	if segs[0] == FilesAdminID { // un utilisateur vers l'espace de l'admin
 		return FilesTarget{Status: 403, Msg: "fichiers d'un autre espace : partage non disponible (v7.3)"}
 	}
-	// ancienne forme, dans l'espace de la session seulement
-	var legacy []FilesEntry
+	// anciennes formes (retirées en v7.2.0) : jamais redirigées, 404 sans rien révéler (ni 403, ni cible)
 	if id == FilesAdminID {
 		for _, e := range es {
-			if strings.EqualFold(e.Legacy, segs[0]) { // CtrName est en minuscules
-				legacy = append(legacy, e)
+			if strings.EqualFold(e.Legacy, segs[0]) { // CtrName est en minuscules : <catégorie>-<projet> n'est pas un login d'un autre espace
+				return nf
 			}
 		}
-	} else if len(segs) >= 2 {
-		for _, e := range es {
-			if e.Cat == segs[0] && e.Proj == segs[1] {
-				legacy = append(legacy, e)
-			}
-		}
-	}
-	switch len(legacy) {
-	case 0:
-	case 1:
-		e := legacy[0]
-		skip := 1
-		if id != FilesAdminID {
-			skip = 2
-		}
-		loc := FilesURLPrefix(id, e.Cat, e.Proj) + "/"
-		if len(segs) > skip {
-			rest := make([]string, 0, len(segs)-skip)
-			for _, x := range segs[skip:] {
-				rest = append(rest, url.PathEscape(x))
-			}
-			loc += strings.Join(rest, "/")
-		}
-		return FilesTarget{Status: 301, Location: loc}
-	default:
-		log.Printf("/files : l'ancien nom %q désigne %d projets de l'espace : refusé (404) tant qu'il est ambigu", segs[0], len(legacy))
-		return nf
 	}
 	for _, e := range es { // une catégorie de l'espace de la session n'est jamais prise pour le login de quelqu'un d'autre
 		if strings.EqualFold(e.Cat, segs[0]) {

@@ -11,26 +11,16 @@ import (
 	"time"
 )
 
-// 301 d'une ancienne forme avec query : la query est conservée telle que reçue, la cible est construite par le launcher (chemin /files/<identité>/…, aucun hôte),
-// aucune valeur de la query ne change la destination (a=%2F%2Fevil, u=http://evil…), pour l'admin comme pour l'utilisateur.
+// Ancienne forme avec query (retirée en v7.2.0) : 404 sans redirection, quelle que soit la query (a=%2F%2Fevil, u=http://evil…) ;
+// le 301 « dossier sans / » de la forme courante garde la query telle que reçue, cible construite par le launcher.
 func TestFiles284cRedirectKeepsQueryNoOpenRedirect(t *testing.T) {
 	u := ub257Start(t)
 	adminProject284c(t)
 	for _, q := range []string{"a=%2F%2Fevil.example", "u=http://evil.example/x", "next=//evil.example", "v=1&a=%2F%2Fevil", "x=%0d%0aLocation:%20http://evil.example"} {
+		// ancienne forme (retirée en v7.2.0) : 404, aucune redirection, quelle que soit la query
 		code, _, loc := files284cGet(u, "ccoupel", "/files/TEST-alpha/doc/m.html?"+q)
-		if code != 301 {
-			t.Errorf("?%s : %d, 301 attendu", q, code)
-			continue
-		}
-		path, query, _ := strings.Cut(loc, "?")
-		if path != "/files/_admin/TEST/alpha/doc/m.html" || !strings.HasPrefix(loc, "/files/") || strings.HasPrefix(loc, "//") {
-			t.Errorf("?%s : Location %q — chemin construit par le launcher attendu", q, loc)
-		}
-		if query != q && !strings.Contains(q, "%0d") {
-			t.Errorf("?%s : query devenue %q (conservée telle que reçue attendue)", q, query)
-		}
-		if strings.Contains(strings.ToLower(path), "evil") || strings.ContainsAny(loc, "\r\n") {
-			t.Errorf("?%s : la query a influencé le chemin ou injecté un en-tête : %q", q, loc)
+		if code != 404 || loc != "" {
+			t.Errorf("?%s : %d Location=%q, 404 sans redirection attendu", q, code, loc)
 		}
 	}
 	// dossier sans barre finale : 301 vers …/ avec la query
