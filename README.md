@@ -696,7 +696,7 @@ Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
 1. **Projets** : fermez puis rouvrez chaque projet en marche (ou `tmux kill-server`) ; sur docker et podman, recréez le conteneur.
 2. **Secrets** : faites tourner le PAT GitHub, les variables d'environnement et le jeton d'appariement du navigateur ; régénérez
    le jeton `claude setup-token` (l'ancien est révoqué).
-3. **Adresse des fichiers** : `/files/<projet>/<chemin relatif>`, où `<projet>` est le nom du projet dans le launcher (forme `<catégorie>-<projet>`). Les anciennes adresses (chemin interne complet) renvoient `404`.
+3. **Adresse des fichiers** : `/files/<projet>/<chemin relatif>`, où `<projet>` est le nom du projet dans le launcher (forme `<catégorie>-<projet>`). Les anciennes adresses (chemin interne complet) sont redirigées (`301`) vers la nouvelle quand elles désignent un projet de votre espace, sinon `404` ; ce repli est retiré en v7.2.0.
 4. **tmpfs** : le conteneur doit avoir un tmpfs (`/dev/shm` ou `$XDG_RUNTIME_DIR`), sans lequel les variables de session ne sont pas posées.
 
 Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
