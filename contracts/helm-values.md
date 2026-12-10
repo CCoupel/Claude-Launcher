@@ -1,5 +1,11 @@
 # Contrat — chart Helm du launcher (v6.3.0)
 
+> **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
+> une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
+> capacités, `_admin` supprimé. Valeurs v8 (pod launcher `runAsUser/runAsGroup 2000`, backend de la
+> plateforme `pvc:` + `run_as`, NetworkPolicy par identité #262, Job `chown` de migration) : **à compléter après le
+> rapport de préparation infra** (§9 du contrat v8).
+
 > Chart : `deploy/helm/claude-launcher/` (`Chart.yaml`, `values.yaml`, `values.schema.json`, `templates/`).
 > Interface entre le chart (`infra`), le launcher (`contracts/launcher-env.md`, `contracts/desktop-web.md`), les
 > procédures de déploiement et le guide #185. Une valeur obligatoire absente fait échouer `helm install` /

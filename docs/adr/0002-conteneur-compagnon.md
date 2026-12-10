@@ -127,3 +127,17 @@ secrets (README, « Masquage des secrets dans les messages ») sont hors de cet 
   compagnon) ; pools à volume local refusés à la mise à jour (inventaire QUALIF/PROD avant la PROD, **[BREAKING]**) ;
   docker/podman sans sous-chemin de volume → repli avec `.claude` visible (risque accepté ci-dessus).
 - **v8** : nom et montage du compagnon à reprendre au jalon V0 (`contracts/v8-regle-unique.md`).
+
+## Mise à jour v8.0.0 (2026-12-10, ADR 0003)
+
+- **Toutes les identités** : compagnon par identité × backend, admin comprise (`local-admin`, `github-<id>`). La
+  réconciliation passe au démarrage du serveur sur toutes les identités connues, et non plus dans la seule instance d'un
+  utilisateur. La cause de #381 (PROD sans compagnon) disparaît par construction.
+- **Montage** : `<identité>/PROJETS` du stockage (arborescence v8 `<stockage>/<identité>/PROJETS/<cat>/<proj>`), jamais
+  `.claude`, jamais une autre identité. Le schéma de définition est relevé : les compagnons 7.2.0 sont recréés.
+- **Repli « moteur ancien » SUPPRIMÉ** (P5) : le risque accepté du 2026-12-07 n'a plus d'objet. docker < 26 /
+  podman < 5 donnent `error{kind: engine}` et un refus nommé ; `claudeVisible` et `backend.companion.fallback` sont
+  retirés.
+- **Chemin unique étendu** : `/files`, le déplacement et la lecture des cartes passent aussi par le compagnon. Le repli
+  de lecture dans le conteneur du projet est supprimé.
+- **Backend LOCAL** (`host`, mode poste) : adaptateur local derrière la même interface, avec les mêmes gardes.

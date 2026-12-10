@@ -1,5 +1,12 @@
 # Contrat — onglet « Projet » et suppression d'un projet (v7.1.1, LOT-5)
 
+> **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
+> une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
+> capacités, `_admin` supprimé. « Projet de l'admin : en local » est **retiré** partout (§2.1, §2.3, §2.6) :
+> la vérification git, la suppression du dossier et `Ready` passent par le compagnon du backend du projet, pour toute
+> identité ; backend LOCAL (`host`, mode poste) : adaptateur local, mêmes gardes (§5.3 du contrat v8). La garde admin
+> (projet connu, profondeur `Depth`, `LocalDeleteFS`) est absorbée par l'adaptateur local (profondeur fixe 2).
+
 > Issues **#343** (onglet dédié « Projet ») et **#344** (suppression d'un projet). Décisions de l'utilisateur au GATE
 > LOT-4 (2026-12-04) :
 > - Q1 : vérification git sur le **dernier état connu, sans réseau ni jeton** ;
@@ -89,7 +96,7 @@
   (contrôle avant toute commande). Un projet hors de cet espace donne « projet introuvable ». Aucune autre règle.
 - **[CHANGED v7.2.0, #363]** `projectDeleteInfo` lit et vérifie le dossier **par le compagnon de fichiers** du backend
   (`user-backends.md` §4 bis), projet ouvert ou fermé ; elle **ne démarre jamais rien** (l'état transitoire « fichiers »
-  est retiré). Projet de l'admin : en local, sans changement. Classe « Projets et backends ».
+  est retiré). **[CHANGED v8.0.0]** Toute identité, admin comprise : par le compagnon ; backend LOCAL (`host`) : adaptateur local (v7 : « projet de l'admin : en local »). Classe « Projets et backends ».
 - `projectDelete` passe aussi par le compagnon (re-vérification git, suppression du dossier sous l'uid du projet), dans
   l'ordre du §2.6. Sans `deleteStorage`, le compagnon sert à la re-vérification git, puis l'objet est supprimé.
 - **`blockKind`** **[NEW LOT-2.3]** : la réponse de blocage porte `blockKind` ∈ `companion` (compagnon indisponible) | `git` (git absent du compagnon) ; l'interface choisit l'écran d'après ce champ, jamais d'après le texte.
@@ -128,7 +135,7 @@
 | date du dernier fetch | date de modification de `.git/FETCH_HEAD` (absent → `null`) | `fetchedAt` |
 
 - **Où** : projet d'utilisateur, **dans le compagnon de fichiers**, sous l'uid du projet (`user-backends.md` §4 bis) ;
-  projet de l'admin, en local. Délai de 30 s, sortie de 64 Kio au plus.
+  backend LOCAL (`host`, mode poste) : adaptateur local, mêmes gardes **[CHANGED v8.0.0]**. Délai de 30 s, sortie de 64 Kio au plus.
 - **Durcissement de git**, toujours appliqué (le dépôt est du contenu non fiable) :
   - variables `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0` ;
   - options `-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.untrackedCache=false` ;
@@ -199,8 +206,8 @@
    changement depuis l'affichage → refus « l'état du projet a changé : vérifie à nouveau »), absence de session.
    **Rien n'est supprimé avant la fin de cette étape.**
 3. Objet d'exécution, s'il existe (le dossier n'est plus monté par le projet).
-4. Si `deleteStorage` : garde du dossier, puis suppression **entière** du dossier par le compagnon (projet
-   d'utilisateur) ou en local (admin).
+4. Si `deleteStorage` : garde du dossier, puis suppression **entière** du dossier par le compagnon (toute
+   identité) ou par l'adaptateur local (backend `host`) **[CHANGED v8.0.0]**.
 5. Entrées du launcher (la trace en dernier).
 6. Audit.
 

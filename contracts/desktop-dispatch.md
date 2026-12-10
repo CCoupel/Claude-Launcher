@@ -1,5 +1,11 @@
 # Contrat — méthodes `Dispatch` de l'interface native
 
+> **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
+> une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
+> capacités, `_admin` supprimé. Méthodes de projet : une implémentation commune (formes de réponse de
+> l'utilisateur v7.2.0) ; `teamAgentSet` devient commune ; `execApply` est retirée ; `backendStates.companion` et
+> `backendCompanionRecreate` pour toutes les identités ; `claudeVisible` retiré (§5.1, §11 du contrat v8).
+
 > Liaison frontend ↔ Go de `ng2/ui/desktop` : `App.Dispatch(method, args JSON) (résultat JSON, erreur)`, appelée par
 > Wails (`Bridge.Call`) et par le mode `--web` (`POST /api/call`). Ce fichier ne décrit que les méthodes ajoutées ou
 > modifiées à partir de v6.1.0. Le backend peut ajuster un champ pour une contrainte technique, en le notant dans

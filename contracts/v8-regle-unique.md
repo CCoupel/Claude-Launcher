@@ -1,55 +1,372 @@
-# Contrat — v8.0.0 « Règle unique et isolation par identité » **[DRAFT, à compléter au jalon V0]**
+# Contrat — v8.0.0 « Règle unique et isolation par identité (parité v6) »
 
-> Décisions de l'utilisateur (2026-12-01), analyse : `_work/reports/analyse-unification-admin-utilisateur.md` (révisions 2 à 5).
-> **[BREAKING]** par rapport au contrat v7 (`user-backends.md` §1, H1 « racine de l'admin inchangée ») : identité unique
-> `<auth>-<id>`, `_admin` supprimé, arborescence `<stockage>/<identité>/<catégorie>/<projet>`, ancien format non lu.
-> V0 complétera §1 à §3 (identité, arborescence, objets). Seule la section V4 est fixée ici.
+> Issues : #295 (V0), #296 (V1), #297 (V2, absorbe #288 et #289), #298 (V3), #299 (V4), #300 (V5), #301 (V6), #262,
+> #316, #381. Plan : `.claude/workflow/plan-v8.0.0.md` (validé au GATE 2 du 2026-12-10). Décision : `docs/adr/0003-regle-unique.md`.
+> Analyse : `.claude/workflow/analyse-unification-admin-utilisateur.md` (révisions 1 à 4, restaurée).
 >
-> **Note v7.2.0 (#363)** : le compagnon de fichiers (`user-backends.md` §4 bis) s'appelle `cl-<h8>--files-<backend>` et porte
-> `cl.companion=files`, `cl.user`, `cl.backend`, sans `cl.launcher=ng2`. Son nom, ses labels et son montage
-> (`PROJETS/` du stockage, jamais `.claude`) sont **à reprendre au jalon V0** avec le nommage commun de la v8 et
-> l'arborescence `<stockage>/<identité>/…` (le compagnon montera le dossier de l'identité, toujours sans `.claude`).
+> **[BREAKING]** par rapport au contrat v7 :
+> - `user-backends.md` §1 H1 « racine de l'admin inchangée » est retiré, et l'espace `_admin` est supprimé ;
+> - une seule pile de gestion de projet pour toutes les identités ;
+> - arborescence `<stockage>/<identité>/PROJETS/<catégorie>/<projet>` ;
+> - **l'ancien format n'est pas lu** ;
+> - uid 2000 pour toutes les identités en mode serveur ;
+> - `/files/_admin/…` → `404` ;
+> - repli « moteur ancien » du compagnon supprimé.
+>
+> Décisions de l'utilisateur :
+> - 2026-12-01 : règle unique, identité `<auth>-<id>`, `local-admin`, vérification à blanc ;
+> - 2026-12-10 : fusion complète ; LOCAL = `host` par adaptateur ; `/files` par le compagnon ; Q1 à Q4 ; P1 à P5.
+>
+> Ce contrat **prévaut** sur `user-backends.md`, `project-delete.md`, `web-server.md`, `desktop-dispatch.md`,
+> `launcher-env.md`, `auth.md` et `helm-values.md` partout où ils distinguent l'admin de l'utilisateur. Ces contrats
+> portent un renvoi en tête.
 
-## V4 — Launcher natif (exe Windows, hub Linux, mode poste)
+## 1. Identité et capacités
 
-### Deux configurations (décision de l'utilisateur)
-| Mode | Racine configurée | Identité | Projets |
+### 1.1 Identité
+
+| Forme | Qui | Obtenue par |
+|---|---|---|
+| `github-<id>` | compte GitHub (utilisateur **ou** admin), `<id>` = identifiant numérique GitHub | mode serveur : login de l'en-tête oauth2-proxy → id (`ResolveUID`, inchangé) ; mode poste : `IDENTITY` déclarée (§7) |
+| `local-admin` | compte local de secours `admin@local` (mode serveur) ; projets de l'ancien espace admin après migration (§8) | mode serveur : connexion `admin@local` ; mode poste : `IDENTITY=local-admin` |
+| `local-<utilisateur>` | identité implicite d'un poste (mode poste A sans dossier `<auth>-<id>`) | déduite (§7) |
+
+- Forme vérifiée : `^(github-[1-9][0-9]{0,18}|local-[a-z0-9][a-z0-9-]{0,40})$`. Toute autre valeur est refusée.
+  - Mode serveur : `401` et audit.
+  - Mode poste : refus de démarrer, avec un message qui nomme la valeur et sa source.
+- `_admin` n'existe plus : ce n'est plus une identité, ni un dossier, ni un segment `/files`.
+- Les `github-<id>` sont stables : un login GitHub renommé garde son identité (règle v7.1 `ForgetUserLogin` inchangée).
+
+### 1.2 Capacités (droits en plus, jamais une autre pile)
+
+Une identité a des **capacités**. Le rôle `admin` (`CL_AUTH_ADMINS`, `admin@local`) donne les capacités admin. Le code
+de gestion de projet est **le même** pour toutes les identités : une capacité **autorise un champ ou une méthode**, elle
+ne choisit jamais une autre implémentation.
+
+| Capacité | Admin | Utilisateur | Effet |
 |---|---|---|---|
-| **A — dossier d'identité** (indépendant de l'authentification) | la racine **est** le dossier d'une identité : `GITHUB_DIRS=/chemin/<auth>-<user>` | `IDENTITY` vide → identité **déduite** : le nom du dossier racine s'il est de la forme `<auth>-<id>`, sinon `local-<utilisateur du système>` | `<racine>/<catégorie>/<projet>` |
-| **B — stockage + identité** (cohérent avec le SaaS) | la racine est **le stockage** : `GITHUB_DIRS=/chemin` | **obligatoire** : `IDENTITY=<auth>-<id>` (ex. `github-10201362`, `local-admin`) | `<racine>/<identité>/<catégorie>/<projet>`, la même arborescence qu'en mode serveur |
+| `server` (méthodes R1 : Plateforme, `userList`, `ForgetUserLogin`…) | oui | non | `auth.md` §4, inchangé |
+| `platform-backends` (backends de la plateforme, `<config>/backends.yaml`, ServiceAccount du pod) | oui | non | en plus de ses propres backends (§4) |
+| `lan` (réseau privé pour un backend) | oui | `users.allowPrivateNetworks` | `user-backends.md` §3, inchangé |
+| `host-path` (stockage `path:` = bind d'un dossier de l'hôte, §4) | oui | non | backends docker/podman de la plateforme et mode poste |
+| `host` (backend LOCAL, §5.3) | mode poste seulement | mode poste seulement | refusé en mode serveur pour toutes les identités (`CL_ALLOW_HOST_BACKEND` : essai) |
+| `ssh` | mode poste seulement | mode poste seulement | refusé en mode serveur pour toutes les identités (P13, inchangé) |
 
-- **Syntaxe** (`config.conf`, rubrique Launcher) :
-  - `GITHUB_DIRS` est inchangé (une ou plusieurs racines) ;
-  - nouvelle clé **`IDENTITY`** : vide (mode A) ou `^(github-[1-9][0-9]{0,18}|local-[a-z0-9][a-z0-9-]{0,40})$` (mode B) ;
-  - option de ligne de commande équivalente : `--identity <auth>-<id>` ; variable d'environnement : `CL_IDENTITY` ;
-  - une valeur invalide → refus de démarrer avec un message nommé.
-  - Une seule identité par launcher natif : plusieurs racines, toutes pour cette identité.
-- **Choix du mode** : `IDENTITY` posée → mode B ; vide → mode A. Aucune autre clé.
+### 1.3 Une instance par identité
 
-### Comportement identique dans les deux modes
-- **Isolation** : l'arbre ne montre **que** les projets de l'identité.
-  - Mode A : tout ce qui est sous la racine.
-  - Mode B : seulement `<racine>/<identité>/` ; les dossiers d'autres identités du même stockage ne sont ni listés ni lus.
-  - Les objets créés (conteneurs, StatefulSets) portent `cl.user=<identité>` et le nom commun de la v8. La découverte ne retient que `cl.user=<identité>`, même sur un backend partagé.
-- **`.claude`** : `<racine de l'identité>/.claude`, c'est-à-dire `<racine>/.claude` (A) ou `<racine>/<identité>/.claude` (B), sauf `CLAUDE_CONFIG_DIR` explicite. Il n'est pas partagé entre identités.
-- **Consommation** : celle de l'identité, avec la même règle de source qu'en mode serveur : jeton `setup-token` collé (coffre de l'identité, sous la config du poste), sinon les identifiants `.credentials.json` du `.claude` de l'identité.
+- En mode serveur, chaque identité, admin comprise, a **sa** instance d'état d'interface : l'ancien `userSpace`, créé
+  à la première requête et libéré 10 min après le dernier client (`user-backends.md` §9).
+- Toutes les méthodes de projet passent par elle. L'application (fenêtre, hub, serveur web) ne garde que la coque et
+  les méthodes `server`.
+- En mode poste, il n'y a qu'une instance, celle de l'identité du poste (§7).
+- Deux admins ne partagent plus rien : chacun ne voit que **ses** projets, plus les écrans d'administration.
+
+## 2. Arborescence par identité
+
+```
+<stockage>/                         (PVC, volume, ou dossier de l'hôte : §4)
+└── <identité>/                     « racine d'identité » : même forme que la racine v7 (RootBase), un niveau plus bas
+    ├── PROJETS/<catégorie>/<projet>/
+    └── .claude/                    configuration claude de l'identité (identifiants, historique, settings.json)
+```
+
+- **Profondeur fixe** : `<catégorie>/<projet>`, chaque segment de la forme `^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`
+  (`userSegRE`). Une catégorie imbriquée (v7 admin) n'est pas lue. `migrate --check` la signale (§8).
+- **`.claude` par identité** : jamais partagé entre identités, même sur un stockage commun. Il n'est monté que dans les
+  conteneurs des projets de cette identité, jamais dans un compagnon (§5).
+- **Propriétaire** : uid/gid **2000:2000** pour toutes les identités en mode serveur (`run_as` par défaut, modifiable
+  par backend). Le dossier d'identité, `PROJETS/` et `.claude` sont créés à la première création d'un projet de
+  l'identité, sous l'uid du backend, par le compagnon (`PROJETS/<cat>`) et par le bootstrap du projet (`.claude`).
+- **État du launcher** (hors stockage des projets, inchangé en forme) :
+
+```
+<config>/                               (<CL_ROOT_BASE>/.config/claude-launcher-ng2, ou le dossier de config du poste)
+├── backends.yaml, config.conf, env.yaml   PLATEFORME : backends de la plateforme et réglages réservés (capacité server)
+└── users/<identité>/                   état de CHAQUE identité, admin et local-admin compris
+    ├── backends.yaml                   ses propres backends (§4)
+    ├── vault/                          ses secrets (kubeconfig, TLS, PAT GitHub, jeton claude `_claude/`, clé d'approbation)
+    ├── config.json, env.yaml           ses réglages (§7 bis de user-backends.md)
+    └── traces.json                     projets vus
+```
+
+- `<config>/admins/<compte>/` (coffre du jeton claude par compte admin, v7.1) est **fusionné** dans
+  `<config>/users/<identité>/` (§8).
+- `projects.json` (affectation projet → backend de l'admin) et le registre commun `trust.json` **ne sont plus lus**.
+
+## 3. Objets d'exécution
+
+- **Nom** : `cl-<h8>-<catégorie>-<projet>`, où `<h8>` = 8 hex de `sha256(<identité>)` (`UserObjName`, inchangé pour les
+  utilisateurs v7). Compagnon : `cl-<h8>--files-<backend>` (§5).
+- **Labels** (tous les objets du launcher, toutes identités) :
+  - `cl.launcher=ng2` (projets seulement, jamais le compagnon) ;
+  - `cl.user=<identité>`, `cl.backend`, `cl.category`, `cl.project` (le **nom**, jamais un chemin), `cl.ctr`.
+- **Découverte** : une seule, par identité. Les objets `cl.launcher=ng2` **et** `cl.user=<identité>` d'un backend, plus
+  les traces. Un objet d'une autre identité n'existe pas pour l'appelant, même sur un backend partagé.
+- **Ancien format non lu** : objets nommés `<catégorie>-<projet>` ou `cl-<projet>-<h>`, objets sans `cl.user`, et
+  annotation `cl.project` = chemin. Ils ne sont ni listés, ni ouverts, ni supprimés par le launcher.
+  `migrate --check` les liste pour suppression manuelle (§8).
+- **Constructeur unique** en liste blanche (`userManifest` / `userRunArgs`, `user-backends.md` §5 bis), pour toutes
+  les identités. Les champs propres aux capacités (§1.2 : `host-path`, backends de la plateforme) sont ajoutés **par
+  capacité**, jamais par une seconde fonction. `placePod`, `runArgs`, `withResources` et `CtrName` sont retirés comme
+  constructeurs de projet.
+- **Chemin vu depuis le conteneur** : `/space` = la racine d'identité, pour **tous** les conteneurs. Le projet est en
+  `/space/PROJETS/<cat>/<proj>`, et `CLAUDE_CONFIG_DIR=/space/.claude`. Le backend `host` (§5.3) garde le chemin réel.
+- **uid** : `run_as` du backend, sinon **2000:2000** (toutes identités, mode serveur). Aucun conteneur de projet ne tourne
+  en root après le démarrage (bootstrap v7 inchangé : pid 1 root le temps de l'étape root, puis l'uid du traitement).
+- **Options par projet** (#289) : la zone d'options de pod/conteneur par projet (`user-backends.md` §5 bis) vaut pour
+  toutes les identités.
+- **Hostname, session tmux** : inchangés (`<proj>`, `CtrSession`).
+
+## 4. Stockage d'un backend
+
+| Déclaration | Backend | Identités | Montage du projet |
+|---|---|---|---|
+| `pvc: <nom>` (+ `namespace`) | k8s | toutes | `subPath: <identité>/PROJETS/<cat>/<proj>` sur `/space/PROJETS/<cat>/<proj>`, `subPath: <identité>/.claude` sur `/space/.claude` |
+| `volume: <nom>` | docker, podman | toutes | sous-chemins `<identité>/PROJETS/<cat>/<proj>` et `<identité>/.claude` (docker ≥ 26 / podman ≥ 5) |
+| `path: <dossier absolu>` | docker, podman de la **plateforme** ou du mode poste | capacité `host-path` | bind de `<dossier>/<identité>/PROJETS/<cat>/<proj>` et `<dossier>/<identité>/.claude` |
+| (aucun) | `host` (mode poste) | toutes | chemin réel sous la racine d'identité du poste (§7) |
+
+- **Backend de la plateforme** : k8s du namespace du launcher, `pvc:` = le PVC racine (PROD `claude-projets`, QUALIF
+  `claude-projects-qualif`), ServiceAccount du pod. Il remplace `volumes:` et `CL_K8S_VOLUMES`, qui **ne sont plus lus**
+  (refus nommé à la lecture de `backends.yaml` : « `volumes:` n'est plus lu en v8 : déclare `pvc:` »).
+- Les backends de la plateforme sont visibles des identités qui ont la capacité `platform-backends`. Chaque identité y
+  range ses projets sous **son** dossier.
+- Un backend déclaré par une identité garde les règles v7 : liste blanche, TLS, droits vérifiés, refus ssh/`host`.
+
+## 5. Compagnon de fichiers pour toutes les identités
+
+> Remplace `user-backends.md` §4 bis là où il parle d'utilisateur. Inchangé ailleurs : exécution sous l'uid du projet,
+> gardes, verrous, drain, atomicité, outils standard, état et interface.
+
+### 5.1 Objet
+
+- **Un par identité × backend** (pool : un pour le pool). Nom `cl-<h8(identité)>--files-<backend>`. Labels
+  `cl.companion=files`, `cl.user=<identité>`, `cl.backend`, `cl.companion.def`.
+  - Le schéma de définition est **relevé** en v8. Les compagnons 7.2.0 sont donc recréés : nouveau montage, aucun
+    accès au stockage pendant la recréation.
+- **Montage** : `<identité>/PROJETS` du stockage sur `/space/PROJETS`, en sous-chemin.
+  - k8s : `subPath` ;
+  - docker : `volume-subpath` ;
+  - podman : `subpath` ;
+  - `path:` : bind de `<dossier>/<identité>/PROJETS`.
+  - Jamais `.claude`, jamais une autre identité, jamais la racine du stockage.
+- **Repli « moteur ancien » SUPPRIMÉ (P5)** : docker < 26 ou podman < 5, ou un sous-chemin refusé par le moteur
+  (détection par version puis essai, inchangée), donnent l'état `error{kind: engine}` avec le refus nommé « moteur trop
+  ancien : docker ≥ 26 / podman ≥ 5 requis (sous-chemin de volume) — mets à jour le moteur du backend « <b> » ».
+  - Aucun montage du volume entier.
+  - `claudeVisible`, l'audit `backend.companion.fallback` et la ligne « ℹ `.claude` visible » sont **retirés**.
+  - Le compagnon d'un tel backend reste absent. Les réglages, la création, la suppression, le déplacement et `/files`
+    sont refusés avec cette cause. Ouvrir, Fermer, F5 et les sessions n'en dépendent pas.
+- **uid des opérations** : uid/gid lus sur le dossier du projet (`stat`), égaux au `run_as` du backend (2000 par
+  défaut). Une différence donne un refus nommé (code 13), comme en v7.2.0.
+
+### 5.2 Réconciliation : toutes les identités (#381)
+
+- Au **démarrage du serveur**, la réconciliation passe sur toutes les identités connues :
+  - `users/*/` qui ont un `backends.yaml` ;
+  - identités admin (backends de la plateforme), `local-admin` compris.
+  - Ensuite, une passe par minute, pour chaque identité qui a au moins un projet (trace ou objet) sur le backend.
+- La réconciliation **ne dépend plus** d'une requête du client (v7.2.0 : seulement dans `userSpace.dispatch`). Un
+  serveur avec une seule identité admin et zéro utilisateur réconcilie le compagnon de chaque backend qui porte un
+  projet de cette identité (critère d'acceptation de #381).
+- `backendStates.companion` et `backendCompanionRecreate {backend}` sont **communs** à toutes les identités. Le
+  propriétaire est l'identité. L'admin ne recrée pas le compagnon d'une autre identité (méthode R1 hors périmètre de
+  la v8.0.0).
+- L'ancien compagnon 7.2.0 d'un backend (même identité, même backend, ancienne définition) est remplacé par la
+  réconciliation (règle de nommage v7.2.0 inchangée).
+
+### 5.3 Backend LOCAL (`host`, mode poste) : adaptateur local
+
+- Pas de conteneur. Le **launcher** exécute les opérations de fichiers derrière **la même interface** que le
+  compagnon :
+  - lire ;
+  - écrire avec condensé attendu ;
+  - vérifier git (durci : `gitHardEnv`, `-c` épinglés, liste noire de configuration) ;
+  - supprimer le dossier ;
+  - déplacer ;
+  - servir `/files` ;
+  - `Ready`.
+- **Mêmes gardes que le compagnon** :
+  - chemin construit par le launcher sous `<racine d'identité>/PROJETS/<cat>/<proj>` (profondeur 2) ;
+  - `realpath` égal, aucun lien dans le chemin ;
+  - propriétaire = uid courant du launcher ;
+  - verrou par projet ;
+  - écriture atomique.
+- `backendStates.companion` vaut `{state: "running", local: true}` (toujours prêt).
+- En mode serveur, `host` reste refusé (§1.2) : l'adaptateur local n'y sert jamais.
+
+### 5.4 Chemin de fichiers unique
+
+- **Tout** accès du launcher au contenu d'un projet passe par l'interface fichiers : compagnon pour les backends
+  conteneur, adaptateur local pour `host`. Cela vaut pour toutes les identités et pour un projet ouvert ou fermé.
+- Sont concernés : `env.yaml`, `env-template.yaml`, `trust.json` (scellé par projet, §6), `state.json`,
+  `init-proposed`, `.git/info/exclude`, vérification git, suppression, **déplacement**, **`/files`**, **lecture des
+  cartes et de l'arbre** (git, branche, équipe, milestones : V3, #298).
+- **Retiré** :
+  - toute lecture ou écriture directe de la racine par le processus du launcher, en mode serveur ;
+  - le déplacement par `mv` dans le conteneur du projet (v7.1.1) ;
+  - `/files` par exec dans le conteneur du projet (v7.1) ;
+  - le repli de lecture dans le conteneur du projet (« exception à valider » de §4 bis) : **supprimé**, un compagnon
+    indisponible donne un refus nommé.
+
+## 6. Approbation de l'environnement
+
+- Une seule règle pour toutes les identités : `trust.json` **scellé par projet** (HMAC, clé d'approbation du coffre de
+  l'identité), écrit par le compagnon (`user-backends.md` §6 bis).
+- Le registre commun `<config>/trust.json` de l'admin n'est plus lu. Les approbations des projets de `local-admin` sont
+  **perdues** (décision P3) : chaque `env.yaml` est redemandé à la première ouverture.
+
+## 7. Mode poste (launcher natif : hub tmux, fenêtre native, exe Windows)
+
+> Reprend la section V4 du brouillon (révision 5, deux configurations) en l'adaptant à §2 : la racine d'identité contient
+> `PROJETS/` et `.claude`.
+
+### 7.1 Deux configurations
+
+| Mode | Réglage | Identité | Racine d'identité | État du launcher |
+|---|---|---|---|---|
+| **A — dossier d'identité** | `IDENTITY` vide | **déduite** : nom du dossier de la racine de base (`CL_ROOT_BASE`) s'il est de la forme `<auth>-<id>`, sinon `local-<utilisateur du système>` (caractères hors `[a-z0-9-]` → `-`) | la racine de base (`CL_ROOT_BASE`), sinon le dossier personnel (comportement v7) | `<racine de base>/.config/claude-launcher-ng2` (v7) |
+| **B — stockage + identité** | `IDENTITY=<identité>` (ou `CL_IDENTITY`, ou `--identity`) | déclarée, forme §1.1 | `<racine de base>/<identité>` | `<racine de base>/.config/claude-launcher-ng2` (**hors** du dossier d'identité, commun au stockage) |
+
+- **Priorité** : `--identity` > `CL_IDENTITY` > `IDENTITY` (`config.conf`, rubrique Launcher). Une valeur invalide
+  bloque le démarrage avec un message nommé.
+- **Une seule identité** par launcher natif.
+- `GITHUB_DIRS` reste lu : par défaut `<racine d'identité>/PROJETS`. Une racine hors de la racine d'identité est
+  refusée en mode B.
+- **Isolation** : l'arbre ne montre que les projets de l'identité, à profondeur fixe (§2). Les objets portent
+  `cl.user=<identité>`, et la découverte ne retient que ceux-là, même sur un backend partagé.
+- **Pas d'authentification** en mode poste : l'identité sert à ranger et isoler, elle n'est **pas** une frontière de
+  sécurité. Un processus du poste peut lire le stockage. C'est documenté.
+- **Consommation** : celle de l'identité, avec la même règle de source qu'en mode serveur. D'abord le jeton
+  `setup-token` du coffre de l'identité, sinon `.credentials.json` du `.claude` de l'identité.
 - **Fichiers dans le navigateur** :
   - serveur de maquettes du poste (8765) ;
-  - correspondance `CL_BROWSER_PATH_MAP` calculée depuis la racine de l'identité ;
-  - en mode B, l'URL a la **même forme que le SaaS**, `…/files/<identité>/<cat>/<proj>/…`.
-- **Jetons** : jeton GitHub et jeton claude dans le coffre de l'identité ; injection dans les sessions par le canal unique (`source-file` tmpfs, `user-backends.md` §8).
+  - `CL_BROWSER_PATH_MAP` calculée depuis la racine d'identité ;
+  - en mode B, l'URL a la forme `…/files/<identité>/<cat>/<proj>/…`.
+- **Jetons** : coffre de l'identité ; injection par le canal unique (`source-file` tmpfs, `user-backends.md` §8).
 
-### Sans authentification (mode A, et mode B déclaratif)
-- Le launcher natif **ne vérifie pas** l'identité auprès de GitHub : c'est le poste de son propriétaire.
-- L'identité sert à **ranger et isoler** (dossiers, labels, `.claude`). Ce n'est **pas** une frontière de sécurité : un processus du poste peut lire les autres dossiers du stockage. Cette limite est écrite dans la documentation.
-- L'isolation forte (identité vérifiée) reste celle du **mode serveur** (oauth2-proxy).
-- Un poste en mode B qui déclare l'identité d'un autre compte voit les projets de cet autre compte sur un stockage partagé. C'est la responsabilité du propriétaire du poste, comme le backend partagé (D2).
+### 7.2 Hub de la racine partagée MooseFS
 
-### Migration d'un poste v6/v7
-- Mode A : rien à déplacer, la racine actuelle devient le dossier d'identité. Seuls les conteneurs locaux sont recréés (nouveau nommage, labels `cl.user`).
-- Mode B : déplacer `<racine>/<cat>/<proj>` vers `<racine>/<identité>/<cat>/<proj>` (procédure de `migration-v8.md`, `migrate --check`).
+Le hub et la PROD partagent le stockage et l'état. Après migration, le hub tourne :
+- en **mode B** : `CL_ROOT_BASE=<racine>`, `IDENTITY=local-admin` ;
+- **sous un compte uid 2000** (§8).
 
-### Estimation V4
-- Mode A : 3 à 4 j.
-- Mode B en plus : 1 à 2 j (identité déclarée, sous-dossier, URL de la forme SaaS).
-- **Total V4 : 4 à 6 j.**
+Le mode A sur `<racine>/local-admin` est **à proscrire** : il déplacerait l'état du launcher dans le dossier
+d'identité, séparé de celui de la PROD.
+
+## 8. Migration v7 → v8 (V5, `ng2/docs/migration-v8.md`)
+
+### 8.1 Principe
+
+- **Aucun outil ne déplace ni ne modifie** : la migration est manuelle et documentée.
+- `claude-launcher-ng2 migrate --check` est une **vérification à blanc**, en lecture seule, avec une sortie texte et
+  une sortie JSON (`--json`).
+  - Elle s'exécute hors ligne : launcher arrêté, binaire v8.
+  - Codes de sortie : 0 (rien à faire), 1 (actions listées), 2 (bloquant : collision, profondeur, nom invalide).
+
+### 8.2 Ce que `--check` relève (par stockage et par identité cible)
+
+1. **Déplacements** (le `mv` d'un même système de fichiers est un renommage immédiat) :
+   - projets de l'ancien espace admin : `<racine>/PROJETS/…` → `<racine>/local-admin/PROJETS/…` (décision P1) ;
+   - `<racine>/.claude` → `<racine>/local-admin/.claude` ;
+   - projets d'utilisateur 7.x : `<stockage>/PROJETS/…` → `<stockage>/<identité>/PROJETS/…` ;
+   - `<stockage>/.claude` → `<stockage>/<identité>/.claude`.
+2. **Bloquants** :
+   - catégorie imbriquée (profondeur ≠ 2) ;
+   - segment hors `userSegRE` ;
+   - deux projets dont les noms d'objet coïncident (`dnsSlug`) ;
+   - cible déjà existante.
+3. **uid (2000)**, par cible :
+   - nombre de fichiers hors `2000:2000` et durée estimée du `chown` ;
+   - bits setuid/setgid qui seront perdus ;
+   - liens qui sortent de la cible ;
+   - processus attendus en 2000 (pod launcher, hub).
+4. **Objets à supprimer** (ancien format, §3) et **compagnons 7.2.0** à recréer.
+5. **Réparations** :
+   - dépôts avec worktrees (`git worktree repair`) ;
+   - dossiers d'historique `.claude/projects/<chemin encodé>` à renommer (ancien chemin réel → `/space/PROJETS/<cat>/<proj>`) ;
+   - chemins absolus de l'ancienne racine trouvés dans les projets (hooks, `settings.json`, scripts), à corriger à la main.
+6. **Configuration** :
+   - `volumes:` / `CL_K8S_VOLUMES` → `pvc:` ;
+   - `<config>/admins/<compte>/` → `<config>/users/<identité>/` ;
+   - `projects.json` et `trust.json` ignorés ;
+   - hub en mode B (§7.2).
+7. **Rattachement optionnel** d'un projet de `local-admin` à `github-<id>`, liste des étapes par projet :
+   1. fermer le projet ;
+   2. `mv` ;
+   3. supprimer l'objet de `local-admin` ;
+   4. réparations ;
+   5. ouvrir depuis le compte GitHub.
+
+### 8.3 Bascule uid 2000 (Q2)
+
+- `chown -R --no-dereference 2000:2000` sur :
+  - les dossiers d'identité déplacés ;
+  - `<config>` (état du launcher).
+  - Jamais la racine entière, ni `PRIVATE/`, ni le binaire du hub.
+- Exécution par un **Job ponctuel** (root ou `CAP_CHOWN`, PVC monté) préparé par `infra`. **Jamais par le launcher.**
+- **Idempotent** : une interruption se reprend en relançant la même commande. Fin de l'opération : `find <cible> ! -uid
+  2000 -o ! -gid 2000` vide.
+- Pod launcher en `runAsUser/runAsGroup 2000` (valeurs Helm v8). Hub relancé sous un compte uid 2000.
+- **Retour arrière** : instantané MooseFS (préféré) ; à défaut, `chown -R 1000:1000` des mêmes cibles et déplacements
+  inverses, puis chart 7.2.0 et hub 7.2.0 sous le compte 1000.
+- L'ordre complet de bascule (QUALIF puis PROD) est dans `migration-v8.md`. Il est repris du plan
+  (« Plan de bascule uid 2000 »).
+
+### 8.4 Mode poste
+
+- **Mode A** : rien à déplacer. La racine actuelle devient le dossier d'identité ; seuls les conteneurs locaux sont
+  recréés (nouveau nom, labels `cl.user`).
+- **Mode B** : déplacer `<racine>/PROJETS` et `<racine>/.claude` sous `<racine>/<identité>/`, selon la liste de
+  `--check`.
+
+## 9. Isolation (#316, #262)
+
+- **Stockage (#316)** : par le launcher, une identité ne lit ni n'écrit jamais le dossier d'une autre identité, même sur
+  un stockage commun.
+  - Montages limités à `<identité>/…` (§3, §5).
+  - `/files` limité au segment de la session (§10).
+  - Compagnon par identité.
+  - Limite assumée (inchangée) : une identité qui déclare elle-même un backend avec des accès au stockage d'autrui peut
+    l'atteindre **hors du launcher** (avertissement I2 conservé).
+- **Réseau (#262)** : sur le backend de la plateforme (namespace du launcher), une NetworkPolicy n'admet vers un pod de
+  projet que :
+  - les pods de **même** `cl.user` ;
+  - le pod launcher (exec, sondes).
+  - Les backends déclarés par une identité sont hors de portée (le launcher n'a pas le droit de poser des
+    NetworkPolicies chez eux), ce qui est documenté.
+  - Valeurs Helm : `helm-values.md` §v8, **[à compléter après le rapport de préparation infra]**.
+
+## 10. `/files`
+
+- **Forme** : `GET /files/<segment>/<catégorie>/<projet>/<chemin relatif>`. Segment :
+  - mode serveur : le **login** d'une identité GitHub (inchangé pour les utilisateurs), `local-admin` pour
+    `admin@local` ;
+  - mode poste B : `<identité>`.
+- **Accès** : le segment doit être celui de la session. Sinon `404`, jamais `403` (inchangé).
+- **`/files/_admin/…` → `404`**, sans redirection (décision P4). Les adresses publiées (hook de session, consignes)
+  sont recalculées depuis `CL_BROWSER_PATH_MAP`.
+- **Servi par le compagnon** (§5.4) ou par l'adaptateur local, **projet ouvert ou fermé**.
+  - Flux sous l'uid du projet, `Range` pris en charge.
+  - Taille servie au plus 64 Mio, délai 60 s par requête, plafond d'exec `AcquireExec` de l'identité.
+  - Cache court (ETag = taille + date de modification) ; listing de dossier limité à 2 000 entrées.
+  - Compagnon indisponible : `503` avec la cause nommée (page HTML courte), jamais un contenu partiel.
+- Fichiers cachés (`.git`, `.claude-launcher`, `.claude`) : règle v7.1 inchangée (refus).
+
+## 11. Méthodes (dispatch)
+
+- **Communes à toutes les identités** (une implémentation) : toutes les méthodes de projet et de backend de la liste
+  `userMethods` v7.2.0, plus `projectMoveResume` et `projectMoveAbort` (journal commun, reprise réelle). Elles
+  comprennent notamment :
+  - `projectPurge`, `backendCompanionRecreate`, `projectDeleteInfo`, `projectDelete`, `projectMove` ;
+  - `projectSettings`, `projectApply`, `create`, `backendStates` ;
+  - **`teamAgentSet`** (modèle et effort d'un teammate) : réservée à l'admin en v7, elle devient commune. C'est une
+    écriture dans le projet (`.claude/agents/<agent>.md`, `settings.json` du projet), faite par l'interface fichiers
+    (§5.4).
+- **`server`** (R1, admin) : inchangées (`auth.md` §4). Elles ne touchent jamais aux projets d'une identité.
+- **Retirées** :
+  - les implémentations admin de ces méthodes (`App.dispatch` pour les projets) ;
+  - `execApply` (choix du backend et de l'image d'un projet par l'admin). Le backend d'un projet n'est plus modifiable
+    depuis la v7.1.1 ; l'image passe par les options par projet (#289).
+- **Formes de réponse** : celles de l'utilisateur v7.2.0, identiques pour l'admin (règle de parité,
+  `feedback-ui-identique-multiuser`). Aucun écran nouveau.
