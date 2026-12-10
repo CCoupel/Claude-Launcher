@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // Progression du démarrage d'un conteneur d'utilisateur (#335, maquette M1 retenue ; contrat user-backends.md §5 bis « Progression affichée ») : titres de groupe Commun / Projet, une ligne par phase
@@ -48,18 +49,171 @@ func withEllipsis(s string) string {
 
 var (
 	phaseBearerRE  = regexp.MustCompile(`(?i)(\b(?:bearer|basic)\s+)\S+`)
-	phaseURLCredRE = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/@]+@`)                                                                           // https://user:pw@hôte → https://…@hôte
-	phaseNameValRE = regexp.MustCompile(`(?i)(\b[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)`) // NOM=valeur secret
-	phaseOptValRE  = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\S+)`)                        // --password=… / --token …
+	phaseURLCredRE = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^\s/@]+@`)                                                                                                      // https://user:pw@hôte → https://…@hôte
+	phaseNameValRE = regexp.MustCompile(`(?i)(\b[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\]|["'][^\n]*)+`) // NOM=valeur secret (nom éventuellement entre guillemets : JSON)
+	// F1 (#365) : noms courts de secrets — pass, passphrase, pat, cred (seuls ou en composant : GH_PAT=, db_pass: ; jamais « path », « patch ») ; `echo <secret> |` ; options courtes -u / -p
+	phaseShortKeyRE   = regexp.MustCompile(`(?i)((?:^|[^\w])(?:[\w.-]*[_.-])?(?:pat|pass|passphrase|cred)(?:[_.-][\w.-]*)?["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\]|["'][^\n]*)+`)
+	phaseEchoPipeRE   = regexp.MustCompile(`(?i)(\b(?:echo|printf)\s+(?:-[a-z]+\s+)*)(?:"[^"]*"|'[^']*'|[^\s|;&]+)(\s*\|)`)
+	phasePrintfFmtRE  = regexp.MustCompile(`(?i)(\bprintf\s+(?:"[^"]*"|'[^']*')\s+)(?:"[^"]*"|'[^']*'|[^\s|;&]+)(\s*\|)`)
+	phaseHereStringRE = regexp.MustCompile(`(<<<\s*)(?:"[^"]*"|'[^']*'|[^\s|;&]+)`)
+	phaseTokRE        = regexp.MustCompile(`(?:[^\s"']|"[^"]*"|'[^']*'|["'].*)+|["']`) // un guillemet non fermé court jusqu'à la fin du segment
+	// clé + espace + guillemet NON FERMÉ (aucun guillemet de même sorte ensuite) : `PASS "abc S` — le reste de la ligne est masqué
+	phaseKeyOpenQuoteRE = regexp.MustCompile(`(?im)((?:^|[^\w])(?:[\w.-]*(?:key|token|secret|passw(?:or)?d|pwd|credential|auth)[\w.-]*|(?:[\w.-]*[_.-])?(?:pat|pass|passphrase|cred)(?:[_.-][\w.-]*)?)\s+)(?:"[^"\n]*|'[^'\n]*)$`)
+	phaseSegmentRE      = regexp.MustCompile(`[^|;&\n]+`)
+	phaseOptValRE       = regexp.MustCompile(`(?i)(--?[\w-]*(?:key|token|secret|passw(?:or)?d|pwd)[\w-]*[ =])(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\]|["'][^\n]*)+`) // --password=… / --token …
 )
 
 // maskPhaseSecrets : identifiants d'URL, NOM=valeur et options secrètes, jetons et « Bearer » masqués AVANT toute troncature (une coupe ne doit jamais laisser un début de secret).
-func maskPhaseSecrets(s string) string {
+func maskPhaseSecrets(orig string) string {
+	s := orig
+	n := normalizeForMask(s)
+	s = n // AVANT de masquer : un invisible, une espace exotique ou une lettre pleine chasse ne contourne jamais le masque (#365, audit M1)
 	s = phaseBearerRE.ReplaceAllString(s, "${1}…")
 	s = phaseURLCredRE.ReplaceAllString(s, "${1}…@")
 	s = phaseNameValRE.ReplaceAllString(s, "${1}…")
 	s = phaseOptValRE.ReplaceAllString(s, "${1}…")
-	return ScrubMessage(s)
+	s = phaseShortKeyRE.ReplaceAllString(s, "${1}…")
+	s = phaseKeyOpenQuoteRE.ReplaceAllString(s, "${1}…")
+	s = phaseEchoPipeRE.ReplaceAllString(s, "${1}…${2}")
+	s = phasePrintfFmtRE.ReplaceAllString(s, "${1}…${2}")
+	s = phaseHereStringRE.ReplaceAllString(s, "${1}…")
+	s = phaseSegmentRE.ReplaceAllStringFunc(s, maskShortOpts)
+	sc := ScrubMessage(s) // sur la copie normalisée : un jeton coupé par un invisible ou un combinant est reconnu en entier
+	if sc == n {          // ni le masque ni ScrubMessage n'ont rien changé : le texte ORIGINAL est rendu tel quel (accents décomposés, combinants et scripts intacts)
+		return orig
+	}
+	return sc
+}
+
+// phaseOptOK : liste blanche par COUPLE commande + option (lettres de -u / -p dont la valeur n'est jamais un secret) ; toute autre commande, ou toute autre option, est masquée (en cas de doute, on masque).
+// phaseSecretLong : options LONGUES dont la valeur est un secret (nom exact : « --password-stdin » est un drapeau, pas masqué), avec « = » ou valeur séparée.
+var phaseSecretLong = map[string]bool{"--user": true, "--proxy-user": true, "--password": true, "--passwd": true, "--pass": true, "--token": true, "--secret": true, "--api-key": true, "--apikey": true, "--auth": true}
+
+var phaseEnvPrefixRE = regexp.MustCompile(`^[A-Za-z_]\w*=`)
+
+var phaseOptOK = map[string]string{"mkdir": "p", "ps": "pu", "ls": "p", "cp": "p", "install": "p", "tar": "p", "git": "pu", "find": "pu", "sort": "u", "python": "u", "python3": "u", "useradd": "u", "usermod": "u", "id": "u", "mktemp": "u", "pip": "U", "pip3": "U", "cd": "P"}
+
+// phaseWrapper : enveloppes dont les options sont ignorées pour évaluer la commande ENVELOPPÉE ; valeur = options qui prennent un argument.
+var phaseWrapper = map[string]string{"sudo": "-u -g -h -p -C -T -r -t -D -R -U", "doas": "-u -C", "env": "-u -C -S", "nohup": "", "exec": "-a", "time": "-f -o", "nice": "-n", "command": "", "stdbuf": "-i -o -e", "timeout": "-s -k", "setsid": "", "xargs": "-n -I -P -L -d -E -s", "ionice": "-c -n"}
+
+// phaseShell : commandes dont l'argument de -c est lui-même une commande à analyser.
+var phaseShell = map[string]bool{"sh": true, "bash": true, "dash": true, "zsh": true, "su": true, "ksh": true}
+
+// maskShortOpts : masque la valeur de -u / -p dans un segment de commande (séparée, « = » ou collée), sauf couple commande+option de la liste blanche.
+func maskShortOpts(seg string) string {
+	idx := phaseTokRE.FindAllStringIndex(seg, -1)
+	toks := make([]string, len(idx))
+	for i, ix := range idx {
+		toks[i] = seg[ix[0]:ix[1]]
+	}
+	r := maskCmdTokens(toks)
+	var b strings.Builder
+	last := 0
+	for i, ix := range idx {
+		b.WriteString(seg[last:ix[0]])
+		b.WriteString(r[i])
+		last = ix[1]
+	}
+	b.WriteString(seg[last:])
+	return b.String()
+}
+
+func maskQuoted(tok string) string {
+	if n := len(tok); n >= 2 && (tok[0] == '\'' || tok[0] == '"') && tok[n-1] == tok[0] {
+		return tok[:1] + phaseSegmentRE.ReplaceAllStringFunc(tok[1:n-1], maskShortOpts) + tok[n-1:]
+	}
+	if len(tok) >= 1 && (tok[0] == '\'' || tok[0] == '"') { // guillemet non fermé : tout le reste est une commande à analyser
+		return tok[:1] + phaseSegmentRE.ReplaceAllStringFunc(tok[1:], maskShortOpts)
+	}
+	return phaseSegmentRE.ReplaceAllStringFunc(tok, maskShortOpts)
+}
+
+func maskCmdTokens(t []string) []string {
+	r := append([]string(nil), t...)
+	i := 0
+	for i < len(t) && phaseEnvPrefixRE.MatchString(t[i]) { // préfixes d'environnement
+		i++
+	}
+	for i < len(t) {
+		name := t[i]
+		if k := strings.LastIndex(name, "/"); k >= 0 {
+			name = name[k+1:]
+		}
+		valued, wrap := phaseWrapper[name]
+		if !wrap {
+			break
+		}
+		i++
+		for i < len(t) && strings.HasPrefix(t[i], "-") && len(t[i]) > 1 {
+			opt := t[i]
+			i++
+			for _, v := range strings.Fields(valued) {
+				if v == opt && i < len(t) {
+					i++
+					break
+				}
+			}
+		}
+		for name == "env" && i < len(t) && phaseEnvPrefixRE.MatchString(t[i]) {
+			i++
+		}
+		if name == "timeout" && i < len(t) { // durée
+			i++
+		}
+	}
+	if i >= len(t) {
+		return r
+	}
+	name := t[i]
+	if k := strings.LastIndex(name, "/"); k >= 0 {
+		name = name[k+1:]
+	}
+	if phaseShell[name] {
+		for j := i + 1; j+1 < len(t); j++ {
+			if t[j] == "-c" || (len(t[j]) > 2 && t[j][0] == '-' && t[j][1] != '-' && strings.HasSuffix(t[j], "c")) {
+				r[j+1] = maskQuoted(t[j+1])
+			}
+		}
+		return r
+	}
+	allowed := phaseOptOK[name]
+	start := i + 1
+	if strings.HasPrefix(t[i], "-") { // pas de commande (segment qui commence par une option) : évalué comme option, jamais ignoré
+		start, allowed = i, ""
+	}
+	for j := start; j < len(t); j++ {
+		tok := t[j]
+		if strings.HasPrefix(tok, "--") {
+			nm, _, hasEq := strings.Cut(tok, "=")
+			if phaseSecretLong[strings.ToLower(nm)] {
+				if hasEq {
+					r[j] = nm + "=…"
+				} else if j+1 < len(t) {
+					r[j+1] = "…"
+					j++
+				}
+			}
+			continue
+		}
+		if len(tok) < 2 || tok[0] != '-' || (tok[1] != 'u' && tok[1] != 'p' && tok[1] != 'U' && tok[1] != 'P') {
+			continue
+		}
+		if strings.IndexByte(allowed, tok[1]) >= 0 {
+			continue
+		}
+		switch rest := tok[2:]; {
+		case rest == "":
+			if j+1 < len(t) {
+				r[j+1] = "…"
+				j++
+			}
+		case rest[0] == '=':
+			r[j] = tok[:2] + "=…"
+		default:
+			r[j] = tok[:2] + "…"
+		}
+	}
+	return r
 }
 
 // phaseDetail : texte venant de l'environnement transmis, filtré comme une cause d'arrêt (contrôles C0/C1, bidi, balises) et coupé à 60 caractères.
@@ -244,3 +398,22 @@ func (p *phaseLine) close(ok bool) {
 
 // SafeJobMessage : message d'état affiché à l'interface (newJob.msg) — mêmes masques que les phases (Bearer/Basic, identifiants d'URL, NOM=valeur, options secrètes, jetons connus), PUIS contrôles C0/C1, bidi et balises retirés et borne de 300 caractères : une coupe ne laisse jamais un début de secret (audit sécurité LOT-6, revue majeur 34).
 func SafeJobMessage(s string) string { return SanitizeFailText(maskPhaseSecrets(s)) }
+
+// normalizeForMask : texte replié pour le masquage — invisibles et bidi retirés, espaces exotiques (U+00A0, U+2000–200A, U+202F, U+205F, U+3000…) en espace, U+2028/2029 en retour à la ligne, ASCII pleine chasse (U+FF01–FF5E) ramené à l'ASCII, C1 en espace.
+func normalizeForMask(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r < 0x80:
+			return r
+		case r >= 0x80 && r <= 0x9F, r == 0xA0, r == 0x1680, r >= 0x2000 && r <= 0x200A, r == 0x202F, r == 0x205F, r == 0x3000:
+			return ' '
+		case r == 0x2028 || r == 0x2029:
+			return '\n'
+		case r >= 0xFF01 && r <= 0xFF5E:
+			return r - 0xFEE0
+		case badTextRune(r), unicode.Is(unicode.Mn, r), unicode.Is(unicode.Me, r): // invisibles, marques combinantes (PASS<U+0300>WORD)
+			return -1
+		}
+		return r
+	}, s)
+}

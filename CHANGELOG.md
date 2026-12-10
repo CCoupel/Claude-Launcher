@@ -7,7 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
-## [7.1.1] — en cours (lots 1 à 6)
+## [7.2.0] — 2026-12-10
+
+### Added
+
+- **Compagnon de fichiers (#363, #371, #372, #373)** : un conteneur permanent par utilisateur × backend (un par pool)
+  lit et écrit les fichiers de tous les projets, ouverts ou fermés, et supprime leur dossier. Nom
+  `cl-<h8>--files-<backend>`, 512 Mi sur Kubernetes, états `running`, `starting`, `error` (causes nommées),
+  `paused`, `absent`. La création d'un projet attend le compagnon 2 min au plus. Détails : README « Compagnon de
+  fichiers », `docs/adr/0002-conteneur-compagnon.md`, `contracts/user-backends.md` §4 bis.
+- **Pools : volume partagé exigé (#363, BREAKING)** : vérifié par repère à l'enregistrement ; un pool non conforme
+  passe `refused`.
+- **Suppression par le compagnon (#373)** : ordre objet → dossier → entrées ; trace reprenable ; « Purger la trace »
+  conserve le dossier ; refus avant toute action si le compagnon ou git est indisponible.
+
+### Changed
+
+- **Réglages d'un projet fermé** : plus de démarrage du conteneur pour lire ou enregistrer `env.yaml`, la couleur
+  ou la mise en page ; tout passe par le compagnon (#372).
+- **Mode « fichiers » retiré (#373, #363)** : plus de démarrage « fichiers », de `CL_START_MODE` ni de
+  `/etc/cl-files-only`. Nettoyage idempotent des projets restés en mode fichiers au démarrage (arrêt seulement).
+- **Suppression Kubernetes** : le dossier du projet est supprimé entièrement (la 7.1.1 le vidait).
+- **Masquage des secrets (#365)** : `pass`, `passphrase`, `pat`, `cred`, `echo <secret> |`, options courtes `-u`/`-p`,
+  options longues de mot de passe ou de jeton ; caractères invisibles filtrés (U+2028/2029, U+200B–D, U+FEFF…).
+- **État du projet (#365)** : la cause d'arrêt est ramenée à 120 puis 60 caractères avant de vider l'équipe.
+- **Suppression locale de l'admin (#365)** : revérification juste avant la suppression ; garde de profondeur exacte.
+
+### Fixed
+
+- Audit sécurité LOT-2 : configuration git lue par git lui-même sans exécution (refus des clés qui lancent une
+  commande, échec fermé) ; identité du dossier vérifiée dans le même exec que la suppression ; écritures et lectures
+  du compagnon limitées au dossier du projet ; taille exacte vérifiée avant `mv`.
+- Tests instables : `TestUserProjectDelete344Refus` (#367), `TestCreateSuccesChemins214` (#270).
+- Release : étape visible « Build exe Windows » (#368).
+- **Corrections de la QA Chrome 7.2.0.4 (#372, #373)** :
+  - `env.yaml` illisible (compagnon indisponible) n'est plus pris pour « absent » : réglages verrouillés, enregistrement
+    refusé, cause nommée (le compagnon) ; « absent » n'est dit que sur preuve.
+  - Le lien « Voir le backend » présélectionne le backend du projet par son nom, y compris depuis la zone « Supprimer ».
+  - Échecs d'exécution du compagnon nommés par leur cause (jamais « exit status N » seul).
+  - Suppression : codes 16 (contenu non supprimé) et 17 (dossier parent refusé) avec une cause lisible ; libellé neutre
+    du code 1 (`kubectl exec` sort aussi en 1) ; les lectures de la suppression (git, `Lstat`, `DirID`, `ReadFile`,
+    `Realpath`) traduites en causes nommées, codes 3 et 4 conservés.
+- **Windows (#365, #373)** : `core.hooksPath` épinglé vers le fichier nul de Windows (`NUL`) dans la lecture de la
+  configuration git ; chemin réel comparé sans distinction de casse. Fixtures de test : séparateurs natifs, racine
+  temporaire canonisée (nom court 8.3 résolu).
+
+### Removed
+
+- **Repli des anciennes adresses `/files` (#284)** : `/files/<catégorie>-<projet>/…` (admin) et `/files/<catégorie>/<projet>/…`
+  (utilisateur) ne sont plus redirigées en `301` vers `/files/<identité>/<catégorie>/<projet>/…` : elles répondent `404`
+  (jamais `403`, rien n'est révélé), query comprise. La forme courante est inchangée, dont le `301` « sans `/` final ».
+  Les liens ou signets écrits avec l'ancienne forme doivent être refaits.
+
+### Security
+
+- Limites connues de la suppression, acceptées à l'audit (`contracts/project-delete.md` §2.6, ADR 0002) : course
+  lecture/`realpath`, deux exécutions git (configuration puis `status`), lien testé au dernier composant en repli de
+  lecture, objet orphelin si `ownerOf` échoue, identité de dossier réduite à l'inode quand `%W` vaut 0 (MooseFS).
+- Repli moteur ancien : sur docker < 26 / podman < 5, le volume entier est monté et `.claude` est visible (risque
+  accepté par l'utilisateur, 2026-12-07 ; ligne d'état dans la fiche du backend).
+- Limites connues du masquage des secrets (README « Masquage des secrets », #365) : sortie monoligne, guillemets
+  non fermés masqués jusqu'à la fin de ligne, mots de passe positionnels non détectés ; sur-masquage cosmétique des
+  guillemets à espaces et ligne suivante coupée suivis dans **#375** (ouvert).
+- **#365 reste ouvert** : son point 24 est à confirmer par l'utilisateur avant la PROD.
+
+### Migration depuis 7.1.1
+
+- Pools à volume local refusés à la mise à jour ([BREAKING]) : inventaire avant la PROD.
+- Suppressions interrompues avant la 7.2.0 : dossier restant à retirer à la main, puis « Purger la trace ».
+- Détails : README « Passage à la v7.2.0 ».
+
+## [7.1.1] — 2026-12-07
 
 ### Migration depuis 7.0.0
 

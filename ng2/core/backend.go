@@ -430,7 +430,9 @@ type BackendConf struct {
 	user  bool
 	gate  *UserGate // backend d'utilisateur : plafond d'exec de l'utilisateur (appels de pool, #285) ; nil hors espace d'utilisateur
 	vault string
-	uid   string // espace de l'utilisateur propriétaire (« github-<id> ») : étiquette cl.user, condensé des noms d'objets
+	// image du compagnon de fichiers (v7.2.0) : defaults.image de l'utilisateur (posée par Space.LoadBackends) ; vide : image par défaut de la plateforme
+	CompanionImg string
+	uid          string // espace de l'utilisateur propriétaire (« github-<id> ») : étiquette cl.user, condensé des noms d'objets
 }
 
 // RunAsConf : « run_as: {uid, gid} » d'un backend d'utilisateur — entiers de 1 à 4294967294 (root jamais).

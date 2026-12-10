@@ -101,14 +101,16 @@ func TestFiles284cNoListingReservedTraversal(t *testing.T) {
 	}
 }
 
-// Anciennes formes : 301 vers la forme de l'ESPACE DE LA SESSION quand un seul projet y correspond, 404 sinon ; la cible est construite par le launcher
-// (même hôte, chemin /files/<identité de session>/…), jamais tirée d'une valeur du client (pas de redirection ouverte).
+// Anciennes formes (retirées en v7.2.0) : 404, jamais de redirection ni de 403 (rien n'est révélé) ; la forme courante répond toujours.
 func TestFiles284cOldFormsRedirectOrNotFound(t *testing.T) {
 	u := ub257Start(t)
 	adminProject284c(t)
 	code, _, loc := files284cGet(u, "ccoupel", "/files/TEST-alpha/doc/m.html")
-	if code != 301 || loc != "/files/_admin/TEST/alpha/doc/m.html" {
-		t.Errorf("ancienne forme de l'admin : %d Location=%q, attendu 301 vers /files/_admin/TEST/alpha/doc/m.html", code, loc)
+	if code != 404 || loc != "" {
+		t.Fatalf("ancienne forme de l'admin : %d Location=%q, attendu 404 sans redirection", code, loc)
+	}
+	if code, body, _ := files284cGet(u, "ccoupel", "/files/_admin/TEST/alpha/doc/m.html"); code != 200 || !strings.Contains(body, "ADMIN-MAQUETTE-284") {
+		t.Fatalf("forme courante de l'admin : %d %.80q, attendu 200", code, body)
 	}
 	for _, p := range []string{"/files/inconnu/doc/m.html", "/files/TEST-inconnu/x", "/files/share/MFS/ROOT/x", "/files//evil.example/x", "/files/%2f%2fevil.example/x", "/files/http:%2f%2fevil.example/x"} {
 		for _, who := range []string{"ccoupel", "alice"} {

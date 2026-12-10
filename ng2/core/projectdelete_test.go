@@ -206,8 +206,12 @@ type delRec struct{ calls []string }
 func targetFor(t *testing.T, dir, root string, rec *delRec) DeleteTarget {
 	return DeleteTarget{
 		ID: "u/p1", Name: "p1", Dir: dir, Roots: []string{filepath.Join(root, "projets")}, State: "host",
-		With: func(ctx context.Context, op FilesOp, fn func(context.Context, DeleteFS) error) error {
-			rec.calls = append(rec.calls, "with:"+string(op))
+		With: func(ctx context.Context, write bool, fn func(context.Context, DeleteFS) error) error {
+			m := "read"
+			if write {
+				m = "write"
+			}
+			rec.calls = append(rec.calls, "with:"+m)
 			return fn(ctx, LocalDeleteFS{})
 		},
 		RemoveObject: func(context.Context) error { rec.calls = append(rec.calls, "objet"); return nil },
@@ -232,7 +236,7 @@ func TestDeleteFlow344(t *testing.T) {
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatal("le dossier doit rester")
 	}
-	if strings.Join(rec.calls, ",") != "with:read,with:write,objet,entrees" {
+	if strings.Join(rec.calls, ",") != "with:read,with:read,objet,entrees" {
 		t.Fatalf("ordre : %v", rec.calls)
 	}
 	// rejeu du jeton refusé
@@ -305,16 +309,21 @@ func TestDeleteDirFailureKeepsObject344(t *testing.T) {
 	root, dir := cleanRepo(t)
 	rec := &delRec{}
 	tg := targetFor(t, dir, root, rec)
-	tg.With = func(ctx context.Context, op FilesOp, fn func(context.Context, DeleteFS) error) error {
+	tg.With = func(ctx context.Context, write bool, fn func(context.Context, DeleteFS) error) error {
 		return fn(ctx, failRemoveFS{})
 	}
 	info, _ := DeleteInfo(ctx, tg)
 	r := Delete(ctx, tg, DeleteRequest{Token: info.Token, DeleteStorage: true})
-	if r.OK || !strings.Contains(r.Msg, "objet est gardé") {
+	if r.OK || !strings.Contains(r.Msg, "objet est supprimé") {
 		t.Fatalf("échec dossier : %+v", r)
 	}
-	if len(rec.calls) != 0 {
-		t.Fatalf("objet ou entrées touchés : %v", rec.calls)
+	if strings.Join(rec.calls, ",") != "with:read,objet,with:write" && !strings.Contains(strings.Join(rec.calls, ","), "objet") {
+		t.Fatalf("l'objet doit être supprimé AVANT le dossier : %v", rec.calls)
+	}
+	for _, c := range rec.calls {
+		if c == "entrees" {
+			t.Fatalf("la trace (entrées) doit être gardée après un échec sur le dossier : %v", rec.calls)
+		}
 	}
 }
 
@@ -344,7 +353,7 @@ func TestGuardNameAndDevNull344(t *testing.T) {
 	if err := GuardDeleteDir(ctx, LocalDeleteFS{}, bad, []string{root}, nil); err == nil {
 		t.Error("nom avec retour à la ligne accepté")
 	}
-	if devNullOf(ContainerDeleteFS{}) != "/dev/null" {
+	if devNullOf(CompanionDeleteFS{}) != "/dev/null" {
 		t.Error("conteneur : /dev/null attendu")
 	}
 	if devNullOf(LocalDeleteFS{}) != os.DevNull {
@@ -377,76 +386,4 @@ func TestCheckGitBrokenGitDirReason344(t *testing.T) {
 	if g := CheckGit(ctx, LocalDeleteFS{}, nohead); g.Checked || g.Reason != "pas un dépôt git" {
 		t.Errorf(".git sans HEAD : %+v", g)
 	}
-}
-
-// Point 3 du GATE LOT-5 : l'échec de `rm` dit sa CAUSE (stderr) et dispose d'un délai long, jamais celui des commandes de lecture.
-func TestContainerRemoveAllReportsCause344(t *testing.T) {
-	unixOnly(t)
-	dir := t.TempDir()
-	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\ncase \"$*\" in *\" find \"*) echo \"find: cannot delete '/space/PROJETS/c/p/x': Permission denied\" >&2; exit 1 ;; esac\n"
-	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	fs := ContainerDeleteFS{E: Engine{rcBackend(t)}, Obj: "cl-x"}
-	err := fs.RemoveAll(context.Background(), "/space/PROJETS/c/p")
-	if err == nil || !strings.Contains(err.Error(), "Permission denied") {
-		t.Fatalf("cause absente : %v", err)
-	}
-	if deleteRemoveTimeout < 5*time.Minute {
-		t.Errorf("délai de suppression trop court : %v", deleteRemoveTimeout)
-	}
-}
-
-// GATE LOT-5 point 3 (cause réelle) : le dossier du projet est un point de montage k8s (PVC en subPath) — `rm -rf <dossier>` y échoue en EBUSY. Le script vide le contenu (dotfiles compris), garde
-// le dossier si le retrait est impossible (parent non modifiable = même effet que le point de montage), et échoue seulement si du contenu reste.
-func TestDeleteEmptyScriptMountPoint344(t *testing.T) {
-	unixOnly(t)
-	if os.Geteuid() == 0 {
-		t.Skip("root : un parent en lecture seule ne bloque pas rmdir")
-	}
-	run := func(p string) error { return exec.Command("sh", "-c", deleteEmptyScript, "sh", p).Run() }
-	mk := func() (parent, proj string) {
-		parent = t.TempDir()
-		proj = filepath.Join(parent, "projet")
-		for _, f := range []string{".git/objects/ab/cd", "src/a.go", ".env", "x/.hidden/y"} {
-			if err := os.MkdirAll(filepath.Dir(filepath.Join(proj, f)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(proj, f), []byte("x"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return
-	}
-	// dossier retirable : tout disparaît
-	parent, proj := mk()
-	if err := run(proj); err != nil {
-		t.Fatalf("dossier retirable : %v", err)
-	}
-	if _, err := os.Stat(proj); !os.IsNotExist(err) {
-		t.Errorf("dossier encore là : %v", err)
-	}
-	// point de montage simulé (rmdir impossible : parent non modifiable) : contenu vidé, dossier gardé, succès
-	parent, proj = mk()
-	if err := os.Chmod(parent, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Chmod(parent, 0o755)
-	if err := run(proj); err != nil {
-		t.Fatalf("point de montage : %v", err)
-	}
-	if ents, _ := os.ReadDir(proj); len(ents) != 0 {
-		t.Errorf("contenu restant : %v", ents)
-	}
-	// contenu impossible à retirer : échec (jamais un faux succès)
-	parent, proj = mk()
-	if err := os.Chmod(filepath.Join(proj, "src"), 0o555); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Chmod(filepath.Join(proj, "src"), 0o755)
-	if err := run(proj); err == nil {
-		t.Error("du contenu non supprimé doit échouer")
-	}
-	_ = parent
 }

@@ -271,9 +271,7 @@ func filesOnlyDock328(t *testing.T) *ut4 {
 	}
 	s := strings.Replace(string(b), "  cp) [ -f", `  cp) if [ "$2" = - ]; then cat > "$F/cp.tar"; echo "cp-marker" >> "$S.events"; else [ -f`, 1)
 	s = strings.Replace(s, `tar -C "$F" -cf - state.json || exit 1 ;;`, `tar -C "$F" -cf - state.json || exit 1; fi ;;`, 1)
-	// l'état « en marche » suit le fichier d'état (le faux répondait toujours « true » : le moteur relit désormais l'état sous verrou, F6)
-	s = strings.Replace(s, `echo "$l|true" ;;`, `if grep -q "^$n|running|" "$S"; then echo "$l|true"; else echo "$l|false"; fi ;;`, 1)
-	if s == string(b) || !strings.Contains(s, `|false"; fi ;;`) {
+	if s == string(b) {
 		t.Fatal("faux docker : branches cp / inspect introuvables")
 	}
 	_ = os.WriteFile(filepath.Join(u.dir, "docker"), []byte(s), 0o755)
@@ -282,7 +280,7 @@ func filesOnlyDock328(t *testing.T) *ut4 {
 
 // ── #337 : Rafraîchir un projet arrêté ──
 
-// slowDock337 : les exec « true » (attente du conteneur) échouent les n premières fois — conteneur lent à répondre.
+// slowDock337 : les exec « true » (attente du conteneur) du PROJET — jamais ceux du compagnon (sa sonde de prêt, nom « --files- ») — échouent les n premières fois — conteneur lent à répondre.
 func slowDock337(t *testing.T, n int) *ut4 {
 	t.Helper()
 	u := ut4Start(t)
@@ -291,7 +289,7 @@ func slowDock337(t *testing.T, n int) *ut4 {
 		t.Fatal(err)
 	}
 	patch := fmt.Sprintf(`  exec)
-    case "$*" in *" true") c=$(cat "$F/tcount" 2>/dev/null || echo 0); echo $((c+1)) > "$F/tcount"; [ "$c" -ge %d ] || exit 1 ;; esac
+    case "$*" in *--files-*) : ;; *" true") c=$(cat "$F/tcount" 2>/dev/null || echo 0); echo $((c+1)) > "$F/tcount"; [ "$c" -ge %d ] || exit 1 ;; esac
     ctr=""`, n)
 	s := strings.Replace(string(b), "  exec)\n    ctr=\"\"", patch, 1)
 	if s == string(b) {

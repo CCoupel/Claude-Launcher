@@ -29,7 +29,7 @@ const { pjDelLoad, pjDelRun, pjLoad, pjDelBox, pjDelState, pjDelNeedsAccept, pjD
 let ko = 0;
 let chain = Promise.resolve(); const pend = [];
 const check = (name, fn) => { chain = chain.then(async () => { try { await fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } }); pend.push(chain); }; // séquentiel : les essais asynchrones partagent ctx.call
-ctx.stRender = () => {}; ctx.stClose = () => { ctx.closed = true; }; ctx.flash = () => {};
+ctx.fmtAge = () => 'il y a 2 h'; ctx.stRender = () => {}; ctx.stClose = () => { ctx.closed = true; }; ctx.flash = () => {};
 const labels = (root, cls) => { const o = []; walk(root, (n) => { if (new RegExp('\\b' + cls + '\\b').test(n.className || '')) o.push(n.text().trim()); }); return o; };
 ctx.envLock = () => ({ locked: false, why: '' }); ctx.pjRenderMerged = () => {}; ctx.ENV_LOCK_MSG = 'verrouillé';
 const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
@@ -57,7 +57,7 @@ check('présente sur la page Exécution seulement, repliée, pour l\'admin et l\
 check('dépliée, propre : confirmation seule, dossier non coché par défaut', () => {
   const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.info = mkInfo(gitClean);
   const p = new N('div'); stPageProjet(p); const x = p.text();
-  assert.strictEqual(find(p, 'pjf-del-storage').checked, false); assert.ok(/Tout est commité et poussé/.test(x) && /dernier fetch : 2026-12-04 08:12/.test(x));
+  assert.strictEqual(find(p, 'pjf-del-storage').checked, false); assert.ok(/Tout est commité et poussé/.test(x) && /vérifié par le compagnon/.test(x) && /dernier fetch : il y a 2 h/.test(x) && !/Lecture des fichiers/.test(x));
   assert.ok(!find(p, 'pjf-del-accept'), 'pas de case « malgré »'); assert.strictEqual(find(p, 'pjf-del-go').disabled, true);
   fire(find(p, 'pjf-del-confirm'), 'change', { checked: true }); assert.strictEqual(find(p, 'pjf-del-go').disabled, false);
 });
@@ -79,10 +79,10 @@ check('vérification impossible : raison + « sans vérification » ; session : 
   assert.ok(/Ferme le projet avant de le supprimer/.test(p.text()) && !/Tout est commité/.test(p.text()) && find(p, 'pjf-del-go').disabled === true);
 });
 check('projet propre mais sans remote : traité comme non poussé', () => { assert.ok(pjDelNeedsAccept(mkInfo(Object.assign({}, gitClean, { remote: 'none' })))); assert.ok(!pjDelNeedsAccept(mkInfo(gitClean))); });
-check('état affiché : « fichiers seulement » ≠ « en marche » ; l\'état n\'est jamais déduit de la présence du pod', () => {
+check('état affiché : en marche / arrêté ; l\'état n\'est jamais déduit de la présence du pod (plus de « fichiers seulement », #373)', () => {
   const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true;
   const txt = (st) => { d.info = mkInfo(gitClean, { state: st }); const p = new N('div'); stPageProjet(p); return p.text(); };
-  assert.ok(/fichiers seulement/.test(txt('files')) && !/en marche/.test(txt('files')), 'files'); assert.ok(/en marche/.test(txt('running')), 'running'); assert.ok(/arrêté/.test(txt('stopped')), 'stopped');
+  assert.ok(/en marche/.test(txt('running')), 'running'); assert.ok(/arrêté/.test(txt('stopped')), 'stopped');
 });
 check('l\'état suit l\'arbre : running → arrêté sans nouvel appel (jeton gardé) ; session → relecture silencieuse ; pas de boucle', async () => {
   const pj = setPj(); ctx.whoSpace = null; ST.on = true; const d = pjDelState(pj); d.open = true; d.info = mkInfo(gitClean, { state: 'running' }); d.rowStopped = false;
@@ -123,9 +123,9 @@ check('#361 R1 : une relecture des réglages PENDANT l\'appel ne fige pas la zon
   const w = pjDelRun(pj2, 'proj'); await pjLoad(true); okRun(); await w; assert.ok(ctx.closed, 'succès : fenêtre fermée');
   ctx.stRender = () => {}; ctx.closed = false; ST.on = false;
 });
-check('lecture en cours : message, aucun bouton ; échec : cause + Vérifier à nouveau', () => {
+check('chargement : message court (plus de « Lecture des fichiers »), aucun bouton ; échec : cause + Vérifier à nouveau', () => {
   const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.loading = true;
-  let p = new N('div'); stPageProjet(p); assert.ok(/Lecture des fichiers du projet/.test(p.text()) && !find(p, 'pjf-del-go'));
+  let p = new N('div'); stPageProjet(p); assert.ok(/Chargement…/.test(p.text()) && !/Lecture des fichiers/.test(p.text()) && !find(p, 'pjf-del-go'));
   d.loading = false; d.err = 'conteneur injoignable'; p = new N('div'); stPageProjet(p); assert.ok(/conteneur injoignable/.test(p.text()) && find(p, 'pjf-del-recheck'));
 });
 check('projectDelete : arguments du contrat ; succès ferme l\'onglet ; refus garde la zone et exige une nouvelle vérification', async () => {
@@ -138,4 +138,43 @@ check('projectDelete : arguments du contrat ; succès ferme l\'onglet ; refus ga
   await ctx.pjDelRun(pj, 'proj'); assert.ok(!ctx.closed && d.res.ok === false && d.info.token === '', 'jeton consommé');
   const p = new N('div'); stPageProjet(p); assert.ok(/l'état du projet a changé/.test(find(p, 'pjf-del-err').text()) && find(p, 'pjf-del-go').disabled === true);
 });
-Promise.all(pend).then(() => { if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok'); });
+// ── #373 (maquette M2 A écrans 2-3, v7.2.0) : compagnon indisponible / git absent = blocage complet ; étapes dans l'ordre ; plus de mode « fichiers » ──
+const blockedBox = (msg, blockKind) => { const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.loading = false; d.info = { ok: false, code: 'invalid', msg, blockKind }; d.err = msg; const p = new N('div'); stPageProjet(p); return { pj, d, p }; };
+check('#373 écran 2 : compagnon indisponible — bandeau, Voir le backend, Vérifier à nouveau, tout grisé, aucun « j\'accepte »', () => {
+  const m = 'compagnon de fichiers du backend « d » : ne répond pas (image introuvable)';
+  const { p } = blockedBox(m, 'companion'); const x = p.text();
+  assert.ok(/Suppression indisponible : compagnon de fichiers du backend « d »/.test(x) && /Rien n'a été supprimé/.test(x), x);
+  assert.ok(find(p, 'pjf-del-backend') && find(p, 'pjf-del-recheck'), 'boutons');
+  assert.strictEqual(find(p, 'pjf-del-go').disabled, true); assert.ok(!find(p, 'pjf-del-accept') && !find(p, 'pjf-del-confirm') && !find(p, 'pjf-del-namebox'), 'aucun contrôle actif');
+  const ak = find(p, 'pjf-del-accept-off'), nm = find(p, 'pjf-del-name-off'); assert.ok(ak && ak.disabled === true && /j'accepte de perdre/.test(find(p, 'pjf-del-dim').text()), 'j\'accepte visible mais grisé (maquette écran 2)');
+  assert.ok(nm && /Nom du projet/.test(nm.text()) && nm.children[1].disabled === true && nm.children[1].value === 'proj', 'nom visible mais grisé');
+  assert.strictEqual(find(p, 'pjf-del-dim').style.opacity, '.45'); assert.ok(/StatefulSet/.test(x) && /\.claude/.test(x), 'listes de la maquette');
+});
+check('#373 écran 3 : git absent — même blocage, cause nommée', () => {
+  const { p } = blockedBox('compagnon de fichiers du backend « d » : git absent du compagnon (dépôts de paquets injoignables)', 'git');
+  assert.ok(/git absent du compagnon/.test(p.text()) && find(p, 'pjf-del-go').disabled === true && !find(p, 'pjf-del-accept') && !find(p, 'pjf-del-accept-off') && !find(p, 'pjf-del-name-off'), 'écran 3 : ni accepte ni nom');
+});
+check('#373 : une autre erreur de lecture garde « Vérification impossible » (sans bandeau compagnon)', () => {
+  const { p } = blockedBox('projet introuvable'); assert.ok(/Vérification impossible : projet introuvable/.test(p.text()) && !find(p, 'pjf-del-blocked'));
+  const q = blockedBox('compagnon de fichiers : texte sans blockKind').p; assert.ok(!find(q, 'pjf-del-blocked'), 'le texte ne décide plus : seul blockKind');
+});
+check('#373 : « Voir le backend » (zone Supprimer) présélectionne le backend du projet par nom exact, flux réel d\'openSettings', async () => {
+  const pj = setPj(); pj.data = Object.assign({}, r, { backend: 'nouveau-2' }); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.loading = false; d.info = { ok: false, code: 'invalid', msg: 'compagnon de fichiers du backend « nouveau-2 » : absent', blockKind: 'companion' }; d.err = d.info.msg;
+  const p = new N('div'); stPageProjet(p);
+  const model = { backends: [{ name: 'nouveau', type: 'docker' }, { name: 'nouveau-2', type: 'k8s' }], pools: [], images: [], defaults: {} };
+  ctx.call = async (m) => (m === 'configModel' ? { model, path: '', mtime: '', exists: true, problems: [] } : {}); ctx.stRenderPage = () => {}; ST.sel.backend = 0;
+  find(p, 'pjf-del-backend').onclick(); await new Promise((res) => setTimeout(res, 30));
+  assert.strictEqual(ST.page, 'backends'); assert.strictEqual(ST.sel.backend, 1, 'nouveau-2'); ctx.call = async () => ({}); ctx.stRenderPage = undefined; ST.on = false; clearTimeout(ST.timer); // le vrai openSettings arme stPoll (setTimeout) : sans cela node ne se termine pas
+});
+check('#373 : échec du dossier — étapes dans l\'ordre vérification, objet, dossier ; projet relançable', async () => {
+  const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.info = mkInfo(gitClean); d.confirm = true;
+  ctx.call = async () => ({ ok: false, msg: 'dossier non supprimé : l\'objet est supprimé : relance la suppression', steps: [{ name: 'verification', ok: true }, { name: 'objet', ok: true }, { name: 'dossier', ok: false, detail: 'refusé' }] });
+  await ctx.pjDelRun(pj, 'proj'); const p = new N('div'); stPageProjet(p); const st = find(p, 'pjf-del-steps'); assert.ok(st, 'étapes');
+  assert.ok(/✓ vérification[\s\S]*✓ objet[\s\S]*✗ dossier : refusé/.test(st.text()), st.text()); assert.ok(/relance la suppression/.test(find(p, 'pjf-del-err').text()));
+  assert.ok(!/dossier vidé|conservé, vide/.test(p.text()), 'plus de « dossier vidé, conservé »');
+});
+check('#373 : plus d\'état « fichiers seulement » dans la zone', () => {
+  const pj = setPj(); ctx.whoSpace = null; ST.page = 'pj-exe'; const d = pjDelState(pj); d.open = true; d.info = mkInfo(gitClean, { state: 'files' });
+  const p = new N('div'); stPageProjet(p); assert.ok(!/fichiers seulement/.test(p.text()));
+});
+Promise.all(pend).then(() => { if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok'); process.exit(0); }); // le vrai openSettings arme des minuteurs de sondage : sortie explicite

@@ -624,7 +624,7 @@ body.cardsfolded #hsplit { display: none; }
 .pjdel-lists .rm h5 { color: var(--red); } .pjdel-lists .kp h5 { color: var(--green); }
 
 .pjdel-state { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); }
-.pjdel-state.run { color: var(--green); } .pjdel-state.stop { color: var(--muted); } .pjdel-state.files { color: var(--cyan); }
+.pjdel-state.run { color: var(--green); } .pjdel-state.stop { color: var(--muted); }
 
 /* #351 : création suivie dans la boîte « Nouveau projet » (M2 A) */
 .jsteps { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }

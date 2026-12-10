@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"claude-launcher-ng2/core"
 )
@@ -21,13 +22,29 @@ func (a *App) deleteTarget(path, who string) (core.DeleteTarget, bool) {
 	if exe, err := os.Executable(); err == nil {
 		protect = append(protect, exe)
 	}
-	_, _, name, _ := core.SplitProjectPath(conf.Roots, path)
+	base, cat, name, ok := core.SplitProjectPath(conf.Roots, path)
+	if !ok || name == "" || base == "" { // échec fermé : un chemin hors des racines configurées n'est jamais supprimé
+		return core.DeleteTarget{}, false
+	}
+	// Depth : profondeur du projet sous SA racine (catégories + nom). Le garde « c'est un projet connu » (knownProject) exclut une catégorie ;
+	// ici, en plus, tout projet connu situé SOUS ce dossier (projets imbriqués) le protège : on ne supprime jamais un dossier qui en contient un autre (#365, audit m3).
+	depth := 1
+	if cat != "" {
+		depth += len(strings.Split(cat, "/"))
+	}
+	if known := a.projSet.Load(); known != nil { // lecture sans verrou, comme knownProject
+		for other := range *known {
+			if other != path && strings.HasPrefix(other, filepath.Clean(path)+string(filepath.Separator)) {
+				protect = append(protect, other)
+			}
+		}
+	}
 	hasObject := backend != "" && backend != "host"
 	keep, remove := core.DeleteLists(hasObject)
 	return core.DeleteTarget{
-		ID: "admin:" + who + "|" + path, Name: name, Dir: filepath.Clean(path), Roots: conf.Roots, Protect: protect, State: "host", Keep: keep, Remove: remove,
+		ID: "admin:" + who + "|" + path, Name: name, Dir: filepath.Clean(path), Roots: conf.Roots, Depth: depth, Protect: protect, State: "host", Keep: keep, Remove: remove,
 		Session: func() bool { return a.projectOpen(path) || core.RunningCtr(path) != "" },
-		With: func(ctx context.Context, _ core.FilesOp, fn func(context.Context, core.DeleteFS) error) error {
+		With: func(ctx context.Context, _ bool, fn func(context.Context, core.DeleteFS) error) error {
 			return fn(ctx, core.LocalDeleteFS{})
 		},
 		Lock: func() (func(), error) { return core.LockProject(path) },

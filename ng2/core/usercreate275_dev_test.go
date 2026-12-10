@@ -74,7 +74,7 @@ func a1Fake(t *testing.T) (dir string, e Engine) {
 	script := `#!/bin/sh
 [ "$1" = "-H" ] && shift 2
 echo "$*" >> "` + dir + `/calls.log"
-case "$1" in
+` + compReadyDocker + `case "$1" in
   ps) : ;;
   inspect) echo github-9 ;;
   exec)
@@ -104,7 +104,7 @@ func TestEchecDeCreationNeDetruitPasUnDossierExistant275(t *testing.T) {
 			t.Fatalf("%s : clone en échec accepté", name)
 		}
 		b, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
-		rmDir := strings.Contains(string(b), "rm -rf")
+		rmDir := strings.Contains(string(b), "find . -xdev -mindepth 1 -delete") // suppression du dossier par le COMPAGNON (jamais « rm -rf » dans le conteneur du projet)
 		if pre && rmDir {
 			t.Errorf("%s : « rm -rf » lancé sur le dossier de l'utilisateur :\\n%s", name, b)
 		}

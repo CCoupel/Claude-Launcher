@@ -759,8 +759,8 @@ const filesCSP = "sandbox allow-scripts allow-forms allow-modals allow-popups; f
 const FilesPairName = "__claude-launcher__"
 
 // NewFilesHandler : les fichiers des projets de l'ADMIN sous FilesPrefix, forme unique /files/_admin/<catégorie>/<projet>/<chemin
-// relatif à la racine du projet> (#284, ResolveFiles : résolution exacte puis sans casse, ancien nom <catégorie>-<projet> redirigé
-// en 301, autre espace 403, ambiguïté 404). Racine /files/, formes inconnues : 404 ; premier segment en « __ » réservé au launcher
+// relatif à la racine du projet> (#284, ResolveFiles : résolution exacte puis sans casse, ancien nom <catégorie>-<projet> refusé (404, retiré en v7.2.0),
+// autre espace 403, ambiguïté 404). Racine /files/, formes inconnues : 404 ; premier segment en « __ » réservé au launcher
 // (seul /files/__claude-launcher__/pair existe). Règles du serveur de maquettes : lecture seule, rien hors de la racine du projet
 // (liens symboliques compris), éléments sensibles jamais servis ni listés. L'hôte est contrôlé par le serveur web ; session,
 // origine : voir ui/desktop.

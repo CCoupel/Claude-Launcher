@@ -32,7 +32,10 @@ type ut4 struct {
 func ut4Start(t *testing.T) *ut4 { return ut4StartWith(t, "") }
 
 // ut4StartWith : extra = branche supplémentaire du « case » de exec du faux docker (avant le cas par défaut).
-func ut4StartWith(t *testing.T, extra string) *ut4 {
+func ut4StartWith(t *testing.T, extra string) *ut4 { return ut4StartOpt(t, extra, true) }
+
+// ut4StartOpt : companion faux = le compagnon de fichiers des backends est créé et prêt (cas général, LOT-2.2) ; faux pour les tests de refus « compagnon absent ».
+func ut4StartOpt(t *testing.T, extra string, companion bool) *ut4 {
 	t.Helper()
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux absent")
@@ -62,17 +65,30 @@ case "$1" in
     name=""; labels=""
     for a in "$@"; do case "$a" in --name=*) name="${a#--name=}" ;; --label=*) labels="$labels,${a#--label=}" ;; esac; done
     lock; echo "$name|created|img|${labels#,}" >> "$S"; unlock; echo id ;;
-  ps) case "$*" in *State*) cat "$S" ;; *) awk -F"|" '{print $1" "$4}' "$S" ;; esac ;;
+  ps) case "$*" in *"--filter name="*"{{.Names}}"*) nm=""; a=""; for x in "$@"; do [ "$a" = --filter ] && nm="${x#name=}"; a="$x"; done; awk -F"|" -v n="$nm" 'index($1,n){print $1}' "$S" 2>/dev/null; true ;; *cl.companion=files*) fl=""; a=""; for x in "$@"; do [ "$a" = --filter ] && fl="$fl ${x#label=}"; a="$x"; done
+      touch "$S.co"; while IFS= read -r l; do [ -n "$l" ] || continue; ok=1; lab="${l#*|*|*|}"; for q in $fl; do case ",$lab," in *",$q,"*) ;; *) ok=0;; esac; done; [ $ok = 1 ] && echo "$l"; done < "$S.co"; true ;;
+    *State*) cat "$S" ;; *) awk -F"|" '{print $1" "$4}' "$S" ;; esac ;;
+  run) # LOT-2.2 : le compagnon de fichiers est créé par « run -d --name <…>--files-<…> » ; il tourne tout de suite, prêt
+    name=""; labels=""; a=""; for x in "$@"; do case "$a" in --name) name="$x";; --label|-l) labels="$labels,$x";; esac; a="$x"; done
+    [ -f "$F/nocompanion" ] && { echo "docker: refusé (test : compagnon impossible à créer)" >&2; exit 1; }
+    case "$name" in *--files-*) lock; echo "$name|running|fake-image|${labels#,}" >> "$S.co"; unlock; M="$(dirname "$F")/marks"; mkdir -p "$M"; : > "$M/ready"; echo abc123 ;; *) : ;; esac ;;
   start) lock; sed -i "s/^$2|created|/$2|running|/; s/^$2|exited|/$2|running|/" "$S"; unlock ;;
   stop) lock; sed -i "s/^$2|running|/$2|exited|/" "$S"; unlock ;;
-  rm) n=""; for a in "$@"; do case "$a" in rm|-f|-v) ;; *) n="$a" ;; esac; done; [ -n "$n" ] && { lock; sed -i "\\#^$n|#d" "$S"; unlock; } ;;
-  inspect) shift; [ "$1" = "-f" ] && { n="$3"; f="$2"; } || n="$1"; grep -q "^$n|" "$S" || exit 1
-    case "$f" in *cl.boot*) l=$(grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.boot=' | cut -d= -f2); echo "$l|true" ;; *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *Created*) [ -f "$F/execfail" ] && exit 3; cat "$F/created" 2>/dev/null || echo T0 ;; *) echo true ;; esac ;;
+  rm) n=""; for a in "$@"; do case "$a" in rm|-f|-v) ;; *) n="$a" ;; esac; done; [ -n "$n" ] && { lock; sed -i "\\#^$n|#d" "$S"; [ -f "$S.co" ] && sed -i "\\#^$n|#d" "$S.co"; unlock; } ;;
+  inspect) shift; [ "$1" = "-f" ] && { n="$3"; f="$2"; } || n="$1"
+    case "$n" in *--files-*) # compagnon : état à part ($S.co), pour ne jamais se mêler aux conteneurs de projets
+      l=$(grep "^$n|" "$S.co" | head -1); [ -n "$l" ] || { echo "Error: No such object: $n" >&2; exit 1; }
+      lab=$(echo "$l" | cut -d'|' -f4-); g() { printf %s "$lab" | tr ',' '\n' | grep "^$1=" | head -1 | cut -d= -f2; }
+      r=false; echo "$l" | grep -q "|running|" && r=true; echo "$r|$(g cl.companion.def)|$(g cl.user)|$(g cl.image)"; exit 0 ;; esac
+    grep -q "^$n|" "$S" || { echo "Error: No such object: $n" >&2; exit 1; }
+    case "$f" in *cl.boot*) l=$(grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.boot=' | cut -d= -f2); if grep -q "^$n|running|" "$S"; then echo "$l|true"; else echo "$l|false"; fi ;; *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *Created*) [ -f "$F/execfail" ] && exit 3; cat "$F/created" 2>/dev/null || echo T0 ;; *) echo true ;; esac ;;
   cp) [ -f "$F/state.json" ] && tar -C "$F" -cf - state.json || exit 1 ;;
   exec)
     ctr=""; for a in "$@"; do case "$a" in cl-*) ctr="$a"; break ;; esac; done
+    case "$ctr" in *--files-*) exec bash "` + filepath.Join(u.dir, "cexec") + `" "$F" "$@" ;; esac # compagnon : le vrai script, exécuté sur les fichiers du faux
     case "$*" in *"IFS= read -r t"*|*".cl-env."*) cat >> "$F/stdin.log" ;; esac   # #281 : le jeton GitHub n'arrive que par le stdin d'un exec fixe
     case "$*" in
+      *'[ -f "$1" ] && [ ! -L "$1" ]'*) exec bash "` + filepath.Join(u.dir, "cexec") + `" "$F" "$@" ;; # LOT-2.2 : lecture d'un fichier du projet (repli exec du conteneur en marche) : le vrai script
       *"echo present; head -c"*) [ -f "$S.readfail" ] && exit 3; [ -n "$ctr" ] && ! grep -q "^$ctr|running|" "$S" && exit 1; if [ -f "$F/state.json" ]; then echo present; head -c 4097 "$F/state.json"; else echo absent; fi ;;
       *"echo PRESENT"*) [ -f "$F/execfail" ] && exit 3; if env -u TMUX tmux -L ` + u.sock + ` has-session -t =cl 2>/dev/null; then echo PRESENT; else echo ABSENT; fi ;;
       *"set-environment"*|*".cl-env."*) : ;; # la valeur arrive par le stdin (capturé dans stdin.log) : le faux tmux ne la rejoue pas
@@ -89,7 +105,7 @@ case "$1" in
         eval "exec env -u TMUX tmux $args" ;;
       *tee*) cat > "$F/$(basename "$prev")" ;;
 ` + extra + `
-      *"head -c"*) f="$F/$(basename "$prev2")"; [ -f "$f" ] && cat "$f" || exit 1 ;;
+      *"head -c"*) f="$F/$(basename "$prev2")"; [ -f "$f" ] && cat "$f" || exit 3 ;;
       *) : ;;
     esac ;;
   *) : ;;
@@ -98,9 +114,19 @@ esac
 	if err := os.WriteFile(filepath.Join(u.dir, "docker"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(u.dir, "cexec"), []byte(cexec372), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("CL_CTR_SKIP_CLAUDE", "1")
 	ub257DeclareDocker(t, "github-1111", "d", "tcp://93.184.216.34:2376", "")
 	ub257DeclareDocker2(t, "github-2222", "e", "tcp://93.184.216.34:2376")
+	if !companion {
+		_ = os.WriteFile(filepath.Join(u.files, "nocompanion"), nil, 0o644)
+	}
+	if companion {
+		ut4Companion(t, "github-1111")
+		ut4Companion(t, "github-2222")
+	}
 	return u
 }
 
@@ -245,6 +271,12 @@ func TestUT4OuvertureSousLUidEtSansDonneesDuLauncher(t *testing.T) {
 	execs := 0
 	for _, c := range strings.Split(u.calls(), "\n") {
 		if !strings.HasPrefix(c, "ARGV: exec ") {
+			continue
+		}
+		if strings.Contains(c, "--files-") { // compagnon : « exec -i -u uid:gid » sous l'uid du projet (jamais root)
+			if !strings.Contains(c, "-u 2000:2000") {
+				t.Errorf("exec du compagnon hors uid du projet : %s", c)
+			}
 			continue
 		}
 		execs++
@@ -520,4 +552,46 @@ func (u *ut4) logOpenFailure(t *testing.T, user, path string) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Logf("échec d'ouverture de %s : aucun état d'onglet ré-émis par termSync (5 s)", path)
+}
+
+// cexec372 : exécution locale d'un script du COMPAGNON (LOT-2.2). Le dossier du projet /space/PROJETS/<cat>/<proj> est le dossier des fichiers du faux ($F) ; /space → $F/space ;
+// le garde de propriétaire (uid du traitement, 2000) est neutralisé : le dossier appartient à l'utilisateur du test.
+const cexec372 = `#!/bin/bash
+F="$1"; shift; shift # « exec »
+D="$(dirname "$F")" # marqueurs du compagnon ($D/marks) HORS du dossier du projet : la suppression du projet ne les emporte pas
+while [ "${1#-}" != "$1" ]; do case "$1" in -u|-e|-w) shift 2;; *) shift;; esac; done
+shift # nom du conteneur
+rw() { printf %s "$1" | sed -e 's#^\.claude-launcher/##' -e 's#\$1/\.claude-launcher#$1#g' -e "s#/space/PROJETS/[^/ \"']*/[^/ \"']*/\.claude-launcher#$F#g" -e "s#/space/PROJETS/[^/ \"']*/[^/ \"']*#$F#g" -e "s#/var/lib/claude-launcher#$D/marks#g" -e "s#/space#$F/space#g" -e 's#stat -c %u -- "$p"#echo 2000#'; }
+A=(); for x in "$@"; do A+=("$(rw "$x")"); done
+[ -f "$F/../state.readfail" ] && case "${A[*]}" in *state.json*) exit 3;; esac # crochet « lecture de l'état en échec » (state.readfail), lié au fichier lu
+# crochets de test (LOT-2.3) : find -delete interrompu une fois (failfind) ; git absent du compagnon (nogit : PATH réduit, sans git)
+case "${A[*]}" in *"-delete"*) if [ -f "$D/failfind" ]; then rm -f "$D/failfind"; f=$(find "$F" -type f 2>/dev/null | head -1); [ -n "$f" ] && rm -f "$f"; exit 137; fi;; esac
+if [ "${A[0]}" = realpath ]; then o=$("${A[@]}"); r=$?; printf '%s\n' "$o" | sed -e "s#^$F\$#/space/PROJETS/cat/proj#" -e "s#^$F/#/space/PROJETS/cat/proj/#"; exit $r; fi # chemin vu du compagnon (garde « lien » du launcher)
+if [ -f "$D/nogit" ]; then PATH="$D/nogitbin" "${A[@]}"; else "${A[@]}"; fi
+`
+
+// ut4Companion : le compagnon de fichiers du backend de l'utilisateur est créé et prêt (LOT-2.2 : tout fichier d'un projet passe par lui). Le superviseur est global au processus :
+// remis à zéro avant (état d'un test précédent) et après (suppression du compagnon = oubli du superviseur). Les tests de refus (compagnon absent) n'appellent pas cette fixture.
+func ut4Companion(t *testing.T, uid string) {
+	t.Helper()
+	sp, err := core.UserSpace(uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bs, err := sp.LoadBackends()
+	if err != nil || len(bs) == 0 {
+		return
+	}
+	e, ok := core.EngineOf(bs[0])
+	if !ok {
+		return
+	}
+	forget := func() { _ = e.ReconcileCompanion(context.Background(), false, false, true) }
+	forget()
+	t.Cleanup(forget)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := e.EnsureCompanion(ctx); err != nil {
+		t.Fatalf("compagnon du backend %s : %v", bs[0].Name, err)
+	}
 }

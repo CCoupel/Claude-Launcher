@@ -1,12 +1,12 @@
 package core
 
 import (
-	"archive/tar"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -59,6 +59,9 @@ func (e Engine) listObjects() ([]ObjMeta, error) {
 		}
 		var objs []ObjMeta
 		for _, it := range l.Items {
+			if IsCompanionObject(it.Metadata.Name, it.Metadata.Labels) {
+				continue
+			}
 			objs = append(objs, ObjMeta{Name: it.Metadata.Name, Labels: it.Metadata.Labels})
 		}
 		return objs, nil
@@ -78,6 +81,9 @@ func (e Engine) listObjects() ([]ObjMeta, error) {
 			if k, v, ok := strings.Cut(kv, "="); ok {
 				o.Labels[k] = v
 			}
+		}
+		if IsCompanionObject(o.Name, o.Labels) {
+			continue
 		}
 		objs = append(objs, o)
 	}
@@ -198,13 +204,42 @@ func (e Engine) runInCtx(ctx context.Context, d time.Duration, obj string, argv 
 // (reprise sûre). Ne démarre rien, ne touche ni au dossier, ni au PVC, ni au volume (#344, remplace l'ancien DeleteProject).
 func (sp Space) DeleteProjectObject(e Engine, cat, name string) error {
 	obj := e.ObjectName(cat, name)
+	gone, known := e.objectGone(obj)
+	if !known {
+		return errors.New("l'état de l'objet du projet n'a pas pu être lu (réseau ou autorisation) : réessaie, rien n'a été supprimé")
+	}
+	if gone { // reprise après interruption : objet déjà supprimé (réponse DÉFINITIVE de l'API) = succès
+		return nil
+	}
 	if err := e.ownerOf(obj); err != nil {
-		if isObjectAbsent(err) {
-			return nil
-		}
 		return err
 	}
 	return e.removeObject(obj)
+}
+
+// ObjectGone : objectGone pour les appelants hors du paquet.
+func (e Engine) ObjectGone(obj string) (gone, known bool) { return e.objectGone(obj) }
+
+// objectGone : réponse DÉFINITIVE de l'API sur l'existence de l'objet — gone vrai = il n'existe plus ; known faux = réponse impossible (réseau, autorisation, outil absent) : jamais « absent » déduit d'un texte d'erreur.
+// docker/podman : liste filtrée par nom, comparaison EXACTE du nom ; k8s : `get --ignore-not-found`.
+func (e Engine) objectGone(obj string) (gone, known bool) {
+	if e.B.K8s() {
+		out, err := e.output(e.kcmdD(userReadTimeout, "get", "statefulset", obj, "--ignore-not-found", "-o", "name"), maxSmallOut)
+		if err != nil {
+			return false, false
+		}
+		return strings.TrimSpace(string(out)) == "", true
+	}
+	out, err := e.output(e.cmdD(userReadTimeout, "ps", "-a", "--filter", "name="+obj, "--format", "{{.Names}}"), maxSmallOut)
+	if err != nil {
+		return false, false
+	}
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.TrimPrefix(strings.TrimSpace(l), "/") == obj {
+			return false, true
+		}
+	}
+	return true, true
 }
 
 func isObjectAbsent(err error) bool {
@@ -380,30 +415,20 @@ func (e Engine) RefreshUserMeta(cat, name string, now time.Time) error {
 	return e.safeWrite(obj, dir+"/.claude-launcher/state.json", b, maxUserMeta)
 }
 
-// ReadStoppedState : état (state.json) d'un projet docker/podman ARRÊTÉ, lu par « cp » (archive tar sur la sortie, 4 Kio au plus, une seule entrée) ;
+// ReadStoppedState : état (state.json) d'un projet docker/podman ARRÊTÉ, lu par le compagnon (4 Kio au plus) ;
 // jamais exécuté ni démarré. k8s : l'état est dans l'annotation cl.meta (découverte).
 func (e Engine) ReadStoppedState(cat, name string) (*ProjectMeta, error) {
 	if e.B.K8s() {
 		return nil, errors.New("k8s : annotation cl.meta")
 	}
-	obj := e.ObjectName(cat, name)
-	if err := e.VerifyOwner(e.B.uid, obj); err != nil {
+	raw, found, err := e.readProjectFile(UserProjectDir(cat, name)+"/.claude-launcher/state.json", maxUserMeta+1) // par le compagnon (LOT-2.2), jamais « cp » depuis le conteneur du projet
+	if err != nil {
 		return nil, err
 	}
-	// archive tar lue EN FLUX : en-tête d'abord (régulier, taille ≤ 4 Kio), puis au plus 4 Kio ; au-delà la commande est tuée (jamais tout en mémoire)
-	c := e.cmdD(userReadTimeout, "cp", obj+":"+UserProjectDir(cat, name)+"/.claude-launcher/state.json", "-")
-	pipe, err := c.StdoutPipe()
-	if err != nil || c.Start() != nil {
+	if !found {
 		return nil, errors.New("état absent")
 	}
-	defer func() { _ = c.Process.Kill(); _ = c.Wait() }()
-	tr := tar.NewReader(io.LimitReader(pipe, 64<<10))
-	h, err := tr.Next()
-	if err != nil || h.Typeflag != tar.TypeReg || h.Size > maxUserMeta {
-		return nil, errors.New("état illisible")
-	}
-	raw, err := io.ReadAll(io.LimitReader(tr, maxUserMeta+1))
-	if err != nil || len(raw) > maxUserMeta {
+	if len(raw) > maxUserMeta {
 		return nil, errors.New("état illisible")
 	}
 	m, err := ParseProjectState(raw)
@@ -477,6 +502,11 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 		}
 	default:
 		return fmt.Errorf("source inconnue : %q", o.Source)
+	}
+	// les fichiers du projet (marqueur, env.yaml) s'écrivent PAR LE COMPAGNON (LOT-2.2) : il est garanti PRÊT avant la moindre création (jamais de projet à moitié créé ni d'objet retiré faute de compagnon) ; attente
+	// bornée et annulable, refus nommé sinon (user-backends.md §4 bis « Création »)
+	if err := e.awaitCompanion(ctx, progress); err != nil {
+		return err
 	}
 	unlock := lockUserCreate(e.B.uid)
 	released := false
@@ -629,8 +659,16 @@ func (e Engine) DiscardProject(cat, name string) { e.discardProject(cat, name, t
 // l'objet créé par cet appel est retiré.
 func (e Engine) discardProject(cat, name string, removeDir bool) {
 	obj := e.ObjectName(cat, name)
-	if removeDir {
-		_ = e.runIn(obj, "rm", "-rf", "--", UserProjectDir(cat, name))
+	if oerr := e.ownerOf(obj); oerr != nil { // jamais l'objet (ni le dossier) d'un autre : propriété vérifiée comme partout (audit sécurité m6) ; l'échec est dit, pas silencieux
+		log.Printf("création annulée : objet %s non retiré (propriété non vérifiée : %s) — objet orphelin à supprimer", obj, ScrubMessage(oerr.Error()))
+		return
+	}
+	if removeDir { // par le compagnon (seul chemin des fichiers), jamais par le conteneur du projet
+		if p, perr := companionPath(cat, name); perr == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), deleteRemoveTimeout)
+			_ = CompanionDeleteFS{E: e, Cat: cat, Proj: name}.RemoveAll(ctx, p)
+			cancel()
+		}
 	}
 	_ = e.removeObject(obj)
 }
@@ -648,9 +686,12 @@ func (e Engine) MarkUserInitProposed(cat, name string) error {
 	}
 	// exclu de git : ligne ajoutée au .git/info/exclude (lu, complété, réécrit sans suivre de lien)
 	exc := dir + "/.git/info/exclude"
-	cur, _ := e.readUserFile(obj, exc, 64<<10)
+	cur, has, rerr := e.readUserFile(exc, 64<<10)
+	if rerr != nil { // jamais d'écriture sans lecture réussie : un échec de lecture ne doit pas remplacer le fichier existant
+		return nil
+	}
 	if !strings.Contains(string(cur), "/.claude-launcher/init-proposed") {
-		_ = e.safeWrite(obj, exc, append(cur, []byte("/.claude-launcher/init-proposed\n")...), 64<<10+64)
+		_ = e.writeProjectFile(exc, append(cur, []byte("/.claude-launcher/init-proposed\n")...), 64<<10+64, UserFileSum(cur, has)) // condensé : changé entre-temps → refus, rien d'écrit
 	}
 	return nil
 }
@@ -802,6 +843,11 @@ func UserEnvToken(content []byte, exists bool) string {
 
 // WriteUserEnv : écrit l'env.yaml du projet (≤ 64 Kio) sous l'uid du traitement ; l'approbation scellée n'est plus valable (contenu changé : redemandée).
 func (e Engine) WriteUserEnv(cat, name string, content []byte) error {
+	return e.WriteUserEnvIf(cat, name, content, "")
+}
+
+// WriteUserEnvIf : WriteUserEnv avec condensé attendu (UserFileSum du contenu lu à l'ouverture, ou CompanionExpectAbsent) ; fichier changé depuis : ErrCompanionStale, rien n'est écrit.
+func (e Engine) WriteUserEnvIf(cat, name string, content []byte, expectSum string) error {
 	if len(content) > maxUserEnvFile {
 		return errors.New("env.yaml trop gros (64 Kio au plus)")
 	}
@@ -810,7 +856,7 @@ func (e Engine) WriteUserEnv(cat, name string, content []byte) error {
 		return err
 	}
 	e.migrateUserEnv(cat, name, io.Discard) // un env.yaml seulement à la racine est d'abord déplacé : jamais deux fichiers (le repli de lecture reste sans ambiguïté)
-	return e.safeWrite(obj, UserEnvPathOf(cat, name, "env.yaml"), content, maxUserEnvFile)
+	return e.writeProjectFile(UserEnvPathOf(cat, name, "env.yaml"), content, maxUserEnvFile, expectSum)
 }
 
 // ProjectKeptError : la création a échoué après la création du conteneur ; le projet est conservé arrêté (règle #302). Drapeau explicite pour l'appelant (newJob.kept), sans lire le texte du message.

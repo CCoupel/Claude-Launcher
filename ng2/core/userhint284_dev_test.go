@@ -55,8 +55,9 @@ func TestResolveFiles284(t *testing.T) {
 		{FilesAdminID, "/files/_admin/", adm, 404, "", ""},
 		{FilesAdminID, "/files/_admin/TEST/", adm, 404, "", ""},
 		{FilesAdminID, "/files/_admin/TEST/inconnu/x", adm, 404, "", ""},
-		{FilesAdminID, "/files/TEST-alpha/doc/m.html", adm, 301, "/files/_admin/TEST/alpha/doc/m.html", ""},
-		{FilesAdminID, "/files/TEST-alpha", adm, 301, "/files/_admin/TEST/alpha/", ""},
+		{FilesAdminID, "/files/TEST-alpha/doc/m.html", adm, 404, "", ""}, // ancienne forme retirée en v7.2.0
+		{FilesAdminID, "/files/TEST-alpha", adm, 404, "", ""},
+		{FilesAdminID, "/files/test-alpha/a/b/c", adm, 404, "", ""}, // jamais 403 « autre espace » : rien n'est révélé
 		{FilesAdminID, "/files/x-dup/y", adm, 404, "", ""},
 		{FilesAdminID, "/files/alice/cat/proj/x", adm, 403, "", ""},
 		{FilesAdminID, "/files/_admin/TEST/alpha/../../etc", adm, 404, "", ""},
@@ -65,8 +66,8 @@ func TestResolveFiles284(t *testing.T) {
 		{"alice", "/files/Alice/cat/proj/", usr, 0, "", ""},
 		{"alice", "/files/alice/cat/proj", usr, 301, "/files/alice/cat/proj/", ""},
 		{"alice", "/files/alice/CAT/PROJ/x", usr, 0, "", "x"},
-		{"alice", "/files/cat/proj/readme.md", usr, 301, "/files/alice/cat/proj/readme.md", ""}, // ancienne forme de l'utilisateur
-		{"alice", "/files/proj/readme.md", usr, 404, "", ""},                                    // forme courte supprimée
+		{"alice", "/files/cat/proj/readme.md", usr, 404, "", ""}, // ancienne forme de l'utilisateur retirée en v7.2.0
+		{"alice", "/files/proj/readme.md", usr, 404, "", ""},     // forme courte supprimée
 		{"alice", "/files/_admin/TEST/alpha/x", usr, 403, "", ""},
 		{"alice", "/files/bob/cat/proj/x", usr, 403, "", ""},
 		{"alice", "/files/TEST-alpha/x", usr, 404, "", ""}, // jamais l'espace de l'admin

@@ -5,6 +5,9 @@
 ## Actives
 | Composant | Feature | Fichier | Version | Relation |
 |-----------|---------|---------|---------|----------|
+| backend_settings | #363 réglages du backend avec compagnon, version sans onglets (validée 2026-12-07) | v7.2.0/ui/backend_settings__compagnon.html | 7.2.0 | — |
+| project_delete | #363 suppression d'un projet par le compagnon, version sans onglets (validée 2026-12-07) | v7.2.0/ui/project_delete__compagnon.html | 7.2.0 | — |
+| user_backend | #363 compagnon de fichiers par utilisateur × backend (validée 2026-12-07) | v7.2.0/architecture/user_backend__compagnon_fichiers.html | 7.2.0 | — |
 | project_tree | #309 cause d'un arrêt visible sur la ligne du projet — B pastille de cause (validée 2026-12-02) | v7.1.1/ui/project_tree__cause_arret.html | 7.1.1 | complète la ligne projet #275 M2 A (non versée à docs/mockup) |
 | team_card | #250 modèle et effort d'un teammate — A menu sur « modèle · effort » + entrée Défaut, fenêtre native et web (validée 2026-11-25) | v6.9.0/ui/team_card__modele_effort.html | 6.9.0 | complète `v6.5.0/ui/team_card__masquage_par_projet_v2.html` |
 | team_card | #250 modèle et effort d'un teammate — A menu tmux au clic + entrée Défaut, coque tmux (validée 2026-11-25) | v6.9.0/ui/team_card__modele_effort_coque.html | 6.9.0 | complète `v6.5.0/ui/team_card__masquage_par_projet_v2.html` |

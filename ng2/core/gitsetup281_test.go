@@ -55,6 +55,7 @@ esac
 	t.Setenv("CL_CTR_SKIP_CLAUDE", "1")
 	e = Engine{rcBackend(t)}
 	_ = os.WriteFile(filepath.Join(dir, "ps.out"), []byte(e.ObjectName("cat", "p")+" cl.launcher=ng2 cl.user=github-9\n"), 0o644)
+	coCompanion372(t, dir, e)
 	return dir, e
 }
 

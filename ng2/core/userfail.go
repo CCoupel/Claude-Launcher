@@ -58,7 +58,7 @@ func FailKindOf(msg string) string {
 
 // NewProjectFail : échec daté, message filtré (ScrubMessage), assaini (contrôles et balises remplacés) et borné à 300 caractères.
 func NewProjectFail(msg string, at time.Time) ProjectFail {
-	msg = SanitizeFailText(ScrubMessage(msg))
+	msg = SanitizeFailText(maskPhaseSecrets(msg)) // secrets masqués AVANT l'assainissement (#365, audit m1)
 	return ProjectFail{Kind: FailKindOf(msg), Msg: msg, At: at.UTC()}
 }
 
@@ -77,12 +77,16 @@ func SanitizeFailText(msg string) string {
 	return msg
 }
 
-// badTextRune : caractère jamais affiché ni rangé dans une cause — contrôles C0 et DEL, contrôles C1 (U+0080–009F), balises, marques et isolats bidirectionnels (U+061C, U+200E/F, U+202A–202E, U+2066–2069 : ils réordonnent l'affichage).
+// badTextRune : caractère jamais affiché ni rangé dans une cause — contrôles C0 et DEL, contrôles C1 (U+0080–009F), balises, marques et isolats bidirectionnels (U+061C, U+200E/F, U+202A–202E, U+2066–2069 : ils réordonnent l'affichage), séparateurs de ligne/paragraphe U+2028/2029 et caractères invisibles U+200B–200D, U+FEFF (#365, point 31).
 func badTextRune(r rune) bool {
 	switch {
 	case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || r == '<' || r == '>':
 		return true
 	case r == 0x061C || r == 0x200E || r == 0x200F || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069):
+		return true
+	case r == 0xAD || r == 0x034F || r == 0x180E || (r >= 0x2060 && r <= 0x2064) || (r >= 0xFFF9 && r <= 0xFFFB) || (r >= 0xE0001 && r <= 0xE007F): // césure conditionnelle, jonction de graphèmes, séparateur mongol, invisibles mathématiques, balises Unicode
+		return true
+	case r == 0x2028 || r == 0x2029 || (r >= 0x200B && r <= 0x200D) || r == 0xFEFF:
 		return true
 	}
 	return false

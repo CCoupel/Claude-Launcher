@@ -1454,3 +1454,45 @@ Projet hôte de l'admin : l'annulation n'est possible **que jusqu'au démarrage*
   premières lignes du tableau), elle affiche « Ta session a expiré. Reconnecte-toi puis vérifie l'arbre : la création a
   pu aboutir côté serveur. » avec les boutons « Fermer » et « Se reconnecter » (recharge la page) ; sur `5xx`, le
   message de la 3e ligne. Jamais le formulaire vidé : « Revenir au formulaire » le rend tel qu'il était.
+
+## v7.2.0 — LOT-2 : compagnon de fichiers (#363)
+
+> Référence : `user-backends.md` §4 bis (compagnon), §3 « Pools » (volume partagé), §10 (`refused`) ;
+> `project-delete.md` §2. Maquettes retenues : `v7.2.0/ui/backend_settings__compagnon.html` (M1 B),
+> `v7.2.0/ui/project_delete__compagnon.html` (M2 A).
+
+### Ligne de l'arbre (`tree`) — `filesOp` **[REMOVED, BREAKING]**
+- Le champ de ligne `filesOp: "read" | "write"` (#353) et l'indicateur « ◐ lecture… / ◐ écriture… » sont retirés :
+  un projet fermé n'est plus démarré pour lire ou écrire ses fichiers, sa ligne reste « fermé ».
+- L'état interne `files` ne paraît plus dans l'état d'un projet (`LiveState`).
+- **Le client natif et le serveur doivent être à la même version** : un client v7.1.1 ignore simplement l'absence du
+  champ ; un client v7.2.0 face à un serveur v7.1.1 n'affiche plus l'indicateur (sans erreur).
+
+### `backendStates` — champ `companion` et raison `shared` **[CHANGED]**
+- Par backend, en plus des champs existants :
+  `"companion": { "state": "running|starting|error|paused|absent", "phase": "tools", "kind": "tools|image|storage|shared|unreachable|newer|crashloop", "msg": "…", "image": "debian:12", "missing": ["git"], "claudeVisible": true, "machine": "srv2", "since": "2026-12-07T10:00:00Z", "retryAt": "2026-12-07T10:04:00Z" }`
+  (`phase` seulement en `starting`, `kind`/`msg` seulement en `error`, `missing` = outils standard absents après
+  échec, ex. `["git"]` ou `["gh:norepo"]` ; `claudeVisible` seulement en repli moteur ancien docker/podman, §4 bis).
+- Repli moteur ancien : ligne d'information « ℹ `.claude` visible (moteur sans sous-chemin de volume : mets à jour
+  docker ≥ 26 / podman ≥ 5) » sous la ligne « Compagnon » (M1 B, écran 5), pastille 📂 inchangée (en marche).
+- Pool à volume non partagé : `state: "refused"`, `reason: "shared"`, `text` = message nommé + remède
+  (`user-backends.md` §10).
+- Affichage (M1 B) : ligne « Compagnon » dans la fiche du backend (état, image, phase « ⏳ installation des outils
+  standard… », cause, « ↻ Recréer ») ; pastille 📂 dans la liste des backends (verte en marche, orange en démarrage,
+  jaune pour un outil manquant, rouge en erreur).
+
+### `backendCompanionRecreate` **[NEW]**
+Arguments : `{ "backend": "<nom>" }` (propriétaire du backend). Résultat : `{ "ok": true }` ou
+`{ "ok": false, "msg": "…" }` (ex. « attente de 2 opérations en cours » au-delà du drain de 2 min, « backend refusé »).
+Drain puis suppression et recréation du compagnon, sans toucher au stockage ; audit `backend.companion.recreate`.
+
+### `projectSettings` / `projectApply` d'un projet fermé **[CHANGED]**
+- `env.yaml` lu et écrit **par le compagnon**, sans démarrer le projet ; mêmes formes de réponse.
+- Compagnon indisponible : `{ "ok": false, "field": "companion", "msg": "compagnon de fichiers du backend « <b> » : <cause>" }` ;
+  la page Environnement l'affiche dans sa boîte avec un lien vers la fiche du backend.
+
+### `projectDeleteInfo` / `projectDelete` **[CHANGED]**
+- Formes inchangées (`project-delete.md` §2.1). Compagnon indisponible ou git absent du compagnon :
+  `projectDeleteInfo` → `{ "ok": false, "msg": "…", "blockKind": "companion|git" }` sans `token` (`blockKind` : `companion` = compagnon indisponible, `git` = git absent du compagnon ; champ structuré, l'interface ne déduit jamais la cause du texte) ; `projectDelete` → refus avant toute étape,
+  `steps` vide (M2 A).
+- L'étape `dossier` ne rend plus jamais « dossier vidé, conservé (point de montage) ».

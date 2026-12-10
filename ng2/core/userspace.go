@@ -148,6 +148,7 @@ func (s Space) LoadBackends() ([]BackendConf, error) {
 		if err := userFieldsOK(c); err != nil { // défense en profondeur : le fichier a pu être posé hors de l'API (S14, S29)
 			return nil, err
 		}
+		c.CompanionImg = companionImageFrom(b)
 		c.user, c.vault, c.uid = true, s.VaultDir(), s.UID // S15 / S16 : son coffre, jamais celui de l'admin ni le ServiceAccount
 		out = append(out, c)
 	}
@@ -255,6 +256,7 @@ type Trace struct {
 	Category  string    `json:"category"` // cl.category
 	FirstSeen time.Time `json:"first_seen"`
 	LastSeen  time.Time `json:"last_seen"`
+	DirID     string    `json:"dir_id,omitempty"` // identité du dossier (<périphérique>:<inode>) enregistrée avant une suppression : preuve de propriété de la reprise (project-delete.md §2.6)
 }
 
 type tracesFile struct {
@@ -319,6 +321,9 @@ func (s Space) RecordTrace(t Trace) error {
 		for i, o := range f.Traces {
 			if sameTrace(o, t) {
 				t.FirstSeen = o.FirstSeen
+				if t.DirID == "" {
+					t.DirID = o.DirID // la découverte ne perd jamais l'identité enregistrée
+				}
 				f.Traces[i] = t
 				return s.writeTraces(p, f)
 			}
@@ -852,4 +857,23 @@ func runAsOK(be map[string]any) bool {
 // PurgeProjectTrace : efface la trace d'un projet précis (backend, catégorie, nom) — action « Purger » ; aucune commande vers le backend.
 func (s Space) PurgeProjectTrace(backend, cat, project string) (int, error) {
 	return s.purge(func(t Trace) bool { return t.Backend == backend && t.Category == cat && t.Project == project })
+}
+
+// SetTraceDirID : enregistre l'identité du dossier dans la trace du projet (créée si absente) — preuve de propriété d'une reprise de suppression.
+func (s Space) SetTraceDirID(backend, kind, object, cat, project, id string) error {
+	return s.RecordTrace(Trace{Backend: backend, Kind: kind, Object: object, Category: cat, Project: project, DirID: id})
+}
+
+// TraceDirID : identité du dossier enregistrée dans la trace du projet ("" : aucune trace ou aucune identité).
+func (s Space) TraceDirID(backend, cat, project string) string {
+	ts, err := s.LoadTraces()
+	if err != nil {
+		return ""
+	}
+	for _, t := range ts {
+		if t.Backend == backend && t.Category == cat && t.Project == project {
+			return t.DirID
+		}
+	}
+	return ""
 }

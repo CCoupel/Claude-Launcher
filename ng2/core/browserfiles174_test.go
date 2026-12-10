@@ -106,14 +106,14 @@ func TestFilesHandlerFormeProjet(t *testing.T) {
 			t.Errorf("%s : %d %.40q (404 attendu)", p, c, b)
 		}
 	}
-	// un autre espace (403) ; l'ancienne forme <catégorie>-<projet> est redirigée vers l'espace de la session (301)
+	// un autre espace (403) ; l'ancienne forme <catégorie>-<projet> est retirée (v7.2.0) : 404 sans redirection
 	for _, p := range []string{"/files/inconnu/doc/m.html", "/files" + proj + "/doc/m.html", "/files/autre-login/QUALIF/factice-1/doc/m.html"} {
 		if c, _, _ := do(p); c != 403 {
 			t.Errorf("%s : %d (403 attendu)", p, c)
 		}
 	}
-	if c, _, hd := do("/files/" + legacy + "/doc/m.html"); c != 301 || hd.Get("Location") != "/files/"+name+"/doc/m.html" {
-		t.Errorf("ancienne forme : %d %q", c, hd.Get("Location"))
+	if c, _, hd := do("/files/" + legacy + "/doc/m.html"); c != 404 || hd.Get("Location") != "" {
+		t.Errorf("ancienne forme : %d %q (404 sans redirection attendu)", c, hd.Get("Location"))
 	}
 	// redirection et liste : jamais le chemin interne
 	c, _, hd := do("/files/" + name + "/doc")

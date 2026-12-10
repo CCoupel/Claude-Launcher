@@ -18,7 +18,7 @@ func TestAnnulationNomPrisNeRetirePasLObjetExistant351(t *testing.T) {
 	script := `#!/bin/sh
 [ "$1" = "-H" ] && shift 2
 echo "$*" >> "` + dir + `/calls.log"
-case "$1" in
+` + compReadyDocker + `case "$1" in
   ps) : ;;
   inspect) echo github-9 ;;
   create) sleep 0.4; echo "Conflict. The container name is already in use by container abc" >&2; exit 1 ;;
@@ -32,7 +32,15 @@ exit 0
 	e := Engine{rcBackend(t)}
 	sp, _ := UserSpace("github-9")
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
+	go func() { // annulation PENDANT le `create` (le compagnon est vérifié avant : on attend l'appel, jamais un délai fixe)
+		for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if b, _ := os.ReadFile(filepath.Join(dir, "calls.log")); strings.Contains(string(b), "\ncreate ") || strings.HasPrefix(string(b), "create ") {
+				break
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+	}()
 	err := sp.CreateProjectFull(ctx, e, "cat", "p", CreateOpts{Source: "empty"})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("erreur = %v, attendu context.Canceled", err)
@@ -50,7 +58,7 @@ exit 0
 func TestCreateNomPrisRefusType351(t *testing.T) {
 	unixOnly(t)
 	dir := t.TempDir()
-	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\ncase \"$1\" in\n  ps) echo \"cl-96c3d93c-cat-p cl.launcher=ng2,cl.user=github-9,cl.category=cat,cl.project=p\" ;;\n  inspect) echo github-9 ;;\nesac\nexit 0\n"
+	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\n" + compReadyDocker + "case \"$1\" in\n  ps) echo \"cl-96c3d93c-cat-p cl.launcher=ng2,cl.user=github-9,cl.category=cat,cl.project=p\" ;;\n  inspect) echo github-9 ;;\nesac\nexit 0\n"
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

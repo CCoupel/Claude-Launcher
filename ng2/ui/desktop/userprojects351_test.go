@@ -15,6 +15,9 @@ import (
 func up351Hook(t *testing.T, dir, old, inj string) {
 	t.Helper()
 	p := filepath.Join(dir, "docker")
+	if _, err := os.Stat(filepath.Join(dir, "docker.base")); err == nil { // enveloppe du compagnon : le faux d'origine est docker.base
+		p = filepath.Join(dir, "docker.base")
+	}
 	b, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +48,10 @@ func up351Wait(t *testing.T, u *ub257, user, state string) map[string]any {
 	t.Helper()
 	var j map[string]any
 	for dl := time.Now().Add(40 * time.Second); time.Now().Before(dl); time.Sleep(100 * time.Millisecond) {
-		if j = up351Job(t, u, user); j != nil && j["state"] == state {
+		if j = up351Job(t, u, user); j != nil && (j["state"] == state || j["state"] == "failed") { // « failed » est terminal : inutile d'attendre 40 s
+			if j["state"] != state {
+				t.Fatalf("le job a échoué au lieu d'atteindre %q : %v", state, j)
+			}
 			return j
 		}
 	}
@@ -68,6 +74,7 @@ func up351Start(t *testing.T) *ub257 {
 	u.raw = true // ces tests vérifient la forme asynchrone elle-même
 	up275Docker(t, u.dir)
 	ub257DeclareDocker(t, "github-1111", "d", "tcp://93.184.216.34:2376", "")
+	ub257Companion(t, u.dir, "github-1111")
 	return u
 }
 
@@ -110,6 +117,12 @@ func TestUserCreateBusyEtCancel351(t *testing.T) {
 	sp, _ := core.UserSpace("github-1111") // QA 6.2 sc.52.3 : une découverte pendant la création a rangé la trace du projet
 	if err := sp.RecordTrace(core.Trace{Backend: "d", Kind: "docker", Object: "cl-un", Project: "un", Category: "cat"}); err != nil {
 		t.Fatal(err)
+	}
+	// le compagnon est vérifié AVANT toute création : l'annulation visée ici est celle d'un objet déjà créé (appel `create` du faux, en cours) — on l'attend, jamais un délai fixe
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if cl, _ := os.ReadFile(filepath.Join(u.dir, "calls.log")); strings.Contains(string(cl), "\ncreate ") || strings.HasPrefix(string(cl), "create ") {
+			break
+		}
 	}
 	if _, rc, _ := u.call(t, "alice", "createCancel", map[string]any{"job": r1["job"]}); rc["ok"] != true {
 		t.Fatalf("createCancel : %v", rc)

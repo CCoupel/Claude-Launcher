@@ -2,6 +2,71 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261210b] — v7.2.0 : retrait du repli des anciennes adresses `/files` (#284, Q1bis)
+
+- **[BREAKING]** `web-server.md` §Q1bis : les anciennes formes `/files/<catégorie>-<projet>/…`, `/files/<catégorie>/<projet>/…` et `/files/<projet>/…` répondent `404` (plus de `301`, jamais `403`) ; la forme courante et son `301` « sans `/` final » sont inchangés.
+
+## [20261210] — v7.2.0 : « Voir le backend » (correctif de la QA Chrome 7.2.0.5, #372)
+
+- **[CHANGED]** `user-backends.md` §6 « Voir le backend » : présélection du backend du projet par nom exact (`envBackend` puis `backend`), égalité stricte, demande consommée à l'ouverture (jamais reportée) ; test `pj_tab343` (#372) et `pj_delete344` (#373).
+
+## [20261208] — v7.2.0 LOT-3 : mineurs de la revue et de l'audit LOT-6 (#365)
+
+- **[CHANGED]** `user-backends.md` §6 : `badTextRune` filtre aussi U+2028/2029, U+200B–200D, U+FEFF ; masquage des phases : `pass`/`passphrase`/`pat`/`cred`, `echo <secret> |`, options courtes `-u`/`-p` (liste blanche étroite) ; réduction de `cl.meta` : cause à 120 puis 60 caractères avant de vider l'équipe.
+- **[CHANGED]** `user-backends.md` : limite connue du masquage des phases — mots de passe en argument POSITIONNEL (`htpasswd -b`, `mysqladmin password`…) non détectables ; à fournir par variable d'environnement ou fichier de secret (#365).
+- **[CHANGED]** `user-backends.md` §6 : masquage des phases — normalisation (invisibles, espaces exotiques, pleine chasse) AVANT le masque, cause d'arrêt masquée, valeurs à guillemets mixtes/espace échappée (audit court LOT-3, #365). `project-delete.md` : garde admin = projet connu + protégé par ses projets imbriqués, `RemoveAll` local exige un chemin absolu nettoyé.
+- **[CHANGED]** `user-backends.md` §6 : valeur à guillemet non fermé masquée jusqu'à la fin de ligne, marques combinantes retirées avant le masque ; limites connues : homoglyphes et secrets sans clé reconnaissable (vérification security LOT-3, #365).
+- **[CHANGED]** `user-backends.md` §6 : guillemet non fermé masqué aussi sans `=` (`PASS "abc S`, `-p"abc S`), cause d'arrêt masquée avant le nettoyage de `ScrubMessage` (#365).
+- **[CHANGED]** `user-backends.md` §6 : jeton coupé par un invisible/combinant reconnu en entier (ScrubMessage sur la copie normalisée, original rendu seulement si rien n'a changé) ; guillemet non fermé multi-ligne et `su -c 'cmd -pS` analysés (#365, #375).
+- **[CHANGED]** `project-delete.md` : Windows — valeur épinglée de `core.hooksPath` = fichier nul du système (`NUL`), chemin réel comparé sans tenir compte de la casse (CI Windows #365/#373).
+- **[CHANGED]** `user-backends.md` §6 : env.yaml illisible (compagnon indisponible) ≠ « absent » : `envLocked`/`envLockReason`/`envUnreadable`/`envBackend`, enregistrement refusé ; échecs d'exec du compagnon traduits en causes nommées (jamais « exit status N »). `project-delete.md` : codes 16/17 du script de suppression (QA Chrome 7.2.0.4, #372/#373).
+- **[CHANGED]** `project-delete.md` §2.6 : suppression locale revérifiée avant `RemoveAll` (F2) ; `Depth` pour la garde de l'admin (I3).
+
+## [20261207] — v7.2.0 LOT-2 : conteneur compagnon de fichiers (#363) — plan `plan-v7.2.0.md`, ADR 0002
+
+- **[NEW]** `user-backends.md` §4 bis « Routage des fichiers d'un projet » (LOT-2.2, #372) — toute lecture/écriture de fichier du dossier d'un projet par le compagnon, ouvert ou fermé ; écriture de `env.yaml` avec condensé attendu (`conflict`) ; verrou d'écriture par projet ; `cl-tmux.conf` dans `/tmp` du conteneur du projet ; compagnon absent/pas prêt = refus nommé immédiat (création en tâche de fond) ; exception à valider : lecture seule de repli par exec si le conteneur du projet tourne, aucune écriture hors compagnon.
+- **[CHANGED]** `user-backends.md` §5 bis : « Couleur », mise en page et « masquer inactif » d'un projet arrêté sont acceptés (écrits par le compagnon, aucun démarrage ; verrou par projet + condensé) (LOT-2.2, #372).
+- **[CHANGED]** `user-backends.md` §4 bis « État et interface » : liste des `kind` d'erreur du compagnon complétée (`newer`, `crashloop`, alignée sur `desktop-dispatch.md` §11) (#372).
+- **[NEW]** `user-backends.md` §4 bis « Suppression d'un projet par le compagnon » (LOT-2.3, #373) ; **[REMOVED]** mode « fichiers » (`filesOp`, `KeptEmpty`, `WithFilesAction`) ; `project-delete.md` §2.6 : ordre objet → dossier entier → entrées, reprise sur trace, verrou par projet partagé avec les écritures.
+- **[NEW]** `projectDeleteInfo` : champ `blockKind` (`companion` | `git`) dans la réponse de blocage (`project-delete.md` §2.1, `desktop-dispatch.md`) (LOT-2.3, #373).
+- **[CHANGED]** `project-delete.md` §2.6 (revue de l'audit) : sortie de `git config --list` vide ou sans les 4 `-c` épinglés refusée (échec fermé) ; `trace2.*` en liste noire ; `discardProject` borné par `deleteRemoveTimeout`, échec de `ownerOf` journalisé ; limites connues documentées.
+- **[CHANGED]** `project-delete.md` §2.6 (audit sécurité LOT-2) : vérification git par `git config --list --no-includes -z` (liste noire de clés exécutables, `commondir`/`config.worktree`/`worktreeConfig` refusés, échec fermé) ; identité du dossier opposée dans le même exec que la suppression (code 15) ; `Run`/lectures du compagnon limités au dossier du projet, arguments fixes ; `discardProject` : propriété vérifiée + dossier par le compagnon ; écriture compagnon : composants contrôlés avant `mkdir`, taille exacte avant `mv` ; lecture : chemin réel ; repli de lecture durci.
+- **[CHANGED]** `user-backends.md` §4 bis (LOT-2.3, revue 3) : création d'un projet = compagnon garanti prêt AVANT toute création (attente bornée 2 min, annulable, refus nommé, rien de créé en cas d'échec) ; compagnon identifié côté launcher par `cl.companion=files` + `cl.user` + `cl.backend` (jamais le seul filtre du moteur).
+- **[CHANGED]** `project-delete.md` §2.6 (LOT-2.3, revue 2) : `dir_id` = `v2:<inode>[:<naissance>]` (sans périphérique ; ancien format `dev:inode` refusé, échec fermé) ; « absent » seulement si le plus proche ancêtre est traversable ; `Run` du compagnon = git durci de lecture épinglé ; message de refus de reprise : « Dossier conservé : Purger n'efface que la trace ».
+- **[CHANGED]** `project-delete.md` §2.6 (LOT-2.3, revue) : « absent » seulement sur réponse définitive (code 3) ; identité du dossier (`dir_id`) enregistrée dans la trace avant la suppression de l'objet et exigée à la reprise ; suppression `cd` + `find .` (pas de suivi de lien intermédiaire) ; `traces.json` : champ `dir_id` ajouté (`Trace`).
+- **[CHANGED]** `projectSettings` / `projectApply` (projet fermé) : plus d'état transitoire « fichiers » ni de démarrage ; refus nommé compagnon indisponible.
+- **[CHANGED]** `user-backends.md` §4 bis « Nom » — compagnon nommé `cl-<h8>--files-<backend>` (double tiret impossible pour un projet) ; ancien nom `cl-<h8>-files` migré à la réconciliation (#371 cycle 2).
+- **[CHANGED]** `user-backends.md` §4 bis — limites du compagnon k8s `500m/512Mi` (128 Mi : OOMKilled en boucle sur la QUALIF 7.2.0.1, #371) ; ressources dans l'empreinte de définition (recréation des compagnons existants) ; `backendStates.companion` : `state: error`, `kind: crashloop` (≥ 3 redémarrages ET CrashLoopBackOff en cours ou dernier arrêt OOMKilled/Error de ≤ 15 min) avec `msg` nommé et `since` — **sans `retryAt`** ; lecture du pod refusée : `starting` + `msg` nommant le droit `get pods`.
+- **[ADDED]** `backendStates.companion.since` (RFC3339, ancienneté de l'état) et `retryAt` (RFC3339, prochain nouvel essai des outils) ; `since` aussi pour un backend `refused` — pour les bandeaux de la maquette M1 B (#371).
+- **[ADDED]** `desktop-dispatch.md` `backendStates.companion.machine` (pool : machine qui porte le compagnon) — implémentation Batch 1 (#371).
+- **[NEW]** `user-backends.md` §4 bis — compagnon de fichiers par utilisateur × backend (StatefulSet / conteneur
+  permanent `cl-<h8>--files-<backend>` (nom revu au cycle 2 ci-dessous), sans port, `PROJETS/` monté, jamais `.claude` hors repli moteur ancien, labels sans `cl.launcher=ng2`) ; jeu
+  d'outils standard installé par `UserToolsEssential` à l'identique (`cl.boot` des projets inchangé) ; `setpriv`
+  prérequis d'image ; superviseur, drain, verrous et atomicité.
+- **[BREAKING]** `user-backends.md` §3 « Pools » / §5 point 5 — le volume d'un pool docker/podman doit être **partagé**
+  entre ses machines (vérifié par repère) ; refus à l'enregistrement.
+- **[CHANGED]** `user-backends.md` §10 — état `refused`, nouvelle raison `shared` : pool non conforme **même déjà
+  enregistré**, projets intacts, seul « Fermer » permis, levée au premier test réussi.
+- **[BREAKING]** `user-backends.md` §5 bis — état transitoire « fichiers » **retiré** (`CL_START_MODE`,
+  `/etc/cl-files-only`, ramasse-miettes, « ◐ lecture/écriture », plafonds d'actions) ; branche `files` du script
+  dormante ; nettoyage unique à la migration.
+- **[CHANGED]** `user-backends.md` §6 — réglages, `state.json` et suppression d'un projet (fermé ou ouvert) lus et
+  écrits par le compagnon, sans démarrage.
+- **[BREAKING]** `desktop-dispatch.md` v7.2.0 / `user-backends.md` §11 — champ `filesOp` et état `files` retirés de la
+  ligne de `tree` (client et serveur à la même version).
+- **[NEW]** `desktop-dispatch.md` / `user-backends.md` §11 — `backendCompanionRecreate {backend}` ; `backendStates` :
+  champ `companion`, `reason: shared`.
+- **[CHANGED]** `project-delete.md` §2 — ordre vérification → **objet** → **dossier (par le compagnon, entièrement)**
+  → entrées ; « dossier vidé, conservé » **retiré** ; compagnon ou git indisponible → **refus avant toute
+  suppression** (M2 A) ; reprise sur la trace.
+- **[CHANGED]** `user-backends.md` §12 — règle 14 (compagnon jamais vu comme un projet, aucune commande root sur le
+  contenu, aucune écriture hors du dossier du projet, aucun démarrage pour un réglage).
+- **[ADDED]** `v8-regle-unique.md` — note : nom et montage du compagnon à reprendre au jalon V0.
+- **[CHANGED]** `user-backends.md` §4 bis / §11 / §12, ADR 0002 (décisions Q1/Q2 du 2026-12-07) — **repli moteur
+  ancien** docker/podman sans sous-chemin de volume : volume entier monté, **`.claude` visible** (risque accepté),
+  détection par version puis essai, `backendStates.companion.claudeVisible`, audit `backend.companion.fallback`, garde
+  de chemin refusant `/space/.claude` même en repli ; `state.json` lu et écrit par le compagnon (confirmé).
+
 ## [20261206] — LOT-6.3 v7.1.1 (#361, mineurs 21 et 22)
 
 - **[CHANGED]** `user-backends.md` §5 bis : version `cl.boot` illisible ou absente = ancien conteneur (environnement livré

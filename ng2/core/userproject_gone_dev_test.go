@@ -104,7 +104,7 @@ func TestSafeWriteRetriesContainerGone(t *testing.T) {
 // Échec de démarrage lié à l'environnement (outils manquants) : le projet est CONSERVÉ — objet arrêté (stop), jamais supprimé (aucun rm), cause nommée, « rouvre » proposé.
 func TestCreateKeepsProjectOnToolsMissing(t *testing.T) {
 	r, sp, e := ptools(t)
-	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\necho \"$*\" >> " + r.log + "\n" +
+	script := "#!/bin/sh\n[ \"$1\" = \"-H\" ] && shift 2\necho \"$*\" >> " + r.log + "\n" + compReadyDocker +
 		"case \"$1\" in\n  exec) case \"$*\" in *tools-missing*) echo 'tools-missing: tmux git' ;; esac ;;\n  create) echo newid ;;\n  ps) : ;;\n  inspect) echo true ;;\n  *) : ;;\nesac\nexit 0\n"
 	_ = os.WriteFile(filepath.Join(r.dir, "docker"), []byte(script), 0o755)
 	err := sp.CreateProjectFull(t.Context(), e, "cat", "outils", CreateOpts{Source: "empty"})

@@ -1,122 +1,23 @@
 {
+  "status": "in_progress",
   "type": "FEATURE",
-  "description": "Démarrer le milestone v7.1.1 — Validations pods neufs et finitions",
-  "status": "completed",
-  "branch": "milestone/v7.1.1",
-  "version": "7.1.1",
-  "started_at": "2026-12-02T11:08:51Z",
-  "updated_at": "2026-12-07T09:10:00Z",
-  "delivered": "v7.1.1 en PROD le 2026-12-07 (PR #366, merge 66fefec, tag v7.1.1, helm rév. 11)",
-  "cycles": 2,
+  "version": "7.2.0",
+  "branch": "milestone/v7.2.0",
+  "milestone_num": 43,
+  "started_at": "2026-12-07T10:46:22Z",
+  "updated_at": "2026-12-07T12:44:26Z",
+  "plan": ".claude/workflow/plan-v7.2.0.md",
+  "cycles": 0,
   "issue_nums": [
-    304,
-    309,
-    312,
-    313,
-    314,
-    315,
-    317,
-    318,
-    319,
-    320,
-    325,
-    328,
-    329,
-    330,
-    331,
-    332,
-    333,
-    334,
-    335,
-    336,
-    337,
-    338,
-    339,
-    340,
-    341,
-    342,
-    343,
-    344,
-    345,
-    346,
-    347,
-    348,
-    349,
-    351,
-    353,
-    354,
-    356,
-    357,
-    358,
-    359,
-    360,
-    361,
-    362,
-    364
+    367,
+    270,
+    368,
+    371,
+    372,
+    373,
+    363,
+    365
   ],
-  "milestone_num": 42,
-  "plan": ".claude/workflow/plan-v7.1.1-rev3.md",
-  "phases": {
-    "clarification": {
-      "status": "completed",
-      "skipped": false
-    },
-    "plan": {
-      "status": "completed",
-      "report": "_work/reports/plan-v7.1.1.md",
-      "timestamp": "2026-12-02T11:26:32Z"
-    },
-    "dev-backend": {
-      "status": "pending",
-      "sha": "fce5de0",
-      "handoff": "_work/handoff/dev-backend-lot1.md"
-    },
-    "dev-frontend": {
-      "status": "pending"
-    },
-    "test-writer": {
-      "status": "pending",
-      "sha": "7e799ed",
-      "handoff": "_work/handoff/test-writer-lot1.md"
-    },
-    "review": {
-      "status": "pending",
-      "report": "_work/reports/code-review-lot1.md"
-    },
-    "qa": {
-      "status": "pending",
-      "report": "_work/reports/qa-lot1.md"
-    },
-    "doc": {
-      "status": "pending",
-      "sha": "fbcb27f"
-    },
-    "deploy-qualif": {
-      "status": "pending",
-      "steps": {
-        "build": {
-          "status": "completed"
-        },
-        "publish": {
-          "status": "completed"
-        },
-        "deploy": {
-          "status": "completed"
-        }
-      }
-    },
-    "deploy-prod": {
-      "status": "completed",
-      "steps": {
-        "publish": {
-          "status": "completed"
-        },
-        "deploy": {
-          "status": "completed"
-        }
-      }
-    }
-  },
   "cadrage": {
     "intensite": "complet",
     "test_writer": true,
@@ -131,284 +32,57 @@
       "qa",
       "doc-updater"
     ],
-    "valide": "GATE 2 rev3 (2026-12-02)"
+    "valide": "GATE 2 (2026-12-07)"
+  },
+  "phases": {
+    "clarification": {
+      "status": "completed"
+    },
+    "plan": {
+      "status": "completed",
+      "report": "_work/reports/plan-v7.2.0.md"
+    },
+    "dev": {
+      "status": "in_progress"
+    }
   },
   "lots": {
-    "current": null,
+    "current": "LOT-2.1",
     "items": {
       "LOT-1": {
         "status": "validated",
         "issues": [
-          317,
-          318,
-          319,
-          313,
-          314,
-          315,
-          312
-        ],
-        "note": "push et CI en attente"
+          367,
+          270,
+          368
+        ]
       },
-      "LOT-2": {
-        "status": "validated",
+      "LOT-2.1": {
+        "status": "in_progress",
         "issues": [
-          304,
-          327,
-          329,
-          330,
-          333,
-          334
-        ],
-        "note": "gate OK 14/14, QUALIF 7.1.1.3"
+          371
+        ]
+      },
+      "LOT-2.2": {
+        "status": "pending",
+        "issues": [
+          372
+        ]
+      },
+      "LOT-2.3": {
+        "status": "pending",
+        "issues": [
+          373,
+          363
+        ]
       },
       "LOT-3": {
-        "status": "validated",
+        "status": "pending",
         "issues": [
-          309,
-          325,
-          320
-        ],
-        "note": "gate OK 2026-12-03, #309 scénarios N/T"
-      },
-      "LOT-4": {
-        "status": "validated",
-        "issues": [
-          328,
-          329,
-          330,
-          331,
-          332,
-          333,
-          334,
-          335,
-          336,
-          337,
-          338,
-          339,
-          340,
-          341,
-          342,
-          343,
-          344,
-          345,
-          346,
-          347,
-          348,
-          349,
-          351,
-          353,
-          354,
-          355,
-          356,
-          357,
-          358,
-          359
-        ],
-        "qualif": "7.1.1.17",
-        "note": "validé GATE 4A-4D ; sous-lots LOT-4.1/4.2/4.3 ; QUALIF 7.1.1.17 ; #350/#352 annulées",
-        "gate_order": [
-          "LOT-4A",
-          "LOT-4B",
-          "LOT-4C"
-        ],
-        "gates": {
-          "LOT-4A": {
-            "status": "pending",
-            "issues": [
-              328,
-              338,
-              340
-            ],
-            "depends_on": "aucune (indépendant de #347)",
-            "humain": {
-              "procedure": "tests/procedures/ui-desktop/environnement-projet-328/environnement-projet.md",
-              "scenarios": {
-                "328": [
-                  "1",
-                  "2",
-                  "3",
-                  "4",
-                  "5",
-                  "6",
-                  "7 QA-CHROME",
-                  "8 AUTO"
-                ],
-                "338": [
-                  "9"
-                ],
-                "340": [
-                  "11",
-                  "13",
-                  "15"
-                ]
-              }
-            }
-          },
-          "LOT-4B": {
-            "status": "pending",
-            "issues": [
-              339,
-              345,
-              346,
-              347
-            ],
-            "depends_on": "GATE LOT-4A + #347 corrigé et cycle QUALIF",
-            "humain": {
-              "procedure": "tests/procedures/ui-desktop/environnement-projet-328/environnement-projet.md",
-              "scenarios": {
-                "339": [
-                  "10",
-                  "12"
-                ],
-                "345": [
-                  "16"
-                ],
-                "346": [
-                  "16"
-                ],
-                "347": [
-                  "À ÉCRIRE après correction (vue fusionnée avec les paramètres globaux)"
-                ]
-              }
-            }
-          },
-          "LOT-4C": {
-            "status": "pending",
-            "issues": [
-              337,
-              342
-            ],
-            "depends_on": "GATE LOT-4B",
-            "humain": {
-              "procedure": "tests/procedures/ui-desktop/environnement-projet-328/environnement-projet.md",
-              "scenarios": {
-                "337": [
-                  "14"
-                ],
-                "342": [
-                  "À ÉCRIRE (menu final et menu dégradé), QA-CHROME possible"
-                ]
-              }
-            }
-          }
-        },
-        "labels_valid_humaine_a_poser": [
-          337,
-          345,
-          346
-        ],
-        "labels_valid_humaine_apres_scenario": [
-          347,
-          342
-        ],
-        "sublots": {
-          "LOT-4.1": {
-            "status": "validated"
-          },
-          "LOT-4.2": {
-            "status": "validated"
-          },
-          "LOT-4.3": {
-            "status": "validated"
-          }
-        },
-        "gate_4D": "validé (utilisateur)"
-      },
-      "LOT-5": {
-        "status": "validated",
-        "issues": [
-          343,
-          344
-        ],
-        "depends_on": "GATE LOT-4C",
-        "plan": "_work/reports/plan-lot5-20261204-101500.md",
-        "contract": "contracts/project-delete.md",
-        "mockups": {
-          "M1": "_work/mockup/v7.1.1/ui/config_ui__onglet_projet.html (A)",
-          "M2": "_work/mockup/v7.1.1/ui/config_ui__supprimer_projet.html (A)"
-        },
-        "sublots": {
-          "LOT-5.1": {
-            "status": "validated",
-            "issues": [
-              343
-            ],
-            "qa_parallelizable": true
-          },
-          "LOT-5.2": {
-            "status": "validated",
-            "issues": [
-              344
-            ],
-            "qa_parallelizable": false,
-            "security_audit": true
-          }
-        },
-        "team_extra": [
-          "security (ponctuel, audit LOT-5.2)"
-        ],
-        "note": "GATE plan LOT-5 validé 2026-12-04 (P1 remplacer projectDelete, P2 projet admin host même page, P3 sous-lots) ; livré après validation LOT-4 ; code #343 conservé (341ca26, 67d8e54)",
-        "qualif": "7.1.1.24",
-        "gate": "validé 2026-12-06 (22 OK, 0 KO)"
-      },
-      "LOT-6": {
-        "status": "completed",
-        "issues": [
-          331,
-          332,
-          335,
-          336,
-          351,
-          360,
-          361,
-          362,
-          364
-        ],
-        "plan": "_work/reports/plan-lot6-20261206-141505.md (rév. 2, copie .claude/workflow/plan-lot-6.md)",
-        "gate": "validé 2026-12-07 (14 OK, 0 KO), QUALIF 7.1.1.29",
-        "sublots": {
-          "LOT-6.1": {
-            "status": "validated",
-            "issues": [
-              360,
-              331,
-              332,
-              364
-            ],
-            "note": "QA VALIDATED ; #360 #332 #364 VALIDE ; #331 ferme (non reproduit)"
-          },
-          "LOT-6.2": {
-            "status": "validated",
-            "issues": [
-              351,
-              335
-            ],
-            "note": "VALID-HUMAINE #335 #351, GATE unique fin de 6.3",
-            "valid_humaine": [
-              351,
-              335
-            ]
-          },
-          "LOT-6.3": {
-            "status": "validated",
-            "issues": [
-              336,
-              361,
-              362
-            ],
-            "note": "#336 #361 #362 EN COURS ; VALID-HUMAINE (robustesse-projets-336-361-362, sc. 61-70)",
-            "valid_humaine": [
-              336,
-              361,
-              362
-            ]
-          }
-        },
-        "note": "#355 différé jusqu au conteneur compagnon #363 (LOT-7)",
-        "security": "audit LOT-6 : OK AVEC RÉSERVES 91/100 ; F1 F2 I1-I3 suivis dans #365",
-        "qualif": "7.1.1.29"
+          365
+        ]
       }
-    },
-    "note": "LOT-7 (#363, #355) déplacé vers milestone v7.2.0 (2026-12-07) ; v7.1.1 = LOT-1 à 6"
-  }
+    }
+  },
+  "note": "qa parallele a la revue : oui LOT-1/LOT-3, non LOT-2 ; VALID-HUMAINE LOT-2 ; ponctuels infra, security ; issue P6 = #374 (backlog)"
 }

@@ -120,7 +120,7 @@ mkdir -p -- "$d" || exit 2
 if [ -L "$t" ] || [ -d "$t" ] || [ -p "$t" ] || [ -S "$t" ] || [ -b "$t" ] || [ -c "$t" ]; then exit 5; fi
 tmp=$(mktemp -- "$d/.cl-tmp.XXXXXX") || exit 2
 trap 'rm -f -- "$tmp"' EXIT
-head -qc "$1" | tee -- "$tmp" >/dev/null
+head -qc "$1" | tee -- "$tmp" >/dev/null || exit 2
 mv -f -- "$tmp" "$t" && trap - EXIT`
 
 // userWriteScript : userWriteSrc sur UNE ligne (journaux d'exec lisibles : la commande et son chemin restent ensemble).
@@ -130,6 +130,9 @@ var userWriteScript = strings.ReplaceAll(userWriteSrc, "\n", "; ")
 func (e Engine) safeWrite(obj, path string, content []byte, max int) error {
 	if len(content) > max {
 		return errors.New("contenu trop gros")
+	}
+	if _, _, _, ok := projectRel(path); ok { // fichier du dossier d'un projet : par le compagnon (LOT-2.2), ouvert ou fermé
+		return e.writeProjectFile(path, content, max, "")
 	}
 	deadline := time.Now().Add(goneRetryFor)
 	for {

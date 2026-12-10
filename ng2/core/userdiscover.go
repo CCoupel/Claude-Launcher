@@ -17,7 +17,7 @@ import (
 // UserProject : un projet découvert.
 type UserProject struct {
 	Backend, Kind, Object, Category, Project string
-	Running                                  bool // le projet est OUVERT (démarrage complet) — jamais vrai pour le mode « fichiers » (état interne transitoire, #353)
+	Running                                  bool // le projet est OUVERT (démarrage complet) — jamais vrai pour un reste du mode « fichiers » de v7.1.1 (FilesMode, refermé par la migration)
 	FilesMode                                bool // le conteneur tourne en mode « fichiers seulement » : ni « running » ni fermé tout à fait (une action est en cours)
 	Image                                    string
 	Meta                                     *UserMeta    // dernier état connu, lisible projet arrêté (cl.meta) ; nil si absent ou illisible
@@ -31,6 +31,9 @@ type UserProject struct {
 // userProjectFrom : valide les labels d'un objet et rend le projet, ou faux (objet à ignorer).
 func (e Engine) userProjectFrom(object string, labels map[string]string) (UserProject, bool) {
 	cat, proj := labels["cl.category"], labels["cl.project"]
+	if IsCompanionObject(object, labels) { // le compagnon de fichiers n'est jamais un projet, une trace, une charge ni compté dans maxProjects
+		return UserProject{}, false
+	}
 	if labels["cl.launcher"] != "ng2" || labels["cl.user"] != e.B.uid || labels["cl.backend"] != e.B.Name || labels["cl.state"] == "old" ||
 		!userSegRE.MatchString(cat) || !userSegRE.MatchString(proj) || UserObjName(e.B.uid, cat, proj) != object {
 		return UserProject{}, false
@@ -137,9 +140,6 @@ func (e Engine) discoverDocker() ([]UserProject, error) {
 		}
 		if p, ok := e.userProjectFrom(f[0], labels); ok {
 			p.Running, p.Image = f[1] == "running", labels["cl.image"]
-			if _, inAction := FilesOpOf(p.Object); inAction && p.Running { // docker : le registre des actions dit que ce conteneur n'est démarré que pour une action « fichiers »
-				p.Running, p.FilesMode = false, true
-			}
 			ps = append(ps, p)
 		}
 	}
@@ -223,13 +223,21 @@ func ParseUserMeta(raw []byte) (ProjectMeta, error) { return ParseProjectState(r
 func BuildClMeta(m ProjectMeta) (string, error) {
 	b, err := json.Marshal(m)
 	if err == nil && len(b) > maxUserMeta && m.Fail != nil {
-		// la cause d'arrêt ne fait jamais échouer l'écriture ni ne se perd : réduction ordonnée — message de la cause à 120 caractères, puis équipe vidée (#336)
+		// la cause d'arrêt ne fait jamais échouer l'écriture ni ne se perd : réduction ordonnée — message de la cause à 120 caractères, puis à 60, puis seulement l'équipe vidée (#336, #365)
 		f := *m.Fail
 		if r := []rune(f.Msg); len(r) > 120 {
 			f.Msg = string(r[:119]) + "…"
 		}
 		m.Fail = &f
 		b, err = json.Marshal(m)
+		if err == nil && len(b) > maxUserMeta { // d'abord la cause ramenée à 60 caractères (#365, point 32) : l'équipe n'est vidée qu'en dernier recours
+			f2 := *m.Fail
+			if r := []rune(f2.Msg); len(r) > 60 {
+				f2.Msg = string(r[:59]) + "…"
+			}
+			m.Fail = &f2
+			b, err = json.Marshal(m)
+		}
 		if err == nil && len(b) > maxUserMeta {
 			m.Team = []string{}
 			b, err = json.Marshal(m)

@@ -107,6 +107,26 @@ rien n'est écrit. YAML illisible, ancres / alias / fusion `<<`, clés en double
   - ssh, `type: ssh` et pools cités par un backend k8s sont refusés (P13) ;
   - les identifiants (TLS) et le `volume` du backend valent pour **toutes** les machines du pool : mêmes certificats, et
     un volume du même nom à créer sur chaque machine.
+- **Volume partagé exigé** **[BREAKING v7.2.0, #363 — décisions P2/P3 du 2026-12-07]** : le volume d'un backend sur
+  un pool doit montrer **le même contenu** sur toutes les machines (NFS, MooseFS monté puis volume `local` en
+  `o=bind`…). Un projet peut être placé sur n'importe quelle machine (§5 « Projet d'un utilisateur sur un pool »), et un
+  seul compagnon de fichiers (§4 bis) sert tout le pool.
+  - **Vérification par repère**, sans démarrer de projet :
+    1. sur la 1re machine joignable hors drain, un conteneur éphémère (`--rm`, `--network none`, image générique, uid du
+       backend) écrit `PROJETS/.cl-companion/id` (jeton aléatoire de 128 bits) ;
+    2. sur chaque autre machine, un conteneur éphémère **en lecture seule** relit ce fichier ;
+    3. même jeton partout → partagé.
+  - **Où** : enregistrement (`configSave`, `userBackendAdd`) d'un backend de pool et toute modification de son pool
+    (machine ajoutée) ; étape « volume partagé entre les machines » de `backendTest` (1 jeton du plafond par machine,
+    comme les autres étapes) ; réconciliation au démarrage du launcher.
+  - **Refus à l'enregistrement**, rien n'est écrit : « pool « `<p>` » : le volume « `<v>` » n'est pas partagé entre
+    les machines (`<m2>` ne voit pas le repère écrit sur `<m1>`) : utilise un volume partagé (NFS, MooseFS…) visible à
+    l'identique sur chaque machine ».
+  - **Pool déjà enregistré non conforme** : backend **`refused`** (§10, raison `shared`), dès le premier constat ;
+    voir §10 pour l'effet sur ses projets. Levée au premier test qui voit le repère partout.
+  - **Machine injoignable** : l'état est « injoignable », **jamais** « non partagé » (pas de faux refus). **Pool d'une
+    seule machine** : conforme d'office.
+  - Le repère est le **seul** fichier écrit par le launcher hors `PROJETS/<cat>/<proj>/` (§12).
 - **Plafonds des pools** **[CHANGED — décision utilisateur après l'audit sécurité du cycle 3, M1 ; remplace « pas de
   plafond propre » (Q2)]** :
   - **10 machines par pool** au plus. Au-delà → refus nommé « pool « `<p>` » : N machines, la limite est de M par
@@ -495,6 +515,201 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   - **Hook et hint** : inchangés chez l'admin. Le hook est déjà posé par `SyncBrowserHook(ClaudeDir())`, et `/files/_admin/…`
     est commun aux admins.
 
+## 4 bis. Compagnon de fichiers **[NEW v7.2.0, #363]**
+
+Le **compagnon** est un conteneur permanent, sans session, **un par utilisateur × backend**. C'est **le seul chemin**
+par lequel le launcher lit et écrit les fichiers des projets de ce backend (`env.yaml`, `trust.json`, `state.json`,
+`init-proposed`, `.git/info/exclude`, migration de `env.yaml`), vérifie git et supprime un dossier, **projet ouvert ou
+fermé** (P5). Il remplace l'état transitoire « fichiers » (§5 bis, **[REMOVED v7.2.0]**) : un réglage, un affichage ou
+une suppression ne démarre plus jamais le conteneur d'un projet. Décision et argumentaire : `docs/adr/0002-conteneur-compagnon.md`.
+
+### Objet
+
+| Point | Règle |
+|---|---|
+| Granularité | 1 par utilisateur × backend. Pool docker/podman : **1 pour le pool**, sur une machine du pool (volume partagé exigé, §3 « Pools »). |
+| Nom | **[CHANGED #371 cycle 2]** `cl-<h8>--files-<backend>` (lisible : utilisateur et backend). Le **double tiret** après `h8` est impossible pour un projet (`cl-<h8>-<cat>-<proj>`, catégorie non vide ne commençant pas par « - ») : aucune collision, quel que soit le projet. `<backend>` : le nom du backend s'il est déjà un label DNS de 24 caractères au plus, sinon son slug (17 car.) + `-` + 6 hex de son condensé (deux backends, deux noms) ; au plus 50 caractères, label DNS-1123, pod `-0` et hostname < 63. Labels `cl.companion` / `cl.user` / `cl.backend` inchangés (jamais `cl.launcher=ng2`). **Migration** : l'ancien nom `cl-<h8>-files` (QUALIF 7.2.0.1) est reconnu par ses labels ; à la réconciliation, un objet de ce backend à un autre nom, ou en double, est supprimé et remplacé (jamais deux compagnons pour un utilisateur × backend) ; le compagnon d'un autre backend n'est jamais touché. |
+| Labels | `cl.companion=files`, `cl.user`, `cl.backend`, `cl.companion.def=<schéma>.<empreinte>` (image, version de la définition, uid/gid, montage). **Jamais `cl.launcher=ng2`** : le compagnon n'est **jamais** vu comme un projet, ni une trace, ni compté dans `users.maxProjects`, la charge d'un pool (`userLoad`) ou la purge. |
+| k8s | StatefulSet, 1 réplique. Volume = PVC du backend (§4) en **`subPath: PROJETS`** sur `/space/PROJETS`, **jamais `.claude`**. `securityContext` comme les projets (`drop ALL` + cinq capacités, `privileged: false`), `runAsUser: 0` pour le pid 1 et les exec. Aucun Service, aucun port, `automountServiceAccountToken: false`. Ressources `requests 10m/32Mi`, `limits 500m/512Mi` **[CHANGED #371 cycle 2]** (128 Mi était dépassé par l'installation des outils standard : OOMKilled en boucle, QUALIF 7.2.0.1) ; les ressources font partie de la définition (`cl.companion.def`) : les compagnons existants sont recréés. **Boucle de redémarrage** : au moins 3 redémarrages du conteneur ET (attente `CrashLoopBackOff` en cours, OU dernier arrêt `OOMKilled`/`Error` datant de 15 min au plus — `lastState.terminated.finishedAt` ; `restartCount` ne redescend jamais, un pod sain redémarré il y a longtemps reste `running`) (lecture `get pod`, droit `pods: get` déjà exigé et vérifié par `backendTest`, §3 « Droits vérifiés ») → état `error`, `kind: crashloop`, cause nommée (« tué en boucle : mémoire insuffisante (OOMKilled, N redémarrages) »), `since`, **sans `retryAt`** (aucune action automatique : seul « Recréer » agit) ; jamais « démarrage… » sans fin. Lecture du pod impossible (droit `get pods` manquant) : état `starting` avec `msg` « état du pod illisible : vérifie le droit « get pods » du backend (Tester) ». Nom de backend : un nom brut ne finit jamais par `-<6 hex>` (forme réservée aux noms réduits). docker/podman : aucune limite posée par le launcher, pas de OOM de son fait. **Aucun nouveau verbe RBAC** (la Role requise, §3 « Droits vérifiés », couvre `statefulsets` et `pods/exec`). |
+| docker / podman | Conteneur `--restart unless-stopped`, réseau par défaut **sans port publié** (le réseau sortant sert seulement à l'installation des outils standard), capacités et options de sécurité des projets. Volume du backend en **sous-chemin `PROJETS`** (docker `--mount=type=volume,src=<volume>,dst=/space/PROJETS,volume-subpath=PROJETS` ; podman `subpath=PROJETS`), sans `.claude`. **Repli « moteur ancien »** (risque accepté par l'utilisateur le 2026-12-07, ADR 0002) : moteur sans sous-chemin de volume → le compagnon monte le **volume entier sur `/space`** (mêmes chemins `/space/PROJETS/…`), **`.claude` visible** ; ce n'est pas une erreur bloquante (voir « Repli moteur ancien » ci-dessous). |
+| Montage et nouveaux projets | Le compagnon monte **`PROJETS/` entier** : un nouveau projet est un sous-dossier visible immédiatement, **sans nouveau montage ni recréation**. La définition (`cl.companion.def`) ne dépend jamais de la liste des projets. |
+| Image | `defaults.image` de l'utilisateur, sinon l'image par défaut de la plateforme (`DefaultImages`) ; **jamais l'image d'un projet**. Prérequis d'image, comme pour les projets : `sh`, coreutils (`test`, `head`, `tee`, `mktemp`, `mv`, `rm`, `mkdir`, `realpath`, `rmdir`, `ls`), `find` GNU (`-printf`, `-xdev`, `-delete`), `setpriv` (k8s). |
+
+### Repli moteur ancien (docker / podman sans sous-chemin de volume)
+
+- **Détection**, à chaque création ou recréation du compagnon : version du moteur (`docker version` ≥ 26, `podman
+  version` ≥ 5 → sous-chemin) ; version illisible ou inférieure → **essai** de création avec le sous-chemin ; refus de
+  l'option par le moteur (erreur typée ou code de sortie de `create`, jamais un texte de sortie libre) → repli. Un
+  moteur mis à jour repasse en sous-chemin à la recréation suivante (la définition `cl.companion.def` inclut le mode de
+  montage).
+- **Exposé** : `backendStates.companion.claudeVisible: true` ; ligne « Compagnon » de la fiche du backend (M1 B) :
+  « ℹ `.claude` visible (moteur sans sous-chemin de volume : mets à jour docker ≥ 26 / podman ≥ 5) ».
+- **Journalisé** : entrée d'audit `backend.companion.fallback {backend, engine, version}` à chaque création en repli,
+  et ligne du journal du launcher.
+- **Gardes inchangés, et renforcés en repli** :
+  - toute opération passe à l'**uid du projet** (`exec -u`), jamais root sur le contenu ;
+  - chemins **construits par le launcher**, limités à `/space/PROJETS/<cat>/<proj>` (profondeur 2) ; `realpath` égal
+    exactement au chemin attendu ;
+  - **refus explicite** de tout chemin dont le `realpath` est `/space/.claude` ou en dessous, et de tout chemin hors de
+    `/space/PROJETS/`, **même en repli** (garde de chemin, avant toute commande) ;
+  - aucune opération du launcher ne lit ni n'écrit `.claude` par le compagnon ; le pid 1 (`sleep`) ne lit rien.
+- **Risque résiduel accepté** : un processus sous l'uid du backend dans le compagnon pourrait lire `.claude`
+  (connexion claude, historique). Le compagnon n'exécute que les commandes fixes du launcher (pas de session, pas de
+  code de l'utilisateur, git durci) ; l'accès au compagnon exige déjà les identifiants du backend, qui donnent le même
+  accès au volume. Revue par `security` à l'audit de fin de lot.
+
+### Démarrage
+
+1. pid 1 **root** : vérification de `setpriv` (`setpriv … true`, comme l'étape 3 des projets) et des prérequis
+   (`command -v`). Manquant → marqueur de cause `tools-missing:<outils>`, compagnon en erreur `tools` « outils
+   manquants : … ».
+2. **Jeu d'outils standard** des projets, `tmux git curl sudo gh` (`github-cli` sur apk), installé par la constante
+   **`UserToolsEssential`** (§4 étape 4 des projets) **incluse à l'identique** : seulement ce qui manque, une
+   transaction, `CL_PKG_TIMEOUT` (120 s), repli paquet par paquet (90 s), paquets des dépôts de l'image. Installation
+   dans le système de fichiers **du compagnon**, jamais sous `PROJETS/`. Marqueurs `phase` (`tools`) et
+   `tools-missing` (dont `gh:norepo`) dans un dossier de marqueurs **propre au compagnon** (hors `PROJETS/`), lus par
+   les mêmes fonctions que les projets.
+   - **Rien d'autre de l'étape 4** : ni sudoers ni règle `NOPASSWD` (`sudo` présent sans aucun droit), ni `gh auth`,
+     ni `passwd`, ni phase `env`, ni paquets ou `setup` de l'utilisateur, ni session, ni `on_start`, ni jeton.
+   - **Le script de démarrage des projets (`UserBootstrapScript`) n'est pas modifié** : `cl.boot` et son empreinte
+     restent inchangés (test d'empreinte), aucune question de mise à niveau n'est posée aux projets existants.
+3. pid 1 remplacé par `setpriv` vers l'**uid du backend** (`sleep`) : aucun processus root ne reste.
+
+### Exécution des opérations
+
+- Chaque opération est un **exec** dans le compagnon, qui entre en root puis passe **aussitôt à l'uid du projet**
+  (docker/podman `exec -u <uid>:<gid>` ; k8s `setpriv --reuid=<uid> --regid=<gid> --clear-groups --inh-caps=-all`).
+  uid/gid lus sur l'objet du projet (ou la trace). **Aucune commande en root sur le contenu** ; git toujours sous l'uid
+  du projet, avec `gitHardEnv`.
+- **Gardes** : chemin construit par le launcher sous `/space/PROJETS/<cat>/<proj>` ; le dossier doit **exister** (il
+  n'est créé qu'à la création du projet) et appartenir à l'uid du projet ; aucun lien dans le chemin (`realpath`) ;
+  `GuardDeleteDirDepth` (profondeur 2) pour la suppression ; aucune écriture hors `PROJETS/<cat>/<proj>/`.
+- Écriture : `userWriteSrc` (contenu par stdin, ≤ 64 Kio, temporaire dans le même dossier puis `mv`), **condensé
+  attendu** : fichier changé depuis la lecture → refus « modifié depuis l'affichage : recharge », rien n'est écrit.
+- Les exec comptent dans `AcquireExec` (40 par utilisateur). Le registre « 2 actions par identité » de l'état
+  transitoire disparaît avec lui.
+
+### Routage des fichiers d'un projet **[NEW LOT-2.2, #372 / #363-b]**
+
+- **Tout** fichier du dossier d'un projet (`/space/PROJETS/<cat>/<proj>/…` : `.claude-launcher/env.yaml`,
+  `env-template.yaml`, `trust.json`, `state.json`, `init-proposed`, `.git/info/exclude`) est lu et écrit **par le
+  compagnon** (exec sous l'uid du projet), projet **ouvert ou fermé** : plus de démarrage « fichiers », plus de lecture
+  par exec dans le conteneur du projet. Le launcher ne crée jamais le dossier du projet (refus « dossier du projet
+  absent »).
+- **Hors routage** : `/space/.claude/…` (hook de `settings.json`, config de `gh`/git, P4), écrits par les chemins de
+  l'ouverture ; `cl-tmux.conf` est écrit dans **`/tmp/cl-tmux.conf` du conteneur du projet** (plus dans le volume).
+- **Compagnon absent ou pas prêt** : **refus nommé immédiat** « compagnon de fichiers du backend « <b> » : <cause> »
+  (jamais d'attente) ; le launcher lance en tâche de fond la création/le démarrage du compagnon pour que le réessai
+  aboutisse, sans démarrer le projet. **Exception explicite (à valider)** : projet **en marche**, **lecture seule** de repli par exec dans son
+  conteneur (Ouvrir et F5 ne dépendent pas du compagnon) ; **jamais d'écriture** hors compagnon (refus nommé). L'attente (30 s) ne vaut que pour une opération arrivée
+  pendant un drain/une recréation.
+- **Écriture** `env.yaml` avec **condensé attendu** : `sha256` du contenu lu à l'ouverture, ou `absent` ; fichier changé
+  depuis → refus « modifié depuis l'affichage : recharge » (`conflict`), rien n'est écrit. Les autres écritures (trust,
+  state, marqueurs) sont sans condensé.
+- **Verrou d'écriture par projet** (`ProjectFileKey` = utilisateur|backend|catégorie|projet) : les écritures d'un même
+  projet sont sérialisées (attente 30 s au plus, puis refus nommé) ; la suppression (LOT-2.3) prendra le même verrou en
+  `TryLock`. **Ordre des verrous** : cycle de vie (partagé) → verrou de projet ; la recréation prend toujours
+  `flight` après le verrou de cycle de vie exclusif.
+
+### Suppression d'un projet par le compagnon **[NEW LOT-2.3, #373 / #363-c]**
+
+- Ordre (`project-delete.md` §2.6) : vérification (compagnon prêt, git présent, empreinte git, garde du dossier) →
+  **objet** (conteneur / StatefulSet, jamais le volume) → **dossier entier supprimé par le compagnon** → entrées du
+  launcher (la trace en dernier). Aucun démarrage du projet.
+- **Suppression du dossier** : exec dans le compagnon sous l'uid du projet, garde `companionGuardSrc` (chemin
+  `/space/PROJETS/<cat>/<proj>` exactement, dossier présent, propriétaire = uid, `realpath` égal, aucun lien), puis
+  `find <dossier> -xdev -mindepth 1 -delete` et `rmdir` ; jamais `.claude`, jamais hors du dossier du projet (le
+  chemin est reconstruit par le launcher et comparé, aucun repli). Délai long (15 min), reprise sûre : un `find`
+  interrompu laisse un dossier partiel, la relance (trace gardée) le termine ; dossier déjà absent = étape sautée.
+- **Masquage des secrets des phases (#365)** : en plus des noms de clés (`key`, `token`, `secret`, `password`, `pwd`,
+  `credential`, `auth`), sont masqués les noms courts `pass`, `passphrase`, `pat`, `cred` (seuls ou en composant : `GH_PAT=`,
+  `db_pass:` ; jamais « path » ; nom éventuellement entre guillemets : JSON), le secret de `echo|printf <secret> |` et de
+  `<<<`, et la valeur des options courtes `-u` / `-p` (séparée, `=` ou collée) — **par défaut**. Les enveloppes (`sudo`, `doas`,
+  `env`, `nohup`, `exec`, `time`, `nice`, `timeout`, `xargs`…) sont traversées (leurs options ignorées, la commande enveloppée
+  évaluée) ; `su -c` / `sh -c` / `bash -c` : la chaîne interne est analysée. Liste blanche par **couple commande + option** :
+  `mkdir -p`, `ls -p`, `cp -p`, `install -p`, `tar -p`, `git -p`, `ps -p/-u`, `useradd -u`, `usermod -u`, `id -u`, `mktemp -u`,
+  `git -p/-u`, `find -p…/-u…`, `sort -u`, `python -u`, `pip -U`, `cd -P` (chemin absolu = même commande) ; `useradd -p` / `usermod -p` (mot de passe) sont masqués. Tout le reste :
+  masqué (faux positifs cosmétiques acceptés, ex. `docker run -p`). Options longues à valeur secrète masquées (`=` ou séparée) : `--user`, `--proxy-user`, `--password`, `--passwd`, `--pass`, `--token`, `--secret`, `--api-key`, `--apikey`, `--auth`. **Normalisation AVANT masque** (`maskPhaseSecrets`, donc `SafeJobMessage`, `cl.meta`, `phaseDetail`, cause d'arrêt `NewProjectFail`) : invisibles et bidi retirés, espaces exotiques (U+00A0, U+2000–200A, U+202F, U+205F, U+3000) et C1 en espace, U+2028/2029 en retour à la ligne, ASCII pleine chasse (U+FF01–FF5E) ramené à l'ASCII ; valeurs `NOM=…` à guillemets mixtes ou à espace échappée (`PASS=a\ S`, `PASS="a"'S b'`) masquées en entier. **Limites connues** : la sortie est monoligne (ScrubMessage coupe au premier retour à la ligne : la ligne suivante n'est jamais affichée) et toute valeur entre guillemets qui n'est pas un simple nom est masquée (`mkdir -p "/a b"` → `mkdir -p "…"`, comportement préexistant) ; homoglyphes cyrillique/grec dans un nom de clé, et secrets sans clé reconnaissable (`htpasswd -b f u S`, ni jeton connu ni ≥ 40 caractères) non détectables ; un guillemet non fermé masque jusqu'à la fin de ligne (`PASS="abc S`, `token: "abc S`, `PASS "abc S`, `-p"abc S`) ; un segment qui commence par une option est évalué comme option ; marques combinantes (Mn/Me) retirées de la copie servant au masque seulement : si le masque ne change rien, le texte ORIGINAL est rendu tel quel ; un heredoc multi-lignes et `echo S > fichier` ne sont pas détectables ; les mots de passe passés en argument POSITIONNEL (ex. `htpasswd -b fichier user motdepasse`, `mysqladmin password X`, `passwd` par arguments) ne sont pas détectables par un masque sur chaîne : à fournir par variable d'environnement ou par fichier de secret, jamais en argument d'une commande de setup. Invisibles filtrés en plus : U+00AD, U+034F, U+180E,
+  U+2060–2064, U+FFF9–FFFB, U+E0001–E007F.
+- **État du projet (#365)** : dépassement des 4 Kio de `cl.meta` / `state.json` : la cause d'arrêt est d'abord ramenée à
+  120 puis **60 caractères** ; l'équipe n'est vidée qu'en dernier recours.
+- **Création d'un projet (revue LOT-2.3)** : le compagnon est garanti **prêt avant la moindre création** (aucun objet, aucun
+  dossier) : créé s'il manque, puis attendu jusqu'à « running » (outils standard compris) — attente **bornée** (2 min),
+  **annulable**, avec la progression « compagnon de fichiers » ; état terminal (erreur, pause, refus du pool) ou délai =
+  erreur nommée « compagnon de fichiers du backend … » et **rien n'est créé** (jamais de projet à moitié créé, jamais d'objet
+  de projet retiré faute de compagnon).
+- **Identification du compagnon (revue LOT-2.3)** : jamais sur la foi du filtre du moteur — côté launcher, un objet n'est le
+  compagnon que s'il porte `cl.companion=files` **et** `cl.user` = l'utilisateur **et** `cl.backend` = ce backend ; tout autre
+  objet (projet, compagnon d'un autre utilisateur) n'est ni recréé ni supprimé, même si le moteur ignore les filtres.
+- **Sondages et reprise** : « dossier absent » = réponse définitive du compagnon (code 3), jamais un échec d'exec ;
+  la reprise sur trace exige l'identité du dossier enregistrée dans la trace avant la suppression de l'objet
+  (`project-delete.md` §2.6) ; les lectures du compagnon pour la suppression sont limitées à une liste blanche de
+  commandes fixes (`git`, `find`, `head`, `realpath`, `test`, `stat`).
+- **Verrou par projet** : `deleteLocks` est le verrou d'opération de fichiers (`ProjectFileKey`) : la suppression le
+  prend en `TryLock` (refus immédiat « une opération sur les fichiers du projet est en cours »), une écriture arrivée
+  pendant la suppression est refusée de même ; jamais d'attente.
+- **Compagnon indisponible ou git absent** : `projectDeleteInfo` → `{ok:false, msg}` sans jeton ; `projectDelete` →
+  refus avant toute suppression.
+- **Mode « fichiers » retiré** : plus de `filesOp`, de démarrage/arrêt « fichiers », de `KeptEmpty` ni de
+  `CL_START_MODE` (nettoyage unique au premier démarrage, §« Migration »).
+
+### État et interface
+
+- **État** par backend : `running` | `starting{phase}` | `error{kind: tools | image | storage | shared | unreachable | newer | crashloop,
+  msg}` | `paused` | `absent`, lu par la réconciliation, en cache par backend, exposé par `backendStates` (champ
+  `companion`).
+- **Outils standard incomplets après échec** :
+  - **git absent** → « ⚠ outils standard non installés : git (<cause>) » : **réglages possibles**, **suppression
+    refusée avant toute action** (`project-delete.md` §2), sans chemin « j'accepte » pour cette cause ;
+  - seuls `tmux`, `curl`, `sudo` ou `gh` absents → mention, **aucun refus** (le compagnon ne s'en sert pas) ;
+  - nouvel essai à la réconciliation, attente croissante 1 min → 30 min, par **exec root de `UserToolsEssential` dans
+    le compagnon en marche** (sans redémarrage), ou tout de suite par « Recréer ».
+- **Compagnon indisponible** (`absent`, `starting`, `error` hors git seul, `unreachable`) : lectures, réglages,
+  création et suppression refusés avec la cause nommée et un lien vers la fiche du backend. Ouvrir, Fermer, F5 et les
+  sessions **ne dépendent pas** du compagnon.
+- **Interface** (maquette `v7.2.0/ui/backend_settings__compagnon.html`, M1 B) : ligne « Compagnon » dans la fiche du
+  backend (état, image, phase « ⏳ installation des outils standard… », cause, « ↻ Recréer ») et pastille 📂 dans la
+  liste des backends.
+- **« Recréer »** : méthode `backendCompanionRecreate {backend}` (§11), propriétaire seulement, auditée
+  (`backend.companion.recreate`) ; drain puis suppression et recréation, **sans toucher au stockage**.
+
+### Cycle de vie et concurrence
+
+- **Réconciliation** : au démarrage du launcher, puis chaque minute, pour les backends ayant au moins un projet (trace
+  ou objet) : créer si absent, démarrer si arrêté, recréer si `cl.companion.def` est obsolète ; backend en pause →
+  arrêté ; backend supprimé → supprimé (après drain) ; backend `refused` → jamais créé. Remplace le ramasse-miettes du
+  mode `files`.
+- **Cas de recréation** : définition obsolète (version du launcher, `defaults.image`, uid, identifiants ou
+  namespace), « Recréer », pool dont la machine du compagnon est injoignable (recréé sur une autre machine ; deux
+  compagnons simultanés sont sans danger, l'ancien est supprimé à son retour). Redémarrages subis (éviction, OOM,
+  redémarrage du moteur) : couverts par l'atomicité ci-dessous.
+- **Superviseur unique** par utilisateur × backend dans le processus du launcher (création en vol unique).
+- **Verrou de cycle de vie** (lecture/écriture) : chaque opération prend le verrou **partagé** (plusieurs projets en
+  parallèle) ; recréation, arrêt et suppression prennent le verrou **exclusif** (**drain**) :
+  - drain borné à **2 min** : au-delà, une recréation automatique est reportée à la réconciliation suivante ;
+    « Recréer » affiche « attente de N opérations en cours » ;
+  - une opération arrivée pendant une recréation attend **30 s** au plus, puis refus nommé « compagnon en cours de
+    recréation : réessaie dans un instant ». Jamais de file illimitée.
+- **Verrou par projet** (`TryLock`, refus immédiat) : suppression ⟂ écriture du même projet.
+- **Plusieurs launchers sur la même racine** (mode poste) : création idempotente (nom fixe, « existe déjà » = succès) ;
+  la définition porte une **version de schéma** : un launcher ne recrée **jamais** un compagnon d'un schéma plus
+  récent (refus « compagnon d'une version plus récente du launcher »).
+- **Atomicité** : la sûreté des données ne dépend pas des verrous. Écriture interrompue → ancien fichier intact (au
+  pire un temporaire `.cl-tmp.*`, nettoyé à l'écriture suivante au-delà de 10 min) ; lecture ou vérification git
+  interrompue → échec nommé, rien n'est engagé ; suppression du dossier interrompue → **reprise** par la trace
+  (`project-delete.md` §2). Une recréation ne touche jamais le volume.
+
+### Migration v7.1.1 → v7.2.0
+
+- **Nettoyage idempotent à chaque démarrage du launcher, tant que 7.2.x** (`MigrateFilesMode`, sans marqueur « déjà fait ») ; ne touche **jamais** un projet en phase `ready`, une session tmux existante ni un état illisible ; ne supprime ni ne vide rien ; chaque action réelle (patch du gabarit, `stop` / réplique 0) est tracée : audit `backend.migration.filesmode` (backend, objet, action) + ligne de journal. Détail : les projets
+  restés en mode `files` (phase `files` ou `CL_START_MODE=files` avec réplique, sans session) sont **arrêtés**
+  (`stop` / réplique 0) et `CL_START_MODE` est retirée du gabarit k8s ; **jamais** de suppression ni de vidage (aucun
+  fichier, dossier, volume, objet ni entrée du launcher), un projet ouvert (phase `ready`) est ignoré ; un échec est
+  journalisé, la passe continue et se rejoue au démarrage suivant. Marqueur `/etc/cl-files-only` : consommé par le
+  script au prochain démarrage.
+- La branche `files` du script de démarrage reste **dormante** (script inchangé, `cl.boot` et son empreinte inchangés) ; le
+  launcher ne pose plus jamais `CL_START_MODE` ni `/etc/cl-files-only`.
+
 ## 5. Source de vérité et cycle de vie d'un projet
 
 - **Source de vérité = le backend** : les projets d'un utilisateur sont les objets qui **existent** sur ses backends,
@@ -540,13 +755,12 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
      pool, avec tous les backends de l'utilisateur, comme sans pool. Un pool n'ouvre aucun quota propre. Les backends d'un
      même pool ne partagent pas de quota séparé : le quota reste celui de l'utilisateur, non mutualisé entre backends.
 4. **Drain** : plus aucun nouveau projet sur la machine, qui reste interrogée. Ses projets existants y restent.
-5. **Conséquence propre à l'utilisateur** (signalée, sans changer la règle) :
-   - Chez l'admin, le stockage est partagé (racine). Chez l'utilisateur, le **volume est local à chaque machine** (§4).
-   - Un projet dont le conteneur a disparu (supprimé hors du launcher, puis « Ouvrir ») repart sur la machine la moins
-     chargée, **avec le dossier de ce volume-là**, éventuellement vide. Les fichiers restent sur l'ancienne machine.
-   - La documentation conseille un volume partagé (NFS, par exemple) pour les pools. Le projet en erreur (§5
-     « Disparition ») le rappelle.
-   - La recréation E1c (§5 bis) reste sur la même machine (moteur de la machine du conteneur).
+5. **Volume partagé** **[CHANGED v7.2.0, BREAKING — remplace « volume local à chaque machine »]** :
+   - comme chez l'admin, le stockage d'un pool est **partagé** : le volume du backend doit montrer le même contenu sur
+     chaque machine (§3 « Pools », vérifié par repère) ;
+   - un projet dont le conteneur a disparu repart donc sur la machine la moins chargée **avec son dossier** ;
+   - un pool non conforme est **refusé** (§10) : aucun placement, donc jamais de démarrage sur un dossier vide ;
+   - la recréation E1c (§5 bis) reste sur la même machine (moteur de la machine du conteneur).
 6. **Trace et « injoignable »** : un projet de la trace qui n'est trouvé sur aucune machine joignable, alors qu'au moins une
    machine du pool est injoignable, est affiché « injoignable (peut-être sur <machines>) ». Il n'est pas en erreur §5.
    Purger reste disponible.
@@ -579,6 +793,18 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 - Les options vivent **sur l'objet du projet** (règle de rangement) : spec du StatefulSet (k8s) ou configuration du
   conteneur (docker/podman, lue par `inspect`). Le `pod:` / `container:` du backend fournit les **valeurs par défaut** d'un
   nouveau projet.
+- **Projet arrêté (LOT-2.2)** : les réglages d'un projet **fermé** sont acceptés sans le démarrer — « Couleur », mise en
+  page et mode « masquer inactif » (état d'affichage `meta`) et `env.yaml` sont **écrits par le compagnon** (§4 bis
+  « Routage des fichiers d'un projet », verrou par projet + condensé attendu) ; compagnon indisponible : refus nommé,
+  jamais de démarrage ni d'écriture hors compagnon. Les options du pod/conteneur, elles, restent portées par l'objet.
+- **Lecture impossible ≠ « absent » (QA Chrome 7.2.0.4, #372)** : si l'`env.yaml` d'un projet ne peut pas être lu (compagnon
+  indisponible : arrêté, 0 réplica, pause, erreur…), `projectSettings` répond `envLocked: true`, `envLockReason: <cause nommant le
+  compagnon>`, `envUnreadable: true` et `envBackend: <backend>` (l'interface renvoie à la fiche du backend) ; le formulaire n'affiche
+  JAMAIS « absent : créé à l'enregistrement » et l'enregistrement est refusé côté serveur (la lecture préalable échoue : rien n'est
+  écrit par-dessus le vrai fichier). « absent » n'est dit que sur preuve (sortie 20 du script de lecture du compagnon).
+- **Échecs d'exec du compagnon nommés (QA Chrome, #373)** : jamais « exit status N » seul. Compagnon devenu indisponible → refus
+  « compagnon de fichiers du backend « X » : <état> » (état relu) ; sinon code traduit : 1 « opération refusée ou exécution impossible dans le compagnon (code 1) : permission refusée, dossier non vide, fichier verrouillé ou pod injoignable » (kubectl exec sort aussi en 1), 126/127 « outil absent », 137/143 « interrompu », autre « opération
+  en échec dans ton stockage (code N) ». Codes propres aux scripts (2, 4, 5, 6, 11–17, 20) traduits par leur appelant. Même traduction pour les lectures de la suppression (git, sondage `Lstat`, identité, lecture, chemin réel : « sondage du dossier impossible : compagnon de fichiers du backend « X » : … ») ; les codes 3 (« absent » prouvé par `ABSENT`) et 4 (ancêtre non traversable / lien) restent des preuves, jamais traduits.
 - Édition dans l'interface (réglages du projet, maquette M4). Le launcher construit le manifeste ou l'`argv` sur une
   **liste blanche fermée** : aucun champ libre, aucun texte recopié tel quel.
 
@@ -622,8 +848,8 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - `--name=cl-<h8>-<cat>-<proj>`, `--hostname=<proj>`, labels du launcher ;
   - `--mount=type=volume,src=<volume>,dst=/space` (jamais `type=bind` ni `-v`) ;
   - `--workdir`, `-e HOME=/space/.claude/home`, `-e CLAUDE_CONFIG_DIR=/space/.claude`, `XDG_CONFIG_HOME`, `LANG`, `DISABLE_AUTOUPDATER` ;
-    (k8s : mêmes variables, plus `CL_START_MODE=files` seulement pendant l'état transitoire « fichiers » (§5 bis) **[#328,
-    GATE LOT-4]** ; docker/podman : jamais de `CL_START_MODE`, le mode passe par le marqueur `/etc/cl-files-only`) ;
+    (k8s : mêmes variables ; **[CHANGED v7.2.0]** plus jamais de `CL_START_MODE` ni de marqueur `/etc/cl-files-only`,
+    l'état transitoire « fichiers » est retiré, §4 bis) ;
   - options du client (`--cpus` `--memory` `--pids-limit` `--shm-size` `--gpus`, valeurs par expression stricte) ;
   - capacités et options de sécurité fixées par le launcher (D3 révisée, ci-dessous) ;
   - image validée (jamais un `-` initial), puis la commande `pid1` fixe.
@@ -824,7 +1050,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
            variable d'environnement (masquée par son nom) ou un fichier.
        - **mise à niveau `5` → `6` sans question** : le script ne change que l'ordre et l'affichage ; un conteneur en marche
          garde sa définition jusqu'à son prochain démarrage ; un conteneur arrêté est mis à la définition courante avant
-         d'être démarré (flux de mise à niveau #327, même mécanisme que « projet fermé et état transitoire « fichiers » »).
+         d'être démarré (flux de mise à niveau #327).
     5. **« prêt »** : marqueur `ready` (dossier ci-dessus). Le launcher l'attend **360 s au plus** (`userReadyWait`,
        **[CHANGED #304]** : 60 s stockage + 120 s outils (gh inclus, #359) + marge (marge de repli de 90 s : le repli paquet par paquet rejoue l'index une seule fois et est borné à 90 s au total) ;
        **[NEW #NEW-C]** avec paquets et `setup` : l'attente suit le marqueur `phase` — elle dure tant que
@@ -945,87 +1171,25 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
       est signalée par une ligne « env.yaml à la racine ignoré : `.claude-launcher/env.yaml` fait foi »). Le contenu
       est inchangé, donc l'approbation reste valide (elle porte sur le condensé). `env-template.yaml` n'est jamais
       déplacé, car il appartient au template. Une ligne au terminal d'ouverture signale le déplacement ;
-    - **éditable dès que le conteneur tourne**, en démarrage complet (avec ou sans session) ou dans l'état transitoire
-      « fichiers » d'un projet fermé (ci-dessous). Il n'y a pas de verrou « projet ouvert » ni de lecture seule. Lecture et écriture se font **par
-      exec sous l'uid** (contenu par stdin, remplacement atomique, ≤ 64 Kio), jamais par `docker cp`. Conflit de
-      version par condensé : « env.yaml modifié depuis l'affichage : recharge », rien n'est écrit. Les entrées
-      héritées du commun et du template sont montrées à part, en lecture seule (« hérité : … ») ;
-    - **projet fermé : état interne transitoire « fichiers »** **[#353 ; CHANGED 20261204, GATE LOT-4A, décisions de
-      l'utilisateur (Q1 : démarrer et refermer à chaque action ; Q2 : « Ouvrir » sans question après l'action en
-      cours ; Q3 : état visible sur la ligne) ; supersède #350 et #352]** : « ce n'est pas à l'utilisateur de choisir
-      d'ouvrir en mode fichier, c'est un état interne ». Aucun bouton, aucune aide, aucun choix.
-      - **une action = un cycle complet** : projet fermé → le launcher le démarre en mode `files` → **une** lecture ou
-        **une** écriture → le launcher le **referme**. Pas de bail, pas de délai d'inactivité, rien de gardé entre
-        deux actions ;
-      - **actions** (liste fermée) :
-        - **lecture** : affichage de la page Environnement de l'onglet du projet (`projectSettings` lit `env.yaml`) ;
-          vérification avant suppression (`projectDeleteInfo`, #344) ;
-        - **écriture** : « Enregistrer » d'un réglage qui écrit un fichier du projet (`projectApply` : `env.yaml`,
-          image de base) ; suppression du dossier (`projectDelete`, #344, refermée par la suppression de l'objet) ;
-        - **jamais** : `/files`, le sondage, l'arbre, une carte, une autre page, un champ qui ne lit aucun fichier du
-          projet (couleur, mise en page, options du pod ou du conteneur, backend) ;
-      - **coût attendu** : chaque action attend le démarrage du conteneur jusqu'à la phase `files`, de l'ordre de
-        quelques secondes sur docker/podman et de **10 à 60 s sur k8s** (ordonnancement du pod, montage du volume),
-        plafond 120 s ; afficher puis enregistrer l'environnement d'un projet fermé coûte donc **deux** attentes.
-        À dire dans la documentation (README « Réglages d'un projet fermé ») ;
-      - **concurrence** :
-        - **une action à la fois par projet** (verrou par projet) : une deuxième action (autre onglet, autre client,
-          clics rapprochés) attend la fin de la première, puis fait son propre cycle ; jamais deux démarrages
-          simultanés du même projet ; conflit d'écriture par condensé (« env.yaml modifié depuis l'affichage :
-          recharge ») ;
-        - **2 actions au plus en cours par identité**, tous projets confondus ; au-delà : « trop d'actions en cours sur
-          des projets fermés : réessaie dans un instant », rien n'est démarré ;
-        - « Ouvrir » ou F5 pendant une action : **sans question** (aucune session ne peut exister) ; le launcher
-          attend la fin de l'action (verrou), la laisse refermer, puis fait le démarrage complet ordinaire ;
-        - « Fermer » ou « Forcer la fermeture… » pendant une action : attend la fin de l'action (verrou, plafond
-          120 s), puis le projet est déjà fermé ; « Forcer » au-delà du plafond arrête le conteneur et annule l'action
-          (erreur nommée dans la page) ;
-        - un démarrage complet qui trouve encore `CL_START_MODE` (k8s) le retire d'abord, conteneur arrêté ;
-      - **démarrage** : le script joue les étapes **0 à 3** (marqueur de début, gardes du stockage I1 / `.cl-owner` /
-        #313 / #314, propriétaire, abandon des privilèges, inscriptibilité). Il ne joue **ni** l'étape 4 (outils, gh,
-        `sudo`, `passwd`, sudoers), **ni** la phase `env`, **ni** les paquets, **ni** le `setup`. Il écrit la phase
-        `files`, **jamais `ready`**, puis remplace le pid 1 par `setpriv` vers l'uid (`sleep`) : aucun processus root
-        ne reste ; **aucune session** tmux ni claude, aucun `on_start`, aucun jeton injecté. Le launcher n'agit qu'une
-        fois la **phase `files` atteinte** (plafond 120 s) ; refus des étapes 1 à 3 : refus nommé avec la cause (#309),
-        aucune écriture, et le projet est **refermé** ;
-      - **signal du mode** : docker/podman, marqueur root `/etc/cl-files-only` déposé dans le système de fichiers du
-        conteneur arrêté (API archive, hors volume), lu puis **retiré** par le script en tout premier ; k8s, variable
-        `CL_START_MODE=files` du gabarit, posée par patch avant `scale 0→1` ;
-      - **fermeture garantie** : docker/podman, `stop` ; k8s, **un seul patch** qui met `replicas: 0` **et** retire
-        `CL_START_MODE` du gabarit — aucun pod n'est recréé, donc plus de « retrait du mode » sur un pod en marche
-        (cause de #352). La fermeture est faite **par le serveur**, dans la même requête que l'action, **toujours**
-        (succès, erreur, délai dépassé, client déconnecté). Échec de la fermeture : nouvel essai, puis projet signalé
-        en erreur (« fermeture du projet impossible ») avec « Forcer la fermeture… » ; **jamais** de démarrage complet ;
-      - **ramasse-miettes** : au démarrage du launcher, puis toutes les minutes, tout projet en phase `files` (ou, sur
-        k8s, dont le gabarit porte `CL_START_MODE`) **sans action en cours** dans ce launcher est refermé. Le registre
-        des actions en cours est en mémoire : un launcher redémarré n'en a aucune, il referme donc tout ce qui est
-        resté en mode `files` ;
-      - **état de la ligne du projet (Q3)** : pendant une action, la ligne de l'arbre affiche **« ◐ lecture… »** ou
-        **« ◐ écriture… »** à la place du point « fermé » :
-        - source : registre en mémoire du launcher (projet → `read` / `write`), posé au début de l'action et **retiré
-          dans tous les cas** à la fin (succès, erreur, délai) ; le point de la ligne (`dot` de la ligne de `tree`,
-          `core.Indicator` : icône `◐`, ton neutre, texte « lecture des fichiers du projet » ou « écriture dans le
-          projet ») et le nouveau champ de ligne `filesOp: "read" | "write"` en sont dérivés ; un rafraîchissement de
-          l'arbre est poussé au début et à la fin de l'action (mécanisme existant de « Rafraîchir ») ;
-        - aucune carte ni session n'existe pour ce projet ; `cards` ne change pas ;
-        - à la fin, la ligne revient à **« fermé »**, y compris en cas d'échec (la cause est dite dans la page, et sur
-          la ligne seulement si le projet ne peut pas être refermé : erreur « fermeture du projet impossible ») ;
-        - un conteneur en mode `files` **sans action en cours** (launcher redémarré, avant le ramasse-miettes) est
-          affiché « fermé », jamais « en marche » ;
-      - **écran d'un projet fermé** (onglet du projet) :
-        - **retirés** : bandeau « Projet arrêté… Démarre-le pour le modifier », bouton « Démarrer (fichiers seulement) »,
-          verrou « projet arrêté » de l'image de base. « Ouvrir » reste l'action ordinaire de la boîte d'état ;
-        - **page Environnement** : à l'affichage, réglages **en attente** — « ⏳ Lecture des fichiers du projet… » dans
-          l'en-tête de la boîte, progression existante (composant de « Déplacer »), champs grisés — puis **éditables
-          une fois la lecture faite** (le projet est déjà refermé). Échec : cause nommée dans la boîte (#309), champs
-          grisés, « Réessayer » relance une lecture ;
-        - **image de base** (page Exécution) : **éditable d'emblée**, la valeur affichée venant des labels de l'objet ;
-          aucune lecture à l'affichage ;
-        - **Enregistrer** : déclenche une écriture (démarrer → écrire → refermer) ; le pied affiche « ⏳ Écriture dans
-          le projet… » et les champs sont grisés pendant l'action, puis « Enregistré : appliqué à la prochaine
-          ouverture ». Aucune question ;
-      - **règle** : un projet fermé n'est **jamais démarré complètement** par un réglage, un affichage, un sondage ou
-        une lecture (P20). Le démarrage complet est **l'ouverture** (ou F5, §6) ;
+    - **éditable à tout moment, projet ouvert ou fermé** **[CHANGED v7.2.0, #363]** : lecture et écriture **par le
+      compagnon de fichiers** du backend (§4 bis), par exec sous l'uid du projet (contenu par stdin, remplacement
+      atomique, ≤ 64 Kio), jamais par `docker cp`. Il n'y a pas de verrou « projet ouvert » ni de lecture seule.
+      Conflit de version par condensé : « env.yaml modifié depuis l'affichage : recharge », rien n'est écrit. Les
+      entrées héritées du commun et du template sont montrées à part, en lecture seule (« hérité : … ») ;
+    - **projet fermé** **[CHANGED v7.2.0, #363 — supersède #353, #350, #352]** :
+      - **aucun démarrage** du conteneur du projet : la page Environnement lit `env.yaml` par le compagnon (« ⏳
+        Lecture des fichiers du projet… » le temps d'un exec), « Enregistrer » l'écrit par le compagnon ; la ligne de
+        l'arbre reste « fermé » ;
+      - compagnon indisponible : cause nommée dans la boîte (« compagnon de fichiers du backend « `<b>` » : … ») avec
+        un lien vers la fiche du backend, champs grisés, « Réessayer » ;
+      - **image de base** (page Exécution) : éditable d'emblée, la valeur venant des labels de l'objet ;
+      - **règle** (inchangée) : un projet fermé n'est **jamais démarré** par un réglage, un affichage, un sondage ou une
+        lecture (P20). Le démarrage est **l'ouverture** (ou F5, §6) ;
+    - **état transitoire « fichiers » [REMOVED v7.2.0, #363]** : le démarrage en mode `files` pour une action (cycle
+      démarrer → lire/écrire → refermer), le signal du mode (`/etc/cl-files-only`, `CL_START_MODE=files`), le
+      ramasse-miettes, l'état de ligne « ◐ lecture… / ◐ écriture… » (`filesOp`), les plafonds « une action par projet /
+      2 par identité » et « Forcer la fermeture… pendant une action » sont **retirés**, remplacés par le compagnon
+      (§4 bis). Migration : nettoyage unique au premier démarrage de v7.2.0 (§4 bis « Migration ») ;
     - **approbation** : un enregistrement par l'interface **re-scelle** l'approbation (§6 bis). Une modification hors de
       l'interface (terminal, git, fichier créé à la main) est soumise à l'approbation à l'ouverture suivante ;
     - **application** : à la prochaine ouverture, par les règles ci-dessus (redémarrage, `[o/N]` si une session existe).
@@ -1086,18 +1250,20 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | Information | Projet arrêté | Projet en marche (exec, comme aujourd'hui) |
 |---|---|---|
 | Nom, catégorie, backend, état, image, dépôt, création | labels de l'objet | idem |
-| Git (branche, modifié, en avance/retard, dernier commit), template, team | **dernier état connu + date**, lu **sans démarrer** : k8s → annotation `cl.meta` du StatefulSet (lisible à 0 réplique) ; docker/podman → fichier `.claude-launcher/state.json` du projet, dans le volume, lu dans le conteneur arrêté (`docker cp` / `podman cp`, API archive) | en direct, toutes les 30 s ; état réécrit à chaque lecture et avant l'arrêt |
+| Git (branche, modifié, en avance/retard, dernier commit), template, team | **dernier état connu + date**, lu **sans démarrer** : k8s → annotation `cl.meta` du StatefulSet (lisible à 0 réplique) ; docker/podman → fichier `.claude-launcher/state.json` du projet, dans le volume, lu **par le compagnon** (§4 bis, **[CHANGED v7.2.0]** ; auparavant `docker cp` du conteneur arrêté) | en direct, toutes les 30 s ; état réécrit à chaque lecture et avant l'arrêt |
 | Milestones GitHub | API GitHub à partir de `cl.repo` | idem |
 | Attention, sessions en attente | aucune | en direct |
 | Consommation claude.ai du backend | inconnue | lue dans un conteneur en marche de ce backend |
-| Réglages du projet (`env.yaml`), vérification et suppression (#344) **[CHANGED 20261204]** | lus et écrits par **action** dans l'état transitoire « fichiers » (§5 bis) : démarré par le launcher pour l'action, refermé ensuite ; la ligne affiche « ◐ lecture… » / « ◐ écriture… » pendant l'action, puis « fermé » | exec direct |
-| `/files/<login>/<cat>/<proj>/…` (LOT-4, `web-server.md`) | **`404 projet arrêté`** (aucune lecture, aucun démarrage ; un projet en état transitoire est servi comme arrêté) | flux `exec cat` / `tar`, règles `sensitiveRel` appliquées par le launcher, liens résolus dans le conteneur (`realpath`) |
+| Réglages du projet (`env.yaml`), vérification et suppression (#344) **[CHANGED 20261204]** | **[CHANGED v7.2.0]** lus et écrits par le **compagnon de fichiers** du backend (§4 bis), **sans démarrer** le projet ; la ligne reste « fermé » | **par le compagnon** aussi (un seul chemin, P5) |
+| `/files/<login>/<cat>/<proj>/…` (LOT-4, `web-server.md`) | **`404 projet arrêté`** (aucune lecture, aucun démarrage ; le compagnon ne sert jamais `/files`) | flux `exec cat` / `tar`, règles `sensitiveRel` appliquées par le launcher, liens résolus dans le conteneur (`realpath`) |
 
 - **Où est écrit le dernier état** (par le launcher, jamais par le projet) :
   - k8s : annotation `cl.meta` du StatefulSet (patch par l'API ; le pod n'a pas de jeton de ServiceAccount, il ne peut
     pas l'écrire) ;
   - docker/podman : fichier `<projet>/.claude-launcher/state.json` **dans le volume** (survit à la recréation du
-    conteneur), écrit par exec à chaque lecture et avant l'arrêt, lu à l'arrêt par l'API archive (`docker cp`).
+    conteneur), écrit à chaque lecture et avant l'arrêt, lu à l'arrêt. **[CHANGED v7.2.0, #363, P5]** écriture **et**
+    lecture par le **compagnon de fichiers** (§4 bis), plus par exec dans le conteneur du projet ni par `docker cp` ;
+    l'état git lui-même reste collecté dans le conteneur du projet en marche (lecture seule).
     Vérifié le 2026-11-26 sur docker 29.2.1 (srv1) : `inspect` et `cp` d'un conteneur arrêté lisent les labels, le
     système de fichiers et les volumes sans le démarrer. podman : `podman cp` et l'API archive compatible lisent aussi un
     conteneur arrêté (documentation ; à confirmer en QUALIF).
@@ -1126,7 +1292,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     cette cause relue est **datée** : `at` = `State.FinishedAt` du conteneur (`docker inspect`, même lecture bornée) ;
     date absente ou nulle → sans date, comme avant.
   - **[CHANGED #336, LOT-6.3] Filtrage** : `msg` est assaini par `SanitizeFailText` — contrôles C0, DEL, **C1
-    (U+0080–U+009F)**, **bidi** (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), `<`, `>` et retours remplacés par
+    (U+0080–U+009F)**, **bidi** (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), **séparateurs U+2028/U+2029 et invisibles U+200B–U+200D, U+FEFF** (#365), `<`, `>` et retours remplacés par
     une espace, espaces réduites, 300 caractères au plus. La lecture de l'état (`ParseProjectState`) **refuse** les mêmes
     caractères dans toutes ses chaînes (`branch`, `head`, `tpl`, `team`, `fail.msg`) : état « illisible ».
   - **[CHANGED #336, LOT-6.3] Taille** : l'état écrit reste ≤ 4 Kio. S'il dépasse, le launcher le **réduit dans cet
@@ -1139,6 +1305,19 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     pastille orange « ⚠ <cause courte> » (forme de « ❓ en attente ») ; message complet en infobulle et sur la ligne
     « ⚠ dernier échec : … » de la carte ÉTAT. Libellés courts : `tools` « outils manquants », `storage` « stockage
     refusé », `privs` « privilèges », `timeout` « démarrage trop long », `other` « échec du démarrage ».
+
+### « Voir le backend » : présélection du backend du projet **[CHANGED v7.2.0, #372]**
+
+- Le lien « Voir le backend » (réglages d'un projet dont `env.yaml` est illisible, zone « Supprimer » quand le compagnon
+  est indisponible, `project-delete.md` §2.2) ouvre **Mes paramètres › Backends** avec le backend **du projet**
+  présélectionné.
+- Identifiant : le **nom exact** du backend du projet (`envBackend` s'il est renseigné, sinon `backend`). Égalité
+  stricte : ni préfixe, ni « premier de la liste ». Nom absent de la liste → aucune présélection (la sélection reste
+  celle par défaut).
+- La demande vaut pour **cette ouverture seulement** : elle est consommée à l'ouverture, jamais reportée sur une
+  ouverture suivante, même si la fenêtre est fermée avant la fin du chargement de la liste.
+- Vérifié par `ng2/ui/desktop/testdata/pj_tab343.js` (`nouveau-2` présélectionné, et non `nouveau`) et
+  `pj_delete344.js` (#373, flux réel d'`openSettings`).
 
 ### Plafonds du launcher par utilisateur (D5)
 
@@ -1162,8 +1341,8 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - Un dépôt cloné qui embarque un `trust.json` ne peut pas le forger (pas de clé) ; du code déjà exécuté dans le conteneur
     non plus. Copier l'approbation d'un autre projet de l'utilisateur ne vaut que pour un contenu identique, donc déjà approuvé.
 - **[NEW #328, GATE LOT-4] Enregistrement par l'interface = approbation** : quand l'utilisateur enregistre
-  l'`env.yaml` du projet depuis les réglages du projet (§5 bis « Paramétrage de l'environnement du projet », conteneur
-  en marche, démarrage complet ou état transitoire « fichiers »), il vient d'en voir et d'en écrire le contenu. Le
+  l'`env.yaml` du projet depuis les réglages du projet (§5 bis « Paramétrage de l'environnement du projet », projet
+  ouvert ou fermé, par le compagnon de fichiers §4 bis), il vient d'en voir et d'en écrire le contenu. Le
   launcher **recalcule le sceau** avec le condensé du fichier **écrit** (exec distinct, juste après l'écriture) :
   - **seulement si l'ensemble lu à l'affichage était approuvé** (`env.yaml` et `env-template.yaml` : leurs condensés
     correspondent au sceau en vigueur). Sinon, `env.yaml` est écrit mais l'approbation reste **en attente** pour
@@ -1733,23 +1912,20 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     appliqués au démarrage). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] » et le bandeau
     « environnement du projet non appliqué : le conteneur doit d'abord être mis à niveau (Ferme puis Ouvre le
     projet) ». Un refus n'est **jamais** suivi d'une seconde question sur l'environnement (§5 bis) ;
-  - **[NEW #328, GATE LOT-4] `cl.boot` = `4` → `5`** (la v5 ajoute le mode `files` de l'état transitoire, §5 bis
+  - **[NEW #328, GATE LOT-4] `cl.boot` = `4` → `5`** (la v5 ajoute le mode `files` de l'état transitoire, **dormant
+    depuis v7.2.0** : le script est inchangé, le launcher ne déclenche plus ce mode, §4 bis ; §5 bis
     « Paramétrage de l'environnement du projet » ; la v4 a déjà gh, `sudo`, la phase `env`, les paquets et le
     `setup`) :
     - question : « Le conteneur a été créé par une version antérieure du démarrage (sans le démarrage « fichiers
       seulement »). Le mettre à niveau maintenant ? La session en cours sera fermée. [o/N] » ;
-    - bandeau sur refus : « mise à niveau du conteneur reportée (réglages d'un projet fermé indisponibles) :
-      Ferme puis Ouvre le projet » ;
+    - bandeau sur refus : « mise à niveau du conteneur reportée : Ferme puis Ouvre le projet » (**[CHANGED v7.2.0]** les
+      réglages d'un projet fermé ne dépendent plus de la définition du conteneur, §4 bis) ;
     - un refus n'empêche **pas** le dépôt de l'environnement quand le conteneur **attend** en phase `env` (dépôt
       seul) ; conteneur déjà prêt avec un environnement changé : pas de redémarrage ni de seconde question, bandeau
       « environnement modifié non appliqué : ouvre le projet après la mise à niveau du conteneur » (§5 bis)
       **[CHANGED 20261204, revue addendum 5 — remplace « un refus empêche »]** ;
-  - **[NEW #328, CHANGED 20261204] projet fermé et état transitoire « fichiers »** : un conteneur à définition antérieure
-    (`cl.boot` < `5`) ne connaît pas le mode `files`. Le lancer tel quel jouerait le démarrage complet, ce qu'un réglage
-    ne doit jamais faire (§5 bis). Le launcher le met donc **d'abord à la définition courante, sans question** (aucune
-    session ne peut exister) : k8s, patch du gabarit (`refreshUserBootstrap`, sans pod) ; docker/podman, recréation P27
-    (mêmes labels, même volume, retour arrière). Ensuite seulement viennent le marqueur ou la variable, puis le
-    démarrage. Si la mise à niveau échoue : refus nommé, rien n'est démarré ;
+  - **[REMOVED v7.2.0, #363] projet fermé et état transitoire « fichiers »** : plus de mise à niveau sans question
+    d'un conteneur fermé pour un réglage ; un projet fermé n'est plus démarré pour lire ou écrire ses fichiers (§4 bis) ;
   - question analogue pour un **environnement du projet changé** sur un conteneur à jour (§5 bis : redémarrage
     seulement) **[NEW #NEW-C, CHANGED #328]** ;
   - seulement le conteneur de l'appelant (contrôle `cl.user`, §5), jamais un exec en root.
@@ -1868,11 +2044,21 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `unreachable` | **3 échecs consécutifs** du sondage (E3, attente croissante de 10 s à 5 min) de type réseau : refus de connexion, délai, DNS, TLS injoignable | projets de la **trace** affichés « ⊘ injoignable depuis … » (nom et catégorie seulement : l'état vit sur le backend), actions désactivées avec la raison, Purger disponible |
 | `forbidden` | identifiants refusés : `401`, jeton révoqué, certificat client ou CA expiré, `Unauthorized` du moteur | « identifiants à renouveler » + lien vers la fiche du backend |
 | `degraded` | `403` sur un verbe requis, PVC ou volume absent | message précis : verbe et ressource, ou « PVC <nom> absent » |
-| `refused` | ssh en mode serveur (§3) | « ssh interdit en mode serveur » |
+| `refused` | ssh en mode serveur (§3) ; **[NEW v7.2.0]** pool dont le volume n'est pas partagé (§3 « Pools », raison `shared`) | « ssh interdit en mode serveur » ; « backend refusé : le volume « `<v>` » n'est pas partagé entre les machines du pool « `<p>` » (`<m2>` ne voit pas le repère écrit sur `<m1>`) » + remède (ci-dessous) |
 | `paused` **[NEW]** | backend mis **en pause** par l'utilisateur (`paused: true`, ci-dessous) | « ⏸ en pause » ; aucun sondage, aucune alerte, actions désactivées avec « backend en pause : reprends-le dans sa fiche » |
 
 - **Classement** : sur le **code ou le type** d'erreur (code HTTP de l'API k8s ou du moteur, erreur réseau ou TLS typée), **jamais** sur un texte de sortie.
   - `forbidden`, `degraded` et `refused` sont posés **dès le premier** sondage qui les constate.
+  - **[NEW v7.2.0] `refused` pour volume non partagé** (pool déjà enregistré) :
+    - constaté au démarrage du launcher, à chaque `backendTest` et à l'enregistrement ;
+    - remède affiché : « rends ce volume partagé sur chaque machine (NFS, MooseFS monté puis volume `local` en
+      `o=bind`), regroupes-y les dossiers `PROJETS/` des machines, puis « Tester » » ;
+    - projets affichés « backend refusé » (depuis la trace, comme pour ssh) ; **rien n'est arrêté ni supprimé**
+      (conteneurs, dossiers et volumes intacts sur leurs machines) ;
+    - refusés avec la raison : Ouvrir, F5, réglages, création, suppression, déplacement ; **seul « Fermer »** reste
+      permis pour un conteneur en marche ;
+    - aucun compagnon de fichiers (§4 bis) n'est créé ; levée au premier test qui voit le repère sur toutes les
+      machines (une machine injoignable ne conclut rien).
   - `unreachable` est posé après 3 échecs réseau consécutifs.
   - Un seul succès → `ok`.
 - **`since`** : date du **premier** échec de la série (pour `unreachable`), ou du constat (autres états). Elle est
@@ -1927,19 +2113,21 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `backendTest` (backend sur un pool) | user | **[CHANGED #285]** un résultat par machine (`steps` préfixés par la machine) ; un jeton du plafond par minute **par machine**, `429` nommé si le reste est insuffisant |
 | `claudeTokenStatus` | user **et admin** (par compte, §4) | **[NEW #286]** `{set, sha256, since, usage: {ok, err?}}` (§4) ; jamais de valeur. Utilisateur : + `source` (`token`\|`none`). Admin : + `source` (`token`\|`hub`\|`none`, source effective de l'injection), `tokenSet`, `usageSource` (`hub`\|`none`), `usageNote` (texte affiché dans la boîte) |
 | `claudeTokenSet` / `claudeTokenDelete` | user **et admin** (coffre du compte) | **[NEW #286]** `{token}` → vérifié puis écrit dans `vault/_claude/` (§4) ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set {kind: claude}` / `user.vault.delete {kind: claude}` |
-| `backendStates` | user | **[CHANGED #259]** par backend : `{state: ok\|unreachable\|forbidden\|degraded\|refused\|paused, since, reason, machines?}` (§10), plus `secret_missing` comme avant ; jamais de message brut |
+| `backendStates` | user | **[CHANGED #259]** par backend : `{state: ok\|unreachable\|forbidden\|degraded\|refused\|paused, since, reason, machines?}` (§10), plus `secret_missing` comme avant ; jamais de message brut. **[NEW v7.2.0]** `reason: shared` pour un pool non partagé ; champ `companion: {state, phase?, kind?, msg?, image, missing?, claudeVisible?, machine?, since?, retryAt?}` (§4 bis) — `since` : RFC3339, depuis quand l'état dure (vu par ce launcher, conservé tant que `state`/`kind` ne changent pas) ; `retryAt` : RFC3339, prochain nouvel essai des outils standard (seulement avec `missing`) ; pour `state: refused` (pool non partagé), `since` du backend = début du refus |
 | `githubTokenStatus` | user | **[NEW #281]** `{mode, pat: {set, sha256, login, expires}, oauth: {available, present, since, expires}}` (§8) ; jamais de valeur de jeton |
 | `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
 | `githubPatSet` | user | **[NEW #281]** `{token}` → vérifié (`GET /user`), écrit dans le coffre ; réponse `{ok, login, expires, warning?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) |
 | `githubPatDelete` | user | **[NEW #281]** supprime le PAT du coffre ; `{ok}` |
 | `usage` (état d'interface) | user | **[NEW #281]** consommation et connexion du backend du projet sélectionné, dans les champs existants de l'admin (`usage`, `usageMsg`, `stale`, `login`, `loginBad`, §4) ; aucun champ ni composant nouveau |
 | `projectPurge` | user | efface la trace d'un projet introuvable (§5) ; jamais de suppression sur le backend |
+| `backendCompanionRecreate` **[NEW v7.2.0, #363]** | user (propriétaire du backend) | `{backend}` → drain puis recréation du compagnon de fichiers (§4 bis), sans toucher au stockage ; `{ok}` ou `{ok:false, msg}` (« attente de N opérations en cours » au-delà du drain) ; audit `backend.companion.recreate {backend}` |
 | `projectStart` **[REMOVED 20261204, #353]** | — | retiré : plus de démarrage « fichiers seulement » sur choix de l'utilisateur (§5 bis) |
-| `projectDeleteInfo` **[NEW #344]** | user, admin | état, vérification git (dernier état connu), éléments supprimés et conservés, jeton ; projet fermé : **une action de lecture** dans l'état transitoire « fichiers » ; l'ancien argument `start:"files"` est retiré (`project-delete.md` §2) |
+| `projectDeleteInfo` **[NEW #344, CHANGED v7.2.0]** | user, admin | état, **vérification git par le compagnon** (user ; admin : en local), éléments supprimés et conservés, jeton ; **ne démarre jamais rien** ; compagnon ou git indisponible → `{ok:false, msg}` nommé (`project-delete.md` §2) |
 | `projectDelete` **[CHANGED #344]** | user, admin | suppression à jeton, dossier sur option, étapes idempotentes, audit `project.delete` (`project-delete.md` §2) |
 | `userList` | admin (R1, `auth.md` §4) | `{users: [{login, backends, state}]}` : login, nombre de backends, état ; jamais d'identifiant numérique |
 
-- Audit : `user.backend.add/remove`, `user.vault.set`, `user.github.mode`, `auth.token.ignored`, `backend.unreachable/ok`, `backend.refused`, `project.refreshstart`,
+- **[BREAKING v7.2.0]** ligne de `tree` : champ `filesOp` et état `files` retirés (`desktop-dispatch.md`).
+- Audit : `user.backend.add/remove`, `user.vault.set`, `user.github.mode`, `auth.token.ignored`, `backend.unreachable/ok`, `backend.refused`, `backend.companion.recreate`, `backend.companion.fallback`, `project.refreshstart`,
   `project.purge`.
 
 ## 12. Sécurité — règles vérifiables
@@ -1971,3 +2159,18 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 12. Approbation : un `trust.json` sans HMAC valide (forgé, copié pour un autre contenu, clé changée) est ignoré et
    l'approbation redemandée (tests) ; la clé d'approbation n'est jamais envoyée au backend.
 9. Aucun PVC ni volume créé ou supprimé par le launcher (test : kubectl/docker factices, aucun `create pvc` / `volume create`).
+14. **[NEW v7.2.0, #363] Compagnon de fichiers** (§4 bis), tests :
+   - jamais vu comme un projet : absent de la découverte, des traces, du quota, de la charge d'un pool et de la purge
+     (labels sans `cl.launcher=ng2`) ;
+   - aucune commande en root sur le contenu : chaque exec d'opération passe à l'uid du projet (`exec -u` / `setpriv`) ;
+   - aucune écriture hors `PROJETS/<cat>/<proj>/` (seule exception : le repère `PROJETS/.cl-companion/id` du test de
+     pool) ; jamais de création d'un dossier de projet absent hors création du projet ;
+   - `.claude` **jamais monté**, sauf **repli moteur ancien** docker/podman (§4 bis, risque accepté) : alors état exposé
+     (`claudeVisible`, ligne « Compagnon »), audit `backend.companion.fallback`, et **garde de chemin** qui refuse
+     `/space/.claude` et tout chemin hors `/space/PROJETS/<cat>/<proj>` (test : chemin piégé vers `.claude`, lien,
+     `..` → refus sans commande émise) ;
+   - aucun démarrage du conteneur d'un projet pour un réglage, un affichage ou une suppression (aucun `start`, `scale`
+     ni `CL_START_MODE`) ;
+   - `UserBootstrapScript` et son empreinte inchangés ; `UserToolsEssential` inclus à l'identique ; aucun sudoers dans
+     le compagnon ;
+   - pool non partagé : refusé à l'enregistrement, `refused` s'il est déjà enregistré, seul « Fermer » permis.

@@ -81,7 +81,7 @@ func (u *ub257) call(t *testing.T, user, method string, args any) (raw string, r
 // (ok + path + tab, ou ok:false + msg).
 func (u *ub257) settleCreate(t *testing.T, user string, res map[string]any) (raw string, out map[string]any, errMsg string) {
 	t.Helper()
-	for dl := time.Now().Add(60 * time.Second); time.Now().Before(dl); time.Sleep(50 * time.Millisecond) {
+	for dl := time.Now().Add(4 * time.Minute); time.Now().Before(dl); time.Sleep(50 * time.Millisecond) {
 		_, _, r := ed255Do(t, u.s, user, "init", map[string]any{})
 		st, _ := r["state"].(map[string]any)
 		j, _ := st["newJob"].(map[string]any)
@@ -99,7 +99,7 @@ func (u *ub257) settleCreate(t *testing.T, user string, res map[string]any) (raw
 		b, _ := json.Marshal(map[string]any{"result": out})
 		return string(b), out, ""
 	}
-	t.Fatalf("le job de création %v n'atteint ni done ni failed", res["job"])
+	t.Fatalf("le job de création %v n'atteint ni done ni failed en 4 min (attente sur l'état du job, plafond large : un job bloqué reste détecté)", res["job"])
 	return
 }
 

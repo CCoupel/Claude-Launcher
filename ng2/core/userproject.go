@@ -2,7 +2,6 @@ package core
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -115,9 +114,6 @@ func (e Engine) startRaw(cat, name string) error {
 
 // StopUserProject : arrête le projet (k8s : 0 réplique ; docker/podman : stop) — action explicite de l'utilisateur (Fermer), jamais automatique.
 func (e Engine) StopUserProject(cat, name string) error {
-	if err := e.WaitFilesAction(context.Background(), cat, name); err != nil { // #353 : une action « fichiers » en cours referme le projet elle-même ; au-delà de 120 s : « Forcer »
-		return err
-	}
 	obj := e.ObjectName(cat, name)
 	if e.B.K8s() {
 		if err := e.VerifyOwnerK8s(obj); err != nil {

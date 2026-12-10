@@ -75,6 +75,7 @@ function stUserEntry(project, page, cur) {
   return { project: proj, page: stUserPageAllowed(pg, proj) ? page : 'backends' };
 }
 async function openSettings(project, page, focus) {
+  const wantBackend = ST.wantBackend || ''; ST.wantBackend = ''; // « Voir le backend » : demande de CETTE ouverture seulement (jamais reportée sur une ouverture suivante, même si la fenêtre est fermée avant la fin du chargement)
   if (stUserSpace()) ({ project, page } = stUserEntry(project, page, ST.page));
   ST.project = project || '';
   if (page) ST.page = page === 'projet' ? stPjPageOf(focus) : page; // #343 : « projet » = l'espace 📁, page choisie d'après l'ancre
@@ -103,6 +104,7 @@ async function openSettings(project, page, focus) {
   stRender();
   stLoad().then(() => {
     if (!ST.on) return; ST.loading = false;
+    if (wantBackend) { const i = ((ST.draft && ST.draft.backends) || []).findIndex((b) => b.name === wantBackend); if (i >= 0) ST.sel.backend = i; } // « Voir le backend » : par nom exact
     // lecture impossible dans l'espace de l'utilisateur : repli direct sur l'éditeur YAML (pas d'impasse)
     if (stUserSpace() && !ST.draft) { stText('backends.yaml'); return; }
     stRender();
@@ -133,7 +135,7 @@ function stPoll() {
     if (!ST.on) return;
     ST.states = r.states || {}; ST.load = r.load || {};
     if (ST.page === 'backends' || ST.page === 'pools') stRenderPage(true);
-    const pend = Object.values(ST.states).some((s) => s.pending);
+    const pend = Object.values(ST.states).some((s) => s.pending || (s.companion && s.companion.state === 'starting')); // compagnon en démarrage : relire vite
     ST.timer = setTimeout(stPoll, pend ? 3000 : 30000);
   }).catch(() => { ST.timer = setTimeout(stPoll, 30000); });
 }
@@ -482,12 +484,58 @@ function stRenderPage(soft) {
 // ── Backends ───────────────────────────────────────────────────────────────
 // États d'un backend (#259, contrat §10) : texte et ton par état, d'après `state` ; sans `state` (admin, ancien serveur) : ok / text comme avant.
 const ST_STATE_VIEW = {
-  unreachable: (s) => ['t-yellow', '⊘ injoignable' + (s.since ? ' depuis ' + fmtAge(s.since).replace('il y a ', '') : '')],
+  unreachable: (s) => ['t-yellow', '⊘ injoignable' + (s.since ? stDepuis(s.since) : '')],
   forbidden: () => ['t-yellow', '⚠ identifiants à renouveler'],
   degraded: (s) => ['t-yellow', '⚠ ' + (s.reason || 'droits insuffisants')],
-  refused: (s) => ['t-yellow', '⚠ ' + (s.reason || 'ssh interdit en mode serveur')],
+  refused: (s) => ['t-yellow', s.reason === 'shared' ? '⚠ volume non partagé' : '⚠ ' + (s.reason || 'ssh interdit en mode serveur')], // v7.2.0 : pool au volume non partagé (§10)
   paused: () => ['t-dim', '⏸ en pause'],
 };
+// ── Compagnon de fichiers (v7.2.0, #363 ; contrat §4 bis ; maquette M1 B) ──
+const stCompanionOn = (s) => !!(s && s.companion && s.companion.state === 'running');
+const stCompanionCrash = (s) => !!(s && s.companion && s.companion.state === 'error' && s.companion.kind === 'crashloop'); // tué / redémarré en boucle (OOMKilled…)
+function stCompanionDot(s) {
+  if (stCompanionOn(s)) { const d = el('span', 't-green', ' 📂'); d.title = 'compagnon de fichiers en marche'; return d; }
+  if (stCompanionCrash(s)) { const d = el('span', 't-red', ' 📂'); d.title = s.companion.msg || 'compagnon de fichiers en erreur'; return d; }
+  return null;
+}
+function stCompanionRow(b) {
+  const st = ST.states[b._orig] || {}, c = st.companion, box = el('div');
+  if (st.state === 'refused' && st.reason === 'shared') { box.appendChild(el('span', 'dim', '— non créé (backend refusé)')); return box; }
+  if (!c || c.state === 'absent') { box.appendChild(el('span', 'dim', '— pas encore créé (au premier projet)')); return box; }
+  const img = (c.image ? ' ' + c.image : '') + (c.machine ? ' · machine ' + c.machine : ''), gitMissing = (c.missing || []).includes('git');
+  let tone = 't-green', txt = '● en marche', extra = '';
+  if (c.state === 'starting') {
+    tone = 'dim'; txt = c.phase === 'tools' ? '⏳ installation des outils standard…' : '⏳ démarrage…'; extra = img + (c.phase === 'tools' ? ' · tmux git curl sudo gh · même installation que le démarrage des projets' : '');
+    if (c.msg) { tone = 't-yellow'; extra += ' · ' + c.msg; } // ex. état du pod illisible : vérifie le droit « get pods »
+  }
+  else if (c.state === 'paused') { tone = 'dim'; txt = '⏸ en pause'; extra = img; }
+  else if (c.state === 'error') {
+    tone = 't-yellow';
+    // « outils » : outils standard absents (missing : git, tmux…) ≠ prérequis d'image absent (missing vide, msg « outils manquants : setpriv ») ; jamais de doublon avec msg
+    txt = c.kind === 'tools' ? '⚠ ' + ((c.missing || []).length ? 'outils standard non installés : ' + c.missing.join(', ') : (c.msg || 'outils manquants')) : '✗ ' + (c.msg || 'compagnon en erreur');
+    const rin = c.retryAt ? Math.max(1, Math.round((Date.parse(c.retryAt) - Date.now()) / 60000)) : 0; // minutes avant le nouvel essai des outils
+    extra = (rin && !isNaN(rin) ? ' · nouvel essai dans ' + rin + ' min' : '') + (gitMissing ? ' · réglages possibles ; suppression des projets refusée tant que git manque' : '');
+  } else extra = img + ((c.missing || []).length ? ' · manque : ' + c.missing.join(', ') : ' · git ✓') + (c.since && stDepuis(c.since) ? ' ·' + stDepuis(c.since) : '');
+  box.appendChild(el('span', tone, txt));
+  if (extra) box.appendChild(el('span', 'dim', ' ' + extra));
+  const rb = stBtn('↻ Recréer', () => stCompanionRecreate(b, rb), 'sm');
+  rb.title = 'drain des opérations en cours, puis recréation du compagnon ; le stockage n\'est pas touché';
+  box.append(' ', rb);
+  if (c.claudeVisible) box.appendChild(el('div', 'hint', 'ℹ .claude visible (moteur sans sous-chemin de volume : mets à jour docker ≥ 26 / podman ≥ 5). Volume entier monté ; les opérations restent limitées aux dossiers des projets (risque accepté).'));
+  return box;
+}
+async function stCompanionRecreate(b, btn) {
+  btn.disabled = true; btn.textContent = '↻ Recréation…';
+  let r; try { r = await call('backendCompanionRecreate', { backend: b._orig }); } catch (e) { r = { ok: false, msg: stErrText(e) }; }
+  if (r && r.ok === false) flash('⚠ ' + (r.msg || 'recréation refusée'));
+  try { const q = await call('backendStates'); ST.states = q.states || ST.states; } catch (e) { /* le prochain sondage relira */ }
+  if (ST.on) stRenderPage();
+}
+// « depuis … » : jamais pendu (date illisible → rien) ni « depuis à l'instant » (moins de 2 min → « depuis moins de 2 min »)
+function stDepuis(iso) {
+  const a = fmtAge(iso); if (!a) return '';
+  return a === 'à l\'instant' ? ' depuis moins de 2 min' : ' depuis ' + a.replace('il y a ', '');
+}
 function stStateCell(name) {
   const s = ST.states[name];
   if (!s) return el('span', 'dim', '…');
@@ -495,11 +543,15 @@ function stStateCell(name) {
   const view = s.state && s.code !== 'secret_missing' && ST_STATE_VIEW[s.state]; // un secret manquant garde son texte nommé (kubeconfig / certificats à coller), même classé « forbidden »
   if (view) {
     const [tone, txt] = view(s), c = el('span', tone, txt);
-    c.title = [s.reason, (s.machines || []).map((m) => m.name + ' : ' + (m.state || '') + (m.reason ? ' (' + m.reason + ')' : '')).join(' ; ')].filter(Boolean).join(' — ') || txt;
+    { const pd = stCompanionDot(s); if (pd) c.appendChild(pd); } // M1 B
+    c.title = [s.reason === 'shared' ? s.text : s.reason, (s.machines || []).map((m) => m.name + ' : ' + (m.state || '') + (m.reason ? ' (' + m.reason + ')' : '')).join(' ; ')].filter(Boolean).join(' — ') || txt;
     return c;
   }
-  const c = el('span', s.ok ? 't-green' : 't-yellow', (s.ok ? '● ' : '⚠ ') + (s.text || ''));
-  c.title = s.text || ''; // texte complet en infobulle (la cellule le coupe par « … »)
+  // espace utilisateur : l'état « ok » n'a pas de champ ok/text (contrat §10) ; jamais une cellule « ⚠ » vide : la cause (texte, raison, compagnon) ou l'état
+  const good = s.ok === true || s.state === 'ok', why = s.text || s.reason || (s.companion && s.companion.msg) || '';
+  const c = el('span', good ? 't-green' : 't-yellow', (good ? '● ' : '⚠ ') + (s.text || (good ? 'ok' : (why || s.state || 'état inconnu'))));
+  c.title = why || (good ? 'ok' : (s.state || '')); // texte complet en infobulle (la cellule le coupe par « … »)
+  { const pd = stCompanionDot(s); if (pd) c.appendChild(pd); } // M1 B
   return c;
 }
 function stAddr(b) { return b.host || (b.hosts && b.hosts.length ? b.hosts.join(', ') : '') || (b.type === 'k8s' ? ([b.context, b.namespace].filter(Boolean).join(' / ') || (ST.model && ST.model.inCluster ? '(pod du launcher)' : '')) : (b.type === 'host' ? '' : '(local)')); }
@@ -633,8 +685,10 @@ function stBackendForm(b) {
       try { const o = JSON.parse(v); if (typeof o !== 'object' || Array.isArray(o)) throw new Error('un objet est attendu'); b.pod = o; } catch (e) { b._podErr = e.message; }
     }, 5, '{ "nodeSelector": { … } }')), us ? 'objet JSON : resources, nodeSelector, affinity' : 'objet JSON (nodeSelector, tolerations, resources…)']);
   }
+  if (us && b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) rows.push(['Compagnon', stCompanionRow(b), 'lit et écrit les fichiers des projets (réglages), vérifie (git) et supprime leurs dossiers ; jamais de démarrage du projet']);
   rows.push(['', stCheck(d.defaults.backend === b.name && !!b.name, 'backend par défaut', (v) => { if (v) d.defaults.backend = b.name; else if (d.defaults.backend === b.name) d.defaults.backend = ''; stRenderFoot(); })]);
   body.appendChild(stForm(rows, ST_FIELDS));
+  { const rs = us && b._orig && ST.states[b._orig]; if (rs && rs.state === 'refused' && rs.reason === 'shared') body.appendChild(el('div', 'stwarn', '✗ Backend refusé' + (rs.since ? stDepuis(rs.since) : '') + ' : ' + (rs.text || 'volume non partagé') + ' Ses projets restent intacts (rien n\'est arrêté ni supprimé) ; seul « Fermer » reste permis. Ouvrir, réglages, création et suppression sont refusés. Après correction, « Tester » lève le refus.')); }
   { const sm = b._orig && ST.secretsMissing && ST.secretsMissing[b._orig]; if (sm) body.appendChild(el('div', 'stwarn', '⚠ ' + String(sm))); } // secret manquant : dit clairement, avec où le déposer
   // identifiants (#194, #193) : juste sous les champs de connexion ; le coffre exige un backend déjà déclaré
   if (stUserSpace() && !b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) { // création atomique : secrets collés dans la fiche (#257)
@@ -1722,11 +1776,8 @@ function stPageHub(p) {
 const LAYOUT_LABELS = { top: 'Leader en haut', left: 'Leader à gauche' }; // #153
 
 // ── Projet (#148, LOT-3.2) : projectSettings / projectApply ─────────────────
-// Projet fermé (#353, contrat auth.md §4) : le mode « fichiers » est un état INTERNE et transitoire du serveur — une action (lecture à l'affichage, écriture à l'enregistrement) démarre le
-// conteneur, lit ou écrit, puis le referme. L'écran ne propose ni bouton ni choix : il dit seulement l'attente.
-const PJ_READ_MSG = '⏳ Lecture des fichiers du projet…';
-const PJ_READ_HINT = 'le conteneur est démarré le temps de la lecture, puis refermé (de 10 à 60 s)';
-const PJ_WRITE_MSG = '⏳ Écriture dans le projet…';
+// Projet fermé (v7.2.0, #372) : les fichiers sont lus et écrits par le compagnon de fichiers du backend, immédiatement, sans démarrer le projet : plus d'état d'attente « fichiers » sur la page
+// Environnement (progression courte « Chargement… » / « Enregistrement… » seulement) ; idem zone « Supprimer » (#373).
 const PJ_NEXT_OPEN = 'Appliqué à la prochaine ouverture.';
 const pjRowStopped = (path) => { try { const r = typeof rowOf === 'function' ? rowOf(path) : null; return !!(r && r.stopped); } catch (e) { return false; } };
 const PJ_LISTS = ['packages', 'setup', 'on_start', 'watch', 'local'];
@@ -1841,15 +1892,7 @@ function stPageProjet(p) {
   const h = el('h4', '', 'Projet — ' + name);
   if (pj && pj.data) h.appendChild(el('span', 'pill', pj.data.open ? 'ouvert' : 'fermé'));
   p.append(h, el('p', 'ex', 'Ce qui est propre à ce projet. Le reste vient du template (violet) et du launcher (bleu).'));
-  if (!pj || pj.loading) { // projet fermé d'un utilisateur : lecture des fichiers (conteneur démarré puis refermé par le serveur), champs grisés
-    if (pj && stUserSpace() && pjRowStopped(pj.path)) {
-      p.appendChild(el('p', 'note', PJ_READ_MSG + ' ' + PJ_READ_HINT));
-      const ph = el('div'); ph.id = 'pjf-reading';
-      ph.appendChild(stForm(['Paquets', 'setup', 'on_start', 'Variables'].map((l) => [l, Object.assign(stArea('', () => {}, 2), { disabled: true }), ''])));
-      p.appendChild(stBox('Environnement du conteneur', ph, el('span', 'dim', PJ_READ_HINT)));
-    } else p.appendChild(el('p', 'dim', 'Chargement…'));
-    return;
-  }
+  if (!pj || pj.loading) { p.appendChild(el('p', 'dim', 'Chargement…')); return; } // projet ouvert ou fermé : lecture immédiate (compagnon), progression courte seulement
   if (pj.err) { // échec : cause nommée et « Réessayer » (pas d'édition YAML dans l'espace utilisateur)
     p.appendChild(el('div', 't-red', 'Lecture impossible : ' + pj.err + (stUserSpace() ? '' : ' — utiliser « Éditer en YAML ».')));
     if (stUserSpace()) { const rt = el('button', 'btn sm', 'Réessayer'); rt.id = 'pjf-retry'; rt.onclick = async () => { await pjLoad(); stRender(); }; p.appendChild(rt); }
@@ -1937,10 +1980,15 @@ function stPageProjet(p) {
   const lk = envLock({ open: eopen }, 'project-env', r); // #216 : env.yaml en lecture seule (autre launcher, environnement illisible : serveur)
   if (pj.saving) env.querySelectorAll('input, textarea, select, button').forEach((x) => { x.disabled = true; }); // écriture en cours : champs grisés
   if (lk.locked) {
-    env.prepend(el('p', 'note warn', '🔒 ' + lk.why + ' (lecture seule).'));
+    const ln = el('p', 'note warn', '🔒 ' + lk.why + ' (lecture seule).'); ln.id = 'pjf-env-lock';
+    env.prepend(ln);
     env.querySelectorAll('input, textarea, select, button').forEach((x) => { x.disabled = true; x.title = lk.why; });
+    if (r.envUnreadable === true && (r.envBackend || r.backend)) { // v7.2.0 (contrat §6) : lecture impossible (compagnon indisponible) → lien vers la fiche du backend, même mécanisme que la zone Supprimer ; ajouté APRÈS le grisage (reste actif)
+      const see = el('button', 'btn sm', 'Voir le backend'); see.id = 'pjf-env-backend'; see.onclick = () => pjSeeBackend(r.envBackend || r.backend);
+      ln.append(' ', see);
+    }
   }
-  const envRight = el('span', 'dim', r.envPath ? r.envPath.split(/[\\/]/).slice(-2).join('/') + (r.envExists ? '' : ' (absent : créé à l\'enregistrement)') : '');
+  const envRight = el('span', 'dim', r.envPath ? r.envPath.split(/[\\/]/).slice(-2).join('/') + (r.envExists || r.envUnreadable === true ? '' : ' (absent : créé à l\'enregistrement)') : '');
   if (!stUserSpace()) { const txt = el('button', 'btn sm', 'Éditer en YAML'); txt.id = 'pjf-yaml'; txt.onclick = () => stText('project-env'); envRight.append(' ', txt); } // ex-bouton du pied et ex-entrée du menu (#343) : admin seul
   S['pj-env'].appendChild(stBox('Environnement du conteneur', env, envRight));
   // Aperçu fusionné
@@ -1967,18 +2015,18 @@ function pjDelOk(pj, d, name) {
   return !!info.token;
 }
 // #361 : la réponse d'un appel de la zone est destinée à SON état `d`, pas à l'objet ST.pj qui l'a lancée (pjLoad remplace ST.pj à chaque relecture,
-// l'état de la zone lui survit : comparer ST.pj à l'objet d'origine abandonnait la réponse et laissait « Lecture des fichiers… » / « Suppression en cours… » figés)
+// l'état de la zone lui survit : comparer ST.pj à l'objet d'origine abandonnait la réponse et laissait « Chargement… » / « Suppression en cours… » figés)
 const pjDelLive = (d) => !!(ST.pj && ST.pj.del === d);
-async function pjDelLoad(pj, silent) { // une action de lecture (projet fermé : « Lecture des fichiers du projet… ») ; silent : relecture d'arrière-plan (état changé), sans écran d'attente ni perte des cases cochées
+async function pjDelLoad(pj, silent) { // lecture immédiate par le compagnon (sans démarrer le projet) ; silent : relecture d'arrière-plan (état changé), sans écran d'attente ni perte des cases cochées
   const d = pjDelState(pj); d.err = '';
   if (!silent) { d.loading = true; d.info = null; d.confirm = d.accept = false; d.name = ''; stRender(); }
   try { const r = await call('projectDeleteInfo', { path: pj.path }); if (!pjDelLive(d)) return; d.info = r || null; d.rowStopped = pjRowStopped(pj.path); if (r && r.ok === false) d.err = r.msg || 'vérification impossible'; }
   catch (e) { if (!pjDelLive(d)) return; d.err = e.message; }
   d.loading = false; if (ST.on) stRender();
 }
-// #344 (GATE LOT-5) : la pastille et la garde suivent l'état en direct de l'arbre (stopped ↔ running ; le mode fichiers compte pour « arrêté »).
+// #344 (GATE LOT-5) : la pastille et la garde suivent l'état en direct de l'arbre (stopped ↔ running).
 // Un changement d'état met l'écran à jour SANS nouvel appel (le jeton déjà obtenu reste valable : le serveur re-vérifie tout à la suppression) ;
-// seule la sortie d'un état « session ouverte » (ni git ni jeton) impose une relecture. Appelée à chaque instantané ; la lecture elle-même ne change pas l'état (mode fichiers = arrêté) : pas de boucle.
+// seule la sortie d'un état « session ouverte » (ni git ni jeton) impose une relecture. Appelée à chaque instantané ; la lecture elle-même ne change pas l'état (compagnon, sans démarrage) : pas de boucle.
 function pjDelOnState() {
   const pj = ST.pj, d = pj && pj.del;
   if (!ST.on || !pj || !d || !d.open || !d.info || d.loading || d.busy || !pj.path) return;
@@ -1988,7 +2036,7 @@ function pjDelOnState() {
   const info = d.info; if (info.state === 'host') return;
   if (stopped) {
     if (info.session || !info.token) { pjDelLoad(pj, true); return; }
-    if (info.state !== 'files') info.state = 'stopped';
+    info.state = 'stopped';
   } else { info.state = 'running'; info.session = true; }
   if (ST.page === 'pj-exe') stRender();
 }
@@ -2013,7 +2061,7 @@ function pjDelLists(info, storage, name) { // remove[]/keep[] = {key, label, opt
 function pjDelGit(info) {
   const g = info.git || {}, b = el('div', 'pjdel-git');
   if (!g.checked) { b.classList.add('na'); b.append(el('h4', '', 'Vérification impossible'), el('div', '', g.reason || 'raison inconnue')); return b; }
-  if (pjDelClean(g)) { b.classList.add('ok'); b.append(el('h4', '', '✓ Tout est commité et poussé'), el('div', 'stale', PJ_DEL_STALE(g))); return b; }
+  if (pjDelClean(g)) { b.classList.add('ok'); b.append(el('h4', '', '✓ Tout est commité et poussé'), el('div', 'stale', 'vérifié par le compagnon (git, sous l\'uid du projet), sans réseau ni démarrage du projet · dernier fetch : ' + (g.fetchedAt ? (fmtAge(g.fetchedAt) || 'date illisible') : 'jamais'))); return b; }
   b.classList.add('ko'); b.appendChild(el('h4', '', '⚠ Tout n\'est pas poussé'));
   const u = el('ul'), li = (t) => u.appendChild(el('li', '', t));
   if (g.dirtyCount || g.untrackedCount) li((g.dirtyCount || 0) + ' fichier(s) modifié(s)' + (g.untrackedCount ? ', ' + g.untrackedCount + ' non suivi(s)' : '') + ((g.dirty || []).length ? ' : ' + g.dirty.join(', ') : ''));
@@ -2023,10 +2071,49 @@ function pjDelGit(info) {
   if (g.remote === 'none') li('aucun remote configuré');
   b.append(u, el('div', 'stale', PJ_DEL_STALE(g))); return b;
 }
-// état d'exécution (serveur : running | files | stopped | host) : le mode fichiers (état interne transitoire, #353) n'est JAMAIS « en marche »
+// état d'exécution (serveur : running | stopped | host) ; le mode « fichiers » n'existe plus (v7.2.0, #373 : compagnon)
 function pjDelStateTag(info) {
-  const m = { running: ['● en marche', 'state run'], files: ['◐ fichiers seulement', 'state files'], stopped: ['○ arrêté', 'state stop'], host: ['hôte', 'state stop'] }[info && info.state];
+  const m = { running: ['● en marche', 'state run'], stopped: ['○ arrêté', 'state stop'], host: ['hôte', 'state stop'] }[info && info.state];
   return m ? el('span', 'pjdel-state ' + m[1], m[0]) : el('span');
+}
+// v7.2.0 (#373, maquette M2 A écrans 2-3) : compagnon indisponible ou git absent → blocage COMPLET (ni jeton ni « j'accepte »), rien n'est supprimé ; renvoi vers la fiche du backend
+// `blockKind` (serveur, project-delete.md §2.1) : « companion » (compagnon indisponible : écran 2) | « git » (git absent du compagnon : écran 3) ; absent = autre refus (« projet introuvable »…)
+const pjDelBlockKind = (info) => (info && (info.blockKind === 'companion' || info.blockKind === 'git')) ? info.blockKind : '';
+const PJ_DEL_STATIC = {
+  remove: ['L\'objet d\'exécution du projet (StatefulSet)', 'Le dossier du projet et ses fichiers', 'Les entrées du launcher'].map((label) => ({ label })),
+  keep: ['Le stockage lui-même (PVC)', 'L\'historique des sessions claude (.claude)', 'Les autres projets'].map((label) => ({ label })),
+};
+// openSettings ne ATTEND PAS la lecture du modèle (stLoad().then) : à son retour ST.draft est encore nul. Le backend voulu est donc mémorisé (ST.wantBackend) et sélectionné par NOM (égalité stricte)
+// dès que le modèle est chargé (openSettings) ; sans cela la sélection restait sur le premier backend de la liste (QA Chrome 7.2.0.5).
+async function pjSeeBackend(name) { // « Voir le backend » : la fiche du backend dans Mes paramètres › Backends
+  ST.wantBackend = name || '';
+  await openSettings('', 'backends');
+}
+function pjDelBlocked(pj, name, body, msg, kind) {
+  const w = el('div', 'stwarn pjdel-blocked'); w.id = 'pjf-del-blocked';
+  w.appendChild(el('span', 't-red', '✗ Suppression indisponible : ' + msg + ' Rien n\'a été supprimé. '));
+  const see = el('button', 'btn sm', 'Voir le backend'); see.id = 'pjf-del-backend'; see.onclick = () => pjSeeBackend(pj.data && pj.data.backend);
+  const rt = el('button', 'btn sm', '↻ Vérifier à nouveau'); rt.id = 'pjf-del-recheck'; rt.onclick = () => pjDelLoad(pj);
+  w.append(see, ' ', rt); body.appendChild(w);
+  const dim = el('div'); dim.id = 'pjf-del-dim'; dim.style.opacity = '.45';
+  const ck = el('input'); ck.type = 'checkbox'; ck.checked = true; ck.disabled = true; const l = el('label', 'stchk'); l.append(ck, el('span', '', 'supprimer aussi le dossier du projet'));
+  dim.appendChild(l);
+  if (kind === 'companion') { // écran 2 de la maquette : « j'accepte » et le nom du projet, visibles mais grisés (rien n'est actionnable) ; écran 3 (git absent) : ni l'un ni l'autre
+    const ak = el('input'); ak.type = 'checkbox'; ak.checked = true; ak.disabled = true; ak.id = 'pjf-del-accept-off';
+    const al = el('label', 'stchk'); al.append(ak, el('span', '', 'j\'accepte de perdre ce qui n\'a pas pu être vérifié')); dim.appendChild(al);
+    const nm = el('div'); nm.id = 'pjf-del-name-off'; const ni = el('input', 'stin'); ni.type = 'text'; ni.value = name; ni.disabled = true;
+    nm.append(el('span', '', 'Nom du projet : '), ni); dim.appendChild(nm);
+  }
+  dim.appendChild(pjDelLists(PJ_DEL_STATIC, true, name));
+  const go = el('button', 'btn danger', 'Supprimer le projet'); go.id = 'pjf-del-go'; go.disabled = true; dim.appendChild(go);
+  body.appendChild(dim);
+}
+// étapes de la suppression, dans l'ordre du serveur : verification, objet, dossier, entrees
+const PJ_DEL_STEP = { verification: 'vérification', objet: 'objet', dossier: 'dossier', entrees: 'entrées du launcher' };
+function pjDelSteps(steps) {
+  const u = el('div', 'dim'); u.id = 'pjf-del-steps';
+  for (const x of steps) if (x && x.name) u.appendChild(el('div', x.ok ? 't-green' : 't-red', (x.ok ? '✓ ' : '✗ ') + (PJ_DEL_STEP[x.name] || x.name) + (x.detail ? ' : ' + x.detail : '')));
+  return u;
 }
 function pjDelBox(pj, name) {
   const d = pjDelState(pj), info = d.info;
@@ -2035,14 +2122,15 @@ function pjDelBox(pj, name) {
   tg.onclick = () => { d.open = !d.open; if (d.open && !d.info && !d.loading) pjDelLoad(pj); else stRender(); };
   head.appendChild(tg);
   const box = stBox('🗑 Supprimer le projet', body, head); box.classList.add('pjdel');
-  if (!d.open) { body.appendChild(el('div', 'dim', 'Supprime l\'objet du projet et ses entrées du launcher ; le dossier du projet seulement sur option. Vérification git avant.')); return box; }
-  if (d.loading) { body.appendChild(el('div', 'pjdel-git', PJ_READ_MSG)); return box; }
+  if (!d.open) { body.appendChild(el('div', 'dim', 'Supprime l\'objet du projet, son dossier (par le compagnon, sur option) et ses entrées du launcher. Vérification git avant.')); return box; }
+  if (d.loading) { body.appendChild(el('div', 'pjdel-git', 'Chargement…')); return box; } // ouverture immédiate : le projet n'est plus démarré pour lire ses fichiers
   if (d.busy) { body.appendChild(el('div', 'pjdel-git', '◐ Suppression en cours…')); return box; }
   if (info && info.ok === false) d.err = info.msg || d.err || 'projet introuvable';
+  if (d.err && info && info.ok === false && pjDelBlockKind(info)) { pjDelBlocked(pj, name, body, d.err, pjDelBlockKind(info)); return box; }
   if (d.err && (!info || info.ok === false)) { body.appendChild(el('div', 't-red', 'Vérification impossible : ' + d.err)); const rt = el('button', 'btn sm', '↻ Vérifier à nouveau'); rt.id = 'pjf-del-recheck'; rt.onclick = () => pjDelLoad(pj); body.appendChild(rt); return box; }
   if (!info) return box;
   const sto = el('label', 'stchk'); const sc = el('input'); sc.type = 'checkbox'; sc.checked = d.storage; sc.id = 'pjf-del-storage';
-  sto.append(sc, el('span', '', 'Supprimer aussi le dossier du projet (non coché : le dossier reste dans le stockage)'));
+  sto.append(sc, el('span', '', 'supprimer aussi le dossier du projet'));
   const rc = el('div'); const rb = el('button', 'btn sm', '↻ Vérifier à nouveau'); rb.id = 'pjf-del-recheck'; rb.onclick = () => pjDelLoad(pj); rc.append(rb, ' ', el('span', 'dim', 'dernier état connu, sans réseau'));
   body.append(sto, rc);
   if (info.session) { body.appendChild(el('div', 't-red', 'Ferme le projet avant de le supprimer.')); } // le serveur ne renvoie alors ni git ni jeton
@@ -2060,7 +2148,7 @@ function pjDelBox(pj, name) {
   if (acc) body.appendChild(mkCk('pjf-del-accept', d.accept, (info.git && info.git.checked) ? 'Je supprime malgré ce qui n\'est pas poussé' : 'Je supprime sans vérification', (v) => { d.accept = v; upd(); }));
   body.append(nb, go);
   go.onclick = () => pjDelRun(pj, name);
-  if (d.res && d.res.ok === false) { const e = el('div', 't-red', (d.res.msg || 'suppression refusée') + (d.res.token === undefined ? ' — vérifie à nouveau le projet avant de relancer.' : '')); e.id = 'pjf-del-err'; if (Array.isArray(d.res.steps)) e.appendChild(el('div', 'dim', 'Étapes faites : ' + d.res.steps.filter((x) => x && x.ok).map((x) => x.name).join(', '))); body.appendChild(e); }
+  if (d.res && d.res.ok === false) { const e = el('div', 't-red', (d.res.msg || 'suppression refusée') + (d.res.token === undefined ? ' — vérifie à nouveau le projet avant de relancer.' : '')); e.id = 'pjf-del-err'; if (Array.isArray(d.res.steps) && d.res.steps.length) e.appendChild(pjDelSteps(d.res.steps)); body.appendChild(e); }
   upd();
   return box;
 }
@@ -2087,7 +2175,7 @@ function pjFoot(f) {
   } else if (!pj || pj.loading) {
     left.appendChild(el('span', 'dim', 'Chargement…'));
   } else if (pj.saving) {
-    left.appendChild(el('span', 'dim', stUserSpace() && pjRowStopped(pj.path) ? PJ_WRITE_MSG : 'Enregistrement…'));
+    left.appendChild(el('span', 'dim', 'Enregistrement…'));
   } else left.appendChild(el('span', 't-green', '✓ valide'));
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
@@ -2108,7 +2196,7 @@ async function pjSave() {
   if (ch.length) arg.env = { mtime: pj.mtime, changes: ch };
   if (pjOptChanged()) arg.options = pjOptArg();
   let r;
-  pj.saving = true; pj.res = null; stRender(); // attente visible (champs grisés) : un projet fermé est démarré le temps de l'écriture puis refermé
+  pj.saving = true; pj.res = null; stRender(); // attente visible (champs grisés) : écriture par le compagnon, sans démarrer le projet
   try { r = await call('projectApply', arg); } catch (e) { pj.saving = false; if (stUserSpace()) { pj.res = { msg: stErrText(e) }; } stRender(); return; }
   pj.saving = false;
   if (pjOptHandle(r, arg)) return; // options : refus par champ / recréation à confirmer

@@ -216,12 +216,15 @@ relatifs avec `<base href>` injecté — `contracts/auth.md` §9.
 - **Renommage d'un login** : la nouvelle URL est annoncée au **lancement de chaque session** de projet
   (`CL_BROWSER_HINT`, `CL_BROWSER_PATH_MAP`, admin **et** utilisateur, `user-backends.md` §8). Un lien écrit avec
   l'ancien login → `403`/`404`, jamais le projet d'un autre.
-- **Anciennes formes (Q1bis, recommandation appliquée par défaut)** : `301` vers la nouvelle forme **de l'espace de la
-  session** quand elle désigne un seul projet de cet espace, `404` sinon. Retrait en v7.2.0.
-  - La cible est **construite par le launcher** (`/files/<identité de session>/<cat>/<proj>/` + chemin nettoyé), même
-    hôte, jamais tirée d'une valeur du client : pas de redirection ouverte.
-  - Un premier segment égal au login de la session, ou `_admin` pour un admin, est toujours lu comme la nouvelle forme.
-    Une ancienne URL dont la catégorie porterait le même nom que le login n'est pas redirigée (`404`).
+- **Anciennes formes (Q1bis) : retirées en v7.2.0.** `/files/<catégorie>-<projet>/…` (admin), `/files/<catégorie>/<projet>/…`
+  et `/files/<projet>/…` (utilisateur) répondent `404`, sans redirection (la v7.1.x les redirigeait en `301`) ni `403` :
+  la query n'a aucun effet. Le launcher n'expose que les projets de l'espace de la session, jamais ceux d'un autre :
+  pour l'admin, un nom d'ancienne forme qui désigne un de SES projets répond `404`, un nom inconnu répond `403`
+  (même réponse que le login d'un autre espace existe ou non) ; pour l'utilisateur, une catégorie de son espace
+  répond `404`, un premier segment inconnu à au moins 3 segments répond `403`.
+  - Le seul `301` restant est celui de la forme courante sans `/` final (`…/<proj>` ou dossier), cible construite par le
+    launcher, query conservée telle que reçue.
+  - Un premier segment égal au login de la session, ou `_admin` pour un admin, est lu comme la nouvelle forme.
 - **Inchangés** :
   - `/files/__claude-launcher__/pair` (segment réservé) ; un segment d'identité qui commence par `__` est refusé ;
   - lecture seule, traversée refusée (`..` encodé ou non), liens symboliques sortants refusés ;

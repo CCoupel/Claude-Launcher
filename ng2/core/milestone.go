@@ -442,6 +442,12 @@ func CountPRs(prs []RawPR) (n, drafts int) {
 // WithoutAt : l'état sans l'heure de lecture (pour savoir s'il a changé).
 func (s MsState) WithoutAt() MsState {
 	s.At = time.Time{}
+	if len(s.Phases) == 0 { // nil et [] sont le même état (omitempty : le cache JSON relu rend nil) — #365, point 33
+		s.Phases = nil
+	}
+	if len(s.Pending) == 0 {
+		s.Pending = nil
+	}
 	return s
 }
 

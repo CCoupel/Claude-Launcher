@@ -3,10 +3,12 @@ package desktop
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"claude-launcher-ng2/core"
 )
@@ -32,7 +34,20 @@ func TestArbreConformeAdmin275(t *testing.T) {
 			t.Fatalf("create %v : %v", x, r)
 		}
 	}
-	rows := call("init", map[string]any{})["state"].(map[string]any)["rows"].([]any)
+	// Après « create » (job done), le projet est encore OUVERT en tâche de fond (remise à niveau du démarrage : le conteneur peut être retiré puis recréé quelques instants) : l'arbre n'a sa
+	// forme finale qu'une fois ces opérations finies. Attente sur la CONDITION (3 projets, forme attendue), jamais un délai fixe ; plafond large, échec avec la dernière forme vue.
+	shape := func() ([]any, string) {
+		rs := call("init", map[string]any{})["state"].(map[string]any)["rows"].([]any)
+		var ks []string
+		for _, r := range rs {
+			ks = append(ks, r.(map[string]any)["kind"].(string))
+		}
+		return rs, strings.Join(ks, ",")
+	}
+	rows, got := shape()
+	for end := time.Now().Add(2 * time.Minute); got != "root,cat,project,project,cat,project" && time.Now().Before(end); rows, got = shape() {
+		time.Sleep(200 * time.Millisecond)
+	}
 	var kinds, paths []string
 	for _, r := range rows {
 		m := r.(map[string]any)
@@ -49,7 +64,8 @@ func TestArbreConformeAdmin275(t *testing.T) {
 	}
 	// racine, alpha, 2 projets, beta, 1 projet — jamais un niveau backend ; « alpha » réunit les projets des DEUX backends
 	if got := strings.Join(kinds, ","); got != "root,cat,project,project,cat,project" {
-		t.Errorf("forme de l'arbre : %s (%v)", got, paths)
+		st, _ := os.ReadFile(filepath.Join(u.dir, "state"))
+		t.Errorf("forme de l'arbre : %s (%v)\nÉTAT DU FAUX DOCKER :\n%s\nAPPELS :\n%s", got, paths, st, brief275(u.calls()))
 	}
 	for _, p := range paths {
 		if p == "d1" || p == "d2" {
@@ -78,8 +94,12 @@ func TestArbreConformeAdmin275(t *testing.T) {
 	if pb["default"] != userRootPath || pb["bases"] == nil {
 		t.Errorf("projectBases : %v", pb)
 	}
+	wantCats := []any{map[string]any{"path": "alpha", "projects": float64(2)}, map[string]any{"path": "beta", "projects": float64(1)}}
 	cats := call("projectCategories", map[string]any{"base": userRootPath})
-	if !reflect.DeepEqual(cats["categories"], []any{map[string]any{"path": "alpha", "projects": float64(2)}, map[string]any{"path": "beta", "projects": float64(1)}}) {
+	for end := time.Now().Add(2 * time.Minute); !reflect.DeepEqual(cats["categories"], wantCats) && time.Now().Before(end); cats = call("projectCategories", map[string]any{"base": userRootPath}) {
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !reflect.DeepEqual(cats["categories"], wantCats) {
 		t.Errorf("projectCategories : %v", cats)
 	}
 	if c := call("projectCategories", map[string]any{"base": userRootPath, "backend": "d2"}); !reflect.DeepEqual(c["categories"], []any{map[string]any{"path": "alpha", "projects": float64(1)}}) {
@@ -98,6 +118,9 @@ func TestArbreConformeAdmin275(t *testing.T) {
 		t.Errorf("base étrangère : %v", r)
 	}
 	u.scanLeaks(t)
+	if b, err := os.ReadFile(filepath.Join(u.dir, "trace.log")); err == nil && os.Getenv("ARBRE275_TRACE") != "" {
+		_ = os.WriteFile(os.Getenv("ARBRE275_TRACE"), b, 0o644)
+	}
 }
 
 // Socles de l'utilisateur : « Défauts » (images:, defaults:{backend,image}) par configApply ; newInfo et create n'admettent que sa liste.
@@ -165,4 +188,18 @@ func TestEnvYamlImageCourante275(t *testing.T) {
 	if !strings.Contains(string(b), "image: "+core.UserDefaultImage()) || !strings.Contains(string(b), "echo a") {
 		t.Errorf("env.yaml créé : %q", b)
 	}
+}
+
+// brief275 : une ligne courte par appel docker (les scripts multi-lignes passés à `create` sont tronqués).
+func brief275(calls string) string {
+	var out []string
+	for _, l := range strings.Split(calls, "\n") {
+		if strings.HasPrefix(l, "create ") || strings.HasPrefix(l, "rm ") || strings.HasPrefix(l, "stop ") || strings.HasPrefix(l, "start ") || strings.HasPrefix(l, "ps ") {
+			if len(l) > 110 {
+				l = l[:110]
+			}
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
 }

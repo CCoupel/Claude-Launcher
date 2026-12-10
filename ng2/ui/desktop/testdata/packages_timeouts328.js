@@ -150,14 +150,13 @@ check('#339 : projet fermé — couleur et mise en page enregistrables avec l\'e
   const f = new N('div'); pjFoot(f); let save = null; walk(f, (n) => { if (n.id === 'stsave') save = n; });
   assert.ok(save && save.disabled === false, 'Enregistrer actif pour la couleur d\'un projet arrêté');
 });
-check('#353 : projet fermé — lecture annoncée, champs grisés ; échec = cause + Réessayer ; plus de bouton « fichiers seulement » ; image éditable', () => {
+check('#353/#372 : projet fermé — progression courte, plus d\'état d\'attente « fichiers » ; échec = cause + Réessayer ; plus de bouton « fichiers seulement » ; image éditable', () => {
   const usr = { admin: false, login: 'a', backends: [] }; ctx.whoSpace = usr;
   const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', note: '', txt: { packages: 'gh', mounts: '', vars: '' } } };
   ctx.rowOf = () => ({ stopped: true });
   ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: true };
   let p = new N('div'); stPageProjet(p); let x = p.text();
-  assert.ok(/⏳ Lecture des fichiers du projet…/.test(x), 'lecture annoncée');
-  let ta = 0, en = 0; walk(p, (n) => { if (n.tag === 'textarea') { ta++; if (!n.disabled) en++; } }); assert.ok(ta >= 3 && en === 0, 'champs grisés : ' + ta + '/' + en);
+  assert.ok(/Chargement…/.test(x) && !/Lecture des fichiers|⏳/.test(x), 'progression courte seulement, plus d\'état d\'attente « fichiers » (#372)');
   ctx.rowOf = () => ({ stopped: false }); p = new N('div'); stPageProjet(p); assert.ok(!/Lecture des fichiers/.test(p.text()), 'projet ouvert : pas de message de lecture');
   ctx.rowOf = () => ({ stopped: true });
   ST.pj = { path: 'd/cat/proj', loading: false, err: 'le conteneur ne démarre pas' }; p = new N('div'); stPageProjet(p); x = p.text(); let rt = null; walk(p, (n) => { if (n.id === 'pjf-retry') rt = n; });
@@ -168,7 +167,7 @@ check('#353 : projet fermé — lecture annoncée, champs grisés ; échec = cau
   assert.ok(!/Démarrer \(fichiers seulement\)|Projet arrêté : l/.test(x), 'plus de bouton ni de bandeau'); assert.ok(img && img.disabled === false, 'image éditable d\'emblée');
   // écriture : message et champs grisés ; footer
   ST.page = 'pj-env'; ST.pj.saving = true; p = new N('div'); stPageProjet(p); let en2 = 0; walk(p, (n) => { if (n.tag === 'textarea' && !n.disabled) en2++; }); assert.strictEqual(en2, 0, 'champs grisés pendant l\'écriture');
-  const f = new N('div'); pjFoot(f); assert.ok(/⏳ Écriture dans le projet…/.test(f.text()), 'écriture annoncée');
+  const f = new N('div'); pjFoot(f); assert.ok(/Enregistrement…/.test(f.text()) && !/Écriture dans le projet|⏳/.test(f.text()), 'progression courte (#372)');
   ST.pj.saving = false; ST.pj.d.env.txt.packages = 'gh\njq'; assert.ok(pjEnvChanges().length > 0, 'env enregistrable projet fermé');
   delete ctx.rowOf;
 });

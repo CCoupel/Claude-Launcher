@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"regexp"
@@ -196,6 +197,7 @@ func (s Space) TestBackend(e BackendEntry) []TestStep {
 			for _, p := range per {
 				steps = append(steps, p...)
 			}
+			steps = append(steps, poolSharedStep(b)) // le compagnon exige un volume partagé (#363)
 			return append(steps, shared)
 		}
 		return append(append(steps, userEngineSteps(b)...), shared)
@@ -315,3 +317,17 @@ func kubeconfigInsecureWarning(b BackendConf) []string {
 }
 
 var _ = fmt.Sprint
+
+// poolSharedStep : étape « volume partagé » du test d'un pool docker/podman (repère écrit sur une machine, relu sur les autres).
+func poolSharedStep(b BackendConf) TestStep {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	r := Engine{b}.RefreshPoolShared(ctx) // un test réussi lève le refus (§10)
+	switch r.Kind {
+	case "refused":
+		return userStep("volume partagé", false, r.Msg, r.Remedy)
+	case "unreachable":
+		return TestStep{Label: "volume partagé", Warn: true, Detail: r.Msg}
+	}
+	return userStep("volume partagé", true, "", "")
+}

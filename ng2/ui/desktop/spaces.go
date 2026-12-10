@@ -59,7 +59,8 @@ type userSpace struct {
 	proposedMu   sync.Mutex
 	proposed     map[string]bool
 	attnOnce     sync.Once
-	cfgMu        sync.Mutex // configuration de base de l'espace en cache (baseConfig)
+	comp         companionRun // réconciliation du compagnon de fichiers (#363)
+	cfgMu        sync.Mutex   // configuration de base de l'espace en cache (baseConfig)
 	cfgBase      core.Config
 	cfgAt        time.Time
 	modeMu       sync.Mutex // choix du jeton lu en cache (githubModeCached)
@@ -69,7 +70,6 @@ type userSpace struct {
 	ghNotices    map[string]string // bandeaux nommés de la dernière ouverture (kind github-… → texte), sous tabs.mu
 	usageCache   userUsageCache    // consommation de l'utilisateur, lue par le launcher avec son jeton claude (#286)
 	resumeCache  userResumeCache   // dernière conversation par projet (icône ↺, #281)
-	closedEnv    sync.Map          // objet → closedEnvText : dernier texte lu par l'action d'affichage d'un projet fermé (#353)
 	msCache      userMsCache       // milestones par projet (REST GitHub, #281)
 	ghOAuth      core.MemToken     // jeton de la connexion (X-Forwarded-Access-Token) : mémoire seulement, effacé à la libération de l'instance (#281)
 	doneOnce     sync.Once
@@ -120,15 +120,6 @@ func (h *spaceHub) get(sp core.Space, login string) *userSpace {
 			h.gate = core.NewUserGate()
 		}
 		u = &userSpace{sp: sp, login: login, gate: h.gate, audit: h.audit, done: make(chan struct{})}
-		filesNotifyOnce.Do(func() { // #353 : la ligne de l'arbre suit l'action « fichiers » (début et fin) de l'espace concerné
-			core.SetFilesOpNotifier(func(uid, obj string) {
-				if v, ok := spacesByUID.Load(uid); ok {
-					uu := v.(*userSpace)
-					uu.invalidateSoft("", nil)
-					userHost{uu}.changed()
-				}
-			})
-		})
 		spacesByUID.Store(sp.UID, u)
 		if h.emitTo != nil {
 			emitTo, uid := h.emitTo, sp.UID
@@ -186,26 +177,30 @@ func (h *spaceHub) count() int {
 	return len(h.m)
 }
 
-var (
-	filesNotifyOnce sync.Once
-	spacesByUID     sync.Map // uid → *userSpace : destinataires des notifications d'action « fichiers » (#353)
-)
+// spacesByUID : uid → *userSpace (destinataires des notifications du hub).
+var spacesByUID sync.Map
 
-// filesGCEvery : cadence du ramasse-miettes du mode « fichiers » (#353).
-var filesGCEvery = tun.Of(time.Minute)
-
-// filesGCEnabled : interrupteur du ramasse-miettes (désactivé par les tests de l'interface qui partagent un faux moteur, #353).
+// filesGCEnabled : interrupteur du nettoyage unique des restes du mode « fichiers » (désactivé par les tests de l'interface qui partagent un faux moteur).
 var filesGCEnabled = tun.Of(true)
 
-// runFilesGC : referme, au démarrage puis chaque minute, tout projet resté en mode « fichiers » sans action en cours (launcher redémarré, action interrompue) — tous les utilisateurs connus.
-func (h *spaceHub) runFilesGC(stop <-chan struct{}) {
+// runFilesMigration : referme UNE fois, au démarrage, les restes du mode « fichiers » de v7.1.1 (projet resté démarré en mode `files`, CL_START_MODE du gabarit k8s) de tous les utilisateurs connus (LOT-2.3, #363-c).
+func (h *spaceHub) runFilesMigration(stop <-chan struct{}) {
 	if !filesGCEnabled.Get() {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { <-stop; cancel() }()
-	core.RunFilesGC(ctx, knownUserEngines, filesGCEvery.Get())
+	for _, e := range knownUserEngines() {
+		if ctx.Err() != nil {
+			return
+		}
+		e.MigrateFilesMode(ctx, func(a core.MigrationAction) {
+			if h.audit != nil {
+				h.audit(core.AuditEntry{User: a.UID, Role: core.RoleUser, Method: "backend.migration.filesmode", Target: a.Backend, Project: a.Object, Reason: a.Action, OK: true})
+			}
+		})
+	}
 }
 
 // knownUserEngines : un moteur par backend d'utilisateur de chaque compte connu (users/index.json).
@@ -252,7 +247,7 @@ var userMethods = map[string]bool{
 	"configFiles": true, "configOpen": true, "configValidate": true, "configSave": true,
 	"configModel": true, "configApply": true, "backendStates": true,
 	"backendSecretSet": true, "backendSecretGet": true, "backendSecretDelete": true, "backendTest": true,
-	"userBackendAdd": true, "userBackendRemove": true,
+	"userBackendAdd": true, "userBackendRemove": true, "backendCompanionRecreate": true,
 	"githubTokenStatus": true, "githubTokenMode": true, "githubPatSet": true, "githubPatDelete": true,
 	"claudeTokenStatus": true, "claudeTokenSet": true, "claudeTokenDelete": true, "claudeUsageRefresh": true,
 	"select": true, "cardsFor": true, "refresh": true, "refreshProject": true, "projectPurge": true, "open": true, "close": true, "detach": true, "forceClose": true, "closeConfirm": true, "forceCloseConfirm": true, "envTrustAnswer": true, "termInput": true, "termResize": true, "termFocus": true, "termZoom": true, "resizePane": true, "launchInput": true, "termSync": true, "projectMove": true, "projectDelete": true, "projectDeleteInfo": true, "newInfo": true, "projectBases": true, "projectCategories": true, "categoryCreate": true, "create": true, "createCancel": true, "initProposalAnswer": true,
@@ -264,6 +259,7 @@ var userMethods = map[string]bool{
 // par le serveur d'après l'en-tête de la requête, jamais d'après les arguments.
 func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any, error) {
 	u.touch()
+	u.startCompanionLoop()
 	// règle R1 inchangée (v7.0.0) : une écriture réservée à l'admin répond « forbidden », jamais « indisponible ». Seule
 	// exception : configSave et configApply du backends.yaml de SON espace
 	forbidden := map[string]any{"ok": false, "forbidden": core.RoleAdmin, "msg": msgR1}
@@ -309,6 +305,8 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return u.backendAdd(c, raw)
 	case "userBackendRemove":
 		return u.backendRemove(c, raw)
+	case "backendCompanionRecreate":
+		return u.backendCompanionRecreate(c, raw)
 	case "backendStates": // pas de sondage des backends ici ; seuls les secrets manquants sont dits (code secret_missing)
 		return map[string]any{"states": u.backendStatesUser(), "load": map[string]any{}}, nil
 	case "clientInfo":
@@ -460,6 +458,9 @@ func (u *userSpace) configSave(c webCall, content, mtime string) (any, error) {
 		if expected, err = time.Parse(time.RFC3339Nano, mtime); err != nil {
 			return nil, fmt.Errorf("date d'ouverture invalide : %v", err)
 		}
+	}
+	if msg := u.sp.PoolsSharedProblem(context.Background(), []byte(content)); msg != "" { // pool au volume non partagé : refusé à l'enregistrement (#363, P3)
+		return map[string]any{"invalid": true, "problems": []core.ConfigProblem{{Severity: core.SevError, Message: msg}}, "mtime": u.currentMTime()}, nil
 	}
 	ps, err := u.sp.SaveBackends([]byte(content), expected)
 	switch {

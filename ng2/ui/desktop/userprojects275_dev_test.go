@@ -17,9 +17,10 @@ func up275Docker(t *testing.T, dir string) {
 	script := `#!/bin/sh
 [ "$1" = "-H" ] && shift 2
 echo "$*" >> "` + dir + `/calls.log"
+echo "$(date +%s.%N) PID=$$ ARGV: $*" | head -c 600 >> "` + dir + `/trace.log"; echo >> "` + dir + `/trace.log"
 S="` + st + `"
 touch "$S"
-L="$S.lock"; while ! mkdir "$L" 2>/dev/null; do sleep 0.01; done; trap 'rmdir "$L"' EXIT # état partagé par plusieurs processus : sed -i et ajouts ne se croisent pas
+L="$S.lock"; n=0; tot=0; while ! mkdir "$L" 2>/dev/null; do [ -d "` + dir + `" ] || exit 1; tot=$((tot+1)); [ $tot -gt 6000 ] && exit 1; p=$(cat "$L/pid" 2>/dev/null); if [ -n "$p" ]; then n=0; kill -0 "$p" 2>/dev/null || { rm -rf "$L"; continue; }; else n=$((n+1)); [ $n -gt 3000 ] && { rm -rf "$L"; n=0; }; fi; sleep 0.01; done; echo $$ > "$L/pid"; trap 'rm -rf "$L"' EXIT # état partagé par plusieurs processus : sed -i et ajouts ne se croisent pas ; un processus tué (SIGKILL de l'annulation) ne laisse pas son verrou (#367)
 case "$1" in
   create)
     name=""; labels=""; image=""
@@ -45,8 +46,17 @@ case "$1" in
       *HostConfig*) echo "2000000000|4294967296|4096|268435456" ;;
       *) echo true ;;
     esac ;;
+  run) # compagnon de fichiers : l'objet existe (en marche) avec les étiquettes posées par le launcher
+    name=""; labels=""; prev=""
+    for a in "$@"; do
+      [ "$prev" = "--name" ] && name="$a"
+      [ "$prev" = "--label" ] && labels="$labels,$a"
+      prev="$a"
+    done
+    grep -q "^$name|" "$S" || echo "$name|running|docker.io/library/debian:12|${labels#,},cl.image=docker.io/library/debian:12" >> "$S"; echo newid ;;
+  exec) case "$*" in *--files-*) case "$*" in *ready*) echo ready ;; esac ;; *) echo 27.0 ;; esac ;;
   update) : ;;
-  rm) n="$2"; [ "$n" = "-f" ] && n="$3"; sed -i "/^$n|/d" "$S" ;;
+  rm) n="$2"; [ "$n" = "-f" ] && n="$3"; { echo "$(date +%s.%N)   AVANT RM de $n : $(grep "^$n|" "$S" | cut -c1-700)"; } >> "` + dir + `/trace.log"; sed -i "/^$n|/d" "$S" ;;
   *) echo 27.0 ;;
 esac
 `
@@ -60,6 +70,7 @@ func TestUserProjets275Parcours(t *testing.T) {
 	up275Docker(t, u.dir)
 	t.Setenv("CL_USERS_MAX_PROJECTS", "2")
 	ub257DeclareDocker(t, "github-1111", "d", "tcp://93.184.216.34:2376", "")
+	ub257Companion(t, u.dir, "github-1111")
 	call := func(m string, args any) map[string]any {
 		t.Helper()
 		_, res, e := u.call(t, "alice", m, args)
@@ -92,7 +103,7 @@ func TestUserProjets275Parcours(t *testing.T) {
 		t.Fatalf("create : %v", r)
 	}
 	// create ouvre le projet (comme l'admin) : on le ferme pour exercer F5 sur un projet arrêté
-	time.Sleep(600 * time.Millisecond) // l'ouverture lancée par create (faux moteur sans tmux) se termine avant la fermeture
+	// (stopProject attend, à échéance, la fin de l'ouverture lancée par create)
 	if r := stopProject(func(m string, a map[string]any) map[string]any { return call(m, a) }, "d/cat/proj"); r["ok"] != true {
 		t.Fatalf("close : %v", r)
 	}

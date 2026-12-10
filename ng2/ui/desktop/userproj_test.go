@@ -28,7 +28,7 @@ func TestProj275FilesDUnProjetArreteSansDemarrage(t *testing.T) {
 	hdr := map[string]string{"X-Forwarded-User": "alice", "X-Forwarded-For": "192.168.1.20"}
 	for _, p := range []string{"/files/proj/readme.md", "/files/cat/proj/readme.md", "/files/proj/", "/files/proj/.git/config", "/files/proj/../../x", "/files/proj/_work/mockup/m.html"} {
 		r, body := u.s.do("GET", p, px172Ext, hdr, "")
-		if r == nil || r.StatusCode != 404 && r.StatusCode != 403 && !(r.StatusCode == 301 && strings.HasPrefix(r.Header.Get("Location"), "/files/alice/cat/proj/")) { // 301 : ancienne forme redirigée vers SON espace (#284) ; la suite répond 404 « projet arrêté » // 403 : forme /files/<login>/… d'un autre espace (#284), jamais de contenu
+		if r == nil || r.StatusCode != 404 && r.StatusCode != 403 { // anciennes formes : 404 (plus de 301, retirées en v7.2.0) // 403 : forme /files/<login>/… d'un autre espace (#284), jamais de contenu
 			code := 0
 			if r != nil {
 				code = r.StatusCode

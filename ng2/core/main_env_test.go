@@ -8,12 +8,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestMain : la config claude de la session (CLAUDE_CONFIG_DIR, souvent sur le
 // stockage partagé) n'est jamais celle des tests — un test qui ne la redéfinit
 // pas écrirait dans le vrai cache de consommation commun (usage.go).
 func TestMain(m *testing.M) {
+	companionCreateWait, companionPollEvery = 3*time.Second, 50*time.Millisecond // création : attente du compagnon courte par défaut (un faux sans compagnon échoue vite, jamais 2 min) ; les tests qui visent l'attente la règlent
+
 	NoExecSelf = true                // jamais « <binaire de test> version » (#219)
 	DisableExternalNetworkForTests() // jamais le réseau réel (garde CI : netguard)
 	TestIsolation = true             // écritures de config/secrets hors dossier temporaire refusées (isolation.go)

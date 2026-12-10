@@ -1,8 +1,6 @@
 package core
 
 import (
-	"archive/tar"
-	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -46,6 +44,7 @@ esac
 	t.Setenv("CL_CTR_SKIP_CLAUDE", "1")
 	e = Engine{rcBackend(t)}
 	_ = os.WriteFile(filepath.Join(dir, "ps.out"), []byte(e.ObjectName("cat", "p")+" cl.launcher=ng2 cl.user=github-9\n"), 0o644)
+	coCompanion372(t, dir, e)
 	return dir, e
 }
 
@@ -128,31 +127,37 @@ func TestOuvrirProjetUtilisateur275(t *testing.T) {
 	}
 }
 
+// LOT-2.2 (contrat changé) — l'état d'un projet arrêté est lu par le compagnon (state.json du dossier du projet), plus par « docker cp » d'une archive depuis le conteneur du projet.
 func TestEtatProjetArrete275(t *testing.T) {
 	dir, e := uctrFake(t)
-	mk := func(name, body string, typ byte) []byte {
-		var b bytes.Buffer
-		w := tar.NewWriter(&b)
-		_ = w.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body)), Typeflag: typ})
-		_, _ = w.Write([]byte(body))
-		_ = w.Close()
-		return b.Bytes()
-	}
-	put := func(b []byte) { _ = os.WriteFile(filepath.Join(dir, "state.tar"), b, 0o644) }
-	put(mk("state.json", `{"branch":"main","dirty":true,"ahead":1,"behind":0,"head":"abc","tpl":"","team":[],"seen":"2026-11-27T10:00:00Z"}`, tar.TypeReg))
+	st := filepath.Join(dir, "files", "state.json")
+	put := func(body string) { _ = os.Remove(st); _ = os.WriteFile(st, []byte(body), 0o644) }
+	put(`{"branch":"main","dirty":true,"ahead":1,"behind":0,"head":"abc","tpl":"","team":[],"seen":"2026-11-27T10:00:00Z"}`)
 	m, err := e.ReadStoppedState("cat", "p")
 	if err != nil || m.Branch != "main" || !m.Dirty {
 		t.Fatalf("état valide : %+v %v", m, err)
 	}
-	for name, b := range map[string][]byte{
-		"trop gros":       mk("state.json", `{"branch":"`+strings.Repeat("a", 5000)+`"}`, tar.TypeReg),
-		"lien":            mk("state.json", "", tar.TypeSymlink),
-		"clé inconnue":    mk("state.json", `{"cmd":"x"}`, tar.TypeReg),
-		"pas une archive": []byte("pas du tar"),
+	for name, body := range map[string]string{
+		"trop gros":    `{"branch":"` + strings.Repeat("a", 5000) + `"}`,
+		"clé inconnue": `{"cmd":"x"}`,
+		"pas du JSON":  "pas du json",
 	} {
-		put(b)
+		put(body)
 		if _, err := e.ReadStoppedState("cat", "p"); err == nil {
 			t.Errorf("%s accepté", name)
 		}
+	}
+	// lien symbolique à la place du fichier : refusé par le compagnon, jamais suivi
+	_ = os.Remove(st)
+	_ = os.WriteFile(filepath.Join(dir, "secret"), []byte(`{"branch":"fuite"}`), 0o644)
+	if err := os.Symlink(filepath.Join(dir, "secret"), st); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := e.ReadStoppedState("cat", "p"); err == nil {
+		t.Errorf("lien accepté : %+v", m)
+	}
+	// aucun « docker cp » du conteneur du projet
+	if b, _ := os.ReadFile(filepath.Join(dir, "calls.log")); strings.Contains(string(b), "cp ") {
+		t.Errorf("« docker cp » encore utilisé :\n%s", b)
 	}
 }

@@ -638,15 +638,13 @@ function renderTree() {
       if (r.missing) d.classList.add('missing');
     } else {
       d.appendChild(el('span', 'chev none'));
-      // #353 : action sur un projet fermé (le serveur le démarre, lit ou écrit, puis le referme) : « ◐ lecture… » / « ◐ écriture… » (champ `filesOp`) ; retour à « fermé » à la fin
-      const fop = r.filesOp === 'read' ? { icon: '◐', color: 'cyan', text: 'lecture des fichiers du projet', short: 'lecture…' } : r.filesOp === 'write' ? { icon: '◐', color: 'cyan', text: 'écriture dans le projet', short: 'écriture…' } : null;
-      const dv = fop || r.dot;
+      // v7.2.0 (#373) : plus d'état d'attente d'un projet fermé dans l'arbre (le champ de l'ancien mode fichiers est retiré) : les fichiers passent par le compagnon, sans démarrer le projet
+      const dv = r.dot;
       const dot = el('span', 'dot ' + tone(r.closing ? { color: 'cyan' } : dv), r.closing ? '⏻' : (dv ? dv.icon : '○'));
       dot.title = r.closing || (dv ? dv.text : '');
       const name = el('span', 'name', r.name);
       name.title = r.path;
       d.append(dot, name);
-      if (fop && !r.closing) d.appendChild(el('span', 'dim', ' ◐ ' + fop.short));
       // M2 A (#275) : projet arrêté grisé et daté, projet disparu en erreur, backend injoignable ⊘ (raison en infobulle)
       const st = projState(r);
       if (st.kind) {

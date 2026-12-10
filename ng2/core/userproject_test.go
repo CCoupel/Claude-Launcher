@@ -175,6 +175,7 @@ func TestProj275SupprimerEtDeplacer(t *testing.T) {
 	owner := filepath.Join(r.dir, "owner")
 	_ = os.WriteFile(owner, []byte("github-10"), 0o644)
 	_ = os.Remove(r.log)
+	_ = os.WriteFile(filepath.Join(r.dir, "ps.out"), []byte(e.ObjectName("cat", "proj")+"\n"), 0o644) // l'objet existe (liste filtrée de objectGone, #373)
 	if err := sp.DeleteProjectObject(e, "cat", "proj"); err == nil {
 		t.Error("suppression d'un objet d'un autre utilisateur acceptée")
 	}
@@ -196,6 +197,7 @@ func TestProj275SupprimerEtDeplacer(t *testing.T) {
 		t.Errorf("déplacement : dossier déplacé (mv -- …) puis objet recréé aux nouveaux labels attendus :\n%s", j)
 	}
 	_ = os.Remove(r.log)
+	_ = os.WriteFile(filepath.Join(r.dir, "ps.out"), []byte(e.ObjectName("cat2", "proj2")+"\n"), 0o644)
 	if err := sp.DeleteProjectObject(e, "cat2", "proj2"); err != nil {
 		t.Fatalf("suppression : %v", err)
 	}

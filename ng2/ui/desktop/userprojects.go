@@ -37,7 +37,6 @@ type userRow struct {
 	Row
 	Missing     *rowGone    `json:"missing,omitempty"`
 	Stopped     bool        `json:"stopped,omitempty"`
-	FilesOp     string      `json:"filesOp,omitempty"` // #353 : action « fichiers » en cours sur le projet fermé — read | write
 	StateAt     string      `json:"stateAt,omitempty"`
 	FailKind    string      `json:"failKind,omitempty"` // cause du dernier arrêt sur échec d'environnement (#309) : nature, message complet, date
 	FailMsg     string      `json:"failMsg,omitempty"`
@@ -305,7 +304,7 @@ func (u *userSpace) invalidateSoft(id string, running *bool) {
 				if core.UserProjectID(p.Backend, p.Category, p.Project) == id && p.Running != *running {
 					nd := *d
 					nd.projects = append([]core.UserProject(nil), d.projects...)
-					nd.projects[i].Running, nd.projects[i].FilesMode = *running, false // sondé : ouvert ou arrêté, jamais « fichiers »
+					nd.projects[i].Running = *running // sondé : ouvert ou arrêté
 					u.proj.disc[p.Backend] = &nd
 					break
 				}
@@ -410,14 +409,6 @@ func (u *userSpace) rows() []userRow {
 			dot := core.DotIndicator(pi)
 			r := userRow{Row: Row{Kind: "project", Name: p.Project, Path: id, Depth: 1, Dot: &dot, Badges: core.BadgeIndicators(pi), GitOK: pi.GitOK, Open: pi.Open,
 				Color: core.Colour256Hex(u.colorOf(p))}, Backend: b.Name, Stopped: !p.Running}
-			if op, busy := core.FilesOpOf(p.Object); busy { // #353 : le projet fermé est démarré le temps d'une action : « ◐ lecture… » / « ◐ écriture… », jamais « en marche »
-				r.FilesOp, r.Stopped = string(op), true
-				text := "lecture des fichiers du projet"
-				if op == core.FilesWrite {
-					text = "écriture dans le projet"
-				}
-				r.Dot = &core.Indicator{Icon: "◐", Tone: core.ToneCyan, Text: text}
-			}
 			r.Closing = u.closingOf(id)
 			if at, ok := u.attnOf(id); ok {
 				r.Attention = attentionInfo(at)
@@ -1335,10 +1326,7 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 	if aerr != nil {
 		return refusal("", "invalid", aerr.Error()), nil
 	}
-	if _, busy := e.FilesOpOfProject(p.Category, p.Project); busy { // refus dès la demande : jamais une question dont la confirmation échouerait
-		return refusal("", "busy", core.ErrRecreateFilesAction.Error()), nil
-	}
-	open := p.Running || p.FilesMode // un conteneur en mode « fichiers » est actif : arrêté avant le renommage (jamais renommé en marche)
+	open := p.Running // arrêté avant le renommage (jamais renommé en marche)
 	if a.Confirm == "" {
 		sort.Slice(changes, func(i, j int) bool { return changes[i]["key"] < changes[j]["key"] })
 		return map[string]any{"ok": false, "recreate": map[string]any{"token": e.RecreateToken(e.ObjectName(p.Category, p.Project), args),
@@ -1356,7 +1344,7 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 // gate : plafonds par utilisateur (40 exec, 4 flux /files).
 
 // serveFiles : /files/<login>/<catégorie>/<projet>/… d'un projet de l'utilisateur (#284). Résolution dans SON espace seulement (core.ResolveFiles :
-// exact puis sans casse, ancienne forme /files/<catégorie>/<projet>/ redirigée en 301, autre espace 403, forme courte supprimée). Décision d'après la
+// exact puis sans casse, anciennes formes refusées (404, retirées en v7.2.0), autre espace 403, forme courte supprimée). Décision d'après la
 // DERNIÈRE découverte connue (jamais de commande vers le backend pour décider) : projet inconnu ou arrêté → 404 « projet arrêté » sans lecture ni démarrage.
 func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
 	id := strings.ToLower(u.loginName())
@@ -1449,16 +1437,10 @@ func (u *userSpace) projectMove(a userProjArgs) (any, error) {
 	return map[string]any{"ok": true, "path": core.UserProjectID(bn, nc, nn)}, nil
 }
 
-// deleteLocks : un verrou par projet (identifiant complet) ; une suppression déjà en cours est refusée, jamais mise en file.
-var deleteLocks sync.Map
-
-func lockDelete(id string) (func(), error) {
-	m, _ := deleteLocks.LoadOrStore(id, new(sync.Mutex))
-	mu := m.(*sync.Mutex)
-	if !mu.TryLock() {
-		return nil, errors.New("une suppression de ce projet est déjà en cours")
-	}
-	return mu.Unlock, nil
+// lockDelete : verrou d'opération de fichiers du projet (le MÊME que les écritures par le compagnon, core.ProjectFileKey) : la suppression le prend en TryLock — refus immédiat nommé, jamais d'attente ;
+// une écriture arrivée pendant la suppression est refusée de même.
+func lockDelete(key string) (func(), error) {
+	return core.TryLockProjectFiles(key) // refus nommé : « une opération sur les fichiers de ce projet est déjà en cours »
 }
 
 // deleteTarget : ce que la suppression (core.Delete, commune à l'admin et à l'utilisateur) sait d'un projet de CE conteneur.
@@ -1468,22 +1450,31 @@ func (u *userSpace) deleteTarget(id string) (core.DeleteTarget, string, string, 
 		return core.DeleteTarget{}, "", "", "", false
 	}
 	e, p, ok := u.owned(id)
-	if !ok {
-		return core.DeleteTarget{}, "", "", "", false
+	hasObject := ok
+	if ok { // la découverte est un cache : l'objet a pu disparaître HORS du launcher — réponse définitive de l'API (reprise, donc preuve de propriété exigée)
+		if gone, known := e.ObjectGone(e.ObjectName(cat, name)); known && gone {
+			hasObject = false
+		}
+	}
+	if !ok { // objet disparu (suppression interrompue après l'objet) : le projet reste dans la TRACE — la relance reprend au dossier
+		var found bool
+		if e, found = u.traced(bn, cat, name); !found {
+			return core.DeleteTarget{}, "", "", "", false
+		}
+		p = core.UserProject{Backend: bn, Category: cat, Project: name}
 	}
 	obj := e.ObjectName(cat, name)
 	state := "stopped"
-	switch {
-	case p.Running:
-		state = "running"
-	case p.FilesMode: // état interne transitoire (#353) : ni « en marche » ni session
-		state = "files"
+	live, liveOK := "", false
+	if hasObject {
+		if p.Running {
+			state = "running"
+		}
+		if live, liveOK = e.LiveState(obj); liveOK { // l'état affiché dans la zone « Supprimer » est celui d'À L'INSTANT
+			state = live
+		}
 	}
-	live, liveOK := e.LiveState(obj)
-	if liveOK { // l'état affiché dans la zone « Supprimer » est celui d'À L'INSTANT, jamais celui d'un cache pris pendant le mode fichiers ou la fermeture
-		state = live
-	}
-	keep, remove := core.DeleteLists(true)
+	keep, remove := core.DeleteLists(hasObject)
 	t := core.DeleteTarget{
 		ID: strings.ToLower(u.loginName()) + "|" + id, Name: name, Dir: core.UserProjectDir(cat, name),
 		Roots: []string{"/space/PROJETS"}, Depth: 2, State: state, Keep: keep, Remove: remove,
@@ -1491,22 +1482,48 @@ func (u *userSpace) deleteTarget(id string) (core.DeleteTarget, string, string, 
 			if u.term(id) != nil {
 				return true
 			}
+			if !hasObject {
+				return false
+			}
 			if liveOK { // déjà lu en direct pour cet appel : une seule lecture (6 requêtes kubectl en k8s)
 				return live == "running"
 			}
 			return e.OpenNow(obj, p.Running) // état illisible : repli sur le cache
 		},
-		With: func(ctx context.Context, op core.FilesOp, fn func(context.Context, core.DeleteFS) error) error {
-			var kept bool
-			fs := core.ContainerDeleteFS{E: e, Obj: obj, Kept: &kept}
-			return e.WithFilesAction(ctx, cat, name, op, func(c context.Context) error { return fn(c, fs) })
+		With: func(ctx context.Context, _ bool, fn func(context.Context, core.DeleteFS) error) error {
+			return fn(ctx, core.CompanionDeleteFS{E: e, Cat: cat, Proj: name})
+		},
+		Ready:     func(ctx context.Context) error { return e.CompanionDeleteReady(ctx) },
+		Resumed:   !hasObject,
+		LoadDirID: func() string { return u.sp.TraceDirID(bn, cat, name) },
+		SaveDirID: func(id string) error {
+			return u.sp.SetTraceDirID(bn, e.B.Type, e.ObjectName(cat, name), cat, name, id)
 		},
 		ValidName:    core.ValidUserProjectName,
-		Lock:         func() (func(), error) { return lockDelete(id) },
+		Lock:         func() (func(), error) { return lockDelete(e.ProjectFilesKey(cat, name)) },
 		RemoveObject: func(context.Context) error { return u.sp.DeleteProjectObject(e, cat, name) },
 		PurgeEntries: func() error { _, err := u.sp.PurgeProjectTrace(bn, cat, name); return err },
 	}
 	return t, bn, cat, name, true
+}
+
+// traced : le projet n'a plus d'objet mais une trace (suppression interrompue) — le moteur de son backend.
+func (u *userSpace) traced(bn, cat, name string) (core.Engine, bool) {
+	es, _, lerr := u.engines()
+	e, ok := es[bn]
+	if lerr != nil || !ok {
+		return core.Engine{}, false
+	}
+	ts, err := u.sp.LoadTraces()
+	if err != nil {
+		return core.Engine{}, false
+	}
+	for _, t := range ts {
+		if t.Backend == bn && t.Category == cat && t.Project == name {
+			return e, true
+		}
+	}
+	return core.Engine{}, false
 }
 
 // projectDeleteInfo : état, session, vérification git (dernier état connu, sans réseau), listes « supprimé / conservé » et jeton à usage unique.
@@ -1517,7 +1534,12 @@ func (u *userSpace) projectDeleteInfo(a userProjArgs) (any, error) {
 	}
 	info, err := core.DeleteInfo(context.Background(), t)
 	if err != nil {
-		return refusal("", "invalid", err.Error()), nil
+		r := refusal("", "invalid", err.Error())
+		var blk core.DeleteBlocked
+		if errors.As(err, &blk) { // blocage structuré (M2 A) : l'interface ne déduit plus la cause du texte
+			r["blockKind"] = blk.Kind
+		}
+		return r, nil
 	}
 	return map[string]any{"ok": true, "state": info.State, "session": info.Session, "storage": info.Storage, "git": info.Git,
 		"keep": info.Keep, "remove": info.Remove, "token": info.Token, "note": info.Note}, nil

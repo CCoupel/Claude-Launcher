@@ -26,7 +26,10 @@ vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot };', ctx);
 const { ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot } = ctx.__t;
 let ko = 0;
-const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+let chain = Promise.resolve(); const pend = [];
+// séquentiel ET asynchrone : un check peut retourner une promesse (elle est ATTENDUE avant la sortie) ; l'ordre d'exécution reste celui du fichier
+const check = (name, fn) => { chain = chain.then(async () => { try { await fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } }); pend.push(chain); };
 const labels = (root, cls) => { const o = []; walk(root, (n) => { if (new RegExp('\\b' + cls + '\\b').test(n.className || '')) o.push(n.text().trim()); }); return o; };
 ctx.envLock = () => ({ locked: false, why: '' }); ctx.pjRenderMerged = () => {}; ctx.ENV_LOCK_MSG = 'verrouillé';
 const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
@@ -79,4 +82,38 @@ check('#pjf-backend : lecture seule pour l\'admin ET l\'utilisateur, ouvert ou f
   }
   r.open = false;
 });
-if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
+// ── v7.2.0 (contrat user-backends.md §6, QA Chrome 7.2.0.4) : env.yaml illisible (compagnon indisponible) ≠ « absent » : formulaire verrouillé, cause nommée, lien vers la fiche du backend ──
+check('env illisible : formulaire verrouillé, cause affichée, jamais « absent », lien « Voir le backend » actif', async () => {
+  const realLock = ctx.envLock; ctx.envLock = (row, kind, src) => { const s2 = src || {}, srv = s2.envLocked === true; return { locked: kind === 'project-env' && (srv || !!(row && row.open)), why: (srv && s2.envLockReason) || 'Fermez le projet pour modifier son environnement' }; }; // copie de app.js envLock (le harnais le neutralise)
+  const save = { envLocked: r.envLocked, envLockReason: r.envLockReason, envUnreadable: r.envUnreadable, envBackend: r.envBackend, envExists: r.envExists };
+  Object.assign(r, { envLocked: true, envLockReason: 'compagnon de fichiers du backend « d » : arrêté', envUnreadable: true, envBackend: 'd', envExists: false });
+  try {
+    setPj(); const p = page('pj-env', false); const x = p.text();
+    assert.ok(/🔒 compagnon de fichiers du backend « d » : arrêté \(lecture seule\)/.test(x), x);
+    assert.ok(!/absent : créé à l'enregistrement/.test(x), 'jamais « absent »');
+    assert.ok(byId['pjf-env-lock'], 'bandeau de verrouillage (le grisage des champs passe par querySelectorAll, absent du harnais ; testé en Chrome)');
+    const see = byId['pjf-env-backend']; assert.ok(see && see.disabled === false, 'lien actif');
+    // flux RÉEL d'openSettings (le modèle n'est lu qu'APRÈS son retour) : deux backends « nouveau » et « nouveau-2 » → le bon est présélectionné (QA Chrome 7.2.0.5)
+    const model = { backends: [{ name: 'nouveau', type: 'docker' }, { name: 'nouveau-2', type: 'k8s' }], pools: [], images: [], defaults: {} };
+    ctx.call = async (m) => (m === 'configModel' ? { model, path: '', mtime: '', exists: true, problems: [] } : {}); ctx.stRenderPage = () => {}; ST.sel.backend = 0;
+    r.envBackend = 'nouveau-2'; setPj(); const p2 = page('pj-env', false); const see2 = byId['pjf-env-backend']; assert.ok(see2, 'lien');
+    see2.onclick(); await sleep(30);
+    assert.strictEqual(ST.sel.backend, 1, 'nouveau-2 présélectionné (pas le premier, ni « nouveau » par préfixe)'); assert.strictEqual(ST.wantBackend || '', '', 'consommé');
+    ST.on = false; clearTimeout(ST.timer);
+  } finally { Object.assign(r, save); ctx.envLock = realLock; ctx.call = async () => ({}); }
+});
+check('« Voir le backend » : fenêtre fermée avant la fin du chargement → la demande n\'est pas reportée sur l\'ouverture suivante', async () => {
+  const model = { backends: [{ name: 'nouveau', type: 'docker' }, { name: 'nouveau-2', type: 'k8s' }], pools: [], images: [], defaults: {} };
+  ctx.whoSpace = { admin: false, login: 'alice', backends: [] }; ctx.stRenderPage = () => {};
+  ctx.call = async (m) => { if (m === 'configModel') { await sleep(25); return { model, path: '', mtime: '', exists: true, problems: [] }; } return {}; };
+  ST.sel.backend = 0; await ctx.pjSeeBackend('nouveau-2'); ST.on = false; // fermeture (stClose) avant la fin de stLoad
+  await sleep(60); assert.strictEqual(ST.sel.backend, 0, 'la 1re ouverture, fermée, ne sélectionne rien'); assert.strictEqual(ST.wantBackend || '', '', 'demande vidée dès l\'ouverture');
+  ctx.call = async (m) => (m === 'configModel' ? { model, path: '', mtime: '', exists: true, problems: [] } : {});
+  await ctx.openSettings('', 'backends'); await sleep(40);
+  assert.strictEqual(ST.sel.backend, 0, 'ouverture normale : aucune présélection héritée'); ST.on = false; clearTimeout(ST.timer); ctx.call = async () => ({});
+});
+check('env absent sur preuve (lisible) : mention « absent » conservée, pas de lien backend', () => {
+  r.envExists = false; r.envUnreadable = false; r.envLocked = false; setPj(); byId['pjf-env-backend'] = undefined;
+  const p = page('pj-env', false); assert.ok(/absent : créé à l'enregistrement/.test(p.text()) && !byId['pjf-env-backend']); r.envExists = true;
+});
+Promise.all(pend).then(() => { if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok'); process.exit(0); }); // sortie explicite : le vrai openSettings (tests « Voir le backend ») arme des minuteurs de sondage

@@ -47,10 +47,16 @@ func (u *userSpace) askCloseUser(id string) (any, error) {
 	t := u.term(id)
 	obj := e.ObjectName(cat, name)
 	pl := userClosePlan{id: id, name: name, cat: cat, nm: name, e: e, tab: t != nil}
-	if !p.Running && t == nil {
+	// « rien ne tourne » d'après l'état d'À L'INSTANT, jamais d'après le cache de découverte (#367) : un cache pris avant le démarrage du conteneur
+	// annonçait « rien à fermer » alors qu'il tournait. État illisible : repli sur le cache.
+	running := p.Running
+	if live, ok := e.LiveState(obj); ok {
+		running = live == "running"
+	}
+	if !running && t == nil {
 		return map[string]any{"msg": name + " : rien ne tourne, rien à fermer"}, nil
 	}
-	pl.session = t != nil || (p.Running && e.HasSession(obj))
+	pl.session = t != nil || (running && e.HasSession(obj))
 	if !pl.session { // conteneur sans claude : arrêté sans question (comme l'admin)
 		u.startCloseUser(pl)
 		return map[string]any{"msg": "⏻ " + name + " : arrêt du conteneur vide"}, nil
@@ -136,6 +142,10 @@ func (u *userSpace) runCloseUser(pl userClosePlan, step func(string)) error {
 	if t := u.term(pl.id); t != nil {
 		userHost{u}.removeTab(pl.id, t) // l'onglet quitte l'état poussé AVANT l'attente (bornée) de la fin du terminal (#275)
 		t.detach()
+		// l'ouverture encore en cours (création juste terminée) redémarrerait le conteneur APRÈS l'arrêt : elle est annulée par le détachement, on attend sa fin (#367)
+		if !t.waitRun(30 * time.Second) {
+			return errors.New("l'ouverture du projet n'est pas terminée : réessaie dans un instant")
+		}
 	}
 	step("arrêt du conteneur…")
 	if err := pl.e.StopUserProject(pl.cat, pl.nm); err != nil {
@@ -304,19 +314,9 @@ var userForceAskTTL = 2 * time.Minute // var : réduit par les tests
 
 // forceCloseUser : la question de la fermeture forcée, sa raison et ce qui sera nettoyé (forceClose de l'admin).
 func (u *userSpace) forceCloseUser(id string) (any, error) {
-	_, fcat, fname, err := core.ParseUserProjectID(id)
+	_, _, _, err := core.ParseUserProjectID(id)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
-	}
-	if e, ok := u.engineFor(id); ok { // #353 : action « fichiers » bloquée au-delà du plafond (120 s) : annulée, projet arrêté
-		if forced, ferr := e.ForceFilesAction(fcat, fname); forced {
-			u.invalidate()
-			u.pushState()
-			if ferr != nil {
-				return map[string]any{"ok": false, "msg": fname + " : " + core.ScrubMessage(ferr.Error())}, nil
-			}
-			return map[string]any{"ok": true, "msg": fname + " : action sur les fichiers annulée, projet fermé"}, nil
-		}
 	}
 	name, in, ok := u.forceState(id)
 	if !ok {
