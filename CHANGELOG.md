@@ -52,6 +52,13 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
   configuration git ; chemin réel comparé sans distinction de casse. Fixtures de test : séparateurs natifs, racine
   temporaire canonisée (nom court 8.3 résolu).
 
+### Removed
+
+- **Repli des anciennes adresses `/files` (#284)** : `/files/<catégorie>-<projet>/…` (admin) et `/files/<catégorie>/<projet>/…`
+  (utilisateur) ne sont plus redirigées en `301` vers `/files/<identité>/<catégorie>/<projet>/…` : elles répondent `404`
+  (jamais `403`, rien n'est révélé), query comprise. La forme courante est inchangée, dont le `301` « sans `/` final ».
+  Les liens ou signets écrits avec l'ancienne forme doivent être refaits.
+
 ### Security
 
 - Limites connues de la suppression, acceptées à l'audit (`contracts/project-delete.md` §2.6, ADR 0002) : course

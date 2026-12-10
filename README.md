@@ -272,7 +272,7 @@ en plus l'administration du serveur.
 - Secrets et jetons (PAT GitHub, `claude setup-token`) : [`ng2/docs/secrets.md`](ng2/docs/secrets.md).
 - Installation dans le cluster et valeurs Helm : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md).
 - Les fichiers d'un projet ont une nouvelle adresse : `/files/<identité>/<catégorie>/<projet>/…` (**v7.1.0, incompatible**).
-  Les anciennes adresses sont redirigées jusqu'à la v7.2.0.
+  Les anciennes adresses (`/files/<catégorie>-<projet>/…`, `/files/<catégorie>/<projet>/…`) ne sont plus redirigées depuis la v7.2.0 : `404`.
 - Un projet qui ne peut pas s'installer (outils manquants, bootstrap refusé, réseau) **reste**, arrêté, avec la cause nommée ;
   « Ouvrir » réessaie. Les outils (`tmux`, `git`, `curl`, `gh`) sont installés au démarrage depuis les dépôts de la distribution ; vous pouvez changer l'image du projet.
 - **v7.1.1** : `gh` est requis avant que le projet soit prêt (sinon le projet reste arrêté, cause nommée). Dans le
@@ -696,7 +696,7 @@ Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
 1. **Projets** : fermez puis rouvrez chaque projet en marche (ou `tmux kill-server`) ; sur docker et podman, recréez le conteneur.
 2. **Secrets** : faites tourner le PAT GitHub, les variables d'environnement et le jeton d'appariement du navigateur ; régénérez
    le jeton `claude setup-token` (l'ancien est révoqué).
-3. **Adresse des fichiers** : `/files/<projet>/<chemin relatif>`, où `<projet>` est le nom du projet dans le launcher (forme `<catégorie>-<projet>`). Les anciennes adresses (chemin interne complet) sont redirigées (`301`) vers la nouvelle quand elles désignent un projet de votre espace, sinon `404` ; ce repli est retiré en v7.2.0.
+3. **Adresse des fichiers** : `/files/<projet>/<chemin relatif>`, où `<projet>` est le nom du projet dans le launcher (forme `<catégorie>-<projet>`). Les anciennes adresses (chemin interne complet) étaient redirigées (`301`) jusqu'à la 7.1.x ; ce repli est retiré en v7.2.0 : elles répondent `404`, sans redirection.
 4. **tmpfs** : le conteneur doit avoir un tmpfs (`/dev/shm` ou `$XDG_RUNTIME_DIR`), sans lequel les variables de session ne sont pas posées.
 
 Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).

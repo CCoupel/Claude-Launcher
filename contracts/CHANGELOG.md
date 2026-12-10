@@ -2,6 +2,10 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261210b] — v7.2.0 : retrait du repli des anciennes adresses `/files` (#284, Q1bis)
+
+- **[BREAKING]** `web-server.md` §Q1bis : les anciennes formes `/files/<catégorie>-<projet>/…`, `/files/<catégorie>/<projet>/…` et `/files/<projet>/…` répondent `404` (plus de `301`, jamais `403`) ; la forme courante et son `301` « sans `/` final » sont inchangés.
+
 ## [20261210] — v7.2.0 : « Voir le backend » (correctif de la QA Chrome 7.2.0.5, #372)
 
 - **[CHANGED]** `user-backends.md` §6 « Voir le backend » : présélection du backend du projet par nom exact (`envBackend` puis `backend`), égalité stricte, demande consommée à l'ouverture (jamais reportée) ; test `pj_tab343` (#372) et `pj_delete344` (#373).
