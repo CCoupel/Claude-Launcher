@@ -335,3 +335,8 @@ Manifeste produit par le launcher (`core/k8s.go`), sans valeur du chart :
   - `values-prod.yaml` : `platformBackend` sur `claude-projets` ;
   - `values-qualif.yaml` : `claude-projects-qualif`, namespace `claude-qualif`.
   - `runAsUser` est hérité du défaut 2000.
+- **Binaire du hub** `<rootBase>/claude-launcher-ng2` : il est aujourd'hui en v7.1.1 et `1000:1000`.
+  - Il est hors du chart et **hors des cibles** du Job `chown` (refus au rendu).
+  - La v8 est déposée par l'administrateur avec `install -o root -g root -m 755` : exécutable par 2000, non modifiable par
+    le hub.
+  - Avec `volume.mount: state`, le pod launcher ne voit plus ce fichier.
