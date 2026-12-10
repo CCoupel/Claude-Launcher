@@ -4,17 +4,17 @@
 
 ## Etat courant
 
-- **Version** : **v7.1.1 EN PROD** depuis le 2026-12-07 (PR #366 mergée = `66fefec`, tag `v7.1.1`, helm rév. 11). Précédemment :
-  v7.1.0 taguée 2026-12-01 (PR #323), jamais déployée en PROD.
-- **Rollback PROD** : `helm rollback claude-launcher 10 -n claude-ng2` + binaire hub `.bak-v7.0.0`.
-- **PROD** : `claude-ng2`, 7.1.1 (rév. 11). Accès `https://coupel.net/claude` (sous-chemin P12).
-- **QUALIF** : `claude-launcher-qualif` (version courante non relevée à cette session).
-- **Travail en cours** : aucun workflow. Hub : l'utilisateur relance le hub après mise à jour (`pkill -f 'claude-launcher-ng2 mirror'`, Esc l).
-- **Prochain milestone : v7.2.0** (n° 43, « Conteneur compagnon de fichiers ») : #363 (compagnon), #355 (débit du mode fichiers,
-  différé jusqu'à #363), #367 (flake `TestUserProjectDelete344Refus`, cause à trouver — pas seulement le sleep), #368.
-  #365 sans milestone. Puis v8.0.0 « Règle unique et isolation par identité » (#316 notamment).
-- **Issues** : v7.1.1 fermée (LOT-1 à LOT-6, #304–#364 ; #350, #352 annulées au profit de #353).
-  Sans milestone : #270 (test instable, PR #273 ouverte, non touchée), #280, #365.
+- **Version** : **v7.2.0** (milestone n° 43, « Conteneur compagnon de fichiers ») — QUALIF 7.2.0.7 validée le 2026-12-10,
+  GATE 4 « oui » le 2026-12-10 ; **publication PROD à faire** (tag `v7.2.0`, déploiement par `deployer`). Précédemment :
+  v7.1.1 en PROD depuis le 2026-12-07 (PR #366, tag `v7.1.1`, helm rév. 11).
+- **Rollback PROD** : rév. 11 (7.1.1) à confirmer au déploiement 7.2.0 ; binaire hub `.bak-v7.0.0` (ancien).
+- **PROD** : `claude-ng2`, 7.1.1 (rév. 11) jusqu'à la publication 7.2.0. Accès `https://coupel.net/claude` (sous-chemin P12).
+- **QUALIF** : `claude-launcher-qualif`, 7.2.0.7. Backend docker « nouveau » **non dédié** (partagé) : à dédier avant tout nouveau cycle de QA.
+- **Travail en cours** : RETEX v7.2.0 et finalisation docs (CHANGELOG 2026-12-10, README `VERSION=7.2.0`) commités, rien poussé.
+  Hub : après PROD, l'utilisateur relance le hub (`pkill -f 'claude-launcher-ng2 mirror'`, Esc l).
+- **Prochain milestone** : v8.0.0 « Règle unique et isolation par identité » (#316 notamment).
+- **Issues** : v7.2.0 — #363, #371, #372, #373, #365 (point 24 à confirmer par l'utilisateur), #375 (ouvert : sur-masquage
+  ScrubMessage). #367 corrigé en 7.2.0. #270 : PR #273 ouverte, non touchée. #280 hérité.
 - **Site gh-pages** : pas à jour pour 7.1.0 (maquette à proposer avant publication ; jamais de réseaux sociaux).
 - **Template** : synchronisé **v5.17.2** (commit `054986f`, puis fin de session 2026-12-02). Mods redéployés à la sync (PR template #171).
 - **Règle milestone « en cours »** : uniquement avec une `due_on`, sans repli par label de phase (panneau template 0.7.1).
@@ -24,6 +24,30 @@
 - **Git** : `main` local = `054986f`, 1 commit d'avance sur `origin/main`, non poussé (passage par PR `chore/init-sync`,
   `release.merge_mode=pr`). `.claude/settings.json` model sonnet = surcharge voulue (compagnon `teamleader.md`).
 - **Hub** : binaires `claude-launcher-ng2` à remplacer après PROD (contrôle SHA256 à faire).
+
+## Decisions de la session (v7.2.0)
+
+- **Compagnon de fichiers (#363, ADR 0002)** : un conteneur permanent par utilisateur × backend (un par pool) lit et écrit
+  les fichiers de tous les projets, ouverts ou fermés (#371, #372). Suppression d'un projet par le compagnon (#373) : objet,
+  dossier entier, entrées ; trace reprenable. Mode « fichiers » retiré (#363).
+- **Pools : volume partagé exigé (BREAKING)** : repère vérifié depuis chaque machine ; un pool non conforme passe `refused`,
+  projets intacts. Inventaire des pools à volume local avant la PROD (README « Passage à la v7.2.0 »).
+- **« Voir le backend »** : présélection du backend du projet par nom exact, demande consommée à l'ouverture (#372,
+  `contracts/user-backends.md` §6).
+- **Repli `/files` (301) retiré en v7.2.0** : décidé tard (commits `b04b48ba`, `e46157d5`). Les anciennes adresses → `404`.
+- **Masquage des secrets (#365)** : limites connues au contrat §6 et au README ; le sur-masquage cosmétique est suivi dans #375.
+
+## Retex v7.2.0 (leçons)
+
+- **Masquage des secrets (LOT-3)** : le poste le plus coûteux (une vingtaine de commits de revue et d'audit). Définir les
+  cas de masquage comme classes testables dans le contrat, avant le code.
+- **CI Windows invisible en local** : `GOOS=windows go vet` + `go test -race -count=1` avant tout DONE (migré dans `ng2/docs/tests.md`).
+- **« Voir le backend » corrigé deux fois** (QA Chrome 7.2.0.4 puis 7.2.0.5) : état d'UI partagé entre deux ouvertures ; un test
+  de non-report est désormais exigé.
+- **Repli `/files` décidé tard** : toute URL publiée doit être tranchée avant le GATE 2, pas après la QA.
+- **Correctif 7.2.0.7** et **QUALIF sur un backend docker non dédié** : les résultats QA ont été perturbés par un backend partagé.
+- **Ordres croisés après interruption** : un ordre peut arriver à un agent déjà occupé. Vérifier la file avant d'envoyer.
+- **Process** (propositions au teamleader, non tranchées) : cas de masquage en contrat ; un seul ordre actif par agent.
 
 ## Decisions de la session (v7.1.1)
 
@@ -36,8 +60,7 @@
 - **Conteneur compagnon (#363, v7.2.0)** : PVC en RWX ; le conteneur du projet écrit le projet, le compagnon écrit la
   configuration. Suppression validée → suppression du StatefulSet → dossier via le compagnon si coché → remontage ou
   suppression du compagnon. #355 différé jusqu'à lui.
-- **Validation** : NR complète avant PROD. Règles : verrou LOT-N ; `GOOS=windows go vet` + `go test -race -count=1` complets
-  avant tout DONE dev ; VALID-HUMAINE dès la livraison d'une procédure HUMAIN.
+- **Validation** : NR complète avant PROD. Règles : verrou LOT-N ; VALID-HUMAINE dès la livraison d'une procédure HUMAIN.
 - **Client natif Windows** : `claude-launcher-ng2.exe`, compilé dans l'étape « Build Claude-Launcher-NG2 » de `release.yml`.
 - **Site marketing** : non mis à jour (refusé par l'utilisateur).
 
@@ -69,7 +92,6 @@
   tmux de test sont tués et leur socket supprimé ; chemins de socket tmux courts.
 - **Commits** : tout changement décidé avec l'utilisateur a son issue **avant** le commit. Ne jamais pousser avant le signal.
   CI verte sur `ubuntu` et `windows` sur le SHA exact avant la PR. Merge et tag sur accord explicite.
-- **Tests Windows** : `unixOnly` pour les tests Unix ; pas de `git stash` pour les agents.
 - **Docs** : vérifier les contrats et la doc contre le code avant de déclarer un comportement (le contrat §8 gh était périmé).
 - **Agents** : `deployer` met à jour labels, milestone et état sans demande ; les ordres longs passent par `_work/tasks/`.
 
@@ -121,11 +143,7 @@ Arbitrées par l'utilisateur (`ng2/docs/saas.md` § 5.1 ; plan `plan-v7.0.0` P1�
 - **Casse des logins GitHub** : oauth2-proxy compare `--github-user` **en respectant la casse** ; le launcher, lui, ignore
   la casse. Le chart transmet les logins tels que saisis ; une même identité sous deux casses est refusée au rendu (408a7ab).
   Symptôme : « Erreur de connexion », `500`, `missing github user` dans le sidecar.
-- **`filepath` vs `path`** sur les chemins de pod (Linux/Windows) : `path` pour les chemins POSIX dans le pod ; CI Windows
-  rouge tant que ce n'était pas le cas.
 - **Tests instables traités (#270)** : `create214`, clipboard, `move216` ; `TestProxy172StartRefusals` stabilisé.
-- **Garde `scripts/ci.sh` fail-closed avec canari** : un contrôle qui ne voit rien doit échouer, pas passer. Limites : ne voit
-  pas les formes YAML en flux, ni `.json` / `.md`, ni les fichiers non suivis par git (confort, pas garantie).
 - **`git stash` interdit aux agents** (perte de travail des teammates).
 - **Plan de test HTML du GATE** : le commander au `test-writer` et l'**ouvrir dans Chrome** avant le GATE (oubli corrigé).
 - **Serveur de fichiers** : `_work/test-plan/` renvoie `404` (#271) ; utiliser `_work/mockup/7.0.0/`.
@@ -133,21 +151,14 @@ Arbitrées par l'utilisateur (`ng2/docs/saas.md` § 5.1 ; plan `plan-v7.0.0` P1�
 
 ## Points pour la prochaine session
 
-- **GATE 2 v7.2.0** (milestone n° 43) : poser la `due_on` au démarrage ; #363 en premier lot.
-- **CHANGELOG 7.1.1** : à dater dans la prochaine PR (« en cours » aujourd'hui).
-- **À jouer en PROD** (v7.1.1) : pod projet neuf (sudo, gh) et arbre admin ; `pkill -f 'claude-launcher-ng2 mirror'` après mise à jour du hub.
-- **Branches** : `milestone/v7.1.1` à supprimer plus tard ; `fix/tests-attentes-270` (PR #273) conservée.
-- **Site gh-pages** : non mis à jour pour 7.1.1 (refusé) ; maquette à reproposer si l'utilisateur change d'avis.
-- **Workflow-state** : 7.1.0 clos (`completed`) après release.
-- **Accord PROD** : mise en production de la 7.1.0 (helm `upgrade` par empreinte, chart OCI 7.1.0) attend l'accord
-  explicite de l'utilisateur, après le retour des dépôts Ubuntu. Rollback : rév. 9.
-- **Notes de la release GitHub 7.1.0** : auto-générées ; y placer le CHANGELOG 7.1.0 si l'utilisateur valide.
-- **Site gh-pages et template** : maquette du site 7.1.0 à proposer ; mise à jour du template (version et règles).
-- **Nettoyage** : branche `milestone/v7.1.0` (à proposer), binaires `build/qualif_v7.1.0/`, `_work/mockup/` (via `/cleanup`).
-- **v7.1.1** : démarrer au GATE 2 ; premier jalon = validations pods neufs (#304 gh, #312 changement d'image).
-- **Jeton claude collé en séance** : confirmer avec l'utilisateur qu'il a été régénéré.
-- **Ouverts hérités** : #270 (test instable, PR #273), #280 ; formes YAML exotiques non couvertes par la garde `ci.sh` ;
-  `gitleaks` absent (fiche outil à traiter par `infra`).
+- **Publication PROD 7.2.0** : `/publish prod` puis `/deploy prod` (`deployer`) ; tag `v7.2.0` et asset digest par la CI.
+  Avant : inventaire des pools à volume local (refusés, BREAKING). Après : `pkill -f 'claude-launcher-ng2 mirror'` sur le hub.
+- **Après PROD** : milestone v7.2.0 à clore avec le tag ; site gh-pages 7.2.0 à proposer en maquette (règle feedback) ;
+  branche `milestone/v7.2.0` à supprimer plus tard, sur accord.
+- **Ouverts** : #365 (point 24 à confirmer par l'utilisateur, issue ouverte) ; #375 (sur-masquage ScrubMessage) ; #275 (flake
+  signalé au RETEX, à vérifier) ; #280 hérité ; #270 (PR #273 ouverte, non touchée).
+- **Infra** : backend docker « nouveau » de QUALIF non dédié, à dédier ; `gitleaks` absent (fiche outil à traiter par `infra`).
+- **Jeton claude collé en séance (v7.1.0)** : confirmer avec l'utilisateur qu'il a été régénéré.
 - **Limites connues** : badge conservé jusqu'à 24 h si claude est mort mais son pane resté ; un outil parallèle terminé
   pendant une permission l'efface ; supprimer `trust.json` lève toutes les approbations.
 

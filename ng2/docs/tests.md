@@ -75,3 +75,17 @@ mode web. Bout en bout sur un vrai backend avec les variables des e2e de `core` 
 ouverture en conteneur, attache en mode contrôle, saisie dans le leader, fermeture).
 
 `docs/maquette.html` est la maquette interactive d'origine de l'interface.
+
+### Règles d'écriture des tests (RETEX v7.0.0 à v7.2.0)
+
+- **Windows** : un test réservé à Unix porte `unixOnly`. Les chemins de test se construisent avec `filepath.Join` (séparateurs
+  natifs) ; les chemins **dans un pod** restent POSIX (`path`, pas `filepath`).
+- **Racine temporaire** : canonisée (`EvalSymlinks` ; le nom court 8.3 de Windows est résolu). Une erreur d'`EvalSymlinks`
+  fait échouer le test (`Fatalf`), jamais un `Skip`.
+- **Attentes** : sur un événement, ou à échéance avec le dernier état dans le message d'échec. **Aucun `sleep` fixe.**
+- **Avant tout DONE dev** : dans `ng2/`, `GOOS=windows go vet ./...` puis `go test -race -count=1 ./...` complets (pas
+  seulement les paquets touchés). La CI Windows ne se voit pas en local : ce contrôle est le seul filet avant la CI.
+- **Aucun test n'atteint un service externe réel** (garde CI `DisableExternalNetworkForTests`) ; les serveurs tmux de test
+  sont tués et leur socket supprimé ; chemins de socket courts.
+- **Garde de `scripts/ci.sh` fail-closed avec canari** : un contrôle qui ne voit rien doit échouer, pas passer. Limites
+  connues : formes YAML en flux, `.json` / `.md`, fichiers non suivis par git (confort, pas garantie).
