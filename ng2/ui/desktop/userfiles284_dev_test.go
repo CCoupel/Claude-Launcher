@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// #284 (QUALIF 7.1.0.25) : l'ancienne forme /files/<cat>/<proj>/ de l'utilisateur est redirigée en 301 vers SON espace — même avec un cache de découverte vide,
+// #284 (QUALIF 7.1.0.25) : l'ancienne forme /files/<cat>/<proj>/ de l'utilisateur répond 404 (plus de 301, retirée en v7.2.0) — même avec un cache de découverte vide,
 // jamais prise pour le login d'un autre (403) parce que la catégorie « ressemble » à un login ; un projet arrêté répond 404 « projet arrêté » sur la nouvelle forme.
 func TestFilesAncienneFormeUtilisateurCategorieProcheDUnLogin284(t *testing.T) {
 	u := ut4Start(t)

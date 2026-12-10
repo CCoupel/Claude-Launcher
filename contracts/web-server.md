@@ -218,7 +218,10 @@ relatifs avec `<base href>` injecté — `contracts/auth.md` §9.
   l'ancien login → `403`/`404`, jamais le projet d'un autre.
 - **Anciennes formes (Q1bis) : retirées en v7.2.0.** `/files/<catégorie>-<projet>/…` (admin), `/files/<catégorie>/<projet>/…`
   et `/files/<projet>/…` (utilisateur) répondent `404`, sans redirection (la v7.1.x les redirigeait en `301`) ni `403` :
-  rien n'est révélé de l'existence d'un projet ou d'un autre espace. La query n'a aucun effet.
+  la query n'a aucun effet. Le launcher n'expose que les projets de l'espace de la session, jamais ceux d'un autre :
+  pour l'admin, un nom d'ancienne forme qui désigne un de SES projets répond `404`, un nom inconnu répond `403`
+  (même réponse que le login d'un autre espace existe ou non) ; pour l'utilisateur, une catégorie de son espace
+  répond `404`, un premier segment inconnu à au moins 3 segments répond `403`.
   - Le seul `301` restant est celui de la forme courante sans `/` final (`…/<proj>` ou dossier), cible construite par le
     launcher, query conservée telle que reçue.
   - Un premier segment égal au login de la session, ou `_admin` pour un admin, est lu comme la nouvelle forme.
