@@ -115,7 +115,7 @@ Aucun certificat n'est généré ni signé à la main : `openssl` ne sert qu'à 
      V=v<X.Y.Z.a>; C=build/candidate_v<X.Y.Z>; D=$(cat "$C/digest-$V")
      ARGS=(claude-launcher-qualif deploy/helm/claude-launcher -n claude-qualif -f deploy/helm/values-qualif.yaml
            -f "$QUALIF_VALUES_LOCAL" --set "image.tag=$V" --set "image.digest=$D")
-     img=$(helm template "${ARGS[@]}" | sed -nE 's/^ +image: "?([^"]+)"?$/\1/p' | sort -u)
+     img=$(helm template "${ARGS[@]}" | sed -nE 's/^ +image: "?([^"]+)"?$/\1/p' | sort -u | grep -v '^quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048$' || true)  # le sidecar (auth.enabled) est figé et contrôlé à part (étape 9)
      [ "$img" = "ghcr.io/ccoupel/claude-launcher-qualif:$V@$D" ] || { echo "ARRÊT : image rendue « $img »" >&2; exit 1; }
      KUBECONFIG=$QUALIF_KUBECONFIG helm upgrade --install "${ARGS[@]}"
      KUBECONFIG=$QUALIF_KUBECONFIG kubectl -n claude-qualif rollout status statefulset/claude-launcher-qualif --timeout=5m

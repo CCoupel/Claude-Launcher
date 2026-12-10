@@ -73,7 +73,7 @@ Aucun certificat n'est généré ni signé à la main : `openssl` ne sert qu'à 
      [[ "$D" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "ARRÊT : empreinte illisible « $D »" >&2; exit 1; }
      ARGS=(claude-launcher oci://ghcr.io/ccoupel/charts/claude-launcher --version "${V#v}" -n "$PROD_NAMESPACE"
            -f deploy/helm/values-prod.yaml -f "$PROD_VALUES_LOCAL" --set "image.tag=$V" --set "image.digest=$D")
-     img=$(helm template "${ARGS[@]}" | sed -nE 's/^ +image: "?([^"]+)"?$/\1/p' | sort -u)
+     img=$(helm template "${ARGS[@]}" | sed -nE 's/^ +image: "?([^"]+)"?$/\1/p' | sort -u | grep -v '^quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048$' || true)  # le sidecar (auth.enabled) est figé et contrôlé à part (étape 9)
      [ "$img" = "ghcr.io/ccoupel/claude-launcher:$V@$D" ] || { echo "ARRÊT : image rendue « $img »" >&2; exit 1; }
      case "$img" in *-qualif*) echo "ARRÊT : image de QUALIF en PROD" >&2; exit 1 ;; esac
      KUBECONFIG=$PROD_KUBECONFIG helm upgrade --install "${ARGS[@]}"
