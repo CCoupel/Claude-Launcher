@@ -1,11 +1,11 @@
 {
-  "status": "in_progress",
+  "status": "completed",
   "type": "FEATURE",
   "version": "7.2.0",
-  "branch": "milestone/v7.2.0",
+  "branch": "main",
   "milestone_num": 43,
   "started_at": "2026-12-07T10:46:22Z",
-  "updated_at": "2026-12-07T12:44:26Z",
+  "updated_at": "2026-12-10T14:50:00Z",
   "plan": ".claude/workflow/plan-v7.2.0.md",
   "cycles": 0,
   "issue_nums": [
@@ -16,7 +16,8 @@
     372,
     373,
     363,
-    365
+    365,
+    379
   ],
   "cadrage": {
     "intensite": "complet",
@@ -43,11 +44,16 @@
       "report": "_work/reports/plan-v7.2.0.md"
     },
     "dev": {
-      "status": "in_progress"
+      "status": "completed"
+    },
+    "deploy_prod": {
+      "status": "completed",
+      "tag": "v7.2.0",
+      "helm_revision": 12
     }
   },
   "lots": {
-    "current": "LOT-2.1",
+    "current": null,
     "items": {
       "LOT-1": {
         "status": "validated",
@@ -58,31 +64,31 @@
         ]
       },
       "LOT-2.1": {
-        "status": "in_progress",
+        "status": "validated",
         "issues": [
           371
         ]
       },
       "LOT-2.2": {
-        "status": "pending",
+        "status": "validated",
         "issues": [
           372
         ]
       },
       "LOT-2.3": {
-        "status": "pending",
+        "status": "validated",
         "issues": [
           373,
           363
         ]
       },
       "LOT-3": {
-        "status": "pending",
+        "status": "validated",
         "issues": [
           365
         ]
       }
     }
   },
-  "note": "qa parallele a la revue : oui LOT-1/LOT-3, non LOT-2 ; VALID-HUMAINE LOT-2 ; ponctuels infra, security ; issue P6 = #374 (backlog)"
+  "note": "v7.2.0 publiee en PROD le 2026-12-10 (tag v7.2.0, helm rev. 12), milestone n43 clos ; suivi #375, #376 ; PR #378 ouverte"
 }
