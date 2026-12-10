@@ -399,7 +399,6 @@ func (e Engine) RefreshCompanionState(ctx context.Context) CompanionState {
 		return c.set(CompanionState{Kind: "error", ErrKind: "newer", Msg: ErrCompanionNewer.Error(), Image: obj.Image})
 	}
 	st := eng.companionStateFrom(ctx, obj, im)
-	st.ClaudeVisible = obj.Def != "" && obj.Def == eng.companionDef(obj.imageOr(im), false)
 	if e.B.IsPool() {
 		st.Machine = e.B.machine(eng.B.Host)
 	}
@@ -443,31 +442,46 @@ func (e Engine) createCompanion(ctx context.Context, image string) error {
 	if !userCtrRE.MatchString(e.CompanionName()) {
 		return errors.New("nom de compagnon invalide")
 	}
-	run := func(sub bool) ([]byte, error) {
-		return combinedOut(e.newCmdCtx(ctx, 5*time.Minute, e.cli(e.companionRunArgv(image, sub)...))) // 5 min : tirage de l'image
+	// sous-chemin obligatoire (P5) : docker < 26 / podman < 5 → refus nommé, jamais de montage du volume entier
+	if sub, known, version := e.engineSubpathOK(); known && !sub {
+		return &companionEngineError{engine: e.B.engine(), backend: e.B.Name, version: safeName(version)}
 	}
-	sub, known, version := e.engineSubpathOK()
-	out, err := run(true)
-	if err == nil {
-		return nil
+	argv, aerr := e.companionRunArgv(image)
+	if aerr != nil {
+		return aerr
 	}
-	if nameTakenOutput(string(out)) {
+	if derr := e.ensureIdentityDirs(image, "", ""); derr != nil { // les sous-chemins de volume exigent que <identité>/PROJETS existe
+		return derr
+	}
+	out, err := combinedOut(e.newCmdCtx(ctx, 5*time.Minute, e.cli(argv...))) // 5 min : tirage de l'image
+	if err == nil || nameTakenOutput(string(out)) {
 		return nil
 	}
 	var ee *exec.ExitError
-	// repli : version du moteur ancienne ou illisible, ET code de sortie 125 (requête refusée) — jamais un texte, jamais un moteur récent (docker ≥ 26 / podman ≥ 5 : erreur nommée)
-	if (known && sub) || !errors.As(err, &ee) || ee.ExitCode() != 125 {
-		return errors.New("création du compagnon impossible : " + ScrubMessage(firstLine(string(out), err)))
+	if errors.As(err, &ee) && ee.ExitCode() == 125 { // requête refusée : sous-chemin non géré (version illisible) — erreur nommée, aucun repli
+		return &companionEngineError{engine: e.B.engine(), backend: e.B.Name}
 	}
-	out, err = run(false) // repli « moteur ancien » : volume entier, .claude visible
-	if err != nil {
-		if nameTakenOutput(string(out)) {
-			return nil
-		}
-		return errors.New("création du compagnon impossible : " + ScrubMessage(firstLine(string(out), err)))
+	return errors.New("création du compagnon impossible : " + ScrubMessage(firstLine(string(out), err)))
+}
+
+// companionEngineError : le moteur ne gère pas les sous-chemins de volume (état error{kind: engine}).
+type companionEngineError struct{ engine, backend, version string }
+
+func (e *companionEngineError) Error() string {
+	min := "docker ≥ 26"
+	if e.engine == "podman" {
+		min = "podman ≥ 5"
 	}
-	companionAudit(e, "backend.companion.fallback", map[string]string{"engine": e.B.engine(), "version": safeName(version)})
-	return nil
+	return "moteur trop ancien : docker ≥ 26 / podman ≥ 5 requis (sous-chemin de volume) — mets à jour le moteur du backend « " + e.backend + " » (" + min + ")"
+}
+
+// companionErrKind : cause nommée d'un échec de création : « engine » (sous-chemin refusé), sinon « image ».
+func companionErrKind(err error) string {
+	var ce *companionEngineError
+	if errors.As(err, &ce) {
+		return "engine"
+	}
+	return "image"
 }
 
 func (e Engine) startCompanion(ctx context.Context, name string) error {
@@ -514,17 +528,7 @@ func (e Engine) removeCompanionObj(ctx context.Context, name string) error {
 
 // obsolete : la définition lue n'est plus celle voulue. sub : le moteur sait faire des sous-chemins (ou version illisible : essai).
 func (e Engine) companionObsolete(def, image string) bool {
-	if def == e.companionDef(image, true) {
-		return false
-	}
-	if def == e.companionDef(image, false) { // repli : encore valable tant que le moteur ne gère pas les sous-chemins
-		if e.B.K8s() {
-			return true
-		}
-		sub, known, _ := e.engineSubpathOK()
-		return known && sub // moteur mis à jour : retour au sous-chemin à la recréation
-	}
-	return true
+	return def != e.companionDef(image)
 }
 
 // EnsureCompanion : le compagnon existe, tourne et est à jour. Idempotent et singleflight (« existe déjà » = succès). Absent : créé ; arrêté : démarré ; définition obsolète : drain puis
@@ -554,7 +558,7 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 			return ErrCompanionRefused
 		}
 		if cerr := eng.createCompanion(ctx, im); cerr != nil {
-			c.set(CompanionState{Kind: "error", ErrKind: "image", Msg: cerr.Error(), Image: im})
+			c.set(CompanionState{Kind: "error", ErrKind: companionErrKind(cerr), Msg: cerr.Error(), Image: im})
 			return cerr
 		}
 		e.RefreshCompanionState(ctx)
@@ -567,6 +571,7 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 			return ErrCompanionRefused
 		}
 		if cerr := eng.createCompanion(ctx, im); cerr != nil {
+			c.set(CompanionState{Kind: "error", ErrKind: companionErrKind(cerr), Msg: cerr.Error(), Image: im})
 			return cerr
 		}
 	case ierr != nil:
@@ -657,7 +662,7 @@ func (e Engine) recreateBody(ctx context.Context, c *companion) error {
 	c.retryStep, c.nextRetry = 0, time.Time{}
 	c.mu.Unlock()
 	if cerr := eng.createCompanion(ctx, im); cerr != nil {
-		c.set(CompanionState{Kind: "error", ErrKind: "image", Msg: cerr.Error(), Image: im})
+		c.set(CompanionState{Kind: "error", ErrKind: companionErrKind(cerr), Msg: cerr.Error(), Image: im})
 		return cerr
 	}
 	companionAudit(e, "backend.companion.recreate", nil)
@@ -795,7 +800,7 @@ func companionPath(cat, proj string) (string, error) {
 }
 
 // guardCompanionPath : le chemin (réel ou construit) est exactement /space/PROJETS/<cat>/<proj> (profondeur 2) — refuse /space/.claude et dessous, tout chemin hors de /space/PROJETS/, même en
-// repli « moteur ancien » (volume entier monté). Appelé avant toute commande.
+// jamais de volume entier monté. Appelé avant toute commande.
 func guardCompanionPath(real string) error {
 	rest, ok := strings.CutPrefix(real, companionMount+"/")
 	if !ok {

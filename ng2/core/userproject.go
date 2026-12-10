@@ -80,6 +80,9 @@ func (e Engine) CreateUserProject(cat, name, image string) error {
 	if err != nil {
 		return err
 	}
+	if err := e.ensureIdentityDirs(env.Image, cat, name); err != nil { // sous-chemins de volume : les dossiers existent avant le montage
+		return err
+	}
 	if out, err := combinedOut(e.cmd(args...)); err != nil {
 		if nameTakenOutput(string(out)) {
 			return &nameTakenError{"création du projet impossible : un objet porte déjà ce nom"}

@@ -100,7 +100,7 @@ func TestCompanionReconciliation(t *testing.T) {
 	t.Run("arrêté est démarré", func(t *testing.T) {
 		e := ccEngine(t)
 		d := os.Getenv("FAKE_CC")
-		def := e.companionDef(e.companionImage(), true)
+		def := e.companionDef(e.companionImage())
 		ccPut(t, d, ccHost(e), CompanionObjName(ccUID, e.B.Name), "exited", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+def)
 		if err := e.ReconcileCompanion(ccCtx(t), true, false, false); err != nil {
 			t.Fatal(err)
@@ -141,7 +141,7 @@ func TestCompanionReconciliation(t *testing.T) {
 	t.Run("backend en pause est arrêté", func(t *testing.T) {
 		e := ccEngine(t)
 		d := os.Getenv("FAKE_CC")
-		ccPut(t, d, ccHost(e), CompanionObjName(ccUID, e.B.Name), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+e.companionDef(e.companionImage(), true))
+		ccPut(t, d, ccHost(e), CompanionObjName(ccUID, e.B.Name), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+e.companionDef(e.companionImage()))
 		if err := e.ReconcileCompanion(ccCtx(t), true, true, false); err != nil {
 			t.Fatal(err)
 		}
@@ -298,20 +298,19 @@ func TestCompanionOperationPendantRecreationRefusNomme(t *testing.T) {
 	}
 }
 
-// Repli « moteur ancien » : seulement si la version est ancienne (< 26) ou illisible ET que le moteur refuse l'option (code 125 de `run`).
-// Version suffisante + refus = erreur nommée, aucun repli, aucun audit de repli ; moteur ancien sans refus = sous-chemin quand même (essai d'abord).
-func TestCompanionRepliSelonVersionDuMoteur(t *testing.T) {
+// P5 (v8) : plus de repli « moteur ancien ». Un moteur qui refuse le sous-chemin (version < 26, ou refus code 125) donne l'erreur nommée « engine » ;
+// aucun montage du volume entier, aucun audit de repli. Moteur ancien sans refus : le sous-chemin est tenté quand même (essai d'abord).
+func TestCompanionMoteurAncienRefuseSansRepli(t *testing.T) {
 	cas := []struct {
 		nom, version string
 		nosubpath    bool
 		wantErr      bool
-		wantVisible  bool
-		maxRuns      int
 	}{
-		{"version suffisante et refus : erreur, jamais de repli", "27.0.0", true, true, false, 1},
-		{"version illisible et refus : repli", "abc", true, false, true, 2},
-		{"version ancienne et refus : repli", "25.0.0", true, false, true, 2},
-		{"version ancienne sans refus : sous-chemin quand même", "25.0.0", false, false, false, 1},
+		{"version suffisante et refus : erreur nommée", "27.0.0", true, true},
+		{"version illisible et refus : erreur nommée, pas de repli", "abc", true, true},
+		{"version ancienne : refus avant toute création", "25.0.0", true, true},
+		{"version ancienne sans refus du moteur : refus par la version", "25.0.0", false, true},
+		{"version suffisante sans refus : créé", "27.0.0", false, false},
 	}
 	for _, c := range cas {
 		t.Run(c.nom, func(t *testing.T) {
@@ -328,20 +327,22 @@ func TestCompanionRepliSelonVersionDuMoteur(t *testing.T) {
 			if (err != nil) != c.wantErr {
 				t.Fatalf("erreur = %v, attendu erreur : %v", err, c.wantErr)
 			}
-			if n := len(ccRuns(t, d)); n < 1 || n > c.maxRuns {
-				t.Errorf("%d `run`, entre 1 et %d attendus", n, c.maxRuns)
-			}
-			if got := e.CompanionStatus().ClaudeVisible; got != c.wantVisible {
-				t.Errorf("ClaudeVisible = %v, attendu %v", got, c.wantVisible)
-			}
-			fell := false
-			for _, a := range audits {
-				if a == "backend.companion.fallback" {
-					fell = true
+			if c.wantErr {
+				if st := e.CompanionStatus(); st.ErrKind != "engine" || !strings.Contains(st.Msg, "moteur trop ancien") {
+					t.Errorf("état error{engine} attendu, vu %+v (err %v)", st, err)
 				}
 			}
-			if fell != c.wantVisible {
-				t.Errorf("audit backend.companion.fallback = %v, attendu %v (audits %v)", fell, c.wantVisible, audits)
+			for _, a := range audits {
+				if a == "backend.companion.fallback" {
+					t.Errorf("l'audit de repli n'existe plus (audits %v)", audits)
+				}
+			}
+			for _, r := range ccRuns(t, d) {
+				if strings.Contains(r, "dst=/space ") || strings.HasSuffix(r, "dst=/space") {
+					if !strings.Contains(r, "--rm") {
+						t.Errorf("volume entier monté par un conteneur durable : %s", r)
+					}
+				}
 			}
 		})
 	}

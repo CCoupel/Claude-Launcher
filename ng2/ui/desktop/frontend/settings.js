@@ -521,7 +521,6 @@ function stCompanionRow(b) {
   const rb = stBtn('↻ Recréer', () => stCompanionRecreate(b, rb), 'sm');
   rb.title = 'drain des opérations en cours, puis recréation du compagnon ; le stockage n\'est pas touché';
   box.append(' ', rb);
-  if (c.claudeVisible) box.appendChild(el('div', 'hint', 'ℹ .claude visible (moteur sans sous-chemin de volume : mets à jour docker ≥ 26 / podman ≥ 5). Volume entier monté ; les opérations restent limitées aux dossiers des projets (risque accepté).'));
   return box;
 }
 async function stCompanionRecreate(b, btn) {

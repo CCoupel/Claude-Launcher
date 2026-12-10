@@ -124,9 +124,6 @@ func companionState(st core.CompanionState) map[string]any {
 	if len(st.Missing) > 0 {
 		m["missing"] = st.Missing
 	}
-	if st.ClaudeVisible {
-		m["claudeVisible"] = true
-	}
 	if st.Machine != "" {
 		m["machine"] = st.Machine
 	}

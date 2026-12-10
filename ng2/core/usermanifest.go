@@ -133,6 +133,11 @@ func (e Engine) userManifestN(proj string, env EnvSpec, replicas int) ([]byte, e
 	if !dnsLabelRE.MatchString(e.B.PVC) || !dnsLabelRE.MatchString(e.B.Namespace) {
 		return nil, errors.New("backend k8s d'utilisateur : namespace et pvc obligatoires")
 	}
+	projSub, err := ProjectSub(e.B.uid, cat, name)
+	if err != nil {
+		return nil, err
+	}
+	claudeSub, _ := ClaudeSub(e.B.uid)
 	obj := UserObjName(e.B.uid, cat, name)
 	uid, gid := e.B.runAs()
 	labels := e.userLabels(obj, cat, name)
@@ -143,8 +148,8 @@ func (e Engine) userManifestN(proj string, env EnvSpec, replicas int) ([]byte, e
 	ctr := map[string]any{
 		"name": "main", "image": env.Image, "command": []string{"sh", "-c", UserBootstrapScript(int(uid), int(gid))}, "workingDir": proj, "env": envs,
 		"volumeMounts": []map[string]any{
-			{"name": "space", "mountPath": proj, "subPath": "PROJETS/" + cat + "/" + name},
-			{"name": "space", "mountPath": "/space/.claude", "subPath": ".claude"},
+			{"name": "space", "mountPath": proj, "subPath": projSub},
+			{"name": "space", "mountPath": "/space/.claude", "subPath": claudeSub},
 		},
 		"securityContext": map[string]any{
 			// démarrage ROOT pour le bootstrap seulement (D3 révisée) : paquets, chown unique du stockage, puis setpriv définitif vers uid:gid ;
@@ -174,7 +179,7 @@ func (e Engine) userManifestN(proj string, env EnvSpec, replicas int) ([]byte, e
 	return json.Marshal(m)
 }
 
-// userRunArgs : argv « docker run » d'un projet d'utilisateur — volume nommé DÉCLARÉ monté sur /space (jamais un montage de l'hôte),
+// userRunArgs : argv « docker run » d'un projet d'utilisateur — volume nommé DÉCLARÉ monté en sous-chemins <identité>/PROJETS/<cat>/<projet> et <identité>/.claude (jamais le volume entier ni un montage de l'hôte),
 // démarrage root, toutes capacités retirées puis les cinq (sudo à la demande, #330) ; aucune option libre, aucune valeur de l'utilisateur interprétée.
 func (e Engine) userRunArgs(name, proj string, env EnvSpec) ([]string, error) {
 	return e.userRunArgsOpts(name, proj, env, e.userDefaultOptions().Args())
@@ -198,6 +203,15 @@ func (e Engine) userRunArgsOpts(name, proj string, env EnvSpec, opts []string) (
 	if !volumeNameRE.MatchString(e.B.Volume) {
 		return nil, errors.New("backend docker d'utilisateur : volume obligatoire")
 	}
+	projSub, err := ProjectSub(e.B.uid, cat, pname)
+	if err != nil {
+		return nil, err
+	}
+	claudeSub, _ := ClaudeSub(e.B.uid)
+	sp := "volume-subpath="
+	if e.B.engine() == "podman" {
+		sp = "subpath="
+	}
 	uid, gid := e.B.runAs()
 	l := e.userLabels(name, cat, pname)
 	// « create » puis « start » (contrat §5 bis) ; options en --opt=valeur, volume nommé par --mount=type=volume ; jamais « -v », jamais de
@@ -205,7 +219,7 @@ func (e Engine) userRunArgsOpts(name, proj string, env EnvSpec, opts []string) (
 	args := []string{"create", "--name=" + name, "--hostname=" + dnsSlug(pname, 30, "projet"),
 		"--label=cl.launcher=ng2", "--label=" + userBootLabel + "=" + userBootVersion, "--label=cl.backend=" + l["cl.backend"], "--label=cl.user=" + l["cl.user"],
 		"--label=cl.category=" + cat, "--label=cl.project=" + pname, "--label=cl.image=" + env.Image, "--label=cl.env=" + UserEnvFingerprint(env), "--label=cl.created=" + time.Now().UTC().Format("20060102T150405Z"),
-		"--mount=type=volume,src=" + e.B.Volume + ",dst=/space", "--workdir=" + proj,
+		"--mount=type=volume,src=" + e.B.Volume + ",dst=" + proj + "," + sp + projSub, "--mount=type=volume,src=" + e.B.Volume + ",dst=/space/.claude," + sp + claudeSub, "--workdir=" + proj,
 		"-e", "HOME=/space/.claude/home", "-e", "CLAUDE_CONFIG_DIR=/space/.claude", "-e", "XDG_CONFIG_HOME=/space/.claude/home/.config",
 		"-e", "LANG=C.UTF-8", "-e", "DISABLE_AUTOUPDATER=1",
 		// démarrage ROOT (bootstrap) : capacités minimales, passage définitif à uid:gid par setpriv ; « --user » seulement sur chaque exec

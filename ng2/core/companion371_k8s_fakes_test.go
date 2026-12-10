@@ -64,7 +64,7 @@ func ccK8sSts(t *testing.T, e Engine, d, def string) { ccK8sStsReady(t, e, d, de
 func ccK8sStsReady(t *testing.T, e Engine, d, def string, ready int) {
 	t.Helper()
 	if def == "" {
-		def = e.companionDef(e.companionImage(), true)
+		def = e.companionDef(e.companionImage())
 	}
 	it := map[string]any{
 		"metadata": map[string]any{"name": e.CompanionName(),

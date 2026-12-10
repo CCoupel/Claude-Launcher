@@ -130,7 +130,7 @@ func TestPoolCompagnonRecreeSurAutreMachine(t *testing.T) {
 	d := os.Getenv("FAKE_CC")
 	ccTouch(t, d, "shared")
 	h0, h1 := e.B.Hosts[0], e.B.Hosts[1]
-	ccPut(t, d, h0, CompanionObjName(ccUID, e.B.Name), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+e.companionDef(e.companionImage(), true))
+	ccPut(t, d, h0, CompanionObjName(ccUID, e.B.Name), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.def="+e.companionDef(e.companionImage()))
 	if err := os.WriteFile(filepath.Join(d, "down"), []byte(h0+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

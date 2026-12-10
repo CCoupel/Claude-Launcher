@@ -160,7 +160,7 @@ func ccVerb(t *testing.T, d, verb string) []string {
 	var out []string
 	for _, l := range ccCalls(t, d, "") {
 		f := strings.Fields(l)
-		if len(f) > 1 && f[1] == verb {
+		if len(f) > 1 && f[1] == verb && !strings.Contains(l, "set -e; cd /space; I=") { // « run --rm » de préparation de l'arborescence d'identité (#296) : pas un compagnon
 			out = append(out, l)
 		}
 	}
