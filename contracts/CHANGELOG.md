@@ -14,7 +14,8 @@
 - **[BREAKING]** §6 : `trust.json` scellé par projet pour tous ; approbations de l'ancien espace admin perdues (P3).
 - **[CHANGED]** §7 (ex-V4) : modes A et B adaptés à la racine d'identité (`PROJETS/` + `.claude`) ; état du launcher hors du dossier d'identité en mode B ; hub de la racine partagée en mode B, `IDENTITY=local-admin`, uid 2000.
 - **[NEW]** §8 : `migrate --check` (lecture seule, codes 0/1/2, `--json`) ; bascule uid 2000 par Job `chown` (idempotent, retour arrière) ; projets de l'ancien espace admin → `local-admin` (P1).
-- **[NEW]** §9 : isolation du stockage (#316) et NetworkPolicy par identité sur le backend de la plateforme (#262) — valeurs Helm à compléter (rapport infra).
+- **[NEW]** §9 : isolation du stockage (#316) ; NetworkPolicy statique `<release>-projects` (#262), qui refuse toute entrée vers les pods de projet et les compagnons, option par identité désactivée par défaut.
+- **[BREAKING]** `helm-values.md` §v8.0.0 : `runAsUser/runAsGroup` 2000 (ordre launcher arrêté → Job `chown` → upgrade) ; `users.runAs` vaut pour toutes les identités ; **[NEW]** `volume.mount: state` (le pod ne monte plus que `.config`), `platformBackend` (`pvc:`, remplace `CL_K8S_VOLUMES`), `networkPolicy.projects`, `migration.chown` (Job ponctuel, cibles relatives, idempotent).
 - **[BREAKING]** §10 / `web-server.md` : `/files/_admin/…` → `404` sans redirection (P4) ; segment = login GitHub ou `local-admin` ; servi par le compagnon, projet arrêté compris.
 - **[CHANGED]** §11 / `desktop-dispatch.md` : méthodes de projet communes ; `teamAgentSet` commune (écriture par l'interface fichiers) ; **[REMOVED]** `execApply`, implémentations admin des méthodes de projet.
 - **[CHANGED]** renvois v8 en tête de `user-backends.md`, `project-delete.md` (« admin : en local » retiré), `web-server.md`, `desktop-dispatch.md`, `launcher-env.md`, `auth.md`, `helm-values.md`.

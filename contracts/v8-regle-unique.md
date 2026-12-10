@@ -77,6 +77,9 @@ ne choisit jamais une autre implémentation.
 - **Propriétaire** : uid/gid **2000:2000** pour toutes les identités en mode serveur (`run_as` par défaut, modifiable
   par backend). Le dossier d'identité, `PROJETS/` et `.claude` sont créés à la première création d'un projet de
   l'identité, sous l'uid du backend, par le compagnon (`PROJETS/<cat>`) et par le bootstrap du projet (`.claude`).
+  Un sous-chemin absent est créé par le moteur (kubelet, docker) en `root:root`. Le compagnon (pid 1 root) remet donc
+  `<identité>` et `<identité>/PROJETS` au `run_as` **avant** d'annoncer `Ready`, et l'étape root du bootstrap fait de
+  même pour `<identité>/.claude`.
 - **État du launcher** (hors stockage des projets, inchangé en forme) :
 
 ```
@@ -305,6 +308,8 @@ d'identité, séparé de celui de la PROD.
   - `<config>` (état du launcher).
   - Jamais la racine entière, ni `PRIVATE/`, ni le binaire du hub.
 - Exécution par un **Job ponctuel** (root ou `CAP_CHOWN`, PVC monté) préparé par `infra`. **Jamais par le launcher.**
+  Valeurs : `helm-values.md` §v8.0.0 (`migration.chown`). L'instantané MooseFS est une action humaine (aucun outil côté
+  pods).
 - **Idempotent** : une interruption se reprend en relançant la même commande. Fin de l'opération : `find <cible> ! -uid
   2000 -o ! -gid 2000` vide.
 - Pod launcher en `runAsUser/runAsGroup 2000` (valeurs Helm v8). Hub relancé sous un compte uid 2000.
@@ -335,7 +340,12 @@ d'identité, séparé de celui de la PROD.
   - le pod launcher (exec, sondes).
   - Les backends déclarés par une identité sont hors de portée (le launcher n'a pas le droit de poser des
     NetworkPolicies chez eux), ce qui est documenté.
-  - Valeurs Helm : `helm-values.md` §v8, **[à compléter après le rapport de préparation infra]**.
+  - Mise en œuvre : NetworkPolicy statique `<release>-projects` du chart. Elle refuse **toute** entrée vers les pods de
+    projet et les compagnons, y compris entre projets d'une même identité ; l'`exec` passe par l'API, pas par le réseau.
+    Une politique par identité est possible en option (`networkPolicy.projects.allowSameIdentity`), désactivée par
+    défaut. Détail : `helm-values.md` §v8.0.0.
+- **Pod launcher** : il ne monte que l'état `<racine>/.config` (`volume.mount: state`), et non plus la racine. Aucune
+    lecture directe des projets n'est donc possible (§5.4).
 
 ## 10. `/files`
 

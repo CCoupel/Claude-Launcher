@@ -2,9 +2,8 @@
 
 > **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
 > une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
-> capacités, `_admin` supprimé. Valeurs v8 (pod launcher `runAsUser/runAsGroup 2000`, backend de la
-> plateforme `pvc:` + `run_as`, NetworkPolicy par identité #262, Job `chown` de migration) : **à compléter après le
-> rapport de préparation infra** (§9 du contrat v8).
+> capacités, `_admin` supprimé. Valeurs v8 : section « v8.0.0 » en fin de fichier (uid 2000, `volume.mount: state`,
+> backend de la plateforme `pvc:`, NetworkPolicy des projets #262, Job `chown` de migration).
 
 > Chart : `deploy/helm/claude-launcher/` (`Chart.yaml`, `values.yaml`, `values.schema.json`, `templates/`).
 > Interface entre le chart (`infra`), le launcher (`contracts/launcher-env.md`, `contracts/desktop-web.md`), les
@@ -294,3 +293,45 @@ Manifeste produit par le launcher (`core/k8s.go`), sans valeur du chart :
   registre, jamais un effet de bord d'une liste vide. `NOTES.txt` signale « aucun administrateur GitHub : les réglages globaux se font depuis l'hôte
   interne avec admin@local ».
 
+
+## v8.0.0 — règle unique : uid 2000, backend de la plateforme, NetworkPolicy des projets, Job `chown` **[BREAKING]** (#262, #297, #300 ; `contracts/v8-regle-unique.md` §2 à §4, §8, §9)
+
+> Rapport de préparation : `_work/reports/infra-readiness-v8.0.0.md` (2026-12-10).
+> - CNI Cilium (NetworkPolicy appliquées).
+> - PSA : PROD `claude-ng2` `privileged`, QUALIF `claude-qualif` `baseline`.
+> - PVC : PROD `claude-projets` (`mfsSubDir=/CLAUDE_PROJETS`), QUALIF `claude-projects-qualif` (`/CLAUDE-QUALIF`).
+> - Moteurs : docker 29.2.1, podman 5.7.0.
+
+| Valeur | Défaut v8 | Effet |
+|---|---|---|
+| `runAsUser` / `runAsGroup` | **2000** / **2000** (v7 : 1000) | uid du pod launcher, propriétaire de son état `<rootBase>/.config/claude-launcher-ng2`. **[BREAKING]** : le pod en 2000 n'écrit plus tant que le `chown` n'est pas fait → ordre imposé : launcher arrêté → Job `chown` → `helm upgrade` (§8.3 du contrat v8). |
+| `users.runAs.uid` / `gid` | 2000 / 2000 | **[CHANGED]** vaut pour **toutes les identités**, admin et `local-admin` compris : identité des pods et conteneurs de projet et des opérations du compagnon (surchargeable par backend et par projet, jamais root). Le nom de clé est gardé pour la compatibilité des fichiers de valeurs. |
+| `volume.mount` | **`state`** | **[NEW]** `state` : le pod launcher ne monte que `<rootBase>/.config` (`subPath: .config`), et non plus la racine entière. La règle « aucune lecture directe des projets » est ainsi garantie par construction. `root` : montage v7 de la racine (diagnostic seulement, journalisé au démarrage). |
+| `platformBackend.enabled` | `true` | **[NEW]** backend de la plateforme : k8s du namespace de la release, ServiceAccount du pod, **`pvc: <volume.existingClaim>`**. Il remplace `CL_K8S_VOLUMES` (plus posé ni lu). Un `backends.yaml` de la plateforme qui déclare encore `volumes:` est refusé avec un message nommé (`migrate --check` le relève). |
+| `platformBackend.name` | `k8s` | nom du backend de la plateforme (identique à la PROD et à la QUALIF actuelles). |
+| `networkPolicy.projects.enabled` | `true` | **[NEW]** (#262) NetworkPolicy `<release>-projects`. Elle cible les pods `cl.launcher=ng2` et `cl.companion=files` du namespace, en `Ingress` seulement, **sans aucune règle d'entrée** (tout refusé). Les sondes du kubelet restent admises par le CNI. L'`exec` du launcher passe par l'API, pas par le réseau des pods. Conséquence : un pod de A ne joint ni un pod de B, ni un autre pod de A. La sortie n'est pas restreinte (inchangé). |
+| `networkPolicy.projects.allowSameIdentity` | `false` | **[NEW]** si `true` : le launcher pose une NetworkPolicy par identité qui admet les pods de même `cl.user`. Cela exige le verbe `networkpolicies: create/delete` dans la Role (ajouté seulement dans ce cas). Il est désactivé par défaut : aucun besoin connu de trafic entre projets d'une même identité. |
+| `migration.chown.enabled` | `false` | **[NEW]** Job ponctuel `<release>-migrate-chown`, posé seulement pour la migration (§8.3), avec `ttlSecondsAfterFinished: 86400`. |
+| `migration.chown.targets` | `[]` | chemins **relatifs à `rootBase`**, ex. `[local-admin, .config/claude-launcher-ng2]`. Refusés au rendu : chaîne vide, `.`, `..`, chemin absolu, et `PRIVATE`, le binaire du hub, `.cache`, `.kube`, `.remember` en tête. |
+| `migration.chown.uid` / `gid` | 2000 / 2000 | propriétaire cible. Le retour arrière à défaut d'instantané se fait par un second Job avec `1000`. |
+
+- **Job `chown`** :
+  - conteneur en `runAsUser: 0`, `capabilities: drop ALL, add [CHOWN, DAC_READ_SEARCH, FOWNER]`, sans `privileged` (admis
+    en PSA `baseline` et `privileged`) ;
+  - le PVC est monté sur `/data` ;
+  - pour chaque cible : `chown -R --no-dereference <uid>:<gid> /data/<cible>`, puis le contrôle
+    `find /data/<cible> \( ! -uid <uid> -o ! -gid <gid> \) -print -quit`. Une sortie non vide fait échouer le Job.
+  - **Idempotent** : relancer le Job reprend.
+  - Durée attendue pour la PROD (environ 158 000 entrées, 8,5 Gio) : 5 à 30 min, **à mesurer en QUALIF**
+    (`activeDeadlineSeconds: 7200`).
+- **Ordre** (repris dans `migration-v8.md`) :
+  1. `helm upgrade` 7.2.0 avec `replicas: 0` ;
+  2. instantané MooseFS (action humaine, §8.3) ;
+  3. déplacements ;
+  4. `helm upgrade` v8 avec `migration.chown.enabled: true` et `replicas: 0` ;
+  5. Job terminé et contrôlé ;
+  6. `helm upgrade` v8 (`migration.chown.enabled: false`, `replicas: 1`).
+- **Fichiers de valeurs** :
+  - `values-prod.yaml` : `platformBackend` sur `claude-projets` ;
+  - `values-qualif.yaml` : `claude-projects-qualif`, namespace `claude-qualif`.
+  - `runAsUser` est hérité du défaut 2000.
