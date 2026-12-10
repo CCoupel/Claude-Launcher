@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
-## [Unreleased] — v7.2.0
+## [7.2.0] — 2026-12-10 (date provisoire, confirmée au déploiement PROD)
 
 ### Added
 
@@ -59,6 +59,10 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
   lecture, objet orphelin si `ownerOf` échoue, identité de dossier réduite à l'inode quand `%W` vaut 0 (MooseFS).
 - Repli moteur ancien : sur docker < 26 / podman < 5, le volume entier est monté et `.claude` est visible (risque
   accepté par l'utilisateur, 2026-12-07 ; ligne d'état dans la fiche du backend).
+- Limites connues du masquage des secrets (README « Masquage des secrets », #365) : sortie monoligne, guillemets
+  non fermés masqués jusqu'à la fin de ligne, mots de passe positionnels non détectés ; sur-masquage cosmétique des
+  guillemets à espaces et ligne suivante coupée suivis dans **#375** (ouvert).
+- **#365 reste ouvert** : son point 24 est à confirmer par l'utilisateur avant la PROD.
 
 ### Migration depuis 7.1.1
 
