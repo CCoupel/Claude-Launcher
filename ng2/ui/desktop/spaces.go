@@ -449,7 +449,8 @@ func (u *userSpace) info() map[string]any {
 	for _, b := range bs {
 		rows = append(rows, map[string]any{"name": b.Name, "type": b.Type})
 	}
-	out := map[string]any{"admin": false, "login": u.loginName(), "backends": rows, "empty": len(rows) == 0}
+	// administration : la capacité Administration (écrans de la plateforme) est portée par l'identité, pas par un autre type d'instance (contrat v8 §1.3)
+	out := map[string]any{"admin": false, "administration": u.sp.IsAdmin(), "login": u.loginName(), "backends": rows, "empty": len(rows) == 0}
 	if err != nil {
 		out["error"] = "backends.yaml : " + err.Error()
 	}

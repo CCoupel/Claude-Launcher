@@ -34,7 +34,6 @@ func helpData() map[string]any {
 				{"Tab", "passer du navigateur aux terminaux et retour"},
 				{"Ctrl+← Ctrl+→, bordure", "largeur du navigateur (mémorisée)"},
 				{"Ctrl+R", "rescanner les projets"},
-				{"F2", "reconfigurer l'exécution du projet fermé (socle, backend)"},
 				{"F5", "mises à jour, consommation et liste des projets maintenant"},
 				{"Ctrl+U, clic sur ✕", "masquer les annonces de mise à jour"},
 				{"clic sur l'annonce verte", "installer la nouvelle version (l'application redémarre, projets conservés)"},

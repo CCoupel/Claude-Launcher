@@ -12,7 +12,7 @@ import (
 )
 
 // noContainerBackend (helper commun des tests de la fenêtre) : « aucun backend conteneur » POSÉ (backends.yaml vide), pas supposé — sans lui, un podman / docker du
-// poste (runner de CI) fait répondre open() par le choix d'exécution (execChoice) : aucune ouverture, la barrière reste à 0.
+// poste (runner de CI) fait répondre open() par le choix d'exécution (execChoice ; son action execApply est retirée en v8, le choix passe par projectApply) : aucune ouverture, la barrière reste à 0.
 func noContainerBackend(t *testing.T) {
 	t.Helper()
 	if err := os.WriteFile(core.BackendsPath(), []byte("backends: {}\n"), 0o644); err != nil {
