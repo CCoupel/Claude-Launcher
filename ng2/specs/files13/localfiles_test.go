@@ -80,16 +80,16 @@ func TestLocalFiles_LectureRefusee(t *testing.T) {
 	symlinkOrSkip(t, filepath.Join(f.other, "PROJETS", "cat", "proj", "env.yaml"), filepath.Join(f.proj, "lien-fichier"))
 	symlinkOrSkip(t, f.other, filepath.Join(f.proj, "lien-dossier"))
 	cases := map[string][4]string{
-		"traversée":                 {"cat", "proj", "../../../../github-502/PROJETS/cat/proj/env.yaml"},
-		"traversée simple":          {"cat", "proj", "../proj2/x"},
-		"absolu":                    {"cat", "proj", filepath.Join(f.other, "PROJETS", "cat", "proj", "env.yaml")},
+		"traversée":                  {"cat", "proj", "../../../../github-502/PROJETS/cat/proj/env.yaml"},
+		"traversée simple":           {"cat", "proj", "../proj2/x"},
+		"absolu":                     {"cat", "proj", filepath.Join(f.other, "PROJETS", "cat", "proj", "env.yaml")},
 		"lien vers un fichier tiers": {"cat", "proj", "lien-fichier"},
-		"lien de dossier":           {"cat", "proj", "lien-dossier/PROJETS/cat/proj/env.yaml"},
-		"catégorie ..":              {"..", "proj", "env.yaml"},
-		"projet ..":                 {"cat", "..", "env.yaml"},
-		"hors PROJETS (.claude)":    {"..", ".claude", "secret"},
-		"catégorie imbriquée":       {"cat/proj", "x", "env.yaml"},
-		"autre identité":            {"../../github-502/PROJETS/cat", "proj", "env.yaml"},
+		"lien de dossier":            {"cat", "proj", "lien-dossier/PROJETS/cat/proj/env.yaml"},
+		"catégorie ..":               {"..", "proj", "env.yaml"},
+		"projet ..":                  {"cat", "..", "env.yaml"},
+		"hors PROJETS (.claude)":     {"..", ".claude", "secret"},
+		"catégorie imbriquée":        {"cat/proj", "x", "env.yaml"},
+		"autre identité":             {"../../github-502/PROJETS/cat", "proj", "env.yaml"},
 	}
 	for name, c := range cases {
 		b, err := f.pf.Read(context.Background(), c[0], c[1], c[2])
@@ -141,12 +141,12 @@ func TestLocalFiles_EcritureRefusee(t *testing.T) {
 	symlinkOrSkip(t, f.other, filepath.Join(f.proj, "lien-dossier"))
 	symlinkOrSkip(t, filepath.Join(f.other, "PROJETS", "cat", "proj", "env.yaml"), filepath.Join(f.proj, "lien-fichier"))
 	cases := map[string][3]string{
-		"traversée":            {"cat", "proj", "../x"},
-		"lien de dossier":      {"cat", "proj", "lien-dossier/PROJETS/cat/proj/env.yaml"},
-		"cible = lien":         {"cat", "proj", "lien-fichier"},
-		"projet inexistant":    {"cat", "nouveau", "env.yaml"}, // le dossier du projet n'est jamais créé par une écriture
-		"hors PROJETS":         {"..", ".claude", "x"},
-		"catégorie imbriquée":  {"cat/proj", "x", "env.yaml"},
+		"traversée":           {"cat", "proj", "../x"},
+		"lien de dossier":     {"cat", "proj", "lien-dossier/PROJETS/cat/proj/env.yaml"},
+		"cible = lien":        {"cat", "proj", "lien-fichier"},
+		"projet inexistant":   {"cat", "nouveau", "env.yaml"}, // le dossier du projet n'est jamais créé par une écriture
+		"hors PROJETS":        {"..", ".claude", "x"},
+		"catégorie imbriquée": {"cat/proj", "x", "env.yaml"},
 	}
 	for name, c := range cases {
 		if err := f.pf.Write(ctx, c[0], c[1], c[2], []byte("PWNED"), ""); err == nil {
@@ -316,5 +316,22 @@ func TestLocalFiles_RacineInvalide(t *testing.T) {
 		if err := pf.Ready(context.Background()); err == nil {
 			t.Error("racine absente : Ready accepté")
 		}
+	}
+}
+
+// Taille servie au plus 64 Mio (contrat §10), comme pour le compagnon : refus nommé, jamais un contenu partiel.
+func TestLocalFiles_OuvertureTailleMax(t *testing.T) {
+	f := newFixture(t)
+	fh, err := os.Create(filepath.Join(f.proj, "enorme.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fh.Truncate(64<<20 + 1); err != nil {
+		t.Skip(err)
+	}
+	_ = fh.Close()
+	if rc, size, err := f.pf.Open(context.Background(), "cat", "proj", "enorme.bin", 0, -1); err == nil {
+		_ = rc.Close()
+		t.Errorf("fichier de 64 Mio + 1 servi (taille %d)", size)
 	}
 }

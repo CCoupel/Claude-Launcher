@@ -1,8 +1,10 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -214,5 +216,126 @@ func TestCompagnonFiles13CompagnonAbsentRefusNomme(t *testing.T) {
 	b, err := e.Files().Read(ccCtx(t), "cat", "proj", "env.yaml")
 	if err == nil || len(b) != 0 {
 		t.Errorf("compagnon injoignable : lecture = %q, %v (refus nommé attendu, aucun repli)", b, err)
+	}
+}
+
+// ── Batch 2 : Open (/files) et Move par le compagnon. ROUGES tant que companionFiles.Open/Move rendent ErrFilesNotWired. ──
+
+func TestCompagnonFiles13OuvertureFluxEtPlage(t *testing.T) {
+	f := cf13Start(t)
+	data := bytes.Repeat([]byte("0123456789"), 1000)
+	if err := os.WriteFile(filepath.Join(f.proj, "gros.bin"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rc, size, err := f.pf.Open(f.ctx, "cat", "proj", "gros.bin", 0, -1)
+	if err != nil || size != int64(len(data)) {
+		t.Fatalf("Open = taille %d, %v", size, err)
+	}
+	all, _ := io.ReadAll(rc)
+	_ = rc.Close()
+	if !bytes.Equal(all, data) {
+		t.Error("flux complet différent du fichier")
+	}
+	rc, _, err = f.pf.Open(f.ctx, "cat", "proj", "gros.bin", 15, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, _ := io.ReadAll(rc)
+	_ = rc.Close()
+	if string(part) != "5678901234" {
+		t.Errorf("plage 15+10 = %q", part)
+	}
+	if _, _, err := f.pf.Open(f.ctx, "cat", "proj", "absent.bin", 0, -1); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("absent : %v", err)
+	}
+	if rc, _, err := f.pf.Open(f.ctx, "cat", "proj", "gros.bin", int64(len(data))+1, 1); err == nil {
+		_ = rc.Close()
+		t.Error("plage hors du fichier acceptée")
+	}
+}
+
+func TestCompagnonFiles13OuvertureRefusee(t *testing.T) {
+	f := cf13Start(t)
+	if err := os.Symlink(filepath.Join(f.d, "space", ccUID, ".claude", "secret"), filepath.Join(f.proj, "lien")); err != nil {
+		t.Skip(err)
+	}
+	for _, rel := range []string{"lien", "../../../.claude/secret", ".git/config", ".claude/x", ".claude-launcher/state.json", "../../../../" + cf13Other + "/PROJETS/cat/proj/env.yaml"} {
+		rc, _, err := f.pf.Open(f.ctx, "cat", "proj", rel, 0, -1)
+		if err == nil {
+			b, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			t.Errorf("Open(%q) accepté (%q) : liens, fichiers cachés et autres identités refusés", rel, b)
+		} else if errors.Is(err, ErrFilesNotWired) {
+			t.Errorf("Open(%q) : refus par défaut d'implémentation, pas par une garde", rel)
+		}
+	}
+	for _, c := range [][2]string{{"..", ".claude"}, {"cat/proj", "x"}, {"..", "proj"}} {
+		if rc, _, err := f.pf.Open(f.ctx, c[0], c[1], "env.yaml", 0, -1); err == nil {
+			_ = rc.Close()
+			t.Errorf("Open(%q,%q) accepté", c[0], c[1])
+		}
+	}
+}
+
+// Taille servie au plus 64 Mio (contrat §10) : au-delà, refus nommé, jamais un contenu partiel.
+func TestCompagnonFiles13OuvertureTailleMax(t *testing.T) {
+	f := cf13Start(t)
+	big := filepath.Join(f.proj, "enorme.bin")
+	fh, err := os.Create(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fh.Truncate(64<<20 + 1); err != nil { // fichier creux : aucun octet réel écrit
+		t.Skip(err)
+	}
+	_ = fh.Close()
+	rc, size, err := f.pf.Open(f.ctx, "cat", "proj", "enorme.bin", 0, -1)
+	if err == nil {
+		_ = rc.Close()
+		t.Fatalf("fichier de 64 Mio + 1 servi (taille %d) : refus nommé attendu", size)
+	}
+	if !strings.Contains(strings.ToLower(err.Error()), "gros") && !strings.Contains(err.Error(), "64") {
+		t.Errorf("refus non nommé : %v", err)
+	}
+}
+
+func TestCompagnonFiles13Deplacement(t *testing.T) {
+	f := cf13Start(t)
+	if err := os.MkdirAll(filepath.Join(f.proj, ".claude-launcher"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(f.proj, ".claude-launcher", "trust.json"), []byte("SCEAU"), 0o644)
+	if err := f.pf.Move(f.ctx, "cat", "proj", "autre", "renomme"); err != nil {
+		t.Fatalf("Move : %v", err)
+	}
+	dst := filepath.Join(f.d, "space", ccUID, "PROJETS", "autre", "renomme")
+	if b, _ := os.ReadFile(filepath.Join(dst, ".claude-launcher", "trust.json")); string(b) != "SCEAU" {
+		t.Error("le dossier entier (sceau compris) ne voyage pas")
+	}
+	if _, err := os.Stat(f.proj); err == nil {
+		t.Error("la source existe encore")
+	}
+	if b, _ := os.ReadFile(filepath.Join(f.otherProj, "env.yaml")); string(b) != canary13 {
+		t.Error("l'autre identité a été touchée")
+	}
+}
+
+func TestCompagnonFiles13DeplacementRefuse(t *testing.T) {
+	f := cf13Start(t)
+	p2 := filepath.Join(f.d, "space", ccUID, "PROJETS", "cat", "p2")
+	if err := os.MkdirAll(p2, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(p2, "f"), []byte("p2"), 0o644)
+	for name, c := range map[string][2]string{"collision": {"cat", "proj"}, "traversée": {"..", "x"}, "nom ..": {"cat", ".."}, "hors identité": {"../../" + cf13Other + "/PROJETS/cat", "x"}, "imbriquée": {"a/b", "x"}} {
+		if err := f.pf.Move(f.ctx, "cat", "p2", c[0], c[1]); err == nil || errors.Is(err, ErrFilesNotWired) {
+			t.Errorf("%s : déplacement non refusé pour la bonne raison (%v)", name, err)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(p2, "f")); string(b) != "p2" {
+		t.Error("un déplacement refusé a modifié la source")
+	}
+	if b, _ := os.ReadFile(filepath.Join(f.otherProj, "env.yaml")); string(b) != canary13 {
+		t.Error("l'autre identité a été touchée")
 	}
 }
