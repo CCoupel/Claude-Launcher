@@ -24,6 +24,9 @@ var windowsUnsupported = map[string]bool{"shell": true, "nav": true, "state": tr
 	"mirror": true, "layout-watch": true, "relayout": true, "ctr-attach": true, "team-set": true}
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "migrate" { // relevé à blanc (contrat v8 §8) : avant toute initialisation, rien n'est créé ni écrit
+		os.Exit(runMigrate(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if err := stripRootBaseOption(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
