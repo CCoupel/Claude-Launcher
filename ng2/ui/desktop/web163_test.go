@@ -714,3 +714,25 @@ func TestDesktopWebEnabledWithoutListenIsError(t *testing.T) {
 		t.Errorf("erreur attendue : %v", w)
 	}
 }
+
+// Une bascule vers « une instance par identité » ne doit jamais rouvrir ces méthodes à un client web : l'admin ne les fait pas servir par son instance, et la coque les refuse à l'origine web.
+func TestMethodesReserveesALaCoqueJamaisParLInstance(t *testing.T) {
+	sandbox(t, "", "alpha")
+	var r recorder
+	a := newApp(t, r.emit)
+	admin := core.StationIdentity()
+	for _, m := range shellOnlyMethods {
+		if userMethods[m] && !adminShellMethods[m] {
+			t.Errorf("%s : servi par l'instance de l'admin (userMethods sans adminShellMethods)", m)
+		}
+		if instanceServes(admin, m, nil) && admin.IsAdmin() {
+			t.Errorf("%s : instanceServes vrai pour l'admin", m)
+		}
+		if _, err := a.DispatchFrom(originWeb, m, json.RawMessage(`{}`)); err == nil {
+			if m == "clipboardRead" || m == "clipboardWrite" {
+				continue // réponse « unavailable » sans erreur : vérifiée par TestDesktopWebOriginPerCall
+			}
+			t.Errorf("%s accepté d'un client web", m)
+		}
+	}
+}
