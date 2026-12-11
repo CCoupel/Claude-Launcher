@@ -66,6 +66,7 @@ type userSpace struct {
 	cfgMu        sync.Mutex   // configuration de base de l'espace en cache (baseConfig)
 	cfgBase      core.Config
 	cfgAt        time.Time
+	cfgMtime     time.Time  // date de config.json à la dernière lecture : une édition extérieure la change, la copie est relue aussitôt
 	modeMu       sync.Mutex // choix du jeton lu en cache (githubModeCached)
 	modeVal      string
 	modeAt       time.Time

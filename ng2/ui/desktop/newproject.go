@@ -149,8 +149,6 @@ type createJob struct {
 	NewJob
 	cancel context.CancelFunc
 	ctx    context.Context
-	// noCancel : le démarrage du conteneur est lancé (admin) : l'annulation n'est plus possible, elle est refusée avec un message (revue #351)
-	noCancel bool
 }
 
 // newJobSnapLocked : copie de l'état de la création (verrou propre, indépendant de a.mu).
