@@ -362,7 +362,6 @@ func isLeftOf(leaderW func() float64) func() bool {
 // Une seule photo de la configuration par mise en page : la signature fixée est celle de l'organisation réellement
 // appliquée, même si la demande change entre le calcul de la signature et celui du plan.
 func TestRelayoutUsesOneConfigSnapshot(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f, leaderW := fakeTeamProject(t)
 	waitUntil(t, "top initial", 20*time.Second, func() bool { return leaderW() > 90 })
 	settle(t)

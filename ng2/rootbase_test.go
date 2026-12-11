@@ -428,7 +428,6 @@ func TestBinaryOutsideEqualsInsideRoot(t *testing.T) {
 // ── installation complète sur une racine factice : « desktop --web » ─────────
 
 func TestFullInstallOnFakeRoot(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : liste des projets de la racine de base par App retirée (instance d'identité) ; à réécrire")
 	rbNeedBinary(t)
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git absent")

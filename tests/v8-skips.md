@@ -26,7 +26,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestEnvYamlEditeurRefuseProjetOuvert216 | ui/desktop/envedit216_test.go | LOT-1.4 |
 | TestEnvYamlRefuseProjetOuvertOuConteneurActif216 | ui/desktop/envedit216_test.go | LOT-1.4 |
 | TestExecApplyEtApprobationNonBloquees216 | ui/desktop/envedit216_unix_test.go | LOT-1.4 |
-| TestFullInstallOnFakeRoot | rootbase_test.go | LOT-1.4 |
 | TestGate353DecouvertePerimeeSansEffetSurLesFichiers | ui/desktop/usergate353_test.go | LOT-1.4 |
 | TestHideIdlePrioriteProjetSurGlobal209 | ui/desktop/hideidle209_test.go | LOT-1.4 |
 | TestLayoutAppliedBeforeConfigIsWritten | ui/desktop/layout153_latency_test.go | LOT-1.4 |
@@ -36,7 +35,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestMoveApprobationSuitLeProjet216 | ui/desktop/move216_test.go | LOT-1.4 |
 | TestMoveProjetOuvertRefuse216 | ui/desktop/move216_test.go | LOT-1.4 |
 | TestNativeLayoutLeftAndSwitchWithoutRestart | ui/desktop/layout153_test.go | LOT-1.4 |
-| TestNativeWatcherReappliesOnConfigChange | ui/desktop/layout153_unit_test.go | LOT-1.4 |
 | TestOuvertureEnConteneurPendingDemandeAccord215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestOuvertureSurHotePasDeQuestion215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestProjectApplyBackendClosed | ui/desktop/projsettings_contract_test.go | LOT-1.4 |
@@ -61,7 +59,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestRefusEnvFormeEtListeDesRaisons216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestRegistreIllisibleOuvertureRefusee215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestReglagesAChaudJamaisRefuses216 | ui/desktop/envguard216_test.go | LOT-1.4 |
-| TestRelayoutUsesOneConfigSnapshot | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestRevereificationRapideAttrapeCeQuiApparaitEntreLesDeuxControles216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestRunWebServerModeStartsAndQuits | ui/desktop/web183_cov_test.go | LOT-1.4 |
 | TestShareDeadOneAbandonedWritePerFile220 | ui/desktop/share220_test.go | LOT-1.4 |
