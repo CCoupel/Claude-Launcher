@@ -420,7 +420,7 @@ func TestMigrationNOuvreAucunSecret300(t *testing.T) {
 			t.Errorf("contenu d'un secret dans la sortie :\n%s", out)
 		}
 	}
-	if !hasMsg(items(r, MigRepairs, MigAction), "grep -rl") || !hasMsg(items(r, MigRepairs, MigAction), "n'ouvre AUCUN") {
+	if !hasMsg(items(r, MigRepairs, MigInfo), "grep -rl") || !hasMsg(items(r, MigRepairs, MigInfo), "n'ouvre AUCUN") {
 		t.Errorf("l'action manuelle fixe « grep -rl … » (sans lecture) manque : %+v", items(r, MigRepairs, ""))
 	}
 }
