@@ -1,19 +1,20 @@
 package core
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestStationOfModeADeduit(t *testing.T) {
 	cases := []struct{ rb, user, id, root, mode string }{
-		{"/data/github-42", "bob", "github-42", "/data/github-42", "A"},
-		{"/data/local-admin", "bob", "local-admin", "/data/local-admin", "A"},
-		{"/data/PROJETS-base", "Jean Dupont", "local-jean-dupont", "/data/PROJETS-base", "A"},
-		{"", "Bob_X", "local-bob-x", "/home/h", "A"},
+		{filepath.Join(stBase, "github-42"), "bob", "github-42", filepath.Join(stBase, "github-42"), "A"},
+		{filepath.Join(stBase, "local-admin"), "bob", "local-admin", filepath.Join(stBase, "local-admin"), "A"},
+		{filepath.Join(stBase, "PROJETS-base"), "Jean Dupont", "local-jean-dupont", filepath.Join(stBase, "PROJETS-base"), "A"},
+		{"", "Bob_X", "local-bob-x", stHome, "A"},
 	}
 	for _, c := range cases {
-		st, err := StationOf("", "", "", c.rb, "/home/h", c.user)
+		st, err := StationOf("", "", "", c.rb, stHome, c.user)
 		if err != nil || st.Identity.ID != c.id || st.Root != c.root || st.Mode != c.mode {
 			t.Errorf("rb=%q user=%q : %+v, %v ; attendu %s %s %s", c.rb, c.user, st, err, c.id, c.root, c.mode)
 		}
@@ -24,15 +25,15 @@ func TestStationOfModeADeduit(t *testing.T) {
 }
 
 func TestStationOfModeBPriorite(t *testing.T) {
-	st, err := StationOf("local-admin", "github-5", "github-6", "/mnt/base", "/home/h", "bob")
-	if err != nil || st.Identity.ID != "local-admin" || st.Root != "/mnt/base/local-admin" || st.Mode != "B" || st.Source != "--identity" {
+	st, err := StationOf("local-admin", "github-5", "github-6", stBase, stHome, "bob")
+	if err != nil || st.Identity.ID != "local-admin" || st.Root != filepath.Join(stBase, "local-admin") || st.Mode != "B" || st.Source != "--identity" {
 		t.Errorf("option : %+v %v", st, err)
 	}
-	st, _ = StationOf("", "github-5", "github-6", "/mnt/base", "/home/h", "bob")
+	st, _ = StationOf("", "github-5", "github-6", stBase, stHome, "bob")
 	if st.Identity.ID != "github-5" || st.Source != IdentityVar {
 		t.Errorf("env : %+v", st)
 	}
-	st, _ = StationOf("", "", "github-6", "/mnt/base", "/home/h", "bob")
+	st, _ = StationOf("", "", "github-6", stBase, stHome, "bob")
 	if st.Identity.ID != "github-6" || !strings.HasPrefix(st.Source, "IDENTITY") {
 		t.Errorf("conf : %+v", st)
 	}
@@ -40,32 +41,32 @@ func TestStationOfModeBPriorite(t *testing.T) {
 
 func TestStationOfRefuse(t *testing.T) {
 	for _, bad := range []string{"_admin", "github-0", "Local-x", "../x", "github-12a", "local-"} {
-		_, err := StationOf("", "", bad, "/mnt/base", "/h", "u")
+		_, err := StationOf("", "", bad, stBase, stHome, "u")
 		if err == nil || !strings.Contains(err.Error(), bad) || !strings.Contains(err.Error(), "IDENTITY") {
 			t.Errorf("%q : %v (refus nommant la valeur et sa source attendu)", bad, err)
 		}
 	}
-	if _, err := StationOf("", "", "local-admin", "", "/h", "u"); err == nil {
+	if _, err := StationOf("", "", "local-admin", "", stHome, "u"); err == nil {
 		t.Error("mode B sans racine de base accepté")
 	}
 }
 
 func TestStationRootsModeB(t *testing.T) {
-	st, _ := StationOf("local-admin", "", "", "/mnt/base", "/h", "u")
-	got, err := stationRoots(st, []string{"/mnt/base/PROJETS"}, "/mnt/base")
-	if err != nil || len(got) != 1 || got[0] != "/mnt/base/local-admin/PROJETS" {
+	st, _ := StationOf("local-admin", "", "", stBase, stHome, "u")
+	got, err := stationRoots(st, []string{filepath.Join(stBase, "PROJETS")}, stBase)
+	if err != nil || len(got) != 1 || got[0] != filepath.Join(stBase, "local-admin", "PROJETS") {
 		t.Errorf("racine par défaut : %v %v", got, err)
 	}
-	if got, err = stationRoots(st, []string{"/mnt/base/local-admin/PROJETS/x"}, "/mnt/base"); err != nil || len(got) != 1 {
+	if got, err = stationRoots(st, []string{filepath.Join(stBase, "local-admin", "PROJETS", "x")}, stBase); err != nil || len(got) != 1 {
 		t.Errorf("racine dans l'identité : %v %v", got, err)
 	}
-	for _, bad := range []string{"/mnt/base/github-5/PROJETS", "/mnt/base/local-admin2", "/etc", "/mnt/base/local-admin/../github-5"} {
-		if _, err := stationRoots(st, []string{bad}, "/mnt/base"); err == nil {
+	for _, bad := range []string{filepath.Join(stBase, "github-5", "PROJETS"), filepath.Join(stBase, "local-admin2"), "/etc", filepath.Join(stBase, "local-admin", "..", "github-5")} {
+		if _, err := stationRoots(st, []string{bad}, stBase); err == nil {
 			t.Errorf("racine %q hors de l'identité acceptée en mode B", bad)
 		}
 	}
-	a, _ := StationOf("", "", "", "/mnt/base/github-5", "/h", "u")
-	if got, err := stationRoots(a, []string{"/anywhere"}, "/mnt/base/github-5"); err != nil || got[0] != "/anywhere" {
+	a, _ := StationOf("", "", "", filepath.Join(stBase, "github-5"), stHome, "u")
+	if got, err := stationRoots(a, []string{stBase}, filepath.Join(stBase, "github-5")); err != nil || got[0] != stBase {
 		t.Errorf("mode A inchangé : %v %v", got, err)
 	}
 }

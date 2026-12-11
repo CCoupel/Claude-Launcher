@@ -1,9 +1,15 @@
 package core
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+)
+
+var (
+	stBase = filepath.Join(os.TempDir(), "cl-station-data")
+	stHome = filepath.Join(os.TempDir(), "cl-station-home")
 )
 
 // LOT-1.4 (#299) — identité du mode poste, contrat v8 §7. Mode A : déduite du dossier racine ou local-<utilisateur> ; mode B : déclarée (--identity > CL_IDENTITY > IDENTITY) ;
@@ -13,12 +19,12 @@ func TestStationOfModeA(t *testing.T) {
 	for _, c := range []struct {
 		name, rootBase, home, user, id, root string
 	}{
-		{"dossier github-<id>", "/data/github-1234", "/home/u", "bob", "github-1234", "/data/github-1234"},
-		{"dossier local-<nom>", "/data/local-admin", "/home/u", "bob", "local-admin", "/data/local-admin"},
-		{"racine sans forme d'identité : local-<utilisateur>", "/data/stockage", "/home/u", "Bob", "local-bob", "/data/stockage"},
-		{"sans racine de base : local-<utilisateur>, racine = $HOME", "", "/home/u", "bob", "local-bob", "/home/u"},
+		{"dossier github-<id>", filepath.Join(stBase, "github-1234"), stHome, "bob", "github-1234", filepath.Join(stBase, "github-1234")},
+		{"dossier local-<nom>", filepath.Join(stBase, "local-admin"), stHome, "bob", "local-admin", filepath.Join(stBase, "local-admin")},
+		{"racine sans forme d'identité : local-<utilisateur>", filepath.Join(stBase, "stockage"), stHome, "Bob", "local-bob", filepath.Join(stBase, "stockage")},
+		{"sans racine de base : local-<utilisateur>, racine = $HOME", "", stHome, "bob", "local-bob", stHome},
 		{"utilisateur Windows", "", `C:\Users\Jean Dupont`, "Jean Dupont", "local-jean-dupont", `C:\Users\Jean Dupont`},
-		{"nom d'utilisateur inutilisable", "", "/h", "___", "local-utilisateur", "/h"},
+		{"nom d'utilisateur inutilisable", "", stHome, "___", "local-utilisateur", stHome},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			st, err := StationOf("", "", "", c.rootBase, c.home, c.user)
@@ -36,18 +42,18 @@ func TestStationOfModeA(t *testing.T) {
 }
 
 func TestStationOfModeBPrioriteEtRacine(t *testing.T) {
-	st, err := StationOf("local-opt", "local-env", "local-conf", "/data", "/h", "bob")
-	if err != nil || st.Identity.ID != "local-opt" || st.Mode != "B" || st.Root != filepath.Join("/data", "local-opt") || !strings.Contains(st.Source, "--identity") {
+	st, err := StationOf("local-opt", "local-env", "local-conf", stBase, stHome, "bob")
+	if err != nil || st.Identity.ID != "local-opt" || st.Mode != "B" || st.Root != filepath.Join(stBase, "local-opt") || !strings.Contains(st.Source, "--identity") {
 		t.Errorf("option : %+v %v", st, err)
 	}
-	if st, _ = StationOf("", "local-env", "local-conf", "/data", "/h", "bob"); st.Identity.ID != "local-env" || !strings.Contains(st.Source, "CL_IDENTITY") {
+	if st, _ = StationOf("", "local-env", "local-conf", stBase, stHome, "bob"); st.Identity.ID != "local-env" || !strings.Contains(st.Source, "CL_IDENTITY") {
 		t.Errorf("variable : %+v", st)
 	}
-	if st, _ = StationOf("", "", "github-42", "/data", "/h", "bob"); st.Identity.ID != "github-42" || !strings.Contains(st.Source, "IDENTITY") || st.Root != filepath.Join("/data", "github-42") {
+	if st, _ = StationOf("", "", "github-42", stBase, stHome, "bob"); st.Identity.ID != "github-42" || !strings.Contains(st.Source, "IDENTITY") || st.Root != filepath.Join(stBase, "github-42") {
 		t.Errorf("config.conf : %+v", st)
 	}
 	// le dossier de la racine de base est ignoré en mode B : l'identité déclarée l'emporte
-	if st, _ = StationOf("", "local-env", "", "/data/github-7", "/h", "bob"); st.Identity.ID != "local-env" || st.Mode != "B" {
+	if st, _ = StationOf("", "local-env", "", filepath.Join(stBase, "github-7"), stHome, "bob"); st.Identity.ID != "local-env" || st.Mode != "B" {
 		t.Errorf("déclarée vs dossier : %+v", st)
 	}
 }
@@ -61,17 +67,17 @@ func TestStationOfRefusNommes(t *testing.T) {
 		{"", "local-", "", "CL_IDENTITY"},
 		{"", "local-" + strings.Repeat("a", 60), "", "CL_IDENTITY"},
 	} {
-		_, err := StationOf(c.opt, c.env, c.conf, "/data", "/h", "bob")
+		_, err := StationOf(c.opt, c.env, c.conf, stBase, stHome, "bob")
 		v := c.opt + c.env + c.conf
 		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), v) {
 			t.Errorf("%q : %v (la source %q et la valeur doivent être nommées)", v, err, c.want)
 		}
 	}
-	if _, err := StationOf("", "local-ok", "", "", "/h", "bob"); err == nil || !strings.Contains(err.Error(), "racine de base") {
+	if _, err := StationOf("", "local-ok", "", "", stHome, "bob"); err == nil || !strings.Contains(err.Error(), "racine de base") {
 		t.Errorf("mode B sans racine de base : %v", err)
 	}
 	// l'option VIDE ne masque pas une variable invalide
-	if _, err := StationOf("", "BAD!", "", "/data", "/h", "bob"); err == nil {
+	if _, err := StationOf("", "BAD!", "", stBase, stHome, "bob"); err == nil {
 		t.Error("variable invalide acceptée")
 	}
 }
@@ -107,7 +113,7 @@ func TestResolveStationLitOptionEtEnvironnement(t *testing.T) {
 // Mode B : une racine de projets hors de la racine d'identité est REFUSÉE (nommée) ; la racine par défaut suit l'identité ; aucune autre identité n'est atteignable.
 func TestStation299RacinesModeB(t *testing.T) {
 	base := t.TempDir()
-	st, _ := StationOf("local-admin", "", "", base, "/h", "bob")
+	st, _ := StationOf("local-admin", "", "", base, stHome, "bob")
 	got, err := stationRoots(st, []string{filepath.Join(base, "PROJETS")}, base)
 	want := filepath.Join(base, "local-admin", "PROJETS")
 	if err != nil || len(got) != 1 || got[0] != want {
@@ -122,8 +128,8 @@ func TestStation299RacinesModeB(t *testing.T) {
 	if got, err = stationRoots(st, nil, base); err != nil || len(got) != 1 || got[0] != want {
 		t.Errorf("sans racine : %v %v", got, err)
 	}
-	a, _ := StationOf("", "", "", base+"/github-3", "/h", "bob") // mode A : inchangées
-	if got, err = stationRoots(a, []string{"/srv/p"}, base); err != nil || got[0] != "/srv/p" {
+	a, _ := StationOf("", "", "", filepath.Join(base, "github-3"), stHome, "bob") // mode A : inchangées
+	if got, err = stationRoots(a, []string{stBase}, base); err != nil || got[0] != stBase {
 		t.Errorf("mode A : %v %v", got, err)
 	}
 }
