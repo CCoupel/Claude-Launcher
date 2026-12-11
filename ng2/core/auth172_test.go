@@ -185,7 +185,7 @@ func TestAuth172MethodClasses(t *testing.T) {
 	t.Parallel()
 	want := map[Class][]string{
 		ClassR1: {"configSave", "configApply", "backendSecretSet", "backendSecretDelete", "backendKnownHostsSet", "relaunch", "login", "userList"},
-		ClassProject: {"create", "createCancel", "projectSettings", "projectApply", "execApply", "envTrustAnswer", "initProposalAnswer",
+		ClassProject: {"create", "createCancel", "projectSettings", "projectApply", "envTrustAnswer", "initProposalAnswer",
 			"projectMove", "projectMoveResume", "projectMoveAbort", "categoryCreate", "backendTest", "backendHostScan", "open", "reattach",
 			"refreshProject", "forceClose", "forceCloseConfirm", "close", "closeConfirm", "detach", "refresh", "rescan", "teamToggle",
 			"relayout", "select", "cardsFor", "setPrefs", "setTheme", "dismiss", "alert", "userBackendAdd", "userBackendRemove", "backendCompanionRecreate", "projectPurge", "projectDelete",
@@ -208,7 +208,7 @@ func TestAuth172MethodClasses(t *testing.T) {
 		t.Errorf("%d méthodes classées, attendu %d (liste du contrat) : %v", got, total, ClassifiedMethods())
 	}
 	// R1Method : seulement la classe R1 (les écritures de projets et de backends ne le sont plus — décision utilisateur)
-	for _, m := range []string{"projectSettings", "projectApply", "execApply", "envTrustAnswer", "initProposalAnswer", "backendHostScan",
+	for _, m := range []string{"projectSettings", "projectApply", "envTrustAnswer", "initProposalAnswer", "backendHostScan",
 		"backendSecretGet", "refresh", "termInput", "init", "create", "projectMove"} {
 		if R1Method(m) {
 			t.Errorf("%s ne doit plus être R1", m)

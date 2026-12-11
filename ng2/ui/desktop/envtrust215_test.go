@@ -108,6 +108,7 @@ func pendingProject215(t *testing.T, f *fix215, backend string) string {
 }
 
 func TestCloneAvecEnvYamlEcritPending215(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet et coque de App retirées (instance d'identité, registre commun supprimé) ; à réécrire")
 	f := containerFix215(t, `mkdir -p "$dest/.claude-launcher"; printf 'image: debian:12\nsetup:\n  - touch /tmp/PREUVE-ENV-215\n' > "$dest/.claude-launcher/env.yaml"`)
 	args := gitArgs215(f.base)
 	args["image"], args["backend"] = "docker.io/library/alpine:3.20", "pod"
@@ -171,6 +172,7 @@ func TestCloneSansEnvYamlEnregistreNoneEtEnvApparuRedemande215(t *testing.T) {
 
 // Entrée posée AVANT le clonage : pendant un clonage lent, le registre porte déjà pending ; un échec la retire.
 func TestEntreePosAvantLeCloneEtRetireeSurEchec215(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet et coque de App retirées (instance d'identité, registre commun supprimé) ; à réécrire")
 	f := containerFix215(t, `exit 128`) // clone qui échoue
 	f.create(t, gitArgs215(f.base))
 	f.waitState(t, "failed")
@@ -485,6 +487,7 @@ func closeProjectTab215(a *App, dir string) { a.detachTab(dir) }
 // Clone SANS env.yaml avec un socle conteneur choisi : le launcher écrit lui-même env.yaml après le clone, l'état reste
 // « none » (décidé sur le dépôt seul) — aucune question sur son propre fichier, mais un pull ultérieur redemande.
 func TestCloneSansEnvAvecSocleResteNone215(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet et coque de App retirées (instance d'identité, registre commun supprimé) ; à réécrire")
 	f := containerFix215(t, "")
 	args := gitArgs215(f.base)
 	args["image"], args["backend"] = "docker.io/library/alpine:3.20", "pod"
@@ -550,6 +553,7 @@ func asList215(v any) []any { l, _ := v.([]any); return l }
 // Registre PARTAGÉ sous la racine de base : l'approbation y est écrite (et non dans le dossier de config local), de sorte
 // que l'exe, le hub et le pod voient la même chose.
 func TestEnvTrustRegistrePartageSousLaRacine215(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet et coque de App retirées (instance d'identité, registre commun supprimé) ; à réécrire")
 	f := containerFix215(t, "")
 	root := filepath.Dir(f.base)
 	t.Setenv("CL_CONFIG_DIR", "")

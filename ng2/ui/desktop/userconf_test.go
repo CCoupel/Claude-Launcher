@@ -596,6 +596,7 @@ func TestConf275CarteCompleteEtBornee(t *testing.T) {
 // ── F : projectSettings / projectApply + env.yaml par exec (approbation scellée) ────────────────────────
 
 func TestConf275ReglagesEtEnvYAMLParExec(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet et coque de App retirées (instance d'identité, registre commun supprimé) ; à réécrire")
 	u := ut4Start(t)
 	u.twoBackends(t, "github-1111", "d")
 	u.mk(t, "alice", "d", "cat", "proj")

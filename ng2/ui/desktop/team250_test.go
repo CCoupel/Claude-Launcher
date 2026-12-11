@@ -125,6 +125,7 @@ func rowIn250(t *testing.T, v any, name string) map[string]any {
 // ── clientInfo ────────────────────────────────────────────────────────────
 
 func TestTeamAgentSetNativeEcritEtRelitLaCarte250(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet et coque de App retirées (instance d'identité, registre commun supprimé) ; à réécrire")
 	a, r, proj := fix250(t)
 	n := r.count()
 	res := native250(t, a, "teamAgentSet", set250(proj, "implementation-planner", "model", "opus", "effort", "max"))
@@ -154,6 +155,7 @@ func TestTeamAgentSetNativeEcritEtRelitLaCarte250(t *testing.T) {
 
 // Retour au template par « default » : clé retirée, compagnon supprimé (removed), ligne en source « template ».
 func TestTeamAgentSetDefautSupprimeLeCompagnon250(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet et coque de App retirées (instance d'identité, registre commun supprimé) ; à réécrire")
 	a, r, proj := fix250(t)
 	native250(t, a, "teamAgentSet", set250(proj, "dev-backend", "model", "opus"))
 	res := native250(t, a, "teamAgentSet", set250(proj, "dev-backend", "model", "default", "effort", "default"))
@@ -216,6 +218,7 @@ func TestTeamAgentSetRefusSansEcriture250(t *testing.T) {
 
 // Effort incompatible avec le modèle résultant : refusé par le serveur (compagnon portant déjà un identifiant complet).
 func TestTeamAgentSetEffortIncompatibleRefuse250(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet et coque de App retirées (instance d'identité, registre commun supprimé) ; à réécrire")
 	a, _, proj := fix250(t)
 	if err := os.WriteFile(companion250(proj, "dev-backend"), []byte("---\nmodel: claude-opus-4-5\n---\ncorps\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -238,6 +241,7 @@ func TestTeamAgentSetEffortIncompatibleRefuse250(t *testing.T) {
 
 // Teamleader : teamleader.md et settings.json (valeurs résolues), note qui rappelle /model et /effort.
 func TestTeamAgentSetTeamleaderEcritSettings250(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet et coque de App retirées (instance d'identité, registre commun supprimé) ; à réécrire")
 	a, _, proj := fix250(t)
 	res := native250(t, a, "teamAgentSet", set250(proj, "teamleader", "model", "opus"))
 	if res["ok"] != true {

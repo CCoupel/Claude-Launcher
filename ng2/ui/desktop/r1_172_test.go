@@ -176,7 +176,6 @@ func TestR1172UserFreeOnProjectsAndBackends(t *testing.T) {
 		"backends.yaml image":     "configSave|" + `{"kind":"backends.yaml","content":"backends:\n  k: {type: k8s, image: img:2}\n"}`,
 		"projectSettings":         "projectSettings|{}",
 		"projectApply":            "projectApply|{}",
-		"execApply":               "execApply|{}",
 		"envTrustAnswer":          "envTrustAnswer|{}",
 		"initProposalAnswer":      "initProposalAnswer|{}",
 		"backendHostScan":         "backendHostScan|{}",

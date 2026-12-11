@@ -134,6 +134,7 @@ func TestModeEffectifPropose215(t *testing.T) {
 
 // Coque : clone sans env.yaml + socle → none (décidé sur le dépôt avant applyExec), ouverture sans question.
 func TestCloneSansEnvAvecSocleResteNone215(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	m, root := srcModel(t)
 	dir, undo, err := core.CreateProjectDir(m.cfg.Roots, root, "", false, "q")

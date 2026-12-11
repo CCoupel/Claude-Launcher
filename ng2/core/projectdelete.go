@@ -877,24 +877,8 @@ func ifNotEmpty(sep, s string) string {
 
 // ── entrées du launcher d'un projet (chemin local) ──────────────────────────
 
-// DeleteTrustEntry : retire la clé du projet de trust.json (absente : rien).
-func DeleteTrustEntry(proj string) error {
-	return WithFileLock(trustPath(), func() error {
-		m, raw, err := readTrustLocked()
-		if err != nil {
-			if errors.Is(err, ErrTrustBroken) && !HasEnv(proj) {
-				return nil
-			}
-			return err
-		}
-		k := RemotePath(proj)
-		if _, ok := m[k]; !ok {
-			return nil
-		}
-		delete(m, k)
-		return writeTrustLocked(m, raw)
-	})
-}
+// DeleteTrustEntry : sans objet (plus de registre commun ; le sceau part avec le dossier du projet).
+func DeleteTrustEntry(proj string) error { return nil }
 
 // DeleteAssignment : retire l'affectation de backend du projet (projects.json).
 func DeleteAssignment(proj string) error {

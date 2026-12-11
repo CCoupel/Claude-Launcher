@@ -180,50 +180,6 @@ func (h *spaceHub) count() int {
 // spacesByUID : uid → *userSpace (destinataires des notifications du hub).
 var spacesByUID sync.Map
 
-// filesGCEnabled : interrupteur du nettoyage unique des restes du mode « fichiers » (désactivé par les tests de l'interface qui partagent un faux moteur).
-var filesGCEnabled = tun.Of(true)
-
-// runFilesMigration : referme UNE fois, au démarrage, les restes du mode « fichiers » de v7.1.1 (projet resté démarré en mode `files`, CL_START_MODE du gabarit k8s) de tous les utilisateurs connus (LOT-2.3, #363-c).
-func (h *spaceHub) runFilesMigration(stop <-chan struct{}) {
-	if !filesGCEnabled.Get() {
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { <-stop; cancel() }()
-	for _, e := range knownUserEngines() {
-		if ctx.Err() != nil {
-			return
-		}
-		e.MigrateFilesMode(ctx, func(a core.MigrationAction) {
-			if h.audit != nil {
-				h.audit(core.AuditEntry{User: a.UID, Role: core.RoleUser, Method: "backend.migration.filesmode", Target: a.Backend, Project: a.Object, Reason: a.Action, OK: true})
-			}
-		})
-	}
-}
-
-// knownUserEngines : un moteur par backend d'utilisateur de chaque compte connu (users/index.json).
-func knownUserEngines() []core.Engine {
-	var out []core.Engine
-	for _, uid := range core.UserIndexLogins() {
-		sp, err := core.NewIdentity(uid)
-		if err != nil {
-			continue
-		}
-		bs, err := sp.LoadBackends()
-		if err != nil {
-			continue
-		}
-		for _, b := range bs {
-			if e, ok := core.EngineOf(b); ok {
-				out = append(out, e)
-			}
-		}
-	}
-	return out
-}
-
 // reapEvery : cadence du balayage des instances inactives.
 var reapEvery = tun.Of(time.Minute)
 

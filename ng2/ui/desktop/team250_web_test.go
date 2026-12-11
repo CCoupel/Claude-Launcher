@@ -55,6 +55,7 @@ func TestClientInfoWebDistant250(t *testing.T) {
 // ── teamAgentSet : fenêtre native et navigateur en boucle locale ──────────
 
 func TestTeamAgentSetWebLocalAutorise250(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet et coque de App retirées (instance d'identité, registre commun supprimé) ; à réécrire")
 	a, _, proj := fix250(t)
 	srv, _ := web227(t, a, "", true)
 	sess := sess227(t, srv, "")

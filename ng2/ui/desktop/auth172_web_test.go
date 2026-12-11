@@ -415,7 +415,7 @@ func TestProxy172R1OverHTTP(t *testing.T) {
 	}
 	// libre pour un user : projets, backends hors champs R1, lectures
 	for _, body := range []string{
-		`{"method":"projectSettings","args":{}}`, `{"method":"projectApply","args":{}}`, `{"method":"execApply","args":{}}`,
+		`{"method":"projectSettings","args":{}}`, `{"method":"projectApply","args":{}}`,
 		`{"method":"envTrustAnswer","args":{}}`, `{"method":"initProposalAnswer","args":{}}`, `{"method":"backendHostScan","args":{}}`,
 		`{"method":"backendTest","args":{}}`, `{"method":"backendSecretGet","args":{}}`, `{"method":"refresh","args":{}}`,
 		`{"method":"configSave","args":{"kind":"backends.yaml","content":"backends:\n  s: {type: docker, host: 'tcp://h:2376', volume: v}\n"}}`, // backend de l'utilisateur dans son espace (#255)

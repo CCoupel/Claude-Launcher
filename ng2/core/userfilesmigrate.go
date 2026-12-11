@@ -1,7 +1,6 @@
 package core
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -65,52 +64,6 @@ func (e Engine) closeFilesOnce(obj string) error {
 		return errors.New("CL_START_MODE encore présente après le retrait")
 	}
 	return nil
-}
-
-// MigrationAction : une action RÉELLE de la migration (traçabilité : audit + journal) — action : "template" (CL_START_MODE retirée du gabarit k8s) ou "stop" (projet en mode fichiers refermé).
-type MigrationAction struct {
-	UID, Backend, Object, Action string
-}
-
-// MigrateFilesMode : nettoyage idempotent des restes du mode « fichiers » de ce backend, à chaque démarrage du launcher (v7.2.x). NE SUPPRIME NI NE VIDE RIEN (aucun fichier, dossier, volume, objet ni entrée).
-// Gardes : seuls sont touchés un gabarit k8s qui porte CL_START_MODE et un projet CERTAINEMENT en mode `files` (phase `files` ou gabarit CL_START_MODE=files lus) ET CERTAINEMENT sans session tmux — un projet
-// ouvert (phase ready), une session existante ou un état illisible ne sont jamais touchés. note est appelée après chaque action réelle (audit).
-func (e Engine) MigrateFilesMode(ctx context.Context, note func(MigrationAction)) {
-	ps, err := e.DiscoverUserProjects()
-	if err != nil {
-		return
-	}
-	report := func(obj, action string) {
-		log.Printf("migration v7.2.0 (mode fichiers) : %s sur %s (backend %s)", action, obj, e.B.Name)
-		if note != nil {
-			note(MigrationAction{UID: e.B.uid, Backend: e.B.Name, Object: obj, Action: action})
-		}
-	}
-	for _, p := range ps {
-		if ctx.Err() != nil {
-			return
-		}
-		pe := e.ForProject(p) // pool : la machine où le conteneur est TROUVÉ
-		filesNow := p.FilesMode || p.Running && pe.UserFilesOnly(p.Object)
-		if filesNow && (!pe.UserFilesOnly(p.Object) || !pe.sessionCertainlyAbsent(p.Object)) {
-			continue // pas certain : on ne touche à rien
-		}
-		if pe.B.K8s() && !filesNow { // seulement un projet FERMÉ : modifier le gabarit d'un pod en marche le redémarrerait
-			if p.Running { // découverte (cache)
-				continue
-			}
-			if !pe.stillClosed(p.Object) { // état RELU juste avant le patch : un projet ouvert entre-temps (ou illisible) n'est jamais touché
-				continue
-			}
-			if idx, ierr := pe.filesModeVarIdx(p.Object); ierr == nil && idx >= 0 && pe.removeFilesModeVar(p.Object) == nil {
-				report(p.Object, "template")
-			}
-			continue
-		}
-		if filesNow && pe.closeFilesMode(p.Category, p.Project) == nil {
-			report(p.Object, "stop")
-		}
-	}
 }
 
 // UserBootState : (obsolète, en marche) de l'objet lus sur le backend à l'instant ; ok faux : illisible. Pour les appelants hors du paquet (réglages d'un projet).
