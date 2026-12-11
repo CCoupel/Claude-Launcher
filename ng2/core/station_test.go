@@ -1,6 +1,7 @@
 package core
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -60,9 +61,12 @@ func TestStationRootsModeB(t *testing.T) {
 	if got, err = stationRoots(st, []string{filepath.Join(stBase, "local-admin", "PROJETS", "x")}, stBase); err != nil || len(got) != 1 {
 		t.Errorf("racine dans l'identité : %v %v", got, err)
 	}
-	for _, bad := range []string{filepath.Join(stBase, "github-5", "PROJETS"), filepath.Join(stBase, "local-admin2"), "/etc", filepath.Join(stBase, "local-admin", "..", "github-5")} {
+	sep := string(os.PathSeparator) // la forme avec « .. » est construite par CONCATÉNATION (filepath.Join la nettoierait avant la garde)
+	for _, bad := range []string{filepath.Join(stBase, "github-5", "PROJETS"), filepath.Join(stBase, "local-admin2"), "/etc", stBase + sep + "local-admin" + sep + ".." + sep + "github-5"} {
 		if _, err := stationRoots(st, []string{bad}, stBase); err == nil {
 			t.Errorf("racine %q hors de l'identité acceptée en mode B", bad)
+		} else if !strings.Contains(err.Error(), "refusée") || !strings.Contains(err.Error(), bad) {
+			t.Errorf("racine %q : refus non nommé : %v", bad, err)
 		}
 	}
 	a, _ := StationOf("", "", "", filepath.Join(stBase, "github-5"), stHome, "u")
