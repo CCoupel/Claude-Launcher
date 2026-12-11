@@ -125,20 +125,36 @@ func nativeApprovalKey(create bool) ([]byte, bool) {
 	return k, err == nil
 }
 
-// sealedApprovedFor : le sceau du projet vaut pour files (lus UNE fois par l'appelant). sealed : un trust.json existe (valide ou non).
-func sealedApprovedFor(proj string, files map[string][]byte) (approved, sealed bool) {
+// sealIgnoredTag : étiquette de la décision « ignoré » dans le sceau (champ backend du HMAC, vide pour « approuvé ») : un sceau ne peut pas être converti d'une décision à l'autre.
+const sealIgnoredTag = "\x00ignored"
+
+// sealedDecisionFor : décision que le sceau du projet porte POUR files (lus UNE fois par l'appelant) : TrustAccepted, TrustIgnored ou "" (absent, forgé, périmé). sealed : un trust.json existe.
+func sealedDecisionFor(proj string, files map[string][]byte) (decision TrustState, sealed bool) {
 	if sealedDirSafe(proj) != nil {
-		return false, false
+		return "", false
 	}
 	raw, err := os.ReadFile(sealedTrustPath(proj))
 	if err != nil {
-		return false, false
+		return "", false
 	}
 	key, ok := nativeApprovalKey(false)
 	if !ok {
-		return false, true
+		return "", true
 	}
-	return VerifyTrust(key, StationIdentity().ID, "", sealProject(proj), files, raw), true
+	id := StationIdentity().ID
+	switch {
+	case VerifyTrust(key, id, "", sealProject(proj), files, raw):
+		return TrustAccepted, true
+	case VerifyTrust(key, id, sealIgnoredTag, sealProject(proj), files, raw):
+		return TrustIgnored, true
+	}
+	return "", true
+}
+
+// sealedApprovedFor : le sceau du projet vaut pour files comme APPROBATION. sealed : un trust.json existe (valide ou non).
+func sealedApprovedFor(proj string, files map[string][]byte) (approved, sealed bool) {
+	d, sealed := sealedDecisionFor(proj, files)
+	return d == TrustAccepted, sealed
 }
 
 // sealedApproved : le projet porte un sceau HMAC valide pour ses fichiers d'environnement actuels.
@@ -148,6 +164,11 @@ func sealedApproved(proj string) (approved, sealed bool) {
 
 // sealApproval : scelle files (les octets approuvés, jamais relus du disque), sous le verrou du projet.
 func sealApproval(proj string, files map[string][]byte) error {
+	return sealDecision(proj, files, TrustAccepted)
+}
+
+// sealDecision : scelle files avec la décision (TrustAccepted ou TrustIgnored — « ignoré » : socle seul, l'environnement n'est jamais appliqué).
+func sealDecision(proj string, files map[string][]byte, decision TrustState) error {
 	if err := sealedDirSafe(proj); err != nil {
 		return err
 	}
@@ -155,7 +176,11 @@ func sealApproval(proj string, files map[string][]byte) error {
 	if !ok {
 		return errors.New("clé d'approbation indisponible")
 	}
-	b, err := BuildTrust(key, StationIdentity().ID, "", sealProject(proj), files)
+	tag := ""
+	if decision == TrustIgnored {
+		tag = sealIgnoredTag
+	}
+	b, err := BuildTrust(key, StationIdentity().ID, tag, sealProject(proj), files)
 	if err != nil {
 		return err
 	}
@@ -174,10 +199,12 @@ func rawEntry(proj string) (e TrustEntry, ok, broken bool) {
 	if !HasEnv(proj) {
 		return TrustEntry{}, false, false
 	}
-	approved, sealed := sealedApproved(proj)
+	dec, sealed := sealedDecisionFor(proj, envFileBytes(proj))
 	switch {
-	case approved:
+	case dec == TrustAccepted:
 		return TrustEntry{State: TrustAccepted, SHA: EnvFilesSHA(proj)}, true, false
+	case dec == TrustIgnored: // décision « socle seul » scellée : persistante tant que l'environnement ne change pas (moins de droits, jamais plus)
+		return TrustEntry{State: TrustIgnored, SHA: EnvFilesSHA(proj)}, true, false
 	case sealed: // un sceau existe mais ne vaut plus pour ces fichiers (changés depuis l'approbation, ou forgé) : la question revient « changé »
 		return TrustEntry{State: TrustAccepted, SHA: "périmé"}, true, false
 	}
@@ -228,6 +255,9 @@ func setTrust(proj string, e *TrustEntry) error {
 		if e != nil && e.State == TrustAccepted {
 			return sealApproval(proj, envFileBytes(proj))
 		}
+		if e != nil && e.State == TrustIgnored {
+			return sealDecision(proj, envFileBytes(proj), TrustIgnored)
+		}
 		if err := sealedDirSafe(proj); err != nil {
 			return err
 		}
@@ -248,8 +278,11 @@ func withTrustRefresh(proj string, write func() ([]byte, error)) error {
 	return WithFileLock(trustLockTarget(proj), func() error {
 		// les octets sont lus UNE fois, avant l'écriture : le sceau vérifié et le sceau posé portent sur CES octets (jamais un fichier relu après coup que le dépôt aurait changé)
 		before := envFileBytes(proj)
-		was, _ := sealedApprovedFor(proj, before)
-		was = was || len(before) == 0 // sans environnement : le launcher crée le sien
+		decision, _ := sealedDecisionFor(proj, before)
+		was := decision != "" || len(before) == 0 // sans environnement : le launcher crée le sien
+		if decision == "" {
+			decision = TrustAccepted
+		}
 		written, err := write()
 		if err != nil || !was || written == nil {
 			return err
@@ -258,7 +291,7 @@ func withTrustRefresh(proj string, write func() ([]byte, error)) error {
 		if t, ok := before["env-template.yaml"]; ok {
 			files["env-template.yaml"] = t // celui d'avant l'écriture : s'il a changé depuis, le sceau ne vaut plus pour le disque → pending
 		}
-		return sealApproval(proj, files)
+		return sealDecision(proj, files, decision)
 	})
 }
 
@@ -498,13 +531,7 @@ func AnswerEnvTrust(proj, choice, sha string) (retry bool, err error) {
 		if choice == "accept" {
 			return sealApproval(proj, files)
 		}
-		if err := sealedDirSafe(proj); err != nil { // « ignorer » : rien n'est approuvé (le sceau est retiré)
-			return err
-		}
-		if err := os.Remove(sealedTrustPath(proj)); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return nil
+		return sealDecision(proj, files, TrustIgnored) // « ignorer » : décision PERSISTANTE scellée (socle seul, l'environnement n'est jamais appliqué)
 	})
 	return retryNeeded, err
 }
@@ -603,10 +630,19 @@ func MoveTrustEntry(from, to string) (moved bool, err error) {
 			return nil
 		}
 		key, ok := nativeApprovalKey(false)
-		if !ok || !VerifyTrust(key, StationIdentity().ID, "", sealProject(from), files, raw) {
+		if !ok {
 			return nil
 		}
-		if err := sealApproval(to, files); err != nil {
+		decision := TrustState("")
+		switch {
+		case VerifyTrust(key, StationIdentity().ID, "", sealProject(from), files, raw):
+			decision = TrustAccepted
+		case VerifyTrust(key, StationIdentity().ID, sealIgnoredTag, sealProject(from), files, raw):
+			decision = TrustIgnored
+		default:
+			return nil
+		}
+		if err := sealDecision(to, files, decision); err != nil {
 			return err
 		}
 		moved = true
