@@ -219,3 +219,5 @@
 | ng2/specs/move13/ | integration | core | Deplacement avec sceau d'approbation relie au nouveau chemin, undo (#381) | feature | |
 | ng2/specs/read13/ | integration | core | Lecture d'un projet par l'interface fichiers : carte, equipe, arbre, adaptateur local (#298) | feature | |
 | ng2/specs/serve13/ | integration | core | Service d'un projet par /files sur l'interface fichiers : en-têtes, plage 206/416, liste, traversée, 503 nommé (#381, #284) | feature | |
+| ng2/core/migratecheck_test.go | integration | core | `migrate --check` v7→v8 : déplacements, bloquants, uid, objets, réparations, affectations, configuration, lecture seule, aucun secret ouvert, sorties texte/JSON (#300) | feature | critical |
+| ng2/migrate_cmd_test.go | integration | core | CLI `migrate --check` : options, codes 0/1/2/64, JSON, lecture seule (#300) | feature | |
