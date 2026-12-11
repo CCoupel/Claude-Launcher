@@ -75,7 +75,10 @@ func (f *fix215) create(t *testing.T, args map[string]any) map[string]any {
 	return dispatchJSON(t, f.a, "create", args)
 }
 
-func (f *fix215) job() *NewJob { return f.a.Snapshot().NewJob }
+// inst : l'instance de l'identité du poste, qui sert la fenêtre native.
+func (f *fix215) inst() *userSpace { return f.a.local.get(core.StationIdentity(), "") }
+
+func (f *fix215) job() *NewJob { return f.a.uiState().NewJob }
 
 func (f *fix215) waitState(t *testing.T, want string) *NewJob {
 	t.Helper()
@@ -92,7 +95,7 @@ func (f *fix215) waitState(t *testing.T, want string) *NewJob {
 
 func (f *fix215) noSecret(t *testing.T) {
 	t.Helper()
-	snap, _ := json.Marshal(f.a.Snapshot())
+	snap, _ := json.Marshal(f.a.uiState())
 	evs, _ := json.Marshal(f.r.all())
 	for what, s := range map[string]string{"instantané": string(snap), "évènements": string(evs)} {
 		if strings.Contains(s, tok215) {
@@ -101,13 +104,12 @@ func (f *fix215) noSecret(t *testing.T) {
 	}
 }
 
-func gitArgs215(base string) map[string]any {
-	return map[string]any{"base": base, "category": "CLONES", "newCategory": true, "name": "repo", "source": "git",
+func gitArgs215(_ string) map[string]any {
+	return map[string]any{"backend": "host", "category": "CLONES", "newCategory": true, "name": "repo", "source": "git",
 		"url": "https://github.com/CCoupel/repo.git"}
 }
 
 func TestCreateGitSucces215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newFix215(t, "")
 	v := f.create(t, gitArgs215(f.base))
 	id, _ := v["job"].(string)
@@ -122,6 +124,10 @@ func TestCreateGitSucces215(t *testing.T) {
 		t.Errorf("job terminé = %+v", j)
 	}
 	dir := filepath.Join(f.base, "CLONES", "repo")
+	tab := id214("CLONES", "repo")
+	if j.Tab != tab {
+		t.Errorf("job terminé : onglet %q, attendu %q", j.Tab, tab)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "README.md")); err != nil {
 		t.Fatalf("dépôt non cloné en %s : %v", dir, err)
 	}
@@ -138,7 +144,7 @@ func TestCreateGitSucces215(t *testing.T) {
 	}
 	f.noSecret(t)
 	// projet ouvert à la fin comme pour les autres sources
-	f.r.wait(t, 20*time.Second, "ouverture", isTerm(dir, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
+	f.r.wait(t, 20*time.Second, "ouverture", isTerm(tab, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
 	// une création terminée n'empêche pas la suivante
 	args := gitArgs215(f.base)
 	args["name"] = "repo2"
@@ -149,7 +155,6 @@ func TestCreateGitSucces215(t *testing.T) {
 }
 
 func TestCreateGitEchecNettoieToutSansSecret215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newFix215(t, `printf 'fatal: Authentication failed for https://x-access-token:`+tok215+`@github.com/a/b\n' >&2
 mkdir -p "$dest/.git"; echo partiel > "$dest/.git/partiel"
 exit 128`)
@@ -188,7 +193,6 @@ exit 128`)
 }
 
 func TestCreateGitLentAnnulable215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newFix215(t, "echo $$ > "+"$CL_TEST_PID"+"\nsleep 120")
 	t.Setenv("CL_TEST_PID", f.pid)
 	before := snapDir214(t, f.base)
@@ -243,7 +247,6 @@ func TestCreateGitLentAnnulable215(t *testing.T) {
 }
 
 func TestCreateGitURLRefusees215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newFix215(t, "")
 	before := snapDir214(t, f.base)
 	for _, u := range []string{"", "file:///etc/passwd", "-uevil", "--upload-pack=x", "/tmp/depot", "../depot", "ext::sh -c id",
@@ -272,9 +275,9 @@ func TestCreateGitURLRefusees215(t *testing.T) {
 func TestCreateGitCheminForgeRefuse215(t *testing.T) {
 	f := newFix215(t, "")
 	for _, c := range []map[string]any{
-		{"base": "/tmp", "name": "x"}, {"base": f.base, "category": "../..", "name": "x"}, {"base": f.base, "category": "A", "name": "../x"},
+		{"category": "/tmp", "name": "x"}, {"category": "../..", "name": "x"}, {"category": "A", "name": "../x"},
 	} {
-		c["source"], c["url"] = "git", "https://github.com/a/b"
+		c["backend"], c["source"], c["url"] = "host", "git", "https://github.com/a/b"
 		if v := f.create(t, c); v["ok"] != false || v["field"] == nil {
 			t.Errorf("%v → %v : refus de chemin attendu", c, v)
 		}
@@ -295,12 +298,12 @@ func countProposals215(r *recorder, path string) int {
 }
 
 func TestCreateTemplateMarqueurEtProposition215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newFix215(t, "")
-	v := settle351(t, f.a, f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": "tpl", "source": "template"}))
+	v := settle351(t, f.a, f.create(t, map[string]any{"backend": "host", "category": "TEST", "name": "tpl", "source": "template"}))
 	dir := filepath.Join(f.base, "TEST", "tpl")
-	if v["tab"] != dir {
-		t.Fatalf("create template = %v, attendu {tab:%s}", v, dir)
+	tab := id214("TEST", "tpl")
+	if v["tab"] != tab {
+		t.Fatalf("create template = %v, attendu {tab:%s}", v, tab)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		t.Errorf("projet géré sans git init : %v", err)
@@ -308,37 +311,37 @@ func TestCreateTemplateMarqueurEtProposition215(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, ".claude-launcher", "init-proposed")); err != nil {
 		t.Fatalf("marqueur init-proposed absent : %v", err)
 	}
-	f.r.wait(t, 20*time.Second, "initProposal", func(e map[string]any) bool { return e["_name"] == "initProposal" && e["path"] == dir })
+	f.r.wait(t, 20*time.Second, "initProposal", func(e map[string]any) bool { return e["_name"] == "initProposal" && e["path"] == tab })
 	// jamais lancé d'office : le faux claude n'a rien reçu
 	time.Sleep(300 * time.Millisecond)
 	if b, _ := os.ReadFile(f.in); strings.Contains(string(b), "init-project") {
 		t.Errorf("/init-project tapé sans réponse de l'utilisateur : %q", b)
 	}
 	// une seule proposition par processus, même si l'état « ready » revient
-	f.a.proposeInit(dir)
-	f.a.proposeInit(dir)
-	if n := countProposals215(f.r, dir); n != 1 {
+	f.inst().proposeInit(tab)
+	f.inst().proposeInit(tab)
+	if n := countProposals215(f.r, tab); n != 1 {
 		t.Errorf("%d évènements initProposal, attendu 1", n)
 	}
 	// « Plus tard » : plus de proposition, marqueur conservé pour le prochain lancement
-	if v := dispatchJSON(t, f.a, "initProposalAnswer", map[string]any{"path": dir, "run": false}); v["ok"] != true {
+	if v := dispatchJSON(t, f.a, "initProposalAnswer", map[string]any{"path": tab, "run": false}); v["ok"] != true {
 		t.Errorf("initProposalAnswer(run:false) = %v", v)
 	}
-	f.a.proposeInit(dir)
-	if n := countProposals215(f.r, dir); n != 1 {
+	f.inst().proposeInit(tab)
+	if n := countProposals215(f.r, tab); n != 1 {
 		t.Errorf("proposition renouvelée après « Plus tard » : %d", n)
 	}
 	if !coreMarker215(dir) {
 		t.Error("marqueur supprimé par « Plus tard »")
 	}
 	// « Lancer » : réponse acceptée et marqueur retiré (la frappe dans le leader : TestInitProposalLancerTapeDansLeLeader215)
-	if v := dispatchJSON(t, f.a, "initProposalAnswer", map[string]any{"path": dir, "run": true}); v["ok"] != true {
+	if v := dispatchJSON(t, f.a, "initProposalAnswer", map[string]any{"path": tab, "run": true}); v["ok"] != true {
 		t.Fatalf("initProposalAnswer(run:true) = %v", v)
 	}
 	if coreMarker215(dir) {
 		t.Error("marqueur non retiré après « Lancer »")
 	}
-	if v := dispatchJSON(t, f.a, "initProposalAnswer", map[string]any{"path": dir, "run": true}); v["ok"] != false {
+	if v := dispatchJSON(t, f.a, "initProposalAnswer", map[string]any{"path": tab, "run": true}); v["ok"] != false {
 		t.Errorf("seconde réponse sans proposition en attente = %v", v)
 	}
 }
@@ -347,20 +350,19 @@ func TestCreateTemplateMarqueurEtProposition215(t *testing.T) {
 // initProposalAnswer lit projTerm.leader, champ jamais renseigné (le leader est dans lastLayout().Leader) ; input()
 // ignore alors la saisie en silence (pane vide) et la réponse dit quand même ok:true en retirant le marqueur.
 func TestInitProposalLancerTapeDansLeLeader215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newFix215(t, "")
-	dir := filepath.Join(f.base, "TEST", "tpl2")
-	if v := settle351(t, f.a, f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": "tpl2", "source": "template"})); v["tab"] != dir {
+	tab := id214("TEST", "tpl2")
+	if v := settle351(t, f.a, f.create(t, map[string]any{"backend": "host", "category": "TEST", "name": "tpl2", "source": "template"})); v["tab"] != tab {
 		t.Fatalf("create template = %v", v)
 	}
-	f.r.wait(t, 20*time.Second, "layout", isTerm(dir, "layout", nil))
+	f.r.wait(t, 20*time.Second, "layout", isTerm(tab, "layout", nil))
 	for i := 0; i < 100; i++ {
 		if _, err := os.Stat(f.in); err == nil { // le faux claude a ouvert son entrée
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if v := dispatchJSON(t, f.a, "initProposalAnswer", map[string]any{"path": dir, "run": true}); v["ok"] != true {
+	if v := dispatchJSON(t, f.a, "initProposalAnswer", map[string]any{"path": tab, "run": true}); v["ok"] != true {
 		t.Fatalf("initProposalAnswer(run:true) = %v", v)
 	}
 	deadline := time.Now().Add(30 * time.Second)
@@ -375,18 +377,17 @@ func TestInitProposalLancerTapeDansLeLeader215(t *testing.T) {
 }
 
 func TestCreateEmptyNePoseAucunMarqueur215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newFix215(t, "")
 	dir := filepath.Join(f.base, "TEST", "vide")
-	v := settle351(t, f.a, f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": "vide"}))
-	if v["tab"] != dir {
+	v := settle351(t, f.a, f.create(t, map[string]any{"backend": "host", "category": "TEST", "name": "vide"}))
+	if v["tab"] != id214("TEST", "vide") {
 		t.Fatalf("create = %v", v)
 	}
 	if coreMarker215(dir) {
 		t.Error("marqueur init-proposed posé pour une source « empty »")
 	}
 	time.Sleep(300 * time.Millisecond)
-	if n := countProposals215(f.r, dir); n != 0 {
+	if n := countProposals215(f.r, id214("TEST", "vide")); n != 0 {
 		t.Errorf("%d proposition(s) pour une source « empty »", n)
 	}
 	if _, err := os.Stat(f.rec); err == nil {

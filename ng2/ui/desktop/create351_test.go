@@ -20,7 +20,7 @@ import (
 // jobMap351 : newJob de l'instantané, relu en JSON (les champs steps/source/tab/kept n'existent pas encore dans NewJob).
 func jobMap351(t *testing.T, f *fix215) map[string]any {
 	t.Helper()
-	b, _ := json.Marshal(f.a.Snapshot())
+	b, _ := json.Marshal(f.a.uiState())
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
 	j, _ := m["newJob"].(map[string]any)
@@ -49,14 +49,13 @@ func stepNames351(t *testing.T, j map[string]any) []string {
 	return out
 }
 
-func emptyArgs351(base, name string) map[string]any {
-	return map[string]any{"base": base, "category": "TEST", "newCategory": true, "name": name, "source": "empty"}
+func emptyArgs351(_, name string) map[string]any {
+	return map[string]any{"backend": "host", "category": "TEST", "newCategory": true, "name": name, "source": "empty"}
 }
 
 // create empty : réponse immédiate {ok:true, job} (jamais {tab}) ; l'étape « préparation » puis « git init » sont annoncées dès le début ;
 // le job finit « done » avec l'onglet ouvert (tab) et le dossier créé.
 func TestCreateEmptyAsynchrone351(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newFix215(t, "")
 	v := f.create(t, emptyArgs351(f.base, "vide351"))
 	id, _ := v["job"].(string)
@@ -86,7 +85,6 @@ func TestCreateEmptyAsynchrone351(t *testing.T) {
 
 // create template : même forme asynchrone, source annoncée « template ».
 func TestCreateTemplateAsynchrone351(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newFix215(t, "")
 	a := emptyArgs351(f.base, "tpl351")
 	a["source"] = "template"
@@ -102,7 +100,6 @@ func TestCreateTemplateAsynchrone351(t *testing.T) {
 
 // Une création à la fois, toutes sources confondues : un clonage lent occupe la place ; empty et template sont refusés « busy ».
 func TestCreateUneALaFoisToutesSources351(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newFix215(t, "sleep 120")
 	f.create(t, gitArgs215(f.base))
 	id, _ := jobMap351(t, f)["id"].(string)
@@ -139,7 +136,6 @@ func TestCreateRefusSynchronesSansJob351(t *testing.T) {
 
 // createCancel valable pour toutes les sources : un job « empty » inconnu ou déjà terminé ne fait rien d'autre qu'un refus nommé, sans effet.
 func TestCreateCancelJobTermineOuInconnu351(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newFix215(t, "")
 	if v := dispatchJSON(t, f.a, "createCancel", map[string]any{"job": "inconnu"}); v["ok"] != false {
 		t.Errorf("createCancel inconnu = %v", v)

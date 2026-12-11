@@ -20,10 +20,32 @@ import (
 	"claude-launcher-ng2/core"
 )
 
+// base214 : racine PROJETS de l'identité du poste (mode B, local-admin) — v8 : la fenêtre native sert le backend LOCAL « host » par l'instance de l'identité ;
+// le projet « alpha » de la catégorie TEST existe.
 func base214(t *testing.T) string {
 	t.Helper()
-	return filepath.Dir(filepath.Dir(sandbox(t, "", "alpha")[0])) // <tmp>/PROJETS
+	sandbox(t, "", "alpha")
+	core.ResetStationForTest()
+	t.Cleanup(core.ResetStationForTest)
+	root := t.TempDir()
+	t.Setenv("CL_ROOT_BASE", root)
+	t.Setenv(core.IdentityVar, "local-admin")
+	base := filepath.Join(root, "local-admin", "PROJETS")
+	if err := os.MkdirAll(filepath.Join(base, "TEST", "alpha"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return base
 }
+
+// host214 : arguments d'un appel projet sur le backend local « host » (plus de base : une seule base virtuelle, contrat §5.3).
+func host214(m map[string]any) map[string]any {
+	m["backend"] = "host"
+	delete(m, "base")
+	return m
+}
+
+// id214 : identifiant d'un projet du poste.
+func id214(cat, name string) string { return core.UserProjectID("host", cat, name) }
 
 func snapDir214(t *testing.T, root string) []string {
 	t.Helper()
@@ -61,7 +83,7 @@ func stableSnap214(t *testing.T, root string) []string {
 func voisins214(t *testing.T, base string) []string {
 	t.Helper()
 	app := map[string]bool{"home": true, "xdg_config_home": true, "xdg_cache_home": true, "cl_config_dir": true,
-		"claude_config_dir": true, "appdata": true, "localappdata": true, "userprofile": true, filepath.Base(base): true}
+		"claude_config_dir": true, ".claude": true, "appdata": true, "localappdata": true, "userprofile": true, filepath.Base(base): true}
 	var out []string
 	ents, _ := os.ReadDir(filepath.Dir(base))
 	for _, e := range ents {
@@ -139,44 +161,37 @@ func TestBasesEtCategoriesDuPoste214(t *testing.T) {
 	}
 }
 
+// v8 : appels forgés sur le backend local « host » de l'instance — refus nommés {ok:false, field}, aucune écriture (ni dans l'arbre, ni hors de la racine d'identité, ni à côté).
+// Les cas « base » (hors base, ancienne forme, `base` vide) n'existent plus : une seule base virtuelle (TestBasesEtCategoriesDuPoste214, contrat §5.3).
 func TestRefusDeChemin214(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	base := base214(t)
 	var r recorder
 	a := newApp(t, r.emit)
-	avant := snapDir214(t, base)
 	dehors := t.TempDir()
 	_ = os.Symlink(dehors, filepath.Join(base, "SORTIE"))
-	avant = snapDir214(t, base)
-
+	avant := snapDir214(t, base)
 	for _, c := range []struct {
 		method string
 		args   map[string]any
 		field  string
 	}{
-		{"projectCategories", map[string]any{"base": "/etc"}, "base"},
-		{"projectCategories", map[string]any{"base": ""}, "base"},
-		{"projectCategories", map[string]any{"base": filepath.Join(base, "TEST")}, "base"}, // ancien appel : une catégorie n'est pas une base
-		{"categoryCreate", map[string]any{"base": "/etc", "category": "x"}, "base"},
-		{"categoryCreate", map[string]any{"base": base, "category": "../evil"}, "category"},
-		{"categoryCreate", map[string]any{"base": base, "category": "/abs"}, "category"},
-		{"categoryCreate", map[string]any{"base": base, "category": `a\b`}, "category"},
-		{"categoryCreate", map[string]any{"base": base, "category": "SORTIE/x"}, "category"},
-		{"categoryCreate", map[string]any{"base": base, "category": ""}, "category"},
-		// create forgé : base hors des bases, ancienne forme, traversées, absolu, lien sortant
-		{"create", map[string]any{"base": "/tmp", "name": "x"}, "base"},
-		{"create", map[string]any{"base": filepath.Join(base, "TEST"), "name": "x"}, "base"},
-		{"create", map[string]any{"base": base, "category": "../..", "name": "x"}, "category"},
-		{"create", map[string]any{"base": base, "category": "/etc", "name": "x"}, "category"},
-		{"create", map[string]any{"base": base, "category": `..\x`, "name": "x"}, "category"},
-		{"create", map[string]any{"base": base, "category": "SORTIE", "newCategory": true, "name": "x"}, "category"},
-		{"create", map[string]any{"base": base, "category": "TEST", "name": "../x"}, "name"},
-		{"create", map[string]any{"base": base, "category": "TEST", "name": "a/b"}, "name"},
-		{"create", map[string]any{"base": base, "category": "TEST", "name": ""}, "name"},
-		{"create", map[string]any{"base": base, "category": "TEST", "name": "alpha"}, "name"},        // existe déjà
-		{"create", map[string]any{"base": base, "category": "INEXISTANTE", "name": "x"}, "category"}, // sans newCategory
+		{"categoryCreate", map[string]any{"category": "../evil"}, "category"},
+		{"categoryCreate", map[string]any{"category": "/abs"}, "category"},
+		{"categoryCreate", map[string]any{"category": `a\b`}, "category"},
+		{"categoryCreate", map[string]any{"category": "SORTIE/x"}, "category"},
+		{"categoryCreate", map[string]any{"category": ""}, "category"},
+		// create forgé : traversées, absolu, lien sortant, nom invalide, doublon, catégorie inexistante
+		{"create", map[string]any{"category": "../..", "name": "x"}, "category"},
+		{"create", map[string]any{"category": "/etc", "name": "x"}, "category"},
+		{"create", map[string]any{"category": `..\x`, "name": "x"}, "category"},
+		{"create", map[string]any{"category": "SORTIE", "newCategory": true, "name": "x"}, "category"},
+		{"create", map[string]any{"category": "TEST", "name": "../x"}, "name"},
+		{"create", map[string]any{"category": "TEST", "name": "a/b"}, "name"},
+		{"create", map[string]any{"category": "TEST", "name": ""}, "name"},
+		{"create", map[string]any{"category": "TEST", "name": "alpha"}, "name"},        // existe déjà
+		{"create", map[string]any{"category": "INEXISTANTE", "name": "x"}, "category"}, // sans newCategory
 	} {
-		refus214(t, dispatchJSON(t, a, c.method, c.args), c.field)
+		refus214(t, dispatchJSON(t, a, c.method, host214(c.args)), c.field)
 	}
 	if apres := snapDir214(t, base); len(apres) != len(avant) {
 		t.Errorf("écriture sur le disque malgré les refus :\navant=%v\napres=%v", avant, apres)
@@ -199,11 +214,11 @@ func TestRefusDeCheminWeb214(t *testing.T) {
 	defer srv.Close()
 	avant := snapDir214(t, base)
 	forges := []string{
-		`{"method":"create","args":{"base":"/tmp","name":"evil"}}`,
-		`{"method":"create","args":{"base":` + quote214(base) + `,"category":"../../..","name":"evil"}}`,
-		`{"method":"create","args":{"base":` + quote214(base) + `,"category":"TEST","name":"../../evil"}}`,
-		`{"method":"categoryCreate","args":{"base":` + quote214(base) + `,"category":"../evil"}}`,
-		`{"method":"projectCategories","args":{"base":"/"}}`,
+		`{"method":"create","args":{"backend":"host","category":"/tmp","name":"evil"}}`,
+		`{"method":"create","args":{"backend":"host","category":"../../..","name":"evil"}}`,
+		`{"method":"create","args":{"backend":"host","category":"TEST","name":"../../evil"}}`,
+		`{"method":"categoryCreate","args":{"backend":"host","category":"../evil"}}`,
+		`{"method":"categoryCreate","args":{"backend":"host","category":"/"}}`,
 	}
 	for _, call := range forges {
 		resp, body := doWith(t, srv.URL, "POST", "/api/call", "", "tok214", call, "application/json", "")
@@ -235,27 +250,22 @@ func TestRefusDeCheminWeb214(t *testing.T) {
 
 func quote214(s string) string { b, _ := json.Marshal(s); return string(b) }
 
+// v8 : newInfo du backend local — UNE base virtuelle (« PROJETS »), jamais de chemin du disque, jamais de valeur secrète. L'alias `roots` (retiré en v7) n'existe plus.
 func TestNewInfoBasesEtRoots214(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	base := base214(t)
 	var r recorder
 	a := newApp(t, r.emit)
 	v := dispatchJSON(t, a, "newInfo", map[string]any{"path": ""})
 	bs, _ := v["bases"].([]any)
-	if len(bs) != 1 || bs[0].(map[string]any)["path"] != base {
-		t.Errorf("newInfo.bases = %v", v["bases"])
+	if len(bs) != 1 || bs[0].(map[string]any)["path"] != userRootPath {
+		t.Errorf("newInfo.bases = %v, attendu la base virtuelle %q", v["bases"], userRootPath)
 	}
-	if v["default"] != base {
-		t.Errorf("newInfo.default = %v, attendu %s", v["default"], base)
+	if v["default"] != userRootPath {
+		t.Errorf("newInfo.default = %v, attendu %s", v["default"], userRootPath)
 	}
-	roots, _ := v["roots"].([]any) // alias conservé (retiré en v7)
-	if len(roots) != 1 || roots[0] != base {
-		t.Errorf("newInfo.roots = %v, attendu [%s]", v["roots"], base)
-	}
-	// jamais de valeur secrète dans newInfo
 	b, _ := json.Marshal(v)
-	if strings.Contains(string(b), "GITHUB_TOKEN") {
-		t.Error("newInfo expose un jeton")
+	if strings.Contains(string(b), base) || strings.Contains(string(b), "GITHUB_TOKEN") {
+		t.Errorf("newInfo expose un chemin du disque ou un jeton : %s", b)
 	}
 }
 
@@ -284,7 +294,6 @@ func fakeClaudeSession214(t *testing.T) {
 }
 
 func TestCreateSuccesChemins214(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	base := base214(t)
 	fakeClaudeSession214(t)
 	var r recorder
@@ -296,23 +305,21 @@ func TestCreateSuccesChemins214(t *testing.T) {
 		rel  string   // chemin attendu sous la base
 		made []string // dossiers créés en plus du projet (catégories)
 	}{
-		{"catégorie existante", map[string]any{"base": base, "category": "TEST", "name": "n1", "raw": true}, "TEST/n1", nil},
-		{"nouvelle catégorie", map[string]any{"base": base, "category": "NEW/SUB", "newCategory": true, "name": "n2", "raw": true}, "NEW/SUB/n2", []string{"NEW", "NEW/SUB"}},
-		{"racine de la base", map[string]any{"base": base, "name": "n3", "raw": true}, "n3", nil},
-		{"blancs de bord", map[string]any{"base": base, "category": "TEST", "name": "  n4  ", "raw": true}, "TEST/n4", nil},
+		{"catégorie existante", map[string]any{"category": "TEST", "name": "n1", "raw": true}, "TEST/n1", nil},
+		{"nouvelle catégorie", map[string]any{"category": "NEW", "newCategory": true, "name": "n2", "raw": true}, "NEW/n2", []string{"NEW"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			avant := map[string]bool{}
 			for _, p := range stableSnap214(t, base) { // le projet du sous-test précédent a fini d'écrire en arrière-plan (#270)
 				avant[p] = true
 			}
-			v := settle351(t, a, dispatchJSON(t, a, "create", c.args))
+			v := settle351(t, a, dispatchJSON(t, a, "create", host214(c.args)))
 			if v["ok"] == false || v["tab"] == nil {
 				t.Fatalf("create = %v, attendu un succès (tab)", v)
 			}
 			dir := filepath.Join(base, filepath.FromSlash(c.rel))
-			if v["tab"] != dir {
-				t.Errorf("tab = %v, attendu %s", v["tab"], dir)
+			if want := core.UserProjectID("host", filepath.Dir(c.rel), filepath.Base(c.rel)); v["tab"] != want {
+				t.Errorf("tab = %v, attendu %s", v["tab"], want)
 			}
 			if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 				t.Fatalf("dossier %s non créé : %v", dir, err)
@@ -345,34 +352,53 @@ func TestCreateSuccesChemins214(t *testing.T) {
 				}
 			}
 			// l'ouverture (faux claude) se termine avant la fin du test : plus d'écriture dans le bac à sable
-			r.wait(t, 20*time.Second, "ready", isTerm(dir, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
-			// le projet apparaît dans l'arbre, sous la bonne base
+			tab, _ := v["tab"].(string)
+			r.wait(t, 20*time.Second, "ready", isTerm(tab, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
+			// le projet apparaît dans l'état de l'instance, sous le backend local
 			found := false
-			for _, p := range a.projectPaths() {
-				if p == dir {
+			for _, row := range a.uiState().Rows {
+				if row.Path == tab {
 					found = true
 				}
 			}
 			if !found {
-				t.Errorf("projet absent de l'arbre : %v", a.projectPaths())
+				t.Errorf("projet %s absent de l'état", tab)
 			}
 		})
+	}
+}
+
+// Blancs de bord du nom : ôtés (comme l'admin v7 et comme le nom affiché du job) — jamais un dossier « ␠␠n4␠␠ ». ROUGE tant que hostCreate transmet a.Name sans le rogner (anomalie → dev-backend).
+func TestCreateNomRogneBlancsDeBord214(t *testing.T) {
+	base := base214(t)
+	fakeClaudeSession214(t)
+	var r recorder
+	a := newApp(t, r.emit)
+	cleanupApp(t, a)
+	v := settle351(t, a, dispatchJSON(t, a, "create", host214(map[string]any{"category": "TEST", "name": "  n4  ", "source": "empty"})))
+	if want := id214("TEST", "n4"); v["tab"] != want {
+		t.Errorf("tab = %v, attendu %s", v["tab"], want)
+	}
+	if st, err := os.Stat(filepath.Join(base, "TEST", "n4")); err != nil || !st.IsDir() {
+		t.Errorf("dossier TEST/n4 absent : %v", err)
+	}
+	if es, _ := os.ReadDir(filepath.Join(base, "TEST")); len(es) != 2 { // alpha + n4
+		t.Errorf("entrées de TEST = %v", es)
 	}
 }
 
 // « Projet brut » avec remote : git init + origin = l'URL, rien d'autre (jamais de /init-project, de CLAUDE.md, ni de
 // clonage) ; un remote invalide est refusé sans rien créer.
 func TestCreateProjetBrutAvecEtSansRemote214(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	base := base214(t)
 	fakeClaudeSession214(t)
 	var r recorder
 	a := newApp(t, r.emit)
 	cleanupApp(t, a)
 	dir := filepath.Join(base, "TEST", "brut-remote")
-	v := settle351(t, a, dispatchJSON(t, a, "create", map[string]any{"base": base, "category": "TEST", "name": "brut-remote", "source": "empty",
-		"remote": "git@github.com:moi/depot-test.git"}))
-	if v["tab"] != dir {
+	v := settle351(t, a, dispatchJSON(t, a, "create", host214(map[string]any{"category": "TEST", "name": "brut-remote", "source": "empty",
+		"remote": "git@github.com:moi/depot-test.git"})))
+	if v["tab"] != id214("TEST", "brut-remote") {
 		t.Fatalf("create = %v", v)
 	}
 	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output()
@@ -384,7 +410,7 @@ func TestCreateProjetBrutAvecEtSansRemote214(t *testing.T) {
 			t.Errorf("%s créé pour un projet brut", absent)
 		}
 	}
-	r.wait(t, 20*time.Second, "ready", isTerm(dir, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
+	r.wait(t, 20*time.Second, "ready", isTerm(id214("TEST", "brut-remote"), "status", func(e map[string]any) bool { return e["state"] == "ready" }))
 	for _, e := range r.all() {
 		if e["_name"] == "initProposal" {
 			t.Errorf("proposition /init-project pour un projet brut : %v", e)
@@ -402,7 +428,7 @@ func TestCreateProjetBrutRemoteEnOption214(t *testing.T) {
 	cleanupApp(t, a)
 	for _, remote := range []string{"-u", "--upload-pack=touch /tmp/PREUVE-REMOTE-214"} {
 		avant := snapDir214(t, base)
-		b, _ := json.Marshal(map[string]any{"base": base, "category": "NEUVE", "newCategory": true, "name": "p", "source": "empty", "remote": remote})
+		b, _ := json.Marshal(host214(map[string]any{"category": "NEUVE", "newCategory": true, "name": "p", "source": "empty", "remote": remote}))
 		res, err := a.Dispatch("create", b)
 		if err == nil {
 			if m, _ := res.(map[string]any); m != nil && m["job"] != nil { // forme asynchrone (#351) : on attend la fin du job avant de relire le disque
