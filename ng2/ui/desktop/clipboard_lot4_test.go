@@ -107,7 +107,7 @@ func newPasteFix(t *testing.T) pasteFix {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux absent")
 	}
-	ps := sandbox(t, "", "alpha")
+	sandbox(t, "", "alpha")
 	t.Chdir(t.TempDir()) // un serveur tmux qui plante ne dépose jamais de core dans le dépôt (#224)
 	sock := uniqueDeskSocket("cl-desk-paste-")
 	t.Setenv("CL_DESK_SOCKET", sock)
@@ -118,14 +118,24 @@ func newPasteFix(t *testing.T) pasteFix {
 	// tty en mode brut : tout octet reçu est écrit tel quel, sans édition de ligne
 	_ = os.WriteFile(fake, []byte("#!/bin/sh\nstty raw -echo\necho faux claude prêt\nexec cat > "+out+"\n"), 0o755)
 	t.Setenv("CL_CLAUDE_BIN", fake)
-	_ = core.WriteAssignment(ps[0], "host")
-	var r recorder
-	a := newApp(t, r.emit)
-	cleanupApp(t, a) // clients tmux détachés et ouvertures terminées avant kill-server (SIGSEGV de tmux 3.6 sinon, #224)
-	if _, err := a.open(ps[0], core.LaunchNormal); err != nil {
+	core.ResetStationForTest()
+	t.Cleanup(core.ResetStationForTest)
+	base := t.TempDir()
+	t.Setenv("CL_ROOT_BASE", base)
+	t.Setenv(core.IdentityVar, "local-admin")
+	if err := os.MkdirAll(filepath.Join(base, "local-admin", "PROJETS", "INFRA", "alpha"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	pt := a.term(ps[0])
+	id := core.UserProjectID("host", "INFRA", "alpha")
+	ps := []string{id}
+	var r recorder
+	a := newApp(t, r.emit)
+	t.Cleanup(a.Stop)
+	t.Cleanup(a.local.get(core.StationIdentity(), "").closeTerms) // clients tmux détachés avant kill-server (SIGSEGV de tmux 3.6 sinon, #224)
+	if _, err := a.Dispatch("open", json.RawMessage(`{"path":"`+id+`"}`)); err != nil {
+		t.Fatal(err)
+	}
+	pt := a.local.get(core.StationIdentity(), "").term(id)
 	pt.resize(120, 40)
 	r.wait(t, 20*time.Second, "ready", isTerm(ps[0], "status", func(e map[string]any) bool { return e["state"] == "ready" }))
 	r.wait(t, 10*time.Second, "layout", isTerm(ps[0], "layout", nil))

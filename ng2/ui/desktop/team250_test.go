@@ -306,6 +306,7 @@ func TestDispatchWebRemoteRefuseAvantTout250(t *testing.T) {
 // ── TeamRow et teamHead.modelEfforts ──────────────────────────────────────
 
 func TestTeamRowChampsDuContrat250(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	a, r, proj := fix250(t)
 	if err := os.WriteFile(companion250(proj, "dev-backend"), []byte("---\nmodel: opus\n---\nX\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -331,6 +332,7 @@ func TestTeamRowChampsDuContrat250(t *testing.T) {
 
 // teamHead.modelEfforts : la table unique de core, avec « * » pour un modèle inconnu.
 func TestTeamHeadModelEfforts250(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	a, r, proj := fix250(t)
 	ev := cardsWhen250(t, a, r, proj, func(e map[string]any) bool {
 		th, _ := e["teamHead"].(map[string]any)

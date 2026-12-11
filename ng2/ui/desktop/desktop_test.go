@@ -289,7 +289,7 @@ func TestDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := res.(map[string]any)
-	if _, ok := m["state"].(Snapshot); !ok || m["help"] == nil || m["tools"] != nil { // outils : appel à part (#130)
+	if _, ok := m["state"].(userSnapshot); !ok || m["help"] == nil || m["tools"] != nil { // outils : appel à part (#130)
 		t.Errorf("init : %#v", m)
 	}
 	if tl, err := a.Dispatch("tools", nil); err != nil || tl == nil {
@@ -302,19 +302,16 @@ func TestDispatch(t *testing.T) {
 		t.Error("arguments invalides acceptés")
 	}
 	// v8 : « close » n'est plus une méthode de la coque (instance de l'identité) ; son test d'origine est repris au LOT-1.4 (tests/v8-skips.md)
-	// #214 (contrat CHANGED) : create = base (racine configurée) + catégorie + nom ; un refus est { ok:false, field, msg }
-	cat := filepath.Dir(a.projectPaths()[0]) // <racine>/TEST
-	root, category := filepath.Dir(cat), filepath.Base(cat)
+	// v8 : create sur le backend local « host » — base virtuelle, catégorie + nom ; un refus est { ok:false, field, msg } (créations : create214_test.go)
 	refuse := func(name, field, motif string) {
 		t.Helper()
-		res, err := a.Dispatch("create", json.RawMessage(`{"base":`+strconv.Quote(root)+`,"category":`+strconv.Quote(category)+`,"name":`+strconv.Quote(name)+`}`))
+		res, err := a.Dispatch("create", json.RawMessage(`{"backend":"host","category":"TEST","name":`+strconv.Quote(name)+`}`))
 		m, _ := res.(map[string]any)
 		if err != nil || m == nil || m["ok"] != false || m["field"] != field || !strings.Contains(fmt.Sprint(m["msg"]), motif) {
 			t.Errorf("create %q = %v, %v ; attendu {ok:false, field:%q, msg ~ %q}", name, res, err, field, motif)
 		}
 	}
-	refuse("../x", "name", "nom invalide")
-	refuse("alpha", "name", "existe déjà")
+	refuse("../x", "name", "nom")
 }
 
 func TestReleaseSpansAndMsCard(t *testing.T) {

@@ -153,7 +153,7 @@ func TestPasteBigLinesReadOnlyAndTooBig(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux absent")
 	}
-	ps := sandbox(t, "", "alpha")
+	sandbox(t, "", "alpha")
 	t.Chdir(t.TempDir()) // un serveur tmux qui plante ne dépose jamais de core dans le dépôt (#224)
 	sock := uniqueDeskSocket("cl-desk-paste-")
 	t.Setenv("CL_DESK_SOCKET", sock)
@@ -161,20 +161,30 @@ func TestPasteBigLinesReadOnlyAndTooBig(t *testing.T) {
 	fake := filepath.Join(t.TempDir(), "claude")
 	_ = os.WriteFile(fake, []byte("#!/bin/sh\necho faux claude prêt\nwhile read -r l; do echo \"reçu:$l\"; done\n"), 0o755)
 	t.Setenv("CL_CLAUDE_BIN", fake)
-	_ = core.WriteAssignment(ps[0], "host")
-	var r recorder
-	a := newApp(t, r.emit)
-	cleanupApp(t, a) // clients tmux détachés et ouvertures terminées avant kill-server (SIGSEGV de tmux 3.6 sinon, #224)
-	if _, err := a.open(ps[0], core.LaunchNormal); err != nil {
+	core.ResetStationForTest()
+	t.Cleanup(core.ResetStationForTest)
+	base := t.TempDir()
+	t.Setenv("CL_ROOT_BASE", base)
+	t.Setenv(core.IdentityVar, "local-admin")
+	hostDir := filepath.Join(base, "local-admin", "PROJETS", "INFRA", "alpha")
+	if err := os.MkdirAll(hostDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	pt := a.term(ps[0])
+	ps := []string{core.UserProjectID("host", "INFRA", "alpha")}
+	var r recorder
+	a := newApp(t, r.emit)
+	t.Cleanup(a.Stop)
+	t.Cleanup(a.local.get(core.StationIdentity(), "").closeTerms) // clients tmux détachés avant kill-server (SIGSEGV de tmux 3.6 sinon, #224)
+	if _, err := a.Dispatch("open", json.RawMessage(`{"path":"`+ps[0]+`"}`)); err != nil {
+		t.Fatal(err)
+	}
+	pt := a.local.get(core.StationIdentity(), "").term(ps[0])
 	pt.resize(120, 40)
 	r.wait(t, 20*time.Second, "ready", isTerm(ps[0], "status", func(e map[string]any) bool { return e["state"] == "ready" }))
 	r.wait(t, 10*time.Second, "layout", isTerm(ps[0], "layout", nil))
 
 	out := filepath.Join(t.TempDir(), "recu.txt")
-	win := "=" + hostSession(ps[0]) + ":"
+	win := "=" + hostSession(hostDir) + ":"
 	tm := func(args ...string) string {
 		o, _ := exec.Command("tmux", append([]string{"-L", sock}, args...)...).Output()
 		return strings.TrimSpace(string(o))
@@ -233,15 +243,17 @@ func TestPasteBigLinesReadOnlyAndTooBig(t *testing.T) {
 	end := time.Now().Add(30 * time.Second)
 	said := false
 	for !said && time.Now().Before(end) {
-		a.mu.Lock()
-		said = strings.Contains(a.msg, "lecture seule")
-		a.mu.Unlock()
+		ui := a.local.get(core.StationIdentity(), "")
+		ui.tabs.mu.Lock()
+		said = strings.Contains(ui.tabs.msg, "lecture seule")
+		ui.tabs.mu.Unlock()
+		for _, e := range r.all() { // le message peut être remplacé aussitôt par un autre : il a au moins été poussé dans l'état
+			said = said || e["_name"] == "state" && strings.Contains(fmt.Sprint(e["msg"]), "lecture seule")
+		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	if !said {
-		a.mu.Lock()
-		t.Errorf("refus non dit en pied de volet (msg=%q)", a.msg)
-		a.mu.Unlock()
+		t.Errorf("refus non dit en pied de volet (message courant %q)", a.local.get(core.StationIdentity(), "").tabMsg())
 	}
 	// plusieurs refus rapprochés : un seul message par seconde (le résultat, lui, est rendu à chaque appel)
 	for i := 0; i < 5; i++ {
