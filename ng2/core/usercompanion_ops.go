@@ -405,13 +405,6 @@ func (e Engine) RefreshCompanionState(ctx context.Context) CompanionState {
 	return c.set(st)
 }
 
-func (o companionObj) imageOr(d string) string {
-	if o.Image != "" {
-		return o.Image
-	}
-	return d
-}
-
 // ── création, démarrage, arrêt, suppression ────────────────────────────────
 
 // createCompanion : crée le compagnon sur CE moteur. « Existe déjà » = succès (création idempotente, plusieurs launchers sur la même racine). docker/podman : sous-chemin de volume, sinon repli

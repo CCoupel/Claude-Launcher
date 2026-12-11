@@ -52,12 +52,6 @@ func readCtrView(paths []string) ctrView {
 		live: v.Live, dups: v.Dups, down: v.Down}
 }
 
-// ctrIndicator : backend du projet sur la ligne du navigateur (projets en conteneur seulement).
-func ctrIndicator(p projInfo) (indicator, bool) {
-	i, ok := core.CtrIndicator(p.core())
-	return fromCore(i), ok
-}
-
 // cycleBackend (F2) : backend suivant pour le projet sélectionné.
 func (m model) cycleBackend() model { // F2
 	if len(m.visible) == 0 {

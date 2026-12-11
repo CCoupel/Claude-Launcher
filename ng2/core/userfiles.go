@@ -18,15 +18,6 @@ import (
 // (ProjectFiles.Open / ReadDir : le compagnon ; jamais un exec dans le conteneur du projet). Projet ouvert ou fermé. Mêmes refus que les maquettes (éléments sensibles, « .. »),
 // plafonds par identité (4 flux, 40 exec), 64 Mio au plus, 60 s au plus, Range simple, refus nommé (503) si le compagnon est indisponible.
 
-// stderrForLog : la sortie d'erreur d'une commande (200 octets au plus), sur une ligne, sans valeur entre guillemets ni jeton (ScrubMessage).
-func stderrForLog(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if s == "" {
-		return "(vide)"
-	}
-	return ScrubMessage(s)
-}
-
 // userFilesWhy : pourquoi un /files a répondu 404 — au journal du launcher (jamais dans la réponse, jamais un chemin ni une valeur).
 func userFilesWhy(why string) { log.Printf("/files d'un projet : 404 : %s", why) }
 

@@ -301,9 +301,6 @@ func phaseInfo(ph string, legacy bool, g envGroups, have bool) (group, text stri
 	return "", ""
 }
 
-// userPhaseText : texte d'une phase sans environnement connu (compatibilité des appelants).
-func userPhaseText(ph string) string { _, t := phaseInfo(ph, false, envGroups{}, false); return t }
-
 type phaseHookKey struct{}
 
 // phaseState : titres et phases déjà dits pendant UNE ouverture — plusieurs attentes se suivent (jusqu'à la phase env, puis après le dépôt) : un seul titre par groupe, une seule ligne par phase.

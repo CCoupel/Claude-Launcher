@@ -257,13 +257,6 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 	return &userDisc{at: time.Now(), projects: ps, err: derr, loaded: true, down: down}
 }
 
-func (p *userProjects) prober() *core.Prober {
-	if p.pr == nil {
-		p.pr = core.NewProber(userBackendClock)
-	}
-	return p.pr
-}
-
 func (u *userSpace) invalidate() {
 	u.proj.mu.Lock()
 	u.proj.gen++
@@ -867,21 +860,6 @@ func (u *userSpace) precheckCreate(a userProjArgs, id string) map[string]any {
 		return refusal("", "limit", p.Msg)
 	}
 	return nil
-}
-
-// createRefusal : refus nommé d'une création.
-func (u *userSpace) createRefusal(err error) map[string]any {
-	u.invalidate() // une création en échec a pu créer puis défaire un objet : la découverte repart de zéro
-	var lim core.ErrProjectLimit
-	switch {
-	case errors.As(err, &lim):
-		return refusal("", "limit", lim.Msg)
-	case strings.Contains(err.Error(), "déjà ce nom"):
-		return refusal("name", "conflict", err.Error())
-	case strings.HasPrefix(err.Error(), "dépôt"):
-		return refusal("url", "invalid", err.Error())
-	}
-	return refusal("", "invalid", err.Error())
 }
 
 // finishCreate : arbre relu, projet ouvert (comme l'admin : le projet créé est lancé aussitôt).
@@ -1611,15 +1589,6 @@ func (u *userSpace) secretMessages() map[string]string {
 				out[b.Name] = m
 			}
 		}
-	}
-	return out
-}
-
-// secretStates : forme de backendStates pour les backends dont un secret manque.
-func (u *userSpace) secretStates() map[string]any {
-	out := map[string]any{}
-	for n, m := range u.secretMessages() {
-		out[n] = map[string]any{"ok": false, "text": m, "code": core.SecretMissingCode}
 	}
 	return out
 }

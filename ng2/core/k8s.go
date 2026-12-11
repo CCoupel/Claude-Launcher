@@ -133,12 +133,6 @@ func k8sAsUser(uid, gid int, tty bool) string {
 		uid, uid, uid, gid, su)
 }
 
-// k8sState : phase du pod ("Running"…) et image en place ; "" si absent.
-func (e Engine) k8sState(proj string) (phase, image string) {
-	phase, image, _, _, _, _ = e.k8sStateFull(k8sName(proj))
-	return phase, image
-}
-
 // k8sStateFull : phase du pod du StatefulSet name, image, empreintes des
 // dossiers « local » et du placement (cl.sched, #60), projet (cl.project), modèle
 // de montage (cl.mounts : "v2" depuis v7.0.0, "" avant — #253).

@@ -1060,13 +1060,6 @@ func legacyCtrName(proj string) string {
 // ctrHost : hostname du conteneur d'un projet : le nom du projet.
 func ctrHost(proj string) string { return ctrSlug(proj) }
 
-// stateLocal : "running", "exited", "created"… ou "" si le conteneur n'existe
-// pas ; son image et l'empreinte des dossiers « local » posés à sa création.
-func (e Engine) stateLocal(name string) (status, image, local string) {
-	c := e.ctrInfo(name)
-	return c.status, c.image, c.local
-}
-
 // ctrState : ce que le launcher lit d'un conteneur (status "" : absent).
 type ctrState struct{ status, image, local, project, host string }
 

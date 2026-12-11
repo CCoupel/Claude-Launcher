@@ -79,9 +79,6 @@ const (
 	sessAnomaly  = core.SessAnomaly  // ✕ rouge : backend ⚠, config invalide, pod en échec, reprise ↺
 )
 
-// foreign : la session du conteneur est pilotée par un autre launcher vivant.
-func (p projInfo) foreign() string { return p.core().Foreign() }
-
 // claudeLive : claude tourne dans la session du conteneur (pas seulement tmux).
 func (p projInfo) claudeLive() bool { return p.core().ClaudeLive() }
 
@@ -93,16 +90,6 @@ func dotIndicator(p projInfo) indicator { return fromCore(core.DotIndicator(p.co
 
 // badgeIndicators : icônes après le nom, dans l'ordre de la ligne du navigateur.
 func badgeIndicators(p projInfo) []indicator { return fromCoreAll(core.BadgeIndicators(p.core())) }
-
-func tplIndicator(p projInfo) (indicator, bool) {
-	i, ok := core.TplIndicator(p.core())
-	return fromCore(i), ok
-}
-
-func msIndicator(st core.MsState) (indicator, bool) {
-	i, ok := core.MsIndicator(st)
-	return fromCore(i), ok
-}
 
 // prIndicator : « ⇄N », N pull requests ouvertes en attente (brouillons compris).
 func prIndicator(st core.MsState) (indicator, bool) {

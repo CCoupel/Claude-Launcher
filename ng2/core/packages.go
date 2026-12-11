@@ -170,27 +170,3 @@ func MergePackages(profile PkgProfile, levels ...[]string) ([]string, error) {
 	}
 	return out, nil
 }
-
-// ResolvePackages : noms à installer pour le gestionnaire mgr (apt, apk, dnf, zypper) — entrées sans préfixe ou
-// préfixées par ce gestionnaire ; doublons retirés sur le nom (`gh` + `apt:gh` → un seul `gh`). Même règle que
-// cl_pkgs_for (pkgresolve.sh) : tout préfixe non connu fait partie du nom (profil souple de l'admin).
-func ResolvePackages(entries []string, mgr string) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, e := range entries {
-		n := e
-		if i := strings.IndexByte(e, ':'); i >= 0 {
-			if m, ok := pkgManagerAlias[e[:i]]; ok {
-				if m != mgr {
-					continue
-				}
-				n = e[i+1:]
-			}
-		}
-		if n != "" && !seen[n] {
-			seen[n] = true
-			out = append(out, n)
-		}
-	}
-	return out
-}

@@ -419,14 +419,6 @@ func SetPaneColor(t Target, panes []WinPane, pane, color string) {
 	}
 }
 
-// ArrangeTeam réordonne physiquement les panes de la fenêtre win (select-layout
-// n'applique que la géométrie, dans l'ordre des index existants : il faut des
-// swap-pane), puis applique la géométrie (LayoutString sur w×h) et la couleur de
-// base du projet. top, bot : classement (Classify).
-func ArrangeTeam(cfg Config, t Target, win string, panes []WinPane, w, h int, top, bot []string, color string) {
-	ArrangeTeamChecked(cfg, t, win, panes, w, h, top, bot, color)
-}
-
 // ArrangeTeamChecked : ArrangeTeam ; rend vrai si tmux a refusé la chaîne de « leader à gauche » et que la
 // mise en page « leader en haut » a été appliquée à la place (#153).
 func ArrangeTeamChecked(cfg Config, t Target, win string, panes []WinPane, w, h int, top, bot []string, color string) (fellBack bool) {

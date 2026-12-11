@@ -456,13 +456,6 @@ func (a *App) configReload(kind core.ConfigKind) {
 
 // ── Écriture structurée (#118, LOT-3.1 : contracts/desktop-dispatch.md) ───
 
-// configModel : backends.yaml lu en modèle (backends et pools dans l'ordre du
-// fichier, défauts, images) avec les problèmes de validation et la date
-// d'ouverture, pour l'écran Réglages. Fichier absent : modèle vide.
-func (a *App) configModel(kind core.ConfigKind, project string) (map[string]any, error) {
-	return a.configModelFor(true, kind, project)
-}
-
 // configModelFor : configModel ; reveal : l'œil des entrées secrètes est actif (fenêtre native, accès web local) — faux
 // pour un accès web distant (#227).
 func (a *App) configModelFor(reveal bool, kind core.ConfigKind, project string) (map[string]any, error) {
@@ -537,14 +530,6 @@ func maskProblems(ps []core.ConfigProblem, tokens ...string) []core.ConfigProble
 		out[i] = p
 	}
 	return out
-}
-
-// configApply : applique des changements structurés au texte du fichier
-// (commentaires et ordre conservés), puis le même enregistrement que
-// l'éditeur de texte : validation de core, contrôle de conflit, copie .bak.
-// Résultat : celui de configSave.
-func (a *App) configApply(kind core.ConfigKind, project, mtime string, changes []core.ConfigChange) (map[string]any, error) {
-	return a.configApplyAs(false, kind, project, mtime, changes)
 }
 
 // configApplyAs : configApply ; web : voir configSaveAs.
@@ -627,24 +612,6 @@ func (a *App) backendTest(be core.BackendEntry) map[string]any {
 	return map[string]any{"steps": core.TestBackend(conf)}
 }
 
-// backendStates : état de chaque backend et charge des pools, depuis le cache
-// du diagnostic et la dernière lecture des conteneurs ; ne bloque pas.
-func (a *App) backendStates() map[string]any {
-	// instantanés : ni a.mu ni lecture du fichier sur le chemin de la réponse
-	var bs []core.BackendConf
-	if p := a.bkSnap.Load(); p != nil {
-		bs = *p
-	} else {
-		bs, _ = core.LoadBackends() // avant la première lecture des conteneurs
-		a.bkSnap.Store(&bs)
-	}
-	var founds []core.Found
-	if p := a.ctrFounds.Load(); p != nil {
-		founds = *p
-	}
-	return map[string]any{"states": core.BackendStates(bs), "load": core.PoolLoads(bs, founds)}
-}
-
 // refreshHubWarns : relit les avertissements de hubs: en tâche de fond. Chaque
 // relecture reçoit un numéro de génération à son lancement ; seule la plus
 // récente s'applique, une relecture plus ancienne qui finit après elle (deux
@@ -688,33 +655,9 @@ func (a *App) projectOpen(path string) bool {
 	return p != nil && (*p)[path]
 }
 
-// projectSettings : backend, image, couleur, env.yaml du projet et aperçu
-// fusionné avec provenance. Sans a.mu : l'état « ouvert » vient d'ensembles
-// lisibles sans verrou, la configuration d'un instantané. Un chemin qui n'est
-// pas un projet de l'arbre est refusé.
-func (a *App) projectSettings(path string, changes []core.ConfigChange) (map[string]any, error) {
-	if !a.knownProject(path) {
-		return nil, fmt.Errorf("projet inconnu : %s", path)
-	}
-	s := core.ReadProjectSettings(path, a.conf(), changes)
-	b, _ := json.Marshal(s)
-	var out map[string]any
-	_ = json.Unmarshal(b, &out)
-	out["open"] = a.projectOpen(path)
-	why := a.envLockedCheap(path)
-	out["envLocked"], out["envLockReason"] = why != "", why
-	if e, ok := core.EnvTrustEntry(path); ok { // absent : projet de confiance
-		out["envTrust"] = map[string]any{"state": e.State, "source": e.Source, "at": e.At}
-	}
-	return out, nil
-}
-
 // envEditRefusal : "" si le backend / l'image du projet (F2, execApply) peut être changé ; sinon la raison (ouvert ici, par un autre launcher,
 // conteneur / pod actif) avec la consigne « fermez le projet pour modifier son environnement ».
 func (a *App) envEditRefusal(path string) string { return core.EnvExecRefusal(a.moveEnv(), path) }
-
-// envEditBlockers : les raisons (ouvert ici, par un autre launcher, conteneur actif) ; vide : modifiable.
-func (a *App) envEditBlockers(path string) []string { return core.EnvEditBlockers(a.moveEnv(), path) }
 
 // envLockedCheap : état « verrouillé » pour l'affichage (projectSettings, configOpen), SANS interroger les moteurs : projet
 // ouvert ici, session vivante vue dans un conteneur (autre launcher compris) ou conteneur / pod actif (dernière lecture des

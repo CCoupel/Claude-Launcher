@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"embed"
-	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -77,16 +76,6 @@ func Run(args []string) error {
 
 // Bridge : objet lié à l'interface Wails (window.go.desktop.Bridge.Call).
 type Bridge struct{ app *App }
-
-// Call : appel de l'interface ; args et réponse en JSON.
-func (b *Bridge) Call(method, args string) (string, error) {
-	res, err := b.app.Dispatch(method, json.RawMessage(args))
-	if err != nil {
-		return "", err
-	}
-	out, err := json.Marshal(res)
-	return string(out), err
-}
 
 // addrLANNotice : avertissement d'un « --addr » hors de la boucle locale quand desktop_web.allow_lan n'est
 // pas posé (l'option de la ligne de commande reste un choix explicite, permis) ; "" sinon.

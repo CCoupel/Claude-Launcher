@@ -591,12 +591,6 @@ func setProjectArray(src, array, name, color string) (string, error) {
 	return src + "declare -A " + array + "=(\n  " + entry + "\n)\n", nil
 }
 
-// ApplyProjectColor : fixe (ou, color vide, retire) la couleur du projet name
-// dans config.conf, par SaveConfig (validation, conflit, copie .bak).
-func ApplyProjectColor(name, color string) ([]ConfigProblem, error) {
-	return ApplyProjectConf(name, &color, nil)
-}
-
 // ApplyProjectConf : couleur et/ou organisation (nil : inchangé ; vide : entrée retirée) du projet
 // name, dans UN SEUL enregistrement de config.conf (validation, conflit, copie .bak).
 func ApplyProjectConf(name string, color, layout *string) ([]ConfigProblem, error) {

@@ -325,32 +325,6 @@ func (u *userSpace) detachUserTab(id string) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
-// closeUserProject : Fermer / Forcer fermer — l'onglet est détaché, la session terminée et le conteneur ARRÊTÉ ; le sondage ne le relance jamais (seul Ouvrir ou F5 démarre).
-func (u *userSpace) closeUserProject(id string) (any, error) {
-	_, cat, name, err := core.ParseUserProjectID(id)
-	if err != nil {
-		return refusal("path", "invalid", err.Error()), nil
-	}
-	if t := u.term(id); t != nil {
-		userHost{u}.removeTab(id, t) // l'onglet quitte l'état poussé AVANT l'attente (bornée) de la fin du terminal (#275)
-		t.detach()
-	}
-	if _, _, found := u.owned(id); !found {
-		return refusal("path", "invalid", "projet introuvable"), nil
-	}
-	e, ok := u.engineFor(id)
-	if !ok {
-		return refusal("backend", "invalid", "backend inconnu"), nil
-	}
-	if err := e.StopUserProject(cat, name); err != nil {
-		return refusal("", "invalid", "arrêt impossible : "+err.Error()), nil
-	}
-	stopped := false
-	u.invalidateSoft(id, &stopped)
-	u.pushState()
-	return map[string]any{"ok": true}, nil
-}
-
 // envTrustAnswer : réponse à la question d'approbation (accept | cancel) ; « ignore » n'existe pas pour un projet d'utilisateur.
 func (u *userSpace) envTrustAnswer(a userProjArgs) (any, error) {
 	_, cat, name, err := core.ParseUserProjectID(a.Path)

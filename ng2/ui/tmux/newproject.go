@@ -427,8 +427,6 @@ func dropLast(s string) string {
 	return string(r[:len(r)-1])
 }
 
-func validName(s string) string { return core.ValidProjectName(s) }
-
 // where : « dans EMBY » — la base et la catégorie, relatives à la racine.
 func (m model) where() string {
 	root := filepath.Base(m.form.base)
@@ -633,9 +631,6 @@ func (m model) applyExecExisting() model {
 	}
 	return m
 }
-
-// minimalClaudeMD : contenu du CLAUDE.md d'un projet brut.
-func minimalClaudeMD(name string) string { return core.MinimalClaudeMD(name) }
 
 // renderExec : liste des socles (0 : hôte).
 func (m model) renderExec(w int) string {

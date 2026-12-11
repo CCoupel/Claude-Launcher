@@ -250,27 +250,6 @@ func (a *App) perfCards(path string, fast, full time.Duration) {
 		fast.Round(time.Millisecond), full.Round(time.Millisecond)))
 }
 
-// prefetchCards : prépare les cartes d'un projet survolé ou voisin (état et
-// team en cache), sans rien envoyer ; rend les cartes depuis le cache.
-func (a *App) prefetchCards(path string) Cards {
-	c := a.cardsFast(path)
-	if len(c.Pending) > 0 {
-		cardsBg.Add(1)
-		go func() {
-			defer cardsBg.Done()
-			for _, k := range c.Pending {
-				switch k {
-				case "état":
-					_ = a.directState(path)
-				case "team":
-					_ = a.readTeam(path)
-				}
-			}
-		}()
-	}
-	return c
-}
-
 func baseName(p string) string {
 	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
 		return p[i+1:]

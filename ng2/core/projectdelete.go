@@ -787,13 +787,6 @@ func (t DeleteTarget) guardDir(c context.Context, fs DeleteFS) error {
 // deleteRemoveTimeout : délai de la suppression récursive du dossier (un dépôt de milliers de fichiers sur un stockage réparti dépasse largement les 40 s des commandes de lecture) ; variable : tests.
 var deleteRemoveTimeout = 15 * time.Minute
 
-func ifNotEmpty(sep, s string) string {
-	if s == "" {
-		return ""
-	}
-	return sep + s
-}
-
 // ── entrées du launcher d'un projet (chemin local) ──────────────────────────
 
 // DeleteTrustEntry : sans objet (plus de registre commun ; le sceau part avec le dossier du projet).

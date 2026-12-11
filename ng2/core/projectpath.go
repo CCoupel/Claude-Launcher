@@ -215,12 +215,6 @@ type Category struct {
 	Projects int    `json:"projects"`
 }
 
-// ListCategories : sous-dossiers réels de base qui ne sont pas des projets, récursivement jusqu'à maxScanDepth,
-// dossiers cachés exclus, triés ; une catégorie vide est listée. Base invalide : erreur de la règle commune.
-func ListCategories(base string) ([]Category, error) {
-	return ListCategoriesIn(LoadConfig().Roots, base)
-}
-
 // ListCategoriesIn : ListCategories avec les racines roots.
 func ListCategoriesIn(roots []string, base string) ([]Category, error) {
 	if err := checkBase(roots, base); err != nil {
@@ -266,12 +260,6 @@ func countProjects(dir string) int {
 		}
 	}
 	return n
-}
-
-// CreateCategory : crée <base>/<category> (MkdirAll 0755) après la règle commune ; une catégorie existante n'est pas
-// une erreur (existed : fusion) ; un fichier de ce nom : refus sur le champ « category ».
-func CreateCategory(base, category string) (existed bool, err error) {
-	return CreateCategoryIn(LoadConfig().Roots, base, category)
 }
 
 // CreateCategoryIn : CreateCategory avec les racines roots.

@@ -38,18 +38,6 @@ func (a *App) moveEnv() core.MoveEnv {
 	}
 }
 
-// projectMoveInfo : base, catégorie, nom, clé, ouvert, blockers ; pending : déplacement inachevé à reprendre ou annuler.
-func (a *App) projectMoveInfo(path string, dest *core.MoveTarget) (any, error) {
-	if !a.knownProject(path) && len(core.PendingMoves(path)) == 0 { // un projet déplacé à moitié peut être hors de l'arbre relu
-		return nil, fmt.Errorf("projet inconnu : %s", path)
-	}
-	info, err := core.MoveInfoDest(a.moveEnv(), path, dest)
-	if err != nil {
-		return map[string]any{"ok": false, "msg": err.Error()}, nil
-	}
-	return info, nil
-}
-
 // moveArgs : arguments de projectMove.
 type moveArgs struct {
 	Path, Base, Category, Name string
@@ -86,18 +74,4 @@ func (a *App) afterMove(r core.MoveResult, msg string) {
 	} else if r.Msg != "" {
 		a.changed()
 	}
-}
-
-// projectMoveResume : « Reprendre » — rejoue les étapes restantes de l'entrée du journal id (pending.id).
-func (a *App) projectMoveResume(id string) (any, error) {
-	r := core.ResumeMoveID(a.moveEnv(), id)
-	a.afterMove(r, "✓ déplacement repris et terminé")
-	return r, nil
-}
-
-// projectMoveAbort : « Annuler » — retour arrière des étapes faites ; succès : projet à son chemin d'origine.
-func (a *App) projectMoveAbort(id string) (any, error) {
-	r := core.AbortMoveID(a.moveEnv(), id)
-	a.afterMove(r, "↩ déplacement annulé : état initial rétabli")
-	return r, nil
 }

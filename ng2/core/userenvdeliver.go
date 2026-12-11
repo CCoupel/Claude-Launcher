@@ -41,9 +41,6 @@ func UserEnvFingerprint(env EnvSpec) string {
 // userEnvEmptyFP : empreinte d'un environnement sans paquet, setup ni watch, aux délais par défaut.
 var userEnvEmptyFP = UserEnvFingerprint(EnvSpec{})
 
-// userEnvVars : variables CL_* de l'environnement d'un seul groupe (le projet) — compatibilité ; voir userEnvVarsGroups.
-func userEnvVars(env EnvSpec) ([][2]string, error) { return userEnvVarsGroups(envGroups{Project: env}) }
-
 func encodeSetup(lines []string) (string, int) {
 	setup := strings.Join(lines, "\n")
 	if setup == "" {

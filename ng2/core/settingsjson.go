@@ -131,17 +131,6 @@ func settingsSet(src []byte, keys []string, vals map[string]string) ([]byte, err
 	return out, nil
 }
 
-// settingsGet : valeur string d'une clé de premier niveau ("" si absente ou non string).
-func settingsGet(src []byte, key string) string {
-	var m map[string]json.RawMessage
-	if json.Unmarshal(src, &m) != nil {
-		return ""
-	}
-	var s string
-	_ = json.Unmarshal(m[key], &s)
-	return s
-}
-
 func jsonStr(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)

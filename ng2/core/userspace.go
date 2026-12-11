@@ -168,15 +168,6 @@ func (s Identity) loadOwnBackends() ([]BackendConf, error) {
 	return out, nil
 }
 
-// WriteJSONAtomic : v en JSON dans path, sous verrou, écriture atomique 0600.
-func writeSpaceJSON(path string, v any) error {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	return WithFileLock(path, func() error { return WriteFileAtomic(path, append(b, '\n'), 0o600) })
-}
-
 // ── réglages globaux (config.json) ────────────────────────────────────────
 
 // GithubTokenPAT, GithubTokenOAuth : choix du jeton GitHub de l'utilisateur (§8, tâche LOT-3.2).

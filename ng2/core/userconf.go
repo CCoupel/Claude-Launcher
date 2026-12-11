@@ -9,7 +9,6 @@ import (
 	"gopkg.in/yaml.v3"
 	"os"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 )
@@ -556,16 +555,6 @@ func (s Identity) UserEnvSpecNote() (EnvSpec, string) {
 		return EnvSpec{}, UserCommonInvalidNote
 	}
 	return e, ""
-}
-
-// sortedKeys : clés d'une conf, triées (tests, journaux : noms seulement).
-func sortedKeys(conf map[string]any) []string {
-	out := make([]string, 0, len(conf))
-	for k := range conf {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // UserSessionEnv : variables NOM=valeur posées dans la session tmux de l'utilisateur à l'ouverture d'un projet — souris, teams, puis EXTRA_ENVS de SA conf
