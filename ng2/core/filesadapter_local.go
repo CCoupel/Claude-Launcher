@@ -416,7 +416,11 @@ func (LocalDeleteFS) RemoveAll(_ context.Context, p string) error {
 	if st.Mode()&os.ModeSymlink != 0 {
 		return errors.New("suppression refusée : le dossier est un lien")
 	}
-	if rp, rerr := filepath.EvalSymlinks(p); rerr != nil || !samePath(rp, p) {
+	// liens SOUS la racine seulement (catégorie, projet) : un ascendant de la racine d'identité peut être une jonction, un nom court 8.3 ou un profil redirigé (légitime)
+	rp, rerr := filepath.EvalSymlinks(p)
+	pst, perr := os.Lstat(filepath.Dir(p))
+	if rerr != nil || perr != nil || pst.Mode()&os.ModeSymlink != 0 ||
+		!samePath(filepath.Join(filepath.Base(filepath.Dir(rp)), filepath.Base(rp)), filepath.Join(filepath.Base(filepath.Dir(p)), filepath.Base(p))) {
 		return errors.New("suppression refusée : le chemin passe par un lien")
 	}
 	return os.RemoveAll(p)

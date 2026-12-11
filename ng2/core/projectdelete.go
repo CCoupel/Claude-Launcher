@@ -422,6 +422,7 @@ func GuardDeleteDirDepth(ctx context.Context, fs DeleteFS, dir string, roots, pr
 		return errors.New("garde du dossier : chemin non canonique")
 	}
 	under := false
+	var rootOf, relOf string // racine qui contient dir et chemin relatif : le contrôle des liens se fait SOUS la racine (son ascendant peut être une jonction, un nom court 8.3, un profil redirigé)
 	for _, r := range roots {
 		rc := filepath.Clean(r)
 		if dir == rc {
@@ -431,7 +432,7 @@ func GuardDeleteDirDepth(ctx context.Context, fs DeleteFS, dir string, roots, pr
 			if depth > 0 && len(strings.Split(filepath.ToSlash(rel), "/")) != depth {
 				return errors.New("garde du dossier : le dossier n'est pas à la profondeur d'un projet")
 			}
-			under = true
+			under, rootOf, relOf = true, rc, rel
 		}
 		if rel, err := filepath.Rel(dir, rc); err == nil && !strings.HasPrefix(rel, "..") {
 			return errors.New("garde du dossier : il contient une racine de projets")
@@ -462,7 +463,11 @@ func GuardDeleteDirDepth(ctx context.Context, fs DeleteFS, dir string, roots, pr
 	if err != nil {
 		return errors.New("garde du dossier : chemin réel illisible")
 	}
-	if !samePath(rp, dir) {
+	rr, err := fs.Realpath(ctx, rootOf)
+	if err != nil {
+		return errors.New("garde du dossier : racine illisible")
+	}
+	if !samePath(rp, filepath.Join(rr, relOf)) { // la racine est résolue UNE fois ; un lien dans la catégorie ou le projet change le chemin réel
 		return errors.New("garde du dossier : le chemin passe par un lien (" + rp + ")")
 	}
 	return nil
@@ -876,4 +881,3 @@ func (e Engine) RemoveObjectKeepVolumes(name string) error {
 	}
 	return nil
 }
-
