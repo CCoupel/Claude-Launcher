@@ -171,7 +171,6 @@ func TestEcritureDuLauncherNeRedemandePas215(t *testing.T) {
 func cfg215Dir(t *testing.T) string { t.Helper(); return Ng2ConfigDir() }
 
 func TestRisqueDetaille215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	cfg215(t)
 	d := proj215(t, "image: debian:12\npackages: [jq, git]\npackages_by_manager:\n  apt: [curl]\n  dnf: [wget, nmap]\nsetup: [a, b]\non_start: [c]\nwatch: [package.json]\nlocal: [node_modules, .cache]\nmounts:\n  - path: /tmp\n", "")
 	_, _ = MarkEnvPending(d, "u", "debian:12")
@@ -189,7 +188,6 @@ func TestRisqueDetaille215(t *testing.T) {
 }
 
 func TestIgnoredSansImageChoisieRefuse215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	cfg215(t)
 	d := proj215(t, env215, "")
 	_, _ = MarkEnvPending(d, "u", "") // aucun socle choisi
@@ -203,7 +201,6 @@ func TestIgnoredSansImageChoisieRefuse215(t *testing.T) {
 }
 
 func TestChoixInconnuEtCancelNEcrivantRien215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	cfg := cfg215(t)
 	d := proj215(t, env215, "")
 	_, _ = MarkEnvPending(d, "u", "debian:12")
@@ -246,7 +243,6 @@ func TestProjetHoteOuHorsConteneurPasDeQuestion215(t *testing.T) {
 }
 
 func TestMarkEnvPendingConcurrentSansPerte215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	cfg215(t)
 	const n = 10
 	dirs := make([]string, n)
@@ -272,7 +268,6 @@ func TestMarkEnvPendingConcurrentSansPerte215(t *testing.T) {
 }
 
 func TestInfoTronqueLesGrosFichiers215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	cfg215(t)
 	d := proj215(t, "image: x\n"+strings.Repeat("# bourrage\n", 20000), "")
 	_, _ = MarkEnvPending(d, "u", "x")

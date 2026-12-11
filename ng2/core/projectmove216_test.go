@@ -526,7 +526,6 @@ func readReg216(t *testing.T, path string) map[string]TrustEntry {
 // lien), hors des bases, traversée, lien sortant, destination = projet / dans le projet, catégorie absente sans
 // newCategory, nom invalide.
 func TestRefusLeMondeResteIdentique216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	f := newMvFix(t)
 	riche216(t, f)
 	_ = os.WriteFile(filepath.Join(f.base, "AUTRE", "fichier"), []byte("x"), 0o644)
@@ -593,7 +592,6 @@ func TestRefusLeMondeResteIdentique216(t *testing.T) {
 
 // Chaque blocker, seul, refuse le déplacement sans rien écrire ; chacun est dit dans MoveInfo.
 func TestChaqueBlockerRefuse216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	for name, set := range map[string]func(f *mvFix){
 		"ouvert ici":         func(f *mvFix) { f.env.OpenHere = func(string) bool { return true } },
 		"autre launcher":     func(f *mvFix) { f.env.Foreign = func(string) string { return "poste-b" } },
@@ -644,7 +642,6 @@ func TestChaqueBlockerRefuse216(t *testing.T) {
 // Configuration : même nom dans une autre catégorie → config.conf intact octet pour octet (« si la clé change ») ;
 // renommage → UNE écriture, entrées des autres projets intactes.
 func TestConfReporteSeulementSiLaCleChange216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	f := newMvFix(t)
 	raw, _ := os.ReadFile(ConfigPath())
 	_ = os.WriteFile(ConfigPath(), append(raw, []byte("declare -A PROJECT_HIDE_IDLE=([alpha]=\"auto\" [autre]=\"none\")\n")...), 0o600)
@@ -677,7 +674,6 @@ func TestConfReporteSeulementSiLaCleChange216(t *testing.T) {
 // Historique : le dossier de conversations suit, jamais écrasé ; une destination dont l'historique existe déjà est
 // refusée (retour arrière exact) ; sans historique : rien à faire.
 func TestHistoriqueSuitSansEcraser216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	f := newMvFix(t)
 	dst := filepath.Join(f.base, "AUTRE", "beta")
 	stale := filepath.Join(f.claude, "projects", ProjectDirName(dst))

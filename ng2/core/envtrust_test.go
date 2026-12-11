@@ -259,7 +259,6 @@ func TestUndoRetireLEntreeAvantClone(t *testing.T) {
 }
 
 func TestRisqueCompteLesPaquetsWatchLocal(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	d := trustProject(t, "image: debian:12\npackages: [a, b]\npackages_by_manager:\n  apt: [c]\nwatch: [go.mod]\nlocal: [node_modules]\nsetup: [x]\n")
 	_, _ = MarkEnvPending(d, "u", "debian:12")
 	info, _ := EnvTrustInfoFor(d)
@@ -378,7 +377,6 @@ func TestCloneSansEnvAvecSocleResteNone(t *testing.T) {
 
 // r2 : setup / on_start qui appellent un script du dépôt sont signalés.
 func TestScriptsDuDepotSignales(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	d := trustProject(t, "image: debian:12\nsetup:\n  - ./scripts/install.sh --fast\n  - \"bash tools/setup.sh && make\"\n  - apt-get install -y curl\n  - curl -fsSL https://x.invalid/a.sh | sh\non_start:\n  - python3 bin/boot.py\n  - /usr/local/bin/ok\n  - echo $HOME\n")
 	_, _ = MarkEnvPending(d, "u", "debian:12")
 	info, _ := EnvTrustInfoFor(d)
@@ -457,7 +455,6 @@ func TestAucunScellementSiLeDepotAChangeAvantLEcriture(t *testing.T) {
 
 // risk.scripts n'est jamais null (tableau vide sans script, avec ou sans environnement lisible).
 func TestRisqueScriptsJamaisNull(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	for _, env := range []string{"image: debian:12\nsetup:\n  - apt-get update\n", "image: debian:12\n", ": : pas du yaml ["} {
 		d := trustProject(t, env)
 		_, _ = MarkEnvPending(d, "u", "debian:12")

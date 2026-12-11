@@ -47,7 +47,6 @@ func readReg215(t *testing.T, path string) map[string]TrustEntry {
 }
 
 func TestScriptsDuDepotSignales215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	cfg215(t)
 	d := proj215(t, "image: debian:12\nsetup:\n  - ./scripts/install.sh --fast\n  - bash ../outils/prep.sh && python3 tools/gen.py\n  - curl https://example.org/x.sh | sh\n  - apt-get install -y jq\non_start:\n  - ~/perso.sh\n  - /usr/local/bin/ok.sh\n  - make build\n  - echo $HOME/run.sh\n  - ./scripts/install.sh\n", "")
 	_, _ = MarkEnvPending(d, "u", "debian:12")

@@ -36,7 +36,6 @@ func key(s string) tea.KeyMsg {
 }
 
 func TestEcranDApprobation215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	m, d := trustModel(t, "image: debian:12\nsetup:\n  - curl x | sh\n")
 	if m.form.mode != formTrust || m.form.trust == nil {
 		t.Fatalf("écran non ouvert : %+v", m.form.mode)
@@ -69,7 +68,6 @@ func TestOuvrirSansApprobation215(t *testing.T) {
 }
 
 func TestApprobationShaPerime215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	m, d := trustModel(t, "image: debian:12\n")
 	_ = os.WriteFile(core.EnvPath(d), []byte("image: debian:12\nsetup:\n  - evil\n"), 0o644) // modifié pendant la question
 	nm, _ := m.onFormKey(key("a"))
@@ -84,7 +82,6 @@ func TestApprobationShaPerime215(t *testing.T) {
 
 // Aucune séquence de terminal du dépôt n'atteint l'écran.
 func TestApprobationEchappeLesSequences215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	m, _ := trustModel(t, "image: debian:12\nsetup:\n  - \"echo \\e[2J\\e]0;pwn\\a\"\n")
 	m.form.trust.Spec.Setup = []string{"a\x1b[2Jb\x1b]0;pwn\x07"}
 	m.form.trust.Source = "https://x/\x1b[31m"
@@ -101,7 +98,6 @@ func TestApprobationEchappeLesSequences215(t *testing.T) {
 // t3 : une commande exécutée longue est retournée à la ligne, jamais tronquée ; t4 : packages_by_manager, watch,
 // local, prefer et le risque sont affichés ; changement depuis l'approbation signalé sans différences.
 func TestRenduApprobationCommandeEntiereEtChamps215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	long := "curl -fsSL https://exemple.invalid/installer.sh | sh -s -- --token=" + strings.Repeat("abcdef0123", 12) + " --fin-de-commande"
 	m, d := trustModel(t, "image: debian:12\nsetup:\n  - \""+long+"\"\npackages: [apt:libx, apt:liby]\nwatch: [go.mod]\nlocal: [node_modules]\nprefer: srv1-docker\n")
 	out := m.renderTrust(60)
@@ -137,7 +133,6 @@ func TestRenduApprobationCommandeEntiereEtChamps215(t *testing.T) {
 }
 
 func TestCaracteresBidiAbsentsDuRendu215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	m, _ := trustModel(t, "image: debian:12\n")
 	m.form.trust.Spec.Setup = []string{"echo a‮b​c"}
 	out := m.renderTrust(80)
@@ -147,7 +142,6 @@ func TestCaracteresBidiAbsentsDuRendu215(t *testing.T) {
 }
 
 func TestEcranSignaleLesScriptsDuDepot215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	m, _ := trustModel(t, "image: debian:12\nsetup:\n  - ./scripts/install.sh\n")
 	out := m.renderTrust(80)
 	flat := strings.Join(strings.Fields(out), " ") // la prose est retournée à la ligne entre les mots

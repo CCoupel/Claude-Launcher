@@ -153,7 +153,6 @@ func TestCoqueEchapEtAnnulerNEcriventRien216(t *testing.T) {
 // Projet cloné approuvé : l'approbation SUIT le projet depuis la coque (aucune question à l'ouverture suivante, aucune
 // entrée orpheline) ; un projet en attente de réponse garde sa question ; l'écran de confirmation liste la ligne.
 func TestCoqueApprobationSuitLeProjet216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	isoInner(t)
 	cfg := t.TempDir()
 	t.Setenv("CL_CONFIG_DIR", cfg)
