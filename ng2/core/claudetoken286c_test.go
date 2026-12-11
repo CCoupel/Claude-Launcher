@@ -99,9 +99,11 @@ func TestClaudeToken286cVaultSymlinksAndPerms(t *testing.T) {
 	}
 	d := filepath.Join(sp.VaultDir(), "_claude")
 	tf := filepath.Join(d, "token")
-	_ = os.Chmod(tf, 0o644)
-	if tok, _ := sp.ReadClaudeToken(); tok != "" {
-		t.Error("fichier 0644 lu")
+	if userVaultPermsChecked { // Windows : pas de droits Unix (ACL du dossier)
+		_ = os.Chmod(tf, 0o644)
+		if tok, _ := sp.ReadClaudeToken(); tok != "" {
+			t.Error("fichier 0644 lu")
+		}
 	}
 	_ = os.Chmod(tf, 0o600)
 	// meta.json en lien symbolique : ignoré (état sans date), jamais suivi

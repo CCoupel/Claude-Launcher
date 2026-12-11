@@ -73,6 +73,35 @@ func sealedTrustPath(proj string) string {
 	return filepath.Join(proj, filepath.FromSlash(sealedTrustRel))
 }
 
+// sealedDirSafe : <projet>/.claude-launcher est un vrai dossier (jamais un lien symbolique du dépôt vers un autre emplacement) et trust.json, s'il existe, un
+// fichier ordinaire — lecture ET écriture du sceau (Lstat).
+func sealedDirSafe(proj string) error {
+	d := filepath.Join(proj, ".claude-launcher")
+	st, err := os.Lstat(d)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if !st.IsDir() { // lien symbolique ou fichier : refusé
+		return errors.New("« .claude-launcher » du projet n'est pas un dossier ordinaire (lien symbolique ?) : sceau refusé")
+	}
+	if fst, ferr := os.Lstat(sealedTrustPath(proj)); ferr == nil && !fst.Mode().IsRegular() {
+		return errors.New("trust.json du projet n'est pas un fichier ordinaire : sceau refusé")
+	}
+	return nil
+}
+
+// sealProject : le projet dans le HMAC — un sceau copié dans un autre projet ne vaut rien.
+func sealProject(proj string) string { return RemotePath(proj) }
+
+// trustLockTarget : verrou du sceau d'un projet, rangé dans le dossier de config du launcher (jamais dans le dépôt).
+func trustLockTarget(proj string) string {
+	h := sha256.Sum256([]byte(sealProject(proj)))
+	return filepath.Join(Ng2ConfigDir(), "trust-locks", hex.EncodeToString(h[:8]))
+}
+
 // envFileBytes : fichiers d'environnement PRÉSENTS du projet (nom → contenu).
 func envFileBytes(proj string) map[string][]byte {
 	out := map[string][]byte{}
@@ -96,8 +125,11 @@ func nativeApprovalKey(create bool) ([]byte, bool) {
 	return k, err == nil
 }
 
-// sealedApproved : le projet porte un sceau HMAC valide pour ses fichiers d'environnement actuels. sealed : un trust.json existe (valide ou non).
-func sealedApproved(proj string) (approved, sealed bool) {
+// sealedApprovedFor : le sceau du projet vaut pour files (lus UNE fois par l'appelant). sealed : un trust.json existe (valide ou non).
+func sealedApprovedFor(proj string, files map[string][]byte) (approved, sealed bool) {
+	if sealedDirSafe(proj) != nil {
+		return false, false
+	}
 	raw, err := os.ReadFile(sealedTrustPath(proj))
 	if err != nil {
 		return false, false
@@ -106,21 +138,32 @@ func sealedApproved(proj string) (approved, sealed bool) {
 	if !ok {
 		return false, true
 	}
-	return VerifyTrust(key, AdminIdentity().ID, "", "", envFileBytes(proj), raw), true
+	return VerifyTrust(key, AdminIdentity().ID, "", sealProject(proj), files, raw), true
 }
 
-// sealApproval : scelle les fichiers d'environnement actuels (ou ceux de files).
+// sealedApproved : le projet porte un sceau HMAC valide pour ses fichiers d'environnement actuels.
+func sealedApproved(proj string) (approved, sealed bool) {
+	return sealedApprovedFor(proj, envFileBytes(proj))
+}
+
+// sealApproval : scelle files (les octets approuvés, jamais relus du disque), sous le verrou du projet.
 func sealApproval(proj string, files map[string][]byte) error {
+	if err := sealedDirSafe(proj); err != nil {
+		return err
+	}
 	key, ok := nativeApprovalKey(true)
 	if !ok {
 		return errors.New("clé d'approbation indisponible")
 	}
-	b, err := BuildTrust(key, AdminIdentity().ID, "", "", files)
+	b, err := BuildTrust(key, AdminIdentity().ID, "", sealProject(proj), files)
 	if err != nil {
 		return err
 	}
 	p := sealedTrustPath(proj)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	if err := sealedDirSafe(proj); err != nil { // recontrôle après création
 		return err
 	}
 	return WriteFileAtomic(p, b, 0o600)
@@ -181,13 +224,18 @@ func EnvTrustChanged(proj string) bool {
 
 // setTrust : « accepted » scelle les fichiers actuels ; tout autre état (ou nil) retire le sceau (le projet redevient pending s'il porte un environnement).
 func setTrust(proj string, e *TrustEntry) error {
-	if e != nil && e.State == TrustAccepted {
-		return sealApproval(proj, envFileBytes(proj))
-	}
-	if err := os.Remove(sealedTrustPath(proj)); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
+	return WithFileLock(trustLockTarget(proj), func() error {
+		if e != nil && e.State == TrustAccepted {
+			return sealApproval(proj, envFileBytes(proj))
+		}
+		if err := sealedDirSafe(proj); err != nil {
+			return err
+		}
+		if err := os.Remove(sealedTrustPath(proj)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	})
 }
 
 // withTrustRefresh : exécute write (écriture de env.yaml PAR LE LAUNCHER : F2, réglages), qui rend les OCTETS qu'il vient
@@ -197,17 +245,21 @@ func setTrust(proj string, e *TrustEntry) error {
 // relue du disque : un remplacement entre l'écriture et la lecture ne peut pas être béni) ; pour un projet ignoré, le
 // socle gardé est l'image de ces octets.
 func withTrustRefresh(proj string, write func() ([]byte, error)) error {
-	// juste avant l'écriture : un projet sans environnement (le launcher crée le sien) ou déjà approuvé voit le sceau suivre ; un projet déjà modifié par le dépôt
-	// (non approuvé) n'est jamais béni par notre écriture
-	was, _ := sealedApproved(proj)
-	was = was || !HasEnv(proj)
-	written, err := write()
-	if err != nil || !was || written == nil {
-		return err
-	}
-	files := envFileBytes(proj)
-	files["env.yaml"] = written // les octets écrits par le launcher, jamais relus du disque
-	return sealApproval(proj, files)
+	return WithFileLock(trustLockTarget(proj), func() error {
+		// les octets sont lus UNE fois, avant l'écriture : le sceau vérifié et le sceau posé portent sur CES octets (jamais un fichier relu après coup que le dépôt aurait changé)
+		before := envFileBytes(proj)
+		was, _ := sealedApprovedFor(proj, before)
+		was = was || len(before) == 0 // sans environnement : le launcher crée le sien
+		written, err := write()
+		if err != nil || !was || written == nil {
+			return err
+		}
+		files := map[string][]byte{"env.yaml": written}
+		if t, ok := before["env-template.yaml"]; ok {
+			files["env-template.yaml"] = t // celui d'avant l'écriture : s'il a changé depuis, le sceau ne vaut plus pour le disque → pending
+		}
+		return sealApproval(proj, files)
+	})
 }
 
 // shaOfEnvFiles : SHA-256 du contenu de env-template.yaml puis env.yaml (absent = vide).
@@ -421,7 +473,7 @@ func EnvTrustInfoFor(proj string) (EnvTrustInfo, error) {
 // AnswerEnvTrust : réponse à la question. choice : accept (accepted, définitif), ignore (ignored : socle choisi seul),
 // cancel (rien n'est écrit). sha : celui d'EnvTrustInfoFor ; fichier modifié pendant la question → retry.
 func AnswerEnvTrust(proj, choice, sha string) (retry bool, err error) {
-	ent, st, _, broken := effectiveTrust(proj)
+	_, st, _, broken := effectiveTrust(proj)
 	if broken {
 		return false, trustBrokenError{}
 	}
@@ -435,15 +487,26 @@ func AnswerEnvTrust(proj, choice, sha string) (retry bool, err error) {
 	default:
 		return false, errors.New("choix inconnu : " + choice)
 	}
-	if cur := EnvFilesSHA(proj); sha != cur {
-		return true, errors.New("l'environnement a encore changé")
-	}
-	ent.State = TrustAccepted
-	if choice == "ignore" {
-		ent.State = TrustIgnored
-	}
-	ent.SHA, ent.At = sha, time.Now().UTC().Format(time.RFC3339)
-	return false, setTrust(proj, &ent)
+	// fichiers lus UNE fois sous le verrou : le sha vérifié et les octets scellés sont les mêmes (un git pull entre les deux ne peut pas être béni)
+	retryNeeded := false
+	err = WithFileLock(trustLockTarget(proj), func() error {
+		files := envFileBytes(proj)
+		if shaOfEnvFiles(files["env-template.yaml"], files["env.yaml"]) != sha {
+			retryNeeded = true
+			return errors.New("l'environnement a encore changé")
+		}
+		if choice == "accept" {
+			return sealApproval(proj, files)
+		}
+		if err := sealedDirSafe(proj); err != nil { // « ignorer » : rien n'est approuvé (le sceau est retiré)
+			return err
+		}
+		if err := os.Remove(sealedTrustPath(proj)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	})
+	return retryNeeded, err
 }
 
 // invisibleRune : caractères invisibles ou de réorganisation bidirectionnelle (« Trojan Source ») : zéro largeur,

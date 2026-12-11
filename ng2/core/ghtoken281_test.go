@@ -106,9 +106,11 @@ func TestPatCoffreNonConforme(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := filepath.Join(sp.VaultDir(), "_github", "token")
-	_ = os.Chmod(f, 0o644)
-	if _, _, err := sp.ResolveGithubToken(nil); err == nil {
-		t.Error("droits trop larges acceptés")
+	if userVaultPermsChecked { // sous Windows les droits Unix n'existent pas (ACL du dossier) : le refus n'a pas lieu d'être
+		_ = os.Chmod(f, 0o644)
+		if _, _, err := sp.ResolveGithubToken(nil); err == nil {
+			t.Error("droits trop larges acceptés")
+		}
 	}
 	_ = os.Remove(f)
 	_ = os.Symlink("/etc/hostname", f)
