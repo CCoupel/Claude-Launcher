@@ -219,8 +219,9 @@ func (s Identity) moveStep(ctx context.Context, e Engine, ent *MoveEntry, step s
 		return MoveSealed(ctx, pf, key, e.B.uid, e.B.Name, cat, name, nc, nn)
 	case userMoveCtr:
 		// non-undo : nouvel objet (nc/nn) AVANT de retirer l'ancien (cat/name) ; undo : (après l'inversion) recrée l'origine (nc/nn), retire la destination (cat/name)
-		return ctrStep(func() error { return e.CreateUserProject(nc, nn, ent.Detail["image"]) },
+		return ctrStep(undo, func() error { return e.CreateUserProject(nc, nn, ent.Detail["image"]) },
 			func() error { return e.ownerOf(e.ObjectName(nc, nn)) },
+			func() error { return e.ownerOf(e.ObjectName(cat, name)) },
 			func() error { return e.removeObject(e.ObjectName(cat, name)) })
 	}
 	return fmt.Errorf("étape inconnue : %s", step)
@@ -278,7 +279,7 @@ func (s Identity) MoveProject(e Engine, cat, name, newCat, newName string) error
 
 // ctrStep : créer le nouvel objet, PUIS retirer l'ancien. Une vraie erreur de création n'avale jamais rien : l'ancien objet reste. « Nom déjà pris » n'est accepté (reprise
 // après arrêt) que si l'objet existant est bien le nôtre (owner).
-func ctrStep(create, owner, remove func() error) error {
+func ctrStep(undo bool, create, owner, ownsOld, remove func() error) error {
 	if err := create(); err != nil {
 		var taken *nameTakenError
 		if !errors.As(err, &taken) {
@@ -287,6 +288,12 @@ func ctrStep(create, owner, remove func() error) error {
 		if oerr := owner(); oerr != nil {
 			return err
 		}
+	}
+	if err := ownsOld(); err != nil { // jamais de suppression d'un objet qui n'est pas à nous (retour arrière après « nom pris » : l'objet de la destination peut être celui d'un autre)
+		if undo {
+			return nil // absent ou étranger : rien à retirer
+		}
+		return err
 	}
 	return remove()
 }

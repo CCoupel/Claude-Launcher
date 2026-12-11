@@ -11,19 +11,19 @@ import (
 func TestUserMoveCtrVraieErreurDeCreationGardeLAncienObjet(t *testing.T) {
 	for _, msg := range []string{"namespace n'existe pas", "image inexistante", "pvc n'existe pas"} {
 		removed := false
-		err := ctrStep(func() error { return errors.New(msg) }, func() error { return nil }, func() error { removed = true; return nil })
+		err := ctrStep(false, func() error { return errors.New(msg) }, func() error { return nil }, func() error { return nil }, func() error { removed = true; return nil })
 		if err == nil || removed {
 			t.Errorf("%q : err=%v, ancien objet retiré=%v (jamais retiré sur une vraie erreur)", msg, err, removed)
 		}
 	}
 	// nom pris par un objet qui n'est pas le nôtre : échec, ancien conservé
 	removed := false
-	if err := ctrStep(func() error { return ErrNameTaken }, func() error { return errors.New("autre") }, func() error { removed = true; return nil }); err == nil || removed {
+	if err := ctrStep(false, func() error { return ErrNameTaken }, func() error { return errors.New("autre") }, func() error { return nil }, func() error { removed = true; return nil }); err == nil || removed {
 		t.Errorf("objet tiers : err=%v retiré=%v", err, removed)
 	}
 	// reprise : l'objet existant est le nôtre → l'ancien est retiré
 	removed = false
-	if err := ctrStep(func() error { return ErrNameTaken }, func() error { return nil }, func() error { removed = true; return nil }); err != nil || !removed {
+	if err := ctrStep(false, func() error { return ErrNameTaken }, func() error { return nil }, func() error { return nil }, func() error { removed = true; return nil }); err != nil || !removed {
 		t.Errorf("reprise : err=%v retiré=%v", err, removed)
 	}
 }
@@ -97,5 +97,18 @@ func TestPlateformeDockerAvecHoteInchangee(t *testing.T) {
 	}
 	if err := b.userHostGate(); err != nil {
 		t.Errorf("hôte de la plateforme soumis au contrôle réseau d'un utilisateur : %v", err)
+	}
+}
+
+// Retour arrière après « nom pris par un objet qui n'est pas à nous » : l'objet étranger de la destination n'est JAMAIS retiré.
+func TestUserMoveRetourArriereNeRetirePasUnObjetEtranger(t *testing.T) {
+	removed := false
+	err := ctrStep(true, func() error { return nil }, func() error { return nil }, func() error { return errors.New("cl.user d'un autre") }, func() error { removed = true; return nil })
+	if err != nil || removed {
+		t.Errorf("undo sur objet étranger : err=%v retiré=%v", err, removed)
+	}
+	removed = false
+	if err := ctrStep(true, func() error { return nil }, func() error { return nil }, func() error { return nil }, func() error { removed = true; return nil }); err != nil || !removed {
+		t.Errorf("undo sur objet à nous : err=%v retiré=%v", err, removed)
 	}
 }
