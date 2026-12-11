@@ -60,6 +60,7 @@ lock() { while ! mkdir "$S.lock" 2>/dev/null; do sleep 0.01; done; }  # « sed -
 unlock() { rmdir "$S.lock" 2>/dev/null; true; } # le statut de la commande ne dépend jamais du verrou (tests concurrents : dossier déjà retiré)
 prev=""; prev2=""
 for a in "$@"; do prev2="$prev"; prev="$a"; done
+[ "$1" = ps ] && [ -f "$S.psfail" ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; } # LOT-1.4 : lecture du backend en panne (psfail)
 case "$1" in
   create)
     name=""; labels=""
