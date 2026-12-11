@@ -60,6 +60,7 @@ const out = {};
 for (const [who, space] of [['utilisateur', USER], ['admin', ADMIN]]) for (const incl of [false, true]) {
   ctx.whoSpace = space;
   for (const [cn, b0] of Object.entries(cases)) {
+    if (who === 'utilisateur' && cn === 'ssh') continue; // type refusé à un utilisateur (UserSSHRefused, P13) : aucune fiche à comparer
     const b = JSON.parse(JSON.stringify(b0));
     ST.model = { inCluster: incl, podNamespace: 'pn' };
     ST.draft = { backends: [b], pools: [{ name: 'pl', hosts: ['a'] }], defaults: {}, images: [] }; ST.orig = ST.draft; ST.secretsMissing = {}; ST.test = null;

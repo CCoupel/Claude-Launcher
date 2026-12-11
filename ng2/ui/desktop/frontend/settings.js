@@ -623,65 +623,56 @@ function stBackendForm(b) {
   // « En pause » (#259, espace utilisateur) : backend éteint volontairement — plus de sondage, de découverte, d'alerte ni de reprise de terminal ; rien n'est arrêté ni supprimé
   rows.push(['En pause', stCheck(b.paused === true, 'mettre ce backend en pause', (v) => { stEdited(); b.paused = v ? true : false; stRenderPage(); stRenderFoot(); }), b.paused ? 'backend en pause : aucun sondage ni alerte ; reprends-le en décochant, un sondage repart aussitôt' : 'à cocher quand tu éteins ce backend volontairement : évite l\'alerte « injoignable » ; rien n\'est arrêté ni supprimé']);
   const t = b.type;
-  const us = !stAdmin(); // champs selon les CAPACITÉS de l'identité (ssh, groupe de serveurs, contexte, volumes : identités admin), jamais selon un éditeur « plateforme »
-  if (us && (t === 'podman' || t === 'docker')) {
-    // une adresse, ou un POOL de l'utilisateur (#285) : l'adresse est alors un modèle dont « {} » est la machine ; ni groupe de serveurs ni ssh
-    const mode = b.pool ? 'pool' : 'adresse';
+  const adm = stAdmin(); // UNE fiche : les champs ci-dessous marqués `adm` sont des CAPACITÉS en plus (ssh, groupe de serveurs, contexte, stockage partagé, volumes, répartition), jamais un chemin parallèle
+  const podOpts = (x) => (adm ? r1Adm(x) : x);
+  if (t === 'podman' || t === 'docker' || t === 'ssh') {
+    // une adresse, un POOL (#285 : l'adresse est alors un modèle dont « {} » est la machine) ; capacité admin : + groupe de serveurs et ssh
+    const mode = b.pool ? 'pool' : (adm && b.hosts && b.hosts.length) ? 'groupe' : 'adresse';
     const m = el('span', 'stmode');
-    for (const [v, txt] of [['adresse', 'une adresse'], ['pool', 'pool']]) {
-      const l = el('label', 'stchk'); const r = el('input'); r.type = 'radio'; r.name = 'stmode'; r.checked = mode === v;
-      r.onchange = () => { stEdited(); if (v === 'adresse') { b.pool = ''; } else { b.hosts = []; if (!b.pool) b.pool = (d.pools[0] || {}).name || ''; } stRenderPage(); stRenderFoot(); };
-      l.append(r, el('span', '', txt)); m.appendChild(l);
-    }
-    rows.push(['Serveurs', m]);
-    if (mode === 'pool') {
-      rows.push(['Pool', stSelect(b.pool, d.pools.map((x) => [x.name, x.name]), (v) => { b.pool = v; }), d.pools.length ? 'machines du pool : voir la rubrique Pools' : 'aucun pool : crée-en un dans la rubrique Pools']);
-      rows.push(['Adresse (modèle)', stInput(b.host, (v) => { b.host = v; }, 'tcp://{}:2376'), '« {} » = la machine du pool ; mêmes certificats TLS et même volume sur chaque machine']);
-    } else rows.push(['Adresse', stInput(b.host, (v) => { b.host = v; }, 'tcp://hôte:port'), 'tcp://hôte:port (Internet public) ; ssh et unix:// sont interdits en mode serveur']);
-    rows.push(['Volume', stInput(b.volume, (v) => { b.volume = v; }, 'projets-alice'), 'volume existant de l\'hôte ; un dossier par projet, .claude partagé']);
-  } else if (t === 'podman' || t === 'docker' || t === 'ssh') {
-    const mode = b.pool ? 'pool' : (b.hosts && b.hosts.length) ? 'groupe' : 'adresse';
-    const m = el('span', 'stmode');
-    for (const [v, txt] of [['adresse', 'une adresse'], ['groupe', 'groupe'], ['pool', 'pool']]) {
+    for (const [v, txt] of [['adresse', 'une adresse']].concat(adm ? [['groupe', 'groupe']] : [], [['pool', 'pool']])) {
       const l = el('label', 'stchk'); const r = el('input'); r.type = 'radio'; r.name = 'stmode'; r.checked = mode === v;
       r.onchange = () => {
         stEdited();
-        if (v === 'adresse') { b.hosts = []; b.pool = ''; } else if (v === 'groupe') { b.host = ''; b.pool = ''; if (!b.hosts || !b.hosts.length) b.hosts = ['']; } else { b.host = ''; b.hosts = []; if (!b.pool) b.pool = (d.pools[0] || {}).name || ''; }
+        if (v === 'adresse') { if (adm) b.hosts = []; b.pool = ''; }
+        else if (v === 'groupe') { b.host = ''; b.pool = ''; if (!b.hosts || !b.hosts.length) b.hosts = ['']; }
+        else { if (adm) b.host = ''; b.hosts = []; if (!b.pool) b.pool = (d.pools[0] || {}).name || ''; }
         stRenderPage(); stRenderFoot();
       };
       l.append(r, el('span', '', txt)); m.appendChild(l);
     }
     rows.push(['Serveurs', m]);
-    if (mode === 'adresse') rows.push([t === 'ssh' ? 'Destination' : 'Adresse', stInput(b.host, (v) => { b.host = v; }, t === 'ssh' ? 'utilisateur@hôte' : 'tcp://hôte:port ou ssh://utilisateur@hôte'),
+    if (mode === 'groupe') rows.push(['Serveurs du groupe', stArea((b.hosts || []).join('\n'), (v) => { b.hosts = stLines(v); }, 3), 'un par ligne ; le moins chargé reçoit le conteneur']);
+    else if (mode === 'pool') {
+      rows.push(['Pool', stSelect(b.pool, d.pools.map((x) => [x.name, x.name]), (v) => { b.pool = v; }), adm ? 'machines du pool : voir la rubrique Pools' : (d.pools.length ? 'machines du pool : voir la rubrique Pools' : 'aucun pool : crée-en un dans la rubrique Pools')]);
+      if (!adm) rows.push(['Adresse (modèle)', stInput(b.host, (v) => { b.host = v; }, 'tcp://{}:2376'), '« {} » = la machine du pool ; mêmes certificats TLS et même volume sur chaque machine']);
+    } else if (adm) rows.push([t === 'ssh' ? 'Destination' : 'Adresse', stInput(b.host, (v) => { b.host = v; }, t === 'ssh' ? 'utilisateur@hôte' : 'tcp://hôte:port ou ssh://utilisateur@hôte'),
       t === 'ssh' ? 'utilisateur@hôte' : 'tcp://hôte:port ou ssh://utilisateur@hôte ; vide : démon local']);
-    else if (mode === 'groupe') rows.push(['Serveurs du groupe', stArea((b.hosts || []).join('\n'), (v) => { b.hosts = stLines(v); }, 3), 'un par ligne ; le moins chargé reçoit le conteneur']);
-    else rows.push(['Pool', stSelect(b.pool, d.pools.map((x) => [x.name, x.name]), (v) => { b.pool = v; }), 'machines du pool : voir la rubrique Pools']);
-    if (t === 'ssh') {
+    else rows.push(['Adresse', stInput(b.host, (v) => { b.host = v; }, 'tcp://hôte:port'), 'tcp://hôte:port (Internet public) ; ssh et unix:// sont interdits en mode serveur']);
+    if (adm && t === 'ssh') {
       rows.push(['Moteur', stSelect(b.engine || 'podman', [['podman', 'podman'], ['docker', 'docker']], (v) => { b.engine = v; })]);
       rows.push(['Adresse du démon', stInput(b.engine_host, (v) => { b.engine_host = v; }), 'adresse du démon vu depuis le serveur ; facultatif']);
-    } else rows.push(['Contexte ' + t, stInput(b.context, (v) => { b.context = v; }, '(aucun)')]);
-    if (!us) rows.push(['Stockage partagé', stArea((b.shared || []).join('\n'), (v) => { b.shared = stLines(v); }, 2), 'racines vues à l\'identique par le launcher et le serveur ; une par ligne']);
+    } else if (adm) rows.push(['Contexte ' + t, stInput(b.context, (v) => { b.context = v; }, '(aucun)')]);
+    if (adm) rows.push(['Stockage partagé', stArea((b.shared || []).join('\n'), (v) => { b.shared = stLines(v); }, 2), 'racines vues à l\'identique par le launcher et le serveur ; une par ligne']);
+    else rows.push(['Volume', stInput(b.volume, (v) => { b.volume = v; }, 'projets-alice'), 'volume existant de l\'hôte ; un dossier par projet, .claude partagé']);
   } else if (t === 'k8s') {
     // launcher dans un pod (#168) : sans contexte, le ServiceAccount du pod ; sans namespace, celui du pod
     const ic = !!(ST.model && ST.model.inCluster), pns = (ST.model && ST.model.podNamespace) || '';
-    if (us) {
-      rows.push(['Namespace', stInput(b.namespace, (v) => { b.namespace = v; }, 'claude-alice'), 'obligatoire : le namespace de ton cluster où tourneront les projets']);
-      rows.push(['PVC', stInput(b.pvc, (v) => { b.pvc = v; }, 'projets-alice'), 'PVC existant du namespace, en RWX ; un dossier par projet, .claude partagé']);
-    } else {
-    rows.push(['Contexte', r1Adm(stInput(b.context, (v) => { b.context = v; }, ic ? 'ServiceAccount du pod' : '')), ic ? 'vide : le launcher utilise le ServiceAccount de son pod (pas de kubeconfig)' : '']);
-    rows.push(['Namespace', r1Adm(stInput(b.namespace, (v) => { b.namespace = v; }, ic ? (pns ? 'namespace du pod : ' + pns : 'namespace du pod') : '')), ic ? 'vide : namespace du pod du launcher (et non « default »)' : '']);
-    rows.push(['PVC', stInput(b.pvc, (v) => { b.pvc = v; }, 'projets-alice'), 'PVC existant du namespace (RWX), monté en sous-dossiers par projet ; facultatif pour l\'admin (voir Volumes)']);
-    rows.push(['Volumes', r1Adm(stArea(Object.entries(b.volumes || {}).map(([k, v]) => k + '=' + v).join('\n'), (v) => {
-      const o = {}; for (const l of stLines(v)) { const i = l.indexOf('='); if (i > 0) o[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }
-      b.volumes = o;
-    }, 3)), 'racine=PVC, une par ligne']);
-    rows.push(['Répartition', stCheck(b.spread, 'répartir les pods sur les nœuds', (v) => { b.spread = v; stRenderFoot(); })]);
+    if (adm) rows.push(['Contexte', r1Adm(stInput(b.context, (v) => { b.context = v; }, ic ? 'ServiceAccount du pod' : '')), ic ? 'vide : le launcher utilise le ServiceAccount de son pod (pas de kubeconfig)' : '']);
+    if (adm) rows.push(['Namespace', r1Adm(stInput(b.namespace, (v) => { b.namespace = v; }, ic ? (pns ? 'namespace du pod : ' + pns : 'namespace du pod') : '')), ic ? 'vide : namespace du pod du launcher (et non « default »)' : '']);
+    else rows.push(['Namespace', stInput(b.namespace, (v) => { b.namespace = v; }, 'claude-alice'), 'obligatoire : le namespace de ton cluster où tourneront les projets']);
+    rows.push(['PVC', stInput(b.pvc, (v) => { b.pvc = v; }, 'projets-alice'), adm ? 'PVC existant du namespace (RWX), monté en sous-dossiers par projet ; facultatif pour l\'admin (voir Volumes)' : 'PVC existant du namespace, en RWX ; un dossier par projet, .claude partagé']);
+    if (adm) {
+      rows.push(['Volumes', r1Adm(stArea(Object.entries(b.volumes || {}).map(([k, v]) => k + '=' + v).join('\n'), (v) => {
+        const o = {}; for (const l of stLines(v)) { const i = l.indexOf('='); if (i > 0) o[l.slice(0, i).trim()] = l.slice(i + 1).trim(); }
+        b.volumes = o;
+      }, 3)), 'racine=PVC, une par ligne']);
+      rows.push(['Répartition', stCheck(b.spread, 'répartir les pods sur les nœuds', (v) => { b.spread = v; stRenderFoot(); })]);
     }
-    rows.push(['Options du pod', (us ? (x) => x : r1Adm)(stArea(b.pod && Object.keys(b.pod).length ? JSON.stringify(b.pod, null, 2) : '', (v) => {
+    rows.push(['Options du pod', podOpts(stArea(b.pod && Object.keys(b.pod).length ? JSON.stringify(b.pod, null, 2) : '', (v) => {
       b._podErr = '';
       if (!v.trim()) { b.pod = {}; return; }
       try { const o = JSON.parse(v); if (typeof o !== 'object' || Array.isArray(o)) throw new Error('un objet est attendu'); b.pod = o; } catch (e) { b._podErr = e.message; }
-    }, 5, '{ "nodeSelector": { … } }')), us ? 'objet JSON : resources, nodeSelector, affinity' : 'objet JSON (nodeSelector, tolerations, resources…)']);
+    }, 5, '{ "nodeSelector": { … } }')), adm ? 'objet JSON (nodeSelector, tolerations, resources…)' : 'objet JSON : resources, nodeSelector, affinity']);
   }
   if (b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) rows.push(['Compagnon', stCompanionRow(b), 'lit et écrit les fichiers des projets (réglages), vérifie (git) et supprime leurs dossiers ; jamais de démarrage du projet']);
   rows.push(['', stCheck(d.defaults.backend === b.name && !!b.name, 'backend par défaut', (v) => { if (v) d.defaults.backend = b.name; else if (d.defaults.backend === b.name) d.defaults.backend = ''; stRenderFoot(); })]);
@@ -1605,7 +1596,7 @@ function stPageEnv(p) {
     if (nt) box.appendChild(nt);
     box.appendChild(stForm(f));
     p.appendChild(stBox('Outillage du launcher', box, el('span', 'dim', 'env.yaml (launcher)')));
-    { const ff = tmRows(t, () => stRenderFoot()); p.appendChild(stBox('Délais du démarrage', stForm(ff), el('span', 'dim', 'secondes · jamais chez l\'admin'))); }
+    { const ff = tmRows(t, () => stRenderFoot()); p.appendChild(stBox('Délais du démarrage', stForm(ff), el('span', 'dim', 'secondes'))); }
   });
 }
 
@@ -1967,7 +1958,7 @@ function stPageProjet(p) {
   const env = el('div');
   const f2 = [['Image', stInput(d.env.image, (v) => { d.env.image = v; pjPreview(); }, 'image du projet (surcharge le template)')]];
   for (const k of PJ_LISTS) f2.push([PJ_LABEL[k], pjArea(k, k === 'packages' ? 4 : 3), k === 'packages' ? pkgHint() : PJ_HINT[k]]);
-  { // contrat §7 bis : `timeouts` réservé aux conteneurs d'utilisateur (ignoré chez l'admin)
+  { // contrat §7 bis : `timeouts` : conteneurs de toute identité
     f2.push(['Délais du démarrage', el('span', 'dim', 'en secondes ; vide = valeur par défaut'), 'attente du démarrage d\'un conteneur d\'utilisateur ; le plus précis l\'emporte (projet > espace utilisateur)']);
     for (const row of tmRows(d.env.txt, () => { pjPreview(); stRenderFoot(); })) f2.push(row);
   }
