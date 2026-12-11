@@ -104,3 +104,38 @@ func TestStationRootsRefuseUnLienVersUneAutreIdentite(t *testing.T) {
 		t.Errorf("sous-dossier à créer refusé : %v", err)
 	}
 }
+
+// Identifiant d'un projet du backend local : les noms réels du poste (majuscules, underscores) passent, les noms dangereux non.
+func TestIdentifiantDeProjetDuBackendHost(t *testing.T) {
+	for _, ok := range []string{"host/CLAUDE_LAUNCHER/Claude-Launcher", "host/INFRA/alpha", "host/a b/é"} {
+		if _, _, _, err := ParseUserProjectID(ok); err != nil {
+			t.Errorf("%q refusé : %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"host/../x", "host/a/..", "host/.cache/x", "host//x", "host/a\\b/c", "host/C:/x", "host/a/b/c", "host/a/b\x00"} {
+		if _, _, _, err := ParseUserProjectID(bad); err == nil {
+			t.Errorf("%q accepté", bad)
+		}
+	}
+	if _, _, _, err := ParseUserProjectID("srv1/CLAUDE_LAUNCHER/x"); err == nil {
+		t.Error("les noms stricts restent exigés hors du backend local")
+	}
+}
+
+// Le nom « host » est réservé au backend local : un backend déclaré de ce nom (autre type) est refusé, pour toute identité.
+func TestNomHostReserveAuBackendLocal(t *testing.T) {
+	for _, id := range []Identity{AdminIdentity(), mustIdentity(t, "github-4242")} {
+		if ps := id.ValidateBackends([]byte("backends:\n  host: { type: k8s }\n")); !HasErrors(ps) {
+			t.Errorf("%s : backend « host » k8s accepté : %v", id.ID, ps)
+		}
+	}
+}
+
+func mustIdentity(t *testing.T, id string) Identity {
+	t.Helper()
+	i, err := NewIdentity(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return i
+}

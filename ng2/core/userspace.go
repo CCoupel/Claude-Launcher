@@ -167,6 +167,9 @@ func (s Identity) loadOwnBackends() ([]BackendConf, error) {
 		if c.Type == "host" {
 			continue
 		}
+		if c.Name == HostBackendName { // nom réservé au backend local implicite : ses projets gardent leurs noms de dossier (règle de nom propre à lui)
+			return nil, fmt.Errorf("backend %q : nom réservé au backend local", c.Name)
+		}
 		if err := CheckUserBackendName(c.Name); err != nil { // échec fermé : le fichier entier est refusé
 			return nil, err
 		}
@@ -449,10 +452,27 @@ func (s Identity) ValidateBackends(content []byte) []ConfigProblem {
 	}
 	ps := ValidateConfig(ConfBackends, content)
 	ps = append(ps, s.platformNameCollisions(content)...)
+	ps = append(ps, reservedHostName(content)...)
 	if s.IsAdmin() { // identité à capacités admin : mêmes règles de forme que l'éditeur, sans les limites d'un utilisateur (règle unique v8, même code)
 		return ScrubProblems(ps)
 	}
 	return ScrubProblems(append(ps, userBackendProblems(content)...)) // jamais une valeur de l'utilisateur dans un message (S25)
+}
+
+// reservedHostName : « host » est le backend local implicite — aucun backend déclaré ne peut porter ce nom (sauf de type host).
+func reservedHostName(content []byte) []ConfigProblem {
+	var f struct {
+		Backends map[string]struct {
+			Type string `yaml:"type"`
+		} `yaml:"backends"`
+	}
+	if yaml.Unmarshal(content, &f) != nil {
+		return nil
+	}
+	if b, ok := f.Backends[HostBackendName]; ok && b.Type != "host" {
+		return []ConfigProblem{{Severity: SevError, Message: "backend « " + HostBackendName + " » : nom réservé au backend local — le choisir autrement"}}
+	}
+	return nil
 }
 
 // platformNameCollisions : un backend propre d'une identité qui voit ceux de la plateforme ne peut pas porter le nom de l'un d'eux (le backend de la plateforme l'emporte : le sien serait

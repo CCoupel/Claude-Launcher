@@ -1038,7 +1038,7 @@ func (u *userSpace) createCancel(id string) (any, error) {
 // proposeInit : à l'ouverture (état « ready »), évènement initProposal une fois par projet et par instance.
 func (u *userSpace) proposeInit(path string) {
 	t := u.term(path)
-	if t == nil || t.user == nil {
+	if t == nil || t.user == nil || t.user.host {
 		return
 	}
 	u.proposedMu.Lock()
@@ -1061,7 +1061,7 @@ func (u *userSpace) proposeInit(path string) {
 // initProposalAnswer : run → « /init-project » est tapé dans le leader et le marqueur retiré ; sinon plus de proposition avant le prochain lancement.
 func (u *userSpace) initProposalAnswer(a userProjArgs) (any, error) {
 	t := u.term(a.Path)
-	if t == nil || t.user == nil || !t.user.e.InitProposalPending(t.user.cat, t.user.nm) {
+	if t == nil || t.user == nil || t.user.host || !t.user.e.InitProposalPending(t.user.cat, t.user.nm) {
 		return map[string]any{"ok": false, "msg": "aucune proposition en attente"}, nil
 	}
 	u.proposedMu.Lock()

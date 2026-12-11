@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,6 +30,8 @@ type userOpen struct {
 	release func() // plafond d'exec : libéré à la fermeture de l'onglet
 	relOnce sync.Once
 	gateUID string
+	host    bool // projet de l'HÔTE du poste (backend local) : tmux local, jamais un moteur ; dir = son dossier réel
+	dir     string
 	created string // date de création de l'objet (pod ou conteneur) à l'ouverture : « la même session » au rattachement (#259)
 }
 
@@ -253,6 +257,9 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
+	if dir, ok := u.hostProjectDir(bn, cat, name); ok { // backend LOCAL « host » du poste : tmux local, aucun moteur
+		return u.openHostProject(id, bn, cat, name, dir)
+	}
 	es, _, _ := u.engines()
 	e, ok := es[bn]
 	if !ok {
@@ -430,4 +437,71 @@ func (u *userSpace) colorOfID(id string) string {
 		return "75"
 	}
 	return u.colorFor(id, nm)
+}
+
+// hostProjectDir : dossier réel d'un projet du backend local « host » de cette instance (hors cluster, identité du poste), s'il existe.
+func (u *userSpace) hostProjectDir(bn, cat, name string) (string, bool) {
+	bs, err := u.sp.LoadBackends()
+	if err != nil {
+		return "", false
+	}
+	isHost := false
+	for _, b := range bs {
+		isHost = isHost || (b.Name == bn && b.Type == "host")
+	}
+	st, serr := core.ResolveStation()
+	if !isHost || serr != nil || st.Identity.ID != u.sp.ID || core.InCluster() {
+		return "", false
+	}
+	return filepath.Join(st.Root, "PROJETS", cat, name), true
+}
+
+// openHostProject : ouvre (ou retrouve) l'onglet d'un projet de l'hôte du poste — même onglet (projTerm) que pour un conteneur, session tmux locale (prepareHostUser).
+func (u *userSpace) openHostProject(id, bn, cat, name, dir string) (any, error) {
+	if t := u.term(id); t != nil {
+		if !t.isReadOnly() && t.info().State != "error" {
+			return map[string]any{"tab": id}, nil
+		}
+		t.detach()
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return refusal("path", "invalid", "projet introuvable"), nil
+	}
+	uo := &userOpen{u: u, backend: bn, cat: cat, nm: name, host: true, dir: dir}
+	t := &projTerm{h: userHost{u}, user: uo, path: id, key: id, name: name, color: u.colorOfID(id), mode: core.LaunchNormal,
+		lines: make(chan string, 16), state: "opening", seen: map[string]bool{}, seeding: map[string]bool{},
+		carry: map[string][]byte{}, flushCh: make(chan struct{}, 1), stop: make(chan struct{}),
+		prepDone: make(chan struct{})}
+	u.tabs.mu.Lock()
+	if u.tabs.terms == nil {
+		u.tabs.terms = map[string]*projTerm{}
+	}
+	if u.tabs.terms[id] != nil {
+		u.tabs.mu.Unlock()
+		return map[string]any{"tab": id}, nil
+	}
+	u.tabs.terms[id] = t
+	u.tabs.order = append(u.tabs.order, id)
+	u.tabs.shut.Store(false)
+	u.tabs.mu.Unlock()
+	userTermPublishedHook.Get()(t)
+	userHost{u}.changed()
+	u.attnOnce.Do(func() { go u.attentionLoop() })
+	go func() {
+		defer t.endPrep()
+		t.run()
+		u.invalidateSoft("", nil)
+	}()
+	return map[string]any{"tab": id}, nil
+}
+
+// prepareHostUser : ouverture d'un projet de l'hôte pour l'identité du poste — démarrage tapé dans une session tmux locale, avec la configuration de SON espace.
+func (t *projTerm) prepareHostUser() error {
+	cfg := t.user.u.config()
+	synced := core.SyncLauncherEnv(cfg)
+	if !synced { // jamais de secret tapé dans la session (argv, scrollback, historique) : ouverture SANS eux, et on le dit
+		fmt.Fprintf(t, "\033[33m⚠ %s\033[0m\r\n", "variables du launcher (jeton GitHub, EXTRA_ENVS) non transmises : settings.json de claude non inscriptible — aucun secret n'est tapé dans la session")
+	}
+	start, copyInit := core.StartCommands(cfg, t.user.dir, latestTemplate(), t.mode)
+	return t.prepareHost(cfg, start, copyInit, synced)
 }

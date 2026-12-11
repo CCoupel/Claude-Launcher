@@ -293,7 +293,7 @@ func (t *projTerm) run() {
 	t.spawn(t.watcher)
 	for {
 		<-t.client.Done()
-		if t.user == nil || !t.userConnectionLost() {
+		if t.user == nil || t.user.host || !t.userConnectionLost() { // hôte : tmux local, pas de backend qui disparaisse
 			break
 		}
 		if !t.userReconnect() { // fermé, projet redémarré ou arrêté : la fin est déjà dite
@@ -306,6 +306,9 @@ func (t *projTerm) run() {
 
 // prepare : backend, script de démarrage, conteneur ou session de l'hôte.
 func (t *projTerm) prepare() error {
+	if t.user != nil && t.user.host {
+		return t.prepareHostUser()
+	}
 	if t.user != nil {
 		return t.prepareUser()
 	}
@@ -377,11 +380,11 @@ func (t *projTerm) prepareHost(cfg core.Config, start, copyInit string, synced b
 	if hostRefused() {
 		return fmt.Errorf("exécution sur l'hôte impossible sous Windows : choisir un backend conteneur (F2)")
 	}
-	if who := core.ForeignOwner(t.path); who != "" {
+	if who := core.ForeignOwner(t.fsPath()); who != "" {
 		return fmt.Errorf("projet en cours dans un conteneur, piloté par %s — le fermer là-bas ou F2 pour le rejoindre sur ce backend", who)
 	}
 	t.mu.Lock()
-	t.sock, t.sess = deskSocket(), hostSession(t.path)
+	t.sock, t.sess = deskSocket(), hostSession(t.fsPath())
 	t.win = "=" + t.sess + ":"
 	t.host.Store(true) // en DERNIER : qui voit host voit déjà socket et session (lecteurs hors verrou)
 	t.mu.Unlock()
@@ -390,7 +393,7 @@ func (t *projTerm) prepareHost(cfg core.Config, start, copyInit string, synced b
 		return nil
 	}
 	w, h := t.size()
-	if out, err := t.localTmux("new-session", "-d", "-s", t.sess, "-x", strconv.Itoa(w), "-y", strconv.Itoa(h), "-c", t.path).CombinedOutput(); err != nil {
+	if out, err := t.localTmux("new-session", "-d", "-s", t.sess, "-x", strconv.Itoa(w), "-y", strconv.Itoa(h), "-c", t.fsPath()).CombinedOutput(); err != nil {
 		// has-session puis new-session n'est pas atomique : un autre ouvreur du même projet (clic doublé, reprise après
 		// « ignorer », autre fenêtre) a pu créer la session entre les deux. Elle existe : on s'y rattache — SANS retaper le
 		// démarrage, que son créateur envoie. (new-session -A détacherait au contraire les clients déjà attachés.)
@@ -403,14 +406,14 @@ func (t *projTerm) prepareHost(cfg core.Config, start, copyInit string, synced b
 	_ = t.localTmux("set-option", "-p", "-t", t.win, "window-style", "bg=colour"+t.col()).Run()
 	// jeton claude collé du compte qui ouvre (#290, parité avec le conteneur) : posé dans l'environnement de la session par fichier de commandes sur tmpfs (jamais en argv ni tapé),
 	// puis le shell est relancé pour l'hériter ; sans jeton collé, les identifiants du hub restent ceux que claude lit
-	if tok := t.a.adminTokenForOpen(t.path); tok != "" {
+	if tok := t.hostClaudeToken(); tok != "" {
 		if err := setHostClaudeToken(t.localTmux, "="+t.sess, tok); err != nil {
 			fmt.Fprintf(t, "\033[33m⚠ %s\033[0m\r\n", "jeton claude non transmis à la session : "+core.ScrubMessage(err.Error()))
 		} else {
-			_ = t.localTmux("respawn-pane", "-k", "-t", t.win, "-c", t.path).Run()
+			_ = t.localTmux("respawn-pane", "-k", "-t", t.win, "-c", t.fsPath()).Run()
 		}
 	}
-	keys := core.HostStartKeys(cfg, t.path, start, copyInit, synced)
+	keys := core.HostStartKeys(cfg, t.fsPath(), start, copyInit, synced)
 	if out, err := t.localTmux("send-keys", "-t", t.win, keys, "Enter").CombinedOutput(); err != nil {
 		// session créée mais démarrage non envoyé : la laisser vivante ferait rattacher les ouvertures suivantes à un
 		// terminal vide (has-session / « duplicate session » réussissent) — on la supprime, la prochaine ouverture repart de zéro
@@ -418,6 +421,23 @@ func (t *projTerm) prepareHost(cfg core.Config, start, copyInit string, synced b
 		return fmt.Errorf("send-keys : %s", strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// fsPath : dossier réel du projet — son chemin pour la coque, le dossier de l'hôte du poste pour un projet de l'instance (dont l'identifiant n'est pas un chemin).
+func (t *projTerm) fsPath() string {
+	if t.user != nil && t.user.host {
+		return t.user.dir
+	}
+	return t.path
+}
+
+// hostClaudeToken : jeton claude collé du compte qui ouvre un projet de l'HÔTE — celui de l'identité de l'instance (coffre), ou, pour un onglet de la coque, celui de l'admin connecté.
+func (t *projTerm) hostClaudeToken() string {
+	if t.user != nil {
+		tok, _ := t.user.u.claudeForOpen()
+		return tok
+	}
+	return t.a.adminTokenForOpen(t.path)
 }
 
 // setHostClaudeToken : pose (tok) ou retire (tok vide) CLAUDE_CODE_OAUTH_TOKEN dans l'environnement de la session tmux de l'hôte — jamais dans l'argv.
@@ -1452,8 +1472,8 @@ func (t *projTerm) registry() []core.Teammate {
 	}
 	t.mu.Unlock()
 	var r []core.Teammate
-	if t.user == nil {
-		r = core.ReadTeammates(t.path)
+	if t.user == nil || t.user.host { // l'hôte du poste est celui de l'identité : son ~/.claude est le sien
+		r = core.ReadTeammates(t.fsPath())
 	}
 	t.mu.Lock()
 	t.reg, t.regAt = r, time.Now()
@@ -1481,11 +1501,11 @@ func (t *projTerm) teamRows() []core.TeamLine {
 // findTeam : config.json de la team du projet (compté pour les tests : une
 // recherche par tour).
 func (t *projTerm) findTeam() string {
-	if t.user != nil { // jamais le ~/.claude du serveur pour un projet d'utilisateur
+	if t.user != nil && !t.user.host { // jamais le ~/.claude du serveur pour un projet d'utilisateur
 		return ""
 	}
 	atomic.AddInt32(&t.finds, 1)
-	return core.FindTeamConfig(t.path)
+	return core.FindTeamConfig(t.fsPath())
 }
 
 // heartbeat : propriétaire (#48) ; si un autre launcher a pris la main,
@@ -1520,8 +1540,8 @@ func (t *projTerm) relayout(force bool) {
 		ids.WriteString(p.ID + "\n")
 	}
 	tp := ""
-	if t.user == nil { // jamais le ~/.claude du serveur pour un projet d'utilisateur
-		tp = core.FindTeamConfig(t.path)
+	if t.user == nil || t.user.host { // jamais le ~/.claude du serveur pour un projet d'utilisateur ; l'hôte du poste est celui de l'identité
+		tp = core.FindTeamConfig(t.fsPath())
 	}
 	if tp == "" && force {
 		t.hs().setMsg("Relayout : aucune team trouvée pour " + t.name)
