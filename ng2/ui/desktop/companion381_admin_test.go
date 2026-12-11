@@ -59,16 +59,32 @@ func TestAdminSansUtilisateurLeCompagnonDuBackendEstReconcilieAuDemarrage381(t *
 	if err := os.WriteFile(core.BackendsPath(), []byte("backends:\n  d:\n    type: docker\n    volume: vol\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// chaque identité (l'admin GitHub github-3333 ET local-admin) a SON compagnon, au nom propre (CompanionObjName) et à l'étiquette cl.user propre : un seul compagnon, ou celui d'une autre identité, ne suffit pas
+	want := map[string]string{}
+	for _, uid := range []string{"github-3333", "local-admin"} {
+		want[uid] = core.CompanionObjName(uid, "d")
+	}
+	var calls []string
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
 		b, _ := os.ReadFile(filepath.Join(d, "calls.log"))
-		for _, l := range strings.Split(string(b), "\n") {
-			if strings.Contains(l, "run ") && strings.Contains(l, "--files-") {
-				return
+		calls = strings.Split(string(b), "\n")
+		missing := ""
+		for uid, name := range want {
+			ok := false
+			for _, l := range calls {
+				if strings.Contains(l, "run ") && strings.Contains(l, name) && strings.Contains(l, "cl.user="+uid) {
+					ok = true
+				}
 			}
+			if !ok {
+				missing += uid + " "
+			}
+		}
+		if missing == "" {
+			return
 		}
 		time.Sleep(25 * time.Millisecond) // sondage borné d'une condition, pas une attente fixe
 	}
-	b, _ := os.ReadFile(filepath.Join(d, "calls.log"))
-	t.Fatalf("#381 : aucun compagnon créé pour le backend « d » de l'identité admin (projet présent, zéro requête de client). Appels docker : %q", string(b))
+	t.Fatalf("#381 : compagnon manquant pour une identité admin (attendus %v, projet présent, zéro requête de client). Appels docker : %q", want, strings.Join(calls, "\n"))
 }
