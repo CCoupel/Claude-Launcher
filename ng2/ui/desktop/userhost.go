@@ -34,6 +34,9 @@ func (u *userSpace) askCloseHost(id, name, dir string) (any, error) {
 		return map[string]any{"msg": name + " : fermeture déjà en cours"}, nil
 	}
 	t := u.term(id)
+	if t != nil && t.info().State == "opening" { // l'ouverture crée encore la session : un retrait de l'onglet maintenant la laisserait vivre sans onglet (fermeture ignorée en silence)
+		return map[string]any{"msg": name + " : ouverture en cours — ferme-le quand l'onglet est prêt"}, nil
+	}
 	alive := hostSessionAlive(deskSocket(), hostSession(dir))
 	pl := userClosePlan{id: id, name: name, hostDir: dir, session: alive, tab: t != nil}
 	switch {

@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -55,5 +56,26 @@ func TestGardeAncienConteneurV7DeplacerSupprimer14(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // docker absent : rien à garder
 	if m, d = blockers(); m != "" || d != "" {
 		t.Fatalf("docker absent : move=%q delete=%q", m, d)
+	}
+}
+
+// Fermer un projet du poste PENDANT son ouverture : refusé nommément (jamais « onglet fermé » alors que l'ouverture crée encore la session et la laisse vivre sans onglet).
+func TestFermerPendantLOuvertureEstRefuse14(t *testing.T) {
+	u, dir := hostStation14(t)
+	fakeClaudeSession214(t)
+	id := core.UserProjectID("host", "INFRA", "alpha")
+	if r, _ := u.openUserProject(id); r.(map[string]any)["tab"] != id {
+		t.Fatalf("ouverture : %v", r)
+	}
+	tt := u.term(id)
+	until353(t, "onglet prêt", func() bool { return tt.info().State == "ready" })
+	tt.setState("opening", "") // l'ouverture est (re)vue en cours
+	res, _ := u.askCloseHost(id, "alpha", dir)
+	if m, _ := res.(map[string]any); !strings.Contains(fmt.Sprint(m["msg"]), "ouverture en cours") || u.term(id) == nil {
+		t.Fatalf("fermeture pendant l'ouverture : %v (onglet retiré=%v)", res, u.term(id) == nil)
+	}
+	tt.setState("ready", "")
+	if res, _ = u.askCloseHost(id, "alpha", dir); res.(map[string]any)["question"] == nil {
+		t.Errorf("onglet prêt : question de fermeture attendue, reçu %v", res)
 	}
 }
