@@ -683,10 +683,10 @@ function stBackendForm(b) {
       try { const o = JSON.parse(v); if (typeof o !== 'object' || Array.isArray(o)) throw new Error('un objet est attendu'); b.pod = o; } catch (e) { b._podErr = e.message; }
     }, 5, '{ "nodeSelector": { … } }')), us ? 'objet JSON : resources, nodeSelector, affinity' : 'objet JSON (nodeSelector, tolerations, resources…)']);
   }
-  if (us && b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) rows.push(['Compagnon', stCompanionRow(b), 'lit et écrit les fichiers des projets (réglages), vérifie (git) et supprime leurs dossiers ; jamais de démarrage du projet']);
+  if (b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) rows.push(['Compagnon', stCompanionRow(b), 'lit et écrit les fichiers des projets (réglages), vérifie (git) et supprime leurs dossiers ; jamais de démarrage du projet']);
   rows.push(['', stCheck(d.defaults.backend === b.name && !!b.name, 'backend par défaut', (v) => { if (v) d.defaults.backend = b.name; else if (d.defaults.backend === b.name) d.defaults.backend = ''; stRenderFoot(); })]);
   body.appendChild(stForm(rows, ST_FIELDS));
-  { const rs = us && b._orig && ST.states[b._orig]; if (rs && rs.state === 'refused' && rs.reason === 'shared') body.appendChild(el('div', 'stwarn', '✗ Backend refusé' + (rs.since ? stDepuis(rs.since) : '') + ' : ' + (rs.text || 'volume non partagé') + ' Ses projets restent intacts (rien n\'est arrêté ni supprimé) ; seul « Fermer » reste permis. Ouvrir, réglages, création et suppression sont refusés. Après correction, « Tester » lève le refus.')); }
+  { const rs = b._orig && ST.states[b._orig]; if (rs && rs.state === 'refused' && rs.reason === 'shared') body.appendChild(el('div', 'stwarn', '✗ Backend refusé' + (rs.since ? stDepuis(rs.since) : '') + ' : ' + (rs.text || 'volume non partagé') + ' Ses projets restent intacts (rien n\'est arrêté ni supprimé) ; seul « Fermer » reste permis. Ouvrir, réglages, création et suppression sont refusés. Après correction, « Tester » lève le refus.')); }
   { const sm = b._orig && ST.secretsMissing && ST.secretsMissing[b._orig]; if (sm) body.appendChild(el('div', 'stwarn', '⚠ ' + String(sm))); } // secret manquant : dit clairement, avec où le déposer
   // identifiants (#194, #193) : juste sous les champs de connexion ; le coffre exige un backend déjà déclaré
   if (!b._orig && (t === 'k8s' || t === 'podman' || t === 'docker')) { // création atomique : secrets collés dans la fiche (#257)
