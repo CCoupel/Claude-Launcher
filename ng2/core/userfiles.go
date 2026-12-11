@@ -49,6 +49,9 @@ func parseRange(h string, size int64) (off, n int64, ok bool) {
 		if k > size {
 			k = size
 		}
+		if k <= 0 { // fichier vide : aucune plage satisfaisable
+			return 0, 0, false
+		}
 		return size - k, k, true
 	}
 	st, err := strconv.ParseInt(a, 10, 64)

@@ -32,9 +32,10 @@ const companionOpenStatSrc = `t="$p/$2"; [ -e "$t" ] || exit 20
 rt=$(realpath -- "$t") || exit 4; case "$rt" in "$p"/*) ;; *) exit 4 ;; esac
 printf '%s\n%s\n' "$(stat -c %s -- "$rt")" "${rt#"$p"/}"`
 
-// companionOpenStreamSrc : mêmes gardes puis le flux : $3 = premier octet (1 = début), $4 = nombre d'octets (0 = jusqu'à la fin).
+// companionOpenStreamSrc : mêmes gardes puis le flux : $3 = premier octet (1 = début), $4 = nombre d'octets (0 = jusqu'à la fin), $5 = chemin réel relatif vérifié.
 const companionOpenStreamSrc = `t="$p/$2"; [ -f "$t" ] && [ ! -L "$t" ] || exit 5
 rt=$(realpath -- "$t") || exit 4; case "$rt" in "$p"/*) ;; *) exit 4 ;; esac
+[ "${rt#"$p"/}" = "$5" ] || exit 4 # le chemin réel est celui qui a passé les refus (cachés, sensibles) à l'étape de taille : un lien substitué entre-temps est refusé
 if [ "$4" = 0 ]; then exec tail -c +"$3" -- "$rt"; else tail -c +"$3" -- "$rt" | head -c "$4"; fi`
 
 func (f companionFiles) Open(ctx context.Context, cat, proj, rel string, off, n int64) (io.ReadCloser, int64, error) {
@@ -87,7 +88,7 @@ func (f companionFiles) Open(ctx context.Context, cat, proj, rel string, off, n 
 	if n < 0 || n > size-off {
 		n = size - off
 	}
-	rc, err := f.E.companionStream(ctx, int(uid), int(gid), cat, proj, companionOpenStreamSrc, rel, strconv.FormatInt(off+1, 10), strconv.FormatInt(n, 10))
+	rc, err := f.E.companionStream(ctx, int(uid), int(gid), cat, proj, companionOpenStreamSrc, rel, strconv.FormatInt(off+1, 10), strconv.FormatInt(n, 10), l[1])
 	if err != nil {
 		return nil, size, err
 	}

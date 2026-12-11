@@ -343,7 +343,7 @@ func (b BackendConf) userHostGate() error {
 	if !b.owned() || (b.Type != "docker" && b.Type != "podman") {
 		return nil
 	}
-	if b.localEngine() {
+	if b.localEngine() || !b.user { // backend de la plateforme : ses hôtes sont ceux de l'administrateur, pas du réseau d'un utilisateur
 		return nil
 	}
 	return CheckUserHost(b.Host)

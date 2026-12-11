@@ -965,7 +965,7 @@ func (e Engine) cli(args ...string) []string { return e.cliT(false, args...) }
 // Par ssh, la commande distante est une seule chaîne passée au shell distant :
 // chaque argument y est protégé.
 func (e Engine) cliT(tty bool, args ...string) []string {
-	if e.B.owned() && (e.B.Type == "docker" || e.B.Type == "podman") {
+	if e.B.owned() && (e.B.Type == "docker" || e.B.Type == "podman") && (e.B.user || e.B.Host == "") { // backend de la plateforme AVEC hôte : son chemin d'origine (TLS et contexte de la plateforme), inchangé
 		return e.userCli(args)
 	}
 	switch e.B.Type {

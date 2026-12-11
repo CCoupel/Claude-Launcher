@@ -112,17 +112,18 @@ func (s Identity) MoveProjectJournaled(ctx context.Context, e Engine, cat, name,
 			return MoveResult{Msg: "un projet porte déjà ce nom"}
 		}
 	}
-	if p := s.PendingMoveOf(e.B.Name, cat, name); p != nil {
-		return MoveResult{Msg: "un déplacement inachevé existe pour ce projet : reprenez-le ou annulez-le", Step: p.Step}
-	}
 	image := e.objectImage(obj) // l'image du projet suit le déplacement (les options par projet ne suivent pas : à refaire)
 	if image == "" {
 		image = s.UserDefaultImageOf()
 	}
 	ent := &MoveEntry{ID: newMoveID(), From: cat + "/" + name, To: newCat + "/" + newName, Backend: e.B.Name, Done: []string{}, State: "running",
 		Detail: map[string]string{"image": image}, At: time.Now().UTC().Format(time.RFC3339)}
-	if err := s.editMoves(func(m []MoveEntry) []MoveEntry { return append(m, *ent) }); err != nil {
+	busy, err := s.claimMove(*ent)
+	if err != nil {
 		return MoveResult{Msg: err.Error()}
+	}
+	if busy != nil {
+		return MoveResult{Msg: "un déplacement inachevé existe pour ce projet : reprenez-le ou annulez-le", Step: busy.Step}
 	}
 	return s.runMove(ctx, e, ent, false)
 }
@@ -217,17 +218,10 @@ func (s Identity) moveStep(ctx context.Context, e Engine, ent *MoveEntry, step s
 		}
 		return MoveSealed(ctx, pf, key, e.B.uid, e.B.Name, cat, name, nc, nn)
 	case userMoveCtr:
-		if !undo { // nouvel objet AVANT de retirer l'ancien : un échec ne perd pas le projet
-			if err := e.CreateUserProject(nc, nn, ent.Detail["image"]); err != nil && !strings.Contains(strings.ToLower(err.Error()), "existe") {
-				return err
-			}
-			return e.removeObject(e.ObjectName(cat, name))
-		}
-		// undo : recrée l'objet d'origine (cat/name ici = destination → origine inversés : nc/nn est l'origine), retire celui de la destination
-		if err := e.CreateUserProject(nc, nn, ent.Detail["image"]); err != nil && !strings.Contains(strings.ToLower(err.Error()), "existe") {
-			return err
-		}
-		return e.removeObject(e.ObjectName(cat, name))
+		// non-undo : nouvel objet (nc/nn) AVANT de retirer l'ancien (cat/name) ; undo : (après l'inversion) recrée l'origine (nc/nn), retire la destination (cat/name)
+		return ctrStep(func() error { return e.CreateUserProject(nc, nn, ent.Detail["image"]) },
+			func() error { return e.ownerOf(e.ObjectName(nc, nn)) },
+			func() error { return e.removeObject(e.ObjectName(cat, name)) })
 	}
 	return fmt.Errorf("étape inconnue : %s", step)
 }
@@ -280,4 +274,33 @@ func (s Identity) MoveProject(e Engine, cat, name, newCat, newName string) error
 		return nil
 	}
 	return errors.New(r.Msg)
+}
+
+// ctrStep : créer le nouvel objet, PUIS retirer l'ancien. Une vraie erreur de création n'avale jamais rien : l'ancien objet reste. « Nom déjà pris » n'est accepté (reprise
+// après arrêt) que si l'objet existant est bien le nôtre (owner).
+func ctrStep(create, owner, remove func() error) error {
+	if err := create(); err != nil {
+		var taken *nameTakenError
+		if !errors.As(err, &taken) {
+			return err
+		}
+		if oerr := owner(); oerr != nil {
+			return err
+		}
+	}
+	return remove()
+}
+
+// claimMove : contrôle ET ajout sous le même verrou du journal — deux déplacements simultanés d'un même projet ne créent qu'une entrée. busy : entrée déjà présente.
+func (s Identity) claimMove(ent MoveEntry) (busy *MovePending, err error) {
+	err = s.editMoves(func(m []MoveEntry) []MoveEntry {
+		for _, x := range m {
+			if x.Backend == ent.Backend && (x.From == ent.From || x.To == ent.From || x.From == ent.To || x.To == ent.To) {
+				busy = pendingOfSteps(x, userMoveOrder)
+				return m
+			}
+		}
+		return append(m, ent)
+	})
+	return busy, err
 }
