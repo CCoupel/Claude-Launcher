@@ -207,6 +207,9 @@
 | tests/procedures/ui-desktop/admin-compagnon-381/ | procedure | ui-desktop | Compagnon de fichiers de l'identité admin reconcilie au demarrage (#381) | regression | |
 | tests/procedures/ui-desktop/parite-admin-297/ | procedure | ui-desktop | Parite admin = utilisateur, une seule pile de gestion de projet (#297) | feature | |
 | tests/procedures/ui-desktop/fichiers-compagnon-381/ | procedure | ui-desktop | Fichiers par le compagnon et l'adaptateur local, /files, deplacement (#381, #298) | feature | |
+| tests/procedures/ui-desktop/poste-natif-299/ | procedure | ui-desktop | Launcher natif : identité du poste (modes A/B), hub, fenêtre, exe Windows, /files forme SaaS (#299) | feature | |
+| ng2/core/station299_test.go | integration | core | Identité du mode poste : modes A et B, refus nommés, racines, jetons (#299) | feature | |
+| ng2/core/envtrust_seal14_test.go | integration | core | Approbation du chemin natif par le sceau, déplacement conservant l'approbation (#299) | feature | |
 | ng2/specs/files13/ | integration | core | Interface fichiers d'un projet : gardes de l'adaptateur LOCAL (#381) | feature | |
 | ng2/specs/move13/ | integration | core | Deplacement avec sceau d'approbation relie au nouveau chemin, undo (#381) | feature | |
 | ng2/specs/read13/ | integration | core | Lecture d'un projet par l'interface fichiers : carte, equipe, arbre, adaptateur local (#298) | feature | |
