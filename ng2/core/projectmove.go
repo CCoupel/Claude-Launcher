@@ -990,7 +990,15 @@ func doStep(env MoveEnv, e *MoveEntry, step string) error {
 func undoStep(env MoveEnv, e *MoveEntry, step string) error {
 	switch step {
 	case MoveStepDir:
-		return undoMoveDir(env, e)
+		if err := undoMoveDir(env, e); err != nil {
+			return err
+		}
+		// l'approbation suit le dossier : le retour arrière de « trust » (qui précède celui de « dir ») ne trouvait pas encore le dossier à
+		// l'origine ; le sceau, relié à To, est rebranché sur From maintenant que le dossier y est (sceau absent, forgé ou périmé : rien n'est relié)
+		if _, err := MoveTrustEntry(e.To, e.From); err != nil && !errors.Is(err, ErrTrustBroken) {
+			return err
+		}
+		return nil
 	case MoveStepAssign:
 		return moveAssignment(e.To, e.From)
 	case MoveStepConf:
@@ -998,11 +1006,7 @@ func undoStep(env MoveEnv, e *MoveEntry, step string) error {
 	case MoveStepHistory:
 		return moveHistory(env, e.To, e.From)
 	case MoveStepTrust:
-		_, err := MoveTrustEntry(e.To, e.From)
-		if errors.Is(err, ErrTrustBroken) && !HasEnv(e.From) {
-			return nil
-		}
-		return err
+		return nil // rebranché par l'annulation de « dir » : le dossier n'est pas encore revenu à l'origine ici
 	}
 	return nil
 }
