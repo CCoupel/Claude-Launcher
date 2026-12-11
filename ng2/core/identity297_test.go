@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,20 +64,22 @@ func TestIdentite297CoffreDuJetonClaudeDeLAdminEstCeluiDeSonIdentite(t *testing.
 func TestIdentite297RegistreCommunDApprobationNEstPlusLu(t *testing.T) {
 	s15Setup(t)
 	proj := filepath.Join(t.TempDir(), "PROJETS", "cat", "proj")
-	if err := os.MkdirAll(proj, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(proj, ".claude-launcher"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(proj, "env.yaml"), []byte("image: debian:12\n"), 0o644); err != nil {
+	if err := os.WriteFile(EnvPath(proj), []byte("image: debian:12\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := setTrust(proj, &TrustEntry{State: TrustAccepted, SHA: EnvFilesSHA(proj)}); err != nil {
+	// registre commun résiduel (v7) : une entrée « acceptée » pour ce projet
+	residual := `{"` + RemotePath(proj) + `":{"state":"accepted","sha":"` + EnvFilesSHA(proj) + `"}}`
+	if err := os.WriteFile(filepath.Join(Ng2ConfigDir(), "trust.json"), []byte(residual), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(Ng2ConfigDir(), "trust.json")); err != nil {
-		t.Skipf("le registre commun n'est plus écrit (%v) : rien à vérifier", err)
+	if got := EnvTrust(proj); got != TrustPending {
+		t.Errorf("projet approuvé par le registre commun : état %q (attendu pending : le registre n'est plus lu, approbation scellée par projet)", got)
 	}
-	if got := EnvTrust(proj); got == TrustAccepted {
-		t.Errorf("projet approuvé par le registre commun : état %q (le registre n'est plus lu, approbation scellée par projet)", got)
+	if _, err := LoadEnv(proj); !errors.Is(err, ErrEnvNotApproved) {
+		t.Errorf("LoadEnv applique l'environnement sur la foi du registre résiduel : %v", err)
 	}
 }
 
