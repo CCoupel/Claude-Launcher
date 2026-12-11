@@ -1,8 +1,10 @@
 package desktop
 
 import (
+	"encoding/json"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"claude-launcher-ng2/core"
@@ -84,4 +86,77 @@ func hostSessions() map[string]bool {
 		m[l] = true
 	}
 	return m
+}
+
+// hostOpen : le projet de l'hôte est ouvert ici (onglet de l'instance) ou vivant (session tmux locale).
+func (u *userSpace) hostOpen(id, dir string) bool {
+	return u.term(id) != nil || hostSessionAlive(deskSocket(), hostSession(dir))
+}
+
+// hostMoveEnv : l'environnement des gardes (écriture de l'env.yaml, déplacement) pour l'hôte du poste — « ouvert » = onglet ou session locale ; propriétaire d'un autre launcher
+// et conteneur actif : mêmes vérifications que partout (core).
+func (u *userSpace) hostMoveEnv(id string) core.MoveEnv {
+	st, _ := core.ResolveStation()
+	return core.MoveEnv{Roots: []string{filepath.Join(st.Root, "PROJETS")}, OpenHere: func(path string) bool { return u.hostOpen(id, path) }}
+}
+
+// hostProjectSettings : réglages d'un projet de l'hôte — mêmes champs que l'admin (core.ReadProjectSettings), formulaire verrouillé (envLocked) tant que le projet est ouvert
+// ou actif ailleurs (#216, pour toute identité).
+func (u *userSpace) hostProjectSettings(id, dir string, raw json.RawMessage) (any, error) {
+	var in struct {
+		Changes []core.ConfigChange `json:"changes"`
+	}
+	_ = json.Unmarshal(raw, &in)
+	s := core.ReadProjectSettings(dir, core.LoadConfig(), in.Changes)
+	s.Assigned, s.Backend = true, core.HostBackendName
+	s.Backends = []string{core.HostBackendName}
+	b, _ := json.Marshal(s)
+	out := map[string]any{}
+	_ = json.Unmarshal(b, &out)
+	open := u.hostOpen(id, dir)
+	why := ""
+	if blockers := core.EnvEditBlockers(u.hostMoveEnv(id), dir); len(blockers) > 0 {
+		why = core.EnvEditMessage(blockers)
+	}
+	out["open"], out["envLocked"], out["envLockReason"] = open, why != "", why
+	return out, nil
+}
+
+// hostProjectApply : applique les réglages d'un projet de l'hôte (core.ApplyProjectSettings, comme l'admin) ; le backend d'un projet existant ne change pas.
+func (u *userSpace) hostProjectApply(id, dir string, raw json.RawMessage) (any, error) {
+	var in core.ProjectChange
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, fmt.Errorf("projectApply : arguments invalides : %v", err)
+	}
+	if in.Backend != nil && *in.Backend != core.HostBackendName {
+		return map[string]any{"ok": false, "field": "backend", "msg": msgBackendFixed}, nil
+	}
+	env := u.hostMoveEnv(id)
+	var envWarns []string
+	in.EnvGuard = func() []string {
+		b, w := core.EnvEditCheck(env, dir)
+		envWarns = w
+		if (in.Backend != nil || in.Image != nil) && len(w) > 0 {
+			b = append(b, core.EnvBlockUnknown)
+		}
+		return b
+	}
+	in.EnvRecheck = func() []string { return core.EnvEditBlockers(core.MoveEnv{OpenHere: env.OpenHere}, dir) } // revérification rapide sous verrou : l'état local seulement
+	r := core.ApplyProjectSettings(dir, u.hostOpen(id, dir), in)
+	if r.Color {
+		u.cfgForget()
+		u.invalidate()
+		if t := u.term(id); t != nil {
+			t.setColor(u.colorOfID(id))
+			t.applyNow()
+		}
+		userHost{u}.changed()
+	}
+	b, _ := json.Marshal(r)
+	out := map[string]any{}
+	_ = json.Unmarshal(b, &out)
+	if len(envWarns) > 0 && r.OK {
+		out["warn"] = envWarns[0]
+	}
+	return out, nil
 }

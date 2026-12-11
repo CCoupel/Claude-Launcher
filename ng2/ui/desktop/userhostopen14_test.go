@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -171,4 +172,72 @@ func TestLignesDesProjetsDeLHote(t *testing.T) {
 	_, _ = u.openUserProject(id)
 	until353(t, "session tmux de l'hôte", func() bool { return hostSessionAlive(deskSocket(), hostSession(dir)) })
 	until353(t, "ligne en marche et ouverte", func() bool { r := find(); return r != nil && !r.Stopped && r.Open })
+}
+
+// Réglages d'un projet de l'hôte par l'instance : mêmes champs que l'admin, couleur écrite dans le config.conf du poste (par nom) et reprise par la ligne ;
+// 🔒 #216 : projet ouvert ⇒ envLocked côté serveur et écriture de l'env.yaml refusée (toute identité).
+func TestReglagesDUnProjetDeLHote(t *testing.T) {
+	sandbox(t, "", "alpha")
+	fakeClaudeSession214(t)
+	core.ResetStationForTest()
+	t.Cleanup(core.ResetStationForTest)
+	base := t.TempDir()
+	t.Setenv("CL_ROOT_BASE", base)
+	t.Setenv(core.IdentityVar, "local-admin")
+	dir := filepath.Join(base, "local-admin", "PROJETS", "INFRA", "alpha")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var h spaceHub
+	u := h.get(core.StationIdentity(), "")
+	t.Cleanup(u.closeTerms)
+	id := core.UserProjectID("host", "INFRA", "alpha")
+	call := func(method string, args map[string]any) map[string]any {
+		args["path"] = id
+		b, _ := json.Marshal(args)
+		res, err := u.dispatch(webCall{}, method, b)
+		if err != nil {
+			t.Fatalf("%s : %v", method, err)
+		}
+		m, _ := res.(map[string]any)
+		if m == nil {
+			bb, _ := json.Marshal(res)
+			_ = json.Unmarshal(bb, &m)
+		}
+		return m
+	}
+	s := call("projectSettings", map[string]any{})
+	if s["backend"] != "host" || s["envLocked"] != false || s["open"] != false {
+		t.Fatalf("réglages fermés : %v", s)
+	}
+	if r := call("projectApply", map[string]any{"color": "22"}); r["ok"] != true {
+		t.Fatalf("couleur refusée : %v", r)
+	}
+	u.invalidate()
+	var color string
+	for _, r := range u.rows() {
+		if r.Path == id {
+			color = r.Color
+		}
+	}
+	if color != core.Colour256Hex("22") {
+		t.Errorf("couleur de la ligne = %q, attendu celle de l'indice 22", color)
+	}
+	if r := call("projectApply", map[string]any{"backend": "srv1"}); r["ok"] != false || r["field"] != "backend" {
+		t.Errorf("changement de backend accepté : %v", r)
+	}
+	// projet ouvert : verrou côté serveur
+	_, _ = u.openUserProject(id)
+	until353(t, "session tmux de l'hôte", func() bool { return hostSessionAlive(deskSocket(), hostSession(dir)) })
+	s = call("projectSettings", map[string]any{})
+	if s["envLocked"] != true || s["open"] != true || s["envLockReason"] == "" {
+		t.Errorf("projet ouvert non verrouillé : %v", s)
+	}
+	r := call("projectApply", map[string]any{"env": map[string]any{"changes": []map[string]any{{"op": "set", "at": []string{"image"}, "value": "ubuntu:24.04"}}}})
+	if r["ok"] != false || r["field"] != "env" {
+		t.Errorf("env.yaml écrit projet ouvert : %v", r)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".claude-launcher", "env.yaml")); err == nil {
+		t.Error("env.yaml créé malgré le verrou")
+	}
 }

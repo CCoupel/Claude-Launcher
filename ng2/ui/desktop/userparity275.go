@@ -437,11 +437,29 @@ func (u *userSpace) config() core.Config {
 			cfg.ProjectHideIdle[k] = v[2]
 		}
 	}
+	var station *core.Config // projets de l'hôte du poste : réglages d'affichage du config.conf du poste, par nom de projet (comme avant)
 	for _, d := range u.proj.disc {
 		if d == nil {
 			continue
 		}
 		for _, p := range d.projects {
+			if p.Backend == core.HostBackendName {
+				if station == nil {
+					c := core.LoadConfig()
+					station = &c
+				}
+				hid := core.UserProjectID(p.Backend, p.Category, p.Project)
+				if v, ok := station.ProjectColors[p.Project]; ok {
+					cfg.ProjectColors[hid] = v
+				}
+				if v, ok := station.ProjectLayouts[p.Project]; ok {
+					cfg.ProjectLayouts[hid] = v
+				}
+				if v, ok := station.ProjectHideIdle[p.Project]; ok {
+					cfg.ProjectHideIdle[hid] = v
+				}
+				continue
+			}
 			if p.Color != "" {
 				cfg.ProjectColors[core.UserProjectID(p.Backend, p.Category, p.Project)] = p.Color
 			}
