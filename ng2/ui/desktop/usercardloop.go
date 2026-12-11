@@ -18,6 +18,9 @@ func (u *userSpace) selectCard(id string) {
 	}
 	u.tabs.mu.Unlock()
 	u.tabs.cardOnce.Do(func() { go u.cardLoop() })
+	if u.onSelect != nil {
+		u.onSelect(id)
+	}
 }
 
 // kickCard : relecture immédiate de la carte sélectionnée (après un démarrage, une fermeture, un changement d'état).

@@ -174,6 +174,7 @@ func injectBase(page []byte, base string) []byte {
 var adminShellMethods = map[string]bool{
 	"configFiles": true, "configOpen": true, "configValidate": true, "configSave": true, "configModel": true, "configApply": true,
 	"backendSecretSet": true, "backendSecretGet": true, "backendSecretDelete": true, "backendTest": true, "backendKnownHostsSet": true, "backendHostScan": true,
+	"setTheme": true, // thème de la barre de titre de la fenêtre NATIVE : la règle d'origine par appel (DispatchFrom) le refuse à un client web ; jamais servi par l'instance à l'admin
 	"claudeTokenStatus": true, "claudeTokenSet": true, "claudeTokenDelete": true, "claudeUsageRefresh": true, // jeton Claude du compte : repli sur les identifiants du hub (adminclaude.go), mutualisé plus tard
 }
 

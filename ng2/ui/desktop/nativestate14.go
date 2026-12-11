@@ -25,6 +25,7 @@ func (a *App) uiState() userSnapshot {
 // bridgeInstanceEvents : les évènements de l'instance du poste (état, onglets, création…) vont à la fenêtre et aux navigateurs de la coque — comme ceux d'une identité sur un
 // serveur, sans second chemin d'émission.
 func (a *App) bridgeInstanceEvents() {
+	a.local.webUI, a.local.onSelect = a.WebUI, a.noteSelect
 	a.local.emitTo = func(uid, name string, data any) {
 		if uid != core.StationIdentity().ID || a.emit == nil {
 			return

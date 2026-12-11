@@ -1447,22 +1447,8 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 			out["cards"] = a.local.get(core.StationIdentity(), "").cardFor(sel)
 		}
 		return out, nil
-	case "select": // sélection : l'instance sert les cartes ; la coque garde l'id pour l'état et le hub tmux (chemin réel)
-		a.mu.Lock()
-		changed := a.sel != arg.Path
-		a.sel = arg.Path
-		a.mu.Unlock()
-		u := a.local.get(core.StationIdentity(), "")
-		if changed && a.mgr != nil {
-			dir := arg.Path
-			if bn, cat, name, err := core.ParseUserProjectID(arg.Path); err == nil {
-				if d, ok := u.hostProjectDir(bn, cat, name); ok {
-					dir = d
-				}
-			}
-			a.mgr.Select(dir)
-		}
-		a.changed()
+	case "select": // sélection : l'instance sert les cartes (et prévient la coque : onSelect) ; la coque garde l'id pour l'état et le hub tmux (chemin réel)
+		a.noteSelect(arg.Path)
 		return a.localDispatch(web, method, raw)
 	case "setPrefs": // préférences d'affichage (#123, #124) : objet fusionné
 		var patch map[string]any
@@ -1546,6 +1532,24 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 		return a.localDispatch(web, method, raw)
 	}
 	return nil, fmt.Errorf("appel inconnu : %s", method)
+}
+
+// noteSelect : la sélection de l'identité du poste (fenêtre OU client web : une seule sélection) est celle de la coque — état, gestionnaire d'état et hub tmux (chemin réel).
+func (a *App) noteSelect(id string) {
+	a.mu.Lock()
+	changed := a.sel != id
+	a.sel = id
+	a.mu.Unlock()
+	if changed && a.mgr != nil {
+		dir := id
+		if bn, cat, name, err := core.ParseUserProjectID(id); err == nil {
+			if d, ok := a.local.get(core.StationIdentity(), "").hostProjectDir(bn, cat, name); ok {
+				dir = d
+			}
+		}
+		a.mgr.Select(dir)
+	}
+	a.changed()
 }
 
 // localDispatch : transitoire (LOT-1.2, jusqu'au LOT-1.4 qui donne au mode poste l'identité A/B) — les méthodes de projet d'un appel sans identité de

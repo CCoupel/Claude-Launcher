@@ -46,6 +46,8 @@ type userSpace struct {
 	// clients : flux d'évènements ouverts ; last : dernière activité (ns Unix) — la libération compte depuis le dernier de l'un ou de l'autre
 	clients   atomic.Int32
 	lastCards sync.Map // id de projet → dernière carte lue (renvoi immédiat de la carte Team)
+	onSelect  func(id string)
+	webUI     func() WebUIState // identité du poste : état de l interface web de la coque (nil ailleurs)
 	last      atomic.Int64
 	prefsMu   sync.Mutex
 	// backendTest : 6 par minute (tmu, tests) et un seul à la fois (testing)
@@ -93,11 +95,13 @@ func (u *userSpace) idleSince(now time.Time) time.Duration {
 
 // spaceHub : instances des utilisateurs, par espace.
 type spaceHub struct {
-	mu     sync.Mutex
-	m      map[string]*userSpace
-	emitTo func(uid, name string, data any) // évènements d'une identité (web.go)
-	audit  func(core.AuditEntry)            // journal d'audit du serveur (mode proxy) ; nil sans journal
-	gate   *core.UserGate                   // plafonds par utilisateur (40 exec, 4 flux) : ceux de CE serveur, jamais partagés entre deux serveurs (tests)
+	mu       sync.Mutex
+	m        map[string]*userSpace
+	emitTo   func(uid, name string, data any) // évènements d'une identité (web.go)
+	onSelect func(id string)                  // sélection de l'identité du poste (client web compris) : la coque la suit
+	webUI    func() WebUIState                // état de l'interface web servie par la coque (fenêtre ou « desktop --web ») : seule l'identité du poste le reflète
+	audit    func(core.AuditEntry)            // journal d'audit du serveur (mode proxy) ; nil sans journal
+	gate     *core.UserGate                   // plafonds par utilisateur (40 exec, 4 flux) : ceux de CE serveur, jamais partagés entre deux serveurs (tests)
 }
 
 // get : l'instance de l'espace sp (créée à la première requête).
@@ -122,6 +126,9 @@ func (h *spaceHub) get(sp core.Identity, login string) *userSpace {
 		}
 		u = &userSpace{sp: sp, login: login, gate: h.gate, audit: h.audit, done: make(chan struct{})}
 		spacesByUID.Store(sp.ID, u)
+		if sp.ID == core.StationIdentity().ID {
+			u.webUI, u.onSelect = h.webUI, h.onSelect
+		}
 		if h.emitTo != nil {
 			emitTo, uid := h.emitTo, sp.ID
 			u.emit = func(name string, data any) { emitTo(uid, name, data) }
@@ -497,6 +504,9 @@ func (u *userSpace) snapshotWith(rows []userRow) userSnapshot {
 		Tabs: u.tabInfos(), Msg: u.tabMsg(), NewJob: u.jobSnap(), Roots: []string{}, OS: goos, Server: serverInfo(), WebUI: WebUIState{State: "on", Server: true, Enabled: true}}, Rows: rows}
 	u.fillUserUsage(&snap.Snapshot)
 	snap.Alerts = append(u.githubAlerts(), u.backendAlerts()...)
+	if u.webUI != nil {
+		snap.WebUI = u.webUI()
+	}
 	return snap
 }
 
