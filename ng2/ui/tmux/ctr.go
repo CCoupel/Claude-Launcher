@@ -28,14 +28,21 @@ import (
 
 func runCtrAttach(proj, startFile string) error {
 	// conteneur, bootstrap, session et propriétaire : core/ctropen.go
-	op, err := core.OpenCtr(proj, core.CtrOpenIO{
+	cio := core.CtrOpenIO{
 		Out:   os.Stdout,
 		In:    bufio.NewReader(os.Stdin),
 		Start: func() []byte { b, _ := os.ReadFile(startFile); return b },
 		Size:  paneSize,
 		Done:  func() { _ = os.Remove(startFile) },
 		Owner: core.OwnerChoice,
-	})
+	}
+	var op core.CtrOpen
+	var err error
+	if isUserID(proj) { // projet d'identité : l'instance fournit démarrage, session, jetons et contrôles (le fichier de démarrage du hub n'est pas utilisé)
+		op, err = userSrc.Open(proj, cio)
+	} else {
+		op, err = core.OpenCtr(proj, cio)
+	}
 	if err != nil {
 		return err
 	}

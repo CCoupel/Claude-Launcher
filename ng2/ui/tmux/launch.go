@@ -107,6 +107,9 @@ func launchProject(cfg core.Config, session string, n core.Node, latest string, 
 		}
 		_ = dtmux("kill-window", "-t", w).Run()
 	}
+	if isUserID(n.Path) { // projet conteneur de l'identité : la fenêtre exécute ctr-attach, l'instance fait l'ouverture
+		return launchUserProject(cfg, sess, n)
+	}
 	if bn := core.StationLegacyAssignment(n.Path); bn != "" { // même règle que la fenêtre et le web : jamais d'ouverture d'une affectation v7 (contrat §8.4)
 		return errors.New(core.LegacyAssignmentMsg(bn))
 	}
@@ -193,4 +196,28 @@ func rootBasePrefix() string {
 		return core.RootBaseVar + "=" + core.Shq(d) + " "
 	}
 	return ""
+}
+
+// launchUserProject : fenêtre du hub d'un projet conteneur de l'identité (id <backend>/<cat>/<proj>) ; l'ouverture (conteneur, bootstrap, session, approbation,
+// propriétaire) est faite par ctr-attach via l'instance de l'identité.
+func launchUserProject(cfg core.Config, sess string, n core.Node) error {
+	bn, _, _, err := core.ParseUserProjectID(n.Path)
+	if err != nil {
+		return err
+	}
+	ids, err := tmuxOut("new-window", "-P", "-F", "#{window_id} #{pane_id}", "-t", exactS(sess)+":", "-n", n.Key, selfCommand("ctr-attach", n.Path, ""))
+	if err != nil {
+		return fmt.Errorf("new-window : %w", err)
+	}
+	f := strings.Fields(ids)
+	if len(f) != 2 {
+		return fmt.Errorf("new-window : sortie inattendue %q", ids)
+	}
+	target := exactW(sess, n.Key)
+	_ = dtmux("set-window-option", "-t", target, "window-status-style", "fg=colour242,bg=colour236").Run()
+	_ = dtmux("set-window-option", "-t", target, "window-status-current-style", "bold,fg=colour255,bg=colour27").Run()
+	_ = dtmux("set-option", "-p", "-t", f[1], "window-style", "bg=colour"+cfg.ProjectColor(n.Key)).Run()
+	_ = dtmux("set-window-option", "-t", target, "@cl_backend", bn).Run()
+	_ = dtmux("set-window-option", "-t", target, "@cl_nested", "1").Run()
+	return dtmux("select-window", "-t", target).Run()
 }

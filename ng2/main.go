@@ -92,6 +92,7 @@ func main() {
 		}
 	}
 	var err error
+	hubUserSource() // projets conteneur de l'identité du poste (ouverts par l'instance) ; sans identité résolue : le hub reste sur ses dossiers
 	switch cmd {
 	case "shell":
 		if startupUpdate(cmd) {
@@ -242,3 +243,26 @@ func stripIdentityOption() error {
 
 // validateStation : résout l'identité du poste ; refus nommé si elle est invalide.
 func validateStation() error { return core.ValidateStationRoots() }
+
+// hubSource : adaptateur de la façade de l'instance (ui/desktop) vers l'interface du hub (ui/tmux) — sans import croisé.
+type hubSource struct{ h *desktop.HubUser }
+
+func (s hubSource) Projects() []tmux.UserProject {
+	var out []tmux.UserProject
+	for _, p := range s.h.Projects() {
+		out = append(out, tmux.UserProject{ID: p.ID, Backend: p.Backend, Category: p.Category, Name: p.Name, Running: p.Running})
+	}
+	return out
+}
+
+func (s hubSource) Open(id string, io core.CtrOpenIO) (core.CtrOpen, error) { return s.h.Open(id, io) }
+
+// hubUserSource : active les projets conteneur de l'identité dans le hub, seulement pour les commandes du hub (nav, ctr-attach) en mode poste.
+func hubUserSource() {
+	if len(os.Args) < 2 || (os.Args[1] != "nav" && os.Args[1] != "ctr-attach" && os.Args[1] != "shell") || core.InCluster() {
+		return
+	}
+	if h, err := desktop.NewHubUser(); err == nil {
+		tmux.SetUserSource(hubSource{h})
+	}
+}
