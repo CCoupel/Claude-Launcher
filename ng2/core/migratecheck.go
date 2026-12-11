@@ -184,7 +184,7 @@ func (s *migScan) storage(id, base string, admin bool) {
 			s.add(MigBlockers, MigBlocker, label, p.bad, "")
 			continue
 		}
-		if bn := s.assigned(p.dir); bn != "" && bn != HostBackendName { // seuls les projets à objet conteneur : un projet du backend host n'a pas d'objet, donc pas de collision
+		if bn := s.assigned(p.dir); !admin || (bn != "" && bn != HostBackendName) { // exemptés SEULEMENT les projets de l'admin prouvés host (affectation absente ou host : pas d'objet) ; tout stockage d'utilisateur est à objet conteneur : toujours contrôlé (échec fermé)
 			slug := UserObjName(id, p.cat, p.name) // le nom que calculera le runtime (dnsSlug tronqués compris)
 			if prev, dup := slugs[slug]; dup {
 				s.add(MigBlockers, MigBlocker, label, "nom d'objet en collision avec "+prev+" ("+slug+")", "")
