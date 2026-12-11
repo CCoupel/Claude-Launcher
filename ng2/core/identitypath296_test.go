@@ -52,8 +52,7 @@ func TestIdentitySousChemins(t *testing.T) {
 }
 
 func TestIdentityDirsHote(t *testing.T) {
-	t.Parallel()
-	root := filepath.Join(string(filepath.Separator), "stock")
+	root := filepath.Join(t.TempDir(), "stock") // absolu sur tout OS (« \stock » ne l'est pas sous Windows)
 	if d, err := IdentityDir(root, "github-9"); err != nil || d != filepath.Join(root, "github-9") {
 		t.Errorf("IdentityDir : %q %v", d, err)
 	}

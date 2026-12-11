@@ -26,7 +26,7 @@ func TestIdentite296FormeVerifiee(t *testing.T) {
 }
 
 func TestIdentite296Chemins(t *testing.T) {
-	st := filepath.FromSlash("/stock")
+	st := filepath.Join(t.TempDir(), "stock") // absolu sur tout OS : « \stock » ne l'est pas sous Windows (sans lecteur)
 	for _, id := range []string{"github-501", "local-admin"} {
 		d, err := IdentityDir(st, id)
 		if err != nil || d != filepath.Join(st, id) {
@@ -62,7 +62,7 @@ func TestIdentite296SousChemins(t *testing.T) {
 }
 
 func TestIdentite296RefusDesEntreesDangereuses(t *testing.T) {
-	st := filepath.FromSlash("/stock")
+	st := filepath.Join(t.TempDir(), "stock") // absolu sur tout OS : « \stock » ne l'est pas sous Windows (sans lecteur)
 	for _, id := range []string{"", "_admin", "github-1/../github-2", "..", "local-Admin"} {
 		if _, err := IdentityDir(st, id); err == nil {
 			t.Errorf("IdentityDir(%q) accepté", id)
