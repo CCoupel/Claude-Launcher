@@ -40,11 +40,24 @@ func TestOuvertureRelitLaConfEditeeExterieurement225(t *testing.T) {
 	}
 	future := time.Now().Add(10 * time.Second)
 	_ = os.Chtimes(sp.SettingsPath(), future, future)
+	// create a déjà ouvert le projet (avec l'ancienne conf) : on ferme l'onglet pour que « open » relance une VRAIE ouverture
+	u.do(t, "alice", "close", map[string]any{"path": p4})
+	u.do(t, "alice", "closeConfirm", map[string]any{"path": p4})
+	until353(t, "onglet fermé", func() bool {
+		tabs, _ := u.do(t, "alice", "init", map[string]any{})["state"].(map[string]any)["tabs"].([]any)
+		for _, tb := range tabs {
+			if m, _ := tb.(map[string]any); m["path"] == p4 {
+				return false
+			}
+		}
+		return true
+	})
+	mark := len(u.calls())
 	u.do(t, "alice", "open", map[string]any{"path": p4})
 	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
 		t.Fatalf("onglet %q", s)
 	}
-	calls := u.calls()
+	calls := u.calls()[mark:]
 	if !strings.Contains(calls, "claude --opt-apres --settings") || strings.Contains(calls, "--opt-avant") {
 		t.Errorf("la conf éditée à l'extérieur n'est pas celle de l'ouverture :\n%s", calls)
 	}
