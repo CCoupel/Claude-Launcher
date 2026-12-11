@@ -146,8 +146,8 @@ extraEnv: []              # [{name: X, value: y}]
 terminationGracePeriodSeconds: 30
 
 # Espaces et backends des utilisateurs (v7.1.0, contracts/user-backends.md, helm-values.md « users.* »)
+# v8 : `users.enabled` n'existe plus (règle unique, contracts/v8-regle-unique.md §1.3) ; restreindre l'accès : auth.users.
 users:
-  enabled: true             # espaces par utilisateur (users/<uid>/ sous la config de la racine) ; false : comportement v7.0.0 (CL_USERS_ENABLED=false, lu par le launcher : un seul espace commun, règles R1 inchangées)
   maxBackends: 10           # backends par utilisateur (1 à 100) ; au-delà, refus à l'enregistrement
   maxPools: 5               # pools de machines par utilisateur (1 à 50) ; au-delà, refus à l'enregistrement et à l'usage (#285)
   maxPoolHosts: 10          # machines par pool (1 à 100) ; au-delà, refus à l'enregistrement et à l'usage (#285)

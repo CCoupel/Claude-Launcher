@@ -1,3 +1,6 @@
+{{- if hasKey (.Values.users | default dict) "enabled" }}
+{{- fail "users.enabled n'existe plus en v8 : l'espace commun est supprimé, chaque identité a son espace. Retirer la valeur et restreindre l'accès avec auth.users (contracts/v8-regle-unique.md §1.3)" }}
+{{- end }}
 {{- $legacy := include "cl.legacySecrets" . -}}
 {{- $root := .Values.rootBase -}}
 {{- $hub := include "cl.hubName" . -}}
@@ -89,8 +92,6 @@ spec:
             - name: CL_UPDATE_MODE
               value: notify
             # limites des backends d'utilisateur (v7.1.0, users.*)
-            - name: CL_USERS_ENABLED
-              value: {{ if eq (toString (.Values.users | default dict).enabled) "false" }}"false"{{ else }}"true"{{ end }}
             - name: CL_USERS_MAX_PROJECTS
               value: {{ (.Values.users | default dict).maxProjects | default 30 | quote }}
             - name: CL_USERS_ALLOW_PRIVATE

@@ -84,11 +84,19 @@ func TestChartUsers257BornesDuSchema(t *testing.T) {
 	}
 }
 
-// NR : users.enabled: false = comportement v7.0.0 ; les limites n'ont alors aucun effet requis mais ne cassent pas le rendu.
-func TestChartUsers257EnabledFalseInchange(t *testing.T) {
+// v8 (#297) : users.enabled n'existe plus ; toute valeur posée (true comme false) fait échouer le rendu, message explicite.
+func TestChartUsers297EnabledSupprime(t *testing.T) {
 	needHelm(t)
-	v := u257Vals()
-	sub(v, "users")["enabled"] = false
-	sub(v, "users")["maxBackends"] = 5
-	must(t, v)
+	for _, val := range []any{true, false} {
+		v := u257Vals()
+		sub(v, "users")["enabled"] = val
+		if _, out, err := render(t, v); err == nil {
+			t.Errorf("users.enabled=%v : rendu accepté", val)
+		} else if !strings.Contains(out, "users.enabled n'existe plus en v8") || !strings.Contains(out, "auth.users") {
+			t.Errorf("users.enabled=%v : message inattendu : %.300s", val, out)
+		}
+	}
+	if _, ok := u257Env(t, u257Vals(), "USERS", "ENABLED"); ok {
+		t.Error("CL_USERS_ENABLED encore rendu")
+	}
 }

@@ -451,7 +451,7 @@
       "additionalProperties": false,
       "properties": {
         "enabled": {
-          "type": "boolean"
+          "description": "SUPPRIMÉ en v8 : toute valeur fait échouer le rendu (message explicite)"
         },
         "maxBackends": {
           "type": "integer",
