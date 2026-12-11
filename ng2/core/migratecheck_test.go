@@ -520,8 +520,8 @@ func TestMigrationRacineAbsenteOuFichierBloquante300(t *testing.T) {
 	}
 	for name, root := range map[string]string{"absente": filepath.Join(base, "inexistante"), "fichier": fichier} {
 		r := CheckMigration(MigOptions{Root: root, Owner: owned(MigrateUID, MigrateUID)})
-		if r.Exit != 2 || len(items(r, MigBlockers, MigBlocker)) == 0 {
-			t.Errorf("racine %s : exit %d, bloquants %+v (attendu 2)", name, r.Exit, items(r, MigBlockers, ""))
+		if r.Exit != 2 || !hasMsg(items(r, MigBlockers, MigBlocker), "introuvable ou illisible") {
+			t.Errorf("racine %s : exit %d, bloquants %+v (attendu 2, « introuvable ou illisible » : la racine elle-même, pas « mauvaise racine »)", name, r.Exit, items(r, MigBlockers, ""))
 		}
 	}
 }
@@ -531,7 +531,7 @@ func TestMigrationStorageAbsentBloquant300(t *testing.T) {
 	m := migStart(t)
 	m.mkdir(filepath.Join(m.root, "local-admin", "PROJETS", "INFRA", "alpha", ".git")) // l'admin est migré : seul le stockage manque
 	r := m.check(MigStorage{Identity: "github-77", Path: filepath.Join(m.root, "stockage-absent")})
-	if r.Exit != 2 || !hasMsg(items(r, MigBlockers, MigBlocker), "github-77") {
+	if r.Exit != 2 || !hasMsg(items(r, MigBlockers, MigBlocker), "github-77") || !hasMsg(items(r, MigBlockers, MigBlocker), "introuvable ou illisible") {
 		t.Errorf("stockage absent : exit %d %+v", r.Exit, r.Items)
 	}
 }
@@ -638,5 +638,35 @@ func TestMigrationProprietairesNonVerifiablesInfo300(t *testing.T) {
 	}
 	if hasMsg(items(r, MigUID, MigAction), "chown") {
 		t.Errorf("chown proposé sans propriétaire connu : %+v", items(r, MigUID, MigAction))
+	}
+}
+
+// Mineur (revue) : vendor/ et node_modules/ sont ignorés dans l'exploration des projets imbriqués ; un vrai dépôt imbriqué (src/lib/.git) reste bloquant.
+func TestMigrationVendorEtNodeModulesIgnoresSousDossierSansGit300(t *testing.T) {
+	m := migStart(t)
+	m.mkdir(filepath.Join(m.root, "PROJETS", "CAT", "avec-vendor", "vendor", "lib", ".git"))
+	m.mkdir(filepath.Join(m.root, "PROJETS", "CAT", "avec-vendor", "node_modules", "x", ".git"))
+	r := m.check()
+	if bl := items(r, MigBlockers, MigBlocker); len(bl) != 0 {
+		t.Errorf("vendor/ node_modules/ pris pour des projets imbriqués : %+v", bl)
+	}
+	m2 := migStart(t)
+	m2.mkdir(filepath.Join(m2.root, "PROJETS", "CAT", "vraiment", "src", "lib", ".git"))
+	if r2 := m2.check(); r2.Exit != 2 || !hasProject(items(r2, MigBlockers, MigBlocker), "CAT/vraiment") {
+		t.Errorf("dépôt imbriqué réel non bloquant : exit %d %+v", r2.Exit, r2.Items)
+	}
+}
+
+// Mineur (revue) : l'exploration sous un dossier de profondeur 2 sans .git est BORNÉE ; au-delà de la borne le relevé le dit (info), il ne s'enfonce pas.
+func TestMigrationExplorationBorneeLeDit300(t *testing.T) {
+	m := migStart(t)
+	deep := filepath.Join(m.root, "PROJETS", "CAT", "profond")
+	for i := 0; i < 8; i++ {
+		deep = filepath.Join(deep, fmt.Sprintf("n%d", i))
+	}
+	m.mkdir(filepath.Join(deep, ".git"))
+	r := m.check()
+	if !hasMsg(items(r, MigBlockers, MigInfo), "exploration bornée") {
+		t.Errorf("borne d'exploration non signalée : %+v", r.Items)
 	}
 }
