@@ -190,6 +190,8 @@ func (s *migScan) storage(id, base string, admin bool) {
 		s.repairs(id, base, label, p)
 		s.assignment(label, p)
 	}
+	s.add(MigRepairs, MigAction, "", id+" : chemins absolus de l'ancienne racine dans les settings et env des projets : --check n'ouvre AUCUN de ces fichiers (ils peuvent contenir des secrets)",
+		"grep -rl '"+base+"' <projets>/*/*/.claude/settings*.json <projets>/*/*/.claude-launcher/env.yaml (sans afficher le contenu) ; vérifier aussi « prefer: » d'env.yaml (affectation v7 à un backend conteneur)")
 	s.add(MigMoves, MigInfo, "", id+" : le déplacement d'un même système de fichiers est un renommage immédiat ; mkdir -p "+filepath.Join(idDir, "PROJETS")+" avant les mv", "")
 }
 
@@ -286,17 +288,6 @@ func (s *migScan) repairs(id, base, label string, p migProject) {
 		s.add(MigRepairs, MigAction, label, "historique de claude à renommer (ancien chemin réel → "+newDir+")",
 			"mv "+hist+" "+filepath.Join(filepath.Dir(hist), claudeEncodePath(newDir)))
 	}
-	// chemins absolus de l'ancienne racine dans les fichiers de configuration du projet : recherche d'une chaîne, jamais de contenu restitué
-	for _, f := range []string{".claude/settings.json", ".claude/settings.local.json", ".claude-launcher/env.yaml"} {
-		fp := filepath.Join(p.dir, filepath.FromSlash(f))
-		st, err := os.Lstat(fp)
-		if err != nil || !st.Mode().IsRegular() || st.Size() > 256<<10 {
-			continue
-		}
-		if b, rerr := os.ReadFile(fp); rerr == nil && bytes.Contains(b, []byte(s.opts.Root)) {
-			s.add(MigRepairs, MigAction, label, "chemin absolu de l'ancienne racine dans "+f+" : à corriger à la main", "")
-		}
-	}
 }
 
 // claudeEncodePath : nom du dossier d'historique de claude pour un chemin (« / » et « . » deviennent « - »).
@@ -323,14 +314,6 @@ func (s *migScan) assigned(dir string) string {
 	if m := s.assignments(); m != nil {
 		if n, ok := m[dir]; ok {
 			return n
-		}
-	}
-	if b, err := os.ReadFile(filepath.Join(dir, envFile)); err == nil {
-		var e struct {
-			Prefer string `yaml:"prefer"`
-		}
-		if yaml.Unmarshal(b, &e) == nil {
-			return e.Prefer
 		}
 	}
 	return ""
