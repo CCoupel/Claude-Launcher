@@ -427,10 +427,8 @@ func (t *projTerm) clearInitProposal() {
 	t.user.e.ClearInitProposal(t.user.cat, t.user.nm)
 }
 
-// legacyAssignmentMsg : refus d'un projet du poste porteur d'une affectation v7 à un backend conteneur.
-func legacyAssignmentMsg(bn string) string {
-	return "affectation v7 vers le backend « " + bn + " » : recréez le projet sur un backend de l'identité"
-}
+// legacyAssignmentMsg : voir core.LegacyAssignmentMsg.
+func legacyAssignmentMsg(bn string) string { return core.LegacyAssignmentMsg(bn) }
 
 // legacyAssignment : le NOM du backend d'une affectation v7 (projects.json, `prefer` d'env.yaml) d'un projet du poste, "" si aucune. Lue sans être modifiée.
 func (u *userSpace) legacyAssignment(backend, cat, name string) string {

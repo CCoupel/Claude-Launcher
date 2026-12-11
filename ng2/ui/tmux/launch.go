@@ -1,6 +1,7 @@
 package tmux
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -105,6 +106,9 @@ func launchProject(cfg core.Config, session string, n core.Node, latest string, 
 			time.Sleep(100 * time.Millisecond)
 		}
 		_ = dtmux("kill-window", "-t", w).Run()
+	}
+	if bn := core.StationLegacyAssignment(n.Path); bn != "" { // même règle que la fenêtre et le web : jamais d'ouverture d'une affectation v7 (contrat §8.4)
+		return errors.New(core.LegacyAssignmentMsg(bn))
 	}
 	be, err := core.LaunchBackend(n.Path)
 	if err != nil {

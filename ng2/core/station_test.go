@@ -139,3 +139,28 @@ func mustIdentity(t *testing.T, id string) Identity {
 	}
 	return i
 }
+
+// Mode poste : une affectation v7 d'un dossier à un backend conteneur est signalée (le hub la refuse comme la fenêtre) ; « host » et l'absence d'affectation non.
+func TestAffectationHeriteeDuPoste(t *testing.T) {
+	ResetStationForTest()
+	t.Cleanup(ResetStationForTest)
+	t.Setenv("CL_ROOT_BASE", t.TempDir())
+	t.Setenv(IdentityVar, "local-admin")
+	t.Setenv("CL_CONFIG_DIR", t.TempDir())
+	dir := filepath.Join(t.TempDir(), "PROJETS", "C", "p")
+	if got := StationLegacyAssignment(dir); got != "" {
+		t.Fatalf("sans affectation : %q", got)
+	}
+	if err := WriteAssignment(dir, "podman1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := StationLegacyAssignment(dir); got != "podman1" {
+		t.Errorf("affecté : %q", got)
+	}
+	if err := WriteAssignment(dir, "host"); err != nil {
+		t.Fatal(err)
+	}
+	if got := StationLegacyAssignment(dir); got != "" {
+		t.Errorf("affecté à host : %q", got)
+	}
+}

@@ -39,3 +39,23 @@ func AssignedBackendName(dir string) string {
 	}
 	return ""
 }
+
+// LegacyAssignmentMsg : refus d'un projet du poste porteur d'une affectation v7 à un backend conteneur (contrat §8.4).
+func LegacyAssignmentMsg(bn string) string {
+	return "affectation v7 vers le backend « " + bn + " » : recréez le projet sur un backend de l'identité"
+}
+
+// StationLegacyAssignment : en mode poste (hors cluster), le NOM du backend conteneur d'une affectation v7 du dossier dir, "" sinon. Mode serveur : "" (les
+// projets de la racine partagée gardent leurs affectations).
+func StationLegacyAssignment(dir string) string {
+	if InCluster() {
+		return ""
+	}
+	if _, err := ResolveStation(); err != nil {
+		return ""
+	}
+	if bn := AssignedBackendName(dir); bn != HostBackendName {
+		return bn
+	}
+	return ""
+}
