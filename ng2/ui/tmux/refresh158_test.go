@@ -3,7 +3,6 @@ package tmux
 import (
 	"strings"
 	"testing"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -61,42 +60,5 @@ func TestF5NoSelection(t *testing.T) {
 	m2, _ := press(m, tea.KeyF5)
 	if m2.msg == "" {
 		t.Error("F5 sans sélection : aucun message")
-	}
-}
-
-// Suppr sur un projet affiché ouvert dont le conteneur (ou pod) n'existe plus : la question de
-// fermeture forcée est posée (o/N), au lieu de la fermeture normale (/exit, attente de 30 s).
-func TestDeleteProposesForceCloseWhenContainerGone(t *testing.T) {
-	withHome(t)
-	m, n := navModel()
-	m.windows[n.Key] = true                                                                   // fenêtre du hub ouverte…
-	m.ctr = ctrView{assign: map[string]string{n.Path: "lab"}, found: map[string]core.Found{}, // … conteneur affecté mais disparu
-		live: map[string]core.LiveSess{}, errs: map[string]string{}}
-	m2, _ := press(m, tea.KeyDelete)
-	if m2.closeAsk == nil {
-		t.Fatalf("Suppr : aucune question posée (msg=%q)", m2.msg)
-	}
-	q := strings.ToLower(m2.closeAsk.question)
-	if !strings.Contains(q, "forc") || !strings.Contains(q, "o/n") {
-		t.Errorf("question = %q, attendu une question de fermeture forcée (o/N)", m2.closeAsk.question)
-	}
-	if strings.Contains(q, "/exit") {
-		t.Errorf("question = %q : la fermeture forcée n'envoie pas /exit", m2.closeAsk.question)
-	}
-}
-
-// Suppr refusé pour un projet piloté par un autre launcher (inchangé, aucune fermeture forcée).
-func TestDeleteNeverForcesWhenOtherLauncherAlive(t *testing.T) {
-	withHome(t)
-	m, n := navModel()
-	m.windows[n.Key] = true
-	m.ctr = ctrView{assign: map[string]string{n.Path: "lab"}, found: map[string]core.Found{},
-		live: map[string]core.LiveSess{n.Path: {Owner: core.OwnerInfo{Id: "srv1:1:x", At: time.Now()}, Panes: 3, Claude: true}}}
-	m2, _ := press(m, tea.KeyDelete)
-	if m2.closeAsk != nil {
-		t.Errorf("question posée pour un projet piloté ailleurs : %q", m2.closeAsk.question)
-	}
-	if !strings.Contains(m2.msg, "prendre la main") {
-		t.Errorf("msg = %q, attendu « … prendre la main … »", m2.msg)
 	}
 }

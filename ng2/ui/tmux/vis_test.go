@@ -244,9 +244,6 @@ func TestTeamCardDoubleClick(t *testing.T) {
 func TestCloseProjectKillsHiddenTeammates(t *testing.T) {
 	marker := isoInner(t)
 	key, win, teamPath, _, leader, mates := visProject(t, marker)
-	old := closeWait
-	closeWait = time.Second
-	t.Cleanup(func() { closeWait = old })
 	now := time.Now()
 	pw := projectOf(win)
 	applyVis(visCfg(), pw, leader, teamPath, now)
@@ -254,7 +251,7 @@ func TestCloseProjectKillsHiddenTeammates(t *testing.T) {
 		t.Fatal("rien de caché")
 	}
 	var steps []string
-	if err := stopSession(tmuxOut, exactW(hubSession, key), false, func(s string) { steps = append(steps, s) }); err != nil {
+	if err := core.StopSession(tmuxOut, exactW(hubSession, key), false, time.Second, func(s string) { steps = append(steps, s) }); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(strings.Join(steps, "|"), "2 pane(s) caché(s) fermé(s)") {

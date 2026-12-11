@@ -95,13 +95,11 @@ func (f *fakeTmux) run(args ...string) (string, error) {
 }
 
 func TestStopSession(t *testing.T) {
-	old := closeWait
-	closeWait = 1500 * time.Millisecond
-	defer func() { closeWait = old }()
+	const closeWait = 1500 * time.Millisecond
 
 	f := &fakeTmux{cmd: map[string]string{"%3": "claude", "%7": "claude", "%12": "claude"}, exits: true}
 	var steps []string
-	_ = stopSession(f.run, "="+core.CtrSession+":", true, func(s string) { steps = append(steps, s) })
+	_ = core.StopSession(f.run, "="+core.CtrSession+":", true, closeWait, func(s string) { steps = append(steps, s) })
 	if strings.Join(f.sent, ",") != "Escape,/exit,Enter" {
 		t.Errorf("touches : %v", f.sent)
 	}
@@ -112,45 +110,29 @@ func TestStopSession(t *testing.T) {
 	// claude ne répond pas : arrêt forcé après closeWait
 	f = &fakeTmux{cmd: map[string]string{"%3": "claude", "%7": "x", "%12": "x"}}
 	steps = nil
-	_ = stopSession(f.run, "="+core.CtrSession+":", true, func(s string) { steps = append(steps, s) })
+	_ = core.StopSession(f.run, "="+core.CtrSession+":", true, closeWait, func(s string) { steps = append(steps, s) })
 	if !f.kill || len(steps) != 2 || !strings.Contains(steps[1], "arrêt forcé") {
 		t.Errorf("arrêt forcé attendu : kill=%v %v", f.kill, steps)
 	}
 
 	// claude déjà sorti (shell) : rien d'envoyé ; fenêtre du hub : pas de kill-session
 	f = &fakeTmux{cmd: map[string]string{"%3": "bash", "%7": "x", "%12": "x"}}
-	_ = stopSession(f.run, "=claude-hub-ng2:=p", false, func(string) {})
+	_ = core.StopSession(f.run, "=claude-hub-ng2:=p", false, closeWait, func(string) {})
 	if len(f.sent) != 0 || f.kill {
 		t.Errorf("shell : %v kill=%v", f.sent, f.kill)
 	}
 }
 
+// Le hub ne ferme que des projets d'identité (l'instance fait le reste : TestFermetureDUnProjetDeLIdentiteParLInstance,
+// TestFermetureForceeDUnProjetDeLIdentite) ; un chemin de projet hors identité est refusé, et une fermeture déjà en cours aussi.
 func TestPlanCloseRefus(t *testing.T) {
 	n := core.Node{Name: "p", Path: "/x/p", Key: "p", Project: true}
-	m := model{windows: map[string]bool{}, git: map[string]core.GitInfo{}, tpl: map[string]core.TemplateState{}}
-	m.ctr = ctrView{live: map[string]core.LiveSess{n.Path: {Owner: core.OwnerInfo{Id: "srv1:1:x", At: time.Now()}, Panes: 3, Claude: true}}}
-	if _, why := m.planClose(n); !strings.Contains(why, "piloté par srv1") || !strings.Contains(why, "prendre la main") {
-		t.Errorf("piloté ailleurs : %q", why)
-	}
-	m.ctr = ctrView{}
-	if _, why := m.planClose(n); !strings.Contains(why, "rien à fermer") {
-		t.Errorf("non démarré : %q", why)
+	m := model{windows: map[string]bool{n.Key: true}, git: map[string]core.GitInfo{}, tpl: map[string]core.TemplateState{}}
+	if pl, why := m.planClose(n); why == "" || pl.question != "" {
+		t.Errorf("projet hors identité : question=%q refus=%q", pl.question, why)
 	}
 	m.closing = map[string]string{n.Path: "x"}
 	if _, why := m.planClose(n); !strings.Contains(why, "déjà en cours") {
 		t.Errorf("en cours : %q", why)
-	}
-	// fenêtre ouverte (hôte) : question, sans arrêt de conteneur
-	m.closing = nil
-	m.windows[n.Key] = true
-	pl, why := m.planClose(n)
-	if why != "" || !strings.HasPrefix(pl.question, "Fermer p ? claude") || strings.Contains(pl.question, "conteneur") || !pl.window || !pl.session {
-		t.Errorf("hôte : %q %+v", why, pl)
-	}
-	// session interrompue : abandon de la reprise
-	m.windows[n.Key] = false
-	m.sessions = map[string]core.Resumable{n.Path: {}}
-	if pl, why := m.planClose(n); why != "" || !pl.abandon || !strings.HasPrefix(pl.question, "Abandonner p ?") {
-		t.Errorf("reprise : %q %+v", why, pl)
 	}
 }

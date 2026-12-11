@@ -103,7 +103,7 @@ func TestFermetureDUnProjetDeLIdentiteParLInstance(t *testing.T) {
 	f := &fakeUserSrc{live: map[string]bool{"pod1/infra/a": true}}
 	userSrc = f
 	var steps []string
-	pl := closePlan{node: core.Node{Name: "a", Path: "pod1/infra/a", Key: "c-pod1-a", Project: true}, user: true}
+	pl := closePlan{node: core.Node{Name: "a", Path: "pod1/infra/a", Key: "c-pod1-a", Project: true}}
 	if err := runClose(pl, func(s string) { steps = append(steps, s) }); err != nil || len(f.closed) != 1 || f.closed[0] != "pod1/infra/a" || len(steps) == 0 {
 		t.Errorf("fermeture : err=%v fermés=%v étapes=%v", err, f.closed, steps)
 	}
@@ -140,7 +140,7 @@ func TestFermetureForceeDUnProjetDeLIdentite(t *testing.T) {
 	t.Cleanup(func() { Src, userSrc = oldSrc, oldUser })
 	f := &fakeUserSrc{live: map[string]bool{"force:pod1/infra/a": true}}
 	userSrc = f
-	pl := closePlan{node: core.Node{Name: "a", Path: "pod1/infra/a", Key: "c-pod1-a", Project: true}, user: true, force: true}
+	pl := closePlan{node: core.Node{Name: "a", Path: "pod1/infra/a", Key: "c-pod1-a", Project: true}, force: true}
 	if err := runClose(pl, func(string) {}); err != nil || len(f.closed) != 1 || f.closed[0] != "force:pod1/infra/a" {
 		t.Errorf("fermeture forcée : err=%v %v", err, f.closed)
 	}
