@@ -460,7 +460,7 @@ func (a *App) newInfo(path string) map[string]any {
 	if si, err := core.SecretGet("host"); err == nil {
 		keys["host"] = si.HasKey
 	}
-	out["auth"] = map[string]any{"token": a.conf().GithubToken != "", "sshKey": keys}
+	out["auth"] = map[string]any{"token": core.StationGithubToken() != "", "sshKey": keys}
 	a.mu.Lock()
 	out["template"] = a.tplVer
 	a.mu.Unlock()

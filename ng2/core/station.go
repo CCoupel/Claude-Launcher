@@ -107,7 +107,7 @@ func ResolveStation() (Station, error) {
 	}
 	conf := ""
 	if opt == "" && strings.TrimSpace(os.Getenv(IdentityVar)) == "" {
-		conf = LoadConfig().Identity
+		conf = loadConfigAt(ConfigPath()).Identity
 	}
 	rb, _ := RootBase()
 	home, _ := os.UserHomeDir()
@@ -136,4 +136,61 @@ func ResetStationForTest() {
 	stationMu.Lock()
 	stationVal, identityOpt, identityOptOn = nil, "", false
 	stationMu.Unlock()
+}
+
+// StationGithubToken : jeton GitHub du poste — le coffre de l'identité (Réglages › GitHub), JAMAIS GITHUB_TOKEN de config.conf (contrat v8 §7.1 « Jetons »). "" : aucun.
+func StationGithubToken() string {
+	t, _, _ := StationIdentity().ResolveGithubToken(nil)
+	return t
+}
+
+// stationRoots : racines de projets du poste (GITHUB_DIRS). Mode B : la racine par défaut (<racine de base>/PROJETS) devient <racine d'identité>/PROJETS ; une autre racine hors de
+// la racine d'identité est REFUSÉE (erreur nommée). Mode A : inchangées.
+func stationRoots(st Station, roots []string, rootBase string) ([]string, error) {
+	if st.Mode != "B" {
+		return roots, nil
+	}
+	want := filepath.Join(st.Root, identityProjectsDir)
+	def := filepath.Join(rootBase, identityProjectsDir)
+	var out []string
+	for _, r := range roots {
+		switch {
+		case samePath(filepath.Clean(r), def):
+			r = want
+		case !within(st.Root, r):
+			return nil, fmt.Errorf("racine de projets %q hors de la racine d'identité %q : refusée en mode B (identité %s, source %s)", r, st.Root, st.Identity.ID, st.Source)
+		}
+		if !slicesContains(out, r) {
+			out = append(out, r)
+		}
+	}
+	if len(out) == 0 {
+		out = []string{want}
+	}
+	return out, nil
+}
+
+func within(root, p string) bool {
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(p))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+func slicesContains(l []string, v string) bool {
+	for _, x := range l {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateStationRoots : refuse de démarrer si une racine de config.conf est hors de la racine d'identité (mode B).
+func ValidateStationRoots() error {
+	st, err := ResolveStation()
+	if err != nil {
+		return err
+	}
+	rb, _ := RootBase()
+	_, err = stationRoots(st, loadConfigAt(ConfigPath()).Roots, rb)
+	return err
 }

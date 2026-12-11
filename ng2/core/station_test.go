@@ -49,3 +49,23 @@ func TestStationOfRefuse(t *testing.T) {
 		t.Error("mode B sans racine de base accepté")
 	}
 }
+
+func TestStationRootsModeB(t *testing.T) {
+	st, _ := StationOf("local-admin", "", "", "/mnt/base", "/h", "u")
+	got, err := stationRoots(st, []string{"/mnt/base/PROJETS"}, "/mnt/base")
+	if err != nil || len(got) != 1 || got[0] != "/mnt/base/local-admin/PROJETS" {
+		t.Errorf("racine par défaut : %v %v", got, err)
+	}
+	if got, err = stationRoots(st, []string{"/mnt/base/local-admin/PROJETS/x"}, "/mnt/base"); err != nil || len(got) != 1 {
+		t.Errorf("racine dans l'identité : %v %v", got, err)
+	}
+	for _, bad := range []string{"/mnt/base/github-5/PROJETS", "/mnt/base/local-admin2", "/etc", "/mnt/base/local-admin/../github-5"} {
+		if _, err := stationRoots(st, []string{bad}, "/mnt/base"); err == nil {
+			t.Errorf("racine %q hors de l'identité acceptée en mode B", bad)
+		}
+	}
+	a, _ := StationOf("", "", "", "/mnt/base/github-5", "/h", "u")
+	if got, err := stationRoots(a, []string{"/anywhere"}, "/mnt/base/github-5"); err != nil || got[0] != "/anywhere" {
+		t.Errorf("mode A inchangé : %v %v", got, err)
+	}
+}

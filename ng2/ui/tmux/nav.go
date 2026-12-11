@@ -269,7 +269,7 @@ func (m model) msStale(force bool) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, p := range m.projectPaths() {
 		if st, ok := m.milestones[p]; force || !ok || time.Since(st.At) >= core.MsRefresh {
-			cmds = append(cmds, msCmd(p, m.cfg.GithubToken))
+			cmds = append(cmds, msCmd(p, core.StationGithubToken()))
 		}
 	}
 	return tea.Batch(cmds...)

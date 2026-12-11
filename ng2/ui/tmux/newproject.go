@@ -516,7 +516,7 @@ func (m model) createProject() (tea.Model, tea.Cmd) {
 			cancel()
 			return fail("registre d'approbation : " + err.Error())
 		}
-		auth := core.CloneAuth{Token: m.cfg.GithubToken, Backend: f.ctrBe}
+		auth := core.CloneAuth{Token: core.StationGithubToken(), Backend: f.ctrBe}
 		url := f.url
 		run := func() tea.Msg {
 			defer cancel()

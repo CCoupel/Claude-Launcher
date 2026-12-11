@@ -321,7 +321,7 @@ func (a *App) startCreateJob(in createArgs, source, dir string, undo func() stri
 				fail("registre d'approbation : " + err.Error())
 				return
 			}
-			auth := core.CloneAuth{Token: a.confNow().GithubToken, Backend: in.Backend}
+			auth := core.CloneAuth{Token: core.StationGithubToken(), Backend: in.Backend}
 			err := core.CloneProject(ctx, in.URL, dir, auth, func(name string, pct int) {
 				a.setJob(id, func(j *createJob) { j.Step, j.Pct = name, pct; j.stepTo(name) })
 			})

@@ -241,7 +241,4 @@ func stripIdentityOption() error {
 }
 
 // validateStation : résout l'identité du poste ; refus nommé si elle est invalide.
-func validateStation() error {
-	_, err := core.ResolveStation()
-	return err
-}
+func validateStation() error { return core.ValidateStationRoots() }

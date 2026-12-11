@@ -110,6 +110,12 @@ else printf 'root\t%s\n' "$GITHUB_DIR"; fi`
 // Sortie : une ligne « TAG<TAB>valeur » par information.
 func LoadConfig() Config {
 	cfg := loadConfigAt(ConfigPath())
+	if st, err := ResolveStation(); err == nil { // identité du poste (v8 §7) : racines de projets rangées sous la racine d'identité en mode B
+		rb, _ := RootBase()
+		if roots, rerr := stationRoots(st, cfg.Roots, rb); rerr == nil {
+			cfg.Roots = roots
+		}
+	}
 	shareTimeoutSec.Store(int64(cfg.ShareWriteTimeoutSec)) // délai d'écriture publié depuis la config ACTIVE seulement (#220)
 	return cfg
 }

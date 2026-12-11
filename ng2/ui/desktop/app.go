@@ -830,7 +830,7 @@ func (a *App) fetchMilestone(p string, force bool) error {
 		}
 		var s core.MsState
 		var err error
-		a.perf.timed("milestones (gh)", p, func() { s, err = core.ReadMilestones(p, a.confNow().GithubToken) })
+		a.perf.timed("milestones (gh)", p, func() { s, err = core.ReadMilestones(p, core.StationGithubToken()) })
 		if !force {
 			<-core.MsSem
 		}
