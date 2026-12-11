@@ -37,6 +37,9 @@ func hostFix14(t *testing.T) *hostFix {
 	if err := os.WriteFile(core.EnvPath(dir), []byte(hostEnv14), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	oldWait := closeWait // le faux claude ne sort pas sur /exit : l'arrêt forcé n'attend pas les 30 s de la production
+	closeWait = 3 * time.Second
+	t.Cleanup(func() { closeWait = oldWait })
 	f := &hostFix{id: id214("TEST", "alpha"), dir: dir, r: &recorder{}}
 	f.a = newApp(t, f.r.emit)
 	t.Cleanup(func() { f.a.Stop() })
