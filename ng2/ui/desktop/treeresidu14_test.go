@@ -34,7 +34,7 @@ func treeDigest(t *testing.T, root string) string {
 	return sb.String()
 }
 
-// Résidu de l'arbre natif de l'admin (a.nodes, ScanTree, ReadGit, readCtr/ReadCtrView, filesEntries, cardsFast) : chaîne d'appel dans _work/handoff/e6-inventaire-mort.md.
+// Résidu de l'arbre natif de l'admin (a.nodes, ScanTree, ReadGit, readCtr/ReadCtrView, cardsFast) : chaîne d'appel dans _work/handoff/e6-inventaire-mort.md.
 // Preuve (a) LECTURE SEULE : aucun fichier de l'arbre n'est créé, modifié ou supprimé ; (b) BORNÉ : tout chemin exposé est sous les racines de l'ADMIN (config du poste),
 // aucun paramètre du client n'entre dans le parcours, et le web n'a aucune méthode « Snapshot » (réservée à la liaison de la fenêtre native).
 func TestResiduArbreNatifLectureSeuleEtBorne14(t *testing.T) {
@@ -55,7 +55,6 @@ func TestResiduArbreNatifLectureSeuleEtBorne14(t *testing.T) {
 	for _, p := range ps {
 		_ = a.cardsFast(p)
 	}
-	entries := a.filesEntries()
 	snap := a.Snapshot()
 	if after := treeDigest(t, roots[0]); after != before {
 		t.Fatalf("l'arbre natif a été modifié par une lecture :\n--- avant\n%s--- après\n%s", before, after)
@@ -68,17 +67,12 @@ func TestResiduArbreNatifLectureSeuleEtBorne14(t *testing.T) {
 		}
 		return false
 	}
-	if len(snap.Rows) == 0 || len(entries) != len(ps) {
-		t.Fatalf("arbre attendu : rows=%d entries=%d", len(snap.Rows), len(entries))
+	if len(snap.Rows) == 0 {
+		t.Fatalf("arbre attendu : rows=%d", len(snap.Rows))
 	}
 	for _, row := range snap.Rows {
 		if !under(row.Path) {
 			t.Errorf("ligne hors des racines de l'admin : %q", row.Path)
-		}
-	}
-	for _, e := range entries {
-		if !under(e.Root) && !strings.HasPrefix(e.Root, "/") {
-			t.Errorf("entrée de fichiers hors racine : %+v", e)
 		}
 	}
 	// aucun chemin du client : le web ne sert pas Snapshot, et un « path » forgé ne déclenche aucun parcours

@@ -29,19 +29,3 @@ var serverBoot = func() string {
 }()
 
 func serverInfo() ServerInfo { return ServerInfo{Version: core.Version(), Boot: serverBoot} }
-
-// filesEntries : les projets connus de ce launcher (l'espace de l'admin) pour /files/_admin/<catégorie>/<projet>/… (#284) : noms exacts
-// de l'arbre, racine vue des sessions, et l'ancien nom <catégorie>-<projet> (core.CtrName) que ResolveFiles refuse (404). Un même
-// couple catégorie/projet à deux endroits est ambigu : ResolveFiles le refuse (404) et le journalise, sans chemin dans la réponse.
-func (a *App) filesEntries() []core.FilesEntry {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	var out []core.FilesEntry
-	for _, n := range a.nodes {
-		if n.Project {
-			cat, name := core.FilesNames(n.Path)
-			out = append(out, core.FilesEntry{Cat: cat, Proj: name, Root: core.RemotePath(n.Path), Legacy: core.CtrName(n.Path)})
-		}
-	}
-	return out
-}

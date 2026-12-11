@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"encoding/json"
-
 )
 
 // optString : champ JSON absent → nil ; chaîne → sa valeur ; autre (null, nombre…) → erreur.
