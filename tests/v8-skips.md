@@ -150,22 +150,8 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestTransportFailureIsNotATmuxRefusal | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestTrustIllisibleNeBloquePasUnProjetSansEnv | core/projectmove216r_test.go | LOT-1.4 |
 | TestUndoRetireLEntreeAvantClone | core/envtrust_test.go | LOT-1.4 |
-| TestFilesProjetServiEtEnTetes174 | ui/desktop/files174_test.go | LOT-1.4 |
-| TestFilesListeDeDossierDansLeProjet174 | ui/desktop/files174_test.go | LOT-1.4 |
-| TestFilesRienHorsDeLaRacineDuProjet174 | ui/desktop/files174_test.go | LOT-1.4 |
-| TestFilesControlesHostEtOrigine174 | ui/desktop/files174_test.go | LOT-1.4 |
-| TestFilesSessionExigeeEnModeToken174 | ui/desktop/files174_test.go | LOT-1.4 |
-| TestFilesSansSessionEnModeNone174 | ui/desktop/files174_test.go | LOT-1.4 |
-| TestFilesNomDeProjetAmbigu | ui/desktop/files174_ambigu_test.go | LOT-1.4 |
-| TestFilesSousLeSousChemin284 | ui/desktop/filesprefix284_dev_test.go | LOT-1.4 |
-| TestFiles284cOtherSpaceForbiddenWithoutLeak | ui/desktop/userfiles284c_test.go | LOT-1.4 |
-| TestFiles284cOwnSpaceAndAdmin | ui/desktop/userfiles284c_test.go | LOT-1.4 |
-| TestFiles284cOldFormsRedirectOrNotFound | ui/desktop/userfiles284c_test.go | LOT-1.4 |
-| TestFiles284cCaseFallbackAndAmbiguity | ui/desktop/userfiles284c_test.go | LOT-1.4 |
-| TestFiles284cRedirectKeepsQueryNoOpenRedirect | ui/desktop/userlot4cov284_test.go | LOT-1.4 |
 | TestTeamAgentSetWebDistantRefuse250 | ui/desktop/team250_web_test.go | LOT-1.4 |
 | TestTeamAgentSetWebProxyRefuse250 | ui/desktop/team250_web_test.go | LOT-1.4 |
-| TestFilesSousRessourcesDeMaquette | ui/desktop/files174_dest_test.go | LOT-1.4 |
 
 ## Déplacement : reclassés LOT-1.4 (justification, une ligne par test)
 
@@ -214,19 +200,5 @@ Le déplacement de l'IDENTITÉ (compagnon, journal `users/<id>/moves.json`, scea
 
 Le service de projet est couvert par `ng2/specs/serve13` (en-têtes, plage 206/416, liste, traversée, 503 nommé) et `ui/desktop/files13_test.go` (/files/_admin → 404, segment local-admin). Les tests ci-dessous visent l'ancien espace `_admin` / `app.nodes` / chemins hôte :
 
-- `TestFilesProjetServiEtEnTetes174` : sert un projet de app.nodes par /files/_admin
-- `TestFilesListeDeDossierDansLeProjet174` : liste de dossier d'un projet de app.nodes
-- `TestFilesRienHorsDeLaRacineDuProjet174` : traversée sur un projet de app.nodes (specs/serve13 couvre la traversée)
-- `TestFilesControlesHostEtOrigine174` : contrôles Host/Origin devant un projet /files/_admin
-- `TestFilesSessionExigeeEnModeToken174` : session exigée devant un projet /files/_admin
-- `TestFilesSansSessionEnModeNone174` : mode none devant un projet /files/_admin
-- `TestFilesNomDeProjetAmbigu` : résolution d'un nom ambigu dans app.nodes (plus de résolution par nom en v8)
-- `TestFilesSousLeSousChemin284` : redirections sous sous-chemin de /files/_admin
-- `TestFiles284cOtherSpaceForbiddenWithoutLeak` : 403 sans fuite vers /files/_admin ; segment admin devenu local-admin
-- `TestFiles284cOwnSpaceAndAdmin` : admin servi sur _admin
-- `TestFiles284cOldFormsRedirectOrNotFound` : formes /files/_admin/ courantes
-- `TestFiles284cCaseFallbackAndAmbiguity` : repli de casse dans app.nodes
-- `TestFiles284cRedirectKeepsQueryNoOpenRedirect` : 301 avec query sous /files/_admin
 - `TestTeamAgentSetWebDistantRefuse250` : refus distant sur chemin hôte de l'App native (l'identifiant v8 est <backend>/<cat>/<proj>)
 - `TestTeamAgentSetWebProxyRefuse250` : refus derrière proxy sur chemin hôte de l'App native
-- `TestFilesSousRessourcesDeMaquette` : sous-ressources (Sec-Fetch-Dest) d'un projet de app.nodes servi par /files/_admin

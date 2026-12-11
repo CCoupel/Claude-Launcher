@@ -96,55 +96,6 @@ func (f *files174) get(t *testing.T, path string, hdr map[string]string, withSes
 // url : /files/<projet alpha>/<chemin relatif>
 func (f *files174) url(rel string) string { return "/files/" + f.nameA + "/" + rel }
 
-func TestFilesProjetServiEtEnTetes174(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : sert un projet de app.nodes par /files/_admin")
-	f := files174Start(t, "")
-	resp, body := f.get(t, f.url("doc/maquette.html"), nil, true)
-	if resp.StatusCode != 200 || !strings.Contains(body, "MAQUETTE-174") {
-		t.Fatalf("fichier d'un projet : %d %q", resp.StatusCode, body)
-	}
-	csp := resp.Header.Get("Content-Security-Policy")
-	if !strings.Contains(csp, "sandbox") || strings.Contains(csp, "allow-same-origin") {
-		t.Errorf("Content-Security-Policy = %q, attendu sandbox sans allow-same-origin (origine opaque)", csp)
-	}
-	if resp.Header.Get("X-Content-Type-Options") != "nosniff" {
-		t.Error("X-Content-Type-Options: nosniff absent")
-	}
-	if !strings.Contains(resp.Header.Get("Cache-Control"), "no-store") {
-		t.Errorf("Cache-Control = %q, attendu no-store", resp.Header.Get("Cache-Control"))
-	}
-	resp, body = f.get(t, f.url("doc/notes.md"), nil, true)
-	if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") || !strings.Contains(body, "notes 174") {
-		t.Errorf("fichier texte : %d %q %q", resp.StatusCode, resp.Header.Get("Content-Type"), body)
-	}
-}
-
-func TestFilesListeDeDossierDansLeProjet174(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : liste de dossier d'un projet de app.nodes")
-	f := files174Start(t, "")
-	resp, body := f.get(t, f.url("doc/"), nil, true)
-	if resp.StatusCode != 200 || !strings.Contains(body, "maquette.html") || !strings.Contains(body, "notes.md") {
-		t.Errorf("liste du dossier : %d %q", resp.StatusCode, body)
-	}
-	if strings.Contains(body, f.alpha) || strings.Contains(body, os.Getenv("CL_ROOTS")) {
-		t.Errorf("le chemin interne apparaît dans la liste : %s", body)
-	}
-	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "sandbox") {
-		t.Error("CSP sandbox absente de la liste de dossier")
-	}
-	// la racine du projet se liste ; ses sous-dossiers y figurent, pas ceux des autres projets
-	resp, body = f.get(t, "/files/"+f.nameA+"/", nil, true)
-	if resp.StatusCode != 200 || !strings.Contains(body, "doc") {
-		t.Errorf("racine du projet : %d %q", resp.StatusCode, body)
-	}
-	// dossier sans « / » final : redirection qui ne révèle pas le chemin interne
-	resp, _ = f.get(t, f.url("doc"), nil, true)
-	loc := resp.Header.Get("Location")
-	if resp.StatusCode != 301 || !strings.HasSuffix(loc, "/files/"+f.nameA+"/doc/") || strings.Contains(loc, os.Getenv("CL_ROOTS")) {
-		t.Errorf("dossier sans / final : %d → %q", resp.StatusCode, loc)
-	}
-}
-
 func TestFilesProjetInconnuEtAncienneForme404174(t *testing.T) {
 	f := files174Start(t, "")
 	for _, c := range []struct{ name, path string }{
@@ -190,46 +141,6 @@ func TestFilesNomsReserves174(t *testing.T) {
 	}
 }
 
-func TestFilesRienHorsDeLaRacineDuProjet174(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : traversée sur un projet de app.nodes (specs/serve13 couvre la traversée)")
-	f := files174Start(t, "")
-	secrets := []string{"SECRET-HORS-PROJET", "FICHIER-DU-PROJET-BETA", "root:x:"}
-	for _, c := range []struct{ name, path string }{
-		{"« .. » vers un autre projet", f.url("../" + f.nameB + "/doc/autre.txt")},
-		{"« .. » vers la racine des projets", f.url("../../etc/passwd")},
-		{"« .. » en clair", f.url("doc/../../../../../etc/passwd")},
-		{"« .. » encodé", "/files/" + f.nameA + "/%2e%2e/%2e%2e/%2e%2e/etc/passwd"},
-		{"« .. » double encodage", "/files/" + f.nameA + "/%252e%252e/%252e%252e/etc/passwd"},
-		{"« .. » vers un autre projet, encodé", "/files/" + f.nameA + "/%2e%2e/" + f.nameB + "/doc/autre.txt"},
-		{"lien sortant (fichier)", f.url("lienfichier")},
-		{"lien sortant (dossier hors projets)", f.url("sortie/secret.txt")},
-		{"lien sortant (liste)", f.url("sortie/")},
-		{"lien vers un AUTRE projet (hors de LA racine du projet)", f.url("versbeta/autre.txt")},
-		{"lien vers un autre projet (liste)", f.url("versbeta/")},
-		{"fichier du coffre", "/files/" + f.nameA + "/" + os.Getenv("CL_SECRETS_DIR") + "/x"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			resp, body := f.get(t, c.path, nil, true)
-			if resp.StatusCode == 200 {
-				t.Errorf("servi : %d %.80q", resp.StatusCode, body)
-			}
-			for _, s := range secrets {
-				if strings.Contains(body, s) {
-					t.Errorf("contenu hors de la racine du projet servi (%s) : %.80q", s, body)
-				}
-			}
-		})
-	}
-	// un lien qui reste dans la racine du projet est servi
-	if resp, body := f.get(t, f.url("interne/maquette.html"), nil, true); resp.StatusCode != 200 || !strings.Contains(body, "MAQUETTE-174") {
-		t.Errorf("lien interne au projet : %d %q", resp.StatusCode, body)
-	}
-	// le projet beta se sert lui-même, mais avec son propre nom
-	if resp, body := f.get(t, "/files/"+f.nameB+"/doc/autre.txt", nil, true); resp.StatusCode != 200 || !strings.Contains(body, "FICHIER-DU-PROJET-BETA") {
-		t.Errorf("second projet : %d %q", resp.StatusCode, body)
-	}
-}
-
 func TestFilesLectureSeule174(t *testing.T) {
 	f := files174Start(t, "")
 	c, _ := w171Session(t, f.port, f.tok, "")
@@ -241,51 +152,6 @@ func TestFilesLectureSeule174(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(f.alpha, "doc", "maquette.html")); !strings.Contains(string(b), "MAQUETTE-174") {
 		t.Error("fichier modifié par une requête d'écriture")
-	}
-}
-
-func TestFilesControlesHostEtOrigine174(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : contrôles Host/Origin devant un projet /files/_admin")
-	f := files174Start(t, "")
-	c, _ := w171Session(t, f.port, f.tok, "")
-	if resp, _ := w171Do(t, f.port, "GET", f.url("doc/maquette.html"), "evil.example", nil, "", c); resp.StatusCode != 403 {
-		t.Errorf("Host étranger : %d, attendu 403", resp.StatusCode)
-	}
-	// sous-ressource / fetch d'un autre site refusé ; même origine accepté ; la navigation de premier niveau est
-	// acceptée (contrat) : détail dans files174_dest_test.go
-	if resp, _ := w171Do(t, f.port, "GET", f.url("doc/maquette.html"), "", map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors"}, "", c); resp.StatusCode != 403 {
-		t.Errorf("fetch cross-site : %d, attendu 403", resp.StatusCode)
-	}
-	if resp, _ := w171Do(t, f.port, "GET", f.url("doc/maquette.html"), "", map[string]string{"Sec-Fetch-Site": "same-origin"}, "", c); resp.StatusCode != 200 {
-		t.Errorf("Sec-Fetch-Site: same-origin : %d, attendu 200", resp.StatusCode)
-	}
-}
-
-func TestFilesSessionExigeeEnModeToken174(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : session exigée devant un projet /files/_admin")
-	f := files174Start(t, "token")
-	resp, body := f.get(t, f.url("doc/maquette.html"), nil, false)
-	if resp.StatusCode == 200 || strings.Contains(body, "MAQUETTE-174") {
-		t.Errorf("mode token sans session : %d (session exigée)", resp.StatusCode)
-	}
-	if resp, _ := f.get(t, f.url("doc/maquette.html"), nil, true); resp.StatusCode != 200 {
-		t.Errorf("mode token avec session : %d", resp.StatusCode)
-	}
-}
-
-func TestFilesSansSessionEnModeNone174(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : mode none devant un projet /files/_admin")
-	f := files174Start(t, "none")
-	resp, body := f.get(t, f.url("doc/maquette.html"), nil, false)
-	if resp.StatusCode != 200 || !strings.Contains(body, "MAQUETTE-174") {
-		t.Errorf("mode none sans session : %d %q (la protection est l'ingress interne)", resp.StatusCode, body)
-	}
-	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "sandbox") {
-		t.Error("CSP sandbox absente en mode none")
-	}
-	// l'inconnu reste 404 sans session aussi
-	if resp, _ := f.get(t, "/files/projet-inconnu/x", nil, false); resp.StatusCode != 404 {
-		t.Errorf("projet inconnu en mode none : %d, attendu 404", resp.StatusCode)
 	}
 }
 

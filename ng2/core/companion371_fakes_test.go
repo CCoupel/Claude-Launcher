@@ -53,10 +53,11 @@ case "$1" in
     for f in "$S"/*; do [ -e "$f" ] || continue
       n=$(basename "$f"); IFS='|' read -r st img lab < "$f"; ok=1
       for q in "${flt[@]}"; do case ",$lab," in *",$q,"*) ;; *) ok=0;; esac; done
-      [ $ok = 1 ] && echo "$n|$st|$img|$lab"
+      if [ $ok = 1 ]; then case "$*" in *"{{.Names}} {{.Labels}}"*) echo "$n $lab";; *) echo "$n|$st|$img|$lab";; esac; fi
     done; exit 0 ;;
   inspect) n="${@: -1}"; [ -e "$S/$n" ] || { echo "Error: No such object: $n" >&2; exit 1; }; IFS='|' read -r st img lab < "$S/$n"
     case "$*" in
+      *"index .Config.Labels"*) k=$(printf %s "$*" | sed -n 's/.*index .Config.Labels "\([^"]*\)".*/\1/p'); for x in ${lab//,/ }; do case "$x" in "$k="*) echo "${x#*=}";; esac; done ;;
       *State.Running*) lb() { local x; for x in ${lab//,/ }; do case "$x" in "$1="*) printf %s "${x#*=}";; esac; done; }
         r=false; [ "$st" = running ] && r=true; echo "$r|$(lb cl.companion.def)|$(lb cl.user)|$(lb cl.image)" ;;
       *) echo "id-$n" ;;
@@ -79,6 +80,11 @@ case "$1" in
     if [ -e "$S/$name" ]; then echo "docker: Error response from daemon: Conflict. The container name \"/$name\" is already in use by container abc." >&2; exit 125; fi
     wait_for run-block run-release
     printf 'running|fake-image|%s\n' "${lab#,}" > "$S/$name"; mkdir -p "$D/marks"; : > "$D/marks/ready"; echo abc123 ;;
+  create) # objet d'un PROJET d'identité (LOT-1.3 : déplacement complet) : « created|image|étiquettes »
+    shift; name=""; lab=""; a=("$@"); for ((i=0;i<${#a[@]};i++)); do case "${a[$i]}" in --name=*) name="${a[$i]#--name=}";; --name) name="${a[$((i+1))]}";; --label=*) lab="$lab,${a[$i]#--label=}";; esac; done
+    [ -n "$name" ] || { echo "fake docker : create sans --name" >&2; exit 2; }
+    if [ -e "$S/$name" ]; then echo "docker: Error response from daemon: Conflict. The container name \"/$name\" is already in use" >&2; exit 125; fi
+    printf 'created|fake-image|%s\n' "${lab#,}" > "$S/$name"; echo abc123 ;;
   start) n="${@: -1}"; [ -e "$S/$n" ] || exit 1; IFS='|' read -r st img lab < "$S/$n"; printf 'running|%s|%s\n' "$img" "$lab" > "$S/$n"; echo "$n" ;;
   stop)  n="${@: -1}"; [ -e "$S/$n" ] || exit 1; IFS='|' read -r st img lab < "$S/$n"; printf 'exited|%s|%s\n' "$img" "$lab" > "$S/$n"; echo "$n" ;;
   rm)    n="${@: -1}"; rm -f "$S/$n"; echo "$n" ;;
