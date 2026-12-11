@@ -729,15 +729,6 @@ func (a *App) storeProjects() {
 	a.projSet.Store(&set)
 }
 
-// checkProjectArg : quand l'appel vise un projet (need), le chemin fourni par
-// l'interface doit être un projet de l'arbre.
-func (a *App) checkProjectArg(need bool, path string) error {
-	if need && !a.knownProject(path) {
-		return fmt.Errorf("projet inconnu : %s", path)
-	}
-	return nil
-}
-
 // configProject : l'éditeur de configuration d'un projet du poste reçoit son IDENTIFIANT (host/<catégorie>/<nom>) ; il est traduit en dossier réel ici, jamais un chemin du client.
 // Sans objet (need faux) : le chemin est rendu tel quel (vide).
 func (a *App) configProject(need bool, path string) (string, error) {
@@ -1510,11 +1501,8 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 		return a.clipboardRead(), nil
 	case "configFiles": // éditeur de configuration (#117) ; Path : projet (facultatif)
 		dir, err := a.configProject(arg.Path != "", arg.Path)
-		if err != nil { // liste des fichiers seulement : un chemin de l'arbre natif reste accepté (aucun contenu lu ici)
-			if cerr := a.checkProjectArg(true, arg.Path); cerr != nil {
-				return nil, err
-			}
-			dir = arg.Path
+		if err != nil {
+			return nil, err
 		}
 		return core.ConfigFiles(dir), nil
 	case "configOpen":

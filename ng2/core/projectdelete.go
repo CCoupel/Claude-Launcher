@@ -877,38 +877,3 @@ func (e Engine) RemoveObjectKeepVolumes(name string) error {
 	return nil
 }
 
-// RemoveProjectObjects : conteneurs / pods du projet local `from` sur son backend, sans `-v` ; rien à faire sans backend à moteur.
-func RemoveProjectObjects(from, backend string) error {
-	if backend == "" || backend == "host" {
-		return nil
-	}
-	b, ok := FindBackend(backend)
-	if !ok {
-		return nil
-	}
-	e, ok := EngineOf(b)
-	if !ok {
-		return nil
-	}
-	found, err := e.List()
-	if err != nil {
-		return fmt.Errorf("conteneurs de %s illisibles : %w", backend, err)
-	}
-	var errs []string
-	for _, f := range found {
-		if f.Project != from {
-			continue
-		}
-		if err := e.Of(f).RemoveObjectKeepVolumes(f.Name); err != nil {
-			errs = append(errs, err.Error())
-		}
-	}
-	sort.Strings(errs)
-	if len(errs) > 0 {
-		return errors.New(strings.Join(errs, " ; "))
-	}
-	return nil
-}
-
-// LockProject : verrou du projet local (le même que déplacer / recréer) ; refus immédiat s'il est tenu.
-func LockProject(path string) (func(), error) { return lockProjectsForMove(path) }
