@@ -9,14 +9,14 @@ code() {
     lot=$(sed -E 's/.*v8-RIEN-A-PERDRE ([^ ]+) :.*/\1/' <<<"$l")
     fn=$(head -n "$n" "$f" | grep -E '^func Test[A-Za-z0-9_]+' | tail -1 | sed -E 's/^func (Test[A-Za-z0-9_]+).*/\1/')
     echo "| $fn | ${f#ng2/} | $lot |"
-  done | sort -u
+  done | sort -u || true
 }
 if [ "${1:-}" = "--list" ]; then code; exit 0; fi
-doc=$(grep -E '^\| Test[A-Za-z0-9_]+ ' tests/v8-skips.md | sort -u)
-cur=$(code)
+doc=$(grep -E '^\| Test[A-Za-z0-9_]+ ' tests/v8-skips.md | sort -u || true)
+cur=$(code || true)
 if [ "$doc" != "$cur" ]; then
   echo "tests/v8-skips.md ≠ skips du code :" >&2
   diff <(echo "$doc") <(echo "$cur") >&2 || true
   exit 1
 fi
-echo "v8-skips : $(echo "$cur" | wc -l) tests, liste = code"
+echo "v8-skips : $(echo -n "$cur" | grep -c . || true) tests, liste = code"
