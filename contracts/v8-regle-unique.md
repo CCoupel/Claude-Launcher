@@ -210,6 +210,17 @@ ne choisit jamais une autre implémentation.
 - `backendStates.companion` vaut `{state: "running", local: true}` (toujours prêt).
 - En mode serveur, `host` reste refusé (§1.2) : l'adaptateur local n'y sert jamais.
 
+#### Identifiant de projet du backend `host` (LOT-1.4b)
+
+- Identifiant : `host/<cat>/<proj>`. Les dossiers du poste gardent leur **nom réel** (majuscules, `_`, espaces) : la règle stricte des
+  projets d'utilisateur (minuscules, chiffres, tirets) ne s'applique **pas** à `host`, **en mode poste seulement**. En mode serveur
+  (`InCluster`), `host` n'ouvre rien, pour aucune identité, et la règle stricte reste.
+- Refusés : segment vide, séparateur (`/`, `\`), `.` / `..`, nom caché (préfixe `.`), `:`, caractère de contrôle ; et tout projet dont le
+  chemin **réel** (après `EvalSymlinks`) sort de `<racine d'identité>/PROJETS` (lien vers une autre identité).
+- Le nom **`host` est réservé** au backend local implicite : un backend déclaré `host` d'un autre type est refusé à la validation et au chargement,
+  pour toute identité (la règle laxiste ne peut ainsi jamais s'appliquer à un backend d'utilisateur). Aucun cas existant dans les fixtures,
+  la documentation ni les charts.
+
 ### 5.4 Chemin de fichiers unique
 
 - **Tout** accès du launcher au contenu d'un projet passe par l'interface fichiers : compagnon pour les backends

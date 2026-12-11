@@ -59,3 +59,36 @@ func TestInstanceOuvreUnProjetDeLHote(t *testing.T) {
 	}
 	_ = time.Second
 }
+
+// Garde : en mode serveur, `host` n'ouvre rien (même pour l'admin) ; un lien d'un projet vers l'extérieur de PROJETS est refusé en mode poste.
+func TestHostRefuseEnModeServeurEtParLien(t *testing.T) {
+	sandbox(t, "", "alpha")
+	core.ResetStationForTest()
+	t.Cleanup(core.ResetStationForTest)
+	base := t.TempDir()
+	t.Setenv("CL_ROOT_BASE", base)
+	t.Setenv(core.IdentityVar, "local-admin")
+	root := filepath.Join(base, "local-admin", "PROJETS", "Cat")
+	other := filepath.Join(base, "github-5", "PROJETS", "Cat", "secret")
+	for _, d := range []string{filepath.Join(root, "Proj"), other} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(other, filepath.Join(root, "Lien")); err != nil {
+		t.Skip("liens symboliques indisponibles")
+	}
+	var h spaceHub
+	u := h.get(core.StationIdentity(), "")
+	t.Cleanup(u.closeTerms)
+	if res, _ := u.openUserProject("host/Cat/Lien"); res.(map[string]any)["ok"] != false {
+		t.Errorf("lien vers une autre identité accepté : %v", res)
+	}
+	t.Setenv(core.InClusterVar, "1")
+	if res, _ := u.openUserProject("host/Cat/Proj"); res.(map[string]any)["ok"] != false {
+		t.Errorf("mode serveur : host/Cat/Proj accepté pour l'admin : %v", res)
+	}
+	if _, _, _, err := core.ParseUserProjectID("host/Cat/Proj"); err == nil {
+		t.Error("mode serveur : la règle laxiste ne doit pas s'appliquer")
+	}
+}

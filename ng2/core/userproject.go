@@ -20,7 +20,7 @@ func UserProjectID(backend, cat, name string) string { return backend + "/" + ca
 // ParseUserProjectID : backend, catégorie et nom d'un identifiant ; erreur générique si la forme n'est pas exacte.
 func ParseUserProjectID(id string) (backend, cat, name string, err error) {
 	p := strings.Split(id, "/")
-	if len(p) == 3 && p[0] == HostBackendName { // backend LOCAL : les dossiers du poste gardent leur nom (majuscules, underscores…), seuls les noms dangereux sont refusés
+	if len(p) == 3 && p[0] == HostBackendName && !InCluster() { // backend LOCAL (mode poste seulement ; en mode serveur la règle stricte reste) : les dossiers du poste gardent leur nom (majuscules, underscores…), seuls les noms dangereux sont refusés
 		if CheckUserBackendName(p[0]) == nil && validHostSegment(p[1]) && validHostSegment(p[2]) {
 			return p[0], p[1], p[2], nil
 		}

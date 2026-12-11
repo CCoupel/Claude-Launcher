@@ -453,7 +453,14 @@ func (u *userSpace) hostProjectDir(bn, cat, name string) (string, bool) {
 	if !isHost || serr != nil || st.Identity.ID != u.sp.ID || core.InCluster() {
 		return "", false
 	}
-	return filepath.Join(st.Root, "PROJETS", cat, name), true
+	dir := filepath.Join(st.Root, "PROJETS", cat, name)
+	// le chemin RÉEL doit rester sous PROJETS de l'identité (un lien d'un projet vers une autre identité ou un autre endroit est refusé)
+	if rd, err := filepath.EvalSymlinks(dir); err == nil {
+		if rr, err := filepath.EvalSymlinks(filepath.Join(st.Root, "PROJETS")); err != nil || !strings.HasPrefix(rd+string(filepath.Separator), rr+string(filepath.Separator)) {
+			return "", false
+		}
+	}
+	return dir, true
 }
 
 // openHostProject : ouvre (ou retrouve) l'onglet d'un projet de l'hôte du poste — même onglet (projTerm) que pour un conteneur, session tmux locale (prepareHostUser).
