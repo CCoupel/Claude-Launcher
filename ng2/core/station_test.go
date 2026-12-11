@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -66,7 +67,7 @@ func TestStationRootsModeB(t *testing.T) {
 	for _, bad := range []string{filepath.Join(stBase, "github-5", "PROJETS"), filepath.Join(stBase, "local-admin2"), "/etc", stBase + sep + "local-admin" + sep + ".." + sep + "github-5"} {
 		if _, err := stationRoots(st, []string{bad}, stBase); err == nil {
 			t.Errorf("racine %q hors de l'identité acceptée en mode B", bad)
-		} else if !strings.Contains(err.Error(), "refusée") || !strings.Contains(err.Error(), bad) {
+		} else if !strings.Contains(err.Error(), "refusée") || !strings.Contains(err.Error(), fmt.Sprintf("%q", bad)) { // le message cite la racine avec %q : les « \ » de Windows y sont doublés
 			t.Errorf("racine %q : refus non nommé : %v", bad, err)
 		}
 	}
