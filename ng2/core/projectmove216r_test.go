@@ -270,25 +270,6 @@ func TestJournalIllisibleFailClosed(t *testing.T) {
 	}
 }
 
-// Mineur 5a : registre trust.json illisible ne bloque que les projets à environnement.
-func TestTrustIllisibleNeBloquePasUnProjetSansEnv(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
-	f := newMvFix(t)
-	_ = os.Remove(filepath.Join(f.proj, ".claude-launcher", "env.yaml"))
-	_ = setTrust(f.proj, nil)
-	_ = os.WriteFile(trustPath(), []byte("{casse"), 0o600)
-	if r := MoveProject(f.env, f.proj, MoveTarget{Base: f.base, Category: "AUTRE", Name: "beta"}); !r.OK {
-		t.Errorf("projet sans environnement bloqué par un registre illisible : %+v", r)
-	}
-	// avec environnement : bloqué (fail-closed) et retour arrière complet
-	g := newMvFix(t)
-	_ = os.WriteFile(trustPath(), []byte("{casse"), 0o600)
-	r := MoveProject(g.env, g.proj, MoveTarget{Base: g.base, Category: "AUTRE", Name: "beta"})
-	if r.OK || r.Step != MoveStepTrust || !r.RolledBack {
-		t.Errorf("projet à environnement : %+v", r)
-	}
-}
-
 // Mineur 6 : clé config.conf partagée (même nom de dossier) signalée dans « ce qui change ».
 func TestImpactConfCleePartagee(t *testing.T) {
 	f := newMvFix(t)

@@ -4,7 +4,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 
 | Test | Fichier | Lot cible |
 |---|---|---|
-| TestApprobationSuitLeProjet216 | core/projectmove216_test.go | LOT-1.4 |
 | TestBackendEchecRapideContainerVsLocal216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestBackendImageNonVerifiableRefuse216 | ui/desktop/envedit216_test.go | LOT-1.4 |
 | TestBackendInjoignableBorneAutoriseAvecAvertissement216 | ui/desktop/envguard216_test.go | LOT-1.4 |
@@ -14,7 +13,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestCloneSansEnvAvecSocleResteNone215 | ui/tmux/source215_test.go | LOT-1.4 |
 | TestCloneSansEnvYamlEnregistreNoneEtEnvApparuRedemande215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestConf275ReglagesEtEnvYAMLParExec | ui/desktop/userconf_test.go | LOT-1.4 |
-| TestDeplacementsSimultanesDuMemeProjet216 | core/projectmove216_test.go | LOT-1.4 |
 | TestDesktopWebOriginPerCall | ui/desktop/web163_test.go | LOT-1.4 |
 | TestDesktopWebTwoClientsShareState | ui/desktop/web163_test.go | LOT-1.4 |
 | TestEntreePosAvantLeCloneEtRetireeSurEchec215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
@@ -29,7 +27,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestEnvYamlBackendInjoignableAutoriseAvecAvertissement216 | ui/desktop/envedit216_test.go | LOT-1.4 |
 | TestEnvYamlEditeurRefuseProjetOuvert216 | ui/desktop/envedit216_test.go | LOT-1.4 |
 | TestEnvYamlRefuseProjetOuvertOuConteneurActif216 | ui/desktop/envedit216_test.go | LOT-1.4 |
-| TestEtatInitialExactApresEchecAChaqueEtape216 | core/projectmove216_test.go | LOT-1.4 |
 | TestExecApplyEtApprobationNonBloquees216 | ui/desktop/envedit216_unix_test.go | LOT-1.4 |
 | TestFullInstallOnFakeRoot | rootbase_test.go | LOT-1.4 |
 | TestGardeEstAbsentSurHoteEtProjetDeConfiance215 | ui/tmux/trustguard215_test.go | LOT-1.4 |
@@ -40,9 +37,7 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestLayoutToggleRelayoutsImmediately | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestMoveAppelsForgesWeb216 | ui/desktop/move216_test.go | LOT-1.4 |
 | TestMoveApprobationSuitLeProjet216 | ui/desktop/move216_test.go | LOT-1.4 |
-| TestMoveInfoDestination | core/projectmove_test.go | LOT-1.4 |
 | TestMoveProjetOuvertRefuse216 | ui/desktop/move216_test.go | LOT-1.4 |
-| TestMoveTrustEntry | core/projectmove_test.go | LOT-1.4 |
 | TestNativeLayoutLeftAndSwitchWithoutRestart | ui/desktop/layout153_test.go | LOT-1.4 |
 | TestNativeWatcherReappliesOnConfigChange | ui/desktop/layout153_unit_test.go | LOT-1.4 |
 | TestOuvertureEnConteneurPendingDemandeAccord215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
@@ -73,7 +68,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestReglagesAChaudJamaisRefuses216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestRelayoutUsesOneConfigSnapshot | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestReponseReprendLOuverture215 | ui/tmux/trustguard215_test.go | LOT-1.4 |
-| TestRetourArriereEnEchecReprendreOuAnnuler216 | core/projectmove216_test.go | LOT-1.4 |
 | TestRevereificationRapideAttrapeCeQuiApparaitEntreLesDeuxControles216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestRevoirDepuisF2215 | ui/tmux/trustguard215_test.go | LOT-1.4 |
 | TestRunWebServerModeStartsAndQuits | ui/desktop/web183_cov_test.go | LOT-1.4 |
@@ -81,7 +75,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestShareDeadResumesAutomatically220 | ui/desktop/share220_test.go | LOT-1.4 |
 | TestShareDeadToggleErrorsWithinTimeout220 | ui/desktop/share220_test.go | LOT-1.4 |
 | TestShareSlowButAliveIsNotAnError220 | ui/desktop/share220_test.go | LOT-1.4 |
-| TestSuccesSansPerteRenameEtExdevIdentiques216 | core/projectmove216_test.go | LOT-1.4 |
 | TestTeamAgentSetDefautSupprimeLeCompagnon250 | ui/desktop/team250_test.go | LOT-1.4 |
 | TestTeamAgentSetEffortIncompatibleRefuse250 | ui/desktop/team250_test.go | LOT-1.4 |
 | TestTeamAgentSetNativeEcritEtRelitLaCarte250 | ui/desktop/team250_test.go | LOT-1.4 |
@@ -92,7 +85,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestToggleUsesAtMostTwoTmuxRoundTrips | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestToggleWithUnreadableWindowIsRetried | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestTransportFailureIsNotATmuxRefusal | ui/desktop/layout153_latency_test.go | LOT-1.4 |
-| TestTrustIllisibleNeBloquePasUnProjetSansEnv | core/projectmove216r_test.go | LOT-1.4 |
 | TestTeamAgentSetWebDistantRefuse250 | ui/desktop/team250_web_test.go | LOT-1.4 |
 | TestTeamAgentSetWebProxyRefuse250 | ui/desktop/team250_web_test.go | LOT-1.4 |
 
@@ -100,15 +92,7 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 
 Le déplacement de l'IDENTITÉ (compagnon, journal `users/<id>/moves.json`, sceau relié) est couvert par `ng2/core/usermove_test.go`, `ng2/specs/move13`, `ng2/core/companionfiles13_test.go` et `ng2/ui/desktop/usermove13_test.go`. Les tests ci-dessous visent la pile NATIVE (App, chemins de l'hôte, journal et registre communs) retrouvée au LOT-1.4 :
 
-- `TestMoveTrustEntry` : registre commun trust.json supprimé : le sceau voyage avec le dossier (specs/move13 pour l'identité)
-- `TestMoveInfoDestination` : dialogue « ce qui change » du natif (clé conteneur, conf partagée)
-- `TestEtatInitialExactApresEchecAChaqueEtape216` : état initial exact après échec à chaque étape native (assign/conf/history/trust)
-- `TestSuccesSansPerteRenameEtExdevIdentiques216` : équivalence rename/EXDEV de l'hôte
-- `TestRetourArriereEnEchecReprendreOuAnnuler216` : retour arrière en échec du natif
-- `TestApprobationSuitLeProjet216` : approbation du natif par le registre commun supprimé ; identité : specs/move13
-- `TestDeplacementsSimultanesDuMemeProjet216` : exclusion de deux déplacements natifs (verrou fichier hôte)
 - `TestBlockersRevérifiésAvantDirEtCtr` : revérification des blockers natifs (tmux, conteneur)
-- `TestTrustIllisibleNeBloquePasUnProjetSansEnv` : registre commun trust.json illisible : supprimé en v8
 - `TestProjectMoveDispatch216` : dispatch App.projectMove natif (containerFix215)
 - `TestProjectMoveInfoDestEtResumeAbort216` : projectMoveInfo/Resume/Abort de l'App native
 - `TestMoveProjetOuvertRefuse216` : projet natif ouvert dans tmux refusé

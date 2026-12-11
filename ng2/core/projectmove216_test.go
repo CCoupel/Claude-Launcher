@@ -51,6 +51,8 @@ func snap216(t *testing.T, f *mvFix) world216 {
 				w[key] = "lien->" + l
 			case d.IsDir():
 				w[key] = "dir " + mode
+			case strings.HasSuffix(filepath.ToSlash(p), ".claude-launcher/trust.json"): // sceau HMAC du projet : réécrit (horodatage) par la remise en état ; sa VALIDITÉ est vérifiée par EnvTrust, pas ses octets
+				w[key] = "sceau " + mode
 			default:
 				b, _ := os.ReadFile(p)
 				h := sha256.Sum256(b)
@@ -145,7 +147,6 @@ func journal216(t *testing.T) []MoveEntry {
 // copie EXDEV : retour arrière complet — l'instantané du monde est identique, le journal vide, aucune catégorie ni
 // copie résiduelle.
 func TestEtatInitialExactApresEchecAChaqueEtape216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	steps := []string{MoveStepDir, MoveStepAssign, MoveStepConf, MoveStepHistory, MoveStepTrust, MoveStepCtr}
 	cases := []struct {
 		name   string
@@ -216,7 +217,6 @@ func TestEtatInitialExactApresEchecAChaqueEtape216(t *testing.T) {
 // Succès : le monde final est celui d'un déplacement parfait (aucune perte), identique pour rename et EXDEV, et le
 // journal est vide.
 func TestSuccesSansPerteRenameEtExdevIdentiques216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	final := map[bool]world216{}
 	for _, exdev := range []bool{false, true} {
 		f := newMvFix(t)
@@ -298,7 +298,6 @@ func TestSuccesSansPerteRenameEtExdevIdentiques216(t *testing.T) {
 // Retour arrière en échec à chaque étape défaisable : état « partial », blocker « déplacement inachevé », projet
 // inutilisable par un autre déplacement ; Reprendre → monde d'un déplacement réussi ; Annuler → état initial.
 func TestRetourArriereEnEchecReprendreOuAnnuler216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	undoSteps := []string{MoveStepTrust, MoveStepHistory, MoveStepConf, MoveStepAssign, MoveStepDir}
 	for _, undoStep := range undoSteps {
 		for _, exdev := range []bool{false, true} {
@@ -418,87 +417,6 @@ func contains216(list []string, sub string) bool {
 		}
 	}
 	return false
-}
-
-// La clé RemotePath du projet dans trust.json suit le projet, quel que soit l'état ; rien ne se perd, aucune entrée
-// orpheline ; un projet sans entrée n'en gagne pas ; une entrée existante pour la destination n'est jamais écrasée.
-func TestApprobationSuitLeProjet216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
-	for _, st := range []TrustState{TrustAccepted, TrustIgnored, TrustPending, TrustNone} {
-		t.Run(string(st), func(t *testing.T) {
-			f := newMvFix(t)
-			reg := trustPath()
-			dst := filepath.Join(f.base, "AUTRE", "beta")
-			ent := TrustEntry{State: st, SHA: EnvFilesSHA(f.proj), Source: "https://github.com/a/b.git", Image: "debian:12", At: "2026-11-20T10:00:00Z"}
-			writeReg216(t, reg, map[string]TrustEntry{RemotePath(f.proj): ent, "/autre/projet": {State: TrustAccepted, SHA: "z"}})
-			before, _ := os.ReadFile(reg)
-			r := MoveProject(f.env, f.proj, MoveTarget{Base: f.base, Category: "AUTRE", Name: "beta"})
-			if !r.OK {
-				t.Fatalf("%+v", r)
-			}
-			m := readReg216(t, reg)
-			if got, ok := m[RemotePath(dst)]; !ok || got != ent {
-				t.Errorf("entrée déplacée = %+v (présente=%v), attendu %+v (état ET empreinte conservés)", got, ok, ent)
-			}
-			if _, ok := m[RemotePath(f.proj)]; ok {
-				t.Error("entrée orpheline : l'ancienne clé est restée")
-			}
-			if m["/autre/projet"].SHA != "z" || len(m) != 2 {
-				t.Errorf("registre = %v : les autres entrées doivent rester intactes", m)
-			}
-			if bak, err := os.ReadFile(reg + ".bak"); err != nil || string(bak) != string(before) {
-				t.Errorf("trust.json.bak = %q, %v ; attendu la version d'avant", bak, err)
-			}
-			// la question ne revient pas pour un projet approuvé (EnvTrust sur le nouveau chemin = le même état)
-			if got := EnvTrust(dst); st != TrustNone && got != st && st != TrustPending {
-				t.Errorf("EnvTrust(destination) = %s, attendu %s", got, st)
-			}
-		})
-	}
-	t.Run("sans entrée", func(t *testing.T) {
-		f := newMvFix(t)
-		_ = os.Remove(trustPath())
-		if r := MoveProject(f.env, f.proj, MoveTarget{Base: f.base, Category: "AUTRE", Name: "beta"}); !r.OK {
-			t.Fatalf("%+v", r)
-		}
-		if _, err := os.Stat(trustPath()); err == nil {
-			t.Error("trust.json créé pour un projet de confiance")
-		}
-	})
-	t.Run("entrée existante pour la destination", func(t *testing.T) {
-		f := newMvFix(t)
-		dst := filepath.Join(f.base, "AUTRE", "beta")
-		m := readReg216(t, trustPath())
-		m[RemotePath(dst)] = TrustEntry{State: TrustAccepted, SHA: "reste-d-un-ancien-projet"}
-		writeReg216(t, trustPath(), m)
-		before := snap216(t, f)
-		r := MoveProject(f.env, f.proj, MoveTarget{Base: f.base, Category: "AUTRE", Name: "beta"})
-		if r.OK {
-			t.Fatalf("déplacement accepté vers un chemin dont la clé d'approbation existe : %+v", r)
-		}
-		if d := diff216(before, snap216(t, f)); len(d) != 0 {
-			t.Errorf("état modifié par le refus :\n  %s", strings.Join(d, "\n  "))
-		}
-		if got := readReg216(t, trustPath())[RemotePath(dst)]; got.SHA != "reste-d-un-ancien-projet" {
-			t.Errorf("approbation de la destination écrasée : %+v", got)
-		}
-	})
-	t.Run("registre illisible", func(t *testing.T) {
-		f := newMvFix(t)
-		const broken = `{"coupé":`
-		_ = os.WriteFile(trustPath(), []byte(broken), 0o600)
-		before := snap216(t, f)
-		r := MoveProject(f.env, f.proj, MoveTarget{Base: f.base, Category: "AUTRE", Name: "beta"})
-		if r.OK {
-			t.Fatalf("déplacement accepté avec un registre d'approbation illisible : %+v", r)
-		}
-		if d := diff216(before, snap216(t, f)); len(d) != 0 {
-			t.Errorf("état initial non restauré :\n  %s", strings.Join(d, "\n  "))
-		}
-		if got, _ := os.ReadFile(trustPath()); string(got) != broken {
-			t.Errorf("trust.json illisible réécrit : %q", got)
-		}
-	})
 }
 
 func writeReg216(t *testing.T, path string, m map[string]TrustEntry) {
@@ -701,7 +619,6 @@ func TestHistoriqueSuitSansEcraser216(t *testing.T) {
 // Deux déplacements simultanés du MÊME projet : au plus un réussit, jamais de perte ni de projet en double — le projet
 // existe à un seul endroit, complet.
 func TestDeplacementsSimultanesDuMemeProjet216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	f := newMvFix(t)
 	riche216(t, f)
 	src := snap216(t, f)

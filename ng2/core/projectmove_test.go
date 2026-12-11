@@ -307,37 +307,8 @@ func TestMoveBlockers(t *testing.T) {
 	}
 }
 
-// Clé trust.json : l'approbation d'un projet cloné suit le déplacement (état et empreinte conservés).
-func TestMoveTrustEntry(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
-	f := newMvFix(t)
-	before, _ := EnvTrustEntry(f.proj)
-	to := filepath.Join(f.base, "AUTRE", "beta")
-	if moved, err := MoveTrustEntry(f.proj, to); !moved || err != nil {
-		t.Fatalf("%v %v", moved, err)
-	}
-	if after, ok := EnvTrustEntry(to); !ok || after != before {
-		t.Errorf("entrée = %+v, attendu %+v", after, before)
-	}
-	if _, ok := EnvTrustEntry(f.proj); ok {
-		t.Error("ancienne clé restée")
-	}
-	if _, err := os.Stat(trustPath() + ".bak"); err != nil {
-		t.Error(".bak absent")
-	}
-	if moved, _ := MoveTrustEntry(filepath.Join(f.base, "rien"), to); moved {
-		t.Error("déplacement d'une entrée inexistante")
-	}
-	// registre illisible : refus, jamais réécrit
-	_ = os.WriteFile(trustPath(), []byte("{casse"), 0o600)
-	if _, err := MoveTrustEntry(to, f.proj); !errors.Is(err, ErrTrustBroken) {
-		t.Errorf("registre illisible : %v", err)
-	}
-}
-
 // projectMoveInfo avec destination : clé recalculée, système de fichiers, existence, impacts (dont l'approbation).
 func TestMoveInfoDestination(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	f := newMvFix(t)
 	_ = os.MkdirAll(filepath.Join(f.base, "AUTRE", "existe"), 0o755)
 	info, err := MoveInfoDest(f.env, f.proj, &MoveTarget{Base: f.base, Category: "AUTRE", Name: "beta"})
@@ -367,9 +338,10 @@ func TestMoveInfoDestination(t *testing.T) {
 	if _, has := whats["ctr"]; has {
 		t.Error("impact ctr pour un projet sans conteneur")
 	}
-	// même nom (déplacement de catégorie seulement) : pas de ligne conf ; sans entrée d'approbation : pas de ligne trust
+	// même nom (déplacement de catégorie seulement) : pas de ligne conf ; sans environnement (rien à approuver, plus de sceau) : pas de ligne trust
 	g := newMvFix(t)
 	_ = setTrust(g.proj, nil)
+	_ = os.Remove(EnvPath(g.proj))
 	i2, _ := MoveInfoDest(g.env, g.proj, &MoveTarget{Base: g.base, Category: "AUTRE", Name: "alpha"})
 	for _, im := range i2.Dest.Impacts {
 		if im.What == "conf" || im.What == "trust" {
