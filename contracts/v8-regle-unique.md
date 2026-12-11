@@ -261,13 +261,20 @@ d'identité, séparé de celui de la PROD.
 
 ### 8.1 Principe
 
+- **Périmètre : la PROD de l'utilisateur seulement** (décision du 2026-12-11). Il n'y a aucun autre déploiement à
+  migrer, donc aucun effort de compatibilité générique au-delà de la documentation. `--check` relève la disposition
+  réelle de cette PROD :
+  - la racine `<racine>` de l'admin et le PVC `claude-projets` ;
+  - les utilisateurs de `<config>/users/` ;
+  - le hub de la racine partagée.
+  Il n'y a pas de détection d'autres dispositions.
 - **Aucun outil ne déplace ni ne modifie** : la migration est manuelle et documentée.
 - `claude-launcher-ng2 migrate --check` est une **vérification à blanc**, en lecture seule, avec une sortie texte et
   une sortie JSON (`--json`).
   - Elle s'exécute hors ligne : launcher arrêté, binaire v8.
   - Codes de sortie : 0 (rien à faire), 1 (actions listées), 2 (bloquant : collision, profondeur, nom invalide).
 
-### 8.2 Ce que `--check` relève (par stockage et par identité cible)
+### 8.2 Ce que `--check` relève (stockage de la PROD, par identité cible)
 
 1. **Déplacements** (le `mv` d'un même système de fichiers est un renommage immédiat) :
    - projets de l'ancien espace admin : `<racine>/PROJETS/…` → `<racine>/local-admin/PROJETS/…` (décision P1) ;
@@ -294,12 +301,9 @@ d'identité, séparé de celui de la PROD.
    - `<config>/admins/<compte>/` → `<config>/users/<identité>/` ;
    - `projects.json` et `trust.json` ignorés ;
    - hub en mode B (§7.2).
-7. **Rattachement optionnel** d'un projet de `local-admin` à `github-<id>`, liste des étapes par projet :
-   1. fermer le projet ;
-   2. `mv` ;
-   3. supprimer l'objet de `local-admin` ;
-   4. réparations ;
-   5. ouvrir depuis le compte GitHub.
+7. Le **rattachement** d'un projet de `local-admin` à `github-<id>` (fermer, `mv`, supprimer l'objet de `local-admin`,
+   réparations, ouvrir depuis le compte GitHub) est **documenté seulement**, dans `migration-v8.md`. `--check` ne le
+   relève pas.
 
 ### 8.3 Bascule uid 2000 (Q2)
 
@@ -320,10 +324,10 @@ d'identité, séparé de celui de la PROD.
 
 ### 8.4 Mode poste
 
-- **Mode A** : rien à déplacer. La racine actuelle devient le dossier d'identité ; seuls les conteneurs locaux sont
-  recréés (nouveau nom, labels `cl.user`).
-- **Mode B** : déplacer `<racine>/PROJETS` et `<racine>/.claude` sous `<racine>/<identité>/`, selon la liste de
-  `--check`.
+- Il n'y a **aucune migration outillée** : la décision du 2026-12-11 limite la migration à la PROD.
+- Le hub de la racine partagée suit la PROD (§7.2).
+- **Poste Windows ou poste isolé** : il démarre en mode A sans déplacement, et ses conteneurs locaux sont recréés (nouveau
+  nom, labels `cl.user`). Une note de `migration-v8.md` suffit.
 
 ## 9. Isolation (#316, #262)
 
