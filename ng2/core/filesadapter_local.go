@@ -58,7 +58,7 @@ func (l localFiles) projectDir(cat, proj string) (dir string, exists bool, err e
 	if berr != nil || derr != nil || !samePath(rd, filepath.Join(rb, cat, proj)) {
 		return "", false, errors.New("le chemin du projet passe par un lien")
 	}
-	if !ownedByMe(st) {
+	if !projectDirOwnedByMe(st) {
 		return "", false, errors.New("le dossier du projet n'appartient pas à l'utilisateur du launcher")
 	}
 	return dir, true, nil
