@@ -26,6 +26,16 @@ func (a *App) uiState() userSnapshot {
 // serveur, sans second chemin d'émission.
 func (a *App) bridgeInstanceEvents() {
 	a.local.webUI, a.local.onSelect = a.WebUI, a.noteSelect
+	notify := func(name string, data any) { // notifications système de la fenêtre : l'attente vient de l'instance
+		if d, ok := data.(map[string]any); ok {
+			switch name {
+			case "attention":
+				a.notifyAttention(d)
+			case "attentionEnd":
+				a.notifyEnd(d)
+			}
+		}
+	}
 	a.local.emitTo = func(uid, name string, data any) {
 		if uid != core.StationIdentity().ID || a.emit == nil {
 			return
@@ -35,6 +45,7 @@ func (a *App) bridgeInstanceEvents() {
 			return
 		}
 		a.emit(name, data)
+		notify(name, data)
 	}
 	// la fenêtre native est un client permanent de l'instance du poste : sa carte sélectionnée est relue et poussée (comme pour un flux ouvert) et l'instance n'est jamais libérée par inactivité
 	a.local.get(core.StationIdentity(), "").clients.Add(1)
