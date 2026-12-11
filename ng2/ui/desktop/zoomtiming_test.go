@@ -63,17 +63,19 @@ func zoomTiming(t *testing.T, r *recorder, pt *projTerm) {
 		}
 		time.Sleep(400 * time.Millisecond)
 	}
-	// le journal de l'utilisateur dit chaque étape (desktop-perf.log)
-	pt.a.perf.flushTrace()
-	b, _ := os.ReadFile(filepath.Join(core.CacheDir(), "desktop-perf.log"))
-	var steps []string
-	for _, l := range strings.Split(string(b), "\n") {
-		if strings.Contains(l, "plein écran") || strings.Contains(l, "recapture (taille)") {
-			steps = append(steps, l)
+	// le journal de l'utilisateur dit chaque étape (desktop-perf.log) — journal de la COQUE : une instance d'identité n'en tient pas (trace sans effet, contrat §7 bis)
+	if pt.user == nil {
+		pt.a.perf.flushTrace()
+		b, _ := os.ReadFile(filepath.Join(core.CacheDir(), "desktop-perf.log"))
+		var steps []string
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.Contains(l, "plein écran") || strings.Contains(l, "recapture (taille)") {
+				steps = append(steps, l)
+			}
 		}
-	}
-	t.Logf("desktop-perf.log :\n%s", strings.Join(steps, "\n"))
-	if len(steps) < 2 {
-		t.Errorf("étapes du plein écran absentes du journal")
+		t.Logf("desktop-perf.log :\n%s", strings.Join(steps, "\n"))
+		if len(steps) < 2 {
+			t.Errorf("étapes du plein écran absentes du journal")
+		}
 	}
 }

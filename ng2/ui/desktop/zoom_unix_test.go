@@ -16,7 +16,7 @@ import (
 // dont la lecture ne revient pas ; le plein écran et son retour doivent être
 // publiés en moins de 300 ms et le pane recapturé en moins d'une seconde.
 func TestZoomNotSlowedByTeamRead(t *testing.T) {
-	h := openNativePanel(t)
+	h := openPanel(t)
 	d := filepath.Join(core.ClaudeDir(), "teams", "lente")
 	_ = os.MkdirAll(d, 0o755)
 	fifo := filepath.Join(d, "config.json")

@@ -172,7 +172,8 @@ func TestLayoutPanesStateAndBorderOptions(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux absent")
 	}
-	ps := sandbox(t, "", "alpha")
+	dir := filepath.Join(base214(t), "TEST", "alpha") // v8 : projet du poste, ouvert par l'instance
+	id := id214("TEST", "alpha")
 	if d, err := os.MkdirTemp("", "cltmux"); err == nil { // jamais /tmp/tmux-<uid>
 		t.Setenv("TMUX_TMPDIR", d)
 		t.Cleanup(func() { _ = os.RemoveAll(d) })
@@ -184,24 +185,23 @@ func TestLayoutPanesStateAndBorderOptions(t *testing.T) {
 	fake := filepath.Join(t.TempDir(), "claude")
 	_ = os.WriteFile(fake, []byte("#!/bin/sh\necho faux claude prêt\nwhile read -r l; do echo \"reçu:$l\"; done\n"), 0o755)
 	t.Setenv("CL_CLAUDE_BIN", fake)
-	_ = core.WriteAssignment(ps[0], "host")
 
 	var r recorder
 	a := newApp(t, r.emit)
-	if _, err := openNativeTab(a, ps[0], core.LaunchNormal); err != nil {
-		t.Fatal(err)
+	if res := dispatchJSON(t, a, "open", map[string]any{"path": id}); res["ok"] == false {
+		t.Fatalf("open : %v", res)
 	}
-	pt := a.term(ps[0])
+	pt := h188Term(a, id)
 	pt.resize(120, 40)
-	r.wait(t, 20*time.Second, "ready", isTerm(ps[0], "status", func(e map[string]any) bool { return e["state"] == "ready" }))
-	r.wait(t, 10*time.Second, "layout", isTerm(ps[0], "layout", nil))
+	r.wait(t, 20*time.Second, "ready", isTerm(id, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
+	r.wait(t, 10*time.Second, "layout", isTerm(id, "layout", nil))
 	leader := pt.lastLayout().Leader
 
 	tm := func(args ...string) string {
 		out, _ := exec.Command("tmux", append([]string{"-L", sock}, args...)...).Output()
 		return strings.TrimSpace(string(out))
 	}
-	win := "=" + hostSession(ps[0]) + ":"
+	win := "=" + hostSession(dir) + ":"
 	var mates []string
 	for i := 0; i < 4; i++ {
 		mates = append(mates, tm("split-window", "-d", "-P", "-F", "#{pane_id}", "-t", win, "sh -c 'echo mate-"+strconv.Itoa(i)+"; exec cat'"))
@@ -213,7 +213,7 @@ func TestLayoutPanesStateAndBorderOptions(t *testing.T) {
 			return core.TeamMember{Name: name, AgentType: typ, PaneID: pane, IsActive: pane == activeID}
 		}
 		cfg, _ := json.Marshal(core.TeamConfig{Members: []core.TeamMember{
-			{Name: "team-lead", Cwd: core.ClaudePath(ps[0])},
+			{Name: "team-lead", Cwd: core.ClaudePath(dir)},
 			member("cdp", "cdp", cdp), member("dev-a", "dev-a", actif), member("dev-b", "dev-b", calme),
 		}})
 		d := filepath.Join(core.ClaudeDir(), "teams", "t1")
@@ -258,7 +258,7 @@ func TestLayoutPanesStateAndBorderOptions(t *testing.T) {
 		}
 	}
 	// le JSON porte bien un champ « state » (même vide) pour chaque pane
-	ev := r.wait(t, 10*time.Second, "layout à 5 panes", isTerm(ps[0], "layout", func(e map[string]any) bool {
+	ev := r.wait(t, 10*time.Second, "layout à 5 panes", isTerm(id, "layout", func(e map[string]any) bool {
 		return len(e["layout"].(map[string]any)["panes"].([]any)) == 5
 	}))
 	for _, x := range ev["layout"].(map[string]any)["panes"].([]any) {

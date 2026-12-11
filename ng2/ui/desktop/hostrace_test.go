@@ -12,12 +12,12 @@ import (
 // lisaient sans le verrou du terminal. Ouverture d'un projet sur l'hôte avec des Snapshot et des canForce en boucle (go test
 // -race : échoue sur l'ancien code).
 func TestOuvertureHoteEtSnapshotSansCourse(t *testing.T) {
-	ps := sandbox(t, "", "alpha")
-	noContainerBackend(t)
+	base214(t)
+	id := id214("TEST", "alpha")
 	fakeClaudeSession214(t)
 	var r recorder
 	a := newApp(t, r.emit)
-	a.rescan()
+	t.Cleanup(func() { a.Stop() })
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	for i := 0; i < 4; i++ {
@@ -30,20 +30,18 @@ func TestOuvertureHoteEtSnapshotSansCourse(t *testing.T) {
 					return
 				default:
 				}
-				_ = a.Snapshot()
-				if t := a.term(ps[0]); t != nil {
+				_ = a.uiState()
+				if t := h188Term(a, id); t != nil {
 					_ = t.info()
 					_, _ = t.hostTarget()
 				}
 			}
 		}()
 	}
-	if _, err := openNativeTab(a, ps[0], 0); err != nil {
-		t.Fatal(err)
+	if res := dispatchJSON(t, a, "open", map[string]any{"path": id}); res["ok"] == false {
+		t.Fatalf("open : %v", res)
 	}
-	if !a.waitOpenings(20 * time.Second) {
-		t.Fatal("l'ouverture ne finit pas")
-	}
+	r.wait(t, 20*time.Second, "ready", isTerm(id, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
 	time.Sleep(200 * time.Millisecond) // quelques Snapshot de plus sur le terminal ouvert
 	close(stop)
 	wg.Wait()

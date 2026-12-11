@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,9 +74,13 @@ func stepStates(t *testing.T, e map[string]any) map[string]string {
 type fakeProj struct {
 	a    *App
 	r    *recorder
-	path string
+	path string // identifiant du projet du poste (host/<cat>/<nom>), ouvert par l'instance de l'identité
+	dir  string // dossier du projet
 	sock string
 }
+
+// term : l'onglet du projet, tenu par l'instance de l'identité du poste.
+func (f fakeProj) term() *projTerm { return h188Term(f.a, f.path) }
 
 // tmux : commande tmux sur le serveur isolé du test.
 func (f fakeProj) tmux(args ...string) string {
@@ -94,7 +97,8 @@ func openFakeProject(t *testing.T) fakeProj {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux absent")
 	}
-	ps := sandbox(t, "", "alpha")
+	dir := filepath.Join(base214(t), "TEST", "alpha") // v8 : le projet est celui du poste, ouvert par l'instance
+	id := id214("TEST", "alpha")
 	sockName := "cl-desk-r158-" + strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(time.Now().UnixNano()%100000, 10)
 	// GARANTIE (enregistrée en premier, donc exécutée EN DERNIER, variables d'environnement restaurées) : aucun serveur tmux de ce
 	// test ni son fichier de socket ne survit, où qu'il ait été créé — dossier isolé du test, dossier de l'environnement d'origine
@@ -132,26 +136,28 @@ func openFakeProject(t *testing.T) fakeProj {
 	fake := filepath.Join(t.TempDir(), "claude")
 	_ = os.WriteFile(fake, []byte("#!/bin/sh\necho faux claude prêt\nwhile read -r l; do echo \"reçu:$l\"; done\n"), 0o755)
 	t.Setenv("CL_CLAUDE_BIN", fake)
-	_ = core.WriteAssignment(ps[0], "host")
-	f := fakeProj{r: &recorder{}, path: ps[0], sock: sock}
+	f := fakeProj{r: &recorder{}, path: id, dir: dir, sock: sock}
 	f.a = newApp(t, f.r.emit)
 	// Les terminaux (projTerm : surveillant, mise en page) écrivent sous le HOME du test tant que l'App n'est pas arrêtée :
 	// App.Stop les détache et les attend AVANT le kill-server et l'effacement des dossiers (Cleanup en ordre inverse) ;
 	// sans cela, sous charge, « TempDir RemoveAll cleanup: … home: directory not empty ».
 	t.Cleanup(func() { f.a.Stop() })
-	if res, err := openNativeTab(f.a, ps[0], core.LaunchNormal); err != nil || fmt.Sprint(res) != fmt.Sprint(map[string]any{"tab": ps[0]}) {
-		t.Fatalf("open : %v %v", res, err)
+	if res := dispatchJSON(t, f.a, "open", map[string]any{"path": id}); res["ok"] == false {
+		t.Fatalf("open : %v", res)
 	}
-	f.a.term(ps[0]).resize(120, 40)
-	f.r.wait(t, 20*time.Second, "ready", isTerm(ps[0], "status", func(e map[string]any) bool { return e["state"] == "ready" }))
-	if f.tmux("has-session", "-t", "="+hostSession(ps[0])) != "" || !f.sessionAlive() {
-		t.Fatalf("session %s absente après l'ouverture", hostSession(ps[0]))
+	if f.term() == nil {
+		t.Fatal("onglet absent après open")
+	}
+	f.term().resize(120, 40)
+	f.r.wait(t, 20*time.Second, "ready", isTerm(id, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
+	if f.tmux("has-session", "-t", "="+hostSession(dir)) != "" || !f.sessionAlive() {
+		t.Fatalf("session %s absente après l'ouverture", hostSession(dir))
 	}
 	return f
 }
 
 func (f fakeProj) sessionAlive() bool {
-	return exec.Command("tmux", "-L", f.sock, "has-session", "-t", "="+hostSession(f.path)).Run() == nil
+	return exec.Command("tmux", "-L", f.sock, "has-session", "-t", "="+hostSession(f.dir)).Run() == nil
 }
 
 // waitReopened : la session tmux du projet rouvert existe (le serveur tmux est donc démarré sous le
@@ -169,10 +175,7 @@ func (f fakeProj) waitReopened(t *testing.T) {
 }
 
 func (f fakeProj) hasTab() bool {
-	f.a.mu.Lock()
-	defer f.a.mu.Unlock()
-	_, ok := f.a.terms[f.path]
-	return ok
+	return f.term() != nil
 }
 
 // deadButShown rend déterministe l'état « affiché mais mort » (projet affiché ouvert dont la

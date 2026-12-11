@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"claude-launcher-ng2/core"
 )
 
 func TestTmuxAtLeast(t *testing.T) {
@@ -37,7 +36,8 @@ func TestWindowSizeWithTwoClients(t *testing.T) {
 	if err != nil || !tmuxAtLeast(strings.TrimPrefix(strings.TrimSpace(string(out)), "tmux "), 3, 2) {
 		t.Skip("tmux ≥ 3.2 requis (drapeaux de client)")
 	}
-	ps := sandbox(t, "", "alpha")
+	dir := filepath.Join(base214(t), "TEST", "alpha") // v8 : projet du poste, ouvert par l'instance
+	id := id214("TEST", "alpha")
 	sock := "cl-desk-size-" + strconv.Itoa(os.Getpid())
 	outer := sock + "-outer"
 	t.Setenv("CL_DESK_SOCKET", sock)
@@ -48,17 +48,16 @@ func TestWindowSizeWithTwoClients(t *testing.T) {
 	fake := filepath.Join(t.TempDir(), "claude")
 	_ = os.WriteFile(fake, []byte("#!/bin/sh\necho prêt\nexec cat\n"), 0o755)
 	t.Setenv("CL_CLAUDE_BIN", fake)
-	_ = core.WriteAssignment(ps[0], "host")
 
 	var r recorder
 	a := newApp(t, r.emit)
-	if _, err := openNativeTab(a, ps[0], core.LaunchNormal); err != nil {
-		t.Fatal(err)
+	if res := dispatchJSON(t, a, "open", map[string]any{"path": id}); res["ok"] == false {
+		t.Fatalf("open : %v", res)
 	}
-	pt := a.term(ps[0])
+	pt := h188Term(a, id)
 	pt.resize(150, 45)
-	r.wait(t, 20*time.Second, "ready", isTerm(ps[0], "status", func(e map[string]any) bool { return e["state"] == "ready" }))
-	win := "=" + hostSession(ps[0]) + ":"
+	r.wait(t, 20*time.Second, "ready", isTerm(id, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
+	win := "=" + hostSession(dir) + ":"
 	size := func() string {
 		b, _ := exec.Command("tmux", "-L", sock, "display", "-p", "-t", win, "#{window_width}x#{window_height}").Output()
 		return strings.TrimSpace(string(b))
@@ -124,5 +123,5 @@ func TestWindowSizeWithTwoClients(t *testing.T) {
 	if got := size(); !strings.HasPrefix(got, w) {
 		t.Fatalf("lecture seule : taille %s, attendu celle de l'autre client (%s)", got, other)
 	}
-	a.detachTab(ps[0])
+	dispatchJSON(t, a, "detach", map[string]any{"path": id})
 }

@@ -67,8 +67,6 @@ type panelHost struct {
 
 func openPanel(t *testing.T) *panelHost { t.Helper(); return openWith(t, panelScript) }
 
-func openNativePanel(t *testing.T) *panelHost { t.Helper(); return openNative(t, panelScript) }
-
 // openWith : idem avec un autre faux claude (script).
 func openWith(t *testing.T, script string) *panelHost {
 	t.Helper()
@@ -103,44 +101,6 @@ func openWith(t *testing.T, script string) *panelHost {
 		time.Sleep(100 * time.Millisecond)
 	}
 	h := &panelHost{a: a, r: &r, pt: pt, path: id, sock: sock}
-	h.tm = func(args ...string) string {
-		out, _ := exec.Command("tmux", append([]string{"-L", sock}, args...)...).Output()
-		return string(out)
-	}
-	return h
-}
-
-// openNative : COQUE NATIVE (App.open sur chemin) — gardée pour le test de journal de performance du plein écran (desktop-perf.log, #138), propre à la coque ; les terminaux de l'instance n'ont pas ce journal.
-func openNative(t *testing.T, script string) *panelHost {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("pas de tmux sous Windows")
-	}
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux absent")
-	}
-	ps := sandbox(t, "", "alpha")
-	sock := "cl-desk-seed-" + strconv.Itoa(os.Getpid())
-	t.Setenv("CL_DESK_SOCKET", sock)
-	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
-	fake := filepath.Join(t.TempDir(), "claude")
-	_ = os.WriteFile(fake, []byte(script), 0o755)
-	t.Setenv("CL_CLAUDE_BIN", fake)
-	_ = core.WriteAssignment(ps[0], "host")
-	var r recorder
-	a := newApp(t, r.emit)
-	if _, err := openNativeTab(a, ps[0], core.LaunchNormal); err != nil {
-		t.Fatal(err)
-	}
-	pt := a.term(ps[0])
-	pt.resize(100, 30)
-	r.wait(t, 20*time.Second, "ready", isTerm(ps[0], "status", func(e map[string]any) bool { return e["state"] == "ready" }))
-	r.wait(t, 10*time.Second, "layout", isTerm(ps[0], "layout", nil))
-	end := time.Now().Add(30 * time.Second)
-	for !strings.Contains(r.output(ps[0]), "prêt") && time.Now().Before(end) {
-		time.Sleep(100 * time.Millisecond)
-	}
-	h := &panelHost{a: a, r: &r, pt: pt, path: ps[0], sock: sock}
 	h.tm = func(args ...string) string {
 		out, _ := exec.Command("tmux", append([]string{"-L", sock}, args...)...).Output()
 		return string(out)

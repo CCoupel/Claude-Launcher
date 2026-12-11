@@ -110,7 +110,7 @@ func TestStopLeavesNoTerminalBehind221(t *testing.T) {
 func TestTermInputRefusedAfterStop221(t *testing.T) {
 	f := openFakeProject(t)
 	pane := ""
-	for _, id := range strings.Fields(f.tmux("list-panes", "-t", "="+hostSession(f.path)+":", "-F", "#{pane_id}")) {
+	for _, id := range strings.Fields(f.tmux("list-panes", "-t", "="+hostSession(f.dir)+":", "-F", "#{pane_id}")) {
 		pane = id
 		break
 	}
@@ -139,7 +139,7 @@ func TestTermInputRefusedAfterStop221(t *testing.T) {
 // panic ; les écrivains terminent, plus rien d'orphelin ensuite.
 func TestStopDuringTerminalWrites221(t *testing.T) {
 	f := openFakeProject(t)
-	pane := strings.Fields(f.tmux("list-panes", "-t", "="+hostSession(f.path)+":", "-F", "#{pane_id}"))[0]
+	pane := strings.Fields(f.tmux("list-panes", "-t", "="+hostSession(f.dir)+":", "-F", "#{pane_id}"))[0]
 	payload, _ := json.Marshal(map[string]any{"path": f.path, "pane": pane, "data": strings.Repeat("ligne de saisie\r", 200)})
 	var stop atomic.Bool
 	var writes atomic.Int64

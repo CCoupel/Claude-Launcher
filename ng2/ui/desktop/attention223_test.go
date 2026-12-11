@@ -39,7 +39,7 @@ func attentionProject(t *testing.T) *attFixture {
 		t.Skip("hooks sh et tmux : Linux seulement")
 	}
 	f, _ := fakeTeamProject(t)
-	ids := strings.Fields(f.tmux("list-panes", "-t", "="+hostSession(f.path)+":", "-F", "#{pane_id}"))
+	ids := strings.Fields(f.tmux("list-panes", "-t", "="+hostSession(f.dir)+":", "-F", "#{pane_id}"))
 	if len(ids) < 2 {
 		t.Fatalf("panes = %v", ids)
 	}
@@ -81,7 +81,7 @@ func attentionProject(t *testing.T) *attFixture {
 			t.Fatalf("hook %s du launcher absent de settings.json", ev)
 		}
 	}
-	return &attFixture{f: f, state: filepath.Join(f.path, ".claude-launcher", "attention"), leader: ids[0], mate: ids[1], cmdWait: cmds}
+	return &attFixture{f: f, state: filepath.Join(f.dir, ".claude-launcher", "attention"), leader: ids[0], mate: ids[1], cmdWait: cmds}
 }
 
 // hook : joue le hook de l'évènement comme claude, dans le pane donné.
@@ -98,7 +98,7 @@ func (x *attFixture) hook(t *testing.T, event, payload, pane string) {
 // view : lignes et onglets de l'instantané, en JSON (champs « attention » du contrat § 6).
 func (x *attFixture) view(t *testing.T) (row, tab map[string]any) {
 	t.Helper()
-	b, _ := json.Marshal(x.f.a.Snapshot())
+	b, _ := json.Marshal(x.f.a.uiState())
 	var s struct {
 		Rows []map[string]any `json:"rows"`
 		Tabs []map[string]any `json:"tabs"`
@@ -148,11 +148,9 @@ func (x *attFixture) waitAttention(t *testing.T, what string, present bool) {
 				names = append(names, e.Name())
 			}
 		}
-		x.f.a.mu.Lock()
-		got := x.f.a.attn[x.f.path]
-		x.f.a.mu.Unlock()
+		got, _ := x.f.a.local.get(core.StationIdentity(), "").attnOf(x.f.path)
 		t.Logf("diagnostic attention : dossier %s = %v ; pane du hook %s (teammate %s) ; leader de l'interface %q ; état lu %+v",
-			x.state, names, x.leader, x.mate, x.f.a.term(x.f.path).leaderPane(), got)
+			x.state, names, x.leader, x.mate, x.f.term().leaderPane(), got)
 	}()
 	waitUntil(t, what, attSignalWithin, func() bool {
 		row, tab := x.view(t)
