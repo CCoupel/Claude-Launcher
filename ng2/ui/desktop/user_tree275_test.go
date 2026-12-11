@@ -40,7 +40,7 @@ func TestAucunSubstitutUtilisateur275(t *testing.T) {
 
 // #275 (règle permanente) : le multiuser ne change PAS les écrans de l'admin. Gardes sur les composants partagés : la grille du
 // dialogue « Nouveau projet » garde sa cellule vide d'origine, le style de la ligne « aucun projet » n'est pas touché, et les messages
-// « aucun changement à enregistrer » (ajoutés pour l'utilisateur) ne s'affichent que dans l'espace utilisateur.
+// « aucun changement à enregistrer » valent pour toutes les identités (v8) ; les capacités de l'admin restent rendues.
 func TestEcransAdminInchanges275(t *testing.T) {
 	app, err := os.ReadFile(filepath.Join("frontend", "app.js"))
 	if err != nil {
@@ -60,7 +60,27 @@ func TestEcransAdminInchanges275(t *testing.T) {
 	if strings.Contains(string(css), ".row.empty { position: static") {
 		t.Error("style.css : la ligne « aucun projet » de l'admin ne doit pas être restylée")
 	}
-	_ = set // v8 : « aucun changement à enregistrer » vaut pour toutes les identités (plus d'écran admin d'origine)
+	// v8 : « aucun changement à enregistrer » vaut pour TOUTES les identités (aucune garde d'identité sur ces lignes)
+	for i, l := range strings.Split(string(set), "\n") {
+		if strings.Contains(l, "aucun changement à enregistrer") && (strings.Contains(l, "stUserSpace()") || strings.Contains(l, "stAdmin()")) {
+			t.Errorf("settings.js:%d : « aucun changement à enregistrer » ne doit dépendre d'aucune identité : %s", i+1, strings.TrimSpace(l))
+		}
+	}
+	// les écrans de l'admin restent ceux de la v7 : ses capacités (réglées par `stAdmin()`) sont toujours rendues
+	for _, want := range []string{
+		"['Contexte', r1Adm(", "['Volumes', r1Adm(", "['Répartition', stCheck(", "['Stockage partagé', stArea(", "['Moteur', stSelect(", // fiche backend : champs de capacité
+		"if (stAdmin()) { const txt = el('button', 'btn sm', 'Éditer en YAML')", // « Éditer en YAML » du projet (admin seul en v7.2.0)
+		"admin: [['Administration 🛡', [['plateforme', 'Plateforme'], ['poste', 'Ce poste'], ['maquettes', 'Serveur de maquettes'], ['web', 'Interface web']]]]", // espace Administration
+	} {
+		if !strings.Contains(string(set), want) {
+			t.Errorf("settings.js : écran de l'admin amputé, il manque : %s", want)
+		}
+	}
+	for _, gone := range []string{"jamais chez l'admin"} {
+		if strings.Contains(string(set), gone) {
+			t.Errorf("settings.js : libellé périmé : %s", gone)
+		}
+	}
 }
 
 // #275 (GATE LOT-3.2) : aucune pastille de backend sur les projets de l'utilisateur — l'écran est celui de l'admin.
