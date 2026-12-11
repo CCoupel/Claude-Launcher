@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"claude-launcher-ng2/core"
 )
@@ -160,5 +161,58 @@ func TestRafraichirUnProjetDeLHote14(t *testing.T) {
 		if e["_name"] == "refresh" {
 			t.Errorf("évènement pour un projet inconnu : %v", e)
 		}
+	}
+}
+
+// Arrêt : les onglets de l'instance sont détachés EN PARALLÈLE sous une échéance bornée (#221), les sessions continuent.
+func TestArretDeLInstanceDetacheLesOngletsEnParallele14(t *testing.T) {
+	u, dir := hostStation14(t)
+	fakeClaudeSession214(t)
+	root := filepath.Dir(filepath.Dir(dir)) // …/PROJETS
+	ids := []string{core.UserProjectID("host", "INFRA", "alpha")}
+	for _, n := range []string{"beta", "gamma"} {
+		if err := os.MkdirAll(filepath.Join(root, "INFRA", n), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, core.UserProjectID("host", "INFRA", n))
+	}
+	for _, id := range ids {
+		if r, _ := u.openUserProject(id); r.(map[string]any)["tab"] != id {
+			t.Fatalf("ouverture %s : %v", id, r)
+		}
+	}
+	until353(t, "3 onglets prêts", func() bool {
+		for _, id := range ids {
+			if tt := u.term(id); tt == nil || tt.info().State != "ready" {
+				return false
+			}
+		}
+		return true
+	})
+	t0 := time.Now()
+	u.closeTermsBy(time.Now().Add(2*time.Second), time.Now().Add(3*time.Second))
+	if d := time.Since(t0); d > 4*time.Second {
+		t.Errorf("détachement des 3 onglets : %v, attendu ≤ 4 s (échéance partagée)", d)
+	}
+	for _, id := range ids {
+		if !hostSessionAlive(deskSocket(), hostSession(filepath.Join(root, "INFRA", filepath.Base(id)))) {
+			t.Errorf("la session de %s doit survivre au détachement", id)
+		}
+	}
+}
+
+// Création : une catégorie qui est un lien vers un autre endroit refuse un projet qui n'existe pas encore (contrôle du plus proche ancêtre existant).
+func TestCategorieLienRefuseeAvantCreation14(t *testing.T) {
+	u, dir := hostStation14(t)
+	root := filepath.Dir(filepath.Dir(dir)) // …/PROJETS
+	dehors := t.TempDir()
+	if err := os.Symlink(dehors, filepath.Join(root, "SORTIE")); err != nil {
+		t.Skip("liens symboliques indisponibles : " + err.Error())
+	}
+	if _, ok := u.hostProjectDir(core.HostBackendName, "SORTIE", "neuf"); ok {
+		t.Error("catégorie-lien acceptée pour un projet à créer")
+	}
+	if _, ok := u.hostProjectDir(core.HostBackendName, "INFRA", "neuf"); !ok {
+		t.Error("catégorie normale refusée")
 	}
 }

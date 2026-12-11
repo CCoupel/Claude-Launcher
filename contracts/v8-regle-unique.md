@@ -367,6 +367,7 @@ d'identité, séparé de celui de la PROD.
   données sont dans le dossier du projet, `claude` reprend par `/resume`) puis l'objet nommé d'après l'identité est
   créé. Un ancien conteneur **en marche avec une session vivante** est **refusé** (« ancien conteneur v7 en cours
   d'exécution : fermez le projet puis rouvrez ») sans rien casser.
+  La règle vaut aussi pour le hub serveur (racine partagée) ; k8s : les StatefulSets path-based sont repris par la migration #300.
 - **Pools** (backend de plusieurs machines : pools nommés, drain, charge commune) : le placement est UN seul, celui des
   moteurs d'identité (`PlaceUser`, calculé sur l'objet nommé d'identité) ; le placement par chemin de la v7 disparaît
   avec la pile native. Aucun refus du backend pool en mode poste.

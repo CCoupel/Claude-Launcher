@@ -162,8 +162,15 @@ func (u *userSpace) tabInfos() []TabInfo {
 	return out
 }
 
-// closeTerms : détache tous les onglets (instance libérée ou arrêt) ; les sessions continuent dans les conteneurs.
+// closeTerms : détache tous les onglets (instance libérée ou arrêt) ; les sessions continuent dans les conteneurs. En PARALLÈLE et bornée : un client tmux bloqué ne retient
+// pas les autres (2 s avant l'arrêt forcé de son arbre de processus, 3 s au plus).
 func (u *userSpace) closeTerms() {
+	now := time.Now()
+	u.closeTermsBy(now.Add(2*time.Second), now.Add(3*time.Second))
+}
+
+// closeTermsBy : closeTerms sous l'échéance donnée (App.Stop : échéance unique #221 partagée avec les terminaux de la coque).
+func (u *userSpace) closeTermsBy(force, end time.Time) {
 	u.tabs.shut.Store(true)
 	if u.done != nil {
 		u.doneOnce.Do(func() { close(u.done) })
@@ -174,9 +181,12 @@ func (u *userSpace) closeTerms() {
 		ts = append(ts, t)
 	}
 	u.tabs.mu.Unlock()
+	var wg sync.WaitGroup
 	for _, t := range ts {
-		t.detach()
+		wg.Add(1)
+		go func(t *projTerm) { defer wg.Done(); t.detachBy(force, end) }(t)
 	}
+	wg.Wait()
 }
 
 // prepareUser : ouverture du projet d'un utilisateur dans son terminal (équivalent de prepare, sans rien de l'administrateur).
@@ -457,8 +467,20 @@ func (u *userSpace) hostProjectDir(bn, cat, name string) (string, bool) {
 		return "", false
 	}
 	dir := filepath.Join(st.Root, "PROJETS", cat, name)
-	// le chemin RÉEL doit rester sous PROJETS de l'identité (un lien d'un projet vers une autre identité ou un autre endroit est refusé)
-	if rd, err := filepath.EvalSymlinks(dir); err == nil {
+	// le chemin RÉEL doit rester sous PROJETS de l'identité (un lien d'un projet ou de sa catégorie vers une autre identité ou un autre endroit est refusé) ;
+	// le dossier n'existe pas encore (création) : son plus proche ancêtre existant est contrôlé
+	probe := dir
+	for {
+		if _, err := os.Lstat(probe); err == nil {
+			break
+		}
+		next := filepath.Dir(probe)
+		if next == probe {
+			break
+		}
+		probe = next
+	}
+	if rd, err := filepath.EvalSymlinks(probe); err == nil {
 		if rr, err := filepath.EvalSymlinks(filepath.Join(st.Root, "PROJETS")); err != nil || !strings.HasPrefix(rd+string(filepath.Separator), rr+string(filepath.Separator)) {
 			return "", false
 		}

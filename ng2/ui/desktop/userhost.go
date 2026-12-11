@@ -459,10 +459,11 @@ func (u *userSpace) hostAssignment(dir, cat, name string) any {
 // vivante : supprimé proprement (volumes gardés), l'objet nommé d'après l'identité est ensuite créé ; en marche avec une session vivante : message de
 // refus, rien n'est cassé. "" : rien à faire.
 func (u *userSpace) legacyContainer(e core.Engine, cat, name string) string {
-	dir, ok := u.hostProjectDir(core.HostBackendName, cat, name)
-	if !ok {
+	st, serr := core.ResolveStation() // le dossier du projet sous la racine de l'identité — mode poste ET mode serveur (hub du pod : les conteneurs path-based de la racine partagée)
+	if serr != nil || st.Identity.ID != u.sp.ID {
 		return ""
 	}
+	dir := filepath.Join(st.Root, "PROJETS", cat, name)
 	f, found, err := e.LegacyPathObject(dir)
 	if err != nil { // moteur illisible : on ne sait pas s'il reste un ancien conteneur en marche — jamais d'ouverture à l'aveugle (deux claude dans le même dossier)
 		return "ancien conteneur v7 : lecture des conteneurs du backend impossible (" + core.ScrubMessage(err.Error()) + ")"

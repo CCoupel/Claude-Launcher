@@ -373,7 +373,7 @@ func (a *App) Stop() {
 		log.Printf("arrêt : détachement des terminaux toujours en cours à l'échéance, arrêt sans l'attendre")
 	}
 	ui := a.local.get(core.StationIdentity(), "") // l'instance du poste reste dans son hub (refus nommé après Stop) : clients tmux détachés, boucles arrêtées, sessions gardées
-	ui.closeTerms()
+	ui.closeTermsBy(force, end)                   // même échéance #221 que les terminaux de la coque, en parallèle
 	ui.proj.probing.waitIdle(deadline)
 	if a.mgr != nil {
 		// gestionnaire d'état : son watcher fsnotify (instance inotify du quota de l'utilisateur) est fermé tout de suite ;

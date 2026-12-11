@@ -280,11 +280,9 @@ func hubUserSource() {
 	}
 	h, err := desktop.NewHubUser()
 	if err != nil {
-		if core.InCluster() { // hub serveur : l'identité (IDENTITY) est obligatoire — refus nommé, jamais de repli path-based
-			fmt.Fprintln(os.Stderr, "hub : "+err.Error()+" — renseigner IDENTITY (contracts/v8-regle-unique.md §7)")
-			os.Exit(1)
-		}
-		return
+		// l'identité est obligatoire (serveur ET poste) — refus nommé, jamais de repli sur les conteneurs path-based
+		fmt.Fprintln(os.Stderr, "hub : "+err.Error()+" — renseigner IDENTITY ou --identity (contracts/v8-regle-unique.md §7)")
+		os.Exit(1)
 	}
 	tmux.SetUserSource(hubSource{h})
 }
