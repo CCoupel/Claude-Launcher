@@ -435,6 +435,9 @@ func (s Identity) ValidateBackends(content []byte) []ConfigProblem {
 		return []ConfigProblem{{Severity: SevError, Message: "backends.yaml trop gros"}}
 	}
 	ps := ValidateConfig(ConfBackends, content)
+	if s.IsAdmin() { // identité à capacités admin : mêmes règles de forme que l'éditeur, sans les limites d'un utilisateur (règle unique v8, même code)
+		return ScrubProblems(ps)
+	}
 	return ScrubProblems(append(ps, userBackendProblems(content)...)) // jamais une valeur de l'utilisateur dans un message (S25)
 }
 

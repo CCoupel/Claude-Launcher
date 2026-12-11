@@ -235,15 +235,15 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 	// règle R1 inchangée (v7.0.0) : une écriture réservée à l'admin répond « forbidden », jamais « indisponible ». Seule
 	// exception : configSave et configApply du backends.yaml de SON espace
 	forbidden := map[string]any{"ok": false, "forbidden": core.RoleAdmin, "msg": msgR1}
-	if cls, _ := core.ClassOf(method); cls == core.ClassR1 {
+	if cls, _ := core.ClassOf(method); cls == core.ClassR1 && !(u.sp.IsAdmin() && core.R1Allowed(c.Access, c.User)) { // identité admin : R1 permise par le mode d'accès (R1Allowed), sinon règle de l'utilisateur
 		if method == "configSave" || method == "configApply" {
 			var in struct{ Kind, Content string }
 			switch _ = json.Unmarshal(raw, &in); core.ConfigKind(in.Kind) {
 			case core.ConfBackends: // son propre fichier : libre, sauf les champs R1 (configApply : vérifiés sur le contenu produit)
-				if method == "configSave" && core.UserSSHRefused([]byte(in.Content)) { // ssh : refus clair (P13), pas un refus R1
+				if !u.sp.IsAdmin() && method == "configSave" && core.UserSSHRefused([]byte(in.Content)) { // ssh : refus clair (P13), pas un refus R1
 					return map[string]any{"invalid": true, "problems": u.sp.ValidateBackends([]byte(in.Content))}, nil
 				}
-				if method == "configSave" && core.UserAdminFields([]byte(in.Content)) {
+				if !u.sp.IsAdmin() && method == "configSave" && core.UserAdminFields([]byte(in.Content)) {
 					return forbidden, nil
 				}
 			case core.ConfConf, core.ConfLauncherEnv: // SES réglages (config.json › conf) et SON env.yaml commun : libres, les clés sont filtrées côté serveur (§7 bis)
@@ -414,10 +414,10 @@ func (u *userSpace) configApply(c webCall, changes []core.ConfigChange, mtime st
 	if err != nil {
 		return map[string]any{"invalid": true, "problems": core.ScrubProblems([]core.ConfigProblem{{Severity: core.SevError, Message: err.Error()}})}, nil
 	}
-	if core.UserSSHRefused(out) {
+	if !u.sp.IsAdmin() && core.UserSSHRefused(out) {
 		return map[string]any{"invalid": true, "problems": u.sp.ValidateBackends(out)}, nil
 	}
-	if core.UserAdminFields(out) {
+	if !u.sp.IsAdmin() && core.UserAdminFields(out) {
 		return map[string]any{"ok": false, "forbidden": core.RoleAdmin, "msg": msgR1}, nil
 	}
 	return u.configSave(c, string(out), mtime)

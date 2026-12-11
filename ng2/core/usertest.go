@@ -135,7 +135,7 @@ func (s Identity) TestBackend(e BackendEntry) []TestStep {
 		}
 	}
 	content, _ := yaml.Marshal(doc)
-	if UserAdminFields(content) {
+	if !s.IsAdmin() && UserAdminFields(content) {
 		return []TestStep{userStep("déclaration", false, "champ réservé à l'administrateur dans ce backend", "retirer ce champ")}
 	}
 	ps := s.ValidateBackends(content)

@@ -106,7 +106,7 @@ func (s Identity) ImageChoices() (images []string, def int, backend string) {
 			Image   string `yaml:"image"`
 		} `yaml:"defaults"`
 	}
-	if b, err := os.ReadFile(s.BackendsPath()); err == nil && !UserAdminFields(b) {
+	if b, err := os.ReadFile(s.BackendsPath()); err == nil && (s.IsAdmin() || !UserAdminFields(b)) {
 		_ = yaml.Unmarshal(b, &f)
 	}
 	seen := map[string]bool{}

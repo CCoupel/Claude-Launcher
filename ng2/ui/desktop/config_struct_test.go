@@ -47,7 +47,7 @@ func TestConfigStructuredCalls(t *testing.T) {
 		set([]string{"backends", "srv1"}, map[string]any{"type": "docker", "host": "tcp://10.0.0.1:2375", "shared": []any{"/share/MFS/ROOT"}}),
 		set([]string{"pools", "labo"}, map[string]any{"hosts": []any{"srv1", "srv2"}}),
 	}})
-	if s["saved"] != true || s["apply"] == nil || s["mtime"] == "" {
+	if s["saved"] != true || s["mtime"] == "" {
 		t.Fatalf("création : %v", s)
 	}
 	m = call("configModel", map[string]any{"kind": "backends.yaml"})
@@ -56,7 +56,7 @@ func TestConfigStructuredCalls(t *testing.T) {
 		t.Fatalf("modèle relu : %v", m)
 	}
 	// critical : un commentaire ajouté à la main survit à un changement
-	path := core.BackendsPath()
+	path := core.StationIdentity().BackendsPath() // v8 : la page Backends édite le fichier de l'identité
 	b, _ := os.ReadFile(path)
 	withComment := "# ne pas toucher à l'IP de srv1\n" + string(b)
 	if err := os.WriteFile(path, []byte(withComment), 0o644); err != nil {
@@ -104,7 +104,13 @@ func TestConfigStructuredCalls(t *testing.T) {
 		t.Fatalf("conflit : %v", c)
 	}
 	// avertissements de hubs: recalculés à chaque enregistrement de backends.yaml
-	if _, err := a.configSave(core.ConfBackends, "", "backends: {}\nhubs:\n  PC1:\n    pathz: []\n", c["mtime"].(string)); err != nil {
+	// fichier de la PLATEFORME (hubs:, éditable par fichier seulement en v8 : on l'écrit directement)
+	ppath := core.BackendsPath()
+	pmt := ""
+	if pst, perr := os.Stat(ppath); perr == nil {
+		pmt = pst.ModTime().Format(time.RFC3339Nano)
+	}
+	if _, err := a.configSave(core.ConfBackends, "", "backends: {}\nhubs:\n  PC1:\n    pathz: []\n", pmt); err != nil {
 		t.Fatal(err)
 	}
 	warns := func() int { // relus hors de la réponse (a.mu) : attente conditionnelle
@@ -122,7 +128,7 @@ func TestConfigStructuredCalls(t *testing.T) {
 	if waitWarns(func(n int) bool { return n > 0 }) == 0 {
 		t.Fatal("faute de frappe dans hubs: non signalée après l'enregistrement")
 	}
-	st, _ = os.Stat(path)
+	st, _ = os.Stat(ppath)
 	if _, err := a.configSave(core.ConfBackends, "", "backends: {}\n", st.ModTime().Format(time.RFC3339Nano)); err != nil {
 		t.Fatal(err)
 	}

@@ -179,11 +179,26 @@ var adminShellMethods = map[string]bool{
 
 // instanceServes : la méthode est traitée par l'instance de l'identité. Sans la capacité server : toujours (les méthodes hors de userMethods y sont refusées).
 // Avec elle : les méthodes de userMethods, sauf les écrans d'Administration ; les autres (méthodes server) vont à la coque.
-func instanceServes(sp core.Identity, method string) bool {
+func instanceServes(sp core.Identity, method string, args json.RawMessage) bool {
 	if !sp.IsAdmin() {
 		return true
 	}
+	if backendsScreen(method, args) { // page « Backends » : le backends.yaml de l'IDENTITÉ, même code pour tous (v8) — jamais celui de la plateforme
+		return true
+	}
 	return userMethods[method] && !adminShellMethods[method]
+}
+
+// backendsScreen : l'appel vise la page « Backends » (secrets et test d'un backend, éditeur du fichier backends.yaml).
+func backendsScreen(method string, args json.RawMessage) bool {
+	switch method {
+	case "backendSecretSet", "backendSecretGet", "backendSecretDelete", "backendTest":
+		return true
+	case "configOpen", "configValidate", "configSave", "configModel", "configApply":
+		var in struct{ Kind string }
+		return json.Unmarshal(args, &in) == nil && core.ConfigKind(in.Kind) == core.ConfBackends
+	}
+	return false
 }
 
 type ctxKey struct{}
@@ -826,7 +841,7 @@ func (w *webBridge) handler() http.Handler {
 			http.Error(rw, serr.Error(), http.StatusBadRequest)
 			return
 		}
-		if sp := spaceOf(r); instanceServes(sp, req.Method) { // instance de l'identité : une seule implémentation des méthodes de projet, admin comprise
+		if sp := spaceOf(r); instanceServes(sp, req.Method, req.Args) { // instance de l'identité : une seule implémentation des méthodes de projet, admin comprise
 			login := ""
 			if id != nil {
 				login = id.Login
@@ -836,6 +851,14 @@ func (w *webBridge) handler() http.Handler {
 				op := req.Method
 				if w.audit != nil && cat != "" {
 					_ = w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: "backend.refused", Target: op, Reason: cat, OK: false, Err: "refused"})
+				}
+			}
+			if cls, _ := core.ClassOf(req.Method); cls == core.ClassR1 && sp.IsAdmin() && w.audit != nil && id != nil && core.R1Allowed(w.access, id) {
+				// écriture R1 d'une identité admin (page Backends) : l'INTENTION est journalisée avant l'exécution ; journal inaccessible : refusée
+				if aerr := w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: req.Method, Target: userTarget(req.Method, req.Args), OK: true, Phase: "intent"}); aerr != nil {
+					rw.Header().Set("Content-Type", "application/json")
+					_ = json.NewEncoder(rw).Encode(map[string]any{"result": map[string]any{"ok": false, "msg": aerr.Error()}})
+					return
 				}
 			}
 			res, err := u.dispatch(webCall{Src: requestSource(r), Remote: w.remoteAccess(r), Sid: w.sessionID(r), Access: w.access, User: id, Base: baseOf(r), Note: note}, req.Method, req.Args)
