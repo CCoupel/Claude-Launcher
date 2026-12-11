@@ -60,6 +60,8 @@ type DeleteTarget struct {
 	Protect []string // chemins à ne jamais contenir (launcher, config)
 	State   string   // running | files | stopped | host
 	Session func() bool
+	// Blocker : autre raison de refus nommée (texte dit à l'utilisateur, "" : aucune) — ex. ancien conteneur v7 encore en marche sur le dossier ; nil : sans objet.
+	Blocker func() string
 	// With : exécute fn avec le FS du projet (write : lecture seule ou suppression). Projet d'utilisateur : CompanionDeleteFS (aucun démarrage) ; local : appel direct.
 	With func(ctx context.Context, write bool, fn func(context.Context, DeleteFS) error) error
 	// Ready : compagnon de fichiers prêt ET git présent (projet d'utilisateur) ; erreur nommée sinon. Vérifié AVANT toute suppression ; nil : sans objet (projet local).
@@ -631,6 +633,11 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 	}
 	if t.Session != nil && t.Session() {
 		return res.refuse(ErrDeleteSession)
+	}
+	if t.Blocker != nil {
+		if msg := t.Blocker(); msg != "" {
+			return res.refuse(errors.New(msg))
+		}
 	}
 	fp, err := takeDeleteToken(req.Token, t.ID)
 	if err != nil {

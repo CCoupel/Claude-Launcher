@@ -118,7 +118,7 @@ func (u *userSpace) hostMoveEnv(id string) core.MoveEnv {
 	// projet du poste : ni conteneur (backend local « host ») ni autre launcher qui le pilote — les vérifications par chemin (listing des moteurs, propriétaire) n'ont pas d'objet
 	// (et sans docker/podman elles rendraient « non vérifiable » = refus à tort)
 	return core.MoveEnv{Roots: []string{filepath.Join(st.Root, "PROJETS")}, OpenHere: func(path string) bool { return u.hostOpen(id, path) },
-		Running: func(string) string { return "" }, Foreign: func(string) string { return "" }}
+		Running: func(p string) string { return u.hostLegacyGuard(p) }, Foreign: func(string) string { return "" }}
 }
 
 // hostProjectSettings : réglages d'un projet de l'hôte — mêmes champs que l'admin (core.ReadProjectSettings), formulaire verrouillé (envLocked) tant que le projet est ouvert
@@ -239,6 +239,7 @@ func (u *userSpace) hostDeleteTarget(id, bn, cat, name, dir string) (core.Delete
 		ID: strings.ToLower(u.loginName()) + "|" + id, Name: name, Dir: dir, Roots: []string{filepath.Join(st.Root, "PROJETS")}, Depth: 2, Protect: protect,
 		State: "host", Keep: keep, Remove: remove,
 		Session: func() bool { return u.hostOpen(id, dir) },
+		Blocker: func() string { return u.hostLegacyGuard(dir) },
 		With: func(ctx context.Context, _ bool, fn func(context.Context, core.DeleteFS) error) error {
 			return fn(ctx, pf.DeleteFS(cat, name))
 		},
@@ -645,4 +646,29 @@ func (u *userSpace) layoutWriteMu(id string) *sync.Mutex {
 		u.proj.layoutMu[id] = &sync.Mutex{}
 	}
 	return u.proj.layoutMu[id]
+}
+
+// hostLegacyGuard : garde de déplacement / suppression d'un projet du poste contre un ANCIEN conteneur v7 path-based encore en marche sur le dossier (deux écritures sous le nez de
+// claude) : en marche → refus nommé ; arrêté → autorisé, l'objet est nettoyé (volumes gardés) ; moteur illisible ou absent (pas de docker) → aucun conteneur à garder : autorisé.
+func (u *userSpace) hostLegacyGuard(dir string) string {
+	es, _, err := u.engines()
+	if err != nil {
+		return ""
+	}
+	for name, e := range es {
+		if name == core.HostBackendName {
+			continue
+		}
+		f, found, lerr := e.LegacyPathObject(dir)
+		if lerr != nil || !found {
+			continue
+		}
+		if f.Running {
+			return "ancien conteneur v7 en cours d'exécution : fermez le projet"
+		}
+		if rerr := e.RemoveLegacyPathObject(f); rerr != nil {
+			return "ancien conteneur v7 : suppression impossible (" + core.ScrubMessage(rerr.Error()) + ")"
+		}
+	}
+	return ""
 }
