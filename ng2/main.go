@@ -255,14 +255,26 @@ func (s hubSource) Projects() []tmux.UserProject {
 	return out
 }
 
+func (s hubSource) Live(id string) bool                 { return s.h.Live(id) }
+func (s hubSource) AskClose(id string) (string, string) { return s.h.AskClose(id) }
+func (s hubSource) ConfirmClose(id string, step func(string)) error {
+	return s.h.ConfirmClose(id, step)
+}
+
 func (s hubSource) Open(id string, io core.CtrOpenIO) (core.CtrOpen, error) { return s.h.Open(id, io) }
 
 // hubUserSource : active les projets conteneur de l'identité dans le hub, seulement pour les commandes du hub (nav, ctr-attach) en mode poste.
 func hubUserSource() {
-	if len(os.Args) < 2 || (os.Args[1] != "nav" && os.Args[1] != "ctr-attach" && os.Args[1] != "shell") || core.InCluster() {
+	if len(os.Args) < 2 || (os.Args[1] != "nav" && os.Args[1] != "ctr-attach" && os.Args[1] != "shell") {
 		return
 	}
-	if h, err := desktop.NewHubUser(); err == nil {
-		tmux.SetUserSource(hubSource{h})
+	h, err := desktop.NewHubUser()
+	if err != nil {
+		if core.InCluster() { // hub serveur : l'identité (IDENTITY) est obligatoire — refus nommé, jamais de repli path-based
+			fmt.Fprintln(os.Stderr, "hub : "+err.Error()+" — renseigner IDENTITY (contracts/v8-regle-unique.md §7)")
+			os.Exit(1)
+		}
+		return
 	}
+	tmux.SetUserSource(hubSource{h})
 }

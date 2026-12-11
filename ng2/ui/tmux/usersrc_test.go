@@ -9,6 +9,21 @@ import (
 type fakeUserSrc struct {
 	ps     []UserProject
 	opened []string
+	closed []string
+	live   map[string]bool
+}
+
+func (f *fakeUserSrc) Live(id string) bool { return f.live[id] }
+func (f *fakeUserSrc) AskClose(id string) (string, string) {
+	if !f.live[id] {
+		return "", "rien ne tourne, rien à fermer"
+	}
+	return "Fermer " + id + " ? claude · conteneur arrêté · o/N", ""
+}
+func (f *fakeUserSrc) ConfirmClose(id string, step func(string)) error {
+	step("arrêt du conteneur…")
+	f.closed = append(f.closed, id)
+	return nil
 }
 
 func (f *fakeUserSrc) Projects() []UserProject { return f.ps }
@@ -22,7 +37,9 @@ func (f *fakeUserSrc) Open(id string, _ core.CtrOpenIO) (core.CtrOpen, error) {
 func TestProjetsConteneurDeLIdentiteDansLHub(t *testing.T) {
 	oldSrc, oldUser := Src, userSrc
 	t.Cleanup(func() { Src, userSrc = oldSrc, oldUser })
-	Src.Tree = func([]string) []core.Node { return []core.Node{{Name: "dossier", Path: "/r/dossier", Project: true, Key: "dossier"}} }
+	Src.Tree = func([]string) []core.Node {
+		return []core.Node{{Name: "dossier", Path: "/r/dossier", Project: true, Key: "dossier"}}
+	}
 	f := &fakeUserSrc{ps: []UserProject{
 		{ID: "pod1/infra/b", Backend: "pod1", Category: "infra", Name: "b"},
 		{ID: "pod1/infra/a", Backend: "pod1", Category: "infra", Name: "a", Running: true},
@@ -49,5 +66,21 @@ func TestProjetsConteneurDeLIdentiteDansLHub(t *testing.T) {
 	}
 	if err := runCtrAttach("pod1/infra/a", ""); err != nil || len(f.opened) != 1 || f.opened[0] != "pod1/infra/a" {
 		t.Errorf("ctr-attach d'un id : err=%v ouvertures=%v", err, f.opened)
+	}
+}
+
+// Fermeture d'un projet d'identité : la question et l'arrêt viennent de l'instance (jamais core.StopSession path-based du hub).
+func TestFermetureDUnProjetDeLIdentiteParLInstance(t *testing.T) {
+	oldSrc, oldUser := Src, userSrc
+	t.Cleanup(func() { Src, userSrc = oldSrc, oldUser })
+	f := &fakeUserSrc{live: map[string]bool{"pod1/infra/a": true}}
+	userSrc = f
+	var steps []string
+	pl := closePlan{node: core.Node{Name: "a", Path: "pod1/infra/a", Key: "c-pod1-a", Project: true}, user: true}
+	if err := runClose(pl, func(s string) { steps = append(steps, s) }); err != nil || len(f.closed) != 1 || f.closed[0] != "pod1/infra/a" || len(steps) == 0 {
+		t.Errorf("fermeture : err=%v fermés=%v étapes=%v", err, f.closed, steps)
+	}
+	if q, msg := userSrc.AskClose("pod1/infra/b"); q != "" || msg == "" {
+		t.Errorf("rien à fermer : %q %q", q, msg)
 	}
 }

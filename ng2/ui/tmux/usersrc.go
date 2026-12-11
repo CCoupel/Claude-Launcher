@@ -21,6 +21,9 @@ type UserProject struct {
 type UserSource interface {
 	Projects() []UserProject
 	Open(id string, io core.CtrOpenIO) (core.CtrOpen, error)
+	Live(id string) bool
+	AskClose(id string) (question, msg string)
+	ConfirmClose(id string, step func(string)) error
 }
 
 var userSrc UserSource

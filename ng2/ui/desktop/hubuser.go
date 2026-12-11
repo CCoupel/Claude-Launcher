@@ -99,3 +99,43 @@ func refusalMsg(m map[string]any) string {
 	}
 	return "refusé"
 }
+
+// Live : le projet d'identité tourne avec une session claude de CE launcher (rattachement au démarrage du hub, jamais une session pilotée ailleurs).
+func (h *HubUser) Live(id string) bool {
+	e, p, ok := h.u.owned(id)
+	return ok && p.Running && e.HasSession(p.Object) && e.OwnerOf(p.Object) == nil
+}
+
+// AskClose : « Fermer » — la question (claude + teammates · conteneur arrêté) ou, sans question, un message (rien à fermer / conteneur vide arrêté / refus).
+func (h *HubUser) AskClose(id string) (question, msg string) {
+	r, _ := h.u.askCloseUser(id)
+	m, _ := r.(map[string]any)
+	q, _ := m["question"].(string)
+	if q != "" {
+		return q, ""
+	}
+	if s, _ := m["msg"].(string); s != "" {
+		return "", s
+	}
+	return "", refusalMsg(m)
+}
+
+// ConfirmClose : « o » — arrêt gracieux de la session puis du conteneur ; step reçoit les étapes. Retour : après la fin.
+func (h *HubUser) ConfirmClose(id string, step func(string)) error {
+	u := h.u
+	u.tabs.mu.Lock()
+	pl, ok := u.tabs.plans[id]
+	delete(u.tabs.plans, id)
+	u.tabs.mu.Unlock()
+	if !ok {
+		return errors.New("aucune fermeture en attente pour " + id)
+	}
+	err := u.runCloseUser(pl, step)
+	if err == nil {
+		stopped := false
+		u.invalidateSoft(id, &stopped)
+	} else {
+		u.invalidateSoft(id, nil)
+	}
+	return err
+}

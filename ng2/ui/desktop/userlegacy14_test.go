@@ -125,4 +125,13 @@ func TestFacadeDuHub14(t *testing.T) {
 	if _, err := h.Open("../x", core.CtrOpenIO{}); err == nil {
 		t.Error("id invalide accepté")
 	}
+	if h.Live("fantome/infra/alpha") {
+		t.Error("projet inconnu « vivant »")
+	}
+	if q, msg := h.AskClose("fantome/infra/alpha"); q != "" || msg == "" {
+		t.Errorf("fermeture d'un inconnu : %q %q", q, msg)
+	}
+	if err := h.ConfirmClose("fantome/infra/alpha", func(string) {}); err == nil {
+		t.Error("confirmation sans question acceptée")
+	}
 }

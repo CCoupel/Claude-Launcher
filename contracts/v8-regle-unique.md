@@ -345,6 +345,17 @@ d'identité, séparé de celui de la PROD.
 - L'ordre complet de bascule (QUALIF puis PROD) est dans `migration-v8.md`. Il est repris du plan
   (« Plan de bascule uid 2000 »).
 
+### 8.3 bis Hub serveur
+
+- Le hub du serveur (pane tmux du pod) passe **lui aussi** par l'identité : mode B (`CL_ROOT_BASE=<racine>`,
+  `IDENTITY=local-admin`). **Identité obligatoire** : sans identité résolue le hub refuse de démarrer, avec un message
+  nommé, jamais de repli sur les conteneurs « path-based ».
+- Une seule règle partout : ouverture, fermeture, rattachement et placement des projets conteneur par les moteurs de
+  l'identité (`OpenUserProject`, `PlaceUser`) ; plus de choix d'exécution à la première ouverture ; l'affectation
+  héritée (`projects.json`) n'est plus consommée qu'en **lecture** (migration #300, refus nommé §8.4).
+- **Ordre de déploiement PROD** : migrer les projets path-based vers `local-admin` (#300), **puis** déployer le binaire.
+  Avant la migration, le hub serveur de la PROD n'ouvre pas ses projets path-based.
+
 ### 8.4 Mode poste
 
 - Il n'y a **aucune migration outillée** : la décision du 2026-12-11 limite la migration à la PROD.

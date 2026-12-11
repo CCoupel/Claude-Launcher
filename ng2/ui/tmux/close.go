@@ -33,6 +33,7 @@ type closePlan struct {
 	session  bool         // une session claude est à fermer
 	window   bool         // fenêtre du hub à fermer
 	abandon  bool         // session interrompue : la reprise est abandonnée
+	user     bool         // projet d'identité : fermeture par l'instance (userSrc)
 	force    bool         // fermeture forcée (#158) : conteneur, pod ou session disparu, ni /exit ni attente
 	wasRun   bool         // … le conteneur tournait déjà à la question (relu avant d'agir)
 	backend  string       // … son backend, pour relire l'état à la source
@@ -52,6 +53,14 @@ type closeMsg struct {
 func (m model) planClose(n core.Node) (closePlan, string) {
 	if _, busy := m.closing[n.Path]; busy {
 		return closePlan{}, n.Name + " : fermeture déjà en cours"
+	}
+	if isUserID(n.Path) { // projet d'identité : question et arrêt faits par l'instance (mêmes règles que la fenêtre)
+		q, msg := userSrc.AskClose(n.Path)
+		if q == "" {
+			return closePlan{}, msg
+		}
+		return closePlan{node: n, question: q, session: true, user: true, window: tmuxWindows(targetSession(m.session))[n.Key],
+			hubSess: targetSession(m.session), hubTgt: exactW(targetSession(m.session), n.Key)}, ""
 	}
 	p := m.projInfo(n)
 	switch p.dot {
@@ -206,6 +215,18 @@ func (pl closePlan) sessionTarget() string {
 }
 
 func runClose(pl closePlan, step func(string)) error {
+	if pl.user {
+		if err := userSrc.ConfirmClose(pl.node.Path, step); err != nil {
+			return err
+		}
+		if pl.window {
+			for i := 0; i < 20 && tmuxWindows(pl.hubSess)[pl.node.Key]; i++ {
+				time.Sleep(100 * time.Millisecond)
+			}
+			_ = dtmux("kill-window", "-t", pl.hubTgt).Run()
+		}
+		return nil
+	}
 	if pl.force {
 		return runForceClose(pl, step)
 	}

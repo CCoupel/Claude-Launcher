@@ -696,11 +696,7 @@ func (m model) openSelectedAs(mode launchMode) model {
 	if !n.Project {
 		return m
 	}
-	// première ouverture d'un projet jamais configuré : choisir d'abord son
-	// exécution (hôte ou conteneur), s'il existe un backend conteneur
-	if mode == launchNormal && m.launch && !m.windows[n.Key] && !core.Assigned(n.Path) && len(core.CtrBackends()) > 0 && core.InCluster() { // poste : le backend d'un projet est fixé à sa création (pas de choix d'exécution à l'ouverture)
-		return m.startExecChoice(n, true)
-	}
+	// v8 : le backend d'un projet est fixé à sa création, partout — plus de choix d'exécution à la première ouverture
 	// dépôt cloné : son environnement n'est appliqué qu'avec l'accord de l'utilisateur (#215) ; rien n'est démarré avant
 	if m.launch && !m.windows[n.Key] && core.EnvTrust(n.Path) == core.TrustPending && core.EnvContainerProject(n.Path) {
 		return m.startTrust(n, mode)

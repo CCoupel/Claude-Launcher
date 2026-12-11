@@ -114,6 +114,17 @@ func reattachCmd(cfg core.Config, session string, nodes []core.Node) tea.Cmd {
 				}
 			}
 		}
+		if userSrc != nil { // projets d'identité : sessions vivantes de CE launcher (l'instance contrôle le propriétaire)
+			for _, n := range nodes {
+				if n.Project && isUserID(n.Path) && !open[n.Key] && userSrc.Live(n.Path) {
+					if err := launchProject(cfg, session, n, readLatestTemplate(), launchNormal); err != nil {
+						back = append(back, n.Name+" ⚠ "+err.Error())
+					} else {
+						back = append(back, n.Name)
+					}
+				}
+			}
+		}
 		if len(back) == 0 {
 			return nil
 		}
