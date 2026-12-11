@@ -183,17 +183,32 @@ func instanceServes(sp core.Identity, method string, args json.RawMessage) bool 
 	if !sp.IsAdmin() {
 		return true
 	}
-	if backendsScreen(method, args) { // page « Backends » : le backends.yaml de l'IDENTITÉ, même code pour tous (v8) — jamais celui de la plateforme
+	if backendsScreen(sp, method, args) { // page « Backends » : le backends.yaml de l'IDENTITÉ, même code pour tous (v8) — jamais celui de la plateforme
 		return true
 	}
 	return userMethods[method] && !adminShellMethods[method]
 }
 
-// backendsScreen : l'appel vise la page « Backends » (secrets et test d'un backend, éditeur du fichier backends.yaml).
-func backendsScreen(method string, args json.RawMessage) bool {
+// backendsScreen : l'appel vise la page « Backends » de l'IDENTITÉ : éditeur de SON backends.yaml, et secrets / test d'un backend qui n'est pas déclaré par la plateforme.
+// Les secrets et le test d'un backend de la PLATEFORME (clés ssh, kubeconfig, known_hosts du hub) restent à la coque : l'admin garde ces capacités (le fichier de la
+// plateforme, lui, ne s'édite plus dans l'interface).
+func backendsScreen(sp core.Identity, method string, args json.RawMessage) bool {
 	switch method {
 	case "backendSecretSet", "backendSecretGet", "backendSecretDelete", "backendTest":
-		return true
+		var in struct {
+			Backend json.RawMessage `json:"backend"`
+		}
+		if json.Unmarshal(args, &in) != nil {
+			return false
+		}
+		name := ""
+		if json.Unmarshal(in.Backend, &name) != nil { // backendTest : un objet {name, …}
+			var o struct{ Name string }
+			_ = json.Unmarshal(in.Backend, &o)
+			name = o.Name
+		}
+		_, platform := sp.BackendScope(name)
+		return !platform
 	case "configOpen", "configValidate", "configSave", "configModel", "configApply":
 		var in struct{ Kind string }
 		return json.Unmarshal(args, &in) == nil && core.ConfigKind(in.Kind) == core.ConfBackends

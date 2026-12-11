@@ -131,6 +131,22 @@ func (s Identity) LoadBackends() ([]BackendConf, error) {
 	return out, nil
 }
 
+// BackendScope : où le backend name est déclaré — own : dans le backends.yaml de l'identité ; platform : dans celui de la plateforme (un nom de la plateforme l'emporte, comme dans
+// LoadBackends). Aucun des deux : brouillon, pas encore déclaré.
+func (s Identity) BackendScope(name string) (own, platform bool) {
+	if bs, err := s.loadOwnBackends(); err == nil {
+		for _, b := range bs {
+			own = own || b.Name == name
+		}
+	}
+	if bs, err := LoadBackends(); err == nil {
+		for _, b := range bs {
+			platform = platform || b.Name == name
+		}
+	}
+	return own, platform
+}
+
 // loadOwnBackends : les backends déclarés par l'identité elle-même.
 func (s Identity) loadOwnBackends() ([]BackendConf, error) {
 	b, err := os.ReadFile(s.BackendsPath())
