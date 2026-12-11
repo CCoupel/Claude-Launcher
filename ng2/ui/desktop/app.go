@@ -369,11 +369,12 @@ func (a *App) Stop() {
 		wg.Add(1)
 		go func(t *projTerm) { defer wg.Done(); t.detachBy(force, end) }(t)
 	}
+	ui := a.local.get(core.StationIdentity(), "") // l'instance du poste reste dans son hub (refus nommé après Stop) : clients tmux détachés, boucles arrêtées, sessions gardées
+	wg.Add(1)
+	go func() { defer wg.Done(); ui.closeTermsBy(force, end) }() // EN PARALLÈLE des terminaux de la coque, même échéance #221 : grâce complète
 	if !waitDone(&wg, max0(time.Until(end)+500*time.Millisecond)) {
 		log.Printf("arrêt : détachement des terminaux toujours en cours à l'échéance, arrêt sans l'attendre")
 	}
-	ui := a.local.get(core.StationIdentity(), "") // l'instance du poste reste dans son hub (refus nommé après Stop) : clients tmux détachés, boucles arrêtées, sessions gardées
-	ui.closeTermsBy(force, end)                   // même échéance #221 que les terminaux de la coque, en parallèle
 	ui.proj.probing.waitIdle(deadline)
 	if a.mgr != nil {
 		// gestionnaire d'état : son watcher fsnotify (instance inotify du quota de l'utilisateur) est fermé tout de suite ;

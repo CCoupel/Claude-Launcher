@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -126,5 +129,26 @@ func TestAdminStreamStateWithoutResolvedAccount360(t *testing.T) {
 	defer cancel()
 	if len(ev.wait("state", 1500*time.Millisecond)) == 0 {
 		t.Errorf("aucun état dans les 1,5 s après l'ouverture du flux admin (évènements : %v)", ev.evs)
+	}
+}
+
+// `init` ne dépend pas de la lenteur d'un backend : les lignes arrivent par l'évènement d'état (un kubectl qui ne répond pas ne retient pas l'interface).
+func TestInitNAttendPasUnBackendLent285(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("faux kubectl POSIX")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "kubectl"), []byte("#!/bin/sh\nsleep 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	s := ed255Start(t)
+	t0 := time.Now()
+	raw, errMsg, res := ed255Do(t, s, "ccoupel", "init", map[string]any{})
+	if errMsg != "" || res["state"] == nil {
+		t.Fatalf("init : %s %s", errMsg, raw[:min(len(raw), 200)])
+	}
+	if d := time.Since(t0); d > 2500*time.Millisecond {
+		t.Errorf("init a attendu le backend lent : %v", d)
 	}
 }

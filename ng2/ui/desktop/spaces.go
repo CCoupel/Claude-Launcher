@@ -288,7 +288,7 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		}
 		return out, nil
 	case "init":
-		out := map[string]any{"state": u.snapshot(), "cards": nil, "help": helpData(), "prefs": u.prefs(), "server": serverInfo(),
+		out := map[string]any{"state": u.snapshotBounded(initRowsWait), "cards": nil, "help": helpData(), "prefs": u.prefs(), "server": serverInfo(),
 			"access": userAccess(c), "space": u.info()}
 		if ui := c.userInfo(); ui != nil {
 			out["user"] = ui
@@ -474,7 +474,24 @@ func (u *userSpace) info() map[string]any {
 
 // snapshot : état d'interface d'un utilisateur — pas de projets (LOT-3.2), aucune donnée de la racine.
 func (u *userSpace) snapshot() userSnapshot {
-	rows := u.rows() // d'abord : la lecture peut être lente ; onglets et message sont pris APRÈS, donc toujours à jour (#275)
+	return u.snapshotWith(u.rows()) // d'abord : la lecture peut être lente ; onglets et message sont pris APRÈS, donc toujours à jour (#275)
+}
+
+// snapshotBounded : l'état de `init` n'attend jamais la découverte des backends au-delà de d (un backend qui ne répond pas ne retient pas l'interface) :
+// au-delà, les lignes arrivent par l'évènement d'état dès que la lecture aboutit.
+func (u *userSpace) snapshotBounded(d time.Duration) userSnapshot {
+	ch := make(chan []userRow, 1)
+	go func() { ch <- u.rows() }()
+	select {
+	case rows := <-ch:
+		return u.snapshotWith(rows)
+	case <-time.After(d):
+		go func() { <-ch; u.pushState() }()
+		return u.snapshotWith([]userRow{})
+	}
+}
+
+func (u *userSpace) snapshotWith(rows []userRow) userSnapshot {
 	snap := userSnapshot{Snapshot: Snapshot{Version: core.NgName + " " + core.Version(), Tpl: "—", Alerts: []Alert{}, Usage: []UsageRow{}, Rows: []Row{},
 		Tabs: u.tabInfos(), Msg: u.tabMsg(), NewJob: u.jobSnap(), Roots: []string{}, OS: goos, Server: serverInfo(), WebUI: WebUIState{State: "on", Server: true, Enabled: true}}, Rows: rows}
 	u.fillUserUsage(&snap.Snapshot)
@@ -910,3 +927,6 @@ func (u *userSpace) sshSecretCall(c webCall, method string, raw json.RawMessage)
 	}
 	return secretCallWith(src, c.userLabel(), method, raw, declared, host)
 }
+
+// initRowsWait : attente maximale des lignes de projets dans la réponse `init` (le reste arrive par l'évènement d'état).
+const initRowsWait = 1500 * time.Millisecond

@@ -95,7 +95,9 @@ func (h userHost) setMsg(m string) {
 	h.u.tabs.mu.Unlock()
 	h.changed()
 }
-func (h userHost) setMsgSoon(m string) { go h.setMsg(m) }
+
+// setMsgSoon : posé tout de suite, dans l'ordre des appels (setMsg ne prend que tabs.mu, jamais d'attente longue) : une goroutine par message les réordonnait (refus « trop gros » puis « lecture seule » rapprochés)
+func (h userHost) setMsgSoon(m string) { h.setMsg(m) }
 func (h userHost) clearMsgIf(m string) {
 	h.u.tabs.mu.Lock()
 	if h.u.tabs.msg == m {
