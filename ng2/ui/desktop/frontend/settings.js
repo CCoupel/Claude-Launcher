@@ -63,7 +63,7 @@ const stLines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(B
 
 // Espace d'un utilisateur (mode serveur, `space` présent et non admin, #255) : seule la rubrique Backends (backends.yaml
 // de son espace) est utilisable ; ni config.conf, env.yaml, poste, ni projet sélectionné.
-const stUserSpace = () => typeof onIdentity === 'function' && onIdentity(); // pile commune (v8) : pages et chemins de l'identité, admin comprise
+const stUserSpace = () => typeof whoSpace !== 'undefined' && !!whoSpace; // pile commune (v8) : pages et chemins de l'identité, admin comprise
 const stAdmin = () => typeof adminCaps === 'function' && adminCaps(); // + onglet Administration
 // rubriques de l'espace utilisateur : Backends, Défauts (SES images proposées et SES défauts backend/image) et le Projet sélectionné
 const stUserPageAllowed = (page, project) => (stAdmin() && ST_ADMIN_PAGES.includes(page)) || page === 'backends' || page === 'pools' || page === 'defauts' || page === 'launcher' || page === 'conteneurs' || ((page === 'projet' || stIsPj(page)) && !!project && project !== 'new');
