@@ -26,6 +26,7 @@ const ST_RAIL = {
   projet: [['Projet', [['pj-aff', 'Affichage'], ['pj-exe', 'Exécution'], ['pj-env', 'Environnement']]]],
   admin: [['Administration 🛡', [['plateforme', 'Plateforme'], ['poste', 'Ce poste'], ['maquettes', 'Serveur de maquettes'], ['web', 'Interface web']]]],
 };
+const ST_IDENTITY_RE = /^(github-[1-9][0-9]{0,18}|local-[a-z0-9][a-z0-9-]{0,40})$/; // identité du poste (core.identityRE)
 const ST_ADMIN_PAGES = ['plateforme', 'poste', 'maquettes', 'web'];
 const stIsPj = (page) => typeof page === 'string' && page.startsWith('pj-');
 const stSpaceOf = (page) => (stIsPj(page) ? 'projet' : ST_ADMIN_PAGES.includes(page) ? 'admin' : 'me');
@@ -37,7 +38,7 @@ const stPjPageOf = (focus) => PJ_ANCHOR_PAGE[focus] || (/^pjopt/.test(focus || '
 // Clés de config.conf communes (page « Mes paramètres › Launcher », identiques pour l'admin et l'utilisateur — liste blanche serveur, contrat §7 bis) ;
 // les autres sont réservées : « Administration › Plateforme ».
 const ST_COMMON_KEYS = new Set(['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT', 'CLAUDE_OPTIONS', 'CLAUDE_DISABLE_MOUSE', 'CLAUDE_EXPERIMENTAL_TEAMS', 'EXTRA_ENVS', 'RESUME_MODE', 'RESUME_MAX_AGE_H',
-  'ATTENTION_NOTIFY', 'TEAM_HIDE_IDLE_ENABLED', 'TEAM_HIDE_IDLE', 'LAYOUT_2ROW_LEADER_PCT', 'LAYOUT_3ROW_LEADER_NUM', 'LAYOUT_3ROW_MID_NUM', 'LAYOUT_3ROW_DEN', 'CTR_STOP_ON_EXIT', 'USAGE_REFRESH_SEC']);
+  'ATTENTION_NOTIFY', 'TEAM_HIDE_IDLE_ENABLED', 'TEAM_HIDE_IDLE', 'LAYOUT_2ROW_LEADER_PCT', 'LAYOUT_3ROW_LEADER_NUM', 'LAYOUT_3ROW_MID_NUM', 'LAYOUT_3ROW_DEN', 'CTR_STOP_ON_EXIT', 'USAGE_REFRESH_SEC', 'IDENTITY']);
 const ST_KIND = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf', plateforme: 'config.conf', conteneurs: 'env.yaml', poste: 'backends.yaml', maquettes: 'backends.yaml', web: 'backends.yaml', projet: 'project-env' };
 const ST_FILE = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf (réglages communs)', plateforme: 'config.conf (réservé à la plateforme)', conteneurs: 'env.yaml (launcher)', poste: 'backends.yaml → hubs.<machine> ; desktop-ui.json', maquettes: 'backends.yaml → hubs.<machine>.browser_server, browser_paths, browser_device', web: 'backends.yaml → hubs.<machine>.desktop_web', 'pj-aff': 'config.conf · projects.json', 'pj-exe': 'projects.json · objet du projet', 'pj-env': '.claude-launcher/env.yaml du projet' };
 
@@ -1360,6 +1361,10 @@ function docLocalProblems(id) {
   if (!D || !D.d) return ps;
   if (id === 'conf') {
     for (const x of D.model.settings || []) {
+      if (x.key === 'IDENTITY' && x.editable && !D.d.reset[x.key]) { // #299 (mode B) : forme du contrat §1.1, comme le serveur (core.ValidIdentity) ; vide = mode A
+        const v = String(D.d.v[x.key] == null ? '' : D.d.v[x.key]).trim();
+        if (v && !ST_IDENTITY_RE.test(v)) ps.push({ severity: 'error', message: 'IDENTITY : identité invalide (config.conf) : « ' + v + ' » — github-<id numérique> ou local-<nom> attendu' });
+      }
       if (!x.editable || x.type !== 'int' || D.d.reset[x.key]) continue;
       const v = D.d.v[x.key], n = Number(v);
       if (v === '' || isNaN(n) || !Number.isInteger(n) || (x.min != null && n < x.min) || (x.max != null && n > x.max))

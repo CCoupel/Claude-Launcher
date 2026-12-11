@@ -28,8 +28,8 @@ const ctx = {
 };
 vm.createContext(ctx);
 vm.runInContext(grab(/function fmtAge\(/) + '\n' + grab(/function projState\(/) + '\n' + grab(/function reattachedTabs\(/) + '\nglobalThis.__a = { fmtAge, projState, reattachedTabs };', ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stStateCell, stBackendValue, stBackendForm, stBuildChanges };', ctx);
-const { ST, stStateCell, stBackendValue, stBackendForm, stBuildChanges } = ctx.__t, A = ctx.__a;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stStateCell, stBackendValue, stBackendForm, stBuildChanges, docLocalProblems };', ctx);
+const { ST, stStateCell, stBackendValue, stBackendForm, stBuildChanges, docLocalProblems } = ctx.__t, A = ctx.__a;
 ctx.stRender = () => {}; ctx.stRenderFoot = () => {}; ctx.stRenderPage = () => {};
 let ko = 0; const check = (n, f) => { try { f(); } catch (e) { ko++; console.log('KO', n, '—', e.message, process.env.DBG ? e.stack : ''); } };
 const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
@@ -68,6 +68,13 @@ check('#381 : fiche du backend identique pour l\'admin (même composant, ligne �
   try { const adm = stBackendForm(b).text(); assert.ok(/Compagnon/.test(adm), 'ligne Compagnon absente pour l\'admin'); assert.strictEqual(adm, user, 'fiche différente entre admin et utilisateur'); }
   finally { ctx.whoSpace = { admin: false, login: 'alice', backends: [] }; delete ctx.whoUser; }
   for (const src of [appSrc, fs.readFileSync(process.argv[2], 'utf8')]) assert.ok(!/\/files\/_admin|['"]_admin['"]/.test(src), 'segment _admin dans le frontend');
+});
+check('#299 : IDENTITY (mode B) — forme vérifiée avant enregistrement, message nommé ; vide = mode A', () => {
+  const mk = (v) => ({ model: { settings: [{ key: 'IDENTITY', editable: true, type: 'string', label: 'Identité du poste' }] }, d: { v: { IDENTITY: v }, reset: {} } });
+  const probs = (v) => { ST.docs = { conf: mk(v) }; return docLocalProblems('conf'); };
+  for (const ok of ['', 'github-6', 'github-123456789', 'local-admin', 'local-bob-2']) assert.strictEqual(probs(ok).length, 0, ok);
+  for (const bad of ['_admin', 'github-0', 'github-abc', 'Local-x', 'local-', 'a/b', 'local-' + 'x'.repeat(42)]) { const p = probs(bad); assert.strictEqual(p.length, 1, bad); assert.ok(/IDENTITY : identité invalide/.test(p[0].message) && p[0].message.includes(bad), p[0].message); }
+  assert.ok(vm.runInContext("ST_COMMON_KEYS.has('IDENTITY')", ctx), 'IDENTITY absente de la rubrique Launcher');
 });
 check('arbre : projet de la trace — pause ⏸, injoignable ⊘, identifiants / droits ⊘ jaune', () => {
   const st = (state) => A.projState({ unreachable: { backend: 'nas', state, since: ago(10), reason: 'x' } });
