@@ -37,7 +37,7 @@ type EffectHow struct {
 
 // effectOf : effet par clé ; une seule valeur sauf exception par interface (effectShell).
 var effectOf = map[string]string{
-	"GITHUB_DIR": EffectLauncher, "GITHUB_DIRS": EffectLauncher, "CLAUDE_CONFIG_DIR": EffectLauncher,
+	"GITHUB_DIR": EffectLauncher, "IDENTITY": EffectLauncher, "GITHUB_DIRS": EffectLauncher, "CLAUDE_CONFIG_DIR": EffectLauncher,
 	"CLAUDE_OPTIONS": EffectProject, "RESUME_MODE": EffectProject, "RESUME_MAX_AGE_H": EffectProject,
 	"CLAUDE_DISABLE_MOUSE": EffectClaude, "CLAUDE_EXPERIMENTAL_TEAMS": EffectClaude, "EXTRA_ENVS": EffectClaude, "GITHUB_TOKEN": EffectClaude,
 	"TEAM_HIDE_IDLE_ENABLED": EffectImmediate, "TEAM_HIDE_IDLE": EffectImmediate,

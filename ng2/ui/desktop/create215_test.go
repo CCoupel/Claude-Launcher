@@ -7,6 +7,7 @@ package desktop
 // (backends.yaml vide) : jamais de vrai git, de vrai claude ni de vrai réseau. Bases factices sous t.TempDir().
 
 import (
+	"claude-launcher-ng2/core"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -38,7 +39,15 @@ func newFix215(t *testing.T, gitBody string) *fix215 {
 	fakeClaudeSession214(t)
 	cfgDir := os.Getenv("CL_CONFIG_DIR")
 	_ = os.WriteFile(filepath.Join(cfgDir, "backends.yaml"), []byte("backends: {}\n"), 0o644) // pas d'étape « socle »
-	_ = os.WriteFile(filepath.Join(cfgDir, "config.conf"), []byte("GITHUB_TOKEN=\""+tok215+"\"\n"), 0o600)
+	// v8 : le jeton du poste est celui du coffre de l'identité (plus GITHUB_TOKEN de config.conf)
+	vd := filepath.Join(core.StationIdentity().VaultDir(), "_github")
+	if err := os.MkdirAll(vd, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(vd, 0o700)
+	if err := os.WriteFile(filepath.Join(vd, "token"), []byte(tok215+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	f := &fix215{base: base, rec: filepath.Join(t.TempDir(), "rec"), pid: filepath.Join(t.TempDir(), "pid"), in: filepath.Join(t.TempDir(), "in")}
 	bin := t.TempDir()
 	realGit, _ := exec.LookPath("git")

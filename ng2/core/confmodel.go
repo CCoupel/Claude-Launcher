@@ -38,6 +38,8 @@ var confSettings = []confSetting{
 		Help: "Utilisé si « Dossiers des projets » est vide.", Default: "$HOME/GITHUB"},
 	{Key: "GITHUB_DIRS", Group: "projets", Type: "list", Label: "Dossiers des projets (plusieurs)",
 		Help: "S'il est renseigné, remplace le dossier ci-dessus ; les projets sont groupés par dossier.", Default: []string{}},
+	{Key: "IDENTITY", Group: "projets", Type: "string", Label: "Identité du poste",
+		Help: "Mode B (poste d'une identité) : github-<id numérique> ou local-<nom> ; les projets sont alors sous <racine de base>/<identité>. Vide : identité déduite du dossier de la racine de base, sinon de l'utilisateur du système. --identity et CL_IDENTITY l'emportent ; changement pris au prochain démarrage.", Default: ""},
 	{Key: "CLAUDE_OPTIONS", Group: "claude", Type: "string", Label: "Options de claude",
 		Help: "Ajoutées à chaque lancement (ex. --allow-dangerously-skip-permissions).", Default: ""},
 	{Key: "CLAUDE_DISABLE_MOUSE", Group: "claude", Type: "bool", Label: "Désactiver la souris de claude",
