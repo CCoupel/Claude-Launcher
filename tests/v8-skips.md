@@ -3,14 +3,13 @@
 Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le comportement doit être re-testé sur l'instance d'identité au lot cible. Aucun `v8-RIEN-A-PERDRE` ne doit rester à la fin du LOT-1.5 (`grep -rn v8-RIEN-A-PERDRE ng2`).
 
 | Test | Fichier | Lot cible |
+| TestCloneSansEnvAvecSocleResteNone215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 |---|---|---|
 | TestBackendEchecRapideContainerVsLocal216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestBackendImageNonVerifiableRefuse216 | ui/desktop/envedit216_test.go | LOT-1.4 |
 | TestBackendInjoignableBorneAutoriseAvecAvertissement216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestBackendTestAndStatesCalls | ui/desktop/config_struct_test.go | LOT-1.4 |
 | TestCloneAvecEnvYamlEcritPending215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
-| TestCloneSansEnvAvecSocleResteNone215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
-| TestCloneSansEnvAvecSocleResteNone215 | ui/tmux/source215_test.go | LOT-1.4 |
 | TestCloneSansEnvYamlEnregistreNoneEtEnvApparuRedemande215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestConf275ReglagesEtEnvYAMLParExec | ui/desktop/userconf_test.go | LOT-1.4 |
 | TestDesktopWebOriginPerCall | ui/desktop/web163_test.go | LOT-1.4 |
@@ -29,7 +28,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestEnvYamlRefuseProjetOuvertOuConteneurActif216 | ui/desktop/envedit216_test.go | LOT-1.4 |
 | TestExecApplyEtApprobationNonBloquees216 | ui/desktop/envedit216_unix_test.go | LOT-1.4 |
 | TestFullInstallOnFakeRoot | rootbase_test.go | LOT-1.4 |
-| TestGardeEstAbsentSurHoteEtProjetDeConfiance215 | ui/tmux/trustguard215_test.go | LOT-1.4 |
 | TestGate353DecouvertePerimeeSansEffetSurLesFichiers | ui/desktop/usergate353_test.go | LOT-1.4 |
 | TestHideIdlePrioriteProjetSurGlobal209 | ui/desktop/hideidle209_test.go | LOT-1.4 |
 | TestLayoutAppliedBeforeConfigIsWritten | ui/desktop/layout153_latency_test.go | LOT-1.4 |
@@ -63,13 +61,10 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestRapidTogglesLastClickWins | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestRefusEnvAppelForgeWeb216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestRefusEnvFormeEtListeDesRaisons216 | ui/desktop/envguard216_test.go | LOT-1.4 |
-| TestRegistreIllisibleCoque215 | ui/tmux/trustguard215_test.go | LOT-1.4 |
 | TestRegistreIllisibleOuvertureRefusee215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestReglagesAChaudJamaisRefuses216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestRelayoutUsesOneConfigSnapshot | ui/desktop/layout153_latency_test.go | LOT-1.4 |
-| TestReponseReprendLOuverture215 | ui/tmux/trustguard215_test.go | LOT-1.4 |
 | TestRevereificationRapideAttrapeCeQuiApparaitEntreLesDeuxControles216 | ui/desktop/envguard216_test.go | LOT-1.4 |
-| TestRevoirDepuisF2215 | ui/tmux/trustguard215_test.go | LOT-1.4 |
 | TestRunWebServerModeStartsAndQuits | ui/desktop/web183_cov_test.go | LOT-1.4 |
 | TestShareDeadOneAbandonedWritePerFile220 | ui/desktop/share220_test.go | LOT-1.4 |
 | TestShareDeadResumesAutomatically220 | ui/desktop/share220_test.go | LOT-1.4 |
