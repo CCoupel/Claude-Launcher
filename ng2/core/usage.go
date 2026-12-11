@@ -264,6 +264,24 @@ func ParseUsageLimits(b []byte) []Limit {
 // avec un autre jeton que les sessions claude, refusé en 429 sans fin.
 func credentialsPath() string { return filepath.Join(ClaudeDir(), ".credentials.json") }
 
+// stationClaudeToken : jeton de consommation de l'IDENTITÉ du poste (v8 §7.1) — son coffre setup-token d'abord, sinon les identifiants de sa config
+// (.credentials.json du CLAUDE_CONFIG_DIR). "" : aucun.
+func stationClaudeToken() string {
+	if t, err := StationIdentity().ReadClaudeToken(); err == nil && t != "" {
+		return t
+	}
+	cb, err := os.ReadFile(credentialsPath())
+	var creds struct {
+		O struct {
+			Token string `json:"accessToken"`
+		} `json:"claudeAiOauth"`
+	}
+	if err != nil || json.Unmarshal(cb, &creds) != nil {
+		return ""
+	}
+	return creds.O.Token
+}
+
 // NeedsFetch applique la politique du bash : pas d'appel si le cache est frais
 // (< 1,5 × intervalle) ou si un échec récent suspend les appels.
 func NeedsFetch(refreshSec int) bool {
@@ -296,18 +314,13 @@ func FetchUsage(refreshSec int) {
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)
 	fail := func(msg string) { _ = WriteFileAtomic(path+".err", []byte(msg), 0o644) }
 
-	cb, err := os.ReadFile(credentialsPath())
-	var creds struct {
-		O struct {
-			Token string `json:"accessToken"`
-		} `json:"claudeAiOauth"`
-	}
-	if err != nil || json.Unmarshal(cb, &creds) != nil || creds.O.Token == "" {
+	token := stationClaudeToken()
+	if token == "" {
 		fail("pas de connexion claude.ai (clé API ?) — lancer claude puis /login")
 		return
 	}
 	req, _ := http.NewRequest("GET", usageURL, nil)
-	req.Header.Set("Authorization", "Bearer "+creds.O.Token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
 	req.Header.Set("Accept", "application/json")
 	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)

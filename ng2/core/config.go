@@ -115,6 +115,9 @@ func LoadConfig() Config {
 		if roots, rerr := stationRoots(st, cfg.Roots, rb); rerr == nil {
 			cfg.Roots = roots
 		}
+		if st.Mode == "B" && (cfg.ClaudeConfigDir == "" || samePath(cfg.ClaudeConfigDir, RootBaseClaudeDir())) { // config de claude de l'identité : <racine d'identité>/.claude
+			cfg.ClaudeConfigDir = filepath.Join(st.Root, identityClaudeDir)
+		}
 	}
 	shareTimeoutSec.Store(int64(cfg.ShareWriteTimeoutSec)) // délai d'écriture publié depuis la config ACTIVE seulement (#220)
 	return cfg
