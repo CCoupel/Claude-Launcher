@@ -3,6 +3,7 @@ package desktop
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -68,6 +69,15 @@ func TestProjetAffecteNeSOuvrePasSurLHote14(t *testing.T) {
 // Ancien conteneur path-based v7 : arrêté ou sans session → supprimé (volumes gardés) ; en marche avec session vivante → refus, intact.
 func TestAncienConteneurPathBasedV7(t *testing.T) {
 	u, dir := hostStation14(t)
+	if runtime.GOOS == "windows" {
+		// le faux docker est un script POSIX (non exécutable sous Windows) : seul le refus « moteur illisible » est vérifiable ici — jamais d'ouverture à l'aveugle
+		t.Setenv("PATH", t.TempDir()) // aucun docker trouvé : le moteur est illisible, quel que soit le poste
+		e := core.Engine{B: core.BackendConf{Name: "loc", Type: "docker"}}
+		if msg := u.legacyContainer(e, "INFRA", "alpha"); !strings.Contains(msg, "lecture des conteneurs") {
+			t.Fatalf("moteur illisible : msg=%q", msg)
+		}
+		return
+	}
 	tools := t.TempDir()
 	log := filepath.Join(tools, "calls.log")
 	script := "#!/bin/sh\necho \"$*\" >> " + log + "\ncase \"$1\" in\n" +

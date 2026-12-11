@@ -464,7 +464,10 @@ func (u *userSpace) legacyContainer(e core.Engine, cat, name string) string {
 		return ""
 	}
 	f, found, err := e.LegacyPathObject(dir)
-	if err != nil || !found {
+	if err != nil { // moteur illisible : on ne sait pas s'il reste un ancien conteneur en marche — jamais d'ouverture à l'aveugle (deux claude dans le même dossier)
+		return "ancien conteneur v7 : lecture des conteneurs du backend impossible (" + core.ScrubMessage(err.Error()) + ")"
+	}
+	if !found {
 		return ""
 	}
 	if e.HasLiveSession(f) {
