@@ -60,6 +60,15 @@ check('fiche : case « En pause » (utilisateur seulement) ; écrite paused:true
   b.paused = false; assert.ok(!('paused' in stBackendValue(b)));
   ctx.whoSpace = null; assert.ok(!/En pause/.test(stBackendForm({ name: 'x', type: 'docker', host: 'tcp://1.2.3.4:2376' }).text()), 'case présente pour l\'admin'); ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
 });
+check('#381 : fiche du backend identique pour l\'admin (même composant, ligne « Compagnon » comprise) ; aucun lien /files/_admin', () => {
+  const b = { name: 'docker-lab', type: 'docker', host: 'tcp://1.2.3.4:2376', _orig: 'docker-lab' };
+  ST.draft = { backends: [b], pools: [], defaults: {}, images: [] }; ST.orig = ST.draft; ST.states = { 'docker-lab': { state: 'ok', companion: { state: 'running', image: 'debian:12' } } };
+  const user = stBackendForm(b).text();
+  ctx.whoSpace = { admin: false, login: 'ccoupel', backends: [], administration: true }; ctx.whoUser = { login: 'ccoupel', role: 'admin' };
+  try { const adm = stBackendForm(b).text(); assert.ok(/Compagnon/.test(adm), 'ligne Compagnon absente pour l\'admin'); assert.strictEqual(adm, user, 'fiche différente entre admin et utilisateur'); }
+  finally { ctx.whoSpace = { admin: false, login: 'alice', backends: [] }; delete ctx.whoUser; }
+  for (const src of [appSrc, fs.readFileSync(process.argv[2], 'utf8')]) assert.ok(!/\/files\/_admin|['"]_admin['"]/.test(src), 'segment _admin dans le frontend');
+});
 check('arbre : projet de la trace — pause ⏸, injoignable ⊘, identifiants / droits ⊘ jaune', () => {
   const st = (state) => A.projState({ unreachable: { backend: 'nas', state, since: ago(10), reason: 'x' } });
   assert.strictEqual(st('paused').icon, '⏸'); assert.ok(/en pause/.test(st('paused').title));
