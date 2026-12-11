@@ -206,3 +206,5 @@
 | tests/procedures/hygiene/assainissements-365/ | procedure | core | LOT-3 v7.2.0 : assainissements (invisibles, secrets -u/-p/F1), etat 4 Kio et nil/[] , caches 0600, gardes F2/I1/I3 ; tests Go colocalises ng2/core/lot3sanit365_test.go, ng2/ui/desktop/lot3cache365_test.go (#365) | feature | |
 | tests/procedures/ui-desktop/admin-compagnon-381/ | procedure | ui-desktop | Compagnon de fichiers de l'identité admin reconcilie au demarrage (#381) | regression | |
 | tests/procedures/ui-desktop/parite-admin-297/ | procedure | ui-desktop | Parite admin = utilisateur, une seule pile de gestion de projet (#297) | feature | |
+| tests/procedures/ui-desktop/fichiers-compagnon-381/ | procedure | ui-desktop | Fichiers par le compagnon et l'adaptateur local, /files, deplacement (#381, #298) | feature | |
+| ng2/specs/files13/ | integration | core | Interface fichiers d'un projet : gardes de l'adaptateur LOCAL (#381) | feature | |
