@@ -181,9 +181,7 @@ func TestMigrationBloquantNomHorsRegle300(t *testing.T) {
 func TestMigrationBloquantCollisionDnsSlug300(t *testing.T) {
 	m := migStart(t)
 	a, b := m.proj("cat.x", "p"), m.proj("cat_x", "p")
-	if CtrName(a) != CtrName(b) {
-		t.Skipf("pas de collision de nom d'objet pour ces deux chemins (%s / %s) : choisir un autre couple", CtrName(a), CtrName(b))
-	}
+	m.assign(map[string]string{a: "lab", b: "lab"}) // objet v8 seulement pour un backend conteneur
 	r := m.check()
 	if bl := items(r, MigBlockers, MigBlocker); !hasMsg(bl, "collision") || r.Exit != 2 {
 		t.Errorf("collision non bloquante : exit %d %+v", r.Exit, r.Items)
@@ -505,4 +503,140 @@ func treePrint(t *testing.T, root string) string {
 	})
 	sort.Strings(lines)
 	return strings.Join(lines, "\n")
+}
+
+func (m *mig) assign(by map[string]string) {
+	m.t.Helper()
+	js, _ := json.Marshal(by)
+	m.write(filepath.Join(m.cfg, "projects.json"), string(js), 0o644)
+}
+
+// Revue LOT-1.5 — M1 : racine absente ou non-dossier = BLOQUANT (code 2), jamais « rien à faire » (faute de frappe, MooseFS non monté).
+func TestMigrationRacineAbsenteOuFichierBloquante300(t *testing.T) {
+	base := t.TempDir()
+	fichier := filepath.Join(base, "fichier")
+	if err := os.WriteFile(fichier, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, root := range map[string]string{"absente": filepath.Join(base, "inexistante"), "fichier": fichier} {
+		r := CheckMigration(MigOptions{Root: root, Owner: owned(MigrateUID, MigrateUID)})
+		if r.Exit != 2 || len(items(r, MigBlockers, MigBlocker)) == 0 {
+			t.Errorf("racine %s : exit %d, bloquants %+v (attendu 2)", name, r.Exit, items(r, MigBlockers, ""))
+		}
+	}
+}
+
+// M1 : un --storage inexistant est bloquant (le stockage d'un utilisateur 7.x oublié ne doit pas passer pour « déjà migré »).
+func TestMigrationStorageAbsentBloquant300(t *testing.T) {
+	m := migStart(t)
+	m.mkdir(filepath.Join(m.root, "local-admin", "PROJETS", "INFRA", "alpha", ".git")) // l'admin est migré : seul le stockage manque
+	r := m.check(MigStorage{Identity: "github-77", Path: filepath.Join(m.root, "stockage-absent")})
+	if r.Exit != 2 || !hasMsg(items(r, MigBlockers, MigBlocker), "github-77") {
+		t.Errorf("stockage absent : exit %d %+v", r.Exit, r.Items)
+	}
+}
+
+// M1 : « déjà migré » exige le marqueur positif <racine>/local-admin ; une racine EXISTANTE mais vide (rien, pas de local-admin) n'est pas « rien à faire ».
+func TestMigrationRacineVideSansLocalAdminPasZero300(t *testing.T) {
+	m := migStart(t)
+	r := m.check()
+	if r.Exit == 0 {
+		t.Errorf("racine vide sans local-admin : exit 0 (migration non prouvée)\n%s", r.Text())
+	}
+	if !hasMsg(r.Items, "local-admin") {
+		t.Errorf("le relevé ne nomme pas le marqueur manquant local-admin : %+v", r.Items)
+	}
+}
+
+// Mineur : un lien symbolique (projet ou catégorie) dans PROJETS est nommé en bloquant « à traiter à la main », jamais ignoré ni suivi.
+func TestMigrationLienDansProjetsNomme300(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("liens : unix")
+	}
+	m := migStart(t)
+	m.proj("CAT", "ok")
+	dehors := t.TempDir()
+	m.mkdir(filepath.Join(dehors, ".git"))
+	if err := os.Symlink(dehors, filepath.Join(m.root, "PROJETS", "CAT", "lnk")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dehors, filepath.Join(m.root, "PROJETS", "CATLNK")); err != nil {
+		t.Fatal(err)
+	}
+	r := m.check()
+	b := items(r, MigBlockers, MigBlocker)
+	if !hasProject(b, "CAT/lnk") || !hasProject(b, "CATLNK") || !hasMsg(b, "lien") || r.Exit != 2 {
+		t.Errorf("liens de PROJETS non nommés : exit %d %+v", r.Exit, b)
+	}
+	if hasProject(items(r, MigMoves, MigAction), "CAT/lnk") {
+		t.Error("déplacement proposé pour un lien")
+	}
+}
+
+// Mineur : un dépôt vendu SOUS un projet (vendor/x/.git) ne fait ni un projet imbriqué ni un bloquant ; le projet reste relevé seul.
+func TestMigrationDepotVenduSousUnProjetIgnore300(t *testing.T) {
+	m := migStart(t)
+	d := m.proj("CAT", "app")
+	m.mkdir(filepath.Join(d, "vendor", "lib", ".git"))
+	r := m.check()
+	if len(items(r, MigBlockers, "")) != 0 {
+		t.Errorf("dépôt vendu pris pour un bloquant : %+v", items(r, MigBlockers, ""))
+	}
+	n := 0
+	for _, it := range items(r, MigMoves, MigAction) {
+		if it.Project != "" {
+			n++
+			if it.Project != "CAT/app" {
+				t.Errorf("projet inattendu : %+v", it)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d projet(s) à déplacer, attendu 1", n)
+	}
+}
+
+// Mineur : la collision est celle du nom d'objet v8 (UserObjName, catégorie tronquée à 20, projet à 30) : deux projets d'un backend conteneur dont les noms
+// ne diffèrent qu'APRÈS les troncatures entrent en collision.
+func TestMigrationCollisionApresTroncature300(t *testing.T) {
+	long20 := strings.Repeat("c", 20)
+	long30 := strings.Repeat("p", 30)
+	for name, c := range map[string][2][2]string{
+		"projet > 30":    {{"cat", long30 + "1"}, {"cat", long30 + "2"}},
+		"catégorie > 20": {{long20 + "1", "p"}, {long20 + "2", "p"}},
+	} {
+		m := migStart(t)
+		a, b := m.proj(c[0][0], c[0][1]), m.proj(c[1][0], c[1][1])
+		m.assign(map[string]string{a: "lab", b: "lab"})
+		r := m.check()
+		if bl := items(r, MigBlockers, MigBlocker); !hasMsg(bl, "collision") || r.Exit != 2 {
+			t.Errorf("%s : collision d'objet v8 non relevée : exit %d %+v", name, r.Exit, r.Items)
+		}
+	}
+}
+
+// Mineur : projets du backend « host » (aucune affectation) : aucun objet n'est créé en v8 → pas de collision, pas de faux bloquant.
+func TestMigrationHostSansCollision300(t *testing.T) {
+	m := migStart(t)
+	m.proj("cat.x", "p")
+	m.proj("cat_x", "p")
+	m.mkdir(filepath.Join(m.root, "local-admin"))
+	r := m.check()
+	if bl := items(r, MigBlockers, ""); len(bl) != 0 || r.Exit == 2 {
+		t.Errorf("faux bloquant de collision pour des projets host : exit %d %+v", r.Exit, bl)
+	}
+}
+
+// Mineur Windows / propriétaire non lisible : seam Owner ok=false → info explicite « non vérifiables », jamais « 0 fichier hors 2000 » silencieux ni action chown.
+func TestMigrationProprietairesNonVerifiablesInfo300(t *testing.T) {
+	m := migStart(t)
+	d := m.proj("INFRA", "alpha")
+	m.write(filepath.Join(d, "f"), "x", 0o644)
+	r := CheckMigration(MigOptions{Root: m.root, Config: m.cfg, Owner: func(os.FileInfo) (int, int, bool) { return 0, 0, false }})
+	if !hasMsg(items(r, MigUID, MigInfo), "non vérifiable") {
+		t.Errorf("info « propriétaires non vérifiables » absente : %+v", items(r, MigUID, ""))
+	}
+	if hasMsg(items(r, MigUID, MigAction), "chown") {
+		t.Errorf("chown proposé sans propriétaire connu : %+v", items(r, MigUID, MigAction))
+	}
 }

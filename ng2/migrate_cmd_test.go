@@ -139,3 +139,18 @@ func walkPrint(t *testing.T, roots ...string) string {
 	}
 	return b.String()
 }
+
+// Revue LOT-1.5 — M1 (CLI) : --root inexistant = code 2 (jamais 0), stdout nomme le bloquant ; idem --storage inexistant.
+func TestMigrateCLIRacineEtStorageAbsentsCode2(t *testing.T) {
+	root := migRoot(t)
+	if err := os.MkdirAll(filepath.Join(root, "local-admin", "PROJETS"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CL_ROOT_BASE", "")
+	if code, out, _ := run(t, "--check", "--root", filepath.Join(root, "faute-de-frappe")); code != 2 || !strings.Contains(out, "BLOQUANT") {
+		t.Errorf("--root inexistant : code %d (attendu 2)\n%s", code, out)
+	}
+	if code, out, _ := run(t, "--check", "--root", root, "--storage", "github-5="+filepath.Join(root, "absent")); code != 2 || !strings.Contains(out, "github-5") {
+		t.Errorf("--storage inexistant : code %d (attendu 2)\n%s", code, out)
+	}
+}
