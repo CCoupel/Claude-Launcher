@@ -20,8 +20,6 @@ import (
 // accès distant, côté serveur). Projet factice (sandbox) ; faux jetons seulement ; jamais de vrai projet.
 // Réutilise web227/sess227/post227/result227 (reveal227_test.go) pour l'accès web local et distant.
 
-const refusDistant250 = "réglage réservé à la fenêtre native"
-
 func fix250(t *testing.T) (*App, *recorder, string) {
 	t.Helper()
 	// v8 : le projet est celui du poste (backend local « host », racine d'identité, mode B) ; la fenêtre native et l'instance de l'identité servent les appels.

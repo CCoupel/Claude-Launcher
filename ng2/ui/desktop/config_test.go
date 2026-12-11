@@ -15,7 +15,7 @@ import (
 // pour un fichier absent), validation, enregistrement (.bak), conflit,
 // relecture à chaud de config.conf.
 func TestConfigEditorCalls(t *testing.T) {
-	ps := sandbox(t, "", "alpha")
+	base214(t) // projet du poste (v8) : identifiant host/TEST/alpha, plus de chemin de l'arbre natif
 	var r recorder
 	a := newApp(t, r.emit)
 	call := func(m string, args map[string]any) map[string]any {
@@ -30,8 +30,8 @@ func TestConfigEditorCalls(t *testing.T) {
 		_ = json.Unmarshal(out, &v)
 		return v
 	}
-	files, _ := a.Dispatch("configFiles", json.RawMessage(`{"path":`+strconv.Quote(ps[0])+`}`)) // (éditeur YAML d'un projet : identifiant du poste, TestHostEnvEditeurYAML*14)
-	if fs := files.([]core.ConfigFile); len(fs) != 4 || fs[3].Kind != core.ConfProjectEnv {
+	files, _ := a.Dispatch("configFiles", json.RawMessage(`{"path":`+strconv.Quote(id214("TEST", "alpha"))+`}`))
+	if fs, ok := files.([]core.ConfigFile); !ok || len(fs) != 4 || fs[3].Kind != core.ConfProjectEnv {
 		t.Fatalf("fichiers : %+v", files)
 	}
 	d := call("configOpen", map[string]any{"kind": "config.conf"})
