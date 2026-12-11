@@ -209,3 +209,4 @@
 | tests/procedures/ui-desktop/fichiers-compagnon-381/ | procedure | ui-desktop | Fichiers par le compagnon et l'adaptateur local, /files, deplacement (#381, #298) | feature | |
 | ng2/specs/files13/ | integration | core | Interface fichiers d'un projet : gardes de l'adaptateur LOCAL (#381) | feature | |
 | ng2/specs/move13/ | integration | core | Deplacement avec sceau d'approbation relie au nouveau chemin, undo (#381) | feature | |
+| ng2/specs/read13/ | integration | core | Lecture d'un projet par l'interface fichiers : carte, equipe, arbre, adaptateur local (#298) | feature | |
