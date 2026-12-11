@@ -144,9 +144,6 @@ func shortSHA(token string) string {
 
 // githubVault : dossier du PAT (0700), créé si create ; lien symbolique refusé.
 func (s Identity) githubVault(create bool) (string, error) {
-	if s.IsAdmin() {
-		return "", errors.New("jeton GitHub de l'utilisateur : espace d'un utilisateur seulement")
-	}
 	d := filepath.Join(s.VaultDir(), githubVaultDir)
 	if create {
 		if err := s.Ensure(); err != nil {

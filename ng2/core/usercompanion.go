@@ -165,7 +165,7 @@ const companionHead = `K="${CL_MARK:-` + companionMarksDefault + `}"; U="$CL_UID
 { [ "$U" -ge 1 ] && [ "$G" -ge 1 ]; } 2>/dev/null || { echo "identité du traitement invalide (jamais root)" >&2; exit 1; }
 SP="setpriv --reuid=$U --regid=$G --clear-groups --inh-caps=-all"
 mkdir -p "$K" 2>/dev/null && chown "$U:$G" "$K" 2>/dev/null
-chown -h "$U:$G" `+companionMount+` 2>/dev/null
+chown -h "$U:$G" ` + companionMount + ` 2>/dev/null
 `
 
 // companionMarkWrite : pose les marqueurs `tools-missing` et `ready` sous l'uid (jamais une écriture root dans un dossier lisible par l'uid). Variables : SP, K, miss.

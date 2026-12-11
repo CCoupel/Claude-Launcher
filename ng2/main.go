@@ -32,6 +32,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	if err := core.ValidateRemovedSettings(); err != nil { // réglage supprimé en v8 : refus de démarrer, sans repli silencieux
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	if err := platform.HubNameError(); err != nil { // CL_HUB_NAME invalide : erreur au démarrage, rien n'est créé
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

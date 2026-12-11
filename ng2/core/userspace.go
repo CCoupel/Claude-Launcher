@@ -26,9 +26,6 @@ import (
 //
 // L'espace de l'admin est l'espace actuel (config, backends.yaml, coffre de la racine) : aucune migration.
 
-// AdminUID : nom de l'espace de l'admin (l'espace actuel) ; compte local admin@local compris.
-const AdminUID = "admin"
-
 var uidRE = regexp.MustCompile(`^github-[1-9][0-9]{0,18}$`)
 
 // NewIdentity : l'identité « github-<id> » ou « local-<nom> » (contrat v8 §1.1), sans capacité ; tout autre nom est refusé (jamais de « .. » ni de séparateur).
@@ -43,67 +40,53 @@ func NewIdentity(id string) (Identity, error) {
 	return Identity{ID: id, Kind: k}, nil
 }
 
-// AdminIdentity : TRANSITOIRE (LOT-1.2, tâche 1) — l'espace commun de l'admin actuel, supprimé avec la tâche 2 (une instance par identité).
-func AdminIdentity() Identity { return Identity{ID: AdminUID, Kind: KindLocal, Caps: AdminCaps} }
+// AdminIdentity : TRANSITOIRE (LOT-1.2) — l'identité par défaut de l'App tant que les projets de l'admin n'ont pas leur instance (tâche 2) : « local-admin » avec les capacités admin.
+func AdminIdentity() Identity {
+	return Identity{ID: LocalAdminID, Kind: KindLocal, Caps: AdminCaps}
+}
 
-// IdentityOf : identité d'un principal du mode proxy. Un administrateur (compte local compris) a l'espace actuel ; un utilisateur
-// a le sien, d'après l'identifiant numérique de son login (ResolveUID). Erreur : ErrLoginReused, ErrLoginUnresolved.
-func IdentityOf(id Principal) (Identity, error) {
-	if id.Role == RoleAdmin || !UsersEnabled() { // users.enabled: false : espace commun, comme en v7.0.0
-		return AdminIdentity(), nil
+// LocalAdminID : identité de admin@local (contrat v8 §1.1).
+const LocalAdminID = "local-admin"
+
+// IdentityOf : identité d'un principal du mode proxy (contrat v8 §1.1). admin@local : « local-admin » ; tout autre compte (utilisateur ou admin) : « github-<id> »
+// d'après l'identifiant numérique de son login (ResolveUID). Le rôle admin ajoute les capacités admin, jamais une autre pile.
+// Erreur : ErrLoginReused, ErrLoginUnresolved.
+func IdentityOf(p Principal) (Identity, error) {
+	var caps Caps
+	if p.Role == RoleAdmin {
+		caps = AdminCaps
 	}
-	uid, err := ResolveUID(id.Login)
+	if p.Role == RoleAdmin && p.Local() {
+		return Identity{ID: LocalAdminID, Kind: KindLocal, Caps: caps}, nil
+	}
+	uid, err := ResolveUID(p.Login)
 	if err != nil {
 		return Identity{}, err
 	}
-	return NewIdentity(uid)
-}
-
-// Dir : dossier de l'espace (admin : la config actuelle).
-func (s Identity) Dir() string {
-	if s.IsAdmin() {
-		return Ng2ConfigDir()
+	id, err := NewIdentity(uid)
+	if err != nil {
+		return Identity{}, err
 	}
-	return filepath.Join(UsersDir(), s.ID)
+	return id.WithCaps(caps), nil
 }
 
-// BackendsPath : backends.yaml de l'espace.
-func (s Identity) BackendsPath() string {
-	if s.IsAdmin() {
-		return BackendsPath()
-	}
-	return filepath.Join(s.Dir(), "backends.yaml")
-}
+// Dir : dossier d'état de l'identité, <config>/users/<identité> — le même pour toutes (admin comprise).
+func (s Identity) Dir() string { return filepath.Join(UsersDir(), s.ID) }
 
-// VaultDir : coffre de l'espace (admin : le coffre de la racine).
-func (s Identity) VaultDir() string {
-	if s.IsAdmin() {
-		return secretsDirRaw()
-	}
-	return filepath.Join(s.Dir(), "vault")
-}
+// BackendsPath : backends.yaml de l'identité (ses propres backends ; ceux de la plateforme sont dans <config>/backends.yaml).
+func (s Identity) BackendsPath() string { return filepath.Join(s.Dir(), "backends.yaml") }
 
-// SettingsPath : config.json de l'espace d'un utilisateur ; vide pour l'admin (config.conf et préférences actuelles).
-func (s Identity) SettingsPath() string {
-	if s.IsAdmin() {
-		return ""
-	}
-	return filepath.Join(s.Dir(), "config.json")
-}
+// VaultDir : coffre de l'identité — un seul pour tous ses secrets (kubeconfig, TLS, PAT GitHub, jeton claude, clé d'approbation).
+func (s Identity) VaultDir() string { return filepath.Join(s.Dir(), "vault") }
 
-// TracesPath : traces.json de l'espace d'un utilisateur ; vide pour l'admin (ses projets viennent de la racine).
-func (s Identity) TracesPath() string {
-	if s.IsAdmin() {
-		return ""
-	}
-	return filepath.Join(s.Dir(), "traces.json")
-}
+// SettingsPath : config.json de l'identité.
+func (s Identity) SettingsPath() string { return filepath.Join(s.Dir(), "config.json") }
 
-// Ensure crée l'espace d'un utilisateur (0700) et son coffre ; sans effet pour l'admin.
+// TracesPath : traces.json de l'identité.
+func (s Identity) TracesPath() string { return filepath.Join(s.Dir(), "traces.json") }
+
+// Ensure crée le dossier d'état de l'identité (0700) et son coffre.
 func (s Identity) Ensure() error {
-	if s.IsAdmin() {
-		return nil
-	}
 	for _, d := range []string{UsersDir(), s.Dir(), s.VaultDir()} {
 		if err := guardWrite(d); err != nil {
 			return err
@@ -116,12 +99,34 @@ func (s Identity) Ensure() error {
 	return nil
 }
 
-// LoadBackends : backends de l'espace, triés. Admin : LoadBackends actuel. Utilisateur : seulement ce que son
-// backends.yaml déclare — ni le « host » implicite, ni les moteurs locaux détectés (calcul sur la plateforme : règle n°2).
+// LoadBackends : backends de l'identité, triés — ses propres backends (backends.yaml de l'identité : ni le « host » implicite, ni les moteurs
+// locaux détectés, calcul sur la plateforme : règle n°2) ; avec la capacité platform-backends, ceux de la plateforme en plus (un nom
+// de la plateforme l'emporte sur un backend propre de même nom).
 func (s Identity) LoadBackends() ([]BackendConf, error) {
-	if s.IsAdmin() {
-		return LoadBackends()
+	own, err := s.loadOwnBackends()
+	if err != nil || !s.Caps.Has(CapPlatformBackends) {
+		return own, err
 	}
+	plat, perr := LoadBackends()
+	if perr != nil {
+		return nil, perr
+	}
+	seen := map[string]bool{}
+	for _, c := range plat {
+		seen[c.Name] = true
+	}
+	out := append([]BackendConf(nil), plat...)
+	for _, c := range own {
+		if !seen[c.Name] {
+			out = append(out, c)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// loadOwnBackends : les backends déclarés par l'identité elle-même.
+func (s Identity) loadOwnBackends() ([]BackendConf, error) {
 	b, err := os.ReadFile(s.BackendsPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -461,17 +466,17 @@ func envInt(name string, def, lo, hi int) int {
 	return def
 }
 
-// UsersEnabledVar : « false » rend le comportement v7.0.0 (un espace commun : tout compte authentifié sert l'App de l'admin, avec ses
-// règles R1) ; posée par le chart (users.enabled).
+// UsersEnabledVar : réglage SUPPRIMÉ en v8 (contrat v8 §1.3 : plus d'espace commun ni d'instance partagée de l'admin). Une valeur résiduelle fait échouer le démarrage.
 const UsersEnabledVar = "CL_USERS_ENABLED"
 
-// UsersEnabled : le routage par utilisateur est actif (défaut : oui).
-func UsersEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(UsersEnabledVar))) {
-	case "false", "0", "no", "non":
-		return false
+// ValidateRemovedSettings : un réglage supprimé en v8 qui subsiste est refusé en clair, sans repli silencieux.
+func ValidateRemovedSettings() error {
+	v := strings.TrimSpace(os.Getenv(UsersEnabledVar))
+	switch strings.ToLower(v) {
+	case "false", "0", "no", "non": // « true » reste admis : le chart v7 le pose par défaut (il disparaît avec le chart v8)
+		return fmt.Errorf("%s=%s : ce réglage n'existe plus en v8 (plus d'espace commun : chaque identité a son instance) — retire-le ; pour restreindre l'accès, utilise CL_AUTH_USERS (auth.users)", UsersEnabledVar, v)
 	}
-	return true
+	return nil
 }
 
 // UserMaxBackends : nombre maximal de backends d'un utilisateur (défaut 10, 1 à 100).
@@ -622,9 +627,6 @@ func userBackendProblems(content []byte) []ConfigProblem {
 // SaveBackends : enregistre backends.yaml de l'espace d'un utilisateur — validé d'abord (ErrConfigInvalid), refusé si le
 // fichier a changé depuis l'ouverture (expectedMtime, ErrConfigConflict), copie .bak, écriture atomique 0600 sous verrou.
 func (s Identity) SaveBackends(content []byte, expectedMtime time.Time) ([]ConfigProblem, error) {
-	if s.IsAdmin() {
-		return nil, errors.New("espace de l'admin : éditeur actuel")
-	}
 	ps := s.ValidateBackends(content)
 	if HasErrors(ps) {
 		return ps, ErrConfigInvalid

@@ -318,9 +318,6 @@ func (s Identity) ApplyUserConfChanges(changes []ConfigChange, version string) (
 // SaveUserConfText : valide puis écrit config.json › conf (atomique, verrou, 0600) ; les autres champs de config.json sont conservés ; version : celle de
 // UserConfVersion à l'ouverture (autre : ErrConfigConflict). L'ancien champ claude_options est retiré à cette écriture.
 func (s Identity) SaveUserConfText(text, version string) ([]ConfigProblem, error) {
-	if s.IsAdmin() {
-		return nil, errors.New("espace de l'admin : config.conf")
-	}
 	conf, ps := ParseUserConfText(text)
 	if len(ps) > 0 {
 		return ps, ErrConfigInvalid
@@ -439,9 +436,6 @@ func (s Identity) UserConfig() Config {
 
 // UserEnvPath : users/<uid>/env.yaml (commun de l'utilisateur ; vide pour l'admin).
 func (s Identity) UserEnvPath() string {
-	if s.IsAdmin() {
-		return ""
-	}
 	return s.Dir() + "/env.yaml"
 }
 
@@ -528,9 +522,6 @@ func (s Identity) LoadUserEnv() (content string, mtime time.Time, exists bool, e
 
 // SaveUserEnv : valide puis écrit l'env.yaml commun (copie .bak, atomique 0600, conflit de date).
 func (s Identity) SaveUserEnv(content []byte, expected time.Time) ([]ConfigProblem, error) {
-	if s.IsAdmin() {
-		return nil, errors.New("espace de l'admin : env.yaml du launcher")
-	}
 	ps := ValidateUserEnv(content)
 	if HasErrors(ps) {
 		return ps, ErrConfigInvalid

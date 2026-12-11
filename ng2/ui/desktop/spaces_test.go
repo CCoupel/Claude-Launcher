@@ -34,7 +34,7 @@ func sp255Gh(t *testing.T, ids map[string]int64) {
 
 func sp255Server(t *testing.T) *px172 {
 	t.Helper()
-	sp255Gh(t, map[string]int64{"alice": 1111, "bob": 2222})
+	sp255Gh(t, map[string]int64{"alice": 1111, "bob": 2222, "ccoupel": 3333}) // v8 : l'admin GitHub est une identité github-<id> (ResolveUID)
 	px172Env(t)
 	t.Setenv("CL_AUTH_USERS", "alice,bob")
 	return px172Start(t, false)

@@ -70,19 +70,15 @@ type claudeMeta struct {
 	Usage  string `json:"usage,omitempty"` // "unreadable" : consommation refusée (401/403) à l'enregistrement
 }
 
-// ClaudeStore : le coffre du jeton claude d'UN compte — un utilisateur (users/<uid>/vault) ou un compte admin (admins/<compte>/vault, PA1 : « admin = utilisateur avec
-// plus de droits », chacun son jeton). Mêmes fichiers et mêmes règles dans les deux cas.
+// ClaudeStore : le coffre du jeton claude d'UNE identité (users/<identité>/vault), admin comprise : mêmes fichiers et mêmes règles.
 type ClaudeStore struct {
 	vaultDir string
 	ensure   func() error
 	err      error // coffre indisponible pour ce compte (espace commun de l'admin)
 }
 
-// ClaudeStore : le coffre du jeton claude de l'utilisateur de cet espace ; refusé pour l'espace commun de l'admin (utiliser AdminClaudeStore).
+// ClaudeStore : le coffre du jeton claude de l'identité (<config>/users/<identité>/vault/_claude/).
 func (s Identity) ClaudeStore() ClaudeStore {
-	if s.IsAdmin() {
-		return ClaudeStore{err: errors.New("jeton claude : coffre d'un compte (AdminClaudeStore) pour l'admin")}
-	}
 	return ClaudeStore{vaultDir: s.VaultDir(), ensure: s.Ensure}
 }
 
@@ -99,25 +95,17 @@ func AdminAccountOf(id Principal) (string, error) {
 	return ResolveUID(id.Login)
 }
 
-// AdminClaudeStore : le coffre du jeton claude d'un compte admin (<config>/admins/<compte>/vault/_claude/) ; les autres réglages de l'espace admin restent communs.
+// AdminClaudeStore : le coffre du jeton claude d'un compte admin — celui de son identité (<config>/users/<identité>/vault/_claude/), comme pour tout le monde
+// (contrat v8 §2 : <config>/admins/<compte>/ n'existe plus).
 func AdminClaudeStore(account string) ClaudeStore {
 	if !adminAccountRE.MatchString(account) {
 		return ClaudeStore{err: errors.New("compte admin invalide")}
 	}
-	root := filepath.Join(Ng2ConfigDir(), "admins", account)
-	vault := filepath.Join(root, "vault")
-	return ClaudeStore{vaultDir: vault, ensure: func() error {
-		for _, d := range []string{filepath.Join(Ng2ConfigDir(), "admins"), root, vault} {
-			if err := guardWrite(d); err != nil {
-				return err
-			}
-			if err := os.MkdirAll(d, 0o700); err != nil {
-				return fmt.Errorf("compte %s : %w", account, err)
-			}
-			_ = os.Chmod(d, 0o700)
-		}
-		return nil
-	}}
+	id, err := NewIdentity(account)
+	if err != nil {
+		return ClaudeStore{err: err}
+	}
+	return id.ClaudeStore()
 }
 
 // claudeVault : dossier du jeton (0700), créé si create ; lien symbolique refusé.

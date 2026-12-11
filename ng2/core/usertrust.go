@@ -23,9 +23,6 @@ const approvalKeyFile = "approval.key"
 
 // ApprovalKey : clé d'approbation de l'utilisateur (32 octets aléatoires, 0600), créée au premier besoin ; jamais dans une réponse ni un journal.
 func (s Identity) ApprovalKey() ([]byte, error) {
-	if s.IsAdmin() {
-		return nil, errors.New("clé d'approbation : espace d'un utilisateur seulement")
-	}
 	if err := s.Ensure(); err != nil {
 		return nil, err
 	}

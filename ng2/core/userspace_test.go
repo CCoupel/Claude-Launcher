@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -175,22 +176,28 @@ func TestUserSpace255UidsInvalidesRefuses(t *testing.T) {
 	}
 }
 
-// Admin = l'espace actuel, sans migration : mêmes chemins qu'en v7.0.0, rien créé sous users/.
-func TestUserSpace255AdminEstLEspaceActuel(t *testing.T) {
-	t.Setenv("CL_CONFIG_DIR", t.TempDir())
+// v8 : l'admin est une identité comme une autre — « github-<id> » (admin GitHub) ou « local-admin » (admin@local), état sous users/<identité>/, capacités admin en plus.
+func TestUserSpace255AdminEstUneIdentite(t *testing.T) {
+	dev255Env(t)
+	id := &atomic.Int64{}
+	id.Store(42)
+	dev255API(t, map[string]*atomic.Int64{"ccoupel": id})
 	sp, err := IdentityOf(Principal{Login: "ccoupel", Role: RoleAdmin})
-	if err != nil || !sp.IsAdmin() {
+	if err != nil || !sp.IsAdmin() || sp.ID != "github-42" || sp.Dir() != filepath.Join(UsersDir(), "github-42") {
 		t.Fatalf("IdentityOf(admin) = %+v, %v", sp, err)
 	}
 	local, _ := IdentityOf(Principal{Login: LocalAdminLogin, Role: RoleAdmin})
-	if !local.IsAdmin() || sp.BackendsPath() != BackendsPath() || sp.Dir() != Ng2ConfigDir() || local.BackendsPath() != BackendsPath() {
-		t.Errorf("l'admin n'a pas l'espace actuel : %s ≠ %s", sp.BackendsPath(), BackendsPath())
+	if !local.IsAdmin() || local.ID != "local-admin" || local.Dir() != filepath.Join(UsersDir(), "local-admin") {
+		t.Errorf("admin@local : %+v", local)
+	}
+	if !sp.Caps.Has(CapPlatformBackends) || sp.BackendsPath() == BackendsPath() {
+		t.Errorf("capacités ou backends.yaml propre de l'admin : %+v %s", sp.Caps, sp.BackendsPath())
 	}
 	if err := sp.Ensure(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(UsersDir()); err == nil {
-		t.Error("Ensure de l'admin a créé users/")
+	if st, err := os.Stat(sp.Dir()); err != nil || !st.IsDir() {
+		t.Errorf("Ensure de l'admin n'a pas créé son dossier : %v", err)
 	}
 }
 

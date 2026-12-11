@@ -42,9 +42,6 @@ func shortName(s string) string {
 
 // vaultDirOf : dossier du coffre d'un backend de l'utilisateur ; create : créé en 0700. Un lien symbolique au nom du dossier est refusé.
 func (s Identity) vaultDirOf(backend string, create bool) (string, error) {
-	if s.IsAdmin() {
-		return "", errors.New("coffre de l'utilisateur : espace d'un utilisateur seulement")
-	}
 	if err := CheckUserBackendName(backend); err != nil {
 		return "", err
 	}

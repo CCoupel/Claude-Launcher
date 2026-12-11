@@ -186,8 +186,13 @@ func TestClaudeToken286cIsolationAndAdmin(t *testing.T) {
 	if tok, _ := b.ReadClaudeToken(); tok != "" {
 		t.Error("jeton d'un autre utilisateur lu")
 	}
-	if _, err := AdminIdentity().ClaudeTokenSet(context.Background(), claudeTok286, SecretWrite{Source: "test"}); err == nil {
-		t.Error("jeton claude accepté dans l'espace de l'admin (Q6 : inexistant pour lui)")
+	// v8 : l'admin est une identité comme une autre, avec SON coffre (users/local-admin/vault/_claude) — jamais celui d'une autre identité
+	adm := AdminIdentity()
+	if _, err := adm.ClaudeTokenSet(context.Background(), claudeTok286, SecretWrite{Source: "test"}); err != nil {
+		t.Errorf("jeton claude de l'admin : %v", err)
+	}
+	if tok, _ := b.ReadClaudeToken(); tok != "" {
+		t.Error("le jeton de l'admin a fuité vers une autre identité")
 	}
 }
 

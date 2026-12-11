@@ -108,8 +108,8 @@ func TestResolveUIDInconnuEtApiHorsLigne255(t *testing.T) {
 
 func TestSpaceOfEtChemins255(t *testing.T) {
 	dev255Env(t)
-	if sp, err := IdentityOf(Principal{Login: "root", Role: RoleAdmin}); err != nil || !sp.IsAdmin() || sp.BackendsPath() != BackendsPath() {
-		t.Errorf("admin : %+v, %v", sp, err)
+	if sp, err := IdentityOf(Principal{Login: LocalAdminLogin, Role: RoleAdmin}); err != nil || !sp.IsAdmin() || sp.ID != "local-admin" || sp.BackendsPath() != filepath.Join(UsersDir(), "local-admin", "backends.yaml") {
+		t.Errorf("admin@local : %+v, %v", sp, err)
 	}
 	for _, bad := range []string{"", "..", "github-1/../x", "github-0", "github-01", "admin", "github-1x"} {
 		if _, err := NewIdentity(bad); err == nil {
@@ -204,9 +204,6 @@ func TestTracesSchemaEtPurge255(t *testing.T) {
 	}
 	if ts, _ = sp.LoadTraces(); len(ts) != 0 {
 		t.Errorf("traces restantes : %+v", ts)
-	}
-	if _, err := AdminIdentity().PurgeTrace("k", "p"); err == nil {
-		t.Error("l'admin n'a pas de traces")
 	}
 }
 
@@ -545,16 +542,28 @@ func TestAuditM6Expiration257(t *testing.T) {
 	}
 }
 
-// m2 : users.enabled: false → espace commun (comportement v7.0.0).
-func TestUsersEnabledFalse257(t *testing.T) {
-	t.Setenv(UsersEnabledVar, "false")
-	sp, err := IdentityOf(Principal{Login: "alice", Role: RoleUser})
-	if err != nil || !sp.IsAdmin() {
-		t.Errorf("users.enabled=false : %+v %v", sp, err)
+// v8 : users.enabled n'existe plus. Une valeur résiduelle fait échouer le démarrage avec un message nommé ; l'identité d'un utilisateur ne dépend jamais de ce réglage.
+func TestUsersEnabledSupprime257(t *testing.T) {
+	for _, v := range []string{"false", "FALSE", "0", "no"} {
+		t.Setenv(UsersEnabledVar, v)
+		err := ValidateRemovedSettings()
+		if err == nil || !strings.Contains(err.Error(), UsersEnabledVar) || !strings.Contains(err.Error(), "n'existe plus en v8") || !strings.Contains(err.Error(), "auth.users") {
+			t.Errorf("%s=%s : refus nommé attendu, vu %v", UsersEnabledVar, v, err)
+		}
 	}
-	t.Setenv(UsersEnabledVar, "")
-	if !UsersEnabled() {
-		t.Error("défaut : actif attendu")
+	for _, v := range []string{"", "true"} { // absent, ou « true » posé par le chart v7 : sans effet
+		t.Setenv(UsersEnabledVar, v)
+		if err := ValidateRemovedSettings(); err != nil {
+			t.Errorf("%q : %v", v, err)
+		}
+	}
+	dev255Env(t)
+	id := &atomic.Int64{}
+	id.Store(9)
+	dev255API(t, map[string]*atomic.Int64{"alice": id})
+	sp, err := IdentityOf(Principal{Login: "alice", Role: RoleUser})
+	if err != nil || sp.IsAdmin() || sp.ID != "github-9" {
+		t.Errorf("identité de l'utilisateur : %+v %v", sp, err)
 	}
 }
 

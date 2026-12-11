@@ -164,9 +164,6 @@ func tlsOn(decl map[string]any) (on, verify bool) {
 
 // AddBackend : crée le backend et ses secrets, tout ou rien (voir l'en-tête). Erreur : refus de validation nommé.
 func (s Identity) AddBackend(req AddRequest, w SecretWrite) (*AddResult, *AddError) {
-	if s.IsAdmin() {
-		return nil, aerr("", "forbidden_field", "espace de l'admin : éditeur actuel")
-	}
 	name, typ, decl, e := validateAddDeclaration(req.Backend)
 	if e != nil {
 		return nil, e
@@ -342,9 +339,6 @@ func (s Identity) AddBackend(req AddRequest, w SecretWrite) (*AddResult, *AddErr
 // fait SOUS le verrou de backends.yaml (un Add du même nom ne voit jamais ses secrets effacés). Un nom non déclaré dont le coffre existe
 // (orphelin) est purgé. Un coffre qui ne peut pas être supprimé est une erreur, jamais un succès affiché.
 func (s Identity) RemoveBackend(name string, w SecretWrite) *AddError {
-	if s.IsAdmin() {
-		return aerr("", "forbidden_field", "espace de l'admin : éditeur actuel")
-	}
 	if err := CheckUserBackendName(name); err != nil {
 		return aerr("name", "invalid", err.Error())
 	}

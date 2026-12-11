@@ -31,7 +31,7 @@ func adminCall286(t *testing.T, s *px172, user, host, method string, args map[st
 	return string(raw), res, st
 }
 
-// #286 D6 : l'admin est un utilisateur comme un autre — même boîte, même jeton, mais PAR COMPTE (admins/<compte>/vault/_claude), source dite (jeton, sinon identifiants
+// #286 D6 : l'admin est un utilisateur comme un autre — même boîte, même jeton, mais PAR IDENTITÉ (users/<identité>/vault/_claude), source dite (jeton, sinon identifiants
 // du hub, sinon rien), jamais la valeur, plafond des vérifications, suppression.
 func TestJetonClaudeDuCompteAdmin286(t *testing.T) {
 	var code, hits atomic.Int32
@@ -53,7 +53,7 @@ func TestJetonClaudeDuCompteAdmin286(t *testing.T) {
 	if res["ok"] != true || strings.Contains(raw, "CANARYCLAUDE286") {
 		t.Fatalf("collage : %s", raw)
 	}
-	f := filepath.Join(core.Ng2ConfigDir(), "admins", "github-3333", "vault", "_claude", "token")
+	f := filepath.Join(core.Ng2ConfigDir(), "users", "github-3333", "vault", "_claude", "token")
 	if st, err := os.Stat(f); err != nil || st.Mode().Perm() != 0o600 {
 		t.Errorf("coffre du compte : %v %v", st, err)
 	}

@@ -91,9 +91,6 @@ func FirstProblemCat(ps []ConfigProblem) string {
 // qu'à l'enregistrement ; puis, sans jamais rendre une réponse du backend (diagnostic grossier, S8) : joignabilité, droits (reviews
 // seulement, rien n'est créé pour sonder), PVC / volume existant, avertissements (root sur l'hôte, TLS non vérifié, compte trop puissant).
 func (s Identity) TestBackend(e BackendEntry) []TestStep {
-	if s.IsAdmin() {
-		return []TestStep{userStep("espace", false, "test d'un utilisateur seulement", "")}
-	}
 	c := map[string]any{"type": e.Type}
 	set := func(k string, v any) {
 		switch x := v.(type) {
