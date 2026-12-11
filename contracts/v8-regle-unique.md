@@ -210,6 +210,8 @@ ne choisit jamais une autre implémentation.
 - `backendStates.companion` vaut `{state: "running", local: true}` (toujours prêt).
 - En mode serveur, `host` reste refusé (§1.2) : l'adaptateur local n'y sert jamais.
 
+> Liens (suppression d'un projet) : la racine d'identité est résolue UNE fois ; les liens et jonctions sont refusés SOUS elle (catégorie, projet, y compris point d'analyse Windows). Un lien sur la racine elle-même (ou sur un de ses ascendants : jonction, nom 8.3, profil redirigé) est de la responsabilité de l'administrateur du poste.
+
 #### Identifiant de projet du backend `host` (LOT-1.4b)
 
 - Identifiant : `host/<cat>/<proj>`. Les dossiers du poste gardent leur **nom réel** (majuscules, `_`, espaces) : la règle stricte des

@@ -73,3 +73,43 @@ func TestGardeSuppressionLiensSousLaRacineSeulement14(t *testing.T) {
 		t.Error("projet en lien : RemoveAll accepté")
 	}
 }
+
+// Lien INTERNE au projet : RemoveAll supprime le lien avec le projet, jamais sa cible.
+func TestSuppressionNeSuitPasUnLienInterne14(t *testing.T) {
+	root := t.TempDir()
+	proj := filepath.Join(root, "TEST", "alpha")
+	out := t.TempDir()
+	_ = os.WriteFile(filepath.Join(out, "secret"), []byte("x"), 0o600)
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(out, filepath.Join(proj, "ext")); err != nil {
+		t.Skipf("liens symboliques indisponibles : %v", err)
+	}
+	if err := (LocalDeleteFS{}).RemoveAll(context.Background(), proj); err != nil {
+		t.Fatalf("RemoveAll : %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(out, "secret")); err != nil {
+		t.Errorf("la cible du lien interne a été supprimée : %v", err)
+	}
+}
+
+// Racine d'identité = lien : acceptée (résolue une fois ; indiscernable d'une jonction ou d'un profil redirigé légitime — contrat v8 §5.3) ; le chemin compagnon (projectDir) est inchangé.
+func TestRacineEnLienAccepteeEtCompagnonInchange14(t *testing.T) {
+	real := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(real, "PROJETS", "TEST", "alpha"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "id")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("liens symboliques indisponibles : %v", err)
+	}
+	root := filepath.Join(link, "PROJETS")
+	if err := GuardDeleteDirDepth(context.Background(), LocalDeleteFS{}, filepath.Join(root, "TEST", "alpha"), []string{root}, nil, 2); err != nil {
+		t.Errorf("racine en lien refusée : %v", err)
+	}
+	lf := NewLocalFiles(link).(localFiles)
+	if _, ok, err := lf.projectDir("TEST", "alpha"); err != nil || !ok {
+		t.Errorf("compagnon : projectDir sous une racine en lien : ok=%v err=%v", ok, err)
+	}
+}

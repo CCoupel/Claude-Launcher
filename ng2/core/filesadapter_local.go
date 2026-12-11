@@ -375,7 +375,7 @@ func (LocalDeleteFS) Lstat(_ context.Context, p string) (string, time.Time, erro
 		return "", time.Time{}, nil
 	case err != nil:
 		return "", time.Time{}, err
-	case st.Mode()&os.ModeSymlink != 0:
+	case linkLike(st):
 		return "link", st.ModTime(), nil
 	case st.IsDir():
 		return "dir", st.ModTime(), nil
@@ -413,15 +413,18 @@ func (LocalDeleteFS) RemoveAll(_ context.Context, p string) error {
 		}
 		return err
 	}
-	if st.Mode()&os.ModeSymlink != 0 {
+	if linkLike(st) {
 		return errors.New("suppression refusée : le dossier est un lien")
 	}
 	// liens SOUS la racine seulement (catégorie, projet) : un ascendant de la racine d'identité peut être une jonction, un nom court 8.3 ou un profil redirigé (légitime)
 	rp, rerr := filepath.EvalSymlinks(p)
 	pst, perr := os.Lstat(filepath.Dir(p))
-	if rerr != nil || perr != nil || pst.Mode()&os.ModeSymlink != 0 ||
+	if rerr != nil || perr != nil || linkLike(pst) ||
 		!samePath(filepath.Join(filepath.Base(filepath.Dir(rp)), filepath.Base(rp)), filepath.Join(filepath.Base(filepath.Dir(p)), filepath.Base(p))) {
 		return errors.New("suppression refusée : le chemin passe par un lien")
 	}
 	return os.RemoveAll(p)
 }
+
+// linkLike : lien symbolique OU point d'analyse (jonction, dossier monté : ModeIrregular en Go sous Windows) — jamais suivi ni supprimé à travers.
+func linkLike(st os.FileInfo) bool { return st.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 }
