@@ -5,6 +5,7 @@
 ## [20261210c] — v8.0.0 V0 : règle unique et isolation par identité (#295) — plan `.claude/workflow/plan-v8.0.0.md`, ADR 0003
 
 - **[BREAKING]** `v8-regle-unique.md` §1 : une seule pile de gestion de projet ; identités `github-<id>`, `local-admin`, `local-<utilisateur>` ; l'admin = identité + capacités (`server`, `platform-backends`, `lan`, `host-path`) ; `_admin` supprimé ; une instance par identité, admin comprise.
+- **[BREAKING]** §1.3 / `helm-values.md` : `users.enabled` / `CL_USERS_ENABLED` **supprimé** (plus d'espace commun) ; une valeur posée → échec du rendu Helm, `CL_USERS_ENABLED=false` → refus de démarrer ; accès restreint par `auth.users` (inchangé).
 - **[BREAKING]** §2 : arborescence `<stockage>/<identité>/PROJETS/<cat>/<proj>` et `<identité>/.claude` (Q1) ; profondeur fixe 2 ; état par identité `<config>/users/<identité>/` pour tous (`admins/<compte>/` fusionné) ; `projects.json` et le `trust.json` commun ne sont plus lus.
 - **[BREAKING]** §3 : objets `cl-<h8(identité)>-<cat>-<proj>`, `cl.user` pour tous ; **ancien format non lu** ; constructeur unique en liste blanche + capacités ; `/space` dans tous les conteneurs (Q3) ; uid **2000** pour toutes les identités en mode serveur (Q2).
 - **[BREAKING]** §4 : backend de la plateforme `pvc:` ; `volumes:` et `CL_K8S_VOLUMES` ne sont plus lus ; stockage `path:` (bind) réservé à la capacité `host-path`.

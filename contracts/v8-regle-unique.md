@@ -60,6 +60,18 @@ ne choisit jamais une autre implémentation.
   les méthodes `server`.
 - En mode poste, il n'y a qu'une instance, celle de l'identité du poste (§7).
 - Deux admins ne partagent plus rien : chacun ne voit que **ses** projets, plus les écrans d'administration.
+- **`users.enabled` / `CL_USERS_ENABLED` SUPPRIMÉ [BREAKING]**.
+  - En v7.1, `false` faisait servir tout compte authentifié par l'instance de l'admin (espace commun v7.0.0, aucun
+    `users/` lu). Ce mode contredit la règle unique : il n'y a plus d'instance de l'admin ni d'espace commun.
+  - En v8, toute identité, admin comprise, a toujours son instance.
+  - Restreindre **qui** se connecte reste le rôle de l'authentification, inchangée : un compte GitHub absent de
+    `CL_AUTH_USERS` et de `CL_AUTH_ADMINS` est refusé (`auth.md`).
+  - Valeur résiduelle :
+    - chart : `users.enabled` posé dans les valeurs → échec du rendu, avec le message « `users.enabled` n'existe plus
+      en v8 : chaque compte a son espace ; restreindre l'accès : `auth.users` » ;
+    - launcher : `CL_USERS_ENABLED=false` présent dans l'environnement → refus de démarrer, avec le même message.
+      Aucun repli silencieux vers un espace commun.
+  - La PROD n'est pas touchée : elle ne pose pas `users.enabled` et reste sur le défaut `true`.
 
 ## 2. Arborescence par identité
 
