@@ -109,7 +109,12 @@ func TestHostEnvEditeurYAMLRefuseProjetOuvert14(t *testing.T) {
 	if f.envFile() != before {
 		t.Error("env.yaml écrit malgré le refus")
 	}
-	f.call("close", map[string]any{"path": f.id}) // ferme tout de suite un projet du poste ; la fermeture finit en tâche de fond
+	// « close » pose la question quand la session vit, « closeConfirm » ferme (session sans onglet : « close » ferme seul)
+	if r := f.call("close", map[string]any{"path": f.id}); r["question"] != nil {
+		if r := f.call("closeConfirm", map[string]any{"path": f.id}); r["ok"] != true {
+			t.Fatalf("closeConfirm : %v", r)
+		}
+	}
 	until353(t, "onglet fermé", func() bool {
 		return h188Term(f.a, f.id) == nil && !hostSessionAlive(deskSocket(), hostSession(f.dir))
 	})
