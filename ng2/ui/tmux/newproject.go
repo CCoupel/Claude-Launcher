@@ -147,22 +147,8 @@ func (m model) startExecChoice(n core.Node, openNext bool) model {
 		return m.startMove(n.Path, n.Name)
 	}
 	f.moveOpen = !openNext && m.moveEnv().OpenHere(n.Path)
-	if core.Assigned(n.Path) || core.HasEnv(n.Path) {
-		b := core.ProjectBackend(n.Path)
-		f.exec = 0
-		if _, ok := core.EngineOf(b); ok {
-			f.ctrBe = b.Name
-		}
-		if e, err := core.LoadEnv(n.Path); err == nil {
-			i := indexOf(f.images, e.Image)
-			if i < 0 {
-				f.images, i = append([]string{e.Image}, f.images...), 0
-			}
-			if _, ok := core.EngineOf(b); ok {
-				f.exec = i + 1
-			}
-		}
-	}
+	// v8 : un projet de l'hôte n'a plus d'affectation ni d'exécution en conteneur (les conteneurs sont des projets d'identité)
+	f.exec = 0
 	m.form = f
 	return m
 }
