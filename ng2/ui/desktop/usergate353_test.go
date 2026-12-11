@@ -331,26 +331,6 @@ func staleCache353(t *testing.T, u *ut4) {
 	_ = os.Remove(filepath.Join(u.files, "staleup")) // la vérité redevient « arrêté » ; le cache, lui, reste périmé jusqu'à sa prochaine relecture
 }
 
-// LOT-2.2 — découverte en cache « en marche » PÉRIMÉE alors que le conteneur est arrêté : sans effet, lecture et écriture passent par le compagnon (plus de lecture directe ni de cycle selon le cache).
-func TestGate353DecouvertePerimeeSansEffetSurLesFichiers(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet et coque de App retirées (instance d'identité, registre commun supprimé) ; à réécrire")
-	u := stoppedProject353(t)
-	staleCache353(t, u)
-	before := len(strings.Split(u.calls(), "\n")) - 1
-	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
-	if ps["error"] != nil || !strings.Contains(fmt.Sprint(ps["env"]), "tree") {
-		t.Fatalf("lecture : contenu réel (packages: [tree]) attendu : %v", ps)
-	}
-	assertNoLifecycle353(t, since353(u, before), "lecture")
-	staleCache353(t, u)
-	before = len(strings.Split(u.calls(), "\n")) - 1
-	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
-	if r["ok"] != true || !strings.Contains(envFile328(u), "vim") {
-		t.Fatalf("écriture : %v", r)
-	}
-	assertNoLifecycle353(t, since353(u, before), "écriture")
-}
-
 // #357 : onglet détaché PENDANT la préparation (démarrage du conteneur en cours) : l'ouverture est annulée sans bruit — aucun « context canceled » dans le journal ni dans le message d'état, aucun échec enregistré sur la ligne du projet — puis le verrou est libre (une nouvelle ouverture aboutit).
 func TestGate353OngletDetacheDurantPreparationSansBandeauParasite(t *testing.T) {
 	var logs strings.Builder

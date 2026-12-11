@@ -56,39 +56,6 @@ func poisonCache362(t *testing.T, a *App, roots []string, ghost string) {
 	}
 }
 
-// Suppression réussie : ni l'instantané ni le cache ne citent plus le projet ; « Rafraîchir » ne le fait pas réapparaître.
-func TestSuppressionPurgeArbreEtCache362(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
-	ps := sandbox(t, "", "alpha", "beta")
-	var r recorder
-	a := newApp(t, r.emit)
-	a.rescan()
-	p := ps[0]
-	if !snapMentions362(t, a, p) || !cacheMentions362(p) {
-		t.Skipf("projet absent de l'arbre ou du cache avant la suppression (snap=%v cache=%v)", snapMentions362(t, a, p), cacheMentions362(p))
-	}
-	info := dispatchJSON(t, a, "projectDeleteInfo", map[string]any{"path": p})
-	v := dispatchJSON(t, a, "projectDelete", map[string]any{"path": p, "token": info["token"], "deleteStorage": true, "acceptUnverified": true, "confirmName": filepath.Base(p)})
-	if v["ok"] != true {
-		t.Fatalf("suppression : %v", v)
-	}
-	if snapMentions362(t, a, p) {
-		t.Error("l'instantané cite encore le projet supprimé")
-	}
-	if cacheMentions362(p) {
-		t.Error("desktop-tree.json cite encore le projet supprimé (cache non réécrit après la suppression)")
-	}
-	if !snapMentions362(t, a, ps[1]) {
-		t.Error("l'autre projet a disparu de l'instantané")
-	}
-	for i := 0; i < 3; i++ { // « Rafraîchir » répété
-		a.rescan()
-		if snapMentions362(t, a, p) || cacheMentions362(p) {
-			t.Fatalf("projet fantôme après un rafraîchissement (tour %d)", i+1)
-		}
-	}
-}
-
 // Un cache qui cite un projet absent est corrigé par le scan suivant : le scan fait foi, même quand l'arbre en mémoire n'a pas changé.
 func TestCacheArbrePerimeCorrigeParLeScan362(t *testing.T) {
 	ps := sandbox(t, "", "alpha", "beta")

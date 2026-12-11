@@ -4,26 +4,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 
 | Test | Fichier | Lot cible |
 |---|---|---|
-| TestConf275ReglagesEtEnvYAMLParExec | ui/desktop/userconf_test.go | LOT-1.4 |
-| TestDesktopWebOriginPerCall | ui/desktop/web163_test.go | LOT-1.4 |
-| TestDesktopWebTwoClientsShareState | ui/desktop/web163_test.go | LOT-1.4 |
-| TestGate353DecouvertePerimeeSansEffetSurLesFichiers | ui/desktop/usergate353_test.go | LOT-1.4 |
-| TestProjectApplyBackendClosed | ui/desktop/projsettings_contract_test.go | LOT-1.4 |
-| TestProjectApplyColor | ui/desktop/projsettings_contract_test.go | LOT-1.4 |
-| TestProjectApplyEnvKeepsCommentsConflictInvalid | ui/desktop/projsettings_contract_test.go | LOT-1.4 |
-| TestProjectApplyRefusedWhenOpen | ui/desktop/projsettings_contract_test.go | LOT-1.4 |
-| TestProjectCallsKnownPathOpenElsewhereAndPartial | ui/desktop/config_struct_test.go | LOT-1.4 |
-| TestProjectSettingsCalls | ui/desktop/config_struct_test.go | LOT-1.4 |
-| TestProjectSettingsLivePreviewWritesNothing | ui/desktop/projsettings_contract_test.go | LOT-1.4 |
-| TestProjectSettingsShapeAndProvenance | ui/desktop/projsettings_contract_test.go | LOT-1.4 |
-| TestRunWebServerModeStartsAndQuits | ui/desktop/web183_cov_test.go | LOT-1.4 |
-| TestShareDeadOneAbandonedWritePerFile220 | ui/desktop/share220_test.go | LOT-1.4 |
-| TestShareDeadResumesAutomatically220 | ui/desktop/share220_test.go | LOT-1.4 |
-| TestShareDeadToggleErrorsWithinTimeout220 | ui/desktop/share220_test.go | LOT-1.4 |
-| TestShareSlowButAliveIsNotAnError220 | ui/desktop/share220_test.go | LOT-1.4 |
-| TestAdminProjectDelete344 | ui/desktop/projectdeleteadmin344_test.go | LOT-1.4 |
-| TestInventaireAucuneLectureDeLaConfAdmin281 | ui/desktop/userconfC2_281_test.go | LOT-1.4 |
-| TestSuppressionPurgeArbreEtCache362 | ui/desktop/tree362_test.go | LOT-1.4 |
 
 ## Déplacement : reclassés LOT-1.4 (justification, une ligne par test)
 

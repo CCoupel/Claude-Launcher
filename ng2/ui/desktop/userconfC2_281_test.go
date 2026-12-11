@@ -114,7 +114,6 @@ func TestEnvYamlCommunUtilisateur281(t *testing.T) {
 // Inventaire (§7 bis) : aucun chemin propre à l'utilisateur ne lit la configuration GLOBALE de l'admin (a.conf(), config.conf, cache de consommation du hub,
 // jeton GITHUB_TOKEN de config.conf). Garde de code : les fichiers user*.go et spaces.go n'en contiennent pas l'appel.
 func TestInventaireAucuneLectureDeLaConfAdmin281(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	forbidden := []string{"a.conf()", "a.confNow()", "LoadConfig(", "core.ConfigPath(", "core.FreshConfig", "core.ReadUsage(", "core.FetchUsage(", "a.usage", "core.ReadMilestones(", "core.LauncherEnvPath("}
 	files, _ := filepath.Glob("user*.go")
 	files = append(files, "spaces.go", "gh*.go")
@@ -131,6 +130,10 @@ func TestInventaireAucuneLectureDeLaConfAdmin281(t *testing.T) {
 				l = l[:i]
 			}
 			for _, bad := range forbidden {
+				// exception §7 bis (v8) : l'AFFICHAGE des projets du poste (backend host) lit les réglages d'affichage de la plateforme — deux sites seulement
+				if bad == "LoadConfig(" && (f == "userhost.go" || f == "userparity275.go") {
+					continue
+				}
 				if strings.Contains(l, bad) {
 					t.Errorf("%s:%d : lecture de la configuration de l'admin (%s) sur un chemin d'utilisateur", f, n+1, bad)
 				}

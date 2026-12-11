@@ -476,7 +476,6 @@ func TestDesktopWebProtectionsNonLoopback(t *testing.T) {
 // Le presse-papiers du poste n'est JAMAIS servi à un client web, même quand la fenêtre native, dans le même
 // processus, y a accès ; quit, setTheme et webUIOpen sont refusés à un client web.
 func TestDesktopWebOriginPerCall(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet et coque de App retirées (instance d'identité, registre commun supprimé) ; à réécrire")
 	sandbox(t, "", "alpha")
 	p := l4FreePort(t)
 	l4WriteBackends(t, fmt.Sprintf("  desktop_web: { listen: \"127.0.0.1:%d\" }\n", p))
@@ -559,8 +558,9 @@ func TestDesktopWebOriginPerCall(t *testing.T) {
 // ── deux clients sur une même App : état commun, évènements aux deux ─────────────────
 
 func TestDesktopWebTwoClientsShareState(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet et coque de App retirées (instance d'identité, registre commun supprimé) ; à réécrire")
-	ps := sandbox(t, "", "alpha", "beta")
+	root := base214(t)
+	_ = os.MkdirAll(filepath.Join(root, "TEST", "beta"), 0o755)
+	ps := []string{id214("TEST", "alpha"), id214("TEST", "beta")}
 	p := l4FreePort(t)
 	l4WriteBackends(t, fmt.Sprintf("  desktop_web: { listen: \"127.0.0.1:%d\" }\n", p))
 	var r recorder
@@ -608,8 +608,10 @@ func TestDesktopWebTwoClientsShareState(t *testing.T) {
 		t.Errorf("le client web ne voit pas la sélection de la fenêtre (%s) : %.300s", ps[0], b)
 	}
 	// le web sélectionne beta : la fenêtre (même App) le voit
-	l4WebCall(t, addr, tok, "select", map[string]any{"path": ps[1]})
-	if s := a.Snapshot().Selected; s != ps[1] {
+	sel := l4WebCall(t, addr, tok, "select", map[string]any{"path": ps[1]})
+	until353(t, "sélection web visible de la fenêtre", func() bool { return a.uiState().Selected == ps[1] })
+	if s := a.uiState().Selected; s != ps[1] {
+		t.Logf("réponse select web : %v", sel)
 		t.Errorf("sélection de l'App après un select web : %q, attendu %q (état commun)", s, ps[1])
 	}
 	// évènements émis aux DEUX interfaces : un nom au moins en commun
