@@ -670,3 +670,42 @@ func TestMigrationExplorationBorneeLeDit300(t *testing.T) {
 		t.Errorf("borne d'exploration non signalée : %+v", r.Items)
 	}
 }
+
+// Revue (régression de collision) : un stockage d'UTILISATEUR 7.x est toujours à objets conteneur (aucune affectation n'existe pour lui) :
+// A_b/p et a-b/p (même nom d'objet v8) sont une collision BLOQUANTE même sans entrée projects.json.
+func TestMigrationCollisionStockageUtilisateurSansAffectation300(t *testing.T) {
+	m := migStart(t)
+	m.mkdir(filepath.Join(m.root, "local-admin"))
+	st := filepath.Join(m.root, "stockage-u")
+	m.mkdir(filepath.Join(st, "PROJETS", "A_b", "p", ".git"))
+	m.mkdir(filepath.Join(st, "PROJETS", "a-b", "p", ".git"))
+	if CtrName(filepath.Join(st, "PROJETS", "A_b", "p")) != CtrName(filepath.Join(st, "PROJETS", "a-b", "p")) {
+		t.Fatal("préconditions : les deux projets doivent avoir le même nom d'objet")
+	}
+	r := m.check(MigStorage{Identity: "github-42", Path: st})
+	if b := items(r, MigBlockers, MigBlocker); !hasMsg(b, "collision") || r.Exit != 2 {
+		t.Errorf("collision d'un stockage utilisateur non relevée : exit %d %+v", r.Exit, r.Items)
+	}
+}
+
+// Admin (local-admin) : host sans affectation = pas de collision ; affecté à un backend conteneur = collision ; affectation à un backend INCONNU
+// (nom absent de backends.yaml) = contrôlée comme un conteneur (jamais présumée « host »).
+func TestMigrationCollisionAdminSelonAffectation300(t *testing.T) {
+	m := migStart(t)
+	a, b := m.proj("cat.x", "p"), m.proj("cat_x", "p")
+	if r := m.check(); hasMsg(items(r, MigBlockers, MigBlocker), "collision") {
+		t.Errorf("host sans affectation : faux bloquant %+v", items(r, MigBlockers, ""))
+	}
+	m.assign(map[string]string{a: "lab", b: "lab"})
+	if r := m.check(); !hasMsg(items(r, MigBlockers, MigBlocker), "collision") || r.Exit != 2 {
+		t.Errorf("conteneur affecté : collision non relevée : exit %d", r.Exit)
+	}
+	m.assign(map[string]string{a: "backend-qui-n-existe-pas", b: "backend-qui-n-existe-pas"})
+	if r := m.check(); !hasMsg(items(r, MigBlockers, MigBlocker), "collision") || r.Exit != 2 {
+		t.Errorf("affectation à un backend inconnu non contrôlée : exit %d", r.Exit)
+	}
+	m.assign(map[string]string{a: "host", b: "host"}) // « host » explicite : pas d'objet
+	if r := m.check(); hasMsg(items(r, MigBlockers, MigBlocker), "collision") {
+		t.Errorf("« host » explicite : faux bloquant %+v", items(r, MigBlockers, ""))
+	}
+}
