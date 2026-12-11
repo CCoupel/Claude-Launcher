@@ -1,9 +1,6 @@
 package core
 
 import (
-	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 )
@@ -27,12 +24,6 @@ func ForgetTplInfo(proj string) {
 	tplCache.Lock()
 	delete(tplCache.m, proj)
 	tplCache.Unlock()
-}
-
-// ReadTplInfoForced : ReadTplInfo sans le cache du projet.
-func ReadTplInfoForced(proj string) TplInfo {
-	ForgetTplInfo(proj)
-	return ReadTplInfo(proj)
 }
 
 // ReadCtrViewForced : ReadCtrView après un diagnostic forcé des backends
@@ -64,36 +55,6 @@ func ReadCtrViewForced(paths []string) CtrView {
 	}
 	wg.Wait()
 	return ReadCtrView(paths)
-}
-
-// FetchUsageForced : relit la consommation sans attendre la péremption du
-// cache. Le délai minimal après un échec de l'API (usageMinBackoff, 429
-// compris) est conservé : dans ce délai, rien n'est demandé. Rend vrai si
-// l'API a été interrogée.
-func FetchUsageForced(refreshSec int) bool {
-	if usageBackedOff(refreshSec) {
-		return false
-	}
-	FetchUsage(refreshSec)
-	return true
-}
-
-// usageBackedOff : un échec récent suspend les appels (même règle que
-// NeedsFetch, sans le test de fraîcheur du cache).
-func usageBackedOff(refreshSec int) bool {
-	path := usageCachePath()
-	interval := time.Duration(refreshSec) * time.Second
-	backoff := 2 * interval
-	if backoff < usageMinBackoff {
-		backoff = usageMinBackoff
-	}
-	st, err := os.Stat(path + ".err")
-	if err != nil || time.Since(st.ModTime()) >= backoff {
-		return false
-	}
-	b, _ := os.ReadFile(path + ".err")
-	cs, cerr := os.Stat(credentialsPath())
-	return strings.HasPrefix(string(b), "trop d") || cerr != nil || !cs.ModTime().After(st.ModTime())
 }
 
 // ── Fermeture forcée proposable ───────────────────────────────────────────
@@ -221,54 +182,4 @@ type CleanupResult struct {
 	Marker bool // marque de sortie propre posée
 	Lock   bool // verrou de création supprimé
 	Orders int  // fichiers d'ordre supprimés
-}
-
-// MarkCleanExit pose le marqueur de sortie propre du projet : la reprise (↺)
-// n'est plus proposée, la conversation reste lisible par /resume.
-func MarkCleanExit(path string) error {
-	m := CleanExitMarker(path)
-	if err := os.MkdirAll(filepath.Dir(m), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(m, nil, 0o644); err != nil {
-		return err
-	}
-	now := time.Now()
-	return os.Chtimes(m, now, now)
-}
-
-// ReleaseStaleLock supprime le verrou de création du projet s'il est périmé ou
-// posé par ce launcher ; celui d'un autre launcher vivant reste. Rend vrai si
-// supprimé.
-func ReleaseStaleLock(proj string) bool {
-	p := lockPath(proj)
-	st, err := os.Stat(p)
-	if err != nil {
-		return false
-	}
-	b, _ := os.ReadFile(p)
-	ours := strings.HasPrefix(string(b), LauncherID()+" ")
-	if !ours && time.Since(st.ModTime()) <= lockStale {
-		return false
-	}
-	return os.Remove(p) == nil
-}
-
-// CleanupProject : état laissé par un projet dont la session ou le conteneur a
-// disparu — panes cachés orphelins (t : tmux de l'hôte, nil si aucun), marque
-// de sortie propre, verrou de création périmé ou à nous, fichiers d'ordre des
-// panes. projects.json n'est jamais touché : il ne porte aucun état d'ouverture.
-func CleanupProject(path string, t SessionTmux, orderFiles ...string) CleanupResult {
-	var r CleanupResult
-	if t != nil {
-		r.Hidden = KillOrphanHidden(t)
-	}
-	r.Marker = MarkCleanExit(path) == nil
-	r.Lock = ReleaseStaleLock(path)
-	for _, f := range orderFiles {
-		if f != "" && os.Remove(f) == nil {
-			r.Orders++
-		}
-	}
-	return r
 }

@@ -34,11 +34,6 @@ func AsPathError(err error) (*PathError, bool) {
 	return nil, false
 }
 
-// ResolveProjectPath : <base>/<category>/<name> d'après LoadConfig().Roots ; voir ResolveProjectPathIn.
-func ResolveProjectPath(base, category, name string) (string, error) {
-	return ResolveProjectPathIn(LoadConfig().Roots, base, category, name)
-}
-
 // ResolveProjectPathIn : comme ResolveProjectPath, avec les racines roots. Rien n'est écrit sur le disque.
 func ResolveProjectPathIn(roots []string, base, category, name string) (string, error) {
 	if why := ValidProjectName(name); why != "" {
@@ -260,24 +255,6 @@ func countProjects(dir string) int {
 		}
 	}
 	return n
-}
-
-// CreateCategoryIn : CreateCategory avec les racines roots.
-func CreateCategoryIn(roots []string, base, category string) (existed bool, err error) {
-	p, err := ResolveCategoryPathIn(roots, base, category)
-	if err != nil {
-		return false, err
-	}
-	if st, serr := os.Stat(p); serr == nil {
-		if st.IsDir() {
-			return true, nil
-		}
-		return false, pathErr("category", "un fichier porte déjà ce nom")
-	}
-	if err := os.MkdirAll(p, 0o755); err != nil {
-		return false, pathErr("category", err.Error())
-	}
-	return false, nil
 }
 
 // underDir : p est dir ou est dessous (chemins résolus).

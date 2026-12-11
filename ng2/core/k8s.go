@@ -77,23 +77,6 @@ func legacyK8sName(proj string) string {
 	return "clx-" + strings.TrimPrefix(legacyCtrName(proj), "cl-")
 }
 
-// k8sHas : le StatefulSet existe.
-func (e Engine) k8sHas(name string) bool {
-	return e.kcmd("get", "statefulset", name, "-o", "name").Run() == nil
-}
-
-// CtrRef : ce que vise « exec » pour un projet : son pod (k8s) ou son conteneur.
-// k8s : un StatefulSet d'avant v5.6 encore là garde son nom jusqu'à sa migration.
-func CtrRef(b BackendConf, proj string) string {
-	if b.K8s() {
-		if e := (Engine{b}); !e.k8sHas(k8sName(proj)) && e.k8sHas(legacyK8sName(proj)) {
-			return legacyK8sName(proj) + "-0"
-		}
-		return k8sPod(proj)
-	}
-	return CtrName(proj)
-}
-
 // k8sExecArgv : kubectl exec ; en utilisateur, via su (résolu par son uid).
 func (e Engine) k8sExecArgv(pod string, root, tty bool, argv ...string) []string {
 	a := []string{"exec", "-i"}

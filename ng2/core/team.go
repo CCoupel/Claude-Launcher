@@ -216,52 +216,6 @@ func claudeVersion(cmd, pid string) string {
 	return ""
 }
 
-// LiveTeam : complète les teammates avec la version de claude (et le modèle
-// réel) des panes lancés de la fenêtre du projet. Le leader (pane hors team)
-// porte le teamleader.
-func LiveTeam(tm []Teammate, proj string, panes []PaneInfo) []Teammate {
-	live := map[string]bool{}
-	for _, p := range panes {
-		live[p.ID] = true
-	}
-	members := teamMembers(proj, live)
-	type run struct{ ver, model string }
-	byType := map[string][]run{}
-	for _, p := range panes {
-		v := claudeVersion(p.Cmd, p.PID)
-		if v == "" {
-			continue
-		}
-		mb, ok := members[p.ID]
-		if !ok {
-			mb.AgentType = "teamleader"
-		}
-		byType[mb.AgentType] = append(byType[mb.AgentType], run{v, mb.Model})
-	}
-	for i := range tm {
-		if rs := byType[tm[i].Name]; len(rs) > 0 {
-			tm[i].Claude, tm[i].Count = rs[0].ver, len(rs)
-			tm[i].RunModel = rs[0].model
-			delete(byType, tm[i].Name)
-		}
-	}
-	// lancés hors registre : agents propres au projet, claude seul sans template
-	extra := make([]string, 0, len(byType))
-	for t := range byType {
-		extra = append(extra, t)
-	}
-	sort.Strings(extra)
-	for _, t := range extra {
-		n := t
-		if t == "teamleader" {
-			n = "leader"
-		}
-		rs := byType[t]
-		tm = append(tm, Teammate{Name: n, Model: rs[0].model, Claude: rs[0].ver, Count: len(rs)})
-	}
-	return tm
-}
-
 // TeamLine : une ligne de la carte TEAM, par instance de teammate (#136) : les
 // instances lancées (fenêtre du projet et réserve), puis les teammates du
 // registre non démarrés.

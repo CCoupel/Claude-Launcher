@@ -208,11 +208,6 @@ var gitExecKeyLast = map[string]bool{"command": true, "textconv": true, "externa
 // gitPinnedConfig : les options -c épinglées de gitArgv, telles que `git config --list` les rend (clé en minuscules).
 var gitPinnedConfig = map[string]string{"core.fsmonitor": "false", "core.hookspath": "/dev/null", "core.untrackedcache": "false", "diff.ignoresubmodules": "all"}
 
-// GitConfigListExecutable : sortie de `git config --list --no-includes -z` (configuration EFFECTIVE, lue par git, sans rien exécuter) : déclare-t-elle une clé qui peut lancer une commande ? Échec fermé.
-func GitConfigListExecutable(out []byte) (bool, string) {
-	return GitConfigListExecutableDev(out, "/dev/null")
-}
-
 // GitConfigListExecutableDev : GitConfigListExecutable pour un système dont le « fichier nul » est devNull (Windows : NUL) — la valeur épinglée de core.hooksPath (gitArgv) en dépend.
 func GitConfigListExecutableDev(out []byte, devNull string) (bool, string) {
 	const why = "configuration git du dépôt exécutable"
@@ -417,11 +412,6 @@ func aheadOf(track string) int {
 }
 
 // ── garde du dossier ────────────────────────────────────────────────────────
-
-// GuardDeleteDir : refus nommé tant qu'une condition manque ; "" = suppression permise.
-func GuardDeleteDir(ctx context.Context, fs DeleteFS, dir string, roots, protect []string) error {
-	return GuardDeleteDirDepth(ctx, fs, dir, roots, protect, 0)
-}
 
 // GuardDeleteDirDepth : GuardDeleteDir qui impose, si depth > 0, exactement depth segments sous la racine (jamais une catégorie entière).
 func GuardDeleteDirDepth(ctx context.Context, fs DeleteFS, dir string, roots, protect []string, depth int) error {

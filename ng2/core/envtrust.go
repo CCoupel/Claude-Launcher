@@ -192,17 +192,6 @@ func writeImageHint(proj, image string) error {
 	return WriteFileAtomic(imageHintPath(proj), []byte(image+"\n"), 0o644)
 }
 
-// sealedApprovedFor : le sceau du projet vaut pour files comme APPROBATION. sealed : un trust.json existe (valide ou non).
-func sealedApprovedFor(proj string, files map[string][]byte) (approved, sealed bool) {
-	d, sealed := sealedDecisionFor(proj, files)
-	return d == TrustAccepted, sealed
-}
-
-// sealedApproved : le projet porte un sceau HMAC valide pour ses fichiers d'environnement actuels.
-func sealedApproved(proj string) (approved, sealed bool) {
-	return sealedApprovedFor(proj, envFileBytes(proj))
-}
-
 // sealApproval : scelle files (les octets approuvés, jamais relus du disque), sous le verrou du projet.
 func sealApproval(proj string, files map[string][]byte) error {
 	return sealDecision(proj, files, TrustAccepted, "")
@@ -293,12 +282,6 @@ func EnvTrustEntry(proj string) (TrustEntry, bool) { return envTrustEntry(proj) 
 func EnvTrust(proj string) TrustState {
 	_, st, _, _ := effectiveTrust(proj)
 	return st
-}
-
-// EnvTrustChanged : la question revient parce que les fichiers ont changé depuis l'approbation.
-func EnvTrustChanged(proj string) bool {
-	_, _, ch, _ := effectiveTrust(proj)
-	return ch
 }
 
 // setTrust : « accepted » scelle les fichiers actuels ; tout autre état (ou nil) retire le sceau (le projet redevient pending s'il porte un environnement).
@@ -719,4 +702,10 @@ func MoveTrustEntry(from, to string) (moved bool, err error) {
 		return nil
 	})
 	return moved, err
+}
+
+// sealedApprovedFor : le sceau du projet vaut pour files comme APPROBATION. sealed : un trust.json existe (valide ou non).
+func sealedApprovedFor(proj string, files map[string][]byte) (approved, sealed bool) {
+	d, sealed := sealedDecisionFor(proj, files)
+	return d == TrustAccepted, sealed
 }

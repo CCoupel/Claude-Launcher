@@ -271,18 +271,6 @@ func (e Engine) removeObject(obj string) error {
 // StartPlan : ce qu'un déclencheur doit faire d'un projet (P20).
 type StartPlan struct{ Start, Session, Reread bool }
 
-// PlanStart : « open » démarre et ouvre une session ; « f5 » démarre SANS session puis relit l'état ; « probe » (sondage de 10 s) ne démarre JAMAIS ;
-// tout autre déclencheur : rien (échec fermé).
-func PlanStart(trigger string, stoppedByUser bool) StartPlan {
-	switch trigger {
-	case "open":
-		return StartPlan{Start: true, Session: true}
-	case "f5":
-		return StartPlan{Start: true, Reread: true}
-	}
-	return StartPlan{}
-}
-
 // ── plafonds par utilisateur (D5) ─────────────────────────────────────────
 
 var (
@@ -825,3 +813,15 @@ func (e Engine) WriteUserEnvIf(cat, name string, content []byte, expectSum strin
 type ProjectKeptError struct{ Msg string }
 
 func (e *ProjectKeptError) Error() string { return e.Msg }
+
+// PlanStart : « open » démarre et ouvre une session ; « f5 » démarre SANS session puis relit l'état ; « probe » (sondage de 10 s) ne démarre JAMAIS ;
+// tout autre déclencheur : rien (échec fermé).
+func PlanStart(trigger string, stoppedByUser bool) StartPlan {
+	switch trigger {
+	case "open":
+		return StartPlan{Start: true, Session: true}
+	case "f5":
+		return StartPlan{Start: true, Reread: true}
+	}
+	return StartPlan{}
+}

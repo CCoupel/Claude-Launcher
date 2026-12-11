@@ -816,10 +816,6 @@ func Assigned(proj string) bool {
 	return ok
 }
 
-// setEnvImage : remplace la ligne « image: » d'env.yaml (le reste est gardé) ;
-// env.yaml absent (template seul, ou rien) : créé avec ce socle.
-func setEnvImage(proj, img string) error { return setEnvImageChecked(proj, img, nil) }
-
 // setEnvImageChecked : setEnvImage avec revérification (recheck) sous les verrous, avant l'écriture ; nil : sans garde.
 func setEnvImageChecked(proj, img string, recheck func() []string) error {
 	return withTrustRefresh(proj, func() ([]byte, error) {
