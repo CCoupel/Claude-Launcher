@@ -65,10 +65,10 @@ check('Backend préféré retiré ; la clé prefer est conservée à l\'enregist
   ST.pj.d.env.txt.packages = 'vim';
   const ch = pjEnvChanges(); assert.ok(!ch.some((c) => c.at[0] === 'prefer'), JSON.stringify(ch)); assert.ok(ch.some((c) => c.at[0] === 'packages'));
 });
-check('« Éditer en YAML » : plus dans la boîte Environnement ni dans le pied, pour aucune identité (v8)', () => {
+check('« Éditer en YAML » : capacité admin — dans la boîte Environnement pour l\'admin (web et natif), jamais pour l\'utilisateur ni dans le pied', () => {
   setPj();
   const btn = (p) => { let f = null; walk(p, (n) => { if (n.id === 'pjf-yaml') f = n; }); return f; };
-  assert.ok(!btn(page('pj-env', true)), 'admin'); assert.ok(!btn(page('pj-env', false)), 'utilisateur');
+  assert.ok(btn(page('pj-env', true)), 'admin'); assert.ok(!btn(page('pj-env', false)), 'utilisateur');
   const foot = new N('div'); ctx.whoSpace = ADMIN; pjFoot(foot); assert.ok(!/Éditer env\.yaml en YAML/.test(foot.text()), 'pied');
 });
 check('#pjf-backend : lecture seule pour l\'admin ET l\'utilisateur, ouvert ou fermé ; aide « Un projet garde son backend »', () => {

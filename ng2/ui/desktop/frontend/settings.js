@@ -1987,6 +1987,7 @@ function stPageProjet(p) {
     }
   }
   const envRight = el('span', 'dim', r.envPath ? r.envPath.split(/[\\/]/).slice(-2).join('/') + (r.envExists || r.envUnreadable === true ? '' : ' (absent : créé à l\'enregistrement)') : '');
+  if (stAdmin()) { const txt = el('button', 'btn sm', 'Éditer en YAML'); txt.id = 'pjf-yaml'; txt.onclick = () => stText('project-env'); envRight.append(' ', txt); } // capacité admin (v7.2.0 : « admin seul »), web et fenêtre native ; ex-bouton du pied et ex-entrée du menu (#343)
   S['pj-env'].appendChild(stBox('Environnement du conteneur', env, envRight));
   // Aperçu fusionné
   const mg = el('div', 'pjmerged'); mg.id = 'pjmerged';
