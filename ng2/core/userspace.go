@@ -170,6 +170,12 @@ func (s Identity) loadOwnBackends() ([]BackendConf, error) {
 		if err := CheckUserBackendName(c.Name); err != nil { // échec fermé : le fichier entier est refusé
 			return nil, err
 		}
+		if s.IsAdmin() { // l'identité admin n'a pas les limites utilisateur (ssh, champs R1) : même règle qu'à la validation
+			c.CompanionImg = companionImageFrom(b)
+			c.user, c.vault, c.uid = true, s.VaultDir(), s.ID
+			out = append(out, c)
+			continue
+		}
 		if err := userFieldsOK(c); err != nil { // défense en profondeur : le fichier a pu être posé hors de l'API (S14, S29)
 			return nil, err
 		}
@@ -442,10 +448,36 @@ func (s Identity) ValidateBackends(content []byte) []ConfigProblem {
 		return []ConfigProblem{{Severity: SevError, Message: "backends.yaml trop gros"}}
 	}
 	ps := ValidateConfig(ConfBackends, content)
+	ps = append(ps, s.platformNameCollisions(content)...)
 	if s.IsAdmin() { // identité à capacités admin : mêmes règles de forme que l'éditeur, sans les limites d'un utilisateur (règle unique v8, même code)
 		return ScrubProblems(ps)
 	}
 	return ScrubProblems(append(ps, userBackendProblems(content)...)) // jamais une valeur de l'utilisateur dans un message (S25)
+}
+
+// platformNameCollisions : un backend propre d'une identité qui voit ceux de la plateforme ne peut pas porter le nom de l'un d'eux (le backend de la plateforme l'emporte : le sien serait
+// masqué sans avertissement). Refus nommé.
+func (s Identity) platformNameCollisions(content []byte) []ConfigProblem {
+	if !s.Caps.Has(CapPlatformBackends) {
+		return nil
+	}
+	var f struct {
+		Backends map[string]any `yaml:"backends"`
+	}
+	if yaml.Unmarshal(content, &f) != nil || len(f.Backends) == 0 {
+		return nil
+	}
+	plat, err := LoadBackends()
+	if err != nil {
+		return nil
+	}
+	var out []ConfigProblem
+	for _, b := range plat {
+		if _, dup := f.Backends[b.Name]; dup {
+			out = append(out, ConfigProblem{Severity: SevError, Message: "backend « " + b.Name + " » : ce nom est celui d'un backend de la plateforme (collision de nom) — le choisir autrement"})
+		}
+	}
+	return out
 }
 
 // UserSSHRefused : le contenu déclare un backend ssh (type, host ou engine_host en ssh://) — refusé en mode serveur (P13).

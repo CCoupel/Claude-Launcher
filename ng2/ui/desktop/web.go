@@ -173,7 +173,7 @@ func injectBase(page []byte, base string) []byte {
 // adminShellMethods : méthodes que l'admin garde sur la coque (App commune) : l'Administration (configuration de la plateforme, secrets et test des backends de la plateforme).
 var adminShellMethods = map[string]bool{
 	"configFiles": true, "configOpen": true, "configValidate": true, "configSave": true, "configModel": true, "configApply": true,
-	"backendSecretSet": true, "backendSecretGet": true, "backendSecretDelete": true, "backendTest": true,
+	"backendSecretSet": true, "backendSecretGet": true, "backendSecretDelete": true, "backendTest": true, "backendKnownHostsSet": true, "backendHostScan": true,
 	"claudeTokenStatus": true, "claudeTokenSet": true, "claudeTokenDelete": true, "claudeUsageRefresh": true, // jeton Claude du compte : repli sur les identifiants du hub (adminclaude.go), mutualisé plus tard
 }
 
@@ -194,7 +194,7 @@ func instanceServes(sp core.Identity, method string, args json.RawMessage) bool 
 // plateforme, lui, ne s'édite plus dans l'interface).
 func backendsScreen(sp core.Identity, method string, args json.RawMessage) bool {
 	switch method {
-	case "backendSecretSet", "backendSecretGet", "backendSecretDelete", "backendTest":
+	case "backendSecretSet", "backendSecretGet", "backendSecretDelete", "backendTest", "backendKnownHostsSet", "backendHostScan":
 		var in struct {
 			Backend json.RawMessage `json:"backend"`
 		}

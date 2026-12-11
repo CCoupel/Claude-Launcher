@@ -219,7 +219,7 @@ var userMethods = map[string]bool{
 	"clientInfo": true, "init": true, "setPrefs": true, "setTheme": true,
 	"configFiles": true, "configOpen": true, "configValidate": true, "configSave": true,
 	"configModel": true, "configApply": true, "backendStates": true,
-	"backendSecretSet": true, "backendSecretGet": true, "backendSecretDelete": true, "backendTest": true,
+	"backendSecretSet": true, "backendSecretGet": true, "backendSecretDelete": true, "backendTest": true, "backendKnownHostsSet": true, "backendHostScan": true,
 	"userBackendAdd": true, "userBackendRemove": true, "backendCompanionRecreate": true,
 	"githubTokenStatus": true, "githubTokenMode": true, "githubPatSet": true, "githubPatDelete": true,
 	"claudeTokenStatus": true, "claudeTokenSet": true, "claudeTokenDelete": true, "claudeUsageRefresh": true,
@@ -263,7 +263,7 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return nil, fmt.Errorf("%s : %s", method, msgNoSpaceMethod)
 	}
 	switch method {
-	case "backendSecretSet", "backendSecretGet", "backendSecretDelete":
+	case "backendSecretSet", "backendSecretGet", "backendSecretDelete", "backendKnownHostsSet", "backendHostScan":
 		return u.secretCall(c, method, raw)
 	case "backendTest":
 		return u.backendTest(c, raw)
@@ -582,6 +582,12 @@ func (u *userSpace) secretCall(c webCall, method string, raw json.RawMessage) (a
 			kind = b.Type
 		}
 	}
+	if kind == "ssh" { // backend ssh PROPRE d'une identité admin : clés et known_hosts par le coffre des backends ssh (jamais pour un utilisateur : ssh refusé, P13)
+		if !u.sp.IsAdmin() {
+			return fail("les backends ssh sont réservés à l'administrateur")
+		}
+		return u.sshSecretCall(c, method, raw)
+	}
 	tlsCall := in.CA != "" || in.Cert != "" || in.Key != "" || in.What == "tls"
 	switch {
 	case kind == "":
@@ -866,4 +872,41 @@ func (u *userSpace) loginName() string {
 		return *p
 	}
 	return u.login
+}
+
+// sshSecretCall : clés ssh, known_hosts et relevé d'hôte d'un backend ssh déclaré dans le backends.yaml de l'identité ADMIN — mêmes opérations que la coque pour un backend de la plateforme
+// (secretCallWith), la déclaration étant celle de l'identité.
+func (u *userSpace) sshSecretCall(c webCall, method string, raw json.RawMessage) (any, error) {
+	own := func(name string) (core.BackendConf, bool) {
+		bs, err := u.sp.LoadBackends()
+		if err == nil {
+			for _, b := range bs {
+				if b.Name == name {
+					return b, true
+				}
+			}
+		}
+		return core.BackendConf{}, false
+	}
+	declared := func(name string, kube bool) error {
+		b, ok := own(name)
+		switch {
+		case !ok:
+			return fmt.Errorf("backend %q inconnu : l'enregistrer dans les réglages avant d'y déposer une clé", name)
+		case kube || b.Type != "ssh":
+			return fmt.Errorf("backend %q : les clés ssh ne concernent que les backends ssh", name)
+		}
+		return nil
+	}
+	host := func(name string) string {
+		if b, ok := own(name); ok && b.Type == "ssh" {
+			return b.Host
+		}
+		return ""
+	}
+	src := "navigateur"
+	if c.Src == nativeSource {
+		src = nativeSource
+	}
+	return secretCallWith(src, c.userLabel(), method, raw, declared, host)
 }
