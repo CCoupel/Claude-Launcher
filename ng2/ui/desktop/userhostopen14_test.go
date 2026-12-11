@@ -172,6 +172,10 @@ func TestLignesDesProjetsDeLHote(t *testing.T) {
 	_, _ = u.openUserProject(id)
 	until353(t, "session tmux de l'hôte", func() bool { return hostSessionAlive(deskSocket(), hostSession(dir)) })
 	until353(t, "ligne en marche et ouverte", func() bool { r := find(); return r != nil && !r.Stopped && r.Open })
+	u.invalidate()
+	if c := u.cardFor(id); !c.Found || !c.Loaded || !c.IsRepo || c.Branch != "trunk" || c.Backend != "host" {
+		t.Errorf("carte de l'hôte : %+v", c)
+	}
 }
 
 // Réglages d'un projet de l'hôte par l'instance : mêmes champs que l'admin, couleur écrite dans le config.conf du poste (par nom) et reprise par la ligne ;
@@ -308,5 +312,80 @@ func TestInstanceDeplaceEtSupprimeUnProjetDeLHote(t *testing.T) {
 	}
 	if _, err := os.Stat(moved); !os.IsNotExist(err) {
 		t.Errorf("dossier encore là : %v", err)
+	}
+}
+
+// Créer un projet sur l'hôte par l'instance : place réservée, git init, env.yaml d'affectation, projet ouvert ; nom en collision et chemin forgé refusés sans rien écrire.
+func TestInstanceCreeUnProjetDeLHote(t *testing.T) {
+	sandbox(t, "", "alpha")
+	fakeClaudeSession214(t)
+	core.ResetStationForTest()
+	t.Cleanup(core.ResetStationForTest)
+	base := t.TempDir()
+	t.Setenv("CL_ROOT_BASE", base)
+	t.Setenv(core.IdentityVar, "local-admin")
+	root := filepath.Join(base, "local-admin", "PROJETS")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var h spaceHub
+	var events recorder
+	u := h.get(core.StationIdentity(), "")
+	u.emit = events.emit
+	t.Cleanup(u.closeTerms)
+	call := func(args map[string]any) map[string]any {
+		b, _ := json.Marshal(args)
+		res, err := u.dispatch(webCall{}, "create", b)
+		if err != nil {
+			t.Fatalf("create : %v", err)
+		}
+		m, _ := res.(map[string]any)
+		return m
+	}
+	for _, bad := range []string{"../x", "a/b", ".caché", ""} {
+		if r := call(map[string]any{"backend": "host", "category": "NEUF", "name": bad, "newCategory": true}); r["ok"] != false {
+			t.Errorf("nom %q accepté : %v", bad, r)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "NEUF")); err == nil {
+		t.Error("une catégorie a été créée par un appel refusé")
+	}
+	r := call(map[string]any{"backend": "host", "category": "NEUF", "name": "Projet-Un", "newCategory": true, "source": "empty"})
+	if r["ok"] != true || r["job"] == nil {
+		t.Fatalf("création : %v", r)
+	}
+	id := core.UserProjectID("host", "NEUF", "Projet-Un")
+	until353(t, "création terminée", func() bool { j := u.jobSnap(); return j != nil && j.State == "done" })
+	if j := u.jobSnap(); j.Tab != id {
+		t.Errorf("onglet du job = %q, attendu %q", j.Tab, id)
+	}
+	if _, err := os.Stat(filepath.Join(root, "NEUF", "Projet-Un", ".git")); err != nil {
+		t.Errorf("git init absent : %v", err)
+	}
+	until353(t, "onglet ouvert", func() bool { return u.term(id) != nil })
+	// source template : /init-project proposé à la 1re ouverture (évènement), puis refusé tant que le leader n'est pas prêt
+	if r := call(map[string]any{"backend": "host", "category": "NEUF", "name": "Tpl", "source": "template"}); r["ok"] != true {
+		t.Fatalf("création template : %v", r)
+	}
+	tid := core.UserProjectID("host", "NEUF", "Tpl")
+	until353(t, "proposition /init-project émise", func() bool {
+		for _, e := range events.all() {
+			if e["_name"] == "initProposal" {
+				return true
+			}
+		}
+		return false
+	})
+	if r, _ := u.initProposalAnswer(userProjArgs{Path: tid}); r.(map[string]any)["ok"] != true {
+		t.Errorf("réponse « plus tard » refusée : %v", r)
+	}
+	until353(t, "job template terminé", func() bool { j := u.jobSnap(); return j == nil || j.State != "running" })
+	// même nom : refus, rien d'écrasé
+	until353(t, "job libéré", func() bool { j := u.jobSnap(); return j == nil || j.State != "running" })
+	if r := call(map[string]any{"backend": "host", "category": "NEUF", "name": "Projet-Un", "source": "empty"}); r["ok"] == true && r["job"] != nil {
+		until353(t, "fin du 2e job", func() bool { j := u.jobSnap(); return j != nil && j.State != "running" })
+		if j := u.jobSnap(); j.State != "failed" {
+			t.Errorf("projet existant écrasé : %+v", j)
+		}
 	}
 }

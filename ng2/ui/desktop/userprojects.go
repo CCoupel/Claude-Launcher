@@ -734,7 +734,7 @@ func (u *userSpace) newInfo(path string) map[string]any {
 		keys[b.Name] = false // pas de clé SSH de clonage pour un utilisateur (jeton GitHub : LOT-3.3)
 	}
 	out := map[string]any{"roots": []string{userRootPath}, "bases": []BaseInfo{{Path: userRootPath}}, "default": userRootPath,
-		"auth": map[string]any{"token": false, "sshKey": keys}, "template": core.OrQ(core.ReadTrim(core.TplVersionPath())), "maxProjects": core.UserMaxProjects(), "count": u.projectCount()}
+		"auth": map[string]any{"token": u.hostCloneToken(), "sshKey": keys}, "template": core.OrQ(core.ReadTrim(core.TplVersionPath())), "maxProjects": core.UserMaxProjects(), "count": u.projectCount()}
 	images, idx := u.imageList()
 	_, _, defBe := u.sp.ImageChoices()
 	be := ""
@@ -825,7 +825,11 @@ func (u *userSpace) categoryCreate(a userProjArgs) (any, error) {
 	if a.Base != "" && a.Base != userRootPath {
 		return map[string]any{"ok": false, "field": "base", "msg": "base inconnue"}, nil
 	}
-	if msg := core.ValidUserProjectName(a.Category); msg != "" {
+	if a.Backend == core.HostBackendName && !core.InCluster() { // dossiers du poste : leur nom réel
+		if !validHostName(a.Category) {
+			return map[string]any{"ok": false, "field": "category", "msg": "catégorie : nom de dossier invalide"}, nil
+		}
+	} else if msg := core.ValidUserProjectName(a.Category); msg != "" {
 		return map[string]any{"ok": false, "field": "category", "msg": msg}, nil
 	}
 	existed := false
@@ -845,6 +849,11 @@ func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 	source := a.Source
 	if source == "" {
 		source = "empty"
+	}
+	if a.Backend == core.HostBackendName {
+		if _, ok := u.hostFiles(); ok {
+			return u.hostCreate(a, source)
+		}
 	}
 	if a.Base != "" && a.Base != userRootPath {
 		return refusal("base", "invalid", "base inconnue"), nil
@@ -1056,7 +1065,7 @@ func (u *userSpace) createCancel(id string) (any, error) {
 // proposeInit : à l'ouverture (état « ready »), évènement initProposal une fois par projet et par instance.
 func (u *userSpace) proposeInit(path string) {
 	t := u.term(path)
-	if t == nil || t.user == nil || t.user.host {
+	if t == nil || t.user == nil {
 		return
 	}
 	u.proposedMu.Lock()
@@ -1065,7 +1074,7 @@ func (u *userSpace) proposeInit(path string) {
 	}
 	done := u.proposed[path]
 	u.proposedMu.Unlock()
-	if done || !t.user.e.InitProposalPending(t.user.cat, t.user.nm) {
+	if done || !t.initPending() {
 		return
 	}
 	u.proposedMu.Lock()
@@ -1079,7 +1088,7 @@ func (u *userSpace) proposeInit(path string) {
 // initProposalAnswer : run → « /init-project » est tapé dans le leader et le marqueur retiré ; sinon plus de proposition avant le prochain lancement.
 func (u *userSpace) initProposalAnswer(a userProjArgs) (any, error) {
 	t := u.term(a.Path)
-	if t == nil || t.user == nil || t.user.host || !t.user.e.InitProposalPending(t.user.cat, t.user.nm) {
+	if t == nil || t.user == nil || !t.initPending() {
 		return map[string]any{"ok": false, "msg": "aucune proposition en attente"}, nil
 	}
 	u.proposedMu.Lock()
@@ -1101,7 +1110,7 @@ func (u *userSpace) initProposalAnswer(a userProjArgs) (any, error) {
 	if why := t.input(leader, "/init-project\r"); why != "" {
 		return map[string]any{"ok": false, "msg": "saisie refusée : " + why}, nil
 	}
-	t.user.e.ClearInitProposal(t.user.cat, t.user.nm)
+	t.clearInitProposal()
 	return map[string]any{"ok": true}, nil
 }
 

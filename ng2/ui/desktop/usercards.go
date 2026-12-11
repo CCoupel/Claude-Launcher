@@ -26,10 +26,11 @@ type userCard struct {
 // démarrer ; l'état et l'âge sont dits (stopped, stateAt). Introuvable : found:false.
 func (u *userSpace) cardFor(id string) userCard {
 	empty := Cards{Path: id, Legend: []core.Indicator{}, Team: []TeamRow{}, Files: []FileRow{}}
-	e, p, b, found, err := u.findProject(id)
+	e, p, b, found, err := u.findProjectAny(id)
 	if err != nil {
 		return userCard{Cards: empty}
 	}
+	files := func() core.ProjectFiles { return u.filesOf(p.Backend, e) }
 	empty.Name = p.Project
 	if !found {
 		return userCard{Cards: empty, Backend: p.Backend}
@@ -43,7 +44,7 @@ func (u *userSpace) cardFor(id string) userCard {
 	switch {
 	case p.Running:
 		rctx, rcancel := context.WithTimeout(context.Background(), 20*time.Second)
-		card, cerr := e.Files().ReadCard(rctx, p.Category, p.Project) // par l'interface fichiers (compagnon) : plus d'exec dans le conteneur du projet (#298)
+		card, cerr := files().ReadCard(rctx, p.Category, p.Project) // par l'interface fichiers (compagnon) : plus d'exec dans le conteneur du projet (#298)
 		rcancel()
 		if cerr == nil {
 			out.Loaded, out.IsRepo, out.Branch, out.VerLocal, out.LastMsg = true, card.IsRepo, card.Branch, card.VerLocal, card.LastMsg
@@ -58,7 +59,7 @@ func (u *userSpace) cardFor(id string) userCard {
 		}
 		out.StateAt = time.Now().UTC().Format(time.RFC3339)
 	default:
-		if p.Meta == nil && b != nil && !b.K8s() { // docker/podman arrêté : state.json lu par cp
+		if p.Meta == nil && b != nil && !b.K8s() && p.Backend != core.HostBackendName { // docker/podman arrêté : state.json lu par cp
 			if m, merr := e.ReadStoppedState(p.Category, p.Project); merr == nil {
 				p.Meta = m
 				pi = u.userProjInfo(p.Backend, p, pi.Open)

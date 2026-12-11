@@ -3,11 +3,13 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"claude-launcher-ng2/core"
 	"claude-launcher-ng2/platform"
@@ -230,4 +232,197 @@ func (u *userSpace) hostProjectMove(a userProjArgs, cat, name, dir string) (any,
 func validHostName(s string) bool {
 	_, _, _, err := core.ParseUserProjectID(core.HostBackendName + "/" + s + "/x")
 	return err == nil
+}
+
+// findProjectAny : findProject, mais le backend local « host » est aussi trouvé (moteur vide : il n'en a pas — ses opérations passent par filesOf et les branches hôte).
+func (u *userSpace) findProjectAny(id string) (core.Engine, core.UserProject, *core.BackendConf, bool, error) {
+	bn, cat, name, err := core.ParseUserProjectID(id)
+	if err != nil || bn != core.HostBackendName {
+		return u.findProject(id)
+	}
+	if _, isHost := u.hostProjectDir(bn, cat, name); !isHost {
+		return core.Engine{}, core.UserProject{}, nil, false, fmt.Errorf("backend inconnu")
+	}
+	_, bs, lerr := u.engines()
+	if lerr != nil {
+		return core.Engine{}, core.UserProject{}, nil, false, lerr
+	}
+	var b *core.BackendConf
+	for i := range bs {
+		if bs[i].Name == bn {
+			b = &bs[i]
+		}
+	}
+	disc, _ := u.discover(false)
+	if d := disc[bn]; d != nil && d.err == nil {
+		for _, p := range d.projects {
+			if p.Category == cat && p.Project == name {
+				return core.Engine{}, p, b, true, nil
+			}
+		}
+	}
+	return core.Engine{}, core.UserProject{Backend: bn, Category: cat, Project: name}, b, false, nil
+}
+
+// filesOf : l'interface fichiers du projet — adaptateur local pour l'hôte du poste, compagnon du moteur sinon.
+func (u *userSpace) filesOf(backend string, e core.Engine) core.ProjectFiles {
+	if backend == core.HostBackendName {
+		if pf, ok := u.hostFiles(); ok {
+			return pf
+		}
+	}
+	return e.Files()
+}
+
+// hostCreate : crée un projet sur l'hôte du poste (empty, template, git) — mêmes étapes et mêmes fonctions core que l'admin (CreateProjectDir, CloneProject, ApplyExec, InitProject), place réservée
+// avant toute écriture (une création à la fois), tâche de fond annulable, nettoyage complet d'un échec ; le projet créé est ouvert.
+func (u *userSpace) hostCreate(a userProjArgs, source string) (any, error) {
+	st, _ := core.ResolveStation()
+	root := filepath.Join(st.Root, "PROJETS")
+	if !validHostName(a.Category) {
+		return refusal("category", "invalid", "catégorie : nom de dossier invalide"), nil
+	}
+	if !validHostName(a.Name) {
+		return refusal("name", "invalid", "nom : nom de dossier invalide"), nil
+	}
+	switch source {
+	case "empty", "template":
+		if why := core.ValidateRemote(a.Remote); why != "" {
+			return refusal("remote", "invalid", why), nil
+		}
+	case "git":
+		if _, err := core.ValidateCloneURL(a.URL); err != nil {
+			return refusal("url", "invalid", err.Error()), nil
+		}
+	default:
+		return nil, fmt.Errorf("source inconnue : %q", a.Source)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	steps := jobSteps(source, false, false)
+	job := &createJob{NewJob: NewJob{ID: newToken(), Name: strings.TrimSpace(a.Name), Source: source, Step: steps[0], State: "running", Steps: newSteps(steps...)}, cancel: cancel, ctx: ctx}
+	job.stepTo(steps[0])
+	u.jobMu.Lock()
+	if u.job != nil && u.job.State == "running" {
+		u.jobMu.Unlock()
+		cancel()
+		return map[string]any{"ok": false, "code": "busy", "msg": "création en cours : attends sa fin ou annule-la"}, nil
+	}
+	u.job = job
+	u.jobMu.Unlock()
+	userHost{u}.changed()
+	release := func() {
+		cancel()
+		u.jobMu.Lock()
+		if u.job == job {
+			u.job = nil
+		}
+		u.jobMu.Unlock()
+		userHost{u}.changed()
+	}
+	dir, undo, err := core.CreateProjectDir([]string{root}, root, a.Category, a.NewCategory, a.Name)
+	if err != nil {
+		release()
+		if pe, ok := core.AsPathError(err); ok {
+			return refusal(pe.Field, "invalid", pe.Msg), nil
+		}
+		return nil, err
+	}
+	id := core.UserProjectID(core.HostBackendName, a.Category, a.Name)
+	u.setJob(job.ID, func(j *createJob) { j.Name, j.Path = a.Name, id })
+	go func() {
+		defer cancel()
+		fail := func(msg string) {
+			note := undo()
+			u.setJob(job.ID, func(j *createJob) { j.State, j.Msg = "failed", msg+" — "+note; j.endSteps(false) })
+			u.holdJob(job.ID)
+		}
+		step := func(name string) { u.setJob(job.ID, func(j *createJob) { j.Step = name; j.stepTo(name) }) }
+		if source == "git" {
+			if err := core.RegisterClone(dir, a.URL, a.Image); err != nil { // approbation posée AVANT le clonage : un clone interrompu ne devient jamais de confiance
+				fail("registre d'approbation : " + err.Error())
+				return
+			}
+			err := core.CloneProject(ctx, a.URL, dir, core.CloneAuth{Token: core.StationGithubToken()}, func(name string, pct int) {
+				u.setJob(job.ID, func(j *createJob) { j.Step, j.Pct = name, pct; j.stepTo(name) })
+			})
+			switch {
+			case errors.Is(err, context.Canceled):
+				fail("annulée")
+				return
+			case err != nil:
+				fail(err.Error())
+				return
+			}
+			if _, err := core.MarkEnvPending(dir, a.URL, a.Image); err != nil {
+				fail("registre d'approbation : " + err.Error())
+				return
+			}
+			if err := core.ApplyExec(dir, a.Image, ""); err != nil {
+				fail("env.yaml : " + err.Error())
+				return
+			}
+		} else {
+			if err := core.ApplyExec(dir, a.Image, ""); err != nil {
+				fail("env.yaml : " + err.Error())
+				return
+			}
+			step("git init")
+			if err := core.InitProject(dir, false, a.Remote); err != nil {
+				fail(err.Error())
+				return
+			}
+			if source == "template" {
+				if err := core.MarkInitProposed(dir); err != nil {
+					fail("marqueur /init-project : " + err.Error())
+					return
+				}
+			}
+			if ctx.Err() != nil {
+				fail("annulée")
+				return
+			}
+		}
+		r, err := u.finishCreate(id)
+		if err != nil {
+			u.setJob(job.ID, func(j *createJob) {
+				j.State, j.Msg, j.Kept = "failed", "créé, mais ouverture impossible : "+err.Error(), true
+				j.endSteps(false)
+			})
+		} else {
+			tab := id
+			if m, ok := r.(map[string]any); ok && m["tab"] != nil {
+				tab, _ = m["tab"].(string)
+			}
+			u.setJob(job.ID, func(j *createJob) {
+				j.State, j.Step, j.Pct, j.Msg, j.Tab = "done", "terminé", 100, "", tab
+				j.endSteps(true)
+			})
+		}
+		u.holdJob(job.ID)
+	}()
+	return map[string]any{"ok": true, "job": job.ID}, nil
+}
+
+// hostCloneToken : un jeton de clonage existe pour le backend local (coffre de l'identité du poste) — présence seulement, jamais la valeur.
+func (u *userSpace) hostCloneToken() bool {
+	if _, ok := u.hostFiles(); !ok {
+		return false
+	}
+	return core.StationGithubToken() != ""
+}
+
+// initPending / clearInitProposal : la proposition /init-project (projet créé depuis le template) — marqueur du dossier pour l'hôte, du conteneur sinon.
+func (t *projTerm) initPending() bool {
+	if t.user.host {
+		return core.InitProposalPending(t.user.dir)
+	}
+	return t.user.e.InitProposalPending(t.user.cat, t.user.nm)
+}
+
+func (t *projTerm) clearInitProposal() {
+	if t.user.host {
+		core.ClearInitProposal(t.user.dir)
+		return
+	}
+	t.user.e.ClearInitProposal(t.user.cat, t.user.nm)
 }
