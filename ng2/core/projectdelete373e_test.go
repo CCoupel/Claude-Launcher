@@ -93,14 +93,14 @@ func TestGitConfigListExecutableTronque373(t *testing.T) {
 	if exec, _ := GitConfigListExecutableDev([]byte("core.bare\nfalse\x00user.name\nn\x00"), "/dev/null"); !exec { // sans nos 4 clés épinglées : lecture suspecte
 		t.Error("sortie sans les clés épinglées acceptée")
 	}
-	if exec, _ := GitConfigListExecutableDev([]byte("core.bare\nfalse\x00user.name\nn\x00" + pinned), "/dev/null"); exec {
+	if exec, _ := GitConfigListExecutableDev([]byte("core.bare\nfalse\x00user.name\nn\x00"+pinned), "/dev/null"); exec {
 		t.Error("configuration inoffensive (avec nos -c) refusée")
 	}
-	if exec, _ := GitConfigListExecutableDev([]byte("core.fsmonitor\n/bin/evil\x00" + pinned), "/dev/null"); !exec {
+	if exec, _ := GitConfigListExecutableDev([]byte("core.fsmonitor\n/bin/evil\x00"+pinned), "/dev/null"); !exec {
 		t.Error("core.fsmonitor exécutable accepté")
 	}
 	for _, k := range []string{"trace2.eventtarget", "trace2.normaltarget", "foo.command", "trace2.perftarget"} {
-		if exec, _ := GitConfigListExecutableDev([]byte(k + "\n/tmp/x\x00" + pinned), "/dev/null"); !exec {
+		if exec, _ := GitConfigListExecutableDev([]byte(k+"\n/tmp/x\x00"+pinned), "/dev/null"); !exec {
 			t.Errorf("%s accepté", k)
 		}
 	}

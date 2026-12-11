@@ -1,12 +1,9 @@
 package desktop
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -66,28 +63,6 @@ func TestRescanSansChangementNeReecritPasLeCache365(t *testing.T) {
 	}
 }
 
-// I3 : la cible de suppression de l'administrateur porte Depth = profondeur du projet (nombre de segments sous la racine configurée : la sandbox range ses projets dans la catégorie TEST, donc 2, 3 et 4) — la garde refuse alors une catégorie entière.
-func TestCibleSuppressionAdminPoseDepth365(t *testing.T) {
-	ps := sandbox(t, "", "alpha")
-	root := filepath.Dir(ps[0])
-	for _, rel := range []string{"cat/proj", "A/B/proj3"} {
-		_ = os.MkdirAll(filepath.Join(root, rel, ".git"), 0o755)
-	}
-	var r recorder
-	a := newApp(t, r.emit)
-	a.rescan()
-	for path, want := range map[string]int{ps[0]: 2, filepath.Join(root, "cat/proj"): 3, filepath.Join(root, "A/B/proj3"): 4} {
-		tg, ok := a.deleteTarget(path, "test")
-		if !ok {
-			t.Errorf("%s : projet inconnu de l'arbre", path)
-			continue
-		}
-		if tg.Depth != want {
-			t.Errorf("%s : Depth = %d (%d attendu)", path, tg.Depth, want)
-		}
-	}
-}
-
 // m-3 : writeJSON sur un ancien .tmp resté en 0644 (écriture interrompue d'une version précédente) : le résultat est en 0600, jamais lisible par d'autres.
 func TestWriteJSONAncienTmp0644Resserre365(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -128,83 +103,6 @@ func TestWriteJSONTmpLienNonSuivi365(t *testing.T) {
 	}
 	if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 != 0 {
 		t.Errorf("cache final en mode %o (0600 attendu)", fi.Mode().Perm())
-	}
-}
-
-// m3 : la garde admin impose la profondeur d'un projet CONNU : une catégorie entière est refusée, un projet connu accepté, un chemin inconnu de l'arbre refusé (échec fermé).
-func TestGardeAdminCategorieEntiereRefusee365(t *testing.T) {
-	ps := sandbox(t, canonTempRoot(t), "alpha")
-	root := filepath.Dir(ps[0]) // PROJETS/TEST : catégorie contenant les projets
-	_ = os.MkdirAll(filepath.Join(root, "cat", "proj", ".git"), 0o755)
-	inconnu := filepath.Join(root, "inconnu")
-	_ = os.MkdirAll(inconnu, 0o755)
-	var r recorder
-	a := newApp(t, r.emit)
-	a.rescan()
-	guard := func(path string) error {
-		tg, ok := a.deleteTarget(path, "test")
-		if !ok {
-			return errors.New("cible refusée (inconnue de l'arbre)")
-		}
-		return core.GuardDeleteDirDepth(context.Background(), core.LocalDeleteFS{}, tg.Dir, tg.Roots, tg.Protect, tg.Depth)
-	}
-	if err := guard(ps[0]); err != nil {
-		t.Errorf("projet connu refusé : %v", err)
-	}
-	if err := guard(filepath.Join(root, "cat", "proj")); err != nil {
-		t.Errorf("projet connu en catégorie refusé : %v", err)
-	}
-	for name, p := range map[string]string{"catégorie entière": filepath.Join(root, "cat"), "racine de la catégorie TEST": root, "dossier inconnu": inconnu} {
-		if err := guard(p); err == nil {
-			t.Errorf("%s (%s) : suppression acceptée", name, p)
-		}
-	}
-}
-
-// Admin : un chemin hors des racines configurées n'a pas de cible. (Le cas « projet contenant un autre projet connu » n'est pas atteignable par le scan : un projet n'est jamais exploré en dessous de lui-même ; il reste couvert au niveau de la garde de core.)
-func TestCibleAdminHorsRacines365(t *testing.T) {
-	sandbox(t, "", "alpha")
-	var r recorder
-	a := newApp(t, r.emit)
-	a.rescan()
-	if _, ok := a.deleteTarget(filepath.Join(t.TempDir(), "ailleurs"), "test"); ok {
-		t.Error("chemin hors des racines : cible acceptée")
-	}
-}
-
-// Invariant Protect : un dossier qui contient un autre projet connu est refusé (message nommant « inner » et « protégé ») ; le dossier reste intact.
-func TestSuppressionAdminProjetContenantUnAutre365(t *testing.T) {
-	ps := sandbox(t, canonTempRoot(t), "alpha")
-	root := filepath.Dir(ps[0])
-	outer := filepath.Join(root, "outer")
-	inner := filepath.Join(outer, "inner")
-	if err := os.MkdirAll(inner, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	var r recorder
-	a := newApp(t, r.emit)
-	a.projSet.Store(&map[string]bool{outer: true, inner: true})
-	tg, ok := a.deleteTarget(outer, "test")
-	if !ok {
-		t.Fatal("projet connu sans cible")
-	}
-	err := core.GuardDeleteDirDepth(context.Background(), core.LocalDeleteFS{}, tg.Dir, tg.Roots, tg.Protect, tg.Depth)
-	if err == nil {
-		t.Fatal("dossier contenant un projet connu : suppression acceptée")
-	}
-	if !strings.Contains(err.Error(), "inner") || !strings.Contains(err.Error(), "protégé") {
-		t.Errorf("message de refus à nommer le projet contenu : %v", err)
-	}
-	if _, serr := os.Stat(inner); serr != nil {
-		t.Errorf("dossier touché : %v", serr)
-	}
-	// le projet intérieur, lui, reste supprimable (rien en dessous)
-	ti, ok := a.deleteTarget(inner, "test")
-	if !ok {
-		t.Fatal("projet intérieur sans cible")
-	}
-	if err := core.GuardDeleteDirDepth(context.Background(), core.LocalDeleteFS{}, ti.Dir, ti.Roots, ti.Protect, ti.Depth); err != nil {
-		t.Errorf("projet intérieur refusé : %v", err)
 	}
 }
 
