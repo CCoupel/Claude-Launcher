@@ -356,6 +356,9 @@ d'identité, séparé de celui de la PROD.
   données sont dans le dossier du projet, `claude` reprend par `/resume`) puis l'objet nommé d'après l'identité est
   créé. Un ancien conteneur **en marche avec une session vivante** est **refusé** (« ancien conteneur v7 en cours
   d'exécution : fermez le projet puis rouvrez ») sans rien casser.
+- **Pools** (backend de plusieurs machines : pools nommés, drain, charge commune) : le placement est UN seul, celui des
+  moteurs d'identité (`PlaceUser`, calculé sur l'objet nommé d'identité) ; le placement par chemin de la v7 disparaît
+  avec la pile native. Aucun refus du backend pool en mode poste.
 - **Affectation héritée** (`projects.json`, `prefer` d'`env.yaml`) d'un projet du poste à un backend conteneur :
   **refusée tant que le projet n'est pas recréé sur un backend de l'identité** (« affectation v7 vers le backend <x> :
   recréez le projet sur un backend de l'identité »). La ligne du projet est marquée, le dossier et les données sont
