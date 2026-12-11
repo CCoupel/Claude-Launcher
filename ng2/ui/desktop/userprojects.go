@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -794,6 +795,16 @@ func (u *userSpace) categories(backend string) []core.Category {
 			count[p.Category]++
 		}
 	}
+	if backend == "" || backend == core.HostBackendName { // dossiers de catégorie du poste, même vides
+		if root, ok := u.hostCategoriesRoot(); ok {
+			ents, _ := os.ReadDir(root)
+			for _, e := range ents {
+				if _, has := count[e.Name()]; !has && e.IsDir() && validHostName(e.Name()) {
+					count[e.Name()] = 0
+				}
+			}
+		}
+	}
 	if traces, err := u.sp.LoadTraces(); err == nil {
 		for _, t := range traces {
 			id := core.UserProjectID(t.Backend, t.Category, t.Project)
@@ -833,8 +844,15 @@ func (u *userSpace) categoryCreate(a userProjArgs) (any, error) {
 		return map[string]any{"ok": false, "field": "category", "msg": msg}, nil
 	}
 	existed := false
-	for _, c := range u.categories("") {
+	for _, c := range u.categories(a.Backend) {
 		existed = existed || c.Path == a.Category
+	}
+	if a.Backend == core.HostBackendName && !existed { // dossiers du poste : la catégorie est un dossier réel (listée vide jusqu'à son 1er projet)
+		if root, ok := u.hostCategoriesRoot(); ok {
+			if err := os.MkdirAll(filepath.Join(root, a.Category), 0o755); err != nil {
+				return map[string]any{"ok": false, "field": "category", "msg": core.ScrubMessage(err.Error())}, nil
+			}
+		}
 	}
 	return map[string]any{"ok": true, "path": a.Category, "existed": existed}, nil
 }

@@ -372,6 +372,9 @@ func (a *App) Stop() {
 	if !waitDone(&wg, max0(time.Until(end)+500*time.Millisecond)) {
 		log.Printf("arrêt : détachement des terminaux toujours en cours à l'échéance, arrêt sans l'attendre")
 	}
+	ui := a.local.get(core.StationIdentity(), "") // l'instance du poste reste dans son hub (refus nommé après Stop) : clients tmux détachés, boucles arrêtées, sessions gardées
+	ui.closeTerms()
+	ui.proj.probing.waitIdle(deadline)
 	if a.mgr != nil {
 		// gestionnaire d'état : son watcher fsnotify (instance inotify du quota de l'utilisateur) est fermé tout de suite ;
 		// l'attente d'un calcul en cours se fait à côté, sans retarder l'arrêt de l'interface

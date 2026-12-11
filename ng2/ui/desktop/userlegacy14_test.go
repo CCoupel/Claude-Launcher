@@ -1,0 +1,79 @@
+package desktop
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"claude-launcher-ng2/core"
+)
+
+func hostStation14(t *testing.T) (u *userSpace, dir string) {
+	t.Helper()
+	sandbox(t, "", "alpha")
+	core.ResetStationForTest()
+	t.Cleanup(core.ResetStationForTest)
+	base := t.TempDir()
+	t.Setenv("CL_ROOT_BASE", base)
+	t.Setenv(core.IdentityVar, "local-admin")
+	dir = filepath.Join(base, "local-admin", "PROJETS", "INFRA", "alpha")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var h spaceHub
+	u = h.get(core.StationIdentity(), "")
+	t.Cleanup(u.closeTerms)
+	return u, dir
+}
+
+// Un projet du poste affecté à un backend qui n'est pas celui de l'identité ne s'ouvre JAMAIS sur l'hôte : refus nommé, aucun onglet.
+func TestProjetAffecteNeSOuvrePasSurLHote14(t *testing.T) {
+	u, dir := hostStation14(t)
+	if err := os.WriteFile(filepath.Join(dir, "env.yaml"), []byte("image: img\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.WriteAssignment(dir, "fantome"); err != nil {
+		t.Fatal(err)
+	}
+	id := core.UserProjectID("host", "INFRA", "alpha")
+	res, _ := u.openUserProject(id)
+	m, _ := res.(map[string]any)
+	if m["ok"] != false || !strings.Contains(m["msg"].(string), "fantome") || len(u.tabInfos()) != 0 {
+		t.Fatalf("ouverture d'un projet affecté : %v, onglets %v", res, u.tabInfos())
+	}
+}
+
+// Ancien conteneur path-based v7 : arrêté ou sans session → supprimé (volumes gardés) ; en marche avec session vivante → refus, intact.
+func TestAncienConteneurPathBasedV7(t *testing.T) {
+	u, dir := hostStation14(t)
+	tools := t.TempDir()
+	log := filepath.Join(tools, "calls.log")
+	script := "#!/bin/sh\necho \"$*\" >> " + log + "\ncase \"$1\" in\n" +
+		"ps) echo abc ;;\n" +
+		"inspect) echo \"/" + core.CtrName(dir) + "|$(cat " + tools + "/state)|" + dir + "\" ;;\n" +
+		"exec) [ -f " + tools + "/live ] ;;\n" +
+		"*) : ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(tools, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	e := core.Engine{B: core.BackendConf{Name: "loc", Type: "docker"}}
+	removed := func() bool { b, _ := os.ReadFile(log); return strings.Contains(string(b), "rm -f "+core.CtrName(dir)) }
+	set := func(state string, live bool) {
+		_ = os.WriteFile(filepath.Join(tools, "state"), []byte(state), 0o644)
+		if live {
+			_ = os.WriteFile(filepath.Join(tools, "live"), nil, 0o644)
+		} else {
+			_ = os.Remove(filepath.Join(tools, "live"))
+		}
+	}
+	set("running", true)
+	if msg := u.legacyContainer(e, "INFRA", "alpha"); !strings.Contains(msg, "en cours d'exécution") || removed() {
+		t.Fatalf("en marche avec session : msg=%q supprimé=%v", msg, removed())
+	}
+	set("exited", false)
+	if msg := u.legacyContainer(e, "INFRA", "alpha"); msg != "" || !removed() {
+		t.Fatalf("arrêté : msg=%q supprimé=%v", msg, removed())
+	}
+}

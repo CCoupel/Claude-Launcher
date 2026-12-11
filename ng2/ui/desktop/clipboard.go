@@ -74,7 +74,7 @@ func (a *App) clipboardRead() map[string]any {
 // inputRefusal : réponse de termInput quand la saisie n'est pas partie. En lecture
 // seule le motif est aussi dit en pied de volet — au plus une fois par seconde par
 // onglet : une saisie ou un collage n'est plus perdu en silence.
-func (a *App) inputRefusal(t *projTerm, reason string) map[string]any {
+func (t *projTerm) inputRefusal(reason string) map[string]any {
 	var msg string
 	switch reason {
 	case "readonly":
@@ -93,7 +93,7 @@ func (a *App) inputRefusal(t *projTerm, reason string) map[string]any {
 	}
 	t.mu.Unlock()
 	if say {
-		a.setMsgSoon("⚠ " + msg)
+		t.hs().setMsgSoon("⚠ " + msg)
 	}
 	return map[string]any{"ok": false, "reason": reason, "msg": msg}
 }

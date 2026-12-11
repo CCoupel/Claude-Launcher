@@ -258,6 +258,9 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 		return refusal("path", "invalid", err.Error()), nil
 	}
 	if dir, ok := u.hostProjectDir(bn, cat, name); ok { // backend LOCAL « host » du poste : tmux local, aucun moteur
+		if r := u.hostAssignment(dir, cat, name); r != nil { // affectation v7 à un backend conteneur : jamais d'ouverture silencieuse sur l'hôte
+			return r.refuse, r.err
+		}
 		return u.openHostProject(id, bn, cat, name, dir)
 	}
 	es, _, _ := u.engines()
@@ -267,6 +270,9 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	}
 	if g := u.secretGate(bn); g != nil {
 		return g, nil
+	}
+	if msg := u.legacyContainer(e, cat, name); msg != "" {
+		return refusal("path", "legacy", msg), nil
 	}
 	if t := u.term(id); t == nil { // pas d'onglet : le projet doit EXISTER chez l'utilisateur (open ne crée jamais ; seul « create » crée)
 		if _, _, found := u.owned(id); !found {
@@ -374,6 +380,9 @@ func (u *userSpace) termCall(method string, a userProjArgs) (any, error) {
 	t := u.term(a.Path)
 	switch method {
 	case "termInput":
+		if u.tabs.shut.Load() { // instance libérée (arrêt) : plus aucune écriture vers un terminal
+			return map[string]any{"ok": false, "msg": "interface arrêtée"}, nil
+		}
 		if t != nil {
 			if a.Binary {
 				a.Data = binaryBytes(a.Data)
@@ -382,13 +391,7 @@ func (u *userSpace) termCall(method string, a userProjArgs) (any, error) {
 				return map[string]any{"ok": false, "reason": "disconnected", "msg": "backend " + t.user.backend + " injoignable : saisie refusée, le terminal se rattache dès son retour"}, nil
 			}
 			if why := t.input(a.Pane, a.Data); why != "" {
-				msg := "saisie refusée"
-				if why == "readonly" {
-					msg = "lecture seule : un autre launcher a la main sur " + t.name
-				} else {
-					msg = fmt.Sprintf("collage trop volumineux (%d Mo au plus) : rien n'a été envoyé", maxPaste>>20)
-				}
-				return map[string]any{"ok": false, "reason": why, "msg": msg}, nil
+				return t.inputRefusal(why), nil // le motif est aussi dit en pied de volet (au plus une fois par seconde)
 			}
 		}
 	case "termResize":

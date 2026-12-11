@@ -351,6 +351,14 @@ d'identité, séparé de celui de la PROD.
 - Le hub de la racine partagée suit la PROD (§7.2).
 - **Poste Windows ou poste isolé** : il démarre en mode A sans déplacement, et ses conteneurs locaux sont recréés (nouveau
   nom, labels `cl.user`). Une note de `migration-v8.md` suffit.
+- **Conteneurs path-based v7 résiduels** (nommés d'après le chemin du projet, sans `cl.user`) : à la **première
+  ouverture** du projet, un ancien conteneur **arrêté ou sans session vivante** est supprimé (volumes gardés ; les
+  données sont dans le dossier du projet, `claude` reprend par `/resume`) puis l'objet nommé d'après l'identité est
+  créé. Un ancien conteneur **en marche avec une session vivante** est **refusé** (« ancien conteneur v7 en cours
+  d'exécution : fermez le projet puis rouvrez ») sans rien casser.
+- **Affectation v7** (`projects.json`, `prefer` d'`env.yaml`) d'un projet du poste à un backend : le projet s'ouvre par le
+  moteur de ce backend s'il est l'un des backends de l'identité (identifiant `<backend>/<cat>/<proj>`). Sinon
+  l'ouverture est **refusée** avec un message nommé : un projet affecté ne s'ouvre **jamais** sur l'hôte en silence.
 
 ## 9. Isolation (#316, #262)
 

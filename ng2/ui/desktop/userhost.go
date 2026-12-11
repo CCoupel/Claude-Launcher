@@ -426,3 +426,59 @@ func (t *projTerm) clearInitProposal() {
 	}
 	t.user.e.ClearInitProposal(t.user.cat, t.user.nm)
 }
+
+// hostAssignmentRefusal : résultat de hostAssignment — soit une redirection (ouverture par le moteur du backend affecté), soit un refus nommé.
+type hostAssignmentRefusal struct {
+	refuse any
+	err    error
+}
+
+// hostAssignment : un dossier du poste AFFECTÉ (projects.json) ou préférant (env.yaml `prefer`) un backend conteneur ne s'ouvre jamais sur l'hôte.
+// Le backend est-il l'un des backends de l'identité : le projet s'ouvre par SON moteur (identifiant <backend>/<cat>/<proj>, même code que toute
+// identité) ; sinon refus nommé. Nil : projet de l'hôte.
+func (u *userSpace) hostAssignment(dir, cat, name string) *hostAssignmentRefusal {
+	bn := core.AssignedBackendName(dir)
+	if bn == "" || bn == core.HostBackendName {
+		return nil
+	}
+	es, _, _ := u.engines()
+	if _, ok := es[bn]; !ok {
+		return &hostAssignmentRefusal{refuse: refusal("backend", "assigned",
+			"affectation v7 au backend « "+bn+" » : ce n'est pas un de vos backends — réaffectez le projet (ou déclarez ce backend) ; le projet ne s'ouvre pas sur l'hôte")}
+	}
+	r, err := u.openUserProject(core.UserProjectID(bn, cat, name))
+	return &hostAssignmentRefusal{refuse: r, err: err}
+}
+
+// legacyContainer : à la 1re ouverture d'un projet dont l'ancien conteneur path-based v7 existe encore (contracts §8.4) — arrêté ou sans session
+// vivante : supprimé proprement (volumes gardés), l'objet nommé d'après l'identité est ensuite créé ; en marche avec une session vivante : message de
+// refus, rien n'est cassé. "" : rien à faire.
+func (u *userSpace) legacyContainer(e core.Engine, cat, name string) string {
+	dir, ok := u.hostProjectDir(core.HostBackendName, cat, name)
+	if !ok {
+		return ""
+	}
+	f, found, err := e.LegacyPathObject(dir)
+	if err != nil || !found {
+		return ""
+	}
+	if e.HasLiveSession(f) {
+		return "ancien conteneur v7 en cours d'exécution : fermez le projet puis rouvrez"
+	}
+	if err := e.RemoveLegacyPathObject(f); err != nil {
+		return "ancien conteneur v7 : suppression impossible (" + core.ScrubMessage(err.Error()) + ")"
+	}
+	return ""
+}
+
+// hostCategoriesRoot : <racine d'identité du poste>/PROJETS — là où vivent les catégories du backend LOCAL (mode poste seulement).
+func (u *userSpace) hostCategoriesRoot() (string, bool) {
+	if _, ok := u.hostFiles(); !ok {
+		return "", false
+	}
+	st, err := core.ResolveStation()
+	if err != nil || st.Identity.ID != u.sp.ID || core.InCluster() {
+		return "", false
+	}
+	return filepath.Join(st.Root, "PROJETS"), true
+}
