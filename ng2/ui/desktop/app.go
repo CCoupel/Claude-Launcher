@@ -1378,7 +1378,7 @@ func (a *App) DispatchFrom(from origin, method string, raw json.RawMessage) (any
 }
 
 func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error) {
-	if backendsScreen(method, raw) { // page « Backends » : le backends.yaml de l'identité du poste, jamais celui de la plateforme (v8, tâche 6)
+	if method == "backendStates" || backendsScreen(method, raw) { // page « Backends » : le backends.yaml de l'identité du poste, jamais celui de la plateforme (v8, tâche 6)
 		return a.localDispatch(web, method, raw)
 	}
 	// méthodes aux arguments structurés (le décodage générique ci-dessous
@@ -1392,7 +1392,7 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 	}
 	switch method {
 	case "clientInfo":
-		return map[string]any{"remote": web}, nil
+		return map[string]any{"remote": web, "space": a.local.get(core.StationIdentity(), "").info()}, nil
 	case "backendTest":
 		var in struct {
 			Backend core.BackendEntry `json:"backend"`
@@ -1436,7 +1436,8 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 		a.mu.Lock()
 		sel := a.sel
 		a.mu.Unlock()
-		return map[string]any{"state": a.Snapshot(), "cards": a.selectCards(sel), "help": helpData(), "prefs": loadPrefs(), "server": serverInfo()}, nil
+		return map[string]any{"state": a.Snapshot(), "cards": a.selectCards(sel), "help": helpData(), "prefs": loadPrefs(), "server": serverInfo(),
+			"space": a.local.get(core.StationIdentity(), "").info()}, nil
 	case "setPrefs": // préférences d'affichage (#123, #124) : objet fusionné
 		var patch map[string]any
 		if err := json.Unmarshal(raw, &patch); err != nil {
