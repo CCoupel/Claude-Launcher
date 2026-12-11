@@ -1157,6 +1157,11 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 	u.pushState() // la ligne passe en « rafraîchissement » (F5 désactivé)
 	userRefreshHook()
 	u.invalidate() // F5 : relecture immédiate du backend
+	if bn, cat, name, perr := core.ParseUserProjectID(id); perr == nil && bn == core.HostBackendName {
+		if _, ok := u.hostFiles(); ok {
+			return u.hostRefresh(id, cat, name)
+		}
+	}
 	e, p, _, found, err := u.findProject(id)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil

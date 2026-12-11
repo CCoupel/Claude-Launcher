@@ -135,3 +135,30 @@ func TestFacadeDuHub14(t *testing.T) {
 		t.Error("confirmation sans question acceptée")
 	}
 }
+
+// F5 d'un projet de l'hôte : accepté, évènements refresh (done:true), projet inconnu refusé sans évènement.
+func TestRafraichirUnProjetDeLHote14(t *testing.T) {
+	u, _ := hostStation14(t)
+	var ev recorder
+	u.emit = ev.emit
+	id := core.UserProjectID("host", "INFRA", "alpha")
+	if r, _ := u.refreshProject(id); r.(map[string]any)["ok"] != true {
+		t.Fatalf("F5 : %v", r)
+	}
+	done := false
+	for _, e := range ev.all() {
+		done = done || e["_name"] == "refresh" && e["done"] == true
+	}
+	if !done {
+		t.Error("évènement refresh final absent")
+	}
+	n := ev.count()
+	if r, _ := u.refreshProject(core.UserProjectID("host", "INFRA", "absent")); r.(map[string]any)["ok"] != false {
+		t.Errorf("projet inconnu accepté : %v", r)
+	}
+	for _, e := range ev.since(n) {
+		if e["_name"] == "refresh" {
+			t.Errorf("évènement pour un projet inconnu : %v", e)
+		}
+	}
+}

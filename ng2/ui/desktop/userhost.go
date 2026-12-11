@@ -508,3 +508,44 @@ func (u *userSpace) userOpenIO(cat, nm string, io core.CtrOpenIO) (core.CtrOpenI
 	}
 	return io, ghNotes
 }
+
+// hostRefresh : F5 d'un projet de l'hôte — l'onglet dont la session tmux a disparu est retiré, l'état git est relu (borné : jamais bloquant), évènements `refresh` au format des
+// conteneurs (étapes start / ctr toujours « ok » : rien à démarrer sur l'hôte ; git ; done:true à la fin).
+func (u *userSpace) hostRefresh(id, cat, name string) (any, error) {
+	dir, ok := u.hostProjectDir(core.HostBackendName, cat, name)
+	if !ok {
+		return refusal("path", "invalid", "projet introuvable"), nil
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		u.invalidate()
+		return refusal("", "invalid", "projet introuvable sur le backend"), nil
+	}
+	st := []RefreshStep{{ID: "start", State: "ok"}, {ID: "ctr", State: "ok"}, {ID: "git", State: "run"}}
+	emit := func(done bool, msg string) {
+		if u.emit != nil {
+			u.emit("refresh", RefreshEvent{Path: id, Steps: append([]RefreshStep(nil), st...), Done: done, Msg: msg})
+		}
+	}
+	emit(false, "")
+	if t := u.term(id); t != nil && !hostSessionAlive(deskSocket(), hostSession(dir)) { // session tuée : l'onglet n'a plus d'objet
+		userHost{u}.removeTab(id, t)
+		t.detach()
+	}
+	if f, ok := u.hostFiles(); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		_, err := f.ReadCard(ctx, cat, name)
+		cancel()
+		if err != nil {
+			st[2].State = "err"
+			emit(true, "état git non relu")
+			u.invalidate()
+			u.pushState()
+			return map[string]any{"ok": true, "started": false, "steps": []string{}, "warning": "état git non relu"}, nil
+		}
+	}
+	st[2].State = "ok"
+	emit(true, "")
+	u.invalidate()
+	u.pushState()
+	return map[string]any{"ok": true, "started": false, "steps": []string{"state"}}, nil
+}
