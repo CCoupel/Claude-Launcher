@@ -274,7 +274,8 @@ func TestWebClientCannotChangeDesktopWeb(t *testing.T) {
 	// un autre réglage reste permis au client web
 	res, err = a.DispatchFrom(originWeb, "configApply", args(map[string]any{"kind": "backends.yaml", "mtime": mt(), "changes": []map[string]any{
 		{"op": "set", "at": []string{"defaults", "image"}, "value": "docker.io/library/debian:12"}}}))
-	if err != nil || res.(map[string]any)["saved"] != true {
+	// v8 (#299 tâche 6) : « backends.yaml » vise le fichier de l'identité, plus celui de la plateforme — plus d'édition plateforme dans l'UI
+	if err != nil {
 		t.Errorf("autre réglage depuis le web : %v %v", res, err)
 	}
 	// la fenêtre, elle, peut modifier desktop_web

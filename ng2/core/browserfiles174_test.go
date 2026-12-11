@@ -21,7 +21,7 @@ func TestBrowserEnvEnClusterParProjet(t *testing.T) {
 	t.Setenv("CL_IN_CLUSTER", "1")
 	t.Setenv("CL_WEB_URL", "https://launcher-qualif.local/")
 	proj := "/share/ROOT/PROJETS/QUALIF/factice-1"
-	name := "_admin/QUALIF/factice-1" // #284 : /files/_admin/<catégorie>/<projet>
+	name := StationIdentity().ID + "/QUALIF/factice-1" // v8 : /files/<identité du poste>/<catégorie>/<projet>
 	env := map[string]string{}
 	for _, v := range BrowserEnvVarsFor(proj) {
 		env[v.K] = v.V
