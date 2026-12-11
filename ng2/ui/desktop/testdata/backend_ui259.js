@@ -76,6 +76,12 @@ check('#299 : IDENTITY (mode B) — forme vérifiée avant enregistrement, messa
   for (const bad of ['_admin', 'github-0', 'github-abc', 'Local-x', 'local-', 'a/b', 'local-' + 'x'.repeat(42)]) { const p = probs(bad); assert.strictEqual(p.length, 1, bad); assert.ok(/IDENTITY : identité invalide/.test(p[0].message) && p[0].message.includes(bad), p[0].message); }
   assert.ok(vm.runInContext("ST_COMMON_KEYS.has('IDENTITY')", ctx), 'IDENTITY absente de la rubrique Launcher');
 });
+check('#299 option B : types de backend selon les capacités de l\'identité (admin : host et ssh ; utilisateur : sans)', () => {
+  const types = () => { const sel = stBackendForm({ name: 'x', type: 'docker', host: 'tcp://1.2.3.4:2376' }); let out = []; walk(sel, (n) => { if (n.tag === 'select' && n.children.some((o) => o.value === 'k8s')) out = n.children.map((o) => o.value); }); return out; };
+  const usr = types(); assert.ok(!usr.includes('host') && !usr.includes('ssh'), 'utilisateur : ' + usr);
+  ctx.whoSpace = { admin: false, login: 'ccoupel', backends: [], administration: true }; ctx.adminCaps = () => true; // adminCaps vient d'app.js (hors de ce contexte)
+  try { const adm = types(); assert.ok(adm.includes('host') && adm.includes('ssh'), 'admin : ' + adm); } finally { ctx.whoSpace = { admin: false, login: 'alice', backends: [] }; delete ctx.adminCaps; }
+});
 check('arbre : projet de la trace — pause ⏸, injoignable ⊘, identifiants / droits ⊘ jaune', () => {
   const st = (state) => A.projState({ unreachable: { backend: 'nas', state, since: ago(10), reason: 'x' } });
   assert.strictEqual(st('paused').icon, '⏸'); assert.ok(/en pause/.test(st('paused').title));

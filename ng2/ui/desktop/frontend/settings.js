@@ -16,7 +16,7 @@ const ST = {
 
 const ST_TYPES = ['host', 'podman', 'docker', 'ssh', 'k8s'];
 const ST_TYPES_USER = ['podman', 'docker', 'k8s']; // espace utilisateur : ni host ni ssh (#257, P13)
-const stTypes = () => (stUserSpace() ? ST_TYPES_USER : ST_TYPES);
+const stTypes = () => (stUserSpace() && !stAdmin() ? ST_TYPES_USER : ST_TYPES); // v8 : types selon les capacités de l'identité (host / ssh : identités admin), jamais selon une branche « plateforme »
 // Fenêtre de réglages en deux ESPACES (#285, maquette M1 A) : « Mes paramètres » (admin ET utilisateur : chaque page lit les fichiers de l'espace de la
 // personne connectée) et « Administration » (admin seul, jamais rendu pour un utilisateur : plateforme, poste, maquettes, web).
 const ST_SPACES = [['me', '👤 Mes paramètres'], ['admin', '🛡 Administration']];
