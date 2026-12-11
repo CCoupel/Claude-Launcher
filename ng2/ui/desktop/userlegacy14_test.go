@@ -216,3 +216,55 @@ func TestCategorieLienRefuseeAvantCreation14(t *testing.T) {
 		t.Error("catégorie normale refusée")
 	}
 }
+
+// App.Stop : coque lente (détachement bloqué) ET onglets de l'instance du poste — détachés EN PARALLÈLE sous la même échéance #221 : l'arrêt reste borné et l'instance
+// obtient toute sa grâce (ses clients tmux sont fermés pendant l'attente de la coque, pas après), les sessions survivent.
+func TestArretCoqueLenteEtInstanceEnParallele14(t *testing.T) {
+	defer detachWait.Set(detachWait.Set(1500 * time.Millisecond))
+	_, dir := hostStation14(t)
+	fakeClaudeSession214(t)
+	var rec recorder
+	a := newApp(t, rec.emit)
+	u := a.local.get(core.StationIdentity(), "") // l'instance que App.Stop détache
+	id := core.UserProjectID("host", "INFRA", "alpha")
+	if r, _ := u.openUserProject(id); r.(map[string]any)["tab"] != id {
+		t.Fatalf("ouverture : %v", r)
+	}
+	until353(t, "onglet prêt", func() bool { tt := u.term(id); return tt != nil && tt.info().State == "ready" })
+	n := core.Node{Name: "lent", Path: t.TempDir(), Project: true, Key: "lent"}
+	term := newProjTerm(a, n, core.LaunchNormal)
+	a.mu.Lock()
+	a.terms[n.Path] = term
+	a.mu.Unlock()
+	term.mu.Lock() // détachement de la coque bloqué jusqu'à l'échéance
+	defer term.mu.Unlock()
+	done := make(chan struct{})
+	t0 := time.Now()
+	go func() { a.Stop(); close(done) }()
+	instanceDetached := time.Duration(0)
+	for time.Since(t0) < 5*time.Second && instanceDetached == 0 {
+		if !u.tabs.shut.Load() {
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		if tt := u.term(id); tt != nil {
+			tt.mu.Lock()
+			det := tt.detaching
+			tt.mu.Unlock()
+			if det {
+				instanceDetached = time.Since(t0)
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	<-done
+	if d := time.Since(t0); d > 4*time.Second {
+		t.Errorf("Stop non borné : %v", d)
+	}
+	if instanceDetached == 0 || instanceDetached > 1400*time.Millisecond {
+		t.Errorf("onglet de l'instance détaché après %v : attendu pendant l'attente de la coque (< 1,4 s)", instanceDetached)
+	}
+	if !hostSessionAlive(deskSocket(), hostSession(dir)) {
+		t.Error("la session doit survivre au détachement")
+	}
+}

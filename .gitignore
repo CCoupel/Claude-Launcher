@@ -26,3 +26,4 @@ build/
 
 # valeurs locales du chart (identifiants GitHub App, jamais commités)
 **/values-local*.yaml
+/ng2/ui/desktop/claude-launcher-ng2

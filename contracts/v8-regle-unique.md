@@ -221,6 +221,10 @@ ne choisit jamais une autre implémentation.
   pour toute identité (la règle laxiste ne peut ainsi jamais s'appliquer à un backend d'utilisateur). Aucun cas existant dans les fixtures,
   la documentation ni les charts.
 
+- **Compagnon d'agent sans clé** (retour au template, `teamAgentSet` « default ») : l'écriture d'un contenu vide d'un `.claude/agents/<n>.md` **supprime** le fichier sur le backend
+  local ; sur un backend conteneur le script du compagnon écrit un fichier vide. Le résultat observable est le même pour toutes les identités : un fichier vide est lu comme **absent**
+  (`Companion` faux, ligne en source « template ») — le script d'écriture du compagnon, sensible, n'est pas modifié pour cette seule différence de disque.
+
 ### 5.4 Chemin de fichiers unique
 
 - **Tout** accès du launcher au contenu d'un projet passe par l'interface fichiers : compagnon pour les backends
