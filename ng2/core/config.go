@@ -23,6 +23,7 @@ type Config struct {
 	ShareWriteTimeoutSec int
 
 	GithubToken   string
+	Identity      string // IDENTITY (rubrique Launcher) : identité du poste en mode B (contrat v8 §7.1)
 	DisableMouse  bool
 	ExpTeams      bool
 	ClaudeOptions string
@@ -73,7 +74,7 @@ type Config struct {
 
 // loadConfigScript : config.conf sourcé par bash, réglages imprimés (LoadConfig).
 const loadConfigScript = `
-GITHUB_DIR="${CL_ROOT_BASE:+$CL_ROOT_BASE/PROJETS}"; GITHUB_DIR="${GITHUB_DIR:-$HOME/GITHUB}"; GITHUB_DIRS=(); USAGE_REFRESH_SEC=120; GITHUB_TOKEN=""; SHARE_WRITE_TIMEOUT=10
+GITHUB_DIR="${CL_ROOT_BASE:+$CL_ROOT_BASE/PROJETS}"; GITHUB_DIR="${GITHUB_DIR:-$HOME/GITHUB}"; GITHUB_DIRS=(); USAGE_REFRESH_SEC=120; GITHUB_TOKEN=""; SHARE_WRITE_TIMEOUT=10; IDENTITY=""
 CLAUDE_DISABLE_MOUSE=1; CLAUDE_EXPERIMENTAL_TEAMS=1; CLAUDE_OPTIONS=""; EXTRA_ENVS=()
 COLOR_PALETTE=(17 52 22 53 58 23 54 238 18 59); declare -A PROJECT_COLORS=(); declare -A PROJECT_LAYOUTS=(); declare -A PROJECT_HIDE_IDLE=()
 LAYOUT_MODE=top; LAYOUT_LEFT_LEADER_PCT=46
@@ -89,6 +90,7 @@ printf 'usage\t%s\n' "$USAGE_REFRESH_SEC"
 printf 'sharewrite\t%s\n' "$SHARE_WRITE_TIMEOUT"
 printf 'resume\t%s %s\n' "$RESUME_MODE" "$RESUME_MAX_AGE_H"
 printf 'token\t%s\n' "$GITHUB_TOKEN"
+printf 'identity\t%s\n' "$IDENTITY"
 printf 'mouse\t%s\n' "$CLAUDE_DISABLE_MOUSE"
 printf 'ctrstop\t%s\n' "$CTR_STOP_ON_EXIT"
 printf 'attnotify\t%s\n' "$ATTENTION_NOTIFY"
@@ -177,6 +179,8 @@ func loadConfigAt(path string) Config {
 				}
 			case "token":
 				cfg.GithubToken = f[1]
+			case "identity":
+				cfg.Identity = strings.TrimSpace(f[1])
 			case "mouse":
 				cfg.DisableMouse = f[1] == "1"
 			case "attnotify":

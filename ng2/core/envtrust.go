@@ -116,7 +116,7 @@ func envFileBytes(proj string) map[string][]byte {
 
 // nativeApprovalKey : clé d'approbation de l'identité du poste ; create faux : jamais créée par une lecture (sans clé, rien n'a pu être scellé).
 func nativeApprovalKey(create bool) ([]byte, bool) {
-	sp := AdminIdentity()
+	sp := StationIdentity()
 	if !create {
 		b, err := os.ReadFile(filepath.Join(sp.VaultDir(), approvalKeyFile))
 		return b, err == nil && len(b) == 32
@@ -138,7 +138,7 @@ func sealedApprovedFor(proj string, files map[string][]byte) (approved, sealed b
 	if !ok {
 		return false, true
 	}
-	return VerifyTrust(key, AdminIdentity().ID, "", sealProject(proj), files, raw), true
+	return VerifyTrust(key, StationIdentity().ID, "", sealProject(proj), files, raw), true
 }
 
 // sealedApproved : le projet porte un sceau HMAC valide pour ses fichiers d'environnement actuels.
@@ -155,7 +155,7 @@ func sealApproval(proj string, files map[string][]byte) error {
 	if !ok {
 		return errors.New("clé d'approbation indisponible")
 	}
-	b, err := BuildTrust(key, AdminIdentity().ID, "", sealProject(proj), files)
+	b, err := BuildTrust(key, StationIdentity().ID, "", sealProject(proj), files)
 	if err != nil {
 		return err
 	}
@@ -603,7 +603,7 @@ func MoveTrustEntry(from, to string) (moved bool, err error) {
 			return nil
 		}
 		key, ok := nativeApprovalKey(false)
-		if !ok || !VerifyTrust(key, AdminIdentity().ID, "", sealProject(from), files, raw) {
+		if !ok || !VerifyTrust(key, StationIdentity().ID, "", sealProject(from), files, raw) {
 			return nil
 		}
 		if err := sealApproval(to, files); err != nil {

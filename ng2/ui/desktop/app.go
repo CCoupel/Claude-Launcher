@@ -1638,7 +1638,7 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 // localDispatch : transitoire (LOT-1.2, jusqu'au LOT-1.4 qui donne au mode poste l'identité A/B) — les méthodes de projet d'un appel sans identité de
 // requête (fenêtre native, interface web sans proxy) sont traitées par l'instance de l'identité par défaut du poste.
 func (a *App) localDispatch(web bool, method string, raw json.RawMessage) (any, error) {
-	u := a.local.get(core.AdminIdentity(), "")
+	u := a.local.get(core.StationIdentity(), "")
 	return u.dispatch(webCall{Remote: web}, method, raw)
 }
 

@@ -32,11 +32,19 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	if err := stripIdentityOption(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	if err := core.ValidateRemovedSettings(); err != nil { // réglage supprimé en v8 : refus de démarrer, sans repli silencieux
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	if err := platform.HubNameError(); err != nil { // CL_HUB_NAME invalide : erreur au démarrage, rien n'est créé
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := validateStation(); err != nil { // identité du poste invalide : refus de démarrer (contrat v8 §7.1), valeur et source nommées
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -198,4 +206,42 @@ func stripRootBaseOption() error {
 		core.SetRootBaseOption(val)
 	}
 	return nil
+}
+
+// stripIdentityOption : --identity <identité> / --identity=<identité>, à n'importe quelle position, est retiré des arguments ; l'option l'emporte sur CL_IDENTITY et IDENTITY.
+func stripIdentityOption() error {
+	var rest []string
+	rest = append(rest, os.Args[0])
+	val, set := "", false
+	missing := fmt.Errorf("--identity : valeur manquante (github-<id numérique> ou local-<nom> attendu)")
+	for i := 1; i < len(os.Args); i++ {
+		a := os.Args[i]
+		switch {
+		case a == "--identity":
+			if i+1 >= len(os.Args) || strings.TrimSpace(os.Args[i+1]) == "" {
+				return missing
+			}
+			val, set = os.Args[i+1], true
+			i++
+		case strings.HasPrefix(a, "--identity="):
+			if strings.TrimSpace(strings.TrimPrefix(a, "--identity=")) == "" {
+				return missing
+			}
+			val, set = strings.TrimPrefix(a, "--identity="), true
+		default:
+			rest = append(rest, a)
+		}
+	}
+	if set {
+		os.Args = rest
+		core.SetIdentityOption(val)
+		_ = os.Setenv(core.IdentityVar, val) // toute relance (hub, mirror, fenêtre) garde la même identité
+	}
+	return nil
+}
+
+// validateStation : résout l'identité du poste ; refus nommé si elle est invalide.
+func validateStation() error {
+	_, err := core.ResolveStation()
+	return err
 }

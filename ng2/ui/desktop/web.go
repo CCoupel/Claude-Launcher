@@ -194,7 +194,7 @@ func spaceOf(r *http.Request) core.Identity {
 	if sp, ok := r.Context().Value(spaceKey{}).(core.Identity); ok {
 		return sp
 	}
-	return core.AdminIdentity()
+	return core.StationIdentity()
 }
 
 // identityOf : identité posée par le contrôle du mode proxy (nil ailleurs).
