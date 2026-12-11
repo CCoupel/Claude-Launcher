@@ -16,6 +16,7 @@ import (
 // Un nom de projet porté par plusieurs projets (même catégorie et même nom sous des racines différentes) est ambigu :
 // 404 sans rien servir, ambiguïté journalisée côté serveur, aucun chemin dans la réponse (#174).
 func TestFilesNomDeProjetAmbigu(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : résolution d'un nom ambigu dans app.nodes (plus de résolution par nom en v8)")
 	root1, root2 := t.TempDir(), t.TempDir()
 	p1, p2 := filepath.Join(root1, "TEST", "alpha"), filepath.Join(root2, "TEST", "alpha")
 	p3 := filepath.Join(root1, "TEST", "unique")

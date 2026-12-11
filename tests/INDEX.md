@@ -210,3 +210,4 @@
 | ng2/specs/files13/ | integration | core | Interface fichiers d'un projet : gardes de l'adaptateur LOCAL (#381) | feature | |
 | ng2/specs/move13/ | integration | core | Deplacement avec sceau d'approbation relie au nouveau chemin, undo (#381) | feature | |
 | ng2/specs/read13/ | integration | core | Lecture d'un projet par l'interface fichiers : carte, equipe, arbre, adaptateur local (#298) | feature | |
+| ng2/specs/serve13/ | integration | core | Service d'un projet par /files sur l'interface fichiers : en-têtes, plage 206/416, liste, traversée, 503 nommé (#381, #284) | feature | |
