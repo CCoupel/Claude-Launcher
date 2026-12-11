@@ -13,6 +13,26 @@ type fakeUserSrc struct {
 	live   map[string]bool
 }
 
+func (f *fakeUserSrc) Git(string) core.GitInfo          { return core.GitInfo{IsRepo: true, Branch: "trunk"} }
+func (f *fakeUserSrc) Teammates(string) []core.Teammate { return []core.Teammate{{Name: "dev"}} }
+func (f *fakeUserSrc) TrustPending(id string) bool      { return f.live["trust:"+id] }
+func (f *fakeUserSrc) TrustInfo(id string) (core.EnvTrustInfo, error) {
+	return core.EnvTrustInfo{Path: id}, nil
+}
+func (f *fakeUserSrc) TrustAnswer(id, c, sha string) (bool, error) {
+	f.closed = append(f.closed, "trust:"+c+":"+sha)
+	return false, nil
+}
+func (f *fakeUserSrc) AskForce(id string) string {
+	if f.live["force:"+id] {
+		return "Forcer la fermeture de " + id + " ? · o/N"
+	}
+	return ""
+}
+func (f *fakeUserSrc) ConfirmForce(id string) error {
+	f.closed = append(f.closed, "force:"+id)
+	return nil
+}
 func (f *fakeUserSrc) Live(id string) bool { return f.live[id] }
 func (f *fakeUserSrc) AskClose(id string) (string, string) {
 	if !f.live[id] {
@@ -82,5 +102,39 @@ func TestFermetureDUnProjetDeLIdentiteParLInstance(t *testing.T) {
 	}
 	if q, msg := userSrc.AskClose("pod1/infra/b"); q != "" || msg == "" {
 		t.Errorf("rien à fermer : %q %q", q, msg)
+	}
+}
+
+// Approbation (#215), git et équipe d'un projet d'identité : lus et répondus par l'instance (même écran, mêmes réponses), jamais par le système de fichiers du hub.
+func TestApprobationGitEquipeDUnProjetDeLIdentite(t *testing.T) {
+	oldSrc, oldUser := Src, userSrc
+	t.Cleanup(func() { Src, userSrc = oldSrc, oldUser })
+	f := &fakeUserSrc{live: map[string]bool{"trust:pod1/infra/a": true}}
+	SetUserSource(f)
+	if !trustPending("pod1/infra/a") || trustPending("pod1/infra/z") {
+		t.Error("approbation en attente : id d'identité")
+	}
+	if info, err := trustInfo("pod1/infra/a"); err != nil || info.Path != "pod1/infra/a" {
+		t.Errorf("boîte d'approbation : %+v %v", info, err)
+	}
+	if retry, err := trustAnswer("pod1/infra/a", "accept", "sha1"); err != nil || retry || f.closed[len(f.closed)-1] != "trust:accept:sha1" {
+		t.Errorf("réponse : retry=%v err=%v %v", retry, err, f.closed)
+	}
+	if g := Src.Git("pod1/infra/a"); g.Branch != "trunk" {
+		t.Errorf("git : %+v", g)
+	}
+	if tm := Src.Teammates("pod1/infra/a"); len(tm) != 1 || tm[0].Name != "dev" {
+		t.Errorf("équipe : %+v", tm)
+	}
+}
+
+func TestFermetureForceeDUnProjetDeLIdentite(t *testing.T) {
+	oldSrc, oldUser := Src, userSrc
+	t.Cleanup(func() { Src, userSrc = oldSrc, oldUser })
+	f := &fakeUserSrc{live: map[string]bool{"force:pod1/infra/a": true}}
+	userSrc = f
+	pl := closePlan{node: core.Node{Name: "a", Path: "pod1/infra/a", Key: "c-pod1-a", Project: true}, user: true, force: true}
+	if err := runClose(pl, func(string) {}); err != nil || len(f.closed) != 1 || f.closed[0] != "force:pod1/infra/a" {
+		t.Errorf("fermeture forcée : err=%v %v", err, f.closed)
 	}
 }

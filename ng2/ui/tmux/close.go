@@ -55,6 +55,10 @@ func (m model) planClose(n core.Node) (closePlan, string) {
 		return closePlan{}, n.Name + " : fermeture déjà en cours"
 	}
 	if isUserID(n.Path) { // projet d'identité : question et arrêt faits par l'instance (mêmes règles que la fenêtre)
+		if q := userSrc.AskForce(n.Path); q != "" { // affiché ouvert alors que le conteneur / la session n'existe plus
+			return closePlan{node: n, question: q, user: true, force: true, window: tmuxWindows(targetSession(m.session))[n.Key],
+				hubSess: targetSession(m.session), hubTgt: exactW(targetSession(m.session), n.Key)}, ""
+		}
 		q, msg := userSrc.AskClose(n.Path)
 		if q == "" {
 			return closePlan{}, msg
@@ -216,7 +220,13 @@ func (pl closePlan) sessionTarget() string {
 
 func runClose(pl closePlan, step func(string)) error {
 	if pl.user {
-		if err := userSrc.ConfirmClose(pl.node.Path, step); err != nil {
+		var err error
+		if pl.force {
+			err = userSrc.ConfirmForce(pl.node.Path)
+		} else {
+			err = userSrc.ConfirmClose(pl.node.Path, step)
+		}
+		if err != nil {
 			return err
 		}
 		if pl.window {

@@ -698,7 +698,7 @@ func (m model) openSelectedAs(mode launchMode) model {
 	}
 	// v8 : le backend d'un projet est fixé à sa création, partout — plus de choix d'exécution à la première ouverture
 	// dépôt cloné : son environnement n'est appliqué qu'avec l'accord de l'utilisateur (#215) ; rien n'est démarré avant
-	if m.launch && !m.windows[n.Key] && core.EnvTrust(n.Path) == core.TrustPending && core.EnvContainerProject(n.Path) {
+	if m.launch && !m.windows[n.Key] && trustPending(n.Path) {
 		return m.startTrust(n, mode)
 	}
 	if m.shell && m.launch && dtmux("has-session", "-t", exactS(hubSession)).Run() != nil {

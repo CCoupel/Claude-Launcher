@@ -1,8 +1,10 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"sort"
+	"time"
 
 	"claude-launcher-ng2/core"
 )
@@ -138,4 +140,109 @@ func (h *HubUser) ConfirmClose(id string, step func(string)) error {
 		u.invalidateSoft(id, nil)
 	}
 	return err
+}
+
+// TrustPending : l'environnement du projet d'identité attend l'approbation de l'utilisateur (jamais approuvé ou modifié depuis).
+func (h *HubUser) TrustPending(id string) bool {
+	_, cat, name, err := core.ParseUserProjectID(id)
+	if err != nil {
+		return false
+	}
+	e, _, ok := h.u.owned(id)
+	if !ok {
+		return false
+	}
+	files, ferr := e.UserEnvFiles(cat, name)
+	key, kerr := h.u.sp.ApprovalKey()
+	if ferr != nil || kerr != nil {
+		return false
+	}
+	var na core.ErrUserEnvNotApproved
+	return errors.As(e.CheckUserEnvApproved(key, cat, name, files), &na)
+}
+
+// TrustInfo : la boîte d'approbation (même contenu que l'évènement envTrust de la fenêtre).
+func (h *HubUser) TrustInfo(id string) (core.EnvTrustInfo, error) {
+	r, _ := h.u.envTrustInfoUser(id)
+	if info, ok := r.(core.EnvTrustInfo); ok {
+		return info, nil
+	}
+	if m, ok := r.(map[string]any); ok {
+		return core.EnvTrustInfo{}, errors.New(refusalMsg(m))
+	}
+	return core.EnvTrustInfo{}, errors.New("approbation indisponible")
+}
+
+// TrustAnswer : réponse « accept » (« cancel » : rien) ; retry : l'environnement a changé pendant la question. « ignore » n'existe pas pour un projet d'identité.
+func (h *HubUser) TrustAnswer(id, choice, sha string) (retry bool, err error) {
+	switch choice {
+	case "cancel":
+		return false, nil
+	case "accept":
+	default:
+		return false, errors.New("« ignorer » n'existe pas pour un projet d'identité : accepter ou annuler")
+	}
+	if r := h.u.approveEnv(id, sha); r != nil {
+		retry, _ = r["retry"].(bool)
+		return retry, errors.New(refusalMsg(r))
+	}
+	return false, nil
+}
+
+// filesOf : l'interface fichiers du projet d'identité (compagnon / exec bornés), jamais un chemin du système de fichiers local.
+func (h *HubUser) filesOf(id string) (core.ProjectFiles, string, string, bool) {
+	bn, cat, name, err := core.ParseUserProjectID(id)
+	if err != nil {
+		return nil, "", "", false
+	}
+	e, p, ok := h.u.owned(id)
+	if !ok {
+		return nil, "", "", false
+	}
+	return h.u.filesOf(p.Backend, e), cat, name, bn != ""
+}
+
+// Git : branche, état et avance du dépôt du projet d'identité (carte lue par l'interface fichiers) ; vide si illisible.
+func (h *HubUser) Git(id string) core.GitInfo {
+	f, cat, name, ok := h.filesOf(id)
+	if !ok {
+		return core.GitInfo{}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	c, err := f.ReadCard(ctx, cat, name)
+	if err != nil {
+		return core.GitInfo{}
+	}
+	return core.GitInfo{IsRepo: c.IsRepo, Branch: c.Branch, Main: "main", Dirty: c.Dirty, Upstream: c.Upstream, Ahead: c.Ahead, Behind: c.Behind}
+}
+
+// Teammates : l'équipe du projet d'identité (interface fichiers).
+func (h *HubUser) Teammates(id string) []core.Teammate {
+	f, cat, name, ok := h.filesOf(id)
+	if !ok {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	t, _ := f.ReadTeammates(ctx, cat, name)
+	return t
+}
+
+// AskForce : la question de fermeture forcée (projet affiché ouvert dont le conteneur ou la session a disparu) ; vide si rien à forcer.
+func (h *HubUser) AskForce(id string) string {
+	r, _ := h.u.forceCloseUser(id)
+	m, _ := r.(map[string]any)
+	q, _ := m["question"].(string)
+	return q
+}
+
+// ConfirmForce : « o » à la question de fermeture forcée (état relu juste avant d'agir : un projet revenu à la vie n'est pas fermé).
+func (h *HubUser) ConfirmForce(id string) error {
+	r, _ := h.u.forceCloseConfirmUser(id)
+	m, _ := r.(map[string]any)
+	if m["ok"] == true {
+		return nil
+	}
+	return errors.New(refusalMsg(m))
 }

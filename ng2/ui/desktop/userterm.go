@@ -328,8 +328,7 @@ func (u *userSpace) detachUserTab(id string) (any, error) {
 
 // envTrustAnswer : réponse à la question d'approbation (accept | cancel) ; « ignore » n'existe pas pour un projet d'utilisateur.
 func (u *userSpace) envTrustAnswer(a userProjArgs) (any, error) {
-	_, cat, name, err := core.ParseUserProjectID(a.Path)
-	if err != nil {
+	if _, _, _, err := core.ParseUserProjectID(a.Path); err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
 	switch a.Choice {
@@ -339,28 +338,41 @@ func (u *userSpace) envTrustAnswer(a userProjArgs) (any, error) {
 	default:
 		return map[string]any{"ok": false, "msg": "choix inconnu : " + a.Choice}, nil
 	}
-	if _, _, found := u.owned(a.Path); !found {
-		return refusal("path", "invalid", "projet introuvable"), nil
+	if r := u.approveEnv(a.Path, a.SHA); r != nil {
+		return r, nil
 	}
-	e, ok := u.engineFor(a.Path)
+	return u.openUserProject(a.Path)
+}
+
+// approveEnv : « accepter » l'environnement (sceau HMAC du projet, clé de l'identité) — commun à la fenêtre, au web et au hub. Nil : approuvé ; sinon la réponse de refus
+// ({ok:false, msg[, retry]} — retry : l'environnement a changé pendant la question).
+func (u *userSpace) approveEnv(id, sha string) map[string]any {
+	_, cat, name, err := core.ParseUserProjectID(id)
+	if err != nil {
+		return refusal("path", "invalid", err.Error())
+	}
+	if _, _, found := u.owned(id); !found {
+		return refusal("path", "invalid", "projet introuvable")
+	}
+	e, ok := u.engineFor(id)
 	if !ok {
-		return refusal("backend", "invalid", "backend inconnu"), nil
+		return refusal("backend", "invalid", "backend inconnu")
 	}
 	files, ferr := e.UserEnvFiles(cat, name)
 	if ferr != nil {
-		return map[string]any{"ok": false, "msg": ferr.Error()}, nil
+		return map[string]any{"ok": false, "msg": ferr.Error()}
 	}
-	if core.UserEnvSHA(files) != a.SHA {
-		return map[string]any{"ok": false, "msg": "l'environnement a encore changé", "retry": true}, nil
+	if core.UserEnvSHA(files) != sha {
+		return map[string]any{"ok": false, "msg": "l'environnement a encore changé", "retry": true}
 	}
 	key, kerr := u.sp.ApprovalKey()
 	if kerr != nil {
-		return map[string]any{"ok": false, "msg": "clé d'approbation indisponible"}, nil
+		return map[string]any{"ok": false, "msg": "clé d'approbation indisponible"}
 	}
 	if err := e.ApproveUserEnv(key, cat, name, files); err != nil {
-		return map[string]any{"ok": false, "msg": core.ScrubMessage(err.Error())}, nil
+		return map[string]any{"ok": false, "msg": core.ScrubMessage(err.Error())}
 	}
-	return u.openUserProject(a.Path)
+	return nil
 }
 
 // termCall : routes term* de l'instance — mêmes effets que l'App commune, sur les onglets de l'utilisateur.

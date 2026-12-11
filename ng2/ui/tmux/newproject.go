@@ -803,7 +803,7 @@ func (m model) formImage() string {
 
 // startTrust : écran d'approbation de l'environnement d'un projet cloné, avant toute ouverture en conteneur.
 func (m model) startTrust(n core.Node, mode launchMode) model {
-	info, err := core.EnvTrustInfoFor(n.Path)
+	info, err := trustInfo(n.Path)
 	if err != nil {
 		m.msg = "⚠ " + err.Error()
 		return m
@@ -816,9 +816,9 @@ func (m model) startTrust(n core.Node, mode launchMode) model {
 func (m model) onTrustKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	f := &m.form
 	answer := func(choice string) (tea.Model, tea.Cmd) {
-		retry, err := core.AnswerEnvTrust(f.trustPath, choice, f.trust.SHA)
+		retry, err := trustAnswer(f.trustPath, choice, f.trust.SHA)
 		if retry { // fichiers modifiés pendant la question : relue
-			if info, ierr := core.EnvTrustInfoFor(f.trustPath); ierr == nil {
+			if info, ierr := trustInfo(f.trustPath); ierr == nil {
 				f.trust = &info
 			}
 			f.err = "l'environnement a encore changé : relire puis choisir"

@@ -24,6 +24,35 @@ type UserSource interface {
 	Live(id string) bool
 	AskClose(id string) (question, msg string)
 	ConfirmClose(id string, step func(string)) error
+	AskForce(id string) string
+	ConfirmForce(id string) error
+	Git(id string) core.GitInfo
+	Teammates(id string) []core.Teammate
+	TrustPending(id string) bool
+	TrustInfo(id string) (core.EnvTrustInfo, error)
+	TrustAnswer(id, choice, sha string) (retry bool, err error)
+}
+
+// trustPending / trustInfo / trustAnswer : l'approbation de l'environnement (#215) — celle de l'instance pour un projet d'identité (mêmes écran et réponses), core sinon.
+func trustPending(path string) bool {
+	if isUserID(path) {
+		return userSrc.TrustPending(path)
+	}
+	return core.EnvTrust(path) == core.TrustPending && core.EnvContainerProject(path)
+}
+
+func trustInfo(path string) (core.EnvTrustInfo, error) {
+	if isUserID(path) {
+		return userSrc.TrustInfo(path)
+	}
+	return core.EnvTrustInfoFor(path)
+}
+
+func trustAnswer(path, choice, sha string) (bool, error) {
+	if isUserID(path) {
+		return userSrc.TrustAnswer(path, choice, sha)
+	}
+	return core.AnswerEnvTrust(path, choice, sha)
 }
 
 var userSrc UserSource
@@ -34,8 +63,20 @@ func SetUserSource(s UserSource) {
 	if s == nil {
 		return
 	}
-	base := Src.Tree
+	base, git, team := Src.Tree, Src.Git, Src.Teammates
 	Src.Tree = func(roots []string) []core.Node { return append(base(roots), userNodes(s.Projects())...) }
+	Src.Git = func(p string) core.GitInfo { // un projet d'identité n'a pas de chemin : sa carte vient de l'interface fichiers de l'instance
+		if isUserID(p) {
+			return s.Git(p)
+		}
+		return git(p)
+	}
+	Src.Teammates = func(p string) []core.Teammate {
+		if isUserID(p) {
+			return s.Teammates(p)
+		}
+		return team(p)
+	}
 }
 
 // isUserID : le chemin d'un nœud est l'id d'un projet d'identité (pas un chemin du système de fichiers).

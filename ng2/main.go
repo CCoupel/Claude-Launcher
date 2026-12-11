@@ -261,6 +261,16 @@ func (s hubSource) ConfirmClose(id string, step func(string)) error {
 	return s.h.ConfirmClose(id, step)
 }
 
+func (s hubSource) TrustPending(id string) bool                    { return s.h.TrustPending(id) }
+func (s hubSource) TrustInfo(id string) (core.EnvTrustInfo, error) { return s.h.TrustInfo(id) }
+func (s hubSource) TrustAnswer(id, c, sha string) (bool, error)    { return s.h.TrustAnswer(id, c, sha) }
+
+func (s hubSource) Git(id string) core.GitInfo          { return s.h.Git(id) }
+func (s hubSource) Teammates(id string) []core.Teammate { return s.h.Teammates(id) }
+
+func (s hubSource) AskForce(id string) string    { return s.h.AskForce(id) }
+func (s hubSource) ConfirmForce(id string) error { return s.h.ConfirmForce(id) }
+
 func (s hubSource) Open(id string, io core.CtrOpenIO) (core.CtrOpen, error) { return s.h.Open(id, io) }
 
 // hubUserSource : active les projets conteneur de l'identité dans le hub, seulement pour les commandes du hub (nav, ctr-attach) en mode poste.
