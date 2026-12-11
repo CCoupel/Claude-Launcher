@@ -113,3 +113,41 @@ func TestRacineEnLienAccepteeEtCompagnonInchange14(t *testing.T) {
 		t.Errorf("compagnon : projectDir sous une racine en lien : ok=%v err=%v", ok, err)
 	}
 }
+
+// noRootFS : système de fichiers qui ne résout pas hors du projet (comme le compagnon) : la racine n'est pas résolvable.
+type noRootFS struct {
+	LocalDeleteFS
+	root string
+}
+
+func (f noRootFS) Realpath(ctx context.Context, p string) (string, error) {
+	if p == f.root {
+		return "", os.ErrPermission
+	}
+	return f.LocalDeleteFS.Realpath(ctx, p)
+}
+
+// Racine non résolvable (compagnon) : repli STRICT sur la racine telle quelle — le projet normal est accepté (suppression non régressée), un lien dans la catégorie refusé.
+func TestGardeRacineNonResolvableRepliStrict14(t *testing.T) {
+	base := t.TempDir()
+	if r, err := filepath.EvalSymlinks(base); err == nil {
+		base = r
+	}
+	root := filepath.Join(base, "PROJETS")
+	proj := filepath.Join(root, "TEST", "alpha")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fs := noRootFS{root: root}
+	if err := GuardDeleteDirDepth(context.Background(), fs, proj, []string{root}, nil, 2); err != nil {
+		t.Errorf("racine non résolvable : projet normal refusé : %v", err)
+	}
+	out := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(out, "p"), 0o755)
+	if err := os.Symlink(out, filepath.Join(root, "LNK")); err != nil {
+		t.Skip(err)
+	}
+	if err := GuardDeleteDirDepth(context.Background(), fs, filepath.Join(root, "LNK", "p"), []string{root}, nil, 2); err == nil {
+		t.Error("catégorie en lien acceptée")
+	}
+}

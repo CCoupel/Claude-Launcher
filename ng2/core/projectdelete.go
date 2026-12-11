@@ -464,8 +464,8 @@ func GuardDeleteDirDepth(ctx context.Context, fs DeleteFS, dir string, roots, pr
 		return errors.New("garde du dossier : chemin réel illisible")
 	}
 	rr, err := fs.Realpath(ctx, rootOf)
-	if err != nil {
-		return errors.New("garde du dossier : racine illisible")
+	if err != nil { // système de fichiers qui ne résout pas hors du projet (compagnon : /space/PROJETS fixe, sans ascendant en lien) : comparaison STRICTE à la racine telle quelle, la plus sévère
+		rr = rootOf
 	}
 	if !samePath(rp, filepath.Join(rr, relOf)) { // la racine est résolue UNE fois ; un lien dans la catégorie ou le projet change le chemin réel
 		return errors.New("garde du dossier : le chemin passe par un lien (" + rp + ")")
