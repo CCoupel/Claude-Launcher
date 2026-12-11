@@ -17,6 +17,7 @@ type userClosePlan struct {
 	id, name, cat, nm string
 	e                 core.Engine
 	session, tab      bool
+	hostDir           string // projet de l'HÔTE du poste : session tmux locale, pas de conteneur (e vide)
 }
 
 // userNoSpaceMethods : méthodes du JS qui n'ont légitimement AUCUN équivalent dans l'espace d'un utilisateur (état du serveur ou du hub, compte
@@ -30,9 +31,12 @@ var userNoSpaceMethods = map[string]bool{
 
 // askCloseUser : « Fermer » — comme askClose de l'admin : une question (claude + teammates · conteneur arrêté), jamais d'arrêt avant le « o ».
 func (u *userSpace) askCloseUser(id string) (any, error) {
-	_, cat, name, err := core.ParseUserProjectID(id)
+	bn, cat, name, err := core.ParseUserProjectID(id)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
+	}
+	if dir, ok := u.hostProjectDir(bn, cat, name); ok {
+		return u.askCloseHost(id, name, dir)
 	}
 	e, p, ok := u.owned(id)
 	if !ok {
@@ -132,6 +136,9 @@ func (u *userSpace) startCloseUser(pl userClosePlan) {
 
 // runCloseUser : arrêt gracieux de la session claude (core.StopSession, comme runClose), onglet détaché, puis conteneur arrêté.
 func (u *userSpace) runCloseUser(pl userClosePlan, step func(string)) error {
+	if pl.hostDir != "" {
+		return u.runCloseHost(pl, step)
+	}
 	obj := pl.e.ObjectName(pl.cat, pl.nm)
 	if pl.session {
 		t := func(args ...string) (string, error) { return pl.e.Output(obj, core.TmuxIn(args...)...) }
@@ -217,6 +224,17 @@ func (u *userSpace) reattachUser(id string) (any, error) {
 			return map[string]any{"ok": true, "tab": id}, nil
 		}
 		return map[string]any{"ok": false}, nil
+	}
+	if bn, cat, name, err := core.ParseUserProjectID(id); err == nil {
+		if dir, isHost := u.hostProjectDir(bn, cat, name); isHost { // hôte : la session tmux locale doit exister
+			if !hostSessionAlive(deskSocket(), hostSession(dir)) {
+				return map[string]any{"ok": false}, nil
+			}
+			if r, err := u.openUserProject(id); err != nil || r == nil {
+				return map[string]any{"ok": false}, nil
+			}
+			return map[string]any{"ok": true, "tab": id}, nil
+		}
 	}
 	e, p, ok := u.owned(id)
 	if !ok || !p.Running || !e.HasSession(p.Object) {
@@ -315,6 +333,11 @@ func (u *userSpace) forceCloseUser(id string) (any, error) {
 	_, _, _, err := core.ParseUserProjectID(id)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
+	}
+	if bn, cat, name, perr := core.ParseUserProjectID(id); perr == nil {
+		if _, isHost := u.hostProjectDir(bn, cat, name); isHost { // hôte : pas de conteneur à forcer, « Fermer » suffit
+			return map[string]any{"msg": name + " : rien à forcer (projet de l'hôte : Fermer)"}, nil
+		}
 	}
 	name, in, ok := u.forceState(id)
 	if !ok {

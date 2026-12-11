@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -281,10 +282,27 @@ func (u *userSpace) probeHost(b core.BackendConf) *userDisc {
 	if err != nil {
 		return &userDisc{at: time.Now(), err: err, loaded: true}
 	}
-	ps := make([]core.UserProject, 0, len(refs))
-	for _, r := range refs {
-		ps = append(ps, core.UserProject{Backend: b.Name, Kind: "host", Category: r.Cat, Project: r.Proj})
+	ps := make([]core.UserProject, len(refs))
+	live := hostSessions() // une seule interrogation de tmux pour tous les projets
+	st, _ := core.ResolveStation()
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 8) // lectures git bornées : un projet lent ne retient pas les autres
+	for i, r := range refs {
+		p := core.UserProject{Backend: b.Name, Kind: "host", Category: r.Cat, Project: r.Proj}
+		p.Running = live[hostSession(filepath.Join(st.Root, "PROJETS", r.Cat, r.Proj))]
+		ps[i] = p
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			cctx, ccancel := context.WithTimeout(ctx, 8*time.Second)
+			defer ccancel()
+			if card, err := pf.ReadCard(cctx, r.Cat, r.Proj); err == nil && card.IsRepo {
+				ps[i].Meta = &core.UserMeta{Branch: card.Branch, Dirty: card.Dirty, Ahead: card.Ahead, Behind: card.Behind, Head: card.VerLocal, Seen: time.Now()}
+			}
+		}()
 	}
+	wg.Wait()
 	return &userDisc{at: time.Now(), projects: ps, loaded: true}
 }
 

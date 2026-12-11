@@ -57,7 +57,6 @@ func TestInstanceOuvreUnProjetDeLHote(t *testing.T) {
 	if res, _ := u.openUserProject(core.UserProjectID("host", "INFRA", "absent")); res.(map[string]any)["ok"] != false {
 		t.Errorf("projet absent accepté : %v", res)
 	}
-	_ = time.Second
 }
 
 // Garde : en mode serveur, `host` n'ouvre rien (même pour l'admin) ; un lien d'un projet vers l'extérieur de PROJETS est refusé en mode poste.
@@ -91,4 +90,85 @@ func TestHostRefuseEnModeServeurEtParLien(t *testing.T) {
 	if _, _, _, err := core.ParseUserProjectID("host/Cat/Proj"); err == nil {
 		t.Error("mode serveur : la règle laxiste ne doit pas s'appliquer")
 	}
+}
+
+// Fermer un projet de l'hôte par l'instance : une question, rien n'est arrêté avant le « o » ; puis la session tmux est fermée et l'onglet retiré.
+func TestInstanceFermeUnProjetDeLHote(t *testing.T) {
+	sandbox(t, "", "alpha")
+	fakeClaudeSession214(t)
+	core.ResetStationForTest()
+	t.Cleanup(core.ResetStationForTest)
+	base := t.TempDir()
+	t.Setenv("CL_ROOT_BASE", base)
+	t.Setenv(core.IdentityVar, "local-admin")
+	dir := filepath.Join(base, "local-admin", "PROJETS", "INFRA", "alpha")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldWait := closeWait
+	closeWait = 3 * time.Second // le faux claude ne sort pas seul : l'arrêt gracieux est borné court
+	t.Cleanup(func() { closeWait = oldWait })
+	var h spaceHub
+	u := h.get(core.StationIdentity(), "")
+	t.Cleanup(u.closeTerms)
+	id := core.UserProjectID("host", "INFRA", "alpha")
+	if res, _ := u.askCloseUser(id); !strings.Contains(res.(map[string]any)["msg"].(string), "rien ne tourne") {
+		t.Errorf("rien ne tourne attendu : %v", res)
+	}
+	_, _ = u.openUserProject(id)
+	sess := hostSession(dir)
+	until353(t, "session prête", func() bool {
+		tt := u.term(id)
+		return tt != nil && tt.info().State == "ready" && hostSessionAlive(deskSocket(), sess)
+	})
+	res, err := u.askCloseUser(id)
+	q, _ := res.(map[string]any)["question"].(string)
+	if err != nil || !strings.HasPrefix(q, "Fermer alpha ?") || !hostSessionAlive(deskSocket(), sess) {
+		t.Fatalf("question attendue sans arrêt : %v %v", res, err)
+	}
+	if _, err := u.confirmCloseUser(id); err != nil {
+		t.Fatal(err)
+	}
+	until353(t, "session fermée et onglet retiré", func() bool { return !hostSessionAlive(deskSocket(), sess) && u.term(id) == nil })
+}
+
+// Les lignes de l'instance disent l'état réel d'un projet de l'hôte : branche git lue, session tmux vivante = en marche (plus « arrêté »).
+func TestLignesDesProjetsDeLHote(t *testing.T) {
+	sandbox(t, "", "alpha")
+	fakeClaudeSession214(t)
+	core.ResetStationForTest()
+	t.Cleanup(core.ResetStationForTest)
+	base := t.TempDir()
+	t.Setenv("CL_ROOT_BASE", base)
+	t.Setenv(core.IdentityVar, "local-admin")
+	dir := filepath.Join(base, "local-admin", "PROJETS", "INFRA", "alpha")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", dir, "init", "-q", "-b", "trunk").CombinedOutput(); err != nil {
+		t.Skipf("git indisponible : %v %s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init").CombinedOutput(); err != nil {
+		t.Skipf("git commit : %v %s", err, out)
+	}
+	var h spaceHub
+	u := h.get(core.StationIdentity(), "")
+	t.Cleanup(u.closeTerms)
+	id := core.UserProjectID("host", "INFRA", "alpha")
+	find := func() *userRow {
+		u.invalidate()
+		for _, r := range u.rows() {
+			if r.Path == id {
+				return &r
+			}
+		}
+		return nil
+	}
+	r := find()
+	if r == nil || !r.Stopped || !r.GitOK {
+		t.Fatalf("projet fermé : %+v", r)
+	}
+	_, _ = u.openUserProject(id)
+	until353(t, "session tmux de l'hôte", func() bool { return hostSessionAlive(deskSocket(), hostSession(dir)) })
+	until353(t, "ligne en marche et ouverte", func() bool { r := find(); return r != nil && !r.Stopped && r.Open })
 }
