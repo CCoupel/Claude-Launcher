@@ -25,7 +25,7 @@ type userClosePlan struct {
 var userNoSpaceMethods = map[string]bool{
 	"quit": true, "relaunch": true, "login": true, "dismiss": true, "alert": true, "diag": true, "launcherInfo": true,
 	"webUIOpen": true, "webUIRegen": true, "secretReveal": true, "clipboardRead": true, "clipboardWrite": true,
-	"userList": true, "execApply": true, "teamAgentSet": true,
+	"userList": true, "execApply": true,
 }
 
 // askCloseUser : « Fermer » — comme askClose de l'admin : une question (claude + teammates · conteneur arrêté), jamais d'arrêt avant le « o ».
@@ -168,7 +168,7 @@ func toolsUser() map[string]any {
 // ── déplacement : même dialogue que l'admin, périmètre = les projets de l'utilisateur ─────────────────────
 
 func (u *userSpace) projectMoveInfo(a userProjArgs) (any, error) {
-	_, cat, name, err := core.ParseUserProjectID(a.Path)
+	bn, cat, name, err := core.ParseUserProjectID(a.Path)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
@@ -179,6 +179,9 @@ func (u *userSpace) projectMoveInfo(a userProjArgs) (any, error) {
 	info := map[string]any{"ok": true, "base": userRootPath, "category": cat, "name": name, "key": name, "open": open, "blockers": []string{}}
 	if open {
 		info["blockers"] = []string{"le projet est ouvert : fermez-le d'abord"}
+	}
+	if p := u.sp.PendingMoveOf(bn, cat, name); p != nil { // déplacement inachevé : Reprendre / Annuler (même journal pour toute identité)
+		info["pending"] = p
 	}
 	if a.Name != "" || a.Category != "" {
 		nc, nn := a.Category, a.Name
@@ -200,11 +203,6 @@ func (u *userSpace) projectMoveInfo(a userProjArgs) (any, error) {
 		info["dest"] = dest
 	}
 	return info, nil
-}
-
-// aucun journal de déplacement (le déplacement d'un utilisateur est un « mv » unique avec remise en place) : rien à reprendre ni à annuler.
-func (u *userSpace) projectMoveJournal() (any, error) {
-	return map[string]any{"ok": false, "msg": "aucun déplacement inachevé"}, nil
 }
 
 // ── reprise des onglets, rescan, relayout ────────────────────────────────────────────────────────────────

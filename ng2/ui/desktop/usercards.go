@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"time"
 
 	"claude-launcher-ng2/core"
@@ -41,7 +42,10 @@ func (u *userSpace) cardFor(id string) userCard {
 	out.TeamHead = &core.TeamHead{HideIdle: u.config().HideIdleOf(id), ModelEfforts: map[string][]string{}}
 	switch {
 	case p.Running:
-		if card, cerr := e.ReadUserCard(p.Category, p.Project); cerr == nil {
+		rctx, rcancel := context.WithTimeout(context.Background(), 20*time.Second)
+		card, cerr := e.Files().ReadCard(rctx, p.Category, p.Project) // par l'interface fichiers (compagnon) : plus d'exec dans le conteneur du projet (#298)
+		rcancel()
+		if cerr == nil {
 			out.Loaded, out.IsRepo, out.Branch, out.VerLocal, out.LastMsg = true, card.IsRepo, card.Branch, card.VerLocal, card.LastMsg
 			out.Updated = ageText(time.Now())
 			pi.GitOK = true

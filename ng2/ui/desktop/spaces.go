@@ -263,8 +263,6 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return nil, fmt.Errorf("%s : %s", method, msgNoSpaceMethod)
 	}
 	switch method {
-	case "teamAgentSet": // #250 : réglage réservé à la fenêtre native (fichiers agents du projet : par le compagnon, LOT-1.3) ; refusé comme distant (échec fermé)
-		return map[string]any{"ok": false, "remote": true, "msg": "réglage réservé à la fenêtre native"}, nil
 	case "backendSecretSet", "backendSecretGet", "backendSecretDelete":
 		return u.secretCall(c, method, raw)
 	case "backendTest":
@@ -273,7 +271,7 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return u.githubCall(c, method, raw)
 	case "claudeTokenStatus", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh":
 		return u.claudeCall(c, method, raw)
-	case "select", "cardsFor", "refresh", "refreshProject", "projectPurge", "open", "close", "detach", "forceClose", "closeConfirm", "forceCloseConfirm", "envTrustAnswer", "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync", "projectMove", "projectDelete", "projectDeleteInfo", "newInfo", "projectBases", "projectCategories", "categoryCreate", "create", "createCancel", "initProposalAnswer", "projectSettings", "projectApply", "tools", "projectMoveInfo", "projectMoveResume", "projectMoveAbort", "reattach", "rescan", "relayout", "envTrustInfo", "teamToggle":
+	case "select", "cardsFor", "refresh", "refreshProject", "projectPurge", "open", "close", "detach", "forceClose", "closeConfirm", "forceCloseConfirm", "envTrustAnswer", "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync", "projectMove", "projectDelete", "projectDeleteInfo", "newInfo", "projectBases", "projectCategories", "categoryCreate", "create", "createCancel", "initProposalAnswer", "projectSettings", "projectApply", "tools", "projectMoveInfo", "projectMoveResume", "projectMoveAbort", "reattach", "rescan", "relayout", "envTrustInfo", "teamToggle", "teamAgentSet":
 		return u.projectCall(c, method, raw)
 	case "userBackendAdd":
 		return u.backendAdd(c, raw)

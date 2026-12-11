@@ -569,7 +569,7 @@ func refusal(field, code, msg string) map[string]any {
 
 type userProjArgs struct {
 	Path, Backend, Project, Category, Name, Image, Repo string
-	Confirm                                             string
+	Confirm, ID                                         string
 	Pane, Data, Kind, Choice, SHA, Base                 string
 	NewCategory                                         bool
 	Binary                                              bool
@@ -629,6 +629,8 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 			return map[string]any{"ok": false, "msg": msg}, nil
 		}
 		return map[string]any{"ok": true}, nil
+	case "teamAgentSet": // #250 : méthode COMMUNE (contrat v8 §11) — fichiers agents et settings.json du projet par l'interface fichiers, pour toute identité
+		return u.teamAgentSetUser(a, raw)
 	case "envTrustInfo":
 		return u.envTrustInfoUser(a.Path)
 	case "tools":
@@ -636,7 +638,7 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 	case "projectMoveInfo":
 		return u.projectMoveInfo(a)
 	case "projectMoveResume", "projectMoveAbort":
-		return u.projectMoveJournal()
+		return u.projectMoveJournal(method, a)
 	case "reattach":
 		return u.reattachUser(a.Path)
 	case "rescan":
@@ -1351,7 +1353,7 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 // exact puis sans casse, anciennes formes refusées (404, retirées en v7.2.0), autre espace 403, forme courte supprimée). Décision d'après la
 // DERNIÈRE découverte connue (jamais de commande vers le backend pour décider) : projet inconnu ou arrêté → 404 « projet arrêté » sans lecture ni démarrage.
 func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
-	id := strings.ToLower(u.loginName())
+	id := core.FilesSegment(u.sp, u.loginName())
 	entries := func(disc map[string]*userDisc) []core.FilesEntry {
 		var es []core.FilesEntry
 		for b, d := range disc {
@@ -1388,17 +1390,13 @@ func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
 		http.NotFound(rw, r)
 		return
 	}
-	tag, _ := t.Entry.Tag.(filesTag)
-	if !tag.running {
-		http.Error(rw, "projet arrêté", http.StatusNotFound)
-		return
-	}
+	tag, _ := t.Entry.Tag.(filesTag) // projet ouvert OU fermé : le compagnon lit le stockage, pas le conteneur du projet
 	e, ok := u.engineFor(core.UserProjectID(tag.backend, t.Entry.Cat, t.Entry.Proj))
 	if !ok {
 		http.NotFound(rw, r)
 		return
 	}
-	e.ServeUserFile(rw, r, t.Entry.Cat, t.Entry.Proj, t.Sub, u.gateOf())
+	core.ServeProjectFile(rw, r, e.Files(), t.Entry.Cat, t.Entry.Proj, t.Sub, u.gateOf(), u.sp.ID)
 }
 
 // filesTag : ce que la découverte sait d'un projet pour /files.
@@ -1409,7 +1407,7 @@ type filesTag struct {
 
 // projectMove : renomme / déplace un projet du MÊME backend (dossier déplacé dans le conteneur, objet recréé aux nouveaux labels).
 func (u *userSpace) projectMove(a userProjArgs) (any, error) {
-	bn, cat, name, err := core.ParseUserProjectID(a.Path)
+	_, cat, name, err := core.ParseUserProjectID(a.Path)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
@@ -1433,12 +1431,43 @@ func (u *userSpace) projectMove(a userProjArgs) (any, error) {
 	if msg := core.ValidUserProjectName(nn); msg != "" {
 		return refusal("name", "invalid", msg), nil
 	}
-	if err := u.sp.MoveProject(e, cat, name, nc, nn); err != nil {
-		return refusal("", "invalid", err.Error()), nil
+	if u.term(a.Path) != nil {
+		return refusal("", "invalid", "le projet est ouvert : fermez-le d'abord"), nil
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	return u.moveResult(u.sp.MoveProjectJournaled(ctx, e, cat, name, nc, nn)), nil
+}
+
+// moveResult : réponse de projectMove / projectMoveResume / projectMoveAbort (même forme que le déplacement de l'admin).
+func (u *userSpace) moveResult(r core.MoveResult) any {
 	u.invalidate()
 	u.pushState()
-	return map[string]any{"ok": true, "path": core.UserProjectID(bn, nc, nn)}, nil
+	if r.OK {
+		return map[string]any{"ok": true, "path": r.Path}
+	}
+	out := refusal("", "invalid", r.Msg)
+	out["rolledBack"], out["step"], out["state"] = r.RolledBack, r.Step, r.State
+	return out
+}
+
+// projectMoveJournal : « Reprendre » / « Annuler » un déplacement inachevé du journal de l'identité (même journal et même reprise pour toute identité).
+func (u *userSpace) projectMoveJournal(method string, a userProjArgs) (any, error) {
+	id := a.ID
+	if id == "" {
+		id = a.Path
+	}
+	engines := func(backend string) (core.Engine, bool) {
+		es, _, err := u.engines()
+		e, ok := es[backend]
+		return e, ok && err == nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	if method == "projectMoveAbort" {
+		return u.moveResult(u.sp.AbortMove(ctx, engines, id)), nil
+	}
+	return u.moveResult(u.sp.ResumeMove(ctx, engines, id)), nil
 }
 
 // lockDelete : verrou d'opération de fichiers du projet (le MÊME que les écritures par le compagnon, core.ProjectFileKey) : la suppression le prend en TryLock — refus immédiat nommé, jamais d'attente ;
@@ -1674,4 +1703,38 @@ func (c *probeCount) waitIdle(end time.Time) {
 			return
 		}
 	}
+}
+
+// teamAgentSetUser : réglage du modèle et de l'effort d'un teammate depuis la carte TEAM, par l'interface fichiers (core.SetAgentOverrideVia).
+func (u *userSpace) teamAgentSetUser(a userProjArgs, raw json.RawMessage) (any, error) {
+	var in struct {
+		Agent         string
+		Model, Effort json.RawMessage
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, fmt.Errorf("teamAgentSet : arguments invalides : %v", err)
+	}
+	_, cat, name, err := core.ParseUserProjectID(a.Path)
+	if err != nil {
+		return refusal("path", "invalid", err.Error()), nil
+	}
+	e, _, ok := u.owned(a.Path)
+	if !ok {
+		return refusal("path", "invalid", "projet introuvable"), nil
+	}
+	model, err := optString(in.Model)
+	if err != nil {
+		return map[string]any{"ok": false, "msg": "modèle invalide"}, nil
+	}
+	effort, err := optString(in.Effort)
+	if err != nil {
+		return map[string]any{"ok": false, "msg": "effort invalide"}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	res, _ := core.SetAgentOverrideVia(ctx, e.Files(), cat, name, in.Agent, model, effort)
+	if t := u.term(a.Path); t != nil {
+		t.resetRegistry()
+	}
+	return res, nil
 }

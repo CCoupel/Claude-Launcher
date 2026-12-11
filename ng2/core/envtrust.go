@@ -589,5 +589,28 @@ func isScriptToken(t string) bool {
 	return strings.Contains(t, "/")
 }
 
-// MoveTrustEntry : sans objet (le sceau voyage avec le dossier du projet).
-func MoveTrustEntry(from, to string) (moved bool, err error) { return false, nil }
+// MoveTrustEntry : l'approbation SUIT le projet (réserve de la revue LOT-1.2) : le sceau est lié au chemin du projet, un simple déplacement l'invaliderait. Le dossier est déjà à
+// `to` (étape dir faite ; pour un retour, `to` est l'ancien chemin). Sous le verrou du projet : les octets d'environnement sont lus UNE fois à `to`, le sceau n'est relié que s'il VAUT
+// pour `from` avec ces octets (un sceau absent reste absent, un sceau forgé ou périmé n'est jamais réparé), puis scellé pour `to` avec CES mêmes octets (jamais une relecture).
+func MoveTrustEntry(from, to string) (moved bool, err error) {
+	err = WithFileLock(trustLockTarget(to), func() error {
+		if sealedDirSafe(to) != nil {
+			return nil // dossier du sceau douteux : rien n'est relié, le projet reste « pending » (échec fermé)
+		}
+		files := envFileBytes(to)
+		raw, rerr := os.ReadFile(sealedTrustPath(to))
+		if len(files) == 0 || rerr != nil {
+			return nil
+		}
+		key, ok := nativeApprovalKey(false)
+		if !ok || !VerifyTrust(key, AdminIdentity().ID, "", sealProject(from), files, raw) {
+			return nil
+		}
+		if err := sealApproval(to, files); err != nil {
+			return err
+		}
+		moved = true
+		return nil
+	})
+	return moved, err
+}

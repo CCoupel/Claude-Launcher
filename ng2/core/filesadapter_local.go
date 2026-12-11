@@ -237,6 +237,8 @@ func (l localFiles) Open(_ context.Context, cat, proj, rel string, off, n int64)
 		return nil, 0, err
 	case !st.Mode().IsRegular():
 		return nil, 0, errors.New("la cible n'est pas un fichier ordinaire du projet")
+	case st.Size() > companionOpenMax:
+		return nil, st.Size(), ErrFileTooBig
 	case off > st.Size():
 		return nil, 0, errors.New("plage hors du fichier")
 	}

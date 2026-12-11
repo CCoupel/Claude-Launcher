@@ -1,5 +1,3 @@
-//go:build read298
-
 package core
 
 import (

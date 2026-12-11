@@ -66,9 +66,9 @@ func TestResolveFiles284(t *testing.T) {
 		{"alice", "/files/Alice/cat/proj/", usr, 0, "", ""},
 		{"alice", "/files/alice/cat/proj", usr, 301, "/files/alice/cat/proj/", ""},
 		{"alice", "/files/alice/CAT/PROJ/x", usr, 0, "", "x"},
-		{"alice", "/files/cat/proj/readme.md", usr, 404, "", ""}, // ancienne forme de l'utilisateur retirée en v7.2.0
-		{"alice", "/files/proj/readme.md", usr, 404, "", ""},     // forme courte supprimée
-		{"alice", "/files/_admin/TEST/alpha/x", usr, 403, "", ""},
+		{"alice", "/files/cat/proj/readme.md", usr, 404, "", ""},  // ancienne forme de l'utilisateur retirée en v7.2.0
+		{"alice", "/files/proj/readme.md", usr, 404, "", ""},      // forme courte supprimée
+		{"alice", "/files/_admin/TEST/alpha/x", usr, 404, "", ""}, // l'espace _admin n'existe plus (v8, P4)
 		{"alice", "/files/bob/cat/proj/x", usr, 403, "", ""},
 		{"alice", "/files/TEST-alpha/x", usr, 404, "", ""}, // jamais l'espace de l'admin
 		{"alice", "/files/alice/", usr, 404, "", ""},

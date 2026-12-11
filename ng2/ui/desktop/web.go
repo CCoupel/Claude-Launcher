@@ -759,15 +759,16 @@ func (w *webBridge) handler() http.Handler {
 			return
 		}
 		w.auditRecord(r, identityOf(r), "files", filesProject(r.URL.Path), true, "")
-		if sp := spaceOf(r); !sp.IsAdmin() { // un utilisateur : SES projets sur SON backend (lecture par exec), jamais ceux de l'admin
-			if id := identityOf(r); id != nil {
-				w.spaces.get(sp, id.Login).serveFiles(rw, r)
-				return
-			}
-			http.NotFound(rw, r)
+		if strings.HasPrefix(strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, core.FilesPrefix), "/"), "__") { // réservé au launcher (appariement du navigateur) : le seul traitement hors des projets
+			filesH.ServeHTTP(rw, r)
 			return
 		}
-		filesH.ServeHTTP(rw, r)
+		// v8 : une seule forme /files/<identité>/<catégorie>/<projet>/…, la même pour toute identité (l'admin aussi) : lecture par le compagnon
+		login := "admin@local" // mode sans identité (jeton, aucun) : l'identité locale de l'administrateur
+		if id := identityOf(r); id != nil {
+			login = id.Login
+		}
+		w.spaces.get(spaceOf(r), login).serveFiles(rw, r)
 	}
 	// page de déconnexion (mode proxy, contracts/auth.md §2) : statique, sans identité ni appel /api
 	mux.HandleFunc("/signed-out", func(rw http.ResponseWriter, r *http.Request) {

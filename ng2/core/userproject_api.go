@@ -268,48 +268,6 @@ func (e Engine) removeObject(obj string) error {
 	return nil
 }
 
-// MoveProject : déplace/renomme un projet DANS LE MÊME backend : dossier déplacé dans le conteneur (mv --), puis objet recréé aux nouveaux labels.
-func (sp Identity) MoveProject(e Engine, cat, name, newCat, newName string) error {
-	if ValidUserProjectName(newCat) != "" || ValidUserProjectName(newName) != "" {
-		return errors.New("nouveau nom invalide")
-	}
-	obj := e.ObjectName(cat, name)
-	if err := e.ownerOf(obj); err != nil {
-		return err
-	}
-	if cat == newCat && name == newName {
-		return errors.New("même emplacement")
-	}
-	objs, lerr := e.listObjects()
-	if lerr != nil && e.B.K8s() { // échec fermé (voir CreateUserProject)
-		return errors.New("lecture des projets impossible : réessaie dans un instant")
-	}
-	for _, o := range objs {
-		if o.Name == e.ObjectName(newCat, newName) {
-			return errors.New("un projet porte déjà ce nom")
-		}
-	}
-	image := e.objectImage(obj) // l'image du projet suit le déplacement (les options par projet ne suivent pas : à refaire)
-	if image == "" {
-		image = sp.UserDefaultImageOf()
-	}
-	if err := e.StartUserProject(cat, name); err != nil {
-		return err
-	}
-	if err := e.runIn(obj, "mkdir", "-p", "--", "/space/PROJETS/"+newCat); err != nil {
-		return err
-	}
-	if err := e.runIn(obj, "mv", "-n", "--", UserProjectDir(cat, name), UserProjectDir(newCat, newName)); err != nil {
-		return err
-	}
-	// le nouvel objet est créé AVANT de retirer l'ancien : un échec ne perd pas le projet (dossier remis en place)
-	if err := e.CreateUserProject(newCat, newName, image); err != nil {
-		_ = e.runIn(obj, "mv", "--", UserProjectDir(newCat, newName), UserProjectDir(cat, name))
-		return err
-	}
-	return e.removeObject(obj)
-}
-
 // StartPlan : ce qu'un déclencheur doit faire d'un projet (P20).
 type StartPlan struct{ Start, Session, Reread bool }
 
@@ -761,6 +719,12 @@ func (e Engine) ReadUserCard(cat, name string) (UserCard, error) {
 	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
 		return c, errors.New("lecture du projet impossible")
 	}
+	return parseUserCard(out), nil
+}
+
+// parseUserCard : la sortie de userCardScript (lignes R, B, L, O, V, C, S, F) rendue en carte.
+func parseUserCard(out []byte) UserCard {
+	var c UserCard
 	changes := map[string]string{}
 	for _, l := range strings.Split(string(out), "\n") {
 		if len(l) < 2 {
@@ -815,7 +779,7 @@ func (e Engine) ReadUserCard(cat, name string) (UserCard, error) {
 	for i := range c.Files {
 		c.Files[i].Change = changes[c.Files[i].Name]
 	}
-	return c, nil
+	return c
 }
 
 // ── env.yaml d'un projet, lu et écrit PAR EXEC (jamais le disque du launcher) ───────────────────────────

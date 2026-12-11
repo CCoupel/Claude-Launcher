@@ -39,6 +39,11 @@ func frontKeys(path string) (model, effort string) {
 	if err != nil {
 		return "", ""
 	}
+	return frontKeysOf(b)
+}
+
+// frontKeysOf : model/effort du frontmatter d'un fichier d'agent déjà lu.
+func frontKeysOf(b []byte) (model, effort string) {
 	lines := strings.Split(string(b), "\n")
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
 		return "", ""
@@ -66,10 +71,46 @@ var ClaudeVerRe = regexp.MustCompile(`^\d+\.\d+\.\d+`)
 // ReadTeammates : teammates déclarés par le template dans le projet. Sans
 // registre (projet antérieur), les copies *.template.md, au tag du projet.
 func ReadTeammates(proj string) []Teammate {
-	agents := filepath.Join(proj, ".claude", "agents")
+	return teammatesFrom(localAgentSrc{proj})
+}
+
+// agentSrc : où lire le registre et les fichiers d'agents d'un projet — le disque (admin natif) ou l'interface fichiers (compagnon, adaptateur local).
+type agentSrc interface {
+	file(rel string) ([]byte, bool) // contenu de <projet>/<rel>, absent : (nil, false)
+	names() []string                // noms des fichiers *.template.md de .claude/agents (repli sans registre)
+	tag() string                    // version du template du projet (repli sans registre)
+}
+
+type localAgentSrc struct{ proj string }
+
+func (l localAgentSrc) file(rel string) ([]byte, bool) {
+	b, err := readFileRetry(filepath.Join(l.proj, filepath.FromSlash(rel)))
+	return b, err == nil
+}
+
+func (l localAgentSrc) names() []string {
+	files, _ := filepath.Glob(filepath.Join(l.proj, ".claude", "agents", "*.template.md"))
+	var out []string
+	for _, f := range files {
+		out = append(out, strings.TrimSuffix(filepath.Base(f), ".template.md"))
+	}
+	return out
+}
+
+func (l localAgentSrc) tag() string { return TemplateTag(l.proj) }
+
+// teammatesFrom : le registre du projet lu par src (une seule logique, quel que soit le support).
+func teammatesFrom(src agentSrc) []Teammate {
+	const agents = ".claude/agents/"
 	has := func(f string) bool {
-		st, err := os.Stat(filepath.Join(agents, f))
-		return err == nil && st.Size() > 0
+		b, ok := src.file(agents + f)
+		return ok && len(b) > 0
+	}
+	keys := func(f string) (string, string) {
+		if b, ok := src.file(agents + f); ok {
+			return frontKeysOf(b)
+		}
+		return "", ""
 	}
 	var cfg struct {
 		Agents struct {
@@ -77,23 +118,23 @@ func ReadTeammates(proj string) []Teammate {
 			Generic  []struct{ Name string }      `json:"generic"`
 		} `json:"agents"`
 	}
-	if b, err := os.ReadFile(filepath.Join(proj, ".claude", "project-config.json")); err == nil {
+	if b, ok := src.file(".claude/project-config.json"); ok {
 		_ = json.Unmarshal(b, &cfg)
 	}
 	// mk : le compagnon (ou la spécification d'instance) prime sur le template
 	// instance générique : generic.template.md, puis generic.md (commun aux instances, repli), puis generic.<nom>.md
 	mk := func(name, tag, tpl, comp string) Teammate {
 		t := Teammate{Name: name, Tag: tag, Companion: has(comp), CompFile: comp}
-		t.TplModel, t.TplEffort = frontKeys(filepath.Join(agents, tpl+".template.md"))
+		t.TplModel, t.TplEffort = keys(tpl + ".template.md")
 		t.Editable = t.TplModel != "" || t.TplEffort != ""
 		if comp != tpl+".md" { // instance : generic.md sert de référence
-			if m, e := frontKeys(filepath.Join(agents, tpl+".md")); m != "" || e != "" {
+			if m, e := keys(tpl + ".md"); m != "" || e != "" {
 				t.TplModel, t.TplEffort = cmp.Or(m, t.TplModel), cmp.Or(e, t.TplEffort)
 				t.Editable = true
 			}
 			t.Companion = t.Companion || has(tpl+".md")
 		}
-		t.CompModel, t.CompEffort = frontKeys(filepath.Join(agents, comp))
+		t.CompModel, t.CompEffort = keys(comp)
 		t.Model, t.Effort = cmp.Or(t.CompModel, t.TplModel), cmp.Or(t.CompEffort, t.TplEffort)
 		t.ModelSrc, t.EffortSrc = "template", "template"
 		if t.CompModel != "" {
@@ -117,10 +158,8 @@ func ReadTeammates(proj string) []Teammate {
 	if len(out) > 0 {
 		return out
 	}
-	tag := TemplateTag(proj)
-	files, _ := filepath.Glob(filepath.Join(agents, "*.template.md"))
-	for _, f := range files {
-		n := strings.TrimSuffix(filepath.Base(f), ".template.md")
+	tag := src.tag()
+	for _, n := range src.names() {
 		out = append(out, mk(n, tag, n, n+".md"))
 	}
 	return out
@@ -431,4 +470,15 @@ func TeamExists(proj string) bool {
 		}
 	}
 	return false
+}
+
+// tagOf : le champ tag d'un .template-source.json.
+func tagOf(b []byte) string {
+	var s struct {
+		Tag string `json:"tag"`
+	}
+	if json.Unmarshal(b, &s) == nil {
+		return s.Tag
+	}
+	return ""
 }

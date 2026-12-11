@@ -26,6 +26,12 @@ type ProjectFiles interface {
 	// Move : renomme le dossier du projet dans PROJETS (collision et traversée refusées) ; le dossier, donc le sceau trust.json, voyage.
 	Move(ctx context.Context, cat, proj, newCat, newProj string) error
 
+	// API de lecture (#298) : mêmes gardes que Read ; refus nommé si le compagnon est indisponible. rel "" = racine du projet.
+	ReadDir(ctx context.Context, cat, proj, rel string) ([]DirEntry, error)
+	ReadCard(ctx context.Context, cat, proj string) (UserCard, error)
+	ReadTeammates(ctx context.Context, cat, proj string) ([]Teammate, error)
+	ListProjects(ctx context.Context) ([]ProjectRef, error)
+
 	// Pour le flux de suppression (project-delete) : refus nommé si git manque, système de fichiers du flux, clé du verrou d'opération du projet.
 	DeleteReady(ctx context.Context) error
 	DeleteFS(cat, proj string) DeleteFS
@@ -61,17 +67,6 @@ func (f companionFiles) Write(ctx context.Context, cat, proj, rel string, conten
 	defer unlock()
 	uid, gid := f.E.B.runAs()
 	return f.E.CompanionWriteFile(ctx, int(uid), int(gid), cat, proj, rel, content, expectSum)
-}
-
-// ErrFilesNotWired : opération de l'interface pas encore branchée sur le compagnon (LOT-1.3 lot 2 : /files et déplacement).
-var ErrFilesNotWired = errors.New("opération de fichiers non disponible par le compagnon (LOT-1.3 lot 2)")
-
-func (f companionFiles) Open(context.Context, string, string, string, int64, int64) (io.ReadCloser, int64, error) {
-	return nil, 0, ErrFilesNotWired
-}
-
-func (f companionFiles) Move(context.Context, string, string, string, string) error {
-	return ErrFilesNotWired
 }
 
 func (f companionFiles) GitCheck(ctx context.Context, cat, proj string) error {

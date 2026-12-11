@@ -30,12 +30,6 @@ func TestFiles381CompagnonGardesEtOperationsDuLot2(t *testing.T) {
 			t.Errorf("RemoveDir(%q,%q) accepté", c[0], c[1])
 		}
 	}
-	if _, _, err := e.Files().Open(ctx, "cat", "p", "a", 0, -1); !errors.Is(err, ErrFilesNotWired) {
-		t.Errorf("Open : %v", err)
-	}
-	if err := e.Files().Move(ctx, "cat", "p", "c2", "p"); !errors.Is(err, ErrFilesNotWired) {
-		t.Errorf("Move : %v", err)
-	}
 	for _, l := range ccCalls(t, d, "") { // aucun appel de lecture pour un chemin refusé
 		if strings.Contains(l, " exec ") && strings.Contains(l, "passwd") {
 			t.Errorf("chemin refusé transmis au moteur : %q", l)

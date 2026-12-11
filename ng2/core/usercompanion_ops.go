@@ -833,12 +833,18 @@ func (e Engine) companionExecArgs(ctx context.Context, uid, gid int, cat, proj s
 	return e.companionRun(ctx, 2*time.Minute, true, uid, gid, cat, proj, stdin, script, args...)
 }
 
+// errCompanionNoProject : le dossier du projet n'existe pas (jamais créé par le compagnon).
+var errCompanionNoProject = errors.New("dossier du projet absent : rien n'est créé par le compagnon")
+
 // companionRun : exécution dans le compagnon sous l'uid du projet. guard : gardes du dossier (companionGuardSrc) avant script ; faux (lectures de la suppression : le dossier peut être absent) : argv direct,
 // script = programme et args = ses arguments, sans shell — réservé à des commandes de LECTURE fixes (la suppression, elle, passe toujours par guard).
 func (e Engine) companionRun(ctx context.Context, timeout time.Duration, guard bool, uid, gid int, cat, proj string, stdin io.Reader, script string, args ...string) ([]byte, error) {
-	path, err := companionPath(cat, proj)
-	if err != nil {
-		return nil, err
+	var path string
+	if guard || cat != "" || proj != "" { // sans projet (listage de l'arbre PROJETS) : ni chemin ni gardes de dossier
+		var err error
+		if path, err = companionPath(cat, proj); err != nil {
+			return nil, err
+		}
 	}
 	if !validID(int64(uid)) || !validID(int64(gid)) {
 		return nil, errors.New("identité du traitement invalide (jamais root)")
@@ -875,7 +881,7 @@ func (e Engine) companionRun(ctx context.Context, timeout time.Duration, guard b
 	if errors.As(rerr, &ee) {
 		switch ee.ExitCode() {
 		case 11:
-			return out, errors.New("dossier du projet absent : rien n'est créé par le compagnon")
+			return out, errCompanionNoProject
 		case 12:
 			return out, errors.New("refusé : un lien symbolique se trouve dans le chemin du projet")
 		case 13:
