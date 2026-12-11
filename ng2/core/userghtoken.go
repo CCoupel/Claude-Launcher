@@ -174,7 +174,7 @@ func (s Identity) readPat() (string, error) {
 	if err != nil {
 		return "", errors.New("coffre non conforme : jeton illisible")
 	}
-	if st.Mode()&os.ModeSymlink != 0 || !st.Mode().IsRegular() || st.Mode().Perm()&0o077 != 0 || st.Size() > maxGithubToken+2 {
+	if st.Mode()&os.ModeSymlink != 0 || !st.Mode().IsRegular() || userVaultPermsChecked && st.Mode().Perm()&0o077 != 0 || st.Size() > maxGithubToken+2 {
 		return "", errors.New("coffre non conforme : jeton GitHub refusé (lien, droits trop larges ou taille)")
 	}
 	b, err := os.ReadFile(f)
@@ -198,7 +198,7 @@ func (s Identity) PatStatus() (PatInfo, error) {
 	if d, derr := s.githubVault(false); derr == nil {
 		var m patMeta
 		mf := filepath.Join(d, githubMetaFile)
-		if st, lerr := os.Lstat(mf); lerr == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o077 == 0 && st.Size() < 4096 { // jamais un lien ni un fichier ouvert
+		if st, lerr := os.Lstat(mf); lerr == nil && st.Mode().IsRegular() && (!userVaultPermsChecked || st.Mode().Perm()&0o077 == 0) && st.Size() < 4096 { // jamais un lien ni un fichier ouvert
 			if b, rerr := os.ReadFile(mf); rerr == nil && json.Unmarshal(b, &m) == nil {
 				info.Login, info.Expires = m.Login, m.Expires
 			}

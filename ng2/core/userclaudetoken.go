@@ -144,7 +144,7 @@ func (s ClaudeStore) ReadClaudeToken() (string, error) {
 	if err != nil {
 		return "", errors.New("coffre non conforme : jeton claude illisible")
 	}
-	if st.Mode()&os.ModeSymlink != 0 || !st.Mode().IsRegular() || st.Mode().Perm()&0o077 != 0 || st.Size() > maxClaudeToken+2 {
+	if st.Mode()&os.ModeSymlink != 0 || !st.Mode().IsRegular() || userVaultPermsChecked && st.Mode().Perm()&0o077 != 0 || st.Size() > maxClaudeToken+2 {
 		return "", errors.New("coffre non conforme : jeton claude refusé (lien, droits trop larges ou taille)")
 	}
 	b, err := os.ReadFile(f)
@@ -167,7 +167,7 @@ func (s ClaudeStore) ClaudeTokenStatus() (ClaudeTokenInfo, error) {
 	info := ClaudeTokenInfo{Set: true, SHA256: shortSHA(t)}
 	if d, derr := s.claudeVault(false); derr == nil {
 		mf := filepath.Join(d, claudeMetaFile)
-		if st, lerr := os.Lstat(mf); lerr == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o077 == 0 && st.Size() < 4096 { // jamais un lien ni un fichier ouvert
+		if st, lerr := os.Lstat(mf); lerr == nil && st.Mode().IsRegular() && (!userVaultPermsChecked || st.Mode().Perm()&0o077 == 0) && st.Size() < 4096 { // jamais un lien ni un fichier ouvert
 			var m claudeMeta
 			if b, rerr := os.ReadFile(mf); rerr == nil && json.Unmarshal(b, &m) == nil {
 				if at, perr := time.Parse(time.RFC3339, m.Since); perr == nil {
