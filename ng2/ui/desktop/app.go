@@ -130,6 +130,7 @@ func NewApp(emit Emitter) *App {
 		terms: map[string]*projTerm{}, started: time.Now(), fromCache: map[string]bool{}, proposed: map[string]bool{},
 		dirty: make(chan struct{}, 1), cardDirty: make(chan struct{}, 1), quit: make(chan struct{})}
 	a.emitNative = emit
+	a.bridgeInstanceEvents()
 	a.emit = func(name string, data any) { // fenêtre native, et navigateur s'il est servi (#163)
 		emit(name, data)
 		if m := a.mirror.Load(); m != nil {
@@ -505,7 +506,7 @@ func (a *App) emitter() {
 		case <-a.quit:
 			return
 		case <-a.dirty:
-			a.emit("state", a.Snapshot())
+			a.emit("state", a.uiState())
 			time.Sleep(80 * time.Millisecond)
 		case <-a.cardDirty:
 			a.requestCards()
@@ -1436,51 +1437,39 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 		a.mu.Lock()
 		sel := a.sel
 		a.mu.Unlock()
-		return map[string]any{"state": a.Snapshot(), "cards": a.selectCards(sel), "help": helpData(), "prefs": loadPrefs(), "server": serverInfo(),
-			"space": a.local.get(core.StationIdentity(), "").info()}, nil
+		out := map[string]any{"state": a.uiState(), "cards": nil, "help": helpData(), "prefs": loadPrefs(), "server": serverInfo(),
+			"space": a.local.get(core.StationIdentity(), "").info()}
+		if sel != "" {
+			out["cards"] = a.local.get(core.StationIdentity(), "").cardFor(sel)
+		}
+		return out, nil
+	case "select": // sélection : l'instance sert les cartes ; la coque garde l'id pour l'état et le hub tmux (chemin réel)
+		a.mu.Lock()
+		changed := a.sel != arg.Path
+		a.sel = arg.Path
+		a.mu.Unlock()
+		u := a.local.get(core.StationIdentity(), "")
+		if changed && a.mgr != nil {
+			dir := arg.Path
+			if bn, cat, name, err := core.ParseUserProjectID(arg.Path); err == nil {
+				if d, ok := u.hostProjectDir(bn, cat, name); ok {
+					dir = d
+				}
+			}
+			a.mgr.Select(dir)
+		}
+		a.changed()
+		return a.localDispatch(web, method, raw)
 	case "setPrefs": // préférences d'affichage (#123, #124) : objet fusionné
 		var patch map[string]any
 		if err := json.Unmarshal(raw, &patch); err != nil {
 			return nil, fmt.Errorf("setPrefs : %v", err)
 		}
 		return savePrefs(patch), nil
-	case "select":
-		a.mu.Lock()
-		changed := a.sel != arg.Path
-		a.sel = arg.Path
-		a.mu.Unlock()
-		if changed && a.mgr != nil {
-			a.mgr.Select(arg.Path)
-		}
-		a.changed()
-		// cartes en cache tout de suite, complétées en tâche de fond (#130)
-		return a.selectCards(arg.Path), nil
 	case "setTheme": // thème Auto / Jour / Nuit (#133) : barre de titre de la fenêtre
 		if h := themeHook.Get(); h != nil {
 			h(arg.Mode)
 		}
-		return nil, nil
-	case "reattach": // #198 : rattache l'onglet à une session vivante, sans rien créer
-		if a.reattachPath(arg.Path) {
-			return map[string]any{"ok": true, "tab": arg.Path}, nil
-		}
-		return map[string]any{"ok": false}, nil
-	case "refreshProject": // #158
-		return a.refreshProject(arg.Path)
-	case "forceClose":
-		return a.forceClose(arg.Path)
-	case "forceCloseConfirm":
-		return a.forceCloseConfirm(arg.Path)
-	case "closeConfirm":
-		return nil, a.confirmClose(arg.Path)
-	case "detach":
-		a.detachTab(arg.Path)
-		return nil, nil
-	case "refresh": // F5
-		go a.manualRefresh()
-		return nil, nil
-	case "rescan": // Ctrl+R
-		go func() { a.rescan(); a.gitAll() }()
 		return nil, nil
 	case "dismiss":
 		a.mu.Lock()
@@ -1505,94 +1494,10 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 		return nil, a.login()
 	case "diag":
 		return diagText(), nil
-	case "tools":
-		return toolsData(), nil
-	case "newInfo":
-		return a.newInfo(arg.Path), nil
-	case "create":
-		return a.create(createArgs{Base: arg.Base, Category: arg.Category, NewCategory: arg.NewCategory, Name: arg.Name,
-			Source: arg.Source, Raw: arg.Raw, Remote: arg.Remote, URL: arg.URL, Image: arg.Image, Backend: arg.Backend})
-	case "projectMove":
-		return a.projectMove(moveArgs{Path: arg.Path, Base: arg.Base, Category: arg.Category, Name: arg.Name, NewCategory: arg.NewCategory})
-	case "projectDeleteInfo":
-		return a.projectDeleteInfo(arg.Path, "")
-	case "projectDelete":
-		return a.projectDelete(arg.Path, "", core.DeleteRequest{Token: arg.Token, DeleteStorage: arg.DeleteStorage, AcceptUnverified: arg.AcceptUnverified, ConfirmName: arg.ConfirmName})
-	case "createCancel":
-		return a.createCancel(arg.Job)
-	case "initProposalAnswer":
-		return a.initProposalAnswer(arg.Path, arg.Run)
-	case "projectBases":
-		b, d := a.projectBases()
-		return map[string]any{"bases": b, "default": d}, nil
-	case "projectCategories":
-		return a.projectCategories(arg.Base)
-	case "categoryCreate":
-		return a.categoryCreate(arg.Base, arg.Category)
-	case "termInput":
-		select {
-		case <-a.quit: // plus aucune écriture vers un terminal après l'arrêt (#221)
-			return map[string]any{"ok": false, "msg": "interface arrêtée"}, nil
-		default:
-		}
-		if t := a.term(arg.Path); t != nil {
-			if arg.Binary {
-				arg.Data = binaryBytes(arg.Data)
-			}
-			if why := t.input(arg.Pane, arg.Data); why != "" {
-				return a.inputRefusal(t, why), nil // saisie refusée : dite, plus ignorée en silence
-			}
-		}
-		return nil, nil
 	case "clipboardWrite": // presse-papiers du poste (Wails) ; « unavailable » en --web (#155)
 		return a.clipboardWrite(arg.Text), nil
 	case "clipboardRead":
 		return a.clipboardRead(), nil
-	case "resizePane": // bordure glissée (#135) : Kind « x » / « y », Cols : taille
-		if t := a.term(arg.Path); t != nil {
-			t.resizePane(arg.Pane, arg.Kind, arg.Cols)
-		}
-		return nil, nil
-	case "launchInput":
-		if t := a.term(arg.Path); t != nil {
-			t.launchInput(arg.Data)
-		}
-		return nil, nil
-	case "termResize":
-		if t := a.term(arg.Path); t != nil {
-			t.resize(arg.Cols, arg.Rows)
-		}
-		return nil, nil
-	case "termFocus":
-		if t := a.term(arg.Path); t != nil {
-			t.focus(arg.Pane)
-		}
-		return nil, nil
-	case "termZoom":
-		if t := a.term(arg.Path); t != nil {
-			t.zoom(arg.Pane)
-		}
-		return nil, nil
-	case "teamToggle": // double-clic sur un teammate de la carte Team (#136)
-		t := a.term(arg.Path)
-		if t == nil {
-			return map[string]any{"ok": false, "msg": "projet fermé"}, nil
-		}
-		ok, msg := t.teamToggle(arg.Pane)
-		if ok {
-			return map[string]any{"ok": true}, nil
-		}
-		return map[string]any{"ok": false, "msg": msg}, nil
-	case "relayout":
-		if t := a.term(arg.Path); t != nil {
-			go t.relayout(true)
-		}
-		return nil, nil
-	case "termSync": // l'interface (re)demande l'état complet d'un onglet
-		if t := a.term(arg.Path); t != nil {
-			go t.resync()
-		}
-		return nil, nil
 	case "configFiles": // éditeur de configuration (#117) ; Path : projet (facultatif)
 		if err := a.checkProjectArg(arg.Path != "", arg.Path); err != nil {
 			return nil, err

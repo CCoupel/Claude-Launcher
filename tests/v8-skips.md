@@ -80,6 +80,8 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestTransportFailureIsNotATmuxRefusal | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestTeamAgentSetWebDistantRefuse250 | ui/desktop/team250_web_test.go | LOT-1.4 |
 | TestTeamAgentSetWebProxyRefuse250 | ui/desktop/team250_web_test.go | LOT-1.4 |
+| TestCardsFromCacheFirst | ui/desktop/cards_test.go | LOT-1.4 |
+| TestCardsOfPreviousProjectDropped | ui/desktop/cards131_test.go | LOT-1.4 |
 
 ## Déplacement : reclassés LOT-1.4 (justification, une ligne par test)
 

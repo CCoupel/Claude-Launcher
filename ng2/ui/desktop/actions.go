@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -116,68 +117,36 @@ func (a *App) open(path string, mode core.LaunchMode) (any, error) {
 	return map[string]any{"tab": path}, nil
 }
 
-// reattach : au démarrage, un onglet pour chaque session de projet encore
-// vivante — sur l'hôte (tmux dédié), ou en conteneur si elle est à ce launcher
-// ou à personne (comme la coque après un arrêt du hub).
+// reattach : au démarrage, un onglet pour chaque session de projet encore vivante — sur l'hôte (tmux dédié) ou dans un conteneur de l'identité du poste si elle est à ce launcher ou à
+// personne. UNE seule logique : celle de l'instance (reattachUser), jamais d'invite d'arrivée pour un projet piloté ailleurs.
 func (a *App) reattach() {
-	a.mu.Lock()
-	byPath := map[string]core.Node{}
-	byHost := map[string]core.Node{}
-	for _, n := range a.nodes {
-		if n.Project {
-			byPath[n.Path] = n
-			byHost[hostSession(n.Path)] = n
-		}
-	}
-	a.mu.Unlock()
+	u := a.local.get(core.StationIdentity(), "")
+	disc, _ := u.discover(true)
+	es, _, _ := u.engines()
 	var back []string
-	if !hostRefused() {
-		c := platform.NoWindow(exec.Command("tmux", "-L", deskSocket(), "list-sessions", "-F", "#{session_name}"))
-		c.Env = core.EnvWithout("TMUX", "TMUX_PANE")
-		if out, err := c.Output(); err == nil {
-			for _, s := range strings.Fields(string(out)) {
-				if n, ok := byHost[s]; ok && core.ProjectBackend(n.Path).Name == "host" {
-					if _, err := a.open(n.Path, core.LaunchNormal); err == nil {
-						back = append(back, n.Name)
-					}
-				}
-			}
-		}
-	}
-	bs, _ := core.LoadBackends()
-	for _, b := range bs {
-		e, ok := core.EngineOf(b)
-		if !ok || len(core.DiagnoseCached(b)) > 0 {
+	for bn, d := range disc {
+		if d == nil || d.err != nil {
 			continue
 		}
-		fs, err := e.List()
-		if err != nil {
-			continue
-		}
-		for _, f := range fs {
-			n, ok := byPath[f.Project]
-			if !ok || !f.Running || a.term(n.Path) != nil || core.ProjectBackend(f.Project).Name != b.Name {
+		for _, p := range d.projects {
+			if !p.Running {
 				continue
 			}
-			if !e.Of(f).HasSession(f.Name) {
-				// conteneur en marche mais installé à moitié (launcher coupé pendant l'ouverture, #198) : l'installation est
-				// terminée en tâche de fond, sans ouvrir de session (la prochaine ouverture ira vite)
-				// jamais sur un projet piloté par un autre launcher (propriétaire vivant) : ForeignOwner d'abord
-				if ef := e.Of(f); core.ForeignOwner(f.Project) == "" && ef.BootstrapIncomplete(f.Name) {
-					go func(ef core.Engine, name, proj string) { _ = ef.RepairBootstrap(name, proj) }(ef, f.Name, f.Project)
+			id := core.UserProjectID(bn, p.Category, p.Project)
+			if e, ok := es[bn]; ok { // conteneur : seulement les sessions de ce launcher (#48), pas celles d'une autre machine
+				if e.OwnerOf(p.Object) != nil { // piloté ailleurs : refus nommé du moteur
+					continue
 				}
-				continue
 			}
-			// seulement les sessions de ce launcher (#48) : pas celles d'une autre machine
-			if o := e.Of(f).Owner(f.Name); o.Id != "" && o.Id != core.LauncherID() {
-				continue
-			}
-			if _, err := a.open(n.Path, core.LaunchNormal); err == nil {
-				back = append(back, n.Name)
+			if r, _ := u.reattachUser(id); r != nil {
+				if m, ok := r.(map[string]any); ok && m["ok"] == true {
+					back = append(back, p.Project)
+				}
 			}
 		}
 	}
 	if len(back) > 0 {
+		sort.Strings(back)
 		a.setMsg("⬢ sessions retrouvées : " + strings.Join(back, ", "))
 	}
 }

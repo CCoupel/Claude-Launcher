@@ -430,6 +430,14 @@ func (w *webBridge) emit(name string, data any) {
 	w.sendTo("", b)
 }
 
+// space : l'instance de l'identité sp — celle de l'App pour l'identité du poste (UNE instance : fenêtre native et navigateur partagent onglets, état et évènements), celle du serveur sinon.
+func (w *webBridge) space(sp core.Identity, login string) *userSpace {
+	if w.app != nil && sp.ID == core.StationIdentity().ID {
+		return w.app.local.get(sp, login)
+	}
+	return w.spaces.get(sp, login)
+}
+
 // emitTo : évènement aux seuls flux de l'espace uid (instance d'un utilisateur) — jamais à l'App commune ni aux autres.
 func (w *webBridge) emitTo(uid, name string, data any) {
 	b, err := json.Marshal(map[string]any{"name": name, "data": data})
@@ -648,7 +656,7 @@ func (w *webBridge) captureAccessToken(r *http.Request, id core.Principal, sp co
 		return
 	}
 	if tok != "" {
-		w.spaces.get(sp, id.Login).ghOAuth.Offer(tok, time.Now())
+		w.space(sp, id.Login).ghOAuth.Offer(tok, time.Now())
 	}
 }
 
@@ -798,7 +806,7 @@ func (w *webBridge) handler() http.Handler {
 		if id := identityOf(r); id != nil {
 			login = id.Login
 		}
-		w.spaces.get(spaceOf(r), login).serveFiles(rw, r)
+		w.space(spaceOf(r), login).serveFiles(rw, r)
 	}
 	// page de déconnexion (mode proxy, contracts/auth.md §2) : statique, sans identité ni appel /api
 	mux.HandleFunc("/signed-out", func(rw http.ResponseWriter, r *http.Request) {
@@ -861,7 +869,7 @@ func (w *webBridge) handler() http.Handler {
 			if id != nil {
 				login = id.Login
 			}
-			u := w.spaces.get(sp, login)
+			u := w.space(sp, login)
 			note := func(cat string) {
 				op := req.Method
 				if w.audit != nil && cat != "" {
@@ -973,7 +981,7 @@ func (w *webBridge) handler() http.Handler {
 			}
 			w.subShell[ch] = true
 		}
-		userInst = w.spaces.get(sp, login)
+		userInst = w.space(sp, login)
 		userInst.clients.Add(1)
 		w.subMu.Unlock()
 		defer func() { userInst.touch(); userInst.clients.Add(-1) }()

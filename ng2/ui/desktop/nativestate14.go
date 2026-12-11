@@ -26,8 +26,13 @@ func (a *App) uiState() userSnapshot {
 // serveur, sans second chemin d'émission.
 func (a *App) bridgeInstanceEvents() {
 	a.local.emitTo = func(uid, name string, data any) {
-		if uid == core.StationIdentity().ID && a.emit != nil {
-			a.emit(name, data)
+		if uid != core.StationIdentity().ID || a.emit == nil {
+			return
 		}
+		if name == "state" { // l'état est UN : celui de la coque (uiState = instance + champs de la coque), émis par son émetteur
+			a.changed()
+			return
+		}
+		a.emit(name, data)
 	}
 }
