@@ -46,6 +46,7 @@ func (o *userOpen) releaseGate() {
 // userTabs : onglets ouverts de l'instance.
 type userTabs struct {
 	mu         sync.Mutex
+	gate       openGate // ouvertures en cours (begin à la création de l'onglet, end à la fin de run) : attendues par App.Stop (#198), l'arrêt ne les annule pas
 	terms      map[string]*projTerm
 	order      []string
 	msg        string
@@ -81,7 +82,7 @@ func (h userHost) changed() {
 	}
 }
 func (h userHost) proposeInit(path string) { go h.u.proposeInit(path) }
-func (h userHost) endOpen()                {}
+func (h userHost) endOpen()                { h.u.tabs.gate.end() }
 
 // jamais la configuration de l'administrateur
 func (h userHost) conf() core.Config                              { return h.u.config() }
@@ -312,6 +313,7 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	u.tabs.order = append(u.tabs.order, id)
 	u.tabs.shut.Store(false)
 	u.tabs.mu.Unlock()
+	u.tabs.gate.begin() // inscrite dès la publication de l'onglet : l'arrêt attend aussi une ouverture encore avant son goroutine
 	userTermPublishedHook.Get()(t)
 	userHost{u}.changed()
 	u.attnOnce.Do(func() { go u.attentionLoop() })
@@ -519,6 +521,7 @@ func (u *userSpace) openHostProject(id, bn, cat, name, dir string) (any, error) 
 	u.tabs.order = append(u.tabs.order, id)
 	u.tabs.shut.Store(false)
 	u.tabs.mu.Unlock()
+	u.tabs.gate.begin() // inscrite dès la publication de l'onglet : l'arrêt attend aussi une ouverture encore avant son goroutine
 	userTermPublishedHook.Get()(t)
 	userHost{u}.changed()
 	u.attnOnce.Do(func() { go u.attentionLoop() })

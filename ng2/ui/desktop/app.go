@@ -345,9 +345,10 @@ func (a *App) Stop() {
 	deadline := time.Now().Add(stopDeadline.Get())
 	left := func(max time.Duration) time.Duration { return min(max, max0(time.Until(deadline))) }
 	a.stopWebUI()
-	a.bgGate.wait(left(bgStopWait.Get()))        // tâches de fond suivies (relevés, remises en page…) : bornées
-	a.usageGate.wait(left(usageStopWait.Get()))  // un relevé de consommation en cours finit d'écrire son cache (borné)
-	a.waitOpenings(left(shutdownOpenWait.Get())) // une ouverture de projet en cours va au bout (délai de grâce du pod), #198
+	a.bgGate.wait(left(bgStopWait.Get()))                                                // tâches de fond suivies (relevés, remises en page…) : bornées
+	a.usageGate.wait(left(usageStopWait.Get()))                                          // un relevé de consommation en cours finit d'écrire son cache (borné)
+	a.waitOpenings(left(shutdownOpenWait.Get()))                                         // une ouverture de projet en cours va au bout (délai de grâce du pod), #198
+	a.local.get(core.StationIdentity(), "").tabs.gate.wait(left(shutdownOpenWait.Get())) // idem pour les ouvertures de l'instance du poste (le projet s'ouvre, puis est détaché)
 	a.mu.Lock()
 	terms := make([]*projTerm, 0, len(a.terms))
 	for _, t := range a.terms {
