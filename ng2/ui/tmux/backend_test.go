@@ -70,6 +70,7 @@ func TestReconfigure(t *testing.T) {
 	p := filepath.Join(h, "proj")
 	_ = os.MkdirAll(filepath.Join(p, ".claude-launcher"), 0o755)
 	_ = os.WriteFile(core.EnvPath(p), []byte("# commentaire gardé\nimage: docker.io/library/debian:12\npackages: [jq]\n"), 0o644)
+	approveEnv(t, p)
 	_ = core.WriteAssignment(p, "lab")
 	m := model{}.startExecChoice(core.Node{Path: p, Name: "proj"}, false)
 	f := m.form

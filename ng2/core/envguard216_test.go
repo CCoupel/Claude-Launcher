@@ -214,7 +214,6 @@ func TestEnvEditIgnoreLeDeplacementInacheve216(t *testing.T) {
 // Flux jamais gardés : approbation d'un dépôt cloné, scellage par le launcher, création / clonage (ApplyExec) — même
 // quand tous les blockers existent (la garde ne s'applique qu'aux entrées d'édition).
 func TestFluxsExemptesDeLaGarde216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	proj, _ := guardProj216(t)
 	all := MoveEnv{OpenHere: func(string) bool { return true }, Foreign: func(string) string { return "pod-x" }, Running: func(string) string { return "c sur b" }}
 	if len(EnvEditBlockers(all, proj)) != 3 {

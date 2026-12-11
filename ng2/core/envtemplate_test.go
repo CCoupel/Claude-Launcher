@@ -15,6 +15,7 @@ func writeProjFile(t *testing.T, proj, rel, content string) {
 	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	approveEnvTest(t, proj)
 }
 
 // #79 : env-template.yaml (template) puis env.yaml (projet).

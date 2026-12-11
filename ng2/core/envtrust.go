@@ -61,9 +61,85 @@ type TrustEntry struct {
 	At     string     `json:"at,omitempty"`
 }
 
-// rawEntry : plus de registre commun (v8, contrat §1.3) — aucune entrée : l'approbation d'un dépôt cloné est le sceau HMAC de l'identité, rangé dans
-// le projet (usertrust.go), vérifié par l'instance de l'identité et le compagnon. Les flux natifs reviennent en LOT-1.4.
-func rawEntry(proj string) (e TrustEntry, ok, broken bool) { return TrustEntry{}, false, false }
+// ── Approbation scellée du chemin natif (v8, contrat §1.3) ─────────────────────────────────────────
+//
+// Plus de registre commun : l'approbation d'un dépôt est un trust.json SCELLÉ (HMAC, clé de l'identité du poste : users/local-admin/vault/approval.key)
+// rangé DANS le projet (<projet>/.claude-launcher/trust.json, même format que usertrust.go). Échec FERMÉ : un projet qui porte un environnement
+// (env.yaml, env-template.yaml) sans sceau valide pour SES fichiers actuels est « pending » — jamais approuvé par défaut, jamais lu par LoadEnv.
+
+const sealedTrustRel = ".claude-launcher/trust.json"
+
+func sealedTrustPath(proj string) string {
+	return filepath.Join(proj, filepath.FromSlash(sealedTrustRel))
+}
+
+// envFileBytes : fichiers d'environnement PRÉSENTS du projet (nom → contenu).
+func envFileBytes(proj string) map[string][]byte {
+	out := map[string][]byte{}
+	if b, err := os.ReadFile(EnvPath(proj)); err == nil {
+		out["env.yaml"] = b
+	}
+	if b, err := os.ReadFile(envTemplatePath(proj)); err == nil {
+		out["env-template.yaml"] = b
+	}
+	return out
+}
+
+// nativeApprovalKey : clé d'approbation de l'identité du poste ; create faux : jamais créée par une lecture (sans clé, rien n'a pu être scellé).
+func nativeApprovalKey(create bool) ([]byte, bool) {
+	sp := AdminIdentity()
+	if !create {
+		b, err := os.ReadFile(filepath.Join(sp.VaultDir(), approvalKeyFile))
+		return b, err == nil && len(b) == 32
+	}
+	k, err := sp.ApprovalKey()
+	return k, err == nil
+}
+
+// sealedApproved : le projet porte un sceau HMAC valide pour ses fichiers d'environnement actuels. sealed : un trust.json existe (valide ou non).
+func sealedApproved(proj string) (approved, sealed bool) {
+	raw, err := os.ReadFile(sealedTrustPath(proj))
+	if err != nil {
+		return false, false
+	}
+	key, ok := nativeApprovalKey(false)
+	if !ok {
+		return false, true
+	}
+	return VerifyTrust(key, AdminIdentity().ID, "", "", envFileBytes(proj), raw), true
+}
+
+// sealApproval : scelle les fichiers d'environnement actuels (ou ceux de files).
+func sealApproval(proj string, files map[string][]byte) error {
+	key, ok := nativeApprovalKey(true)
+	if !ok {
+		return errors.New("clé d'approbation indisponible")
+	}
+	b, err := BuildTrust(key, AdminIdentity().ID, "", "", files)
+	if err != nil {
+		return err
+	}
+	p := sealedTrustPath(proj)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return WriteFileAtomic(p, b, 0o600)
+}
+
+// rawEntry : approuvé = sceau valide ; un environnement sans sceau valide est « pending » (échec fermé) ; sans environnement : pas d'entrée (rien à approuver).
+func rawEntry(proj string) (e TrustEntry, ok, broken bool) {
+	if !HasEnv(proj) {
+		return TrustEntry{}, false, false
+	}
+	approved, sealed := sealedApproved(proj)
+	switch {
+	case approved:
+		return TrustEntry{State: TrustAccepted, SHA: EnvFilesSHA(proj)}, true, false
+	case sealed: // un sceau existe mais ne vaut plus pour ces fichiers (changés depuis l'approbation, ou forgé) : la question revient « changé »
+		return TrustEntry{State: TrustAccepted, SHA: "périmé"}, true, false
+	}
+	return TrustEntry{State: TrustPending, SHA: EnvFilesSHA(proj)}, true, false
+}
 
 // effectiveTrust : entrée et état EFFECTIF — pending aussi quand l'empreinte approuvée ne correspond plus aux
 // fichiers (changed) ou que le registre est illisible (broken).
@@ -103,8 +179,16 @@ func EnvTrustChanged(proj string) bool {
 	return ch
 }
 
-// setTrust : plus de registre commun — sans effet (voir rawEntry).
-func setTrust(proj string, e *TrustEntry) error { return nil }
+// setTrust : « accepted » scelle les fichiers actuels ; tout autre état (ou nil) retire le sceau (le projet redevient pending s'il porte un environnement).
+func setTrust(proj string, e *TrustEntry) error {
+	if e != nil && e.State == TrustAccepted {
+		return sealApproval(proj, envFileBytes(proj))
+	}
+	if err := os.Remove(sealedTrustPath(proj)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
 
 // withTrustRefresh : exécute write (écriture de env.yaml PAR LE LAUNCHER : F2, réglages), qui rend les OCTETS qu'il vient
 // d'écrire (nil : rien écrit). Sous le verrou du registre : l'empreinte des fichiers est recalculée JUSTE AVANT write et
@@ -113,8 +197,17 @@ func setTrust(proj string, e *TrustEntry) error { return nil }
 // relue du disque : un remplacement entre l'écriture et la lecture ne peut pas être béni) ; pour un projet ignoré, le
 // socle gardé est l'image de ces octets.
 func withTrustRefresh(proj string, write func() ([]byte, error)) error {
-	_, err := write()
-	return err
+	// juste avant l'écriture : un projet sans environnement (le launcher crée le sien) ou déjà approuvé voit le sceau suivre ; un projet déjà modifié par le dépôt
+	// (non approuvé) n'est jamais béni par notre écriture
+	was, _ := sealedApproved(proj)
+	was = was || !HasEnv(proj)
+	written, err := write()
+	if err != nil || !was || written == nil {
+		return err
+	}
+	files := envFileBytes(proj)
+	files["env.yaml"] = written // les octets écrits par le launcher, jamais relus du disque
+	return sealApproval(proj, files)
 }
 
 // shaOfEnvFiles : SHA-256 du contenu de env-template.yaml puis env.yaml (absent = vide).

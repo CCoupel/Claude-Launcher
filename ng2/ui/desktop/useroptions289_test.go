@@ -43,12 +43,12 @@ func TestOptions289AdminMemesMethodesDeProjet(t *testing.T) {
 	}
 }
 
-// v8 : space.administration vaut vrai pour l'identité qui a la capacité Administration (l'admin), faux pour les autres ; « admin » reste faux pour tous (pas d'instance « admin »).
+// v8 : space.administration vaut vrai pour l'identité qui a la capacité Administration (l'admin), faux pour les autres ; « admin » (ancien champ) suit l'identité.
 func TestSpaceAdministrationExposee297(t *testing.T) {
 	adm := &userSpace{sp: core.Identity{ID: "github-3", Caps: core.AdminCaps}}
 	usr := &userSpace{sp: core.Identity{ID: "github-4"}}
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	if i := adm.info(); i["administration"] != true || i["admin"] != false {
+	if i := adm.info(); i["administration"] != true || i["admin"] != true {
 		t.Errorf("admin : %v", i)
 	}
 	if i := usr.info(); i["administration"] != false || i["admin"] != false {

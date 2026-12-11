@@ -13,6 +13,7 @@ func writeEnvFile(t *testing.T, proj, body string) {
 	if err := os.WriteFile(EnvPath(proj), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	approveEnvTest(t, proj)
 }
 
 // local / watch : chemins relatifs au projet, sans en sortir
