@@ -61,7 +61,7 @@ func cliBackendError(stderr string) error {
 // ProbeBackendError : rejoue une commande minimale du backend (k8s : liste des StatefulSets de l'utilisateur puis PVC déclaré ; docker/podman : liste des conteneurs) et rend l'erreur TYPÉE
 // qui explique son échec ; fallback (erreur générique de la découverte) si la sonde réussit ou si le motif n'est pas reconnu. Une seule commande à la fois, bornée par le délai des commandes.
 func (e Engine) ProbeBackendError(fallback error) error {
-	if !e.B.user || e.B.IsPool() {
+	if !e.B.owned() || e.B.IsPool() {
 		return fallback
 	}
 	run := func(args []string) error {

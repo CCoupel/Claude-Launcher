@@ -530,7 +530,7 @@ func (e Engine) companionObsolete(def, image string) bool {
 // EnsureCompanion : le compagnon existe, tourne et est à jour. Idempotent et singleflight (« existe déjà » = succès). Absent : créé ; arrêté : démarré ; définition obsolète : drain puis
 // recréation (au-delà de 2 min : reportée, errCompanionDrain) ; d'un schéma plus récent : ErrCompanionNewer, jamais recréé ; pool au volume non partagé : jamais créé.
 func (e Engine) EnsureCompanion(ctx context.Context) error {
-	if !e.B.user || e.B.uid == "" {
+	if !e.B.owned() || e.B.uid == "" {
 		return errors.New("backend d'utilisateur attendu")
 	}
 	c := e.supervisor()
@@ -601,7 +601,7 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 // RecreateCompanion : supprime puis recrée le compagnon, sans toucher au stockage. Drain borné (2 min) dans les deux cas ; au-delà : ErrCompanionDrain (auto : reporté à la réconciliation suivante ; « Recréer » : « attente de N opérations en cours »)
 // de ctx (« attente de N opérations en cours » : CompanionOps).
 func (e Engine) RecreateCompanion(ctx context.Context, auto bool) error {
-	if !e.B.user || e.B.uid == "" {
+	if !e.B.owned() || e.B.uid == "" {
 		return errors.New("backend d'utilisateur attendu")
 	}
 	c := e.supervisor()
@@ -698,7 +698,7 @@ func (e Engine) RemoveCompanion(ctx context.Context) error {
 // ReconcileCompanion : une passe de réconciliation d'un backend (au démarrage du launcher, puis chaque minute). deleted : backend supprimé → compagnon supprimé après drain ; paused : arrêté ;
 // refusé (pool au volume non partagé) : jamais créé ; sans projet : rien n'est créé ; sinon créé, démarré ou recréé s'il est obsolète, et nouvel essai des outils standard échelonné.
 func (e Engine) ReconcileCompanion(ctx context.Context, hasProjects, paused, deleted bool) error {
-	if !e.B.user || e.B.uid == "" {
+	if !e.B.owned() || e.B.uid == "" {
 		return errors.New("backend d'utilisateur attendu")
 	}
 	c := e.supervisor()

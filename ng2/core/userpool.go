@@ -188,7 +188,7 @@ func poolNames(ps map[string]PoolConf) string {
 // son conteneur est trouvé.
 func (e Engine) DiscoverUserProjectsPool() (ps []UserProject, down map[string]error, err error) {
 	down = map[string]error{}
-	if !e.B.user || !e.B.IsPool() {
+	if !e.B.owned() || !e.B.IsPool() {
 		return nil, down, errors.New("pool d'utilisateur attendu")
 	}
 	var mu sync.Mutex

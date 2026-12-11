@@ -86,7 +86,7 @@ func UserObjName(uid, cat, proj string) string {
 
 // userCommon : contrôles communs aux deux constructeurs.
 func (e Engine) userCommon(proj string, env EnvSpec) (cat, name string, err error) {
-	if !e.B.user || e.B.uid == "" {
+	if !e.B.owned() || e.B.uid == "" {
 		return "", "", errors.New("backend d'utilisateur attendu")
 	}
 	if cat, name, err = userProj(proj); err != nil {

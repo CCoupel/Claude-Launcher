@@ -158,7 +158,7 @@ func (e Engine) RecreateContainer(name string, createArgs []string, token string
 
 // recreateContainer : RecreateContainer ; beforeStart (non nil) s'exécute sur le conteneur CRÉÉ et pas encore démarré (marqueur du démarrage « fichiers seulement », #340) ; son échec annule la recréation.
 func (e Engine) recreateContainer(name string, createArgs []string, token string, wasRunning bool, now time.Time, beforeStart func(name string) error) error {
-	if !e.B.user || !userCtrRE.MatchString(name) {
+	if !e.B.owned() || !userCtrRE.MatchString(name) {
 		return errors.New("recréation : conteneur d'un projet d'utilisateur attendu")
 	}
 	if err := checkCreateArgs(createArgs); err != nil {
@@ -226,7 +226,7 @@ func (e Engine) recreateContainer(name string, createArgs []string, token string
 // jamais par le motif du nom seul (un projet « x-old-<chiffres> » n'est jamais touché, T16). Sauvegarde seule : restaurée ; les deux : doublon,
 // rien n'est supprimé ; aucune : ErrRecreateNothing.
 func (e Engine) RestoreInterrupted(name string) error {
-	if !e.B.user || !userCtrRE.MatchString(name) {
+	if !e.B.owned() || !userCtrRE.MatchString(name) {
 		return errors.New("reprise : conteneur d'un projet d'utilisateur attendu")
 	}
 	out, err := e.output(e.cmdD(userReadTimeout, "ps", "-a", "--format", "{{.Names}} {{.Labels}}"), maxListOut)

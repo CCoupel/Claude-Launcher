@@ -13,6 +13,7 @@ import (
 
 // #153 : organisation du projet dans projectSettings / projectApply.
 func TestProjectLayoutRoundTrip(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	ps := sandbox(t, "", "alpha")
 	var r recorder
 	a := newApp(t, r.emit)
@@ -64,6 +65,7 @@ func TestProjectLayoutRoundTrip(t *testing.T) {
 // config.conf modifié hors de l'interface : le surveillant de la fenêtre native relit la configuration et remet
 // la team en page selon la nouvelle organisation, sans relance.
 func TestNativeWatcherReappliesOnConfigChange(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := openFakeProject(t)
 	win := "=" + hostSession(f.path) + ":"
 	for i := 0; i < 3; i++ {

@@ -43,7 +43,7 @@ func (e Engine) newCmd(d time.Duration, argv []string) *exec.Cmd {
 
 // newCmdCtx : newCmd annulable par parent (création annulée par l'utilisateur : la commande est tuée).
 func (e Engine) newCmdCtx(parent context.Context, d time.Duration, argv []string) *exec.Cmd {
-	if !e.B.user {
+	if !e.B.owned() {
 		return platform.NoWindow(exec.Command(argv[0], argv[1:]...))
 	}
 	ctx, cancel := context.WithTimeout(parent, d)

@@ -31,6 +31,7 @@ type Emitter func(name string, data any)
 
 // App : état du launcher vu par l'interface.
 type App struct {
+	local     spaceHub      // instance de l'identité du poste (localDispatch) — transitoire, LOT-1.4
 	reveal    revealLimiter // plafond des révélations d'éléments cachés par session (#227)
 	usageGate openGate      // relevés de consommation en cours (écrivent usage.json / .err) : attendus à l'arrêt, bornés
 	openGate  openGate      // ouvertures de projet en cours (prepare : bootstrap, session) ; attendues à l'arrêt (#198)
@@ -1387,52 +1388,8 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 		return a.secretCall(src, method, raw)
 	}
 	switch method {
-	case "teamAgentSet": // #250 : sans adresse de requête, un appel web est refusé comme distant (échec fermé)
-		return a.teamAgentSet(web, raw)
 	case "clientInfo":
 		return map[string]any{"remote": web}, nil
-	case "projectSettings":
-		var in struct {
-			Path    string
-			Changes []core.ConfigChange
-		}
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return nil, fmt.Errorf("%s : arguments invalides : %v", method, err)
-		}
-		return a.projectSettings(in.Path, in.Changes)
-	case "projectApply":
-		var in struct {
-			Path     string
-			Backend  *string
-			Image    *string
-			Color    *string
-			Layout   *string
-			HideIdle *string
-			EnvTrust *string
-			Env      *struct {
-				MTime   string
-				Changes []core.ConfigChange
-			}
-		}
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return nil, fmt.Errorf("%s : arguments invalides : %v", method, err)
-		}
-		if in.EnvTrust != nil { // « Revoir » : l'entrée du registre repasse à pending (projet fermé)
-			if *in.EnvTrust != "review" {
-				return nil, fmt.Errorf("projectApply : envTrust « %s » inconnu", *in.EnvTrust)
-			}
-			if r := a.envTrustReview(in.Path); r["ok"] != true {
-				return r, nil
-			}
-			if in.Backend == nil && in.Image == nil && in.Color == nil && in.Layout == nil && in.HideIdle == nil && in.Env == nil {
-				return map[string]any{"ok": true}, nil
-			}
-		}
-		ch := core.ProjectChange{Backend: in.Backend, Image: in.Image, Color: in.Color, Layout: in.Layout, HideIdle: in.HideIdle}
-		if in.Env != nil {
-			ch.Env = &core.EnvChange{MTime: in.Env.MTime, Changes: in.Env.Changes}
-		}
-		return a.projectApply(in.Path, ch)
 	case "backendTest":
 		var in struct {
 			Backend core.BackendEntry `json:"backend"`
@@ -1499,10 +1456,6 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 			h(arg.Mode)
 		}
 		return nil, nil
-	case "cardsFor": // projet survolé ou voisin : préparé à l'avance (#130)
-		return a.prefetchCards(arg.Path), nil
-	case "open":
-		return a.open(arg.Path, core.LaunchNormal)
 	case "reattach": // #198 : rattache l'onglet à une session vivante, sans rien créer
 		if a.reattachPath(arg.Path) {
 			return map[string]any{"ok": true, "tab": arg.Path}, nil
@@ -1514,8 +1467,6 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 		return a.forceClose(arg.Path)
 	case "forceCloseConfirm":
 		return a.forceCloseConfirm(arg.Path)
-	case "close":
-		return a.askClose(arg.Path)
 	case "closeConfirm":
 		return nil, a.confirmClose(arg.Path)
 	case "detach":
@@ -1557,26 +1508,12 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 	case "create":
 		return a.create(createArgs{Base: arg.Base, Category: arg.Category, NewCategory: arg.NewCategory, Name: arg.Name,
 			Source: arg.Source, Raw: arg.Raw, Remote: arg.Remote, URL: arg.URL, Image: arg.Image, Backend: arg.Backend})
-	case "projectMoveInfo": // destination facultative (base, category, newCategory, name) : « ce qui change », sans rien écrire
-		var dest *core.MoveTarget
-		if arg.Base != "" || arg.Name != "" || arg.Category != "" {
-			dest = &core.MoveTarget{Base: arg.Base, Category: arg.Category, NewCategory: arg.NewCategory, Name: arg.Name}
-		}
-		return a.projectMoveInfo(arg.Path, dest)
 	case "projectMove":
 		return a.projectMove(moveArgs{Path: arg.Path, Base: arg.Base, Category: arg.Category, Name: arg.Name, NewCategory: arg.NewCategory})
 	case "projectDeleteInfo":
 		return a.projectDeleteInfo(arg.Path, "")
 	case "projectDelete":
 		return a.projectDelete(arg.Path, "", core.DeleteRequest{Token: arg.Token, DeleteStorage: arg.DeleteStorage, AcceptUnverified: arg.AcceptUnverified, ConfirmName: arg.ConfirmName})
-	case "projectMoveResume":
-		return a.projectMoveResume(arg.ID)
-	case "projectMoveAbort":
-		return a.projectMoveAbort(arg.ID)
-	case "envTrustInfo":
-		return a.envTrustInfo(arg.Path)
-	case "envTrustAnswer":
-		return a.envTrustAnswer(arg.Path, arg.Choice, arg.SHA)
 	case "createCancel":
 		return a.createCancel(arg.Job)
 	case "initProposalAnswer":
@@ -1588,8 +1525,6 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 		return a.projectCategories(arg.Base)
 	case "categoryCreate":
 		return a.categoryCreate(arg.Base, arg.Category)
-	case "execApply":
-		return a.execApply(arg.Path, arg.Image, arg.Backend, arg.OpenNext)
 	case "termInput":
 		select {
 		case <-a.quit: // plus aucune écriture vers un terminal après l'arrêt (#221)
@@ -1683,8 +1618,6 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 			iface = "web"
 		}
 		return a.secretReveal(iface, web, "native", raw)
-	case "backendStates": // états et charge des pools, depuis le cache du diagnostic
-		return a.backendStates(), nil
 	case "quit":
 		return nil, a.quitApp(arg.Mode)
 	case "launcherInfo": // #219 : binaire remplacé, version installée, processus anciens
@@ -1696,7 +1629,17 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 	case "webUIRegen": // jeton régénéré : sessions et flux des navigateurs révoqués
 		return a.webUIRegen(), nil
 	}
+	if userMethods[method] { // gestion de projet : UNE implémentation, celle de l'instance de l'identité (contrat v8 §1.3)
+		return a.localDispatch(web, method, raw)
+	}
 	return nil, fmt.Errorf("appel inconnu : %s", method)
+}
+
+// localDispatch : transitoire (LOT-1.2, jusqu'au LOT-1.4 qui donne au mode poste l'identité A/B) — les méthodes de projet d'un appel sans identité de
+// requête (fenêtre native, interface web sans proxy) sont traitées par l'instance de l'identité par défaut du poste.
+func (a *App) localDispatch(web bool, method string, raw json.RawMessage) (any, error) {
+	u := a.local.get(core.AdminIdentity(), "")
+	return u.dispatch(webCall{Remote: web}, method, raw)
 }
 
 func (a *App) term(path string) *projTerm {

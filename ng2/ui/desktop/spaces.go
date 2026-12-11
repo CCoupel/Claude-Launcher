@@ -251,7 +251,7 @@ var userMethods = map[string]bool{
 	"githubTokenStatus": true, "githubTokenMode": true, "githubPatSet": true, "githubPatDelete": true,
 	"claudeTokenStatus": true, "claudeTokenSet": true, "claudeTokenDelete": true, "claudeUsageRefresh": true,
 	"select": true, "cardsFor": true, "refresh": true, "refreshProject": true, "projectPurge": true, "open": true, "close": true, "detach": true, "forceClose": true, "closeConfirm": true, "forceCloseConfirm": true, "envTrustAnswer": true, "termInput": true, "termResize": true, "termFocus": true, "termZoom": true, "resizePane": true, "launchInput": true, "termSync": true, "projectMove": true, "projectDelete": true, "projectDeleteInfo": true, "newInfo": true, "projectBases": true, "projectCategories": true, "categoryCreate": true, "create": true, "createCancel": true, "initProposalAnswer": true,
-	"projectSettings": true, "projectApply": true,
+	"projectSettings": true, "projectApply": true, "teamAgentSet": true,
 	"tools": true, "teamToggle": true, "envTrustInfo": true, "projectMoveInfo": true, "projectMoveResume": true, "projectMoveAbort": true, "reattach": true, "rescan": true, "relayout": true,
 }
 
@@ -291,6 +291,8 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return nil, fmt.Errorf("%s : %s", method, msgNoSpaceMethod)
 	}
 	switch method {
+	case "teamAgentSet": // #250 : réglage réservé à la fenêtre native (fichiers agents du projet : par le compagnon, LOT-1.3) ; refusé comme distant (échec fermé)
+		return map[string]any{"ok": false, "remote": true, "msg": "réglage réservé à la fenêtre native"}, nil
 	case "backendSecretSet", "backendSecretGet", "backendSecretDelete":
 		return u.secretCall(c, method, raw)
 	case "backendTest":

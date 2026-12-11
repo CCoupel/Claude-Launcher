@@ -337,7 +337,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if out == nil {
 		out = io.Discard
 	}
-	if !e.B.user {
+	if !e.B.owned() {
 		return CtrOpen{}, errors.New("backend d'utilisateur attendu")
 	}
 	if e.B.IsPool() { // pool de l'utilisateur (#285) : machine du projet (conteneur trouvé), sinon la moins chargée hors drain — règles de la v6

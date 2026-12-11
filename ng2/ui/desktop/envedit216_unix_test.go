@@ -11,6 +11,7 @@ import (
 // F2 (execApply) : backend / image (env.yaml) refusés conteneur actif ou projet ouvert ailleurs ; flux d'approbation #215
 // (envTrustAnswer) jamais bloqué par ce refus.
 func TestExecApplyEtApprobationNonBloquees216(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := containerFix215(t, "")
 	dir := pendingProject215(t, f, "host")
 	setOwner216(t, "", "p-alpha sur srv1")

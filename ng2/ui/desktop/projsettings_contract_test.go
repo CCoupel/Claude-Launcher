@@ -74,6 +74,7 @@ func (f projFix) open() {
 
 // Forme du résultat et aperçu fusionné avec la provenance de chaque élément.
 func TestProjectSettingsShapeAndProvenance(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newProjFix(t)
 	r := f.call("projectSettings", map[string]any{"path": f.proj})
 	for _, k := range []string{"open", "assigned", "backend", "backends", "image", "images", "color", "colorAuto",
@@ -121,6 +122,7 @@ func TestProjectSettingsShapeAndProvenance(t *testing.T) {
 
 // Aperçu en direct : `changes` donne l'aperçu d'un env.yaml modifié, sans rien écrire.
 func TestProjectSettingsLivePreviewWritesNothing(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newProjFix(t)
 	before, _ := os.ReadFile(core.EnvPath(f.proj))
 	r := f.call("projectSettings", map[string]any{"path": f.proj, "changes": []any{

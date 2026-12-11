@@ -184,7 +184,7 @@ func SetCompanionCreateWaitForTest(wait, every time.Duration) func() {
 // awaitCompanion : le compagnon est créé s'il manque puis ATTENDU jusqu'à Usable(), dans la limite de companionCreateWait ; progression visible, annulable par ctx ; un état terminal (erreur, pause, refus) ou le délai
 // = erreur nommée (rien n'a été créé). Appelé AVANT toute création d'objet du projet.
 func (e Engine) awaitCompanion(ctx context.Context, progress func(string, int)) error {
-	if !e.B.user || e.B.uid == "" {
+	if !e.B.owned() || e.B.uid == "" {
 		return nil
 	}
 	if st := e.RefreshCompanionState(ctx); st.Usable() {

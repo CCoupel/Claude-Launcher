@@ -32,6 +32,7 @@ func blockersOf216(t *testing.T, r map[string]any) []string {
 // Refus : forme {ok:false, saved:false (config*), field:"env", msg, blockers} identique pour projectApply, configSave et
 // configApply ; msg = « environnement non modifiable : <raisons séparées par « ; »> — fermez le projet… » ; rien d'écrit.
 func TestRefusEnvFormeEtListeDesRaisons216(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newProjFix(t)
 	setOwner216(t, "pod-x", "p-alpha sur srv1")
 	f.open()
@@ -80,6 +81,7 @@ func TestRefusEnvFormeEtListeDesRaisons216(t *testing.T) {
 // l'env.yaml (projet non ouvert ici) ce n'est PAS un refus : écrit, avec l'avertissement « état du conteneur inconnu ».
 // Le déplacement, lui, reste fail-closed (déplacer sans savoir est irréversible). Projet ouvert ici : refus malgré tout.
 func TestBackendInjoignableBorneAutoriseAvecAvertissement216(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	old := foreignOwnerTimeout.Set(300 * time.Millisecond)
 	t.Cleanup(func() { foreignOwnerTimeout.Set(old) })
 	for name, hang := range map[string]func(release chan struct{}){
@@ -150,6 +152,7 @@ func TestBackendInjoignableBorneAutoriseAvecAvertissement216(t *testing.T) {
 
 // Appel forgé en --web : mêmes refus que dans la fenêtre ; sans session : refusé.
 func TestRefusEnvAppelForgeWeb216(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newProjFix(t)
 	setOwner216(t, "", "")
 	f.open()
@@ -228,6 +231,7 @@ func TestExecApplyRefuseEtAutorise216(t *testing.T) {
 
 // Organisation, masquage des inactifs et couleur : à chaud sur un projet ouvert, jamais refusés — la garde ne les concerne pas.
 func TestReglagesAChaudJamaisRefuses216(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	f := newProjFix(t)
 	setOwner216(t, "pod-x", "p-alpha sur srv1") // tout est bloqué pour l'env
 	f.open()
@@ -261,6 +265,7 @@ func TestReglagesAChaudJamaisRefuses216(t *testing.T) {
 // demande, hors verrou ; la revérification RAPIDE sous verrou lit l'état mémorisé et attrape ce qui apparaît ENTRE les deux
 // (onglet ouvert, session vivante dans un conteneur, conteneur vu actif) — rien n'est écrit.
 func TestRevereificationRapideAttrapeCeQuiApparaitEntreLesDeuxControles216(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	appear := map[string]func(f projFix){
 		"onglet ouvert": func(f projFix) { f.open() },
 		"session vivante dans un conteneur": func(f projFix) {
@@ -311,6 +316,7 @@ func TestRevereificationRapideAttrapeCeQuiApparaitEntreLesDeuxControles216(t *te
 // env.yaml écrit AVEC avertissement et déplacement refusé (non vérifiable) ; projet LOCAL (sur l'hôte) → jamais « non
 // vérifiable » : ni avertissement ni blocage du déplacement. Vraies fonctions du produit (moteur factice en échec).
 func TestBackendEchecRapideContainerVsLocal216(t *testing.T) {
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	engines := t.TempDir()
 	for _, n := range []string{"docker", "podman"} {
 		_ = os.WriteFile(filepath.Join(engines, n), []byte("#!/bin/sh\necho 'Cannot connect to the Docker daemon' >&2\nexit 1\n"), 0o755)

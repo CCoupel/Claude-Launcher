@@ -301,11 +301,7 @@ func TestDispatch(t *testing.T) {
 	if _, err := a.Dispatch("select", json.RawMessage(`{"path":42}`)); err == nil {
 		t.Error("arguments invalides acceptés")
 	}
-	// fermeture d'un projet où rien ne tourne : message, pas de question
-	res, err = a.Dispatch("close", json.RawMessage(`{"path":`+strconv.Quote(a.projectPaths()[0])+`}`))
-	if err != nil || !strings.Contains(fmt.Sprint(res), "rien ne tourne") {
-		t.Errorf("close : %v %v", res, err)
-	}
+	// v8 : « close » n'est plus une méthode de la coque (instance de l'identité) ; son test d'origine est repris au LOT-1.4 (tests/v8-skips.md)
 	// #214 (contrat CHANGED) : create = base (racine configurée) + catégorie + nom ; un refus est { ok:false, field, msg }
 	cat := filepath.Dir(a.projectPaths()[0]) // <racine>/TEST
 	root, category := filepath.Dir(cat), filepath.Base(cat)

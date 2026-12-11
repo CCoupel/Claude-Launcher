@@ -68,13 +68,14 @@ type webBridge struct {
 	lastStamp time.Time            // dernière date attribuée à une session (strictement croissante : voir stamp)
 	sessions  map[string]time.Time // identifiants de session en mémoire → dernier usage (le cookie porte l'un d'eux, jamais le jeton)
 
-	subMu   sync.Mutex // abonnés SSE : jamais tenu en même temps que mu, jamais pendant une attente
-	subs    map[chan []byte]bool
-	subSess map[chan []byte]string // session de chaque abonné : fermé avec elle (expiration, éviction, révocation)
-	subAcct map[chan []byte]string // compte admin de chaque abonné de l'App commune (personnalisation de l'état, J3)
-	subUID  map[chan []byte]string // espace de chaque abonné d'un utilisateur (v7.1.0) ; absent : espace de l'admin (App commune)
-	spaces  spaceHub               // instances d'état d'interface des utilisateurs (spaces.go)
-	active  atomic.Int32           // gestionnaires de flux vivants (jusqu'à leur vraie sortie, même retirés de subs)
+	subMu    sync.Mutex // abonnés SSE : jamais tenu en même temps que mu, jamais pendant une attente
+	subs     map[chan []byte]bool
+	subSess  map[chan []byte]string // session de chaque abonné : fermé avec elle (expiration, éviction, révocation)
+	subAcct  map[chan []byte]string // compte admin de chaque abonné de l'App commune (personnalisation de l'état, J3)
+	subUID   map[chan []byte]string // identité de chaque abonné (son instance) ; absent : aucun espace (App commune seulement)
+	subShell map[chan []byte]bool   // abonnés qui reçoivent AUSSI les évènements de la coque (App commune) : les admins (capacité server)
+	spaces   spaceHub               // instances d'état d'interface des utilisateurs (spaces.go)
+	active   atomic.Int32           // gestionnaires de flux vivants (jusqu'à leur vraie sortie, même retirés de subs)
 }
 
 const (
@@ -167,6 +168,22 @@ func injectBase(page []byte, base string) []byte {
 		return append(append(append([]byte{}, page[:i[1]]...), tag...), page[i[1]:]...)
 	}
 	return append(append([]byte{}, tag...), page...)
+}
+
+// adminShellMethods : méthodes que l'admin garde sur la coque (App commune) : l'Administration (configuration de la plateforme, secrets et test des backends de la plateforme).
+var adminShellMethods = map[string]bool{
+	"configFiles": true, "configOpen": true, "configValidate": true, "configSave": true, "configModel": true, "configApply": true,
+	"backendSecretSet": true, "backendSecretGet": true, "backendSecretDelete": true, "backendTest": true,
+	"claudeTokenStatus": true, "claudeTokenSet": true, "claudeTokenDelete": true, "claudeUsageRefresh": true, // jeton Claude du compte : repli sur les identifiants du hub (adminclaude.go), mutualisé plus tard
+}
+
+// instanceServes : la méthode est traitée par l'instance de l'identité. Sans la capacité server : toujours (les méthodes hors de userMethods y sont refusées).
+// Avec elle : les méthodes de userMethods, sauf les écrans d'Administration ; les autres (méthodes server) vont à la coque.
+func instanceServes(sp core.Identity, method string) bool {
+	if !sp.IsAdmin() {
+		return true
+	}
+	return userMethods[method] && !adminShellMethods[method]
 }
 
 type ctxKey struct{}
@@ -295,6 +312,7 @@ func (w *webBridge) dropSubs(ids ...string) {
 			delete(w.subs, ch)
 			delete(w.subSess, ch)
 			delete(w.subUID, ch)
+			delete(w.subShell, ch)
 			close(ch)
 		}
 	}
@@ -397,7 +415,7 @@ func (w *webBridge) sendTo(uid string, b []byte) {
 	defer w.subMu.Unlock()
 	per := map[string][]byte{} // état personnalisé par compte admin (J3), calculé une fois par compte
 	for ch := range w.subs {
-		if w.subUID[ch] != uid {
+		if w.subUID[ch] != uid && !(uid == "" && w.subShell[ch]) {
 			continue
 		}
 		out := b
@@ -417,6 +435,7 @@ func (w *webBridge) sendTo(uid string, b []byte) {
 			delete(w.subs, ch)
 			delete(w.subSess, ch)
 			delete(w.subUID, ch)
+			delete(w.subShell, ch)
 			close(ch)
 		}
 	}
@@ -806,8 +825,12 @@ func (w *webBridge) handler() http.Handler {
 			http.Error(rw, serr.Error(), http.StatusBadRequest)
 			return
 		}
-		if sp := spaceOf(r); !sp.IsAdmin() { // instance de l'utilisateur : ses méthodes seulement, jamais l'App commune
-			u := w.spaces.get(sp, id.Login)
+		if sp := spaceOf(r); instanceServes(sp, req.Method) { // instance de l'identité : une seule implémentation des méthodes de projet, admin comprise
+			login := ""
+			if id != nil {
+				login = id.Login
+			}
+			u := w.spaces.get(sp, login)
 			note := func(cat string) {
 				op := req.Method
 				if w.audit != nil && cat != "" {
@@ -890,19 +913,27 @@ func (w *webBridge) handler() http.Handler {
 		}
 		w.subs[ch], w.subSess[ch] = true, sid
 		var userInst *userSpace
-		if sp := spaceOf(r); !sp.IsAdmin() { // flux d'un utilisateur : ses évènements seulement (jamais ceux de l'App commune)
-			if w.subUID == nil {
-				w.subUID = map[chan []byte]string{}
-			}
-			w.subUID[ch] = sp.ID
-			userInst = w.spaces.get(sp, identityOf(r).Login)
-			userInst.clients.Add(1)
-		}
 		adminID := identityOf(r)
+		sp := spaceOf(r)
+		login := ""
+		if adminID != nil {
+			login = adminID.Login
+		}
+		if w.subUID == nil {
+			w.subUID = map[chan []byte]string{}
+		}
+		w.subUID[ch] = sp.ID // une instance par identité, admin comprise : ses évènements de projet
+		if sp.IsAdmin() {    // capacité server : la coque (App commune) en plus
+			if w.subShell == nil {
+				w.subShell = map[chan []byte]bool{}
+			}
+			w.subShell[ch] = true
+		}
+		userInst = w.spaces.get(sp, login)
+		userInst.clients.Add(1)
 		w.subMu.Unlock()
-		if userInst != nil {
-			defer func() { userInst.touch(); userInst.clients.Add(-1) }()
-		} else if adminID != nil && adminID.Role == core.RoleAdmin && w.app != nil { // abonné admin : son compte (résolu hors verrou) personnalise l'état envoyé à ce flux
+		defer func() { userInst.touch(); userInst.clients.Add(-1) }()
+		if sp.IsAdmin() && adminID != nil && adminID.Role == core.RoleAdmin && w.app != nil { // abonné admin : son compte (résolu hors verrou) personnalise l'état envoyé à ce flux
 			go w.attachAdminSub(ch, *adminID)
 		}
 		defer func() {
@@ -911,6 +942,7 @@ func (w *webBridge) handler() http.Handler {
 				delete(w.subs, ch)
 				delete(w.subSess, ch)
 				delete(w.subUID, ch)
+				delete(w.subShell, ch)
 				close(ch)
 			}
 			w.subMu.Unlock()

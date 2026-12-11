@@ -597,6 +597,10 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 	case "cardsFor":
 		return u.cardFor(a.Path), nil
 	case "refresh", "refreshProject":
+		if method == "refresh" && a.Path == "" { // F5 : rafraîchissement global, l'état se recompose au prochain relevé
+			u.pushState()
+			return nil, nil
+		}
 		return u.refreshProject(a.Path)
 	case "projectPurge":
 		return u.projectPurge(a)

@@ -94,7 +94,7 @@ func (b BackendConf) hasKubeconfig() bool { return b.K8s() && b.Kubeconfig.set()
 // sain à l'usage. Un chemin sous une zone partagée est refusé. Le chemin est rendu même si le fichier manque :
 // kubectl échoue alors (aucun repli).
 func (b BackendConf) kubeconfigFile() (string, error) {
-	if b.user { // backend d'utilisateur : SON coffre seulement (users/<uid>/vault/<backend>/kubeconfig), jamais le coffre commun (S16)
+	if b.owned() { // backend d'utilisateur : SON coffre seulement (users/<uid>/vault/<backend>/kubeconfig), jamais le coffre commun (S16)
 		if !b.Kubeconfig.Vault {
 			return "", errors.New("kubeconfig: true obligatoire pour un backend d'utilisateur (aucun repli sur le ServiceAccount du launcher)")
 		}
@@ -163,16 +163,16 @@ func (b BackendConf) kubeconfigArgs() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if b.user { // fichier du coffre : régulier, pas un lien symbolique, droits ≤ 0600 (S23)
+	if b.owned() { // fichier du coffre : régulier, pas un lien symbolique, droits ≤ 0600 (S23)
 		if serr := safeVaultFile(f); serr != nil {
 			return nil, errors.New("kubeconfig de l'utilisateur absent ou refusé (lien symbolique, droits trop larges)")
 		}
 	}
 	raw, rerr := os.ReadFile(f)
-	if rerr != nil && b.user { // utilisateur : jamais « kubectl échoue seul » (aucun repli possible) — kubectl n'est pas lancé
+	if rerr != nil && b.owned() { // utilisateur : jamais « kubectl échoue seul » (aucun repli possible) — kubectl n'est pas lancé
 		return nil, errors.New("kubeconfig de l'utilisateur absent ou illisible : le déposer dans les réglages du backend")
 	}
-	if rerr == nil && b.user { // utilisateur : mêmes contrôles qu'au dépôt, serveurs revérifiés (résolution mise en cache)
+	if rerr == nil && b.owned() { // utilisateur : mêmes contrôles qu'au dépôt, serveurs revérifiés (résolution mise en cache)
 		if perr := userKubeconfigRecheck(raw); perr != nil {
 			return nil, perr
 		}

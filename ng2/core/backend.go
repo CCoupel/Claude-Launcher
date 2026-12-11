@@ -427,7 +427,7 @@ type BackendConf struct {
 	implicit   bool              // host ajouté sans déclaration sous Windows (addImplicitHost)
 	// backend DÉCLARÉ PAR UN UTILISATEUR (Space.LoadBackends) : son coffre est vault (users/<uid>/vault), jamais le coffre commun de
 	// l'admin (S16) ; jamais de repli sur le ServiceAccount du launcher ni sur ~/.kube/config (S15)
-	user  bool
+	user  bool      // déclaré par l'identité (platformShare) ; l'appartenance à une identité se lit par owned()
 	gate  *UserGate // backend d'utilisateur : plafond d'exec de l'utilisateur (appels de pool, #285) ; nil hors espace d'utilisateur
 	vault string
 	// image du compagnon de fichiers (v7.2.0) : defaults.image de l'utilisateur (posée par Space.LoadBackends) ; vide : image par défaut de la plateforme
@@ -965,7 +965,7 @@ func (e Engine) cli(args ...string) []string { return e.cliT(false, args...) }
 // Par ssh, la commande distante est une seule chaîne passée au shell distant :
 // chaque argument y est protégé.
 func (e Engine) cliT(tty bool, args ...string) []string {
-	if e.B.user && (e.B.Type == "docker" || e.B.Type == "podman") {
+	if e.B.owned() && (e.B.Type == "docker" || e.B.Type == "podman") {
 		return e.userCli(args)
 	}
 	switch e.B.Type {
@@ -1124,7 +1124,7 @@ func (e Engine) Ensure(proj string, env EnvSpec, log io.Writer) (string, error) 
 	if err := refusalErr(e.B); err != nil {
 		return "", err
 	}
-	if e.B.user { // backend d'utilisateur : constructeurs dédiés, jamais le chemin de l'admin
+	if e.B.owned() { // backend d'utilisateur : constructeurs dédiés, jamais le chemin de l'admin
 		return e.ensureUser(proj, env, log)
 	}
 	if e.B.K8s() {
@@ -1181,7 +1181,7 @@ func (e Engine) Ensure(proj string, env EnvSpec, log io.Writer) (string, error) 
 }
 
 func (e Engine) runArgs(name, proj string, env EnvSpec) ([]string, error) {
-	if e.B.user { // constructeur DÉDIÉ : jamais l'argv du backend de l'admin (liste blanche fermée, non root)
+	if e.B.owned() { // constructeur DÉDIÉ : jamais l'argv du backend de l'admin (liste blanche fermée, non root)
 		return e.userRunArgs(name, proj, env)
 	}
 	// chemins et identité vus du moteur (pathmap.go ; Linux : inchangés)
@@ -1273,7 +1273,7 @@ func ensureSharedConfig() error {
 // ExecArgv : commande exécutée dans le conteneur ; root : en root, sinon en
 // utilisateur de l'hôte (uid:gid) ; tty : terminal interactif (attach).
 func (e Engine) ExecArgv(name string, root, tty bool, argv ...string) []string {
-	if e.B.user { // backend d'utilisateur : JAMAIS un exec en root (le paramètre root est ignoré), sous l'uid du traitement
+	if e.B.owned() { // backend d'utilisateur : JAMAIS un exec en root (le paramètre root est ignoré), sous l'uid du traitement
 		return e.userExecArgv(name, tty, argv...)
 	}
 	if e.B.K8s() {
@@ -1322,7 +1322,7 @@ func ctrUIDGID() string {
 func (e Engine) Output(name string, argv ...string) (string, error) {
 	a := e.ExecArgv(name, false, false, argv...)
 	c := e.newCmd(userCmdTimeout, a)
-	if e.B.user { // sortie bornée : un conteneur hostile ne remplit pas la mémoire du launcher
+	if e.B.owned() { // sortie bornée : un conteneur hostile ne remplit pas la mémoire du launcher
 		b, err := readBounded(c, maxSmallOut)
 		return strings.TrimSpace(string(b)), err
 	}
@@ -1452,3 +1452,6 @@ var (
 	dns1123Sub   = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
 	k8sContextRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,252}$`)
 )
+
+// owned : le backend sert une identité (contrat v8 : admin comprise) — constructeurs, coffre, étiquettes et uid dédiés ; l'uid de l'identité fait foi.
+func (b BackendConf) owned() bool { return b.user || b.uid != "" }

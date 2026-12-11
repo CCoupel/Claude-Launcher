@@ -31,7 +31,7 @@ import (
 func (b BackendConf) K8s() bool { return b.Type == "k8s" }
 
 func (e Engine) kubectl(args ...string) []string {
-	if e.B.user { // backend d'utilisateur : kubeconfig de SON coffre et namespace déclaré, sinon kubectl n'est pas lancé (S15, S30)
+	if e.B.owned() { // backend d'utilisateur : kubeconfig de SON coffre et namespace déclaré, sinon kubectl n'est pas lancé (S15, S30)
 		ka, err := e.B.kubeconfigArgs()
 		if err != nil {
 			return kubectlRefused(err)
@@ -173,7 +173,7 @@ func (e Engine) k8sPodCurrent(pod string, env EnvSpec) bool {
 }
 
 func (e Engine) k8sEnsure(proj string, env EnvSpec, log io.Writer) (string, error) {
-	if e.B.user {
+	if e.B.owned() {
 		return e.ensureUser(proj, env, log)
 	}
 	if err := e.checkShared(proj); err != nil {
@@ -333,7 +333,7 @@ func (e Engine) sharedMounts(paths ...string) (mounts, vols []map[string]any, er
 }
 
 func (e Engine) k8sManifest(proj string, env EnvSpec) ([]byte, error) {
-	if e.B.user { // constructeur DÉDIÉ : jamais placePod ni withResources (liste blanche fermée, non root)
+	if e.B.owned() { // constructeur DÉDIÉ : jamais placePod ni withResources (liste blanche fermée, non root)
 		return e.userManifest(proj, env)
 	}
 	// chemins et identité vus du pod (pathmap.go ; Linux : inchangés)
