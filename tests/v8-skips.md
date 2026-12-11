@@ -5,32 +5,25 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | Test | Fichier | Lot cible |
 |---|---|---|
 | TestApprobationSuitLeProjet216 | core/projectmove216_test.go | LOT-1.4 |
-| TestAucunScellementSiLeDepotAChangeAvantLEcriture | core/envtrust_test.go | LOT-1.4 |
 | TestBackendEchecRapideContainerVsLocal216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestBackendImageNonVerifiableRefuse216 | ui/desktop/envedit216_test.go | LOT-1.4 |
 | TestBackendInjoignableBorneAutoriseAvecAvertissement216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestBackendTestAndStatesCalls | ui/desktop/config_struct_test.go | LOT-1.4 |
 | TestCloneAvecEnvYamlEcritPending215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
-| TestCloneSansEnvAvecSocleResteNone | core/envtrust_test.go | LOT-1.4 |
 | TestCloneSansEnvAvecSocleResteNone215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestCloneSansEnvAvecSocleResteNone215 | ui/tmux/source215_test.go | LOT-1.4 |
-| TestCloneSansEnvEnregistreNone | core/envtrust_test.go | LOT-1.4 |
 | TestCloneSansEnvYamlEnregistreNoneEtEnvApparuRedemande215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestConf275ReglagesEtEnvYAMLParExec | ui/desktop/userconf_test.go | LOT-1.4 |
 | TestDeplacementsSimultanesDuMemeProjet216 | core/projectmove216_test.go | LOT-1.4 |
 | TestDesktopWebOriginPerCall | ui/desktop/web163_test.go | LOT-1.4 |
 | TestDesktopWebTwoClientsShareState | ui/desktop/web163_test.go | LOT-1.4 |
-| TestEmpreinteSuitLesEcrituresDuLauncher | core/envtrust_test.go | LOT-1.4 |
 | TestEntreePosAvantLeCloneEtRetireeSurEchec215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestEnvLockedAffichage216 | ui/desktop/envedit216_test.go | LOT-1.4 |
 | TestEnvLockedAffichageConteneurEtAutreLauncher216 | ui/desktop/envedit216_test.go | LOT-1.4 |
 | TestEnvTrustAcceptEnvBrutApresRevoir215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestEnvTrustAnswerAcceptIgnoreCancel215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestEnvTrustInfoContenuEtRisque215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
-| TestEnvTrustMarqueurDuDepotIgnore | core/envtrust_test.go | LOT-1.4 |
-| TestEnvTrustPendingApresClone | core/envtrust_test.go | LOT-1.4 |
 | TestEnvTrustRegistrePartageSousLaRacine215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
-| TestEnvTrustReponses | core/envtrust_test.go | LOT-1.4 |
 | TestEnvTrustScriptsDuDepotSignales215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestEnvTrustTextesDuDepotNeSontJamaisDuHTML215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestEnvYamlBackendInjoignableAutoriseAvecAvertissement216 | ui/desktop/envedit216_test.go | LOT-1.4 |
@@ -42,7 +35,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestGardeEstAbsentSurHoteEtProjetDeConfiance215 | ui/tmux/trustguard215_test.go | LOT-1.4 |
 | TestGate353DecouvertePerimeeSansEffetSurLesFichiers | ui/desktop/usergate353_test.go | LOT-1.4 |
 | TestHideIdlePrioriteProjetSurGlobal209 | ui/desktop/hideidle209_test.go | LOT-1.4 |
-| TestIgnoreSansSocleEtF2ConteneurPrendLeSocleCourant | core/envtrust_test.go | LOT-1.4 |
 | TestLayoutAppliedBeforeConfigIsWritten | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestLayoutRolledBackWhenConfigCannotBeWritten | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestLayoutToggleRelayoutsImmediately | ui/desktop/layout153_latency_test.go | LOT-1.4 |
@@ -76,10 +68,7 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestRapidTogglesLastClickWins | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestRefusEnvAppelForgeWeb216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestRefusEnvFormeEtListeDesRaisons216 | ui/desktop/envguard216_test.go | LOT-1.4 |
-| TestRegistreBakAvantEcriture | core/envtrust_test.go | LOT-1.4 |
 | TestRegistreIllisibleCoque215 | ui/tmux/trustguard215_test.go | LOT-1.4 |
-| TestRegistreIllisibleEchecFerme | core/envtrust_test.go | LOT-1.4 |
-| TestRegistreIllisibleMessageDeReprise | core/envtrust_test.go | LOT-1.4 |
 | TestRegistreIllisibleOuvertureRefusee215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestReglagesAChaudJamaisRefuses216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestRelayoutUsesOneConfigSnapshot | ui/desktop/layout153_latency_test.go | LOT-1.4 |
@@ -88,7 +77,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestRevereificationRapideAttrapeCeQuiApparaitEntreLesDeuxControles216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestRevoirDepuisF2215 | ui/tmux/trustguard215_test.go | LOT-1.4 |
 | TestRunWebServerModeStartsAndQuits | ui/desktop/web183_cov_test.go | LOT-1.4 |
-| TestScellementSurLesOctetsEcrits | core/envtrust_test.go | LOT-1.4 |
 | TestShareDeadOneAbandonedWritePerFile220 | ui/desktop/share220_test.go | LOT-1.4 |
 | TestShareDeadResumesAutomatically220 | ui/desktop/share220_test.go | LOT-1.4 |
 | TestShareDeadToggleErrorsWithinTimeout220 | ui/desktop/share220_test.go | LOT-1.4 |
@@ -105,7 +93,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestToggleWithUnreadableWindowIsRetried | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestTransportFailureIsNotATmuxRefusal | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestTrustIllisibleNeBloquePasUnProjetSansEnv | core/projectmove216r_test.go | LOT-1.4 |
-| TestUndoRetireLEntreeAvantClone | core/envtrust_test.go | LOT-1.4 |
 | TestTeamAgentSetWebDistantRefuse250 | ui/desktop/team250_web_test.go | LOT-1.4 |
 | TestTeamAgentSetWebProxyRefuse250 | ui/desktop/team250_web_test.go | LOT-1.4 |
 
