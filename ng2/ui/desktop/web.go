@@ -190,6 +190,20 @@ func instanceServes(sp core.Identity, method string, args json.RawMessage) bool 
 	return userMethods[method] && !adminShellMethods[method]
 }
 
+// shellForeignProject : les méthodes de la coque (adminShellMethods) résolvent un projet dans l'espace de l'identité du POSTE (App.configProject). Un autre compte à capacité
+// admin n'a pas les projets `host/…` du poste (même règle que l'ouverture d'un projet `host` : identité du poste) : tout « path » de projet lui est refusé, nommément.
+// Ses fichiers globaux (sans path) restent servis. Rend le motif du refus, "" si l'appel est permis.
+func shellForeignProject(sp core.Identity, method string, args json.RawMessage) string {
+	if sp.ID == core.StationIdentity().ID || !adminShellMethods[method] {
+		return ""
+	}
+	var in struct{ Path string }
+	if json.Unmarshal(args, &in) == nil && in.Path != "" {
+		return "projet de l'hôte réservé à l'identité du poste"
+	}
+	return ""
+}
+
 // backendsScreen : l'appel vise la page « Backends » de l'IDENTITÉ : éditeur de SON backends.yaml, et secrets / test d'un backend qui n'est pas déclaré par la plateforme.
 // Les secrets et le test d'un backend de la PLATEFORME (clés ssh, kubeconfig, known_hosts du hub) restent à la coque : l'admin garde ces capacités (le fichier de la
 // plateforme, lui, ne s'édite plus dans l'interface).
@@ -909,6 +923,11 @@ func (w *webBridge) handler() http.Handler {
 				rw.WriteHeader(http.StatusTooManyRequests)
 			}
 			_ = json.NewEncoder(rw).Encode(out)
+			return
+		}
+		if why := shellForeignProject(spaceOf(r), req.Method, req.Args); why != "" { // coque = identité du POSTE : un autre compte admin n'y édite pas les projets du poste
+			rw.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(rw).Encode(map[string]any{"result": refusal("path", "forbidden", why)})
 			return
 		}
 		target, r1 := w.app.r1Info(req.Method, req.Args)
