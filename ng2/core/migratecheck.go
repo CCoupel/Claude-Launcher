@@ -368,11 +368,8 @@ func (s *migScan) config() {
 			s.add(MigConfig, MigInfo, "", f+" : ignoré par la v8 (conservé tel quel, lecture seule pour les affectations)", "")
 		}
 	}
-	if b, err := os.ReadFile(filepath.Join(cfg, "config.conf")); err == nil && !bytes.Contains(b, []byte(`IDENTITY="local-admin"`)) {
-		s.add(MigConfig, MigAction, "", "hub serveur : mode B à poser (CL_ROOT_BASE=<racine>, IDENTITY=local-admin) ; sans identité le hub refuse de démarrer", "CL_ROOT_BASE="+s.opts.Root+" IDENTITY=local-admin")
-	} else if err != nil {
-		s.add(MigConfig, MigAction, "", "hub serveur : mode B à poser (CL_ROOT_BASE=<racine>, IDENTITY=local-admin)", "CL_ROOT_BASE="+s.opts.Root+" IDENTITY=local-admin")
-	}
+	// config.conf n'est PAS ouvert (il peut porter un jeton) : l'action sur le hub est toujours listée
+	s.add(MigConfig, MigAction, "", "hub serveur : mode B à poser (CL_ROOT_BASE=<racine>, IDENTITY=local-admin) ; sans identité le hub refuse de démarrer", "CL_ROOT_BASE="+s.opts.Root+" IDENTITY=local-admin")
 	s.add(MigConfig, MigInfo, "", "ordre : migrer les projets (#300) PUIS déployer le binaire v8 ; compagnons 7.2.0 à recréer par la v8 (labels cl.user)", "")
 }
 
