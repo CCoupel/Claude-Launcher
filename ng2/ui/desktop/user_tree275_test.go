@@ -60,11 +60,7 @@ func TestEcransAdminInchanges275(t *testing.T) {
 	if strings.Contains(string(css), ".row.empty { position: static") {
 		t.Error("style.css : la ligne « aucun projet » de l'admin ne doit pas être restylée")
 	}
-	for i, l := range strings.Split(string(set), "\n") {
-		if strings.Contains(l, "aucun changement à enregistrer") && !strings.Contains(l, "stUserSpace()") {
-			t.Errorf("settings.js:%d : « aucun changement à enregistrer » doit rester propre à l'espace utilisateur : %s", i+1, strings.TrimSpace(l))
-		}
-	}
+	_ = set // v8 : « aucun changement à enregistrer » vaut pour toutes les identités (plus d'écran admin d'origine)
 }
 
 // #275 (GATE LOT-3.2) : aucune pastille de backend sur les projets de l'utilisateur — l'écran est celui de l'admin.

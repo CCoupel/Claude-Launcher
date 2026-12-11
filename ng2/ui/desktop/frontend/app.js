@@ -562,10 +562,10 @@ function badgeCells(r) {
 // Source : `space.empty` de la réponse `init` (le serveur reste seul juge).
 let whoSpace = null; // `space` de init/clientInfo : { admin:false, login, backends[], empty, error?, administration? } (toutes identités)
 // v8 (#297) : une seule pile de projets pour TOUTES les identités, admin comprise ; `space` (instance de l'identité) la désigne. L'admin n'en diffère que par
-// l'onglet « Administration » (capacité serveur) : `space.administration === true` si le serveur le dit, sinon déduit de l'accès (rôle admin, ou mode sans
-// distinction de rôle : jeton) — jamais d'Administration quand l'accès refuse les écritures R1.
+// l'onglet « Administration » (capacité serveur) : `space.administration === true` si le serveur le dit, sinon déduit de l'accès (rôle admin, mode sans
+// distinction de rôle : jeton ; fenêtre native, sans `access` : l'identité du poste a les capacités admin) — jamais d'Administration quand l'accès refuse les écritures R1.
 const onIdentity = () => !!whoSpace;
-const adminCaps = () => !!whoSpace && (whoSpace.administration === true || (whoSpace.administration === undefined && (whoAccess ? (whoAccess.role === 'admin' || (whoAccess.mode !== 'proxy' && whoAccess.mode !== 'none')) : false)));
+const adminCaps = () => !!whoSpace && (whoSpace.administration === true || (whoSpace.administration === undefined && (whoAccess ? (whoAccess.role === 'admin' || (whoAccess.mode !== 'proxy' && whoAccess.mode !== 'none')) : true)));
 const noBackend = () => !!(whoSpace && whoSpace.empty === true);
 function noBackendBox() {
   const d = el('div', 'nobackend');

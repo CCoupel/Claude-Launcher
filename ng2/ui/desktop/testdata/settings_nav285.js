@@ -1,6 +1,7 @@
 // #285 (GATE cycle 3) : navigation de la fenêtre de réglages — onglets d'espace et rubriques du rail : le contenu change à chaque clic, aucune exception, admin ET utilisateur. settings.js RÉEL.
 // Usage : node settings_nav285.js settings.js
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const ADMIN = { admin: false, login: 'ccoupel', backends: [], administration: true }; // v8 : l'admin est une identité à capacités (plus de `space` absent)
 const byId = {};
 class N {
   constructor(t) { this.tag = t; this.children = []; this.className = ''; this._id = ''; this._tc = ''; this.disabled = false; this.value = ''; this.style = {}; this.dataset = {};
@@ -24,7 +25,7 @@ const ctx = {
   el: (t, c, x) => { const n = new N(t); if (c) n.className = c; if (x != null) n.append(String(x)); return n; },
   $: (id) => byId[id] || new N('x'),
   r1Gate: (x) => x, flash() {}, openModal(fn) { const b = new N('div'); b.classList.add = () => {}; b.innerHTML = ''; fn(b); const w = (n) => { if (n.id) byId[n.id] = n; for (const c of n.children || []) w(c); }; w(b); }, closeModal() {}, S: { snap: { rows: [], webUI: { state: 'on', server: true, enabled: true, access: 'proxy', listen: '0.0.0.0:8080', lan: true } } }, effectBubble: () => null, isWebClient: () => true, canReveal: () => false,
-  whoSpace: null, whoUser: { login: 'admin@local' }, call: async (m, a) => { if (m === 'configModel') return a.kind === 'hub' ? REAL.hub : a.kind === 'config.conf' ? REAL.conf : a.kind === 'env.yaml' ? REAL.env : { exists: false, path: 'backends.yaml', mtime: '', problems: [], model: { backends: [], pools: [], defaults: {}, images: [] } }; if (m === 'backendStates') return { states: {}, load: {} }; return {}; }, FONT_SIZE: 14, MIN_FONT: 8, MAX_FONT: 32, setFontSize() {}, prefs: { get: () => false }, applyBar() {}, pjLoad: async () => {}, savedNote: () => '',
+  whoSpace: ADMIN, adminCaps: () => !!(ctx.whoSpace && ctx.whoSpace.administration), whoUser: { login: 'admin@local' }, call: async (m, a) => { if (m === 'configModel') return a.kind === 'hub' ? REAL.hub : a.kind === 'config.conf' ? REAL.conf : a.kind === 'env.yaml' ? REAL.env : { exists: false, path: 'backends.yaml', mtime: '', problems: [], model: { backends: [], pools: [], defaults: {}, images: [] } }; if (m === 'backendStates') return { states: {}, load: {} }; return {}; }, FONT_SIZE: 14, MIN_FONT: 8, MAX_FONT: 32, setFontSize() {}, prefs: { get: () => false }, applyBar() {}, pjLoad: async () => {}, savedNote: () => '',
   layoutDrop() {}, paintLayoutButton() {}, DW_DEFAULT: '', FONT_DEFAULT: 14, CARDS_DEFAULT: 14, zoneSize: () => 14, zoneStep() {}, zoneDefault: () => 14, TREE_DEFAULT: 14,
 };
 vm.createContext(ctx);
@@ -42,7 +43,7 @@ const confModel = { groups: [{ id: 'claude', label: 'Claude Code' }, { id: 'proj
 const mkDoc = (id) => { const r = REAL[id]; return { loading: false, model: r.model, path: r.path, mtime: r.mtime, exists: r.exists, problems: r.problems || [], d: docDraftOf(id, r.model), o: docDraftOf(id, r.model), res: null }; };
 // état d'une fenêtre admin ouverte : documents chargés, modèle de backends relu
 const setup = (admin) => {
-  ctx.whoSpace = admin ? null : { admin: false, login: 'alice', backends: [] };
+  ctx.whoSpace = admin ? ADMIN : { admin: false, login: 'alice', backends: [] };
   Object.assign(ST, { on: true, loading: false, page: 'backends', space: 'me', project: '', docs: { conf: mkDoc('conf'), env: mkDoc('env'), hub: mkDoc('hub') },
     draft: { backends: [], pools: [], defaults: {}, images: [] }, orig: { backends: [], pools: [], defaults: {}, images: [] }, sel: { backend: 0, pool: 0 }, states: {}, load: {}, loadProblems: [], result: null });
   byId.strail = new N('div'); byId.stspaces = new N('div'); byId.stpg = new N('div'); byId.stfoot = new N('div'); byId.stpath = new N('span');
@@ -84,7 +85,7 @@ check('utilisateur : 5 rubriques de Mes paramètres', () => walkThrough(false));
 const hubMuet = async () => {
   try {
     const realCall = ctx.call; ctx.call = (m, a) => (m === 'configModel' && a.kind === 'hub' ? new Promise(() => {}) : realCall(m, a));
-    ctx.whoSpace = null; byId.strail = byId.stspaces = byId.stpg = byId.stfoot = byId.stpath = undefined; ctx.__t.ST.loadMs = 60;
+    ctx.whoSpace = ADMIN; byId.strail = byId.stspaces = byId.stpg = byId.stfoot = byId.stpath = undefined; ctx.__t.ST.loadMs = 60;
     await openSettings('', 'backends'); await new Promise((r) => setTimeout(r, 20));
     const tab = (label) => { const t = byId.stspaces.children.find((x) => x.text().includes(label)); t.onclick(); };
     const go = (label) => { const r = byId.strail.children.find((x) => /\bri\b/.test(x.className || '') && x.text().trim() === label); r.onclick(); };
@@ -100,7 +101,7 @@ const hubMuet = async () => {
 // vrai openSettings (admin) : documents chargés en asynchrone, puis navigation complète sans geler
 const vraiOpenSettings = async () => {
   try {
-    ctx.whoSpace = null; byId.strail = byId.stspaces = byId.stpg = byId.stfoot = byId.stpath = undefined;
+    ctx.whoSpace = ADMIN; byId.strail = byId.stspaces = byId.stpg = byId.stfoot = byId.stpath = undefined;
     await openSettings('', 'backends'); await new Promise((r) => setTimeout(r, 50));
     const labelsOf = () => (byId.strail.children || []).filter((c) => /\bri\b/.test(c.className || '')).map((c) => c.text().trim());
     const go = (label) => { const r = (byId.strail.children || []).find((x) => /\bri\b/.test(x.className || '') && x.text().trim() === label); assert.ok(r, label + ' absente : ' + labelsOf()); r.onclick(); };

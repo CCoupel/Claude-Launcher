@@ -2,6 +2,7 @@
 // settings.js et app.js RÉELS sous node, minuteries STRICTES. Usage : node backend_ui259.js settings.js [app.js]
 // (backend_state259.js est le test du test-writer : alerte et ligne de la trace sur app.js.)
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const ADMIN = { admin: false, login: 'ccoupel', backends: [], administration: true }; // v8 : l'admin est une identité à capacités (plus de `space` absent)
 const byId = {};
 class N {
   constructor(t) { this.tag = t; this.children = []; this.className = ''; this._id = ''; this._tc = ''; this.disabled = false; this.value = ''; this.style = {}; this.dataset = {};
@@ -52,13 +53,13 @@ check('colonne État : pool = infobulle par machine', () => {
   assert.ok(/m1 : unreachable/.test(c.title) && /m2 : ok/.test(c.title), c.title);
 });
 check('admin inchangé : sans `state`, ok / text comme avant', () => { assert.ok(/● ok/.test(cell({ ok: true, text: 'ok' }).text)); assert.ok(/⚠ /.test(cell({ ok: false, text: 'refusé' }).text)); });
-check('fiche : case « En pause » (utilisateur seulement) ; écrite paused:true, retirée si décochée', () => {
+check('fiche : case « En pause » (toutes identités) ; écrite paused:true, retirée si décochée', () => {
   const b = { name: 'docker-lab', type: 'docker', host: 'tcp://1.2.3.4:2376', _orig: 'docker-lab' };
   ST.draft = { backends: [b], pools: [], defaults: {}, images: [] }; ST.orig = { backends: [{ name: 'docker-lab', type: 'docker', host: 'tcp://1.2.3.4:2376' }], pools: [], defaults: {}, images: [] };
   assert.ok(/En pause/.test(stBackendForm(b).text()), 'case absente pour l\'utilisateur');
   b.paused = true; assert.strictEqual(stBackendValue(b).paused, true); assert.ok(stBuildChanges().some((c) => c.op === 'set' && c.at[1] === 'docker-lab' && c.value.paused === true));
   b.paused = false; assert.ok(!('paused' in stBackendValue(b)));
-  ctx.whoSpace = null; assert.ok(!/En pause/.test(stBackendForm({ name: 'x', type: 'docker', host: 'tcp://1.2.3.4:2376' }).text()), 'case présente pour l\'admin'); ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
+  ctx.whoSpace = ADMIN; assert.ok(/En pause/.test(stBackendForm({ name: 'x', type: 'docker', host: 'tcp://1.2.3.4:2376' }).text()), 'case absente pour l\'admin (parité)'); ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
 });
 check('#381 : fiche du backend identique pour l\'admin (même composant, ligne « Compagnon » comprise) ; aucun lien /files/_admin', () => {
   const b = { name: 'docker-lab', type: 'docker', host: 'tcp://1.2.3.4:2376', _orig: 'docker-lab' };
@@ -74,7 +75,7 @@ check('#299 : IDENTITY (mode B) — forme vérifiée avant enregistrement, messa
   const probs = (v) => { ST.docs = { conf: mk(v) }; return docLocalProblems('conf'); };
   for (const ok of ['', 'github-6', 'github-123456789', 'local-admin', 'local-bob-2']) assert.strictEqual(probs(ok).length, 0, ok);
   for (const bad of ['_admin', 'github-0', 'github-abc', 'Local-x', 'local-', 'a/b', 'local-' + 'x'.repeat(42)]) { const p = probs(bad); assert.strictEqual(p.length, 1, bad); assert.ok(/IDENTITY : identité invalide/.test(p[0].message) && p[0].message.includes(bad), p[0].message); }
-  assert.ok(vm.runInContext("ST_COMMON_KEYS.has('IDENTITY')", ctx), 'IDENTITY absente de la rubrique Launcher');
+  assert.ok(!vm.runInContext("ST_COMMON_KEYS.has('IDENTITY')", ctx), 'IDENTITY est une clé de poste, pas commune');
 });
 check('#299 option B : types de backend selon les capacités de l\'identité (admin : host et ssh ; utilisateur : sans)', () => {
   const types = () => { const sel = stBackendForm({ name: 'x', type: 'docker', host: 'tcp://1.2.3.4:2376' }); let out = []; walk(sel, (n) => { if (n.tag === 'select' && n.children.some((o) => o.value === 'k8s')) out = n.children.map((o) => o.value); }); return out; };
