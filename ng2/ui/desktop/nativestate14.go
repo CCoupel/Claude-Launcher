@@ -10,7 +10,7 @@ import (
 // uiState : l'état envoyé à la fenêtre (évènement « state », init) ; même forme que celle d'un navigateur sur l'instance de la même identité.
 func (a *App) uiState() userSnapshot {
 	u := a.local.get(core.StationIdentity(), "")
-	s := u.snapshot() // d'abord : la lecture des projets peut être lente ; la coque est lue ensuite, sous son verrou
+	s := u.snapshotBounded(emitRowsWait) // d'abord : la lecture des projets peut être lente ; la coque est lue ensuite, sous son verrou
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s.Tpl, s.Selected = core.OrQ(a.tplVer), a.sel

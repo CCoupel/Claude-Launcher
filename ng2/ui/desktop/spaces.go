@@ -66,6 +66,8 @@ type userSpace struct {
 	cfgMu        sync.Mutex   // configuration de base de l'espace en cache (baseConfig)
 	cfgBase      core.Config
 	cfgAt        time.Time
+	rowsMu       sync.Mutex
+	rowsLast     []userRow  // dernières lignes de projets lues (état émis pendant une lecture lente)
 	cfgMtime     time.Time  // date de config.json à la dernière lecture : une édition extérieure la change, la copie est relue aussitôt
 	modeMu       sync.Mutex // choix du jeton lu en cache (githubModeCached)
 	modeVal      string
@@ -483,21 +485,33 @@ func (u *userSpace) info() map[string]any {
 
 // snapshot : état d'interface d'un utilisateur — pas de projets (LOT-3.2), aucune donnée de la racine.
 func (u *userSpace) snapshot() userSnapshot {
-	return u.snapshotWith(u.rows()) // d'abord : la lecture peut être lente ; onglets et message sont pris APRÈS, donc toujours à jour (#275)
+	return u.snapshotWith(u.rowsMemoized()) // d'abord : la lecture peut être lente ; onglets et message sont pris APRÈS, donc toujours à jour (#275)
 }
 
 // snapshotBounded : l'état de `init` n'attend jamais la découverte des backends au-delà de d (un backend qui ne répond pas ne retient pas l'interface) :
 // au-delà, les lignes arrivent par l'évènement d'état dès que la lecture aboutit.
 func (u *userSpace) snapshotBounded(d time.Duration) userSnapshot {
 	ch := make(chan []userRow, 1)
-	go func() { ch <- u.rows() }()
+	go func() { ch <- u.rowsMemoized() }()
 	select {
 	case rows := <-ch:
 		return u.snapshotWith(rows)
 	case <-time.After(d):
 		go func() { <-ch; u.pushState() }()
-		return u.snapshotWith([]userRow{})
+		u.rowsMu.Lock()
+		last := append([]userRow{}, u.rowsLast...) // dernières lignes connues : la liste ne se vide pas le temps d'une lecture lente
+		u.rowsMu.Unlock()
+		return u.snapshotWith(last)
 	}
+}
+
+// rowsMemoized : rows(), dont le résultat est gardé pour les états émis pendant une lecture lente.
+func (u *userSpace) rowsMemoized() []userRow {
+	rows := u.rows()
+	u.rowsMu.Lock()
+	u.rowsLast = rows
+	u.rowsMu.Unlock()
+	return rows
 }
 
 func (u *userSpace) snapshotWith(rows []userRow) userSnapshot {
@@ -942,3 +956,6 @@ func (u *userSpace) sshSecretCall(c webCall, method string, raw json.RawMessage)
 
 // initRowsWait : attente maximale des lignes de projets dans la réponse `init` (le reste arrive par l'évènement d'état).
 const initRowsWait = 1500 * time.Millisecond
+
+// emitRowsWait : idem pour l'état ÉMIS (évènement « state », ouverture d'un flux) : un backend lent ne retarde ni le premier état ni les suivants ; les lignes suivent par un état complet.
+const emitRowsWait = 500 * time.Millisecond
