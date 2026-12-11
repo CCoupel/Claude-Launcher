@@ -131,49 +131,6 @@ func TestConfigStructuredCalls(t *testing.T) {
 	}
 }
 
-func TestBackendTestAndStatesCalls(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
-	sandbox(t, "", "alpha")
-	t.Setenv("PATH", t.TempDir()) // aucun outil : aucun accès réseau possible
-	var r recorder
-	a := newApp(t, r.emit)
-	res, err := a.Dispatch("backendTest", json.RawMessage(`{"backend":{"name":"x","type":"docker","host":"tcp://10.9.9.9:2375","shared":["/share/MFS/ROOT"]}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	steps := res.(map[string]any)["steps"].([]core.TestStep)
-	if len(steps) != 1 || steps[0].OK || steps[0].Label != "outil requis : docker" || steps[0].Fix == "" {
-		t.Fatalf("étapes : %+v", steps)
-	}
-	// forme invalide : une étape d'échec, pas une erreur d'appel
-	res, err = a.Dispatch("backendTest", json.RawMessage(`{"backend":{"name":"y","type":"vapeur"}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st := res.(map[string]any)["steps"].([]core.TestStep); len(st) != 1 || st[0].OK {
-		t.Fatalf("type invalide : %+v", st)
-	}
-	if _, err := a.Dispatch("backendTest", json.RawMessage(`{"backend":"nom"}`)); err == nil {
-		t.Fatal("arguments invalides acceptés")
-	}
-	// états : l'hôte est joignable sans rien calculer ; la charge est un objet
-	out, err := a.Dispatch("backendStates", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := json.Marshal(out)
-	var v struct {
-		States map[string]core.BackendState `json:"states"`
-		Load   map[string]map[string]int    `json:"load"`
-	}
-	if err := json.Unmarshal(b, &v); err != nil || v.Load == nil {
-		t.Fatalf("états : %s %v", b, err)
-	}
-	if h, ok := v.States["host"]; ok && !h.OK {
-		t.Fatalf("host : %+v", h)
-	}
-}
-
 // Réglages (#118) : les méthodes de la fenêtre ne doivent attendre aucun
 // verrou tenu pendant une opération lente (rafraîchissement des conteneurs,
 // partage réseau). a.mu est tenu 3 s : chaque appel répond tout de suite.

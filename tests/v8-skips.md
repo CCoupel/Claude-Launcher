@@ -8,7 +8,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestBackendEchecRapideContainerVsLocal216 | ui/desktop/envguard216_test.go | LOT-1.4 |
 | TestBackendImageNonVerifiableRefuse216 | ui/desktop/envedit216_test.go | LOT-1.4 |
 | TestBackendInjoignableBorneAutoriseAvecAvertissement216 | ui/desktop/envguard216_test.go | LOT-1.4 |
-| TestBackendTestAndStatesCalls | ui/desktop/config_struct_test.go | LOT-1.4 |
 | TestCloneAvecEnvYamlEcritPending215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestCloneSansEnvYamlEnregistreNoneEtEnvApparuRedemande215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestConf275ReglagesEtEnvYAMLParExec | ui/desktop/userconf_test.go | LOT-1.4 |

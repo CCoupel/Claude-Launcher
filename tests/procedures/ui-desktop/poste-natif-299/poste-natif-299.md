@@ -83,6 +83,19 @@ Tests : `cd ng2 && go test ./core -run 'Station|Sceau14|Deplacement14' && GOOS=w
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
+### Scenario 7 — Page « Backends » : éditeur unique des backends de l'identité
+
+**Validation** : HUMAIN — **QA Chrome** : oui — **Issues** : #299
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Se connecter en admin, ouvrir Réglages › Backends | Un seul éditeur : les backends de SON identité (mêmes écrans que pour un utilisateur) ; aucun éditeur des backends de la plateforme | | |
+| 2 | Ajouter puis modifier un backend, enregistrer, recharger | Le backend est conservé dans le fichier de l'identité de l'admin | | |
+| 3 | Comparer à un utilisateur simple | Mêmes écrans, mêmes refus nommés ; seule la liste diffère | | |
+| 4 | Ouvrir la liste de choix de backend d'un nouveau projet (admin) | Les backends de la plateforme restent proposés (découverte en lecture) | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
 ## Criteres de Validation
 
 - [ ] Les modes A et B donnent la même interface qu'avant pour l'utilisateur
