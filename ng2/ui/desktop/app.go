@@ -1627,7 +1627,6 @@ type termHost interface {
 	changed()
 	proposeInit(path string)
 	endOpen()
-	confNow() core.Config
 	conf() core.Config
 	confRefresh(force bool)
 	removeTab(path string, t *projTerm)

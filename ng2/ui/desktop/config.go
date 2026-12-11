@@ -2,13 +2,11 @@ package desktop
 
 import (
 	"claude-launcher-ng2/internal/tun"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -107,12 +105,6 @@ func (a *App) currentToken() string {
 		return core.ConfTokenValue(string(b))
 	}
 	return ""
-}
-
-// configSave : enregistre ; conflit : rend {conflict, mtime actuel} pour
-// proposer de recharger ou d'écraser.
-func (a *App) configSave(kind core.ConfigKind, project, content, mtime string) (map[string]any, error) {
-	return a.configSaveAs(false, kind, project, content, mtime)
 }
 
 // errWebDesktopWeb : un client web ne modifie pas desktop_web (interface web, allow_lan).
@@ -284,21 +276,6 @@ func (a *App) confCopy() core.Config {
 	return c
 }
 
-func (a *App) setLayoutOverride(key, layout string) {
-	a.confMu.Lock()
-	if a.layoutOv == nil {
-		a.layoutOv = map[string]string{}
-	}
-	a.layoutOv[key] = layout
-	a.confMu.Unlock()
-}
-
-func (a *App) clearLayoutOverride(key string) {
-	a.confMu.Lock()
-	delete(a.layoutOv, key)
-	a.confMu.Unlock()
-}
-
 // persistDelay : délai avant l'écriture de config.conf (tests : un partage réseau lent) ; nul en production.
 var persistDelay = &core.ShareWriteDelay
 
@@ -310,83 +287,6 @@ type layoutJob struct {
 	mu      sync.Mutex // seq et override
 	seq     uint64     // numéro du dernier clic
 	writeMu sync.Mutex // une seule écriture de config.conf à la fois
-}
-
-func (a *App) layoutJobFor(base string) *layoutJob {
-	a.confMu.Lock()
-	defer a.confMu.Unlock()
-	if a.layoutJobs == nil {
-		a.layoutJobs = map[string]*layoutJob{}
-	}
-	if a.layoutJobs[base] == nil {
-		a.layoutJobs[base] = &layoutJob{}
-	}
-	return a.layoutJobs[base]
-}
-
-// applyLayoutFirst : bascule de l'organisation d'un projet — la mise en page part AVANT la persistance
-// (organisation demandée connue côté Go : la présentation change tout de suite, sans attendre le partage
-// réseau où config.conf est écrit), puis config.conf est écrit ; écriture refusée : retour à l'organisation
-// précédente et {ok:false, msg}. Réponse comme avant : colorSaved vrai dès que config.conf est écrit.
-//
-// Clics rapides : l'organisation affichée est toujours la dernière demandée (la demande reste en mémoire
-// jusqu'à ce qu'elle soit écrite) ; les écritures sont sérialisées par projet et un clic remplacé par un plus
-// récent n'écrit pas — au plus l'écriture déjà en cours puis l'écriture finale de la dernière valeur.
-func (a *App) applyLayoutFirst(path, layout string) (map[string]any, error) {
-	base := filepath.Base(path)
-	if _, err := core.SetProjectLayout("", base, layout); err != nil { // valeur inconnue : refusée avant toute écriture
-		return map[string]any{"ok": false, "msg": err.Error()}, nil
-	}
-	t0 := time.Now()
-	j := a.layoutJobFor(base)
-	j.mu.Lock()
-	j.seq++
-	my := j.seq
-	a.setLayoutOverride(base, layout)
-	j.mu.Unlock()
-	if t := a.term(path); t != nil {
-		t.relayoutNow()
-	}
-	a.changed()
-	a.cardsChanged()
-	a.perf.trace("bascule : avant écriture", base, time.Since(t0))
-
-	j.writeMu.Lock()
-	defer j.writeMu.Unlock()
-	j.mu.Lock()
-	superseded := j.seq != my
-	j.mu.Unlock()
-	if superseded { // un clic plus récent écrira la valeur finale
-		return map[string]any{"ok": true}, nil
-	}
-	t1 := time.Now()
-	layoutWrites.Add(1)
-	// écriture bornée (SHARE_WRITE_TIMEOUT, #220) : un partage injoignable rend la main au délai, sans verrou tenu
-	_, err := core.ApplyProjectConf(base, nil, &layout)
-	a.perf.trace("bascule : écriture config.conf", base, time.Since(t1))
-	j.mu.Lock()
-	stillLatest := j.seq == my
-	j.mu.Unlock()
-	if err != nil {
-		if !stillLatest { // un clic plus récent est en attente : c'est lui qui écrira, rien à annuler
-			return map[string]any{"ok": true}, nil
-		}
-		a.clearLayoutOverride(base)
-		a.bg(a.relayoutOpen) // l'organisation précédente revient
-		a.changed()
-		if core.IsShareTimeout(err) { // le fichier fait foi si l'écriture abandonnée aboutit plus tard (relecture)
-			return map[string]any{"ok": false, "timeout": true, "msg": err.Error() + " — retour à l'organisation précédente"}, nil
-		}
-		return map[string]any{"ok": false, "msg": "config.conf : " + err.Error() + " — organisation non enregistrée, retour à la précédente"}, nil
-	}
-	a.configReload(core.ConfConf)
-	j.mu.Lock()
-	if j.seq == my { // aucun clic plus récent : la demande est écrite, la configuration la porte
-		a.clearLayoutOverride(base)
-	}
-	j.mu.Unlock()
-	a.perf.trace("bascule : total", base, time.Since(t0))
-	return map[string]any{"ok": true, "colorSaved": true}, nil
 }
 
 // syncSettings : recopie des variables du launcher (jeton, souris, teams, EXTRA_ENVS) dans le settings.json utilisateur avec la
@@ -655,10 +555,6 @@ func (a *App) projectOpen(path string) bool {
 	return p != nil && (*p)[path]
 }
 
-// envEditRefusal : "" si le backend / l'image du projet (F2, execApply) peut être changé ; sinon la raison (ouvert ici, par un autre launcher,
-// conteneur / pod actif) avec la consigne « fermez le projet pour modifier son environnement ».
-func (a *App) envEditRefusal(path string) string { return core.EnvExecRefusal(a.moveEnv(), path) }
-
 // envLockedCheap : état « verrouillé » pour l'affichage (projectSettings, configOpen), SANS interroger les moteurs : projet
 // ouvert ici, session vivante vue dans un conteneur (autre launcher compris) ou conteneur / pod actif (dernière lecture des
 // conteneurs, sans verrou). Le contrôle complet (propriétaire vivant, conteneur actif) reste celui de
@@ -690,95 +586,9 @@ func (a *App) envFastBlockers(path string) []string {
 	return out
 }
 
-// unverifiableOwner216 : backend / image refusés (fail-closed) — le propriétaire du projet n'a pas pu être vérifié.
-func unverifiableOwner216() map[string]any {
-	return map[string]any{"ok": false, "field": "env", "blockers": []string{core.EnvBlockUnknown},
-		"msg": "impossible de vérifier si le projet est ouvert ailleurs (" + core.EnvBlockUnknown + ")"}
-}
-
 // envRefused : réponse d'un refus d'écriture de l'environnement — {ok:false, saved:false, field:"env", msg, blockers}.
 func envRefused(blockers []string) map[string]any {
 	return map[string]any{"ok": false, "saved": false, "field": "env", "msg": core.EnvEditMessage(blockers), "blockers": blockers}
-}
-
-// projectApply : applique les parties demandées (core.ApplyProjectSettings) puis
-// relit à chaud ce qui peut l'être : config.conf après une couleur (même si une
-// étape suivante a échoué : elle est écrite), les conteneurs après un backend ou
-// une image. Un projet ouvert par un autre launcher est détecté aussi
-// (instantané des conteneurs, puis propriétaire vivant pour backend et image).
-func (a *App) projectApply(path string, in core.ProjectChange) (map[string]any, error) {
-	if !a.knownProject(path) {
-		return nil, fmt.Errorf("projet inconnu : %s", path)
-	}
-	if in.Layout != nil && in.Backend == nil && in.Image == nil && in.Color == nil && in.Env == nil && in.HideIdle == nil {
-		return a.applyLayoutFirst(path, *in.Layout) // bouton de bascule : mise en page avant persistance
-	}
-	// #343 : le backend d'un projet DÉJÀ affecté ne change plus (aucun transfert de dossier entre backends) — même règle et même message que l'espace
-	// utilisateur ; une première affectation (projet sans entrée dans projects.json) reste possible. Refus avant toute écriture.
-	if in.Backend != nil {
-		if cur, assigned := core.ReadAssignments()[path]; assigned && cur != *in.Backend {
-			return map[string]any{"ok": false, "field": "backend", "msg": msgBackendFixed}, nil
-		}
-	}
-	open := a.projectOpen(path)
-	if !open && (in.Backend != nil || in.Image != nil) {
-		// session d'un autre launcher, vérifiée à la source — bornée : un backend
-		// injoignable ne doit pas bloquer l'écran ; au délai, on refuse plutôt que
-		// de laisser passer un changement sur un projet peut-être ouvert ailleurs
-		res := make(chan string, 1)
-		go func() { res <- foreignOwner.Get()(path) }()
-		select {
-		case who := <-res:
-			if strings.HasPrefix(who, core.UnverifiablePrefix) { // propriétaire non vérifiable (échec rapide) : refus, comme le délai
-				return unverifiableOwner216(), nil
-			}
-			open = who != ""
-		case <-time.After(foreignOwnerTimeout.Get()):
-			return unverifiableOwner216(), nil
-		}
-	}
-	var envWarns []string           // vérification impossible (backend injoignable) : écriture permise, avertie
-	in.EnvGuard = func() []string { // contrôle complet (moteurs, propriétaire) : une seule fois, avant toute écriture
-		b, w := core.EnvEditCheck(a.moveEnv(), path)
-		envWarns = w
-		if (in.Backend != nil || in.Image != nil) && len(w) > 0 { // backend / image : état inconnu = refus (fail-closed)
-			b = append(b, core.EnvBlockUnknown)
-		}
-		return b
-	}
-	in.EnvRecheck = func() []string { return a.envFastBlockers(path) } // revérification rapide sous verrou // env.yaml / backend / image : ni ouvert ni conteneur actif
-	r := core.ApplyProjectSettings(path, open, in)
-	if r.Color {
-		a.configReload(core.ConfConf)
-		if in.HideIdle != nil {
-			// appliqué sans relance, tout de suite (#209) : carte TEAM en cache invalidée, règle de visibilité rejouée
-			// sur le projet ouvert (config relue par configReload ci-dessus), sans attendre le tour du watcher
-			teamCache.Lock()
-			delete(teamCache.m, path)
-			teamCache.Unlock()
-			if t := a.term(path); t != nil {
-				t.applyNow()
-			}
-			// carte TEAM renvoyée à coup sûr, même quand l'état effectif ne change pas (default ↔ auto, global activé) : mode et
-			// global changent seuls ; ne dépend ni d'un select ni de la relecture périodique (relecture unique, signal perdable)
-			a.pushTeam(path)
-			a.cardsChanged()
-		}
-	}
-	if r.OK && (in.Backend != nil || in.Image != nil) {
-		a.bg(a.readCtr)
-		go a.setMsg("⬡ " + filepath.Base(path) + " : réglages enregistrés")
-	}
-	if r.Env != nil && r.Env.Saved {
-		a.cardsChanged()
-	}
-	b, _ := json.Marshal(r)
-	var out map[string]any
-	_ = json.Unmarshal(b, &out)
-	if len(envWarns) > 0 && r.OK {
-		out["warn"] = envWarns[0]
-	}
-	return out, nil
 }
 
 // msgBackendFixed : refus d'un changement de backend d'un projet existant (admin et utilisateur : mêmes règles).

@@ -211,52 +211,6 @@ func (a *App) selected(path string) bool {
 // cardsBg : complétions et préchargements en cours (attendus par les tests).
 var cardsBg sync.WaitGroup
 
-// selectCards : sélection d'un projet ; rend tout de suite les cartes en cache
-// et complète en tâche de fond (envoyées seulement s'il est toujours choisi).
-func (a *App) selectCards(path string) Cards {
-	t0 := time.Now()
-	c := a.cardsFast(path)
-	fast := time.Since(t0)
-	if len(c.Pending) > 0 {
-		cardsBg.Add(1)
-		go func() { defer cardsBg.Done(); a.completeCards(path, t0, fast) }()
-	} else {
-		a.perfCards(path, fast, 0)
-	}
-	return c
-}
-
-func (a *App) completeCards(path string, t0 time.Time, fast time.Duration) {
-	// pas de verrou commun : la complétion d'un projet quitté ne retarde pas
-	// celle du projet choisi ensuite (elle est seulement jetée)
-	if !a.selected(path) {
-		return // un autre projet a été choisi entre-temps
-	}
-	c := a.cardsFull(path)
-	if !a.selected(path) {
-		return // réponse pour un projet qui n'est plus sélectionné : jetée (#131)
-	}
-	a.emit("cards", c)
-	a.perfCards(path, fast, time.Since(t0))
-}
-
-// perfCards : durées de l'affichage des cartes (journal #130).
-func (a *App) perfCards(path string, fast, full time.Duration) {
-	a.perf.add("cartes : cache", fast)
-	if full > 0 {
-		a.perf.add("cartes : complètes", full)
-	}
-	a.perf.writeLine(fmt.Sprintf("cartes %s : cache %s, complètes %s", baseName(path),
-		fast.Round(time.Millisecond), full.Round(time.Millisecond)))
-}
-
-func baseName(p string) string {
-	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
-		return p[i+1:]
-	}
-	return p
-}
-
 // ── Cache d'état du hub Linux en mémoire (#130) ───────────────────────────
 // hub_cache est souvent lu par 9P : jamais au clic ni avant l'affichage ; il
 // est relu en tâche de fond (au démarrage puis toutes les minutes) et les

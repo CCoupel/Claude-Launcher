@@ -80,9 +80,10 @@ func (h userHost) changed() {
 		})
 	}
 }
-func (h userHost) proposeInit(path string)                        { go h.u.proposeInit(path) }
-func (h userHost) endOpen()                                       {}
-func (h userHost) confNow() core.Config                           { return h.u.config() } // jamais la configuration de l'administrateur
+func (h userHost) proposeInit(path string) { go h.u.proposeInit(path) }
+func (h userHost) endOpen()                {}
+
+// jamais la configuration de l'administrateur
 func (h userHost) conf() core.Config                              { return h.u.config() }
 func (h userHost) confRefresh(bool)                               {}
 func (h userHost) stopped() bool                                  { return h.u.tabs.shut.Load() }

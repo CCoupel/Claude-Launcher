@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"bufio"
 	"claude-launcher-ng2/internal/tun"
 	"fmt"
 	"io"
@@ -312,47 +311,7 @@ func (t *projTerm) prepare() error {
 	if t.user != nil {
 		return t.prepareUser()
 	}
-	cfg := t.hs().confNow()
-	be, err := core.LaunchBackend(t.path)
-	if err != nil {
-		return err
-	}
-	synced := core.SyncLauncherEnv(cfg)
-	if !synced { // jamais de secret tapé dans la session (argv, scrollback, historique) : ouverture SANS eux, et on le dit
-		fmt.Fprintf(t, "\033[33m⚠ %s\033[0m\r\n", "variables du launcher (jeton GitHub, EXTRA_ENVS) non transmises : settings.json de claude non inscriptible — aucun secret n'est tapé dans la session")
-	}
-	start, copyInit := core.StartCommands(cfg, t.path, latestTemplate(), t.mode)
-	if _, inCtr := core.EngineOf(be); !inCtr {
-		return t.prepareHost(cfg, start, copyInit, synced)
-	}
-	script := []byte(core.CtrStartScript(cfg, t.path, start, t.mode, synced))
-	op, err := core.OpenCtr(t.path, core.CtrOpenIO{
-		Out:   t,
-		In:    bufio.NewReader(&lineReader{t: t}),
-		Start: func() []byte { return script },
-		Size:  t.size,
-		// jeton collé du compte qui ouvre (#286, parité avec l'utilisateur) ; sinon les identifiants du hub, que claude lit lui-même
-		ClaudeToken: t.a.adminTokenForOpen(t.path),
-	})
-	if err != nil {
-		return err
-	}
-	for _, n := range op.Notices { // l'ouverture se poursuit : l'avertissement est dit dans le terminal d'ouverture
-		fmt.Fprintf(t, "\033[33m⚠ %s\033[0m\r\n", n)
-	}
-	if op.Canceled {
-		t.setState("closed", "ouverture annulée")
-		t.hs().removeTab(t.path, t)
-		return nil
-	}
-	t.mu.Lock()
-	t.e, t.ctr, t.readOnly = op.E, op.Name, op.ReadOnly
-	if op.ReadOnly {
-		t.owner = op.E.Owner(op.Name).Id
-	}
-	t.sess, t.win = core.CtrSession, "="+core.CtrSession+":"
-	t.mu.Unlock()
-	return nil
+	return fmt.Errorf("%s : projet hors identité — ouvert seulement par l'instance de l'identité", t.path)
 }
 
 // deskSocket : serveur tmux local des projets sur l'hôte ouverts par
@@ -1777,9 +1736,6 @@ func (t *projTerm) hostTarget() (sock, sess string) {
 	defer t.mu.Unlock()
 	return t.sock, t.sess
 }
-
-// sessName : session tmux de l'hôte (sous t.mu).
-func (t *projTerm) sessName() string { _, sess := t.hostTarget(); return sess }
 
 // leaderPane : pane du teamleader d'après la dernière mise en page publiée (« %5 »), vide si inconnu.
 func (t *projTerm) leaderPane() string {
