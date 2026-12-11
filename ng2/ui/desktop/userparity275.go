@@ -450,6 +450,10 @@ func (u *userSpace) config() core.Config {
 			cfg.ProjectHideIdle[k] = v[2]
 		}
 	}
+	if st, serr := core.ResolveStation(); serr == nil && st.Identity.ID == u.sp.ID { // l'identité du poste EST l'administrateur de l'hôte : le masquage global de son config.conf s'applique à ses projets
+		c := core.LoadConfig()
+		cfg.TeamHideIdle, cfg.TeamHideIdleDisabled = c.TeamHideIdle, c.TeamHideIdleDisabled
+	}
 	var station *core.Config // projets de l'hôte du poste : réglages d'affichage du config.conf du poste, par nom de projet (comme avant)
 	for _, d := range u.proj.disc {
 		if d == nil {
@@ -530,6 +534,7 @@ func (u *userSpace) applyDisplay(e core.Engine, p core.UserProject, color, layou
 		userHost{u}.changed()
 	}
 	u.pushState()
+	u.kickCard()
 	return map[string]any{"ok": true}
 }
 

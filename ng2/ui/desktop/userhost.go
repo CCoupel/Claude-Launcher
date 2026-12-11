@@ -148,6 +148,7 @@ func (u *userSpace) hostProjectApply(id, dir string, raw json.RawMessage) (any, 
 	in.EnvRecheck = func() []string { return core.EnvEditBlockers(core.MoveEnv{OpenHere: env.OpenHere}, dir) } // revérification rapide sous verrou : l'état local seulement
 	r := core.ApplyProjectSettings(dir, u.hostOpen(id, dir), in)
 	if r.Color {
+		u.rememberDisplay(id, in.Color, in.Layout, in.HideIdle) // réglage connu AVANT la relecture de la découverte (le terminal ouvert le lit tout de suite)
 		u.cfgForget()
 		u.invalidate()
 		if t := u.term(id); t != nil {
@@ -155,6 +156,7 @@ func (u *userSpace) hostProjectApply(id, dir string, raw json.RawMessage) (any, 
 			t.applyNow()
 		}
 		userHost{u}.changed()
+		u.kickCard() // la carte du projet sélectionné est renvoyée tout de suite (mode de masquage, couleur…)
 	}
 	b, _ := json.Marshal(r)
 	out := map[string]any{}
