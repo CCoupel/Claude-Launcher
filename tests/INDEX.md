@@ -209,6 +209,7 @@
 | tests/procedures/ui-desktop/fichiers-compagnon-381/ | procedure | ui-desktop | Fichiers par le compagnon et l'adaptateur local, /files, deplacement (#381, #298) | feature | |
 | tests/procedures/ui-desktop/poste-natif-299/ | procedure | ui-desktop | Launcher natif : identité du poste (modes A/B), hub, fenêtre, exe Windows, /files forme SaaS (#299) | feature | |
 | ng2/core/station299_test.go | integration | core | Identité du mode poste : modes A et B, refus nommés, racines, jetons (#299) | feature | |
+| ng2/ui/desktop/layout153_host14_test.go | integration | ui/desktop | Organisation top/left d'un projet du poste : bascule immédiate, réglages, refus (#153, #299) | feature | |
 | ng2/ui/desktop/hubmodeb14_test.go | integration | ui/desktop | Hub tmux en mode B sur faux docker : liste, isolation, approbation, ouverture, fermeture, rattachement, force (#299) | feature | |
 | ng2/ui/desktop/refreshhost14_test.go | integration | ui/desktop | F5 d'un projet du poste par l'instance (étapes, un seul à la fois, session tuée) (#299) | feature | |
 | ng2/ui/desktop/userforce14_test.go | integration | ui/desktop | Fermeture forcée et F5 avec backend d'identité injoignable (#299) | feature | |
