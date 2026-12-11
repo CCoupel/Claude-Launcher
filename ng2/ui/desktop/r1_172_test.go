@@ -105,7 +105,7 @@ func r1App(t *testing.T) *App {
 	return newApp(t, r.emit)
 }
 
-func r1Call(a *App, access string, id *core.Identity, method, args string) (map[string]any, error) {
+func r1Call(a *App, access string, id *core.Principal, method, args string) (map[string]any, error) {
 	res, err := a.DispatchWebAs(webCall{Src: "10.42.0.7", Remote: access == core.AccessProxy, Sid: "s", Access: access, User: id}, method, json.RawMessage(args))
 	b, _ := json.Marshal(res)
 	var m map[string]any
@@ -118,9 +118,9 @@ func forbidden(m map[string]any) bool {
 }
 
 var (
-	r1Admin = &core.Identity{Login: "ccoupel", Role: core.RoleAdmin}
-	r1User  = &core.Identity{Login: "alice", Role: core.RoleUser}
-	r1Local = &core.Identity{Login: core.LocalAdminLogin, Role: core.RoleAdmin}
+	r1Admin = &core.Principal{Login: "ccoupel", Role: core.RoleAdmin}
+	r1User  = &core.Principal{Login: "alice", Role: core.RoleUser}
+	r1Local = &core.Principal{Login: core.LocalAdminLogin, Role: core.RoleAdmin}
 )
 
 // R1 : refusée à un user, à une identité absente et au mode « none » ; jamais au refus d'un autre type (pas de `error`).
@@ -131,7 +131,7 @@ func TestR1172ServerMethodsRefusedToUserAndNone(t *testing.T) {
 	type client struct {
 		name   string
 		access string
-		id     *core.Identity
+		id     *core.Principal
 	}
 	for _, c := range []client{{"proxy user", core.AccessProxy, r1User}, {"proxy sans identité", core.AccessProxy, nil}, {"none", core.AccessNone, nil}} {
 		for _, m := range r1 {
@@ -199,7 +199,7 @@ func TestR1172UserFreeOnProjectsAndBackends(t *testing.T) {
 		for _, cl := range []struct {
 			n      string
 			access string
-			id     *core.Identity
+			id     *core.Principal
 		}{{"proxy user", core.AccessProxy, r1User}, {"proxy admin", core.AccessProxy, r1Admin}, {"proxy admin@local", core.AccessProxy, r1Local}, {"none", core.AccessNone, nil}, {"token", core.AccessToken, nil}} {
 			if res, _ := r1Call(a, cl.access, cl.id, method, args); forbidden(res) {
 				t.Errorf("%s / %s : refusé par R1 alors que la méthode est libre (user libre sur projets et backends)", cl.n, name)
@@ -214,7 +214,7 @@ func TestR1172ServerMethodsAllowedToAdminAndToken(t *testing.T) {
 	for _, cl := range []struct {
 		n      string
 		access string
-		id     *core.Identity
+		id     *core.Principal
 	}{{"proxy admin", core.AccessProxy, r1Admin}, {"proxy admin@local", core.AccessProxy, r1Local}, {"token", core.AccessToken, nil}} {
 		for _, c := range []string{"backendSecretDelete|{}", "backendKnownHostsSet|{}", "backendSecretSet|{}",
 			"configSave|" + `{"kind":"config.conf","content":"x"}`, "configApply|" + `{"kind":"hub","changes":[]}`,
@@ -247,7 +247,7 @@ func TestR1172UnknownMethodFailsClosed(t *testing.T) {
 func TestR1172ProxyDeniedForEveryRole(t *testing.T) {
 	a := r1App(t)
 	for _, m := range []string{"quit", "webUIOpen", "webUIRegen", "clipboardRead", "clipboardWrite", "teamAgentSet", "secretReveal"} {
-		for _, id := range []*core.Identity{r1Admin, r1Local, r1User} {
+		for _, id := range []*core.Principal{r1Admin, r1Local, r1User} {
 			res, err := r1Call(a, core.AccessProxy, id, m, `{}`)
 			if err == nil && res["ok"] == true {
 				t.Errorf("proxy %s / %s : accepté (%v)", id.Login, m, res)
@@ -262,7 +262,7 @@ func TestR1172AccessObject(t *testing.T) {
 	for _, m := range []string{"init", "clientInfo"} {
 		for name, c := range map[string]struct {
 			access string
-			id     *core.Identity
+			id     *core.Principal
 			role   string
 			denyR1 bool
 		}{

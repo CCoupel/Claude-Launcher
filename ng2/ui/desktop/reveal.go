@@ -103,7 +103,7 @@ type webCall struct {
 	Sid    string
 	// Access : mode d'accès du serveur (token, none, proxy ; "" = token) ; User : identité du mode proxy (nil ailleurs)
 	Access string
-	User   *core.Identity
+	User   *core.Principal
 	// Base : sous-chemin public de la requête (contracts/auth.md §9) ; "" : racine
 	Base string
 	// Note : diagnostic serveur d'un refus d'hôte (catégorie forme / plage / résolution) — audit « backend.refused », sans adresse ni secret

@@ -260,7 +260,7 @@ func nogit373(t *testing.T, u *ut4) {
 	_ = os.WriteFile(filepath.Join(u.dir, "marks", "tools-missing"), []byte("tools-missing: git"), 0o644)
 	_ = os.WriteFile(filepath.Join(u.dir, "nogit"), nil, 0o644)
 	// le compagnon relit ses outils : état rafraîchi (comme la réconciliation périodique)
-	if sp, err := core.UserSpace(del373UID); err == nil {
+	if sp, err := core.NewIdentity(del373UID); err == nil {
 		if bs, err := sp.LoadBackends(); err == nil && len(bs) > 0 {
 			if e, ok := core.EngineOf(bs[0]); ok {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

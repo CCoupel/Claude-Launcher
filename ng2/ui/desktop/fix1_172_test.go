@@ -223,7 +223,7 @@ func TestBackendTest172UserAllowedOnDeclaredBackend(t *testing.T) {
 	}
 	for _, who := range []struct {
 		n  string
-		id *core.Identity
+		id *core.Principal
 	}{{"admin", r1Admin}, {"admin@local", r1Local}} {
 		body := `{"backend":{"name":"k","type":"k8s","context":"autre-ctx","namespace":"autre-ns"}}`
 		if res, _ := r1Call(a, core.AccessProxy, who.id, "backendTest", body); forbidden(res) {

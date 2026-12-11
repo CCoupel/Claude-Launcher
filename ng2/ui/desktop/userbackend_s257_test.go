@@ -122,7 +122,7 @@ func ub257Refusal(res map[string]any, errMsg string) (string, bool) {
 
 func ub257DeclareDocker(t *testing.T, uid, name, host, extra string) {
 	t.Helper()
-	sp, err := core.UserSpace(uid)
+	sp, err := core.NewIdentity(uid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +515,7 @@ func TestBackendTest257Avertissements(t *testing.T) {
 	t.Run("PVC absent : refus", func(t *testing.T) {
 		u := ub257Start(t)
 		ub16Declare(t, "github-1111", "mon-k8s")
-		sp, _ := core.UserSpace("github-1111")
+		sp, _ := core.NewIdentity("github-1111")
 		_ = os.WriteFile(sp.BackendsPath(), []byte("backends:\n  mon-k8s:\n    type: k8s\n    namespace: ns\n    pvc: projets\n    kubeconfig: true\n"), 0o600)
 		_, res, e := u.call(t, "alice", "backendSecretSet", map[string]any{"backend": "mon-k8s", "kubeconfig": ub257Kube("https://93.184.216.34:6443", "", "")})
 		if e != "" || res["ok"] != true {

@@ -39,7 +39,7 @@ func TestRepriseNeverNeTapePasResume281(t *testing.T) {
 		t.Fatalf("onglet %q", s)
 	}
 	if calls := u.calls(); strings.Contains(calls, "--resume") {
-		sp, _ := core.UserSpace("github-1111")
+		sp, _ := core.NewIdentity("github-1111")
 		b, _ := os.ReadFile(sp.SettingsPath())
 		t.Errorf("reprise tapée malgré never (config.json : %s) :\n%s", b, calls)
 	}

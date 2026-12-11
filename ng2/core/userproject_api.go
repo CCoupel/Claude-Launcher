@@ -92,7 +92,7 @@ func (e Engine) listObjects() ([]ObjMeta, error) {
 
 // CreateProject : crée l'objet labellisé du projet (limite, noms et dépôt validés AVANT toute commande) ; avec un dépôt : démarre le conteneur puis
 // clone DANS le conteneur, sous l'uid du traitement (arguments positionnels après « -- »).
-func (sp Space) CreateProject(e Engine, cat, name, repo string) error {
+func (sp Identity) CreateProject(e Engine, cat, name, repo string) error {
 	return sp.CreateProjectImage(e, cat, name, repo, sp.UserDefaultImageOf())
 }
 
@@ -102,7 +102,7 @@ type ErrProjectLimit struct{ Msg string }
 func (e ErrProjectLimit) Error() string { return e.Msg }
 
 // CreateProjectImage : CreateProject avec l'image (déjà validée par l'appelant) ; point d'entrée UNIQUE de la création — limite et création atomiques par utilisateur.
-func (sp Space) CreateProjectImage(e Engine, cat, name, repo, image string) error {
+func (sp Identity) CreateProjectImage(e Engine, cat, name, repo, image string) error {
 	if msg := ValidUserProjectName(cat); msg != "" {
 		return errors.New("catégorie : " + msg)
 	}
@@ -202,7 +202,7 @@ func (e Engine) runInCtx(ctx context.Context, d time.Duration, obj string, argv 
 
 // DeleteProjectObject : supprime l'OBJET d'exécution du projet (StatefulSet, ou conteneur sans `-v`) ; refuse un objet d'un autre uid ; objet absent = succès
 // (reprise sûre). Ne démarre rien, ne touche ni au dossier, ni au PVC, ni au volume (#344, remplace l'ancien DeleteProject).
-func (sp Space) DeleteProjectObject(e Engine, cat, name string) error {
+func (sp Identity) DeleteProjectObject(e Engine, cat, name string) error {
 	obj := e.ObjectName(cat, name)
 	gone, known := e.objectGone(obj)
 	if !known {
@@ -269,7 +269,7 @@ func (e Engine) removeObject(obj string) error {
 }
 
 // MoveProject : déplace/renomme un projet DANS LE MÊME backend : dossier déplacé dans le conteneur (mv --), puis objet recréé aux nouveaux labels.
-func (sp Space) MoveProject(e Engine, cat, name, newCat, newName string) error {
+func (sp Identity) MoveProject(e Engine, cat, name, newCat, newName string) error {
 	if ValidUserProjectName(newCat) != "" || ValidUserProjectName(newName) != "" {
 		return errors.New("nouveau nom invalide")
 	}
@@ -480,7 +480,7 @@ var gitHardening = []string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=
 // CreateProjectFull : limite et unicité, objet labellisé, démarrage, puis — empty/template : « git init » (+ « remote add origin »), marqueur du template ;
 // git : clone DANS le conteneur, annulable par ctx. Tout git s'exécute dans le conteneur sous l'uid du traitement (jamais celui du launcher). Un échec ou une
 // annulation défait ce que cet appel a créé (dossier du projet et objet) : DiscardProject.
-func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name string, o CreateOpts) error {
+func (sp Identity) CreateProjectFull(ctx context.Context, e Engine, cat, name string, o CreateOpts) error {
 	progress := o.Progress
 	if progress == nil {
 		progress = func(string, int) {}
@@ -599,7 +599,7 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	}
 	if atEnv {
 		first := envGroups{Project: EnvSpec{Image: image}}
-		if cs, cerr := UserSpace(e.B.uid); cerr == nil {
+		if cs, cerr := NewIdentity(e.B.uid); cerr == nil {
 			first.Common, _ = cs.UserEnvSpecNote()
 		}
 		if err := e.deliverUserEnv(ctx, obj, first); err != nil {

@@ -396,7 +396,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		return CtrOpen{}, err
 	}
 	allowed := []string{UserDefaultImage()}
-	if sp, serr := UserSpace(e.B.uid); serr == nil {
+	if sp, serr := NewIdentity(e.B.uid); serr == nil {
 		allowed, _, _ = sp.ImageChoices()
 	}
 	if ps := CheckUserEnvAllowed(env, allowed); len(ps) > 0 {
@@ -417,7 +417,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	existing := e.HasSession(obj)
 	var common EnvSpec
 	var commonNote string
-	if sp, serr := UserSpace(e.B.uid); serr == nil {
+	if sp, serr := NewIdentity(e.B.uid); serr == nil {
 		common, commonNote = sp.UserEnvSpecNote() // l'env.yaml commun de SON espace, jamais celui de l'admin
 	}
 	merged := MergeUserEnv(common, env)

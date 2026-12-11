@@ -43,7 +43,7 @@ func ub16Start(t *testing.T) (s *px172, adminVault string) {
 // ub16Declare : écrit directement le backends.yaml d'un utilisateur (la validation de LOT-3.1 est testée ailleurs).
 func ub16Declare(t *testing.T, uid, name string) {
 	t.Helper()
-	sp, err := core.UserSpace(uid)
+	sp, err := core.NewIdentity(uid)
 	if err != nil {
 		t.Fatal(err)
 	}

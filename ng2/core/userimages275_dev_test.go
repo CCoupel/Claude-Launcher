@@ -9,10 +9,10 @@ import (
 
 // Socles de l'utilisateur : images: (≤ 20) et defaults:{backend,image} dans SON backends.yaml ; liste blanche pour create et env.yaml.
 
-func imgSpace(t *testing.T, yaml string) Space {
+func imgSpace(t *testing.T, yaml string) Identity {
 	t.Helper()
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	if err := sp.Ensure(); err != nil {
 		t.Fatal(err)
 	}

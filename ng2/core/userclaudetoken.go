@@ -79,8 +79,8 @@ type ClaudeStore struct {
 }
 
 // ClaudeStore : le coffre du jeton claude de l'utilisateur de cet espace ; refusé pour l'espace commun de l'admin (utiliser AdminClaudeStore).
-func (s Space) ClaudeStore() ClaudeStore {
-	if s.Admin {
+func (s Identity) ClaudeStore() ClaudeStore {
+	if s.IsAdmin() {
 		return ClaudeStore{err: errors.New("jeton claude : coffre d'un compte (AdminClaudeStore) pour l'admin")}
 	}
 	return ClaudeStore{vaultDir: s.VaultDir(), ensure: s.Ensure}
@@ -89,7 +89,7 @@ func (s Space) ClaudeStore() ClaudeStore {
 var adminAccountRE = regexp.MustCompile(`^(github-[1-9][0-9]{0,18}|local-admin)$`)
 
 // AdminAccountOf : le compte admin d'une identité — « github-<id> » (login de auth.admins) ou « local-admin » (admin@local).
-func AdminAccountOf(id Identity) (string, error) {
+func AdminAccountOf(id Principal) (string, error) {
 	if id.Role != RoleAdmin {
 		return "", errors.New("compte admin attendu")
 	}
@@ -263,14 +263,14 @@ func (s ClaudeStore) ClaudeTokenDelete(w SecretWrite) error {
 }
 
 // Raccourcis de l'espace d'un utilisateur (la plupart des appelants).
-func (s Space) ReadClaudeToken() (string, error) { return s.ClaudeStore().ReadClaudeToken() }
-func (s Space) ClaudeTokenStatus() (ClaudeTokenInfo, error) {
+func (s Identity) ReadClaudeToken() (string, error) { return s.ClaudeStore().ReadClaudeToken() }
+func (s Identity) ClaudeTokenStatus() (ClaudeTokenInfo, error) {
 	return s.ClaudeStore().ClaudeTokenStatus()
 }
-func (s Space) ClaudeTokenSet(ctx context.Context, token string, w SecretWrite) (time.Time, error) {
+func (s Identity) ClaudeTokenSet(ctx context.Context, token string, w SecretWrite) (time.Time, error) {
 	return s.ClaudeStore().ClaudeTokenSet(ctx, token, w)
 }
-func (s Space) ClaudeTokenDelete(w SecretWrite) error { return s.ClaudeStore().ClaudeTokenDelete(w) }
+func (s Identity) ClaudeTokenDelete(w SecretWrite) error { return s.ClaudeStore().ClaudeTokenDelete(w) }
 
 // HubClaudeLogin : les identifiants du hub (.credentials.json du .claude commun, obtenus par /login) existent — présence seulement, jamais leur contenu.
 func HubClaudeLogin() bool {

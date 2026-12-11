@@ -70,7 +70,7 @@ func TestAdminProjectDelete344(t *testing.T) {
 
 // audit « project.delete » : sans nom de fichier ni de branche ; un refus est audité.
 func TestDeleteAuditEntry344(t *testing.T) {
-	id := &core.Identity{Login: "alice", Role: core.RoleUser}
+	id := &core.Principal{Login: "alice", Role: core.RoleUser}
 	args := json.RawMessage(`{"path":"d/cat/proj","deleteStorage":true,"confirmName":"secret-name"}`)
 	ok := deleteAuditEntry(id, "1.2.3.4", args, core.DeleteResult{OK: true, Git: "clean", Steps: []core.DeleteStep{{Name: "dossier", OK: true}, {Name: "objet", OK: true}, {Name: "entrees", OK: false}}})
 	if ok.Method != "project.delete" || !ok.OK || ok.Err != "" || ok.Target != "project=proj backend=d storage=true git=clean steps=2" {

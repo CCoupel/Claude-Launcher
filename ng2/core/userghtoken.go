@@ -143,8 +143,8 @@ func shortSHA(token string) string {
 }
 
 // githubVault : dossier du PAT (0700), créé si create ; lien symbolique refusé.
-func (s Space) githubVault(create bool) (string, error) {
-	if s.Admin {
+func (s Identity) githubVault(create bool) (string, error) {
+	if s.IsAdmin() {
 		return "", errors.New("jeton GitHub de l'utilisateur : espace d'un utilisateur seulement")
 	}
 	d := filepath.Join(s.VaultDir(), githubVaultDir)
@@ -164,7 +164,7 @@ func (s Space) githubVault(create bool) (string, error) {
 }
 
 // readPat : le PAT du coffre (""), ou erreur si le fichier est un lien symbolique ou trop ouvert (« coffre non conforme »).
-func (s Space) readPat() (string, error) {
+func (s Identity) readPat() (string, error) {
 	d, err := s.githubVault(false)
 	if err != nil {
 		return "", err
@@ -192,7 +192,7 @@ func (s Space) readPat() (string, error) {
 }
 
 // PatStatus : état du PAT (jamais la valeur). Un coffre non conforme est dit par l'erreur.
-func (s Space) PatStatus() (PatInfo, error) {
+func (s Identity) PatStatus() (PatInfo, error) {
 	t, err := s.readPat()
 	if err != nil || t == "" {
 		return PatInfo{}, err
@@ -252,7 +252,7 @@ type PatSetResult struct {
 
 // PatSet : vérifie le PAT (GET /user) PUIS l'écrit dans le coffre (0600, atomique, sous le verrou du coffre). userLogin : le login de l'utilisateur (un PAT
 // d'un autre compte est accepté avec un avertissement, P2). Rien n'est écrit si la vérification échoue.
-func (s Space) PatSet(ctx context.Context, token, userLogin string, w SecretWrite) (PatSetResult, error) {
+func (s Identity) PatSet(ctx context.Context, token, userLogin string, w SecretWrite) (PatSetResult, error) {
 	if !ValidGithubToken(token) {
 		return PatSetResult{}, errors.New("PAT invalide : 1 à 255 caractères parmi lettres, chiffres et « _ » — rien n'a été enregistré")
 	}
@@ -285,7 +285,7 @@ func (s Space) PatSet(ctx context.Context, token, userLogin string, w SecretWrit
 }
 
 // PatDelete : supprime le PAT du coffre.
-func (s Space) PatDelete(w SecretWrite) error {
+func (s Identity) PatDelete(w SecretWrite) error {
 	d, err := s.githubVault(false)
 	if err != nil {
 		return err
@@ -315,7 +315,7 @@ const (
 
 // ResolveGithubToken : le jeton à donner aux sessions de l'utilisateur d'après son choix (config.json « github_token », défaut pat). Mode oauth sans jeton :
 // aucun jeton (P1), jamais de repli sur le PAT. Coffre non conforme : aucun jeton et l'erreur (« coffre non conforme »).
-func (s Space) ResolveGithubToken(oauth *MemToken) (token string, src GithubTokenSource, err error) {
+func (s Identity) ResolveGithubToken(oauth *MemToken) (token string, src GithubTokenSource, err error) {
 	st, lerr := s.LoadSettings()
 	mode := st.GithubToken
 	if lerr != nil || mode == "" {

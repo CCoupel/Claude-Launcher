@@ -1047,7 +1047,7 @@ func LockProjectFiles(ctx context.Context, key string, max time.Duration) (func(
 
 // PoolsSharedProblem : pour un backends.yaml proposé, le premier pool docker/podman dont le volume n'est pas partagé (message + remède), "" si tout est conforme ou invérifiable
 // (machine muette : jamais un faux refus). Lit les déclarations, jamais un secret.
-func (s Space) PoolsSharedProblem(ctx context.Context, content []byte) string {
+func (s Identity) PoolsSharedProblem(ctx context.Context, content []byte) string {
 	bs, err := loadBackendsData(content, nil)
 	if err != nil {
 		return ""
@@ -1056,7 +1056,7 @@ func (s Space) PoolsSharedProblem(ctx context.Context, content []byte) string {
 		if !b.IsPool() || b.K8s() {
 			continue
 		}
-		b.user, b.vault, b.uid = true, s.VaultDir(), s.UID
+		b.user, b.vault, b.uid = true, s.VaultDir(), s.ID
 		if r := (Engine{b}).PoolShared(ctx); r.Kind == "refused" {
 			return r.Msg + " : " + r.Remedy
 		}

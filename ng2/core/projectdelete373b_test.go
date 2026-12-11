@@ -156,7 +156,7 @@ func TestDeleteProjectObjectErreurDInfrastructureJamaisObjetAbsent(t *testing.T)
 		"open /etc/docker/ca.pem: no such file or directory",
 	} {
 		e, log := docker373(t, msg, 1)
-		sp := Space{}
+		sp := Identity{}
 		if err := sp.DeleteProjectObject(e, "cat", "proj"); err == nil {
 			t.Errorf("%q lu « objet absent » (succès) : l'objet peut tourner encore", msg)
 		}
@@ -169,7 +169,7 @@ func TestDeleteProjectObjectErreurDInfrastructureJamaisObjetAbsent(t *testing.T)
 func TestDeleteProjectObjectObjetReellementAbsentReprise(t *testing.T) {
 	// l'absence se lit sur la LISTE filtrée vide (réponse définitive de l'API, code 0), jamais sur un texte d'erreur
 	e, log := docker373(t, "", 0)
-	if err := (Space{}).DeleteProjectObject(e, "cat", "proj"); err != nil {
+	if err := (Identity{}).DeleteProjectObject(e, "cat", "proj"); err != nil {
 		t.Errorf("liste filtrée vide : objet absent légitime = succès attendu : %v", err)
 	}
 	if d := destructive373(log); len(d) != 0 {
@@ -177,7 +177,7 @@ func TestDeleteProjectObjectObjetReellementAbsentReprise(t *testing.T) {
 	}
 	// même une phrase « No such object » dans une ERREUR (code 1) n'est pas une preuve d'absence : erreur nommée, rien d'émis
 	e, log = docker373(t, "Error: No such object: cl-x", 1)
-	if err := (Space{}).DeleteProjectObject(e, "cat", "proj"); err == nil {
+	if err := (Identity{}).DeleteProjectObject(e, "cat", "proj"); err == nil {
 		t.Error("une erreur de lecture n'est jamais un objet absent")
 	}
 	if d := destructive373(log); len(d) != 0 {
@@ -192,7 +192,7 @@ func TestDeleteProjectObjectK8sErreurJamaisAbsentEtListeVideReprise(t *testing.T
 		`exec: "kubectl": executable file not found in $PATH`,
 	} {
 		e, log := kubeFake340(t, `case "$*" in *"get statefulset"*) echo "`+msg+`" >&2; exit 1 ;; esac`)
-		if err := (Space{}).DeleteProjectObject(e, "cat", "proj"); err == nil {
+		if err := (Identity{}).DeleteProjectObject(e, "cat", "proj"); err == nil {
 			t.Errorf("%q lu « objet absent »", msg)
 		}
 		if b, _ := os.ReadFile(log); strings.Contains(string(b), "delete") {
@@ -201,7 +201,7 @@ func TestDeleteProjectObjectK8sErreurJamaisAbsentEtListeVideReprise(t *testing.T
 	}
 	// légitime : la liste filtrée est vide (--ignore-not-found) ⇒ succès, aucun delete
 	e, log := kubeFake340(t, `case "$*" in *"get statefulset"*) : ;; esac`)
-	if err := (Space{}).DeleteProjectObject(e, "cat", "proj"); err != nil {
+	if err := (Identity{}).DeleteProjectObject(e, "cat", "proj"); err != nil {
 		t.Errorf("StatefulSet réellement absent : succès attendu : %v", err)
 	}
 	if b, _ := os.ReadFile(log); strings.Contains(string(b), "delete") {

@@ -31,11 +31,11 @@ func ghFake281(t *testing.T, status int, login, exp string) {
 	t.Cleanup(func() { githubAPIBase = old; srv.Close() })
 }
 
-func ghSpace281(t *testing.T) Space {
+func ghSpace281(t *testing.T) Identity {
 	t.Helper()
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	t.Setenv("CL_CACHE_DIR", t.TempDir())
-	sp, err := UserSpace("github-42")
+	sp, err := NewIdentity("github-42")
 	if err != nil {
 		t.Fatal(err)
 	}

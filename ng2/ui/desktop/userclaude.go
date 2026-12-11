@@ -132,7 +132,7 @@ func (u *userSpace) propagateClaudeToken(tok string) {
 				continue
 			}
 			eng = eng.ForProject(core.UserProject{Server: t.srv})
-			if rel, gerr := u.gateOf().AcquireExec(u.sp.UID); gerr == nil {
+			if rel, gerr := u.gateOf().AcquireExec(u.sp.ID); gerr == nil {
 				_ = eng.SetSessionClaudeToken(t.obj, tok)
 				rel()
 			}

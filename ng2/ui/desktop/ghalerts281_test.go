@@ -32,7 +32,7 @@ func TestAlertesGithubGhAbsent281(t *testing.T) {
 
 func TestAlertesGithubOAuthAbsent281(t *testing.T) {
 	u := ut4Start(t)
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	if err := sp.SaveSettings(core.UserSettings{GithubToken: core.GithubTokenOAuth}); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestAlertesGithubOAuthAbsent281(t *testing.T) {
 
 func TestAlerteEcheanceJetonConnexion281(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	u := &userSpace{sp: core.Space{UID: "github-7"}}
+	u := &userSpace{sp: core.Identity{ID: "github-7"}}
 	if err := u.sp.SaveSettings(core.UserSettings{GithubToken: core.GithubTokenOAuth}); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestAlerteEcheanceJetonConnexion281(t *testing.T) {
 // revue cycle 2 : une variable de session écartée (nom réservé) est dite — jamais en silence.
 func TestAlerteVariablesEcartees281(t *testing.T) {
 	u := ut4Start(t)
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	if err := sp.SaveSettings(core.UserSettings{Conf: map[string]any{"EXTRA_ENVS": []any{"GH_HOST=x", "MON_OUTIL=1"}}}); err != nil { // écrit à la main : contourne la validation
 		t.Fatal(err)
 	}

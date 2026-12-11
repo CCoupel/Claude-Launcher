@@ -228,4 +228,4 @@ func TestPoolBackendTestParMachine285(t *testing.T) {
 	}
 }
 
-func (b BackendConf) spaceForTest() Space { sp, _ := UserSpace(b.uid); return sp }
+func (b BackendConf) spaceForTest() Identity { sp, _ := NewIdentity(b.uid); return sp }

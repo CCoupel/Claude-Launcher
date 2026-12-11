@@ -40,7 +40,7 @@ type userSpace struct {
 	notifyFn  func()                  // l'état d'interface a changé
 	acctKey   string                  // clé du cache partagé (le compte)
 	audit     func(core.AuditEntry)   // audit des changements d'état des backends (#259)
-	sp        core.Space
+	sp        core.Identity
 	login     string // login à la création ; un renommage le remplace dans loginNow (lire par loginName)
 	loginNow  atomic.Pointer[string]
 	// clients : flux d'évènements ouverts ; last : dernière activité (ns Unix) — la libération compte depuis le dernier de l'un ou de l'autre
@@ -108,24 +108,24 @@ func (u *userSpace) gateOf() *core.UserGate {
 	return u.gate
 }
 
-func (h *spaceHub) get(sp core.Space, login string) *userSpace {
+func (h *spaceHub) get(sp core.Identity, login string) *userSpace {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.m == nil {
 		h.m = map[string]*userSpace{}
 	}
-	u := h.m[sp.UID]
+	u := h.m[sp.ID]
 	if u == nil {
 		if h.gate == nil {
 			h.gate = core.NewUserGate()
 		}
 		u = &userSpace{sp: sp, login: login, gate: h.gate, audit: h.audit, done: make(chan struct{})}
-		spacesByUID.Store(sp.UID, u)
+		spacesByUID.Store(sp.ID, u)
 		if h.emitTo != nil {
-			emitTo, uid := h.emitTo, sp.UID
+			emitTo, uid := h.emitTo, sp.ID
 			u.emit = func(name string, data any) { emitTo(uid, name, data) }
 		}
-		h.m[sp.UID] = u
+		h.m[sp.ID] = u
 	}
 	if u.loginName() != login { // un login renommé garde son espace (même identifiant numérique) ; écrit seulement s'il change, lu partout par loginName
 		u.loginNow.Store(&login)
@@ -207,7 +207,7 @@ func (h *spaceHub) runFilesMigration(stop <-chan struct{}) {
 func knownUserEngines() []core.Engine {
 	var out []core.Engine
 	for _, uid := range core.UserIndexLogins() {
-		sp, err := core.UserSpace(uid)
+		sp, err := core.NewIdentity(uid)
 		if err != nil {
 			continue
 		}

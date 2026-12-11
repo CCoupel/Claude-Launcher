@@ -90,8 +90,8 @@ func FirstProblemCat(ps []ConfigProblem) string {
 // TestBackend : étapes du test d'un backend DÉCLARÉ PAR l'utilisateur (e : formulaire ou entrée du fichier). Même contrôle de forme
 // qu'à l'enregistrement ; puis, sans jamais rendre une réponse du backend (diagnostic grossier, S8) : joignabilité, droits (reviews
 // seulement, rien n'est créé pour sonder), PVC / volume existant, avertissements (root sur l'hôte, TLS non vérifié, compte trop puissant).
-func (s Space) TestBackend(e BackendEntry) []TestStep {
-	if s.Admin {
+func (s Identity) TestBackend(e BackendEntry) []TestStep {
+	if s.IsAdmin() {
 		return []TestStep{userStep("espace", false, "test d'un utilisateur seulement", "")}
 	}
 	c := map[string]any{"type": e.Type}
@@ -159,7 +159,7 @@ func (s Space) TestBackend(e BackendEntry) []TestStep {
 			b = x
 		}
 	}
-	b.user, b.vault, b.uid = true, s.VaultDir(), s.UID // l'identité de l'utilisateur : les plafonds de ses appels de pool sont les siens (#285)
+	b.user, b.vault, b.uid = true, s.VaultDir(), s.ID // l'identité de l'utilisateur : les plafonds de ses appels de pool sont les siens (#285)
 	steps := []TestStep{userStep("déclaration", true, "", "")}
 	shared := TestStep{Label: "avertissement", Warn: true, Detail: SharedBackendWarning}
 	if w := PlatformShareWarning(e.Type, e.Namespace, e.PVC, e.Volume); w != "" { // I2 : partage avec la plateforme, dit sans refus
@@ -214,7 +214,7 @@ func userEngineSteps(b BackendConf) []TestStep {
 			return append(steps, userStep("certificats TLS", false, "CA du serveur requise pour vérifier le certificat (tls.verify)", "coller la CA du serveur dans l'encadré TLS"))
 		}
 		steps = append(steps, userStep("certificats TLS", true, "", ""))
-		ws, expired := tlsExpiry(Space{UID: "x"}.tlsInfos(d), time.Now())
+		ws, expired := tlsExpiry(Identity{ID: "x"}.tlsInfos(d), time.Now())
 		for _, w := range ws {
 			steps = append(steps, TestStep{Label: "avertissement", Warn: true, Detail: w, Fix: "renouveler le certificat dans l'encadré TLS"})
 		}

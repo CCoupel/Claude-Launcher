@@ -14,7 +14,7 @@ import (
 // Image du projet absente de la liste (retirée depuis) : refus NOMMÉ à l'ouverture, avec le texte du contrat, et aucune session créée.
 func TestCoherence281ImageRetiredRefusedByName(t *testing.T) {
 	dir, e := lotFake281(t)
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	key, err := sp.ApprovalKey()
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestCoherence281ImageRetiredRefusedByName(t *testing.T) {
 // qu'à l'enregistrement) — ici l'uid : jamais 0, à aucun niveau (D3).
 func TestCoherence281UidNeverZeroAtUse(t *testing.T) {
 	_, e := lotFake281(t)
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	key, _ := sp.ApprovalKey()
 	if _, err := e.OpenUserProject(key, "cat", "p", CtrOpenIO{Start: func() []byte { return []byte("x") }}); err != nil {
 		t.Fatalf("ouverture de référence : %v", err)

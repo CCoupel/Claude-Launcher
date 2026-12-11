@@ -104,7 +104,7 @@ func normConfValue(s confSetting, v any) (any, bool) {
 
 // UserConfText : conf de l'espace rendue en texte « NOM=valeur » (jamais exécuté : lu par scanConf, pas par bash). Seules les clés posées y figurent ;
 // une clé absente est le défaut de la plateforme.
-func (s Space) UserConfText() (string, error) {
+func (s Identity) UserConfText() (string, error) {
 	st, err := s.LoadSettings()
 	if err != nil {
 		return "", err
@@ -129,7 +129,7 @@ func confMapText(conf map[string]any) string {
 }
 
 // UserConfVersion : empreinte de conf (conflit d'enregistrement : config.json change aussi pour les préférences d'affichage, donc pas son mtime).
-func (s Space) UserConfVersion() string {
+func (s Identity) UserConfVersion() string {
 	st, err := s.LoadSettings()
 	if err != nil {
 		return ""
@@ -145,7 +145,7 @@ func confVersion(conf map[string]any) string {
 
 // UserConfModel : le modèle de la page Launcher de l'utilisateur — celui de l'admin, restreint aux clés ouvertes ; les rubriques sans clé disparaissent
 // (« github » reste : la boîte GitHub est rendue d'après §8). Jamais de valeur d'une clé réservée.
-func (s Space) UserConfModel(iface string) (ConfModel, error) {
+func (s Identity) UserConfModel(iface string) (ConfModel, error) {
 	text, err := s.UserConfText()
 	if err != nil {
 		return ConfModel{}, err
@@ -276,7 +276,7 @@ func userConfRule(key string, v any) string {
 
 // ApplyUserConfChanges : changements structurés (set / delete d'une clé) appliqués à la conf de l'espace, puis enregistrés comme SaveUserConfText.
 // Chaque clé doit être ouverte ; chaque valeur passe par le validateur de confmodel (types, bornes) et les règles de l'utilisateur.
-func (s Space) ApplyUserConfChanges(changes []ConfigChange, version string) ([]ConfigProblem, error) {
+func (s Identity) ApplyUserConfChanges(changes []ConfigChange, version string) ([]ConfigProblem, error) {
 	st, err := s.LoadSettings()
 	if err != nil {
 		return nil, err
@@ -317,8 +317,8 @@ func (s Space) ApplyUserConfChanges(changes []ConfigChange, version string) ([]C
 
 // SaveUserConfText : valide puis écrit config.json › conf (atomique, verrou, 0600) ; les autres champs de config.json sont conservés ; version : celle de
 // UserConfVersion à l'ouverture (autre : ErrConfigConflict). L'ancien champ claude_options est retiré à cette écriture.
-func (s Space) SaveUserConfText(text, version string) ([]ConfigProblem, error) {
-	if s.Admin {
+func (s Identity) SaveUserConfText(text, version string) ([]ConfigProblem, error) {
+	if s.IsAdmin() {
 		return nil, errors.New("espace de l'admin : config.conf")
 	}
 	conf, ps := ParseUserConfText(text)
@@ -356,7 +356,7 @@ func DefaultUserConfig() Config {
 }
 
 // UserConfig : la configuration effective de l'utilisateur — les défauts de la plateforme complétés de SA conf. Jamais le config.conf de l'admin.
-func (s Space) UserConfig() Config {
+func (s Identity) UserConfig() Config {
 	cfg := DefaultUserConfig()
 	st, err := s.LoadSettings()
 	if err != nil {
@@ -438,8 +438,8 @@ func (s Space) UserConfig() Config {
 // ── env.yaml de l'utilisateur ────────────────────────────────────────────────────────────────────────
 
 // UserEnvPath : users/<uid>/env.yaml (commun de l'utilisateur ; vide pour l'admin).
-func (s Space) UserEnvPath() string {
-	if s.Admin {
+func (s Identity) UserEnvPath() string {
+	if s.IsAdmin() {
 		return ""
 	}
 	return s.Dir() + "/env.yaml"
@@ -507,7 +507,7 @@ func setupSudoWarnings(content []byte, key string, lines []string) (ps []ConfigP
 }
 
 // LoadUserEnv : contenu de l'env.yaml commun ("" sans fichier) et sa date.
-func (s Space) LoadUserEnv() (content string, mtime time.Time, exists bool, err error) {
+func (s Identity) LoadUserEnv() (content string, mtime time.Time, exists bool, err error) {
 	p := s.UserEnvPath()
 	if p == "" {
 		return "", time.Time{}, false, errors.New("espace de l'admin : env.yaml du launcher")
@@ -527,8 +527,8 @@ func (s Space) LoadUserEnv() (content string, mtime time.Time, exists bool, err 
 }
 
 // SaveUserEnv : valide puis écrit l'env.yaml commun (copie .bak, atomique 0600, conflit de date).
-func (s Space) SaveUserEnv(content []byte, expected time.Time) ([]ConfigProblem, error) {
-	if s.Admin {
+func (s Identity) SaveUserEnv(content []byte, expected time.Time) ([]ConfigProblem, error) {
+	if s.IsAdmin() {
 		return nil, errors.New("espace de l'admin : env.yaml du launcher")
 	}
 	ps := ValidateUserEnv(content)
@@ -543,7 +543,7 @@ func (s Space) SaveUserEnv(content []byte, expected time.Time) ([]ConfigProblem,
 }
 
 // UserEnvSpec : l'env.yaml commun analysé (zéro si absent ou invalide : la fusion continue sans lui).
-func (s Space) UserEnvSpec() EnvSpec {
+func (s Identity) UserEnvSpec() EnvSpec {
 	e, _ := s.UserEnvSpecNote()
 	return e
 }
@@ -552,7 +552,7 @@ func (s Space) UserEnvSpec() EnvSpec {
 const UserCommonInvalidNote = "env.yaml commun de ton espace invalide : ignoré pour ce démarrage (corrige-le dans Mes paramètres › Conteneurs)"
 
 // UserEnvSpecNote : UserEnvSpec et le bandeau « commun invalide » (vide si le fichier est absent ou valide).
-func (s Space) UserEnvSpecNote() (EnvSpec, string) {
+func (s Identity) UserEnvSpecNote() (EnvSpec, string) {
 	c, _, ok, err := s.LoadUserEnv()
 	if err != nil || !ok {
 		return EnvSpec{}, ""

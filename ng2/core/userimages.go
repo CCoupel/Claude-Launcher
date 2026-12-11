@@ -98,7 +98,7 @@ func userImageProblems(content []byte) []ConfigProblem {
 
 // ImageChoices : socles proposés à l'utilisateur (ses « images: » d'abord, puis l'image par défaut de la plateforme si elle n'y est pas), index de celui
 // présélectionné (defaults.image, ajouté en tête s'il n'est pas dans la liste, comme l'admin ; sinon le premier) et backend par défaut (« » si aucun).
-func (s Space) ImageChoices() (images []string, def int, backend string) {
+func (s Identity) ImageChoices() (images []string, def int, backend string) {
 	var f struct {
 		Images   []any `yaml:"images"`
 		Defaults struct {
@@ -106,7 +106,7 @@ func (s Space) ImageChoices() (images []string, def int, backend string) {
 			Image   string `yaml:"image"`
 		} `yaml:"defaults"`
 	}
-	if !s.Admin {
+	if !s.IsAdmin() {
 		if b, err := os.ReadFile(s.BackendsPath()); err == nil && !UserAdminFields(b) {
 			_ = yaml.Unmarshal(b, &f)
 		}
@@ -142,7 +142,7 @@ func (s Space) ImageChoices() (images []string, def int, backend string) {
 }
 
 // UserDefaultImageOf : image présélectionnée de l'utilisateur.
-func (s Space) UserDefaultImageOf() string {
+func (s Identity) UserDefaultImageOf() string {
 	im, def, _ := s.ImageChoices()
 	if def < 0 || def >= len(im) {
 		return UserDefaultImage() // liste vide ou index hors bornes : jamais de panique, image par défaut de la plateforme
@@ -151,7 +151,7 @@ func (s Space) UserDefaultImageOf() string {
 }
 
 // ImageAllowed : l'image figure dans la liste blanche de l'utilisateur.
-func (s Space) ImageAllowed(img string) bool {
+func (s Identity) ImageAllowed(img string) bool {
 	if CheckUserImage(img) != nil {
 		return false
 	}

@@ -21,7 +21,7 @@ func (u *ub257) calls() string {
 func TestProj275FilesDUnProjetArreteSansDemarrage(t *testing.T) {
 	u := ub257Start(t)
 	ub257DeclareDocker(t, "github-1111", "d", "tcp://93.184.216.34:2376", "")
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	if err := sp.RecordTrace(core.Trace{Backend: "d", Kind: "docker", Object: "cl-proj", Project: "proj", Category: "cat"}); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestProj275FilesDUnProjetArreteSansDemarrage(t *testing.T) {
 func TestProj275PurgerSansCommandeVersLeBackend(t *testing.T) {
 	u := ub257Start(t)
 	ub257DeclareDocker(t, "github-1111", "d", "tcp://93.184.216.34:2376", "")
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	for _, p := range []string{"proj", "autre"} {
 		if err := sp.RecordTrace(core.Trace{Backend: "d", Kind: "docker", Object: "cl-" + p, Project: p, Category: "cat"}); err != nil {
 			t.Fatal(err)

@@ -43,14 +43,14 @@ const (
 // forme d'un login GitHub (contracts/auth.md §2)
 var loginRE = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
 
-// Identity : l'identité d'une requête en mode proxy.
-type Identity struct {
+// Principal : l'identité d'une requête en mode proxy.
+type Principal struct {
 	Login string // forme canonique (minuscules) ou « admin@local »
 	Role  string // admin | user
 }
 
 // Local : compte local de secours.
-func (i Identity) Local() bool { return i.Login == LocalAdminLogin }
+func (i Principal) Local() bool { return i.Login == LocalAdminLogin }
 
 // AuthConf : listes de logins et hôtes d'admission du compte local.
 type AuthConf struct {
@@ -144,28 +144,28 @@ func (c AuthConf) localAdmitted(reqHost string) bool {
 // Identify : identité d'une requête d'après les valeurs de l'en-tête X-Forwarded-User (toutes) et l'en-tête Host. Refus :
 // kind = RefusalIdentity (401 : absent, vide, invalide, en plusieurs exemplaires) ou RefusalUser (403 : login connu d'aucune
 // liste, ou compte local hors des hôtes admis).
-func (c AuthConf) Identify(userHeader []string, reqHost string) (id Identity, refusal string) {
+func (c AuthConf) Identify(userHeader []string, reqHost string) (id Principal, refusal string) {
 	if len(userHeader) != 1 {
-		return Identity{}, RefusalIdentity
+		return Principal{}, RefusalIdentity
 	}
 	v := strings.TrimSpace(userHeader[0])
 	switch {
 	case v == LocalAdminLogin:
 		if !c.localAdmitted(reqHost) {
-			return Identity{}, RefusalUser
+			return Principal{}, RefusalUser
 		}
-		return Identity{Login: v, Role: RoleAdmin}, ""
+		return Principal{Login: v, Role: RoleAdmin}, ""
 	case !loginRE.MatchString(v):
-		return Identity{}, RefusalIdentity
+		return Principal{}, RefusalIdentity
 	}
 	l := strings.ToLower(v)
 	switch {
 	case c.Admins[l]:
-		return Identity{Login: l, Role: RoleAdmin}, ""
+		return Principal{Login: l, Role: RoleAdmin}, ""
 	case c.Users[l]:
-		return Identity{Login: l, Role: RoleUser}, ""
+		return Principal{Login: l, Role: RoleUser}, ""
 	}
-	return Identity{}, RefusalUser
+	return Principal{}, RefusalUser
 }
 
 // StartRefusal : refus de démarrer du mode proxy (contracts/auth.md §2) ; "" si admis. loopback : écoute en boucle locale ;
@@ -312,7 +312,7 @@ func ConfigKindR1(kind string) bool {
 }
 
 // R1Allowed : un client web de ce mode et de ce rôle peut-il appeler une méthode R1 ? (fenêtre native : toujours, sans appel)
-func R1Allowed(access string, id *Identity) bool {
+func R1Allowed(access string, id *Principal) bool {
 	switch access {
 	case AccessProxy:
 		return id != nil && id.Role == RoleAdmin
@@ -331,7 +331,7 @@ type AccessInfo struct {
 }
 
 // AccessFor : capacités d'un client web selon le mode d'accès et l'identité.
-func AccessFor(mode string, id *Identity) AccessInfo {
+func AccessFor(mode string, id *Principal) AccessInfo {
 	if mode == "" {
 		mode = AccessToken
 	}

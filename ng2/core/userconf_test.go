@@ -41,7 +41,7 @@ func TestConfD275ListeBlancheEnvYAML(t *testing.T) {
 
 func TestConfD275SoclesDansLeBackendsYAML(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	base := "backends:\n  d:\n    type: docker\n    host: tcp://93.184.216.34:2376\n    volume: v\n"
 	if ms := errMsgs(sp.ValidateBackends([]byte(base + "images:\n  - ghcr.io/ccoupel/base:1\ndefaults:\n  backend: d\n  image: ghcr.io/ccoupel/base:1\n"))); len(ms) != 0 {
 		t.Errorf("socles valides refusés : %v", ms)

@@ -244,7 +244,7 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 	}
 	if derr == nil {
 		for _, p := range ps {
-			v, undone := undoneAt.Load(undoneKey(u.sp.UID, b.Name, p.Category, p.Project))
+			v, undone := undoneAt.Load(undoneKey(u.sp.ID, b.Name, p.Category, p.Project))
 			if undone && v.(time.Time).After(began) { // lecture commencée avant que la création soit défaite : l'objet vu est déjà retiré, sa trace ne doit pas revenir (QA 6.2 sc.52.3)
 				continue
 			}
@@ -955,7 +955,7 @@ func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateO
 			var limit core.ErrProjectLimit
 			// refus de nom pris / de limite : l'objet et la trace existants sont ceux d'un AUTRE projet — jamais purgés. Les deux gestes ci-dessous ne sont pas atomiques avec une lecture en vol (marque « défait » puis purge) : une lecture qui rend l'objet avant son retrait peut ranger la trace, la prochaine lecture la reclasse « disparu » (Purger) — fenêtre de quelques ms, acceptée.
 			if !errors.As(err, &kept) && !errors.As(err, &limit) && !core.IsNameTaken(err) { // tout est défait (échec, annulation) : la trace rangée par une découverte pendant la création est effacée — sinon « introuvable » reste dans l'arbre (QA 6.2 sc.52.3)
-				markUndone(undoneKey(u.sp.UID, e.B.Name, a.Category, a.Name))
+				markUndone(undoneKey(u.sp.ID, e.B.Name, a.Category, a.Name))
 				_, _ = u.sp.PurgeProjectTrace(e.B.Name, a.Category, a.Name)
 			}
 			u.invalidate()

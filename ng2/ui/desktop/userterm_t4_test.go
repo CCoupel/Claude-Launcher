@@ -574,7 +574,7 @@ if [ -f "$D/nogit" ]; then PATH="$D/nogitbin" "${A[@]}"; else "${A[@]}"; fi
 // remis à zéro avant (état d'un test précédent) et après (suppression du compagnon = oubli du superviseur). Les tests de refus (compagnon absent) n'appellent pas cette fixture.
 func ut4Companion(t *testing.T, uid string) {
 	t.Helper()
-	sp, err := core.UserSpace(uid)
+	sp, err := core.NewIdentity(uid)
 	if err != nil {
 		t.Fatal(err)
 	}

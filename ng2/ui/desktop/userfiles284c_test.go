@@ -42,7 +42,7 @@ func adminProject284c(t *testing.T) string {
 func TestFiles284cOtherSpaceForbiddenWithoutLeak(t *testing.T) {
 	u := ub257Start(t)
 	ub257DeclareDocker(t, "github-2222", "d", "tcp://93.184.216.34:2376", "")
-	sp, _ := core.UserSpace("github-2222")
+	sp, _ := core.NewIdentity("github-2222")
 	if err := sp.RecordTrace(core.Trace{Backend: "d", Kind: "docker", Object: "cl-proj", Project: "proj", Category: "cat"}); err != nil {
 		t.Fatal(err)
 	}

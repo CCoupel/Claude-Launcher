@@ -42,7 +42,7 @@ var alwaysRefusedHosts = []struct{ name, host string }{
 
 func privCheck(t *testing.T, host string) []string {
 	t.Helper()
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	return errMsgs(sp.ValidateBackends(hb(host)))
 }
 

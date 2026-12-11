@@ -98,7 +98,7 @@ func TestEnvYamlCommunUtilisateur281(t *testing.T) {
 	if r["saved"] != true {
 		t.Fatalf("env.yaml : %v", r)
 	}
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	if b, err := os.ReadFile(sp.UserEnvPath()); err != nil || !strings.Contains(string(b), "echo ok") {
 		t.Errorf("env.yaml de l'espace : %q %v", b, err)
 	}

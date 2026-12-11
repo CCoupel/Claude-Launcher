@@ -395,7 +395,7 @@ func TestE2RunAsDuBackend(t *testing.T) {
 // run_as : uid ou gid nul / négatif / non entier / absent / hors plage → refusé nommément (root jamais pour le traitement).
 func TestE2RunAsRefuse(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	for name, ra := range map[string]string{"uid 0": "{uid: 0, gid: 2000}", "gid 0": "{uid: 2000, gid: 0}", "tous deux 0": "{uid: 0, gid: 0}", "uid négatif": "{uid: -1, gid: 2000}",
 		"uid texte": "{uid: root, gid: 2000}", "uid décimal": "{uid: 2000.5, gid: 2000}", "gid absent": "{uid: 2000}", "uid absent": "{gid: 2000}",
 		"uid énorme": "{uid: 4294967296, gid: 2000}", "clé en plus": "{uid: 2000, gid: 2000, groups: [0]}", "liste": "[2000, 2000]"} {

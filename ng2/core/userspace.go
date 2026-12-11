@@ -31,79 +31,77 @@ const AdminUID = "admin"
 
 var uidRE = regexp.MustCompile(`^github-[1-9][0-9]{0,18}$`)
 
-// Space : l'espace d'une identité.
-type Space struct {
-	UID   string
-	Admin bool
-}
-
-// AdminSpace : l'espace actuel (racine), celui de l'administrateur.
-func AdminSpace() Space { return Space{UID: AdminUID, Admin: true} }
-
-// UserSpace : l'espace du compte uid (« github-<id> ») ; tout autre nom est refusé (jamais de « .. » ni de séparateur).
-func UserSpace(uid string) (Space, error) {
-	if !uidRE.MatchString(uid) {
-		return Space{}, fmt.Errorf("espace invalide : %q", uid)
+// NewIdentity : l'identité « github-<id> » ou « local-<nom> » (contrat v8 §1.1), sans capacité ; tout autre nom est refusé (jamais de « .. » ni de séparateur).
+func NewIdentity(id string) (Identity, error) {
+	if !ValidIdentity(id) {
+		return Identity{}, fmt.Errorf("identité invalide : %q", id)
 	}
-	return Space{UID: uid}, nil
+	k := KindGitHub
+	if strings.HasPrefix(id, "local-") {
+		k = KindLocal
+	}
+	return Identity{ID: id, Kind: k}, nil
 }
 
-// SpaceOf : espace d'une identité du mode proxy. Un administrateur (compte local compris) a l'espace actuel ; un utilisateur
+// AdminIdentity : TRANSITOIRE (LOT-1.2, tâche 1) — l'espace commun de l'admin actuel, supprimé avec la tâche 2 (une instance par identité).
+func AdminIdentity() Identity { return Identity{ID: AdminUID, Kind: KindLocal, Caps: AdminCaps} }
+
+// IdentityOf : identité d'un principal du mode proxy. Un administrateur (compte local compris) a l'espace actuel ; un utilisateur
 // a le sien, d'après l'identifiant numérique de son login (ResolveUID). Erreur : ErrLoginReused, ErrLoginUnresolved.
-func SpaceOf(id Identity) (Space, error) {
+func IdentityOf(id Principal) (Identity, error) {
 	if id.Role == RoleAdmin || !UsersEnabled() { // users.enabled: false : espace commun, comme en v7.0.0
-		return AdminSpace(), nil
+		return AdminIdentity(), nil
 	}
 	uid, err := ResolveUID(id.Login)
 	if err != nil {
-		return Space{}, err
+		return Identity{}, err
 	}
-	return UserSpace(uid)
+	return NewIdentity(uid)
 }
 
 // Dir : dossier de l'espace (admin : la config actuelle).
-func (s Space) Dir() string {
-	if s.Admin {
+func (s Identity) Dir() string {
+	if s.IsAdmin() {
 		return Ng2ConfigDir()
 	}
-	return filepath.Join(UsersDir(), s.UID)
+	return filepath.Join(UsersDir(), s.ID)
 }
 
 // BackendsPath : backends.yaml de l'espace.
-func (s Space) BackendsPath() string {
-	if s.Admin {
+func (s Identity) BackendsPath() string {
+	if s.IsAdmin() {
 		return BackendsPath()
 	}
 	return filepath.Join(s.Dir(), "backends.yaml")
 }
 
 // VaultDir : coffre de l'espace (admin : le coffre de la racine).
-func (s Space) VaultDir() string {
-	if s.Admin {
+func (s Identity) VaultDir() string {
+	if s.IsAdmin() {
 		return secretsDirRaw()
 	}
 	return filepath.Join(s.Dir(), "vault")
 }
 
 // SettingsPath : config.json de l'espace d'un utilisateur ; vide pour l'admin (config.conf et préférences actuelles).
-func (s Space) SettingsPath() string {
-	if s.Admin {
+func (s Identity) SettingsPath() string {
+	if s.IsAdmin() {
 		return ""
 	}
 	return filepath.Join(s.Dir(), "config.json")
 }
 
 // TracesPath : traces.json de l'espace d'un utilisateur ; vide pour l'admin (ses projets viennent de la racine).
-func (s Space) TracesPath() string {
-	if s.Admin {
+func (s Identity) TracesPath() string {
+	if s.IsAdmin() {
 		return ""
 	}
 	return filepath.Join(s.Dir(), "traces.json")
 }
 
 // Ensure crée l'espace d'un utilisateur (0700) et son coffre ; sans effet pour l'admin.
-func (s Space) Ensure() error {
-	if s.Admin {
+func (s Identity) Ensure() error {
+	if s.IsAdmin() {
 		return nil
 	}
 	for _, d := range []string{UsersDir(), s.Dir(), s.VaultDir()} {
@@ -111,7 +109,7 @@ func (s Space) Ensure() error {
 			return err
 		}
 		if err := os.MkdirAll(d, 0o700); err != nil {
-			return fmt.Errorf("espace %s : %w", s.UID, err)
+			return fmt.Errorf("espace %s : %w", s.ID, err)
 		}
 		_ = os.Chmod(d, 0o700)
 	}
@@ -120,8 +118,8 @@ func (s Space) Ensure() error {
 
 // LoadBackends : backends de l'espace, triés. Admin : LoadBackends actuel. Utilisateur : seulement ce que son
 // backends.yaml déclare — ni le « host » implicite, ni les moteurs locaux détectés (calcul sur la plateforme : règle n°2).
-func (s Space) LoadBackends() ([]BackendConf, error) {
-	if s.Admin {
+func (s Identity) LoadBackends() ([]BackendConf, error) {
+	if s.IsAdmin() {
 		return LoadBackends()
 	}
 	b, err := os.ReadFile(s.BackendsPath())
@@ -149,7 +147,7 @@ func (s Space) LoadBackends() ([]BackendConf, error) {
 			return nil, err
 		}
 		c.CompanionImg = companionImageFrom(b)
-		c.user, c.vault, c.uid = true, s.VaultDir(), s.UID // S15 / S16 : son coffre, jamais celui de l'admin ni le ServiceAccount
+		c.user, c.vault, c.uid = true, s.VaultDir(), s.ID // S15 / S16 : son coffre, jamais celui de l'admin ni le ServiceAccount
 		out = append(out, c)
 	}
 	for i := range out { // pools (#285) : les autres backends du pool sont ceux de l'UTILISATEUR (son coffre, son uid), pas des copies sans identité
@@ -188,7 +186,7 @@ type UserSettings struct {
 }
 
 // LoadSettings : config.json de l'utilisateur (vide sans fichier). Admin : réglages vides (il garde config.conf).
-func (s Space) LoadSettings() (UserSettings, error) {
+func (s Identity) LoadSettings() (UserSettings, error) {
 	var u UserSettings
 	p := s.SettingsPath()
 	if p == "" {
@@ -211,13 +209,13 @@ func (s Space) LoadSettings() (UserSettings, error) {
 }
 
 // SaveSettings : écrit config.json (atomique, verrou, 0600). Refusé pour l'admin. Remplace TOUT le fichier : pour changer un champ, UpdateSettings.
-func (s Space) SaveSettings(u UserSettings) error {
+func (s Identity) SaveSettings(u UserSettings) error {
 	return s.UpdateSettings(func(cur *UserSettings) error { *cur = u; return nil })
 }
 
 // UpdateSettings : lecture-modification-écriture de config.json sous le verrou du fichier — l'UNIQUE chemin d'écriture (préférences d'affichage, choix du jeton,
 // conf du launcher) : aucune mise à jour perdue entre deux écritures simultanées, de ce processus ou d'un autre. fn modifie la copie lue ; son erreur annule l'écriture.
-func (s Space) UpdateSettings(fn func(*UserSettings) error) error {
+func (s Identity) UpdateSettings(fn func(*UserSettings) error) error {
 	p := s.SettingsPath()
 	if p == "" {
 		return errors.New("réglages de l'admin : config.conf")
@@ -263,7 +261,7 @@ type tracesFile struct {
 	Traces []Trace `json:"traces"`
 }
 
-func (s Space) loadTraces() (tracesFile, error) {
+func (s Identity) loadTraces() (tracesFile, error) {
 	var f tracesFile
 	p := s.TracesPath()
 	if p == "" {
@@ -283,7 +281,7 @@ func (s Space) loadTraces() (tracesFile, error) {
 }
 
 // LoadTraces : traces de l'espace, triées (backend, catégorie, projet). Admin : aucune.
-func (s Space) LoadTraces() ([]Trace, error) {
+func (s Identity) LoadTraces() ([]Trace, error) {
 	f, err := s.loadTraces()
 	sort.Slice(f.Traces, func(i, j int) bool {
 		a, b := f.Traces[i], f.Traces[j]
@@ -303,7 +301,7 @@ func sameTrace(a, b Trace) bool {
 }
 
 // RecordTrace : trace d'un projet vu (création ou mise à jour de last_seen). Les champs sont réduits au schéma du contrat.
-func (s Space) RecordTrace(t Trace) error {
+func (s Identity) RecordTrace(t Trace) error {
 	p := s.TracesPath()
 	if p == "" {
 		return errors.New("traces : espace d'un utilisateur seulement")
@@ -334,7 +332,7 @@ func (s Space) RecordTrace(t Trace) error {
 	})
 }
 
-func (s Space) writeTraces(p string, f tracesFile) error {
+func (s Identity) writeTraces(p string, f tracesFile) error {
 	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err
@@ -344,16 +342,16 @@ func (s Space) writeTraces(p string, f tracesFile) error {
 
 // PurgeTrace : efface la trace d'un projet (action « Purger »). Aucune commande vers le backend, rien de supprimé chez
 // l'utilisateur. Rend le nombre de traces effacées.
-func (s Space) PurgeTrace(backend, project string) (int, error) {
+func (s Identity) PurgeTrace(backend, project string) (int, error) {
 	return s.purge(func(t Trace) bool { return t.Backend == backend && t.Project == project })
 }
 
 // PurgeBackendTraces : efface les traces d'un backend retiré de la déclaration (après confirmation de l'utilisateur).
-func (s Space) PurgeBackendTraces(backend string) (int, error) {
+func (s Identity) PurgeBackendTraces(backend string) (int, error) {
 	return s.purge(func(t Trace) bool { return t.Backend == backend })
 }
 
-func (s Space) purge(match func(Trace) bool) (int, error) {
+func (s Identity) purge(match func(Trace) bool) (int, error) {
 	p := s.TracesPath()
 	if p == "" {
 		return 0, errors.New("traces : espace d'un utilisateur seulement")
@@ -395,7 +393,7 @@ func ListUsers() []UserSummary {
 	out := []UserSummary{}
 	for login, uid := range UserIndexLogins() {
 		u := UserSummary{Login: login, State: "sans backend"}
-		if sp, err := UserSpace(uid); err == nil {
+		if sp, err := NewIdentity(uid); err == nil {
 			switch bs, err := sp.LoadBackends(); {
 			case err != nil:
 				u.State = "illisible"
@@ -415,13 +413,13 @@ func ListUsers() []UserSummary {
 const maxBackendsFileBytes = 256 << 10
 
 // BackendsFile : fichier de configuration backends.yaml de l'espace (modèle par défaut s'il est absent).
-func (s Space) BackendsFile() ConfigFile {
+func (s Identity) BackendsFile() ConfigFile {
 	return configFile(ConfBackends, "backends.yaml — vos backends", s.BackendsPath())
 }
 
 // ValidateBackends : problèmes du contenu proposé pour backends.yaml (mêmes règles de forme que l'éditeur actuel, plus celles d'un
 // backend d'utilisateur : userBackendProblems).
-func (s Space) ValidateBackends(content []byte) []ConfigProblem {
+func (s Identity) ValidateBackends(content []byte) []ConfigProblem {
 	if len(content) > maxBackendsFileBytes {
 		return []ConfigProblem{{Severity: SevError, Message: "backends.yaml trop gros"}}
 	}
@@ -623,8 +621,8 @@ func userBackendProblems(content []byte) []ConfigProblem {
 
 // SaveBackends : enregistre backends.yaml de l'espace d'un utilisateur — validé d'abord (ErrConfigInvalid), refusé si le
 // fichier a changé depuis l'ouverture (expectedMtime, ErrConfigConflict), copie .bak, écriture atomique 0600 sous verrou.
-func (s Space) SaveBackends(content []byte, expectedMtime time.Time) ([]ConfigProblem, error) {
-	if s.Admin {
+func (s Identity) SaveBackends(content []byte, expectedMtime time.Time) ([]ConfigProblem, error) {
+	if s.IsAdmin() {
 		return nil, errors.New("espace de l'admin : éditeur actuel")
 	}
 	ps := s.ValidateBackends(content)
@@ -855,17 +853,17 @@ func runAsOK(be map[string]any) bool {
 }
 
 // PurgeProjectTrace : efface la trace d'un projet précis (backend, catégorie, nom) — action « Purger » ; aucune commande vers le backend.
-func (s Space) PurgeProjectTrace(backend, cat, project string) (int, error) {
+func (s Identity) PurgeProjectTrace(backend, cat, project string) (int, error) {
 	return s.purge(func(t Trace) bool { return t.Backend == backend && t.Category == cat && t.Project == project })
 }
 
 // SetTraceDirID : enregistre l'identité du dossier dans la trace du projet (créée si absente) — preuve de propriété d'une reprise de suppression.
-func (s Space) SetTraceDirID(backend, kind, object, cat, project, id string) error {
+func (s Identity) SetTraceDirID(backend, kind, object, cat, project, id string) error {
 	return s.RecordTrace(Trace{Backend: backend, Kind: kind, Object: object, Category: cat, Project: project, DirID: id})
 }
 
 // TraceDirID : identité du dossier enregistrée dans la trace du projet ("" : aucune trace ou aucune identité).
-func (s Space) TraceDirID(backend, cat, project string) string {
+func (s Identity) TraceDirID(backend, cat, project string) string {
 	ts, err := s.LoadTraces()
 	if err != nil {
 		return ""

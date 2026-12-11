@@ -106,8 +106,8 @@ func TestAuth172LocalAccount(t *testing.T) {
 			t.Errorf("hôte %s : %+v %q", h, id, why)
 		}
 	}
-	if !(Identity{Login: "admin@local"}).Local() || (Identity{Login: "alice"}).Local() {
-		t.Error("Identity.Local")
+	if !(Principal{Login: "admin@local"}).Local() || (Principal{Login: "alice"}).Local() {
+		t.Error("Principal.Local")
 	}
 }
 
@@ -293,7 +293,7 @@ func TestAuth172AdminFieldsChanged(t *testing.T) {
 // access (init, clientInfo) : capacités d'un client web, seule source du grisage ; deny calculé par le serveur.
 func TestAuth172AccessFor(t *testing.T) {
 	t.Parallel()
-	admin, user := &Identity{Login: "a", Role: RoleAdmin}, &Identity{Login: "u", Role: RoleUser}
+	admin, user := &Principal{Login: "a", Role: RoleAdmin}, &Principal{Login: "u", Role: RoleUser}
 	r1 := []string{"configSave:config.conf", "configSave:env.yaml", "configSave:hub", "configApply:config.conf", "configApply:env.yaml", "configApply:hub",
 		"backendSecretSet", "backendSecretDelete", "backendKnownHostsSet", "relaunch", "login"}
 	denied := []string{"quit", "webUIOpen", "webUIRegen", "teamAgentSet", "secretReveal"}
@@ -380,8 +380,8 @@ func TestAuth172AuditFrequentList(t *testing.T) {
 // configSave / configApply — refusés par kind —, et toute méthode refusée en proxy, clipboard* compris).
 func TestAuth172AccessDenyDerivedFromClasses(t *testing.T) {
 	t.Parallel()
-	user := AccessFor(AccessProxy, &Identity{Login: "u", Role: RoleUser})
-	admin := AccessFor(AccessProxy, &Identity{Login: "a", Role: RoleAdmin})
+	user := AccessFor(AccessProxy, &Principal{Login: "u", Role: RoleUser})
+	admin := AccessFor(AccessProxy, &Principal{Login: "a", Role: RoleAdmin})
 	has := func(ai AccessInfo, m string) bool {
 		for _, d := range ai.Deny {
 			if d == m {

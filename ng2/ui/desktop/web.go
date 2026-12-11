@@ -173,16 +173,16 @@ type ctxKey struct{}
 type spaceKey struct{}
 
 // spaceOf : espace de la requête (mode proxy : celui de l'identité) ; l'espace de l'admin ailleurs.
-func spaceOf(r *http.Request) core.Space {
-	if sp, ok := r.Context().Value(spaceKey{}).(core.Space); ok {
+func spaceOf(r *http.Request) core.Identity {
+	if sp, ok := r.Context().Value(spaceKey{}).(core.Identity); ok {
 		return sp
 	}
-	return core.AdminSpace()
+	return core.AdminIdentity()
 }
 
 // identityOf : identité posée par le contrôle du mode proxy (nil ailleurs).
-func identityOf(r *http.Request) *core.Identity {
-	id, _ := r.Context().Value(ctxKey{}).(*core.Identity)
+func identityOf(r *http.Request) *core.Principal {
+	id, _ := r.Context().Value(ctxKey{}).(*core.Principal)
 	return id
 }
 
@@ -336,7 +336,7 @@ func newToken() string {
 }
 
 // attachAdminSub : résout le compte admin du flux (le premier appel peut interroger GitHub) puis l'inscrit ; le flux compte alors comme client actif de ce compte.
-func (w *webBridge) attachAdminSub(ch chan []byte, id core.Identity) {
+func (w *webBridge) attachAdminSub(ch chan []byte, id core.Principal) {
 	w.app.changed() // l'état part DÈS l'ouverture du flux (commun) : la résolution du compte (API GitHub, lente ou en échec) ne retarde ni n'empêche son premier état (#360)
 	acc, err := core.AdminAccountOf(id)
 	if err != nil {
@@ -565,7 +565,7 @@ func (w *webBridge) secured(next http.Handler) http.Handler {
 			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, &id))
 			// espace de l'identité : l'identifiant numérique GitHub d'un utilisateur est résolu (puis mis en cache) ; un login
 			// repris par un autre compte est refusé (401 + audit) jusqu'à l'action de l'admin
-			sp, err := core.SpaceOf(id)
+			sp, err := core.IdentityOf(id)
 			switch {
 			case errors.Is(err, core.ErrLoginReused):
 				w.auditDeny(r, id.Login, http.StatusUnauthorized)
@@ -587,8 +587,8 @@ func (w *webBridge) secured(next http.Handler) http.Handler {
 // captureAccessToken : jeton de la connexion (X-Forwarded-Access-Token, auth.md §2) — lu SEULEMENT si le drapeau du chart est posé (le sidecar est
 // alors garanti de retirer celui du client) ET que l'identité validée est de rôle user (jamais l'admin ni admin@local). Exactement une valeur de forme
 // valide ; sinon ignoré, avec l'audit auth.token.ignored (raison seulement, jamais la valeur). Gardé en mémoire dans l'instance de l'utilisateur.
-func (w *webBridge) captureAccessToken(r *http.Request, id core.Identity, sp core.Space, values []string) {
-	if len(values) == 0 || !githubPassAccessToken() || id.Role != core.RoleUser || id.Local() || sp.Admin {
+func (w *webBridge) captureAccessToken(r *http.Request, id core.Principal, sp core.Identity, values []string) {
+	if len(values) == 0 || !githubPassAccessToken() || id.Role != core.RoleUser || id.Local() || sp.IsAdmin() {
 		return
 	}
 	tok, why := core.AccessTokenFromHeader(values)
@@ -740,7 +740,7 @@ func (w *webBridge) handler() http.Handler {
 			return
 		}
 		w.auditRecord(r, identityOf(r), "files", filesProject(r.URL.Path), true, "")
-		if sp := spaceOf(r); !sp.Admin { // un utilisateur : SES projets sur SON backend (lecture par exec), jamais ceux de l'admin
+		if sp := spaceOf(r); !sp.IsAdmin() { // un utilisateur : SES projets sur SON backend (lecture par exec), jamais ceux de l'admin
 			if id := identityOf(r); id != nil {
 				w.spaces.get(sp, id.Login).serveFiles(rw, r)
 				return
@@ -806,7 +806,7 @@ func (w *webBridge) handler() http.Handler {
 			http.Error(rw, serr.Error(), http.StatusBadRequest)
 			return
 		}
-		if sp := spaceOf(r); !sp.Admin { // instance de l'utilisateur : ses méthodes seulement, jamais l'App commune
+		if sp := spaceOf(r); !sp.IsAdmin() { // instance de l'utilisateur : ses méthodes seulement, jamais l'App commune
 			u := w.spaces.get(sp, id.Login)
 			note := func(cat string) {
 				op := req.Method
@@ -890,11 +890,11 @@ func (w *webBridge) handler() http.Handler {
 		}
 		w.subs[ch], w.subSess[ch] = true, sid
 		var userInst *userSpace
-		if sp := spaceOf(r); !sp.Admin { // flux d'un utilisateur : ses évènements seulement (jamais ceux de l'App commune)
+		if sp := spaceOf(r); !sp.IsAdmin() { // flux d'un utilisateur : ses évènements seulement (jamais ceux de l'App commune)
 			if w.subUID == nil {
 				w.subUID = map[chan []byte]string{}
 			}
-			w.subUID[ch] = sp.UID
+			w.subUID[ch] = sp.ID
 			userInst = w.spaces.get(sp, identityOf(r).Login)
 			userInst.clients.Add(1)
 		}
@@ -1002,7 +1002,7 @@ func filesProject(p string) string {
 
 // auditRecord : une entrée du journal d'audit (mode proxy seulement) ; l'erreur d'écriture n'interrompt pas l'appel (avertissement
 // unique du journal), seules les méthodes R1 en dépendent (contrôle préalable à l'appel).
-func (w *webBridge) auditRecord(r *http.Request, id *core.Identity, method, project string, ok bool, errs string) {
+func (w *webBridge) auditRecord(r *http.Request, id *core.Principal, method, project string, ok bool, errs string) {
 	if w.audit == nil || id == nil {
 		return
 	}
@@ -1010,7 +1010,7 @@ func (w *webBridge) auditRecord(r *http.Request, id *core.Identity, method, proj
 }
 
 // auditCall : journalise un appel /api/call — jamais d'argument, seulement le nom du projet qu'il porte.
-func (w *webBridge) auditCall(r *http.Request, id *core.Identity, method string, args json.RawMessage, res any, err error, target string, r1 bool) {
+func (w *webBridge) auditCall(r *http.Request, id *core.Principal, method string, args json.RawMessage, res any, err error, target string, r1 bool) {
 	if w.audit == nil || id == nil {
 		return
 	}
@@ -1376,7 +1376,7 @@ func filesSubresource(dest string) bool {
 
 // auditBackendCall : audit « backend.call » d'un appel sortant d'un utilisateur vers un de ses backends (D5) — utilisateur, backend,
 // opération, résultat ; JAMAIS d'adresse, de secret ni de réponse du backend.
-func (w *webBridge) auditBackendCall(r *http.Request, id *core.Identity, method string, args json.RawMessage, res any, err error) {
+func (w *webBridge) auditBackendCall(r *http.Request, id *core.Principal, method string, args json.RawMessage, res any, err error) {
 	if w.audit == nil || id == nil {
 		return
 	}
@@ -1420,7 +1420,7 @@ var auditNameRE = regexp.MustCompile(`^[a-z0-9-]*$`)
 
 // auditRecreate : audit « project.recreate » d'une recréation CONFIRMÉE de conteneur (projectApply avec jeton) : utilisateur, projet, résultat ; jamais
 // les options ni le jeton.
-func (w *webBridge) auditRecreate(r *http.Request, id *core.Identity, method string, args json.RawMessage, res any) {
+func (w *webBridge) auditRecreate(r *http.Request, id *core.Principal, method string, args json.RawMessage, res any) {
 	if w.audit == nil || id == nil || method != "projectApply" {
 		return
 	}
@@ -1445,14 +1445,14 @@ func (w *webBridge) auditRecreate(r *http.Request, id *core.Identity, method str
 // auditDelete : audit « project.delete » (#344), commun à l'espace admin et à l'espace utilisateur : qui, option de stockage, résumé git
 // (clean / unverified / impossible:<raison>), nombre d'étapes réussies, résultat — jamais un nom de fichier, de branche ni un contenu.
 // Un refus est aussi audité.
-func (w *webBridge) auditDelete(r *http.Request, id *core.Identity, method string, args json.RawMessage, res any) {
+func (w *webBridge) auditDelete(r *http.Request, id *core.Principal, method string, args json.RawMessage, res any) {
 	if w.audit == nil || id == nil || method != "projectDelete" {
 		return
 	}
 	_ = w.audit.Record(deleteAuditEntry(id, requestSource(r), args, res))
 }
 
-func deleteAuditEntry(id *core.Identity, src string, args json.RawMessage, res any) core.AuditEntry {
+func deleteAuditEntry(id *core.Principal, src string, args json.RawMessage, res any) core.AuditEntry {
 	var a struct {
 		Path          string `json:"path"`
 		DeleteStorage bool   `json:"deleteStorage"`
@@ -1484,7 +1484,7 @@ func deleteAuditEntry(id *core.Identity, src string, args json.RawMessage, res a
 }
 
 // auditEnvSeal : audit « env.approve » (raison ui-save) d'un enregistrement de l'env.yaml du projet par l'interface qui a re-scellé l'approbation (#339) : utilisateur, projet ; jamais le contenu.
-func (w *webBridge) auditEnvSeal(r *http.Request, id *core.Identity, method string, args json.RawMessage, res any) {
+func (w *webBridge) auditEnvSeal(r *http.Request, id *core.Principal, method string, args json.RawMessage, res any) {
 	if w.audit == nil || id == nil || method != "projectApply" {
 		return
 	}

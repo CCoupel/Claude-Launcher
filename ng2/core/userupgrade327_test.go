@@ -140,7 +140,7 @@ exit 0
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("CL_CTR_SKIP_CLAUDE", "1")
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	key, err := sp.ApprovalKey()
 	if err != nil {
 		t.Fatal(err)

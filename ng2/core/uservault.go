@@ -41,8 +41,8 @@ func shortName(s string) string {
 }
 
 // vaultDirOf : dossier du coffre d'un backend de l'utilisateur ; create : créé en 0700. Un lien symbolique au nom du dossier est refusé.
-func (s Space) vaultDirOf(backend string, create bool) (string, error) {
-	if s.Admin {
+func (s Identity) vaultDirOf(backend string, create bool) (string, error) {
+	if s.IsAdmin() {
 		return "", errors.New("coffre de l'utilisateur : espace d'un utilisateur seulement")
 	}
 	if err := CheckUserBackendName(backend); err != nil {
@@ -66,7 +66,7 @@ func (s Space) vaultDirOf(backend string, create bool) (string, error) {
 
 // SecretSetKubeconfig : dépose le kubeconfig du backend de l'utilisateur dans SON coffre. Rend les contextes (jamais le contenu),
 // l'empreinte et les avertissements.
-func (s Space) SecretSetKubeconfig(backend, content string, w SecretWrite) (contexts []string, fingerprint string, warnings []string, err error) {
+func (s Identity) SecretSetKubeconfig(backend, content string, w SecretWrite) (contexts []string, fingerprint string, warnings []string, err error) {
 	raw := normKey(content)
 	if len(raw) > maxUserKubeconfig {
 		return nil, "", nil, errors.New("kubeconfig trop volumineux (64 Kio au plus)")
@@ -94,7 +94,7 @@ func (s Space) SecretSetKubeconfig(backend, content string, w SecretWrite) (cont
 }
 
 // SecretInfo : présence du kubeconfig de ce backend de l'utilisateur et ses contextes (jamais le contenu ni un chemin).
-func (s Space) SecretInfo(backend string) (SecretKeyInfo, error) {
+func (s Identity) SecretInfo(backend string) (SecretKeyInfo, error) {
 	d, err := s.vaultDirOf(backend, false)
 	if err != nil {
 		return SecretKeyInfo{}, err
@@ -118,7 +118,7 @@ func (s Space) SecretInfo(backend string) (SecretKeyInfo, error) {
 }
 
 // SecretDeleteKubeconfig : retire le kubeconfig du backend de l'utilisateur.
-func (s Space) SecretDeleteKubeconfig(backend string, w SecretWrite) error {
+func (s Identity) SecretDeleteKubeconfig(backend string, w SecretWrite) error {
 	d, err := s.vaultDirOf(backend, false)
 	if err != nil {
 		return err
@@ -248,7 +248,7 @@ func parseTLSMaterial(ca, cert, key string) (files map[string][]byte, infos map[
 }
 
 // SecretSetTLS : dépose les certificats d'un backend docker EXISTANT (parseTLSMaterial) dans SON coffre. Rien n'est écrit si un contrôle échoue.
-func (s Space) SecretSetTLS(backend, ca, cert, key string, w SecretWrite) (infos map[string]TLSCertInfo, err error) {
+func (s Identity) SecretSetTLS(backend, ca, cert, key string, w SecretWrite) (infos map[string]TLSCertInfo, err error) {
 	files, infos, aerr := parseTLSMaterial(ca, cert, key)
 	if aerr != nil {
 		return nil, errors.New(aerr.Msg)
@@ -284,7 +284,7 @@ func (s Space) SecretSetTLS(backend, ca, cert, key string, w SecretWrite) (infos
 }
 
 // SecretDeleteTLS : retire ca.pem, cert.pem et key.pem du backend.
-func (s Space) SecretDeleteTLS(backend string, w SecretWrite) error {
+func (s Identity) SecretDeleteTLS(backend string, w SecretWrite) error {
 	d, err := s.vaultDirOf(backend, false)
 	if err != nil {
 		return err
@@ -302,7 +302,7 @@ func (s Space) SecretDeleteTLS(backend string, w SecretWrite) error {
 }
 
 // tlsInfos : état des certificats d'un backend (empreinte, sujet, expiration ; jamais le contenu).
-func (s Space) tlsInfos(d string) map[string]TLSCertInfo {
+func (s Identity) tlsInfos(d string) map[string]TLSCertInfo {
 	out := map[string]TLSCertInfo{}
 	for k, f := range map[string]string{"ca": secretCAFile, "cert": secretCertFile} {
 		if b, err := os.ReadFile(filepath.Join(d, f)); err == nil {

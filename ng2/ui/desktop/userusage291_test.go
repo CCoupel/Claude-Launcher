@@ -111,7 +111,7 @@ func space291(t *testing.T, tok string) *userSpace {
 	unixOnly(t) // coffre 0600 : mode serveur utilisateur, pas sous Windows
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	t.Setenv("CL_CACHE_DIR", t.TempDir())
-	sp, err := core.UserSpace("github-291")
+	sp, err := core.NewIdentity("github-291")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestClaudeToken291FormRefusedByName(t *testing.T) {
 	if a.hits() != 0 {
 		t.Errorf("%d appel(s) réseau pour des formes invalides", a.hits())
 	}
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	if _, err := os.Stat(filepath.Join(sp.VaultDir(), "_claude")); err == nil {
 		t.Error("coffre créé malgré les refus de forme")
 	}
@@ -171,7 +171,7 @@ func TestClaudeToken291FormRefusedByName(t *testing.T) {
 func TestClaudeToken291VerifyIsAReading(t *testing.T) {
 	a := newAPI291(t)
 	u := ub257Start(t)
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	file := filepath.Join(sp.VaultDir(), "_claude", "token")
 	// 200 sans en-têtes de limites
 	a.headers.Store(map[string]string{})

@@ -14,9 +14,9 @@ import (
 //
 //	type ObjMeta struct{ Name string; Labels, Annotations map[string]string; Running bool }
 //	func OwnedProjects(uid string, objs []ObjMeta) []ObjMeta                        // cl.launcher=ng2 ET cl.user==uid ; hors cl.state=old / cl.recreate-of
-//	func (sp Space) CreateProject(e Engine, cat, name, repo string) error           // objet labellisé (+ clone dans le conteneur si repo), limite maxProjects
-//	func (sp Space) DeleteProjectObject(e Engine, cat, name string) error           // objet seulement ; refuse un objet dont cl.user ≠ uid
-//	func (sp Space) MoveProject(e Engine, cat, name, newCat, newName string) error  // même backend seulement
+//	func (sp Identity) CreateProject(e Engine, cat, name, repo string) error           // objet labellisé (+ clone dans le conteneur si repo), limite maxProjects
+//	func (sp Identity) DeleteProjectObject(e Engine, cat, name string) error           // objet seulement ; refuse un objet dont cl.user ≠ uid
+//	func (sp Identity) MoveProject(e Engine, cat, name, newCat, newName string) error  // même backend seulement
 //	type ProjectMeta struct{ Branch string; Dirty bool; Ahead, Behind int; Head, Tpl string; Team []string; Seen time.Time }
 //	func BuildClMeta(m ProjectMeta) (string, error)                                 // JSON ≤ 4 Kio, schéma fixe, marshalé par Go
 //	func ParseProjectState(raw []byte) (ProjectMeta, error)                         // cl.meta ou state.json : ≤ 4 Kio, schéma fixe, bornes
@@ -25,11 +25,11 @@ import (
 //
 // Faux outils : rcTools (userrecreate_e1c_test.go) — « ps.out » liste les objets (« nom label=valeur … »), « owner » donne cl.user.
 
-func ptools(t *testing.T) (rc, Space, Engine) {
+func ptools(t *testing.T) (rc, Identity, Engine) {
 	t.Helper()
 	r := rcTools(t, true)
 	b := rcBackend(t)
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	return r, sp, Engine{b}
 }
 
@@ -207,7 +207,7 @@ func TestProj275SupprimerEtDeplacer(t *testing.T) {
 	}
 }
 
-// Purger : trace seulement — AUCUNE commande vers le backend (déjà couvert côté web ; ici la couche Space).
+// Purger : trace seulement — AUCUNE commande vers le backend (déjà couvert côté web ; ici la couche Identity).
 func TestProj275PurgerSansCommande(t *testing.T) {
 	r, sp, _ := ptools(t)
 	_ = sp.RecordTrace(Trace{Backend: "d", Kind: "docker", Object: "cl-proj", Project: "proj", Category: "cat"})

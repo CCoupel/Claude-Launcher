@@ -62,7 +62,7 @@ func (f s257Fake) files() (paths []string) {
 	return paths
 }
 
-func s257Docker(t *testing.T, tls bool) (Space, BackendConf) {
+func s257Docker(t *testing.T, tls bool) (Identity, BackendConf) {
 	t.Helper()
 	y := "backends:\n  d:\n    type: docker\n    host: tcp://93.184.216.34:2376\n    volume: v\n"
 	if tls {

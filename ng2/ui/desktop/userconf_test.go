@@ -24,7 +24,7 @@ import (
 
 func (u *ut4) twoBackends(t *testing.T, uid string, names ...string) {
 	t.Helper()
-	sp, err := core.UserSpace(uid)
+	sp, err := core.NewIdentity(uid)
 	if err != nil {
 		t.Fatal(err)
 	}

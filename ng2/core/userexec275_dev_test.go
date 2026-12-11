@@ -160,7 +160,7 @@ esac
 	if err := e.CreateUserProject("cat", "proj", UserDefaultImage()); err == nil {
 		t.Error("création acceptée malgré l'échec du listage")
 	}
-	sp, _ := UserSpace(e2UID)
+	sp, _ := NewIdentity(e2UID)
 	if err := sp.MoveProject(e, "cat", "proj", "cat2", "proj2"); err == nil {
 		t.Error("déplacement accepté malgré l'échec du listage")
 	}
@@ -184,7 +184,7 @@ func TestCleApprobationWindowsSimule275(t *testing.T) {
 	userVaultPermsChecked = false
 	defer func() { userVaultPermsChecked = old }()
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	k1, err := sp.ApprovalKey()
 	if err != nil {
 		t.Fatal(err)

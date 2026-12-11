@@ -50,12 +50,12 @@ func (f *fakeClaudeUsage286) serve(t *testing.T) {
 	t.Cleanup(SetClaudeUsageURLForTest(srv.URL))
 }
 
-func claudeSpace286(t *testing.T) Space {
+func claudeSpace286(t *testing.T) Identity {
 	t.Helper()
 	unixOnly(t)
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	t.Setenv("CL_CACHE_DIR", t.TempDir())
-	sp, err := UserSpace("github-286")
+	sp, err := NewIdentity("github-286")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func claudeSpace286(t *testing.T) Space {
 	return sp
 }
 
-func claudeSet286(sp Space) (time.Time, error) {
+func claudeSet286(sp Identity) (time.Time, error) {
 	return sp.ClaudeTokenSet(context.Background(), claudeTok286, SecretWrite{Source: "test"})
 }
 
@@ -182,11 +182,11 @@ func TestClaudeToken286cIsolationAndAdmin(t *testing.T) {
 	if _, err := claudeSet286(a); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := UserSpace("github-287")
+	b, _ := NewIdentity("github-287")
 	if tok, _ := b.ReadClaudeToken(); tok != "" {
 		t.Error("jeton d'un autre utilisateur lu")
 	}
-	if _, err := AdminSpace().ClaudeTokenSet(context.Background(), claudeTok286, SecretWrite{Source: "test"}); err == nil {
+	if _, err := AdminIdentity().ClaudeTokenSet(context.Background(), claudeTok286, SecretWrite{Source: "test"}); err == nil {
 		t.Error("jeton claude accepté dans l'espace de l'admin (Q6 : inexistant pour lui)")
 	}
 }

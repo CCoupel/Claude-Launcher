@@ -18,7 +18,7 @@ func t4Open(t *testing.T, e Engine, key []byte) (CtrOpen, error) {
 
 func TestT4ApprobationCopieeDUnAutreProjetRefusee(t *testing.T) {
 	dir, e := uctrFake(t)
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	key, _ := sp.ApprovalKey()
 	files := map[string][]byte{"env.yaml": []byte("image: " + UserDefaultImage() + "\n")}
 	_ = os.WriteFile(filepath.Join(dir, "files", "env.yaml"), files["env.yaml"], 0o644)
@@ -59,7 +59,7 @@ func TestT4ApprobationCopieeDUnAutreProjetRefusee(t *testing.T) {
 // D4 : image d'env.yaml ≠ image par défaut → refus nommé, MÊME approuvé ; jamais de session.
 func TestT4ImageDifferenteDeLImageParDefaut(t *testing.T) {
 	dir, e := uctrFake(t)
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	key, _ := sp.ApprovalKey()
 	_ = os.WriteFile(filepath.Join(dir, "files", "env.yaml"), []byte("image: debian:12\n"), 0o644)
 	fs, _ := e.UserEnvFiles("cat", "p")
@@ -79,7 +79,7 @@ func TestT4ImageDifferenteDeLImageParDefaut(t *testing.T) {
 func TestT4RunAsDuBackendSurChaqueExec(t *testing.T) {
 	dir, e := uctrFake(t)
 	e.B.RunAs = &RunAsConf{UID: 3000, GID: 4000}
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	key, _ := sp.ApprovalKey()
 	if _, err := t4Open(t, e, key); err != nil {
 		t.Fatalf("ouverture : %v", err)
@@ -102,7 +102,7 @@ func TestT4RunAsDuBackendSurChaqueExec(t *testing.T) {
 // Canari : ni le config.conf, ni les variables, ni l'env.yaml du launcher de l'admin ne passent dans une commande ou dans l'entrée standard d'un exec.
 func TestT4AucuneDonneeDeLAdmin(t *testing.T) {
 	dir, e := uctrFake(t)
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	key, _ := sp.ApprovalKey()
 	cfg := os.Getenv("CL_CONFIG_DIR")
 	_ = os.WriteFile(filepath.Join(cfg, "config.conf"), []byte("GITHUB_TOKEN=CANARY-conf-1\nCLAUDE_OPTIONS=--x CANARY-conf-2\nSETUP=echo CANARY-conf-3\n"), 0o644)

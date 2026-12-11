@@ -90,7 +90,7 @@ func (u *userSpace) attentionTick(withRunning bool) {
 	}
 	now := map[string]core.Attention{}
 	for _, tg := range targets {
-		rel, gerr := u.gateOf().AcquireExec(u.sp.UID)
+		rel, gerr := u.gateOf().AcquireExec(u.sp.ID)
 		if gerr != nil {
 			continue // plafond atteint : ce tour saute ce projet
 		}

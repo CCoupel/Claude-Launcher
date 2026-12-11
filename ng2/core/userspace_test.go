@@ -16,10 +16,10 @@ import (
 // #255 (test-writer) — état par utilisateur users/<uid>/ (contracts/user-backends.md §2) : fichiers du contrat seulement,
 // droits, écriture atomique et verrou, trace minimale sans donnée projet, isolement entre espaces, admin = espace actuel.
 
-func us255(t *testing.T, uid string) Space {
+func us255(t *testing.T, uid string) Identity {
 	t.Helper()
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, err := UserSpace(uid)
+	sp, err := NewIdentity(uid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,8 +138,8 @@ func TestUserSpace255EcritureAtomique(t *testing.T) {
 
 func TestUserSpace255IsolementEntreEspaces(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	a, _ := UserSpace("github-1")
-	b, _ := UserSpace("github-2")
+	a, _ := NewIdentity("github-1")
+	b, _ := NewIdentity("github-2")
 	if _, err := a.SaveBackends([]byte(us255Backends), time.Time{}); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestUserSpace255IsolementEntreEspaces(t *testing.T) {
 func TestUserSpace255UidsInvalidesRefuses(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	for _, bad := range []string{"", "admin", "..", "../admin", "github-", "github-0", "github-1/..", "github-1\x00", "GITHUB-1", "github- 1"} {
-		if _, err := UserSpace(bad); err == nil {
+		if _, err := NewIdentity(bad); err == nil {
 			t.Errorf("uid %q accepté", bad)
 		}
 	}
@@ -178,12 +178,12 @@ func TestUserSpace255UidsInvalidesRefuses(t *testing.T) {
 // Admin = l'espace actuel, sans migration : mêmes chemins qu'en v7.0.0, rien créé sous users/.
 func TestUserSpace255AdminEstLEspaceActuel(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, err := SpaceOf(Identity{Login: "ccoupel", Role: RoleAdmin})
-	if err != nil || !sp.Admin {
-		t.Fatalf("SpaceOf(admin) = %+v, %v", sp, err)
+	sp, err := IdentityOf(Principal{Login: "ccoupel", Role: RoleAdmin})
+	if err != nil || !sp.IsAdmin() {
+		t.Fatalf("IdentityOf(admin) = %+v, %v", sp, err)
 	}
-	local, _ := SpaceOf(Identity{Login: LocalAdminLogin, Role: RoleAdmin})
-	if !local.Admin || sp.BackendsPath() != BackendsPath() || sp.Dir() != Ng2ConfigDir() || local.BackendsPath() != BackendsPath() {
+	local, _ := IdentityOf(Principal{Login: LocalAdminLogin, Role: RoleAdmin})
+	if !local.IsAdmin() || sp.BackendsPath() != BackendsPath() || sp.Dir() != Ng2ConfigDir() || local.BackendsPath() != BackendsPath() {
 		t.Errorf("l'admin n'a pas l'espace actuel : %s ≠ %s", sp.BackendsPath(), BackendsPath())
 	}
 	if err := sp.Ensure(); err != nil {
@@ -238,7 +238,7 @@ func TestUserSpace255ListUsersEtats(t *testing.T) {
 	gh255Start(t, map[string]int64{"alice": 1, "bob": 2})
 	ua, _ := ResolveUID("alice")
 	_, _ = ResolveUID("bob")
-	sa, _ := UserSpace(ua)
+	sa, _ := NewIdentity(ua)
 	if _, err := sa.SaveBackends([]byte(us255Backends), time.Time{}); err != nil {
 		t.Fatal(err)
 	}
