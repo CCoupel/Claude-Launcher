@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -59,23 +58,29 @@ func TestGardeAncienConteneurV7DeplacerSupprimer14(t *testing.T) {
 	}
 }
 
-// Fermer un projet du poste PENDANT son ouverture : refusé nommément (jamais « onglet fermé » alors que l'ouverture crée encore la session et la laisse vivre sans onglet).
-func TestFermerPendantLOuvertureEstRefuse14(t *testing.T) {
+// Fermer un projet du poste PENDANT son ouverture : l'ouverture est annulée, attendue, et la session qu'elle a pu créer est supprimée — jamais une session vivante sans onglet, jamais un onglet bloqué en « opening ».
+func TestFermerPendantLOuverture14(t *testing.T) {
 	u, dir := hostStation14(t)
 	fakeClaudeSession214(t)
 	id := core.UserProjectID("host", "INFRA", "alpha")
-	if r, _ := u.openUserProject(id); r.(map[string]any)["tab"] != id {
-		t.Fatalf("ouverture : %v", r)
-	}
-	tt := u.term(id)
-	until353(t, "onglet prêt", func() bool { return tt.info().State == "ready" })
-	tt.setState("opening", "") // l'ouverture est (re)vue en cours
+	published, release := make(chan struct{}), make(chan struct{})
+	old := userTermPublishedHook.Get()
+	userTermPublishedHook.Set(func(*projTerm) { close(published); <-release })
+	t.Cleanup(func() { userTermPublishedHook.Set(old) })
+	go func() { _, _ = u.openUserProject(id) }()
+	<-published // onglet publié, état « opening », ouverture pas encore lancée
 	res, _ := u.askCloseHost(id, "alpha", dir)
-	if m, _ := res.(map[string]any); !strings.Contains(fmt.Sprint(m["msg"]), "ouverture en cours") || u.term(id) == nil {
-		t.Fatalf("fermeture pendant l'ouverture : %v (onglet retiré=%v)", res, u.term(id) == nil)
+	if m, _ := res.(map[string]any); m["question"] != nil {
+		t.Fatalf("fermeture pendant l'ouverture : question inattendue %v", res)
 	}
-	tt.setState("ready", "")
-	if res, _ = u.askCloseHost(id, "alpha", dir); res.(map[string]any)["question"] == nil {
-		t.Errorf("onglet prêt : question de fermeture attendue, reçu %v", res)
-	}
+	close(release)
+	until353(t, "onglet retiré ET session absente", func() bool {
+		return u.term(id) == nil && !hostSessionAlive(deskSocket(), hostSession(dir))
+	})
+	until353(t, "fermeture terminée", func() bool {
+		u.tabs.mu.Lock()
+		defer u.tabs.mu.Unlock()
+		_, c := u.tabs.closing[id]
+		return !c
+	})
 }

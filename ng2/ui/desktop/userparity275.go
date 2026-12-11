@@ -18,6 +18,7 @@ type userClosePlan struct {
 	id, name, cat, nm string
 	e                 core.Engine
 	session, tab      bool
+	opening           bool   // projet du poste fermé PENDANT son ouverture : annulée, session créée entre-temps supprimée
 	hostDir           string // projet de l'HÔTE du poste : session tmux locale, pas de conteneur (e vide)
 }
 

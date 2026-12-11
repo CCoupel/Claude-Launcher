@@ -34,11 +34,9 @@ func (u *userSpace) askCloseHost(id, name, dir string) (any, error) {
 		return map[string]any{"msg": name + " : fermeture déjà en cours"}, nil
 	}
 	t := u.term(id)
-	if t != nil && t.info().State == "opening" { // l'ouverture crée encore la session : un retrait de l'onglet maintenant la laisserait vivre sans onglet (fermeture ignorée en silence)
-		return map[string]any{"msg": name + " : ouverture en cours — ferme-le quand l'onglet est prêt"}, nil
-	}
+	opening := t != nil && t.info().State == "opening" // l'ouverture crée encore la session : fermer = l'annuler (détachement), attendre sa fin, puis supprimer la session créée entre-temps
 	alive := hostSessionAlive(deskSocket(), hostSession(dir))
-	pl := userClosePlan{id: id, name: name, hostDir: dir, session: alive, tab: t != nil}
+	pl := userClosePlan{id: id, name: name, hostDir: dir, session: alive, tab: t != nil, opening: opening}
 	switch {
 	case !alive && t == nil:
 		return map[string]any{"msg": name + " : rien ne tourne, rien à fermer"}, nil
@@ -79,6 +77,14 @@ func (u *userSpace) runCloseHost(pl userClosePlan, step func(string)) error {
 	if t := u.term(pl.id); t != nil {
 		userHost{u}.removeTab(pl.id, t)
 		t.detach()
+		if pl.opening { // l'ouverture annulée finit de créer sa session : attendue (bornée), puis la session orpheline est supprimée (jamais une session vivante sans onglet)
+			if !t.waitRun(30 * time.Second) {
+				return errors.New("l'ouverture du projet n'est pas terminée : réessaie dans un instant")
+			}
+			if hostSessionAlive(deskSocket(), hostSession(pl.hostDir)) {
+				_ = hostTmux("kill-session", "-t", "="+hostSession(pl.hostDir)).Run()
+			}
+		}
 	}
 	return nil
 }
