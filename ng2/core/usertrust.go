@@ -52,6 +52,8 @@ func (s Identity) ApprovalKey() ([]byte, error) {
 type trustJSON struct {
 	Files map[string]string `json:"files"`
 	MAC   string            `json:"mac"`
+	// Image : socle choisi d'une décision « ignoré » du chemin natif (v8) ; couvert par le HMAC (étiquette de la décision), jamais utilisé côté utilisateur.
+	Image string `json:"image,omitempty"`
 }
 
 func digestsOf(files map[string][]byte) map[string]string {

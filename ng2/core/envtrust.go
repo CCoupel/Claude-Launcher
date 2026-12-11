@@ -3,6 +3,7 @@ package core
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -145,10 +146,50 @@ func sealedDecisionFor(proj string, files map[string][]byte) (decision TrustStat
 	switch {
 	case VerifyTrust(key, id, "", sealProject(proj), files, raw):
 		return TrustAccepted, true
-	case VerifyTrust(key, id, sealIgnoredTag, sealProject(proj), files, raw):
+	case VerifyTrust(key, id, sealIgnoredTag+sealedImage(raw), sealProject(proj), files, raw):
 		return TrustIgnored, true
 	}
 	return "", true
+}
+
+// sealedImage : socle porté par un sceau « ignoré » ("" si absent) ; la valeur n'est digne de foi qu'APRÈS vérification du HMAC (elle y est incluse).
+func sealedImage(raw []byte) string {
+	var t struct {
+		Image string `json:"image"`
+	}
+	if json.Unmarshal(raw, &t) != nil || len(t.Image) > 255 {
+		return ""
+	}
+	return t.Image
+}
+
+// imageHintPath : socle choisi à la création, noté tant que la décision n'est pas prise (rangée dans la config du launcher, jamais dans le dépôt ; indication AFFICHÉE à l'utilisateur, jamais une autorisation : il n'est repris par
+// « ignorer » que scellé dans la décision).
+func imageHintPath(proj string) string {
+	h := sha256.Sum256([]byte(sealProject(proj)))
+	return filepath.Join(Ng2ConfigDir(), "trust-hints", hex.EncodeToString(h[:8]))
+}
+
+func readImageHint(proj string) string {
+	if st, err := os.Lstat(imageHintPath(proj)); err != nil || !st.Mode().IsRegular() || st.Size() > 255 {
+		return ""
+	}
+	b, _ := os.ReadFile(imageHintPath(proj))
+	img := strings.TrimSpace(string(b))
+	if img == "" || strings.ContainsAny(img, " \t\r\n\x00") {
+		return ""
+	}
+	return img
+}
+
+func writeImageHint(proj, image string) error {
+	if image == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(imageHintPath(proj)), 0o755); err != nil {
+		return err
+	}
+	return WriteFileAtomic(imageHintPath(proj), []byte(image+"\n"), 0o644)
 }
 
 // sealedApprovedFor : le sceau du projet vaut pour files comme APPROBATION. sealed : un trust.json existe (valide ou non).
@@ -164,11 +205,11 @@ func sealedApproved(proj string) (approved, sealed bool) {
 
 // sealApproval : scelle files (les octets approuvés, jamais relus du disque), sous le verrou du projet.
 func sealApproval(proj string, files map[string][]byte) error {
-	return sealDecision(proj, files, TrustAccepted)
+	return sealDecision(proj, files, TrustAccepted, "")
 }
 
 // sealDecision : scelle files avec la décision (TrustAccepted ou TrustIgnored — « ignoré » : socle seul, l'environnement n'est jamais appliqué).
-func sealDecision(proj string, files map[string][]byte, decision TrustState) error {
+func sealDecision(proj string, files map[string][]byte, decision TrustState, image string) error {
 	if err := sealedDirSafe(proj); err != nil {
 		return err
 	}
@@ -178,11 +219,21 @@ func sealDecision(proj string, files map[string][]byte, decision TrustState) err
 	}
 	tag := ""
 	if decision == TrustIgnored {
-		tag = sealIgnoredTag
+		tag = sealIgnoredTag + image
 	}
 	b, err := BuildTrust(key, StationIdentity().ID, tag, sealProject(proj), files)
 	if err != nil {
 		return err
+	}
+	if decision == TrustIgnored && image != "" { // le socle voyage dans le sceau (couvert par le HMAC via l'étiquette)
+		var t trustJSON
+		if err := json.Unmarshal(b, &t); err != nil {
+			return err
+		}
+		t.Image = image
+		if b, err = json.Marshal(t); err != nil {
+			return err
+		}
 	}
 	p := sealedTrustPath(proj)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -204,11 +255,12 @@ func rawEntry(proj string) (e TrustEntry, ok, broken bool) {
 	case dec == TrustAccepted:
 		return TrustEntry{State: TrustAccepted, SHA: EnvFilesSHA(proj)}, true, false
 	case dec == TrustIgnored: // décision « socle seul » scellée : persistante tant que l'environnement ne change pas (moins de droits, jamais plus)
-		return TrustEntry{State: TrustIgnored, SHA: EnvFilesSHA(proj)}, true, false
+		raw, _ := os.ReadFile(sealedTrustPath(proj))
+		return TrustEntry{State: TrustIgnored, SHA: EnvFilesSHA(proj), Image: sealedImage(raw)}, true, false
 	case sealed: // un sceau existe mais ne vaut plus pour ces fichiers (changés depuis l'approbation, ou forgé) : la question revient « changé »
 		return TrustEntry{State: TrustAccepted, SHA: "périmé"}, true, false
 	}
-	return TrustEntry{State: TrustPending, SHA: EnvFilesSHA(proj)}, true, false
+	return TrustEntry{State: TrustPending, SHA: EnvFilesSHA(proj), Image: readImageHint(proj)}, true, false
 }
 
 // effectiveTrust : entrée et état EFFECTIF — pending aussi quand l'empreinte approuvée ne correspond plus aux
@@ -256,7 +308,12 @@ func setTrust(proj string, e *TrustEntry) error {
 			return sealApproval(proj, envFileBytes(proj))
 		}
 		if e != nil && e.State == TrustIgnored {
-			return sealDecision(proj, envFileBytes(proj), TrustIgnored)
+			return sealDecision(proj, envFileBytes(proj), TrustIgnored, e.Image)
+		}
+		if e != nil && e.Image != "" {
+			if err := writeImageHint(proj, e.Image); err != nil {
+				return err
+			}
 		}
 		if err := sealedDirSafe(proj); err != nil {
 			return err
@@ -279,6 +336,11 @@ func withTrustRefresh(proj string, write func() ([]byte, error)) error {
 		// les octets sont lus UNE fois, avant l'écriture : le sceau vérifié et le sceau posé portent sur CES octets (jamais un fichier relu après coup que le dépôt aurait changé)
 		before := envFileBytes(proj)
 		decision, _ := sealedDecisionFor(proj, before)
+		image := ""
+		if decision == TrustIgnored {
+			raw, _ := os.ReadFile(sealedTrustPath(proj))
+			image = sealedImage(raw)
+		}
 		was := decision != "" || len(before) == 0 // sans environnement : le launcher crée le sien
 		if decision == "" {
 			decision = TrustAccepted
@@ -291,7 +353,12 @@ func withTrustRefresh(proj string, write func() ([]byte, error)) error {
 		if t, ok := before["env-template.yaml"]; ok {
 			files["env-template.yaml"] = t // celui d'avant l'écriture : s'il a changé depuis, le sceau ne vaut plus pour le disque → pending
 		}
-		return sealDecision(proj, files, decision)
+		if decision == TrustIgnored { // socle gardé = image des octets écrits (le launcher change le socle courant)
+			if sp, perr := parseEnvFile(written, "env.yaml"); perr == nil && sp.Image != "" {
+				image = sp.Image
+			}
+		}
+		return sealDecision(proj, files, decision, image)
 	})
 }
 
@@ -531,7 +598,7 @@ func AnswerEnvTrust(proj, choice, sha string) (retry bool, err error) {
 		if choice == "accept" {
 			return sealApproval(proj, files)
 		}
-		return sealDecision(proj, files, TrustIgnored) // « ignorer » : décision PERSISTANTE scellée (socle seul, l'environnement n'est jamais appliqué)
+		return sealDecision(proj, files, TrustIgnored, readImageHint(proj)) // « ignorer » : décision PERSISTANTE scellée (socle seul, l'environnement n'est jamais appliqué)
 	})
 	return retryNeeded, err
 }
@@ -633,16 +700,16 @@ func MoveTrustEntry(from, to string) (moved bool, err error) {
 		if !ok {
 			return nil
 		}
-		decision := TrustState("")
+		decision, image := TrustState(""), ""
 		switch {
 		case VerifyTrust(key, StationIdentity().ID, "", sealProject(from), files, raw):
 			decision = TrustAccepted
-		case VerifyTrust(key, StationIdentity().ID, sealIgnoredTag, sealProject(from), files, raw):
-			decision = TrustIgnored
+		case VerifyTrust(key, StationIdentity().ID, sealIgnoredTag+sealedImage(raw), sealProject(from), files, raw):
+			decision, image = TrustIgnored, sealedImage(raw)
 		default:
 			return nil
 		}
-		if err := sealDecision(to, files, decision); err != nil {
+		if err := sealDecision(to, files, decision, image); err != nil {
 			return err
 		}
 		moved = true
