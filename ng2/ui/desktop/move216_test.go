@@ -77,7 +77,7 @@ func sameWorld216(t *testing.T, what string, a, b map[string]string) {
 }
 
 func TestMoveProjetOuvertRefuse216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.3 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : déplacement NATIF (App, projet sur l'hôte, containerFix215) : comportement à retrouver sur l'App native ; équivalent identité : ui/desktop/usermove13_test.go")
 	f := containerFix215(t, "")
 	src := filepath.Join(f.base, "TEST", "alpha")
 	_ = core.WriteAssignment(src, "host")
@@ -118,7 +118,7 @@ func TestMoveProjetOuvertRefuse216(t *testing.T) {
 func fmtMsg216(v any) string { s, _ := v.(string); return s }
 
 func TestMoveAppelsForgesWeb216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.3 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : déplacement NATIF (App, projet sur l'hôte, containerFix215) : comportement à retrouver sur l'App native ; équivalent identité : ui/desktop/usermove13_test.go")
 	f := containerFix215(t, "")
 	src := filepath.Join(f.base, "TEST", "alpha")
 	dehors := t.TempDir()
@@ -174,7 +174,7 @@ func TestMoveAppelsForgesWeb216(t *testing.T) {
 // L'approbation d'environnement d'un projet cloné SUIT le projet : même état, aucune question à l'ouverture suivante,
 // aucune entrée orpheline ; la ligne « approbation » figure dans « ce qui change » du dialogue.
 func TestMoveApprobationSuitLeProjet216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.3 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : déplacement NATIF (App, projet sur l'hôte, containerFix215) : comportement à retrouver sur l'App native ; équivalent identité : ui/desktop/usermove13_test.go")
 	f := containerFix215(t, "")
 	// un moteur « vide » : aucun conteneur à supprimer à l'étape ctr (le faux moteur de la fixture, en échec immédiat,
 	// ferait annuler le déplacement : « conteneurs illisibles » — comportement voulu, testé en core)

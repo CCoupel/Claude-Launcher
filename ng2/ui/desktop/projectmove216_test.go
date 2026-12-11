@@ -11,7 +11,7 @@ import (
 )
 
 func TestProjectMoveDispatch216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.3 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : déplacement NATIF (App, projet sur l'hôte, containerFix215) : comportement à retrouver sur l'App native ; équivalent identité : ui/desktop/usermove13_test.go")
 	ps := sandbox(t, "", "alpha")
 	var r recorder
 	a := newApp(t, r.emit)
@@ -57,7 +57,7 @@ func TestProjectMoveDispatch216(t *testing.T) {
 
 // projectMoveInfo avec destination, projectMoveResume / projectMoveAbort par id (contrat ed1faa0).
 func TestProjectMoveInfoDestEtResumeAbort216(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.3 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
+	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : déplacement NATIF (App, projet sur l'hôte, containerFix215) : comportement à retrouver sur l'App native ; équivalent identité : ui/desktop/usermove13_test.go")
 	ps := sandbox(t, "", "alpha")
 	var r recorder
 	a := newApp(t, r.emit)
