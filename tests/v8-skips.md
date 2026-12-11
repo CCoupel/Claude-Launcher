@@ -65,18 +65,11 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestShareDeadResumesAutomatically220 | ui/desktop/share220_test.go | LOT-1.4 |
 | TestShareDeadToggleErrorsWithinTimeout220 | ui/desktop/share220_test.go | LOT-1.4 |
 | TestShareSlowButAliveIsNotAnError220 | ui/desktop/share220_test.go | LOT-1.4 |
-| TestTeamAgentSetDefautSupprimeLeCompagnon250 | ui/desktop/team250_test.go | LOT-1.4 |
-| TestTeamAgentSetEffortIncompatibleRefuse250 | ui/desktop/team250_test.go | LOT-1.4 |
-| TestTeamAgentSetNativeEcritEtRelitLaCarte250 | ui/desktop/team250_test.go | LOT-1.4 |
-| TestTeamAgentSetTeamleaderEcritSettings250 | ui/desktop/team250_test.go | LOT-1.4 |
-| TestTeamAgentSetWebLocalAutorise250 | ui/desktop/team250_web_test.go | LOT-1.4 |
 | TestTeamToggleRefuseEnNoHide209 | ui/desktop/hideidle209_test.go | LOT-1.4 |
 | TestToggleDuringSlowTickLaysOutOnceAndKeepsNewOrganisation | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestToggleUsesAtMostTwoTmuxRoundTrips | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestToggleWithUnreadableWindowIsRetried | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestTransportFailureIsNotATmuxRefusal | ui/desktop/layout153_latency_test.go | LOT-1.4 |
-| TestTeamAgentSetWebDistantRefuse250 | ui/desktop/team250_web_test.go | LOT-1.4 |
-| TestTeamAgentSetWebProxyRefuse250 | ui/desktop/team250_web_test.go | LOT-1.4 |
 | TestAdminProjectDelete344 | ui/desktop/projectdeleteadmin344_test.go | LOT-1.4 |
 | TestForceCloseConfirmRefusedWhenHostSessionRevives | ui/desktop/refresh158_major_test.go | LOT-1.4 |
 | TestForceCloseConfirmRefusedWhenLiveSessionAppears | ui/desktop/refresh158_major_test.go | LOT-1.4 |
@@ -97,8 +90,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestRefreshProjectSlowGitStillDoneAndSingleFlight | ui/desktop/refresh158_test.go | LOT-1.4 |
 | TestRefreshProjectUnknownPath | ui/desktop/refresh158_test.go | LOT-1.4 |
 | TestSuppressionPurgeArbreEtCache362 | ui/desktop/tree362_test.go | LOT-1.4 |
-| TestTeamHeadModelEfforts250 | ui/desktop/team250_test.go | LOT-1.4 |
-| TestTeamRowChampsDuContrat250 | ui/desktop/team250_test.go | LOT-1.4 |
 | TestTeamToggleHidesPane | ui/desktop/vis_desktop_test.go | LOT-1.4 |
 
 ## Déplacement : reclassés LOT-1.4 (justification, une ligne par test)
@@ -116,5 +107,3 @@ Le déplacement de l'IDENTITÉ (compagnon, journal `users/<id>/moves.json`, scea
 
 Le service de projet est couvert par `ng2/specs/serve13` (en-têtes, plage 206/416, liste, traversée, 503 nommé) et `ui/desktop/files13_test.go` (/files/_admin → 404, segment local-admin). Les tests ci-dessous visent l'ancien espace `_admin` / `app.nodes` / chemins hôte :
 
-- `TestTeamAgentSetWebDistantRefuse250` : refus distant sur chemin hôte de l'App native (l'identifiant v8 est <backend>/<cat>/<proj>)
-- `TestTeamAgentSetWebProxyRefuse250` : refus derrière proxy sur chemin hôte de l'App native
