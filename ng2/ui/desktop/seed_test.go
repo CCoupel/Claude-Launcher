@@ -67,8 +67,51 @@ type panelHost struct {
 
 func openPanel(t *testing.T) *panelHost { t.Helper(); return openWith(t, panelScript) }
 
+func openNativePanel(t *testing.T) *panelHost { t.Helper(); return openNative(t, panelScript) }
+
 // openWith : idem avec un autre faux claude (script).
 func openWith(t *testing.T, script string) *panelHost {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("pas de tmux sous Windows")
+	}
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux absent")
+	}
+	base214(t) // v8 : le projet est celui du poste (host/TEST/alpha), ouvert par l'instance de l'identité ; la coque native ne sert que la fenêtre
+	id := id214("TEST", "alpha")
+	sock := "cl-desk-seed-" + strconv.Itoa(os.Getpid())
+	t.Setenv("CL_DESK_SOCKET", sock)
+	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
+	fake := filepath.Join(t.TempDir(), "claude")
+	_ = os.WriteFile(fake, []byte(script), 0o755)
+	t.Setenv("CL_CLAUDE_BIN", fake)
+	var r recorder
+	a := newApp(t, r.emit)
+	if res := dispatchJSON(t, a, "open", map[string]any{"path": id}); res["ok"] == false {
+		t.Fatalf("open : %v", res)
+	}
+	pt := a.local.get(core.StationIdentity(), "").term(id)
+	if pt == nil {
+		t.Fatal("onglet absent après open")
+	}
+	pt.resize(100, 30)
+	r.wait(t, 20*time.Second, "ready", isTerm(id, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
+	r.wait(t, 10*time.Second, "layout", isTerm(id, "layout", nil))
+	end := time.Now().Add(30 * time.Second)
+	for !strings.Contains(r.output(id), "prêt") && time.Now().Before(end) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	h := &panelHost{a: a, r: &r, pt: pt, path: id, sock: sock}
+	h.tm = func(args ...string) string {
+		out, _ := exec.Command("tmux", append([]string{"-L", sock}, args...)...).Output()
+		return string(out)
+	}
+	return h
+}
+
+// openNative : COQUE NATIVE (App.open sur chemin) — gardée pour le test de journal de performance du plein écran (desktop-perf.log, #138), propre à la coque ; les terminaux de l'instance n'ont pas ce journal.
+func openNative(t *testing.T, script string) *panelHost {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("pas de tmux sous Windows")
@@ -190,7 +233,6 @@ func TestSeedDataModes(t *testing.T) {
 // l'interface replierait ses lignes autrement que tmux) ; la souris X10
 // (onBinary) passe octet pour octet ; l'interface relaie bordures et souris.
 func TestPaneBorderDragAndMouse(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : pile projet de App retirée (instance d'identité) ; à réécrire sur l'instance")
 	h := openPanel(t)
 	leader := h.pt.lastLayout().Leader
 	h.tm("split-window", "-h", "-d", "-t", leader, "exec cat")

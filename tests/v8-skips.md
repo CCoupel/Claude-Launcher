@@ -27,7 +27,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestEnvYamlRefuseProjetOuvertOuConteneurActif216 | ui/desktop/envedit216_test.go | LOT-1.4 |
 | TestExecApplyEtApprobationNonBloquees216 | ui/desktop/envedit216_unix_test.go | LOT-1.4 |
 | TestGate353DecouvertePerimeeSansEffetSurLesFichiers | ui/desktop/usergate353_test.go | LOT-1.4 |
-| TestHideIdlePrioriteProjetSurGlobal209 | ui/desktop/hideidle209_test.go | LOT-1.4 |
 | TestLayoutAppliedBeforeConfigIsWritten | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestLayoutRolledBackWhenConfigCannotBeWritten | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestLayoutToggleRelayoutsImmediately | ui/desktop/layout153_latency_test.go | LOT-1.4 |
@@ -40,9 +39,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestProjectApplyBackendClosed | ui/desktop/projsettings_contract_test.go | LOT-1.4 |
 | TestProjectApplyColor | ui/desktop/projsettings_contract_test.go | LOT-1.4 |
 | TestProjectApplyEnvKeepsCommentsConflictInvalid | ui/desktop/projsettings_contract_test.go | LOT-1.4 |
-| TestProjectApplyHideIdleCarteSansSelect209 | ui/desktop/hideidle209_test.go | LOT-1.4 |
-| TestProjectApplyHideIdleEcritureRelecture209 | ui/desktop/hideidle209_test.go | LOT-1.4 |
-| TestProjectApplyHideIdleImmediat209 | ui/desktop/hideidle209_test.go | LOT-1.4 |
 | TestProjectApplyLayout | ui/desktop/layout153_test.go | LOT-1.4 |
 | TestProjectApplyLayoutAllowedOnOpenProject | ui/desktop/layout153_test.go | LOT-1.4 |
 | TestProjectApplyRefusedWhenOpen | ui/desktop/projsettings_contract_test.go | LOT-1.4 |
@@ -65,23 +61,13 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestShareDeadResumesAutomatically220 | ui/desktop/share220_test.go | LOT-1.4 |
 | TestShareDeadToggleErrorsWithinTimeout220 | ui/desktop/share220_test.go | LOT-1.4 |
 | TestShareSlowButAliveIsNotAnError220 | ui/desktop/share220_test.go | LOT-1.4 |
-| TestTeamToggleRefuseEnNoHide209 | ui/desktop/hideidle209_test.go | LOT-1.4 |
 | TestToggleDuringSlowTickLaysOutOnceAndKeepsNewOrganisation | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestToggleUsesAtMostTwoTmuxRoundTrips | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestToggleWithUnreadableWindowIsRetried | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestTransportFailureIsNotATmuxRefusal | ui/desktop/layout153_latency_test.go | LOT-1.4 |
 | TestAdminProjectDelete344 | ui/desktop/projectdeleteadmin344_test.go | LOT-1.4 |
-| TestHideIdleDisabledShowsEverythingAndRefusesManualHide | ui/desktop/hideidle188_test.go | LOT-1.4 |
 | TestInventaireAucuneLectureDeLaConfAdmin281 | ui/desktop/userconfC2_281_test.go | LOT-1.4 |
-| TestPaneBorderDragAndMouse | ui/desktop/seed_test.go | LOT-1.4 |
-| TestReattachNeCreeRien | ui/desktop/reattach198_test.go | LOT-1.4 |
-| TestRefreshProjectAlwaysEndsWithDone | ui/desktop/refresh158_test.go | LOT-1.4 |
-| TestRefreshProjectEmitsFinalEvent | ui/desktop/refresh_unit_test.go | LOT-1.4 |
-| TestRefreshProjectRemovesTabOfKilledSession | ui/desktop/refresh158_test.go | LOT-1.4 |
-| TestRefreshProjectSlowGitStillDoneAndSingleFlight | ui/desktop/refresh158_test.go | LOT-1.4 |
-| TestRefreshProjectUnknownPath | ui/desktop/refresh158_test.go | LOT-1.4 |
 | TestSuppressionPurgeArbreEtCache362 | ui/desktop/tree362_test.go | LOT-1.4 |
-| TestTeamToggleHidesPane | ui/desktop/vis_desktop_test.go | LOT-1.4 |
 
 ## Déplacement : reclassés LOT-1.4 (justification, une ligne par test)
 
