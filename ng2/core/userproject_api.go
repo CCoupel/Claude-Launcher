@@ -663,12 +663,10 @@ func (e Engine) discardProject(cat, name string, removeDir bool) {
 		log.Printf("création annulée : objet %s non retiré (propriété non vérifiée : %s) — objet orphelin à supprimer", obj, ScrubMessage(oerr.Error()))
 		return
 	}
-	if removeDir { // par le compagnon (seul chemin des fichiers), jamais par le conteneur du projet
-		if p, perr := companionPath(cat, name); perr == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), deleteRemoveTimeout)
-			_ = CompanionDeleteFS{E: e, Cat: cat, Proj: name}.RemoveAll(ctx, p)
-			cancel()
-		}
+	if removeDir { // par l'interface fichiers (compagnon), jamais par le conteneur du projet
+		ctx, cancel := context.WithTimeout(context.Background(), deleteRemoveTimeout)
+		_ = e.Files().RemoveDir(ctx, cat, name)
+		cancel()
 	}
 	_ = e.removeObject(obj)
 }

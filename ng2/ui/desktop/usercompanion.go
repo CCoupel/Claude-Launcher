@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -26,30 +28,85 @@ type companionRun struct {
 	mu    sync.Mutex
 	known map[string]core.Engine // backends vus à la dernière passe (un backend disparu : compagnon supprimé après drain)
 	pass  int
-	once  sync.Once
 }
 
-func (u *userSpace) startCompanionLoop() {
-	u.comp.once.Do(func() { go u.companionLoop() })
+// companionSup : superviseur du compagnon de TOUTES les identités (v8, contrat §5.2, #381) — lancé au démarrage du serveur, jamais par une requête. Une passe
+// par minute sur chaque identité connue (admin comprise) ; l'instance du hub sert si elle existe (états poussés à ses clients), sinon une instance
+// provisoire (sans client, jamais enregistrée : elle ne retient aucune mémoire). Les backends vus à la passe précédente sont gardés ici (un backend retiré voit
+// son compagnon supprimé même si l'instance a été libérée entre-temps).
+type companionSup struct {
+	h     *spaceHub
+	ids   func() []knownIdentity
+	mu    sync.Mutex
+	state map[string]*companionRun // par identité
 }
 
-func (u *userSpace) companionLoop() {
-	select { // laisse la première découverte se faire (et l'interface s'ouvrir) avant de parler aux backends
-	case <-u.done:
+// knownIdentity : une identité à réconcilier (login : vide si inconnu — utilisé seulement par l'audit des actions du client).
+type knownIdentity struct {
+	sp    core.Identity
+	login string
+}
+
+func newCompanionSup(h *spaceHub, ids func() []knownIdentity) *companionSup {
+	return &companionSup{h: h, ids: ids, state: map[string]*companionRun{}}
+}
+
+// run : première passe après companionFirst, puis chaque companionEvery, jusqu'à l'arrêt.
+func (s *companionSup) run(stop <-chan struct{}) {
+	select {
+	case <-stop:
 		return
 	case <-time.After(companionFirst.Get()):
 	}
-	u.reconcileCompanions(context.Background())
+	s.passAll(context.Background())
 	tk := time.NewTicker(companionEvery.Get())
 	defer tk.Stop()
 	for {
 		select {
-		case <-u.done:
+		case <-stop:
 			return
 		case <-tk.C:
-			u.reconcileCompanions(context.Background())
+			s.passAll(context.Background())
 		}
 	}
+}
+
+// passAll : une passe sur toutes les identités connues, en parallèle (un backend lent ne retarde pas les autres identités).
+func (s *companionSup) passAll(ctx context.Context) {
+	var wg sync.WaitGroup
+	for _, k := range s.ids() {
+		wg.Add(1)
+		go func(k knownIdentity) {
+			defer wg.Done()
+			s.passOne(ctx, k)
+		}(k)
+	}
+	wg.Wait()
+}
+
+func (s *companionSup) passOne(ctx context.Context, k knownIdentity) {
+	u := s.h.peek(k.sp.ID)
+	if u == nil { // aucune instance : provisoire, sans émission ni enregistrement
+		u = &userSpace{sp: k.sp, login: k.login, gate: s.h.gateNow(), audit: s.h.audit, done: make(chan struct{})}
+		defer close(u.done)
+	}
+	s.mu.Lock()
+	st := s.state[k.sp.ID]
+	if st == nil {
+		st = &companionRun{}
+		s.state[k.sp.ID] = st
+	}
+	s.mu.Unlock()
+	st.mu.Lock()
+	u.comp.known, u.comp.pass = st.known, st.pass
+	st.mu.Unlock()
+	u.reconcileCompanions(ctx)
+	u.comp.mu.Lock()
+	known, pass := u.comp.known, u.comp.pass
+	u.comp.mu.Unlock()
+	st.mu.Lock()
+	st.known, st.pass = known, pass
+	st.mu.Unlock()
 }
 
 // reconcileCompanions : une passe sur les backends déclarés. Jamais bloquante pour l'interface : appelée depuis la boucle seulement.
@@ -58,7 +115,7 @@ func (u *userSpace) reconcileCompanions(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	disc, _ := u.discoverCached()
+	disc, _ := u.discover(false) // 1re lecture synchrone (identité sans instance vivante : rien en cache), ensuite le cache de l'instance
 	u.comp.mu.Lock()
 	u.comp.pass++
 	checkPool := u.comp.pass%poolCheckEvery == 1
@@ -166,4 +223,38 @@ func (u *userSpace) backendCompanionRecreate(c webCall, raw json.RawMessage) (an
 	}
 	u.pushState()
 	return map[string]any{"ok": true}, nil
+}
+
+// companionIdentities : identités à réconcilier au démarrage du serveur (contrat v8 §5.2) — recalculées à chaque passe :
+//   - local-admin (compte local / mode poste), avec les capacités admin ;
+//   - chaque administrateur de CL_AUTH_ADMINS (identité github-<id> d'après l'index connu ; un login non résolu est ignoré, repris à la passe suivante) ;
+//   - chaque dossier users/<identité> qui porte un backends.yaml (utilisateurs, sans capacité admin).
+func companionIdentities(auth core.AuthConf) []knownIdentity {
+	seen := map[string]bool{}
+	var out []knownIdentity
+	add := func(sp core.Identity, login string) {
+		if !seen[sp.ID] {
+			seen[sp.ID] = true
+			out = append(out, knownIdentity{sp: sp, login: login})
+		}
+	}
+	add(core.AdminIdentity(), "")
+	for login := range auth.Admins {
+		if id, err := core.IdentityOf(core.Principal{Login: login, Role: core.RoleAdmin}); err == nil {
+			add(id, login)
+		}
+	}
+	ents, _ := os.ReadDir(core.UsersDir())
+	for _, e := range ents {
+		if !e.IsDir() || !core.ValidIdentity(e.Name()) {
+			continue
+		}
+		if st, err := os.Stat(filepath.Join(core.UsersDir(), e.Name(), "backends.yaml")); err != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		if id, err := core.NewIdentity(e.Name()); err == nil {
+			add(id, "")
+		}
+	}
+	return out
 }

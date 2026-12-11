@@ -59,7 +59,7 @@ type userSpace struct {
 	proposedMu   sync.Mutex
 	proposed     map[string]bool
 	attnOnce     sync.Once
-	comp         companionRun // réconciliation du compagnon de fichiers (#363)
+	comp         companionRun // dernière passe de réconciliation du compagnon de fichiers (#363) ; la boucle est celle du serveur (companionSup, #381)
 	cfgMu        sync.Mutex   // configuration de base de l'espace en cache (baseConfig)
 	cfgBase      core.Config
 	cfgAt        time.Time
@@ -132,6 +132,23 @@ func (h *spaceHub) get(sp core.Identity, login string) *userSpace {
 	}
 	u.touch()
 	return u
+}
+
+// peek : l'instance vivante de l'identité, ou nil (jamais créée).
+func (h *spaceHub) peek(uid string) *userSpace {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.m[uid]
+}
+
+// gateNow : les plafonds communs du hub (créés à la demande).
+func (h *spaceHub) gateNow() *core.UserGate {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.gate == nil {
+		h.gate = core.NewUserGate()
+	}
+	return h.gate
 }
 
 // reap : libère les instances sans client depuis plus de spaceIdle ; rend le nombre libéré.
@@ -215,7 +232,6 @@ var userMethods = map[string]bool{
 // par le serveur d'après l'en-tête de la requête, jamais d'après les arguments.
 func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any, error) {
 	u.touch()
-	u.startCompanionLoop()
 	// règle R1 inchangée (v7.0.0) : une écriture réservée à l'admin répond « forbidden », jamais « indisponible ». Seule
 	// exception : configSave et configApply du backends.yaml de SON espace
 	forbidden := map[string]any{"ok": false, "forbidden": core.RoleAdmin, "msg": msgR1}

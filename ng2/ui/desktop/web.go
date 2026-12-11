@@ -1176,8 +1176,9 @@ func RunWeb(addr string, open bool) error {
 	}
 	reapStop := make(chan struct{})
 	defer close(reapStop)
-	defer w.spaces.releaseAll()     // arrêt du serveur : les terminaux des utilisateurs sont détachés, leurs boucles de rattachement arrêtées
-	go w.spaces.runReaper(reapStop) // instances des utilisateurs libérées après 10 min sans client
+	defer w.spaces.releaseAll()                                                                                // arrêt du serveur : les terminaux des utilisateurs sont détachés, leurs boucles de rattachement arrêtées
+	go w.spaces.runReaper(reapStop)                                                                            // instances des utilisateurs libérées après 10 min sans client
+	go newCompanionSup(&w.spaces, func() []knownIdentity { return companionIdentities(w.auth) }).run(reapStop) // compagnon de chaque identité, dès le démarrage (#381)
 	a := NewApp(w.emit)
 	runWebApp.Get()(a) // crochet de test : le test arrête et attend les tâches de fond de CETTE App (#270)
 	a.web = true       // le presse-papiers de cette machine n'est jamais exposé à un client web

@@ -37,8 +37,13 @@ esac
 func TestAdminSansUtilisateurLeCompagnonDuBackendEstReconcilieAuDemarrage381(t *testing.T) {
 	unixOnly(t)
 	d := t.TempDir()
-	if err := os.WriteFile(filepath.Join(d, "state"),
-		[]byte("cl-4f3724e9-cat-proj|running|img|cl.launcher=ng2,cl.backend=d,cl.user=local-admin,cl.category=cat,cl.project=proj,cl.ctr=cl-4f3724e9-cat-proj\n"), 0o644); err != nil {
+	// le projet de l'admin GitHub du serveur (ccoupel = github-3333) ET celui de local-admin : chaque identité ne voit que le sien (étiquette cl.user)
+	var state string
+	for _, uid := range []string{"github-3333", "local-admin"} {
+		obj := core.UserObjName(uid, "cat", "proj")
+		state += obj + "|running|img|cl.launcher=ng2,cl.backend=d,cl.user=" + uid + ",cl.category=cat,cl.project=proj,cl.ctr=" + obj + "\n"
+	}
+	if err := os.WriteFile(filepath.Join(d, "state"), []byte(state), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
@@ -48,6 +53,7 @@ func TestAdminSansUtilisateurLeCompagnonDuBackendEstReconcilieAuDemarrage381(t *
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE381", d)
 	defer companionFirst.Set(companionFirst.Set(20 * time.Millisecond)) // première passe tout de suite : aucune attente de 5 s
+	defer companionEvery.Set(companionEvery.Set(50 * time.Millisecond)) // le backend est déclaré après le démarrage : la passe suivante le voit sans attendre la minute
 	s := sp255Server(t)
 	_ = s // aucun appel de client : seul le démarrage du serveur compte
 	if err := os.WriteFile(core.BackendsPath(), []byte("backends:\n  d:\n    type: docker\n    volume: vol\n"), 0o644); err != nil {

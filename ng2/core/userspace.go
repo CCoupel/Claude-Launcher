@@ -116,6 +116,12 @@ func (s Identity) LoadBackends() ([]BackendConf, error) {
 		seen[c.Name] = true
 	}
 	out := append([]BackendConf(nil), plat...)
+	for i := range out { // backend de la plateforme vu par CETTE identité : ses projets, ses objets (cl.user), son compagnon ; le coffre reste celui du backend (pas de drapeau « utilisateur »)
+		out[i].uid = s.ID
+		for j := range out[i].Mates { // les autres backends du pool sont copiés à part : même identité
+			out[i].Mates[j].uid = s.ID
+		}
+	}
 	for _, c := range own {
 		if !seen[c.Name] {
 			out = append(out, c)

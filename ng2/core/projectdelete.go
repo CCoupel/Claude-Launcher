@@ -17,8 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"claude-launcher-ng2/platform"
 )
 
 // ── Suppression d'un projet (#344, contracts/project-delete.md) ────────────────────────────────────────────
@@ -782,85 +780,6 @@ func (t DeleteTarget) guardDir(c context.Context, fs DeleteFS) error {
 		}
 	}
 	return GuardDeleteDirDepth(c, fs, t.Dir, t.Roots, t.Protect, t.Depth)
-}
-
-// ── FS local ────────────────────────────────────────────────────────────────
-
-// LocalDeleteFS : le dossier est lisible directement par le launcher (projet du partage).
-type LocalDeleteFS struct{}
-
-// DevNullPath : celui du système du launcher.
-func (LocalDeleteFS) DevNullPath() string { return os.DevNull }
-
-func (LocalDeleteFS) Run(ctx context.Context, env []string, argv ...string) ([]byte, error) {
-	c := platform.NoWindow(exec.CommandContext(ctx, argv[0], argv[1:]...))
-	c.Env = append(minimalEnv(), env...)
-	c.WaitDelay = 2 * time.Second
-	return readBounded(c, deleteGitMaxOut)
-}
-
-func minimalEnv() []string {
-	var e []string
-	for _, k := range []string{"PATH", "SYSTEMROOT", "TMPDIR", "TEMP", "TMP"} {
-		if v := os.Getenv(k); v != "" {
-			e = append(e, k+"="+v)
-		}
-	}
-	return e
-}
-
-func (LocalDeleteFS) Lstat(_ context.Context, p string) (string, time.Time, error) {
-	st, err := os.Lstat(p)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return "", time.Time{}, nil
-	case err != nil:
-		return "", time.Time{}, err
-	case st.Mode()&os.ModeSymlink != 0:
-		return "link", st.ModTime(), nil
-	case st.IsDir():
-		return "dir", st.ModTime(), nil
-	}
-	return "file", st.ModTime(), nil
-}
-
-func (LocalDeleteFS) ReadFile(_ context.Context, p string, max int) ([]byte, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	b := make([]byte, max+1)
-	n, _ := f.Read(b)
-	if n > max {
-		return nil, errors.New("fichier trop grand")
-	}
-	return b[:n], nil
-}
-
-func (LocalDeleteFS) Realpath(_ context.Context, p string) (string, error) {
-	return filepath.EvalSymlinks(p)
-}
-
-// RemoveAll : suppression locale, REVÉRIFIÉE juste avant (#365, F2) : ni lien, ni chemin passant par un lien — la garde du dossier de l'appelant n'est jamais la seule barrière entre la lecture et la suppression.
-func (LocalDeleteFS) RemoveAll(_ context.Context, p string) error {
-	if p == "" || !filepath.IsAbs(p) || filepath.Clean(p) != p || filepath.Dir(p) == p || strings.Contains(p, "\x00") { // absolu, nettoyé, jamais une racine (#365, audit m4)
-		return errors.New("suppression refusée : chemin non absolu, non nettoyé ou racine")
-	}
-	st, err := os.Lstat(p)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	if st.Mode()&os.ModeSymlink != 0 {
-		return errors.New("suppression refusée : le dossier est un lien")
-	}
-	if rp, rerr := filepath.EvalSymlinks(p); rerr != nil || !samePath(rp, p) {
-		return errors.New("suppression refusée : le chemin passe par un lien")
-	}
-	return os.RemoveAll(p)
 }
 
 // ── FS d'un conteneur (exec sous l'identité du projet) ──────────────────────

@@ -31,7 +31,7 @@ import (
 func (b BackendConf) K8s() bool { return b.Type == "k8s" }
 
 func (e Engine) kubectl(args ...string) []string {
-	if e.B.owned() { // backend d'utilisateur : kubeconfig de SON coffre et namespace déclaré, sinon kubectl n'est pas lancé (S15, S30)
+	if e.B.user { // backend d'utilisateur : kubeconfig de SON coffre et namespace déclaré, sinon kubectl n'est pas lancé (S15, S30)
 		ka, err := e.B.kubeconfigArgs()
 		if err != nil {
 			return kubectlRefused(err)

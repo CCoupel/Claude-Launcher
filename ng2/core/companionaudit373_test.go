@@ -69,39 +69,6 @@ func TestProjectRelRefusFormesExotiques373(t *testing.T) {
 	}
 }
 
-// m4 (repli de lecture dans le conteneur du projet) : un lien est refusé (erreur, jamais « absent »), un fichier ordinaire est lu, un absent est « absent ».
-func TestReadFileInContainerLienRefuse373(t *testing.T) {
-	unixOnly(t)
-	e := Engine{rcBackend(t)}
-	root := t.TempDir()
-	_ = os.MkdirAll(filepath.Join(root, "PROJETS/c/p"), 0o755)
-	_ = os.WriteFile(filepath.Join(root, "PROJETS/c/p/ok.yaml"), []byte("lu\n"), 0o644)
-	_ = os.WriteFile(filepath.Join(root, "secret"), []byte("SECRET"), 0o644)
-	_ = os.Symlink(filepath.Join(root, "secret"), filepath.Join(root, "PROJETS/c/p/lien.yaml"))
-	bin := t.TempDir()
-	script := `#!/bin/bash
-[ "$1" = "-H" ] && shift 2
-case "$1" in
-  inspect) echo "6|true" ;;
-  exec) shift; while [ "$1" != "` + e.ObjectName("c", "p") + `" ]; do shift; done; shift; A=(); for x in "$@"; do A+=("${x/#\/space/` + root + `}"); done; "${A[@]}" ;;
-esac
-`
-	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	obj := e.ObjectName("c", "p")
-	if b, found, err := e.readFileInContainer(obj, "/space/PROJETS/c/p/ok.yaml", 100); err != nil || !found || string(b) != "lu\n" {
-		t.Fatalf("fichier ordinaire : %q found=%v err=%v", b, found, err)
-	}
-	if b, found, err := e.readFileInContainer(obj, "/space/PROJETS/c/p/lien.yaml", 100); err == nil || found || strings.Contains(string(b), "SECRET") {
-		t.Errorf("lien : erreur attendue, ni contenu ni « absent » : %q found=%v err=%v", b, found, err)
-	}
-	if _, found, err := e.readFileInContainer(obj, "/space/PROJETS/c/p/absent.yaml", 100); err != nil || found {
-		t.Errorf("fichier absent : (nil,false,nil) attendu, vu found=%v err=%v", found, err)
-	}
-}
-
 // m3 : lecture par le compagnon — `head` lit le CHEMIN RÉEL résolu (jamais le chemin d'origine) : un composant devenu lien entre la vérification et la lecture n'est pas suivi.
 func TestCompanionReadHeadSurLeCheminReel373(t *testing.T) {
 	e, uid, pd := ccFiles(t)
