@@ -541,7 +541,7 @@ func (m model) createProject() (tea.Model, tea.Cmd) {
 func (m model) finishCreated(dir string, mode launchMode) model {
 	m.form = newForm{}
 	m.filter = ""
-	m.nodes = withSpecial(core.ScanTree(m.cfg.Roots))
+	m.nodes = withSpecial(Src.Tree(m.cfg.Roots))
 	if m.mgr != nil {
 		m.mgr.SetProjects(m.projectPaths())
 	}

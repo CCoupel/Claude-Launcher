@@ -161,7 +161,7 @@ func NewModel(launch bool) model {
 		}
 	}
 	m.tplVer = core.ReadTrim(core.TplVersionPath())
-	m.nodes = withSpecial(core.ScanTree(cfg.Roots))
+	m.nodes = withSpecial(Src.Tree(cfg.Roots))
 	m.treeCh = core.WatchTree(cfg.Roots)
 	m.milestones = core.ReadMsCache()
 	m.usage = core.ReadUsage()
@@ -239,7 +239,7 @@ func gitCmd(path, latest string) tea.Cmd {
 	return func() tea.Msg {
 		gitSem <- struct{}{}
 		defer func() { <-gitSem }()
-		return gitMsg{path, core.ReadGit(path), core.ReadTemplate(path, latest)}
+		return gitMsg{path, Src.Git(path), Src.Template(path, latest)}
 	}
 }
 
@@ -282,7 +282,7 @@ func waitTree(ch <-chan struct{}) tea.Cmd {
 }
 
 func scanCmd(roots []string) tea.Cmd {
-	return func() tea.Msg { return treeMsg(withSpecial(core.ScanTree(roots))) }
+	return func() tea.Msg { return treeMsg(withSpecial(Src.Tree(roots))) }
 }
 
 // sessCmd : sessions en suspens des projets, après delay. Bon marché : ~/.claude
@@ -1065,7 +1065,7 @@ func (m model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.relaunchAsk = true
 			return m, nil
 		}
-		m.nodes = withSpecial(core.ScanTree(m.cfg.Roots))
+		m.nodes = withSpecial(Src.Tree(m.cfg.Roots))
 		if m.mgr != nil {
 			m.mgr.SetProjects(m.projectPaths())
 		}
@@ -1442,7 +1442,7 @@ func (m *model) reloadTemplate() {
 	m.tplVer = core.ReadTrim(core.TplVersionPath())
 	latest := core.ReadTrim(core.TplCommitPath())
 	for p := range m.tpl {
-		m.tpl[p] = core.ReadTemplate(p, latest)
+		m.tpl[p] = Src.Template(p, latest)
 	}
 }
 
