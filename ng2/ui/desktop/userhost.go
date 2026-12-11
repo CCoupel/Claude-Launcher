@@ -1,8 +1,10 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -159,4 +161,73 @@ func (u *userSpace) hostProjectApply(id, dir string, raw json.RawMessage) (any, 
 		out["warn"] = envWarns[0]
 	}
 	return out, nil
+}
+
+// hostDeleteTarget : ce que la suppression (core.Delete, commune à toutes les identités) sait d'un projet de l'hôte — dossier local (adaptateur local), aucun objet d'exécution.
+func (u *userSpace) hostDeleteTarget(id, bn, cat, name, dir string) (core.DeleteTarget, string, string, string, bool) {
+	pf, ok := u.hostFiles()
+	if !ok {
+		return core.DeleteTarget{}, "", "", "", false
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return core.DeleteTarget{}, "", "", "", false
+	}
+	st, _ := core.ResolveStation()
+	protect := []string{core.Ng2ConfigDir()}
+	if exe, err := os.Executable(); err == nil {
+		protect = append(protect, exe)
+	}
+	keep, remove := core.DeleteLists(false)
+	t := core.DeleteTarget{
+		ID: strings.ToLower(u.loginName()) + "|" + id, Name: name, Dir: dir, Roots: []string{filepath.Join(st.Root, "PROJETS")}, Depth: 2, Protect: protect,
+		State: "host", Keep: keep, Remove: remove,
+		Session: func() bool { return u.hostOpen(id, dir) || core.RunningCtr(dir) != "" },
+		With: func(ctx context.Context, _ bool, fn func(context.Context, core.DeleteFS) error) error {
+			return fn(ctx, pf.DeleteFS(cat, name))
+		},
+		Ready:        func(ctx context.Context) error { return pf.DeleteReady(ctx) },
+		Lock:         func() (func(), error) { return lockDelete(pf.LockKey(cat, name)) },
+		PurgeEntries: func() error { return core.PurgeLocalProjectEntries([]string{filepath.Join(st.Root, "PROJETS")}, dir) },
+	}
+	return t, bn, cat, name, true
+}
+
+// hostProjectMove : déplace / renomme un projet FERMÉ de l'hôte (core.MoveProject, journalisé, comme l'admin) ; l'approbation suit le dossier.
+func (u *userSpace) hostProjectMove(a userProjArgs, cat, name, dir string) (any, error) {
+	nc, nn := a.Category, a.Name
+	if nc == "" {
+		nc = cat
+	}
+	if nn == "" {
+		nn = name
+	}
+	if !validHostName(nc) {
+		return refusal("category", "invalid", "catégorie : nom de dossier invalide"), nil
+	}
+	if !validHostName(nn) {
+		return refusal("name", "invalid", "nom : nom de dossier invalide"), nil
+	}
+	env := u.hostMoveEnv(a.Path)
+	root := env.Roots[0]
+	if _, err := core.ResolveProjectPathIn(env.Roots, root, nc, nn); err != nil {
+		if pe, ok := core.AsPathError(err); ok {
+			return refusal(pe.Field, "invalid", pe.Msg), nil
+		}
+		return refusal("", "invalid", err.Error()), nil
+	}
+	if u.hostOpen(a.Path, dir) {
+		return refusal("", "invalid", "le projet est ouvert : fermez-le d'abord"), nil
+	}
+	r := core.MoveProject(env, dir, core.MoveTarget{Base: root, Category: nc, NewCategory: a.NewCategory, Name: nn})
+	out := u.moveResult(r)
+	if m, ok := out.(map[string]any); ok && r.OK {
+		m["path"] = core.UserProjectID(core.HostBackendName, nc, nn) // l'interface suit l'identifiant, pas le chemin du disque
+	}
+	return out, nil
+}
+
+// validHostName : un nom de dossier de l'hôte (catégorie ou projet) acceptable.
+func validHostName(s string) bool {
+	_, _, _, err := core.ParseUserProjectID(core.HostBackendName + "/" + s + "/x")
+	return err == nil
 }

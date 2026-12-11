@@ -241,3 +241,72 @@ func TestReglagesDUnProjetDeLHote(t *testing.T) {
 		t.Error("env.yaml créé malgré le verrou")
 	}
 }
+
+// Déplacer puis supprimer un projet de l'hôte par l'instance (core.MoveProject / core.Delete, mêmes gardes que l'admin) : fermé seulement, jeton de suppression lié, dossier retiré.
+func TestInstanceDeplaceEtSupprimeUnProjetDeLHote(t *testing.T) {
+	sandbox(t, "", "alpha")
+	fakeClaudeSession214(t)
+	core.ResetStationForTest()
+	t.Cleanup(core.ResetStationForTest)
+	base := t.TempDir()
+	t.Setenv("CL_ROOT_BASE", base)
+	t.Setenv(core.IdentityVar, "local-admin")
+	root := filepath.Join(base, "local-admin", "PROJETS")
+	dir := filepath.Join(root, "INFRA", "alpha")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var h spaceHub
+	u := h.get(core.StationIdentity(), "")
+	t.Cleanup(u.closeTerms)
+	id := core.UserProjectID("host", "INFRA", "alpha")
+	call := func(method string, args map[string]any) map[string]any {
+		b, _ := json.Marshal(args)
+		res, err := u.dispatch(webCall{}, method, b)
+		if err != nil {
+			t.Fatalf("%s : %v", method, err)
+		}
+		m, _ := res.(map[string]any)
+		if m == nil {
+			bb, _ := json.Marshal(res)
+			_ = json.Unmarshal(bb, &m)
+		}
+		return m
+	}
+	// ouvert : déplacement refusé
+	_, _ = u.openUserProject(id)
+	until353(t, "session de l'hôte", func() bool { return hostSessionAlive(deskSocket(), hostSession(dir)) })
+	if r := call("projectMove", map[string]any{"path": id, "category": "AUTRE", "name": "Beta", "newCategory": true}); r["ok"] != false {
+		t.Errorf("déplacement d'un projet ouvert accepté : %v", r)
+	}
+	oldWait := closeWait
+	closeWait = 3 * time.Second
+	t.Cleanup(func() { closeWait = oldWait })
+	_, _ = u.askCloseUser(id)
+	_, _ = u.confirmCloseUser(id)
+	until353(t, "projet fermé", func() bool { return !hostSessionAlive(deskSocket(), hostSession(dir)) && u.term(id) == nil })
+	r := call("projectMove", map[string]any{"path": id, "category": "AUTRE", "name": "Beta", "newCategory": true})
+	nid := core.UserProjectID("host", "AUTRE", "Beta")
+	if r["ok"] != true || r["path"] != nid {
+		t.Fatalf("déplacement : %v", r)
+	}
+	moved := filepath.Join(root, "AUTRE", "Beta")
+	if _, err := os.Stat(filepath.Join(moved, "README.md")); err != nil {
+		t.Fatalf("dossier non déplacé : %v", err)
+	}
+	// suppression : info → jeton → delete
+	info := call("projectDeleteInfo", map[string]any{"path": nid})
+	if info["ok"] != true || info["token"] == nil {
+		t.Fatalf("info de suppression : %v", info)
+	}
+	res := call("projectDelete", map[string]any{"path": nid, "token": info["token"], "confirmName": "Beta", "acceptUnverified": true, "deleteStorage": true})
+	if res["ok"] != true {
+		t.Fatalf("suppression : %v", res)
+	}
+	if _, err := os.Stat(moved); !os.IsNotExist(err) {
+		t.Errorf("dossier encore là : %v", err)
+	}
+}

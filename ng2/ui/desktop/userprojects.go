@@ -1438,6 +1438,9 @@ func (u *userSpace) projectMove(a userProjArgs) (any, error) {
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
+	if dir, isHost := u.hostProjectDir(a.Path[:strings.Index(a.Path, "/")], cat, name); isHost {
+		return u.hostProjectMove(a, cat, name, dir)
+	}
 	if _, _, ok := u.owned(a.Path); !ok {
 		return refusal("path", "invalid", "projet introuvable"), nil
 	}
@@ -1508,6 +1511,9 @@ func (u *userSpace) deleteTarget(id string) (core.DeleteTarget, string, string, 
 	bn, cat, name, err := core.ParseUserProjectID(id)
 	if err != nil {
 		return core.DeleteTarget{}, "", "", "", false
+	}
+	if dir, isHost := u.hostProjectDir(bn, cat, name); isHost {
+		return u.hostDeleteTarget(id, bn, cat, name, dir)
 	}
 	e, p, ok := u.owned(id)
 	hasObject := ok
