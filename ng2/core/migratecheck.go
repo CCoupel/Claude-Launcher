@@ -58,6 +58,7 @@ type MigUIDStat struct {
 	LinksOut   []string `json:"linksOut,omitempty"` // liens qui sortent de la cible (jamais suivis par --no-dereference)
 	EstimateS  int      `json:"estimateSeconds"`
 	Unreadable int      `json:"unreadable,omitempty"`
+	Unknown    int      `json:"ownerUnknown,omitempty"` // fichiers dont le propriétaire n'est pas lisible sur cette plateforme
 }
 
 // MigReport : le relevé complet.
@@ -150,10 +151,19 @@ func (s *migScan) storage(id, base string, admin bool) {
 	projDir := filepath.Join(base, "PROJETS")
 	claudeDir := filepath.Join(base, ".claude")
 	idDir := filepath.Join(base, id)
+	if st, err := os.Stat(base); err != nil || !st.IsDir() {
+		s.add(MigBlockers, MigBlocker, "", id+" : racine ou stockage introuvable ou illisible : "+base+" (faute de frappe, montage absent ?) : rien n'a pu être relevé", "")
+		return
+	}
 	_, perr := os.Lstat(projDir)
 	_, cerr := os.Lstat(claudeDir)
 	if perr != nil && cerr != nil {
-		return // déjà migré ou rien à déplacer : idempotent
+		if migExists(idDir) { // seul cas « déjà migré » : le dossier d'identité existe et plus rien d'ancien
+			s.add(MigMoves, MigInfo, "", id+" : déjà migré ("+idDir+" existe, plus de PROJETS ni .claude à l'ancien emplacement)", "")
+		} else {
+			s.add(MigBlockers, MigBlocker, "", id+" : ni l'ancien emplacement (PROJETS, .claude) ni "+idDir+" sous "+base+" : mauvaise racine ou stockage vide ?", "")
+		}
+		return
 	}
 	if cerr == nil {
 		dst := filepath.Join(idDir, ".claude")
@@ -174,12 +184,14 @@ func (s *migScan) storage(id, base string, admin bool) {
 			s.add(MigBlockers, MigBlocker, label, p.bad, "")
 			continue
 		}
-		slug := CtrName(p.dir)
-		if prev, dup := slugs[slug]; dup {
-			s.add(MigBlockers, MigBlocker, label, "nom d'objet en collision avec "+prev+" ("+slug+")", "")
-			continue
+		if bn := s.assigned(p.dir); bn != "" && bn != HostBackendName { // seuls les projets à objet conteneur : un projet du backend host n'a pas d'objet, donc pas de collision
+			slug := UserObjName(id, p.cat, p.name) // le nom que calculera le runtime (dnsSlug tronqués compris)
+			if prev, dup := slugs[slug]; dup {
+				s.add(MigBlockers, MigBlocker, label, "nom d'objet en collision avec "+prev+" ("+slug+")", "")
+				continue
+			}
+			slugs[slug] = label
 		}
-		slugs[slug] = label
 		dst := filepath.Join(idDir, "PROJETS", p.cat, p.name)
 		if migExists(dst) {
 			s.add(MigBlockers, MigBlocker, label, "cible déjà existante : "+dst, "")
@@ -208,7 +220,11 @@ func (s *migScan) scanProjects(projDir string) []migProject {
 			return
 		}
 		for _, e := range ents {
-			if !e.IsDir() { // fichier ou lien (jamais suivi)
+			if e.Type()&os.ModeSymlink != 0 { // un lien dans PROJETS n'est ni suivi ni déplacé : à traiter à la main
+				s.add(MigBlockers, MigBlocker, strings.Join(append(append([]string{}, rel...), e.Name()), "/"), "lien symbolique dans PROJETS ("+filepath.Join(dir, e.Name())+") : ni suivi ni déplacé par la migration", "traiter à la main : remplacer par un vrai dossier ou le sortir de PROJETS")
+				continue
+			}
+			if !e.IsDir() { // fichier
 				continue
 			}
 			sub := filepath.Join(dir, e.Name())
@@ -224,13 +240,21 @@ func (s *migScan) scanProjects(projDir string) []migProject {
 				if !userSegRE.MatchString(r[0]) || !userSegRE.MatchString(r[1]) {
 					p.bad = "nom hors règle (lettres, chiffres, . _ - ; 63 caractères au plus)"
 				}
-				if !isProj && s.hasProjectBelow(sub) { // catégorie imbriquée
-					p.bad = "catégorie imbriquée : un projet existe sous " + sub + " (profondeur ≠ 2)"
+				if !isProj {
+					below, trunc := s.projectsBelow(sub)
+					label := r[0] + "/" + r[1]
+					if len(below) > 0 {
+						p.bad = "catégorie imbriquée OU dépôt vendu : un .git existe sous " + sub + " (" + below[0] + ") — profondeur ≠ 2 ; si c'est un dépôt vendu, ajouter un .git au projet ou l'exclure, sinon aplatir la catégorie"
+					} else if trunc {
+						s.add(MigBlockers, MigInfo, label, "exploration bornée sous "+sub+" : relevé des projets imbriqués incomplet", "")
+					}
+					out = append(out, p)
+					for _, rel2 := range below {
+						out = append(out, migProject{cat: r[0], name: r[1] + "/" + rel2, dir: filepath.Join(sub, filepath.FromSlash(rel2)), depth: 3, bad: "profondeur ≠ 2 : projet (ou dépôt vendu) imbriqué"})
+					}
+					continue
 				}
 				out = append(out, p)
-				if !isProj && s.hasProjectBelow(sub) {
-					s.nested(sub, r, &out)
-				}
 			}
 		}
 	}
@@ -239,34 +263,38 @@ func (s *migScan) scanProjects(projDir string) []migProject {
 	return out
 }
 
-// nested : les projets plus profonds sous un dossier de profondeur 2 (chacun est un bloquant nommé).
-func (s *migScan) nested(dir string, rel []string, out *[]migProject) {
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() || p == dir {
-			return nil
+// projectsBelow : les dossiers contenant un .git sous dir (chemins relatifs, au premier .git de chaque branche), exploration BORNÉE (profondeur 4, 5 000 entrées ; node_modules et vendor ignorés).
+func (s *migScan) projectsBelow(dir string) (found []string, truncated bool) {
+	visited := 0
+	var walk func(d string, depth int)
+	walk = func(d string, depth int) {
+		if depth > 4 {
+			truncated = true
+			return
 		}
-		if migExists(filepath.Join(p, ".git")) {
-			r, _ := filepath.Rel(dir, p)
-			*out = append(*out, migProject{cat: rel[0], name: rel[1] + "/" + filepath.ToSlash(r), dir: p, depth: 3, bad: "profondeur ≠ 2 : projet imbriqué"})
-			return filepath.SkipDir
+		ents, err := os.ReadDir(d)
+		if err != nil {
+			return
 		}
-		return nil
-	})
-}
-
-func (s *migScan) hasProjectBelow(dir string) bool {
-	found := false
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() || p == dir {
-			return nil
+		for _, e := range ents {
+			if !e.IsDir() || e.Name() == "node_modules" || e.Name() == "vendor" || e.Name() == ".git" {
+				continue
+			}
+			if visited++; visited > 5000 {
+				truncated = true
+				return
+			}
+			sub := filepath.Join(d, e.Name())
+			if migExists(filepath.Join(sub, ".git")) {
+				r, _ := filepath.Rel(dir, sub)
+				found = append(found, filepath.ToSlash(r))
+				continue
+			}
+			walk(sub, depth+1)
 		}
-		if migExists(filepath.Join(p, ".git")) {
-			found = true
-			return fs.SkipAll
-		}
-		return nil
-	})
-	return found
+	}
+	walk(dir, 1)
+	return found, truncated
 }
 
 // objects : objets de l'ancien format (nommés d'après le chemin, sans cl.user) à supprimer ; ancien compagnon à recréer.
@@ -400,6 +428,13 @@ func (s *migScan) uidTargets() {
 			s.add(MigUID, MigInfo, "", t.name+" : lien qui sort de la cible, jamais suivi ni modifié : "+l, "")
 		}
 	}
+	unknown := 0
+	for _, u := range s.rep.UID {
+		unknown += u.Unknown
+	}
+	if unknown > 0 {
+		s.add(MigUID, MigInfo, "", fmt.Sprintf("propriétaires non vérifiables sur cette plateforme (%d fichier(s)) : le chown nécessaire n'est PAS relevé, relancer --check depuis le serveur Linux", unknown), "")
+	}
 	s.add(MigUID, MigInfo, "", "processus attendus en 2000 : pod launcher (runAsUser/runAsGroup 2000), hub (compte uid 2000, mode B)", "")
 }
 
@@ -420,7 +455,9 @@ func (s *migScan) uidWalk(name, root string) MigUIDStat {
 			return nil
 		}
 		st.Files++
-		if uid, gid, ok := s.opts.Owner(fi); ok && (uid != MigrateUID || gid != MigrateUID) {
+		if uid, gid, ok := s.opts.Owner(fi); !ok {
+			st.Unknown++
+		} else if uid != MigrateUID || gid != MigrateUID {
 			st.NotOwned++
 		}
 		if fi.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
