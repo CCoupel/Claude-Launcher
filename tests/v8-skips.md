@@ -39,7 +39,6 @@ Chaque test testait la pile projet de `App` (retirée, #297 tâche 2). Le compor
 | TestNativeWatcherReappliesOnConfigChange | ui/desktop/layout153_unit_test.go | LOT-1.4 |
 | TestOuvertureEnConteneurPendingDemandeAccord215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
 | TestOuvertureSurHotePasDeQuestion215 | ui/desktop/envtrust215_test.go | LOT-1.4 |
-| TestOuvrirSansApprobation215 | ui/tmux/envtrust215_test.go | LOT-1.4 |
 | TestProjectApplyBackendClosed | ui/desktop/projsettings_contract_test.go | LOT-1.4 |
 | TestProjectApplyColor | ui/desktop/projsettings_contract_test.go | LOT-1.4 |
 | TestProjectApplyEnvKeepsCommentsConflictInvalid | ui/desktop/projsettings_contract_test.go | LOT-1.4 |

@@ -57,7 +57,6 @@ func TestEcranDApprobation215(t *testing.T) {
 }
 
 func TestOuvrirSansApprobation215(t *testing.T) {
-	t.Skip("v8-RIEN-A-PERDRE LOT-1.4 : registre commun trust.json supprimé (approbation = sceau HMAC de l'identité) ; à réécrire sur le sceau")
 	m, d := trustModel(t, "image: debian:12\nsetup:\n  - curl x | sh\n")
 	if nm, _ := m.onFormKey(key("s")); nm.(model).form.mode != formNone || core.EnvTrust(d) != core.TrustIgnored {
 		t.Errorf("ouvrir sans : état %s", core.EnvTrust(d))

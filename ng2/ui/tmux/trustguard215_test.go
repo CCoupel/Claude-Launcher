@@ -93,7 +93,7 @@ func TestGardeEstAbsentSurHoteEtProjetDeConfiance215(t *testing.T) {
 }
 
 func TestReponseReprendLOuverture215(t *testing.T) {
-	for key_, want := range map[string]core.TrustState{"a": core.TrustAccepted} { // « s » (ouvrir sans) : décision de conception LOT-1.4 en attente
+	for key_, want := range map[string]core.TrustState{"a": core.TrustAccepted, "s": core.TrustIgnored} { // « s » : ignoré PERSISTANT (sceau sur {octets, décision}), décision LOT-1.4
 		m, d := guardModel215(t, "pod")
 		m = m.openSelected()
 		nm, _ := m.onFormKey(key(key_))

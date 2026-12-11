@@ -81,13 +81,6 @@ func TestSceau14ReponsesAcceptCancelShaPerimeRevoir(t *testing.T) {
 	if _, err := AnswerEnvTrust(d, "n-importe-quoi", info.SHA); err == nil {
 		t.Error("choix inconnu accepté")
 	}
-	// ignorer : rien n'est approuvé, l'environnement du dépôt reste refusé
-	if _, err := AnswerEnvTrust(d, "ignore", info.SHA); err != nil || EnvTrust(d) != TrustPending {
-		t.Fatalf("ignore : %v %s", err, EnvTrust(d))
-	}
-	if _, err := LoadEnv(d); !errors.Is(err, ErrEnvNotApproved) {
-		t.Errorf("LoadEnv après ignore = %v", err)
-	}
 	approve(t, d)
 	if EnvTrust(d) != TrustAccepted {
 		t.Fatalf("après accept : %s", EnvTrust(d))
@@ -203,5 +196,56 @@ func TestSceau14MoveTrustEntrySuitLeProjet(t *testing.T) {
 	_ = os.Rename(u, u2)
 	if moved, _ := MoveTrustEntry(u, u2); moved || EnvTrust(u2) != TrustPending {
 		t.Errorf("projet non approuvé : moved=%v état=%s", moved, EnvTrust(u2))
+	}
+}
+
+// « Ouvrir sans » : l'état IGNORÉ est PERSISTANT, porté par le même sceau (octets + décision) : ouvre avec le socle seul, sans redemander tant que l'environnement ne change pas ;
+// jamais l'environnement du dépôt appliqué ; sceau forgé, absent ou périmé = pending. (Décision LOT-1.4 ; ROUGE tant que dev-backend ne l'a pas livrée.)
+func TestSceau14IgnorePersistantSocleSeulSansRedemander(t *testing.T) {
+	d := sealedProject(t, evilEnv)
+	if _, err := MarkEnvPending(d, "https://github.com/a/b.git", "ubuntu:24.04"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := EnvTrustInfoFor(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AnswerEnvTrust(d, "ignore", info.SHA); err != nil {
+		t.Fatal(err)
+	}
+	if EnvTrust(d) != TrustIgnored {
+		t.Fatalf("après ignore : %s, ignored attendu (persistant)", EnvTrust(d))
+	}
+	e, err := LoadEnv(d)
+	if err != nil || e.Image != "ubuntu:24.04" || len(e.Setup) != 0 || len(e.Mounts) != 0 || len(e.OnStart) != 0 {
+		t.Errorf("socle seul attendu, jamais l'environnement du dépôt : %+v %v", e, err)
+	}
+	if EnvTrust(d) != TrustIgnored { // pas de question à la 2e ouverture
+		t.Errorf("redemandé : %s", EnvTrust(d))
+	}
+	// changement du dépôt : la question revient
+	_ = os.WriteFile(EnvPath(d), []byte("image: debian:12\nsetup:\n  - rm -rf /\n"), 0o644)
+	if EnvTrust(d) != TrustPending || !EnvTrustChanged(d) {
+		t.Errorf("changement : %s changed=%v", EnvTrust(d), EnvTrustChanged(d))
+	}
+	// sceau forgé : jamais « ignoré »
+	d2 := sealedProject(t, evilEnv)
+	_, _ = MarkEnvPending(d2, "u", "ubuntu:24.04")
+	i2, _ := EnvTrustInfoFor(d2)
+	_, _ = AnswerEnvTrust(d2, "ignore", i2.SHA)
+	_ = os.WriteFile(filepath.Join(d2, ".claude-launcher", "trust.json"), []byte(`{"state":"ignored"}`), 0o600)
+	if EnvTrust(d2) != TrustPending {
+		t.Errorf("sceau forgé : %s, pending attendu", EnvTrust(d2))
+	}
+	// F2 (écriture du launcher) : le socle courant suit, l'ignoré reste ignoré
+	d3 := sealedProject(t, evilEnv)
+	_, _ = MarkEnvPending(d3, "u", "ubuntu:24.04")
+	i3, _ := EnvTrustInfoFor(d3)
+	_, _ = AnswerEnvTrust(d3, "ignore", i3.SHA)
+	if err := ApplyExec(d3, "fedora:40", "srv1"); err != nil {
+		t.Fatal(err)
+	}
+	if e, err := LoadEnv(d3); EnvTrust(d3) != TrustIgnored || err != nil || e.Image != "fedora:40" || len(e.Setup) != 0 {
+		t.Errorf("ignoré après F2 : %s %+v %v", EnvTrust(d3), e, err)
 	}
 }
