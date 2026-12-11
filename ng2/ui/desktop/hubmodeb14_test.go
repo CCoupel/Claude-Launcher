@@ -35,11 +35,13 @@ func (s hubAdapter14) ConfirmClose(id string, step func(string)) error {
 }
 func (s hubAdapter14) TrustPending(id string) bool                    { return s.h.TrustPending(id) }
 func (s hubAdapter14) TrustInfo(id string) (core.EnvTrustInfo, error) { return s.h.TrustInfo(id) }
-func (s hubAdapter14) TrustAnswer(id, c, sha string) (bool, error)    { return s.h.TrustAnswer(id, c, sha) }
-func (s hubAdapter14) Git(id string) core.GitInfo                     { return s.h.Git(id) }
-func (s hubAdapter14) Teammates(id string) []core.Teammate            { return s.h.Teammates(id) }
-func (s hubAdapter14) AskForce(id string) string                      { return s.h.AskForce(id) }
-func (s hubAdapter14) ConfirmForce(id string) error                   { return s.h.ConfirmForce(id) }
+func (s hubAdapter14) TrustAnswer(id, c, sha string) (bool, error) {
+	return s.h.TrustAnswer(id, c, sha)
+}
+func (s hubAdapter14) Git(id string) core.GitInfo          { return s.h.Git(id) }
+func (s hubAdapter14) Teammates(id string) []core.Teammate { return s.h.Teammates(id) }
+func (s hubAdapter14) AskForce(id string) string           { return s.h.AskForce(id) }
+func (s hubAdapter14) ConfirmForce(id string) error        { return s.h.ConfirmForce(id) }
 func (s hubAdapter14) State(ids []string) map[string]tmux.UserState {
 	out := map[string]tmux.UserState{}
 	for id, st := range s.h.State(ids) {
@@ -47,7 +49,9 @@ func (s hubAdapter14) State(ids []string) map[string]tmux.UserState {
 	}
 	return out
 }
-func (s hubAdapter14) Open(id string, io core.CtrOpenIO) (core.CtrOpen, error) { return s.h.Open(id, io) }
+func (s hubAdapter14) Open(id string, io core.CtrOpenIO) (core.CtrOpen, error) {
+	return s.h.Open(id, io)
+}
 
 const (
 	hub14Mine  = "d/cat/adm"  // projet de local-admin (l'identité du hub)

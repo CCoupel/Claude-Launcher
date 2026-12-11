@@ -117,6 +117,12 @@ func TestInventaireAucuneLectureDeLaConfAdmin281(t *testing.T) {
 	forbidden := []string{"a.conf()", "a.confNow()", "LoadConfig(", "core.ConfigPath(", "core.FreshConfig", "core.ReadUsage(", "core.FetchUsage(", "a.usage", "core.ReadMilestones(", "core.LauncherEnvPath("}
 	files, _ := filepath.Glob("user*.go")
 	files = append(files, "spaces.go", "gh*.go")
+	loadConfigSites := map[string]int{}
+	defer func() {
+		if loadConfigSites["userhost.go"] != 1 || loadConfigSites["userparity275.go"] != 1 {
+			t.Errorf("exception §7 bis : %v, attendu exactement 1 appel core.LoadConfig() dans userhost.go (réglages d'un projet du poste) et 1 dans userparity275.go (affichage des projets du poste)", loadConfigSites)
+		}
+	}()
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
@@ -130,8 +136,10 @@ func TestInventaireAucuneLectureDeLaConfAdmin281(t *testing.T) {
 				l = l[:i]
 			}
 			for _, bad := range forbidden {
-				// exception §7 bis (v8) : l'AFFICHAGE des projets du poste (backend host) lit les réglages d'affichage de la plateforme — deux sites seulement
-				if bad == "LoadConfig(" && (f == "userhost.go" || f == "userparity275.go") {
+				// exception §7 bis (v8) : l'AFFICHAGE des projets du poste (backend host) lit les réglages d'affichage de la plateforme — EXACTEMENT deux sites,
+				// comptés ci-dessous (un troisième appel, même dans ces fichiers, échoue)
+				if bad == "LoadConfig(" && (f == "userhost.go" || f == "userparity275.go") && strings.Contains(l, "core.LoadConfig()") {
+					loadConfigSites[f]++
 					continue
 				}
 				if strings.Contains(l, bad) {
