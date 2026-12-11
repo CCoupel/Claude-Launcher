@@ -101,6 +101,15 @@ func ServeProjectFile(w http.ResponseWriter, r *http.Request, pf ProjectFiles, c
 	// taille d'abord (Open sans octet), puis la plage demandée
 	rc0, size, err := pf.Open(ctx, cat, name, clean, 0, 0)
 	if err != nil {
+		if _, derr := pf.ReadDir(ctx, cat, name, clean); derr == nil { // un dossier sans « / » final : redirigé (les liens relatifs de sa liste en dépendent)
+			loc := r.URL.Path + "/"
+			if r.URL.RawQuery != "" {
+				loc += "?" + r.URL.RawQuery
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, loc, http.StatusMovedPermanently)
+			return
+		}
 		openFailed(w, r, err)
 		return
 	}
