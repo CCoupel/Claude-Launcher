@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -173,6 +174,12 @@ func (l localFiles) Write(ctx context.Context, cat, proj, rel string, content []
 				return ErrCompanionStale
 			}
 		}
+	}
+	if len(bytes.TrimSpace(content)) == 0 && strings.HasPrefix(rel, ".claude/agents/") && strings.HasSuffix(rel, ".md") { // compagnon sans clé : le fichier disparaît (retour au template, P5)
+		if err := os.Remove(t); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
 	}
 	if err := mkdirUnder(dir, filepath.Dir(t)); err != nil {
 		return err

@@ -56,6 +56,13 @@ func SetAgentOverrideVia(ctx context.Context, pf ProjectFiles, cat, proj, agent 
 	compRel := ".claude/agents/" + tm.CompFile
 	res.File = tm.CompFile
 
+	if agent == teamleaderAgent { // settings.json illisible : refus AVANT toute écriture (le compagnon n'est pas touché)
+		if cur, rerr := pf.Read(ctx, cat, proj, ".claude/settings.json"); rerr == nil {
+			if _, serr := settingsSet(cur, []string{"model"}, map[string]string{"model": "x"}); serr != nil {
+				return fail("settings.json illisible : %v", serr)
+			}
+		}
+	}
 	var final overridePlan
 	for try := 0; ; try++ { // lecture, calcul, écriture conditionnelle : modifié entre-temps → on recommence
 		cur, rerr := pf.Read(ctx, cat, proj, compRel)

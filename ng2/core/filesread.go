@@ -181,6 +181,11 @@ func readTeammatesVia(ctx context.Context, pf ProjectFiles, cat, proj string) ([
 	if ValidUserProjectName(cat) != "" || ValidUserProjectName(proj) != "" {
 		return nil, errors.New("nom de projet invalide")
 	}
+	return readTeammatesChecked(ctx, pf, cat, proj)
+}
+
+// readTeammatesChecked : noms déjà validés par l'adaptateur (le backend local « host » accepte les noms de dossiers du poste, §5.3).
+func readTeammatesChecked(ctx context.Context, pf ProjectFiles, cat, proj string) ([]Teammate, error) {
 	if err := pf.Ready(ctx); err != nil {
 		return nil, err
 	}
@@ -287,7 +292,10 @@ func (l localFiles) ReadCard(ctx context.Context, cat, proj string) (UserCard, e
 }
 
 func (l localFiles) ReadTeammates(ctx context.Context, cat, proj string) ([]Teammate, error) {
-	return readTeammatesVia(ctx, l, cat, proj)
+	if !segsOK(cat, proj) {
+		return nil, errors.New("nom de projet invalide")
+	}
+	return readTeammatesChecked(ctx, l, cat, proj)
 }
 
 func (l localFiles) ListProjects(context.Context) ([]ProjectRef, error) {

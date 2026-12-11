@@ -84,6 +84,26 @@ func (u *userSpace) cardFor(id string) userCard {
 	if t := u.term(id); t != nil && t.cl() != nil { // projet ouvert : carte Team depuis la mémoire du watcher (comme readTeamHead de l'admin)
 		out.Team = teamRows(t.teamRows())
 	}
+	if len(out.Team) == 0 && (p.Running || p.Backend == core.HostBackendName) { // projet non ouvert : équipe et en-tête lus par l'interface fichiers (même carte que pour tout backend)
+		tctx, tcancel := context.WithTimeout(context.Background(), 8*time.Second)
+		tm, terr := files().ReadTeammates(tctx, p.Category, p.Project)
+		tcancel()
+		if terr == nil {
+			lines := core.TeamLinesFor(tm, nil, nil, nil, u.config().HideIdleArgOf(id), time.Now().Unix())
+			comp := map[string]string{}
+			for _, t := range tm {
+				if t.Companion {
+					comp[t.Name] = t.CompFile
+				}
+			}
+			for i := range lines {
+				lines[i].CompanionFile = comp[lines[i].Agent]
+			}
+			lines, head := core.ApplyTeamHead(lines, "")
+			head.HideIdle = u.config().HideIdleOf(id)
+			out.Team, out.TeamHead = teamRows(lines), &head
+		}
+	}
 	d, why := core.SessionOf(pi)
 	pi.Dot, pi.DotWhy = d, why
 	out.Legend = core.Legend(pi)

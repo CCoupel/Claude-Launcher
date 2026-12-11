@@ -1779,10 +1779,11 @@ func (u *userSpace) teamAgentSetUser(a userProjArgs, raw json.RawMessage) (any, 
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
-	e, _, ok := u.owned(a.Path)
-	if !ok {
+	e, p, _, found, ferr := u.findProjectAny(a.Path) // backend local « host » compris : méthode commune à tous les backends
+	if ferr != nil || !found {
 		return refusal("path", "invalid", "projet introuvable"), nil
 	}
+	pf := u.filesOf(p.Backend, e)
 	model, err := optString(in.Model)
 	if err != nil {
 		return map[string]any{"ok": false, "msg": "modèle invalide"}, nil
@@ -1793,9 +1794,12 @@ func (u *userSpace) teamAgentSetUser(a userProjArgs, raw json.RawMessage) (any, 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	res, _ := core.SetAgentOverrideVia(ctx, e.Files(), cat, name, in.Agent, model, effort)
+	res, _ := core.SetAgentOverrideVia(ctx, pf, cat, name, in.Agent, model, effort)
 	if t := u.term(a.Path); t != nil {
 		t.resetRegistry()
+	}
+	if res.OK && u.emit != nil { // la carte TEAM est renvoyée tout de suite après l'écriture (comme teamToggle)
+		go u.emit("cards", u.cardFor(a.Path))
 	}
 	return res, nil
 }

@@ -35,4 +35,6 @@ func (a *App) bridgeInstanceEvents() {
 		}
 		a.emit(name, data)
 	}
+	// la fenêtre native est un client permanent de l'instance du poste : sa carte sélectionnée est relue et poussée (comme pour un flux ouvert) et l'instance n'est jamais libérée par inactivité
+	a.local.get(core.StationIdentity(), "").clients.Add(1)
 }
