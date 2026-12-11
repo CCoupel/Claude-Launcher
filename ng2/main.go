@@ -271,6 +271,14 @@ func (s hubSource) Teammates(id string) []core.Teammate { return s.h.Teammates(i
 func (s hubSource) AskForce(id string) string    { return s.h.AskForce(id) }
 func (s hubSource) ConfirmForce(id string) error { return s.h.ConfirmForce(id) }
 
+func (s hubSource) State(ids []string) map[string]tmux.UserState {
+	out := map[string]tmux.UserState{}
+	for id, st := range s.h.State(ids) {
+		out[id] = tmux.UserState{Found: st.Found, Live: st.Live, HasLive: st.HasLive}
+	}
+	return out
+}
+
 func (s hubSource) Open(id string, io core.CtrOpenIO) (core.CtrOpen, error) { return s.h.Open(id, io) }
 
 // hubUserSource : active les projets conteneur de l'identité dans le hub, seulement pour les commandes du hub (nav, ctr-attach) en mode poste.

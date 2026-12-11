@@ -17,6 +17,13 @@ type UserProject struct {
 	Running                     bool
 }
 
+// UserState : état d'un projet d'identité (pastilles du hub).
+type UserState struct {
+	Found   core.Found
+	Live    core.LiveSess
+	HasLive bool
+}
+
 // UserSource : la façade de l'instance de l'identité utilisée par le hub.
 type UserSource interface {
 	Projects() []UserProject
@@ -24,6 +31,7 @@ type UserSource interface {
 	Live(id string) bool
 	AskClose(id string) (question, msg string)
 	ConfirmClose(id string, step func(string)) error
+	State(ids []string) map[string]UserState
 	AskForce(id string) string
 	ConfirmForce(id string) error
 	Git(id string) core.GitInfo

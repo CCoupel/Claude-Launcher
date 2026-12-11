@@ -113,35 +113,10 @@ func launchProject(cfg core.Config, session string, n core.Node, latest string, 
 	if bn := core.StationLegacyAssignment(n.Path); bn != "" { // même règle que la fenêtre et le web : jamais d'ouverture d'une affectation v7 (contrat §8.4)
 		return errors.New(core.LegacyAssignmentMsg(bn))
 	}
-	be, err := core.LaunchBackend(n.Path)
-	if err != nil {
-		return err
-	}
+	// projet de l'HÔTE (tmux local) : un projet en conteneur est un id d'identité (launchUserProject)
 	synced := syncLauncherEnv(cfg)
-	if _, ok := core.EngineOf(be); !ok {
-		// sur l'hôte : jamais pendant qu'un autre launcher fait tourner ce projet
-		// dans un conteneur (deux claude dans le même dossier partagé)
-		if who := core.ForeignOwner(n.Path); who != "" {
-			return fmt.Errorf("projet en cours dans un conteneur, piloté par %s — le fermer là-bas ou F2 pour le rejoindre sur ce backend", who)
-		}
-	}
-	_, inCtr := core.EngineOf(be)
-	if !inCtr {
-		exportBrowserPathsHub() // config relue à chaque ouverture (#104)
-	}
-	nw := []string{"new-window", "-P", "-F", "#{window_id} #{pane_id}", "-t", exactS(sess) + ":", "-n", n.Key}
-	var startFile string
-	if inCtr {
-		// la fenêtre exécute ctr-attach (conteneur, bootstrap, attache) ; le script
-		// de démarrage lui est passé par fichier
-		f, err := ctrStartFile(n.Path, "")
-		if err != nil {
-			return err
-		}
-		startFile = f
-		nw = append(nw, selfCommand("ctr-attach", n.Path, startFile))
-	}
-	ids, err := tmuxOut(nw...)
+	exportBrowserPathsHub() // config relue à chaque ouverture (#104)
+	ids, err := tmuxOut("new-window", "-P", "-F", "#{window_id} #{pane_id}", "-t", exactS(sess)+":", "-n", n.Key)
 	if err != nil {
 		return fmt.Errorf("new-window : %w", err)
 	}
@@ -155,25 +130,10 @@ func launchProject(cfg core.Config, session string, n core.Node, latest string, 
 	_ = dtmux("set-window-option", "-t", target, "window-status-style", "fg=colour242,bg=colour236").Run()
 	_ = dtmux("set-window-option", "-t", target, "window-status-current-style", "bold,fg=colour255,bg=colour27").Run()
 	_ = dtmux("set-option", "-p", "-t", pane, "window-style", "bg=colour"+cfg.ProjectColor(n.Key)).Run()
-	if !inCtr { // en-tête des panes (#152) : fenêtre du hub ; un conteneur : posé par son surveillant, à chaque rattachement
-		core.SetWindowHeaders(hub, target)
-	}
-
-	if inCtr {
-		_ = dtmux("set-window-option", "-t", target, "@cl_backend", be.Name).Run()
-		_ = dtmux("set-window-option", "-t", target, "@cl_ctr", core.CtrRef(be, n.Path)).Run()
-		_ = dtmux("set-window-option", "-t", target, "@cl_nested", "1").Run()
-	}
+	core.SetWindowHeaders(hub, target) // en-tête des panes (#152)
 
 	// démarrage : questions /init-project et reprise, claude (core/start.go)
 	start, copyInit := core.StartCommands(cfg, n.Path, latest, mode)
-	if inCtr {
-		script := core.CtrStartScript(cfg, n.Path, start, mode, synced)
-		if err := os.WriteFile(startFile, []byte(script), 0o600); err != nil {
-			return err
-		}
-		return dtmux("select-window", "-t", target).Run()
-	}
 	keys := core.HostStartKeys(cfg, n.Path, start, copyInit, synced)
 	if err := dtmux("send-keys", "-t", target, keys, "Enter").Run(); err != nil {
 		return fmt.Errorf("send-keys : %w", err)

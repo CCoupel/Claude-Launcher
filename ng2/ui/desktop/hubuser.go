@@ -246,3 +246,27 @@ func (h *HubUser) ConfirmForce(id string) error {
 	}
 	return errors.New(refusalMsg(m))
 }
+
+// HubState : état d'un projet d'identité pour les pastilles du hub (conteneur, session vivante de ce launcher ou d'un autre).
+type HubState struct {
+	Found   core.Found
+	Live    core.LiveSess
+	HasLive bool
+}
+
+// State : état des projets ids (découverte en cache ; la session n'est lue que pour un conteneur qui tourne).
+func (h *HubUser) State(ids []string) map[string]HubState {
+	out := map[string]HubState{}
+	for _, id := range ids {
+		e, p, ok := h.u.owned(id)
+		if !ok {
+			continue
+		}
+		st := HubState{Found: core.Found{Backend: p.Backend, Name: p.Object, Project: id, Running: p.Running}}
+		if p.Running {
+			st.Live, st.HasLive = e.ReadLive(p.Object)
+		}
+		out[id] = st
+	}
+	return out
+}

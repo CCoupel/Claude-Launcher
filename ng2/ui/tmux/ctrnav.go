@@ -47,9 +47,27 @@ func ctrNowCmd(paths []string, delay time.Duration) tea.Cmd {
 }
 
 func readCtrView(paths []string) ctrView {
-	v := core.ReadCtrView(paths)
-	return ctrView{env: v.Env, assign: v.Assign, found: v.Found, errs: v.Errs, diag: v.Diag, bad: v.Bad,
+	var fsPaths, ids []string
+	for _, p := range paths {
+		if isUserID(p) {
+			ids = append(ids, p)
+		} else {
+			fsPaths = append(fsPaths, p)
+		}
+	}
+	v := core.ReadCtrView(fsPaths)
+	cv := ctrView{env: v.Env, assign: v.Assign, found: v.Found, errs: v.Errs, diag: v.Diag, bad: v.Bad,
 		live: v.Live, dups: v.Dups, down: v.Down}
+	if len(ids) > 0 { // projets d'identité : conteneur et session lus par l'instance (pastilles comme pour tout projet)
+		for id, st := range userSrc.State(ids) {
+			bn, _, _, _ := core.ParseUserProjectID(id)
+			cv.env[id], cv.assign[id], cv.found[id] = true, bn, st.Found
+			if st.HasLive {
+				cv.live[id] = st.Live
+			}
+		}
+	}
+	return cv
 }
 
 // cycleBackend (F2) : backend suivant pour le projet sélectionné.
@@ -80,48 +98,17 @@ func (m model) cycleBackend() model { // F2
 // tombés entre-temps) : la session est retrouvée telle quelle.
 func reattachCmd(cfg core.Config, session string, nodes []core.Node) tea.Cmd {
 	return func() tea.Msg {
-		byPath := map[string]core.Node{}
-		for _, n := range nodes {
-			if n.Project {
-				byPath[n.Path] = n
-			}
+		if userSrc == nil {
+			return nil
 		}
-		bs, _ := core.LoadBackends()
 		open := tmuxWindows(targetSession(session))
 		var back []string
-		for _, b := range bs {
-			e, ok := core.EngineOf(b)
-			if !ok {
-				continue
-			}
-			fs, err := e.List()
-			if err != nil {
-				continue
-			}
-			for _, f := range fs {
-				n, ok := byPath[f.Project]
-				if !ok || !f.Running || open[n.Key] || core.ProjectBackend(f.Project).Name != b.Name || !e.Of(f).HasSession(f.Name) {
-					continue
-				}
-				// seulement les sessions de ce launcher (#48) : pas celles d'une autre machine
-				if o := e.Of(f).Owner(f.Name); o.Id != "" && o.Id != core.LauncherID() {
-					continue
-				}
+		for _, n := range nodes { // projets d'identité : sessions vivantes de CE launcher (l'instance contrôle le propriétaire)
+			if n.Project && isUserID(n.Path) && !open[n.Key] && userSrc.Live(n.Path) {
 				if err := launchProject(cfg, session, n, readLatestTemplate(), launchNormal); err != nil {
 					back = append(back, n.Name+" ⚠ "+err.Error())
 				} else {
 					back = append(back, n.Name)
-				}
-			}
-		}
-		if userSrc != nil { // projets d'identité : sessions vivantes de CE launcher (l'instance contrôle le propriétaire)
-			for _, n := range nodes {
-				if n.Project && isUserID(n.Path) && !open[n.Key] && userSrc.Live(n.Path) {
-					if err := launchProject(cfg, session, n, readLatestTemplate(), launchNormal); err != nil {
-						back = append(back, n.Name+" ⚠ "+err.Error())
-					} else {
-						back = append(back, n.Name)
-					}
 				}
 			}
 		}

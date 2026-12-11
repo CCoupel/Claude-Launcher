@@ -33,6 +33,13 @@ func (f *fakeUserSrc) ConfirmForce(id string) error {
 	f.closed = append(f.closed, "force:"+id)
 	return nil
 }
+func (f *fakeUserSrc) State(ids []string) map[string]UserState {
+	out := map[string]UserState{}
+	for _, id := range ids {
+		out[id] = UserState{Found: core.Found{Backend: "pod1", Name: "cl-x", Project: id, Running: f.live[id]}, HasLive: f.live[id], Live: core.LiveSess{Panes: 2, Claude: true}}
+	}
+	return out
+}
 func (f *fakeUserSrc) Live(id string) bool { return f.live[id] }
 func (f *fakeUserSrc) AskClose(id string) (string, string) {
 	if !f.live[id] {
@@ -136,5 +143,16 @@ func TestFermetureForceeDUnProjetDeLIdentite(t *testing.T) {
 	pl := closePlan{node: core.Node{Name: "a", Path: "pod1/infra/a", Key: "c-pod1-a", Project: true}, user: true, force: true}
 	if err := runClose(pl, func(string) {}); err != nil || len(f.closed) != 1 || f.closed[0] != "force:pod1/infra/a" {
 		t.Errorf("fermeture forcée : err=%v %v", err, f.closed)
+	}
+}
+
+// Pastilles : l'état d'un projet d'identité (conteneur, session) alimente la vue du hub comme celui d'un projet ordinaire.
+func TestEtatDUnProjetDeLIdentiteDansLaVueDuHub(t *testing.T) {
+	oldUser := userSrc
+	t.Cleanup(func() { userSrc = oldUser })
+	userSrc = &fakeUserSrc{live: map[string]bool{"pod1/infra/a": true}}
+	v := readCtrView([]string{"pod1/infra/a"})
+	if !v.env["pod1/infra/a"] || v.assign["pod1/infra/a"] != "pod1" || !v.found["pod1/infra/a"].Running || v.live["pod1/infra/a"].Panes != 2 {
+		t.Errorf("vue = %+v", v)
 	}
 }
