@@ -65,6 +65,8 @@ func (f *hostFix) open(t *testing.T) {
 	if r := f.call("open", map[string]any{"path": f.id}); r["error"] != nil || r["ok"] == false {
 		t.Fatalf("open : %v", r)
 	}
+	// l'ouverture finit en tâche de fond : fermer avant que la session existe la laisserait naître après la fermeture
+	f.r.wait(t, 30*time.Second, "projet prêt", isTerm(f.id, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
 }
 
 func (f *hostFix) envMtime() any {
@@ -107,7 +109,10 @@ func TestHostEnvEditeurYAMLRefuseProjetOuvert14(t *testing.T) {
 	if f.envFile() != before {
 		t.Error("env.yaml écrit malgré le refus")
 	}
-	f.call("close", map[string]any{"path": f.id})
+	f.call("close", map[string]any{"path": f.id}) // ferme tout de suite un projet du poste ; la fermeture finit en tâche de fond
+	until353(t, "onglet fermé", func() bool {
+		return h188Term(f.a, f.id) == nil && !hostSessionAlive(deskSocket(), hostSession(f.dir))
+	})
 	// (« conteneur actif » / « autre launcher » : sans objet pour un projet du poste — aucun conteneur, un seul launcher ; couverts pour les identités par envferme373g / usergate328)
 	setOwner216(t, "", "")
 	if r := f.call("configSave", map[string]any{"kind": "project-env", "path": f.id, "content": "image: docker.io/library/debian:12\npackages: [x]\n", "mtime": mt}); r["saved"] != true {
@@ -184,12 +189,16 @@ func TestHostReglagesAChaudJamaisRefuses14(t *testing.T) {
 	f := hostFix14(t)
 	f.open(t)
 	setOwner216(t, "pod-x", "p-alpha sur srv1") // tout est bloqué pour l'env
-	for name, args := range map[string]map[string]any{
-		"couleur":      {"path": f.id, "color": "52"},
-		"organisation": {"path": f.id, "layout": "left"},
-		"masquage":     {"path": f.id, "hideIdle": "none"},
-		"les trois":    {"path": f.id, "color": "22", "layout": "top", "hideIdle": "auto"},
+	for _, c := range []struct { // ordre fixe : la couleur finale est celle de « les trois »
+		name string
+		args map[string]any
+	}{
+		{"couleur", map[string]any{"path": f.id, "color": "52"}},
+		{"organisation", map[string]any{"path": f.id, "layout": "left"}},
+		{"masquage", map[string]any{"path": f.id, "hideIdle": "none"}},
+		{"les trois", map[string]any{"path": f.id, "color": "22", "layout": "top", "hideIdle": "auto"}},
 	} {
+		name, args := c.name, c.args
 		if r := f.call("projectApply", args); r["ok"] != true || r["field"] != nil {
 			t.Errorf("%s : %v, attendu un enregistrement à chaud", name, r)
 		}

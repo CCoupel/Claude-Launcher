@@ -24,7 +24,7 @@ func TestIgnoreEstScelleEtPersistant(t *testing.T) {
 	if EnvTrust(f.proj) != TrustIgnored {
 		t.Fatalf("ignoré non persistant : %s", EnvTrust(f.proj))
 	}
-	if ok, _ := sealedApproved(f.proj); ok {
+	if ok, _ := sealedApprovedFor(f.proj, envFileBytes(f.proj)); ok {
 		t.Error("« ignoré » ne vaut jamais approbation (l'environnement n'est pas appliqué)")
 	}
 	// l'environnement change : la question revient

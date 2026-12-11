@@ -17,7 +17,7 @@ func TestEnvEditBlockers216(t *testing.T) {
 	if len(b) != 3 {
 		t.Fatalf("blockers = %v, attendu ouvert ici + autre launcher + conteneur actif", b)
 	}
-	m := EnvEditRefusal(env, "/p")
+	m := EnvEditMessage(EnvEditBlockers(env, "/p"))
 	if m != "projet ouvert dans ce launcher — fermez le projet pour modifier son environnement" { // première raison + consigne
 		t.Errorf("message = %q", m)
 	}
@@ -25,7 +25,7 @@ func TestEnvEditBlockers216(t *testing.T) {
 		t.Errorf("blockers = %v", b)
 	}
 	free := MoveEnv{OpenHere: func(string) bool { return false }, Foreign: func(string) string { return "" }, Running: func(string) string { return "" }}
-	if m := EnvEditRefusal(free, "/p"); m != "" {
+	if m := EnvEditMessage(EnvEditBlockers(free, "/p")); m != "" {
 		t.Errorf("projet fermé : refus %q", m)
 	}
 }

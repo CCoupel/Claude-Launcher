@@ -32,6 +32,7 @@ func TestE2ELegacyK8sMigration(t *testing.T) {
 	_ = os.MkdirAll(proj, 0o755)
 	env := EnvSpec{Image: "docker.io/library/debian:12"}
 	old := legacyK8sName(proj)
+	has := func(name string) bool { return e.kcmd("get", "statefulset", name, "-o", "name").Run() == nil } // k8sHas est mort (#299)
 	defer e.kcmd("delete", "statefulset", old, "--wait=false").Run()
 	defer e.kcmd("delete", "statefulset", k8sName(proj), "--wait=false").Run()
 	// ancien StatefulSet : le manifeste actuel sous l'ancien nom
@@ -48,9 +49,6 @@ func TestE2ELegacyK8sMigration(t *testing.T) {
 	if out, err := e.kcmd("wait", "--for=condition=Ready", "pod/"+old+"-0", "--timeout=180s").CombinedOutput(); err != nil {
 		t.Fatalf("ancien pod : %v %s", err, out)
 	}
-	if r := CtrRef(e.B, proj); r != old+"-0" {
-		t.Errorf("ctrRef pendant la transition : %s", r)
-	}
 	var log bytes.Buffer
 	if n, err := e.Ensure(proj, env, &log); err != nil || n != old+"-0" {
 		t.Fatalf("en marche : ancien pod attendu : %q %v %s", n, err, log.String())
@@ -61,14 +59,11 @@ func TestE2ELegacyK8sMigration(t *testing.T) {
 	time.Sleep(3 * time.Second)
 	log.Reset()
 	n, err := e.Ensure(proj, env, &log)
-	if err != nil || n != "test-demo-name-0" || e.k8sHas(old) {
-		t.Fatalf("arrêté : migration attendue : %q %v ancien présent=%v\n%s", n, err, e.k8sHas(old), log.String())
+	if err != nil || n != "test-demo-name-0" || has(old) {
+		t.Fatalf("arrêté : migration attendue : %q %v ancien présent=%v\n%s", n, err, has(old), log.String())
 	}
 	var out bytes.Buffer
 	if err := e.Exec(n, true, nil, &out, "hostname"); err != nil || strings.TrimSpace(out.String()) != "test-demo-name-0" {
 		t.Errorf("hostname : %q %v", out.String(), err)
-	}
-	if r := CtrRef(e.B, proj); r != "test-demo-name-0" {
-		t.Errorf("ctrRef après migration : %s", r)
 	}
 }

@@ -233,7 +233,7 @@ func TestTrust297DossierLienSymboliqueRefuse(t *testing.T) {
 	key, _ := AdminIdentity().ApprovalKey()
 	forged, _ := BuildTrust(key, AdminIdentity().ID, "", sealProject(proj), map[string][]byte{"env.yaml": []byte("image: debian:12\n")})
 	_ = os.WriteFile(filepath.Join(ailleurs, "trust.json"), forged, 0o600)
-	if ok, _ := sealedApproved(proj); ok {
+	if ok, _ := sealedApprovedFor(proj, envFileBytes(proj)); ok {
 		t.Error("sceau lu à travers le lien symbolique")
 	}
 	if EnvTrust(proj) == TrustAccepted {

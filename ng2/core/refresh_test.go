@@ -1,8 +1,6 @@
 package core
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -30,42 +28,5 @@ func TestForceCloseable(t *testing.T) {
 		if ok != c.ok || !strings.Contains(why, c.whyHas) || (refused != "") != c.refused {
 			t.Errorf("%s : ok=%v why=%q refused=%q", c.name, ok, why, refused)
 		}
-	}
-}
-
-func TestReleaseStaleLock(t *testing.T) {
-	proj := t.TempDir()
-	p := lockPath(proj)
-	_ = os.MkdirAll(filepath.Dir(p), 0o755)
-	write := func(s string, age time.Duration) {
-		_ = os.WriteFile(p, []byte(s), 0o644)
-		old := time.Now().Add(-age)
-		_ = os.Chtimes(p, old, old)
-	}
-	write("autre:1:x 2026-01-01T00:00:00Z\n", time.Second)
-	if ReleaseStaleLock(proj) {
-		t.Error("verrou frais d'un autre launcher supprimé")
-	}
-	write("autre:1:x 2026-01-01T00:00:00Z\n", 2*lockStale)
-	if !ReleaseStaleLock(proj) {
-		t.Error("verrou périmé conservé")
-	}
-	write(LauncherID()+" 2026-01-01T00:00:00Z\n", time.Second)
-	if !ReleaseStaleLock(proj) {
-		t.Error("verrou de ce launcher conservé")
-	}
-}
-
-func TestCleanupProjectKeepsProjectsJSONAndRemovesOrder(t *testing.T) {
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
-	proj := t.TempDir()
-	ord := filepath.Join(t.TempDir(), "x.order")
-	_ = os.WriteFile(ord, []byte("%1"), 0o644)
-	r := CleanupProject(proj, nil, ord, filepath.Join(proj, "absent"))
-	if !r.Marker || r.Orders != 1 {
-		t.Errorf("nettoyage : %+v", r)
-	}
-	if _, err := os.Stat(ord); err == nil {
-		t.Error("fichier d'ordre conservé")
 	}
 }

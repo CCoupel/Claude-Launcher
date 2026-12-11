@@ -206,7 +206,7 @@ func TestEnvEditIgnoreLeDeplacementInacheve216(t *testing.T) {
 	if bl := EnvEditBlockers(env, proj); len(bl) != 0 {
 		t.Errorf("EnvEditBlockers = %v : un déplacement inachevé ne doit pas interdire l'édition de l'environnement", bl)
 	}
-	if m := EnvEditRefusal(env, proj); m != "" {
+	if m := EnvEditMessage(EnvEditBlockers(env, proj)); m != "" {
 		t.Errorf("EnvEditRefusal = %q", m)
 	}
 }
@@ -234,8 +234,8 @@ func TestFluxsExemptesDeLaGarde216(t *testing.T) {
 	if err := ApplyExec(proj, "docker.io/library/alpine:3.20", "pod"); err != nil {
 		t.Fatalf("ApplyExec : %v", err)
 	}
-	if EnvTrust(proj) != TrustAccepted || EnvTrustChanged(proj) {
-		t.Errorf("après ApplyExec : %s changed=%v", EnvTrust(proj), EnvTrustChanged(proj))
+	if EnvTrust(proj) != TrustAccepted || trustChanged(proj) {
+		t.Errorf("après ApplyExec : %s changed=%v", EnvTrust(proj), trustChanged(proj))
 	}
 	// clonage : entrée posée avant, scellée après
 	clone := filepath.Join(filepath.Dir(proj), "clone")

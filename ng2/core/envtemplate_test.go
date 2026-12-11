@@ -122,13 +122,13 @@ func TestEnvTemplateImage(t *testing.T) {
 		t.Fatal("sans image : erreur attendue")
 	}
 	writeProjFile(t, proj, envTemplateFile, "image: ubuntu:24.04\n")
-	if err := ApplyImage(proj, "ubuntu:24.04"); err != nil {
+	if err := applyImage(proj, "ubuntu:24.04", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(EnvPath(proj)); err == nil {
 		t.Fatal("socle du template : env.yaml ne doit pas être créé")
 	}
-	if err := ApplyImage(proj, "fedora:41"); err != nil {
+	if err := applyImage(proj, "fedora:41", nil); err != nil {
 		t.Fatal(err)
 	}
 	if e, _ := LoadEnv(proj); e.Image != "fedora:41" {

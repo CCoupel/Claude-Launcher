@@ -106,13 +106,11 @@ func TestConfigStructuredCalls(t *testing.T) {
 	// avertissements de hubs: recalculés à chaque enregistrement de backends.yaml
 	// fichier de la PLATEFORME (hubs:, éditable par fichier seulement en v8 : on l'écrit directement)
 	ppath := core.BackendsPath()
-	pmt := ""
-	if pst, perr := os.Stat(ppath); perr == nil {
-		pmt = pst.ModTime().Format(time.RFC3339Nano)
-	}
-	if _, err := cfgSave14(a, core.ConfBackends, "backends: {}\nhubs:\n  PC1:\n    pathz: []\n", pmt); err != nil {
+	// v8 : aucune sauvegarde de l'interface ne relit hubs: (fichier de la plateforme) — écriture directe puis recalcul
+	if err := os.WriteFile(ppath, []byte("backends: {}\nhubs:\n  PC1:\n    pathz: []\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	<-a.refreshHubWarns(core.HubConfigWarnings)
 	warns := func() int { // relus hors de la réponse (a.mu) : attente conditionnelle
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -128,10 +126,10 @@ func TestConfigStructuredCalls(t *testing.T) {
 	if waitWarns(func(n int) bool { return n > 0 }) == 0 {
 		t.Fatal("faute de frappe dans hubs: non signalée après l'enregistrement")
 	}
-	st, _ = os.Stat(ppath)
-	if _, err := cfgSave14(a, core.ConfBackends, "backends: {}\n", st.ModTime().Format(time.RFC3339Nano)); err != nil {
+	if err := os.WriteFile(ppath, []byte("backends: {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	<-a.refreshHubWarns(core.HubConfigWarnings)
 	if n := waitWarns(func(n int) bool { return n == 0 }); n != 0 {
 		t.Fatalf("avertissement conservé après correction : %d", n)
 	}

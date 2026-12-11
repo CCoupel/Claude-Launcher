@@ -48,7 +48,7 @@ func TestResolveProjectPathLienSortant(t *testing.T) {
 	if pe, ok := AsPathError(err); !ok || pe.Msg != "chemin hors des bases" {
 		t.Errorf("lien sortant accepté : %v", err)
 	}
-	if _, err := CreateCategoryIn([]string{base}, base, "lien/neuve"); err == nil {
+	if _, err := createCat14([]string{base}, base, "lien/neuve"); err == nil {
 		t.Error("catégorie créée à travers un lien sortant")
 	}
 	if _, serr := os.Stat(filepath.Join(dehors, "neuve")); serr == nil {
@@ -76,14 +76,14 @@ func TestListEtCreateCategory(t *testing.T) {
 			t.Errorf("cats[%d] = %v, attendu %v", i, cats[i], want[i])
 		}
 	}
-	if ex, err := CreateCategoryIn(roots, base, "INFRA"); err != nil || !ex {
+	if ex, err := createCat14(roots, base, "INFRA"); err != nil || !ex {
 		t.Errorf("catégorie existante : existed=%v err=%v", ex, err)
 	}
-	if ex, err := CreateCategoryIn(roots, base, "NEUVE/SOUS"); err != nil || ex {
+	if ex, err := createCat14(roots, base, "NEUVE/SOUS"); err != nil || ex {
 		t.Errorf("création : existed=%v err=%v", ex, err)
 	}
 	_ = os.WriteFile(filepath.Join(base, "fichier"), nil, 0o644)
-	if _, err := CreateCategoryIn(roots, base, "fichier"); err == nil {
+	if _, err := createCat14(roots, base, "fichier"); err == nil {
 		t.Error("catégorie sur un fichier acceptée")
 	}
 }
@@ -131,7 +131,7 @@ func TestCategorieExistanteNonPortableAcceptee(t *testing.T) {
 		if _, err := ResolveProjectPathIn(roots, base, n+"/neuve:x", "p"); err == nil {
 			t.Errorf("segment nouveau non portable sous %q accepté", n)
 		}
-		if ex, err := CreateCategoryIn(roots, base, n); err != nil || !ex {
+		if ex, err := createCat14(roots, base, n); err != nil || !ex {
 			t.Errorf("CreateCategory(%q) : existed=%v err=%v", n, ex, err)
 		}
 		cats, _ := ListCategoriesIn(roots, base)

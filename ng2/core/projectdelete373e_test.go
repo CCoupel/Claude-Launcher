@@ -84,23 +84,23 @@ func TestCheckGitRedirectionsEtConfigEffectiveRefusees373(t *testing.T) {
 
 func TestGitConfigListExecutableTronque373(t *testing.T) {
 	pinned := "core.fsmonitor\nfalse\x00core.hookspath\n/dev/null\x00core.untrackedcache\nfalse\x00diff.ignoresubmodules\nall\x00"
-	if exec, _ := GitConfigListExecutable([]byte("core.bare\nfalse")); !exec { // pas de \0 final : sortie tronquée = échec fermé
+	if exec, _ := GitConfigListExecutableDev([]byte("core.bare\nfalse"), "/dev/null"); !exec { // pas de \0 final : sortie tronquée = échec fermé
 		t.Error("sortie tronquée acceptée")
 	}
-	if exec, _ := GitConfigListExecutable(nil); !exec { // sortie vide : jamais « saine » (nos -c y figurent toujours)
+	if exec, _ := GitConfigListExecutableDev(nil, "/dev/null"); !exec { // sortie vide : jamais « saine » (nos -c y figurent toujours)
 		t.Error("sortie vide acceptée")
 	}
-	if exec, _ := GitConfigListExecutable([]byte("core.bare\nfalse\x00user.name\nn\x00")); !exec { // sans nos 4 clés épinglées : lecture suspecte
+	if exec, _ := GitConfigListExecutableDev([]byte("core.bare\nfalse\x00user.name\nn\x00"), "/dev/null"); !exec { // sans nos 4 clés épinglées : lecture suspecte
 		t.Error("sortie sans les clés épinglées acceptée")
 	}
-	if exec, _ := GitConfigListExecutable([]byte("core.bare\nfalse\x00user.name\nn\x00" + pinned)); exec {
+	if exec, _ := GitConfigListExecutableDev([]byte("core.bare\nfalse\x00user.name\nn\x00" + pinned), "/dev/null"); exec {
 		t.Error("configuration inoffensive (avec nos -c) refusée")
 	}
-	if exec, _ := GitConfigListExecutable([]byte("core.fsmonitor\n/bin/evil\x00" + pinned)); !exec {
+	if exec, _ := GitConfigListExecutableDev([]byte("core.fsmonitor\n/bin/evil\x00" + pinned), "/dev/null"); !exec {
 		t.Error("core.fsmonitor exécutable accepté")
 	}
 	for _, k := range []string{"trace2.eventtarget", "trace2.normaltarget", "foo.command", "trace2.perftarget"} {
-		if exec, _ := GitConfigListExecutable([]byte(k + "\n/tmp/x\x00" + pinned)); !exec {
+		if exec, _ := GitConfigListExecutableDev([]byte(k + "\n/tmp/x\x00" + pinned), "/dev/null"); !exec {
 			t.Errorf("%s accepté", k)
 		}
 	}

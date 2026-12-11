@@ -30,6 +30,13 @@ func base214(t *testing.T) string {
 	root := t.TempDir()
 	t.Setenv("CL_ROOT_BASE", root)
 	t.Setenv(core.IdentityVar, "local-admin")
+	// socket tmux isolé : hostSession(dir) ne porte que catégorie/projet, jamais le chemin — sans socket propre deux tests
+	// (ou le tmux réel du poste) se voient mutuellement « ouvert »
+	if os.Getenv("CL_DESK_SOCKET") == "" || !strings.Contains(os.Getenv("CL_DESK_SOCKET"), "cl-desk-") {
+		sock := uniqueDeskSocket("cl-desk-base214-")
+		t.Setenv("CL_DESK_SOCKET", sock)
+		t.Cleanup(func() { killDeskServer(sock) })
+	}
 	base := filepath.Join(root, "local-admin", "PROJETS")
 	if err := os.MkdirAll(filepath.Join(base, "TEST", "alpha"), 0o755); err != nil {
 		t.Fatal(err)

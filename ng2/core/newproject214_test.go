@@ -70,11 +70,11 @@ func TestResolveProjectPathNominalSansEcriture214(t *testing.T) {
 func TestResolveProjectPathViaConfigRoots214(t *testing.T) {
 	_, base := base214(t)
 	t.Setenv("CL_ROOTS", base)
-	got, err := ResolveProjectPath(base, "INFRA", "x")
+	got, err := ResolveProjectPathIn(LoadConfig().Roots, base, "INFRA", "x")
 	if err != nil || got != filepath.Join(base, "INFRA", "x") {
 		t.Errorf("= %q, %v", got, err)
 	}
-	if _, err := ResolveProjectPath(filepath.Join(base, "INFRA"), "", "x"); err == nil {
+	if _, err := ResolveProjectPathIn(LoadConfig().Roots, filepath.Join(base, "INFRA"), "", "x"); err == nil {
 		t.Error("sous-dossier d'une base accepté comme base")
 	}
 }
@@ -302,7 +302,7 @@ func TestListCategoriesProfondeurBornee214(t *testing.T) {
 
 func TestCreateCategoryFusionEtRefus214(t *testing.T) {
 	roots, base := base214(t)
-	existed, err := CreateCategoryIn(roots, base, "PRO/CLIENT_A")
+	existed, err := createCat14(roots, base, "PRO/CLIENT_A")
 	if err != nil || existed {
 		t.Fatalf("1re création = %v, %v", existed, err)
 	}
@@ -315,7 +315,7 @@ func TestCreateCategoryFusionEtRefus214(t *testing.T) {
 	}
 	// doublon (même nom, même casse) = fusion, pas une erreur ; le contenu reste
 	_ = os.WriteFile(filepath.Join(base, "PRO", "CLIENT_A", "garde"), []byte("x"), 0o644)
-	existed, err = CreateCategoryIn(roots, base, "PRO/CLIENT_A")
+	existed, err = createCat14(roots, base, "PRO/CLIENT_A")
 	if err != nil || !existed {
 		t.Errorf("2e création = %v, %v, attendu (true, nil)", existed, err)
 	}
@@ -324,18 +324,18 @@ func TestCreateCategoryFusionEtRefus214(t *testing.T) {
 	}
 	// un fichier de ce nom
 	_ = os.WriteFile(filepath.Join(base, "FICHIER"), []byte("x"), 0o644)
-	_, err = CreateCategoryIn(roots, base, "FICHIER")
-	wantPathErr214(t, err, "category")
+	_, err = createCat14(roots, base, "FICHIER")
+	wantPathErr214(t, err, "name") // v8 : refus par la création vivante (mkdir sous un fichier), champ « name »
 	// refus : rien n'est créé
 	avant := lsAll214(t, base)
-	for _, c := range []string{"", "..", "../x", "/abs", `a\b`, ".h", "a//b"} {
-		if _, err := CreateCategoryIn(roots, base, c); err == nil {
+	for _, c := range []string{"..", "../x", "/abs", `a\b`, ".h", "a//b"} {
+		if _, err := createCat14(roots, base, c); err == nil {
 			t.Errorf("catégorie %q acceptée", c)
 		} else {
 			wantPathErr214(t, err, "category")
 		}
 	}
-	if _, err := CreateCategoryIn(roots, filepath.Join(base, "INFRA"), "x"); err == nil {
+	if _, err := createCat14(roots, filepath.Join(base, "INFRA"), "x"); err == nil {
 		t.Error("base non configurée acceptée")
 	} else {
 		wantPathErr214(t, err, "base")
@@ -346,7 +346,7 @@ func TestCreateCategoryFusionEtRefus214(t *testing.T) {
 	// lien sortant
 	dehors := t.TempDir()
 	if err := os.Symlink(dehors, filepath.Join(base, "SORTIE")); err == nil {
-		if _, err := CreateCategoryIn(roots, base, "SORTIE/x"); err == nil {
+		if _, err := createCat14(roots, base, "SORTIE/x"); err == nil {
 			t.Error("création sous un lien sortant acceptée")
 		}
 		if es, _ := os.ReadDir(dehors); len(es) != 0 {

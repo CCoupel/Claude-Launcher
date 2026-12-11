@@ -93,8 +93,8 @@ func TestSceau14ReponsesAcceptCancelShaPerimeRevoir(t *testing.T) {
 	}
 	// le dépôt change le fichier : la question revient, « changé »
 	_ = os.WriteFile(EnvPath(d), []byte("image: debian:12\nsetup:\n  - rm -rf /\n"), 0o644)
-	if EnvTrust(d) != TrustPending || !EnvTrustChanged(d) {
-		t.Fatalf("changement : %s changed=%v", EnvTrust(d), EnvTrustChanged(d))
+	if EnvTrust(d) != TrustPending || !trustChanged(d) {
+		t.Fatalf("changement : %s changed=%v", EnvTrust(d), trustChanged(d))
 	}
 	if _, err := LoadEnv(d); !errors.Is(err, ErrEnvChanged) || !errors.Is(err, ErrEnvNotApproved) {
 		t.Errorf("LoadEnv après changement = %v", err)
@@ -140,7 +140,7 @@ func TestSceau14CloneSansEnvPuisEcritureLauncherPuisPull(t *testing.T) {
 func TestSceau14EcritureDuLauncherSuitLApprobationSansBenirLeDepot(t *testing.T) {
 	d := sealedProject(t, "image: debian:12\n")
 	approve(t, d)
-	if err := setEnvImage(d, "ubuntu:24.04"); err != nil {
+	if err := setEnvImageChecked(d, "ubuntu:24.04", nil); err != nil {
 		t.Fatal(err)
 	}
 	if EnvTrust(d) != TrustAccepted {
@@ -150,7 +150,7 @@ func TestSceau14EcritureDuLauncherSuitLApprobationSansBenirLeDepot(t *testing.T)
 		t.Errorf("env = %+v %v", e, err)
 	}
 	_ = os.WriteFile(EnvPath(d), []byte("image: ubuntu:24.04\nsetup:\n  - evil\n"), 0o644) // git pull
-	_ = setEnvImage(d, "alpine:3")
+	_ = setEnvImageChecked(d, "alpine:3", nil)
 	if EnvTrust(d) != TrustPending {
 		t.Error("une écriture du launcher a béni un changement du dépôt")
 	}
@@ -171,7 +171,7 @@ func TestSceau14ScellementSurLesOctetsEcrits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if EnvTrust(d) != TrustPending || !EnvTrustChanged(d) {
+	if EnvTrust(d) != TrustPending || !trustChanged(d) {
 		t.Fatalf("remplacement béni : %s", EnvTrust(d))
 	}
 }
@@ -225,8 +225,8 @@ func TestSceau14IgnorePersistantSocleSeulSansRedemander(t *testing.T) {
 	}
 	// changement du dépôt : la question revient
 	_ = os.WriteFile(EnvPath(d), []byte("image: debian:12\nsetup:\n  - rm -rf /\n"), 0o644)
-	if EnvTrust(d) != TrustPending || !EnvTrustChanged(d) {
-		t.Errorf("changement : %s changed=%v", EnvTrust(d), EnvTrustChanged(d))
+	if EnvTrust(d) != TrustPending || !trustChanged(d) {
+		t.Errorf("changement : %s changed=%v", EnvTrust(d), trustChanged(d))
 	}
 	// sceau forgé : jamais « ignoré »
 	d2 := sealedProject(t, evilEnv)

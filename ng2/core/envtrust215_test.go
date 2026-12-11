@@ -86,8 +86,8 @@ func TestPullApresAcceptationEtIgnoreRedemande215(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := map[string]TrustState{"accept": TrustAccepted, "ignore": TrustIgnored}[choice]
-			if EnvTrust(d) != want || EnvTrustChanged(d) {
-				t.Fatalf("avant pull : état %s changed=%v", EnvTrust(d), EnvTrustChanged(d))
+			if EnvTrust(d) != want || trustChanged(d) {
+				t.Fatalf("avant pull : état %s changed=%v", EnvTrust(d), trustChanged(d))
 			}
 			// « git pull » : trois modifications de natures différentes ; chacune remet la question
 			for i, c := range []struct{ env, tpl string }{
@@ -102,8 +102,8 @@ func TestPullApresAcceptationEtIgnoreRedemande215(t *testing.T) {
 				if c.tpl != "" {
 					_ = os.WriteFile(envTemplatePath(d), []byte(c.tpl), 0o644)
 				}
-				if got := EnvTrust(d); got != TrustPending || !EnvTrustChanged(d) {
-					t.Fatalf("pull n°%d : état %s changed=%v, attendu pending + changed", i+1, got, EnvTrustChanged(d))
+				if got := EnvTrust(d); got != TrustPending || !trustChanged(d) {
+					t.Fatalf("pull n°%d : état %s changed=%v, attendu pending + changed", i+1, got, trustChanged(d))
 				}
 				if _, err := LoadEnv(d); !errors.Is(err, ErrEnvChanged) || !errors.Is(err, ErrEnvNotApproved) {
 					t.Errorf("pull n°%d : LoadEnv = %v, attendu ErrEnvChanged (⊂ ErrEnvNotApproved)", i+1, err)
@@ -115,15 +115,15 @@ func TestPullApresAcceptationEtIgnoreRedemande215(t *testing.T) {
 			if err != nil || !info2.Changed || info2.State != TrustPending {
 				t.Fatalf("info après pull = %+v %v", info2, err)
 			}
-			if _, err := AnswerEnvTrust(d, "accept", info2.SHA); err != nil || EnvTrust(d) != TrustAccepted || EnvTrustChanged(d) {
-				t.Errorf("seconde acceptation : %v état=%s changed=%v", err, EnvTrust(d), EnvTrustChanged(d))
+			if _, err := AnswerEnvTrust(d, "accept", info2.SHA); err != nil || EnvTrust(d) != TrustAccepted || trustChanged(d) {
+				t.Errorf("seconde acceptation : %v état=%s changed=%v", err, EnvTrust(d), trustChanged(d))
 			}
 			if e, err := LoadEnv(d); err != nil || len(e.Setup) != 1 || e.Setup[0] != "nouveau" {
 				t.Errorf("LoadEnv après nouvelle acceptation = %+v %v", e, err)
 			}
 			// « Revoir » → pending (sans changement de fichiers)
-			if err := ReviewEnvTrust(d); err != nil || EnvTrust(d) != TrustPending || EnvTrustChanged(d) {
-				t.Errorf("Revoir : %v %s changed=%v", err, EnvTrust(d), EnvTrustChanged(d))
+			if err := ReviewEnvTrust(d); err != nil || EnvTrust(d) != TrustPending || trustChanged(d) {
+				t.Errorf("Revoir : %v %s changed=%v", err, EnvTrust(d), trustChanged(d))
 			}
 		})
 	}
@@ -148,8 +148,8 @@ func TestEcritureDuLauncherNeRedemandePas215(t *testing.T) {
 	if EnvFilesSHA(d) == shaAvant {
 		t.Fatal("ApplyExec n'a pas modifié env.yaml : le scénario ne teste rien")
 	}
-	if EnvTrust(d) != TrustAccepted || EnvTrustChanged(d) {
-		t.Errorf("écriture du launcher : état %s changed=%v, attendu accepted sans re-demande", EnvTrust(d), EnvTrustChanged(d))
+	if EnvTrust(d) != TrustAccepted || trustChanged(d) {
+		t.Errorf("écriture du launcher : état %s changed=%v, attendu accepted sans re-demande", EnvTrust(d), trustChanged(d))
 	}
 	if e, err := LoadEnv(d); err != nil || e.Image != "docker.io/library/alpine:3.20" {
 		t.Errorf("LoadEnv = %+v %v", e, err)
