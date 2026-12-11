@@ -319,11 +319,20 @@ func (u *userSpace) endRefresh(id string) {
 // forceState : l'état courant du projet pour la fermeture forcée.
 func (u *userSpace) forceState(id string) (name string, in core.ForceInput, ok bool) {
 	e, p, b, found, err := u.findProject(id)
-	if err != nil || !found || b == nil {
+	if err != nil || b == nil {
 		return "", core.ForceInput{}, false
 	}
+	unreliable := ""
+	if !found { // backend injoignable : « absent » n'est pas prouvé — fermeture forcée proposée avec avertissement (état local seulement), jamais « projet introuvable »
+		disc, _ := u.discover(false)
+		d := disc[b.Name]
+		if d == nil || d.err == nil || d.paused {
+			return "", core.ForceInput{}, false
+		}
+		unreliable = "backend " + b.Name + " injoignable"
+	}
 	pi := u.userProjInfo(b.Name, p, u.term(id) != nil)
-	return p.Project, userForceInput(pi, u.term(id), e.B.K8s(), ""), true
+	return p.Project, userForceInput(pi, u.term(id), e.B.K8s(), unreliable), true
 }
 
 var userForceAskTTL = 2 * time.Minute // var : réduit par les tests

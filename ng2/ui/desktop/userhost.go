@@ -279,6 +279,7 @@ func (u *userSpace) filesOf(backend string, e core.Engine) core.ProjectFiles {
 func (u *userSpace) hostCreate(a userProjArgs, source string) (any, error) {
 	st, _ := core.ResolveStation()
 	root := filepath.Join(st.Root, "PROJETS")
+	a.Category, a.Name = strings.TrimSpace(a.Category), strings.TrimSpace(a.Name) // blancs de bord rognés, comme l'admin v7
 	if !validHostName(a.Category) {
 		return refusal("category", "invalid", "catégorie : nom de dossier invalide"), nil
 	}
