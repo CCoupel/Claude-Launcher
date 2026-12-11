@@ -190,7 +190,7 @@ func (s *migScan) storage(id, base string, admin bool) {
 		s.repairs(id, base, label, p)
 		s.assignment(label, p)
 	}
-	s.add(MigRepairs, MigAction, "", id+" : chemins absolus de l'ancienne racine dans les settings et env des projets : --check n'ouvre AUCUN de ces fichiers (ils peuvent contenir des secrets)",
+	s.add(MigRepairs, MigInfo, "", id+" : chemins absolus de l'ancienne racine dans les settings et env des projets : --check n'ouvre AUCUN de ces fichiers (ils peuvent contenir des secrets)",
 		"grep -rl '"+base+"' <projets>/*/*/.claude/settings*.json <projets>/*/*/.claude-launcher/env.yaml (sans afficher le contenu) ; vérifier aussi « prefer: » d'env.yaml (affectation v7 à un backend conteneur)")
 	s.add(MigMoves, MigInfo, "", id+" : le déplacement d'un même système de fichiers est un renommage immédiat ; mkdir -p "+filepath.Join(idDir, "PROJETS")+" avant les mv", "")
 }
@@ -368,8 +368,8 @@ func (s *migScan) config() {
 			s.add(MigConfig, MigInfo, "", f+" : ignoré par la v8 (conservé tel quel, lecture seule pour les affectations)", "")
 		}
 	}
-	// config.conf n'est PAS ouvert (il peut porter un jeton) : l'action sur le hub est toujours listée
-	s.add(MigConfig, MigAction, "", "hub serveur : mode B à poser (CL_ROOT_BASE=<racine>, IDENTITY=local-admin) ; sans identité le hub refuse de démarrer", "CL_ROOT_BASE="+s.opts.Root+" IDENTITY=local-admin")
+	// config.conf n'est PAS ouvert (il peut porter un jeton) : rappel fixe (info : il n'influe pas sur le code de sortie)
+	s.add(MigConfig, MigInfo, "", "hub serveur : mode B à poser (CL_ROOT_BASE=<racine>, IDENTITY=local-admin) ; sans identité le hub refuse de démarrer", "CL_ROOT_BASE="+s.opts.Root+" IDENTITY=local-admin")
 	s.add(MigConfig, MigInfo, "", "ordre : migrer les projets (#300) PUIS déployer le binaire v8 ; compagnons 7.2.0 à recréer par la v8 (labels cl.user)", "")
 }
 
