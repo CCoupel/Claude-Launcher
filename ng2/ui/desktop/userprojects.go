@@ -457,6 +457,11 @@ func (u *userSpace) rows() []userRow {
 				r.Attention = attentionInfo(at)
 			}
 			r.Refreshing = u.isRefreshing(id)
+			if bn := u.legacyAssignment(b.Name, p.Category, p.Project); bn != "" { // affectation v7 : ligne marquée (même composant que les autres états), ouverture refusée
+				msg := legacyAssignmentMsg(bn)
+				r.FailKind, r.FailMsg = "legacy-assignment", msg
+				r.Dot = &core.Indicator{Icon: "⚠", Tone: core.ToneYellow, Text: msg}
+			}
 			r.CanForce, _, _ = core.ForceCloseable(userForceInput(pi, u.term(id), b.K8s(), ""))
 			if p.Meta != nil {
 				r.StateAt = p.Meta.Seen.UTC().Format(time.RFC3339)

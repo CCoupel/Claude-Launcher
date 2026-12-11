@@ -42,6 +42,27 @@ func TestProjetAffecteNeSOuvrePasSurLHote14(t *testing.T) {
 	if m["ok"] != false || !strings.Contains(m["msg"].(string), "fantome") || len(u.tabInfos()) != 0 {
 		t.Fatalf("ouverture d'un projet affecté : %v, onglets %v", res, u.tabInfos())
 	}
+	// ligne marquée, affectation et dossier intacts
+	var row *userRow
+	for _, r := range u.rows() {
+		if r.Path == id {
+			r := r
+			row = &r
+		}
+	}
+	if row == nil || row.FailKind != "legacy-assignment" || row.Dot == nil || row.Dot.Icon != "⚠" {
+		t.Errorf("ligne non marquée : %+v", row)
+	}
+	if core.ReadAssignments()[dir] != "fantome" {
+		t.Error("l'affectation a été modifiée")
+	}
+	// sans affectation (ni prefer) : s'ouvre
+	if err := core.WriteAssignment(dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := u.openUserProject(id); res.(map[string]any)["tab"] != id {
+		t.Errorf("projet sans affectation non ouvert : %v", res)
+	}
 }
 
 // Ancien conteneur path-based v7 : arrêté ou sans session → supprimé (volumes gardés) ; en marche avec session vivante → refus, intact.

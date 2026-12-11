@@ -427,27 +427,34 @@ func (t *projTerm) clearInitProposal() {
 	t.user.e.ClearInitProposal(t.user.cat, t.user.nm)
 }
 
-// hostAssignmentRefusal : résultat de hostAssignment — soit une redirection (ouverture par le moteur du backend affecté), soit un refus nommé.
-type hostAssignmentRefusal struct {
-	refuse any
-	err    error
+// legacyAssignmentMsg : refus d'un projet du poste porteur d'une affectation v7 à un backend conteneur.
+func legacyAssignmentMsg(bn string) string {
+	return "affectation v7 vers le backend « " + bn + " » : recréez le projet sur un backend de l'identité"
 }
 
-// hostAssignment : un dossier du poste AFFECTÉ (projects.json) ou préférant (env.yaml `prefer`) un backend conteneur ne s'ouvre jamais sur l'hôte.
-// Le backend est-il l'un des backends de l'identité : le projet s'ouvre par SON moteur (identifiant <backend>/<cat>/<proj>, même code que toute
-// identité) ; sinon refus nommé. Nil : projet de l'hôte.
-func (u *userSpace) hostAssignment(dir, cat, name string) *hostAssignmentRefusal {
+// legacyAssignment : le NOM du backend d'une affectation v7 (projects.json, `prefer` d'env.yaml) d'un projet du poste, "" si aucune. Lue sans être modifiée.
+func (u *userSpace) legacyAssignment(backend, cat, name string) string {
+	if backend != core.HostBackendName {
+		return ""
+	}
+	dir, ok := u.hostProjectDir(backend, cat, name)
+	if !ok {
+		return ""
+	}
 	bn := core.AssignedBackendName(dir)
-	if bn == "" || bn == core.HostBackendName {
-		return nil
+	if bn == core.HostBackendName {
+		return ""
 	}
-	es, _, _ := u.engines()
-	if _, ok := es[bn]; !ok {
-		return &hostAssignmentRefusal{refuse: refusal("backend", "assigned",
-			"affectation v7 au backend « "+bn+" » : ce n'est pas un de vos backends — réaffectez le projet (ou déclarez ce backend) ; le projet ne s'ouvre pas sur l'hôte")}
+	return bn
+}
+
+// hostAssignment : un dossier du poste AFFECTÉ (projects.json) ou préférant (env.yaml `prefer`) un backend conteneur est REFUSÉ à l'ouverture, nommément :
+// jamais d'exécution sur l'hôte d'un projet que son propriétaire avait confiné en conteneur (contrat §8.4). Nil : projet de l'hôte.
+func (u *userSpace) hostAssignment(dir, cat, name string) any {
+	if bn := core.AssignedBackendName(dir); bn != "" && bn != core.HostBackendName {
+		return refusal("backend", "assigned", legacyAssignmentMsg(bn))
 	}
-	r, err := u.openUserProject(core.UserProjectID(bn, cat, name))
-	return &hostAssignmentRefusal{refuse: r, err: err}
+	return nil
 }
 
 // legacyContainer : à la 1re ouverture d'un projet dont l'ancien conteneur path-based v7 existe encore (contracts §8.4) — arrêté ou sans session

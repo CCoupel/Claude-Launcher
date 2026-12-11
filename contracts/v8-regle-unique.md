@@ -356,9 +356,10 @@ d'identité, séparé de celui de la PROD.
   données sont dans le dossier du projet, `claude` reprend par `/resume`) puis l'objet nommé d'après l'identité est
   créé. Un ancien conteneur **en marche avec une session vivante** est **refusé** (« ancien conteneur v7 en cours
   d'exécution : fermez le projet puis rouvrez ») sans rien casser.
-- **Affectation v7** (`projects.json`, `prefer` d'`env.yaml`) d'un projet du poste à un backend : le projet s'ouvre par le
-  moteur de ce backend s'il est l'un des backends de l'identité (identifiant `<backend>/<cat>/<proj>`). Sinon
-  l'ouverture est **refusée** avec un message nommé : un projet affecté ne s'ouvre **jamais** sur l'hôte en silence.
+- **Affectation héritée** (`projects.json`, `prefer` d'`env.yaml`) d'un projet du poste à un backend conteneur :
+  **refusée tant que le projet n'est pas recréé sur un backend de l'identité** (« affectation v7 vers le backend <x> :
+  recréez le projet sur un backend de l'identité »). La ligne du projet est marquée, le dossier et les données sont
+  intacts, l'affectation n'est pas modifiée, et le projet ne s'exécute **jamais** sur l'hôte en silence.
 
 ## 9. Isolation (#316, #262)
 

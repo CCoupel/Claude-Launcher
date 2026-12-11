@@ -258,8 +258,8 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 		return refusal("path", "invalid", err.Error()), nil
 	}
 	if dir, ok := u.hostProjectDir(bn, cat, name); ok { // backend LOCAL « host » du poste : tmux local, aucun moteur
-		if r := u.hostAssignment(dir, cat, name); r != nil { // affectation v7 à un backend conteneur : jamais d'ouverture silencieuse sur l'hôte
-			return r.refuse, r.err
+		if r := u.hostAssignment(dir, cat, name); r != nil { // affectation v7 à un backend conteneur : refusée, jamais d'ouverture silencieuse sur l'hôte
+			return r, nil
 		}
 		return u.openHostProject(id, bn, cat, name, dir)
 	}
