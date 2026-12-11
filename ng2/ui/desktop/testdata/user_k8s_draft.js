@@ -158,6 +158,24 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
     check('admin = utilisateur : backendTest rend la Role minimale', () => assert.ok('role' in ST.test, 'role absent pour l\'admin'));
     ctx.call = saved;
   })();
+  // chemin COMMUN (utilisateur ET admin) : équivalents des 3 anciens checks « admin brut » (erreur de backendTest, fix multiligne, exception de configApply)
+  for (const [who, space] of [['utilisateur', { admin: false, login: 'alice', backends: [] }], ['admin', ADMIN]]) {
+    ctx.whoSpace = space;
+    const saved = ctx.call;
+    ST.draft = { backends: [], pools: [], defaults: {}, images: [] };
+    ctx.call = async () => { throw new Error('429 : limite atteinte'); };
+    await stTest({ name: 'a', type: 'docker' });
+    check(who + ' : erreur 429 de backendTest dite en clair', () => assert.ok(/Trop de tests/.test(ST.test.err), ST.test.err));
+    check(who + ' : « fix » multiligne en bloc repliable', () => {
+      ST.test = { name: 'a', running: false, steps: [{ label: 'y', ok: false, warn: true, fix: 'Role minimale a\nb' }] };
+      const o = new N('div'); stFillTests(o, { name: 'a' }); let det = false; walk(o, (n) => { if (n.tag === 'details') det = true; });
+      assert.ok(det, 'bloc repliable absent');
+    });
+    ST.page = 'backends'; ST.result = null; ST.draft = { backends: [{ name: 'z', type: 'docker', host: 'tcp://h:1' }], pools: [], defaults: {}, images: [] }; ST.orig = { backends: [], pools: [], defaults: {}, images: [] };
+    ctx.call = async () => { throw new Error('réseau'); }; try { await stSave(); } catch (e) { /* l'exception ne sort pas de stSave */ }
+    check(who + ' : une exception de l\'enregistrement ne reste pas silencieuse', () => assert.ok(ST.result || ST.fieldErr || (ST.test && ST.test.err), 'aucun message (ST.result null)'));
+    ctx.call = saved;
+  }
   ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
   if (ko) { console.log(ko + ' KO'); process.exit(1); }
   console.log('ok');

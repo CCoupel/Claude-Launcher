@@ -139,6 +139,7 @@ check('projet OUVERT : éditable pour l\'utilisateur (sauf envLocked serveur), v
   let x = draw(mkr({}), usr); assert.ok(!/🔒/.test(x), 'utilisateur, projet ouvert : pas de lecture seule'); assert.ok(/toujours installés/.test(x) && /gh et sudo/.test(x));
   x = draw(mkr({ envLocked: true, envLockReason: 'autre launcher' }), usr); assert.ok(/🔒/.test(x), 'envLocked du serveur respecté');
   x = draw(mkr({}), ADMIN); assert.ok(!/🔒/.test(x), 'admin : comme l\'utilisateur (parité)'); assert.ok(/toujours installés/.test(x));
+  x = draw(mkr({ envLocked: true, envLockReason: 'autre launcher' }), ADMIN); assert.ok(/🔒/.test(x), 'admin : envLocked du serveur respecté (code commun, #216)');
   ctx.whoSpace = usr; ST.pj = { path: 'p', loading: true }; const q = new N('div'); stPageProjet(q); assert.ok(/Chargement…/.test(q.text()) && !/démarre au besoin/.test(q.text()), 'chargement sans promesse de démarrage');
 });
 check('#339 : projet fermé — couleur et mise en page enregistrables avec l\'environnement', () => {
