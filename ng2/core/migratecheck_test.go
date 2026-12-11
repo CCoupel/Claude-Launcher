@@ -429,7 +429,10 @@ func TestMigrationSortiesTexteEtJSONGolden300(t *testing.T) {
 	m.proj("INFRA", "alpha")
 	m.mkdir(filepath.Join(m.root, "PROJETS", "seul", ".git"))
 	r := m.check()
-	norm := func(s string) string { return strings.ReplaceAll(s, m.root, "<ROOT>") }
+	// chemins NATIFS dans le relevé (ce sont des commandes à exécuter sur la machine) : séparateurs normalisés pour comparer au golden (Windows)
+	norm := func(s string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "\\\\", "/"), "\\", "/"), strings.ReplaceAll(m.root, "\\", "/"), "<ROOT>")
+	}
 	txt := norm(r.Text())
 	for _, want := range []string{
 		"migrate --check — racine <ROOT>, configuration <ROOT>/.config/claude-launcher-ng2 (lecture seule)",
@@ -498,7 +501,16 @@ func treePrint(t *testing.T, root string) string {
 				h = hex.EncodeToString(s[:6])
 			}
 		}
-		lines = append(lines, fmt.Sprintf("%s %v %d %d %s", p, fi.Mode(), fi.Size(), fi.ModTime().UnixNano(), h))
+		// dates des seuls fichiers réguliers : NTFS rafraîchit la date d'un DOSSIER à sa simple lecture (aucune écriture)
+		mt := int64(0)
+		if fi.Mode().IsRegular() {
+			mt = fi.ModTime().UnixNano()
+		}
+		size := fi.Size()
+		if fi.IsDir() {
+			size = 0
+		}
+		lines = append(lines, fmt.Sprintf("%s %v %d %d %s", p, fi.Mode(), size, mt, h))
 		return nil
 	})
 	sort.Strings(lines)
