@@ -28,14 +28,28 @@ import (
 
 type envVar struct{ K, V string }
 
-// EnvVars : GITHUB_TOKEN (GH_TOKEN et GITHUB_PERSONAL_ACCESS_TOKEN),
-// CLAUDE_DISABLE_MOUSE, CLAUDE_EXPERIMENTAL_TEAMS, puis EXTRA_ENVS (« NOM=valeur »,
-// une paire de guillemets autour de la valeur ôtée) ; la dernière l'emporte.
+// githubTokenEnvNames : variables qui portent un jeton GitHub. v8 (#288) : jamais écrites en clair dans le settings.json commun — le jeton GitHub est celui de
+// l'IDENTITÉ (coffre users/<id>/vault/_github, injection par stdin, user-backends.md §8).
+var githubTokenEnvNames = map[string]bool{"GITHUB_TOKEN": true, "GH_TOKEN": true, "GITHUB_PERSONAL_ACCESS_TOKEN": true}
+
+// GithubTokenResidual : message nommé quand config.conf porte encore un jeton GitHub (GITHUB_TOKEN ou EXTRA_ENVS) — il n'est jamais écrit dans le settings.json ; "" sinon.
+func (c Config) GithubTokenResidual() string {
+	bad := c.GithubToken != ""
+	for _, e := range c.ExtraEnvs {
+		if k, _, ok := strings.Cut(strings.TrimSpace(e), "="); ok && githubTokenEnvNames[k] {
+			bad = true
+		}
+	}
+	if !bad {
+		return ""
+	}
+	return "config.conf : un jeton GitHub (GITHUB_TOKEN, GH_TOKEN ou GITHUB_PERSONAL_ACCESS_TOKEN) n'est plus écrit dans le settings.json — colle ton jeton dans Réglages › GitHub (coffre de l'identité)"
+}
+
+// EnvVars : CLAUDE_DISABLE_MOUSE, CLAUDE_EXPERIMENTAL_TEAMS, puis EXTRA_ENVS (« NOM=valeur »,
+// une paire de guillemets autour de la valeur ôtée) ; la dernière l'emporte. Jamais de jeton GitHub (githubTokenEnvNames).
 func (c Config) EnvVars() []envVar {
 	var v []envVar
-	if c.GithubToken != "" {
-		v = append(v, envVar{"GITHUB_PERSONAL_ACCESS_TOKEN", c.GithubToken}, envVar{"GH_TOKEN", c.GithubToken})
-	}
 	if c.DisableMouse {
 		v = append(v, envVar{"CLAUDE_CODE_DISABLE_MOUSE", "1"})
 	}
@@ -44,7 +58,7 @@ func (c Config) EnvVars() []envVar {
 	}
 	for _, e := range c.ExtraEnvs {
 		k, val, ok := strings.Cut(strings.TrimSpace(e), "=")
-		if !ok || !validEnvName(k) {
+		if !ok || !validEnvName(k) || githubTokenEnvNames[k] {
 			continue
 		}
 		if len(val) >= 2 && (val[0] == '"' || val[0] == '\'') && val[len(val)-1] == val[0] {

@@ -30,7 +30,7 @@ const ST_ADMIN_PAGES = ['plateforme', 'poste', 'maquettes', 'web'];
 const stIsPj = (page) => typeof page === 'string' && page.startsWith('pj-');
 const stSpaceOf = (page) => (stIsPj(page) ? 'projet' : ST_ADMIN_PAGES.includes(page) ? 'admin' : 'me');
 const stPjName = () => (ST.project ? ST.project.split(/[\\/]/).filter(Boolean).pop() : '');
-const stSpacesShown = () => (stUserSpace() ? [ST_SPACES[0]] : ST_SPACES).concat(ST.project && ST.project !== 'new' ? [['projet', '📁 ' + stPjName()]] : []);
+const stSpacesShown = () => (stUserSpace() && !stAdmin() ? [ST_SPACES[0]] : ST_SPACES).concat(ST.project && ST.project !== 'new' ? [['projet', '📁 ' + stPjName()]] : []);
 // page « projet » demandée (menu, lien env.yaml d'une carte) → page du rail selon l'ancre : le champ visé reste atteignable (#343)
 const PJ_ANCHOR_PAGE = { 'pjf-env': 'pj-env', 'pjf-trustreview': 'pj-env', 'pjf-backend': 'pj-exe', 'pjf-delete': 'pj-exe', 'pjf-image': 'pj-exe', 'pjf-image-other': 'pj-exe', 'pjf-color': 'pj-aff', 'pjf-layout': 'pj-aff' };
 const stPjPageOf = (focus) => PJ_ANCHOR_PAGE[focus] || (/^pjopt/.test(focus || '') ? 'pj-exe' : 'pj-aff');
@@ -63,9 +63,10 @@ const stLines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(B
 
 // Espace d'un utilisateur (mode serveur, `space` présent et non admin, #255) : seule la rubrique Backends (backends.yaml
 // de son espace) est utilisable ; ni config.conf, env.yaml, poste, ni projet sélectionné.
-const stUserSpace = () => typeof whoSpace !== 'undefined' && !!whoSpace && whoSpace.admin === false;
+const stUserSpace = () => typeof onIdentity === 'function' && onIdentity(); // pile commune (v8) : pages et chemins de l'identité, admin comprise
+const stAdmin = () => typeof adminCaps === 'function' && adminCaps(); // + onglet Administration
 // rubriques de l'espace utilisateur : Backends, Défauts (SES images proposées et SES défauts backend/image) et le Projet sélectionné
-const stUserPageAllowed = (page, project) => page === 'backends' || page === 'pools' || page === 'defauts' || page === 'launcher' || page === 'conteneurs' || ((page === 'projet' || stIsPj(page)) && !!project && project !== 'new');
+const stUserPageAllowed = (page, project) => (stAdmin() && ST_ADMIN_PAGES.includes(page)) || page === 'backends' || page === 'pools' || page === 'defauts' || page === 'launcher' || page === 'conteneurs' || ((page === 'projet' || stIsPj(page)) && !!project && project !== 'new');
 
 // Entrée dans les réglages d'un utilisateur : comme l'admin, le projet pointé reste sélectionné (rubrique « Projet » au rail) quel que soit le
 // bouton / raccourci d'ouverture ; seule une rubrique interdite est ramenée à Backends. (#281 : « config » masquait l'onglet du projet en cours.)
@@ -80,7 +81,7 @@ async function openSettings(project, page, focus) {
   ST.project = project || '';
   if (page) ST.page = page === 'projet' ? stPjPageOf(focus) : page; // #343 : « projet » = l'espace 📁, page choisie d'après l'ancre
   if (stIsPj(ST.page) && (!ST.project || ST.project === 'new')) ST.page = 'backends'; // pas de projet sélectionné : pas d'onglet
-  if (stUserSpace() && ST_ADMIN_PAGES.includes(ST.page)) ST.page = 'backends'; // jamais d'espace Administration pour un utilisateur
+  if (stUserSpace() && !stAdmin() && ST_ADMIN_PAGES.includes(ST.page)) ST.page = 'backends'; // jamais d'espace Administration sans la capacité
   ST.space = stSpaceOf(ST.page);
   ST.result = null; ST.test = null;
   ST.gh = null; ST.cl = null; ST.tls = null; ST.fieldErr = null; ST.pj = null; ST.docs = {}; ST.draft = null; ST.loading = true; ST.states = {}; ST.load = {}; // fenêtre affichée tout de suite, données ensuite
@@ -89,7 +90,7 @@ async function openSettings(project, page, focus) {
     b.innerHTML = '';
     const head = el('div', 'cehead');
     const ttl = el('h2', '', 'Réglages'); const path = el('span', 'cepath'); path.id = 'stpath';
-    const who = el('span', 'dim stwho', whoUser && whoUser.login ? '— ' + whoUser.login + (stUserSpace() ? ' (utilisateur)' : '') : '');
+    const who = el('span', 'dim stwho', whoUser && whoUser.login ? '— ' + whoUser.login + (stUserSpace() && !stAdmin() ? ' (utilisateur)' : '') : '');
     const x = el('button', 'btn sm', '✕'); x.onclick = () => stClose();
     head.append(ttl, who, path, el('span', 'sp'), x);
     const spaces = el('div', 'stspaces'); spaces.id = 'stspaces';
@@ -109,7 +110,7 @@ async function openSettings(project, page, focus) {
     if (stUserSpace() && !ST.draft) { stText('backends.yaml'); return; }
     stRender();
   });
-  for (const id of Object.keys(DOCS)) if (!stUserSpace() || id !== 'hub') docLoad(id); // chargements en parallèle, sans bloquer l'affichage ; utilisateur : config.conf et env.yaml filtrés par le serveur (§7 bis)
+  for (const id of Object.keys(DOCS)) if (!stUserSpace() || stAdmin() || id !== 'hub') docLoad(id); // chargements en parallèle, sans bloquer l'affichage ; utilisateur : config.conf et env.yaml filtrés par le serveur (§7 bis)
   stPoll(); // états des backends : appel séparé, ne retarde jamais l'affichage
   if (ST.project && ST.project !== 'new') { await pjLoad(); if (!ST.on) return; if (ST.pj && focus) ST.pj.focus = focus; stRenderPage(); stRenderFoot(); }
 }

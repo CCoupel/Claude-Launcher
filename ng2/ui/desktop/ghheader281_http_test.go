@@ -148,7 +148,7 @@ func TestAccessToken281InvalidForms(t *testing.T) {
 	}
 }
 
-// Rôle admin (login GitHub admin ou admin@local) : l'en-tête est ignoré, jamais renvoyé, jamais transmis à l'espace d'un user.
+// v8 (#288) : un admin GitHub a le jeton de connexion de SON identité (comme tout compte), jamais renvoyé, jamais transmis à l'espace d'un autre ; admin@local n'en a pas.
 func TestAccessToken281AdminIgnored(t *testing.T) {
 	s := gh281Env(t, "1")
 	for _, c := range []struct{ user, host string }{{"ccoupel", px172Ext}, {"admin@local", px172Int}} {
@@ -160,6 +160,9 @@ func TestAccessToken281AdminIgnored(t *testing.T) {
 	}
 	if o, _ := gh281Oauth(t, s, "alice", nil); o["present"] == true {
 		t.Errorf("jeton d'un admin récupéré dans l'espace d'un user : %v", o)
+	}
+	if o, _ := gh281Oauth(t, s, "ccoupel", nil); o["present"] != true {
+		t.Errorf("l'admin GitHub n'a pas le jeton de connexion de son identité : %v", o)
 	}
 	s.stop()
 	for _, l := range s.auditLines(t) {

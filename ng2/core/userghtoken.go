@@ -18,7 +18,7 @@ import (
 )
 
 // Jeton GitHub de l'utilisateur (contracts/user-backends.md §8, #281) : PAT du coffre (users/<uid>/vault/_github/token) ou jeton de la connexion
-// (en-tête X-Forwarded-Access-Token, EN MÉMOIRE seulement). Ce fichier ne lit ni n'écrit rien de l'administrateur (GITHUB_TOKEN de config.conf).
+// (en-tête X-Forwarded-Access-Token, EN MÉMOIRE seulement). Même code pour toute identité, admin comprise (v8, #288) : le GITHUB_TOKEN de config.conf n'est plus écrit dans aucun settings.json.
 
 const (
 	githubVaultDir  = "_github" // « _ » : hors DNS-1123, aucun backend ne porte ce nom

@@ -40,6 +40,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	if w := core.LoadConfig().GithubTokenResidual(); w != "" { // #288 : jamais écrit en clair, dit nommément
+		log.Print(w)
+	}
 	core.ApplyClaudeConfigDir()
 	core.MarkLauncherStart() // identité du binaire au démarrage : « binaire remplacé » (#219)
 	cmd := "shell"

@@ -604,10 +604,10 @@ func (w *webBridge) secured(next http.Handler) http.Handler {
 }
 
 // captureAccessToken : jeton de la connexion (X-Forwarded-Access-Token, auth.md §2) — lu SEULEMENT si le drapeau du chart est posé (le sidecar est
-// alors garanti de retirer celui du client) ET que l'identité validée est de rôle user (jamais l'admin ni admin@local). Exactement une valeur de forme
-// valide ; sinon ignoré, avec l'audit auth.token.ignored (raison seulement, jamais la valeur). Gardé en mémoire dans l'instance de l'utilisateur.
+// alors garanti de retirer celui du client) ET que l'identité est une identité GitHub (jamais admin@local : aucun jeton de connexion). Exactement une valeur de forme
+// valide ; sinon ignoré, avec l'audit auth.token.ignored (raison seulement, jamais la valeur). Gardé en mémoire dans l'instance de l'identité (admin comprise).
 func (w *webBridge) captureAccessToken(r *http.Request, id core.Principal, sp core.Identity, values []string) {
-	if len(values) == 0 || !githubPassAccessToken() || id.Role != core.RoleUser || id.Local() || sp.IsAdmin() {
+	if len(values) == 0 || !githubPassAccessToken() || id.Local() {
 		return
 	}
 	tok, why := core.AccessTokenFromHeader(values)
