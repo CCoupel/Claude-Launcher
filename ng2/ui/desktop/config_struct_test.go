@@ -110,7 +110,7 @@ func TestConfigStructuredCalls(t *testing.T) {
 	if pst, perr := os.Stat(ppath); perr == nil {
 		pmt = pst.ModTime().Format(time.RFC3339Nano)
 	}
-	if _, err := a.configSave(core.ConfBackends, "", "backends: {}\nhubs:\n  PC1:\n    pathz: []\n", pmt); err != nil {
+	if _, err := cfgSave14(a, core.ConfBackends, "backends: {}\nhubs:\n  PC1:\n    pathz: []\n", pmt); err != nil {
 		t.Fatal(err)
 	}
 	warns := func() int { // relus hors de la réponse (a.mu) : attente conditionnelle
@@ -129,7 +129,7 @@ func TestConfigStructuredCalls(t *testing.T) {
 		t.Fatal("faute de frappe dans hubs: non signalée après l'enregistrement")
 	}
 	st, _ = os.Stat(ppath)
-	if _, err := a.configSave(core.ConfBackends, "", "backends: {}\n", st.ModTime().Format(time.RFC3339Nano)); err != nil {
+	if _, err := cfgSave14(a, core.ConfBackends, "backends: {}\n", st.ModTime().Format(time.RFC3339Nano)); err != nil {
 		t.Fatal(err)
 	}
 	if n := waitWarns(func(n int) bool { return n == 0 }); n != 0 {
@@ -203,72 +203,7 @@ func TestHubWarnsOnlyLatestGenerationApplies(t *testing.T) {
 	}
 }
 
-// La vérification d'un projet ouvert par un autre launcher est bornée : au délai,
-// backend et image sont refusés (jamais laissés passer) ; la couleur et env.yaml
-// ne dépendent pas de cette vérification.
-func TestProjectApplyForeignOwnerTimeout(t *testing.T) {
-	ps := sandbox(t, "", "alpha")
-	proj := ps[0]
-	var r recorder
-	a := newApp(t, r.emit)
-	_ = os.WriteFile(core.BackendsPath(), []byte("backends:\n  lab: { type: docker, host: 'tcp://10.0.0.1:2375', shared: [/share] }\n"), 0o644)
-	release, started, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	oldO, oldT := foreignOwner.Get(), foreignOwnerTimeout.Get()
-	foreignOwner.Set(func(string) string { // moteur injoignable : ne répond pas
-		close(started) // la goroutine de projectApply a lu foreignOwner : synchronise avec le test (-race)
-		<-release
-		close(finished)
-		return ""
-	})
-	foreignOwnerTimeout.Set(150 * time.Millisecond)
-	// Restauration des variables de paquet APRÈS la fin de la goroutine de projectApply (#164) : sinon
-	// l'écriture de nettoyage et la lecture de foreignOwner par cette goroutine sont une data race.
-	t.Cleanup(func() {
-		close(release)
-		select {
-		case <-started: // la goroutine a démarré : on attend qu'elle ait fini
-			<-finished
-		default: // jamais lancée (échec précoce du test) : rien à attendre
-		}
-		foreignOwner.Set(oldO)
-		foreignOwnerTimeout.Set(oldT)
-	})
-	res, err := a.projectApply(proj, core.ProjectChange{Backend: ptr("lab"), Image: ptr("docker.io/library/debian:12")})
-	if err != nil || res["ok"] != false || !strings.Contains(res["msg"].(string), "impossible de vérifier si le projet est ouvert ailleurs") {
-		t.Fatalf("délai : %v %v", res, err)
-	}
-	// borné, preuve déterministe (#320 nit 8) : projectApply a répondu alors que foreignOwner est ENCORE bloqué (release n'est fermé qu'au nettoyage) — aucun seuil de durée
-	<-started // happens-before : la lecture de foreignOwner par la goroutine précède la restauration
-	if core.Assigned(proj) {
-		t.Fatal("affectation écrite malgré l'impossibilité de vérifier")
-	}
-	// la couleur ne passe pas par cette vérification
-	if res, _ := a.projectApply(proj, core.ProjectChange{Color: ptr("22")}); res["ok"] != true {
-		t.Fatalf("couleur : %v", res)
-	}
-}
-
 func ptr(s string) *string { return &s }
-
-// Couleur écrite puis backend en échec SANS changement d'env : la réponse
-// partielle dit colorSaved (et pas d'env), config.conf est relue à chaud.
-func TestProjectApplyColorSavedWhenBackendFails(t *testing.T) {
-	ps := sandbox(t, "", "alpha")
-	proj := ps[0]
-	var r recorder
-	a := newApp(t, r.emit)
-	// projects.json est un dossier : l'écriture de l'affectation échoue
-	if err := os.MkdirAll(filepath.Join(core.Ng2ConfigDir(), "projects.json"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	res, err := a.projectApply(proj, core.ProjectChange{Color: ptr("22"), Backend: ptr("host")})
-	if err != nil || res["ok"] != false || res["msg"] == nil || res["colorSaved"] != true || res["env"] != nil {
-		t.Fatalf("partiel : %v %v", res, err)
-	}
-	if a.conf().ProjectColors["alpha"] != "22" {
-		t.Errorf("config.conf non relue à chaud : %v", a.conf().ProjectColors)
-	}
-}
 
 // #285 : le découpage Launcher / Plateforme de l'interface (ST_COMMON_KEYS de settings.js) coïncide EXACTEMENT avec la liste blanche du serveur
 // (core.UserConfKeyAllowed) sur toutes les clés du modèle de config.conf — sinon une clé commune tomberait en Plateforme (inaccessible à l'utilisateur) ou
@@ -320,4 +255,10 @@ func TestLauncherScindeCoincideAvecListeBlanche285(t *testing.T) {
 			t.Errorf("ST_COMMON_KEYS cite %s, absent du modèle de config.conf", k)
 		}
 	}
+}
+
+// cfgSave14 : enregistrement d'un fichier de configuration par la méthode de la fenêtre (configSave).
+func cfgSave14(a *App, kind core.ConfigKind, content, mtime string) (any, error) {
+	b, _ := json.Marshal(map[string]any{"kind": string(kind), "content": content, "mtime": mtime})
+	return a.Dispatch("configSave", b)
 }

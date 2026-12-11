@@ -129,7 +129,7 @@ func openNative(t *testing.T, script string) *panelHost {
 	_ = core.WriteAssignment(ps[0], "host")
 	var r recorder
 	a := newApp(t, r.emit)
-	if _, err := a.open(ps[0], core.LaunchNormal); err != nil {
+	if _, err := openNativeTab(a, ps[0], core.LaunchNormal); err != nil {
 		t.Fatal(err)
 	}
 	pt := a.term(ps[0])

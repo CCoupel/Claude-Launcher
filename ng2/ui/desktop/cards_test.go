@@ -19,18 +19,20 @@ func TestCardsTiming(t *testing.T) {
 		root = filepath.Join(r, ".cl-e2e-cards-"+strconv.Itoa(os.Getpid()))
 		t.Cleanup(func() { os.RemoveAll(root) })
 	}
-	ps := sandbox(t, root, "alpha", "beta")
+	base := base214(t)
+	_ = os.MkdirAll(filepath.Join(base, "TEST", "beta"), 0o755)
+	ps := []string{filepath.Join(base, "TEST", "alpha"), filepath.Join(base, "TEST", "beta")}
 	for i := 0; i < 300; i++ { // un projet un peu fourni
 		_ = os.WriteFile(filepath.Join(ps[0], "f"+strconv.Itoa(i)+".txt"), []byte("x"), 0o644)
 	}
 	var r recorder
 	a := newApp(t, r.emit)
 	t0 := time.Now()
-	_ = a.cardsFull(ps[0]) // avant : tout calculé avant l'envoi (état, team)
+	_ = a.local.get(core.StationIdentity(), "").cardFor(id214("TEST", "alpha")) // avant : tout calculé avant l'envoi (état, team)
 	before := time.Since(t0)
 	writeStateForTest(t, core.ComputeState(ps[1])) // état préparé en tâche de fond
 	t0 = time.Now()
-	c := a.selectCards(ps[1])
+	c := a.local.get(core.StationIdentity(), "").cardFor(id214("TEST", "beta"))
 	after := time.Since(t0)
 	t.Logf("cartes au clic : avant %s (sans cache, tout calculé) ; après %s (depuis le cache, %v à compléter)",
 		before.Round(time.Millisecond), after.Round(time.Millisecond), c.Pending)

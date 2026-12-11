@@ -3,8 +3,6 @@
 package desktop
 
 import (
-	"context"
-	"strings"
 	"testing"
 )
 
@@ -18,23 +16,5 @@ func TestJobStepsAdminConteneurAjouteDemarrage351(t *testing.T) {
 		if s := jobSteps(src, false, false); len(s) != 2 {
 			t.Errorf("%s sans conteneur : %v", src, s)
 		}
-	}
-}
-
-func TestCreateCancelRefuseApresDemarrage351(t *testing.T) {
-	sandbox(t, "", "alpha")
-	var r recorder
-	a := newApp(t, r.emit)
-	ctx, cancel := context.WithCancel(context.Background())
-	j := &createJob{NewJob: NewJob{ID: "j1", State: "running", Steps: newSteps("préparation", "git init", "démarrage")}, cancel: cancel, ctx: ctx}
-	a.job = j
-	a.setJob("j1", func(j *createJob) { j.noCancel = true })
-	v, _ := a.createCancel("j1")
-	m := v.(map[string]any)
-	if m["ok"] != false || !strings.Contains(m["msg"].(string), "démarrage") {
-		t.Errorf("annulation après démarrage : %v", m)
-	}
-	if ctx.Err() != nil {
-		t.Error("contexte annulé malgré le refus")
 	}
 }

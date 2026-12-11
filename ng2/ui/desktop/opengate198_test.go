@@ -49,7 +49,7 @@ func TestOpenInscritLOuvertureAvantLaGoroutine198(t *testing.T) {
 	var r recorder
 	a := newApp(t, r.emit)
 	a.rescan()
-	if res, err := a.open(ps[0], 0); err != nil || res.(map[string]any)["tab"] == nil {
+	if res, err := openNativeTab(a, ps[0], 0); err != nil || res.(map[string]any)["tab"] == nil {
 		t.Fatalf("open : %v %v (une ouverture, pas un choix d'exécution)", res, err)
 	}
 	if n := gateN(a); n != 1 {
@@ -75,7 +75,7 @@ func TestOpenBarriereRetombeSurTousLesChemins198(t *testing.T) {
 	a := newApp(t, r.emit)
 	a.rescan()
 	for i := 0; i < 2; i++ { // 2ᵉ appel : onglet déjà ouvert, rien n'est inscrit
-		if _, err := a.open(ps[0], 0); err != nil {
+		if _, err := openNativeTab(a, ps[0], 0); err != nil {
 			t.Fatal(err)
 		}
 	}

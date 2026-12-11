@@ -38,7 +38,7 @@ func TestOuvertureHoteEtSnapshotSansCourse(t *testing.T) {
 			}
 		}()
 	}
-	if _, err := a.open(ps[0], 0); err != nil {
+	if _, err := openNativeTab(a, ps[0], 0); err != nil {
 		t.Fatal(err)
 	}
 	if !a.waitOpenings(20 * time.Second) {

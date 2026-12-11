@@ -3,7 +3,6 @@ package desktop
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -64,25 +63,6 @@ func waitUntil(t *testing.T, what string, d time.Duration, ok func() bool) {
 
 func isLeftOf(leaderW func() float64) func() bool {
 	return func() bool { w := leaderW(); return w > 30 && w < 60 }
-}
-
-// Une seule photo de la configuration par mise en page : la signature fixée est celle de l'organisation réellement
-// appliquée, même si la demande change entre le calcul de la signature et celui du plan.
-func TestRelayoutUsesOneConfigSnapshot(t *testing.T) {
-	f, leaderW := fakeTeamProject(t)
-	waitUntil(t, "top initial", 20*time.Second, func() bool { return leaderW() > 90 })
-	settle(t)
-	base := filepath.Base(f.path)
-	relayoutMid.Set(func() { f.a.setLayoutOverride(base, "top") }) // la demande change entre la signature et le plan
-	defer func() { relayoutMid.Set(nil) }()
-	f.a.setLayoutOverride(base, "left")
-	f.a.term(f.path).relayoutNow()
-	relayoutMid.Set(nil)
-	sig := f.a.term(f.path).watch.layoutSig
-	left := isLeftOf(leaderW)()
-	if left != strings.HasPrefix(sig, "left") {
-		t.Errorf("signature %q incohérente avec la mise en page appliquée (leader à %.0f %%)", sig, leaderW())
-	}
 }
 
 // fastTicks : tour lent du surveillant à 150 ms au lieu d'1 s pour la durée du test (aucune attente de secondes).

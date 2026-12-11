@@ -139,7 +139,7 @@ func openFakeProject(t *testing.T) fakeProj {
 	// App.Stop les détache et les attend AVANT le kill-server et l'effacement des dossiers (Cleanup en ordre inverse) ;
 	// sans cela, sous charge, « TempDir RemoveAll cleanup: … home: directory not empty ».
 	t.Cleanup(func() { f.a.Stop() })
-	if res, err := f.a.open(ps[0], core.LaunchNormal); err != nil || fmt.Sprint(res) != fmt.Sprint(map[string]any{"tab": ps[0]}) {
+	if res, err := openNativeTab(f.a, ps[0], core.LaunchNormal); err != nil || fmt.Sprint(res) != fmt.Sprint(map[string]any{"tab": ps[0]}) {
 		t.Fatalf("open : %v %v", res, err)
 	}
 	f.a.term(ps[0]).resize(120, 40)

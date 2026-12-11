@@ -105,7 +105,7 @@ func TestOuvertureApresEditionExternePorteLaNouvelleValeur225(t *testing.T) {
 			// laisse passer d'éventuelles recopies de démarrage, PUIS édite : la copie en mémoire est périmée
 			time.Sleep(300 * time.Millisecond)
 			writeConf225(t, mouseConf225(c.apres), t0.Add(10*time.Second))
-			if res, err := a.open(ps[0], 0); err != nil || res.(map[string]any)["tab"] == nil {
+			if res, err := openNativeTab(a, ps[0], 0); err != nil || res.(map[string]any)["tab"] == nil {
 				t.Fatalf("open : %v %v", res, err)
 			}
 			if !a.waitOpenings(20 * time.Second) {
@@ -144,7 +144,7 @@ func TestConfigInvalideGardeLAncienneCopie225(t *testing.T) {
 	if !a.conf().DisableMouse {
 		t.Error("config invalide : la dernière copie valide (souris 1) n'est plus utilisée")
 	}
-	if _, err := a.open(ps[0], 0); err != nil {
+	if _, err := openNativeTab(a, ps[0], 0); err != nil {
 		t.Fatal(err)
 	}
 	if !a.waitOpenings(20 * time.Second) {

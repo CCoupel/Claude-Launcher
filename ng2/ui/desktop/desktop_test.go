@@ -374,7 +374,7 @@ func TestHostProjectWithTmux(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			res, err := a.open(ps[0], core.LaunchNormal)
+			res, err := openNativeTab(a, ps[0], core.LaunchNormal)
 			if err != nil || fmt.Sprint(res) != fmt.Sprint(map[string]any{"tab": ps[0]}) {
 				t.Errorf("open : %v %v", res, err)
 			}
