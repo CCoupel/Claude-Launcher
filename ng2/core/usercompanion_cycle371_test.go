@@ -305,12 +305,13 @@ func TestCompanionMoteurAncienRefuseSansRepli(t *testing.T) {
 		nom, version string
 		nosubpath    bool
 		wantErr      bool
+		wantKind     string // « engine » seulement si la version lisible est trop ancienne ; sinon cause générique, jamais un faux « moteur trop ancien »
 	}{
-		{"version suffisante et refus : erreur nommée", "27.0.0", true, true},
-		{"version illisible et refus : erreur nommée, pas de repli", "abc", true, true},
-		{"version ancienne : refus avant toute création", "25.0.0", true, true},
-		{"version ancienne sans refus du moteur : refus par la version", "25.0.0", false, true},
-		{"version suffisante sans refus : créé", "27.0.0", false, false},
+		{"version suffisante et refus : cause générique", "27.0.0", true, true, "image"},
+		{"version illisible et refus : cause générique, pas de repli", "abc", true, true, "image"},
+		{"version ancienne : refus avant toute création", "25.0.0", true, true, "engine"},
+		{"version ancienne sans refus du moteur : refus par la version", "25.0.0", false, true, "engine"},
+		{"version suffisante sans refus : créé", "27.0.0", false, false, ""},
 	}
 	for _, c := range cas {
 		t.Run(c.nom, func(t *testing.T) {
@@ -328,8 +329,9 @@ func TestCompanionMoteurAncienRefuseSansRepli(t *testing.T) {
 				t.Fatalf("erreur = %v, attendu erreur : %v", err, c.wantErr)
 			}
 			if c.wantErr {
-				if st := e.CompanionStatus(); st.ErrKind != "engine" || !strings.Contains(st.Msg, "moteur trop ancien") {
-					t.Errorf("état error{engine} attendu, vu %+v (err %v)", st, err)
+				st := e.CompanionStatus()
+				if st.ErrKind != c.wantKind || strings.Contains(st.Msg, "moteur trop ancien") != (c.wantKind == "engine") {
+					t.Errorf("état error{%s} attendu, vu %+v (err %v)", c.wantKind, st, err)
 				}
 			}
 			for _, a := range audits {

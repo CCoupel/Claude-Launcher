@@ -121,6 +121,10 @@ func TestCompanionManifestK8s(t *testing.T) {
 		t.Fatalf("manifeste non JSON : %v", err)
 	}
 	txt := string(raw)
+	// contrat v8 §2 : le compagnon remet <identité>/PROJETS au run_as avant Ready, sans suivre les liens (chown -h, jamais -R)
+	if !strings.Contains(txt, `chown -h \"$U:$G\" /space/PROJETS`) || strings.Contains(txt, "chown -R") {
+		t.Errorf("manifeste k8s : chown -h de /space/PROJETS attendu (sans -R)")
+	}
 	if m["kind"] != "StatefulSet" {
 		t.Errorf("kind = %v, StatefulSet attendu", m["kind"])
 	}

@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -80,7 +81,7 @@ func (e Engine) CreateUserProject(cat, name, image string) error {
 	if err != nil {
 		return err
 	}
-	if err := e.ensureIdentityDirs(env.Image, cat, name); err != nil { // sous-chemins de volume : les dossiers existent avant le montage
+	if err := e.ensureIdentityDirs(context.Background(), env.Image, cat, name); err != nil { // sous-chemins de volume : les dossiers existent avant le montage
 		return err
 	}
 	if out, err := combinedOut(e.cmd(args...)); err != nil {

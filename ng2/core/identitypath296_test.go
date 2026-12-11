@@ -1,7 +1,10 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -132,5 +135,59 @@ func TestIdentityDirsScriptEtArgv(t *testing.T) {
 	e.B.uid = "_admin"
 	if _, err := e.identityDirsArgv("debian:12", "", ""); err == nil {
 		t.Error("identité invalide refusée")
+	}
+}
+
+// Exécution réelle du script de préparation (sh, sur un dossier de test à la place de /space).
+func runIdentityDirsScript(t *testing.T, root string, args ...string) (string, error) {
+	t.Helper()
+	unixOnly(t)
+	script := strings.Replace(identityDirsScript, "cd /space", "cd "+root, 1)
+	out, err := exec.Command("sh", append([]string{"-c", script, "sh"}, args...)...).CombinedOutput()
+	return string(out), err
+}
+
+func TestIdentityDirsScriptCreeLesDossiers(t *testing.T) {
+	root := t.TempDir()
+	if out, err := runIdentityDirsScript(t, root, "github-9", "cat", "proj", "2000", "2000"); err != nil {
+		t.Fatalf("%v : %s", err, out)
+	}
+	for _, d := range []string{"github-9/PROJETS/cat/proj", "github-9/.claude"} {
+		if st, err := os.Stat(filepath.Join(root, d)); err != nil || !st.IsDir() {
+			t.Errorf("%s non créé : %v", d, err)
+		}
+	}
+	if out, err := runIdentityDirsScript(t, root, "github-9", "", "", "2000", "2000"); err != nil { // idempotent, compagnon : sans projet
+		t.Fatalf("seconde passe : %v : %s", err, out)
+	}
+}
+
+func TestIdentityDirsScriptRefuseLesLiens(t *testing.T) {
+	for _, link := range []string{"github-9", "github-9/PROJETS", "github-9/PROJETS/cat", "github-9/.claude", "github-9/PROJETS/cat/proj"} {
+		root, ailleurs := t.TempDir(), t.TempDir()
+		_ = os.MkdirAll(filepath.Join(root, "github-9", "PROJETS", "cat"), 0o755)
+		_ = os.MkdirAll(filepath.Join(root, "github-9", ".claude"), 0o755)
+		p := filepath.Join(root, link)
+		_ = os.RemoveAll(p)
+		if err := os.Symlink(ailleurs, p); err != nil {
+			t.Fatal(err)
+		}
+		out, err := runIdentityDirsScript(t, root, "github-9", "cat", "proj", "2000", "2000")
+		if err == nil || !strings.Contains(out, "lien symbolique refusé") {
+			t.Errorf("lien %s : refus attendu, vu %v %q", link, err, out)
+		}
+		if es, _ := os.ReadDir(ailleurs); len(es) != 0 {
+			t.Errorf("lien %s : écriture à travers le lien (%d entrées)", link, len(es))
+		}
+	}
+}
+
+// Le contexte de l'appelant est transmis (annulation) : un contexte déjà annulé n'exécute rien.
+func TestEnsureIdentityDirsContexte(t *testing.T) {
+	e := Engine{rcBackend(t)}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := e.ensureIdentityDirs(ctx, "debian:12", "cat", "p"); err == nil {
+		t.Error("contexte annulé : erreur attendue")
 	}
 }

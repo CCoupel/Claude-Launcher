@@ -450,16 +450,12 @@ func (e Engine) createCompanion(ctx context.Context, image string) error {
 	if aerr != nil {
 		return aerr
 	}
-	if derr := e.ensureIdentityDirs(image, "", ""); derr != nil { // les sous-chemins de volume exigent que <identité>/PROJETS existe
+	if derr := e.ensureIdentityDirs(ctx, image, "", ""); derr != nil { // les sous-chemins de volume exigent que <identité>/PROJETS existe
 		return derr
 	}
 	out, err := combinedOut(e.newCmdCtx(ctx, 5*time.Minute, e.cli(argv...))) // 5 min : tirage de l'image
 	if err == nil || nameTakenOutput(string(out)) {
 		return nil
-	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) && ee.ExitCode() == 125 { // requête refusée : sous-chemin non géré (version illisible) — erreur nommée, aucun repli
-		return &companionEngineError{engine: e.B.engine(), backend: e.B.Name}
 	}
 	return errors.New("création du compagnon impossible : " + ScrubMessage(firstLine(string(out), err)))
 }
@@ -526,7 +522,7 @@ func (e Engine) removeCompanionObj(ctx context.Context, name string) error {
 
 // ── cycle de vie public ────────────────────────────────────────────────────
 
-// obsolete : la définition lue n'est plus celle voulue. sub : le moteur sait faire des sous-chemins (ou version illisible : essai).
+// companionObsolete : la définition lue n'est plus celle voulue (image, schéma, uid/gid, sous-chemin, backend, script ou ressources).
 func (e Engine) companionObsolete(def, image string) bool {
 	return def != e.companionDef(image)
 }
@@ -799,8 +795,8 @@ func companionPath(cat, proj string) (string, error) {
 	return p, guardCompanionPath(p)
 }
 
-// guardCompanionPath : le chemin (réel ou construit) est exactement /space/PROJETS/<cat>/<proj> (profondeur 2) — refuse /space/.claude et dessous, tout chemin hors de /space/PROJETS/, même en
-// jamais de volume entier monté. Appelé avant toute commande.
+// guardCompanionPath : le chemin (réel ou construit) est exactement /space/PROJETS/<cat>/<proj> (profondeur 2) — refuse /space/.claude et dessous, tout chemin hors de /space/PROJETS/
+// (le volume entier n'est jamais monté). Appelé avant toute commande.
 func guardCompanionPath(real string) error {
 	rest, ok := strings.CutPrefix(real, companionMount+"/")
 	if !ok {

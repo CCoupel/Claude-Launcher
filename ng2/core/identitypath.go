@@ -106,6 +106,8 @@ func IdentityClaudeDir(storage, id string) (string, error) {
 // root et sans réseau dans un conteneur éphémère qui monte le stockage ENTIER : les sous-chemins de volume (docker ≥ 26, podman ≥ 5) exigent que le
 // dossier existe déjà (k8s : kubelet le crée). Arguments : $1 identité, $2 catégorie (peut être vide), $3 projet (peut être vide), $4 uid, $5 gid.
 const identityDirsScript = `set -e; cd /space; I="$1"; C="$2"; P="$3"; U="$4"; G="$5"
+# jamais de lien symbolique sur le chemin : un lien posé dans le stockage ferait créer et chown (root) ailleurs
+for d in "$I" "$I/PROJETS" "$I/.claude" ${C:+"$I/PROJETS/$C"} ${C:+${P:+"$I/PROJETS/$C/$P"}}; do [ ! -L "$d" ] || { echo "lien symbolique refusé : $d" >&2; exit 1; }; done
 mkdir -p -- "$I/PROJETS" "$I/.claude"
 [ -n "$C" ] && mkdir -p -- "$I/PROJETS/$C"
 [ -n "$C" ] && [ -n "$P" ] && mkdir -p -- "$I/PROJETS/$C/$P"
@@ -134,7 +136,7 @@ func (e Engine) identityDirsArgv(image, cat, proj string) ([]string, error) {
 }
 
 // ensureIdentityDirs : prépare <identité>/PROJETS[/<cat>/<projet>] et <identité>/.claude sur le volume (docker/podman ; k8s : le kubelet crée les sous-chemins).
-func (e Engine) ensureIdentityDirs(image, cat, proj string) error {
+func (e Engine) ensureIdentityDirs(ctx context.Context, image, cat, proj string) error {
 	if e.B.K8s() {
 		return nil
 	}
@@ -142,7 +144,7 @@ func (e Engine) ensureIdentityDirs(image, cat, proj string) error {
 	if err != nil {
 		return err
 	}
-	if out, err := combinedOut(e.newCmdCtx(context.Background(), 5*time.Minute, e.cli(argv...))); err != nil { // 5 min : tirage de l'image
+	if out, err := combinedOut(e.newCmdCtx(ctx, 5*time.Minute, e.cli(argv...))); err != nil { // 5 min : tirage de l'image
 		return errors.New("préparation du stockage impossible : " + ScrubMessage(firstLine(string(out), err)))
 	}
 	return nil

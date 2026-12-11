@@ -46,9 +46,6 @@ func SetCompanionTimersForTest(drain, wait time.Duration) (restore func()) {
 	return func() { companionDrainMax, companionWaitMax = d, w }
 }
 
-// Modes de montage (entrent dans l'empreinte de définition : un moteur mis à jour repasse en sous-chemin à la recréation).
-const ()
-
 // Erreurs nommées (le texte n'est jamais celui du moteur).
 var (
 	ErrCompanionRecreating = errors.New("compagnon en cours de recréation : réessaie dans un instant")
@@ -168,6 +165,7 @@ const companionHead = `K="${CL_MARK:-` + companionMarksDefault + `}"; U="$CL_UID
 { [ "$U" -ge 1 ] && [ "$G" -ge 1 ]; } 2>/dev/null || { echo "identité du traitement invalide (jamais root)" >&2; exit 1; }
 SP="setpriv --reuid=$U --regid=$G --clear-groups --inh-caps=-all"
 mkdir -p "$K" 2>/dev/null && chown "$U:$G" "$K" 2>/dev/null
+chown -h "$U:$G" `+companionMount+` 2>/dev/null
 `
 
 // companionMarkWrite : pose les marqueurs `tools-missing` et `ready` sous l'uid (jamais une écriture root dans un dossier lisible par l'uid). Variables : SP, K, miss.
@@ -188,7 +186,7 @@ if [ -n "$pm" ]; then echo "prereq-missing:$pm" > "$K/prereq-missing"; chmod 064
 // companionToolsRetry : nouvel essai des outils standard dans le compagnon EN MARCHE (exec root, sans redémarrage) — même code que le démarrage.
 const companionToolsRetry = companionHead + UserToolsEssential + companionMarkWrite
 
-// companionDef : valeur du label cl.companion.def « <schéma>.<empreinte> » — image, schéma, uid/gid, mode de montage (sous-chemin ou repli), volume (docker) ou PVC et namespace (k8s) et
+// companionDef : valeur du label cl.companion.def « <schéma>.<empreinte> » — image, schéma, uid/gid, sous-chemin monté <identité>/PROJETS, volume (docker) ou PVC et namespace (k8s) et
 // script. Ne dépend JAMAIS de la liste des projets : créer ou supprimer un projet ne recrée jamais le compagnon.
 func (e Engine) companionDef(image string) string {
 	uid, gid := e.B.runAs()
