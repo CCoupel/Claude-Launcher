@@ -49,10 +49,22 @@ func TestGardeAncienConteneurV7DeplacerSupprimer14(t *testing.T) {
 		t.Fatalf("en marche : move=%q delete=%q supprimé=%v", m, d, removed())
 	}
 	_ = os.WriteFile(filepath.Join(tools, "state"), []byte("exited"), 0o644)
-	if m, d = blockers(); m != "" || d != "" || !removed() {
-		t.Fatalf("arrêté : move=%q delete=%q supprimé=%v (attendu autorisé, objet nettoyé)", m, d, removed())
+	if m, d = blockers(); m != "" || d != "" || removed() {
+		t.Fatalf("arrêté : move=%q delete=%q supprimé=%v (attendu autorisé et RIEN supprimé par un aperçu / une garde)", m, d, removed())
 	}
-	t.Setenv("PATH", t.TempDir()) // docker absent : rien à garder
+	if err := u.hostLegacyClean(dir); err != nil || !removed() {
+		t.Fatalf("action confirmée : err=%v supprimé=%v (attendu : ancien conteneur arrêté nettoyé)", err, removed())
+	}
+	// moteur PRÉSENT mais illisible (ps échoue) : refus nommé, comme l'ouverture (échec fermé)
+	bad := "#!/bin/sh\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(tools, "docker"), []byte(bad), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m, d = blockers()
+	if !strings.Contains(m, "lecture des conteneurs") || !strings.Contains(d, "lecture des conteneurs") {
+		t.Fatalf("moteur illisible : move=%q delete=%q, attendu un refus nommé", m, d)
+	}
+	t.Setenv("PATH", t.TempDir()) // client absent : aucun conteneur possible, rien à garder
 	if m, d = blockers(); m != "" || d != "" {
 		t.Fatalf("docker absent : move=%q delete=%q", m, d)
 	}

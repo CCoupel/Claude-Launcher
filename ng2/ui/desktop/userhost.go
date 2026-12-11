@@ -247,8 +247,9 @@ func (u *userSpace) hostDeleteTarget(id, bn, cat, name, dir string) (core.Delete
 	t := core.DeleteTarget{
 		ID: strings.ToLower(u.loginName()) + "|" + id, Name: name, Dir: dir, Roots: []string{filepath.Join(st.Root, "PROJETS")}, Depth: 2, Protect: protect,
 		State: "host", Keep: keep, Remove: remove,
-		Session: func() bool { return u.hostOpen(id, dir) },
-		Blocker: func() string { return u.hostLegacyGuard(dir) },
+		Session:      func() bool { return u.hostOpen(id, dir) },
+		Blocker:      func() string { return u.hostLegacyGuard(dir) },
+		RemoveObject: func(context.Context) error { return u.hostLegacyClean(dir) },
 		With: func(ctx context.Context, _ bool, fn func(context.Context, core.DeleteFS) error) error {
 			return fn(ctx, pf.DeleteFS(cat, name))
 		},
@@ -284,6 +285,9 @@ func (u *userSpace) hostProjectMove(a userProjArgs, cat, name, dir string) (any,
 	}
 	if u.hostOpen(a.Path, dir) {
 		return refusal("", "invalid", "le projet est ouvert : fermez-le d'abord"), nil
+	}
+	if err := u.hostLegacyClean(dir); err != nil { // action confirmée : l'ancien conteneur arrêté est nettoyé
+		return refusal("", "invalid", err.Error()), nil
 	}
 	r := core.MoveProject(env, dir, core.MoveTarget{Base: root, Category: nc, NewCategory: a.NewCategory, Name: nn})
 	out := u.moveResult(r)
@@ -657,27 +661,55 @@ func (u *userSpace) layoutWriteMu(id string) *sync.Mutex {
 	return u.proj.layoutMu[id]
 }
 
-// hostLegacyGuard : garde de déplacement / suppression d'un projet du poste contre un ANCIEN conteneur v7 path-based encore en marche sur le dossier (deux écritures sous le nez de
-// claude) : en marche → refus nommé ; arrêté → autorisé, l'objet est nettoyé (volumes gardés) ; moteur illisible ou absent (pas de docker) → aucun conteneur à garder : autorisé.
-func (u *userSpace) hostLegacyGuard(dir string) string {
+// legacyEngines : les moteurs conteneur de l'identité dont le client (docker, podman, ssh, kubectl) est installé sur ce poste. Sans client, aucun conteneur ne peut exister là : aucun
+// refus (« binaire introuvable » ≠ « moteur présent mais illisible »).
+func (u *userSpace) legacyEngines() map[string]core.Engine {
 	es, _, err := u.engines()
+	out := map[string]core.Engine{}
 	if err != nil {
-		return ""
+		return out
 	}
 	for name, e := range es {
 		if name == core.HostBackendName {
 			continue
 		}
-		f, found, lerr := e.LegacyPathObject(dir)
-		if lerr != nil || !found {
+		bin := e.ClientBinary()
+		if bin == "" {
 			continue
 		}
-		if f.Running {
-			return "ancien conteneur v7 en cours d'exécution : fermez le projet"
+		if _, lerr := exec.LookPath(bin); lerr == nil {
+			out[name] = e
 		}
-		if rerr := e.RemoveLegacyPathObject(f); rerr != nil {
-			return "ancien conteneur v7 : suppression impossible (" + core.ScrubMessage(rerr.Error()) + ")"
+	}
+	return out
+}
+
+// hostLegacyGuard : garde de déplacement / suppression d'un projet du poste contre un ANCIEN conteneur v7 path-based sur le dossier. LECTURE SEULE (aperçus compris) : en marche → refus
+// nommé ; moteur présent mais illisible → refus nommé, comme l'ouverture (on ne sait pas s'il tourne : échec fermé) ; client absent → rien à garder (autorisé) ; arrêté → autorisé,
+// nettoyé seulement à l'action confirmée (hostLegacyClean).
+func (u *userSpace) hostLegacyGuard(dir string) string {
+	for _, e := range u.legacyEngines() {
+		f, found, err := e.LegacyPathObject(dir)
+		if err != nil {
+			return "ancien conteneur v7 : lecture des conteneurs du backend impossible (" + core.ScrubMessage(err.Error()) + ")"
+		}
+		if found && f.Running {
+			return "ancien conteneur v7 en cours d'exécution : fermez le projet"
 		}
 	}
 	return ""
+}
+
+// hostLegacyClean : à l'ACTION confirmée (déplacement, suppression) : supprime l'ancien conteneur v7 ARRÊTÉ du dossier (volumes gardés). Jamais appelée depuis un aperçu.
+func (u *userSpace) hostLegacyClean(dir string) error {
+	for _, e := range u.legacyEngines() {
+		f, found, err := e.LegacyPathObject(dir)
+		if err != nil || !found || f.Running {
+			continue // illisible / en marche : la garde l'a déjà refusé ; ici rien n'est supprimé à l'aveugle
+		}
+		if rerr := e.RemoveLegacyPathObject(f); rerr != nil {
+			return errors.New("ancien conteneur v7 : suppression impossible (" + core.ScrubMessage(rerr.Error()) + ")")
+		}
+	}
+	return nil
 }

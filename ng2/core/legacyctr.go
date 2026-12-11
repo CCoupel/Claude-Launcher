@@ -55,3 +55,15 @@ func StationLegacyAssignment(dir string) string {
 	}
 	return ""
 }
+
+// ClientBinary : le client que ce moteur lance sur le poste (docker, podman, ssh, kubectl) ; "" si inconnu. Sert à distinguer « client absent » (aucun conteneur possible)
+// de « moteur présent mais illisible ».
+func (e Engine) ClientBinary() string {
+	if e.B.K8s() {
+		return "kubectl"
+	}
+	if argv := e.cli(); len(argv) > 0 {
+		return argv[0]
+	}
+	return ""
+}
