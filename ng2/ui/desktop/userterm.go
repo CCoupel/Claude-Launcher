@@ -87,7 +87,7 @@ func (h userHost) conf() core.Config                              { return h.u.c
 func (h userHost) confRefresh(bool)                               {}
 func (h userHost) stopped() bool                                  { return h.u.tabs.shut.Load() }
 func (h userHost) readSessions()                                  {}
-func (h userHost) pushTeam(path string)                           { h.u.pushTeamSoon(path) }
+func (h userHost) pushTeam(path string)                           { h.u.pushTeamNow(path) }
 func (h userHost) trace(string, string, time.Duration, ...string) {}
 func (h userHost) setMsg(m string) {
 	h.u.tabs.mu.Lock()

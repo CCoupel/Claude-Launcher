@@ -3,6 +3,7 @@ package desktop
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"time"
 
@@ -344,7 +345,10 @@ func (u *userSpace) forceCloseUser(id string) (any, error) {
 		return refusal("path", "invalid", err.Error()), nil
 	}
 	if bn, cat, name, perr := core.ParseUserProjectID(id); perr == nil {
-		if _, isHost := u.hostProjectDir(bn, cat, name); isHost { // hôte : pas de conteneur à forcer, « Fermer » suffit
+		if dir, isHost := u.hostProjectDir(bn, cat, name); isHost { // hôte : pas de conteneur à forcer, « Fermer » suffit
+			if st, serr := os.Stat(dir); serr != nil || !st.IsDir() {
+				return refusal("path", "invalid", "projet introuvable"), nil
+			}
 			return map[string]any{"msg": name + " : rien à forcer (projet de l'hôte : Fermer)"}, nil
 		}
 	}

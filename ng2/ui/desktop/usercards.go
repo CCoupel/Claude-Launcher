@@ -107,5 +107,27 @@ func (u *userSpace) cardFor(id string) userCard {
 	d, why := core.SessionOf(pi)
 	pi.Dot, pi.DotWhy = d, why
 	out.Legend = core.Legend(pi)
+	u.lastCards.Store(id, out)
 	return out
+}
+
+// pushTeamNow : la carte Team du projet sélectionné est renvoyée tout de suite, depuis la mémoire du watcher (pushTeam de l'admin : ni relecture des fichiers ni attente de la
+// relecture complète de la carte) ; sans carte déjà lue, repli sur le renvoi regroupé.
+func (u *userSpace) pushTeamNow(path string) {
+	u.tabs.mu.Lock()
+	sel := u.tabs.sel
+	u.tabs.mu.Unlock()
+	t := u.term(path)
+	base, ok := u.lastCards.Load(path)
+	if u.emit == nil || sel != path || t == nil || t.cl() == nil || !ok {
+		u.pushTeamSoon(path)
+		return
+	}
+	c := base.(userCard)
+	c.Team = teamRows(t.teamRows())
+	if c.TeamHead != nil {
+		h := *c.TeamHead
+		c.TeamHead = &h
+	}
+	u.emit("cards", c)
 }

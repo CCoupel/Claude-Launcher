@@ -44,9 +44,10 @@ type userSpace struct {
 	login     string // login à la création ; un renommage le remplace dans loginNow (lire par loginName)
 	loginNow  atomic.Pointer[string]
 	// clients : flux d'évènements ouverts ; last : dernière activité (ns Unix) — la libération compte depuis le dernier de l'un ou de l'autre
-	clients atomic.Int32
-	last    atomic.Int64
-	prefsMu sync.Mutex
+	clients   atomic.Int32
+	lastCards sync.Map // id de projet → dernière carte lue (renvoi immédiat de la carte Team)
+	last      atomic.Int64
+	prefsMu   sync.Mutex
 	// backendTest : 6 par minute (tmu, tests) et un seul à la fois (testing)
 	tmu          sync.Mutex
 	tests        []time.Time
