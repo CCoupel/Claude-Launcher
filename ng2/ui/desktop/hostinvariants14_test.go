@@ -259,7 +259,7 @@ func TestHostDeplacementArgumentsForgesEtJournal14(t *testing.T) {
 	world := func() string {
 		var out []string
 		_ = filepath.Walk(root, func(p string, i os.FileInfo, err error) error {
-			if err == nil {
+			if err == nil && !strings.Contains(p, "/.claude") { // la session ouverte écrit sous .claude/ : hors du monde observé
 				out = append(out, p)
 			}
 			return nil
