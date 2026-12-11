@@ -21,6 +21,7 @@ import (
 //	run-block / run-release    idem pour `run -d` (recréation en cours)
 //	down                       (fichier) liste de serveurs injoignables, un par ligne
 //	exec-exit                  (fichier « code[:sortie] ») : tout `exec` (sauf la sonde des marqueurs du compagnon) sort avec ce code, en écrivant « sortie » (QA Chrome 7.2.0.4)
+//	subpaths                   (fichier) le montage du compagnon est le SOUS-CHEMIN <cl.user>/PROJETS du volume (v8, §5.1) : /space/PROJETS → $espace/<identité>/PROJETS ; sans ce fichier : ancien comportement (/space → $espace)
 //	shared                     (fichier) le volume est PARTAGÉ : tous les serveurs voient le même $FAKE_CC/space ; sinon $FAKE_CC/space-<serveur>
 //
 // Les commandes `exec` et `run --rm` qui lancent `sh -c <script>` sont EXÉCUTÉES pour de vrai en réécrivant /space → dossier du serveur :
@@ -41,7 +42,10 @@ wait_for() { # $1 = bloc, $2 = lâcher
     while [ ! -e "$D/$2" ]; do sleep 0.01; done
   fi
 }
-rewrite() { local i; for i in "${!REST[@]}"; do REST[$i]="${REST[$i]//\/space/$SP}"; REST[$i]="${REST[$i]//\/var\/lib\/claude-launcher/$D/marks}"; done; }
+rewrite() { local i; for i in "${!REST[@]}"; do
+    if [ -n "$SUBPFX" ]; then REST[$i]="${REST[$i]//\/space\/PROJETS/$SUBPFX/PROJETS}"; else REST[$i]="${REST[$i]//\/space/$SP}"; fi
+    REST[$i]="${REST[$i]//\/var\/lib\/claude-launcher/$D/marks}"; done; }
+SUBPFX=""
 case "$1" in
   version) cat "$D/engine-version" 2>/dev/null || echo 27.0.0 ;;
   ps)
@@ -86,6 +90,7 @@ case "$1" in
     echo "EXEC $H -u=$u $n" >> "$D/exec.log"
     wait_for exec-block exec-release
     if [ -s "$D/exec-exit" ]; then case "$*" in *claude-launcher*) ;; *) IFS=: read -r xc xo < "$D/exec-exit"; [ -n "$xo" ] && printf '%s\n' "$xo"; exit "$xc" ;; esac; fi
+    if [ -e "$D/subpaths" ]; then SUBPFX="$SP/$(printf %s "$lab" | tr ',' '\n' | grep '^cl.user=' | head -1 | cut -d= -f2)"; fi
     REST=("$@"); rewrite; "${REST[@]}"; exit $? ;;
   *) echo "fake docker : $*" >&2; exit 2 ;;
 esac
