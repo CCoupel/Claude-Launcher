@@ -182,10 +182,6 @@ func (u *userSpace) closeTerms() {
 // prepareUser : ouverture du projet d'un utilisateur dans son terminal (équivalent de prepare, sans rien de l'administrateur).
 func (t *projTerm) prepareUser() error {
 	uo := t.user
-	gh, ghNotes := uo.u.githubForOpen()
-	ct, ctNotes := uo.u.claudeForOpen()
-	ghNotes = append(ghNotes, ctNotes...)
-	ucfg := uo.u.config() // la configuration de SON espace, jamais celle de l'admin (§7 bis)
 	// l'ouverture s'arrête avec l'onglet (Fermer, Forcer, détachement) : sans cela l'attente du démarrage et le verrou du projet survivent à la fermeture et la relance reste sur « démarrage en cours »
 	octx, ocancel := context.WithCancel(context.Background())
 	defer ocancel()
@@ -196,23 +192,15 @@ func (t *projTerm) prepareUser() error {
 		case <-octx.Done():
 		}
 	}()
-	op, err := uo.e.OpenUserProject(uo.key, uo.cat, uo.nm, core.CtrOpenIO{
-		Ctx:         octx,
-		Out:         t,
-		In:          bufio.NewReader(&lineReader{t: t}),
-		Start:       func() []byte { return []byte(core.UserStartCommandWith(uo.cat, uo.nm, ucfg.ClaudeOptions)) },
-		SessionEnv:  append(ucfg.UserSessionEnv(), core.UserBrowserSessionEnv(uo.u.loginName(), uo.cat, uo.nm)...), // + où lire les fichiers du projet (#284, parité avec l'admin)
-		Resume:      &ucfg,
-		Size:        t.size,
-		Owner:       func(o core.OwnerInfo) string { return core.OwnerChoiceIO(o, t, bufio.NewReader(&lineReader{t: t})) },
-		GithubToken: gh,
-		ClaudeToken: ct,
+	oio, ghNotes := uo.u.userOpenIO(uo.cat, uo.nm, core.CtrOpenIO{
+		Ctx:   octx,
+		Out:   t,
+		In:    bufio.NewReader(&lineReader{t: t}),
+		Size:  t.size,
+		Owner: func(o core.OwnerInfo) string { return core.OwnerChoiceIO(o, t, bufio.NewReader(&lineReader{t: t})) },
 	})
-	ct = ""
-	gh = ""                                                          // la variable locale est effacée ; la valeur ne vit plus que dans le contexte de l'ouverture (jamais journalisée)
-	if _, skipped := ucfg.UserSessionEnvReport(); len(skipped) > 0 { // jamais écartées en silence
-		ghNotes = append(ghNotes, "variables d'environnement ignorées (nom réservé ou valeur invalide) : "+strings.Join(skipped, ", "))
-	}
+	op, err := uo.e.OpenUserProject(uo.key, uo.cat, uo.nm, oio)
+	oio.GithubToken, oio.ClaudeToken = "", "" // les variables locales sont effacées ; la valeur ne vit plus que dans le contexte de l'ouverture (jamais journalisée)
 	ghNotes = append(ghNotes, op.Notices...)
 	uo.u.setProjectNotices(ghNotes, t.path, uo.cat+"/"+uo.nm) // les notes de l'ouverture nomment le projet et portent son chemin (#311)
 	for _, n := range ghNotes {

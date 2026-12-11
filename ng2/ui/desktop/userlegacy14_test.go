@@ -98,3 +98,21 @@ func TestAncienConteneurPathBasedV7(t *testing.T) {
 		t.Fatalf("arrêté : msg=%q supprimé=%v", msg, removed())
 	}
 }
+
+// Façade du hub : instance de l'identité du poste ; le backend host n'est jamais rendu (tmux local du hub) ; refus nommés (backend inconnu, id invalide).
+func TestFacadeDuHub14(t *testing.T) {
+	_, _ = hostStation14(t)
+	h, err := NewHubUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps := h.Projects(); len(ps) != 0 {
+		t.Errorf("projets conteneur attendus aucun, reçu %v", ps)
+	}
+	if _, err := h.Open("fantome/infra/alpha", core.CtrOpenIO{}); err == nil || !strings.Contains(err.Error(), "backend inconnu") {
+		t.Errorf("backend inconnu : %v", err)
+	}
+	if _, err := h.Open("../x", core.CtrOpenIO{}); err == nil {
+		t.Error("id invalide accepté")
+	}
+}

@@ -487,3 +487,21 @@ func (u *userSpace) hostCategoriesRoot() (string, bool) {
 	}
 	return filepath.Join(st.Root, "PROJETS"), true
 }
+
+// userOpenIO : ce qui est commun à toute ouverture d'un projet d'identité dans un conteneur — fenêtre, web et hub tmux (UNE règle) : commande de démarrage, environnement
+// de session, reprise, jetons GitHub / Claude de l'identité. io porte déjà le contexte, la sortie, l'entrée, la taille et le choix du propriétaire. notes : avertissements
+// à montrer à l'utilisateur (jamais de valeur secrète).
+func (u *userSpace) userOpenIO(cat, nm string, io core.CtrOpenIO) (core.CtrOpenIO, []string) {
+	gh, ghNotes := u.githubForOpen()
+	ct, ctNotes := u.claudeForOpen()
+	ghNotes = append(ghNotes, ctNotes...)
+	ucfg := u.config() // la configuration de SON espace, jamais celle de l'admin (§7 bis)
+	io.Start = func() []byte { return []byte(core.UserStartCommandWith(cat, nm, ucfg.ClaudeOptions)) }
+	io.SessionEnv = append(ucfg.UserSessionEnv(), core.UserBrowserSessionEnv(u.loginName(), cat, nm)...) // + où lire les fichiers du projet (#284, parité avec l'admin)
+	io.Resume = &ucfg
+	io.GithubToken, io.ClaudeToken = gh, ct
+	if _, skipped := ucfg.UserSessionEnvReport(); len(skipped) > 0 { // jamais écartées en silence
+		ghNotes = append(ghNotes, "variables d'environnement ignorées (nom réservé ou valeur invalide) : "+strings.Join(skipped, ", "))
+	}
+	return io, ghNotes
+}
