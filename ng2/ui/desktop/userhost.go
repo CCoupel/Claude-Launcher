@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"claude-launcher-ng2/core"
@@ -97,6 +98,19 @@ func (u *userSpace) hostOpen(id, dir string) bool {
 	return u.term(id) != nil || hostSessionAlive(deskSocket(), hostSession(dir))
 }
 
+// hostOpenDir : le projet du poste de dossier dir est ouvert (onglet de l'instance ou session tmux locale) — gardes de la coque (éditeur YAML, déplacement) qui ne connaissent que le dossier.
+func (u *userSpace) hostOpenDir(dir string) bool {
+	u.tabs.mu.Lock()
+	for _, t := range u.tabs.terms {
+		if t.fsPath() == dir {
+			u.tabs.mu.Unlock()
+			return true
+		}
+	}
+	u.tabs.mu.Unlock()
+	return hostSessionAlive(deskSocket(), hostSession(dir))
+}
+
 // hostMoveEnv : l'environnement des gardes (écriture de l'env.yaml, déplacement) pour l'hôte du poste — « ouvert » = onglet ou session locale ; propriétaire d'un autre launcher
 // et conteneur actif : mêmes vérifications que partout (core).
 func (u *userSpace) hostMoveEnv(id string) core.MoveEnv {
@@ -111,7 +125,16 @@ func (u *userSpace) hostProjectSettings(id, dir string, raw json.RawMessage) (an
 		Changes []core.ConfigChange `json:"changes"`
 	}
 	_ = json.Unmarshal(raw, &in)
-	s := core.ReadProjectSettings(dir, core.LoadConfig(), in.Changes)
+	cfg := core.LoadConfig()
+	u.proj.mu.Lock()
+	if l, ok := u.proj.layoutAsk[id]; ok { // organisation demandée, pas encore écrite : c'est celle que le formulaire montre
+		if cfg.ProjectLayouts == nil {
+			cfg.ProjectLayouts = map[string]string{}
+		}
+		cfg.ProjectLayouts[filepath.Base(dir)] = l
+	}
+	u.proj.mu.Unlock()
+	s := core.ReadProjectSettings(dir, cfg, in.Changes)
 	s.Assigned, s.Backend = true, core.HostBackendName
 	s.Backends = []string{core.HostBackendName}
 	b, _ := json.Marshal(s)
@@ -135,6 +158,25 @@ func (u *userSpace) hostProjectApply(id, dir string, raw json.RawMessage) (any, 
 	if in.Backend != nil && *in.Backend != core.HostBackendName {
 		return map[string]any{"ok": false, "field": "backend", "msg": msgBackendFixed}, nil
 	}
+	// organisation : la mise en page part AVANT la persistance (config.conf peut être sur un partage lent) — demande gardée en mémoire (le dernier clic gagne), puis écriture sérialisée par projet (#153)
+	var layoutSeq uint64
+	if in.Layout != nil {
+		if _, lerr := core.SetProjectLayout("", filepath.Base(dir), *in.Layout); lerr != nil { // valeur inconnue : refusée avant toute écriture
+			return map[string]any{"ok": false, "msg": lerr.Error()}, nil
+		}
+		layoutSeq = u.layoutAsk(id, *in.Layout)
+		if t := u.term(id); t != nil {
+			t.relayoutNow()
+		}
+		userHost{u}.changed()
+		u.kickCard()
+		mu := u.layoutWriteMu(id)
+		mu.Lock()
+		defer mu.Unlock()
+		if !u.layoutCurrent(id, layoutSeq) { // un clic plus récent écrira la valeur finale
+			return map[string]any{"ok": true}, nil
+		}
+	}
 	env := u.hostMoveEnv(id)
 	var envWarns []string
 	in.EnvGuard = func() []string {
@@ -147,6 +189,14 @@ func (u *userSpace) hostProjectApply(id, dir string, raw json.RawMessage) (any, 
 	}
 	in.EnvRecheck = func() []string { return core.EnvEditBlockers(core.MoveEnv{OpenHere: env.OpenHere}, dir) } // revérification rapide sous verrou : l'état local seulement
 	r := core.ApplyProjectSettings(dir, u.hostOpen(id, dir), in)
+	if in.Layout != nil {
+		u.layoutDone(id, layoutSeq) // écrit (ou refusé : retour à l'organisation du fichier) : la demande en mémoire n'a plus lieu d'être
+		if !r.OK || !r.Color {
+			if t := u.term(id); t != nil {
+				t.relayoutNow()
+			}
+		}
+	}
 	if r.Color {
 		u.rememberDisplay(id, in.Color, in.Layout, in.HideIdle) // réglage connu AVANT la relecture de la découverte (le terminal ouvert le lit tout de suite)
 		u.cfgForget()
@@ -552,4 +602,44 @@ func (u *userSpace) hostRefresh(id, cat, name string) (any, error) {
 	u.invalidate()
 	u.pushState()
 	return map[string]any{"ok": true, "started": false, "steps": []string{"state"}}, nil
+}
+
+// layoutAsk : organisation demandée pour le projet (en mémoire jusqu'à son écriture) ; rend le numéro du clic.
+func (u *userSpace) layoutAsk(id, layout string) uint64 {
+	u.proj.mu.Lock()
+	defer u.proj.mu.Unlock()
+	if u.proj.layoutAsk == nil {
+		u.proj.layoutAsk, u.proj.layoutSeq = map[string]string{}, map[string]uint64{}
+	}
+	u.proj.layoutSeq[id]++
+	u.proj.layoutAsk[id] = layout
+	return u.proj.layoutSeq[id]
+}
+
+func (u *userSpace) layoutCurrent(id string, seq uint64) bool {
+	u.proj.mu.Lock()
+	defer u.proj.mu.Unlock()
+	return u.proj.layoutSeq[id] == seq
+}
+
+// layoutDone : la demande seq est écrite (ou abandonnée) ; une demande plus récente reste.
+func (u *userSpace) layoutDone(id string, seq uint64) {
+	u.proj.mu.Lock()
+	defer u.proj.mu.Unlock()
+	if u.proj.layoutSeq[id] == seq {
+		delete(u.proj.layoutAsk, id)
+	}
+}
+
+// layoutWriteMu : une seule écriture de config.conf à la fois par projet.
+func (u *userSpace) layoutWriteMu(id string) *sync.Mutex {
+	u.proj.mu.Lock()
+	defer u.proj.mu.Unlock()
+	if u.proj.layoutMu == nil {
+		u.proj.layoutMu = map[string]*sync.Mutex{}
+	}
+	if u.proj.layoutMu[id] == nil {
+		u.proj.layoutMu[id] = &sync.Mutex{}
+	}
+	return u.proj.layoutMu[id]
 }

@@ -648,7 +648,7 @@ var foreignOwnerTimeout = tun.Of(5 * time.Second)
 // (session tmux vivante dans son conteneur, vue à la dernière lecture des
 // conteneurs). Sans verrou.
 func (a *App) projectOpen(path string) bool {
-	if _, open := a.openTabs.Load(path); open {
+	if _, open := a.openTabs.Load(path); open || a.local.get(core.StationIdentity(), "").hostOpenDir(path) {
 		return true
 	}
 	p := a.liveSnap.Load()
@@ -674,7 +674,7 @@ func (a *App) envLockedCheap(path string) string {
 // SANS interroger les moteurs — revérification rapide sous les verrous d'écriture, et affichage d'avance.
 func (a *App) envFastBlockers(path string) []string {
 	var out []string
-	if _, open := a.openTabs.Load(path); open {
+	if _, open := a.openTabs.Load(path); open || a.local.get(core.StationIdentity(), "").hostOpenDir(path) {
 		out = append(out, "projet ouvert dans ce launcher")
 	} else if p := a.liveSnap.Load(); p != nil && (*p)[path] { // session vivante dans un conteneur : ici ou chez un autre launcher
 		out = append(out, "projet ouvert (session vivante dans son conteneur)")

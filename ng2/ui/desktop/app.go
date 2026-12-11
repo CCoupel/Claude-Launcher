@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
 	"reflect"
 	"runtime"
 	"strings"
@@ -736,6 +737,22 @@ func (a *App) checkProjectArg(need bool, path string) error {
 	return nil
 }
 
+// configProject : l'éditeur de configuration d'un projet du poste reçoit son IDENTIFIANT (host/<catégorie>/<nom>) ; il est traduit en dossier réel ici, jamais un chemin du client.
+// Sans objet (need faux) : le chemin est rendu tel quel (vide).
+func (a *App) configProject(need bool, path string) (string, error) {
+	if !need {
+		return path, nil
+	}
+	if bn, cat, name, err := core.ParseUserProjectID(path); err == nil {
+		if dir, ok := a.local.get(core.StationIdentity(), "").hostProjectDir(bn, cat, name); ok {
+			if st, serr := os.Stat(dir); serr == nil && st.IsDir() {
+				return dir, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("projet inconnu : %s", path)
+}
+
 // knownProject : le chemin est un projet de l'arbre (sous les racines).
 func (a *App) knownProject(path string) bool {
 	p := a.projSet.Load()
@@ -1415,9 +1432,11 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 			return nil, fmt.Errorf("%s : arguments invalides : %v", method, err)
 		}
 		// le chemin d'un projet fourni par le client doit être un projet de l'arbre
-		if err := a.checkProjectArg(core.ConfigKind(in.Kind) == core.ConfProjectEnv, in.Path); err != nil {
+		dir, err := a.configProject(core.ConfigKind(in.Kind) == core.ConfProjectEnv, in.Path)
+		if err != nil {
 			return nil, err
 		}
+		in.Path = dir
 		return a.configApplyAs(web, core.ConfigKind(in.Kind), in.Path, in.MTime, in.Changes)
 	}
 	var arg struct {
@@ -1489,25 +1508,35 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 	case "clipboardRead":
 		return a.clipboardRead(), nil
 	case "configFiles": // éditeur de configuration (#117) ; Path : projet (facultatif)
-		if err := a.checkProjectArg(arg.Path != "", arg.Path); err != nil {
-			return nil, err
+		dir, err := a.configProject(arg.Path != "", arg.Path)
+		if err != nil { // liste des fichiers seulement : un chemin de l'arbre natif reste accepté (aucun contenu lu ici)
+			if cerr := a.checkProjectArg(true, arg.Path); cerr != nil {
+				return nil, err
+			}
+			dir = arg.Path
 		}
-		return core.ConfigFiles(arg.Path), nil
+		return core.ConfigFiles(dir), nil
 	case "configOpen":
-		if err := a.checkProjectArg(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path); err != nil {
+		dir, err := a.configProject(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path)
+		if err != nil {
 			return nil, err
 		}
+		arg.Path = dir
 		return a.configOpen(core.ConfigKind(arg.Kind), arg.Path)
 	case "configValidate":
-		if err := a.checkProjectArg(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path); err != nil {
+		dir, err := a.configProject(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path)
+		if err != nil {
 			return nil, err
 		}
+		arg.Path = dir
 		ps, merged := a.configCheck(core.ConfigKind(arg.Kind), arg.Path, arg.Content)
 		return map[string]any{"problems": ps, "merged": merged}, nil
 	case "configSave":
-		if err := a.checkProjectArg(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path); err != nil {
+		dir, err := a.configProject(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path)
+		if err != nil {
 			return nil, err
 		}
+		arg.Path = dir
 		return a.configSaveAs(web, core.ConfigKind(arg.Kind), arg.Path, arg.Content, arg.MTime)
 	case "configModel": // écran Réglages (#118) : fichier lu en modèle ; l'œil des secrets : fenêtre native seulement ici
 		return a.configModelFor(!web, core.ConfigKind(arg.Kind), arg.Path)

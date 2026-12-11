@@ -66,7 +66,10 @@ type userDisc struct {
 type userProjects struct {
 	probing         probeCount               // lectures de backend (probeOnce) en cours
 	flight          map[string]chan struct{} // lectures synchrones en cours, par backend
-	gen             int                      // invalidate() l'incrémente : un résultat de sondage lancé avant n'écrase jamais une relecture plus récente
+	layoutAsk       map[string]string        // projets du poste : organisation demandée, pas encore écrite (la mise en page ne l'attend pas)
+	layoutSeq       map[string]uint64
+	layoutMu        map[string]*sync.Mutex
+	gen             int // invalidate() l'incrémente : un résultat de sondage lancé avant n'écrase jamais une relecture plus récente
 	pr              *core.Prober
 	mu              sync.Mutex
 	disc            map[string]*userDisc

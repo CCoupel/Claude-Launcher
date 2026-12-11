@@ -180,10 +180,20 @@ func (u *userSpace) projectMoveInfo(a userProjArgs) (any, error) {
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
-	if _, _, ok := u.owned(a.Path); !ok {
+	host := false
+	if dir, isHost := u.hostProjectDir(bn, cat, name); isHost { // projet du poste : dossier réel, « ouvert » = onglet ou session tmux locale
+		if st, serr := os.Stat(dir); serr != nil || !st.IsDir() {
+			return map[string]any{"ok": false, "msg": "projet introuvable"}, nil
+		}
+		host = true
+	} else if _, _, ok := u.owned(a.Path); !ok {
 		return map[string]any{"ok": false, "msg": "projet introuvable"}, nil
 	}
 	open := u.term(a.Path) != nil
+	if host {
+		d, _ := u.hostProjectDir(bn, cat, name)
+		open = u.hostOpen(a.Path, d)
+	}
 	info := map[string]any{"ok": true, "base": userRootPath, "category": cat, "name": name, "key": name, "open": open, "blockers": []string{}}
 	if open {
 		info["blockers"] = []string{"le projet est ouvert : fermez-le d'abord"}
@@ -201,9 +211,18 @@ func (u *userSpace) projectMoveInfo(a userProjArgs) (any, error) {
 		}
 		dest := map[string]any{"ok": true, "key": nn, "keyChanged": nn != name, "crossDevice": false, "exists": false, "impacts": []core.MoveImpact{
 			{What: "dir", From: cat + "/" + name, To: nc + "/" + nn}}}
-		if msg := core.ValidUserProjectName(nc); msg != "" {
+		validate := core.ValidUserProjectName
+		if host { // noms de dossiers du poste (règle lâche du backend local, §5.3)
+			validate = func(n string) string {
+				if validHostName(n) {
+					return ""
+				}
+				return "nom de dossier invalide"
+			}
+		}
+		if msg := validate(nc); msg != "" {
 			dest = map[string]any{"ok": false, "field": "category", "msg": msg}
-		} else if msg := core.ValidUserProjectName(nn); msg != "" {
+		} else if msg := validate(nn); msg != "" {
 			dest = map[string]any{"ok": false, "field": "name", "msg": msg}
 		} else if nc == cat && nn == name {
 			dest = map[string]any{"ok": false, "field": "name", "msg": "même emplacement"}
@@ -487,6 +506,9 @@ func (u *userSpace) config() core.Config {
 				cfg.ProjectHideIdle[core.UserProjectID(p.Backend, p.Category, p.Project)] = p.HideIdle
 			}
 		}
+	}
+	for id, l := range u.proj.layoutAsk { // organisation demandée mais pas encore écrite : elle prime (la mise en page n'attend pas le partage)
+		cfg.ProjectLayouts[id] = l
 	}
 	return cfg
 }

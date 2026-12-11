@@ -30,7 +30,7 @@ func TestConfigEditorCalls(t *testing.T) {
 		_ = json.Unmarshal(out, &v)
 		return v
 	}
-	files, _ := a.Dispatch("configFiles", json.RawMessage(`{"path":`+strconv.Quote(ps[0])+`}`))
+	files, _ := a.Dispatch("configFiles", json.RawMessage(`{"path":`+strconv.Quote(ps[0])+`}`)) // (éditeur YAML d'un projet : identifiant du poste, TestHostEnvEditeurYAML*14)
 	if fs := files.([]core.ConfigFile); len(fs) != 4 || fs[3].Kind != core.ConfProjectEnv {
 		t.Fatalf("fichiers : %+v", files)
 	}
@@ -66,11 +66,5 @@ func TestConfigEditorCalls(t *testing.T) {
 	if b, _ := os.ReadFile(core.ConfigPath() + ".bak"); string(b) != "USAGE_REFRESH_SEC=300\n" {
 		t.Errorf(".bak : %q", b)
 	}
-	// env.yaml du projet : fusion affichée avec env-template.yaml
-	_ = os.MkdirAll(ps[0]+"/.claude-launcher", 0o755)
-	_ = os.WriteFile(ps[0]+"/.claude-launcher/env-template.yaml", []byte("image: debian:12\n"), 0o644)
-	d = call("configOpen", map[string]any{"kind": "project-env", "path": ps[0]})
-	if !strings.Contains(d["merged"].(string), "debian:12") || d["tplText"] == "" {
-		t.Errorf("env du projet : %v", d)
-	}
+
 }

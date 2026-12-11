@@ -1346,7 +1346,7 @@ func (t *projTerm) relayoutNow() {
 	defer t.pubMu.Unlock()
 	cfg := t.hs().conf() // UNE photo : signature et plan en sont tirés
 	sig := layoutSig(cfg, t.key)
-	if t.watch.layoutSig == "" || sig == t.watch.layoutSig { // jamais mise en page (le tour s'en charge), ou rien de changé
+	if sig == t.watch.layoutSig { // rien de changé (jamais mise en page : la bascule s'applique quand même tout de suite — le tour, peut-être lent, ne la défait pas : même signature)
 		return
 	}
 	if h := relayoutMid.Get(); h != nil {

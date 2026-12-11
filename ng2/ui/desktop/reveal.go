@@ -270,9 +270,11 @@ func (a *App) DispatchWebAs(c webCall, method string, raw json.RawMessage) (any,
 			Path string `json:"path"`
 		}
 		_ = json.Unmarshal(raw, &arg)
-		if err := a.checkProjectArg(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path); err != nil {
+		dir, err := a.configProject(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path)
+		if err != nil {
 			return nil, err
 		}
+		arg.Path = dir
 		return a.configModelFor(!remote, core.ConfigKind(arg.Kind), arg.Path)
 	}
 	if secretMethods[method] {
