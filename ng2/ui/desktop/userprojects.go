@@ -216,6 +216,9 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 	u.proj.probing.inc() // attendu à l'arrêt du serveur (spaceHub.releaseAll) : aucune lecture de backend ni trace rangée après lui
 	defer u.proj.probing.dec()
+	if b.Type == "host" { // backend LOCAL du poste (v8 §5.3) : l'arbre de l'identité par l'adaptateur local, pas de moteur ni de trace de conteneur
+		return u.probeHost(b)
+	}
 	began := time.Now()
 	var ps []core.UserProject
 	var derr error
@@ -255,6 +258,34 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 		derr = e.ProbeBackendError(derr)
 	}
 	return &userDisc{at: time.Now(), projects: ps, err: derr, loaded: true, down: down}
+}
+
+// hostFiles : l'interface fichiers du backend LOCAL « host » de cette identité (racine d'identité du poste) ; faux si l'instance n'est pas celle du poste.
+func (u *userSpace) hostFiles() (core.ProjectFiles, bool) {
+	st, err := core.ResolveStation()
+	if err != nil || st.Identity.ID != u.sp.ID || core.InCluster() {
+		return nil, false
+	}
+	return core.NewLocalFiles(st.Root), true
+}
+
+// probeHost : projets du backend « host » (ListProjects de l'adaptateur local) ; lecture seule, aucune trace.
+func (u *userSpace) probeHost(b core.BackendConf) *userDisc {
+	pf, ok := u.hostFiles()
+	if !ok {
+		return &userDisc{at: time.Now(), err: errors.New("backend local indisponible"), loaded: true}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	refs, err := pf.ListProjects(ctx)
+	if err != nil {
+		return &userDisc{at: time.Now(), err: err, loaded: true}
+	}
+	ps := make([]core.UserProject, 0, len(refs))
+	for _, r := range refs {
+		ps = append(ps, core.UserProject{Backend: b.Name, Kind: "host", Category: r.Cat, Project: r.Proj})
+	}
+	return &userDisc{at: time.Now(), projects: ps, loaded: true}
 }
 
 func (u *userSpace) invalidate() {
