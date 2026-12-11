@@ -353,8 +353,11 @@ func withTrustRefresh(proj string, write func() ([]byte, error)) error {
 		if t, ok := before["env-template.yaml"]; ok {
 			files["env-template.yaml"] = t // celui d'avant l'écriture : s'il a changé depuis, le sceau ne vaut plus pour le disque → pending
 		}
-		if decision == TrustIgnored { // socle gardé = image des octets écrits (le launcher change le socle courant)
-			if sp, perr := parseEnvFile(written, "env.yaml"); perr == nil && sp.Image != "" {
+		if decision == TrustIgnored {
+			// « ignoré » = socle seul : l'image du DÉPÔT n'y entre jamais. Le socle ne change que si l'écriture du launcher a CHANGÉ l'image (choix explicite de l'utilisateur dans F2) ;
+			// une écriture qui laisse l'image du dépôt telle quelle garde le socle du sceau.
+			prev, _ := parseEnvFile(before["env.yaml"], "env.yaml")
+			if sp, perr := parseEnvFile(written, "env.yaml"); perr == nil && sp.Image != "" && sp.Image != prev.Image {
 				image = sp.Image
 			}
 		}

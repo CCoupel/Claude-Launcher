@@ -255,7 +255,7 @@ func TestWebClientCannotChangeDesktopWeb(t *testing.T) {
 	// édition de texte : desktop_web changé → refusé ; autre réglage → permis
 	cur, _ := os.ReadFile(core.BackendsPath())
 	bad := strings.Replace(string(cur), "listen: off }\n", "listen: \"0.0.0.0:8770\", allow_lan: true }\n", 2)
-	res, err := a.DispatchFrom(originWeb, "configSave", args(map[string]any{"kind": "backends.yaml", "content": bad, "mtime": mt()}))
+	res, err := platformConfig(a, true, "configSave", args(map[string]any{"kind": "backends.yaml", "content": bad, "mtime": mt()}))
 	if !refused(res, err) {
 		t.Errorf("configSave de desktop_web depuis le web : %v %v", res, err)
 	}
@@ -272,10 +272,9 @@ func TestWebClientCannotChangeDesktopWeb(t *testing.T) {
 		t.Errorf("backends.yaml modifié par configApply web : %s", now)
 	}
 	// un autre réglage reste permis au client web
-	res, err = a.DispatchFrom(originWeb, "configApply", args(map[string]any{"kind": "backends.yaml", "mtime": mt(), "changes": []map[string]any{
+	res, err = platformConfig(a, true, "configApply", args(map[string]any{"kind": "backends.yaml", "mtime": mt(), "changes": []map[string]any{
 		{"op": "set", "at": []string{"defaults", "image"}, "value": "docker.io/library/debian:12"}}}))
-	// v8 (#299 tâche 6) : « backends.yaml » vise le fichier de l'identité, plus celui de la plateforme — plus d'édition plateforme dans l'UI
-	if err != nil {
+	if err != nil || res.(map[string]any)["saved"] != true {
 		t.Errorf("autre réglage depuis le web : %v %v", res, err)
 	}
 	// la fenêtre, elle, peut modifier desktop_web

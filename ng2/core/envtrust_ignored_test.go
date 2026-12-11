@@ -61,3 +61,33 @@ func TestIgnoreSuitLeProjetDeplace(t *testing.T) {
 		t.Fatalf("%+v état=%s", r, EnvTrust(r.Path))
 	}
 }
+
+// F2 sur un projet « ignoré » : l'image du DÉPÔT n'entre jamais dans le socle ; seul un changement explicite d'image par le launcher le fait évoluer.
+func TestF2SurIgnoreNeReprendJamaisLImageDuDepot(t *testing.T) {
+	ResetStationForTest()
+	t.Cleanup(ResetStationForTest)
+	t.Setenv("CL_ROOT_BASE", t.TempDir())
+	t.Setenv(IdentityVar, "local-admin")
+	d := sealedProject(t, "image: repo-image:1\nsetup:\n  - evil\n")
+	if _, err := MarkEnvPending(d, "https://github.com/a/b.git", "ubuntu:24.04"); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := EnvTrustInfoFor(d)
+	if _, err := AnswerEnvTrust(d, "ignore", info.SHA); err != nil {
+		t.Fatal(err)
+	}
+	// F2 qui laisse l'image du dépôt telle quelle (même valeur) : le socle du sceau reste
+	if err := ApplyExec(d, "repo-image:1", "srv1"); err != nil {
+		t.Fatal(err)
+	}
+	if e, err := LoadEnv(d); err != nil || EnvTrust(d) != TrustIgnored || e.Image != "ubuntu:24.04" || len(e.Setup) != 0 {
+		t.Errorf("socle altéré par l'image du dépôt : %s %+v %v", EnvTrust(d), e, err)
+	}
+	// choix explicite d'une autre image : le socle suit
+	if err := ApplyExec(d, "fedora:40", "srv1"); err != nil {
+		t.Fatal(err)
+	}
+	if e, err := LoadEnv(d); err != nil || EnvTrust(d) != TrustIgnored || e.Image != "fedora:40" {
+		t.Errorf("choix explicite non suivi : %s %+v %v", EnvTrust(d), e, err)
+	}
+}

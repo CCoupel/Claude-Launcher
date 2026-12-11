@@ -157,7 +157,7 @@ func stationRoots(st Station, roots []string, rootBase string) ([]string, error)
 		switch {
 		case samePath(filepath.Clean(r), def):
 			r = want
-		case !within(st.Root, r):
+		case !within(st.Root, r) || !within(realPathLoose(st.Root), realPathLoose(r)): // lexical ET réel : un lien sous la racine vers une autre identité est refusé
 			return nil, fmt.Errorf("racine de projets %q hors de la racine d'identité %q : refusée en mode B (identité %s, source %s)", r, st.Root, st.Identity.ID, st.Source)
 		}
 		if !slicesContains(out, r) {
@@ -168,6 +168,23 @@ func stationRoots(st Station, roots []string, rootBase string) ([]string, error)
 		out = []string{want}
 	}
 	return out, nil
+}
+
+// realPathLoose : chemin réel de p ; la partie qui n'existe pas encore est gardée telle quelle (EvalSymlinks du plus long préfixe existant).
+func realPathLoose(p string) string {
+	p = filepath.Clean(p)
+	rest := ""
+	for cur := p; ; {
+		if r, err := filepath.EvalSymlinks(cur); err == nil {
+			return filepath.Join(r, rest)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return p
+		}
+		rest = filepath.Join(filepath.Base(cur), rest)
+		cur = parent
+	}
 }
 
 func within(root, p string) bool {

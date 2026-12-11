@@ -853,9 +853,14 @@ func (w *webBridge) handler() http.Handler {
 					_ = w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: "backend.refused", Target: op, Reason: cat, OK: false, Err: "refused"})
 				}
 			}
-			if cls, _ := core.ClassOf(req.Method); cls == core.ClassR1 && sp.IsAdmin() && w.audit != nil && id != nil && core.R1Allowed(w.access, id) {
-				// écriture R1 d'une identité admin (page Backends) : l'INTENTION est journalisée avant l'exécution ; journal inaccessible : refusée
-				if aerr := w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: req.Method, Target: userTarget(req.Method, req.Args), OK: true, Phase: "intent"}); aerr != nil {
+			if cls, _ := core.ClassOf(req.Method); cls == core.ClassR1 && sp.IsAdmin() && w.audit != nil && core.R1Allowed(w.access, id) {
+				// écriture R1 d'une identité admin (page Backends) : l'INTENTION est journalisée avant l'exécution, aussi sans identité de proxy (mode jeton : propriétaire du poste) ;
+				// journal inaccessible : refusée (échec fermé)
+				user, role := "", core.RoleAdmin
+				if id != nil {
+					user, role = id.Login, id.Role
+				}
+				if aerr := w.audit.Record(core.AuditEntry{User: user, Role: role, Src: requestSource(r), Method: req.Method, Target: userTarget(req.Method, req.Args), OK: true, Phase: "intent"}); aerr != nil {
 					rw.Header().Set("Content-Type", "application/json")
 					_ = json.NewEncoder(rw).Encode(map[string]any{"result": map[string]any{"ok": false, "msg": aerr.Error()}})
 					return

@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -72,5 +73,33 @@ func TestStationRootsModeB(t *testing.T) {
 	a, _ := StationOf("", "", "", filepath.Join(stBase, "github-5"), stHome, "u")
 	if got, err := stationRoots(a, []string{stBase}, filepath.Join(stBase, "github-5")); err != nil || got[0] != stBase {
 		t.Errorf("mode A inchangé : %v %v", got, err)
+	}
+}
+
+// Un lien symbolique sous la racine d'identité vers une autre identité : refusé (chemin RÉEL comparé, pas seulement lexical).
+func TestStationRootsRefuseUnLienVersUneAutreIdentite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("liens symboliques : droits propres à Windows")
+	}
+	base := t.TempDir()
+	mine, other := filepath.Join(base, "local-admin"), filepath.Join(base, "github-5")
+	for _, d := range []string{filepath.Join(mine, "PROJETS"), filepath.Join(other, "PROJETS")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(mine, "volé")
+	if err := os.Symlink(filepath.Join(other, "PROJETS"), link); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := StationOf("local-admin", "", "", base, "/h", "u")
+	if _, err := stationRoots(st, []string{link}, base); err == nil || !strings.Contains(err.Error(), "refusée") {
+		t.Errorf("lien vers une autre identité accepté : %v", err)
+	}
+	if _, err := stationRoots(st, []string{filepath.Join(mine, "PROJETS")}, base); err != nil {
+		t.Errorf("racine réelle de l'identité refusée : %v", err)
+	}
+	if _, err := stationRoots(st, []string{filepath.Join(mine, "PROJETS", "pas-encore")}, base); err != nil {
+		t.Errorf("sous-dossier à créer refusé : %v", err)
 	}
 }
