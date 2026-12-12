@@ -65,3 +65,9 @@
 Maquettes retenues (version sans onglets) : `v7.2.0/ui/backend_settings__compagnon.html`, `v7.2.0/ui/project_delete__compagnon.html`, `v7.2.0/architecture/user_backend__compagnon_fichiers.html` ; brouillons `*.propositions.html` conservés dans `_work/mockup/v7.2.0/`.
 
 Contrainte M1 (compagnon, écran 5 « .claude visible », décision utilisateur) : le repli « volume entier » est signalé par une ligne d'info ℹ.
+
+## admin_accounts
+- Un compte listé dans `auth.admins` / `auth.users` (Helm) ne peut pas être suspendu ni changé de rôle depuis l'interface ; ses limites restent modifiables. Suspension/révocation arrêtent automatiquement ses projets en marche. Les admins sont soumis aux limites comme tout compte. _(v8.1.0, M1 C, P2/P3/P4)_
+
+## user_vault
+- Seuls les jetons (claude, GitHub, `approval.key`) sont chiffrés ; kubeconfig et certificats TLS restent en clair (pas de volume mémoire ni copie éphémère). Windows : clé protégée par DPAPI. _(v8.1.0, M6 A, P5/P6)_

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<!--
+mockup:
+  composant: project_settings
+  feature: jeton_claude
+  version: 8.1.0
+  type: ui
+  issue: "#287"
+  validee_le: 2026-12-12
+  proposition_retenue: "A — Boîte dans Exécution"
+  complete: ["docs/mockup/v6.6.0/ui/config_ui__element_cache.html"]
+  remplace: []
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>M4 · project_settings</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--type:#2f6fed;--fg:#1c2330;--bg:#fff;--soft:#f4f6fa;--line:#d9dee8;--ok:#1e8e4e}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--fg);background:var(--soft);border-top:6px solid var(--type)}
+header,main,.fb{max-width:1100px;margin:0 auto;padding:0 20px}
+h1{font-size:1.3rem;margin:16px 0 2px}.sub{color:#5b6677;margin:0 0 12px;font-size:.9rem}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 0}
+.tab{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#e6eaf2;border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer;font-weight:600}
+.tab.act{background:var(--bg)}
+.tab.pick{outline:2px solid var(--ok)}
+.tab label{display:flex;align-items:center;gap:4px;font-weight:400;font-size:.8rem;color:#3d4757;cursor:pointer}
+.tab input{accent-color:var(--ok);width:16px;height:16px;margin:0}
+.panel{display:none;background:var(--bg);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:16px}
+.panel.act{display:block}
+.parti{margin:0 0 12px;color:#3d4757;font-size:.9rem}
+.fb{margin:0 auto 4px}
+.fb label.t{display:block;font-weight:600;margin-bottom:4px}
+.fb textarea{width:100%;min-height:90px;resize:vertical;font:inherit;font-size:.9rem;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px}
+.bar{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.bar button{font:inherit;font-size:.85rem;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer}
+#sel{font-size:.85rem;color:#3d4757}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1c2330;color:#fff;padding:8px 14px;border-radius:6px;opacity:0;transition:.2s}
+#toast.show{opacity:1}
+
+/* ── fenêtre de Réglages (style sombre « .app » validé, v7.2.0 backend_settings ; élément caché : v6.6.0 config_ui) ── */
+.app{--bg:#0F1217;--panel:#12151B;--ch:#1E232C;--l:#1F242D;--l2:#262C36;--tx:#E6E8EC;--tx2:#C9CED6;--mu:#8B93A1;--dim:#5B6372;--gr:#6EE7A8;--ye:#F5D76B;--or:#F0A868;--re:#F87171;--bl:#7AA7FF;--in:#0A0C10;--ac:#60CDFF;--hl:rgba(96,205,255,.16);--pu:#C4A1FF;
+ background:var(--bg);color:var(--tx);font:13px/1.45 "Segoe UI",Inter,system-ui,sans-serif;border-radius:8px;padding:12px;margin:10px 0 16px;border:1px solid #333}
+.app .cap{font:600 12px system-ui;color:#9aa;margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em}
+.app .win{border:1px solid var(--l2);border-radius:8px;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+.app .wt{background:var(--ch);padding:7px 12px;font-weight:600;display:flex;gap:10px;align-items:center}
+.app .wt .sp{flex:1}.app .wt .url{font:400 11.5px monospace;color:var(--or)}
+.app .wg{display:grid;grid-template-columns:190px 1fr;min-height:360px}
+.app .rail{background:var(--panel);border-right:1px solid var(--l2);padding:6px 0}
+.app .rail .sh{padding:8px 12px 3px;color:var(--mu);font-size:11.5px;font-weight:600}
+.app .rail .it{padding:4px 12px 4px 22px;color:var(--tx2)}
+.app .rail .it.on{background:var(--hl);color:var(--tx);box-shadow:inset 3px 0 0 var(--ac)}
+.app .pg{padding:10px 14px}
+.app .ph{display:flex;gap:10px;align-items:baseline;margin:0 0 8px}.app .ph b{font-size:14px}
+.app .file{font:11px monospace;color:var(--dim)}
+.app .box{border:1px solid var(--l2);border-radius:6px;overflow:hidden;margin-bottom:10px}
+.app .box>.bh{background:var(--ch);padding:5px 10px;font-weight:600;display:flex;gap:8px;align-items:center}
+.app .box>.bh .sp{flex:1}
+.app .box>.bb{padding:10px}
+.app .box.fold>.bh{font-weight:400;color:var(--tx2)}
+.app .form{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:start}
+.app .form>label{color:var(--tx2);padding-top:3px}
+.app .in{display:inline-block;background:var(--in);border:1px solid var(--l2);border-radius:4px;padding:3px 7px;font:12px monospace;color:var(--tx)}
+.app .in.ro{opacity:.6}
+.app .hint{color:var(--mu);font-size:11.5px}
+.app .btn{display:inline-block;background:var(--ch);color:var(--tx);border:1px solid var(--l2);border-radius:5px;padding:2px 8px;font-size:12px;white-space:nowrap}
+.app .btn.pri{background:#3A2818;border-color:var(--or);color:var(--or);font-weight:600}
+.app .btn.dg{background:#3A1818;border-color:var(--re);color:var(--re);font-weight:600}
+.app .btn.dis{opacity:.4}
+.app .g{color:var(--gr)}.app .y{color:var(--ye)}.app .o{color:var(--or)}.app .re{color:var(--re)}.app .d{color:var(--dim)}.app .m{color:var(--mu)}
+.app .sec{display:flex;align-items:center;gap:6px;background:var(--in);border:1px solid var(--l2);border-radius:5px;padding:3px 8px;min-height:28px;font:12px monospace;flex:1;min-width:0}
+.app .sec .ph2{color:var(--dim);font-family:inherit}
+.app .sec .eye{margin-left:auto;color:var(--mu);font-family:system-ui;opacity:.35;cursor:not-allowed}
+.app .secrow{display:flex;gap:8px;align-items:center}
+.app .used{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 10px;border-radius:5px;background:#16202B;border:1px solid #2c4f66;font-size:13px}
+.app .used b{font-size:13.5px}
+.app .eff{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;padding:1px 7px;border-radius:9px;border:1px solid #54447a;color:var(--pu);white-space:nowrap;font-weight:400;cursor:help}
+.app .fe{margin-top:8px;padding:5px 10px;border-radius:5px;font-size:12.5px}
+.app .fe.err{border:1px solid var(--re);color:var(--re)}.app .fe.ok{border:1px solid #2c5a43;color:var(--gr)}
+.app .note{border-left:3px solid var(--ac);background:var(--panel);padding:6px 10px;color:var(--tx2);font-size:12px;border-radius:0 5px 5px 0;margin-top:8px}
+.app .note.w{border-color:var(--or)}.app .note.e{border-color:var(--re)}
+.app .band{display:flex;gap:10px;align-items:center;background:#1B2533;border:1px solid #2c4f66;border-radius:5px;padding:6px 10px;margin:0 0 10px;font-size:12.5px}
+.app .radio{display:flex;flex-direction:column;gap:3px}
+.app .ord{border-collapse:collapse;width:100%;font-size:12.5px}
+.app .ord td{padding:4px 6px;border-top:1px solid var(--l)}.app .ord tr.act td{background:#16202B}
+.app .ord td:first-child{color:var(--mu);width:22px}
+.app .foot{display:flex;gap:8px;align-items:center;justify-content:flex-end;border-top:1px solid var(--l2);padding:7px 12px;background:var(--panel)}
+.app .foot .sp{flex:1}
+.app .new{outline:2px dashed #60CDFF;outline-offset:2px;border-radius:4px}
+.legend{font-size:.85rem;color:#3d4757;margin:4px 0 8px}.legend span{outline:2px dashed #60CDFF;padding:0 4px;border-radius:3px}
+.states{font-size:.85rem;color:#3d4757;margin:0 0 6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>M4 · project_settings — jeton claude du projet <span style="font-weight:400;color:#5b6677">(v8.1.0 · version retenue : A — Boîte dans Exécution)</span></h1>
+  <p class="sub">Choix de l'utilisateur (GATE 2, 2026-12-12) : A, sans commentaire. Décision intégrée : P7 (jeton injecté <code>CLAUDE_CODE_OAUTH_TOKEN</code>, ordre projet &gt; utilisateur &gt; poste, chiffré dans le coffre).</p>
+</header>
+<main>
+<section class="panel act" data-proposition="A"><p class="legend">Éléments nouveaux : <span>pointillés bleus</span>. Le reste est l'existant (Réglages › espace « 📁 mon-projet »). Boîte reprise de « Mes paramètres › Launcher › Claude (consommation) » : champ masqué vidé après envoi, jamais réaffiché, œil grisé, « saisir pour remplacer », Enregistrer / Supprimer, vérification par le serveur. Pastille ◆ sessions claude : survoler pour la bulle.</p><div class="app"><p class="cap">État 1 — aucun jeton propre : le projet utilise ton jeton (Mes paramètres)</p><div class="win"><div class="wt">⚙ Réglages <span class="sp"></span><span class="m">✕</span></div><div class="wg"><nav class="rail"><div class="sh">👤 Mes paramètres</div><div class="it">Backends</div><div class="it">Pools</div><div class="it">Défauts</div><div class="it">Launcher</div><div class="it">Conteneurs</div><div class="sh">📁 mon-projet</div><div class="it">Affichage</div><div class="it on">Exécution</div><div class="it">Environnement</div></nav><div class="pg"><div class="ph"><b>Exécution</b><span class="file">projects.json · objet du projet <span class="new">· coffre : _claude/projects/&lt;projet&gt;/token</span></span></div><div class="box"><div class="bh">Exécution</div><div class="bb"><div class="form"><label>Backend</label><div><span class="in ro">k8s-perso ▾</span> <span class="hint">Un projet garde son backend. Pour en changer, créez un nouveau projet puis supprimez l'ancien.</span></div><label>Image de base</label><div><span class="in">debian:12 ▾</span> <span class="hint">ignorée pour le backend host</span></div></div></div></div><div class="box new"><div class="bh">Connexion claude<span class="sp"></span><span class="eff" title="sessions claude : appliqué aux sessions ouvertes de ce projet (sa propagation est automatique) ; un claude déjà lancé le prend à sa relance (/exit puis claude, ou « Rafraîchir » la carte).">◆ sessions claude</span> <span class="d" style="font-weight:400">claude setup-token · coffre</span></div><div class="bb"><div class="form"><label>Jeton utilisé</label><div><div class="used new"><span class="m">Jeton utilisé :</span> <b class="g">ton jeton (Mes paramètres)</b><span class="m">· empreinte 3f9a…c21 · collé le 02/11/2026</span></div><div class="hint">ordre : ce projet › ton jeton (Mes paramètres) › poste (identifiants du hub) › aucun</div></div><label>Jeton claude du projet</label><div><div class="secrow"><span class="sec"><span class="ph2">colle un jeton propre à ce projet (claude setup-token)</span><span class="eye" title="révélation refusée : un jeton claude n'est jamais réaffiché">👁</span></span><span class="btn pri">Enregistrer le jeton</span></div></div><label></label><div><span class="hint">aucun jeton propre : les sessions de ce projet utilisent ton jeton (Mes paramètres).</span></div><label></label><div><span class="d" style="font-size:11.5px">Sur ton poste : claude setup-token, puis colle le jeton (sk-ant-oat01-…). Il vaut environ 1 an ; regénérer un jeton révoque le précédent. Prioritaire sur ton jeton pour ce projet seulement ; supprimé avec le projet, déplacé avec lui ; stocké chiffré dans ton coffre (#279).</span></div></div></div></div><div class="box fold"><div class="bh">▸ Options du pod</div></div><div class="box fold"><div class="bh">▸ <span class="re">Supprimer le projet</span><span class="sp"></span><span class="hint new">supprime aussi son jeton claude</span></div></div></div></div><div class="foot"><span class="hint">Le jeton s'enregistre par son bouton, tout de suite ; « Enregistrer » ne vaut que pour les autres champs.</span><span class="sp"></span><span class="btn">Annuler</span><span class="btn pri dis">Enregistrer</span></div></div></div><div class="app"><p class="cap">État 2 — jeton propre enregistré le 12/12/2026 : source « ce projet »</p><div class="win"><div class="wt">⚙ Réglages <span class="sp"></span><span class="m">✕</span></div><div class="wg"><nav class="rail"><div class="sh">👤 Mes paramètres</div><div class="it">Backends</div><div class="it">Pools</div><div class="it">Défauts</div><div class="it">Launcher</div><div class="it">Conteneurs</div><div class="sh">📁 mon-projet</div><div class="it">Affichage</div><div class="it on">Exécution</div><div class="it">Environnement</div></nav><div class="pg"><div class="ph"><b>Exécution</b><span class="file">projects.json · objet du projet <span class="new">· coffre : _claude/projects/&lt;projet&gt;/token</span></span></div><div class="box"><div class="bh">Exécution</div><div class="bb"><div class="form"><label>Backend</label><div><span class="in ro">k8s-perso ▾</span> <span class="hint">Un projet garde son backend. Pour en changer, créez un nouveau projet puis supprimez l'ancien.</span></div><label>Image de base</label><div><span class="in">debian:12 ▾</span> <span class="hint">ignorée pour le backend host</span></div></div></div></div><div class="box new"><div class="bh">Connexion claude<span class="sp"></span><span class="eff" title="sessions claude : appliqué aux sessions ouvertes de ce projet (sa propagation est automatique) ; un claude déjà lancé le prend à sa relance (/exit puis claude, ou « Rafraîchir » la carte).">◆ sessions claude</span> <span class="d" style="font-weight:400">claude setup-token · coffre</span></div><div class="bb"><div class="form"><label>Jeton utilisé</label><div><div class="used new"><span class="m">Jeton utilisé :</span> <b class="g">ce projet</b><span class="m">· empreinte 7b1e…d09 · enregistré le 12/12/2026</span></div><div class="hint">ordre : ce projet › ton jeton (Mes paramètres) › poste (identifiants du hub) › aucun</div></div><label>Jeton claude du projet</label><div><div class="secrow"><span class="sec">•••••••••••• <span class="ph2">saisir pour remplacer</span><span class="eye" title="révélation refusée : un jeton claude n'est jamais réaffiché">👁</span></span><span class="btn pri">Enregistrer le jeton</span></div></div><label></label><div><span class="hint">enregistré · empreinte SHA256 7b1e…d09 · collé le 12/12/2026 (il y a moins d'un mois) · valable environ 1 an — jamais réaffiché : colle un nouveau jeton pour le remplacer · </span><span class="btn dg">Supprimer</span> <span class="hint">(retour au jeton de Mes paramètres)</span></div><label></label><div><span class="d" style="font-size:11.5px">Sur ton poste : claude setup-token, puis colle le jeton (sk-ant-oat01-…). Il vaut environ 1 an ; regénérer un jeton révoque le précédent. Prioritaire sur ton jeton pour ce projet seulement ; supprimé avec le projet, déplacé avec lui ; stocké chiffré dans ton coffre (#279).</span></div></div><div class="fe ok">✓ Jeton claude du projet enregistré : pris par les 2 sessions ouvertes de mon-projet.</div></div></div><div class="box fold"><div class="bh">▸ Options du pod</div></div><div class="box fold"><div class="bh">▸ <span class="re">Supprimer le projet</span><span class="sp"></span><span class="hint new">supprime aussi son jeton claude</span></div></div></div></div><div class="foot"><span class="hint">Le jeton s'enregistre par son bouton, tout de suite ; « Enregistrer » ne vaut que pour les autres champs.</span><span class="sp"></span><span class="btn">Annuler</span><span class="btn pri dis">Enregistrer</span></div></div></div><div class="app"><p class="cap">État 3 — accès web distant : saisie possible, œil grisé ; vérification refusée</p><div class="win"><div class="wt">⚙ Réglages <span class="sp"></span><span class="url">🌐 accès web distant (adresse publique)</span><span class="m">✕</span></div><div class="wg"><nav class="rail"><div class="sh">👤 Mes paramètres</div><div class="it">Backends</div><div class="it">Pools</div><div class="it">Défauts</div><div class="it">Launcher</div><div class="it">Conteneurs</div><div class="sh">📁 mon-projet</div><div class="it">Affichage</div><div class="it on">Exécution</div><div class="it">Environnement</div></nav><div class="pg"><div class="ph"><b>Exécution</b><span class="file">projects.json · objet du projet <span class="new">· coffre : _claude/projects/&lt;projet&gt;/token</span></span></div><div class="box"><div class="bh">Exécution</div><div class="bb"><div class="form"><label>Backend</label><div><span class="in ro">k8s-perso ▾</span> <span class="hint">Un projet garde son backend. Pour en changer, créez un nouveau projet puis supprimez l'ancien.</span></div><label>Image de base</label><div><span class="in">debian:12 ▾</span> <span class="hint">ignorée pour le backend host</span></div></div></div></div><div class="box new"><div class="bh">Connexion claude<span class="sp"></span><span class="eff" title="sessions claude : appliqué aux sessions ouvertes de ce projet (sa propagation est automatique) ; un claude déjà lancé le prend à sa relance (/exit puis claude, ou « Rafraîchir » la carte).">◆ sessions claude</span> <span class="d" style="font-weight:400">claude setup-token · coffre</span></div><div class="bb"><div class="form"><label>Jeton utilisé</label><div><div class="used new"><span class="m">Jeton utilisé :</span> <b class="g">ton jeton (Mes paramètres)</b><span class="m">· empreinte 3f9a…c21 · collé le 02/11/2026</span></div><div class="hint">ordre : ce projet › ton jeton (Mes paramètres) › poste (identifiants du hub) › aucun</div></div><label>Jeton claude du projet</label><div><div class="secrow"><span class="sec"><span class="ph2">colle un jeton propre à ce projet (claude setup-token)</span><span class="eye" title="indisponible à distance : un jeton claude n'est jamais réaffiché">👁</span></span><span class="btn pri">Enregistrer le jeton</span></div></div><label></label><div><span class="hint">aucun jeton propre : les sessions de ce projet utilisent ton jeton (Mes paramètres).</span></div><label></label><div><span class="d" style="font-size:11.5px">Sur ton poste : claude setup-token, puis colle le jeton (sk-ant-oat01-…). Il vaut environ 1 an ; regénérer un jeton révoque le précédent. Prioritaire sur ton jeton pour ce projet seulement ; supprimé avec le projet, déplacé avec lui ; stocké chiffré dans ton coffre (#279).</span></div></div><div class="fe err">✗ jeton refusé (401) : rien n'a été enregistré</div><div class="note e">Accès web distant : 👁 indisponible à distance (révélation refusée). La saisie reste possible : le jeton est envoyé au serveur, vérifié, puis le champ est vidé.</div></div></div><div class="box fold"><div class="bh">▸ Options du pod</div></div><div class="box fold"><div class="bh">▸ <span class="re">Supprimer le projet</span><span class="sp"></span><span class="hint new">supprime aussi son jeton claude</span></div></div></div></div><div class="foot"><span class="hint">Le jeton s'enregistre par son bouton, tout de suite ; « Enregistrer » ne vaut que pour les autres champs.</span><span class="sp"></span><span class="btn">Annuler</span><span class="btn pri dis">Enregistrer</span></div></div></div></section>
+</main>
+</body>
+</html>

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<!--
+mockup:
+  composant: project_limits
+  feature: refus_limites
+  version: 8.1.0
+  type: ui
+  issue: "#246"
+  validee_le: 2026-12-12
+  proposition_retenue: "B — Compteurs dans l'arbre"
+  complete: []
+  remplace: []
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>M3 · project_limits</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--type:#2f6fed;--fg:#1c2330;--bg:#fff;--soft:#f4f6fa;--line:#d9dee8;--ok:#1e8e4e}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--fg);background:var(--soft);border-top:6px solid var(--type)}
+header,main,.fb{max-width:1100px;margin:0 auto;padding:0 20px}
+h1{font-size:1.3rem;margin:16px 0 2px}.sub{color:#5b6677;margin:0 0 12px;font-size:.9rem}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 0}
+.tab{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#e6eaf2;border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer;font-weight:600}
+.tab.act{background:var(--bg)}
+.tab.pick{outline:2px solid var(--ok)}
+.tab label{display:flex;align-items:center;gap:4px;font-weight:400;font-size:.8rem;color:#3d4757;cursor:pointer}
+.tab input{accent-color:var(--ok);width:16px;height:16px;margin:0}
+.panel{display:none;background:var(--bg);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:16px}
+.panel.act{display:block}
+.parti{margin:0 0 12px;color:#3d4757;font-size:.9rem}
+.fb{margin:0 auto 4px}
+.fb label.t{display:block;font-weight:600;margin-bottom:4px}
+.fb textarea{width:100%;min-height:90px;resize:vertical;font:inherit;font-size:.9rem;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px}
+.bar{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.bar button{font:inherit;font-size:.85rem;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer}
+#sel{font-size:.85rem;color:#3d4757}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1c2330;color:#fff;padding:8px 14px;border-radius:6px;opacity:0;transition:.2s}
+#toast.show{opacity:1}
+
+/* ── Interface du launcher (style sombre « .app », repris de project_tree / project_delete) ── */
+.legend{font-size:.85rem;color:#3d4757;margin:4px 0 8px}.legend span{outline:2px dashed #60CDFF;padding:0 4px;border-radius:3px}
+.rules{font-size:.85rem;color:#3d4757;margin:4px 0 0;padding-left:20px}.rules li{margin:2px 0}
+.app{--bg:#0F1217;--deep:#0B0D11;--ch:#1E232C;--l:#1F242D;--l2:#262C36;--tx:#E6E8EC;--tx2:#C9CED6;--mu:#8B93A1;--dim:#5B6372;--gr:#6EE7A8;--ye:#F5D76B;--or:#F0A868;--re:#F87171;--bl:#7AA7FF;--ac:#60CDFF;--in:#0A0C10;
+ background:var(--deep);color:var(--tx);font:13px/1.45 "Segoe UI",Inter,system-ui,sans-serif;border-radius:8px;padding:12px;margin:10px 0 16px;border:1px solid #333}
+.app .cap{font:600 12px system-ui;color:#9aa;margin:0 0 6px;text-transform:uppercase;letter-spacing:.04em}
+.app .ctx{color:var(--mu);font-size:12px;margin:0 0 8px}
+.app .win{border:1px solid var(--l2);border-radius:8px;overflow:hidden;background:var(--bg)}
+.app .tbar{display:flex;align-items:center;gap:4px;background:var(--deep);border-bottom:1px solid var(--l2);padding:4px 6px 0}
+.app .tl{border:1px solid var(--l2);border-radius:10px;padding:0 9px;margin-bottom:4px;font-weight:600;color:var(--tx2)}
+.app .vs{width:1px;height:16px;background:var(--l2);margin:0 4px 4px}
+.app .pt{padding:2px 10px;border-radius:5px 5px 0 0;color:var(--tx2);border:1px solid transparent;border-bottom:none}
+.app .pt.on{background:var(--bg);border-color:var(--l2);color:#fff}
+.app .sp{flex:1}
+.app .tico{color:var(--mu);padding:0 6px 4px}
+.app .body{position:relative;display:flex;min-height:440px}
+.app .nav{width:270px;flex:none;background:var(--deep);border-right:1px solid var(--l);padding:6px 4px}
+.app .newproj{padding:6px 12px;color:var(--or);font-weight:500;border-bottom:1px solid var(--l);margin-bottom:4px}
+.app .newproj.off{color:var(--dim)}
+.app .row{position:relative;display:flex;align-items:center;gap:3px;height:20px;line-height:20px;padding:0 6px 0 2px;border-radius:3px;white-space:nowrap}
+.app .row.cur{background:rgba(96,205,255,.16)}
+.app .row.cur::before{content:"";position:absolute;left:0;top:50%;width:3px;height:11px;margin-top:-5.5px;border-radius:2px;background:var(--ac)}
+.app .row.open{background:rgba(31,79,209,.7)}
+.app .row.open .nm{font-weight:700;color:#fff}
+.app .ind{flex:none}
+.app .chev{width:10px;flex:none;color:#9AA3B2;font-size:9px;text-align:center}
+.app .dot{width:12px;flex:none;text-align:center;font-size:12px}
+.app .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.app .row.root .nm,.app .row.cat .nm{font-weight:600;color:var(--tx2)}
+.app .row.stopped .nm{color:var(--mu)}
+.app .st{flex:none;font-size:11px;color:var(--dim);margin-left:4px}
+.app .nb{flex:none;font-size:11px;color:var(--dim)}
+.app .counters{display:flex;gap:6px;flex-wrap:wrap;padding:2px 8px 7px;border-bottom:1px solid var(--l);margin-bottom:4px;font-size:11.5px}
+.app .cnt{padding:0 7px;border-radius:9px;border:1px solid var(--l2);color:var(--tx2)}
+.app .cnt.full{border-color:#6a4a2c;background:#3A2818;color:var(--or);font-weight:600}
+.app .main{flex:1;min-width:0;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.app .card{border:1px solid var(--l2);border-radius:6px;overflow:hidden}
+.app .card .ch{padding:5px 10px;background:var(--ch);font-weight:600}
+.app .card .cb{padding:7px 10px;font-size:12px;line-height:1.55}
+.app .kv{display:grid;grid-template-columns:110px 1fr;gap:2px 8px}
+.app .kv span:nth-child(odd){color:var(--mu)}
+.app .bandeau{border:1px solid var(--re);border-radius:6px;padding:4px 10px;background:#3A1818;color:#ffc4c4;font-size:12px;line-height:1.45;display:flex;gap:8px;align-items:center}
+.app .bandeau b{color:var(--re)}
+.app .bandeau .x{margin-left:auto;color:var(--mu)}
+.app .ov{position:absolute;inset:0;background:rgba(5,6,9,.62);display:flex;align-items:flex-start;justify-content:center;padding-top:26px}
+.app .modal{background:#161A21;border:1px solid var(--l2);border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.6);width:540px;max-width:94%;padding:14px 16px}
+.app .modal.wide{width:780px;padding:0;display:flex;overflow:hidden;min-height:360px}
+.app .modal h2{font-size:15px;margin:0 0 8px}
+.app .mcap{font-weight:600;color:var(--tx2);margin:10px 0 4px}
+.app .srccards{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.app .srccards .c{border:1px solid var(--l2);border-radius:6px;padding:5px 7px;font-size:11px;color:var(--mu)}
+.app .srccards .c.on{border-color:var(--ac)}
+.app .srccards h4{margin:0 0 2px;font-size:12px;color:var(--tx)}
+.app .form{display:grid;grid-template-columns:100px 1fr;gap:5px 10px;align-items:center}
+.app .form>label{color:var(--tx2)}
+.app .in{background:var(--in);border:1px solid var(--l2);border-radius:4px;padding:1px 7px;font:12px monospace;color:var(--tx);min-height:22px}
+.app .ph{color:var(--dim)}
+.app .ro{font:12px monospace;color:var(--mu)}
+.app .btns{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:12px}
+.app .btn{display:inline-block;background:var(--ch);color:var(--tx);border:1px solid var(--l2);border-radius:5px;padding:2px 10px;font-size:12px;white-space:nowrap}
+.app .btn.pri{background:#3A2818;border-color:var(--or);color:var(--or);font-weight:600}
+.app .btn.off{opacity:.4}
+.app .btn.sm{padding:0 8px;font-size:11.5px}
+.app .lnk{color:var(--bl);text-decoration:underline}
+.app .errbox{border:1px solid var(--re);background:#3A1818;color:#ffc4c4;border-radius:6px;padding:7px 10px;margin:4px 0 8px;font-size:12.5px}
+.app .errbox b{color:var(--re)}
+.app .grey{opacity:.4}
+.app table.run{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0 6px}
+.app table.run th{text-align:left;color:var(--mu);font-weight:500;border-bottom:1px solid var(--l2);padding:3px 6px}
+.app table.run td{border-bottom:1px solid var(--l);padding:4px 6px}
+.app .hint{color:var(--mu);font-size:11.5px}
+.app .g{color:var(--gr)}.app .o{color:var(--or)}.app .re{color:var(--re)}.app .d{color:var(--dim)}.app .m{color:var(--mu)}.app .y{color:var(--ye)}
+.app .new{outline:2px dashed #60CDFF;outline-offset:2px;border-radius:4px}
+.app .after{margin-top:10px;display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.app .after .modal{box-shadow:none}
+.app .rail{width:190px;flex:none;background:var(--deep);border-right:1px solid var(--l);padding:10px 0}
+.app .rail .spc{padding:3px 12px;font-weight:600;color:var(--tx)}
+.app .rail .grp{padding:8px 12px 2px;color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.app .rail .it{padding:3px 12px 3px 20px;color:var(--tx2)}
+.app .rail .it.on{background:rgba(96,205,255,.16);color:#fff;box-shadow:inset 3px 0 0 var(--ac)}
+.app .page{flex:1;padding:14px 16px;min-width:0}
+.app .page h3{margin:0 0 4px;font-size:14px}
+.app .lim{display:grid;grid-template-columns:170px 70px 1fr;gap:6px 10px;align-items:center;margin:10px 0}
+.app .gauge{height:7px;background:var(--l2);border-radius:4px;overflow:hidden}
+.app .gauge span{display:block;height:100%;background:var(--gr)}
+.app .gauge.full span{background:var(--or)}
+.app .ro-badge{font-size:10.5px;border:1px solid var(--l2);border-radius:8px;padding:0 6px;color:var(--mu);margin-left:6px;font-weight:400}
+.app .toast{position:absolute;right:14px;bottom:14px;background:#222833;border:1px solid var(--re);border-radius:6px;padding:8px 10px;width:330px;font-size:12px;color:#ffc4c4;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+</style>
+</head>
+<body>
+<header>
+  <h1>M3 · project_limits — refus de limites <span style="font-weight:400;color:#5b6677">(v8.1.0 · version retenue : B — Compteurs dans l'arbre)</span></h1>
+  <p class="sub">Choix de l'utilisateur (GATE 2, 2026-12-12) : B, sans commentaire. Décision intégrée : P4 (l'administrateur est limité comme tout compte : mêmes compteurs et mêmes refus). À 30/30, « + Nouveau projet » est grisé (pas de dialogue).</p>
+</header>
+<main>
+<section class="panel act" data-proposition="B">
+    <p class="legend">Éléments nouveaux : <span>pointillés bleus</span>. Le bandeau en tête des cartes reprend la forme existante (bandeau d'étapes, project_menu v6.2.0).</p>
+
+    <div class="app">
+      <p class="cap">Écran 1 — ouvrir un projet arrêté alors que 2 projets sur 2 sont en marche</p>
+      <p class="ctx">« Ouvrir » sur <b>perso / notes-recettes</b> : rien ne démarre, la ligne de refus apparaît en tête des cartes du projet sélectionné.</p>
+      <div class="win">
+        <div class="tbar"><span class="tl">⌗ Teamleaders</span><span class="vs"></span><span class="pt on"><span class="g">●</span> site-vitrine</span><span class="sp"></span><span class="tico">⚙</span></div>
+        <div class="body">
+          <div class="nav">
+            <div class="newproj">+ Nouveau projet</div>
+            <div class="counters new"><span class="cnt">Projets 12/30</span><span class="cnt full">En marche 2/2</span></div>
+            <div class="row root"><span class="chev">▾</span><span class="nm">k8s-perso</span></div>
+            <div class="row cat"><span class="ind" style="width:9px"></span><span class="chev">▾</span><span class="nm">perso</span></div>
+            <div class="row open"><span class="ind" style="width:18px"></span><span class="dot g">●</span><span class="nm">site-vitrine</span></div>
+            <div class="row stopped cur"><span class="ind" style="width:18px"></span><span class="dot d">○</span><span class="nm">notes-recettes</span><span class="st">arrêté</span></div>
+            <div class="row stopped"><span class="ind" style="width:18px"></span><span class="dot d">○</span><span class="nm">carnet-velo</span><span class="st">arrêté</span></div>
+            <div class="row cat"><span class="ind" style="width:9px"></span><span class="chev">▸</span><span class="nm">archives</span><span class="nb">7</span></div>
+            <div class="row root"><span class="chev">▾</span><span class="nm">podman-maison</span></div>
+            <div class="row cat"><span class="ind" style="width:9px"></span><span class="chev">▾</span><span class="nm">travail</span></div>
+            <div class="row"><span class="ind" style="width:18px"></span><span class="dot g">○</span><span class="nm">api-meteo</span><span class="st">en marche</span></div>
+            <div class="row stopped"><span class="ind" style="width:18px"></span><span class="dot d">○</span><span class="nm">facturation</span><span class="st">arrêté</span></div>
+            <div class="hint new" style="padding:8px 10px 0;font-size:11px">Survol de « En marche 2/2 » : infobulle « site-vitrine (k8s-perso), api-meteo (podman-maison) — limite fixée par l'administrateur ».</div>
+          </div>
+          <div class="main">
+            <div class="bandeau new"><b>⛔ Ouverture refusée :</b> 2 projets en marche sur 2 (site-vitrine, api-meteo) — arrête-en un pour ouvrir notes-recettes.<span class="x">✕</span></div>
+            <div class="card"><div class="ch">◈ ÉTAT · notes-recettes · arrêté</div><div class="cb"><div class="kv"><span>backend</span><span>k8s-perso</span><span>image</span><span>ubuntu:26.10</span><span>dépôt</span><span class="d">état non connu — ouvrir le projet pour le lire</span></div></div></div>
+            <div class="card"><div class="ch">Git <span class="d" style="font-weight:400">· projet arrêté</span></div><div class="cb d">—</div></div>
+            <div class="card"><div class="ch">Fichiers <span class="d" style="font-weight:400">· projet arrêté</span></div><div class="cb d">—</div></div>
+          </div>
+        </div>
+      </div>
+      <p class="hint" style="margin:8px 0 0">Pour se débloquer : fermer site-vitrine (menu du projet › Fermer) ou arrêter api-meteo depuis l'arbre, puis refaire « Ouvrir ». Le bandeau disparaît à la sélection d'un autre projet ou au ✕.</p>
+    </div>
+
+    <div class="app">
+      <p class="cap">Écran 2 — créer un projet alors que 30 projets sur 30 existent</p>
+      <p class="ctx">« + Nouveau projet » est grisé à la limite ; un clic n'ouvre pas le dialogue de création, il affiche la ligne de refus en tête des cartes.</p>
+      <div class="win">
+        <div class="tbar"><span class="tl">⌗ Teamleaders</span><span class="vs"></span><span class="pt on"><span class="g">●</span> site-vitrine</span><span class="sp"></span><span class="tico">⚙</span></div>
+        <div class="body">
+          <div class="nav">
+            <div class="newproj off new">+ Nouveau projet <span class="d" style="font-size:11px">· limite atteinte</span></div>
+            <div class="counters new"><span class="cnt full">Projets 30/30</span><span class="cnt">En marche 1/2</span></div>
+            <div class="row root"><span class="chev">▾</span><span class="nm">k8s-perso</span></div>
+            <div class="row cat"><span class="ind" style="width:9px"></span><span class="chev">▾</span><span class="nm">perso</span></div>
+            <div class="row open"><span class="ind" style="width:18px"></span><span class="dot g">●</span><span class="nm">site-vitrine</span></div>
+            <div class="row stopped cur"><span class="ind" style="width:18px"></span><span class="dot d">○</span><span class="nm">notes-recettes</span><span class="st">arrêté</span></div>
+            <div class="row stopped"><span class="ind" style="width:18px"></span><span class="dot d">○</span><span class="nm">carnet-velo</span><span class="st">arrêté</span></div>
+            <div class="row cat"><span class="ind" style="width:9px"></span><span class="chev">▸</span><span class="nm">archives</span><span class="nb">25</span></div>
+            <div class="row root"><span class="chev">▾</span><span class="nm">podman-maison</span></div>
+            <div class="row cat"><span class="ind" style="width:9px"></span><span class="chev">▾</span><span class="nm">travail</span></div>
+            <div class="row stopped"><span class="ind" style="width:18px"></span><span class="dot d">○</span><span class="nm">api-meteo</span><span class="st">arrêté</span></div>
+            <div class="row stopped"><span class="ind" style="width:18px"></span><span class="dot d">○</span><span class="nm">facturation</span><span class="st">arrêté</span></div>
+          </div>
+          <div class="main">
+            <div class="bandeau new"><b>⛔ Création refusée :</b> 30 projets sur 30 — supprime un projet ou demande à l'administrateur.<span class="x">✕</span></div>
+            <div class="card"><div class="ch">◈ ÉTAT · notes-recettes · arrêté</div><div class="cb"><div class="kv"><span>backend</span><span>k8s-perso</span><span>image</span><span>ubuntu:26.10</span></div></div></div>
+            <div class="card"><div class="ch">Git <span class="d" style="font-weight:400">· projet arrêté</span></div><div class="cb d">—</div></div>
+            <div class="card"><div class="ch">Fichiers <span class="d" style="font-weight:400">· projet arrêté</span></div><div class="cb d">—</div></div>
+          </div>
+        </div>
+      </div>
+      <p class="hint" style="margin:8px 0 0">Si la limite est atteinte pendant que le dialogue est ouvert (autre onglet), le refus du serveur au clic s'affiche en une ligne dans le dialogue, sous le formulaire (zone d'erreur existante), formulaire conservé.</p>
+    </div>
+    <ul class="rules">
+      <li>Les compteurs sont relus avec l'arbre (même cadence) ; l'administrateur a les mêmes compteurs et les mêmes refus (limité comme tout compte, P4).</li>
+      <li>Orange = limite atteinte ; aucune couleur intermédiaire.</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
