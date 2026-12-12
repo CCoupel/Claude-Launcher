@@ -630,3 +630,43 @@ body.cardsfolded #hsplit { display: none; }
 .jsteps { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
 .jstep { display: flex; gap: 8px; } .jstep .jn { flex: 1; } .jstep .jm { color: var(--muted); font-family: var(--mono); }
 .jstep.done .jm { color: var(--green); } .jstep.failed .jm { color: var(--red); } .jstep.running .jm { color: var(--yellow); } .jstep.todo { color: var(--muted); }
+
+/* Administration › Comptes (#278, M1 C) */
+.acchips { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; }
+.acchips .sp { flex: 1; }
+.acchips .chip { border: 1px solid var(--line2); border-radius: 12px; padding: 1px 10px; cursor: pointer; color: var(--text2); font-size: 12px; }
+.acchips .chip:hover { background: rgba(127,127,127,.12); }
+.acchips .chip.on { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); color: var(--text); font-weight: 600; }
+.acctable td { white-space: normal; vertical-align: top; }
+.acctable tr { cursor: pointer; }
+.acctable tr.hl td { background: color-mix(in srgb, var(--yellow) 8%, transparent); }
+.acctable td.acacts { white-space: nowrap; }
+.acctable td.acacts .btn { margin-right: 4px; margin-bottom: 2px; }
+.acctable .btn.off { opacity: .45; cursor: not-allowed; }
+.acid { font: 11px var(--mono); color: var(--muted); }
+.actag { font-size: 11px; border: 1px solid var(--line2); border-radius: 9px; padding: 0 6px; margin-left: 6px; color: var(--muted); }
+.acrole { font-size: 12px; } .acrole.adm { color: var(--orange); font-weight: 600; }
+.acst { font-weight: 600; }
+.acnote { margin-top: 8px; }
+.acstop { border: 1px solid var(--line2); border-radius: 6px; padding: 8px 10px; margin: 0 0 10px; }
+.acstop.bad { border-color: var(--red); background: var(--alert-red); }
+.acstop.ok { border-color: var(--green); background: var(--alert-green); }
+.acstoph { display: flex; gap: 8px; align-items: center; }
+.acstoph .sp { flex: 1; }
+.acrun { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
+.acrun .m { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.acveil { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; z-index: 60; }
+.acdlg { background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; padding: 16px 18px; width: min(560px, 92vw); max-height: 86vh; overflow: auto; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+.acdlg h3 { margin: 0 0 10px; font-size: 15px; color: var(--text); }
+.acdlg .stform { margin: 8px 0; }
+.acdlg textarea.stin { font-family: var(--ui); resize: vertical; }
+.acend { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.acerr { margin-top: 8px; }
+.acmsg { background: var(--input); border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text2); }
+.aclbl { font-size: 11px; color: var(--muted); margin: 8px 0 2px; }
+.acwarn { border: 1px solid var(--orange); background: var(--alert-orange); border-radius: 5px; padding: 6px 10px; margin: 8px 0; }
+.acinfo { color: var(--muted); font-size: 12px; margin: 6px 0; }
+.acrad { display: flex; gap: 16px; padding-top: 4px; }
+.achist { font-size: 12.5px; line-height: 1.7; margin-top: 8px; }
+.achist .m { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.sttable tr.hl { }

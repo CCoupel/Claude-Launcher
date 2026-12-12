@@ -70,7 +70,7 @@ func TestEcransAdminInchanges275(t *testing.T) {
 	for _, want := range []string{
 		"['Contexte', r1Adm(", "['Volumes', r1Adm(", "['Répartition', stCheck(", "['Stockage partagé', stArea(", "['Moteur', stSelect(", // fiche backend : champs de capacité
 		"if (stAdmin()) { const txt = el('button', 'btn sm', 'Éditer en YAML')", // « Éditer en YAML » du projet (admin seul en v7.2.0)
-		"admin: [['Administration 🛡', [['plateforme', 'Plateforme'], ['poste', 'Ce poste'], ['maquettes', 'Serveur de maquettes'], ['web', 'Interface web']]]]", // espace Administration
+		"admin: [['Administration 🛡', [['plateforme', 'Plateforme'], ['comptes', 'Comptes'], ['poste', 'Ce poste'], ['maquettes', 'Serveur de maquettes'], ['web', 'Interface web']]]]", // espace Administration
 	} {
 		if !strings.Contains(string(set), want) {
 			t.Errorf("settings.js : écran de l'admin amputé, il manque : %s", want)

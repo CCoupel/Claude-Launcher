@@ -24,10 +24,10 @@ const ST_RAIL = {
   me: [['Mes paramètres', [['backends', 'Backends'], ['pools', 'Pools'], ['defauts', 'Défauts'], ['launcher', 'Launcher'], ['conteneurs', 'Conteneurs']]]],
   // #343 (maquette M1 A) : 3e espace « 📁 <projet> », présent seulement si un projet est sélectionné (stSpacesShown) ; les ancres pjf-* ciblent la bonne page (stPjPageOf)
   projet: [['Projet', [['pj-aff', 'Affichage'], ['pj-exe', 'Exécution'], ['pj-env', 'Environnement']]]],
-  admin: [['Administration 🛡', [['plateforme', 'Plateforme'], ['poste', 'Ce poste'], ['maquettes', 'Serveur de maquettes'], ['web', 'Interface web']]]],
+  admin: [['Administration 🛡', [['plateforme', 'Plateforme'], ['comptes', 'Comptes'], ['poste', 'Ce poste'], ['maquettes', 'Serveur de maquettes'], ['web', 'Interface web']]]],
 };
 const ST_IDENTITY_RE = /^(github-[1-9][0-9]{0,18}|local-[a-z0-9][a-z0-9-]{0,40})$/; // identité du poste (core.identityRE)
-const ST_ADMIN_PAGES = ['plateforme', 'poste', 'maquettes', 'web'];
+const ST_ADMIN_PAGES = ['plateforme', 'comptes', 'poste', 'maquettes', 'web'];
 const stIsPj = (page) => typeof page === 'string' && page.startsWith('pj-');
 const stSpaceOf = (page) => (stIsPj(page) ? 'projet' : ST_ADMIN_PAGES.includes(page) ? 'admin' : 'me');
 const stPjName = () => (ST.project ? ST.project.split(/[\\/]/).filter(Boolean).pop() : '');
@@ -39,8 +39,8 @@ const stPjPageOf = (focus) => PJ_ANCHOR_PAGE[focus] || (/^pjopt/.test(focus || '
 // les autres sont réservées : « Administration › Plateforme ».
 const ST_COMMON_KEYS = new Set(['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT', 'CLAUDE_OPTIONS', 'CLAUDE_DISABLE_MOUSE', 'CLAUDE_EXPERIMENTAL_TEAMS', 'EXTRA_ENVS', 'RESUME_MODE', 'RESUME_MAX_AGE_H',
   'ATTENTION_NOTIFY', 'TEAM_HIDE_IDLE_ENABLED', 'TEAM_HIDE_IDLE', 'LAYOUT_2ROW_LEADER_PCT', 'LAYOUT_3ROW_LEADER_NUM', 'LAYOUT_3ROW_MID_NUM', 'LAYOUT_3ROW_DEN', 'CTR_STOP_ON_EXIT', 'USAGE_REFRESH_SEC']); // IDENTITY : clé de POSTE (page Administration › Plateforme), jamais commune
-const ST_KIND = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf', plateforme: 'config.conf', conteneurs: 'env.yaml', poste: 'backends.yaml', maquettes: 'backends.yaml', web: 'backends.yaml', projet: 'project-env' };
-const ST_FILE = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf (réglages communs)', plateforme: 'config.conf (réservé à la plateforme)', conteneurs: 'env.yaml (launcher)', poste: 'backends.yaml → hubs.<machine> ; desktop-ui.json', maquettes: 'backends.yaml → hubs.<machine>.browser_server, browser_paths, browser_device', web: 'backends.yaml → hubs.<machine>.desktop_web', 'pj-aff': 'config.conf · projects.json', 'pj-exe': 'projects.json · objet du projet', 'pj-env': '.claude-launcher/env.yaml du projet' };
+const ST_KIND = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf', plateforme: 'config.conf', comptes: 'registry.json', conteneurs: 'env.yaml', poste: 'backends.yaml', maquettes: 'backends.yaml', web: 'backends.yaml', projet: 'project-env' };
+const ST_FILE = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf (réglages communs)', plateforme: 'config.conf (réservé à la plateforme)', comptes: 'users/registry.json (registre des comptes)', conteneurs: 'env.yaml (launcher)', poste: 'backends.yaml → hubs.<machine> ; desktop-ui.json', maquettes: 'backends.yaml → hubs.<machine>.browser_server, browser_paths, browser_device', web: 'backends.yaml → hubs.<machine>.desktop_web', 'pj-aff': 'config.conf · projects.json', 'pj-exe': 'projects.json · objet du projet', 'pj-env': '.claude-launcher/env.yaml du projet' };
 
 const stClone = (o) => JSON.parse(JSON.stringify(o));
 // Toute modification du brouillon efface un refus d'enregistrement : le serveur rejugera au prochain essai. Sans cela les
@@ -66,7 +66,8 @@ const stLines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(B
 const stUserSpace = () => typeof whoSpace !== 'undefined' && !!whoSpace; // pile commune (v8) : pages et chemins de l'identité, admin comprise
 const stAdmin = () => typeof adminCaps === 'function' && adminCaps(); // + onglet Administration
 // rubriques de l'espace utilisateur : Backends, Défauts (SES images proposées et SES défauts backend/image) et le Projet sélectionné
-const stUserPageAllowed = (page, project) => (stAdmin() && ST_ADMIN_PAGES.includes(page)) || page === 'backends' || page === 'pools' || page === 'defauts' || page === 'launcher' || page === 'conteneurs' || ((page === 'projet' || stIsPj(page)) && !!project && project !== 'new');
+const accProxy = () => !!(whoAccess && whoAccess.mode === 'proxy'); // page Comptes : mode serveur (proxy) seulement
+const stUserPageAllowed = (page, project) => (stAdmin() && ST_ADMIN_PAGES.includes(page) && (page !== 'comptes' || accProxy())) || page === 'backends' || page === 'pools' || page === 'defauts' || page === 'launcher' || page === 'conteneurs' || ((page === 'projet' || stIsPj(page)) && !!project && project !== 'new');
 
 // Entrée dans les réglages d'un utilisateur : comme l'admin, le projet pointé reste sélectionné (rubrique « Projet » au rail) quel que soit le
 // bouton / raccourci d'ouverture ; seule une rubrique interdite est ramenée à Backends. (#281 : « config » masquait l'onglet du projet en cours.)
@@ -105,6 +106,7 @@ async function openSettings(project, page, focus) {
   stRender();
   stLoad().then(() => {
     if (!ST.on) return; ST.loading = false;
+    accRefresh(); // pastille « en attente » du rail (mode serveur, admin)
     if (wantBackend) { const i = ((ST.draft && ST.draft.backends) || []).findIndex((b) => b.name === wantBackend); if (i >= 0) ST.sel.backend = i; } // « Voir le backend » : par nom exact
     // lecture impossible dans l'espace de l'utilisateur : repli direct sur l'éditeur YAML (pas d'impasse)
     if (!ST.draft) { stText('backends.yaml'); return; }
@@ -135,6 +137,7 @@ function stPoll() {
   call('backendStates').then((r) => {
     if (!ST.on) return;
     ST.states = r.states || {}; ST.load = r.load || {};
+    accRefresh(true);
     if (ST.page === 'backends' || ST.page === 'pools') stRenderPage(true);
     const pend = Object.values(ST.states).some((s) => s.pending || (s.companion && s.companion.state === 'starting')); // compagnon en démarrage : relire vite
     ST.timer = setTimeout(stPoll, pend ? 3000 : 30000);
@@ -275,6 +278,7 @@ function stRenderRail() {
     r.appendChild(el('div', 'rg', ST.space === 'projet' ? 'Projet « ' + stPjName() + ' »' : g));
     for (const [k, t] of items) {
       const it = el('div', 'ri' + (k === ST.page ? ' on' : ''), t);
+      if (k === 'comptes' && accPending() > 0) { const pl = el('span', 'pill', String(accPending())); pl.title = accPending() + ' demande(s) en attente'; it.appendChild(pl); }
       it.onclick = () => { stKeepClear(); ST.page = k; ST.test = null; stRender(); if (stIsPj(k)) pjRefreshOnEnter(); };
       r.appendChild(it);
     }
@@ -286,6 +290,7 @@ function stRenderFoot() {
   const f = $('stfoot'); if (!f) return;
   f.textContent = '';
   if (stIsPj(ST.page)) return pjFoot(f);
+  if (ST.page === 'comptes') return accFoot(f);
   if (docOfPage()) return docFoot(f, docOfPage());
   const ch = stBuildChanges(), local = stLocalProblems();
   const res = ST.result;
@@ -476,7 +481,7 @@ function stRenderPage(soft) {
   p.textContent = '';
   if (ST.loading && stEditable()) { p.appendChild(el('p', 'dim', 'Chargement…')); return; }
   if (!ST.draft && stEditable()) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + ((ST.loadProblems[0] || {}).message || 'erreur') + ' — utiliser « Éditer en YAML ».')); return; }
-  const fn = { backends: stPageBackends, pools: stPagePools, defauts: stPageDefaults, launcher: stPageConf, plateforme: stPageConf, conteneurs: stPageEnv, poste: stPageHub, maquettes: stPageMaq, web: stPageWeb, 'pj-aff': stPageProjet, 'pj-exe': stPageProjet, 'pj-env': stPageProjet }[ST.page];
+  const fn = { backends: stPageBackends, pools: stPagePools, defauts: stPageDefaults, launcher: stPageConf, plateforme: stPageConf, comptes: stPageComptes, conteneurs: stPageEnv, poste: stPageHub, maquettes: stPageMaq, web: stPageWeb, 'pj-aff': stPageProjet, 'pj-exe': stPageProjet, 'pj-env': stPageProjet }[ST.page];
   fn(p);
   p.scrollTop = top;
 }
@@ -2527,4 +2532,262 @@ function stPageClaudeUser(p) {
   if (C.res && C.res.warn) body.appendChild(el('div', 'fe warn', '⚠ ' + C.res.warn));
   if (C.err) body.appendChild(el('div', 'fe err', '✗ ' + C.err));
   p.appendChild(stBox('Claude (consommation)', body, el('span', 'dim', 'claude setup-token · coffre')));
+}
+
+// ── Administration › Comptes (#278, maquette M1 C ; contrat contracts/accounts.md §5-§9) ──────────────────────────────────────
+// Mode serveur (proxy) seulement, admin seul. Toutes les décisions s'enregistrent tout de suite (méthodes R1 account*) ; message et motif sont
+// du texte brut, toujours posés en textContent.
+const ACC_FILTERS = [['all', 'Tous'], ['pending', 'En attente'], ['active', 'Actifs'], ['suspended', 'Suspendus'], ['rejected', 'Refusés'], ['revoked', 'Révoqués']];
+const ACC_STATE = { pending: ['en attente', 't-yellow'], active: ['actif', 't-green'], suspended: ['suspendu', 't-orange'], rejected: ['refusé', 't-red'], revoked: ['révoqué', 't-red'] };
+const ACC_ERR = {
+  transition: 'transition impossible depuis l\'état actuel du compte', self: 'ton propre compte : état et rôle modifiables par un autre administrateur seulement',
+  helm: 'compte géré par Helm : état et rôle figés par le chart', 'last-admin': 'dernier administrateur : nomme d\'abord un autre admin',
+  invalid: 'valeur refusée', registry: 'registre des comptes illisible', busy: 'registre occupé, réessaie', mode: 'réservé au mode serveur', unknown: 'compte introuvable',
+};
+const accSt = () => (ST.acc = ST.acc || { list: [], counts: {}, filter: 'all', loaded: false, err: '', stop: null, defaults: {}, maxPending: 0, registration: false });
+const accPending = () => (accProxy() && stAdmin() && ST.acc && ST.acc.counts && ST.acc.counts.pending) || 0;
+const accName = (a) => a.login || (a.managed === 'local' ? 'admin@local' : a.id || '?');
+const accMsg = (r, dflt) => (r && (r.msg || ACC_ERR[r.code])) || dflt;
+function accDate(iso, full) {
+  const d = iso ? new Date(iso) : null; if (!d || isNaN(d)) return '—';
+  const p = (n) => String(n).padStart(2, '0');
+  return full ? p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) : p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+// relit le registre (mode serveur, admin) ; silencieux : l'échec garde la liste précédente
+async function accRefresh(soft) {
+  if (!ST.on || !accProxy() || !stAdmin()) return;
+  const A = accSt();
+  try {
+    const r = await transport.call('accountList', { state: 'all' });
+    if (!ST.on || !r) return;
+    A.list = Array.isArray(r.accounts) ? r.accounts : []; A.counts = r.counts || {}; A.defaults = r.defaults || {}; A.maxPending = r.maxPending || 0;
+    A.registration = !!r.registration; A.err = r.error || ''; A.loaded = true;
+  } catch (e) { A.err = A.loaded ? A.err : String((e && e.message) || e); A.loaded = true; }
+  if (!ST.on) return;
+  stSafe('rail', stRenderRail);
+  if (ST.page === 'comptes') { stSafe('page', () => stRenderPage(!!soft)); stRenderFoot(); }
+}
+function accFoot(f) {
+  const close = el('button', 'btn', 'Fermer'); close.onclick = () => stClose();
+  f.append(el('span', 'dim', 'Les décisions s\'enregistrent tout de suite.'), el('span', 'sp'), close);
+}
+// administrateurs effectifs (accès actif de rôle admin, comptes Helm et local compris) : sert à griser les actions du dernier
+const accAdmins = () => accSt().list.filter((a) => (a.managed ? a.role === 'admin' : a.state === 'active' && a.role === 'admin')).length;
+const accSelf = (a) => !!(whoUser && a.login && whoUser.login === a.login);
+
+// boîte de dialogue dans la fenêtre de réglages (ne remplace pas la fenêtre, contrairement à openModal)
+function accDialog(title, build) {
+  accDialogClose();
+  const veil = el('div', 'acveil'); veil.id = 'acveil';
+  const d = el('div', 'acdlg'); d.setAttribute('role', 'dialog');
+  const h = el('h3', '', title); d.appendChild(h);
+  const err = el('div', 'acerr t-red hidden'); err.id = 'acerr';
+  const end = el('div', 'acend');
+  const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = accDialogClose;
+  const ctl = { body: d, end, err, cancel, busy: false, close: accDialogClose };
+  ctl.ok = (label, cls, fn) => {
+    const b = el('button', 'btn ' + (cls || 'pri'), label);
+    b.onclick = async () => {
+      if (ctl.busy) return; ctl.busy = true; b.disabled = true; err.classList.add('hidden');
+      try { const keep = await fn(); if (keep !== false) accDialogClose(); }
+      catch (e) { err.textContent = '✗ ' + stErrText(e); err.classList.remove('hidden'); }
+      ctl.busy = false; b.disabled = false;
+    };
+    end.append(cancel, b); return b;
+  };
+  build(ctl);
+  if (!end.children.length) { cancel.textContent = 'Fermer'; end.appendChild(cancel); }
+  d.append(err, end); veil.appendChild(d);
+  veil.addEventListener('mousedown', (e) => { if (e.target === veil) accDialogClose(); });
+  veil.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); accDialogClose(); } });
+  $('modalbox').appendChild(veil);
+  const f = d.querySelector('input,textarea,.btn.pri,.btn'); if (f) f.focus();
+  return ctl;
+}
+function accDialogClose() { const v = $('acveil'); if (v) v.remove(); }
+const accRow = (d, label, node) => { d.append(el('label', '', label), node); };
+const accIn = (val, ph) => { const i = el('input', 'stin w'); i.type = 'number'; i.min = 1; i.max = 1000; i.value = val == null ? '' : val; i.placeholder = ph; return i; };
+// valeur d'un champ de limite : vide = défaut global (null), sinon entier 1..1000
+function accLim(i, what) {
+  const t = i.value.trim(); if (!t) return null;
+  const n = Number(t); if (!Number.isInteger(n) || n < 1 || n > 1000) throw new Error(what + ' : entier de 1 à 1000, ou vide pour le défaut global');
+  return n;
+}
+// appel d'une méthode de décision : ok:false → message de la boîte (rien n'est fermé), succès → liste relue
+async function accCall(method, args) {
+  const r = await transport.call(method, args);
+  if (!r || r.ok === false) throw new Error(accMsg(r, 'refusé'));
+  return r;
+}
+async function accDone(r, A) {
+  if (r && Array.isArray(r.stopped)) A.stop = { id: r.account && r.account.id, name: r.account && accName(r.account), stopped: r.stopped, at: Date.now() };
+  await accRefresh();
+}
+
+function accFilterBar(A) {
+  const bar = el('div', 'acchips');
+  for (const [k, t] of ACC_FILTERS) {
+    const n = k === 'all' ? A.list.length : (A.counts[k] != null ? A.counts[k] : A.list.filter((a) => a.state === k).length);
+    const c = el('span', 'chip' + (A.filter === k ? ' on' : ''), t + ' ' + n); c.onclick = () => { A.filter = k; stRenderPage(); };
+    bar.appendChild(c);
+  }
+  bar.appendChild(el('span', 'sp'));
+  if (A.maxPending) bar.appendChild(el('span', 'hint', 'plafond des demandes : ' + (A.counts.pending || 0) + ' / ' + A.maxPending));
+  return bar;
+}
+function accStopBanner(A) {
+  const S = A.stop; if (!S) return null;
+  const bad = S.stopped.filter((x) => !x.ok), box = el('div', 'acstop ' + (bad.length ? 'bad' : 'ok'));
+  const head = el('div', 'acstoph');
+  head.append(el('b', '', 'Arrêt des projets de ' + (S.name || 'ce compte') + ' : '), document.createTextNode(S.stopped.length ? (S.stopped.length - bad.length) + ' arrêté(s)' + (bad.length ? ', ' + bad.length + ' en échec' : '') : 'aucun projet en marche'));
+  head.appendChild(el('span', 'sp'));
+  if (bad.length && S.id) { const re = stBtn('Relancer l\'arrêt', async () => { try { const r = await accCall('accountStopProjects', { id: S.id }); A.stop = { id: S.id, name: S.name, stopped: r.stopped || [], at: Date.now() }; } catch (e) { A.stop.err = e.message; } stRenderPage(); }, 'danger', 'accountStopProjects'); head.appendChild(re); }
+  const x = stBtn('✕', () => { A.stop = null; stRenderPage(); }); head.appendChild(x);
+  box.appendChild(head);
+  if (S.stopped.length) { const ul = el('ul', 'acrun'); for (const s of S.stopped) { const li = el('li', s.ok ? '' : 't-red'); li.append(document.createTextNode((s.ok ? '✓ ' : '✗ ') + s.project), el('span', 'm', ' · ' + (s.backend || '')), s.ok ? document.createTextNode('') : el('span', 'm', ' — ' + (s.err || 'échec'))); ul.appendChild(li); } box.appendChild(ul); }
+  if (S.err) box.appendChild(el('div', 't-red', '✗ ' + S.err));
+  return box;
+}
+
+function stPageComptes(p) {
+  const A = accSt();
+  p.appendChild(el('h4', '', 'Comptes'));
+  p.appendChild(el('p', 'ex', 'Comptes GitHub admis sur ce serveur. Une décision s\'applique à la requête suivante du compte ; elle est journalisée. Les comptes listés dans les valeurs Helm (auth.admins, auth.users) sont actifs d\'office et gérés par Helm : leur état et leur rôle ne se changent pas ici, leurs limites si.'));
+  if (!A.loaded) { p.appendChild(el('p', 'dim', 'Chargement…')); return; }
+  if (A.err) p.appendChild(el('div', 't-red', '⚠ ' + A.err));
+  if (!A.registration) p.appendChild(el('p', 'note', 'Inscription fermée (auth.registration.enabled: false) : seuls les logins des listes Helm franchissent le proxy ; le registre ne sert alors qu\'aux limites.'));
+  const stop = accStopBanner(A); if (stop) p.appendChild(stop);
+  p.appendChild(accFilterBar(A));
+  const rows = A.list.filter((a) => A.filter === 'all' || a.state === A.filter);
+  if (!rows.length) { p.appendChild(el('p', 'dim', A.filter === 'all' ? 'Aucun compte pour le moment.' : 'Aucun compte dans cet état.')); return; }
+  const t = el('table', 'sttable acctable');
+  const hr = el('tr'); for (const h of ['Compte', 'État', 'Rôle', 'Projets', 'En marche', 'Demandé', 'Décidé par / le', 'Actions']) hr.appendChild(el('th', '', h));
+  t.appendChild(hr);
+  for (const a of rows) t.appendChild(accRowOf(a, A));
+  p.appendChild(t);
+  p.appendChild(el('div', 'hint acnote', 'Clic sur une ligne : historique du compte. Comptes gérés par Helm (🔒) : état et rôle figés par le chart, limites modifiables. Les administrateurs sont limités comme tout compte.'));
+}
+const ACC_MANAGED = { 'helm-admin': ['🔒 admin de secours (Helm)', 'auth.admins'], 'helm-user': ['🔒 utilisateur Helm', 'auth.users'], local: ['🔒 local de secours', ''] };
+function accRowOf(a, A) {
+  const tr = el('tr', a.state === 'pending' ? 'hl' : '');
+  tr.onclick = (e) => { if (!e.target.closest('button')) accHistory(a); };
+  const who = el('td'); who.appendChild(document.createTextNode(accName(a)));
+  const self = accSelf(a); if (self) who.appendChild(el('span', 'actag', 'vous'));
+  const mg = a.managed && ACC_MANAGED[a.managed]; const helmTip = mg ? (mg[1] ? 'géré par Helm (' + mg[1] + ') : modifier les valeurs du chart' : 'compte local de secours : état et rôle non modifiables') : '';
+  if (mg) { const g = el('span', 'actag', mg[0]); g.title = helmTip; who.appendChild(g); }
+  if (a.id) who.appendChild(el('div', 'acid', a.id));
+  const sv = ACC_STATE[a.state] || [a.state, 'dim'];
+  const hasRole = a.state === 'active' || a.state === 'suspended' || a.state === 'revoked' || !!a.managed;
+  const usage = (n, max) => (n == null ? '—' : max ? n + ' / ' + max : String(n));
+  const lim = a.limits || {}, u = a.usage;
+  const live = a.state === 'active' || a.state === 'suspended' || a.state === 'revoked' || !!a.managed;
+  const decided = a.managed ? el('td', 'm', a.managed === 'local' ? '—' : 'Helm ' + (ACC_MANAGED[a.managed] || ['', ''])[1]) : el('td', a.decidedAt ? '' : 'dim', a.decidedAt ? (a.decidedByLogin || a.decidedBy || '?') + ' · ' + accDate(a.decidedAt) : '—');
+  const role = el('td'); if (hasRole && a.role) role.appendChild(el('span', 'acrole' + (a.role === 'admin' ? ' adm' : ''), a.role)); else role.className = 'dim', role.textContent = '—';
+  const stCell = el('td'); stCell.appendChild(el('span', 'acst ' + sv[1], a.managed ? 'actif' : sv[0]));
+  tr.append(who, stCell, role,
+    el('td', live && u ? '' : 'dim', live && u ? usage(u.projects, lim.maxProjects) : '—'),
+    el('td', live && u ? '' : 'dim', live && u ? usage(u.running, lim.maxRunning) : '—'),
+    el('td', a.requestedAt ? '' : 'dim', a.requestedAt ? accDate(a.requestedAt) : '—'), decided);
+  const act = el('td', 'acacts');
+  const mkBtn = (t, fn, cls, r1, why) => { const b = stBtn(t, (e) => { e.stopPropagation(); fn(); }, cls, r1); if (why) { b.disabled = true; b.classList.add('off'); b.title = why; } return b; };
+  const lastAdm = a.role === 'admin' && (a.state === 'active' || a.managed) && accAdmins() <= 1;
+  const frozen = mg ? helmTip : self ? 'ton propre compte : état et rôle modifiables par un autre administrateur seulement' : lastAdm ? 'Dernier administrateur : nomme d\'abord un autre admin' : '';
+  const limBtn = () => mkBtn('Limites…', () => accLimits(a), '', 'accountSetLimits', a.id ? '' : 'identité GitHub pas encore résolue : limites non réglables');
+  if (a.state === 'pending' && !a.managed) act.append(mkBtn('Accepter…', () => accAccept(a), 'pri', 'accountDecide'), mkBtn('Refuser…', () => accReject(a), 'danger', 'accountDecide'));
+  else if (a.managed) act.append(mkBtn('Rôle…', () => {}, '', '', frozen), limBtn(), mkBtn('Suspendre…', () => {}, '', '', frozen), mkBtn('Révoquer…', () => {}, '', '', frozen));
+  else if (a.state === 'active') act.append(mkBtn('Rôle…', () => accRole(a), '', 'accountSetRole', frozen), limBtn(), mkBtn('Suspendre…', () => accStopFlow(a, 'suspend'), '', 'accountSetState', frozen), mkBtn('Révoquer…', () => accStopFlow(a, 'revoke'), 'danger', 'accountRevoke', frozen));
+  else if (a.state === 'suspended') act.append(mkBtn('Réactiver', () => accReactivate(a), 'pri', 'accountSetState', self ? frozen : ''), limBtn(), mkBtn('Révoquer…', () => accStopFlow(a, 'revoke'), 'danger', 'accountRevoke', self ? frozen : ''));
+  else if (a.state === 'rejected') act.append(mkBtn('Motif', () => accHistory(a), ''), mkBtn('Oublier le refus', () => accForget(a, 'Oublier le refus de'), 'danger', 'accountForget'));
+  else if (a.state === 'revoked') act.append(mkBtn('Effacer la trace…', () => accForget(a, 'Effacer la trace de'), 'danger', 'accountForget'));
+  if (a.message) { const m = el('button', 'btn sm', '💬'); m.title = a.message; m.onclick = (e) => { e.stopPropagation(); accHistory(a); }; act.appendChild(m); }
+  tr.appendChild(act);
+  return tr;
+}
+
+function accHistory(a) {
+  accDialog('Historique — ' + accName(a), (c) => {
+    if (a.id) c.body.appendChild(el('div', 'acid', a.id));
+    if (a.message) { c.body.append(el('div', 'aclbl', 'Message du demandeur'), el('div', 'acmsg', a.message)); }
+    if (a.reason) c.body.append(el('div', 'aclbl', 'Motif de la dernière décision'), el('div', 'acmsg', a.reason));
+    const h = el('div', 'achist'); const hist = (a.history || []).slice().reverse();
+    if (!hist.length) h.appendChild(el('div', 'dim', 'Aucune entrée d\'historique.'));
+    const ACT = { request: 'demande d\'accès', accept: 'accepté', reject: 'refusé', role: 'rôle modifié', suspend: 'suspendu', reactivate: 'réactivé', revoke: 'révoqué', limits: 'limites modifiées' };
+    for (const e of hist) { const d = el('div'); d.append(el('span', 'm', accDate(e.at, true) + ' '), document.createTextNode((e.by || '?') + ' — ' + (ACT[e.action] || e.action)), e.reason ? el('i', '', ' · « ' + e.reason + ' »') : document.createTextNode('')); h.appendChild(d); }
+    c.body.appendChild(h);
+  });
+}
+
+function accAccept(a) {
+  accDialog('Accepter la demande de ' + accName(a), (c) => {
+    const f = el('div', 'stform'); const D = accSt().defaults || {};
+    accRow(f, 'Identité', el('div', '', (a.id || '?') + ' · demandé le ' + accDate(a.requestedAt, true)));
+    if (a.message) accRow(f, 'Message', el('div', 'acmsg', a.message));
+    const role = { v: 'user' }; const rr = el('div', 'acrad');
+    for (const r of ['user', 'admin']) { const l = el('label'); const i = el('input'); i.type = 'radio'; i.name = 'acrole'; i.checked = r === 'user'; i.onchange = () => { role.v = r; }; l.append(i, document.createTextNode(' ' + r)); rr.appendChild(l); }
+    accRow(f, 'Rôle', rr);
+    const mp = accIn('', D.maxProjects != null ? String(D.maxProjects) : 'défaut'), mr = accIn('', D.maxRunning != null ? String(D.maxRunning) : 'défaut');
+    accRow(f, 'Projets max', el('div', '', '')); f.lastChild.append(mp, el('span', 'hint', ' vide = défaut global (tous backends)'));
+    accRow(f, 'En marche max', el('div', '')); f.lastChild.append(mr, el('span', 'hint', ' vide = défaut global'));
+    f.append(el('span'), el('span', 'hint', 'Les limites s\'appliquent aussi au rôle admin.'));
+    c.body.appendChild(f);
+    c.ok('✓ Accepter', 'pri', async () => {
+      const limits = {}; const p1 = accLim(mp, 'Projets max'), p2 = accLim(mr, 'En marche max');
+      if (p1 != null) limits.maxProjects = p1; if (p2 != null) limits.maxRunning = p2;
+      await accDone(await accCall('accountDecide', { id: a.id, decision: 'accept', role: role.v, limits }), accSt());
+    });
+  });
+}
+function accReject(a) {
+  accDialog('Refuser la demande de ' + accName(a), (c) => {
+    const f = el('div', 'stform'); const ta = el('textarea', 'stin'); ta.maxLength = 280; ta.rows = 3; ta.placeholder = 'affiché au demandeur ; refus mémorisé';
+    accRow(f, 'Motif (facultatif)', ta); c.body.appendChild(f);
+    c.ok('✗ Refuser', 'danger', async () => { await accDone(await accCall('accountDecide', { id: a.id, decision: 'reject', reason: ta.value.trim() }), accSt()); });
+  });
+}
+function accRole(a) {
+  accDialog('Rôle de ' + accName(a), (c) => {
+    const f = el('div', 'stform'); const sel = el('select', 'stin w'); for (const r of ['user', 'admin']) { const o = el('option', '', r); o.value = r; sel.appendChild(o); } sel.value = a.role || 'user';
+    accRow(f, 'Rôle', sel); c.body.appendChild(f);
+    c.body.appendChild(el('div', 'acinfo', 'Effectif à la requête suivante du compte (capacités selon le rôle).'));
+    c.ok('Enregistrer', 'pri', async () => { if (sel.value === a.role) return true; await accDone(await accCall('accountSetRole', { id: a.id, role: sel.value }), accSt()); });
+  });
+}
+function accLimits(a) {
+  accDialog('Limites de ' + accName(a), (c) => {
+    const f = el('div', 'stform'); const D = accSt().defaults || {}, L = a.limits || {}, cu = L.custom || {}, u = a.usage || {};
+    const mp = accIn(cu.maxProjects ? L.maxProjects : '', D.maxProjects != null ? String(D.maxProjects) : 'défaut'), mr = accIn(cu.maxRunning ? L.maxRunning : '', D.maxRunning != null ? String(D.maxRunning) : 'défaut');
+    accRow(f, 'Projets max', el('div')); f.lastChild.append(mp, el('span', 'hint', (u.projects != null ? ' ' + u.projects + ' créé(s) · ' : ' ') + (cu.maxProjects ? 'valeur propre' : 'défaut global') + ' · vide = défaut'));
+    accRow(f, 'En marche max', el('div')); f.lastChild.append(mr, el('span', 'hint', (u.running != null ? ' ' + u.running + ' en marche · ' : ' ') + (cu.maxRunning ? 'valeur propre' : 'défaut global') + ' · une limite abaissée n\'arrête rien, elle refuse les nouveaux'));
+    c.body.appendChild(f);
+    if (a.managed && a.managed !== 'local') c.body.appendChild(el('div', 'acinfo', 'Compte géré par Helm : seuls l\'état et le rôle sont figés par le chart ; les limites se modifient ici.'));
+    c.ok('Enregistrer', 'pri', async () => { await accDone(await accCall('accountSetLimits', { id: a.id, maxProjects: accLim(mp, 'Projets max'), maxRunning: accLim(mr, 'En marche max') }), accSt()); });
+  });
+}
+// suspension / révocation : l'état change d'abord, puis les projets en marche s'arrêtent (P2) ; résultat par projet affiché ensuite
+function accStopFlow(a, kind) {
+  const rev = kind === 'revoke', run = a.usage && a.usage.running != null ? a.usage.running : null;
+  accDialog((rev ? 'Révoquer ' : 'Suspendre ') + accName(a) + ' ?', (c) => {
+    c.body.appendChild(el('div', '', rev ? 'Accès coupé à la requête suivante (flux fermés, instance libérée) ; le compte passe à l\'état « révoqué », conservé dans le registre.' : 'Accès coupé à la requête suivante ; le compte passe à l\'état « suspendu » (réactivable).'));
+    c.body.appendChild(el('div', 'acwarn', run === 0 ? 'Aucun projet en marche à arrêter.' : (run == null ? 'Les projets en marche de ce compte seront arrêtés (tous backends).' : run + ' projet(s) en marche seront arrêtés (tous backends) : le résultat par projet s\'affiche ensuite.')));
+    c.body.appendChild(el('div', 'acinfo', 'Projets et données conservés' + (a.usage && a.usage.projects != null ? ' (' + a.usage.projects + ' projet(s))' : '') + '. Une réactivation ne redémarre aucun projet.'));
+    const f = el('div', 'stform'); const ta = el('input', 'stin'); ta.type = 'text'; ta.maxLength = 280; ta.placeholder = 'journalisé' ;
+    accRow(f, 'Motif (facultatif)', ta); c.body.appendChild(f);
+    c.ok(rev ? 'Révoquer' : '⏸ Suspendre', rev ? 'danger' : 'pri', async () => {
+      const reason = ta.value.trim();
+      const r = rev ? await accCall('accountRevoke', { id: a.id, reason }) : await accCall('accountSetState', { id: a.id, state: 'suspended', reason });
+      if (r.account == null) r.account = a;
+      await accDone(r, accSt());
+    });
+  });
+}
+async function accReactivate(a) {
+  try { await accDone(await accCall('accountSetState', { id: a.id, state: 'active' }), accSt()); }
+  catch (e) { flash('⚠ ' + e.message); }
+}
+function accForget(a, verb) {
+  accDialog(verb + ' ' + accName(a) + ' ?', (c) => {
+    c.body.appendChild(el('div', '', a.state === 'rejected' ? 'Le refus est retiré du registre : le login redevient inconnu et peut refaire une demande d\'accès.' : 'Le compte révoqué est retiré du registre : le login redevient inconnu et peut refaire une demande d\'accès (la trace « révoqué » ne sert qu\'à empêcher une nouvelle demande).'));
+    c.body.appendChild(el('div', 'acinfo', 'Ses projets et ses données restent conservés. Décision journalisée.'));
+    c.ok(a.state === 'rejected' ? 'Oublier le refus' : 'Effacer la trace', 'danger', async () => { await accDone(await accCall('accountForget', { id: a.id }), accSt()); });
+  });
 }
