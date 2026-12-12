@@ -49,13 +49,14 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
 
 - Ancien format d'objets non lu : les projets de v7 doivent passer par `migrate --check` puis la migration avant la mise
   à jour. Voir [`docs/migration-v8.md`](docs/migration-v8.md).
-- **Backends (option B)** : régression assumée sur la page Backends ; détail dans `docs/migration-v8.md`.
+- **Backends (option B, décision B1)** : la page Backends admin n'édite plus que les backends de l'identité
+  (`users/<id>/backends.yaml`). L'éditeur des backends plateforme disparaît de l'interface : **régression assumée**.
+  Détail dans `docs/migration-v8.md`.
 
 ### Known limitations
 
-- Vérification réseau H3 (liste d'adresses LAN, depuis le LAN et hors LAN) : à faire en validation humaine, non exécutée
-  depuis le pod QUALIF (`_work/reports/qualif-301.md`).
-- Répétition de `migrate --check` sur la copie réelle de PROD (snapshot, `users/`, `backends.yaml`) : à faire.
+- Répétition de `migrate --check` faite sur une copie structurelle seulement (accepté en l'état par l'utilisateur) ;
+  pas de répétition sur la copie réelle de PROD (snapshot, `users/`, `backends.yaml`).
 - Audit LOT-1 (88/100) : 2 constats TOCTOU mineurs, non bloquants (`security-lot1.md`).
 
 ## [7.2.0] — 2026-12-10

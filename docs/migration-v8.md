@@ -49,15 +49,14 @@ Retour arrière : le Job `chown` est idempotent et réversible ; ne pas relancer
 
 ## Changements de comportement à connaître
 
-- **Page Backends** : régression assumée (option B) en v8.0.0. Détail fonctionnel à compléter par le teamleader
-  (non documenté dans les sources lues par le doc-updater).
+- **Page Backends** (option B, décision B1) : la page Backends admin n'édite plus que les backends de l'identité
+  (`users/<id>/backends.yaml`). L'éditeur des backends plateforme n'existe plus dans l'interface : **régression assumée**.
 - **Liens** : les adresses `/files/_admin/…` et leurs variantes (`/files/<catégorie>-<projet>/…`) répondent `404` ;
   utiliser la forme `/files/<identité>/<catégorie>/<projet>/…`.
 - **Approbations** : à refaire pour les projets de l'ancien espace admin.
 
 ## Points ouverts
 
-- **Vérification réseau H3** (liste d'adresses LAN) : à exécuter depuis le LAN (`192.168.1.0/24`, attendu `200`) et
-  hors LAN (attendu `403`). Non faite depuis le pod QUALIF (`_work/reports/qualif-301.md`).
-- **Répétition de `migrate --check`** sur la copie réelle de PROD (snapshot, `users/`, `backends.yaml`).
+- **Réserve connue** : `migrate --check` n'a été répété que sur une copie structurelle de PROD (accepté en l'état par
+  l'utilisateur). Pas encore de répétition sur la copie réelle (snapshot, `users/`, `backends.yaml`).
 - Constats d'audit LOT-1 (TOCTOU mineurs, non bloquants) : `security-lot1.md`.
