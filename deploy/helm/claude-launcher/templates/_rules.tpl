@@ -28,4 +28,10 @@
   - apiGroups: [""]
     resources: [persistentvolumeclaims]
     verbs: [get]
+{{- if and .Values.networkPolicy.enabled .Values.networkPolicy.projects.enabled .Values.networkPolicy.projects.allowSameIdentity }}
+  # v8 (#262, allowSameIdentity) : une NetworkPolicy par identité, posée par le launcher
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, create, delete]
+{{- end }}
 {{- end -}}

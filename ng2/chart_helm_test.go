@@ -231,8 +231,8 @@ func TestChartObjectsAndNoClusterWideRights(t *testing.T) {
 		}
 	}
 	// NetworkPolicy activée par défaut (#200) : une seule, celle du pod (contrôle détaillé : chart_networkpolicy200_test.go)
-	if n := len(o["NetworkPolicy"]); n != 1 {
-		t.Errorf("%d NetworkPolicy rendues, attendu 1 (activée par défaut, #200)", n)
+	if n := len(o["NetworkPolicy"]); n != 3 { // launcher + projets + compagnons (#262)
+		t.Errorf("%d NetworkPolicy rendues, attendu 3 (activée par défaut, #200)", n)
 	}
 	// aucun PVC pour les projets sans volume.create ; le coffre n'a plus de PVC (#201)
 	if n := len(projectPVCs(o)); n != 0 {
