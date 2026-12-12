@@ -816,3 +816,34 @@ func SetRegistryStatEveryForTest(d time.Duration) func() {
 	registryStatEvery = d
 	return func() { registryStatEvery = old }
 }
+
+// Réglages d'inscription (chart auth.registration.*, contracts/launcher-env.md v8.1.0).
+const (
+	AuthRegistrationVar = "CL_AUTH_REGISTRATION"
+	AuthMaxPendingVar   = "CL_AUTH_MAX_PENDING"
+	UsersMaxRunningVar  = "CL_USERS_MAX_RUNNING_PROJECTS"
+)
+
+// RegistrationOpen : l'inscription est ouverte (CL_AUTH_REGISTRATION=1) ; lu à chaque appel.
+func RegistrationOpen() bool { return strings.TrimSpace(os.Getenv(AuthRegistrationVar)) == "1" }
+
+// MaxPending : plafond de demandes en attente (défaut 20, 1 à 1000).
+func MaxPending() int { return envInt(AuthMaxPendingVar, 20, 1, 1000) }
+
+// UserMaxRunning : défaut global des projets en marche par compte (défaut 5, 1 à 1000).
+func UserMaxRunning() int { return envInt(UsersMaxRunningVar, 5, 1, 1000) }
+
+// LocalAdminEnabled : le compte local admin@local est admis sur au moins un hôte.
+func (r *AccountRegistry) LocalAdminEnabled() bool { return r.conf.LocalEnabled() }
+
+// HelmLogins : logins des listes Helm (admins puis users) avec leur rôle, triés.
+func (r *AccountRegistry) HelmLogins() map[string]string {
+	out := map[string]string{}
+	for l := range r.conf.Users {
+		out[l] = RoleUser
+	}
+	for l := range r.conf.Admins {
+		out[l] = RoleAdmin
+	}
+	return out
+}
