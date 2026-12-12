@@ -9,6 +9,7 @@ Tests Go : `ng2/chart_networkpolicy262_test.go` (chart, exige `helm`), `ng2/core
 
 - [ ] Environnement : QUALIF (`claude-qualif`, CNI Cilium : les NetworkPolicy y sont appliquées), version v8.0.x déployée avec `networkPolicy.projects.enabled: true`
 - [ ] Donnees : deux identités A et B (comptes GitHub de test) avec un projet **factice** ouvert chacune sur le backend de la plateforme ; un second projet ouvert de A
+- [ ] CNI appliquant les NetworkPolicy (QUALIF : Cilium) — sans lui, les refus attendus ne se produisent pas
 - [ ] Acces : `kubectl -n claude-qualif` (lecture, `exec`), navigateur Chrome. Ne jamais utiliser un vrai projet.
 
 ## Scenarios
@@ -21,7 +22,7 @@ Tests : `cd ng2 && go test . -run 'Netpol' -count=1 && go test ./core -run Netpo
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Lancer les commandes | PASS : politiques `<release>-projects*` en Ingress seul, sans règle d'entrée, ne visant jamais le pod du launcher ; désactivables ; Role sans droit `networkpolicies` par défaut, `create`/`delete` seulement avec `allowSameIdentity` ; pod de projet portant `cl.launcher=ng2` et `cl.user=<identité>` | | |
+| 1 | Lancer les commandes | PASS : politiques `<release>-projects*` en Ingress seul, sans règle d'entrée, ne visant jamais le pod du launcher ; désactivables ; Role sans droit `networkpolicies` ; pod de projet portant `cl.launcher=ng2` et `cl.user=<identité>` | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -37,7 +38,7 @@ Tests : `cd ng2 && go test . -run 'Netpol' -count=1 && go test ./core -run Netpo
 |-------|--------|-----------------|----------------|------|
 | 1 | `kubectl -n claude-qualif get networkpolicy` et `get pods --show-labels` | Politiques `<release>-projects*` présentes ; chaque pod de projet porte `cl.launcher=ng2` et son `cl.user` (A ≠ B) | | |
 | 2 | Relever l'IP du pod de B ; depuis le pod de A : `kubectl exec <pod A> -- sh -c 'timeout 5 bash -c "</dev/tcp/<IP B>/22" ; echo $?'` (ou tout port ouvert du pod B) | Connexion refusée ou expirée (code ≠ 0), jamais établie | | |
-| 3 | Même essai depuis le pod de A vers l'autre pod de A | Refusée aussi (défaut `allowSameIdentity: false`) | | |
+| 3 | Même essai depuis le pod de A vers l'autre pod de A | Refusée aussi (la politique n'admet aucune entrée, même de la même identité) | | |
 | 4 | Témoin : depuis le pod de A, joindre un nom ou une IP **extérieurs** (sortie non restreinte) | Réussit : seule l'entrée est cloisonnée | | |
 | 5 | Dans l'interface, ouvrir un terminal sur le projet de A, taper une commande | Le terminal répond (l'`exec` passe par l'API, pas par le réseau des pods) ; pods `Ready` (sondes) | | |
 
@@ -45,22 +46,7 @@ Tests : `cd ng2 && go test . -run 'Netpol' -count=1 && go test ./core -run Netpo
 
 ---
 
-### Scenario 3 — Option allowSameIdentity (une politique par identité)
-
-**Validation** : HUMAIN — **QA Chrome** : non — **Issues** : #262
-
-| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
-|-------|--------|-----------------|----------------|------|
-| 1 | `helm upgrade` avec `networkPolicy.projects.allowSameIdentity=true` ; `kubectl auth can-i create networkpolicies --as=system:serviceaccount:claude-qualif:<sa>` | `yes` ; sans l'option : `no` | | |
-| 2 | Rouvrir les projets de A ; `kubectl get networkpolicy` | Une politique par identité apparaît (admet les pods de même `cl.user`) | | |
-| 3 | Pod de A → autre pod de A ; pod de A → pod de B | Premier : accepté ; second : toujours refusé | | |
-| 4 | Remettre `allowSameIdentity=false`, `helm upgrade` | Politiques par identité retirées, A → A de nouveau refusé ; Role sans droit `networkpolicies` | | |
-
-**Verdict** : [ ] PASS  [ ] FAIL
-
----
-
-### Scenario 4 — Interface inchangée avec le cloisonnement (projets, /files, compagnon)
+### Scenario 3 — Interface inchangée avec le cloisonnement (projets, /files, compagnon)
 
 **Validation** : HUMAIN — **QA Chrome** : oui — **Issues** : #262
 
@@ -75,7 +61,7 @@ Tests : `cd ng2 && go test . -run 'Netpol' -count=1 && go test ./core -run Netpo
 
 ---
 
-### Scenario 5 — Limite documentée : backends déclarés par une identité
+### Scenario 4 — Limite documentée : backends déclarés par une identité
 
 **Validation** : HUMAIN — **QA Chrome** : non — **Issues** : #262
 
@@ -89,7 +75,7 @@ Tests : `cd ng2 && go test . -run 'Netpol' -count=1 && go test ./core -run Netpo
 
 - [ ] Un pod de A ne joint ni un pod de B ni un autre pod de A (défaut) ; la sortie reste libre
 - [ ] Le launcher, les sondes, le terminal et `/files` fonctionnent
-- [ ] Aucun droit `networkpolicies` sans `allowSameIdentity`
+- [ ] Aucun droit `networkpolicies` accordé au launcher
 
 ## Notes QA
 

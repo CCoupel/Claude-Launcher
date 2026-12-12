@@ -221,6 +221,6 @@
 | ng2/specs/serve13/ | integration | core | Service d'un projet par /files sur l'interface fichiers : en-têtes, plage 206/416, liste, traversée, 503 nommé (#381, #284) | feature | |
 | ng2/core/migratecheck_test.go | integration | core | `migrate --check` v7→v8 : déplacements, bloquants, uid, objets, réparations, affectations, configuration, lecture seule, aucun secret ouvert, sorties texte/JSON (#300) | feature | critical |
 | ng2/migrate_cmd_test.go | integration | core | CLI `migrate --check` : options, codes 0/1/2/64, JSON, lecture seule (#300) | feature | |
-| ng2/chart_networkpolicy262_test.go | integration | main | NetworkPolicy des pods de projet : entrée refusée sans règle, ne vise pas le launcher, désactivable, Role sans droit networkpolicies sauf allowSameIdentity (#262) | feature | |
+| ng2/chart_networkpolicy262_test.go | integration | main | NetworkPolicy des pods de projet : entrée refusée sans règle, ne vise pas le launcher, désactivable, Role sans droit networkpolicies (#262) | feature | |
 | ng2/core/netpol262_labels_test.go | integration | core | Gabarit de pod de projet : cl.launcher=ng2 et cl.user=<identité>, admin comprise (#262) | feature | |
-| tests/procedures/ci/cloisonnement-reseau-262/ | procedure | main | Cloisonnement réseau en QUALIF : A→B et A→A refusés, sortie libre, terminal et /files intacts, allowSameIdentity, limite documentée (#262) | feature | |
+| tests/procedures/ci/cloisonnement-reseau-262/ | procedure | main | Cloisonnement réseau en QUALIF : A→B et A→A refusés, sortie libre, terminal et /files intacts, limite documentée (#262) | feature | |

@@ -154,7 +154,7 @@ func TestChartNetpolRoleSansDroitNetworkPoliciesParDefaut262(t *testing.T) {
 	needHelm(t)
 	o := must(t, baseValues())
 	if v := roleVerbs(o, "networkpolicies"); len(v) != 0 {
-		t.Errorf("le launcher a des droits sur les networkpolicies par défaut : %v (allowSameIdentity non implémenté, reporté)", v)
+		t.Errorf("le launcher a des droits sur les networkpolicies par défaut : %v", v)
 	}
 	if len(o["ClusterRole"]) != 0 {
 		t.Errorf("%d ClusterRole : aucun droit hors du namespace", len(o["ClusterRole"]))
