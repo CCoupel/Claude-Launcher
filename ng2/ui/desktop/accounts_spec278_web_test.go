@@ -306,17 +306,16 @@ func TestAccountsWeb278Guards(t *testing.T) {
 	}
 }
 
-// Dernier administrateur : un admin du registre ne peut suspendre le dernier admin effectif (Helm = aucun ici).
-func TestAccountsWeb278LastAdmin(t *testing.T) {
+// admin@local (hôte admis) compte comme administrateur effectif : suspendre l'autre admin n'est pas refusé « last-admin ».
+func TestAccountsWeb278LocalAdminCountsAsAdmin(t *testing.T) {
 	s := newS261Web(t, "", "")
 	adm := s.active("root1", core.RoleAdmin)
-	// admin@local est actif (hôte admis) : il compte → un autre admin n'est pas le dernier
-	if r, _ := s.call("root1", "accountList", `{}`); r == nil {
-		t.Skip("registre sans administrateur Helm : accountList indisponible")
+	_, body := s.req("POST", "/api/call", s261Local, core.LocalAdminLogin, `{"method":"accountSetState","args":{"id":"`+adm+`","state":"suspended"}}`)
+	if strings.Contains(body, "last-admin") {
+		t.Errorf("admin@local activé non compté : %.200s", body)
 	}
-	got := s.code(core.LocalAdminLogin, "accountSetState", `{"id":"`+adm+`","state":"suspended"}`)
-	if got == "last-admin" {
-		t.Error("admin@local activé compte comme administrateur effectif")
+	if !strings.Contains(body, `"ok":true`) {
+		t.Errorf("suspension par admin@local : %.200s", body)
 	}
 }
 
