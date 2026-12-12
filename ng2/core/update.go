@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bufio"
 	"claude-launcher-ng2/internal/tun"
 	"encoding/json"
 	"fmt"
@@ -112,22 +111,6 @@ func ReadTrim(path string) string {
 }
 
 var scriptVerRe = regexp.MustCompile(`^SCRIPT_VERSION="([^"]+)"`)
-
-// localLauncherVersion : SCRIPT_VERSION de ~/claude-launcher.sh (redirection).
-func localLauncherVersion() string {
-	f, err := os.Open(scriptPath())
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for i := 0; i < 200 && sc.Scan(); i++ {
-		if m := scriptVerRe.FindStringSubmatch(sc.Text()); m != nil {
-			return m[1]
-		}
-	}
-	return ""
-}
 
 // VersionNewer : b est-il strictement plus récent que a ? (vX.Y.Z)
 func VersionNewer(a, b string) bool {

@@ -21,6 +21,7 @@ import (
 //	run-block / run-release    idem pour `run -d` (recréation en cours)
 //	down                       (fichier) liste de serveurs injoignables, un par ligne
 //	exec-exit                  (fichier « code[:sortie] ») : tout `exec` (sauf la sonde des marqueurs du compagnon) sort avec ce code, en écrivant « sortie » (QA Chrome 7.2.0.4)
+//	subpaths                   (fichier) le montage du compagnon est le SOUS-CHEMIN <cl.user>/PROJETS du volume (v8, §5.1) : /space/PROJETS → $espace/<identité>/PROJETS ; sans ce fichier : ancien comportement (/space → $espace)
 //	shared                     (fichier) le volume est PARTAGÉ : tous les serveurs voient le même $FAKE_CC/space ; sinon $FAKE_CC/space-<serveur>
 //
 // Les commandes `exec` et `run --rm` qui lancent `sh -c <script>` sont EXÉCUTÉES pour de vrai en réécrivant /space → dossier du serveur :
@@ -41,7 +42,10 @@ wait_for() { # $1 = bloc, $2 = lâcher
     while [ ! -e "$D/$2" ]; do sleep 0.01; done
   fi
 }
-rewrite() { local i; for i in "${!REST[@]}"; do REST[$i]="${REST[$i]//\/space/$SP}"; REST[$i]="${REST[$i]//\/var\/lib\/claude-launcher/$D/marks}"; done; }
+rewrite() { local i; for i in "${!REST[@]}"; do
+    if [ -n "$SUBPFX" ]; then REST[$i]="${REST[$i]//\/space\/PROJETS/$SUBPFX/PROJETS}"; else REST[$i]="${REST[$i]//\/space/$SP}"; fi
+    REST[$i]="${REST[$i]//\/var\/lib\/claude-launcher/$D/marks}"; done; }
+SUBPFX=""
 case "$1" in
   version) cat "$D/engine-version" 2>/dev/null || echo 27.0.0 ;;
   ps)
@@ -49,10 +53,11 @@ case "$1" in
     for f in "$S"/*; do [ -e "$f" ] || continue
       n=$(basename "$f"); IFS='|' read -r st img lab < "$f"; ok=1
       for q in "${flt[@]}"; do case ",$lab," in *",$q,"*) ;; *) ok=0;; esac; done
-      [ $ok = 1 ] && echo "$n|$st|$img|$lab"
+      if [ $ok = 1 ]; then case "$*" in *"{{.Names}} {{.Labels}}"*) echo "$n $lab";; *) echo "$n|$st|$img|$lab";; esac; fi
     done; exit 0 ;;
   inspect) n="${@: -1}"; [ -e "$S/$n" ] || { echo "Error: No such object: $n" >&2; exit 1; }; IFS='|' read -r st img lab < "$S/$n"
     case "$*" in
+      *"index .Config.Labels"*) k=$(printf %s "$*" | sed -n 's/.*index .Config.Labels "\([^"]*\)".*/\1/p'); for x in ${lab//,/ }; do case "$x" in "$k="*) echo "${x#*=}";; esac; done ;;
       *State.Running*) lb() { local x; for x in ${lab//,/ }; do case "$x" in "$1="*) printf %s "${x#*=}";; esac; done; }
         r=false; [ "$st" = running ] && r=true; echo "$r|$(lb cl.companion.def)|$(lb cl.user)|$(lb cl.image)" ;;
       *) echo "id-$n" ;;
@@ -75,6 +80,11 @@ case "$1" in
     if [ -e "$S/$name" ]; then echo "docker: Error response from daemon: Conflict. The container name \"/$name\" is already in use by container abc." >&2; exit 125; fi
     wait_for run-block run-release
     printf 'running|fake-image|%s\n' "${lab#,}" > "$S/$name"; mkdir -p "$D/marks"; : > "$D/marks/ready"; echo abc123 ;;
+  create) # objet d'un PROJET d'identité (LOT-1.3 : déplacement complet) : « created|image|étiquettes »
+    shift; name=""; lab=""; a=("$@"); for ((i=0;i<${#a[@]};i++)); do case "${a[$i]}" in --name=*) name="${a[$i]#--name=}";; --name) name="${a[$((i+1))]}";; --label=*) lab="$lab,${a[$i]#--label=}";; esac; done
+    [ -n "$name" ] || { echo "fake docker : create sans --name" >&2; exit 2; }
+    if [ -e "$S/$name" ]; then echo "docker: Error response from daemon: Conflict. The container name \"/$name\" is already in use" >&2; exit 125; fi
+    printf 'created|fake-image|%s\n' "${lab#,}" > "$S/$name"; echo abc123 ;;
   start) n="${@: -1}"; [ -e "$S/$n" ] || exit 1; IFS='|' read -r st img lab < "$S/$n"; printf 'running|%s|%s\n' "$img" "$lab" > "$S/$n"; echo "$n" ;;
   stop)  n="${@: -1}"; [ -e "$S/$n" ] || exit 1; IFS='|' read -r st img lab < "$S/$n"; printf 'exited|%s|%s\n' "$img" "$lab" > "$S/$n"; echo "$n" ;;
   rm)    n="${@: -1}"; rm -f "$S/$n"; echo "$n" ;;
@@ -86,6 +96,7 @@ case "$1" in
     echo "EXEC $H -u=$u $n" >> "$D/exec.log"
     wait_for exec-block exec-release
     if [ -s "$D/exec-exit" ]; then case "$*" in *claude-launcher*) ;; *) IFS=: read -r xc xo < "$D/exec-exit"; [ -n "$xo" ] && printf '%s\n' "$xo"; exit "$xc" ;; esac; fi
+    if [ -e "$D/subpaths" ]; then SUBPFX="$SP/$(printf %s "$lab" | tr ',' '\n' | grep '^cl.user=' | head -1 | cut -d= -f2)"; fi
     REST=("$@"); rewrite; "${REST[@]}"; exit $? ;;
   *) echo "fake docker : $*" >&2; exit 2 ;;
 esac
@@ -160,7 +171,7 @@ func ccVerb(t *testing.T, d, verb string) []string {
 	var out []string
 	for _, l := range ccCalls(t, d, "") {
 		f := strings.Fields(l)
-		if len(f) > 1 && f[1] == verb {
+		if len(f) > 1 && f[1] == verb && !strings.Contains(l, "set -e; cd /space; I=") { // « run --rm » de préparation de l'arborescence d'identité (#296) : pas un compagnon
 			out = append(out, l)
 		}
 	}

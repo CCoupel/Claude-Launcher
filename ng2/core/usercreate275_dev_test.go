@@ -98,7 +98,7 @@ func TestEchecDeCreationNeDetruitPasUnDossierExistant275(t *testing.T) {
 		if pre {
 			_ = os.WriteFile(filepath.Join(dir, "preexiste"), nil, 0o644)
 		}
-		sp, _ := UserSpace("github-9")
+		sp, _ := NewIdentity("github-9")
 		err := sp.CreateProjectFull(context.Background(), e, "cat", "p", CreateOpts{Source: "git", URL: "https://github.com/a/b.git"})
 		if err == nil {
 			t.Fatalf("%s : clone en échec accepté", name)
@@ -130,7 +130,7 @@ func TestDelaiDuClone275(t *testing.T) {
 	old := userCloneTimeout
 	userCloneTimeout = 300 * time.Millisecond
 	defer func() { userCloneTimeout = old }()
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	t0 := time.Now()
 	if err := sp.CreateProjectFull(context.Background(), e, "cat", "lent", CreateOpts{Source: "git", URL: "https://github.com/a/b.git"}); err == nil {
 		t.Error("clone en échec accepté")
@@ -145,7 +145,7 @@ func TestImageParDefautListeVide275(t *testing.T) {
 	if got := sp.UserDefaultImageOf(); got != UserDefaultImage() {
 		t.Errorf("sans fichier : %q", got)
 	}
-	var admin Space = AdminSpace()
+	var admin Identity = AdminIdentity()
 	if got := admin.UserDefaultImageOf(); got == "" {
 		t.Error("espace admin : image vide")
 	}
@@ -156,7 +156,7 @@ func TestMesureEnErreurNeSupprimeRien275(t *testing.T) {
 	for _, marque := range []string{"mesure-en-erreur", "mesure-kubectl-1"} {
 		dir, e := a1Fake(t)
 		_ = os.WriteFile(filepath.Join(dir, marque), nil, 0o644)
-		sp, _ := UserSpace("github-9")
+		sp, _ := NewIdentity("github-9")
 		if err := sp.CreateProjectFull(context.Background(), e, "cat", "p", CreateOpts{Source: "git", URL: "https://github.com/a/b.git"}); err == nil {
 			t.Fatalf("%s : clone en échec accepté", marque)
 		}

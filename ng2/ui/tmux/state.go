@@ -124,9 +124,9 @@ func loadStateCmd(s Selection) tea.Cmd {
 		latest := readLatestTemplate()
 		return stateData{
 			path:    s.Path,
-			git:     core.ReadGit(s.Path),
+			git:     Src.Git(s.Path),
 			detail:  core.ReadDetail(s.Path),
-			tpl:     core.ReadTemplate(s.Path, latest),
+			tpl:     Src.Template(s.Path, latest),
 			files:   core.ReadFiles(s.Path),
 			tag:     core.TemplateTag(s.Path),
 			updated: time.Now(),
@@ -189,7 +189,7 @@ func cachedTeammates(path string) []core.Teammate {
 	if ok && time.Since(e.at) < time.Minute {
 		return e.reg
 	}
-	reg := core.ReadTeammates(path)
+	reg := Src.Teammates(path)
 	regCache.Lock()
 	regCache.m[path] = regEntry{time.Now(), reg}
 	regCache.Unlock()

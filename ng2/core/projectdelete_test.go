@@ -149,7 +149,7 @@ func TestGuardDeleteDir344(t *testing.T) {
 	proj := filepath.Join(root, "cat", "p")
 	os.MkdirAll(proj, 0o755)
 	roots := []string{root}
-	if err := GuardDeleteDir(ctx, fs, proj, roots, nil); err != nil {
+	if err := GuardDeleteDirDepth(ctx, fs, proj, roots, nil, 0); err != nil {
 		t.Fatalf("dossier valide refusé : %v", err)
 	}
 	other := t.TempDir()
@@ -170,7 +170,7 @@ func TestGuardDeleteDir344(t *testing.T) {
 		if name == "contient prot." {
 			prot = []string{filepath.Join(proj, "bin", "launcher")}
 		}
-		if err := GuardDeleteDir(ctx, fs, d, roots, prot); err == nil {
+		if err := GuardDeleteDirDepth(ctx, fs, d, roots, prot, 0); err == nil {
 			t.Errorf("%s : doit être refusé", name)
 		}
 	}
@@ -345,12 +345,12 @@ func TestGuardNameAndDevNull344(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	root, _ = filepath.EvalSymlinks(root)
-	if err := GuardDeleteDir(ctx, LocalDeleteFS{}, root+"/cat/..", []string{root}, nil); err == nil {
+	if err := GuardDeleteDirDepth(ctx, LocalDeleteFS{}, root+"/cat/..", []string{root}, nil, 0); err == nil {
 		t.Error("nom « .. » accepté")
 	}
 	bad := root + "/cat/a\nb"
 	os.MkdirAll(bad, 0o755)
-	if err := GuardDeleteDir(ctx, LocalDeleteFS{}, bad, []string{root}, nil); err == nil {
+	if err := GuardDeleteDirDepth(ctx, LocalDeleteFS{}, bad, []string{root}, nil, 0); err == nil {
 		t.Error("nom avec retour à la ligne accepté")
 	}
 	if devNullOf(CompanionDeleteFS{}) != "/dev/null" {

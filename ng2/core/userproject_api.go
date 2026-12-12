@@ -92,7 +92,7 @@ func (e Engine) listObjects() ([]ObjMeta, error) {
 
 // CreateProject : crée l'objet labellisé du projet (limite, noms et dépôt validés AVANT toute commande) ; avec un dépôt : démarre le conteneur puis
 // clone DANS le conteneur, sous l'uid du traitement (arguments positionnels après « -- »).
-func (sp Space) CreateProject(e Engine, cat, name, repo string) error {
+func (sp Identity) CreateProject(e Engine, cat, name, repo string) error {
 	return sp.CreateProjectImage(e, cat, name, repo, sp.UserDefaultImageOf())
 }
 
@@ -102,7 +102,7 @@ type ErrProjectLimit struct{ Msg string }
 func (e ErrProjectLimit) Error() string { return e.Msg }
 
 // CreateProjectImage : CreateProject avec l'image (déjà validée par l'appelant) ; point d'entrée UNIQUE de la création — limite et création atomiques par utilisateur.
-func (sp Space) CreateProjectImage(e Engine, cat, name, repo, image string) error {
+func (sp Identity) CreateProjectImage(e Engine, cat, name, repo, image string) error {
 	if msg := ValidUserProjectName(cat); msg != "" {
 		return errors.New("catégorie : " + msg)
 	}
@@ -202,7 +202,7 @@ func (e Engine) runInCtx(ctx context.Context, d time.Duration, obj string, argv 
 
 // DeleteProjectObject : supprime l'OBJET d'exécution du projet (StatefulSet, ou conteneur sans `-v`) ; refuse un objet d'un autre uid ; objet absent = succès
 // (reprise sûre). Ne démarre rien, ne touche ni au dossier, ni au PVC, ni au volume (#344, remplace l'ancien DeleteProject).
-func (sp Space) DeleteProjectObject(e Engine, cat, name string) error {
+func (sp Identity) DeleteProjectObject(e Engine, cat, name string) error {
 	obj := e.ObjectName(cat, name)
 	gone, known := e.objectGone(obj)
 	if !known {
@@ -268,62 +268,8 @@ func (e Engine) removeObject(obj string) error {
 	return nil
 }
 
-// MoveProject : déplace/renomme un projet DANS LE MÊME backend : dossier déplacé dans le conteneur (mv --), puis objet recréé aux nouveaux labels.
-func (sp Space) MoveProject(e Engine, cat, name, newCat, newName string) error {
-	if ValidUserProjectName(newCat) != "" || ValidUserProjectName(newName) != "" {
-		return errors.New("nouveau nom invalide")
-	}
-	obj := e.ObjectName(cat, name)
-	if err := e.ownerOf(obj); err != nil {
-		return err
-	}
-	if cat == newCat && name == newName {
-		return errors.New("même emplacement")
-	}
-	objs, lerr := e.listObjects()
-	if lerr != nil && e.B.K8s() { // échec fermé (voir CreateUserProject)
-		return errors.New("lecture des projets impossible : réessaie dans un instant")
-	}
-	for _, o := range objs {
-		if o.Name == e.ObjectName(newCat, newName) {
-			return errors.New("un projet porte déjà ce nom")
-		}
-	}
-	image := e.objectImage(obj) // l'image du projet suit le déplacement (les options par projet ne suivent pas : à refaire)
-	if image == "" {
-		image = sp.UserDefaultImageOf()
-	}
-	if err := e.StartUserProject(cat, name); err != nil {
-		return err
-	}
-	if err := e.runIn(obj, "mkdir", "-p", "--", "/space/PROJETS/"+newCat); err != nil {
-		return err
-	}
-	if err := e.runIn(obj, "mv", "-n", "--", UserProjectDir(cat, name), UserProjectDir(newCat, newName)); err != nil {
-		return err
-	}
-	// le nouvel objet est créé AVANT de retirer l'ancien : un échec ne perd pas le projet (dossier remis en place)
-	if err := e.CreateUserProject(newCat, newName, image); err != nil {
-		_ = e.runIn(obj, "mv", "--", UserProjectDir(newCat, newName), UserProjectDir(cat, name))
-		return err
-	}
-	return e.removeObject(obj)
-}
-
 // StartPlan : ce qu'un déclencheur doit faire d'un projet (P20).
 type StartPlan struct{ Start, Session, Reread bool }
-
-// PlanStart : « open » démarre et ouvre une session ; « f5 » démarre SANS session puis relit l'état ; « probe » (sondage de 10 s) ne démarre JAMAIS ;
-// tout autre déclencheur : rien (échec fermé).
-func PlanStart(trigger string, stoppedByUser bool) StartPlan {
-	switch trigger {
-	case "open":
-		return StartPlan{Start: true, Session: true}
-	case "f5":
-		return StartPlan{Start: true, Reread: true}
-	}
-	return StartPlan{}
-}
 
 // ── plafonds par utilisateur (D5) ─────────────────────────────────────────
 
@@ -480,7 +426,7 @@ var gitHardening = []string{"-c", "core.fsmonitor=false", "-c", "core.hooksPath=
 // CreateProjectFull : limite et unicité, objet labellisé, démarrage, puis — empty/template : « git init » (+ « remote add origin »), marqueur du template ;
 // git : clone DANS le conteneur, annulable par ctx. Tout git s'exécute dans le conteneur sous l'uid du traitement (jamais celui du launcher). Un échec ou une
 // annulation défait ce que cet appel a créé (dossier du projet et objet) : DiscardProject.
-func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name string, o CreateOpts) error {
+func (sp Identity) CreateProjectFull(ctx context.Context, e Engine, cat, name string, o CreateOpts) error {
 	progress := o.Progress
 	if progress == nil {
 		progress = func(string, int) {}
@@ -599,7 +545,7 @@ func (sp Space) CreateProjectFull(ctx context.Context, e Engine, cat, name strin
 	}
 	if atEnv {
 		first := envGroups{Project: EnvSpec{Image: image}}
-		if cs, cerr := UserSpace(e.B.uid); cerr == nil {
+		if cs, cerr := NewIdentity(e.B.uid); cerr == nil {
 			first.Common, _ = cs.UserEnvSpecNote()
 		}
 		if err := e.deliverUserEnv(ctx, obj, first); err != nil {
@@ -663,12 +609,10 @@ func (e Engine) discardProject(cat, name string, removeDir bool) {
 		log.Printf("création annulée : objet %s non retiré (propriété non vérifiée : %s) — objet orphelin à supprimer", obj, ScrubMessage(oerr.Error()))
 		return
 	}
-	if removeDir { // par le compagnon (seul chemin des fichiers), jamais par le conteneur du projet
-		if p, perr := companionPath(cat, name); perr == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), deleteRemoveTimeout)
-			_ = CompanionDeleteFS{E: e, Cat: cat, Proj: name}.RemoveAll(ctx, p)
-			cancel()
-		}
+	if removeDir { // par l'interface fichiers (compagnon), jamais par le conteneur du projet
+		ctx, cancel := context.WithTimeout(context.Background(), deleteRemoveTimeout)
+		_ = e.Files().RemoveDir(ctx, cat, name)
+		cancel()
 	}
 	_ = e.removeObject(obj)
 }
@@ -763,6 +707,12 @@ func (e Engine) ReadUserCard(cat, name string) (UserCard, error) {
 	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
 		return c, errors.New("lecture du projet impossible")
 	}
+	return parseUserCard(out), nil
+}
+
+// parseUserCard : la sortie de userCardScript (lignes R, B, L, O, V, C, S, F) rendue en carte.
+func parseUserCard(out []byte) UserCard {
+	var c UserCard
 	changes := map[string]string{}
 	for _, l := range strings.Split(string(out), "\n") {
 		if len(l) < 2 {
@@ -817,7 +767,7 @@ func (e Engine) ReadUserCard(cat, name string) (UserCard, error) {
 	for i := range c.Files {
 		c.Files[i].Change = changes[c.Files[i].Name]
 	}
-	return c, nil
+	return c
 }
 
 // ── env.yaml d'un projet, lu et écrit PAR EXEC (jamais le disque du launcher) ───────────────────────────
@@ -863,3 +813,15 @@ func (e Engine) WriteUserEnvIf(cat, name string, content []byte, expectSum strin
 type ProjectKeptError struct{ Msg string }
 
 func (e *ProjectKeptError) Error() string { return e.Msg }
+
+// PlanStart : « open » démarre et ouvre une session ; « f5 » démarre SANS session puis relit l'état ; « probe » (sondage de 10 s) ne démarre JAMAIS ;
+// tout autre déclencheur : rien (échec fermé).
+func PlanStart(trigger string, stoppedByUser bool) StartPlan {
+	switch trigger {
+	case "open":
+		return StartPlan{Start: true, Session: true}
+	case "f5":
+		return StartPlan{Start: true, Reread: true}
+	}
+	return StartPlan{}
+}

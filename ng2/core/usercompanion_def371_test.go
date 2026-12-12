@@ -71,14 +71,17 @@ func ccHead(argv []string, image string) string {
 
 func TestCompanionArgvDockerSousChemin(t *testing.T) {
 	e := ccEngine(t)
-	argv := e.companionRunArgv("debian:12", true)
+	argv, aerr := e.companionRunArgv("debian:12")
+	if aerr != nil {
+		t.Fatal(aerr)
+	}
 	s := ccHead(argv, "debian:12")
 	for _, want := range []string{
 		"--name " + CompanionObjName(ccUID, e.B.Name),
 		"--restart unless-stopped",
 		"cl.companion=files", "cl.user=" + ccUID, "cl.backend=" + e.B.Name,
 		"cl.companion.def=",
-		"volume-subpath=PROJETS", "dst=/space/PROJETS",
+		"volume-subpath=" + ccUID + "/PROJETS", "dst=/space/PROJETS",
 		"debian:12",
 	} {
 		if !strings.Contains(s, want) {
@@ -101,22 +104,6 @@ func TestCompanionArgvDockerSousChemin(t *testing.T) {
 	}
 }
 
-func TestCompanionArgvRepliMoteurAncien(t *testing.T) {
-	e := ccEngine(t)
-	s := ccHead(e.companionRunArgv("debian:12", false), "debian:12")
-	if strings.Contains(s, "volume-subpath") {
-		t.Errorf("repli : aucun sous-chemin de volume attendu :\n%s", s)
-	}
-	if !strings.Contains(s, "dst=/space") && !strings.Contains(s, ":/space") {
-		t.Errorf("repli : le volume entier est monté sur /space :\n%s", s)
-	}
-	for _, bad := range []string{"cl.launcher=ng2", "-p ", "--publish", "--privileged"} {
-		if strings.Contains(s, bad) {
-			t.Errorf("repli : %q interdit :\n%s", bad, s)
-		}
-	}
-}
-
 func TestCompanionManifestK8s(t *testing.T) {
 	s15Setup(t)
 	sp := s15Space(t, ccUID, "backends:\n  k:\n    type: k8s\n    kubeconfig: true\n    namespace: ns-a\n    pvc: pvc-a\n")
@@ -134,13 +121,17 @@ func TestCompanionManifestK8s(t *testing.T) {
 		t.Fatalf("manifeste non JSON : %v", err)
 	}
 	txt := string(raw)
+	// contrat v8 §2 : le compagnon remet <identité>/PROJETS au run_as avant Ready, sans suivre les liens (chown -h, jamais -R)
+	if !strings.Contains(txt, `chown -h \"$U:$G\" /space/PROJETS`) || strings.Contains(txt, "chown -R") {
+		t.Errorf("manifeste k8s : chown -h de /space/PROJETS attendu (sans -R)")
+	}
 	if m["kind"] != "StatefulSet" {
 		t.Errorf("kind = %v, StatefulSet attendu", m["kind"])
 	}
 	for _, want := range []string{
 		`"name":"` + CompanionObjName(ccUID, e.B.Name) + `"`,
 		`"cl.companion":"files"`, `"cl.user":"` + ccUID + `"`, `"cl.backend":"k"`, `"cl.companion.def":`,
-		`"subPath":"PROJETS"`, `"mountPath":"/space/PROJETS"`,
+		`"subPath":"` + ccUID + `/PROJETS"`, `"mountPath":"/space/PROJETS"`,
 		`"runAsUser":0`, `"automountServiceAccountToken":false`,
 		`"replicas":1`, `"privileged":false`,
 		`"cpu":"10m"`, `"memory":"32Mi"`, `"cpu":"500m"`, `"memory":"512Mi"`,
@@ -161,15 +152,12 @@ func TestCompanionManifestK8s(t *testing.T) {
 
 func TestCompanionDefEmpreinte(t *testing.T) {
 	e := ccEngine(t)
-	d := e.companionDef("debian:12", true)
-	if d != e.companionDef("debian:12", true) {
+	d := e.companionDef("debian:12")
+	if d != e.companionDef("debian:12") {
 		t.Error("l'empreinte doit être déterministe")
 	}
-	if d == e.companionDef("debian:13", true) {
+	if d == e.companionDef("debian:13") {
 		t.Error("une autre image change la définition")
-	}
-	if d == e.companionDef("debian:12", false) {
-		t.Error("le mode de montage (sous-chemin / repli) est dans la définition : un moteur mis à jour repasse en sous-chemin à la recréation")
 	}
 	n, ok := companionDefSchema(d)
 	if !ok || n != CompanionSchema {
@@ -186,14 +174,16 @@ func TestCompanionDefEmpreinte(t *testing.T) {
 // Un nouveau projet ne change JAMAIS la définition (le compagnon monte PROJETS/ entier) : aucune dépendance à la liste des projets.
 func TestCompanionDefIndependanteDesProjets(t *testing.T) {
 	e := ccEngine(t)
-	before := e.companionDef("debian:12", true)
-	argvBefore := joined(e.companionRunArgv("debian:12", true))
+	before := e.companionDef("debian:12")
+	av, _ := e.companionRunArgv("debian:12")
+	argvBefore := joined(av)
 	d := ccFake(t)
 	ccPut(t, d, ccHost(e), UserObjName(ccUID, "perso", "nouveau"), "running", "cl.launcher=ng2,cl.user="+ccUID+",cl.category=perso,cl.project=nouveau,cl.backend="+e.B.Name)
-	if after := e.companionDef("debian:12", true); after != before {
+	if after := e.companionDef("debian:12"); after != before {
 		t.Errorf("la définition change avec la liste des projets : %q → %q", before, after)
 	}
-	if joined(e.companionRunArgv("debian:12", true)) != argvBefore {
+	av2, _ := e.companionRunArgv("debian:12")
+	if joined(av2) != argvBefore {
 		t.Error("l'argv change avec la liste des projets : un montage par projet est interdit")
 	}
 }

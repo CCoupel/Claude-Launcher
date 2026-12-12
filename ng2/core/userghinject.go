@@ -141,15 +141,6 @@ func (e Engine) UserGitSetup(obj, image, tok string) []string {
 	return nil
 }
 
-// userTmuxVersion : « tmux -V » du conteneur ("" si illisible).
-func (e Engine) userTmuxVersion(obj string) string {
-	out, err := e.execOut(obj, userReadTimeout, 256, nil, "tmux", "-V")
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
-}
-
 // userGithubNotes : jeton et git d'une ouverture ; notes affichables. tok « » : variables retirées d'une session existante, entrées du helper gh retirées.
 func (e Engine) userGithubNotes(obj, image, tok string, existing bool, out io.Writer) (usedTok string, notes []string) {
 	usedTok = tok
@@ -160,13 +151,6 @@ func (e Engine) userGithubNotes(obj, image, tok string, existing bool, out io.Wr
 	}
 	notes = append(notes, e.UserGitSetup(obj, image, usedTok)...)
 	return usedTok, notes
-}
-
-func tmuxVersionOf(v string) string {
-	if m := tmuxVersionRE.FindString(v); m != "" {
-		return m
-	}
-	return "?"
 }
 
 func imageOrDefault(img string) string {

@@ -289,7 +289,7 @@ func TestDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := res.(map[string]any)
-	if _, ok := m["state"].(Snapshot); !ok || m["help"] == nil || m["tools"] != nil { // outils : appel à part (#130)
+	if _, ok := m["state"].(userSnapshot); !ok || m["help"] == nil || m["tools"] != nil { // outils : appel à part (#130)
 		t.Errorf("init : %#v", m)
 	}
 	if tl, err := a.Dispatch("tools", nil); err != nil || tl == nil {
@@ -301,24 +301,17 @@ func TestDispatch(t *testing.T) {
 	if _, err := a.Dispatch("select", json.RawMessage(`{"path":42}`)); err == nil {
 		t.Error("arguments invalides acceptés")
 	}
-	// fermeture d'un projet où rien ne tourne : message, pas de question
-	res, err = a.Dispatch("close", json.RawMessage(`{"path":`+strconv.Quote(a.projectPaths()[0])+`}`))
-	if err != nil || !strings.Contains(fmt.Sprint(res), "rien ne tourne") {
-		t.Errorf("close : %v %v", res, err)
-	}
-	// #214 (contrat CHANGED) : create = base (racine configurée) + catégorie + nom ; un refus est { ok:false, field, msg }
-	cat := filepath.Dir(a.projectPaths()[0]) // <racine>/TEST
-	root, category := filepath.Dir(cat), filepath.Base(cat)
+	// v8 : « close » n'est plus une méthode de la coque (instance de l'identité) ; son test d'origine est repris au LOT-1.4 (tests/v8-skips.md)
+	// v8 : create sur le backend local « host » — base virtuelle, catégorie + nom ; un refus est { ok:false, field, msg } (créations : create214_test.go)
 	refuse := func(name, field, motif string) {
 		t.Helper()
-		res, err := a.Dispatch("create", json.RawMessage(`{"base":`+strconv.Quote(root)+`,"category":`+strconv.Quote(category)+`,"name":`+strconv.Quote(name)+`}`))
+		res, err := a.Dispatch("create", json.RawMessage(`{"backend":"host","category":"TEST","name":`+strconv.Quote(name)+`}`))
 		m, _ := res.(map[string]any)
 		if err != nil || m == nil || m["ok"] != false || m["field"] != field || !strings.Contains(fmt.Sprint(m["msg"]), motif) {
 			t.Errorf("create %q = %v, %v ; attendu {ok:false, field:%q, msg ~ %q}", name, res, err, field, motif)
 		}
 	}
-	refuse("../x", "name", "nom invalide")
-	refuse("alpha", "name", "existe déjà")
+	refuse("../x", "name", "nom")
 }
 
 func TestReleaseSpansAndMsCard(t *testing.T) {
@@ -364,14 +357,14 @@ func TestHostProjectWithTmux(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux absent")
 	}
-	ps := sandbox(t, "", "alpha")
+	dir := filepath.Join(base214(t), "TEST", "alpha") // v8 : projet du poste, ouvert par l'instance
+	id := id214("TEST", "alpha")
 	sock := uniqueDeskSocket("cl-desk-test-")
 	t.Setenv("CL_DESK_SOCKET", sock)
 	t.Cleanup(func() { killDeskServer(sock) })
 	fake := filepath.Join(t.TempDir(), "claude")
 	_ = os.WriteFile(fake, []byte("#!/bin/sh\necho faux claude prêt\nwhile read -r l; do echo \"reçu:$l\"; done\n"), 0o755)
 	t.Setenv("CL_CLAUDE_BIN", fake)
-	_ = core.WriteAssignment(ps[0], "host") // pas de question d'exécution (moteurs détectés)
 
 	var r recorder
 	a := newApp(t, r.emit)
@@ -381,38 +374,40 @@ func TestHostProjectWithTmux(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			res, err := a.open(ps[0], core.LaunchNormal)
-			if err != nil || fmt.Sprint(res) != fmt.Sprint(map[string]any{"tab": ps[0]}) {
+			b, _ := json.Marshal(map[string]any{"path": id})
+			res, err := a.Dispatch("open", b)
+			if m, _ := res.(map[string]any); err != nil || m["tab"] != id {
 				t.Errorf("open : %v %v", res, err)
 			}
 		}()
 	}
 	wg.Wait()
-	a.mu.Lock()
-	tabs := len(a.order)
-	a.mu.Unlock()
+	u := a.local.get(core.StationIdentity(), "")
+	u.tabs.mu.Lock()
+	tabs := len(u.tabs.order)
+	u.tabs.mu.Unlock()
 	if tabs != 1 {
 		t.Fatalf("ouvertures simultanées : %d onglets", tabs)
 	}
-	pt := a.term(ps[0])
+	pt := h188Term(a, id)
 	pt.resize(120, 40)
-	r.wait(t, 20*time.Second, "ready", isTerm(ps[0], "status", func(e map[string]any) bool { return e["state"] == "ready" }))
-	r.wait(t, 10*time.Second, "layout", isTerm(ps[0], "layout", nil))
+	r.wait(t, 20*time.Second, "ready", isTerm(id, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
+	r.wait(t, 10*time.Second, "layout", isTerm(id, "layout", nil))
 	end := time.Now().Add(30 * time.Second)
-	for !strings.Contains(r.output(ps[0]), "faux claude prêt") && time.Now().Before(end) {
+	for !strings.Contains(r.output(id), "faux claude prêt") && time.Now().Before(end) {
 		time.Sleep(100 * time.Millisecond)
 	}
-	if !strings.Contains(r.output(ps[0]), "faux claude prêt") {
-		t.Fatalf("sortie du leader : %q", r.output(ps[0]))
+	if !strings.Contains(r.output(id), "faux claude prêt") {
+		t.Fatalf("sortie du leader : %q", r.output(id))
 	}
 	leader := pt.lastLayout().Leader
 	pt.input(leader, "bonjour é\r")
 	end = time.Now().Add(30 * time.Second)
-	for !strings.Contains(r.output(ps[0]), "reçu:bonjour é") && time.Now().Before(end) {
+	for !strings.Contains(r.output(id), "reçu:bonjour é") && time.Now().Before(end) {
 		time.Sleep(100 * time.Millisecond)
 	}
-	if !strings.Contains(r.output(ps[0]), "reçu:bonjour é") {
-		t.Fatalf("saisie non reçue : %q", r.output(ps[0]))
+	if !strings.Contains(r.output(id), "reçu:bonjour é") {
+		t.Fatalf("saisie non reçue : %q", r.output(id))
 	}
 
 	// une team de 7 teammates (dont un cdp) : leader et cdp en haut, puis 6
@@ -421,7 +416,7 @@ func TestHostProjectWithTmux(t *testing.T) {
 		out, _ := exec.Command("tmux", append([]string{"-L", sock}, args...)...).Output()
 		return strings.TrimSpace(string(out))
 	}
-	win := "=" + hostSession(ps[0]) + ":"
+	win := "=" + hostSession(dir) + ":"
 	for i := 0; i < 7; i++ {
 		tm("split-window", "-d", "-t", win, "sh -c 'echo teammate; exec cat'")
 		tm("select-layout", "-t", win, "tiled")
@@ -430,7 +425,7 @@ func TestHostProjectWithTmux(t *testing.T) {
 	if len(ids) != 8 {
 		t.Fatalf("panes : %v", ids)
 	}
-	members := []core.TeamMember{{Name: "team-lead", Cwd: core.ClaudePath(ps[0])}}
+	members := []core.TeamMember{{Name: "team-lead", Cwd: core.ClaudePath(dir)}}
 	for i, id := range ids {
 		if id == leader {
 			continue
@@ -445,7 +440,7 @@ func TestHostProjectWithTmux(t *testing.T) {
 	_ = os.MkdirAll(d, 0o755)
 	b, _ := json.Marshal(core.TeamConfig{Members: members})
 	_ = os.WriteFile(filepath.Join(d, "config.json"), b, 0o644)
-	ev := r.wait(t, 15*time.Second, "mise en page de la team", isTerm(ps[0], "layout", func(e map[string]any) bool {
+	ev := r.wait(t, 15*time.Second, "mise en page de la team", isTerm(id, "layout", func(e map[string]any) bool {
 		l := e["layout"].(map[string]any)
 		ps := l["panes"].([]any)
 		if len(ps) != 8 {
@@ -467,14 +462,14 @@ func TestHostProjectWithTmux(t *testing.T) {
 		t.Errorf("lignes : %v (attendu 2 / 3 / 3)", rows)
 	}
 	// teintes : actifs éclaircis, inactifs assombris (couleur du projet)
-	cfg := core.LoadConfig()
-	base := cfg.ProjectColor(filepath.Base(ps[0]))
+	cfg := a.local.get(core.StationIdentity(), "").config()
+	base := cfg.ProjectColor(filepath.Base(dir))
 	want := map[string]string{}
 	for _, m := range members[1:] {
 		mm := m
 		want[m.PaneID] = core.Colour256Hex(core.PaneShade(cfg, base, &mm, false))
 	}
-	r.wait(t, 10*time.Second, "teintes", isTerm(ps[0], "layout", func(e map[string]any) bool {
+	r.wait(t, 10*time.Second, "teintes", isTerm(id, "layout", func(e map[string]any) bool {
 		for _, p := range e["layout"].(map[string]any)["panes"].([]any) {
 			pm := p.(map[string]any)
 			if w, ok := want[pm["id"].(string)]; ok && pm["bg"] != w {
@@ -491,7 +486,7 @@ func TestHostProjectWithTmux(t *testing.T) {
 	// par l'interface prend la place du titre tmux)
 	pt.resize(150, 60)
 	resized := func(e map[string]any) bool {
-		if !isTerm(ps[0], "layout", nil)(e) {
+		if !isTerm(id, "layout", nil)(e) {
 			return false
 		}
 		l := e["layout"].(map[string]any)
@@ -515,7 +510,7 @@ func TestHostProjectWithTmux(t *testing.T) {
 		seen += len(evs)
 		matched := false
 		for _, e := range evs {
-			if isTerm(ps[0], "layout", nil)(e) {
+			if isTerm(id, "layout", nil)(e) {
 				b, _ := json.Marshal(e["layout"])
 				lastLayout = string(b)
 			}
@@ -559,7 +554,7 @@ func TestHostProjectWithTmux(t *testing.T) {
 		pt.resize(sz[0], sz[1])
 		time.Sleep(60 * time.Millisecond)
 	}
-	r.wait(t, 10*time.Second, "taille finale", isTerm(ps[0], "layout", func(e map[string]any) bool {
+	r.wait(t, 10*time.Second, "taille finale", isTerm(id, "layout", func(e map[string]any) bool {
 		l := e["layout"].(map[string]any)
 		return l["cols"].(float64) == 140 && l["rows"].(float64) == 46
 	}))
@@ -592,8 +587,8 @@ func TestHostProjectWithTmux(t *testing.T) {
 	}
 
 	// détacher l'onglet : la session continue dans tmux
-	a.detachTab(ps[0])
-	if tm("has-session", "-t", "="+hostSession(ps[0])) != "" || exec.Command("tmux", "-L", sock, "has-session", "-t", "="+hostSession(ps[0])).Run() != nil {
+	dispatchJSON(t, a, "detach", map[string]any{"path": id})
+	if tm("has-session", "-t", "="+hostSession(dir)) != "" || exec.Command("tmux", "-L", sock, "has-session", "-t", "="+hostSession(dir)).Run() != nil {
 		t.Error("session perdue au détachement")
 	}
 }

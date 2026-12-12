@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"time"
 
 	"claude-launcher-ng2/core"
@@ -25,10 +26,11 @@ type userCard struct {
 // démarrer ; l'état et l'âge sont dits (stopped, stateAt). Introuvable : found:false.
 func (u *userSpace) cardFor(id string) userCard {
 	empty := Cards{Path: id, Legend: []core.Indicator{}, Team: []TeamRow{}, Files: []FileRow{}}
-	e, p, b, found, err := u.findProject(id)
+	e, p, b, found, err := u.findProjectAny(id)
 	if err != nil {
 		return userCard{Cards: empty}
 	}
+	files := func() core.ProjectFiles { return u.filesOf(p.Backend, e) }
 	empty.Name = p.Project
 	if !found {
 		return userCard{Cards: empty, Backend: p.Backend}
@@ -41,7 +43,10 @@ func (u *userSpace) cardFor(id string) userCard {
 	out.TeamHead = &core.TeamHead{HideIdle: u.config().HideIdleOf(id), ModelEfforts: map[string][]string{}}
 	switch {
 	case p.Running:
-		if card, cerr := e.ReadUserCard(p.Category, p.Project); cerr == nil {
+		rctx, rcancel := context.WithTimeout(context.Background(), 20*time.Second)
+		card, cerr := files().ReadCard(rctx, p.Category, p.Project) // par l'interface fichiers (compagnon) : plus d'exec dans le conteneur du projet (#298)
+		rcancel()
+		if cerr == nil {
 			out.Loaded, out.IsRepo, out.Branch, out.VerLocal, out.LastMsg = true, card.IsRepo, card.Branch, card.VerLocal, card.LastMsg
 			out.Updated = ageText(time.Now())
 			pi.GitOK = true
@@ -54,7 +59,7 @@ func (u *userSpace) cardFor(id string) userCard {
 		}
 		out.StateAt = time.Now().UTC().Format(time.RFC3339)
 	default:
-		if p.Meta == nil && b != nil && !b.K8s() { // docker/podman arrêté : state.json lu par cp
+		if p.Meta == nil && b != nil && !b.K8s() && p.Backend != core.HostBackendName { // docker/podman arrêté : state.json lu par cp
 			if m, merr := e.ReadStoppedState(p.Category, p.Project); merr == nil {
 				p.Meta = m
 				pi = u.userProjInfo(p.Backend, p, pi.Open)
@@ -79,8 +84,50 @@ func (u *userSpace) cardFor(id string) userCard {
 	if t := u.term(id); t != nil && t.cl() != nil { // projet ouvert : carte Team depuis la mémoire du watcher (comme readTeamHead de l'admin)
 		out.Team = teamRows(t.teamRows())
 	}
+	if len(out.Team) == 0 && (p.Running || p.Backend == core.HostBackendName) { // projet non ouvert : équipe et en-tête lus par l'interface fichiers (même carte que pour tout backend)
+		tctx, tcancel := context.WithTimeout(context.Background(), 8*time.Second)
+		tm, terr := files().ReadTeammates(tctx, p.Category, p.Project)
+		tcancel()
+		if terr == nil {
+			lines := core.TeamLinesFor(tm, nil, nil, nil, u.config().HideIdleArgOf(id), time.Now().Unix())
+			comp := map[string]string{}
+			for _, t := range tm {
+				if t.Companion {
+					comp[t.Name] = t.CompFile
+				}
+			}
+			for i := range lines {
+				lines[i].CompanionFile = comp[lines[i].Agent]
+			}
+			lines, head := core.ApplyTeamHead(lines, "")
+			head.HideIdle = u.config().HideIdleOf(id)
+			out.Team, out.TeamHead = teamRows(lines), &head
+		}
+	}
 	d, why := core.SessionOf(pi)
 	pi.Dot, pi.DotWhy = d, why
 	out.Legend = core.Legend(pi)
+	u.lastCards.Store(id, out)
 	return out
+}
+
+// pushTeamNow : la carte Team du projet sélectionné est renvoyée tout de suite, depuis la mémoire du watcher (pushTeam de l'admin : ni relecture des fichiers ni attente de la
+// relecture complète de la carte) ; sans carte déjà lue, repli sur le renvoi regroupé.
+func (u *userSpace) pushTeamNow(path string) {
+	u.tabs.mu.Lock()
+	sel := u.tabs.sel
+	u.tabs.mu.Unlock()
+	t := u.term(path)
+	base, ok := u.lastCards.Load(path)
+	if u.emit == nil || sel != path || t == nil || t.cl() == nil || !ok {
+		u.pushTeamSoon(path)
+		return
+	}
+	c := base.(userCard)
+	c.Team = teamRows(t.teamRows())
+	if c.TeamHead != nil {
+		h := *c.TeamHead
+		c.TeamHead = &h
+	}
+	u.emit("cards", c)
 }

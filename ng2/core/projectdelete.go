@@ -17,8 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"claude-launcher-ng2/platform"
 )
 
 // ── Suppression d'un projet (#344, contracts/project-delete.md) ────────────────────────────────────────────
@@ -62,6 +60,8 @@ type DeleteTarget struct {
 	Protect []string // chemins à ne jamais contenir (launcher, config)
 	State   string   // running | files | stopped | host
 	Session func() bool
+	// Blocker : autre raison de refus nommée (texte dit à l'utilisateur, "" : aucune) — ex. ancien conteneur v7 encore en marche sur le dossier ; nil : sans objet.
+	Blocker func() string
 	// With : exécute fn avec le FS du projet (write : lecture seule ou suppression). Projet d'utilisateur : CompanionDeleteFS (aucun démarrage) ; local : appel direct.
 	With func(ctx context.Context, write bool, fn func(context.Context, DeleteFS) error) error
 	// Ready : compagnon de fichiers prêt ET git présent (projet d'utilisateur) ; erreur nommée sinon. Vérifié AVANT toute suppression ; nil : sans objet (projet local).
@@ -207,11 +207,6 @@ var gitExecKeyLast = map[string]bool{"command": true, "textconv": true, "externa
 
 // gitPinnedConfig : les options -c épinglées de gitArgv, telles que `git config --list` les rend (clé en minuscules).
 var gitPinnedConfig = map[string]string{"core.fsmonitor": "false", "core.hookspath": "/dev/null", "core.untrackedcache": "false", "diff.ignoresubmodules": "all"}
-
-// GitConfigListExecutable : sortie de `git config --list --no-includes -z` (configuration EFFECTIVE, lue par git, sans rien exécuter) : déclare-t-elle une clé qui peut lancer une commande ? Échec fermé.
-func GitConfigListExecutable(out []byte) (bool, string) {
-	return GitConfigListExecutableDev(out, "/dev/null")
-}
 
 // GitConfigListExecutableDev : GitConfigListExecutable pour un système dont le « fichier nul » est devNull (Windows : NUL) — la valeur épinglée de core.hooksPath (gitArgv) en dépend.
 func GitConfigListExecutableDev(out []byte, devNull string) (bool, string) {
@@ -418,11 +413,6 @@ func aheadOf(track string) int {
 
 // ── garde du dossier ────────────────────────────────────────────────────────
 
-// GuardDeleteDir : refus nommé tant qu'une condition manque ; "" = suppression permise.
-func GuardDeleteDir(ctx context.Context, fs DeleteFS, dir string, roots, protect []string) error {
-	return GuardDeleteDirDepth(ctx, fs, dir, roots, protect, 0)
-}
-
 // GuardDeleteDirDepth : GuardDeleteDir qui impose, si depth > 0, exactement depth segments sous la racine (jamais une catégorie entière).
 func GuardDeleteDirDepth(ctx context.Context, fs DeleteFS, dir string, roots, protect []string, depth int) error {
 	if dir == "" || !strings.HasPrefix(dir, "/") && !filepath.IsAbs(dir) {
@@ -432,6 +422,7 @@ func GuardDeleteDirDepth(ctx context.Context, fs DeleteFS, dir string, roots, pr
 		return errors.New("garde du dossier : chemin non canonique")
 	}
 	under := false
+	var rootOf, relOf string // racine qui contient dir et chemin relatif : le contrôle des liens se fait SOUS la racine (son ascendant peut être une jonction, un nom court 8.3, un profil redirigé)
 	for _, r := range roots {
 		rc := filepath.Clean(r)
 		if dir == rc {
@@ -441,7 +432,7 @@ func GuardDeleteDirDepth(ctx context.Context, fs DeleteFS, dir string, roots, pr
 			if depth > 0 && len(strings.Split(filepath.ToSlash(rel), "/")) != depth {
 				return errors.New("garde du dossier : le dossier n'est pas à la profondeur d'un projet")
 			}
-			under = true
+			under, rootOf, relOf = true, rc, rel
 		}
 		if rel, err := filepath.Rel(dir, rc); err == nil && !strings.HasPrefix(rel, "..") {
 			return errors.New("garde du dossier : il contient une racine de projets")
@@ -472,7 +463,11 @@ func GuardDeleteDirDepth(ctx context.Context, fs DeleteFS, dir string, roots, pr
 	if err != nil {
 		return errors.New("garde du dossier : chemin réel illisible")
 	}
-	if !samePath(rp, dir) {
+	rr, err := fs.Realpath(ctx, rootOf)
+	if err != nil { // système de fichiers qui ne résout pas hors du projet (compagnon : /space/PROJETS fixe, sans ascendant en lien) : comparaison STRICTE à la racine telle quelle, la plus sévère
+		rr = rootOf
+	}
+	if !samePath(rp, filepath.Join(rr, relOf)) { // la racine est résolue UNE fois ; un lien dans la catégorie ou le projet change le chemin réel
 		return errors.New("garde du dossier : le chemin passe par un lien (" + rp + ")")
 	}
 	return nil
@@ -634,6 +629,11 @@ func Delete(ctx context.Context, t DeleteTarget, req DeleteRequest) DeleteResult
 	if t.Session != nil && t.Session() {
 		return res.refuse(ErrDeleteSession)
 	}
+	if t.Blocker != nil {
+		if msg := t.Blocker(); msg != "" {
+			return res.refuse(errors.New(msg))
+		}
+	}
 	fp, err := takeDeleteToken(req.Token, t.ID)
 	if err != nil {
 		return res.refuse(err)
@@ -784,117 +784,15 @@ func (t DeleteTarget) guardDir(c context.Context, fs DeleteFS) error {
 	return GuardDeleteDirDepth(c, fs, t.Dir, t.Roots, t.Protect, t.Depth)
 }
 
-// ── FS local ────────────────────────────────────────────────────────────────
-
-// LocalDeleteFS : le dossier est lisible directement par le launcher (projet du partage).
-type LocalDeleteFS struct{}
-
-// DevNullPath : celui du système du launcher.
-func (LocalDeleteFS) DevNullPath() string { return os.DevNull }
-
-func (LocalDeleteFS) Run(ctx context.Context, env []string, argv ...string) ([]byte, error) {
-	c := platform.NoWindow(exec.CommandContext(ctx, argv[0], argv[1:]...))
-	c.Env = append(minimalEnv(), env...)
-	c.WaitDelay = 2 * time.Second
-	return readBounded(c, deleteGitMaxOut)
-}
-
-func minimalEnv() []string {
-	var e []string
-	for _, k := range []string{"PATH", "SYSTEMROOT", "TMPDIR", "TEMP", "TMP"} {
-		if v := os.Getenv(k); v != "" {
-			e = append(e, k+"="+v)
-		}
-	}
-	return e
-}
-
-func (LocalDeleteFS) Lstat(_ context.Context, p string) (string, time.Time, error) {
-	st, err := os.Lstat(p)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return "", time.Time{}, nil
-	case err != nil:
-		return "", time.Time{}, err
-	case st.Mode()&os.ModeSymlink != 0:
-		return "link", st.ModTime(), nil
-	case st.IsDir():
-		return "dir", st.ModTime(), nil
-	}
-	return "file", st.ModTime(), nil
-}
-
-func (LocalDeleteFS) ReadFile(_ context.Context, p string, max int) ([]byte, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	b := make([]byte, max+1)
-	n, _ := f.Read(b)
-	if n > max {
-		return nil, errors.New("fichier trop grand")
-	}
-	return b[:n], nil
-}
-
-func (LocalDeleteFS) Realpath(_ context.Context, p string) (string, error) {
-	return filepath.EvalSymlinks(p)
-}
-
-// RemoveAll : suppression locale, REVÉRIFIÉE juste avant (#365, F2) : ni lien, ni chemin passant par un lien — la garde du dossier de l'appelant n'est jamais la seule barrière entre la lecture et la suppression.
-func (LocalDeleteFS) RemoveAll(_ context.Context, p string) error {
-	if p == "" || !filepath.IsAbs(p) || filepath.Clean(p) != p || filepath.Dir(p) == p || strings.Contains(p, "\x00") { // absolu, nettoyé, jamais une racine (#365, audit m4)
-		return errors.New("suppression refusée : chemin non absolu, non nettoyé ou racine")
-	}
-	st, err := os.Lstat(p)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	if st.Mode()&os.ModeSymlink != 0 {
-		return errors.New("suppression refusée : le dossier est un lien")
-	}
-	if rp, rerr := filepath.EvalSymlinks(p); rerr != nil || !samePath(rp, p) {
-		return errors.New("suppression refusée : le chemin passe par un lien")
-	}
-	return os.RemoveAll(p)
-}
-
 // ── FS d'un conteneur (exec sous l'identité du projet) ──────────────────────
 
 // deleteRemoveTimeout : délai de la suppression récursive du dossier (un dépôt de milliers de fichiers sur un stockage réparti dépasse largement les 40 s des commandes de lecture) ; variable : tests.
 var deleteRemoveTimeout = 15 * time.Minute
 
-func ifNotEmpty(sep, s string) string {
-	if s == "" {
-		return ""
-	}
-	return sep + s
-}
-
 // ── entrées du launcher d'un projet (chemin local) ──────────────────────────
 
-// DeleteTrustEntry : retire la clé du projet de trust.json (absente : rien).
-func DeleteTrustEntry(proj string) error {
-	return WithFileLock(trustPath(), func() error {
-		m, raw, err := readTrustLocked()
-		if err != nil {
-			if errors.Is(err, ErrTrustBroken) && !HasEnv(proj) {
-				return nil
-			}
-			return err
-		}
-		k := RemotePath(proj)
-		if _, ok := m[k]; !ok {
-			return nil
-		}
-		delete(m, k)
-		return writeTrustLocked(m, raw)
-	})
-}
+// DeleteTrustEntry : sans objet (plus de registre commun ; le sceau part avec le dossier du projet).
+func DeleteTrustEntry(proj string) error { return nil }
 
 // DeleteAssignment : retire l'affectation de backend du projet (projects.json).
 func DeleteAssignment(proj string) error {
@@ -983,39 +881,3 @@ func (e Engine) RemoveObjectKeepVolumes(name string) error {
 	}
 	return nil
 }
-
-// RemoveProjectObjects : conteneurs / pods du projet local `from` sur son backend, sans `-v` ; rien à faire sans backend à moteur.
-func RemoveProjectObjects(from, backend string) error {
-	if backend == "" || backend == "host" {
-		return nil
-	}
-	b, ok := FindBackend(backend)
-	if !ok {
-		return nil
-	}
-	e, ok := EngineOf(b)
-	if !ok {
-		return nil
-	}
-	found, err := e.List()
-	if err != nil {
-		return fmt.Errorf("conteneurs de %s illisibles : %w", backend, err)
-	}
-	var errs []string
-	for _, f := range found {
-		if f.Project != from {
-			continue
-		}
-		if err := e.Of(f).RemoveObjectKeepVolumes(f.Name); err != nil {
-			errs = append(errs, err.Error())
-		}
-	}
-	sort.Strings(errs)
-	if len(errs) > 0 {
-		return errors.New(strings.Join(errs, " ; "))
-	}
-	return nil
-}
-
-// LockProject : verrou du projet local (le même que déplacer / recréer) ; refus immédiat s'il est tenu.
-func LockProject(path string) (func(), error) { return lockProjectsForMove(path) }

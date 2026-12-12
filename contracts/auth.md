@@ -1,5 +1,10 @@
 # Contrat — accès authentifié du launcher de cluster (v7.0.0)
 
+> **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
+> une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
+> capacités, `_admin` supprimé. `admin@local` = identité `local-admin` ; coffres `admins/<compte>/` fusionnés
+> dans `users/<identité>/` ; la règle R1 (§4) devient la capacité `server` (inchangée dans son contenu).
+
 > Milestone v7.0.0 « Accès authentifié du launcher (mono-utilisateur) » : #172, #251, #252, #254. **Révision 1
 > (GATE 2, 2026-11-25)** : P1–P7 = options recommandées, P8 = interne ET externe, compte local de secours
 > `admin@local` (§8). Plan :

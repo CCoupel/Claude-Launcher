@@ -24,7 +24,7 @@ func envP7(t *testing.T, web, alts string) (map[string]string, string) {
 	for _, v := range BrowserEnvVarsFor(proj) {
 		env[v.K] = v.V
 	}
-	return env, "_admin/QUALIF/factice-1" // #284
+	return env, StationIdentity().ID + "/QUALIF/factice-1" // #284
 }
 
 func TestBrowserEnv254AnnouncesPrincipalAddress(t *testing.T) {

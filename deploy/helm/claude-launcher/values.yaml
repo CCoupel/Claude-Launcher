@@ -76,6 +76,14 @@ networkPolicy:
   ingressPodSelector:     # labels des pods du contrôleur (Traefik RKE2 du cluster) ; ET avec le namespace ; retirer une clé : la mettre à null
     app.kubernetes.io/name: traefik
   ingressCIDRs: []
+  # v8 (#262) : pods de projet et compagnons du namespace, entrée refusée (entre identités ET entre projets). L'exec passe par l'API.
+  # Indépendant de networkPolicy.enabled (politique du launcher).
+  # PRÉREQUIS : un CNI qui APPLIQUE les NetworkPolicy (Cilium, Calico…) ; sans lui (flannel nu), les objets sont acceptés mais sans effet.
+  # LIMITES CONNUES : entrée seulement, sortie non restreinte (un pod de projet peut sortir vers n'importe quelle adresse). Si
+  # networkPolicy.enabled=false (politique du launcher retirée), le launcher n'est plus protégé et reste joignable depuis un pod de projet.
+  # Les backends déclarés par une identité (autres namespaces ou hôtes) sont hors de portée.
+  projects:
+    enabled: true
 
 # v7.0.0 — accès authentifié (#172, contracts/auth.md, contracts/helm-values.md « Valeurs auth.* ») : sidecar oauth2-proxy
 # devant le launcher (qui n'écoute plus que sur la boucle locale du pod). auth.enabled: false = comportement de v6.9.0.
@@ -146,8 +154,8 @@ extraEnv: []              # [{name: X, value: y}]
 terminationGracePeriodSeconds: 30
 
 # Espaces et backends des utilisateurs (v7.1.0, contracts/user-backends.md, helm-values.md « users.* »)
+# v8 : `users.enabled` n'existe plus (règle unique, contracts/v8-regle-unique.md §1.3) ; restreindre l'accès : auth.users.
 users:
-  enabled: true             # espaces par utilisateur (users/<uid>/ sous la config de la racine) ; false : comportement v7.0.0 (CL_USERS_ENABLED=false, lu par le launcher : un seul espace commun, règles R1 inchangées)
   maxBackends: 10           # backends par utilisateur (1 à 100) ; au-delà, refus à l'enregistrement
   maxPools: 5               # pools de machines par utilisateur (1 à 50) ; au-delà, refus à l'enregistrement et à l'usage (#285)
   maxPoolHosts: 10          # machines par pool (1 à 100) ; au-delà, refus à l'enregistrement et à l'usage (#285)

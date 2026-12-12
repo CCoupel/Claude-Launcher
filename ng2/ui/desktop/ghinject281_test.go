@@ -14,7 +14,7 @@ const canaryInject = "ghp_CANARYINJECT0123456789abcdef"
 
 func ghInjectOpen(t *testing.T, u *ut4, token string) {
 	t.Helper()
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	if token != "" {
 		d := filepath.Join(sp.VaultDir(), "_github")
 		if err := os.MkdirAll(d, 0o700); err != nil {
@@ -115,7 +115,7 @@ func TestGhAbsentOuvertureReussie281(t *testing.T) {
 // ghInjectOpenToken : dépose un PAT dans le coffre de l'utilisateur (sans vérification GitHub).
 func ghInjectOpenToken(t *testing.T, uid, token string) {
 	t.Helper()
-	sp, _ := core.UserSpace(uid)
+	sp, _ := core.NewIdentity(uid)
 	d := filepath.Join(sp.VaultDir(), "_github")
 	if err := os.MkdirAll(d, 0o700); err != nil {
 		t.Fatal(err)

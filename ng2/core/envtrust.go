@@ -6,13 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 )
@@ -51,7 +48,7 @@ var ErrTrustBroken = errors.New("registre d'approbation illisible")
 type trustBrokenError struct{}
 
 func (trustBrokenError) Error() string {
-	return fmt.Sprintf("registre d'approbation illisible (%s) : restaurez trust.json.bak ou supprimez trust.json pour repartir de zéro", trustPath())
+	return fmt.Sprintf("registre d'approbation illisible (%s) : supprimez-le pour repartir de zéro", "trust.json")
 }
 
 func (trustBrokenError) Is(t error) bool { return t == ErrTrustBroken || t == ErrEnvNotApproved }
@@ -65,199 +62,194 @@ type TrustEntry struct {
 	At     string     `json:"at,omitempty"`
 }
 
-// trustPath : le registre vit dans le dossier PARTAGÉ — <CL_ROOT_BASE>/.config/claude-launcher-ng2/ (comme le coffre des
-// secrets #201), pour que l'exe Windows, le hub et le pod partagent les approbations. CL_CONFIG_DIR (tests, installation
-// explicite) l'emporte ; sans racine de base : dossier de config du launcher (Ng2ConfigDir).
-func trustPath() string {
-	if os.Getenv("CL_CONFIG_DIR") == "" {
-		if d := RootBaseConfigDir(); d != "" {
-			return filepath.Join(d, "trust.json")
-		}
-	}
-	return filepath.Join(Ng2ConfigDir(), "trust.json")
+// ── Approbation scellée du chemin natif (v8, contrat §1.3) ─────────────────────────────────────────
+//
+// Plus de registre commun : l'approbation d'un dépôt est un trust.json SCELLÉ (HMAC, clé de l'identité du poste : users/local-admin/vault/approval.key)
+// rangé DANS le projet (<projet>/.claude-launcher/trust.json, même format que usertrust.go). Échec FERMÉ : un projet qui porte un environnement
+// (env.yaml, env-template.yaml) sans sceau valide pour SES fichiers actuels est « pending » — jamais approuvé par défaut, jamais lu par LoadEnv.
+
+const sealedTrustRel = ".claude-launcher/trust.json"
+
+func sealedTrustPath(proj string) string {
+	return filepath.Join(proj, filepath.FromSlash(sealedTrustRel))
 }
 
-// TrustLegacyDirVar : ancien dossier contenant un trust.json local à fusionner (tests ; sinon le dossier de config local
-// du poste quand une racine de base est posée).
-const TrustLegacyDirVar = "CL_TRUST_LEGACY_DIR"
-
-func trustLegacyPaths(dest string) []string {
-	var dirs []string
-	if d := strings.TrimSpace(os.Getenv(TrustLegacyDirVar)); d != "" {
-		dirs = append(dirs, d)
-	} else if os.Getenv("CL_CONFIG_DIR") == "" && RootBaseConfigDir() != "" {
-		home, _ := os.UserHomeDir()
-		ucd := ""
-		if runtime.GOOS == "windows" {
-			ucd, _ = os.UserConfigDir()
-		}
-		dirs = append(dirs, defaultConfigDir(runtime.GOOS, home, ucd))
-		if d := portableConfigDir(); d != "" {
-			dirs = append(dirs, d)
-		}
-	}
-	var out []string
-	for _, d := range dirs {
-		p := filepath.Join(d, "trust.json")
-		if filepath.Clean(p) != filepath.Clean(dest) {
-			if _, err := os.Stat(p); err == nil {
-				out = append(out, p)
-			}
-		}
-	}
-	return out
-}
-
-// trustRank : sévérité d'un état — pending > ignored > accepted = none.
-func trustRank(st TrustState) int {
-	switch st {
-	case TrustPending:
-		return 3
-	case TrustIgnored:
-		return 2
-	}
-	return 1
-}
-
-// mergeRestrictive : entrée retenue quand le registre partagé (cur) et un registre local (loc) divergent pour un projet.
-// États de sévérité différente : le plus restrictif gagne tel quel (pending > ignored > accepted/none). Même sévérité :
-// même état et même empreinte → l'entrée partagée est gardée ; empreintes (ou accepted/none) différentes → pending
-// (le contenu approuvé n'est pas le même des deux côtés). Une entrée retenue plus stricte que la partagée la remplace.
-func mergeRestrictive(cur, loc TrustEntry) TrustEntry {
-	rc, rl := trustRank(cur.State), trustRank(loc.State)
-	switch {
-	case rl > rc:
-		return loc
-	case rl < rc:
-		return cur
-	case cur.State == loc.State && (cur.SHA == loc.SHA || cur.State == TrustPending):
-		return cur // pending des deux côtés : déjà le plus strict, l'empreinte ne compte pas (aucune réécriture à chaque démarrage)
-	}
-	out := cur
-	out.State, out.At = TrustPending, time.Now().UTC().Format(time.RFC3339)
-	if out.Source == "" {
-		out.Source = loc.Source
-	}
-	if out.Image == "" {
-		out.Image = loc.Image
-	}
-	return out
-}
-
-// MigrateLegacyTrust : fusionne dans le registre partagé les entrées d'un trust.json local resté sur le poste (jamais de
-// perte : une entrée absente du registre partagé est ajoutée ; en cas de désaccord l'état le plus RESTRICTIF l'emporte
-// (mergeRestrictive), écart journalisé, .bak avant l'écriture ; l'ancien fichier est conservé). Rend le nombre
-// d'entrées ajoutées ou resserrées. Un registre partagé
-// illisible n'est pas réécrit (erreur) ; un ancien fichier illisible est ignoré (journalisé).
-func MigrateLegacyTrust() (added int, err error) {
-	dest := trustPath()
-	legacy := trustLegacyPaths(dest)
-	if len(legacy) == 0 {
-		return 0, nil
-	}
-	err = WithFileLock(dest, func() error {
-		m := map[string]TrustEntry{}
-		var rawDest []byte
-		if raw, rerr := os.ReadFile(dest); rerr == nil {
-			if len(strings.TrimSpace(string(raw))) == 0 || json.Unmarshal(raw, &m) != nil {
-				return trustBrokenError{}
-			}
-			rawDest = raw
-		}
-		for _, lp := range legacy {
-			raw, rerr := os.ReadFile(lp)
-			l := map[string]TrustEntry{}
-			if rerr != nil || json.Unmarshal(raw, &l) != nil {
-				log.Printf("registre d'approbation : %s illisible, ignoré", lp)
-				continue
-			}
-			for k, e := range l {
-				cur, ok := m[k]
-				switch {
-				case !ok:
-					m[k] = e
-					added++
-				case cur != e:
-					if merged := mergeRestrictive(cur, e); merged != cur { // le plus RESTRICTIF gagne : le partagé peut se resserrer
-						m[k] = merged
-						added++
-						log.Printf("registre d'approbation : %s : entrées local/partagé différentes, état le plus restrictif retenu (%s)", k, merged.State)
-					}
-				}
-			}
-		}
-		if added == 0 {
+// sealedDirSafe : <projet>/.claude-launcher est un vrai dossier (jamais un lien symbolique du dépôt vers un autre emplacement) et trust.json, s'il existe, un
+// fichier ordinaire — lecture ET écriture du sceau (Lstat).
+func sealedDirSafe(proj string) error {
+	d := filepath.Join(proj, ".claude-launcher")
+	st, err := os.Lstat(d)
+	if err != nil {
+		if os.IsNotExist(err) {
 			return nil
 		}
-		if rawDest != nil {
-			if werr := WriteFileAtomic(dest+".bak", rawDest, 0o600); werr != nil {
-				return werr
-			}
-		}
-		if merr := os.MkdirAll(filepath.Dir(dest), 0o755); merr != nil {
-			return merr
-		}
-		b, _ := json.MarshalIndent(m, "", "  ")
-		werr := WriteFileAtomic(dest, b, 0o600)
-		trustMu.Lock()
-		trustCache.valid = false
-		trustMu.Unlock()
-		return werr
-	})
-	if added > 0 && err == nil {
-		log.Printf("registre d'approbation : %d entrée(s) fusionnée(s) depuis l'ancien emplacement local (conservé)", added)
+		return err
 	}
-	return added, err
+	if !st.IsDir() { // lien symbolique ou fichier : refusé
+		return errors.New("« .claude-launcher » du projet n'est pas un dossier ordinaire (lien symbolique ?) : sceau refusé")
+	}
+	if fst, ferr := os.Lstat(sealedTrustPath(proj)); ferr == nil && !fst.Mode().IsRegular() {
+		return errors.New("trust.json du projet n'est pas un fichier ordinaire : sceau refusé")
+	}
+	return nil
 }
 
-var (
-	trustMu    sync.Mutex
-	trustCache struct {
-		path    string
-		mtime   time.Time
-		size    int64
-		m       map[string]TrustEntry
-		corrupt bool
-		valid   bool
-	}
-)
+// sealProject : le projet dans le HMAC — un sceau copié dans un autre projet ne vaut rien.
+func sealProject(proj string) string { return RemotePath(proj) }
 
-// readTrust : registre complet et drapeau « illisible » (fichier présent mais vide ou non analysable). Mémorisé tant
-// que le fichier ne change pas : LoadEnv est appelé souvent.
-func readTrust() (map[string]TrustEntry, bool) {
-	trustMu.Lock()
-	defer trustMu.Unlock()
-	p := trustPath()
-	st, err := os.Stat(p)
+// trustLockTarget : verrou du sceau d'un projet, rangé dans le dossier de config du launcher (jamais dans le dépôt).
+func trustLockTarget(proj string) string {
+	h := sha256.Sum256([]byte(sealProject(proj)))
+	return filepath.Join(Ng2ConfigDir(), "trust-locks", hex.EncodeToString(h[:8]))
+}
+
+// envFileBytes : fichiers d'environnement PRÉSENTS du projet (nom → contenu).
+func envFileBytes(proj string) map[string][]byte {
+	out := map[string][]byte{}
+	if b, err := os.ReadFile(EnvPath(proj)); err == nil {
+		out["env.yaml"] = b
+	}
+	if b, err := os.ReadFile(envTemplatePath(proj)); err == nil {
+		out["env-template.yaml"] = b
+	}
+	return out
+}
+
+// nativeApprovalKey : clé d'approbation de l'identité du poste ; create faux : jamais créée par une lecture (sans clé, rien n'a pu être scellé).
+func nativeApprovalKey(create bool) ([]byte, bool) {
+	sp := StationIdentity()
+	if !create {
+		b, err := os.ReadFile(filepath.Join(sp.VaultDir(), approvalKeyFile))
+		return b, err == nil && len(b) == 32
+	}
+	k, err := sp.ApprovalKey()
+	return k, err == nil
+}
+
+// sealIgnoredTag : étiquette de la décision « ignoré » dans le sceau (champ backend du HMAC, vide pour « approuvé ») : un sceau ne peut pas être converti d'une décision à l'autre.
+const sealIgnoredTag = "\x00ignored"
+
+// sealedDecisionFor : décision que le sceau du projet porte POUR files (lus UNE fois par l'appelant) : TrustAccepted, TrustIgnored ou "" (absent, forgé, périmé). sealed : un trust.json existe.
+func sealedDecisionFor(proj string, files map[string][]byte) (decision TrustState, sealed bool) {
+	if sealedDirSafe(proj) != nil {
+		return "", false
+	}
+	raw, err := os.ReadFile(sealedTrustPath(proj))
 	if err != nil {
-		trustCache.path, trustCache.valid = p, false
-		return nil, false
+		return "", false
 	}
-	if trustCache.valid && trustCache.path == p && st.ModTime().Equal(trustCache.mtime) && st.Size() == trustCache.size {
-		return trustCache.m, trustCache.corrupt
+	key, ok := nativeApprovalKey(false)
+	if !ok {
+		return "", true
 	}
-	m := map[string]TrustEntry{}
-	corrupt := false
-	if b, err := os.ReadFile(p); err != nil || len(strings.TrimSpace(string(b))) == 0 || json.Unmarshal(b, &m) != nil {
-		m, corrupt = nil, true
+	id := StationIdentity().ID
+	switch {
+	case VerifyTrust(key, id, "", sealProject(proj), files, raw):
+		return TrustAccepted, true
+	case VerifyTrust(key, id, sealIgnoredTag+sealedImage(raw), sealProject(proj), files, raw):
+		return TrustIgnored, true
 	}
-	trustCache.path, trustCache.mtime, trustCache.size = p, st.ModTime(), st.Size()
-	trustCache.m, trustCache.corrupt, trustCache.valid = m, corrupt, true
-	return m, corrupt
+	return "", true
 }
 
-// rawEntry : entrée du registre pour proj ; registre illisible + projet portant un environnement → entrée pending
-// synthétique (échec fermé) ; broken le dit.
-func rawEntry(proj string) (e TrustEntry, ok, broken bool) {
-	m, corrupt := readTrust()
-	if corrupt {
-		if HasEnv(proj) {
-			return TrustEntry{State: TrustPending}, true, true
-		}
-		return TrustEntry{}, false, true
+// sealedImage : socle porté par un sceau « ignoré » ("" si absent) ; la valeur n'est digne de foi qu'APRÈS vérification du HMAC (elle y est incluse).
+func sealedImage(raw []byte) string {
+	var t struct {
+		Image string `json:"image"`
 	}
-	e, ok = m[RemotePath(proj)]
-	return e, ok, false
+	if json.Unmarshal(raw, &t) != nil || len(t.Image) > 255 {
+		return ""
+	}
+	return t.Image
+}
+
+// imageHintPath : socle choisi à la création, noté tant que la décision n'est pas prise (rangée dans la config du launcher, jamais dans le dépôt ; indication AFFICHÉE à l'utilisateur, jamais une autorisation : il n'est repris par
+// « ignorer » que scellé dans la décision).
+func imageHintPath(proj string) string {
+	h := sha256.Sum256([]byte(sealProject(proj)))
+	return filepath.Join(Ng2ConfigDir(), "trust-hints", hex.EncodeToString(h[:8]))
+}
+
+func readImageHint(proj string) string {
+	if st, err := os.Lstat(imageHintPath(proj)); err != nil || !st.Mode().IsRegular() || st.Size() > 255 {
+		return ""
+	}
+	b, _ := os.ReadFile(imageHintPath(proj))
+	img := strings.TrimSpace(string(b))
+	if img == "" || strings.ContainsAny(img, " \t\r\n\x00") {
+		return ""
+	}
+	return img
+}
+
+func writeImageHint(proj, image string) error {
+	if image == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(imageHintPath(proj)), 0o755); err != nil {
+		return err
+	}
+	return WriteFileAtomic(imageHintPath(proj), []byte(image+"\n"), 0o644)
+}
+
+// sealApproval : scelle files (les octets approuvés, jamais relus du disque), sous le verrou du projet.
+func sealApproval(proj string, files map[string][]byte) error {
+	return sealDecision(proj, files, TrustAccepted, "")
+}
+
+// sealDecision : scelle files avec la décision (TrustAccepted ou TrustIgnored — « ignoré » : socle seul, l'environnement n'est jamais appliqué).
+func sealDecision(proj string, files map[string][]byte, decision TrustState, image string) error {
+	if err := sealedDirSafe(proj); err != nil {
+		return err
+	}
+	key, ok := nativeApprovalKey(true)
+	if !ok {
+		return errors.New("clé d'approbation indisponible")
+	}
+	tag := ""
+	if decision == TrustIgnored {
+		tag = sealIgnoredTag + image
+	}
+	b, err := BuildTrust(key, StationIdentity().ID, tag, sealProject(proj), files)
+	if err != nil {
+		return err
+	}
+	if decision == TrustIgnored && image != "" { // le socle voyage dans le sceau (couvert par le HMAC via l'étiquette)
+		var t trustJSON
+		if err := json.Unmarshal(b, &t); err != nil {
+			return err
+		}
+		t.Image = image
+		if b, err = json.Marshal(t); err != nil {
+			return err
+		}
+	}
+	p := sealedTrustPath(proj)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	if err := sealedDirSafe(proj); err != nil { // recontrôle après création
+		return err
+	}
+	return WriteFileAtomic(p, b, 0o600)
+}
+
+// rawEntry : approuvé = sceau valide ; un environnement sans sceau valide est « pending » (échec fermé) ; sans environnement : pas d'entrée (rien à approuver).
+func rawEntry(proj string) (e TrustEntry, ok, broken bool) {
+	if !HasEnv(proj) {
+		return TrustEntry{}, false, false
+	}
+	dec, sealed := sealedDecisionFor(proj, envFileBytes(proj))
+	switch {
+	case dec == TrustAccepted:
+		return TrustEntry{State: TrustAccepted, SHA: EnvFilesSHA(proj)}, true, false
+	case dec == TrustIgnored: // décision « socle seul » scellée : persistante tant que l'environnement ne change pas (moins de droits, jamais plus)
+		raw, _ := os.ReadFile(sealedTrustPath(proj))
+		return TrustEntry{State: TrustIgnored, SHA: EnvFilesSHA(proj), Image: sealedImage(raw)}, true, false
+	case sealed: // un sceau existe mais ne vaut plus pour ces fichiers (changés depuis l'approbation, ou forgé) : la question revient « changé »
+		return TrustEntry{State: TrustAccepted, SHA: "périmé"}, true, false
+	}
+	return TrustEntry{State: TrustPending, SHA: EnvFilesSHA(proj), Image: readImageHint(proj)}, true, false
 }
 
 // effectiveTrust : entrée et état EFFECTIF — pending aussi quand l'empreinte approuvée ne correspond plus aux
@@ -292,55 +284,27 @@ func EnvTrust(proj string) TrustState {
 	return st
 }
 
-// EnvTrustChanged : la question revient parce que les fichiers ont changé depuis l'approbation.
-func EnvTrustChanged(proj string) bool {
-	_, _, ch, _ := effectiveTrust(proj)
-	return ch
-}
-
-// readTrustLocked : registre lu pour modification (verrou du registre tenu) ; raw : contenu actuel (nil si absent).
-// Illisible : trustBrokenError (jamais réécrit).
-func readTrustLocked() (m map[string]TrustEntry, raw []byte, err error) {
-	m = map[string]TrustEntry{}
-	r, rerr := os.ReadFile(trustPath())
-	if rerr != nil {
-		return m, nil, nil
-	}
-	if len(strings.TrimSpace(string(r))) == 0 || json.Unmarshal(r, &m) != nil {
-		return nil, nil, trustBrokenError{}
-	}
-	return m, r, nil
-}
-
-// writeTrustLocked : écriture atomique du registre, copie .bak de l'état précédent d'abord.
-func writeTrustLocked(m map[string]TrustEntry, raw []byte) error {
-	if raw != nil {
-		if err := WriteFileAtomic(trustPath()+".bak", raw, 0o600); err != nil {
-			return err
-		}
-	}
-	b, _ := json.MarshalIndent(m, "", "  ")
-	err := WriteFileAtomic(trustPath(), b, 0o600)
-	trustMu.Lock()
-	trustCache.valid = false // relu au prochain accès (la date et la taille peuvent ne pas changer)
-	trustMu.Unlock()
-	return err
-}
-
-// setTrust : lire-modifier-écrire du registre sous verrou, écriture atomique, copie .bak avant chaque écriture ; un
-// registre illisible n'est JAMAIS réécrit (ErrTrustBroken). e nil : entrée retirée.
+// setTrust : « accepted » scelle les fichiers actuels ; tout autre état (ou nil) retire le sceau (le projet redevient pending s'il porte un environnement).
 func setTrust(proj string, e *TrustEntry) error {
-	return WithFileLock(trustPath(), func() error {
-		m, raw, err := readTrustLocked()
-		if err != nil {
+	return WithFileLock(trustLockTarget(proj), func() error {
+		if e != nil && e.State == TrustAccepted {
+			return sealApproval(proj, envFileBytes(proj))
+		}
+		if e != nil && e.State == TrustIgnored {
+			return sealDecision(proj, envFileBytes(proj), TrustIgnored, e.Image)
+		}
+		if e != nil && e.Image != "" {
+			if err := writeImageHint(proj, e.Image); err != nil {
+				return err
+			}
+		}
+		if err := sealedDirSafe(proj); err != nil {
 			return err
 		}
-		if e == nil {
-			delete(m, RemotePath(proj))
-		} else {
-			m[RemotePath(proj)] = *e
+		if err := os.Remove(sealedTrustPath(proj)); err != nil && !os.IsNotExist(err) {
+			return err
 		}
-		return writeTrustLocked(m, raw)
+		return nil
 	})
 }
 
@@ -351,29 +315,36 @@ func setTrust(proj string, e *TrustEntry) error {
 // relue du disque : un remplacement entre l'écriture et la lecture ne peut pas être béni) ; pour un projet ignoré, le
 // socle gardé est l'image de ces octets.
 func withTrustRefresh(proj string, write func() ([]byte, error)) error {
-	return WithFileLock(trustPath(), func() error {
-		m, raw, rerr := readTrustLocked()
-		key := RemotePath(proj)
-		ent, ok := m[key]
-		track := rerr == nil && ok && (ent.State == TrustAccepted || ent.State == TrustIgnored || ent.State == TrustNone)
-		tpl, _ := os.ReadFile(envTemplatePath(proj))
-		if track {
-			cur, _ := os.ReadFile(EnvPath(proj))
-			track = ent.SHA == shaOfEnvFiles(tpl, cur) // juste avant l'écriture
+	return WithFileLock(trustLockTarget(proj), func() error {
+		// les octets sont lus UNE fois, avant l'écriture : le sceau vérifié et le sceau posé portent sur CES octets (jamais un fichier relu après coup que le dépôt aurait changé)
+		before := envFileBytes(proj)
+		decision, _ := sealedDecisionFor(proj, before)
+		image := ""
+		if decision == TrustIgnored {
+			raw, _ := os.ReadFile(sealedTrustPath(proj))
+			image = sealedImage(raw)
+		}
+		was := decision != "" || len(before) == 0 // sans environnement : le launcher crée le sien
+		if decision == "" {
+			decision = TrustAccepted
 		}
 		written, err := write()
-		if err != nil || !track || written == nil {
+		if err != nil || !was || written == nil {
 			return err
 		}
-		ent.SHA = shaOfEnvFiles(tpl, written)
-		if ent.State == TrustIgnored {
-			if e, perr := parseEnvFile(written, envFile); perr == nil && e.Image != "" {
-				ent.Image = e.Image
+		files := map[string][]byte{"env.yaml": written}
+		if t, ok := before["env-template.yaml"]; ok {
+			files["env-template.yaml"] = t // celui d'avant l'écriture : s'il a changé depuis, le sceau ne vaut plus pour le disque → pending
+		}
+		if decision == TrustIgnored {
+			// « ignoré » = socle seul : l'image du DÉPÔT n'y entre jamais. Le socle ne change que si l'écriture du launcher a CHANGÉ l'image (choix explicite de l'utilisateur dans F2) ;
+			// une écriture qui laisse l'image du dépôt telle quelle garde le socle du sceau.
+			prev, _ := parseEnvFile(before["env.yaml"], "env.yaml")
+			if sp, perr := parseEnvFile(written, "env.yaml"); perr == nil && sp.Image != "" && sp.Image != prev.Image {
+				image = sp.Image
 			}
 		}
-		m[key] = ent
-		_ = writeTrustLocked(m, raw)
-		return nil
+		return sealDecision(proj, files, decision, image)
 	})
 }
 
@@ -588,7 +559,7 @@ func EnvTrustInfoFor(proj string) (EnvTrustInfo, error) {
 // AnswerEnvTrust : réponse à la question. choice : accept (accepted, définitif), ignore (ignored : socle choisi seul),
 // cancel (rien n'est écrit). sha : celui d'EnvTrustInfoFor ; fichier modifié pendant la question → retry.
 func AnswerEnvTrust(proj, choice, sha string) (retry bool, err error) {
-	ent, st, _, broken := effectiveTrust(proj)
+	_, st, _, broken := effectiveTrust(proj)
 	if broken {
 		return false, trustBrokenError{}
 	}
@@ -602,15 +573,20 @@ func AnswerEnvTrust(proj, choice, sha string) (retry bool, err error) {
 	default:
 		return false, errors.New("choix inconnu : " + choice)
 	}
-	if cur := EnvFilesSHA(proj); sha != cur {
-		return true, errors.New("l'environnement a encore changé")
-	}
-	ent.State = TrustAccepted
-	if choice == "ignore" {
-		ent.State = TrustIgnored
-	}
-	ent.SHA, ent.At = sha, time.Now().UTC().Format(time.RFC3339)
-	return false, setTrust(proj, &ent)
+	// fichiers lus UNE fois sous le verrou : le sha vérifié et les octets scellés sont les mêmes (un git pull entre les deux ne peut pas être béni)
+	retryNeeded := false
+	err = WithFileLock(trustLockTarget(proj), func() error {
+		files := envFileBytes(proj)
+		if shaOfEnvFiles(files["env-template.yaml"], files["env.yaml"]) != sha {
+			retryNeeded = true
+			return errors.New("l'environnement a encore changé")
+		}
+		if choice == "accept" {
+			return sealApproval(proj, files)
+		}
+		return sealDecision(proj, files, TrustIgnored, readImageHint(proj)) // « ignorer » : décision PERSISTANTE scellée (socle seul, l'environnement n'est jamais appliqué)
+	})
+	return retryNeeded, err
 }
 
 // invisibleRune : caractères invisibles ou de réorganisation bidirectionnelle (« Trojan Source ») : zéro largeur,
@@ -693,27 +669,43 @@ func isScriptToken(t string) bool {
 	return strings.Contains(t, "/")
 }
 
-// MoveTrustEntry : la clé du projet dans trust.json passe de from à to (état et empreinte conservés : un projet cloné
-// approuvé déplacé ne repose pas la question), sous le verrou du registre, .bak avant l'écriture. Rend faux sans
-// entrée pour from. Une entrée déjà présente pour to est une erreur (rien n'est écrasé) ; registre illisible : refus.
+// MoveTrustEntry : l'approbation SUIT le projet (réserve de la revue LOT-1.2) : le sceau est lié au chemin du projet, un simple déplacement l'invaliderait. Le dossier est déjà à
+// `to` (étape dir faite ; pour un retour, `to` est l'ancien chemin). Sous le verrou du projet : les octets d'environnement sont lus UNE fois à `to`, le sceau n'est relié que s'il VAUT
+// pour `from` avec ces octets (un sceau absent reste absent, un sceau forgé ou périmé n'est jamais réparé), puis scellé pour `to` avec CES mêmes octets (jamais une relecture).
 func MoveTrustEntry(from, to string) (moved bool, err error) {
-	err = WithFileLock(trustPath(), func() error {
-		m, raw, rerr := readTrustLocked()
-		if rerr != nil {
-			return rerr
+	err = WithFileLock(trustLockTarget(to), func() error {
+		if sealedDirSafe(to) != nil {
+			return nil // dossier du sceau douteux : rien n'est relié, le projet reste « pending » (échec fermé)
 		}
-		kf, kt := RemotePath(from), RemotePath(to)
-		e, ok := m[kf]
-		if !ok || kf == kt {
+		files := envFileBytes(to)
+		raw, rerr := os.ReadFile(sealedTrustPath(to))
+		if len(files) == 0 || rerr != nil {
 			return nil
 		}
-		if _, exists := m[kt]; exists {
-			return errors.New("une approbation existe déjà pour la destination")
+		key, ok := nativeApprovalKey(false)
+		if !ok {
+			return nil
 		}
-		delete(m, kf)
-		m[kt] = e
+		decision, image := TrustState(""), ""
+		switch {
+		case VerifyTrust(key, StationIdentity().ID, "", sealProject(from), files, raw):
+			decision = TrustAccepted
+		case VerifyTrust(key, StationIdentity().ID, sealIgnoredTag+sealedImage(raw), sealProject(from), files, raw):
+			decision, image = TrustIgnored, sealedImage(raw)
+		default:
+			return nil
+		}
+		if err := sealDecision(to, files, decision, image); err != nil {
+			return err
+		}
 		moved = true
-		return writeTrustLocked(m, raw)
+		return nil
 	})
 	return moved, err
+}
+
+// sealedApprovedFor : le sceau du projet vaut pour files comme APPROBATION. sealed : un trust.json existe (valide ou non).
+func sealedApprovedFor(proj string, files map[string][]byte) (approved, sealed bool) {
+	d, sealed := sealedDecisionFor(proj, files)
+	return d == TrustAccepted, sealed
 }

@@ -340,10 +340,19 @@ func CheckUserServer(raw string) error {
 
 // userHostGate : revérification (cache D1) avant chaque appel d'un backend d'utilisateur docker/podman.
 func (b BackendConf) userHostGate() error {
-	if !b.user || (b.Type != "docker" && b.Type != "podman") {
+	if !b.owned() || (b.Type != "docker" && b.Type != "podman") {
+		return nil
+	}
+	if b.localEngine() || !b.user { // backend de la plateforme : ses hôtes sont ceux de l'administrateur, pas du réseau d'un utilisateur
 		return nil
 	}
 	return CheckUserHost(b.Host)
+}
+
+// localEngine : backend de la PLATEFORME (non déclaré par l'identité) sans hôte : le moteur local du serveur (capacité host, contrat v8). Un backend déclaré par
+// une identité exige toujours un hôte vérifié.
+func (b BackendConf) localEngine() bool {
+	return !b.user && b.Host == "" && (b.Type == "docker" || b.Type == "podman")
 }
 
 // userEnvUnset : variables retirées de l'environnement de tout appel d'un backend d'utilisateur (S10, S32) : proxys, démon, contexte,
@@ -371,7 +380,11 @@ func (e Engine) userCli(args []string) []string {
 	out := append(envUnset(), "DOCKER_CONFIG="+dockerEmptyConfig())
 	switch e.B.Type {
 	case "docker":
-		out = append(out, "docker", "-H", e.B.Host)
+		if e.B.localEngine() {
+			out = append(out, "docker")
+		} else {
+			out = append(out, "docker", "-H", e.B.Host)
+		}
 		if t := e.B.TLS; t != nil && t.Enabled {
 			d := filepath.Join(e.B.vault, e.B.Name)
 			use := func(f string) bool { return safeVaultFile(filepath.Join(d, f)) == nil }
@@ -388,7 +401,10 @@ func (e Engine) userCli(args []string) []string {
 			}
 		}
 	default: // podman : API compatible docker, TLS par un proxy (podman n'en a pas) ; jamais l'auth.json du launcher
-		out = append(out, "REGISTRY_AUTH_FILE="+filepath.Join(dockerEmptyConfig(), "auth.json"), "podman", "--url", e.B.Host)
+		out = append(out, "REGISTRY_AUTH_FILE="+filepath.Join(dockerEmptyConfig(), "auth.json"), "podman")
+		if !e.B.localEngine() {
+			out = append(out, "--url", e.B.Host)
+		}
 	}
 	return append(out, args...)
 }
@@ -524,7 +540,7 @@ const SecretMissingCode = "secret_missing"
 // MissingSecret : message exploitable quand un backend d'UTILISATEUR déclaré attend encore un secret de son coffre (kubeconfig k8s, certificats TLS
 // docker/podman) ; vide si rien ne manque. Aucune commande vers le backend n'est lancée tant qu'il manque.
 func (b BackendConf) MissingSecret() string {
-	if !b.user || b.vault == "" || CheckUserBackendName(b.Name) != nil {
+	if !b.owned() || b.vault == "" || CheckUserBackendName(b.Name) != nil {
 		return ""
 	}
 	has := func(f string) bool {

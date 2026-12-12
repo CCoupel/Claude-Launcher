@@ -22,10 +22,7 @@ import (
 const approvalKeyFile = "approval.key"
 
 // ApprovalKey : clé d'approbation de l'utilisateur (32 octets aléatoires, 0600), créée au premier besoin ; jamais dans une réponse ni un journal.
-func (s Space) ApprovalKey() ([]byte, error) {
-	if s.Admin {
-		return nil, errors.New("clé d'approbation : espace d'un utilisateur seulement")
-	}
+func (s Identity) ApprovalKey() ([]byte, error) {
 	if err := s.Ensure(); err != nil {
 		return nil, err
 	}
@@ -55,6 +52,8 @@ func (s Space) ApprovalKey() ([]byte, error) {
 type trustJSON struct {
 	Files map[string]string `json:"files"`
 	MAC   string            `json:"mac"`
+	// Image : socle choisi d'une décision « ignoré » du chemin natif (v8) ; couvert par le HMAC (étiquette de la décision), jamais utilisé côté utilisateur.
+	Image string `json:"image,omitempty"`
 }
 
 func digestsOf(files map[string][]byte) map[string]string {

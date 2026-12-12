@@ -112,10 +112,6 @@ func cleanExitShellFor(path string, inCtr bool) string {
 	return "_ce=$?; (( _ce < 128 || _ce == 130 )) && mkdir -p " + Shq(pathpkg.Dir(m)) + " && touch " + Shq(m)
 }
 
-// CleanExitMarker : marqueur de sortie propre du projet (fichier local), au
-// nom que lui donne claude (ClaudePath) — posé aussi par l'abandon d'une reprise.
-func CleanExitMarker(path string) string { return CleanExitPath(ProjectDirName(ClaudePath(path))) }
-
 // cleanExited : le marqueur du projet est postérieur (ou égal) à mod.
 func cleanExited(dirName string, mod time.Time) bool {
 	info, err := os.Stat(CleanExitPath(dirName))
@@ -328,3 +324,7 @@ func (c Config) ResumeMaxAge() time.Duration {
 	}
 	return time.Duration(c.ResumeMaxAgeH) * time.Hour
 }
+
+// CleanExitMarker : marqueur de sortie propre du projet (fichier local), au
+// nom que lui donne claude (ClaudePath) — posé aussi par l'abandon d'une reprise.
+func CleanExitMarker(path string) string { return CleanExitPath(ProjectDirName(ClaudePath(path))) }

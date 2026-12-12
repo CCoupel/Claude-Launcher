@@ -19,6 +19,11 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 		Changes []core.ConfigChange `json:"changes"`
 	}
 	_ = json.Unmarshal(raw, &in)
+	if bn, cat, name, perr := core.ParseUserProjectID(a.Path); perr == nil {
+		if dir, isHost := u.hostProjectDir(bn, cat, name); isHost {
+			return u.hostProjectSettings(a.Path, dir, raw)
+		}
+	}
 	e, p, b, found, err := u.findProject(a.Path)
 	if err != nil || b == nil {
 		return refusal("path", "invalid", "projet inconnu"), nil
@@ -149,6 +154,11 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, fmt.Errorf("projectApply : arguments invalides : %v", err)
+	}
+	if bn, cat, name, perr := core.ParseUserProjectID(a.Path); perr == nil {
+		if dir, isHost := u.hostProjectDir(bn, cat, name); isHost {
+			return u.hostProjectApply(a.Path, dir, raw)
+		}
 	}
 	e, p, _, found, err := u.findProject(a.Path)
 	if err != nil || !found {

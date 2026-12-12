@@ -26,7 +26,7 @@ func refreshProjectCmd(n core.Node, cfg core.Config, paths []string) tea.Cmd {
 		core.ForgetTplInfo(n.Path)
 		core.ReadTplInfo(n.Path)
 		gitSem <- struct{}{}
-		g, t := core.ReadGit(n.Path), core.ReadTemplate(n.Path, readLatestTemplate())
+		g, t := Src.Git(n.Path), Src.Template(n.Path, readLatestTemplate())
 		<-gitSem
 		r, has := cfg.PendingSession(n.Path)
 		return refreshedMsg{node: n, git: g, tpl: t, sess: r, has: has,

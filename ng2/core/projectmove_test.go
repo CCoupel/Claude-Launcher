@@ -127,70 +127,6 @@ func TestMoveEchecARetourArriere(t *testing.T) {
 	}
 }
 
-// Retour arrière en échec : « partial », entrée gardée, blocker « déplacement inachevé » ; Reprendre ou Annuler.
-func TestMovePartialReprendre(t *testing.T) {
-	f := newMvFix(t)
-	n := 0
-	f.env.Fail = func(s string, undo bool) error {
-		switch {
-		case s == MoveStepHistory && !undo && n == 0:
-			n++
-			return errors.New("échec history")
-		case s == MoveStepAssign && undo:
-			return errors.New("échec du retour arrière assign")
-		}
-		return nil
-	}
-	r := MoveProject(f.env, f.proj, MoveTarget{Base: f.base, Category: "AUTRE", Name: "beta"})
-	if r.OK || r.State != "partial" || r.RolledBack || len(r.Done) == 0 {
-		t.Fatalf("résultat = %+v", r)
-	}
-	dst := filepath.Join(f.base, "AUTRE", "beta")
-	if bl := MoveBlockers(f.env, dst); !anyContains(bl, "déplacement inachevé") {
-		t.Errorf("blockers = %v", bl)
-	}
-	if bl := MoveBlockers(f.env, f.proj); !anyContains(bl, "déplacement inachevé") {
-		t.Errorf("blockers (source) = %v", bl)
-	}
-	f.env.Fail = nil
-	r2 := ResumeMove(f.env, dst)
-	if !r2.OK || r2.Path != dst {
-		t.Fatalf("reprise = %+v", r2)
-	}
-	if d, a, tr, h, c := f.state(dst); !d || !a || !tr || !h || c != "52" {
-		t.Errorf("après reprise : %v %v %v %v %q", d, a, tr, h, c)
-	}
-	if len(readMovesCached()) != 0 {
-		t.Error("journal non vidé après reprise")
-	}
-}
-
-func TestMovePartialAnnuler(t *testing.T) {
-	f := newMvFix(t)
-	f.env.Fail = func(s string, undo bool) error {
-		if s == MoveStepTrust && !undo {
-			return errors.New("échec trust")
-		}
-		if s == MoveStepConf && undo {
-			return errors.New("échec du retour arrière conf")
-		}
-		return nil
-	}
-	r := MoveProject(f.env, f.proj, MoveTarget{Base: f.base, Category: "AUTRE", Name: "beta"})
-	if r.State != "partial" {
-		t.Fatalf("résultat = %+v", r)
-	}
-	f.env.Fail = nil
-	dst := filepath.Join(f.base, "AUTRE", "beta")
-	r2 := CancelMove(f.env, dst)
-	if !r2.RolledBack {
-		t.Fatalf("annulation = %+v", r2)
-	}
-	if d, a, tr, h, c := f.state(f.proj); !d || !a || !tr || !h || c != "52" {
-		t.Errorf("état initial non restauré : %v %v %v %v %q", d, a, tr, h, c)
-	}
-}
-
 func anyContains(l []string, sub string) bool {
 	for _, s := range l {
 		if strings.Contains(s, sub) {
@@ -307,33 +243,6 @@ func TestMoveBlockers(t *testing.T) {
 	}
 }
 
-// Clé trust.json : l'approbation d'un projet cloné suit le déplacement (état et empreinte conservés).
-func TestMoveTrustEntry(t *testing.T) {
-	f := newMvFix(t)
-	before, _ := EnvTrustEntry(f.proj)
-	to := filepath.Join(f.base, "AUTRE", "beta")
-	if moved, err := MoveTrustEntry(f.proj, to); !moved || err != nil {
-		t.Fatalf("%v %v", moved, err)
-	}
-	if after, ok := EnvTrustEntry(to); !ok || after != before {
-		t.Errorf("entrée = %+v, attendu %+v", after, before)
-	}
-	if _, ok := EnvTrustEntry(f.proj); ok {
-		t.Error("ancienne clé restée")
-	}
-	if _, err := os.Stat(trustPath() + ".bak"); err != nil {
-		t.Error(".bak absent")
-	}
-	if moved, _ := MoveTrustEntry(filepath.Join(f.base, "rien"), to); moved {
-		t.Error("déplacement d'une entrée inexistante")
-	}
-	// registre illisible : refus, jamais réécrit
-	_ = os.WriteFile(trustPath(), []byte("{casse"), 0o600)
-	if _, err := MoveTrustEntry(to, f.proj); !errors.Is(err, ErrTrustBroken) {
-		t.Errorf("registre illisible : %v", err)
-	}
-}
-
 // projectMoveInfo avec destination : clé recalculée, système de fichiers, existence, impacts (dont l'approbation).
 func TestMoveInfoDestination(t *testing.T) {
 	f := newMvFix(t)
@@ -365,9 +274,10 @@ func TestMoveInfoDestination(t *testing.T) {
 	if _, has := whats["ctr"]; has {
 		t.Error("impact ctr pour un projet sans conteneur")
 	}
-	// même nom (déplacement de catégorie seulement) : pas de ligne conf ; sans entrée d'approbation : pas de ligne trust
+	// même nom (déplacement de catégorie seulement) : pas de ligne conf ; sans environnement (rien à approuver, plus de sceau) : pas de ligne trust
 	g := newMvFix(t)
 	_ = setTrust(g.proj, nil)
+	_ = os.Remove(EnvPath(g.proj))
 	i2, _ := MoveInfoDest(g.env, g.proj, &MoveTarget{Base: g.base, Category: "AUTRE", Name: "alpha"})
 	for _, im := range i2.Dest.Impacts {
 		if im.What == "conf" || im.What == "trust" {

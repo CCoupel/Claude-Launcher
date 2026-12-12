@@ -101,7 +101,7 @@ func TestHosts257TableDesFormesInterditesAUnUtilisateur(t *testing.T) {
 		t.Fatalf("la table doit couvrir au moins 25 formes (%d)", len(forbiddenHosts))
 	}
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	for _, f := range forbiddenHosts {
 		t.Run(f.name, func(t *testing.T) {
 			ms := errMsgs(sp.ValidateBackends(hb(f.host)))
@@ -127,7 +127,7 @@ func TestHosts257TableDesFormesInterditesAUnUtilisateur(t *testing.T) {
 // Le message ne dit RIEN de la raison : aucune fuite sur la topologie (S8) — pas de plage, d'IP résolue ni de motif.
 func TestHosts257MessageUniformeSansDetail(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	seen := map[string]bool{}
 	for _, f := range forbiddenHosts {
 		for _, m := range errMsgs(sp.ValidateBackends(hb(f.host))) {
@@ -148,7 +148,7 @@ func TestHosts257MessageUniformeSansDetail(t *testing.T) {
 
 func TestHosts257HotesPublicsAcceptes(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	for _, h := range allowedHosts {
 		if ms := errMsgs(sp.ValidateBackends(hb(h))); len(ms) != 0 {
 			t.Errorf("hôte public %q refusé : %v", h, ms)
@@ -207,7 +207,7 @@ func TestHosts257RefusAvantLAppel(t *testing.T) {
 func TestHosts257SSHModeServeurEtModePoste(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	ssh := []byte("backends:\n  s:\n    type: ssh\n    host: srv1\n    shared: [/data]\n")
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	if ms := errMsgs(sp.ValidateBackends(ssh)); len(ms) == 0 {
 		t.Error("ssh accepté pour un utilisateur")
 	}

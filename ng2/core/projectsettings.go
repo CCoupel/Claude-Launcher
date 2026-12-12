@@ -591,18 +591,6 @@ func setProjectArray(src, array, name, color string) (string, error) {
 	return src + "declare -A " + array + "=(\n  " + entry + "\n)\n", nil
 }
 
-// ApplyProjectColor : fixe (ou, color vide, retire) la couleur du projet name
-// dans config.conf, par SaveConfig (validation, conflit, copie .bak).
-func ApplyProjectColor(name, color string) ([]ConfigProblem, error) {
-	return ApplyProjectConf(name, &color, nil)
-}
-
-// ApplyProjectConf : couleur et/ou organisation (nil : inchangé ; vide : entrée retirée) du projet
-// name, dans UN SEUL enregistrement de config.conf (validation, conflit, copie .bak).
-func ApplyProjectConf(name string, color, layout *string) ([]ConfigProblem, error) {
-	return ApplyProjectConfAll(name, color, layout, nil)
-}
-
 // ApplyProjectConfAll : ApplyProjectConf avec le masquage des teammates inactifs (hide : auto | none | default ; nil : inchangé).
 func ApplyProjectConfAll(name string, color, layout, hide *string) ([]ConfigProblem, error) {
 	var ps []ConfigProblem
@@ -735,15 +723,6 @@ func EnvExecRefusal(env MoveEnv, path string) string {
 func EnvEditBlockers(env MoveEnv, path string) []string {
 	b, _ := EnvEditCheck(env, path)
 	return b
-}
-
-// EnvEditRefusal : "" si l'environnement du projet peut être modifié, sinon la raison, avec la consigne.
-func EnvEditRefusal(env MoveEnv, path string) string {
-	b := EnvEditBlockers(env, path)
-	if len(b) == 0 {
-		return ""
-	}
-	return EnvEditMessage(b)
 }
 
 // EnvEditMessage : message de refus — la première raison, puis la consigne.

@@ -2,6 +2,29 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261212] — v8.0.0 LOT-2 (#262)
+
+- **[CHANGED]** `helm-values.md` §v8.0.0 : `networkPolicy.projects.allowSameIdentity` **non implémenté, reporté** (clé retirée du chart et du schéma, aucun droit `networkpolicies` dans la Role). `networkPolicy.projects.enabled` commande seul les politiques `<release>-projects` et `<release>-projects-files`, indépendamment de `networkPolicy.enabled`.
+
+## [20261210c] — v8.0.0 V0 : règle unique et isolation par identité (#295) — plan `.claude/workflow/plan-v8.0.0.md`, ADR 0003
+
+- **[BREAKING]** `v8-regle-unique.md` §1 : une seule pile de gestion de projet ; identités `github-<id>`, `local-admin`, `local-<utilisateur>` ; l'admin = identité + capacités (`server`, `platform-backends`, `lan`, `host-path`) ; `_admin` supprimé ; une instance par identité, admin comprise.
+- **[BREAKING]** §1.3 / `helm-values.md` : `users.enabled` / `CL_USERS_ENABLED` **supprimé** (plus d'espace commun) ; une valeur posée → échec du rendu Helm, `CL_USERS_ENABLED=false` → refus de démarrer ; accès restreint par `auth.users` (inchangé).
+- **[BREAKING]** §2 : arborescence `<stockage>/<identité>/PROJETS/<cat>/<proj>` et `<identité>/.claude` (Q1) ; profondeur fixe 2 ; état par identité `<config>/users/<identité>/` pour tous (`admins/<compte>/` fusionné) ; `projects.json` et le `trust.json` commun ne sont plus lus.
+- **[BREAKING]** §3 : objets `cl-<h8(identité)>-<cat>-<proj>`, `cl.user` pour tous ; **ancien format non lu** ; constructeur unique en liste blanche + capacités ; `/space` dans tous les conteneurs (Q3) ; uid **2000** pour toutes les identités en mode serveur (Q2).
+- **[BREAKING]** §4 : backend de la plateforme `pvc:` ; `volumes:` et `CL_K8S_VOLUMES` ne sont plus lus ; stockage `path:` (bind) réservé à la capacité `host-path`.
+- **[BREAKING]** §5 / `user-backends.md` §4 bis / ADR 0002 : compagnon pour toutes les identités, réconciliation au démarrage du serveur (#381) ; montage `<identité>/PROJETS` ; **repli « moteur ancien » supprimé** (P5) : `error{kind: engine}`, `claudeVisible` et `backend.companion.fallback` retirés.
+- **[NEW]** §5.3 : adaptateur local (backend `host`, mode poste) derrière l'interface fichiers du compagnon, mêmes gardes.
+- **[CHANGED]** §5.4 : `/files`, déplacement et lecture des cartes par le compagnon ; repli de lecture dans le conteneur du projet supprimé ; aucune lecture directe de la racine en mode serveur (#298).
+- **[BREAKING]** §6 : `trust.json` scellé par projet pour tous ; approbations de l'ancien espace admin perdues (P3).
+- **[CHANGED]** §7 (ex-V4) : modes A et B adaptés à la racine d'identité (`PROJETS/` + `.claude`) ; état du launcher hors du dossier d'identité en mode B ; hub de la racine partagée en mode B, `IDENTITY=local-admin`, uid 2000.
+- **[NEW]** §8 : `migrate --check` (lecture seule, codes 0/1/2, `--json`) ; bascule uid 2000 par Job `chown` (idempotent, retour arrière) ; projets de l'ancien espace admin → `local-admin` (P1).
+- **[NEW]** §9 : isolation du stockage (#316) ; NetworkPolicy statique `<release>-projects` (#262), qui refuse toute entrée vers les pods de projet et les compagnons, option par identité désactivée par défaut.
+- **[BREAKING]** `helm-values.md` §v8.0.0 : `runAsUser/runAsGroup` 2000 (ordre launcher arrêté → Job `chown` → upgrade) ; `users.runAs` vaut pour toutes les identités ; **[NEW]** `volume.mount: state` (le pod ne monte plus que `.config`), `platformBackend` (`pvc:`, remplace `CL_K8S_VOLUMES`), `networkPolicy.projects`, `migration.chown` (Job ponctuel, cibles relatives, idempotent).
+- **[BREAKING]** §10 / `web-server.md` : `/files/_admin/…` → `404` sans redirection (P4) ; segment = login GitHub ou `local-admin` ; servi par le compagnon, projet arrêté compris.
+- **[CHANGED]** §11 / `desktop-dispatch.md` : méthodes de projet communes ; `teamAgentSet` commune (écriture par l'interface fichiers) ; **[REMOVED]** `execApply`, implémentations admin des méthodes de projet.
+- **[CHANGED]** renvois v8 en tête de `user-backends.md`, `project-delete.md` (« admin : en local » retiré), `web-server.md`, `desktop-dispatch.md`, `launcher-env.md`, `auth.md`, `helm-values.md`.
+
 ## [20261210b] — v7.2.0 : retrait du repli des anciennes adresses `/files` (#284, Q1bis)
 
 - **[BREAKING]** `web-server.md` §Q1bis : les anciennes formes `/files/<catégorie>-<projet>/…`, `/files/<catégorie>/<projet>/…` et `/files/<projet>/…` répondent `404` (plus de `301`, jamais `403`) ; la forme courante et son `301` « sans `/` final » sont inchangés.

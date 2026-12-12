@@ -147,22 +147,8 @@ func (m model) startExecChoice(n core.Node, openNext bool) model {
 		return m.startMove(n.Path, n.Name)
 	}
 	f.moveOpen = !openNext && m.moveEnv().OpenHere(n.Path)
-	if core.Assigned(n.Path) || core.HasEnv(n.Path) {
-		b := core.ProjectBackend(n.Path)
-		f.exec = 0
-		if _, ok := core.EngineOf(b); ok {
-			f.ctrBe = b.Name
-		}
-		if e, err := core.LoadEnv(n.Path); err == nil {
-			i := indexOf(f.images, e.Image)
-			if i < 0 {
-				f.images, i = append([]string{e.Image}, f.images...), 0
-			}
-			if _, ok := core.EngineOf(b); ok {
-				f.exec = i + 1
-			}
-		}
-	}
+	// v8 : un projet de l'hôte n'a plus d'affectation ni d'exécution en conteneur (les conteneurs sont des projets d'identité)
+	f.exec = 0
 	m.form = f
 	return m
 }
@@ -427,8 +413,6 @@ func dropLast(s string) string {
 	return string(r[:len(r)-1])
 }
 
-func validName(s string) string { return core.ValidProjectName(s) }
-
 // where : « dans EMBY » — la base et la catégorie, relatives à la racine.
 func (m model) where() string {
 	root := filepath.Base(m.form.base)
@@ -516,7 +500,7 @@ func (m model) createProject() (tea.Model, tea.Cmd) {
 			cancel()
 			return fail("registre d'approbation : " + err.Error())
 		}
-		auth := core.CloneAuth{Token: m.cfg.GithubToken, Backend: f.ctrBe}
+		auth := core.CloneAuth{Token: core.StationGithubToken(), Backend: f.ctrBe}
 		url := f.url
 		run := func() tea.Msg {
 			defer cancel()
@@ -543,7 +527,7 @@ func (m model) createProject() (tea.Model, tea.Cmd) {
 func (m model) finishCreated(dir string, mode launchMode) model {
 	m.form = newForm{}
 	m.filter = ""
-	m.nodes = withSpecial(core.ScanTree(m.cfg.Roots))
+	m.nodes = withSpecial(Src.Tree(m.cfg.Roots))
 	if m.mgr != nil {
 		m.mgr.SetProjects(m.projectPaths())
 	}
@@ -633,9 +617,6 @@ func (m model) applyExecExisting() model {
 	}
 	return m
 }
-
-// minimalClaudeMD : contenu du CLAUDE.md d'un projet brut.
-func minimalClaudeMD(name string) string { return core.MinimalClaudeMD(name) }
 
 // renderExec : liste des socles (0 : hôte).
 func (m model) renderExec(w int) string {
@@ -808,7 +789,7 @@ func (m model) formImage() string {
 
 // startTrust : écran d'approbation de l'environnement d'un projet cloné, avant toute ouverture en conteneur.
 func (m model) startTrust(n core.Node, mode launchMode) model {
-	info, err := core.EnvTrustInfoFor(n.Path)
+	info, err := trustInfo(n.Path)
 	if err != nil {
 		m.msg = "⚠ " + err.Error()
 		return m
@@ -821,9 +802,9 @@ func (m model) startTrust(n core.Node, mode launchMode) model {
 func (m model) onTrustKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	f := &m.form
 	answer := func(choice string) (tea.Model, tea.Cmd) {
-		retry, err := core.AnswerEnvTrust(f.trustPath, choice, f.trust.SHA)
+		retry, err := trustAnswer(f.trustPath, choice, f.trust.SHA)
 		if retry { // fichiers modifiés pendant la question : relue
-			if info, ierr := core.EnvTrustInfoFor(f.trustPath); ierr == nil {
+			if info, ierr := trustInfo(f.trustPath); ierr == nil {
 				f.trust = &info
 			}
 			f.err = "l'environnement a encore changé : relire puis choisir"

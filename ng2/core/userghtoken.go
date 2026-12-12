@@ -18,7 +18,7 @@ import (
 )
 
 // Jeton GitHub de l'utilisateur (contracts/user-backends.md §8, #281) : PAT du coffre (users/<uid>/vault/_github/token) ou jeton de la connexion
-// (en-tête X-Forwarded-Access-Token, EN MÉMOIRE seulement). Ce fichier ne lit ni n'écrit rien de l'administrateur (GITHUB_TOKEN de config.conf).
+// (en-tête X-Forwarded-Access-Token, EN MÉMOIRE seulement). Même code pour toute identité, admin comprise (v8, #288) : le GITHUB_TOKEN de config.conf n'est plus écrit dans aucun settings.json.
 
 const (
 	githubVaultDir  = "_github" // « _ » : hors DNS-1123, aucun backend ne porte ce nom
@@ -143,10 +143,7 @@ func shortSHA(token string) string {
 }
 
 // githubVault : dossier du PAT (0700), créé si create ; lien symbolique refusé.
-func (s Space) githubVault(create bool) (string, error) {
-	if s.Admin {
-		return "", errors.New("jeton GitHub de l'utilisateur : espace d'un utilisateur seulement")
-	}
+func (s Identity) githubVault(create bool) (string, error) {
 	d := filepath.Join(s.VaultDir(), githubVaultDir)
 	if create {
 		if err := s.Ensure(); err != nil {
@@ -164,7 +161,7 @@ func (s Space) githubVault(create bool) (string, error) {
 }
 
 // readPat : le PAT du coffre (""), ou erreur si le fichier est un lien symbolique ou trop ouvert (« coffre non conforme »).
-func (s Space) readPat() (string, error) {
+func (s Identity) readPat() (string, error) {
 	d, err := s.githubVault(false)
 	if err != nil {
 		return "", err
@@ -177,7 +174,7 @@ func (s Space) readPat() (string, error) {
 	if err != nil {
 		return "", errors.New("coffre non conforme : jeton illisible")
 	}
-	if st.Mode()&os.ModeSymlink != 0 || !st.Mode().IsRegular() || st.Mode().Perm()&0o077 != 0 || st.Size() > maxGithubToken+2 {
+	if st.Mode()&os.ModeSymlink != 0 || !st.Mode().IsRegular() || userVaultPermsChecked && st.Mode().Perm()&0o077 != 0 || st.Size() > maxGithubToken+2 {
 		return "", errors.New("coffre non conforme : jeton GitHub refusé (lien, droits trop larges ou taille)")
 	}
 	b, err := os.ReadFile(f)
@@ -192,7 +189,7 @@ func (s Space) readPat() (string, error) {
 }
 
 // PatStatus : état du PAT (jamais la valeur). Un coffre non conforme est dit par l'erreur.
-func (s Space) PatStatus() (PatInfo, error) {
+func (s Identity) PatStatus() (PatInfo, error) {
 	t, err := s.readPat()
 	if err != nil || t == "" {
 		return PatInfo{}, err
@@ -201,7 +198,7 @@ func (s Space) PatStatus() (PatInfo, error) {
 	if d, derr := s.githubVault(false); derr == nil {
 		var m patMeta
 		mf := filepath.Join(d, githubMetaFile)
-		if st, lerr := os.Lstat(mf); lerr == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o077 == 0 && st.Size() < 4096 { // jamais un lien ni un fichier ouvert
+		if st, lerr := os.Lstat(mf); lerr == nil && st.Mode().IsRegular() && (!userVaultPermsChecked || st.Mode().Perm()&0o077 == 0) && st.Size() < 4096 { // jamais un lien ni un fichier ouvert
 			if b, rerr := os.ReadFile(mf); rerr == nil && json.Unmarshal(b, &m) == nil {
 				info.Login, info.Expires = m.Login, m.Expires
 			}
@@ -252,7 +249,7 @@ type PatSetResult struct {
 
 // PatSet : vérifie le PAT (GET /user) PUIS l'écrit dans le coffre (0600, atomique, sous le verrou du coffre). userLogin : le login de l'utilisateur (un PAT
 // d'un autre compte est accepté avec un avertissement, P2). Rien n'est écrit si la vérification échoue.
-func (s Space) PatSet(ctx context.Context, token, userLogin string, w SecretWrite) (PatSetResult, error) {
+func (s Identity) PatSet(ctx context.Context, token, userLogin string, w SecretWrite) (PatSetResult, error) {
 	if !ValidGithubToken(token) {
 		return PatSetResult{}, errors.New("PAT invalide : 1 à 255 caractères parmi lettres, chiffres et « _ » — rien n'a été enregistré")
 	}
@@ -285,7 +282,7 @@ func (s Space) PatSet(ctx context.Context, token, userLogin string, w SecretWrit
 }
 
 // PatDelete : supprime le PAT du coffre.
-func (s Space) PatDelete(w SecretWrite) error {
+func (s Identity) PatDelete(w SecretWrite) error {
 	d, err := s.githubVault(false)
 	if err != nil {
 		return err
@@ -315,7 +312,7 @@ const (
 
 // ResolveGithubToken : le jeton à donner aux sessions de l'utilisateur d'après son choix (config.json « github_token », défaut pat). Mode oauth sans jeton :
 // aucun jeton (P1), jamais de repli sur le PAT. Coffre non conforme : aucun jeton et l'erreur (« coffre non conforme »).
-func (s Space) ResolveGithubToken(oauth *MemToken) (token string, src GithubTokenSource, err error) {
+func (s Identity) ResolveGithubToken(oauth *MemToken) (token string, src GithubTokenSource, err error) {
 	st, lerr := s.LoadSettings()
 	mode := st.GithubToken
 	if lerr != nil || mode == "" {

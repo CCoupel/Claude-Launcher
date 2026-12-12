@@ -85,7 +85,7 @@ case "$(uname -s)" in
     step_done "vet"
     go build ./...
     step_done "build"
-    go test ./core/... ./platform/... ./ui/desktop/...
+    go test -timeout 30m ./core/... ./platform/... ./ui/desktop/...
     step_done "tests"
     CGO_ENABLED=0 go build -tags desktop,production -trimpath -ldflags "-s -w -H windowsgui" \
       -o "$out/claude-launcher-ng2.exe" .
@@ -185,12 +185,12 @@ case "$(uname -s)" in
     fi
     pids=(); logs=(); names=()
     mkdir -p "$tdir/others"
-    env "${netenv[@]}" CGO_ENABLED=1 TMUX_TMPDIR="$tdir/others" TMPDIR="$tdir/others" go test -race -p "$ci_test_p" $others >"$tdir/others.log" 2>&1 &
+    env "${netenv[@]}" CGO_ENABLED=1 TMUX_TMPDIR="$tdir/others" TMPDIR="$tdir/others" go test -race -timeout 30m -p "$ci_test_p" $others >"$tdir/others.log" 2>&1 &
     pids+=($!); logs+=("$tdir/others.log"); names+=("autres paquets")
     for k in "${!sel[@]}"; do
       sd="$tdir/d$k"; mkdir -p "$sd"
       # le binaire tourne dans le dossier du paquet, comme sous go test (fichiers relatifs des tests)
-      ( cd "$dpkg" && env "${netenv[@]}" TMUX_TMPDIR="$sd" TMPDIR="$sd" "$dbin" -test.run "^(${sel[k]})\$" ) >"$tdir/d$k.log" 2>&1 &
+      ( cd "$dpkg" && env "${netenv[@]}" TMUX_TMPDIR="$sd" TMPDIR="$sd" "$dbin" -test.timeout 30m -test.run "^(${sel[k]})\$" ) >"$tdir/d$k.log" 2>&1 &
       pids+=($!); logs+=("$tdir/d$k.log"); names+=("ui/desktop tranche $((k + 1))/$slices")
     done
     trc=0

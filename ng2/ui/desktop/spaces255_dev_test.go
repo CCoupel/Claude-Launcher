@@ -234,7 +234,7 @@ func TestSpacesEvenementsParIdentite255(t *testing.T) {
 
 func TestSpacesLiberationApres10Minutes255(t *testing.T) {
 	var h spaceHub
-	sp, _ := core.UserSpace("github-5")
+	sp, _ := core.NewIdentity("github-5")
 	u := h.get(sp, "alice")
 	now := time.Now()
 	if h.reap(now) != 0 || h.count() != 1 {
@@ -369,7 +369,7 @@ func TestSpacesRefusAuditeEtEditeurUtilisable257(t *testing.T) {
 		t.Fatalf("premier enregistrement : %v", out)
 	}
 	mtime, _ := res["mtime"].(string)
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	before, _ := os.ReadFile(sp.BackendsPath())
 	bak := sp.BackendsPath() + ".bak"
 	_, bakBefore := os.Stat(bak)

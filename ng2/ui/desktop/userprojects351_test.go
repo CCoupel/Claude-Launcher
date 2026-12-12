@@ -114,7 +114,7 @@ func TestUserCreateBusyEtCancel351(t *testing.T) {
 	if r2["ok"] != false || r2["code"] != "busy" || !strings.Contains(r2["msg"].(string), "création en cours") || r2["job"] != nil {
 		t.Errorf("2e création = %v, attendu {ok:false, code:busy}", r2)
 	}
-	sp, _ := core.UserSpace("github-1111") // QA 6.2 sc.52.3 : une découverte pendant la création a rangé la trace du projet
+	sp, _ := core.NewIdentity("github-1111") // QA 6.2 sc.52.3 : une découverte pendant la création a rangé la trace du projet
 	if err := sp.RecordTrace(core.Trace{Backend: "d", Kind: "docker", Object: "cl-un", Project: "un", Category: "cat"}); err != nil {
 		t.Fatal(err)
 	}

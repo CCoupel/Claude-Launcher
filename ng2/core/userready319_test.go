@@ -104,7 +104,7 @@ func TestWaitUserReadyCancelKillsRunningExec319(t *testing.T) {
 func TestCreateCancelledDuringWaitLeavesNoObject319(t *testing.T) {
 	ready319Bound(t)
 	e, calls := bootNeverReadyDocker(t, false)
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(700*time.Millisecond, cancel)
 	start := time.Now()

@@ -3,6 +3,7 @@
 // la boîte GitHub reste rendue sur la page Launcher, parmi les rubriques ouvertes.
 // Usage : node user_conf_filter281.js settings.js
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const ADMIN = { admin: false, login: 'ccoupel', backends: [], administration: true }; // v8 : l'admin est une identité à capacités (plus de `space` absent)
 const byId = {};
 class N {
   constructor(t) { this.tag = t; this.children = []; this.className = ''; this._id = ''; this._tc = ''; this.disabled = false; this.value = ''; this.style = {}; this.dataset = {};
@@ -22,7 +23,7 @@ const ctx = {
   el: (t, c, x) => { const n = new N(t); if (c) n.className = c; if (x != null) n.append(String(x)); return n; },
   $: (id) => byId[id] || new N('x'),
   r1Gate: (x) => x, r1Admin: () => false, r1Denied: () => false, R1_TIP: '', flash() {}, openModal() {}, closeModal() {},
-  whoSpace: { admin: false, login: 'alice', backends: [] },
+  whoSpace: { admin: false, login: 'alice', backends: [] }, adminCaps: () => !!(ctx.whoSpace && ctx.whoSpace.administration),
   call: async () => ({}),
 };
 vm.createContext(ctx);
@@ -48,7 +49,7 @@ const check = async (name, fn) => { try { await fn(); } catch (e) { ko++; consol
     assert.strictEqual(JSON.stringify(labels.slice().sort()), JSON.stringify(['Backends', 'Conteneurs', 'Défauts', 'Launcher', 'Pools'].sort()), JSON.stringify(labels));
   });
   await check('admin : « Mes paramètres » = mêmes pages que l\'utilisateur ; « Administration » = Plateforme, Ce poste, Serveur de maquettes, Interface web', () => {
-    const labelsOf = (page) => { ctx.whoSpace = null; ST.project = ''; ST.page = page; ST.space = ctx.__t.stSpaceOf ? ctx.__t.stSpaceOf(page) : ST.space;
+    const labelsOf = (page) => { ctx.whoSpace = ADMIN; ST.project = ''; ST.page = page; ST.space = ctx.__t.stSpaceOf ? ctx.__t.stSpaceOf(page) : ST.space;
       const rail = new N('div'); byId.strail = rail; byId.stspaces = new N('div'); byId.stpath = new N('span'); ctx.__t.stRenderRail();
       const l = []; walk(rail, (n) => { if (/\bri\b/.test(n.className)) l.push(n.text().trim()); }); return l; };
     assert.strictEqual(JSON.stringify(labelsOf('launcher')), JSON.stringify(['Backends', 'Pools', 'Défauts', 'Launcher', 'Conteneurs']));

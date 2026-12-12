@@ -13,10 +13,6 @@ import (
 	"unicode"
 )
 
-// ApplyImage : socle img pour le projet — env.yaml modifié (ou créé) seulement
-// si l'environnement fusionné n'a pas déjà ce socle.
-func ApplyImage(dir, img string) error { return applyImage(dir, img, nil) }
-
 func applyImage(dir, img string, recheck func() []string) error {
 	if e, err := LoadEnv(dir); err == nil && e.Image == img {
 		return nil

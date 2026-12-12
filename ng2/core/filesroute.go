@@ -43,6 +43,14 @@ func FilesLocation(t FilesTarget, r *http.Request) string {
 	return t.Location + "?" + r.URL.RawQuery
 }
 
+// FilesSegment : segment d'URL de l'identité — son identifiant pour une identité locale (local-admin), le login en minuscules pour un compte GitHub.
+func FilesSegment(sp Identity, login string) string {
+	if sp.Kind == KindLocal {
+		return sp.ID
+	}
+	return strings.ToLower(login)
+}
+
 // FilesNames : (catégorie, projet) d'un projet de l'admin d'après son chemin.
 func FilesNames(proj string) (cat, name string) {
 	p := slashPath(RemotePath(proj))
@@ -105,8 +113,8 @@ func ResolveFiles(urlPath, id string, es []FilesEntry) FilesTarget {
 		}
 		return FilesTarget{Entry: e, Sub: sub(3)}
 	}
-	if segs[0] == FilesAdminID { // un utilisateur vers l'espace de l'admin
-		return FilesTarget{Status: 403, Msg: "fichiers d'un autre espace : partage non disponible (v7.3)"}
+	if segs[0] == FilesAdminID { // l'ancien espace de l'admin n'existe plus (v8, P4) : 404, ni redirection ni contenu
+		return nf
 	}
 	// anciennes formes (retirées en v7.2.0) : jamais redirigées, 404 sans rien révéler (ni 403, ni cible)
 	if id == FilesAdminID {

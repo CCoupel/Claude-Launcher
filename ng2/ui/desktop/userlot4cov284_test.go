@@ -11,28 +11,6 @@ import (
 	"time"
 )
 
-// Ancienne forme avec query (retirée en v7.2.0) : 404 sans redirection, quelle que soit la query (a=%2F%2Fevil, u=http://evil…) ;
-// le 301 « dossier sans / » de la forme courante garde la query telle que reçue, cible construite par le launcher.
-func TestFiles284cRedirectKeepsQueryNoOpenRedirect(t *testing.T) {
-	u := ub257Start(t)
-	adminProject284c(t)
-	for _, q := range []string{"a=%2F%2Fevil.example", "u=http://evil.example/x", "next=//evil.example", "v=1&a=%2F%2Fevil", "x=%0d%0aLocation:%20http://evil.example"} {
-		// ancienne forme (retirée en v7.2.0) : 404, aucune redirection, quelle que soit la query
-		code, _, loc := files284cGet(u, "ccoupel", "/files/TEST-alpha/doc/m.html?"+q)
-		if code != 404 || loc != "" {
-			t.Errorf("?%s : %d Location=%q, 404 sans redirection attendu", q, code, loc)
-		}
-	}
-	// dossier sans barre finale : 301 vers …/ avec la query
-	if code, _, loc := files284cGet(u, "ccoupel", "/files/_admin/TEST/alpha/doc?a=%2F%2Fevil"); code != 301 || loc != "/files/_admin/TEST/alpha/doc/?a=%2F%2Fevil" {
-		t.Errorf("dossier : %d %q", code, loc)
-	}
-	// l'utilisateur n'est jamais redirigé vers l'espace de l'admin, query ou non
-	if code, _, loc := files284cGet(u, "alice", "/files/TEST-alpha/doc/m.html?a=%2F%2Fevil"); code == 301 && strings.Contains(loc, "_admin") {
-		t.Errorf("alice redirigée vers _admin : %q", loc)
-	}
-}
-
 // claudeTokenSet / claudeTokenDelete atteignent les sessions DÉJÀ OUVERTES : jeton posé (stdin, jamais argv) puis retiré (set-environment -r).
 func TestClaudeToken286cReachesOpenSessions(t *testing.T) {
 	var code, hits atomic.Int32

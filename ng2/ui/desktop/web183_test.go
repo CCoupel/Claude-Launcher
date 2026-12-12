@@ -207,7 +207,7 @@ func TestWebClientCannotChangeDesktopWebEnabledOrURL(t *testing.T) {
 	st, _ := os.Stat(core.BackendsPath())
 	bad := strings.Replace(y, "desktop_web: { listen:", "desktop_web: { enabled: false, listen:", 1)
 	b, _ := json.Marshal(map[string]any{"kind": "backends.yaml", "content": bad, "mtime": st.ModTime().Format(time.RFC3339Nano)})
-	res, err := a.DispatchFrom(originWeb, "configSave", b)
+	res, err := platformConfig(a, true, "configSave", b)
 	if m, _ := res.(map[string]any); err == nil && (m == nil || m["invalid"] != true) {
 		t.Errorf("configSave avec desktop_web.enabled depuis le web accepté : %v", res)
 	}
@@ -351,7 +351,7 @@ func TestWebClientCannotChangeBrowserPathsOrDevice(t *testing.T) {
 	st, _ := os.Stat(core.BackendsPath())
 	bad := strings.Replace(y, "dev-initial", "dev-pirate", 1)
 	b, _ := json.Marshal(map[string]any{"kind": "backends.yaml", "content": bad, "mtime": st.ModTime().Format(time.RFC3339Nano)})
-	res, err := a.DispatchFrom(originWeb, "configSave", b)
+	res, err := platformConfig(a, true, "configSave", b)
 	if m, _ := res.(map[string]any); err == nil && (m == nil || m["invalid"] != true) {
 		t.Errorf("configSave de browser_device depuis le web accepté : %v", res)
 	}

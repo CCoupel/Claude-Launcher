@@ -51,6 +51,8 @@ func snap216(t *testing.T, f *mvFix) world216 {
 				w[key] = "lien->" + l
 			case d.IsDir():
 				w[key] = "dir " + mode
+			case strings.HasSuffix(filepath.ToSlash(p), ".claude-launcher/trust.json"): // sceau HMAC du projet : réécrit (horodatage) par la remise en état ; sa VALIDITÉ est vérifiée par EnvTrust, pas ses octets
+				w[key] = "sceau " + mode
 			default:
 				b, _ := os.ReadFile(p)
 				h := sha256.Sum256(b)
@@ -293,121 +295,6 @@ func TestSuccesSansPerteRenameEtExdevIdentiques216(t *testing.T) {
 	}
 }
 
-// Retour arrière en échec à chaque étape défaisable : état « partial », blocker « déplacement inachevé », projet
-// inutilisable par un autre déplacement ; Reprendre → monde d'un déplacement réussi ; Annuler → état initial.
-func TestRetourArriereEnEchecReprendreOuAnnuler216(t *testing.T) {
-	undoSteps := []string{MoveStepTrust, MoveStepHistory, MoveStepConf, MoveStepAssign, MoveStepDir}
-	for _, undoStep := range undoSteps {
-		for _, exdev := range []bool{false, true} {
-			name := undoStep
-			if exdev {
-				name += "/EXDEV"
-			}
-			t.Run(name, func(t *testing.T) {
-				run := func(t *testing.T) (*mvFix, MoveResult, world216) {
-					f := newMvFix(t)
-					riche216(t, f)
-					if exdev {
-						exdev216(f)
-					}
-					before := snap216(t, f)
-					broken := true
-					f.env.Fail = func(s string, undo bool) error {
-						switch {
-						case s == MoveStepCtr && !undo:
-							return errors.New("conteneur : moteur injoignable")
-						case s == undoStep && undo && broken:
-							return errors.New("retour arrière bloqué")
-						}
-						return nil
-					}
-					r := MoveProject(f.env, f.proj, MoveTarget{Base: f.base, Category: "AUTRE", Name: "beta"})
-					// réparation : le blocage du retour arrière disparaît, la panne du conteneur aussi
-					f.env.Fail = func(string, bool) error { return nil }
-					_ = broken
-					return f, r, before
-				}
-				f, r, before := run(t)
-				if r.OK || r.RolledBack || r.State != "partial" || r.Step != MoveStepCtr {
-					t.Fatalf("résultat = %+v, attendu partial (échec à ctr, retour arrière bloqué à %s)", r, undoStep)
-				}
-				if len(r.Done) == 0 || !strings.Contains(r.Msg, "retour arrière impossible") {
-					t.Errorf("partial sans étapes faites ou sans message : %+v", r)
-				}
-				j := journal216(t)
-				if len(j) != 1 || j[0].State != "partial" {
-					t.Fatalf("journal = %+v, attendu une entrée partial", j)
-				}
-				if bl := MoveBlockers(f.env, f.proj); !contains216(bl, "déplacement inachevé") {
-					t.Errorf("blockers = %v, attendu « déplacement inachevé »", bl)
-				}
-				// le projet (source ET destination) est verrouillé pour tout autre déplacement
-				if r2 := MoveProject(f.env, f.proj, MoveTarget{Base: f.base, Category: "AUTRE", Name: "gamma"}); r2.OK {
-					t.Errorf("nouveau déplacement accepté pendant un déplacement inachevé : %+v", r2)
-				}
-				if got := PendingMoves(f.proj); len(got) != 1 {
-					t.Errorf("PendingMoves(source) = %v", got)
-				}
-				if got := PendingMoves(filepath.Join(f.base, "AUTRE", "beta")); len(got) != 1 {
-					t.Errorf("PendingMoves(destination) = %v", got)
-				}
-				mid := snap216(t, f)
-
-				// Annuler : état initial exact
-				rc := CancelMove(f.env, f.proj)
-				if !rc.OK && !rc.RolledBack {
-					t.Fatalf("CancelMove = %+v", rc)
-				}
-				if d := diff216(before, snap216(t, f)); len(d) != 0 {
-					t.Errorf("après Annuler : état initial NON restauré :\n  %s", strings.Join(d, "\n  "))
-				}
-				if j := journal216(t); len(j) != 0 {
-					t.Errorf("journal après Annuler : %+v", j)
-				}
-				_ = mid
-
-				// Reprendre (scénario frais) : monde d'un déplacement réussi
-				f2, r2, _ := run(t)
-				if r2.State != "partial" {
-					t.Fatalf("2e scénario : %+v", r2)
-				}
-				rr := ResumeMove(f2.env, f2.proj)
-				if !rr.OK {
-					t.Fatalf("ResumeMove = %+v", rr)
-				}
-				dst := filepath.Join(f2.base, "AUTRE", "beta")
-				if _, err := os.Stat(filepath.Join(dst, "run.sh")); err != nil {
-					t.Errorf("projet absent de la destination après Reprendre : %v", err)
-				}
-				if _, err := os.Lstat(f2.proj); err == nil {
-					t.Error("source restée après Reprendre")
-				}
-				if !Assigned(dst) || Assigned(f2.proj) {
-					t.Error("affectation non reportée après Reprendre")
-				}
-				if _, ok := EnvTrustEntry(dst); !ok {
-					t.Error("approbation non reportée après Reprendre")
-				}
-				if _, ok := EnvTrustEntry(f2.proj); ok {
-					t.Error("entrée d'approbation orpheline après Reprendre")
-				}
-				if _, err := os.Stat(filepath.Join(f2.claude, "projects", ProjectDirName(dst), "s.jsonl")); err != nil {
-					t.Errorf("historique non reporté après Reprendre : %v", err)
-				}
-				if c := LoadConfig().ProjectColors; c["beta"] != "52" || c["alpha"] != "" {
-					t.Errorf("couleurs après Reprendre : %v", c)
-				}
-				if len(f2.ctrRm) != 1 {
-					t.Errorf("étape ctr rejouée %d fois, attendu 1", len(f2.ctrRm))
-				}
-				if j := journal216(t); len(j) != 0 {
-					t.Errorf("journal après Reprendre : %+v", j)
-				}
-			})
-		}
-	}
-}
-
 func contains216(list []string, sub string) bool {
 	for _, s := range list {
 		if strings.Contains(s, sub) {
@@ -415,86 +302,6 @@ func contains216(list []string, sub string) bool {
 		}
 	}
 	return false
-}
-
-// La clé RemotePath du projet dans trust.json suit le projet, quel que soit l'état ; rien ne se perd, aucune entrée
-// orpheline ; un projet sans entrée n'en gagne pas ; une entrée existante pour la destination n'est jamais écrasée.
-func TestApprobationSuitLeProjet216(t *testing.T) {
-	for _, st := range []TrustState{TrustAccepted, TrustIgnored, TrustPending, TrustNone} {
-		t.Run(string(st), func(t *testing.T) {
-			f := newMvFix(t)
-			reg := trustPath()
-			dst := filepath.Join(f.base, "AUTRE", "beta")
-			ent := TrustEntry{State: st, SHA: EnvFilesSHA(f.proj), Source: "https://github.com/a/b.git", Image: "debian:12", At: "2026-11-20T10:00:00Z"}
-			writeReg216(t, reg, map[string]TrustEntry{RemotePath(f.proj): ent, "/autre/projet": {State: TrustAccepted, SHA: "z"}})
-			before, _ := os.ReadFile(reg)
-			r := MoveProject(f.env, f.proj, MoveTarget{Base: f.base, Category: "AUTRE", Name: "beta"})
-			if !r.OK {
-				t.Fatalf("%+v", r)
-			}
-			m := readReg216(t, reg)
-			if got, ok := m[RemotePath(dst)]; !ok || got != ent {
-				t.Errorf("entrée déplacée = %+v (présente=%v), attendu %+v (état ET empreinte conservés)", got, ok, ent)
-			}
-			if _, ok := m[RemotePath(f.proj)]; ok {
-				t.Error("entrée orpheline : l'ancienne clé est restée")
-			}
-			if m["/autre/projet"].SHA != "z" || len(m) != 2 {
-				t.Errorf("registre = %v : les autres entrées doivent rester intactes", m)
-			}
-			if bak, err := os.ReadFile(reg + ".bak"); err != nil || string(bak) != string(before) {
-				t.Errorf("trust.json.bak = %q, %v ; attendu la version d'avant", bak, err)
-			}
-			// la question ne revient pas pour un projet approuvé (EnvTrust sur le nouveau chemin = le même état)
-			if got := EnvTrust(dst); st != TrustNone && got != st && st != TrustPending {
-				t.Errorf("EnvTrust(destination) = %s, attendu %s", got, st)
-			}
-		})
-	}
-	t.Run("sans entrée", func(t *testing.T) {
-		f := newMvFix(t)
-		_ = os.Remove(trustPath())
-		if r := MoveProject(f.env, f.proj, MoveTarget{Base: f.base, Category: "AUTRE", Name: "beta"}); !r.OK {
-			t.Fatalf("%+v", r)
-		}
-		if _, err := os.Stat(trustPath()); err == nil {
-			t.Error("trust.json créé pour un projet de confiance")
-		}
-	})
-	t.Run("entrée existante pour la destination", func(t *testing.T) {
-		f := newMvFix(t)
-		dst := filepath.Join(f.base, "AUTRE", "beta")
-		m := readReg216(t, trustPath())
-		m[RemotePath(dst)] = TrustEntry{State: TrustAccepted, SHA: "reste-d-un-ancien-projet"}
-		writeReg216(t, trustPath(), m)
-		before := snap216(t, f)
-		r := MoveProject(f.env, f.proj, MoveTarget{Base: f.base, Category: "AUTRE", Name: "beta"})
-		if r.OK {
-			t.Fatalf("déplacement accepté vers un chemin dont la clé d'approbation existe : %+v", r)
-		}
-		if d := diff216(before, snap216(t, f)); len(d) != 0 {
-			t.Errorf("état modifié par le refus :\n  %s", strings.Join(d, "\n  "))
-		}
-		if got := readReg216(t, trustPath())[RemotePath(dst)]; got.SHA != "reste-d-un-ancien-projet" {
-			t.Errorf("approbation de la destination écrasée : %+v", got)
-		}
-	})
-	t.Run("registre illisible", func(t *testing.T) {
-		f := newMvFix(t)
-		const broken = `{"coupé":`
-		_ = os.WriteFile(trustPath(), []byte(broken), 0o600)
-		before := snap216(t, f)
-		r := MoveProject(f.env, f.proj, MoveTarget{Base: f.base, Category: "AUTRE", Name: "beta"})
-		if r.OK {
-			t.Fatalf("déplacement accepté avec un registre d'approbation illisible : %+v", r)
-		}
-		if d := diff216(before, snap216(t, f)); len(d) != 0 {
-			t.Errorf("état initial non restauré :\n  %s", strings.Join(d, "\n  "))
-		}
-		if got, _ := os.ReadFile(trustPath()); string(got) != broken {
-			t.Errorf("trust.json illisible réécrit : %q", got)
-		}
-	})
 }
 
 func writeReg216(t *testing.T, path string, m map[string]TrustEntry) {

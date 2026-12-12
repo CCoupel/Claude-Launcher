@@ -33,7 +33,7 @@ func TestD1257NomResolvantVersUneIPPriveeRefuseAIEnregistrement(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	_, fn := resolverFake([]net.IP{net.ParseIP("10.0.0.7")})
 	defer userHostResolver.Set(userHostResolver.Set(fn))
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	if ms := errMsgs(sp.ValidateBackends(hb("tcp://docker.example.org:2376"))); !strings.Contains(strings.Join(ms, "\n"), hostRefusal) {
 		t.Errorf("nom public résolvant vers une IP privée accepté : %v", ms)
 	}
@@ -43,7 +43,7 @@ func TestD1257UneSeuleIPInterditeSuffit(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	_, fn := resolverFake([]net.IP{net.ParseIP("93.184.216.34"), net.ParseIP("127.0.0.1")})
 	defer userHostResolver.Set(userHostResolver.Set(fn))
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	if ms := errMsgs(sp.ValidateBackends(hb("tcp://docker.example.org:2376"))); !strings.Contains(strings.Join(ms, "\n"), hostRefusal) {
 		t.Errorf("une IP interdite parmi plusieurs acceptée : %v", ms)
 	}

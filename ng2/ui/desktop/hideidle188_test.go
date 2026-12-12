@@ -125,7 +125,28 @@ func TestHideIdleDisableKeepsDelayAndIsReadHot(t *testing.T) {
 
 // ── réglage appliqué à la règle de visibilité : tmux réel, faux claude ───────
 
+// h188Term : l'onglet de l'instance de l'identité du poste (celle qui sert la fenêtre native).
+func h188Term(a *App, id string) *projTerm { return a.local.get(core.StationIdentity(), "").term(id) }
+
+// h188Team : lignes de la carte TEAM du projet, telles que l'instance les sert (cardsFor).
+func h188Team(t *testing.T, a *App, id string) []TeamRow {
+	t.Helper()
+	c := a.local.get(core.StationIdentity(), "").cardFor(id)
+	return c.Team
+}
+
+// h188Project : projet du poste (host/TEST/alpha) OUVERT par l'instance de l'identité (tmux réel, faux claude), avec une team de deux teammates (panes réels).
+// path = identifiant du projet (host/…) ; pt = onglet de l'instance ; dir = dossier.
 func h188Project(t *testing.T, conf string) (a *App, r *recorder, path string, mates [2]string, tm func(args ...string) string) {
+	t.Helper()
+	a, r, path, mates, tm, _ = h188Project14(t, conf)
+	return a, r, path, mates, tm
+}
+
+// h188Dir : dossier du projet du dernier h188Project (les tests ne sont pas parallèles).
+var h188Dir string
+
+func h188Project14(t *testing.T, conf string) (a *App, r *recorder, path string, mates [2]string, tm func(args ...string) string, dir string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("pas de tmux sous Windows")
@@ -133,7 +154,9 @@ func h188Project(t *testing.T, conf string) (a *App, r *recorder, path string, m
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux absent")
 	}
-	ps := sandbox(t, "", "alpha")
+	dir = filepath.Join(base214(t), "TEST", "alpha")
+	path = id214("TEST", "alpha")
+	h188Dir = dir
 	d, _ := os.MkdirTemp("", "cltmux")
 	t.Setenv("TMUX_TMPDIR", d)
 	t.Cleanup(func() { _ = os.RemoveAll(d) })
@@ -144,8 +167,7 @@ func h188Project(t *testing.T, conf string) (a *App, r *recorder, path string, m
 	fake := filepath.Join(t.TempDir(), "claude")
 	_ = os.WriteFile(fake, []byte("#!/bin/sh\necho faux claude prêt\nwhile read -r l; do echo \"reçu:$l\"; done\n"), 0o755)
 	t.Setenv("CL_CLAUDE_BIN", fake)
-	_ = core.WriteAssignment(ps[0], "host")
-	if conf != "" { // config.conf posé APRÈS le bac à sable de ce montage (sandbox() réinitialise l'environnement) et avant l'App
+	if conf != "" { // config.conf posé APRÈS le bac à sable de ce montage (base214 → sandbox() réinitialise l'environnement) et avant l'App
 		_ = os.MkdirAll(filepath.Dir(core.ConfigPath()), 0o755)
 		if err := os.WriteFile(core.ConfigPath(), []byte(conf), 0o600); err != nil {
 			t.Fatal(err)
@@ -154,33 +176,36 @@ func h188Project(t *testing.T, conf string) (a *App, r *recorder, path string, m
 	r = &recorder{}
 	a = newApp(t, r.emit)
 	t.Cleanup(func() { a.Stop() })
-	if _, err := a.open(ps[0], core.LaunchNormal); err != nil {
-		t.Fatal(err)
+	if res := dispatchJSON(t, a, "open", map[string]any{"path": path}); res["ok"] == false {
+		t.Fatalf("open : %v", res)
 	}
-	pt := a.term(ps[0])
+	pt := a.local.get(core.StationIdentity(), "").term(path)
+	if pt == nil {
+		t.Fatal("onglet absent après open")
+	}
 	pt.resize(120, 40)
-	r.wait(t, 30*time.Second, "ready", isTerm(ps[0], "status", func(e map[string]any) bool { return e["state"] == "ready" }))
-	r.wait(t, 15*time.Second, "layout", isTerm(ps[0], "layout", nil))
+	r.wait(t, 30*time.Second, "ready", isTerm(path, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
+	r.wait(t, 15*time.Second, "layout", isTerm(path, "layout", nil))
 	tm = func(args ...string) string {
 		out, _ := exec.Command("tmux", append([]string{"-L", sock}, args...)...).Output()
 		return strings.TrimSpace(string(out))
 	}
-	win := "=" + hostSession(ps[0]) + ":"
+	win := "=" + hostSession(dir) + ":"
 	for i := 0; i < 2; i++ {
 		mates[i] = tm("split-window", "-d", "-P", "-F", "#{pane_id}", "-t", win, "sh -c 'echo mate-"+strconv.Itoa(i)+"; exec cat'")
 	}
 	cfg, _ := json.Marshal(core.TeamConfig{Members: []core.TeamMember{
-		{Name: "team-lead", Cwd: core.ClaudePath(ps[0])},
+		{Name: "team-lead", Cwd: core.ClaudePath(dir)},
 		{Name: "dev-a", AgentType: "dev-a", PaneID: mates[0], IsActive: true},
 		{Name: "dev-b", AgentType: "dev-b", PaneID: mates[1]},
 	}})
 	td := filepath.Join(core.ClaudeDir(), "teams", "t1")
 	_ = os.MkdirAll(td, 0o755)
 	_ = os.WriteFile(filepath.Join(td, "config.json"), cfg, 0o644)
-	r.wait(t, 30*time.Second, "3 panes", isTerm(ps[0], "layout", func(e map[string]any) bool {
+	r.wait(t, 30*time.Second, "3 panes", isTerm(path, "layout", func(e map[string]any) bool {
 		return len(e["layout"].(map[string]any)["panes"].([]any)) == 3
 	}))
-	return a, r, ps[0], mates, tm
+	return a, r, path, mates, tm, dir
 }
 
 func h188Panes(n int) func(map[string]any) bool {
@@ -221,7 +246,7 @@ func TestHideIdleDisabledShowsEverythingAndRefusesManualHide(t *testing.T) {
 	a, r, path, mates, tm := h188Project(t, "")
 	actif, calme := mates[0], mates[1]
 	_ = actif
-	pt := a.term(path)
+	pt := h188Term(a, path)
 	toggle := func(pane string) map[string]any {
 		t.Helper()
 		return h188Call(t, a, "teamToggle", map[string]any{"path": path, "pane": pane})
@@ -238,7 +263,7 @@ func TestHideIdleDisabledShowsEverythingAndRefusesManualHide(t *testing.T) {
 		t.Fatalf("bascule refusée alors que le masquage est activé : %v", res)
 	}
 	r.wait(t, 30*time.Second, "2 panes", isTerm(path, "layout", h188Panes(2)))
-	if !strings.Contains(tm("show-option", "-wv", "-t", "="+hostSession(path)+":", "@cl_panevis"), calme+":h") {
+	if !strings.Contains(tm("show-option", "-wv", "-t", "="+hostSession(h188Dir)+":", "@cl_panevis"), calme+":h") {
 		t.Errorf("la marque « %s:h » manque dans @cl_panevis après le masquage à la main", calme)
 	}
 	// désactivation à chaud (Réglages) : le teammate réapparaît, sans relance
@@ -247,14 +272,14 @@ func TestHideIdleDisabledShowsEverythingAndRefusesManualHide(t *testing.T) {
 	}
 	r.wait(t, 45*time.Second, "3 panes après désactivation", isTerm(path, "layout", h188Panes(3)))
 	h188WaitCond(t, "@cl_panevis sans marque « h »", func() bool {
-		return !strings.Contains(tm("show-option", "-wv", "-t", "="+hostSession(path)+":", "@cl_panevis"), ":h")
+		return !strings.Contains(tm("show-option", "-wv", "-t", "="+hostSession(h188Dir)+":", "@cl_panevis"), ":h")
 	})
 	// le double-clic de masquage est refusé, rien n'est écrit
 	res := toggle(calme)
 	if res["ok"] != false || !strings.Contains(strings.ToLower(res["msg"].(string)), "masquage désactivé") {
 		t.Errorf("bascule de masquage avec le masquage désactivé : %v, attendu un refus « masquage désactivé : l'activer dans les Réglages »", res)
 	}
-	if strings.Contains(tm("show-option", "-wv", "-t", "="+hostSession(path)+":", "@cl_panevis"), ":h") {
+	if strings.Contains(tm("show-option", "-wv", "-t", "="+hostSession(h188Dir)+":", "@cl_panevis"), ":h") {
 		t.Errorf("une marque « h » a été écrite malgré le refus")
 	}
 	// carte TEAM : état du masquage
@@ -266,7 +291,7 @@ func TestHideIdleDisabledShowsEverythingAndRefusesManualHide(t *testing.T) {
 	if h := h188HideIdle(r); h["delay"] == nil {
 		t.Errorf("hideIdle sans délai : %v (le délai est conservé même désactivé)", h)
 	}
-	for _, row := range a.readTeam(path) {
+	for _, row := range h188Team(t, a, path) {
 		if row.Hidden {
 			t.Errorf("ligne cachée malgré le masquage désactivé : %+v", row)
 		}
@@ -292,7 +317,7 @@ func TestHideIdleDisabledAtStartNeverHidesAutomatically(t *testing.T) {
 	_ = r
 	// plusieurs tours du surveillant bien après le délai de 1 s (le témoin ci-dessous cache en moins d'une seconde) : toujours 3 panes
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-		if l := a.term(path).lastLayout(); l == nil || len(l.Panes) != 3 {
+		if l := h188Term(a, path).lastLayout(); l == nil || len(l.Panes) != 3 {
 			t.Fatalf("un teammate inactif a été caché malgré TEAM_HIDE_IDLE_ENABLED=0 : %+v", l)
 		}
 	}

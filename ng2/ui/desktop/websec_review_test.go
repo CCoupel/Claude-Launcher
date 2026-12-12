@@ -34,7 +34,7 @@ func TestWebClientCannotChangeBrowserServer(t *testing.T) {
 		return m["invalid"] == true
 	}
 	bad := strings.Replace(y, "127.0.0.1:8765", "0.0.0.0:8765", 1)
-	res, err := a.DispatchFrom(originWeb, "configSave", args(map[string]any{"kind": "backends.yaml", "content": bad, "mtime": mt()}))
+	res, err := platformConfig(a, true, "configSave", args(map[string]any{"kind": "backends.yaml", "content": bad, "mtime": mt()}))
 	if !notSaved(res, err) {
 		t.Errorf("configSave de browser_server depuis le web : %v %v", res, err)
 	}

@@ -69,7 +69,6 @@ func TestChartProjects275NonRegressionLot31(t *testing.T) {
 	if got, ok := u257Env(t, v, "MAX", "BACKENDS"); !ok || got != "10" {
 		t.Errorf("maxBackends : %q", got)
 	}
-	sub(v, "users")["enabled"] = false
 	sub(v, "users")["allowPrivateNetworks"] = true
 	must(t, v)
 }

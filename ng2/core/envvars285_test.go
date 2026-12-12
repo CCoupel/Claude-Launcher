@@ -111,7 +111,7 @@ func TestEnvDuProjetRefusALOuvertureUtilisateur285(t *testing.T) {
 // Injection utilisateur : la variable du projet passe par le stdin (tmux -e), jamais en argv ; elle l'emporte sur EXTRA_ENVS ; l'ouverture réussit.
 func TestEnvDuProjetInjecteParStdin285(t *testing.T) {
 	dir, e := lotFake281(t)
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	key, err := sp.ApprovalKey()
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestEnvDuProjetInjecteParStdin285(t *testing.T) {
 // Variable réservée dans l'env.yaml d'un projet : ouverture refusée, nommément, sans session.
 func TestEnvDuProjetReserveeRefuseeALOuverture285(t *testing.T) {
 	dir, e := lotFake281(t)
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	key, _ := sp.ApprovalKey()
 	_ = os.WriteFile(filepath.Join(dir, "files", "env.yaml"), []byte("env:\n  GH_TOKEN: x\n"), 0o644)
 	fs, _ := e.UserEnvFiles("cat", "p")

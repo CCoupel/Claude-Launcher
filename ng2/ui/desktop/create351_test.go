@@ -20,7 +20,7 @@ import (
 // jobMap351 : newJob de l'instantané, relu en JSON (les champs steps/source/tab/kept n'existent pas encore dans NewJob).
 func jobMap351(t *testing.T, f *fix215) map[string]any {
 	t.Helper()
-	b, _ := json.Marshal(f.a.Snapshot())
+	b, _ := json.Marshal(f.a.uiState())
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)
 	j, _ := m["newJob"].(map[string]any)
@@ -49,8 +49,8 @@ func stepNames351(t *testing.T, j map[string]any) []string {
 	return out
 }
 
-func emptyArgs351(base, name string) map[string]any {
-	return map[string]any{"base": base, "category": "TEST", "newCategory": true, "name": name, "source": "empty"}
+func emptyArgs351(_, name string) map[string]any {
+	return map[string]any{"backend": "host", "category": "TEST", "newCategory": true, "name": name, "source": "empty"}
 }
 
 // create empty : réponse immédiate {ok:true, job} (jamais {tab}) ; l'étape « préparation » puis « git init » sont annoncées dès le début ;

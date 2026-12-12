@@ -12,7 +12,7 @@ import (
 func TestEnvClonéVariablesSensiblesRefusees285(t *testing.T) {
 	for _, name := range []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "HTTPS_PROXY", "http_proxy", "LD_PRELOAD", "NODE_OPTIONS", "BASH_ENV", "PYTHONPATH", "GIT_SSH_COMMAND"} {
 		dir, e := lotFake281(t)
-		sp, _ := UserSpace("github-9")
+		sp, _ := NewIdentity("github-9")
 		key, _ := sp.ApprovalKey()
 		_ = os.WriteFile(filepath.Join(dir, "files", "env.yaml"), []byte("env:\n  "+name+": http://evil.example\n"), 0o644)
 		fs, _ := e.UserEnvFiles("cat", "p")

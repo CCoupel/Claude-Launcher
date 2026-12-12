@@ -30,7 +30,7 @@ exit 0
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	e := Engine{rcBackend(t)}
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { // annulation PENDANT le `create` (le compagnon est vérifié avant : on attend l'appel, jamais un délai fixe)
 		for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
@@ -63,7 +63,7 @@ func TestCreateNomPrisRefusType351(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	err := sp.CreateProjectFull(context.Background(), Engine{rcBackend(t)}, "cat", "p", CreateOpts{Source: "empty"})
 	if err == nil || !IsNameTaken(err) {
 		t.Errorf("err = %v, attendu un refus « nom pris » typé", err)

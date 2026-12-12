@@ -43,7 +43,7 @@ func (e Engine) userProjectFrom(object string, labels map[string]string) (UserPr
 
 // DiscoverUserProjects : projets de l'utilisateur sur ce backend d'utilisateur. Rien n'est lancé, créé ni modifié.
 func (e Engine) DiscoverUserProjects() ([]UserProject, error) {
-	if !e.B.user || e.B.uid == "" {
+	if !e.B.owned() || e.B.uid == "" {
 		return nil, errors.New("backend d'utilisateur attendu")
 	}
 	if e.B.K8s() {
@@ -257,7 +257,7 @@ func (m ProjectMeta) JSON() ([]byte, error) {
 
 // WriteUserMeta : écrit l'état d'un projet k8s dans l'annotation cl.meta de son StatefulSet (patch ; le pod n'a pas de jeton pour le faire).
 func (e Engine) WriteUserMeta(object string, m UserMeta) error {
-	if !e.B.K8s() || !e.B.user {
+	if !e.B.K8s() || !e.B.owned() {
 		return errors.New("annotation cl.meta : backend k8s d'utilisateur seulement")
 	}
 	b, err := m.JSON()

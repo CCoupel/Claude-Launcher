@@ -432,8 +432,7 @@ admin est écrite avant son exécution (`phase: intent`). Aucun contenu, aucune 
 
 #### 4bis. Espaces et backends des utilisateurs (v7.1.0, chart `users.*`)
 
-- **`users.enabled`** (défaut `true`) : chaque utilisateur a son espace sous `users/<uid>/` (contrat `contracts/user-backends.md`).
-  Transmis au launcher par `CL_USERS_ENABLED`. `false` rétablit l'espace commun de la v7.0.0.
+- **`users.enabled`** : supprimé en v8 (le rendu échoue si la valeur est posée ; restreindre l'accès par `auth.users`).
 - **`users.maxBackends`** (1 à 100, défaut `10`) : backends déclarés par utilisateur ; au-delà, refus à l'enregistrement.
 - **`users.backendTestsPerMinute`** (1 à 60, défaut `6`) : `backendTest` par utilisateur et par minute, un seul à la fois (`429` au-delà).
   Les dépôts de secrets sont plafonnés à 10 fois cette valeur par minute (`429` au-delà).

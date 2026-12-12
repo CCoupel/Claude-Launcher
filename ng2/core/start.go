@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // ── Démarrage de claude dans un projet ────────────────────────────────────
@@ -119,26 +118,6 @@ func StartCommands(cfg Config, path, latest string, mode LaunchMode) (start, cop
 // HostStartKeys : ce qui est tapé dans le shell du projet sur l'hôte.
 func HostStartKeys(cfg Config, path, start, copyInit string, synced bool) string {
 	return fmt.Sprintf("cd %s%s\n%s%s", Shq(path), cfg.Exports(!synced), copyInit, start)
-}
-
-// CtrStartScript : même démarrage qu'en local, exécuté par le bash du tmux du
-// conteneur ; init-project.md est copié depuis l'hôte (le cache n'est pas monté).
-func CtrStartScript(cfg Config, path, start string, mode LaunchMode, synced bool) string {
-	if mode != LaunchNewRaw {
-		if b, err := os.ReadFile(InitProjectPath()); err == nil && len(b) > 0 {
-			d := filepath.Join(path, ".claude", "commands")
-			if os.MkdirAll(d, 0o755) == nil {
-				_ = os.WriteFile(filepath.Join(d, "init-project.md"), b, 0o644)
-			}
-		}
-	}
-	ctrStart := strings.ReplaceAll(start, ClaudeBin()+" ", "claude ")
-	if cfg.CtrStopOnExit {
-		// sortie propre : la session du conteneur se termine, et ctr-attach
-		// (resté parent de l'attache) arrête le conteneur
-		ctrStart += " && tmux kill-session"
-	}
-	return fmt.Sprintf("cd %s; export PATH=\"$HOME/.local/bin:$PATH\"%s\n%s", Shq(RemotePath(path)), cfg.Exports(!synced), ctrStart)
 }
 
 // EndSessionCmd : /end-session déposé dans un projet non géré (le template, lui,

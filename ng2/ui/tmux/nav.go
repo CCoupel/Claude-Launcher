@@ -161,7 +161,7 @@ func NewModel(launch bool) model {
 		}
 	}
 	m.tplVer = core.ReadTrim(core.TplVersionPath())
-	m.nodes = withSpecial(core.ScanTree(cfg.Roots))
+	m.nodes = withSpecial(Src.Tree(cfg.Roots))
 	m.treeCh = core.WatchTree(cfg.Roots)
 	m.milestones = core.ReadMsCache()
 	m.usage = core.ReadUsage()
@@ -239,7 +239,7 @@ func gitCmd(path, latest string) tea.Cmd {
 	return func() tea.Msg {
 		gitSem <- struct{}{}
 		defer func() { <-gitSem }()
-		return gitMsg{path, core.ReadGit(path), core.ReadTemplate(path, latest)}
+		return gitMsg{path, Src.Git(path), Src.Template(path, latest)}
 	}
 }
 
@@ -269,7 +269,7 @@ func (m model) msStale(force bool) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, p := range m.projectPaths() {
 		if st, ok := m.milestones[p]; force || !ok || time.Since(st.At) >= core.MsRefresh {
-			cmds = append(cmds, msCmd(p, m.cfg.GithubToken))
+			cmds = append(cmds, msCmd(p, core.StationGithubToken()))
 		}
 	}
 	return tea.Batch(cmds...)
@@ -282,7 +282,7 @@ func waitTree(ch <-chan struct{}) tea.Cmd {
 }
 
 func scanCmd(roots []string) tea.Cmd {
-	return func() tea.Msg { return treeMsg(withSpecial(core.ScanTree(roots))) }
+	return func() tea.Msg { return treeMsg(withSpecial(Src.Tree(roots))) }
 }
 
 // sessCmd : sessions en suspens des projets, après delay. Bon marché : ~/.claude
@@ -696,13 +696,9 @@ func (m model) openSelectedAs(mode launchMode) model {
 	if !n.Project {
 		return m
 	}
-	// première ouverture d'un projet jamais configuré : choisir d'abord son
-	// exécution (hôte ou conteneur), s'il existe un backend conteneur
-	if mode == launchNormal && m.launch && !m.windows[n.Key] && !core.Assigned(n.Path) && len(core.CtrBackends()) > 0 {
-		return m.startExecChoice(n, true)
-	}
+	// v8 : le backend d'un projet est fixé à sa création, partout — plus de choix d'exécution à la première ouverture
 	// dépôt cloné : son environnement n'est appliqué qu'avec l'accord de l'utilisateur (#215) ; rien n'est démarré avant
-	if m.launch && !m.windows[n.Key] && core.EnvTrust(n.Path) == core.TrustPending && core.EnvContainerProject(n.Path) {
+	if m.launch && !m.windows[n.Key] && trustPending(n.Path) {
 		return m.startTrust(n, mode)
 	}
 	if m.shell && m.launch && dtmux("has-session", "-t", exactS(hubSession)).Run() != nil {
@@ -1065,7 +1061,7 @@ func (m model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.relaunchAsk = true
 			return m, nil
 		}
-		m.nodes = withSpecial(core.ScanTree(m.cfg.Roots))
+		m.nodes = withSpecial(Src.Tree(m.cfg.Roots))
 		if m.mgr != nil {
 			m.mgr.SetProjects(m.projectPaths())
 		}
@@ -1442,7 +1438,7 @@ func (m *model) reloadTemplate() {
 	m.tplVer = core.ReadTrim(core.TplVersionPath())
 	latest := core.ReadTrim(core.TplCommitPath())
 	for p := range m.tpl {
-		m.tpl[p] = core.ReadTemplate(p, latest)
+		m.tpl[p] = Src.Template(p, latest)
 	}
 }
 

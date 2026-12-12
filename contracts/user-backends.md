@@ -1,5 +1,12 @@
 # Contrat — espace par utilisateur et backends de l'utilisateur, sans agent (v7.1.0)
 
+> **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
+> une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
+> capacités, `_admin` supprimé. Sections touchées : §1 (H1 et « Espace de l'admin » retirés), §2 (état par identité,
+> `users/<identité>/` pour tous), §3 (backend de la plateforme, `pvc:`), §4 bis (compagnon pour toutes les identités,
+> repli « moteur ancien » **supprimé**, adaptateur LOCAL), §5 / §5 bis (constructeur unique, `/space`, uid 2000),
+> §6 bis (`trust.json` scellé pour tous), §9 et §11 (instance et méthodes communes).
+
 > Issues : #255 (réécrite : espace par utilisateur), #257 (réécrite : backends k8s et docker/podman de l'utilisateur),
 > #259 (réécrite : backend injoignable), #275 (configuration par utilisateur), parapluie #249. #256 et #258 : fermées
 > sans objet. Décisions utilisateur au GATE 2 (2026-11-26) :
@@ -24,7 +31,7 @@
 | **Backend de l'utilisateur** | Un k8s (kubeconfig) ou un docker/podman (`tcp://`, TLS activable) **déclaré par l'utilisateur**, joint par le launcher en connexion **entrante** vers l'API du backend, avec les accès fournis par l'utilisateur. |
 | **Stockage d'un backend** | Le PVC (k8s) ou le volume (docker/podman) **nommé par l'utilisateur** dans la déclaration du backend (§4). Le launcher ne crée ni ne nomme aucun stockage. |
 | **Conteneur du projet** | Le pod/conteneur qui monte le dossier du projet ; **seul** processus qui lit ou exécute le contenu de l'utilisateur. |
-| **Espace de l'admin** | La racine actuelle (MooseFS) et ses backends existants, inchangés : le pod launcher monte toujours la racine (H1). |
+| **Espace de l'admin** | **[REMOVED v8.0.0]** — l'admin est une identité comme les autres (`v8-regle-unique.md` §1). v7 : la racine actuelle (MooseFS) et ses backends existants, inchangés (H1). |
 
 - **Règle n°1 (F2) maintenue pour les tiers** : le processus du launcher ne lit **jamais** le stockage d'un utilisateur
   autre que l'admin et n'y exécute rien (`git status`, `.git/config`, hooks). Tout passe par le conteneur du projet, **sur
@@ -535,7 +542,12 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
 | Montage et nouveaux projets | Le compagnon monte **`PROJETS/` entier** : un nouveau projet est un sous-dossier visible immédiatement, **sans nouveau montage ni recréation**. La définition (`cl.companion.def`) ne dépend jamais de la liste des projets. |
 | Image | `defaults.image` de l'utilisateur, sinon l'image par défaut de la plateforme (`DefaultImages`) ; **jamais l'image d'un projet**. Prérequis d'image, comme pour les projets : `sh`, coreutils (`test`, `head`, `tee`, `mktemp`, `mv`, `rm`, `mkdir`, `realpath`, `rmdir`, `ls`), `find` GNU (`-printf`, `-xdev`, `-delete`), `setpriv` (k8s). |
 
-### Repli moteur ancien (docker / podman sans sous-chemin de volume)
+### Repli moteur ancien (docker / podman sans sous-chemin de volume) **[REMOVED v8.0.0, P5]**
+
+> **v8.0.0** : repli supprimé. docker < 26 / podman < 5 → compagnon en `error{kind: engine}`, refus nommé « moteur trop
+> ancien : docker ≥ 26 / podman ≥ 5 requis (sous-chemin de volume) » ; jamais de montage du volume entier ;
+> `claudeVisible` et l'audit `backend.companion.fallback` retirés (`v8-regle-unique.md` §5.1). Texte v7.2.0 ci-dessous.
+
 
 - **Détection**, à chaque création ou recréation du compagnon : version du moteur (`docker version` ≥ 26, `podman
   version` ≥ 5 → sous-chemin) ; version illisible ou inférieure → **essai** de création avec le sous-chemin ; refus de
@@ -2113,7 +2125,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `backendTest` (backend sur un pool) | user | **[CHANGED #285]** un résultat par machine (`steps` préfixés par la machine) ; un jeton du plafond par minute **par machine**, `429` nommé si le reste est insuffisant |
 | `claudeTokenStatus` | user **et admin** (par compte, §4) | **[NEW #286]** `{set, sha256, since, usage: {ok, err?}}` (§4) ; jamais de valeur. Utilisateur : + `source` (`token`\|`none`). Admin : + `source` (`token`\|`hub`\|`none`, source effective de l'injection), `tokenSet`, `usageSource` (`hub`\|`none`), `usageNote` (texte affiché dans la boîte) |
 | `claudeTokenSet` / `claudeTokenDelete` | user **et admin** (coffre du compte) | **[NEW #286]** `{token}` → vérifié puis écrit dans `vault/_claude/` (§4) ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set {kind: claude}` / `user.vault.delete {kind: claude}` |
-| `backendStates` | user | **[CHANGED #259]** par backend : `{state: ok\|unreachable\|forbidden\|degraded\|refused\|paused, since, reason, machines?}` (§10), plus `secret_missing` comme avant ; jamais de message brut. **[NEW v7.2.0]** `reason: shared` pour un pool non partagé ; champ `companion: {state, phase?, kind?, msg?, image, missing?, claudeVisible?, machine?, since?, retryAt?}` (§4 bis) — `since` : RFC3339, depuis quand l'état dure (vu par ce launcher, conservé tant que `state`/`kind` ne changent pas) ; `retryAt` : RFC3339, prochain nouvel essai des outils standard (seulement avec `missing`) ; pour `state: refused` (pool non partagé), `since` du backend = début du refus |
+| `backendStates` | user | **[CHANGED #259]** par backend : `{state: ok\|unreachable\|forbidden\|degraded\|refused\|paused, since, reason, machines?}` (§10), plus `secret_missing` comme avant ; jamais de message brut. **[NEW v7.2.0]** `reason: shared` pour un pool non partagé ; champ `companion: {state, phase?, kind?, msg?, image, missing?, machine?, since?, retryAt?}` (§4 bis) — `since` : RFC3339, depuis quand l'état dure (vu par ce launcher, conservé tant que `state`/`kind` ne changent pas) ; `retryAt` : RFC3339, prochain nouvel essai des outils standard (seulement avec `missing`) ; pour `state: refused` (pool non partagé), `since` du backend = début du refus |
 | `githubTokenStatus` | user | **[NEW #281]** `{mode, pat: {set, sha256, login, expires}, oauth: {available, present, since, expires}}` (§8) ; jamais de valeur de jeton |
 | `githubTokenMode` | user | `{mode: pat\|oauth}` (§8) ; `oauth` refusé avec sa raison si `available` est faux ; effet à la prochaine ouverture (pastille « sessions claude ») |
 | `githubPatSet` | user | **[NEW #281]** `{token}` → vérifié (`GET /user`), écrit dans le coffre ; réponse `{ok, login, expires, warning?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) |
@@ -2122,12 +2134,12 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `projectPurge` | user | efface la trace d'un projet introuvable (§5) ; jamais de suppression sur le backend |
 | `backendCompanionRecreate` **[NEW v7.2.0, #363]** | user (propriétaire du backend) | `{backend}` → drain puis recréation du compagnon de fichiers (§4 bis), sans toucher au stockage ; `{ok}` ou `{ok:false, msg}` (« attente de N opérations en cours » au-delà du drain) ; audit `backend.companion.recreate {backend}` |
 | `projectStart` **[REMOVED 20261204, #353]** | — | retiré : plus de démarrage « fichiers seulement » sur choix de l'utilisateur (§5 bis) |
-| `projectDeleteInfo` **[NEW #344, CHANGED v7.2.0]** | user, admin | état, **vérification git par le compagnon** (user ; admin : en local), éléments supprimés et conservés, jeton ; **ne démarre jamais rien** ; compagnon ou git indisponible → `{ok:false, msg}` nommé (`project-delete.md` §2) |
+| `projectDeleteInfo` **[NEW #344, CHANGED v7.2.0]** | user, admin | état, **vérification git par le compagnon** (toute identité ; backend LOCAL : adaptateur local — **[CHANGED v8.0.0]**, v7 : « user ; admin : en local »), éléments supprimés et conservés, jeton ; **ne démarre jamais rien** ; compagnon ou git indisponible → `{ok:false, msg}` nommé (`project-delete.md` §2) |
 | `projectDelete` **[CHANGED #344]** | user, admin | suppression à jeton, dossier sur option, étapes idempotentes, audit `project.delete` (`project-delete.md` §2) |
 | `userList` | admin (R1, `auth.md` §4) | `{users: [{login, backends, state}]}` : login, nombre de backends, état ; jamais d'identifiant numérique |
 
 - **[BREAKING v7.2.0]** ligne de `tree` : champ `filesOp` et état `files` retirés (`desktop-dispatch.md`).
-- Audit : `user.backend.add/remove`, `user.vault.set`, `user.github.mode`, `auth.token.ignored`, `backend.unreachable/ok`, `backend.refused`, `backend.companion.recreate`, `backend.companion.fallback`, `project.refreshstart`,
+- Audit : `user.backend.add/remove`, `user.vault.set`, `user.github.mode`, `auth.token.ignored`, `backend.unreachable/ok`, `backend.refused`, `backend.companion.recreate`, `project.refreshstart`,
   `project.purge`.
 
 ## 12. Sécurité — règles vérifiables

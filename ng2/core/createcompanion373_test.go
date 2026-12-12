@@ -78,7 +78,7 @@ func (c cc373) first(t *testing.T, prefix string) int {
 }
 
 func (c cc373) create(ctx context.Context) error {
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	return sp.CreateProjectFull(ctx, c.e, "cat", "p1", CreateOpts{Source: "empty"})
 }
 

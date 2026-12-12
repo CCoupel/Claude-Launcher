@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,6 +30,8 @@ type userOpen struct {
 	release func() // plafond d'exec : libéré à la fermeture de l'onglet
 	relOnce sync.Once
 	gateUID string
+	host    bool // projet de l'HÔTE du poste (backend local) : tmux local, jamais un moteur ; dir = son dossier réel
+	dir     string
 	created string // date de création de l'objet (pod ou conteneur) à l'ouverture : « la même session » au rattachement (#259)
 }
 
@@ -42,6 +46,7 @@ func (o *userOpen) releaseGate() {
 // userTabs : onglets ouverts de l'instance.
 type userTabs struct {
 	mu         sync.Mutex
+	gate       openGate // ouvertures en cours (begin à la création de l'onglet, end à la fin de run) : attendues par App.Stop (#198), l'arrêt ne les annule pas
 	terms      map[string]*projTerm
 	order      []string
 	msg        string
@@ -76,14 +81,15 @@ func (h userHost) changed() {
 		})
 	}
 }
-func (h userHost) proposeInit(path string)                        { go h.u.proposeInit(path) }
-func (h userHost) endOpen()                                       {}
-func (h userHost) confNow() core.Config                           { return h.u.config() } // jamais la configuration de l'administrateur
+func (h userHost) proposeInit(path string) { go h.u.proposeInit(path) }
+func (h userHost) endOpen()                { h.u.tabs.gate.end() }
+
+// jamais la configuration de l'administrateur
 func (h userHost) conf() core.Config                              { return h.u.config() }
 func (h userHost) confRefresh(bool)                               {}
 func (h userHost) stopped() bool                                  { return h.u.tabs.shut.Load() }
 func (h userHost) readSessions()                                  {}
-func (h userHost) pushTeam(path string)                           { h.u.pushTeamSoon(path) }
+func (h userHost) pushTeam(path string)                           { h.u.pushTeamNow(path) }
 func (h userHost) trace(string, string, time.Duration, ...string) {}
 func (h userHost) setMsg(m string) {
 	h.u.tabs.mu.Lock()
@@ -91,7 +97,9 @@ func (h userHost) setMsg(m string) {
 	h.u.tabs.mu.Unlock()
 	h.changed()
 }
-func (h userHost) setMsgSoon(m string) { go h.setMsg(m) }
+
+// setMsgSoon : posé tout de suite, dans l'ordre des appels (setMsg ne prend que tabs.mu, jamais d'attente longue) : une goroutine par message les réordonnait (refus « trop gros » puis « lecture seule » rapprochés)
+func (h userHost) setMsgSoon(m string) { h.setMsg(m) }
 func (h userHost) clearMsgIf(m string) {
 	h.u.tabs.mu.Lock()
 	if h.u.tabs.msg == m {
@@ -158,8 +166,15 @@ func (u *userSpace) tabInfos() []TabInfo {
 	return out
 }
 
-// closeTerms : détache tous les onglets (instance libérée ou arrêt) ; les sessions continuent dans les conteneurs.
+// closeTerms : détache tous les onglets (instance libérée ou arrêt) ; les sessions continuent dans les conteneurs. En PARALLÈLE et bornée : un client tmux bloqué ne retient
+// pas les autres (2 s avant l'arrêt forcé de son arbre de processus, 3 s au plus).
 func (u *userSpace) closeTerms() {
+	now := time.Now()
+	u.closeTermsBy(now.Add(2*time.Second), now.Add(3*time.Second))
+}
+
+// closeTermsBy : closeTerms sous l'échéance donnée (App.Stop : échéance unique #221 partagée avec les terminaux de la coque).
+func (u *userSpace) closeTermsBy(force, end time.Time) {
 	u.tabs.shut.Store(true)
 	if u.done != nil {
 		u.doneOnce.Do(func() { close(u.done) })
@@ -170,18 +185,17 @@ func (u *userSpace) closeTerms() {
 		ts = append(ts, t)
 	}
 	u.tabs.mu.Unlock()
+	var wg sync.WaitGroup
 	for _, t := range ts {
-		t.detach()
+		wg.Add(1)
+		go func(t *projTerm) { defer wg.Done(); t.detachBy(force, end) }(t)
 	}
+	wg.Wait()
 }
 
 // prepareUser : ouverture du projet d'un utilisateur dans son terminal (équivalent de prepare, sans rien de l'administrateur).
 func (t *projTerm) prepareUser() error {
 	uo := t.user
-	gh, ghNotes := uo.u.githubForOpen()
-	ct, ctNotes := uo.u.claudeForOpen()
-	ghNotes = append(ghNotes, ctNotes...)
-	ucfg := uo.u.config() // la configuration de SON espace, jamais celle de l'admin (§7 bis)
 	// l'ouverture s'arrête avec l'onglet (Fermer, Forcer, détachement) : sans cela l'attente du démarrage et le verrou du projet survivent à la fermeture et la relance reste sur « démarrage en cours »
 	octx, ocancel := context.WithCancel(context.Background())
 	defer ocancel()
@@ -192,23 +206,15 @@ func (t *projTerm) prepareUser() error {
 		case <-octx.Done():
 		}
 	}()
-	op, err := uo.e.OpenUserProject(uo.key, uo.cat, uo.nm, core.CtrOpenIO{
-		Ctx:         octx,
-		Out:         t,
-		In:          bufio.NewReader(&lineReader{t: t}),
-		Start:       func() []byte { return []byte(core.UserStartCommandWith(uo.cat, uo.nm, ucfg.ClaudeOptions)) },
-		SessionEnv:  append(ucfg.UserSessionEnv(), core.UserBrowserSessionEnv(uo.u.loginName(), uo.cat, uo.nm)...), // + où lire les fichiers du projet (#284, parité avec l'admin)
-		Resume:      &ucfg,
-		Size:        t.size,
-		Owner:       func(o core.OwnerInfo) string { return core.OwnerChoiceIO(o, t, bufio.NewReader(&lineReader{t: t})) },
-		GithubToken: gh,
-		ClaudeToken: ct,
+	oio, ghNotes := uo.u.userOpenIO(uo.cat, uo.nm, core.CtrOpenIO{
+		Ctx:   octx,
+		Out:   t,
+		In:    bufio.NewReader(&lineReader{t: t}),
+		Size:  t.size,
+		Owner: func(o core.OwnerInfo) string { return core.OwnerChoiceIO(o, t, bufio.NewReader(&lineReader{t: t})) },
 	})
-	ct = ""
-	gh = ""                                                          // la variable locale est effacée ; la valeur ne vit plus que dans le contexte de l'ouverture (jamais journalisée)
-	if _, skipped := ucfg.UserSessionEnvReport(); len(skipped) > 0 { // jamais écartées en silence
-		ghNotes = append(ghNotes, "variables d'environnement ignorées (nom réservé ou valeur invalide) : "+strings.Join(skipped, ", "))
-	}
+	op, err := uo.e.OpenUserProject(uo.key, uo.cat, uo.nm, oio)
+	oio.GithubToken, oio.ClaudeToken = "", "" // les variables locales sont effacées ; la valeur ne vit plus que dans le contexte de l'ouverture (jamais journalisée)
 	ghNotes = append(ghNotes, op.Notices...)
 	uo.u.setProjectNotices(ghNotes, t.path, uo.cat+"/"+uo.nm) // les notes de l'ouverture nomment le projet et portent son chemin (#311)
 	for _, n := range ghNotes {
@@ -253,6 +259,12 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
+	if dir, ok := u.hostProjectDir(bn, cat, name); ok { // backend LOCAL « host » du poste : tmux local, aucun moteur
+		if r := u.hostAssignment(dir, cat, name); r != nil { // affectation v7 à un backend conteneur : refusée, jamais d'ouverture silencieuse sur l'hôte
+			return r, nil
+		}
+		return u.openHostProject(id, bn, cat, name, dir)
+	}
 	es, _, _ := u.engines()
 	e, ok := es[bn]
 	if !ok {
@@ -260,6 +272,9 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	}
 	if g := u.secretGate(bn); g != nil {
 		return g, nil
+	}
+	if msg := u.legacyContainer(e, cat, name); msg != "" {
+		return refusal("path", "legacy", msg), nil
 	}
 	if t := u.term(id); t == nil { // pas d'onglet : le projet doit EXISTER chez l'utilisateur (open ne crée jamais ; seul « create » crée)
 		if _, _, found := u.owned(id); !found {
@@ -276,7 +291,7 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	if err != nil {
 		return refusal("", "invalid", "clé d'approbation indisponible"), nil
 	}
-	rel, gerr := u.gateOf().AcquireExec(u.sp.UID)
+	rel, gerr := u.gateOf().AcquireExec(u.sp.ID)
 	if gerr != nil {
 		return map[string]any{"ok": false, "code": "rate", "status": 429, "msg": gerr.Error()}, nil
 	}
@@ -298,6 +313,7 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 	u.tabs.order = append(u.tabs.order, id)
 	u.tabs.shut.Store(false)
 	u.tabs.mu.Unlock()
+	u.tabs.gate.begin() // inscrite dès la publication de l'onglet : l'arrêt attend aussi une ouverture encore avant son goroutine
 	userTermPublishedHook.Get()(t)
 	userHost{u}.changed()
 	u.attnOnce.Do(func() { go u.attentionLoop() })
@@ -325,36 +341,9 @@ func (u *userSpace) detachUserTab(id string) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
-// closeUserProject : Fermer / Forcer fermer — l'onglet est détaché, la session terminée et le conteneur ARRÊTÉ ; le sondage ne le relance jamais (seul Ouvrir ou F5 démarre).
-func (u *userSpace) closeUserProject(id string) (any, error) {
-	_, cat, name, err := core.ParseUserProjectID(id)
-	if err != nil {
-		return refusal("path", "invalid", err.Error()), nil
-	}
-	if t := u.term(id); t != nil {
-		userHost{u}.removeTab(id, t) // l'onglet quitte l'état poussé AVANT l'attente (bornée) de la fin du terminal (#275)
-		t.detach()
-	}
-	if _, _, found := u.owned(id); !found {
-		return refusal("path", "invalid", "projet introuvable"), nil
-	}
-	e, ok := u.engineFor(id)
-	if !ok {
-		return refusal("backend", "invalid", "backend inconnu"), nil
-	}
-	if err := e.StopUserProject(cat, name); err != nil {
-		return refusal("", "invalid", "arrêt impossible : "+err.Error()), nil
-	}
-	stopped := false
-	u.invalidateSoft(id, &stopped)
-	u.pushState()
-	return map[string]any{"ok": true}, nil
-}
-
 // envTrustAnswer : réponse à la question d'approbation (accept | cancel) ; « ignore » n'existe pas pour un projet d'utilisateur.
 func (u *userSpace) envTrustAnswer(a userProjArgs) (any, error) {
-	_, cat, name, err := core.ParseUserProjectID(a.Path)
-	if err != nil {
+	if _, _, _, err := core.ParseUserProjectID(a.Path); err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
 	switch a.Choice {
@@ -364,28 +353,41 @@ func (u *userSpace) envTrustAnswer(a userProjArgs) (any, error) {
 	default:
 		return map[string]any{"ok": false, "msg": "choix inconnu : " + a.Choice}, nil
 	}
-	if _, _, found := u.owned(a.Path); !found {
-		return refusal("path", "invalid", "projet introuvable"), nil
+	if r := u.approveEnv(a.Path, a.SHA); r != nil {
+		return r, nil
 	}
-	e, ok := u.engineFor(a.Path)
+	return u.openUserProject(a.Path)
+}
+
+// approveEnv : « accepter » l'environnement (sceau HMAC du projet, clé de l'identité) — commun à la fenêtre, au web et au hub. Nil : approuvé ; sinon la réponse de refus
+// ({ok:false, msg[, retry]} — retry : l'environnement a changé pendant la question).
+func (u *userSpace) approveEnv(id, sha string) map[string]any {
+	_, cat, name, err := core.ParseUserProjectID(id)
+	if err != nil {
+		return refusal("path", "invalid", err.Error())
+	}
+	if _, _, found := u.owned(id); !found {
+		return refusal("path", "invalid", "projet introuvable")
+	}
+	e, ok := u.engineFor(id)
 	if !ok {
-		return refusal("backend", "invalid", "backend inconnu"), nil
+		return refusal("backend", "invalid", "backend inconnu")
 	}
 	files, ferr := e.UserEnvFiles(cat, name)
 	if ferr != nil {
-		return map[string]any{"ok": false, "msg": ferr.Error()}, nil
+		return map[string]any{"ok": false, "msg": ferr.Error()}
 	}
-	if core.UserEnvSHA(files) != a.SHA {
-		return map[string]any{"ok": false, "msg": "l'environnement a encore changé", "retry": true}, nil
+	if core.UserEnvSHA(files) != sha {
+		return map[string]any{"ok": false, "msg": "l'environnement a encore changé", "retry": true}
 	}
 	key, kerr := u.sp.ApprovalKey()
 	if kerr != nil {
-		return map[string]any{"ok": false, "msg": "clé d'approbation indisponible"}, nil
+		return map[string]any{"ok": false, "msg": "clé d'approbation indisponible"}
 	}
 	if err := e.ApproveUserEnv(key, cat, name, files); err != nil {
-		return map[string]any{"ok": false, "msg": core.ScrubMessage(err.Error())}, nil
+		return map[string]any{"ok": false, "msg": core.ScrubMessage(err.Error())}
 	}
-	return u.openUserProject(a.Path)
+	return nil
 }
 
 // termCall : routes term* de l'instance — mêmes effets que l'App commune, sur les onglets de l'utilisateur.
@@ -393,6 +395,9 @@ func (u *userSpace) termCall(method string, a userProjArgs) (any, error) {
 	t := u.term(a.Path)
 	switch method {
 	case "termInput":
+		if u.tabs.shut.Load() { // instance libérée (arrêt) : plus aucune écriture vers un terminal
+			return map[string]any{"ok": false, "msg": "interface arrêtée"}, nil
+		}
 		if t != nil {
 			if a.Binary {
 				a.Data = binaryBytes(a.Data)
@@ -401,13 +406,7 @@ func (u *userSpace) termCall(method string, a userProjArgs) (any, error) {
 				return map[string]any{"ok": false, "reason": "disconnected", "msg": "backend " + t.user.backend + " injoignable : saisie refusée, le terminal se rattache dès son retour"}, nil
 			}
 			if why := t.input(a.Pane, a.Data); why != "" {
-				msg := "saisie refusée"
-				if why == "readonly" {
-					msg = "lecture seule : un autre launcher a la main sur " + t.name
-				} else {
-					msg = fmt.Sprintf("collage trop volumineux (%d Mo au plus) : rien n'a été envoyé", maxPaste>>20)
-				}
-				return map[string]any{"ok": false, "reason": why, "msg": msg}, nil
+				return t.inputRefusal(why), nil // le motif est aussi dit en pied de volet (au plus une fois par seconde)
 			}
 		}
 	case "termResize":
@@ -456,4 +455,91 @@ func (u *userSpace) colorOfID(id string) string {
 		return "75"
 	}
 	return u.colorFor(id, nm)
+}
+
+// hostProjectDir : dossier réel d'un projet du backend local « host » de cette instance (hors cluster, identité du poste), s'il existe.
+func (u *userSpace) hostProjectDir(bn, cat, name string) (string, bool) {
+	bs, err := u.sp.LoadBackends()
+	if err != nil {
+		return "", false
+	}
+	isHost := false
+	for _, b := range bs {
+		isHost = isHost || (b.Name == bn && b.Type == "host")
+	}
+	st, serr := core.ResolveStation()
+	if !isHost || serr != nil || st.Identity.ID != u.sp.ID || core.InCluster() {
+		return "", false
+	}
+	dir := filepath.Join(st.Root, "PROJETS", cat, name)
+	// le chemin RÉEL doit rester sous PROJETS de l'identité (un lien d'un projet ou de sa catégorie vers une autre identité ou un autre endroit est refusé) ;
+	// le dossier n'existe pas encore (création) : son plus proche ancêtre existant est contrôlé
+	probe := dir
+	for {
+		if _, err := os.Lstat(probe); err == nil {
+			break
+		}
+		next := filepath.Dir(probe)
+		if next == probe {
+			break
+		}
+		probe = next
+	}
+	if rd, err := filepath.EvalSymlinks(probe); err == nil {
+		if rr, err := filepath.EvalSymlinks(filepath.Join(st.Root, "PROJETS")); err != nil || !strings.HasPrefix(rd+string(filepath.Separator), rr+string(filepath.Separator)) {
+			return "", false
+		}
+	}
+	return dir, true
+}
+
+// openHostProject : ouvre (ou retrouve) l'onglet d'un projet de l'hôte du poste — même onglet (projTerm) que pour un conteneur, session tmux locale (prepareHostUser).
+func (u *userSpace) openHostProject(id, bn, cat, name, dir string) (any, error) {
+	if t := u.term(id); t != nil {
+		if !t.isReadOnly() && t.info().State != "error" {
+			return map[string]any{"tab": id}, nil
+		}
+		t.detach()
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return refusal("path", "invalid", "projet introuvable"), nil
+	}
+	uo := &userOpen{u: u, backend: bn, cat: cat, nm: name, host: true, dir: dir}
+	t := &projTerm{h: userHost{u}, user: uo, path: id, key: id, name: name, color: u.colorOfID(id), mode: core.LaunchNormal,
+		lines: make(chan string, 16), state: "opening", seen: map[string]bool{}, seeding: map[string]bool{},
+		carry: map[string][]byte{}, flushCh: make(chan struct{}, 1), stop: make(chan struct{}),
+		prepDone: make(chan struct{})}
+	u.tabs.mu.Lock()
+	if u.tabs.terms == nil {
+		u.tabs.terms = map[string]*projTerm{}
+	}
+	if u.tabs.terms[id] != nil {
+		u.tabs.mu.Unlock()
+		return map[string]any{"tab": id}, nil
+	}
+	u.tabs.terms[id] = t
+	u.tabs.order = append(u.tabs.order, id)
+	u.tabs.shut.Store(false)
+	u.tabs.mu.Unlock()
+	u.tabs.gate.begin() // inscrite dès la publication de l'onglet : l'arrêt attend aussi une ouverture encore avant son goroutine
+	userTermPublishedHook.Get()(t)
+	userHost{u}.changed()
+	u.attnOnce.Do(func() { go u.attentionLoop() })
+	go func() {
+		defer t.endPrep()
+		t.run()
+		u.invalidateSoft("", nil)
+	}()
+	return map[string]any{"tab": id}, nil
+}
+
+// prepareHostUser : ouverture d'un projet de l'hôte pour l'identité du poste — démarrage tapé dans une session tmux locale, avec la configuration de SON espace.
+func (t *projTerm) prepareHostUser() error {
+	cfg := t.user.u.config()
+	synced := core.SyncLauncherEnv(cfg)
+	if !synced { // jamais de secret tapé dans la session (argv, scrollback, historique) : ouverture SANS eux, et on le dit
+		fmt.Fprintf(t, "\033[33m⚠ %s\033[0m\r\n", "variables du launcher (jeton GitHub, EXTRA_ENVS) non transmises : settings.json de claude non inscriptible — aucun secret n'est tapé dans la session")
+	}
+	start, copyInit := core.StartCommands(cfg, t.user.dir, latestTemplate(), t.mode)
+	return t.prepareHost(cfg, start, copyInit, synced)
 }

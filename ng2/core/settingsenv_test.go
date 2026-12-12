@@ -28,7 +28,7 @@ func TestEnvVars(t *testing.T) {
 	for _, v := range c.EnvVars() {
 		got[v.K] = v.V
 	}
-	want := map[string]string{"GITHUB_PERSONAL_ACCESS_TOKEN": "ghp_x", "GH_TOKEN": "autre",
+	want := map[string]string{
 		"CLAUDE_CODE_DISABLE_MOUSE": "1", "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
 		"MY_URL": "https://a.b/c?d=1", "PLAIN": "v"}
 	if len(got) != len(want) {
@@ -114,5 +114,34 @@ func TestSyncSettingsEnv(t *testing.T) {
 	}
 	if readSettings(t, d2)["env"].(map[string]any)["A"] != "1" {
 		t.Error("création")
+	}
+}
+
+// #288 : aucun jeton GitHub en clair dans le settings.json commun — ni GITHUB_TOKEN de config.conf, ni une variante passée par EXTRA_ENVS ; le résiduel est signalé
+// nommément ; un jeton déjà écrit par une version précédente est retiré à la synchronisation suivante.
+func TestSettingsEnv288AucunJetonGithubEnClair(t *testing.T) {
+	unixOnly(t)
+	c := Config{GithubToken: "ghp_RESIDUEL288", ExtraEnvs: []string{"GH_TOKEN=ghp_EXTRA288", "GITHUB_TOKEN=ghp_EXTRA2", "GITHUB_PERSONAL_ACCESS_TOKEN=x", "PLAIN=v"}}
+	for _, v := range c.EnvVars() {
+		if githubTokenEnvNames[v.K] || strings.Contains(v.V, "ghp_") {
+			t.Errorf("jeton GitHub dans EnvVars : %s", v.K)
+		}
+	}
+	if w := c.GithubTokenResidual(); !strings.Contains(w, "GITHUB_TOKEN") || strings.Contains(w, "ghp_") {
+		t.Errorf("avertissement : %q", w)
+	}
+	if (Config{ExtraEnvs: []string{"PLAIN=v"}}).GithubTokenResidual() != "" {
+		t.Error("avertissement sans jeton")
+	}
+	dir := t.TempDir()
+	if err := SyncSettingsEnv(dir, []envVar{{"GH_TOKEN", "ghp_ANCIEN288"}, {"PLAIN", "v"}}); err != nil { // état laissé par une version précédente
+		t.Fatal(err)
+	}
+	if err := SyncSettingsEnv(dir, c.EnvVars()); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
+	if strings.Contains(string(b), "ghp_") || strings.Contains(string(b), "GH_TOKEN") {
+		t.Errorf("jeton resté dans settings.json : %s", b)
 	}
 }

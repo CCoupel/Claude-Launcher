@@ -38,16 +38,15 @@ func TestTeam(t *testing.T) {
 		{"agentType":"custom","tmuxPaneId":"%26"},
 		{"agentType":"qa","tmuxPaneId":"%99"}]}`)
 
-	panes := []PaneInfo{{"%21", "1", "2.1.311"}, {"%24", "1", "2.1.311"}, {"%25", "1", "2.1.310"},
-		{"%26", "1", "2.1.311"}, {"%27", "1", "bash"}}
-	got := LiveTeam(ReadTeammates(proj), proj, panes)
+	// v8 : LiveTeam (version/compte des panes lancés) est mort avec l'ouverture par chemin ; le registre seul est testé ici,
+	// la version de claude par pane l'est par les cartes de l'instance (TestTeamHead…250 / TestTeamRow…250).
+	got := ReadTeammates(proj)
 	want := []Teammate{
-		{Name: "teamleader", Tag: "v3.29.1", Model: "opus", Effort: "medium", Claude: "2.1.311", Count: 1},
-		// compagnon > template pour l'effort ; Model = valeur résolue (#250, P3), le modèle réel va dans RunModel
-		{Name: "dev-plugin", Tag: "v3.29.1", Companion: true, Model: "sonnet", Effort: "high", Claude: "2.1.311", Count: 2, RunModel: "opus"},
+		{Name: "teamleader", Tag: "v3.29.1", Model: "opus", Effort: "medium"},
+		// compagnon > template pour l'effort ; Model = valeur résolue (#250, P3)
+		{Name: "dev-plugin", Tag: "v3.29.1", Companion: true, Model: "sonnet", Effort: "high"},
 		{Name: "redacteur", Tag: "v3.28.0", Companion: true, Model: "haiku", Effort: "medium"},
 		{Name: "qa", Tag: "v3.29.1"},
-		{Name: "custom", Claude: "2.1.311", Count: 1},
 	}
 	core := func(in []Teammate) []Teammate { // champs du réglage #250 : testés à part
 		out := append([]Teammate(nil), in...)
@@ -58,7 +57,7 @@ func TestTeam(t *testing.T) {
 		return out
 	}
 	if got = core(got); !reflect.DeepEqual(got, want) {
-		t.Errorf("liveTeam =\n%+v\nwant\n%+v", got, want)
+		t.Errorf("readTeammates =\n%+v\nwant\n%+v", got, want)
 	}
 
 	// sans registre : copies *.template.md au tag du projet

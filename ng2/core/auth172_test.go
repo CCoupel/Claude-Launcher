@@ -106,8 +106,8 @@ func TestAuth172LocalAccount(t *testing.T) {
 			t.Errorf("hôte %s : %+v %q", h, id, why)
 		}
 	}
-	if !(Identity{Login: "admin@local"}).Local() || (Identity{Login: "alice"}).Local() {
-		t.Error("Identity.Local")
+	if !(Principal{Login: "admin@local"}).Local() || (Principal{Login: "alice"}).Local() {
+		t.Error("Principal.Local")
 	}
 }
 
@@ -185,7 +185,7 @@ func TestAuth172MethodClasses(t *testing.T) {
 	t.Parallel()
 	want := map[Class][]string{
 		ClassR1: {"configSave", "configApply", "backendSecretSet", "backendSecretDelete", "backendKnownHostsSet", "relaunch", "login", "userList"},
-		ClassProject: {"create", "createCancel", "projectSettings", "projectApply", "execApply", "envTrustAnswer", "initProposalAnswer",
+		ClassProject: {"create", "createCancel", "projectSettings", "projectApply", "envTrustAnswer", "initProposalAnswer",
 			"projectMove", "projectMoveResume", "projectMoveAbort", "categoryCreate", "backendTest", "backendHostScan", "open", "reattach",
 			"refreshProject", "forceClose", "forceCloseConfirm", "close", "closeConfirm", "detach", "refresh", "rescan", "teamToggle",
 			"relayout", "select", "cardsFor", "setPrefs", "setTheme", "dismiss", "alert", "userBackendAdd", "userBackendRemove", "backendCompanionRecreate", "projectPurge", "projectDelete",
@@ -208,7 +208,7 @@ func TestAuth172MethodClasses(t *testing.T) {
 		t.Errorf("%d méthodes classées, attendu %d (liste du contrat) : %v", got, total, ClassifiedMethods())
 	}
 	// R1Method : seulement la classe R1 (les écritures de projets et de backends ne le sont plus — décision utilisateur)
-	for _, m := range []string{"projectSettings", "projectApply", "execApply", "envTrustAnswer", "initProposalAnswer", "backendHostScan",
+	for _, m := range []string{"projectSettings", "projectApply", "envTrustAnswer", "initProposalAnswer", "backendHostScan",
 		"backendSecretGet", "refresh", "termInput", "init", "create", "projectMove"} {
 		if R1Method(m) {
 			t.Errorf("%s ne doit plus être R1", m)
@@ -293,7 +293,7 @@ func TestAuth172AdminFieldsChanged(t *testing.T) {
 // access (init, clientInfo) : capacités d'un client web, seule source du grisage ; deny calculé par le serveur.
 func TestAuth172AccessFor(t *testing.T) {
 	t.Parallel()
-	admin, user := &Identity{Login: "a", Role: RoleAdmin}, &Identity{Login: "u", Role: RoleUser}
+	admin, user := &Principal{Login: "a", Role: RoleAdmin}, &Principal{Login: "u", Role: RoleUser}
 	r1 := []string{"configSave:config.conf", "configSave:env.yaml", "configSave:hub", "configApply:config.conf", "configApply:env.yaml", "configApply:hub",
 		"backendSecretSet", "backendSecretDelete", "backendKnownHostsSet", "relaunch", "login"}
 	denied := []string{"quit", "webUIOpen", "webUIRegen", "teamAgentSet", "secretReveal"}
@@ -380,8 +380,8 @@ func TestAuth172AuditFrequentList(t *testing.T) {
 // configSave / configApply — refusés par kind —, et toute méthode refusée en proxy, clipboard* compris).
 func TestAuth172AccessDenyDerivedFromClasses(t *testing.T) {
 	t.Parallel()
-	user := AccessFor(AccessProxy, &Identity{Login: "u", Role: RoleUser})
-	admin := AccessFor(AccessProxy, &Identity{Login: "a", Role: RoleAdmin})
+	user := AccessFor(AccessProxy, &Principal{Login: "u", Role: RoleUser})
+	admin := AccessFor(AccessProxy, &Principal{Login: "a", Role: RoleAdmin})
 	has := func(ai AccessInfo, m string) bool {
 		for _, d := range ai.Deny {
 			if d == m {

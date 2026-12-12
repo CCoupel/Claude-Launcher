@@ -203,7 +203,7 @@ une CA interne cert-manager dont le certificat public est installé sur les post
 (GitHub App) par environnement, avec son Secret (`client-id`, `client-secret`) dans le namespace, créé avant l'installation.
 
 ```bash
-VERSION=7.2.0
+VERSION=8.0.0
 TAG=v$VERSION
 DIGEST=$(sed -nE 's/.*@(sha256:[0-9a-f]+).*/\1/p' claude-launcher-image-$TAG.digest)   # empreinte jointe à la release
 CHART=oci://ghcr.io/ccoupel/charts/claude-launcher
@@ -700,6 +700,20 @@ Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
 4. **tmpfs** : le conteneur doit avoir un tmpfs (`/dev/shm` ou `$XDG_RUNTIME_DIR`), sans lequel les variables de session ne sont pas posées.
 
 Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
+
+## Passage à la v8
+
+La v8 n'a qu'une pile de gestion de projet pour tous ; l'admin est une identité comme les autres. Chemins, noms
+d'objets Kubernetes et uid (2000) changent : **relever d'abord avec `migrate --check`**, puis suivre le guide complet
+[`docs/migration-v8.md`](docs/migration-v8.md).
+
+1. **Relevé à blanc** : `migrate --check` (lecture seule) ; traiter les actions signalées avant la bascule.
+2. **Ancien espace admin** : ses projets passent sous `local-admin` ; `_admin` n'existe plus (`/files/_admin/…` → `404`).
+3. **Kubernetes** : `users.enabled` / `CL_USERS_ENABLED` supprimés ; `platformBackend` (`pvc:`) remplace `CL_K8S_VOLUMES` ;
+   `networkPolicy.projects` exige un CNI qui applique les `NetworkPolicy` ; `allowSameIdentity` **reporté** (non implémenté).
+4. **Trust** : approbations scellées par projet ; celles de l'ancien espace admin sont perdues.
+
+Détails : [`CHANGELOG.md`](CHANGELOG.md) (section 8.0.0), `contracts/v8-regle-unique.md`.
 
 ## Passage à la v7.2.0
 

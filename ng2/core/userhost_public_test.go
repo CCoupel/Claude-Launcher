@@ -45,7 +45,7 @@ var realDNS = map[string][]string{
 func TestPublic258AdressesReellesAcceptees(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	defer SetUserHostResolverForTest(fakeDNS(realDNS))()
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	for name := range realDNS {
 		for _, form := range []string{"tcp://" + name + ":2376", "tcp://" + strings.ToUpper(name) + ":2376", "tcp://" + name + ".:2376"} {
 			if err := CheckUserHost(form); err != nil {
@@ -91,7 +91,7 @@ func TestPublic258HoteReelAvantLAppel(t *testing.T) {
 // IPv6 littérales publiques (crochets) et IPv4 littérales publiques.
 func TestPublic258IPLitteralesPubliques(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	for _, h := range []string{"tcp://[2606:4700:4700::1111]:2376", "tcp://[2620:fe::fe]:2376", "tcp://[2001:4860:4860::8888]:2376", "tcp://[2001:4998:44:3507::8000]:2376",
 		"tcp://[2a00:1450:4007:80d::200e]:2376", "tcp://1.1.1.1:2376", "tcp://8.8.8.8:2376", "tcp://9.9.9.9:2376", "tcp://13.248.158.7:2376"} {
 		if ms := errMsgs(sp.ValidateBackends(hb(h))); len(ms) != 0 {
@@ -137,7 +137,7 @@ var edgeV6 = []struct {
 
 func TestPublic258PlagesLimitesLitterales(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	check := func(host string, ok bool, what string) {
 		ms := errMsgs(sp.ValidateBackends(hb("tcp://" + host + ":2376")))
 		if ok && len(ms) != 0 {
@@ -235,7 +235,7 @@ func TestPublic258DNSEnEchec(t *testing.T) {
 // Résolution lente (1,5 s) : acceptée à l'enregistrement ; résolveur bloqué : l'enregistrement rend la main (borné), en refus.
 func TestPublic258ResolutionLenteEtBloquee(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	defer SetUserHostResolverForTest(func(string) ([]net.IP, error) {
 		time.Sleep(1500 * time.Millisecond)
 		return []net.IP{net.ParseIP("13.248.158.7")}, nil
@@ -260,7 +260,7 @@ func TestPublic258ResolutionLenteEtBloquee(t *testing.T) {
 // Plusieurs hôtes dans une même validation (kubeconfig à deux clusters, 10 backends) : validés en parallèle, pas en série de timeouts.
 func TestPublic258ValidationParallele(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	defer SetUserHostResolverForTest(func(string) ([]net.IP, error) {
 		time.Sleep(600 * time.Millisecond)
 		return []net.IP{net.ParseIP("13.248.158.7")}, nil

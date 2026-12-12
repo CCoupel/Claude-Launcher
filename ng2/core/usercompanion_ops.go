@@ -399,18 +399,10 @@ func (e Engine) RefreshCompanionState(ctx context.Context) CompanionState {
 		return c.set(CompanionState{Kind: "error", ErrKind: "newer", Msg: ErrCompanionNewer.Error(), Image: obj.Image})
 	}
 	st := eng.companionStateFrom(ctx, obj, im)
-	st.ClaudeVisible = obj.Def != "" && obj.Def == eng.companionDef(obj.imageOr(im), false)
 	if e.B.IsPool() {
 		st.Machine = e.B.machine(eng.B.Host)
 	}
 	return c.set(st)
-}
-
-func (o companionObj) imageOr(d string) string {
-	if o.Image != "" {
-		return o.Image
-	}
-	return d
 }
 
 // ── création, démarrage, arrêt, suppression ────────────────────────────────
@@ -443,31 +435,42 @@ func (e Engine) createCompanion(ctx context.Context, image string) error {
 	if !userCtrRE.MatchString(e.CompanionName()) {
 		return errors.New("nom de compagnon invalide")
 	}
-	run := func(sub bool) ([]byte, error) {
-		return combinedOut(e.newCmdCtx(ctx, 5*time.Minute, e.cli(e.companionRunArgv(image, sub)...))) // 5 min : tirage de l'image
+	// sous-chemin obligatoire (P5) : docker < 26 / podman < 5 → refus nommé, jamais de montage du volume entier
+	if sub, known, version := e.engineSubpathOK(); known && !sub {
+		return &companionEngineError{engine: e.B.engine(), backend: e.B.Name, version: safeName(version)}
 	}
-	sub, known, version := e.engineSubpathOK()
-	out, err := run(true)
-	if err == nil {
+	argv, aerr := e.companionRunArgv(image)
+	if aerr != nil {
+		return aerr
+	}
+	if derr := e.ensureIdentityDirs(ctx, image, "", ""); derr != nil { // les sous-chemins de volume exigent que <identité>/PROJETS existe
+		return derr
+	}
+	out, err := combinedOut(e.newCmdCtx(ctx, 5*time.Minute, e.cli(argv...))) // 5 min : tirage de l'image
+	if err == nil || nameTakenOutput(string(out)) {
 		return nil
 	}
-	if nameTakenOutput(string(out)) {
-		return nil
+	return errors.New("création du compagnon impossible : " + ScrubMessage(firstLine(string(out), err)))
+}
+
+// companionEngineError : le moteur ne gère pas les sous-chemins de volume (état error{kind: engine}).
+type companionEngineError struct{ engine, backend, version string }
+
+func (e *companionEngineError) Error() string {
+	min := "docker ≥ 26"
+	if e.engine == "podman" {
+		min = "podman ≥ 5"
 	}
-	var ee *exec.ExitError
-	// repli : version du moteur ancienne ou illisible, ET code de sortie 125 (requête refusée) — jamais un texte, jamais un moteur récent (docker ≥ 26 / podman ≥ 5 : erreur nommée)
-	if (known && sub) || !errors.As(err, &ee) || ee.ExitCode() != 125 {
-		return errors.New("création du compagnon impossible : " + ScrubMessage(firstLine(string(out), err)))
+	return "moteur trop ancien : docker ≥ 26 / podman ≥ 5 requis (sous-chemin de volume) — mets à jour le moteur du backend « " + e.backend + " » (" + min + ")"
+}
+
+// companionErrKind : cause nommée d'un échec de création : « engine » (sous-chemin refusé), sinon « image ».
+func companionErrKind(err error) string {
+	var ce *companionEngineError
+	if errors.As(err, &ce) {
+		return "engine"
 	}
-	out, err = run(false) // repli « moteur ancien » : volume entier, .claude visible
-	if err != nil {
-		if nameTakenOutput(string(out)) {
-			return nil
-		}
-		return errors.New("création du compagnon impossible : " + ScrubMessage(firstLine(string(out), err)))
-	}
-	companionAudit(e, "backend.companion.fallback", map[string]string{"engine": e.B.engine(), "version": safeName(version)})
-	return nil
+	return "image"
 }
 
 func (e Engine) startCompanion(ctx context.Context, name string) error {
@@ -512,25 +515,15 @@ func (e Engine) removeCompanionObj(ctx context.Context, name string) error {
 
 // ── cycle de vie public ────────────────────────────────────────────────────
 
-// obsolete : la définition lue n'est plus celle voulue. sub : le moteur sait faire des sous-chemins (ou version illisible : essai).
+// companionObsolete : la définition lue n'est plus celle voulue (image, schéma, uid/gid, sous-chemin, backend, script ou ressources).
 func (e Engine) companionObsolete(def, image string) bool {
-	if def == e.companionDef(image, true) {
-		return false
-	}
-	if def == e.companionDef(image, false) { // repli : encore valable tant que le moteur ne gère pas les sous-chemins
-		if e.B.K8s() {
-			return true
-		}
-		sub, known, _ := e.engineSubpathOK()
-		return known && sub // moteur mis à jour : retour au sous-chemin à la recréation
-	}
-	return true
+	return def != e.companionDef(image)
 }
 
 // EnsureCompanion : le compagnon existe, tourne et est à jour. Idempotent et singleflight (« existe déjà » = succès). Absent : créé ; arrêté : démarré ; définition obsolète : drain puis
 // recréation (au-delà de 2 min : reportée, errCompanionDrain) ; d'un schéma plus récent : ErrCompanionNewer, jamais recréé ; pool au volume non partagé : jamais créé.
 func (e Engine) EnsureCompanion(ctx context.Context) error {
-	if !e.B.user || e.B.uid == "" {
+	if !e.B.owned() || e.B.uid == "" {
 		return errors.New("backend d'utilisateur attendu")
 	}
 	c := e.supervisor()
@@ -554,7 +547,7 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 			return ErrCompanionRefused
 		}
 		if cerr := eng.createCompanion(ctx, im); cerr != nil {
-			c.set(CompanionState{Kind: "error", ErrKind: "image", Msg: cerr.Error(), Image: im})
+			c.set(CompanionState{Kind: "error", ErrKind: companionErrKind(cerr), Msg: cerr.Error(), Image: im})
 			return cerr
 		}
 		e.RefreshCompanionState(ctx)
@@ -567,6 +560,7 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 			return ErrCompanionRefused
 		}
 		if cerr := eng.createCompanion(ctx, im); cerr != nil {
+			c.set(CompanionState{Kind: "error", ErrKind: companionErrKind(cerr), Msg: cerr.Error(), Image: im})
 			return cerr
 		}
 	case ierr != nil:
@@ -600,7 +594,7 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 // RecreateCompanion : supprime puis recrée le compagnon, sans toucher au stockage. Drain borné (2 min) dans les deux cas ; au-delà : ErrCompanionDrain (auto : reporté à la réconciliation suivante ; « Recréer » : « attente de N opérations en cours »)
 // de ctx (« attente de N opérations en cours » : CompanionOps).
 func (e Engine) RecreateCompanion(ctx context.Context, auto bool) error {
-	if !e.B.user || e.B.uid == "" {
+	if !e.B.owned() || e.B.uid == "" {
 		return errors.New("backend d'utilisateur attendu")
 	}
 	c := e.supervisor()
@@ -657,7 +651,7 @@ func (e Engine) recreateBody(ctx context.Context, c *companion) error {
 	c.retryStep, c.nextRetry = 0, time.Time{}
 	c.mu.Unlock()
 	if cerr := eng.createCompanion(ctx, im); cerr != nil {
-		c.set(CompanionState{Kind: "error", ErrKind: "image", Msg: cerr.Error(), Image: im})
+		c.set(CompanionState{Kind: "error", ErrKind: companionErrKind(cerr), Msg: cerr.Error(), Image: im})
 		return cerr
 	}
 	companionAudit(e, "backend.companion.recreate", nil)
@@ -697,7 +691,7 @@ func (e Engine) RemoveCompanion(ctx context.Context) error {
 // ReconcileCompanion : une passe de réconciliation d'un backend (au démarrage du launcher, puis chaque minute). deleted : backend supprimé → compagnon supprimé après drain ; paused : arrêté ;
 // refusé (pool au volume non partagé) : jamais créé ; sans projet : rien n'est créé ; sinon créé, démarré ou recréé s'il est obsolète, et nouvel essai des outils standard échelonné.
 func (e Engine) ReconcileCompanion(ctx context.Context, hasProjects, paused, deleted bool) error {
-	if !e.B.user || e.B.uid == "" {
+	if !e.B.owned() || e.B.uid == "" {
 		return errors.New("backend d'utilisateur attendu")
 	}
 	c := e.supervisor()
@@ -794,8 +788,8 @@ func companionPath(cat, proj string) (string, error) {
 	return p, guardCompanionPath(p)
 }
 
-// guardCompanionPath : le chemin (réel ou construit) est exactement /space/PROJETS/<cat>/<proj> (profondeur 2) — refuse /space/.claude et dessous, tout chemin hors de /space/PROJETS/, même en
-// repli « moteur ancien » (volume entier monté). Appelé avant toute commande.
+// guardCompanionPath : le chemin (réel ou construit) est exactement /space/PROJETS/<cat>/<proj> (profondeur 2) — refuse /space/.claude et dessous, tout chemin hors de /space/PROJETS/
+// (le volume entier n'est jamais monté). Appelé avant toute commande.
 func guardCompanionPath(real string) error {
 	rest, ok := strings.CutPrefix(real, companionMount+"/")
 	if !ok {
@@ -832,12 +826,18 @@ func (e Engine) companionExecArgs(ctx context.Context, uid, gid int, cat, proj s
 	return e.companionRun(ctx, 2*time.Minute, true, uid, gid, cat, proj, stdin, script, args...)
 }
 
+// errCompanionNoProject : le dossier du projet n'existe pas (jamais créé par le compagnon).
+var errCompanionNoProject = errors.New("dossier du projet absent : rien n'est créé par le compagnon")
+
 // companionRun : exécution dans le compagnon sous l'uid du projet. guard : gardes du dossier (companionGuardSrc) avant script ; faux (lectures de la suppression : le dossier peut être absent) : argv direct,
 // script = programme et args = ses arguments, sans shell — réservé à des commandes de LECTURE fixes (la suppression, elle, passe toujours par guard).
 func (e Engine) companionRun(ctx context.Context, timeout time.Duration, guard bool, uid, gid int, cat, proj string, stdin io.Reader, script string, args ...string) ([]byte, error) {
-	path, err := companionPath(cat, proj)
-	if err != nil {
-		return nil, err
+	var path string
+	if guard || cat != "" || proj != "" { // sans projet (listage de l'arbre PROJETS) : ni chemin ni gardes de dossier
+		var err error
+		if path, err = companionPath(cat, proj); err != nil {
+			return nil, err
+		}
 	}
 	if !validID(int64(uid)) || !validID(int64(gid)) {
 		return nil, errors.New("identité du traitement invalide (jamais root)")
@@ -874,7 +874,7 @@ func (e Engine) companionRun(ctx context.Context, timeout time.Duration, guard b
 	if errors.As(rerr, &ee) {
 		switch ee.ExitCode() {
 		case 11:
-			return out, errors.New("dossier du projet absent : rien n'est créé par le compagnon")
+			return out, errCompanionNoProject
 		case 12:
 			return out, errors.New("refusé : un lien symbolique se trouve dans le chemin du projet")
 		case 13:
@@ -1046,7 +1046,7 @@ func LockProjectFiles(ctx context.Context, key string, max time.Duration) (func(
 
 // PoolsSharedProblem : pour un backends.yaml proposé, le premier pool docker/podman dont le volume n'est pas partagé (message + remède), "" si tout est conforme ou invérifiable
 // (machine muette : jamais un faux refus). Lit les déclarations, jamais un secret.
-func (s Space) PoolsSharedProblem(ctx context.Context, content []byte) string {
+func (s Identity) PoolsSharedProblem(ctx context.Context, content []byte) string {
 	bs, err := loadBackendsData(content, nil)
 	if err != nil {
 		return ""
@@ -1055,7 +1055,7 @@ func (s Space) PoolsSharedProblem(ctx context.Context, content []byte) string {
 		if !b.IsPool() || b.K8s() {
 			continue
 		}
-		b.user, b.vault, b.uid = true, s.VaultDir(), s.UID
+		b.user, b.vault, b.uid = true, s.VaultDir(), s.ID
 		if r := (Engine{b}).PoolShared(ctx); r.Kind == "refused" {
 			return r.Msg + " : " + r.Remedy
 		}

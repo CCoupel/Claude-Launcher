@@ -108,15 +108,15 @@ func TestResolveUIDInconnuEtApiHorsLigne255(t *testing.T) {
 
 func TestSpaceOfEtChemins255(t *testing.T) {
 	dev255Env(t)
-	if sp, err := SpaceOf(Identity{Login: "root", Role: RoleAdmin}); err != nil || !sp.Admin || sp.BackendsPath() != BackendsPath() {
-		t.Errorf("admin : %+v, %v", sp, err)
+	if sp, err := IdentityOf(Principal{Login: LocalAdminLogin, Role: RoleAdmin}); err != nil || !sp.IsAdmin() || sp.ID != "local-admin" || sp.BackendsPath() != filepath.Join(UsersDir(), "local-admin", "backends.yaml") {
+		t.Errorf("admin@local : %+v, %v", sp, err)
 	}
 	for _, bad := range []string{"", "..", "github-1/../x", "github-0", "github-01", "admin", "github-1x"} {
-		if _, err := UserSpace(bad); err == nil {
+		if _, err := NewIdentity(bad); err == nil {
 			t.Errorf("espace %q accepté", bad)
 		}
 	}
-	sp, err := UserSpace("github-5")
+	sp, err := NewIdentity("github-5")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestSpaceOfEtChemins255(t *testing.T) {
 
 func TestEspaceUtilisateurDroitsEtSchema255(t *testing.T) {
 	dev255Env(t)
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	if err := sp.Ensure(); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestEspaceUtilisateurDroitsEtSchema255(t *testing.T) {
 
 func TestTracesSchemaEtPurge255(t *testing.T) {
 	dev255Env(t)
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	t1 := Trace{Backend: "k", Kind: "k8s", Object: "sts-p", Project: "p", Category: "c"}
 	if err := sp.RecordTrace(t1); err != nil {
 		t.Fatal(err)
@@ -205,9 +205,6 @@ func TestTracesSchemaEtPurge255(t *testing.T) {
 	if ts, _ = sp.LoadTraces(); len(ts) != 0 {
 		t.Errorf("traces restantes : %+v", ts)
 	}
-	if _, err := AdminSpace().PurgeTrace("k", "p"); err == nil {
-		t.Error("l'admin n'a pas de traces")
-	}
 }
 
 // Échec fermé : un backends.yaml illisible est tenu pour touchant un champ R1 ; il n'est jamais enregistré ni validé comme bon.
@@ -221,7 +218,7 @@ func TestUserAdminFieldsEchecFerme255(t *testing.T) {
 	if UserAdminFields([]byte("backends:\n  k:\n    type: k8s\n    namespace: ns\n")) || UserAdminFields(nil) {
 		t.Error("contenu sain tenu pour R1")
 	}
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	if ps := sp.ValidateBackends([]byte("backends: [")); !HasErrors(ps) {
 		t.Errorf("validation d'un YAML illisible : %v", ps)
 	}
@@ -545,16 +542,28 @@ func TestAuditM6Expiration257(t *testing.T) {
 	}
 }
 
-// m2 : users.enabled: false → espace commun (comportement v7.0.0).
-func TestUsersEnabledFalse257(t *testing.T) {
-	t.Setenv(UsersEnabledVar, "false")
-	sp, err := SpaceOf(Identity{Login: "alice", Role: RoleUser})
-	if err != nil || !sp.Admin {
-		t.Errorf("users.enabled=false : %+v %v", sp, err)
+// v8 : users.enabled n'existe plus. Une valeur résiduelle fait échouer le démarrage avec un message nommé ; l'identité d'un utilisateur ne dépend jamais de ce réglage.
+func TestUsersEnabledSupprime257(t *testing.T) {
+	for _, v := range []string{"false", "FALSE", "0", "no"} {
+		t.Setenv(UsersEnabledVar, v)
+		err := ValidateRemovedSettings()
+		if err == nil || !strings.Contains(err.Error(), UsersEnabledVar) || !strings.Contains(err.Error(), "n'existe plus en v8") || !strings.Contains(err.Error(), "auth.users") {
+			t.Errorf("%s=%s : refus nommé attendu, vu %v", UsersEnabledVar, v, err)
+		}
 	}
-	t.Setenv(UsersEnabledVar, "")
-	if !UsersEnabled() {
-		t.Error("défaut : actif attendu")
+	for _, v := range []string{"", "true"} { // absent, ou « true » posé par le chart v7 : sans effet
+		t.Setenv(UsersEnabledVar, v)
+		if err := ValidateRemovedSettings(); err != nil {
+			t.Errorf("%q : %v", v, err)
+		}
+	}
+	dev255Env(t)
+	id := &atomic.Int64{}
+	id.Store(9)
+	dev255API(t, map[string]*atomic.Int64{"alice": id})
+	sp, err := IdentityOf(Principal{Login: "alice", Role: RoleUser})
+	if err != nil || sp.IsAdmin() || sp.ID != "github-9" {
+		t.Errorf("identité de l'utilisateur : %+v %v", sp, err)
 	}
 }
 
@@ -575,7 +584,7 @@ func TestKubeconfigDoublonsCasse257(t *testing.T) {
 	if !UserAdminFields([]byte("backends:\n  k: {type: k8s, namespace: a, Namespace: b, kubeconfig: true}\n")) {
 		t.Error("doublon de clé (casse) dans backends.yaml accepté")
 	}
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	if ms := errMsgs(sp.ValidateBackends([]byte("backends:\n  k: {type: k8s, namespace: a, Namespace: b, kubeconfig: true}\n"))); len(ms) == 0 {
 		t.Error("ValidateBackends : doublon de clé accepté")
 	}
@@ -594,7 +603,7 @@ func TestResolutionValidationBornee257(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		fmt.Fprintf(&y, "  d%d:\n    type: docker\n    host: tcp://h%d.example.org:2376\n    volume: v\n", i, i)
 	}
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	t0 := time.Now()
 	ms := errMsgs(sp.ValidateBackends([]byte(y.String())))
 	if d := time.Since(t0); d > 2*time.Second {
@@ -641,7 +650,7 @@ func TestHotesPublicsReels257(t *testing.T) {
 		return nil, errors.New("NXDOMAIN")
 	}))
 	resetResolveCache()
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	for _, h := range []string{"tcp://yahoo.fr:2375", "tcp://yahoo.fr:2376", "tcp://example.com:2376", "tcp://github.com:2375", "tcp://v6.example:2376",
 		"  tcp://yahoo.fr:2375\n", "tcp://yahoo.fr:2375/", "TCP://Yahoo.FR:2375", "tcp://yahoo.fr.:2375", "tcp://[2606:4700:10::6814:179a]:2376", "tcp://[2a00:1288:110:1c::1]:2376"} {
 		if err := CheckUserHost(h); err != nil {
@@ -690,7 +699,7 @@ func TestHotesPublicsResolveurReel257(t *testing.T) {
 // un coffre qui ne peut pas être supprimé est une erreur.
 func TestRemoveOrphelinEtCourseAdd257(t *testing.T) {
 	dev255Env(t)
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	_ = sp.Ensure()
 	w := SecretWrite{Source: "test", User: "alice"}
 	// orphelin : dossier de coffre sans déclaration

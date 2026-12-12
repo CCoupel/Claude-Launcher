@@ -1,5 +1,11 @@
 # Contrat — interface web en mode serveur : fichiers, version du serveur ; ingress externe préparé (v6.4.0)
 
+> **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
+> une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
+> capacités, `_admin` supprimé. `/files` (§10 du contrat v8) : segment = login GitHub ou `local-admin`,
+> `/files/_admin/…` → `404` sans redirection ; servi par le compagnon pour toute identité, projet ouvert ou fermé
+> (plus d'exec dans le conteneur du projet ni de lecture directe de la racine).
+
 > Révision GATE 2 n°2 (rev2, 2026-11-17) : **aucune authentification en v6.4.0**. L'authentification (#172) est
 > déplacée en v7.0.0 (voir « Piste v7.0.0 » en fin de fichier). Le seul ingress actif est l'ingress interne (LAN,
 > `web.access: none`, liste d'adresses, CA interne), comme en v6.3.0. Complète `contracts/desktop-web.md`, qui reste

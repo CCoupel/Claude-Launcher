@@ -77,23 +77,6 @@ func legacyK8sName(proj string) string {
 	return "clx-" + strings.TrimPrefix(legacyCtrName(proj), "cl-")
 }
 
-// k8sHas : le StatefulSet existe.
-func (e Engine) k8sHas(name string) bool {
-	return e.kcmd("get", "statefulset", name, "-o", "name").Run() == nil
-}
-
-// CtrRef : ce que vise « exec » pour un projet : son pod (k8s) ou son conteneur.
-// k8s : un StatefulSet d'avant v5.6 encore là garde son nom jusqu'à sa migration.
-func CtrRef(b BackendConf, proj string) string {
-	if b.K8s() {
-		if e := (Engine{b}); !e.k8sHas(k8sName(proj)) && e.k8sHas(legacyK8sName(proj)) {
-			return legacyK8sName(proj) + "-0"
-		}
-		return k8sPod(proj)
-	}
-	return CtrName(proj)
-}
-
 // k8sExecArgv : kubectl exec ; en utilisateur, via su (résolu par son uid).
 func (e Engine) k8sExecArgv(pod string, root, tty bool, argv ...string) []string {
 	a := []string{"exec", "-i"}
@@ -133,12 +116,6 @@ func k8sAsUser(uid, gid int, tty bool) string {
 		uid, uid, uid, gid, su)
 }
 
-// k8sState : phase du pod ("Running"…) et image en place ; "" si absent.
-func (e Engine) k8sState(proj string) (phase, image string) {
-	phase, image, _, _, _, _ = e.k8sStateFull(k8sName(proj))
-	return phase, image
-}
-
 // k8sStateFull : phase du pod du StatefulSet name, image, empreintes des
 // dossiers « local » et du placement (cl.sched, #60), projet (cl.project), modèle
 // de montage (cl.mounts : "v2" depuis v7.0.0, "" avant — #253).
@@ -173,7 +150,7 @@ func (e Engine) k8sPodCurrent(pod string, env EnvSpec) bool {
 }
 
 func (e Engine) k8sEnsure(proj string, env EnvSpec, log io.Writer) (string, error) {
-	if e.B.user {
+	if e.B.owned() {
 		return e.ensureUser(proj, env, log)
 	}
 	if err := e.checkShared(proj); err != nil {
@@ -333,7 +310,7 @@ func (e Engine) sharedMounts(paths ...string) (mounts, vols []map[string]any, er
 }
 
 func (e Engine) k8sManifest(proj string, env EnvSpec) ([]byte, error) {
-	if e.B.user { // constructeur DÉDIÉ : jamais placePod ni withResources (liste blanche fermée, non root)
+	if e.B.owned() { // constructeur DÉDIÉ : jamais placePod ni withResources (liste blanche fermée, non root)
 		return e.userManifest(proj, env)
 	}
 	// chemins et identité vus du pod (pathmap.go ; Linux : inchangés)

@@ -54,6 +54,8 @@ func (u *userSpace) attentionTick(withRunning bool) {
 	if err != nil {
 		return
 	}
+	type localTarget struct{ id, dir, leader string }
+	var local []localTarget
 	var targets []target
 	seen := map[string]bool{}
 	u.tabs.mu.Lock()
@@ -62,6 +64,13 @@ func (u *userSpace) attentionTick(withRunning bool) {
 	for _, id := range ids {
 		t := u.term(id)
 		bn, cat, nm, perr := core.ParseUserProjectID(id)
+		if t != nil && perr == nil && bn == core.HostBackendName && t.info().State == "ready" { // projet du poste : fichiers d'attention lus en local (pas de moteur)
+			if dir, ok := u.hostProjectDir(bn, cat, nm); ok {
+				seen[id] = true
+				local = append(local, localTarget{id, dir, t.leaderPane()})
+			}
+			continue
+		}
 		if t == nil || perr != nil || t.info().State != "ready" || es[bn].B.Name == "" {
 			continue
 		}
@@ -90,7 +99,7 @@ func (u *userSpace) attentionTick(withRunning bool) {
 	}
 	now := map[string]core.Attention{}
 	for _, tg := range targets {
-		rel, gerr := u.gateOf().AcquireExec(u.sp.UID)
+		rel, gerr := u.gateOf().AcquireExec(u.sp.ID)
 		if gerr != nil {
 			continue // plafond atteint : ce tour saute ce projet
 		}
@@ -98,6 +107,11 @@ func (u *userSpace) attentionTick(withRunning bool) {
 			now[tg.id] = at
 		}
 		rel()
+	}
+	for _, lt := range local {
+		if at, ok := core.ReadAttentionOf(lt.dir, lt.leader); ok {
+			now[lt.id] = at
+		}
 	}
 	type ev struct {
 		name string

@@ -31,7 +31,7 @@ func adminCall286(t *testing.T, s *px172, user, host, method string, args map[st
 	return string(raw), res, st
 }
 
-// #286 D6 : l'admin est un utilisateur comme un autre — même boîte, même jeton, mais PAR COMPTE (admins/<compte>/vault/_claude), source dite (jeton, sinon identifiants
+// #286 D6 : l'admin est un utilisateur comme un autre — même boîte, même jeton, mais PAR IDENTITÉ (users/<identité>/vault/_claude), source dite (jeton, sinon identifiants
 // du hub, sinon rien), jamais la valeur, plafond des vérifications, suppression.
 func TestJetonClaudeDuCompteAdmin286(t *testing.T) {
 	var code, hits atomic.Int32
@@ -53,7 +53,7 @@ func TestJetonClaudeDuCompteAdmin286(t *testing.T) {
 	if res["ok"] != true || strings.Contains(raw, "CANARYCLAUDE286") {
 		t.Fatalf("collage : %s", raw)
 	}
-	f := filepath.Join(core.Ng2ConfigDir(), "admins", "github-3333", "vault", "_claude", "token")
+	f := filepath.Join(core.Ng2ConfigDir(), "users", "github-3333", "vault", "_claude", "token")
 	if st, err := os.Stat(f); err != nil || st.Mode().Perm() != 0o600 {
 		t.Errorf("coffre du compte : %v %v", st, err)
 	}
@@ -121,7 +121,7 @@ func TestJetonClaudeDuCompteQuiOuvre286(t *testing.T) {
 	var r recorder
 	a := newApp(t, r.emit)
 	call := func(user string) webCall {
-		return webCall{User: &core.Identity{Login: user, Role: core.RoleAdmin}}
+		return webCall{User: &core.Principal{Login: user, Role: core.RoleAdmin}}
 	}
 	for _, c := range []struct{ user, path, want string }{{"ccoupel", "/p/a", claudeCanary286}, {"boss", "/p/b", ""}} {
 		a.noteOpener(call(c.user), json.RawMessage(`{"path":"`+c.path+`"}`))
@@ -150,7 +150,7 @@ func TestOuvreurDeLaSessionNeChangePasAuRattachement286(t *testing.T) {
 		applied = append(applied, ctr+"="+tok)
 		mu.Unlock()
 	}
-	who := func(user string) webCall { return webCall{User: &core.Identity{Login: user, Role: core.RoleAdmin}} }
+	who := func(user string) webCall { return webCall{User: &core.Principal{Login: user, Role: core.RoleAdmin}} }
 	const path = "/p/shared"
 	if _, res, _ := adminCall286(t, s, "ccoupel", px172Ext, "claudeTokenSet", map[string]any{"token": claudeCanary286}); res["ok"] != true {
 		t.Fatalf("collage de A : %v", res)
@@ -213,8 +213,8 @@ func TestOuvreurEffaceALaFermetureEtPourUnNonAdmin286(t *testing.T) {
 	}
 	var r recorder
 	a := newApp(t, r.emit)
-	admin := webCall{User: &core.Identity{Login: "ccoupel", Role: core.RoleAdmin}}
-	user := webCall{User: &core.Identity{Login: "alice", Role: core.RoleUser}}
+	admin := webCall{User: &core.Principal{Login: "ccoupel", Role: core.RoleAdmin}}
+	user := webCall{User: &core.Principal{Login: "alice", Role: core.RoleUser}}
 	const path = "/p/x"
 	a.noteOpener(admin, json.RawMessage(`{"path":"`+path+`"}`))
 	if a.adminTokenForOpen(path) != claudeCanary286 {

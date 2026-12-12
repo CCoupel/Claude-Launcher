@@ -40,13 +40,16 @@ type userSpace struct {
 	notifyFn  func()                  // l'état d'interface a changé
 	acctKey   string                  // clé du cache partagé (le compte)
 	audit     func(core.AuditEntry)   // audit des changements d'état des backends (#259)
-	sp        core.Space
+	sp        core.Identity
 	login     string // login à la création ; un renommage le remplace dans loginNow (lire par loginName)
 	loginNow  atomic.Pointer[string]
 	// clients : flux d'évènements ouverts ; last : dernière activité (ns Unix) — la libération compte depuis le dernier de l'un ou de l'autre
-	clients atomic.Int32
-	last    atomic.Int64
-	prefsMu sync.Mutex
+	clients   atomic.Int32
+	lastCards sync.Map // id de projet → dernière carte lue (renvoi immédiat de la carte Team)
+	onSelect  func(id string)
+	webUI     func() WebUIState // identité du poste : état de l interface web de la coque (nil ailleurs)
+	last      atomic.Int64
+	prefsMu   sync.Mutex
 	// backendTest : 6 par minute (tmu, tests) et un seul à la fois (testing)
 	tmu          sync.Mutex
 	tests        []time.Time
@@ -59,10 +62,13 @@ type userSpace struct {
 	proposedMu   sync.Mutex
 	proposed     map[string]bool
 	attnOnce     sync.Once
-	comp         companionRun // réconciliation du compagnon de fichiers (#363)
+	comp         companionRun // dernière passe de réconciliation du compagnon de fichiers (#363) ; la boucle est celle du serveur (companionSup, #381)
 	cfgMu        sync.Mutex   // configuration de base de l'espace en cache (baseConfig)
 	cfgBase      core.Config
 	cfgAt        time.Time
+	rowsMu       sync.Mutex
+	rowsLast     []userRow  // dernières lignes de projets lues (état émis pendant une lecture lente)
+	cfgMtime     time.Time  // date de config.json à la dernière lecture : une édition extérieure la change, la copie est relue aussitôt
 	modeMu       sync.Mutex // choix du jeton lu en cache (githubModeCached)
 	modeVal      string
 	modeAt       time.Time
@@ -92,11 +98,13 @@ func (u *userSpace) idleSince(now time.Time) time.Duration {
 
 // spaceHub : instances des utilisateurs, par espace.
 type spaceHub struct {
-	mu     sync.Mutex
-	m      map[string]*userSpace
-	emitTo func(uid, name string, data any) // évènements d'une identité (web.go)
-	audit  func(core.AuditEntry)            // journal d'audit du serveur (mode proxy) ; nil sans journal
-	gate   *core.UserGate                   // plafonds par utilisateur (40 exec, 4 flux) : ceux de CE serveur, jamais partagés entre deux serveurs (tests)
+	mu       sync.Mutex
+	m        map[string]*userSpace
+	emitTo   func(uid, name string, data any) // évènements d'une identité (web.go)
+	onSelect func(id string)                  // sélection de l'identité du poste (client web compris) : la coque la suit
+	webUI    func() WebUIState                // état de l'interface web servie par la coque (fenêtre ou « desktop --web ») : seule l'identité du poste le reflète
+	audit    func(core.AuditEntry)            // journal d'audit du serveur (mode proxy) ; nil sans journal
+	gate     *core.UserGate                   // plafonds par utilisateur (40 exec, 4 flux) : ceux de CE serveur, jamais partagés entre deux serveurs (tests)
 }
 
 // get : l'instance de l'espace sp (créée à la première requête).
@@ -108,30 +116,50 @@ func (u *userSpace) gateOf() *core.UserGate {
 	return u.gate
 }
 
-func (h *spaceHub) get(sp core.Space, login string) *userSpace {
+func (h *spaceHub) get(sp core.Identity, login string) *userSpace {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.m == nil {
 		h.m = map[string]*userSpace{}
 	}
-	u := h.m[sp.UID]
+	u := h.m[sp.ID]
 	if u == nil {
 		if h.gate == nil {
 			h.gate = core.NewUserGate()
 		}
 		u = &userSpace{sp: sp, login: login, gate: h.gate, audit: h.audit, done: make(chan struct{})}
-		spacesByUID.Store(sp.UID, u)
+		spacesByUID.Store(sp.ID, u)
+		if sp.ID == core.StationIdentity().ID {
+			u.webUI, u.onSelect = h.webUI, h.onSelect
+		}
 		if h.emitTo != nil {
-			emitTo, uid := h.emitTo, sp.UID
+			emitTo, uid := h.emitTo, sp.ID
 			u.emit = func(name string, data any) { emitTo(uid, name, data) }
 		}
-		h.m[sp.UID] = u
+		h.m[sp.ID] = u
 	}
 	if u.loginName() != login { // un login renommé garde son espace (même identifiant numérique) ; écrit seulement s'il change, lu partout par loginName
 		u.loginNow.Store(&login)
 	}
 	u.touch()
 	return u
+}
+
+// peek : l'instance vivante de l'identité, ou nil (jamais créée).
+func (h *spaceHub) peek(uid string) *userSpace {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.m[uid]
+}
+
+// gateNow : les plafonds communs du hub (créés à la demande).
+func (h *spaceHub) gateNow() *core.UserGate {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.gate == nil {
+		h.gate = core.NewUserGate()
+	}
+	return h.gate
 }
 
 // reap : libère les instances sans client depuis plus de spaceIdle ; rend le nombre libéré.
@@ -180,50 +208,6 @@ func (h *spaceHub) count() int {
 // spacesByUID : uid → *userSpace (destinataires des notifications du hub).
 var spacesByUID sync.Map
 
-// filesGCEnabled : interrupteur du nettoyage unique des restes du mode « fichiers » (désactivé par les tests de l'interface qui partagent un faux moteur).
-var filesGCEnabled = tun.Of(true)
-
-// runFilesMigration : referme UNE fois, au démarrage, les restes du mode « fichiers » de v7.1.1 (projet resté démarré en mode `files`, CL_START_MODE du gabarit k8s) de tous les utilisateurs connus (LOT-2.3, #363-c).
-func (h *spaceHub) runFilesMigration(stop <-chan struct{}) {
-	if !filesGCEnabled.Get() {
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { <-stop; cancel() }()
-	for _, e := range knownUserEngines() {
-		if ctx.Err() != nil {
-			return
-		}
-		e.MigrateFilesMode(ctx, func(a core.MigrationAction) {
-			if h.audit != nil {
-				h.audit(core.AuditEntry{User: a.UID, Role: core.RoleUser, Method: "backend.migration.filesmode", Target: a.Backend, Project: a.Object, Reason: a.Action, OK: true})
-			}
-		})
-	}
-}
-
-// knownUserEngines : un moteur par backend d'utilisateur de chaque compte connu (users/index.json).
-func knownUserEngines() []core.Engine {
-	var out []core.Engine
-	for _, uid := range core.UserIndexLogins() {
-		sp, err := core.UserSpace(uid)
-		if err != nil {
-			continue
-		}
-		bs, err := sp.LoadBackends()
-		if err != nil {
-			continue
-		}
-		for _, b := range bs {
-			if e, ok := core.EngineOf(b); ok {
-				out = append(out, e)
-			}
-		}
-	}
-	return out
-}
-
 // reapEvery : cadence du balayage des instances inactives.
 var reapEvery = tun.Of(time.Minute)
 
@@ -246,12 +230,12 @@ var userMethods = map[string]bool{
 	"clientInfo": true, "init": true, "setPrefs": true, "setTheme": true,
 	"configFiles": true, "configOpen": true, "configValidate": true, "configSave": true,
 	"configModel": true, "configApply": true, "backendStates": true,
-	"backendSecretSet": true, "backendSecretGet": true, "backendSecretDelete": true, "backendTest": true,
+	"backendSecretSet": true, "backendSecretGet": true, "backendSecretDelete": true, "backendTest": true, "backendKnownHostsSet": true, "backendHostScan": true,
 	"userBackendAdd": true, "userBackendRemove": true, "backendCompanionRecreate": true,
 	"githubTokenStatus": true, "githubTokenMode": true, "githubPatSet": true, "githubPatDelete": true,
 	"claudeTokenStatus": true, "claudeTokenSet": true, "claudeTokenDelete": true, "claudeUsageRefresh": true,
 	"select": true, "cardsFor": true, "refresh": true, "refreshProject": true, "projectPurge": true, "open": true, "close": true, "detach": true, "forceClose": true, "closeConfirm": true, "forceCloseConfirm": true, "envTrustAnswer": true, "termInput": true, "termResize": true, "termFocus": true, "termZoom": true, "resizePane": true, "launchInput": true, "termSync": true, "projectMove": true, "projectDelete": true, "projectDeleteInfo": true, "newInfo": true, "projectBases": true, "projectCategories": true, "categoryCreate": true, "create": true, "createCancel": true, "initProposalAnswer": true,
-	"projectSettings": true, "projectApply": true,
+	"projectSettings": true, "projectApply": true, "teamAgentSet": true,
 	"tools": true, "teamToggle": true, "envTrustInfo": true, "projectMoveInfo": true, "projectMoveResume": true, "projectMoveAbort": true, "reattach": true, "rescan": true, "relayout": true,
 }
 
@@ -259,19 +243,18 @@ var userMethods = map[string]bool{
 // par le serveur d'après l'en-tête de la requête, jamais d'après les arguments.
 func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any, error) {
 	u.touch()
-	u.startCompanionLoop()
 	// règle R1 inchangée (v7.0.0) : une écriture réservée à l'admin répond « forbidden », jamais « indisponible ». Seule
 	// exception : configSave et configApply du backends.yaml de SON espace
 	forbidden := map[string]any{"ok": false, "forbidden": core.RoleAdmin, "msg": msgR1}
-	if cls, _ := core.ClassOf(method); cls == core.ClassR1 {
+	if cls, _ := core.ClassOf(method); cls == core.ClassR1 && !(u.sp.IsAdmin() && core.R1Allowed(c.Access, c.User)) { // identité admin : R1 permise par le mode d'accès (R1Allowed), sinon règle de l'utilisateur
 		if method == "configSave" || method == "configApply" {
 			var in struct{ Kind, Content string }
 			switch _ = json.Unmarshal(raw, &in); core.ConfigKind(in.Kind) {
 			case core.ConfBackends: // son propre fichier : libre, sauf les champs R1 (configApply : vérifiés sur le contenu produit)
-				if method == "configSave" && core.UserSSHRefused([]byte(in.Content)) { // ssh : refus clair (P13), pas un refus R1
+				if !u.sp.IsAdmin() && method == "configSave" && core.UserSSHRefused([]byte(in.Content)) { // ssh : refus clair (P13), pas un refus R1
 					return map[string]any{"invalid": true, "problems": u.sp.ValidateBackends([]byte(in.Content))}, nil
 				}
-				if method == "configSave" && core.UserAdminFields([]byte(in.Content)) {
+				if !u.sp.IsAdmin() && method == "configSave" && core.UserAdminFields([]byte(in.Content)) {
 					return forbidden, nil
 				}
 			case core.ConfConf, core.ConfLauncherEnv: // SES réglages (config.json › conf) et SON env.yaml commun : libres, les clés sont filtrées côté serveur (§7 bis)
@@ -291,7 +274,7 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return nil, fmt.Errorf("%s : %s", method, msgNoSpaceMethod)
 	}
 	switch method {
-	case "backendSecretSet", "backendSecretGet", "backendSecretDelete":
+	case "backendSecretSet", "backendSecretGet", "backendSecretDelete", "backendKnownHostsSet", "backendHostScan":
 		return u.secretCall(c, method, raw)
 	case "backendTest":
 		return u.backendTest(c, raw)
@@ -299,7 +282,7 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return u.githubCall(c, method, raw)
 	case "claudeTokenStatus", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh":
 		return u.claudeCall(c, method, raw)
-	case "select", "cardsFor", "refresh", "refreshProject", "projectPurge", "open", "close", "detach", "forceClose", "closeConfirm", "forceCloseConfirm", "envTrustAnswer", "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync", "projectMove", "projectDelete", "projectDeleteInfo", "newInfo", "projectBases", "projectCategories", "categoryCreate", "create", "createCancel", "initProposalAnswer", "projectSettings", "projectApply", "tools", "projectMoveInfo", "projectMoveResume", "projectMoveAbort", "reattach", "rescan", "relayout", "envTrustInfo", "teamToggle":
+	case "select", "cardsFor", "refresh", "refreshProject", "projectPurge", "open", "close", "detach", "forceClose", "closeConfirm", "forceCloseConfirm", "envTrustAnswer", "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync", "projectMove", "projectDelete", "projectDeleteInfo", "newInfo", "projectBases", "projectCategories", "categoryCreate", "create", "createCancel", "initProposalAnswer", "projectSettings", "projectApply", "tools", "projectMoveInfo", "projectMoveResume", "projectMoveAbort", "reattach", "rescan", "relayout", "envTrustInfo", "teamToggle", "teamAgentSet":
 		return u.projectCall(c, method, raw)
 	case "userBackendAdd":
 		return u.backendAdd(c, raw)
@@ -316,7 +299,7 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		}
 		return out, nil
 	case "init":
-		out := map[string]any{"state": u.snapshot(), "cards": nil, "help": helpData(), "prefs": u.prefs(), "server": serverInfo(),
+		out := map[string]any{"state": u.snapshotBounded(initRowsWait), "cards": nil, "help": helpData(), "prefs": u.prefs(), "server": serverInfo(),
 			"access": userAccess(c), "space": u.info()}
 		if ui := c.userInfo(); ui != nil {
 			out["user"] = ui
@@ -442,10 +425,10 @@ func (u *userSpace) configApply(c webCall, changes []core.ConfigChange, mtime st
 	if err != nil {
 		return map[string]any{"invalid": true, "problems": core.ScrubProblems([]core.ConfigProblem{{Severity: core.SevError, Message: err.Error()}})}, nil
 	}
-	if core.UserSSHRefused(out) {
+	if !u.sp.IsAdmin() && core.UserSSHRefused(out) {
 		return map[string]any{"invalid": true, "problems": u.sp.ValidateBackends(out)}, nil
 	}
-	if core.UserAdminFields(out) {
+	if !u.sp.IsAdmin() && core.UserAdminFields(out) {
 		return map[string]any{"ok": false, "forbidden": core.RoleAdmin, "msg": msgR1}, nil
 	}
 	return u.configSave(c, string(out), mtime)
@@ -491,7 +474,9 @@ func (u *userSpace) info() map[string]any {
 	for _, b := range bs {
 		rows = append(rows, map[string]any{"name": b.Name, "type": b.Type})
 	}
-	out := map[string]any{"admin": false, "login": u.loginName(), "backends": rows, "empty": len(rows) == 0}
+	// « admin » (ancien champ) dérive de l'identité comme « administration » ; aucun type d'instance « admin » n'existe.
+	// administration : la capacité Administration (écrans de la plateforme) est portée par l'identité, pas par un autre type d'instance (contrat v8 §1.3)
+	out := map[string]any{"admin": u.sp.IsAdmin(), "administration": u.sp.IsAdmin(), "login": u.loginName(), "backends": rows, "empty": len(rows) == 0}
 	if err != nil {
 		out["error"] = "backends.yaml : " + err.Error()
 	}
@@ -500,11 +485,43 @@ func (u *userSpace) info() map[string]any {
 
 // snapshot : état d'interface d'un utilisateur — pas de projets (LOT-3.2), aucune donnée de la racine.
 func (u *userSpace) snapshot() userSnapshot {
-	rows := u.rows() // d'abord : la lecture peut être lente ; onglets et message sont pris APRÈS, donc toujours à jour (#275)
+	return u.snapshotWith(u.rowsMemoized()) // d'abord : la lecture peut être lente ; onglets et message sont pris APRÈS, donc toujours à jour (#275)
+}
+
+// snapshotBounded : l'état de `init` n'attend jamais la découverte des backends au-delà de d (un backend qui ne répond pas ne retient pas l'interface) :
+// au-delà, les lignes arrivent par l'évènement d'état dès que la lecture aboutit.
+func (u *userSpace) snapshotBounded(d time.Duration) userSnapshot {
+	ch := make(chan []userRow, 1)
+	go func() { ch <- u.rowsMemoized() }()
+	select {
+	case rows := <-ch:
+		return u.snapshotWith(rows)
+	case <-time.After(d):
+		go func() { <-ch; u.pushState() }()
+		u.rowsMu.Lock()
+		last := append([]userRow{}, u.rowsLast...) // dernières lignes connues : la liste ne se vide pas le temps d'une lecture lente
+		u.rowsMu.Unlock()
+		return u.snapshotWith(last)
+	}
+}
+
+// rowsMemoized : rows(), dont le résultat est gardé pour les états émis pendant une lecture lente.
+func (u *userSpace) rowsMemoized() []userRow {
+	rows := u.rows()
+	u.rowsMu.Lock()
+	u.rowsLast = rows
+	u.rowsMu.Unlock()
+	return rows
+}
+
+func (u *userSpace) snapshotWith(rows []userRow) userSnapshot {
 	snap := userSnapshot{Snapshot: Snapshot{Version: core.NgName + " " + core.Version(), Tpl: "—", Alerts: []Alert{}, Usage: []UsageRow{}, Rows: []Row{},
 		Tabs: u.tabInfos(), Msg: u.tabMsg(), NewJob: u.jobSnap(), Roots: []string{}, OS: goos, Server: serverInfo(), WebUI: WebUIState{State: "on", Server: true, Enabled: true}}, Rows: rows}
 	u.fillUserUsage(&snap.Snapshot)
 	snap.Alerts = append(u.githubAlerts(), u.backendAlerts()...)
+	if u.webUI != nil {
+		snap.WebUI = u.webUI()
+	}
 	return snap
 }
 
@@ -607,6 +624,12 @@ func (u *userSpace) secretCall(c webCall, method string, raw json.RawMessage) (a
 		if b.Name == in.Backend {
 			kind = b.Type
 		}
+	}
+	if kind == "ssh" { // backend ssh PROPRE d'une identité admin : clés et known_hosts par le coffre des backends ssh (jamais pour un utilisateur : ssh refusé, P13)
+		if !u.sp.IsAdmin() {
+			return fail("les backends ssh sont réservés à l'administrateur")
+		}
+		return u.sshSecretCall(c, method, raw)
 	}
 	tlsCall := in.CA != "" || in.Cert != "" || in.Key != "" || in.What == "tls"
 	switch {
@@ -893,3 +916,46 @@ func (u *userSpace) loginName() string {
 	}
 	return u.login
 }
+
+// sshSecretCall : clés ssh, known_hosts et relevé d'hôte d'un backend ssh déclaré dans le backends.yaml de l'identité ADMIN — mêmes opérations que la coque pour un backend de la plateforme
+// (secretCallWith), la déclaration étant celle de l'identité.
+func (u *userSpace) sshSecretCall(c webCall, method string, raw json.RawMessage) (any, error) {
+	own := func(name string) (core.BackendConf, bool) {
+		bs, err := u.sp.LoadBackends()
+		if err == nil {
+			for _, b := range bs {
+				if b.Name == name {
+					return b, true
+				}
+			}
+		}
+		return core.BackendConf{}, false
+	}
+	declared := func(name string, kube bool) error {
+		b, ok := own(name)
+		switch {
+		case !ok:
+			return fmt.Errorf("backend %q inconnu : l'enregistrer dans les réglages avant d'y déposer une clé", name)
+		case kube || b.Type != "ssh":
+			return fmt.Errorf("backend %q : les clés ssh ne concernent que les backends ssh", name)
+		}
+		return nil
+	}
+	host := func(name string) string {
+		if b, ok := own(name); ok && b.Type == "ssh" {
+			return b.Host
+		}
+		return ""
+	}
+	src := "navigateur"
+	if c.Src == nativeSource {
+		src = nativeSource
+	}
+	return secretCallWith(src, c.userLabel(), method, raw, declared, host)
+}
+
+// initRowsWait : attente maximale des lignes de projets dans la réponse `init` (le reste arrive par l'évènement d'état).
+const initRowsWait = 1500 * time.Millisecond
+
+// emitRowsWait : idem pour l'état ÉMIS (évènement « state », ouverture d'un flux) : un backend lent ne retarde ni le premier état ni les suivants ; les lignes suivent par un état complet.
+const emitRowsWait = 500 * time.Millisecond

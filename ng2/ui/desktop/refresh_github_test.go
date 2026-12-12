@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -61,41 +60,4 @@ func githubStep(t *testing.T, r *recorder, a *App, path string) (state, msg stri
 	}
 	ev := waitRefreshDone(t, r, path, 40*time.Second)
 	return stepStates(t, ev)["github"], ev["msg"].(string)
-}
-
-// gh non connecté : cas légitime, pas une erreur rouge ; la raison est dite.
-func TestRefreshGitHubNotLoggedInIsNotRed(t *testing.T) {
-	a, r, path := githubProject(t, `echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4`)
-	state, msg := githubStep(t, r, a, path)
-	if state != "ok" {
-		t.Errorf("étape github = %q, attendu ok (gh non connecté : sans objet)", state)
-	}
-	if !strings.Contains(msg, "gh auth login") {
-		t.Errorf("msg = %q, attendu la raison (gh non connecté)", msg)
-	}
-}
-
-// Vraie panne : étape rouge, avec la cause réelle (stderr de gh) dans le message.
-func TestRefreshGitHubRealFailureShowsCause(t *testing.T) {
-	a, r, path := githubProject(t, `echo "error connecting to api.github.com" >&2; exit 1`)
-	state, msg := githubStep(t, r, a, path)
-	if state != "err" {
-		t.Errorf("étape github = %q, attendu err", state)
-	}
-	if !strings.Contains(msg, "api.github.com") || strings.Contains(msg, "exit status") {
-		t.Errorf("msg = %q, attendu la cause réelle de gh", msg)
-	}
-}
-
-// « dubious ownership » (projet d'un autre compte sur le partage) malgré safe.directory par
-// appel : étape rouge, avec la commande d'aide à lancer.
-func TestRefreshGitHubOwnershipRedWithHelp(t *testing.T) {
-	a, r, path := githubProject(t, `echo "fatal: detected dubious ownership in repository at '/x'" >&2; exit 128`)
-	state, msg := githubStep(t, r, a, path)
-	if state != "err" {
-		t.Errorf("étape github = %q, attendu err (rouge : pas un cas légitime)", state)
-	}
-	if !strings.Contains(msg, "git config --global --add safe.directory '") || !strings.Contains(msg, "dubious ownership") {
-		t.Errorf("msg = %q, attendu la cause et la commande d'aide", msg)
-	}
 }

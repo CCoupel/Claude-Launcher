@@ -1,5 +1,11 @@
 # Contrat — méthodes `Dispatch` de l'interface native
 
+> **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
+> une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
+> capacités, `_admin` supprimé. Méthodes de projet : une implémentation commune (formes de réponse de
+> l'utilisateur v7.2.0) ; `teamAgentSet` devient commune ; `execApply` est retirée ; `backendStates.companion` et
+> `backendCompanionRecreate` pour toutes les identités ; `claudeVisible` retiré (§5.1, §11 du contrat v8).
+
 > Liaison frontend ↔ Go de `ng2/ui/desktop` : `App.Dispatch(method, args JSON) (résultat JSON, erreur)`, appelée par
 > Wails (`Bridge.Call`) et par le mode `--web` (`POST /api/call`). Ce fichier ne décrit que les méthodes ajoutées ou
 > modifiées à partir de v6.1.0. Le backend peut ajuster un champ pour une contrainte technique, en le notant dans
@@ -1470,9 +1476,9 @@ Projet hôte de l'admin : l'annulation n'est possible **que jusqu'au démarrage*
 
 ### `backendStates` — champ `companion` et raison `shared` **[CHANGED]**
 - Par backend, en plus des champs existants :
-  `"companion": { "state": "running|starting|error|paused|absent", "phase": "tools", "kind": "tools|image|storage|shared|unreachable|newer|crashloop", "msg": "…", "image": "debian:12", "missing": ["git"], "claudeVisible": true, "machine": "srv2", "since": "2026-12-07T10:00:00Z", "retryAt": "2026-12-07T10:04:00Z" }`
+  `"companion": { "state": "running|starting|error|paused|absent", "phase": "tools", "kind": "tools|image|storage|shared|unreachable|newer|crashloop|engine", "msg": "…", "image": "debian:12", "missing": ["git"], "machine": "srv2", "since": "2026-12-07T10:00:00Z", "retryAt": "2026-12-07T10:04:00Z" }`
   (`phase` seulement en `starting`, `kind`/`msg` seulement en `error`, `missing` = outils standard absents après
-  échec, ex. `["git"]` ou `["gh:norepo"]` ; `claudeVisible` seulement en repli moteur ancien docker/podman, §4 bis).
+  échec, ex. `["git"]` ou `["gh:norepo"]`  ; `claudeVisible` retiré en v8).
 - Repli moteur ancien : ligne d'information « ℹ `.claude` visible (moteur sans sous-chemin de volume : mets à jour
   docker ≥ 26 / podman ≥ 5) » sous la ligne « Compagnon » (M1 B, écran 5), pastille 📂 inchangée (en marche).
 - Pool à volume non partagé : `state: "refused"`, `reason: "shared"`, `text` = message nommé + remède

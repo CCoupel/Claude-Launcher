@@ -31,11 +31,11 @@ func ghFake281(t *testing.T, status int, login, exp string) {
 	t.Cleanup(func() { githubAPIBase = old; srv.Close() })
 }
 
-func ghSpace281(t *testing.T) Space {
+func ghSpace281(t *testing.T) Identity {
 	t.Helper()
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	t.Setenv("CL_CACHE_DIR", t.TempDir())
-	sp, err := UserSpace("github-42")
+	sp, err := NewIdentity("github-42")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,9 +106,11 @@ func TestPatCoffreNonConforme(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := filepath.Join(sp.VaultDir(), "_github", "token")
-	_ = os.Chmod(f, 0o644)
-	if _, _, err := sp.ResolveGithubToken(nil); err == nil {
-		t.Error("droits trop larges acceptés")
+	if userVaultPermsChecked { // sous Windows les droits Unix n'existent pas (ACL du dossier) : le refus n'a pas lieu d'être
+		_ = os.Chmod(f, 0o644)
+		if _, _, err := sp.ResolveGithubToken(nil); err == nil {
+			t.Error("droits trop larges acceptés")
+		}
 	}
 	_ = os.Remove(f)
 	_ = os.Symlink("/etc/hostname", f)

@@ -29,6 +29,9 @@ func psWrite(t *testing.T, p, s string) {
 	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if proj := filepath.Dir(filepath.Dir(p)); filepath.Base(filepath.Dir(p)) == ".claude-launcher" {
+		approveEnvTest(t, proj)
+	}
 }
 
 func TestSetProjectColor(t *testing.T) {

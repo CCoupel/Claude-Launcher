@@ -14,16 +14,16 @@ import (
 // pour chaque fichier trié : nom ‖ sha256), hmac.Equal, clé créée en O_EXCL dans users/<uid>/vault/approval.key. Étiquette « s275proj » ; API
 // PROPOSÉE (à adopter ou renommer) :
 //
-//	func (sp Space) ApprovalKey() ([]byte, error)                                                    // 32 octets, O_EXCL, 0600, créée au premier besoin
+//	func (sp Identity) ApprovalKey() ([]byte, error)                                                    // 32 octets, O_EXCL, 0600, créée au premier besoin
 //	func BuildTrust(key []byte, uid, backend, project string, files map[string][]byte) ([]byte, error) // contenu de trust.json
 //	func VerifyTrust(key []byte, uid, backend, project string, files map[string][]byte, trust []byte) bool
 
 var envFiles = map[string][]byte{"env.yaml": []byte("image: debian:12\nsetup:\n  - make\n"), "env-template.yaml": []byte("packages: [git]\n")}
 
-func trustFixture(t *testing.T) (key []byte, sp Space) {
+func trustFixture(t *testing.T) (key []byte, sp Identity) {
 	t.Helper()
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ = UserSpace("github-9")
+	sp, _ = NewIdentity("github-9")
 	k, err := sp.ApprovalKey()
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestTrust275CleDApprobation(t *testing.T) {
 	}
 	// création concurrente : une seule clé (O_EXCL), jamais écrasée
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp2, _ := UserSpace("github-10")
+	sp2, _ := NewIdentity("github-10")
 	var wg sync.WaitGroup
 	keys := make([][]byte, 20)
 	for i := range keys {
@@ -60,7 +60,7 @@ func TestTrust275CleDApprobation(t *testing.T) {
 	// deux utilisateurs : deux clés
 	a, _ := sp2.ApprovalKey()
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	spb, _ := UserSpace("github-11")
+	spb, _ := NewIdentity("github-11")
 	if b, _ := spb.ApprovalKey(); bytes.Equal(a, b) {
 		t.Error("même clé pour deux utilisateurs")
 	}

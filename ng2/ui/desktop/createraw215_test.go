@@ -14,8 +14,8 @@ func TestCreateIgnoreRaw215(t *testing.T) {
 	for i, raw := range []bool{true, false} {
 		name := []string{"brutA", "brutB"}[i]
 		dir := filepath.Join(f.base, "TEST", name)
-		v := settle351(t, f.a, f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": name, "source": "empty", "raw": raw}))
-		if v["tab"] != dir {
+		v := settle351(t, f.a, f.create(t, map[string]any{"backend": "host", "category": "TEST", "name": name, "source": "empty", "raw": raw}))
+		if v["tab"] != id214("TEST", name) {
 			t.Fatalf("create(raw=%v) = %v", raw, v)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "CLAUDE.md")); err == nil {
@@ -35,7 +35,7 @@ func TestCreateRefuseUnRemoteDangereux215(t *testing.T) {
 	f := newFix215(t, "")
 	for i, bad := range []string{"--upload-pack=x", "ext::sh -c id", "https://u:p@github.com/a/b", "a b"} {
 		name := "rem" + string(rune('a'+i))
-		v := f.create(t, map[string]any{"base": f.base, "category": "TEST", "name": name, "source": "template", "remote": bad})
+		v := f.create(t, map[string]any{"backend": "host", "category": "TEST", "name": name, "source": "template", "remote": bad})
 		if v["ok"] != false || v["field"] != "remote" {
 			t.Errorf("remote %q : %v", bad, v)
 		}

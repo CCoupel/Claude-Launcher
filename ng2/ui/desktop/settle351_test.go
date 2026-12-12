@@ -14,7 +14,7 @@ func settle351(t *testing.T, a *App, v map[string]any) map[string]any {
 		return v
 	}
 	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(30 * time.Millisecond) {
-		b, _ := json.Marshal(a.Snapshot())
+		b, _ := json.Marshal(a.uiState())
 		var m map[string]any
 		_ = json.Unmarshal(b, &m)
 		j, _ := m["newJob"].(map[string]any)

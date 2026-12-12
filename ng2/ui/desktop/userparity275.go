@@ -3,6 +3,7 @@ package desktop
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"time"
 
@@ -17,6 +18,8 @@ type userClosePlan struct {
 	id, name, cat, nm string
 	e                 core.Engine
 	session, tab      bool
+	opening           bool   // projet du poste fermé PENDANT son ouverture : annulée, session créée entre-temps supprimée
+	hostDir           string // projet de l'HÔTE du poste : session tmux locale, pas de conteneur (e vide)
 }
 
 // userNoSpaceMethods : méthodes du JS qui n'ont légitimement AUCUN équivalent dans l'espace d'un utilisateur (état du serveur ou du hub, compte
@@ -25,14 +28,17 @@ type userClosePlan struct {
 var userNoSpaceMethods = map[string]bool{
 	"quit": true, "relaunch": true, "login": true, "dismiss": true, "alert": true, "diag": true, "launcherInfo": true,
 	"webUIOpen": true, "webUIRegen": true, "secretReveal": true, "clipboardRead": true, "clipboardWrite": true,
-	"userList": true, "execApply": true, "teamAgentSet": true,
+	"userList": true, "execApply": true,
 }
 
 // askCloseUser : « Fermer » — comme askClose de l'admin : une question (claude + teammates · conteneur arrêté), jamais d'arrêt avant le « o ».
 func (u *userSpace) askCloseUser(id string) (any, error) {
-	_, cat, name, err := core.ParseUserProjectID(id)
+	bn, cat, name, err := core.ParseUserProjectID(id)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
+	}
+	if dir, ok := u.hostProjectDir(bn, cat, name); ok {
+		return u.askCloseHost(id, name, dir)
 	}
 	e, p, ok := u.owned(id)
 	if !ok {
@@ -132,6 +138,9 @@ func (u *userSpace) startCloseUser(pl userClosePlan) {
 
 // runCloseUser : arrêt gracieux de la session claude (core.StopSession, comme runClose), onglet détaché, puis conteneur arrêté.
 func (u *userSpace) runCloseUser(pl userClosePlan, step func(string)) error {
+	if pl.hostDir != "" {
+		return u.runCloseHost(pl, step)
+	}
 	obj := pl.e.ObjectName(pl.cat, pl.nm)
 	if pl.session {
 		t := func(args ...string) (string, error) { return pl.e.Output(obj, core.TmuxIn(args...)...) }
@@ -168,17 +177,30 @@ func toolsUser() map[string]any {
 // ── déplacement : même dialogue que l'admin, périmètre = les projets de l'utilisateur ─────────────────────
 
 func (u *userSpace) projectMoveInfo(a userProjArgs) (any, error) {
-	_, cat, name, err := core.ParseUserProjectID(a.Path)
+	bn, cat, name, err := core.ParseUserProjectID(a.Path)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
-	if _, _, ok := u.owned(a.Path); !ok {
+	host := false
+	if dir, isHost := u.hostProjectDir(bn, cat, name); isHost { // projet du poste : dossier réel, « ouvert » = onglet ou session tmux locale
+		if st, serr := os.Stat(dir); serr != nil || !st.IsDir() {
+			return map[string]any{"ok": false, "msg": "projet introuvable"}, nil
+		}
+		host = true
+	} else if _, _, ok := u.owned(a.Path); !ok {
 		return map[string]any{"ok": false, "msg": "projet introuvable"}, nil
 	}
 	open := u.term(a.Path) != nil
+	if host {
+		d, _ := u.hostProjectDir(bn, cat, name)
+		open = u.hostOpen(a.Path, d)
+	}
 	info := map[string]any{"ok": true, "base": userRootPath, "category": cat, "name": name, "key": name, "open": open, "blockers": []string{}}
 	if open {
 		info["blockers"] = []string{"le projet est ouvert : fermez-le d'abord"}
+	}
+	if p := u.sp.PendingMoveOf(bn, cat, name); p != nil { // déplacement inachevé : Reprendre / Annuler (même journal pour toute identité)
+		info["pending"] = p
 	}
 	if a.Name != "" || a.Category != "" {
 		nc, nn := a.Category, a.Name
@@ -190,9 +212,18 @@ func (u *userSpace) projectMoveInfo(a userProjArgs) (any, error) {
 		}
 		dest := map[string]any{"ok": true, "key": nn, "keyChanged": nn != name, "crossDevice": false, "exists": false, "impacts": []core.MoveImpact{
 			{What: "dir", From: cat + "/" + name, To: nc + "/" + nn}}}
-		if msg := core.ValidUserProjectName(nc); msg != "" {
+		validate := core.ValidUserProjectName
+		if host { // noms de dossiers du poste (règle lâche du backend local, §5.3)
+			validate = func(n string) string {
+				if validHostName(n) {
+					return ""
+				}
+				return "nom de dossier invalide"
+			}
+		}
+		if msg := validate(nc); msg != "" {
 			dest = map[string]any{"ok": false, "field": "category", "msg": msg}
-		} else if msg := core.ValidUserProjectName(nn); msg != "" {
+		} else if msg := validate(nn); msg != "" {
 			dest = map[string]any{"ok": false, "field": "name", "msg": msg}
 		} else if nc == cat && nn == name {
 			dest = map[string]any{"ok": false, "field": "name", "msg": "même emplacement"}
@@ -200,11 +231,6 @@ func (u *userSpace) projectMoveInfo(a userProjArgs) (any, error) {
 		info["dest"] = dest
 	}
 	return info, nil
-}
-
-// aucun journal de déplacement (le déplacement d'un utilisateur est un « mv » unique avec remise en place) : rien à reprendre ni à annuler.
-func (u *userSpace) projectMoveJournal() (any, error) {
-	return map[string]any{"ok": false, "msg": "aucun déplacement inachevé"}, nil
 }
 
 // ── reprise des onglets, rescan, relayout ────────────────────────────────────────────────────────────────
@@ -219,6 +245,17 @@ func (u *userSpace) reattachUser(id string) (any, error) {
 			return map[string]any{"ok": true, "tab": id}, nil
 		}
 		return map[string]any{"ok": false}, nil
+	}
+	if bn, cat, name, err := core.ParseUserProjectID(id); err == nil {
+		if dir, isHost := u.hostProjectDir(bn, cat, name); isHost { // hôte : la session tmux locale doit exister
+			if !hostSessionAlive(deskSocket(), hostSession(dir)) {
+				return map[string]any{"ok": false}, nil
+			}
+			if r, err := u.openUserProject(id); err != nil || r == nil {
+				return map[string]any{"ok": false}, nil
+			}
+			return map[string]any{"ok": true, "tab": id}, nil
+		}
 	}
 	e, p, ok := u.owned(id)
 	if !ok || !p.Running || !e.HasSession(p.Object) {
@@ -303,11 +340,20 @@ func (u *userSpace) endRefresh(id string) {
 // forceState : l'état courant du projet pour la fermeture forcée.
 func (u *userSpace) forceState(id string) (name string, in core.ForceInput, ok bool) {
 	e, p, b, found, err := u.findProject(id)
-	if err != nil || !found || b == nil {
+	if err != nil || b == nil {
 		return "", core.ForceInput{}, false
 	}
+	unreliable := ""
+	if !found { // backend injoignable : « absent » n'est pas prouvé — fermeture forcée proposée avec avertissement (état local seulement), jamais « projet introuvable »
+		disc, _ := u.discover(false)
+		d := disc[b.Name]
+		if d == nil || d.err == nil || d.paused {
+			return "", core.ForceInput{}, false
+		}
+		unreliable = "backend " + b.Name + " injoignable"
+	}
 	pi := u.userProjInfo(b.Name, p, u.term(id) != nil)
-	return p.Project, userForceInput(pi, u.term(id), e.B.K8s(), ""), true
+	return p.Project, userForceInput(pi, u.term(id), e.B.K8s(), unreliable), true
 }
 
 var userForceAskTTL = 2 * time.Minute // var : réduit par les tests
@@ -317,6 +363,14 @@ func (u *userSpace) forceCloseUser(id string) (any, error) {
 	_, _, _, err := core.ParseUserProjectID(id)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
+	}
+	if bn, cat, name, perr := core.ParseUserProjectID(id); perr == nil {
+		if dir, isHost := u.hostProjectDir(bn, cat, name); isHost { // hôte : pas de conteneur à forcer, « Fermer » suffit
+			if st, serr := os.Stat(dir); serr != nil || !st.IsDir() {
+				return refusal("path", "invalid", "projet introuvable"), nil
+			}
+			return map[string]any{"msg": name + " : rien à forcer (projet de l'hôte : Fermer)"}, nil
+		}
 	}
 	name, in, ok := u.forceState(id)
 	if !ok {
@@ -416,11 +470,38 @@ func (u *userSpace) config() core.Config {
 			cfg.ProjectHideIdle[k] = v[2]
 		}
 	}
+	var station *core.Config // config.conf du poste, lu au plus une fois (exception §7 bis : projets de l'hôte et masquage global de l'identité du poste)
+	loadStation := func() *core.Config {
+		if station == nil {
+			c := core.LoadConfig()
+			station = &c
+		}
+		return station
+	}
+	if st, serr := core.ResolveStation(); serr == nil && st.Identity.ID == u.sp.ID { // l'identité du poste EST l'administrateur de l'hôte : le masquage global de son config.conf s'applique à ses projets
+		c := loadStation()
+		cfg.TeamHideIdle, cfg.TeamHideIdleDisabled = c.TeamHideIdle, c.TeamHideIdleDisabled
+	}
+	// projets de l'hôte du poste : réglages d'affichage du config.conf du poste, par nom de projet (comme avant)
 	for _, d := range u.proj.disc {
 		if d == nil {
 			continue
 		}
 		for _, p := range d.projects {
+			if p.Backend == core.HostBackendName {
+				station = loadStation()
+				hid := core.UserProjectID(p.Backend, p.Category, p.Project)
+				if v, ok := station.ProjectColors[p.Project]; ok {
+					cfg.ProjectColors[hid] = v
+				}
+				if v, ok := station.ProjectLayouts[p.Project]; ok {
+					cfg.ProjectLayouts[hid] = v
+				}
+				if v, ok := station.ProjectHideIdle[p.Project]; ok {
+					cfg.ProjectHideIdle[hid] = v
+				}
+				continue
+			}
 			if p.Color != "" {
 				cfg.ProjectColors[core.UserProjectID(p.Backend, p.Category, p.Project)] = p.Color
 			}
@@ -431,6 +512,9 @@ func (u *userSpace) config() core.Config {
 				cfg.ProjectHideIdle[core.UserProjectID(p.Backend, p.Category, p.Project)] = p.HideIdle
 			}
 		}
+	}
+	for id, l := range u.proj.layoutAsk { // organisation demandée mais pas encore écrite : elle prime (la mise en page n'attend pas le partage)
+		cfg.ProjectLayouts[id] = l
 	}
 	return cfg
 }
@@ -478,6 +562,7 @@ func (u *userSpace) applyDisplay(e core.Engine, p core.UserProject, color, layou
 		userHost{u}.changed()
 	}
 	u.pushState()
+	u.kickCard()
 	return map[string]any{"ok": true}
 }
 

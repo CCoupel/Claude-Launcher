@@ -18,7 +18,7 @@ import (
 func TestArbreConformeAdmin275(t *testing.T) {
 	u := ub257Start(t)
 	up275Docker(t, u.dir)
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	_ = sp.Ensure()
 	_ = os.WriteFile(sp.BackendsPath(), []byte("backends:\n  d1:\n    type: docker\n    host: tcp://93.184.216.34:2376\n    volume: v1\n  d2:\n    type: docker\n    host: tcp://93.184.216.35:2376\n    volume: v2\n"), 0o600)
 	call := func(m string, a any) map[string]any {

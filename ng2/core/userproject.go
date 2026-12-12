@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,10 +20,32 @@ func UserProjectID(backend, cat, name string) string { return backend + "/" + ca
 // ParseUserProjectID : backend, catégorie et nom d'un identifiant ; erreur générique si la forme n'est pas exacte.
 func ParseUserProjectID(id string) (backend, cat, name string, err error) {
 	p := strings.Split(id, "/")
+	if len(p) == 3 && p[0] == HostBackendName && !InCluster() { // backend LOCAL (mode poste seulement ; en mode serveur la règle stricte reste) : les dossiers du poste gardent leur nom (majuscules, underscores…), seuls les noms dangereux sont refusés
+		if CheckUserBackendName(p[0]) == nil && validHostSegment(p[1]) && validHostSegment(p[2]) {
+			return p[0], p[1], p[2], nil
+		}
+		return "", "", "", errors.New("identifiant de projet invalide")
+	}
 	if len(p) != 3 || CheckUserBackendName(p[0]) != nil || ValidUserProjectName(p[1]) != "" || ValidUserProjectName(p[2]) != "" {
 		return "", "", "", errors.New("identifiant de projet invalide")
 	}
 	return p[0], p[1], p[2], nil
+}
+
+// HostBackendName : nom du backend LOCAL implicite (le poste lui-même).
+const HostBackendName = "host"
+
+// validHostSegment : un nom de dossier du poste (catégorie ou projet) : jamais vide, ni séparateur, ni « . » / « .. », ni caché, ni caractère de contrôle ou « : » (lecteur Windows).
+func validHostSegment(s string) bool {
+	if s == "" || len(s) > 255 || strings.HasPrefix(s, ".") || strings.ContainsAny(s, "/\\:") {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 // UserProjectDir : dossier du projet vu du conteneur.
@@ -78,6 +101,9 @@ func (e Engine) CreateUserProject(cat, name, image string) error {
 	}
 	args, err := e.userRunArgs(e.ObjectName(cat, name), proj, env)
 	if err != nil {
+		return err
+	}
+	if err := e.ensureIdentityDirs(context.Background(), env.Image, cat, name); err != nil { // sous-chemins de volume : les dossiers existent avant le montage
 		return err
 	}
 	if out, err := combinedOut(e.cmd(args...)); err != nil {

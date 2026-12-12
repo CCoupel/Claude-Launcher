@@ -2,6 +2,7 @@
 // un seul envoi `userBackendAdd` — sans enregistrement préalable ; et le type d'un backend ENREGISTRÉ ne change pas (impasse « enregistrer
 // d'abord / déposer d'abord »). Exécute le settings.js RÉEL. Usage : node user_k8s_draft.js settings.js
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const ADMIN = { admin: false, login: 'ccoupel', backends: [], administration: true }; // v8 : l'admin est une identité à capacités (plus de `space` absent)
 const byId = {};
 class N {
   constructor(t) { this.tag = t; this.children = []; this.className = ''; this._id = ''; this._tc = ''; this.disabled = false; this.value = ''; this.style = {}; this.dataset = {};
@@ -22,7 +23,7 @@ const ctx = {
   el: (t, c, x) => { const n = new N(t); if (c) n.className = c; if (x != null) n.append(String(x)); return n; },
   $: (id) => byId[id] || new N('x'),
   r1Gate: (x) => x, r1Admin: () => false, r1Denied: () => false, R1_TIP: '', flash() {}, openModal() {}, closeModal() {},
-  whoSpace: { admin: false, login: 'alice', backends: [] },
+  whoSpace: { admin: false, login: 'alice', backends: [] }, adminCaps: () => !!(ctx.whoSpace && ctx.whoSpace.administration),
   call: async (m, a) => {
     calls.push([m, a]);
     if (m === 'userBackendAdd') return { ok: true, backend: { name: a.backend.name, type: a.backend.type }, warnings: [] };
@@ -128,7 +129,7 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
     const sw = (n0) => { let k = 0; walk(n0, (n) => { if (/\bpjsw\b/.test(n.className || '')) k++; }); return k; };
     assert.strictEqual(sw(p), 4, 'pastilles : « auto » + 3 couleurs attendues, ' + sw(p));
     assert.ok(!/Réglages › Launcher/.test(x), 'renvoi à une page réservée à l\'admin');
-    ctx.whoSpace = null; const pa = pjAll(); ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
+    ctx.whoSpace = ADMIN; const pa = pjAll(); ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
     assert.strictEqual(sw(pa), sw(p), 'même composant que l\'admin : mêmes pastilles');
     let img = null; walk(p, (n) => { if (n.id === 'pjf-image') img = n; });
     assert.ok(img && img.disabled === false, 'image non modifiable');
@@ -138,7 +139,7 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
     const base = { backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: '', txt: { packages: '', note: '', mounts: '', vars: 'A=1\nB=2' } } };
     const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
     ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: JSON.parse(JSON.stringify(base)), d: JSON.parse(JSON.stringify(base)), merged: [] };
-    for (const space of [{ admin: false, login: 'alice', backends: [] }, null]) { ctx.whoSpace = space; const p = pjAll(); const x = p.text(); assert.ok(/Variables/.test(x) && /pas de secret/.test(x) && /EXTRA_ENVS/.test(x), 'ligne Variables : ' + x.slice(0, 160)); }
+    for (const space of [{ admin: false, login: 'alice', backends: [] }, ADMIN]) { ctx.whoSpace = space; const p = pjAll(); const x = p.text(); assert.ok(/Variables/.test(x) && /pas de secret/.test(x) && /EXTRA_ENVS/.test(x), 'ligne Variables : ' + x.slice(0, 160)); }
     ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
     ST.pj.d.env.txt.vars = 'A=1\nB=3\nC=x=y'; // B modifiée, C ajoutée, A gardée
     const ch = pjEnvChanges().map((c) => c.op + ':' + c.at.join('.') + '=' + (c.value === undefined ? '' : c.value));
@@ -146,32 +147,36 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
     ST.pj.d.env.txt.vars = 'A=1'; const del = pjEnvChanges().map((c) => c.op + ':' + c.at.join('.'));
     assert.strictEqual(JSON.stringify(del), JSON.stringify(['delete:env.B']));
   });
-  // 9. RÈGLE PERMANENTE : le multiuser ne change PAS le comportement de l'ADMIN (composants partagés restreints à l'espace utilisateur)
-  ctx.whoSpace = null; // espace de l'admin
-  check('admin : stEdited n\'efface rien', () => { ST.result = { refused: true, problems: [{ message: 'x' }] }; ST.fieldErr = { f: 1 }; stEdited(); assert.ok(ST.result && ST.result.refused, 'message d\'un refus effacé pour l\'admin'); assert.ok(ST.fieldErr, 'champ fautif effacé pour l\'admin'); });
-  ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
-  check('utilisateur : stEdited efface le message d\'un refus', () => { ST.result = { refused: true, problems: [] }; stEdited(); assert.strictEqual(ST.result, null); });
-  ctx.whoSpace = null;
+  // 9. v8 (règle unique) : l'admin est une identité comme les autres ; ses écrans suivent ceux de l'utilisateur (plus de comportement « admin d'origine »)
+  ctx.whoSpace = ADMIN;
+  check('admin = utilisateur : stEdited efface le message d\'un refus', () => { ST.result = { refused: true, problems: [] }; stEdited(); assert.strictEqual(ST.result, null); });
   await (async () => {
     const saved = ctx.call;
     ctx.call = async () => ({ steps: [{ label: 'ok', ok: true }], role: 'ROLE-SECRETE' });
     ST.draft = { backends: [], pools: [], defaults: {}, images: [] };
     await stTest({ name: 'a', type: 'docker' });
-    check('admin : backendTest sans Role minimale ni traitement du 429', () => assert.ok(!('role' in ST.test), 'role présent pour l\'admin'));
-    ctx.call = async () => { throw new Error('429 : limite atteinte'); };
-    await stTest({ name: 'a', type: 'docker' });
-    check('admin : erreur brute de backendTest', () => assert.strictEqual(ST.test.err, '429 : limite atteinte'));
+    check('admin = utilisateur : backendTest rend la Role minimale', () => assert.ok('role' in ST.test, 'role absent pour l\'admin'));
     ctx.call = saved;
   })();
-  check('admin : « fix » multiligne en ligne simple (pas de bloc repliable)', () => {
-    ST.test = { name: 'a', running: false, steps: [{ label: 'y', ok: false, warn: true, fix: 'Role minimale a\nb' }] };
-    const o = new N('div'); stFillTests(o, { name: 'a' }); let det = false; walk(o, (n) => { if (n.tag === 'details') det = true; });
-    assert.ok(!det, 'bloc repliable pour l\'admin');
-  });
-  check('admin : stSave n\'affiche rien sur une exception', async () => {});
-  ST.page = 'backends'; ST.draft = { backends: [{ name: 'z', type: 'docker', host: 'tcp://h:1' }], pools: [], defaults: {}, images: [] }; ST.orig = { backends: [], pools: [], defaults: {}, images: [] }; ST.result = null;
-  { const saved = ctx.call; ctx.call = async () => { throw new Error('réseau'); }; await stSave(); ctx.call = saved; }
-  check('admin : exception de configApply silencieuse comme avant', () => assert.strictEqual(ST.result, null, 'message ajouté pour l\'admin'));
+  // chemin COMMUN (utilisateur ET admin) : équivalents des 3 anciens checks « admin brut » (erreur de backendTest, fix multiligne, exception de configApply)
+  for (const [who, space] of [['utilisateur', { admin: false, login: 'alice', backends: [] }], ['admin', ADMIN]]) {
+    ctx.whoSpace = space;
+    const saved = ctx.call;
+    ST.draft = { backends: [], pools: [], defaults: {}, images: [] };
+    ctx.call = async () => { throw new Error('429 : limite atteinte'); };
+    await stTest({ name: 'a', type: 'docker' });
+    check(who + ' : erreur 429 de backendTest dite en clair', () => assert.ok(/Trop de tests/.test(ST.test.err), ST.test.err));
+    check(who + ' : « fix » multiligne en bloc repliable', () => {
+      ST.test = { name: 'a', running: false, steps: [{ label: 'y', ok: false, warn: true, fix: 'Role minimale a\nb' }] };
+      const o = new N('div'); stFillTests(o, { name: 'a' }); let det = false; walk(o, (n) => { if (n.tag === 'details') det = true; });
+      assert.ok(det, 'bloc repliable absent');
+    });
+    ST.page = 'backends'; ST.result = null; ST.draft = { backends: [{ name: 'z', type: 'docker', host: 'tcp://h:1' }], pools: [], defaults: {}, images: [] }; ST.orig = { backends: [], pools: [], defaults: {}, images: [] };
+    ctx.call = async () => { throw new Error('réseau'); }; try { await stSave(); } catch (e) { /* l'exception ne sort pas de stSave */ }
+    check(who + ' : une exception de l\'enregistrement ne reste pas silencieuse', () => assert.ok(ST.result || ST.fieldErr || (ST.test && ST.test.err), 'aucun message (ST.result null)'));
+    ctx.call = saved;
+  }
+  ctx.whoSpace = { admin: false, login: 'alice', backends: [] };
   if (ko) { console.log(ko + ' KO'); process.exit(1); }
   console.log('ok');
 })();

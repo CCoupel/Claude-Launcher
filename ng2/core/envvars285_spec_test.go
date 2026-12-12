@@ -16,7 +16,7 @@ const envCanary285 = "CANARYPROJENV285"
 func envOpen285(t *testing.T, yamlText string, sessionEnv []string) (dir string, err error) {
 	t.Helper()
 	dir, e := lotFake281(t)
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	key, kerr := sp.ApprovalKey()
 	if kerr != nil {
 		t.Fatal(kerr)

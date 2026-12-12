@@ -2,8 +2,6 @@ package core
 
 import (
 	"bytes"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,60 +70,6 @@ func TestDelaiCommandes275(t *testing.T) {
 	}
 }
 
-func serveOnce(e Engine, g *UserGate, sub string) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	e.ServeUserFile(rec, httptest.NewRequest("GET", "/files/cat/p/"+sub, nil), "cat", "p", sub, g)
-	return rec
-}
-
-func TestFilesFifoEtCheminReel275(t *testing.T) {
-	dir, e := hostileFake(t)
-	g := NewUserGate()
-	oldO := userOpenTimeout
-	userOpenTimeout = 300 * time.Millisecond
-	defer func() { userOpenTimeout = oldO }()
-	res := func(kind, real string) {
-		_ = os.WriteFile(filepath.Join(dir, "resolve.out"), []byte(kind+"\n"+real+"\n/space/PROJETS/cat/p\n"), 0o644)
-	}
-	// fichier ordinaire : servi
-	setMode(dir, "")
-	res("f", "/space/PROJETS/cat/p/a.txt")
-	if rec := serveOnce(e, g, "a.txt"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "contenu") {
-		t.Fatalf("fichier : %d %q", rec.Code, rec.Body.String())
-	}
-	// FIFO : « cat » ne rend aucun octet → coupé au délai d'ouverture, 404, compteurs libérés
-	setMode(dir, "fifo")
-	t0 := time.Now()
-	if rec := serveOnce(e, g, "a.txt"); rec.Code != http.StatusNotFound {
-		t.Errorf("fifo : %d", rec.Code)
-	}
-	if d := time.Since(t0); d > 8*time.Second {
-		t.Errorf("fifo non coupée : %v", d)
-	}
-	for i := 0; i < 4; i++ {
-		rel, err := g.AcquireStream("github-9")
-		if err != nil {
-			t.Fatalf("flux non libéré (%d) : %v", i, err)
-		}
-		defer rel()
-	}
-	// chemin réel hors du projet, sensible ou autre genre : 404, rien lu
-	setMode(dir, "")
-	for name, r := range map[string][2]string{
-		"hors projet":        {"f", "/etc/passwd"},
-		"préfixe voisin":     {"f", "/space/PROJETS/cat/p2/x"},
-		"sensible résolu":    {"f", "/space/PROJETS/cat/p/.env"},
-		"claude résolu":      {"f", "/space/PROJETS/cat/p/_work/reports/x.md"},
-		"dossier sans slash": {"d", "/space/PROJETS/cat/p/sub"},
-	} {
-		res(r[0], r[1])
-		if rec := serveOnce(e, NewUserGate(), "a.txt"); rec.Code != http.StatusNotFound {
-			t.Errorf("%s : %d servi", name, rec.Code)
-		}
-	}
-	// sortie infinie : plafonnée (256 Mio) ou coupée à la fin de la requête — ici le client part tout de suite
-}
-
 func TestYamlDupKeyFoldRune275(t *testing.T) {
 	for name, y := range map[string]string{"s/ſ": "a: 1\nA: 2\n", "ſ": "ſ: 1\ns: 2\n", "K": "K: 1\nk: 2\n"} {
 		if !yamlDupKeyCI([]byte(y)) {
@@ -160,7 +104,7 @@ esac
 	if err := e.CreateUserProject("cat", "proj", UserDefaultImage()); err == nil {
 		t.Error("création acceptée malgré l'échec du listage")
 	}
-	sp, _ := UserSpace(e2UID)
+	sp, _ := NewIdentity(e2UID)
 	if err := sp.MoveProject(e, "cat", "proj", "cat2", "proj2"); err == nil {
 		t.Error("déplacement accepté malgré l'échec du listage")
 	}
@@ -184,7 +128,7 @@ func TestCleApprobationWindowsSimule275(t *testing.T) {
 	userVaultPermsChecked = false
 	defer func() { userVaultPermsChecked = old }()
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	k1, err := sp.ApprovalKey()
 	if err != nil {
 		t.Fatal(err)

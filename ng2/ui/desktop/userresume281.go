@@ -71,7 +71,7 @@ func (u *userSpace) refreshResume(id string) {
 		if err != nil || !found || !p.Running {
 			return
 		}
-		rel, gerr := u.gateOf().AcquireExec(u.sp.UID)
+		rel, gerr := u.gateOf().AcquireExec(u.sp.ID)
 		if gerr != nil {
 			return
 		}

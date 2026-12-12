@@ -104,7 +104,7 @@ func (m model) moveDone(r core.MoveResult) model {
 	if r.OK {
 		m.form = newForm{}
 		m.filter = ""
-		m.nodes = withSpecial(core.ScanTree(m.cfg.Roots))
+		m.nodes = withSpecial(Src.Tree(m.cfg.Roots))
 		if m.mgr != nil {
 			m.mgr.SetProjects(m.projectPaths())
 		}

@@ -1,5 +1,10 @@
 # Contrat — variables d'environnement et options du launcher (v6.3.0)
 
+> **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
+> une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
+> capacités, `_admin` supprimé. Nouveau réglage d'identité du launcher natif : `IDENTITY` (`config.conf`),
+> `CL_IDENTITY`, `--identity` (§7 du contrat v8) ; `CL_K8S_VOLUMES` n'est plus lu (backend de la plateforme `pvc:`).
+
 > v6.4.0 : `CL_SECRETS_DIR` (coffre des secrets) — voir `contracts/backends-remote.md` ; route `/files` et version du serveur — voir `contracts/web-server.md` (aucune nouvelle variable d'authentification).
 
 > Interface entre le launcher (`ng2`), l'image de conteneur (`deploy/image/`), le chart Helm (`deploy/helm/`) et les

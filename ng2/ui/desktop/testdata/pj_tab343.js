@@ -1,6 +1,7 @@
 // #343 (maquette M1 A) : onglet « 📁 Projet » — espace, rail (Affichage · Exécution · Environnement), ancres, Backend préféré retiré, YAML dans la boîte. settings.js RÉEL sous node.
 // Usage : node pj_tab343.js settings.js
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const ADMIN = { admin: false, login: 'ccoupel', backends: [], administration: true }; // v8 : l'admin est une identité à capacités (plus de `space` absent)
 const byId = {};
 class N {
   constructor(t) { this.tag = t; this.children = []; this.className = ''; this._id = ''; this._tc = ''; this.disabled = false; this.value = ''; this.style = {}; this.dataset = {};
@@ -20,7 +21,7 @@ const ctx = {
   el: (t, c, x) => { const n = new N(t); if (c) n.className = c; if (x != null) n.append(String(x)); return n; },
   $: (id) => byId[id] || new N('x'),
   r1Gate: (x) => x, flash() {}, openModal() {}, closeModal() {}, S: { snap: { rows: [] } }, effectBubble: () => null, isWebClient: () => true, canReveal: () => false,
-  whoSpace: null, whoUser: { login: 'admin@local' }, call: async () => ({}),
+  whoSpace: ADMIN, adminCaps: () => !!(ctx.whoSpace && ctx.whoSpace.administration), whoUser: { login: 'admin@local' }, call: async () => ({}),
 };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stSpaceOf, stRenderRail, stPageProjet, stPjPageOf, stSpacesShown, pjEnvChanges, pjFoot };', ctx);
@@ -35,16 +36,16 @@ ctx.envLock = () => ({ locked: false, why: '' }); ctx.pjRenderMerged = () => {};
 const r = { backend: 'd', backends: ['d'], image: 'i', images: ['i'], palette: ['75'], layouts: [], envExists: true, envPath: '/e/env.yaml', open: false, hasTemplate: false, options: null };
 const base = () => ({ backend: 'd', image: 'i', color: '', layout: '', env: { image: '', prefer: 'poste-b', note: '', txt: { packages: '', mounts: '', vars: '' } } });
 const setPj = () => { ST.project = 'd/cat/proj'; ST.pj = { path: 'd/cat/proj', loading: false, data: r, opt: null, orig: base(), d: base(), merged: [] }; };
-const page = (pg, admin) => { ctx.whoSpace = admin ? null : { admin: false, login: 'alice', backends: [] }; ST.page = pg; const p = new N('div'); stPageProjet(p); return p; };
+const page = (pg, admin) => { ctx.whoSpace = admin ? ADMIN : { admin: false, login: 'alice', backends: [] }; ST.page = pg; const p = new N('div'); stPageProjet(p); return p; };
 check('espace 📁 seulement avec un projet sélectionné (admin et utilisateur)', () => {
   for (const admin of [true, false]) {
-    ctx.whoSpace = admin ? null : { admin: false, login: 'alice', backends: [] };
+    ctx.whoSpace = admin ? ADMIN : { admin: false, login: 'alice', backends: [] };
     ST.project = ''; assert.ok(!stSpacesShown().some(([k]) => k === 'projet'), 'sans projet');
     ST.project = 'd/cat/proj'; assert.ok(stSpacesShown().some(([k, l]) => k === 'projet' && l === '📁 proj'), 'avec projet');
   }
 });
 check('rail du projet : Affichage · Exécution · Environnement ; « PROJET SÉLECTIONNÉ » retiré de Mes paramètres', () => {
-  ctx.whoSpace = null; ST.project = 'd/cat/proj'; ST.page = 'pj-exe'; ST.space = stSpaceOf('pj-exe'); assert.strictEqual(ST.space, 'projet');
+  ctx.whoSpace = ADMIN; ST.project = 'd/cat/proj'; ST.page = 'pj-exe'; ST.space = stSpaceOf('pj-exe'); assert.strictEqual(ST.space, 'projet');
   const rail = new N('div'); byId.strail = rail; byId.stspaces = new N('div'); byId.stpath = new N('span'); stRenderRail();
   assert.strictEqual(JSON.stringify(labels(rail, 'ri')), JSON.stringify(['Affichage', 'Exécution', 'Environnement']));
   ST.page = 'launcher'; ST.space = 'me'; const rm = new N('div'); byId.strail = rm; stRenderRail();
@@ -64,11 +65,11 @@ check('Backend préféré retiré ; la clé prefer est conservée à l\'enregist
   ST.pj.d.env.txt.packages = 'vim';
   const ch = pjEnvChanges(); assert.ok(!ch.some((c) => c.at[0] === 'prefer'), JSON.stringify(ch)); assert.ok(ch.some((c) => c.at[0] === 'packages'));
 });
-check('« Éditer en YAML » : dans la boîte Environnement (admin), plus dans le pied ni pour l\'utilisateur', () => {
+check('« Éditer en YAML » : capacité admin — dans la boîte Environnement pour l\'admin (web et natif), jamais pour l\'utilisateur ni dans le pied', () => {
   setPj();
   const btn = (p) => { let f = null; walk(p, (n) => { if (n.id === 'pjf-yaml') f = n; }); return f; };
   assert.ok(btn(page('pj-env', true)), 'admin'); assert.ok(!btn(page('pj-env', false)), 'utilisateur');
-  const foot = new N('div'); ctx.whoSpace = null; pjFoot(foot); assert.ok(!/Éditer env\.yaml en YAML/.test(foot.text()), 'pied');
+  const foot = new N('div'); ctx.whoSpace = ADMIN; pjFoot(foot); assert.ok(!/Éditer env\.yaml en YAML/.test(foot.text()), 'pied');
 });
 check('#pjf-backend : lecture seule pour l\'admin ET l\'utilisateur, ouvert ou fermé ; aide « Un projet garde son backend »', () => {
   for (const open of [false, true]) {

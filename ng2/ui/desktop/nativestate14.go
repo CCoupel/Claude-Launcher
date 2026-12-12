@@ -1,0 +1,52 @@
+package desktop
+
+import (
+	"claude-launcher-ng2/core"
+)
+
+// LOT-1.4b (E2) — état d'interface de la fenêtre native : UNE seule construction, celle de l'instance de l'identité du poste (rows, onglets, création, consommation, alertes des
+// backends), complétée par ce qui n'appartient qu'à la coque (versions et mises à jour du launcher et du template, racines, interface web, relance, notifications d'attente).
+
+// uiState : l'état envoyé à la fenêtre (évènement « state », init) ; même forme que celle d'un navigateur sur l'instance de la même identité.
+func (a *App) uiState() userSnapshot {
+	u := a.local.get(core.StationIdentity(), "")
+	s := u.snapshotBounded(emitRowsWait) // d'abord : la lecture des projets peut être lente ; la coque est lue ensuite, sous son verrou
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s.Tpl, s.Selected = core.OrQ(a.tplVer), a.sel
+	s.Roots, s.WebUI, s.Launcher, s.AttentionNotify = a.conf().Roots, a.WebUI(), a.launcherSnap(), a.conf().AttentionNotify
+	s.Alerts = append(a.alerts(), s.Alerts...) // mises à jour de la coque d'abord, puis les alertes de l'identité (jeton GitHub, backends)
+	if s.Msg == "" {
+		s.Msg = a.msg
+	}
+	return s
+}
+
+// bridgeInstanceEvents : les évènements de l'instance du poste (état, onglets, création…) vont à la fenêtre et aux navigateurs de la coque — comme ceux d'une identité sur un
+// serveur, sans second chemin d'émission.
+func (a *App) bridgeInstanceEvents() {
+	a.local.webUI, a.local.onSelect = a.WebUI, a.noteSelect
+	notify := func(name string, data any) { // notifications système de la fenêtre : l'attente vient de l'instance
+		if d, ok := data.(map[string]any); ok {
+			switch name {
+			case "attention":
+				a.notifyAttention(d)
+			case "attentionEnd":
+				a.notifyEnd(d)
+			}
+		}
+	}
+	a.local.emitTo = func(uid, name string, data any) {
+		if uid != core.StationIdentity().ID || a.emit == nil {
+			return
+		}
+		if name == "state" { // l'état est UN : celui de la coque (uiState = instance + champs de la coque), émis par son émetteur
+			a.changed()
+			return
+		}
+		a.emit(name, data)
+		notify(name, data)
+	}
+	// la fenêtre native est un client permanent de l'instance du poste : sa carte sélectionnée est relue et poussée (comme pour un flux ouvert) et l'instance n'est jamais libérée par inactivité
+	a.local.get(core.StationIdentity(), "").clients.Add(1)
+}

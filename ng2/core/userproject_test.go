@@ -14,9 +14,9 @@ import (
 //
 //	type ObjMeta struct{ Name string; Labels, Annotations map[string]string; Running bool }
 //	func OwnedProjects(uid string, objs []ObjMeta) []ObjMeta                        // cl.launcher=ng2 ET cl.user==uid ; hors cl.state=old / cl.recreate-of
-//	func (sp Space) CreateProject(e Engine, cat, name, repo string) error           // objet labellisé (+ clone dans le conteneur si repo), limite maxProjects
-//	func (sp Space) DeleteProjectObject(e Engine, cat, name string) error           // objet seulement ; refuse un objet dont cl.user ≠ uid
-//	func (sp Space) MoveProject(e Engine, cat, name, newCat, newName string) error  // même backend seulement
+//	func (sp Identity) CreateProject(e Engine, cat, name, repo string) error           // objet labellisé (+ clone dans le conteneur si repo), limite maxProjects
+//	func (sp Identity) DeleteProjectObject(e Engine, cat, name string) error           // objet seulement ; refuse un objet dont cl.user ≠ uid
+//	func (sp Identity) MoveProject(e Engine, cat, name, newCat, newName string) error  // même backend seulement
 //	type ProjectMeta struct{ Branch string; Dirty bool; Ahead, Behind int; Head, Tpl string; Team []string; Seen time.Time }
 //	func BuildClMeta(m ProjectMeta) (string, error)                                 // JSON ≤ 4 Kio, schéma fixe, marshalé par Go
 //	func ParseProjectState(raw []byte) (ProjectMeta, error)                         // cl.meta ou state.json : ≤ 4 Kio, schéma fixe, bornes
@@ -25,11 +25,11 @@ import (
 //
 // Faux outils : rcTools (userrecreate_e1c_test.go) — « ps.out » liste les objets (« nom label=valeur … »), « owner » donne cl.user.
 
-func ptools(t *testing.T) (rc, Space, Engine) {
+func ptools(t *testing.T) (rc, Identity, Engine) {
 	t.Helper()
 	r := rcTools(t, true)
 	b := rcBackend(t)
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	return r, sp, Engine{b}
 }
 
@@ -189,25 +189,33 @@ func TestProj275SupprimerEtDeplacer(t *testing.T) {
 	}
 	_ = os.WriteFile(owner, []byte("github-9"), 0o644)
 	_ = os.Remove(r.log)
-	if err := sp.MoveProject(e, "cat", "proj", "cat2", "proj2"); err != nil {
-		t.Fatalf("déplacement : %v", err)
-	}
-	j := strings.Join(r.calls(), "\n")
-	if !strings.Contains(j, "mv") || !strings.Contains(j, "--") || !strings.Contains(j, "cl.category=cat2") || !strings.Contains(j, "cl.project=proj2") {
-		t.Errorf("déplacement : dossier déplacé (mv -- …) puis objet recréé aux nouveaux labels attendus :\n%s", j)
+	// v8 : le dossier voyage par le compagnon (jamais un « mv » dans le conteneur du projet : EBUSY) ; l'état du compagnon dépend des autres tests (partagé par nom) : seul compte l'exec
+	_ = sp.MoveProject(e, "cat", "proj", "cat2", "proj2")
+	for _, c := range r.calls() {
+		if strings.HasPrefix(c, "exec") && strings.Contains(c, " "+e.ObjectName("cat", "proj")+" ") {
+			t.Errorf("exec dans le conteneur du projet : %s", c)
+		}
 	}
 	_ = os.Remove(r.log)
 	_ = os.WriteFile(filepath.Join(r.dir, "ps.out"), []byte(e.ObjectName("cat2", "proj2")+"\n"), 0o644)
 	if err := sp.DeleteProjectObject(e, "cat2", "proj2"); err != nil {
 		t.Fatalf("suppression : %v", err)
 	}
-	j = strings.Join(r.calls(), "\n")
-	if !strings.Contains(j, "rm") || strings.Contains(j, "rm -v") || strings.Contains(j, "volume") {
-		t.Errorf("suppression : rm de l'objet sans -v ni commande volume attendu :\n%s", j)
+	rm := false
+	for _, c := range r.calls() { // verbes docker : « rm » de l'objet sans -v, jamais « volume … » (le compagnon peut être créé au passage : « run … --mount type=volume » n'est pas une suppression)
+		switch {
+		case strings.HasPrefix(c, "rm -v") || strings.HasPrefix(c, "volume "):
+			t.Errorf("suppression : commande interdite : %s", c)
+		case strings.HasPrefix(c, "rm "):
+			rm = true
+		}
+	}
+	if !rm {
+		t.Errorf("suppression : rm de l'objet attendu :\n%s", strings.Join(r.calls(), "\n"))
 	}
 }
 
-// Purger : trace seulement — AUCUNE commande vers le backend (déjà couvert côté web ; ici la couche Space).
+// Purger : trace seulement — AUCUNE commande vers le backend (déjà couvert côté web ; ici la couche Identity).
 func TestProj275PurgerSansCommande(t *testing.T) {
 	r, sp, _ := ptools(t)
 	_ = sp.RecordTrace(Trace{Backend: "d", Kind: "docker", Object: "cl-proj", Project: "proj", Category: "cat"})

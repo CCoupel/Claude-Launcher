@@ -204,3 +204,23 @@
 | tests/procedures/companion/fichiers-projets-372/ | procedure | core | LOT-2.2 v7.2.0 : fichiers des projets par le compagnon (ecriture atomique, condense, verrou par projet, cl-tmux.conf en /tmp, reglages d un projet ferme sans demarrage) ; tests Go colocalises ng2/core/*372*_test.go, ng2/ui/desktop/usercompanion372_test.go (#372) | feature | slow |
 | tests/procedures/companion/suppression-projets-373/ | procedure | core | LOT-2.3 v7.2.0 : suppression d un projet par le compagnon (objet puis dossier entier, refus compagnon/git absent, reprise sur trace, verrou par projet, garde de chemin, retrait du mode fichiers) ; tests Go colocalises ng2/core/projectdelete373_test.go, ng2/ui/desktop/projectdelete373_test.go (#373) | feature | slow |
 | tests/procedures/hygiene/assainissements-365/ | procedure | core | LOT-3 v7.2.0 : assainissements (invisibles, secrets -u/-p/F1), etat 4 Kio et nil/[] , caches 0600, gardes F2/I1/I3 ; tests Go colocalises ng2/core/lot3sanit365_test.go, ng2/ui/desktop/lot3cache365_test.go (#365) | feature | |
+| tests/procedures/ui-desktop/admin-compagnon-381/ | procedure | ui-desktop | Compagnon de fichiers de l'identité admin reconcilie au demarrage (#381) | regression | |
+| tests/procedures/ui-desktop/parite-admin-297/ | procedure | ui-desktop | Parite admin = utilisateur, une seule pile de gestion de projet (#297) | feature | |
+| tests/procedures/ui-desktop/fichiers-compagnon-381/ | procedure | ui-desktop | Fichiers par le compagnon et l'adaptateur local, /files, deplacement (#381, #298) | feature | |
+| tests/procedures/ui-desktop/poste-natif-299/ | procedure | ui-desktop | Launcher natif : identité du poste (modes A/B), hub, fenêtre, exe Windows, /files forme SaaS (#299) | feature | |
+| ng2/core/station299_test.go | integration | core | Identité du mode poste : modes A et B, refus nommés, racines, jetons (#299) | feature | |
+| ng2/ui/desktop/layout153_host14_test.go | integration | ui/desktop | Organisation top/left d'un projet du poste : bascule immédiate, réglages, refus (#153, #299) | feature | |
+| ng2/ui/desktop/hostinvariants14_test.go | integration | ui/desktop | Invariants d'un projet du poste par l'instance : éditeur env, raisons, réglages à chaud, déplacement, suppression, sans moteur (#299) | feature | |
+| ng2/ui/desktop/hubmodeb14_test.go | integration | ui/desktop | Hub tmux en mode B sur faux docker : liste, isolation, approbation, ouverture, fermeture, rattachement, force (#299) | feature | |
+| ng2/ui/desktop/refreshhost14_test.go | integration | ui/desktop | F5 d'un projet du poste par l'instance (étapes, un seul à la fois, session tuée) (#299) | feature | |
+| ng2/ui/desktop/userforce14_test.go | integration | ui/desktop | Fermeture forcée et F5 avec backend d'identité injoignable (#299) | feature | |
+| ng2/core/envtrust_seal14_test.go | integration | core | Approbation du chemin natif par le sceau, déplacement conservant l'approbation (#299) | feature | |
+| ng2/specs/files13/ | integration | core | Interface fichiers d'un projet : gardes de l'adaptateur LOCAL (#381) | feature | |
+| ng2/specs/move13/ | integration | core | Deplacement avec sceau d'approbation relie au nouveau chemin, undo (#381) | feature | |
+| ng2/specs/read13/ | integration | core | Lecture d'un projet par l'interface fichiers : carte, equipe, arbre, adaptateur local (#298) | feature | |
+| ng2/specs/serve13/ | integration | core | Service d'un projet par /files sur l'interface fichiers : en-têtes, plage 206/416, liste, traversée, 503 nommé (#381, #284) | feature | |
+| ng2/core/migratecheck_test.go | integration | core | `migrate --check` v7→v8 : déplacements, bloquants, uid, objets, réparations, affectations, configuration, lecture seule, aucun secret ouvert, sorties texte/JSON (#300) | feature | critical |
+| ng2/migrate_cmd_test.go | integration | core | CLI `migrate --check` : options, codes 0/1/2/64, JSON, lecture seule (#300) | feature | |
+| ng2/chart_networkpolicy262_test.go | integration | main | NetworkPolicy des pods de projet : entrée refusée sans règle, ne vise pas le launcher, désactivable, Role sans droit networkpolicies (#262) | feature | |
+| ng2/core/netpol262_labels_test.go | integration | core | Gabarit de pod de projet : cl.launcher=ng2 et cl.user=<identité>, admin comprise (#262) | feature | |
+| tests/procedures/ci/cloisonnement-reseau-262/ | procedure | main | Cloisonnement réseau en QUALIF : A→B et A→A refusés, sortie libre, terminal et /files intacts, limite documentée (#262) | feature | |

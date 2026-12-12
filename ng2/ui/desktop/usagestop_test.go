@@ -22,7 +22,6 @@ func TestUsageNeDemarrePlusApresStop(t *testing.T) {
 	if a.usageBegin() {
 		t.Error("relevé accepté après Stop")
 	}
-	a.refreshUsage() // sans effet ni écriture : retourne tout de suite
 	a.readUsage()
 	if n := gateOf(&a.usageGate); n != 0 {
 		t.Errorf("barrière conso = %d", n)

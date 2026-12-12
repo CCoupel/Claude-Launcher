@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"claude-launcher-ng2/core"
 )
@@ -28,14 +27,19 @@ import (
 
 func runCtrAttach(proj, startFile string) error {
 	// conteneur, bootstrap, session et propriétaire : core/ctropen.go
-	op, err := core.OpenCtr(proj, core.CtrOpenIO{
+	cio := core.CtrOpenIO{
 		Out:   os.Stdout,
 		In:    bufio.NewReader(os.Stdin),
 		Start: func() []byte { b, _ := os.ReadFile(startFile); return b },
 		Size:  paneSize,
 		Done:  func() { _ = os.Remove(startFile) },
 		Owner: core.OwnerChoice,
-	})
+	}
+	if !isUserID(proj) { // v8 : un projet en conteneur est un projet d'identité (<backend>/<cat>/<proj>) ouvert par l'instance
+		return fmt.Errorf("%q n'est pas un projet d'identité : aucune ouverture de conteneur par chemin", proj)
+	}
+	op, err := userSrc.Open(proj, cio) // l'instance fournit démarrage, session, jetons et contrôles
+
 	if err != nil {
 		return err
 	}
@@ -104,11 +108,3 @@ func paneSize() (int, int) {
 
 // ctrStartFile : script de démarrage d'un projet en conteneur, passé à
 // ctr-attach (trop long et trop riche en guillemets pour la ligne de commande).
-func ctrStartFile(proj, script string) (string, error) {
-	d := core.CacheDir() + "/ctr-start"
-	if err := os.MkdirAll(d, 0o700); err != nil {
-		return "", err
-	}
-	f := fmt.Sprintf("%s/%s-%d.sh", d, core.CtrName(proj), time.Now().UnixNano())
-	return f, os.WriteFile(f, []byte(script), 0o600)
-}

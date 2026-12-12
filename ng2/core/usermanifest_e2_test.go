@@ -115,8 +115,8 @@ func TestE2K8sManifesteDUnProjetUtilisateur(t *testing.T) {
 			t.Errorf("racine du volume montée entière : %v", x)
 		}
 	}
-	if !subs["PROJETS/cat/proj"] || !subs[".claude"] {
-		t.Errorf("subPath montés : %v (PROJETS/cat/proj et .claude attendus)", subs)
+	if !subs[e2UID+"/PROJETS/cat/proj"] || !subs[e2UID+"/.claude"] {
+		t.Errorf("subPath montés : %v (<identité>/PROJETS/cat/proj et <identité>/.claude attendus)", subs)
 	}
 }
 
@@ -199,8 +199,17 @@ func TestE2DockerArgvDUnProjetUtilisateur(t *testing.T) {
 		if args[0] != "create" {
 			t.Errorf("%s : « create » attendu (puis « start »), reçu %q", typ, args[0])
 		}
-		if !e2Has(args, "--mount", "type=volume,src=vol,dst=/space") {
-			t.Errorf("%s : --mount=type=volume,src=vol,dst=/space absent : %v", typ, args)
+		sp := "volume-subpath="
+		if typ == "podman" {
+			sp = "subpath="
+		}
+		for _, m := range []string{"type=volume,src=vol,dst=/space/PROJETS/cat/proj," + sp + e2UID + "/PROJETS/cat/proj", "type=volume,src=vol,dst=/space/.claude," + sp + e2UID + "/.claude"} {
+			if !e2Has(args, "--mount", m) {
+				t.Errorf("%s : --mount=%s absent : %v", typ, m, args)
+			}
+		}
+		if e2Has(args, "--mount", "type=volume,src=vol,dst=/space") {
+			t.Errorf("%s : le volume entier ne doit pas être monté", typ)
 		}
 		for _, want := range []string{"cl.user=" + e2UID, "cl.category=cat", "cl.project=proj", "cl.backend=d", "cl.launcher=ng2"} {
 			if !strings.Contains(j, "--label="+want+" ") && !strings.Contains(j, " --label "+want+" ") {
@@ -386,7 +395,7 @@ func TestE2RunAsDuBackend(t *testing.T) {
 // run_as : uid ou gid nul / négatif / non entier / absent / hors plage → refusé nommément (root jamais pour le traitement).
 func TestE2RunAsRefuse(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
-	sp, _ := UserSpace("github-5")
+	sp, _ := NewIdentity("github-5")
 	for name, ra := range map[string]string{"uid 0": "{uid: 0, gid: 2000}", "gid 0": "{uid: 2000, gid: 0}", "tous deux 0": "{uid: 0, gid: 0}", "uid négatif": "{uid: -1, gid: 2000}",
 		"uid texte": "{uid: root, gid: 2000}", "uid décimal": "{uid: 2000.5, gid: 2000}", "gid absent": "{uid: 2000}", "uid absent": "{gid: 2000}",
 		"uid énorme": "{uid: 4294967296, gid: 2000}", "clé en plus": "{uid: 2000, gid: 2000, groups: [0]}", "liste": "[2000, 2000]"} {

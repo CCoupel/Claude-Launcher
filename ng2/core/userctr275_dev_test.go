@@ -55,7 +55,7 @@ func uctrCalls(dir string) string {
 
 func TestOuvrirProjetUtilisateur275(t *testing.T) {
 	dir, e := uctrFake(t)
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	key, err := sp.ApprovalKey()
 	if err != nil {
 		t.Fatal(err)

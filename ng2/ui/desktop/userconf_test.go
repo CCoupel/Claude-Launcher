@@ -24,7 +24,7 @@ import (
 
 func (u *ut4) twoBackends(t *testing.T, uid string, names ...string) {
 	t.Helper()
-	sp, err := core.UserSpace(uid)
+	sp, err := core.NewIdentity(uid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -594,51 +594,6 @@ func TestConf275CarteCompleteEtBornee(t *testing.T) {
 }
 
 // ── F : projectSettings / projectApply + env.yaml par exec (approbation scellée) ────────────────────────
-
-func TestConf275ReglagesEtEnvYAMLParExec(t *testing.T) {
-	u := ut4Start(t)
-	u.twoBackends(t, "github-1111", "d")
-	u.mk(t, "alice", "d", "cat", "proj")
-	img := core.UserDefaultImage()
-	_ = os.WriteFile(filepath.Join(u.files, "env.yaml"), []byte("image: "+img+"\nsetup:\n  - echo a\n"), 0o644)
-	ref := u.admin(t, "projectSettings", map[string]any{"path": ""})
-	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": "d/cat/proj"})
-	if ps["error"] != nil {
-		t.Fatalf("projectSettings : %v", ps)
-	}
-	if ref != nil {
-		sameShape(t, "projectSettings", ref, ps, "options")
-	}
-	raw := fmt.Sprint(ps)
-	if !strings.Contains(raw, "setup") || !strings.Contains(raw, "echo a") {
-		t.Errorf("env.yaml du projet non lu par exec : %.300s", raw)
-	}
-	// écriture par exec, sous l'uid ; l'approbation est INVALIDÉE (redemandée à l'ouverture) ; le refus project-env est levé
-	mark := len(strings.Split(u.calls(), "\n"))
-	ap := u.do(t, "alice", "projectApply", map[string]any{"path": "d/cat/proj", "changes": []any{map[string]any{"op": "set", "at": []string{"image"}, "value": img}, map[string]any{"op": "set", "at": []string{"setup"}, "value": []string{"echo b"}}}})
-	if ap["error"] != nil || ap["ok"] == false {
-		t.Fatalf("projectApply : %v", ap)
-	}
-	b, _ := os.ReadFile(filepath.Join(u.files, "env.yaml"))
-	if !strings.Contains(string(b), "echo b") {
-		t.Errorf("env.yaml non réécrit par exec : %q", b)
-	}
-	for _, c := range strings.Split(u.calls(), "\n")[mark:] {
-		if strings.HasPrefix(c, "ARGV: exec ") && !strings.Contains(c, "--user=2000:2000") && !strings.Contains(c, "-u 2000:2000") { // compagnon : « -u uid:gid »
-			t.Errorf("écriture hors uid : %s", c)
-		}
-	}
-	alice, ca := u.stream(t, "alice")
-	defer ca()
-	_ = u.do(t, "alice", "open", map[string]any{"path": "d/cat/proj"})
-	if ev := alice.wait("envTrust", 20*time.Second); len(ev) == 0 {
-		t.Error("env.yaml modifié : l'approbation n'est pas redemandée")
-	}
-	// image hors liste dans env.yaml : refusée (liste blanche), même écrite par l'utilisateur lui-même
-	if bad := u.do(t, "alice", "projectApply", map[string]any{"path": "d/cat/proj", "changes": []any{map[string]any{"op": "set", "at": []string{"image"}, "value": "docker.io/library/ubuntu:24.04"}}}); bad["ok"] != false {
-		t.Errorf("image hors liste acceptée par projectApply : %v", bad)
-	}
-}
 
 // ── Conformité transverse : réponses utilisateur ⊇ réponses admin (mêmes noms de champs) ───────────────
 

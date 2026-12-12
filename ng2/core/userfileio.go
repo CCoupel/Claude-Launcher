@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os/exec"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -78,25 +76,15 @@ func (e Engine) companionErr(cause error) error {
 	return errors.New("compagnon de fichiers du backend « " + shortName(e.B.Name) + " » : " + ScrubMessage(cause.Error()))
 }
 
-// readProjectFile : lit un fichier du dossier d'un projet (≤ max octets) PAR LE COMPAGNON. Compagnon indisponible : si le conteneur du projet tourne (ouverture, F5), lecture de repli EN LECTURE SEULE par exec dans
-// ce conteneur — Ouvrir ne dépend pas du compagnon ; sinon refus nommé du compagnon. found faux : fichier absent.
-func (e Engine) readProjectFile(abs string, max int) (b []byte, found bool, err error) {
+// readProjectFile / writeProjectFile : lecture et écriture d'un fichier du dossier d'un projet d'après son chemin /space/PROJETS/<cat>/<proj>/<rel>, par l'interface fichiers (Engine.Files).
+func (e Engine) readProjectFile(abs string, max int) ([]byte, bool, error) {
 	cat, proj, rel, ok := projectRel(abs)
 	if !ok {
 		return nil, false, errors.New("chemin hors du dossier d'un projet")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), userCmdTimeout)
 	defer cancel()
-	if uerr := e.companionUsable(ctx); uerr != nil {
-		if st := e.CompanionStatus(); st.Kind == "starting" || st.Kind == "absent" || st.ErrKind == "unreachable" { // pool refusé, erreur, pause : tout est refusé, aucune lecture de repli
-			if fb, ffound, ferr := e.readFileInContainer(e.ObjectName(cat, proj), abs, max); ferr == nil {
-				return fb, ffound, nil
-			}
-		}
-		return nil, false, uerr
-	}
-	uid, gid := e.B.runAs()
-	b, err = e.CompanionReadFile(ctx, int(uid), int(gid), cat, proj, rel)
+	b, err := e.Files().Read(ctx, cat, proj, rel)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, false, nil
@@ -109,24 +97,6 @@ func (e Engine) readProjectFile(abs string, max int) (b []byte, found bool, err 
 	return b, true, nil
 }
 
-// readFileInContainer : lecture de repli par exec dans le conteneur du projet (Ouvrir/F5 ne dépendent pas du compagnon). Échec d'exec : fichier absent (comme avant) ; conteneur arrêté : l'appelant garde le refus du compagnon.
-func (e Engine) readFileInContainer(obj, abs string, max int) ([]byte, bool, error) {
-	if _, running, ok := e.UserBootState(obj); !ok || !running {
-		return nil, false, errors.New("conteneur du projet arrêté")
-	}
-	b, err := e.execOut(obj, userReadTimeout, int64(max)+1, nil, "sh", "-c", `[ ! -L "$1" ] || exit 4; [ -f "$1" ] || exit 3; head -c $2 -- "$1"`, "sh", abs, strconv.Itoa(max+1))
-	var ee *exec.ExitError
-	switch {
-	case err == nil || errors.Is(err, ErrOutputTooLarge):
-		return b, true, nil
-	case errors.As(err, &ee) && ee.ExitCode() == 3:
-		return nil, false, nil // fichier absent
-	}
-	return nil, false, err // erreur d'exec ou lecture : jamais « absent »
-}
-
-// writeProjectFile : écrit un fichier du dossier d'un projet PAR LE COMPAGNON, sous le verrou d'écriture du projet ; expectSum : condensé attendu ("" aucun, CompanionExpectAbsent, sha256 du contenu
-// lu). Compagnon indisponible : refus nommé, JAMAIS d'écriture de repli.
 func (e Engine) writeProjectFile(abs string, content []byte, max int, expectSum string) error {
 	cat, proj, rel, ok := projectRel(abs)
 	if !ok {
@@ -137,16 +107,7 @@ func (e Engine) writeProjectFile(abs string, content []byte, max int, expectSum 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), userCmdTimeout+projectLockWait)
 	defer cancel()
-	if uerr := e.companionUsable(ctx); uerr != nil {
-		return uerr // jamais d'écriture hors compagnon (décision GATE 2, P5) : refus nommé
-	}
-	unlock, err := LockProjectFiles(ctx, ProjectFileKey(e.B.uid, e.B.Name, cat, proj), projectLockWait)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	uid, gid := e.B.runAs()
-	return e.CompanionWriteFile(ctx, int(uid), int(gid), cat, proj, rel, content, expectSum)
+	return e.Files().Write(ctx, cat, proj, rel, content, expectSum)
 }
 
 // projectLockWait : attente du verrou d'écriture d'un projet.
@@ -184,7 +145,7 @@ func SetCompanionCreateWaitForTest(wait, every time.Duration) func() {
 // awaitCompanion : le compagnon est créé s'il manque puis ATTENDU jusqu'à Usable(), dans la limite de companionCreateWait ; progression visible, annulable par ctx ; un état terminal (erreur, pause, refus) ou le délai
 // = erreur nommée (rien n'a été créé). Appelé AVANT toute création d'objet du projet.
 func (e Engine) awaitCompanion(ctx context.Context, progress func(string, int)) error {
-	if !e.B.user || e.B.uid == "" {
+	if !e.B.owned() || e.B.uid == "" {
 		return nil
 	}
 	if st := e.RefreshCompanionState(ctx); st.Usable() {

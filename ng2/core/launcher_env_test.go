@@ -14,6 +14,7 @@ func TestLauncherEnv(t *testing.T) {
 	proj := t.TempDir()
 	_ = os.MkdirAll(filepath.Join(proj, ".claude-launcher"), 0o755)
 	_ = os.WriteFile(EnvPath(proj), []byte("image: debian:12\npackages: [git, make]\npackages_by_manager: {apt: [libssl-dev]}\nsetup: [\"echo projet\"]\non_start: [\"echo start\"]\n"), 0o644)
+	approveEnvTest(t, proj)
 
 	// sans env.yaml du launcher : rien ne change
 	base, _ := LoadEnv(proj)

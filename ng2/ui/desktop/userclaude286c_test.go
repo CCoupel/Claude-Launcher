@@ -21,7 +21,7 @@ const claudeCanary286 = "sk-ant-oat01-CANARYCLAUDE286-abcdefghijklmnopqrstuvwxyz
 // claudeVault286 : dépose le jeton claude dans le coffre de l'utilisateur (vault/_claude/token, 0600) sans vérification réseau.
 func claudeVault286(t *testing.T, uid, token string) string {
 	t.Helper()
-	sp, _ := core.UserSpace(uid)
+	sp, _ := core.NewIdentity(uid)
 	d := filepath.Join(sp.VaultDir(), "_claude")
 	if err := os.MkdirAll(d, 0o700); err != nil {
 		t.Fatal(err)
@@ -89,9 +89,9 @@ func TestClaude286cTokenInEveryProjectSession(t *testing.T) {
 	}
 }
 
-func mustSpace286(t *testing.T) core.Space {
+func mustSpace286(t *testing.T) core.Identity {
 	t.Helper()
-	sp, err := core.UserSpace("github-1111")
+	sp, err := core.NewIdentity("github-1111")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestClaude286cSetRefusedWritesNothing(t *testing.T) {
 	if !refused || strings.Contains(msg, "CANARYCLAUDE286") {
 		t.Errorf("jeton non vérifié : %v %q (refus nommé sans la valeur attendu)", res, e)
 	}
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	if _, err := os.Stat(filepath.Join(sp.VaultDir(), "_claude", "token")); err == nil {
 		t.Error("jeton écrit malgré le refus de vérification")
 	}
@@ -201,7 +201,7 @@ func TestClaude286cStatusNeverValueAndIsolation(t *testing.T) {
 	if _, _, e := u.call(t, "alice", "claudeTokenDelete", map[string]any{}); e != "" {
 		t.Errorf("suppression : %q", e)
 	}
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	if _, err := os.Stat(filepath.Join(sp.VaultDir(), "_claude", "token")); err == nil {
 		t.Error("fichier du jeton toujours là après suppression")
 	}

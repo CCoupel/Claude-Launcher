@@ -17,12 +17,12 @@ import (
 
 const specPAT281 = "ghp_SPECPAT0123456789abcdefghijklmnopq"
 
-func spec281Space(t *testing.T) Space {
+func spec281Space(t *testing.T) Identity {
 	t.Helper()
 	unixOnly(t)
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	t.Setenv("CL_CACHE_DIR", t.TempDir())
-	sp, err := UserSpace("github-77")
+	sp, err := NewIdentity("github-77")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func spec281OK(t *testing.T) {
 	spec281Github(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"login":"alice"}`)) })
 }
 
-func spec281Set(sp Space) (PatSetResult, error) {
+func spec281Set(sp Identity) (PatSetResult, error) {
 	return sp.PatSet(context.Background(), specPAT281, "alice", SecretWrite{Source: "test"})
 }
 

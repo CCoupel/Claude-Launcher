@@ -34,7 +34,7 @@ func sp255Gh(t *testing.T, ids map[string]int64) {
 
 func sp255Server(t *testing.T) *px172 {
 	t.Helper()
-	sp255Gh(t, map[string]int64{"alice": 1111, "bob": 2222})
+	sp255Gh(t, map[string]int64{"alice": 1111, "bob": 2222, "ccoupel": 3333}) // v8 : l'admin GitHub est une identité github-<id> (ResolveUID)
 	px172Env(t)
 	t.Setenv("CL_AUTH_USERS", "alice,bob")
 	return px172Start(t, false)
@@ -58,24 +58,20 @@ func sp255Result(t *testing.T, v map[string]any) map[string]any {
 	return r
 }
 
-// L'admin garde le comportement v7.0.0 : son arbre de projets, ses fichiers de configuration, pas d'espace vide.
-func TestSpaces255AdminComportementV700Inchange(t *testing.T) {
+// v8 : l'admin a SON instance (« space »), ses projets sont ceux de son identité (plus l'arbre commun de la racine) et il garde les écrans d'Administration.
+func TestSpaces255AdminAUneInstanceEtGardeLAdministration(t *testing.T) {
 	s := sp255Server(t)
 	r := sp255Result(t, sp255Call(t, s, "ccoupel", "init", `{}`))
-	rows, _ := r["state"].(map[string]any)["rows"].([]any)
-	if !strings.Contains(fmt.Sprint(rows), "alpha") {
-		t.Errorf("l'admin ne voit plus ses projets : %v", rows)
-	}
-	if sp, ok := r["space"].(map[string]any); ok && sp["empty"] == true {
-		t.Errorf("l'admin dans un espace vide : %v", sp)
+	if _, ok := r["space"].(map[string]any); !ok {
+		t.Errorf("l'admin n'a pas d'instance (space) : %v", r)
 	}
 	files, _ := sp255Call(t, s, "ccoupel", "configFiles", `{}`)["result"].([]any)
 	if len(files) < 2 {
 		t.Errorf("l'admin n'a plus tous ses fichiers de configuration : %v", files)
 	}
-	// compte local admin@local : même espace
+	// compte local admin@local : sa propre instance (local-admin), jamais celle de ccoupel
 	loc, st := s.call("admin@local", px172Int, `{"method":"init","args":{}}`)
-	if st != 200 || !strings.Contains(fmt.Sprint(loc), "alpha") {
+	if st != 200 || strings.Contains(fmt.Sprint(loc), "alpha") {
 		t.Errorf("admin@local : %d %v", st, loc)
 	}
 }

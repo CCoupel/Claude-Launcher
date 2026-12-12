@@ -96,6 +96,7 @@ func TestBackendsAndAssignment(t *testing.T) {
 		t.Errorf("sans env.yaml : %s", b.Name)
 	}
 	_ = os.WriteFile(EnvPath(proj), []byte("image: debian:12\nprefer: pod\npackages: [jq]\nsetup: ['echo ok']\n"), 0o644)
+	approveEnvHere(t, proj)
 	if b := ProjectBackend(proj); b.Name != "pod" {
 		t.Errorf("prefer : %s", b.Name)
 	}
@@ -106,6 +107,7 @@ func TestBackendsAndAssignment(t *testing.T) {
 		t.Errorf("affectation host : %s", b.Name)
 	}
 	_ = os.WriteFile(EnvPath(proj), []byte("image: debian:12\n"), 0o644)
+	approveEnvHere(t, proj)
 	_ = WriteAssignment(proj, "pod")
 	if b := ProjectBackend(proj); b.Name != "pod" {
 		t.Errorf("affectation : %s", b.Name)
@@ -253,6 +255,7 @@ func TestLaunchBackendNoFallback(t *testing.T) {
 	p := filepath.Join(h, "proj")
 	_ = os.MkdirAll(filepath.Join(p, ".claude-launcher"), 0o755)
 	_ = os.WriteFile(EnvPath(p), []byte("image: docker.io/library/debian:12\n"), 0o644)
+	approveEnvHere(t, p)
 
 	_ = WriteAssignment(p, "pod")
 	if b, err := LaunchBackend(p); err != nil || b.Name != "pod" {

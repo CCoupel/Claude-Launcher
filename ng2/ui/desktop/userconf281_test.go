@@ -134,7 +134,7 @@ func TestUserConf281NeverReadsAdminConf(t *testing.T) {
 func TestUserConf281ReservedKeysRefused(t *testing.T) {
 	s := ed255Start(t)
 	confBefore, _ := adminConf281(t)
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	for _, k := range userConf281Reserved {
 		raw, errMsg, res := apply281(t, s, "alice", "config.conf", set281(k, "x"))
 		msg, refused := ed255Refusal(res, errMsg)
@@ -159,7 +159,7 @@ func TestUserConf281ReservedKeysRefused(t *testing.T) {
 func TestUserConf281WriteIsolated(t *testing.T) {
 	s := ed255Start(t)
 	confBefore, envBefore := adminConf281(t)
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	if err := sp.SaveSettings(core.UserSettings{GithubToken: core.GithubTokenOAuth}); err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestUserConf281ExtraEnvsReserved(t *testing.T) {
 func TestUserConf281EnvYaml(t *testing.T) {
 	s := ed255Start(t)
 	_, envBefore := adminConf281(t)
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	save := func(content string) (string, map[string]any, string) {
 		raw, errMsg, res := ed255Do(t, s, "alice", "configSave", map[string]any{"kind": "env.yaml", "content": content, "mtime": ""})
 		return raw, res, errMsg
@@ -295,7 +295,7 @@ func TestUserConf281SpaceSchema(t *testing.T) {
 	s := ed255Start(t)
 	apply281(t, s, "alice", "config.conf", set281("RESUME_MODE", "never"))
 	ed255Do(t, s, "alice", "configSave", map[string]any{"kind": "env.yaml", "content": "packages:\n  - jq\n", "mtime": ""})
-	sp, _ := core.UserSpace("github-1111")
+	sp, _ := core.NewIdentity("github-1111")
 	es, _ := os.ReadDir(sp.Dir())
 	allowed := map[string]bool{"backends.yaml": true, "vault": true, "config.json": true, "env.yaml": true, "traces.json": true, "approval.key": true, "approval.json": true, ".lock": true}
 	for _, e := range es {

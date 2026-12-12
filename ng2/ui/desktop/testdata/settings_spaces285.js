@@ -1,6 +1,7 @@
 // #285 (C8, maquette M1 A) : onglets d'espace et rail de la fenêtre de réglages par rôle ; Launcher scindé (communs / Plateforme). settings.js RÉEL sous node.
 // Usage : node settings_spaces285.js settings.js
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const ADMIN = { admin: false, login: 'ccoupel', backends: [], administration: true }; // v8 : l'admin est une identité à capacités (plus de `space` absent)
 const byId = {};
 class N {
   constructor(t) { this.tag = t; this.children = []; this.className = ''; this._id = ''; this._tc = ''; this.disabled = false; this.value = ''; this.style = {}; this.dataset = {};
@@ -20,7 +21,7 @@ const ctx = {
   el: (t, c, x) => { const n = new N(t); if (c) n.className = c; if (x != null) n.append(String(x)); return n; },
   $: (id) => byId[id] || new N('x'),
   r1Gate: (x) => x, flash() {}, openModal() {}, closeModal() {}, S: { snap: { rows: [] } }, effectBubble: () => null, isWebClient: () => true, canReveal: () => false,
-  whoSpace: null, whoUser: { login: 'admin@local' }, call: async () => ({}),
+  whoSpace: ADMIN, adminCaps: () => !!(ctx.whoSpace && ctx.whoSpace.administration), whoUser: { login: 'admin@local' }, call: async () => ({}),
 };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, ST_RAIL, stSpaceOf, stRenderRail, stRenderSpaces, stUserPageAllowed, stPageConf, stUserEntry };', ctx);
@@ -30,7 +31,7 @@ const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', 
 const find = (n, f, out = []) => { walk(n, (x) => { if (f(x)) out.push(x); }); return out; };
 const labels = (root, cls) => find(root, (n) => new RegExp('\\b' + cls + '\\b').test(n.className || '')).map((n) => n.text().trim());
 const draw = (admin, page, project) => {
-  ctx.whoSpace = admin ? null : { admin: false, login: 'alice', backends: [] }; ST.project = project || ''; ST.page = page; ST.space = stSpaceOf(page);
+  ctx.whoSpace = admin ? ADMIN : { admin: false, login: 'alice', backends: [] }; ST.project = project || ''; ST.page = page; ST.space = stSpaceOf(page);
   const rail = new N('div'), tabs = new N('div'); byId.strail = rail; byId.stspaces = tabs; byId.stpath = new N('span'); stRenderRail();
   return { tabs: labels(tabs, 'stsp'), rail: labels(rail, 'ri'), groups: labels(rail, 'rg') };
 };
@@ -56,7 +57,7 @@ check('page → espace', () => { assert.strictEqual(stSpaceOf('plateforme'), 'ad
 const mk = (key, label, group) => ({ key, label, group, type: 'bool', editable: true, set: false, value: '', default: '', help: '' });
 const model = { groups: [{ id: 'layout', label: 'Mise en page' }, { id: 'projets', label: 'Projets' }, { id: 'github', label: 'GitHub' }], unrecognized: [],
   settings: [mk('CLAUDE_DISABLE_MOUSE', 'Souris', 'layout'), mk('GITHUB_DIR', 'Dossier des projets', 'projets'), mk('GITHUB_TOKEN', 'Jeton GitHub (admin)', 'github')] };
-const confText = (page) => { ctx.whoSpace = null; ST.page = page; ST.docs = { conf: { loading: false, model, exists: true, d: { v: {}, reset: {}, token: '', tokenDel: false }, o: { v: {} } } }; const p = new N('div'); stPageConf(p); return p.text(); };
+const confText = (page) => { ctx.whoSpace = ADMIN; ST.page = page; ST.docs = { conf: { loading: false, model, exists: true, d: { v: {}, reset: {}, token: '', tokenDel: false }, o: { v: {} } } }; const p = new N('div'); stPageConf(p); return p.text(); };
 check('Launcher admin : clés communes seulement, pas de boîte GitHub utilisateur', () => { const t = confText('launcher'); assert.ok(/Souris/.test(t) && !/Dossier des projets/.test(t) && !/Jeton GitHub \(admin\)/.test(t) && !/Source du jeton/.test(t), t.slice(0, 300)); });
 check('Plateforme admin : clés réservées seulement', () => { const t = confText('plateforme'); assert.ok(/Dossier des projets/.test(t) && /Jeton GitHub \(admin\)/.test(t) && !/Souris/.test(t), t.slice(0, 300)); });
 if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');

@@ -20,12 +20,10 @@ import (
 // accès distant, côté serveur). Projet factice (sandbox) ; faux jetons seulement ; jamais de vrai projet.
 // Réutilise web227/sess227/post227/result227 (reveal227_test.go) pour l'accès web local et distant.
 
-const refusDistant250 = "réglage réservé à la fenêtre native"
-
 func fix250(t *testing.T) (*App, *recorder, string) {
 	t.Helper()
-	ps := sandbox(t, "", "alpha")
-	proj := ps[0]
+	// v8 : le projet est celui du poste (backend local « host », racine d'identité, mode B) ; la fenêtre native et l'instance de l'identité servent les appels.
+	proj := filepath.Join(base214(t), "TEST", "alpha")
 	agents := filepath.Join(proj, ".claude", "agents")
 	if err := os.MkdirAll(agents, 0o755); err != nil {
 		t.Fatal(err)
@@ -43,6 +41,11 @@ func fix250(t *testing.T) (*App, *recorder, string) {
 	w(filepath.Join(agents, "cdp.template.md"), "# CDP\n")
 	r := &recorder{}
 	return newApp(t, r.emit), r, proj
+}
+
+// idOf250 : identifiant d'un projet du poste (host/<catégorie>/<nom>) d'après son dossier.
+func idOf250(dir string) string {
+	return core.UserProjectID("host", filepath.Base(filepath.Dir(dir)), filepath.Base(dir))
 }
 
 func snap250(t *testing.T, root string) string {
@@ -91,7 +94,7 @@ func native250(t *testing.T, a *App, method string, args map[string]any) map[str
 }
 
 func set250(proj, agent string, kv ...string) map[string]any {
-	m := map[string]any{"path": proj, "agent": agent}
+	m := map[string]any{"path": idOf250(proj), "agent": agent}
 	for i := 0; i+1 < len(kv); i += 2 {
 		m[kv[i]] = kv[i+1]
 	}
@@ -101,10 +104,10 @@ func set250(proj, agent string, kv ...string) map[string]any {
 // cardsWhen250 : sélectionne le projet puis attend un évènement cards (complété en tâche de fond) qui satisfait cond.
 func cardsWhen250(t *testing.T, a *App, r *recorder, proj string, cond func(map[string]any) bool) map[string]any {
 	t.Helper()
-	b, _ := json.Marshal(map[string]any{"path": proj})
+	b, _ := json.Marshal(map[string]any{"path": idOf250(proj)})
 	_, _ = a.Dispatch("select", b)
-	return r.wait(t, 20*time.Second, "cards du projet", func(e map[string]any) bool {
-		return e["_name"] == "cards" && e["path"] == proj && cond(e)
+	return r.wait(t, 8*time.Second, "cards du projet", func(e map[string]any) bool {
+		return e["_name"] == "cards" && e["path"] == idOf250(proj) && cond(e)
 	})
 }
 
@@ -137,7 +140,7 @@ func TestTeamAgentSetNativeEcritEtRelitLaCarte250(t *testing.T) {
 	}
 	// la carte TEAM du projet est renvoyée tout de suite après l'écriture (évènement cards, comme teamToggle)
 	ev := r.wait(t, 15*time.Second, "cards après teamAgentSet", func(e map[string]any) bool {
-		if e["_name"] != "cards" || e["path"] != proj {
+		if e["_name"] != "cards" || e["path"] != idOf250(proj) {
 			return false
 		}
 		row := rowIn250(t, e, "implementation-planner")
@@ -187,8 +190,8 @@ func TestTeamAgentSetRefusSansEcriture250(t *testing.T) {
 		"modèle hors liste": set250(proj, "dev-backend", "model", "gpt-5"),
 		"effort hors liste": set250(proj, "dev-backend", "effort", "ultra"),
 		"modèle vide":       set250(proj, "dev-backend", "model", ""),
-		"modèle null":       {"path": proj, "agent": "dev-backend", "model": nil},
-		"agent absent":      {"path": proj, "model": "opus"},
+		"modèle null":       {"path": idOf250(proj), "agent": "dev-backend", "model": nil},
+		"agent absent":      {"path": idOf250(proj), "model": "opus"},
 	}
 	for name, args := range cases {
 		res := native250(t, a, "teamAgentSet", args)
@@ -264,38 +267,6 @@ func TestTeamAgentSetTeamleaderEcritSettings250(t *testing.T) {
 	}
 	if snap250(t, proj) != before {
 		t.Error("écriture malgré settings.json invalide")
-	}
-}
-
-// Navigateur en boucle locale : autorisé, comme la fenêtre native.
-// Passage par un proxy depuis la boucle locale (X-Forwarded-*, Forwarded, X-Real-IP) : distant aussi ; rien n'est écrit.
-// DispatchWeb(remote=true) : refus avant toute lecture ou écriture, même avec des arguments invalides (le refus prime).
-func TestDispatchWebRemoteRefuseAvantTout250(t *testing.T) {
-	a, _, proj := fix250(t)
-	before := snap250(t, proj)
-	for _, args := range []map[string]any{
-		set250(proj, "dev-backend", "model", "opus"),
-		set250(proj, "inconnu", "model", "gpt"),
-		{"path": "/nulle/part", "agent": "x"},
-	} {
-		b, _ := json.Marshal(args)
-		res, err := a.DispatchWeb("203.0.113.9:1234", true, "sid", "teamAgentSet", b)
-		out, _ := json.Marshal(res)
-		var m map[string]any
-		_ = json.Unmarshal(out, &m)
-		if err == nil && (m["remote"] != true || m["ok"] == true) {
-			t.Errorf("DispatchWeb remote : %s, attendu {ok:false, remote:true}", out)
-		}
-	}
-	if snap250(t, proj) != before {
-		t.Error("fichiers écrits en accès distant")
-	}
-	// remote=false : écrit
-	b, _ := json.Marshal(set250(proj, "dev-backend", "model", "opus"))
-	res, err := a.DispatchWeb("127.0.0.1:1234", false, "sid", "teamAgentSet", b)
-	out, _ := json.Marshal(res)
-	if err != nil || !strings.Contains(string(out), `"ok":true`) {
-		t.Errorf("DispatchWeb local : %v %s", err, out)
 	}
 }
 

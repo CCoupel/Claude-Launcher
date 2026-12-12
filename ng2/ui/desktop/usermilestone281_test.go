@@ -30,7 +30,7 @@ func ms281Setup(t *testing.T, mode string, withPAT, withOAuth bool, res func() (
 	unixOnly(t) // coffre 0600 : mode serveur utilisateur, pas sous Windows
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	t.Setenv("CL_CACHE_DIR", t.TempDir())
-	sp, err := core.UserSpace("github-7")
+	sp, err := core.NewIdentity("github-7")
 	if err != nil {
 		t.Fatal(err)
 	}

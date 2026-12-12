@@ -11,7 +11,7 @@ import (
 func TestLoginDeLUtilisateurSansCourse284(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	t.Setenv("CL_CACHE_DIR", t.TempDir())
-	sp, err := core.UserSpace("github-1111")
+	sp, err := core.NewIdentity("github-1111")
 	if err != nil {
 		t.Fatal(err)
 	}

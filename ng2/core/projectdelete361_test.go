@@ -26,7 +26,7 @@ func TestGuardDeleteDirDepth361(t *testing.T) {
 			t.Errorf("%s accepté à une autre profondeur : %v", d, err)
 		}
 	}
-	if err := GuardDeleteDir(ctx, LocalDeleteFS{}, filepath.Join(root, "cat"), []string{root}, nil); err != nil {
+	if err := GuardDeleteDirDepth(ctx, LocalDeleteFS{}, filepath.Join(root, "cat"), []string{root}, nil, 0); err != nil {
 		t.Errorf("sans profondeur imposée, le comportement ne change pas : %v", err)
 	}
 }

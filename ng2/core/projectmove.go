@@ -681,36 +681,6 @@ func MoveProject(env MoveEnv, path string, target MoveTarget) MoveResult {
 	return runMove(env, e)
 }
 
-// ResumeMove : reprend un déplacement inachevé (rejoue depuis l'étape en échec).
-func ResumeMove(env MoveEnv, path string) MoveResult {
-	e := findEntry(path)
-	if e == nil {
-		return MoveResult{Msg: "aucun déplacement inachevé"}
-	}
-	unlock, lerr := lockProjectsForMove(e.From, e.To)
-	if lerr != nil {
-		return MoveResult{Msg: "reprise impossible : " + lerr.Error()}
-	}
-	defer unlock()
-	e.State, e.Failed, e.Msg = "running", "", ""
-	_ = saveEntry(e)
-	return runMove(env, e)
-}
-
-// CancelMove : annule un déplacement inachevé (retour arrière des étapes faites).
-func CancelMove(env MoveEnv, path string) MoveResult {
-	e := findEntry(path)
-	if e == nil {
-		return MoveResult{Msg: "aucun déplacement inachevé"}
-	}
-	unlock, lerr := lockProjectsForMove(e.From, e.To)
-	if lerr != nil {
-		return MoveResult{Msg: "annulation impossible : " + lerr.Error()}
-	}
-	defer unlock()
-	return rollback(env, e, "", errors.New("annulé"))
-}
-
 // MoveBlockersExceptPending : blockers hors « déplacement inachevé » (reprise / abandon : seul le journal est attendu).
 func MoveBlockersExceptPending(env MoveEnv, path string) []string {
 	out := []string{}
@@ -782,16 +752,6 @@ func AbortMoveID(env MoveEnv, id string) MoveResult {
 		r.OK, r.Path, r.Key, r.Step, r.Msg = true, e.From, CtrName(e.From), "", ""
 	}
 	return r
-}
-
-func findEntry(path string) *MoveEntry {
-	for _, e := range readMovesCached() {
-		if e.From == path || e.To == path {
-			c := e
-			return &c
-		}
-	}
-	return nil
 }
 
 func has(list []string, s string) bool {
@@ -990,7 +950,15 @@ func doStep(env MoveEnv, e *MoveEntry, step string) error {
 func undoStep(env MoveEnv, e *MoveEntry, step string) error {
 	switch step {
 	case MoveStepDir:
-		return undoMoveDir(env, e)
+		if err := undoMoveDir(env, e); err != nil {
+			return err
+		}
+		// l'approbation suit le dossier : le retour arrière de « trust » (qui précède celui de « dir ») ne trouvait pas encore le dossier à
+		// l'origine ; le sceau, relié à To, est rebranché sur From maintenant que le dossier y est (sceau absent, forgé ou périmé : rien n'est relié)
+		if _, err := MoveTrustEntry(e.To, e.From); err != nil && !errors.Is(err, ErrTrustBroken) {
+			return err
+		}
+		return nil
 	case MoveStepAssign:
 		return moveAssignment(e.To, e.From)
 	case MoveStepConf:
@@ -998,11 +966,7 @@ func undoStep(env MoveEnv, e *MoveEntry, step string) error {
 	case MoveStepHistory:
 		return moveHistory(env, e.To, e.From)
 	case MoveStepTrust:
-		_, err := MoveTrustEntry(e.To, e.From)
-		if errors.Is(err, ErrTrustBroken) && !HasEnv(e.From) {
-			return nil
-		}
-		return err
+		return nil // rebranché par l'annulation de « dir » : le dossier n'est pas encore revenu à l'origine ici
 	}
 	return nil
 }

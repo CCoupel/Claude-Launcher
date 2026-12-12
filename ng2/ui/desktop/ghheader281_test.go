@@ -12,13 +12,13 @@ import (
 
 // #281 : X-Forwarded-Access-Token n'est lu que si le drapeau du chart est posé, pour un rôle user (ni admin ni admin@local), en exactement une valeur valide.
 func TestCaptureJetonDeConnexion281(t *testing.T) {
-	sp := core.Space{UID: "github-7"}
-	user := core.Identity{Login: "alice", Role: core.RoleUser}
+	sp := core.Identity{ID: "github-7"}
+	user := core.Principal{Login: "alice", Role: core.RoleUser}
 	cases := []struct {
 		name  string
 		flag  string
-		id    core.Identity
-		space core.Space
+		id    core.Principal
+		space core.Identity
 		vals  []string
 		want  string
 	}{
@@ -27,8 +27,8 @@ func TestCaptureJetonDeConnexion281(t *testing.T) {
 		{"drapeau à 0", "0", user, sp, []string{"gho_OAUTHCANARY"}, ""},
 		{"deux valeurs", "1", user, sp, []string{"gho_a", "gho_b"}, ""},
 		{"forme invalide", "1", user, sp, []string{"gho a"}, ""},
-		{"admin", "1", core.Identity{Login: "root", Role: core.RoleAdmin}, core.AdminSpace(), []string{"gho_x"}, ""},
-		{"admin@local", "1", core.Identity{Login: core.LocalAdminLogin, Role: core.RoleAdmin}, core.AdminSpace(), []string{"gho_x"}, ""},
+		{"admin GitHub (v8 : même jeton de connexion que toute identité)", "1", core.Principal{Login: "root", Role: core.RoleAdmin}, core.Identity{ID: "github-7", Caps: core.AdminCaps}, []string{"gho_x"}, "gho_x"},
+		{"admin@local : aucun jeton de connexion", "1", core.Principal{Login: core.LocalAdminLogin, Role: core.RoleAdmin}, core.AdminIdentity(), []string{"gho_x"}, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -37,14 +37,14 @@ func TestCaptureJetonDeConnexion281(t *testing.T) {
 			r := httptest.NewRequest("GET", "/api/call", nil)
 			w.captureAccessToken(r, c.id, c.space, c.vals)
 			got := ""
-			if u := w.spaces.m[sp.UID]; u != nil {
+			if u := w.spaces.m[c.space.ID]; u != nil {
 				got = u.ghOAuth.Get()
 			}
 			if got != c.want {
 				t.Errorf("jeton gardé %q, attendu %q", got, c.want)
 			}
-			if c.want == "" && len(w.spaces.m) > 0 && c.space.Admin {
-				t.Error("instance créée pour un admin")
+			if c.want == "" && len(w.spaces.m) > 0 {
+				t.Error("instance créée sans jeton gardé")
 			}
 		})
 	}
@@ -54,7 +54,7 @@ func TestCaptureJetonDeConnexion281(t *testing.T) {
 func TestEtatJetonSansValeur281(t *testing.T) {
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	t.Setenv("CL_AUTH_PASS_ACCESS_TOKEN", "1")
-	u := &userSpace{sp: core.Space{UID: "github-7"}}
+	u := &userSpace{sp: core.Identity{ID: "github-7"}}
 	u.ghOAuth.Offer("gho_OAUTHCANARY", timeNow())
 	st := u.githubStatus()
 	b := strings.Join([]string{formatAny(st), formatAny(&u.ghOAuth)}, "|")

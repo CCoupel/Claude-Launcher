@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -64,7 +66,10 @@ type userDisc struct {
 type userProjects struct {
 	probing         probeCount               // lectures de backend (probeOnce) en cours
 	flight          map[string]chan struct{} // lectures synchrones en cours, par backend
-	gen             int                      // invalidate() l'incrémente : un résultat de sondage lancé avant n'écrase jamais une relecture plus récente
+	layoutAsk       map[string]string        // projets du poste : organisation demandée, pas encore écrite (la mise en page ne l'attend pas)
+	layoutSeq       map[string]uint64
+	layoutMu        map[string]*sync.Mutex
+	gen             int // invalidate() l'incrémente : un résultat de sondage lancé avant n'écrase jamais une relecture plus récente
 	pr              *core.Prober
 	mu              sync.Mutex
 	disc            map[string]*userDisc
@@ -216,6 +221,9 @@ func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendCo
 func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 	u.proj.probing.inc() // attendu à l'arrêt du serveur (spaceHub.releaseAll) : aucune lecture de backend ni trace rangée après lui
 	defer u.proj.probing.dec()
+	if b.Type == "host" { // backend LOCAL du poste (v8 §5.3) : l'arbre de l'identité par l'adaptateur local, pas de moteur ni de trace de conteneur
+		return u.probeHost(b)
+	}
 	began := time.Now()
 	var ps []core.UserProject
 	var derr error
@@ -244,7 +252,7 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 	}
 	if derr == nil {
 		for _, p := range ps {
-			v, undone := undoneAt.Load(undoneKey(u.sp.UID, b.Name, p.Category, p.Project))
+			v, undone := undoneAt.Load(undoneKey(u.sp.ID, b.Name, p.Category, p.Project))
 			if undone && v.(time.Time).After(began) { // lecture commencée avant que la création soit défaite : l'objet vu est déjà retiré, sa trace ne doit pas revenir (QA 6.2 sc.52.3)
 				continue
 			}
@@ -257,11 +265,49 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 	return &userDisc{at: time.Now(), projects: ps, err: derr, loaded: true, down: down}
 }
 
-func (p *userProjects) prober() *core.Prober {
-	if p.pr == nil {
-		p.pr = core.NewProber(userBackendClock)
+// hostFiles : l'interface fichiers du backend LOCAL « host » de cette identité (racine d'identité du poste) ; faux si l'instance n'est pas celle du poste.
+func (u *userSpace) hostFiles() (core.ProjectFiles, bool) {
+	st, err := core.ResolveStation()
+	if err != nil || st.Identity.ID != u.sp.ID || core.InCluster() {
+		return nil, false
 	}
-	return p.pr
+	return core.NewLocalFiles(st.Root), true
+}
+
+// probeHost : projets du backend « host » (ListProjects de l'adaptateur local) ; lecture seule, aucune trace.
+func (u *userSpace) probeHost(b core.BackendConf) *userDisc {
+	pf, ok := u.hostFiles()
+	if !ok {
+		return &userDisc{at: time.Now(), err: errors.New("backend local indisponible"), loaded: true}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	refs, err := pf.ListProjects(ctx)
+	if err != nil {
+		return &userDisc{at: time.Now(), err: err, loaded: true}
+	}
+	ps := make([]core.UserProject, len(refs))
+	live := hostSessions() // une seule interrogation de tmux pour tous les projets
+	st, _ := core.ResolveStation()
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 8) // lectures git bornées : un projet lent ne retient pas les autres
+	for i, r := range refs {
+		p := core.UserProject{Backend: b.Name, Kind: "host", Category: r.Cat, Project: r.Proj}
+		p.Running = live[hostSession(filepath.Join(st.Root, "PROJETS", r.Cat, r.Proj))]
+		ps[i] = p
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			cctx, ccancel := context.WithTimeout(ctx, 8*time.Second)
+			defer ccancel()
+			if card, err := pf.ReadCard(cctx, r.Cat, r.Proj); err == nil && card.IsRepo {
+				ps[i].Meta = &core.UserMeta{Branch: card.Branch, Dirty: card.Dirty, Ahead: card.Ahead, Behind: card.Behind, Head: card.VerLocal, Seen: time.Now()}
+			}
+		}()
+	}
+	wg.Wait()
+	return &userDisc{at: time.Now(), projects: ps, loaded: true}
 }
 
 func (u *userSpace) invalidate() {
@@ -414,6 +460,11 @@ func (u *userSpace) rows() []userRow {
 				r.Attention = attentionInfo(at)
 			}
 			r.Refreshing = u.isRefreshing(id)
+			if bn := u.legacyAssignment(b.Name, p.Category, p.Project); bn != "" { // affectation v7 : ligne marquée (même composant que les autres états), ouverture refusée
+				msg := legacyAssignmentMsg(bn)
+				r.FailKind, r.FailMsg = "legacy-assignment", msg
+				r.Dot = &core.Indicator{Icon: "⚠", Tone: core.ToneYellow, Text: msg}
+			}
 			r.CanForce, _, _ = core.ForceCloseable(userForceInput(pi, u.term(id), b.K8s(), ""))
 			if p.Meta != nil {
 				r.StateAt = p.Meta.Seen.UTC().Format(time.RFC3339)
@@ -569,7 +620,7 @@ func refusal(field, code, msg string) map[string]any {
 
 type userProjArgs struct {
 	Path, Backend, Project, Category, Name, Image, Repo string
-	Confirm                                             string
+	Confirm, ID                                         string
 	Pane, Data, Kind, Choice, SHA, Base                 string
 	NewCategory                                         bool
 	Binary                                              bool
@@ -597,6 +648,10 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 	case "cardsFor":
 		return u.cardFor(a.Path), nil
 	case "refresh", "refreshProject":
+		if method == "refresh" && a.Path == "" { // F5 : rafraîchissement global, l'état se recompose au prochain relevé
+			u.pushState()
+			return nil, nil
+		}
 		return u.refreshProject(a.Path)
 	case "projectPurge":
 		return u.projectPurge(a)
@@ -625,6 +680,8 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 			return map[string]any{"ok": false, "msg": msg}, nil
 		}
 		return map[string]any{"ok": true}, nil
+	case "teamAgentSet": // #250 : méthode COMMUNE (contrat v8 §11) — fichiers agents et settings.json du projet par l'interface fichiers, pour toute identité
+		return u.teamAgentSetUser(a, raw)
 	case "envTrustInfo":
 		return u.envTrustInfoUser(a.Path)
 	case "tools":
@@ -632,7 +689,7 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 	case "projectMoveInfo":
 		return u.projectMoveInfo(a)
 	case "projectMoveResume", "projectMoveAbort":
-		return u.projectMoveJournal()
+		return u.projectMoveJournal(method, a)
 	case "reattach":
 		return u.reattachUser(a.Path)
 	case "rescan":
@@ -686,7 +743,7 @@ func (u *userSpace) newInfo(path string) map[string]any {
 		keys[b.Name] = false // pas de clé SSH de clonage pour un utilisateur (jeton GitHub : LOT-3.3)
 	}
 	out := map[string]any{"roots": []string{userRootPath}, "bases": []BaseInfo{{Path: userRootPath}}, "default": userRootPath,
-		"auth": map[string]any{"token": false, "sshKey": keys}, "template": core.OrQ(core.ReadTrim(core.TplVersionPath())), "maxProjects": core.UserMaxProjects(), "count": u.projectCount()}
+		"auth": map[string]any{"token": u.hostCloneToken(), "sshKey": keys}, "template": core.OrQ(core.ReadTrim(core.TplVersionPath())), "maxProjects": core.UserMaxProjects(), "count": u.projectCount()}
 	images, idx := u.imageList()
 	_, _, defBe := u.sp.ImageChoices()
 	be := ""
@@ -746,6 +803,16 @@ func (u *userSpace) categories(backend string) []core.Category {
 			count[p.Category]++
 		}
 	}
+	if backend == "" || backend == core.HostBackendName { // dossiers de catégorie du poste, même vides
+		if root, ok := u.hostCategoriesRoot(); ok {
+			ents, _ := os.ReadDir(root)
+			for _, e := range ents {
+				if _, has := count[e.Name()]; !has && e.IsDir() && validHostName(e.Name()) {
+					count[e.Name()] = 0
+				}
+			}
+		}
+	}
 	if traces, err := u.sp.LoadTraces(); err == nil {
 		for _, t := range traces {
 			id := core.UserProjectID(t.Backend, t.Category, t.Project)
@@ -777,12 +844,23 @@ func (u *userSpace) categoryCreate(a userProjArgs) (any, error) {
 	if a.Base != "" && a.Base != userRootPath {
 		return map[string]any{"ok": false, "field": "base", "msg": "base inconnue"}, nil
 	}
-	if msg := core.ValidUserProjectName(a.Category); msg != "" {
+	if a.Backend == core.HostBackendName && !core.InCluster() { // dossiers du poste : leur nom réel
+		if !validHostName(a.Category) {
+			return map[string]any{"ok": false, "field": "category", "msg": "catégorie : nom de dossier invalide"}, nil
+		}
+	} else if msg := core.ValidUserProjectName(a.Category); msg != "" {
 		return map[string]any{"ok": false, "field": "category", "msg": msg}, nil
 	}
 	existed := false
-	for _, c := range u.categories("") {
+	for _, c := range u.categories(a.Backend) {
 		existed = existed || c.Path == a.Category
+	}
+	if a.Backend == core.HostBackendName && !existed { // dossiers du poste : la catégorie est un dossier réel (listée vide jusqu'à son 1er projet)
+		if root, ok := u.hostCategoriesRoot(); ok {
+			if err := os.MkdirAll(filepath.Join(root, a.Category), 0o755); err != nil {
+				return map[string]any{"ok": false, "field": "category", "msg": core.ScrubMessage(err.Error())}, nil
+			}
+		}
 	}
 	return map[string]any{"ok": true, "path": a.Category, "existed": existed}, nil
 }
@@ -797,6 +875,11 @@ func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 	source := a.Source
 	if source == "" {
 		source = "empty"
+	}
+	if a.Backend == core.HostBackendName {
+		if _, ok := u.hostFiles(); ok {
+			return u.hostCreate(a, source)
+		}
 	}
 	if a.Base != "" && a.Base != userRootPath {
 		return refusal("base", "invalid", "base inconnue"), nil
@@ -861,21 +944,6 @@ func (u *userSpace) precheckCreate(a userProjArgs, id string) map[string]any {
 		return refusal("", "limit", p.Msg)
 	}
 	return nil
-}
-
-// createRefusal : refus nommé d'une création.
-func (u *userSpace) createRefusal(err error) map[string]any {
-	u.invalidate() // une création en échec a pu créer puis défaire un objet : la découverte repart de zéro
-	var lim core.ErrProjectLimit
-	switch {
-	case errors.As(err, &lim):
-		return refusal("", "limit", lim.Msg)
-	case strings.Contains(err.Error(), "déjà ce nom"):
-		return refusal("name", "conflict", err.Error())
-	case strings.HasPrefix(err.Error(), "dépôt"):
-		return refusal("url", "invalid", err.Error())
-	}
-	return refusal("", "invalid", err.Error())
 }
 
 // finishCreate : arbre relu, projet ouvert (comme l'admin : le projet créé est lancé aussitôt).
@@ -955,7 +1023,7 @@ func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateO
 			var limit core.ErrProjectLimit
 			// refus de nom pris / de limite : l'objet et la trace existants sont ceux d'un AUTRE projet — jamais purgés. Les deux gestes ci-dessous ne sont pas atomiques avec une lecture en vol (marque « défait » puis purge) : une lecture qui rend l'objet avant son retrait peut ranger la trace, la prochaine lecture la reclasse « disparu » (Purger) — fenêtre de quelques ms, acceptée.
 			if !errors.As(err, &kept) && !errors.As(err, &limit) && !core.IsNameTaken(err) { // tout est défait (échec, annulation) : la trace rangée par une découverte pendant la création est effacée — sinon « introuvable » reste dans l'arbre (QA 6.2 sc.52.3)
-				markUndone(undoneKey(u.sp.UID, e.B.Name, a.Category, a.Name))
+				markUndone(undoneKey(u.sp.ID, e.B.Name, a.Category, a.Name))
 				_, _ = u.sp.PurgeProjectTrace(e.B.Name, a.Category, a.Name)
 			}
 			u.invalidate()
@@ -1032,7 +1100,7 @@ func (u *userSpace) proposeInit(path string) {
 	}
 	done := u.proposed[path]
 	u.proposedMu.Unlock()
-	if done || !t.user.e.InitProposalPending(t.user.cat, t.user.nm) {
+	if done || !t.initPending() {
 		return
 	}
 	u.proposedMu.Lock()
@@ -1046,7 +1114,7 @@ func (u *userSpace) proposeInit(path string) {
 // initProposalAnswer : run → « /init-project » est tapé dans le leader et le marqueur retiré ; sinon plus de proposition avant le prochain lancement.
 func (u *userSpace) initProposalAnswer(a userProjArgs) (any, error) {
 	t := u.term(a.Path)
-	if t == nil || t.user == nil || !t.user.e.InitProposalPending(t.user.cat, t.user.nm) {
+	if t == nil || t.user == nil || !t.initPending() {
 		return map[string]any{"ok": false, "msg": "aucune proposition en attente"}, nil
 	}
 	u.proposedMu.Lock()
@@ -1068,7 +1136,7 @@ func (u *userSpace) initProposalAnswer(a userProjArgs) (any, error) {
 	if why := t.input(leader, "/init-project\r"); why != "" {
 		return map[string]any{"ok": false, "msg": "saisie refusée : " + why}, nil
 	}
-	t.user.e.ClearInitProposal(t.user.cat, t.user.nm)
+	t.clearInitProposal()
 	return map[string]any{"ok": true}, nil
 }
 
@@ -1092,6 +1160,11 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 	u.pushState() // la ligne passe en « rafraîchissement » (F5 désactivé)
 	userRefreshHook()
 	u.invalidate() // F5 : relecture immédiate du backend
+	if bn, cat, name, perr := core.ParseUserProjectID(id); perr == nil && bn == core.HostBackendName {
+		if _, ok := u.hostFiles(); ok {
+			return u.hostRefresh(id, cat, name)
+		}
+	}
 	e, p, _, found, err := u.findProject(id)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
@@ -1347,7 +1420,7 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 // exact puis sans casse, anciennes formes refusées (404, retirées en v7.2.0), autre espace 403, forme courte supprimée). Décision d'après la
 // DERNIÈRE découverte connue (jamais de commande vers le backend pour décider) : projet inconnu ou arrêté → 404 « projet arrêté » sans lecture ni démarrage.
 func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
-	id := strings.ToLower(u.loginName())
+	id := core.FilesSegment(u.sp, u.loginName())
 	entries := func(disc map[string]*userDisc) []core.FilesEntry {
 		var es []core.FilesEntry
 		for b, d := range disc {
@@ -1384,17 +1457,13 @@ func (u *userSpace) serveFiles(rw http.ResponseWriter, r *http.Request) {
 		http.NotFound(rw, r)
 		return
 	}
-	tag, _ := t.Entry.Tag.(filesTag)
-	if !tag.running {
-		http.Error(rw, "projet arrêté", http.StatusNotFound)
-		return
-	}
+	tag, _ := t.Entry.Tag.(filesTag) // projet ouvert OU fermé : le compagnon lit le stockage, pas le conteneur du projet
 	e, ok := u.engineFor(core.UserProjectID(tag.backend, t.Entry.Cat, t.Entry.Proj))
 	if !ok {
 		http.NotFound(rw, r)
 		return
 	}
-	e.ServeUserFile(rw, r, t.Entry.Cat, t.Entry.Proj, t.Sub, u.gateOf())
+	core.ServeProjectFile(rw, r, e.Files(), t.Entry.Cat, t.Entry.Proj, t.Sub, u.gateOf(), u.sp.ID)
 }
 
 // filesTag : ce que la découverte sait d'un projet pour /files.
@@ -1405,9 +1474,12 @@ type filesTag struct {
 
 // projectMove : renomme / déplace un projet du MÊME backend (dossier déplacé dans le conteneur, objet recréé aux nouveaux labels).
 func (u *userSpace) projectMove(a userProjArgs) (any, error) {
-	bn, cat, name, err := core.ParseUserProjectID(a.Path)
+	_, cat, name, err := core.ParseUserProjectID(a.Path)
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
+	}
+	if dir, isHost := u.hostProjectDir(a.Path[:strings.Index(a.Path, "/")], cat, name); isHost {
+		return u.hostProjectMove(a, cat, name, dir)
 	}
 	if _, _, ok := u.owned(a.Path); !ok {
 		return refusal("path", "invalid", "projet introuvable"), nil
@@ -1429,12 +1501,43 @@ func (u *userSpace) projectMove(a userProjArgs) (any, error) {
 	if msg := core.ValidUserProjectName(nn); msg != "" {
 		return refusal("name", "invalid", msg), nil
 	}
-	if err := u.sp.MoveProject(e, cat, name, nc, nn); err != nil {
-		return refusal("", "invalid", err.Error()), nil
+	if u.term(a.Path) != nil {
+		return refusal("", "invalid", "le projet est ouvert : fermez-le d'abord"), nil
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	return u.moveResult(u.sp.MoveProjectJournaled(ctx, e, cat, name, nc, nn)), nil
+}
+
+// moveResult : réponse de projectMove / projectMoveResume / projectMoveAbort (même forme que le déplacement de l'admin).
+func (u *userSpace) moveResult(r core.MoveResult) any {
 	u.invalidate()
 	u.pushState()
-	return map[string]any{"ok": true, "path": core.UserProjectID(bn, nc, nn)}, nil
+	if r.OK {
+		return map[string]any{"ok": true, "path": r.Path}
+	}
+	out := refusal("", "invalid", r.Msg)
+	out["rolledBack"], out["step"], out["state"] = r.RolledBack, r.Step, r.State
+	return out
+}
+
+// projectMoveJournal : « Reprendre » / « Annuler » un déplacement inachevé du journal de l'identité (même journal et même reprise pour toute identité).
+func (u *userSpace) projectMoveJournal(method string, a userProjArgs) (any, error) {
+	id := a.ID
+	if id == "" {
+		id = a.Path
+	}
+	engines := func(backend string) (core.Engine, bool) {
+		es, _, err := u.engines()
+		e, ok := es[backend]
+		return e, ok && err == nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	if method == "projectMoveAbort" {
+		return u.moveResult(u.sp.AbortMove(ctx, engines, id)), nil
+	}
+	return u.moveResult(u.sp.ResumeMove(ctx, engines, id)), nil
 }
 
 // lockDelete : verrou d'opération de fichiers du projet (le MÊME que les écritures par le compagnon, core.ProjectFileKey) : la suppression le prend en TryLock — refus immédiat nommé, jamais d'attente ;
@@ -1448,6 +1551,9 @@ func (u *userSpace) deleteTarget(id string) (core.DeleteTarget, string, string, 
 	bn, cat, name, err := core.ParseUserProjectID(id)
 	if err != nil {
 		return core.DeleteTarget{}, "", "", "", false
+	}
+	if dir, isHost := u.hostProjectDir(bn, cat, name); isHost {
+		return u.hostDeleteTarget(id, bn, cat, name, dir)
 	}
 	e, p, ok := u.owned(id)
 	hasObject := ok
@@ -1491,16 +1597,16 @@ func (u *userSpace) deleteTarget(id string) (core.DeleteTarget, string, string, 
 			return e.OpenNow(obj, p.Running) // état illisible : repli sur le cache
 		},
 		With: func(ctx context.Context, _ bool, fn func(context.Context, core.DeleteFS) error) error {
-			return fn(ctx, core.CompanionDeleteFS{E: e, Cat: cat, Proj: name})
+			return fn(ctx, e.Files().DeleteFS(cat, name))
 		},
-		Ready:     func(ctx context.Context) error { return e.CompanionDeleteReady(ctx) },
+		Ready:     func(ctx context.Context) error { return e.Files().DeleteReady(ctx) },
 		Resumed:   !hasObject,
 		LoadDirID: func() string { return u.sp.TraceDirID(bn, cat, name) },
 		SaveDirID: func(id string) error {
 			return u.sp.SetTraceDirID(bn, e.B.Type, e.ObjectName(cat, name), cat, name, id)
 		},
 		ValidName:    core.ValidUserProjectName,
-		Lock:         func() (func(), error) { return lockDelete(e.ProjectFilesKey(cat, name)) },
+		Lock:         func() (func(), error) { return lockDelete(e.Files().LockKey(cat, name)) },
 		RemoveObject: func(context.Context) error { return u.sp.DeleteProjectObject(e, cat, name) },
 		PurgeEntries: func() error { _, err := u.sp.PurgeProjectTrace(bn, cat, name); return err },
 	}
@@ -1578,15 +1684,6 @@ func (u *userSpace) secretMessages() map[string]string {
 				out[b.Name] = m
 			}
 		}
-	}
-	return out
-}
-
-// secretStates : forme de backendStates pour les backends dont un secret manque.
-func (u *userSpace) secretStates() map[string]any {
-	out := map[string]any{}
-	for n, m := range u.secretMessages() {
-		out[n] = map[string]any{"ok": false, "text": m, "code": core.SecretMissingCode}
 	}
 	return out
 }
@@ -1670,4 +1767,42 @@ func (c *probeCount) waitIdle(end time.Time) {
 			return
 		}
 	}
+}
+
+// teamAgentSetUser : réglage du modèle et de l'effort d'un teammate depuis la carte TEAM, par l'interface fichiers (core.SetAgentOverrideVia).
+func (u *userSpace) teamAgentSetUser(a userProjArgs, raw json.RawMessage) (any, error) {
+	var in struct {
+		Agent         string
+		Model, Effort json.RawMessage
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, fmt.Errorf("teamAgentSet : arguments invalides : %v", err)
+	}
+	_, cat, name, err := core.ParseUserProjectID(a.Path)
+	if err != nil {
+		return refusal("path", "invalid", err.Error()), nil
+	}
+	e, p, _, found, ferr := u.findProjectAny(a.Path) // backend local « host » compris : méthode commune à tous les backends
+	if ferr != nil || !found {
+		return refusal("path", "invalid", "projet introuvable"), nil
+	}
+	pf := u.filesOf(p.Backend, e)
+	model, err := optString(in.Model)
+	if err != nil {
+		return map[string]any{"ok": false, "msg": "modèle invalide"}, nil
+	}
+	effort, err := optString(in.Effort)
+	if err != nil {
+		return map[string]any{"ok": false, "msg": "effort invalide"}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	res, _ := core.SetAgentOverrideVia(ctx, pf, cat, name, in.Agent, model, effort)
+	if t := u.term(a.Path); t != nil {
+		t.resetRegistry()
+	}
+	if res.OK && u.emit != nil { // la carte TEAM est renvoyée tout de suite après l'écriture (comme teamToggle)
+		go u.emit("cards", u.cardFor(a.Path))
+	}
+	return res, nil
 }

@@ -11,10 +11,17 @@ import (
 
 func netpol(t *testing.T, o map[string][]m) m {
 	t.Helper()
-	if len(o["NetworkPolicy"]) != 1 {
-		t.Fatalf("%d NetworkPolicy, attendu 1", len(o["NetworkPolicy"]))
+	// v8 (#262) : les politiques « -projects* » s'ajoutent à celle du launcher
+	var out []m
+	for _, np := range o["NetworkPolicy"] {
+		if n, _ := get(np, "metadata", "name").(string); !strings.Contains(n, "-projects") {
+			out = append(out, np)
+		}
 	}
-	return o["NetworkPolicy"][0]
+	if len(out) != 1 {
+		t.Fatalf("%d NetworkPolicy du launcher, attendu 1", len(out))
+	}
+	return out[0]
 }
 
 func TestChartNetworkPolicyParDefaut200(t *testing.T) {
@@ -83,8 +90,11 @@ func TestChartNetworkPolicyDesactivable200(t *testing.T) {
 	v := clone(baseValues())
 	sub(v, "networkPolicy")["enabled"] = false
 	o := must(t, v)
-	if len(o["NetworkPolicy"]) != 0 {
-		t.Errorf("%d NetworkPolicy avec networkPolicy.enabled=false", len(o["NetworkPolicy"]))
+	// v8 (#262) : seules les politiques « -projects* » subsistent (interrupteur distinct)
+	for _, np := range o["NetworkPolicy"] {
+		if n, _ := get(np, "metadata", "name").(string); !strings.Contains(n, "-projects") {
+			t.Errorf("politique du launcher %q avec networkPolicy.enabled=false", n)
+		}
 	}
 }
 
@@ -186,14 +196,14 @@ func TestChartDelaiDArretAuMoins30s200(t *testing.T) {
 func TestChartNetworkPolicyPodSelector200(t *testing.T) {
 	needHelm(t)
 	o := must(t, baseValues())
-	from, _ := get(get(o["NetworkPolicy"][0], "spec", "ingress").([]any)[0], "from").([]any)
+	from, _ := get(get(netpol(t, o), "spec", "ingress").([]any)[0], "from").([]any)
 	if get(from[0], "podSelector", "matchLabels", "app.kubernetes.io/name") != "traefik" {
 		t.Errorf("podSelector du contrôleur absent par défaut : %v", from[0])
 	}
 	v := clone(baseValues())
 	v["networkPolicy"] = m{"ingressPodSelector": m{"app.kubernetes.io/name": "ingress-nginx"}}
 	o = must(t, v)
-	from, _ = get(get(o["NetworkPolicy"][0], "spec", "ingress").([]any)[0], "from").([]any)
+	from, _ = get(get(netpol(t, o), "spec", "ingress").([]any)[0], "from").([]any)
 	if get(from[0], "podSelector", "matchLabels", "app.kubernetes.io/name") != "ingress-nginx" {
 		t.Errorf("podSelector réglé non repris : %v", from[0])
 	}
@@ -205,7 +215,7 @@ func TestChartNetworkPolicyPortDuPod200(t *testing.T) {
 	v := clone(baseValues())
 	sub(v, "service")["port"] = 80
 	o := must(t, v)
-	ports, _ := get(get(o["NetworkPolicy"][0], "spec", "ingress").([]any)[0], "ports").([]any)
+	ports, _ := get(get(netpol(t, o), "spec", "ingress").([]any)[0], "ports").([]any)
 	p := get(ports[0], "port")
 	if p != "http" && p != 8080 && p != float64(8080) {
 		t.Errorf("port de la policy = %v avec service.port=80, attendu http ou 8080", p)

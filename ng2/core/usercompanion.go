@@ -24,7 +24,7 @@ const (
 	CompanionLabel = "cl.companion"
 	companionDef   = "cl.companion.def"
 	// CompanionSchema : version de schéma de la définition. Un launcher ne recrée JAMAIS un compagnon d'un schéma plus récent (modes poste : plusieurs launchers sur la même racine).
-	CompanionSchema = 1
+	CompanionSchema = 2 // v8 : montage <identité>/PROJETS (les compagnons 7.2.0, schéma 1, sont recréés)
 	// companionMount : dossier monté du stockage du backend.
 	companionMount = "/space/PROJETS"
 	// companionMarksDefault : dossier des marqueurs du démarrage (système de fichiers du compagnon, hors PROJETS/), lus pour la phase et les outils manquants.
@@ -45,12 +45,6 @@ func SetCompanionTimersForTest(drain, wait time.Duration) (restore func()) {
 	companionDrainMax, companionWaitMax = drain, wait
 	return func() { companionDrainMax, companionWaitMax = d, w }
 }
-
-// Modes de montage (entrent dans l'empreinte de définition : un moteur mis à jour repasse en sous-chemin à la recréation).
-const (
-	companionSub  = "sub"  // sous-chemin de volume PROJETS (docker ≥ 26, podman ≥ 5, k8s subPath)
-	companionFull = "full" // repli « moteur ancien » : volume entier sur /space, .claude visible (risque accepté, ADR 0002)
-)
 
 // Erreurs nommées (le texte n'est jamais celui du moteur).
 var (
@@ -73,17 +67,16 @@ func companionAudit(e Engine, event string, fields map[string]string) {
 
 // CompanionState : état exposé du compagnon (backendStates.companion).
 type CompanionState struct {
-	Kind          string   `json:"state"`                   // running | starting | error | paused | absent
-	Phase         string   `json:"phase,omitempty"`         // starting : « tools » (installation des outils standard)
-	ErrKind       string   `json:"kind,omitempty"`          // error : tools | image | storage | shared | unreachable | newer
-	Msg           string   `json:"msg,omitempty"`           // cause nommée, jamais le texte du moteur
-	Image         string   `json:"image,omitempty"`         //
-	Machine       string   `json:"machine,omitempty"`       // pool : machine du compagnon
-	ClaudeVisible bool     `json:"claudeVisible,omitempty"` // repli moteur ancien : .claude visible
-	GitMissing    bool     `json:"gitMissing,omitempty"`    // git absent après échec : suppression refusée
-	Missing       []string `json:"missing,omitempty"`       // outils standard absents (mention)
-	Since         string   `json:"since,omitempty"`         // RFC3339 : depuis quand l'état dure (vu par ce launcher)
-	RetryAt       string   `json:"retryAt,omitempty"`       // RFC3339 : prochain nouvel essai des outils standard (seulement avec Missing)
+	Kind       string   `json:"state"`                // running | starting | error | paused | absent
+	Phase      string   `json:"phase,omitempty"`      // starting : « tools » (installation des outils standard)
+	ErrKind    string   `json:"kind,omitempty"`       // error : tools | image | storage | shared | unreachable | newer
+	Msg        string   `json:"msg,omitempty"`        // cause nommée, jamais le texte du moteur
+	Image      string   `json:"image,omitempty"`      //
+	Machine    string   `json:"machine,omitempty"`    // pool : machine du compagnon
+	GitMissing bool     `json:"gitMissing,omitempty"` // git absent après échec : suppression refusée
+	Missing    []string `json:"missing,omitempty"`    // outils standard absents (mention)
+	Since      string   `json:"since,omitempty"`      // RFC3339 : depuis quand l'état dure (vu par ce launcher)
+	RetryAt    string   `json:"retryAt,omitempty"`    // RFC3339 : prochain nouvel essai des outils standard (seulement avec Missing)
 }
 
 // Usable : les lectures et écritures de fichiers sont possibles (en marche, ou git seul manquant).
@@ -172,6 +165,7 @@ const companionHead = `K="${CL_MARK:-` + companionMarksDefault + `}"; U="$CL_UID
 { [ "$U" -ge 1 ] && [ "$G" -ge 1 ]; } 2>/dev/null || { echo "identité du traitement invalide (jamais root)" >&2; exit 1; }
 SP="setpriv --reuid=$U --regid=$G --clear-groups --inh-caps=-all"
 mkdir -p "$K" 2>/dev/null && chown "$U:$G" "$K" 2>/dev/null
+chown -h "$U:$G" ` + companionMount + ` 2>/dev/null
 `
 
 // companionMarkWrite : pose les marqueurs `tools-missing` et `ready` sous l'uid (jamais une écriture root dans un dossier lisible par l'uid). Variables : SP, K, miss.
@@ -192,14 +186,11 @@ if [ -n "$pm" ]; then echo "prereq-missing:$pm" > "$K/prereq-missing"; chmod 064
 // companionToolsRetry : nouvel essai des outils standard dans le compagnon EN MARCHE (exec root, sans redémarrage) — même code que le démarrage.
 const companionToolsRetry = companionHead + UserToolsEssential + companionMarkWrite
 
-// companionDef : valeur du label cl.companion.def « <schéma>.<empreinte> » — image, schéma, uid/gid, mode de montage (sous-chemin ou repli), volume (docker) ou PVC et namespace (k8s) et
+// companionDef : valeur du label cl.companion.def « <schéma>.<empreinte> » — image, schéma, uid/gid, sous-chemin monté <identité>/PROJETS, volume (docker) ou PVC et namespace (k8s) et
 // script. Ne dépend JAMAIS de la liste des projets : créer ou supprimer un projet ne recrée jamais le compagnon.
-func (e Engine) companionDef(image string, subpath bool) string {
+func (e Engine) companionDef(image string) string {
 	uid, gid := e.B.runAs()
-	mount := companionSub
-	if !subpath {
-		mount = companionFull
-	}
+	mount, _ := ProjectsSub(e.B.uid) // sous-chemin monté : <identité>/PROJETS
 	src := strings.Join([]string{strconv.Itoa(CompanionSchema), image, strconv.FormatInt(uid, 10), strconv.FormatInt(gid, 10), mount,
 		e.B.Volume, e.B.PVC, e.B.Namespace, e.B.Type, companionScript, companionResources}, "\x00") // les ressources font partie de la définition : les changer recrée les compagnons
 	h := sha256.Sum256([]byte(src))
@@ -228,13 +219,17 @@ func (e Engine) companionK8sManifest(image string) ([]byte, error) {
 	if !dnsLabelRE.MatchString(e.B.PVC) || !dnsLabelRE.MatchString(e.B.Namespace) {
 		return nil, errors.New("backend k8s d'utilisateur : namespace et pvc obligatoires")
 	}
+	projectsSub, err := ProjectsSub(e.B.uid)
+	if err != nil {
+		return nil, err
+	}
 	obj := e.CompanionName()
 	uid, gid := e.B.runAs()
-	labels := map[string]string{CompanionLabel: "files", "cl.user": e.B.uid, "cl.backend": e.B.Name, "cl.ctr": obj, companionDef: e.companionDef(image, true)}
+	labels := map[string]string{CompanionLabel: "files", "cl.user": e.B.uid, "cl.backend": e.B.Name, "cl.ctr": obj, companionDef: e.companionDef(image)}
 	ctr := map[string]any{
 		"name": "main", "image": image, "command": []string{"sh", "-c", companionScript}, "workingDir": "/",
 		"env":          []map[string]string{{"name": "LANG", "value": "C.UTF-8"}, {"name": "CL_UID", "value": strconv.FormatInt(uid, 10)}, {"name": "CL_GID", "value": strconv.FormatInt(gid, 10)}},
-		"volumeMounts": []map[string]any{{"name": "space", "mountPath": companionMount, "subPath": "PROJETS"}},
+		"volumeMounts": []map[string]any{{"name": "space", "mountPath": companionMount, "subPath": projectsSub}},
 		"securityContext": map[string]any{
 			"runAsUser": 0, "allowPrivilegeEscalation": false,
 			"capabilities":           map[string]any{"drop": []string{"ALL"}, "add": []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"}},
@@ -267,26 +262,26 @@ func (e Engine) companionK8sManifest(image string) ([]byte, error) {
 	return json.Marshal(m)
 }
 
-// companionRunArgv : argv « run -d » du compagnon docker/podman. subpath : sous-chemin de volume PROJETS ; faux : repli « moteur ancien » (volume entier sur /space, .claude visible). Aucun
+// companionRunArgv : argv « run -d » du compagnon docker/podman — sous-chemin de volume <identité>/PROJETS (jamais .claude, jamais le volume entier ni une autre identité). Aucun
 // port publié, réseau par défaut (installation des outils standard), mêmes capacités que les projets, jamais cl.launcher.
-func (e Engine) companionRunArgv(image string, subpath bool) []string {
-	uid, gid := e.B.runAs()
-	var mnt string
-	switch {
-	case !subpath:
-		mnt = "type=volume,src=" + e.B.Volume + ",dst=/space"
-	case e.B.engine() == "podman":
-		mnt = "type=volume,src=" + e.B.Volume + ",dst=" + companionMount + ",subpath=PROJETS"
-	default:
-		mnt = "type=volume,src=" + e.B.Volume + ",dst=" + companionMount + ",volume-subpath=PROJETS"
+func (e Engine) companionRunArgv(image string) ([]string, error) {
+	projectsSub, err := ProjectsSub(e.B.uid)
+	if err != nil {
+		return nil, err
 	}
+	uid, gid := e.B.runAs()
+	opt := "volume-subpath="
+	if e.B.engine() == "podman" {
+		opt = "subpath="
+	}
+	mnt := "type=volume,src=" + e.B.Volume + ",dst=" + companionMount + "," + opt + projectsSub
 	return []string{"run", "-d", "--name", e.CompanionName(), "--restart", "unless-stopped",
 		"--label", CompanionLabel + "=files", "--label", "cl.user=" + e.B.uid, "--label", "cl.backend=" + e.B.Name,
-		"--label", companionDef + "=" + e.companionDef(image, subpath), "--label", "cl.image=" + image,
+		"--label", companionDef + "=" + e.companionDef(image), "--label", "cl.image=" + image,
 		"--mount", mnt, "--workdir", "/",
 		"-e", "LANG=C.UTF-8", "-e", "CL_UID=" + strconv.FormatInt(uid, 10), "-e", "CL_GID=" + strconv.FormatInt(gid, 10),
 		"--cap-drop=ALL", "--cap-add=CHOWN", "--cap-add=DAC_OVERRIDE", "--cap-add=FOWNER", "--cap-add=SETUID", "--cap-add=SETGID",
-		image, "sh", "-c", companionScript}
+		image, "sh", "-c", companionScript}, nil
 }
 
 // engineSubpathOK : le moteur gère les sous-chemins de volume (docker ≥ 26, podman ≥ 5). known faux : version illisible (essai à faire).

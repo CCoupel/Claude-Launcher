@@ -73,7 +73,7 @@ func lotRead281(dir, name string) string {
 
 func lotOpen281(t *testing.T, e Engine, token string) (CtrOpen, error) {
 	t.Helper()
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	key, err := sp.ApprovalKey()
 	if err != nil {
 		t.Fatal(err)

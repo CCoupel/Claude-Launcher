@@ -31,6 +31,7 @@ func f2Model216(t *testing.T) (model, string) {
 	_ = os.MkdirAll(filepath.Join(proj, ".git"), 0o755)
 	_ = os.MkdirAll(filepath.Join(proj, ".claude-launcher"), 0o755)
 	_ = os.WriteFile(core.EnvPath(proj), []byte("image: docker.io/library/debian:12\npackages: [jq]\n"), 0o644)
+	approveEnv(t, proj)
 	_ = core.WriteAssignment(proj, "pod")
 	n := core.Node{Name: "alpha", Key: "alpha", Path: proj, Project: true}
 	m := model{cfg: core.Config{Roots: []string{filepath.Join(h, "PROJETS")}}, nodes: []core.Node{n}, visible: []int{0},
@@ -98,5 +99,13 @@ func TestF2PremiereOuvertureNonBloquee216(t *testing.T) {
 	done := m.applyExecExisting()
 	if done.form.err != "" {
 		t.Errorf("première ouverture refusée : %q", done.form.err)
+	}
+}
+
+// approveEnv : scelle l'environnement du projet de test (l'approbation a ses propres tests, core/trust297_test.go).
+func approveEnv(t *testing.T, proj string) {
+	t.Helper()
+	if _, err := core.AnswerEnvTrust(proj, "accept", core.EnvFilesSHA(proj)); err != nil {
+		t.Fatal(err)
 	}
 }

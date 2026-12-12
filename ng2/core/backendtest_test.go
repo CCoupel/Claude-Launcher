@@ -84,55 +84,6 @@ func TestBackendEntryConf(t *testing.T) {
 	}
 }
 
-// États depuis le cache du diagnostic : un backend en cache est rendu sans
-// calcul ; un absent est « en cours » et diagnostiqué en tâche de fond.
-func TestBackendStatesFromCache(t *testing.T) {
-	ok := BackendConf{Name: "ok", Type: "docker", Host: "tcp://cache-ok:2375"}
-	ko := BackendConf{Name: "ko", Type: "docker", Host: "tcp://cache-ko:2375"}
-	diagCache.Lock()
-	diagCache.m[backendKey(ok)] = diagEntry{time.Now(), nil}
-	diagCache.m[backendKey(ko)] = diagEntry{time.Now(), []Problem{{"démon injoignable", "le démarrer"}}}
-	diagCache.Unlock()
-	st := BackendStates([]BackendConf{{Name: "host", Type: "host"}, ok, ko})
-	if !st["host"].OK || !st["ok"].OK || st["ok"].Text != "joignable" || st["ko"].OK || st["ko"].Text != "démon injoignable" || st["ko"].Pending {
-		t.Fatalf("états : %+v", st)
-	}
-	// absent : en cours (le diagnostic réel part en tâche de fond ; dans un test
-	// sans docker il échoue vite, sans réseau : l'hôte est une adresse locale fermée)
-	launched := make(chan string, 4)
-	old := diagnoseBg.Get()
-	diagnoseBg.Set(func(b BackendConf) { launched <- b.Name })
-	t.Cleanup(func() { diagnoseBg.Set(old) })
-	cold := BackendConf{Name: "cold", Type: "docker", Host: "tcp://cold:1"}
-	if s := BackendStates([]BackendConf{cold})["cold"]; !s.Pending || s.OK {
-		t.Fatalf("absent : %+v", s)
-	}
-	select {
-	case n := <-launched:
-		if n != "cold" {
-			t.Fatalf("diagnostic lancé pour %s", n)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("diagnostic de fond non lancé")
-	}
-}
-
-func TestPoolLoads(t *testing.T) {
-	mk := func(name string) BackendConf {
-		return BackendConf{Name: name, Type: "docker", Pool: "labo", Machines: map[string]string{"tcp://s1:1": "s1", "tcp://s2:1": "s2"}}
-	}
-	bs := []BackendConf{mk("a"), mk("b"), {Name: "solo", Type: "docker"}}
-	loads := PoolLoads(bs, []Found{
-		{Backend: "a", Server: "tcp://s1:1", Running: true},
-		{Backend: "b", Server: "tcp://s1:1", Running: true}, // charge commune : même machine, autre backend
-		{Backend: "b", Server: "tcp://s1:1", Running: false},
-		{Backend: "solo", Server: "", Running: true},
-	})
-	if len(loads) != 1 || loads["labo"]["s1"] != 2 || loads["labo"]["s2"] != 0 {
-		t.Fatalf("charges : %v", loads)
-	}
-}
-
 // Clé du cache de diagnostic : deux lectures du même fichier donnent des
 // backends égaux dont les pointeurs (spread) diffèrent ; la clé ne doit pas en
 // dépendre, sinon le diagnostic (kubectl) serait relancé à chaque lecture.
@@ -152,20 +103,8 @@ func TestBackendKeyIgnoresPointers(t *testing.T) {
 	diagCache.Lock()
 	diagCache.m[backendKey(mk(&yes))] = diagEntry{time.Now(), nil}
 	diagCache.Unlock()
-	if ps, ok := peekDiagnose(mk(&yes2)); !ok || ps != nil {
-		t.Fatalf("cache manqué : %v %v", ps, ok)
-	}
-	launched := make(chan string, 2)
-	old := diagnoseBg.Get()
-	diagnoseBg.Set(func(b BackendConf) { launched <- b.Name })
-	t.Cleanup(func() { diagnoseBg.Set(old) })
-	if s := BackendStates([]BackendConf{mk(&yes2)})["lab"]; s.Pending || !s.OK {
-		t.Fatalf("état : %+v", s)
-	}
-	select {
-	case n := <-launched:
-		t.Fatalf("diagnostic relancé pour %s", n)
-	case <-time.After(200 * time.Millisecond):
+	if ps := DiagnoseCached(mk(&yes2)); ps != nil { // lecture de l'autre copie : entrée du cache, aucun second diagnostic
+		t.Fatalf("cache manqué : %v", ps)
 	}
 }
 

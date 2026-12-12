@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
 	"reflect"
 	"runtime"
 	"strings"
@@ -31,6 +32,7 @@ type Emitter func(name string, data any)
 
 // App : état du launcher vu par l'interface.
 type App struct {
+	local     spaceHub      // instance de l'identité du poste (localDispatch) — transitoire, LOT-1.4
 	reveal    revealLimiter // plafond des révélations d'éléments cachés par session (#227)
 	usageGate openGate      // relevés de consommation en cours (écrivent usage.json / .err) : attendus à l'arrêt, bornés
 	openGate  openGate      // ouvertures de projet en cours (prepare : bootstrap, session) ; attendues à l'arrêt (#198)
@@ -129,6 +131,7 @@ func NewApp(emit Emitter) *App {
 		terms: map[string]*projTerm{}, started: time.Now(), fromCache: map[string]bool{}, proposed: map[string]bool{},
 		dirty: make(chan struct{}, 1), cardDirty: make(chan struct{}, 1), quit: make(chan struct{})}
 	a.emitNative = emit
+	a.bridgeInstanceEvents()
 	a.emit = func(name string, data any) { // fenêtre native, et navigateur s'il est servi (#163)
 		emit(name, data)
 		if m := a.mirror.Load(); m != nil {
@@ -342,9 +345,10 @@ func (a *App) Stop() {
 	deadline := time.Now().Add(stopDeadline.Get())
 	left := func(max time.Duration) time.Duration { return min(max, max0(time.Until(deadline))) }
 	a.stopWebUI()
-	a.bgGate.wait(left(bgStopWait.Get()))        // tâches de fond suivies (relevés, remises en page…) : bornées
-	a.usageGate.wait(left(usageStopWait.Get()))  // un relevé de consommation en cours finit d'écrire son cache (borné)
-	a.waitOpenings(left(shutdownOpenWait.Get())) // une ouverture de projet en cours va au bout (délai de grâce du pod), #198
+	a.bgGate.wait(left(bgStopWait.Get()))                                                // tâches de fond suivies (relevés, remises en page…) : bornées
+	a.usageGate.wait(left(usageStopWait.Get()))                                          // un relevé de consommation en cours finit d'écrire son cache (borné)
+	a.waitOpenings(left(shutdownOpenWait.Get()))                                         // une ouverture de projet en cours va au bout (délai de grâce du pod), #198
+	a.local.get(core.StationIdentity(), "").tabs.gate.wait(left(shutdownOpenWait.Get())) // idem pour les ouvertures de l'instance du poste (le projet s'ouvre, puis est détaché)
 	a.mu.Lock()
 	terms := make([]*projTerm, 0, len(a.terms))
 	for _, t := range a.terms {
@@ -367,9 +371,13 @@ func (a *App) Stop() {
 		wg.Add(1)
 		go func(t *projTerm) { defer wg.Done(); t.detachBy(force, end) }(t)
 	}
+	ui := a.local.get(core.StationIdentity(), "") // l'instance du poste reste dans son hub (refus nommé après Stop) : clients tmux détachés, boucles arrêtées, sessions gardées
+	wg.Add(1)
+	go func() { defer wg.Done(); ui.closeTermsBy(force, end) }() // EN PARALLÈLE des terminaux de la coque, même échéance #221 : grâce complète
 	if !waitDone(&wg, max0(time.Until(end)+500*time.Millisecond)) {
 		log.Printf("arrêt : détachement des terminaux toujours en cours à l'échéance, arrêt sans l'attendre")
 	}
+	ui.proj.probing.waitIdle(deadline)
 	if a.mgr != nil {
 		// gestionnaire d'état : son watcher fsnotify (instance inotify du quota de l'utilisateur) est fermé tout de suite ;
 		// l'attente d'un calcul en cours se fait à côté, sans retarder l'arrêt de l'interface
@@ -504,7 +512,7 @@ func (a *App) emitter() {
 		case <-a.quit:
 			return
 		case <-a.dirty:
-			a.emit("state", a.Snapshot())
+			a.emit("state", a.uiState())
 			time.Sleep(80 * time.Millisecond)
 		case <-a.cardDirty:
 			a.requestCards()
@@ -721,13 +729,20 @@ func (a *App) storeProjects() {
 	a.projSet.Store(&set)
 }
 
-// checkProjectArg : quand l'appel vise un projet (need), le chemin fourni par
-// l'interface doit être un projet de l'arbre.
-func (a *App) checkProjectArg(need bool, path string) error {
-	if need && !a.knownProject(path) {
-		return fmt.Errorf("projet inconnu : %s", path)
+// configProject : l'éditeur de configuration d'un projet du poste reçoit son IDENTIFIANT (host/<catégorie>/<nom>) ; il est traduit en dossier réel ici, jamais un chemin du client.
+// Sans objet (need faux) : le chemin est rendu tel quel (vide).
+func (a *App) configProject(need bool, path string) (string, error) {
+	if !need {
+		return path, nil
 	}
-	return nil
+	if bn, cat, name, err := core.ParseUserProjectID(path); err == nil {
+		if dir, ok := a.local.get(core.StationIdentity(), "").hostProjectDir(bn, cat, name); ok {
+			if st, serr := os.Stat(dir); serr == nil && st.IsDir() {
+				return dir, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("projet inconnu : %s", path)
 }
 
 // knownProject : le chemin est un projet de l'arbre (sous les racines).
@@ -829,7 +844,7 @@ func (a *App) fetchMilestone(p string, force bool) error {
 		}
 		var s core.MsState
 		var err error
-		a.perf.timed("milestones (gh)", p, func() { s, err = core.ReadMilestones(p, a.confNow().GithubToken) })
+		a.perf.timed("milestones (gh)", p, func() { s, err = core.ReadMilestones(p, core.StationGithubToken()) })
 		if !force {
 			<-core.MsSem
 		}
@@ -1377,6 +1392,9 @@ func (a *App) DispatchFrom(from origin, method string, raw json.RawMessage) (any
 }
 
 func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error) {
+	if method == "backendStates" || backendsScreen(core.StationIdentity(), method, raw) { // page « Backends » : le backends.yaml de l'identité du poste, jamais celui de la plateforme (v8, tâche 6)
+		return a.localDispatch(web, method, raw)
+	}
 	// méthodes aux arguments structurés (le décodage générique ci-dessous
 	// attend des chaînes : « backend » y est un nom, ici un objet)
 	if secretMethods[method] { // appel direct sans adresse source (tests, liaison)
@@ -1387,52 +1405,8 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 		return a.secretCall(src, method, raw)
 	}
 	switch method {
-	case "teamAgentSet": // #250 : sans adresse de requête, un appel web est refusé comme distant (échec fermé)
-		return a.teamAgentSet(web, raw)
 	case "clientInfo":
-		return map[string]any{"remote": web}, nil
-	case "projectSettings":
-		var in struct {
-			Path    string
-			Changes []core.ConfigChange
-		}
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return nil, fmt.Errorf("%s : arguments invalides : %v", method, err)
-		}
-		return a.projectSettings(in.Path, in.Changes)
-	case "projectApply":
-		var in struct {
-			Path     string
-			Backend  *string
-			Image    *string
-			Color    *string
-			Layout   *string
-			HideIdle *string
-			EnvTrust *string
-			Env      *struct {
-				MTime   string
-				Changes []core.ConfigChange
-			}
-		}
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return nil, fmt.Errorf("%s : arguments invalides : %v", method, err)
-		}
-		if in.EnvTrust != nil { // « Revoir » : l'entrée du registre repasse à pending (projet fermé)
-			if *in.EnvTrust != "review" {
-				return nil, fmt.Errorf("projectApply : envTrust « %s » inconnu", *in.EnvTrust)
-			}
-			if r := a.envTrustReview(in.Path); r["ok"] != true {
-				return r, nil
-			}
-			if in.Backend == nil && in.Image == nil && in.Color == nil && in.Layout == nil && in.HideIdle == nil && in.Env == nil {
-				return map[string]any{"ok": true}, nil
-			}
-		}
-		ch := core.ProjectChange{Backend: in.Backend, Image: in.Image, Color: in.Color, Layout: in.Layout, HideIdle: in.HideIdle}
-		if in.Env != nil {
-			ch.Env = &core.EnvChange{MTime: in.Env.MTime, Changes: in.Env.Changes}
-		}
-		return a.projectApply(in.Path, ch)
+		return map[string]any{"remote": web, "space": a.local.get(core.StationIdentity(), "").info()}, nil
 	case "backendTest":
 		var in struct {
 			Backend core.BackendEntry `json:"backend"`
@@ -1450,9 +1424,11 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 			return nil, fmt.Errorf("%s : arguments invalides : %v", method, err)
 		}
 		// le chemin d'un projet fourni par le client doit être un projet de l'arbre
-		if err := a.checkProjectArg(core.ConfigKind(in.Kind) == core.ConfProjectEnv, in.Path); err != nil {
+		dir, err := a.configProject(core.ConfigKind(in.Kind) == core.ConfProjectEnv, in.Path)
+		if err != nil {
 			return nil, err
 		}
+		in.Path = dir
 		return a.configApplyAs(web, core.ConfigKind(in.Kind), in.Path, in.MTime, in.Changes)
 	}
 	var arg struct {
@@ -1476,56 +1452,25 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 		a.mu.Lock()
 		sel := a.sel
 		a.mu.Unlock()
-		return map[string]any{"state": a.Snapshot(), "cards": a.selectCards(sel), "help": helpData(), "prefs": loadPrefs(), "server": serverInfo()}, nil
+		out := map[string]any{"state": a.uiState(), "cards": nil, "help": helpData(), "prefs": loadPrefs(), "server": serverInfo(),
+			"space": a.local.get(core.StationIdentity(), "").info()}
+		if sel != "" {
+			out["cards"] = a.local.get(core.StationIdentity(), "").cardFor(sel)
+		}
+		return out, nil
+	case "select": // sélection : l'instance sert les cartes (et prévient la coque : onSelect) ; la coque garde l'id pour l'état et le hub tmux (chemin réel)
+		a.noteSelect(arg.Path)
+		return a.localDispatch(web, method, raw)
 	case "setPrefs": // préférences d'affichage (#123, #124) : objet fusionné
 		var patch map[string]any
 		if err := json.Unmarshal(raw, &patch); err != nil {
 			return nil, fmt.Errorf("setPrefs : %v", err)
 		}
 		return savePrefs(patch), nil
-	case "select":
-		a.mu.Lock()
-		changed := a.sel != arg.Path
-		a.sel = arg.Path
-		a.mu.Unlock()
-		if changed && a.mgr != nil {
-			a.mgr.Select(arg.Path)
-		}
-		a.changed()
-		// cartes en cache tout de suite, complétées en tâche de fond (#130)
-		return a.selectCards(arg.Path), nil
 	case "setTheme": // thème Auto / Jour / Nuit (#133) : barre de titre de la fenêtre
 		if h := themeHook.Get(); h != nil {
 			h(arg.Mode)
 		}
-		return nil, nil
-	case "cardsFor": // projet survolé ou voisin : préparé à l'avance (#130)
-		return a.prefetchCards(arg.Path), nil
-	case "open":
-		return a.open(arg.Path, core.LaunchNormal)
-	case "reattach": // #198 : rattache l'onglet à une session vivante, sans rien créer
-		if a.reattachPath(arg.Path) {
-			return map[string]any{"ok": true, "tab": arg.Path}, nil
-		}
-		return map[string]any{"ok": false}, nil
-	case "refreshProject": // #158
-		return a.refreshProject(arg.Path)
-	case "forceClose":
-		return a.forceClose(arg.Path)
-	case "forceCloseConfirm":
-		return a.forceCloseConfirm(arg.Path)
-	case "close":
-		return a.askClose(arg.Path)
-	case "closeConfirm":
-		return nil, a.confirmClose(arg.Path)
-	case "detach":
-		a.detachTab(arg.Path)
-		return nil, nil
-	case "refresh": // F5
-		go a.manualRefresh()
-		return nil, nil
-	case "rescan": // Ctrl+R
-		go func() { a.rescan(); a.gitAll() }()
 		return nil, nil
 	case "dismiss":
 		a.mu.Lock()
@@ -1550,130 +1495,37 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 		return nil, a.login()
 	case "diag":
 		return diagText(), nil
-	case "tools":
-		return toolsData(), nil
-	case "newInfo":
-		return a.newInfo(arg.Path), nil
-	case "create":
-		return a.create(createArgs{Base: arg.Base, Category: arg.Category, NewCategory: arg.NewCategory, Name: arg.Name,
-			Source: arg.Source, Raw: arg.Raw, Remote: arg.Remote, URL: arg.URL, Image: arg.Image, Backend: arg.Backend})
-	case "projectMoveInfo": // destination facultative (base, category, newCategory, name) : « ce qui change », sans rien écrire
-		var dest *core.MoveTarget
-		if arg.Base != "" || arg.Name != "" || arg.Category != "" {
-			dest = &core.MoveTarget{Base: arg.Base, Category: arg.Category, NewCategory: arg.NewCategory, Name: arg.Name}
-		}
-		return a.projectMoveInfo(arg.Path, dest)
-	case "projectMove":
-		return a.projectMove(moveArgs{Path: arg.Path, Base: arg.Base, Category: arg.Category, Name: arg.Name, NewCategory: arg.NewCategory})
-	case "projectDeleteInfo":
-		return a.projectDeleteInfo(arg.Path, "")
-	case "projectDelete":
-		return a.projectDelete(arg.Path, "", core.DeleteRequest{Token: arg.Token, DeleteStorage: arg.DeleteStorage, AcceptUnverified: arg.AcceptUnverified, ConfirmName: arg.ConfirmName})
-	case "projectMoveResume":
-		return a.projectMoveResume(arg.ID)
-	case "projectMoveAbort":
-		return a.projectMoveAbort(arg.ID)
-	case "envTrustInfo":
-		return a.envTrustInfo(arg.Path)
-	case "envTrustAnswer":
-		return a.envTrustAnswer(arg.Path, arg.Choice, arg.SHA)
-	case "createCancel":
-		return a.createCancel(arg.Job)
-	case "initProposalAnswer":
-		return a.initProposalAnswer(arg.Path, arg.Run)
-	case "projectBases":
-		b, d := a.projectBases()
-		return map[string]any{"bases": b, "default": d}, nil
-	case "projectCategories":
-		return a.projectCategories(arg.Base)
-	case "categoryCreate":
-		return a.categoryCreate(arg.Base, arg.Category)
-	case "execApply":
-		return a.execApply(arg.Path, arg.Image, arg.Backend, arg.OpenNext)
-	case "termInput":
-		select {
-		case <-a.quit: // plus aucune écriture vers un terminal après l'arrêt (#221)
-			return map[string]any{"ok": false, "msg": "interface arrêtée"}, nil
-		default:
-		}
-		if t := a.term(arg.Path); t != nil {
-			if arg.Binary {
-				arg.Data = binaryBytes(arg.Data)
-			}
-			if why := t.input(arg.Pane, arg.Data); why != "" {
-				return a.inputRefusal(t, why), nil // saisie refusée : dite, plus ignorée en silence
-			}
-		}
-		return nil, nil
 	case "clipboardWrite": // presse-papiers du poste (Wails) ; « unavailable » en --web (#155)
 		return a.clipboardWrite(arg.Text), nil
 	case "clipboardRead":
 		return a.clipboardRead(), nil
-	case "resizePane": // bordure glissée (#135) : Kind « x » / « y », Cols : taille
-		if t := a.term(arg.Path); t != nil {
-			t.resizePane(arg.Pane, arg.Kind, arg.Cols)
-		}
-		return nil, nil
-	case "launchInput":
-		if t := a.term(arg.Path); t != nil {
-			t.launchInput(arg.Data)
-		}
-		return nil, nil
-	case "termResize":
-		if t := a.term(arg.Path); t != nil {
-			t.resize(arg.Cols, arg.Rows)
-		}
-		return nil, nil
-	case "termFocus":
-		if t := a.term(arg.Path); t != nil {
-			t.focus(arg.Pane)
-		}
-		return nil, nil
-	case "termZoom":
-		if t := a.term(arg.Path); t != nil {
-			t.zoom(arg.Pane)
-		}
-		return nil, nil
-	case "teamToggle": // double-clic sur un teammate de la carte Team (#136)
-		t := a.term(arg.Path)
-		if t == nil {
-			return map[string]any{"ok": false, "msg": "projet fermé"}, nil
-		}
-		ok, msg := t.teamToggle(arg.Pane)
-		if ok {
-			return map[string]any{"ok": true}, nil
-		}
-		return map[string]any{"ok": false, "msg": msg}, nil
-	case "relayout":
-		if t := a.term(arg.Path); t != nil {
-			go t.relayout(true)
-		}
-		return nil, nil
-	case "termSync": // l'interface (re)demande l'état complet d'un onglet
-		if t := a.term(arg.Path); t != nil {
-			go t.resync()
-		}
-		return nil, nil
 	case "configFiles": // éditeur de configuration (#117) ; Path : projet (facultatif)
-		if err := a.checkProjectArg(arg.Path != "", arg.Path); err != nil {
+		dir, err := a.configProject(arg.Path != "", arg.Path)
+		if err != nil {
 			return nil, err
 		}
-		return core.ConfigFiles(arg.Path), nil
+		return core.ConfigFiles(dir), nil
 	case "configOpen":
-		if err := a.checkProjectArg(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path); err != nil {
+		dir, err := a.configProject(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path)
+		if err != nil {
 			return nil, err
 		}
+		arg.Path = dir
 		return a.configOpen(core.ConfigKind(arg.Kind), arg.Path)
 	case "configValidate":
-		if err := a.checkProjectArg(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path); err != nil {
+		dir, err := a.configProject(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path)
+		if err != nil {
 			return nil, err
 		}
+		arg.Path = dir
 		ps, merged := a.configCheck(core.ConfigKind(arg.Kind), arg.Path, arg.Content)
 		return map[string]any{"problems": ps, "merged": merged}, nil
 	case "configSave":
-		if err := a.checkProjectArg(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path); err != nil {
+		dir, err := a.configProject(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path)
+		if err != nil {
 			return nil, err
 		}
+		arg.Path = dir
 		return a.configSaveAs(web, core.ConfigKind(arg.Kind), arg.Path, arg.Content, arg.MTime)
 	case "configModel": // écran Réglages (#118) : fichier lu en modèle ; l'œil des secrets : fenêtre native seulement ici
 		return a.configModelFor(!web, core.ConfigKind(arg.Kind), arg.Path)
@@ -1683,8 +1535,6 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 			iface = "web"
 		}
 		return a.secretReveal(iface, web, "native", raw)
-	case "backendStates": // états et charge des pools, depuis le cache du diagnostic
-		return a.backendStates(), nil
 	case "quit":
 		return nil, a.quitApp(arg.Mode)
 	case "launcherInfo": // #219 : binaire remplacé, version installée, processus anciens
@@ -1696,7 +1546,35 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 	case "webUIRegen": // jeton régénéré : sessions et flux des navigateurs révoqués
 		return a.webUIRegen(), nil
 	}
+	if userMethods[method] { // gestion de projet : UNE implémentation, celle de l'instance de l'identité (contrat v8 §1.3)
+		return a.localDispatch(web, method, raw)
+	}
 	return nil, fmt.Errorf("appel inconnu : %s", method)
+}
+
+// noteSelect : la sélection de l'identité du poste (fenêtre OU client web : une seule sélection) est celle de la coque — état, gestionnaire d'état et hub tmux (chemin réel).
+func (a *App) noteSelect(id string) {
+	a.mu.Lock()
+	changed := a.sel != id
+	a.sel = id
+	a.mu.Unlock()
+	if changed && a.mgr != nil {
+		dir := id
+		if bn, cat, name, err := core.ParseUserProjectID(id); err == nil {
+			if d, ok := a.local.get(core.StationIdentity(), "").hostProjectDir(bn, cat, name); ok {
+				dir = d
+			}
+		}
+		a.mgr.Select(dir)
+	}
+	a.changed()
+}
+
+// localDispatch : transitoire (LOT-1.2, jusqu'au LOT-1.4 qui donne au mode poste l'identité A/B) — les méthodes de projet d'un appel sans identité de
+// requête (fenêtre native, interface web sans proxy) sont traitées par l'instance de l'identité par défaut du poste.
+func (a *App) localDispatch(web bool, method string, raw json.RawMessage) (any, error) {
+	u := a.local.get(core.StationIdentity(), "")
+	return u.dispatch(webCall{Remote: web}, method, raw)
 }
 
 func (a *App) term(path string) *projTerm {
@@ -1738,7 +1616,6 @@ type termHost interface {
 	changed()
 	proposeInit(path string)
 	endOpen()
-	confNow() core.Config
 	conf() core.Config
 	confRefresh(force bool)
 	removeTab(path string, t *projTerm)

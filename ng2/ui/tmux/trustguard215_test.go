@@ -83,8 +83,7 @@ func TestGardeEstAbsentSurHoteEtProjetDeConfiance215(t *testing.T) {
 	}
 	// projet de confiance (aucune entrée), même affecté à un conteneur : aucune question
 	m2, d2 := guardModel215(t, "pod")
-	setNoEntry := filepath.Join(os.Getenv("CL_CONFIG_DIR"), "trust.json")
-	_ = os.Remove(setNoEntry)
+	_ = os.Remove(core.EnvPath(d2)) // de confiance = rien à approuver (aucun environnement)
 	if core.EnvTrust(d2) != core.TrustTrusted {
 		t.Fatalf("préparation : %s", core.EnvTrust(d2))
 	}
@@ -94,7 +93,7 @@ func TestGardeEstAbsentSurHoteEtProjetDeConfiance215(t *testing.T) {
 }
 
 func TestReponseReprendLOuverture215(t *testing.T) {
-	for key_, want := range map[string]core.TrustState{"a": core.TrustAccepted, "s": core.TrustIgnored} {
+	for key_, want := range map[string]core.TrustState{"a": core.TrustAccepted, "s": core.TrustIgnored} { // « s » : ignoré PERSISTANT (sceau sur {octets, décision}), décision LOT-1.4
 		m, d := guardModel215(t, "pod")
 		m = m.openSelected()
 		nm, _ := m.onFormKey(key(key_))
@@ -146,7 +145,7 @@ func TestRevoirDepuisF2215(t *testing.T) {
 	}
 	// projet de confiance : « r » ne fait rien (erreur affichée, aucune entrée créée)
 	m4, d4 := guardModel215(t, "pod")
-	_ = os.Remove(filepath.Join(os.Getenv("CL_CONFIG_DIR"), "trust.json"))
+	_ = os.Remove(core.EnvPath(d4)) // de confiance = sans environnement
 	m4 = m4.startExecChoice(core.Node{Name: "depot", Path: d4, Project: true}, false)
 	nm, _ = m4.onFormKey(key("r"))
 	if core.EnvTrust(d4) != core.TrustTrusted || nm.(model).form.err == "" {
@@ -246,34 +245,6 @@ func stripStyle215(s string) string {
 		b.WriteByte(s[i])
 	}
 	return b.String()
-}
-
-// trust.json illisible : la coque refuse (échec fermé), ne réécrit pas le fichier, ne démarre rien.
-func TestRegistreIllisibleCoque215(t *testing.T) {
-	m, d := guardModel215(t, "pod")
-	reg := filepath.Join(os.Getenv("CL_CONFIG_DIR"), "trust.json")
-	const broken = `{"coupé":`
-	if err := os.WriteFile(reg, []byte(broken), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	m = m.openSelected()
-	if m.form.mode != formTrust {
-		t.Fatalf("mode=%v : registre illisible, la garde doit rester fermée", m.form.mode)
-	}
-	nm, _ := m.onFormKey(key("a"))
-	m2 := nm.(model)
-	if m2.form.mode != formTrust || m2.form.err == "" {
-		t.Errorf("accepter avec registre illisible : mode=%v err=%q, attendu un refus affiché", m2.form.mode, m2.form.err)
-	}
-	if got, _ := os.ReadFile(reg); string(got) != broken {
-		t.Errorf("trust.json réécrit : %q", got)
-	}
-	if dtmux("has-session", "-t", exactS(hubSession)).Run() == nil {
-		t.Error("une session tmux existe : quelque chose a été démarré")
-	}
-	if _, err := core.LoadEnv(d); err == nil {
-		t.Error("LoadEnv rend l'environnement malgré le registre illisible")
-	}
 }
 
 // Scripts du dépôt appelés par setup / on_start : liste + avertissement « non couvert par l'approbation » dans la coque,

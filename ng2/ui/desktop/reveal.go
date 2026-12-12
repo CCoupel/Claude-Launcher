@@ -103,7 +103,7 @@ type webCall struct {
 	Sid    string
 	// Access : mode d'accès du serveur (token, none, proxy ; "" = token) ; User : identité du mode proxy (nil ailleurs)
 	Access string
-	User   *core.Identity
+	User   *core.Principal
 	// Base : sous-chemin public de la requête (contracts/auth.md §9) ; "" : racine
 	Base string
 	// Note : diagnostic serveur d'un refus d'hôte (catégorie forme / plage / résolution) — audit « backend.refused », sans adresse ni secret
@@ -248,20 +248,6 @@ func (a *App) DispatchWebAs(c webCall, method string, raw json.RawMessage) (any,
 			}
 		}
 		return res, err
-	case "projectDeleteInfo", "projectDelete": // #344 : jeton lié au compte appelant (deux admins ne s'invalident pas)
-		var arg struct {
-			Path, Token, ConfirmName        string
-			DeleteStorage, AcceptUnverified bool
-		}
-		if err := json.Unmarshal(raw, &arg); err != nil {
-			return nil, fmt.Errorf("%s : arguments invalides", method)
-		}
-		if method == "projectDeleteInfo" {
-			return a.projectDeleteInfo(arg.Path, c.userLabel())
-		}
-		return a.projectDelete(arg.Path, c.userLabel(), core.DeleteRequest{Token: arg.Token, DeleteStorage: arg.DeleteStorage, AcceptUnverified: arg.AcceptUnverified, ConfirmName: arg.ConfirmName})
-	case "teamAgentSet": // #250 : refusé côté serveur pour un accès distant
-		return a.teamAgentSet(remote, raw)
 	case "secretReveal":
 		return a.secretRevealAs("web local", c.userLabel(), remote, "web:"+sid, raw)
 	case "configModel":
@@ -270,9 +256,11 @@ func (a *App) DispatchWebAs(c webCall, method string, raw json.RawMessage) (any,
 			Path string `json:"path"`
 		}
 		_ = json.Unmarshal(raw, &arg)
-		if err := a.checkProjectArg(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path); err != nil {
+		dir, err := a.configProject(core.ConfigKind(arg.Kind) == core.ConfProjectEnv, arg.Path)
+		if err != nil {
 			return nil, err
 		}
+		arg.Path = dir
 		return a.configModelFor(!remote, core.ConfigKind(arg.Kind), arg.Path)
 	}
 	if secretMethods[method] {

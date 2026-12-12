@@ -495,7 +495,7 @@ const level = (r) => levelOf(r, S.treeShift);
 
 // visibleRows : arbre, ou projets filtrés (sans hiérarchie, comme la coque).
 function visibleRows() {
-  const rows = treeRowsOf((S.snap && S.snap.rows) || [], !!(whoSpace && whoSpace.admin === false));
+  const rows = treeRowsOf((S.snap && S.snap.rows) || [], onIdentity());
   if (S.filter) {
     const f = S.filter.toLowerCase();
     return rows.filter((r) => r.kind === 'project' && r.name.toLowerCase().includes(f));
@@ -560,7 +560,12 @@ function badgeCells(r) {
 
 // ── Utilisateur sans backend (#255, M1) : espace vide, ni projet ni terminal, invitation à ajouter un backend.
 // Source : `space.empty` de la réponse `init` (le serveur reste seul juge).
-let whoSpace = null; // `space` de init/clientInfo : { admin, login, backends[], empty, error? } (absent pour l'admin)
+let whoSpace = null; // `space` de init/clientInfo : { admin:false, login, backends[], empty, error?, administration? } (toutes identités)
+// v8 (#297) : une seule pile de projets pour TOUTES les identités, admin comprise ; `space` (instance de l'identité) la désigne. L'admin n'en diffère que par
+// l'onglet « Administration » (capacité serveur) : `space.administration === true` si le serveur le dit, sinon déduit de l'accès (rôle admin, mode sans
+// distinction de rôle : jeton ; fenêtre native, sans `access` : l'identité du poste a les capacités admin) — jamais d'Administration quand l'accès refuse les écritures R1.
+const onIdentity = () => !!whoSpace;
+const adminCaps = () => !!whoSpace && (whoSpace.administration === true || (whoSpace.administration === undefined && (whoAccess ? (whoAccess.role === 'admin' || (whoAccess.mode !== 'proxy' && whoAccess.mode !== 'none')) : true)));
 const noBackend = () => !!(whoSpace && whoSpace.empty === true);
 function noBackendBox() {
   const d = el('div', 'nobackend');
@@ -708,7 +713,7 @@ async function refreshProject(path) {
   { const why = projBlocked(r0); if (why) { projFlash(path, why); return; } }
   // bandeau posé avant l'appel : un évènement `done` arrivé avant le retour du call le remplace/l'efface correctement
   const prev = refreshBands[path];
-  const usr = !!(whoSpace && whoSpace.admin === false); // espace utilisateur : appel bloquant (démarrage, attente d'un exec, relecture) ; le core émet des évènements `refresh` start / ctr / git (pas session / github / tpl / usage)
+  const usr = onIdentity(); // espace utilisateur : appel bloquant (démarrage, attente d'un exec, relecture) ; le core émet des évènements `refresh` start / ctr / git (pas session / github / tpl / usage)
   const ids = usr ? (r0 && r0.stopped ? ['start', 'ctr', 'git'] : ['ctr', 'git']) : (r0 && r0.stopped ? ['start'].concat(REFRESH_IDS) : REFRESH_IDS); // projet arrêté : étape « démarrage » en tête
   refreshBands[path] = { name: r0 ? r0.name : '', steps: ids.map((id, i) => ({ id, state: usr && i === 0 ? 'run' : 'wait' })), done: false, msg: '' };
   if (path === S.cursor) renderCards();
@@ -756,7 +761,7 @@ function renderCards() {
   fold.title = hidden ? 'afficher les cartes' : 'masquer les cartes';
   t.onclick = (e) => { if (e.target.closest('.cfglink')) return; e.stopPropagation(); setCardsHidden(!hidden); };
   t.append(fold, el('span', '', '◈ ÉTAT · ' + c.name + (c.stopped ? ' · arrêté' : '')));
-  const ce = el('span', 'cfglink', '⚙ env.yaml'); ce.title = 'environnement du projet (.claude-launcher/env.yaml)'; ce.onclick = (e) => { e.stopPropagation(); if (whoSpace && whoSpace.admin === false) openSettings(c.path, 'projet', 'pjf-env'); else configEditor(c.path, 'project-env'); };
+  const ce = el('span', 'cfglink', '⚙ env.yaml'); ce.title = 'environnement du projet (.claude-launcher/env.yaml)'; ce.onclick = (e) => { e.stopPropagation(); if (onIdentity()) openSettings(c.path, 'projet', 'pjf-env'); else configEditor(c.path, 'project-env'); };
   if (c.updated) t.append(el('span', c.staleUpd ? 't-yellow' : '', '· mis à jour ' + c.updated));
   t.append(el('span', 'sp'), ce);
   box.appendChild(t);
@@ -984,7 +989,6 @@ async function openProject(path, mode) {
   detaching.delete(path);
   const r = await callP(path, 'open', { path });
   if (!r) return;
-  if (r.execChoice) return execChoice(r.execChoice, true);
   if (r.needTrust) return envTrustBox(r.path || path); // #215 : environnement d'un dépôt cloné, à approuver
   if (r.tab) showView(r.tab, true);
 }
@@ -1281,7 +1285,7 @@ function showProjectMenu(path, x, y) {
   const mi = it('⇄ Déplacer / renommer…', '', () => moveBox(path), mv.disabled);
   if (mv.why) mi.title = mv.why;
   it('⚙ Réglages du projet…', '', () => openSettings(path, 'projet'));
-  // #342 : menu = Ouvrir, Fermer, Rafraîchir, Forcer la fermeture…, Déplacer, Réglages ; changer de backend (F2) et l'édition YAML restent dans Réglages du projet
+  // #342 : menu = Ouvrir, Fermer, Rafraîchir, Forcer la fermeture…, Déplacer, Réglages ; l'édition YAML reste dans Réglages du projet
   document.body.appendChild(m);
   const w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.max(0, Math.min(x, window.innerWidth - w - 4)) + 'px';
@@ -1334,7 +1338,6 @@ document.addEventListener('keydown', (e) => {
     }
     case 'Delete': if (isProject(S.cursor)) askClose(S.cursor); return handled();
     case 'F1': helpBox(); return handled();
-    case 'F2': if (isProject(S.cursor)) execF2(S.cursor); return handled();
     case 'F5': call('refresh'); if (isProject(S.cursor)) refreshProject(S.cursor); return handled();
     case 'Tab': focusTerminal(); return handled();
     case 'Escape':
@@ -2256,7 +2259,7 @@ async function envTrustBox(src) {
   if (!info || !info.path) { if (info && info.ok === false) flash('⚠ ' + safeText(info.msg || 'environnement illisible')); return; }
   const name = String(info.path).split(/[\\/]/).filter(Boolean).pop() || info.path;
   const draw = (info, note) => openModal((b) => {
-    const usr = !!(whoSpace && whoSpace.admin === false); // projet d'un utilisateur : fichiers lus dans le volume du projet
+    const usr = onIdentity(); // projet d'un utilisateur : fichiers lus dans le volume du projet
     b.append(el('h2', '', (usr ? '⚠ Environnement du projet — ' : '⚠ Environnement fourni par le dépôt — ') + safeText(name)));
     b.append(el('div', 'dim', (usr ? 'Fichiers env.yaml lus dans le volume du projet.' : 'Cloné depuis ' + safeText(info.source || 'un dépôt externe') + '.') + ' Rien n\'est appliqué sans ton accord.'));
     if (info.broken) b.append(el('div', 'err', '⚠ ' + safeText(info.broken))); // registre illisible : texte du serveur, échappé
@@ -2581,7 +2584,7 @@ function sourceArgs(src, url, remote) {
 // création d'un projet : base, catégorie, nom, source (brut, template, dépôt Git), exécution
 // `pre` : dossier de l'arbre (base ou catégorie) à pré-sélectionner, '' sinon.
 async function newProject(pre) {
-  const user = !!(whoSpace && whoSpace.admin === false); // espace utilisateur : MÊME dialogue, la base est la racine virtuelle ; le backend se choisit dans « Exécution »
+  const user = onIdentity(); // espace utilisateur : MÊME dialogue, la base est la racine virtuelle ; le backend se choisit dans « Exécution »
   const info = await call('newInfo', {});
   const bases = (info.bases || (info.roots || []).map((r) => ({ path: r }))).filter((x) => x && !x.missing).map((x) => x.path);
   const sp = splitPreselect(bases, pre);
@@ -2751,7 +2754,7 @@ async function newProject(pre) {
 // execFields : choix de l'exécution (hôte, ou socle sur un backend conteneur)
 function execFields(info, f) {
   if (info.exec == null) return () => ({});
-  const user = !!(whoSpace && whoSpace.admin === false); // un projet d'utilisateur s'exécute toujours dans un conteneur de SON backend (pas d'hôte)
+  const user = onIdentity(); // un projet d'utilisateur s'exécute toujours dans un conteneur de SON backend (pas d'hôte)
   const sock = el('select');
   if (!user) { const h = el('option', '', 'hôte (sans conteneur)'); h.value = ''; sock.appendChild(h); }
   (info.images || []).forEach((im, i) => { const o = el('option', '', '⬡ ' + info.labels[i]); o.value = im; sock.appendChild(o); });
@@ -2763,34 +2766,6 @@ function execFields(info, f) {
   sock.onchange = sync; sync();
   f.append(el('label', '', 'Exécution'), sock, el('label', '', 'Backend'), be);
   return () => ({ image: sock.value, backend: be.value });
-}
-
-function execChoice(info, openNext) {
-  openModal((b) => {
-    b.append(el('h2', '', 'Exécution de ' + (info.name || '')));
-    b.append(el('p', 'dim', openNext ? 'Première ouverture : choisir où le projet tourne (F2 pour reconfigurer plus tard).' : 'Reconfigurer l\'exécution du projet (fermé).'));
-    const f = el('div', 'form'); const ex = execFields(info, f); b.appendChild(f);
-    const err = el('div', 'err'); b.appendChild(err);
-    const btns = el('div', 'btns');
-    const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = closeModal;
-    const ok = el('button', 'btn pri', openNext ? 'Enregistrer et ouvrir' : 'Enregistrer');
-    ok.onclick = async () => {
-      try {
-        const r = await transport.call('execApply', Object.assign({ path: info.path, openNext }, ex()));
-        closeModal();
-        if (r && r.tab) showView(r.tab, true);
-      } catch (e) { err.textContent = e.message; }
-    };
-    btns.append(cancel, ok); b.appendChild(btns);
-  });
-}
-
-async function execF2(path) {
-  const r = (S.snap.rows || []).find((x) => x.path === path);
-  if (r && r.open) { flash('F2 : ' + ENV_LOCK_MSG); return; }
-  const info = await call('newInfo', { path });
-  if (info.exec == null) { flash('F2 : aucun backend conteneur disponible (claude-launcher-ng2 backends)'); return; }
-  execChoice(info, false);
 }
 
 // ── Éditeur des fichiers de configuration (#117) ───────────────────────────
@@ -2998,7 +2973,7 @@ function applyState(s) {
   notifyChanges(s);
   for (const p of reattachedTabs(S.snap, s)) call('termSync', { path: p }).catch(() => {});
   S.snap = s;
-  S.treeShift = treeShift(s.rows || [], !!(whoSpace && whoSpace.admin === false));
+  S.treeShift = treeShift(s.rows || [], onIdentity());
   attnSync();
   if (!S.cursor || (S.cursor !== 'new' && !s.rows.find((r) => r.path === S.cursor))) S.cursor = s.selected || (projectRows()[0] || {}).path || 'new';
   // onglets disparus (session terminée, détachée)

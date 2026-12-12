@@ -4,21 +4,25 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"claude-launcher-ng2/core"
 )
 
 // #222 (LOT-1 v6.7.0) — le repli « leader en haut » ne se dit qu'une fois par projet et par cause ; le message de pied
 // est effacé au retour de la mise en page normale. Contrat : contracts/desktop-dispatch.md § « v6.7.0 ».
 
 func footerMsg(a *App) string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.msg
+	u := a.local.get(core.StationIdentity(), "") // v8 : le pied de l'instance de l'identité
+	u.tabs.mu.Lock()
+	defer u.tabs.mu.Unlock()
+	return u.tabs.msg
 }
 
 func setFooter(a *App, m string) {
-	a.mu.Lock()
-	a.msg = m
-	a.mu.Unlock()
+	u := a.local.get(core.StationIdentity(), "")
+	u.tabs.mu.Lock()
+	u.tabs.msg = m
+	u.tabs.mu.Unlock()
 }
 
 func waitFooter(t *testing.T, a *App, what string, ok func(string) bool) {
@@ -29,7 +33,7 @@ func waitFooter(t *testing.T, a *App, what string, ok func(string) bool) {
 // Une même cause (tmux refuse « leader à gauche ») rappelée à chaque remise en page : un seul message.
 func TestFallbackMessageOncePerCause222(t *testing.T) {
 	f := openFakeProject(t)
-	tm := f.a.term(f.path)
+	tm := f.term()
 	setFooter(f.a, "")
 	tm.noteFallback(true)
 	waitFooter(t, f.a, "message de repli", func(m string) bool { return strings.Contains(m, "leader à gauche refusé par tmux") })
@@ -52,7 +56,7 @@ func TestFallbackMessageOncePerCause222(t *testing.T) {
 // une nouvelle cause après remise à zéro est de nouveau dite (une fois).
 func TestFallbackMessageClearedOnRecovery222(t *testing.T) {
 	f := openFakeProject(t)
-	tm := f.a.term(f.path)
+	tm := f.term()
 	setFooter(f.a, "")
 	tm.noteFallback(true)
 	waitFooter(t, f.a, "message de repli", func(m string) bool { return m != "" })
@@ -77,7 +81,7 @@ func TestFallbackMessageClearedOnRecovery222(t *testing.T) {
 // Sans repli, aucun message ni effacement parasite.
 func TestNoFallbackNoMessage222(t *testing.T) {
 	f := openFakeProject(t)
-	tm := f.a.term(f.path)
+	tm := f.term()
 	setFooter(f.a, "✓ en cours")
 	for i := 0; i < 3; i++ {
 		tm.noteFallback(false)

@@ -81,9 +81,9 @@ echo "{}"
 func (e s15Env) calls() string { b, _ := os.ReadFile(e.log); return string(b) }
 
 // s15Space : espace d'utilisateur avec ce backends.yaml (écrit directement : on contrôle ce qui est CHARGÉ, pas la validation).
-func s15Space(t *testing.T, uid, yaml string) Space {
+func s15Space(t *testing.T, uid, yaml string) Identity {
 	t.Helper()
-	sp, err := UserSpace(uid)
+	sp, err := NewIdentity(uid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func s15Space(t *testing.T, uid, yaml string) Space {
 	return sp
 }
 
-func s15Vault(t *testing.T, sp Space, backend, kubeconfig string) string {
+func s15Vault(t *testing.T, sp Identity, backend, kubeconfig string) string {
 	t.Helper()
 	d := filepath.Join(sp.VaultDir(), backend)
 	if err := os.MkdirAll(d, 0o700); err != nil {
@@ -109,7 +109,7 @@ func s15Vault(t *testing.T, sp Space, backend, kubeconfig string) string {
 	return p
 }
 
-func s15Backend(t *testing.T, sp Space, name string) (BackendConf, bool) {
+func s15Backend(t *testing.T, sp Identity, name string) (BackendConf, bool) {
 	t.Helper()
 	bs, err := sp.LoadBackends()
 	if err != nil {
@@ -207,7 +207,7 @@ func TestS16CoffreCommunIntact(t *testing.T) {
 
 func TestS15DeclarationK8sSansKubeconfigRefusee(t *testing.T) {
 	s15Setup(t)
-	sp, _ := UserSpace(s15Alice)
+	sp, _ := NewIdentity(s15Alice)
 	for name, content := range map[string]string{
 		"sans kubeconfig":         "backends:\n  k:\n    type: k8s\n    namespace: ns\n",
 		"kubeconfig: false":       "backends:\n  k:\n    type: k8s\n    namespace: ns\n    kubeconfig: false\n",
@@ -310,7 +310,7 @@ func TestS15S16AdminInchange(t *testing.T) {
 	if err := os.WriteFile(BackendsPath(), []byte(s15Yaml("k8s-prod")), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b, ok := s15Backend(t, AdminSpace(), "k8s-prod")
+	b, ok := s15Backend(t, AdminIdentity(), "k8s-prod")
 	if !ok {
 		t.Fatal("backend de l'admin non chargé")
 	}

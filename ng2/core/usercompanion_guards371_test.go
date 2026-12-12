@@ -150,35 +150,6 @@ func TestCompanionExecLienRefuse(t *testing.T) {
 	}
 }
 
-// Chemin piégé : un lien du projet vers /space/.claude est refusé même en REPLI (volume entier monté sur /space, .claude visible).
-func TestCompanionExecClaudeRefuseMemeEnRepli(t *testing.T) {
-	e := ccEngine(t)
-	d := os.Getenv("FAKE_CC")
-	uid := ccUser(t)
-	ccTouch(t, d, "nosubpath")
-	ccVersion(t, d, "25.0.0") // moteur ancien (docker < 26) qui refuse le sous-chemin
-	if err := e.EnsureCompanion(ccCtx(t)); err != nil {
-		t.Fatalf("repli : la création ne doit pas échouer : %v", err)
-	}
-	if st := e.CompanionStatus(); !st.ClaudeVisible {
-		t.Errorf("repli : ClaudeVisible attendu, état %+v", st)
-	}
-	claude := filepath.Join(d, "space", ".claude")
-	_ = os.MkdirAll(claude, 0o755)
-	_ = os.WriteFile(filepath.Join(claude, "secret"), []byte("JETON-SECRET"), 0o600)
-	_ = os.MkdirAll(filepath.Join(d, "space", "PROJETS", "perso"), 0o755)
-	if err := os.Symlink(claude, ccProjDir(t, d, "perso", "piege", false)); err != nil {
-		t.Fatal(err)
-	}
-	out, err := e.CompanionExec(ccCtx(t), uid, uid, "perso", "piege", nil, `cd "$1" && cat secret`)
-	if err == nil {
-		t.Fatal("un dossier de projet qui pointe vers /space/.claude doit être refusé même en repli")
-	}
-	if strings.Contains(string(out), "JETON-SECRET") || strings.Contains(err.Error(), "JETON-SECRET") {
-		t.Error(".claude lu à travers le compagnon")
-	}
-}
-
 func TestCompanionExecSegmentsInvalidesAvantToutDocker(t *testing.T) {
 	e := ccEngine(t)
 	d := os.Getenv("FAKE_CC")

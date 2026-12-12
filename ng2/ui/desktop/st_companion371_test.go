@@ -14,11 +14,14 @@ func TestInterfaceCompagnon371(t *testing.T) {
 	for _, k := range []string{
 		"function stCompanionRow(b)", "'Compagnon', stCompanionRow(b)", "backendCompanionRecreate",
 		"📂", "⚠ volume non partagé", "installation des outils standard…", "outils standard non installés",
-		"— non créé (backend refusé)", ".claude visible", "↻ Recréer", "suppression des projets refusée tant que git manque",
+		"— non créé (backend refusé)", "↻ Recréer", "suppression des projets refusée tant que git manque",
 	} {
 		if !strings.Contains(st, k) {
 			t.Errorf("%q absent", k)
 		}
+	}
+	if strings.Contains(st, ".claude visible") || strings.Contains(st, "claudeVisible") {
+		t.Error("v8 (P5) : plus de repli « moteur ancien », donc plus de ligne « .claude visible »")
 	}
 	if strings.Contains(st, "innerHTML") && strings.Contains(st[strings.Index(st, "function stCompanionRow"):strings.Index(st, "function stStateCell")], "innerHTML") {
 		t.Error("le compagnon ne doit jamais passer par innerHTML (messages du serveur)")

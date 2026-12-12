@@ -118,7 +118,7 @@ func SessionOf(p ProjInfo) (SessState, string) {
 		return SessAnomaly, "conteneur " + p.Backend + " en échec (pod pas prêt) : Ctrl+clic pour l'arrêter"
 	case running:
 		return SessReady, "conteneur en marche sans claude : Entrée le démarre aussitôt, Ctrl+clic arrête le conteneur"
-	case p.CtrKnown:
+	case p.CtrKnown && p.Backend != "host": // le backend local n'a pas de conteneur à redémarrer
 		return SessNone, "rien ne tourne (conteneur arrêté, redémarré à l'ouverture)"
 	}
 	return SessNone, "rien ne tourne"

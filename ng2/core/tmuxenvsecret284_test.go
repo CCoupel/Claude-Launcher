@@ -183,7 +183,7 @@ func TestRienDeSecretTapeDansLeShell284(t *testing.T) {
 	for _, synced := range []bool{true, false} {
 		for name, keys := range map[string]string{
 			"hôte":      HostStartKeys(cfg, "/p", "claude", "", synced),
-			"conteneur": CtrStartScript(cfg, "/p", "claude", LaunchNormal, synced),
+			"conteneur": UserStartCommandWith("cat", "p", "--model x"), // v8 : commande de l'instance — aucune config (donc aucun secret) en entrée ; CtrStartScript par chemin est mort (#299)
 		} {
 			if strings.Contains(keys, "ghp_TYPED284") || strings.Contains(keys, "SUPERSECRET284") || strings.Contains(keys, "PLAIN") {
 				t.Errorf("%s (synced=%v) : secret tapé :\n%s", name, synced, keys)

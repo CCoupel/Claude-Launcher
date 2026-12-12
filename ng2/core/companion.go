@@ -139,6 +139,10 @@ func SetAgentOverride(proj, agent string, model, effort *string) (AgentOverrideR
 	defer ResetTplInfo(proj) // carte relue : le compagnon (« + ») a pu apparaître ou disparaître
 	timeout := ShareWriteTimeoutNow()
 	var final overridePlan
+	// teamleader : settings.json est écrit SOUS le verrou du compagnon (ordre de verrous compagnon puis settings, seul sens
+	// utilisé) : sinon deux réglages concurrents (modèle / effort) écrivent chacun les DEUX clés de leur plan et le dernier
+	// écrit pouvait ressusciter la valeur périmée de l'autre.
+	settingsStage := false // lu seulement si l'attente du verrou n'a pas expiré (aucune goroutine encore active sur la variable)
 	werr := writeShared(timeout, comp, func() error {
 		// sous le verrou : état courant relu, seules les clés demandées sont touchées, référence et P5 recalculés
 		if err := checkNoLinks(proj, comp); err != nil {
@@ -152,20 +156,12 @@ func SetAgentOverride(proj, agent string, model, effort *string) (AgentOverrideR
 		final = p
 		removed, _, err := applyCompanion(comp, p.ptrM(model), p.ptrE(effort))
 		res.Removed = removed
-		return err
-	})
-	if werr != nil {
-		return writeFailure(res, tm.CompFile, werr)
-	}
-	pl = final
-	resM, resE := pl.resM, pl.resE
-	res.Model, res.Effort = resM, resE
-	res.ModelSrc, res.EffortSrc = srcOf(pl.newM), srcOf(pl.newE)
-	res.EffortAdjusted = pl.effortAdjusted
-	adjusted := pl.adjusted
-	keys, vals := settingsKV(pl)
-	if isLeader {
-		serr := writeShared(timeout, settingsPath, func() error {
+		if err != nil || !isLeader {
+			return err
+		}
+		settingsStage = true
+		keys, vals := settingsKV(p)
+		return WithFileLock(settingsPath, func() error {
 			if err := checkNoLinks(proj, settingsPath); err != nil {
 				return err
 			}
@@ -182,11 +178,23 @@ func SetAgentOverride(proj, agent string, model, effort *string) (AgentOverrideR
 			}
 			return WriteFileAtomic(settingsPath, out, settingsMode)
 		})
-		if serr != nil {
-			r, err := writeFailure(res, "settings.json", serr)
-			r.Partial = "companion"
-			return r, err
-		}
+	})
+	var st *ShareTimeout
+	if werr != nil && isLeader && !errors.As(werr, &st) && settingsStage {
+		r, err := writeFailure(res, "settings.json", werr)
+		r.Partial = "companion"
+		return r, err
+	}
+	if werr != nil {
+		return writeFailure(res, tm.CompFile, werr)
+	}
+	pl = final
+	resM, resE := pl.resM, pl.resE
+	res.Model, res.Effort = resM, resE
+	res.ModelSrc, res.EffortSrc = srcOf(pl.newM), srcOf(pl.newE)
+	res.EffortAdjusted = pl.effortAdjusted
+	adjusted := pl.adjusted
+	if isLeader {
 		res.Settings = &SettingsWritten{File: ".claude/settings.json", Model: resM, EffortLevel: resE}
 		res.Note = adjusted + "teamleader.md et settings.json écrits — la session en cours garde son modèle (/model, /effort)"
 	} else {

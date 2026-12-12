@@ -558,7 +558,9 @@ func TestDesktopWebOriginPerCall(t *testing.T) {
 // ── deux clients sur une même App : état commun, évènements aux deux ─────────────────
 
 func TestDesktopWebTwoClientsShareState(t *testing.T) {
-	ps := sandbox(t, "", "alpha", "beta")
+	root := base214(t)
+	_ = os.MkdirAll(filepath.Join(root, "TEST", "beta"), 0o755)
+	ps := []string{id214("TEST", "alpha"), id214("TEST", "beta")}
 	p := l4FreePort(t)
 	l4WriteBackends(t, fmt.Sprintf("  desktop_web: { listen: \"127.0.0.1:%d\" }\n", p))
 	var r recorder
@@ -606,8 +608,10 @@ func TestDesktopWebTwoClientsShareState(t *testing.T) {
 		t.Errorf("le client web ne voit pas la sélection de la fenêtre (%s) : %.300s", ps[0], b)
 	}
 	// le web sélectionne beta : la fenêtre (même App) le voit
-	l4WebCall(t, addr, tok, "select", map[string]any{"path": ps[1]})
-	if s := a.Snapshot().Selected; s != ps[1] {
+	sel := l4WebCall(t, addr, tok, "select", map[string]any{"path": ps[1]})
+	until353(t, "sélection web visible de la fenêtre", func() bool { return a.uiState().Selected == ps[1] })
+	if s := a.uiState().Selected; s != ps[1] {
+		t.Logf("réponse select web : %v", sel)
 		t.Errorf("sélection de l'App après un select web : %q, attendu %q (état commun)", s, ps[1])
 	}
 	// évènements émis aux DEUX interfaces : un nom au moins en commun
@@ -708,5 +712,27 @@ func TestDesktopWebEnabledWithoutListenIsError(t *testing.T) {
 	w := l4WaitWebUI(t, a, "error", 8*time.Second)
 	if !strings.Contains(w["msg"].(string), "sans adresse d'écoute") || w["enabled"] != true {
 		t.Errorf("erreur attendue : %v", w)
+	}
+}
+
+// Une bascule vers « une instance par identité » ne doit jamais rouvrir ces méthodes à un client web : l'admin ne les fait pas servir par son instance, et la coque les refuse à l'origine web.
+func TestMethodesReserveesALaCoqueJamaisParLInstance(t *testing.T) {
+	sandbox(t, "", "alpha")
+	var r recorder
+	a := newApp(t, r.emit)
+	admin := core.StationIdentity()
+	for _, m := range shellOnlyMethods {
+		if userMethods[m] && !adminShellMethods[m] {
+			t.Errorf("%s : servi par l'instance de l'admin (userMethods sans adminShellMethods)", m)
+		}
+		if instanceServes(admin, m, nil) && admin.IsAdmin() {
+			t.Errorf("%s : instanceServes vrai pour l'admin", m)
+		}
+		if _, err := a.DispatchFrom(originWeb, m, json.RawMessage(`{}`)); err == nil {
+			if m == "clipboardRead" || m == "clipboardWrite" {
+				continue // réponse « unavailable » sans erreur : vérifiée par TestDesktopWebOriginPerCall
+			}
+			t.Errorf("%s accepté d'un client web", m)
+		}
 	}
 }

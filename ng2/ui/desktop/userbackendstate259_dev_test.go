@@ -36,7 +36,7 @@ func ub259Start(t *testing.T) *ub259 {
 	t.Helper()
 	t.Setenv("CL_CONFIG_DIR", t.TempDir())
 	t.Setenv("CL_CACHE_DIR", t.TempDir())
-	sp, err := core.UserSpace("github-259")
+	sp, err := core.NewIdentity("github-259")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ exit 0
 
 func (h *ub259) declare(t *testing.T, extra string) {
 	t.Helper()
-	sp, _ := core.UserSpace("github-259")
+	sp, _ := core.NewIdentity("github-259")
 	y := "backends:\n  d:\n    type: docker\n    host: tcp://93.184.216.34:2376\n    volume: v\n" + extra
 	if err := os.WriteFile(sp.BackendsPath(), []byte(y), 0o600); err != nil {
 		t.Fatal(err)

@@ -160,12 +160,12 @@ func browserHint(c serverConf, device, devSource, token, machine string, ps []Br
 func BrowserEnvVars() []envVar { return BrowserEnvVarsFor("") }
 
 // BrowserEnvVarsFor : variables du navigateur pour la session du projet proj. En mode serveur dans un cluster (#174), la
-// correspondance est celle de CE projet seulement : sa racine (vue par la session) → <CL_WEB_URL>/files/<projet> ; un fichier
+// correspondance est celle de CE projet seulement : sa racine (vue par la session) → <CL_WEB_URL>/files/<projet>  (forme unique /files/<identité du poste>/<catégorie>/<projet>, v8) ; un fichier
 // hors du projet n'a pas d'URL. proj "" : variables communes (hub, exe, coque tmux).
 func BrowserEnvVarsFor(proj string) []envVar {
 	if base := ServerFilesBase(); base != "" && proj != "" { // #284 : /files/_admin/<catégorie>/<projet>
 		cat, name := FilesNames(proj)
-		return browserEnvVarsAt(RemotePath(proj), base+strings.TrimPrefix(FilesURLPrefix(FilesAdminID, cat, name), FilesPrefix))
+		return browserEnvVarsAt(RemotePath(proj), base+strings.TrimPrefix(FilesURLPrefix(StationIdentity().ID, cat, name), FilesPrefix))
 	}
 	return browserEnvVarsAt("", "")
 }

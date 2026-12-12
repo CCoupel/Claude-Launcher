@@ -38,6 +38,24 @@ func (a *App) secretCall(src, method string, raw json.RawMessage) (any, error) {
 
 // secretCallAs : secretCall avec l'utilisateur journalisé (login en mode proxy ; "" : la source).
 func (a *App) secretCallAs(src, user, method string, raw json.RawMessage) (any, error) {
+	return secretCallWith(src, user, method, raw, declaredFor, platformSSHHost)
+}
+
+// platformSSHHost : adresse du backend ssh déclaré par la PLATEFORME ("" : aucun).
+func platformSSHHost(name string) string {
+	if bs, err := core.LoadBackends(); err == nil {
+		for _, b := range bs {
+			if b.Name == name && b.Type == "ssh" {
+				return b.Host
+			}
+		}
+	}
+	return ""
+}
+
+// secretCallWith : secrets ssh / kubeconfig / known_hosts d'un backend ; declared vérifie que le backend est déclaré (dans le fichier de la plateforme pour la coque, dans celui
+// de l'identité pour l'instance d'une identité admin), sshHost rend l'adresse d'un backend ssh déclaré. Le coffre est celui des backends ssh (core.Secret*, par nom de backend).
+func secretCallWith(src, user, method string, raw json.RawMessage, declared func(name string, kube bool) error, sshHost func(name string) string) (any, error) {
 	var in struct {
 		Backend    string          `json:"backend"`
 		PrivateKey string          `json:"privateKey"`
@@ -52,7 +70,7 @@ func (a *App) secretCallAs(src, user, method string, raw json.RawMessage) (any, 
 	}
 	w := core.SecretWrite{Source: src, User: user}
 	if method == "backendSecretSet" || method == "backendKnownHostsSet" || method == "backendHostScan" { // écriture et relevé : seulement pour un backend ssh déclaré
-		if err := declaredFor(in.Backend, in.Kubeconfig != ""); err != nil {
+		if err := declared(in.Backend, in.Kubeconfig != ""); err != nil {
 			return map[string]any{"ok": false, "msg": err.Error()}, nil
 		}
 	}
@@ -84,14 +102,7 @@ func (a *App) secretCallAs(src, user, method string, raw json.RawMessage) (any, 
 		}
 		return map[string]any{"ok": true, "fingerprint": fp, "publicKey": pub, "msg": msg}, nil
 	case "backendHostScan":
-		dest := "" // l'adresse est celle du backend déclaré, jamais celle du client
-		if bs, err := core.LoadBackends(); err == nil {
-			for _, b := range bs {
-				if b.Name == in.Backend && b.Type == "ssh" {
-					dest = b.Host
-				}
-			}
-		}
+		dest := sshHost(in.Backend) // l'adresse est celle du backend déclaré, jamais celle du client
 		if dest == "" {
 			return map[string]any{"ok": false, "msg": "backend ssh sans adresse"}, nil
 		}

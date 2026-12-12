@@ -114,7 +114,7 @@ func TestCompanionK8sAncienneDefinitionObsolete(t *testing.T) {
 	if !e.companionObsolete("1.anciennedef", e.companionImage()) {
 		t.Fatal("l'ancienne définition (ressources 200m/128Mi) doit être obsolète")
 	}
-	if e.companionObsolete(e.companionDef(e.companionImage(), true), e.companionImage()) {
+	if e.companionObsolete(e.companionDef(e.companionImage()), e.companionImage()) {
 		t.Error("la définition courante n'est pas obsolète")
 	}
 	for _, l := range ccK8sCalls(t, d) {

@@ -125,7 +125,7 @@ func TestResume281EngineNeverStartsReadsBounded(t *testing.T) {
 		t.Errorf("sortie > 64 Kio : %v, attendu tolérée", err)
 	}
 	for _, l := range strings.Split(lotRead281(dir, "calls.log"), "\n") {
-		if f := strings.Fields(l); len(f) > 0 {
+		if f := strings.Fields(l); len(f) > 0 && !strings.Contains(l, "set -e; cd /space; I=") { // « run --rm » de préparation du stockage (#296) : pas un démarrage
 			switch f[0] {
 			case "start", "run", "create", "restart", "unpause":
 				t.Errorf("commande de démarrage lancée pour lire la dernière conversation : %s", l)

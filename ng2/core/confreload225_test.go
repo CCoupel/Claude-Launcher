@@ -150,7 +150,7 @@ func TestFreshConfigAbsentDelaiDeGrace225(t *testing.T) {
 	confAbsentGrace = 300 * time.Millisecond
 	defer func() { confAbsentGrace = old }()
 	noteConfPresent()
-	editConf(t, conf, "GITHUB_TOKEN=ghp_FAKE_TEST_grace\nUSAGE_REFRESH_SEC=77\n", 0)
+	editConf(t, conf, "GITHUB_TOKEN=ghp_FAKE_TEST_grace\nEXTRA_ENVS=(JETON_TEST=graceval)\nUSAGE_REFRESH_SEC=77\n", 0)
 	cur := LoadConfig()
 	if cur.GithubToken != "ghp_FAKE_TEST_grace" {
 		t.Fatalf("précondition : %q", cur.GithubToken)
@@ -163,8 +163,8 @@ func TestFreshConfigAbsentDelaiDeGrace225(t *testing.T) {
 	if !SyncLauncherEnv(c) {
 		t.Fatal("recopie")
 	}
-	if b, _ := os.ReadFile(settings); !strings.Contains(string(b), "ghp_FAKE_TEST_grace") {
-		t.Errorf("jeton retiré de settings.json pendant l'absence :\n%s", b)
+	if b, _ := os.ReadFile(settings); !strings.Contains(string(b), "graceval") || strings.Contains(string(b), "ghp_FAKE") { // v8 : jamais le jeton GitHub en clair (#288)
+		t.Errorf("valeur retirée de settings.json pendant l'absence :\n%s", b)
 	}
 	// recréé dans le délai : relu normalement
 	editConf(t, conf, "GITHUB_TOKEN=ghp_FAKE_TEST_grace\nUSAGE_REFRESH_SEC=88\n", 5*time.Second)

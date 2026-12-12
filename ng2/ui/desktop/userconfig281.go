@@ -201,8 +201,13 @@ func (u *userSpace) allTerms() []*projTerm {
 func (u *userSpace) baseConfig() core.Config {
 	u.cfgMu.Lock()
 	defer u.cfgMu.Unlock()
-	if u.cfgAt.IsZero() || time.Since(u.cfgAt) > 2*time.Second {
+	st, err := os.Stat(u.sp.SettingsPath())
+	if u.cfgAt.IsZero() || time.Since(u.cfgAt) > 2*time.Second || err != nil || !st.ModTime().Equal(u.cfgMtime) { // une édition extérieure se voit aussitôt (mtime), sans relire à chaque envoi d'état
 		u.cfgBase, u.cfgAt = u.sp.UserConfig(), time.Now()
+		u.cfgMtime = time.Time{}
+		if err == nil {
+			u.cfgMtime = st.ModTime()
+		}
 	}
 	c := u.cfgBase
 	c.ProjectColors, c.ProjectLayouts, c.ProjectHideIdle = map[string]string{}, map[string]string{}, map[string]string{}

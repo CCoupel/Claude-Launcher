@@ -61,7 +61,7 @@ func TestSessionEnv281ValueOnlyInStdin(t *testing.T) {
 		if existing {
 			_ = os.WriteFile(filepath.Join(dir, "session"), nil, 0o644)
 		}
-		sp, _ := UserSpace("github-9")
+		sp, _ := NewIdentity("github-9")
 		key, _ := sp.ApprovalKey()
 		_, err := e.OpenUserProject(key, "cat", "p", CtrOpenIO{SessionEnv: []string{"MON_REGLAGE=" + envCanary281, "AUTRE=1"},
 			Start: func() []byte { return []byte("x") }})
@@ -81,7 +81,7 @@ func TestSessionEnv281ValueOnlyInStdin(t *testing.T) {
 // Sans variable ajoutée : aucune ligne NOM=valeur dans le stdin (le jeton GitHub, lui, garde son propre canal).
 func TestSessionEnv281NoneNoLines(t *testing.T) {
 	dir, e := lotFake281(t)
-	sp, _ := UserSpace("github-9")
+	sp, _ := NewIdentity("github-9")
 	key, _ := sp.ApprovalKey()
 	if _, err := e.OpenUserProject(key, "cat", "p", CtrOpenIO{Start: func() []byte { return []byte("x") }}); err != nil {
 		t.Fatal(err)

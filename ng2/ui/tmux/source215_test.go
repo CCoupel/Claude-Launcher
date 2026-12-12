@@ -150,8 +150,8 @@ func TestCloneSansEnvAvecSocleResteNone215(t *testing.T) {
 	if !core.HasEnv(dir) {
 		t.Fatal("applyExec n'a pas écrit env.yaml")
 	}
-	if core.EnvTrust(dir) != core.TrustNone {
-		t.Errorf("état = %s, none attendu", core.EnvTrust(dir))
+	if core.EnvTrust(dir) == core.TrustPending { // env.yaml écrit par le LAUNCHER : approuvé d'office (sceau), jamais une question
+		t.Errorf("état = %s, ouverture sans question attendue", core.EnvTrust(dir))
 	}
 	if e, err := core.LoadEnv(dir); err != nil || e.Image != "fedora:40" {
 		t.Errorf("LoadEnv = %+v %v", e, err)

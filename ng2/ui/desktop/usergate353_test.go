@@ -252,20 +252,6 @@ func TestGate353OuvrirProjetFermeDemarreUneFoisSansQuestion(t *testing.T) {
 	}
 }
 
-// Canari source : la migration UNIQUE des restes du mode fichiers est lancée au démarrage du serveur web (plus de ramasse-miettes périodique, #363-c).
-func TestGate353MigrationFichiersLanceeParRunWeb(t *testing.T) {
-	b, err := os.ReadFile("web.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), "runFilesMigration(") {
-		t.Error("web.go ne lance plus la migration unique des restes du mode fichiers")
-	}
-	if strings.Contains(string(b), "runFilesGC(") {
-		t.Error("web.go lance encore le ramasse-miettes périodique du mode fichiers (retiré)")
-	}
-}
-
 // F12 : découverte périmée (le conteneur tourne, ouvert, mais « arrêté » pour le launcher) — projectSettings et projectApply lisent/écrivent par le conteneur OUVERT : rien n'est démarré, RIEN n'est fermé (la session survit).
 func TestGate353F12ProjetOuvertEntreTempsLectureEcritureDirecte(t *testing.T) {
 	u := dock353(t)
@@ -343,25 +329,6 @@ func staleCache353(t *testing.T, u *ut4) {
 		t.Fatalf("cache de découverte périmé non obtenu (prérequis du test) : %v", r)
 	}
 	_ = os.Remove(filepath.Join(u.files, "staleup")) // la vérité redevient « arrêté » ; le cache, lui, reste périmé jusqu'à sa prochaine relecture
-}
-
-// LOT-2.2 — découverte en cache « en marche » PÉRIMÉE alors que le conteneur est arrêté : sans effet, lecture et écriture passent par le compagnon (plus de lecture directe ni de cycle selon le cache).
-func TestGate353DecouvertePerimeeSansEffetSurLesFichiers(t *testing.T) {
-	u := stoppedProject353(t)
-	staleCache353(t, u)
-	before := len(strings.Split(u.calls(), "\n")) - 1
-	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
-	if ps["error"] != nil || !strings.Contains(fmt.Sprint(ps["env"]), "tree") {
-		t.Fatalf("lecture : contenu réel (packages: [tree]) attendu : %v", ps)
-	}
-	assertNoLifecycle353(t, since353(u, before), "lecture")
-	staleCache353(t, u)
-	before = len(strings.Split(u.calls(), "\n")) - 1
-	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
-	if r["ok"] != true || !strings.Contains(envFile328(u), "vim") {
-		t.Fatalf("écriture : %v", r)
-	}
-	assertNoLifecycle353(t, since353(u, before), "écriture")
 }
 
 // #357 : onglet détaché PENDANT la préparation (démarrage du conteneur en cours) : l'ouverture est annulée sans bruit — aucun « context canceled » dans le journal ni dans le message d'état, aucun échec enregistré sur la ligne du projet — puis le verrou est libre (une nouvelle ouverture aboutit).

@@ -3,7 +3,6 @@ package tmux
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"claude-launcher-ng2/core"
@@ -60,37 +59,5 @@ func TestExecDefaultsPreselect(t *testing.T) {
 	write("backends: {}\n")
 	if _, ok := execForm(newForm{}); ok && len(core.DetectedEngines()) == 0 {
 		t.Error("aucun backend conteneur : pas d'étape Exécution")
-	}
-}
-
-func TestReconfigure(t *testing.T) {
-	h := withHome(t)
-	_ = os.MkdirAll(filepath.Join(h, ".config", "claude-launcher-ng2"), 0o755)
-	_ = os.WriteFile(core.BackendsPath(), []byte("backends:\n  pod: {type: podman}\n  lab: {type: k8s, volumes: {/x: p}}\ndefaults: {backend: pod}\n"), 0o644)
-	p := filepath.Join(h, "proj")
-	_ = os.MkdirAll(filepath.Join(p, ".claude-launcher"), 0o755)
-	_ = os.WriteFile(core.EnvPath(p), []byte("# commentaire gardé\nimage: docker.io/library/debian:12\npackages: [jq]\n"), 0o644)
-	_ = core.WriteAssignment(p, "lab")
-	m := model{}.startExecChoice(core.Node{Path: p, Name: "proj"}, false)
-	f := m.form
-	if f.ctrBe != "lab" || f.exec == 0 || f.images[f.exec-1] != "docker.io/library/debian:12" {
-		t.Fatalf("préremplissage : %+v", f)
-	}
-	f.exec = indexOf(f.images, "docker.io/library/alpine:3.20") + 1
-	f.ctrBe = "pod"
-	if err := applyExec(p, f); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(core.EnvPath(p))
-	if !strings.Contains(string(b), "image: docker.io/library/alpine:3.20") || !strings.Contains(string(b), "# commentaire gardé") || !strings.Contains(string(b), "packages: [jq]") || core.ProjectBackend(p).Name != "pod" {
-		t.Errorf("reconfiguration : %s / %s", b, core.ProjectBackend(p).Name)
-	}
-	f.exec = 0
-	_ = applyExec(p, f)
-	if core.ProjectBackend(p).Name != "host" || !core.HasEnv(p) {
-		t.Error("retour à l'hôte : env.yaml doit être gardé")
-	}
-	if m := (model{}).startExecChoice(core.Node{Path: p, Name: "proj"}, false); m.form.exec != 0 {
-		t.Errorf("projet sur l'hôte : « hôte » attendu, %+v", m.form)
 	}
 }

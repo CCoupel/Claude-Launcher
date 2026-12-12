@@ -76,28 +76,31 @@ func openWith(t *testing.T, script string) *panelHost {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux absent")
 	}
-	ps := sandbox(t, "", "alpha")
+	base214(t) // v8 : le projet est celui du poste (host/TEST/alpha), ouvert par l'instance de l'identité ; la coque native ne sert que la fenêtre
+	id := id214("TEST", "alpha")
 	sock := "cl-desk-seed-" + strconv.Itoa(os.Getpid())
 	t.Setenv("CL_DESK_SOCKET", sock)
 	t.Cleanup(func() { _ = exec.Command("tmux", "-L", sock, "kill-server").Run() })
 	fake := filepath.Join(t.TempDir(), "claude")
 	_ = os.WriteFile(fake, []byte(script), 0o755)
 	t.Setenv("CL_CLAUDE_BIN", fake)
-	_ = core.WriteAssignment(ps[0], "host")
 	var r recorder
 	a := newApp(t, r.emit)
-	if _, err := a.open(ps[0], core.LaunchNormal); err != nil {
-		t.Fatal(err)
+	if res := dispatchJSON(t, a, "open", map[string]any{"path": id}); res["ok"] == false {
+		t.Fatalf("open : %v", res)
 	}
-	pt := a.term(ps[0])
+	pt := a.local.get(core.StationIdentity(), "").term(id)
+	if pt == nil {
+		t.Fatal("onglet absent après open")
+	}
 	pt.resize(100, 30)
-	r.wait(t, 20*time.Second, "ready", isTerm(ps[0], "status", func(e map[string]any) bool { return e["state"] == "ready" }))
-	r.wait(t, 10*time.Second, "layout", isTerm(ps[0], "layout", nil))
+	r.wait(t, 20*time.Second, "ready", isTerm(id, "status", func(e map[string]any) bool { return e["state"] == "ready" }))
+	r.wait(t, 10*time.Second, "layout", isTerm(id, "layout", nil))
 	end := time.Now().Add(30 * time.Second)
-	for !strings.Contains(r.output(ps[0]), "prêt") && time.Now().Before(end) {
+	for !strings.Contains(r.output(id), "prêt") && time.Now().Before(end) {
 		time.Sleep(100 * time.Millisecond)
 	}
-	h := &panelHost{a: a, r: &r, pt: pt, path: ps[0], sock: sock}
+	h := &panelHost{a: a, r: &r, pt: pt, path: id, sock: sock}
 	h.tm = func(args ...string) string {
 		out, _ := exec.Command("tmux", append([]string{"-L", sock}, args...)...).Output()
 		return string(out)

@@ -138,3 +138,18 @@ func TestK8s269DeuxStatefulSetsMemeProjet(t *testing.T) {
 		t.Errorf("deux entrées attendues, une seule à l'ancien modèle : %+v", fs)
 	}
 }
+
+// #269 → v8 (#299) : Fermer d'un pod à l'ancien modèle de montage exécute « scale statefulset <nom> --replicas=0 » (fonction vivante de
+// l'instance, Engine.Stop) ; reprend TestClose269FermerArreteLePod / ForcerFermerArreteLePod de la coque (supprimés avec le code par chemin).
+func TestK8s269FermerArreteLePodAncienModele(t *testing.T) {
+	withHome(t)
+	dir := t269Kubectl(t, "p-a|1| ")
+	e := Engine{t269Backend("k269-close")}
+	if err := e.Stop("/share/x/p", "p-a-0"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
+	if !strings.Contains(string(b), "scale statefulset p-a --replicas=0") {
+		t.Errorf("Fermer n'a pas exécuté « scale statefulset p-a --replicas=0 » :\n%s", b)
+	}
+}
