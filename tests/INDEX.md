@@ -232,3 +232,4 @@
 | tests/procedures/comptes/inscription-278/ | procedure | ui/desktop | Inscription ouverte et gestion des comptes : inscription réelle, page Comptes, suspension avec projet en marche, pages d'état, inscription fermée (#278) | feature | |
 | ng2/core/ghid_spec278_test.go | integration | core | Résolution d'un login non listé : aucune trace sur le volume, jeton de connexion, limiteur global, tables bornées, un appel par login (#278) | feature | |
 | ng2/core/accountstop_spec278_test.go | integration | core | Arrêt des projets en marche d'une identité : tous backends, échec partiel, découverte en échec, pause, parallélisme 4, délai (#278) | feature | |
+| ng2/ui/desktop/accounts_spec278_stop_test.go | integration | ui/desktop | Arrêt des projets par accountSetState/accountRevoke/accountStopProjects : état écrit avant l'arrêt, échec partiel, nouvel essai, réactivation, audit account.stop (#278) | feature | critical |
