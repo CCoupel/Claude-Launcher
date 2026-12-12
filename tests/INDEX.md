@@ -224,3 +224,4 @@
 | ng2/chart_networkpolicy262_test.go | integration | main | NetworkPolicy des pods de projet : entrée refusée sans règle, ne vise pas le launcher, désactivable, Role sans droit networkpolicies (#262) | feature | |
 | ng2/core/netpol262_labels_test.go | integration | core | Gabarit de pod de projet : cl.launcher=ng2 et cl.user=<identité>, admin comprise (#262) | feature | |
 | tests/procedures/ci/cloisonnement-reseau-262/ | procedure | main | Cloisonnement réseau en QUALIF : A→B et A→A refusés, sortie libre, terminal et /files intacts, limite documentée (#262) | feature | |
+| ng2/chart_registration_test.go | integration | main | Rendu du chart auth.registration : fermée par défaut, ouverte (--github-user omis sur les deux proxys, CL_AUTH_REGISTRATION/MAX_PENDING, NOTES), bornes, refus sans auth+github, variables réservées, schéma (#246, #261) | feature | |
