@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -300,9 +301,14 @@ func auditClean(e AuditEntry) AuditEntry {
 		return s
 	}
 	e.Method = cut(e.Method, 64)
-	if _, known := ClassOf(e.Method); !known && e.Method != "events" && e.Method != "files" && e.Method != "backend.call" && e.Method != "backend.refused" && e.Method != "project.recreate" && e.Method != "auth.token.ignored" {
+	if _, known := ClassOf(e.Method); !known && e.Method != "events" && e.Method != "files" && e.Method != "backend.call" && e.Method != "backend.refused" && e.Method != "project.recreate" && e.Method != "auth.token.ignored" && !auditAccountMethod(e.Method) {
 		e.Method = "unknown"
 	}
-	e.Target, e.Project = cut(e.Target, 128), cut(e.Project, 128)
+	e.Target, e.Project, e.Reason = cut(e.Target, 128), cut(e.Project, 128), cut(e.Reason, 128)
 	return e
+}
+
+// auditAccountMethod : actions du registre des comptes (accounts.md §8) et registre illisible.
+func auditAccountMethod(m string) bool {
+	return strings.HasPrefix(m, "account.") || m == "registry.unreadable"
 }

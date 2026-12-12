@@ -38,6 +38,11 @@ const (
 	RefusalUser     = "user"
 	MsgNoIdentity   = "identité absente : ouvrir l'adresse du launcher"
 	MsgUserDenied   = "compte GitHub non autorisé"
+
+	// RefusalRegistry : registre des comptes illisible (503, refus fermé) ; RefusalAccountPrefix + état : compte non actif (403).
+	RefusalRegistry      = "registry"
+	RefusalAccountPrefix = "account-"
+	MsgRegistry          = "registre des comptes illisible : contacte l'administrateur"
 )
 
 // forme d'un login GitHub (contracts/auth.md §2)
@@ -166,6 +171,23 @@ func (c AuthConf) Identify(userHeader []string, reqHost string) (id Principal, r
 		return Principal{Login: l, Role: RoleUser}, ""
 	}
 	return Principal{}, RefusalUser
+}
+
+// AccountCandidate : login d'une requête non listée à confier au registre (accounts.md §4) — exactement une valeur de
+// forme GitHub valide, ni le compte local, ni un login des listes. ok faux : le refus d'Identify reste inchangé.
+func (c AuthConf) AccountCandidate(userHeader []string) (login string, ok bool) {
+	if len(userHeader) != 1 {
+		return "", false
+	}
+	v := strings.TrimSpace(userHeader[0])
+	if v == LocalAdminLogin || !loginRE.MatchString(v) {
+		return "", false
+	}
+	l := strings.ToLower(v)
+	if c.Admins[l] || c.Users[l] {
+		return "", false
+	}
+	return l, true
 }
 
 // StartRefusal : refus de démarrer du mode proxy (contracts/auth.md §2) ; "" si admis. loopback : écoute en boucle locale ;
