@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
-## [8.0.0] — milestone en cours (non publié)
+## [8.0.0] — 2026-12-12
 
 ### Added
 
