@@ -1,5 +1,9 @@
 # Contrat — v8.0.0 « Règle unique et isolation par identité (parité v6) »
 
+> **[v8.1.0]** Addendum en fin de fichier (§12) : rôle tiré des listes Helm puis du registre des comptes
+> (`accounts.md`), limites pour toutes les identités en mode serveur, clé du coffre en mode poste, `migrate --check`
+> relève l'état du coffre, état d'interface par navigateur.
+
 > Issues : #295 (V0), #296 (V1), #297 (V2, absorbe #288 et #289), #298 (V3), #299 (V4), #300 (V5), #301 (V6), #262,
 > #316, #381. Plan : `.claude/workflow/plan-v8.0.0.md` (validé au GATE 2 du 2026-12-10). Décision : `docs/adr/0003-regle-unique.md`.
 > Analyse : `.claude/workflow/analyse-unification-admin-utilisateur.md` (révisions 1 à 4, restaurée).
@@ -436,3 +440,48 @@ d'identité, séparé de celui de la PROD.
     depuis la v7.1.1 ; l'image passe par les options par projet (#289).
 - **Formes de réponse** : celles de l'utilisateur v7.2.0, identiques pour l'admin (règle de parité,
   `feedback-ui-identique-multiuser`). Aucun écran nouveau.
+
+## 12. Addendum v8.1.0 — comptes, limites, coffre chiffré **[CHANGED]** (#261, #278, #246, #279, #260)
+
+### 12.1 Rôle et capacités (complète §1.2)
+
+- Le **rôle** d'une identité GitHub vient, dans l'ordre :
+  1. de `CL_AUTH_ADMINS` / `CL_AUTH_USERS`, prioritaires ;
+  2. sinon du registre `users/registry.json` (compte `active`).
+  `local-admin` reste admin sur les hôtes admis (`accounts.md` §3, §4).
+- Les **capacités** du tableau §1.2 sont inchangées : elles suivent le rôle, quelle que soit sa source. Un changement de
+  rôle dans le registre change les capacités à la requête suivante (instance relâchée, flux fermés).
+- Capacité `server` : méthodes `account*` en plus, `userList` en moins (`auth.md` §10).
+- **Limites** (`accounts.md` §9) : en mode serveur, elles valent pour **toutes** les identités, admins et
+  `local-admin` compris (P4). C'est un droit en moins identique pour tous, jamais une autre pile de code. Aucune limite
+  en mode poste.
+
+### 12.2 Instance par identité (complète §1.3)
+
+L'instance reste unique par identité. L'état de **sélection** (projet sélectionné, carte, équipe) y est tenu **par
+client** (navigateur, ou `native` pour la fenêtre) : `desktop-dispatch.md` v8.1.0. Tout le reste reste par identité.
+
+### 12.3 Mode poste : clé du coffre (complète §7.1)
+
+- Les jetons du coffre de l'identité du poste sont chiffrés comme en mode serveur (`user-backends.md` §7).
+- La clé maîtresse est hors de la racine de base : `~/.config/claude-launcher-ng2-key/vault.key` sous Linux et macOS,
+  `%LOCALAPPDATA%\claude-launcher-ng2-key\vault.key.dpapi` (DPAPI) sous Windows. `CL_VAULT_KEY_FILE` prime
+  (`launcher-env.md` v8.1.0).
+- Mode B (plusieurs identités sur un même stockage, une par poste) : une clé par poste et par compte système. Le coffre
+  d'une identité ouverte depuis deux postes exige la **même** clé sur les deux (copie manuelle de `vault.key`, ou
+  `CL_VAULT_KEY_FILE`), sinon les jetons s'affichent « illisibles » sur le second. C'est documenté.
+- Rappel §7.1 : en mode poste, l'identité n'est pas une frontière de sécurité. Le chiffrement protège les jetons sur le
+  **stockage partagé** (MooseFS, instantanés), pas contre un processus du poste.
+
+### 12.4 Hub de la racine partagée (complète §7.2)
+
+La clé du hub est celle de son compte système (`~/.config/claude-launcher-ng2-key/vault.key`, hors MooseFS). La
+sauvegarder vers `PRIVATE/GLOBAL/` est une action humaine, rappelée par la documentation.
+
+### 12.5 `migrate --check` (complète §8.2)
+
+Ajoute, par identité : nombre de jetons de la liste fermée en clair, chiffrés et illisibles (`kid` différent) ; clé
+maîtresse trouvée ou non, avec sa source (`env`, `secret`, `file`, `dpapi`) mais jamais sa valeur. Ajoute aussi le
+registre : lisible ou non, et les nombres par état. `migrate vault --decrypt` / `--encrypt` : `launcher-env.md` v8.1.0.
+Le retour arrière vers la 8.0.0 exige `--decrypt` d'abord (`migration-v8.md`).
+
