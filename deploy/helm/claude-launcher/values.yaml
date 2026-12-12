@@ -78,6 +78,10 @@ networkPolicy:
   ingressCIDRs: []
   # v8 (#262) : pods de projet et compagnons du namespace, entrée refusée (entre identités ET entre projets). L'exec passe par l'API.
   # Indépendant de networkPolicy.enabled (politique du launcher).
+  # PRÉREQUIS : un CNI qui APPLIQUE les NetworkPolicy (Cilium, Calico…) ; sans lui (flannel nu), les objets sont acceptés mais sans effet.
+  # LIMITES CONNUES : entrée seulement, sortie non restreinte (un pod de projet peut sortir vers n'importe quelle adresse). Si
+  # networkPolicy.enabled=false (politique du launcher retirée), le launcher n'est plus protégé et reste joignable depuis un pod de projet.
+  # Les backends déclarés par une identité (autres namespaces ou hôtes) sont hors de portée.
   projects:
     enabled: true
 
