@@ -230,3 +230,5 @@
 | ng2/ui/desktop/accounts_spec278_web_test.go | integration | ui/desktop | Méthodes R1 account* : refus à un user, liste/décision/rôle/état/révocation/oubli/limites, codes d'erreur, garde-fous, audit sans le message (#278) | feature | critical |
 | ng2/ui/desktop/accounts_spec278_access_test.go | integration | ui/desktop | Page /access-request : états, plafond, débit, échappement, CSP, même origine, redirection des navigations (#278) | feature | smoke |
 | tests/procedures/comptes/inscription-278/ | procedure | ui/desktop | Inscription ouverte et gestion des comptes : inscription réelle, page Comptes, suspension avec projet en marche, pages d'état, inscription fermée (#278) | feature | |
+| ng2/core/ghid_spec278_test.go | integration | core | Résolution d'un login non listé : aucune trace sur le volume, jeton de connexion, limiteur global, tables bornées, un appel par login (#278) | feature | |
+| ng2/core/accountstop_spec278_test.go | integration | core | Arrêt des projets en marche d'une identité : tous backends, échec partiel, découverte en échec, pause, parallélisme 4, délai (#278) | feature | |
