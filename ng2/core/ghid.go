@@ -124,6 +124,9 @@ func readUserIndex() (userIndexFile, error) {
 	return f, nil
 }
 
+// errGitHubUnauthorized : jeton refusé par l'API (expiré, révoqué).
+var errGitHubUnauthorized = errors.New("jeton de connexion refusé")
+
 // githubUserID : identifiant numérique du login d'après l'API GitHub.
 func githubUserID(login string) (int64, error) { return githubUserIDTok(login, "") }
 
@@ -146,6 +149,9 @@ func githubUserIDTok(login, token string) (int64, error) {
 		return 0, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return 0, fmt.Errorf("api GitHub : %s : %w", resp.Status, errGitHubUnauthorized)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("api GitHub : %s", resp.Status)
 	}

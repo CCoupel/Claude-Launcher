@@ -154,3 +154,87 @@ func TestStopDiscoveryTimeoutAndNoGoroutineLeak(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+// Revue LOT-1.2 (mineurs) : refus du limiteur local sans mémoire d'échec ; repli sur l'appel non authentifié si le jeton est refusé ;
+// login repris détecté sur le chemin transitoire ; purge partielle de la table des échecs.
+func TestResolveUIDTransientReviewFixes(t *testing.T) {
+	t.Setenv("CL_CONFIG_DIR", t.TempDir())
+	var withAuth atomic.Int32
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			withAuth.Add(1)
+			http.Error(w, "bad credentials", http.StatusUnauthorized)
+			return
+		}
+		login := r.URL.Path[1:]
+		id := 500
+		if login == "taken" {
+			id = 999
+		}
+		_, _ = w.Write([]byte(`{"id":` + strconv.Itoa(id) + `,"login":"` + login + `"}`))
+	}))
+	defer api.Close()
+	old := GithubUsersURL
+	GithubUsersURL = api.URL + "/"
+	t.Cleanup(func() { GithubUsersURL = old })
+
+	// 1. jeton expiré (401) : repli sur l'appel non authentifié
+	if uid, err := ResolveUIDTransient("fallback", "expired"); err != nil || uid != "github-500" || withAuth.Load() != 1 {
+		t.Fatalf("repli : %q %v (%d appels avec jeton)", uid, err, withAuth.Load())
+	}
+
+	// 2. refus du limiteur local : aucun délai de reprise mémorisé, le login passe dès que le quota revient
+	oldMax := ghidGlobalMax.Set(1)
+	t.Cleanup(func() { ghidGlobalMax.Set(oldMax) })
+	ghidWin.Lock()
+	ghidWin.n, ghidWin.start = 1, ghidNow.Get()()
+	ghidWin.Unlock()
+	if _, err := ResolveUIDTransient("later", ""); err == nil {
+		t.Fatal("limiteur plein : refus attendu")
+	}
+	ghidMu.Lock()
+	_, remembered := ghidRetryAt[gk("later")]
+	ghidMu.Unlock()
+	if remembered {
+		t.Fatal("refus du limiteur local mémorisé comme échec de l'API")
+	}
+	ghidWin.Lock()
+	ghidWin.n = 0
+	ghidWin.Unlock()
+	if uid, err := ResolveUIDTransient("later", ""); err != nil || uid != "github-500" {
+		t.Fatalf("après retour du quota : %q %v", uid, err)
+	}
+
+	// 3. entrée d'index périmée dont l'identifiant a changé : login repris
+	ghidGlobalMax.Set(oldMax)
+	ghidWin.Lock()
+	ghidWin.n = 0
+	ghidWin.Unlock()
+	ghidMu.Lock()
+	ghidPath = ""
+	ghidMu.Unlock()
+	if err := os.MkdirAll(UsersDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale := time.Now().Add(-48 * time.Hour).UTC().Format(time.RFC3339)
+	if err := os.WriteFile(UserIndexPath(), []byte(`{"users":{"taken":{"id":111,"at":"`+stale+`"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveUIDTransient("taken", ""); !errors.Is(err, ErrLoginReused) {
+		t.Fatalf("login repris : %v", err)
+	}
+
+	// 4. purge partielle : les délais récents survivent
+	ghidMu.Lock()
+	ghidRetryAt = map[string]time.Time{}
+	until := time.Now().Add(time.Hour)
+	for i := 0; i < ghidRetryMax+10; i++ {
+		ghidRetryAt["k"+strconv.Itoa(i)] = until
+	}
+	purgeRetryLocked(time.Now())
+	n := len(ghidRetryAt)
+	ghidMu.Unlock()
+	if n == 0 || n > ghidRetryMax {
+		t.Fatalf("purge : %d entrées (0 < n ≤ %d attendu)", n, ghidRetryMax)
+	}
+}

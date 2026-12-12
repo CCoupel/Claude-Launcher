@@ -66,8 +66,11 @@ func purgeRetryLocked(now time.Time) {
 			delete(ghidRetryAt, k)
 		}
 	}
-	if len(ghidRetryAt) > ghidRetryMax {
-		ghidRetryAt = map[string]time.Time{}
+	for k := range ghidRetryAt { // toujours trop grande : on retire la moitié, jamais tout (les délais des autres comptes restent)
+		if len(ghidRetryAt) <= ghidRetryMax/2 {
+			break
+		}
+		delete(ghidRetryAt, k)
 	}
 }
 
@@ -88,7 +91,8 @@ func ResolveUIDTransient(login, token string) (string, error) {
 		ghidMu.Unlock()
 		return "", err
 	}
-	if cur, ok := ghidIdx[login]; ok && now.Sub(cur.At) < ghidTTL.Get() {
+	cur, known := ghidIdx[login]
+	if known && now.Sub(cur.At) < ghidTTL.Get() {
 		ghidMu.Unlock()
 		return UserUID(cur.ID), nil
 	}
@@ -114,17 +118,34 @@ func ResolveUIDTransient(login, token string) (string, error) {
 
 	var id int64
 	var err error
-	if token == "" && !ghidAPIAllow(now) {
-		err = errors.New("limite globale des résolutions GitHub atteinte")
-	} else {
+	local := false // refus du limiteur local : se résorbe en moins d'une minute, jamais mémorisé comme un échec de l'API
+	switch {
+	case token == "" && !ghidAPIAllow(now):
+		err, local = errors.New("limite globale des résolutions GitHub atteinte"), true
+	default:
 		id, err = githubUserIDTok(login, token)
+		if err != nil && token != "" && errors.Is(err, errGitHubUnauthorized) { // jeton expiré : repli sur l'appel non authentifié
+			if ghidAPIAllow(now) {
+				id, err = githubUserIDTok(login, "")
+			} else {
+				err, local = errors.New("limite globale des résolutions GitHub atteinte"), true
+			}
+		}
 	}
 	now = ghidNow.Get()()
-	if err != nil {
+	if err == nil && known && id != cur.ID { // login repris par un autre compte : refusé comme sur le chemin persistant (#255)
 		ghidMu.Lock()
-		ghidRetryAt[gk(login)] = now.Add(ghidRetry.Get())
-		purgeRetryLocked(now)
+		ghidBlock[gk(login)] = true
 		ghidMu.Unlock()
+		c.err = fmt.Errorf("%w (%s : %d connu, %d reçu)", ErrLoginReused, login, cur.ID, id)
+		err = c.err
+	} else if err != nil {
+		if !local {
+			ghidMu.Lock()
+			ghidRetryAt[gk(login)] = now.Add(ghidRetry.Get())
+			purgeRetryLocked(now)
+			ghidMu.Unlock()
+		}
 		c.err = fmt.Errorf("%w : %v", ErrLoginUnresolved, err)
 	} else {
 		c.uid = UserUID(id)
