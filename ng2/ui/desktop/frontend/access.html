@@ -1,0 +1,83 @@
+<!doctype html>
+<!-- Page de demande d'accès (#278, maquette M2 B). Gabarit html/template Go : le serveur injecte les champs ci-dessous
+     (échappement automatique : message et motif sont du TEXTE, jamais du HTML). Aucun script ni style en ligne (CSP).
+     Champs : .Base (préfixe, sans « / » final) .State (unknown|pending|rejected|suspended|revoked|closed|toomany)
+     .Login .Initials (2 lettres) .Date (déjà formatée) .Message .Reason .Version .LogoutURL -->
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accès — Claude Launcher</title>
+<link rel="stylesheet" href="{{.Base}}/access-request/access.css">
+</head>
+<body>
+<div class="lw">
+<aside class="nav">
+  <div class="hd"><span class="off">NG2 {{.Version}}</span><span class="sp"></span><span class="whop"><span class="av">{{.Initials}}</span>{{.Login}}</span><span class="off">⚙ config</span></div>
+  <div class="off filt">Filtrer (frappe)</div>
+  <div class="off tree"><i class="w1"></i><i class="w1"></i><i class="w2"></i><i class="w3"></i></div>
+  <div class="off np">✦ Nouveau projet</div>
+  <div class="off foot">↵ ouvrir · F1 aide</div>
+</aside>
+<div class="main">
+<div class="tabsbar off"><span>Accueil</span></div>
+<main class="center">
+<div class="box">
+{{if eq .State "unknown"}}
+<div class="bh">Accès à ce launcher<span class="sp"></span><span class="pl mu">● sans accès</span></div>
+<div class="bb">
+<p>Vous êtes connecté avec GitHub en tant que <b>{{.Login}}</b>, mais vous n'avez pas encore accès à ce launcher. Les projets, réglages et terminaux restent inactifs tant qu'un administrateur n'a pas validé votre demande.</p>
+<form method="post" action="{{.Base}}/access-request">
+<div class="form"><label for="msg">Message</label><div><textarea id="msg" name="message" maxlength="280" placeholder="facultatif — qui vous êtes, pour quel projet…"></textarea><div class="cnt"><b id="cnt">0</b> / 280</div></div></div>
+<div class="acts"><button class="btn pri" type="submit">Demander un accès</button><a class="btn" href="{{.LogoutURL}}">Se déconnecter</a></div>
+</form>
+<p class="hint">Une seule demande par compte GitHub ; l'administrateur voit votre login et votre message.</p>
+</div>
+{{else if eq .State "pending"}}
+<div class="bh">Demande envoyée<span class="sp"></span><span class="pl ye">⏳ en attente</span></div>
+<div class="bb">
+<div class="form"><label>Envoyée le</label><div>{{.Date}}</div><label>État</label><div class="ye">en attente de validation par un administrateur</div>{{if .Message}}<label>Votre message</label><div class="q">{{.Message}}</div>{{end}}</div>
+<p class="hint">Pas de nouvelle demande (une seule par compte GitHub). La coque s'active dès l'acceptation, au rechargement.</p>
+<div class="acts"><a class="btn" href="{{.Base}}/access-request">↻ Vérifier</a><a class="btn" href="{{.LogoutURL}}">Se déconnecter</a></div>
+</div>
+{{else if eq .State "rejected"}}
+<div class="bh">Demande refusée<span class="sp"></span><span class="pl re">⛔ refusée</span></div>
+<div class="bb">
+<div class="form"><label>Refusée le</label><div>{{.Date}}</div>{{if .Reason}}<label>Motif</label><div class="q">{{.Reason}}</div>{{end}}</div>
+<p class="hint">Pas de nouvelle demande possible : contactez l'administrateur du launcher.</p>
+<div class="acts"><a class="btn" href="{{.LogoutURL}}">Se déconnecter</a></div>
+</div>
+{{else if eq .State "suspended"}}
+<div class="bh">Compte suspendu<span class="sp"></span><span class="pl or">⛔ suspendu</span></div>
+<div class="bb">
+<div class="form"><label>Suspendu depuis</label><div>{{.Date}}</div>{{if .Reason}}<label>Motif</label><div class="q">{{.Reason}}</div>{{end}}</div>
+<p class="hint">Vos projets ont été arrêtés ; ils sont conservés, avec vos données. Pour réactiver le compte, contactez l'administrateur du launcher.</p>
+<div class="acts"><a class="btn" href="{{.LogoutURL}}">Se déconnecter</a></div>
+</div>
+{{else if eq .State "revoked"}}
+<div class="bh">Accès révoqué<span class="sp"></span><span class="pl or">⛔ révoqué</span></div>
+<div class="bb">
+<div class="form"><label>Révoqué le</label><div>{{.Date}}</div>{{if .Reason}}<label>Motif</label><div class="q">{{.Reason}}</div>{{end}}</div>
+<p class="hint">Votre accès a été révoqué et vos projets en marche ont été arrêtés (données conservées). Aucune nouvelle demande n'est possible depuis ce compte : contactez l'administrateur du launcher.</p>
+<div class="acts"><a class="btn" href="{{.LogoutURL}}">Se déconnecter</a></div>
+</div>
+{{else if eq .State "toomany"}}
+<div class="bh">Trop de demandes<span class="sp"></span><span class="pl mu">⏸ limitées</span></div>
+<div class="bb">
+<p>Trop de demandes ont été envoyées depuis ce compte ou vers ce launcher. Réessayez dans quelques minutes.</p>
+<div class="acts"><a class="btn" href="{{.Base}}/access-request">↻ Réessayer</a><a class="btn" href="{{.LogoutURL}}">Se déconnecter</a></div>
+</div>
+{{else}}
+<div class="bh">Demandes fermées<span class="sp"></span><span class="pl mu">⏸ fermées</span></div>
+<div class="bb">
+<p>Les demandes sont fermées pour le moment : trop de demandes attendent déjà une validation. Réessayez plus tard.</p>
+<p class="hint">Aucune demande n'a été enregistrée.</p>
+<div class="acts"><a class="btn" href="{{.Base}}/access-request">↻ Réessayer</a><a class="btn" href="{{.LogoutURL}}">Se déconnecter</a></div>
+</div>
+{{end}}
+</div>
+</main>
+</div>
+</div>
+<script src="{{.Base}}/access-request/access.js"></script>
+</body>
+</html>
