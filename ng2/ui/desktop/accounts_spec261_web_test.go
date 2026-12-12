@@ -19,11 +19,12 @@ import (
 // refus fermé. Complète accounts_registry_dev_test.go. Aucune attente fixe : les attentes sont des sondages bornés.
 
 type s261web struct {
-	t    *testing.T
-	w    *webBridge
-	reg  *core.AccountRegistry
-	srv  *httptest.Server
-	host string
+	t        *testing.T
+	w        *webBridge
+	reg      *core.AccountRegistry
+	srv      *httptest.Server
+	host     string
+	auditDir string
 }
 
 const s261Local = "launcher.internal"
@@ -46,11 +47,12 @@ func newS261Web(t *testing.T, admins, users string) *s261web {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &webBridge{alts: []core.PublicURL{alt}, app: a, subs: map[chan []byte]bool{}, strictHost: true, access: core.AccessProxy, public: &pub, auth: auth, accounts: reg, audit: core.NewAudit(t.TempDir())}
+	adir := t.TempDir()
+	w := &webBridge{alts: []core.PublicURL{alt}, app: a, subs: map[chan []byte]bool{}, strictHost: true, access: core.AccessProxy, public: &pub, auth: auth, accounts: reg, audit: core.NewAudit(adir)}
 	reg.OnChange = w.revokeIdentity
 	srv := httptest.NewServer(w.handler())
 	t.Cleanup(srv.Close)
-	return &s261web{t: t, w: w, reg: reg, srv: srv, host: "cl.example.org"}
+	return &s261web{t: t, w: w, reg: reg, srv: srv, host: "cl.example.org", auditDir: adir}
 }
 
 func (s *s261web) req(method, path, host, user, body string) (*http.Response, string) {
