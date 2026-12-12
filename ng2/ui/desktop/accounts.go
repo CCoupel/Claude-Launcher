@@ -246,6 +246,8 @@ func (w *webBridge) auditStops(r *http.Request, id *core.Principal, uid string, 
 	}
 }
 
+func fail0(err error) any { return acctFail(err) }
+
 // accountCall exécute une méthode account*. Appelant : administrateur du mode proxy (vérifié par l'appelant).
 func (w *webBridge) accountCall(r *http.Request, id *core.Principal, method string, raw json.RawMessage) any {
 	if w.access != core.AccessProxy || w.accounts == nil {
@@ -273,6 +275,9 @@ func (w *webBridge) accountCall(r *http.Request, id *core.Principal, method stri
 		return acctInvalid("identité invalide")
 	}
 	by, uid := actorUID(id), in.ID
+	if by == "" && method != "accountSetLimits" && method != "accountStopProjects" { // garde-fou « soi-même » impossible à tenir : refus fermé
+		return fail0(&core.AccountError{Code: core.AcctErrRegistry, Msg: "identité de l'administrateur non résolue : réessaie dans un instant"})
+	}
 	fail := func(err error) any { return acctFail(err) }
 	done := func(action string, extra map[string]any) any {
 		w.acctAudit(r, id, action, uid, "", in.Reason, true, "")

@@ -52,20 +52,36 @@ func prune(ts []time.Time, now time.Time, d time.Duration) []time.Time {
 	return ts[i:]
 }
 
-func (l *accessLimiter) allow(login string, now time.Time) bool {
+// allow : un POST de plus est-il admis ? global faux : le POST ne compte pas dans le plafond global (compte déjà connu, simple
+// redirection) — il reste compté par login. Les entrées échues sont purgées ; table pleine de logins vivants : nouveau login refusé.
+func (l *accessLimiter) allow(login string, now time.Time, global bool) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.byLogin == nil || len(l.byLogin) > 4096 {
+	if l.byLogin == nil {
 		l.byLogin = map[string][]time.Time{}
 	}
-	l.global = prune(l.global, now, time.Minute)
+	if len(l.byLogin) > 4096 {
+		for k, ts := range l.byLogin {
+			if ts = prune(ts, now, time.Hour); len(ts) == 0 {
+				delete(l.byLogin, k)
+			} else {
+				l.byLogin[k] = ts
+			}
+		}
+	}
 	ts := prune(l.byLogin[login], now, time.Hour)
-	if len(ts) >= 5 || len(l.global) >= 30 {
+	if _, known := l.byLogin[login]; !known && len(l.byLogin) > 4096 {
+		return false
+	}
+	l.global = prune(l.global, now, time.Minute)
+	if len(ts) >= 5 || (global && len(l.global) >= 30) {
 		l.byLogin[login] = ts
 		return false
 	}
 	l.byLogin[login] = append(ts, now)
-	l.global = append(l.global, now)
+	if global {
+		l.global = append(l.global, now)
+	}
 	return true
 }
 
@@ -172,7 +188,7 @@ func (w *webBridge) postAccessRequest(rw http.ResponseWriter, r *http.Request, l
 		http.Error(rw, "Content-Type: application/x-www-form-urlencoded attendu", http.StatusUnsupportedMediaType)
 		return
 	}
-	if !w.accessRate.allow(login, time.Now()) {
+	if !w.accessRate.allow(login, time.Now(), verdict.State == core.AccountUnknown) {
 		w.renderAccess(rw, r, http.StatusTooManyRequests, "toomany", login, core.AccountEntry{})
 		return
 	}
