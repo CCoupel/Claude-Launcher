@@ -230,7 +230,7 @@ func TestProxy172IdentityMatrix(t *testing.T) {
 		"seulement X-Forwarded-Email":   {nil, map[string]string{"X-Forwarded-Email": "ccoupel@example.org"}, px172Ext, 401, "identity", ""},
 		"seulement Preferred-Username":  {nil, map[string]string{"X-Forwarded-Preferred-Username": "ccoupel"}, px172Ext, 401, "identity", ""},
 		"seulement X-Auth-Request-User": {nil, map[string]string{"X-Auth-Request-User": "ccoupel"}, px172Ext, 401, "identity", ""},
-		"login inconnu":                 {[]string{"mallory"}, nil, px172Ext, 403, "user", "non autorisé"},
+		"login inconnu":                 {[]string{"mallory"}, nil, px172Ext, 403, "account-unknown", "non autorisé"},
 		"admin":                         {[]string{"ccoupel"}, nil, px172Ext, 200, "", ""},
 		"admin casse ignorée":           {[]string{"CCoupel"}, nil, px172Ext, 200, "", ""},
 		"user":                          {[]string{"alice"}, nil, px172Ext, 200, "", ""},

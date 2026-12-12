@@ -25,7 +25,7 @@ func TestProxySmoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &webBridge{app: a, subs: map[chan []byte]bool{}, strictHost: true, access: core.AccessProxy, public: &pub, alts: []core.PublicURL{alt}, auth: auth, audit: core.NewAudit(dir)}
+	w := &webBridge{app: a, subs: map[chan []byte]bool{}, strictHost: true, access: core.AccessProxy, public: &pub, alts: []core.PublicURL{alt}, auth: auth, accounts: core.NewAccountRegistry(auth), audit: core.NewAudit(dir)}
 	srv := httptest.NewServer(w.handler())
 	defer srv.Close()
 	do := func(method, path, user, host string, body string) (int, string, http.Header) {
@@ -61,7 +61,7 @@ func TestProxySmoke(t *testing.T) {
 	if c, _, h := do("GET", "/", "", pubHost, ""); c != 401 || h.Get("X-Launcher-Refusal") != "identity" {
 		t.Errorf("sans identité : %d %v", c, h)
 	}
-	if c, _, h := do("GET", "/", "mallory", pubHost, ""); c != 403 || h.Get("X-Launcher-Refusal") != "user" {
+	if c, _, h := do("GET", "/", "mallory", pubHost, ""); c != 403 || h.Get("X-Launcher-Refusal") != "account-unknown" {
 		t.Errorf("login inconnu : %d %v", c, h)
 	}
 	if c, _, _ := do("GET", "/", "ALICE", pubHost, ""); c != 200 {

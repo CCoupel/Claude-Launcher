@@ -58,9 +58,10 @@ type webBridge struct {
 	// (v7.0.0) ; "" ou « token » : jeton, session, cookie
 	access string
 	// mode proxy (v7.0.0, contracts/auth.md) : listes de logins, adresses publiques supplémentaires (CL_WEB_ALT_URLS), journal d'audit
-	auth  core.AuthConf
-	alts  []core.PublicURL
-	audit *core.Audit
+	auth     core.AuthConf
+	accounts *core.AccountRegistry // registre des comptes (mode proxy, accounts.md) ; nil : listes seules, comme avant la v8.1.0
+	alts     []core.PublicURL
+	audit    *core.Audit
 	// healthSeparate : les sondes sont servies par un port dédié (CL_HEALTH_ADDR) ; l'écoute principale n'en sert plus
 	healthSeparate bool
 
@@ -339,6 +340,21 @@ func (w *webBridge) sessionAlive(id string) bool {
 	defer w.mu.Unlock()
 	at, ok := w.sessions[id]
 	return ok && time.Since(at) <= sessionIdle.Get()
+}
+
+// dropUID : ferme tous les flux de l'identité uid.
+func (w *webBridge) dropUID(uid string) {
+	w.subMu.Lock()
+	defer w.subMu.Unlock()
+	for ch, u := range w.subUID {
+		if u == uid && w.subs[ch] {
+			delete(w.subs, ch)
+			delete(w.subSess, ch)
+			delete(w.subUID, ch)
+			delete(w.subShell, ch)
+			close(ch)
+		}
+	}
 }
 
 // dropSubs : ferme les flux rattachés aux sessions ids.
@@ -625,6 +641,15 @@ func (w *webBridge) secured(next http.Handler) http.Handler {
 				return
 			}
 			id, why := w.auth.Identify(r.Header.Values("X-Forwarded-User"), r.Host)
+			if why == core.RefusalUser && w.accounts != nil { // login non listé : le registre décide (accounts.md §4)
+				if login, ok := w.auth.AccountCandidate(r.Header.Values("X-Forwarded-User")); ok {
+					p, refused := w.registryDecision(rw, r, login)
+					if refused {
+						return
+					}
+					id, why = p, ""
+				}
+			}
 			if why != "" {
 				code := http.StatusUnauthorized
 				if why == core.RefusalUser {
@@ -654,6 +679,38 @@ func (w *webBridge) secured(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(rw, r)
 	})
+}
+
+// registryDecision : décision du registre pour un login non listé. refused vrai : la réponse (401, 403 ou 503) est écrite.
+func (w *webBridge) registryDecision(rw http.ResponseWriter, r *http.Request, login string) (core.Principal, bool) {
+	uid, err := core.ResolveUID(login)
+	switch {
+	case errors.Is(err, core.ErrLoginReused):
+		w.auditDeny(r, login, http.StatusUnauthorized)
+		refuseIdentity(rw, core.RefusalIdentity)
+		return core.Principal{}, true
+	case err != nil:
+		w.auditDeny(r, login, http.StatusServiceUnavailable)
+		rw.Header().Set("Cache-Control", "no-store")
+		http.Error(rw, "espace indisponible : identifiant GitHub introuvable", http.StatusServiceUnavailable)
+		return core.Principal{}, true
+	}
+	v, err := w.accounts.Decide(uid, login)
+	if err != nil { // refus fermé : un registre illisible ne laisse passer aucun compte non listé
+		w.auditDeny(r, login, http.StatusServiceUnavailable)
+		rw.Header().Set("X-Launcher-Refusal", core.RefusalRegistry)
+		rw.Header().Set("Cache-Control", "no-store")
+		http.Error(rw, core.MsgRegistry, http.StatusServiceUnavailable)
+		return core.Principal{}, true
+	}
+	if v.Role == "" {
+		w.auditDeny(r, login, http.StatusForbidden)
+		rw.Header().Set("X-Launcher-Refusal", core.RefusalAccountPrefix+v.State)
+		rw.Header().Set("Cache-Control", "no-store")
+		http.Error(rw, "compte non autorisé ("+v.State+")", http.StatusForbidden)
+		return core.Principal{}, true
+	}
+	return core.Principal{Login: login, Role: v.Role}, false
 }
 
 // captureAccessToken : jeton de la connexion (X-Forwarded-Access-Token, auth.md §2) — lu SEULEMENT si le drapeau du chart est posé (le sidecar est
@@ -1225,6 +1282,14 @@ func RunWeb(addr string, open bool) error {
 			return err
 		}
 		w.auth, w.alts, w.audit = auth, alts, core.NewAudit("")
+		w.accounts = core.NewAccountRegistry(auth)
+		w.accounts.OnChange = w.revokeIdentity // changement d'état ou de rôle : effectif tout de suite (accounts.md §2)
+		w.accounts.OnUnreadable = func(cause string) {
+			_ = w.audit.Record(core.AuditEntry{Method: "registry.unreadable", Reason: cause})
+		}
+		w.accounts.OnLogin = func(uid, oldLogin, newLogin string) {
+			_ = w.audit.Record(core.AuditEntry{Method: "account.login", Target: uid, OK: true, Reason: oldLogin + " → " + newLogin})
+		}
 		w.spaces.audit = func(e core.AuditEntry) { _ = w.audit.Record(e) } // backend.unreachable / ok / paused / resumed (#259)
 		if core.UsersAllowPrivate() {                                      // journalisé au démarrage (users.allowPrivateNetworks) : risque assumé par l'administrateur
 			fmt.Println("⚠ users.allowPrivateNetworks actif : les backends des utilisateurs peuvent viser les plages privées et les noms internes (loopback, link-local, métadonnées, multicast restent refusés)")

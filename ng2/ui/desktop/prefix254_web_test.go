@@ -84,8 +84,8 @@ func TestPrefix254IdentityStillRequired(t *testing.T) {
 		if r, _ := s.do("GET", p, px172Ext, nil, ""); r == nil || r.StatusCode != 401 || r.Header.Get("X-Launcher-Refusal") != "identity" {
 			t.Errorf("GET %s sans identité : %v, attendu 401 identity", p, r)
 		}
-		if r, _ := s.do("GET", p, px172Ext, map[string]string{"X-Forwarded-User": "mallory"}, ""); r == nil || r.StatusCode != 403 || r.Header.Get("X-Launcher-Refusal") != "user" {
-			t.Errorf("GET %s login inconnu : %v, attendu 403 user", p, r)
+		if r, _ := s.do("GET", p, px172Ext, map[string]string{"X-Forwarded-User": "mallory"}, ""); r == nil || r.StatusCode != 403 || r.Header.Get("X-Launcher-Refusal") != "account-unknown" {
+			t.Errorf("GET %s login inconnu : %v, attendu 403 account-unknown", p, r)
 		}
 	}
 	// admin@local reste refusé sur l'hôte externe, base comprise

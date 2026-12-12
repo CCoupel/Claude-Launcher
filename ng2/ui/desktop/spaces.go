@@ -179,6 +179,32 @@ func (h *spaceHub) reap(now time.Time) int {
 	return n
 }
 
+// release : libère l'instance de l'identité uid (changement de rôle ou d'état) ; rend vrai si elle existait.
+func (h *spaceHub) release(uid string) bool {
+	h.mu.Lock()
+	u := h.m[uid]
+	if u != nil {
+		delete(h.m, uid)
+		spacesByUID.Delete(uid)
+		u.ghOAuth.Clear()
+	}
+	h.mu.Unlock()
+	if u != nil {
+		go u.closeTerms() // sessions gardées dans les conteneurs ; seuls les clients tmux sont détachés
+	}
+	return u != nil
+}
+
+// revokeIdentity : le rôle ou l'état de l'identité uid a changé — son instance est relâchée et tous ses flux /api/events
+// sont fermés : le navigateur se ré-amorce et la requête suivante est jugée sur le nouvel état (accounts.md §2).
+func (w *webBridge) revokeIdentity(uid string) {
+	if uid == "" || uid == core.LocalAdminID {
+		return
+	}
+	w.spaces.release(uid)
+	w.dropUID(uid)
+}
+
 // releaseAll : à l'arrêt du serveur, toutes les instances sont libérées — clients tmux détachés, boucles de rattachement (#259) et de fond arrêtées ; les sessions des conteneurs continuent.
 func (h *spaceHub) releaseAll() {
 	h.mu.Lock()
