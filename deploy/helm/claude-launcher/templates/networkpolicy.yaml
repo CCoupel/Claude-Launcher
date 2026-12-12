@@ -39,9 +39,9 @@ spec:
           port: http-ext   # instance auth-proxy-ext (ingress externe)
         {{- end }}
 {{- end }}
-{{- if and .Values.networkPolicy.enabled .Values.networkPolicy.projects.enabled }}
+{{- if .Values.networkPolicy.projects.enabled }}
 {{- /* v8 (#262) : pods de projet et compagnons du namespace, entrée refusée sans exception (aucune règle d'entrée). L'exec du launcher
-passe par l'API, les sondes du kubelet par l'hôte du nœud (CNI). Sortie non restreinte. Une NetworkPolicy visant un seul jeu de
+passe par l'API, les sondes du kubelet par l'hôte du nœud (CNI). Sortie non restreinte. Indépendantes de networkPolicy.enabled (politique du launcher). Une NetworkPolicy visant un seul jeu de
 labels, deux objets : projets (cl.launcher=ng2) et compagnons (cl.companion=files). Les backends déclarés par une identité
 (autres namespaces ou hôtes) sont hors de portée : le launcher n'y pose pas de NetworkPolicy. */}}
 {{- range $name, $sel := dict "projects" (dict "cl.launcher" "ng2") "projects-files" (dict "cl.companion" "files") }}

@@ -77,10 +77,9 @@ networkPolicy:
     app.kubernetes.io/name: traefik
   ingressCIDRs: []
   # v8 (#262) : pods de projet et compagnons du namespace, entrée refusée (entre identités ET entre projets). L'exec passe par l'API.
-  # allowSameIdentity: la politique par identité (pods de même cl.user) est posée par le launcher : ajoute networkpolicies create/delete à la Role.
+  # Indépendant de networkPolicy.enabled (politique du launcher).
   projects:
     enabled: true
-    allowSameIdentity: false
 
 # v7.0.0 — accès authentifié (#172, contracts/auth.md, contracts/helm-values.md « Valeurs auth.* ») : sidecar oauth2-proxy
 # devant le launcher (qui n'écoute plus que sur la boucle locale du pod). auth.enabled: false = comportement de v6.9.0.

@@ -399,8 +399,7 @@ d'identité, séparé de celui de la PROD.
     NetworkPolicies chez eux), ce qui est documenté.
   - Mise en œuvre : NetworkPolicy statique `<release>-projects` du chart. Elle refuse **toute** entrée vers les pods de
     projet et les compagnons, y compris entre projets d'une même identité ; l'`exec` passe par l'API, pas par le réseau.
-    Une politique par identité est possible en option (`networkPolicy.projects.allowSameIdentity`), désactivée par
-    défaut. Détail : `helm-values.md` §v8.0.0.
+    Une politique par identité (`networkPolicy.projects.allowSameIdentity`) est reportée : non implémentée en v8.0.0. Détail : `helm-values.md` §v8.0.0.
 - **Pod launcher** : il ne monte que l'état `<racine>/.config` (`volume.mount: state`), et non plus la racine. Aucune
     lecture directe des projets n'est donc possible (§5.4).
 

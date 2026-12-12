@@ -2,6 +2,10 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261212] — v8.0.0 LOT-2 (#262)
+
+- **[CHANGED]** `helm-values.md` §v8.0.0 : `networkPolicy.projects.allowSameIdentity` **non implémenté, reporté** (clé retirée du chart et du schéma, aucun droit `networkpolicies` dans la Role). `networkPolicy.projects.enabled` commande seul les politiques `<release>-projects` et `<release>-projects-files`, indépendamment de `networkPolicy.enabled`.
+
 ## [20261210c] — v8.0.0 V0 : règle unique et isolation par identité (#295) — plan `.claude/workflow/plan-v8.0.0.md`, ADR 0003
 
 - **[BREAKING]** `v8-regle-unique.md` §1 : une seule pile de gestion de projet ; identités `github-<id>`, `local-admin`, `local-<utilisateur>` ; l'admin = identité + capacités (`server`, `platform-backends`, `lan`, `host-path`) ; `_admin` supprimé ; une instance par identité, admin comprise.

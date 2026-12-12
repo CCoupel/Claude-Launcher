@@ -90,8 +90,11 @@ func TestChartNetworkPolicyDesactivable200(t *testing.T) {
 	v := clone(baseValues())
 	sub(v, "networkPolicy")["enabled"] = false
 	o := must(t, v)
-	if len(o["NetworkPolicy"]) != 0 {
-		t.Errorf("%d NetworkPolicy avec networkPolicy.enabled=false", len(o["NetworkPolicy"]))
+	// v8 (#262) : seules les politiques « -projects* » subsistent (interrupteur distinct)
+	for _, np := range o["NetworkPolicy"] {
+		if n, _ := get(np, "metadata", "name").(string); !strings.Contains(n, "-projects") {
+			t.Errorf("politique du launcher %q avec networkPolicy.enabled=false", n)
+		}
 	}
 }
 

@@ -120,6 +120,9 @@ func TestChartNetpolProjetsIndependanteDeCelleDuLauncher262(t *testing.T) {
 	v := clone(baseValues())
 	sub(v, "networkPolicy")["enabled"] = false
 	o := must(t, v)
+	if n := len(o["NetworkPolicy"]); n != 2 {
+		t.Errorf("%d NetworkPolicy avec networkPolicy.enabled=false, attendu exactement 2 (-projects et -projects-files)", n)
+	}
 	for _, np := range o["NetworkPolicy"] {
 		if n, _ := get(np, "metadata", "name").(string); !isProjectsPolicy(n) {
 			t.Errorf("politique du launcher %q rendue avec networkPolicy.enabled=false", n)
@@ -151,39 +154,10 @@ func TestChartNetpolRoleSansDroitNetworkPoliciesParDefaut262(t *testing.T) {
 	needHelm(t)
 	o := must(t, baseValues())
 	if v := roleVerbs(o, "networkpolicies"); len(v) != 0 {
-		t.Errorf("le launcher a des droits sur les networkpolicies par défaut : %v (le moindre droit prime, allowSameIdentity=false)", v)
+		t.Errorf("le launcher a des droits sur les networkpolicies par défaut : %v (allowSameIdentity non implémenté, reporté)", v)
 	}
 	if len(o["ClusterRole"]) != 0 {
 		t.Errorf("%d ClusterRole : aucun droit hors du namespace", len(o["ClusterRole"]))
-	}
-}
-
-func TestChartNetpolAllowSameIdentityAjouteLeVerbeSeulement262(t *testing.T) {
-	needHelm(t)
-	v := clone(baseValues())
-	sub(v, "networkPolicy", "projects")["allowSameIdentity"] = true
-	o := must(t, v)
-	got := strings.Join(roleVerbs(o, "networkpolicies"), ",")
-	for _, want := range []string{"create", "delete"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("allowSameIdentity=true : verbe %q absent de la Role (%q)", want, got)
-		}
-	}
-	for _, bad := range []string{"*", "patch", "update", "deletecollection"} {
-		for _, g := range strings.Split(got, ",") {
-			if g == bad {
-				t.Errorf("verbe %q accordé sur les networkpolicies : seuls create/delete (et lecture) sont nécessaires", bad)
-			}
-		}
-	}
-	if len(o["ClusterRole"]) != 0 {
-		t.Errorf("%d ClusterRole avec allowSameIdentity=true", len(o["ClusterRole"]))
-	}
-	// la politique statique reste « tout refusé » : l'ouverture par identité est posée à la volée par le launcher, jamais par le chart
-	for _, np := range netpolProjects(o) {
-		if r, _ := get(np, "spec", "ingress").([]any); len(r) != 0 {
-			t.Errorf("politique statique %v : règle d'entrée avec allowSameIdentity=true : %v", get(np, "metadata", "name"), r)
-		}
 	}
 }
 
