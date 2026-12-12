@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -63,11 +64,11 @@ func StopIdentityProjects(sp Identity, stopHost func() []StopResult) []StopResul
 		wg.Add(1)
 		go func(b BackendConf, e Engine) {
 			defer wg.Done()
-			ps, derr := stopDiscover(e)
+			ps, derr := boundedCall("d\x00"+sp.ID+"\x00"+b.Name, func() ([]UserProject, error) { return stopDiscover(e) })
 			mu.Lock()
 			defer mu.Unlock()
 			if derr != nil {
-				out = append(out, StopResult{Backend: b.Name, Err: "découverte impossible"})
+				out = append(out, StopResult{Backend: b.Name, Err: stopErrText(derr, "découverte impossible")})
 				return
 			}
 			for _, p := range ps {
@@ -86,15 +87,9 @@ func StopIdentityProjects(sp Identity, stopHost func() []StopResult) []StopResul
 			defer wg.Done()
 			defer func() { <-sem }()
 			r := StopResult{Project: UserProjectName(j.p.Category, j.p.Project), Backend: j.p.Backend, OK: true}
-			done := make(chan error, 1)
-			go func() { done <- stopOne(j.e, j.p) }()
-			select {
-			case err := <-done:
-				if err != nil {
-					r.OK, r.Err = false, "arrêt refusé par le backend"
-				}
-			case <-time.After(stopTimeout):
-				r.OK, r.Err = false, "délai dépassé"
+			_, err := boundedCall("s\x00"+sp.ID+"\x00"+j.p.Backend+"\x00"+r.Project, func() ([]UserProject, error) { return nil, stopOne(j.e, j.p) })
+			if err != nil {
+				r.OK, r.Err = false, stopErrText(err, "arrêt refusé par le backend")
 			}
 			mu.Lock()
 			out = append(out, r)
@@ -128,4 +123,46 @@ func SetStopHooksForTest(discover func(Engine) ([]UserProject, error), one func(
 		stopOne = one
 	}
 	return func() { stopDiscover, stopOne = od, oo }
+}
+
+var (
+	errStopTimeout  = errors.New("délai dépassé")
+	errStopInflight = errors.New("opération précédente toujours en cours")
+)
+
+// stopInflight : appels de découverte / d'arrêt dont la goroutine n'est pas revenue. Un backend qui ne répond jamais ne peut ainsi retenir
+// qu'UNE goroutine par (compte, backend, projet), quel que soit le nombre de nouveaux essais de l'administrateur.
+var stopInflight sync.Map
+
+// boundedCall : exécute fn avec le délai stopTimeout. Au délai, l'appelant est libéré (fn continue en tâche de fond jusqu'à son retour,
+// sans autre exemplaire de la même clé).
+func boundedCall(key string, fn func() ([]UserProject, error)) ([]UserProject, error) {
+	if _, busy := stopInflight.LoadOrStore(key, struct{}{}); busy {
+		return nil, errStopInflight
+	}
+	type res struct {
+		ps  []UserProject
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() {
+		defer stopInflight.Delete(key)
+		ps, err := fn()
+		ch <- res{ps, err}
+	}()
+	t := time.NewTimer(stopTimeout)
+	defer t.Stop()
+	select {
+	case r := <-ch:
+		return r.ps, r.err
+	case <-t.C:
+		return nil, errStopTimeout
+	}
+}
+
+func stopErrText(err error, def string) string {
+	if errors.Is(err, errStopTimeout) || errors.Is(err, errStopInflight) {
+		return err.Error()
+	}
+	return def
 }

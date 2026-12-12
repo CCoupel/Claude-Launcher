@@ -110,3 +110,47 @@ func TestResolveUIDTransientGlobalLimit(t *testing.T) {
 		t.Fatalf("avec jeton : %v", err)
 	}
 }
+
+// Revue LOT-1.2 (majeur) : une découverte qui ne répond jamais ne retient pas la requête de l'administrateur et ne laisse
+// qu'UNE goroutine par (compte, backend), quel que soit le nombre de nouveaux essais.
+func TestStopDiscoveryTimeoutAndNoGoroutineLeak(t *testing.T) {
+	t.Setenv("CL_CONFIG_DIR", t.TempDir())
+	sp, _ := NewIdentity("github-78")
+	if err := sp.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	yaml := "backends:\n  hang:\n    type: docker\n    host: tcp://93.184.216.34:2376\n"
+	if err := os.WriteFile(sp.BackendsPath(), []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	var calls atomic.Int32
+	restore := SetStopHooksForTest(func(Engine) ([]UserProject, error) {
+		calls.Add(1)
+		<-release
+		return nil, nil
+	}, nil)
+	oldT := stopTimeout
+	stopTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { restore(); stopTimeout = oldT })
+	for i := 0; i < 3; i++ {
+		res := StopIdentityProjects(sp, nil)
+		if len(res) != 1 || res[0].OK || res[0].Err == "" {
+			t.Fatalf("essai %d : %+v", i, res)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("%d découvertes lancées, 1 attendue (essais suivants : opération précédente toujours en cours)", calls.Load())
+	}
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, busy := stopInflight.Load("d\x00github-78\x00hang"); !busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("goroutine de découverte jamais libérée")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
