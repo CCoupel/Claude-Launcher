@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
+## [8.0.0] — milestone en cours (non publié)
+
+### Added
+
+- **Règle unique de gestion de projet (#295, ADR 0003)** : une seule pile pour tous. Identités `github-<id>`,
+  `local-admin`, `local-<utilisateur>` ; l'admin est une identité avec des capacités (`server`, `platform-backends`,
+  `lan`, `host-path`). Détails : `contracts/v8-regle-unique.md`.
+- **Isolation par identité (#295, #316, #381)** : stockage `<identité>/PROJETS/<cat>/<proj>` et `<identité>/.claude`,
+  objets `cl-<h8(identité)>-<cat>-<proj>`, compagnon de fichiers pour toutes les identités, réconciliation au démarrage
+  du serveur. `trust.json` scellé par projet.
+- **Adaptateur local du compagnon (#381)** : backend `host` (mode poste) derrière la même interface fichiers, mêmes gardes.
+- **`migrate --check` (#300)** : relevé à blanc de la migration v7 → v8, lecture seule, codes de sortie 0/1/2, sortie
+  `--json`. N'ouvre ni `config.conf`, ni `settings`, ni `env.yaml`.
+- **Bascule uid 2000 (#295)** : Job `chown` idempotent, avec retour arrière ; `migration.chown` dans le chart.
+- **NetworkPolicy des projets (#262)** : politique statique `<release>-projects` (et `-projects-files`) qui refuse
+  toute entrée vers les pods de projet et les compagnons. Commandée par `networkPolicy.projects.enabled`, indépendamment
+  de `networkPolicy.enabled`. Prérequis : un CNI qui applique les NetworkPolicy.
+- **Helm** : `volume.mount: state`, `platformBackend` (`pvc:`, remplace `CL_K8S_VOLUMES`), `networkPolicy.projects`.
+
+### Changed
+
+- **Chemins et uid** : uid 2000 pour toutes les identités en mode serveur ; `/space` dans tous les conteneurs.
+- **Admin = utilisateur** : `_admin` supprimé ; les projets de l'ancien espace admin passent sous `local-admin`.
+- **Fichiers et cartes** : `/files`, déplacement et lecture des cartes passent par le compagnon ; aucune lecture
+  directe de la racine en mode serveur.
+- **Interface native (#299)** : les projets du poste sont pilotés par l'instance ; le code natif par chemin est retiré.
+- **Contrats** : `contracts/CHANGELOG.md` entrées `20261210c` (V0) et `20261212` (LOT-2).
+
+### Removed
+
+- **`users.enabled` / `CL_USERS_ENABLED`** : une valeur posée fait échouer le rendu Helm ; `CL_USERS_ENABLED=false`
+  refuse de démarrer. L'accès reste restreint par `auth.users`.
+- **`_admin`** : l'espace admin à part n'existe plus (`/files/_admin/…` répond `404`).
+- **Repli « moteur ancien »** du compagnon (`error{kind: engine}`, `claudeVisible`, `backend.companion.fallback`).
+- **`volumes:` et `CL_K8S_VOLUMES`** : non lus ; le stockage `path:` (bind) est réservé à la capacité `host-path`.
+- **`projects.json`** et `trust.json` commun : non lus.
+- **`allowSameIdentity`** : **non implémenté, reporté** (#262) — clé absente du chart et du schéma.
+
+### Breaking
+
+- Ancien format d'objets non lu : les projets de v7 doivent passer par `migrate --check` puis la migration avant la mise
+  à jour. Voir [`docs/migration-v8.md`](docs/migration-v8.md).
+- **Backends (option B)** : régression assumée sur la page Backends ; détail dans `docs/migration-v8.md`.
+
+### Known limitations
+
+- Vérification réseau H3 (liste d'adresses LAN, depuis le LAN et hors LAN) : à faire en validation humaine, non exécutée
+  depuis le pod QUALIF (`_work/reports/qualif-301.md`).
+- Répétition de `migrate --check` sur la copie réelle de PROD (snapshot, `users/`, `backends.yaml`) : à faire.
+- Audit LOT-1 (88/100) : 2 constats TOCTOU mineurs, non bloquants (`security-lot1.md`).
+
 ## [7.2.0] — 2026-12-10
 
 ### Added
