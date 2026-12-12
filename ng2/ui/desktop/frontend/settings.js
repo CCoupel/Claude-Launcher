@@ -66,7 +66,7 @@ const stLines = (s) => String(s || '').split('\n').map((x) => x.trim()).filter(B
 const stUserSpace = () => typeof whoSpace !== 'undefined' && !!whoSpace; // pile commune (v8) : pages et chemins de l'identité, admin comprise
 const stAdmin = () => typeof adminCaps === 'function' && adminCaps(); // + onglet Administration
 // rubriques de l'espace utilisateur : Backends, Défauts (SES images proposées et SES défauts backend/image) et le Projet sélectionné
-const accProxy = () => !!(whoAccess && whoAccess.mode === 'proxy'); // page Comptes : mode serveur (proxy) seulement
+const accProxy = () => typeof whoAccess !== 'undefined' && !!(whoAccess && whoAccess.mode === 'proxy'); // page Comptes : mode serveur (proxy) seulement
 const stUserPageAllowed = (page, project) => (stAdmin() && ST_ADMIN_PAGES.includes(page) && (page !== 'comptes' || accProxy())) || page === 'backends' || page === 'pools' || page === 'defauts' || page === 'launcher' || page === 'conteneurs' || ((page === 'projet' || stIsPj(page)) && !!project && project !== 'new');
 
 // Entrée dans les réglages d'un utilisateur : comme l'admin, le projet pointé reste sélectionné (rubrique « Projet » au rail) quel que soit le

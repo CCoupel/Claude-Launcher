@@ -134,7 +134,7 @@ func TestClientBoiteGithubUtilisateur281(t *testing.T) {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}
 	b, _ := os.ReadFile(filepath.Join("frontend", "settings.js"))
-	if !strings.Contains(string(b), "launcher: stPageConf, plateforme: stPageConf, conteneurs: stPageEnv") {
+	if !strings.Contains(string(b), "launcher: stPageConf, plateforme: stPageConf, comptes: stPageComptes, conteneurs: stPageEnv") {
 		t.Error("les pages Launcher et Conteneurs de l'utilisateur sont celles de l'admin (stPageConf / stPageEnv), filtrées par le serveur (#281 cycle 2)")
 	}
 }
