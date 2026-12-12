@@ -155,8 +155,9 @@ func RegistryPath() string { return filepath.Join(UsersDir(), registryFileName) 
 
 // ---- lecture ----
 
+// fileSigStat : taille, date et mode (un chmod ne change ni la taille ni la date : il doit invalider le cache).
 func fileSigStat(st os.FileInfo) string {
-	return fmt.Sprintf("%d/%d", st.Size(), st.ModTime().UnixNano())
+	return fmt.Sprintf("%d/%d/%o", st.Size(), st.ModTime().UnixNano(), uint32(st.Mode()))
 }
 
 // readRegistryFile : lit et valide le fichier. Absent : registre vide, sig "absent". Illisible : ErrRegistryUnreadable
@@ -401,18 +402,17 @@ func (r *AccountRegistry) update(fn func(f *registryFile) error) error {
 		if err := fn(f); err != nil {
 			return err
 		}
-		r.mu.Lock()
+		var evt []string
 		for uid, na := range f.Accounts {
 			if oa, ok := before[uid]; !ok || oa.State != na.State || oa.Role != na.Role {
-				r.pendingEvt = append(r.pendingEvt, uid)
+				evt = append(evt, uid)
 			}
 		}
 		for uid := range before {
 			if _, ok := f.Accounts[uid]; !ok {
-				r.pendingEvt = append(r.pendingEvt, uid)
+				evt = append(evt, uid)
 			}
 		}
-		r.mu.Unlock()
 		f.Version = registryVersion
 		b, err := json.MarshalIndent(f, "", "  ")
 		if err != nil {
@@ -435,6 +435,7 @@ func (r *AccountRegistry) update(fn func(f *registryFile) error) error {
 			sig = fileSigStat(st)
 		}
 		r.setCache(p, f, nil, sig, r.now())
+		r.pendingEvt = append(r.pendingEvt, evt...) // après l'écriture réussie seulement
 		r.mu.Unlock()
 		return nil
 	})
@@ -444,7 +445,7 @@ func (r *AccountRegistry) update(fn func(f *registryFile) error) error {
 		return nil
 	case AccountErrCode(werr) != "":
 		return werr
-	case strings.Contains(werr.Error(), "verrou"):
+	case errors.Is(werr, ErrLockTimeout):
 		return acctErr(AcctErrBusy, "registre des comptes occupé : %v", shortErr(werr))
 	}
 	return acctErr(AcctErrRegistry, "registre des comptes : %v", shortErr(werr))

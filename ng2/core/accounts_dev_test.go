@@ -2,9 +2,13 @@ package core
 
 import (
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"claude-launcher-ng2/internal/tun"
 )
 
 // Tests du développeur (LOT-1.1) : machine d'états, garde-fous, décision, refus fermé. Horloge de cache ramenée à 0 (aucune attente).
@@ -157,5 +161,62 @@ func TestAccountsRegistryUnreadableFailsClosed(t *testing.T) {
 	}
 	if _, err := r.Decide("github-1", "a"); err != nil {
 		t.Fatalf("registre réparé : %v", err)
+	}
+}
+
+// Revue LOT-1.1 : un chmod ne change ni la taille ni la date, il doit pourtant invalider le cache (signature avec le mode).
+func TestAccountsChmodInvalidatesCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("droits Unix")
+	}
+	r := newDevRegistry(t, "", "")
+	if _, err := r.Request("github-1", "a", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Decide("github-1", "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(RegistryPath(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Decide("github-1", "a"); err == nil {
+		t.Fatal("droits 0644 : registre illisible attendu")
+	}
+	if err := os.Chmod(RegistryPath(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Decide("github-1", "a"); err != nil {
+		t.Fatalf("droits rétablis : accès attendu, obtenu %v", err)
+	}
+}
+
+// Revue LOT-1.1 : verrou pris → busy (erreur typée), et aucun évènement OnChange si l'écriture échoue.
+func TestAccountsBusyAndNoEventOnFailedWrite(t *testing.T) {
+	r := newDevRegistry(t, "", "")
+	var changed atomic.Int32
+	r.OnChange = func(string) { changed.Add(1) }
+	if _, err := r.Request("github-1", "a", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	changed.Store(0)
+	old := atomicBeforeReplace
+	atomicBeforeReplace = func(tmp, dst string) error { return os.ErrInvalid }
+	t.Cleanup(func() { atomicBeforeReplace = old })
+	if _, err := r.DecideRequest("x", "github-1", true, "", nil, ""); AccountErrCode(err) != AcctErrRegistry {
+		t.Fatalf("écriture en échec : %v", err)
+	}
+	if changed.Load() != 0 {
+		t.Fatalf("OnChange appelé %d fois malgré l'échec de l'écriture", changed.Load())
+	}
+	atomicBeforeReplace = old
+	oldT := fileLockTimeout
+	fileLockTimeout = tun.Of(50 * time.Millisecond)
+	t.Cleanup(func() { fileLockTimeout = oldT })
+	err := WithFileLock(RegistryPath(), func() error {
+		_, e := r.DecideRequest("x", "github-1", true, "", nil, "")
+		return e
+	})
+	if AccountErrCode(err) != AcctErrBusy {
+		t.Fatalf("verrou pris : %v", err)
 	}
 }
