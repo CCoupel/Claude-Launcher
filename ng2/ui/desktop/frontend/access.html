@@ -78,6 +78,6 @@
 </main>
 </div>
 </div>
-<script src="{{.Base}}/access-request/access.js"></script>
+{{if eq .State "unknown"}}<script src="{{.Base}}/access-request/access.js"></script>{{end}}
 </body>
 </html>

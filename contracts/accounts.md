@@ -167,6 +167,9 @@ serveur : `{ok:false, code:"mode"}`. Codes d'erreur communs : `unknown` (identit
   - Contenu : login, dates, message et motif échappés (HTML). Jamais de donnée d'un autre compte.
   - CSP `default-src 'self'; style-src 'self'; script-src 'self'`, aucun script inline (le compteur de caractères est
     un fichier statique facultatif). En-têtes de `auth.md` §6.
+  - Fichiers statiques de la page : `GET <préfixe>/access-request/access.css` et `access.js` (servis comme la page, aux seuls comptes sans accès ;
+    le script n'est inclus que dans l'état `unknown`). Remplace `<préfixe>/access/*` (précision LOT-1.2).
+  - Un `POST` hors `application/x-www-form-urlencoded` → `415` ; origine ou `Sec-Fetch-Site` non conformes → `403` (`X-Launcher-Refusal: origin`).
 - `POST` (`application/x-www-form-urlencoded`, champ `message`) :
   - contrôles des requêtes d'écriture du mode `none` : `Origin` admise, `Sec-Fetch-Site: same-origin` ;
   - compte inconnu et moins de `CL_AUTH_MAX_PENDING` demandes en attente → entrée `pending` créée, audit

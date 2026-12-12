@@ -581,9 +581,6 @@ func (u *userSpace) setPrefs(patch map[string]any) (any, error) {
 	return out, nil
 }
 
-// userList : méthode de l'admin — utilisateurs connus, nombre de backends, état ; jamais d'identifiant.
-func userList() any { return map[string]any{"users": core.ListUsers()} }
-
 // userTarget : identifiant court d'un appel R1 refusé pour le journal (kind de configuration ou nom de backend), jamais une valeur.
 func userTarget(method string, raw json.RawMessage) string {
 	var in struct {

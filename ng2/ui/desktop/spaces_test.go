@@ -76,26 +76,6 @@ func TestSpaces255AdminAUneInstanceEtGardeLAdministration(t *testing.T) {
 	}
 }
 
-// userList : réservée à l'admin, sans identifiant numérique.
-func TestSpaces255UserListAdminSeulement(t *testing.T) {
-	s := sp255Server(t)
-	sp255Call(t, s, "alice", "init", `{}`) // alice est connue de users/index.json
-	sp255Call(t, s, "bob", "init", `{}`)
-	out := sp255Call(t, s, "ccoupel", "userList", `{}`)
-	if out["error"] != nil || !strings.Contains(fmt.Sprint(out["result"]), "alice") || !strings.Contains(fmt.Sprint(out["result"]), "bob") {
-		t.Fatalf("userList admin : %v", out)
-	}
-	if str := fmt.Sprint(out); strings.Contains(str, "1111") || strings.Contains(str, "2222") || strings.Contains(str, "github-") {
-		t.Errorf("userList expose un identifiant : %v", out)
-	}
-	for _, u := range []string{"alice", "bob"} {
-		// chemin R1 général (revue LOT-2) : {ok:false, forbidden:admin}, jamais une liste
-		if r, _ := sp255Call(t, s, u, "userList", `{}`)["result"].(map[string]any); r["forbidden"] != "admin" || r["users"] != nil {
-			t.Errorf("userList accepté pour %s : %v", u, r)
-		}
-	}
-}
-
 // Réglages d'interface, fichiers de configuration : strictement par identité.
 func TestSpaces255EtatDInterfaceNonCroise(t *testing.T) {
 	s := sp255Server(t)

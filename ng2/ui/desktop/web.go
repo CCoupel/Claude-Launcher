@@ -58,10 +58,11 @@ type webBridge struct {
 	// (v7.0.0) ; "" ou « token » : jeton, session, cookie
 	access string
 	// mode proxy (v7.0.0, contracts/auth.md) : listes de logins, adresses publiques supplémentaires (CL_WEB_ALT_URLS), journal d'audit
-	auth     core.AuthConf
-	accounts *core.AccountRegistry // registre des comptes (mode proxy, accounts.md) ; nil : listes seules, comme avant la v8.1.0
-	alts     []core.PublicURL
-	audit    *core.Audit
+	auth       core.AuthConf
+	accessRate accessLimiter         // plafonds des POST /access-request
+	accounts   *core.AccountRegistry // registre des comptes (mode proxy, accounts.md) ; nil : listes seules, comme avant la v8.1.0
+	alts       []core.PublicURL
+	audit      *core.Audit
 	// healthSeparate : les sondes sont servies par un port dédié (CL_HEALTH_ADDR) ; l'écoute principale n'en sert plus
 	healthSeparate bool
 
@@ -643,7 +644,7 @@ func (w *webBridge) secured(next http.Handler) http.Handler {
 			id, why := w.auth.Identify(r.Header.Values("X-Forwarded-User"), r.Host)
 			if why == core.RefusalUser && w.accounts != nil { // login non listé : le registre décide (accounts.md §4)
 				if login, ok := w.auth.AccountCandidate(r.Header.Values("X-Forwarded-User")); ok {
-					p, refused := w.registryDecision(rw, r, login)
+					p, refused := w.registryDecision(rw, r, login, accessTokens)
 					if refused {
 						return
 					}
@@ -657,6 +658,10 @@ func (w *webBridge) secured(next http.Handler) http.Handler {
 				}
 				w.auditDeny(r, strings.TrimSpace(r.Header.Get("X-Forwarded-User")), code)
 				refuseIdentity(rw, why)
+				return
+			}
+			if core.RegistrationOpen() && r.URL.Path == "/access-request" { // compte actif, listé ou local : rien à demander
+				http.Redirect(rw, r, "/", http.StatusSeeOther)
 				return
 			}
 			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, &id))
@@ -681,9 +686,14 @@ func (w *webBridge) secured(next http.Handler) http.Handler {
 	})
 }
 
-// registryDecision : décision du registre pour un login non listé. refused vrai : la réponse (401, 403 ou 503) est écrite.
-func (w *webBridge) registryDecision(rw http.ResponseWriter, r *http.Request, login string) (core.Principal, bool) {
-	uid, err := core.ResolveUID(login)
+// registryDecision : décision du registre pour un login non listé. refused vrai : la réponse (page de demande, redirection, 401, 403 ou
+// 503) est écrite. Le login n'est jamais écrit dans users/index.json tant que le compte n'est pas actif (ResolveUIDTransient).
+func (w *webBridge) registryDecision(rw http.ResponseWriter, r *http.Request, login string, accessTokens []string) (core.Principal, bool) {
+	tok := ""
+	if githubPassAccessToken() {
+		tok, _ = core.AccessTokenFromHeader(accessTokens)
+	}
+	uid, err := core.ResolveUIDTransient(login, tok)
 	switch {
 	case errors.Is(err, core.ErrLoginReused):
 		w.auditDeny(r, login, http.StatusUnauthorized)
@@ -703,14 +713,29 @@ func (w *webBridge) registryDecision(rw http.ResponseWriter, r *http.Request, lo
 		http.Error(rw, core.MsgRegistry, http.StatusServiceUnavailable)
 		return core.Principal{}, true
 	}
-	if v.Role == "" {
-		w.auditDeny(r, login, http.StatusForbidden)
-		rw.Header().Set("X-Launcher-Refusal", core.RefusalAccountPrefix+v.State)
-		rw.Header().Set("Cache-Control", "no-store")
-		http.Error(rw, "compte non autorisé ("+v.State+")", http.StatusForbidden)
-		return core.Principal{}, true
+	if v.Role != "" {
+		return core.Principal{Login: login, Role: v.Role}, false
 	}
-	return core.Principal{Login: login, Role: v.Role}, false
+	if !core.RegistrationOpen() { // inscription fermée : la page n'existe pas
+		if isAccessRoute(r.URL.Path) {
+			http.NotFound(rw, r)
+			return core.Principal{}, true
+		}
+	} else {
+		if w.serveAccessRoute(rw, r, login, uid, v) {
+			return core.Principal{}, true
+		}
+		if navigation(r) { // une page : la demande d'accès ; un appel d'API : 403
+			rw.Header().Set("Cache-Control", "no-store")
+			http.Redirect(rw, r, "/access-request", http.StatusSeeOther)
+			return core.Principal{}, true
+		}
+	}
+	w.auditDeny(r, login, http.StatusForbidden)
+	rw.Header().Set("X-Launcher-Refusal", core.RefusalAccountPrefix+v.State)
+	rw.Header().Set("Cache-Control", "no-store")
+	http.Error(rw, "compte non autorisé ("+v.State+")", http.StatusForbidden)
+	return core.Principal{}, true
 }
 
 // captureAccessToken : jeton de la connexion (X-Forwarded-Access-Token, auth.md §2) — lu SEULEMENT si le drapeau du chart est posé (le sidecar est
@@ -934,6 +959,10 @@ func (w *webBridge) handler() http.Handler {
 		id := identityOf(r)
 		if serr := core.StrictJSONArgs(req.Args); serr != nil { // clés en double (casse comprise) : jamais deux lectures possibles
 			http.Error(rw, serr.Error(), http.StatusBadRequest)
+			return
+		}
+		if accountMethods[req.Method] { // méthodes account* (R1) : registre du serveur, jamais l'instance de l'identité
+			w.serveAccountCall(rw, r, id, req.Method, req.Args)
 			return
 		}
 		if sp := spaceOf(r); instanceServes(sp, req.Method, req.Args) { // instance de l'identité : une seule implémentation des méthodes de projet, admin comprise
