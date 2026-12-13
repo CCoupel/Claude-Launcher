@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -55,19 +56,36 @@ func TestAccessRequestFormPostUnderSubpath(t *testing.T) {
 	if resp.Header.Get("Referrer-Policy") != "same-origin" {
 		t.Errorf("Referrer-Policy = %q, same-origin attendu sur la page (le formulaire doit envoyer son origine)", resp.Header.Get("Referrer-Policy"))
 	}
-	form := "message=bonjour"
+	// jeton CSRF : cookie limité à la page (SameSite=Strict, HttpOnly) et champ caché identique
+	var ck *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == accessCSRFCookie {
+			ck = c
+		}
+	}
+	m := regexp.MustCompile(`name="csrf" value="([0-9a-f]{64})"`).FindStringSubmatch(page)
+	if ck == nil || m == nil || ck.Value != m[1] || !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode || ck.Path != p || !ck.Secure {
+		t.Fatalf("jeton CSRF : cookie %+v, champ %v", ck, m)
+	}
+	form := "message=bonjour&csrf=" + m[1]
+	withCookie := func(h map[string]string) map[string]string { h["Cookie"] = accessCSRFCookie + "=" + ck.Value; return h }
 	for name, c := range map[string]struct {
 		hdr  map[string]string
+		form string
 		want int
 	}{
-		"navigateur, Origin: null (no-referrer)": {map[string]string{"Origin": "null", "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "navigate"}, 303},
-		"navigateur, Origin réelle":              {map[string]string{"Origin": "https://coupel.net", "Sec-Fetch-Site": "same-origin"}, 303},
-		"Origin: null sans Sec-Fetch-Site":       {map[string]string{"Origin": "null"}, 403},
-		"Origin: null, cross-site":               {map[string]string{"Origin": "null", "Sec-Fetch-Site": "cross-site"}, 403},
-		"Origin d'un autre site":                 {map[string]string{"Origin": "https://evil.example", "Sec-Fetch-Site": "same-origin"}, 403},
-		"Origin: null, same-site (sous-domaine)": {map[string]string{"Origin": "null", "Sec-Fetch-Site": "same-site"}, 403},
+		// le cas de la QUALIF : Origin: null, AUCUN Sec-Fetch-Site (perdu par l'ingress ou le proxy) — le jeton suffit
+		"Origin: null, sans Sec-Fetch-Site, jeton": {withCookie(map[string]string{"Origin": "null"}), form, 303},
+		"Origin: null, same-origin, jeton":         {withCookie(map[string]string{"Origin": "null", "Sec-Fetch-Site": "same-origin"}), form, 303},
+		"Origin réelle":                            {map[string]string{"Origin": "https://coupel.net", "Sec-Fetch-Site": "same-origin"}, "message=x", 303},
+		"Origin: null sans jeton":                  {map[string]string{"Origin": "null", "Sec-Fetch-Site": "same-origin"}, "message=x", 403},
+		"Origin: null, champ sans cookie":          {map[string]string{"Origin": "null"}, form, 403},
+		"Origin: null, jeton différent":            {withCookie(map[string]string{"Origin": "null"}), "message=x&csrf=" + strings.Repeat("0", 64), 403},
+		"Origin: null, cross-site, jeton":          {withCookie(map[string]string{"Origin": "null", "Sec-Fetch-Site": "cross-site"}), form, 403},
+		"Origin d'un autre site":                   {map[string]string{"Origin": "https://evil.example", "Sec-Fetch-Site": "same-origin"}, "message=x", 403},
+		"Origin: null, same-site (sous-domaine)":   {withCookie(map[string]string{"Origin": "null", "Sec-Fetch-Site": "same-site"}), form, 403},
 	} {
-		resp, _ := do("POST", p, form, c.hdr)
+		resp, _ := do("POST", p, c.form, c.hdr)
 		if resp.StatusCode != c.want {
 			t.Errorf("%s : %d, attendu %d", name, resp.StatusCode, c.want)
 		}

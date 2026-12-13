@@ -1,6 +1,9 @@
 package desktop
 
 import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"html/template"
 	"io"
 	"io/fs"
@@ -98,7 +101,7 @@ func navigation(r *http.Request) bool {
 }
 
 type accessPage struct {
-	Base, State, Login, Initials, Date, Message, Reason, Version, LogoutURL string
+	Base, State, Login, Initials, Date, Message, Reason, Version, LogoutURL, CSRF string
 }
 
 func (w *webBridge) renderAccess(rw http.ResponseWriter, r *http.Request, code int, state, login string, e core.AccountEntry) {
@@ -116,6 +119,11 @@ func (w *webBridge) renderAccess(rw http.ResponseWriter, r *http.Request, code i
 	}
 	if !at.IsZero() {
 		p.Date = at.UTC().Format("02/01/2006 15:04 UTC")
+	}
+	if state == "unknown" { // formulaire : jeton CSRF (double envoi : cookie SameSite=Strict limité à la page, et champ caché)
+		p.CSRF = newAccessCSRF()
+		http.SetCookie(rw, &http.Cookie{Name: accessCSRFCookie, Value: p.CSRF, Path: base + "/access-request", HttpOnly: true,
+			SameSite: http.SameSiteStrictMode, Secure: w.public != nil && w.public.HTTPS(), MaxAge: 3600})
 	}
 	h := rw.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
@@ -180,35 +188,45 @@ func r2path(r *http.Request, p string) *http.Request {
 	return r2
 }
 
-// accessPostOrigin : le POST du formulaire vient de la page elle-même. Un navigateur envoie « Origin: null » pour un formulaire dont la
-// page porte « Referrer-Policy: no-referrer » (celle de toutes les réponses du launcher) : l'origine est alors tirée de Sec-Fetch-Site,
-// que le navigateur pose seul et qu'une page ne peut pas forger — « same-origin » exigé. Sinon, règle commune (Origin de l'adresse publique).
-func (w *webBridge) accessPostOrigin(r *http.Request) bool {
-	sf := r.Header.Get("Sec-Fetch-Site")
-	if sf != "" && sf != "same-origin" {
+const accessCSRFCookie = "cl_access_csrf"
+
+// accessPostOrigin : le POST du formulaire vient de la page elle-même. Un formulaire (navigation) dont la page porte « Referrer-Policy:
+// no-referrer » envoie « Origin: null » ; la page de demande répond donc « same-origin » (Origin réelle), et pour ne dépendre ni d'un
+// en-tête que l'ingress ou le proxy pourraient altérer ni de Sec-Fetch-Site, un « Origin: null » n'est admis qu'avec le jeton CSRF
+// (cookie SameSite=Strict + champ caché, comparés). Sec-Fetch-Site, s'il arrive, doit être « same-origin ». Origin réelle : règle commune.
+func (w *webBridge) accessPostOrigin(r *http.Request, formToken string) bool {
+	if sf := r.Header.Get("Sec-Fetch-Site"); sf != "" && sf != "same-origin" {
 		return false
 	}
-	if o := r.Header.Get("Origin"); o == "null" {
-		return sf == "same-origin"
+	if r.Header.Get("Origin") == "null" {
+		c, err := r.Cookie(accessCSRFCookie)
+		return err == nil && len(c.Value) >= 32 && formToken != "" && subtle.ConstantTimeCompare([]byte(c.Value), []byte(formToken)) == 1
 	}
 	return w.sameOrigin(r)
 }
 
+// newAccessCSRF : jeton aléatoire (crypto/rand) posé en cookie et dans le champ caché du formulaire.
+func newAccessCSRF() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
 func (w *webBridge) postAccessRequest(rw http.ResponseWriter, r *http.Request, login, uid string, verdict core.AccountVerdict) {
-	if !w.accessPostOrigin(r) {
-		refuse(rw, "origin", "origine refusée")
-		return
-	}
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/x-www-form-urlencoded" {
 		http.Error(rw, "Content-Type: application/x-www-form-urlencoded attendu", http.StatusUnsupportedMediaType)
+		return
+	}
+	body, _ := io.ReadAll(http.MaxBytesReader(rw, r.Body, 8<<10))
+	vals, _ := url.ParseQuery(string(body))
+	if !w.accessPostOrigin(r, vals.Get("csrf")) {
+		refuse(rw, "origin", "origine refusée")
 		return
 	}
 	if !w.accessRate.allow(login, time.Now(), verdict.State == core.AccountUnknown) {
 		w.renderAccess(rw, r, http.StatusTooManyRequests, "toomany", login, core.AccountEntry{})
 		return
 	}
-	body, _ := io.ReadAll(http.MaxBytesReader(rw, r.Body, 8<<10))
-	vals, _ := url.ParseQuery(string(body))
 	if verdict.State != core.AccountUnknown { // une demande par identité : rien ne change
 		http.Redirect(rw, r, "/access-request", http.StatusSeeOther)
 		return

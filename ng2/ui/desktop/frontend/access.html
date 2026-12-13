@@ -2,7 +2,7 @@
 <!-- Page de demande d'accès (#278, maquette M2 B). Gabarit html/template Go : le serveur injecte les champs ci-dessous
      (échappement automatique : message et motif sont du TEXTE, jamais du HTML). Aucun script ni style en ligne (CSP).
      Champs : .Base (préfixe, sans « / » final) .State (unknown|pending|rejected|suspended|revoked|closed|toomany)
-     .Login .Initials (2 lettres) .Date (déjà formatée) .Message .Reason .Version .LogoutURL -->
+     .Login .Initials (2 lettres) .CSRF (jeton du formulaire) .Date (déjà formatée) .Message .Reason .Version .LogoutURL -->
 <html lang="fr">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -27,6 +27,7 @@
 <div class="bb">
 <p>Vous êtes connecté avec GitHub en tant que <b>{{.Login}}</b>, mais vous n'avez pas encore accès à ce launcher. Les projets, réglages et terminaux restent inactifs tant qu'un administrateur n'a pas validé votre demande.</p>
 <form method="post" action="{{.Base}}/access-request">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
 <div class="form"><label for="msg">Message</label><div><textarea id="msg" name="message" maxlength="280" placeholder="facultatif — qui vous êtes, pour quel projet…"></textarea><div class="cnt"><b id="cnt">0</b> / 280</div></div></div>
 <div class="acts"><button class="btn pri" type="submit">Demander un accès</button><a class="btn" href="{{.LogoutURL}}">Se déconnecter</a></div>
 </form>
