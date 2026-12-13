@@ -149,9 +149,12 @@ func (s Identity) runMove(ctx context.Context, e Engine, ent *MoveEntry, resume 
 	}
 	nc, nn := splitCatName(ent.To)
 	oc, on := splitCatName(ent.From)
-	_ = s.ClaudeProjectMove(e.B.Name, oc, on, e.B.Name, nc, nn) // le jeton claude du projet suit son déplacement, reprise comprise (#287) ; idempotent
+	note := ""
+	if err := s.ClaudeProjectMove(e.B.Name, oc, on, e.B.Name, nc, nn); err != nil { // le jeton claude du projet suit son déplacement, reprise comprise (#287) ; idempotent
+		note = "le jeton claude du projet n'a pas suivi le déplacement (" + ScrubMessage(err.Error()) + ") : ressaisis-le dans les réglages du projet" // dit, jamais silencieux ; le déplacement lui-même est réussi
+	}
 	_ = s.dropMove(ent.ID)
-	return MoveResult{OK: true, Path: UserProjectID(e.B.Name, nc, nn), Done: ent.Done}
+	return MoveResult{OK: true, Path: UserProjectID(e.B.Name, nc, nn), Done: ent.Done, Msg: note}
 }
 
 func (s Identity) saveMove(ent *MoveEntry) error {
