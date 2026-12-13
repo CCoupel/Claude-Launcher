@@ -1903,6 +1903,13 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 - **Consommation** : la consommation affichée reste celle du jeton de l'utilisateur (§4). Le jeton du projet n'est lu
   qu'à sa vérification.
 - **Méthodes** (§11) : `projectClaudeTokenStatus`, `projectClaudeTokenSet`, `projectClaudeTokenDelete`.
+- **Propagation du jeton de l'utilisateur** : un changement ou une suppression du jeton de l'utilisateur (§4) est propagé
+  PAR projet avec le jeton effectif (projet > utilisateur) : la session d'un projet qui a son jeton propre n'est jamais
+  écrasée ni privée du sien.
+- **Empreinte** : l'empreinte courte du statut (comme celle du jeton de l'utilisateur) est un oracle de confirmation pour
+  un jeton déjà connu ; non exploitable pour retrouver un jeton. Accepté.
+- **Échec du suivi** (suppression, purge, déplacement) : dit (journal du launcher, avertissement du déplacement), sans
+  valeur ; le jeton resté sous l'ancien identifiant se supprime ou se ressaisit dans les réglages du projet.
 - **Audit** : `user.vault.set {kind: claude-project, project}` et `user.vault.delete {kind: claude-project, project}`.
   Jamais la valeur, empreinte courte seulement.
 
