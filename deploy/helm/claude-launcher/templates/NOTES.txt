@@ -47,7 +47,8 @@ Compte local : désactivé.
 Ingress externe : https://{{ .Values.externalIngress.host }}{{ .Values.externalIngress.pathPrefix }}{{ if .Values.externalIngress.pathPrefix }} (sous-chemin : le certificat de l'hôte partagé est réutilisé, aucun Certificat n'est créé par ce chart){{ end }} (adresse principale annoncée aux sessions claude) — GitHub seulement, sans liste d'adresses.
 {{- end }}
 Clé du coffre (Secret {{ include "cl.vaultKeySecretName" . }}, conservé à la désinstallation) : À SAUVEGARDER hors cluster après le premier déploiement (PRIVATE/<ENV>/vault-key, mode 600) :
-  kubectl -n {{ .Release.Namespace }} get secret {{ include "cl.vaultKeySecretName" . }} -o jsonpath='{.data.vault-key}' | base64 -d > PRIVATE/<ENV>/vault-key && chmod 600 PRIVATE/<ENV>/vault-key
+  (umask 077; kubectl -n {{ .Release.Namespace }} get secret {{ include "cl.vaultKeySecretName" . }} -o jsonpath='{.data.vault-key}' | base64 -d > PRIVATE/<ENV>/vault-key)
+Jamais dans git : PRIVATE/ est gitignoré.
 Perdue, les jetons du coffre deviennent illisibles (à ressaisir). Ne jamais appliquer un rendu « helm template » : la clé serait régénérée.
 Journal d'audit : <CL_CACHE_DIR>/audit.jsonl et sortie standard du conteneur launcher (lignes « audit … ») ; connexions : journal du conteneur auth-proxy.
 Avant de renommer ou supprimer un compte GitHub administrateur ou utilisateur : retirer son login de auth.admins / auth.users (un login libéré peut être recréé par un tiers).
