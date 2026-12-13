@@ -38,7 +38,22 @@ type runningProject struct {
 // usage : projets créés (tous backends joignables, traces exclues) et projets en marche — découverts en marche, onglets ouverts ou en
 // ouverture (le conteneur est en cours de démarrage), démarrages réservés (création, F5). force : découverte relue avant de compter.
 func (u *userSpace) usage(force, held bool) (projects int, running []runningProject) {
-	disc, _ := u.discover(force)
+	return u.usageOf(force, held, false)
+}
+
+// usageOf : cached vrai = découverte DÉJÀ en cache seulement (jamais d'appel au backend : l'instantané n'attend pas un backend lent).
+func (u *userSpace) usageOf(force, held, cached bool) (projects int, running []runningProject) {
+	var disc map[string]*userDisc
+	if cached {
+		u.proj.mu.Lock()
+		disc = make(map[string]*userDisc, len(u.proj.disc))
+		for k, v := range u.proj.disc {
+			disc[k] = v
+		}
+		u.proj.mu.Unlock()
+	} else {
+		disc, _ = u.discover(force)
+	}
 	seen := map[string]bool{}
 	names := make([]string, 0, len(disc))
 	for n := range disc {
@@ -100,8 +115,25 @@ func (u *userSpace) limitsView() *LimitsView {
 		return nil
 	}
 	maxP, maxR, _ := u.limitsOf()
-	n, run := u.usage(false, false)
-	return &LimitsView{Projects: n, MaxProjects: maxP, Running: len(run), MaxRunning: maxR}
+	u.proj.mu.Lock()
+	warm := u.proj.disc != nil
+	u.proj.mu.Unlock()
+	u.limMu.Lock()
+	last := u.limLast
+	u.limMu.Unlock()
+	if !warm && last != nil { // découverte invalidée, relecture en cours : derniers compteurs connus (jamais d'attente d'un backend lent)
+		v := *last
+		v.MaxProjects, v.MaxRunning = maxP, maxR
+		return &v
+	}
+	n, run := u.usageOf(false, false, true)
+	v := &LimitsView{Projects: n, MaxProjects: maxP, Running: len(run), MaxRunning: maxR}
+	if warm {
+		u.limMu.Lock()
+		u.limLast = v
+		u.limMu.Unlock()
+	}
+	return v
 }
 
 // reserveStart : contrôle des limites puis réservation du démarrage de id, sous un verrou par identité (deux ouvertures simultanées pour une seule

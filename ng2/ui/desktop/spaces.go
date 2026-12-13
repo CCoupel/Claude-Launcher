@@ -43,6 +43,7 @@ type userSpace struct {
 	// limites par compte (#246) : posé par le serveur web en mode proxy (nil : mode poste, pas de limite de projets en marche)
 	limitsFn func(uid string) (maxProjects, maxRunning int)
 	limMu    sync.Mutex     // verrou de démarrage par identité (limites)
+	limLast  *LimitsView    // derniers compteurs lus sur une découverte en cache
 	startRes map[string]int // démarrages réservés (création, F5, ouverture) : comptés « en marche » jusqu'à leur fin
 	sp       core.Identity
 	login    string // login à la création ; un renommage le remplace dans loginNow (lire par loginName)
