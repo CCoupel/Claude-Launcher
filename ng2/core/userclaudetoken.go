@@ -224,10 +224,10 @@ func (s ClaudeStore) ClaudeTokenSet(ctx context.Context, token string, w SecretW
 	since = time.Now().UTC().Truncate(time.Second)
 	meta, _ := json.Marshal(claudeMeta{Since: since.Format(time.RFC3339), SHA256: shortSHA(token)})
 	err = WithFileLock(filepath.Join(s.vaultDir, vaultLockName), func() error {
-		if err := vaultWriteFile(s.vaultDir, filepath.Join(d, claudeTokenFile), []byte(token+"\n")); err != nil {
+		if err := vaultWriteFile(s.vaultDir, filepath.Join(d, claudeTokenFile), []byte(token+"\n"), true); err != nil {
 			return err
 		}
-		return vaultWriteFile(s.vaultDir, filepath.Join(d, claudeMetaFile), meta)
+		return vaultWriteFile(s.vaultDir, filepath.Join(d, claudeMetaFile), meta, true)
 	})
 	if err != nil {
 		return time.Time{}, vaultWriteErr(err, "écriture du jeton claude impossible")

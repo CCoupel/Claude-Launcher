@@ -269,10 +269,10 @@ func (s Identity) PatSet(ctx context.Context, token, userLogin string, w SecretW
 	}
 	meta, _ := json.Marshal(patMeta{Login: login, Expires: expires})
 	err = WithFileLock(filepath.Join(s.VaultDir(), vaultLockName), func() error {
-		if err := vaultWriteFile(s.VaultDir(), filepath.Join(d, githubTokenFile), []byte(token+"\n")); err != nil {
+		if err := vaultWriteFile(s.VaultDir(), filepath.Join(d, githubTokenFile), []byte(token+"\n"), true); err != nil {
 			return err
 		}
-		return vaultWriteFile(s.VaultDir(), filepath.Join(d, githubMetaFile), meta)
+		return vaultWriteFile(s.VaultDir(), filepath.Join(d, githubMetaFile), meta, true)
 	})
 	if err != nil {
 		return PatSetResult{}, vaultWriteErr(err, "écriture du PAT impossible")

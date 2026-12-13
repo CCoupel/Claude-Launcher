@@ -124,7 +124,11 @@ func (e vaultKeyErr) Unwrap() error { return e.err }
 // vaultWriteErr : l'erreur d'écriture à montrer : celle de la clé du coffre si c'en est une, sinon le message générique.
 func vaultWriteErr(err error, generic string) error {
 	var k vaultKeyErr
-	if errors.As(err, &k) || errors.Is(err, ErrVaultKeyMissing) {
+	if errors.Is(err, ErrVaultKeyMissing) {
+		log.Printf("coffre : %v", err) // le chemin reste dans le journal du serveur, jamais chez la personne
+		return ErrVaultKeyMissing
+	}
+	if errors.As(err, &k) {
 		return err
 	}
 	return errors.New(generic)
@@ -155,7 +159,7 @@ func vaultKeyPath() (path string, creatable, dpapi bool, err error) {
 	}
 	p := filepath.Join(cfg, "claude-launcher-ng2-key", "vault.key")
 	if isolationOn() && !underTemp(p) { // sous test : jamais le dossier réel de la personne
-		p = filepath.Join(os.TempDir(), "cl-test-vault-key-"+fmt.Sprint(os.Getpid()), "vault.key")
+		p = filepath.Join(testVaultKeyDir(), "vault.key")
 	}
 	return p, true, false, nil
 }
@@ -205,8 +209,34 @@ func randomKeyText() ([]byte, error) {
 	return append(b, '\n'), nil
 }
 
-// vaultMasterKey : la clé maîtresse. create : créée au premier besoin (hub, poste), jamais par-dessus une clé existante ni en mode CL_VAULT_KEY_FILE.
-func vaultMasterKey(create bool) (*vaultMaster, error) {
+// keyMode : permission de créer la clé maîtresse quand elle est absente (hub, poste ; jamais en mode CL_VAULT_KEY_FILE, jamais par-dessus une clé existante).
+type keyMode int
+
+const (
+	keyNever    keyMode = iota // lecture, relevé
+	keyInitial                 // création initiale : seulement si AUCUN fichier chiffré n'existe (sinon la clé perdue serait remplacée en silence)
+	keyExplicit                // ressaisie explicite d'un jeton par la personne : peut remplacer une clé perdue (jetons existants à ressaisir), avertissement journalisé
+)
+
+// anyCipherUnderUsers : au moins un fichier chiffré de la liste fermée existe sous un coffre (la clé, elle, est unique).
+func anyCipherUnderUsers() bool {
+	for _, id := range usersDirIdentities(UsersDir(), "") {
+		for _, p := range vaultClosedPaths(filepath.Join(UsersDir(), id, "vault")) {
+			if f, err := os.Open(p); err == nil {
+				var h [4]byte
+				n, _ := f.Read(h[:])
+				f.Close()
+				if n == 4 && string(h[:]) == vaultMagic {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// vaultMasterKey : la clé maîtresse ; mode : voir keyMode.
+func vaultMasterKey(create keyMode) (*vaultMaster, error) {
 	m, err := vaultMasterKeyRaw(create)
 	if err != nil && !errors.As(err, new(vaultKeyErr)) {
 		err = vaultKeyErr{err}
@@ -214,7 +244,7 @@ func vaultMasterKey(create bool) (*vaultMaster, error) {
 	return m, err
 }
 
-func vaultMasterKeyRaw(create bool) (*vaultMaster, error) {
+func vaultMasterKeyRaw(create keyMode) (*vaultMaster, error) {
 	path, creatable, dp, err := vaultKeyPath()
 	if err != nil {
 		return nil, err
@@ -240,8 +270,11 @@ func vaultMasterKeyRaw(create bool) (*vaultMaster, error) {
 	if !errors.Is(serr, os.ErrNotExist) {
 		return nil, fmt.Errorf("%w : %s", ErrVaultKeyMissing, filepath.Base(path))
 	}
-	if !creatable || !create {
+	if !creatable || create == keyNever {
 		return nil, fmt.Errorf("%w : %s", ErrVaultKeyMissing, path)
+	}
+	if create == keyInitial && anyCipherUnderUsers() {
+		return nil, fmt.Errorf("%w : %s (des jetons chiffrés existent : ressaisir un jeton ou restaurer la clé)", ErrVaultKeyMissing, path)
 	}
 	if err := guardWrite(path); err != nil {
 		return nil, err
@@ -254,6 +287,9 @@ func vaultMasterKeyRaw(create bool) (*vaultMaster, error) {
 		vaultKeyCache.m, vaultKeyCache.sig = m, fmt.Sprintf("%s|%d|%d", path, st2.Size(), st2.ModTime().UnixNano())
 	}
 	vaultAudit(AuditEntry{Method: "vault.key.created", Reason: "source=" + vaultKeySource(dp)})
+	if create == keyExplicit && anyCipherUnderUsers() {
+		log.Printf("coffre : nouvelle clé maîtresse créée alors que des jetons chiffrés existent : ils sont illisibles et sont à ressaisir")
+	}
 	return m, nil
 }
 
@@ -317,12 +353,15 @@ func createVaultKeyFile(path string, dp bool) (*vaultMaster, error) {
 			return nil, fmt.Errorf("clé du coffre : protection DPAPI impossible : %w", err)
 		}
 	}
-	tmp, err := os.OpenFile(filepath.Join(dir, fmt.Sprintf(".key-%d.tmp", os.Getpid())), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	tmp, err := os.CreateTemp(dir, ".key-*.tmp") // nom aléatoire : un résidu d'un arrêt brutal ne bloque jamais (PID 1 des conteneurs)
 	if err != nil {
 		return nil, fmt.Errorf("clé du coffre : %w", err)
 	}
 	tn := tmp.Name()
 	_, werr := tmp.Write(out)
+	if serr := tmp.Sync(); werr == nil { // durable AVANT tout jeton chiffré avec elle
+		werr = serr
+	}
 	if cerr := tmp.Close(); werr == nil {
 		werr = cerr
 	}
@@ -330,20 +369,65 @@ func createVaultKeyFile(path string, dp bool) (*vaultMaster, error) {
 		_ = os.Remove(tn)
 		return nil, fmt.Errorf("clé du coffre : %w", werr)
 	}
+	if dp {
+		zero(out)
+	}
 	if err := os.Link(tn, path); err != nil { // jamais par-dessus une clé créée entre-temps par un autre processus
 		_ = os.Remove(tn)
 		if errors.Is(err, os.ErrExist) {
 			return readVaultKeyFile(path, true, dp)
 		}
-		return nil, fmt.Errorf("clé du coffre : %w", err)
+		// pas de lien physique (système de fichiers) : création exclusive du fichier final
+		if lerr := createExclusiveKey(path, text, dp); lerr != nil {
+			if errors.Is(lerr, os.ErrExist) {
+				return readVaultKeyFile(path, true, dp)
+			}
+			return nil, fmt.Errorf("clé du coffre : %w", lerr)
+		}
+		return readVaultKeyFile(path, true, dp)
 	}
 	_ = os.Remove(tn)
+	syncDir(dir)
 	return readVaultKeyFile(path, true, dp)
+}
+
+// createExclusiveKey : repli de os.Link : fichier final créé en O_EXCL puis écrit et synchronisé (la même protection DPAPI si dp).
+func createExclusiveKey(path string, text []byte, dp bool) error {
+	out := text
+	if dp {
+		var err error
+		if out, err = platform.DPAPIProtect(text, []byte(vaultDPAPIEntrop)); err != nil {
+			return err
+		}
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(out)
+	if serr := f.Sync(); werr == nil {
+		werr = serr
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		_ = os.Remove(path)
+	}
+	return werr
+}
+
+// syncDir : fsync du dossier (meilleur effort ; sans effet là où il n'est pas permis, Windows par exemple).
+func syncDir(dir string) {
+	if f, err := os.Open(dir); err == nil {
+		_ = f.Sync()
+		f.Close()
+	}
 }
 
 // VaultKeyStatus : état de la clé pour migrate --check, sans jamais en rien créer : trouvée ou non.
 func VaultKeyStatus() (found bool, detail string) {
-	if _, err := vaultMasterKey(false); err != nil {
+	if _, err := vaultMasterKey(keyNever); err != nil {
 		return false, err.Error()
 	}
 	return true, ""
@@ -354,7 +438,7 @@ func ValidateVaultKey() error {
 	if strings.TrimSpace(os.Getenv(VaultKeyFileVar)) == "" {
 		return nil
 	}
-	_, err := vaultMasterKey(false)
+	_, err := vaultMasterKey(keyNever)
 	return err
 }
 
@@ -376,7 +460,7 @@ func zero(b []byte) {
 }
 
 // VaultEncrypt : fichier chiffré CLV1 de plain pour le chemin rel (relatif au coffre de l'identité). create : la clé est créée au premier besoin.
-func VaultEncrypt(identity, rel string, plain []byte, create bool) ([]byte, error) {
+func VaultEncrypt(identity, rel string, plain []byte, create keyMode) ([]byte, error) {
 	if len(plain) > maxVaultPlain {
 		return nil, errors.New("coffre : contenu trop grand")
 	}
@@ -413,7 +497,7 @@ func VaultDecrypt(identity, rel string, data []byte) ([]byte, error) {
 	if len(data) < vaultOverhead || !VaultCipher(data) {
 		return nil, ErrVaultUnreadable
 	}
-	m, err := vaultMasterKey(false)
+	m, err := vaultMasterKey(keyNever)
 	if err != nil {
 		return nil, ErrVaultUnreadable
 	}
@@ -454,33 +538,110 @@ func vaultRel(vaultDir, p string) (identity, rel string, ok bool) {
 	return filepath.Base(filepath.Dir(vaultDir)), filepath.ToSlash(r), true
 }
 
-// vaultReadFile : octets du fichier p du coffre vaultDir ; un fichier de la liste fermée chiffré (CLV1) est déchiffré, un fichier en clair est rendu tel quel
-// (toléré pour la migration). Les contrôles (lien, droits, taille) sont ceux de l'appelant, avant.
+// vaultMarker : <coffre>/.encrypted — posé quand tous les fichiers de la liste fermée sont chiffrés (migration complète) ; retiré par `migrate vault --decrypt`.
+// Marqueur présent : un fichier de la liste fermée en CLAIR est refusé (sinon un écrivain du coffre pourrait remplacer un jeton chiffré, ou approval.key,
+// par un clair de son choix : l'intégrité de GCM serait neutralisée). Marqueur absent : le clair est toléré (migration en cours, coffre 8.0.0).
+const vaultMarker = ".encrypted"
+
+func vaultMarked(vaultDir string) bool {
+	_, err := os.Lstat(filepath.Join(vaultDir, vaultMarker))
+	return err == nil
+}
+
+type plainInEncryptedErr struct{}
+
+func (plainInEncryptedErr) Error() string {
+	return "jeton refusé : fichier en clair dans un coffre chiffré (altéré ?) : ressaisis-le"
+}
+func (plainInEncryptedErr) Is(t error) bool { return t == ErrVaultUnreadable }
+
+// ErrVaultPlain : fichier de la liste fermée en clair alors que le coffre est chiffré.
+var ErrVaultPlain error = plainInEncryptedErr{}
+
+// vaultReadFile : octets du fichier p du coffre vaultDir ; un fichier de la liste fermée chiffré (CLV1) est déchiffré ; en clair : toléré seulement tant que le
+// coffre n'est pas marqué chiffré. Les contrôles (lien, droits, taille) sont ceux de l'appelant, avant.
 func vaultReadFile(vaultDir, p string) ([]byte, error) {
 	b, err := os.ReadFile(p)
-	if err != nil || !VaultCipher(b) {
+	if err != nil {
 		return b, err
 	}
 	id, rel, ok := vaultRel(vaultDir, p)
+	if !VaultCipher(b) {
+		if ok && VaultClosedFile(rel) && vaultMarked(vaultDir) {
+			return nil, ErrVaultPlain
+		}
+		return b, nil
+	}
 	if !ok || !VaultClosedFile(rel) {
 		return nil, ErrVaultUnreadable
 	}
 	return VaultDecrypt(id, rel, b)
 }
 
-// vaultWriteFile : écriture atomique 0600 de p ; un fichier de la liste fermée est chiffré. La clé est créée au premier besoin (hub, poste) ; absente en mode
-// serveur : refus nommé, jamais d'écriture en clair d'un jeton.
-func vaultWriteFile(vaultDir, p string, data []byte) error {
+// vaultSetMarker : pose le marqueur si plus aucun fichier de la liste fermée n'est en clair.
+func vaultSetMarker(vaultDir string) {
+	if vaultMarked(vaultDir) {
+		return
+	}
+	any := false
+	for _, p := range vaultClosedPaths(vaultDir) {
+		b, err := os.ReadFile(p)
+		if err != nil || !VaultCipher(b) {
+			return
+		}
+		any = true
+	}
+	if any {
+		_ = writeSecretFile(filepath.Join(vaultDir, vaultMarker), []byte("CLV1\n"))
+	}
+}
+
+// vaultWriteFile : écriture atomique 0600 de p ; un fichier de la liste fermée est chiffré. explicit : ressaisie d'un jeton par la personne (peut remplacer une
+// clé perdue) ; sinon (clé d'approbation créée en silence) la clé n'est créée que si aucun chiffré n'existe. Clé absente en mode serveur : refus nommé,
+// jamais d'écriture en clair d'un jeton.
+func vaultWriteFile(vaultDir, p string, data []byte, explicit bool) error {
 	id, rel, ok := vaultRel(vaultDir, p)
 	if !ok || !VaultClosedFile(rel) {
 		return writeSecretFile(p, data)
 	}
-	enc, err := VaultEncrypt(id, rel, data, true)
+	mode := keyInitial
+	if explicit {
+		mode = keyExplicit
+	}
+	enc, err := VaultEncrypt(id, rel, data, mode)
 	if err != nil {
 		return err
 	}
-	return writeSecretFile(p, enc)
+	if err := writeSecretFile(p, enc); err != nil {
+		return err
+	}
+	vaultSetMarker(vaultDir)
+	return nil
 }
 
 // vaultMaxFile : taille maximale d'un fichier du coffre de contenu clair plain (chiffré compris).
 func vaultMaxFile(plain int64) int64 { return plain + int64(vaultOverhead) }
+
+var testKeyDir struct {
+	sync.Once
+	dir string
+}
+
+// testVaultKeyDir : dossier de clé du processus de test (0700, nom aléatoire) : jamais le dossier personnel réel ; supprimé par RemoveTestVaultKey.
+func testVaultKeyDir() string {
+	testKeyDir.Do(func() {
+		d, err := os.MkdirTemp("", "cl-test-vault-key-")
+		if err != nil {
+			panic(err)
+		}
+		testKeyDir.dir = d
+	})
+	return testKeyDir.dir
+}
+
+// RemoveTestVaultKey : supprime le dossier de clé de test (appelé par les TestMain).
+func RemoveTestVaultKey() {
+	if testKeyDir.dir != "" {
+		_ = os.RemoveAll(testKeyDir.dir)
+	}
+}

@@ -34,19 +34,25 @@ func (s Identity) ApprovalKey() ([]byte, error) {
 				return err
 			}
 			if st.Size() <= vaultMaxFile(32) {
-				// chiffrée CLV1 (#279) ou, avant migration, 32 octets en clair. Illisible (clé du coffre changée) : régénérée — une approbation se redemande,
-				// rien d'autre n'en dépend (contrairement à un jeton, jamais ressaisi par l'utilisateur).
+				// chiffrée CLV1 (#279) ou, avant migration, 32 octets en clair
 				if b, rerr := vaultReadFile(s.VaultDir(), p); rerr == nil && len(b) == 32 {
 					key = b
 					return nil
 				}
 			}
+			// illisible : clé maîtresse ABSENTE → refus, rien n'est écrit (la clé perdue ne doit pas être remplacée en silence : les jetons chiffrés
+			// avec elle resteraient illisibles sans diagnostic) ; clé présente (changée, fichier altéré ou clair dans un coffre chiffré) → nouvelle clé
+			// d'approbation, les approbations se redemandent (échec fermé), journalisé
+			if found, _ := VaultKeyStatus(); !found {
+				return errors.New("clé d'approbation indisponible : clé du coffre introuvable")
+			}
+			vaultAudit(AuditEntry{Method: "vault.approval.regenerated", Reason: "identity=" + s.ID})
 		}
 		key = make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {
 			return err
 		}
-		return vaultWriteFile(s.VaultDir(), p, key)
+		return vaultWriteFile(s.VaultDir(), p, key, false)
 	})
 	return key, err
 }

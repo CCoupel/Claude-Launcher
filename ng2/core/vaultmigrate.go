@@ -85,6 +85,7 @@ const (
 	vfCipher
 	vfUnreadable // chiffré mais non déchiffrable
 	vfRefused    // lien, non ordinaire, droits trop larges, taille
+	vfForged     // en clair alors que le coffre est marqué chiffré (altération probable)
 )
 
 // vaultClassify : le contenu lu (nil si refusé) et la nature du fichier p du coffre d'identité id.
@@ -98,6 +99,9 @@ func vaultClassify(id, vdir, p string) (data []byte, plain []byte, k vaultFileKi
 		return nil, nil, vfRefused
 	}
 	if !VaultCipher(b) {
+		if vaultMarked(vdir) {
+			return b, nil, vfForged
+		}
 		return b, nil, vfClear
 	}
 	_, rel, _ := vaultRel(vdir, p)
@@ -148,7 +152,10 @@ func VaultState(usersDir string) (counts []VaultCounts, keyFound bool, keyDetail
 
 // VaultMigrate : chiffre (encrypt) ou déchiffre (!encrypt) la liste fermée de chaque identité sous UsersDir() (une seule si only). createKey : la clé est créée au
 // premier besoin (hub, poste), jamais par-dessus une existante ni en mode CL_VAULT_KEY_FILE.
-func VaultMigrate(encrypt bool, only string, createKey bool) []VaultCounts {
+//
+// force : appel explicite de l'administrateur (`migrate vault --encrypt`) : un clair trouvé dans un coffre marqué chiffré est chiffré aussi (l'administrateur
+// en décide) ; au démarrage (force faux) il est refusé et compté en échec. Le marqueur est posé quand tout est chiffré, retiré par le déchiffrement complet.
+func VaultMigrate(encrypt bool, only string, createKey keyMode, force bool) []VaultCounts {
 	var res []VaultCounts
 	for _, id := range usersDirIdentities(UsersDir(), only) {
 		vdir := filepath.Join(UsersDir(), id, "vault")
@@ -165,7 +172,15 @@ func VaultMigrate(encrypt bool, only string, createKey bool) []VaultCounts {
 			err := WithFileLock(filepath.Join(vdir, vaultLockName), func() error {
 				return WithFileLock(p, func() error {
 					raw, plain, k := vaultClassify(id, vdir, p)
+					if k == vfForged && force {
+						k = vfClear
+					}
 					switch {
+					case k == vfForged && !encrypt: // --decrypt : déjà en clair, rien à faire
+						return nil
+					case k == vfForged:
+						vaultAudit(AuditEntry{User: id, Method: "vault.plaintext.refused", Reason: "file=" + rel})
+						return errors.New(rel + " : en clair dans un coffre chiffré (altéré ?) : ressaisis-le")
 					case k == vfRefused:
 						return errors.New(rel + " : fichier refusé (lien symbolique, droits trop larges ou taille)")
 					case k == vfUnreadable:
@@ -192,6 +207,13 @@ func VaultMigrate(encrypt bool, only string, createKey bool) []VaultCounts {
 				fail(err.Error())
 			}
 		}
+		if c.Failed == 0 {
+			if encrypt {
+				vaultSetMarker(vdir)
+			} else {
+				_ = os.Remove(filepath.Join(vdir, vaultMarker))
+			}
+		}
 		res = append(res, c)
 	}
 	return res
@@ -209,7 +231,7 @@ func MigrateVaultAtStartup(logf func(format string, a ...any)) {
 	if clear == 0 || !keyFound && enc > 0 {
 		return
 	}
-	for _, c := range VaultMigrate(true, "", true) {
+	for _, c := range VaultMigrate(true, "", keyInitial, false) {
 		if c.Done == 0 && c.Failed == 0 {
 			continue
 		}
@@ -218,4 +240,12 @@ func MigrateVaultAtStartup(logf func(format string, a ...any)) {
 			logf("coffre %s : %d fichier(s) non chiffré(s) : %s", c.Identity, c.Failed, strings.TrimSpace(c.Err))
 		}
 	}
+}
+
+// KeyInitial : permission de création de la clé pour la commande `migrate vault` : initiale au chiffrement, aucune au déchiffrement.
+func KeyInitial(create bool) keyMode {
+	if create {
+		return keyInitial
+	}
+	return keyNever
 }

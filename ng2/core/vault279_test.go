@@ -206,10 +206,13 @@ func TestVault279TamperedRefused(t *testing.T) {
 	}
 }
 
-// Clair toléré pendant la migration : un jeton écrit par une 8.0.0 se lit toujours.
+// Clair toléré pendant la migration (coffre NON marqué chiffré) : un jeton écrit par une 8.0.0 se lit toujours.
 func TestVault279PlaintextToleratedForMigration(t *testing.T) {
 	v := newV279(t, keyA279)
 	v.set()
+	if err := os.Remove(v.path(".encrypted")); err != nil { // coffre en cours de migration : marqueur absent
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(v.path("_claude/token"), []byte(claudeTok286+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -421,4 +424,65 @@ func TestVault279KeyNeverWrittenElsewhere(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// Marqueur « coffre chiffré » : posé quand tout est chiffré ; ensuite un jeton ou approval.key en CLAIR est refusé (intégrité GCM), jamais lu.
+func TestVault279PlaintextRefusedOnceMarked(t *testing.T) {
+	v := newV279(t, keyA279)
+	v.set()
+	if _, err := os.Stat(v.path(".encrypted")); err != nil {
+		t.Fatalf("marqueur absent après chiffrement complet : %v", err)
+	}
+	if err := os.WriteFile(v.path("_claude/token"), []byte(claudeTok286+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := v.sp.ReadClaudeToken(); err == nil || got != "" || !strings.Contains(err.Error(), "en clair dans un coffre chiffré") {
+		t.Errorf("clair dans un coffre marqué : %q %v", got, err)
+	}
+}
+
+// approval.key : clé maîtresse ABSENTE avec un chiffré présent → refus, aucune clé créée, aucun fichier réécrit ; clé présente mais changée → régénérée.
+func TestVault279ApprovalKeyNeverRegeneratesWithoutMasterKey(t *testing.T) {
+	v := newV279(t, keyA279)
+	k1, err := v.sp.ApprovalKey()
+	if err != nil || len(k1) != 32 {
+		t.Fatalf("création initiale : %v", err)
+	}
+	before := v.read("approval.key")
+	absent := filepath.Join(t.TempDir(), "absente")
+	t.Setenv("CL_VAULT_KEY_FILE", absent)
+	if _, err := v.sp.ApprovalKey(); err == nil || !strings.Contains(err.Error(), "clé du coffre introuvable") {
+		t.Errorf("clé absente : %v", err)
+	}
+	if _, err := os.Stat(absent); err == nil {
+		t.Error("clé maîtresse créée")
+	}
+	if got := v.read("approval.key"); string(got) != string(before) {
+		t.Error("approval.key réécrit sans clé maîtresse")
+	}
+	t.Setenv("CL_VAULT_KEY_FILE", v.key)
+	v.setKey(keyB279) // clé changée mais présente : nouvelle clé d'approbation (les approbations se redemandent)
+	k2, err := v.sp.ApprovalKey()
+	if err != nil || len(k2) != 32 || string(k2) == string(k1) {
+		t.Errorf("clé changée : %v", err)
+	}
+}
+
+// Création initiale de la clé (hub, poste) : refusée tant qu'un fichier chiffré existe (clé perdue), jamais silencieuse.
+func TestVault279InitialKeyRefusedWhenCipherExists(t *testing.T) {
+	v := newV279(t, keyA279)
+	v.set() // un CLV1 existe
+	t.Setenv("CL_VAULT_KEY_FILE", "")
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	other, err := NewIdentity("github-287")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.ApprovalKey(); err == nil {
+		t.Error("clé maîtresse créée en silence alors que des chiffrés existent")
+	}
+	if _, err := os.Stat(filepath.Join(xdg, "claude-launcher-ng2-key", "vault.key")); err == nil {
+		t.Error("vault.key créé")
+	}
 }

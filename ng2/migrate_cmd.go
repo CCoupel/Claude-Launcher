@@ -125,7 +125,7 @@ func runMigrateVault(args []string, out, errw io.Writer) int {
 	}
 	// la clé n'est créée qu'au premier chiffrement d'un launcher (hub, poste) ; la commande, elle, ne la crée jamais en mode CL_VAULT_KEY_FILE
 	failed, code := 0, 0
-	for _, c := range core.VaultMigrate(enc, only, enc) {
+	for _, c := range core.VaultMigrate(enc, only, core.KeyInitial(enc), true) {
 		fmt.Fprintf(out, "%s : %d fichier(s) %s, %d en échec\n", c.Identity, c.Done, map[bool]string{true: "chiffré(s)", false: "déchiffré(s)"}[enc], c.Failed)
 		if c.Failed > 0 {
 			failed += c.Failed

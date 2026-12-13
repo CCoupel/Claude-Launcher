@@ -50,5 +50,6 @@ func TestMain(m *testing.M) {
 		code = 1
 	}
 	os.RemoveAll(d)
+	RemoveTestVaultKey()
 	os.Exit(code)
 }
