@@ -1327,6 +1327,7 @@ func RunWeb(addr string, open bool) error {
 			return err
 		}
 		w.auth, w.alts, w.audit = auth, alts, core.NewAudit("")
+		core.SetVaultAudit(func(e core.AuditEntry) { _ = w.audit.Record(e) }) // vault.migrate, vault.key.created (#279)
 		w.accounts = core.NewAccountRegistry(auth)
 		w.accounts.OnChange = w.revokeIdentity // changement d'état ou de rôle : effectif tout de suite (accounts.md §2)
 		w.accounts.OnUnreadable = func(cause string) {

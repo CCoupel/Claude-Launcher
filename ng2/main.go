@@ -73,6 +73,14 @@ func main() {
 			log.Printf("migration du coffre des secrets : %v", err)
 		}
 	}
+	if cmd == "shell" || cmd == "desktop" { // chiffrement au repos du coffre (#279) : clé de CL_VAULT_KEY_FILE obligatoire si posée, verrou d'instance, migration des jetons en clair
+		if err := core.ValidateVaultKey(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		core.AcquireInstance()
+		core.MigrateVaultAtStartup(log.Printf)
+	}
 	platform.CleanupOldExe()  // Windows : .old laissé par une mise à jour (ailleurs : rien)
 	platform.CleanupBackups() // une seule sauvegarde .bak-v* gardée (#218)
 	if runtime.GOOS == "windows" && cmd == "shell" {
