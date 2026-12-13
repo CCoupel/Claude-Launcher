@@ -42,6 +42,9 @@ type CtrOpenIO struct {
 	// ClaudeToken : jeton claude de l'utilisateur (vault/_claude, #286), le MÊME pour toutes ses sessions : posé dans la session comme CLAUDE_CODE_OAUTH_TOKEN par le stdin
 	// (jamais argv, manifeste ni disque) ; "" = aucun, la session demandera /login.
 	ClaudeToken string
+	// ClaudeTokenFn : relit le jeton claude EFFECTIF du projet (projet > utilisateur) une fois la session prête : un jeton posé ou retiré PENDANT l'ouverture (la propagation
+	// ne trouvait pas encore de session) est alors appliqué à la session (#287). nil : aucune relecture.
+	ClaudeTokenFn func() string
 	// SessionEnv : variables NOM=valeur du launcher de l'utilisateur (Config.UserSessionEnv) posées dans la session tmux, par le stdin (jamais en argv)
 	SessionEnv []string
 	// Resume : configuration de l'utilisateur (RESUME_MODE, RESUME_MAX_AGE_H, CLAUDE_OPTIONS) — la dernière conversation est alors lue dans le conteneur et reprise selon

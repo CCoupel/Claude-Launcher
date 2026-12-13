@@ -42,6 +42,7 @@ type AuditEntry struct {
 	Role    string
 	Src     string // adresse source (RemoteAddr, X-Forwarded-For en indication)
 	Method  string // méthode d'appel, « events » (flux), « files » (lecture /files)
+	Kind    string // nature d'un secret écrit (user.vault.set|delete) : « claude-project » ; jamais une valeur
 	Project string // nom du projet dans le launcher (core.CtrName) ; "" : l'appel n'en porte pas
 	Phase   string // « intent » : intention d'une action R1, journalisée avant son exécution (le résultat suit)
 	Target  string // méthodes R1 : identifiant court (kind de config, nom de backend), jamais une valeur
@@ -161,6 +162,9 @@ func (a *Audit) Record(e AuditEntry) error {
 	}
 	if e.Target != "" {
 		rec["target"] = e.Target
+	}
+	if e.Kind != "" {
+		rec["kind"] = e.Kind
 	}
 	if e.Err != "" {
 		rec["err"] = e.Err
@@ -304,11 +308,11 @@ func auditClean(e AuditEntry) AuditEntry {
 	if _, known := ClassOf(e.Method); !known && e.Method != "events" && e.Method != "files" && e.Method != "backend.call" && e.Method != "backend.refused" && e.Method != "project.recreate" && e.Method != "auth.token.ignored" && !auditAccountMethod(e.Method) {
 		e.Method = "unknown"
 	}
-	e.Target, e.Project, e.Reason = cut(e.Target, 128), cut(e.Project, 128), cut(e.Reason, 128)
+	e.Target, e.Project, e.Reason, e.Kind = cut(e.Target, 128), cut(e.Project, 128), cut(e.Reason, 128), cut(e.Kind, 32)
 	return e
 }
 
 // auditAccountMethod : actions du registre des comptes (accounts.md §8) et registre illisible.
 func auditAccountMethod(m string) bool {
-	return strings.HasPrefix(m, "account.") || m == "registry.unreadable" || m == "vault.migrate" || m == "vault.key.created" || m == "vault.approval.regenerated" || m == "vault.plaintext.refused" || m == "vault.plaintext.encrypted"
+	return strings.HasPrefix(m, "account.") || m == "registry.unreadable" || m == "user.vault.set" || m == "user.vault.delete" || m == "vault.migrate" || m == "vault.key.created" || m == "vault.approval.regenerated" || m == "vault.plaintext.refused" || m == "vault.plaintext.encrypted"
 }
