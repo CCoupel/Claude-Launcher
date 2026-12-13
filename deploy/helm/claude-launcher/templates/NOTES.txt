@@ -23,7 +23,7 @@ La GitHub App doit admettre « Any account ». Les demandes (au plus {{ (.Values
 {{- if not (.Values.auth.admins | default list) }}
 ATTENTION : aucune administration GitHub (auth.admins vide) : les actions admin (R1 : réglages, coffre, backends de la plateforme) se font uniquement avec admin@local depuis l'hôte interne.
 {{- end }}
-{{- if not (concat (.Values.auth.admins | default list) (.Values.auth.users | default list)) }}
+{{- if and (not (.Values.auth.registration | default dict).enabled) (not (concat (.Values.auth.admins | default list) (.Values.auth.users | default list))) }}
 ATTENTION : aucun login GitHub déclaré (--github-user=-) : personne ne passe la connexion GitHub, seul admin@local entre (hôte interne).
 {{- end }}
 {{- else }}
