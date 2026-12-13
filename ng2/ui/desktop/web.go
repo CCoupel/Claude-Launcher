@@ -701,6 +701,7 @@ func (w *webBridge) registryDecision(rw http.ResponseWriter, r *http.Request, lo
 			err = core.ErrLoginReused
 		} else { // API injoignable ou limitée : repli sur la résolution par le nom (risque documenté, accounts.md §4)
 			uid = ""
+			err = nil
 		}
 	}
 	if uid == "" && err == nil {
