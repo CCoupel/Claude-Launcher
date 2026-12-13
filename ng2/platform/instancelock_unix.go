@@ -24,7 +24,7 @@ func TryLockInstance(path string) (release func(), held bool, err error) {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, false, nil
 		}
-		return func() {}, true, nil
+		return func() {}, true, nil // pas de verrous sur ce système de fichiers : la preuve de vie horodatée (core) prend le relais
 	}
 	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, true, nil
 }

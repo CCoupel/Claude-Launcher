@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"claude-launcher-ng2/platform"
 )
@@ -31,21 +32,46 @@ func InstanceLockPath() string { return filepath.Join(Ng2ConfigDir(), "instance.
 
 var instanceRelease func()
 
-// AcquireInstance : un launcher long (hub, exe) prend le verrou d'instance au démarrage ; un autre launcher déjà là n'empêche rien (held faux, signalé).
+// instanceAlivePath : seconde preuve de vie du launcher (le verrou de fichier n'est pas fiable sur tous les stockages partagés : flock incohérent entre
+// hôtes) : fichier réécrit toutes les aliveEvery ; sa date, vue par le serveur de fichiers, dit si un launcher tourne.
+func instanceAlivePath() string { return filepath.Join(Ng2ConfigDir(), "instance.alive") }
+
+var (
+	aliveEvery = 10 * time.Second
+	aliveFresh = 30 * time.Second
+)
+
+func touchAlive() {
+	_ = writeSecretFile(instanceAlivePath(), []byte(LauncherID()+" "+time.Now().UTC().Format(time.RFC3339)+"\n"))
+}
+
+// AcquireInstance : un launcher long (hub, exe) prend le verrou d'instance au démarrage et entretient sa preuve de vie ; un autre launcher déjà là n'empêche
+// rien (held faux, signalé).
 func AcquireInstance() (held bool) {
 	rel, ok, err := platform.TryLockInstance(InstanceLockPath())
 	if err != nil || !ok {
 		return false
 	}
 	instanceRelease = rel
+	if err := os.MkdirAll(Ng2ConfigDir(), 0o700); err == nil {
+		touchAlive()
+		go func() {
+			for range time.Tick(aliveEvery) {
+				touchAlive()
+			}
+		}()
+	}
 	return true
 }
 
-// InstanceRunning : un launcher tient le verrou d'instance (essai puis relâche).
+// InstanceRunning : un launcher tourne — verrou tenu, preuve de vie récente, ou verrou inutilisable (échec fermé : dans le doute, il tourne).
 func InstanceRunning() bool {
+	if st, err := os.Stat(instanceAlivePath()); err == nil && time.Since(st.ModTime()) < aliveFresh {
+		return true
+	}
 	rel, ok, err := platform.TryLockInstance(InstanceLockPath())
 	if err != nil {
-		return false
+		return true
 	}
 	if ok {
 		rel()
