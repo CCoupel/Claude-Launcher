@@ -154,6 +154,9 @@ spec:
             - name: CL_ALLOW_HOST_BACKEND
               value: "1"
             {{- end }}
+            # clé maîtresse du coffre (#279) : Secret <release>-vault-key monté en lecture seule
+            - name: CL_VAULT_KEY_FILE
+              value: /var/run/claude-launcher/vault/vault-key
             {{- if $legacy }}
             - name: CL_SECRETS_LEGACY_DIR
               value: /var/lib/claude-launcher/secrets-legacy
@@ -174,6 +177,9 @@ spec:
               mountPath: /home/launcher
             - name: tmp
               mountPath: /tmp
+            - name: vault-key
+              mountPath: /var/run/claude-launcher/vault
+              readOnly: true
             {{- if $legacy }}
             - name: secrets-legacy
               mountPath: /var/lib/claude-launcher/secrets-legacy
@@ -243,6 +249,14 @@ spec:
           emptyDir: {}
         - name: tmp
           emptyDir: {}
+        - name: vault-key
+          secret:
+            secretName: {{ include "cl.vaultKeySecretName" . }}
+            # 0444 : pas de fsGroup (comme les autres Secrets montés)
+            defaultMode: 0444
+            items:
+              - key: vault-key
+                path: vault-key
         {{- if $legacy }}
         - name: secrets-legacy
           persistentVolumeClaim:
