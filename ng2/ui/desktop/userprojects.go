@@ -651,7 +651,7 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 	}
 	switch method {
 	case "select":
-		u.selectCard(a.Path)
+		u.selectCard(c.Client, a.Path)
 		return u.cardFor(a.Path), nil
 	case "cardsFor":
 		return u.cardFor(a.Path), nil
@@ -689,7 +689,7 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 		}
 		return map[string]any{"ok": true}, nil
 	case "teamAgentSet": // #250 : méthode COMMUNE (contrat v8 §11) — fichiers agents et settings.json du projet par l'interface fichiers, pour toute identité
-		return u.teamAgentSetUser(a, raw)
+		return u.teamAgentSetUser(c.Client, a, raw)
 	case "envTrustInfo":
 		return u.envTrustInfoUser(a.Path)
 	case "tools":
@@ -1806,7 +1806,7 @@ func (c *probeCount) waitIdle(end time.Time) {
 }
 
 // teamAgentSetUser : réglage du modèle et de l'effort d'un teammate depuis la carte TEAM, par l'interface fichiers (core.SetAgentOverrideVia).
-func (u *userSpace) teamAgentSetUser(a userProjArgs, raw json.RawMessage) (any, error) {
+func (u *userSpace) teamAgentSetUser(client string, a userProjArgs, raw json.RawMessage) (any, error) {
 	var in struct {
 		Agent         string
 		Model, Effort json.RawMessage
@@ -1837,8 +1837,8 @@ func (u *userSpace) teamAgentSetUser(a userProjArgs, raw json.RawMessage) (any, 
 	if t := u.term(a.Path); t != nil {
 		t.resetRegistry()
 	}
-	if res.OK && u.emit != nil { // la carte TEAM est renvoyée tout de suite après l'écriture (comme teamToggle)
-		go u.emit("cards", u.cardFor(a.Path))
+	if res.OK && (u.emit != nil || u.emitClient != nil) { // la carte TEAM est renvoyée tout de suite après l'écriture (comme teamToggle), aux clients qui l'ont sélectionnée
+		go u.emitCardsAlso(clientKey(client), a.Path, u.cardFor(a.Path))
 	}
 	return res, nil
 }

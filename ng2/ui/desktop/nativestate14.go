@@ -47,6 +47,20 @@ func (a *App) bridgeInstanceEvents() {
 		a.emit(name, data)
 		notify(name, data)
 	}
+	a.local.emitToClient = func(uid, client, name string, data any) { // cards / team d'UN client : la fenêtre (native) ou un navigateur de l'identité du poste (#260)
+		if uid != core.StationIdentity().ID {
+			return
+		}
+		if client == nativeClient {
+			a.emit(name, data) // le miroir web ignore cards (webui.go) : la fenêtre seule les reçoit
+			return
+		}
+		if m := a.mirrorClient.Load(); m != nil {
+			(*m)(uid, client, name, data)
+		}
+	}
 	// la fenêtre native est un client permanent de l'instance du poste : sa carte sélectionnée est relue et poussée (comme pour un flux ouvert) et l'instance n'est jamais libérée par inactivité
-	a.local.get(core.StationIdentity(), "").clients.Add(1)
+	nu := a.local.get(core.StationIdentity(), "")
+	nu.clients.Add(1)
+	nu.clientOpen(nativeClient)
 }

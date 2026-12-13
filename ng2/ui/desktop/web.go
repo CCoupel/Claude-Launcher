@@ -70,14 +70,17 @@ type webBridge struct {
 	lastStamp time.Time            // dernière date attribuée à une session (strictement croissante : voir stamp)
 	sessions  map[string]time.Time // identifiants de session en mémoire → dernier usage (le cookie porte l'un d'eux, jamais le jeton)
 
-	subMu    sync.Mutex // abonnés SSE : jamais tenu en même temps que mu, jamais pendant une attente
-	subs     map[chan []byte]bool
-	subSess  map[chan []byte]string // session de chaque abonné : fermé avec elle (expiration, éviction, révocation)
-	subAcct  map[chan []byte]string // compte admin de chaque abonné de l'App commune (personnalisation de l'état, J3)
-	subUID   map[chan []byte]string // identité de chaque abonné (son instance) ; absent : aucun espace (App commune seulement)
-	subShell map[chan []byte]bool   // abonnés qui reçoivent AUSSI les évènements de la coque (App commune) : les admins (capacité server)
-	spaces   spaceHub               // instances d'état d'interface des utilisateurs (spaces.go)
-	active   atomic.Int32           // gestionnaires de flux vivants (jusqu'à leur vraie sortie, même retirés de subs)
+	subMu     sync.Mutex // abonnés SSE : jamais tenu en même temps que mu, jamais pendant une attente
+	subs      map[chan []byte]bool
+	subSess   map[chan []byte]string // session de chaque abonné : fermé avec elle (expiration, éviction, révocation)
+	subAcct   map[chan []byte]string // compte admin de chaque abonné de l'App commune (personnalisation de l'état, J3)
+	subUID    map[chan []byte]string // identité de chaque abonné (son instance) ; absent : aucun espace (App commune seulement)
+	subShell  map[chan []byte]bool   // abonnés qui reçoivent AUSSI les évènements de la coque (App commune) : les admins (capacité server)
+	clMu      sync.Mutex             // clients reconnus : valeur du cookie cl_client → identité qui l'a reçue (un cookie copié vers une autre identité est remplacé)
+	clOwner   map[string]clientOwner // borné : les plus anciens sont élagués
+	subClient map[chan []byte]string // client (navigateur) de chaque abonné : cards et team ne vont qu'aux flux de leur client (#260)
+	spaces    spaceHub               // instances d'état d'interface des utilisateurs (spaces.go)
+	active    atomic.Int32           // gestionnaires de flux vivants (jusqu'à leur vraie sortie, même retirés de subs)
 }
 
 const (
@@ -353,6 +356,7 @@ func (w *webBridge) dropUID(uid string) {
 			delete(w.subSess, ch)
 			delete(w.subUID, ch)
 			delete(w.subShell, ch)
+			delete(w.subClient, ch)
 			close(ch)
 		}
 	}
@@ -375,6 +379,7 @@ func (w *webBridge) dropSubs(ids ...string) {
 			delete(w.subSess, ch)
 			delete(w.subUID, ch)
 			delete(w.subShell, ch)
+			delete(w.subClient, ch)
 			close(ch)
 		}
 	}
@@ -506,6 +511,7 @@ func (w *webBridge) sendTo(uid string, b []byte) {
 			delete(w.subSess, ch)
 			delete(w.subUID, ch)
 			delete(w.subShell, ch)
+			delete(w.subClient, ch)
 			close(ch)
 		}
 	}
@@ -880,6 +886,9 @@ func (w *webBridge) handler() http.Handler {
 			}
 		}
 		rw.Header().Set("Cache-Control", "no-store")
+		if (r.URL.Path == "/" || r.URL.Path == "/index.html") && w.noToken() {
+			w.clientOf(rw, r) // première requête authentifiée sans cookie valide : le client est désigné dès la page (#260)
+		}
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" { // <base href> : le client n'emploie que des chemins relatifs
 			if b, err := fs.ReadFile(assets, "index.html"); err == nil {
 				rw.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -972,6 +981,7 @@ func (w *webBridge) handler() http.Handler {
 			return
 		}
 		rw.Header().Set("Cache-Control", "no-store") // jamais mis en cache (secretReveal : valeur révélée)
+		client := w.clientOf(rw, r)                  // le navigateur de l'appel (cookie cl_client posé à la première requête authentifiée, #260)
 		id := identityOf(r)
 		if serr := core.StrictJSONArgs(req.Args); serr != nil { // clés en double (casse comprise) : jamais deux lectures possibles
 			http.Error(rw, serr.Error(), http.StatusBadRequest)
@@ -1006,7 +1016,7 @@ func (w *webBridge) handler() http.Handler {
 					return
 				}
 			}
-			res, err := u.dispatch(webCall{Src: requestSource(r), Remote: w.remoteAccess(r), Sid: w.sessionID(r), Access: w.access, User: id, Base: baseOf(r), Note: note}, req.Method, req.Args)
+			res, err := u.dispatch(webCall{Src: requestSource(r), Remote: w.remoteAccess(r), Sid: w.sessionID(r), Access: w.access, User: id, Base: baseOf(r), Note: note, Client: client}, req.Method, req.Args)
 			refused := false
 			if m, ok := res.(map[string]any); ok && m["forbidden"] != nil { // refus R1 : cible journalisée, comme pour l'App commune
 				refused = true
@@ -1041,7 +1051,7 @@ func (w *webBridge) handler() http.Handler {
 				return
 			}
 		}
-		res, err := w.app.DispatchWebAs(webCall{Src: requestSource(r), Remote: w.remoteAccess(r), Sid: w.sessionID(r), Access: w.access, User: id, Base: baseOf(r)}, req.Method, req.Args)
+		res, err := w.app.DispatchWebAs(webCall{Src: requestSource(r), Remote: w.remoteAccess(r), Sid: w.sessionID(r), Access: w.access, User: id, Base: baseOf(r), Client: client}, req.Method, req.Args)
 		w.auditCall(r, id, req.Method, req.Args, res, err, target, r1)
 		w.auditDelete(r, id, req.Method, req.Args, res)
 		out := map[string]any{"result": res}
@@ -1061,6 +1071,7 @@ func (w *webBridge) handler() http.Handler {
 			return
 		}
 		w.auditRecord(r, identityOf(r), "events", "", true, "")
+		client := w.clientOf(rw, r) // avant tout envoi : le cookie part dans les en-têtes du flux
 		rc := http.NewResponseController(rw)
 		if _, ok := rw.(http.Flusher); !ok {
 			http.Error(rw, "flux impossible", http.StatusInternalServerError)
@@ -1086,6 +1097,10 @@ func (w *webBridge) handler() http.Handler {
 			w.subSess = map[chan []byte]string{}
 		}
 		w.subs[ch], w.subSess[ch] = true, sid
+		if w.subClient == nil {
+			w.subClient = map[chan []byte]string{}
+		}
+		w.subClient[ch] = client
 		var userInst *userSpace
 		adminID := identityOf(r)
 		sp := spaceOf(r)
@@ -1106,7 +1121,8 @@ func (w *webBridge) handler() http.Handler {
 		userInst = w.space(sp, login)
 		userInst.clients.Add(1)
 		w.subMu.Unlock()
-		defer func() { userInst.touch(); userInst.clients.Add(-1) }()
+		userInst.clientOpen(client)
+		defer func() { userInst.touch(); userInst.clients.Add(-1); userInst.clientClose(client) }()
 		if sp.IsAdmin() && adminID != nil && adminID.Role == core.RoleAdmin && w.app != nil { // abonné admin : son compte (résolu hors verrou) personnalise l'état envoyé à ce flux
 			go w.attachAdminSub(ch, *adminID)
 		}
@@ -1117,6 +1133,7 @@ func (w *webBridge) handler() http.Handler {
 				delete(w.subSess, ch)
 				delete(w.subUID, ch)
 				delete(w.subShell, ch)
+				delete(w.subClient, ch)
 				close(ch)
 			}
 			w.subMu.Unlock()
@@ -1290,6 +1307,7 @@ func RunWeb(addr string, open bool) error {
 	defer core.SweepEnvFiles(core.EnvSweepAge) // ... et à l'arrêt propre (#315)
 	w := &webBridge{token: newToken(), subs: map[chan []byte]bool{}}
 	w.spaces.emitTo = w.emitTo
+	w.spaces.emitToClient = w.emitToClient
 	// adresse publique : --url > CL_WEB_URL > desktop_web.url ; invalide : le serveur ne démarre pas
 	c, _ := core.DesktopWebSetting() // c.URL : desktop_web.url, même quand l'interface de la fenêtre est éteinte
 	pub, _, perr := effectivePublicURL(c)

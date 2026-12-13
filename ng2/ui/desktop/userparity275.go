@@ -439,13 +439,13 @@ func (u *userSpace) forceCloseConfirmUser(id string) (any, error) {
 
 // pushTeamSoon : la carte Team du projet sélectionné est renvoyée à l'interface quand un pane change (pushTeam de l'admin), regroupée par 500 ms.
 func (u *userSpace) pushTeamSoon(path string) {
-	if u.emit == nil || !u.tabs.teamPush.CompareAndSwap(false, true) {
+	if (u.emit == nil && u.emitClient == nil) || !u.tabs.teamPush.CompareAndSwap(false, true) {
 		return
 	}
 	time.AfterFunc(500*time.Millisecond, func() {
 		u.tabs.teamPush.Store(false)
-		if t := u.term(path); t != nil && t.cl() != nil {
-			u.emit("cards", u.cardFor(path))
+		if t := u.term(path); t != nil && t.cl() != nil && len(u.cardClients(path)) > 0 {
+			u.emitCards(path, u.cardFor(path))
 		}
 	})
 }

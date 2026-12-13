@@ -175,7 +175,7 @@ func (a *App) pushTeam(path string) {
 		}
 	}
 	c.Pending = pend
-	a.emit("cards", c)
+	a.emit("cards", c) // a.sel = la sélection de la fenêtre native : le miroir web ignore les cards de la coque (#260)
 }
 
 func fillState(c *Cards, p *core.ProjInfo, ps core.ProjState, ms core.MsState) {

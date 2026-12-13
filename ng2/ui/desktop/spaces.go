@@ -89,7 +89,9 @@ type userSpace struct {
 	tabs         userTabs                    // onglets (terminaux) de cette instance
 	proj         userProjects                // découverte des projets par backend (cache 10 s)
 	emit         func(name string, data any) // évènements de CETTE identité seulement (jamais une diffusion commune)
-	cfgs         []time.Time                 // configOpen / Model / Validate / Save / Apply (analyse YAML et DNS) : plafond généreux (audit m9)
+	// emitClient : évènement aux seuls flux d'UN client (navigateur ou fenêtre native) de cette identité — cards et team (#260) ; nil : repli sur emit (tests directs)
+	emitClient func(client, name string, data any)
+	cfgs       []time.Time // configOpen / Model / Validate / Save / Apply (analyse YAML et DNS) : plafond généreux (audit m9)
 }
 
 func (u *userSpace) touch() { u.last.Store(time.Now().UnixNano()) }
@@ -103,14 +105,16 @@ func (u *userSpace) idleSince(now time.Time) time.Duration {
 
 // spaceHub : instances des utilisateurs, par espace.
 type spaceHub struct {
-	mu       sync.Mutex
-	m        map[string]*userSpace
-	emitTo   func(uid, name string, data any)               // évènements d'une identité (web.go)
-	onSelect func(id string)                                // sélection de l'identité du poste (client web compris) : la coque la suit
-	webUI    func() WebUIState                              // état de l'interface web servie par la coque (fenêtre ou « desktop --web ») : seule l'identité du poste le reflète
-	audit    func(core.AuditEntry)                          // journal d'audit du serveur (mode proxy) ; nil sans journal
-	gate     *core.UserGate                                 // plafonds par utilisateur (40 exec, 4 flux) : ceux de CE serveur, jamais partagés entre deux serveurs (tests)
-	limits   func(uid string) (maxProjects, maxRunning int) // limites effectives d'un compte (registre + défauts), mode proxy ; nil ailleurs
+	mu     sync.Mutex
+	m      map[string]*userSpace
+	emitTo func(uid, name string, data any) // évènements d'une identité (web.go)
+	// emitToClient : évènements d'un seul client d'une identité (cards, team ; web.go)
+	emitToClient func(uid, client, name string, data any)
+	onSelect     func(id string)                                // sélection de l'identité du poste (client web compris) : la coque la suit
+	webUI        func() WebUIState                              // état de l'interface web servie par la coque (fenêtre ou « desktop --web ») : seule l'identité du poste le reflète
+	audit        func(core.AuditEntry)                          // journal d'audit du serveur (mode proxy) ; nil sans journal
+	gate         *core.UserGate                                 // plafonds par utilisateur (40 exec, 4 flux) : ceux de CE serveur, jamais partagés entre deux serveurs (tests)
+	limits       func(uid string) (maxProjects, maxRunning int) // limites effectives d'un compte (registre + défauts), mode proxy ; nil ailleurs
 }
 
 // get : l'instance de l'espace sp (créée à la première requête).
@@ -141,6 +145,10 @@ func (h *spaceHub) get(sp core.Identity, login string) *userSpace {
 		if h.emitTo != nil {
 			emitTo, uid := h.emitTo, sp.ID
 			u.emit = func(name string, data any) { emitTo(uid, name, data) }
+		}
+		if h.emitToClient != nil {
+			emitToClient, uid := h.emitToClient, sp.ID
+			u.emitClient = func(client, name string, data any) { emitToClient(uid, client, name, data) }
 		}
 		h.m[sp.ID] = u
 	}
@@ -334,7 +342,9 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		}
 		return out, nil
 	case "init":
-		out := map[string]any{"state": u.snapshotBounded(initRowsWait), "cards": nil, "help": helpData(), "prefs": u.prefs(), "server": serverInfo(),
+		st := u.snapshotBounded(initRowsWait)
+		st.Selected = u.selOf(c.Client) // la sélection de CE client (navigateur) : jamais celle d'un autre (#260)
+		out := map[string]any{"state": st, "cards": nil, "help": helpData(), "prefs": u.prefs(), "server": serverInfo(),
 			"access": userAccess(c), "space": u.info()}
 		if ui := c.userInfo(); ui != nil {
 			out["user"] = ui

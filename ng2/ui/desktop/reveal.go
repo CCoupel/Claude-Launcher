@@ -108,6 +108,8 @@ type webCall struct {
 	Base string
 	// Note : diagnostic serveur d'un refus d'hôte (catégorie forme / plage / résolution) — audit « backend.refused », sans adresse ni secret
 	Note func(cat string)
+	// Client : le navigateur de l'appel (cookie cl_client ; contracts/desktop-dispatch.md « Client = navigateur », #260) ; "" : la fenêtre native (nativeClient)
+	Client string
 }
 
 // msgR1 : refus d'une écriture sensible (règle R1, contracts/auth.md §4).

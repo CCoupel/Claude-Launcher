@@ -57,8 +57,9 @@ type userTabs struct {
 	push       atomic.Bool // un état est déjà programmé
 	shut       atomic.Bool // instance libérée
 	teamPush   atomic.Bool
-	pushMu     sync.Mutex // pushState : un envoi à la fois, dans l'ordre de calcul (un état lent ne dépasse jamais un plus récent, #275)
-	sel        string     // projet sélectionné (carte tenue à jour par cardLoop)
+	pushMu     sync.Mutex            // pushState : un envoi à la fois, dans l'ordre de calcul (un état lent ne dépasse jamais un plus récent, #275)
+	sels       map[string]*clientSel // sélection PAR CLIENT (navigateur ou « native », #260) : la carte et l'équipe vont aux seuls flux de leur client
+	cardLast   map[string]cardLast   // dernière carte envoyée à chaque client (renvoyée seulement si elle change)
 	cardKick   chan struct{}
 	cardOnce   sync.Once
 }
