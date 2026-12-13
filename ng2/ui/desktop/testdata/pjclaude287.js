@@ -27,7 +27,7 @@ vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, pjClaudeBox, pjclView, clFormCheck };', ctx);
 const { ST, pjClaudeBox, pjclView } = ctx.__t;
 let ko = 0; const check = (n, f) => { try { f(); } catch (e) { ko++; console.log('KO', n, '—', e.message); } };
-const mk = (st) => { ST.project = 'k8s-perso/perso/mon-projet'; ST.pjcl = { path: ST.project, st, loading: false, busy: false, err: '', res: null }; return pjClaudeBox(); };
+const mk = (st, user) => { ST.project = 'k8s-perso/perso/mon-projet'; ST.pjcl = { path: ST.project, st, user, loading: false, busy: false, err: '', res: null }; return pjClaudeBox(); };
 const SET = { set: true, sha256: '7b1e0a9c…d09', since: '2026-12-12T10:00:00Z', source: 'project' };
 check('source ce projet : empreinte et date, Supprimer', () => { const t = mk(SET).text(); assert.ok(/ce projet/.test(t) && /7b1e0a9c/.test(t) && /2026-12-12/.test(t) && /Supprimer/.test(t) && find(mk(SET), (n) => n.tag === 'input')[0].placeholder === 'saisir pour remplacer'); });
 check('aucun jeton propre, source user : « ton jeton (Mes paramètres) »', () => { const t = mk({ set: false, source: 'user' }).text(); assert.ok(/ton jeton \(Mes paramètres\)/.test(t) && !/Supprimer/.test(t)); });
@@ -41,6 +41,9 @@ check('texte seul : aucun innerHTML dans la boîte', () => { const src = fs.read
 check('R2 statut : error de lecture du coffre affiché, pas « aucun jeton propre »', () => { const t = mk({ set: false, source: 'none', error: 'lecture du coffre impossible' }).text(); assert.ok(/lecture du coffre impossible/.test(t) && !/aucun jeton propre/.test(t)); });
 check('R3 statut : refus {ok:false, code, msg, field} affiché avec son motif, pas « claude demandera /login »', () => { const b = mk({ ok: false, code: 'invalid', msg: 'projet introuvable', field: 'path' }); const t = b.text(); assert.ok(/projet introuvable/.test(t) && /invalid/.test(t) && !/demandera \/login/.test(t) && find(b, (n) => n.tag === 'input').length === 0); });
 check('R4 statut set:true sans since ni sha : pas de Invalid Date', () => { const t = mk({ set: true, source: 'project' }).text(); assert.ok(/ce projet/.test(t) && !/Invalid Date|NaN|undefined/.test(t)); });
+check('source user : empreinte et date du jeton de l\'utilisateur (claudeTokenStatus)', () => { const t = mk({ set: false, source: 'user' }, { sha: '3f9a0c11…c21', since: new Date('2026-11-02T08:00:00Z') }).text(); assert.ok(/ton jeton \(Mes paramètres\)/.test(t) && /empreinte 3f9a0c11…c21/.test(t) && /collé le 2026-11-02/.test(t)); });
+check('source user sans détail utilisateur : pas de « undefined »', () => { const t = mk({ set: false, source: 'user' }, null).text(); assert.ok(/ton jeton/.test(t) && !/undefined|Invalid Date/.test(t)); });
+check('pastille « ◆ sessions claude » avec sa bulle', () => { const p = find(mk(SET), (n) => /pill/.test(n.className || ''))[0]; assert.ok(p && /◆ sessions claude/.test(p.text()) && /relance/.test(p.title)); });
 (async () => {
   calls.length = 0; reply.projectClaudeTokenSet = { ok: true, since: '2026-12-13T09:00:00Z' }; reply.projectClaudeTokenStatus = SET;
   const b = mk({ set: false, source: 'user' }); const i = find(b, (n) => n.tag === 'input')[0]; i.value = 'sk-ant-oat01-abcDEF_123-xyz';

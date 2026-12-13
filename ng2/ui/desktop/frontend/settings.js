@@ -2807,20 +2807,31 @@ function pjclView(st) {
 async function pjclLoad() {
   const C = ST.pjcl, path = C.path;
   try { C.st = await call('projectClaudeTokenStatus', { path }); C.err = ''; } catch (e) { C.err = e.message; }
+  await pjclUser(C);
   C.loading = false;
   if (ST.pjcl === C && ST.page === 'pj-exe') stSafe('page', () => stRenderPage(true));
+}
+// source « ton jeton » : empreinte et date du jeton de l'utilisateur (claudeTokenStatus, jamais sa valeur) pour la ligne « Jeton utilisé » ; échec : ligne sans détail
+async function pjclUser(C) {
+  C.user = null;
+  if (!C.st || C.st.source !== 'user') return;
+  try { const u = await call('claudeTokenStatus'); if (u && u.set) C.user = { sha: u.sha256 || '', since: u.since ? new Date(u.since) : null }; } catch (e) { /* détail facultatif */ }
 }
 async function pjclAct(fn) {
   const C = ST.pjcl; if (!C || C.busy) return; C.busy = true; stRenderPage();
   try { await fn(C); } catch (e) { C.res = { err: e.message }; }
   C.busy = false;
   try { C.st = await call('projectClaudeTokenStatus', { path: C.path }); C.err = ''; } catch (e) { C.err = e.message; }
+  await pjclUser(C);
   if (ST.pjcl === C) { stRenderPage(); stRenderFoot(); }
 }
 function pjClaudeBox() {
   if (!ST.pjcl || ST.pjcl.path !== ST.project) { ST.pjcl = { path: ST.project, st: null, loading: true, busy: false, err: '', res: null }; pjclLoad(); }
   const C = ST.pjcl, body = el('div', 'ghuser clbox');
-  const box = () => stBox('Connexion claude', body, el('span', 'dim', 'claude setup-token · coffre'));
+  const pastille = el('span', 'pill', '◆ sessions claude'); // M4 A : la bulle dit quand le jeton est pris
+  pastille.title = 'sessions claude : appliqué aux sessions ouvertes de ce projet (sa propagation est automatique) ; un claude déjà lancé le prend à sa relance (/exit puis claude, ou « Rafraîchir » la carte).';
+  const hd = el('span', ''); hd.append(pastille, el('span', 'dim', ' claude setup-token · coffre'));
+  const box = () => stBox('Connexion claude', body, hd);
   if (C.loading) { body.appendChild(el('p', 'dim', 'Chargement…')); return box(); }
   if (!C.st) { body.appendChild(el('div', 'fe err', '✗ Jeton claude du projet : lecture impossible : ' + (C.err || 'erreur'))); return box(); }
   if (C.st.ok === false) { body.appendChild(el('div', 'fe err', '✗ Jeton claude du projet : ' + String(C.st.msg || 'lecture refusée') + (C.st.code ? ' (' + C.st.code + ')' : ''))); return box(); } // refus nommé du serveur (projet introuvable, chemin invalide) : jamais présenté comme « aucun jeton »
@@ -2844,6 +2855,7 @@ function pjClaudeBox() {
   w.append(el('span', 'ghfield'), i, send); w.firstChild.append(eye);
   const used = el('span', ''); used.append(el('span', v.tone, v.label));
   if (v.src === 'project' && v.sha) used.append(' · empreinte ' + v.sha + (v.since ? ' · enregistré le ' + ghDay(v.since) : ''));
+  else if (v.src === 'user' && C.user && C.user.sha) used.append(' · empreinte ' + C.user.sha + (C.user.since && !isNaN(C.user.since.getTime()) ? ' · collé le ' + ghDay(C.user.since) : ''));
   const hint = el('span', '');
   if (v.set) {
     hint.append('enregistré · empreinte SHA256 ' + (v.sha || '?') + (v.since ? ' · collé le ' + ghDay(v.since) + ' (' + clAgo(clMonthsSince(v.since)) + ')' : '') + ' · valable environ 1 an — jamais réaffiché : colle un nouveau jeton pour le remplacer · ');
