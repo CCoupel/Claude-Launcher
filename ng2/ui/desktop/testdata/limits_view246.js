@@ -12,12 +12,14 @@ check('12/30 et 2/2 : en marche à la limite', () => { const v = limitsView({ pr
 check('30/30 : création bloquée', () => { const v = limitsView({ projects: 30, maxProjects: 30, running: 1, maxRunning: 2 }); assert.strictEqual(v.createBlocked, true); assert.strictEqual(v.projects.full, true); });
 check('refus limit-running avec la liste', () => { const r = limitRefusal({ ok: false, code: 'limit-running', msg: '2 en marche', limit: { used: 2, max: 2 }, running: [{ project: 'a', backend: 'k8s' }, null] }, 'open'); assert.strictEqual(r.code, 'limit-running'); assert.strictEqual(r.running.length, 1); assert.strictEqual(r.what, 'open'); });
 check('jamais déduit du texte', () => { assert.strictEqual(limitRefusal({ ok: false, msg: 'limite de projets atteinte' }, 'open'), null); assert.strictEqual(limitRefusal({ ok: true }, 'open'), null); assert.strictEqual(limitRefusal({ ok: false, code: 'other' }, 'open'), null); });
-check('« Arrêter » : égalité stricte sur le nom', () => {
-  const rows = [{ kind: 'project', name: 'site', path: 'k8s/perso/site' }, { kind: 'project', name: 'mysite', path: 'k8s/perso/mysite' }, { kind: 'project', name: 'site', path: 'podman/travail/site' }];
-  assert.strictEqual(limitRunRow(rows, { project: 'site' }).path, 'k8s/perso/site');
-  assert.strictEqual(limitRunRow(rows, { project: 'site', backend: 'podman' }).path, 'podman/travail/site');
-  assert.strictEqual(limitRunRow([rows[1]], { project: 'site' }), null); // « mysite » ne correspond plus à « site »
-  assert.strictEqual(limitRunRow([{ kind: 'cat', name: 'site', path: 'a/site' }], { project: 'site' }), null);
+check('« Arrêter » : égalité stricte sur l\'id complet backend/catégorie/nom', () => {
+  const rows = [{ kind: 'project', name: 'site', path: 'k8s-perso/perso/site' }, { kind: 'project', name: 'mysite', path: 'k8s-perso/perso/mysite' }, { kind: 'project', name: 'site', path: 'podman-maison/travail/site' }, { kind: 'cat', name: 'site', path: 'k8s-perso/site' }];
+  const run = { project: 'podman-maison/travail/site', backend: 'podman-maison' }; // forme réelle de running[] (userlimits.go : Project = UserProjectID)
+  assert.strictEqual(limitRunRow(rows, run).path, 'podman-maison/travail/site');
+  assert.strictEqual(limitRunRow(rows, { project: 'k8s-perso/perso/site', backend: 'k8s-perso' }).path, 'k8s-perso/perso/site');
+  assert.strictEqual(limitRunRow(rows, { project: 'site' }), null); // nom nu : aucune correspondance
+  assert.strictEqual(limitRunRow(rows, { project: 'perso/site' }), null); // suffixe : jamais
+  assert.strictEqual(limitRunRow(rows, { project: 'k8s-perso/site' }), null); // une catégorie n'est pas un projet
 });
 check('branché : open, refresh, nouveau projet, cartes', () => {
   assert.ok(/limitRefusal\(r, 'open'\)/.test(src) && /limitRefusal\(r, 'refresh'\)/.test(src) && /renderLimits\(\);/.test(src) && /renderCardsBase\(\);/.test(src) && /createBlocked\) \{ const l = S\.snap\.limits/.test(src));
