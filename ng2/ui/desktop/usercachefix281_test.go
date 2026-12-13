@@ -18,7 +18,7 @@ func TestCacheMilestonesLieAuJeton281(t *testing.T) {
 	}
 	// PAT remplacé par un autre : relu sans attendre l'expiration du cache (5 min)
 	f := filepath.Join(u.sp.VaultDir(), "_github", "token")
-	if err := os.WriteFile(f, []byte("ghp_AUTREPAT0123456789abcdef\n"), 0o600); err != nil {
+	if err := core.VaultWriteForTest(u.sp.VaultDir(), f, []byte("ghp_AUTREPAT0123456789abcdef\n")); err != nil {
 		t.Fatal(err)
 	}
 	ms281Wait(t, u, "cat/p", "https://github.com/o/r")

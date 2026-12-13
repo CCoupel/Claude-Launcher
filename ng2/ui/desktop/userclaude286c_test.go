@@ -27,7 +27,7 @@ func claudeVault286(t *testing.T, uid, token string) string {
 		t.Fatal(err)
 	}
 	_ = os.Chmod(d, 0o700)
-	if err := os.WriteFile(filepath.Join(d, "token"), []byte(token+"\n"), 0o600); err != nil {
+	if err := core.VaultWriteForTest(sp.VaultDir(), filepath.Join(d, "token"), []byte(token+"\n")); err != nil {
 		t.Fatal(err)
 	}
 	return d
@@ -136,7 +136,8 @@ func TestClaude286cOldTokenBanner(t *testing.T) {
 	u := ut4Start(t)
 	d := claudeVault286(t, "github-1111", claudeCanary286)
 	old := time.Now().AddDate(0, -11, -1).UTC().Format(time.RFC3339)
-	if err := os.WriteFile(filepath.Join(d, "meta.json"), []byte(`{"since":"`+old+`","sha256":"abcd1234ef56"}`), 0o600); err != nil {
+	sp, _ := core.NewIdentity("github-1111")
+	if err := core.VaultWriteForTest(sp.VaultDir(), filepath.Join(d, "meta.json"), []byte(`{"since":"`+old+`","sha256":"abcd1234ef56"}`)); err != nil {
 		t.Fatal(err)
 	}
 	claudeOpen286(t, u)

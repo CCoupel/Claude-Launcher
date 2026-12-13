@@ -672,3 +672,7 @@ func RemoveTestVaultKey() {
 		_ = os.RemoveAll(testKeyDir.dir)
 	}
 }
+
+// VaultWriteForTest : écrit un fichier du coffre comme le launcher (chiffré s'il est de la liste fermée) — pour les tests d'autres paquets qui déposent un jeton
+// sans passer par le réseau ; jamais appelé hors tests.
+func VaultWriteForTest(vaultDir, path string, data []byte) error { return vaultWriteFile(vaultDir, path, data, true) }
