@@ -367,6 +367,10 @@ func (u *userSpace) hostCreate(a userProjArgs, source string) (any, error) {
 	default:
 		return nil, fmt.Errorf("source inconnue : %q", a.Source)
 	}
+	relLim, lm := u.reserveStart(core.UserProjectID(core.HostBackendName, a.Category, a.Name), true) // projets créés (tous backends, hôte compris) et en marche
+	if lm != nil {
+		return lm, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	steps := jobSteps(source, false, false)
 	job := &createJob{NewJob: NewJob{ID: newToken(), Name: strings.TrimSpace(a.Name), Source: source, Step: steps[0], State: "running", Steps: newSteps(steps...)}, cancel: cancel, ctx: ctx}
@@ -375,6 +379,7 @@ func (u *userSpace) hostCreate(a userProjArgs, source string) (any, error) {
 	if u.job != nil && u.job.State == "running" {
 		u.jobMu.Unlock()
 		cancel()
+		relLim()
 		return map[string]any{"ok": false, "code": "busy", "msg": "création en cours : attends sa fin ou annule-la"}, nil
 	}
 	u.job = job
@@ -382,6 +387,7 @@ func (u *userSpace) hostCreate(a userProjArgs, source string) (any, error) {
 	userHost{u}.changed()
 	release := func() {
 		cancel()
+		relLim()
 		u.jobMu.Lock()
 		if u.job == job {
 			u.job = nil
@@ -401,6 +407,7 @@ func (u *userSpace) hostCreate(a userProjArgs, source string) (any, error) {
 	u.setJob(job.ID, func(j *createJob) { j.Name, j.Path = a.Name, id })
 	go func() {
 		defer cancel()
+		defer relLim()
 		fail := func(msg string) {
 			note := undo()
 			u.setJob(job.ID, func(j *createJob) { j.State, j.Msg = "failed", msg+" — "+note; j.endSteps(false) })

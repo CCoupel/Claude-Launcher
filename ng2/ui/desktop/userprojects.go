@@ -50,7 +50,8 @@ type userRow struct {
 // userSnapshot : état d'interface d'un utilisateur (rows de projets).
 type userSnapshot struct {
 	Snapshot
-	Rows []userRow `json:"rows"`
+	Rows   []userRow   `json:"rows"`
+	Limits *LimitsView `json:"limits,omitempty"` // compteurs (#246), mode serveur seulement
 }
 
 // découverte : cache de 10 s par backend (la cadence du sondage), jamais plusieurs lectures simultanées d'un même backend.
@@ -925,7 +926,11 @@ func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 	if m := u.precheckCreate(a, id); m != nil { // nom pris, limite : refus SYNCHRONES d'après la dernière découverte ; la vérification définitive reste celle du job
 		return m, nil
 	}
-	return u.startCreateJob(e, a, opts, id)
+	release, m := u.reserveStart(id, true) // limites de projets créés (tous backends) et en marche (la création démarre un conteneur) ; tenue jusqu'à la fin du job
+	if m != nil {
+		return m, nil
+	}
+	return u.startCreateJob(e, a, opts, id, release)
 }
 
 // precheckCreate : refus sans appel au backend, d'après la découverte en cache de CE backend (nom déjà pris, limite de projets). nil : rien à refuser ici.
@@ -940,10 +945,7 @@ func (u *userSpace) precheckCreate(a userProjArgs, id string) map[string]any {
 			return refusal("name", "conflict", "un projet porte déjà ce nom")
 		}
 	}
-	if p := core.CheckProjectLimit(len(d.projects)); p != nil {
-		return refusal("", "limit", p.Msg)
-	}
-	return nil
+	return nil // limites (projets créés sur tous les backends, projets en marche) : reserveStart, sous le verrou de l'identité
 }
 
 // finishCreate : arbre relu, projet ouvert (comme l'admin : le projet créé est lancé aussitôt).
@@ -996,7 +998,7 @@ func (u *userSpace) holdJob(id string) {
 
 // startCreateJob : TOUTES les sources (empty, template, git) — place réservée AVANT toute écriture (une création à la fois par utilisateur), création DANS le conteneur
 // en tâche de fond (30 min au plus), progression par étapes dans l'instantané (newJob). L'appel rend {job} aussitôt (jamais un 504 de proxy, #351).
-func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateOpts, id string) (any, error) {
+func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateOpts, id string, release func()) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	steps := jobSteps(o.Source, true, true)
 	job := &createJob{NewJob: NewJob{ID: newToken(), Name: strings.TrimSpace(a.Name), Path: id, Source: o.Source, Step: steps[0], State: "running", Steps: newSteps(steps...)}, cancel: cancel, ctx: ctx}
@@ -1005,6 +1007,7 @@ func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateO
 	if u.job != nil && u.job.State == "running" {
 		u.jobMu.Unlock()
 		cancel()
+		release()
 		return refusal("", "busy", "création en cours : attends sa fin ou annule-la"), nil
 	}
 	u.job = job
@@ -1017,6 +1020,7 @@ func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateO
 	o.Phase = func(phase string) { u.setJob(jid, func(j *createJob) { j.setPhase(phase) }) } // même texte que la ligne du terminal d'ouverture (#335)
 	go func() {
 		defer cancel()
+		defer release()
 		err := u.sp.CreateProjectFull(ctx, e, a.Category, a.Name, o)
 		if err != nil {
 			var kept *core.ProjectKeptError
@@ -1173,6 +1177,15 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 		u.invalidate()
 		u.pushState()
 		return refusal("", "invalid", "projet introuvable sur le backend"), nil
+	}
+	if !p.Running { // F5 qui démarre : même contrôle que l'ouverture, tenu jusqu'à la fin du démarrage
+		rel, lm := u.reserveStart(id, false)
+		if lm != nil {
+			st := []RefreshStep{{ID: "start", State: "err"}}
+			u.emit("refresh", RefreshEvent{Path: id, Steps: st, Done: true, Msg: lm["msg"].(string)})
+			return lm, nil
+		}
+		defer rel()
 	}
 	started := false
 	steps := []string{}

@@ -129,7 +129,7 @@ func TestUserProjets275Parcours(t *testing.T) {
 	if r := call("create", map[string]any{"backend": "d", "category": "cat", "name": "deux"}); r["ok"] != true {
 		t.Fatalf("2e projet : %v", r)
 	}
-	if r := call("create", map[string]any{"backend": "d", "category": "cat", "name": "trois"}); r["ok"] != false || r["code"] != "limit" || r["field"] != nil || !strings.Contains(fmt.Sprint(r["msg"]), "(2)") {
+	if r := call("create", map[string]any{"backend": "d", "category": "cat", "name": "trois"}); r["ok"] != false || r["code"] != "limit-projects" || r["field"] != nil || !strings.Contains(fmt.Sprint(r["msg"]), "(2/2)") {
 		t.Errorf("limite : %v", r)
 	}
 	// F5 démarre le projet arrêté (sans session)

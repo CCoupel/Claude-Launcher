@@ -40,9 +40,13 @@ type userSpace struct {
 	notifyFn  func()                  // l'état d'interface a changé
 	acctKey   string                  // clé du cache partagé (le compte)
 	audit     func(core.AuditEntry)   // audit des changements d'état des backends (#259)
-	sp        core.Identity
-	login     string // login à la création ; un renommage le remplace dans loginNow (lire par loginName)
-	loginNow  atomic.Pointer[string]
+	// limites par compte (#246) : posé par le serveur web en mode proxy (nil : mode poste, pas de limite de projets en marche)
+	limitsFn func(uid string) (maxProjects, maxRunning int)
+	limMu    sync.Mutex     // verrou de démarrage par identité (limites)
+	startRes map[string]int // démarrages réservés (création, F5, ouverture) : comptés « en marche » jusqu'à leur fin
+	sp       core.Identity
+	login    string // login à la création ; un renommage le remplace dans loginNow (lire par loginName)
+	loginNow atomic.Pointer[string]
 	// clients : flux d'évènements ouverts ; last : dernière activité (ns Unix) — la libération compte depuis le dernier de l'un ou de l'autre
 	clients   atomic.Int32
 	lastCards sync.Map // id de projet → dernière carte lue (renvoi immédiat de la carte Team)
@@ -100,11 +104,12 @@ func (u *userSpace) idleSince(now time.Time) time.Duration {
 type spaceHub struct {
 	mu       sync.Mutex
 	m        map[string]*userSpace
-	emitTo   func(uid, name string, data any) // évènements d'une identité (web.go)
-	onSelect func(id string)                  // sélection de l'identité du poste (client web compris) : la coque la suit
-	webUI    func() WebUIState                // état de l'interface web servie par la coque (fenêtre ou « desktop --web ») : seule l'identité du poste le reflète
-	audit    func(core.AuditEntry)            // journal d'audit du serveur (mode proxy) ; nil sans journal
-	gate     *core.UserGate                   // plafonds par utilisateur (40 exec, 4 flux) : ceux de CE serveur, jamais partagés entre deux serveurs (tests)
+	emitTo   func(uid, name string, data any)               // évènements d'une identité (web.go)
+	onSelect func(id string)                                // sélection de l'identité du poste (client web compris) : la coque la suit
+	webUI    func() WebUIState                              // état de l'interface web servie par la coque (fenêtre ou « desktop --web ») : seule l'identité du poste le reflète
+	audit    func(core.AuditEntry)                          // journal d'audit du serveur (mode proxy) ; nil sans journal
+	gate     *core.UserGate                                 // plafonds par utilisateur (40 exec, 4 flux) : ceux de CE serveur, jamais partagés entre deux serveurs (tests)
+	limits   func(uid string) (maxProjects, maxRunning int) // limites effectives d'un compte (registre + défauts), mode proxy ; nil ailleurs
 }
 
 // get : l'instance de l'espace sp (créée à la première requête).
@@ -127,7 +132,7 @@ func (h *spaceHub) get(sp core.Identity, login string) *userSpace {
 		if h.gate == nil {
 			h.gate = core.NewUserGate()
 		}
-		u = &userSpace{sp: sp, login: login, gate: h.gate, audit: h.audit, done: make(chan struct{})}
+		u = &userSpace{sp: sp, login: login, gate: h.gate, audit: h.audit, limitsFn: h.limits, done: make(chan struct{})}
 		spacesByUID.Store(sp.ID, u)
 		if sp.ID == core.StationIdentity().ID {
 			u.webUI, u.onSelect = h.webUI, h.onSelect
@@ -542,7 +547,7 @@ func (u *userSpace) rowsMemoized() []userRow {
 
 func (u *userSpace) snapshotWith(rows []userRow) userSnapshot {
 	snap := userSnapshot{Snapshot: Snapshot{Version: core.NgName + " " + core.Version(), Tpl: "—", Alerts: []Alert{}, Usage: []UsageRow{}, Rows: []Row{},
-		Tabs: u.tabInfos(), Msg: u.tabMsg(), NewJob: u.jobSnap(), Roots: []string{}, OS: goos, Server: serverInfo(), WebUI: WebUIState{State: "on", Server: true, Enabled: true}}, Rows: rows}
+		Tabs: u.tabInfos(), Msg: u.tabMsg(), NewJob: u.jobSnap(), Roots: []string{}, OS: goos, Server: serverInfo(), WebUI: WebUIState{State: "on", Server: true, Enabled: true}}, Rows: rows, Limits: u.limitsView()}
 	u.fillUserUsage(&snap.Snapshot)
 	snap.Alerts = append(u.githubAlerts(), u.backendAlerts()...)
 	if u.webUI != nil {

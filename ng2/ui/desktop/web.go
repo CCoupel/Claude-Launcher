@@ -1331,6 +1331,18 @@ func RunWeb(addr string, open bool) error {
 		w.accounts.OnLogin = func(uid, oldLogin, newLogin string) {
 			_ = w.audit.Record(core.AuditEntry{Method: "account.login", Target: uid, OK: true, Reason: oldLogin + " → " + newLogin})
 		}
+		w.spaces.limits = func(uid string) (int, int) { // limites effectives : défauts globaux, surcharge du registre (tout compte, admins et local-admin compris)
+			mp, mr := core.UserMaxProjects(), core.UserMaxRunning()
+			if e, ok, err := w.accounts.Lookup(uid); err == nil && ok {
+				if e.Limits.MaxProjects != nil {
+					mp = *e.Limits.MaxProjects
+				}
+				if e.Limits.MaxRunning != nil {
+					mr = *e.Limits.MaxRunning
+				}
+			}
+			return mp, mr
+		}
 		w.spaces.audit = func(e core.AuditEntry) { _ = w.audit.Record(e) } // backend.unreachable / ok / paused / resumed (#259)
 		if core.UsersAllowPrivate() {                                      // journalisé au démarrage (users.allowPrivateNetworks) : risque assumé par l'administrateur
 			fmt.Println("⚠ users.allowPrivateNetworks actif : les backends des utilisateurs peuvent viser les plages privées et les noms internes (loopback, link-local, métadonnées, multicast restent refusés)")

@@ -263,6 +263,11 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 		if r := u.hostAssignment(dir, cat, name); r != nil { // affectation v7 à un backend conteneur : refusée, jamais d'ouverture silencieuse sur l'hôte
 			return r, nil
 		}
+		rel, m := u.reserveStart(id, false) // limite des projets en marche (#246) : un projet déjà ouvert ne compte pas deux fois
+		if m != nil {
+			return m, nil
+		}
+		defer rel()
 		return u.openHostProject(id, bn, cat, name, dir)
 	}
 	es, _, _ := u.engines()
@@ -287,6 +292,11 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 		}
 		t.detach()
 	}
+	resv, lm := u.reserveStart(id, false) // limite des projets en marche (#246) : contrôle et réservation sous le verrou de l'identité, jusqu'à la publication de l'onglet
+	if lm != nil {
+		return lm, nil
+	}
+	defer resv()
 	key, err := u.sp.ApprovalKey()
 	if err != nil {
 		return refusal("", "invalid", "clé d'approbation indisponible"), nil
