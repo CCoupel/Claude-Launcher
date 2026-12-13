@@ -121,6 +121,7 @@ func (w *webBridge) renderAccess(rw http.ResponseWriter, r *http.Request, code i
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Security-Policy", accessCSP)
+	h.Set("Referrer-Policy", "same-origin") // le formulaire de la page envoie ainsi l'origine réelle (et non « null ») à son POST
 	t := accessTemplate()
 	if t == nil {
 		http.Error(rw, "page indisponible", http.StatusInternalServerError)
@@ -179,8 +180,22 @@ func r2path(r *http.Request, p string) *http.Request {
 	return r2
 }
 
+// accessPostOrigin : le POST du formulaire vient de la page elle-même. Un navigateur envoie « Origin: null » pour un formulaire dont la
+// page porte « Referrer-Policy: no-referrer » (celle de toutes les réponses du launcher) : l'origine est alors tirée de Sec-Fetch-Site,
+// que le navigateur pose seul et qu'une page ne peut pas forger — « same-origin » exigé. Sinon, règle commune (Origin de l'adresse publique).
+func (w *webBridge) accessPostOrigin(r *http.Request) bool {
+	sf := r.Header.Get("Sec-Fetch-Site")
+	if sf != "" && sf != "same-origin" {
+		return false
+	}
+	if o := r.Header.Get("Origin"); o == "null" {
+		return sf == "same-origin"
+	}
+	return w.sameOrigin(r)
+}
+
 func (w *webBridge) postAccessRequest(rw http.ResponseWriter, r *http.Request, login, uid string, verdict core.AccountVerdict) {
-	if sf := r.Header.Get("Sec-Fetch-Site"); (sf != "" && sf != "same-origin") || !w.sameOrigin(r) {
+	if !w.accessPostOrigin(r) {
 		refuse(rw, "origin", "origine refusée")
 		return
 	}
