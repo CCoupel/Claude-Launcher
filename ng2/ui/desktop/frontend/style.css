@@ -672,3 +672,18 @@ body.cardsfolded #hsplit { display: none; }
 .achist { font-size: 12.5px; line-height: 1.7; margin-top: 8px; }
 .achist .m { color: var(--muted); font-family: var(--mono); font-size: 12px; }
 .sttable tr.hl { }
+
+/* Limites par compte (#246, M3 B) : compteurs en tête de l'arbre, « + Nouveau projet » grisé, refus en une ligne */
+.counters { display: flex; gap: calc(6 * var(--tu)); flex-wrap: wrap; padding: calc(4 * var(--tu)) calc(10 * var(--tu)); border-bottom: 1px solid var(--line); font-size: calc(12 * var(--tu)); }
+.counters .cnt { padding: 0 calc(7 * var(--tu)); border-radius: 9px; border: 1px solid var(--line2); color: var(--text2); }
+.counters .cnt.full { border-color: var(--orange); background: var(--alert-orange); color: var(--orange); font-weight: 600; }
+.newproj.off { opacity: .55; cursor: pointer; }
+.newproj .nplim { color: var(--muted); font-weight: 400; }
+.limitban { flex: none; border: 1px solid var(--red); border-radius: 6px; padding: 4px 10px; background: var(--alert-red); color: var(--text); font-size: 12px; line-height: 1.45; margin-bottom: 6px; }
+.limitban .lbhead { display: flex; gap: 6px; align-items: baseline; }
+.limitban .lbhead b { color: var(--red); }
+.limitban .lbhead .sp { flex: 1; }
+.limitban .lbmsg { min-width: 0; overflow-wrap: anywhere; }
+.limitban .stx { cursor: pointer; color: var(--muted); }
+.limitban .lbrun { display: flex; align-items: center; gap: 8px; padding: 2px 0 0 18px; }
+.limitban .lbrun .sp { flex: 1; }
