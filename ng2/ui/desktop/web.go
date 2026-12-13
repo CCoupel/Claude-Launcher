@@ -688,6 +688,8 @@ func (w *webBridge) secured(next http.Handler) http.Handler {
 
 // registryDecision : décision du registre pour un login non listé. refused vrai : la réponse (page de demande, redirection, 401, 403 ou
 // 503) est écrite. Le login n'est jamais écrit dans users/index.json tant que le compte n'est pas actif (ResolveUIDTransient).
+var errCertifyDown = errors.New("identité GitHub non certifiable")
+
 func (w *webBridge) registryDecision(rw http.ResponseWriter, r *http.Request, login string, accessTokens []string) (core.Principal, bool) {
 	tok := ""
 	if githubPassAccessToken() {
@@ -697,11 +699,12 @@ func (w *webBridge) registryDecision(rw http.ResponseWriter, r *http.Request, lo
 	if tok != "" { // identité certifiée par GitHub (GET /user avec le jeton) : indépendante du nom, un login recyclé n'hérite de rien
 		if uid, err = core.CertifiedUID(login, tok); err == nil {
 			err = core.CheckCachedLogin(login, uid)
-		} else if errors.Is(err, core.ErrTokenLoginMismatch) {
-			err = core.ErrLoginReused
-		} else { // API injoignable ou limitée : repli sur la résolution par le nom (risque documenté, accounts.md §4)
-			uid = ""
-			err = nil
+		} else if errors.Is(err, core.ErrTokenLoginMismatch) || errors.Is(err, core.ErrTokenDenied) {
+			err = core.ErrLoginReused // jeton refusé (l'attaquant peut le provoquer) ou d'un autre login : refus 401, jamais de repli
+		} else if core.LoginInIndex(login) { // panne de l'API (réseau, 5xx, quota) : le login a un espace connu à hériter par le nom → refus fermé
+			err = errCertifyDown
+		} else { // panne, login inconnu de l'index : rien à hériter, résolution par le nom (accounts.md §4)
+			uid, err = "", nil
 		}
 	}
 	if uid == "" && err == nil {

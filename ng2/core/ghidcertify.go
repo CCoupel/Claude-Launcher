@@ -28,6 +28,8 @@ var GithubUserURL = "https://api.github.com/user"
 var (
 	// ErrTokenLoginMismatch : le jeton appartient à un autre login que celui annoncé par le proxy (refusé, 401).
 	ErrTokenLoginMismatch = errors.New("le jeton de connexion ne correspond pas au login")
+	// ErrTokenDenied : GitHub refuse le jeton (401 : autorisation révoquée, jeton expiré) — jamais de repli : refus 401 identité.
+	ErrTokenDenied = errors.New("jeton de connexion refusé par GitHub")
 	// ErrCertifyUnavailable : l'identité n'a pu être certifiée (API injoignable, limitée, jeton refusé) : repli sur la résolution par le nom.
 	ErrCertifyUnavailable = errors.New("certification de l'identité GitHub indisponible")
 )
@@ -58,7 +60,7 @@ func CertifiedUID(login, token string) (string, error) {
 	certCache.Unlock()
 	if !ok || now.Sub(e.at) >= certifyTTL.Get() {
 		var err error
-		if e, err = fetchCertified(token, now); err != nil {
+		if e, err = certifyFlight(key, token, now); err != nil {
 			return "", err
 		}
 		certCache.Lock()
@@ -101,6 +103,9 @@ func fetchCertified(token string, now time.Time) (certEntry, error) {
 		return certEntry{}, fmt.Errorf("%w : réseau", ErrCertifyUnavailable)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized { // l'attaquant peut le provoquer (autorisation révoquée) : jamais un repli
+		return certEntry{}, ErrTokenDenied
+	}
 	if resp.StatusCode != http.StatusOK {
 		return certEntry{}, fmt.Errorf("%w : %s", ErrCertifyUnavailable, resp.Status)
 	}
@@ -131,4 +136,46 @@ func CheckCachedLogin(login, uid string) error {
 		return fmt.Errorf("%w (%s : %s connu, %s certifié)", ErrLoginReused, login, UserUID(cur.ID), uid)
 	}
 	return nil
+}
+
+var certFlights = struct {
+	sync.Mutex
+	m map[string]*certCall
+}{m: map[string]*certCall{}}
+
+type certCall struct {
+	done chan struct{}
+	e    certEntry
+	err  error
+}
+
+// certifyFlight : un seul GET /user en vol par jeton (quota de GitHub) ; les appels simultanés attendent son résultat.
+func certifyFlight(key, token string, now time.Time) (certEntry, error) {
+	certFlights.Lock()
+	if c := certFlights.m[key]; c != nil {
+		certFlights.Unlock()
+		<-c.done
+		return c.e, c.err
+	}
+	c := &certCall{done: make(chan struct{})}
+	certFlights.m[key] = c
+	certFlights.Unlock()
+	c.e, c.err = fetchCertified(token, now)
+	certFlights.Lock()
+	delete(certFlights.m, key)
+	certFlights.Unlock()
+	close(c.done)
+	return c.e, c.err
+}
+
+// LoginInIndex : l'index des logins connaît ce login (il y aurait un espace à hériter par la résolution par le nom).
+func LoginInIndex(login string) bool {
+	login = strings.ToLower(strings.TrimSpace(login))
+	ghidMu.Lock()
+	defer ghidMu.Unlock()
+	if err := ghidLoad(); err != nil {
+		return true // index illisible : dans le doute, refus fermé
+	}
+	_, ok := ghidIdx[login]
+	return ok
 }

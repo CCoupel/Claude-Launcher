@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -19,6 +20,7 @@ const (
 	tokCarol  = "gho_carol0000000000000000000000000000"
 	tokRecycl = "gho_recycl000000000000000000000000000"
 	tokOther  = "gho_other00000000000000000000000000"
+	tokFlight = "gho_flight0000000000000000000000000000" // jeton propre au test singleflight (la mémoire de certification est globale au processus)
 )
 
 type cert246 struct {
@@ -48,7 +50,7 @@ func newCert246(t *testing.T, passToken bool) *cert246 {
 			return
 		}
 		switch r.Header.Get("Authorization") {
-		case "Bearer " + tokCarol:
+		case "Bearer " + tokCarol, "Bearer " + tokFlight:
 			fmt.Fprintf(w, `{"id":%d,"login":"Carol"}`, c.carol)
 		case "Bearer " + tokRecycl: // même login, autre compte (login recyclé)
 			fmt.Fprintf(w, `{"id":%d,"login":"carol"}`, c.carol+1000)
@@ -127,12 +129,53 @@ func TestCertify246TokenOfAnotherLoginRefused(t *testing.T) {
 	}
 }
 
-// API GitHub indisponible : repli documenté sur la résolution par le nom (le titulaire n'est pas bloqué par une panne).
-func TestCertify246APIDownFallsBackToName(t *testing.T) {
+// Revue LOT-2 (majeur) : un échec de GET /user n'ouvre JAMAIS l'espace d'un titulaire par la résolution du nom.
+// Panne de l'API (5xx, quota) pour un login que l'index connaît → 503 fermé (jamais l'espace hérité).
+func TestCertify246APIDownKnownLoginRefused503(t *testing.T) {
 	c := newCert246(t, true)
+	c.down.Store(true) // 502
+	if resp := c.get("carol", "gho_nouveau0000000000000000000000000000"); resp.StatusCode != 503 {
+		t.Errorf("panne + entrée d'index : %d, 503 attendu", resp.StatusCode)
+	}
+}
+
+// Jeton refusé (401 : autorisation OAuth révoquée, déclenchable par l'attaquant) : refus 401 identité, jamais de repli, même avec une entrée d'index.
+func TestCertify246TokenDeniedNoFallback(t *testing.T) {
+	c := newCert246(t, true)
+	if resp := c.get("carol", tokCarol); !c.allowed(resp) { // l'index connaît carol
+		t.Fatalf("préparation : %d", resp.StatusCode)
+	}
+	if resp := c.get("carol", "gho_revoque00000000000000000000000000000"); resp.StatusCode != 401 {
+		t.Errorf("jeton refusé : %d, 401 attendu", resp.StatusCode)
+	}
+}
+
+// Panne de l'API pour un login que l'index ne connaît pas : rien à hériter, résolution par le nom (le compte inconnu reçoit son refus de registre,
+// pas un 503/401 d'identité).
+func TestCertify246APIDownUnknownLoginResolvesByName(t *testing.T) {
+	c := newCert246(t, true)
+	c.uid("zoe")
+	if err := core.ForgetUserLogin("zoe"); err != nil { // connue de l'API de noms, absente de l'index
+		t.Fatal(err)
+	}
 	c.down.Store(true)
-	if resp := c.get("carol", "gho_nouveau0000000000000000000000000000"); !c.allowed(resp) {
-		t.Errorf("panne de GET /user : %d %q (repli sur le nom attendu)", resp.StatusCode, resp.Header.Get("X-Launcher-Refusal"))
+	resp := c.get("zoe", "gho_nouveau0000000000000000000000000000")
+	if resp.StatusCode == 401 || resp.StatusCode == 503 {
+		t.Errorf("panne + login inconnu de l'index : %d (repli sur le nom attendu)", resp.StatusCode)
+	}
+}
+
+// Un seul GET /user en vol pour un même jeton (singleflight).
+func TestCertify246SingleFlightPerToken(t *testing.T) {
+	c := newCert246(t, true)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); c.get("carol", tokFlight) }()
+	}
+	wg.Wait()
+	if n := c.calls.Load(); n != 1 {
+		t.Errorf("%d appels GET /user pour un jeton, 1 attendu", n)
 	}
 }
 

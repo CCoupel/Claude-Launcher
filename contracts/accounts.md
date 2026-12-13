@@ -115,12 +115,18 @@ Mode `proxy`, toutes routes sauf santé, `/signed-out` et `/too-many`. Les contr
 2. Login dans `CL_AUTH_ADMINS` → admin ; dans `CL_AUTH_USERS` → user.
 3. Identité `github-<id>` résolue. Avec le jeton de connexion (`X-Forwarded-Access-Token`, `CL_AUTH_PASS_ACCESS_TOKEN=1`),
    l'identifiant vient de `GET /user` **avec ce jeton** (identité certifiée par GitHub, indépendante du nom ; mémoire
-   10 min, clé = empreinte du jeton) et son login doit être celui annoncé par le proxy (sinon `401` identité) ; il est
-   confronté à l'identifiant connu de `users/index.json` : différent = login recyclé, `401` et login bloqué jusqu'à
-   l'action de l'administrateur. Sans jeton, ou API de certification indisponible : résolution par le nom (`ghid.go`,
-   cache `users/index.json`, 24 h) — **risque résiduel accepté** : un login renommé puis repris peut hériter de l'espace
-   de l'ancien titulaire pendant le cache ; activer `CL_AUTH_PASS_ACCESS_TOKEN` le supprime. Échec : `503` « espace
-   indisponible », inchangé.
+   10 min, clé = empreinte du jeton, un seul appel en vol par jeton) et son login doit être celui annoncé par le proxy,
+   puis il est confronté à l'identifiant connu de `users/index.json` :
+   - jeton refusé par GitHub (`401`), login différent, ou id différent de l'index (login recyclé) : `401` identité,
+     **jamais de repli** (l'attaquant peut provoquer un `401`) ; id différent : login bloqué jusqu'à l'action de
+     l'administrateur ;
+   - panne de l'API (réseau, `5xx`, quota) : le login a une entrée d'index (un espace à hériter) → `503` « espace
+     indisponible » (refus fermé) ; sans entrée → résolution par le nom (rien à hériter) ;
+   - sans jeton (drapeau absent) : résolution par le nom (`ghid.go`, cache `users/index.json`, 24 h) — **risque résiduel
+     accepté** : un login renommé puis repris peut hériter de l'espace de l'ancien titulaire pendant le cache ;
+     activer `CL_AUTH_PASS_ACCESS_TOKEN` le supprime pour le chemin du registre (les logins des listes Helm restent
+     résolus par le nom, comme en v7).
+   Échec de résolution : `503` « espace indisponible », inchangé.
 4. Registre :
    - entrée `active` → rôle de l'entrée ;
    - registre illisible → `503`, `X-Launcher-Refusal: registry`, corps « registre des comptes illisible : contacte
@@ -236,6 +242,8 @@ l'audit. Aucune de ces lignes n'est agrégée.
     démarré ou en échec.
   - Refus : `{ok:false, code:"limit-running", msg:"limite de projets en marche atteinte (2/2) : arrête un projet",
     limit:{used, max}, running:[{project, backend, since?}]}`.
+- Un onglet ouvert (non lecture seule, hors erreur) compte « en marche » même si son conteneur vient de s'arrêter : l'ouverture
+  d'un autre projet peut être refusée tant qu'il reste ouvert (le refus le liste, « Arrêter » le ferme).
 - **Limite abaissée** sous l'usage : rien n'est arrêté ; les nouveaux démarrages sont refusés jusqu'au retour sous la
   limite.
 - **Compteurs** : champ `limits` de l'instantané, `desktop-dispatch.md` v8.1.0. Affichés en tête de l'arbre, orange à

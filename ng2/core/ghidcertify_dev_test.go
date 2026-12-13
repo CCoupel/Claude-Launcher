@@ -62,7 +62,10 @@ func TestCertifiedUIDRecycledLogin(t *testing.T) {
 		t.Fatalf("login bloqué jusqu'à l'action de l'administrateur : %v", err)
 	}
 	// jeton refusé par GitHub : indisponible (le repli par le nom reste à l'appelant), jamais une identité
-	if _, err := CertifiedUID("ancien", "ghp_expire00000000000000000000000000000000"); !errors.Is(err, ErrCertifyUnavailable) {
-		t.Fatalf("jeton refusé : %v", err)
+	if _, err := CertifiedUID("ancien", "ghp_expire00000000000000000000000000000000"); !errors.Is(err, ErrTokenDenied) {
+		t.Fatalf("jeton refusé (401) : refus, jamais un repli : %v", err)
+	}
+	if !LoginInIndex("ancien") || LoginInIndex("inconnu") {
+		t.Fatal("LoginInIndex : l'index connaît « ancien » et pas « inconnu »")
 	}
 }
