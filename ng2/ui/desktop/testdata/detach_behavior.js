@@ -10,6 +10,7 @@ const ctx = {
   tabOrder: (paths) => paths, savedTabOrder: () => [], dropView: (p) => log.push('dropView ' + p), showView: (p) => { view = p; log.push('showView ' + p); }, renderTabs() {}, applyState: (s) => log.push('applyState'),
   projBlocked: () => '', rowOf: () => ({ name: 'p' }), execChoice() {}, envTrustBox() {}, newProject() {}, projFlash() {},
   call: async (m, a) => { log.push('call ' + m + ' detaching=' + ctx.F.detaching.has(a.path)); return m === 'closeConfirm' || m === 'forceCloseConfirm' ? reply : { tab: a.path }; },
+  limitRefusal: () => null,
   callP: async (p, m, a) => { log.push('callP ' + m + ' detaching=' + ctx.F.detaching.has(p)); return { tab: p }; },
   setTimeout: strictT(setTimeout), clearTimeout: strictT(clearTimeout),
 };
