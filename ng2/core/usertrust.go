@@ -33,16 +33,20 @@ func (s Identity) ApprovalKey() ([]byte, error) {
 			if err := safeVaultFile(p); err != nil {
 				return err
 			}
-			if st.Size() == 32 {
-				key, err = os.ReadFile(p)
-				return err
+			if st.Size() <= vaultMaxFile(32) {
+				// chiffrée CLV1 (#279) ou, avant migration, 32 octets en clair. Illisible (clé du coffre changée) : régénérée — une approbation se redemande,
+				// rien d'autre n'en dépend (contrairement à un jeton, jamais ressaisi par l'utilisateur).
+				if b, rerr := vaultReadFile(s.VaultDir(), p); rerr == nil && len(b) == 32 {
+					key = b
+					return nil
+				}
 			}
 		}
 		key = make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {
 			return err
 		}
-		return writeSecretFile(p, key)
+		return vaultWriteFile(s.VaultDir(), p, key)
 	})
 	return key, err
 }

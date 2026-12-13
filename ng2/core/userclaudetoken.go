@@ -144,10 +144,13 @@ func (s ClaudeStore) ReadClaudeToken() (string, error) {
 	if err != nil {
 		return "", errors.New("coffre non conforme : jeton claude illisible")
 	}
-	if st.Mode()&os.ModeSymlink != 0 || !st.Mode().IsRegular() || userVaultPermsChecked && st.Mode().Perm()&0o077 != 0 || st.Size() > maxClaudeToken+2 {
+	if st.Mode()&os.ModeSymlink != 0 || !st.Mode().IsRegular() || userVaultPermsChecked && st.Mode().Perm()&0o077 != 0 || st.Size() > vaultMaxFile(maxClaudeToken+2) {
 		return "", errors.New("coffre non conforme : jeton claude refusé (lien, droits trop larges ou taille)")
 	}
-	b, err := os.ReadFile(f)
+	b, err := vaultReadFile(s.vaultDir, f) // chiffré CLV1 (#279) ou, pendant la migration, en clair
+	if errors.Is(err, ErrVaultUnreadable) {
+		return "", err
+	}
 	if err != nil {
 		return "", errors.New("coffre non conforme : jeton claude illisible")
 	}
@@ -169,7 +172,7 @@ func (s ClaudeStore) ClaudeTokenStatus() (ClaudeTokenInfo, error) {
 		mf := filepath.Join(d, claudeMetaFile)
 		if st, lerr := os.Lstat(mf); lerr == nil && st.Mode().IsRegular() && (!userVaultPermsChecked || st.Mode().Perm()&0o077 == 0) && st.Size() < 4096 { // jamais un lien ni un fichier ouvert
 			var m claudeMeta
-			if b, rerr := os.ReadFile(mf); rerr == nil && json.Unmarshal(b, &m) == nil {
+			if b, rerr := vaultReadFile(s.vaultDir, mf); rerr == nil && json.Unmarshal(b, &m) == nil {
 				if at, perr := time.Parse(time.RFC3339, m.Since); perr == nil {
 					info.Since = at
 				}
@@ -221,13 +224,13 @@ func (s ClaudeStore) ClaudeTokenSet(ctx context.Context, token string, w SecretW
 	since = time.Now().UTC().Truncate(time.Second)
 	meta, _ := json.Marshal(claudeMeta{Since: since.Format(time.RFC3339), SHA256: shortSHA(token)})
 	err = WithFileLock(filepath.Join(s.vaultDir, vaultLockName), func() error {
-		if err := writeSecretFile(filepath.Join(d, claudeTokenFile), []byte(token+"\n")); err != nil {
+		if err := vaultWriteFile(s.vaultDir, filepath.Join(d, claudeTokenFile), []byte(token+"\n")); err != nil {
 			return err
 		}
-		return writeSecretFile(filepath.Join(d, claudeMetaFile), meta)
+		return vaultWriteFile(s.vaultDir, filepath.Join(d, claudeMetaFile), meta)
 	})
 	if err != nil {
-		return time.Time{}, errors.New("écriture du jeton claude impossible")
+		return time.Time{}, vaultWriteErr(err, "écriture du jeton claude impossible")
 	}
 	return since, nil
 }
