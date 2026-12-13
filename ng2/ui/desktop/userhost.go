@@ -584,7 +584,8 @@ func (u *userSpace) userOpenIO(backend, cat, nm string, io core.CtrOpenIO) (core
 	io.SessionEnv = append(ucfg.UserSessionEnv(), core.UserBrowserSessionEnv(u.loginName(), cat, nm)...) // + où lire les fichiers du projet (#284, parité avec l'admin)
 	io.Resume = &ucfg
 	io.GithubToken, io.ClaudeToken = gh, ct
-	io.ClaudeTokenFn = func() string { return u.effectiveClaudeToken(backend, cat, nm) } // un jeton posé pendant l'ouverture est appliqué à la session (#287)
+	// un jeton posé pendant l'ouverture est appliqué à la session (#287)
+	io.ClaudeTokenFn = func() string { return u.effectiveClaudeToken(backend, cat, nm) }
 	if _, skipped := ucfg.UserSessionEnvReport(); len(skipped) > 0 { // jamais écartées en silence
 		ghNotes = append(ghNotes, "variables d'environnement ignorées (nom réservé ou valeur invalide) : "+strings.Join(skipped, ", "))
 	}
