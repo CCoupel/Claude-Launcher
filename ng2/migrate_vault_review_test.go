@@ -139,3 +139,32 @@ func TestMigrateVaultCheckReportsLegacyAdminsClear(t *testing.T) {
 		t.Error("fichier de l'ancien chemin modifié")
 	}
 }
+
+// Ancien chemin v7 (test-writer, #279) : un jeton en clair sous <config>/admins/<x>/vault n'est PAS chiffré par `migrate vault --encrypt` (la clé dépend
+// de l'identité : un fichier déplacé ensuite vers users/<id> serait illisible) ; il reste intact, la commande l'avertit sur stderr sans valeur, et le
+// reste du coffre users/ est chiffré normalement (code 0).
+func TestMigrateVault279LegacyAdminsPathUntouchedAndWarned(t *testing.T) {
+	m := newMV(t)
+	legacy := filepath.Join(m.config, "admins", "local-admin", "vault", "_claude", "token")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const v7 = "sk-ant-oat01-LEGACYV7-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+	if err := os.WriteFile(legacy, []byte(v7), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errw := run(t, "vault", "--encrypt")
+	if code != 0 {
+		t.Fatalf("code %d %q %q", code, out, errw)
+	}
+	if b, _ := os.ReadFile(legacy); string(b) != v7 {
+		t.Error("le fichier de l'ancien chemin admins/ a été modifié")
+	}
+	if !strings.Contains(errw, "admins/") || !strings.Contains(errw, "en clair") {
+		t.Errorf("pas d'avertissement sur l'ancien chemin : stderr %q", errw)
+	}
+	if strings.Contains(out+errw, "LEGACYV7") {
+		t.Error("la valeur du jeton apparaît dans la sortie")
+	}
+	m.assertEncrypted("github-1")
+}
