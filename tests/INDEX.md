@@ -238,3 +238,7 @@
 | tests/procedures/limites/limites-246/ | procedure | ui/desktop | Limites de projets par compte : compteurs M3 B, refus avec liste et « Arrêter », limites par compte et abaissement (#246) | feature | |
 | ng2/chart_limits246_test.go | integration | main | Chart users.maxRunningProjects : défaut 5, bornes 1–1000, CL_USERS_MAX_RUNNING_PROJECTS, variable réservée (#246) | feature | |
 | ng2/ui/desktop/certify246_test.go | integration | ui/desktop | Identité certifiée par GET /user avec le jeton de connexion : titulaire admis, login recyclé et jeton d'un autre login refusés (401), repli si l'API est HS, jeton ignoré sans le drapeau (revue sécurité LOT-1, #246) | feature | critical |
+| ng2/core/vault279_test.go | integration | core | Coffre chiffré : format CLV1 (kid, nonce, AAD, HKDF par identité), fichier déplacé/altéré refusé, clair toléré, clé changée = refus d'écraser, sources de clé et validation (#279) | feature | critical |
+| ng2/migrate_vault279_test.go | integration | main | migrate vault --encrypt/--decrypt idempotents, liste fermée seule, clé changée sans écrasement, relevé migrate --check (#279) | feature | critical |
+| ng2/chart_vault279_test.go | integration | main | Chart : Secret <release>-vault-key (lookup+keep), montage en lecture seule dans le seul launcher, CL_VAULT_KEY_FILE réservée (#279) | feature | |
+| tests/procedures/coffre/coffre-279/ | procedure | core | Coffre chiffré des jetons : jeton chiffré au repos, migration, clé changée, retour arrière (#279) | feature | |
