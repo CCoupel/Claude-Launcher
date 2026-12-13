@@ -1465,7 +1465,21 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - un fichier de la liste fermée qui commence par `CLV1` est déchiffré ;
   - échec (étiquette invalide, `kid` différent, clé absente) → erreur nommée « jeton illisible (clé du coffre changée
     ou fichier altéré) : ressaisis-le », jamais de repli sur le contenu brut ;
-  - un fichier sans `CLV1` est lu en clair (toléré pour la migration) puis chiffré à la prochaine migration ;
+  - un fichier sans `CLV1` est lu en clair **seulement tant que le coffre n'est pas marqué chiffré** (migration en cours,
+    coffre 8.0.0), puis chiffré à la migration ;
+  - **marqueur** `users/<identité>/vault/.encrypted` : posé quand plus aucun fichier de la liste fermée n'est en clair
+    (fin de migration, ou écriture d'un jeton), retiré par `migrate vault --decrypt`. **Marqueur présent**, un fichier de
+    la liste fermée en clair est **refusé** (erreur nommée « fichier en clair dans un coffre chiffré (altéré ?) :
+    ressaisis-le », audit `vault.plaintext.refused` à la migration) : sinon un écrivain du coffre remplacerait un jeton
+    ou `approval.key` par un clair de son choix et l'intégrité de GCM serait neutralisée. Le démarrage ne chiffre pas un
+    tel clair ; seul `migrate vault --encrypt` (décision explicite de l'administrateur) le fait. Limite : qui peut aussi
+    supprimer le marqueur rétrograde le coffre ; la protection est celle des droits du coffre ;
+  - **clé maîtresse absente** : la clé n'est créée (hub, poste) que **si aucun fichier chiffré n'existe** (création
+    initiale) ; sinon refus nommé « clé du coffre introuvable », rien n'est écrit. Seule la **ressaisie explicite d'un
+    jeton** par la personne peut remplacer une clé perdue (les jetons chiffrés par l'ancienne sont alors à ressaisir,
+    avertissement journalisé). `approval.key` n'est **jamais** régénérée sans clé maîtresse ; avec une clé présente mais
+    changée, elle est régénérée (les approbations se redemandent), audit `vault.approval.regenerated` ;
+  - le chemin de la clé n'est jamais montré à l'utilisateur (journal du serveur seulement) ;
   - contrôles inchangés : pas de lien, droits au plus `0600`.
 - **Migration** au démarrage du launcher, et par `migrate vault --encrypt` :
   - pour chaque coffre `users/*/vault/`, chaque fichier de la liste fermée encore en clair est chiffré en place, sous
@@ -1473,6 +1487,12 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - idempotente, reprise possible après interruption, un fichier à la fois (écriture atomique) ;
   - un échec sur un fichier est journalisé et n'arrête pas le démarrage ;
   - audit `vault.migrate {identity, encrypted, failed}`, en nombres seulement.
+  - **retour arrière** : `migrate vault --decrypt` n'a lieu que launcher arrêté : verrou d'instance `<config>/instance.lock`
+    **et** preuve de vie `<config>/instance.alive` (réécrite toutes les 10 s, tenue pour récente 30 s) ; le verrou de
+    fichier seul n'est pas fiable sur tous les stockages partagés (`flock` incohérent entre hôtes), d'où la seconde
+    preuve ; verrou inutilisable = launcher tenu pour en marche.
+  - la clé maîtresse est utilisée telle quelle comme entrée de HKDF (pas d'étirement) : fournir une clé **aléatoire d'au
+    moins 32 caractères** (celle créée par le launcher fait 64 caractères alphanumériques).
 - **Retour arrière** : `migrate vault --decrypt` (`launcher-env.md`). Une 8.0.0 qui lit un jeton chiffré le voit
   comme invalide (forme refusée) : **[BREAKING]**.
 - **Perte de la clé** : les jetons sont perdus et l'utilisateur les ressaisit. Rien d'autre n'est perdu (projets,
