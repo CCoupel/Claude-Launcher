@@ -651,6 +651,11 @@ function renderLimits() {
 }
 // refus affiché en tête des cartes (jusqu'à ✕ ou à un autre projet) ; « Arrêter » par projet en marche
 function showLimitRefusal(ref, path) { S.limitRef = ref ? Object.assign({ path: path || S.cursor || '' }, ref) : null; renderCards(); }
+// ligne de l'arbre d'un projet cité par `running[]` : égalité stricte sur le nom (jamais endsWith) ; plusieurs homonymes : celui dont le chemin passe par le backend cité
+function limitRunRow(rows, p) {
+  const m = rows.filter((r) => r.kind === 'project' && r.name === p.project);
+  return m.find((r) => p.backend && String(r.path).split(/[\\/]/).includes(p.backend)) || m[0] || null;
+}
 function limitBanner() {
   const f = S.limitRef; if (!f) return null;
   const d = el('div', 'limitban');
@@ -660,7 +665,7 @@ function limitBanner() {
   d.appendChild(head);
   for (const p of f.running) {
     const row = el('div', 'lbrun'); row.append(el('span', '', p.project + (p.backend ? ' · ' + p.backend : '')), el('span', 'sp'));
-    const rr = (S.snap && S.snap.rows || []).find((r) => r.kind === 'project' && (r.path === p.project || r.path.endsWith('/' + p.project)));
+    const rr = limitRunRow((S.snap && S.snap.rows) || [], p);
     const b = el('button', 'btn sm', 'Arrêter'); if (!rr) { b.disabled = true; b.title = 'projet introuvable dans l\'arbre'; } else b.onclick = () => askClose(rr.path);
     row.appendChild(b); d.appendChild(row);
   }
