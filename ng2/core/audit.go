@@ -310,5 +310,5 @@ func auditClean(e AuditEntry) AuditEntry {
 
 // auditAccountMethod : actions du registre des comptes (accounts.md §8) et registre illisible.
 func auditAccountMethod(m string) bool {
-	return strings.HasPrefix(m, "account.") || m == "registry.unreadable"
+	return strings.HasPrefix(m, "account.") || m == "registry.unreadable" || m == "vault.migrate" || m == "vault.key.created"
 }

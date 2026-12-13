@@ -9,13 +9,13 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"claude-launcher-ng2/platform"
 )
@@ -78,22 +78,40 @@ var vaultKeyCache struct {
 	sig string
 }
 
-// vaultAuditFn : audit des évènements du coffre (vault.key.created, vault.migrate) ; posé par le serveur.
-var vaultAuditFn atomic.Pointer[func(AuditEntry)]
+// Audit des évènements du coffre (vault.key.created, vault.migrate) : tenus en attente tant que le journal n'est pas branché (le démarrage migre avant lui),
+// puis rendus ; sans journal du tout (mode poste), une seule ligne du journal du processus.
+var vaultAuditState struct {
+	sync.Mutex
+	fn      func(AuditEntry)
+	pending []AuditEntry
+}
 
-// SetVaultAudit : branche l'audit des évènements du coffre.
+// SetVaultAudit : branche le journal d'audit des évènements du coffre et rend ceux déjà survenus.
 func SetVaultAudit(fn func(AuditEntry)) {
-	if fn == nil {
-		vaultAuditFn.Store(nil)
-		return
+	vaultAuditState.Lock()
+	vaultAuditState.fn = fn
+	pend := vaultAuditState.pending
+	vaultAuditState.pending = nil
+	vaultAuditState.Unlock()
+	if fn != nil {
+		for _, e := range pend {
+			fn(e)
+		}
 	}
-	vaultAuditFn.Store(&fn)
 }
 
 func vaultAudit(e AuditEntry) {
-	if p := vaultAuditFn.Load(); p != nil {
-		e.OK = true
-		(*p)(e)
+	e.OK = true
+	vaultAuditState.Lock()
+	fn := vaultAuditState.fn
+	if fn == nil && len(vaultAuditState.pending) < 64 {
+		vaultAuditState.pending = append(vaultAuditState.pending, e)
+	}
+	vaultAuditState.Unlock()
+	if fn != nil {
+		fn(e)
+	} else if e.Method == "vault.key.created" {
+		log.Printf("coffre : clé maîtresse créée (%s)", e.Reason)
 	}
 }
 

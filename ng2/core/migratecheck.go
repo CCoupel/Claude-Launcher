@@ -35,6 +35,7 @@ const (
 	MigRepairs     = "reparations"
 	MigConfig      = "configuration"
 	MigAssignments = "affectations"
+	MigVault       = "coffre"
 )
 
 // MigrateUID : uid/gid cibles de la bascule (décision Q2).
@@ -124,6 +125,7 @@ func CheckMigration(o MigOptions) MigReport {
 		s.storage(st.Identity, st.Path, false)
 	}
 	s.config()
+	s.vault()
 	s.uidTargets()
 	sort.SliceStable(rep.Items, func(i, j int) bool { return rep.Items[i].Section < rep.Items[j].Section })
 	for _, it := range rep.Items {
@@ -508,4 +510,29 @@ func (r MigReport) Text() string {
 func (r MigReport) JSON() []byte {
 	b, _ := json.MarshalIndent(r, "", "  ")
 	return append(b, '\n')
+}
+
+// vault : état du chiffrement au repos des jetons du coffre (#279) : nombres seulement, jamais une valeur ; lecture seule (la clé n'est jamais créée).
+func (s *migScan) vault() {
+	counts, keyFound, keyDetail := VaultState(filepath.Join(s.opts.Config, "users"))
+	total, clear, enc, bad := 0, 0, 0, 0
+	for _, c := range counts {
+		total += c.Clear + c.Encrypted + c.Unreadable
+		clear, enc, bad = clear+c.Clear, enc+c.Encrypted, bad+c.Unreadable
+	}
+	if total == 0 {
+		return
+	}
+	s.add(MigVault, MigInfo, "", fmt.Sprintf("jetons du coffre : %d en clair, %d chiffré(s), %d illisible(s)", clear, enc, bad), "")
+	if keyFound {
+		s.add(MigVault, MigInfo, "", "clé du coffre : trouvée", "")
+	} else {
+		s.add(MigVault, MigAction, "", "clé du coffre : introuvable ("+keyDetail+")", "fournir la clé (CL_VAULT_KEY_FILE) ou ressaisir les jetons")
+	}
+	if clear > 0 {
+		s.add(MigVault, MigAction, "", fmt.Sprintf("%d jeton(s) du coffre en clair", clear), "claude-launcher-ng2 migrate vault --encrypt (fait aussi au démarrage du launcher)")
+	}
+	if bad > 0 {
+		s.add(MigVault, MigAction, "", fmt.Sprintf("%d jeton(s) du coffre illisible(s) (clé changée ou fichier altéré)", bad), "ressaisir les jetons concernés")
+	}
 }
