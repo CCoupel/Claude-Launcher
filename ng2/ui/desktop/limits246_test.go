@@ -1,12 +1,14 @@
 package desktop
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"claude-launcher-ng2/core"
 )
@@ -90,7 +92,22 @@ func (l *lim246) limits(user string) map[string]any {
 // closeIt : ferme le projet de alice (le conteneur s'arrête : il ne compte plus parmi les projets en marche).
 func (l *lim246) closeIt(t *testing.T, id string) {
 	t.Helper()
-	if r := stopProject(func(m string, a map[string]any) map[string]any { return l.call("alice", m, a) }, id); r["ok"] != true {
+	// close est idempotent : sur un runner lent, il peut attendre le verrou d'une ouverture encore en cours au-delà du délai du client de
+	// test (10 s, statut 0) ; on rejoue alors à ÉCHÉANCE (jamais un nombre fixe de tours) au lieu d'échouer sur le seul délai du banc.
+	call := func(m string, a map[string]any) map[string]any {
+		b, _ := json.Marshal(a)
+		for dl := time.Now().Add(90 * time.Second); ; {
+			v, st := l.u.s.call("alice", px172Ext, `{"method":"`+m+`","args":`+string(b)+`}`)
+			if st != 0 || time.Now().After(dl) {
+				if st != 200 || v == nil {
+					t.Fatalf("alice %s : statut HTTP %d", m, st)
+				}
+				r, _ := v["result"].(map[string]any)
+				return r
+			}
+		}
+	}
+	if r := stopProject(call, id); r["ok"] != true {
 		t.Fatalf("fermeture de %s : %v", id, r)
 	}
 }
