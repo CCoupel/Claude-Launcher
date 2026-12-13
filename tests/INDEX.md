@@ -237,3 +237,4 @@
 | ng2/ui/desktop/access_csp246_test.go | integration | ui/desktop | CSP de /access-request : form-action 'self' et base-uri 'none' (revue sécurité LOT-1, #246) | feature | |
 | tests/procedures/limites/limites-246/ | procedure | ui/desktop | Limites de projets par compte : compteurs M3 B, refus avec liste et « Arrêter », limites par compte et abaissement (#246) | feature | |
 | ng2/chart_limits246_test.go | integration | main | Chart users.maxRunningProjects : défaut 5, bornes 1–1000, CL_USERS_MAX_RUNNING_PROJECTS, variable réservée (#246) | feature | |
+| ng2/ui/desktop/certify246_test.go | integration | ui/desktop | Identité certifiée par GET /user avec le jeton de connexion : titulaire admis, login recyclé et jeton d'un autre login refusés (401), repli si l'API est HS, jeton ignoré sans le drapeau (revue sécurité LOT-1, #246) | feature | critical |
