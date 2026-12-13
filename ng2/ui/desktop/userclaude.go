@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"os"
 	"time"
 
 	"claude-launcher-ng2/core"
@@ -104,8 +106,8 @@ func (u *userSpace) claudeForOpen() (token string, notes []string) {
 
 // propagateClaudeToken : pose (ou retire, tok vide) CLAUDE_CODE_OAUTH_TOKEN dans la session tmux de chaque projet EN MARCHE de l'utilisateur, en tâche de fond, sous
 // le plafond d'exec (jamais de démarrage). Le claude déjà lancé garde l'ancienne valeur ; les nouveaux panes et teammates prennent la nouvelle.
-func (u *userSpace) propagateClaudeToken(tok string) {
-	type target struct{ backend, obj, srv string }
+func (u *userSpace) propagateClaudeToken(_ string) {
+	type target struct{ backend, cat, name, obj, srv string }
 	var ts []target
 	u.proj.mu.Lock()
 	for b, d := range u.proj.disc {
@@ -114,7 +116,7 @@ func (u *userSpace) propagateClaudeToken(tok string) {
 		}
 		for _, p := range d.projects {
 			if p.Running && p.Object != "" {
-				ts = append(ts, target{b, p.Object, p.Server})
+				ts = append(ts, target{b, p.Category, p.Project, p.Object, p.Server})
 			}
 		}
 	}
@@ -133,6 +135,8 @@ func (u *userSpace) propagateClaudeToken(tok string) {
 				continue
 			}
 			eng = eng.ForProject(core.UserProject{Server: t.srv})
+			// PAR projet : le jeton effectif (projet > utilisateur) — un projet à jeton propre n'est jamais ni écrasé ni privé du sien par un changement du jeton de l'utilisateur
+			tok := u.effectiveClaudeToken(t.backend, t.cat, t.name)
 			if rel, gerr := u.gateOf().AcquireExec(u.sp.ID); gerr == nil {
 				_ = eng.SetSessionClaudeToken(t.obj, tok)
 				rel()
@@ -222,7 +226,11 @@ func (u *userSpace) projectClaudeCall(c webCall, method string, raw json.RawMess
 	}
 	var eng core.Engine
 	var proj core.UserProject
-	if _, isHost := u.hostProjectDir(bn, cat, nm); !isHost { // un projet de SON espace seulement
+	if dir, isHost := u.hostProjectDir(bn, cat, nm); isHost {
+		if fi, serr := os.Stat(dir); serr != nil || !fi.IsDir() { // un projet de l'hôte qui existe : pas de dossier de coffre pour un nom inventé
+			return refusal("path", "invalid", "projet introuvable"), nil
+		}
+	} else { // un projet de SON espace seulement
 		var ok bool
 		if eng, proj, ok = u.owned(in.Path); !ok {
 			return refusal("path", "invalid", "projet introuvable"), nil
@@ -273,4 +281,12 @@ func (u *userSpace) projectClaudeAudit(c webCall, action, project string) {
 		role = c.User.Role
 	}
 	u.audit(core.AuditEntry{User: u.login, Role: role, Method: "user.vault." + action, Kind: "claude-project", Project: project, OK: true})
+}
+
+// claudeFollowErr : le suivi du jeton claude d'un projet (suppression, purge, déplacement) a échoué — dit, sans valeur : un jeton resté sous l'ancien identifiant serait
+// réhérité par un projet recréé au même nom.
+func claudeFollowErr(action string, err error) {
+	if err != nil {
+		log.Printf("jeton claude du projet non suivi (%s) : %s — à ressaisir ou supprimer dans les réglages du projet", action, core.ScrubMessage(err.Error()))
+	}
 }
