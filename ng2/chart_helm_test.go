@@ -241,8 +241,11 @@ func TestChartObjectsAndNoClusterWideRights(t *testing.T) {
 	if n := len(o["PersistentVolumeClaim"]); n != 0 {
 		t.Errorf("%d PVC rendus, attendu 0 (plus de PVC <release>-secrets, #201)", n)
 	}
-	// Secret du jeton de l'interface : non créé (risque accepté)
+	// Secret du jeton de l'interface : non créé (risque accepté) ; seule exception, la clé maîtresse du coffre (#279, <release>-vault-key)
 	for _, s := range o["Secret"] {
+		if n, _ := get(s, "metadata", "name").(string); strings.HasSuffix(n, "-vault-key") {
+			continue
+		}
 		t.Errorf("Secret créé : %v (le jeton reste dans le cache, sur le volume)", get(s, "metadata", "name"))
 	}
 }

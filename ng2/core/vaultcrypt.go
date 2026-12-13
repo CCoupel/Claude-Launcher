@@ -155,7 +155,7 @@ func vaultKeyPath() (path string, creatable, dpapi bool, err error) {
 	}
 	p := filepath.Join(cfg, "claude-launcher-ng2-key", "vault.key")
 	if isolationOn() && !underTemp(p) { // sous test : jamais le dossier réel de la personne
-		p = filepath.Join(os.TempDir(), "cl-test-vault-key-"+fmt.Sprintf("%x", sha256.Sum256([]byte(cfg)))[:12], "vault.key")
+		p = filepath.Join(os.TempDir(), "cl-test-vault-key-"+fmt.Sprint(os.Getpid()), "vault.key")
 	}
 	return p, true, false, nil
 }
