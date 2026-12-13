@@ -241,5 +241,5 @@
 | ng2/core/vault279_test.go | integration | core | Coffre chiffré : format CLV1 (kid, nonce, AAD, HKDF par identité), fichier déplacé/altéré refusé, clair toléré, clé changée = refus d'écraser, sources de clé et validation (#279) | feature | critical |
 | ng2/migrate_vault279_test.go | integration | main | migrate vault --encrypt/--decrypt idempotents, liste fermée seule, clé changée sans écrasement, relevé migrate --check (#279) | feature | critical |
 | ng2/chart_vault279_test.go | integration | main | Chart : Secret <release>-vault-key (lookup+keep), montage en lecture seule dans le seul launcher, CL_VAULT_KEY_FILE réservée (#279) | feature | |
-| tests/procedures/coffre/coffre-279/ | procedure | core | Coffre chiffré des jetons : jeton chiffré au repos, migration, clé changée, retour arrière (#279) | feature | |
+| tests/procedures/coffre/coffre-279/ | procedure | core | Coffre chiffré : Secret/montage/CLV1 (AGENT), migration et retour arrière (AGENT), clé changée ou absente (AGENT), vrai jeton + sauvegarde de la clé (HUMAIN) (#279) | feature | |
 | ng2/platform/dpapi279_test.go | integration | platform | DPAPI : non disponible hors Windows, aller-retour et entropie sous Windows (#279) | feature | |

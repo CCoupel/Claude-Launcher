@@ -5,6 +5,8 @@
 Référence : `contracts/user-backends.md` §7 « Chiffrement au repos », `contracts/launcher-env.md` (clé maîtresse, `migrate vault`), `contracts/helm-values.md` (Secret `<release>-vault-key`), maquette M6 A (`docs/mockup/v8.1.0/architecture/user_vault__chiffrement.html`).
 Tests Go : `ng2/core/vault279_test.go`, `ng2/migrate_vault279_test.go`, `ng2/chart_vault279_test.go`.
 
+> Types : `AUTO` = test Go ; `AGENT` = rejoué par `qa`/`deployer` (kubectl, fichiers, CLI) ; `HUMAIN` = personne indispensable.
+
 ## Prerequis
 
 - [ ] Environnement : QUALIF (`claude-qualif`), version 8.1.0.x ; **jetons factices** seulement (jamais le vrai jeton claude ni le vrai PAT de production)
@@ -27,52 +29,70 @@ Tests : `cd ng2 && go test ./core -run Vault279 -race -count=1 && go test . -run
 
 ---
 
-### Scenario 2 — Un jeton saisi dans l'interface est chiffré au repos
+### Scenario 2 — Secret, montage et fichiers chiffrés sur QUALIF
 
-**Validation** : HUMAIN — **QA Chrome** : non — **Issues** : #279
+**Validation** : AGENT — **QA Chrome** : non — **Issues** : #279
 
-**Objectif** : le jeton saisi dans l'interface reste utilisable et n'est jamais lisible en clair sur le stockage.
+**Objectif** : sur QUALIF, la clé existe, est montée en lecture seule, les jetons déjà présents sont chiffrés, kubeconfig et TLS restent en clair. Joué par `qa` ou `deployer` avec `export KUBECONFIG=PRIVATE/QUALIF/kubeconfig` ; **jamais** d'affichage de la clé ni d'un jeton (tester la présence, `head -c 4`, `grep -c`).
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | `kubectl -n claude-qualif get secret claude-qualif-vault-key` (sans afficher la valeur) puis `kubectl … describe pod` | Le Secret existe ; volume `vault-key` monté en **lecture seule** dans le seul conteneur `launcher` | | |
-| 2 | B : Réglages › Mes paramètres › Connexion claude : saisir un jeton **factice** valide en forme | Statut « jeton enregistré » (date, empreinte), jamais la valeur | | |
-| 3 | `kubectl -n claude-qualif exec claude-qualif-0 -c launcher -- sh -c 'head -c 4 /data/…/users/<uid>/vault/_claude/token'` | Les 4 premiers octets : `CLV1` ; aucune ligne du fichier ne contient le jeton factice (`grep` sans résultat) | | |
-| 4 | Dans le même coffre, vérifier `<backend>/kubeconfig` et `ca.pem` (s'il y en a) | **En clair**, inchangés (P6) | | |
-| 5 | Redémarrer le launcher (`kubectl rollout restart statefulset/claude-qualif`) puis rouvrir B | Statut du jeton toujours « enregistré » sans ressaisie | | |
+| 1 | `kubectl -n claude-qualif get secret claude-qualif-vault-key -o jsonpath='{.metadata.annotations}'` ; `kubectl -n claude-qualif get statefulset claude-qualif -o jsonpath='{.spec.template.spec.containers[?(@.name=="launcher")].volumeMounts}'` | Secret existant (annotation `helm.sh/resource-policy: keep`) ; montage `vault-key` en `readOnly: true` sur `/var/run/claude-launcher/vault`, présent dans le seul conteneur `launcher` | | |
+| 2 | `kubectl -n claude-qualif exec claude-qualif-0 -c launcher -- sh -c 'for f in $(find /data -path "*/vault/_claude/token" -o -path "*/vault/_github/token" -o -name approval.key 2>/dev/null); do printf "%s " "$(head -c 4 "$f")"; done'` (chemin racine selon `CL_ROOT_BASE`) | Chaque fichier de la liste fermée commence par `CLV1` ; aucune valeur affichée d'un jeton | | |
+| 3 | Même `exec` sur `*/vault/*/kubeconfig` et `ca.pem`, `cert.pem`, `key.pem` : `head -c 4` | **Pas** `CLV1` (en clair, inchangés, P6) | | |
+| 4 | `kubectl -n claude-qualif exec claude-qualif-0 -c launcher -- claude-launcher-ng2 migrate --check --root "$CL_ROOT_BASE" --config "$CL_CONFIG_DIR"` | Section « coffre » : `0 en clair`, N chiffré(s), `clé du coffre : trouvée` ; aucune valeur de clé | | |
+| 5 | `kubectl -n claude-qualif rollout restart statefulset/claude-qualif`, attendre `rollout status`, relancer l'étape 4 | Même relevé (les jetons restent lisibles : `0 illisible`) | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
 ---
 
-### Scenario 3 — Migration d'un jeton existant au démarrage (8.0.0 → 8.1.0)
+### Scenario 3 — Migration d'un jeton existant (arbre factice local)
 
-**Validation** : HUMAIN — **QA Chrome** : non — **Issues** : #279
+**Validation** : AGENT — **QA Chrome** : non — **Issues** : #279
 
-**Objectif** : un jeton posé en clair par la 8.0.0 est chiffré au démarrage sans perte, et le relevé le montre.
+**Objectif** : un jeton en clair posé comme par la 8.0.0 est chiffré sans perte ; le retour arrière restitue les octets d'origine. Joué par `qa` sur un **arbre factice jetable** (`mktemp -d -p _work/tmp`), jamais un vrai coffre.
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Sur un coffre factice (copie jetable, jamais celui de B), déposer un jeton en clair `_github/token` (0600) puis démarrer le launcher | Au démarrage, le fichier commence par `CLV1` ; l'audit porte `vault.migrate` avec des **nombres** seulement | | |
-| 2 | `claude-launcher-ng2 migrate --check` | Le relevé indique des jetons chiffrés (et 0 en clair) et la clé « trouvée » avec sa source ; **jamais** la valeur de la clé | | |
-| 3 | Le jeton est toujours utilisable depuis l'interface (statut « enregistré ») | OK sans ressaisie | | |
+| 1 | Créer `$D/users/github-1/vault/_github/token` (valeur factice, 0600) et `be/kubeconfig` ; `printf '%s\n' "$(head -c 40 /dev/urandom | base64 | tr -dc A-Za-z0-9)" > $D/key` ; `export CL_CONFIG_DIR=$D CL_VAULT_KEY_FILE=$D/key` | Arbre prêt | | |
+| 2 | `claude-launcher-ng2 migrate --check --root $D --config $D` | `1 en clair` et l'action « migrate vault --encrypt » | | |
+| 3 | `claude-launcher-ng2 migrate vault --encrypt` puis `head -c 4 $D/users/github-1/vault/_github/token` | Code 0 ; `CLV1` ; `be/kubeconfig` inchangé ; marqueur `vault/.encrypted` présent | | |
+| 4 | Relancer `migrate vault --encrypt` | Code 0 ; fichier **octet pour octet** identique à l'étape 3 (idempotent) | | |
+| 5 | `claude-launcher-ng2 migrate vault --decrypt` | Code 0 ; `_github/token` identique à l'original (`cmp`) ; marqueur retiré | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
 ---
 
-### Scenario 4 — Clé perdue ou changée : refus d'écraser et ressaisie guidée ; retour arrière
+### Scenario 4 — Clé changée ou absente : refus d'écraser (arbre factice local)
 
-**Validation** : HUMAIN — **QA Chrome** : non — **Issues** : #279
+**Validation** : AGENT — **QA Chrome** : non — **Issues** : #279
 
-**Objectif** : une clé absente ou changée n'écrase rien, le message est clair et guide la ressaisie ; le retour arrière vers la 8.0.0 fonctionne.
+**Objectif** : une clé changée ou absente n'écrase rien et le message est clair. Joué par `qa` sur l'arbre factice du scénario 3 (jeton chiffré).
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Sur un launcher **de test local** (hub Linux, `CL_VAULT_KEY_FILE` non posé), saisir un jeton factice puis remplacer le contenu de `~/.config/claude-launcher-ng2-key/vault.key` par une autre clé valide | Le statut du jeton affiche « jeton illisible (clé du coffre changée ou fichier altéré) : ressaisis-le » ; le fichier du jeton n'est **pas modifié** ; aucune nouvelle clé n'est créée | | |
-| 2 | Ressaisir le jeton dans l'interface | Enregistré avec la nouvelle clé ; relecture OK | | |
-| 3 | Arrêter le launcher puis `claude-launcher-ng2 migrate vault --decrypt` | Les fichiers de la liste redeviennent exactement ceux de la 8.0.0 (clair, 0600) ; un deuxième passage ne change rien ; commande refusée launcher en marche | | |
-| 4 | Texte du message d'erreur | Lisible, nomme la cause, sans valeur de clé ni de jeton | | |
+| 1 | Chiffrer (scénario 3, étape 3), noter `sha256sum` du fichier, puis remplacer le contenu de `$D/key` par une autre clé valide | — | | |
+| 2 | `migrate vault --encrypt` et `migrate vault --decrypt` | Code 1 ; message « illisible (clé du coffre changée…) » ; `sha256sum` du fichier **inchangé** ; aucune valeur de clé ni de jeton dans la sortie | | |
+| 3 | `export CL_VAULT_KEY_FILE=$D/absente` puis `migrate vault --encrypt` | Code 1 ; « clé du coffre introuvable » ; `$D/absente` **non créée** ; fichiers inchangés | | |
+| 4 | `migrate --check --root $D --config $D` (clé changée) | `1 illisible(s)` et action de ressaisie | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 5 — Vrai jeton saisi dans l'interface et sauvegarde de la clé
+
+**Validation** : HUMAIN — **QA Chrome** : non — **Issues** : #279
+
+**Objectif** : seul ce que personne d'autre ne peut faire : un **vrai** jeton claude (compte réel) saisi dans l'interface reste utilisable, et la clé est sauvegardée hors cluster.
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Compte B (ton compte GitHub) : Réglages › Mes paramètres › Connexion claude : saisir ton jeton `claude setup-token` | Statut « jeton enregistré » (date, empreinte), jamais la valeur | | |
+| 2 | Redémarrer le launcher (ou laisser l'agent le faire) puis rouvrir la page | Statut toujours « enregistré » sans ressaisie ; la session claude d'un projet factice démarre avec ce jeton | | |
+| 3 | Sauvegarder la clé : `kubectl … get secret claude-qualif-vault-key -o jsonpath='{.data.vault-key}' \| base64 -d > PRIVATE/QUALIF/vault-key && chmod 600 PRIVATE/QUALIF/vault-key` (sans l'afficher) | Fichier présent, 0600, ≥ 32 caractères | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -81,9 +101,10 @@ Tests : `cd ng2 && go test ./core -run Vault279 -race -count=1 && go test . -run
 ## Criteres de Validation
 
 - [ ] Scénario 1 PASS
-- [ ] Jeton chiffré (`CLV1`), kubeconfig et TLS en clair (2)
-- [ ] Migration au démarrage sans perte, relevé juste (3)
-- [ ] Clé changée = refus d'écraser et message clair ; retour arrière complet (4)
+- [ ] Secret, montage, jetons `CLV1`, kubeconfig et TLS en clair (2, AGENT)
+- [ ] Migration sans perte, relevé juste, retour arrière (3, AGENT)
+- [ ] Clé changée ou absente = refus d'écraser et message clair (4, AGENT)
+- [ ] Vrai jeton utilisable après redémarrage, clé sauvegardée (5, HUMAIN)
 - [ ] Aucune valeur de clé ou de jeton dans une sortie, un journal ou un audit
 
 ## Notes QA
