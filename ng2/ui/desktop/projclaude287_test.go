@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"claude-launcher-ng2/core"
 )
@@ -111,7 +112,7 @@ func TestProjClaude287SetStatusDeleteEncrypted(t *testing.T) {
 	if strings.Contains(raw, "CANARYPROJET287") || strings.Contains(raw, "sk-ant") {
 		t.Errorf("valeur dans le statut : %s", raw)
 	}
-	if sh, _ := st["sha256"].(string); len(sh) > 14 {
+	if sh, _ := st["sha256"].(string); utf8.RuneCountInString(sh) > 13 {
 		t.Errorf("empreinte non tronquée : %q", sh)
 	}
 	if r := u.do(t, "alice", "projectClaudeTokenDelete", map[string]any{"path": p4}); r["ok"] != true {
@@ -194,8 +195,15 @@ func TestProjClaude287PropagationLimitedToProject(t *testing.T) {
 	if r := u.do(t, "alice", "create", map[string]any{"backend": "d", "category": "cat", "name": "autre"}); r["ok"] != true {
 		t.Fatalf("create autre : %v", r)
 	}
+	u.do(t, "alice", "open", map[string]any{"path": p4}) // session de p4 prête AVANT le set : la propagation est alors synchrone
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet p4 : %q", s)
+	}
 	if r := u.do(t, "alice", "projectClaudeTokenSet", map[string]any{"path": p4, "token": projTok287}); r["ok"] != true {
 		t.Fatal(r)
+	}
+	if !strings.Contains(stdinLog286(u), projTok287) {
+		t.Error("le jeton du projet n'a pas été propagé (set-environment) à la session de p4")
 	}
 	if _, st := status287(t, u, "alice", otherPath); st["source"] != "user" || st["set"] == true {
 		t.Errorf("l'autre projet : %v (source user, set faux attendus)", st)
@@ -221,7 +229,6 @@ func TestProjClaude287UnreadableNotSilentlyReplaced(t *testing.T) {
 	}
 	t.Setenv("CL_VAULT_KEY_FILE", kf)
 	u := ut4Start(t)
-	claudeVault286(t, "github-1111", userTok287)
 	u.create(t)
 	if r := u.do(t, "alice", "projectClaudeTokenSet", map[string]any{"path": p4, "token": projTok287}); r["ok"] != true {
 		t.Fatal(r)
@@ -232,6 +239,7 @@ func TestProjClaude287UnreadableNotSilentlyReplaced(t *testing.T) {
 	if err := os.WriteFile(kf, []byte("Zz9876543210ZYXWVUTSRQPONMLKJIHGFEDCBAzyxwvutsrqponmlkjihgfedcba\n"), 0o444); err != nil {
 		t.Fatal(err)
 	}
+	claudeVault286(t, "github-1111", userTok287) // jeton de l'utilisateur déposé avec la NOUVELLE clé : lui reste lisible
 	raw, st := status287(t, u, "alice", p4)
 	if st["unreadable"] != true {
 		t.Errorf("statut : %s (unreadable attendu)", raw)
@@ -239,7 +247,10 @@ func TestProjClaude287UnreadableNotSilentlyReplaced(t *testing.T) {
 	if st["source"] != "user" {
 		t.Errorf("source %v : repli sur l'utilisateur attendu", st["source"])
 	}
-	u.do(t, "alice", "open", map[string]any{"path": p4})
+	if r := stopProject(func(m string, a map[string]any) map[string]any { return u.do(t, "alice", m, a) }, p4); r["ok"] != true {
+		t.Fatalf("close : %v", r)
+	}
+	u.do(t, "alice", "open", map[string]any{"path": p4}) // rouverture : le jeton du projet est relu avec la nouvelle clé
 	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
 		t.Fatalf("onglet %q", s)
 	}
