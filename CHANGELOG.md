@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
+## [8.1.0] — à publier
+
+Détail des contrats : `contracts/CHANGELOG.md` (entrée `20261212b`). Passage PROD : [`docs/migration-v8.md`](docs/migration-v8.md).
+
+### Added
+
+- **Comptes et inscription (#261, #278)** : registre `users/registry.json` (états `pending`, `active`, `suspended`,
+  `rejected`, `revoked`), comptes `auth.admins` / `auth.users` prioritaires (état et rôle non modifiables), page
+  `/access-request`, page Comptes de l'admin (accepter, refuser, suspendre, réactiver, révoquer, effacer une trace).
+  Suspension et révocation arrêtent les projets en marche, avec un résultat par projet. Audit `account.*`.
+- **Inscription ouverte (option)** : `auth.registration.enabled` (défaut `false`), `auth.registration.maxPending` (20).
+  Avec `true`, `--github-user` est omis : tout compte GitHub authentifié franchit oauth2-proxy et le launcher filtre.
+- **Limites de projets (#246)** : `users.maxRunningProjects` (5), surcharge par compte, `users.maxProjects` (30)
+  compté sur tous les backends. S'appliquent aussi aux admins. Refus `limit-projects` / `limit-running`, compteurs
+  dans l'arbre.
+- **Coffre chiffré (#279)** : jetons chiffrés `CLV1` (AES-256-GCM) dans tous les modes ; clé maîtresse par Secret
+  Kubernetes `<release>-vault-key`, fichier hors racine (hub Linux), DPAPI (exe Windows). `CL_VAULT_KEY_FILE`.
+  Migration des jetons en clair au démarrage ; `migrate vault --encrypt|--decrypt`.
+- **Jeton claude par projet (#287)** : saisi dans « Exécution » (projet > utilisateur > poste), chiffré, supprimé avec
+  le projet, suit un déplacement. Méthodes `projectClaudeTokenStatus`, `projectClaudeTokenSet`, `projectClaudeTokenDelete`.
+- **Interface par navigateur (#260)** : cookie `cl_client` ; sélection, carte rafraîchie et équipe tenues par client.
+  Deux navigateurs d'une même identité ne s'influencent plus.
+- **Création de projet visible (#310)** : démarrage, installation des outils et `git init` affichés pendant la création
+  (vérifié, issue fermée).
+- **Helm** : `auth.registration.*`, `users.maxRunningProjects`, Secret `<release>-vault-key` (lookup + keep, monté en
+  lecture seule), NOTES.txt avec la commande de sauvegarde de la clé.
+- **Variables** : `CL_AUTH_REGISTRATION`, `CL_AUTH_MAX_PENDING`, `CL_USERS_MAX_RUNNING_PROJECTS`, `CL_VAULT_KEY_FILE`.
+
+### Changed
+
+- **Identité certifiée** : le PAT GitHub est vérifié par `GET /user` ; l'identité d'une requête vient des listes Helm
+  puis du registre. Refus `X-Launcher-Refusal: account-<état>` (remplace `user`), `registry` (503) si le registre est illisible.
+- **Clé maîtresse** : jamais recréée en silence quand des jetons chiffrés existent ; `approval.key` jamais régénérée sans clé.
+- **Rôle** : tiré des listes Helm ou du registre ; les capacités de l'admin sont inchangées.
+- Méthode `userList` remplacée par `accountList`.
+- Jeton claude : règle « un seul jeton, global à l'utilisateur » remplacée par l'ordre projet > utilisateur > poste.
+
+### Security
+
+- Jetons au repos chiffrés (AES-256-GCM, AAD = chemin relatif) ; clé hors de la racine des données.
+- Identité GitHub certifiée par `GET /user` ; compte inconnu ou inactif refusé (refus fermé).
+- kubeconfig et certificats TLS restent en clair (`0600`) : hors périmètre, décision P6.
+
+### Breaking
+
+- Jetons du coffre illisibles par une 8.0.0 : `migrate vault --decrypt` avant tout retour arrière.
+- `auth.registration.enabled: true` : tout compte GitHub authentifié atteint le launcher (à décider par environnement ;
+  la GitHub App doit admettre « Any account »).
+
 ## [8.0.0] — 2026-12-12
 
 ### Added
