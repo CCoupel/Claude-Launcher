@@ -159,11 +159,15 @@ func (u *ut4) stream(t *testing.T, user string) (*sse, context.CancelFunc) {
 	req.Host = px172Ext
 	req.Header.Set("X-Forwarded-User", user)
 	req.Header.Set("X-Forwarded-For", "192.168.1.20")
+	if c := u.s.clientCookie260(user); c != nil { // le même navigateur que les appels de l'utilisateur (#260)
+		req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
 	}
+	u.s.keepClient260(user, resp)
 	s := &sse{}
 	go func() {
 		defer resp.Body.Close()

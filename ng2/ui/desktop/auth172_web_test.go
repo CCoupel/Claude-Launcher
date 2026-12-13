@@ -39,6 +39,28 @@ type px172 struct {
 	cache        string
 	stdout       *px172Out
 	stop         func()
+	jarMu        sync.Mutex
+	jar          map[string]*http.Cookie // cookie cl_client de chaque utilisateur (#260) : un navigateur de test garde son client d'un appel à l'autre
+}
+
+// clientCookie260 : le cookie cl_client mémorisé de l'utilisateur (nil : aucun) ; keepClient260 mémorise celui qu'une réponse pose.
+func (s *px172) clientCookie260(user string) *http.Cookie {
+	s.jarMu.Lock()
+	defer s.jarMu.Unlock()
+	return s.jar[user]
+}
+
+func (s *px172) keepClient260(user string, resp *http.Response) {
+	for _, c := range resp.Cookies() {
+		if strings.Contains(c.Name, "cl_client") && c.Value != "" {
+			s.jarMu.Lock()
+			if s.jar == nil {
+				s.jar = map[string]*http.Cookie{}
+			}
+			s.jar[user] = c
+			s.jarMu.Unlock()
+		}
+	}
 }
 
 // px172Out : sortie standard de RunWeb (copie de l'audit « audit {json} » comprise), lue ligne à ligne.
@@ -166,6 +188,13 @@ func (s *px172) doMulti(method, path, host string, hdr map[string]string, users 
 	for _, u := range users {
 		req.Header.Add("X-Forwarded-User", u)
 	}
+	who := hdr["X-Forwarded-User"]
+	if who == "" && len(users) > 0 {
+		who = users[0]
+	}
+	if c := s.clientCookie260(who); c != nil && who != "" {
+		req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
+	}
 	// Délai client > bornes serveur : un « close » attend la fin de l'ouverture d'un onglet (waitRun 30 s, #367) puis l'arrêt du conteneur ; sous charge (CI) 10 s
 	// coupaient l'appel (statut 0, TestLimits246ConcurrentOpensOnlyOneWins) alors que le serveur respectait ses bornes.
 	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -174,6 +203,7 @@ func (s *px172) doMulti(method, path, host string, hdr map[string]string, users 
 		return nil, ""
 	}
 	defer resp.Body.Close()
+	s.keepClient260(who, resp)
 	b, _ := io.ReadAll(resp.Body)
 	return resp, string(b)
 }
