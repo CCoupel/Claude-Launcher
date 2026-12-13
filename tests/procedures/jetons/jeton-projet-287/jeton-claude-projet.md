@@ -36,10 +36,10 @@ Tests : `cd ng2 && go test ./ui/desktop -run ProjClaude287 -race -count=1 && GOO
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Session de B sur `https://coupel.net/claude-qualif/` : ouvrir un projet factice, Réglages › (projet) › Exécution | La boîte « Connexion claude » est présente, avec la pastille « sessions claude » | | |
-| 2 | Lire l'état | « aucun jeton propre : les sessions de ce projet utilisent ton jeton (Mes paramètres) » ; ligne « Jeton utilisé » avec la source et une empreinte tronquée ; ordre « ce projet › ton jeton › poste › aucun » | | |
-| 3 | Examiner le champ | Champ masqué (œil), bouton « Enregistrer le jeton » ; aucun réaffichage d'une valeur ; texte « supprimé avec le projet, déplacé avec lui ; stocké chiffré » | | |
-| 4 | Console du navigateur | Aucune erreur JavaScript ; aucune valeur de jeton dans le DOM ni les requêtes réseau (`projectClaudeTokenStatus`) | | |
+| 1 | Session de B sur `https://coupel.net/claude-qualif/` : ouvrir un projet factice, Réglages › (projet) › Exécution | La boîte « Connexion claude » est présente, avec la pastille « sessions claude » | Boîte « Connexion claude » présente dans Réglages › projet `test` › Exécution (QUALIF 8.1.0.7, session ccoupel). **Écart** : pas de pastille « sessions claude » ; en-tête de boîte « claude setup-token · coffre » (capture `_work/test-plan/evidence/287-boite-connexion-claude-projet.jpg`) | OK avec réserve |
+| 2 | Lire l'état | « aucun jeton propre : les sessions de ce projet utilisent ton jeton (Mes paramètres) » ; ligne « Jeton utilisé » avec la source et une empreinte tronquée ; ordre « ce projet › ton jeton › poste › aucun » | « aucun jeton propre : les sessions de ce projet utilisent ton jeton (Mes paramètres). » ; « Jeton utilisé » = « ton jeton (Mes paramètres) » (vert) ; ordre affiché « ce projet › ton jeton (Mes paramètres) › poste (identifiants du hub) › aucun ». **Écart** : pas d'empreinte tronquée (affichée seulement pour la source « ce projet », donc sans objet ici) | OK avec réserve |
+| 3 | Examiner le champ | Champ masqué (œil), bouton « Enregistrer le jeton » ; aucun réaffichage d'une valeur ; texte « supprimé avec le projet, déplacé avec lui ; stocké chiffré » | Champ `password` (autocomplete off, valeur vide), œil désactivé, bouton « Enregistrer le jeton » ; texte « supprimé avec le projet, déplacé avec lui ; stocké chiffré dans ton coffre (#279) » ; aucune valeur réaffichée | OK |
+| 4 | Console du navigateur | Aucune erreur JavaScript ; aucune valeur de jeton dans le DOM ni les requêtes réseau (`projectClaudeTokenStatus`) | Console : aucune erreur ; 8 POST `/api/call` tous 200 ; aucun `sk-ant-oat01-…` dans le DOM (regex sur innerHTML) ; corps réseau non exposés par l'outil, valeur non testable côté requête | OK |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -70,10 +70,10 @@ Tests : `cd ng2 && go test ./ui/desktop -run ProjClaude287 -race -count=1 && GOO
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | `kubectl -n claude-qualif exec claude-launcher-qualif-0 -c launcher -- sh -c 'find "$CL_ROOT_BASE/.config/claude-launcher-ng2/users" -path "*/vault/_claude/projects/*" -type f | while read f; do printf "%s " "$f"; head -c 4 "$f"; echo; done'` | Fichiers `token` et `meta.json` sous un dossier de 16 caractères hexadécimaux (le `<pid>`) ; chacun commence par `CLV1` ; aucun nom de projet dans les chemins | | |
-| 2 | `kubectl … exec … -- grep -rl "sk-ant" "$CL_ROOT_BASE/.config/claude-launcher-ng2"` (sans afficher de contenu) | Aucun fichier ne contient `sk-ant` en clair | | |
-| 3 | Supprimer le projet factice `p1` (assistant « Supprimer », Chrome ou méthode `projectDelete`) puis relancer l'étape 1 | Le dossier `<pid>` de `p1` a disparu ; celui d'un autre projet éventuel est intact | | |
-| 4 | `kubectl … exec … -- claude-launcher-ng2 migrate --check --root "$CL_ROOT_BASE" --config "$CL_ROOT_BASE/.config/claude-launcher-ng2"` | Les jetons de projet sont comptés avec ceux du coffre (chiffrés, 0 en clair) | | |
+| 1 | `kubectl -n claude-qualif exec claude-launcher-qualif-0 -c launcher -- sh -c 'find "$CL_ROOT_BASE/.config/claude-launcher-ng2/users" -path "*/vault/_claude/projects/*" -type f | while read f; do printf "%s " "$f"; head -c 4 "$f"; echo; done'` | Fichiers `token` et `meta.json` sous un dossier de 16 caractères hexadécimaux (le `<pid>`) ; chacun commence par `CLV1` ; aucun nom de projet dans les chemins | Aucun dossier `_claude/projects/` : aucun jeton de projet (scénario 3 HUMAIN non joué) ; seuls `users/github-10201362/vault/_claude/{meta.json,token}` (jeton utilisateur) | N/T |
+| 2 | `kubectl … exec … -- grep -rl "sk-ant" "$CL_ROOT_BASE/.config/claude-launcher-ng2"` (sans afficher de contenu) | Aucun fichier ne contient `sk-ant` en clair | `grep -rl sk-ant` : `admins/local-admin/vault/_claude/token` (ancien chemin v7, déjà signalé #279), et `config.conf`/`.bak` = simple commentaire d'exemple (`ANTHROPIC_API_KEY=…sk-ant-...`), pas de jeton. Aucun fichier de `users/` en clair | OK avec réserve |
+| 3 | Supprimer le projet factice `p1` (assistant « Supprimer », Chrome ou méthode `projectDelete`) puis relancer l'étape 1 | Le dossier `<pid>` de `p1` a disparu ; celui d'un autre projet éventuel est intact | Suppression d'un projet factice : non jouée (aucun jeton de projet à supprimer, action destructive sur QUALIF exclue) | N/T |
+| 4 | `kubectl … exec … -- claude-launcher-ng2 migrate --check --root "$CL_ROOT_BASE" --config "$CL_ROOT_BASE/.config/claude-launcher-ng2"` | Les jetons de projet sont comptés avec ceux du coffre (chiffrés, 0 en clair) | `migrate --check` : « 0 en clair, 3 chiffré(s), 0 illisible(s) », clé trouvée ; + alerte `admins/` legacy (local-admin/_claude/meta.json et token en clair, déjà connu) | OK avec réserve |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
