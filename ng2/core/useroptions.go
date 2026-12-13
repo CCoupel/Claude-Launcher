@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -652,6 +653,36 @@ const UsersMaxProjectsVar = "CL_USERS_MAX_PROJECTS"
 
 // UserMaxProjects : nombre maximal de projets d'un utilisateur, tous backends confondus.
 func UserMaxProjects() int { return envInt(UsersMaxProjectsVar, 30, 1, 1000) }
+
+// projectMaxFor : limite de projets propre à un compte (surcharge du registre, accounts.md §9), posée par la couche web avant chaque contrôle ;
+// absente : le défaut global. Clé : identifiant d'espace.
+var projectMaxFor sync.Map
+
+// SetUserProjectMax : limite de projets effective du compte uid (n <= 0 : retour au défaut global).
+func SetUserProjectMax(uid string, n int) {
+	if n <= 0 {
+		projectMaxFor.Delete(uid)
+		return
+	}
+	projectMaxFor.Store(uid, n)
+}
+
+// UserProjectMax : limite de projets effective du compte uid.
+func UserProjectMax(uid string) int {
+	if v, ok := projectMaxFor.Load(uid); ok {
+		return v.(int)
+	}
+	return UserMaxProjects()
+}
+
+// CheckProjectLimitFor : CheckProjectLimit avec la limite du compte uid.
+func CheckProjectLimitFor(uid string, existing int) *OptionProblem {
+	if max := UserProjectMax(uid); existing >= max {
+		p := prob("", "", "limit", fmt.Sprintf("nombre maximal de projets atteint (%d)", max))
+		return &p
+	}
+	return nil
+}
 
 // CheckProjectLimit : refus nommé quand l'utilisateur a déjà `existing` projets (la création du suivant dépasserait la limite).
 func CheckProjectLimit(existing int) *OptionProblem {
