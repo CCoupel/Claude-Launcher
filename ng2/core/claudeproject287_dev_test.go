@@ -104,3 +104,59 @@ func TestClaudeProject287MoveFollowsProject(t *testing.T) {
 		t.Error("jeton de destination écrasé")
 	}
 }
+
+// reprise d'un déplacement et purge sans catégorie : le jeton du projet suit / disparaît, jamais celui d'un autre projet (#287)
+func TestClaudeProject287MoveResumeAndPurgeWithoutCategory(t *testing.T) {
+	f := cf13Start(t)
+	sp, err := NewIdentity(ccUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.CreateUserProject("cat", "proj", "docker.io/library/debian:12"); err != nil {
+		t.Fatalf("création : %v", err)
+	}
+	put := func(cat, name string) {
+		t.Helper()
+		pid := ProjectClaudeID(f.e.B.Name, cat, name)
+		if err := os.MkdirAll(filepath.Join(sp.VaultDir(), "_claude", "projects", pid), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for n, d := range map[string]string{"token": claudeProjTok287 + cat, "meta.json": `{"since":"2026-01-01T00:00:00Z","sha256":"00"}`} {
+			if err := VaultWriteForTest(sp.VaultDir(), filepath.Join(sp.VaultDir(), "_claude", "projects", pid, n), []byte(d)); err != nil {
+				t.Fatalf("dépôt %s : %v", n, err)
+			}
+		}
+	}
+	has := func(cat, name string) bool {
+		got, _ := sp.ClaudeProjectStore(f.e.B.Name, cat, name).ReadClaudeToken()
+		return got != ""
+	}
+	put("cat", "proj")
+	put("autrecat", "proj") // même nom dans une autre catégorie : ne doit jamais être touché
+	r := sp.MoveProjectJournaled(f.ctx, f.e, "cat", "proj", "dest", "renomme")
+	if !r.OK {
+		t.Fatalf("déplacement : %+v", r)
+	}
+	if has("cat", "proj") || !has("dest", "renomme") || !has("autrecat", "proj") {
+		t.Errorf("jetons après déplacement : ancien %v, nouveau %v, autre %v", has("cat", "proj"), has("dest", "renomme"), has("autrecat", "proj"))
+	}
+	// purge sans catégorie : les traces (backend, projet) donnent les catégories à nettoyer
+	b := f.e.B.Name
+	for _, c := range []string{"cat", "autrecat"} {
+		if err := sp.RecordTrace(Trace{Backend: b, Kind: "docker", Object: "o-" + c, Project: "proj", Category: c}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, cats, err := sp.PurgeTraceCategories(b, "proj")
+	if err != nil || n != 2 || len(cats) != 2 {
+		t.Fatalf("purge : n=%d cats=%v err=%v", n, cats, err)
+	}
+	for _, c := range cats {
+		if err := sp.ClaudeProjectDelete(b, c, "proj", SecretWrite{Source: "test"}); err != nil {
+			t.Errorf("suppression %s : %v", c, err)
+		}
+	}
+	if has("autrecat", "proj") || !has("dest", "renomme") {
+		t.Errorf("après purge : autrecat %v (supprimé attendu), dest %v (conservé attendu)", has("autrecat", "proj"), has("dest", "renomme"))
+	}
+}

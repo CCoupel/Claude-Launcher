@@ -147,8 +147,10 @@ func (s Identity) runMove(ctx context.Context, e Engine, ent *MoveEntry, resume 
 		ent.Failed, ent.Msg = "", ""
 		_ = s.saveMove(ent)
 	}
-	_ = s.dropMove(ent.ID)
 	nc, nn := splitCatName(ent.To)
+	oc, on := splitCatName(ent.From)
+	_ = s.ClaudeProjectMove(e.B.Name, oc, on, e.B.Name, nc, nn) // le jeton claude du projet suit son déplacement, reprise comprise (#287) ; idempotent
+	_ = s.dropMove(ent.ID)
 	return MoveResult{OK: true, Path: UserProjectID(e.B.Name, nc, nn), Done: ent.Done}
 }
 
