@@ -245,3 +245,6 @@
 | ng2/platform/dpapi279_test.go | integration | platform | DPAPI : non disponible hors Windows, aller-retour et entropie sous Windows (#279) | feature | |
 | ng2/ui/desktop/projclaude287_test.go | integration | ui/desktop | Jeton claude par projet : stockage chiffré CLV1 sous <pid>, résolution projet > utilisateur, propagation au seul projet, jeton illisible signalé, isolation, audit sans valeur, suppression avec le projet (#287) | feature | critical |
 | tests/procedures/jetons/jeton-projet-287/ | procedure | ui/desktop | Jeton claude par projet : boîte M4 A (AGENT, QA Chrome), vrai jeton (HUMAIN), chiffrement et cycle de vie sur QUALIF (AGENT) (#287) | feature | |
+| ng2/ui/desktop/session260_test.go | integration | ui/desktop | Interface par navigateur : cookie cl_client (attributs, 128 bits, remplacement), sélection et cartes par client, isolation entre identités, sans cookie (#260) | feature | critical |
+| ng2/ui/desktop/create310_test.go | integration | ui/desktop | Création : newJob.steps[démarrage].phase = « commun : installation des outils… » (#310) | feature | |
+| tests/procedures/navigateur/client-260/ | procedure | ui/desktop | Interface par navigateur : tests Go (AUTO), deux navigateurs (AGENT, QA Chrome), mode token (AGENT), progression de création #310 (AGENT, QA Chrome) (#260, #310) | feature | |
