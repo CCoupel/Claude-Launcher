@@ -166,8 +166,10 @@ func (s *px172) doMulti(method, path, host string, hdr map[string]string, users 
 	for _, u := range users {
 		req.Header.Add("X-Forwarded-User", u)
 	}
+	// Délai client > bornes serveur : un « close » attend la fin de l'ouverture d'un onglet (waitRun 30 s, #367) puis l'arrêt du conteneur ; sous charge (CI) 10 s
+	// coupaient l'appel (statut 0, TestLimits246ConcurrentOpensOnlyOneWins) alors que le serveur respectait ses bornes.
 	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Timeout: 10 * time.Second}).Do(req)
+		Timeout: 90 * time.Second}).Do(req)
 	if err != nil {
 		return nil, ""
 	}
