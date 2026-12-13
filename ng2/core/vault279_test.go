@@ -503,3 +503,19 @@ func TestVault279MarkerRemovedStillRefusesPlain(t *testing.T) {
 		t.Errorf("marqueur supprimé, meta.json chiffré : %q %v", got, err)
 	}
 }
+
+// Clé absente sur un coffre déjà chiffré : message NOMMÉ « clé du coffre introuvable » (pas seulement « illisible »), sans le chemin ; rien d'écrit.
+func TestVault279MissingKeyOnEncryptedVaultNamed(t *testing.T) {
+	v := newV279(t, keyA279)
+	v.set()
+	before := v.read("_claude/token")
+	absent := filepath.Join(t.TempDir(), "cle-absente-secrete")
+	t.Setenv("CL_VAULT_KEY_FILE", absent)
+	_, err := v.sp.ReadClaudeToken()
+	if err == nil || !strings.Contains(err.Error(), "clé du coffre introuvable") || strings.Contains(err.Error(), "cle-absente-secrete") {
+		t.Errorf("clé absente en lecture : %v", err)
+	}
+	if got := v.read("_claude/token"); string(got) != string(before) {
+		t.Error("fichier modifié")
+	}
+}

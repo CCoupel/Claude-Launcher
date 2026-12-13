@@ -499,6 +499,12 @@ func VaultDecrypt(identity, rel string, data []byte) ([]byte, error) {
 	}
 	m, err := vaultMasterKey(keyNever)
 	if err != nil {
+		if errors.Is(err, ErrVaultKeyMissing) {
+			if _, seen := plainRefused.LoadOrStore("key:"+err.Error(), true); !seen {
+				log.Printf("coffre : %v", err) // le chemin reste dans le journal du serveur
+			}
+			return nil, ErrVaultKeyLost
+		}
 		return nil, ErrVaultUnreadable
 	}
 	var kid [vaultKidLen]byte
@@ -578,6 +584,16 @@ func (plainInEncryptedErr) Error() string {
 	return "jeton refusé : fichier en clair dans un coffre chiffré (altéré ?) : ressaisis-le"
 }
 func (plainInEncryptedErr) Is(t error) bool { return t == ErrVaultUnreadable }
+
+type keyLostErr struct{}
+
+func (keyLostErr) Error() string {
+	return "clé du coffre introuvable : jeton chiffré illisible, restaure la clé ou ressaisis-le"
+}
+func (keyLostErr) Is(t error) bool { return t == ErrVaultUnreadable || t == ErrVaultKeyMissing }
+
+// ErrVaultKeyLost : fichier chiffré alors que la clé maîtresse est introuvable (message nommé, sans le chemin).
+var ErrVaultKeyLost error = keyLostErr{}
 
 // ErrVaultPlain : fichier de la liste fermée en clair alors que le coffre est chiffré.
 var ErrVaultPlain error = plainInEncryptedErr{}
