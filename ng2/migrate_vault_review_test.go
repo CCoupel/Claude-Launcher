@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"claude-launcher-ng2/core"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -54,5 +56,49 @@ func TestMigrateVaultDecryptRefusedWhileAlive(t *testing.T) {
 	}
 	if code, _, e := run(t, "vault", "--decrypt"); code != 0 {
 		t.Errorf("preuve périmée : code %d %q", code, e)
+	}
+}
+
+// Réparation (test-writer, #279) : coffre marqué .encrypted + un fichier de la liste fermée remis en CLAIR (ex. réécrit par une 8.0.0) → lecture refusée
+// (erreur nommée, le clair n'est jamais rendu), puis `migrate vault --encrypt` le rechiffre SANS perdre le jeton, et la lecture redevient possible.
+func TestMigrateVault279RepairPlaintextInMarkedVault(t *testing.T) {
+	m := newMV(t)
+	id, err := core.NewIdentity("github-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _, e := run(t, "vault", "--encrypt"); code != 0 {
+		t.Fatal(code, e)
+	}
+	if _, err := os.Stat(filepath.Join(m.vault("github-1"), ".encrypted")); err != nil {
+		t.Fatalf("marqueur absent : %v", err)
+	}
+	want := strings.TrimSpace(mvClosed["_claude/token"])
+	// 1. clair injecté DIFFÉRENT : refusé, jamais utilisé, jamais cité
+	const injected = "sk-ant-oat01-INJECTEDPLAINTEXT-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	m.put("github-1", "_claude/token", injected+"\n")
+	got, err := id.ReadClaudeToken()
+	if err == nil || got != "" || !strings.Contains(err.Error(), "en clair dans un coffre chiffré") {
+		t.Fatalf("clair injecté : %q %v (refus nommé attendu)", got, err)
+	}
+	if strings.Contains(err.Error(), "INJECTED") {
+		t.Error("le message d'erreur cite le clair injecté")
+	}
+	// 2. le jeton d'origine remis en clair (cas réel d'une réécriture) : refusé aussi, puis réparé par --encrypt
+	m.put("github-1", "_claude/token", mvClosed["_claude/token"])
+	if got, err := id.ReadClaudeToken(); err == nil || got != "" {
+		t.Fatalf("clair dans un coffre marqué : %q %v", got, err)
+	}
+	if code, out, e := run(t, "vault", "--encrypt"); code != 0 {
+		t.Fatalf("--encrypt de réparation : code %d %q %q", code, out, e)
+	}
+	if b := m.get("github-1", "_claude/token"); !bytes.HasPrefix(b, []byte("CLV1")) || bytes.Contains(b, []byte("CANARYMIG")) {
+		t.Errorf("fichier non rechiffré : début %q", b[:min(8, len(b))])
+	}
+	if got, err := id.ReadClaudeToken(); err != nil || got != want {
+		t.Errorf("après réparation : %q %v (jeton d'origine attendu)", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(m.vault("github-1"), ".encrypted")); err != nil {
+		t.Errorf("marqueur perdu après réparation : %v", err)
 	}
 }
