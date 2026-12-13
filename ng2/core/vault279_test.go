@@ -210,8 +210,10 @@ func TestVault279TamperedRefused(t *testing.T) {
 func TestVault279PlaintextToleratedForMigration(t *testing.T) {
 	v := newV279(t, keyA279)
 	v.set()
-	if err := os.Remove(v.path(".encrypted")); err != nil { // coffre en cours de migration : marqueur absent
-		t.Fatal(err)
+	for _, f := range []string{".encrypted", "_claude/meta.json"} { // coffre 8.0.0 : ni marqueur ni autre fichier chiffré
+		if err := os.Remove(v.path(f)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(v.path("_claude/token"), []byte(claudeTok286+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -484,5 +486,20 @@ func TestVault279InitialKeyRefusedWhenCipherExists(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(xdg, "claude-launcher-ng2-key", "vault.key")); err == nil {
 		t.Error("vault.key créé")
+	}
+}
+
+// Marqueur supprimé mais un autre fichier de la liste fermée reste chiffré : le coffre reste tenu pour chiffré, le clair est refusé.
+func TestVault279MarkerRemovedStillRefusesPlain(t *testing.T) {
+	v := newV279(t, keyA279)
+	v.set() // token + meta.json chiffrés
+	if err := os.Remove(v.path(".encrypted")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(v.path("_claude/token"), []byte(claudeTok286+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := v.sp.ReadClaudeToken(); err == nil || got != "" || !strings.Contains(err.Error(), "en clair dans un coffre chiffré") {
+		t.Errorf("marqueur supprimé, meta.json chiffré : %q %v", got, err)
 	}
 }

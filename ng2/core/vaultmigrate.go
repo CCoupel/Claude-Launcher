@@ -24,6 +24,7 @@ type VaultCounts struct {
 	Unreadable int    `json:"unreadable"` // chiffrés mais illisibles (clé changée, altérés), ou fichier refusé (lien, droits)
 	Done       int    `json:"done"`       // fichiers transformés par l'opération
 	Failed     int    `json:"failed"`     // fichiers en échec
+	Warned     int    `json:"warned"`     // clairs trouvés dans un coffre déjà marqué chiffré, chiffrés sur ordre explicite
 	Err        string `json:"-"`          // première cause d'échec (sans valeur secrète)
 }
 
@@ -200,6 +201,8 @@ func VaultMigrate(encrypt bool, only string, createKey keyMode, force bool) []Va
 					raw, plain, k := vaultClassify(id, vdir, p)
 					if k == vfForged && force {
 						k = vfClear
+						c.Warned++
+						vaultAudit(AuditEntry{User: id, Method: "vault.plaintext.encrypted", Reason: "file=" + rel}) // chiffré sur ordre explicite, jamais la valeur
 					}
 					switch {
 					case k == vfForged && !encrypt: // --decrypt : déjà en clair, rien à faire

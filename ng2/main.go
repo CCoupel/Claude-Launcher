@@ -78,8 +78,12 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		core.AcquireInstance()
-		core.MigrateVaultAtStartup(log.Printf)
+		// migration seulement en tenant le verrou d'instance : un démarrage pendant `migrate vault --decrypt` (qui le tient) ne doit pas annuler le retour arrière
+		if core.AcquireInstance() {
+			core.MigrateVaultAtStartup(log.Printf)
+		} else {
+			log.Printf("coffre : verrou d'instance tenu ailleurs (autre launcher ou retour arrière) : migration des jetons non lancée")
+		}
 	}
 	platform.CleanupOldExe()  // Windows : .old laissé par une mise à jour (ailleurs : rien)
 	platform.CleanupBackups() // une seule sauvegarde .bak-v* gardée (#218)

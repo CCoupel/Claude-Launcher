@@ -45,7 +45,7 @@
 ```
 <racine>/.config/claude-launcher-ng2/users/<uid>/     (0700 ; <uid> = "github-<id numérique>" — P2)
 ├── backends.yaml      backends de l'utilisateur (k8s, docker, podman), images et défauts — §3
-├── vault/             identifiants des backends (vault/<backend>/), PAT GitHub (vault/_github/token, §8), clé d'approbation (§6 bis), EN CLAIR 0600 (§7)
+├── vault/             identifiants des backends (vault/<backend>/), PAT GitHub (vault/_github/token, §8), clé d'approbation (§6 bis) : jetons et clé d'approbation **chiffrés** (`CLV1`, §7), identifiants des backends (kubeconfig, TLS) en clair 0600 (P6)
 ├── config.json        réglages **globaux** de l'utilisateur : affichage, choix du jeton GitHub (§8), section `conf` (§7 bis)
 ├── env.yaml           ajouts communs aux conteneurs de l'utilisateur (onglet Conteneurs, §7 bis)
 └── traces.json        trace des projets vus (§5) — seul résidu lié aux projets
@@ -476,7 +476,7 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   - **Jeton par compte admin (PA1, recommandation retenue en attendant la réponse)**, dans le coffre du compte :
     - `<config>/admins/<compte>/vault/_claude/`, où `<compte>` = `github-<id>` pour un login de `auth.admins`, ou
       `local-admin` pour `admin@local` ;
-    - même forme de fichiers que `users/<uid>/vault/_claude/`, mêmes règles (`0600`, `Lstat`, en clair : #279) ;
+    - même forme de fichiers que `users/<uid>/vault/_claude/`, mêmes règles (`0600`, `Lstat`, chiffrés `CLV1` : #279) ;
     - les autres réglages de l'espace `_admin` restent communs (racine).
   - **Ce que l'admin a en plus** : les identifiants du hub (`.credentials.json` du `.claude` commun, obtenus par
     `/login`).
@@ -1371,7 +1371,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - audit `env.approve` (projet, origine `ui-save`, condensés, sans contenu).
 - **Limites** :
   - perte ou rotation de la clé → toutes les approbations sont redemandées (échec sûr) ;
-  - le coffre étant en clair (P14), qui lit la racine peut forger une approbation. Mais il a déjà les identifiants des
+  - le coffre étant en clair (P14 ; les jetons et `approval.key` sont chiffrés depuis la v8.1.0, §7 : une clé maîtresse hors racine est alors requise), qui lit la racine peut forger une approbation. Mais il a déjà les identifiants des
     backends ;
   - le fichier est versionnable par erreur : exclu de git (`.git/info/exclude`, comme le dossier d'attention).
 
@@ -1467,6 +1467,11 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     ou fichier altéré) : ressaisis-le », jamais de repli sur le contenu brut ;
   - un fichier sans `CLV1` est lu en clair **seulement tant que le coffre n'est pas marqué chiffré** (migration en cours,
     coffre 8.0.0), puis chiffré à la migration ;
+  - **coffre tenu pour chiffré** : marqueur présent **ou** un autre fichier de la liste fermée déjà `CLV1` (supprimer le
+    marqueur ne rétrograde pas) ; un clair rencontré alors est refusé, avec audit `vault.plaintext.refused` (un par fichier
+    et par processus, sans valeur) ; `migrate vault --encrypt` qui chiffre un tel clair avertit et audite
+    `vault.plaintext.encrypted` ; la migration du démarrage ne se lance que tenant le verrou d'instance (jamais pendant
+    `--decrypt`) ;
   - **marqueur** `users/<identité>/vault/.encrypted` : posé quand plus aucun fichier de la liste fermée n'est en clair
     (fin de migration, ou écriture d'un jeton), retiré par `migrate vault --decrypt`. **Marqueur présent**, un fichier de
     la liste fermée en clair est **refusé** (erreur nommée « fichier en clair dans un coffre chiffré (altéré ?) :

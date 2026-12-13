@@ -548,6 +548,30 @@ func vaultMarked(vaultDir string) bool {
 	return err == nil
 }
 
+// vaultEncrypted : le coffre est tenu pour chiffré — marqueur présent, OU un autre fichier de la liste fermée est déjà CLV1 (supprimer le marqueur ne
+// rétrograde donc pas un coffre dont un jeton est chiffré).
+func vaultEncrypted(vaultDir, except string) bool {
+	if vaultMarked(vaultDir) {
+		return true
+	}
+	for _, q := range vaultClosedPaths(vaultDir) {
+		if q == except {
+			continue
+		}
+		if f, err := os.Open(q); err == nil {
+			var h [4]byte
+			n, _ := f.Read(h[:])
+			f.Close()
+			if n == 4 && string(h[:]) == vaultMagic {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var plainRefused sync.Map // chemins déjà signalés (un audit par fichier et par processus)
+
 type plainInEncryptedErr struct{}
 
 func (plainInEncryptedErr) Error() string {
@@ -567,7 +591,10 @@ func vaultReadFile(vaultDir, p string) ([]byte, error) {
 	}
 	id, rel, ok := vaultRel(vaultDir, p)
 	if !VaultCipher(b) {
-		if ok && VaultClosedFile(rel) && vaultMarked(vaultDir) {
+		if ok && VaultClosedFile(rel) && vaultEncrypted(vaultDir, p) {
+			if _, seen := plainRefused.LoadOrStore(p, true); !seen {
+				vaultAudit(AuditEntry{User: id, Method: "vault.plaintext.refused", Reason: "file=" + rel}) // jamais la valeur
+			}
 			return nil, ErrVaultPlain
 		}
 		return b, nil

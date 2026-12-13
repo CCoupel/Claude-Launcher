@@ -102,3 +102,17 @@ func TestMigrateVault279RepairPlaintextInMarkedVault(t *testing.T) {
 		t.Errorf("marqueur perdu après réparation : %v", err)
 	}
 }
+
+// Clair remis dans un coffre déjà chiffré : --encrypt explicite le chiffre MAIS avertit (stderr) ; la migration du démarrage, elle, le refuse.
+func TestMigrateVaultEncryptWarnsOnPlainInMarkedVault(t *testing.T) {
+	m := newMV(t)
+	if code, _, e := run(t, "vault", "--encrypt"); code != 0 {
+		t.Fatal(code, e)
+	}
+	m.put("github-1", "_github/token", mvClosed["_github/token"])
+	code, _, errw := run(t, "vault", "--encrypt")
+	if code != 0 || !strings.Contains(errw, "avertissement") || strings.Contains(errw, "CANARY") {
+		t.Errorf("code %d stderr %q (avertissement sans valeur attendu)", code, errw)
+	}
+	m.assertEncrypted("github-1")
+}

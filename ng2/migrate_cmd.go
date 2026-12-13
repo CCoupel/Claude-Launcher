@@ -127,6 +127,9 @@ func runMigrateVault(args []string, out, errw io.Writer) int {
 	failed, code := 0, 0
 	for _, c := range core.VaultMigrate(enc, only, core.KeyInitial(enc), true) {
 		fmt.Fprintf(out, "%s : %d fichier(s) %s, %d en échec\n", c.Identity, c.Done, map[bool]string{true: "chiffré(s)", false: "déchiffré(s)"}[enc], c.Failed)
+		if c.Warned > 0 {
+			fmt.Fprintf(errw, "migrate vault : %s : avertissement : %d fichier(s) en clair trouvé(s) dans un coffre déjà chiffré (altération possible), chiffré(s) sur ton ordre\n", c.Identity, c.Warned)
+		}
 		if c.Failed > 0 {
 			failed += c.Failed
 			fmt.Fprintf(errw, "migrate vault : %s : %s\n", c.Identity, c.Err)
