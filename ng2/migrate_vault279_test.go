@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"claude-launcher-ng2/core"
+	"claude-launcher-ng2/platform"
 	"crypto/sha256"
 	"os"
 	"path/filepath"
@@ -342,5 +344,60 @@ func TestMigrateVault279CheckReportsVaultState(t *testing.T) {
 	_, badOut, _ := run(t, "--check", "--json", "--root", root, "--config", m.config)
 	if badOut == encOut {
 		t.Error("le relevé ne distingue pas des jetons illisibles (kid différent)")
+	}
+}
+
+// Codes de sortie : 1 = au moins un fichier en échec (clé changée) ; 2 = --decrypt refusé launcher en marche (verrou d'instance tenu), rien d'écrit.
+func TestMigrateVault279ExitCodes(t *testing.T) {
+	m := newMV(t)
+	if code, _, e := run(t, "vault", "--encrypt"); code != 0 {
+		t.Fatal(code, e)
+	}
+	enc := m.snapshot("github-1")
+	rel, held, err := platform.TryLockInstance(core.InstanceLockPath()) // un launcher « en marche »
+	if err != nil || !held {
+		t.Fatalf("verrou d'instance : %v tenu=%v", err, held)
+	}
+	code, _, errw := run(t, "vault", "--decrypt")
+	rel()
+	if code != 2 || errw == "" {
+		t.Errorf("--decrypt launcher en marche : code %d stderr %q (2 attendu)", code, errw)
+	}
+	m.mustEqual("--decrypt refusé", enc, m.snapshot("github-1"))
+	m.setKey(mvKey2)
+	if code, _, _ := run(t, "vault", "--decrypt"); code != 1 {
+		t.Errorf("--decrypt avec une autre clé : code %d (1 attendu)", code)
+	}
+}
+
+// migrate --check : section « coffre » (jetons en clair / chiffrés / illisibles, clé trouvée ou introuvable) ; action tant qu'il reste du clair.
+func TestMigrateVault279CheckItems(t *testing.T) {
+	m := newMV(t)
+	root := migRoot(t)
+	chk := func() string {
+		_, out, _ := run(t, "--check", "--root", root, "--config", m.config)
+		return out
+	}
+	o := chk()
+	for _, w := range []string{"7 en clair", "0 chiffré", "migrate vault --encrypt"} {
+		if !strings.Contains(o, w) {
+			t.Errorf("avant migration : %q absent de\n%s", w, o)
+		}
+	}
+	run(t, "vault", "--encrypt")
+	o = chk()
+	if !strings.Contains(o, "0 en clair") || !strings.Contains(o, "7 chiffré") || strings.Contains(o, "migrate vault --encrypt") {
+		t.Errorf("après migration :\n%s", o)
+	}
+	m.setKey(mvKey2)
+	if o = chk(); !strings.Contains(o, "7 illisible") {
+		t.Errorf("clé changée :\n%s", o)
+	}
+	t.Setenv("CL_VAULT_KEY_FILE", filepath.Join(t.TempDir(), "absente"))
+	if o = chk(); !strings.Contains(o, "clé du coffre : introuvable") {
+		t.Errorf("clé absente :\n%s", o)
+	}
+	if strings.Contains(o, mvKey1) || strings.Contains(o, mvKey2) {
+		t.Error("le relevé affiche une clé")
 	}
 }
