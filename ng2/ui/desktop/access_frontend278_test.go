@@ -59,3 +59,28 @@ func TestPageComptesAuRail278(t *testing.T) {
 		}
 	}
 }
+
+// #278 (GATE LOT 1) : la ligne « aucun projet » d'un arbre vide ne doit plus recouvrir la bande haute (.empty = position:absolute; inset:0).
+// Le banc applique la cascade réelle de style.css : la ligne doit être positionnée dans l'arbre (relative), pas en absolu.
+func TestLigneAucunProjetNeRecouvrePasLaBandeHaute278(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("frontend", "style.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(b)
+	if !strings.Contains(css, ".empty { position: absolute; inset: 0;") {
+		t.Skip(".empty n'est plus une couche pleine page : rien à neutraliser")
+	}
+	m := regexp.MustCompile(`#tree > \.row\.empty \{([^}]*)\}`).FindStringSubmatch(css)
+	if m == nil {
+		t.Fatal("style.css : la ligne « aucun projet » (.row.empty, position:absolute héritée de .empty) recouvre la bande haute : règle `#tree > .row.empty` manquante")
+	}
+	if !strings.Contains(m[1], "position: relative") || !strings.Contains(m[1], "inset: auto") {
+		t.Errorf("#tree > .row.empty doit repasser en position: relative; inset: auto : %s", m[1])
+	}
+	// la ligne est bien rendue par app.js avec les classes row empty, dans #tree
+	app, _ := os.ReadFile(filepath.Join("frontend", "app.js"))
+	if !strings.Contains(string(app), "tree.appendChild(el('div', 'row empty dim'") {
+		t.Error("app.js : la ligne « aucun projet » n'est plus 'row empty' dans #tree : adapter la règle CSS")
+	}
+}

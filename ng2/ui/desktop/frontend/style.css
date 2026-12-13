@@ -179,6 +179,8 @@ body.kbd #nav:focus .row.cur { outline: 1px solid var(--accent); outline-offset:
 .row.open .rel { color: rgba(255, 255, 255, .8); }
 .row.missing .name::after { content: " ⚠ inaccessible"; color: var(--yellow); font-weight: 400; }
 .row.empty { padding-left: calc(12 * var(--tu)); }
+/* #278 : la ligne « aucun projet » de l'arbre vide est une ligne de l'arbre, pas la couche pleine page de .empty (position:absolute; inset:0 la posait en haut de la fenêtre et interceptait les clics de la bande haute : ⚙ config, bulle du compte) */
+#tree > .row.empty { position: relative; inset: auto; justify-content: flex-start; text-align: left; padding: 0 calc(6 * var(--tu)) 0 calc(12 * var(--tu)); }
 .newproj { padding: calc(6 * var(--tu)) calc(16 * var(--tu)); color: var(--orange); font-weight: 500; cursor: pointer; border-bottom: 1px solid var(--line); user-select: none; }
 .newproj:hover, .newproj.cur { background: var(--sel); }
 #cards { flex: 1; min-height: 0; overflow-y: auto; padding: calc(8 * var(--cu)) calc(10 * var(--cu)) calc(10 * var(--cu)); display: flex; flex-direction: column; gap: calc(8 * var(--cu)); background: var(--bg); }
