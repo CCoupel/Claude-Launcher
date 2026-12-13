@@ -113,8 +113,14 @@ Mode `proxy`, toutes routes sauf santé, `/signed-out` et `/too-many`. Les contr
 
 1. `admin@local` admis pour l'hôte → admin.
 2. Login dans `CL_AUTH_ADMINS` → admin ; dans `CL_AUTH_USERS` → user.
-3. Identité `github-<id>` résolue (`ghid.go`, cache `users/index.json`). Échec : `503` « espace indisponible »,
-   inchangé.
+3. Identité `github-<id>` résolue. Avec le jeton de connexion (`X-Forwarded-Access-Token`, `CL_AUTH_PASS_ACCESS_TOKEN=1`),
+   l'identifiant vient de `GET /user` **avec ce jeton** (identité certifiée par GitHub, indépendante du nom ; mémoire
+   10 min, clé = empreinte du jeton) et son login doit être celui annoncé par le proxy (sinon `401` identité) ; il est
+   confronté à l'identifiant connu de `users/index.json` : différent = login recyclé, `401` et login bloqué jusqu'à
+   l'action de l'administrateur. Sans jeton, ou API de certification indisponible : résolution par le nom (`ghid.go`,
+   cache `users/index.json`, 24 h) — **risque résiduel accepté** : un login renommé puis repris peut hériter de l'espace
+   de l'ancien titulaire pendant le cache ; activer `CL_AUTH_PASS_ACCESS_TOKEN` le supprime. Échec : `503` « espace
+   indisponible », inchangé.
 4. Registre :
    - entrée `active` → rôle de l'entrée ;
    - registre illisible → `503`, `X-Launcher-Refusal: registry`, corps « registre des comptes illisible : contacte
@@ -234,3 +240,14 @@ l'audit. Aucune de ces lignes n'est agrégée.
   limite.
 - **Compteurs** : champ `limits` de l'instantané, `desktop-dispatch.md` v8.1.0. Affichés en tête de l'arbre, orange à
   la limite ; « + Nouveau projet » est grisé quand la limite de projets est atteinte (M3 B).
+
+## 10. Risques résiduels (audit sécurité LOT-1)
+
+- **Saturation de l'inscription** : `CL_AUTH_MAX_PENDING` demandes en attente (sans expiration) ou 30 POST/min de
+  nouveaux comptes suffisent à fermer l'inscription aux suivants (disponibilité seulement, aucune fuite ni élévation) :
+  l'administrateur rejette ou oublie (`accountForget`) les demandes. Risque accepté ; expiration des demandes = suite.
+- **Retard de nouvel essai GitHub** (résolution par le nom) : un flot de logins distincts peut effacer une partie des
+  délais mémorisés (purge partielle bornée à 1024 entrées) ; borné par le quota global de 20 appels/min.
+- **Jeton CSRF de `/access-request`** : double envoi non signé (cookie + champ), nécessaire seulement pour `Origin: null` ;
+  le cas nominal envoie l'origine réelle (`Referrer-Policy: same-origin`). Impact : une demande au nom d'un compte, 5/h.
+- La page répond `form-action 'self'; base-uri 'none'` (CSP).

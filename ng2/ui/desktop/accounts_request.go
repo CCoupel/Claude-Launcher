@@ -21,7 +21,7 @@ import (
 // GitHub valide dont le compte n'est pas actif. Gabarit html/template frontend/access.html (échappement automatique : message
 // et motif sont du texte) ; aucun script en ligne (CSP).
 
-const accessCSP = "default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'"
+const accessCSP = "default-src 'self'; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 var (
 	accessTplOnce sync.Once

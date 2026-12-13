@@ -693,7 +693,19 @@ func (w *webBridge) registryDecision(rw http.ResponseWriter, r *http.Request, lo
 	if githubPassAccessToken() {
 		tok, _ = core.AccessTokenFromHeader(accessTokens)
 	}
-	uid, err := core.ResolveUIDTransient(login, tok)
+	uid, err := "", error(nil)
+	if tok != "" { // identité certifiée par GitHub (GET /user avec le jeton) : indépendante du nom, un login recyclé n'hérite de rien
+		if uid, err = core.CertifiedUID(login, tok); err == nil {
+			err = core.CheckCachedLogin(login, uid)
+		} else if errors.Is(err, core.ErrTokenLoginMismatch) {
+			err = core.ErrLoginReused
+		} else { // API injoignable ou limitée : repli sur la résolution par le nom (risque documenté, accounts.md §4)
+			uid = ""
+		}
+	}
+	if uid == "" && err == nil {
+		uid, err = core.ResolveUIDTransient(login, tok)
+	}
 	switch {
 	case errors.Is(err, core.ErrLoginReused):
 		w.auditDeny(r, login, http.StatusUnauthorized)
