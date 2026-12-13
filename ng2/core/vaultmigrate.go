@@ -111,6 +111,7 @@ const (
 	vfClear vaultFileKind = iota
 	vfCipher
 	vfUnreadable // chiffré mais non déchiffrable
+	vfKeyLost    // chiffré, clé maîtresse introuvable
 	vfRefused    // lien, non ordinaire, droits trop larges, taille
 	vfForged     // en clair alors que le coffre est marqué chiffré (altération probable)
 )
@@ -133,6 +134,9 @@ func vaultClassify(id, vdir, p string) (data []byte, plain []byte, k vaultFileKi
 	}
 	_, rel, _ := vaultRel(vdir, p)
 	pl, err := VaultDecrypt(id, rel, b)
+	if errors.Is(err, ErrVaultKeyMissing) {
+		return b, nil, vfKeyLost
+	}
 	if err != nil {
 		return b, nil, vfUnreadable
 	}
@@ -212,6 +216,8 @@ func VaultMigrate(encrypt bool, only string, createKey keyMode, force bool) []Va
 						return errors.New(rel + " : en clair dans un coffre chiffré (altéré ?) : ressaisis-le")
 					case k == vfRefused:
 						return errors.New(rel + " : fichier refusé (lien symbolique, droits trop larges ou taille)")
+					case k == vfKeyLost:
+						return errors.New(rel + " : " + ErrVaultKeyLost.Error())
 					case k == vfUnreadable:
 						return errors.New(rel + " : " + ErrVaultUnreadable.Error())
 					case encrypt && k == vfClear:

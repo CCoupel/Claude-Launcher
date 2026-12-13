@@ -168,3 +168,29 @@ func TestMigrateVault279LegacyAdminsPathUntouchedAndWarned(t *testing.T) {
 	}
 	m.assertEncrypted("github-1")
 }
+
+// Clé INTROUVABLE (≠ changée) sur un coffre chiffré : message nommé « clé du coffre introuvable » sans chemin ; clé changée : « illisible » inchangé.
+func TestMigrateVaultMissingKeyMessageNamed(t *testing.T) {
+	m := newMV(t)
+	if code, _, e := run(t, "vault", "--encrypt"); code != 0 {
+		t.Fatal(code, e)
+	}
+	enc := m.snapshot("github-1")
+	absent := filepath.Join(t.TempDir(), "cle-absente-secrete")
+	t.Setenv("CL_VAULT_KEY_FILE", absent)
+	for _, op := range []string{"--encrypt", "--decrypt"} {
+		code, _, errw := run(t, "vault", op)
+		if code == 0 || !strings.Contains(errw, "clé du coffre introuvable") || strings.Contains(errw, "cle-absente-secrete") {
+			t.Errorf("%s : code %d stderr %q", op, code, errw)
+		}
+	}
+	m.mustEqual("clé absente", enc, m.snapshot("github-1"))
+	if _, err := os.Stat(absent); err == nil {
+		t.Error("clé créée")
+	}
+	t.Setenv("CL_VAULT_KEY_FILE", m.keyf) // clé changée (présente, autre contenu) : message « illisible »
+	m.setKey(mvKey2)
+	if code, _, errw := run(t, "vault", "--decrypt"); code == 0 || !strings.Contains(errw, "illisible") || strings.Contains(errw, "introuvable") {
+		t.Errorf("clé changée : code %d stderr %q", code, errw)
+	}
+}

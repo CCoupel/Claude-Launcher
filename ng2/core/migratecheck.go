@@ -536,7 +536,9 @@ func (s *migScan) vault() {
 	if clear > 0 {
 		s.add(MigVault, MigAction, "", fmt.Sprintf("%d jeton(s) du coffre en clair", clear), "claude-launcher-ng2 migrate vault --encrypt (fait aussi au démarrage du launcher)")
 	}
-	if bad > 0 {
+	if bad > 0 && !keyFound {
+		s.add(MigVault, MigAction, "", fmt.Sprintf("%d jeton(s) du coffre illisible(s) : clé du coffre introuvable", bad), "restaurer la clé (CL_VAULT_KEY_FILE) ou ressaisir les jetons")
+	} else if bad > 0 {
 		s.add(MigVault, MigAction, "", fmt.Sprintf("%d jeton(s) du coffre illisible(s) (clé changée ou fichier altéré)", bad), "ressaisir les jetons concernés")
 	}
 }
