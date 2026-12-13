@@ -82,6 +82,10 @@ type userProjects struct {
 // undoneAt : (uid, backend, catégorie, projet) → instant où la création a été défaite. Commun à toutes les instances de l'espace d'un uid (elles peuvent être recréées pendant la durée d'une création) : une lecture commencée avant cet instant n'en range pas la trace.
 var undoneAt sync.Map
 
+// undoneMu : rend atomiques (marque « défait » + purge de la trace) côté création et (lecture de la marque + rangement de la trace) côté découverte. Sans lui, une
+// découverte qui a lu la marque absente puis ne range la trace qu'APRÈS la marque et la purge la ressuscite (ligne « introuvable » fantôme, #351, CI 8.1.0.7).
+var undoneMu sync.Mutex
+
 func undoneKey(uid, b, c, p string) string { return uid + "\x00" + b + "\x00" + c + "\x00" + p }
 
 // markUndone : pose la marque et élague celles de plus de 10 min (aucune lecture ne dure autant).
@@ -253,11 +257,14 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 	}
 	if derr == nil {
 		for _, p := range ps {
+			undoneMu.Lock()
 			v, undone := undoneAt.Load(undoneKey(u.sp.ID, b.Name, p.Category, p.Project))
 			if undone && v.(time.Time).After(began) { // lecture commencée avant que la création soit défaite : l'objet vu est déjà retiré, sa trace ne doit pas revenir (QA 6.2 sc.52.3)
+				undoneMu.Unlock()
 				continue
 			}
 			_ = u.sp.RecordTrace(core.Trace{Backend: b.Name, Kind: b.Type, Object: p.Object, Project: p.Project, Category: p.Category})
+			undoneMu.Unlock()
 		}
 	}
 	if derr != nil { // erreur TYPÉE (code ou type, jamais le texte) pour le classement des états (#259)
@@ -1027,8 +1034,10 @@ func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateO
 			var limit core.ErrProjectLimit
 			// refus de nom pris / de limite : l'objet et la trace existants sont ceux d'un AUTRE projet — jamais purgés. Les deux gestes ci-dessous ne sont pas atomiques avec une lecture en vol (marque « défait » puis purge) : une lecture qui rend l'objet avant son retrait peut ranger la trace, la prochaine lecture la reclasse « disparu » (Purger) — fenêtre de quelques ms, acceptée.
 			if !errors.As(err, &kept) && !errors.As(err, &limit) && !core.IsNameTaken(err) { // tout est défait (échec, annulation) : la trace rangée par une découverte pendant la création est effacée — sinon « introuvable » reste dans l'arbre (QA 6.2 sc.52.3)
+				undoneMu.Lock()
 				markUndone(undoneKey(u.sp.ID, e.B.Name, a.Category, a.Name))
 				_, _ = u.sp.PurgeProjectTrace(e.B.Name, a.Category, a.Name)
+				undoneMu.Unlock()
 			}
 			u.invalidate()
 		}
