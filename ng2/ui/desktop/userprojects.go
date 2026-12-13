@@ -1259,16 +1259,18 @@ func (u *userSpace) projectPurge(a userProjArgs) (any, error) {
 	// trace seulement : AUCUNE commande vers le backend (ni découverte ni suppression)
 	var n int
 	var perr error
+	var cats []string
 	if cat != "" {
 		n, perr = u.sp.PurgeProjectTrace(bn, cat, name)
+		cats = []string{cat}
 	} else {
-		n, perr = u.sp.PurgeTrace(bn, name)
+		n, cats, perr = u.sp.PurgeTraceCategories(bn, name) // forme {backend, projet} : les catégories viennent des traces effacées
 	}
 	if perr != nil { // une erreur de lecture ou d'écriture des traces n'est PAS « rien à purger » : elle est dite
 		return refusal("", "io", "traces illisibles ou non inscriptibles : "+core.ScrubMessage(perr.Error())), nil
 	}
-	if cat != "" { // trace purgée : le jeton claude du projet aussi (#287)
-		_ = u.sp.ClaudeProjectDelete(bn, cat, name, core.SecretWrite{Source: "navigateur"})
+	for _, c := range cats { // trace purgée : le jeton claude de CE projet (backend, catégorie, nom) aussi (#287)
+		_ = u.sp.ClaudeProjectDelete(bn, c, name, core.SecretWrite{Source: "navigateur"})
 	}
 	if n == 0 { // la ligne affichée n'a plus de trace (déjà purgée, ou liste périmée) : succès idempotent, la liste est relue — jamais un refus muet
 		u.pushWarm() // la ligne disparaît tout de suite (les traces sont relues sur disque à chaque état) ; sans lecture ni commande vers le backend
@@ -1522,12 +1524,7 @@ func (u *userSpace) projectMove(a userProjArgs) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	r := u.sp.MoveProjectJournaled(ctx, e, cat, name, nc, nn)
-	if r.OK { // le jeton claude du projet suit son déplacement (#287)
-		bn := a.Path[:strings.Index(a.Path, "/")]
-		_ = u.sp.ClaudeProjectMove(bn, cat, name, bn, nc, nn)
-	}
-	return u.moveResult(r), nil
+	return u.moveResult(u.sp.MoveProjectJournaled(ctx, e, cat, name, nc, nn)), nil // le jeton claude suit (core, aussi à la reprise : #287)
 }
 
 // moveResult : réponse de projectMove / projectMoveResume / projectMoveAbort (même forme que le déplacement de l'admin).
