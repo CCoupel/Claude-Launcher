@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,6 +70,9 @@ type claudeMeta struct {
 	Since  string `json:"since"`
 	SHA256 string `json:"sha256"`
 	Usage  string `json:"usage,omitempty"` // "unreadable" : consommation refusée (401/403) à l'enregistrement
+	// jeton d'un projet (#287) : à quel projet il appartient (le dossier ne porte que son identifiant opaque)
+	Backend string `json:"backend,omitempty"`
+	Project string `json:"project,omitempty"`
 }
 
 // ClaudeStore : le coffre du jeton claude d'UNE identité (users/<identité>/vault), admin comprise : mêmes fichiers et mêmes règles.
@@ -75,6 +80,36 @@ type ClaudeStore struct {
 	vaultDir string
 	ensure   func() error
 	err      error // coffre indisponible pour ce compte (espace commun de l'admin)
+	proj     *claudeProj
+}
+
+// claudeProj : le jeton est celui d'un projet (_claude/projects/<pid>/), pas celui du compte (#287).
+type claudeProj struct{ pid, backend, project string }
+
+// ProjectClaudeID : identifiant opaque d'un projet dans le coffre — 16 premiers caractères hexadécimaux de SHA-256(<backend> "\x00" <catégorie>/<projet>) : aucun nom de
+// projet en clair dans le coffre.
+func ProjectClaudeID(backend, cat, name string) string {
+	sum := sha256.Sum256([]byte(backend + "\x00" + cat + "/" + name))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// ForProject : le coffre du jeton claude PROPRE au projet (backend, catégorie, nom) du même compte : mêmes fichiers, mêmes règles, mêmes vérifications.
+func (s ClaudeStore) ForProject(backend, cat, name string) ClaudeStore {
+	s.proj = &claudeProj{pid: ProjectClaudeID(backend, cat, name), backend: backend, project: cat + "/" + name}
+	return s
+}
+
+// ClaudeProjectStore : le coffre du jeton claude du projet de l'identité.
+func (s Identity) ClaudeProjectStore(backend, cat, name string) ClaudeStore {
+	return s.ClaudeStore().ForProject(backend, cat, name)
+}
+
+// journalName : nom du secret dans le journal des écritures (jamais le nom du projet : son identifiant opaque).
+func (s ClaudeStore) journalName() string {
+	if s.proj != nil {
+		return "project:" + s.proj.pid
+	}
+	return "token"
 }
 
 // ClaudeStore : le coffre du jeton claude de l'identité (<config>/users/<identité>/vault/_claude/).
@@ -114,6 +149,9 @@ func (s ClaudeStore) claudeVault(create bool) (string, error) {
 		return "", s.err
 	}
 	d := filepath.Join(s.vaultDir, claudeVaultDir)
+	if s.proj != nil {
+		d = filepath.Join(d, "projects", s.proj.pid)
+	}
 	if create {
 		if err := s.ensure(); err != nil {
 			return "", err
@@ -218,11 +256,15 @@ func (s ClaudeStore) ClaudeTokenSet(ctx context.Context, token string, w SecretW
 	if err != nil {
 		return time.Time{}, err
 	}
-	if err := journalSecret("_claude", "token", "set", shortSHA(token), w.Source, w.User); err != nil {
+	if err := journalSecret("_claude", s.journalName(), "set", shortSHA(token), w.Source, w.User); err != nil {
 		return time.Time{}, err
 	}
 	since = time.Now().UTC().Truncate(time.Second)
-	meta, _ := json.Marshal(claudeMeta{Since: since.Format(time.RFC3339), SHA256: shortSHA(token)})
+	cm := claudeMeta{Since: since.Format(time.RFC3339), SHA256: shortSHA(token)}
+	if s.proj != nil {
+		cm.Backend, cm.Project = s.proj.backend, s.proj.project
+	}
+	meta, _ := json.Marshal(cm)
 	err = WithFileLock(filepath.Join(s.vaultDir, vaultLockName), func() error {
 		if err := vaultWriteFile(s.vaultDir, filepath.Join(d, claudeTokenFile), []byte(token+"\n"), true); err != nil {
 			return err
@@ -241,7 +283,7 @@ func (s ClaudeStore) ClaudeTokenDelete(w SecretWrite) error {
 	if err != nil {
 		return err
 	}
-	if err := journalSecret("_claude", "token", "delete", "", w.Source, w.User); err != nil {
+	if err := journalSecret("_claude", s.journalName(), "delete", "", w.Source, w.User); err != nil {
 		return err
 	}
 	for _, n := range []string{claudeTokenFile, claudeMetaFile} {
@@ -250,6 +292,9 @@ func (s ClaudeStore) ClaudeTokenDelete(w SecretWrite) error {
 		}
 	}
 	_ = os.Remove(d)
+	if s.proj != nil {
+		_ = os.Remove(filepath.Dir(d)) // « projects » : retiré avec le dernier jeton de projet
+	}
 	return nil
 }
 
@@ -267,4 +312,73 @@ func (s Identity) ClaudeTokenDelete(w SecretWrite) error { return s.ClaudeStore(
 func HubClaudeLogin() bool {
 	st, err := os.Stat(credentialsPath())
 	return err == nil && st.Mode().IsRegular() && st.Size() > 0
+}
+
+// ClaudeProjectDelete : supprime le jeton claude du projet (suppression ou purge du projet) ; sans jeton : rien. Idempotent.
+func (s Identity) ClaudeProjectDelete(backend, cat, name string, w SecretWrite) error {
+	st := s.ClaudeProjectStore(backend, cat, name)
+	d, err := st.claudeVault(false)
+	if err != nil {
+		return err
+	}
+	if _, serr := os.Lstat(d); serr != nil {
+		return nil
+	}
+	return st.ClaudeTokenDelete(w)
+}
+
+// ClaudeProjectMove : le jeton suit le projet déplacé ou renommé — le dossier <pid> est renommé sous le verrou du coffre. Sans jeton : rien. Un dossier cible déjà
+// présent n'est jamais écrasé (erreur nommée).
+func (s Identity) ClaudeProjectMove(oldBackend, oldCat, oldName, newBackend, newCat, newName string) error {
+	from := s.ClaudeProjectStore(oldBackend, oldCat, oldName)
+	to := s.ClaudeProjectStore(newBackend, newCat, newName)
+	if from.proj.pid == to.proj.pid {
+		return nil
+	}
+	fd, err := from.claudeVault(false)
+	if err != nil {
+		return err
+	}
+	if st, serr := os.Lstat(fd); serr != nil || !st.IsDir() {
+		return nil
+	}
+	return WithFileLock(filepath.Join(s.VaultDir(), vaultLockName), func() error {
+		td, err := to.claudeVault(true)
+		if err != nil {
+			return err
+		}
+		if _, serr := os.Lstat(filepath.Join(td, claudeTokenFile)); serr == nil {
+			return errors.New("un jeton claude existe déjà pour le projet de destination")
+		}
+		_ = os.Remove(td)
+		// fichiers réécrits : l'AAD du chiffré porte le chemin relatif (donc l'identifiant), un simple renommage les rendrait illisibles
+		tok, terr := from.ReadClaudeToken()
+		if terr != nil || tok == "" {
+			return nil // illisible ou absent : rien à suivre (l'ancien dossier est retiré, il ne sert plus)
+		}
+		info, _ := from.ClaudeTokenStatus()
+		cm := claudeMeta{Since: info.Since.UTC().Format(time.RFC3339), SHA256: shortSHA(tok), Backend: newBackend, Project: newCat + "/" + newName}
+		if info.Since.IsZero() {
+			cm.Since = time.Now().UTC().Format(time.RFC3339)
+		}
+		if info.UsageUnreadable {
+			cm.Usage = "unreadable"
+		}
+		meta, _ := json.Marshal(cm)
+		td, err = to.claudeVault(true)
+		if err != nil {
+			return err
+		}
+		if err := vaultWriteFile(s.VaultDir(), filepath.Join(td, claudeTokenFile), []byte(tok+"\n"), true); err != nil {
+			return err
+		}
+		if err := vaultWriteFile(s.VaultDir(), filepath.Join(td, claudeMetaFile), meta, true); err != nil {
+			return err
+		}
+		for _, n := range []string{claudeTokenFile, claudeMetaFile} {
+			_ = os.Remove(filepath.Join(fd, n))
+		}
+		_ = os.Remove(fd)
+		return nil
+	})
 }
