@@ -3381,6 +3381,19 @@ if (typeof ResizeObserver === 'function') {
   }).observe($('views'));
 }
 // un client qui prend le clavier fixe la taille : sa géométrie est renvoyée
+// #260 (P9) : la sélection appartient au CLIENT = le navigateur (cookie cl_client) ; deux onglets d'un même navigateur la partagent (voulu). L'onglet qui revient
+// au premier plan ré-affirme SA sélection au serveur : sinon la carte et l'équipe suivraient la sélection du dernier onglet qui a cliqué. Rien n'est lu d'un autre
+// client : la sélection locale (S.cursor) n'est jamais remplacée par `selected` d'un évènement (seulement si sa ligne a disparu) et `cards` n'est pris que pour S.cursor.
+function selectionToAssert(cursor, rows) { return cursor && cursor !== 'new' && (rows || []).some((r) => r.kind === 'project' && r.path === cursor) ? cursor : ''; }
+let reassertAt = 0;
+function reassertSelection() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  const p = selectionToAssert(S.cursor, S.snap && S.snap.rows); if (!p) return;
+  const now = Date.now(); if (now - reassertAt < 2000) return; reassertAt = now;
+  call('select', { path: p }).then((c) => takeCards(c)).catch(() => {});
+}
+window.addEventListener('focus', reassertSelection);
+document.addEventListener('visibilitychange', reassertSelection);
 window.addEventListener('focus', () => { if (!sharedTerms()) return; for (const v of Object.values(S.views)) { v.sent = null; v.fit(); } });
 
 // focus clavier visible seulement au clavier (comme Windows : pas après un clic)
