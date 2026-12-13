@@ -487,6 +487,11 @@
           "minimum": 1,
           "maximum": 1000
         },
+        "maxRunningProjects": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
         "allowPrivateNetworks": {
           "type": "boolean"
         },

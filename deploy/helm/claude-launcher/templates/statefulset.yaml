@@ -94,6 +94,8 @@ spec:
             # limites des backends d'utilisateur (v7.1.0, users.*)
             - name: CL_USERS_MAX_PROJECTS
               value: {{ (.Values.users | default dict).maxProjects | default 30 | quote }}
+            - name: CL_USERS_MAX_RUNNING_PROJECTS
+              value: {{ (.Values.users | default dict).maxRunningProjects | default 5 | quote }}
             - name: CL_USERS_ALLOW_PRIVATE
               value: {{ if eq (toString (.Values.users | default dict).allowPrivateNetworks) "true" }}"true"{{ else }}"false"{{ end }}
             - name: CL_USERS_RUN_AS_UID

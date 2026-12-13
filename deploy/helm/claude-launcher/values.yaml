@@ -164,6 +164,7 @@ users:
   maxPools: 5               # pools de machines par utilisateur (1 à 50) ; au-delà, refus à l'enregistrement et à l'usage (#285)
   maxPoolHosts: 10          # machines par pool (1 à 100) ; au-delà, refus à l'enregistrement et à l'usage (#285)
   backendTestsPerMinute: 6  # backendTest par utilisateur et par minute (1 à 60), un seul à la fois (429)
+  maxRunningProjects: 5     # v8.1.0 (#246) : projets en marche par compte, tous backends, admins compris (1 à 1000) ; au-delà, refus au démarrage
   maxProjects: 30           # projets par utilisateur, tous backends confondus (1 à 1000) ; au-delà, refus à la création
   runAs:                    # identité des pods et conteneurs de projet des utilisateurs : jamais root (surchargeable par backend et par projet)
     uid: 2000
