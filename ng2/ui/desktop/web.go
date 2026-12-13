@@ -886,9 +886,6 @@ func (w *webBridge) handler() http.Handler {
 			}
 		}
 		rw.Header().Set("Cache-Control", "no-store")
-		if (r.URL.Path == "/" || r.URL.Path == "/index.html") && w.noToken() {
-			w.clientOf(rw, r) // première requête authentifiée sans cookie valide : le client est désigné dès la page (#260)
-		}
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" { // <base href> : le client n'emploie que des chemins relatifs
 			if b, err := fs.ReadFile(assets, "index.html"); err == nil {
 				rw.Header().Set("Content-Type", "text/html; charset=utf-8")

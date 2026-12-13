@@ -1526,7 +1526,7 @@ au **client**.
   - nom : même règle que le cookie de session (`web.go`, `cookieName`). C'est `__Host-cl_client` en https sans
     sous-chemin, **`__Secure-cl_client` en https avec sous-chemin** (`__Host-` exige `Path=/`), sinon `cl_client_<port>`
     (ou `cl_client`) ;
-  - posé à la première requête **authentifiée** sans cookie valide (page `/`, `clientInfo`, ouverture du flux) ;
+  - posé à la première requête **authentifiée** sans cookie valide parmi les appels et le flux (`/api/call`, dont `clientInfo`, et `/api/events`) — jamais à la page `/` : les modes `none` et `proxy` servent la page sans aucun cookie (tests 184, 172) ;
   - valeur reçue mal formée (pas exactement 32 caractères hexadécimaux) → ignorée et remplacée ;
   - jamais journalisé, jamais renvoyé dans un corps ou un évènement.
 - **Mode `token`** (hub, exe Windows en `--web`) : le cookie de session `cl_session[_<port>]` est déjà propre au
