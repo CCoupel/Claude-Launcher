@@ -278,3 +278,27 @@ func KeyInitial(create bool) keyMode {
 	}
 	return keyNever
 }
+
+// LegacyAdminClear : fichiers de la liste fermée EN CLAIR sous <config>/admins/<compte>/vault/ (chemin v7, plus lu par la 8.x : fusionné dans users/<identité>/).
+// Jamais chiffrés en place (la clé dépend de l'identité : déplacés ensuite, ils seraient illisibles) ; relevés pour que `migrate --check` ne mente pas.
+func LegacyAdminClear(cfg string) (found []string) {
+	ents, err := os.ReadDir(filepath.Join(cfg, "admins"))
+	if err != nil {
+		return nil
+	}
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		vdir := filepath.Join(cfg, "admins", e.Name(), "vault")
+		for _, p := range vaultClosedPaths(vdir) {
+			if b, err := os.ReadFile(p); err == nil && !VaultCipher(b) {
+				if rel, rerr := filepath.Rel(vdir, p); rerr == nil {
+					found = append(found, e.Name()+"/"+filepath.ToSlash(rel))
+				}
+			}
+		}
+	}
+	sort.Strings(found)
+	return found
+}

@@ -515,6 +515,10 @@ func (r MigReport) JSON() []byte {
 // vault : état du chiffrement au repos des jetons du coffre (#279) : nombres seulement, jamais une valeur ; lecture seule (la clé n'est jamais créée).
 func (s *migScan) vault() {
 	counts, keyFound, keyDetail := VaultState(filepath.Join(s.opts.Config, "users"))
+	if leg := LegacyAdminClear(s.opts.Config); len(leg) > 0 {
+		s.add(MigVault, MigAction, "", fmt.Sprintf("%d fichier(s) du coffre EN CLAIR dans l'ancien chemin v7 admins/ (non lu par la 8.x) : %s", len(leg), strings.Join(leg, ", ")),
+			"les déplacer vers users/<identité>/vault/ puis `migrate vault --encrypt`, ou les supprimer")
+	}
 	total, clear, enc, bad := 0, 0, 0, 0
 	for _, c := range counts {
 		total += c.Clear + c.Encrypted + c.Unreadable

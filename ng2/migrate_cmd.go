@@ -125,6 +125,9 @@ func runMigrateVault(args []string, out, errw io.Writer) int {
 	}
 	// la clé n'est créée qu'au premier chiffrement d'un launcher (hub, poste) ; la commande, elle, ne la crée jamais en mode CL_VAULT_KEY_FILE
 	failed, code := 0, 0
+	if leg := core.LegacyAdminClear(core.Ng2ConfigDir()); enc && len(leg) > 0 {
+		fmt.Fprintf(errw, "migrate vault : avertissement : %d fichier(s) en clair dans l'ancien chemin admins/ (non lu par la 8.x, non chiffré ici) : %s — les déplacer vers users/<identité>/vault/ puis relancer, ou les supprimer\n", len(leg), strings.Join(leg, ", "))
+	}
 	for _, c := range core.VaultMigrate(enc, only, core.KeyInitial(enc), true) {
 		fmt.Fprintf(out, "%s : %d fichier(s) %s, %d en échec\n", c.Identity, c.Done, map[bool]string{true: "chiffré(s)", false: "déchiffré(s)"}[enc], c.Failed)
 		if c.Warned > 0 {

@@ -116,3 +116,26 @@ func TestMigrateVaultEncryptWarnsOnPlainInMarkedVault(t *testing.T) {
 	}
 	m.assertEncrypted("github-1")
 }
+
+// Ancien chemin v7 admins/<compte>/vault : jamais chiffré en place, mais `migrate --check` le relève (plus de faux « 0 en clair ») et --encrypt avertit.
+func TestMigrateVaultCheckReportsLegacyAdminsClear(t *testing.T) {
+	m := newMV(t)
+	p := filepath.Join(m.config, "admins", "local-admin", "vault", "_claude", "token")
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("sk-ant-oat01-CANARYLEGACY-aaaaaaaaaaaaaaaaaaaaaaaa\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := run(t, "--check", "--json", "--root", migRoot(t), "--config", m.config)
+	if code == 0 || !strings.Contains(out, "local-admin/_claude/token") || strings.Contains(out, "CANARYLEGACY") {
+		t.Errorf("code %d : l'ancien chemin en clair n'est pas relevé (ou la valeur fuit) : %.300s", code, out)
+	}
+	_, _, errw := run(t, "vault", "--encrypt")
+	if !strings.Contains(errw, "ancien chemin admins/") || strings.Contains(errw, "CANARYLEGACY") {
+		t.Errorf("--encrypt sans avertissement : %q", errw)
+	}
+	if b, _ := os.ReadFile(p); !strings.HasPrefix(string(b), "sk-ant") {
+		t.Error("fichier de l'ancien chemin modifié")
+	}
+}
