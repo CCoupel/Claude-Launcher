@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"sort"
+	"sync"
 
 	"claude-launcher-ng2/core"
 )
@@ -140,47 +141,60 @@ func (u *userSpace) limitsView() *LimitsView {
 // place : une seule passe). newProject : création (projets créés comptés aussi). La réservation vaut jusqu'à release (l'onglet ou le conteneur prend
 // ensuite le relais dans le compte). Refus : limit-projects / limit-running avec limit{used,max} (et la liste des projets en marche).
 func (u *userSpace) reserveStart(id string, newProject bool) (release func(), refused map[string]any) {
-	u.limMu.Lock() // jamais tenu pendant un appel au backend sauf la relecture de découverte avant refus, bornée ; propre à CETTE identité
-	defer u.limMu.Unlock()
 	maxP, maxR, server := u.limitsOf()
-	check := func(force bool) map[string]any {
-		n, run := u.usage(force, true)
+	check := func() (m map[string]any, warm bool) { // sur la découverte EN CACHE, limMu tenu : jamais d'appel au backend sous le verrou
+		u.proj.mu.Lock()
+		warm = u.proj.disc != nil
+		u.proj.mu.Unlock()
+		if !warm {
+			return nil, false
+		}
+		n, run := u.usageOf(false, true, true)
 		if newProject && n >= maxP {
-			return limitRefusal("limit-projects", fmt.Sprintf("limite de projets atteinte (%d/%d) : supprime un projet ou demande à l'administrateur", n, maxP), n, maxP, nil)
+			return limitRefusal("limit-projects", fmt.Sprintf("limite de projets atteinte (%d/%d) : supprime un projet ou demande à l'administrateur", n, maxP), n, maxP, nil), true
 		}
 		if server {
 			for _, r := range run {
 				if r.Project == id { // déjà en marche (ou en cours de démarrage) : ne compte pas deux fois
-					return nil
+					return nil, true
 				}
 			}
 			if len(run) >= maxR {
-				return limitRefusal("limit-running", fmt.Sprintf("limite de projets en marche atteinte (%d/%d) : arrête un projet", len(run), maxR), len(run), maxR, run)
+				return limitRefusal("limit-running", fmt.Sprintf("limite de projets en marche atteinte (%d/%d) : arrête un projet", len(run), maxR), len(run), maxR, run), true
 			}
 		}
-		return nil
+		return nil, true
 	}
-	if m := check(false); m != nil {
-		if m = check(true); m != nil { // la découverte en cache peut être périmée : relue avant de refuser
-			return nil, m
-		}
-	}
-	if u.startRes == nil {
-		u.startRes = map[string]int{}
-	}
-	u.startRes[id]++
-	var once bool
-	return func() {
+	force := false
+	for attempt := 0; attempt < 4; attempt++ {
+		u.discover(force) // relue HORS verrou (un backend lent ne bloque ni les ouvertures ni l'instantané) ; force : relue avant de refuser
 		u.limMu.Lock()
-		defer u.limMu.Unlock()
-		if once {
-			return
+		m, warm := check()
+		if warm && (m == nil || force) { // décision : admis (réservé sous ce même verrou) ou refusé après une relecture neuve
+			if m != nil {
+				u.limMu.Unlock()
+				return nil, m
+			}
+			if u.startRes == nil {
+				u.startRes = map[string]int{}
+			}
+			u.startRes[id]++
+			u.limMu.Unlock()
+			var once sync.Once
+			return func() {
+				once.Do(func() {
+					u.limMu.Lock()
+					defer u.limMu.Unlock()
+					if u.startRes[id]--; u.startRes[id] <= 0 {
+						delete(u.startRes, id)
+					}
+				})
+			}, nil
 		}
-		once = true
-		if u.startRes[id]--; u.startRes[id] <= 0 {
-			delete(u.startRes, id)
-		}
-	}, nil
+		u.limMu.Unlock()
+		force = warm // refus sur cache : relecture neuve ; cache invalidé entre-temps : on relit simplement
+	}
+	return nil, limitRefusal("limit-running", "limites indisponibles : réessaie dans un instant", 0, 0, nil)
 }
 
 func limitRefusal(code, msg string, used, max int, running []runningProject) map[string]any {
