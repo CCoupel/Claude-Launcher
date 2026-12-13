@@ -978,7 +978,7 @@ func (w *webBridge) handler() http.Handler {
 			return
 		}
 		rw.Header().Set("Cache-Control", "no-store") // jamais mis en cache (secretReveal : valeur révélée)
-		client := w.clientOf(rw, r)                  // le navigateur de l'appel (cookie cl_client posé à la première requête authentifiée, #260)
+		client, fresh := w.clientOf(rw, r)           // le navigateur de l'appel (cookie cl_client posé à la première requête authentifiée, #260)
 		id := identityOf(r)
 		if serr := core.StrictJSONArgs(req.Args); serr != nil { // clés en double (casse comprise) : jamais deux lectures possibles
 			http.Error(rw, serr.Error(), http.StatusBadRequest)
@@ -1013,7 +1013,7 @@ func (w *webBridge) handler() http.Handler {
 					return
 				}
 			}
-			res, err := u.dispatch(webCall{Src: requestSource(r), Remote: w.remoteAccess(r), Sid: w.sessionID(r), Access: w.access, User: id, Base: baseOf(r), Note: note, Client: client}, req.Method, req.Args)
+			res, err := u.dispatch(webCall{Src: requestSource(r), Remote: w.remoteAccess(r), Sid: w.sessionID(r), Access: w.access, User: id, Base: baseOf(r), Note: note, Client: client, ClientFresh: fresh}, req.Method, req.Args)
 			refused := false
 			if m, ok := res.(map[string]any); ok && m["forbidden"] != nil { // refus R1 : cible journalisée, comme pour l'App commune
 				refused = true
@@ -1048,7 +1048,7 @@ func (w *webBridge) handler() http.Handler {
 				return
 			}
 		}
-		res, err := w.app.DispatchWebAs(webCall{Src: requestSource(r), Remote: w.remoteAccess(r), Sid: w.sessionID(r), Access: w.access, User: id, Base: baseOf(r), Client: client}, req.Method, req.Args)
+		res, err := w.app.DispatchWebAs(webCall{Src: requestSource(r), Remote: w.remoteAccess(r), Sid: w.sessionID(r), Access: w.access, User: id, Base: baseOf(r), Client: client, ClientFresh: fresh}, req.Method, req.Args)
 		w.auditCall(r, id, req.Method, req.Args, res, err, target, r1)
 		w.auditDelete(r, id, req.Method, req.Args, res)
 		out := map[string]any{"result": res}
@@ -1068,7 +1068,7 @@ func (w *webBridge) handler() http.Handler {
 			return
 		}
 		w.auditRecord(r, identityOf(r), "events", "", true, "")
-		client := w.clientOf(rw, r) // avant tout envoi : le cookie part dans les en-têtes du flux
+		client, _ := w.clientOf(rw, r) // avant tout envoi : le cookie part dans les en-têtes du flux
 		rc := http.NewResponseController(rw)
 		if _, ok := rw.(http.Flusher); !ok {
 			http.Error(rw, "flux impossible", http.StatusInternalServerError)

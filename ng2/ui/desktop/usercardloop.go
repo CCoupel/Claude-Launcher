@@ -78,6 +78,11 @@ func (u *userSpace) clientClose(client string) {
 	if cs.flows > 0 || client == nativeClient {
 		return
 	}
+	u.armGoneLocked(client, cs)
+}
+
+// armGoneLocked : programme le retrait de l'entrée du client après clientGrace s'il n'a toujours aucun flux (tabs.mu tenu).
+func (u *userSpace) armGoneLocked(client string, cs *clientSel) {
 	if cs.gone != nil {
 		cs.gone.Stop()
 	}
@@ -157,6 +162,9 @@ func (u *userSpace) selectCard(client, id string) {
 	u.tabs.mu.Lock()
 	cs := u.clientLocked(client)
 	cs.sel = id
+	if cs.flows == 0 && client != nativeClient { // aucun flux (jamais ouvert ou déjà fermé) : l'entrée est retirée à l'échéance, jamais gardée sans borne
+		u.armGoneLocked(client, cs)
+	}
 	delete(u.tabs.cardLast, client)
 	if u.tabs.cardKick == nil {
 		u.tabs.cardKick = make(chan struct{}, 1)

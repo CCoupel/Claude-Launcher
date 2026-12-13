@@ -110,6 +110,8 @@ type webCall struct {
 	Note func(cat string)
 	// Client : le navigateur de l'appel (cookie cl_client ; contracts/desktop-dispatch.md « Client = navigateur », #260) ; "" : la fenêtre native (nativeClient)
 	Client string
+	// ClientFresh : la requête n'avait aucun cookie de client lisible (le client est neuf, à usage unique si le navigateur refuse les cookies) : aucune sélection n'y est enregistrée
+	ClientFresh bool
 }
 
 // msgR1 : refus d'une écriture sensible (règle R1, contracts/auth.md §4).

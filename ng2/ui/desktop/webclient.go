@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"sort"
 	"time"
 )
 
@@ -53,21 +54,20 @@ func (w *webBridge) clientCookieName(r *http.Request) string {
 // le cookie cl_client ; absent ou mal formé (pas exactement 32 caractères hexadécimaux) il est remplacé par une valeur neuve, posée sur rw (HttpOnly, SameSite=Strict, Secure en
 // https, Path = préfixe public, cookie de session du navigateur). rw nil : aucun cookie posé. Sans cookie lisible (refusé par le navigateur) chaque requête a le sien :
 // le flux garde alors le sien (comportement 8.0.0 au pire). Jamais journalisé.
-func (w *webBridge) clientOf(rw http.ResponseWriter, r *http.Request) string {
+func (w *webBridge) clientOf(rw http.ResponseWriter, r *http.Request) (id string, fresh bool) {
 	if !w.noToken() {
 		if c, err := r.Cookie(w.cookieName(r)); err == nil && c.Value != "" {
 			sum := sha256.Sum256([]byte(c.Value))
-			return hex.EncodeToString(sum[:])[:16]
+			return hex.EncodeToString(sum[:])[:16], false
 		}
-		return newClientID()
+		return newClientID(), true
 	}
 	name := w.clientCookieName(r)
 	uid := spaceOf(r).ID
 	if c, err := r.Cookie(name); err == nil && clientIDRe.MatchString(c.Value) && w.claimClient(c.Value, uid) {
-		return c.Value
+		return c.Value, false
 	}
-	id := newClientID()
-	w.claimClient(id, uid)
+	id = newClientID() // pas revendiqué ici (un client à usage unique n'est pas mémorisé) : il l'est quand le navigateur le présente
 	if rw != nil {
 		path := baseOf(r)
 		if path == "" {
@@ -75,7 +75,7 @@ func (w *webBridge) clientOf(rw http.ResponseWriter, r *http.Request) string {
 		}
 		http.SetCookie(rw, &http.Cookie{Name: name, Value: id, Path: path, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: w.public != nil && w.public.HTTPS()})
 	}
-	return id
+	return id, true
 }
 
 // emitToClient : évènement aux seuls flux du client de l'espace uid (cards, team) — jamais aux autres clients de la même identité.
@@ -131,14 +131,18 @@ func (w *webBridge) claimClient(client, uid string) bool {
 	if w.clOwner == nil {
 		w.clOwner = map[string]clientOwner{}
 	}
-	if len(w.clOwner) >= maxClientOwners { // borné : les clients inactifs depuis 48 h sont élagués, puis le plus ancien quart
-		for k, o := range w.clOwner {
-			if now.Sub(o.at) > 48*time.Hour {
-				delete(w.clOwner, k)
-			}
+	if len(w.clOwner) >= maxClientOwners { // plein : les plus anciens (LRU, un quart) sont retirés ; jamais une remise à zéro qui libérerait tous les clients
+		type kv struct {
+			k  string
+			at time.Time
 		}
-		if len(w.clOwner) >= maxClientOwners {
-			w.clOwner = map[string]clientOwner{}
+		all := make([]kv, 0, len(w.clOwner))
+		for k, o := range w.clOwner {
+			all = append(all, kv{k, o.at})
+		}
+		sort.Slice(all, func(i, j int) bool { return all[i].at.Before(all[j].at) })
+		for _, e := range all[:len(all)/4] {
+			delete(w.clOwner, e.k)
 		}
 	}
 	w.clOwner[client] = clientOwner{uid, now}

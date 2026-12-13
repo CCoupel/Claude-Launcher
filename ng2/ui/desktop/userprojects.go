@@ -651,6 +651,9 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 	}
 	switch method {
 	case "select":
+		if c.ClientFresh { // aucun cookie de client lisible : la sélection ne peut pas être suivie ; refus nommé plutôt qu'une entrée perdue à chaque appel (#260)
+			return refusal("", "client", "cookie du navigateur refusé : la sélection est suivie par navigateur, autorise le cookie cl_client du launcher"), nil
+		}
 		u.selectCard(c.Client, a.Path)
 		return u.cardFor(a.Path), nil
 	case "cardsFor":
