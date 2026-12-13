@@ -37,11 +37,11 @@ Tests : `cd ng2 && go test ./core -run Vault279 -race -count=1 && go test . -run
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | `kubectl -n claude-qualif get secret claude-qualif-vault-key -o jsonpath='{.metadata.annotations}'` ; `kubectl -n claude-qualif get statefulset claude-qualif -o jsonpath='{.spec.template.spec.containers[?(@.name=="launcher")].volumeMounts}'` | Secret existant (annotation `helm.sh/resource-policy: keep`) ; montage `vault-key` en `readOnly: true` sur `/var/run/claude-launcher/vault`, présent dans le seul conteneur `launcher` | | |
-| 2 | `kubectl -n claude-qualif exec claude-qualif-0 -c launcher -- sh -c 'for f in $(find /data -path "*/vault/_claude/token" -o -path "*/vault/_github/token" -o -name approval.key 2>/dev/null); do printf "%s " "$(head -c 4 "$f")"; done'` (chemin racine selon `CL_ROOT_BASE`) | Chaque fichier de la liste fermée commence par `CLV1` ; aucune valeur affichée d'un jeton | | |
-| 3 | Même `exec` sur `*/vault/*/kubeconfig` et `ca.pem`, `cert.pem`, `key.pem` : `head -c 4` | **Pas** `CLV1` (en clair, inchangés, P6) | | |
-| 4 | `kubectl -n claude-qualif exec claude-qualif-0 -c launcher -- claude-launcher-ng2 migrate --check --root "$CL_ROOT_BASE" --config "$CL_CONFIG_DIR"` | Section « coffre » : `0 en clair`, N chiffré(s), `clé du coffre : trouvée` ; aucune valeur de clé | | |
-| 5 | `kubectl -n claude-qualif rollout restart statefulset/claude-qualif`, attendre `rollout status`, relancer l'étape 4 | Même relevé (les jetons restent lisibles : `0 illisible`) | | |
+| 1 | `kubectl -n claude-qualif get secret claude-launcher-qualif-vault-key -o jsonpath='{.metadata.annotations}'` ; `kubectl -n claude-qualif get statefulset claude-launcher-qualif -o jsonpath='{.spec.template.spec.containers[?(@.name=="launcher")].volumeMounts}'` | Secret existant (annotation `helm.sh/resource-policy: keep`) ; montage `vault-key` en `readOnly: true` sur `/var/run/claude-launcher/vault`, présent dans le seul conteneur `launcher` | Secret `claude-launcher-qualif-vault-key` présent (1 clé, 88 car. base64, valeur non lue), annotation `helm.sh/resource-policy: keep` ; montage `vault-key` readOnly sur `/var/run/claude-launcher/vault` dans `launcher` seul (auth-proxy*: aucun). Nom réel : `claude-launcher-qualif-*` (release), pas `claude-qualif-*` | OK |
+| 2 | `kubectl -n claude-qualif exec claude-launcher-qualif-0 -c launcher -- sh -c 'for f in $(find /data -path "*/vault/_claude/token" -o -path "*/vault/_github/token" -o -name approval.key 2>/dev/null); do printf "%s " "$(head -c 4 "$f")"; done'` (chemin racine selon `CL_ROOT_BASE`) | Chaque fichier de la liste fermée commence par `CLV1` ; aucune valeur affichée d'un jeton | `users/github-10201362` : `_claude/token` = CLV1, `approval.key` = CLV1. **Écart** : `.config/claude-launcher-ng2/admins/local-admin/vault/_claude/token` (ancien chemin v7, 30/11) commence par `sk-a` = en clair ; hors du coffre `users/` donc non vu par `migrate vault` (il sera chiffré après déplacement `admins/local-admin` → `users/<id>`) | OK avec réserve |
+| 3 | Même `exec` sur `*/vault/*/kubeconfig` et `ca.pem`, `cert.pem`, `key.pem` : `head -c 4` | **Pas** `CLV1` (en clair, inchangés, P6) | `users/github-10201362/vault/nouveau-2/kubeconfig` commence par `# Ge` : en clair, inchangé ; pas de `ca/cert/key.pem` présents | OK |
+| 4 | `kubectl -n claude-qualif exec claude-launcher-qualif-0 -c launcher -- claude-launcher-ng2 migrate --check --root "$CL_ROOT_BASE" --config "$CL_ROOT_BASE/.config/claude-launcher-ng2"` (`CL_CONFIG_DIR` est vide dans le pod : le `--config` explicite est obligatoire, sinon la section « coffre » est absente) | Section « coffre » : `0 en clair`, N chiffré(s), `clé du coffre : trouvée` ; aucune valeur de clé | `migrate --check --config <racine>/.config/claude-launcher-ng2` : « 0 en clair, 3 chiffré(s), 0 illisible(s) » ; « clé du coffre : trouvée » (sans `--config` correct, `CL_CONFIG_DIR` vide dans le pod : pas de section coffre) | OK |
+| 5 | `kubectl -n claude-qualif rollout restart statefulset/claude-launcher-qualif`, attendre `rollout status`, relancer l'étape 4 | Même relevé (les jetons restent lisibles : `0 illisible`) | rollout restart + status OK ; même relevé après redémarrage : 0 en clair, 3 chiffré(s), 0 illisible(s), CLV1 sur `_claude/token` et `approval.key` | OK |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -55,11 +55,11 @@ Tests : `cd ng2 && go test ./core -run Vault279 -race -count=1 && go test . -run
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Créer `$D/users/github-1/vault/_github/token` (valeur factice, 0600) et `be/kubeconfig` ; `printf '%s\n' "$(head -c 40 /dev/urandom | base64 | tr -dc A-Za-z0-9)" > $D/key` ; `export CL_CONFIG_DIR=$D CL_VAULT_KEY_FILE=$D/key` | Arbre prêt | | |
-| 2 | `claude-launcher-ng2 migrate --check --root $D --config $D` | `1 en clair` et l'action « migrate vault --encrypt » | | |
-| 3 | `claude-launcher-ng2 migrate vault --encrypt` puis `head -c 4 $D/users/github-1/vault/_github/token` | Code 0 ; `CLV1` ; `be/kubeconfig` inchangé ; marqueur `vault/.encrypted` présent | | |
-| 4 | Relancer `migrate vault --encrypt` | Code 0 ; fichier **octet pour octet** identique à l'étape 3 (idempotent) | | |
-| 5 | `claude-launcher-ng2 migrate vault --decrypt` | Code 0 ; `_github/token` identique à l'original (`cmp`) ; marqueur retiré | | |
+| 1 | Créer `$D/users/github-1/vault/_github/token` (valeur factice, 0600) et `be/kubeconfig` ; `K=$(mktemp -d /tmp/coffre279-XXXX)` puis `printf '%s\n' "$(head -c 40 /dev/urandom | base64 | tr -dc A-Za-z0-9)" > $K/key` ; `export CL_CONFIG_DIR=$D CL_VAULT_KEY_FILE=$K/key` — **la clé sur disque local (`/tmp`), jamais sous `_work/` ni la racine partagée** (MooseFS : le coffre la refuse, « la clé du coffre ne doit pas être sur le stockage partagé ») ; supprimer `$K` en fin de test | Arbre prêt | Arbre factice créé. **Écart procédure** : avec la clé dans `$D/key` (sous `_work/tmp`, MooseFS) le coffre refuse (« la clé du coffre ne doit pas être sur le stockage partagé ») : clé factice placée sur disque local `/tmp` | OK avec réserve |
+| 2 | `claude-launcher-ng2 migrate --check --root $D --config $D` | `1 en clair` et l'action « migrate vault --encrypt » | `1 en clair, 0 chiffré` ; action « migrate vault --encrypt » proposée | OK |
+| 3 | `claude-launcher-ng2 migrate vault --encrypt` puis `head -c 4 $D/users/github-1/vault/_github/token` | Code 0 ; `CLV1` ; `be/kubeconfig` inchangé ; marqueur `vault/.encrypted` présent | `1 fichier(s) chiffré(s), 0 en échec`, rc 0 ; `CLV1` ; `ghp_FAKE` absent (grep 0) ; kubeconfig identique (cmp) ; `vault/.encrypted` présent | OK |
+| 4 | Relancer `migrate vault --encrypt` | Code 0 ; fichier **octet pour octet** identique à l'étape 3 (idempotent) | rc 0 ; sha256 du token identique (`sha256sum -c` OK) | OK |
+| 5 | `claude-launcher-ng2 migrate vault --decrypt` | Code 0 ; `_github/token` identique à l'original (`cmp`) ; marqueur retiré | `1 fichier(s) déchiffré(s)`, `cmp` identique à l'original ; marqueur `.encrypted` retiré | OK |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -73,10 +73,10 @@ Tests : `cd ng2 && go test ./core -run Vault279 -race -count=1 && go test . -run
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Chiffrer (scénario 3, étape 3), noter `sha256sum` du fichier, puis remplacer le contenu de `$D/key` par une autre clé valide | — | | |
-| 2 | `migrate vault --encrypt` et `migrate vault --decrypt` | Code 1 ; message « illisible (clé du coffre changée…) » ; `sha256sum` du fichier **inchangé** ; aucune valeur de clé ni de jeton dans la sortie | | |
-| 3 | `export CL_VAULT_KEY_FILE=$D/absente` puis `migrate vault --encrypt` | Code 1 ; « clé du coffre introuvable » ; `$D/absente` **non créée** ; fichiers inchangés | | |
-| 4 | `migrate --check --root $D --config $D` (clé changée) | `1 illisible(s)` et action de ressaisie | | |
+| 1 | Chiffrer (scénario 3, étape 3), noter `sha256sum` du fichier, puis remplacer le contenu de `$K/key` par une autre clé valide | — | Chiffré, sha256 noté, clé remplacée par une autre clé valide | OK |
+| 2 | `migrate vault --encrypt` et `migrate vault --decrypt` | Code 1 ; message « illisible (clé du coffre changée…) » ; `sha256sum` du fichier **inchangé** ; aucune valeur de clé ni de jeton dans la sortie | encrypt et decrypt : rc 1, « jeton illisible (clé du coffre changée ou fichier altéré) : ressaisis-le » ; sha256 inchangé ; aucune clé/jeton affiché | OK |
+| 3 | `export CL_VAULT_KEY_FILE=$K/absente` puis `migrate vault --encrypt` | Code 1 ; fichiers inchangés ; `$K/absente` **non créée** ; message « jeton illisible (clé du coffre changée ou fichier altéré) : ressaisis-le » sur un coffre déjà chiffré (« clé du coffre introuvable » apparaît sur un arbre encore en clair et dans `migrate --check`) | clé absente sur coffre chiffré : rc 1, fichier inchangé, `absente` non créée ; message « jeton illisible… » (et non « clé introuvable ») ; « clé du coffre introuvable : <chemin> » s'affiche sur un arbre en clair (encrypt) et dans `migrate --check` | OK avec réserve |
+| 4 | `migrate --check --root $D --config $D` (clé changée) | `1 illisible(s)` et action de ressaisie | `0 en clair, 0 chiffré, 1 illisible(s)` + « ressaisir les jetons concernés » | OK |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -92,7 +92,7 @@ Tests : `cd ng2 && go test ./core -run Vault279 -race -count=1 && go test . -run
 |-------|--------|-----------------|----------------|------|
 | 1 | Compte B (ton compte GitHub) : Réglages › Mes paramètres › Connexion claude : saisir ton jeton `claude setup-token` | Statut « jeton enregistré » (date, empreinte), jamais la valeur | | |
 | 2 | Redémarrer le launcher (ou laisser l'agent le faire) puis rouvrir la page | Statut toujours « enregistré » sans ressaisie ; la session claude d'un projet factice démarre avec ce jeton | | |
-| 3 | Sauvegarder la clé : `kubectl … get secret claude-qualif-vault-key -o jsonpath='{.data.vault-key}' \| base64 -d > PRIVATE/QUALIF/vault-key && chmod 600 PRIVATE/QUALIF/vault-key` (sans l'afficher) | Fichier présent, 0600, ≥ 32 caractères | | |
+| 3 | Sauvegarder la clé : `kubectl … get secret claude-launcher-qualif-vault-key -o jsonpath='{.data.vault-key}' \| base64 -d > PRIVATE/QUALIF/vault-key && chmod 600 PRIVATE/QUALIF/vault-key` (sans l'afficher) | Fichier présent, 0600, ≥ 32 caractères | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
