@@ -18,6 +18,25 @@ func (u *ub257) calls() string {
 	return strings.TrimSpace(string(b))
 }
 
+// callsOf : commandes backend de l'identité uid seulement. Le processus de test est partagé : un sondage de fond d'un test précédent (autre
+// identité, ex. backend k8s ns-admin du banc ed255) peut écrire dans calls.log ; l'invariant testé concerne uid, jamais les autres identités.
+func (u *ub257) callsOf(uid string) string {
+	var keep []string
+	for _, l := range strings.Split(u.calls(), "\n") {
+		if l == "" {
+			continue
+		}
+		if i := strings.Index(l, "cl.user="); i >= 0 && !strings.HasPrefix(l[i+len("cl.user="):], uid) {
+			continue // étiquette d'une autre identité
+		}
+		if strings.Contains(l, " ns-admin ") || strings.HasSuffix(l, " ns-admin") {
+			continue // espace de l'admin du banc ed255
+		}
+		keep = append(keep, l)
+	}
+	return strings.Join(keep, "\n")
+}
+
 func TestProj275FilesDUnProjetArreteSansDemarrage(t *testing.T) {
 	u := ub257Start(t)
 	ub257DeclareDocker(t, "github-1111", "d", "tcp://93.184.216.34:2376", "")
@@ -39,7 +58,7 @@ func TestProj275FilesDUnProjetArreteSansDemarrage(t *testing.T) {
 			t.Errorf("GET %s : contenu servi", p)
 		}
 	}
-	if c := u.calls(); c != "" {
+	if c := u.callsOf("github-1111"); c != "" {
 		t.Errorf("commande vers le backend pour un /files de projet arrêté (ni lecture ni démarrage) :\n%s", c)
 	}
 }
@@ -71,7 +90,7 @@ func TestProj275PurgerSansCommandeVersLeBackend(t *testing.T) {
 	if len(ts) != 1 || ts[0].Project != "autre" {
 		t.Errorf("traces après purge : %+v (seule « proj » effacée)", ts)
 	}
-	if c := u.calls(); c != "" {
+	if c := u.callsOf("github-1111"); c != "" {
 		t.Errorf("Purger a lancé une commande vers le backend (trace seulement) :\n%s", c)
 	}
 	// noms hostiles / backend inconnu : refus, rien lancé
@@ -81,7 +100,7 @@ func TestProj275PurgerSansCommandeVersLeBackend(t *testing.T) {
 			t.Errorf("projectPurge %v accepté", a)
 		}
 	}
-	if c := u.calls(); c != "" {
+	if c := u.callsOf("github-1111"); c != "" {
 		t.Errorf("commande lancée par un projectPurge refusé :\n%s", c)
 	}
 }
@@ -96,7 +115,7 @@ func TestProj275PurgerSansTraceIdempotent292(t *testing.T) {
 			t.Errorf("purge sans trace n°%d : %s", i+1, raw)
 		}
 	}
-	if c := u.calls(); c != "" {
+	if c := u.callsOf("github-1111"); c != "" {
 		t.Errorf("commande vers le backend :\n%s", c)
 	}
 }
