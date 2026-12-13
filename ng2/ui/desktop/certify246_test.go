@@ -27,8 +27,9 @@ type cert246 struct {
 	*s261web
 	calls  atomic.Int32
 	down   atomic.Bool
-	carol  int64  // identifiant numérique du titulaire
-	holder string // espace du titulaire
+	quota  atomic.Int32 // statut de quota à renvoyer (403/429) ; 0 : aucun
+	carol  int64        // identifiant numérique du titulaire
+	holder string       // espace du titulaire
 }
 
 func newCert246(t *testing.T, passToken bool) *cert246 {
@@ -45,6 +46,10 @@ func newCert246(t *testing.T, passToken bool) *cert246 {
 	c.carol = id
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c.calls.Add(1)
+		if q := c.quota.Load(); q != 0 {
+			http.Error(w, "rate limit exceeded", int(q))
+			return
+		}
 		if c.down.Load() {
 			http.Error(w, "indisponible", http.StatusBadGateway)
 			return
@@ -200,5 +205,16 @@ func TestCertify246MalformedTokenNotSent(t *testing.T) {
 	}
 	if c.calls.Load() != 0 {
 		t.Errorf("%d appel(s) à GET /user avec un jeton invalide", c.calls.Load())
+	}
+}
+
+// Quota de l'API (429, ou 403 « rate limit ») : panne, pas un refus du jeton — 503 pour un login connu, jamais 401 ni admission par le nom.
+func TestCertify246QuotaIsOutageNotDenial(t *testing.T) {
+	for _, st := range []int32{429, 403} {
+		c := newCert246(t, true)
+		c.quota.Store(st)
+		if resp := c.get("carol", "gho_quota000000000000000000000000000000"); resp.StatusCode != 503 {
+			t.Errorf("quota %d : %d, 503 attendu", st, resp.StatusCode)
+		}
 	}
 }
