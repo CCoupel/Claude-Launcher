@@ -34,6 +34,8 @@ Tests : `cd ng2 && go test ./ui/desktop -run ProjClaude287 -race -count=1 && GOO
 
 **Objectif** : dans Réglages › espace du projet › Exécution, la boîte « Connexion claude » est conforme à la maquette, sans saisir de jeton.
 
+> Rejeu requis depuis f17d691d (correction de deux écarts relevés par la QA agent en 8.1.0.7, déployer d'abord) : la pastille « ◆ sessions claude » (bulle au survol) est dans l'en-tête de la boîte ; pour la source « ton jeton (Mes paramètres) », l'empreinte tronquée et « collé le AAAA-MM-JJ » viennent de `claudeTokenStatus` (le statut du projet ne les expose pas) — jamais la valeur. Si cette lecture échoue, la ligne reste sans détail (accepté).
+
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
 | 1 | Session de B sur `https://coupel.net/claude-qualif/` : ouvrir un projet factice, Réglages › (projet) › Exécution | La boîte « Connexion claude » est présente, avec la pastille « sessions claude » | Boîte « Connexion claude » présente dans Réglages › projet `test` › Exécution (QUALIF 8.1.0.7, session ccoupel). **Écart** : pas de pastille « sessions claude » ; en-tête de boîte « claude setup-token · coffre » (capture `_work/test-plan/evidence/287-boite-connexion-claude-projet.jpg`) | OK avec réserve |
