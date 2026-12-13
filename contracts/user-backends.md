@@ -1891,7 +1891,15 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - supprimé avec le projet (`projectDelete`, étape idempotente) ;
   - suivi d'un déplacement ou d'un renommage : le dossier `<pid>` est renommé sous le verrou du coffre, dans la même
     action ;
-  - trace « introuvable » purgée (`projectPurge`) → jeton supprimé.
+  - trace « introuvable » purgée (`projectPurge`) → jeton supprimé : par la forme `{backend, catégorie, projet}`, ou par
+    la forme `{backend, projet}` (catégorie inconnue) dont les catégories viennent des traces effacées — le jeton de
+    chaque projet (backend, catégorie, nom) purgé, jamais celui d'un autre projet de même nom ;
+  - le déplacement suit aussi la **reprise** d'un déplacement inachevé (`projectMoveResume`) : le jeton est déplacé à la
+    dernière étape, comme au déplacement direct (opération idempotente, rejouable).
+  - **[Limites acceptées]** la propagation en direct n'atteint que les sessions des projets de backends à conteneur ; les
+    sessions tmux locales des projets de l'hôte (backend local) prennent le jeton **à la prochaine ouverture**, comme
+    pour le jeton de l'utilisateur. Le jeton déposé par un administrateur dans l'App commune (`adminclaude.go`, hors
+    espace d'identité) reste au niveau du compte : il n'est pas un jeton de projet.
 - **Consommation** : la consommation affichée reste celle du jeton de l'utilisateur (§4). Le jeton du projet n'est lu
   qu'à sa vérification.
 - **Méthodes** (§11) : `projectClaudeTokenStatus`, `projectClaudeTokenSet`, `projectClaudeTokenDelete`.
