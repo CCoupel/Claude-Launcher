@@ -780,7 +780,7 @@ async function refreshProject(path) {
   } else if (r && r.ok && Array.isArray(r.steps)) { // projet d'un utilisateur : réponse en fin d'appel (les évènements ont déjà mis le bandeau à jour) ; elle le retire et relit les cartes
     delete refreshBands[path];
     flashBrief((rowOf(path) || {}).name ? (rowOf(path).name + ' : ' + (r.started ? 'projet démarré, état relu' : 'état relu')) : 'projet rafraîchi', 4000);
-    call('select', { path }).then((c) => { delete cardsCache[path]; takeCards(c); }).catch(() => {});
+    call('select', { path }).then((c) => onSelectReply(c, (x) => { delete cardsCache[path]; takeCards(x); })).catch(() => {});
   }
 }
 
@@ -975,7 +975,7 @@ function select(path, opts) {
   const row = rowOf(path);
   if (path !== 'new' && row && row.kind === 'project') {
     showCardsOf(path, row.name);
-    call('select', { path }).then((c) => takeCards(c)).catch(() => {});
+    call('select', { path }).then((c) => onSelectReply(c)).catch(() => {});
     prefetchNeighbors(path);
     const v = S.views[path];
     if (v && opts && opts.showTab) showView(path);
@@ -1007,6 +1007,15 @@ function cardsSync(rows, cursor) {
   }
   if (S.cards && S.cards.path && !have.has(S.cards.path)) { S.cards = null; }
   return stale; // projet sélectionné à relire
+}
+// #260 : `select` sans cookie de client lisible est refusé nommément {ok:false, code:'client', msg} ; message en texte seul (bandeau d'erreur), jamais de valeur.
+// Le refus pose S.clientRefused : la ré-affirmation automatique (focus) s'arrête jusqu'à une sélection qui réussit (aucune boucle de select refusés).
+function selectRefusal(c) { return c && c.ok === false && c.code === 'client' ? String(c.msg || 'cookie du navigateur refusé') : ''; }
+function onSelectReply(c, afterOk) {
+  const bad = selectRefusal(c);
+  if (bad) { S.clientRefused = true; flash('⚠ ' + bad); return; }
+  S.clientRefused = false;
+  if (afterOk) afterOk(c); else takeCards(c);
 }
 function takeCards(c) {
   if (!c || !c.path) return;
@@ -1769,7 +1778,7 @@ function showView(id, focus) {
   renderTabs();
   if (id === 'leaders') leaders.layout();
   else { const v = S.views[id]; v.fit(); if (focus) v.focus(); }
-  if (id !== 'leaders' && S.cursor !== id) { S.cursor = id; call('select', { path: id }); renderTree(); }
+  if (id !== 'leaders' && S.cursor !== id) { S.cursor = id; call('select', { path: id }).then((c) => onSelectReply(c, () => {})).catch(() => {}); renderTree(); }
 }
 
 function focusTerminal() {
@@ -3388,9 +3397,10 @@ function selectionToAssert(cursor, rows) { return cursor && cursor !== 'new' && 
 let reassertAt = 0;
 function reassertSelection() {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  if (S.clientRefused) return; // refus « client » : pas de select automatique répété (une sélection explicite qui réussit lève l'arrêt)
   const p = selectionToAssert(S.cursor, S.snap && S.snap.rows); if (!p) return;
   const now = Date.now(); if (now - reassertAt < 2000) return; reassertAt = now;
-  call('select', { path: p }).then((c) => takeCards(c)).catch(() => {});
+  call('select', { path: p }).then((c) => onSelectReply(c)).catch(() => {});
 }
 window.addEventListener('focus', reassertSelection);
 document.addEventListener('visibilitychange', reassertSelection);
