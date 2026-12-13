@@ -236,3 +236,4 @@
 | ng2/ui/desktop/limits246_test.go | integration | ui/desktop | Limites par compte : bornes projets et en marche, compte sur tous les backends, refus limit-projects/limit-running avec liste, surcharge, admin limité, abaissement sans arrêt, course de deux ouvertures, instantané limits (#246) | feature | critical |
 | ng2/ui/desktop/access_csp246_test.go | integration | ui/desktop | CSP de /access-request : form-action 'self' et base-uri 'none' (revue sécurité LOT-1, #246) | feature | |
 | tests/procedures/limites/limites-246/ | procedure | ui/desktop | Limites de projets par compte : compteurs M3 B, refus avec liste et « Arrêter », limites par compte et abaissement (#246) | feature | |
+| ng2/chart_limits246_test.go | integration | main | Chart users.maxRunningProjects : défaut 5, bornes 1–1000, CL_USERS_MAX_RUNNING_PROJECTS, variable réservée (#246) | feature | |
