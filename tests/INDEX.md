@@ -243,3 +243,5 @@
 | ng2/chart_vault279_test.go | integration | main | Chart : Secret <release>-vault-key (lookup+keep), montage en lecture seule dans le seul launcher, CL_VAULT_KEY_FILE réservée (#279) | feature | |
 | tests/procedures/coffre/coffre-279/ | procedure | core | Coffre chiffré : Secret/montage/CLV1 (AGENT), migration et retour arrière (AGENT), clé changée ou absente (AGENT), vrai jeton + sauvegarde de la clé (HUMAIN) (#279) | feature | |
 | ng2/platform/dpapi279_test.go | integration | platform | DPAPI : non disponible hors Windows, aller-retour et entropie sous Windows (#279) | feature | |
+| ng2/ui/desktop/projclaude287_test.go | integration | ui/desktop | Jeton claude par projet : stockage chiffré CLV1 sous <pid>, résolution projet > utilisateur, propagation au seul projet, jeton illisible signalé, isolation, audit sans valeur, suppression avec le projet (#287) | feature | critical |
+| tests/procedures/jetons/jeton-projet-287/ | procedure | ui/desktop | Jeton claude par projet : boîte M4 A (AGENT, QA Chrome), vrai jeton (HUMAIN), chiffrement et cycle de vie sur QUALIF (AGENT) (#287) | feature | |
