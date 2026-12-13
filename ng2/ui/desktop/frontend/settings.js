@@ -2823,6 +2823,7 @@ function pjClaudeBox() {
   const box = () => stBox('Connexion claude', body, el('span', 'dim', 'claude setup-token · coffre'));
   if (C.loading) { body.appendChild(el('p', 'dim', 'Chargement…')); return box(); }
   if (!C.st) { body.appendChild(el('div', 'fe err', '✗ Jeton claude du projet : lecture impossible : ' + (C.err || 'erreur'))); return box(); }
+  if (C.st.ok === false) { body.appendChild(el('div', 'fe err', '✗ Jeton claude du projet : ' + String(C.st.msg || 'lecture refusée') + (C.st.code ? ' (' + C.st.code + ')' : ''))); return box(); } // refus nommé du serveur (projet introuvable, chemin invalide) : jamais présenté comme « aucun jeton »
   const v = pjclView(C.st);
   const w = el('span', 'stfont secwrap');
   const i = el('input', 'stin'); i.id = 'pjf-claude-token'; i.type = 'password'; i.autocomplete = 'off'; i.spellcheck = false;
@@ -2847,10 +2848,12 @@ function pjClaudeBox() {
   if (v.set) {
     hint.append('enregistré · empreinte SHA256 ' + (v.sha || '?') + (v.since ? ' · collé le ' + ghDay(v.since) + ' (' + clAgo(clMonthsSince(v.since)) + ')' : '') + ' · valable environ 1 an — jamais réaffiché : colle un nouveau jeton pour le remplacer · ');
     hint.appendChild(stBtn('Supprimer', () => pjclAct(async (c) => { const r = await call('projectClaudeTokenDelete', { path: c.path }); c.res = r && r.ok === false ? { err: r.msg || 'suppression refusée' } : { ok: 'Jeton claude du projet supprimé (retour à ton jeton de Mes paramètres).' }; }), 'danger'));
-  } else hint.textContent = 'aucun jeton propre : les sessions de ce projet utilisent ' + (v.src === 'user' ? 'ton jeton (Mes paramètres)' : v.src === 'hub' ? 'les identifiants du poste (hub)' : 'aucun jeton : claude demandera /login') + '.';
+  } else if (C.st.error) hint.textContent = 'état du jeton du projet inconnu : lecture du coffre en échec (voir ci-dessous).';
+  else hint.textContent = 'aucun jeton propre : les sessions de ce projet utilisent ' + (v.src === 'user' ? 'ton jeton (Mes paramètres)' : v.src === 'hub' ? 'les identifiants du poste (hub)' : 'aucun jeton : claude demandera /login') + '.';
   const f = stForm([['Jeton utilisé', used, 'ordre : ce projet › ton jeton (Mes paramètres) › poste (identifiants du hub) › aucun'], ['Jeton claude du projet', w, ''], ['', hint, ''],
     ['', el('span', 'dim', 'Sur ton poste : claude setup-token, puis colle le jeton (sk-ant-oat01-…). Il vaut environ 1 an ; regénérer un jeton révoque le précédent. Prioritaire sur ton jeton pour ce projet seulement ; supprimé avec le projet, déplacé avec lui ; stocké chiffré dans ton coffre (#279).'), '']]);
   f.classList.add('ghform'); body.appendChild(f);
+  if (C.st.error) body.appendChild(el('div', 'fe err', '✗ lecture du jeton du projet impossible : ' + String(C.st.error))); // texte du serveur, jamais une valeur
   if (v.unreadable) body.appendChild(el('div', 'fe err', '✗ jeton du projet illisible : ressaisis-le (repli sur ton jeton en attendant).'));
   if (C.res) body.appendChild(el('div', 'fe ' + (C.res.err ? 'err' : 'ok'), (C.res.err ? '✗ ' : '✓ ') + (C.res.err || C.res.ok)));
   if (C.err) body.appendChild(el('div', 'fe err', '✗ ' + C.err));
