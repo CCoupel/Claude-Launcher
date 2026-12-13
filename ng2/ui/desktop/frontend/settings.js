@@ -85,7 +85,7 @@ async function openSettings(project, page, focus) {
   if (!stAdmin() && ST_ADMIN_PAGES.includes(ST.page)) ST.page = 'backends'; // jamais d'espace Administration sans la capacité
   ST.space = stSpaceOf(ST.page);
   ST.result = null; ST.test = null;
-  ST.gh = null; ST.cl = null; ST.tls = null; ST.fieldErr = null; ST.pj = null; ST.docs = {}; ST.draft = null; ST.loading = true; ST.states = {}; ST.load = {}; // fenêtre affichée tout de suite, données ensuite
+  ST.gh = null; ST.cl = null; ST.pjcl = null; ST.tls = null; ST.fieldErr = null; ST.pj = null; ST.docs = {}; ST.draft = null; ST.loading = true; ST.states = {}; ST.load = {}; // fenêtre affichée tout de suite, données ensuite
   openModal((b) => {
     b.classList.add('wide');
     b.innerHTML = '';
@@ -1941,6 +1941,7 @@ function stPageProjet(p) {
   const ex = stForm(rows);
   S['pj-aff'].appendChild(layBox); // mise en page des panes : même composant pour l'admin et l'utilisateur
   S['pj-exe'].appendChild(stBox('Exécution', ex, el('span', 'dim', '')));
+  S['pj-exe'].appendChild(pjClaudeBox()); // #287 (M4 A) : boîte « Connexion claude » du projet
   { const ob = pjOptBox(pj); if (ob) S['pj-exe'].appendChild(ob); } // options du pod / conteneur (#275, M4)
   S['pj-exe'].appendChild(pjDelBox(pj, name)); // #344 : seul point d'entrée de la suppression (zone repliée, en bas de la page Exécution — GATE LOT-5)
   if (r.envTrust) { // #215 : environnement d'un dépôt cloné — état et « Revoir »
@@ -2790,4 +2791,69 @@ function accForget(a, verb) {
     c.body.appendChild(el('div', 'acinfo', 'Ses projets et ses données restent conservés. Décision journalisée.'));
     c.ok(a.state === 'rejected' ? 'Oublier le refus' : 'Effacer la trace', 'danger', async () => { await accDone(await accCall('accountForget', { id: a.id }), accSt()); });
   });
+}
+
+// ── Jeton claude propre à un projet (#287, M4 A) : boîte « Connexion claude » de l'onglet Exécution ──────────────────────────────────────
+// Contrat user-backends.md §8 / §11 : projectClaudeTokenStatus {path} -> {set, sha256, since, source: project|user|hub|none, unreadable?} ; projectClaudeTokenSet {path, token}
+// -> {ok, since} | {ok:false, msg} ; projectClaudeTokenDelete {path}. Même composant que la boîte « Claude » de Mes paramètres (clFormCheck, champ masqué vidé
+// dès l'envoi, œil grisé, jamais réaffiché). La valeur du jeton n'est jamais lue ni renvoyée ; texte seul (aucun innerHTML).
+const PJCL_SRC = { project: ['ce projet', 't-green'], user: ['ton jeton (Mes paramètres)', 't-green'], hub: ['poste (identifiants du hub)', 't-green'], none: ['aucun', 't-orange'] };
+function pjclView(st) {
+  st = st || {};
+  const src = PJCL_SRC[st.source] ? st.source : (st.set ? 'project' : 'none');
+  const since = st.since ? new Date(st.since) : null, valid = !!since && !isNaN(since.getTime());
+  return { src, label: PJCL_SRC[src][0], tone: PJCL_SRC[src][1], set: !!st.set, unreadable: !!st.unreadable, sha: st.sha256 || '', since: valid ? since : null };
+}
+async function pjclLoad() {
+  const C = ST.pjcl, path = C.path;
+  try { C.st = await call('projectClaudeTokenStatus', { path }); C.err = ''; } catch (e) { C.err = e.message; }
+  C.loading = false;
+  if (ST.pjcl === C && ST.page === 'pj-exe') stSafe('page', () => stRenderPage(true));
+}
+async function pjclAct(fn) {
+  const C = ST.pjcl; if (!C || C.busy) return; C.busy = true; stRenderPage();
+  try { await fn(C); } catch (e) { C.res = { err: e.message }; }
+  C.busy = false;
+  try { C.st = await call('projectClaudeTokenStatus', { path: C.path }); C.err = ''; } catch (e) { C.err = e.message; }
+  if (ST.pjcl === C) { stRenderPage(); stRenderFoot(); }
+}
+function pjClaudeBox() {
+  if (!ST.pjcl || ST.pjcl.path !== ST.project) { ST.pjcl = { path: ST.project, st: null, loading: true, busy: false, err: '', res: null }; pjclLoad(); }
+  const C = ST.pjcl, body = el('div', 'ghuser clbox');
+  const box = () => stBox('Connexion claude', body, el('span', 'dim', 'claude setup-token · coffre'));
+  if (C.loading) { body.appendChild(el('p', 'dim', 'Chargement…')); return box(); }
+  if (!C.st) { body.appendChild(el('div', 'fe err', '✗ Jeton claude du projet : lecture impossible : ' + (C.err || 'erreur'))); return box(); }
+  const v = pjclView(C.st);
+  const w = el('span', 'stfont secwrap');
+  const i = el('input', 'stin'); i.id = 'pjf-claude-token'; i.type = 'password'; i.autocomplete = 'off'; i.spellcheck = false;
+  i.placeholder = v.set ? 'saisir pour remplacer' : 'colle un jeton propre à ce projet (claude setup-token)';
+  const eye = el('button', 'eye'); eye.type = 'button'; eye.textContent = '👁'; eye.disabled = true; eye.title = 'révélation refusée : un jeton claude n\'est jamais réaffiché';
+  const send = stBtn('Enregistrer le jeton', () => {
+    const t = i.value.trim(); if (!t) return;
+    i.value = ''; // vidé dès l'envoi, jamais réaffiché
+    const bad = clFormCheck(t); // une clé API n'est jamais transmise ; le serveur reste l'autorité
+    if (bad) { C.res = { err: bad }; stRenderPage(); return; }
+    pjclAct(async (c) => {
+      const r = await call('projectClaudeTokenSet', { path: c.path, token: t });
+      c.res = !r || r.ok === false ? { err: (r && r.msg) || 'jeton refusé : rien n\'a été enregistré' } : { ok: 'Jeton claude du projet enregistré : pris à la prochaine ouverture, ou à la relance de claude dans les sessions ouvertes de ce projet.' };
+    });
+  }, 'pri');
+  send.disabled = !!C.busy;
+  i.addEventListener('keydown', (e) => { if (e.key === 'Enter') send.click(); });
+  w.append(el('span', 'ghfield'), i, send); w.firstChild.append(eye);
+  const used = el('span', ''); used.append(el('span', v.tone, v.label));
+  if (v.src === 'project' && v.sha) used.append(' · empreinte ' + v.sha + (v.since ? ' · enregistré le ' + ghDay(v.since) : ''));
+  const hint = el('span', '');
+  if (v.set) {
+    hint.append('enregistré · empreinte SHA256 ' + (v.sha || '?') + (v.since ? ' · collé le ' + ghDay(v.since) + ' (' + clAgo(clMonthsSince(v.since)) + ')' : '') + ' · valable environ 1 an — jamais réaffiché : colle un nouveau jeton pour le remplacer · ');
+    hint.appendChild(stBtn('Supprimer', () => pjclAct(async (c) => { const r = await call('projectClaudeTokenDelete', { path: c.path }); c.res = r && r.ok === false ? { err: r.msg || 'suppression refusée' } : { ok: 'Jeton claude du projet supprimé (retour à ton jeton de Mes paramètres).' }; }), 'danger'));
+  } else hint.textContent = 'aucun jeton propre : les sessions de ce projet utilisent ' + (v.src === 'user' ? 'ton jeton (Mes paramètres)' : v.src === 'hub' ? 'les identifiants du poste (hub)' : 'aucun jeton : claude demandera /login') + '.';
+  const f = stForm([['Jeton utilisé', used, 'ordre : ce projet › ton jeton (Mes paramètres) › poste (identifiants du hub) › aucun'], ['Jeton claude du projet', w, ''], ['', hint, ''],
+    ['', el('span', 'dim', 'Sur ton poste : claude setup-token, puis colle le jeton (sk-ant-oat01-…). Il vaut environ 1 an ; regénérer un jeton révoque le précédent. Prioritaire sur ton jeton pour ce projet seulement ; supprimé avec le projet, déplacé avec lui ; stocké chiffré dans ton coffre (#279).'), '']]);
+  f.classList.add('ghform'); body.appendChild(f);
+  if (v.unreadable) body.appendChild(el('div', 'fe err', '✗ jeton du projet illisible : ressaisis-le (repli sur ton jeton en attendant).'));
+  if (C.res) body.appendChild(el('div', 'fe ' + (C.res.err ? 'err' : 'ok'), (C.res.err ? '✗ ' : '✓ ') + (C.res.err || C.res.ok)));
+  if (C.err) body.appendChild(el('div', 'fe err', '✗ ' + C.err));
+  body.appendChild(el('div', 'hint', 'Le jeton s\'enregistre par son bouton, tout de suite ; « Enregistrer » ne vaut que pour les autres champs.'));
+  return box();
 }
