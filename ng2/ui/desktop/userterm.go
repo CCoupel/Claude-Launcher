@@ -206,7 +206,7 @@ func (t *projTerm) prepareUser() error {
 		case <-octx.Done():
 		}
 	}()
-	oio, ghNotes := uo.u.userOpenIO(uo.cat, uo.nm, core.CtrOpenIO{
+	oio, ghNotes := uo.u.userOpenIO(uo.backend, uo.cat, uo.nm, core.CtrOpenIO{
 		Ctx:   octx,
 		Out:   t,
 		In:    bufio.NewReader(&lineReader{t: t}),

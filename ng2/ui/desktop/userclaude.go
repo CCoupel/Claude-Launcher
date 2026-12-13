@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -138,4 +139,138 @@ func (u *userSpace) propagateClaudeToken(tok string) {
 			}
 		}
 	}()
+}
+
+// ── jeton claude PROPRE à un projet (#287, contracts/user-backends.md §8 « Jeton claude propre à un projet ») ─────────────────────────────────────────────────
+
+// claudeForOpenProject : le jeton claude de l'ouverture d'un projet — celui du projet s'il existe et se lit, sinon celui de l'utilisateur (claudeForOpen). Un jeton
+// de projet illisible (clé changée) n'est pas remplacé en silence : note nommée, puis repli sur l'utilisateur.
+func (u *userSpace) claudeForOpenProject(backend, cat, nm string) (token string, notes []string) {
+	ps := u.sp.ClaudeProjectStore(backend, cat, nm)
+	tok, err := ps.ReadClaudeToken()
+	if err == nil && tok != "" {
+		if info, _ := ps.ClaudeTokenStatus(); !info.Since.IsZero() && time.Since(info.Since) > core.ClaudeTokenOld {
+			notes = append(notes, claudeOldMsg)
+		}
+		return tok, notes
+	}
+	tok, notes = u.claudeForOpen()
+	if err != nil {
+		notes = append([]string{"jeton du projet illisible : ressaisis-le"}, notes...)
+	}
+	return tok, notes
+}
+
+// projectClaudeStatus : {set, source: project|user|hub|none, sha256?, since?, unreadable?} — la source EFFECTIVE à la prochaine ouverture ; jamais la valeur.
+func (u *userSpace) projectClaudeStatus(backend, cat, nm string) map[string]any {
+	info, err := u.sp.ClaudeProjectStore(backend, cat, nm).ClaudeTokenStatus()
+	out := map[string]any{"set": info.Set, "source": "none"}
+	switch {
+	case info.Set:
+		out["source"], out["sha256"] = "project", info.SHA256
+		if !info.Since.IsZero() {
+			out["since"] = info.Since.UTC().Format(time.RFC3339)
+		}
+		return out
+	case err != nil && errors.Is(err, core.ErrVaultUnreadable):
+		out["unreadable"] = true // repli sur le jeton de l'utilisateur, dit à l'interface
+	case err != nil:
+		out["error"] = core.ScrubMessage(err.Error())
+	}
+	if t, uerr := u.sp.ReadClaudeToken(); uerr == nil && t != "" {
+		out["source"] = "user"
+	} else if core.HubClaudeLogin() {
+		out["source"] = "hub"
+	}
+	return out
+}
+
+// effectiveClaudeToken : le jeton que recevrait une session du projet maintenant ("" : aucun).
+func (u *userSpace) effectiveClaudeToken(backend, cat, nm string) string {
+	tok, _ := u.claudeForOpenProject(backend, cat, nm)
+	return tok
+}
+
+// propagateProjectClaude : pose (ou retire, tok vide) CLAUDE_CODE_OAUTH_TOKEN dans la session tmux du SEUL projet s'il est en marche (p : sa ligne de découverte relue par
+// owned, e : le moteur de sa machine), en tâche de fond sous le plafond d'exec (jamais de démarrage). Le claude déjà lancé garde l'ancienne valeur ; la relance prend
+// la nouvelle.
+func (u *userSpace) propagateProjectClaude(e core.Engine, p core.UserProject, tok string) {
+	if !p.Running || p.Object == "" || e.B.Name == "" {
+		return
+	}
+	// synchrone (un seul exec, sous le plafond) : au retour, la session du projet porte déjà le nouveau jeton — jamais une pose tardive qui croiserait l'ouverture d'un autre projet
+	if rel, gerr := u.gateOf().AcquireExec(u.sp.ID); gerr == nil {
+		defer rel()
+		_ = e.SetSessionClaudeToken(p.Object, tok)
+	}
+}
+
+// projectClaudeCall : projectClaudeTokenStatus | projectClaudeTokenSet | projectClaudeTokenDelete.
+func (u *userSpace) projectClaudeCall(c webCall, method string, raw json.RawMessage) (any, error) {
+	var in struct {
+		Path  string `json:"path"`
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, fmt.Errorf("%s : arguments invalides", method)
+	}
+	token := in.Token
+	in.Token = ""
+	bn, cat, nm, err := core.ParseUserProjectID(in.Path)
+	if err != nil || core.CheckUserBackendName(bn) != nil || core.ValidUserProjectName(cat) != "" || core.ValidUserProjectName(nm) != "" {
+		return refusal("path", "invalid", "identifiant de projet invalide"), nil
+	}
+	var eng core.Engine
+	var proj core.UserProject
+	if _, isHost := u.hostProjectDir(bn, cat, nm); !isHost { // un projet de SON espace seulement
+		var ok bool
+		if eng, proj, ok = u.owned(in.Path); !ok {
+			return refusal("path", "invalid", "projet introuvable"), nil
+		}
+	}
+	fail := func(msg string) (any, error) { return map[string]any{"ok": false, "msg": core.ScrubMessage(msg)}, nil }
+	st := u.sp.ClaudeProjectStore(bn, cat, nm)
+	switch method {
+	case "projectClaudeTokenStatus":
+		return u.projectClaudeStatus(bn, cat, nm), nil
+	case "projectClaudeTokenSet":
+		if msg := core.ClaudeTokenForm(token); msg != "" { // forme refusée AVANT tout réseau et sans compter dans le plafond des vérifications
+			return fail(msg)
+		}
+		if msg := u.admitVerify(time.Now()); msg != "" {
+			return map[string]any{"ok": false, "code": "rate", "status": 429, "msg": msg}, nil
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		since, serr := st.ClaudeTokenSet(ctx, token, core.SecretWrite{Source: "navigateur", User: c.userLabel()})
+		token = ""
+		if serr != nil {
+			return fail(serr.Error())
+		}
+		u.propagateProjectClaude(eng, proj, u.effectiveClaudeToken(bn, cat, nm))
+		u.projectClaudeAudit(c, "set", cat+"/"+nm)
+		u.pushState()
+		return map[string]any{"ok": true, "since": since.Format(time.RFC3339)}, nil
+	case "projectClaudeTokenDelete":
+		if derr := st.ClaudeTokenDelete(core.SecretWrite{Source: "navigateur", User: c.userLabel()}); derr != nil {
+			return fail(derr.Error())
+		}
+		u.propagateProjectClaude(eng, proj, u.effectiveClaudeToken(bn, cat, nm)) // retour au jeton de l'utilisateur (ou aucun)
+		u.projectClaudeAudit(c, "delete", cat+"/"+nm)
+		u.pushState()
+		return map[string]any{"ok": true}, nil
+	}
+	return nil, fmt.Errorf("%s : %s", method, msgNoSpaceMethod)
+}
+
+// projectClaudeAudit : user.vault.set | user.vault.delete {kind: claude-project, project} — jamais la valeur (§8).
+func (u *userSpace) projectClaudeAudit(c webCall, action, project string) {
+	if u.audit == nil {
+		return
+	}
+	role := ""
+	if c.User != nil {
+		role = c.User.Role
+	}
+	u.audit(core.AuditEntry{User: u.login, Role: role, Method: "user.vault." + action, Kind: "claude-project", Project: project, OK: true})
 }

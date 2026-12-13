@@ -290,6 +290,9 @@ func (u *userSpace) hostProjectMove(a userProjArgs, cat, name, dir string) (any,
 		return refusal("", "invalid", err.Error()), nil
 	}
 	r := core.MoveProject(env, dir, core.MoveTarget{Base: root, Category: nc, NewCategory: a.NewCategory, Name: nn})
+	if r.OK { // le jeton claude du projet suit son déplacement (#287)
+		_ = u.sp.ClaudeProjectMove(core.HostBackendName, cat, name, core.HostBackendName, nc, nn)
+	}
 	out := u.moveResult(r)
 	if m, ok := out.(map[string]any); ok && r.OK {
 		m["path"] = core.UserProjectID(core.HostBackendName, nc, nn) // l'interface suit l'identifiant, pas le chemin du disque
@@ -572,15 +575,16 @@ func (u *userSpace) hostCategoriesRoot() (string, bool) {
 // userOpenIO : ce qui est commun à toute ouverture d'un projet d'identité dans un conteneur — fenêtre, web et hub tmux (UNE règle) : commande de démarrage, environnement
 // de session, reprise, jetons GitHub / Claude de l'identité. io porte déjà le contexte, la sortie, l'entrée, la taille et le choix du propriétaire. notes : avertissements
 // à montrer à l'utilisateur (jamais de valeur secrète).
-func (u *userSpace) userOpenIO(cat, nm string, io core.CtrOpenIO) (core.CtrOpenIO, []string) {
+func (u *userSpace) userOpenIO(backend, cat, nm string, io core.CtrOpenIO) (core.CtrOpenIO, []string) {
 	gh, ghNotes := u.githubForOpen()
-	ct, ctNotes := u.claudeForOpen()
+	ct, ctNotes := u.claudeForOpenProject(backend, cat, nm)
 	ghNotes = append(ghNotes, ctNotes...)
 	ucfg := u.config() // la configuration de SON espace, jamais celle de l'admin (§7 bis)
 	io.Start = func() []byte { return []byte(core.UserStartCommandWith(cat, nm, ucfg.ClaudeOptions)) }
 	io.SessionEnv = append(ucfg.UserSessionEnv(), core.UserBrowserSessionEnv(u.loginName(), cat, nm)...) // + où lire les fichiers du projet (#284, parité avec l'admin)
 	io.Resume = &ucfg
 	io.GithubToken, io.ClaudeToken = gh, ct
+	io.ClaudeTokenFn = func() string { return u.effectiveClaudeToken(backend, cat, nm) } // un jeton posé pendant l'ouverture est appliqué à la session (#287)
 	if _, skipped := ucfg.UserSessionEnvReport(); len(skipped) > 0 { // jamais écartées en silence
 		ghNotes = append(ghNotes, "variables d'environnement ignorées (nom réservé ou valeur invalide) : "+strings.Join(skipped, ", "))
 	}

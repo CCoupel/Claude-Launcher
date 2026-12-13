@@ -1267,6 +1267,9 @@ func (u *userSpace) projectPurge(a userProjArgs) (any, error) {
 	if perr != nil { // une erreur de lecture ou d'écriture des traces n'est PAS « rien à purger » : elle est dite
 		return refusal("", "io", "traces illisibles ou non inscriptibles : "+core.ScrubMessage(perr.Error())), nil
 	}
+	if cat != "" { // trace purgée : le jeton claude du projet aussi (#287)
+		_ = u.sp.ClaudeProjectDelete(bn, cat, name, core.SecretWrite{Source: "navigateur"})
+	}
 	if n == 0 { // la ligne affichée n'a plus de trace (déjà purgée, ou liste périmée) : succès idempotent, la liste est relue — jamais un refus muet
 		u.pushWarm() // la ligne disparaît tout de suite (les traces sont relues sur disque à chaque état) ; sans lecture ni commande vers le backend
 		return map[string]any{"ok": true, "msg": "aucune trace à purger (déjà purgée) ; la liste est relue"}, nil
@@ -1519,7 +1522,12 @@ func (u *userSpace) projectMove(a userProjArgs) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	return u.moveResult(u.sp.MoveProjectJournaled(ctx, e, cat, name, nc, nn)), nil
+	r := u.sp.MoveProjectJournaled(ctx, e, cat, name, nc, nn)
+	if r.OK { // le jeton claude du projet suit son déplacement (#287)
+		bn := a.Path[:strings.Index(a.Path, "/")]
+		_ = u.sp.ClaudeProjectMove(bn, cat, name, bn, nc, nn)
+	}
+	return u.moveResult(r), nil
 }
 
 // moveResult : réponse de projectMove / projectMoveResume / projectMoveAbort (même forme que le déplacement de l'admin).
@@ -1671,6 +1679,11 @@ func (u *userSpace) projectDelete(a userProjArgs) (any, error) {
 		return refusal("path", "invalid", "projet introuvable"), nil
 	}
 	res := core.Delete(context.Background(), t, core.DeleteRequest{Token: a.Token, DeleteStorage: a.DeleteStorage, AcceptUnverified: a.AcceptUnverified, ConfirmName: a.ConfirmName})
+	if res.OK { // le jeton claude du projet part avec lui (#287) ; idempotent, jamais un échec de la suppression
+		if bn, cat, name, err := core.ParseUserProjectID(a.Path); err == nil {
+			_ = u.sp.ClaudeProjectDelete(bn, cat, name, core.SecretWrite{Source: "navigateur"})
+		}
+	}
 	u.invalidate()
 	u.pushState()
 	return res, nil

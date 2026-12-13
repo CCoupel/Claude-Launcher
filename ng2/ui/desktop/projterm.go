@@ -393,7 +393,7 @@ func (t *projTerm) fsPath() string {
 // hostClaudeToken : jeton claude collé du compte qui ouvre un projet de l'HÔTE — celui de l'identité de l'instance (coffre), ou, pour un onglet de la coque, celui de l'admin connecté.
 func (t *projTerm) hostClaudeToken() string {
 	if t.user != nil {
-		tok, _ := t.user.u.claudeForOpen()
+		tok, _ := t.user.u.claudeForOpenProject(t.user.backend, t.user.cat, t.user.nm)
 		return tok
 	}
 	return t.a.adminTokenForOpen(t.path)
