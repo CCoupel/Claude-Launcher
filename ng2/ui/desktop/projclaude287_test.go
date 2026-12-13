@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -359,5 +360,33 @@ func TestProjClaude287DeletedWithProject(t *testing.T) {
 	}
 	if _, err := os.Stat(d); err == nil {
 		t.Error("jeton du projet resté après la suppression du projet")
+	}
+}
+
+// Purge d'une trace « introuvable » (projectPurge) : le jeton du projet est supprimé avec elle ; celui d'un autre projet et celui de l'utilisateur restent.
+func TestProjClaude287PurgeRemovesProjectToken(t *testing.T) {
+	fakeUsage287(t, 200)
+	u := ut4Start(t)
+	sp, _ := core.NewIdentity("github-1111")
+	for _, p := range []string{"proj", "autre"} {
+		if err := sp.RecordTrace(core.Trace{Backend: "d", Kind: "docker", Object: "cl-" + p, Project: p, Category: "cat"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{"proj", "autre"} { // projet « introuvable » (trace seule) : le jeton est posé directement dans le coffre, comme avant la perte de l'objet
+		if _, err := sp.ClaudeProjectStore("d", "cat", p).ClaudeTokenSet(context.Background(), projTok287, core.SecretWrite{Source: "test"}); err != nil {
+			t.Fatalf("jeton de %s : %v", p, err)
+		}
+	}
+	dProj := projVault287(t)
+	dAutre := filepath.Join(filepath.Dir(dProj), pid287("d", "cat/autre"))
+	if r := u.do(t, "alice", "projectPurge", map[string]any{"path": "d/cat/proj"}); r["ok"] != true {
+		t.Fatalf("projectPurge : %v", r)
+	}
+	if _, err := os.Stat(dProj); err == nil {
+		t.Error("jeton du projet purgé resté dans le coffre")
+	}
+	if _, err := os.Stat(dAutre); err != nil {
+		t.Errorf("jeton de l'autre projet touché : %v", err)
 	}
 }
