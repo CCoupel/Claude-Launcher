@@ -45,7 +45,7 @@ func ms281Setup(t *testing.T, mode string, withPAT, withOAuth bool, res func() (
 	if withPAT {
 		d := filepath.Join(sp.VaultDir(), "_github")
 		_ = os.MkdirAll(d, 0o700)
-		if err := os.WriteFile(filepath.Join(d, "token"), []byte(ms281PAT+"\n"), 0o600); err != nil {
+		if err := core.VaultWriteForTest(sp.VaultDir(), filepath.Join(d, "token"), []byte(ms281PAT+"\n")); err != nil {
 			t.Fatal(err)
 		}
 	}

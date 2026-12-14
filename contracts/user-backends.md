@@ -45,7 +45,7 @@
 ```
 <racine>/.config/claude-launcher-ng2/users/<uid>/     (0700 ; <uid> = "github-<id numérique>" — P2)
 ├── backends.yaml      backends de l'utilisateur (k8s, docker, podman), images et défauts — §3
-├── vault/             identifiants des backends (vault/<backend>/), PAT GitHub (vault/_github/token, §8), clé d'approbation (§6 bis), EN CLAIR 0600 (§7)
+├── vault/             identifiants des backends (vault/<backend>/), PAT GitHub (vault/_github/token, §8), clé d'approbation (§6 bis) : jetons et clé d'approbation **chiffrés** (`CLV1`, §7), identifiants des backends (kubeconfig, TLS) en clair 0600 (P6)
 ├── config.json        réglages **globaux** de l'utilisateur : affichage, choix du jeton GitHub (§8), section `conf` (§7 bis)
 ├── env.yaml           ajouts communs aux conteneurs de l'utilisateur (onglet Conteneurs, §7 bis)
 └── traces.json        trace des projets vus (§5) — seul résidu lié aux projets
@@ -414,8 +414,8 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
     - injoignable → refus « non vérifié, rien n'a été enregistré ».
   - Ensuite, il n'est **jamais réaffiché**. État affiché : `{set, sha256 (8+4), since}` (« enregistré · empreinte ·
     collé le … · valable environ 1 an ») ; `claudeTokenDelete` le supprime.
-  - Stockage : `vault/_claude/token` (`0600`, pas de lien, **en clair : #279**, risque écrit dans l'aide, `saas.md` et
-    `secrets.md`) ; `vault/_claude/meta.json` (date, empreinte), lu avec `Lstat`.
+  - Stockage : `vault/_claude/token` et `vault/_claude/meta.json` (date, empreinte), `0600`, pas de lien, lus avec
+    `Lstat`. **[CHANGED v8.1.0, #279]** chiffrés au repos (`CLV1`, §7 « Chiffrement au repos des jetons »).
 - **Lecture (requête minimale, résultat de l'essai S0)** :
   - **Requête** : `POST https://api.anthropic.com/v1/messages`.
     - En-têtes : `Authorization: Bearer <jeton>`, `anthropic-version: 2023-06-01`, `anthropic-beta: oauth-2025-04-20`.
@@ -476,7 +476,7 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   - **Jeton par compte admin (PA1, recommandation retenue en attendant la réponse)**, dans le coffre du compte :
     - `<config>/admins/<compte>/vault/_claude/`, où `<compte>` = `github-<id>` pour un login de `auth.admins`, ou
       `local-admin` pour `admin@local` ;
-    - même forme de fichiers que `users/<uid>/vault/_claude/`, mêmes règles (`0600`, `Lstat`, en clair : #279) ;
+    - même forme de fichiers que `users/<uid>/vault/_claude/`, mêmes règles (`0600`, `Lstat`, chiffrés `CLV1` : #279) ;
     - les autres réglages de l'espace `_admin` restent communs (racine).
   - **Ce que l'admin a en plus** : les identifiants du hub (`.credentials.json` du `.claude` commun, obtenus par
     `/login`).
@@ -1371,7 +1371,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - audit `env.approve` (projet, origine `ui-save`, condensés, sans contenu).
 - **Limites** :
   - perte ou rotation de la clé → toutes les approbations sont redemandées (échec sûr) ;
-  - le coffre étant en clair (P14), qui lit la racine peut forger une approbation. Mais il a déjà les identifiants des
+  - le coffre étant en clair (P14 ; les jetons et `approval.key` sont chiffrés depuis la v8.1.0, §7 : une clé maîtresse hors racine est alors requise), qui lit la racine peut forger une approbation. Mais il a déjà les identifiants des
     backends ;
   - le fichier est versionnable par erreur : exclu de git (`.git/info/exclude`, comme le dossier d'attention).
 
@@ -1415,11 +1415,12 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   pour chaque fichier trié : nom ‖ sha256)`, `hmac.Equal`, clé créée en `O_EXCL`, une seule lecture des octets hachés
   puis analysés.
 
-## 7. Coffre de l'utilisateur **[NEW]** (P14 : en clair)
+## 7. Coffre de l'utilisateur **[NEW, CHANGED v8.1.0]** (P14 ; **jetons chiffrés au repos en v8.1.0**, #279)
 
 - `users/<uid>/vault/<backend>/` **en clair**, `0700` / `0600`, comme le coffre actuel de l'admin (risque accepté
   v6.5.0) : lisible par les administrateurs du stockage partagé et dans les instantanés MooseFS.
-- **Dette assumée** : chiffrement au repos (clé hors racine) dans une prochaine version (issue de suivi proposée).
+- **[CHANGED v8.1.0]** ~~Dette assumée~~ : les **jetons** sont chiffrés au repos (ci-dessous). kubeconfig, certificats
+  et clés TLS restent en clair (décision P6, risque accepté).
 - **Création** : le coffre d'un nouveau backend est écrit **dans la même action** que sa déclaration (`userBackendAdd`, §3),
   tout ou rien ; ensuite, remplacement et suppression par `backendSecretSet` / `backendSecretDelete`. Un coffre orphelin
   (sans déclaration) est repris à la création ou purgé au retrait (§3) ; le retrait supprime déclaration et coffre
@@ -1433,6 +1434,76 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   navigateur ; passé à `kubectl` (`--kubeconfig`) ou `docker` (`--tls*`) par **le chemin du fichier dans le coffre**, sans
   copie temporaire (décision security et revue LOT-3.1 : jamais de contenu dans `argv` ni dans l'environnement ; droits et
   absence de lien vérifiés à chaque usage).
+
+### Chiffrement au repos des jetons **[NEW v8.1.0, #279]** (décisions P5, P6 ; maquette M6 A)
+
+- **Liste fermée** des fichiers chiffrés, chemins relatifs à `users/<identité>/vault/` :
+  - `_claude/token`, `_claude/meta.json` ;
+  - `_claude/projects/<pid>/token`, `_claude/projects/<pid>/meta.json` ;
+  - `_github/token`, `_github/meta.json` ;
+  - `approval.key`.
+  - Aucun autre fichier n'est chiffré ni interprété comme `CLV1`. Restent **en clair** (`0600`, inchangés) :
+    `<backend>/kubeconfig`, `<backend>/{ca,cert,key}.pem` et tout secret de backend, que `kubectl` et `docker` lisent
+    par chemin.
+- **Clé maîtresse** : source, chemin, format et droits par mode dans `launcher-env.md` (section v8.1.0) : Secret
+  Kubernetes, fichier hors racine sur le hub Linux, DPAPI sous Windows ; `CL_VAULT_KEY_FILE` prime.
+- **Clé par identité** : `HKDF-SHA256(IKM = clé maîtresse, salt = "claude-launcher-ng2 vault v1", info = "identity:" +
+  <identité>)` → 32 octets (`crypto/hkdf`). Un fichier copié dans le coffre d'une autre identité ne se déchiffre pas.
+- **Format d'un fichier chiffré** (binaire) :
+
+  | Octets | Contenu |
+  |---|---|
+  | 0–3 | `CLV1` (ASCII) |
+  | 4–11 | `kid` : identifiant de la clé maîtresse (`launcher-env.md`) |
+  | 12–23 | nonce de 12 octets, tiré de `crypto/rand` à **chaque** écriture |
+  | 24– | texte chiffré AES-256-GCM, suivi de l'étiquette de 16 octets |
+
+  - **AAD** = `CLV1` ‖ `kid` ‖ chemin relatif au coffre, séparateur `/` (ex. `_claude/token`). Un fichier déplacé
+    dans le coffre ne se déchiffre pas.
+  - Le texte clair fait 64 Kio au plus. Écriture par `WriteFileAtomic` en `0600`, sous le verrou existant du coffre.
+- **Lecture** :
+  - un fichier de la liste fermée qui commence par `CLV1` est déchiffré ;
+  - échec (étiquette invalide, `kid` différent, clé absente) → erreur nommée « jeton illisible (clé du coffre changée
+    ou fichier altéré) : ressaisis-le », jamais de repli sur le contenu brut ;
+  - un fichier sans `CLV1` est lu en clair **seulement tant que le coffre n'est pas marqué chiffré** (migration en cours,
+    coffre 8.0.0), puis chiffré à la migration ;
+  - **coffre tenu pour chiffré** : marqueur présent **ou** un autre fichier de la liste fermée déjà `CLV1` (supprimer le
+    marqueur ne rétrograde pas) ; un clair rencontré alors est refusé, avec audit `vault.plaintext.refused` (un par fichier
+    et par processus, sans valeur) ; `migrate vault --encrypt` qui chiffre un tel clair avertit et audite
+    `vault.plaintext.encrypted` ; la migration du démarrage ne se lance que tenant le verrou d'instance (jamais pendant
+    `--decrypt`) ;
+  - **marqueur** `users/<identité>/vault/.encrypted` : posé quand plus aucun fichier de la liste fermée n'est en clair
+    (fin de migration, ou écriture d'un jeton), retiré par `migrate vault --decrypt`. **Marqueur présent**, un fichier de
+    la liste fermée en clair est **refusé** (erreur nommée « fichier en clair dans un coffre chiffré (altéré ?) :
+    ressaisis-le », audit `vault.plaintext.refused` à la migration) : sinon un écrivain du coffre remplacerait un jeton
+    ou `approval.key` par un clair de son choix et l'intégrité de GCM serait neutralisée. Le démarrage ne chiffre pas un
+    tel clair ; seul `migrate vault --encrypt` (décision explicite de l'administrateur) le fait. Limite : qui peut aussi
+    supprimer le marqueur rétrograde le coffre ; la protection est celle des droits du coffre ;
+  - **clé maîtresse absente** : la clé n'est créée (hub, poste) que **si aucun fichier chiffré n'existe** (création
+    initiale) ; sinon refus nommé « clé du coffre introuvable », rien n'est écrit. Seule la **ressaisie explicite d'un
+    jeton** par la personne peut remplacer une clé perdue (les jetons chiffrés par l'ancienne sont alors à ressaisir,
+    avertissement journalisé). `approval.key` n'est **jamais** régénérée sans clé maîtresse ; avec une clé présente mais
+    changée, elle est régénérée (les approbations se redemandent), audit `vault.approval.regenerated` ;
+  - le chemin de la clé n'est jamais montré à l'utilisateur (journal du serveur seulement) ;
+  - contrôles inchangés : pas de lien, droits au plus `0600`.
+- **Migration** au démarrage du launcher, et par `migrate vault --encrypt` :
+  - pour chaque coffre `users/*/vault/`, chaque fichier de la liste fermée encore en clair est chiffré en place, sous
+    le verrou du coffre ;
+  - idempotente, reprise possible après interruption, un fichier à la fois (écriture atomique) ;
+  - un échec sur un fichier est journalisé et n'arrête pas le démarrage ;
+  - audit `vault.migrate {identity, encrypted, failed}`, en nombres seulement.
+  - **retour arrière** : `migrate vault --decrypt` n'a lieu que launcher arrêté : verrou d'instance `<config>/instance.lock`
+    **et** preuve de vie `<config>/instance.alive` (réécrite toutes les 10 s, tenue pour récente 30 s) ; le verrou de
+    fichier seul n'est pas fiable sur tous les stockages partagés (`flock` incohérent entre hôtes), d'où la seconde
+    preuve ; verrou inutilisable = launcher tenu pour en marche.
+  - la clé maîtresse est utilisée telle quelle comme entrée de HKDF (pas d'étirement) : fournir une clé **aléatoire d'au
+    moins 32 caractères** (celle créée par le launcher fait 64 caractères alphanumériques).
+- **Retour arrière** : `migrate vault --decrypt` (`launcher-env.md`). Une 8.0.0 qui lit un jeton chiffré le voit
+  comme invalide (forme refusée) : **[BREAKING]**.
+- **Perte de la clé** : les jetons sont perdus et l'utilisateur les ressaisit. Rien d'autre n'est perdu (projets,
+  backends, kubeconfig). Procédure par mode dans `docs/` (doc-updater).
+- **Non-objectifs** : pas de chiffrement des kubeconfig ni des certificats, pas de rotation de clé en v8.1.0 (le `kid`
+  la prépare), pas de protection contre un administrateur du pod qui lit la clé montée.
 
 ## 7 bis. Configuration de l'utilisateur = configuration de l'admin filtrée **[NEW #281, cycle 2]**
 
@@ -1785,16 +1856,62 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   le disque hors tmpfs éphémère, le manifeste ni le `docker create -e`).
   - Il est pris à la prochaine ouverture ; un changement passe aux nouveaux panes par `set-environment` (P4).
   - Canari de test sur toutes les sorties.
-- **Un seul jeton, global à l'utilisateur (décision utilisateur, PJ1 annulée)** : le même jeton est injecté dans
-  **toutes** les sessions de projet de l'utilisateur, sur tous ses backends.
-  - Il n'y a **ni réglage par projet, ni « connexion propre au projet », ni priorité** entre sources.
-  - Un jeton par projet est un besoin reporté (issue dédiée, plus tard).
+- **[CHANGED v8.1.0, #287]** ~~Un seul jeton, global à l'utilisateur~~ : un projet peut avoir **son propre jeton**,
+  prioritaire. Ordre : jeton du projet > jeton de l'utilisateur > identifiants du poste (mode poste). Voir « Jeton
+  claude propre à un projet » ci-dessous.
 - **Jeton absent ou refusé** : la session s'ouvre quand même, sans `CLAUDE_CODE_OAUTH_TOKEN`, et claude demandera
   `/login`. Bandeau (composant d'alertes, orange, non cliquable) :
   - absent → « claude sans jeton : colle un jeton (claude setup-token) dans Réglages › Launcher › Consommation » ;
   - refusé (`401` au dernier relevé de consommation) → « jeton claude refusé ou expiré : recrée-le » ;
   - 11 mois après le collage → « jeton claude créé il y a 11 mois : à renouveler ».
 - Aucun écran de projet ne change : la source est le jeton de l'utilisateur, affiché dans sa boîte « Claude » (§4).
+
+### Jeton claude propre à un projet **[NEW v8.1.0, #287]** (maquette M4 A)
+
+- **Où** : boîte « Connexion claude » de l'onglet « Exécution » des réglages du projet. C'est le composant de la boîte
+  « Claude » de « Mes paramètres » (§4), avec la même procédure affichée, la même vérification, les mêmes refus nommés
+  et le même plafond des dépôts (60/min).
+- **Stockage** : `vault/_claude/projects/<pid>/token` et `meta.json`, chiffrés (`CLV1`, §7).
+  - `<pid>` = 16 premiers caractères hexadécimaux de `SHA-256(<backend> "\x00" <catégorie>/<projet>)` : aucun nom de
+    projet en clair dans le coffre.
+  - `meta.json` : `{since, sha256, backend, project}`, chiffré lui aussi.
+- **Résolution** à l'ouverture d'une session du projet :
+  1. jeton du projet, s'il est présent et lisible ;
+  2. sinon, jeton de l'utilisateur (§4) ;
+  3. sinon, en mode poste, identifiants du poste (`.credentials.json` du `.claude` de l'identité) ;
+  4. sinon, aucun jeton (bandeau « claude sans jeton », ci-dessus).
+  - Un jeton de projet illisible (clé changée, §7) n'est pas remplacé en silence par celui de l'utilisateur : bandeau
+    « jeton du projet illisible : ressaisis-le », puis repli sur l'utilisateur.
+- **Injection** : `CLAUDE_CODE_OAUTH_TOKEN` par le canal unique (§8). Jamais écrit sur le stockage du backend, dans le
+  manifeste, le `docker create -e`, `argv` ou l'URL de l'exec.
+- **Propagation** : `projectClaudeTokenSet` / `projectClaudeTokenDelete` posent ou retirent le jeton par
+  `set-environment` (ou `-r`), seulement dans les sessions **de ce projet**. claude le prend à sa relance (pastille
+  « sessions claude »).
+- **Cycle de vie** :
+  - supprimé avec le projet (`projectDelete`, étape idempotente) ;
+  - suivi d'un déplacement ou d'un renommage : le dossier `<pid>` est renommé sous le verrou du coffre, dans la même
+    action ;
+  - trace « introuvable » purgée (`projectPurge`) → jeton supprimé : par la forme `{backend, catégorie, projet}`, ou par
+    la forme `{backend, projet}` (catégorie inconnue) dont les catégories viennent des traces effacées — le jeton de
+    chaque projet (backend, catégorie, nom) purgé, jamais celui d'un autre projet de même nom ;
+  - le déplacement suit aussi la **reprise** d'un déplacement inachevé (`projectMoveResume`) : le jeton est déplacé à la
+    dernière étape, comme au déplacement direct (opération idempotente, rejouable).
+  - **[Limites acceptées]** la propagation en direct n'atteint que les sessions des projets de backends à conteneur ; les
+    sessions tmux locales des projets de l'hôte (backend local) prennent le jeton **à la prochaine ouverture**, comme
+    pour le jeton de l'utilisateur. Le jeton déposé par un administrateur dans l'App commune (`adminclaude.go`, hors
+    espace d'identité) reste au niveau du compte : il n'est pas un jeton de projet.
+- **Consommation** : la consommation affichée reste celle du jeton de l'utilisateur (§4). Le jeton du projet n'est lu
+  qu'à sa vérification.
+- **Méthodes** (§11) : `projectClaudeTokenStatus`, `projectClaudeTokenSet`, `projectClaudeTokenDelete`.
+- **Propagation du jeton de l'utilisateur** : un changement ou une suppression du jeton de l'utilisateur (§4) est propagé
+  PAR projet avec le jeton effectif (projet > utilisateur) : la session d'un projet qui a son jeton propre n'est jamais
+  écrasée ni privée du sien.
+- **Empreinte** : l'empreinte courte du statut (comme celle du jeton de l'utilisateur) est un oracle de confirmation pour
+  un jeton déjà connu ; non exploitable pour retrouver un jeton. Accepté.
+- **Échec du suivi** (suppression, purge, déplacement) : dit (journal du launcher, avertissement du déplacement), sans
+  valeur ; le jeton resté sous l'ancien identifiant se supprime ou se ressaisit dans les réglages du projet.
+- **Audit** : `user.vault.set {kind: claude-project, project}` et `user.vault.delete {kind: claude-project, project}`.
+  Jamais la valeur, empreinte courte seulement.
 
 ### Variables du navigateur dans la session **[NEW #284, LOT-4 — parité admin]**
 
@@ -2136,7 +2253,9 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `projectStart` **[REMOVED 20261204, #353]** | — | retiré : plus de démarrage « fichiers seulement » sur choix de l'utilisateur (§5 bis) |
 | `projectDeleteInfo` **[NEW #344, CHANGED v7.2.0]** | user, admin | état, **vérification git par le compagnon** (toute identité ; backend LOCAL : adaptateur local — **[CHANGED v8.0.0]**, v7 : « user ; admin : en local »), éléments supprimés et conservés, jeton ; **ne démarre jamais rien** ; compagnon ou git indisponible → `{ok:false, msg}` nommé (`project-delete.md` §2) |
 | `projectDelete` **[CHANGED #344]** | user, admin | suppression à jeton, dossier sur option, étapes idempotentes, audit `project.delete` (`project-delete.md` §2) |
-| `userList` | admin (R1, `auth.md` §4) | `{users: [{login, backends, state}]}` : login, nombre de backends, état ; jamais d'identifiant numérique |
+| `projectClaudeTokenStatus` **[NEW v8.1.0, #287]** | user, admin (projet de son espace) | `{path}` → `{set, sha256, since, source: "project"\|"user"\|"hub"\|"none", unreadable?: bool}` : `source` = source effective à la prochaine ouverture (§8 « Jeton claude propre à un projet ») ; jamais de valeur |
+| `projectClaudeTokenSet` / `projectClaudeTokenDelete` **[NEW v8.1.0, #287]** | user, admin | `{path, token}` / `{path}` → vérifié comme `claudeTokenSet`, écrit chiffré, propagé aux sessions du seul projet ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set\|delete {kind: claude-project, project}` |
+| `userList` **[REMOVED v8.1.0]** | — | remplacée par `accountList` (`accounts.md` §5) |
 
 - **[BREAKING v7.2.0]** ligne de `tree` : champ `filesOp` et état `files` retirés (`desktop-dispatch.md`).
 - Audit : `user.backend.add/remove`, `user.vault.set`, `user.github.mode`, `auth.token.ignored`, `backend.unreachable/ok`, `backend.refused`, `backend.companion.recreate`, `project.refreshstart`,

@@ -282,8 +282,19 @@ func (a *App) startWebUILocked(conf core.DesktopWebConf, pub *core.PublicURL, ac
 	if terr != nil {
 		w.state.Msg = terr.Error()
 	}
-	mirror := Emitter(b.emit)
+	mirror := Emitter(func(name string, data any) {
+		if name == "cards" { // cards et team vont PAR CLIENT (emitToClient) : la coque (sélection de la fenêtre native) n'en diffuse jamais aux navigateurs (#260)
+			return
+		}
+		if s, ok := data.(userSnapshot); ok && name == "state" { // l'état commun du poste porte la sélection de la FENÊTRE NATIVE : un navigateur n'en reçoit jamais la valeur (#260)
+			s.Selected = ""
+			data = s
+		}
+		b.emit(name, data)
+	})
 	a.mirror.Store(&mirror) // les évènements partent aussi au navigateur
+	mc := b.emitToClient
+	a.mirrorClient.Store(&mc) // cards et team d'un navigateur de l'identité du poste : à ses seuls flux (#260)
 	go func() { _ = srv.Serve(ln) }()
 }
 
@@ -293,6 +304,7 @@ func (a *App) stopWebUILocked() {
 		return
 	}
 	a.mirror.Store(nil)
+	a.mirrorClient.Store(nil)
 	_ = w.srv.Close()
 	w.bridge.revokeAll() // sessions révoquées, flux fermés (verrou propre au pont : pas celui de w)
 	w.srv, w.bridge, w.listen, w.pubKey = nil, nil, "", ""

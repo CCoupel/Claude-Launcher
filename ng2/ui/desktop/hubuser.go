@@ -83,7 +83,7 @@ func (h *HubUser) Open(id string, io core.CtrOpenIO) (core.CtrOpen, error) {
 		return core.CtrOpen{}, gerr
 	}
 	defer rel()
-	oio, notes := u.userOpenIO(cat, name, io)
+	oio, notes := u.userOpenIO(bn, cat, name, io)
 	for _, n := range notes {
 		if io.Out != nil {
 			_, _ = io.Out.Write([]byte("\033[33m⚠ " + n + "\033[0m\r\n"))

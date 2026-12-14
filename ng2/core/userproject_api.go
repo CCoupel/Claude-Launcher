@@ -97,7 +97,10 @@ func (sp Identity) CreateProject(e Engine, cat, name, repo string) error {
 }
 
 // ErrProjectLimit : nombre maximal de projets atteint.
-type ErrProjectLimit struct{ Msg string }
+type ErrProjectLimit struct {
+	Msg       string
+	Used, Max int
+}
 
 func (e ErrProjectLimit) Error() string { return e.Msg }
 
@@ -132,8 +135,8 @@ func (sp Identity) CreateProjectImage(e Engine, cat, name, repo, image string) e
 		return errors.New("lecture des projets impossible : réessaie dans un instant")
 	}
 	owned := OwnedProjects(e.B.uid, objs)
-	if p := CheckProjectLimit(len(owned)); p != nil {
-		return ErrProjectLimit{p.Msg}
+	if p := CheckProjectLimitFor(e.B.uid, len(owned)); p != nil {
+		return ErrProjectLimit{p.Msg, len(owned), UserProjectMax(e.B.uid)}
 	}
 	obj := e.ObjectName(cat, name)
 	for _, o := range objs {
@@ -479,8 +482,8 @@ func (sp Identity) CreateProjectFull(ctx context.Context, e Engine, cat, name st
 	if lerr != nil && e.B.K8s() {
 		return errors.New("lecture des projets impossible : réessaie dans un instant")
 	}
-	if p := CheckProjectLimit(len(OwnedProjects(e.B.uid, objs))); p != nil {
-		return ErrProjectLimit{p.Msg}
+	if n := len(OwnedProjects(e.B.uid, objs)); CheckProjectLimitFor(e.B.uid, n) != nil {
+		return ErrProjectLimit{CheckProjectLimitFor(e.B.uid, n).Msg, n, UserProjectMax(e.B.uid)}
 	}
 	obj := e.ObjectName(cat, name)
 	for _, x := range objs {

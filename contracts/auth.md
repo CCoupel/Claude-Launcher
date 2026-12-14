@@ -1,5 +1,9 @@
 # Contrat — accès authentifié du launcher de cluster (v7.0.0)
 
+> **[v8.1.0 — PRÉVAUT]** `contracts/accounts.md` : le rôle d'une identité GitHub vient des listes Helm
+> (`CL_AUTH_ADMINS`, `CL_AUTH_USERS`, prioritaires) **puis du registre `users/registry.json`** ; inscription ouverte sur
+> option (`CL_AUTH_REGISTRATION`) ; méthodes R1 `account*` (`userList` retirée). Détail : §10 ci-dessous.
+
 > **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
 > une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
 > capacités, `_admin` supprimé. `admin@local` = identité `local-admin` ; coffres `admins/<compte>/` fusionnés
@@ -437,3 +441,61 @@ navigateur ─ https://coupel.net/claude-qualif/… ─► Traefik : Host(coupel
 | (d) Fuite vers les autres applications | Cookie `Path=/claude-qualif` jamais envoyé à `/emby`… ; le launcher ne journalise jamais `Cookie` (les cookies des autres applications, `Path=/`, lui parviennent) | — |
 | (e) Capture des autres chemins de `coupel.net` | Ingress `PathPrefix` limité au segment `/claude-qualif` (pas de `/` ni de joker), refus de rendu d'un `pathPrefix` vide avec un hôte déjà servi n'est pas vérifiable par Helm → consigne + test QUALIF (`/emby` inchangé) | — |
 | HSTS | **Non posé** quand `pathPrefix` est non vide (il s'appliquerait à tout `coupel.net`, dont des applications en `http`) (P13) | — |
+
+## 10. v8.1.0 — registre des comptes et inscription ouverte **[CHANGED]** (#261, #278 ; `contracts/accounts.md`)
+
+### Identité et rôle (remplace la ligne « Rôle » du §2)
+
+Ordre de décision (détail et réponses : `accounts.md` §4) :
+
+1. `admin@local` admis pour l'hôte (§8) → `admin` ;
+2. login dans `CL_AUTH_ADMINS` → `admin` ; dans `CL_AUTH_USERS` → `user` (listes **prioritaires**, `accounts.md` §3) ;
+3. sinon, registre : compte `active` → rôle du registre ; tout autre cas → refus `403`
+   `X-Launcher-Refusal: account-<état>`, ou page `/access-request` si l'inscription est ouverte ; registre illisible →
+   `503` `X-Launcher-Refusal: registry` (refus fermé).
+
+- La ligne du tableau du §2 « login connu d'aucune liste → `403` `user` » devient : « identité sans compte actif →
+  `403` `account-<état>` ». La valeur `user` de `X-Launcher-Refusal` n'est plus émise.
+- Un changement d'état ou de rôle s'applique à la requête suivante (`accounts.md` §2) ; le flux `/api/events` de
+  l'identité est fermé.
+- `X-Forwarded-Access-Token` (§2, #281) : lu pour un rôle `user`, qu'il vienne d'une liste ou du registre ; jamais pour
+  un `admin`.
+
+### Inscription ouverte (`auth.registration.enabled`)
+
+| `auth.registration.enabled` | oauth2-proxy (sidecar) | Qui atteint le launcher |
+|---|---|---|
+| `false` (défaut) | `--github-user=<admins ∪ users>` (inchangé) | logins des deux listes ; le registre ne sert qu'aux limites |
+| `true` | **`--github-user` omis** (`--email-domain=*` inchangé) | **tout compte GitHub authentifié** ; le launcher filtre (registre) |
+
+- `true` est un **[BREAKING]** de sécurité assumé (P1) : le launcher est la seule barrière pour les comptes non listés.
+  Exigences :
+  - aucune route servie à une identité sans compte actif, sauf `/access-request` (`GET`/`POST`) et les fichiers
+    statiques de cette page (`<préfixe>/access/*`) ;
+  - la décision est prise dans `secured`, avant tout routage (`/api`, `/files`, SSE) ;
+  - la GitHub App doit admettre « Any account » (prérequis utilisateur, plan) ;
+  - `NOTES.txt` avertit.
+- Le compte local `admin@local` et les routes exemptées (`/signed-out`, `/too-many`) sont inchangés.
+- Plafond : `auth.registration.maxPending` demandes en attente (`CL_AUTH_MAX_PENDING`, défaut 20).
+
+### Règle R1 (§4) : méthodes ajoutées et retirées
+
+- **Ajoutées** : `accountList`, `accountDecide`, `accountSetRole`, `accountSetState`, `accountRevoke`,
+  `accountStopProjects`, `accountForget`, `accountSetLimits` (`accounts.md` §5). Distantes admises (l'admin les appelle
+  depuis le navigateur), jamais agrégées dans l'audit, ligne d'intention puis de résultat.
+- **Retirée** : `userList` (remplacée par `accountList`).
+
+### Audit (§5)
+
+- Lignes `account.*` et `registry.unreadable` : `accounts.md` §8. Le message du demandeur n'est jamais journalisé.
+- Refus `account-<état>` et `registry` : agrégés comme les autres refus d'identité (`kind: "deny"`, `code` 403 ou 503).
+
+### Variables posées dans le pod (§7)
+
+| Variable | Valeur |
+|---|---|
+| `CL_AUTH_REGISTRATION` | `1` si `auth.registration.enabled`, sinon absente |
+| `CL_AUTH_MAX_PENDING` | `auth.registration.maxPending` (1 à 1000, défaut 20) |
+
+Réservées (`$reservedEnv`). Détail : `launcher-env.md` section v8.1.0.
+

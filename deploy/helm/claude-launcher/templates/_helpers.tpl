@@ -77,7 +77,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $_ := set $seen .name true -}}
 {{- end -}}
 {{- /* variables posées par le chart : extraEnv ne peut pas les remplacer (le dernier doublon l'emporterait) */ -}}
-{{- $reservedEnv := list "CL_ROOT_BASE" "CL_HUB_NAME" "CL_CACHE_DIR" "CL_K8S_VOLUMES" "CL_IN_CLUSTER" "CL_UPDATE_MODE" "CL_WEB_URL" "CL_ALLOW_HOST_BACKEND" "CL_WEB_ACCESS" "CL_WEB_ADDR" "CL_HEALTH_ADDR" "CL_WEB_ALT_URLS" "CL_AUTH_ADMINS" "CL_AUTH_USERS" "CL_AUTH_LOCAL_ADMIN_HOSTS" "CL_AUTH_SESSION_DURATION" "CL_AUTH_SESSION_REFRESH" "CL_AUTH_PASS_ACCESS_TOKEN" "CL_USERS_MAX_POOLS" "CL_USERS_MAX_POOL_HOSTS" "CL_SECRETS_DIR" "CL_SECRETS_LEGACY_DIR" "DOCKER_CERT_PATH" "DOCKER_TLS_VERIFY" -}}
+{{- $reservedEnv := list "CL_ROOT_BASE" "CL_HUB_NAME" "CL_CACHE_DIR" "CL_K8S_VOLUMES" "CL_IN_CLUSTER" "CL_UPDATE_MODE" "CL_WEB_URL" "CL_ALLOW_HOST_BACKEND" "CL_WEB_ACCESS" "CL_WEB_ADDR" "CL_HEALTH_ADDR" "CL_WEB_ALT_URLS" "CL_AUTH_ADMINS" "CL_AUTH_USERS" "CL_AUTH_LOCAL_ADMIN_HOSTS" "CL_AUTH_SESSION_DURATION" "CL_AUTH_SESSION_REFRESH" "CL_AUTH_PASS_ACCESS_TOKEN" "CL_AUTH_REGISTRATION" "CL_AUTH_MAX_PENDING" "CL_USERS_MAX_PROJECTS" "CL_USERS_MAX_RUNNING_PROJECTS" "CL_VAULT_KEY_FILE" "CL_USERS_MAX_POOLS" "CL_USERS_MAX_POOL_HOSTS" "CL_SECRETS_DIR" "CL_SECRETS_LEGACY_DIR" "DOCKER_CERT_PATH" "DOCKER_TLS_VERIFY" -}}
 {{- range .Values.extraEnv -}}
 {{- if has .name $reservedEnv -}}
 {{- fail (printf "extraEnv : %s est posée par le chart (valeur dédiée : rootBase, hubName, allowHostBackend, web.access, ingress.host, auth.*…), refusée" .name) -}}
@@ -217,6 +217,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if .Values.auth.existingSecret -}}{{ .Values.auth.existingSecret }}{{- else -}}{{ include "cl.fullname" . }}-github{{- end -}}
 {{- end -}}
 {{- define "cl.cookieSecretName" -}}{{ include "cl.fullname" . }}-auth-cookie{{- end -}}
+{{- define "cl.vaultKeySecretName" -}}{{ include "cl.fullname" . }}-vault-key{{- end -}}
 {{- define "cl.cookieSecretNameExt" -}}{{ include "cl.fullname" . }}-auth-cookie-ext{{- end -}}
 {{/* hôte de l'instance interne : l'ingress interne, sinon l'externe (seule adresse) */}}
 {{- define "cl.internalHost" -}}{{ if .Values.ingress.enabled }}{{ .Values.ingress.host }}{{ else }}{{ .Values.externalIngress.host }}{{ end }}{{- end -}}
@@ -226,6 +227,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 
 {{- define "cl.validateAuth" -}}
 {{- $a := .Values.auth -}}
+{{- if and ($a.registration | default dict).enabled (not $a.enabled) -}}
+{{- fail "auth.registration.enabled exige auth.enabled et auth.github.enabled" -}}
+{{- end -}}
 {{- if .Values.externalIngress.enabled -}}
 {{- if not $a.enabled -}}
 {{- fail "ingress externe refusé : authentification désactivée (auth.enabled: false)" -}}
@@ -284,6 +288,15 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- if ne (not (not $a.github.clientId)) (not (not $a.github.clientSecret)) -}}
 {{- fail "auth.github.clientId et auth.github.clientSecret vont ensemble : la paire complète est exigée" -}}
+{{- end -}}
+{{- if ($a.registration | default dict).enabled -}}
+{{- if not $a.github.enabled -}}
+{{- fail "auth.registration.enabled exige auth.enabled et auth.github.enabled" -}}
+{{- end -}}
+{{- $mp := ($a.registration).maxPending | default 20 -}}
+{{- if or (lt (int $mp) 1) (gt (int $mp) 1000) -}}
+{{- fail "auth.registration.maxPending : de 1 à 1000" -}}
+{{- end -}}
 {{- end -}}
 {{- if $a.github.enabled -}}
 {{- if not (or $a.existingSecret $a.github.clientId) -}}
@@ -380,7 +393,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
     {{- if $a.github.enabled }}
     # casse CONSERVÉE : oauth2-proxy compare le login GitHub à --github-user en respectant la casse (le launcher, lui, la ignore)
     # aucun login (admins vide avec admin@local, users vide) : « - » n'est le login d'aucun compte GitHub (invalide) → personne ne passe le proxy, jamais « tout le monde »
+    {{- if not (($a.registration | default dict).enabled) }}
     - --github-user={{ if $uniq }}{{ join "," $uniq }}{{ else }}-{{ end }}
+    {{- end }}
     {{- else }}
     # sans connexion GitHub : client factice (le bouton GitHub n'est pas rendu), aucun Secret exigé
     - --client-id=disabled

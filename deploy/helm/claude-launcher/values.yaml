@@ -105,6 +105,10 @@ auth:
     enabled: true
     existingSecret: ""      # Secret fourni (clé htpasswd : admin@local:$2y$<coût ≥ 10>$…) ; vide : Secret <release>-local-admin généré
     hosts: []               # hôtes où le compte local est admis ; défaut : [ingress.host] ; l'hôte externe y est refusé
+  registration:             # v8.1.0 (#246) : inscription ouverte ; contracts/helm-values.md
+    enabled: false          # true : --github-user OMIS des sidecars (tout compte GitHub atteint le launcher, qui filtre par son registre) ;
+                            # exige auth.enabled et auth.github.enabled ; la GitHub App doit admettre « Any account »
+    maxPending: 20          # demandes en attente au plus (1 à 1000)
   passAccessToken: false    # v7.1.0 (#281) : --pass-access-token des DEUX oauth2-proxy + CL_AUTH_PASS_ACCESS_TOKEN=1 ; sert au mode « jeton de la connexion » des
                             # utilisateurs. Exige une GitHub App (contents, issues, pull requests, metadata ; organisation en lecture) INSTALLÉE sur les
                             # comptes des utilisateurs ; le jeton expire au bout de 8 h, sans renouvellement
@@ -160,6 +164,7 @@ users:
   maxPools: 5               # pools de machines par utilisateur (1 à 50) ; au-delà, refus à l'enregistrement et à l'usage (#285)
   maxPoolHosts: 10          # machines par pool (1 à 100) ; au-delà, refus à l'enregistrement et à l'usage (#285)
   backendTestsPerMinute: 6  # backendTest par utilisateur et par minute (1 à 60), un seul à la fois (429)
+  maxRunningProjects: 5     # v8.1.0 (#246) : projets en marche par compte, tous backends, admins compris (1 à 1000) ; au-delà, refus au démarrage
   maxProjects: 30           # projets par utilisateur, tous backends confondus (1 à 1000) ; au-delà, refus à la création
   runAs:                    # identité des pods et conteneurs de projet des utilisateurs : jamais root (surchargeable par backend et par projet)
     uid: 2000

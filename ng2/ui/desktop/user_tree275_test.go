@@ -70,7 +70,7 @@ func TestEcransAdminInchanges275(t *testing.T) {
 	for _, want := range []string{
 		"['Contexte', r1Adm(", "['Volumes', r1Adm(", "['Répartition', stCheck(", "['Stockage partagé', stArea(", "['Moteur', stSelect(", // fiche backend : champs de capacité
 		"if (stAdmin()) { const txt = el('button', 'btn sm', 'Éditer en YAML')", // « Éditer en YAML » du projet (admin seul en v7.2.0)
-		"admin: [['Administration 🛡', [['plateforme', 'Plateforme'], ['poste', 'Ce poste'], ['maquettes', 'Serveur de maquettes'], ['web', 'Interface web']]]]", // espace Administration
+		"admin: [['Administration 🛡', [['plateforme', 'Plateforme'], ['comptes', 'Comptes'], ['poste', 'Ce poste'], ['maquettes', 'Serveur de maquettes'], ['web', 'Interface web']]]]", // espace Administration
 	} {
 		if !strings.Contains(string(set), want) {
 			t.Errorf("settings.js : écran de l'admin amputé, il manque : %s", want)
@@ -134,7 +134,7 @@ func TestClientBoiteGithubUtilisateur281(t *testing.T) {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}
 	b, _ := os.ReadFile(filepath.Join("frontend", "settings.js"))
-	if !strings.Contains(string(b), "launcher: stPageConf, plateforme: stPageConf, conteneurs: stPageEnv") {
+	if !strings.Contains(string(b), "launcher: stPageConf, plateforme: stPageConf, comptes: stPageComptes, conteneurs: stPageEnv") {
 		t.Error("les pages Launcher et Conteneurs de l'utilisateur sont celles de l'admin (stPageConf / stPageEnv), filtrées par le serveur (#281 cycle 2)")
 	}
 }

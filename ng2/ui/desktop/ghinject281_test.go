@@ -21,7 +21,7 @@ func ghInjectOpen(t *testing.T, u *ut4, token string) {
 			t.Fatal(err)
 		}
 		_ = os.Chmod(d, 0o700)
-		if err := os.WriteFile(filepath.Join(d, "token"), []byte(token+"\n"), 0o600); err != nil {
+		if err := core.VaultWriteForTest(sp.VaultDir(), filepath.Join(d, "token"), []byte(token+"\n")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -121,7 +121,7 @@ func ghInjectOpenToken(t *testing.T, uid, token string) {
 		t.Fatal(err)
 	}
 	_ = os.Chmod(d, 0o700)
-	if err := os.WriteFile(filepath.Join(d, "token"), []byte(token+"\n"), 0o600); err != nil {
+	if err := core.VaultWriteForTest(sp.VaultDir(), filepath.Join(d, "token"), []byte(token+"\n")); err != nil {
 		t.Fatal(err)
 	}
 }

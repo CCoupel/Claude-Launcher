@@ -111,15 +111,12 @@ func (u *userSpace) cardFor(id string) userCard {
 	return out
 }
 
-// pushTeamNow : la carte Team du projet sélectionné est renvoyée tout de suite, depuis la mémoire du watcher (pushTeam de l'admin : ni relecture des fichiers ni attente de la
-// relecture complète de la carte) ; sans carte déjà lue, repli sur le renvoi regroupé.
+// pushTeamNow : la carte Team du projet est renvoyée tout de suite aux clients qui l'ont sélectionné, depuis la mémoire du watcher (pushTeam de l'admin : ni relecture des
+// fichiers ni attente de la relecture complète de la carte) ; sans carte déjà lue, repli sur le renvoi regroupé.
 func (u *userSpace) pushTeamNow(path string) {
-	u.tabs.mu.Lock()
-	sel := u.tabs.sel
-	u.tabs.mu.Unlock()
 	t := u.term(path)
 	base, ok := u.lastCards.Load(path)
-	if u.emit == nil || sel != path || t == nil || t.cl() == nil || !ok {
+	if u.emit == nil && u.emitClient == nil || len(u.cardClients(path)) == 0 || t == nil || t.cl() == nil || !ok {
 		u.pushTeamSoon(path)
 		return
 	}
@@ -129,5 +126,5 @@ func (u *userSpace) pushTeamNow(path string) {
 		h := *c.TeamHead
 		c.TeamHead = &h
 	}
-	u.emit("cards", c)
+	u.emitCards(path, c)
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"claude-launcher-ng2/core"
 	"context"
 	"encoding/json"
 	"io"
@@ -45,6 +46,7 @@ func TestMain(m *testing.M) {
 	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
+	core.RemoveTestVaultKey()
 	os.Exit(code)
 }
 

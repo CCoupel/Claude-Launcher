@@ -487,6 +487,11 @@
           "minimum": 1,
           "maximum": 1000
         },
+        "maxRunningProjects": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
         "allowPrivateNetworks": {
           "type": "boolean"
         },
@@ -578,6 +583,20 @@
         "sessionRefresh": {
           "type": "string",
           "pattern": "^[1-9][0-9]*[hm]$"
+        },
+        "registration": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "maxPending": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          }
         },
         "passAccessToken": {
           "type": "boolean"

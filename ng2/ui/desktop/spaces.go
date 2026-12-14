@@ -40,9 +40,14 @@ type userSpace struct {
 	notifyFn  func()                  // l'état d'interface a changé
 	acctKey   string                  // clé du cache partagé (le compte)
 	audit     func(core.AuditEntry)   // audit des changements d'état des backends (#259)
-	sp        core.Identity
-	login     string // login à la création ; un renommage le remplace dans loginNow (lire par loginName)
-	loginNow  atomic.Pointer[string]
+	// limites par compte (#246) : posé par le serveur web en mode proxy (nil : mode poste, pas de limite de projets en marche)
+	limitsFn func(uid string) (maxProjects, maxRunning int)
+	limMu    sync.Mutex     // verrou de démarrage par identité (limites)
+	limLast  *LimitsView    // derniers compteurs lus sur une découverte en cache
+	startRes map[string]int // démarrages réservés (création, F5, ouverture) : comptés « en marche » jusqu'à leur fin
+	sp       core.Identity
+	login    string // login à la création ; un renommage le remplace dans loginNow (lire par loginName)
+	loginNow atomic.Pointer[string]
 	// clients : flux d'évènements ouverts ; last : dernière activité (ns Unix) — la libération compte depuis le dernier de l'un ou de l'autre
 	clients   atomic.Int32
 	lastCards sync.Map // id de projet → dernière carte lue (renvoi immédiat de la carte Team)
@@ -84,7 +89,9 @@ type userSpace struct {
 	tabs         userTabs                    // onglets (terminaux) de cette instance
 	proj         userProjects                // découverte des projets par backend (cache 10 s)
 	emit         func(name string, data any) // évènements de CETTE identité seulement (jamais une diffusion commune)
-	cfgs         []time.Time                 // configOpen / Model / Validate / Save / Apply (analyse YAML et DNS) : plafond généreux (audit m9)
+	// emitClient : évènement aux seuls flux d'UN client (navigateur ou fenêtre native) de cette identité — cards et team (#260) ; nil : repli sur emit (tests directs)
+	emitClient func(client, name string, data any)
+	cfgs       []time.Time // configOpen / Model / Validate / Save / Apply (analyse YAML et DNS) : plafond généreux (audit m9)
 }
 
 func (u *userSpace) touch() { u.last.Store(time.Now().UnixNano()) }
@@ -98,13 +105,16 @@ func (u *userSpace) idleSince(now time.Time) time.Duration {
 
 // spaceHub : instances des utilisateurs, par espace.
 type spaceHub struct {
-	mu       sync.Mutex
-	m        map[string]*userSpace
-	emitTo   func(uid, name string, data any) // évènements d'une identité (web.go)
-	onSelect func(id string)                  // sélection de l'identité du poste (client web compris) : la coque la suit
-	webUI    func() WebUIState                // état de l'interface web servie par la coque (fenêtre ou « desktop --web ») : seule l'identité du poste le reflète
-	audit    func(core.AuditEntry)            // journal d'audit du serveur (mode proxy) ; nil sans journal
-	gate     *core.UserGate                   // plafonds par utilisateur (40 exec, 4 flux) : ceux de CE serveur, jamais partagés entre deux serveurs (tests)
+	mu     sync.Mutex
+	m      map[string]*userSpace
+	emitTo func(uid, name string, data any) // évènements d'une identité (web.go)
+	// emitToClient : évènements d'un seul client d'une identité (cards, team ; web.go)
+	emitToClient func(uid, client, name string, data any)
+	onSelect     func(id string)                                // sélection de l'identité du poste (client web compris) : la coque la suit
+	webUI        func() WebUIState                              // état de l'interface web servie par la coque (fenêtre ou « desktop --web ») : seule l'identité du poste le reflète
+	audit        func(core.AuditEntry)                          // journal d'audit du serveur (mode proxy) ; nil sans journal
+	gate         *core.UserGate                                 // plafonds par utilisateur (40 exec, 4 flux) : ceux de CE serveur, jamais partagés entre deux serveurs (tests)
+	limits       func(uid string) (maxProjects, maxRunning int) // limites effectives d'un compte (registre + défauts), mode proxy ; nil ailleurs
 }
 
 // get : l'instance de l'espace sp (créée à la première requête).
@@ -127,7 +137,7 @@ func (h *spaceHub) get(sp core.Identity, login string) *userSpace {
 		if h.gate == nil {
 			h.gate = core.NewUserGate()
 		}
-		u = &userSpace{sp: sp, login: login, gate: h.gate, audit: h.audit, done: make(chan struct{})}
+		u = &userSpace{sp: sp, login: login, gate: h.gate, audit: h.audit, limitsFn: h.limits, done: make(chan struct{})}
 		spacesByUID.Store(sp.ID, u)
 		if sp.ID == core.StationIdentity().ID {
 			u.webUI, u.onSelect = h.webUI, h.onSelect
@@ -135,6 +145,10 @@ func (h *spaceHub) get(sp core.Identity, login string) *userSpace {
 		if h.emitTo != nil {
 			emitTo, uid := h.emitTo, sp.ID
 			u.emit = func(name string, data any) { emitTo(uid, name, data) }
+		}
+		if h.emitToClient != nil {
+			emitToClient, uid := h.emitToClient, sp.ID
+			u.emitClient = func(client, name string, data any) { emitToClient(uid, client, name, data) }
 		}
 		h.m[sp.ID] = u
 	}
@@ -177,6 +191,32 @@ func (h *spaceHub) reap(now time.Time) int {
 		}
 	}
 	return n
+}
+
+// release : libère l'instance de l'identité uid (changement de rôle ou d'état) ; rend vrai si elle existait.
+func (h *spaceHub) release(uid string) bool {
+	h.mu.Lock()
+	u := h.m[uid]
+	if u != nil {
+		delete(h.m, uid)
+		spacesByUID.Delete(uid)
+		u.ghOAuth.Clear()
+	}
+	h.mu.Unlock()
+	if u != nil {
+		go u.closeTerms() // sessions gardées dans les conteneurs ; seuls les clients tmux sont détachés
+	}
+	return u != nil
+}
+
+// revokeIdentity : le rôle ou l'état de l'identité uid a changé — son instance est relâchée et tous ses flux /api/events
+// sont fermés : le navigateur se ré-amorce et la requête suivante est jugée sur le nouvel état (accounts.md §2).
+func (w *webBridge) revokeIdentity(uid string) {
+	if uid == "" || uid == core.LocalAdminID {
+		return
+	}
+	w.spaces.release(uid)
+	w.dropUID(uid)
 }
 
 // releaseAll : à l'arrêt du serveur, toutes les instances sont libérées — clients tmux détachés, boucles de rattachement (#259) et de fond arrêtées ; les sessions des conteneurs continuent.
@@ -234,6 +274,7 @@ var userMethods = map[string]bool{
 	"userBackendAdd": true, "userBackendRemove": true, "backendCompanionRecreate": true,
 	"githubTokenStatus": true, "githubTokenMode": true, "githubPatSet": true, "githubPatDelete": true,
 	"claudeTokenStatus": true, "claudeTokenSet": true, "claudeTokenDelete": true, "claudeUsageRefresh": true,
+	"projectClaudeTokenStatus": true, "projectClaudeTokenSet": true, "projectClaudeTokenDelete": true,
 	"select": true, "cardsFor": true, "refresh": true, "refreshProject": true, "projectPurge": true, "open": true, "close": true, "detach": true, "forceClose": true, "closeConfirm": true, "forceCloseConfirm": true, "envTrustAnswer": true, "termInput": true, "termResize": true, "termFocus": true, "termZoom": true, "resizePane": true, "launchInput": true, "termSync": true, "projectMove": true, "projectDelete": true, "projectDeleteInfo": true, "newInfo": true, "projectBases": true, "projectCategories": true, "categoryCreate": true, "create": true, "createCancel": true, "initProposalAnswer": true,
 	"projectSettings": true, "projectApply": true, "teamAgentSet": true,
 	"tools": true, "teamToggle": true, "envTrustInfo": true, "projectMoveInfo": true, "projectMoveResume": true, "projectMoveAbort": true, "reattach": true, "rescan": true, "relayout": true,
@@ -282,6 +323,8 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return u.githubCall(c, method, raw)
 	case "claudeTokenStatus", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh":
 		return u.claudeCall(c, method, raw)
+	case "projectClaudeTokenStatus", "projectClaudeTokenSet", "projectClaudeTokenDelete":
+		return u.projectClaudeCall(c, method, raw)
 	case "select", "cardsFor", "refresh", "refreshProject", "projectPurge", "open", "close", "detach", "forceClose", "closeConfirm", "forceCloseConfirm", "envTrustAnswer", "termInput", "termResize", "termFocus", "termZoom", "resizePane", "launchInput", "termSync", "projectMove", "projectDelete", "projectDeleteInfo", "newInfo", "projectBases", "projectCategories", "categoryCreate", "create", "createCancel", "initProposalAnswer", "projectSettings", "projectApply", "tools", "projectMoveInfo", "projectMoveResume", "projectMoveAbort", "reattach", "rescan", "relayout", "envTrustInfo", "teamToggle", "teamAgentSet":
 		return u.projectCall(c, method, raw)
 	case "userBackendAdd":
@@ -299,7 +342,9 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		}
 		return out, nil
 	case "init":
-		out := map[string]any{"state": u.snapshotBounded(initRowsWait), "cards": nil, "help": helpData(), "prefs": u.prefs(), "server": serverInfo(),
+		st := u.snapshotBounded(initRowsWait)
+		st.Selected = u.selOf(c.Client) // la sélection de CE client (navigateur) : jamais celle d'un autre (#260)
+		out := map[string]any{"state": st, "cards": nil, "help": helpData(), "prefs": u.prefs(), "server": serverInfo(),
 			"access": userAccess(c), "space": u.info()}
 		if ui := c.userInfo(); ui != nil {
 			out["user"] = ui
@@ -516,7 +561,7 @@ func (u *userSpace) rowsMemoized() []userRow {
 
 func (u *userSpace) snapshotWith(rows []userRow) userSnapshot {
 	snap := userSnapshot{Snapshot: Snapshot{Version: core.NgName + " " + core.Version(), Tpl: "—", Alerts: []Alert{}, Usage: []UsageRow{}, Rows: []Row{},
-		Tabs: u.tabInfos(), Msg: u.tabMsg(), NewJob: u.jobSnap(), Roots: []string{}, OS: goos, Server: serverInfo(), WebUI: WebUIState{State: "on", Server: true, Enabled: true}}, Rows: rows}
+		Tabs: u.tabInfos(), Msg: u.tabMsg(), NewJob: u.jobSnap(), Roots: []string{}, OS: goos, Server: serverInfo(), WebUI: WebUIState{State: "on", Server: true, Enabled: true}}, Rows: rows, Limits: u.limitsView()}
 	u.fillUserUsage(&snap.Snapshot)
 	snap.Alerts = append(u.githubAlerts(), u.backendAlerts()...)
 	if u.webUI != nil {
@@ -554,9 +599,6 @@ func (u *userSpace) setPrefs(patch map[string]any) (any, error) {
 	}
 	return out, nil
 }
-
-// userList : méthode de l'admin — utilisateurs connus, nombre de backends, état ; jamais d'identifiant.
-func userList() any { return map[string]any{"users": core.ListUsers()} }
 
 // userTarget : identifiant court d'un appel R1 refusé pour le journal (kind de configuration ou nom de backend), jamais une valeur.
 func userTarget(method string, raw json.RawMessage) string {

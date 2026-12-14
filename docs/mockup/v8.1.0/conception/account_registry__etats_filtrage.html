@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<!--
+mockup:
+  composant: account_registry
+  feature: etats_filtrage
+  version: 8.1.0
+  type: conception
+  issue: "#261, #278"
+  validee_le: 2026-12-12
+  proposition_retenue: "C — Horizontal · Arbres (états et décision)"
+  complete: []
+  remplace: []
+-->
+<html lang="fr"><head><meta charset="utf-8"><title>M5 · account_registry</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--type:#2f6fed;--fg:#1c2330;--bg:#fff;--soft:#f4f6fa;--line:#d9dee8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--fg);background:var(--soft);border-top:6px solid var(--type)}
+main{max-width:1100px;margin:0 auto;padding:0 20px 30px}
+h1{font-size:1.3rem;margin:16px 0 2px}.sub{color:#5b6677;margin:0 0 12px;font-size:.9rem}
+.panel{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:16px}
+.parti{margin:0 0 12px;color:#3d4757;font-size:.9rem}
+.panel h2{font-size:1rem;margin:14px 0 6px}
+.hfig{margin:0 0 8px}
+.dg{width:100%;height:auto;display:block;background:#fff;border:1px solid var(--line);border-radius:6px}
+.dg text{font:12px system-ui,sans-serif;fill:#1c2330}
+.dg text.b{font-weight:600;font-size:13px}
+.dg text.lb{paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round;fill:#2a3342}
+.dg text.s{fill:#3d4757}
+.dg text.h{fill:#3d4757}
+.k-unk{fill:#f4f6fa;stroke:#8a94a6;stroke-width:1.4;stroke-dasharray:5 3}
+.k-pen{fill:#fff4dc;stroke:#c98a12;stroke-width:1.4}
+.k-act{fill:#e3f4ea;stroke:#1e8e4e;stroke-width:1.4}
+.k-sus{fill:#fde9dc;stroke:#c4622d;stroke-width:1.4}
+.k-rej{fill:#fbe3e3;stroke:#c0392b;stroke-width:1.4}
+.k-out{fill:#eceff4;stroke:#6b7587;stroke-width:1.4}
+.k-adm{fill:#e5edfd;stroke:#2f6fed;stroke-width:1.4}
+.k-helm{fill:#eef3fe;stroke:#2f6fed;stroke-width:1.6;stroke-dasharray:6 3}
+.k-sys{fill:#fff;stroke:#9aa3b2;stroke-width:1.2}
+.k-q{fill:#f7f9ff;stroke:#2f6fed;stroke-width:1.4}
+.k-note{fill:#fffdf5;stroke:#b8bfcc;stroke-width:1.2;stroke-dasharray:4 3}
+.k-ref{fill:#fff;stroke:#9aa3b2;stroke-width:1.2;stroke-dasharray:2 3}
+.band{fill:#f7f9fc;stroke:#d9dee8;stroke-width:1}
+[class^="e-"]{fill:none;stroke-width:1.6}
+.e-e{stroke:#3d4757}.e-adm{stroke:#2f6fed}.e-req{stroke:#b7791f}.e-ko{stroke:#c0392b}
+.e-sys{stroke:#7a8496;stroke-dasharray:5 4}
+.lg{display:flex;flex-wrap:wrap;gap:6px 16px;margin:12px 0 0;font-size:.8rem;color:#3d4757}
+.lg span{display:flex;align-items:center;gap:6px}
+.lg .sw{display:inline-block;width:22px;height:14px;border:1.5px solid;border-radius:4px}
+.lg .sw.k-unk{background:#f4f6fa;border:1.5px dashed #8a94a6}.lg .sw.k-pen{background:#fff4dc;border-color:#c98a12}
+.lg .sw.k-act{background:#e3f4ea;border-color:#1e8e4e}.lg .sw.k-sus{background:#fde9dc;border-color:#c4622d}
+.lg .sw.k-rej{background:#fbe3e3;border-color:#c0392b}.lg .sw.k-out{background:#eceff4;border-color:#6b7587}
+.lg .sw.k-adm{background:#e5edfd;border-color:#2f6fed}.lg .sw.k-q{background:#f7f9ff;border-color:#2f6fed}
+.lg .sw.k-helm{background:#eef3fe;border:1.5px dashed #2f6fed}
+.lg .sw.k-note{background:#fffdf5;border:1.5px dashed #b8bfcc}
+.lg .ln{display:inline-block;width:26px;border-top:2px solid}.lg .ln.dash{border-top-style:dashed}
+.fbn{font-size:.8rem;color:#5b6677;margin:10px 0 0}
+</style></head><body><main>
+<h1>M5 · account_registry — états et filtrage <span style="font-weight:400;color:#5b6677">(v8.1.0 · version retenue : C — Horizontal · Arbres (états et décision))</span></h1>
+<p class="sub">Choix de l'utilisateur (GATE 2, 2026-12-12) : C. Décisions intégrées : P1, P2, P3.</p>
+<div class="panel">
+<p class="parti"><b>Parti pris :</b> tout en arbres : arbre des états depuis (inconnu), arbre de décision binaire pour la requête. Chaque question et chaque sortie est isolée (une branche = un cas de test) ; les boucles deviennent des renvois ↺ vers un état déjà dessiné.</p>
+<h2>1. Machine à états d'un compte du registre</h2><figure class="hfig"><svg class="dg" viewBox="0 0 1020 478" role="img" aria-label="Machine à états d'un compte"><title>Machine à états d'un compte</title><defs><marker id="c1-e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3d4757"/></marker><marker id="c1-adm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f6fed"/></marker><marker id="c1-req" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b7791f"/></marker><marker id="c1-sys" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7a8496"/></marker><marker id="c1-ko" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/></marker></defs><rect x="10" y="226" width="110" height="44" rx="8" class="k-unk"/>
+<text x="65.0" y="244.0" text-anchor="middle" class="b">(inconnu)</text>
+<text x="65.0" y="260.0" text-anchor="middle">pas de compte</text>
+<rect x="180" y="226" width="110" height="44" rx="8" class="k-pen"/>
+<text x="235.0" y="244.0" text-anchor="middle" class="b">pending</text>
+<text x="235.0" y="260.0" text-anchor="middle">demande</text>
+<rect x="340" y="116" width="130" height="44" rx="8" class="k-act"/>
+<text x="405.0" y="134.0" text-anchor="middle" class="b">active</text>
+<text x="405.0" y="150.0" text-anchor="middle">rôle du registre</text>
+<rect x="340" y="316" width="130" height="44" rx="8" class="k-rej"/>
+<text x="405.0" y="334.0" text-anchor="middle" class="b">rejected</text>
+<text x="405.0" y="350.0" text-anchor="middle">motif</text>
+<rect x="720" y="36" width="140" height="44" rx="8" class="k-sus"/>
+<text x="790.0" y="54.0" text-anchor="middle" class="b">suspended</text>
+<text x="790.0" y="70.0" text-anchor="middle">accès coupé</text>
+<rect x="720" y="108" width="140" height="60" rx="8" class="k-out"/>
+<text x="790.0" y="126.0" text-anchor="middle" class="b">revoked</text>
+<text x="790.0" y="142.0" text-anchor="middle">trace conservée</text>
+<text x="790.0" y="158.0" text-anchor="middle">demande bloquée</text>
+<rect x="720" y="196" width="140" height="44" rx="8" class="k-ref"/>
+<text x="790.0" y="214.0" text-anchor="middle" class="b">↺ active</text>
+<text x="790.0" y="230.0" text-anchor="middle">rôle user ⇄ admin</text>
+<rect x="720" y="316" width="140" height="44" rx="8" class="k-ref"/>
+<text x="790.0" y="334.0" text-anchor="middle" class="b">↺ (inconnu)</text>
+<text x="790.0" y="350.0" text-anchor="middle">nouvelle demande</text>
+<rect x="880" y="10" width="130" height="44" rx="8" class="k-ref"/>
+<text x="945.0" y="28.0" text-anchor="middle" class="b">↺ active</text>
+<text x="945.0" y="44.0" text-anchor="middle">réactiver</text>
+<rect x="880" y="62" width="130" height="44" rx="8" class="k-ref"/>
+<text x="945.0" y="80.0" text-anchor="middle" class="b">↺ revoked</text>
+<text x="945.0" y="96.0" text-anchor="middle">révoquer</text>
+<rect x="880" y="116" width="130" height="44" rx="8" class="k-ref"/>
+<text x="945.0" y="134.0" text-anchor="middle" class="b">↺ (inconnu)</text>
+<text x="945.0" y="150.0" text-anchor="middle">efface la trace</text>
+<rect x="880" y="186" width="130" height="96" rx="8" class="k-note"/>
+<text x="945.0" y="206.0" text-anchor="middle" class="b">Garde-fous</text>
+<text x="945.0" y="222.0" text-anchor="middle">dernier admin</text>
+<text x="945.0" y="238.0" text-anchor="middle">soi-même</text>
+<text x="945.0" y="254.0" text-anchor="middle">(rôle, suspendre,</text>
+<text x="945.0" y="270.0" text-anchor="middle">révoquer)</text>
+<path d="M120,248 L180,248" class="e-req" marker-end="url(#c1-req)"/>
+<text x="150" y="240" text-anchor="middle" class="lb">demande</text>
+<path d="M290,248 L315,248 L315,138 L340,138" class="e-adm" marker-end="url(#c1-adm)"/>
+<text x="321" y="182" text-anchor="start" class="lb">accepter</text>
+<text x="321" y="198" text-anchor="start" class="lb">rôle + limites</text>
+<path d="M290,248 L315,248 L315,338 L340,338" class="e-adm" marker-end="url(#c1-adm)"/>
+<text x="321" y="300" text-anchor="start" class="lb">refuser (motif)</text>
+<path d="M470,138 L520,138 L520,58 L720,58" class="e-adm" marker-end="url(#c1-adm)"/>
+<text x="530" y="52" text-anchor="start" class="lb">suspendre</text>
+<text x="530" y="76" text-anchor="start" class="lb">arrête les projets en marche</text>
+<path d="M470,138 L720,138" class="e-adm" marker-end="url(#c1-adm)"/>
+<text x="530" y="132" text-anchor="start" class="lb">révoquer</text>
+<text x="530" y="156" text-anchor="start" class="lb">arrête les projets en marche</text>
+<path d="M520,138 L520,218 L720,218" class="e-adm" marker-end="url(#c1-adm)"/>
+<text x="530" y="212" text-anchor="start" class="lb">rôle</text>
+<path d="M470,338 L720,338" class="e-adm" marker-end="url(#c1-adm)"/>
+<text x="595" y="330" text-anchor="middle" class="lb">admin efface</text>
+<text x="595" y="354" text-anchor="middle" class="lb">le refus</text>
+<path d="M860,58 L870,58 L870,32 L880,32" class="e-adm" marker-end="url(#c1-adm)"/>
+<path d="M870,58 L870,84 L880,84" class="e-adm" marker-end="url(#c1-adm)"/>
+<path d="M860,138 L880,138" class="e-adm" marker-end="url(#c1-adm)"/>
+<path d="M860,218 L880,218" class="e-sys"/>
+<rect x="10" y="380" width="490" height="88" rx="8" class="k-helm"/>
+<text x="255.0" y="402.0" text-anchor="middle" class="b">Gérés par Helm : toujours actifs (hors machine à états)</text>
+<text x="255.0" y="418.0" text-anchor="middle">auth.admins → admin (de secours) · auth.users → user</text>
+<text x="255.0" y="434.0" text-anchor="middle">actifs d&#x27;office, sans passer par le registre</text>
+<text x="255.0" y="450.0" text-anchor="middle">état et rôle non modifiables depuis l&#x27;interface</text>
+<rect x="520" y="380" width="490" height="88" rx="8" class="k-note"/>
+<text x="765.0" y="402.0" text-anchor="middle" class="b">Effets</text>
+<text x="765.0" y="418.0" text-anchor="middle">suspendre, révoquer : projets en marche arrêtés (tous backends)</text>
+<text x="765.0" y="434.0" text-anchor="middle">données conservées · chaque arête journalisée (audit.jsonl)</text>
+<text x="765.0" y="450.0" text-anchor="middle">↺ = renvoi vers un état déjà dessiné</text></svg></figure>
+<h2>2. Arbre de décision d'une requête</h2><figure class="hfig"><svg class="dg" viewBox="0 0 1020 620" role="img" aria-label="Arbre de décision d'une requête"><title>Arbre de décision d'une requête</title><defs><marker id="c2-e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3d4757"/></marker><marker id="c2-adm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f6fed"/></marker><marker id="c2-req" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b7791f"/></marker><marker id="c2-sys" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7a8496"/></marker><marker id="c2-ko" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/></marker></defs><rect x="82" y="10" width="270" height="480" rx="6" class="band"/>
+<text x="90" y="28" text-anchor="start" class="b h">oauth2-proxy</text>
+<rect x="356" y="10" width="386" height="480" rx="6" class="band"/>
+<text x="364" y="28" text-anchor="start" class="b h">launcher — secured (listes Helm)</text>
+<rect x="746" y="10" width="269" height="480" rx="6" class="band"/>
+<text x="754" y="28" text-anchor="start" class="b h">registre users/registry.json</text>
+<rect x="10" y="200" width="64" height="40" rx="8" class="k-sys"/>
+<text x="42.0" y="224.0" text-anchor="middle" class="b">requête</text>
+<polygon points="104,190 196,190 208,220.0 196,250 104,250 92,220.0" class="k-q"/>
+<text x="150.0" y="216.0" text-anchor="middle">connecté à</text>
+<text x="150.0" y="232.0" text-anchor="middle">GitHub ?</text>
+<polygon points="238,190 330,190 342,220.0 330,250 238,250 226,220.0" class="k-q"/>
+<text x="284.0" y="216.0" text-anchor="middle">registration</text>
+<text x="284.0" y="232.0" text-anchor="middle">enabled ?</text>
+<polygon points="237,315 331,315 343,350.0 331,385 237,385 225,350.0" class="k-q"/>
+<text x="284.0" y="338.0" text-anchor="middle">login dans</text>
+<text x="284.0" y="354.0" text-anchor="middle">auth.admins ∪</text>
+<text x="284.0" y="370.0" text-anchor="middle">auth.users ?</text>
+<rect x="90" y="330" width="120" height="64" rx="8" class="k-out"/>
+<text x="150.0" y="358.0" text-anchor="middle" class="b">page de</text>
+<text x="150.0" y="374.0" text-anchor="middle">connexion GitHub</text>
+<rect x="219" y="430" width="130" height="50" rx="8" class="k-rej"/>
+<text x="284.0" y="451.0" text-anchor="middle" class="b">403 du proxy</text>
+<text x="284.0" y="467.0" text-anchor="middle">login non listé</text>
+<polygon points="376,190 466,190 478,220.0 466,250 376,250 364,220.0" class="k-q"/>
+<text x="421.0" y="216.0" text-anchor="middle">admin@local</text>
+<text x="421.0" y="232.0" text-anchor="middle">hôte interne ?</text>
+<polygon points="504,190 594,190 606,220.0 594,250 504,250 492,220.0" class="k-q"/>
+<text x="549.0" y="216.0" text-anchor="middle">login dans</text>
+<text x="549.0" y="232.0" text-anchor="middle">auth.admins ?</text>
+<polygon points="632,190 722,190 734,220.0 722,250 632,250 620,220.0" class="k-q"/>
+<text x="677.0" y="216.0" text-anchor="middle">login dans</text>
+<text x="677.0" y="232.0" text-anchor="middle">auth.users ?</text>
+<polygon points="764,190 848,190 860,220.0 848,250 764,250 752,220.0" class="k-q"/>
+<text x="806.0" y="216.0" text-anchor="middle">registre</text>
+<text x="806.0" y="232.0" text-anchor="middle">lisible ?</text>
+<polygon points="884,190 996,190 1008,220.0 996,250 884,250 872,220.0" class="k-q"/>
+<text x="940.0" y="216.0" text-anchor="middle">état de</text>
+<text x="940.0" y="232.0" text-anchor="middle">github-&lt;id&gt; ?</text>
+<rect x="364" y="60" width="114" height="50" rx="8" class="k-adm"/>
+<text x="421.0" y="81.0" text-anchor="middle" class="b">admin</text>
+<text x="421.0" y="97.0" text-anchor="middle">(admin@local)</text>
+<rect x="492" y="50" width="114" height="64" rx="8" class="k-adm"/>
+<text x="549.0" y="70.0" text-anchor="middle" class="b">admin</text>
+<text x="549.0" y="86.0" text-anchor="middle">de secours</text>
+<text x="549.0" y="102.0" text-anchor="middle">(auth.admins)</text>
+<rect x="620" y="50" width="114" height="64" rx="8" class="k-act"/>
+<text x="677.0" y="70.0" text-anchor="middle" class="b">user</text>
+<text x="677.0" y="86.0" text-anchor="middle">actif d&#x27;office</text>
+<text x="677.0" y="102.0" text-anchor="middle">(auth.users)</text>
+<rect x="868" y="50" width="144" height="64" rx="8" class="k-act"/>
+<text x="940.0" y="70.0" text-anchor="middle" class="b">active</text>
+<text x="940.0" y="86.0" text-anchor="middle">espace de l&#x27;identité</text>
+<text x="940.0" y="102.0" text-anchor="middle">rôle du registre</text>
+<rect x="752" y="330" width="108" height="64" rx="8" class="k-rej"/>
+<text x="806.0" y="350.0" text-anchor="middle" class="b">refus fermé</text>
+<text x="806.0" y="366.0" text-anchor="middle">403 + alerte</text>
+<text x="806.0" y="382.0" text-anchor="middle">journal</text>
+<rect x="872" y="330" width="140" height="80" rx="8" class="k-pen"/>
+<text x="942.0" y="350.0" text-anchor="middle" class="b">/access-request</text>
+<text x="942.0" y="366.0" text-anchor="middle">pending · rejected</text>
+<text x="942.0" y="382.0" text-anchor="middle">suspended · revoked</text>
+<text x="942.0" y="398.0" text-anchor="middle">inconnu</text>
+<path d="M74,220 L92,220" class="e-e" marker-end="url(#c2-e)"/>
+<path d="M208,220 L226,220" class="e-e" marker-end="url(#c2-e)"/>
+<text x="217" y="182" text-anchor="middle" class="lb">oui</text>
+<path d="M342,220 L364,220" class="e-e" marker-end="url(#c2-e)"/>
+<text x="353" y="182" text-anchor="middle" class="lb">true</text>
+<path d="M284,250 L284,315" class="e-e" marker-end="url(#c2-e)"/>
+<text x="290" y="275" text-anchor="start" class="lb">false</text>
+<text x="290" y="291" text-anchor="start" class="lb">(défaut)</text>
+<path d="M343,350 L353,350 L353,224" class="e-e" marker-end="url(#c2-e)"/>
+<text x="359" y="320" text-anchor="start" class="lb">oui</text>
+<path d="M284,385 L284,430" class="e-ko" marker-end="url(#c2-ko)"/>
+<text x="290" y="412" text-anchor="start" class="lb">non</text>
+<path d="M150,250 L150,330" class="e-ko" marker-end="url(#c2-ko)"/>
+<text x="156" y="290" text-anchor="start" class="lb">non</text>
+<path d="M478,220 L492,220" class="e-e" marker-end="url(#c2-e)"/>
+<text x="485" y="182" text-anchor="middle" class="lb">non</text>
+<path d="M421,190 L421,110" class="e-e" marker-end="url(#c2-e)"/>
+<text x="427" y="150" text-anchor="start" class="lb">oui</text>
+<path d="M606,220 L620,220" class="e-e" marker-end="url(#c2-e)"/>
+<text x="613" y="182" text-anchor="middle" class="lb">non</text>
+<path d="M549,190 L549,114" class="e-e" marker-end="url(#c2-e)"/>
+<text x="555" y="150" text-anchor="start" class="lb">oui</text>
+<path d="M734,220 L752,220" class="e-e" marker-end="url(#c2-e)"/>
+<text x="743" y="182" text-anchor="middle" class="lb">non</text>
+<path d="M677,190 L677,114" class="e-e" marker-end="url(#c2-e)"/>
+<text x="683" y="150" text-anchor="start" class="lb">oui</text>
+<path d="M860,220 L872,220" class="e-e" marker-end="url(#c2-e)"/>
+<text x="866" y="182" text-anchor="middle" class="lb">oui</text>
+<path d="M806,250 L806,330" class="e-ko" marker-end="url(#c2-ko)"/>
+<text x="812" y="290" text-anchor="start" class="lb">non</text>
+<path d="M940,190 L940,114" class="e-e" marker-end="url(#c2-e)"/>
+<text x="946" y="150" text-anchor="start" class="lb">active</text>
+<path d="M940,250 L940,330" class="e-e" marker-end="url(#c2-e)"/>
+<text x="946" y="290" text-anchor="start" class="lb">autre</text>
+<text x="10" y="510" text-anchor="start" class="s">Listes Helm prioritaires : auth.admins → admin, auth.users → user, actifs d&#x27;office sans consulter le registre ;</text>
+<text x="10" y="526" text-anchor="start" class="s">leur état et leur rôle ne sont pas modifiables depuis l&#x27;interface.</text>
+<text x="10" y="542" text-anchor="start" class="s">Registre illisible : refus fermé pour tous les autres ; seuls admin@local et les comptes des deux listes passent.</text>
+<text x="10" y="558" text-anchor="start" class="s">Changement d&#x27;état ou de rôle → instance relâchée + flux SSE fermés : nouvelle décision à la requête suivante.</text>
+<text x="10" y="574" text-anchor="start" class="s">Suspendre ou révoquer arrête les projets en marche du compte (tous backends), données conservées.</text>
+<text x="10" y="590" text-anchor="start" class="s">registration.enabled = false (défaut) : le proxy filtre par auth.admins ∪ auth.users ; true : tout compte GitHub</text>
+<text x="10" y="606" text-anchor="start" class="s">authentifié passe le proxy et le launcher filtre. Audit : chaque demande et chaque décision (audit.jsonl).</text></svg></figure>
+<div class="lg"><span><i class="sw k-unk"></i>(inconnu)</span><span><i class="sw k-pen"></i>pending / page de demande</span><span><i class="sw k-act"></i>active / user / espace ouvert</span><span><i class="sw k-sus"></i>suspended</span><span><i class="sw k-rej"></i>rejected / refus</span><span><i class="sw k-out"></i>revoked (trace)</span><span><i class="sw k-adm"></i>admin</span><span><i class="sw k-helm"></i>géré par Helm (hors registre)</span><span><i class="sw k-q"></i>question (hexagone)</span><span><i class="sw k-note"></i>note / effet</span><span><i class="ln" style="border-color:#b7791f"></i>action du demandeur</span><span><i class="ln" style="border-color:#2f6fed"></i>action de l'administrateur</span><span><i class="ln" style="border-color:#3d4757"></i>flux de la requête</span><span><i class="ln" style="border-color:#c0392b"></i>refus</span><span><i class="ln dash" style="border-color:#7a8496"></i>lien automatique</span></div>
+<p class="fbn">Révocation = état <b>revoked</b> : trace gardée, toute nouvelle demande bloquée, « effacer la trace » par l'admin ramène à (inconnu). <b>Suspendre</b> et <b>révoquer</b> arrêtent automatiquement les projets en marche du compte (tous backends), données conservées. Les logins de <b>auth.admins</b> (admin de secours) et <b>auth.users</b> (user) sont prioritaires : actifs d'office, état et rôle non modifiables depuis l'interface. <b>auth.registration.enabled</b> = false par défaut. Chaque changement d'état ou de rôle relâche l'instance et ferme les flux SSE ; chaque demande et chaque décision est journalisée.</p>
+</div></main></body></html>

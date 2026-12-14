@@ -442,8 +442,8 @@ func (e Engine) poolCreatePrecheck(cat, name string) error {
 	if err != nil {
 		return fmt.Errorf("pool %s : %w", e.B.Pool, err)
 	}
-	if p := CheckProjectLimit(len(ps)); p != nil {
-		return ErrProjectLimit{p.Msg}
+	if p := CheckProjectLimitFor(e.B.uid, len(ps)); p != nil {
+		return ErrProjectLimit{p.Msg, len(ps), UserProjectMax(e.B.uid)}
 	}
 	for _, p := range ps {
 		if p.Category == cat && p.Project == name {

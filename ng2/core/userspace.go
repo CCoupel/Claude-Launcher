@@ -379,11 +379,30 @@ func (s Identity) PurgeBackendTraces(backend string) (int, error) {
 }
 
 func (s Identity) purge(match func(Trace) bool) (int, error) {
+	n, _, err := s.purgeMatched(match)
+	return n, err
+}
+
+// PurgeTraceCategories : comme PurgeTrace (forme {backend, projet} sans catégorie), et rend les catégories des traces effacées — pour retirer le jeton claude de CHAQUE
+// projet purgé (backend, catégorie, nom), jamais celui d'un autre projet (#287).
+func (s Identity) PurgeTraceCategories(backend, project string) (int, []string, error) {
+	n, ts, err := s.purgeMatched(func(t Trace) bool { return t.Backend == backend && t.Project == project })
+	var cats []string
+	for _, t := range ts {
+		if t.Category != "" {
+			cats = append(cats, t.Category)
+		}
+	}
+	return n, cats, err
+}
+
+func (s Identity) purgeMatched(match func(Trace) bool) (int, []Trace, error) {
 	p := s.TracesPath()
 	if p == "" {
-		return 0, errors.New("traces : espace d'un utilisateur seulement")
+		return 0, nil, errors.New("traces : espace d'un utilisateur seulement")
 	}
 	n := 0
+	var matched []Trace
 	err := WithFileLock(p, func() error {
 		f, err := s.loadTraces()
 		if err != nil {
@@ -393,6 +412,7 @@ func (s Identity) purge(match func(Trace) bool) (int, error) {
 		for _, t := range f.Traces {
 			if match(t) {
 				n++
+				matched = append(matched, t)
 				continue
 			}
 			keep = append(keep, t)
@@ -403,7 +423,7 @@ func (s Identity) purge(match func(Trace) bool) (int, error) {
 		f.Traces = keep
 		return s.writeTraces(p, f)
 	})
-	return n, err
+	return n, matched, err
 }
 
 // ── liste des utilisateurs (admin) ────────────────────────────────────────

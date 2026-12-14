@@ -26,3 +26,23 @@ func FakeEngines() string {
 	os.Setenv("PATH", d+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return d
 }
+
+// FakeClaude : un faux « claude » inoffensif (affiche une ligne puis attend) posé comme CL_CLAUDE_BIN pour toute la suite, sauf si le test l'a déjà posé. Sans lui, un test qui
+// ouvre un projet de l'hôte (tmux réel) lance le VRAI claude du poste, qui joint api.anthropic.com, platform.claude.com et raw.githubusercontent.com : garde réseau de la CI en
+// échec en local (#385). Les tests qui veulent leur propre faux le posent (t.Setenv) ; ce défaut ne s'y oppose jamais. Rend le dossier à supprimer ("" si rien posé).
+func FakeClaude() string {
+	if runtime.GOOS == "windows" || os.Getenv("CL_CLAUDE_BIN") != "" {
+		return ""
+	}
+	d, err := os.MkdirTemp("", "ng2-test-claude-bin-")
+	if err != nil {
+		return ""
+	}
+	fake := filepath.Join(d, "claude")
+	if os.WriteFile(fake, []byte("#!/bin/sh\necho 'faux claude de test (aucun réseau)'\nexec sleep 60\n"), 0o755) != nil {
+		_ = os.RemoveAll(d)
+		return ""
+	}
+	os.Setenv("CL_CLAUDE_BIN", fake)
+	return d
+}

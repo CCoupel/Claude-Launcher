@@ -48,7 +48,9 @@ type App struct {
 	emitNative Emitter // fenêtre native SEULE, jamais le navigateur miroir (#163) : attentionFocus (#223)
 	// mirror : second destinataire des évènements (le navigateur servi par la fenêtre, #163)
 	mirror atomic.Pointer[Emitter]
-	webui  webUI
+	// mirrorClient : évènement d'UN client web de l'identité du poste (cards, team) ; nil sans interface web servie (#260)
+	mirrorClient atomic.Pointer[func(uid, client, name string, data any)]
+	webui        webUI
 
 	mu          sync.Mutex
 	nodes       []core.Node
@@ -557,7 +559,7 @@ func (a *App) cardsLoop() {
 		sel := a.sel
 		a.mu.Unlock()
 		c := cardsRead.Get()(a, sel)
-		if a.selected(sel) {
+		if a.selected(sel) { // a.sel = la sélection de la FENÊTRE NATIVE : ses cartes ne vont qu'à elle (les navigateurs ont les leurs, par client, #260)
 			a.emit("cards", c)
 		}
 		a.cardsSt.Lock()

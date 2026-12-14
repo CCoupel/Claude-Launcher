@@ -94,6 +94,8 @@ spec:
             # limites des backends d'utilisateur (v7.1.0, users.*)
             - name: CL_USERS_MAX_PROJECTS
               value: {{ (.Values.users | default dict).maxProjects | default 30 | quote }}
+            - name: CL_USERS_MAX_RUNNING_PROJECTS
+              value: {{ (.Values.users | default dict).maxRunningProjects | default 5 | quote }}
             - name: CL_USERS_ALLOW_PRIVATE
               value: {{ if eq (toString (.Values.users | default dict).allowPrivateNetworks) "true" }}"true"{{ else }}"false"{{ end }}
             - name: CL_USERS_RUN_AS_UID
@@ -127,6 +129,13 @@ spec:
               value: {{ $a.sessionRefresh | quote }}
             - name: CL_AUTH_LOCAL_ADMIN_HOSTS
               value: {{ include "cl.localHosts" . | quote }}
+            {{- if ($a.registration | default dict).enabled }}
+            # inscription ouverte (#246) : le proxy ne filtre plus les logins, le launcher filtre par son registre
+            - name: CL_AUTH_REGISTRATION
+              value: "1"
+            - name: CL_AUTH_MAX_PENDING
+              value: {{ ($a.registration).maxPending | default 20 | quote }}
+            {{- end }}
             {{- if $a.passAccessToken }}
             # jeton de la connexion transmis par les sidecars (#281, auth.md §2) : lu seulement pour le rôle user, en mémoire
             - name: CL_AUTH_PASS_ACCESS_TOKEN
@@ -145,6 +154,9 @@ spec:
             - name: CL_ALLOW_HOST_BACKEND
               value: "1"
             {{- end }}
+            # clé maîtresse du coffre (#279) : Secret <release>-vault-key monté en lecture seule
+            - name: CL_VAULT_KEY_FILE
+              value: /var/run/claude-launcher/vault/vault-key
             {{- if $legacy }}
             - name: CL_SECRETS_LEGACY_DIR
               value: /var/lib/claude-launcher/secrets-legacy
@@ -165,6 +177,9 @@ spec:
               mountPath: /home/launcher
             - name: tmp
               mountPath: /tmp
+            - name: vault-key
+              mountPath: /var/run/claude-launcher/vault
+              readOnly: true
             {{- if $legacy }}
             - name: secrets-legacy
               mountPath: /var/lib/claude-launcher/secrets-legacy
@@ -234,6 +249,14 @@ spec:
           emptyDir: {}
         - name: tmp
           emptyDir: {}
+        - name: vault-key
+          secret:
+            secretName: {{ include "cl.vaultKeySecretName" . }}
+            # 0444 : pas de fsGroup (comme les autres Secrets montés)
+            defaultMode: 0444
+            items:
+              - key: vault-key
+                path: vault-key
         {{- if $legacy }}
         - name: secrets-legacy
           persistentVolumeClaim:

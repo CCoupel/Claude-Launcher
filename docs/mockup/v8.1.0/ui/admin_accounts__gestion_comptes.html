@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<!--
+mockup:
+  composant: admin_accounts
+  feature: gestion_comptes
+  version: 8.1.0
+  type: ui
+  issue: "#278, #246"
+  validee_le: 2026-12-12
+  proposition_retenue: "C — Tableau + dialogues"
+  complete: []
+  remplace: []
+-->
+<html lang="fr"><head><meta charset="utf-8"><title>M1 · admin_accounts</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--type:#2f6fed;--fg:#1c2330;--soft:#f4f6fa;--line:#d9dee8}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--fg);background:var(--soft);border-top:6px solid var(--type)}
+main{max-width:1100px;margin:0 auto;padding:0 20px 30px}h1{font-size:1.3rem;margin:16px 0 2px}.sub{color:#5b6677;margin:0 0 12px;font-size:.9rem}
+.panel{background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px}
+.parti{margin:0 0 12px;color:#3d4757;font-size:.9rem}
+.legend{font-size:.85rem;color:#3d4757;margin:4px 0 0}.legend span{outline:2px dashed #60CDFF;padding:0 4px;border-radius:3px}
+
+.app{--bg:#0F1217;--panel:#12151B;--ch:#1E232C;--l:#1F242D;--l2:#262C36;--tx:#E6E8EC;--tx2:#C9CED6;--mu:#8B93A1;--dim:#5B6372;--gr:#6EE7A8;--ye:#F5D76B;--or:#F0A868;--re:#F87171;--bl:#7AA7FF;--in:#0A0C10;--ac:#60CDFF;
+ background:var(--bg);color:var(--tx);font:13px/1.45 "Segoe UI",Inter,system-ui,sans-serif;border-radius:8px;padding:12px;margin:10px 0 16px;border:1px solid #333;position:relative}
+.app .cap{font:600 12px system-ui;color:#9aa;margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em}
+.app .split{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.app .box{border:1px solid var(--l2);border-radius:6px;overflow:hidden;margin-bottom:10px}
+.app .box>.bh{background:var(--ch);padding:5px 10px;font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.app .box>.bh .sp{flex:1}
+.app .box>.bb{padding:10px}
+.app .form{display:grid;grid-template-columns:150px 1fr;gap:6px 10px}
+.app .form>label{color:var(--tx2);padding-top:3px}
+.app .in{background:var(--in);border:1px solid var(--l2);border-radius:4px;padding:3px 7px;font:12px monospace;color:var(--tx);display:inline-block}
+.app .ta{display:block;min-height:34px;width:100%;font-family:inherit}
+.app .hint{color:var(--mu);font-size:11.5px}
+.app .btn{display:inline-block;background:var(--ch);color:var(--tx);border:1px solid var(--l2);border-radius:5px;padding:2px 8px;font-size:12px;white-space:nowrap}
+.app .btn.pri{background:#3A2818;border-color:var(--or);color:var(--or);font-weight:600}
+.app .btn.ok{background:#16301F;border-color:var(--gr);color:var(--gr);font-weight:600}
+.app .btn.dg{background:#3A1818;border-color:var(--re);color:var(--re);font-weight:600}
+.app .btn.off{opacity:.4;cursor:not-allowed}
+.app .g{color:var(--gr)}.app .y{color:var(--ye)}.app .o{color:var(--or)}.app .re{color:var(--re)}.app .d{color:var(--dim)}.app .m{color:var(--mu)}.app .b{color:var(--bl)}
+.app .warn{margin:8px 0 0;padding:6px 10px;border:1px solid var(--or);border-radius:5px;color:var(--or);font-size:12.5px}
+.app .info{margin:8px 0 0;padding:6px 10px;border:1px solid #2B4A66;border-radius:5px;color:#7DD3FC;font-size:12.5px}
+.app .new{outline:2px dashed #60CDFF;outline-offset:2px;border-radius:4px}
+.app .win{background:var(--panel);border:1px solid var(--l2);border-radius:8px;padding:10px 16px 10px}
+.app .whd{display:flex;align-items:center;gap:10px}.app .whd h2{margin:0;font-size:16px}.app .whd .sp{flex:1}
+.app .spaces{display:flex;gap:6px;margin:8px 0 -1px}
+.app .spaces span{padding:4px 14px;border:1px solid var(--l2);border-bottom:0;border-radius:6px 6px 0 0;color:var(--tx2)}
+.app .spaces span.on{background:#1A2A33;color:var(--tx);font-weight:600;box-shadow:inset 0 -3px 0 var(--or)}
+.app .wbody{display:flex;border-top:1px solid var(--l);margin:0 -16px;min-height:300px}
+.app .rail{width:178px;flex:none;border-right:1px solid var(--l);padding:8px;background:var(--bg)}
+.app .rail .rg{font:700 11px system-ui;text-transform:uppercase;letter-spacing:.09em;margin:2px 0 5px;padding:2px 6px 0}
+.app .rail .ri{padding:4px 8px 4px 18px;border-radius:5px;color:var(--tx2);display:flex;align-items:center;gap:6px}
+.app .rail .ri.on{background:#14303D;box-shadow:inset 3px 0 0 var(--ac);font-weight:600;color:var(--tx)}
+.app .pill{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;background:var(--or);color:#1a1206;font-weight:700;font-size:11px;text-align:center;line-height:17px}
+.app .pg{flex:1;min-width:0;padding:12px 16px}
+.app .pg h4{margin:0 0 2px;font-size:14px}.app .pg .ex{color:var(--mu);margin:0 0 10px;font-size:12px}
+.app .wft{display:flex;gap:8px;padding:8px 0 0;border-top:1px solid var(--l);font-size:12px;align-items:center}.app .wft .sp{flex:1}
+.app .chips{display:flex;gap:5px;flex-wrap:wrap;margin:0 0 8px}
+.app .chip{border:1px solid var(--l2);border-radius:12px;padding:1px 9px;font-size:12px;color:var(--tx2)}
+.app .chip.on{border-color:var(--ac);color:var(--tx);background:#14303D;font-weight:600}
+.app .st{display:inline-block;border-radius:4px;padding:0 6px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.app .st.p{background:#3A3216;color:var(--ye)}.app .st.a{background:#16301F;color:var(--gr)}.app .st.s{background:#3A2818;color:var(--or)}.app .st.r{background:#3A1818;color:var(--re)}.app .st.v{background:#262A31;color:#A7AFBC;text-decoration:line-through}
+.app .role{display:inline-block;border:1px solid var(--l2);border-radius:4px;padding:0 5px;font-size:11px;color:var(--tx2)}
+.app .role.adm{border-color:var(--or);color:var(--or)}
+.app .tag{display:inline-block;border-radius:4px;padding:0 5px;font-size:11px;background:#1E2A3A;color:var(--bl)}
+.app .id{font:11.5px monospace;color:var(--mu)}
+.app .msg{border-left:3px solid var(--l2);padding:3px 8px;color:var(--tx2);font-style:italic;background:var(--in);border-radius:0 4px 4px 0}
+.app .acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.app .hist{font:12px/1.6 monospace;background:var(--in);border:1px solid var(--l);border-radius:6px;padding:6px 10px}
+.app .tipb{display:inline-block;position:relative;margin-left:4px;background:#2A2F38;border:1px solid #3A414D;color:var(--tx);border-radius:5px;padding:3px 8px;font-size:11.5px;box-shadow:0 4px 12px rgba(0,0,0,.5)}
+.app .tipb:before{content:"";position:absolute;left:-6px;top:7px;border:5px solid transparent;border-right-color:#3A414D;border-left:0}
+.app .rad{display:inline-flex;gap:12px}
+.app ul.run{margin:4px 0 0 18px;padding:0}
+.app table{width:100%;border-collapse:collapse;font-size:12.5px}
+.app th{background:var(--ch);text-align:left;padding:5px 8px;font-weight:600;color:var(--tx2);white-space:nowrap}
+.app td{padding:5px 8px;border-top:1px solid var(--l);vertical-align:top}
+.app tr.hl td{background:#1A2130}
+.app .veil{position:absolute;inset:0;background:rgba(5,7,10,.62);border-radius:8px}
+.app .dlg{position:absolute;left:50%;top:70px;transform:translateX(-50%);width:470px;background:var(--panel);border:1px solid #3A414D;border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.7);padding:12px 14px}
+.app .dlg h3{margin:0 0 8px;font-size:14px}
+.app .dlg .end{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+</style></head><body><main>
+<h1>M1 · admin_accounts — gestion des comptes <span style="font-weight:400;color:#5b6677">(v8.1.0 · version retenue : C — Tableau + dialogues)</span></h1>
+<p class="sub">Choix de l'utilisateur (GATE 2, 2026-12-12) : C. Décisions intégrées : P2, P3, P4 (voir ci-dessous) — <b>P2</b> : suspendre ou révoquer un compte arrête automatiquement ses projets en marche (tous backends), projets et données conservés (écran 2). <b>P3</b> : les deux listes Helm restent prioritaires — un compte listé dans <code>auth.admins</code> (admin de secours) ou dans <code>auth.users</code> (utilisateur Helm) est actif d'office et géré par Helm : état et rôle non modifiables ici ; aucun import (écran 1). <b>P4</b> : l'administrateur est limité comme tout compte ; les limites restent modifiables pour tout compte, y compris ceux gérés par Helm (écrans 1 et 2).</p>
+<div class="panel">
+<p class="parti"><b>Parti pris :</b> un tableau unique de tous les comptes, boutons d'action par ligne, décisions en boîte de dialogue. + vue d'ensemble immédiate (état, rôle, limites, décision de tous les comptes) et tri par colonne ; − tableau large pour la fenêtre de réglages (colonnes serrées), le message et l'historique ne se lisent que dans la boîte de dialogue ou au survol.</p>
+<p class="legend">Éléments nouveaux : <span>pointillés bleus</span>. Fenêtre Réglages, espace « 🛡 Administration », connecté en <b>alice-dev</b> (admin). Le reste de la fenêtre est l'existant.</p>
+
+<div class="app"><p class="cap">Écran 1 — tableau des comptes, boîte « Accepter dave-ext » ouverte par-dessus</p>
+<div class="win"><div class="whd"><h2>Réglages</h2><span class="m">— alice-dev</span><span class="id new">users/registry.json</span><span class="sp"></span><span class="btn">✕</span></div>
+<div class="spaces"><span>👤 Mes paramètres</span><span class="on">🛡 Administration</span></div>
+<div class="wbody" style="min-height:470px"><div class="rail"><div class="rg">Administration 🛡</div><div class="ri">Plateforme</div><div class="ri on new">Comptes <span class="pill" title="3 demandes en attente">3</span></div><div class="ri">Ce poste</div><div class="ri">Serveur de maquettes</div><div class="ri">Interface web</div></div>
+<div class="pg new"><h4>Comptes</h4><p class="ex">Comptes GitHub admis sur ce serveur. Une décision s'applique à la requête suivante du compte ; elle est journalisée. Les comptes listés dans les valeurs Helm (<code>auth.admins</code>, <code>auth.users</code>) sont actifs d'office et gérés par Helm.</p>
+ <div class="chips"><span class="chip on">Tous 12</span><span class="chip">En attente 3</span><span class="chip">Actifs 6</span><span class="chip">Suspendus 1</span><span class="chip">Refusés 1</span><span class="chip">Révoqués 1</span><span class="sp"></span><span class="hint">plafond des demandes : 3 / 20</span></div>
+ <table><tr><th>Compte</th><th>État</th><th>Rôle</th><th>Projets</th><th>En marche</th><th>Demandé</th><th>Décidé par / le</th><th>Actions</th></tr>
+  <tr class="hl"><td>dave-ext<div class="id">github-90417733</div></td><td><span class="st p">en attente</span></td><td class="d">—</td><td class="d">—</td><td class="d">—</td><td>12-11</td><td class="d">—</td><td><span class="btn ok">Accepter…</span> <span class="btn dg">Refuser…</span> <span class="btn" title="Prestataire sur le projet Atlas…">💬</span></td></tr>
+  <tr><td>erin-lab<div class="id">github-55102938</div></td><td><span class="st p">en attente</span></td><td class="d">—</td><td class="d">—</td><td class="d">—</td><td>12-12</td><td class="d">—</td><td><span class="btn ok">Accepter…</span> <span class="btn dg">Refuser…</span> <span class="btn">💬</span></td></tr>
+  <tr><td>frank-io<div class="id">github-80021</div></td><td><span class="st p">en attente</span></td><td class="d">—</td><td class="d">—</td><td class="d">—</td><td>12-12</td><td class="d">—</td><td><span class="btn ok">Accepter…</span> <span class="btn dg">Refuser…</span></td></tr>
+  <tr><td>alice-dev <span class="tag">vous</span><div class="id">github-583201</div></td><td><span class="st a">actif</span></td><td><span class="role adm">admin</span></td><td class="new">6 / 30</td><td class="new">2 / 5</td><td>10-01</td><td>root-ops · 10-01</td><td><span class="btn new" title="Tes propres limites restent modifiables (sinon un admin seul resterait bloqué)">Limites…</span> <span class="btn off" title="Ton propre compte : état et rôle modifiables par un autre admin seulement">Rôle / état : —</span></td></tr>
+  <tr><td>carol-ops<div class="id">github-2280911</div></td><td><span class="st a">actif</span></td><td><span class="role adm">admin</span></td><td class="new">3 / 30</td><td class="new">1 / 5</td><td>10-02</td><td>alice-dev · 10-02</td><td><span class="btn">Rôle…</span> <span class="btn new">Limites…</span> <span class="btn pri">Suspendre…</span> <span class="btn dg">Révoquer…</span></td></tr>
+  <tr><td>bob42<div class="id">github-7720154</div></td><td><span class="st a">actif</span></td><td><span class="role">user</span></td><td>12 / 40</td><td>3 / 5</td><td>11-27</td><td>alice-dev · 11-28</td><td><span class="btn">Rôle…</span> <span class="btn">Limites…</span> <span class="btn pri">Suspendre…</span> <span class="btn dg">Révoquer…</span></td></tr>
+  <tr><td>root-ops <span class="tag" title="géré par Helm (auth.admins) : modifier les valeurs du chart">🔒 admin de secours (Helm)</span><div class="id">github-1001</div></td><td><span class="st a">actif</span></td><td><span class="role adm">admin</span></td><td class="new">2 / 30</td><td class="new">0 / 5</td><td class="d">—</td><td class="m">Helm auth.admins</td><td><span class="btn off" title="géré par Helm (auth.admins) : modifier les valeurs du chart">Rôle…</span> <span class="btn new" title="Les limites restent modifiables ici, même pour un compte géré par Helm">Limites…</span> <span class="btn off" title="géré par Helm (auth.admins) : modifier les valeurs du chart">Suspendre…</span> <span class="btn off" title="géré par Helm (auth.admins) : modifier les valeurs du chart">Révoquer…</span></td></tr>
+  <tr class="new"><td>zoe-helm <span class="tag" title="géré par Helm (auth.users) : modifier les valeurs du chart">🔒 utilisateur Helm</span><div class="id">github-6640217</div></td><td><span class="st a">actif</span></td><td><span class="role">user</span></td><td>5 / 30</td><td>1 / 5</td><td class="d">—</td><td class="m">Helm auth.users</td><td><span class="btn off">Rôle…</span> <span class="btn" title="Les limites restent modifiables ici, même pour un compte géré par Helm">Limites…</span> <span class="btn off">Suspendre…</span> <span class="btn off">Révoquer…</span><br><span class="tipb" style="margin:4px 0 0">géré par Helm (auth.users) : modifier les valeurs du chart</span></td></tr>
+  <tr><td>admin@local <span class="tag">🔒 local de secours</span></td><td><span class="st a">actif</span></td><td><span class="role adm">admin</span></td><td class="new">0 / 30</td><td class="new">0 / 5</td><td class="d">—</td><td class="d">—</td><td><span class="btn off" title="Compte local de secours : état et rôle non modifiables">🔒 Rôle / Suspendre / Révoquer</span> <span class="btn new" title="Les limites restent modifiables pour tout compte">Limites…</span></td></tr>
+  <tr><td>gina-tmp<div class="id">github-3318820</div></td><td><span class="st s">suspendu</span></td><td><span class="role">user</span></td><td>4 / 30</td><td>0 / 5</td><td>10-01</td><td>carol-ops · 12-09</td><td><span class="btn ok">Réactiver</span> <span class="btn">Limites…</span> <span class="btn dg">Révoquer…</span></td></tr>
+  <tr><td>hank-xyz<div class="id">github-120099</div></td><td><span class="st r">refusé</span></td><td class="d">—</td><td class="d">—</td><td class="d">—</td><td>12-10</td><td>alice-dev · 12-10</td><td><span class="btn">Motif</span> <span class="btn">Oublier le refus</span></td></tr>
+  <tr><td>ivan-old<div class="id">github-4410562</div></td><td><span class="st v">révoqué</span></td><td><span class="role">user</span></td><td>7 (conservés)</td><td>0</td><td>09-14</td><td>alice-dev · 12-05</td><td><span class="btn">Réactiver</span> <span class="btn dg" title="La trace « révoqué » empêche seulement une nouvelle demande : l'effacer rend le login inconnu, il peut refaire une demande">Effacer la trace…</span></td></tr>
+ </table>
+ <div class="hint" style="margin-top:6px">Clic sur une ligne : boîte « Historique du compte ». Dernier admin : boutons Rôle / Suspendre / Révoquer grisés, infobulle « Dernier administrateur : nommez d'abord un autre admin ».</div>
+ <div class="hint new" style="margin-top:4px">Comptes gérés par Helm (🔒 <code>auth.admins</code> ou <code>auth.users</code>) : état et rôle figés par le chart (Rôle / Suspendre / Révoquer grisés, infobulle « géré par Helm (auth.users) : modifier les valeurs du chart ») ; les <b>limites restent modifiables ici</b>. Les admins sont limités comme tout compte (projets x / max, en marche x / max).</div>
+</div></div>
+<div class="wft"><span class="m">Les décisions s'enregistrent tout de suite.</span><span class="sp"></span><span class="btn">Fermer</span></div></div>
+<div class="veil"></div>
+<div class="dlg new"><h3>Accepter la demande de dave-ext</h3>
+ <div class="form"><label>Identité</label><div><span class="id">github-90417733</span> · demandé le 2026-12-11 14:02</div>
+  <label>Message</label><div class="msg">Prestataire sur le projet Atlas, j'ai besoin de 2 projets jusqu'à fin janvier.</div>
+  <label>Rôle</label><div class="rad"><span>● user</span><span>○ admin</span></div>
+  <label>Projets max</label><div><span class="in">30</span> <span class="hint">défaut global, tous backends</span></div>
+  <label>En marche max</label><div><span class="in">5</span> <span class="hint">défaut global</span></div>
+  <label></label><div class="hint">Les limites s'appliquent aussi au rôle admin.</div></div>
+ <div class="end"><span class="btn">Annuler</span><span class="btn ok">✓ Accepter</span></div></div>
+</div>
+
+<div class="app"><p class="cap">Écran 2 — autres boîtes de dialogue : refus, suspension, révocation, limites d'un compte Helm, effacement de trace, historique</p>
+<div class="split">
+ <div class="box new"><div class="bh">Refuser la demande de frank-io</div><div class="bb"><div class="form">
+  <label>Motif (facultatif)</label><div><span class="in ta">Merci de préciser l'équipe et le besoin.</span><span class="hint">affiché au demandeur ; refus mémorisé</span></div></div>
+  <div class="acts" style="justify-content:flex-end;margin-top:8px"><span class="btn">Annuler</span><span class="btn dg">✗ Refuser</span></div></div></div>
+ <div class="box new"><div class="bh">Suspendre carol-ops ?</div><div class="bb">
+  <div>Accès coupé à la <b>requête suivante</b> ; le compte passe à l'état « suspendu » (réactivable).</div>
+  <div class="warn">Le projet en marche (1) sera arrêté :<ul class="run"><li>infra-tools <span class="m">· k8s-perso</span></li></ul></div>
+  <div class="info">Projets et données conservés (3 projets).</div>
+  <div class="acts" style="justify-content:flex-end;margin-top:8px"><span class="btn">Annuler</span><span class="btn pri">⏸ Suspendre</span></div></div></div>
+ <div class="box new"><div class="bh">Révoquer bob42 ?</div><div class="bb">
+  <div>Accès coupé à la <b>requête suivante</b> (flux fermés, instance libérée) ; le compte passe à l'état « révoqué », conservé dans le registre.</div>
+  <div class="warn">Les 3 projets en marche seront arrêtés (tous backends) :<ul class="run"><li>atlas-front <span class="m">· k8s-perso</span></li><li>mobile-app <span class="m">· srv1</span></li><li>demo-ui <span class="m">· pool-maison</span></li></ul></div>
+  <div class="info">Projets et données conservés (12 projets) ; purge manuelle documentée. La trace « révoqué » empêche seulement une nouvelle demande d'accès.</div>
+  <div class="acts" style="justify-content:flex-end;margin-top:8px"><span class="btn">Annuler</span><span class="btn dg">Révoquer</span></div></div></div>
+ <div class="box new"><div class="bh">Limites de zoe-helm <span class="tag">🔒 utilisateur Helm</span></div><div class="bb"><div class="form">
+  <label>Projets max</label><div><span class="in">30</span> <span class="hint">5 créés · défaut global</span></div>
+  <label>En marche max</label><div><span class="in">5</span> <span class="hint">1 en marche · une limite abaissée n'arrête rien, elle refuse seulement les nouveaux</span></div>
+  <label>Motif (facultatif)</label><div><span class="in ta">&nbsp;</span></div></div>
+  <div class="info">Compte géré par Helm (<code>auth.users</code>) : seuls l'état et le rôle sont figés par le chart ; les limites se modifient ici.</div>
+  <div class="acts" style="justify-content:flex-end;margin-top:8px"><span class="btn">Annuler</span><span class="btn ok">Enregistrer</span></div></div></div>
+ <div class="box new" style="grid-column:1 / span 2"><div class="bh">Effacer la trace de ivan-old ?</div><div class="bb">
+  <div>Le compte révoqué est retiré du registre : le login <b>redevient inconnu</b> et peut refaire une demande d’accès (la trace « révoqué » ne sert qu'à empêcher une nouvelle demande).</div>
+  <div class="info">Ses 7 projets et ses données restent conservés. Décision journalisée.</div>
+  <div class="acts" style="justify-content:flex-end;margin-top:8px"><span class="btn">Annuler</span><span class="btn dg">Effacer la trace</span></div></div></div>
+ <div class="box new" style="grid-column:1 / span 2"><div class="bh">Historique — bob42 <span class="id">github-7720154</span></div><div class="bb"><div class="hist">
+  <div><span class="m">2026-12-03 10:05</span> alice-dev — limites 30 → 40 projets · <i>« projet de formation »</i></div>
+  <div><span class="m">2026-11-28 09:12</span> alice-dev — accepté (user, 30 / 5)</div>
+  <div><span class="m">2026-11-27 18:40</span> bob42 — demande d'accès · <i>« Dev front, équipe Mobile. »</i></div></div></div></div>
+</div></div>
+</div></main></body></html>

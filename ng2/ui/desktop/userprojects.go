@@ -50,7 +50,8 @@ type userRow struct {
 // userSnapshot : état d'interface d'un utilisateur (rows de projets).
 type userSnapshot struct {
 	Snapshot
-	Rows []userRow `json:"rows"`
+	Rows   []userRow   `json:"rows"`
+	Limits *LimitsView `json:"limits,omitempty"` // compteurs (#246), mode serveur seulement
 }
 
 // découverte : cache de 10 s par backend (la cadence du sondage), jamais plusieurs lectures simultanées d'un même backend.
@@ -80,6 +81,10 @@ type userProjects struct {
 
 // undoneAt : (uid, backend, catégorie, projet) → instant où la création a été défaite. Commun à toutes les instances de l'espace d'un uid (elles peuvent être recréées pendant la durée d'une création) : une lecture commencée avant cet instant n'en range pas la trace.
 var undoneAt sync.Map
+
+// undoneMu : rend atomiques (marque « défait » + purge de la trace) côté création et (lecture de la marque + rangement de la trace) côté découverte. Sans lui, une
+// découverte qui a lu la marque absente puis ne range la trace qu'APRÈS la marque et la purge la ressuscite (ligne « introuvable » fantôme, #351, CI 8.1.0.7).
+var undoneMu sync.Mutex
 
 func undoneKey(uid, b, c, p string) string { return uid + "\x00" + b + "\x00" + c + "\x00" + p }
 
@@ -252,11 +257,14 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 	}
 	if derr == nil {
 		for _, p := range ps {
+			undoneMu.Lock()
 			v, undone := undoneAt.Load(undoneKey(u.sp.ID, b.Name, p.Category, p.Project))
 			if undone && v.(time.Time).After(began) { // lecture commencée avant que la création soit défaite : l'objet vu est déjà retiré, sa trace ne doit pas revenir (QA 6.2 sc.52.3)
+				undoneMu.Unlock()
 				continue
 			}
 			_ = u.sp.RecordTrace(core.Trace{Backend: b.Name, Kind: b.Type, Object: p.Object, Project: p.Project, Category: p.Category})
+			undoneMu.Unlock()
 		}
 	}
 	if derr != nil { // erreur TYPÉE (code ou type, jamais le texte) pour le classement des états (#259)
@@ -643,7 +651,10 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 	}
 	switch method {
 	case "select":
-		u.selectCard(a.Path)
+		if c.ClientFresh { // aucun cookie de client lisible : la sélection ne peut pas être suivie ; refus nommé plutôt qu'une entrée perdue à chaque appel (#260)
+			return refusal("", "client", "cookie du navigateur refusé : la sélection est suivie par navigateur, autorise le cookie cl_client du launcher"), nil
+		}
+		u.selectCard(c.Client, a.Path)
 		return u.cardFor(a.Path), nil
 	case "cardsFor":
 		return u.cardFor(a.Path), nil
@@ -681,7 +692,7 @@ func (u *userSpace) projectCall(c webCall, method string, raw json.RawMessage) (
 		}
 		return map[string]any{"ok": true}, nil
 	case "teamAgentSet": // #250 : méthode COMMUNE (contrat v8 §11) — fichiers agents et settings.json du projet par l'interface fichiers, pour toute identité
-		return u.teamAgentSetUser(a, raw)
+		return u.teamAgentSetUser(c.Client, a, raw)
 	case "envTrustInfo":
 		return u.envTrustInfoUser(a.Path)
 	case "tools":
@@ -925,7 +936,11 @@ func (u *userSpace) createProject(c webCall, a userProjArgs) (any, error) {
 	if m := u.precheckCreate(a, id); m != nil { // nom pris, limite : refus SYNCHRONES d'après la dernière découverte ; la vérification définitive reste celle du job
 		return m, nil
 	}
-	return u.startCreateJob(e, a, opts, id)
+	release, m := u.reserveStart(id, true) // limites de projets créés (tous backends) et en marche (la création démarre un conteneur) ; tenue jusqu'à la fin du job
+	if m != nil {
+		return m, nil
+	}
+	return u.startCreateJob(e, a, opts, id, release)
 }
 
 // precheckCreate : refus sans appel au backend, d'après la découverte en cache de CE backend (nom déjà pris, limite de projets). nil : rien à refuser ici.
@@ -940,10 +955,7 @@ func (u *userSpace) precheckCreate(a userProjArgs, id string) map[string]any {
 			return refusal("name", "conflict", "un projet porte déjà ce nom")
 		}
 	}
-	if p := core.CheckProjectLimit(len(d.projects)); p != nil {
-		return refusal("", "limit", p.Msg)
-	}
-	return nil
+	return nil // limites (projets créés sur tous les backends, projets en marche) : reserveStart, sous le verrou de l'identité
 }
 
 // finishCreate : arbre relu, projet ouvert (comme l'admin : le projet créé est lancé aussitôt).
@@ -996,7 +1008,7 @@ func (u *userSpace) holdJob(id string) {
 
 // startCreateJob : TOUTES les sources (empty, template, git) — place réservée AVANT toute écriture (une création à la fois par utilisateur), création DANS le conteneur
 // en tâche de fond (30 min au plus), progression par étapes dans l'instantané (newJob). L'appel rend {job} aussitôt (jamais un 504 de proxy, #351).
-func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateOpts, id string) (any, error) {
+func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateOpts, id string, release func()) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	steps := jobSteps(o.Source, true, true)
 	job := &createJob{NewJob: NewJob{ID: newToken(), Name: strings.TrimSpace(a.Name), Path: id, Source: o.Source, Step: steps[0], State: "running", Steps: newSteps(steps...)}, cancel: cancel, ctx: ctx}
@@ -1005,6 +1017,7 @@ func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateO
 	if u.job != nil && u.job.State == "running" {
 		u.jobMu.Unlock()
 		cancel()
+		release()
 		return refusal("", "busy", "création en cours : attends sa fin ou annule-la"), nil
 	}
 	u.job = job
@@ -1017,14 +1030,17 @@ func (u *userSpace) startCreateJob(e core.Engine, a userProjArgs, o core.CreateO
 	o.Phase = func(phase string) { u.setJob(jid, func(j *createJob) { j.setPhase(phase) }) } // même texte que la ligne du terminal d'ouverture (#335)
 	go func() {
 		defer cancel()
+		defer release()
 		err := u.sp.CreateProjectFull(ctx, e, a.Category, a.Name, o)
 		if err != nil {
 			var kept *core.ProjectKeptError
 			var limit core.ErrProjectLimit
 			// refus de nom pris / de limite : l'objet et la trace existants sont ceux d'un AUTRE projet — jamais purgés. Les deux gestes ci-dessous ne sont pas atomiques avec une lecture en vol (marque « défait » puis purge) : une lecture qui rend l'objet avant son retrait peut ranger la trace, la prochaine lecture la reclasse « disparu » (Purger) — fenêtre de quelques ms, acceptée.
 			if !errors.As(err, &kept) && !errors.As(err, &limit) && !core.IsNameTaken(err) { // tout est défait (échec, annulation) : la trace rangée par une découverte pendant la création est effacée — sinon « introuvable » reste dans l'arbre (QA 6.2 sc.52.3)
+				undoneMu.Lock()
 				markUndone(undoneKey(u.sp.ID, e.B.Name, a.Category, a.Name))
 				_, _ = u.sp.PurgeProjectTrace(e.B.Name, a.Category, a.Name)
+				undoneMu.Unlock()
 			}
 			u.invalidate()
 		}
@@ -1174,6 +1190,15 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 		u.pushState()
 		return refusal("", "invalid", "projet introuvable sur le backend"), nil
 	}
+	if !p.Running { // F5 qui démarre : même contrôle que l'ouverture, tenu jusqu'à la fin du démarrage
+		rel, lm := u.reserveStart(id, false)
+		if lm != nil {
+			st := []RefreshStep{{ID: "start", State: "err"}}
+			u.emit("refresh", RefreshEvent{Path: id, Steps: st, Done: true, Msg: lm["msg"].(string)})
+			return lm, nil
+		}
+		defer rel()
+	}
 	started := false
 	steps := []string{}
 	// avancement (#337) : évènements `refresh` au format de l'admin, étapes start (démarrage), ctr (conteneur prêt à répondre), git (état relu) ; le dernier porte done:true (échec : msg nommé)
@@ -1246,13 +1271,18 @@ func (u *userSpace) projectPurge(a userProjArgs) (any, error) {
 	// trace seulement : AUCUNE commande vers le backend (ni découverte ni suppression)
 	var n int
 	var perr error
+	var cats []string
 	if cat != "" {
 		n, perr = u.sp.PurgeProjectTrace(bn, cat, name)
+		cats = []string{cat}
 	} else {
-		n, perr = u.sp.PurgeTrace(bn, name)
+		n, cats, perr = u.sp.PurgeTraceCategories(bn, name) // forme {backend, projet} : les catégories viennent des traces effacées
 	}
 	if perr != nil { // une erreur de lecture ou d'écriture des traces n'est PAS « rien à purger » : elle est dite
 		return refusal("", "io", "traces illisibles ou non inscriptibles : "+core.ScrubMessage(perr.Error())), nil
+	}
+	for _, c := range cats { // trace purgée : le jeton claude de CE projet (backend, catégorie, nom) aussi (#287)
+		claudeFollowErr("purge", u.sp.ClaudeProjectDelete(bn, c, name, core.SecretWrite{Source: "navigateur"}))
 	}
 	if n == 0 { // la ligne affichée n'a plus de trace (déjà purgée, ou liste périmée) : succès idempotent, la liste est relue — jamais un refus muet
 		u.pushWarm() // la ligne disparaît tout de suite (les traces sont relues sur disque à chaque état) ; sans lecture ni commande vers le backend
@@ -1506,7 +1536,7 @@ func (u *userSpace) projectMove(a userProjArgs) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	return u.moveResult(u.sp.MoveProjectJournaled(ctx, e, cat, name, nc, nn)), nil
+	return u.moveResult(u.sp.MoveProjectJournaled(ctx, e, cat, name, nc, nn)), nil // le jeton claude suit (core, aussi à la reprise : #287)
 }
 
 // moveResult : réponse de projectMove / projectMoveResume / projectMoveAbort (même forme que le déplacement de l'admin).
@@ -1514,7 +1544,11 @@ func (u *userSpace) moveResult(r core.MoveResult) any {
 	u.invalidate()
 	u.pushState()
 	if r.OK {
-		return map[string]any{"ok": true, "path": r.Path}
+		out := map[string]any{"ok": true, "path": r.Path}
+		if r.Msg != "" { // déplacement réussi, mais avertissement (ex. le jeton claude du projet n'a pas suivi) : jamais silencieux
+			out["warning"] = r.Msg
+		}
+		return out
 	}
 	out := refusal("", "invalid", r.Msg)
 	out["rolledBack"], out["step"], out["state"] = r.RolledBack, r.Step, r.State
@@ -1658,6 +1692,11 @@ func (u *userSpace) projectDelete(a userProjArgs) (any, error) {
 		return refusal("path", "invalid", "projet introuvable"), nil
 	}
 	res := core.Delete(context.Background(), t, core.DeleteRequest{Token: a.Token, DeleteStorage: a.DeleteStorage, AcceptUnverified: a.AcceptUnverified, ConfirmName: a.ConfirmName})
+	if res.OK { // le jeton claude du projet part avec lui (#287) ; idempotent, jamais un échec de la suppression
+		if bn, cat, name, err := core.ParseUserProjectID(a.Path); err == nil {
+			claudeFollowErr("suppression", u.sp.ClaudeProjectDelete(bn, cat, name, core.SecretWrite{Source: "navigateur"}))
+		}
+	}
 	u.invalidate()
 	u.pushState()
 	return res, nil
@@ -1770,7 +1809,7 @@ func (c *probeCount) waitIdle(end time.Time) {
 }
 
 // teamAgentSetUser : réglage du modèle et de l'effort d'un teammate depuis la carte TEAM, par l'interface fichiers (core.SetAgentOverrideVia).
-func (u *userSpace) teamAgentSetUser(a userProjArgs, raw json.RawMessage) (any, error) {
+func (u *userSpace) teamAgentSetUser(client string, a userProjArgs, raw json.RawMessage) (any, error) {
 	var in struct {
 		Agent         string
 		Model, Effort json.RawMessage
@@ -1801,8 +1840,8 @@ func (u *userSpace) teamAgentSetUser(a userProjArgs, raw json.RawMessage) (any, 
 	if t := u.term(a.Path); t != nil {
 		t.resetRegistry()
 	}
-	if res.OK && u.emit != nil { // la carte TEAM est renvoyée tout de suite après l'écriture (comme teamToggle)
-		go u.emit("cards", u.cardFor(a.Path))
+	if res.OK && (u.emit != nil || u.emitClient != nil) { // la carte TEAM est renvoyée tout de suite après l'écriture (comme teamToggle), aux clients qui l'ont sélectionnée
+		go u.emitCardsAlso(clientKey(client), a.Path, u.cardFor(a.Path))
 	}
 	return res, nil
 }

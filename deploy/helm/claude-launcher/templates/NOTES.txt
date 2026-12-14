@@ -16,10 +16,14 @@ Accès AUTHENTIFIÉ (oauth2-proxy, sidecar du pod) : le launcher n'écoute que s
 Logins : copier ceux de GitHub tels qu'affichés (la casse compte pour oauth2-proxy ; le launcher l'ignore).
 Connexion GitHub : {{ len (.Values.auth.admins | default list) }} administrateur(s), {{ len (.Values.auth.users | default list) }} utilisateur(s) ; Secret de l'application GitHub : {{ include "cl.githubSecretName" . }} (clés client-id, client-secret){{ if .Values.auth.existingSecret }} — le pod ne démarre pas s'il est absent.{{ else }} — créé par le chart depuis auth.github.clientId / clientSecret.
 ATTENTION : le secret de la GitHub App est dans les valeurs Helm (lisible par « helm get values », stocké dans le Secret de release) : préférer auth.existingSecret.{{ end }}
+{{- if (.Values.auth.registration | default dict).enabled }}
+ATTENTION : inscription ouverte (auth.registration.enabled) : --github-user est omis, tout compte GitHub franchit le proxy ; le launcher n'accepte que les comptes de son registre ou des listes auth.admins / auth.users.
+La GitHub App doit admettre « Any account ». Les demandes (au plus {{ (.Values.auth.registration).maxPending | default 20 }}) se traitent dans Administration › Comptes.
+{{- end }}
 {{- if not (.Values.auth.admins | default list) }}
 ATTENTION : aucune administration GitHub (auth.admins vide) : les actions admin (R1 : réglages, coffre, backends de la plateforme) se font uniquement avec admin@local depuis l'hôte interne.
 {{- end }}
-{{- if not (concat (.Values.auth.admins | default list) (.Values.auth.users | default list)) }}
+{{- if and (not (.Values.auth.registration | default dict).enabled) (not (concat (.Values.auth.admins | default list) (.Values.auth.users | default list))) }}
 ATTENTION : aucun login GitHub déclaré (--github-user=-) : personne ne passe la connexion GitHub, seul admin@local entre (hôte interne).
 {{- end }}
 {{- else }}
@@ -42,6 +46,10 @@ Compte local : désactivé.
 {{- if .Values.externalIngress.enabled }}
 Ingress externe : https://{{ .Values.externalIngress.host }}{{ .Values.externalIngress.pathPrefix }}{{ if .Values.externalIngress.pathPrefix }} (sous-chemin : le certificat de l'hôte partagé est réutilisé, aucun Certificat n'est créé par ce chart){{ end }} (adresse principale annoncée aux sessions claude) — GitHub seulement, sans liste d'adresses.
 {{- end }}
+Clé du coffre (Secret {{ include "cl.vaultKeySecretName" . }}, conservé à la désinstallation) : À SAUVEGARDER hors cluster après le premier déploiement (PRIVATE/<ENV>/vault-key, mode 600) :
+  (umask 077; kubectl -n {{ .Release.Namespace }} get secret {{ include "cl.vaultKeySecretName" . }} -o jsonpath='{.data.vault-key}' | base64 -d > PRIVATE/<ENV>/vault-key)
+Jamais dans git : PRIVATE/ est gitignoré.
+Perdue, les jetons du coffre deviennent illisibles (à ressaisir). Ne jamais appliquer un rendu « helm template » : la clé serait régénérée.
 Journal d'audit : <CL_CACHE_DIR>/audit.jsonl et sortie standard du conteneur launcher (lignes « audit … ») ; connexions : journal du conteneur auth-proxy.
 Avant de renommer ou supprimer un compte GitHub administrateur ou utilisateur : retirer son login de auth.admins / auth.users (un login libéré peut être recréé par un tiers).
 Rotation des accès locaux : supprimer les Secrets {{ include "cl.localAdminSecretName" . }}, {{ include "cl.cookieSecretName" . }}{{ if .Values.externalIngress.enabled }} et {{ include "cl.cookieSecretNameExt" . }}{{ end }} puis helm upgrade (sessions en cours invalidées).

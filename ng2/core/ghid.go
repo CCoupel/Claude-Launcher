@@ -124,8 +124,15 @@ func readUserIndex() (userIndexFile, error) {
 	return f, nil
 }
 
+// errGitHubUnauthorized : jeton refusé par l'API (expiré, révoqué).
+var errGitHubUnauthorized = errors.New("jeton de connexion refusé")
+
 // githubUserID : identifiant numérique du login d'après l'API GitHub.
-func githubUserID(login string) (int64, error) {
+func githubUserID(login string) (int64, error) { return githubUserIDTok(login, "") }
+
+// githubUserIDTok : comme githubUserID, avec le jeton de connexion du compte s'il est connu (limite d'API propre au compte :
+// 5000 appels par heure). Sans jeton : appel non authentifié (60 par heure et par adresse).
+func githubUserIDTok(login, token string) (int64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), ghidTimeout.Get())
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, GithubUsersURL+login, nil)
@@ -134,11 +141,17 @@ func githubUserID(login string) (int64, error) {
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "claude-launcher")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
 		return 0, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return 0, fmt.Errorf("api GitHub : %s : %w", resp.Status, errGitHubUnauthorized)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("api GitHub : %s", resp.Status)
 	}
@@ -215,6 +228,7 @@ func ghidRefresh(login string, cur UserIndexEntry, known bool) (string, error) {
 	case err != nil:
 		ghidMu.Lock()
 		ghidRetryAt[gk(login)] = now.Add(ghidRetry.Get())
+		purgeRetryLocked(now)
 		ghidMu.Unlock()
 		if known {
 			return UserUID(cur.ID), nil // API indisponible : le dernier identifiant connu fait foi

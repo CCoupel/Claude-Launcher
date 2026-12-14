@@ -2,6 +2,26 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261212b] — v8.1.0 : comptes, inscription, limites, coffre chiffré, état par navigateur (#261 #278 #246 #279 #287 #260) — plan `_work/reports/plan-v8.1.0.md`, GATE 2 du 2026-12-12
+
+- **[BREAKING]** `auth.md` §10, `helm-values.md` v8.1.0 : avec `auth.registration.enabled: true` (défaut `false`), `--github-user` est omis et **tout compte GitHub authentifié franchit oauth2-proxy** ; le launcher filtre seul (registre, refus fermé). La GitHub App doit admettre « Any account ».
+- **[BREAKING]** `user-backends.md` §7 : les jetons du coffre (`_claude/*`, `_claude/projects/*`, `_github/*`, `approval.key`) sont **chiffrés au repos** (`CLV1`, AES-256-GCM) et migrés au démarrage : **illisibles par une 8.0.0**. Retour arrière : `migrate vault --decrypt` avant de redescendre.
+- **[BREAKING]** `auth.md` §10 : `X-Launcher-Refusal: user` n'est plus émis ; il est remplacé par `account-<état>` (`unknown`, `pending`, `suspended`, `rejected`, `revoked`), et `registry` (`503`) quand le registre est illisible.
+- **[BREAKING]** `user-backends.md` §11, `auth.md` §10 : méthode R1 `userList` **retirée**, remplacée par `accountList`.
+- **[CHANGED]** `user-backends.md` §8 : la règle « un seul jeton claude, global à l'utilisateur » est remplacée par l'ordre jeton du projet > jeton de l'utilisateur > identifiants du poste.
+- **[CHANGED]** `accounts.md` §7 : la suspension et la révocation d'un compte **arrêtent ses projets en marche** sur tous ses backends, en meilleur effort, avec un résultat par projet (`stopped`). Rien n'est supprimé.
+- **[CHANGED]** `accounts.md` §9, `helm-values.md` : `users.maxProjects` est compté sur **tous** les backends du compte (plateforme, backends et pools de l'utilisateur, `host`), ce qui corrige le compte par backend. Il s'applique aussi aux admins et à `local-admin` (P4).
+- **[CHANGED]** `desktop-dispatch.md` v8.1.0 : la sélection, la carte rafraîchie et l'équipe sont tenues **par client** (cookie `cl_client`, `native` pour la fenêtre), et non plus par identité. Les évènements `cards` / `team` ne vont qu'aux flux du client concerné.
+- **[CHANGED]** `user-backends.md` §7 (revue LOT-3) : marqueur `.encrypted` (clair refusé une fois le coffre chiffré), clé maîtresse jamais recréée en silence quand des chiffrés existent, `approval.key` jamais régénérée sans clé, preuve de vie `instance.alive` pour `--decrypt`, audit `vault.approval.regenerated` / `vault.plaintext.refused`.
+- **[NEW]** `accounts.md` : registre `<config>/users/registry.json` (états `pending`, `active`, `suspended`, `rejected`, `revoked`), comptes Helm prioritaires (état et rôle non modifiables), page `GET`/`POST /access-request`, méthodes R1 `accountList`, `accountDecide`, `accountSetRole`, `accountSetState`, `accountRevoke`, `accountStopProjects`, `accountForget`, `accountSetLimits`, audit `account.*`.
+- **[NEW]** `accounts.md` §9 : limite des projets en marche (`users.maxRunningProjects`, défaut 5) et surcharge des deux limites par compte ; refus `limit-projects` / `limit-running` ; champ `limits` de l'instantané (`desktop-dispatch.md`).
+- **[NEW]** `user-backends.md` §8, §11 : jeton claude propre à un projet, méthodes `projectClaudeTokenStatus`, `projectClaudeTokenSet`, `projectClaudeTokenDelete`.
+- **[NEW]** `helm-values.md` v8.1.0 : valeurs `auth.registration.enabled`, `auth.registration.maxPending` (20), `users.maxRunningProjects` (5) ; Secret `<release>-vault-key` (clé `vault-key`, `randAlphaNum 64`, lookup + keep), monté en lecture seule sur `/var/run/claude-launcher/vault/vault-key` dans le seul conteneur `launcher`.
+- **[NEW]** `launcher-env.md` v8.1.0 : variables réservées `CL_AUTH_REGISTRATION` (`1`), `CL_AUTH_MAX_PENDING`, `CL_USERS_MAX_RUNNING_PROJECTS`, `CL_VAULT_KEY_FILE` (et `CL_USERS_MAX_PROJECTS` désormais réservée). Clé maîtresse : format (ASCII imprimable, 32 à 1024 octets, entrée de HKDF) et source par mode (Secret, `~/.config/claude-launcher-ng2-key/vault.key`, `%LOCALAPPDATA%\claude-launcher-ng2-key\vault.key.dpapi`) ; sous-commandes `migrate vault --decrypt|--encrypt`.
+- **[NEW]** `desktop-dispatch.md` v8.1.0 : `clientInfo.accounts.pending` et évènement `accounts` (pastille des demandes en attente, admins).
+- **[CHANGED]** `v8-regle-unique.md` §12 : addendum (rôle tiré des listes puis du registre, limites pour toutes les identités, clé du coffre en mode poste et sur le hub, `migrate --check` étendu).
+- Hors périmètre, décision P6 : kubeconfig et certificats TLS restent en clair ; pas de `emptyDir` ni de `CL_RUNTIME_DIR`.
+
 ## [20261212] — v8.0.0 LOT-2 (#262)
 
 - **[CHANGED]** `helm-values.md` §v8.0.0 : `networkPolicy.projects.allowSameIdentity` **non implémenté, reporté** (clé retirée du chart et du schéma, aucun droit `networkpolicies` dans la Role). `networkPolicy.projects.enabled` commande seul les politiques `<release>-projects` et `<release>-projects-files`, indépendamment de `networkPolicy.enabled`.

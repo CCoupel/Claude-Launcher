@@ -207,7 +207,7 @@ func TestAccessDenyUtilisateurLaisseSesFichiers281(t *testing.T) {
 			t.Errorf("%s est grisé pour un utilisateur (access.deny) : %s", k, deny)
 		}
 	}
-	for _, k := range []string{"configSave:hub", "configApply:hub", "relaunch", "userList", "backendKnownHostsSet"} {
+	for _, k := range []string{"configSave:hub", "configApply:hub", "relaunch", "accountList", "backendKnownHostsSet"} {
 		if !strings.Contains(deny, k) {
 			t.Errorf("%s devrait rester réservé à l'administrateur : %s", k, deny)
 		}

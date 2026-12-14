@@ -45,7 +45,7 @@ func newFix215(t *testing.T, gitBody string) *fix215 {
 		t.Fatal(err)
 	}
 	_ = os.Chmod(vd, 0o700)
-	if err := os.WriteFile(filepath.Join(vd, "token"), []byte(tok215+"\n"), 0o600); err != nil {
+	if err := core.VaultWriteForTest(core.StationIdentity().VaultDir(), filepath.Join(vd, "token"), []byte(tok215+"\n")); err != nil {
 		t.Fatal(err)
 	}
 	f := &fix215{base: base, rec: filepath.Join(t.TempDir(), "rec"), pid: filepath.Join(t.TempDir(), "pid"), in: filepath.Join(t.TempDir(), "in")}

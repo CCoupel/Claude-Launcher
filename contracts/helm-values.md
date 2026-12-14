@@ -341,3 +341,65 @@ Manifeste produit par le launcher (`core/k8s.go`), sans valeur du chart :
   - La v8 est déposée par l'administrateur avec `install -o root -g root -m 755` : exécutable par 2000, non modifiable par
     le hub.
   - Avec `volume.mount: state`, le pod launcher ne voit plus ce fichier.
+
+## v8.1.0 — inscription, limites des projets en marche, clé du coffre **[CHANGED / BREAKING]** (#261, #278, #246, #279 ; `contracts/accounts.md`, `contracts/user-backends.md` §7)
+
+> Rapport de préparation : `_work/reports/infra-prep-v8.1.0.md`. Décisions du GATE 2 (2026-12-12) : P1 (inscription
+> sur option, désactivée par défaut), P5 (clé dans un Secret Kubernetes), P6 (seuls les jetons sont chiffrés, aucun
+> volume `emptyDir` ni `CL_RUNTIME_DIR`).
+
+| Valeur | Type | Défaut | Effet |
+|---|---|---|---|
+| `auth.registration.enabled` | booléen | `false` | **[NEW]** `true` : `--github-user` est **omis** des sidecars oauth2-proxy (interne et externe). Tout compte GitHub authentifié atteint le launcher, qui filtre par son registre (`auth.md` §10). Pose `CL_AUTH_REGISTRATION=1`. **[BREAKING]** de sécurité assumé, averti dans `NOTES.txt`. Sans effet si `auth.enabled: false` ou `auth.github.enabled: false` (rendu refusé : « auth.registration.enabled exige auth.enabled et auth.github.enabled »). |
+| `auth.registration.maxPending` | entier 1–1000 | `20` | **[NEW]** demandes en attente au plus (`accounts.md` §6). Pose `CL_AUTH_MAX_PENDING`. |
+| `users.maxRunningProjects` | entier 1–1000 | `5` | **[NEW]** projets en marche par compte, tous backends, admins compris (P4, `accounts.md` §9). Pose `CL_USERS_MAX_RUNNING_PROJECTS`. |
+| `users.maxProjects` | entier 1–1000 | `30` | **[CHANGED]** inchangé dans sa forme. Désormais compté sur **tous** les backends du compte (plateforme, backends et pools de l'utilisateur, `host`) et appliqué aux admins (P4). |
+
+### Secret de la clé du coffre `<release>-vault-key` **[NEW]** (B0-1 à B0-4)
+
+- **Création** (`templates/secret-vault-key.yaml`) : au premier `helm install` ou `upgrade`, `data.vault-key` =
+  `randAlphaNum 64` (64 caractères `[A-Za-z0-9]`, environ 380 bits).
+  - Ensuite il est **conservé** : `lookup` de la valeur existante, et `helm.sh/resource-policy: keep` (il survit à
+    `helm uninstall`), comme `secret-auth-cookie.yaml`.
+  - Jamais dans les valeurs, jamais affiché par `NOTES.txt`.
+  - Rendu sans cluster (`helm template`) : une valeur aléatoire est produite à chaque rendu. D'où le prérequis du
+    plan : jamais de `helm template | kubectl apply`.
+- **Format** de la valeur, exigé par le launcher (`launcher-env.md` v8.1.0) :
+  - texte ASCII imprimable (`0x21`–`0x7E`), espaces et fin de ligne finaux retirés ;
+  - **32 à 1024 octets** ;
+  - c'est le matériau d'entrée de HKDF-SHA256, **jamais une clé AES utilisée telle quelle**.
+  - Une valeur hors de ce format fait refuser le démarrage du launcher, avec un message nommé.
+- **Montage** : volume `vault-key` (type `secret`, `items: [{key: vault-key, path: vault-key}]`,
+  `defaultMode: 0444` comme les autres Secrets montés : pas de `fsGroup`, l'uid 2000 doit pouvoir le lire).
+  - Il est monté **dans le seul conteneur `launcher`**, en lecture seule, sur `/var/run/claude-launcher/vault`.
+  - Jamais dans les sidecars oauth2-proxy, le Job `chown`, les pods de projet ni les compagnons.
+- **Variable** : `CL_VAULT_KEY_FILE=/var/run/claude-launcher/vault/vault-key` (réservée).
+- **Rotation** : non prévue en v8.1.0. L'en-tête des fichiers chiffrés porte un identifiant de clé
+  (`user-backends.md` §7), ce qui permettra une rotation ultérieure.
+  - Changer la valeur du Secret rend les jetons illisibles : le launcher refuse de les écraser et demande leur
+    ressaisie.
+- **Sauvegarde** : action humaine après le premier déploiement de chaque environnement (prérequis du plan), vers
+  `PRIVATE/<ENV>/vault-key`. Rappelée par `NOTES.txt` avec la commande `kubectl … get secret <release>-vault-key`.
+- **Restauration** (namespace recréé) : créer le Secret `<release>-vault-key` avec la valeur sauvegardée **avant**
+  `helm install`, avec le label `app.kubernetes.io/managed-by=Helm` et les annotations `meta.helm.sh/release-name` et
+  `meta.helm.sh/release-namespace`. Le `lookup` garde alors cette valeur. Procédure dans `docs/migration-v8.md`.
+- Aucune valeur `existingSecret` : la restauration ci-dessus suffit.
+- **RBAC** : aucune règle ajoutée. Le pod lit la clé par le volume, jamais par l'API.
+
+### Variables réservées ajoutées (`$reservedEnv`)
+
+`CL_AUTH_REGISTRATION`, `CL_AUTH_MAX_PENDING`, `CL_USERS_MAX_RUNNING_PROJECTS`, `CL_VAULT_KEY_FILE` — et
+`CL_USERS_MAX_PROJECTS` (déjà posée par le chart, désormais réservée aussi). `extraEnv` ne peut pas les poser.
+
+### `NOTES.txt`
+
+- `auth.registration.enabled: true` → avertissement :
+  - tout compte GitHub franchit le proxy, et le launcher n'accepte que les comptes de son registre ou des listes ;
+  - la GitHub App doit admettre « Any account » ;
+  - les demandes se traitent dans Administration › Comptes.
+- Toujours : sauvegarde de la clé du coffre, avec la commande, et conséquence de sa perte (jetons à ressaisir).
+
+### Retiré du plan (P6)
+
+Aucun volume `emptyDir` (`medium: Memory`) ni `CL_RUNTIME_DIR` : kubeconfig et certificats TLS restent en clair dans
+le coffre (`0600`), lus directement par `kubectl` et `docker`.

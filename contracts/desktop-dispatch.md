@@ -1,5 +1,9 @@
 # Contrat — méthodes `Dispatch` de l'interface native
 
+> **[v8.1.0]** Section « v8.1.0 » en fin de fichier : état d'interface **par navigateur** (cookie `cl_client`, #260),
+> compteurs `limits` (#246), méthodes `account*` et `projectClaudeToken*` (renvois vers `accounts.md` et
+> `user-backends.md`).
+
 > **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
 > une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
 > capacités, `_admin` supprimé. Méthodes de projet : une implémentation commune (formes de réponse de
@@ -1502,3 +1506,81 @@ Drain puis suppression et recréation du compagnon, sans toucher au stockage ; a
   `projectDeleteInfo` → `{ "ok": false, "msg": "…", "blockKind": "companion|git" }` sans `token` (`blockKind` : `companion` = compagnon indisponible, `git` = git absent du compagnon ; champ structuré, l'interface ne déduit jamais la cause du texte) ; `projectDelete` → refus avant toute étape,
   `steps` vide (M2 A).
 - L'étape `dossier` ne rend plus jamais « dossier vidé, conservé (point de montage) ».
+
+## v8.1.0 — état d'interface par navigateur, compteurs, comptes **[NEW / CHANGED]** (#260, #246, #261, #278, #287)
+
+### Client = navigateur (décision P9) **[CHANGED]** (#260)
+
+Jusqu'en 8.0.0, une identité a une seule sélection (`userTabs.sel`) : deux navigateurs de la même identité se
+renvoient leur sélection, la carte rafraîchie et l'équipe. En 8.1.0, la sélection et ce qui en dépend appartiennent
+au **client**.
+
+- **Client** :
+  - **web** : un navigateur, désigné par le cookie `cl_client` ;
+  - **fenêtre native (Wails)** : un client unique, `native`.
+  - Les onglets d'un même navigateur partagent le cookie, donc leur sélection : c'est voulu.
+- **Cookie `cl_client`** :
+  - valeur : 128 bits de `crypto/rand`, en hexadécimal ;
+  - attributs : `HttpOnly`, `SameSite=Strict`, `Secure` en https, `Path` = préfixe public (`/` sans sous-chemin), sans
+    `Max-Age` (cookie de session du navigateur) ;
+  - nom : même règle que le cookie de session (`web.go`, `cookieName`). C'est `__Host-cl_client` en https sans
+    sous-chemin, **`__Secure-cl_client` en https avec sous-chemin** (`__Host-` exige `Path=/`), sinon `cl_client_<port>`
+    (ou `cl_client`) ;
+  - posé à la première requête **authentifiée** sans cookie valide parmi les appels et le flux (`/api/call`, dont `clientInfo`, et `/api/events`) — jamais à la page `/` : les modes `none` et `proxy` servent la page sans aucun cookie (tests 184, 172) ;
+  - valeur reçue mal formée (pas exactement 32 caractères hexadécimaux) → ignorée et remplacée ;
+  - jamais journalisé, jamais renvoyé dans un corps ou un évènement.
+- **Mode `token`** (hub, exe Windows en `--web`) : le cookie de session `cl_session[_<port>]` est déjà propre au
+  navigateur. Le client = les 16 premiers caractères hexadécimaux de `SHA-256(valeur du cookie de session)`, et aucun
+  cookie `cl_client` n'est posé. Mode `none` (boucle locale) et mode `proxy` : cookie `cl_client`.
+- **Rattachement** :
+  - le client est lu à chaque `POST /api/call` et à l'ouverture de `/api/events` ;
+  - l'abonnement SSE porte l'identité **et** le client ;
+  - une requête sans client lisible (cookie refusé par le navigateur) reçoit un client **éphémère, propre au flux** :
+    comportement 8.0.0 au pire, chaque onglet a alors sa sélection.
+- **Isolation** : un client n'est valable **que pour l'identité** qui l'a reçu. La table est indexée par
+  (identité, client) ; un cookie copié vers une autre identité ne donne accès à rien de plus.
+
+### État par client
+
+| Élément | 8.0.0 (par identité) | 8.1.0 |
+|---|---|---|
+| sélection (projet sélectionné, `select`) | `userTabs.sel` / `a.sel` | par client (`native` pour la fenêtre) |
+| carte du projet sélectionné (`cards`, rafraîchie par `cardLoop`) | envoyée à tous les flux de l'identité | calculée pour l'**union** des sélections des clients actifs ; l'évènement `cards` n'est envoyé qu'aux flux **du client** dont c'est la sélection |
+| équipe (`team`, `teamHead`, `pushTeamNow`) | idem | idem, par client |
+| onglets ouverts, terminaux, arbre, préférences (`setPrefs`), jobs (`newJob`), états des backends | par identité | **inchangé** (par identité, partagé entre clients) |
+
+- **Nettoyage** : quand le dernier flux d'un client se ferme, son état de sélection est retiré après 60 s (un
+  rechargement de page le retrouve). La carte n'est plus calculée pour une sélection qui n'a plus aucun client.
+- Aucun champ ni appel nouveau côté frontend : `select` garde sa forme, le client est porté par le cookie.
+- **Révocation d'une identité** (`accounts.md` §2) : tous les clients de l'identité sont retirés, avec ses flux.
+
+### Compteurs `limits` dans l'instantané **[NEW]** (#246, maquette M3 B)
+
+Mode serveur seulement. Champ de l'instantané (et de l'évènement qui le porte), relu avec l'arbre :
+
+```json
+"limits": { "projects": 6, "maxProjects": 30, "running": 2, "maxRunning": 5 }
+```
+
+- Absent en mode poste. `running` suit la définition de `accounts.md` §9.
+- L'arbre affiche « projets 6/30 · en marche 2/5 » en tête ; chaque compteur passe en orange à la limite, et
+  « + Nouveau projet » est grisé quand `projects >= maxProjects`.
+- **Refus** :
+  - `create`, `open`, `refresh` peuvent répondre `code: "limit-projects"` ou `"limit-running"`
+    (`accounts.md` §9), avec `limit: {used, max}` ;
+  - pour `limit-running`, la réponse porte aussi `running: [{project, backend, since?}]` ;
+  - l'interface affiche le bandeau de refus de M3 B, avec un bouton « Arrêter » par projet de la liste ;
+  - le client ne déduit jamais la cause du texte.
+
+### Méthodes ajoutées (renvois)
+
+| Méthode | Contrat |
+|---|---|
+| `accountList`, `accountDecide`, `accountSetRole`, `accountSetState`, `accountRevoke`, `accountStopProjects`, `accountForget`, `accountSetLimits` | `accounts.md` §5 (R1, mode serveur ; page « Administration › Comptes », M1 C) |
+| `projectClaudeTokenStatus`, `projectClaudeTokenSet`, `projectClaudeTokenDelete` | `user-backends.md` §8 et §11 (onglet « Exécution », M4 A) |
+| `userList` **[REMOVED]** | remplacée par `accountList` |
+
+- `clientInfo` : nouveau champ `accounts: {pending: n}`, pour un admin en mode serveur seulement (pastille « en
+  attente » du rail). Relu par l'évènement `accounts` (`{pending}`), émis vers les flux des admins à chaque changement
+  du registre.
+

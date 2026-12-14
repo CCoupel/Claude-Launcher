@@ -148,6 +148,19 @@ func WithFileLock(target string, fn func() error) error {
 // lockTimeoutError : échéance du verrou ; distingue « occupé par un autre » de « droits insuffisants » (le verrou
 // périmé ne peut pas être retiré, ou le dossier n'est pas modifiable) en joignant la dernière erreur système.
 func lockTimeoutError(target string, last error) error {
+	return &lockTimeoutErr{err: lockTimeoutMsg(target, last)}
+}
+
+// ErrLockTimeout : le verrou n'a pas pu être pris dans le délai (errors.Is).
+var ErrLockTimeout = errors.New("verrou occupé")
+
+type lockTimeoutErr struct{ err error }
+
+func (e *lockTimeoutErr) Error() string        { return e.err.Error() }
+func (e *lockTimeoutErr) Unwrap() error        { return e.err }
+func (e *lockTimeoutErr) Is(target error) bool { return target == ErrLockTimeout }
+
+func lockTimeoutMsg(target string, last error) error {
 	name := filepath.Base(target)
 	switch {
 	case last != nil && errors.Is(last, os.ErrPermission):

@@ -502,6 +502,11 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 			_ = e.Exec(obj, false, nil, out, TmuxIn("send-keys", "-t", "="+CtrSession+":", string(start), "Enter")...)
 		}
 	}
+	if t.ClaudeTokenFn != nil { // jeton changé pendant l'ouverture : la session le prend maintenant (sinon à la prochaine ouverture)
+		if now := t.ClaudeTokenFn(); now != t.ClaudeToken {
+			_ = e.SetSessionClaudeToken(obj, now)
+		}
+	}
 	if t.Done != nil {
 		t.Done()
 	}

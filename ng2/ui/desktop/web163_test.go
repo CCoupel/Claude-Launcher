@@ -598,21 +598,20 @@ func TestDesktopWebTwoClientsShareState(t *testing.T) {
 		close(names)
 	}()
 
-	// la fenêtre sélectionne alpha : le web voit la même sélection et reçoit des évènements
+	// v8.1.0 (#260) : la sélection est PAR CLIENT — la fenêtre (client « native ») et le navigateur ne se renvoient plus leur sélection
 	if _, err := a.Dispatch("select", json.RawMessage(`{"path":`+strconv.Quote(ps[0])+`}`)); err != nil {
 		t.Fatal(err)
 	}
 	if got := l4WebCall(t, addr, tok, "init", map[string]any{}); fmt.Sprint(got["result"]) == "" {
 		t.Fatal("init web vide")
-	} else if b, _ := json.Marshal(got); !strings.Contains(string(b), strconv.Quote(ps[0])[1:len(strconv.Quote(ps[0]))-1]) {
-		t.Errorf("le client web ne voit pas la sélection de la fenêtre (%s) : %.300s", ps[0], b)
+	} else if b, _ := json.Marshal(got); strings.Contains(string(b), `"selected":`+strconv.Quote(ps[0])) {
+		t.Errorf("le client web lit la sélection de la fenêtre (%s) : %.300s", ps[0], b)
 	}
-	// le web sélectionne beta : la fenêtre (même App) le voit
-	sel := l4WebCall(t, addr, tok, "select", map[string]any{"path": ps[1]})
-	until353(t, "sélection web visible de la fenêtre", func() bool { return a.uiState().Selected == ps[1] })
-	if s := a.uiState().Selected; s != ps[1] {
-		t.Logf("réponse select web : %v", sel)
-		t.Errorf("sélection de l'App après un select web : %q, attendu %q (état commun)", s, ps[1])
+	// le web sélectionne beta : la sélection de la fenêtre ne change pas
+	l4WebCall(t, addr, tok, "select", map[string]any{"path": ps[1]})
+	until353(t, "sélection de la fenêtre", func() bool { return a.uiState().Selected == ps[0] })
+	if s := a.uiState().Selected; s != ps[0] {
+		t.Errorf("sélection de la fenêtre après un select web : %q, attendu %q (inchangée : état par client)", s, ps[0])
 	}
 	// évènements émis aux DEUX interfaces : un nom au moins en commun
 	seenWeb := map[string]bool{}

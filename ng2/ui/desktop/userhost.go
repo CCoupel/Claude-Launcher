@@ -290,6 +290,9 @@ func (u *userSpace) hostProjectMove(a userProjArgs, cat, name, dir string) (any,
 		return refusal("", "invalid", err.Error()), nil
 	}
 	r := core.MoveProject(env, dir, core.MoveTarget{Base: root, Category: nc, NewCategory: a.NewCategory, Name: nn})
+	if r.OK { // le jeton claude du projet suit son déplacement (#287)
+		claudeFollowErr("déplacement", u.sp.ClaudeProjectMove(core.HostBackendName, cat, name, core.HostBackendName, nc, nn))
+	}
 	out := u.moveResult(r)
 	if m, ok := out.(map[string]any); ok && r.OK {
 		m["path"] = core.UserProjectID(core.HostBackendName, nc, nn) // l'interface suit l'identifiant, pas le chemin du disque
@@ -367,6 +370,10 @@ func (u *userSpace) hostCreate(a userProjArgs, source string) (any, error) {
 	default:
 		return nil, fmt.Errorf("source inconnue : %q", a.Source)
 	}
+	relLim, lm := u.reserveStart(core.UserProjectID(core.HostBackendName, a.Category, a.Name), true) // projets créés (tous backends, hôte compris) et en marche
+	if lm != nil {
+		return lm, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	steps := jobSteps(source, false, false)
 	job := &createJob{NewJob: NewJob{ID: newToken(), Name: strings.TrimSpace(a.Name), Source: source, Step: steps[0], State: "running", Steps: newSteps(steps...)}, cancel: cancel, ctx: ctx}
@@ -375,6 +382,7 @@ func (u *userSpace) hostCreate(a userProjArgs, source string) (any, error) {
 	if u.job != nil && u.job.State == "running" {
 		u.jobMu.Unlock()
 		cancel()
+		relLim()
 		return map[string]any{"ok": false, "code": "busy", "msg": "création en cours : attends sa fin ou annule-la"}, nil
 	}
 	u.job = job
@@ -382,6 +390,7 @@ func (u *userSpace) hostCreate(a userProjArgs, source string) (any, error) {
 	userHost{u}.changed()
 	release := func() {
 		cancel()
+		relLim()
 		u.jobMu.Lock()
 		if u.job == job {
 			u.job = nil
@@ -401,6 +410,7 @@ func (u *userSpace) hostCreate(a userProjArgs, source string) (any, error) {
 	u.setJob(job.ID, func(j *createJob) { j.Name, j.Path = a.Name, id })
 	go func() {
 		defer cancel()
+		defer relLim()
 		fail := func(msg string) {
 			note := undo()
 			u.setJob(job.ID, func(j *createJob) { j.State, j.Msg = "failed", msg+" — "+note; j.endSteps(false) })
@@ -565,15 +575,17 @@ func (u *userSpace) hostCategoriesRoot() (string, bool) {
 // userOpenIO : ce qui est commun à toute ouverture d'un projet d'identité dans un conteneur — fenêtre, web et hub tmux (UNE règle) : commande de démarrage, environnement
 // de session, reprise, jetons GitHub / Claude de l'identité. io porte déjà le contexte, la sortie, l'entrée, la taille et le choix du propriétaire. notes : avertissements
 // à montrer à l'utilisateur (jamais de valeur secrète).
-func (u *userSpace) userOpenIO(cat, nm string, io core.CtrOpenIO) (core.CtrOpenIO, []string) {
+func (u *userSpace) userOpenIO(backend, cat, nm string, io core.CtrOpenIO) (core.CtrOpenIO, []string) {
 	gh, ghNotes := u.githubForOpen()
-	ct, ctNotes := u.claudeForOpen()
+	ct, ctNotes := u.claudeForOpenProject(backend, cat, nm)
 	ghNotes = append(ghNotes, ctNotes...)
 	ucfg := u.config() // la configuration de SON espace, jamais celle de l'admin (§7 bis)
 	io.Start = func() []byte { return []byte(core.UserStartCommandWith(cat, nm, ucfg.ClaudeOptions)) }
 	io.SessionEnv = append(ucfg.UserSessionEnv(), core.UserBrowserSessionEnv(u.loginName(), cat, nm)...) // + où lire les fichiers du projet (#284, parité avec l'admin)
 	io.Resume = &ucfg
 	io.GithubToken, io.ClaudeToken = gh, ct
+	// un jeton posé pendant l'ouverture est appliqué à la session (#287)
+	io.ClaudeTokenFn = func() string { return u.effectiveClaudeToken(backend, cat, nm) }
 	if _, skipped := ucfg.UserSessionEnvReport(); len(skipped) > 0 { // jamais écartées en silence
 		ghNotes = append(ghNotes, "variables d'environnement ignorées (nom réservé ou valeur invalide) : "+strings.Join(skipped, ", "))
 	}

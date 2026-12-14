@@ -57,8 +57,9 @@ type userTabs struct {
 	push       atomic.Bool // un état est déjà programmé
 	shut       atomic.Bool // instance libérée
 	teamPush   atomic.Bool
-	pushMu     sync.Mutex // pushState : un envoi à la fois, dans l'ordre de calcul (un état lent ne dépasse jamais un plus récent, #275)
-	sel        string     // projet sélectionné (carte tenue à jour par cardLoop)
+	pushMu     sync.Mutex            // pushState : un envoi à la fois, dans l'ordre de calcul (un état lent ne dépasse jamais un plus récent, #275)
+	sels       map[string]*clientSel // sélection PAR CLIENT (navigateur ou « native », #260) : la carte et l'équipe vont aux seuls flux de leur client
+	cardLast   map[string]cardLast   // dernière carte envoyée à chaque client (renvoyée seulement si elle change)
 	cardKick   chan struct{}
 	cardOnce   sync.Once
 }
@@ -206,7 +207,7 @@ func (t *projTerm) prepareUser() error {
 		case <-octx.Done():
 		}
 	}()
-	oio, ghNotes := uo.u.userOpenIO(uo.cat, uo.nm, core.CtrOpenIO{
+	oio, ghNotes := uo.u.userOpenIO(uo.backend, uo.cat, uo.nm, core.CtrOpenIO{
 		Ctx:   octx,
 		Out:   t,
 		In:    bufio.NewReader(&lineReader{t: t}),
@@ -263,6 +264,11 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 		if r := u.hostAssignment(dir, cat, name); r != nil { // affectation v7 à un backend conteneur : refusée, jamais d'ouverture silencieuse sur l'hôte
 			return r, nil
 		}
+		rel, m := u.reserveStart(id, false) // limite des projets en marche (#246) : un projet déjà ouvert ne compte pas deux fois
+		if m != nil {
+			return m, nil
+		}
+		defer rel()
 		return u.openHostProject(id, bn, cat, name, dir)
 	}
 	es, _, _ := u.engines()
@@ -287,6 +293,11 @@ func (u *userSpace) openUserProject(id string) (any, error) {
 		}
 		t.detach()
 	}
+	resv, lm := u.reserveStart(id, false) // limite des projets en marche (#246) : contrôle et réservation sous le verrou de l'identité, jusqu'à la publication de l'onglet
+	if lm != nil {
+		return lm, nil
+	}
+	defer resv()
 	key, err := u.sp.ApprovalKey()
 	if err != nil {
 		return refusal("", "invalid", "clé d'approbation indisponible"), nil

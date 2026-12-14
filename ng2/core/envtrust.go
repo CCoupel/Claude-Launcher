@@ -119,7 +119,7 @@ func envFileBytes(proj string) map[string][]byte {
 func nativeApprovalKey(create bool) ([]byte, bool) {
 	sp := StationIdentity()
 	if !create {
-		b, err := os.ReadFile(filepath.Join(sp.VaultDir(), approvalKeyFile))
+		b, err := vaultReadFile(sp.VaultDir(), filepath.Join(sp.VaultDir(), approvalKeyFile))
 		return b, err == nil && len(b) == 32
 	}
 	k, err := sp.ApprovalKey()

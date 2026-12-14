@@ -203,8 +203,17 @@ func TestBackendTest172UserRefusedR1FieldsFromClient(t *testing.T) {
 			t.Errorf("user / backendTest %s : %v %v, attendu refusé par R1", name, res, err)
 		}
 	}
-	if b, _ := os.ReadFile(calls); len(b) != 0 {
-		t.Errorf("kubectl/ssh lancés pour un backendTest refusé :\n%s", b)
+	// le processus de test est partagé : le sondage de fond d'une instance d'un test précédent (liste des objets du launcher : « cl.launcher=ng2 ») atterrit dans ce journal ;
+	// l'invariant testé est qu'un backendTest REFUSÉ ne lance aucune commande de test de connexion (#385, comme e5cc7d9f)
+	b, _ := os.ReadFile(calls)
+	var lancees []string
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if l != "" && !strings.Contains(l, "cl.launcher=ng2") {
+			lancees = append(lancees, l)
+		}
+	}
+	if len(lancees) != 0 {
+		t.Errorf("kubectl/ssh lancés pour un backendTest refusé :\n%s", strings.Join(lancees, "\n"))
 	}
 }
 

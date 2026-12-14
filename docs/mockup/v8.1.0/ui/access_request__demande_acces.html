@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<!--
+mockup:
+  composant: access_request
+  feature: demande_acces
+  version: 8.1.0
+  type: ui
+  issue: "#278"
+  validee_le: 2026-12-12
+  proposition_retenue: "B — Coque du launcher grisée"
+  complete: []
+  remplace: []
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>M2 · access_request</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--type:#2f6fed;--fg:#1c2330;--bg:#fff;--soft:#f4f6fa;--line:#d9dee8;--ok:#1e8e4e}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--fg);background:var(--soft);border-top:6px solid var(--type)}
+header,main,.fb{max-width:1100px;margin:0 auto;padding:0 20px}
+h1{font-size:1.3rem;margin:16px 0 2px}.sub{color:#5b6677;margin:0 0 12px;font-size:.9rem}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 0}
+.tab{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#e6eaf2;border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer;font-weight:600}
+.tab.act{background:var(--bg)}
+.tab.pick{outline:2px solid var(--ok)}
+.tab label{display:flex;align-items:center;gap:4px;font-weight:400;font-size:.8rem;color:#3d4757;cursor:pointer}
+.tab input{accent-color:var(--ok);width:16px;height:16px;margin:0}
+.panel{display:none;background:var(--bg);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:16px}
+.panel.act{display:block}
+.parti{margin:0 0 12px;color:#3d4757;font-size:.9rem}
+.fb{margin:0 auto 4px}
+.fb label.t{display:block;font-weight:600;margin-bottom:4px}
+.fb textarea{width:100%;min-height:90px;resize:vertical;font:inherit;font-size:.9rem;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px}
+.bar{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.bar button{font:inherit;font-size:.85rem;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer}
+#sel{font-size:.85rem;color:#3d4757}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1c2330;color:#fff;padding:8px 14px;border-radius:6px;opacity:0;transition:.2s}
+#toast.show{opacity:1}
+
+/* --- contenu de la maquette M2 (le gabarit au-dessus est inchangé) --- */
+.legend{font-size:.85rem;color:#3d4757;margin:4px 0 12px}.legend span{outline:2px dashed #60CDFF;padding:0 4px;border-radius:3px}
+.states{display:grid;grid-template-columns:repeat(auto-fit,minmax(470px,1fr));gap:16px}
+.vg .cap{font:600 12px system-ui;color:#3d4757;margin:0 0 6px;text-transform:uppercase;letter-spacing:.04em}
+.new{outline:2px dashed #60CDFF;outline-offset:2px;border-radius:4px}
+.av{width:32px;height:32px;border-radius:50%;background:#2a3a4f;color:#cfe6ff;display:inline-flex;align-items:center;justify-content:center;font:600 12px system-ui;flex:none}
+.av.sm{width:20px;height:20px;font-size:9px}
+.mini{font-size:11.5px;color:#8B93A1}
+.cnt{font-size:11px;color:#8B93A1;text-align:right;margin-top:2px}
+.ye{color:#F5D76B}.re{color:#F28B82}.or{color:#F0A868}.mu{color:#8B93A1}
+/* A — gabarit oauth2-proxy (sign_in.html / error.html) */
+.oa{--bg:#0F1217;--panel:#12151B;--line:#262C36;--text:#E6E8EC;--text2:#C9CED6;--muted:#8B93A1;--accent:#60CDFF;--ui:"Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif;--mono:"JetBrains Mono",Consolas,monospace;
+ background:var(--bg);color:var(--text2);font:14px/1.55 var(--ui);border:1px solid #333;border-radius:8px;min-height:360px;display:flex;align-items:center;justify-content:center;padding:16px}
+.oa .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:22px 26px;width:380px;max-width:100%}
+.oa .lg{font:600 12px var(--ui);color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-bottom:8px}
+.oa h1,.pg h1{margin:0 0 8px;font-size:18px;color:var(--text)}
+.oa .btns,.pg .btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.oa .b1,.oa .b2,.pg .b1,.pg .b2{display:inline-block;border-radius:5px;padding:6px 14px;font:600 13px var(--ui);text-decoration:none;cursor:pointer;border:1px solid transparent}
+.oa .b1,.pg .b1{background:var(--accent);color:#08131c}
+.oa .b2,.pg .b2{border-color:#3a414d;background:transparent;color:var(--text2);font-weight:400}
+.oa .note,.pg .note{color:var(--muted);font-size:12px;margin:8px 0 0}
+.oa .fld,.pg .fld{display:block;margin:10px 0 0}.oa .fld span,.pg .fld span{display:block;font-size:11px;color:var(--muted);margin-bottom:2px}
+.oa textarea,.pg textarea{width:100%;min-height:72px;resize:vertical;border:1px solid #3a414d;border-radius:4px;background:#0A0C10;padding:6px 8px;color:var(--text);font:12px var(--ui)}
+.oa form,.pg form{margin:0}
+.oa .who{display:flex;gap:10px;align-items:center;margin:2px 0 10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.oa .who b,.pg .prev b{color:var(--text)}
+.oa .lbl,.pg .lbl{font-size:11px;color:var(--muted);margin:10px 0 2px}
+.oa .quote,.pg .quote{border-left:3px solid #3a414d;background:#0A0C10;padding:6px 10px;border-radius:0 4px 4px 0;color:var(--text2);font-size:13px}
+/* B — coque du launcher (style .app de l'interface) */
+.lw{--bg:#0F1217;--deep:#0A0C10;--panel:#12151B;--ch:#1E232C;--l:#262C36;--tx:#E6E8EC;--tx2:#C9CED6;--mu:#8B93A1;
+ background:var(--bg);color:var(--tx);font:13px/1.45 "Segoe UI",Inter,system-ui,sans-serif;border:1px solid #333;border-radius:8px;overflow:hidden;display:grid;grid-template-columns:190px 1fr;min-height:380px}
+.lw .nav{border-right:1px solid var(--l);display:flex;flex-direction:column}
+.lw .off{opacity:.35;filter:grayscale(1);pointer-events:none;user-select:none}
+.lw .hd{padding:8px 10px;border-bottom:1px solid var(--l);display:flex;gap:6px;align-items:center;font-size:11.5px;flex-wrap:wrap}
+.lw .sp,.pg .sp,.pg .prev .sp{flex:1}
+.lw .whop{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--l);border-radius:10px;padding:1px 6px 1px 2px;color:var(--tx)}
+.lw .filt{margin:8px 10px;border:1px solid var(--l);border-radius:4px;padding:3px 6px;color:var(--mu);font-size:12px}
+.lw .tree{flex:1;padding:4px 10px}.lw .tree i{display:block;height:9px;width:85%;background:#262C36;border-radius:3px;margin:9px 0}
+.lw .np{padding:6px 10px;color:var(--mu);border-top:1px solid var(--l)}
+.lw .foot{padding:5px 10px;font-size:11px;color:var(--mu);border-top:1px solid var(--l)}
+.lw .main{display:flex;flex-direction:column;min-width:0}
+.lw .tabsbar{height:30px;background:var(--deep);border-bottom:1px solid var(--l);display:flex;align-items:center;padding:0 12px;font-size:12px;color:var(--mu)}
+.lw .center{flex:1;display:flex;align-items:center;justify-content:center;padding:14px}
+.lw .box{background:var(--panel);border:1px solid var(--l);border-radius:6px;width:440px;max-width:100%;overflow:hidden}
+.lw .box .bh{background:var(--ch);padding:6px 12px;font-weight:600;display:flex;gap:8px;align-items:center}
+.lw .box .bb{padding:10px 12px}.lw .box p{margin:0 0 8px;color:var(--tx2)}
+.lw .pl{font-size:11.5px;font-weight:400}
+.lw .form{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;margin-bottom:8px}.lw .form>label{color:var(--tx2)}
+.lw textarea{width:100%;min-height:64px;resize:vertical;background:var(--deep);border:1px solid var(--l);border-radius:4px;padding:4px 7px;color:var(--tx);font:12px "Segoe UI",system-ui,sans-serif}
+.lw .q{background:var(--deep);border:1px solid var(--l);border-radius:4px;padding:4px 7px;color:var(--tx2);font-size:12px}
+.lw .acts{display:flex;gap:8px;margin:6px 0}
+.lw .btn{display:inline-block;background:var(--ch);color:var(--tx);border:1px solid var(--l);border-radius:5px;padding:2px 10px;font-size:12px;cursor:pointer}
+.lw .btn.pri{background:#3A2818;border-color:#F0A868;color:#F0A868;font-weight:600}
+.lw .hint{color:var(--mu);font-size:11.5px}
+/* C — deux temps (page pleine largeur, même palette) */
+.pg{--bg:#0F1217;--panel:#12151B;--line:#262C36;--text:#E6E8EC;--text2:#C9CED6;--muted:#8B93A1;--accent:#60CDFF;--ui:"Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif;
+ background:var(--bg);color:var(--text2);font:14px/1.55 var(--ui);border:1px solid #333;border-radius:8px;min-height:340px;overflow:hidden}
+.pg .top{display:flex;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--panel);font-size:12px;flex-wrap:wrap}
+.pg .top>span:first-child{font-weight:600;color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+.pg .steps{margin-left:12px;color:var(--muted)}.pg .steps b{color:var(--accent)}
+.pg .lo{color:var(--text)}.pg .b2.s{padding:2px 10px;font-size:12px}
+.pg .body{max-width:520px;margin:18px auto;padding:4px 18px 10px}
+.pg .body p{margin:0 0 8px}
+.pg .prev{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--panel)}
+</style>
+</head>
+<body>
+<header>
+  <h1>M2 · access_request — demande d'accès <span style="font-weight:400;color:#5b6677">(v8.1.0 · version retenue : B — Coque du launcher grisée)</span></h1>
+  <p class="sub">Choix de l'utilisateur (GATE 2, 2026-12-12) : B, sans commentaire. Décisions intégrées : P2 (suspension et révocation arrêtent les projets en marche, données conservées) ; état 6 « accès révoqué » ajouté (trace <code>revoked</code> du plan).</p>
+</header>
+<main>
+<section class="panel act" data-proposition="B"><p class="legend">Existant grisé = coque du launcher. Éléments nouveaux : <span>pointillés bleus</span>. Page <code>/access-request</code> servie par le launcher (connecté GitHub, sans compte actif) ; login et avatar fictifs (initiales, aucune image distante).</p><div class="states"><div class="vg"><p class="cap">État 1 — Inconnu : formulaire de demande</p><div class="lw"><aside class="nav"><div class="hd"><span class="off">NG2 v8.1.0</span><span class="sp"></span><span class="whop"><span class="av sm">MD</span>max-durand ▾</span><span class="off">⚙ config</span></div><div class="off filt">Filtrer (frappe)</div><div class="off tree"><i></i><i></i><i style="width:55%"></i><i style="width:70%"></i></div><div class="off np">✦ Nouveau projet</div><div class="off foot">↵ ouvrir · F1 aide</div></aside><div class="main"><div class="tabsbar off"><span>Accueil</span></div><div class="center"><div class="box new"><div class="bh">Accès à ce launcher<span class="sp"></span><span class="pl mu">● sans accès</span></div><div class="bb"><p>Tu es connecté avec GitHub en tant que <b>max-durand</b>, mais tu n'as pas encore accès à ce launcher. Les projets, réglages et terminaux restent inactifs tant qu'un administrateur n'a pas validé ta demande.</p><form onsubmit="return false"><div class="form"><label>Message</label><div><textarea maxlength="280" placeholder="facultatif — qui tu es, pour quel projet…" oninput="this.closest('form').querySelector('.cnt b').textContent=this.value.length"></textarea><div class="cnt"><b>0</b> / 280</div></div></div><div class="acts"><span class="btn pri">Demander un accès</span><span class="btn">Se déconnecter</span></div></form><p class="hint">Une seule demande par compte GitHub ; l'administrateur voit ton login et ton message.</p></div></div></div></div></div></div><div class="vg"><p class="cap">État 2 — En attente de validation</p><div class="lw"><aside class="nav"><div class="hd"><span class="off">NG2 v8.1.0</span><span class="sp"></span><span class="whop"><span class="av sm">MD</span>max-durand ▾</span><span class="off">⚙ config</span></div><div class="off filt">Filtrer (frappe)</div><div class="off tree"><i></i><i></i><i style="width:55%"></i><i style="width:70%"></i></div><div class="off np">✦ Nouveau projet</div><div class="off foot">↵ ouvrir · F1 aide</div></aside><div class="main"><div class="tabsbar off"><span>Accueil</span></div><div class="center"><div class="box new"><div class="bh">Demande envoyée<span class="sp"></span><span class="pl ye">⏳ en attente</span></div><div class="bb"><div class="form"><label>Envoyée le</label><div>12/12/2026 à 16:40</div><label>État</label><div class="ye">en attente de validation par un administrateur</div><label>Ton message</label><div class="q">Je rejoins l'équipe projet Atlas, j'ai besoin d'un espace pour lancer mes sessions Claude.</div></div><p class="hint">Pas de nouvelle demande (une seule par compte GitHub). La coque s'active dès l'acceptation, au rechargement.</p><div class="acts"><span class="btn">↻ Vérifier</span><span class="btn">Se déconnecter</span></div></div></div></div></div></div></div><div class="vg"><p class="cap">État 3 — Demande refusée (avec motif)</p><div class="lw"><aside class="nav"><div class="hd"><span class="off">NG2 v8.1.0</span><span class="sp"></span><span class="whop"><span class="av sm">MD</span>max-durand ▾</span><span class="off">⚙ config</span></div><div class="off filt">Filtrer (frappe)</div><div class="off tree"><i></i><i></i><i style="width:55%"></i><i style="width:70%"></i></div><div class="off np">✦ Nouveau projet</div><div class="off foot">↵ ouvrir · F1 aide</div></aside><div class="main"><div class="tabsbar off"><span>Accueil</span></div><div class="center"><div class="box new"><div class="bh">Demande refusée<span class="sp"></span><span class="pl re">⛔ refusée</span></div><div class="bb"><div class="form"><label>Refusée le</label><div>12/12/2026 à 18:05</div><label>Motif</label><div class="q">Launcher réservé à l'équipe infra pour le moment.</div></div><p class="hint">Pas de nouvelle demande possible : contacte l'administrateur du launcher. Sans motif, la ligne « Motif » est absente.</p><div class="acts"><span class="btn">Se déconnecter</span></div></div></div></div></div></div></div><div class="vg"><p class="cap">État 4 — Compte suspendu</p><div class="lw"><aside class="nav"><div class="hd"><span class="off">NG2 v8.1.0</span><span class="sp"></span><span class="whop"><span class="av sm">MD</span>max-durand ▾</span><span class="off">⚙ config</span></div><div class="off filt">Filtrer (frappe)</div><div class="off tree"><i></i><i></i><i style="width:55%"></i><i style="width:70%"></i></div><div class="off np">✦ Nouveau projet</div><div class="off foot">↵ ouvrir · F1 aide</div></aside><div class="main"><div class="tabsbar off"><span>Accueil</span></div><div class="center"><div class="box new"><div class="bh">Compte suspendu<span class="sp"></span><span class="pl or">⛔ suspendu</span></div><div class="bb"><div class="form"><label>Suspendu depuis</label><div>03/12/2026 à 09:12</div></div><p class="hint">Tes projets ont été arrêtés ; ils sont conservés, avec tes données. Pour réactiver le compte, contacte l'administrateur du launcher.</p><div class="acts"><span class="btn">Se déconnecter</span></div></div></div></div></div></div></div><div class="vg"><p class="cap">État 5 — Demandes fermées (plafond atteint)</p><div class="lw"><aside class="nav"><div class="hd"><span class="off">NG2 v8.1.0</span><span class="sp"></span><span class="whop"><span class="av sm">MD</span>max-durand ▾</span><span class="off">⚙ config</span></div><div class="off filt">Filtrer (frappe)</div><div class="off tree"><i></i><i></i><i style="width:55%"></i><i style="width:70%"></i></div><div class="off np">✦ Nouveau projet</div><div class="off foot">↵ ouvrir · F1 aide</div></aside><div class="main"><div class="tabsbar off"><span>Accueil</span></div><div class="center"><div class="box new"><div class="bh">Demandes fermées<span class="sp"></span><span class="pl mu">⏸ fermées</span></div><div class="bb"><p>Les demandes sont fermées pour le moment : trop de demandes attendent déjà une validation. Réessaie plus tard.</p><p class="hint">Aucune demande n'a été enregistrée.</p><div class="acts"><span class="btn">↻ Réessayer</span><span class="btn">Se déconnecter</span></div></div></div></div></div></div></div><div class="vg"><p class="cap">État 6 — Accès révoqué</p><div class="lw"><aside class="nav"><div class="hd"><span class="off">NG2 v8.1.0</span><span class="sp"></span><span class="whop"><span class="av sm">MD</span>max-durand ▾</span><span class="off">⚙ config</span></div><div class="off filt">Filtrer (frappe)</div><div class="off tree"><i></i><i></i><i style="width:55%"></i><i style="width:70%"></i></div><div class="off np">✦ Nouveau projet</div><div class="off foot">↵ ouvrir · F1 aide</div></aside><div class="main"><div class="tabsbar off"><span>Accueil</span></div><div class="center"><div class="box new"><div class="bh">Accès révoqué<span class="sp"></span><span class="pl or">⛔ révoqué</span></div><div class="bb"><div class="form"><label>Révoqué le</label><div>03/12/2026 à 09:12</div></div><p class="hint">Ton accès a été révoqué et tes projets en marche ont été arrêtés (données conservées). Aucune nouvelle demande n'est possible depuis ce compte : contacte l'administrateur du launcher.</p><div class="acts"><span class="btn">Se déconnecter</span></div></div></div></div></div></div></div></div></section>
+</main>
+</body>
+</html>

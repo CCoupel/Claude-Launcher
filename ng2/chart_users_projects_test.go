@@ -13,7 +13,7 @@ import (
 func TestChartProjects275Defauts(t *testing.T) {
 	needHelm(t)
 	v := u257Vals()
-	if got, ok := u257Env(t, v, "MAX", "PROJECTS"); !ok || got != "30" {
+	if got, ok := u257Env(t, v, "USERS_MAX_PROJECTS"); !ok || got != "30" {
 		t.Errorf("users.maxProjects par défaut : %q (présent=%v), 30 attendu", got, ok)
 	}
 	e := env(t, must(t, v))
@@ -27,7 +27,7 @@ func TestChartProjects275ValeursRendues(t *testing.T) {
 	for _, n := range []int{1, 50, 1000} {
 		v := u257Vals()
 		sub(v, "users")["maxProjects"] = n
-		if got, ok := u257Env(t, v, "MAX", "PROJECTS"); !ok || got != strconv.Itoa(n) {
+		if got, ok := u257Env(t, v, "USERS_MAX_PROJECTS"); !ok || got != strconv.Itoa(n) {
 			t.Errorf("maxProjects=%d : rendu %q", n, got)
 		}
 	}

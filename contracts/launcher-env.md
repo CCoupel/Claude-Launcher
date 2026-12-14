@@ -214,3 +214,73 @@ restent ouverts dans leurs pods, comme à la fermeture de la fenêtre.
 | Variables fixées | `CL_UPDATE_MODE=notify`, `HOME=/home/launcher` (dossier inscriptible, non persistant) |
 | Port | `8080` |
 | Version | `claude-launcher-ng2 version` rend le tag de l'image |
+
+## v8.1.0 — comptes, limites, clé du coffre **[NEW]** (#261, #278, #246, #279)
+
+> Décisions du GATE 2 (2026-12-12) P1, P4, P5, P6. Contrats liés : `accounts.md`, `auth.md` §10, `helm-values.md`
+> (v8.1.0), `user-backends.md` §7. Sans aucune de ces variables, le comportement de la v8.0.0 est conservé, sauf
+> deux points : le chiffrement des jetons du coffre (clé locale créée au premier usage, ci-dessous) et le compte des
+> projets sur tous les backends.
+
+| Variable | Valeurs | Défaut | Lue par | Effet |
+|---|---|---|---|---|
+| `CL_AUTH_REGISTRATION` | `1` ou absente | absente | mode `proxy` | `1` : inscription ouverte (page `/access-request`, `accounts.md` §6). Toute autre valeur non vide : refus de démarrer, « CL_AUTH_REGISTRATION : seule la valeur 1 est admise ». Ignorée hors mode `proxy`. |
+| `CL_AUTH_MAX_PENDING` | entier 1–1000 | `20` | mode `proxy` | plafond des demandes `pending`. Invalide : refus de démarrer avec un message nommé. |
+| `CL_USERS_MAX_PROJECTS` | entier 1–1000 | `30` | mode serveur | **[CHANGED]** compté sur tous les backends, admins compris (`accounts.md` §9). |
+| `CL_USERS_MAX_RUNNING_PROJECTS` | entier 1–1000 | `5` | mode serveur | **[NEW]** projets en marche par compte (`accounts.md` §9). Invalide : refus de démarrer. |
+| `CL_VAULT_KEY_FILE` | chemin absolu | (voir ci-dessous) | tous les modes | **[NEW]** fichier de la clé maîtresse du coffre. **Prime sur toute autre source.** |
+
+Toutes sont réservées dans le chart (`$reservedEnv`). Les limites ne s'appliquent pas en mode poste.
+
+### Clé maîtresse du coffre (P5) — source, chemin, format
+
+**Ordre de recherche** (première source présente) :
+
+| Mode | Source | Chemin | Création |
+|---|---|---|---|
+| tous | `CL_VAULT_KEY_FILE` | chemin donné | jamais créée par le launcher : absente ou illisible → refus de démarrer, « clé du coffre introuvable : <chemin> » |
+| serveur (cluster) | Secret monté par le chart | `/var/run/claude-launcher/vault/vault-key` (posé dans `CL_VAULT_KEY_FILE`) | par le chart (`helm-values.md` v8.1.0) |
+| hub Linux, mode poste Linux et macOS | fichier hors de la racine partagée | `$XDG_CONFIG_HOME/claude-launcher-ng2-key/vault.key`, sinon `~/.config/claude-launcher-ng2-key/vault.key` | au premier besoin (premier jeton écrit ou migration) |
+| exe Windows | fichier protégé par DPAPI | `%LOCALAPPDATA%\claude-launcher-ng2-key\vault.key.dpapi` | au premier besoin |
+
+- **Hors de la racine des données** :
+  - le dossier de la clé n'est jamais sous `CL_ROOT_BASE`, `Ng2ConfigDir()` ni `%APPDATA%\claude-launcher-ng2` ;
+  - un chemin résolu (liens suivis) sous la racine de base est refusé : « la clé du coffre ne doit pas être sur le
+    stockage partagé » ;
+  - en mode serveur, `CL_ROOT_BASE` est le PVC, et le montage du Secret est en dehors.
+- **Format** (fichier en clair : `CL_VAULT_KEY_FILE`, Secret, hub Linux) :
+  - texte ASCII imprimable `0x21`–`0x7E` ; les espaces et fins de ligne finaux sont retirés ;
+  - 32 à 1024 octets après ce retrait ; hors format → refus de démarrer, avec un message nommé qui ne montre jamais la
+    valeur ;
+  - clé créée par le launcher : 64 caractères `[A-Za-z0-9]` tirés de `crypto/rand`, suivis d'un `\n`.
+- **Droits** :
+  - fichier créé par le launcher (hub, poste) : dossier `0700`, fichier `0600`, propriétaire = uid du processus,
+    écriture atomique (`O_EXCL` puis renommage). À la lecture, un lien symbolique, des droits plus larges que `0600`
+    ou un autre propriétaire font refuser la clé, avec un message nommé ;
+  - fichier donné par `CL_VAULT_KEY_FILE` : les liens sont suivis (un Secret Kubernetes est un lien vers `..data/`).
+    La cible doit être un fichier régulier ; `0444` est admis (montage du chart). Aucune exigence de propriétaire.
+- **Windows (DPAPI)** :
+  - `vault.key.dpapi` contient la sortie de `CryptProtectData` (portée utilisateur, sans `CRYPTPROTECT_LOCAL_MACHINE`,
+    entropie fixe `claude-launcher-ng2 vault v1`, sans invite) appliquée à la clé au format ci-dessus ;
+  - la lecture passe par `CryptUnprotectData` ;
+  - droits NTFS : ceux de `%LOCALAPPDATA%` (profil de l'utilisateur) ;
+  - code : `ng2/platform/dpapi_windows.go`, avec `dpapi_other.go` qui rend « non disponible » hors Windows ;
+  - profil Windows réinitialisé ou autre compte → clé illisible (même cas que la perte de clé).
+- **Identifiant de clé** (`kid`) : les 8 premiers octets de `SHA-256("claude-launcher-ng2 vault kid v1" ‖ clé)`,
+  écrits dans l'en-tête de chaque fichier chiffré (`user-backends.md` §7). Il permet de reconnaître une clé changée
+  sans rien déchiffrer.
+- **Clé changée ou perdue**, avec des jetons chiffrés présents (`kid` différent) :
+  - la clé n'est jamais régénérée par-dessus ;
+  - les jetons concernés sont signalés « jeton illisible (clé du coffre changée) : ressaisis-le » ;
+  - leur écrasement n'a lieu que par une ressaisie explicite de l'utilisateur (`claudeTokenSet`, `githubPatSet`…).
+  - Clé absente en mode poste avec des fichiers `CLV1` présents : une nouvelle clé est créée seulement à la première
+    ressaisie, avec un avertissement unique (audit `vault.key.created`).
+- La clé n'est jamais journalisée, jamais dans `argv`, jamais transmise à un backend, un conteneur ou un pod.
+
+### Sous-commande `migrate vault`
+
+| Commande | Effet |
+|---|---|
+| `claude-launcher-ng2 migrate --check` | **[CHANGED]** relève aussi l'état du coffre : nombre de jetons en clair, chiffrés, illisibles (`kid` différent) ; clé trouvée ou non (`v8-regle-unique.md` §8) |
+| `claude-launcher-ng2 migrate vault --decrypt [--identity <id>]` | **[NEW]** retour arrière vers la 8.0.0 : déchiffre en place les jetons de la liste fermée (`user-backends.md` §7), sous le verrou du coffre. Lancement launcher arrêté seulement (le verrou d'instance tenu → refus). Idempotent. |
+| `claude-launcher-ng2 migrate vault --encrypt` | **[NEW]** chiffrement immédiat, sans attendre le démarrage (même traitement que la migration automatique) |

@@ -38,6 +38,11 @@ const (
 	RefusalUser     = "user"
 	MsgNoIdentity   = "identité absente : ouvrir l'adresse du launcher"
 	MsgUserDenied   = "compte GitHub non autorisé"
+
+	// RefusalRegistry : registre des comptes illisible (503, refus fermé) ; RefusalAccountPrefix + état : compte non actif (403).
+	RefusalRegistry      = "registry"
+	RefusalAccountPrefix = "account-"
+	MsgRegistry          = "registre des comptes illisible : contacte l'administrateur"
 )
 
 // forme d'un login GitHub (contracts/auth.md §2)
@@ -168,6 +173,23 @@ func (c AuthConf) Identify(userHeader []string, reqHost string) (id Principal, r
 	return Principal{}, RefusalUser
 }
 
+// AccountCandidate : login d'une requête non listée à confier au registre (accounts.md §4) — exactement une valeur de
+// forme GitHub valide, ni le compte local, ni un login des listes. ok faux : le refus d'Identify reste inchangé.
+func (c AuthConf) AccountCandidate(userHeader []string) (login string, ok bool) {
+	if len(userHeader) != 1 {
+		return "", false
+	}
+	v := strings.TrimSpace(userHeader[0])
+	if v == LocalAdminLogin || !loginRE.MatchString(v) {
+		return "", false
+	}
+	l := strings.ToLower(v)
+	if c.Admins[l] || c.Users[l] {
+		return "", false
+	}
+	return l, true
+}
+
 // StartRefusal : refus de démarrer du mode proxy (contracts/auth.md §2) ; "" si admis. loopback : écoute en boucle locale ;
 // pub : adresse publique (CL_WEB_URL / --url).
 func (c AuthConf) StartRefusal(loopback bool, pub *PublicURL) string {
@@ -218,7 +240,8 @@ var methodClass = map[string]Class{}
 
 // r1Methods : méthodes R1 par nature (configSave / configApply : R1 selon le fichier, ConfigKindR1 / AdminFieldsChanged).
 var r1Methods = map[string]bool{"configSave": true, "configApply": true, "backendSecretSet": true, "backendSecretDelete": true,
-	"backendKnownHostsSet": true, "relaunch": true, "login": true, "userList": true}
+	"backendKnownHostsSet": true, "relaunch": true, "login": true, "accountList": true, "accountDecide": true, "accountSetRole": true, "accountSetState": true,
+	"accountRevoke": true, "accountStopProjects": true, "accountForget": true, "accountSetLimits": true}
 
 func init() {
 	for m := range r1Methods { // configSave / configApply : R1 ou projet selon le fichier ; classés « R1 » ici (échec fermé)
@@ -228,11 +251,11 @@ func init() {
 		"initProposalAnswer", "projectMove", "projectMoveResume", "projectMoveAbort", "categoryCreate", "backendTest",
 		"backendHostScan", "open", "reattach", "refreshProject", "forceClose", "forceCloseConfirm", "close", "closeConfirm",
 		"detach", "refresh", "rescan", "teamToggle", "relayout", "select", "cardsFor", "setPrefs", "setTheme", "dismiss", "alert",
-		"userBackendAdd", "userBackendRemove", "backendCompanionRecreate", "projectPurge", "projectDelete", "githubTokenMode", "githubPatSet", "githubPatDelete", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh"} {
+		"userBackendAdd", "userBackendRemove", "backendCompanionRecreate", "projectPurge", "projectDelete", "githubTokenMode", "githubPatSet", "githubPatDelete", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh", "projectClaudeTokenSet", "projectClaudeTokenDelete"} {
 		methodClass[m] = ClassProject
 	}
 	for _, m := range []string{"init", "clientInfo", "diag", "tools", "newInfo", "projectMoveInfo", "projectDeleteInfo", "envTrustInfo", "projectBases",
-		"projectCategories", "configFiles", "configOpen", "configValidate", "configModel", "backendStates", "launcherInfo", "backendSecretGet", "githubTokenStatus", "claudeTokenStatus"} {
+		"projectCategories", "configFiles", "configOpen", "configValidate", "configModel", "backendStates", "launcherInfo", "backendSecretGet", "githubTokenStatus", "claudeTokenStatus", "projectClaudeTokenStatus"} {
 		methodClass[m] = ClassRead
 	}
 	for _, m := range []string{"termInput", "launchInput", "resizePane", "termResize", "termFocus", "termZoom", "termSync"} {

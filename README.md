@@ -203,7 +203,7 @@ une CA interne cert-manager dont le certificat public est installé sur les post
 (GitHub App) par environnement, avec son Secret (`client-id`, `client-secret`) dans le namespace, créé avant l'installation.
 
 ```bash
-VERSION=8.0.0
+VERSION=8.1.0
 TAG=v$VERSION
 DIGEST=$(sed -nE 's/.*@(sha256:[0-9a-f]+).*/\1/p' claude-launcher-image-$TAG.digest)   # empreinte jointe à la release
 CHART=oci://ghcr.io/ccoupel/charts/claude-launcher
@@ -289,6 +289,24 @@ en plus l'administration du serveur.
 > son conteneur), puis faites tourner les secrets : PAT GitHub, jeton `claude setup-token`, variables d'environnement et jeton
 > d'appariement du navigateur. Les sessions anciennes gardent leurs valeurs dans l'`argv` du serveur tmux jusqu'à ce qu'elles
 > soient recréées. Le correctif exige un tmpfs (`/dev/shm` ou `$XDG_RUNTIME_DIR`).
+
+### Comptes, inscription et limites (v8.1.0)
+
+- **Comptes** : l'admin accepte, refuse, suspend, réactive ou révoque les comptes depuis la page Comptes. Les comptes
+  listés dans `auth.admins` et `auth.users` sont toujours actifs. Suspendre ou révoquer arrête les projets en marche.
+- **Inscription** : fermée par défaut. Avec `auth.registration.enabled: true`, un compte GitHub inconnu dépose une
+  demande sur `/access-request`.
+- **Limites** : `users.maxProjects` (30) et `users.maxRunningProjects` (5), par compte, admins compris.
+- **Coffre** : les jetons sont chiffrés au repos. Sauvegarder la clé `<release>-vault-key` hors cluster
+  (voir `docs/migration-v8.md`).
+- **Jeton claude par projet** : saisi dans « Exécution » ; prioritaire sur le jeton de l'utilisateur.
+
+```bash
+# Inscription ouverte (values-local.yaml)
+auth:
+  registration:
+    enabled: true
+```
 
 ## Installation
 
@@ -700,6 +718,14 @@ Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
 4. **tmpfs** : le conteneur doit avoir un tmpfs (`/dev/shm` ou `$XDG_RUNTIME_DIR`), sans lequel les variables de session ne sont pas posées.
 
 Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
+
+## Passage à la v8.1.0
+
+Séquence complète, ruptures et sauvegarde de la clé du coffre : [`docs/migration-v8.md`](docs/migration-v8.md).
+
+- Relevé à blanc : `migrate --check` avant la bascule.
+- Sauvegarder la clé `<release>-vault-key` hors cluster après le premier déploiement (ne jamais l'afficher).
+- Retour arrière vers 8.0.0 : `migrate vault --decrypt` d'abord (les jetons chiffrés sont illisibles en 8.0.0).
 
 ## Passage à la v8
 

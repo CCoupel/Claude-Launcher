@@ -622,6 +622,53 @@ function purgeProject(r) {
   });
 }
 
+// ── Limites par compte (#246, M3 B) : compteurs en tête de l'arbre, « + Nouveau projet » grisé, refus en une ligne ──────────────
+// Mode serveur seulement : sans `limits` dans l'instantané, rien n'est affiché. Fonctions pures (testées sous node).
+function limitsView(l) {
+  if (!l || typeof l !== 'object' || !(l.maxProjects > 0 || l.maxRunning > 0)) return null;
+  const mk = (label, n, max) => (max > 0 ? { text: label + ' ' + (n || 0) + '/' + max, full: (n || 0) >= max } : null);
+  const p = mk('Projets', l.projects, l.maxProjects), r = mk('En marche', l.running, l.maxRunning);
+  return { projects: p, running: r, createBlocked: !!(p && p.full) };
+}
+// refus de limite d'une réponse `ok:false` : { kind, code, msg, limit, running } ; null si ce n'en est pas un (le client ne déduit jamais la cause du texte)
+function limitRefusal(r, what) {
+  if (!r || r.ok !== false || (r.code !== 'limit-projects' && r.code !== 'limit-running')) return null;
+  return { what, code: r.code, msg: String(r.msg || 'limite atteinte'), limit: r.limit || null, running: Array.isArray(r.running) ? r.running.filter((x) => x && x.project) : [] };
+}
+const LIMIT_WHAT = { open: 'Ouverture refusée', refresh: 'Démarrage refusé', create: 'Création refusée' };
+function renderLimits() {
+  const box = $('limits'); if (!box) return;
+  const v = limitsView(S.snap && S.snap.limits);
+  box.textContent = ''; box.classList.toggle('hidden', !v);
+  const np = $('newproj');
+  np.classList.toggle('off', !!(v && v.createBlocked));
+  np.title = v && v.createBlocked ? 'limite de projets atteinte : supprime un projet ou demande à l\'administrateur' : '';
+  const old = np.querySelector('.nplim'); if (old) old.remove();
+  if (v && v.createBlocked) np.appendChild(el('span', 'nplim', ' · limite atteinte'));
+  if (!v) return;
+  for (const c of [v.projects, v.running]) if (c) box.appendChild(el('span', 'cnt' + (c.full ? ' full' : ''), c.text));
+  box.title = 'limites fixées par l\'administrateur';
+}
+// refus affiché en tête des cartes (jusqu'à ✕ ou à un autre projet) ; « Arrêter » par projet en marche
+function showLimitRefusal(ref, path) { S.limitRef = ref ? Object.assign({ path: path || S.cursor || '' }, ref) : null; renderCards(); }
+// ligne de l'arbre d'un projet cité par `running[]` : `project` est l'id COMPLET (backend/catégorie/nom = chemin de la ligne), égalité stricte
+function limitRunRow(rows, p) { return rows.find((r) => r.kind === 'project' && r.path === p.project) || null; }
+function limitBanner() {
+  const f = S.limitRef; if (!f) return null;
+  const d = el('div', 'limitban');
+  const head = el('div', 'lbhead');
+  head.append(el('span', 'lbmsg')); head.firstChild.append(el('b', '', '⛔ ' + (LIMIT_WHAT[f.what] || 'Refusé') + ' :'), document.createTextNode(' ' + f.msg));
+  const x = el('span', 'stx', '✕'); x.title = 'fermer'; x.onclick = () => { S.limitRef = null; renderCards(); }; head.append(el('span', 'sp'), x);
+  d.appendChild(head);
+  for (const p of f.running) {
+    const row = el('div', 'lbrun'); row.append(el('span', '', p.project + (p.backend ? ' · ' + p.backend : '')), el('span', 'sp'));
+    const rr = limitRunRow((S.snap && S.snap.rows) || [], p);
+    const b = el('button', 'btn sm', 'Arrêter'); if (!rr) { b.disabled = true; b.title = 'projet introuvable dans l\'arbre'; } else b.onclick = () => askClose(rr.path);
+    row.appendChild(b); d.appendChild(row);
+  }
+  return d;
+}
+
 function renderTree() {
   const tree = $('tree'); tree.textContent = '';
   const rows = visibleRows();
@@ -671,6 +718,7 @@ function renderTree() {
     tree.appendChild(d);
   }
   $('newproj').classList.toggle('cur', S.cursor === 'new');
+  renderLimits();
   const cur = tree.querySelector('.row.cur');
   if (cur) cur.scrollIntoView({ block: 'nearest' });
 }
@@ -726,12 +774,13 @@ async function refreshProject(path) {
     projFlash(path, r.msg || 'rafraîchissement impossible');
   } else if (r && r.ok === false) {
     if (prev) refreshBands[path] = prev; else delete refreshBands[path];
+    { const ref = limitRefusal(r, 'refresh'); if (ref) { showLimitRefusal(ref, path); return; } }
     if (path === S.cursor) renderCards();
     projFlash(path, r.msg || 'rafraîchissement impossible');
   } else if (r && r.ok && Array.isArray(r.steps)) { // projet d'un utilisateur : réponse en fin d'appel (les évènements ont déjà mis le bandeau à jour) ; elle le retire et relit les cartes
     delete refreshBands[path];
     flashBrief((rowOf(path) || {}).name ? (rowOf(path).name + ' : ' + (r.started ? 'projet démarré, état relu' : 'état relu')) : 'projet rafraîchi', 4000);
-    call('select', { path }).then((c) => { delete cardsCache[path]; takeCards(c); }).catch(() => {});
+    call('select', { path }).then((c) => onSelectReply(c, (x) => { delete cardsCache[path]; takeCards(x); })).catch(() => {});
   }
 }
 
@@ -739,6 +788,12 @@ async function refreshProject(path) {
 function milestoneMsgBody(msg) { const b = el('div', 'cb'); b.appendChild(el('div', 't-orange', '⚑ ' + String(msg))); return b; }
 let teamClick = { key: null, at: 0 };
 function renderCards() {
+  renderCardsBase();
+  const f = S.limitRef; if (!f) return;
+  if (f.path && f.path !== S.cursor && f.what !== 'create') { S.limitRef = null; return; } // le refus d'un projet ne suit pas la sélection d'un autre
+  const b = limitBanner(); if (b) $('cards').insertBefore(b, $('cards').firstChild);
+}
+function renderCardsBase() {
   const c = S.cards, box = $('cards');
   box.textContent = '';
   if (!c || !c.path) { box.appendChild(el('div', 'dim', 'Sélectionnez un projet dans le navigateur.')); return; }
@@ -920,7 +975,7 @@ function select(path, opts) {
   const row = rowOf(path);
   if (path !== 'new' && row && row.kind === 'project') {
     showCardsOf(path, row.name);
-    call('select', { path }).then((c) => takeCards(c)).catch(() => {});
+    call('select', { path }).then((c) => onSelectReply(c)).catch(() => {});
     prefetchNeighbors(path);
     const v = S.views[path];
     if (v && opts && opts.showTab) showView(path);
@@ -952,6 +1007,15 @@ function cardsSync(rows, cursor) {
   }
   if (S.cards && S.cards.path && !have.has(S.cards.path)) { S.cards = null; }
   return stale; // projet sélectionné à relire
+}
+// #260 : `select` sans cookie de client lisible est refusé nommément {ok:false, code:'client', msg} ; message en texte seul (bandeau d'erreur), jamais de valeur.
+// Le refus pose S.clientRefused : la ré-affirmation automatique (focus) s'arrête jusqu'à une sélection qui réussit (aucune boucle de select refusés).
+function selectRefusal(c) { return c && c.ok === false && c.code === 'client' ? String(c.msg || 'cookie du navigateur refusé') : ''; }
+function onSelectReply(c, afterOk) {
+  const bad = selectRefusal(c);
+  if (bad) { S.clientRefused = true; flash('⚠ ' + bad); return; }
+  S.clientRefused = false;
+  if (afterOk) afterOk(c); else takeCards(c);
 }
 function takeCards(c) {
   if (!c || !c.path) return;
@@ -989,6 +1053,7 @@ async function openProject(path, mode) {
   detaching.delete(path);
   const r = await callP(path, 'open', { path });
   if (!r) return;
+  { const ref = limitRefusal(r, 'open'); if (ref) { S.limitRef = null; select(path); showLimitRefusal(ref, path); return; } }
   if (r.needTrust) return envTrustBox(r.path || path); // #215 : environnement d'un dépôt cloné, à approuver
   if (r.tab) showView(r.tab, true);
 }
@@ -1302,7 +1367,11 @@ document.addEventListener('mousedown', (e) => { if (!e.target.closest('#ctxmenu'
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCtx(); }, true);
 window.addEventListener('blur', closeCtx);
 
-$('newproj').addEventListener('click', () => { select('new'); newProject(''); });
+$('newproj').addEventListener('click', () => {
+  const v = limitsView(S.snap && S.snap.limits);
+  if (v && v.createBlocked) { const l = S.snap.limits; showLimitRefusal(limitRefusal({ ok: false, code: 'limit-projects', msg: 'limite de projets atteinte (' + l.projects + '/' + l.maxProjects + ') : supprime un projet ou demande à l\'administrateur', limit: { used: l.projects, max: l.maxProjects } }, 'create'), S.cursor); return; } // grisé : pas de dialogue, la ligne de refus
+  select('new'); newProject('');
+});
 $('login').addEventListener('click', () => r1Denied('login') ? flash('⚠ ' + R1_TIP) : call('login').then(() => {}).catch(() => {}));
 $('cards').addEventListener('click', () => $('nav').focus());
 
@@ -1709,7 +1778,7 @@ function showView(id, focus) {
   renderTabs();
   if (id === 'leaders') leaders.layout();
   else { const v = S.views[id]; v.fit(); if (focus) v.focus(); }
-  if (id !== 'leaders' && S.cursor !== id) { S.cursor = id; call('select', { path: id }); renderTree(); }
+  if (id !== 'leaders' && S.cursor !== id) { S.cursor = id; call('select', { path: id }).then((c) => onSelectReply(c, () => {})).catch(() => {}); renderTree(); }
 }
 
 function focusTerminal() {
@@ -3321,6 +3390,20 @@ if (typeof ResizeObserver === 'function') {
   }).observe($('views'));
 }
 // un client qui prend le clavier fixe la taille : sa géométrie est renvoyée
+// #260 (P9) : la sélection appartient au CLIENT = le navigateur (cookie cl_client) ; deux onglets d'un même navigateur la partagent (voulu). L'onglet qui revient
+// au premier plan ré-affirme SA sélection au serveur : sinon la carte et l'équipe suivraient la sélection du dernier onglet qui a cliqué. Rien n'est lu d'un autre
+// client : la sélection locale (S.cursor) n'est jamais remplacée par `selected` d'un évènement (seulement si sa ligne a disparu) et `cards` n'est pris que pour S.cursor.
+function selectionToAssert(cursor, rows) { return cursor && cursor !== 'new' && (rows || []).some((r) => r.kind === 'project' && r.path === cursor) ? cursor : ''; }
+let reassertAt = 0;
+function reassertSelection() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  if (S.clientRefused) return; // refus « client » : pas de select automatique répété (une sélection explicite qui réussit lève l'arrêt)
+  const p = selectionToAssert(S.cursor, S.snap && S.snap.rows); if (!p) return;
+  const now = Date.now(); if (now - reassertAt < 2000) return; reassertAt = now;
+  call('select', { path: p }).then((c) => onSelectReply(c)).catch(() => {});
+}
+window.addEventListener('focus', reassertSelection);
+document.addEventListener('visibilitychange', reassertSelection);
 window.addEventListener('focus', () => { if (!sharedTerms()) return; for (const v of Object.values(S.views)) { v.sent = null; v.fit(); } });
 
 // focus clavier visible seulement au clavier (comme Windows : pas après un clic)
