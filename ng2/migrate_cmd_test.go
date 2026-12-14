@@ -154,3 +154,23 @@ func TestMigrateCLIRacineEtStorageAbsentsCode2(t *testing.T) {
 		t.Errorf("--storage inexistant : code %d (attendu 2)\n%s", code, out)
 	}
 }
+
+func TestMigrateCopyProject8Usage(t *testing.T) {
+	var out, errw bytes.Buffer
+	for _, args := range [][]string{
+		{"copy-project"},
+		{"copy-project", "--from", "/a", "--to", "/b", "--identity", "local-admin", "--project", "seul"},
+		{"copy-project", "--bidon", "x"},
+		{"copy-project", "--from"},
+	} {
+		if code := runMigrate(args, &out, &errw); code != 64 {
+			t.Errorf("%v : code %d, 64 attendu", args, code)
+		}
+	}
+	// catégorie imbriquée : refus nommé (code 2), aucun effet
+	src, dst := t.TempDir(), t.TempDir()
+	out.Reset()
+	if code := runMigrate([]string{"copy-project", "--from", src, "--to", dst, "--identity", "local-admin", "--project", "a/b/c", "--apply", "--assume-stopped"}, &out, &errw); code != 2 || !strings.Contains(out.String(), "profondeur exactement 2") {
+		t.Errorf("catégorie imbriquée : code %d : %s", code, out.String())
+	}
+}

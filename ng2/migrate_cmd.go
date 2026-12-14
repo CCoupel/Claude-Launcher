@@ -18,6 +18,9 @@ func runMigrate(args []string, out, errw io.Writer) int {
 	if len(args) > 0 && args[0] == "vault" {
 		return runMigrateVault(args[1:], out, errw)
 	}
+	if len(args) > 0 && args[0] == "copy-project" {
+		return runMigrateCopy(args[1:], out, errw)
+	}
 	var check, asJSON bool
 	opts := core.MigOptions{}
 	for i := 0; i < len(args); i++ {
@@ -142,4 +145,66 @@ func runMigrateVault(args []string, out, errw io.Writer) int {
 		code = 1
 	}
 	return code
+}
+
+// runMigrateCopy : `migrate copy-project --from <racine 7.2.0> --project <cat>/<projet> --to <racine 8.1.0> --identity <id> [--apply] …`
+// Copie UN projet de la 7.2.0 vers la 8.1.0 parallèle. À blanc par défaut ; --apply écrit. Codes : 0, 2 refus, 3 erreur d'E/S, 64 usage.
+func runMigrateCopy(args []string, out, errw io.Writer) int {
+	o := core.CopyOptions{Chown: "2000:2000"}
+	project := ""
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--apply" {
+			o.Apply = true
+			continue
+		}
+		if a == "--dry-run" {
+			o.Apply = false
+			continue
+		}
+		if a == "--assume-stopped" {
+			o.AssumeStopped = true
+			continue
+		}
+		if i+1 >= len(args) {
+			fmt.Fprintf(errw, "migrate copy-project : %s attend une valeur\n", a)
+			return 64
+		}
+		i++
+		v := args[i]
+		switch a {
+		case "--from":
+			o.SrcRoot = v
+		case "--to":
+			o.DstRoot = v
+		case "--project":
+			project = v
+		case "--identity":
+			o.Identity = v
+		case "--chown":
+			o.Chown = v
+		case "--old-path":
+			o.OldPaths = append(o.OldPaths, v)
+		case "--namespace":
+			o.K8sNamespace = v
+		case "--context":
+			o.K8sContext = v
+		case "--kubeconfig":
+			o.Kubeconfig = v
+		case "--engine":
+			o.Engines = append(o.Engines, v)
+		default:
+			fmt.Fprintf(errw, "migrate copy-project : option inconnue %q\n", a)
+			return 64
+		}
+	}
+	cat, proj, ok := strings.Cut(project, "/")
+	if !ok || o.SrcRoot == "" || o.DstRoot == "" || o.Identity == "" {
+		fmt.Fprintln(errw, "usage : migrate copy-project --from <racine 7.2.0> --project <catégorie>/<projet> --to <racine 8.1.0> --identity <github-ID|local-admin> [--apply] [--chown 2000:2000] [--old-path P]… [--namespace NS [--context C] [--kubeconfig F]] [--engine podman|docker]… [--assume-stopped]")
+		return 64
+	}
+	o.Category, o.Project = cat, proj
+	rep := core.CopyProject(o)
+	_, _ = io.WriteString(out, rep.Text())
+	return rep.Exit
 }
