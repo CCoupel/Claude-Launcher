@@ -409,6 +409,10 @@ async function stText(kind) {
   CE.fromPage = from; // retour « ← Réglages » sur la rubrique d'où l'on vient
 }
 
+// confirmation intégrée à la fenêtre des réglages (composant accDialog) : jamais de confirm() natif, qui bloque la page
+function stAsk(text, okLabel, fn) {
+  accDialog('Confirmation', (c) => { c.body.appendChild(el('p', '', text)); c.ok(okLabel || 'Supprimer', 'danger', async () => { fn(); }); });
+}
 // Saisies en cours des encadrés ssh / kubeconfig : mémoire de la page seulement (ni ST, ni prefs, ni journal), le
 // temps que la fiche soit reconstruite (stPoll) ; effacées à l'envoi (finally), à Annuler et à la fermeture.
 const STKEEP = new Map();
@@ -592,10 +596,11 @@ function stPageBackends(p) {
     stBtn('Supprimer', () => {
       const b = d.backends[ST.sel.backend]; if (!b || b.implicit) return;
       const isDef = !!b.name && d.defaults.backend === b.name;
-      if (!confirm('Supprimer le backend « ' + b.name + ' » ?' + (isDef ? '\nC\'est le backend par défaut : il sera retiré des défauts dans le même enregistrement.' : ''))) return;
-      stEdited();
-      if (isDef) d.defaults.backend = '';
-      d.backends.splice(ST.sel.backend, 1); ST.test = null; stRenderPage(); stRenderFoot();
+      stAsk('Supprimer le backend « ' + b.name + ' » ?' + (isDef ? ' C\'est le backend par défaut : il sera retiré des défauts dans le même enregistrement.' : ''), 'Supprimer', () => {
+        stEdited();
+        if (isDef) d.defaults.backend = '';
+        d.backends.splice(ST.sel.backend, 1); ST.test = null; stRenderPage(); stRenderFoot();
+      });
     }, 'dg'));
   left.appendChild(bar);
   const b = d.backends[ST.sel.backend];
@@ -781,7 +786,7 @@ function stKubeFill(b, box) {
     if (!K.edit) {
       const bar = el('div', 'stbar');
       bar.append(stBtn(i.hasKubeconfig || isPath ? 'Remplacer' : 'Déposer un kubeconfig', () => { K.edit = true; K.msg = ''; redo(); }, '', 'backendSecretSet'));
-      if (i.hasKubeconfig) bar.append(stBtn('Supprimer', () => { if (!confirm('Supprimer le kubeconfig du backend « ' + b.name + ' » ?')) return; act(async () => { await call('backendSecretDelete', { backend: b.name, what: 'kubeconfig' }); if (b.kubeconfig === true) { delete b.kubeconfig; b.context = ''; } K.msg = 'kubeconfig supprimé : enregistrer la fiche'; }); }, 'dg', 'backendSecretDelete'));
+      if (i.hasKubeconfig) bar.append(stBtn('Supprimer', () => { stAsk('Supprimer le kubeconfig du backend « ' + b.name + ' » ?', 'Supprimer', () => act(async () => { await call('backendSecretDelete', { backend: b.name, what: 'kubeconfig' }); if (b.kubeconfig === true) { delete b.kubeconfig; b.context = ''; } K.msg = 'kubeconfig supprimé : enregistrer la fiche'; })); }, 'dg', 'backendSecretDelete'));
       bb.appendChild(bar);
     } else {
       const ta = el('textarea', 'stin stta'); ta.rows = 6; ta.spellcheck = false; ta.autocomplete = 'off'; ta.placeholder = 'apiVersion: v1\nkind: Config\n…'; stKeep('kube:' + b.name, ta);
@@ -950,7 +955,7 @@ function stTlsFill(b, box) {
         if (r.ok) { T.warns = r.warnings || []; T.edit = {}; T.msg = 'certificats enregistrés'; }
         else T.err = r.msg || 'dépôt refusé';
       }), 'pri', 'backendSecretSet'));
-      if (info.ca || info.cert || info.key) bar.append(stBtn('Supprimer les certificats', () => { if (!confirm('Supprimer les certificats TLS du backend « ' + b.name + ' » ?')) return; stTlsAct(b, async () => { const r = await call('backendSecretDelete', { backend: b.name, what: 'tls' }); if (r && r.ok === false) T.err = r.msg || 'suppression refusée'; else { T.msg = 'certificats supprimés'; T.edit = {}; } }); }, 'dg', 'backendSecretDelete'));
+      if (info.ca || info.cert || info.key) bar.append(stBtn('Supprimer les certificats', () => { stAsk('Supprimer les certificats TLS du backend « ' + b.name + ' » ?', 'Supprimer', () => stTlsAct(b, async () => { const r = await call('backendSecretDelete', { backend: b.name, what: 'tls' }); if (r && r.ok === false) T.err = r.msg || 'suppression refusée'; else { T.msg = 'certificats supprimés'; T.edit = {}; } })); }, 'dg', 'backendSecretDelete'));
       bar.append(el('span', 'dim', ' procédure côté hôte : docs.docker.com › Protect the Docker daemon socket'));
       bb.appendChild(bar);
     }
@@ -992,7 +997,7 @@ function stSshFill(b, box) {
     const bar = el('div', 'stbar');
     bar.append(stBtn('Copier', async () => { const r = await clipWrite(i.publicKey || ''); S2.msg = r.ok ? 'clé publique copiée' : (r.msg || 'copie impossible'); redo(); }),
       stBtn('Remplacer la paire', () => { S2.edit = true; S2.msg = ''; redo(); }, '', 'backendSecretSet'),
-      stBtn('Supprimer', () => { if (!confirm('Supprimer la clé ssh du backend « ' + b.name + ' » ?')) return; act(async () => { await call('backendSecretDelete', { backend: b.name, what: 'key' }); }); }, 'dg', 'backendSecretDelete'));
+      stBtn('Supprimer', () => { stAsk('Supprimer la clé ssh du backend « ' + b.name + ' » ?', 'Supprimer', () => act(async () => { await call('backendSecretDelete', { backend: b.name, what: 'key' }); })); }, 'dg', 'backendSecretDelete'));
     bb.appendChild(bar);
   } else {
     bb.appendChild(el('div', 'dim', i.hasKey ? 'Remplacement de la paire :' : 'Aucune clé enregistrée : ssh utilisera l\'agent ssh du poste. Collez une paire, ou faites-en générer une.'));
@@ -1121,8 +1126,7 @@ function stPagePools(p) {
     stBtn('+ Ajouter', () => { d.pools.push({ name: stUniqueName('pool', d.pools), hosts: [], drain: [] }); ST.sel.pool = d.pools.length - 1; stRenderPage(); stRenderFoot(); }),
     stBtn('Supprimer', () => {
       const pl = d.pools[ST.sel.pool]; if (!pl) return;
-      if (!confirm('Supprimer le pool « ' + pl.name + ' » ?')) return;
-      d.pools.splice(ST.sel.pool, 1); stRenderPage(); stRenderFoot();
+      stAsk('Supprimer le pool « ' + pl.name + ' » ?', 'Supprimer', () => { d.pools.splice(ST.sel.pool, 1); stRenderPage(); stRenderFoot(); });
     }, 'dg'));
   const pl = d.pools[ST.sel.pool];
   if (!pl) return;
