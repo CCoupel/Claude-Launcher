@@ -35,9 +35,9 @@ Tests : `cd ng2 && go test ./ui/desktop -run AllowPrivate387 -race -count=1 && G
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | B : Réglages › Backends › ajouter un backend docker `tcp://10.0.0.5:2376` | Refus « adresse non autorisée pour un utilisateur … » ; le message cite `users.allowPrivateNetworks` **et** l'option du compte ; rien d'enregistré | | |
-| 2 | B : explorer Réglages et l'espace utilisateur | Aucune case ni aucun réglage « réseaux privés » modifiable par B ; pas de page Comptes | | |
-| 3 | Console du navigateur | Aucune erreur JavaScript | | |
+| 1 | B : Réglages › Backends › ajouter un backend docker `tcp://10.0.0.5:2376` | Refus « adresse non autorisée pour un utilisateur … » ; le message cite `users.allowPrivateNetworks` **et** l'option du compte ; rien d'enregistré | QUALIF en 8.1.0.8 : correctif #387 (8.1.1) non déployé, scénario non jouable. Contrat couvert par TestAllowPrivate387* (refus, message sans oracle) | N/T |
+| 2 | B : explorer Réglages et l'espace utilisateur | Aucune case ni aucun réglage « réseaux privés » modifiable par B ; pas de page Comptes | Idem (non déployé) | N/T |
+| 3 | Console du navigateur | Aucune erreur JavaScript | Idem (non déployé) | N/T |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -69,8 +69,8 @@ Tests : `cd ng2 && go test ./ui/desktop -run AllowPrivate387 -race -count=1 && G
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Après le scénario 3 : `kubectl -n claude-qualif exec … cat users/registry.json` (champ du compte B, sans autre donnée) | La valeur de l'option figure sur le compte B seul (absente = suit le global) | | |
-| 2 | Journal d'audit du launcher | Lignes du changement : qui (admin), compte cible, ancienne et nouvelle valeur ; aucun jeton ni secret | | |
+| 1 | Après le scénario 3 : `kubectl -n claude-qualif exec … cat users/registry.json` (champ du compte B, sans autre donnée) | La valeur de l'option figure sur le compte B seul (absente = suit le global) | Dépend du scénario 3 (HUMAIN, non joué) et du déploiement 8.1.1 | N/T |
+| 2 | Journal d'audit du launcher | Lignes du changement : qui (admin), compte cible, ancienne et nouvelle valeur ; aucun jeton ni secret | Idem | N/T |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
