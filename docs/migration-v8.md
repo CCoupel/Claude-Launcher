@@ -66,6 +66,35 @@ propres à la 8.1.0 (coffre, inscription).
 Retour arrière : le Job `chown` est idempotent et réversible. Pour revenir à une 8.0.0 **après** avoir écrit des jetons
 chiffrés : `migrate vault --decrypt` d'abord, puis redescendre. Ne pas relancer la v8 sans avoir relu `migrate --check`.
 
+## Copie d'un projet 7.2.0 → 8.1.0 en parallèle
+
+Quand la 8.1.0 tourne **à côté** de la 7.2.0 (racines distinctes), les projets passent **un à un** avec
+`claude-launcher-ng2 migrate copy-project`. La source n'est jamais modifiée (lecture seule).
+
+```bash
+# 1. à blanc (par défaut) : liste ce qui serait copié, n'écrit rien
+claude-launcher-ng2 migrate copy-project --from <racine 7.2.0> --project <catégorie>/<projet> \
+  --to <racine 8.1.0> --identity <github-ID|local-admin> --namespace <ns 7.2.0>
+# 2. copie réelle (projet FERMÉ côté 7.2.0), en root sur le stockage : chown 2000:2000 par défaut
+claude-launcher-ng2 migrate copy-project … --apply
+```
+
+- Refuse si le projet tourne côté 7.2.0 (pod via `kubectl -n <ns>`, conteneur `podman`/`docker` du PATH) ; sans
+  aucun détecteur utilisable, `--apply` exige `--assume-stopped` (l'opérateur en répond).
+- Copie le dossier du projet (droits, liens, dates conservés) vers `<identité>/PROJETS/<cat>/<projet>`, puis
+  l'historique `.claude/projects/<chemin encodé ancien>` renommé vers `<chemin encodé /space/PROJETS/<cat>/<projet>>`
+  (`--old-path` ajoute un autre chemin réel vu par claude), puis `git worktree repair`.
+- **Ne copie jamais** : jetons, `.credentials.json` (écarté partout), coffre, `settings.json` global, `config.conf`,
+  `env.yaml`, `projects.json`, `trust.json` (hors du dossier du projet, jamais lus). Le jeton claude se ressaisit par
+  projet dans la 8.1.0.
+- Segments `^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`, profondeur exactement 2 (catégorie imbriquée : l'aplatir d'abord).
+- Idempotent : une cible déjà copiée par l'outil (marque `<identité>/.copie-v8/`) est resynchronisée sans rien supprimer ;
+  une cible existante créée autrement est refusée. Ne pas relancer après usage du projet dans la 8.1.0.
+- Le rapport liste les fichiers `.claude/` qui citent l'ancienne racine (à corriger à la main). Codes : 0 ok, 2 refus,
+  3 erreur d'E/S, 64 usage.
+- **Retour arrière** : supprimer le dossier cible (et sa marque dans `<identité>/.copie-v8/`, l'historique renommé) ;
+  rouvrir le projet côté 7.2.0.
+
 ## Comptes et inscription (8.1.0)
 
 - **Registre** : `<config>/users/registry.json`, états `pending`, `active`, `suspended`, `rejected`, `revoked`

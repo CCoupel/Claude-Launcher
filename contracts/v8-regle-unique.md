@@ -301,7 +301,7 @@ d'identité, séparé de celui de la PROD.
   - les utilisateurs de `<config>/users/` ;
   - le hub de la racine partagée.
   Il n'y a pas de détection d'autres dispositions.
-- **Aucun outil ne déplace ni ne modifie** : la migration est manuelle et documentée.
+- **Aucun outil ne déplace ni ne modifie** sur place : la migration est manuelle et documentée. Exception : `migrate copy-project` copie UN projet d'une 7.2.0 vers une 8.1.0 parallèle (racines distinctes, source en lecture seule, à blanc par défaut ; `migration-v8.md`).
 - `claude-launcher-ng2 migrate --check` est une **vérification à blanc**, en lecture seule, avec une sortie texte et
   une sortie JSON (`--json`).
   - Elle s'exécute hors ligne : launcher arrêté, binaire v8.
