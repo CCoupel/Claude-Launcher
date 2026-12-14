@@ -2561,7 +2561,8 @@ async function accRefresh(soft) {
   try {
     const r = await transport.call('accountList', { state: 'all' });
     if (!ST.on || !r) return;
-    A.list = Array.isArray(r.accounts) ? r.accounts : []; A.counts = r.counts || {}; A.defaults = r.defaults || {}; A.allowPrivateGlobal = r.allowPrivateGlobal === true; // contrat : accountList.allowPrivateGlobal (racine) = users.allowPrivateNetworks A.maxPending = r.maxPending || 0;
+    A.list = Array.isArray(r.accounts) ? r.accounts : []; A.counts = r.counts || {}; A.defaults = r.defaults || {}; A.allowPrivateGlobal = r.allowPrivateGlobal === true; // accountList.allowPrivateGlobal (racine) = users.allowPrivateNetworks
+    A.maxPending = r.maxPending || 0;
     A.registration = !!r.registration; A.err = r.error || ''; A.loaded = true;
   } catch (e) { A.err = A.loaded ? A.err : String((e && e.message) || e); A.loaded = true; }
   if (!ST.on) return;
@@ -2705,7 +2706,7 @@ function accRowOf(a, A) {
   return tr;
 }
 
-// #387 : « réseaux privés autorisés » par compte (admin seul : la page Comptes l'est). Valeur du compte = `allowPrivate` ; le global `defaults.allowPrivate` (users.allowPrivateNetworks)
+// #387 : « réseaux privés autorisés » par compte (admin seul : la page Comptes l'est). Valeur du compte = `allowPrivate` ; le global `allowPrivateGlobal` (users.allowPrivateNetworks)
 // (`allowPrivateGlobal` de accountList) vaut pour tous (case cochée et grisée) ; effectif = global OU compte. Méthode R1 accountSetAllowPrivate {id, allow: true|null (null = suit le global)} ; jamais modifiable par l'utilisateur lui-même.
 function accPrivState(a, A) {
   const glob = !!A.allowPrivateGlobal, own = a.allowPrivate === true; // allowPrivate absent = le compte suit le global (non coché)

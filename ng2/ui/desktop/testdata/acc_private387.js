@@ -15,8 +15,8 @@ const ctx = { document: { createElement: (t) => new N(t) }, console, window: {},
   whoSpace: { administration: true }, adminCaps: () => true, whoUser: { login: 'alice' }, whoAccess: { mode: 'proxy' },
   transport: { call: async (m, a) => { calls.push([m, a]); return reply; } }, call: async () => ({}) };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { accPrivState, accPrivCell, accSt };', ctx);
-const { accPrivState, accPrivCell, accSt } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { accPrivState, accPrivCell, accSt, accRefresh, ST };', ctx);
+const { accPrivState, accPrivCell, accSt, accRefresh, ST } = ctx.__t;
 let ko = 0; const check = (n, f) => { try { f(); } catch (e) { ko++; console.log('KO', n, '—', e.message); } };
 const box = (td) => td.children.find((c) => c.tag === 'input');
 const acc = (o) => Object.assign({ id: 'github-7720154', login: 'bob42', state: 'active', role: 'user', limits: {}, history: [] }, o);
@@ -30,6 +30,10 @@ check('en attente / refusé / révoqué : pas de case', () => { for (const st of
 check('allowPrivate absent : non coché', () => { const a = acc({}); assert.ok(!('allowPrivate' in a)); assert.ok(!box(accPrivCell(a, A(false))).checked); });
 check('pastille : une case pour un compte suspendu', () => assert.ok(box(accPrivCell(acc({ state: 'suspended' }), A(false)))));
 (async () => {
+  // accRefresh lit tout le contrat d'accountList : plafond de demandes ET global réseaux privés (régression : une ligne avalée par un commentaire)
+  ST.on = true; ST.page = 'x'; reply = { accounts: [], counts: { pending: 2 }, defaults: { maxProjects: 30 }, maxPending: 20, allowPrivateGlobal: true, registration: true };
+  await accRefresh();
+  try { assert.strictEqual(accSt().maxPending, 20); assert.strictEqual(accSt().allowPrivateGlobal, true); assert.strictEqual(accSt().registration, true); } catch (e) { ko++; console.log('KO accRefresh —', e.message); }
   calls.length = 0; reply = { ok: true, account: acc({ allowPrivate: true }) }; accSt().list = [];
   const td = accPrivCell(acc({ allowPrivate: false }), A(false)), b = box(td); b.checked = true; await b.onchange();
   try { assert.strictEqual(JSON.stringify(calls[0]), JSON.stringify(['accountSetAllowPrivate', { id: 'github-7720154', allow: true }])); } catch (e) { ko++; console.log('KO appel —', e.message); }
