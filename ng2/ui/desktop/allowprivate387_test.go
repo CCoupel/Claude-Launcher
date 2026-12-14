@@ -26,10 +26,19 @@ func backendChange387(host string) []core.ConfigChange {
 	return []core.ConfigChange{{Op: "set", At: []string{"backends", "d"}, Value: map[string]any{"type": "docker", "host": host, "volume": "v"}}}
 }
 
+// applyFresh387 : configApply avec le mtime COURANT du backends.yaml de l'utilisateur (un 2e essai après une sauvegarde rend sinon {conflict:true}).
+func applyFresh387(t *testing.T, s *px172, user string, ch []core.ConfigChange) (string, map[string]any, string) {
+	t.Helper()
+	_, _, m := ed255Do(t, s, user, "configModel", map[string]any{"kind": "backends.yaml"})
+	mt, _ := m["mtime"].(string)
+	raw, errMsg, res := ed255Do(t, s, user, "configApply", map[string]any{"kind": "backends.yaml", "path": "", "mtime": mt, "changes": ch})
+	return raw, res, errMsg
+}
+
 // try387 : l'utilisateur écrit son backends.yaml avec cet hôte ; rend (accepté, texte du refus).
 func try387(t *testing.T, s *px172, user, host string) (bool, string) {
 	t.Helper()
-	raw, res, e := apply285(t, s, user, backendChange387(host))
+	raw, res, e := applyFresh387(t, s, user, backendChange387(host))
 	if msg, refused := refused285(raw, res, e); refused {
 		return false, msg
 	}
@@ -87,6 +96,7 @@ func TestAllowPrivate387PerAccountOption(t *testing.T) {
 func TestAllowPrivate387OptionKeepsReservedRefused(t *testing.T) {
 	t.Setenv("CL_USERS_ALLOW_PRIVATE", "")
 	s := ed255Start(t)
+	try387(t, s, "alice", private387) // alice devient « connue » du registre (l'admin ne règle que les comptes connus)
 	if r := setAllow387(t, s, "ccoupel", "github-1111", true); r["ok"] != true {
 		t.Fatalf("pose de l'option : %v", r)
 	}
@@ -114,7 +124,7 @@ func TestAllowPrivate387OnlyAdminSetsIt(t *testing.T) {
 	// par son propre backends.yaml : une clé d'option n'a aucun effet (refusée ou ignorée), l'adresse reste refusée
 	for _, at := range [][]string{{"allowPrivateNetworks"}, {"allowPrivate"}, {"users", "allowPrivateNetworks"}} {
 		ch := append(backendChange387(private387), core.ConfigChange{Op: "set", At: at, Value: true})
-		raw, res, e := apply285(t, s, "alice", ch)
+		raw, res, e := applyFresh387(t, s, "alice", ch)
 		if res["saved"] == true && e == "" && !strings.Contains(raw, uRefus) {
 			t.Errorf("backends.yaml avec %v : adresse privée acceptée : %s", at, raw)
 		}
@@ -156,6 +166,7 @@ func TestAllowPrivate387GlobalStillWorks(t *testing.T) {
 func TestAllowPrivate387ListAndAudit(t *testing.T) {
 	t.Setenv("CL_USERS_ALLOW_PRIVATE", "")
 	s := ed255Start(t)
+	try387(t, s, "alice", private387) // alice connue du registre
 	list := func() map[string]any {
 		_, e, res := ed255Do(t, s, "ccoupel", "accountList", map[string]any{})
 		if e != "" {
