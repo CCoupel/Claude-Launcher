@@ -2,6 +2,11 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261214] — v8.1.1 : réseaux privés par compte (#387)
+
+- **[ADDED]** `accounts.md` §10 : option `allowPrivate` par compte (registre) ; règle effective « `users.allowPrivateNetworks` global OU option du compte » ; méthode R1 `accountSetAllowPrivate {id, allow: true|false|null}` ; champ `allowPrivate?` de `Account` ; journal `account.allowPrivate`.
+- **[CHANGED]** `user-backends.md` §3 : le message de refus d'une adresse privée cite aussi l'option du compte. Aucune plage supplémentaire n'est admise (loopback, link-local, métadonnées restent refusés).
+
 ## [20261212b] — v8.1.0 : comptes, inscription, limites, coffre chiffré, état par navigateur (#261 #278 #246 #279 #287 #260) — plan `_work/reports/plan-v8.1.0.md`, GATE 2 du 2026-12-12
 
 - **[BREAKING]** `auth.md` §10, `helm-values.md` v8.1.0 : avec `auth.registration.enabled: true` (défaut `false`), `--github-user` est omis et **tout compte GitHub authentifié franchit oauth2-proxy** ; le launcher filtre seul (registre, refus fermé). La GitHub App doit admettre « Any account ».

@@ -68,7 +68,7 @@ func (s Identity) SecretSetKubeconfig(backend, content string, w SecretWrite) (c
 	if len(raw) > maxUserKubeconfig {
 		return nil, "", nil, errors.New("kubeconfig trop volumineux (64 Kio au plus)")
 	}
-	contexts, _, warnings, err = parseUserKubeconfig(raw)
+	contexts, _, warnings, err = parseUserKubeconfigP(raw, AllowPrivateFor(s.ID))
 	if err != nil {
 		return nil, "", nil, err
 	}

@@ -173,7 +173,7 @@ func (b BackendConf) kubeconfigArgs() ([]string, error) {
 		return nil, errors.New("kubeconfig de l'utilisateur absent ou illisible : le déposer dans les réglages du backend")
 	}
 	if rerr == nil && b.user { // utilisateur : mêmes contrôles qu'au dépôt, serveurs revérifiés (résolution mise en cache)
-		if perr := userKubeconfigRecheck(raw); perr != nil {
+		if perr := userKubeconfigRecheck(raw, AllowPrivateFor(b.uid)); perr != nil {
 			return nil, perr
 		}
 	} else if rerr == nil {
