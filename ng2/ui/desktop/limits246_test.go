@@ -234,7 +234,12 @@ func TestLimits246LoweredLimitStopsNothing(t *testing.T) {
 	if r["ok"] != true {
 		t.Fatalf("accountSetLimits : %v", r)
 	}
-	m := l.limits("alice")
+	// le compteur vient de la découverte (instantané borné : sous charge, la lecture peut rendre les lignes précédentes) : attendu À ÉCHÉANCE, jamais lu une seule fois (#385)
+	var m map[string]any
+	until353(t, "compteurs après l'abaissement (3 en marche, limite 1)", func() bool {
+		m = l.limits("alice")
+		return m["running"] == float64(3) && m["maxRunning"] == float64(1)
+	})
 	if m["running"] != float64(3) || m["maxRunning"] != float64(1) {
 		t.Errorf("projets arrêtés par l'abaissement : %v", m)
 	}
