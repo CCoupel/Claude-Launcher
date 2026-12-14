@@ -20,7 +20,7 @@ const { accPrivState, accPrivCell, accSt } = ctx.__t;
 let ko = 0; const check = (n, f) => { try { f(); } catch (e) { ko++; console.log('KO', n, '—', e.message); } };
 const box = (td) => td.children.find((c) => c.tag === 'input');
 const acc = (o) => Object.assign({ id: 'github-7720154', login: 'bob42', state: 'active', role: 'user', limits: {}, history: [] }, o);
-const A = (g) => ({ defaults: { maxProjects: 30, maxRunning: 5, allowPrivate: g }, allowPrivateGlobal: g }); // accountList.defaults.allowPrivate (lu en A.allowPrivateGlobal) ; allowPrivate ABSENT = suit le global
+const A = (g) => ({ defaults: { maxProjects: 30, maxRunning: 5 }, allowPrivateGlobal: g }); // accountList.allowPrivateGlobal (racine) ; allowPrivate ABSENT = suit le global
 check('compte actif, global faux, option fausse : case décochée et modifiable', () => { const b = box(accPrivCell(acc({ allowPrivate: false }), A(false))); assert.ok(b && b.type === 'checkbox' && !b.checked && !b.disabled); });
 check('option du compte vraie : cochée', () => assert.ok(box(accPrivCell(acc({ allowPrivate: true }), A(false))).checked));
 check('global vrai : cochée et grisée, « global » dit', () => { const td = accPrivCell(acc({ allowPrivate: false }), A(true)); const b = box(td); assert.ok(b.checked && b.disabled && /global/.test(td.text()) && /users\.allowPrivateNetworks/.test(b.title)); });

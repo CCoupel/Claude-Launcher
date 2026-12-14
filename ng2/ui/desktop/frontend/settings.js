@@ -2561,7 +2561,7 @@ async function accRefresh(soft) {
   try {
     const r = await transport.call('accountList', { state: 'all' });
     if (!ST.on || !r) return;
-    A.list = Array.isArray(r.accounts) ? r.accounts : []; A.counts = r.counts || {}; A.defaults = r.defaults || {}; A.allowPrivateGlobal = !!(r.defaults && r.defaults.allowPrivate); // contrat : accountList.defaults.allowPrivate = users.allowPrivateNetworks A.maxPending = r.maxPending || 0;
+    A.list = Array.isArray(r.accounts) ? r.accounts : []; A.counts = r.counts || {}; A.defaults = r.defaults || {}; A.allowPrivateGlobal = r.allowPrivateGlobal === true; // contrat : accountList.allowPrivateGlobal (racine) = users.allowPrivateNetworks A.maxPending = r.maxPending || 0;
     A.registration = !!r.registration; A.err = r.error || ''; A.loaded = true;
   } catch (e) { A.err = A.loaded ? A.err : String((e && e.message) || e); A.loaded = true; }
   if (!ST.on) return;
