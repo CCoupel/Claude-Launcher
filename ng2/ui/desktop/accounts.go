@@ -367,7 +367,7 @@ func (w *webBridge) accountCall(r *http.Request, id *core.Principal, method stri
 			return strconv.FormatBool(*b)
 		}
 		w.acctAudit(r, id, "allowPrivate", uid, "", fmtv(old)+" → "+fmtv(nv), true, "") // qui (acteur), quel compte, ancienne → nouvelle valeur ; aucun secret
-		return done("allowPrivate", nil)
+		return map[string]any{"ok": true, "account": w.accountOne(uid)}                 // une seule ligne d'audit (account.allowPrivate, ci-dessus) : pas de done()
 	case "accountForget":
 		if err := w.accounts.Forget(by, uid); err != nil {
 			return fail(err)

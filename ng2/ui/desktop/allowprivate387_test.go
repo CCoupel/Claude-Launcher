@@ -207,6 +207,15 @@ func TestAllowPrivate387ListAndAudit(t *testing.T) {
 			dedicated = l["target"] == "github-1111" && l["user"] == "ccoupel"
 		}
 	}
+	n := 0 // une seule ligne `account.allowPrivate` par changement (pas de ligne générique redondante)
+	for _, l := range s.auditLines(t) {
+		if l["method"] == "account.allowPrivate" && l["target"] == "github-1111" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d lignes d'audit account.allowPrivate pour un seul changement, 1 attendue", n)
+	}
 	if !dedicated {
 		t.Errorf("aucune ligne d'audit account.allowPrivate « global → true » (cible github-1111, auteur ccoupel) : %v", s.auditLines(t))
 	}
