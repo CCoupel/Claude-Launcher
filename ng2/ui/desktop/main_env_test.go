@@ -53,6 +53,9 @@ func TestMain(m *testing.M) {
 		if d := testguard.FakeEngines(); d != "" { // faux moteurs en échec immédiat : local = CI (engines.go)
 			defer os.RemoveAll(d)
 		}
+		if d := testguard.FakeClaude(); d != "" { // jamais le vrai claude du poste (réseau, #385)
+			defer os.RemoveAll(d)
+		}
 		guard := testguard.Start()
 		code = m.Run()
 		if !guard() && code == 0 {

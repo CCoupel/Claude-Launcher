@@ -37,6 +37,9 @@ func TestMain(m *testing.M) {
 	if d := testguard.FakeEngines(); d != "" {
 		defer os.RemoveAll(d)
 	}
+	if d := testguard.FakeClaude(); d != "" { // jamais le vrai claude du poste (réseau, #385)
+		defer os.RemoveAll(d)
+	}
 	if os.Getenv("XDG_DATA_HOME") == "" || strings.HasPrefix(os.Getenv("XDG_DATA_HOME"), os.TempDir()+"/Test") {
 		os.Setenv("XDG_DATA_HOME", filepath.Join(os.TempDir(), "cl-core-test-data"))
 	}
