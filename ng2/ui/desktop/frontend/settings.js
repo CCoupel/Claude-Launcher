@@ -402,8 +402,10 @@ async function stSave() {
 async function stText(kind) {
   if (stDirty() && !confirm('Abandonner les modifications non enregistrées de cette fenêtre ?')) return;
   const project = ST.project, from = ST.page;
+  // l'éditeur peut être indisponible dans cet espace : message propre dans la fenêtre des réglages, jamais d'exception ni de fenêtre perdue
+  try { await call('configFiles', { path: project || '' }); } catch (e) { flash('⚠ Éditeur YAML : ' + stErrText(e)); return; }
   stClose(true);
-  await configEditor(project, kind || '');
+  try { await configEditor(project, kind || ''); } catch (e) { flash('⚠ Éditeur YAML : ' + stErrText(e)); return; }
   CE.fromPage = from; // retour « ← Réglages » sur la rubrique d'où l'on vient
 }
 
