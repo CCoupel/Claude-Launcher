@@ -418,7 +418,7 @@ func (w *webBridge) serveAccountCall(rw http.ResponseWriter, r *http.Request, id
 		return
 	}
 	if w.audit != nil && id != nil {
-		if aerr := w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: method, Target: accountTarget(args), OK: true, Phase: "intent"}); aerr != nil {
+		if aerr := w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: auditClientMethod(method), Target: accountTarget(args), OK: true, Phase: "intent"}); aerr != nil {
 			reply(map[string]any{"ok": false, "msg": aerr.Error()})
 			return
 		}
