@@ -81,6 +81,11 @@ var userKubeFileKeys = []string{"certificate-authority", "client-certificate", "
 
 // parseUserKubeconfig : contextes, contexte courant, avertissements ; erreur générique si refusé.
 func parseUserKubeconfig(raw []byte) (contexts []string, current string, warnings []string, err error) {
+	return parseUserKubeconfigP(raw, UsersAllowPrivate())
+}
+
+// parseUserKubeconfigP : parseUserKubeconfig avec la valeur effective du compte (AllowPrivateFor).
+func parseUserKubeconfigP(raw []byte, priv bool) (contexts []string, current string, warnings []string, err error) {
 	if len(raw) > maxUserKubeconfig {
 		return nil, "", nil, errors.New("kubeconfig trop volumineux (64 Kio au plus)")
 	}
@@ -100,7 +105,7 @@ func parseUserKubeconfig(raw []byte) (contexts []string, current string, warning
 				return nil, "", nil, errors.New("kubeconfig refusé : proxy ou fichier du poste dans un cluster (utiliser certificate-authority-data, sans proxy)")
 			}
 		}
-		h, _, err := parseUserEndpointPath(withDefaultHTTPSPort(ciStr(cl, "server")), "https", true) // port absent : 443 (comme kubectl) pour la validation ; le server: stocké n'est jamais réécrit // forme (sans DNS) ; résolution groupée ci-dessous
+		h, _, err := parseUserEndpointPathP(withDefaultHTTPSPort(ciStr(cl, "server")), "https", true, priv) // port absent : 443 (comme kubectl) pour la validation ; le server: stocké n'est jamais réécrit // forme (sans DNS) ; résolution groupée ci-dessous
 		if err != nil {
 			return nil, "", nil, kubeServerError(ciStr(cl, "server"), err)
 		}
@@ -109,7 +114,7 @@ func parseUserKubeconfig(raw []byte) (contexts []string, current string, warning
 			warnings = append(warnings, fmt.Sprintf("cluster %q : certificat de l'API non vérifié (insecure-skip-tls-verify)", name))
 		}
 	}
-	for host, err := range checkResolvedAll(serverNames) { // en parallèle, dans un délai total borné
+	for host, err := range checkResolvedAllP(serverNames, priv) { // en parallèle, dans un délai total borné
 		if err != nil {
 			return nil, "", nil, kubeServerError(host, err)
 		}
@@ -136,8 +141,8 @@ func parseUserKubeconfig(raw []byte) (contexts []string, current string, warning
 }
 
 // userKubeconfigServers : « server: » de chaque cluster d'un fichier du coffre (revérifiés avant chaque appel, D1).
-func userKubeconfigRecheck(raw []byte) error {
-	_, _, _, err := parseUserKubeconfig(raw)
+func userKubeconfigRecheck(raw []byte, priv bool) error {
+	_, _, _, err := parseUserKubeconfigP(raw, priv)
 	return err
 }
 
@@ -199,7 +204,7 @@ func kubeServerError(server string, err error) error {
 			private = private || p.Contains(a)
 		}
 		if private && !ipBlockedAlways(a) {
-			he.Detail = "réseau privé non autorisé par l'administrateur (users.allowPrivateNetworks)"
+			he.Detail = "réseau privé non autorisé par l'administrateur (users.allowPrivateNetworks ou option du compte)"
 		} else {
 			he.Detail = "adresse réservée (loopback, link-local, métadonnées, multicast ou plage réservée), toujours refusée"
 		}

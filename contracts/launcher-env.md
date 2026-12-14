@@ -232,6 +232,12 @@ restent ouverts dans leurs pods, comme à la fermeture de la fenêtre.
 
 Toutes sont réservées dans le chart (`$reservedEnv`). Les limites ne s'appliquent pas en mode poste.
 
+## v8.1.1 — réseaux privés (#387)
+
+| Variable | Valeurs | Défaut | Lue par | Effet |
+|---|---|---|---|---|
+| `CL_USERS_ALLOW_PRIVATE` | `true` ou `false` | `false` | mode serveur | **[NEW]** pose le global `users.allowPrivateNetworks` (Helm, `helm-values.md`) : plages privées et noms internes admis pour les backends des utilisateurs. Combinée en « OU » avec l'option `allowPrivate` du compte (`accounts.md` §10). Loopback, link-local et métadonnées restent refusés. Réservée dans le chart. |
+
 ### Clé maîtresse du coffre (P5) — source, chemin, format
 
 **Ordre de recherche** (première source présente) :

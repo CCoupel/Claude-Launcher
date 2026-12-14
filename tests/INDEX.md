@@ -248,3 +248,5 @@
 | ng2/ui/desktop/session260_test.go | integration | ui/desktop | Interface par navigateur : cookie cl_client (attributs, 128 bits, remplacement), sélection et cartes par client, isolation entre identités, sans cookie (#260) | feature | critical |
 | ng2/ui/desktop/create310_test.go | integration | ui/desktop | Création : newJob.steps[démarrage].phase = « commun : installation des outils… » (#310) | feature | |
 | tests/procedures/navigateur/client-260/ | procedure | ui/desktop | Interface par navigateur : tests Go (AUTO), deux navigateurs (AGENT, QA Chrome), mode token (AGENT), progression de création #310 (AGENT, QA Chrome) (#260, #310) | feature | |
+| ng2/ui/desktop/allowprivate387_test.go | integration | ui/desktop | Option par compte « réseaux privés autorisés » : refus/acceptation, retrait, réservées toujours refusées, droits admin seul, global OU compte, liste et audit (#387) | regression | critical |
+| tests/procedures/comptes/reseaux-prives-387/ | procedure | ui/desktop | Option par compte réseaux privés : tests Go (AUTO), refus côté utilisateur (AGENT, QA Chrome), case admin@local (HUMAIN), registre et journal (AGENT) (#387) | regression | |

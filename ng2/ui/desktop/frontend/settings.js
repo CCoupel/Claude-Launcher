@@ -402,11 +402,17 @@ async function stSave() {
 async function stText(kind) {
   if (stDirty() && !confirm('Abandonner les modifications non enregistrées de cette fenêtre ?')) return;
   const project = ST.project, from = ST.page;
+  // l'éditeur peut être indisponible dans cet espace : message propre dans la fenêtre des réglages, jamais d'exception ni de fenêtre perdue
+  try { await call('configFiles', { path: project || '' }); } catch (e) { flash('⚠ Éditeur YAML : ' + stErrText(e)); return; }
   stClose(true);
-  await configEditor(project, kind || '');
+  try { await configEditor(project, kind || ''); } catch (e) { flash('⚠ Éditeur YAML : ' + stErrText(e)); await openSettings(project, from); return; } // fenêtre des réglages rouverte : jamais perdue
   CE.fromPage = from; // retour « ← Réglages » sur la rubrique d'où l'on vient
 }
 
+// confirmation intégrée à la fenêtre des réglages (composant accDialog) : jamais de confirm() natif, qui bloque la page
+function stAsk(text, okLabel, fn) {
+  accDialog('Confirmation', (c) => { c.body.appendChild(el('p', '', text)); c.ok(okLabel || 'Supprimer', 'danger', async () => fn()); }); // la promesse de l'action est attendue : boîte ouverte pendant l'action, erreur affichée dans la boîte (accDialog)
+}
 // Saisies en cours des encadrés ssh / kubeconfig : mémoire de la page seulement (ni ST, ni prefs, ni journal), le
 // temps que la fiche soit reconstruite (stPoll) ; effacées à l'envoi (finally), à Annuler et à la fermeture.
 const STKEEP = new Map();
@@ -590,10 +596,11 @@ function stPageBackends(p) {
     stBtn('Supprimer', () => {
       const b = d.backends[ST.sel.backend]; if (!b || b.implicit) return;
       const isDef = !!b.name && d.defaults.backend === b.name;
-      if (!confirm('Supprimer le backend « ' + b.name + ' » ?' + (isDef ? '\nC\'est le backend par défaut : il sera retiré des défauts dans le même enregistrement.' : ''))) return;
-      stEdited();
-      if (isDef) d.defaults.backend = '';
-      d.backends.splice(ST.sel.backend, 1); ST.test = null; stRenderPage(); stRenderFoot();
+      stAsk('Supprimer le backend « ' + b.name + ' » ?' + (isDef ? ' C\'est le backend par défaut : il sera retiré des défauts dans le même enregistrement.' : ''), 'Supprimer', () => {
+        stEdited();
+        if (isDef) d.defaults.backend = '';
+        d.backends.splice(ST.sel.backend, 1); ST.test = null; stRenderPage(); stRenderFoot();
+      });
     }, 'dg'));
   left.appendChild(bar);
   const b = d.backends[ST.sel.backend];
@@ -779,7 +786,7 @@ function stKubeFill(b, box) {
     if (!K.edit) {
       const bar = el('div', 'stbar');
       bar.append(stBtn(i.hasKubeconfig || isPath ? 'Remplacer' : 'Déposer un kubeconfig', () => { K.edit = true; K.msg = ''; redo(); }, '', 'backendSecretSet'));
-      if (i.hasKubeconfig) bar.append(stBtn('Supprimer', () => { if (!confirm('Supprimer le kubeconfig du backend « ' + b.name + ' » ?')) return; act(async () => { await call('backendSecretDelete', { backend: b.name, what: 'kubeconfig' }); if (b.kubeconfig === true) { delete b.kubeconfig; b.context = ''; } K.msg = 'kubeconfig supprimé : enregistrer la fiche'; }); }, 'dg', 'backendSecretDelete'));
+      if (i.hasKubeconfig) bar.append(stBtn('Supprimer', () => { stAsk('Supprimer le kubeconfig du backend « ' + b.name + ' » ?', 'Supprimer', () => act(async () => { await call('backendSecretDelete', { backend: b.name, what: 'kubeconfig' }); if (b.kubeconfig === true) { delete b.kubeconfig; b.context = ''; } K.msg = 'kubeconfig supprimé : enregistrer la fiche'; })); }, 'dg', 'backendSecretDelete'));
       bb.appendChild(bar);
     } else {
       const ta = el('textarea', 'stin stta'); ta.rows = 6; ta.spellcheck = false; ta.autocomplete = 'off'; ta.placeholder = 'apiVersion: v1\nkind: Config\n…'; stKeep('kube:' + b.name, ta);
@@ -948,7 +955,7 @@ function stTlsFill(b, box) {
         if (r.ok) { T.warns = r.warnings || []; T.edit = {}; T.msg = 'certificats enregistrés'; }
         else T.err = r.msg || 'dépôt refusé';
       }), 'pri', 'backendSecretSet'));
-      if (info.ca || info.cert || info.key) bar.append(stBtn('Supprimer les certificats', () => { if (!confirm('Supprimer les certificats TLS du backend « ' + b.name + ' » ?')) return; stTlsAct(b, async () => { const r = await call('backendSecretDelete', { backend: b.name, what: 'tls' }); if (r && r.ok === false) T.err = r.msg || 'suppression refusée'; else { T.msg = 'certificats supprimés'; T.edit = {}; } }); }, 'dg', 'backendSecretDelete'));
+      if (info.ca || info.cert || info.key) bar.append(stBtn('Supprimer les certificats', () => { stAsk('Supprimer les certificats TLS du backend « ' + b.name + ' » ?', 'Supprimer', () => stTlsAct(b, async () => { const r = await call('backendSecretDelete', { backend: b.name, what: 'tls' }); if (r && r.ok === false) T.err = r.msg || 'suppression refusée'; else { T.msg = 'certificats supprimés'; T.edit = {}; } })); }, 'dg', 'backendSecretDelete'));
       bar.append(el('span', 'dim', ' procédure côté hôte : docs.docker.com › Protect the Docker daemon socket'));
       bb.appendChild(bar);
     }
@@ -990,7 +997,7 @@ function stSshFill(b, box) {
     const bar = el('div', 'stbar');
     bar.append(stBtn('Copier', async () => { const r = await clipWrite(i.publicKey || ''); S2.msg = r.ok ? 'clé publique copiée' : (r.msg || 'copie impossible'); redo(); }),
       stBtn('Remplacer la paire', () => { S2.edit = true; S2.msg = ''; redo(); }, '', 'backendSecretSet'),
-      stBtn('Supprimer', () => { if (!confirm('Supprimer la clé ssh du backend « ' + b.name + ' » ?')) return; act(async () => { await call('backendSecretDelete', { backend: b.name, what: 'key' }); }); }, 'dg', 'backendSecretDelete'));
+      stBtn('Supprimer', () => { stAsk('Supprimer la clé ssh du backend « ' + b.name + ' » ?', 'Supprimer', () => act(async () => { await call('backendSecretDelete', { backend: b.name, what: 'key' }); })); }, 'dg', 'backendSecretDelete'));
     bb.appendChild(bar);
   } else {
     bb.appendChild(el('div', 'dim', i.hasKey ? 'Remplacement de la paire :' : 'Aucune clé enregistrée : ssh utilisera l\'agent ssh du poste. Collez une paire, ou faites-en générer une.'));
@@ -1119,8 +1126,7 @@ function stPagePools(p) {
     stBtn('+ Ajouter', () => { d.pools.push({ name: stUniqueName('pool', d.pools), hosts: [], drain: [] }); ST.sel.pool = d.pools.length - 1; stRenderPage(); stRenderFoot(); }),
     stBtn('Supprimer', () => {
       const pl = d.pools[ST.sel.pool]; if (!pl) return;
-      if (!confirm('Supprimer le pool « ' + pl.name + ' » ?')) return;
-      d.pools.splice(ST.sel.pool, 1); stRenderPage(); stRenderFoot();
+      stAsk('Supprimer le pool « ' + pl.name + ' » ?', 'Supprimer', () => { d.pools.splice(ST.sel.pool, 1); stRenderPage(); stRenderFoot(); });
     }, 'dg'));
   const pl = d.pools[ST.sel.pool];
   if (!pl) return;
@@ -2561,7 +2567,8 @@ async function accRefresh(soft) {
   try {
     const r = await transport.call('accountList', { state: 'all' });
     if (!ST.on || !r) return;
-    A.list = Array.isArray(r.accounts) ? r.accounts : []; A.counts = r.counts || {}; A.defaults = r.defaults || {}; A.maxPending = r.maxPending || 0;
+    A.list = Array.isArray(r.accounts) ? r.accounts : []; A.counts = r.counts || {}; A.defaults = r.defaults || {}; A.allowPrivateGlobal = r.allowPrivateGlobal === true; // accountList.allowPrivateGlobal (racine) = users.allowPrivateNetworks
+    A.maxPending = r.maxPending || 0;
     A.registration = !!r.registration; A.err = r.error || ''; A.loaded = true;
   } catch (e) { A.err = A.loaded ? A.err : String((e && e.message) || e); A.loaded = true; }
   if (!ST.on) return;
@@ -2662,7 +2669,7 @@ function stPageComptes(p) {
   const rows = A.list.filter((a) => A.filter === 'all' || a.state === A.filter);
   if (!rows.length) { p.appendChild(el('p', 'dim', A.filter === 'all' ? 'Aucun compte pour le moment.' : 'Aucun compte dans cet état.')); return; }
   const t = el('table', 'sttable acctable');
-  const hr = el('tr'); for (const h of ['Compte', 'État', 'Rôle', 'Projets', 'En marche', 'Demandé', 'Décidé par / le', 'Actions']) hr.appendChild(el('th', '', h));
+  const hr = el('tr'); for (const h of ['Compte', 'État', 'Rôle', 'Projets', 'En marche', 'Demandé', 'Décidé par / le', 'Réseaux privés', 'Actions']) { const th = el('th', '', h); if (h === 'Réseaux privés') th.title = 'adresses privées admises dans les backends et URLs de ce compte (users.allowPrivateNetworks ou option du compte)'; hr.appendChild(th); }
   t.appendChild(hr);
   for (const a of rows) t.appendChild(accRowOf(a, A));
   p.appendChild(t);
@@ -2688,7 +2695,7 @@ function accRowOf(a, A) {
   tr.append(who, stCell, role,
     el('td', live && u ? '' : 'dim', live && u ? usage(u.projects, lim.maxProjects) : '—'),
     el('td', live && u ? '' : 'dim', live && u ? usage(u.running, lim.maxRunning) : '—'),
-    el('td', a.requestedAt ? '' : 'dim', a.requestedAt ? accDate(a.requestedAt) : '—'), decided);
+    el('td', a.requestedAt ? '' : 'dim', a.requestedAt ? accDate(a.requestedAt) : '—'), decided, accPrivCell(a, A));
   const act = el('td', 'acacts');
   const mkBtn = (t, fn, cls, r1, why) => { const b = stBtn(t, (e) => { e.stopPropagation(); fn(); }, cls, r1); if (why) { b.disabled = true; b.classList.add('off'); b.title = why; } return b; };
   const lastAdm = a.role === 'admin' && (a.state === 'active' || a.managed) && accAdmins() <= 1;
@@ -2705,6 +2712,27 @@ function accRowOf(a, A) {
   return tr;
 }
 
+// #387 : « réseaux privés autorisés » par compte (admin seul : la page Comptes l'est). Valeur du compte = `allowPrivate` ; le global `allowPrivateGlobal` (users.allowPrivateNetworks)
+// (`allowPrivateGlobal` de accountList) vaut pour tous (case cochée et grisée) ; effectif = global OU compte. Méthode R1 accountSetAllowPrivate {id, allow: true|null (null = suit le global)} ; jamais modifiable par l'utilisateur lui-même.
+function accPrivState(a, A) {
+  const glob = !!A.allowPrivateGlobal, own = a.allowPrivate === true; // allowPrivate absent = le compte suit le global (non coché)
+  return { glob, own, checked: glob || own, editable: !!a.id && !glob && !(a.state === 'pending' || a.state === 'rejected' || a.state === 'revoked'), applies: a.managed || a.state === 'active' || a.state === 'suspended' };
+}
+function accPrivCell(a, A) {
+  const td = el('td', 'acpriv'), v = accPrivState(a, A);
+  if (!v.applies) { td.className += ' dim'; td.textContent = '—'; return td; }
+  const cb = el('input'); cb.type = 'checkbox'; cb.checked = v.checked; cb.disabled = !v.editable;
+  cb.setAttribute('aria-label', 'Réseaux privés autorisés pour ' + accName(a));
+  cb.title = v.glob ? 'autorisé pour tous les comptes par le réglage global (users.allowPrivateNetworks)' : !a.id ? 'identité GitHub pas encore résolue : option non réglable' : v.own ? 'adresses privées admises pour ce compte' : 'adresses privées refusées (suit le réglage global, désactivé)';
+  cb.onclick = (e) => e.stopPropagation();
+  cb.onchange = async () => {
+    const want = cb.checked; cb.disabled = true;
+    try { await accDone(await accCall('accountSetAllowPrivate', { id: a.id, allow: want ? true : null }), accSt()); }
+    catch (err) { cb.checked = !want; cb.disabled = false; flash('⚠ ' + (err && err.message ? err.message : 'refusé')); }
+  };
+  td.appendChild(cb); if (v.glob) td.appendChild(el('span', 'hint', ' global'));
+  return td;
+}
 function accHistory(a) {
   accDialog('Historique — ' + accName(a), (c) => {
     if (a.id) c.body.appendChild(el('div', 'acid', a.id));

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"claude-launcher-ng2/internal/tun"
@@ -81,7 +82,7 @@ var (
 )
 
 // HostRefusalHint : texte ajouté au message d'un refus de forme ou de plage (le même pour toutes les causes).
-const HostRefusalHint = " (attendu : tcp://nom-public:port — Internet public seulement)"
+const HostRefusalHint = " (attendu : tcp://nom-public:port — Internet public seulement ; sinon voir users.allowPrivateNetworks ou l'option du compte, auprès de l'administrateur)"
 
 // userHostResolver : résolveur du launcher (défaut : net.DefaultResolver) ; userHostCacheTTL : durée du cache de résolution (D1).
 var (
@@ -100,6 +101,33 @@ const UsersAllowPrivateVar = "CL_USERS_ALLOW_PRIVATE"
 
 // UsersAllowPrivate : le paramètre est actif (valeur exactement « true » : tout autre cas, échec fermé).
 func UsersAllowPrivate() bool { return os.Getenv(UsersAllowPrivateVar) == "true" }
+
+// accountPrivateFn : lecture de l'option « réseaux privés autorisés » d'un compte (registre des comptes, mode serveur) ; nil hors mode serveur.
+var accountPrivateFn atomic.Pointer[func(uid string) bool]
+
+// SetAccountPrivateLookup : branche la lecture de l'option par compte (#387). nil la retire.
+func SetAccountPrivateLookup(fn func(uid string) bool) {
+	if fn == nil {
+		accountPrivateFn.Store(nil)
+		return
+	}
+	accountPrivateFn.Store(&fn)
+}
+
+// AllowPrivateFor : valeur EFFECTIVE pour un compte (#387) — « réglage global VRAI OU option du compte VRAIE » (accounts.md §10). L'option du compte ne
+// retire jamais le global ; elle ne se pose que par l'administrateur (accountSetLimits, R1). Échec fermé : compte vide ou lecture absente = global seul.
+func AllowPrivateFor(uid string) bool {
+	if UsersAllowPrivate() {
+		return true
+	}
+	if uid == "" {
+		return false
+	}
+	if f := accountPrivateFn.Load(); f != nil {
+		return (*f)(uid)
+	}
+	return false
+}
 
 func mustPrefixes(ps ...string) []netip.Prefix {
 	var out []netip.Prefix
@@ -121,7 +149,10 @@ var privatePrefixes = mustPrefixes("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/1
 
 // ipAllowed : l'adresse est atteignable par un utilisateur. IPv4-mappée déballée avant le contrôle ; NAT64, 6to4, Teredo, IPv4-compatible
 // refusés en bloc ; plages privées selon UsersAllowPrivate.
-func ipAllowed(a netip.Addr) bool {
+func ipAllowed(a netip.Addr) bool { return ipAllowedP(a, UsersAllowPrivate()) }
+
+// ipAllowedP : ipAllowed avec la valeur effective du compte (priv).
+func ipAllowedP(a netip.Addr, priv bool) bool {
 	a = a.Unmap().WithZone("")
 	if !a.IsValid() || a.IsLoopback() || a.IsLinkLocalUnicast() || a.IsMulticast() || a.IsUnspecified() {
 		return false
@@ -133,7 +164,7 @@ func ipAllowed(a netip.Addr) bool {
 	}
 	for _, p := range privatePrefixes {
 		if p.Contains(a) {
-			return UsersAllowPrivate()
+			return priv
 		}
 	}
 	return !a.IsPrivate()
@@ -145,6 +176,10 @@ var internalSuffixes = []string{".local", ".lan", ".internal", ".home.arpa", ".s
 
 // splitHostPort : « hôte:port » strict ; port décimal 1–65535 obligatoire.
 func splitHostPort(hp string) (host string, port int, err error) {
+	return splitHostPortP(hp, UsersAllowPrivate())
+}
+
+func splitHostPortP(hp string, priv bool) (host string, port int, err error) {
 	h, p, err := net.SplitHostPort(hp)
 	if err != nil || h == "" || p == "" {
 		return "", 0, errFormPort
@@ -164,7 +199,12 @@ func splitHostPort(hp string) (host string, port int, err error) {
 // parseUserEndpoint : « scheme://hôte:port » → (hôte canonique, port). Refus de toute forme non canonique : userinfo, chemin, requête,
 // fragment, zone IPv6, caractères de contrôle, espaces, numérique non « a.b.c.d », nom interne, IP interdite. Aucune résolution.
 func parseUserEndpoint(raw, scheme string) (host string, port int, err error) {
-	return parseUserEndpointPath(raw, scheme, false)
+	return parseUserEndpointPathP(raw, scheme, false, UsersAllowPrivate())
+}
+
+// parseUserEndpointP : parseUserEndpoint avec la valeur effective du compte.
+func parseUserEndpointP(raw, scheme string, priv bool) (host string, port int, err error) {
+	return parseUserEndpointPathP(raw, scheme, false, priv)
 }
 
 // serverPathRE : chemin d'un serveur d'API (Rancher : /k8s/clusters/c-xxxx) — segments simples, jamais « .. », requête ni fragment.
@@ -173,6 +213,10 @@ var serverPathRE = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)+/?$`)
 // parseUserEndpointPath : parseUserEndpoint ; path vrai : un chemin sûr est admis après « hôte:port » (l'hôte et le port, seuls
 // responsables de la destination, restent bornés ; le chemin ne change ni l'IP ni le port atteints).
 func parseUserEndpointPath(raw, scheme string, path bool) (host string, port int, err error) {
+	return parseUserEndpointPathP(raw, scheme, path, UsersAllowPrivate())
+}
+
+func parseUserEndpointPathP(raw, scheme string, path, priv bool) (host string, port int, err error) {
 	raw = strings.TrimSpace(raw) // espaces ou saut de ligne autour de la valeur (champ d'éditeur) : sans effet sur la destination
 	if !path {
 		raw = strings.TrimSuffix(raw, "/") // « tcp://hôte:port/ » : une barre finale seule est tolérée
@@ -199,7 +243,7 @@ func parseUserEndpointPath(raw, scheme string, path bool) (host string, port int
 		}
 		rest = rest[:i]
 	}
-	h, port, err := splitHostPort(rest)
+	h, port, err := splitHostPortP(rest, priv)
 	if err != nil {
 		return "", 0, err
 	}
@@ -208,7 +252,7 @@ func parseUserEndpointPath(raw, scheme string, path bool) (host string, port int
 		if perr != nil || a.Zone() != "" || !a.Is6() && !a.Is4In6() {
 			return "", 0, errFormChar
 		}
-		if !ipAllowed(a) {
+		if !ipAllowedP(a, priv) {
 			return "", 0, errRange
 		}
 		return a.String(), port, nil
@@ -217,13 +261,13 @@ func parseUserEndpointPath(raw, scheme string, path bool) (host string, port int
 		if a.Zone() != "" {
 			return "", 0, errFormChar
 		}
-		if !ipAllowed(a) {
+		if !ipAllowedP(a, priv) {
 			return "", 0, errRange
 		}
 		return a.String(), port, nil
 	}
 	n := strings.ToLower(strings.TrimSuffix(h, "."))
-	allowPriv := UsersAllowPrivate()
+	allowPriv := priv
 	if len(n) == 0 || len(n) > 253 || n == "localhost" || !allowPriv && !strings.Contains(n, ".") {
 		return "", 0, errRange // sans point : nom interne (localhost, intranet, kubernetes…) — admis avec le paramètre, sauf localhost
 	}
@@ -285,12 +329,15 @@ var (
 
 // checkResolved : toutes les IP rendues pour name sont publiques (une seule interdite : refus). Cache userHostCacheTTL. Une IP
 // littérale n'est pas résolue.
-func checkResolved(name string) error {
+func checkResolved(name string) error { return checkResolvedP(name, UsersAllowPrivate()) }
+
+// checkResolvedP : checkResolved avec la valeur effective du compte.
+func checkResolvedP(name string, priv bool) error {
 	if _, err := netip.ParseAddr(name); err == nil {
 		return nil // déjà contrôlée par parseUserEndpoint
 	}
 	now := time.Now()
-	ck := name + "|" + strconv.FormatBool(UsersAllowPrivate()) // le verdict dépend du paramètre : jamais celui de l'autre réglage
+	ck := name + "|" + strconv.FormatBool(priv) // le verdict dépend du paramètre : jamais celui de l'autre réglage
 	resolveMu.Lock()
 	if c, ok := resolveCache[ck]; ok && now.Before(c.until) {
 		resolveMu.Unlock()
@@ -306,7 +353,7 @@ func checkResolved(name string) error {
 	var res error
 	for _, ip := range ips {
 		a, ok := netip.AddrFromSlice(ip)
-		if !ok || !ipAllowed(a) {
+		if !ok || !ipAllowedP(a, priv) {
 			res = errRange
 			break
 		}
@@ -321,12 +368,15 @@ func checkResolved(name string) error {
 }
 
 // CheckUserHost : « tcp://hôte:port » d'un backend docker/podman d'utilisateur — forme, puis résolution (D1). Erreur : HostRefusal.
-func CheckUserHost(raw string) error {
-	h, _, err := parseUserEndpoint(raw, "tcp")
+func CheckUserHost(raw string) error { return CheckUserHostP(raw, UsersAllowPrivate()) }
+
+// CheckUserHostP : CheckUserHost avec la valeur effective du compte (AllowPrivateFor).
+func CheckUserHostP(raw string, priv bool) error {
+	h, _, err := parseUserEndpointP(raw, "tcp", priv)
 	if err != nil {
 		return err
 	}
-	return checkResolved(h)
+	return checkResolvedP(h, priv)
 }
 
 // CheckUserServer : « https://hôte:port » (serveur d'un kubeconfig) — mêmes règles, https obligatoire.
@@ -346,7 +396,7 @@ func (b BackendConf) userHostGate() error {
 	if b.localEngine() || !b.user { // backend de la plateforme : ses hôtes sont ceux de l'administrateur, pas du réseau d'un utilisateur
 		return nil
 	}
-	return CheckUserHost(b.Host)
+	return CheckUserHostP(b.Host, AllowPrivateFor(b.uid))
 }
 
 // localEngine : backend de la PLATEFORME (non déclaré par l'identité) sans hôte : le moteur local du serveur (capacité host, contrat v8). Un backend déclaré par
@@ -483,6 +533,10 @@ var resolveBudget = tun.Of(5 * time.Second)
 // checkResolvedAll : résout les noms en parallèle (8 à la fois au plus) dans resolveBudget ; rend, pour chaque nom, son refus éventuel.
 // Un nom dont la résolution n'a pas abouti dans le délai est refusé (échec fermé).
 func checkResolvedAll(names []string) map[string]error {
+	return checkResolvedAllP(names, UsersAllowPrivate())
+}
+
+func checkResolvedAllP(names []string, priv bool) map[string]error {
 	out := map[string]error{}
 	var mu sync.Mutex
 	sem := make(chan struct{}, 8)
@@ -500,7 +554,7 @@ func checkResolvedAll(names []string) map[string]error {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			err := checkResolved(n)
+			err := checkResolvedP(n, priv)
 			mu.Lock()
 			out[n] = err
 			mu.Unlock()

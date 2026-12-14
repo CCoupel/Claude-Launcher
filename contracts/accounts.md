@@ -152,7 +152,7 @@ serveur : `{ok:false, code:"mode"}`. Codes d'erreur communs : `unknown` (identit
 
 | Méthode | Arguments | Réponse |
 |---|---|---|
-| `accountList` | `{state?: "all"\|"pending"\|"active"\|"suspended"\|"rejected"\|"revoked"\|"helm"}` | `{accounts: [Account], counts: {pending, active, suspended, rejected, revoked, helm}, registration: bool, maxPending, defaults: {maxProjects, maxRunning}, error?}` |
+| `accountList` | `{state?: "all"\|"pending"\|"active"\|"suspended"\|"rejected"\|"revoked"\|"helm"}` | `{accounts: [Account], counts: {pending, active, suspended, rejected, revoked, helm}, registration: bool, allowPrivateGlobal: bool, maxPending, defaults: {maxProjects, maxRunning}, error?}` |
 | `accountDecide` | `{id, decision: "accept"\|"reject", role?: "user"\|"admin", limits?: {maxProjects?, maxRunning?}, reason?}` | `{ok, account}` |
 | `accountSetRole` | `{id, role}` | `{ok, account}` |
 | `accountSetState` | `{id, state: "suspended"\|"active", reason?}` | `{ok, account, stopped?: [Stop]}` (`stopped` à la suspension, §7) |
@@ -161,7 +161,9 @@ serveur : `{ok:false, code:"mode"}`. Codes d'erreur communs : `unknown` (identit
 | `accountForget` | `{id}` (compte `rejected` ou `revoked`) | `{ok}` |
 | `accountSetLimits` | `{id, maxProjects?: int\|null, maxRunning?: int\|null}` (`null` = défaut global) | `{ok, account}` ; admis pour `helm`, `local-admin` et soi-même |
 
-- `Account` : `{id, login, state, role, managed?: "helm-admin"|"helm-user"|"local", limits: {maxProjects, maxRunning,
+| `accountSetAllowPrivate` | `{id, allow: true\|false\|null}` (`null` = suit le réglage global) | `{ok, account}` ; **administrateur seul** (R1), mêmes comptes que `accountSetLimits` ; journal `account.allowPrivate` (acteur, cible, `ancienne → nouvelle`) |
+
+- `Account` : `{id, login, state, role, allowPrivate?: bool, managed?: "helm-admin"|"helm-user"|"local", limits: {maxProjects, maxRunning,
   custom: {maxProjects: bool, maxRunning: bool}}, usage?: {projects, running}, requestedAt?, message?, decidedAt?,
   decidedBy?, decidedByLogin?, reason?, history}`.
   - `usage` est absent s'il n'est pas connu (backends non encore lus).
@@ -259,3 +261,16 @@ l'audit. Aucune de ces lignes n'est agrégée.
 - **Jeton CSRF de `/access-request`** : double envoi non signé (cookie + champ), nécessaire seulement pour `Origin: null` ;
   le cas nominal envoie l'origine réelle (`Referrer-Policy: same-origin`). Impact : une demande au nom d'un compte, 5/h.
 - La page répond `form-action 'self'; base-uri 'none'` (CSP).
+
+## 10. Réseaux privés par compte (#387, v8.1.1)
+
+- **Option** `allowPrivate` du compte (registre `users/registry.json`, `accounts.<id>.allowPrivate`, booléen) : absente = le compte suit le réglage global.
+- **Règle effective** (une seule, simple) : « `users.allowPrivateNetworks` global VRAI **OU** option du compte VRAIE ». Un global vrai reste vrai pour tous ;
+  `allowPrivate: false` n'écrase jamais un global vrai.
+- **Posée par l'administrateur seul** : méthode R1 `accountSetAllowPrivate` (page Comptes). Un utilisateur ne peut ni se l'attribuer, ni la lire par
+  l'API user, ni la porter par son `backends.yaml` (rubrique et champ inconnus : réservés à l'administrateur).
+- **Portée** : uniquement les plages privées déjà gouvernées par le réglage global (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`, noms internes). Loopback, link-local,
+  métadonnées, multicast et plages réservées restent TOUJOURS refusés. Lue à chaque contrôle (ajout, enregistrement, test, revérification avant chaque appel) :
+  la retirer refuse l'appel suivant.
+- **Global exposé** : `accountList.allowPrivateGlobal` (racine) = `users.allowPrivateNetworks`. **Message** du refus (identique pour toutes les causes, aucun oracle) : texte uniforme + « sinon voir users.allowPrivateNetworks ou l'option du compte, auprès de l'administrateur ».
+- **Journal** : `account.allowPrivate` (acteur, compte, `global|true|false → …`), sans secret.

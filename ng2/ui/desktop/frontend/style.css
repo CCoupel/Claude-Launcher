@@ -687,3 +687,4 @@ body.cardsfolded #hsplit { display: none; }
 .limitban .stx { cursor: pointer; color: var(--muted); }
 .limitban .lbrun { display: flex; align-items: center; gap: 8px; padding: 2px 0 0 18px; }
 .limitban .lbrun .sp { flex: 1; }
+.acctable td.acpriv { text-align: center; white-space: nowrap; } .acctable td.acpriv .hint { margin: 0; }

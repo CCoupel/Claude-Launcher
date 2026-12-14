@@ -1007,7 +1007,7 @@ func (w *webBridge) handler() http.Handler {
 				if id != nil {
 					user, role = id.Login, id.Role
 				}
-				if aerr := w.audit.Record(core.AuditEntry{User: user, Role: role, Src: requestSource(r), Method: req.Method, Target: userTarget(req.Method, req.Args), OK: true, Phase: "intent"}); aerr != nil {
+				if aerr := w.audit.Record(core.AuditEntry{User: user, Role: role, Src: requestSource(r), Method: auditClientMethod(req.Method), Target: userTarget(req.Method, req.Args), OK: true, Phase: "intent"}); aerr != nil {
 					rw.Header().Set("Content-Type", "application/json")
 					_ = json.NewEncoder(rw).Encode(map[string]any{"result": map[string]any{"ok": false, "msg": aerr.Error()}})
 					return
@@ -1042,7 +1042,7 @@ func (w *webBridge) handler() http.Handler {
 		target, r1 := w.app.r1Info(req.Method, req.Args)
 		// action R1 : l'INTENTION est journalisée avant l'exécution ; journal inaccessible : l'écriture sensible est refusée
 		if w.audit != nil && id != nil && r1 && core.R1Allowed(w.access, id) {
-			if aerr := w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: req.Method, Target: target, OK: true, Phase: "intent"}); aerr != nil {
+			if aerr := w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: auditClientMethod(req.Method), Target: target, OK: true, Phase: "intent"}); aerr != nil {
 				rw.Header().Set("Content-Type", "application/json")
 				_ = json.NewEncoder(rw).Encode(map[string]any{"result": map[string]any{"ok": false, "msg": aerr.Error()}})
 				return
@@ -1229,11 +1229,21 @@ func (w *webBridge) auditRecord(r *http.Request, id *core.Principal, method, pro
 	_ = w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: method, Project: project, OK: ok, Err: errs})
 }
 
+// auditClientMethod : le nom d'une méthode d'appel vient du CLIENT — seule une méthode classée est journalisée sous son nom ; un client ne forge pas un évènement système
+// (« trace.error », « backend.ok »…) sous son login. Les évènements système passent par Record directement.
+func auditClientMethod(method string) string {
+	if _, known := core.ClassOf(method); !known {
+		return "unknown"
+	}
+	return method
+}
+
 // auditCall : journalise un appel /api/call — jamais d'argument, seulement le nom du projet qu'il porte.
 func (w *webBridge) auditCall(r *http.Request, id *core.Principal, method string, args json.RawMessage, res any, err error, target string, r1 bool) {
 	if w.audit == nil || id == nil {
 		return
 	}
+	method = auditClientMethod(method)
 	var a struct {
 		Path string `json:"path"`
 	}
@@ -1344,7 +1354,8 @@ func RunWeb(addr string, open bool) error {
 		w.auth, w.alts, w.audit = auth, alts, core.NewAudit("")
 		core.SetVaultAudit(func(e core.AuditEntry) { _ = w.audit.Record(e) }) // vault.migrate, vault.key.created (#279)
 		w.accounts = core.NewAccountRegistry(auth)
-		w.accounts.OnChange = w.revokeIdentity // changement d'état ou de rôle : effectif tout de suite (accounts.md §2)
+		core.SetAccountPrivateLookup(w.accounts.AllowPrivateOf) // #387 : option « réseaux privés » par compte (global OU compte)
+		w.accounts.OnChange = w.revokeIdentity                  // changement d'état ou de rôle : effectif tout de suite (accounts.md §2)
 		w.accounts.OnUnreadable = func(cause string) {
 			_ = w.audit.Record(core.AuditEntry{Method: "registry.unreadable", Reason: cause})
 		}

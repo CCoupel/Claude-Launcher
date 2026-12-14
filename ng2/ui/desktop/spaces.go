@@ -929,6 +929,7 @@ func (u *userSpace) backendRemove(c webCall, raw json.RawMessage) (any, error) {
 	if e := u.sp.RemoveBackend(in.Name, core.SecretWrite{Source: "navigateur", User: c.userLabel()}); e != nil {
 		return refusalMap(c, e), nil
 	}
+	u.forgetBackendTraces(in.Name)
 	return map[string]any{"ok": true}, nil
 }
 

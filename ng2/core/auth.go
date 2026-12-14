@@ -241,7 +241,7 @@ var methodClass = map[string]Class{}
 // r1Methods : méthodes R1 par nature (configSave / configApply : R1 selon le fichier, ConfigKindR1 / AdminFieldsChanged).
 var r1Methods = map[string]bool{"configSave": true, "configApply": true, "backendSecretSet": true, "backendSecretDelete": true,
 	"backendKnownHostsSet": true, "relaunch": true, "login": true, "accountList": true, "accountDecide": true, "accountSetRole": true, "accountSetState": true,
-	"accountRevoke": true, "accountStopProjects": true, "accountForget": true, "accountSetLimits": true}
+	"accountRevoke": true, "accountStopProjects": true, "accountForget": true, "accountSetLimits": true, "accountSetAllowPrivate": true}
 
 func init() {
 	for m := range r1Methods { // configSave / configApply : R1 ou projet selon le fichier ; classés « R1 » ici (échec fermé)

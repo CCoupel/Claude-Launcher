@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
+## [8.1.1] — publié 2026-12-14
+
+Détail des contrats : `contracts/CHANGELOG.md` (entrée `20261214`). Passage : [`docs/migration-v8.md`](docs/migration-v8.md).
+
+### Added
+
+- **Réseaux privés par compte (#387)** : option `allowPrivate` d'un compte, posée par l'admin seul (case « Réseaux
+  privés » de Administration › Comptes). Règle effective : `users.allowPrivateNetworks` global **OU** option du compte.
+  Un global vrai reste vrai pour tous ; `false` sur un compte n'écrase jamais un global vrai. Loopback, link-local et
+  métadonnées restent toujours refusés. Message de refus uniforme, sans oracle. Journal `account.allowPrivate`.
+
+### Fixed
+
+- **Arbre qui perd ses lignes (#388)** : la trace d'un projet est rangée dès sa création (une sonde en échec ne la
+  fait plus disparaître) ; si `backends.yaml` est illisible un instant, l'arbre garde la dernière liste valide (audit
+  `backends.error`) ; un filet mémoire par identité, plafonné à 1000 entrées, couvre `traces.json` illisible
+  (audit `trace.error`) ; la reprise des backends est bornée à 10 min. Une ligne purgée, supprimée ou retirée n'est pas
+  ressuscitée.
+- **Audit (#388)** : les évènements `backend.*`, `trace.error` et `backends.error` gardent leur nom ; le nom d'une
+  méthode venu du client n'est journalisé que s'il est classé (liste fermée de 7 noms), sinon il est normalisé en `unknown`.
+- **Éditer en YAML (#389)** : indisponible, le message est propre (plus d'exception) ; un échec de l'éditeur rouvre les Réglages.
+- **Confirmations (#390)** : suppression de backend et de pool avec confirmation intégrée à la boîte ; échec d'une
+  suppression affiché dans la boîte (plus de `confirm()` natif sur ces actions).
+
+### Limites connues
+
+- Flake #225 / #382 : test instable signalé, non corrigé dans cette version.
+- `confirm()` natifs restants : Réglages (`settings.js`, `stText` / `stClose`) et éditeur YAML (`app.js`, « Abandonner »,
+  « Recharger », retour aux Réglages, fermeture sans enregistrer).
+- Message « verrou tenu ailleurs » trompeur quand l'écriture échoue en `EACCES` : la cause réelle n'est pas nommée
+  (`ng2/main.go`, migration du coffre).
+
 ## [8.1.0] — publié 2026-12-14
 
 Détail des contrats : `contracts/CHANGELOG.md` (entrée `20261212b`). Passage PROD : [`docs/migration-v8.md`](docs/migration-v8.md).

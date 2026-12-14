@@ -297,6 +297,9 @@ en plus l'administration du serveur.
 - **Inscription** : fermée par défaut. Avec `auth.registration.enabled: true`, un compte GitHub inconnu dépose une
   demande sur `/access-request`.
 - **Limites** : `users.maxProjects` (30) et `users.maxRunningProjects` (5), par compte, admins compris.
+- **Réseaux privés (v8.1.1)** : un backend d'utilisateur ne joint que l'Internet public, sauf si l'admin active
+  `users.allowPrivateNetworks` (global, `CL_USERS_ALLOW_PRIVATE`) ou la case « Réseaux privés » d'un compte (option
+  `allowPrivate`). Règle « global OU compte ». Loopback, link-local et métadonnées restent toujours refusés.
 - **Coffre** : les jetons sont chiffrés au repos. Sauvegarder la clé `<release>-vault-key` hors cluster
   (voir `docs/migration-v8.md`).
 - **Jeton claude par projet** : saisi dans « Exécution » ; prioritaire sur le jeton de l'utilisateur.

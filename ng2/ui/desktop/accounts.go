@@ -18,7 +18,7 @@ import (
 
 var accountMethods = map[string]bool{
 	"accountList": true, "accountDecide": true, "accountSetRole": true, "accountSetState": true,
-	"accountRevoke": true, "accountStopProjects": true, "accountForget": true, "accountSetLimits": true,
+	"accountRevoke": true, "accountStopProjects": true, "accountForget": true, "accountSetLimits": true, "accountSetAllowPrivate": true,
 }
 
 var accountIDRE = regexp.MustCompile(`^(github-[0-9]{1,19}|local-admin)$`)
@@ -33,6 +33,7 @@ type accountLimitsView struct {
 }
 
 type accountView struct {
+	AllowPrivate   *bool                 `json:"allowPrivate,omitempty"` // #387 : option du compte « réseaux privés » (absente = suit le global ; effectif = global OU compte)
 	ID             string                `json:"id"`
 	Login          string                `json:"login"`
 	State          string                `json:"state"`
@@ -94,7 +95,7 @@ func loginsByUID(snap map[string]core.AccountEntry) map[string]string {
 }
 
 func (w *webBridge) viewOf(uid string, e core.AccountEntry, logins map[string]string) accountView {
-	v := accountView{ID: uid, Login: e.Login, State: e.State, Role: e.Role, Limits: limitsView(e.Limits), Message: e.Message,
+	v := accountView{AllowPrivate: e.AllowPrivate, ID: uid, Login: e.Login, State: e.State, Role: e.Role, Limits: limitsView(e.Limits), Message: e.Message,
 		RequestedAt: acctRFC(e.RequestedAt), DecidedAt: acctRFC(e.DecidedAt), DecidedBy: e.DecidedBy, Reason: e.Reason,
 		History: append([]core.AccountHistory{}, e.History...)}
 	if v.Login == "" {
@@ -127,14 +128,14 @@ func (w *webBridge) accountViews() ([]accountView, map[string]core.AccountEntry,
 	for _, l := range hl {
 		uid := byLogin[l]
 		e := snap[uid]
-		v := w.viewOf(uid, core.AccountEntry{Login: l, Limits: e.Limits}, logins)
+		v := w.viewOf(uid, core.AccountEntry{Login: l, Limits: e.Limits, AllowPrivate: e.AllowPrivate}, logins)
 		v.State, v.Role, v.Login = core.AccountActive, helm[l], l
 		v.Managed = "helm-" + helm[l]
 		out = append(out, v)
 	}
 	if w.accounts.LocalAdminEnabled() {
 		e := snap[core.LocalAdminID]
-		v := w.viewOf(core.LocalAdminID, core.AccountEntry{Limits: e.Limits}, logins)
+		v := w.viewOf(core.LocalAdminID, core.AccountEntry{Limits: e.Limits, AllowPrivate: e.AllowPrivate}, logins)
 		v.Login, v.State, v.Role, v.Managed = core.LocalAdminLogin, core.AccountActive, core.RoleAdmin, "local"
 		out = append(out, v)
 	}
@@ -178,7 +179,8 @@ func (w *webBridge) accountList(raw json.RawMessage) any {
 	}
 	_ = snap
 	out := map[string]any{"ok": true, "accounts": list, "counts": counts, "registration": core.RegistrationOpen(), "maxPending": core.MaxPending(),
-		"defaults": map[string]int{"maxProjects": core.UserMaxProjects(), "maxRunning": core.UserMaxRunning()}}
+		"defaults":           map[string]int{"maxProjects": core.UserMaxProjects(), "maxRunning": core.UserMaxRunning()},
+		"allowPrivateGlobal": core.UsersAllowPrivate()}
 	if err != nil {
 		out["error"] = core.RefusalRegistry
 	}
@@ -342,6 +344,30 @@ func (w *webBridge) accountCall(r *http.Request, id *core.Principal, method stri
 		stops := w.stopFor(uid)
 		w.auditStops(r, id, uid, stops)
 		return map[string]any{"ok": true, "stopped": stops}
+	case "accountSetAllowPrivate": // #387 : administrateur seul (R1 en amont) ; {id, allow: true|false|null} ; null = suit le réglage global
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(raw, &fields)
+		var nv *bool
+		switch v := strings.TrimSpace(string(fields["allow"])); v {
+		case "true", "false":
+			b := v == "true"
+			nv = &b
+		case "null":
+		default:
+			return acctInvalid("allow : booléen ou null attendu")
+		}
+		old, _, err := w.accounts.SetAllowPrivate(uid, nv)
+		if err != nil {
+			return fail(err)
+		}
+		fmtv := func(b *bool) string {
+			if b == nil {
+				return "global"
+			}
+			return strconv.FormatBool(*b)
+		}
+		w.acctAudit(r, id, "allowPrivate", uid, "", fmtv(old)+" → "+fmtv(nv), true, "") // qui (acteur), quel compte, ancienne → nouvelle valeur ; aucun secret
+		return map[string]any{"ok": true, "account": w.accountOne(uid)}                 // une seule ligne d'audit (account.allowPrivate, ci-dessus) : pas de done()
 	case "accountForget":
 		if err := w.accounts.Forget(by, uid); err != nil {
 			return fail(err)
@@ -392,7 +418,7 @@ func (w *webBridge) serveAccountCall(rw http.ResponseWriter, r *http.Request, id
 		return
 	}
 	if w.audit != nil && id != nil {
-		if aerr := w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: method, Target: accountTarget(args), OK: true, Phase: "intent"}); aerr != nil {
+		if aerr := w.audit.Record(core.AuditEntry{User: id.Login, Role: id.Role, Src: requestSource(r), Method: auditClientMethod(method), Target: accountTarget(args), OK: true, Phase: "intent"}); aerr != nil {
 			reply(map[string]any{"ok": false, "msg": aerr.Error()})
 			return
 		}

@@ -100,18 +100,19 @@ type AccountHistory struct {
 
 // AccountEntry : un compte du registre.
 type AccountEntry struct {
-	Login       string           `json:"login,omitempty"`
-	State       string           `json:"state,omitempty"`
-	Role        string           `json:"role,omitempty"`
-	Limits      AccountLimits    `json:"limits,omitzero"`
-	RequestedAt time.Time        `json:"requestedAt,omitzero"`
-	Message     string           `json:"message,omitempty"`
-	DecidedAt   time.Time        `json:"decidedAt,omitzero"`
-	DecidedBy   string           `json:"decidedBy,omitempty"`
-	Reason      string           `json:"reason,omitempty"`
-	UpdatedAt   time.Time        `json:"updatedAt,omitzero"`
-	History     []AccountHistory `json:"history,omitempty"`
-	Managed     string           `json:"managed,omitempty"` // helm | local : entrée de limites seulement, état et rôle ignorés
+	Login        string           `json:"login,omitempty"`
+	State        string           `json:"state,omitempty"`
+	Role         string           `json:"role,omitempty"`
+	Limits       AccountLimits    `json:"limits,omitzero"`
+	AllowPrivate *bool            `json:"allowPrivate,omitempty"` // #387 : réseaux privés pour ce compte (posé par l'administrateur seul) ; nil = suit le global ; effectif = global OU compte
+	RequestedAt  time.Time        `json:"requestedAt,omitzero"`
+	Message      string           `json:"message,omitempty"`
+	DecidedAt    time.Time        `json:"decidedAt,omitzero"`
+	DecidedBy    string           `json:"decidedBy,omitempty"`
+	Reason       string           `json:"reason,omitempty"`
+	UpdatedAt    time.Time        `json:"updatedAt,omitzero"`
+	History      []AccountHistory `json:"history,omitempty"`
+	Managed      string           `json:"managed,omitempty"` // helm | local : entrée de limites seulement, état et rôle ignorés
 }
 
 // Known : le compte a un état (une entrée « managed » sans état équivaut à un compte inconnu).
@@ -324,6 +325,10 @@ func cloneEntry(e AccountEntry) AccountEntry {
 	if e.Limits.MaxProjects != nil {
 		v := *e.Limits.MaxProjects
 		e.Limits.MaxProjects = &v
+	}
+	if e.AllowPrivate != nil {
+		v := *e.AllowPrivate
+		e.AllowPrivate = &v
 	}
 	if e.Limits.MaxRunning != nil {
 		v := *e.Limits.MaxRunning
@@ -594,6 +599,7 @@ func (r *AccountRegistry) Request(uid, login, message string, maxPending int) (A
 		}
 		now := r.now().UTC()
 		e.Managed, e.Login, e.State, e.Role = "", login, AccountPending, ""
+		e.Limits, e.AllowPrivate = AccountLimits{}, nil // nouvelle demande : jamais les limites ni l'option d'une ancienne entrée « managed » (octroi périmé, #387)
 		e.Message, e.Reason, e.DecidedBy, e.DecidedAt = cleanText(message), "", "", time.Time{}
 		e.RequestedAt = now
 		r.record(&e, uid, "request", "")
@@ -773,7 +779,7 @@ func (r *AccountRegistry) SetLimits(uid string, maxProjects, maxRunning LimitPat
 		if maxRunning.Set {
 			e.Limits.MaxRunning = maxRunning.Val
 		}
-		if e.Managed != "" && e.Limits == (AccountLimits{}) { // entrée de limites vide : retirée
+		if e.Managed != "" && e.Limits == (AccountLimits{}) && e.AllowPrivate == nil { // entrée de limites vide : retirée
 			delete(f.Accounts, uid)
 		} else {
 			r.record(&e, "", "limits", "")
@@ -783,6 +789,43 @@ func (r *AccountRegistry) SetLimits(uid string, maxProjects, maxRunning LimitPat
 		return nil
 	})
 	return out, err
+}
+
+// SetAllowPrivate : règle l'option « réseaux privés autorisés » d'un compte (#387). Même périmètre que SetLimits (jamais l'état ni le rôle). Rend l'ancienne valeur (nil = suivait le global).
+func (r *AccountRegistry) SetAllowPrivate(uid string, v *bool) (old *bool, out AccountEntry, err error) {
+	err = r.update(func(f *registryFile) error {
+		e, ok := f.Accounts[uid]
+		kind := r.managedKind(uid, e)
+		if kind == "" && (!ok || !e.Known()) {
+			return acctErr(AcctErrUnknown, "compte inconnu")
+		}
+		if !ok && kind != "" {
+			e = AccountEntry{Managed: kind}
+			if kind == managedHelm {
+				e.Login = loginOf(uid, e)
+			}
+		}
+		if kind != "" && e.Managed == "" && !e.Known() {
+			e.Managed = kind
+		}
+		old = e.AllowPrivate
+		e.AllowPrivate = v
+		if e.Managed != "" && e.Limits == (AccountLimits{}) && e.AllowPrivate == nil {
+			delete(f.Accounts, uid)
+		} else {
+			r.record(&e, "", "allowPrivate", "")
+			f.Accounts[uid] = e
+		}
+		out = cloneEntry(e)
+		return nil
+	})
+	return old, out, err
+}
+
+// AllowPrivateOf : option du compte (faux si inconnu ou registre illisible : échec fermé).
+func (r *AccountRegistry) AllowPrivateOf(uid string) bool {
+	e, ok, err := r.Lookup(uid)
+	return err == nil && ok && e.AllowPrivate != nil && *e.AllowPrivate
 }
 
 // PendingCount : demandes en attente.

@@ -481,7 +481,7 @@ Ordre de décision (détail et réponses : `accounts.md` §4) :
 ### Règle R1 (§4) : méthodes ajoutées et retirées
 
 - **Ajoutées** : `accountList`, `accountDecide`, `accountSetRole`, `accountSetState`, `accountRevoke`,
-  `accountStopProjects`, `accountForget`, `accountSetLimits` (`accounts.md` §5). Distantes admises (l'admin les appelle
+  `accountStopProjects`, `accountForget`, `accountSetLimits`, `accountSetAllowPrivate` (`accounts.md` §5, §10). Distantes admises (l'admin les appelle
   depuis le navigateur), jamais agrégées dans l'audit, ligne d'intention puis de résultat.
 - **Retirée** : `userList` (remplacée par `accountList`).
 

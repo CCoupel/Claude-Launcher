@@ -305,11 +305,20 @@ func auditClean(e AuditEntry) AuditEntry {
 		return s
 	}
 	e.Method = cut(e.Method, 64)
-	if _, known := ClassOf(e.Method); !known && e.Method != "events" && e.Method != "files" && e.Method != "backend.call" && e.Method != "backend.refused" && e.Method != "project.recreate" && e.Method != "auth.token.ignored" && !auditAccountMethod(e.Method) {
+	if _, known := ClassOf(e.Method); !known && e.Method != "events" && e.Method != "files" && e.Method != "backend.call" && e.Method != "backend.refused" && e.Method != "project.recreate" && e.Method != "auth.token.ignored" && !auditAccountMethod(e.Method) && !auditBackendEvent(e.Method) {
 		e.Method = "unknown"
 	}
 	e.Target, e.Project, e.Reason, e.Kind = cut(e.Target, 128), cut(e.Project, 128), cut(e.Reason, 128), cut(e.Kind, 32)
 	return e
+}
+
+// auditBackendEvent : évènements du journal de l'espace d'un utilisateur (état des backends, compagnon, traces) — liste FERMÉE : un autre nom reste « unknown ».
+func auditBackendEvent(m string) bool {
+	switch m {
+	case "backend.unreachable", "backend.ok", "backend.paused", "backend.resumed", "backend.companion.recreate", "trace.error", "backends.error":
+		return true
+	}
+	return false
 }
 
 // auditAccountMethod : actions du registre des comptes (accounts.md §8) et registre illisible.

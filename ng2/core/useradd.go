@@ -57,7 +57,7 @@ func hostAddError(field string, err error) *AddError {
 var addAllowed = map[string]bool{"name": true, "type": true, "namespace": true, "pvc": true, "host": true, "volume": true, "tls": true, "pod": true}
 
 // validateAddDeclaration : liste blanche de la déclaration, formats, hôte borné (DNS compris). Rend la déclaration à écrire (sans secrets).
-func validateAddDeclaration(be map[string]any) (name, typ string, decl map[string]any, e *AddError) {
+func validateAddDeclaration(be map[string]any, priv bool) (name, typ string, decl map[string]any, e *AddError) {
 	for k := range be {
 		if !addAllowed[k] {
 			return "", "", nil, aerr(k, "forbidden_field", "champ non admis ou posé par le serveur")
@@ -112,9 +112,9 @@ func validateAddDeclaration(be map[string]any) (name, typ string, decl map[strin
 		if strings.TrimSpace(host) == "" {
 			return "", "", nil, aerr("host", "required", "adresse obligatoire (tcp://hôte:port)")
 		}
-		h, _, err := parseUserEndpoint(host, "tcp")
+		h, _, err := parseUserEndpointP(host, "tcp", priv)
 		if err == nil {
-			err = checkResolved(h)
+			err = checkResolvedP(h, priv)
 		}
 		if err != nil {
 			return "", "", nil, hostAddError("host", err)
@@ -164,7 +164,7 @@ func tlsOn(decl map[string]any) (on, verify bool) {
 
 // AddBackend : crée le backend et ses secrets, tout ou rien (voir l'en-tête). Erreur : refus de validation nommé.
 func (s Identity) AddBackend(req AddRequest, w SecretWrite) (*AddResult, *AddError) {
-	name, typ, decl, e := validateAddDeclaration(req.Backend)
+	name, typ, decl, e := validateAddDeclaration(req.Backend, AllowPrivateFor(s.ID))
 	if e != nil {
 		return nil, e
 	}
@@ -181,7 +181,7 @@ func (s Identity) AddBackend(req AddRequest, w SecretWrite) (*AddResult, *AddErr
 		case len(kc) > maxUserKubeconfig:
 			return nil, aerr("kubeconfig", "too_large", "kubeconfig trop volumineux (64 Kio au plus)")
 		}
-		_, _, ws, err := parseUserKubeconfig(kc)
+		_, _, ws, err := parseUserKubeconfigP(kc, AllowPrivateFor(s.ID))
 		if err != nil {
 			if HostRefusalCategory(err) != "" {
 				return nil, hostAddError("kubeconfig", err)

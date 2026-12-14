@@ -1576,7 +1576,7 @@ Mode serveur seulement. Champ de l'instantané (et de l'évènement qui le porte
 
 | Méthode | Contrat |
 |---|---|
-| `accountList`, `accountDecide`, `accountSetRole`, `accountSetState`, `accountRevoke`, `accountStopProjects`, `accountForget`, `accountSetLimits` | `accounts.md` §5 (R1, mode serveur ; page « Administration › Comptes », M1 C) |
+| `accountList`, `accountDecide`, `accountSetRole`, `accountSetState`, `accountRevoke`, `accountStopProjects`, `accountForget`, `accountSetLimits`, `accountSetAllowPrivate` | `accounts.md` §5 (R1, mode serveur ; page « Administration › Comptes », M1 C) |
 | `projectClaudeTokenStatus`, `projectClaudeTokenSet`, `projectClaudeTokenDelete` | `user-backends.md` §8 et §11 (onglet « Exécution », M4 A) |
 | `userList` **[REMOVED]** | remplacée par `accountList` |
 

@@ -184,7 +184,7 @@ func TestAuth172EffectiveAccessProxy(t *testing.T) {
 func TestAuth172MethodClasses(t *testing.T) {
 	t.Parallel()
 	want := map[Class][]string{
-		ClassR1: {"configSave", "configApply", "backendSecretSet", "backendSecretDelete", "backendKnownHostsSet", "relaunch", "login", "accountList", "accountDecide", "accountSetRole", "accountSetState", "accountRevoke", "accountStopProjects", "accountForget", "accountSetLimits"},
+		ClassR1: {"configSave", "configApply", "backendSecretSet", "backendSecretDelete", "backendKnownHostsSet", "relaunch", "login", "accountList", "accountDecide", "accountSetRole", "accountSetState", "accountRevoke", "accountStopProjects", "accountForget", "accountSetLimits", "accountSetAllowPrivate"},
 		ClassProject: {"create", "createCancel", "projectSettings", "projectApply", "envTrustAnswer", "initProposalAnswer",
 			"projectMove", "projectMoveResume", "projectMoveAbort", "categoryCreate", "backendTest", "backendHostScan", "open", "reattach",
 			"refreshProject", "forceClose", "forceCloseConfirm", "close", "closeConfirm", "detach", "refresh", "rescan", "teamToggle",

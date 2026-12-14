@@ -307,7 +307,7 @@ func kubeconfigInsecureWarning(b BackendConf) []string {
 	if err != nil {
 		return nil
 	}
-	if _, _, w, err := parseUserKubeconfig(raw); err == nil {
+	if _, _, w, err := parseUserKubeconfigP(raw, AllowPrivateFor(b.uid)); err == nil {
 		return w
 	}
 	return nil

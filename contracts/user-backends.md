@@ -323,7 +323,7 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   l'avertissement « certificat de l'API non vérifié » (même logique que `tls.verify: false`).
 - docker/podman : `version`, `info` ; le volume déclaré doit exister (`volume inspect`), sinon refus.
 - **Joignabilité et bornage des hôtes (décision 2026-11-27)** :
-  - backend d'un **utilisateur** : **Internet public seulement**, sauf si l'admin pose **`users.allowPrivateNetworks: true`**
+  - backend d'un **utilisateur** : **Internet public seulement**, sauf si l'admin pose **`users.allowPrivateNetworks: true`** (global) ou l'**option du compte** `allowPrivate` (`accounts.md` §10 : global OU compte)
     (Helm, défaut `false`, décision P25) : les plages privées `10/8`, `172.16/12`, `192.168/16` et les adresses IPv6 ULA
     `fc00::/7` sont alors admises, ainsi que les noms internes qui y mènent (`*.lan`, `*.local`, `*.internal`, `*.home.arpa`,
     `*.svc`, `*.cluster.local`, noms sans point). **Toujours refusés**, même avec le paramètre : loopback et `localhost*`,
@@ -346,7 +346,7 @@ Aucun test n'est lancé automatiquement : « Tester » reste une action séparé
   Pour le `server:` d'un kubeconfig, le **port est facultatif** (`https://hôte` ⇒ 443, comme kubectl ; décision de l'utilisateur, GATE
   LOT-3.2) : mêmes contrôles réseau avec le port effectif ; le `server:` stocké n'est jamais réécrit. Message de forme :
   « forme attendue du server: https://hôte[:port] » ; IP privée : « réseau privé non autorisé par l'administrateur
-  (users.allowPrivateNetworks) » ; IP réservée : « adresse réservée … toujours refusée » ; nom refusé : texte sans distinction.
+  (users.allowPrivateNetworks ou option du compte) » ; IP réservée : « adresse réservée … toujours refusée » ; nom refusé : texte sans distinction.
   - **Contrôle à l'enregistrement et avant chaque appel** : résolution DNS par le launcher, cache 30 s, une seule IP interdite parmi celles rendues suffit à refuser. **Résolution en erreur** (NXDOMAIN, délai, serveur injoignable) → même refus uniforme, **jamais mis en cache** (échec fermé).
   - Risque résiduel accepté : le CLI résout à nouveau (fenêtre de rebinding de quelques ms).
   - Un backend derrière un NAT sans redirection de port ni tunnel reste impossible (« injoignable depuis la plateforme »).

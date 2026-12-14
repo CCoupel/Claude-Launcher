@@ -476,7 +476,7 @@ func (s Identity) ValidateBackends(content []byte) []ConfigProblem {
 	if s.IsAdmin() { // identité à capacités admin : mêmes règles de forme que l'éditeur, sans les limites d'un utilisateur (règle unique v8, même code)
 		return ScrubProblems(ps)
 	}
-	return ScrubProblems(append(ps, userBackendProblems(content)...)) // jamais une valeur de l'utilisateur dans un message (S25)
+	return ScrubProblems(append(ps, userBackendProblemsP(content, AllowPrivateFor(s.ID))...)) // jamais une valeur de l'utilisateur dans un message (S25)
 }
 
 // reservedHostName : « host » est le backend local implicite — aucun backend déclaré ne peut porter ce nom (sauf de type host).
@@ -585,6 +585,11 @@ const RootOnHostWarning = "Accès docker sans TLS vérifié : quiconque atteint 
 // userBackendProblems : règles propres aux backends d'un utilisateur — nom DNS-1123, ssh refusé (P13), kubeconfig « true » obligatoire
 // pour un k8s (S15), hôte borné (S1–S7, D1), namespace / PVC / volume = noms (S14, S29), limite de backends (D5).
 func userBackendProblems(content []byte) []ConfigProblem {
+	return userBackendProblemsP(content, UsersAllowPrivate())
+}
+
+// userBackendProblemsP : userBackendProblems avec la valeur effective du compte (AllowPrivateFor).
+func userBackendProblemsP(content []byte, priv bool) []ConfigProblem {
 	var f struct {
 		Pools    map[string]PoolConf       `yaml:"pools"`
 		Backends map[string]map[string]any `yaml:"backends"`
@@ -612,19 +617,19 @@ func userBackendProblems(content []byte) []ConfigProblem {
 			if _, isPool := f.Backends[n]["pool"]; isPool { // pool (#285) : chaque adresse obtenue (modèle + machine) est bornée, comme un « host »
 				if p, ok := f.Pools[str0(f.Backends[n], "pool")]; ok {
 					for _, m := range p.Hosts {
-						if h, _, err := parseUserEndpoint(strings.ReplaceAll(str0(f.Backends[n], "host"), "{}", m), "tcp"); err == nil {
+						if h, _, err := parseUserEndpointP(strings.ReplaceAll(str0(f.Backends[n], "host"), "{}", m), "tcp", priv); err == nil {
 							toResolve = append(toResolve, h)
 						}
 					}
 				}
 				continue
 			}
-			if h, _, err := parseUserEndpoint(str0(f.Backends[n], "host"), "tcp"); err == nil {
+			if h, _, err := parseUserEndpointP(str0(f.Backends[n], "host"), "tcp", priv); err == nil {
 				toResolve = append(toResolve, h)
 			}
 		}
 	}
-	resolved := checkResolvedAll(toResolve)
+	resolved := checkResolvedAllP(toResolve, priv)
 	bad := func(n, msg string, cat ...string) {
 		p := ConfigProblem{Severity: SevError, Line: keyLine(content, n), Message: "backend « " + shortName(n) + " » : " + msg}
 		if len(cat) > 0 {
@@ -676,7 +681,7 @@ func userBackendProblems(content []byte) []ConfigProblem {
 		case "docker", "podman":
 			if poolName, isPool := be["pool"].(string); isPool && poolName != "" {
 				for _, m := range f.Pools[poolName].Hosts { // chaque machine : le même bornage, le même message uniforme
-					if h, _, err := parseUserEndpoint(strings.ReplaceAll(str(be, "host"), "{}", m), "tcp"); err != nil {
+					if h, _, err := parseUserEndpointP(strings.ReplaceAll(str(be, "host"), "{}", m), "tcp", priv); err != nil {
 						bad(n, HostMessage(err), HostRefusalCategory(err))
 						break
 					} else if rerr := resolved[h]; rerr != nil {
@@ -684,7 +689,7 @@ func userBackendProblems(content []byte) []ConfigProblem {
 						break
 					}
 				}
-			} else if h, _, err := parseUserEndpoint(str(be, "host"), "tcp"); err != nil {
+			} else if h, _, err := parseUserEndpointP(str(be, "host"), "tcp", priv); err != nil {
 				bad(n, HostMessage(err), HostRefusalCategory(err))
 			} else if rerr := resolved[h]; rerr != nil {
 				bad(n, HostMessage(rerr), HostRefusalCategory(rerr))
@@ -908,7 +913,7 @@ func userFieldsOK(c BackendConf) error {
 			addrs = c.Hosts
 		}
 		for _, a := range addrs {
-			if _, _, err := parseUserEndpoint(a, "tcp"); err != nil {
+			if _, _, err := parseUserEndpointP(a, "tcp", AllowPrivateFor(c.uid)); err != nil {
 				return errors.New("backend « " + shortName(c.Name) + " » : " + HostRefusal)
 			}
 		}

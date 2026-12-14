@@ -45,3 +45,29 @@ func TestClientSelectionParNavigateur260(t *testing.T) {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}
 }
+
+// #387 : case « Réseaux privés autorisés » par compte dans la page Comptes — settings.js RÉEL sous node.
+func TestClientComptesReseauxPrives387(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "acc_private387.js"), filepath.Join(wd, "frontend", "settings.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}
+
+// QA hotfix #387 : « Éditer en YAML » indisponible sans exception, suppressions sans confirm() natif — settings.js RÉEL sous node.
+func TestClientYamlEtConfirmationsIntegrees387(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "yaml_confirm_hotfix.js"), filepath.Join(wd, "frontend", "settings.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}
