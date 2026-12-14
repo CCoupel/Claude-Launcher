@@ -2662,7 +2662,7 @@ function stPageComptes(p) {
   const rows = A.list.filter((a) => A.filter === 'all' || a.state === A.filter);
   if (!rows.length) { p.appendChild(el('p', 'dim', A.filter === 'all' ? 'Aucun compte pour le moment.' : 'Aucun compte dans cet état.')); return; }
   const t = el('table', 'sttable acctable');
-  const hr = el('tr'); for (const h of ['Compte', 'État', 'Rôle', 'Projets', 'En marche', 'Demandé', 'Décidé par / le', 'Actions']) hr.appendChild(el('th', '', h));
+  const hr = el('tr'); for (const h of ['Compte', 'État', 'Rôle', 'Projets', 'En marche', 'Demandé', 'Décidé par / le', 'Réseaux privés', 'Actions']) { const th = el('th', '', h); if (h === 'Réseaux privés') th.title = 'adresses privées admises dans les backends et URLs de ce compte (users.allowPrivateNetworks ou option du compte)'; hr.appendChild(th); }
   t.appendChild(hr);
   for (const a of rows) t.appendChild(accRowOf(a, A));
   p.appendChild(t);
@@ -2688,7 +2688,7 @@ function accRowOf(a, A) {
   tr.append(who, stCell, role,
     el('td', live && u ? '' : 'dim', live && u ? usage(u.projects, lim.maxProjects) : '—'),
     el('td', live && u ? '' : 'dim', live && u ? usage(u.running, lim.maxRunning) : '—'),
-    el('td', a.requestedAt ? '' : 'dim', a.requestedAt ? accDate(a.requestedAt) : '—'), decided);
+    el('td', a.requestedAt ? '' : 'dim', a.requestedAt ? accDate(a.requestedAt) : '—'), decided, accPrivCell(a, A));
   const act = el('td', 'acacts');
   const mkBtn = (t, fn, cls, r1, why) => { const b = stBtn(t, (e) => { e.stopPropagation(); fn(); }, cls, r1); if (why) { b.disabled = true; b.classList.add('off'); b.title = why; } return b; };
   const lastAdm = a.role === 'admin' && (a.state === 'active' || a.managed) && accAdmins() <= 1;
@@ -2705,6 +2705,27 @@ function accRowOf(a, A) {
   return tr;
 }
 
+// #387 : « réseaux privés autorisés » par compte (admin seul : la page Comptes l'est). Valeur du compte = `allowPrivate` ; le global `defaults.allowPrivate` (users.allowPrivateNetworks)
+// vaut pour tous (case cochée et grisée) ; effectif = global OU compte. Méthode R1 accountSetAllowPrivate {id, allow} ; jamais modifiable par l'utilisateur lui-même.
+function accPrivState(a, A) {
+  const glob = !!(A.defaults && A.defaults.allowPrivate), own = !!a.allowPrivate;
+  return { glob, own, checked: glob || own, editable: !!a.id && !glob && !(a.state === 'pending' || a.state === 'rejected' || a.state === 'revoked'), applies: a.managed || a.state === 'active' || a.state === 'suspended' };
+}
+function accPrivCell(a, A) {
+  const td = el('td', 'acpriv'), v = accPrivState(a, A);
+  if (!v.applies) { td.className += ' dim'; td.textContent = '—'; return td; }
+  const cb = el('input'); cb.type = 'checkbox'; cb.checked = v.checked; cb.disabled = !v.editable;
+  cb.setAttribute('aria-label', 'Réseaux privés autorisés pour ' + accName(a));
+  cb.title = v.glob ? 'autorisé pour tous les comptes par le réglage global (users.allowPrivateNetworks)' : !a.id ? 'identité GitHub pas encore résolue : option non réglable' : v.own ? 'adresses privées admises pour ce compte' : 'adresses privées refusées (suit le réglage global, désactivé)';
+  cb.onclick = (e) => e.stopPropagation();
+  cb.onchange = async () => {
+    const want = cb.checked; cb.disabled = true;
+    try { await accDone(await accCall('accountSetAllowPrivate', { id: a.id, allow: want }), accSt()); }
+    catch (err) { cb.checked = !want; cb.disabled = false; flash('⚠ ' + (err && err.message ? err.message : 'refusé')); }
+  };
+  td.appendChild(cb); if (v.glob) td.appendChild(el('span', 'hint', ' global'));
+  return td;
+}
 function accHistory(a) {
   accDialog('Historique — ' + accName(a), (c) => {
     if (a.id) c.body.appendChild(el('div', 'acid', a.id));
