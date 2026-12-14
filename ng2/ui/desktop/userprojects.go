@@ -960,6 +960,7 @@ func (u *userSpace) precheckCreate(a userProjArgs, id string) map[string]any {
 
 // finishCreate : arbre relu, projet ouvert (comme l'admin : le projet créé est lancé aussitôt).
 func (u *userSpace) finishCreate(id string) (any, error) {
+	u.traceCreated(id)
 	u.invalidate()
 	r, err := u.openUserProject(id)
 	u.pushState()
@@ -971,6 +972,27 @@ func (u *userSpace) finishCreate(id string) (any, error) {
 		return m, nil
 	}
 	return map[string]any{"ok": true, "path": id}, nil
+}
+
+// traceCreated : le projet vient d'être CRÉÉ (l'objet existe) — sa trace est rangée tout de suite. Sans elle, une sonde en échec juste après (lecture des objets
+// du backend en erreur intermittente) ne rend aucune ligne pour un projet neuf, qui disparaît de l'arbre puis revient ; avec elle, il reste visible
+// (✕ « injoignable ») jusqu'à la sonde suivante.
+func (u *userSpace) traceCreated(id string) {
+	bn, cat, name, err := core.ParseUserProjectID(id)
+	if err != nil {
+		return
+	}
+	es, _, _ := u.engines()
+	e, ok := es[bn]
+	if !ok || e.B.Type == "host" {
+		return // backend local : pas de trace de conteneur
+	}
+	undoneMu.Lock()
+	defer undoneMu.Unlock()
+	if _, undone := undoneAt.Load(undoneKey(u.sp.ID, bn, cat, name)); undone {
+		return // création défaite entre-temps : sa trace ne revient pas
+	}
+	_ = u.sp.RecordTrace(core.Trace{Backend: bn, Kind: e.B.Type, Object: e.ObjectName(cat, name), Project: name, Category: cat})
 }
 
 // ── création asynchrone (source git) ────────────────────────────────────────
