@@ -405,13 +405,13 @@ async function stText(kind) {
   // l'éditeur peut être indisponible dans cet espace : message propre dans la fenêtre des réglages, jamais d'exception ni de fenêtre perdue
   try { await call('configFiles', { path: project || '' }); } catch (e) { flash('⚠ Éditeur YAML : ' + stErrText(e)); return; }
   stClose(true);
-  try { await configEditor(project, kind || ''); } catch (e) { flash('⚠ Éditeur YAML : ' + stErrText(e)); return; }
+  try { await configEditor(project, kind || ''); } catch (e) { flash('⚠ Éditeur YAML : ' + stErrText(e)); await openSettings(project, from); return; } // fenêtre des réglages rouverte : jamais perdue
   CE.fromPage = from; // retour « ← Réglages » sur la rubrique d'où l'on vient
 }
 
 // confirmation intégrée à la fenêtre des réglages (composant accDialog) : jamais de confirm() natif, qui bloque la page
 function stAsk(text, okLabel, fn) {
-  accDialog('Confirmation', (c) => { c.body.appendChild(el('p', '', text)); c.ok(okLabel || 'Supprimer', 'danger', async () => { fn(); }); });
+  accDialog('Confirmation', (c) => { c.body.appendChild(el('p', '', text)); c.ok(okLabel || 'Supprimer', 'danger', async () => fn()); }); // la promesse de l'action est attendue : boîte ouverte pendant l'action, erreur affichée dans la boîte (accDialog)
 }
 // Saisies en cours des encadrés ssh / kubeconfig : mémoire de la page seulement (ni ST, ni prefs, ni journal), le
 // temps que la fiche soit reconstruite (stPoll) ; effacées à l'envoi (finally), à Annuler et à la fermeture.
