@@ -152,7 +152,7 @@ serveur : `{ok:false, code:"mode"}`. Codes d'erreur communs : `unknown` (identit
 
 | Méthode | Arguments | Réponse |
 |---|---|---|
-| `accountList` | `{state?: "all"\|"pending"\|"active"\|"suspended"\|"rejected"\|"revoked"\|"helm"}` | `{accounts: [Account], counts: {pending, active, suspended, rejected, revoked, helm}, registration: bool, maxPending, defaults: {maxProjects, maxRunning}, error?}` |
+| `accountList` | `{state?: "all"\|"pending"\|"active"\|"suspended"\|"rejected"\|"revoked"\|"helm"}` | `{accounts: [Account], counts: {pending, active, suspended, rejected, revoked, helm}, registration: bool, allowPrivateGlobal: bool, maxPending, defaults: {maxProjects, maxRunning}, error?}` |
 | `accountDecide` | `{id, decision: "accept"\|"reject", role?: "user"\|"admin", limits?: {maxProjects?, maxRunning?}, reason?}` | `{ok, account}` |
 | `accountSetRole` | `{id, role}` | `{ok, account}` |
 | `accountSetState` | `{id, state: "suspended"\|"active", reason?}` | `{ok, account, stopped?: [Stop]}` (`stopped` à la suspension, §7) |
@@ -272,5 +272,5 @@ l'audit. Aucune de ces lignes n'est agrégée.
 - **Portée** : uniquement les plages privées déjà gouvernées par le réglage global (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`, noms internes). Loopback, link-local,
   métadonnées, multicast et plages réservées restent TOUJOURS refusés. Lue à chaque contrôle (ajout, enregistrement, test, revérification avant chaque appel) :
   la retirer refuse l'appel suivant.
-- **Message** du refus : texte uniforme + « réseau privé : réglage users.allowPrivateNetworks ou option du compte, à demander à l'administrateur ».
+- **Global exposé** : `accountList.allowPrivateGlobal` (racine) = `users.allowPrivateNetworks`. **Message** du refus (identique pour toutes les causes, aucun oracle) : texte uniforme + « sinon voir users.allowPrivateNetworks ou l'option du compte, auprès de l'administrateur ».
 - **Journal** : `account.allowPrivate` (acteur, compte, `global|true|false → …`), sans secret.

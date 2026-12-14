@@ -82,7 +82,7 @@ var (
 )
 
 // HostRefusalHint : texte ajouté au message d'un refus de forme ou de plage (le même pour toutes les causes).
-const HostRefusalHint = " (attendu : tcp://nom-public:port — Internet public seulement ; réseau privé : réglage users.allowPrivateNetworks ou option du compte, à demander à l'administrateur)"
+const HostRefusalHint = " (attendu : tcp://nom-public:port — Internet public seulement ; sinon voir users.allowPrivateNetworks ou l'option du compte, auprès de l'administrateur)"
 
 // userHostResolver : résolveur du launcher (défaut : net.DefaultResolver) ; userHostCacheTTL : durée du cache de résolution (D1).
 var (

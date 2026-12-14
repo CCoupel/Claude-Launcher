@@ -179,7 +179,8 @@ func (w *webBridge) accountList(raw json.RawMessage) any {
 	}
 	_ = snap
 	out := map[string]any{"ok": true, "accounts": list, "counts": counts, "registration": core.RegistrationOpen(), "maxPending": core.MaxPending(),
-		"defaults": map[string]int{"maxProjects": core.UserMaxProjects(), "maxRunning": core.UserMaxRunning()}}
+		"defaults":           map[string]int{"maxProjects": core.UserMaxProjects(), "maxRunning": core.UserMaxRunning()},
+		"allowPrivateGlobal": core.UsersAllowPrivate()}
 	if err != nil {
 		out["error"] = core.RefusalRegistry
 	}
