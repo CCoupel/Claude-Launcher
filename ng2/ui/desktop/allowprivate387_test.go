@@ -197,8 +197,8 @@ func TestAllowPrivate387ListAndAudit(t *testing.T) {
 	}
 	// valeur globale exposée à l'admin (case « suit le global » de la page Comptes)
 	_, _, lres := ed255Do(t, s, "ccoupel", "accountList", map[string]any{})
-	if d, _ := lres["defaults"].(map[string]any); d == nil || d["allowPrivate"] != false {
-		t.Errorf("accountList.defaults.allowPrivate = %v, false attendu (global désactivé)", lres["defaults"])
+	if lres["allowPrivateGlobal"] != false {
+		t.Errorf("accountList.allowPrivateGlobal = %v, false attendu (global désactivé)", lres["allowPrivateGlobal"])
 	}
 	// ligne d'audit dédiée : « ancienne → nouvelle », ici « global → true » (pas de valeur antérieure propre au compte)
 	dedicated := false
