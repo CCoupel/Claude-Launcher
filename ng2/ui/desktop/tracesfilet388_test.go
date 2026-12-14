@@ -3,9 +3,12 @@ package desktop
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"claude-launcher-ng2/core"
 )
 
 // #388 — une ligne vue par une sonde ne disparaît plus parce que traces.json ne s'écrit ou ne se lit plus : l'échec est audité (catégorie seule) et la ligne reste.
@@ -287,5 +290,20 @@ func TestBackendsRepriseBornee388(t *testing.T) {
 	}
 	if len(h.backendsErrors388()) == 0 {
 		t.Error("audit backends.error absent")
+	}
+}
+
+// Plafond du filet mémoire : jamais de croissance sans borne (traces en échec).
+func TestFiletTracesPlafonne388(t *testing.T) {
+	h := tr388Start(t)
+	breakTraces388(t, h, "dir")
+	for i := 0; i < memFiletMax+50; i++ {
+		h.u.recordTrace(core.Trace{Backend: "d", Kind: "docker", Object: "o", Project: "p" + strconv.Itoa(i), Category: "cat"})
+	}
+	h.u.proj.mu.Lock()
+	n := len(h.u.proj.trFailed)
+	h.u.proj.mu.Unlock()
+	if n != memFiletMax {
+		t.Errorf("trFailed : %d entrées (plafond %d)", n, memFiletMax)
 	}
 }

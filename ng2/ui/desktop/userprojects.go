@@ -1881,6 +1881,9 @@ func (u *userSpace) teamAgentSetUser(client string, a userProjArgs, raw json.Raw
 	return res, nil
 }
 
+// memFiletMax : plafond de chaque filet mémoire (traces en échec, dernière liste de traces, dernière liste de backends) — jamais de croissance sans borne.
+const memFiletMax = 1000
+
 // backendsStaleMax : durée maximale de la reprise de la dernière liste de backends valide quand backends.yaml reste illisible (au-delà : liste vide, comme sans reprise).
 var backendsStaleMax = 10 * time.Minute
 
@@ -1930,7 +1933,7 @@ func (u *userSpace) enginesRead() (map[string]core.Engine, []core.BackendConf, e
 	es, bs, err := u.engines()
 	if err == nil {
 		u.proj.mu.Lock()
-		u.proj.bsLast, u.proj.bsLastAt = append([]core.BackendConf(nil), bs...), time.Now()
+		u.proj.bsLast, u.proj.bsLastAt = append([]core.BackendConf(nil), bs[:min(len(bs), memFiletMax)]...), time.Now()
 		u.proj.mu.Unlock()
 		return es, bs, nil
 	}
@@ -2015,7 +2018,9 @@ func (u *userSpace) recordTrace(t core.Trace) {
 		u.proj.trFailed = map[string]core.Trace{}
 	}
 	t.LastSeen = time.Now().UTC()
-	u.proj.trFailed[id] = t
+	if _, known := u.proj.trFailed[id]; known || len(u.proj.trFailed) < memFiletMax {
+		u.proj.trFailed[id] = t
+	}
 	u.proj.mu.Unlock()
 	u.traceFailed("record", t.Backend, err)
 }
@@ -2027,7 +2032,7 @@ func (u *userSpace) loadTraces() []core.Trace {
 	if err != nil {
 		ts = append([]core.Trace(nil), u.proj.trLast...)
 	} else {
-		u.proj.trLast = append([]core.Trace(nil), ts...)
+		u.proj.trLast = append([]core.Trace(nil), ts[:min(len(ts), memFiletMax)]...)
 	}
 	have := map[string]bool{}
 	for _, t := range ts {
