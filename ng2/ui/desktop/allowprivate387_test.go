@@ -116,6 +116,8 @@ func TestAllowPrivate387OnlyAdminSetsIt(t *testing.T) {
 		raw, e, res := ed255Do(t, s, "alice", allowPrivateMethod387, map[string]any{"id": target, "allow": true})
 		if _, refused := ed255Refusal(res, e); !refused || res["ok"] == true {
 			t.Errorf("alice pose l'option sur %s : %s (refus attendu)", target, raw)
+		} else if res["forbidden"] != "admin" { // règle R1 : refus d'un non-admin = {ok:false, forbidden:"admin"}, distinct d'une erreur de forme
+			t.Errorf("alice sur %s : refus %s, « forbidden: admin » (R1) attendu", target, raw)
 		}
 	}
 	if ok, _ := try387(t, s, "alice", private387); ok {
@@ -192,6 +194,21 @@ func TestAllowPrivate387ListAndAudit(t *testing.T) {
 	}
 	if a := list(); a == nil || a[allowPrivateField387] != true {
 		t.Errorf("accountList après pose : %v", a)
+	}
+	// valeur globale exposée à l'admin (case « suit le global » de la page Comptes)
+	_, _, lres := ed255Do(t, s, "ccoupel", "accountList", map[string]any{})
+	if d, _ := lres["defaults"].(map[string]any); d == nil || d["allowPrivate"] != false {
+		t.Errorf("accountList.defaults.allowPrivate = %v, false attendu (global désactivé)", lres["defaults"])
+	}
+	// ligne d'audit dédiée : « ancienne → nouvelle », ici « global → true » (pas de valeur antérieure propre au compte)
+	dedicated := false
+	for _, l := range s.auditLines(t) {
+		if r, _ := l["reason"].(string); l["method"] == "account.allowPrivate" && l["ok"] == true && strings.Contains(r, "global") && strings.Contains(r, "→") && strings.Contains(r, "true") {
+			dedicated = l["target"] == "github-1111" && l["user"] == "ccoupel"
+		}
+	}
+	if !dedicated {
+		t.Errorf("aucune ligne d'audit account.allowPrivate « global → true » (cible github-1111, auteur ccoupel) : %v", s.auditLines(t))
 	}
 	found := false
 	for _, l := range s.auditLines(t) {
