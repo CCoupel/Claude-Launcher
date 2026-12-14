@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
-## [8.1.1] — à publier
+## [8.1.1] — publié 2026-12-14
 
 Détail des contrats : `contracts/CHANGELOG.md` (entrée `20261214`). Passage : [`docs/migration-v8.md`](docs/migration-v8.md).
 
