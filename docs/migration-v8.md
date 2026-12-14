@@ -128,8 +128,23 @@ chiffrés : `migrate vault --decrypt` d'abord, puis redescendre. Ne pas relancer
 - **État d'interface** : la sélection, la carte rafraîchie et l'équipe sont propres à chaque navigateur (cookie
   `cl_client`) ; la fenêtre native est son propre client. Deux onglets d'un même navigateur partagent leur sélection.
 
+## Pièges relevés à l'installation (claude-prod)
+
+- **GitHub App — permission e-mail** : la permission « Email addresses » doit être en **Read-only** (sinon l'identité
+  de la connexion n'est pas complète). À vérifier dans Settings › Developer settings › GitHub Apps.
+- **Dossier de données** : propriétaire **1000:1000** (uid du launcher dans le chart), sinon l'écriture échoue au démarrage.
+- **Volume MooseFS statique** : `storageClassName: ""` et `volumeAttributes.mfsSubDir` renseigné. Sans cela, le compagnon
+  de fichiers reste en `FailedAttachVolume`.
+- **Backend k8s d'un utilisateur** : kubeconfig obligatoire, plus `namespace` et `pvc` (PVC RWX **créé par
+  l'utilisateur**, le launcher ne le crée pas). Détail : `contracts/user-backends.md` §4 et §4 bis.
+- **Réseaux privés** (v8.1.1) : `users.allowPrivateNetworks` ou la case « Réseaux privés » du compte, à décider
+  explicitement (`contracts/accounts.md` §10).
+
 ## Points ouverts
 
 - **Réserve connue** : `migrate --check` n'a été répété que sur une copie structurelle de PROD (accepté en l'état par
   l'utilisateur). Pas encore de répétition sur la copie réelle (snapshot, `users/`, `backends.yaml`).
 - Constats d'audit LOT-1 (TOCTOU mineurs, non bloquants) : `security-lot1.md`.
+- Flake #225 / #382 (test instable, non corrigé en 8.1.1).
+- `confirm()` natifs restants (Réglages `settings.js`, éditeur YAML `app.js`).
+- Message « verrou tenu ailleurs » trompeur quand l'écriture échoue en `EACCES`.
