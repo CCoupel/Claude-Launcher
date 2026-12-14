@@ -203,7 +203,7 @@ une CA interne cert-manager dont le certificat public est installé sur les post
 (GitHub App) par environnement, avec son Secret (`client-id`, `client-secret`) dans le namespace, créé avant l'installation.
 
 ```bash
-VERSION=8.0.0
+VERSION=8.1.0
 TAG=v$VERSION
 DIGEST=$(sed -nE 's/.*@(sha256:[0-9a-f]+).*/\1/p' claude-launcher-image-$TAG.digest)   # empreinte jointe à la release
 CHART=oci://ghcr.io/ccoupel/charts/claude-launcher
