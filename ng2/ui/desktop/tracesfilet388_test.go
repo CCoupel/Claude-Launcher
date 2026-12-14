@@ -129,3 +129,72 @@ func TestTracesEcritureEnErreurGardeLaLigne388(t *testing.T) {
 		t.Errorf("reste en mémoire après écriture réussie : %d", n)
 	}
 }
+
+func (h *ub259) backendsErrors388() []string {
+	var out []string
+	for _, e := range h.auditAll() {
+		if e.Method == "backends.error" {
+			out = append(out, e.Err+"/"+e.Reason+"/"+e.Target)
+		}
+	}
+	return out
+}
+
+// backends.yaml illisible un instant (ici : un dossier, lecture en erreur) après une lecture valide : l'arbre garde ses lignes (dernière liste valide), l'échec est audité une fois
+// (catégorie seule). Le fichier REVENU (valide) : plus de reprise, plus d'audit.
+func TestBackendsLectureEnErreurGardeLArbre388(t *testing.T) {
+	h := tr388Start(t)
+	h.read(time.Minute)
+	if !h.has388(t) {
+		t.Fatal("ligne absente d'une lecture valide")
+	}
+	p := h.u.sp.BackendsPath()
+	good, _ := os.ReadFile(p)
+	_ = os.Remove(p)
+	if err := os.Mkdir(p, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.read(time.Minute)
+	if !h.has388(t) {
+		t.Fatal("l'arbre s'est VIDÉ sur une lecture transitoire en erreur de backends.yaml")
+	}
+	h.has388(t)
+	got := h.backendsErrors388()
+	if len(got) != 1 || !strings.HasPrefix(got[0], "es/") {
+		t.Errorf("audit backends.error : une fois, catégorie « es » : %v", got)
+	}
+	_ = os.Remove(p)
+	if err := os.WriteFile(p, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.read(time.Minute)
+	if !h.has388(t) {
+		t.Error("ligne absente après le retour du fichier")
+	}
+}
+
+// Pas de fantôme : backends.yaml SUPPRIMÉ ou vidé par l'utilisateur est une liste vide VALIDE (aucune erreur, aucune reprise) — l'arbre se vide comme avant.
+func TestBackendsSupprimesParLUtilisateurPasDeFantome388(t *testing.T) {
+	for _, how := range []string{"absent", "vide"} {
+		t.Run(how, func(t *testing.T) {
+			h := tr388Start(t)
+			h.read(time.Minute)
+			if !h.has388(t) {
+				t.Fatal("ligne absente d'une lecture valide")
+			}
+			p := h.u.sp.BackendsPath()
+			if how == "absent" {
+				_ = os.Remove(p)
+			} else if err := os.WriteFile(p, []byte("backends: {}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h.read(time.Minute)
+			if h.has388(t) {
+				t.Error("ligne fantôme : backends supprimés/vidés par l'utilisateur mais la dernière liste a servi")
+			}
+			if got := h.backendsErrors388(); len(got) != 0 {
+				t.Errorf("audit backends.error pour une déclaration légitimement vide : %v", got)
+			}
+		})
+	}
+}

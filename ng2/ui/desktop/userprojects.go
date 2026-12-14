@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -80,7 +81,8 @@ type userProjects struct {
 	// filet des traces (#388) : jamais de ligne qui disparaît parce que traces.json ne s'écrit ou ne se lit plus
 	trFailed map[string]core.Trace // traces vues par une sonde dont l'écriture sur disque a ÉCHOUÉ (retirées dès qu'une écriture réussit)
 	trLast   []core.Trace          // dernière liste lue sans erreur (reprise quand la lecture échoue)
-	trAudit  map[string]time.Time  // dernier audit « trace.error » par (opération, catégorie)
+	trAudit  map[string]time.Time  // dernier audit « trace.error » / « backends.error » par (opération, catégorie)
+	bsLast   []core.BackendConf    // dernière liste de backends lue sans erreur (reprise de la découverte quand backends.yaml est illisible)
 }
 
 // undoneAt : (uid, backend, catégorie, projet) → instant où la création a été défaite. Commun à toutes les instances de l'espace d'un uid (elles peuvent être recréées pendant la durée d'une création) : une lecture commencée avant cet instant n'en range pas la trace.
@@ -123,7 +125,7 @@ func (u *userSpace) engines() (map[string]core.Engine, []core.BackendConf, error
 
 // discover : projets découverts par backend (cache), trace mise à jour pour chaque découverte réussie. force : relecture immédiate.
 func (u *userSpace) discover(force bool) (map[string]*userDisc, []core.BackendConf) {
-	es, bs, err := u.engines()
+	es, bs, err := u.enginesRead()
 	if err != nil {
 		return map[string]*userDisc{}, nil
 	}
@@ -1890,14 +1892,13 @@ func traceErrKind(err error) string {
 	return "es"
 }
 
-// traceFailed : l'échec est dit (audit, une fois par fenêtre) — jamais ignoré en silence (#388).
-func (u *userSpace) traceFailed(op, backend string, err error) {
-	kind := traceErrKind(err)
+// auditFailure : l'échec est dit (audit « <method> », catégorie seule, une fois par (opération, catégorie) et par fenêtre) — jamais ignoré en silence (#388).
+func (u *userSpace) auditFailure(method, op, target, kind string) {
 	u.proj.mu.Lock()
 	if u.proj.trAudit == nil {
 		u.proj.trAudit = map[string]time.Time{}
 	}
-	k := op + "\x00" + kind
+	k := method + "\x00" + op + "\x00" + kind
 	if at, ok := u.proj.trAudit[k]; ok && time.Since(at) < traceAuditWindow {
 		u.proj.mu.Unlock()
 		return
@@ -1905,8 +1906,47 @@ func (u *userSpace) traceFailed(op, backend string, err error) {
 	u.proj.trAudit[k] = time.Now()
 	u.proj.mu.Unlock()
 	if u.audit != nil {
-		u.audit(core.AuditEntry{User: u.login, Role: core.RoleUser, Method: "trace.error", Target: backend, Err: kind, Reason: "op=" + op})
+		u.audit(core.AuditEntry{User: u.login, Role: core.RoleUser, Method: method, Target: target, Err: kind, Reason: "op=" + op})
 	}
+}
+
+func (u *userSpace) traceFailed(op, backend string, err error) {
+	u.auditFailure("trace.error", op, backend, traceErrKind(err))
+}
+
+// enginesRead : engines() pour la LECTURE de l'arbre (découverte). Lecture de la déclaration en erreur (E/S, fichier invalide) : la dernière liste valide sert et l'échec est audité
+// (« backends.error ») — l'arbre ne se vide pas sur une lecture transitoire. Un fichier ABSENT ou vidé par l'utilisateur n'est pas une erreur (liste vide valide) : aucun fantôme.
+func (u *userSpace) enginesRead() (map[string]core.Engine, []core.BackendConf, error) {
+	es, bs, err := u.engines()
+	if err == nil {
+		u.proj.mu.Lock()
+		u.proj.bsLast = append([]core.BackendConf(nil), bs...)
+		u.proj.mu.Unlock()
+		return es, bs, nil
+	}
+	u.proj.mu.Lock()
+	last := append([]core.BackendConf(nil), u.proj.bsLast...)
+	u.proj.mu.Unlock()
+	kind := "invalide"
+	var pe *fs.PathError
+	switch {
+	case errors.Is(err, os.ErrPermission):
+		kind = "droits"
+	case errors.As(err, &pe):
+		kind = "es"
+	}
+	u.auditFailure("backends.error", "load", "", kind)
+	if len(last) == 0 {
+		return nil, nil, err
+	}
+	m := map[string]core.Engine{}
+	for i := range last {
+		last[i] = last[i].WithGate(u.gateOf())
+		if e, ok := core.EngineOf(last[i]); ok {
+			m[last[i].Name] = e
+		}
+	}
+	return m, last, nil
 }
 
 // recordTrace : range la trace d'un projet vu. Écriture en échec : l'échec est audité et la trace est gardée EN MÉMOIRE (rows la montre tant que le disque ne répond pas).
