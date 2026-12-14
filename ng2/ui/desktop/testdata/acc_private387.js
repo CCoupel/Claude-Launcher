@@ -42,7 +42,7 @@ check('pastille : une case pour un compte suspendu', () => assert.ok(box(accPriv
   calls.length = 0; flashes.length = 0; reply = { ok: false, code: 'registry', msg: 'registre des comptes illisible' };
   const td2 = accPrivCell(acc({ allowPrivate: false }), A(false)), b2 = box(td2); b2.checked = true; await b2.onchange();
   try { assert.ok(b2.checked === false && !b2.disabled && /illisible/.test(flashes[0])); } catch (e) { ko++; console.log('KO refus : case rétablie et message —', e.message); }
-  const src = fs.readFileSync(process.argv[2], 'utf8'); const at = src.indexOf('function accPrivCell('); const end = src.indexOf('\n}\n', at);
+  const src = fs.readFileSync(process.argv[2], 'utf8'); const at = src.indexOf('function accPrivCell('); let end = -1, d = 0; for (let k = src.indexOf('{', at); k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && --d === 0) { end = k + 1; break; } } // accolades (indépendant des fins de ligne CRLF d'un poste Windows)
   try { assert.ok(!/innerHTML/.test(src.slice(at, end))); } catch (e) { ko++; console.log('KO innerHTML'); }
   if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
 })();
