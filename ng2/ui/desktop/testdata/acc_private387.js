@@ -20,18 +20,21 @@ const { accPrivState, accPrivCell, accSt } = ctx.__t;
 let ko = 0; const check = (n, f) => { try { f(); } catch (e) { ko++; console.log('KO', n, '—', e.message); } };
 const box = (td) => td.children.find((c) => c.tag === 'input');
 const acc = (o) => Object.assign({ id: 'github-7720154', login: 'bob42', state: 'active', role: 'user', limits: {}, history: [] }, o);
-const A = (g) => ({ defaults: { maxProjects: 30, maxRunning: 5, allowPrivate: g } });
+const A = (g) => ({ defaults: { maxProjects: 30, maxRunning: 5 }, allowPrivateGlobal: g }); // forme : accountList {accounts, defaults, allowPrivateGlobal} ; allowPrivate ABSENT = suit le global
 check('compte actif, global faux, option fausse : case décochée et modifiable', () => { const b = box(accPrivCell(acc({ allowPrivate: false }), A(false))); assert.ok(b && b.type === 'checkbox' && !b.checked && !b.disabled); });
 check('option du compte vraie : cochée', () => assert.ok(box(accPrivCell(acc({ allowPrivate: true }), A(false))).checked));
 check('global vrai : cochée et grisée, « global » dit', () => { const td = accPrivCell(acc({ allowPrivate: false }), A(true)); const b = box(td); assert.ok(b.checked && b.disabled && /global/.test(td.text()) && /users\.allowPrivateNetworks/.test(b.title)); });
 check('compte Helm : modifiable (comme les limites)', () => assert.ok(!box(accPrivCell(acc({ managed: 'helm-user' }), A(false))).disabled));
 check('identité non résolue (id vide) : grisée', () => assert.ok(box(accPrivCell(acc({ managed: 'helm-user', id: '' }), A(false))).disabled));
 check('en attente / refusé / révoqué : pas de case', () => { for (const st of ['pending', 'rejected', 'revoked']) assert.strictEqual(box(accPrivCell(acc({ state: st }), A(false))), undefined, st); });
+check('allowPrivate absent : non coché', () => { const a = acc({}); assert.ok(!('allowPrivate' in a)); assert.ok(!box(accPrivCell(a, A(false))).checked); });
 check('pastille : une case pour un compte suspendu', () => assert.ok(box(accPrivCell(acc({ state: 'suspended' }), A(false)))));
 (async () => {
   calls.length = 0; reply = { ok: true, account: acc({ allowPrivate: true }) }; accSt().list = [];
   const td = accPrivCell(acc({ allowPrivate: false }), A(false)), b = box(td); b.checked = true; await b.onchange();
   try { assert.strictEqual(JSON.stringify(calls[0]), JSON.stringify(['accountSetAllowPrivate', { id: 'github-7720154', allow: true }])); } catch (e) { ko++; console.log('KO appel —', e.message); }
+  calls.length = 0; reply = { ok: true }; const td3 = accPrivCell(acc({ allowPrivate: true }), A(false)), b3 = box(td3); b3.checked = false; await b3.onchange();
+  try { assert.strictEqual(JSON.stringify(calls[0]), JSON.stringify(['accountSetAllowPrivate', { id: 'github-7720154', allow: null }])); } catch (e) { ko++; console.log('KO décocher = null —', e.message); }
   calls.length = 0; flashes.length = 0; reply = { ok: false, code: 'registry', msg: 'registre des comptes illisible' };
   const td2 = accPrivCell(acc({ allowPrivate: false }), A(false)), b2 = box(td2); b2.checked = true; await b2.onchange();
   try { assert.ok(b2.checked === false && !b2.disabled && /illisible/.test(flashes[0])); } catch (e) { ko++; console.log('KO refus : case rétablie et message —', e.message); }
