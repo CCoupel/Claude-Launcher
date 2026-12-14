@@ -35,9 +35,9 @@ Tests : `cd ng2 && go test ./ui/desktop -run AllowPrivate387 -race -count=1 && G
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | B : Réglages › Backends › ajouter un backend docker `tcp://10.0.0.5:2376` | Refus « adresse non autorisée pour un utilisateur … » ; le message cite `users.allowPrivateNetworks` **et** l'option du compte ; rien d'enregistré | QUALIF en 8.1.0.8 : correctif #387 (8.1.1) non déployé, scénario non jouable. Contrat couvert par TestAllowPrivate387* (refus, message sans oracle) | N/T |
-| 2 | B : explorer Réglages et l'espace utilisateur | Aucune case ni aucun réglage « réseaux privés » modifiable par B ; pas de page Comptes | Idem (non déployé) | N/T |
-| 3 | Console du navigateur | Aucune erreur JavaScript | Idem (non déployé) | N/T |
+| 1 | B : Réglages › Backends › ajouter un backend docker `tcp://10.0.0.5:2376` | Refus « adresse non autorisée pour un utilisateur … » ; le message cite `users.allowPrivateNetworks` **et** l'option du compte ; rien d'enregistré | QUALIF 8.1.1.2, session ccoupel (utilisateur) : backend docker `tcp://10.0.0.5:2376` **accepté et enregistré** (capture `_work/test-plan/evidence/387-backend-prive-accepte-global-true.jpg`). Cause : le StatefulSet QUALIF porte `CL_USERS_ALLOW_PRIVATE=true` (global autorisé) ; un backend privé existant (192.168.1.218) y fonctionne déjà. Pas de refus à observer : précondition du scénario (global false) non remplie ; comportement conforme à « le global fonctionne toujours » (TestAllowPrivate387GlobalStillWorks). Entrée de test retirée ensuite (état d'origine restauré) | N/T (précondition) |
+| 2 | B : explorer Réglages et l'espace utilisateur | Aucune case ni aucun réglage « réseaux privés » modifiable par B ; pas de page Comptes | Réglages utilisateur : Backends, Pools, Défauts, Launcher, Conteneurs ; aucun réglage ni case « réseaux privés », aucune page Comptes | OK |
+| 3 | Console du navigateur | Aucune erreur JavaScript | Aucune erreur JS pendant les étapes 1-2 ; une exception « configFiles : indisponible dans votre espace » (app.js:2848 configEditor ← settings.js:406 stText) levée par le clic sur « Éditer en YAML » (bouton visible mais interdit à l'utilisateur) : hors #387, à signaler | OK avec réserve |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -69,7 +69,7 @@ Tests : `cd ng2 && go test ./ui/desktop -run AllowPrivate387 -race -count=1 && G
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Après le scénario 3 : `kubectl -n claude-qualif exec … cat users/registry.json` (champ du compte B, sans autre donnée) | La valeur de l'option figure sur le compte B seul (absente = suit le global) | Dépend du scénario 3 (HUMAIN, non joué) et du déploiement 8.1.1 | N/T |
+| 1 | Après le scénario 3 : `kubectl -n claude-qualif exec … cat users/registry.json` (champ du compte B, sans autre donnée) | La valeur de l'option figure sur le compte B seul (absente = suit le global) | Dépend du scénario 3 (HUMAIN : admin@local, non joué, aucun mot de passe saisi) | N/T |
 | 2 | Journal d'audit du launcher | Lignes du changement : qui (admin), compte cible, ancienne et nouvelle valeur ; aucun jeton ni secret | Idem | N/T |
 
 **Verdict** : [ ] PASS  [ ] FAIL
