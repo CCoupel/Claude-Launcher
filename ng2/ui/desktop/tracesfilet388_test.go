@@ -1,0 +1,131 @@
+package desktop
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// #388 — une ligne vue par une sonde ne disparaît plus parce que traces.json ne s'écrit ou ne se lit plus : l'échec est audité (catégorie seule) et la ligne reste.
+func tr388Start(t *testing.T) *ub259 {
+	t.Helper()
+	h := ub259Start(t)
+	es, _, err := h.u.engines()
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj := es["d"].ObjectName("cat", "proj")
+	line := obj + "|running|img|cl.launcher=ng2,cl.user=github-259,cl.backend=d,cl.category=cat,cl.project=proj\n"
+	script := `#!/bin/sh
+[ "$1" = "-H" ] && shift 2
+case "$1" in
+  ps) if [ -f "` + h.dir + `/psfail" ]; then echo boom >&2; exit 1; fi; printf '%s' '` + line + `' ;;
+esac
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(h.dir, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func (h *ub259) has388(t *testing.T) bool {
+	t.Helper()
+	for _, r := range h.u.rows() {
+		if r.Name == "proj" {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *ub259) traceErrors388() []string {
+	var out []string
+	for _, e := range h.auditAll() {
+		if e.Method == "trace.error" {
+			out = append(out, e.Err+"/"+e.Reason+"/"+e.Target)
+		}
+	}
+	return out
+}
+
+// breakTraces388 : traces.json devient un DOSSIER (lecture et écriture en erreur, de façon déterministe) ou un JSON corrompu.
+func breakTraces388(t *testing.T, h *ub259, how string) {
+	t.Helper()
+	p := h.u.sp.TracesPath()
+	_ = os.Remove(p)
+	if how == "dir" {
+		if err := os.Mkdir(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err := os.WriteFile(p, []byte("{ceci n'est pas du json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Lecture des traces en erreur (dossier / JSON corrompu) puis sonde en échec : la ligne reste (dernière liste valide), l'audit dit « illisible » une seule fois.
+func TestTracesLectureEnErreurGardeLaLigne388(t *testing.T) {
+	for _, how := range []string{"dir", "json"} {
+		t.Run(how, func(t *testing.T) {
+			h := tr388Start(t)
+			h.read(time.Minute)
+			if !h.has388(t) {
+				t.Fatal("ligne absente d'une sonde réussie")
+			}
+			breakTraces388(t, h, how)
+			h.fail(t, "x")
+			h.read(time.Minute)
+			if !h.has388(t) {
+				t.Fatal("la ligne a DISPARU alors que seule la lecture de traces.json échoue et que la sonde échoue")
+			}
+			h.has388(t) // une seconde lecture : toujours un seul audit par fenêtre
+			if got := h.traceErrors388(); len(got) == 0 || len(got) > 2 {
+				t.Errorf("audit trace.error attendu une fois par (opération, catégorie) : %v", got)
+			}
+			for _, g := range h.traceErrors388() {
+				if strings.Contains(g, h.u.sp.TracesPath()) || strings.Contains(g, "json:") {
+					t.Errorf("audit avec chemin ou texte brut : %s", g)
+				}
+			}
+		})
+	}
+}
+
+// Écriture des traces en erreur dès la première sonde (traces.json = dossier) : la ligne vue est gardée en mémoire et reste quand la sonde échoue.
+func TestTracesEcritureEnErreurGardeLaLigne388(t *testing.T) {
+	h := tr388Start(t)
+	breakTraces388(t, h, "dir")
+	h.read(time.Minute)
+	if !h.has388(t) {
+		t.Fatal("ligne absente d'une sonde réussie")
+	}
+	h.fail(t, "x")
+	h.read(time.Minute)
+	if !h.has388(t) {
+		t.Fatal("la ligne a DISPARU : trace jamais écrite (disque en erreur) et sonde en échec")
+	}
+	var rec bool
+	for _, g := range h.traceErrors388() {
+		rec = rec || strings.Contains(g, "op=record")
+	}
+	if !rec {
+		t.Errorf("audit trace.error op=record attendu : %v", h.traceErrors388())
+	}
+	// le disque revient : la trace est écrite à la sonde suivante, plus de reste en mémoire
+	_ = os.Remove(h.u.sp.TracesPath())
+	h.heal()
+	h.read(time.Minute)
+	if ts, _ := h.u.sp.LoadTraces(); len(ts) != 1 {
+		t.Errorf("trace non rangée après retour du disque : %v", ts)
+	}
+	h.u.proj.mu.Lock()
+	n := len(h.u.proj.trFailed)
+	h.u.proj.mu.Unlock()
+	if n != 0 {
+		t.Errorf("reste en mémoire après écriture réussie : %d", n)
+	}
+}

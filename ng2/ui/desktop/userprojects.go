@@ -77,6 +77,10 @@ type userProjects struct {
 	last            map[string][3]string // identifiant backend/catégorie/projet → couleur, organisation, masquage : derniers réglages connus (voir config())
 	soft, softAgain bool                 // invalidateSoft : une relecture de fond tourne / une autre est demandée
 	disp            map[string]dispEntry // réglages d'affichage lus (docker / podman), par objet
+	// filet des traces (#388) : jamais de ligne qui disparaît parce que traces.json ne s'écrit ou ne se lit plus
+	trFailed map[string]core.Trace // traces vues par une sonde dont l'écriture sur disque a ÉCHOUÉ (retirées dès qu'une écriture réussit)
+	trLast   []core.Trace          // dernière liste lue sans erreur (reprise quand la lecture échoue)
+	trAudit  map[string]time.Time  // dernier audit « trace.error » par (opération, catégorie)
 }
 
 // undoneAt : (uid, backend, catégorie, projet) → instant où la création a été défaite. Commun à toutes les instances de l'espace d'un uid (elles peuvent être recréées pendant la durée d'une création) : une lecture commencée avant cet instant n'en range pas la trace.
@@ -263,7 +267,7 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 				undoneMu.Unlock()
 				continue
 			}
-			_ = u.sp.RecordTrace(core.Trace{Backend: b.Name, Kind: b.Type, Object: p.Object, Project: p.Project, Category: p.Category})
+			u.recordTrace(core.Trace{Backend: b.Name, Kind: b.Type, Object: p.Object, Project: p.Project, Category: p.Category})
 			undoneMu.Unlock()
 		}
 	}
@@ -438,7 +442,7 @@ func (u *userSpace) userProjInfo(bn string, p core.UserProject, open bool) core.
 // projets ; le backend n'est qu'un attribut du projet (jamais un niveau). Découverte + trace.
 func (u *userSpace) rows() []userRow {
 	disc, bs := u.discover(false)
-	traces, _ := u.sp.LoadTraces()
+	traces := u.loadTraces()
 	type item struct {
 		cat, name, bn string
 		row           userRow
@@ -992,7 +996,7 @@ func (u *userSpace) traceCreated(id string) {
 	if _, undone := undoneAt.Load(undoneKey(u.sp.ID, bn, cat, name)); undone {
 		return // création défaite entre-temps : sa trace ne revient pas
 	}
-	_ = u.sp.RecordTrace(core.Trace{Backend: bn, Kind: e.B.Type, Object: e.ObjectName(cat, name), Project: name, Category: cat})
+	u.recordTrace(core.Trace{Backend: bn, Kind: e.B.Type, Object: e.ObjectName(cat, name), Project: name, Category: cat})
 }
 
 // ── création asynchrone (source git) ────────────────────────────────────────
@@ -1866,4 +1870,85 @@ func (u *userSpace) teamAgentSetUser(client string, a userProjArgs, raw json.Raw
 		go u.emitCardsAlso(clientKey(client), a.Path, u.cardFor(a.Path))
 	}
 	return res, nil
+}
+
+// traceAuditWindow : au plus un audit « trace.error » par (opération, catégorie) et par fenêtre.
+var traceAuditWindow = 10 * time.Minute
+
+// traceErrKind : catégorie d'une erreur de traces (jamais le chemin ni le texte brut).
+func traceErrKind(err error) string {
+	var se *json.SyntaxError
+	var ue *json.UnmarshalTypeError
+	switch {
+	case errors.Is(err, os.ErrPermission):
+		return "droits"
+	case errors.As(err, &se) || errors.As(err, &ue) || strings.HasPrefix(err.Error(), "traces.json"):
+		return "illisible"
+	case strings.HasPrefix(err.Error(), "verrou"):
+		return "verrou"
+	}
+	return "es"
+}
+
+// traceFailed : l'échec est dit (audit, une fois par fenêtre) — jamais ignoré en silence (#388).
+func (u *userSpace) traceFailed(op, backend string, err error) {
+	kind := traceErrKind(err)
+	u.proj.mu.Lock()
+	if u.proj.trAudit == nil {
+		u.proj.trAudit = map[string]time.Time{}
+	}
+	k := op + "\x00" + kind
+	if at, ok := u.proj.trAudit[k]; ok && time.Since(at) < traceAuditWindow {
+		u.proj.mu.Unlock()
+		return
+	}
+	u.proj.trAudit[k] = time.Now()
+	u.proj.mu.Unlock()
+	if u.audit != nil {
+		u.audit(core.AuditEntry{User: u.login, Role: core.RoleUser, Method: "trace.error", Target: backend, Err: kind, Reason: "op=" + op})
+	}
+}
+
+// recordTrace : range la trace d'un projet vu. Écriture en échec : l'échec est audité et la trace est gardée EN MÉMOIRE (rows la montre tant que le disque ne répond pas).
+func (u *userSpace) recordTrace(t core.Trace) {
+	id := core.UserProjectID(t.Backend, t.Category, t.Project)
+	err := u.sp.RecordTrace(t)
+	u.proj.mu.Lock()
+	if err == nil {
+		delete(u.proj.trFailed, id)
+		u.proj.mu.Unlock()
+		return
+	}
+	if u.proj.trFailed == nil {
+		u.proj.trFailed = map[string]core.Trace{}
+	}
+	t.LastSeen = time.Now().UTC()
+	u.proj.trFailed[id] = t
+	u.proj.mu.Unlock()
+	u.traceFailed("record", t.Backend, err)
+}
+
+// loadTraces : traces de l'espace pour l'arbre. Lecture en échec : audit, dernière liste valide ; les traces dont l'écriture a échoué s'y ajoutent.
+func (u *userSpace) loadTraces() []core.Trace {
+	ts, err := u.sp.LoadTraces()
+	u.proj.mu.Lock()
+	if err != nil {
+		ts = append([]core.Trace(nil), u.proj.trLast...)
+	} else {
+		u.proj.trLast = append([]core.Trace(nil), ts...)
+	}
+	have := map[string]bool{}
+	for _, t := range ts {
+		have[core.UserProjectID(t.Backend, t.Category, t.Project)] = true
+	}
+	for id, t := range u.proj.trFailed {
+		if !have[id] {
+			ts = append(ts, t)
+		}
+	}
+	u.proj.mu.Unlock()
+	if err != nil {
+		u.traceFailed("load", "", err)
+	}
+	return ts
 }
