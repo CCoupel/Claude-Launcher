@@ -110,3 +110,28 @@ func TestAllowPrivate387ValidateBackendsPerIdentity(t *testing.T) {
 		t.Error("allowPrivate racine d'un backends.yaml d'utilisateur : rubrique réservée attendue")
 	}
 }
+
+// Un compte retiré des listes Helm (entrée « managed » portant l'option et des limites) qui fait une demande repart sans octroi hérité.
+func TestAllowPrivate387RequestDropsStaleGrant(t *testing.T) {
+	r := newDevRegistry(t, "boss", "") // « ex » n'est dans aucune liste Helm : l'ancienne entrée managed est périmée
+	uid, n := "github-77", 7
+	if err := r.update(func(f *registryFile) error {
+		f.Accounts[uid] = AccountEntry{Managed: managedHelm, Login: "ex", AllowPrivate: &yes, Limits: AccountLimits{MaxProjects: &n}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e, err := r.Request(uid, "ex", "retour", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.AllowPrivate != nil || e.Limits != (AccountLimits{}) || e.State != AccountPending {
+		t.Fatalf("la nouvelle demande hérite de l'ancien octroi : %+v", e)
+	}
+	if _, err := r.DecideRequest("github-9", uid, true, "user", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if r.AllowPrivateOf(uid) {
+		t.Error("option périmée effective après acceptation")
+	}
+}

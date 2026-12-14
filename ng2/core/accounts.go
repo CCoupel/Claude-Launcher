@@ -599,6 +599,7 @@ func (r *AccountRegistry) Request(uid, login, message string, maxPending int) (A
 		}
 		now := r.now().UTC()
 		e.Managed, e.Login, e.State, e.Role = "", login, AccountPending, ""
+		e.Limits, e.AllowPrivate = AccountLimits{}, nil // nouvelle demande : jamais les limites ni l'option d'une ancienne entrée « managed » (octroi périmé, #387)
 		e.Message, e.Reason, e.DecidedBy, e.DecidedAt = cleanText(message), "", "", time.Time{}
 		e.RequestedAt = now
 		r.record(&e, uid, "request", "")
