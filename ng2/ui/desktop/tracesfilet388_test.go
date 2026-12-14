@@ -198,3 +198,94 @@ func TestBackendsSupprimesParLUtilisateurPasDeFantome388(t *testing.T) {
 		})
 	}
 }
+
+// Revue #388 (majeur) : le filet mémoire ne ressuscite JAMAIS une ligne que l'utilisateur a purgée / supprimée / dont la création a été défaite / dont le backend est retiré.
+// État de départ commun : la sonde a vu le projet pendant que traces.json est en erreur (trFailed rempli), le projet a ensuite disparu du backend.
+func ghost388(t *testing.T) *ub259 {
+	t.Helper()
+	h := tr388Start(t)
+	breakTraces388(t, h, "dir")
+	h.read(time.Minute) // sonde OK, écriture en échec : trace gardée en mémoire
+	if !h.has388(t) {
+		t.Fatal("ligne absente d'une sonde réussie")
+	}
+	h.u.proj.mu.Lock()
+	n := len(h.u.proj.trFailed)
+	h.u.proj.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("trFailed attendu à 1 entrée : %d", n)
+	}
+	return h
+}
+
+func (h *ub259) ghostGone388(t *testing.T, why string) {
+	t.Helper()
+	h.u.proj.mu.Lock()
+	nf, nl := len(h.u.proj.trFailed), len(h.u.proj.trLast)
+	h.u.proj.mu.Unlock()
+	if nf != 0 || nl != 0 {
+		t.Errorf("%s : filet mémoire non vidé (trFailed=%d trLast=%d)", why, nf, nl)
+	}
+	for _, tr := range h.u.loadTraces() {
+		if tr.Project == "proj" {
+			t.Errorf("%s : fantôme dans loadTraces : %+v", why, tr)
+		}
+	}
+}
+
+func TestFiletTracesPurgerNeRessuscitePas388(t *testing.T) {
+	h := ghost388(t)
+	h.u.loadTraces() // trLast ne contient que le disque : ici vide ; l'autre cas est couvert plus bas
+	if r, _ := h.u.projectPurge(userProjArgs{Backend: "d", Project: "proj"}); r == nil {
+		t.Fatal("projectPurge sans réponse")
+	}
+	h.ghostGone388(t, "Purger")
+}
+
+func TestFiletTracesSuppressionEtDefaiteNeRessuscitentPas388(t *testing.T) {
+	h := ghost388(t)
+	h.u.forgetTrace("d", "cat", "proj") // chemins suppression (PurgeEntries) et création défaite : même nettoyage
+	h.ghostGone388(t, "suppression / création défaite")
+}
+
+func TestFiletTracesRetraitDeBackendNeRessuscitePas388(t *testing.T) {
+	h := ghost388(t)
+	h.u.forgetBackendTraces("d")
+	h.ghostGone388(t, "retrait de backend")
+}
+
+// trLast (dernière liste LUE) ne ressuscite pas non plus une ligne purgée pendant une lecture en échec.
+func TestFiletTracesLastNeRessuscitePas388(t *testing.T) {
+	h := tr388Start(t)
+	h.read(time.Minute)
+	if !h.has388(t) { // lecture valide : trLast alimenté
+		t.Fatal("ligne absente d'une sonde réussie")
+	}
+	breakTraces388(t, h, "dir") // la lecture échoue désormais ; trLast garde la ligne
+	h.u.forgetTrace("d", "cat", "proj")
+	h.ghostGone388(t, "trLast")
+}
+
+// Reprise bornée : backends.yaml illisible au-delà de backendsStaleMax ⇒ liste vide (comme sans reprise), audit présent.
+func TestBackendsRepriseBornee388(t *testing.T) {
+	old := backendsStaleMax
+	backendsStaleMax = -time.Second // borne déjà dépassée : aucune attente
+	defer func() { backendsStaleMax = old }()
+	h := tr388Start(t)
+	h.read(time.Minute)
+	if !h.has388(t) {
+		t.Fatal("ligne absente d'une lecture valide")
+	}
+	p := h.u.sp.BackendsPath()
+	_ = os.Remove(p)
+	if err := os.Mkdir(p, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.read(time.Minute)
+	if h.has388(t) {
+		t.Error("reprise servie au-delà de la borne")
+	}
+	if len(h.backendsErrors388()) == 0 {
+		t.Error("audit backends.error absent")
+	}
+}
