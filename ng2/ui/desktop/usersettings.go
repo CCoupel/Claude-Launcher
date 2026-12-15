@@ -188,6 +188,16 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 	}
 	// LOT-2.2 : écriture par le compagnon, projet ouvert ou fermé (jamais de démarrage) ; condensé attendu = celui du fichier lu juste avant
 	write := func() map[string]any {
+		// conflit contrôlé sur le fichier TEL QUE L'INTERFACE L'A LU (YAML non converti compris), avant la conversion (#408)
+		pre, ferr := e.UserEnvFiles(p.Category, p.Project)
+		if ferr != nil {
+			return map[string]any{"ok": false, "msg": core.ScrubMessage(ferr.Error())}
+		}
+		proj0, _, hasP0 := core.UserEnvPick(pre, "env")
+		cur0 := core.UserEnvToken(proj0, hasP0)
+		if mtime != "" && mtime != cur0 || mtime == "" && hasP0 && in.Env != nil {
+			return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur0}, "msg": "le fichier env.yaml a été modifié ailleurs depuis son chargement : recharge les réglages"}
+		}
 		if k, kerr := u.sp.ApprovalKey(); kerr == nil {
 			e.ConvertUserEnv(k, p.Category, p.Project) // YAML seul : converti d'abord, l'approbation suit (#408)
 		}
@@ -202,9 +212,6 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 			sealKey = k // approuvé avant l'enregistrement : le nouveau contenu est celui que l'utilisateur vient d'écrire, il est re-scellé ; sinon (fichier modifié hors interface) l'approbation reste à donner
 		}
 		cur := core.UserEnvToken(proj, hasP)
-		if mtime != "" && mtime != cur || mtime == "" && hasP && in.Env != nil {
-			return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "le fichier env.yaml a été modifié ailleurs depuis son chargement : recharge les réglages"}
-		}
 		base := proj
 		if !hasP && p.Image != "" { // projet sans env.yaml : le fichier est créé avec l'image courante du projet (comme celui que l'admin écrit à la création)
 			base = []byte("image: " + p.Image + "\n")
