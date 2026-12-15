@@ -1417,7 +1417,19 @@ func RunWeb(addr string, open bool) error {
 			return err
 		}
 		w.auth, w.alts, w.audit = auth, alts, core.NewAudit("")
-		core.SetVaultAudit(func(e core.AuditEntry) { _ = w.audit.Record(e) }) // vault.migrate, vault.key.created (#279)
+		core.SetVaultAudit(func(e core.AuditEntry) { _ = w.audit.Record(e) })             // vault.migrate, vault.key.created (#279)
+		core.CompanionAuditHook = func(uid, event, backend string, f map[string]string) { // backend.companion.recreate (+ cause, ancien site) dans audit.jsonl (#405)
+			if f["cause"] == "" { // « ↻ Recréer » : déjà journalisé par backendCompanionRecreate
+				return
+			}
+			user := uid
+			for _, k := range companionIdentities(auth) {
+				if k.sp.ID == uid && k.login != "" {
+					user = k.login
+				}
+			}
+			_ = w.audit.Record(core.AuditEntry{User: user, Role: core.RoleUser, Method: event, Target: backend, OK: f["result"] != "failed", Reason: companionAuditReason(f)})
+		}
 		w.accounts = core.NewAccountRegistry(auth)
 		core.SetAccountPrivateLookup(w.accounts.AllowPrivateOf) // #387 : option « réseaux privés » par compte (global OU compte)
 		w.accounts.OnChange = w.revokeIdentity                  // changement d'état ou de rôle : effectif tout de suite (accounts.md §2)
@@ -1462,9 +1474,11 @@ func RunWeb(addr string, open bool) error {
 	}
 	reapStop := make(chan struct{})
 	defer close(reapStop)
-	defer w.spaces.releaseAll()                                                                                // arrêt du serveur : les terminaux des utilisateurs sont détachés, leurs boucles de rattachement arrêtées
-	go w.spaces.runReaper(reapStop)                                                                            // instances des utilisateurs libérées après 10 min sans client
-	go newCompanionSup(&w.spaces, func() []knownIdentity { return companionIdentities(w.auth) }).run(reapStop) // compagnon de chaque identité, dès le démarrage (#381)
+	defer w.spaces.releaseAll()     // arrêt du serveur : les terminaux des utilisateurs sont détachés, leurs boucles de rattachement arrêtées
+	go w.spaces.runReaper(reapStop) // instances des utilisateurs libérées après 10 min sans client
+	csup := newCompanionSup(&w.spaces, func() []knownIdentity { return companionIdentities(w.auth) })
+	core.SetBackendsChangedHook(csup.kick) // backends.yaml ou identifiant de backend écrit : passe de cette identité sous 2 s (#405)
+	go csup.run(reapStop)                  // compagnon de chaque identité, dès le démarrage (#381)
 	a := NewApp(w.emit)
 	runWebApp.Get()(a) // crochet de test : le test arrête et attend les tâches de fond de CETTE App (#270)
 	a.web = true       // le presse-papiers de cette machine n'est jamais exposé à un client web

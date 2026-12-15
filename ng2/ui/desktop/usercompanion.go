@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,12 +24,19 @@ var (
 	companionEvery = tun.Of(time.Minute)
 	poolCheckEvery = 30
 	companionFirst = tun.Of(5 * time.Second)
+	// companionKickDelay : regroupement des écritures de backends (v8.2.0, #405) — une passe au plus tard à ce délai après la première écriture d'une série.
+	companionKickDelay = tun.Of(2 * time.Second)
 )
 
 type companionRun struct {
 	mu    sync.Mutex
 	known map[string]core.Engine // backends vus à la dernière passe (un backend disparu : compagnon supprimé après drain)
 	pass  int
+
+	ctl     sync.Mutex // une passe à la fois par identité (minute ou déclenchée) : running / again / reset sous ce verrou
+	running bool
+	again   bool // un déclenchement est arrivé pendant une passe : elle est rejouée à sa fin, jamais en parallèle
+	reset   bool // la passe à venir suit une modification de configuration (reprise des erreurs, cause « config »)
 }
 
 // companionSup : superviseur du compagnon de TOUTES les identités (v8, contrat §5.2, #381) — lancé au démarrage du serveur, jamais par une requête. Une passe
@@ -39,6 +48,7 @@ type companionSup struct {
 	ids   func() []knownIdentity
 	mu    sync.Mutex
 	state map[string]*companionRun // par identité
+	timer map[string]*time.Timer   // déclenchements en attente (regroupés), par identité
 }
 
 // knownIdentity : une identité à réconcilier (login : vide si inconnu — utilisé seulement par l'audit des actions du client).
@@ -48,7 +58,35 @@ type knownIdentity struct {
 }
 
 func newCompanionSup(h *spaceHub, ids func() []knownIdentity) *companionSup {
-	return &companionSup{h: h, ids: ids, state: map[string]*companionRun{}}
+	return &companionSup{h: h, ids: ids, state: map[string]*companionRun{}, timer: map[string]*time.Timer{}}
+}
+
+// kick : une modification de backends.yaml ou d'un identifiant de backend vient d'être écrite (v8.2.0, #405) — passe de réconciliation de cette identité au plus tard
+// companionKickDelay plus tard, en tâche de fond ; les écritures rapprochées donnent une seule passe. id vide : toutes les identités (fichier ou secret de la plateforme).
+// Jamais bloquant, jamais d'appel au backend dans l'appelant.
+func (s *companionSup) kick(id string) {
+	if id == "" {
+		for _, k := range s.ids() {
+			s.kick(k.sp.ID)
+		}
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.timer[id] != nil {
+		return // une passe est déjà programmée : elle verra cette écriture
+	}
+	s.timer[id] = time.AfterFunc(companionKickDelay.Get(), func() {
+		s.mu.Lock()
+		delete(s.timer, id)
+		s.mu.Unlock()
+		for _, k := range s.ids() {
+			if k.sp.ID == id {
+				s.request(context.Background(), k, true)
+				return
+			}
+		}
+	})
 }
 
 // run : première passe après companionFirst, puis chaque companionEvery, jusqu'à l'arrêt.
@@ -84,7 +122,44 @@ func (s *companionSup) passAll(ctx context.Context) {
 	wg.Wait()
 }
 
-func (s *companionSup) passOne(ctx context.Context, k knownIdentity) {
+// passOne : passe de la minute — coalescée avec les déclenchements (request).
+func (s *companionSup) passOne(ctx context.Context, k knownIdentity) { s.request(ctx, k, false) }
+
+// request : une seule passe à la fois par identité. Une demande arrivée pendant une passe en cours la fait rejouer à sa fin (et rend la main tout de suite) ; reset : la passe suit une modification.
+func (s *companionSup) request(ctx context.Context, k knownIdentity, reset bool) {
+	s.mu.Lock()
+	st := s.state[k.sp.ID]
+	if st == nil {
+		st = &companionRun{}
+		s.state[k.sp.ID] = st
+	}
+	s.mu.Unlock()
+	st.ctl.Lock()
+	if reset {
+		st.reset = true
+	}
+	if st.running {
+		st.again = true
+		st.ctl.Unlock()
+		return
+	}
+	st.running = true
+	for {
+		st.again = false
+		rs := st.reset
+		st.reset = false
+		st.ctl.Unlock()
+		s.pass(ctx, k, rs)
+		st.ctl.Lock()
+		if !st.again {
+			st.running = false
+			st.ctl.Unlock()
+			return
+		}
+	}
+}
+
+func (s *companionSup) pass(ctx context.Context, k knownIdentity, reset bool) {
 	u := s.h.peek(k.sp.ID)
 	if u == nil { // aucune instance : provisoire, sans émission ni enregistrement
 		u = &userSpace{sp: k.sp, login: k.login, gate: s.h.gateNow(), audit: s.h.audit, done: make(chan struct{})}
@@ -100,7 +175,7 @@ func (s *companionSup) passOne(ctx context.Context, k knownIdentity) {
 	st.mu.Lock()
 	u.comp.known, u.comp.pass = st.known, st.pass
 	st.mu.Unlock()
-	u.reconcileCompanions(ctx)
+	u.reconcileCompanions(ctx, reset)
 	u.comp.mu.Lock()
 	known, pass := u.comp.known, u.comp.pass
 	u.comp.mu.Unlock()
@@ -110,12 +185,12 @@ func (s *companionSup) passOne(ctx context.Context, k knownIdentity) {
 }
 
 // reconcileCompanions : une passe sur les backends déclarés. Jamais bloquante pour l'interface : appelée depuis la boucle seulement.
-func (u *userSpace) reconcileCompanions(ctx context.Context) {
+// reset : la passe suit une modification de configuration — l'attente croissante repart de zéro. Chaque backend déclaré a son compagnon, avec ou sans projet (v8.2.0, #405, P1).
+func (u *userSpace) reconcileCompanions(ctx context.Context, reset bool) {
 	es, bs, err := u.engines()
 	if err != nil {
 		return
 	}
-	disc, _ := u.discover(false) // 1re lecture synchrone (identité sans instance vivante : rien en cache), ensuite le cache de l'instance
 	u.comp.mu.Lock()
 	u.comp.pass++
 	checkPool := u.comp.pass%poolCheckEvery == 1
@@ -131,18 +206,24 @@ func (u *userSpace) reconcileCompanions(ctx context.Context) {
 		u.comp.mu.Lock()
 		u.comp.known[b.Name] = e
 		u.comp.mu.Unlock()
-		has := false
-		if d := disc[b.Name]; d != nil && len(d.projects) > 0 {
-			has = true
-		}
+		prev, hadPrev := old[b.Name]
 		wg.Add(1)
-		go func(e core.Engine, b core.BackendConf, has bool) {
+		go func(e core.Engine, b core.BackendConf) {
 			defer wg.Done()
-			if checkPool && has && e.B.IsPool() && !b.Paused {
+			if hadPrev && !prev.SameCompanionSite(e) { // site changé : l'ancien compagnon est supprimé par l'ancienne configuration (meilleur effort, jamais bloquant pour le nouveau)
+				if err := prev.RemoveSupersededCompanion(ctx); err != nil {
+					slog.Warn("compagnon : suppression sur l'ancien site impossible", "backend", b.Name, "err", core.ScrubMessage(err.Error()))
+				}
+			}
+			if reset {
+				e.ResetCompanionRetry()
+				defer e.EndCompanionKick()
+			}
+			if checkPool && e.B.IsPool() && !b.Paused { // volume partagé vérifié sans attendre un premier projet
 				e.RefreshPoolShared(ctx)
 			}
-			u.reconcileOne(ctx, e, has, b.Paused, false)
-		}(e, b, has)
+			u.reconcileOne(ctx, e, false, b.Paused, false)
+		}(e, b)
 	}
 	for name, e := range old {
 		if _, still := es[name]; !still {
@@ -157,9 +238,6 @@ func (u *userSpace) reconcileCompanions(ctx context.Context) {
 }
 
 func (u *userSpace) reconcileOne(ctx context.Context, e core.Engine, has, paused, deleted bool) {
-	if !has && !paused && !deleted { // sans projet : aucun compagnon à créer, aucune commande vers le backend
-		return
-	}
 	err := e.ReconcileCompanion(ctx, has, paused, deleted)
 	if err != nil && !errors.Is(err, core.ErrCompanionRefused) {
 		u.pushState()
@@ -257,4 +335,15 @@ func companionIdentities(auth core.AuthConf) []knownIdentity {
 		}
 	}
 	return out
+}
+
+// companionAuditReason : champs d'audit du compagnon en une ligne « cause=… old=… » (jamais un identifiant ni un chemin de coffre ; nettoyée comme tout message d'erreur).
+func companionAuditReason(f map[string]string) string {
+	var parts []string
+	for _, k := range []string{"cause", "old", "result"} {
+		if v := f[k]; v != "" {
+			parts = append(parts, k+"="+v)
+		}
+	}
+	return core.ScrubMessage(strings.Join(parts, " "))
 }

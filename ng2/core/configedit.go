@@ -659,7 +659,11 @@ func SaveConfigGuarded(kind ConfigKind, path string, content []byte, expectedMti
 			return content, werr
 		})
 	}
-	return ps, WriteFileAtomic(path, content, mode)
+	werr := WriteFileAtomic(path, content, mode)
+	if werr == nil && kind == ConfBackends {
+		notifyBackendsFile(path)
+	}
+	return ps, werr
 }
 
 // atomicBeforeReplace : point d'injection des tests (#217) — appelé entre l'écriture du temporaire et le rename ;

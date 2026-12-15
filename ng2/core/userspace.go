@@ -751,7 +751,11 @@ func saveBackendsLocked(path string, content []byte, expectedMtime time.Time) er
 			return fmt.Errorf("copie .bak : %w", berr)
 		}
 	}
-	return WriteFileAtomic(path, content, 0o600)
+	if err := WriteFileAtomic(path, content, 0o600); err != nil {
+		return err
+	}
+	notifyBackendsFile(path)
+	return nil
 }
 
 // UserAdminFields : le backends.yaml proposé sort de ce qu'un utilisateur peut déclarer (règle R1, contracts/auth.md §4 et
