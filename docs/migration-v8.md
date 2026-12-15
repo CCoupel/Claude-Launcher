@@ -30,7 +30,7 @@ propres à la 8.1.0 (coffre, inscription).
 ## Avant la mise à jour
 
 1. **Relevé à blanc** : lancer `migrate --check` (lecture seule ; codes de sortie `0` = rien à faire, `1` = actions à
-   mener, `2` = bloquant ; sortie `--json` possible). Il ne lit ni `config.conf`, ni les réglages, ni `env.yaml`.
+   mener, `2` = bloquant ; sortie `--json` possible). Il ne lit ni `config.conf`, ni les réglages, ni `env.json` (ou `env.yaml` d'origine).
    Il relève aussi l'état du coffre (8.1.0) et les jetons en clair de l'ancien chemin `admins/`. Traiter chaque action
    signalée avant la bascule.
 2. **Sauvegarde** : snapshot du stockage partagé (MooseFS) et de la configuration du launcher.
@@ -65,6 +65,34 @@ propres à la 8.1.0 (coffre, inscription).
 
 Retour arrière : le Job `chown` est idempotent et réversible. Pour revenir à une 8.0.0 **après** avoir écrit des jetons
 chiffrés : `migrate vault --decrypt` d'abord, puis redescendre. Ne pas relancer la v8 sans avoir relu `migrate --check`.
+
+## Configuration en JSON (8.2.0)
+
+> **[BREAKING]** — détail : [`contracts/config-json.md`](../contracts/config-json.md) (§3 conversion, §5 règles, §6 retour arrière).
+
+- **Fichiers concernés** : `backends.yaml` (plateforme et identités), `env.yaml` du launcher, `users/<id>/env.yaml` et
+  `env.yaml` / `env-template.yaml` de **tous** les projets. Les identifiants de l'API ne changent pas.
+- **Conversion à la première lecture** : le YAML est converti en JSON (vérification d'équivalence avant tout
+  déplacement), puis déplacé en `<nom>.yaml.back_<AAAAMMJJ>` (suffixe `-2`… si le nom existe). Le YAML n'est jamais
+  détruit ni écrasé ; en cas d'échec, il reste en place. `migrate --check` liste les fichiers convertis et leurs
+  sauvegardes.
+- **Le JSON fait foi** : un YAML qui réapparaît à côté d'un JSON est ignoré, sans message (seul un audit discret
+  `config.yaml.ignored` est écrit). Conséquence : un template encore en YAML voit ses mises à jour ignorées en silence
+  tant qu'il n'a pas été adapté (l'utilisateur adapte le template, release « JSON »).
+- **Écriture** : toujours en JSON ; l'éditeur propose « Éditer en JSON ».
+- **Empreinte du bootstrap** : le YAML d'origine est gardé dans `<config>/env-legacy/` pour que l'empreinte de
+  bootstrap reste stable. Ces copies sont purgées après **180 jours** sans relecture. Un projet inutilisé 180 jours puis
+  rouvert rejoue son setup une fois.
+
+### Retour arrière (BREAKING)
+
+Un launcher 8.1.x ou plus ancien ne lit que le YAML : sur une racine déjà convertie, il ne trouve plus ces fichiers.
+
+1. Arrêter le launcher.
+2. Pour chaque fichier converti (liste donnée par `migrate --check`) : recopier `<nom>.yaml.back_<date>` en `<nom>.yaml`,
+   puis retirer `<nom>.json`.
+3. Les modifications faites en JSON après la conversion sont perdues ; les reporter à la main si besoin.
+4. **Ne jamais faire tourner une 8.1.x et une 8.2.0 sur la même racine de configuration.**
 
 ## Comptes et inscription (8.1.0)
 
@@ -121,7 +149,7 @@ chiffrés : `migrate vault --decrypt` d'abord, puis redescendre. Ne pas relancer
 ## Changements de comportement à connaître
 
 - **Page Backends** (option B, décision B1) : la page Backends admin n'édite plus que les backends de l'identité
-  (`users/<id>/backends.yaml`). L'éditeur des backends plateforme n'existe plus dans l'interface : **régression assumée**.
+  (`users/<id>/backends.json`, converti depuis `backends.yaml`). L'éditeur des backends plateforme n'existe plus dans l'interface : **régression assumée**.
 - **Liens** : les adresses `/files/_admin/…` et leurs variantes (`/files/<catégorie>-<projet>/…`) répondent `404` ;
   utiliser la forme `/files/<identité>/<catégorie>/<projet>/…`.
 - **Approbations** : à refaire pour les projets de l'ancien espace admin.

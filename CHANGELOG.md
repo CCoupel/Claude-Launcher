@@ -11,6 +11,11 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
 
 ### Changed
 
+- **[BREAKING] Configuration en JSON (#408)** : `backends.yaml` (plateforme et identités), `env.yaml` du launcher et
+  de l'utilisateur, `env.yaml` / `env-template.yaml` des projets sont convertis en JSON à la première lecture ; le YAML
+  est déplacé en `<nom>.yaml.back_<AAAAMMJJ>`. Le JSON fait foi (un YAML réapparu est ignoré sans message). L'éditeur
+  propose « Éditer en JSON ». Retour arrière : `docs/migration-v8.md` (section 8.2.0) ; un launcher 8.1.x ne lit plus
+  une racine convertie. Contrat : `contracts/config-json.md`.
 - **Compagnon de fichiers relancé automatiquement (#405)** : toute modification d'un backend (ajout, suppression,
   pause, reprise, identifiants, known_hosts, configuration, placement) relance le compagnon de cette identité environ
   2 s après l'écriture, sans clic sur « Recréer ». Le compagnon est créé **dès l'ajout** du backend. Une seule passe
