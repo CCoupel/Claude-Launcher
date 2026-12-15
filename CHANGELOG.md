@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
+## [8.1.2] — à publier
+
+### Fixed
+
+- **État de la coque pour l'administrateur (#392)** : sur un hub en pod, l'administrateur reçoit désormais le snapshot
+  de **son** espace, complété des champs de la coque, et non plus l'état du poste. Fin de l'alternance de l'arbre et du
+  bandeau « backend host injoignable ».
+
+### Limites connues
+
+- Sélection et message du poste non repris pour les autres identités (#392).
+- #393 : backend `host` implicite dans un hub en pod (`addImplicitHost` sans garde InCluster).
+- #394 : `invalidateSoft` remplace `disc` sur échec de la sonde.
+- #395 / #398 : rafales de `kubectl exec` (détail projet k8s, 4 à 5 exec toutes les 3 s) ; durée des sondes non journalisée.
+- #396 : le client web applique un évènement `state` sans séquence ; un état ancien peut écraser un récent.
+- #397 / #382 : test instable (`TestOuvertureRelitLaConfEditeeExterieurement225`, CI).
+- #399 : sonde `k8s` implicite du pod (`get statefulsets`) sur des namespaces non déclarés par l'admin.
+- #400 : `personalizeState` probablement inerte (tri des clés de map).
+- #401 : le miroir de la coque diffuse `term`, `attention`, `initProposal`, `refresh` et `launch` à tous les flux admin,
+  y compris ceux d'une autre identité que le poste (label `security`).
+- #402 : data race sur le registre des comptes au démarrage (`AccountRegistry.flush()`).
+
 ## [8.1.1] — publié 2026-12-14
 
 Détail des contrats : `contracts/CHANGELOG.md` (entrée `20261214`). Passage : [`docs/migration-v8.md`](docs/migration-v8.md).
