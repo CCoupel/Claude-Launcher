@@ -1,0 +1,496 @@
+package core
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"math"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Configuration en JSON, repli YAML (v8.2.0, #408 ; contracts/config-json.md). Les fichiers de configuration du launcher, des identités et des projets s'écrivent en JSON ; un YAML
+// existant est converti à sa première lecture (le YAML est alors déplacé en <nom>.yaml.back_<date>) ou, si la conversion est impossible, lu en mémoire.
+// Le JSON étant un sous-ensemble du YAML, les analyseurs et validateurs existants (yaml.v3) lisent les deux formats : la validation est identique, quel que soit le format.
+// Les chemins « logiques » du code (BackendsPath(), EnvPath()…) restent ceux du YAML ; ConfActualPath donne le fichier réel.
+
+// ConfSource : d'où vient le contenu rendu par ReadConf.
+type ConfSource string
+
+const (
+	ConfJSON         ConfSource = "json"          // <nom>.json lu (il fait foi)
+	ConfConverted    ConfSource = "converted"     // YAML converti pendant cette lecture ; le JSON est lu
+	ConfYAMLFallback ConfSource = "yaml-fallback" // conversion impossible : YAML lu en mémoire (comportement d'avant)
+	ConfAbsent       ConfSource = "absent"        // ni l'un ni l'autre
+)
+
+// confLockStale : un verrou de conversion plus ancien est périmé et repris.
+const confLockStale = 30 * time.Second
+
+// ConfAuditHook : évènements d'audit des conversions (config.converted, config.convert.failed, config.yaml.ignored) — fichier logique et identité, jamais de contenu. Posé par la liaison ; nil sinon.
+var (
+	ConfAuditHook   func(event, file, identity string)
+	confAuditMu     sync.RWMutex
+	confOnce        sync.Map // « évènement|fichier » déjà consigné depuis le démarrage
+	confTestNow     = time.Now
+	confConvertHook func(yamlPath string) // point d'injection des tests : appelé entre l'écriture du JSON et le déplacement du YAML
+)
+
+// SetConfAuditHook : pose le rappel d'audit (sous verrou : des lectures de fond d'un serveur précédent peuvent encore l'appeler).
+func SetConfAuditHook(fn func(event, file, identity string)) {
+	confAuditMu.Lock()
+	ConfAuditHook = fn
+	confAuditMu.Unlock()
+}
+
+func confAudit(event, path string, once bool) {
+	file, ident := confLogical(path)
+	if once {
+		if _, dup := confOnce.LoadOrStore(event+"|"+path, true); dup {
+			return
+		}
+	}
+	confAuditMu.RLock()
+	h := ConfAuditHook
+	confAuditMu.RUnlock()
+	if h != nil {
+		h(event, file, ident)
+	}
+}
+
+// confLogical : nom logique du fichier (« backends.yaml », « env.yaml »…) et identité (« github-<id> » sous users/<id>/), sans chemin complet.
+func confLogical(path string) (file, identity string) {
+	base := filepath.Base(path)
+	file = strings.TrimSuffix(base, ".json")
+	if file == base {
+		file = strings.TrimSuffix(base, ".yaml")
+	}
+	file += ".yaml"
+	dir := filepath.Dir(path)
+	if filepath.Dir(dir) == filepath.Clean(UsersDir()) {
+		identity = filepath.Base(dir)
+	}
+	return file, identity
+}
+
+// confPaths : chemins JSON et YAML d'un fichier de configuration, que l'appelant ait donné l'un ou l'autre.
+func confPaths(path string) (jsonPath, yamlPath string) {
+	switch {
+	case strings.HasSuffix(path, ".json"):
+		return path, strings.TrimSuffix(path, ".json") + ".yaml"
+	case strings.HasSuffix(path, ".yaml"):
+		return strings.TrimSuffix(path, ".yaml") + ".json", path
+	}
+	return path + ".json", path + ".yaml"
+}
+
+// ConfJSONPath : le fichier JSON d'un fichier de configuration (là où le launcher écrit).
+func ConfJSONPath(path string) string { j, _ := confPaths(path); return j }
+
+// ConfActualPath : le fichier réellement lu — le JSON s'il existe, sinon le YAML s'il existe, sinon le JSON (où une écriture créerait le fichier).
+func ConfActualPath(path string) string {
+	j, y := confPaths(path)
+	if _, err := os.Stat(j); err == nil {
+		return j
+	}
+	if _, err := os.Stat(y); err == nil {
+		return y
+	}
+	return j
+}
+
+// ConfExists : le fichier de configuration existe, en JSON ou en YAML.
+func ConfExists(path string) bool {
+	j, y := confPaths(path)
+	for _, p := range []string{j, y} {
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
+// ReadConfBytes : ReadConf sans validateur, avec la sémantique d'erreur de os.ReadFile (fichier absent : erreur qui satisfait os.IsNotExist).
+func ReadConfBytes(path string) ([]byte, error) {
+	b, src, err := ReadConf(path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if src == ConfAbsent {
+		_, y := confPaths(path)
+		return nil, &fs.PathError{Op: "open", Path: y, Err: fs.ErrNotExist}
+	}
+	return b, nil
+}
+
+// ReadConf : contenu du fichier de configuration (contrat §2). JSON présent : lu, un YAML à côté est ignoré. Sinon YAML : converti puis JSON lu ; conversion impossible : YAML rendu tel quel
+// (repli). validate (peut être nil) : validation actuelle du fichier — un YAML qui ne la passe pas n'est jamais converti (l'erreur reste celle d'aujourd'hui, levée par l'analyseur de l'appelant).
+// Aucune erreur bloquante sur un système de fichiers en lecture seule : repli en mémoire.
+func ReadConf(path string, validate func([]byte) error) ([]byte, ConfSource, error) {
+	jp, yp := confPaths(path)
+	if b, err := os.ReadFile(jp); err == nil {
+		if _, yerr := os.Stat(yp); yerr == nil {
+			confAudit("config.yaml.ignored", jp, true) // discret : une fois par démarrage et par fichier, jamais montré
+		}
+		return b, ConfJSON, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, ConfAbsent, err
+	}
+	yb, err := os.ReadFile(yp)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ConfAbsent, nil
+	}
+	if err != nil {
+		return nil, ConfAbsent, err
+	}
+	if converted, _ := convertConf(jp, yp, yb, validate); converted {
+		if b, rerr := os.ReadFile(jp); rerr == nil {
+			return b, ConfConverted, nil
+		}
+	}
+	// repli : un autre processus a pu convertir entre-temps (verrou pris par lui)
+	if b, rerr := os.ReadFile(jp); rerr == nil {
+		return b, ConfJSON, nil
+	}
+	return yb, ConfYAMLFallback, nil
+}
+
+// EnsureConverted : la lecture qui déclenche la conversion (ouverture de l'éditeur, avant une écriture). Rend le chemin du JSON (où écrire).
+func EnsureConverted(path string, validate func([]byte) error) string {
+	_, _, _ = ReadConf(path, validate)
+	return ConfJSONPath(path)
+}
+
+// confLock : verrou de conversion <json>.lock créé en exclusif (pid, hôte, date). Un verrou de plus de 30 s est repris. Pas d'attente : ok faux si pris par un autre (ou si le dossier n'est pas
+// inscriptible).
+func confLock(jp string) (release func(), ok bool) {
+	lp := jp + ".lock"
+	for try := 0; try < 2; try++ {
+		f, err := os.OpenFile(lp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			host, _ := os.Hostname()
+			fmt.Fprintf(f, "%d %s %s\n", os.Getpid(), host, confTestNow().UTC().Format(time.RFC3339))
+			_ = f.Close()
+			return func() { _ = os.Remove(lp) }, true
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return nil, false
+		}
+		st, serr := os.Stat(lp)
+		if serr != nil {
+			continue // disparu entre-temps
+		}
+		if confTestNow().Sub(st.ModTime()) <= confLockStale {
+			return nil, false
+		}
+		_ = os.Remove(lp) // périmé : repris
+	}
+	return nil, false
+}
+
+// confBackupName : <yaml>.back_<AAAAMMJJ>, puis -2, -3… — jamais un nom existant.
+func confBackupName(yp string) string {
+	day := confTestNow().Format("20060102")
+	name := yp + ".back_" + day
+	for n := 2; ; n++ {
+		if _, err := os.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+			return name
+		}
+		name = yp + ".back_" + day + "-" + strconv.Itoa(n)
+	}
+}
+
+// convertConf : conversion YAML → JSON (contrat §3.1). converted vrai : le JSON est écrit et vérifié (le YAML est déplacé, ou — déplacement impossible — il coexiste et le JSON fait foi). Tout échec laisse
+// le YAML intact. Jamais appelée si le JSON existe.
+func convertConf(jp, yp string, yb []byte, validate func([]byte) error) (converted bool, err error) {
+	release, ok := confLock(jp)
+	if !ok {
+		return false, errors.New("verrou de conversion pris ou dossier non inscriptible")
+	}
+	defer release()
+	if _, serr := os.Stat(jp); serr == nil { // un autre processus a converti entre-temps
+		return true, nil
+	}
+	if fresh, rerr := os.ReadFile(yp); rerr == nil { // relecture sous verrou
+		yb = fresh
+	} else {
+		return false, rerr
+	}
+	if validate != nil {
+		if verr := validate(yb); verr != nil {
+			return false, verr // YAML invalide : rien n'est écrit, l'erreur reste celle de l'analyseur de l'appelant
+		}
+	}
+	jb, jerr := ConfToJSON(yb)
+	if jerr != nil {
+		confAudit("config.convert.failed", yp, true)
+		slog.Warn("configuration : conversion en JSON impossible, YAML lu en mémoire", "fichier", filepath.Base(yp), "err", ScrubMessage(jerr.Error()))
+		return false, jerr
+	}
+	mode := os.FileMode(0o600)
+	if st, serr := os.Stat(yp); serr == nil {
+		mode = st.Mode().Perm()
+	}
+	if werr := WriteFileAtomic(jp, jb, mode); werr != nil {
+		if _, dup := confOnce.LoadOrStore("write|"+yp, true); !dup {
+			slog.Warn("configuration : écriture du JSON impossible, YAML lu en mémoire (conversion retentée au prochain démarrage)", "fichier", filepath.Base(yp), "err", ScrubMessage(werr.Error()))
+		}
+		return false, werr
+	}
+	rb, rerr := os.ReadFile(jp)
+	if rerr != nil || !confEquivalent(yb, rb) { // vérification de l'étape 4 : même configuration effective, sinon le JSON est retiré et le YAML gardé
+		_ = os.Remove(jp)
+		confAudit("config.convert.failed", yp, false)
+		slog.Error("configuration : le JSON converti ne donne pas la même configuration, YAML conservé", "fichier", filepath.Base(yp))
+		return false, errors.New("équivalence non vérifiée")
+	}
+	if h := confConvertHook; h != nil {
+		h(yp)
+	}
+	if mverr := os.Rename(yp, confBackupName(yp)); mverr != nil { // JSON et YAML coexistent : le JSON fait foi
+		slog.Warn("configuration : YAML converti mais non déplacé (le JSON fait foi)", "fichier", filepath.Base(yp), "err", ScrubMessage(mverr.Error()))
+	}
+	confAudit("config.converted", yp, false)
+	return true, nil
+}
+
+// confEquivalent : les deux contenus donnent la même configuration effective (valeurs, pas commentaires ni ordre).
+func confEquivalent(a, b []byte) bool {
+	va, ea := confValue(a)
+	vb, eb := confValue(b)
+	return ea == nil && eb == nil && reflect.DeepEqual(va, vb)
+}
+
+func confValue(content []byte) (any, error) {
+	var doc yaml.Node
+	dec := yaml.NewDecoder(bytes.NewReader(content))
+	if err := dec.Decode(&doc); err != nil {
+		if errors.Is(err, io.EOF) {
+			return map[string]any{}, nil
+		}
+		return nil, err
+	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err == nil {
+		return nil, errors.New("plusieurs documents YAML")
+	}
+	if doc.Kind == 0 || len(doc.Content) == 0 {
+		return map[string]any{}, nil
+	}
+	v, err := nodeValue(doc.Content[0], 0)
+	if v == nil && err == nil {
+		return map[string]any{}, nil // fichier vide ou « null » : même chose que {}
+	}
+	return v, err
+}
+
+const confMaxDepth = 64
+
+func scalarValue(n *yaml.Node) (any, error) {
+	switch n.Tag {
+	case "!!null":
+		return nil, nil
+	case "!!bool":
+		var v bool
+		return v, n.Decode(&v)
+	case "!!int":
+		var i int64
+		if err := n.Decode(&i); err == nil {
+			return i, nil
+		}
+		var u uint64
+		if err := n.Decode(&u); err == nil {
+			return u, nil
+		}
+		return nil, errors.New("entier hors limites : " + n.Value)
+	case "!!float":
+		var f float64
+		if err := n.Decode(&f); err != nil {
+			return nil, err
+		}
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil, errors.New("nombre non représentable en JSON : " + n.Value)
+		}
+		return f, nil
+	}
+	return n.Value, nil // !!str, !!timestamp, !!binary… : texte tel qu'écrit
+}
+
+func nodeValue(n *yaml.Node, depth int) (any, error) {
+	if depth > confMaxDepth {
+		return nil, errors.New("document trop profond")
+	}
+	switch n.Kind {
+	case yaml.AliasNode:
+		return nodeValue(n.Alias, depth+1)
+	case yaml.MappingNode:
+		m := make(map[string]any, len(n.Content)/2)
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i]
+			if k.Kind == yaml.AliasNode {
+				k = k.Alias
+			}
+			if k.Kind != yaml.ScalarNode || k.Tag == "!!merge" {
+				return nil, errors.New("clé non scalaire ou fusion (<<) non convertible")
+			}
+			v, err := nodeValue(n.Content[i+1], depth+1)
+			if err != nil {
+				return nil, err
+			}
+			if _, dup := m[k.Value]; dup {
+				return nil, errors.New("clé en double : " + k.Value)
+			}
+			m[k.Value] = v
+		}
+		return m, nil
+	case yaml.SequenceNode:
+		s := make([]any, 0, len(n.Content))
+		for _, c := range n.Content {
+			v, err := nodeValue(c, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			s = append(s, v)
+		}
+		return s, nil
+	case yaml.ScalarNode:
+		return scalarValue(n)
+	}
+	return nil, nil
+}
+
+// ConfToJSON : le texte (YAML ou JSON) en JSON indenté de 2 espaces, clés dans l'ordre du texte, fin de ligne « \n ». Plusieurs documents, fusions (<<), clés non scalaires, nombres non
+// représentables : erreur (le YAML reste alors la source).
+func ConfToJSON(content []byte) ([]byte, error) {
+	var doc yaml.Node
+	dec := yaml.NewDecoder(bytes.NewReader(content))
+	err := dec.Decode(&doc)
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return []byte("{}\n"), nil
+		}
+		return nil, err
+	}
+	var extra yaml.Node
+	if dec.Decode(&extra) == nil {
+		return nil, errors.New("plusieurs documents YAML")
+	}
+	if doc.Kind == 0 || len(doc.Content) == 0 {
+		return []byte("{}\n"), nil
+	}
+	var buf bytes.Buffer
+	root := doc.Content[0]
+	if root.Kind == yaml.AliasNode {
+		root = root.Alias
+	}
+	if root.Kind == yaml.ScalarNode && root.Tag == "!!null" {
+		return []byte("{}\n"), nil
+	}
+	if err := writeNodeJSON(&buf, root, 0, 0); err != nil {
+		return nil, err
+	}
+	buf.WriteByte('\n')
+	return buf.Bytes(), nil
+}
+
+func writeNodeJSON(buf *bytes.Buffer, n *yaml.Node, indent, depth int) error {
+	if depth > confMaxDepth {
+		return errors.New("document trop profond")
+	}
+	pad := func(k int) { buf.WriteString(strings.Repeat("  ", k)) }
+	switch n.Kind {
+	case yaml.AliasNode:
+		return writeNodeJSON(buf, n.Alias, indent, depth+1)
+	case yaml.MappingNode:
+		if len(n.Content) == 0 {
+			buf.WriteString("{}")
+			return nil
+		}
+		seen := map[string]bool{}
+		buf.WriteString("{\n")
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i]
+			if k.Kind == yaml.AliasNode {
+				k = k.Alias
+			}
+			if k.Kind != yaml.ScalarNode || k.Tag == "!!merge" {
+				return errors.New("clé non scalaire ou fusion (<<) non convertible")
+			}
+			if seen[k.Value] {
+				return errors.New("clé en double : " + k.Value)
+			}
+			seen[k.Value] = true
+			kb, _ := json.Marshal(k.Value)
+			pad(indent + 1)
+			buf.Write(kb)
+			buf.WriteString(": ")
+			if err := writeNodeJSON(buf, n.Content[i+1], indent+1, depth+1); err != nil {
+				return err
+			}
+			if i+2 < len(n.Content) {
+				buf.WriteByte(',')
+			}
+			buf.WriteByte('\n')
+		}
+		pad(indent)
+		buf.WriteByte('}')
+		return nil
+	case yaml.SequenceNode:
+		if len(n.Content) == 0 {
+			buf.WriteString("[]")
+			return nil
+		}
+		buf.WriteString("[\n")
+		for i, c := range n.Content {
+			pad(indent + 1)
+			if err := writeNodeJSON(buf, c, indent+1, depth+1); err != nil {
+				return err
+			}
+			if i+1 < len(n.Content) {
+				buf.WriteByte(',')
+			}
+			buf.WriteByte('\n')
+		}
+		pad(indent)
+		buf.WriteByte(']')
+		return nil
+	case yaml.ScalarNode:
+		v, err := scalarValue(n)
+		if err != nil {
+			return err
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		buf.Write(b)
+		return nil
+	}
+	buf.WriteString("null")
+	return nil
+}
+
+// WriteConf : écrit le fichier de configuration en JSON (contrat §4), atomique, droits donnés. content est du YAML ou du JSON : il est normalisé en JSON indenté. Ne fait ni copie .bak ni contrôle de
+// date : ce sont ceux de l'appelant (saveBackendsLocked, SaveConfig…), qui travaillent sur ConfJSONPath(path). Rend le JSON écrit.
+func WriteConf(path string, content []byte, mode os.FileMode) ([]byte, error) {
+	jb, err := ConfToJSON(content)
+	if err != nil {
+		return nil, err
+	}
+	jp := ConfJSONPath(path)
+	if err := os.MkdirAll(filepath.Dir(jp), 0o755); err != nil {
+		return nil, err
+	}
+	return jb, WriteFileAtomic(jp, jb, mode)
+}
