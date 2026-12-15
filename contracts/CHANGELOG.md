@@ -2,6 +2,13 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261215] — v8.2.0 : relance automatique du compagnon de fichiers (#405) — plan `_work/reports/planner-plan-v8.2.0-r2.md`, GATE 2 du 2026-12-15
+
+- **[CHANGED]** `user-backends.md` §4 bis (P1) : le compagnon est créé **dès l'ajout d'un backend**, même sans projet (avant : au premier projet). La règle « sans projet, aucun compagnon, aucune commande vers le backend » est supprimée : la réconciliation de chaque minute couvre chaque backend déclaré (hors pause et pool `refused`). Création en tâche de fond, jamais dans `userBackendAdd` ; backend mal configuré → état `error` visible, ajout jamais bloqué. À la mise à jour, les backends déjà déclarés sans projet reçoivent leur compagnon (création, pas de recréation).
+
+- **[CHANGED]** `user-backends.md` §4 bis « Relance automatique après modification d'un backend » : toute écriture du `backends.yaml` d'une identité (ajout, suppression, modification, pause) ou d'un identifiant de backend déclenche une passe de réconciliation de cette identité dans les 2 s (avant : passe de chaque minute seulement, et « Recréer » obligatoire pour un changement hors définition). Le placement (`pod.nodeSelector` / `pod.affinity`, seulement quand ils sont renseignés) entre dans `cl.companion.def` ; un changement d'emplacement (contexte, kubeconfig, namespace, adresse, machines du pool, TLS) supprime l'ancien compagnon par l'ancienne configuration puis le recrée sur le nouveau site. Rétrocompatible : aucune méthode ni aucun champ nouveau ; empreinte inchangée sans placement (pas de recréation en masse) ; champ `cause` ajouté à l'audit `backend.companion.recreate`.
+- Aucun changement de contrat pour #404 (écran fractionné) : frontal seul, méthodes existantes (`termResize` par projet, `select`).
+
 ## [20261214] — v8.1.1 : réseaux privés par compte (#387)
 
 - **[ADDED]** `accounts.md` §10 : option `allowPrivate` par compte (registre) ; règle effective « `users.allowPrivateNetworks` global OU option du compte » ; méthode R1 `accountSetAllowPrivate {id, allow: true|false|null}` ; champ `allowPrivate?` de `Account` ; journal `account.allowPrivate`.
