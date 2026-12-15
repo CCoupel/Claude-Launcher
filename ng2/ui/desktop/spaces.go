@@ -293,14 +293,14 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 			switch _ = json.Unmarshal(raw, &in); core.ConfigKind(in.Kind) {
 			case core.ConfBackends: // son propre fichier : libre, sauf les champs R1 (configApply : vérifiés sur le contenu produit)
 				if method == "configSave" {
-					if ps := core.JSONSyntaxProblems([]byte(in.Content)); ps != nil { // texte JSON invalide : sa ligne, rien n'est écrit (#408)
+					if ps := core.JSONSyntaxProblems([]byte(in.Content)); ps != nil && core.ConfParses([]byte(in.Content)) { // texte JSON invalide : sa ligne, rien n'est écrit (#408)
 						return map[string]any{"invalid": true, "problems": ps}, nil
 					}
 				}
 				if !u.sp.IsAdmin() && method == "configSave" && core.UserSSHRefused([]byte(in.Content)) { // ssh : refus clair (P13), pas un refus R1
 					return map[string]any{"invalid": true, "problems": u.sp.ValidateBackends([]byte(in.Content))}, nil
 				}
-				if !u.sp.IsAdmin() && method == "configSave" && core.UserAdminFields([]byte(in.Content)) && core.ConfParses([]byte(in.Content)) { // texte illisible : la validation répond (ligne de l'erreur), rien n'est écrit
+				if !u.sp.IsAdmin() && method == "configSave" && core.UserAdminFields([]byte(in.Content)) {
 					return forbidden, nil
 				}
 			case core.ConfConf, core.ConfLauncherEnv: // SES réglages (config.json › conf) et SON env.yaml commun : libres, les clés sont filtrées côté serveur (§7 bis)

@@ -527,7 +527,7 @@ func loadBackendsData(b []byte, err error) ([]BackendConf, error) {
 	switch {
 	case err == nil:
 		if err := yaml.Unmarshal(b, &f); err != nil {
-			return nil, fmt.Errorf("backends.yaml : %w", err)
+			return nil, fmt.Errorf("backends.json : %w", err)
 		}
 	case os.IsNotExist(err):
 		f.Backends = map[string]BackendConf{}

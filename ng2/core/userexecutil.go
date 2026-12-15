@@ -135,7 +135,7 @@ func (e Engine) removeFilesModeVar(obj string) error {
 func (e Engine) migrateUserEnv(cat, name string, out io.Writer) {
 	script := `r="$1/env.yaml"; n="$1/.claude-launcher/env.yaml"
 [ -f "$r" ] && [ ! -L "$r" ] || exit 0
-if [ -e "$n" ]; then echo ignored; exit 0; fi
+if [ -e "$n" ] || [ -e "$1/.claude-launcher/env.json" ]; then echo ignored; exit 0; fi
 [ ! -L "$1/.claude-launcher" ] && mkdir -p "$1/.claude-launcher" && mv -n "$r" "$n" && echo moved`
 	ctx, cancel := context.WithTimeout(context.Background(), userCmdTimeout)
 	defer cancel()
