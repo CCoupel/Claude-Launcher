@@ -2843,9 +2843,18 @@ function execFields(info, f) {
 // avertissements ; .bak, écriture atomique, conflit si le fichier a changé.
 const CE = { project: '', files: [], doc: null, dirty: false, timer: null };
 
+// configFiles : tableau de fichiers, ou refus {ok:false, msg} (ex. projet de l'hôte vu depuis un espace serveur) qui
+// n'est pas une exception de transport. Refus avec projet → repli sur les fichiers du launcher seuls ; sinon erreur lisible.
+async function ceFiles(project) {
+  let r = await call('configFiles', { path: project || '' });
+  if (!Array.isArray(r) && project) { CE.project = ''; r = await call('configFiles', { path: '' }); }
+  if (!Array.isArray(r)) throw new Error((r && (r.msg || r.error)) || 'liste des fichiers de configuration indisponible');
+  return r;
+}
+
 async function configEditor(project, kind) {
   CE.project = project || ''; CE.fromPage = '';
-  CE.files = await call('configFiles', { path: CE.project });
+  CE.files = await ceFiles(CE.project);
   openModal((b) => {
     b.classList.add('wide');
     b.innerHTML = '';
@@ -2981,7 +2990,7 @@ async function ceSave(force) {
   const rem = applyReminder(r.apply, null); // #226 : rappel des actions pour les options modifiées
   if (rem) { $('cestatus').append(el('span', 't-yellow', ' ' + rem.lines.join(' · ') + ' ')); for (const a of rem.actions) { const bt = el('button', 'btn sm', a.text); bt.onclick = () => runEffectLink(a); $('cestatus').append(bt); } }
   if (r.warn) $('cestatus').append(el('span', 't-orange', ' ⚠ ' + r.warn)); // enregistré avec avertissement
-  CE.files = await call('configFiles', { path: CE.project });
+  CE.files = await ceFiles(CE.project);
   ceRenderList();
 }
 
