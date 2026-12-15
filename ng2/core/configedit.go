@@ -641,7 +641,14 @@ func SaveConfigGuarded(kind ConfigKind, path string, content []byte, expectedMti
 		if rerr != nil {
 			return ps, rerr
 		}
-		if berr := WriteFileAtomic(path+".bak", old, mode); berr != nil { // 0600 d'emblée, jamais écrite puis resserrée
+		bak := ConfJSONPath(path) + ".bak" // .bak du JSON, jamais du YAML (nom trompeur) : un YAML non converti n'est sauvegardé que par son .back_<date>
+		if kind == ConfConf {
+			bak = path + ".bak"
+		}
+		if actual != path && kind != ConfConf {
+			bak = actual + ".bak"
+		}
+		if berr := WriteFileAtomic(bak, old, mode); berr != nil { // 0600 d'emblée, jamais écrite puis resserrée
 			return ps, fmt.Errorf("copie .bak : %w", berr)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Empreinte du bootstrap et conversion (#408). EnvSpec.hash() porte sur les OCTETS du fichier d'environnement : après la conversion YAML → JSON ils changeraient et tous les conteneurs rejoueraient leur setup. Les octets
@@ -35,6 +36,22 @@ func legacySave(owner string, yamlBytes, jsonBytes []byte) {
 	}
 	_ = os.MkdirAll(legacyDir(), 0o700)
 	_ = WriteFileAtomic(filepath.Join(legacyDir(), k), yamlBytes, 0o600)
+	legacyPurge()
+}
+
+// legacyMaxIdle : une entrée non relue depuis ce délai est orpheline (projet supprimé, JSON modifié depuis) et purgée. Chaque lecture la « touche » (au plus une fois par jour) : une entrée en service ne vieillit pas.
+const legacyMaxIdle = 180 * 24 * time.Hour
+
+func legacyPurge() {
+	ents, err := os.ReadDir(legacyDir())
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		if info, ierr := e.Info(); ierr == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > legacyMaxIdle {
+			_ = os.Remove(filepath.Join(legacyDir(), e.Name()))
+		}
+	}
 }
 
 // legacyLoad : le YAML d'origine pour ce JSON (même valeur effective), ou nil.
@@ -43,9 +60,14 @@ func legacyLoad(owner string, jsonBytes []byte) []byte {
 	if k == "" {
 		return nil
 	}
-	b, err := os.ReadFile(filepath.Join(legacyDir(), k))
+	p := filepath.Join(legacyDir(), k)
+	b, err := os.ReadFile(p)
 	if err != nil || !confEquivalent(b, jsonBytes) {
 		return nil
+	}
+	if st, serr := os.Stat(p); serr == nil && time.Since(st.ModTime()) > 24*time.Hour {
+		now := time.Now()
+		_ = os.Chtimes(p, now, now) // en service : ne vieillit pas
 	}
 	return b
 }
