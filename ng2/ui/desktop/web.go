@@ -10,9 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"io"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
@@ -1418,7 +1418,7 @@ func RunWeb(addr string, open bool) error {
 			return err
 		}
 		w.auth, w.alts, w.audit = auth, alts, core.NewAudit("")
-		core.SetVaultAudit(func(e core.AuditEntry) { _ = w.audit.Record(e) })             // vault.migrate, vault.key.created (#279)
+		core.SetVaultAudit(func(e core.AuditEntry) { _ = w.audit.Record(e) })              // vault.migrate, vault.key.created (#279)
 		core.SetCompanionAuditHook(func(uid, event, backend string, f map[string]string) { // backend.companion.recreate (+ cause, ancien site) dans audit.jsonl (#405)
 			if event == "backend.companion.error" { // échec de création en passe : visible au journal du launcher aussi (message nettoyé, jamais de secret)
 				slog.Warn("compagnon : création impossible", "backend", backend, "kind", f["kind"], "msg", f["msg"])
@@ -1434,7 +1434,7 @@ func RunWeb(addr string, open bool) error {
 			_ = w.audit.Record(core.AuditEntry{User: user, Role: core.RoleUser, Method: event, Target: backend, OK: f["result"] != "failed" && event != "backend.companion.error", Reason: companionAuditReason(f)})
 		})
 		w.accounts = core.NewAccountRegistry(auth)
-		w.accounts.OnChange = w.revokeIdentity                  // changement d'état ou de rôle : effectif tout de suite (accounts.md §2)
+		w.accounts.OnChange = w.revokeIdentity // changement d'état ou de rôle : effectif tout de suite (accounts.md §2)
 		w.accounts.OnUnreadable = func(cause string) {
 			_ = w.audit.Record(core.AuditEntry{Method: "registry.unreadable", Reason: cause})
 		}
