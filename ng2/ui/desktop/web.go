@@ -1402,6 +1402,9 @@ func RunWeb(addr string, open bool) error {
 		}
 	}
 	// mode proxy (v7.0.0) : listes de logins, adresses publiques supplémentaires ; réservé au cluster (fichier de réglages)
+	core.SetConfAuditHook(func(event, file, identity string) { // hors proxy : pas d'audit.jsonl, mais la conversion reste tracée au journal du launcher (#408)
+		slog.Info("configuration", "evenement", event, "fichier", file, "identite", identity)
+	})
 	if access == core.AccessProxy {
 		if !core.InCluster() && strings.TrimSpace(os.Getenv(core.WebAccessVar)) == "" {
 			return errors.New("accès proxy : réservé au launcher de cluster")
@@ -1418,6 +1421,15 @@ func RunWeb(addr string, open bool) error {
 			return err
 		}
 		w.auth, w.alts, w.audit = auth, alts, core.NewAudit("")
+		core.SetConfAuditHook(func(event, file, identity string) { // config.converted, config.yaml.ignored… dans audit.jsonl (#408) : fichier logique, identité, jamais de contenu
+			user := identity
+			for _, k := range companionIdentities(auth, w.accounts) {
+				if k.sp.ID == identity && k.login != "" {
+					user = k.login
+				}
+			}
+			_ = w.audit.Record(core.AuditEntry{User: user, Role: core.RoleUser, Method: event, Target: file, OK: !strings.HasSuffix(event, ".failed")})
+		})
 		core.SetVaultAudit(func(e core.AuditEntry) { _ = w.audit.Record(e) })              // vault.migrate, vault.key.created (#279)
 		core.SetCompanionAuditHook(func(uid, event, backend string, f map[string]string) { // backend.companion.recreate (+ cause, ancien site) dans audit.jsonl (#405)
 			if event == "backend.companion.error" { // échec de création en passe : visible au journal du launcher aussi (message nettoyé, jamais de secret)

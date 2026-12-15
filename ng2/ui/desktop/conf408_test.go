@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -143,5 +144,39 @@ func TestConf408EditeurFrontal(t *testing.T) {
 	_ = wd
 	if out, err := exec.Command(node, "--check", tmp).CombinedOutput(); err != nil {
 		t.Errorf("settings.js n'est plus un script valide : %v\n%s", err, out)
+	}
+}
+
+// QUALIF D2 : le hub RÉEL (mode proxy, RunWeb) écrit les évènements de conversion dans audit.jsonl — le hook est posé au démarrage, pas à la main.
+func TestConf408HubReelAuditeLaConversion(t *testing.T) {
+	px172Env(t)
+	s := px172Start(t, false)
+	yp := filepath.Join(core.Ng2ConfigDir(), "env.yaml")
+	if err := os.WriteFile(yp, []byte("setup:\n  - echo ok\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := core.ReadConfFile(core.LauncherEnvPath(), nil); err != nil { // première lecture : conversion
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(yp, []byte("setup:\n  - echo autre\n"), 0o644); err != nil { // YAML qui réapparaît
+		t.Fatal(err)
+	}
+	if _, err := core.ReadConfFile(core.LauncherEnvPath(), nil); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, l := range s.auditLines(t) {
+		if m, _ := l["method"].(string); strings.HasPrefix(m, "config.") {
+			seen[m] = true
+			if tg, _ := l["target"].(string); tg != "env.yaml" {
+				t.Errorf("fichier logique attendu env.yaml : %v", l)
+			}
+			if strings.Contains(fmt.Sprint(l), "echo") {
+				t.Errorf("jamais de contenu dans l'audit : %v", l)
+			}
+		}
+	}
+	if !seen["config.converted"] || !seen["config.yaml.ignored"] {
+		t.Errorf("audit.jsonl du hub réel : config.converted et config.yaml.ignored attendus, vu %v", seen)
 	}
 }

@@ -305,7 +305,7 @@ func auditClean(e AuditEntry) AuditEntry {
 		return s
 	}
 	e.Method = cut(e.Method, 64)
-	if _, known := ClassOf(e.Method); !known && e.Method != "events" && e.Method != "files" && e.Method != "backend.call" && e.Method != "backend.refused" && e.Method != "project.recreate" && e.Method != "auth.token.ignored" && !auditAccountMethod(e.Method) && !auditBackendEvent(e.Method) {
+	if _, known := ClassOf(e.Method); !known && e.Method != "events" && e.Method != "files" && e.Method != "backend.call" && e.Method != "backend.refused" && e.Method != "project.recreate" && e.Method != "auth.token.ignored" && !auditAccountMethod(e.Method) && !auditBackendEvent(e.Method) && !auditConfigEvent(e.Method) {
 		e.Method = "unknown"
 	}
 	e.Target, e.Project, e.Reason, e.Kind = cut(e.Target, 128), cut(e.Project, 128), cut(e.Reason, 128), cut(e.Kind, 32)
@@ -316,6 +316,15 @@ func auditClean(e AuditEntry) AuditEntry {
 func auditBackendEvent(m string) bool {
 	switch m {
 	case "backend.unreachable", "backend.ok", "backend.paused", "backend.resumed", "backend.companion.recreate", "backend.companion.error", "trace.error", "backends.error":
+		return true
+	}
+	return false
+}
+
+// auditConfigEvent : évènements de la conversion YAML → JSON de la configuration (#408) — fichier logique et identité seulement, jamais de contenu.
+func auditConfigEvent(m string) bool {
+	switch m {
+	case "config.converted", "config.convert.failed", "config.yaml.ignored", "env.trust.converted":
 		return true
 	}
 	return false
