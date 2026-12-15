@@ -2,6 +2,7 @@ package core
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -63,5 +64,36 @@ func TestConf408EmpreinteProjetUtilisateur(t *testing.T) {
 	edited := []byte(strings.Replace(string(jb), "jq", "git", 1)) // JSON modifié : ses octets comptent
 	if g2, _ := userEnvFromFiles(e.userHashFiles("cat", "p", map[string][]byte{"env.json": edited})); g2.hash() == old.hash() {
 		t.Error("un JSON modifié change l'empreinte")
+	}
+}
+
+// Projet d'utilisateur : approuvé en 8.1.x (sceau sur env.yaml) → conversion → toujours approuvé ; non approuvé → reste non approuvé.
+func TestConf408ApprobationProjetUtilisateurConversion(t *testing.T) {
+	for _, approved := range []bool{true, false} {
+		dir, e := uctrFake(t)
+		sp, _ := NewIdentity("github-9")
+		key, _ := sp.ApprovalKey()
+		yamlEnv := []byte("image: " + UserDefaultImage() + "\npackages: [jq]\n")
+		_ = os.WriteFile(filepath.Join(dir, "files", "env.yaml"), yamlEnv, 0o644)
+		if approved {
+			if err := e.ApproveUserEnv(key, "cat", "p", map[string][]byte{"env.yaml": yamlEnv}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e.ConvertUserEnv(key, "cat", "p")
+		files, err := e.UserEnvFiles("cat", "p")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := files["env.json"]; !ok {
+			t.Fatalf("converti : env.json attendu, vu %v", files)
+		}
+		cerr := e.CheckUserEnvApproved(key, "cat", "p", files)
+		if approved && cerr != nil {
+			t.Errorf("approuvé en 8.1.x : doit le rester après conversion : %v", cerr)
+		}
+		if !approved && cerr == nil {
+			t.Error("non approuvé : une conversion n'approuve jamais")
+		}
 	}
 }
