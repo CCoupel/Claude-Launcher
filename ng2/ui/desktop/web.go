@@ -489,19 +489,36 @@ func (w *webBridge) emitTo(uid, name string, data any) {
 // Un `state` de la coque (uid « ») n'est jamais livré tel quel à l'abonné d'une AUTRE identité que celle du poste : il porte les lignes et les alertes du poste
 // (#392) ; cet abonné reçoit le snapshot de SON espace complété des champs de la coque. Le calcul se fait hors du verrou des abonnés.
 func (w *webBridge) sendTo(uid string, b []byte) {
-	foreign := map[string][]byte{} // uid d'un abonné d'une autre identité que le poste → son état (calculé hors verrou)
-	if uid == "" && w.app != nil && isStateEvent(b) {
-		station := core.StationIdentity().ID
+	shellState := uid == "" && w.app != nil && isStateEvent(b)
+	station := core.StationIdentity().ID
+	var foreign map[string][]byte // uid d'un abonné d'une autre identité que le poste → son état (calculé hors verrou) ; alloué pour un `state` de la coque seulement
+	if shellState {
+		foreign = map[string][]byte{}
+		var uids []string
 		w.subMu.Lock()
 		for ch := range w.subs {
 			if u := w.subUID[ch]; u != "" && u != station && w.subShell[ch] {
-				foreign[u] = nil
+				if _, seen := foreign[u]; !seen {
+					foreign[u] = nil
+					uids = append(uids, u)
+				}
 			}
 		}
 		w.subMu.Unlock()
-		for u := range foreign {
-			foreign[u] = w.foreignShellState(u, b)
+		// en parallèle : les 500 ms bornées de chaque espace ne s'additionnent pas dans la goroutine d'émission (une identité lente ne retarde que son propre état)
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		for _, u := range uids {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				st := w.foreignShellState(u, b)
+				mu.Lock()
+				foreign[u] = st
+				mu.Unlock()
+			}()
 		}
+		wg.Wait()
 	}
 	w.subMu.Lock()
 	defer w.subMu.Unlock()
@@ -511,7 +528,12 @@ func (w *webBridge) sendTo(uid string, b []byte) {
 			continue
 		}
 		base := b
-		if f := foreign[w.subUID[ch]]; uid == "" && f != nil {
+		if shellState && w.subUID[ch] != "" && w.subUID[ch] != station {
+			// jamais l'état du POSTE à une autre identité : état propre introuvable (espace absent, sérialisation, abonné inscrit entre-temps) → rien
+			f := foreign[w.subUID[ch]]
+			if f == nil {
+				continue
+			}
 			base = f
 		}
 		out := base

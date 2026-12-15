@@ -83,8 +83,13 @@ func TestEtatCoqueNeMelangePasLesIdentites392(t *testing.T) {
 		t.Fatalf("banc : le poste a autant de lignes (%d) que l'admin : le test ne distinguerait rien", st)
 	}
 	station := core.StationIdentity().ID
-	chAdmin := sub392(w, "github-3920", true) // admin ≠ poste : flux de son espace + coque
-	chStation := sub392(w, station, true)     // admin == poste : l'état de la coque tel quel
+	chAdmin := sub392(w, "github-3920", true)   // admin ≠ poste : flux de son espace + coque
+	chStation := sub392(w, station, true)       // admin == poste : l'état de la coque tel quel
+	chNoSpace := sub392(w, "github-3922", true) // admin dont l'espace n'existe pas encore : jamais l'état du poste
+	chAcct := sub392(w, "github-3920", true)    // second flux du même admin, rattaché à un compte (subAcct) : personnalisation sans mélange
+	w.subMu.Lock()
+	w.subAcct = map[chan []byte]string{chAcct: "acct-392"}
+	w.subMu.Unlock()
 	chUser := sub392(w, "github-3921", false) // utilisateur ordinaire : jamais d'état de la coque
 	ownState, _ := json.Marshal(map[string]any{"name": "state", "data": u.snapshotWith(u.rows())})
 
@@ -107,6 +112,18 @@ func TestEtatCoqueNeMelangePasLesIdentites392(t *testing.T) {
 			if al.Kind == "backend" || al.Kind == "backend-unreachable" {
 				t.Errorf("état %d : alerte de backend du poste chez l'admin : %+v", i, al)
 			}
+		}
+	}
+	if s := drain392(t, chNoSpace); len(s) != 0 {
+		t.Errorf("un abonné sans espace a reçu %d états (l'état du poste ?) : rien ne doit lui être livré", len(s))
+	}
+	acct := drain392(t, chAcct)
+	if len(acct) != 2*n {
+		t.Fatalf("le flux rattaché à un compte a reçu %d états (attendu %d)", len(acct), 2*n)
+	}
+	for i, e := range acct {
+		if len(e.Data.Rows) != want {
+			t.Fatalf("état %d du flux à compte : %d lignes (attendu %d)", i, len(e.Data.Rows), want)
 		}
 	}
 	// admin == poste : inchangé (un état de la coque par émission, celui du poste)
