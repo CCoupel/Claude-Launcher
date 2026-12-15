@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
+## [8.2.0] — en cours de développement
+
+### Changed
+
+- **Compagnon de fichiers relancé automatiquement (#405)** : toute modification d'un backend (ajout, suppression,
+  pause, reprise, identifiants, known_hosts, configuration, placement) relance le compagnon de cette identité environ
+  2 s après l'écriture, sans clic sur « Recréer ». Le compagnon est créé **dès l'ajout** du backend. Une seule passe
+  par identité à la fois ; l'appel de l'utilisateur ne l'attend pas.
+- **Placement** : `pod.nodeSelector` et `pod.affinity` entrent dans la définition du compagnon seulement quand ils sont
+  renseignés ; un backend existant sans placement garde la même empreinte, donc **aucune recréation en masse** à la
+  mise à jour.
+- **Changement d'emplacement** : si le compagnon change de site (contexte, namespace, hôte, machines du pool, TLS…),
+  l'ancien est supprimé par l'ancienne configuration, puis le compagnon est créé sur le nouveau site. Une machine retirée
+  d'un pool voit son compagnon supprimé. Un échec de suppression (ancien site injoignable) est journalisé et n'empêche pas
+  la création sur le nouveau site.
+- **Erreur en cours** : une modification du backend remet à zéro l'attente entre deux essais ; un compagnon en
+  `crashloop` dont la définition change est recréé.
+- **Audit** : chaque recréation automatique est journalisée `backend.companion.recreate` avec sa `cause` (et l'ancien
+  site, le cas échéant). Détail : `contracts/user-backends.md` §4 bis.
+
+### Limites connues
+
+- Pool : une machine retirée change le site, donc le compagnon est recréé même s'il se trouvait sur une machine conservée.
+- Suppression de l'ancien compagnon en échec : le compagnon orphelin n'est plus retenté automatiquement (seul un
+  journal d'avertissement le signale).
+- Un kubeconfig remplacé dans le coffre par un autre cluster, avec `kubeconfig` inchangé, n'est pas vu comme un changement
+  de site : l'ancien compagnon reste en place.
+- `known_hosts` supprimé de la plateforme : la relance n'est pas déclenchée.
+
 ## [8.1.2] — publié 2026-12-15
 
 ### Fixed
