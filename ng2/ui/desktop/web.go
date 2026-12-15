@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"bytes"
 	"claude-launcher-ng2/internal/tun"
 	"context"
 	"crypto/rand"
@@ -485,7 +486,23 @@ func (w *webBridge) emitTo(uid, name string, data any) {
 }
 
 // sendTo : b aux abonnés de l'espace uid (« » : l'App commune, c'est-à-dire l'admin et les modes sans identité).
+// Un `state` de la coque (uid « ») n'est jamais livré tel quel à l'abonné d'une AUTRE identité que celle du poste : il porte les lignes et les alertes du poste
+// (#392) ; cet abonné reçoit le snapshot de SON espace complété des champs de la coque. Le calcul se fait hors du verrou des abonnés.
 func (w *webBridge) sendTo(uid string, b []byte) {
+	foreign := map[string][]byte{} // uid d'un abonné d'une autre identité que le poste → son état (calculé hors verrou)
+	if uid == "" && w.app != nil && isStateEvent(b) {
+		station := core.StationIdentity().ID
+		w.subMu.Lock()
+		for ch := range w.subs {
+			if u := w.subUID[ch]; u != "" && u != station && w.subShell[ch] {
+				foreign[u] = nil
+			}
+		}
+		w.subMu.Unlock()
+		for u := range foreign {
+			foreign[u] = w.foreignShellState(u, b)
+		}
+	}
 	w.subMu.Lock()
 	defer w.subMu.Unlock()
 	per := map[string][]byte{} // état personnalisé par compte admin (J3), calculé une fois par compte
@@ -493,13 +510,18 @@ func (w *webBridge) sendTo(uid string, b []byte) {
 		if w.subUID[ch] != uid && !(uid == "" && w.subShell[ch]) {
 			continue
 		}
-		out := b
+		base := b
+		if f := foreign[w.subUID[ch]]; uid == "" && f != nil {
+			base = f
+		}
+		out := base
 		if uid == "" && w.app != nil {
 			if acc := w.subAcct[ch]; acc != "" {
-				p, ok := per[acc]
+				key := acc + "\x00" + w.subUID[ch]
+				p, ok := per[key]
 				if !ok {
-					p = w.app.personalizeState(b, acc)
-					per[acc] = p
+					p = w.app.personalizeState(base, acc)
+					per[key] = p
 				}
 				out = p
 			}
@@ -515,6 +537,27 @@ func (w *webBridge) sendTo(uid string, b []byte) {
 			close(ch)
 		}
 	}
+}
+
+// isStateEvent : l'évènement sérialisé est un `state` (json.Marshal d'une map trie les clés : « name » est en tête ou en queue selon les autres clés).
+func isStateEvent(b []byte) bool {
+	return bytes.HasPrefix(b, []byte(`{"name":"state"`)) || bytes.HasSuffix(b, []byte(`,"name":"state"}`))
+}
+
+// foreignShellState : le `state` de la coque (b) pour l'identité uid, autre que celle du poste : le snapshot de son espace + les champs propres à la coque. nil : repli sur b
+// (espace absent ; jamais un état vide).
+func (w *webBridge) foreignShellState(uid string, b []byte) []byte {
+	u := w.spaces.peek(uid)
+	if u == nil || w.app == nil {
+		return nil
+	}
+	s := u.snapshotBounded(emitRowsWait)
+	w.app.shellOverlay(&s)
+	out, err := json.Marshal(map[string]any{"name": "state", "data": s})
+	if err != nil {
+		return nil
+	}
+	return out
 }
 
 // authorized : cookie, ou — pour la page d'amorçage seulement (allowQuery) —
