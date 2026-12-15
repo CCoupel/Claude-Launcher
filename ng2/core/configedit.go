@@ -89,7 +89,18 @@ var (
 
 func configFile(kind ConfigKind, label, path string) ConfigFile {
 	f := ConfigFile{Kind: kind, Label: label, Path: path}
-	if st, err := os.Stat(path); err == nil && !st.IsDir() {
+	if kind != ConfConf { // ouvrir l'éditeur = lire : un YAML seul est converti d'abord (#408, contrat §4)
+		if _, err := os.Stat(path); err != nil && ConfExists(path) {
+			if kind == ConfProjectEnv {
+				if proj, ok := projectOfEnvConf(path); ok {
+					ConvertProjectEnv(proj)
+				}
+			} else {
+				EnsureConverted(path, nil)
+			}
+		}
+	}
+	if st, err := os.Stat(ConfActualPath(path)); err == nil && !st.IsDir() { // le YAML seulement s'il n'a pas pu être converti (lecture seule, invalide)
 		f.Exists, f.ModTime, f.Size = true, st.ModTime(), st.Size()
 	}
 	return f
@@ -100,12 +111,12 @@ func configFile(kind ConfigKind, label, path string) ConfigFile {
 func ConfigFiles(project string) []ConfigFile {
 	out := []ConfigFile{
 		configFile(ConfConf, "config.conf — réglages du launcher", ConfigPath()),
-		configFile(ConfBackends, "backends.yaml — backends, pools, réglages par machine", BackendsPath()),
-		configFile(ConfLauncherEnv, "env.yaml — outillage ajouté à chaque conteneur", LauncherEnvPath()),
+		configFile(ConfBackends, "backends.json — backends, pools, réglages par machine", BackendsPath()),
+		configFile(ConfLauncherEnv, "env.json — outillage ajouté à chaque conteneur", LauncherEnvPath()),
 	}
 	if project != "" {
-		f := configFile(ConfProjectEnv, "env.yaml du projet "+filepath.Base(project), EnvPath(project))
-		if _, err := os.Stat(envTemplatePath(project)); err == nil {
+		f := configFile(ConfProjectEnv, "env.json du projet "+filepath.Base(project), EnvPath(project))
+		if ConfExists(envTemplatePath(project)) {
 			f.Template = envTemplatePath(project)
 		}
 		out = append(out, f)
@@ -125,7 +136,7 @@ func configPathOK(kind ConfigKind, path string) bool {
 	case ConfLauncherEnv:
 		return clean == filepath.Clean(LauncherEnvPath())
 	case ConfProjectEnv:
-		return filepath.Base(clean) == "env.yaml" && filepath.Base(filepath.Dir(clean)) == ".claude-launcher" &&
+		return filepath.Base(clean) == "env.json" && filepath.Base(filepath.Dir(clean)) == ".claude-launcher" &&
 			filepath.IsAbs(clean)
 	}
 	return false
@@ -146,41 +157,19 @@ func ConfigTemplate(kind ConfigKind) string {
 	return ""
 }
 
-const backendsExample = `# backends.yaml — backends d'exécution des projets (claude-launcher-ng2 backends : diagnostic)
-# Sans ce fichier : l'hôte, et podman / docker s'ils répondent (Linux).
-#
-# backends:
-#   srv1-docker: { type: docker, host: tcp://192.168.1.211:2375, shared: [/data/partage] }
-#   srv1-sshd:   { type: ssh, host: srv1, engine: docker, shared: [/data/partage] }
-#   lab:         { type: k8s, context: k8s, namespace: claude-ng2,
-#                  volumes: { /data/partage: claude-shared } }
-#
-# defaults:
-#   backend: srv1-docker          # exécution présélectionnée à la création d'un projet
-#   image: docker.io/library/debian:12
-#
-# hubs:                           # réglages propres à une machine (hostname)
-#   MON-PC:
-#     paths:
-#       - { local: '\\wsl.localhost\Ubuntu\data\partage', remote: /data/partage }
-backends: {}
+const backendsExample = `{
+  "backends": {}
+}
 `
 
-const launcherEnvExample = `# env.yaml du launcher — ajouté au bootstrap de chaque conteneur (paquets, setup, on_start)
-# packages: [ripgrep, jq]
-# setup:
-#   - echo "outillage personnel"
-# on_start:
-#   - echo "à chaque démarrage de session"
+const launcherEnvExample = `{
+  "packages": []
+}
 `
 
-const projectEnvExample = `# env.yaml du projet — fusionné après env-template.yaml (fourni par le template)
-image: docker.io/library/debian:12
-# packages: [nodejs, npm]
-# setup:
-#   - npm ci
-# local: [node_modules]     # dossiers privés au conteneur
-# watch: [package-lock.json] # rejouer setup quand ces fichiers changent
+const projectEnvExample = `{
+  "image": "docker.io/library/debian:12"
+}
 `
 
 var lineRe = regexp.MustCompile(`line (\d+)`)
@@ -266,7 +255,7 @@ func validateConfig(kind ConfigKind, content []byte) []ConfigProblem {
 	case ConfBackends:
 		return validateBackends(content, runtime.GOOS, hubName())
 	case ConfLauncherEnv:
-		if _, err := parseEnvFile(content, "env.yaml"); err != nil {
+		if _, err := parseEnvFile(content, "env.json"); err != nil {
 			return []ConfigProblem{problemFromErr(err, content, quotedNames(err.Error())...)}
 		}
 		// mêmes clés que loadLauncherEnv : les autres sont réservées au env.yaml d'un
@@ -274,7 +263,7 @@ func validateConfig(kind ConfigKind, content []byte) []ConfigProblem {
 		var keys map[string]any
 		_ = yaml.Unmarshal(content, &keys)
 		var ps []ConfigProblem
-		if e, err := parseEnvFile(content, "env.yaml"); err == nil {
+		if e, err := parseEnvFile(content, "env.json"); err == nil {
 			for _, w := range e.PackageWarnings() {
 				ps = append(ps, ConfigProblem{Line: keyLine(content, "packages"), Severity: SevWarning, Message: w})
 			}
@@ -312,7 +301,7 @@ func validateProjectEnv(content []byte, project string) []ConfigProblem {
 	_ = yaml.Unmarshal(content, &keys)
 	e := p
 	if project != "" {
-		if tb, err := os.ReadFile(envTemplatePath(project)); err == nil {
+		if tb, err := readEnvFileConf(envTemplatePath(project), envTemplateFile); err == nil {
 			t, err := parseEnvFile(tb, envTemplateFile)
 			if err != nil {
 				ps = append(ps, ConfigProblem{Severity: SevWarning, Message: "env-template.yaml du template : " + err.Error()})
@@ -343,7 +332,7 @@ func MergedProjectEnv(project string, content []byte) (string, error) {
 		return "", err
 	}
 	e := p
-	if tb, err := os.ReadFile(envTemplatePath(project)); err == nil {
+	if tb, err := readEnvFileConf(envTemplatePath(project), envTemplateFile); err == nil {
 		t, err := parseEnvFile(tb, envTemplateFile)
 		if err != nil {
 			return "", err
@@ -615,7 +604,16 @@ func SaveConfigGuarded(kind ConfigKind, path string, content []byte, expectedMti
 	if HasErrors(ps) {
 		return ps, ErrConfigInvalid
 	}
-	st, err := os.Stat(path)
+	if kind != ConfConf {
+		if _, jerr := os.Stat(path); jerr != nil && ConfExists(path) {
+			EnsureConverted(path, nil) // seul le YAML existe : conversion d'abord (contrat §4)
+		}
+	}
+	actual := path
+	if kind != ConfConf {
+		actual = ConfActualPath(path) // JSON, ou le YAML qui n'a pas pu être converti (invalide : l'utilisateur le corrige ici)
+	}
+	st, err := os.Stat(actual)
 	switch {
 	case err == nil && (expectedMtime.IsZero() || !st.ModTime().Equal(expectedMtime)):
 		return ps, ErrConfigConflict
@@ -635,7 +633,7 @@ func SaveConfigGuarded(kind ConfigKind, path string, content []byte, expectedMti
 		if kind != ConfConf { // config.conf : toujours 0600 (jeton), même si elle était plus ouverte
 			mode = st.Mode().Perm()
 		}
-		old, rerr := os.ReadFile(path)
+		old, rerr := os.ReadFile(actual)
 		if rerr != nil {
 			return ps, rerr
 		}
@@ -647,23 +645,45 @@ func SaveConfigGuarded(kind ConfigKind, path string, content []byte, expectedMti
 		return ps, withTrustRefresh(filepath.Dir(filepath.Dir(path)), func() ([]byte, error) {
 			var werr error
 			if recheck == nil {
-				werr = WriteFileAtomic(path, content, mode)
+				werr = writeConfigBody(kind, path, content, mode)
 			} else {
 				werr = WithFileLock(path, func() error { // même ordre de verrous que setEnvImage : approbation, puis env.yaml
 					if b := recheck(); len(b) > 0 { // revérifié juste avant l'écriture (état mémorisé)
 						return &EnvLockedError{Blockers: b}
 					}
-					return WriteFileAtomic(path, content, mode)
+					return writeConfigBody(kind, path, content, mode)
 				})
 			}
-			return content, werr
+			return confBody(kind, content), werr
 		})
 	}
-	werr := WriteFileAtomic(path, content, mode)
+	werr := writeConfigBody(kind, path, content, mode)
+	if werr == nil && actual != path {
+		_ = os.Rename(actual, confBackupName(actual)) // le YAML corrigé dans l'éditeur est remplacé par le JSON : gardé en .back_<date>
+	}
 	if werr == nil && kind == ConfBackends {
 		notifyBackendsFile(path)
 	}
 	return ps, werr
+}
+
+// writeConfigBody : config.conf tel quel ; les autres fichiers en JSON (#408).
+func writeConfigBody(kind ConfigKind, path string, content []byte, mode os.FileMode) error {
+	if kind == ConfConf {
+		return WriteFileAtomic(path, content, mode)
+	}
+	return WriteConfFile(path, content, mode)
+}
+
+// confBody : le contenu tel qu'il est sur disque (JSON), pour le sceau d'approbation.
+func confBody(kind ConfigKind, content []byte) []byte {
+	if kind == ConfConf {
+		return content
+	}
+	if jb, err := ConfToJSON(content); err == nil {
+		return jb
+	}
+	return content
 }
 
 // atomicBeforeReplace : point d'injection des tests (#217) — appelé entre l'écriture du temporaire et le rename ;

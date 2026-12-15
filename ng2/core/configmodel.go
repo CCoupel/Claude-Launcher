@@ -187,15 +187,11 @@ func ApplyConfigChanges(kind ConfigKind, content []byte, changes []ConfigChange)
 			return nil, fmt.Errorf("changement %d (%s %s) : %w", i+1, ch.Op, strings.Join(ch.At, "."), err)
 		}
 	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
+	var buf bytes.Buffer // écriture en JSON (#408) : l'éditeur structuré ne produit plus de YAML ; les commentaires n'existent plus
+	if err := writeNodeJSON(&buf, root, 0, 0); err != nil {
 		return nil, err
 	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
+	buf.WriteByte('\n')
 	return buf.Bytes(), nil
 }
 
