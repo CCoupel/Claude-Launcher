@@ -13,13 +13,26 @@ func (a *App) uiState() userSnapshot {
 	s := u.snapshotBounded(emitRowsWait) // d'abord : la lecture des projets peut être lente ; la coque est lue ensuite, sous son verrou
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s.Tpl, s.Selected = core.OrQ(a.tplVer), a.sel
-	s.Roots, s.WebUI, s.Launcher, s.AttentionNotify = a.conf().Roots, a.WebUI(), a.launcherSnap(), a.conf().AttentionNotify
-	s.Alerts = append(a.alerts(), s.Alerts...) // mises à jour de la coque d'abord, puis les alertes de l'identité (jeton GitHub, backends)
+	s.Selected = a.sel
+	a.shellFieldsLocked(&s)
 	if s.Msg == "" {
 		s.Msg = a.msg
 	}
 	return s
+}
+
+// shellFieldsLocked : les champs qui n'appartiennent qu'à la coque (versions, racines, interface web, launcher, notifications d'attente, alertes de mise à jour) ; a.mu tenu.
+func (a *App) shellFieldsLocked(s *userSnapshot) {
+	s.Tpl = core.OrQ(a.tplVer)
+	s.Roots, s.WebUI, s.Launcher, s.AttentionNotify = a.conf().Roots, a.WebUI(), a.launcherSnap(), a.conf().AttentionNotify
+	s.Alerts = append(a.alerts(), s.Alerts...) // mises à jour de la coque d'abord, puis les alertes de l'identité (jeton GitHub, backends)
+}
+
+// shellOverlay : complète le snapshot de l'espace d'UNE AUTRE identité que celle du poste avec les champs de la coque (#392) ; ni sélection, ni message du poste.
+func (a *App) shellOverlay(s *userSnapshot) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.shellFieldsLocked(s)
 }
 
 // bridgeInstanceEvents : les évènements de l'instance du poste (état, onglets, création…) vont à la fenêtre et aux navigateurs de la coque — comme ceux d'une identité sur un
