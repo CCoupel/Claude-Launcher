@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -49,6 +50,8 @@ type companion struct {
 	state     CompanionState
 	known     bool
 	setAt     time.Time // dernière pose de l'état (relecture récente : companionFresh)
+	staleKey  string    // ancien site dont la suppression échoue : dernier (site|cause) audité (un même échec n'est consigné qu'une fois)
+	staleFrom time.Time // premier échec de cette série (abandon après companionStaleMax)
 	lastErr   string    // dernier échec de création audité (un même échec n'est consigné qu'une fois, pas à chaque passe)
 	retryStep int       // outils standard : 1 → 2 → 4 → 8 → 16 → 30 min
 	nextRetry time.Time // prochain nouvel essai des outils (zéro : aucun en attente)
@@ -665,7 +668,7 @@ func (e Engine) recreateBody(ctx context.Context, c *companion, cause string) er
 	c.retryStep, c.nextRetry = 0, time.Time{}
 	c.mu.Unlock()
 	if cerr := eng.createCompanion(ctx, im); cerr != nil {
-		c.set(CompanionState{Kind: "error", ErrKind: companionErrKind(cerr), Msg: cerr.Error(), Image: im})
+		e.companionCreateFailed(c, cerr, im)
 		return cerr
 	}
 	var f map[string]string
@@ -684,8 +687,8 @@ func (e Engine) companionCreateFailed(c *companion, cerr error, im string) {
 	c.set(CompanionState{Kind: "error", ErrKind: kind, Msg: cerr.Error(), Image: im})
 	msg := ScrubMessage(cerr.Error())
 	c.mu.Lock()
-	same := c.lastErr == kind+"|"+msg
-	c.lastErr = kind + "|" + msg
+	same := c.lastErr == kind // clé = la cause seule : un message variable (identifiant, durée) ne contourne pas le plafond
+	c.lastErr = kind
 	c.mu.Unlock()
 	if !same {
 		companionAudit(e, "backend.companion.error", map[string]string{"kind": kind, "msg": msg})
@@ -699,7 +702,7 @@ func (e Engine) ResetCompanionRetry() {
 	c.mu.Lock()
 	c.retryStep, c.nextRetry = 0, time.Time{}
 	c.cfgKick = true
-	c.lastErr = ""
+	c.lastErr, c.staleKey, c.staleFrom = "", "", time.Time{}
 	c.mu.Unlock()
 }
 
@@ -714,14 +717,55 @@ func (e Engine) EndCompanionKick() {
 // RemoveSupersededCompanion : le site du backend a changé (v8.2.0, #405) — supprime le compagnon de l'ANCIEN site (e = ancienne configuration), après drain, en meilleur effort. Jamais le
 // stockage, jamais un objet hors filtre (utilisateur et backend vérifiés). Le superviseur (état, verrous) est conservé : il sert au compagnon du nouveau site. Échec : l'appelant le journalise.
 func (e Engine) RemoveSupersededCompanion(ctx context.Context) error {
+	c := e.supervisor()
+	site := e.companionSiteLabel()
 	err := e.removeSuperseded(ctx)
-	f := map[string]string{"cause": "site", "old": e.companionSiteLabel()}
-	if err != nil {
-		f["result"] = "failed"
+	f := map[string]string{"cause": "site", "old": site}
+	if err == nil {
+		c.mu.Lock()
+		c.staleKey, c.staleFrom = "", time.Time{}
+		c.mu.Unlock()
+		companionAudit(e, "backend.companion.recreate", f)
+		return nil
 	}
-	companionAudit(e, "backend.companion.recreate", f)
+	// échec : consigné une seule fois par (ancien site, cause) ; ensuite au journal en Debug ; abandon (dernière entrée) au bout de companionStaleMax
+	why := "failed"
+	if errors.Is(err, errCompanionDrain) {
+		why = "drain"
+	}
+	key := site + "|" + why
+	c.mu.Lock()
+	first := c.staleKey != key
+	if first {
+		c.staleKey, c.staleFrom = key, time.Now()
+	}
+	abandon := !first && time.Since(c.staleFrom) > companionStaleMax
+	c.mu.Unlock()
+	switch {
+	case abandon:
+		f["result"] = "abandoned"
+		companionAudit(e, "backend.companion.recreate", f)
+		slog.Warn("compagnon : ancien site abandonné, à supprimer à la main", "backend", e.B.Name, "site", site)
+		c.mu.Lock()
+		c.staleKey, c.staleFrom = "", time.Time{}
+		c.mu.Unlock()
+		return ErrCompanionAbandoned
+	case first:
+		f["result"] = "failed"
+		f["why"] = why
+		companionAudit(e, "backend.companion.recreate", f)
+		slog.Warn("compagnon : suppression sur l'ancien site impossible, nouvel essai à la passe suivante", "backend", e.B.Name, "site", site, "err", ScrubMessage(err.Error()))
+	default:
+		slog.Debug("compagnon : suppression sur l'ancien site toujours impossible", "backend", e.B.Name, "site", site)
+	}
 	return err
 }
+
+// companionStaleMax : durée après laquelle on cesse de retenter la suppression d'un ancien site injoignable (variable : les tests la raccourcissent).
+var companionStaleMax = 24 * time.Hour
+
+// ErrCompanionAbandoned : la suppression de l'ancien site est abandonnée (dernière entrée d'audit posée) ; l'appelant n'a plus rien à retenter.
+var ErrCompanionAbandoned = errors.New("ancien compagnon abandonné : à supprimer à la main")
 
 func (e Engine) removeSuperseded(ctx context.Context) error {
 	if !e.B.owned() || e.B.uid == "" {

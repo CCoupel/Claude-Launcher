@@ -259,14 +259,13 @@ func (u *userSpace) reconcileCompanions(ctx context.Context, reset bool) {
 		wg.Add(1)
 		go func(e core.Engine, b core.BackendConf) {
 			defer wg.Done()
+			defer recoverCompanion("reconcile", b.Name)
 			if hasStale { // site changé : l'ancien compagnon est supprimé par l'ancienne configuration (jamais bloquant pour le nouveau) ; en échec il reste en attente et est retenté à la passe suivante
 				var err error
 				if !stale.SameCompanionSite(e) { // retour à l'ancien site entre-temps : rien à supprimer
 					err = stale.RemoveSupersededCompanion(ctx)
 				}
-				if err != nil {
-					slog.Warn("compagnon : suppression sur l'ancien site impossible, nouvel essai à la passe suivante", "backend", b.Name, "err", core.ScrubMessage(err.Error()))
-				} else {
+				if err == nil || errors.Is(err, core.ErrCompanionAbandoned) { // journal et audit sont posés par le cœur, une seule fois par cause
 					u.comp.mu.Lock()
 					delete(u.comp.stale, b.Name)
 					u.comp.mu.Unlock()
@@ -290,8 +289,9 @@ func (u *userSpace) reconcileCompanions(ctx context.Context, reset bool) {
 			wg.Add(1)
 			go func(e core.Engine, name string) {
 				defer wg.Done()
+				defer recoverCompanion("suppression", name)
 				if hasSt { // backend supprimé alors qu'un ancien site restait à nettoyer
-					if err := st.RemoveSupersededCompanion(ctx); err == nil {
+					if err := st.RemoveSupersededCompanion(ctx); err == nil || errors.Is(err, core.ErrCompanionAbandoned) {
 						u.comp.mu.Lock()
 						delete(u.comp.stale, name)
 						u.comp.mu.Unlock()
@@ -407,10 +407,17 @@ func companionIdentities(auth core.AuthConf) []knownIdentity {
 // companionAuditReason : champs d'audit du compagnon en une ligne « cause=… old=… » (jamais un identifiant ni un chemin de coffre ; nettoyée comme tout message d'erreur).
 func companionAuditReason(f map[string]string) string {
 	var parts []string
-	for _, k := range []string{"cause", "old", "result", "kind", "msg"} {
+	for _, k := range []string{"cause", "old", "result", "why", "kind", "msg"} {
 		if v := f[k]; v != "" {
 			parts = append(parts, k+"="+v)
 		}
 	}
 	return core.ScrubMessage(strings.Join(parts, " "))
+}
+
+// recoverCompanion : une panique dans la passe d'un backend est journalisée et n'arrête ni le processus ni les autres backends (à poser par defer).
+func recoverCompanion(op, backend string) {
+	if r := recover(); r != nil {
+		slog.Error("compagnon : panique dans une passe", "op", op, "backend", backend, "panic", fmt.Sprint(r))
+	}
 }
