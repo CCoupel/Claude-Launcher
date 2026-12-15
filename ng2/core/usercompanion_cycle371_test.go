@@ -87,7 +87,7 @@ func TestCompanionReconciliation(t *testing.T) {
 			t.Errorf("%d création(s), 1 attendue", n)
 		}
 	})
-	t.Run("aucun projet : créé quand même (P1, #405)", func(t *testing.T) {
+	t.Run("aucun projet cree quand meme P1", func(t *testing.T) {
 		e := ccEngine(t)
 		d := os.Getenv("FAKE_CC")
 		if err := e.ReconcileCompanion(ccCtx(t), false, false, false); err != nil {
