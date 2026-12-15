@@ -534,19 +534,6 @@ func readEnvFileConfStrict(path, name string) ([]byte, error) {
 	return ReadConfFile(path, func(b []byte) error { _, err := parseEnvFileStrict(b, name); return err })
 }
 
-// confCanon : forme canonique (JSON compact, clés triées) de la configuration effective d'un texte YAML ou JSON. Sert aux empreintes : la conversion d'un fichier ne les change pas. Illisible : le texte tel quel.
-func confCanon(b []byte) []byte {
-	v, err := confValue(b)
-	if err != nil {
-		return b
-	}
-	out, err := json.Marshal(v)
-	if err != nil {
-		return b
-	}
-	return out
-}
-
 // WriteConfFile : écrit un fichier de configuration (chemin JSON) à partir d'un texte YAML ou JSON, normalisé en JSON indenté ; atomique. Texte illisible : erreur, rien n'est écrit.
 func WriteConfFile(path string, content []byte, mode os.FileMode) error {
 	jb, err := ConfToJSON(content)
@@ -631,4 +618,19 @@ func JSONSyntaxProblems(content []byte) []ConfigProblem {
 		line = 1 + bytes.Count(content[:min(int(se.Offset), len(content))], []byte("\n"))
 	}
 	return []ConfigProblem{{Line: line, Severity: SevError, Message: "JSON invalide : " + err.Error()}}
+}
+
+// readEnvFileHashed : fichier d'environnement pour le calcul de l'environnement effectif. Converti, il rend le YAML d'origine (sa sauvegarde .back_<date>) tant qu'il donne la même configuration que le JSON : l'empreinte
+// du bootstrap (EnvSpec.hash, sur les octets lus) reste celle de la 8.1.x, aucun conteneur ne rejoue son setup à la mise à niveau (#408). JSON modifié depuis : ses octets, l'empreinte change comme pour toute modification.
+func readEnvFileHashed(path, name string) ([]byte, error) {
+	b, err := readEnvFileConf(path, name)
+	if err != nil {
+		return b, err
+	}
+	for _, bk := range ConfBackups(path) {
+		if yb, rerr := os.ReadFile(bk); rerr == nil && confEquivalent(yb, b) {
+			return yb, nil
+		}
+	}
+	return b, nil
 }

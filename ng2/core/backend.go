@@ -135,7 +135,7 @@ func parseEnvFileP(b []byte, name string, profile PkgProfile) (EnvSpec, error) {
 		}
 		e.Watch[i] = c
 	}
-	e.raw = confCanon(b) // forme canonique : la conversion YAML → JSON ne change pas l'empreinte (#408)
+	e.raw = b
 	return e, nil
 }
 
@@ -165,8 +165,8 @@ func LoadEnv(proj string) (EnvSpec, error) {
 
 // loadEnvRaw : LoadEnv sans le registre d'approbation (lecture brute des fichiers du projet).
 func loadEnvRaw(proj string) (EnvSpec, error) {
-	pb, perr := readEnvFileConf(EnvPath(proj), envFile)
-	tb, terr := readEnvFileConf(envTemplatePath(proj), envTemplateFile)
+	pb, perr := readEnvFileHashed(EnvPath(proj), envFile)
+	tb, terr := readEnvFileHashed(envTemplatePath(proj), envTemplateFile)
 	return loadEnvFromBytes(pb, perr, tb, terr)
 }
 
@@ -298,7 +298,7 @@ var launcherEnvKeys = map[string]bool{"packages": true, "packages_by_manager": t
 // loadLauncherEnv : env.yaml du launcher ; absent = vide.
 func loadLauncherEnv() (EnvSpec, error) {
 	var e EnvSpec
-	b, err := readEnvFileConf(LauncherEnvPath(), "env.json")
+	b, err := readEnvFileHashed(LauncherEnvPath(), "env.json")
 	if os.IsNotExist(err) {
 		return e, nil
 	}
