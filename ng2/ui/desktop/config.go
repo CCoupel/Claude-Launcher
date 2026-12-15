@@ -51,7 +51,7 @@ func (a *App) configOpen(kind core.ConfigKind, project string) (ConfigDoc, error
 	}
 	d := ConfigDoc{ConfigFile: f}
 	if f.Exists {
-		b, err := core.ReadConfFile(f.Path, nil) // JSON ; un YAML qui n'a pas pu être converti se lit en mémoire
+		b, err := readCfgFile(kind, f.Path) // JSON ; un YAML qui n'a pas pu être converti se lit en mémoire
 		if err != nil {
 			return d, err
 		}

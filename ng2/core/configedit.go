@@ -100,7 +100,11 @@ func configFile(kind ConfigKind, label, path string) ConfigFile {
 			}
 		}
 	}
-	if st, err := os.Stat(ConfActualPath(path)); err == nil && !st.IsDir() { // le YAML seulement s'il n'a pas pu être converti (lecture seule, invalide)
+	sp := path
+	if kind != ConfConf {
+		sp = ConfActualPath(path)
+	}
+	if st, err := os.Stat(sp); err == nil && !st.IsDir() { // le YAML seulement s'il n'a pas pu être converti (lecture seule, invalide)
 		f.Exists, f.ModTime, f.Size = true, st.ModTime(), st.Size()
 	}
 	return f

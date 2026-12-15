@@ -607,8 +607,8 @@ func ConfParses(b []byte) bool {
 
 // JSONSyntaxProblems : l'éditeur de texte écrit du JSON (#408, P8) — un texte qui n'en est pas (virgule en trop, commentaire…) est refusé avec la ligne de l'erreur. Nil : JSON valide.
 func JSONSyntaxProblems(content []byte) []ConfigProblem {
-	if len(bytes.TrimSpace(content)) == 0 || json.Valid(content) {
-		return nil
+	if t := bytes.TrimSpace(content); len(t) == 0 || (t[0] != '{' && t[0] != '[') || json.Valid(content) {
+		return nil // un texte qui ne se présente pas comme du JSON (YAML d'un ancien client) passe par la validation habituelle
 	}
 	var v any
 	err := json.Unmarshal(content, &v)
