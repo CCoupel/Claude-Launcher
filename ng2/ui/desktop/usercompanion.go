@@ -51,6 +51,7 @@ type companionSup struct {
 	state map[string]*companionRun // par identité
 	timer map[string]*time.Timer   // déclenchements en attente (regroupés), par identité
 	ctx   context.Context          // arrêté avec le serveur (bind) ; les passes déclenchées s'y arrêtent
+	done  bool                     // serveur arrêté : plus aucun déclenchement
 }
 
 // knownIdentity : une identité à réconcilier (login : vide si inconnu — utilisé seulement par l'audit des actions du client).
@@ -66,7 +67,17 @@ func newCompanionSup(h *spaceHub, ids func() []knownIdentity) *companionSup {
 // bind : les passes (minute et déclenchées) s'arrêtent avec stop (arrêt du serveur).
 func (s *companionSup) bind(stop <-chan struct{}) {
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() { <-stop; cancel() }()
+	go func() {
+		<-stop
+		cancel()
+		s.mu.Lock()
+		s.done = true
+		for id, t := range s.timer { // déclenchements en attente abandonnés : le hook global peut survivre au serveur
+			t.Stop()
+			delete(s.timer, id)
+		}
+		s.mu.Unlock()
+	}()
 	s.mu.Lock()
 	s.ctx = ctx
 	s.mu.Unlock()
@@ -90,6 +101,9 @@ func (s *companionSup) kick(id string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.done {
+		return
+	}
 	if s.timer[id] != nil {
 		return // une passe est déjà programmée : elle verra cette écriture
 	}
