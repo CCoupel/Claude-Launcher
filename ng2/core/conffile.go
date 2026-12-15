@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -154,7 +155,13 @@ func ReadConf(path string, validate func([]byte) error) ([]byte, ConfSource, err
 	if err != nil {
 		return nil, ConfAbsent, err
 	}
-	if converted, _ := convertConf(jp, yp, yb, validate); converted {
+	var converted bool
+	if proj, ok := projectOfEnvConf(jp); ok {
+		converted = convertProjectEnv(proj, jp) // environnement de projet : conversion sous le sceau (#215)
+	} else {
+		converted, _ = convertConf(jp, yp, yb, validate)
+	}
+	if converted {
 		if b, rerr := os.ReadFile(jp); rerr == nil {
 			return b, ConfConverted, nil
 		}
@@ -493,4 +500,114 @@ func WriteConf(path string, content []byte, mode os.FileMode) ([]byte, error) {
 		return nil, err
 	}
 	return jb, WriteFileAtomic(jp, jb, mode)
+}
+
+// ReadConfFile : lit un fichier de configuration (JSON, sinon YAML converti à la lecture) ; validate (peut être nil) : validation du YAML avant conversion. Sémantique de os.ReadFile pour l'absence
+// (erreur qui satisfait os.IsNotExist) : les appelants existants gardent leur traitement de « fichier absent ».
+func ReadConfFile(path string, validate func([]byte) error) ([]byte, error) {
+	b, src, err := ReadConf(path, validate)
+	if err != nil {
+		return nil, err
+	}
+	if src == ConfAbsent {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
+	}
+	return b, nil
+}
+
+// validateBackendsConf : le YAML des backends passe la validation actuelle (même code que LoadBackends).
+func validateBackendsConf(b []byte) error {
+	_, err := loadBackendsData(b, nil)
+	return err
+}
+
+// readBackendsConf : fichier des backends (plateforme ou identité), converti à la lecture.
+func readBackendsConf(path string) ([]byte, error) { return ReadConfFile(path, validateBackendsConf) }
+
+// readEnvFileConf : fichier d'environnement (launcher, projet, modèle), converti à la lecture.
+func readEnvFileConf(path, name string) ([]byte, error) {
+	return ReadConfFile(path, func(b []byte) error { _, err := parseEnvFile(b, name); return err })
+}
+
+// readEnvFileConfStrict : comme readEnvFileConf, profil strict des paquets (espace d'un utilisateur).
+func readEnvFileConfStrict(path, name string) ([]byte, error) {
+	return ReadConfFile(path, func(b []byte) error { _, err := parseEnvFileStrict(b, name); return err })
+}
+
+// confCanon : forme canonique (JSON compact, clés triées) de la configuration effective d'un texte YAML ou JSON. Sert aux empreintes : la conversion d'un fichier ne les change pas. Illisible : le texte tel quel.
+func confCanon(b []byte) []byte {
+	v, err := confValue(b)
+	if err != nil {
+		return b
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		return b
+	}
+	return out
+}
+
+// WriteConfFile : écrit un fichier de configuration (chemin JSON) à partir d'un texte YAML ou JSON, normalisé en JSON indenté ; atomique. Texte illisible : erreur, rien n'est écrit.
+func WriteConfFile(path string, content []byte, mode os.FileMode) error {
+	jb, err := ConfToJSON(content)
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomic(ConfJSONPath(path), jb, mode)
+}
+
+// ConfSetKey : fixe une clé de premier niveau d'un texte (YAML ou JSON) à une valeur texte ; sortie en JSON. Les autres clés gardent leur ordre ; absente, la clé est placée en tête.
+func ConfSetKey(content []byte, key, val string) ([]byte, error) {
+	var doc yaml.Node
+	err := yaml.Unmarshal(content, &doc)
+	if err != nil {
+		return nil, err
+	}
+	var root *yaml.Node
+	if doc.Kind == yaml.DocumentNode && len(doc.Content) > 0 && doc.Content[0].Kind == yaml.MappingNode {
+		root = doc.Content[0]
+	} else if doc.Kind == 0 || (doc.Kind == yaml.DocumentNode && (len(doc.Content) == 0 || doc.Content[0].Tag == "!!null")) {
+		root = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{root}}
+	} else {
+		return nil, errors.New("la racine n'est pas un objet")
+	}
+	v := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: val}
+	set := false
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == key {
+			root.Content[i+1], set = v, true
+			break
+		}
+	}
+	if !set {
+		k := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}
+		root.Content = append([]*yaml.Node{k, v}, root.Content...)
+	}
+	var buf bytes.Buffer
+	if err := writeNodeJSON(&buf, root, 0, 0); err != nil {
+		return nil, err
+	}
+	buf.WriteByte('\n')
+	return buf.Bytes(), nil
+}
+
+// ReadBackendsConf : fichier des backends (plateforme ou identité) converti à la lecture ; pour la liaison.
+func ReadBackendsConf(path string) ([]byte, error) { return readBackendsConf(path) }
+
+// readConfNoConvert : lecture SANS effet de bord (ni conversion, ni verrou, ni audit) : le JSON, sinon le YAML tel quel. Pour les commandes en lecture seule (migrate --check).
+func readConfNoConvert(path string) ([]byte, error) {
+	j, y := confPaths(path)
+	if b, err := os.ReadFile(j); err == nil {
+		return b, nil
+	}
+	return os.ReadFile(y)
+}
+
+// ConfBackups : sauvegardes <nom>.yaml.back_<date>[-n] d'un fichier de configuration (chemins complets, triés).
+func ConfBackups(path string) []string {
+	_, y := confPaths(path)
+	m, _ := filepath.Glob(y + ".back_*")
+	sort.Strings(m)
+	return m
 }

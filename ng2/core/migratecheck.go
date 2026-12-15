@@ -364,7 +364,7 @@ func (s *migScan) assignments() map[string]string {
 // config : backends.yaml (volumes: → pvc:, backend « host » d'un autre type), admins/ → users/, hub en mode B, fichiers ignorés.
 func (s *migScan) config() {
 	cfg := s.opts.Config
-	if b, err := os.ReadFile(filepath.Join(cfg, "backends.yaml")); err == nil {
+	if b, err := readConfNoConvert(filepath.Join(cfg, "backends.json")); err == nil { // lecture seule : aucune conversion (#408)
 		var f backendsFile
 		if yerr := yaml.Unmarshal(b, &f); yerr != nil {
 			s.add(MigConfig, MigBlocker, "", "backends.yaml illisible : "+yerr.Error(), "")
@@ -385,6 +385,7 @@ func (s *migScan) config() {
 			}
 		}
 	}
+	s.configFormats(cfg)
 	if ents, err := os.ReadDir(filepath.Join(cfg, "admins")); err == nil {
 		for _, e := range ents {
 			if e.IsDir() {
@@ -540,5 +541,35 @@ func (s *migScan) vault() {
 		s.add(MigVault, MigAction, "", fmt.Sprintf("%d jeton(s) du coffre illisible(s) : clé du coffre introuvable", bad), "restaurer la clé (CL_VAULT_KEY_FILE) ou ressaisir les jetons")
 	} else if bad > 0 {
 		s.add(MigVault, MigAction, "", fmt.Sprintf("%d jeton(s) du coffre illisible(s) (clé changée ou fichier altéré)", bad), "ressaisir les jetons concernés")
+	}
+}
+
+// configFormats (#408) : fichiers de configuration convertis en JSON (avec leur sauvegarde .back_<date>, pour le retour arrière vers 8.1.x) et JSON + YAML côte à côte (le JSON fait foi, le YAML est ignoré) —
+// information seulement, sans effet sur le code de sortie. Lecture seule : rien n'est converti ici.
+func (s *migScan) configFormats(cfg string) {
+	dirs := []string{cfg}
+	if ents, err := os.ReadDir(filepath.Join(cfg, "users")); err == nil {
+		for _, e := range ents {
+			if e.IsDir() {
+				dirs = append(dirs, filepath.Join(cfg, "users", e.Name()))
+			}
+		}
+	}
+	where := func(d string) string {
+		if d == cfg {
+			return ""
+		}
+		return " (users/" + filepath.Base(d) + ")"
+	}
+	for _, d := range dirs {
+		for _, f := range []string{"backends", "env"} {
+			p := filepath.Join(d, f+".json")
+			for _, b := range ConfBackups(p) {
+				s.add(MigConfig, MigInfo, "", f+".json"+where(d)+" : converti depuis "+f+".yaml, sauvegarde "+filepath.Base(b)+" (retour arrière : la recopier en "+f+".yaml et retirer le .json)", "")
+			}
+			if migExists(p) && migExists(filepath.Join(d, f+".yaml")) {
+				s.add(MigConfig, MigInfo, "", f+".yaml"+where(d)+" ignoré : "+f+".json fait foi", "")
+			}
+		}
 	}
 }
