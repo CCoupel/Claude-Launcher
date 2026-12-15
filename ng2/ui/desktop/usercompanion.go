@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -373,8 +374,10 @@ func (u *userSpace) backendCompanionRecreate(c webCall, raw json.RawMessage) (an
 // companionIdentities : identités à réconcilier au démarrage du serveur (contrat v8 §5.2) — recalculées à chaque passe :
 //   - local-admin (compte local / mode poste), avec les capacités admin ;
 //   - chaque administrateur de CL_AUTH_ADMINS (identité github-<id> d'après l'index connu ; un login non résolu est ignoré, repris à la passe suivante) ;
+//   - chaque compte ACTIF de rôle admin du registre des comptes (accounts.md) : les capacités admin (backends de la plateforme, hôtes internes) sont celles de l'identité, pas de la
+//     liste CL_AUTH_ADMINS — sans elles, le backends.yaml d'un administrateur déclaré par le registre est refusé à la lecture et sa passe ne fait rien tant qu'il n'a pas ouvert l'interface ;
 //   - chaque dossier users/<identité> qui porte un backends.yaml (utilisateurs, sans capacité admin).
-func companionIdentities(auth core.AuthConf) []knownIdentity {
+func companionIdentities(auth core.AuthConf, reg *core.AccountRegistry) []knownIdentity {
 	seen := map[string]bool{}
 	var out []knownIdentity
 	add := func(sp core.Identity, login string) {
@@ -387,6 +390,22 @@ func companionIdentities(auth core.AuthConf) []knownIdentity {
 	for login := range auth.Admins {
 		if id, err := core.IdentityOf(core.Principal{Login: login, Role: core.RoleAdmin}); err == nil {
 			add(id, login)
+		}
+	}
+	if reg != nil {
+		if snap, err := reg.Snapshot(); err == nil {
+			uids := make([]string, 0, len(snap))
+			for uid := range snap {
+				uids = append(uids, uid)
+			}
+			sort.Strings(uids)
+			for _, uid := range uids {
+				if e := snap[uid]; e.Known() && e.State == core.AccountActive && e.Role == core.RoleAdmin && core.ValidIdentity(uid) {
+					if id, err := core.NewIdentity(uid); err == nil {
+						add(id.WithCaps(core.AdminCaps), e.Login)
+					}
+				}
+			}
 		}
 	}
 	ents, _ := os.ReadDir(core.UsersDir())
