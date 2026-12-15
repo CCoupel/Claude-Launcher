@@ -255,7 +255,7 @@ func TestUserConf281EnvYaml(t *testing.T) {
 	if raw, res, e := save("packages:\n  - jq\nsetup:\n  - echo hi\non_start:\n  - echo go\n"); e != "" || res["saved"] != true {
 		t.Fatalf("env.yaml valide refusé : %s", raw)
 	}
-	p := filepath.Join(sp.Dir(), "env.yaml")
+	p := filepath.Join(sp.Dir(), "env.json") // enregistré en JSON (#408)
 	if b, err := os.ReadFile(p); err != nil || !strings.Contains(string(b), "echo hi") {
 		t.Errorf("users/<uid>/env.yaml : %q %v", b, err)
 	}
@@ -297,7 +297,7 @@ func TestUserConf281SpaceSchema(t *testing.T) {
 	ed255Do(t, s, "alice", "configSave", map[string]any{"kind": "env.yaml", "content": "packages:\n  - jq\n", "mtime": ""})
 	sp, _ := core.NewIdentity("github-1111")
 	es, _ := os.ReadDir(sp.Dir())
-	allowed := map[string]bool{"backends.yaml": true, "vault": true, "config.json": true, "env.yaml": true, "traces.json": true, "approval.key": true, "approval.json": true, ".lock": true}
+	allowed := map[string]bool{"backends.yaml": true, "vault": true, "config.json": true, "env.yaml": true, "env.json": true, "traces.json": true, "approval.key": true, "approval.json": true, ".lock": true}
 	for _, e := range es {
 		if !allowed[e.Name()] && !strings.HasPrefix(e.Name(), ".") && !strings.Contains(e.Name(), "approv") {
 			t.Errorf("fichier inattendu dans l'espace de l'utilisateur : %s", e.Name())

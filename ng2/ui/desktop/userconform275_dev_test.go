@@ -171,11 +171,11 @@ func TestEnvYamlImageCourante275(t *testing.T) {
 	if r := u.mk(t, "alice", "d", "cat", "proj"); r["ok"] == false {
 		t.Fatalf("create : %v", r)
 	}
-	b, _ := os.ReadFile(u.files + "/env.yaml")
-	if !strings.Contains(string(b), "image: "+core.UserDefaultImage()) {
+	b, _ := os.ReadFile(u.files + "/env.json")
+	if !strings.Contains(string(b), `"image": "`+core.UserDefaultImage()+`"`) {
 		t.Errorf("env.yaml non écrit à la création : %q", b)
 	}
-	_ = os.Remove(u.files + "/env.yaml")
+	_ = os.Remove(u.files + "/env.json")
 	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": "d/cat/proj"})
 	if strings.Contains(fmt.Sprint(ps["problems"]), "image » manquante") {
 		t.Errorf("« image manquante » affiché pour un projet sans env.yaml : %v", ps["problems"])
@@ -184,8 +184,8 @@ func TestEnvYamlImageCourante275(t *testing.T) {
 	if ap["ok"] != true {
 		t.Fatalf("projectApply sans env.yaml : %v", ap)
 	}
-	b, _ = os.ReadFile(u.files + "/env.yaml")
-	if !strings.Contains(string(b), "image: "+core.UserDefaultImage()) || !strings.Contains(string(b), "echo a") {
+	b, _ = os.ReadFile(u.files + "/env.json")
+	if !strings.Contains(string(b), `"image": "`+core.UserDefaultImage()+`"`) || !strings.Contains(string(b), "echo a") {
 		t.Errorf("env.yaml créé : %q", b)
 	}
 }
