@@ -293,7 +293,7 @@ func TestNoteParTypeDeFichier226(t *testing.T) {
 	}
 	// backends.yaml (éditeur texte)
 	b, _ := os.ReadFile(core.BackendsPath())
-	r = f.call("configSave", map[string]any{"kind": "backends.yaml", "content": string(b) + "\n# 226\n", "mtime": mt("backends.yaml", "")})
+	r = f.call("configSave", map[string]any{"kind": "backends.yaml", "content": string(b) + "\n\n", "mtime": mt("backends.yaml", "")})
 	if r["saved"] != true || note(r) == "" {
 		t.Errorf("backends.yaml : %v", r)
 	}

@@ -289,7 +289,7 @@ func TestGate353ReglagesRelusSansCycle(t *testing.T) {
 		return r
 	}
 	ps := read()
-	_ = os.WriteFile(filepath.Join(u.files, "env.yaml"), []byte("image: "+core.UserDefaultImage()+"\npackages: [htop]\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(u.files, "env.json"), []byte(`{"image": "`+core.UserDefaultImage()+`", "packages": ["htop"]}`+"\n"), 0o644) // le 1er projectSettings a converti : le JSON fait foi (#408)
 	ps2 := read()
 	if !strings.Contains(fmt.Sprint(ps2["env"]), "htop") {
 		t.Errorf("édition hors interface non relue : %v", ps2["env"])
@@ -391,7 +391,7 @@ func TestGate358ReglagesRelisentEnvEditeAMainProjetFerme(t *testing.T) {
 	if ps := read(nil); !strings.Contains(fmt.Sprint(ps["env"]), "tree") {
 		t.Fatalf("1re lecture : tree attendu : %v", ps["env"])
 	}
-	_ = os.WriteFile(filepath.Join(u.files, "env.yaml"), []byte("image: "+core.UserDefaultImage()+"\npackages: [htop]\n"), 0o644) // édition à la main, projet fermé
+	_ = os.WriteFile(filepath.Join(u.files, "env.json"), []byte(`{"image": "`+core.UserDefaultImage()+`", "packages": ["htop"]}`+"\n"), 0o644) // édition à la main, projet fermé (converti à la 1re lecture : on édite le JSON, #408)
 	ps := read(nil)
 	if !strings.Contains(fmt.Sprint(ps["env"]), "htop") || strings.Contains(fmt.Sprint(ps["env"]), "tree") {
 		t.Errorf("2e ouverture des réglages : htop attendu (relecture réelle), env=%v", ps["env"])
