@@ -611,3 +611,24 @@ func ConfBackups(path string) []string {
 	sort.Strings(m)
 	return m
 }
+
+// ConfParses : le texte (JSON ou YAML) est syntaxiquement lisible. Un texte illisible n'est jamais écrit : la validation donne sa ligne (#408).
+func ConfParses(b []byte) bool {
+	var v any
+	return yaml.Unmarshal(b, &v) == nil
+}
+
+// JSONSyntaxProblems : l'éditeur de texte écrit du JSON (#408, P8) — un texte qui n'en est pas (virgule en trop, commentaire…) est refusé avec la ligne de l'erreur. Nil : JSON valide.
+func JSONSyntaxProblems(content []byte) []ConfigProblem {
+	if len(bytes.TrimSpace(content)) == 0 || json.Valid(content) {
+		return nil
+	}
+	var v any
+	err := json.Unmarshal(content, &v)
+	line := 1
+	var se *json.SyntaxError
+	if errors.As(err, &se) {
+		line = 1 + bytes.Count(content[:min(int(se.Offset), len(content))], []byte("\n"))
+	}
+	return []ConfigProblem{{Line: line, Severity: SevError, Message: "JSON invalide : " + err.Error()}}
+}

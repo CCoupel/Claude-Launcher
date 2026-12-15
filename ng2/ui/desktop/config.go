@@ -117,6 +117,11 @@ func (a *App) configSaveAs(web bool, kind core.ConfigKind, project, content, mti
 	if err != nil {
 		return nil, err
 	}
+	if kind != core.ConfConf {
+		if ps := core.JSONSyntaxProblems([]byte(content)); ps != nil { // l'éditeur de texte écrit du JSON : ligne de l'erreur (#408)
+			return map[string]any{"invalid": true, "problems": ps}, nil
+		}
+	}
 	if web && kind == core.ConfBackends {
 		old, _ := readCfgFile(kind, f.Path)
 		if core.WebExposureChanged(old, []byte(content)) {

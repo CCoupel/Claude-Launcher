@@ -461,7 +461,7 @@ func ValidateUserEnv(content []byte) []ConfigProblem {
 				Message: ScrubMessage("clé « " + nameForMsg(k) + " » non admise dans l'env.yaml commun de ton espace (admises : packages, setup, on_start, timeouts)")})
 		}
 	}
-	e, err := parseEnvFileStrict(content, "env.yaml")
+	e, err := parseEnvFileStrict(content, "env.json")
 	if err != nil {
 		return append(ps, problemFromErr(err, content, quotedNames(err.Error())...))
 	}
@@ -554,7 +554,7 @@ func (s Identity) UserEnvSpecNote() (EnvSpec, string) {
 	if HasErrors(ValidateUserEnv([]byte(c))) {
 		return EnvSpec{}, UserCommonInvalidNote
 	}
-	e, perr := parseEnvFileStrict([]byte(c), "env.yaml")
+	e, perr := parseEnvFileStrict([]byte(c), "env.json")
 	if perr != nil {
 		return EnvSpec{}, UserCommonInvalidNote
 	}
