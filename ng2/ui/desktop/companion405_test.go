@@ -86,6 +86,7 @@ func co405Start(t *testing.T) *co405 {
 	restoreFirst, restoreEvery := companionFirst.Set(time.Hour), companionEvery.Set(time.Hour)
 	t.Cleanup(func() { companionFirst.Set(restoreFirst); companionEvery.Set(restoreEvery) })
 	u := ub257Start(t)
+	companionKickDelay.Set(2 * time.Second) // ub16Start l'a repoussé à 1 h (restauré par son nettoyage) : ces tests vérifient le délai réel du déclenchement
 	if err := os.WriteFile(filepath.Join(u.dir, "docker"), []byte(fake405Docker), 0o755); err != nil {
 		t.Fatal(err)
 	}
