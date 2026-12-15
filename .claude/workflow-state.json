@@ -53,19 +53,19 @@
     ]
   },
   "lots": {
-    "current": "LOT-1",
+    "current": "LOT-2",
     "list": {
       "LOT-1": {
         "issues": [
           405
         ],
-        "status": "in_progress"
+        "status": "qa_done"
       },
       "LOT-2": {
         "issues": [
           408
         ],
-        "status": "pending"
+        "status": "in_progress"
       },
       "LOT-3": {
         "issues": [
