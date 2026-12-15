@@ -327,8 +327,8 @@ func TestConf408EquivalenceBackendsDeLaPlateforme(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(Ng2ConfigDir(), 0o700) })
 	before, err := LoadBackends()
-	if err != nil || len(before) != 4 {
-		t.Fatalf("référence (YAML en mémoire) : %d backends, %v", len(before), err)
+	if err != nil || len(before) != 5 {
+		t.Fatalf("référence (YAML en mémoire, 4 déclarés + host implicite) : %d backends, %v", len(before), err)
 	}
 	if err := os.Chmod(Ng2ConfigDir(), 0o700); err != nil {
 		t.Fatal(err)
@@ -375,7 +375,7 @@ func TestConf408EquivalenceEnvDuLauncherEtEnvCommun(t *testing.T) {
 		t.Errorf("env du launcher : même configuration et même empreinte avant/après\n%s\n%s", norm408(lb), norm408(la))
 	}
 	// env commun d'un utilisateur (#328) : lu par LoadUserEnv (contenu = JSON stocké après conversion)
-	c.write(filepath.Join(c.dir, "env.yaml"), body+"timeouts:\n  start: 90\n", 0o600)
+	c.write(filepath.Join(c.dir, "env.yaml"), body+"timeouts:\n  setup: 400\n", 0o600)
 	content, _, ok, err := c.sp.LoadUserEnv()
 	if err != nil || !ok {
 		t.Fatalf("env commun : %v %v", ok, err)
@@ -406,7 +406,7 @@ mounts:
 env:
   FOO: bar
 timeouts:
-  start: 120
+  setup: 400
 `
 
 const projTpl408 = "image: ubuntu:24.04\npackages: [git]\nsetup:\n  - echo tpl\n"
