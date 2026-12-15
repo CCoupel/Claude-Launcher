@@ -220,6 +220,7 @@ func TestPoolConfig(t *testing.T) {
 		"pool: {type: ssh, hosts: [srv1, srv2], engine: podman, shared: [/]}": "",
 	}
 	for y, want := range cases {
+		_ = os.Remove(filepath.Join(d, "backends.json")) // le JSON converti fait foi (#408) : un cas = un YAML neuf
 		_ = os.WriteFile(filepath.Join(d, "backends.yaml"), []byte("backends:\n  "+y+"\n"), 0o644)
 		bs, err := LoadBackends()
 		switch {

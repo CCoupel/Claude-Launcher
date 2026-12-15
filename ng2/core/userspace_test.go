@@ -44,14 +44,14 @@ func TestUserSpace255SeulementLesFichiersDuContratEtLesDroits(t *testing.T) {
 	ents, _ := os.ReadDir(sp.Dir())
 	for _, e := range ents {
 		n := e.Name()
-		if strings.HasSuffix(n, ".lock") || n == "backends.yaml.bak" {
+		if strings.HasSuffix(n, ".lock") || n == "backends.json.bak" {
 			continue
 		}
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	if got := strings.Join(names, ","); got != "backends.yaml,config.json,traces.json,vault" {
-		t.Errorf("contenu de users/<uid>/ = %s (contrat : backends.yaml, vault, config.json, traces.json)", got)
+	if got := strings.Join(names, ","); got != "backends.json,config.json,traces.json,vault" {
+		t.Errorf("contenu de users/<uid>/ = %s (contrat : backends.json, vault, config.json, traces.json)", got)
 	}
 	if runtime.GOOS == "windows" {
 		return

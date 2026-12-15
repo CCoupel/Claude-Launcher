@@ -69,7 +69,7 @@ func TestSceau14MarqueurDuDepotForgeOuIllisibleIgnore(t *testing.T) {
 func TestSceau14ReponsesAcceptCancelShaPerimeRevoir(t *testing.T) {
 	d := sealedProject(t, evilEnv)
 	info, err := EnvTrustInfoFor(d)
-	if err != nil || info.Risk.Exec != 2 || info.Risk.HostMounts != 1 || info.Files["env.yaml"] != evilEnv {
+	if err != nil || info.Risk.Exec != 2 || info.Risk.HostMounts != 1 || info.Files["env.json"] != evilEnv {
 		t.Fatalf("info = %+v %v", info, err)
 	}
 	if retry, err := AnswerEnvTrust(d, "accept", "perime"); !retry || err == nil || EnvTrust(d) != TrustPending {

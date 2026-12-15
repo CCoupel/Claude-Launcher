@@ -157,6 +157,15 @@ func TestConfLiteCheck(t *testing.T) {
 	}
 }
 
+// confSame vérifie qu'un contenu relu (JSON, depuis v8.2.0 #408) a la valeur du texte donné
+// (YAML ou JSON) : la forme d'écriture n'est plus celle du texte enregistré.
+func confSame(t *testing.T, got []byte, want string) bool {
+	t.Helper()
+	a, err1 := ConfToJSON(got)
+	b, err2 := ConfToJSON([]byte(want))
+	return err1 == nil && err2 == nil && string(a) == string(b)
+}
+
 func TestSaveConfig(t *testing.T) {
 	cfgEditHome(t)
 	path := BackendsPath()
@@ -173,18 +182,18 @@ func TestSaveConfig(t *testing.T) {
 	if _, err := SaveConfig(ConfBackends, path, []byte("backends:\n  x: { type: lxc }\n"), st.ModTime()); !errors.Is(err, ErrConfigInvalid) {
 		t.Errorf("invalide : %v", err)
 	}
-	if b, _ := os.ReadFile(path); string(b) != "backends: {}\n" {
+	if b, _ := os.ReadFile(ConfActualPath(path)); !confSame(t, b, "backends: {}\n") {
 		t.Errorf("fichier modifié malgré l'erreur : %q", b)
 	}
-	// enregistrement : .bak de la version précédente, commentaires gardés
+	// enregistrement : .bak de la version précédente, contenu écrit en JSON (les commentaires YAML ne sont pas gardés, #408)
 	next := "# mes backends\nbackends:\n  d: { type: docker, host: tcp://h:2375 }  # distant\n"
 	if _, err := SaveConfig(ConfBackends, path, []byte(next), st.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(path); string(b) != next {
+	if b, _ := os.ReadFile(ConfActualPath(path)); !confSame(t, b, next) {
 		t.Errorf("contenu : %q", b)
 	}
-	if b, _ := os.ReadFile(path + ".bak"); string(b) != "backends: {}\n" {
+	if b, _ := os.ReadFile(ConfActualPath(path) + ".bak"); !confSame(t, b, "backends: {}\n") {
 		t.Errorf(".bak : %q", b)
 	}
 	if bs, err := LoadBackends(); err != nil || len(bs) < 2 {

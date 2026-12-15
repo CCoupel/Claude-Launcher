@@ -136,8 +136,8 @@ func TestCoqueGitAvecSocleClonePuisEnvYaml215(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "README.md")); err != nil {
 		t.Errorf("dépôt non cloné : %v", err)
 	}
-	if b, err := os.ReadFile(core.EnvPath(dir)); err != nil || !strings.Contains(string(b), "image: "+img) {
-		t.Errorf("env.yaml = %q, %v ; attendu image: %s", b, err, img)
+	if b, err := os.ReadFile(core.EnvPath(dir)); err != nil || !strings.Contains(string(b), `"image": "`+img+`"`) {
+		t.Errorf("env.json = %q, %v ; attendu image %s", b, err, img)
 	}
 	if be := core.ProjectBackend(dir).Name; be != "pod" {
 		t.Errorf("backend du projet = %q, attendu pod", be)

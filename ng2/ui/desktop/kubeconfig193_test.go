@@ -33,8 +33,8 @@ func vaultK8s193(t *testing.T) (a *App, dir string) {
 	t.Helper()
 	a, dir = vault194(t)
 	cfg := os.Getenv("CL_CONFIG_DIR")
-	y := "backends:\n  autre: { type: k8s, namespace: claude-qualif-extra, kubeconfig: true }\n  srv1: { type: ssh, host: 192.168.1.210 }\n"
-	if err := os.WriteFile(filepath.Join(cfg, "backends.yaml"), []byte(y), 0o644); err != nil {
+	y := `{"backends": {"autre": {"type": "k8s", "namespace": "claude-qualif-extra", "kubeconfig": true}, "srv1": {"type": "ssh", "host": "192.168.1.210"}}}`
+	if err := os.WriteFile(filepath.Join(cfg, "backends.json"), []byte(y), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return a, dir

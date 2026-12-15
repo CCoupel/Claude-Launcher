@@ -200,7 +200,7 @@ func TestAjoutMalConfigureEnregistreEtMontreLErreur405(t *testing.T) {
 		t.Fatalf("(P1) l'ajout n'est jamais bloqué par le compagnon : %s", raw)
 	}
 	y, _ := yamlOf(t, "github-1111")
-	if !strings.Contains(y, c.be+":") {
+	if !strings.Contains(y, `"`+c.be+`":`) {
 		t.Fatalf("le backend reste enregistré malgré l'erreur du compagnon : %q", y)
 	}
 	c.wait(t, "compagnon en erreur visible", 10*time.Second, func() bool {
@@ -211,7 +211,7 @@ func TestAjoutMalConfigureEnregistreEtMontreLErreur405(t *testing.T) {
 	if msg, _ := st["msg"].(string); msg == "" {
 		t.Errorf("l'état error nomme sa cause : %v", st)
 	}
-	if y2, _ := yamlOf(t, "github-1111"); !strings.Contains(y2, c.be+":") {
+	if y2, _ := yamlOf(t, "github-1111"); !strings.Contains(y2, `"`+c.be+`":`) {
 		t.Error("aucun retrait du backend après l'erreur")
 	}
 	if strings.Contains(strings.ToLower(raw), "refusée (test)") {

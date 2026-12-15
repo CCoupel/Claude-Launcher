@@ -77,7 +77,7 @@ func TestHubModelDesktopWeb(t *testing.T) {
 	}
 }
 
-// Écriture par « Ce poste » : le réglage est enregistré sous la machine, commentaires conservés.
+// Écriture par « Ce poste » : le réglage est enregistré sous la machine, clés voisines conservées (JSON, #408).
 func TestApplyHubChangesDesktopWeb(t *testing.T) {
 	src := "# postes\nhubs:\n  mon-pc:\n    hub_cache: /x   # cache\n"
 	out, err := ApplyHubChanges([]byte(src), "MON-PC", []ConfigChange{
@@ -86,8 +86,8 @@ func TestApplyHubChangesDesktopWeb(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(out), "# cache") || !strings.Contains(string(out), "# postes") {
-		t.Errorf("commentaires perdus :\n%s", out)
+	if !strings.Contains(string(out), `"hub_cache": "/x"`) || !strings.Contains(string(out), `"mon-pc"`) {
+		t.Errorf("clés voisines perdues :\n%s", out)
 	}
 	m, err := ReadHubModel(out, "mon-pc", "linux")
 	if err != nil {

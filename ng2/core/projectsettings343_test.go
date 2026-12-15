@@ -17,7 +17,7 @@ func TestEnvPreferLueEtConservee343(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(out), "prefer: srv1") || !strings.Contains(string(out), "vim") {
+	if !strings.Contains(string(out), `"prefer": "srv1"`) || !strings.Contains(string(out), "vim") {
 		t.Errorf("prefer perdu ou changement absent :\n%s", out)
 	}
 }

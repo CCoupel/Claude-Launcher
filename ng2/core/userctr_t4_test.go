@@ -49,7 +49,12 @@ func TestT4ApprobationCopieeDUnAutreProjetRefusee(t *testing.T) {
 		}
 	}
 	// témoin : scellé pour le bon projet → s'ouvre
-	good, _ := BuildTrust(key, "github-9", e.B.Name, UserProjectDir("cat", "p"), files)
+	// les ouvertures refusées ci-dessus ont converti env.yaml en env.json (#408) : le sceau valide porte sur les fichiers tels qu'ils sont lus maintenant
+	cur, err := e.UserEnvFiles("cat", "p")
+	if err != nil || len(cur) == 0 {
+		t.Fatalf("fichiers du projet : %v %v", cur, err)
+	}
+	good, _ := BuildTrust(key, "github-9", e.B.Name, UserProjectDir("cat", "p"), cur)
 	_ = os.WriteFile(filepath.Join(dir, "files", "trust.json"), good, 0o644)
 	if _, err := t4Open(t, e, key); err != nil {
 		t.Errorf("approbation valide refusée : %v", err)

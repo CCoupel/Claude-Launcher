@@ -110,7 +110,7 @@ func TestLauncherSettingsCalls(t *testing.T) {
 	}
 	// Ce poste : section de la machine dans backends.yaml, taille des caractères
 	host := core.HubHost()
-	_ = os.WriteFile(core.BackendsPath(), []byte("# postes\nhubs:\n  "+strings.ToUpper(host)+":\n    hub_cache: /x   # cache\n"), 0o644)
+	_ = os.WriteFile(core.BackendsPath(), []byte(`{"hubs": {"`+strings.ToUpper(host)+`": {"hub_cache": "/x"}}}`+"\n"), 0o644)
 	_, _ = a.Dispatch("setPrefs", json.RawMessage(`{"termFontSize":15}`))
 	h := call("configModel", map[string]any{"kind": "hub"})
 	hm := h["model"].(map[string]any)
@@ -124,8 +124,8 @@ func TestLauncherSettingsCalls(t *testing.T) {
 		t.Fatalf("hub : %v", hs)
 	}
 	got, _ := os.ReadFile(core.BackendsPath())
-	if !strings.Contains(string(got), "# postes") || !strings.Contains(string(got), "hub_cache: /y") || !strings.Contains(string(got), "# cache") || !strings.Contains(string(got), "/share/a") {
-		t.Fatalf("backends.yaml :\n%s", got)
+	if !strings.Contains(string(got), `"hub_cache": "/y"`) || !strings.Contains(string(got), "/share/a") || strings.Contains(string(got), "#") {
+		t.Fatalf("backends.json :\n%s", got)
 	}
 	if bad := call("configApply", map[string]any{"kind": "hub", "mtime": hs["mtime"], "changes": []any{set("backends", 1)}}); bad["invalid"] != true {
 		t.Fatalf("réglage inconnu accepté : %v", bad)

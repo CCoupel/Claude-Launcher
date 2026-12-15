@@ -111,8 +111,8 @@ func TestUserEnvWritesInDotDirOnly338(t *testing.T) {
 	if err := f.e.WriteUserEnv("cat", "p", []byte("packages: [vim]\n")); err != nil {
 		t.Fatalf("écriture : %v", err)
 	}
-	if b, ok := f.read(".claude-launcher/env.yaml"); !ok || b != "packages: [vim]\n" {
-		t.Errorf(".claude-launcher/env.yaml = %q (présent %v)", b, ok)
+	if b, ok := f.read(".claude-launcher/env.json"); !ok || !strings.Contains(b, `"vim"`) || !strings.HasPrefix(strings.TrimSpace(b), "{") { // #408 : le launcher n'écrit plus que du JSON
+		t.Errorf(".claude-launcher/env.json = %q (présent %v)", b, ok)
 	}
 	if _, ok := f.read("env.yaml"); ok {
 		t.Error("env.yaml écrit à la racine du projet")
@@ -122,15 +122,18 @@ func TestUserEnvWritesInDotDirOnly338(t *testing.T) {
 	if err := f.e.WriteUserEnv("cat", "p", []byte("packages: [neuf]\n")); err != nil {
 		t.Fatal(err)
 	}
+	// #408 : migrateUserEnv ne connaît que .claude-launcher/env.yaml (pas env.json) : l'ancien fichier de la racine peut être déplacé à côté du JSON (qui fait foi) ; jamais perdu ni écrasé.
 	if b, _ := f.read("env.yaml"); b != "packages: [ancien]\n" {
-		t.Errorf("racine modifiée alors que .claude-launcher/ existe : %q", b)
+		if m, _ := f.read(".claude-launcher/env.yaml"); m != "packages: [ancien]\n" {
+			t.Errorf("ancien env.yaml de la racine ni conservé ni déplacé sans perte : racine %q, .claude-launcher/env.yaml %q", b, m)
+		}
 	}
-	if b, _ := f.read(".claude-launcher/env.yaml"); b != "packages: [neuf]\n" {
-		t.Errorf(".claude-launcher/env.yaml = %q", b)
+	if b, _ := f.read(".claude-launcher/env.json"); !strings.Contains(b, `"neuf"`) {
+		t.Errorf(".claude-launcher/env.json = %q", b)
 	}
-	// le texte lu par l'interface suit la même règle
+	// le texte lu par l'interface suit la même règle (le JSON stocké)
 	p, _, has, _, err := f.e.UserEnvText("cat", "p")
-	if err != nil || !has || string(p) != "packages: [neuf]\n" {
+	if err != nil || !has || !strings.Contains(string(p), `"neuf"`) {
 		t.Errorf("UserEnvText : %q %v %v", p, has, err)
 	}
 }

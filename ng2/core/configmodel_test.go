@@ -73,8 +73,8 @@ func TestReadBackendsModel(t *testing.T) {
 	}
 }
 
-// critical : les commentaires, l'ordre et les clés non touchées survivent aux
-// changements structurés.
+// critical : l'ordre et les clés non touchées survivent aux changements structurés.
+// v8.2.0 (#408) : la sortie est du JSON ; les commentaires YAML ne sont plus conservés (ils restent dans la sauvegarde .back_<date>).
 func TestApplyChangesKeepsComments(t *testing.T) {
 	out := apply(t, modelSample,
 		ConfigChange{Op: "set", At: []string{"backends", "srv1-docker"}, Value: map[string]any{
@@ -83,8 +83,7 @@ func TestApplyChangesKeepsComments(t *testing.T) {
 			"type": "ssh", "host": "srv9", "engine": "docker", "shared": []any{"/share/MFS/ROOT"}, "context": ""}},
 		ConfigChange{Op: "set", At: []string{"defaults", "image"}, Value: "docker.io/library/debian:13"},
 	)
-	for _, want := range []string{"# Backends de la maison — ne pas toucher aux IP", "# machines du labo", "# le principal",
-		"# docker distant", "# IP fixe", "# cluster", "# présélection", "namespace: claude-ng2", "tcp://192.168.1.99:2375"} {
+	for _, want := range []string{`"labo"`, `"srv1-docker"`, `"shared"`, `"namespace": "claude-ng2"`, `"claude-shared"`, `"backend": "srv1-docker"`, `"tcp://192.168.1.99:2375"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("« %s » perdu :\n%s", want, out)
 		}
@@ -93,11 +92,11 @@ func TestApplyChangesKeepsComments(t *testing.T) {
 		t.Error("ancienne adresse conservée")
 	}
 	// ordre : l'existant d'abord, le nouveau à la fin de la section
-	i1, i2, i3 := strings.Index(out, "srv1-docker:"), strings.Index(out, "lab:"), strings.Index(out, "nouveau:")
+	i1, i2, i3 := strings.Index(out, `"srv1-docker": {`), strings.Index(out, `"lab": {`), strings.Index(out, `"nouveau": {`)
 	if !(i1 < i2 && i2 < i3) {
 		t.Errorf("ordre des backends : %d %d %d\n%s", i1, i2, i3, out)
 	}
-	if strings.Contains(out, "context: \"\"") || strings.Count(out, "context:") != 1 {
+	if strings.Contains(out, `"context": ""`) || strings.Count(out, `"context":`) != 1 {
 		t.Errorf("clé vide écrite ou k8s perdu :\n%s", out)
 	}
 	if HasErrors(ValidateConfig(ConfBackends, []byte(out))) {
@@ -116,7 +115,7 @@ func TestApplyChangesDeleteRenameSet(t *testing.T) {
 		ConfigChange{Op: "set", At: []string{"backends", "pooled", "pool"}, Value: "atelier"},
 		ConfigChange{Op: "set", At: []string{"pools", "atelier", "drain"}, Value: []any{"srv2"}},
 	)
-	if strings.Contains(out, "namespace: claude-ng2") || strings.Contains(out, "# cluster") && false {
+	if strings.Contains(out, `"namespace": "claude-ng2"`) {
 		t.Errorf("backend supprimé conservé :\n%s", out)
 	}
 	m, err := ReadBackendsModel([]byte(out))
@@ -126,8 +125,8 @@ func TestApplyChangesDeleteRenameSet(t *testing.T) {
 	if len(m.Pools) != 1 || m.Pools[0].Name != "atelier" || len(m.Pools[0].Drain) != 1 || m.Pools[0].UsedBy[0] != "pooled" {
 		t.Fatalf("pools : %+v", m.Pools)
 	}
-	if !strings.Contains(out, "# machines du labo") || !strings.Contains(out, "# Backends de la maison") {
-		t.Errorf("commentaires perdus :\n%s", out)
+	if !strings.Contains(out, `"atelier"`) || !strings.Contains(out, `"pooled"`) || !strings.Contains(out, `"images"`) {
+		t.Errorf("sections non touchées perdues :\n%s", out)
 	}
 	if HasErrors(ValidateConfig(ConfBackends, []byte(out))) {
 		t.Errorf("invalide : %v", ValidateConfig(ConfBackends, []byte(out)))
@@ -141,7 +140,7 @@ func TestApplyChangesDeleteRenameSet(t *testing.T) {
 	}
 	// fichier vide ou seulement des commentaires : section créée
 	out = apply(t, "# rien encore\n", ConfigChange{Op: "set", At: []string{"backends", "x"}, Value: map[string]any{"type": "podman"}})
-	if !strings.Contains(out, "# rien encore") || !strings.Contains(out, "podman") {
+	if !strings.Contains(out, `"backends"`) || !strings.Contains(out, "podman") { // commentaire seul : section créée (le commentaire ne survit pas, JSON)
 		t.Errorf("fichier vide :\n%s", out)
 	}
 }
@@ -242,12 +241,12 @@ func TestSetBackendKeepsUnknownKeys(t *testing.T) {
 	src := "backends:\n  # mon docker\n  d:\n    type: docker\n    host: tcp://1.2.3.4:2375\n    shared: [/a]\n    custom_key: précieux   # noté à la main\n    futur: { a: 1 }\n"
 	out := apply(t, src, ConfigChange{Op: "set", At: []string{"backends", "d"}, Value: map[string]any{
 		"type": "docker", "host": "tcp://9.9.9.9:2375"}}) // shared omis : retiré
-	for _, want := range []string{"custom_key: précieux", "# noté à la main", "futur:", "# mon docker", "9.9.9.9"} {
+	for _, want := range []string{`"custom_key": "précieux"`, `"futur"`, `"a": 1`, "9.9.9.9"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("« %s » perdu :\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "shared") || strings.Contains(out, "1.2.3.4") {
+	if strings.Contains(out, `"shared"`) || strings.Contains(out, "1.2.3.4") {
 		t.Errorf("clé connue omise conservée :\n%s", out)
 	}
 	if HasErrors(ValidateConfig(ConfBackends, []byte(out))) {
@@ -260,8 +259,8 @@ func TestSetBackendKeepsUnknownKeys(t *testing.T) {
 	}
 }
 
-// Une liste de valeurs simples réécrite garde les commentaires de ses éléments
-// conservés (« - ripgrep # recherche ») et son écriture ; les neufs s'ajoutent.
+// Une liste de valeurs simples réécrite garde l'ordre demandé ; les neufs s'ajoutent
+// (v8.2.0, #408 : sortie JSON, les commentaires ne sont plus conservés).
 func TestSetScalarListKeepsItemComments(t *testing.T) {
 	src := "image: x:1\npackages:\n  - jq        # json\n  - ripgrep   # recherche\n  - fd\nlocal: [a, b]   # privés\n"
 	out, err := ApplyConfigChanges(ConfProjectEnv, []byte(src), []ConfigChange{
@@ -272,12 +271,12 @@ func TestSetScalarListKeepsItemComments(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(out)
-	for _, want := range []string{"# json", "# recherche", "curl", "# privés", "[a, c]"} {
+	for _, want := range []string{`"jq"`, `"ripgrep"`, `"curl"`, `"a"`, `"c"`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("« %s » perdu :\n%s", want, s)
 		}
 	}
-	if strings.Contains(s, "fd") || strings.Contains(s, "b]") {
+	if strings.Contains(s, `"fd"`) || strings.Contains(s, `"b"`) {
 		t.Errorf("élément retiré conservé :\n%s", s)
 	}
 	if strings.Index(s, "ripgrep") > strings.Index(s, "jq") {

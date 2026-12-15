@@ -285,7 +285,13 @@ func TestConfigConfCreatedAndCRLF(t *testing.T) {
 	}
 }
 
-// env.yaml du launcher : seules les quatre clés ; commentaires conservés ; une
+// readConf lit le fichier de configuration réel (JSON depuis #408, ou YAML s'il n'a pas été converti).
+func readConf(t *testing.T, logical string) string {
+	t.Helper()
+	return read(t, core.ConfActualPath(logical))
+}
+
+// env.yaml du launcher : seules les quatre clés ; clés conservées (JSON, pas de commentaires, #408) ; une
 // clé réservée au projet est refusée.
 func TestLauncherEnvKind(t *testing.T) {
 	l := newLot33(t)
@@ -305,14 +311,14 @@ func TestLauncherEnvKind(t *testing.T) {
 	if r["saved"] != true {
 		t.Fatalf("env.yaml : %s", raw)
 	}
-	got := read(t, core.LauncherEnvPath())
-	if !strings.Contains(got, "# outillage commun") || !strings.Contains(got, "# cli") || !strings.Contains(got, "safe.directory") {
+	got := readConf(t, core.LauncherEnvPath())
+	if !strings.Contains(got, `"gh"`) || !strings.Contains(got, `"echo hi"`) || !strings.Contains(got, "safe.directory") {
 		t.Errorf("env.yaml du launcher :\n%s", got)
 	}
 	m, _ = l.call("configModel", map[string]any{"kind": "env.yaml"})
 	r, _ = apply(l, "env.yaml", m["mtime"], map[string]any{"op": "set", "at": []string{"image"}, "value": "debian:12"})
-	if r["invalid"] != true || !strings.Contains(read(t, core.LauncherEnvPath()), "# outillage commun") || strings.Contains(read(t, core.LauncherEnvPath()), "image:") {
-		t.Errorf("clé réservée au projet acceptée : %v\n%s", r, read(t, core.LauncherEnvPath()))
+	if r["invalid"] != true || !strings.Contains(readConf(t, core.LauncherEnvPath()), `"gh"`) || strings.Contains(readConf(t, core.LauncherEnvPath()), `"image"`) {
+		t.Errorf("clé réservée au projet acceptée : %v\n%s", r, readConf(t, core.LauncherEnvPath()))
 	}
 	// fichier absent : modèle vide, création à l'enregistrement
 	_ = os.Remove(core.LauncherEnvPath())
@@ -357,17 +363,17 @@ func TestHubKind(t *testing.T) {
 	if r["saved"] != true {
 		t.Fatalf("hub set : %s", raw)
 	}
-	got := read(t, core.BackendsPath())
-	for _, want := range []string{"# réglages par poste", "# commun", "AUTRE-PC:", "/cache/hub", "{local: /a, remote: /b}"} {
-		if !strings.Contains(strings.ReplaceAll(got, " ", ""), strings.ReplaceAll(want, " ", "")) {
+	got := readConf(t, core.BackendsPath())
+	for _, want := range []string{`"AUTRE-PC"`, `"/cache/hub"`, `"local":"/a"`, `"remote":"/b"`, `"local":"/mnt/x"`} { // JSON : pas de commentaires (#408)
+		if !strings.Contains(strings.Join(strings.Fields(got), ""), want) {
 			t.Errorf("%q perdu :\n%s", want, got)
 		}
 	}
 	// surcharge par système : at relatif à la section, la forme d'un autre système reste
 	m, _ = l.call("configModel", map[string]any{"kind": "hub"})
 	r, raw = apply(l, "hub", m["mtime"], map[string]any{"op": "set", "at": []string{"linux", "hub_cache"}, "value": "/mnt/c/cache"})
-	if r["saved"] != true || !strings.Contains(read(t, core.BackendsPath()), "C:\\x") {
-		t.Errorf("surcharge linux : %s\n%s", raw, read(t, core.BackendsPath()))
+	if r["saved"] != true || !strings.Contains(readConf(t, core.BackendsPath()), `C:\\x`) {
+		t.Errorf("surcharge linux : %s\n%s", raw, readConf(t, core.BackendsPath()))
 	}
 	// section absente : créée sous le nom de la machine, rien d'autre touché
 	write(t, core.BackendsPath(), "# seul\nhubs:\n  AUTRE-PC:\n    hub_cache: /z\n")
@@ -378,8 +384,8 @@ func TestHubKind(t *testing.T) {
 	if r, raw := apply(l, "hub", m["mtime"], map[string]any{"op": "set", "at": []string{"hub_cache"}, "value": "/c"}); r["saved"] != true {
 		t.Fatalf("création de section : %s", raw)
 	}
-	got = read(t, core.BackendsPath())
-	if !strings.Contains(got, "AUTRE-PC:") || !strings.Contains(got, "/z") || !strings.Contains(got, "# seul") || !strings.Contains(got, "/c") {
+	got = readConf(t, core.BackendsPath())
+	if !strings.Contains(got, `"AUTRE-PC"`) || !strings.Contains(got, `"/z"`) || !strings.Contains(got, `"/c"`) {
 		t.Errorf("après création :\n%s", got)
 	}
 }

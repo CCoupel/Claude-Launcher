@@ -202,7 +202,7 @@ func TestUserEnvCommun281(t *testing.T) {
 	if _, err := sp.SaveUserEnv(ok, timeZero()); !errors.Is(err, ErrConfigConflict) { // fichier existant, date d'ouverture absente
 		t.Errorf("conflit attendu : %v", err)
 	}
-	if adm := AdminIdentity(); adm.UserEnvPath() != filepath.Join(adm.Dir(), "env.yaml") {
+	if adm := AdminIdentity(); adm.UserEnvPath() != filepath.Join(adm.Dir(), "env.json") {
 		t.Errorf("env.yaml de l'admin = %q : celui de son identité attendu", adm.UserEnvPath())
 	}
 }

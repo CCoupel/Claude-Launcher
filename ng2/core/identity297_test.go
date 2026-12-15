@@ -39,8 +39,8 @@ func TestIdentite297AdminLocalEstLocalAdminAvecSonEspace(t *testing.T) {
 	if got := sp.VaultDir(); got != filepath.Join(want, "vault") {
 		t.Errorf("coffre de local-admin = %q (attendu %s/vault) : un seul coffre d'identité", got, want)
 	}
-	if got := sp.BackendsPath(); got != filepath.Join(want, "backends.yaml") {
-		t.Errorf("backends.yaml de local-admin = %q (attendu sous %s)", got, want)
+	if got := sp.BackendsPath(); got != filepath.Join(want, "backends.json") {
+		t.Errorf("backends.json de local-admin = %q (attendu sous %s)", got, want)
 	}
 }
 

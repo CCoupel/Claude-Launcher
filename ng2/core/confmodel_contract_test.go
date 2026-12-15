@@ -248,7 +248,7 @@ func TestHubModelSystemsAndHostMatching(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(out)
-	if !strings.Contains(s, "AUTRE:") || !strings.Contains(s, "/z") || !strings.Contains(s, "Mon-PC:") || strings.Count(s, "Mon-PC:") != 1 {
+	if !strings.Contains(s, `"AUTRE": {`) || !strings.Contains(s, `"/z"`) || !strings.Contains(s, `"Mon-PC": {`) || strings.Count(s, `"Mon-PC":`) != 1 {
 		t.Errorf("section de la machine dupliquée ou autre machine abîmée :\n%s", s)
 	}
 }
