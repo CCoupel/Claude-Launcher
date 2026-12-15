@@ -65,7 +65,14 @@
         "issues": [
           408
         ],
-        "status": "in_progress"
+        "status": "in_progress",
+        "phases": {
+          "dev_backend": "completed",
+          "test_writer": "completed",
+          "review": "completed",
+          "qa": "completed",
+          "doc": "in_progress"
+        }
       },
       "LOT-3": {
         "issues": [
