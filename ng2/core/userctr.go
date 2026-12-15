@@ -409,7 +409,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if err := e.CheckUserEnvApproved(key, cat, name, files); err != nil {
 		return CtrOpen{}, err
 	}
-	env, err := userEnvFromFiles(files)
+	env, err := userEnvFromFiles(e.userHashFiles(cat, name, files)) // empreinte du bootstrap sur les octets d'origine (#408)
 	if err != nil {
 		return CtrOpen{}, err
 	}

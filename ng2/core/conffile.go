@@ -262,6 +262,7 @@ func convertConf(jp, yp string, yb []byte, validate func([]byte) error) (convert
 		slog.Error("configuration : le JSON converti ne donne pas la même configuration, YAML conservé", "fichier", filepath.Base(yp))
 		return false, errors.New("équivalence non vérifiée")
 	}
+	legacySave(jp, yb, rb) // octets d'origine gardés pour l'empreinte du bootstrap
 	if h := confConvertHook; h != nil {
 		h(yp)
 	}
@@ -626,6 +627,9 @@ func readEnvFileHashed(path, name string) ([]byte, error) {
 	b, err := readEnvFileConf(path, name)
 	if err != nil {
 		return b, err
+	}
+	if yb := legacyLoad(ConfJSONPath(path), b); yb != nil {
+		return yb, nil
 	}
 	for _, bk := range ConfBackups(path) {
 		if yb, rerr := os.ReadFile(bk); rerr == nil && confEquivalent(yb, b) {

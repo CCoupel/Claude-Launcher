@@ -52,6 +52,7 @@ func (e Engine) ConvertUserEnv(key []byte, cat, name string) {
 			continue
 		}
 		changed = true
+		legacySave(userLegacyOwner(e, cat, name, base), yb, jb)
 		script := `d="$1/.claude-launcher"; f="$2"; j="${f%.yaml}.json"
 [ -f "$d/$f" ] && [ ! -L "$d/$f" ] && [ -f "$d/$j" ] || exit 0
 n="$d/$f.back_$3"; i=2; while [ -e "$n" ]; do n="$d/$f.back_$3-$i"; i=$((i+1)); done
@@ -68,4 +69,25 @@ mv -n "$d/$f" "$n"`
 			}
 		}
 	}
+}
+
+// userLegacyOwner : propriétaire du YAML d'origine d'un fichier d'environnement de projet d'utilisateur (voir conflegacy.go).
+func userLegacyOwner(e Engine, cat, name, base string) string {
+	return "user|" + e.B.uid + "|" + e.B.Name + "|" + cat + "/" + name + "|" + base
+}
+
+// userHashFiles : files avec, pour chaque JSON converti, le YAML d'origine (même configuration) — pour l'empreinte du bootstrap seulement (jamais pour le sceau).
+func (e Engine) userHashFiles(cat, name string, files map[string][]byte) map[string][]byte {
+	out := make(map[string][]byte, len(files))
+	for n, b := range files {
+		out[n] = b
+	}
+	for _, base := range userEnvFiles {
+		if jb, ok := files[base+".json"]; ok {
+			if yb := legacyLoad(userLegacyOwner(e, cat, name, base), jb); yb != nil {
+				out[base+".json"] = yb
+			}
+		}
+	}
+	return out
 }

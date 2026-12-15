@@ -1,6 +1,10 @@
 package core
 
-import "testing"
+import (
+	"os"
+	"strings"
+	"testing"
+)
 
 // #408 : la conversion YAML → JSON ne change pas l'empreinte du bootstrap (aucun conteneur ne rejoue son setup).
 func TestConf408EmpreinteBootstrapInchangeeParLaConversion(t *testing.T) {
@@ -16,5 +20,48 @@ func TestConf408EmpreinteBootstrapInchangeeParLaConversion(t *testing.T) {
 	after, err := LoadEnv(d)
 	if err != nil || before.hash() != after.hash() {
 		t.Fatalf("empreinte stable après conversion : %v", err)
+	}
+}
+
+// L'empreinte ne dépend pas de la sauvegarde .back_<date> : supprimée, elle reste celle de la 8.1.x.
+func TestConf408EmpreinteBootstrapSansSauvegarde(t *testing.T) {
+	yamlEnv := "image: debian:12 # socle\npackages: [jq]\nsetup:\n  - echo ok\n"
+	d := proj408(t, yamlEnv, "")
+	approve408(t, d)
+	old, err := parseEnvFile([]byte(yamlEnv), envFile) // empreinte 8.1.x : octets du YAML
+	if err != nil {
+		t.Fatal(err)
+	}
+	e1, err := LoadEnv(d) // conversion
+	if err != nil || e1.hash() != old.hash() {
+		t.Fatalf("empreinte 8.1.x == empreinte après conversion : %v", err)
+	}
+	for _, b := range ConfBackups(EnvPath(d)) {
+		_ = os.Remove(b)
+	}
+	e2, err := LoadEnv(d)
+	if err != nil || e2.hash() != old.hash() {
+		t.Fatalf(".back_ supprimé : empreinte inchangée attendue : %v", err)
+	}
+}
+
+// Projet d'utilisateur : l'empreinte se calcule sur le YAML d'origine gardé à la conversion (JSON inchangé), pas sur les octets du JSON.
+func TestConf408EmpreinteProjetUtilisateur(t *testing.T) {
+	_, e := uctrFake(t)
+	yamlEnv := []byte("image: " + UserDefaultImage() + "\n# commentaire\npackages: [jq]\n")
+	jb, err := ConfToJSON(yamlEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacySave(userLegacyOwner(e, "cat", "p", "env"), yamlEnv, jb)
+	files := map[string][]byte{"env.json": jb}
+	old, _ := userEnvFromFiles(map[string][]byte{"env.yaml": yamlEnv})
+	got, err := userEnvFromFiles(e.userHashFiles("cat", "p", files))
+	if err != nil || got.hash() != old.hash() {
+		t.Fatalf("empreinte du projet d'utilisateur identique à la 8.1.x : %v", err)
+	}
+	edited := []byte(strings.Replace(string(jb), "jq", "git", 1)) // JSON modifié : ses octets comptent
+	if g2, _ := userEnvFromFiles(e.userHashFiles("cat", "p", map[string][]byte{"env.json": edited})); g2.hash() == old.hash() {
+		t.Error("un JSON modifié change l'empreinte")
 	}
 }
