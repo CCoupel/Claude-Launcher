@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"io"
 	"io/fs"
 	"mime"
@@ -1419,7 +1420,9 @@ func RunWeb(addr string, open bool) error {
 		w.auth, w.alts, w.audit = auth, alts, core.NewAudit("")
 		core.SetVaultAudit(func(e core.AuditEntry) { _ = w.audit.Record(e) })             // vault.migrate, vault.key.created (#279)
 		core.CompanionAuditHook = func(uid, event, backend string, f map[string]string) { // backend.companion.recreate (+ cause, ancien site) dans audit.jsonl (#405)
-			if f["cause"] == "" { // « ↻ Recréer » : déjà journalisé par backendCompanionRecreate
+			if event == "backend.companion.error" { // échec de création en passe : visible au journal du launcher aussi (message nettoyé, jamais de secret)
+				slog.Warn("compagnon : création impossible", "backend", backend, "kind", f["kind"], "msg", f["msg"])
+			} else if f["cause"] == "" { // « ↻ Recréer » : déjà journalisé par backendCompanionRecreate
 				return
 			}
 			user := uid
@@ -1428,7 +1431,7 @@ func RunWeb(addr string, open bool) error {
 					user = k.login
 				}
 			}
-			_ = w.audit.Record(core.AuditEntry{User: user, Role: core.RoleUser, Method: event, Target: backend, OK: f["result"] != "failed", Reason: companionAuditReason(f)})
+			_ = w.audit.Record(core.AuditEntry{User: user, Role: core.RoleUser, Method: event, Target: backend, OK: f["result"] != "failed" && event != "backend.companion.error", Reason: companionAuditReason(f)})
 		}
 		w.accounts = core.NewAccountRegistry(auth)
 		core.SetAccountPrivateLookup(w.accounts.AllowPrivateOf) // #387 : option « réseaux privés » par compte (global OU compte)

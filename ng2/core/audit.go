@@ -315,7 +315,7 @@ func auditClean(e AuditEntry) AuditEntry {
 // auditBackendEvent : évènements du journal de l'espace d'un utilisateur (état des backends, compagnon, traces) — liste FERMÉE : un autre nom reste « unknown ».
 func auditBackendEvent(m string) bool {
 	switch m {
-	case "backend.unreachable", "backend.ok", "backend.paused", "backend.resumed", "backend.companion.recreate", "trace.error", "backends.error":
+	case "backend.unreachable", "backend.ok", "backend.paused", "backend.resumed", "backend.companion.recreate", "backend.companion.error", "trace.error", "backends.error":
 		return true
 	}
 	return false

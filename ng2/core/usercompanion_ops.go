@@ -49,6 +49,7 @@ type companion struct {
 	state     CompanionState
 	known     bool
 	setAt     time.Time // dernière pose de l'état (relecture récente : companionFresh)
+	lastErr   string    // dernier échec de création audité (un même échec n'est consigné qu'une fois, pas à chaque passe)
 	retryStep int       // outils standard : 1 → 2 → 4 → 8 → 16 → 30 min
 	nextRetry time.Time // prochain nouvel essai des outils (zéro : aucun en attente)
 	cfgKick   bool      // la configuration vient de changer (ResetCompanionRetry) : une recréation auto est tracée « config » (sinon « obsolete »)
@@ -122,6 +123,9 @@ func (c *companion) set(s CompanionState) CompanionState {
 		s.Since = time.Now().UTC().Format(time.RFC3339)
 	}
 	c.state, c.known, c.setAt = s, true, time.Now()
+	if s.Kind != "error" {
+		c.lastErr = "" // la prochaine panne sera consignée de nouveau
+	}
 	c.mu.Unlock()
 	return s
 }
@@ -548,7 +552,7 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 			return ErrCompanionRefused
 		}
 		if cerr := eng.createCompanion(ctx, im); cerr != nil {
-			c.set(CompanionState{Kind: "error", ErrKind: companionErrKind(cerr), Msg: cerr.Error(), Image: im})
+			e.companionCreateFailed(c, cerr, im)
 			return cerr
 		}
 		e.RefreshCompanionState(ctx)
@@ -561,7 +565,7 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 			return ErrCompanionRefused
 		}
 		if cerr := eng.createCompanion(ctx, im); cerr != nil {
-			c.set(CompanionState{Kind: "error", ErrKind: companionErrKind(cerr), Msg: cerr.Error(), Image: im})
+			e.companionCreateFailed(c, cerr, im)
 			return cerr
 		}
 	case ierr != nil:
@@ -673,6 +677,21 @@ func (e Engine) recreateBody(ctx context.Context, c *companion, cause string) er
 	return nil
 }
 
+// companionCreateFailed : état « error » et, une seule fois par cause, évènement d'audit backend.companion.error (kind, msg nettoyé) — un échec de création en passe n'était visible que dans la
+// fiche du backend (v8.2.0, #405). Une création réussie ou une modification du backend (ResetCompanionRetry) ré-arme la consignation.
+func (e Engine) companionCreateFailed(c *companion, cerr error, im string) {
+	kind := companionErrKind(cerr)
+	c.set(CompanionState{Kind: "error", ErrKind: kind, Msg: cerr.Error(), Image: im})
+	msg := ScrubMessage(cerr.Error())
+	c.mu.Lock()
+	same := c.lastErr == kind+"|"+msg
+	c.lastErr = kind + "|" + msg
+	c.mu.Unlock()
+	if !same {
+		companionAudit(e, "backend.companion.error", map[string]string{"kind": kind, "msg": msg})
+	}
+}
+
 // ResetCompanionRetry : la configuration du backend vient de changer (v8.2.0, #405) — l'attente croissante des outils standard repart de zéro (nouvel essai immédiat) et une recréation
 // automatique de la passe est tracée « config ». Aucune commande vers le backend.
 func (e Engine) ResetCompanionRetry() {
@@ -680,6 +699,7 @@ func (e Engine) ResetCompanionRetry() {
 	c.mu.Lock()
 	c.retryStep, c.nextRetry = 0, time.Time{}
 	c.cfgKick = true
+	c.lastErr = ""
 	c.mu.Unlock()
 }
 

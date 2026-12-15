@@ -407,7 +407,7 @@ func companionIdentities(auth core.AuthConf) []knownIdentity {
 // companionAuditReason : champs d'audit du compagnon en une ligne « cause=… old=… » (jamais un identifiant ni un chemin de coffre ; nettoyée comme tout message d'erreur).
 func companionAuditReason(f map[string]string) string {
 	var parts []string
-	for _, k := range []string{"cause", "old", "result"} {
+	for _, k := range []string{"cause", "old", "result", "kind", "msg"} {
 		if v := f[k]; v != "" {
 			parts = append(parts, k+"="+v)
 		}
