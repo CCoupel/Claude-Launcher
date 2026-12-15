@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -178,5 +179,59 @@ func TestConf408HubReelAuditeLaConversion(t *testing.T) {
 	}
 	if !seen["config.converted"] || !seen["config.yaml.ignored"] {
 		t.Errorf("audit.jsonl du hub réel : config.converted et config.yaml.ignored attendus, vu %v", seen)
+	}
+}
+
+// QUALIF R3 : « Outillage du launcher » (configModel env.yaml d'un utilisateur) lit packages/setup/on_start de l'env.json de l'espace.
+func TestConf408ModeleEnvUtilisateurLitLeJSON(t *testing.T) {
+	s := sp255Server(t)
+	d := filepath.Join(core.UsersDir(), aliceDir408)
+	_ = os.MkdirAll(d, 0o700)
+	if err := os.WriteFile(filepath.Join(d, "env.json"), []byte("{\"packages\":[\"jq\"],\"setup\":[\"echo qa408\"],\"on_start\":[\"echo go\"]}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw, errMsg, _ := ed255Do(t, s, "alice", "configModel", map[string]any{"kind": "env.yaml"})
+	for _, w := range []string{"jq", "echo qa408", "echo go"} {
+		if errMsg != "" || !strings.Contains(raw, w) {
+			t.Fatalf("modèle de l'env commun : %q absent : %.400s %q", w, raw, errMsg)
+		}
+	}
+}
+
+// QUALIF R3 (poste) : le modèle de l'env du launcher lit packages/setup/on_start de env.json.
+func TestConf408ModeleEnvLauncherLitLeJSON(t *testing.T) {
+	sandbox(t, "", "alpha")
+	var r recorder
+	a := newApp(t, r.emit)
+	if err := os.WriteFile(core.LauncherEnvPath(), []byte("{\"packages\":[\"jq\"],\"setup\":[\"echo qa408\"]}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]any{"kind": "env.yaml"})
+	res, err := a.Dispatch("configModel", b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := json.Marshal(res)
+	for _, w := range []string{"jq", "echo qa408"} {
+		if !strings.Contains(string(out), w) {
+			t.Fatalf("modèle de l'env du launcher : %q absent : %.400s", w, out)
+		}
+	}
+}
+
+// QUALIF R2 : l'ouverture des Réglages d'un projet d'utilisateur (même fermé) est une lecture : un env.yaml est converti en env.json (contrat §3.3).
+func TestConf408ReglagesProjetUtilisateurConvertissent(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	if err := os.WriteFile(filepath.Join(u.files, "env.yaml"), []byte("image: debian:12\npackages: [jq]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(u.files, "env.json"))
+	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
+	if !strings.Contains(fmt.Sprint(ps), "jq") {
+		t.Fatalf("les réglages affichent l'env : %v", ps)
+	}
+	if _, err := os.Stat(filepath.Join(u.files, "env.json")); err != nil {
+		t.Errorf("env.yaml converti à la lecture des Réglages : %v", err)
 	}
 }
