@@ -5,6 +5,7 @@
 ## Actives
 | Composant | Feature | Fichier | Version | Relation |
 |-----------|---------|---------|---------|----------|
+| project_split | #404 écran fractionné des onglets de projets — A, 2 empilés, 3-4 en grille (validée 2026-12-15) | v8.2.0/ui/project_split__ecran_fractionne.html | 8.2.0 | complète `v6.2.0/ui/tab_bar__teamleaders_separe.html` |
 | admin_accounts | #278/#246 gestion des comptes — C (validée 2026-12-12) | v8.1.0/ui/admin_accounts__gestion_comptes.html | 8.1.0 | — |
 | access_request | #278 demande d'accès — B (validée 2026-12-12) | v8.1.0/ui/access_request__demande_acces.html | 8.1.0 | — |
 | project_limits | #246 refus de limites — B (validée 2026-12-12) | v8.1.0/ui/project_limits__refus_limites.html | 8.1.0 | — |
