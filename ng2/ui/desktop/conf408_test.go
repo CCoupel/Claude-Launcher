@@ -78,7 +78,7 @@ func TestConf408EditeurEcritLeJSONEtDonneLaLigneDeLErreur(t *testing.T) {
 	before, _ := os.ReadFile(jp)
 	_, _, ores := ed255Do(t, s, "alice", "configOpen", map[string]any{"kind": "backends.yaml"})
 	mt2, _ := ores["mtime"].(string)
-	bad := "{\n  \"backends\": {\n    \"mien\": {\"type\": \"docker\",\n    }\n  }\n}\n"
+	bad := "{\n  \"backends\": {\n    \"mien\": {\"type\": \"docker\", \"host\": \"tcp://93.184.216.35:2376\", \"volume\": \"v\",\n    }\n  }\n}\n" // champs d'utilisateur valides : R1 passe, la syntaxe JSON est refusée avec sa ligne
 	raw, _, sres := ed255Do(t, s, "alice", "configSave", map[string]any{"kind": "backends.yaml", "content": bad, "mtime": mt2})
 	if sres["invalid"] != true || !strings.Contains(raw, "\"line\"") {
 		t.Errorf("JSON invalide : refus avec le numéro de ligne : %.300s", raw)
