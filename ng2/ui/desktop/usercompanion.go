@@ -31,6 +31,7 @@ var (
 type companionRun struct {
 	mu    sync.Mutex
 	known map[string]core.Engine // backends vus à la dernière passe (un backend disparu : compagnon supprimé après drain)
+	stale map[string]core.Engine // ancienne configuration d'un backend dont le site a changé et dont l'ancien compagnon reste à supprimer (retenté à chaque passe)
 	pass  int
 
 	ctl     sync.Mutex // une passe à la fois par identité (minute ou déclenchée) : running / again / reset sous ce verrou
@@ -49,6 +50,7 @@ type companionSup struct {
 	mu    sync.Mutex
 	state map[string]*companionRun // par identité
 	timer map[string]*time.Timer   // déclenchements en attente (regroupés), par identité
+	ctx   context.Context          // arrêté avec le serveur (bind) ; les passes déclenchées s'y arrêtent
 }
 
 // knownIdentity : une identité à réconcilier (login : vide si inconnu — utilisé seulement par l'audit des actions du client).
@@ -58,7 +60,22 @@ type knownIdentity struct {
 }
 
 func newCompanionSup(h *spaceHub, ids func() []knownIdentity) *companionSup {
-	return &companionSup{h: h, ids: ids, state: map[string]*companionRun{}, timer: map[string]*time.Timer{}}
+	return &companionSup{h: h, ids: ids, state: map[string]*companionRun{}, timer: map[string]*time.Timer{}, ctx: context.Background()}
+}
+
+// bind : les passes (minute et déclenchées) s'arrêtent avec stop (arrêt du serveur).
+func (s *companionSup) bind(stop <-chan struct{}) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-stop; cancel() }()
+	s.mu.Lock()
+	s.ctx = ctx
+	s.mu.Unlock()
+}
+
+func (s *companionSup) baseCtx() context.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ctx
 }
 
 // kick : une modification de backends.yaml ou d'un identifiant de backend vient d'être écrite (v8.2.0, #405) — passe de réconciliation de cette identité au plus tard
@@ -82,7 +99,7 @@ func (s *companionSup) kick(id string) {
 		s.mu.Unlock()
 		for _, k := range s.ids() {
 			if k.sp.ID == id {
-				s.request(context.Background(), k, true)
+				s.request(s.baseCtx(), k, true)
 				return
 			}
 		}
@@ -96,7 +113,7 @@ func (s *companionSup) run(stop <-chan struct{}) {
 		return
 	case <-time.After(companionFirst.Get()):
 	}
-	s.passAll(context.Background())
+	s.passAll(s.baseCtx())
 	tk := time.NewTicker(companionEvery.Get())
 	defer tk.Stop()
 	for {
@@ -104,7 +121,7 @@ func (s *companionSup) run(stop <-chan struct{}) {
 		case <-stop:
 			return
 		case <-tk.C:
-			s.passAll(context.Background())
+			s.passAll(s.baseCtx())
 		}
 	}
 }
@@ -144,6 +161,14 @@ func (s *companionSup) request(ctx context.Context, k knownIdentity, reset bool)
 		return
 	}
 	st.running = true
+	defer func() { // une panique dans une passe ne bloque jamais les suivantes de cette identité
+		if r := recover(); r != nil {
+			slog.Error("compagnon : passe interrompue par une panique", "identité", k.sp.ID, "panic", fmt.Sprint(r))
+			st.ctl.Lock()
+			st.running, st.again = false, false
+			st.ctl.Unlock()
+		}
+	}()
 	for {
 		st.again = false
 		rs := st.reset
@@ -173,14 +198,14 @@ func (s *companionSup) pass(ctx context.Context, k knownIdentity, reset bool) {
 	}
 	s.mu.Unlock()
 	st.mu.Lock()
-	u.comp.known, u.comp.pass = st.known, st.pass
+	u.comp.known, u.comp.stale, u.comp.pass = st.known, st.stale, st.pass
 	st.mu.Unlock()
 	u.reconcileCompanions(ctx, reset)
 	u.comp.mu.Lock()
-	known, pass := u.comp.known, u.comp.pass
+	known, stale, pass := u.comp.known, u.comp.stale, u.comp.pass
 	u.comp.mu.Unlock()
 	st.mu.Lock()
-	st.known, st.pass = known, pass
+	st.known, st.stale, st.pass = known, stale, pass
 	st.mu.Unlock()
 }
 
@@ -206,13 +231,31 @@ func (u *userSpace) reconcileCompanions(ctx context.Context, reset bool) {
 		u.comp.mu.Lock()
 		u.comp.known[b.Name] = e
 		u.comp.mu.Unlock()
-		prev, hadPrev := old[b.Name]
+		u.comp.mu.Lock()
+		if u.comp.stale == nil {
+			u.comp.stale = map[string]core.Engine{}
+		}
+		if prev, had := old[b.Name]; had && !prev.SameCompanionSite(e) {
+			if _, pending := u.comp.stale[b.Name]; !pending { // l'ancien site déjà en attente reste celui à nettoyer
+				u.comp.stale[b.Name] = prev
+			}
+		}
+		stale, hasStale := u.comp.stale[b.Name]
+		u.comp.mu.Unlock()
 		wg.Add(1)
 		go func(e core.Engine, b core.BackendConf) {
 			defer wg.Done()
-			if hadPrev && !prev.SameCompanionSite(e) { // site changé : l'ancien compagnon est supprimé par l'ancienne configuration (meilleur effort, jamais bloquant pour le nouveau)
-				if err := prev.RemoveSupersededCompanion(ctx); err != nil {
-					slog.Warn("compagnon : suppression sur l'ancien site impossible", "backend", b.Name, "err", core.ScrubMessage(err.Error()))
+			if hasStale { // site changé : l'ancien compagnon est supprimé par l'ancienne configuration (jamais bloquant pour le nouveau) ; en échec il reste en attente et est retenté à la passe suivante
+				var err error
+				if !stale.SameCompanionSite(e) { // retour à l'ancien site entre-temps : rien à supprimer
+					err = stale.RemoveSupersededCompanion(ctx)
+				}
+				if err != nil {
+					slog.Warn("compagnon : suppression sur l'ancien site impossible, nouvel essai à la passe suivante", "backend", b.Name, "err", core.ScrubMessage(err.Error()))
+				} else {
+					u.comp.mu.Lock()
+					delete(u.comp.stale, b.Name)
+					u.comp.mu.Unlock()
 				}
 			}
 			if reset {
@@ -227,11 +270,21 @@ func (u *userSpace) reconcileCompanions(ctx context.Context, reset bool) {
 	}
 	for name, e := range old {
 		if _, still := es[name]; !still {
+			u.comp.mu.Lock()
+			st, hasSt := u.comp.stale[name]
+			u.comp.mu.Unlock()
 			wg.Add(1)
-			go func(e core.Engine) {
+			go func(e core.Engine, name string) {
 				defer wg.Done()
+				if hasSt { // backend supprimé alors qu'un ancien site restait à nettoyer
+					if err := st.RemoveSupersededCompanion(ctx); err == nil {
+						u.comp.mu.Lock()
+						delete(u.comp.stale, name)
+						u.comp.mu.Unlock()
+					}
+				}
 				u.reconcileOne(ctx, e, false, false, true)
-			}(e)
+			}(e, name)
 		}
 	}
 	wg.Wait()

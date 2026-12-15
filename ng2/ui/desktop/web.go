@@ -1477,6 +1477,7 @@ func RunWeb(addr string, open bool) error {
 	defer w.spaces.releaseAll()     // arrêt du serveur : les terminaux des utilisateurs sont détachés, leurs boucles de rattachement arrêtées
 	go w.spaces.runReaper(reapStop) // instances des utilisateurs libérées après 10 min sans client
 	csup := newCompanionSup(&w.spaces, func() []knownIdentity { return companionIdentities(w.auth) })
+	csup.bind(reapStop)
 	core.SetBackendsChangedHook(csup.kick) // backends.yaml ou identifiant de backend écrit : passe de cette identité sous 2 s (#405)
 	go csup.run(reapStop)                  // compagnon de chaque identité, dès le démarrage (#381)
 	a := NewApp(w.emit)
