@@ -413,7 +413,7 @@ func companionIdentities(auth core.AuthConf, reg *core.AccountRegistry) []knownI
 		if !e.IsDir() || !core.ValidIdentity(e.Name()) {
 			continue
 		}
-		if st, err := os.Stat(filepath.Join(core.UsersDir(), e.Name(), "backends.yaml")); err != nil || !st.Mode().IsRegular() {
+		if !core.ConfExists(filepath.Join(core.UsersDir(), e.Name(), "backends.json")) { // JSON, ou YAML pas encore converti (#408)
 			continue
 		}
 		if id, err := core.NewIdentity(e.Name()); err == nil {

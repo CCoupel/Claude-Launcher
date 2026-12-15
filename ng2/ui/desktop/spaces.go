@@ -409,7 +409,7 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 // backendsFile : fichier de l'espace, sans chemin du serveur (le client ne voit jamais l'identifiant de son espace).
 func (u *userSpace) backendsFile() core.ConfigFile {
 	f := u.sp.BackendsFile()
-	f.Path = "backends.yaml"
+	f.Path = "backends.json"
 	return f
 }
 
@@ -417,7 +417,7 @@ func (u *userSpace) configOpen() (ConfigDoc, error) {
 	f := u.backendsFile()
 	d := ConfigDoc{ConfigFile: f, Problems: []core.ConfigProblem{}}
 	if f.Exists {
-		b, err := os.ReadFile(u.sp.BackendsPath())
+		b, err := core.ReadBackendsConf(u.sp.BackendsPath())
 		if err != nil {
 			return d, err
 		}
@@ -461,7 +461,7 @@ func (u *userSpace) configModel() (any, error) {
 // champ R1 est refusé (forbidden) ; un changement inapplicable donne {invalid, problems}.
 func (u *userSpace) configApply(c webCall, changes []core.ConfigChange, mtime string) (any, error) {
 	var cur []byte
-	if b, err := os.ReadFile(u.sp.BackendsPath()); err == nil {
+	if b, err := core.ReadBackendsConf(u.sp.BackendsPath()); err == nil {
 		cur = b
 	} else if !os.IsNotExist(err) {
 		return nil, err

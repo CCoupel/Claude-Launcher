@@ -24,8 +24,11 @@ func (u *userSpace) userConfFile() core.ConfigFile {
 
 // userEnvFile : env.yaml commun de l'espace.
 func (u *userSpace) userEnvFile() core.ConfigFile {
-	f := core.ConfigFile{Kind: core.ConfLauncherEnv, Label: "env.yaml — environnement commun de tes conteneurs", Path: "env.yaml"}
-	if st, err := os.Stat(u.sp.UserEnvPath()); err == nil {
+	f := core.ConfigFile{Kind: core.ConfLauncherEnv, Label: "env.json — environnement commun de tes conteneurs", Path: "env.json"}
+	if _, jerr := os.Stat(u.sp.UserEnvPath()); jerr != nil && core.ConfExists(u.sp.UserEnvPath()) {
+		core.EnsureConverted(u.sp.UserEnvPath(), nil) // YAML seul : converti à l'ouverture (#408)
+	}
+	if st, err := os.Stat(core.ConfActualPath(u.sp.UserEnvPath())); err == nil {
 		f.Exists, f.ModTime, f.Size = true, st.ModTime(), st.Size()
 	}
 	return f

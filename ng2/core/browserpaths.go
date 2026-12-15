@@ -274,7 +274,7 @@ func knownRoots() []string {
 
 func readBackendsFile() backendsFile {
 	var f backendsFile
-	if b, err := os.ReadFile(BackendsPath()); err == nil {
+	if b, err := readBackendsConf(BackendsPath()); err == nil {
 		_ = yaml.Unmarshal(b, &f)
 	}
 	return f

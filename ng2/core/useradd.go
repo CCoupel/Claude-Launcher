@@ -236,7 +236,7 @@ func (s Identity) AddBackend(req AddRequest, w SecretWrite) (*AddResult, *AddErr
 	var res *AddResult
 	var fail *AddError
 	werr := WithFileLock(path, func() error {
-		cur, rerr := os.ReadFile(path)
+		cur, rerr := readBackendsConf(path)
 		if rerr != nil && !os.IsNotExist(rerr) {
 			return rerr
 		}
@@ -350,7 +350,7 @@ func (s Identity) RemoveBackend(name string, w SecretWrite) *AddError {
 			fail = aerr("name", "invalid", "coffre refusé")
 			return nil
 		}
-		cur, rerr := os.ReadFile(path)
+		cur, rerr := readBackendsConf(path)
 		declared := false
 		if rerr == nil {
 			var existing struct {

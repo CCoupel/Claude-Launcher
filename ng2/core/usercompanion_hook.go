@@ -28,7 +28,7 @@ func notifyBackendsChanged(identity string) {
 
 // notifyBackendsFile : déduit l'identité du chemin d'un backends.yaml écrit (users/<identité>/backends.yaml, ou celui de la plateforme) ; tout autre fichier est ignoré.
 func notifyBackendsFile(path string) {
-	if filepath.Base(path) != "backends.yaml" {
+	if filepath.Base(path) != "backends.json" {
 		return
 	}
 	dir := filepath.Dir(path)
