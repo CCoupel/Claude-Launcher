@@ -1350,7 +1350,7 @@ function showProjectMenu(path, x, y) {
   const mi = it('⇄ Déplacer / renommer…', '', () => moveBox(path), mv.disabled);
   if (mv.why) mi.title = mv.why;
   it('⚙ Réglages du projet…', '', () => openSettings(path, 'projet'));
-  // #342 : menu = Ouvrir, Fermer, Rafraîchir, Forcer la fermeture…, Déplacer, Réglages ; l'édition YAML reste dans Réglages du projet
+  // #342 : menu = Ouvrir, Fermer, Rafraîchir, Forcer la fermeture…, Déplacer, Réglages ; l'édition du fichier de configuration reste dans Réglages du projet
   document.body.appendChild(m);
   const w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.max(0, Math.min(x, window.innerWidth - w - 4)) + 'px';
@@ -2451,7 +2451,7 @@ const savedNote = (note) => (note ? ' ' + note : '');
 function eyesHide() { for (const e of [...EYES]) { try { e.hide(); } catch (err) { /* un œil défaillant ne doit jamais bloquer un rendu */ } } EYES.clear(); }
 // Déplacer / renommer un projet (#216) ─────────────────────────────────────
 // Fonctions pures (testdata/project_move.js).
-// env.yaml d'un projet : lecture seule tant que le projet est ouvert (formulaire Réglages et éditeur YAML).
+// env.json d'un projet : lecture seule tant que le projet est ouvert (formulaire Réglages et éditeur JSON).
 const ENV_LOCK_MSG = 'Fermez le projet pour modifier son environnement';
 // `src` : réponse serveur (projectSettings : envLocked/envLockReason ; configOpen : readOnly/readOnlyReason), prioritaire sur la ligne.
 function envLock(row, kind, src) {
@@ -2850,7 +2850,7 @@ async function configEditor(project, kind) {
     b.classList.add('wide');
     b.innerHTML = '';
     const head = el('div', 'cehead');
-    head.append(el('h2', '', '⚙ Fichiers YAML'), el('span', 'sp'));
+    head.append(el('h2', '', '⚙ Fichiers de configuration'), el('span', 'sp'));
     const close = el('button', 'btn', 'Fermer (Échap)'); close.onclick = () => ceClose();
     const back = el('button', 'btn', '← Réglages'); back.id = 'ceback'; back.title = 'Revenir à la fenêtre Réglages'; back.onclick = () => ceBack();
     head.append(back, close);
