@@ -450,6 +450,9 @@ func ValidateUserEnv(content []byte) []ConfigProblem {
 	if len(content) > maxUserEnvBytes {
 		return userConfProblem("env.yaml trop volumineux (64 Kio au plus)")
 	}
+	if js := JSONSyntaxProblems(content); js != nil {
+		return js
+	}
 	var ps []ConfigProblem
 	var keys map[string]any
 	if err := yaml.Unmarshal(content, &keys); err != nil {

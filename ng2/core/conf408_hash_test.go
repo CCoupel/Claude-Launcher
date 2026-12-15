@@ -136,3 +136,18 @@ func TestConf408YAMLModifieEntreDecisionEtConversionUtilisateur(t *testing.T) {
 		t.Error("YAML modifié : jamais approuvé")
 	}
 }
+
+// Revue QUALIF R1 : un JSON invalide donne une erreur de syntaxe JSON (pas « yaml: ») à la ligne exacte, pour chaque validateur.
+func TestConf408MessageJSONInvalideLigneExacte(t *testing.T) {
+	bad := []byte("{\n  \"backends\": {\n    \"a\": {\"type\": \"docker\"},\n    ,,\n  }\n}\n") // faute ligne 4
+	for name, ps := range map[string][]ConfigProblem{
+		"backends":     ValidateConfig(ConfBackends, bad),
+		"env launcher": ValidateConfig(ConfLauncherEnv, bad),
+		"env projet":   ValidateProjectEnv("", bad),
+		"env user":     ValidateUserEnv(bad),
+	} {
+		if len(ps) != 1 || ps[0].Line != 4 || strings.Contains(ps[0].Message, "yaml") || !strings.Contains(ps[0].Message, "JSON") {
+			t.Errorf("%s : ligne 4 et message JSON attendus : %+v", name, ps)
+		}
+	}
+}

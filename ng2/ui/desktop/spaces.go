@@ -299,7 +299,7 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 					return forbidden, nil
 				}
 				if method == "configSave" {
-					if ps := core.JSONSyntaxProblems([]byte(in.Content)); ps != nil && core.ConfParses([]byte(in.Content)) { // texte JSON invalide : sa ligne, rien n'est écrit (#408)
+					if ps := core.JSONSyntaxProblems([]byte(in.Content)); ps != nil { // texte JSON invalide : sa ligne, rien n'est écrit (#408)
 						return map[string]any{"invalid": true, "problems": ps}, nil
 					}
 				}

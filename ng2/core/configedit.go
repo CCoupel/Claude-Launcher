@@ -247,6 +247,11 @@ func quotedNames(msg string) []string {
 // avertissements (backend refusé sous Windows, racine introuvable…) n'y
 // font pas obstacle.
 func ValidateConfig(kind ConfigKind, content []byte) []ConfigProblem {
+	if kind != ConfConf {
+		if js := JSONSyntaxProblems(content); js != nil { // texte présenté comme du JSON mais invalide : erreur de syntaxe JSON, ligne exacte (#408)
+			return js
+		}
+	}
 	ps := validateConfig(kind, content)
 	sortProblems(ps)
 	return ps
@@ -290,6 +295,9 @@ func validateConfig(kind ConfigKind, content []byte) []ConfigProblem {
 // ValidateProjectEnv : env.yaml d'un projet, fusionné avec son
 // env-template.yaml (même fusion que LoadEnv : « image » obligatoire au total).
 func ValidateProjectEnv(project string, content []byte) []ConfigProblem {
+	if js := JSONSyntaxProblems(content); js != nil {
+		return js
+	}
 	ps := validateProjectEnv(content, project)
 	sortProblems(ps)
 	return ps
