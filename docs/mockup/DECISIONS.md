@@ -33,7 +33,7 @@
 - Pas de mise en page libre : un redimensionnement à la main n'est pas conservé. _(v6.2.0, organisations)_
 
 ## project_split
-- Répartition de l'écran fractionné : 2 projets en vertical (vues empilées, pleine largeur) ; 3-4 projets en grille (4 = 2 × 2, 3 = 2 en haut + 1 en bas pleine largeur). Pas de colonnes côte à côte pour 2 projets. _(v8.2.0, ecran_fractionne — A retenue avec répartition corrigée au GATE 2 ; B, C, D, E écartées)_
+- Répartition de l'écran fractionné : 2 projets côte à côte (2 colonnes pleine hauteur) ; 3 projets = 2 en haut + 1 en bas pleine largeur ; 4 projets = 2 × 2. Pas de vues empilées pour 2 projets. _(v8.2.0, ecran_fractionne — A retenue ; « 2 empilés » du GATE 2 remplacé par « 2 côte à côte » sur correction de l'utilisateur, 2026-12-15 ; B, C, D, E écartées)_
 - Groupe fractionné encadré dans la barre d'onglets, gardé tant qu'il n'est pas séparé ; 4 projets au plus ; Teamleaders jamais dans un groupe ; coque tmux hors périmètre. _(v8.2.0, ecran_fractionne — P3, P4)_
 
 ## launcher_update
