@@ -2,6 +2,13 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261215b] — v8.2.0 : configuration en JSON, repli YAML (#408) — plan `_work/reports/planner-plan-v8.2.0-r5.md`, décisions P5-P8 du 2026-12-15
+
+- **[BREAKING]** `config-json.md` §6 (retour arrière) : à la première lecture par la 8.2.0, `backends.yaml` (plateforme et identités), `env.yaml` du launcher, `users/<id>/env.yaml` et `env.yaml` / `env-template.yaml` de **tous** les projets (règle générique, P9) sont **convertis en JSON**, et le YAML est déplacé en `<nom>.yaml.back_<AAAAMMJJ>`. Un launcher 8.1.x ou plus ancien sur la même racine ne trouve plus ces fichiers. Retour arrière : recopier les `.back_<date>` et retirer les `.json` (procédure dans `docs/migration-v8.md`).
+- **[NEW]** `config-json.md` : lecture JSON (fait foi, YAML ignoré sans avertissement), sinon conversion du YAML (verrou `O_EXCL`, écriture atomique, vérification d'équivalence, sauvegarde jamais écrasée), sinon repli YAML en mémoire ; YAML invalide ou écriture impossible → YAML jamais détruit ; écriture toujours en JSON ; éditeur texte « Éditer en JSON » ; sceau d'approbation #215 recalculé seulement pour un environnement déjà approuvé (une conversion n'approuve jamais) ; un YAML qui réapparaît à côté du JSON est ignoré (ni lu, ni converti, ni déplacé) — risque accepté : un template encore en YAML est ignoré en silence ; audits `config.converted`, `config.convert.failed`, `config.yaml.ignored` (discret), `env.trust.converted`.
+- **[CHANGED]** `user-backends.md`, `launcher-env.md`, `backends-remote.md`, `desktop-dispatch.md` : `backends.yaml` / `env.yaml` y désignent le fichier logique, lu selon `config-json.md`. Les identifiants `kind` de l'API de configuration sont **inchangés** (`path` / `label` donnent le fichier réel).
+- Adaptation du template (autre dépôt, faite par l'utilisateur, non bloquante) : `env-template.json`, agent `infra` sur `env.json`, `.gitignore` des `.back_*` ; voir le plan r6.
+
 ## [20261215] — v8.2.0 : relance automatique du compagnon de fichiers (#405) — plan `_work/reports/planner-plan-v8.2.0-r2.md`, GATE 2 du 2026-12-15
 
 - **[CHANGED]** `user-backends.md` §4 bis (P1) : le compagnon est créé **dès l'ajout d'un backend**, même sans projet (avant : au premier projet). La règle « sans projet, aucun compagnon, aucune commande vers le backend » est supprimée : la réconciliation de chaque minute couvre chaque backend déclaré (hors pause et pool `refused`). Création en tâche de fond, jamais dans `userBackendAdd` ; backend mal configuré → état `error` visible, ajout jamais bloqué. À la mise à jour, les backends déjà déclarés sans projet reçoivent leur compagnon (création, pas de recréation).

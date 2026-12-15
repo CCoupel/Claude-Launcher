@@ -1,5 +1,7 @@
 # Contrat — méthodes `Dispatch` de l'interface native
 
+> **[CHANGED v8.2.0, #408]** Les fichiers `backends.yaml` / `env.yaml` cités ici sont désormais des fichiers **logiques** : écrits en JSON (`backends.json`, `env.json`), lus en JSON, sinon convertis depuis le YAML. Règles : `config-json.md`.
+
 > **[v8.1.0]** Section « v8.1.0 » en fin de fichier : état d'interface **par navigateur** (cookie `cl_client`, #260),
 > compteurs `limits` (#246), méthodes `account*` et `projectClaudeToken*` (renvois vers `accounts.md` et
 > `user-backends.md`).
