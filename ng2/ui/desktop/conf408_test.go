@@ -169,6 +169,9 @@ func TestConf408HubReelAuditeLaConversion(t *testing.T) {
 	for _, l := range s.auditLines(t) {
 		if m, _ := l["method"].(string); strings.HasPrefix(m, "config.") {
 			seen[m] = true
+			if u, _ := l["user"].(string); u == "" {
+				t.Errorf("identité manquante dans l'audit de conversion : %v", l)
+			}
 			if tg, _ := l["target"].(string); tg != "env.yaml" {
 				t.Errorf("fichier logique attendu env.yaml : %v", l)
 			}

@@ -1423,6 +1423,9 @@ func RunWeb(addr string, open bool) error {
 		w.auth, w.alts, w.audit = auth, alts, core.NewAudit("")
 		core.SetConfAuditHook(func(event, file, identity string) { // config.converted, config.yaml.ignored… dans audit.jsonl (#408) : fichier logique, identité, jamais de contenu
 			user := identity
+			if user == "" {
+				user = "plateforme" // fichier hors de l'espace d'une identité (env d'un projet du poste, backends/env de la plateforme)
+			}
 			for _, k := range companionIdentities(auth, w.accounts) {
 				if k.sp.ID == identity && k.login != "" {
 					user = k.login
