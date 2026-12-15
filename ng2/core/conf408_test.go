@@ -444,6 +444,10 @@ func approve408(t *testing.T, d string) {
 func TestConf408EquivalenceEnvDeProjetEtTemplate(t *testing.T) {
 	d := proj408(t, projEnv408, projTpl408)
 	approve408(t, d)
+	unixOnly(t) // chmod ne rend pas un dossier non inscriptible sous Windows
+	if os.Geteuid() == 0 {
+		t.Skip("root : un dossier en lecture seule reste inscriptible")
+	}
 	cl := filepath.Join(d, ".claude-launcher")
 	if err := os.Chmod(cl, 0o500); err != nil {
 		t.Fatal(err)
