@@ -1,8 +1,12 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"log/slog"
+	"strings"
 	"time"
 )
 
@@ -48,22 +52,32 @@ func (e Engine) ConvertUserEnv(key []byte, cat, name string) {
 			slog.Warn("configuration : conversion en JSON impossible, YAML lu en mémoire", "fichier", base+".yaml")
 			continue
 		}
+		if h := confPreConvertHook; h != nil {
+			h(UserEnvPathOf(cat, name, base+".yaml"))
+		}
+		// le YAML est relu juste avant : s'il a changé depuis la décision d'approbation, rien n'est converti (échec fermé, #215)
+		if cur, ok, rerr := e.readUserFile(UserEnvPathOf(cat, name, base+".yaml"), maxUserEnvFile); rerr != nil || !ok || !bytes.Equal(cur, yb) {
+			continue
+		}
 		if werr := e.writeProjectFile(UserEnvPathOf(cat, name, base+".json"), jb, maxUserEnvFile, CompanionExpectAbsent); werr != nil {
 			continue
 		}
 		changed = true
 		legacySave(userLegacyOwner(e, cat, name, base), yb, jb)
+		sum := sha256.Sum256(yb)
 		script := `d="$1/.claude-launcher"; f="$2"; j="${f%.yaml}.json"
 [ -f "$d/$f" ] && [ ! -L "$d/$f" ] && [ -f "$d/$j" ] || exit 0
+[ "$(sha256sum < "$d/$f" | cut -d' ' -f1)" = "$4" ] || exit 0
 n="$d/$f.back_$3"; i=2; while [ -e "$n" ]; do n="$d/$f.back_$3-$i"; i=$((i+1)); done
 mv -n "$d/$f" "$n"`
-		if _, merr := e.companionExecArgs(ctx, int(uid), int(gid), cat, name, nil, script, base+".yaml", time.Now().Format("20060102")); merr != nil {
+		if _, merr := e.companionExecArgs(ctx, int(uid), int(gid), cat, name, nil, script, base+".yaml", time.Now().Format("20060102"), hex.EncodeToString(sum[:])); merr != nil {
 			slog.Warn("configuration : YAML converti mais non déplacé (le JSON fait foi)", "fichier", base+".yaml")
 		}
 		confAudit("config.converted", UserEnvPathOf(cat, name, base+".json"), false)
 	}
 	if changed && approved {
-		if nf, ferr := e.UserEnvFiles(cat, name); ferr == nil {
+		// fichiers relus UNE fois : convertis = équivalents à ceux de la décision, non convertis = identiques, sinon rien n'est approuvé (échec fermé)
+		if nf, ferr := e.UserEnvFiles(cat, name); ferr == nil && userEnvSameDecision(files, nf) {
 			if aerr := e.ApproveUserEnv(key, cat, name, nf); aerr == nil {
 				confAudit("env.trust.converted", UserEnvPathOf(cat, name, "env.json"), false)
 			}
@@ -90,4 +104,23 @@ func (e Engine) userHashFiles(cat, name string, files map[string][]byte) map[str
 		}
 	}
 	return out
+}
+
+// userEnvSameDecision : after porte sur les mêmes fichiers que before (décision), chaque YAML converti en JSON équivalent, les autres inchangés.
+func userEnvSameDecision(before, after map[string][]byte) bool {
+	if len(before) != len(after) {
+		return false
+	}
+	for bn, bb := range before {
+		if jn := strings.TrimSuffix(bn, ".yaml") + ".json"; bn != jn && after[jn] != nil {
+			if !confEquivalent(bb, after[jn]) {
+				return false
+			}
+			continue
+		}
+		if !bytes.Equal(after[bn], bb) {
+			return false
+		}
+	}
+	return true
 }

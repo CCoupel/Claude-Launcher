@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -186,13 +187,32 @@ func convertProjectEnv(proj, want string) bool {
 				continue
 			}
 			name := f.name
-			if ok, _ := convertConf(j, y, yb, func(b []byte) error { _, e := parseEnvFile(b, name); return e }); ok {
+			want, had := before[filepath.Base(y)]
+			if !had {
+				continue // apparu après la décision : jamais converti sous elle
+			}
+			_ = yb
+			if ok, _ := convertConf(j, y, want, func(b []byte) error { _, e := parseEnvFile(b, name); return e }, want); ok {
 				changed = true
 			}
 		}
 		if changed && decision != "" {
-			if err := sealDecision(proj, envFileBytes(proj), decision, image); err == nil {
-				confAudit("env.trust.converted", EnvPath(proj), false)
+			// les fichiers sont relus UNE fois : le contrôle et le sceau portent sur ces octets. Un fichier converti doit être équivalent à celui de la décision, un non converti identique ; sinon rien n'est scellé (échec fermé : « pending »)
+			after := envFileBytes(proj)
+			ok := len(after) == len(before)
+			for bn, bb := range before {
+				jn := strings.TrimSuffix(bn, ".yaml") + ".json"
+				switch {
+				case after[jn] != nil:
+					ok = ok && confEquivalent(bb, after[jn])
+				default:
+					ok = ok && bytes.Equal(after[bn], bb)
+				}
+			}
+			if ok {
+				if err := sealDecision(proj, after, decision, image); err == nil {
+					confAudit("env.trust.converted", EnvPath(proj), false)
+				}
 			}
 		}
 		return nil

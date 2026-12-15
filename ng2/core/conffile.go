@@ -41,11 +41,12 @@ const confLockStale = 30 * time.Second
 
 // ConfAuditHook : évènements d'audit des conversions (config.converted, config.convert.failed, config.yaml.ignored) — fichier logique et identité, jamais de contenu. Posé par la liaison ; nil sinon.
 var (
-	ConfAuditHook   func(event, file, identity string)
-	confAuditMu     sync.RWMutex
-	confOnce        sync.Map // « évènement|fichier » déjà consigné depuis le démarrage
-	confTestNow     = time.Now
-	confConvertHook func(yamlPath string) // point d'injection des tests : appelé entre l'écriture du JSON et le déplacement du YAML
+	ConfAuditHook      func(event, file, identity string)
+	confAuditMu        sync.RWMutex
+	confOnce           sync.Map // « évènement|fichier » déjà consigné depuis le démarrage
+	confTestNow        = time.Now
+	confPreConvertHook func(yamlPath string) // point d'injection des tests : appelé sous verrou, avant la relecture du YAML
+	confConvertHook    func(yamlPath string) // point d'injection des tests : appelé entre l'écriture du JSON et le déplacement du YAML
 )
 
 // SetConfAuditHook : pose le rappel d'audit (sous verrou : des lectures de fond d'un serveur précédent peuvent encore l'appeler).
@@ -220,7 +221,7 @@ func confBackupName(yp string) string {
 
 // convertConf : conversion YAML → JSON (contrat §3.1). converted vrai : le JSON est écrit et vérifié (le YAML est déplacé, ou — déplacement impossible — il coexiste et le JSON fait foi). Tout échec laisse
 // le YAML intact. Jamais appelée si le JSON existe.
-func convertConf(jp, yp string, yb []byte, validate func([]byte) error) (converted bool, err error) {
+func convertConf(jp, yp string, yb []byte, validate func([]byte) error, expect ...[]byte) (converted bool, err error) {
 	release, ok := confLock(jp)
 	if !ok {
 		return false, errors.New("verrou de conversion pris ou dossier non inscriptible")
@@ -229,7 +230,13 @@ func convertConf(jp, yp string, yb []byte, validate func([]byte) error) (convert
 	if _, serr := os.Stat(jp); serr == nil { // un autre processus a converti entre-temps
 		return true, nil
 	}
+	if h := confPreConvertHook; h != nil {
+		h(yp)
+	}
 	if fresh, rerr := os.ReadFile(yp); rerr == nil { // relecture sous verrou
+		if len(expect) > 0 && !bytes.Equal(fresh, expect[0]) {
+			return false, errors.New("le YAML a changé depuis la décision d'approbation : rien n'est converti") // échec fermé (#215)
+		}
 		yb = fresh
 	} else {
 		return false, rerr
@@ -266,7 +273,9 @@ func convertConf(jp, yp string, yb []byte, validate func([]byte) error) (convert
 	if h := confConvertHook; h != nil {
 		h(yp)
 	}
-	if mverr := os.Rename(yp, confBackupName(yp)); mverr != nil { // JSON et YAML coexistent : le JSON fait foi
+	if cur, cerr := os.ReadFile(yp); cerr != nil || !bytes.Equal(cur, yb) { // le YAML a changé depuis : il n'est pas déplacé (le JSON fait foi)
+		slog.Warn("configuration : YAML modifié pendant la conversion, non déplacé", "fichier", filepath.Base(yp))
+	} else if mverr := os.Rename(yp, confBackupName(yp)); mverr != nil { // JSON et YAML coexistent : le JSON fait foi
 		slog.Warn("configuration : YAML converti mais non déplacé (le JSON fait foi)", "fichier", filepath.Base(yp), "err", ScrubMessage(mverr.Error()))
 	}
 	confAudit("config.converted", yp, false)
