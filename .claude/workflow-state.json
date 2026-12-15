@@ -1,39 +1,23 @@
 {
   "type": "FEATURE",
-  "description": "v8.0.0 Règle unique et isolation par identité (admin = utilisateur + droits serveur, code mutualisé)",
-  "status": "in_progress",
-  "branch": "milestone/v8.0.0",
-  "version": "8.0.0",
-  "started_at": "2026-12-10T17:05:52Z",
-  "updated_at": "2026-12-10T20:45:24Z",
-  "cycles": 1,
+  "description": "v8.1.0 Comptes, inscription et limites | v8.1.0 publiée 2026-12-14 ; hotfix v8.1.1 (#387-#390) et v8.1.2 (#392) publiés 2026-12-15 ; claude-prod en 8.1.2",
+  "status": "completed",
+  "branch": "milestone/v8.1.0",
+  "version": "8.1.0",
+  "started_at": "2026-12-12T17:25:57Z",
+  "updated_at": "2026-12-15T11:07:09Z",
+  "cycles": 0,
   "issue_nums": [
-    295,
-    296,
-    297,
-    298,
-    299,
-    300,
-    301,
-    262,
-    288,
-    289,
-    316,
-    381
+    246,
+    260,
+    261,
+    278,
+    279,
+    287,
+    310
   ],
-  "milestone_num": 40,
-  "plan": ".claude/workflow/plan-v8.0.0.md",
-  "phases": {
-    "clarification": {
-      "status": "completed",
-      "skipped": false
-    },
-    "plan": {
-      "status": "completed",
-      "report": "_work/reports/plan-v8.0.0.md",
-      "timestamp": "2026-12-10T20:45:24Z"
-    }
-  },
+  "milestone_num": 41,
+  "plan": ".claude/workflow/plan-v8.1.0.md",
   "cadrage": {
     "intensite": "complet",
     "test_writer": true,
@@ -50,71 +34,110 @@
     ],
     "valide": "GATE 2",
     "decisions": {
-      "B1": "Page Backends admin = option B : édition des backends de l identité seulement (users/<id>/backends.yaml) ; plus d éditeur plateforme dans l UI (régression assumée, à documenter)"
+      "P1": "proxy ouvert sur option, launcher filtre",
+      "P2": "arret auto des projets a suspension/revocation",
+      "P3": "auth.admins et auth.users prioritaires (non suspendables via UI)",
+      "P4": "admin limite aussi",
+      "P5": "coffre chiffre tous modes, DPAPI Windows",
+      "P6": "kubeconfig/TLS en clair, jetons seuls chiffres",
+      "P7": "jeton injecte CLAUDE_CODE_OAUTH_TOKEN",
+      "P8": "#310 fermer apres verification",
+      "P9": "etat UI par navigateur (cookie cl_client)",
+      "M1": "C",
+      "M2": "B",
+      "M3": "B",
+      "M4": "A",
+      "M5": "C",
+      "M6": "A"
     }
   },
-  "decisions": {
-    "Q1": "<identite>/PROJETS/<cat>/<proj> + <identite>/.claude",
-    "Q2": "uid 2000 pour tous + chown -R a la migration",
-    "Q3": "/space pour tous les conteneurs, host chemin reel",
-    "Q4": "copie PROJETS+historiques sans identifiants, bac a sable QUALIF",
-    "P1": "local-admin",
-    "P2": "LOT-1 unique 5 sous-lots",
-    "P3": "approbations perdues",
-    "P4": "404 /files/_admin",
-    "P5": "repli moteur ancien SUPPRIME"
-  },
   "lots": {
-    "current": "LOT-2 (#262 cloisonnement des pods)",
+    "current": null,
     "items": {
       "LOT-1.1": {
-        "status": "done",
+        "status": "completed",
         "issues": [
-          295,
-          296,
-          316
-        ]
+          261
+        ],
+        "phase": "qa",
+        "security": "_work/reports/security-lot1.md"
       },
       "LOT-1.2": {
-        "status": "done",
+        "status": "completed",
         "issues": [
-          297,
-          288,
-          289
-        ]
-      },
-      "LOT-1.3": {
-        "status": "done",
-        "issues": [
-          381,
-          298
-        ]
-      },
-      "LOT-1.4": {
-        "status": "done",
-        "issues": [
-          299
+          278
         ],
-        "qa": "VALIDATED bec6e85a"
-      },
-      "LOT-1.5": {
-        "status": "done",
-        "issues": [
-          300,
-          301
+        "a_integrer": [
+          "Review LOT-1.1 (mineur 3, à corriger AVANT inscription ouverte) : ResolveUID non authentifié (60 req/h/IP, sans limite globale → 503 aux nouveaux comptes), users/index.json et ghidRetryAt sans plafond/purge, réécriture O(n) par nouveau login → jeton de connexion pour l appel GitHub, limiteur global, ne pas persister les inconnus. Rapport _work/reports/code-review-lot1.1.md"
         ],
-        "qa": "VALIDATED 1f8475d1"
+        "phase": "dev-backend",
+        "note": "GATE LOT 1 validé 2026-12-13 sur QUALIF 8.1.0.2 ; scénarios 5 (pages d état) et 6 (inscription fermée) NON joués (RETEX)"
       },
       "LOT-2": {
-        "status": "in_progress",
+        "status": "completed",
         "issues": [
-          262
-        ]
+          246
+        ],
+        "a_integrer": [
+          "Audit security LOT-1 (_work/reports/security-lot1.md) constat MOYEN décidé reporté par l utilisateur : résolution login→id par le nom, TTL 24 h (ghidtransient.go:117) ; login recyclé peut hériter d un compte actif avec inscription ouverte → résoudre via GET /user avec le jeton de connexion. A faire EN TÊTE de LOT-2, avant tout déploiement PROD / ouverture de l inscription en PROD. Faibles : CSRF double envoi non signé, saturation des demandes, CSP sans form-action, backoff (à traiter ou documenter)."
+        ],
+        "phase": "batch0",
+        "note": "GATE LOT 2 validé 2026-12-13 sur QUALIF 8.1.0.5 (parole utilisateur, rapport plan vide) ; limites restaurées 30/5 ; #382/#385 + durcissement releaseAll/App.Stop (option c) à consigner au backlog"
       },
-      "LOT-1": {
-        "status": "validated",
-        "validated_at": "2026-12-12"
+      "LOT-3": {
+        "status": "completed",
+        "issues": [
+          279
+        ],
+        "phase": "batch0",
+        "note": "Validé en autonomie 2026-12-13 : REVIEW corrigée, audit security 92/100 (faibles corrigés), QA VALIDATED c2f42b68, scénarios AGENT 2-4 joués sur QUALIF 8.1.0.6 ; scénario 5 HUMAIN (vrai jeton claude + sauvegarde vault-key) NON joué ; rm du jeton legacy admins/local-admin sur QUALIF = action humaine"
+      },
+      "LOT-4": {
+        "status": "completed",
+        "issues": [
+          287
+        ],
+        "phase": "batch1",
+        "note": "Validé en autonomie 2026-12-13 : REVIEW corrigée, QA VALIDATED 9ab7a5f4, scénarios AGENT 2 et 4 sur QUALIF 8.1.0.7 ; scénario 3 HUMAIN (vrai jeton claude de projet) NON joué ; correctif TOCTOU 6a80f0f1 non redéployé ; flake TestLimits246RunningBoundsAndList sous charge à surveiller"
+      },
+      "LOT-5": {
+        "status": "completed",
+        "issues": [
+          260,
+          310
+        ],
+        "phase": "batch1",
+        "note": "Validé en autonomie 2026-12-13 : REVIEW corrigée, QA VALIDATED 845282ae, security 94/100 (2 faibles : plafond clients/espace, plafond SSE/identité), QUALIF 8.1.0.8 ; #260 S2/S3 N/T (1 navigateur, QUALIF en proxy) ; CI 8.1.0.8 verte après relance (TestBackendTest172…, famille #382)"
       }
+    }
+  },
+  "phases": {
+    "clarification": {
+      "status": "completed",
+      "skipped": false
+    },
+    "plan": {
+      "status": "completed",
+      "report": "_work/reports/plan-v8.1.0.md",
+      "timestamp": "2026-12-12T17:25:57Z"
+    },
+    "batch0": {
+      "status": "in_progress"
+    },
+    "dev-backend": {
+      "status": "pending"
+    },
+    "review": {
+      "status": "pending"
+    },
+    "test-writer": {
+      "status": "pending"
+    },
+    "qa": {
+      "status": "pending"
+    },
+    "dev-frontend": {
+      "status": "pending"
     }
   }
 }
