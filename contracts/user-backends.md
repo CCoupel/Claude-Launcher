@@ -1,5 +1,7 @@
 # Contrat — espace par utilisateur et backends de l'utilisateur, sans agent (v7.1.0)
 
+> **[CHANGED v8.2.0, #408]** Les fichiers `backends.yaml` / `env.yaml` cités ici sont désormais des fichiers **logiques** : écrits en JSON (`backends.json`, `env.json`), lus en JSON, sinon convertis depuis le YAML. Règles : `config-json.md`.
+
 > **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
 > une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
 > capacités, `_admin` supprimé. Sections touchées : §1 (H1 et « Espace de l'admin » retirés), §2 (état par identité,
@@ -764,6 +766,8 @@ réconciliation de cette identité (en plus de la passe de chaque minute, inchan
   `backendStates`.
 - **Limite connue** : le site précédent n'est connu que du processus en cours ; une modification faite launcher arrêté
   laisse l'ancien compagnon en place (à supprimer à la main, il ne porte aucune donnée).
+- **Limite connue (kubeconfig)** : `kubeconfig: true` désigne le fichier du coffre ; remplacer son contenu par celui d'un **autre cluster** sans changer `context` ni `namespace` n'est pas vu comme un changement d'emplacement — l'ancien compagnon reste sur l'ancien cluster (à supprimer à la main, sans donnée), et le nouveau est créé sur le cluster désigné. Pour que l'ancien soit nettoyé, changer aussi le contexte ou le namespace.
+- **Suppression sur l'ancien site en échec** : l'ancienne configuration est conservée par le launcher et la suppression est **retentée à chaque passe** (minute ou déclenchée) tant que le processus vit ; elle cesse si le backend revient à son ancien site.
 
 ### Migration v7.1.1 → v7.2.0
 
