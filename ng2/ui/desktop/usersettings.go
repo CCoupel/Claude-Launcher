@@ -31,6 +31,11 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	if !found {
 		return refusal("", "invalid", "projet introuvable sur le backend"), nil
 	}
+	if len(in.Changes) == 0 { // lecture d'affichage (projet ouvert ou fermé) : première lecture = conversion (contrat §3.3) ; une conversion n'approuve jamais rien, un projet approuvé le reste
+		if k, kerr := u.sp.ApprovalKey(); kerr == nil {
+			e.ConvertUserEnv(k, p.Category, p.Project)
+		}
+	}
 	opts, _ := u.optionsSettings(a)
 	names := []string{}
 	if _, bs, lerr := u.engines(); lerr == nil {
