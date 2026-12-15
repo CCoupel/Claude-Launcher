@@ -1419,7 +1419,7 @@ func RunWeb(addr string, open bool) error {
 		}
 		w.auth, w.alts, w.audit = auth, alts, core.NewAudit("")
 		core.SetVaultAudit(func(e core.AuditEntry) { _ = w.audit.Record(e) })             // vault.migrate, vault.key.created (#279)
-		core.CompanionAuditHook = func(uid, event, backend string, f map[string]string) { // backend.companion.recreate (+ cause, ancien site) dans audit.jsonl (#405)
+		core.SetCompanionAuditHook(func(uid, event, backend string, f map[string]string) { // backend.companion.recreate (+ cause, ancien site) dans audit.jsonl (#405)
 			if event == "backend.companion.error" { // échec de création en passe : visible au journal du launcher aussi (message nettoyé, jamais de secret)
 				slog.Warn("compagnon : création impossible", "backend", backend, "kind", f["kind"], "msg", f["msg"])
 			} else if f["cause"] == "" { // « ↻ Recréer » : déjà journalisé par backendCompanionRecreate
@@ -1432,9 +1432,8 @@ func RunWeb(addr string, open bool) error {
 				}
 			}
 			_ = w.audit.Record(core.AuditEntry{User: user, Role: core.RoleUser, Method: event, Target: backend, OK: f["result"] != "failed" && event != "backend.companion.error", Reason: companionAuditReason(f)})
-		}
+		})
 		w.accounts = core.NewAccountRegistry(auth)
-		core.SetAccountPrivateLookup(w.accounts.AllowPrivateOf) // #387 : option « réseaux privés » par compte (global OU compte)
 		w.accounts.OnChange = w.revokeIdentity                  // changement d'état ou de rôle : effectif tout de suite (accounts.md §2)
 		w.accounts.OnUnreadable = func(cause string) {
 			_ = w.audit.Record(core.AuditEntry{Method: "registry.unreadable", Reason: cause})
@@ -1458,6 +1457,7 @@ func RunWeb(addr string, open bool) error {
 		if core.UsersAllowPrivate() {                                      // journalisé au démarrage (users.allowPrivateNetworks) : risque assumé par l'administrateur
 			fmt.Println("⚠ users.allowPrivateNetworks actif : les backends des utilisateurs peuvent viser les plages privées et les noms internes (loopback, link-local, métadonnées, multicast restent refusés)")
 		}
+		core.SetAccountPrivateLookup(w.accounts.AllowPrivateOf) // #387 : option « réseaux privés » par compte (global OU compte) — publié APRÈS les rappels du registre : une passe de fond d'un serveur précédent ne lit plus un registre à moitié configuré
 	}
 	// jeton (mode « token » seulement) : CL_DESKTOP_TOKEN, sinon — dans un pod — le jeton conservé (il ne change plus à
 	// chaque redémarrage du pod : un lien déjà distribué reste valable) ; hors cluster, toujours un nouveau jeton (#167).

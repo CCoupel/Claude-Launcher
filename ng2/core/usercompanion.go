@@ -60,8 +60,20 @@ var (
 // CompanionAuditHook : journal d'audit (entrées backend.companion.*), posé par la liaison ; nil hors espace d'utilisateur.
 var CompanionAuditHook func(uid, event, backend string, fields map[string]string)
 
+var companionAuditMu sync.RWMutex
+
+// SetCompanionAuditHook : pose le journal d'audit du compagnon (la liaison, au démarrage du serveur) — sous verrou : des passes de fond d'un serveur précédent peuvent encore lire le rappel.
+func SetCompanionAuditHook(fn func(uid, event, backend string, fields map[string]string)) {
+	companionAuditMu.Lock()
+	CompanionAuditHook = fn
+	companionAuditMu.Unlock()
+}
+
 func companionAudit(e Engine, event string, fields map[string]string) {
-	if h := CompanionAuditHook; h != nil {
+	companionAuditMu.RLock()
+	h := CompanionAuditHook
+	companionAuditMu.RUnlock()
+	if h != nil {
 		h(e.B.uid, event, e.B.Name, fields)
 	}
 }
