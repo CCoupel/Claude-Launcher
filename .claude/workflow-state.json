@@ -53,7 +53,7 @@
     ]
   },
   "lots": {
-    "current": "LOT-2",
+    "current": "LOT-3",
     "list": {
       "LOT-1": {
         "issues": [
@@ -65,7 +65,7 @@
         "issues": [
           408
         ],
-        "status": "in_progress",
+        "status": "completed",
         "phases": {
           "dev_backend": "completed",
           "test_writer": "completed",
@@ -78,7 +78,7 @@
         "issues": [
           404
         ],
-        "status": "pending"
+        "status": "in_progress"
       }
     }
   }
