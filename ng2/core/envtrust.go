@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -104,15 +106,102 @@ func trustLockTarget(proj string) string {
 }
 
 // envFileBytes : fichiers d'environnement PRÉSENTS du projet (nom → contenu).
+// Le JSON fait foi ; le YAML n'est lu (nom « env.yaml ») que tant qu'il n'est pas converti : le nom du fichier lu entre dans l'empreinte (#408).
 func envFileBytes(proj string) map[string][]byte {
 	out := map[string][]byte{}
-	if b, err := os.ReadFile(EnvPath(proj)); err == nil {
-		out["env.yaml"] = b
-	}
-	if b, err := os.ReadFile(envTemplatePath(proj)); err == nil {
-		out["env-template.yaml"] = b
+	for _, f := range []string{EnvPath(proj), envTemplatePath(proj)} {
+		j, y := confPaths(f)
+		if b, err := os.ReadFile(j); err == nil {
+			out[filepath.Base(j)] = b
+		} else if b, err := os.ReadFile(y); err == nil {
+			out[filepath.Base(y)] = b
+		}
 	}
 	return out
+}
+
+// trustHeld : verrous de sceau tenus par CE processus (par projet) — une conversion d'environnement n'en reprend pas un (verrou non réentrant).
+var trustHeld sync.Map
+
+func withTrustLock(proj string, fn func() error) error {
+	return WithFileLock(trustLockTarget(proj), func() error {
+		n, _ := trustHeld.LoadOrStore(proj, new(atomic.Int32))
+		c := n.(*atomic.Int32)
+		c.Add(1)
+		defer c.Add(-1)
+		return fn()
+	})
+}
+
+func trustHeldHere(proj string) bool {
+	n, ok := trustHeld.Load(proj)
+	return ok && n.(*atomic.Int32).Load() > 0
+}
+
+// projectOfEnvConf : le projet dont c'est un fichier d'environnement (env.json / env-template.json de .claude-launcher).
+func projectOfEnvConf(jp string) (string, bool) {
+	b := filepath.Base(jp)
+	d := filepath.Dir(jp)
+	if (b == "env.json" || b == "env-template.json") && filepath.Base(d) == ".claude-launcher" {
+		return filepath.Dir(d), true
+	}
+	return "", false
+}
+
+// ConvertProjectEnv : conversion des fichiers d'environnement du projet (YAML → JSON) sous le verrou du sceau, UNE fois pour les deux fichiers : un environnement approuvé (sceau valide pour le YAML au moment de
+// la conversion) le reste — le sceau est recalculé pour le JSON produit ; en attente ou refusé, il le reste. Une conversion n'approuve jamais rien (#408, contrat §5). Rend vrai si le JSON de `want` existe.
+func ConvertProjectEnv(proj string) {
+	convertProjectEnv(proj, "")
+}
+
+func convertProjectEnv(proj, want string) bool {
+	yamlOnly := false
+	for _, f := range []string{EnvPath(proj), envTemplatePath(proj)} {
+		j, y := confPaths(f)
+		if _, err := os.Stat(j); err != nil {
+			if _, yerr := os.Stat(y); yerr == nil {
+				yamlOnly = true
+			}
+		}
+	}
+	if !yamlOnly || trustHeldHere(proj) {
+		return false
+	}
+	_ = withTrustLock(proj, func() error {
+		before := envFileBytes(proj)
+		decision, _ := sealedDecisionFor(proj, before)
+		image := ""
+		if decision == TrustIgnored {
+			raw, _ := os.ReadFile(sealedTrustPath(proj))
+			image = sealedImage(raw)
+		}
+		changed := false
+		for _, f := range []struct{ path, name string }{{envTemplatePath(proj), envTemplateFile}, {EnvPath(proj), envFile}} {
+			j, y := confPaths(f.path)
+			if _, err := os.Stat(j); err == nil {
+				continue
+			}
+			yb, err := os.ReadFile(y)
+			if err != nil {
+				continue
+			}
+			name := f.name
+			if ok, _ := convertConf(j, y, yb, func(b []byte) error { _, e := parseEnvFile(b, name); return e }); ok {
+				changed = true
+			}
+		}
+		if changed && decision != "" {
+			if err := sealDecision(proj, envFileBytes(proj), decision, image); err == nil {
+				confAudit("env.trust.converted", EnvPath(proj), false)
+			}
+		}
+		return nil
+	})
+	if want == "" {
+		return false
+	}
+	_, err := os.Stat(want)
+	return err == nil
 }
 
 // nativeApprovalKey : clé d'approbation de l'identité du poste ; create faux : jamais créée par une lecture (sans clé, rien n'a pu être scellé).
@@ -286,7 +375,7 @@ func EnvTrust(proj string) TrustState {
 
 // setTrust : « accepted » scelle les fichiers actuels ; tout autre état (ou nil) retire le sceau (le projet redevient pending s'il porte un environnement).
 func setTrust(proj string, e *TrustEntry) error {
-	return WithFileLock(trustLockTarget(proj), func() error {
+	return withTrustLock(proj, func() error {
 		if e != nil && e.State == TrustAccepted {
 			return sealApproval(proj, envFileBytes(proj))
 		}
@@ -315,7 +404,8 @@ func setTrust(proj string, e *TrustEntry) error {
 // relue du disque : un remplacement entre l'écriture et la lecture ne peut pas être béni) ; pour un projet ignoré, le
 // socle gardé est l'image de ces octets.
 func withTrustRefresh(proj string, write func() ([]byte, error)) error {
-	return WithFileLock(trustLockTarget(proj), func() error {
+	ConvertProjectEnv(proj) // avant le verrou : un YAML seul est converti (sceau suivi), l'écriture porte alors sur le JSON (#408)
+	return withTrustLock(proj, func() error {
 		// les octets sont lus UNE fois, avant l'écriture : le sceau vérifié et le sceau posé portent sur CES octets (jamais un fichier relu après coup que le dépôt aurait changé)
 		before := envFileBytes(proj)
 		decision, _ := sealedDecisionFor(proj, before)
@@ -332,15 +422,22 @@ func withTrustRefresh(proj string, write func() ([]byte, error)) error {
 		if err != nil || !was || written == nil {
 			return err
 		}
-		files := map[string][]byte{"env.yaml": written}
-		if t, ok := before["env-template.yaml"]; ok {
-			files["env-template.yaml"] = t // celui d'avant l'écriture : s'il a changé depuis, le sceau ne vaut plus pour le disque → pending
+		files := map[string][]byte{"env.json": written}
+		for _, tn := range []string{"env-template.json", "env-template.yaml"} {
+			if t, ok := before[tn]; ok {
+				files[tn] = t // celui d'avant l'écriture : s'il a changé depuis, le sceau ne vaut plus pour le disque → pending
+				break
+			}
+		}
+		prevB := before["env.json"]
+		if prevB == nil {
+			prevB = before["env.yaml"]
 		}
 		if decision == TrustIgnored {
 			// « ignoré » = socle seul : l'image du DÉPÔT n'y entre jamais. Le socle ne change que si l'écriture du launcher a CHANGÉ l'image (choix explicite de l'utilisateur dans F2) ;
 			// une écriture qui laisse l'image du dépôt telle quelle garde le socle du sceau.
-			prev, _ := parseEnvFile(before["env.yaml"], "env.yaml")
-			if sp, perr := parseEnvFile(written, "env.yaml"); perr == nil && sp.Image != "" && sp.Image != prev.Image {
+			prev, _ := parseEnvFile(prevB, "env.json")
+			if sp, perr := parseEnvFile(written, "env.json"); perr == nil && sp.Image != "" && sp.Image != prev.Image {
 				image = sp.Image
 			}
 		}
@@ -348,21 +445,34 @@ func withTrustRefresh(proj string, write func() ([]byte, error)) error {
 	})
 }
 
-// shaOfEnvFiles : SHA-256 du contenu de env-template.yaml puis env.yaml (absent = vide).
+// shaOfEnvFiles : SHA-256 du contenu de env-template.json puis env.json (absent = vide) — noms JSON.
 func shaOfEnvFiles(tpl, env []byte) string {
+	return shaOfEnvMap(map[string][]byte{"env-template.json": tpl, "env.json": env})
+}
+
+// shaOfEnvMap : empreinte des fichiers LUS (JSON, ou YAML tant qu'il n'est pas converti) ; le nom du fichier entre dans l'empreinte (#408).
+func shaOfEnvMap(files map[string][]byte) string {
+	name := func(base string) string {
+		if _, ok := files[base+".json"]; ok {
+			return base + ".json"
+		}
+		if _, ok := files[base+".yaml"]; ok {
+			return base + ".yaml"
+		}
+		return base + ".json"
+	}
+	tn, en := name("env-template"), name("env")
 	h := sha256.New()
-	h.Write([]byte("env-template.yaml\n"))
-	h.Write(tpl)
-	h.Write([]byte("\nenv.yaml\n"))
-	h.Write(env)
+	h.Write([]byte(tn + "\n"))
+	h.Write(files[tn])
+	h.Write([]byte("\n" + en + "\n"))
+	h.Write(files[en])
 	return hex.EncodeToString(h.Sum(nil))
 }
 
 // EnvFilesSHA : empreinte des fichiers d'environnement actuels du projet.
 func EnvFilesSHA(proj string) string {
-	t, _ := os.ReadFile(envTemplatePath(proj))
-	p, _ := os.ReadFile(EnvPath(proj))
-	return shaOfEnvFiles(t, p)
+	return shaOfEnvMap(envFileBytes(proj))
 }
 
 // RegisterClone : AVANT le clonage — l'entrée pending du projet (un clone interrompu ne devient jamais de confiance).
@@ -493,9 +603,12 @@ type EnvTrustInfo struct {
 const trustFileMax = 64 * 1024
 
 func readLimited(p string) string {
-	b, err := os.ReadFile(p)
-	if err != nil {
-		return ""
+	j, y := confPaths(p)
+	b, err := os.ReadFile(j)
+	if err != nil { // le JSON fait foi ; le YAML se lit tant qu'il n'est pas converti
+		if b, err = os.ReadFile(y); err != nil {
+			return ""
+		}
 	}
 	if len(b) > trustFileMax {
 		b = append(b[:trustFileMax], []byte("\n… (tronqué)")...)
@@ -511,8 +624,8 @@ func EnvTrustInfoFor(proj string) (EnvTrustInfo, error) {
 	}
 	info := EnvTrustInfo{Path: proj, State: TrustPending, Changed: changed, Source: ent.Source, SHA: EnvFilesSHA(proj), ChosenImage: ent.Image,
 		Files: map[string]string{
-			"env.yaml":          readLimited(EnvPath(proj)),
-			"env-template.yaml": readLimited(envTemplatePath(proj)),
+			"env.json":          readLimited(EnvPath(proj)),
+			"env-template.json": readLimited(envTemplatePath(proj)),
 		}}
 	if broken {
 		info.Broken = trustBrokenError{}.Error()
@@ -520,7 +633,7 @@ func EnvTrustInfoFor(proj string) (EnvTrustInfo, error) {
 	info.Risk.Scripts = []string{}
 	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesWarnings: []string{}, Timeouts: map[string]int{}, Setup: []string{}, OnStart: []string{},
 		Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
-	if e, err := loadEnvRaw(proj); err == nil || e.Image != "" || len(e.Setup) > 0 || len(e.Mounts) > 0 {
+	if e, err := loadEnvRawNoConvert(proj); err == nil || e.Image != "" || len(e.Setup) > 0 || len(e.Mounts) > 0 {
 		nz := func(l []string) []string {
 			if l == nil {
 				return []string{}
@@ -575,9 +688,9 @@ func AnswerEnvTrust(proj, choice, sha string) (retry bool, err error) {
 	}
 	// fichiers lus UNE fois sous le verrou : le sha vérifié et les octets scellés sont les mêmes (un git pull entre les deux ne peut pas être béni)
 	retryNeeded := false
-	err = WithFileLock(trustLockTarget(proj), func() error {
+	err = withTrustLock(proj, func() error {
 		files := envFileBytes(proj)
-		if shaOfEnvFiles(files["env-template.yaml"], files["env.yaml"]) != sha {
+		if shaOfEnvMap(files) != sha {
 			retryNeeded = true
 			return errors.New("l'environnement a encore changé")
 		}
@@ -673,7 +786,7 @@ func isScriptToken(t string) bool {
 // `to` (étape dir faite ; pour un retour, `to` est l'ancien chemin). Sous le verrou du projet : les octets d'environnement sont lus UNE fois à `to`, le sceau n'est relié que s'il VAUT
 // pour `from` avec ces octets (un sceau absent reste absent, un sceau forgé ou périmé n'est jamais réparé), puis scellé pour `to` avec CES mêmes octets (jamais une relecture).
 func MoveTrustEntry(from, to string) (moved bool, err error) {
-	err = WithFileLock(trustLockTarget(to), func() error {
+	err = withTrustLock(to, func() error {
 		if sealedDirSafe(to) != nil {
 			return nil // dossier du sceau douteux : rien n'est relié, le projet reste « pending » (échec fermé)
 		}

@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -106,7 +105,7 @@ func (s Identity) ImageChoices() (images []string, def int, backend string) {
 			Image   string `yaml:"image"`
 		} `yaml:"defaults"`
 	}
-	if b, err := os.ReadFile(s.BackendsPath()); err == nil && (s.IsAdmin() || !UserAdminFields(b)) {
+	if b, err := readBackendsConf(s.BackendsPath()); err == nil && (s.IsAdmin() || !UserAdminFields(b)) {
 		_ = yaml.Unmarshal(b, &f)
 	}
 	seen := map[string]bool{}
@@ -202,9 +201,9 @@ func CheckUserEnvAllowed(env EnvSpec, allowed []string) []OptionProblem {
 // UserEnvProblems : problèmes de l'env.yaml proposé d'un projet d'utilisateur (template éventuel fusionné) : forme, image obligatoire, image dans la liste blanche,
 // ni « mounts » ni « local » — sans jamais lire le disque du launcher ni ses backends.
 func UserEnvProblems(project, template []byte, allowed []string, fallbackImage string) []ConfigProblem {
-	files := map[string][]byte{"env.yaml": project}
+	files := map[string][]byte{"env.json": project}
 	if len(strings.TrimSpace(string(template))) > 0 {
-		files["env-template.yaml"] = template
+		files["env-template.json"] = template
 	}
 	if _, err := parseEnvFile(project, envFile); err != nil {
 		return []ConfigProblem{problemFromErr(err, project, quotedNames(err.Error())...)}

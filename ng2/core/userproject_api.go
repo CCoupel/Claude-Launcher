@@ -589,8 +589,9 @@ func (sp Identity) CreateProjectFull(ctx context.Context, e Engine, cat, name st
 	// env.yaml du projet : l'image choisie, écrite par le launcher (comme ApplyExec chez l'admin) ; scellée : rien à approuver pour ce contenu-là. Un
 	// dossier préexistant garde son propre env.yaml.
 	if !preexisted {
-		files := map[string][]byte{"env.yaml": []byte("image: " + image + "\n")}
-		if err := e.WriteUserEnv(cat, name, files["env.yaml"]); err != nil {
+		ib, _ := ConfToJSON([]byte("image: " + image + "\n"))
+		files := map[string][]byte{"env.json": ib}
+		if err := e.WriteUserEnv(cat, name, ib); err != nil {
 			return fail(err)
 		}
 		if key, kerr := sp.ApprovalKey(); kerr == nil {
@@ -781,8 +782,8 @@ func (e Engine) UserEnvText(cat, name string) (project, template []byte, hasProj
 	if err != nil {
 		return nil, nil, false, false, err
 	}
-	project, hasProject = files["env.yaml"]
-	template, hasTemplate = files["env-template.yaml"]
+	project, _, hasProject = UserEnvPick(files, "env")
+	template, _, hasTemplate = UserEnvPick(files, "env-template")
 	return project, template, hasProject, hasTemplate, nil
 }
 
@@ -809,7 +810,11 @@ func (e Engine) WriteUserEnvIf(cat, name string, content []byte, expectSum strin
 		return err
 	}
 	e.migrateUserEnv(cat, name, io.Discard) // un env.yaml seulement à la racine est d'abord déplacé : jamais deux fichiers (le repli de lecture reste sans ambiguïté)
-	return e.writeProjectFile(UserEnvPathOf(cat, name, "env.yaml"), content, maxUserEnvFile, expectSum)
+	jb, err := ConfToJSON(content)          // écriture toujours en env.json (#408)
+	if err != nil {
+		return fmt.Errorf("env.json : %w", err)
+	}
+	return e.writeProjectFile(UserEnvPathOf(cat, name, "env.json"), jb, maxUserEnvFile, expectSum)
 }
 
 // ProjectKeptError : la création a échoué après la création du conteneur ; le projet est conservé arrêté (règle #302). Drapeau explicite pour l'appelant (newJob.kept), sans lire le texte du message.
