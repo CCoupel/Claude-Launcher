@@ -283,7 +283,7 @@ function stRenderRail() {
       r.appendChild(it);
     }
   }
-  $('stpath').textContent = stIsPj(ST.page) ? 'options du projet' : ST.page === 'launcher' ? 'config.json › conf + coffre' : ST.page === 'conteneurs' ? 'env.json (ton espace)' : (ST_FILE[ST.page] || '');
+  $('stpath').textContent = stIsPj(ST.page) ? 'options du projet' : ST.page === 'launcher' ? 'config.json › conf + coffre' : ST.page === 'conteneurs' ? (stAdmin() ? 'env.json (launcher : commun à la plateforme)' : 'env.json (ton espace)') : (ST_FILE[ST.page] || '');
 }
 
 function stRenderFoot() {
