@@ -101,9 +101,9 @@ Le conteneur ne monte que **le dossier du projet** (au même chemin que sur
 l'hôte) et `~/.claude` (conversations, teams, réglages, connexion : partagés).
 
 **Éditer le projet** (v6.1.0, #148) : clic droit sur un projet de l'arbre, puis **Ouvrir**, **Fermer** (grisé si
-fermé), **⚙ Réglages du projet…**, **Changer de backend…** (F2), **Éditer env.yaml en YAML**. (« Environnement du
+fermé), **⚙ Réglages du projet…**, **Changer de backend…** (F2), **Éditer en JSON**. (« Environnement du
 conteneur » et « Couleur » ne sont plus dans le menu : tout est dans les réglages du projet, #342.) Les réglages ouvrent la rubrique **Projet** de la fenêtre Réglages
-(`⚙ config`) ; « Changer de backend… » y place le curseur sur son champ. « Éditer env.yaml en YAML » ouvre l'éditeur de texte sur le fichier du projet.
+(`⚙ config`) ; « Changer de backend… » y place le curseur sur son champ. « Éditer en JSON » ouvre l'éditeur de texte sur le fichier du projet.
 
 #### Réglages d'un projet fermé (#353)
 
@@ -140,7 +140,7 @@ La rubrique **Projet** contient :
 (**recharger** ou **écraser**) arrête tout, rien n'est écrit. Le backend, l'image et la couleur sont écrits ensuite.
 Si une étape échoue après l'écriture de `env.yaml`, la fenêtre indique ce qui a été enregistré et ce qui ne l'a pas
 été. Seule la couleur du projet est écrite dans `config.conf` (les autres lignes, commentaires compris, sont
-conservées). Le pied de la rubrique propose « Éditer env.yaml en YAML », Annuler et Enregistrer.
+conservées). Le pied de la rubrique propose « Éditer en JSON », Annuler et Enregistrer.
 
 Limites : la couleur d'un projet déjà ouvert n'est prise qu'à sa prochaine ouverture ; la liste des montages est
 réécrite en bloc (ses commentaires internes sont perdus) ; `env.yaml` est reformaté à l'enregistrement, sans diff
@@ -457,8 +457,8 @@ sans passer par le texte. Rubriques :
   pool le renomme aussi dans les backends qui le citent.
 - **Défauts** : backend et image par défaut, images proposées. Le serveur web et les chemins navigateur s'affichent
   en lecture seule.
-- **Launcher, Conteneurs, Projet** : renvoi à « Éditer en YAML » pour l'instant. **Ce poste** : tailles de texte
-  de l'arbre, des cartes et des terminaux (rubrique Affichage, voir ci-dessous), le reste renvoie à « Éditer en YAML ».
+- **Launcher, Conteneurs, Projet** : renvoi à « Éditer en JSON » pour l'instant. **Ce poste** : tailles de texte
+  de l'arbre, des cartes et des terminaux (rubrique Affichage, voir ci-dessous), le reste renvoie à « Éditer en JSON ».
 
 **Enregistrer** : le brouillon est validé comme au chargement réel. Une erreur **bloque** l'enregistrement (les
 problèmes s'affichent en pied, rien n'est écrit). Si le fichier a changé sur le disque depuis son ouverture, la
