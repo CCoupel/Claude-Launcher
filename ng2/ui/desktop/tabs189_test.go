@@ -47,3 +47,16 @@ func TestTabsBarStyle189(t *testing.T) {
 		t.Error("clé de stockage local cl.tabOrder absente")
 	}
 }
+
+// #408 D1 : « Éditer en JSON » ne doit pas itérer un refus de configFiles (objet {ok:false}) — ceFiles le convertit.
+func TestConfigEditorFiles408(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "ce_files408.js"), filepath.Join(wd, "frontend", "app.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("éditeur de configuration : %v\n%s", err, out)
+	}
+}

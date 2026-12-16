@@ -278,6 +278,7 @@ func TestMoveInfoDestination(t *testing.T) {
 	g := newMvFix(t)
 	_ = setTrust(g.proj, nil)
 	_ = os.Remove(EnvPath(g.proj))
+	_ = os.Remove(strings.TrimSuffix(EnvPath(g.proj), ".json") + ".yaml") // le YAML d'origine (non encore converti) compte aussi (#408)
 	i2, _ := MoveInfoDest(g.env, g.proj, &MoveTarget{Base: g.base, Category: "AUTRE", Name: "alpha"})
 	for _, im := range i2.Dest.Impacts {
 		if im.What == "conf" || im.What == "trust" {

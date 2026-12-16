@@ -688,3 +688,22 @@ body.cardsfolded #hsplit { display: none; }
 .limitban .lbrun { display: flex; align-items: center; gap: 8px; padding: 2px 0 0 18px; }
 .limitban .lbrun .sp { flex: 1; }
 .acctable td.acpriv { text-align: center; white-space: nowrap; } .acctable td.acpriv .hint { margin: 0; }
+
+/* ── Écran fractionné (#404, maquette M1 v2) ─────────────────────────────── */
+.grp { display: flex; align-items: stretch; flex: none; margin: 2px 4px; border: 2px solid #60CDFF; border-radius: 6px; overflow: hidden; }
+.grp.off { border-color: var(--muted); border-style: dashed; }
+.grp .tab { border-right: 1px solid rgba(0,0,0,.35); }
+.tab.fk { box-shadow: inset 0 -3px 0 var(--orange); }
+.gsplit { display: flex; align-items: center; padding: 0 8px; color: #60CDFF; font-weight: 600; white-space: nowrap; background: var(--bg-deep); cursor: pointer; user-select: none; }
+.grp.off .gsplit { color: var(--muted); }
+.gsplit:hover { color: #fff; }
+.view.sp { border: 1px solid var(--line2); border-radius: 4px; overflow: hidden; background: var(--bg-deep); }
+.view.sp.focus { border: 2px solid var(--orange); }
+.vstrip { position: absolute; left: 0; right: 0; top: 0; height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 11px; font-weight: 700; color: #fff; background: color-mix(in srgb, var(--c) 70%, #0B0D11); z-index: 2; }
+.vstrip .fz { margin-left: auto; font-weight: 600; color: #1b1206; background: var(--orange); border-radius: 8px; padding: 0 6px; font-size: 10px; }
+.view.sp .panes { top: 26px; }
+.view.sp .launch { top: 30px !important; }
+.ssep { position: absolute; z-index: 3; background: transparent; }
+.ssep.v { cursor: col-resize; }
+.ssep.h { cursor: row-resize; }
+.ssep:hover { background: var(--line2); }

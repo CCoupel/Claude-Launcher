@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,8 +60,20 @@ var (
 // CompanionAuditHook : journal d'audit (entrées backend.companion.*), posé par la liaison ; nil hors espace d'utilisateur.
 var CompanionAuditHook func(uid, event, backend string, fields map[string]string)
 
+var companionAuditMu sync.RWMutex
+
+// SetCompanionAuditHook : pose le journal d'audit du compagnon (la liaison, au démarrage du serveur) — sous verrou : des passes de fond d'un serveur précédent peuvent encore lire le rappel.
+func SetCompanionAuditHook(fn func(uid, event, backend string, fields map[string]string)) {
+	companionAuditMu.Lock()
+	CompanionAuditHook = fn
+	companionAuditMu.Unlock()
+}
+
 func companionAudit(e Engine, event string, fields map[string]string) {
-	if h := CompanionAuditHook; h != nil {
+	companionAuditMu.RLock()
+	h := CompanionAuditHook
+	companionAuditMu.RUnlock()
+	if h != nil {
 		h(e.B.uid, event, e.B.Name, fields)
 	}
 }
@@ -191,10 +204,68 @@ const companionToolsRetry = companionHead + UserToolsEssential + companionMarkWr
 func (e Engine) companionDef(image string) string {
 	uid, gid := e.B.runAs()
 	mount, _ := ProjectsSub(e.B.uid) // sous-chemin monté : <identité>/PROJETS
-	src := strings.Join([]string{strconv.Itoa(CompanionSchema), image, strconv.FormatInt(uid, 10), strconv.FormatInt(gid, 10), mount,
-		e.B.Volume, e.B.PVC, e.B.Namespace, e.B.Type, companionScript, companionResources}, "\x00") // les ressources font partie de la définition : les changer recrée les compagnons
+	parts := []string{strconv.Itoa(CompanionSchema), image, strconv.FormatInt(uid, 10), strconv.FormatInt(gid, 10), mount,
+		e.B.Volume, e.B.PVC, e.B.Namespace, e.B.Type, companionScript, companionResources} // les ressources font partie de la définition : les changer recrée les compagnons
+	if p := e.companionPlacement(); p != "" { // placement (v8.2.0, #405) : seulement s'il est renseigné — sans placement, l'empreinte reste celle de 8.1.x (aucune recréation en masse)
+		parts = append(parts, p)
+	}
+	src := strings.Join(parts, "\x00")
 	h := sha256.Sum256([]byte(src))
 	return strconv.Itoa(CompanionSchema) + "." + hex.EncodeToString(h[:6])
+}
+
+// companionPlacement : nodeSelector et affinity du backend (seules clés de `pod` reprises par le compagnon), en JSON canonique (clés triées) ; "" sans placement.
+func (e Engine) companionPlacement() string {
+	m := map[string]any{}
+	for _, k := range []string{"nodeSelector", "affinity"} {
+		v, ok := e.B.Pod[k]
+		if !ok {
+			continue
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			b = []byte(fmt.Sprint(v))
+		}
+		switch string(b) {
+		case "null", "{}", "[]", `""`:
+			continue
+		}
+		m[k] = json.RawMessage(b)
+	}
+	if len(m) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+// companionSite : emplacement du compagnon (type, contexte, kubeconfig, namespace, adresse, machines du pool, TLS), forme canonique. Un site différent : l'ancien compagnon est supprimé par
+// l'ancienne configuration (v8.2.0, #405). Jamais le contenu d'un secret : le kubeconfig n'y figure que par sa référence.
+func (e Engine) companionSite() string {
+	b := e.B
+	hosts := append([]string{}, b.Hosts...)
+	sort.Strings(hosts)
+	tls := ""
+	if b.TLS != nil {
+		tls = fmt.Sprintf("%t/%v", b.TLS.Enabled, b.TLS.verifies())
+	}
+	return strings.Join([]string{b.Type, b.Engine, b.EngHost, b.Context, fmt.Sprint(b.Kubeconfig), b.Namespace, b.Host, b.Pool, strings.Join(hosts, ","), tls}, "\x00")
+}
+
+// SameCompanionSite : les deux moteurs désignent le même emplacement de compagnon.
+func (e Engine) SameCompanionSite(o Engine) bool { return e.companionSite() == o.companionSite() }
+
+// companionSiteLabel : forme lisible du site pour l'audit (jamais un identifiant ni un chemin de coffre).
+func (e Engine) companionSiteLabel() string {
+	b := e.B
+	where := b.Host
+	if where == "" && len(b.Hosts) > 0 {
+		where = strings.Join(b.Hosts, ",")
+	}
+	if b.K8s() {
+		where = b.Context + "/" + b.Namespace
+	}
+	return b.Type + ":" + where
 }
 
 // companionDefSchema : version de schéma d'un label cl.companion.def ; ok faux : forme inconnue.

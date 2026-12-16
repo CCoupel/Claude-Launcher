@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -125,7 +124,7 @@ func (s Identity) TestBackend(e BackendEntry) []TestStep {
 	}
 	doc := map[string]any{"backends": map[string]any{e.Name: c}}
 	if e.Pool != "" { // pool (#285) : celui de SON backends.yaml enregistré (le formulaire ne porte que le backend)
-		if raw, err := os.ReadFile(s.BackendsPath()); err == nil {
+		if raw, err := readBackendsConf(s.BackendsPath()); err == nil {
 			var saved struct {
 				Pools map[string]any `yaml:"pools"`
 			}

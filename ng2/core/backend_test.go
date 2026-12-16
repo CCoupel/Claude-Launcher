@@ -271,7 +271,7 @@ func TestLaunchBackendNoFallback(t *testing.T) {
 	}
 	_ = WriteAssignment(p, "pod")
 	_ = os.Remove(EnvPath(p))
-	if _, err := LaunchBackend(p); err == nil || !strings.Contains(err.Error(), "env.yaml") {
+	if _, err := LaunchBackend(p); err == nil || !strings.Contains(err.Error(), ".claude-launcher/env") {
 		t.Errorf("env.yaml disparu : refus attendu, %v", err)
 	}
 	_ = os.WriteFile(EnvPath(p), []byte("packages: [x]\n"), 0o644)

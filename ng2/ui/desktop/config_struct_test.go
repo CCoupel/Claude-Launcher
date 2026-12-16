@@ -55,7 +55,7 @@ func TestConfigStructuredCalls(t *testing.T) {
 	if len(bes) == 0 || bes[len(bes)-1].(map[string]any)["name"] != "srv1" || m["mtime"] != s["mtime"] {
 		t.Fatalf("modèle relu : %v", m)
 	}
-	// critical : un commentaire ajouté à la main survit à un changement
+	// critical : le contenu survit à un changement (JSON, #408 : les commentaires YAML ne sont plus conservés, ils restent dans la sauvegarde .back_)
 	path := core.StationIdentity().BackendsPath() // v8 : la page Backends édite le fichier de l'identité
 	b, _ := os.ReadFile(path)
 	withComment := "# ne pas toucher à l'IP de srv1\n" + string(b)
@@ -70,9 +70,9 @@ func TestConfigStructuredCalls(t *testing.T) {
 	if s2["saved"] != true {
 		t.Fatalf("changement : %v", s2)
 	}
-	got, _ := os.ReadFile(path)
-	if !strings.Contains(string(got), "# ne pas toucher à l'IP de srv1") || !strings.Contains(string(got), "backend: srv1") {
-		t.Fatalf("commentaire perdu :\n%s", got)
+	got, _ := os.ReadFile(core.ConfActualPath(path))
+	if !strings.Contains(string(got), `"srv1"`) || !strings.Contains(string(got), `"backend": "srv1"`) {
+		t.Fatalf("contenu perdu :\n%s", got)
 	}
 	if bak, _ := os.ReadFile(path + ".bak"); string(bak) != withComment {
 		t.Fatal("copie .bak absente")

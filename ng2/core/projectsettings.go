@@ -103,7 +103,7 @@ func MergedEnvLines(proj string, projectContent []byte) ([]MergedLine, error) {
 			return nil, err
 		}
 	}
-	if tb, err := os.ReadFile(envTemplatePath(proj)); err == nil {
+	if tb, err := readEnvFileConf(envTemplatePath(proj), envTemplateFile); err == nil {
 		var err error
 		if t, err = parseEnvFile(tb, envTemplateFile); err != nil {
 			return nil, err
@@ -339,13 +339,12 @@ func ReadProjectSettings(proj string, cfg Config, changes []ConfigChange) Projec
 	if s.Palette == nil {
 		s.Palette = []string{}
 	}
-	_, terr := os.Stat(envTemplatePath(proj))
-	s.HasTemplate = terr == nil
+	s.HasTemplate = ConfExists(envTemplatePath(proj))
 	var content []byte
-	if b, err := os.ReadFile(EnvPath(proj)); err == nil {
+	if b, err := readEnvFileConf(EnvPath(proj), envFile); err == nil {
 		content = b
 		s.EnvExists = true
-		if st, err := os.Stat(EnvPath(proj)); err == nil {
+		if st, err := os.Stat(ConfActualPath(EnvPath(proj))); err == nil {
 			s.EnvMtime = st.ModTime().Format(time.RFC3339Nano)
 		}
 	}
@@ -869,7 +868,7 @@ func ApplyProjectSettings(proj string, open bool, in ProjectChange) ProjectResul
 			expected = t
 		}
 		var content []byte
-		if b, err := os.ReadFile(EnvPath(proj)); err == nil {
+		if b, err := readEnvFileConf(EnvPath(proj), envFile); err == nil {
 			content = b
 		}
 		out, err := ApplyConfigChanges(ConfProjectEnv, content, in.Env.Changes)
@@ -883,7 +882,7 @@ func ApplyProjectSettings(proj string, open bool, in ProjectChange) ProjectResul
 			return envRefused(locked.Blockers)
 		case err == ErrConfigConflict:
 			cur := ""
-			if st, e := os.Stat(EnvPath(proj)); e == nil {
+			if st, e := os.Stat(ConfActualPath(EnvPath(proj))); e == nil {
 				cur = st.ModTime().Format(time.RFC3339Nano)
 			}
 			return ProjectResult{Env: &EnvResult{Conflict: true, MTime: cur, Problems: ps}}
@@ -893,7 +892,7 @@ func ApplyProjectSettings(proj string, open bool, in ProjectChange) ProjectResul
 			return fail("env.yaml : %v", err)
 		}
 		er := &EnvResult{Saved: true, Problems: ps}
-		if st, e := os.Stat(EnvPath(proj)); e == nil {
+		if st, e := os.Stat(ConfActualPath(EnvPath(proj))); e == nil {
 			er.MTime = st.ModTime().Format(time.RFC3339Nano)
 		}
 		res.Env, res.Note = er, "pris en compte à la prochaine ouverture du projet (bootstrap du conteneur)"

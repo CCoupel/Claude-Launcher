@@ -1,5 +1,7 @@
 # Contrat — backends distants et autres clusters depuis le pod du launcher (v6.4.0, #193, #194)
 
+> **[CHANGED v8.2.0, #408]** Les fichiers `backends.yaml` / `env.yaml` cités ici sont désormais des fichiers **logiques** : écrits en JSON (`backends.json`, `env.json`), lus en JSON, sinon convertis depuis le YAML. Règles : `config-json.md`.
+
 > Révisions GATE 2 du 2026-11-17 : rev1 (clés ssh fournies **par l'interface**, par backend ssh) ; rev2 (écriture
 > permise depuis l'ingress interne, règle provisoire jusqu'à v7.0.0).
 > Complète `contracts/helm-values.md`, `contracts/web-server.md`. Hors cluster (hub, exe), rien ne change sans les

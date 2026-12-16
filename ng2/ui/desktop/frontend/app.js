@@ -251,6 +251,7 @@ const S = {
   filter: '', cursor: null,      // chemin du projet sous le curseur ('new' : nouveau projet)
   view: 'leaders',               // onglet affiché : 'leaders' ou chemin d'un projet
   views: {},                     // chemin -> vue de projet
+  split: { group: [], ratios: { c: 0.5, r: 0.5 }, warned: false, seps: [] }, // écran fractionné (#404) : groupe d'onglets (≥ 2 ; ordre = ordre des onglets), rapports colonne/rangée non conservés
   quit: 0,                       // 1 : question l/t ; 2 : confirmer « tout fermer »
   lastClick: { key: null, at: 0 },
   prefix: false,                 // Ctrl+B tapé dans un terminal
@@ -816,7 +817,7 @@ function renderCardsBase() {
   fold.title = hidden ? 'afficher les cartes' : 'masquer les cartes';
   t.onclick = (e) => { if (e.target.closest('.cfglink')) return; e.stopPropagation(); setCardsHidden(!hidden); };
   t.append(fold, el('span', '', '◈ ÉTAT · ' + c.name + (c.stopped ? ' · arrêté' : '')));
-  const ce = el('span', 'cfglink', '⚙ env.yaml'); ce.title = 'environnement du projet (.claude-launcher/env.yaml)'; ce.onclick = (e) => { e.stopPropagation(); if (onIdentity()) openSettings(c.path, 'projet', 'pjf-env'); else configEditor(c.path, 'project-env'); };
+  const ce = el('span', 'cfglink', '⚙ env.json'); ce.title = 'environnement du projet (.claude-launcher/env.json)'; ce.onclick = (e) => { e.stopPropagation(); if (onIdentity()) openSettings(c.path, 'projet', 'pjf-env'); else configEditor(c.path, 'project-env'); };
   if (c.updated) t.append(el('span', c.staleUpd ? 't-yellow' : '', '· mis à jour ' + c.updated));
   t.append(el('span', 'sp'), ce);
   box.appendChild(t);
@@ -1350,7 +1351,7 @@ function showProjectMenu(path, x, y) {
   const mi = it('⇄ Déplacer / renommer…', '', () => moveBox(path), mv.disabled);
   if (mv.why) mi.title = mv.why;
   it('⚙ Réglages du projet…', '', () => openSettings(path, 'projet'));
-  // #342 : menu = Ouvrir, Fermer, Rafraîchir, Forcer la fermeture…, Déplacer, Réglages ; l'édition YAML reste dans Réglages du projet
+  // #342 : menu = Ouvrir, Fermer, Rafraîchir, Forcer la fermeture…, Déplacer, Réglages ; l'édition du fichier de configuration reste dans Réglages du projet
   document.body.appendChild(m);
   const w = m.offsetWidth, h = m.offsetHeight;
   m.style.left = Math.max(0, Math.min(x, window.innerWidth - w - 4)) + 'px';
@@ -1548,6 +1549,61 @@ function tabOrderLoad(store) {
 }
 function tabOrderSave(store, order) { try { if (!store) return; store.setItem('cl.tabOrder', JSON.stringify(order)); } catch (e) { /* stockage indisponible : ordre non conservé */ } }
 function tabCycleTarget(ids, cur, d) { return ids[(Math.max(0, ids.indexOf(cur)) + d + ids.length) % ids.length]; }
+
+// ── Écran fractionné (#404) : fonctions pures (maquette M1 v2) ─────────────
+// État : { group: [chemins] } (jamais Teamleaders ; < 2 chemins = pas de groupe). 2 projets : côte à côte ; 3 : 2 en haut + 1 en bas pleine
+// largeur ; 4 : 2 × 2. Minimums : 420 px par colonne, 8 lignes de terminal par vue ; séparateurs de 6 px.
+const SPLIT_MAX = 4, SPLIT_GAP = 6, SPLIT_MINCOL = 420, SPLIT_STRIP = 22;
+// splitToggle : Ctrl+clic sur `path` → ajout à la fin du groupe, ou retrait s'il en fait partie. Renvoie { group, refused } ;
+// refused : 'leaders' (Teamleaders ignoré) ou 'max' (5e projet) ; un groupe réduit à 1 projet est vide (vue seule).
+function splitToggle(state, path, max) {
+  const g = ((state && state.group) || []).slice(), lim = max || SPLIT_MAX;
+  if (path === 'leaders') return { group: g, refused: 'leaders' };
+  const i = g.indexOf(path);
+  if (i >= 0) { g.splice(i, 1); return { group: g.length < 2 ? [] : g, refused: '' }; }
+  if (g.length >= lim) return { group: g, refused: 'max' };
+  g.push(path);
+  return { group: g, refused: '' };
+}
+// splitPrune : retire du groupe les projets qui ne sont plus ouverts ; moins de 2 restants = plus de groupe.
+function splitPrune(state, openPaths) {
+  const open = new Set(openPaths || []);
+  const g = ((state && state.group) || []).filter((p) => open.has(p));
+  return { group: g.length < 2 ? [] : g };
+}
+// splitGather : les membres du groupe regroupés à la place du premier, dans l'ordre des onglets (cadre commun contigu).
+function splitGather(order, group) {
+  const gs = new Set(group || []), members = order.filter((p) => gs.has(p));
+  if (members.length < 2) return order.slice();
+  const out = [], first = order.findIndex((p) => gs.has(p));
+  order.forEach((p, i) => { if (i === first) out.push(...members); if (!gs.has(p)) out.push(p); });
+  return out;
+}
+// leadersClick : clic sur la pastille Teamleaders. Ctrl/⌘+clic = geste de l'écran fractionné, où Teamleaders ne rentre jamais : ignoré
+// ('ignore'), l'affichage ne change pas ; clic simple : 'show'.
+function leadersClick(ev) { return ev && (ev.ctrlKey || ev.metaKey) ? 'ignore' : 'show'; }
+// splitMinHeight : hauteur minimale d'une vue (8 lignes de terminal + ligne d'en-têtes + marges + bandeau du projet).
+function splitMinHeight(cell) { return Math.ceil(9 * cell.h + 8 + SPLIT_STRIP); }
+// splitRects : rectangles { x, y, w, h } des n vues (ordre du groupe) dans une zone w × h ; ratios { c, r } : part de la
+// 1re colonne / 1re rangée (0,5 par défaut). null si une colonne < 420 px ou une vue < 8 lignes ; `force` ignore les minimums.
+function splitRects(n, w, h, cell, ratios, force) {
+  if (!(n >= 2 && n <= SPLIT_MAX) || !(w > 0) || !(h > 0)) return null;
+  const cl = (v) => Math.min(0.9, Math.max(0.1, v || 0.5));
+  const cw = w - SPLIT_GAP, c1 = Math.round(cw * cl(ratios && ratios.c)), c2 = cw - c1;
+  const two = n >= 3, rh = two ? h - SPLIT_GAP : h, r1 = two ? Math.round(rh * cl(ratios && ratios.r)) : h, r2 = two ? rh - r1 : 0;
+  let out;
+  if (n === 2) out = [{ x: 0, y: 0, w: c1, h }, { x: c1 + SPLIT_GAP, y: 0, w: c2, h }];
+  else {
+    out = [{ x: 0, y: 0, w: c1, h: r1 }, { x: c1 + SPLIT_GAP, y: 0, w: c2, h: r1 }];
+    if (n === 3) out.push({ x: 0, y: r1 + SPLIT_GAP, w, h: r2 });
+    else out.push({ x: 0, y: r1 + SPLIT_GAP, w: c1, h: r2 }, { x: c1 + SPLIT_GAP, y: r1 + SPLIT_GAP, w: c2, h: r2 });
+  }
+  if (!force) {
+    const mh = splitMinHeight(cell || { h: 16 });
+    if (out.some((r) => r.h < mh || r.w < SPLIT_MINCOL)) return null;
+  }
+  return out;
+}
 // dropIndex : point d'insertion (0..n) d'après l'abscisse x et les milieux des onglets, dans l'ordre affiché.
 function dropIndex(mids, x) { let i = 0; while (i < mids.length && x > mids[i]) i++; return i; }
 // tabDragStep : machine du glisser. ev : down{path,x,onClose} | move{x} | up | key{key} ; action : start | drop | cancel | click.
@@ -1585,7 +1641,7 @@ function displayedTabs() {
 // Glisser-déposer : après 5 px, trait bleu au point de dépôt, Échap annule, × ne lance jamais de glisser ; pointercancel et
 // perte du focus de la fenêtre annulent proprement ; la barre défile seule près de ses bords si elle déborde.
 function startTabDrag(ev, path) {
-  if (ev.button !== 0) return;
+  if (ev.button !== 0 || ev.ctrlKey || ev.metaKey) return; // Ctrl/⌘+clic = écran fractionné (#404), jamais un glisser
   let ds = tabDragStep({ phase: 'idle' }, { type: 'down', path, x: ev.clientX, onClose: !!ev.target.closest('.x') }).state;
   let at = 0, ind = null, lastX = ev.clientX, speed = 0, iv = null; const tabEl = ev.currentTarget, bar = $('tabs').querySelector('.tscroll');
   const tabsEls = () => [...bar.querySelectorAll('.tab')];
@@ -1637,9 +1693,12 @@ function renderTabs() {
   const lt = el('div', 'tl' + (S.view === 'leaders' ? ' on' : '') + (attnAny(S.snap) ? ' attn' : ''));
   if (attnAny(S.snap)) lt.title = 'Un teamleader attend une réponse';
   lt.append(el('span', 'tlic', '⌗'), el('span', 'tltx', ' Teamleaders'));
-  lt.onclick = () => showView('leaders');
+  lt.onclick = (e) => { if (leadersClick(e) === 'show') showView('leaders'); };
   const scroll = el('div', 'tscroll');
   bar.append(lt, el('div', 'tsep'), scroll, layoutButton());
+  const grpSet = new Set(S.split.group), sact = splitActive();
+  const lastMember = displayedTabs().filter((q) => grpSet.has(q.path)).pop();
+  let gbox = null;
   for (const t of displayedTabs()) {
     const d = el('div', 'tab'); d.dataset.path = t.path;
     // #189 : couleur du projet en variable CSS (liseré bas hors sélection, fond plein sélectionné) ;
@@ -1647,7 +1706,8 @@ function renderTabs() {
     const tv = tabView(t, S.view === t.path);
     d.style.setProperty('--c', tv.color);
     for (const c of tv.cls) d.classList.add(c);
-    if (tv.tip) d.title = tv.tip;
+    if (sact && grpSet.has(t.path) && S.view === t.path) d.classList.add('fk'); // focus de l'écran fractionné (#404)
+    d.title = (tv.tip ? tv.tip + ' — ' : '') + 'Ctrl+clic : écran fractionné';
     d.append(el('span', '', tv.title), el('span', 'slot'));
     if (t.state === 'opening') d.append(el('span', 'st', '⏳'));
     if (t.state === 'disconnected') { const dc = el('span', 'st t-yellow', '⊘'); dc.title = 'déconnecté' + (t.reason ? ' : ' + t.reason : ' : backend injoignable') + ' — la session tmux est intacte, reprise automatique'; d.append(dc); } // #259
@@ -1656,9 +1716,17 @@ function renderTabs() {
     const x = el('span', 'x', '×'); x.title = 'détacher (la session continue dans tmux)';
     x.onclick = (e) => { e.stopPropagation(); detachTab(t.path); };
     d.appendChild(x);
-    d.onclick = () => { if (S.noClick) return; showView(t.path, true); };
+    d.onclick = (e) => { if (S.noClick) return; if (e.ctrlKey || e.metaKey) { splitClick(t.path); return; } showView(t.path, true); };
     d.addEventListener('pointerdown', (e) => startTabDrag(e, t.path));
-    scroll.appendChild(d);
+    if (grpSet.has(t.path)) { // groupe d'écran fractionné : cadre commun (pointillé quand on regarde un autre projet seul), « ⧉ Séparer » à la fin
+      if (!gbox) { gbox = el('div', 'grp' + (sact ? '' : ' off')); scroll.appendChild(gbox); }
+      gbox.appendChild(d);
+      if (lastMember && lastMember.path === t.path) {
+        const sp = el('div', 'gsplit', '⧉ Séparer'); sp.title = 'Séparer le groupe : chaque projet redevient un onglet simple';
+        sp.onclick = (e) => { e.stopPropagation(); splitClear(); };
+        gbox.appendChild(sp); gbox = null;
+      }
+    } else scroll.appendChild(d);
   }
   fitLeadersTab();
 }
@@ -1751,9 +1819,14 @@ function cycleTab(d) {
 }
 function detachTab0(path) { // retrait immédiat de l'onglet, sans appel serveur (Fermer : closeConfirm détache lui-même)
   detaching.set(path, Date.now() + 60000);
+  afterDrop(path);
+}
+// Une vue disparaît (détachée, fermée) : elle sort du groupe fractionné ; le focus passe à un autre membre, sinon à Teamleaders ;
+// la répartition suit (4 → 3 → 2, un seul restant = vue seule).
+function afterDrop(path) {
+  const rest = S.split.group.filter((p) => p !== path);
   dropView(path);
-  if (S.view === path) showView('leaders');
-  renderTabs();
+  if (S.view === path) showView(rest.length >= 2 ? rest[0] : 'leaders'); else showView(S.view);
 }
 // Fermer / Forcer fermer confirmé : l'onglet disparaît tout de suite ; si le serveur refuse (ok:false) ou échoue, il est rétabli (#275).
 async function closeHiding(method, path) {
@@ -1766,20 +1839,112 @@ async function closeHiding(method, path) {
 function detachTab(path) {
   detaching.set(path, Date.now() + 60000);
   call('detach', { path });
-  dropView(path);
-  if (S.view === path) showView('leaders');
+  afterDrop(path);
 }
 
+// Écran fractionné actif : le groupe compte ≥ 2 projets et l'onglet affiché en fait partie (sinon : vue seule, groupe gardé).
+function splitActive() { return S.split.group.length >= 2 && S.split.group.includes(S.view); }
+// Projets visibles, dans l'ordre des onglets (gauche → droite, haut → bas).
+function visiblePaths() {
+  if (S.view === 'leaders') return [];
+  if (!splitActive()) return [S.view];
+  const gs = new Set(S.split.group);
+  return displayedTabs().filter((t) => gs.has(t.path)).map((t) => t.path);
+}
+const splitZone = () => { const r = $('views'); return { w: r.clientWidth, h: r.clientHeight }; };
+function splitFlashTooSmall(n) { flash('⚠ fenêtre trop petite pour ' + n + ' projets'); }
 function showView(id, focus) {
   if (id !== 'leaders' && !S.views[id]) ensureView(id);
   S.view = id;
-  for (const [p, v] of Object.entries(S.views)) v.root.classList.toggle('hidden', p !== id);
-  leaders.root.classList.toggle('hidden', id !== 'leaders');
+  paintViews();
   renderTabs();
   if (id === 'leaders') leaders.layout();
-  else { const v = S.views[id]; v.fit(); if (focus) v.focus(); }
+  else { for (const p of visiblePaths()) if (S.views[p]) S.views[p].fit(); if (focus) S.views[id].focus(); }
   if (id !== 'leaders' && S.cursor !== id) { S.cursor = id; call('select', { path: id }).then((c) => onSelectReply(c, () => {})).catch(() => {}); renderTree(); }
 }
+// paintViews : vues visibles (une, ou le groupe fractionné) positionnées ; les autres masquées ; Teamleaders seul quand il est affiché.
+function paintViews() {
+  const vis = new Set(visiblePaths());
+  for (const [p, v] of Object.entries(S.views)) v.root.classList.toggle('hidden', !vis.has(p));
+  leaders.root.classList.toggle('hidden', S.view !== 'leaders');
+  splitLayout();
+}
+// splitLayout : place les vues du groupe selon splitRects, sinon les remet en pleine zone (taille tmux restaurée).
+function splitLayout(defer) {
+  for (const s of S.split.seps) s.remove();
+  S.split.seps = [];
+  const vis = visiblePaths(), n = vis.length;
+  if (S.view === 'leaders' || n < 2) {
+    for (const v of Object.values(S.views)) if (v.zoneBox || v.root.classList.contains('sp')) v.unplace();
+    S.split.warned = false;
+    return;
+  }
+  if (!cell) cell = measureCell();
+  const z = splitZone();
+  let rects = splitRects(n, z.w, z.h, cell, S.split.ratios);
+  if (!rects) { // fenêtre rétrécie après coup : les vues restent, réduites à l'échelle (applyLayout), avec un avertissement une seule fois
+    rects = splitRects(n, z.w, z.h, cell, S.split.ratios, true);
+    if (!S.split.warned) { S.split.warned = true; splitFlashTooSmall(n); }
+  } else S.split.warned = false;
+  if (!rects) return; // zone pas encore mesurable (fenêtre masquée) : rien n'est placé
+  for (const [q, v] of Object.entries(S.views)) if (!vis.includes(q) && (v.zoneBox || v.root.classList.contains('sp'))) v.unplace(); // sorti du groupe : zone commune
+  const tabs = (S.snap && S.snap.tabs) || [];
+  vis.forEach((p, i) => {
+    const v = S.views[p]; if (!v || !rects[i]) return;
+    const t = tabs.find((q) => q.path === p) || {};
+    v.place(rects[i], t.name || p, t.color || '#1F4FD1', p === S.view);
+  });
+  const sep = (cls, x, y, w, h, onDown) => { const e = el('div', 'ssep ' + cls); Object.assign(e.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' }); e.addEventListener('pointerdown', onDown); $('views').appendChild(e); S.split.seps.push(e); };
+  sep('v', rects[0].w, 0, SPLIT_GAP, rects[0].h, (e) => splitDrag(e, 'c'));
+  if (n >= 3) sep('h', 0, rects[0].h, z.w, SPLIT_GAP, (e) => splitDrag(e, 'r'));
+  if (!defer) for (const p of vis) if (S.views[p]) S.views[p].fit();
+}
+// Séparateur glissable (non conservé : les rapports reviennent à 1/2 à chaque nouveau groupe) ; un rapport qui violerait un minimum est refusé.
+function splitDrag(ev, axis) {
+  ev.preventDefault();
+  const z = splitZone(), vr = $('views').getBoundingClientRect(), n = visiblePaths().length;
+  const move = (e) => {
+    const r = Object.assign({}, S.split.ratios);
+    if (axis === 'c') r.c = (e.clientX - vr.left - SPLIT_GAP / 2) / (z.w - SPLIT_GAP); else r.r = (e.clientY - vr.top - SPLIT_GAP / 2) / (z.h - SPLIT_GAP);
+    if (!splitRects(n, z.w, z.h, cell, r)) return;
+    S.split.ratios = r; splitLayout(true); // tailles tmux envoyées à la fin du geste, pas à chaque mouvement
+  };
+  // fin du geste : pointerup, mais aussi pointercancel et perte du focus de la fenêtre (comme startTabDrag) : jamais d'écouteur ni de curseur collé
+  const end = () => {
+    window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', end, true);
+    window.removeEventListener('pointercancel', end, true); window.removeEventListener('blur', end);
+    document.body.classList.remove('pdrag'); scheduleFit();
+  };
+  document.body.classList.add('pdrag');
+  window.addEventListener('pointermove', move, true); window.addEventListener('pointerup', end, true);
+  window.addEventListener('pointercancel', end, true); window.addEventListener('blur', end);
+}
+// Ctrl/⌘+clic sur un onglet de projet : entrée dans le groupe, ou retrait.
+function splitClick(path) {
+  if (path === 'leaders') return;
+  let g = S.split.group.slice();
+  if (!g.length) { if (S.view === 'leaders' || S.view === path) { showView(path, true); return; } g = [S.view]; }
+  const r = splitToggle({ group: g }, path, SPLIT_MAX);
+  if (r.refused === 'max') { flash('⚠ écran fractionné : 4 projets au plus'); return; }
+  if (!cell) cell = measureCell();
+  const z = splitZone();
+  if (r.group.length > g.length && !splitRects(r.group.length, z.w, z.h, cell, { c: 0.5, r: 0.5 })) { splitFlashTooSmall(r.group.length); return; }
+  const added = r.group.length > g.length;
+  const order = displayedTabs().map((t) => t.path), prev = S.split.group.length >= 2 && S.split.prevOrder ? S.split.prevOrder : order; // ordre d'avant le groupe, rendu à la séparation
+  S.split = { group: r.group, ratios: { c: 0.5, r: 0.5 }, warned: false, seps: S.split.seps, prevOrder: prev };
+  if (r.group.length >= 2) tabOrderSave(localStorageOrNull(), splitGather(order, r.group)); // membres contigus tant que le groupe existe (cadre commun)
+  else splitRestoreOrder();
+  if (added) showView(path, true);
+  else if (r.group.length < 2 && S.view === path) showView(g.find((p) => p !== path) || 'leaders', true);
+  else if (S.view === path && r.group.length >= 2) showView(r.group[0], true);
+  else showView(S.view);
+}
+// Le groupe disparaît : l'ordre des onglets d'avant le regroupement est rendu (les onglets nouveaux restent à la fin).
+function splitRestoreOrder() {
+  const prev = S.split.prevOrder; S.split.prevOrder = null;
+  if (prev) tabOrderSave(localStorageOrNull(), tabOrder(displayedTabs().map((t) => t.path), prev));
+}
+function splitClear() { S.split.group = []; S.split.warned = false; splitRestoreOrder(); showView(S.view); }
 
 function focusTerminal() {
   S.focusNav = false;
@@ -1795,9 +1960,17 @@ function ensureView(path) {
   call('termSync', { path });
   return v;
 }
+// Vue retirée sans passer par detachTab (disparue de l'instantané, rattachement refusé) : si c'était le focus, il passe à un autre membre
+// du groupe fractionné (comme afterDrop), sinon à Teamleaders. Pas de showView : pas d'appel serveur ici.
+function dropViewFocus(path) {
+  const rest = S.split.group.filter((q) => q !== path), was = S.view === path;
+  dropView(path);
+  if (was) { S.view = rest.length >= 2 && S.views[rest[0]] ? rest[0] : 'leaders'; paintViews(); renderTabs(); }
+}
 function dropView(path) {
   const v = S.views[path]; if (!v) return;
   v.dispose(); delete S.views[path];
+  S.split.group = splitPrune(S.split, Object.keys(S.views)).group;
   leaders.drop(path);
 }
 
@@ -1812,7 +1985,12 @@ class ProjView {
     fixScaledMouse(this.panesEl); // #242
     this.banner = el('div', 'banner hidden');
     this.prefixEl = el('div', 'prefix hidden', 'Ctrl+B …');
-    this.root.append(this.launchBox, this.panesEl, this.banner, this.prefixEl);
+    this.strip = el('div', 'vstrip hidden'); // bandeau du projet en écran fractionné (#404) : nom, couleur, focus
+    this.stripName = el('span', ''); this.stripFocus = el('span', 'fz', '⌨ focus');
+    this.strip.append(this.stripName, this.stripFocus);
+    this.root.append(this.strip, this.launchBox, this.panesEl, this.banner, this.prefixEl);
+    this.zoneBox = null;     // { w, h } : boîte de la vue en écran fractionné ; null = zone commune #views
+    this.root.addEventListener('pointerdown', () => { if (splitActive() && S.view !== this.path) showView(this.path); }, true); // clic dans une vue = focus (#404)
     this.panes = {};        // id -> {box, head, term}
     this.layout = null;
     this.state = 'opening';
@@ -1865,6 +2043,26 @@ class ProjView {
       window.addEventListener('mousemove', move, true); window.addEventListener('mouseup', up, true);
     });
   }
+  // Écran fractionné (#404) : la vue occupe `r` (px dans #views) ; sa zone de terminaux est cette boîte moins le bandeau.
+  place(r, name, color, focus) {
+    const rs = this.root.style;
+    rs.inset = 'auto'; rs.left = r.x + 'px'; rs.top = r.y + 'px'; rs.width = r.w + 'px'; rs.height = r.h + 'px';
+    this.root.classList.add('sp'); this.root.classList.toggle('focus', !!focus);
+    this.strip.classList.remove('hidden'); this.stripName.textContent = name; this.strip.style.setProperty('--c', color);
+    this.stripFocus.classList.toggle('hidden', !focus);
+    const z = { w: r.w, h: r.h - SPLIT_STRIP };
+    if (!this.zoneBox || this.zoneBox.w !== z.w || this.zoneBox.h !== z.h) { this.zoneBox = z; if (this.layout) requestAnimationFrame(() => this.layout && this.applyLayout(this.layout)); }
+  }
+  // Sortie du fractionnement : pleine zone, taille tmux renvoyée à la pleine taille (`sent` remis à zéro).
+  unplace() {
+    const rs = this.root.style;
+    rs.inset = ''; rs.left = rs.top = rs.width = rs.height = '';
+    this.root.classList.remove('sp', 'focus'); this.strip.classList.add('hidden'); this.zoneBox = null; this.sent = null;
+    this.fit(); // pleine taille renvoyée tout de suite, même si la vue n'est plus affichée
+    if (this.layout) requestAnimationFrame(() => this.layout && this.applyLayout(this.layout));
+  }
+  // zone des terminaux : la boîte de la vue en écran fractionné, sinon la zone commune des vues.
+  zone() { return this.zoneBox ? { width: this.zoneBox.w, height: this.zoneBox.h } : $('views').getBoundingClientRect(); }
   dispose() { this.launch.dispose(); for (const p of Object.values(this.panes)) p.term.dispose(); this.root.remove(); }
   status(m) {
     if (m.replay != null) { this.launch.reset(); this.launch.write(m.replay); }
@@ -1884,7 +2082,7 @@ class ProjView {
   // calculée sur la zone commune des vues (vue masquée comprise : la session
   // d'un projet ouvert en arrière-plan a tout de suite la bonne taille).
   fit() {
-    const vr = $('views').getBoundingClientRect();
+    const vr = this.zone();
     if (!vr.width) return;
     if (!cell) cell = measureCell();
     this.fitLaunch(vr);
@@ -1896,7 +2094,7 @@ class ProjView {
     if (this.sent !== key) { this.sent = key; call('termResize', { path: this.path, cols, rows }); }
   }
   fitLaunch(vr) {
-    vr = vr || $('views').getBoundingClientRect();
+    vr = vr || this.zone();
     if (!vr.width) return;
     if (!cell) cell = measureCell();
     const m = this.state === 'pty' ? 8 + 14 : 16 + 14; // marges de la boîte et du terminal
@@ -1914,7 +2112,7 @@ class ProjView {
     if (!cell) cell = measureCell();
     // fenêtre plus grande que la zone (un autre launcher pilote la taille, #126) :
     // affichée réduite plutôt que coupée
-    const vr = $('views').getBoundingClientRect();
+    const vr = this.zone();
     const k = Math.min(1, (vr.width - 8) / (l.cols * cell.w), (vr.height - 8) / ((l.rows + 1) * cell.h));
     this.panesEl.style.transformOrigin = '0 0';
     this.panesEl.style.transform = k < 0.999 ? 'scale(' + k + ')' : '';
@@ -2162,6 +2360,11 @@ function helpBox() {
       for (const r of s.rows) g.append(el('span', 'k', r.key), el('span', '', r.desc));
       b.appendChild(g);
     }
+    b.append(el('h3', '', 'Écran fractionné (#404)'));
+    const sg = el('div', 'helpgrid');
+    sg.append(el('span', 'k', 'Ctrl+clic sur un onglet'), el('span', '', 'écran fractionné : 2 projets côte à côte, 3 = 2 + 1, 4 = 2 × 2 (4 au plus) ; Ctrl+clic sur un membre du groupe l\'en retire'),
+      el('span', 'k', '⧉ Séparer'), el('span', '', 'chaque projet du groupe redevient un onglet simple'));
+    b.appendChild(sg);
     b.append(el('h3', '', 'Légende des icônes'));
     const g = el('div', 'helpgrid');
     for (const l of h.legend || []) g.append(el('span', 'li ' + tone({ color: l.tone, bold: l.bold }), l.icon), el('span', '', l.text));
@@ -2330,7 +2533,7 @@ async function envTrustBox(src) {
   const draw = (info, note) => openModal((b) => {
     const usr = onIdentity(); // projet d'un utilisateur : fichiers lus dans le volume du projet
     b.append(el('h2', '', (usr ? '⚠ Environnement du projet — ' : '⚠ Environnement fourni par le dépôt — ') + safeText(name)));
-    b.append(el('div', 'dim', (usr ? 'Fichiers env.yaml lus dans le volume du projet.' : 'Cloné depuis ' + safeText(info.source || 'un dépôt externe') + '.') + ' Rien n\'est appliqué sans ton accord.'));
+    b.append(el('div', 'dim', (usr ? 'Fichiers env lus dans le volume du projet.' : 'Cloné depuis ' + safeText(info.source || 'un dépôt externe') + '.') + ' Rien n\'est appliqué sans ton accord.'));
     if (info.broken) b.append(el('div', 'err', '⚠ ' + safeText(info.broken))); // registre illisible : texte du serveur, échappé
     if (info.changed === true) b.append(el('div', 'err', 'L\'environnement du dépôt a changé depuis votre approbation.'));
     if (note) b.append(el('div', 'err', note));
@@ -2451,7 +2654,7 @@ const savedNote = (note) => (note ? ' ' + note : '');
 function eyesHide() { for (const e of [...EYES]) { try { e.hide(); } catch (err) { /* un œil défaillant ne doit jamais bloquer un rendu */ } } EYES.clear(); }
 // Déplacer / renommer un projet (#216) ─────────────────────────────────────
 // Fonctions pures (testdata/project_move.js).
-// env.yaml d'un projet : lecture seule tant que le projet est ouvert (formulaire Réglages et éditeur YAML).
+// env.json d'un projet : lecture seule tant que le projet est ouvert (formulaire Réglages et éditeur JSON).
 const ENV_LOCK_MSG = 'Fermez le projet pour modifier son environnement';
 // `src` : réponse serveur (projectSettings : envLocked/envLockReason ; configOpen : readOnly/readOnlyReason), prioritaire sur la ligne.
 function envLock(row, kind, src) {
@@ -2843,14 +3046,23 @@ function execFields(info, f) {
 // avertissements ; .bak, écriture atomique, conflit si le fichier a changé.
 const CE = { project: '', files: [], doc: null, dirty: false, timer: null };
 
+// configFiles : tableau de fichiers, ou refus {ok:false, msg} (ex. projet de l'hôte vu depuis un espace serveur) qui
+// n'est pas une exception de transport. Refus avec projet → repli sur les fichiers du launcher seuls ; sinon erreur lisible.
+async function ceFiles(project) {
+  let r = await call('configFiles', { path: project || '' });
+  if (!Array.isArray(r) && project) { CE.project = ''; r = await call('configFiles', { path: '' }); }
+  if (!Array.isArray(r)) throw new Error((r && (r.msg || r.error)) || 'liste des fichiers de configuration indisponible');
+  return r;
+}
+
 async function configEditor(project, kind) {
   CE.project = project || ''; CE.fromPage = '';
-  CE.files = await call('configFiles', { path: CE.project });
+  CE.files = await ceFiles(CE.project);
   openModal((b) => {
     b.classList.add('wide');
     b.innerHTML = '';
     const head = el('div', 'cehead');
-    head.append(el('h2', '', '⚙ Fichiers YAML'), el('span', 'sp'));
+    head.append(el('h2', '', '⚙ Fichiers de configuration'), el('span', 'sp'));
     const close = el('button', 'btn', 'Fermer (Échap)'); close.onclick = () => ceClose();
     const back = el('button', 'btn', '← Réglages'); back.id = 'ceback'; back.title = 'Revenir à la fenêtre Réglages'; back.onclick = () => ceBack();
     head.append(back, close);
@@ -2906,11 +3118,11 @@ async function ceOpen(kind) {
   if (d.kind === 'config.conf') ed.appendChild(el('p', 'dim', 'Jeton masqué : laisser GITHUB_TOKEN="__GARDER__" le conserve ; saisir une autre valeur le remplace ; "" le retire.'));
   if (d.kind === 'project-env') {
     const side = el('details', 'ceside');
-    side.append(el('summary', '', 'Environnement fusionné (env-template.yaml du template puis ce fichier) — lecture seule'));
+    side.append(el('summary', '', 'Environnement fusionné (env-template du template puis ce fichier) — lecture seule'));
     const m = el('pre', 'cemerged'); m.id = 'cemerged'; m.textContent = d.merged || '';
     side.appendChild(m);
     if (d.tplText) {
-      const t = el('details', 'ceside'); t.append(el('summary', '', 'env-template.yaml (fourni par le template) — lecture seule'), el('pre', 'cemerged', d.tplText));
+      const t = el('details', 'ceside'); t.append(el('summary', '', 'env-template (fourni par le template) — lecture seule'), el('pre', 'cemerged', d.tplText));
       ed.appendChild(t);
     }
     ed.appendChild(side);
@@ -2981,7 +3193,7 @@ async function ceSave(force) {
   const rem = applyReminder(r.apply, null); // #226 : rappel des actions pour les options modifiées
   if (rem) { $('cestatus').append(el('span', 't-yellow', ' ' + rem.lines.join(' · ') + ' ')); for (const a of rem.actions) { const bt = el('button', 'btn sm', a.text); bt.onclick = () => runEffectLink(a); $('cestatus').append(bt); } }
   if (r.warn) $('cestatus').append(el('span', 't-orange', ' ⚠ ' + r.warn)); // enregistré avec avertissement
-  CE.files = await call('configFiles', { path: CE.project });
+  CE.files = await ceFiles(CE.project);
   ceRenderList();
 }
 
@@ -3048,7 +3260,7 @@ function applyState(s) {
   // onglets disparus (session terminée, détachée)
   for (const p of [...detaching.keys()]) if (!(s.tabs || []).some((t) => t.path === p)) detaching.delete(p); // disparu côté serveur
   const open = new Set((s.tabs || []).filter((t) => !isDetaching(t.path)).map((t) => t.path));
-  for (const p of Object.keys(S.views)) if (!open.has(p) && !(S.grace && S.grace.pending.has(p))) { dropView(p); if (S.view === p) S.view = 'leaders'; }
+  for (const p of Object.keys(S.views)) if (!open.has(p) && !(S.grace && S.grace.pending.has(p))) { dropViewFocus(p); }
   for (const p of open) if (!S.views[p]) ensureView(p);
   if (S.view !== 'leaders' && !open.has(S.view) && !(S.grace && S.grace.pending.has(S.view))) S.view = 'leaders';
   { const stale = cardsSync(s.rows, S.cursor); // #361
@@ -3060,8 +3272,8 @@ function applyState(s) {
   if (S.selectAfter && (s.rows || []).some((x) => x.path === S.selectAfter)) { const p0 = S.selectAfter; S.selectAfter = ''; select(p0); }
   if (typeof dwRefresh === 'function') dwRefresh();
   if (typeof pjDelOnState === 'function') pjDelOnState(); // zone « Supprimer le projet » ouverte : état en direct (#344)
-  for (const [p, v] of Object.entries(S.views)) v.root.classList.toggle('hidden', p !== S.view);
-  leaders.root.classList.toggle('hidden', S.view !== 'leaders');
+  S.split.group = splitPrune(S.split, open).group; // projet fermé ou disparu : il sort de l'écran fractionné (#404)
+  paintViews();
   if (S.view === 'leaders') leaders.layout();
   leaders.attnAll();
   graceStep();
@@ -3216,7 +3428,7 @@ function graceEnd(timeout) {
   const g = S.grace; if (!g) return;
   S.grace = null; clearTimeout(g.timer); clearTimeout(g.fb);
   const left = [...g.pending];
-  if (timeout) for (const p of left) { dropView(p); if (S.view === p) S.view = 'leaders'; }
+  if (timeout) for (const p of left) { dropViewFocus(p); }
   for (const p of Object.keys(leaders.tiles || {})) transport.call('termSync', { path: p }).catch(() => {});
   if (S.srvGen !== g.gen) return; // un autre bandeau (mise à jour) a pris la place : ne pas l'effacer
   const parts = [];
@@ -3239,7 +3451,7 @@ function refusedSync(tabs) {
 function graceRefuse(p) {
   const g = S.grace; if (!g || !g.pending.has(p)) return;
   g.pending.delete(p); g.refused.push(p);
-  dropView(p); if (S.view === p) S.view = 'leaders';
+  dropViewFocus(p);
   if (!g.pending.size) graceEnd(false);
 }
 // Repli à 5 s : une vue qui attend encore son onglet demande un rattachement (une fois) ; jamais de création côté serveur.
@@ -3374,7 +3586,7 @@ $('nav').addEventListener('wheel', (e) => {
 let fitTimer = null;
 function scheduleFit() {
   clearTimeout(fitTimer);
-  fitTimer = setTimeout(() => { for (const v of Object.values(S.views)) v.fit(); leaders.layout(); }, 80);
+  fitTimer = setTimeout(() => { splitLayout(true); for (const v of Object.values(S.views)) v.fit(); leaders.layout(); }, 80);
 }
 window.addEventListener('resize', scheduleFit);
 // #242 : la zone des vues change de hauteur sans évènement de fenêtre (bandeau d'attente ou de notifications qui

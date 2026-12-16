@@ -67,7 +67,7 @@ func TestPendingPourEnvTemplateSeul215(t *testing.T) {
 		t.Fatalf("env-template.yaml seul : %v %v %s", ok, err, EnvTrust(d))
 	}
 	info, err := EnvTrustInfoFor(d)
-	if err != nil || info.Files["env-template.yaml"] == "" || info.Risk.Exec != 1 {
+	if err != nil || info.Files["env-template.json"] == "" || info.Risk.Exec != 1 {
 		t.Errorf("info = %+v %v", info, err)
 	}
 }
@@ -275,7 +275,7 @@ func TestInfoTronqueLesGrosFichiers215(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f := info.Files["env.yaml"]; len(f) > 70*1024 || !strings.Contains(f, "tronqué") {
+	if f := info.Files["env.json"]; len(f) > 70*1024 || !strings.Contains(f, "tronqué") {
 		t.Errorf("fichier brut de %d octets, attendu tronqué (≈ 64 Ko)", len(f))
 	}
 }

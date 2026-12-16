@@ -240,7 +240,7 @@ restaurer), chaque pane est recapturé et la team est remise en page à la nouve
 - connexion claude.ai : l'alerte ouvre un onglet `login` qui lance `claude /login` **sur ce
   poste** (claude doit y être installé) ; sinon, `/login` se tape dans le leader d'un projet ouvert.
 
-**Fichiers de configuration** (#117) : « Éditer en YAML » (pied de la fenêtre Réglages, #118) et `⚙ env.yaml` dans les cartes d'un projet ouvrent un éditeur en **texte brut** (commentaires et mise en forme gardés) ; sa liste donne les fichiers du launcher, `config.conf` compris ;
+**Fichiers de configuration** (#117) : « Éditer en JSON » (pied de la fenêtre Réglages, #118) et `⚙ env.yaml` dans les cartes d'un projet ouvrent un éditeur en **texte brut** (commentaires et mise en forme gardés) ; sa liste donne les fichiers du launcher, `config.conf` compris ;
 « ← Réglages » y ramène à la fenêtre Réglages, sur la rubrique d'origine, avec une proposition d'enregistrer si le
 texte a changé :
 
@@ -361,7 +361,7 @@ Le mode portable (`<dossier du binaire>\.config\claude-launcher-ng2\config.conf`
   lecture seule.
 
 Ce qui n'a pas de formulaire (une clé d'une forme bash non reconnue, une clé inconnue, `unrecognized`) reste dans
-« Éditer en YAML ».
+« Éditer en JSON ».
 
 **Enregistrement** : même validation que le chargement réel ; une erreur bloque l'enregistrement. Un fichier modifié
 sur le disque depuis son ouverture ouvre le conflit (recharger ou écraser). La version précédente est gardée en
@@ -371,7 +371,7 @@ autres lignes sont conservés ; une clé absente est ajoutée sous son exemple c
 **`env.yaml` et `backends.yaml` sont en revanche reformatés** à l'enregistrement (commentaires et ordre conservés,
 lignes vides entre entrées retirées, alignement et guillemets normalisés) : ne pas attendre un diff minimal.
 
-**Jeton GitHub dans « Éditer en YAML »** : il est masqué (`GITHUB_TOKEN="__GARDER__"`, y compris dans un commentaire
+**Jeton GitHub dans « Éditer en JSON »** : il est masqué (`GITHUB_TOKEN="__GARDER__"`, y compris dans un commentaire
 ou un tableau). À l'enregistrement, le marqueur conserve le jeton actuel, une autre valeur le remplace, et `""` le
 retire. Le marqueur n'a de sens que dans `GITHUB_TOKEN` : ailleurs, l'enregistrement est refusé. Sans jeton actuel,
 le marqueur n'est jamais écrit. Les messages d'erreur ne contiennent jamais le jeton.
@@ -380,7 +380,7 @@ le marqueur n'est jamais écrit. Les messages d'erreur ne contiennent jamais le 
 l'outillage ou la sortie, sont refusées : `LD_*`, `DYLD_*`, `PATH`, `BASH_ENV`, `IFS`, `PROMPT_COMMAND`,
 `NODE_OPTIONS`, `PYTHONPATH`, `GIT_SSH*`, `GIT_CONFIG*`, `GIT_PROXY*`, `*_ASKPASS`, les proxys (`*_PROXY`), les
 éditeurs, pagers, shells et `HOME`, `ANTHROPIC_*`, et d'autres encore (liste dans le code). Une variable déjà écrite
-telle quelle dans le fichier reste et peut être retirée ; un ajout passe par « Éditer en YAML ». Cette liste n'est pas
+telle quelle dans le fichier reste et peut être retirée ; un ajout passe par « Éditer en JSON ». Cette liste n'est pas
 une barrière complète : l'éditeur de texte accepte toutes les variables, `ANTHROPIC_API_KEY` comprise.
 
 **Substitution dans `config.conf`** : `$NOM` et `${NOM}` ne développent que `HOME`, `USER`, `LOGNAME`, `PWD`, `XDG_*`,

@@ -283,7 +283,12 @@ func TestWindowsSharedConfigLoad(t *testing.T) {
 	}
 	// sans correspondance
 	y = strings.Replace(y, "    paths:\n      - { local: '\\\\wsl.localhost\\Ubuntu\\share\\MFS', remote: /share/MFS }\n", "", 1)
-	_ = os.WriteFile(filepath.Join(dir, "backends.yaml"), []byte(y+"\n"), 0o644)
+	// la 1re lecture a converti backends.yaml en backends.json (le JSON fait foi, #408) : le texte modifié est écrit en JSON
+	jb, jerr := ConfToJSON([]byte(y + "\n"))
+	if jerr != nil {
+		t.Fatal(jerr)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "backends.json"), jb, 0o644)
 	hubCache.Lock()
 	hubCache.e.loaded = false
 	hubCache.Unlock()

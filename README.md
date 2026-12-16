@@ -33,7 +33,7 @@ launcher **Windows natif** ; sous Linux, la coque tmux ne change pas.
   depuis un **projet brut** (`git init`), un **template** (`/init-project` proposé) ou un **dépôt Git** (https ou ssh,
   jeton ou clé du backend). **Déplacer / renommer** un projet (clic droit, ou `m` dans F2) montre ce qui change avant
   de valider ; un déplacement interrompu se reprend ou s'annule. Guides : [`ng2/docs/configuration.md`](ng2/docs/configuration.md#déplacer-ou-renommer-un-projet-v660-216).
-- **Dépôt cloné non approuvé** : son `env.yaml` n'est appliqué qu'après accord (Accepter / Ouvrir sans / Annuler), redemandé
+- **Dépôt cloné non approuvé** : son `env.json` n'est appliqué qu'après accord (Accepter / Ouvrir sans / Annuler), redemandé
   s'il change après un `git pull`. Guide : [approbation d'un dépôt cloné](ng2/docs/configuration.md#approbation-dun-dépôt-cloné-v660-215).
 - **Configuration à chaud** : `config.conf` est relu sans relancer le launcher ; chaque option indique son effet (pastille et
   bulle), et un rappel propose seulement les actions utiles après enregistrement. Les éléments cachés (jetons) s'affichent
@@ -84,7 +84,7 @@ Un navigateur de projets à gauche, tmux à droite :
   badge template (`✔` à jour, `⚠` en retard, `⊘` sans template), badge milestone GitHub (`⚑` jaune en
   cours, orange terminé mais à publier, gris aucun en cours, vert publié — même règle que le panneau
   milestone du projet), `⇄N` (violet) = N pull requests ouvertes, `↺` si une session Claude est restée
-  en suspens (rouge si interrompue par un crash), **exécution** (`⬡` env.yaml / conteneur pas encore
+  en suspens (rouge si interrompue par un crash), **exécution** (`⬡` env.json / conteneur pas encore
   créé, `⬢` cyan conteneur en marche, `⬢` gris arrêté, `⚠` backend inutilisable ou configuration
   invalide), consommation du compte Claude en bas. Les dossiers ajoutés, renommés ou supprimés
   apparaissent ou disparaissent seuls ; une racine devenue inaccessible (stockage partagé démonté) est
@@ -116,7 +116,7 @@ Un navigateur de projets à gauche, tmux à droite :
 | `Entrée`, double-clic sur un projet | ouvrir / rejoindre le projet (un projet jamais configuré demande d'abord où il tourne) |
 | `F2` sur un projet fermé | reconfigurer son exécution : hôte, socle, backend |
 | bouton `⟳ Rafraîchir` (en-tête de la carte) ou `F5` sur le projet | relire le projet ; sur un conteneur, attend qu'il soit prêt, avec l'avancement (#337) |
-| menu du projet : `Ouvrir`, `Fermer`, `⚙ Réglages du projet…`, `Changer de backend…`, `Éditer env.yaml` | (#342 : « Environnement du conteneur » et « Couleur » ne sont plus dans le menu, tout est dans les réglages) |
+| menu du projet : `Ouvrir`, `Fermer`, `⟳ Rafraîchir`, `Forcer la fermeture…`, `⇄ Déplacer / renommer…`, `⚙ Réglages du projet…` | (#342 : l'édition du fichier de configuration est dans `⚙ Réglages du projet…`, « Éditer en JSON » ; « Changer de backend… » n'est plus dans le menu) |
 | clic hors projet (catégorie, zone vide, en-tête) | onglet `⌗ Teamleaders` |
 | double-clic sur une catégorie ou une racine | créer un projet dans ce dossier |
 | frappe | filtrer |
@@ -162,7 +162,7 @@ code (`core`).
   Linux. Fermer la fenêtre **détache** l'interface : les sessions continuent dans leur conteneur et
   sont retrouvées au lancement suivant.
 - **En-tête** : thème **Auto / Jour / Nuit** (Auto suit Windows) et **`⚙ config`** (`Ctrl+,`), un
-  éditeur des fichiers de configuration (`config.conf`, `backends.yaml`, `env.yaml`) qui valide à la
+  éditeur des fichiers de configuration (`config.conf`, `backends.json`, `env.json`) qui valide à la
   frappe et refuse d'enregistrer un fichier invalide.
 
 | Action | Effet |
@@ -237,10 +237,10 @@ et se lit dans le Secret `<release>-local-admin`. `auth.enabled: false` rétabli
 d'adresses seule).
 
 **Rôles et audit (v7.0.0)** : `admin` gère le serveur, les options globales, le coffre des secrets des backends et les
-champs de `backends.yaml` qui touchent au pod ; `user` gère ses projets et ses backends. Chaque appel est journalisé
+champs de `backends.json` qui touchent au pod ; `user` gère ses projets et ses backends. Chaque appel est journalisé
 (`audit.jsonl` et sortie du conteneur `launcher`).
 
-**Pods projets (v7.0.0)** : ils ne montent que leur dossier et `CLAUDE_CONFIG_DIR`, sans le coffre, sans `backends.yaml`,
+**Pods projets (v7.0.0)** : ils ne montent que leur dossier et `CLAUDE_CONFIG_DIR`, sans le coffre, sans `backends.json`,
 sans `.kube` et sans jeton de ServiceAccount.
 
 **Accès externe** : `externalIngress` expose le launcher hors du LAN, derrière l'authentification (il exige
@@ -391,20 +391,27 @@ outils requis » liste ceux qui manquent avec leur commande :
 `claude` n'est pas nécessaire sur le poste (il tourne dans les conteneurs), sauf pour lancer
 `claude /login` depuis l'alerte de connexion ; sinon `/login` se tape dans le leader d'un projet.
 
-**4. Configuration** — `config.conf`, `backends.yaml` et `projects.json` sont dans
+**4. Configuration** — `config.conf`, `backends.json` et `projects.json` sont dans
 `%AppData%\claude-launcher-ng2\` (ou le dossier portable), le cache dans
 `%LocalAppData%\claude-launcher-ng2\`. Le plus simple est de **partager la configuration du hub
 Linux** (mode portable) : elle reste écrite en chemins Linux, et il suffit d'ajouter au
-`backends.yaml` un bloc pour la machine Windows (son nom d'hôte, que WSL reprend) :
+`backends.json` un bloc pour la machine Windows (son nom d'hôte, que WSL reprend ; le fichier est en JSON depuis la
+v8.2.0, un `backends.yaml` existant est converti à la première lecture) :
 
-```yaml
-hubs:
-  MON-PC:                                   # nom de la machine Windows (hostname)
-    paths:                                  # chemin vu du poste → chemin Linux des backends
-      - { local: '\\wsl.localhost\Ubuntu\share\MFS', remote: /share/MFS }
-    windows:                                # réglages de cette machine pour l'exe Windows seulement
-      browser_server: { listen: 127.0.0.1:8766 }       # facultatif : c'est le défaut sous Windows
-      hub_cache: '\\wsl.localhost\Ubuntu\home\moi\.cache\claude-launcher-ng2'   # facultatif
+```json
+{
+  "hubs": {
+    "MON-PC": {
+      "paths": [
+        { "local": "\\\\wsl.localhost\\Ubuntu\\share\\MFS", "remote": "/share/MFS" }
+      ],
+      "windows": {
+        "browser_server": { "listen": "127.0.0.1:8766" },
+        "hub_cache": "\\\\wsl.localhost\\Ubuntu\\home\\moi\\.cache\\claude-launcher-ng2"
+      }
+    }
+  }
+}
 ```
 
 - `paths` : le launcher lit les projets par le chemin du poste, mais transmet **toujours** le chemin
@@ -522,21 +529,29 @@ Quatre fichiers :
 
 | Fichier | Contenu |
 |---|---|
-| `<projet>/.claude-launcher/env-template.yaml` (versionné, écrit par le template) | l'environnement de la stack, réécrit par `/init-project` (v5.5.0) |
-| `<projet>/.claude-launcher/env.yaml` (versionné) | ce dont le projet a besoin en plus : `image` (le socle), `packages`, `setup`, `mounts`… — fusionné après le template, son `image` l'emporte |
-| `~/.config/claude-launcher-ng2/backends.yaml` (machine) | où l'on peut l'exécuter, et les **défauts** présélectionnés (`defaults: { backend, image }`, `images:`) |
-| `projects.json`, à côté de `backends.yaml` (dossier de config, partagé en mode portable) | l'affectation de chaque projet (hôte ou backend), choisie à la création, à la 1re ouverture ou par F2, commune à tous les hubs depuis la v5.4.3 (l'ancien `~/.local/state/claude-launcher-ng2/projects.json` est repris une fois) |
+| `<projet>/.claude-launcher/env-template.json` (versionné, écrit par le template) | l'environnement de la stack, réécrit par `/init-project` (v5.5.0) |
+| `<projet>/.claude-launcher/env.json` (versionné) | ce dont le projet a besoin en plus : `image` (le socle), `packages`, `setup`, `mounts`… — fusionné après le template, son `image` l'emporte |
+| `~/.config/claude-launcher-ng2/backends.json` (machine) | où l'on peut l'exécuter, et les **défauts** présélectionnés (`defaults: { backend, image }`, `images:`) |
+| `projects.json`, à côté de `backends.json` (dossier de config, partagé en mode portable) | l'affectation de chaque projet (hôte ou backend), choisie à la création, à la 1re ouverture ou par F2, commune à tous les hubs depuis la v5.4.3 (l'ancien `~/.local/state/claude-launcher-ng2/projects.json` est repris une fois) |
 
-```yaml
-# backends.yaml
-backends:
-  podman:      { type: podman }                                     # local
-  srv1-docker: { type: docker, host: tcp://srv1:2375,  shared: [/share/MFS/ROOT] }
-  srv1:        { type: ssh, host: srv1, engine: podman, shared: [/share/MFS/ROOT] }
-  lab:         { type: k8s, context: k8s, namespace: claude-ng2,
-                 volumes: { /share/MFS/ROOT: claude-shared } }      # PVC ReadWriteMany
-defaults: { backend: podman, image: docker.io/library/debian:12 }
+```json
+{
+  "backends": {
+    "podman": { "type": "podman" },
+    "srv1-docker": { "type": "docker", "host": "tcp://srv1:2375", "shared": ["/share/MFS/ROOT"] },
+    "srv1": { "type": "ssh", "host": "srv1", "engine": "podman", "shared": ["/share/MFS/ROOT"] },
+    "lab": { "type": "k8s", "context": "k8s", "namespace": "claude-ng2",
+             "volumes": { "/share/MFS/ROOT": "claude-shared" } }
+  },
+  "defaults": { "backend": "podman", "image": "docker.io/library/debian:12" }
+}
 ```
+
+**Configuration en JSON (v8.2.0)** : les fichiers de configuration (backends, `env` du launcher, `env` commun d'un
+utilisateur, `env` et `env-template` des projets) s'écrivent en **JSON**, et le launcher lit le JSON en premier. Un YAML
+existant est **converti à la première lecture** : le fichier d'origine est déplacé en `<nom>.yaml.back_<AAAAMMJJ>` et
+n'est jamais détruit. Un YAML qui réapparaît à côté d'un JSON est ignoré. Le retour arrière (un launcher 8.1.x ne lit
+plus une racine convertie) est décrit dans [`docs/migration-v8.md`](docs/migration-v8.md#configuration-en-json-820).
 
 - **Socles vérifiés** : Debian 12, Ubuntu 24.04, Rocky 9 (pour RHEL), Alpine 3.20. Il faut tmux ≥ 3.2
   dans les dépôts de l'image (pas UBI sans abonnement, ni RHEL 8).
@@ -551,9 +566,9 @@ defaults: { backend: podman, image: docker.io/library/debian:12 }
   par `hubs.<machine>.paths` (voir [Installation — Windows](#windows)).
 - **Réglages d'un projet fermé** (v7.2.0) : le launcher ne démarre plus aucun conteneur de projet pour lire ou
   enregistrer un réglage. Tout passe par le **compagnon de fichiers** de votre backend (voir ci-dessous) : lecture et
-  écriture de `.claude-launcher/env.yaml`, couleur, mise en page, « masquer inactif ». Un projet ouvert est lu et écrit
-  de la même façon. L'écriture de `env.yaml` vérifie le contenu lu à l'ouverture : si le fichier a changé entre-temps,
-  rien n'est écrit et le launcher demande de recharger. Si `env.yaml` ne peut pas être lu (compagnon indisponible),
+  écriture de `.claude-launcher/env.json`, couleur, mise en page, « masquer inactif ». Un projet ouvert est lu et écrit
+  de la même façon. L'écriture de `env.json` vérifie le contenu lu à l'ouverture : si le fichier a changé entre-temps,
+  rien n'est écrit et le launcher demande de recharger. Si `env.json` ne peut pas être lu (compagnon indisponible),
   il n'est pas dit « absent » : les réglages sont verrouillés et l'enregistrement refusé. `gh` est un outil requis du
   démarrage, pas un paquet.
 - **Compagnon de fichiers** (v7.2.0) : un conteneur permanent, sans session, **un par utilisateur × backend** (pour un
@@ -561,10 +576,14 @@ defaults: { backend: podman, image: docker.io/library/debian:12 }
   Un nouveau projet apparaît dans ce dossier sans nouveau montage. Il se nomme `cl-<h8>--files-<backend>` (lisible : utilisateur
   et backend), a une limite de 512 Mi de mémoire sur Kubernetes, et installe au démarrage les outils
   standard des projets (`tmux git curl sudo gh`, même liste que les conteneurs de projet).
+  - **Relance automatique** (v8.2.0) : toute modification d'un backend (ajout, suppression, pause, identifiants, placement,
+    emplacement) relance le compagnon de cette identité environ 2 s plus tard, sans clic. Il est créé **dès l'ajout** du
+    backend. Si son emplacement change, l'ancien compagnon est supprimé. Chaque recréation est journalisée
+    (`backend.companion.recreate`, avec sa cause). Détail : [`contracts/user-backends.md`](contracts/user-backends.md) §4 bis.
   - États affichés dans la fiche du backend : `running` (prêt), `starting` (en cours de création ou de démarrage, avec sa
     phase), `error` avec une cause nommée (`tools`, `image`, `storage`, `shared`, `unreachable`, `newer`, `crashloop`),
     `paused`, `absent`. `crashloop` : le compagnon est tué en boucle (par exemple OOMKilled répété) ; le bouton
-    « ↻ Recréer » est la seule action (aucune relance automatique).
+    « ↻ Recréer » est la seule action, sauf changement de la configuration du backend (relance automatique, v8.2.0).
   - **Création d'un projet** : le compagnon doit être prêt avant toute création ; le launcher l'attend jusqu'à **2 min**
     (annulable, progression « compagnon de fichiers »). Passé ce délai, ou sur un état terminal, la création est refusée
     par un message nommé : rien n'est créé, ni dossier ni objet.
@@ -637,13 +656,14 @@ sont masqués par défaut. Les caractères invisibles (U+200B–U+200D, U+2028/2
 
 ### Paquets, `setup` et délais d'un conteneur (v7.1.1)
 
-Dans `env.yaml` du projet (ou dans le commun / le template, fusionnés dans cet ordre : commun → template → projet) :
+Dans `env.json` du projet (ou dans le commun / le template, fusionnés dans cet ordre : commun → template → projet) :
 
-```yaml
-packages: [gh, apt:jq, apk:github-cli]   # [gestionnaire:]nom, un paquet par entrée
-setup:                                   # une commande par ligne, sous votre uid
-  - npm install -g @anthropic-ai/claude-code
-timeouts: {packages: 600, setup: 1200}   # secondes entières, facultatif
+```json
+{
+  "packages": ["gh", "apt:jq", "apk:github-cli"],
+  "setup": ["npm install -g @anthropic-ai/claude-code"],
+  "timeouts": { "packages": 600, "setup": 1200 }
+}
 ```
 
 - **Déjà installés, inutile de les déclarer** : `tmux`, `git`, `curl`, `gh` et `sudo` sont toujours présents dans
@@ -675,6 +695,18 @@ Détails : [`ng2/docs/configuration.md` — Projets en conteneur](ng2/docs/confi
 Installation dans Kubernetes par Helm (accès interne, valeurs et vérifications) : voir le guide
 [Installer le launcher dans Kubernetes par Helm (accès interne)](ng2/docs/kubernetes.md#installer-le-launcher-dans-kubernetes-par-helm-accès-interne).
 
+## Écran fractionné des projets (v8.2.0)
+
+Plusieurs projets peuvent s'afficher **côte à côte** dans un même écran, sans quitter leur onglet :
+
+- **Ctrl+clic** (⌘+clic sous macOS) sur un onglet de projet : il entre dans le groupe, ou en sort s'il en fait partie.
+- **Disposition** : 2 projets côte à côte ; 3 = 2 + 1 ; 4 = 2 × 2. **4 projets au plus** par groupe. Les Teamleaders
+  ne peuvent pas entrer dans un groupe.
+- Le groupe est encadré, avec un bouton **« ⧉ Séparer »** : chaque projet redevient un onglet simple.
+- Chaque vue fait au moins **420 px de large et 8 lignes** de terminal : une disposition qui ne les respecte pas n'est pas proposée.
+- **Clavier** : `Ctrl+Tab` change d'onglet comme d'habitude. L'aide (`F1`) rappelle le fonctionnement de l'écran fractionné.
+- Les séparateurs glissés ne sont pas conservés d'une session à l'autre.
+
 ## Mise en page des teams
 
 Dans l'onglet d'un projet (sur l'hôte ou dans son conteneur), NG2 range les panes à chaque arrivée ou
@@ -705,7 +737,7 @@ La v7.0.0 active l'authentification du mode serveur (cluster). **Poste et hub Li
    copiés avec leur casse exacte) ; sans cela le pod ne démarre pas. Pour garder le comportement de v6.9.0, posez
    `auth.enabled: false`.
 2. **Pods projets** : les pods en marche à l'ancien modèle sont conservés et signalés sur la carte ; fermez puis rouvrez le
-   projet pour les restreindre. Ils ne voient plus le coffre ni `backends.yaml`.
+   projet pour les restreindre. Ils ne voient plus le coffre ni `backends.json`.
 3. **Commandes** : `web.access` ne se règle plus à la main avec `auth.enabled: true`.
 
 Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
@@ -721,6 +753,18 @@ Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
 4. **tmpfs** : le conteneur doit avoir un tmpfs (`/dev/shm` ou `$XDG_RUNTIME_DIR`), sans lequel les variables de session ne sont pas posées.
 
 Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
+
+## Passage à la v8.2.0
+
+Séquence complète et retour arrière : [`docs/migration-v8.md`](docs/migration-v8.md#configuration-en-json-820).
+
+- **Configuration en JSON** : au premier démarrage, les YAML sont convertis en JSON et déplacés en `<nom>.yaml.back_<date>`.
+  Le JSON fait foi ; un YAML réapparu est ignoré sans message. Un template encore en YAML voit ses mises à jour ignorées :
+  l'adapter (release « JSON » du template).
+- **Retour arrière** (BREAKING) : un launcher 8.1.x ne lit plus une racine convertie. Recopier les `.back_<date>`, retirer
+  les `.json`, et ne jamais faire tourner 8.1.x et 8.2.0 sur la même racine.
+- **Env d'un projet inutilisé** : les copies de l'ancien YAML (`env-legacy/`) sont purgées après 180 jours. Un projet
+  inutilisé pendant plus de 180 jours puis rouvert rejoue son setup une fois.
 
 ## Passage à la v8.1.0
 
@@ -789,9 +833,9 @@ tmux (`claude-ui-ng2`, `claude-hub-ng2`), même configuration.
 
 1. **Hub Linux** : un NG2 v5 se met à jour seul en v6, comme pour une version mineure (au lancement,
    ou par l'annonce verte) ; les projets ouverts sont conservés. Rien à modifier dans `config.conf`
-   ni dans `backends.yaml`.
+   ni dans `backends.json`.
 2. **Poste Windows** : installer l'exe (voir [Installation — Windows](#windows)) et ajouter le bloc
-   `hubs.<machine>` au `backends.yaml`. Un hub v5 qui lirait ce fichier ignore ces clés.
+   `hubs.<machine>` au `backends.json`. Un hub v5 qui lirait ce fichier ignore ces clés.
 3. **Template** : launcher et template partagent leur version majeure. Un template v6 ne sera
    proposé qu'à un launcher v6 : mettre à jour le launcher avant d'adopter un template v6.
 4. **Revenir à la v5** (Linux) : installer la v5.10.0 et la lancer avec `--no-update` (ou

@@ -53,7 +53,7 @@ func vaultOf(uid, name string) string { return filepath.Join(core.UsersDir(), ui
 
 func yamlOf(t *testing.T, uid string) (string, os.FileInfo) {
 	t.Helper()
-	p := filepath.Join(core.UsersDir(), uid, "backends.yaml")
+	p := filepath.Join(core.UsersDir(), uid, "backends.json")
 	b, err := os.ReadFile(p)
 	if err != nil {
 		return "", nil
@@ -89,8 +89,8 @@ func TestCreate258K8sCreerTesterSupprimer(t *testing.T) {
 		t.Errorf("dossier du coffre : %v", st)
 	}
 	y, _ := yamlOf(t, "github-1111")
-	if !strings.Contains(y, "mon-k8s") || !strings.Contains(y, "kubeconfig: true") || strings.Contains(y, uCanary) {
-		t.Errorf("backends.yaml : %s", y)
+	if !strings.Contains(y, "mon-k8s") || !strings.Contains(y, `"kubeconfig": true`) || strings.Contains(y, uCanary) {
+		t.Errorf("backends.json : %s", y)
 	}
 	// relecture comme l'éditeur ; état du coffre sans contenu
 	raw, _, _ = c.call(t, "alice", "configModel", map[string]any{"kind": "backends.yaml"})
@@ -130,8 +130,8 @@ func TestCreate258DockerTLSCreer(t *testing.T) {
 		}
 	}
 	y, _ := yamlOf(t, "github-1111")
-	if !strings.Contains(y, "enabled: true") || strings.Contains(y, "kubeconfig") || strings.Contains(y, "PRIVATE KEY") {
-		t.Errorf("backends.yaml : %s", y)
+	if !strings.Contains(y, `"enabled": true`) || strings.Contains(y, "kubeconfig") || strings.Contains(y, "PRIVATE KEY") {
+		t.Errorf("backends.json : %s", y)
 	}
 	for _, r := range c.seen {
 		if strings.Contains(r, "BEGIN") || strings.Contains(r, "PRIVATE KEY") {
@@ -163,8 +163,8 @@ func TestCreate258SequenceDeLEditeur(t *testing.T) {
 		t.Fatalf("second backend : %s", raw)
 	}
 	y, _ := yamlOf(t, "github-1111")
-	if !strings.Contains(y, "un:") || !strings.Contains(y, "deux:") || !strings.Contains(y, "volume: v2") {
-		t.Errorf("backends.yaml : %s", y)
+	if !strings.Contains(y, `"un":`) || !strings.Contains(y, `"deux":`) || !strings.Contains(y, `"volume": "v2"`) {
+		t.Errorf("backends.json : %s", y)
 	}
 }
 
@@ -444,8 +444,8 @@ func TestEditeur258ApresRefusOnCorrigeEtReenregistre(t *testing.T) {
 	if e != "" || res["saved"] != true {
 		t.Fatalf("réenregistrement après correction refusé : %s", raw)
 	}
-	if y, _ := yamlOf(t, "github-1111"); !strings.Contains(y, "a:") || !strings.Contains(y, "b:") {
-		t.Errorf("backends.yaml : %s", y)
+	if y, _ := yamlOf(t, "github-1111"); !strings.Contains(y, `"a":`) || !strings.Contains(y, `"b":`) {
+		t.Errorf("backends.json : %s", y)
 	}
 }
 
@@ -537,7 +537,7 @@ func TestCreate258RollbackSiLEcritureDuYAMLEchoue(t *testing.T) {
 		t.Fatalf("création : %v", res)
 	}
 	// la copie .bak de l'étape 2 ne peut pas s'écrire : un DOSSIER occupe son nom
-	if err := os.MkdirAll(filepath.Join(core.UsersDir(), "github-1111", "backends.yaml.bak", "x"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(core.UsersDir(), "github-1111", "backends.json.bak", "x"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	mt, _, _ = c.model(t, "alice")

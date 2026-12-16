@@ -48,6 +48,9 @@ func pkgChange328(mt any, pkgs ...any) map[string]any {
 }
 
 func envFile328(u *ut4) string {
+	if b, err := os.ReadFile(filepath.Join(u.files, "env.json")); err == nil { // converti : le JSON fait foi (#408)
+		return string(b)
+	}
 	b, _ := os.ReadFile(filepath.Join(u.files, "env.yaml"))
 	return string(b)
 }
@@ -229,7 +232,8 @@ func TestGate328VimTransmisPuisModifieHorsInterface(t *testing.T) {
 		t.Errorf("vim non transmis au démarrage (dépôts : %q, %v) :\n%s", dl, err, short(u.calls()))
 	}
 	// modification hors interface (éditeur, git pull) pendant que le conteneur tourne → approbation redemandée à la réouverture
-	_ = os.WriteFile(filepath.Join(u.files, "env.yaml"), []byte("image: "+core.UserDefaultImage()+"\npackages: [vim, tree]\n"), 0o644)
+	// le projet est converti : la modification hors interface vise le JSON (un env.yaml à côté est ignoré, #408)
+	_ = os.WriteFile(filepath.Join(u.files, "env.json"), []byte(`{"image": "`+core.UserDefaultImage()+`", "packages": ["vim", "tree"]}`+"\n"), 0o644)
 	if st := trustState328(u.do(t, "alice", "projectSettings", map[string]any{"path": p4})); st != "pending" {
 		t.Errorf("fichier modifié hors interface : approbation = %q, attendu pending", st)
 	}

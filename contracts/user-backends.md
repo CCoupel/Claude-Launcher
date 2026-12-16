@@ -1,5 +1,7 @@
 # Contrat — espace par utilisateur et backends de l'utilisateur, sans agent (v7.1.0)
 
+> **[CHANGED v8.2.0, #408]** Les fichiers `backends.yaml` / `env.yaml` cités ici sont désormais des fichiers **logiques** : écrits en JSON (`backends.json`, `env.json`), lus en JSON, sinon convertis depuis le YAML. Règles : `config-json.md`.
+
 > **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
 > une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
 > capacités, `_admin` supprimé. Sections touchées : §1 (H1 et « Espace de l'admin » retirés), §2 (état par identité,
@@ -687,8 +689,8 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
 
 ### Cycle de vie et concurrence
 
-- **Réconciliation** : au démarrage du launcher, puis chaque minute, pour les backends ayant au moins un projet (trace
-  ou objet) : créer si absent, démarrer si arrêté, recréer si `cl.companion.def` est obsolète ; backend en pause →
+- **Réconciliation** : au démarrage du launcher, puis chaque minute, pour **chaque backend déclaré** **[CHANGED v8.2.0,
+  #405, P1 — avant : seulement les backends ayant au moins un projet (trace ou objet)]** : créer si absent, démarrer si arrêté, recréer si `cl.companion.def` est obsolète ; backend en pause →
   arrêté ; backend supprimé → supprimé (après drain) ; backend `refused` → jamais créé. Remplace le ramasse-miettes du
   mode `files`.
 - **Cas de recréation** : définition obsolète (version du launcher, `defaults.image`, uid, identifiants ou
@@ -710,6 +712,62 @@ une suppression ne démarre plus jamais le conteneur d'un projet. Décision et a
   pire un temporaire `.cl-tmp.*`, nettoyé à l'écriture suivante au-delà de 10 min) ; lecture ou vérification git
   interrompue → échec nommé, rien n'est engagé ; suppression du dossier interrompue → **reprise** par la trace
   (`project-delete.md` §2). Une recréation ne touche jamais le volume.
+
+### Relance automatique après modification d'un backend **[NEW v8.2.0, #405]**
+
+> Plan `_work/reports/planner-plan-v8.2.0-r2.md` — décisions du GATE 2 (2026-12-15) : P1 « dès l'ajout », P2
+> « ancien compagnon supprimé automatiquement ».
+
+Le compagnon suit la configuration du backend **sans clic sur « Recréer »** : toute écriture réussie du
+`backends.yaml` d'une identité, ou d'un identifiant de backend de son coffre, déclenche **tout de suite** une passe de
+réconciliation de cette identité (en plus de la passe de chaque minute, inchangée).
+
+- **Déclencheurs** (identité concernée seulement) : `userBackendAdd`, `userBackendRemove`, `configSave` /
+  `configApply` d'un `backends.yaml` (espace de l'utilisateur, identité du poste, plateforme), pause / reprise d'un
+  backend, `backendSecretSet` / `backendSecretDelete`, `backendKnownHostsSet`. Le point d'accroche est l'écriture du
+  fichier (ou du coffre) côté `core` : un nouveau chemin d'écriture est couvert sans code de plus.
+- **Délai** : passe lancée au plus **2 s** après l'écriture (regroupement des écritures rapprochées : une seule passe),
+  en tâche de fond. La réponse de la méthode appelante est **inchangée** et n'attend jamais le compagnon. Les états
+  `starting` puis `running` (ou `error`) sont poussés aux clients (`backendStates.companion`) comme aujourd'hui.
+- **Une passe à la fois par identité** : une passe déclenchée pendant une passe en cours (minute ou autre déclencheur)
+  est rejouée à sa fin, jamais en parallèle (état `known` cohérent).
+- **Ce qui relance le compagnon** (en plus des cas de recréation ci-dessus) :
+  - **placement** : `pod.nodeSelector` et `pod.affinity` du backend (seules clés de `pod` reprises par le compagnon)
+    entrent dans la définition `cl.companion.def` **seulement quand ils sont renseignés** — sans placement, l'empreinte
+    est inchangée : **aucune recréation en masse** à la mise à jour du launcher ;
+  - **emplacement** (« site » du compagnon) : type, `context`, `kubeconfig`, `namespace`, `host`, machines du pool
+    (`hosts` / `pool`), `tls`. Site différent de celui de la passe précédente → l'**ancien compagnon est supprimé par
+    l'ancienne configuration** (drain, meilleur effort, filtre `cl.companion` + `cl.user` + `cl.backend` : jamais un
+    autre objet), puis le compagnon est créé sur le nouveau site. Machine retirée d'un pool : le
+    compagnon qui s'y trouvait est supprimé de cette machine de la même façon. Échec de la suppression (ancien site
+    injoignable) : journalisé et audité, la création sur le nouveau site n'est pas bloquée ;
+  - **erreur en cours** : une modification du backend remet à zéro l'attente croissante (nouvel essai immédiat) ; un
+    compagnon en `crashloop` dont la définition change est recréé ; à définition inchangée, la règle « seul Recréer
+    agit » reste.
+- **Ajout** d'un backend **[CHANGED, P1]** : le compagnon est créé **dès l'ajout**, même sans projet, par la passe
+  déclenchée — en tâche de fond, **jamais dans la requête** : `userBackendAdd` répond comme avant, sans attendre le
+  compagnon. La règle « sans projet, aucun compagnon, aucune commande vers le backend » est **supprimée** : tout backend
+  déclaré, hors pause et hors pool `refused`, a son compagnon (conteneur ou pod permanent, même sans projet).
+  - Backend mal configuré (adresse, identifiants, PVC, image…) : l'**ajout n'est jamais bloqué ni annulé** par le
+    compagnon ; la fiche du backend montre l'état `error` (cause nommée, comme aujourd'hui) dès la première passe, avec
+    les nouveaux essais habituels (attente croissante, « ↻ Recréer »).
+  - Pool : la vérification du volume partagé (§3, « Volume partagé exigé ») est faite à l'ajout, sans attendre un
+    premier projet ; pool `refused` → aucun compagnon (inchangé).
+  - Mise à jour 8.1.x → 8.2.0 : les backends **déjà déclarés sans projet** reçoivent leur compagnon à la première passe
+    (création, pas recréation : les compagnons existants ne bougent pas).
+- **Suppression** : compagnon supprimé (drain) dans la passe déclenchée, sans
+  attendre la minute suivante. **Renommage** = suppression + ajout.
+- **Ne relance pas** : un changement sans effet sur le compagnon (réglages de projets, `spread`, `shared`, limites,
+  ressources `pod` autres que le placement) ; la création ou la suppression d'un projet (inchangé).
+- **Audit** : la recréation automatique garde l'évènement `backend.companion.recreate` avec le champ `cause`
+  (`config` | `site` | `obsolete`) ; la suppression sur l'ancien site : `backend.companion.recreate` `cause: site`,
+  `old: <site>` (jamais d'identifiant ni de chemin de coffre).
+- **« ↻ Recréer »** reste disponible (repli manuel, inchangé). Aucune nouvelle méthode, aucun champ nouveau dans
+  `backendStates`.
+- **Limite connue** : le site précédent n'est connu que du processus en cours ; une modification faite launcher arrêté
+  laisse l'ancien compagnon en place (à supprimer à la main, il ne porte aucune donnée).
+- **Limite connue (kubeconfig)** : `kubeconfig: true` désigne le fichier du coffre ; remplacer son contenu par celui d'un **autre cluster** sans changer `context` ni `namespace` n'est pas vu comme un changement d'emplacement — l'ancien compagnon reste sur l'ancien cluster (à supprimer à la main, sans donnée), et le nouveau est créé sur le cluster désigné. Pour que l'ancien soit nettoyé, changer aussi le contexte ou le namespace.
+- **Suppression sur l'ancien site en échec** : l'ancienne configuration est conservée par le launcher et la suppression est **retentée à chaque passe** (minute ou déclenchée) tant que le processus vit ; elle cesse si le backend revient à son ancien site.
 
 ### Migration v7.1.1 → v7.2.0
 

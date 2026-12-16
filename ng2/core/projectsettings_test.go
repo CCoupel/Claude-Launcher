@@ -209,8 +209,8 @@ func TestApplyProjectSettings(t *testing.T) {
 	if !r.OK || r.Env == nil || !r.Env.Saved || r.Env.MTime == "" || r.Note == "" || !r.Color {
 		t.Fatalf("env + couleur : %+v", r)
 	}
-	got, _ := os.ReadFile(EnvPath(proj))
-	if !strings.Contains(string(got), "# env du projet — ne pas toucher") || !strings.Contains(string(got), "# socle") || !strings.Contains(string(got), "git") {
+	got, _ := os.ReadFile(ConfActualPath(EnvPath(proj)))
+	if !strings.Contains(string(got), `"packages"`) || !strings.Contains(string(got), `"image"`) || !strings.Contains(string(got), "git") { // JSON : pas de commentaires (#408)
 		t.Fatalf("env.yaml :\n%s", got)
 	}
 	if bak, _ := os.ReadFile(EnvPath(proj) + ".bak"); string(bak) != envSrc {
@@ -402,8 +402,8 @@ func TestApplyProjectSettingsImageWrittenOnce(t *testing.T) {
 	if after.ModTime().Format(time.RFC3339Nano) != r.Env.MTime {
 		t.Errorf("env.yaml écrit une seconde fois : %s ≠ %s", after.ModTime().Format(time.RFC3339Nano), r.Env.MTime)
 	}
-	b, _ := os.ReadFile(EnvPath(proj))
-	if !strings.Contains(string(b), "alpine:3.20") || !strings.Contains(string(b), "# mon env") || !strings.Contains(string(b), "git") {
+	b, _ := os.ReadFile(ConfActualPath(EnvPath(proj)))
+	if !strings.Contains(string(b), "alpine:3.20") || !strings.Contains(string(b), `"packages"`) || !strings.Contains(string(b), "git") {
 		t.Fatalf("env.yaml :\n%s", b)
 	}
 	if ReadAssignments()[proj] != "lab" {

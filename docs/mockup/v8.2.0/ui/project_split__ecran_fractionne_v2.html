@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<!--
+mockup:
+  composant: project_split
+  feature: ecran_fractionne
+  version: 8.2.0
+  type: ui
+  issue: "#404"
+  validee_le: 2026-12-15
+  proposition_retenue: "A — Horizontal · Groupe fractionné, colonnes égales — répartition : 2 projets côte à côte, 3 = 2 + 1 pleine largeur, 4 = 2 × 2 (correction utilisateur après le GATE 2)"
+  complete: ["v6.2.0/ui/tab_bar__teamleaders_separe.html", "v6.2.0/ui/project_layout__organisations.html"]
+  remplace: ["v8.2.0/ui/project_split__ecran_fractionne.html"]
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>M1 · project_split</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:#1c2330;background:#fff;border-top:6px solid #2f6fed}
+
+.scene{border:1px solid #262C36;border-radius:8px;overflow:hidden;margin:4px 0 6px;background:#0F1217}
+.app{display:flex;height:400px;color:#E6E8EC;font:12px "Segoe UI",system-ui,sans-serif}
+.nav{width:190px;flex:none;background:#12151B;border-right:1px solid #1F242D;display:flex;flex-direction:column}
+.nh{display:flex;gap:6px;padding:6px 8px;font-weight:600;border-bottom:1px solid #1F242D}.nh .sp{flex:1}
+.dim{color:#8B93A1}
+.flt{margin:6px 8px;padding:3px 6px;border:1px solid #262C36;border-radius:4px;color:#5B6372;font-size:11px}
+.tree{padding:2px 0}
+.row{display:flex;align-items:center;gap:6px;padding:3px 10px;color:#C9CED6}
+.row.open{font-weight:600;color:#E6E8EC}.row.cur{background:#1E232C}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c)}
+.cards{margin-top:auto;border-top:1px solid #1F242D;padding:6px 8px}
+.ct{font-weight:600;margin-bottom:4px}.card{background:#0B0D11;border:1px solid #262C36;border-radius:4px;padding:3px 6px;margin-bottom:3px;color:#C9CED6;font-size:11px}
+.foot{padding:4px 8px;border-top:1px solid #1F242D;font-size:10.5px}
+.mn{flex:1;display:flex;flex-direction:column;min-width:0}
+.tbar{height:30px;flex:none;display:flex;align-items:stretch;background:#12151B;border-bottom:1px solid #1F242D}
+.tlp{flex:none;display:flex;align-items:center;margin:4px 0 4px 8px;padding:0 10px;border:1px solid #8B93A1;border-radius:12px;color:#C9CED6;font-weight:600;white-space:nowrap}
+.tsep{flex:none;width:1px;background:#8B93A1;margin:3px 10px;opacity:.7}
+.tscroll{flex:1;display:flex;align-items:stretch;min-width:0;overflow:hidden}
+.tlayb{flex:none;width:30px;display:flex;align-items:center;justify-content:center;color:#C9CED6;border-left:1px solid #1F242D}
+.scene .tab{position:relative;display:flex;align-items:center;gap:5px;padding:0 9px 0 11px;color:#C9CED6;font-weight:600;white-space:nowrap;border-right:1px solid #1F242D;flex:none}
+.scene .tab:not(.on)::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--c)}
+.scene .tab.on{color:#fff;background:var(--c)}
+.scene .tab.fk{box-shadow:inset 0 -3px 0 #F0A868}
+.scene .tab .slot{width:6px}.tab .x{color:#8B93A1;font-weight:400}
+.scene .tab.on .x{color:rgba(255,255,255,.75)}
+.grp{display:flex;align-items:stretch;margin:2px 4px;border:2px solid #60CDFF;border-radius:6px;overflow:hidden}
+.grp.off{border-color:#5B6372;border-style:dashed}
+.grp .tab{border-right:1px solid rgba(0,0,0,.35)}
+.gsplit{display:flex;align-items:center;padding:0 8px;color:#60CDFF;font-weight:600;white-space:nowrap;background:#0B0D11}
+.grp.off .gsplit{color:#8B93A1}
+.views{flex:1;min-height:0;background:#0B0D11;padding:4px}
+.split{display:flex;height:100%;gap:0}
+.split.v2,.split.v3,.split.top{flex-direction:column}
+.vw{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;border:1px solid #262C36;border-radius:4px;overflow:hidden;background:#0A0C10}
+.vw.focus{border:2px solid #F0A868}
+.vstrip{flex:none;display:flex;align-items:center;gap:6px;padding:2px 8px;font-size:11px;font-weight:700;color:#fff;background:color-mix(in srgb,var(--c) 70%,#0B0D11)}
+.vstrip .fz{margin-left:auto;font-weight:600;color:#1b1206;background:#F0A868;border-radius:8px;padding:0 6px;font-size:10px}
+.vstrip .sw{margin-left:auto;color:#fff;opacity:.8}
+.pv{flex:1;display:flex;flex-direction:column;min-height:0;padding:3px;gap:3px}
+.pane{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;border:1px solid #1F242D}
+.pane.lead{flex:1.4}
+.mates{flex:1;display:flex;gap:3px;min-height:0}
+.ph{flex:none;font-size:10.5px;font-weight:600;padding:1px 6px;color:#0B0D11;background:#5B6372;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph.lead,.ph.act{background:#6EE7A8}
+.ph.idle{background:#2A303A;color:#C9CED6}
+.tl{flex:1;font:10.5px "Cascadia Mono",Consolas,monospace;color:#C9CED6;padding:2px 6px;overflow:hidden;white-space:nowrap}
+.div{flex:none;width:6px;cursor:col-resize;background:linear-gradient(90deg,transparent 2px,#262C36 2px,#262C36 4px,transparent 4px)}
+.divh{flex:none;height:6px;cursor:row-resize;background:linear-gradient(180deg,transparent 2px,#262C36 2px,#262C36 4px,transparent 4px)}
+.split.main>.vw{flex:2}
+.side{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
+.split.top>.vw{flex:2}
+.band{flex:1;display:flex;gap:4px;min-height:0}
+h3{font-size:.95rem;margin:16px 0 2px}
+.note{font-size:.85rem;color:#3d4757;margin:2px 0 8px}
+.rules{background:#f4f6fa;border:1px solid #d9dee8;border-radius:6px;padding:4px 14px;margin-top:12px}
+.rules h4{margin:8px 0 2px}.rules li{font-size:.88rem;margin:3px 0}
+.tabs .grpl{align-self:center;font-size:.75rem;font-weight:700;color:#5b6677;text-transform:uppercase;letter-spacing:.06em;margin:0 2px 0 8px}
+
+.split.grid{display:grid;grid-template-columns:1fr 6px 1fr;grid-template-rows:1fr 6px 1fr;height:100%}
+.split.grid .vw{min-width:0;min-height:0}
+.split.grid .full{grid-column:1 / 4}
+.split.grid .gdv{background:linear-gradient(90deg,transparent 2px,#262C36 2px,#262C36 4px,transparent 4px);cursor:col-resize}
+.split.grid .gdh{grid-column:1 / 4;background:linear-gradient(180deg,transparent 2px,#262C36 2px,#262C36 4px,transparent 4px);cursor:row-resize}
+.app.tall{height:470px}
+.page{max-width:1240px;margin:0 auto;padding:0 20px 30px}
+h1{font-size:1.3rem;margin:16px 0 2px}.sub{color:#5b6677;margin:0 0 12px;font-size:.9rem}
+.parti{margin:0 0 12px;color:#3d4757;font-size:.9rem}
+.fb label.t{display:block;font-weight:600;margin:10px 0 4px}
+.fb textarea{width:100%;min-height:70px;font:inherit;font-size:.9rem;border:1px solid #d9dee8;border-radius:6px;padding:8px}
+.fb button{font:inherit;font-size:.85rem;padding:6px 12px;border:1px solid #d9dee8;border-radius:6px;background:#fff;cursor:pointer;margin-top:6px}
+
+</style>
+</head>
+<body>
+<div class="page">
+<h1>M1 · project_split — écran fractionné (#404) <span style="font-weight:400;color:#5b6677">(v8.2.0 · version retenue A v2 : 2 projets côte à côte)</span></h1>
+<p class="sub">Version unique, sans onglets. Remplace <code>docs/mockup/v8.2.0/ui/project_split__ecran_fractionne.html</code> (2 empilés) : seule la répartition à 2 projets change. Brouillon à propositions conservé : <code>_work/mockup/v8.2.0/ui/project_split__ecran_fractionne.propositions.html</code>.
+Inchangé : panneau gauche (arbre, cartes), barre d'onglets (Teamleaders isolé à gauche), en-têtes de panes (vert actif / gris inactif), organisation « leader en haut / à gauche » de chaque projet.</p>
+<div class="fb"><label class="t" for="c-m">Commentaires (si un ajustement reste à faire)</label>
+<textarea id="c-m" placeholder="Ajustement, réserve… vide = validée telle quelle"></textarea>
+<button type="button" id="copy">Copier le rapport</button></div>
+<p class="parti"><b>Proposition retenue : A — Groupe fractionné</b>, avec la répartition demandée (2026-12-15) : <b>2 projets côte à côte</b> (2 colonnes, pleine hauteur) — correction de l'utilisateur après le GATE 2, qui remplace « 2 empilés » ; <b>3 ou 4 projets en grille</b> — 4 = 2 × 2, 3 = 2 en haut + 1 en bas pleine largeur. Le reste de A est inchangé : groupe encadré dans la barre (« ⧉ Séparer »), focus orange, cartes qui suivent le focus, groupe gardé quand on regarde un autre projet seul. Plafond : 4 projets (P3). Fenêtre native et navigateur ; coque tmux hors périmètre (P4).</p><h3>Écran 1 — 2 projets : côte à côte, 2 colonnes pleine hauteur (focus sur Claude-Launcher)</h3><div class="scene"><div class="app tall"><aside class="nav"><div class="nh">NG2 v8.2.0 <span class="dim">· tpl 5.23</span><span class="sp"></span>⚙</div><div class="flt">🔍 Filtrer (frappe)</div><div class="tree"><div class="row open cur"><span class="dot" style="background:#1F4FD1"></span>Claude-Launcher ●</div><div class="row open"><span class="dot" style="background:#2E8B57"></span>domotique ●</div><div class="row open"><span class="dot" style="background:#C2410C"></span>site-coupel ●</div><div class="row"><span class="dot" style="background:#7C3AED"></span>TEMPLATE_claude</div></div><div class="cards"><div class="ct">Cartes — Claude-Launcher</div><div class="card">milestone v8.2.0 · 0/2</div><div class="card">team : 4 agents</div></div><div class="foot dim">↵ ouvrir · ^clic/suppr fermer · F1 aide</div></aside><main class="mn"><div class="tbar"><div class="tlp">⌗ Teamleaders</div><div class="tsep"></div><div class="tscroll"><div class="grp" title="écran fractionné"><div class="tab on fk" style="--c:#1F4FD1"><span>Claude-Launcher</span><span class="slot"></span><span class="x">×</span></div><div class="tab on" style="--c:#2E8B57"><span>domotique</span><span class="slot"></span><span class="x">×</span></div><span class="gsplit" title="Séparer">⧉ Séparer</span></div><div class="tab " style="--c:#C2410C"><span>site-coupel</span><span class="slot"></span><span class="x">×</span></div></div><div class="tlayb" title="mise en page du projet qui a le focus">▤</div></div><div class="views"><div class="split h2"><div class="vw focus" style="--c:#1F4FD1"><div class="vstrip"><span class="dot"></span>Claude-Launcher<span class=fz>⌨ focus</span></div><div class="pv"><div class="pane lead"><div class="ph lead">team-lead · leader</div><div class="tl"><div>● Plan v8.2.0 validé — LOT-1 en cours</div><div>  dev-backend : companionSup.kick()</div><div>&gt; _</div></div></div><div class="mates"><div class="pane"><div class="ph act">dev-backend · actif</div><div class="tl"><div>…</div></div></div><div class="pane"><div class="ph idle">dev-frontend · inactif</div><div class="tl"><div>…</div></div></div><div class="pane"><div class="ph act">qa · actif</div><div class="tl"><div>…</div></div></div></div></div></div><div class="div" title="glisser : largeur (non conservée)"></div><div class="vw" style="--c:#2E8B57"><div class="vstrip"><span class="dot"></span>domotique</div><div class="pv"><div class="pane lead"><div class="ph lead">team-lead · leader</div><div class="tl"><div>● capteur-salon : firmware 2.3 flashé</div><div>  qa : 12/12 scénarios OK</div><div>&gt; _</div></div></div><div class="mates"><div class="pane"><div class="ph act">dev-firmware · actif</div><div class="tl"><div>…</div></div></div><div class="pane"><div class="ph idle">qa · inactif</div><div class="tl"><div>…</div></div></div></div></div></div></div></div></main></div></div><p class="note">Largeurs égales à l'ouverture ; le séparateur vertical se glisse, la largeur n'est pas conservée. Minimums : 420 px par colonne, 8 lignes de terminal par vue. Passage à 3 : la 3ᵉ vue s'ajoute en bas, pleine largeur (écran 2).</p><h3>Écran 2 — 3 projets : grille, 2 en haut + 1 en bas pleine largeur (Ctrl+clic sur site-coupel)</h3><div class="scene"><div class="app tall"><aside class="nav"><div class="nh">NG2 v8.2.0 <span class="dim">· tpl 5.23</span><span class="sp"></span>⚙</div><div class="flt">🔍 Filtrer (frappe)</div><div class="tree"><div class="row open"><span class="dot" style="background:#1F4FD1"></span>Claude-Launcher ●</div><div class="row open"><span class="dot" style="background:#2E8B57"></span>domotique ●</div><div class="row open cur"><span class="dot" style="background:#C2410C"></span>site-coupel ●</div><div class="row"><span class="dot" style="background:#7C3AED"></span>TEMPLATE_claude</div></div><div class="cards"><div class="ct">Cartes — site-coupel</div><div class="card">milestone v8.2.0 · 0/2</div><div class="card">team : 4 agents</div></div><div class="foot dim">↵ ouvrir · ^clic/suppr fermer · F1 aide</div></aside><main class="mn"><div class="tbar"><div class="tlp">⌗ Teamleaders</div><div class="tsep"></div><div class="tscroll"><div class="grp" title="écran fractionné"><div class="tab on" style="--c:#1F4FD1"><span>Claude-Launcher</span><span class="slot"></span><span class="x">×</span></div><div class="tab on" style="--c:#2E8B57"><span>domotique</span><span class="slot"></span><span class="x">×</span></div><div class="tab on fk" style="--c:#C2410C"><span>site-coupel</span><span class="slot"></span><span class="x">×</span></div><span class="gsplit" title="Séparer">⧉ Séparer</span></div></div><div class="tlayb" title="mise en page du projet qui a le focus">▤</div></div><div class="views"><div class="split grid"><div class="vw" style="--c:#1F4FD1"><div class="vstrip"><span class="dot"></span>Claude-Launcher</div><div class="pv"><div class="pane lead"><div class="ph lead">team-lead · leader</div><div class="tl"><div>● Plan v8.2.0 validé — LOT-1 en cours</div></div></div><div class="mates"><div class="pane"><div class="ph act">dev-backend · actif</div><div class="tl"><div>…</div></div></div></div></div></div><div class="gdv"></div><div class="vw" style="--c:#2E8B57"><div class="vstrip"><span class="dot"></span>domotique</div><div class="pv"><div class="pane lead"><div class="ph lead">team-lead · leader</div><div class="tl"><div>● capteur-salon : firmware 2.3 flashé</div></div></div><div class="mates"><div class="pane"><div class="ph act">dev-firmware · actif</div><div class="tl"><div>…</div></div></div></div></div></div><div class="gdh"></div><div class="full vw focus" style="--c:#C2410C"><div class="vstrip"><span class="dot"></span>site-coupel<span class=fz>⌨ focus</span></div><div class="pv"><div class="pane lead"><div class="ph lead">team-lead · leader</div><div class="tl"><div>● page v8.1.2 publiée (gh-pages)</div></div></div><div class="mates"><div class="pane"><div class="ph idle">marketing · inactif</div><div class="tl"><div>…</div></div></div></div></div></div></div></div></main></div></div><p class="note">Ordre de lecture = ordre des onglets du groupe (gauche → droite, haut → bas) ; le 3ᵉ prend toute la largeur du bas plutôt que de laisser une case vide.</p><h3>Écran 3 — 4 projets : grille 2 × 2</h3><div class="scene"><div class="app tall"><aside class="nav"><div class="nh">NG2 v8.2.0 <span class="dim">· tpl 5.23</span><span class="sp"></span>⚙</div><div class="flt">🔍 Filtrer (frappe)</div><div class="tree"><div class="row open"><span class="dot" style="background:#1F4FD1"></span>Claude-Launcher ●</div><div class="row open"><span class="dot" style="background:#2E8B57"></span>domotique ●</div><div class="row open"><span class="dot" style="background:#C2410C"></span>site-coupel ●</div><div class="row open cur"><span class="dot" style="background:#7C3AED"></span>TEMPLATE_claude ●</div></div><div class="cards"><div class="ct">Cartes — TEMPLATE_claude</div><div class="card">milestone v8.2.0 · 0/2</div><div class="card">team : 4 agents</div></div><div class="foot dim">↵ ouvrir · ^clic/suppr fermer · F1 aide</div></aside><main class="mn"><div class="tbar"><div class="tlp">⌗ Teamleaders</div><div class="tsep"></div><div class="tscroll"><div class="grp" title="écran fractionné"><div class="tab on" style="--c:#1F4FD1"><span>Claude-Launcher</span><span class="slot"></span><span class="x">×</span></div><div class="tab on" style="--c:#2E8B57"><span>domotique</span><span class="slot"></span><span class="x">×</span></div><div class="tab on" style="--c:#C2410C"><span>site-coupel</span><span class="slot"></span><span class="x">×</span></div><div class="tab on fk" style="--c:#7C3AED"><span>TEMPLATE_claude</span><span class="slot"></span><span class="x">×</span></div><span class="gsplit" title="Séparer">⧉ Séparer</span></div></div><div class="tlayb" title="mise en page du projet qui a le focus">▤</div></div><div class="views"><div class="split grid"><div class="vw" style="--c:#1F4FD1"><div class="vstrip"><span class="dot"></span>Claude-Launcher</div><div class="pv"><div class="pane lead"><div class="ph lead">team-lead · leader</div><div class="tl"><div>● Plan v8.2.0 validé — LOT-1 en cours</div></div></div><div class="mates"><div class="pane"><div class="ph act">dev-backend · actif</div><div class="tl"><div>…</div></div></div></div></div></div><div class="gdv"></div><div class="vw" style="--c:#2E8B57"><div class="vstrip"><span class="dot"></span>domotique</div><div class="pv"><div class="pane lead"><div class="ph lead">team-lead · leader</div><div class="tl"><div>● capteur-salon : firmware 2.3 flashé</div></div></div><div class="mates"><div class="pane"><div class="ph act">dev-firmware · actif</div><div class="tl"><div>…</div></div></div></div></div></div><div class="gdh"></div><div class="vw" style="--c:#C2410C"><div class="vstrip"><span class="dot"></span>site-coupel</div><div class="pv"><div class="pane lead"><div class="ph lead">team-lead · leader</div><div class="tl"><div>● page v8.1.2 publiée (gh-pages)</div></div></div><div class="mates"><div class="pane"><div class="ph idle">marketing · inactif</div><div class="tl"><div>…</div></div></div></div></div></div><div class="gdv"></div><div class="vw focus" style="--c:#7C3AED"><div class="vstrip"><span class="dot"></span>TEMPLATE_claude<span class=fz>⌨ focus</span></div><div class="pv"><div class="pane lead"><div class="ph lead">team-lead · leader</div><div class="tl"><div>● sync v5.23.1 : 3 fichiers modifiés</div></div></div><div class="mates"><div class="pane"><div class="ph act">dev-generic · actif</div><div class="tl"><div>…</div></div></div></div></div></div></div></div></main></div></div><p class="note">Un 5ᵉ Ctrl+clic est refusé : « écran fractionné : 4 projets au plus ».</p><h3>Écran 4 — clic simple sur un onglet hors groupe : vue seule, le groupe reste dans la barre</h3><div class="scene"><div class="app tall"><aside class="nav"><div class="nh">NG2 v8.2.0 <span class="dim">· tpl 5.23</span><span class="sp"></span>⚙</div><div class="flt">🔍 Filtrer (frappe)</div><div class="tree"><div class="row open"><span class="dot" style="background:#1F4FD1"></span>Claude-Launcher ●</div><div class="row open"><span class="dot" style="background:#2E8B57"></span>domotique ●</div><div class="row open"><span class="dot" style="background:#C2410C"></span>site-coupel ●</div><div class="row open cur"><span class="dot" style="background:#7C3AED"></span>TEMPLATE_claude ●</div></div><div class="cards"><div class="ct">Cartes — TEMPLATE_claude</div><div class="card">milestone v8.2.0 · 0/2</div><div class="card">team : 4 agents</div></div><div class="foot dim">↵ ouvrir · ^clic/suppr fermer · F1 aide</div></aside><main class="mn"><div class="tbar"><div class="tlp">⌗ Teamleaders</div><div class="tsep"></div><div class="tscroll"><div class="grp off"><div class="tab " style="--c:#1F4FD1"><span>Claude-Launcher</span><span class="slot"></span><span class="x">×</span></div><div class="tab " style="--c:#2E8B57"><span>domotique</span><span class="slot"></span><span class="x">×</span></div><span class="gsplit">⧉</span></div><div class="tab on" style="--c:#7C3AED"><span>TEMPLATE_claude</span><span class="slot"></span><span class="x">×</span></div></div><div class="tlayb" title="mise en page du projet qui a le focus">▤</div></div><div class="views"><div class="split h1"><div class="vw focus" style="--c:#7C3AED"><div class="pv"><div class="pane lead"><div class="ph lead">team-lead · leader</div><div class="tl"><div>● sync v5.23.1 : 3 fichiers modifiés</div><div>  dev-generic : relecture MOCKUPS.md</div><div>&gt; _</div></div></div><div class="mates"><div class="pane"><div class="ph act">dev-generic · actif</div><div class="tl"><div>…</div></div></div><div class="pane"><div class="ph idle">qa · inactif</div><div class="tl"><div>…</div></div></div></div></div></div></div></div></main></div></div><p class="note">Un clic sur un onglet du groupe réaffiche l'écran fractionné, focus sur cet onglet.</p><div class="rules"><h4>Comportement</h4><ul><li><b>Entrer</b> : Ctrl+clic (⌘+clic sous macOS) sur un 2ᵉ onglet → groupe [onglet actif + onglet cliqué] ; Ctrl+clic sur un autre onglet → ajouté à la fin du groupe ; 4 au plus.</li><li><b>Répartition</b> : 2 → côte à côte (2 colonnes pleine hauteur) ; 3 → 2 en haut + 1 en bas pleine largeur ; 4 → 2 × 2. Les deux premiers projets gardent leur colonne de 2 à 4. Rangées et colonnes égales à l'ouverture, séparateurs glissables non conservés.</li><li><b>Minimums</b> : 420 px par colonne, 8 lignes de terminal par vue. Ajout qui ne tient pas → refusé avec message, rien n'est réduit en silence. Fenêtre rétrécie après coup : les vues restent, réduites à l'échelle (règle actuelle d'une fenêtre trop petite), avec un avertissement.</li><li><b>Retirer</b> : Ctrl+clic sur un onglet du groupe → il en sort (la répartition suit : 4 → 3 → 2) ; reste 1 onglet → vue simple. « ⧉ Séparer » → toutes en onglets simples.</li><li><b>Focus</b> : clic dans une vue ; cadre orange, onglet souligné ; le clavier, le bouton de mise en page ▤, Ctrl+Maj+W et les cartes visent le focus.</li><li><b>Clavier</b> : Ctrl+Tab parcourt les onglets comme aujourd'hui ; sur un onglet du groupe, il déplace le focus dans l'écran fractionné.</li><li><b>Teamleaders</b> ne rejoint jamais un groupe (Ctrl+clic ignoré). × sur un onglet du groupe : détaché comme aujourd'hui, il sort du groupe.</li><li>Le groupe n'est pas conservé à la relance du launcher. Même comportement dans la fenêtre native et le navigateur.</li></ul></div>
+</div>
+<script>
+(function(){
+  var NL=String.fromCharCode(10),cm=document.getElementById('c-m');
+  function report(){var c=cm.value.trim(),L=['# Rapport maquette M1 — project_split v2 (A, 2 côte à côte, 3 = 2 + 1, 4 = 2 × 2)','','## Commentaires',''];
+    if(c){c.split(NL).forEach(function(x){L.push('> '+x)})}else{L.push('(aucun — validée telle quelle)')}return L.join(NL)}
+  window.__mockupReport=report; /* lu par le teamleader via javascript_tool */
+  document.getElementById('copy').addEventListener('click',function(){var t=report();
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t)}else{var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy')}catch(e){}a.remove()}});
+})();
+</script>
+</body>
+</html>

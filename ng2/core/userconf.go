@@ -435,7 +435,7 @@ func (s Identity) UserConfig() Config {
 
 // UserEnvPath : users/<uid>/env.yaml (commun de l'utilisateur ; vide pour l'admin).
 func (s Identity) UserEnvPath() string {
-	return s.Dir() + "/env.yaml"
+	return s.Dir() + "/env.json"
 }
 
 // userEnvKeys : clés admises dans l'env.yaml commun d'un utilisateur (#328) — `packages_by_manager` est encore LU (obsolète, converti).
@@ -450,18 +450,22 @@ func ValidateUserEnv(content []byte) []ConfigProblem {
 	if len(content) > maxUserEnvBytes {
 		return userConfProblem("env.yaml trop volumineux (64 Kio au plus)")
 	}
+	if js := JSONSyntaxProblems(content); js != nil {
+		return js
+	}
 	var ps []ConfigProblem
 	var keys map[string]any
 	if err := yaml.Unmarshal(content, &keys); err != nil {
 		return []ConfigProblem{problemFromErr(fmt.Errorf("env.yaml : %w", err), content)}
 	}
+	ps = append(ps, confConvertProblems(content)...)
 	for k := range keys {
 		if !userEnvKeys[k] {
 			ps = append(ps, ConfigProblem{Line: keyLine(content, k), Severity: SevError,
 				Message: ScrubMessage("clé « " + nameForMsg(k) + " » non admise dans l'env.yaml commun de ton espace (admises : packages, setup, on_start, timeouts)")})
 		}
 	}
-	e, err := parseEnvFileStrict(content, "env.yaml")
+	e, err := parseEnvFileStrict(content, "env.json")
 	if err != nil {
 		return append(ps, problemFromErr(err, content, quotedNames(err.Error())...))
 	}
@@ -505,6 +509,10 @@ func (s Identity) LoadUserEnv() (content string, mtime time.Time, exists bool, e
 	if p == "" {
 		return "", time.Time{}, false, errors.New("espace de l'admin : env.yaml du launcher")
 	}
+	if _, jerr := os.Lstat(p); jerr != nil && ConfExists(p) { // YAML seul : converti à la lecture (#408)
+		_ = readEnvConfStrictOrNil(p)
+	}
+	p = ConfActualPath(p) // le YAML seulement s'il n'a pas pu être converti
 	st, serr := os.Lstat(p)
 	if errors.Is(serr, os.ErrNotExist) {
 		return "", time.Time{}, false, nil
@@ -512,7 +520,7 @@ func (s Identity) LoadUserEnv() (content string, mtime time.Time, exists bool, e
 	if serr != nil || !st.Mode().IsRegular() || st.Size() > maxUserEnvBytes {
 		return "", time.Time{}, false, errors.New("env.yaml de l'espace illisible (lien, taille)")
 	}
-	b, rerr := os.ReadFile(p)
+	b, rerr := ReadConfFile(p, nil)
 	if rerr != nil {
 		return "", time.Time{}, false, rerr
 	}
@@ -550,7 +558,7 @@ func (s Identity) UserEnvSpecNote() (EnvSpec, string) {
 	if HasErrors(ValidateUserEnv([]byte(c))) {
 		return EnvSpec{}, UserCommonInvalidNote
 	}
-	e, perr := parseEnvFileStrict([]byte(c), "env.yaml")
+	e, perr := parseEnvFileStrict([]byte(c), "env.json")
 	if perr != nil {
 		return EnvSpec{}, UserCommonInvalidNote
 	}
@@ -582,4 +590,10 @@ func nameForMsg(s string) string {
 		return string(r[:64]) + "…"
 	}
 	return s
+}
+
+// readEnvConfStrictOrNil : lecture de l'env commun (conversion au passage, profil strict des paquets) ; le contenu n'est pas gardé.
+func readEnvConfStrictOrNil(p string) error {
+	_, err := readEnvFileConfStrict(p, "env.json")
+	return err
 }

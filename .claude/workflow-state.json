@@ -1,23 +1,42 @@
 {
   "type": "FEATURE",
-  "description": "v8.1.0 Comptes, inscription et limites | v8.1.0 publiée 2026-12-14 ; hotfix v8.1.1 (#387-#390) et v8.1.2 (#392) publiés 2026-12-15 ; claude-prod en 8.1.2",
-  "status": "completed",
-  "branch": "milestone/v8.1.0",
-  "version": "8.1.0",
-  "started_at": "2026-12-12T17:25:57Z",
-  "updated_at": "2026-12-15T11:07:09Z",
-  "cycles": 0,
+  "version": "8.2.0",
+  "branch": "milestone/v8.2.0",
+  "milestone_num": 46,
   "issue_nums": [
-    246,
-    260,
-    261,
-    278,
-    279,
-    287,
-    310
+    404,
+    405,
+    408
   ],
-  "milestone_num": 41,
-  "plan": ".claude/workflow/plan-v8.1.0.md",
+  "description": "v8.2.0 - improve display split (#404, #405, #408)",
+  "status": "in_progress",
+  "started_at": "2026-12-15T12:18:55Z",
+  "updated_at": "2026-12-15T13:22:14Z",
+  "cycles": 0,
+  "plan": ".claude/workflow/plan-8.2.0.md",
+  "phases": {
+    "clarification": {
+      "status": "completed"
+    },
+    "plan": {
+      "status": "completed"
+    },
+    "dev-backend": {
+      "status": "completed"
+    },
+    "test-writer": {
+      "status": "completed"
+    },
+    "review": {
+      "status": "completed"
+    },
+    "qa": {
+      "status": "completed"
+    },
+    "doc": {
+      "status": "in_progress"
+    }
+  },
   "cadrage": {
     "intensite": "complet",
     "test_writer": true,
@@ -31,113 +50,41 @@
       "code-reviewer",
       "qa",
       "doc-updater"
-    ],
-    "valide": "GATE 2",
-    "decisions": {
-      "P1": "proxy ouvert sur option, launcher filtre",
-      "P2": "arret auto des projets a suspension/revocation",
-      "P3": "auth.admins et auth.users prioritaires (non suspendables via UI)",
-      "P4": "admin limite aussi",
-      "P5": "coffre chiffre tous modes, DPAPI Windows",
-      "P6": "kubeconfig/TLS en clair, jetons seuls chiffres",
-      "P7": "jeton injecte CLAUDE_CODE_OAUTH_TOKEN",
-      "P8": "#310 fermer apres verification",
-      "P9": "etat UI par navigateur (cookie cl_client)",
-      "M1": "C",
-      "M2": "B",
-      "M3": "B",
-      "M4": "A",
-      "M5": "C",
-      "M6": "A"
-    }
+    ]
   },
   "lots": {
-    "current": null,
-    "items": {
-      "LOT-1.1": {
-        "status": "completed",
+    "current": "LOT-3",
+    "list": {
+      "LOT-1": {
         "issues": [
-          261
+          405
         ],
-        "phase": "qa",
-        "security": "_work/reports/security-lot1.md"
-      },
-      "LOT-1.2": {
-        "status": "completed",
-        "issues": [
-          278
-        ],
-        "a_integrer": [
-          "Review LOT-1.1 (mineur 3, à corriger AVANT inscription ouverte) : ResolveUID non authentifié (60 req/h/IP, sans limite globale → 503 aux nouveaux comptes), users/index.json et ghidRetryAt sans plafond/purge, réécriture O(n) par nouveau login → jeton de connexion pour l appel GitHub, limiteur global, ne pas persister les inconnus. Rapport _work/reports/code-review-lot1.1.md"
-        ],
-        "phase": "dev-backend",
-        "note": "GATE LOT 1 validé 2026-12-13 sur QUALIF 8.1.0.2 ; scénarios 5 (pages d état) et 6 (inscription fermée) NON joués (RETEX)"
+        "status": "qa_done"
       },
       "LOT-2": {
-        "status": "completed",
         "issues": [
-          246
+          408
         ],
-        "a_integrer": [
-          "Audit security LOT-1 (_work/reports/security-lot1.md) constat MOYEN décidé reporté par l utilisateur : résolution login→id par le nom, TTL 24 h (ghidtransient.go:117) ; login recyclé peut hériter d un compte actif avec inscription ouverte → résoudre via GET /user avec le jeton de connexion. A faire EN TÊTE de LOT-2, avant tout déploiement PROD / ouverture de l inscription en PROD. Faibles : CSRF double envoi non signé, saturation des demandes, CSP sans form-action, backoff (à traiter ou documenter)."
-        ],
-        "phase": "batch0",
-        "note": "GATE LOT 2 validé 2026-12-13 sur QUALIF 8.1.0.5 (parole utilisateur, rapport plan vide) ; limites restaurées 30/5 ; #382/#385 + durcissement releaseAll/App.Stop (option c) à consigner au backlog"
+        "status": "completed",
+        "phases": {
+          "dev_backend": "completed",
+          "test_writer": "completed",
+          "review": "completed",
+          "qa": "completed",
+          "doc": "in_progress"
+        }
       },
       "LOT-3": {
-        "status": "completed",
         "issues": [
-          279
+          404
         ],
-        "phase": "batch0",
-        "note": "Validé en autonomie 2026-12-13 : REVIEW corrigée, audit security 92/100 (faibles corrigés), QA VALIDATED c2f42b68, scénarios AGENT 2-4 joués sur QUALIF 8.1.0.6 ; scénario 5 HUMAIN (vrai jeton claude + sauvegarde vault-key) NON joué ; rm du jeton legacy admins/local-admin sur QUALIF = action humaine"
-      },
-      "LOT-4": {
-        "status": "completed",
-        "issues": [
-          287
-        ],
-        "phase": "batch1",
-        "note": "Validé en autonomie 2026-12-13 : REVIEW corrigée, QA VALIDATED 9ab7a5f4, scénarios AGENT 2 et 4 sur QUALIF 8.1.0.7 ; scénario 3 HUMAIN (vrai jeton claude de projet) NON joué ; correctif TOCTOU 6a80f0f1 non redéployé ; flake TestLimits246RunningBoundsAndList sous charge à surveiller"
-      },
-      "LOT-5": {
-        "status": "completed",
-        "issues": [
-          260,
-          310
-        ],
-        "phase": "batch1",
-        "note": "Validé en autonomie 2026-12-13 : REVIEW corrigée, QA VALIDATED 845282ae, security 94/100 (2 faibles : plafond clients/espace, plafond SSE/identité), QUALIF 8.1.0.8 ; #260 S2/S3 N/T (1 navigateur, QUALIF en proxy) ; CI 8.1.0.8 verte après relance (TestBackendTest172…, famille #382)"
+        "status": "in_progress",
+        "phases": {
+          "dev_frontend": "completed",
+          "test_writer": "completed",
+          "review": "in_progress"
+        }
       }
-    }
-  },
-  "phases": {
-    "clarification": {
-      "status": "completed",
-      "skipped": false
-    },
-    "plan": {
-      "status": "completed",
-      "report": "_work/reports/plan-v8.1.0.md",
-      "timestamp": "2026-12-12T17:25:57Z"
-    },
-    "batch0": {
-      "status": "in_progress"
-    },
-    "dev-backend": {
-      "status": "pending"
-    },
-    "review": {
-      "status": "pending"
-    },
-    "test-writer": {
-      "status": "pending"
-    },
-    "qa": {
-      "status": "pending"
-    },
-    "dev-frontend": {
-      "status": "pending"
     }
   }
 }

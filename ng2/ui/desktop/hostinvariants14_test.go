@@ -78,6 +78,12 @@ func (f *hostFix) envMtime() any {
 
 func (f *hostFix) envFile() string { b, _ := os.ReadFile(core.EnvPath(f.dir)); return string(b) }
 
+// envActual : le fichier réellement écrit (env.json depuis #408, ou env.yaml s'il n'a pas été converti).
+func (f *hostFix) envActual() string {
+	b, _ := os.ReadFile(core.ConfActualPath(core.EnvPath(f.dir)))
+	return string(b)
+}
+
 func refused14(r map[string]any) (string, bool) {
 	if e, ok := r["error"].(string); ok && e != "" {
 		return e, true
@@ -126,8 +132,8 @@ func TestHostEnvEditeurYAMLRefuseProjetOuvert14(t *testing.T) {
 	if r := f.call("configSave", map[string]any{"kind": "project-env", "path": f.id, "content": "image: docker.io/library/debian:12\npackages: [x]\n", "mtime": mt}); r["saved"] != true {
 		t.Fatalf("projet libre : %v", r)
 	}
-	if !strings.Contains(f.envFile(), "- x") && !strings.Contains(f.envFile(), "[x]") {
-		t.Errorf("env.yaml non écrit : %s", f.envFile())
+	if !strings.Contains(f.envActual(), `"x"`) && !strings.Contains(f.envActual(), "- x") && !strings.Contains(f.envActual(), "[x]") {
+		t.Errorf("env.yaml non écrit : %s", f.envActual())
 	}
 }
 
@@ -258,12 +264,12 @@ func TestHostProjectApplyEnvCommentairesConflitInvalideEtApercu14(t *testing.T) 
 	if f.envFile() != ext {
 		t.Error("env.yaml écrit malgré l'erreur de validation")
 	}
-	// valide : écrit, commentaire conservé
+	// valide : écrit (JSON, #408 : le commentaire YAML ne survit pas) ; les autres clés restent
 	if r := f.call("projectApply", map[string]any{"path": f.id, "env": envChange216(mt, "ripgrep", "fd")}); r["ok"] != true {
 		t.Fatalf("enregistrement : %v", r)
 	}
-	if got := f.envFile(); !strings.Contains(got, "# commentaire à garder") || !strings.Contains(got, "fd") {
-		t.Errorf("commentaire perdu ou paquet non écrit : %s", got)
+	if got := f.envActual(); !strings.Contains(got, `"image": "docker.io/library/debian:12"`) || !strings.Contains(got, `"fd"`) {
+		t.Errorf("image perdue ou paquet non écrit : %s", got)
 	}
 }
 

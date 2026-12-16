@@ -293,7 +293,7 @@ func TestReadHubModelAndApply(t *testing.T) {
 	if em.Present || em.Hub != "AUTRE" || em.Settings.Paths == nil {
 		t.Errorf("section absente : %+v", em)
 	}
-	// changements relatifs : commentaires conservés, clé existante retrouvée sans tenir compte de la casse
+	// changements relatifs (sortie JSON, #408 : les commentaires ne sont plus conservés), clé existante retrouvée sans tenir compte de la casse
 	out, err := ApplyHubChanges([]byte(src), "MON-PC.domaine", []ConfigChange{
 		{Op: "set", At: []string{"hub_cache"}, Value: "/y"},
 		{Op: "set", At: []string{"windows", "hub_cache"}, Value: "Z:\\\\c"},
@@ -303,14 +303,14 @@ func TestReadHubModelAndApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(out)
-	if !strings.Contains(s, "# postes") || !strings.Contains(s, "hub_cache: /y") || strings.Contains(s, "mon-pc.domaine") || !strings.Contains(s, "/share/q") {
+	if !strings.Contains(s, `"hub_cache": "/y"`) || !strings.Contains(s, `"remote_user"`) || !strings.Contains(s, `"browser_server"`) || strings.Contains(s, "mon-pc.domaine") || !strings.Contains(s, "/share/q") {
 		t.Fatalf("hubs :\n%s", s)
 	}
 	if HasErrors(ValidateConfig(ConfBackends, out)) {
 		t.Errorf("invalide : %v", ValidateConfig(ConfBackends, out))
 	}
 	out, err = ApplyHubChanges([]byte("backends: {}\n"), "AUTRE", []ConfigChange{{Op: "set", At: []string{"hub_cache"}, Value: "/z"}})
-	if err != nil || !strings.Contains(string(out), "AUTRE:") || !strings.Contains(string(out), "hub_cache: /z") {
+	if err != nil || !strings.Contains(string(out), `"AUTRE": {`) || !strings.Contains(string(out), `"hub_cache": "/z"`) {
 		t.Errorf("création : %v\n%s", err, out)
 	}
 	for _, bad := range []ConfigChange{{Op: "set", At: []string{"backends", "x"}, Value: 1}, {Op: "set", At: nil}} {
@@ -329,7 +329,7 @@ func TestLauncherEnvModelAndApply(t *testing.T) {
 	out, err := ApplyConfigChanges(ConfLauncherEnv, []byte(src), []ConfigChange{
 		{Op: "set", At: []string{"packages"}, Value: []any{"ripgrep", "jq"}},
 		{Op: "set", At: []string{"on_start"}, Value: []any{"echo debut"}}})
-	if err != nil || !strings.Contains(string(out), "# outillage") || !strings.Contains(string(out), "# recherche") || !strings.Contains(string(out), "jq") {
+	if err != nil || !strings.Contains(string(out), `"setup"`) || !strings.Contains(string(out), `"echo a"`) || !strings.Contains(string(out), `"jq"`) {
 		t.Fatalf("écriture : %v\n%s", err, out)
 	}
 	if HasErrors(ValidateConfig(ConfLauncherEnv, out)) {

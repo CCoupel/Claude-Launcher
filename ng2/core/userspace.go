@@ -74,7 +74,7 @@ func IdentityOf(p Principal) (Identity, error) {
 func (s Identity) Dir() string { return filepath.Join(UsersDir(), s.ID) }
 
 // BackendsPath : backends.yaml de l'identité (ses propres backends ; ceux de la plateforme sont dans <config>/backends.yaml).
-func (s Identity) BackendsPath() string { return filepath.Join(s.Dir(), "backends.yaml") }
+func (s Identity) BackendsPath() string { return filepath.Join(s.Dir(), "backends.json") }
 
 // VaultDir : coffre de l'identité — un seul pour tous ses secrets (kubeconfig, TLS, PAT GitHub, jeton claude, clé d'approbation).
 func (s Identity) VaultDir() string { return filepath.Join(s.Dir(), "vault") }
@@ -149,7 +149,7 @@ func (s Identity) BackendScope(name string) (own, platform bool) {
 
 // loadOwnBackends : les backends déclarés par l'identité elle-même.
 func (s Identity) loadOwnBackends() ([]BackendConf, error) {
-	b, err := os.ReadFile(s.BackendsPath())
+	b, err := readBackendsConf(s.BackendsPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -733,6 +733,10 @@ func (s Identity) SaveBackends(content []byte, expectedMtime time.Time) ([]Confi
 
 // saveBackendsLocked : contrôle de la date, copie .bak, écriture atomique 0600 — sous le verrou du fichier (tenu par l'appelant).
 func saveBackendsLocked(path string, content []byte, expectedMtime time.Time) error {
+	path = ConfJSONPath(path)
+	if _, jerr := os.Stat(path); jerr != nil && ConfExists(path) {
+		EnsureConverted(path, nil) // seul le YAML existe : conversion d'abord (contrat §4), puis écriture du JSON
+	}
 	st, err := os.Stat(path)
 	switch {
 	case err == nil && (expectedMtime.IsZero() || !st.ModTime().Equal(expectedMtime)):
@@ -751,7 +755,11 @@ func saveBackendsLocked(path string, content []byte, expectedMtime time.Time) er
 			return fmt.Errorf("copie .bak : %w", berr)
 		}
 	}
-	return WriteFileAtomic(path, content, 0o600)
+	if err := WriteConfFile(path, content, 0o600); err != nil {
+		return err
+	}
+	notifyBackendsFile(path)
+	return nil
 }
 
 // UserAdminFields : le backends.yaml proposé sort de ce qu'un utilisateur peut déclarer (règle R1, contracts/auth.md §4 et

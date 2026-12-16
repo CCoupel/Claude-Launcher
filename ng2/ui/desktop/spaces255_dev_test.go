@@ -281,7 +281,7 @@ func TestSpacesEditeurBackendsSequence255(t *testing.T) {
 	}
 	// ouverture : modèle vide valide (fichier absent), états vides
 	m := res("alice", "configModel", `{"kind":"backends.yaml"}`)
-	if m["model"] == nil || m["path"] != "backends.yaml" || m["exists"] != false {
+	if m["model"] == nil || m["path"] != "backends.json" || m["exists"] != false {
 		t.Fatalf("configModel à l'ouverture : %v", m)
 	}
 	if ps, _ := m["problems"].([]any); len(ps) != 0 {

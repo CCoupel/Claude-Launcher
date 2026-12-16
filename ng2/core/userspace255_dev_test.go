@@ -108,7 +108,7 @@ func TestResolveUIDInconnuEtApiHorsLigne255(t *testing.T) {
 
 func TestSpaceOfEtChemins255(t *testing.T) {
 	dev255Env(t)
-	if sp, err := IdentityOf(Principal{Login: LocalAdminLogin, Role: RoleAdmin}); err != nil || !sp.IsAdmin() || sp.ID != "local-admin" || sp.BackendsPath() != filepath.Join(UsersDir(), "local-admin", "backends.yaml") {
+	if sp, err := IdentityOf(Principal{Login: LocalAdminLogin, Role: RoleAdmin}); err != nil || !sp.IsAdmin() || sp.ID != "local-admin" || sp.BackendsPath() != filepath.Join(UsersDir(), "local-admin", "backends.json") {
 		t.Errorf("admin@local : %+v, %v", sp, err)
 	}
 	for _, bad := range []string{"", "..", "github-1/../x", "github-0", "github-01", "admin", "github-1x"} {
@@ -120,7 +120,7 @@ func TestSpaceOfEtChemins255(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sp.Dir() != filepath.Join(UsersDir(), "github-5") || sp.BackendsPath() != filepath.Join(sp.Dir(), "backends.yaml") ||
+	if sp.Dir() != filepath.Join(UsersDir(), "github-5") || sp.BackendsPath() != filepath.Join(sp.Dir(), "backends.json") ||
 		sp.VaultDir() != filepath.Join(sp.Dir(), "vault") {
 		t.Errorf("chemins : %s %s %s", sp.Dir(), sp.BackendsPath(), sp.VaultDir())
 	}
@@ -167,7 +167,7 @@ func TestEspaceUtilisateurDroitsEtSchema255(t *testing.T) {
 	ents, _ := os.ReadDir(sp.Dir())
 	for _, e := range ents {
 		switch n := e.Name(); {
-		case n == "backends.yaml", n == "backends.yaml.bak", n == "vault", n == "config.json", n == "traces.json",
+		case n == "backends.json", n == "backends.json.bak", n == "vault", n == "config.json", n == "traces.json",
 			strings.HasSuffix(n, ".lock"):
 		default:
 			t.Errorf("fichier hors contrat dans l'espace : %s", n)
@@ -433,7 +433,7 @@ func TestModeleAdminPVCVolumeTLS257(t *testing.T) {
 	}
 	out, err := ApplyConfigChanges(ConfBackends, []byte(content), []ConfigChange{
 		{Op: "set", At: []string{"backends", "n"}, Value: map[string]any{"type": "docker", "host": "tcp://10.0.0.5:2375", "volume": "w", "tls": map[string]any{"enabled": true, "verify": true}}}})
-	if err != nil || !strings.Contains(string(out), "volume: w") || !strings.Contains(string(out), "verify: true") {
+	if err != nil || !strings.Contains(string(out), `"volume": "w"`) || !strings.Contains(string(out), `"verify": true`) {
 		t.Fatalf("écriture : %v\n%s", err, out)
 	}
 	if ms := errMsgs(ValidateConfig(ConfBackends, out)); len(ms) != 0 { // admin : hôte LAN accepté

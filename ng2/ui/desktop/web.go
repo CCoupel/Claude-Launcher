@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
@@ -1401,6 +1402,10 @@ func RunWeb(addr string, open bool) error {
 		}
 	}
 	// mode proxy (v7.0.0) : listes de logins, adresses publiques supplémentaires ; réservé au cluster (fichier de réglages)
+	go core.LegacyPurge()                                      // copies de YAML d'origine inutilisées depuis 180 jours (projets supprimés, JSON modifié depuis) : pas d'attente d'une prochaine conversion
+	core.SetConfAuditHook(func(event, file, identity string) { // hors proxy : pas d'audit.jsonl, mais la conversion reste tracée au journal du launcher (#408)
+		slog.Info("configuration", "evenement", event, "fichier", file, "identite", identity)
+	})
 	if access == core.AccessProxy {
 		if !core.InCluster() && strings.TrimSpace(os.Getenv(core.WebAccessVar)) == "" {
 			return errors.New("accès proxy : réservé au launcher de cluster")
@@ -1417,10 +1422,35 @@ func RunWeb(addr string, open bool) error {
 			return err
 		}
 		w.auth, w.alts, w.audit = auth, alts, core.NewAudit("")
-		core.SetVaultAudit(func(e core.AuditEntry) { _ = w.audit.Record(e) }) // vault.migrate, vault.key.created (#279)
+		core.SetConfAuditHook(func(event, file, identity string) { // config.converted, config.yaml.ignored… dans audit.jsonl (#408) : fichier logique, identité, jamais de contenu
+			user := identity
+			if user == "" {
+				user = "plateforme" // fichier hors de l'espace d'une identité (env d'un projet du poste, backends/env de la plateforme)
+			}
+			for _, k := range companionIdentities(auth, w.accounts) {
+				if k.sp.ID == identity && k.login != "" {
+					user = k.login
+				}
+			}
+			_ = w.audit.Record(core.AuditEntry{User: user, Role: core.RoleUser, Method: event, Target: file, OK: !strings.HasSuffix(event, ".failed")})
+		})
+		core.SetVaultAudit(func(e core.AuditEntry) { _ = w.audit.Record(e) })              // vault.migrate, vault.key.created (#279)
+		core.SetCompanionAuditHook(func(uid, event, backend string, f map[string]string) { // backend.companion.recreate (+ cause, ancien site) dans audit.jsonl (#405)
+			if event == "backend.companion.error" { // échec de création en passe : visible au journal du launcher aussi (message nettoyé, jamais de secret)
+				slog.Warn("compagnon : création impossible", "backend", backend, "kind", f["kind"], "msg", f["msg"])
+			} else if f["cause"] == "" { // « ↻ Recréer » : déjà journalisé par backendCompanionRecreate
+				return
+			}
+			user := uid
+			for _, k := range companionIdentities(auth, w.accounts) {
+				if k.sp.ID == uid && k.login != "" {
+					user = k.login
+				}
+			}
+			_ = w.audit.Record(core.AuditEntry{User: user, Role: core.RoleUser, Method: event, Target: backend, OK: f["result"] != "failed" && event != "backend.companion.error", Reason: companionAuditReason(f)})
+		})
 		w.accounts = core.NewAccountRegistry(auth)
-		core.SetAccountPrivateLookup(w.accounts.AllowPrivateOf) // #387 : option « réseaux privés » par compte (global OU compte)
-		w.accounts.OnChange = w.revokeIdentity                  // changement d'état ou de rôle : effectif tout de suite (accounts.md §2)
+		w.accounts.OnChange = w.revokeIdentity // changement d'état ou de rôle : effectif tout de suite (accounts.md §2)
 		w.accounts.OnUnreadable = func(cause string) {
 			_ = w.audit.Record(core.AuditEntry{Method: "registry.unreadable", Reason: cause})
 		}
@@ -1443,6 +1473,7 @@ func RunWeb(addr string, open bool) error {
 		if core.UsersAllowPrivate() {                                      // journalisé au démarrage (users.allowPrivateNetworks) : risque assumé par l'administrateur
 			fmt.Println("⚠ users.allowPrivateNetworks actif : les backends des utilisateurs peuvent viser les plages privées et les noms internes (loopback, link-local, métadonnées, multicast restent refusés)")
 		}
+		core.SetAccountPrivateLookup(w.accounts.AllowPrivateOf) // #387 : option « réseaux privés » par compte (global OU compte) — publié APRÈS les rappels du registre : une passe de fond d'un serveur précédent ne lit plus un registre à moitié configuré
 	}
 	// jeton (mode « token » seulement) : CL_DESKTOP_TOKEN, sinon — dans un pod — le jeton conservé (il ne change plus à
 	// chaque redémarrage du pod : un lien déjà distribué reste valable) ; hors cluster, toujours un nouveau jeton (#167).
@@ -1462,9 +1493,12 @@ func RunWeb(addr string, open bool) error {
 	}
 	reapStop := make(chan struct{})
 	defer close(reapStop)
-	defer w.spaces.releaseAll()                                                                                // arrêt du serveur : les terminaux des utilisateurs sont détachés, leurs boucles de rattachement arrêtées
-	go w.spaces.runReaper(reapStop)                                                                            // instances des utilisateurs libérées après 10 min sans client
-	go newCompanionSup(&w.spaces, func() []knownIdentity { return companionIdentities(w.auth) }).run(reapStop) // compagnon de chaque identité, dès le démarrage (#381)
+	defer w.spaces.releaseAll()     // arrêt du serveur : les terminaux des utilisateurs sont détachés, leurs boucles de rattachement arrêtées
+	go w.spaces.runReaper(reapStop) // instances des utilisateurs libérées après 10 min sans client
+	csup := newCompanionSup(&w.spaces, func() []knownIdentity { return companionIdentities(w.auth, w.accounts) })
+	csup.bind(reapStop)
+	core.SetBackendsChangedHook(csup.kick) // backends.yaml ou identifiant de backend écrit : passe de cette identité sous 2 s (#405)
+	go csup.run(reapStop)                  // compagnon de chaque identité, dès le démarrage (#381)
 	a := NewApp(w.emit)
 	runWebApp.Get()(a) // crochet de test : le test arrête et attend les tâches de fond de CETTE App (#270)
 	a.web = true       // le presse-papiers de cette machine n'est jamais exposé à un client web

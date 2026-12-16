@@ -14,13 +14,13 @@ import (
 
 func TestBackends14AdminEditeSesBackendsPasCeuxDeLaPlateforme(t *testing.T) {
 	s := sp255Server(t)
-	plat := "backends:\n  plateforme:\n    type: docker\n    host: tcp://93.184.216.34:2376\n    volume: pv\n"
+	plat := `{"backends": {"plateforme": {"type": "docker", "host": "tcp://93.184.216.34:2376", "volume": "pv"}}}`
 	if err := os.WriteFile(core.BackendsPath(), []byte(plat), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	own := filepath.Join(core.UsersDir(), "github-3333", "backends.yaml")
+	own := filepath.Join(core.UsersDir(), "github-3333", "backends.json")
 	_ = os.MkdirAll(filepath.Dir(own), 0o700)
-	if err := os.WriteFile(own, []byte("backends:\n  mien:\n    type: docker\n    host: tcp://93.184.216.35:2376\n    volume: v\n"), 0o600); err != nil {
+	if err := os.WriteFile(own, []byte(`{"backends": {"mien": {"type": "docker", "host": "tcp://93.184.216.35:2376", "volume": "v"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	raw, errMsg, res := ed255Do(t, s, "ccoupel", "configModel", map[string]any{"kind": "backends.yaml"})
@@ -43,7 +43,7 @@ func TestBackends14AdminEditeSesBackendsPasCeuxDeLaPlateforme(t *testing.T) {
 // Aucune méthode d'édition de la plateforme : l'ancienne sauvegarde du fichier de la plateforme (configSave backends.yaml) ne l'écrit plus, pour personne.
 func TestBackends14PasDEditeurPlateforme(t *testing.T) {
 	s := sp255Server(t)
-	plat := "backends:\n  plateforme:\n    type: docker\n    host: tcp://93.184.216.34:2376\n    volume: pv\n"
+	plat := `{"backends": {"plateforme": {"type": "docker", "host": "tcp://93.184.216.34:2376", "volume": "pv"}}}`
 	if err := os.WriteFile(core.BackendsPath(), []byte(plat), 0o600); err != nil {
 		t.Fatal(err)
 	}

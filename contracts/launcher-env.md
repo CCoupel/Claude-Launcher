@@ -1,5 +1,7 @@
 # Contrat — variables d'environnement et options du launcher (v6.3.0)
 
+> **[CHANGED v8.2.0, #408]** Les fichiers `backends.yaml` / `env.yaml` cités ici sont désormais des fichiers **logiques** : écrits en JSON (`backends.json`, `env.json`), lus en JSON, sinon convertis depuis le YAML. Règles : `config-json.md`.
+
 > **[v8.0.0 — PRÉVAUT]** `contracts/v8-regle-unique.md` remplace toute distinction admin / utilisateur de ce contrat :
 > une seule pile pour toutes les identités (`github-<id>`, `local-admin`, `local-<utilisateur>`), l'admin = identité +
 > capacités, `_admin` supprimé. Nouveau réglage d'identité du launcher natif : `IDENTITY` (`config.conf`),

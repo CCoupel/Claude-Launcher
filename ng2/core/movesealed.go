@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strings"
 )
 
 // MoveSealed : déplace un projet par l'interface fichiers ET relie son sceau d'approbation au nouveau chemin (réserve de la revue LOT-1.2 : le sceau est lié au chemin du
@@ -40,17 +41,20 @@ func MoveSealed(ctx context.Context, pf ProjectFiles, key []byte, uid, backend, 
 // sealedStateVia : fichiers d'environnement du projet, sceau brut, et sa validité pour le chemin actuel.
 func sealedStateVia(ctx context.Context, pf ProjectFiles, key []byte, uid, backend, cat, proj string) (files map[string][]byte, raw []byte, valid bool, err error) {
 	files = map[string][]byte{}
-	for _, f := range userEnvFiles {
-		b, rerr := pf.Read(ctx, cat, proj, userEnvDirName+"/"+f)
-		if errors.Is(rerr, fs.ErrNotExist) {
-			b, rerr = pf.Read(ctx, cat, proj, f)
-		}
-		switch {
-		case errors.Is(rerr, fs.ErrNotExist):
-		case rerr != nil:
-			return nil, nil, false, rerr // illisible : jamais « non approuvé » à tort ni déplacement à l'aveugle
-		default:
+	for _, base := range userEnvFiles {
+		for _, f := range userEnvNames(base) { // noms JSON et YAML : le JSON fait foi
+			b, rerr := pf.Read(ctx, cat, proj, userEnvDirName+"/"+f)
+			if errors.Is(rerr, fs.ErrNotExist) && strings.HasSuffix(f, ".yaml") {
+				b, rerr = pf.Read(ctx, cat, proj, f)
+			}
+			if errors.Is(rerr, fs.ErrNotExist) {
+				continue
+			}
+			if rerr != nil {
+				return nil, nil, false, rerr // illisible : jamais « non approuvé » à tort ni déplacement à l'aveugle
+			}
 			files[f] = b
+			break
 		}
 	}
 	raw, rerr := pf.Read(ctx, cat, proj, userEnvDirName+"/trust.json")

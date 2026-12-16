@@ -51,7 +51,7 @@ func (a *App) configOpen(kind core.ConfigKind, project string) (ConfigDoc, error
 	}
 	d := ConfigDoc{ConfigFile: f}
 	if f.Exists {
-		b, err := os.ReadFile(f.Path)
+		b, err := readCfgFile(kind, f.Path) // JSON ; un YAML qui n'a pas pu être converti se lit en mémoire
 		if err != nil {
 			return d, err
 		}
@@ -117,8 +117,13 @@ func (a *App) configSaveAs(web bool, kind core.ConfigKind, project, content, mti
 	if err != nil {
 		return nil, err
 	}
+	if kind != core.ConfConf {
+		if ps := core.JSONSyntaxProblems([]byte(content)); ps != nil { // l'éditeur de texte écrit du JSON : ligne de l'erreur (#408)
+			return map[string]any{"invalid": true, "problems": ps}, nil
+		}
+	}
 	if web && kind == core.ConfBackends {
-		old, _ := os.ReadFile(f.Path)
+		old, _ := readCfgFile(kind, f.Path)
 		if core.WebExposureChanged(old, []byte(content)) {
 			return map[string]any{"invalid": true, "problems": []core.ConfigProblem{{Severity: core.SevError, Message: errWebDesktopWeb}}}, nil
 		}
@@ -131,7 +136,7 @@ func (a *App) configSaveAs(web bool, kind core.ConfigKind, project, content, mti
 	}
 	cur := ""
 	before := ""
-	if b, rerr := os.ReadFile(f.Path); rerr == nil {
+	if b, rerr := readCfgFile(kind, f.Path); rerr == nil {
 		before = string(b) // pour `apply` : options dont la valeur effective change (#226)
 	}
 	if kind == core.ConfConf && before == "" && !f.Exists {
@@ -447,7 +452,7 @@ func (a *App) configApplyAs(web bool, kind core.ConfigKind, project, mtime strin
 		return nil, err
 	}
 	content := ""
-	if b, err := os.ReadFile(f.Path); err == nil {
+	if b, err := readCfgFile(kind, f.Path); err == nil {
 		content = string(b)
 	} else if !os.IsNotExist(err) {
 		return nil, err
@@ -499,7 +504,7 @@ func (a *App) backendTest(be core.BackendEntry) map[string]any {
 			Fix: "attendre la fin des tests en cours, puis recommencer"}}}
 	}
 	var pools []core.PoolEntry
-	if b, err := os.ReadFile(core.BackendsPath()); err == nil {
+	if b, err := core.ReadBackendsConf(core.BackendsPath()); err == nil {
 		if m, err := core.ReadBackendsModel(b); err == nil {
 			pools = m.Pools
 		}
@@ -593,3 +598,11 @@ func envRefused(blockers []string) map[string]any {
 
 // msgBackendFixed : refus d'un changement de backend d'un projet existant (admin et utilisateur : mêmes règles).
 const msgBackendFixed = "le backend d'un projet existant ne se change pas : crée un nouveau projet sur l'autre backend, puis supprime l'ancien"
+
+// readCfgFile : contenu d'un fichier de configuration — config.conf tel quel, les autres en JSON (ou YAML non converti, lu en mémoire).
+func readCfgFile(kind core.ConfigKind, path string) ([]byte, error) {
+	if kind == core.ConfConf {
+		return os.ReadFile(path)
+	}
+	return core.ReadConfFile(path, nil)
+}

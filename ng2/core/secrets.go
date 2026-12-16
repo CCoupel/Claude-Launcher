@@ -559,6 +559,7 @@ func SecretSetKnownHosts(backend, lines string, w SecretWrite) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	notifyBackendsChanged("")
 	return len(es), nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"claude-launcher-ng2/core"
 )
@@ -36,6 +37,14 @@ func ub16Start(t *testing.T) (s *px172, adminVault string) {
 		t.Fatal(err)
 	}
 	t.Setenv(core.SecretsDirVar, adminVault)
+	// isolation (#382, #405) : aucune passe de fond du compagnon (première, minute, déclenchée par une écriture de backends.yaml) ne tourne pendant ces tests ; elle lancerait
+	// des commandes du faux docker (ps de découverte via pushState) que les tests « aucune commande vers le backend » lisent. Les tests du compagnon règlent leurs délais eux-mêmes.
+	restore := [3]time.Duration{companionFirst.Set(time.Hour), companionEvery.Set(time.Hour), companionKickDelay.Set(time.Hour)}
+	t.Cleanup(func() {
+		companionFirst.Set(restore[0])
+		companionEvery.Set(restore[1])
+		companionKickDelay.Set(restore[2])
+	})
 	s = ed255Start(t) // alice = github-1111, bob = github-2222 (API GitHub factice de sp255Gh)
 	return s, adminVault
 }

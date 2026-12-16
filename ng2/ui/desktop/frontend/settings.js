@@ -1,10 +1,10 @@
 // ── Fenêtre « Réglages » (#118, LOT-3.1) ────────────────────────────────────
 // Configuration structurée du launcher, selon la maquette
 // docs/mockup/v6.1.0/ui/config_ui__interface_structuree.html (A : fenêtre
-// modale large à rubriques). Rubriques Backends, Pools, Défauts (backends.yaml)
+// modale large à rubriques). Rubriques Backends, Pools, Défauts (backends.json)
 // lues par configModel et écrites par configApply (liste de changements : les
 // commentaires du fichier sont conservés côté Go) ; les autres rubriques
-// renvoient pour l'instant à l'éditeur YAML (« Éditer en YAML »).
+// renvoient pour l'instant à l'éditeur JSON (« Éditer en JSON »).
 // Chargé après app.js : utilise ses globales (el, $, call, flash, openModal,
 // closeModal, configEditor, prefs, setFontSize, S).
 const ST = {
@@ -40,7 +40,7 @@ const stPjPageOf = (focus) => PJ_ANCHOR_PAGE[focus] || (/^pjopt/.test(focus || '
 const ST_COMMON_KEYS = new Set(['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT', 'CLAUDE_OPTIONS', 'CLAUDE_DISABLE_MOUSE', 'CLAUDE_EXPERIMENTAL_TEAMS', 'EXTRA_ENVS', 'RESUME_MODE', 'RESUME_MAX_AGE_H',
   'ATTENTION_NOTIFY', 'TEAM_HIDE_IDLE_ENABLED', 'TEAM_HIDE_IDLE', 'LAYOUT_2ROW_LEADER_PCT', 'LAYOUT_3ROW_LEADER_NUM', 'LAYOUT_3ROW_MID_NUM', 'LAYOUT_3ROW_DEN', 'CTR_STOP_ON_EXIT', 'USAGE_REFRESH_SEC']); // IDENTITY : clé de POSTE (page Administration › Plateforme), jamais commune
 const ST_KIND = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf', plateforme: 'config.conf', comptes: 'registry.json', conteneurs: 'env.yaml', poste: 'backends.yaml', maquettes: 'backends.yaml', web: 'backends.yaml', projet: 'project-env' };
-const ST_FILE = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf (réglages communs)', plateforme: 'config.conf (réservé à la plateforme)', comptes: 'users/registry.json (registre des comptes)', conteneurs: 'env.yaml (launcher)', poste: 'backends.yaml → hubs.<machine> ; desktop-ui.json', maquettes: 'backends.yaml → hubs.<machine>.browser_server, browser_paths, browser_device', web: 'backends.yaml → hubs.<machine>.desktop_web', 'pj-aff': 'config.conf · projects.json', 'pj-exe': 'projects.json · objet du projet', 'pj-env': '.claude-launcher/env.yaml du projet' };
+const ST_FILE = { backends: 'backends.json', pools: 'backends.json', defauts: 'backends.json', launcher: 'config.conf (réglages communs)', plateforme: 'config.conf (réservé à la plateforme)', comptes: 'users/registry.json (registre des comptes)', conteneurs: 'env.json (launcher)', poste: 'backends.json → hubs.<machine> ; desktop-ui.json', maquettes: 'backends.json → hubs.<machine>.browser_server, browser_paths, browser_device', web: 'backends.json → hubs.<machine>.desktop_web', 'pj-aff': 'config.conf · projects.json', 'pj-exe': 'projects.json · objet du projet', 'pj-env': '.claude-launcher/env.json du projet' };
 
 const stClone = (o) => JSON.parse(JSON.stringify(o));
 // Toute modification du brouillon efface un refus d'enregistrement : le serveur rejugera au prochain essai. Sans cela les
@@ -108,7 +108,7 @@ async function openSettings(project, page, focus) {
     if (!ST.on) return; ST.loading = false;
     accRefresh(); // pastille « en attente » du rail (mode serveur, admin)
     if (wantBackend) { const i = ((ST.draft && ST.draft.backends) || []).findIndex((b) => b.name === wantBackend); if (i >= 0) ST.sel.backend = i; } // « Voir le backend » : par nom exact
-    // lecture impossible dans l'espace de l'utilisateur : repli direct sur l'éditeur YAML (pas d'impasse)
+    // lecture impossible dans l'espace de l'utilisateur : repli direct sur l'éditeur JSON (pas d'impasse)
     if (!ST.draft) { stText('backends.yaml'); return; }
     stRender();
   });
@@ -283,7 +283,7 @@ function stRenderRail() {
       r.appendChild(it);
     }
   }
-  $('stpath').textContent = stIsPj(ST.page) ? 'options du projet' : ST.page === 'launcher' ? 'config.json › conf + coffre' : ST.page === 'conteneurs' ? 'env.yaml (ton espace)' : (ST_FILE[ST.page] || '');
+  $('stpath').textContent = stIsPj(ST.page) ? 'options du projet' : ST.page === 'launcher' ? 'config.json › conf + coffre' : ST.page === 'conteneurs' ? (stAdmin() ? 'env.json (launcher : commun à la plateforme)' : 'env.json (ton espace)') : (ST_FILE[ST.page] || '');
 }
 
 function stRenderFoot() {
@@ -314,7 +314,7 @@ function stRenderFoot() {
     left.appendChild(el('span', 't-green', '✓ valide'));
     if (!ch.length) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé sans raison affichée
   }
-  const txt = el('button', 'btn', 'Éditer en YAML'); txt.onclick = () => stText(ST_KIND[ST.page]);
+  const txt = el('button', 'btn', 'Éditer en JSON'); txt.onclick = () => stText(ST_KIND[ST.page]);
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
   save.disabled = !ch.length || errs > 0 || !ST.draft || !stEditable();
@@ -403,9 +403,9 @@ async function stText(kind) {
   if (stDirty() && !confirm('Abandonner les modifications non enregistrées de cette fenêtre ?')) return;
   const project = ST.project, from = ST.page;
   // l'éditeur peut être indisponible dans cet espace : message propre dans la fenêtre des réglages, jamais d'exception ni de fenêtre perdue
-  try { await call('configFiles', { path: project || '' }); } catch (e) { flash('⚠ Éditeur YAML : ' + stErrText(e)); return; }
+  try { await call('configFiles', { path: project || '' }); } catch (e) { flash('⚠ Éditeur JSON : ' + stErrText(e)); return; }
   stClose(true);
-  try { await configEditor(project, kind || ''); } catch (e) { flash('⚠ Éditeur YAML : ' + stErrText(e)); await openSettings(project, from); return; } // fenêtre des réglages rouverte : jamais perdue
+  try { await configEditor(project, kind || ''); } catch (e) { flash('⚠ Éditeur JSON : ' + stErrText(e)); await openSettings(project, from); return; } // fenêtre des réglages rouverte : jamais perdue
   CE.fromPage = from; // retour « ← Réglages » sur la rubrique d'où l'on vient
 }
 
@@ -486,7 +486,7 @@ function stRenderPage(soft) {
   if (typeof eyesHide === 'function') eyesHide(); // #227 : changement de rubrique / nouveau rendu = valeurs re-masquées
   p.textContent = '';
   if (ST.loading && stEditable()) { p.appendChild(el('p', 'dim', 'Chargement…')); return; }
-  if (!ST.draft && stEditable()) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + ((ST.loadProblems[0] || {}).message || 'erreur') + ' — utiliser « Éditer en YAML ».')); return; }
+  if (!ST.draft && stEditable()) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + ((ST.loadProblems[0] || {}).message || 'erreur') + ' — utiliser « Éditer en JSON ».')); return; }
   const fn = { backends: stPageBackends, pools: stPagePools, defauts: stPageDefaults, launcher: stPageConf, plateforme: stPageConf, comptes: stPageComptes, conteneurs: stPageEnv, poste: stPageHub, maquettes: stPageMaq, web: stPageWeb, 'pj-aff': stPageProjet, 'pj-exe': stPageProjet, 'pj-env': stPageProjet }[ST.page];
   fn(p);
   p.scrollTop = top;
@@ -1181,10 +1181,10 @@ function stPageDefaults(p) {
   ni.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
   add.append(ni, stBtn('+ Ajouter', doAdd)); a.appendChild(add);
   g.appendChild(stBox('Exécution', a));
-  // navigateur : affiché, modifiable en YAML (rubrique « Ce poste » au sous-lot suivant)
+  // navigateur : affiché, modifiable en JSON (rubrique « Ce poste » au sous-lot suivant)
   const n = el('div');
   const bs = (d.defaults.browser_server) || null, bp = (d.defaults.browser_paths) || [];
-  n.appendChild(el('p', 'note', 'Défaut de tous les postes, utilisé quand « Ce poste » ne définit rien. Modifiable pour l\'instant par « Éditer en YAML ».'));
+  n.appendChild(el('p', 'note', 'Défaut de tous les postes, utilisé quand « Ce poste » ne définit rien. Modifiable pour l\'instant par « Éditer en JSON ».'));
   n.appendChild(stForm([['Serveur web', el('span', 'm', bs && bs.listen ? bs.listen : '(défaut)')], ['URL publiée', el('span', 'm', bs && bs.url ? bs.url : '(déduite)')]]));
   n.appendChild(el('p', 'stsub', 'Chemins pour le navigateur'));
   if (bp.length) {
@@ -1418,7 +1418,7 @@ function docFoot(f, id) {
     if (res.warn) left.appendChild(el('span', 't-orange', ' ⚠ ' + res.warn)); // enregistré avec avertissement (ex. backend injoignable)
   } else if (D.loading) left.appendChild(el('span', 'dim', 'Chargement…'));
   else left.appendChild(el('span', 't-green', '✓ valide'));
-  const txt = el('button', 'btn', 'Éditer en YAML'); txt.onclick = () => stText(ST_KIND[ST.page]);
+  const txt = el('button', 'btn', 'Éditer en JSON'); txt.onclick = () => stText(ST_KIND[ST.page]);
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
   const n = docChanges(id).length;
@@ -1433,7 +1433,7 @@ function docPage(p, id, title, intro, build) {
   const D = ST.docs[id];
   p.append(el('h4', '', title), el('p', 'ex', intro));
   if (!D || D.loading) { p.appendChild(el('p', 'dim', 'Chargement…')); return; }
-  if (D.err) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + D.err + ' — utiliser « Éditer en YAML ».')); return; }
+  if (D.err) { p.appendChild(el('div', 't-red', 'Lecture impossible : ' + D.err + ' — utiliser « Éditer en JSON ».')); return; }
   build(D);
 }
 
@@ -1442,7 +1442,7 @@ function confField(D, x) {
   const touch = (v) => { d.v[x.key] = v; d.reset[x.key] = false; };
   let node;
   if (!x.editable) {
-    node = el('span', 'dim', 'forme non reconnue' + (x.why ? ' (' + x.why + ')' : '') + ' : à modifier par « Éditer en YAML »');
+    node = el('span', 'dim', 'forme non reconnue' + (x.why ? ' (' + x.why + ')' : '') + ' : à modifier par « Éditer en JSON »');
     return node;
   }
   if (x.type === 'secret') {
@@ -1565,8 +1565,8 @@ function stPageConf(p) {
     if (!platform && !clDone) stPageClaudeUser(p);
     if (platform && (D.model.unrecognized || []).length) {
       const b = el('div');
-      b.append(el('p', 'note', 'Variables de config.conf écrites sous une forme non reconnue (boucle, eval, +=, valeur composée…) : elles sont conservées telles quelles et ne se modifient que dans l\'éditeur YAML.'), el('p', 'm', D.model.unrecognized.join(', ')));
-      b.appendChild(stBtn('Éditer en YAML', () => stText('config.conf')));
+      b.append(el('p', 'note', 'Variables de config.conf écrites sous une forme non reconnue (boucle, eval, +=, valeur composée…) : elles sont conservées telles quelles et ne se modifient que dans l\'éditeur JSON.'), el('p', 'm', D.model.unrecognized.join(', ')));
+      b.appendChild(stBtn('Éditer en JSON', () => stText('config.conf')));
       p.appendChild(stBox('Non modifiables ici', b));
     }
   });
@@ -1606,7 +1606,7 @@ function stPageEnv(p) {
     const nt = PKG_NOTE(D.d.note), box = el('div');
     if (nt) box.appendChild(nt);
     box.appendChild(stForm(f));
-    p.appendChild(stBox('Outillage du launcher', box, el('span', 'dim', 'env.yaml (launcher)')));
+    p.appendChild(stBox('Outillage du launcher', box, el('span', 'dim', 'env.json (launcher)')));
     { const ff = tmRows(t, () => stRenderFoot()); p.appendChild(stBox('Délais du démarrage', stForm(ff), el('span', 'dim', 'secondes'))); }
   });
 }
@@ -1731,9 +1731,9 @@ function stPageHub(p) {
   const title = 'Ce poste' + (D0 && D0.model ? ' — ' + D0.model.hub : '');
   docPage(p, 'hub', title, 'Réglages propres à cette machine. Les autres postes ne sont pas touchés.', (D) => {
     const m = D.model, d = D.d, t = d.txt, f = d.f;
-    if (!m.present) p.appendChild(el('p', 'note', 'Aucune section pour ce poste dans backends.yaml : elle sera créée à l\'enregistrement.'));
+    if (!m.present) p.appendChild(el('p', 'note', 'Aucune section pour ce poste dans backends.json : elle sera créée à l\'enregistrement.'));
     const eff = m.effective || {}, over = Object.keys(eff).filter((k) => eff[k] && !HUB_EFF.includes(k));
-    if (over.length) p.appendChild(el('p', 't-yellow', '⚠ Surcharges propres au système (' + m.goos + ') : ' + over.map((k) => k + ' (' + eff[k] + ')').join(', ') + ' — la valeur commune ci-dessous est ignorée sur ce poste pour ces clés ; la surcharge se modifie par « Éditer en YAML ».'));
+    if (over.length) p.appendChild(el('p', 't-yellow', '⚠ Surcharges propres au système (' + m.goos + ') : ' + over.map((k) => k + ' (' + eff[k] + ')').join(', ') + ' — la valeur commune ci-dessous est ignorée sur ce poste pour ces clés ; la surcharge se modifie par « Éditer en JSON ».'));
     const ovHint = (k) => (eff[k] ? '⚠ surchargé par le système ' + eff[k] : '');
     // affichage
     const inp = el('input', 'stin w'); inp.type = 'number'; inp.min = MIN_FONT; inp.max = MAX_FONT; inp.value = FONT_SIZE;
@@ -1767,7 +1767,7 @@ function stPageHub(p) {
     if (ovs.length) {
       const b = el('div');
       for (const os of ovs) b.appendChild(el('p', 'm', os + ' : ' + ((m.overrides[os].keys) || []).join(', ')));
-      b.appendChild(el('p', 'note', 'Surcharges propres à un système : lecture seule ici, à modifier par « Éditer en YAML ».'));
+      b.appendChild(el('p', 'note', 'Surcharges propres à un système : lecture seule ici, à modifier par « Éditer en JSON ».'));
       p.appendChild(stBox('Surcharges par système', b));
     }
   });
@@ -1990,11 +1990,11 @@ function stPageProjet(p) {
     }
   }
   const envRight = el('span', 'dim', r.envPath ? r.envPath.split(/[\\/]/).slice(-2).join('/') + (r.envExists || r.envUnreadable === true ? '' : ' (absent : créé à l\'enregistrement)') : '');
-  if (stAdmin()) { const txt = el('button', 'btn sm', 'Éditer en YAML'); txt.id = 'pjf-yaml'; txt.onclick = () => stText('project-env'); envRight.append(' ', txt); } // capacité admin (v7.2.0 : « admin seul »), web et fenêtre native ; ex-bouton du pied et ex-entrée du menu (#343)
+  if (stAdmin()) { const txt = el('button', 'btn sm', 'Éditer en JSON'); txt.id = 'pjf-yaml'; txt.onclick = () => stText('project-env'); envRight.append(' ', txt); } // capacité admin (v7.2.0 : « admin seul »), web et fenêtre native ; ex-bouton du pied et ex-entrée du menu (#343)
   S['pj-env'].appendChild(stBox('Environnement du conteneur', env, envRight));
   // Aperçu fusionné
   const mg = el('div', 'pjmerged'); mg.id = 'pjmerged';
-  const leg = el('p', 'note', ''); leg.append(el('span', 'mg-template', '■ apporté par env-template.yaml'), ' (non modifiable ici) · ', el('span', 'mg-common', '■ commun (Mes paramètres › Conteneurs)'), ' · le reste vient du projet.' + (r.hasTemplate ? '' : ' (aucun env-template.yaml pour ce projet)'));
+  const leg = el('p', 'note', ''); leg.append(el('span', 'mg-template', '■ apporté par env-template'), ' (non modifiable ici) · ', el('span', 'mg-common', '■ commun (Mes paramètres › Conteneurs)'), ' · le reste vient du projet.' + (r.hasTemplate ? '' : ' (aucun env-template.yaml pour ce projet)'));
   const box = el('div'); box.append(mg, leg);
   S['pj-env'].appendChild(stBox('Environnement fusionné — aperçu en lecture seule', box));
   p.appendChild(S[stIsPj(ST.page) ? ST.page : 'pj-aff']); // attaché avant le rendu de l'aperçu et le focus
@@ -2162,7 +2162,7 @@ function pjFoot(f) {
   const errs = probs.filter((x) => x.severity === 'error').length;
   const res = pj && pj.res;
   if (res && res.conflict) {
-    left.append(el('span', 't-orange', 'env.yaml a changé sur le disque depuis son ouverture. '));
+    left.append(el('span', 't-orange', 'env.json a changé sur le disque depuis son ouverture. '));
     const rel = el('button', 'btn sm', 'Recharger (perdre mes modifications)'); rel.onclick = async () => { await pjLoad(); stRender(); };
     const ow = el('button', 'btn sm danger', 'Écraser avec ma version'); ow.onclick = () => { pj.mtime = res.mtime; pj.res = null; pjSave(); };
     left.append(rel, ow);
@@ -2184,7 +2184,7 @@ function pjFoot(f) {
   save.title = errs ? 'Corriger les erreurs avant d\'enregistrer' : !dirty ? 'aucun changement' : '';
   if (!dirty && !errs) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé muet
   save.onclick = () => pjSave();
-  f.append(left, el('span', 'sp'), cancel, save); // « Éditer en YAML » : dans la boîte Environnement du conteneur (admin), #343
+  f.append(left, el('span', 'sp'), cancel, save); // « Éditer en JSON » : dans la boîte Environnement du conteneur (admin), #343
 }
 
 async function pjSave() {
@@ -2202,7 +2202,7 @@ async function pjSave() {
   pj.saving = false;
   if (pjOptHandle(r, arg)) return; // options : refus par champ / recréation à confirmer
   if (!r.ok && ((r.env && r.env.saved) || r.colorSaved)) { // résultat partiel : env.yaml et/ou couleur écrits, la suite a échoué — relire (nouvelle date) et dire quoi
-    const done = [(r.env && r.env.saved) ? 'env.yaml' : '', r.colorSaved ? 'config.conf (couleur / mise en page)' : ''].filter(Boolean).join(' et ');
+    const done = [(r.env && r.env.saved) ? 'env.json' : '', r.colorSaved ? 'config.conf (couleur / mise en page)' : ''].filter(Boolean).join(' et ');
     const msg = (r.msg || 'refusé') + ' — ' + done + ' enregistré' + (done.includes(' et ') ? 's' : '') + '.';
     await pjLoad();
     if (ST.pj) ST.pj.res = { msg };

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -32,17 +33,20 @@ func declared(m BackendsModel) []BackendEntry {
 	return out
 }
 
-// critical : aucune modification = même modèle et mêmes commentaires ; une
-// seconde application à la sortie de la première ne change plus rien.
+// critical : aucune modification = même modèle ; une seconde application à la sortie
+// de la première ne change plus rien. v8.2.0 (#408) : sortie JSON, les commentaires YAML ne sont plus conservés.
 func TestApplyNoChangeIsStable(t *testing.T) {
 	once := apply(t, modelSample)
 	if !reflect.DeepEqual(modelOf(t, once), modelOf(t, modelSample)) {
 		t.Fatalf("modèle changé par une application vide :\n%s", once)
 	}
-	for _, c := range []string{"# Backends de la maison — ne pas toucher aux IP", "# machines du labo", "# le principal",
-		"# docker distant", "# IP fixe", "# cluster", "# présélection"} {
-		if !strings.Contains(once, c) {
-			t.Errorf("commentaire %q perdu par une application vide", c)
+	var js map[string]any
+	if err := json.Unmarshal([]byte(once), &js); err != nil {
+		t.Fatalf("la sortie est du JSON : %v\n%s", err, once)
+	}
+	for _, k := range []string{"pools", "backends", "defaults", "images"} {
+		if _, ok := js[k]; !ok {
+			t.Errorf("section %q perdue par une application vide", k)
 		}
 	}
 	if twice := apply(t, once); twice != once {
@@ -50,7 +54,7 @@ func TestApplyNoChangeIsStable(t *testing.T) {
 	}
 	// set d'une valeur identique : modèle identique
 	same := apply(t, modelSample, ConfigChange{Op: "set", At: []string{"defaults", "backend"}, Value: "srv1-docker"})
-	if !reflect.DeepEqual(modelOf(t, same), modelOf(t, modelSample)) || !strings.Contains(same, "# présélection") {
+	if !reflect.DeepEqual(modelOf(t, same), modelOf(t, modelSample)) || !strings.Contains(same, `"backend": "srv1-docker"`) {
 		t.Errorf("set identique :\n%s", same)
 	}
 }
@@ -128,8 +132,8 @@ func TestApplyWindowsLineEndings(t *testing.T) {
 			continue
 		}
 		s := string(out)
-		if !strings.Contains(s, "# IP fixe") || !strings.Contains(s, "# machines du labo") || !strings.Contains(s, "x:2") {
-			t.Errorf("%s : commentaire ou valeur perdus :\n%s", name, s)
+		if !strings.Contains(s, `192.168.1.211`) || !strings.Contains(s, `"labo"`) || !strings.Contains(s, `"x:2"`) {
+			t.Errorf("%s : section ou valeur perdues :\n%s", name, s)
 		}
 		if HasErrors(ValidateConfig(ConfBackends, out)) {
 			t.Errorf("%s : invalide : %v", name, ValidateConfig(ConfBackends, out))
@@ -152,8 +156,8 @@ func TestDuplicateBackend(t *testing.T) {
 	if !reflect.DeepEqual(a, b) || !reflect.DeepEqual(a, src) {
 		t.Errorf("copie ≠ original : %+v / %+v / %+v", a, b, src)
 	}
-	if !strings.Contains(out, "# IP fixe") {
-		t.Error("commentaire de l'original perdu")
+	if !strings.Contains(out, `"tcp://192.168.1.211:2375"`) {
+		t.Error("l'original est perdu")
 	}
 	if HasErrors(ValidateConfig(ConfBackends, []byte(out))) {
 		t.Errorf("invalide : %v", ValidateConfig(ConfBackends, []byte(out)))
@@ -181,14 +185,14 @@ func TestDeleteReferencedIsRefusedByValidation(t *testing.T) {
 	}
 }
 
-// Renommer un backend : même place, commentaires accrochés conservés.
+// Renommer un backend : même place, contenu conservé (les commentaires ne survivent plus : JSON, #408).
 func TestRenameKeepsPositionAndComments(t *testing.T) {
 	out := apply(t, modelSample, ConfigChange{Op: "rename", At: []string{"backends", "srv1-docker"}, Value: "principal"})
 	m := declared(modelOf(t, out))
 	if len(m) != 3 || m[0].Name != "principal" || m[1].Name != "lab" {
 		t.Fatalf("ordre après renommage : %+v", m)
 	}
-	if !strings.Contains(out, "# le principal") || !strings.Contains(out, "# IP fixe") {
-		t.Errorf("commentaires perdus :\n%s", out)
+	if !strings.Contains(out, `"tcp://192.168.1.211:2375"`) || strings.Contains(out, `"srv1-docker": {`) {
+		t.Errorf("contenu du backend renommé perdu :\n%s", out)
 	}
 }

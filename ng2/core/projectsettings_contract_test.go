@@ -123,8 +123,8 @@ mounts:
   - {path: /rw, ro: false}
 `
 
-// env.yaml : un élément retiré d'une liste n'emporte pas les commentaires des
-// autres ; les clés inconnues et les commentaires de tête survivent ; un montage
+// env.yaml : un élément retiré d'une liste n'emporte pas les autres ; les clés
+// inconnues survivent (les commentaires YAML non : sortie JSON, #408) ; un montage
 // sans `ro` reste sans `ro` (lecture seule par défaut, pas un `ro` explicite).
 func TestApplyProjectEnvKeepsCommentsAndUnknownKeys(t *testing.T) {
 	out, err := ApplyConfigChanges(ConfProjectEnv, []byte(envComments), []ConfigChange{
@@ -133,14 +133,13 @@ func TestApplyProjectEnvKeepsCommentsAndUnknownKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(out)
-	for _, want := range []string{"# environnement de alpha — ne pas retirer", "# clé inconnue du formulaire", "garde:",
-		"# socle", "# recherche", "# json", "bat"} {
+	for _, want := range []string{`"x_custom"`, `"garde"`, `"docker.io/library/debian:12"`, `"ripgrep"`, `"jq"`, `"bat"`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("%q perdu :\n%s", want, s)
 		}
 	}
-	if strings.Contains(s, "# fichiers") || strings.Contains(s, "- fd") {
-		t.Errorf("l'élément retiré (et son commentaire) est resté :\n%s", s)
+	if strings.Contains(s, `"fd"`) {
+		t.Errorf("l'élément retiré est resté :\n%s", s)
 	}
 	m, err := ReadEnvModel(out)
 	if err != nil || !reflect.DeepEqual(m.Packages, []string{"ripgrep", "jq", "bat"}) || m.Image != "docker.io/library/debian:12" {

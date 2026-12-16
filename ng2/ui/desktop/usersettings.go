@@ -31,6 +31,11 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	if !found {
 		return refusal("", "invalid", "projet introuvable sur le backend"), nil
 	}
+	if len(in.Changes) == 0 { // lecture d'affichage (projet ouvert ou fermé) : première lecture = conversion (contrat §3.3) ; une conversion n'approuve jamais rien, un projet approuvé le reste
+		if k, kerr := u.sp.ApprovalKey(); kerr == nil {
+			e.ConvertUserEnv(k, p.Category, p.Project)
+		}
+	}
 	opts, _ := u.optionsSettings(a)
 	names := []string{}
 	if _, bs, lerr := u.engines(); lerr == nil {
@@ -61,7 +66,7 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	s := core.ProjectSettings{Assigned: true, Backend: p.Backend, Backends: names, Image: p.Image, Images: images,
 		Color: u.colorFor(pid, p.Project), ColorAuto: !explicitColor, Palette: cfg.Palette, Layout: cfg.LayoutOf(pid), LayoutAuto: !explicitLayout, Layouts: core.LayoutChoices(),
 		HideIdle: cfg.HideIdleModeOf(pid), Problems: []core.ConfigProblem{}, Merged: []core.MergedLine{},
-		EnvPath: core.UserEnvPathOf(p.Category, p.Project, "env.yaml"), TemplatePath: core.UserEnvPathOf(p.Category, p.Project, "env-template.yaml"),
+		EnvPath: core.UserEnvPathOf(p.Category, p.Project, "env.json"), TemplatePath: core.UserEnvPathOf(p.Category, p.Project, "env-template.json"),
 		ImageOutOfList: outOfList, ImageDefault: imageDefault}
 	if outOfList {
 		s.Problems = append(s.Problems, core.ConfigProblem{Severity: core.SevError, Message: "image « " + p.Image + " » retirée de ta liste d'images : rajoute-la (Réglages › Défauts) ou choisis une autre image du projet"})
@@ -109,10 +114,10 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 			state := "accepted"
 			cur := map[string][]byte{}
 			if hasP {
-				cur["env.yaml"] = proj
+				cur["env.json"] = proj
 			}
 			if s.HasTemplate {
-				cur["env-template.yaml"] = tpl
+				cur["env-template.json"] = tpl
 			}
 			if e.CheckUserEnvApproved(key, p.Category, p.Project, cur) != nil {
 				state = "pending"
@@ -188,20 +193,30 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 	}
 	// LOT-2.2 : écriture par le compagnon, projet ouvert ou fermé (jamais de démarrage) ; condensé attendu = celui du fichier lu juste avant
 	write := func() map[string]any {
+		// conflit contrôlé sur le fichier TEL QUE L'INTERFACE L'A LU (YAML non converti compris), avant la conversion (#408)
+		pre, ferr := e.UserEnvFiles(p.Category, p.Project)
+		if ferr != nil {
+			return map[string]any{"ok": false, "msg": core.ScrubMessage(ferr.Error())}
+		}
+		proj0, _, hasP0 := core.UserEnvPick(pre, "env")
+		cur0 := core.UserEnvToken(proj0, hasP0)
+		if mtime != "" && mtime != cur0 || mtime == "" && hasP0 && in.Env != nil {
+			return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur0}, "msg": "le fichier env.yaml a été modifié ailleurs depuis son chargement : recharge les réglages"}
+		}
+		if k, kerr := u.sp.ApprovalKey(); kerr == nil {
+			e.ConvertUserEnv(k, p.Category, p.Project) // YAML seul : converti d'abord, l'approbation suit (#408)
+		}
 		oldFiles, ferr := e.UserEnvFiles(p.Category, p.Project)
 		if ferr != nil {
 			return map[string]any{"ok": false, "msg": core.ScrubMessage(ferr.Error())}
 		}
-		proj, hasP := oldFiles["env.yaml"]
-		tpl := oldFiles["env-template.yaml"]
+		proj, _, hasP := core.UserEnvPick(oldFiles, "env")
+		tpl, _, _ := core.UserEnvPick(oldFiles, "env-template")
 		var sealKey []byte
 		if k, kerr := u.sp.ApprovalKey(); kerr == nil && e.CheckUserEnvApproved(k, p.Category, p.Project, oldFiles) == nil {
 			sealKey = k // approuvé avant l'enregistrement : le nouveau contenu est celui que l'utilisateur vient d'écrire, il est re-scellé ; sinon (fichier modifié hors interface) l'approbation reste à donner
 		}
 		cur := core.UserEnvToken(proj, hasP)
-		if mtime != "" && mtime != cur || mtime == "" && hasP && in.Env != nil {
-			return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "le fichier env.yaml a été modifié ailleurs depuis son chargement : recharge les réglages"}
-		}
 		base := proj
 		if !hasP && p.Image != "" { // projet sans env.yaml : le fichier est créé avec l'image courante du projet (comme celui que l'admin écrit à la création)
 			base = []byte("image: " + p.Image + "\n")
@@ -224,13 +239,17 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		note := "env.yaml enregistré dans ton projet ; son approbation sera redemandée à la prochaine ouverture"
 		sealed := false
 		if sealKey != nil {
-			nf := map[string][]byte{"env.yaml": out}
-			if t, ok := oldFiles["env-template.yaml"]; ok {
-				nf["env-template.yaml"] = t
-			}
-			if aerr := e.ApproveUserEnv(sealKey, p.Category, p.Project, nf); aerr == nil {
-				sealed = true
-				note = "env.yaml enregistré dans ton projet ; appliqué à la prochaine ouverture (redémarrage proposé si une session est ouverte)"
+			if jout, jerr := core.EnvJSONForSeal(out); jerr != nil {
+				note = "env.json enregistré dans ton projet ; son approbation est à redonner (contenu non scellable : " + core.ScrubMessage(jerr.Error()) + ")" // rien n'est scellé
+			} else {
+				nf := map[string][]byte{"env.json": jout}
+				if t, tn, ok := core.UserEnvPick(oldFiles, "env-template"); ok {
+					nf[tn] = t
+				}
+				if aerr := e.ApproveUserEnv(sealKey, p.Category, p.Project, nf); aerr == nil {
+					sealed = true
+					note = "env.yaml enregistré dans ton projet ; appliqué à la prochaine ouverture (redémarrage proposé si une session est ouverte)"
+				}
 			}
 		}
 		u.invalidate()

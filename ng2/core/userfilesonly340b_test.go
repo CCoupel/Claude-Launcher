@@ -110,8 +110,8 @@ func TestWriteUserEnvMigratesRootFirst338(t *testing.T) {
 	if _, ok := f.read("env.yaml"); ok {
 		t.Error("env.yaml toujours à la racine après l'écriture")
 	}
-	if b, _ := f.read(".claude-launcher/env.yaml"); b != "packages: [neuf]\n" {
-		t.Errorf(".claude-launcher/env.yaml = %q", b)
+	if b, _ := f.read(".claude-launcher/env.json"); !strings.Contains(b, `"neuf"`) { // #408 : JSON
+		t.Errorf(".claude-launcher/env.json = %q", b)
 	}
 }
 

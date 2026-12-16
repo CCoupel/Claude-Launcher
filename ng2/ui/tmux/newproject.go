@@ -876,7 +876,7 @@ func (m model) renderTrust(w int) string {
 	put("  ", t.Source)
 	sb.WriteString("\n")
 	if f.trustRaw {
-		for _, name := range []string{"env.yaml", "env-template.yaml"} {
+		for _, name := range []string{"env-template.json", "env-template.yaml", "env.json", "env.yaml"} {
 			if txt := t.Files[name]; txt != "" {
 				sb.WriteString(" " + core.Cyan.Render(name) + "\n")
 				put("  ", txt)

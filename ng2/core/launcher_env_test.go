@@ -23,7 +23,10 @@ func TestLauncherEnv(t *testing.T) {
 		t.Fatalf("sans launcher : %v %+v", err, full)
 	}
 
-	write := func(s string) { _ = os.WriteFile(filepath.Join(cfg, "env.yaml"), []byte(s), 0o644) }
+	write := func(s string) {
+		_ = os.Remove(filepath.Join(cfg, "env.json")) // le JSON converti fait foi (#408) : chaque écriture est un YAML neuf
+		_ = os.WriteFile(filepath.Join(cfg, "env.yaml"), []byte(s), 0o644)
+	}
 	write("packages: [python3, git]\npackages_by_manager: {apt: [jq], apk: [py3-pip]}\nsetup: [\"echo launcher\"]\non_start: [\"echo l-start\"]\n")
 	full, err = LoadEnvFull(proj)
 	if err != nil {

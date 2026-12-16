@@ -47,7 +47,21 @@ func (e ErrUserEnvNotApproved) Error() string {
 	return "l'environnement du projet n'est pas approuvé"
 }
 
-var userEnvFiles = []string{"env.yaml", "env-template.yaml"}
+// userEnvFiles : fichiers d'environnement d'un projet d'utilisateur (nom de base) ; le JSON fait foi, le YAML se lit tant qu'il n'est pas converti (#408).
+var userEnvFiles = []string{"env", "env-template"}
+
+// userEnvNames : noms possibles d'un fichier d'environnement, par priorité (JSON, YAML).
+func userEnvNames(base string) []string { return []string{base + ".json", base + ".yaml"} }
+
+// UserEnvPick : le fichier d'environnement de base « env » ou « env-template » dans files (JSON d'abord, YAML sinon) et son nom.
+func UserEnvPick(files map[string][]byte, base string) (b []byte, name string, ok bool) {
+	for _, n := range userEnvNames(base) {
+		if v, found := files[n]; found {
+			return v, n, true
+		}
+	}
+	return nil, "", false
+}
 
 const maxUserEnvFile = 64 << 10
 
@@ -69,19 +83,22 @@ func UserEnvPathOf(cat, name, f string) string {
 func (e Engine) UserEnvFiles(cat, name string) (map[string][]byte, error) {
 	dir := UserProjectDir(cat, name)
 	files := map[string][]byte{}
-	for _, f := range userEnvFiles {
-		b, ok, rerr := e.readUserFile(UserEnvPathOf(cat, name, f), maxUserEnvFile)
-		if rerr == nil && !ok {
-			b, ok, rerr = e.readUserFile(dir+"/"+f, maxUserEnvFile)
-		}
-		if rerr != nil {
-			return nil, rerr
-		}
-		if ok {
-			if len(b) > maxUserEnvFile {
-				return nil, fmt.Errorf("%s : fichier trop gros (64 Kio au plus)", f)
+	for _, base := range userEnvFiles {
+		for _, f := range userEnvNames(base) {
+			b, ok, rerr := e.readUserFile(UserEnvPathOf(cat, name, f), maxUserEnvFile)
+			if rerr == nil && !ok && strings.HasSuffix(f, ".yaml") {
+				b, ok, rerr = e.readUserFile(dir+"/"+f, maxUserEnvFile) // emplacement des versions antérieures à #328 (YAML seulement)
 			}
-			files[f] = b
+			if rerr != nil {
+				return nil, rerr
+			}
+			if ok {
+				if len(b) > maxUserEnvFile {
+					return nil, fmt.Errorf("%s : fichier trop gros (64 Kio au plus)", f)
+				}
+				files[f] = b
+				break // le JSON fait foi : le YAML à côté est ignoré
+			}
 		}
 	}
 	return files, nil
@@ -127,8 +144,8 @@ func (e Engine) ApproveUserEnv(key []byte, cat, name string, files map[string][]
 func userEnvFromFiles(files map[string][]byte) (EnvSpec, error) {
 	var p, t EnvSpec
 	var err error
-	pb, hasP := files["env.yaml"]
-	tb, hasT := files["env-template.yaml"]
+	pb, _, hasP := UserEnvPick(files, "env")
+	tb, _, hasT := UserEnvPick(files, "env-template")
 	if hasP {
 		if p, err = parseEnvFileStrict(pb, envFile); err != nil {
 			return p, err
@@ -384,6 +401,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		e.ClearFail(cat, name) // déjà prêt : la cause du dernier échec est périmée
 	}
 	e.migrateUserEnv(cat, name, out) // env.yaml seulement à la racine (versions ≤ 7.1.1.6) → .claude-launcher/ (#338)
+	e.ConvertUserEnv(key, cat, name) // puis conversion en JSON (#408), l'approbation suit
 	files, err := e.UserEnvFiles(cat, name)
 	if err != nil {
 		return CtrOpen{}, err
@@ -391,7 +409,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 	if err := e.CheckUserEnvApproved(key, cat, name, files); err != nil {
 		return CtrOpen{}, err
 	}
-	env, err := userEnvFromFiles(files)
+	env, err := userEnvFromFiles(e.userHashFiles(cat, name, files)) // empreinte du bootstrap sur les octets d'origine (#408)
 	if err != nil {
 		return CtrOpen{}, err
 	}
@@ -603,10 +621,10 @@ func UserEnvTrustInfo(id string, files map[string][]byte, changed bool) EnvTrust
 		info.Risk.Packages = len(e.Packages)
 		info.Risk.Watch, info.Risk.Local = len(e.Watch), len(e.Local)
 		var pe, te EnvSpec
-		if b, ok := files["env.yaml"]; ok {
+		if b, _, ok := UserEnvPick(files, "env"); ok {
 			pe, _ = parseEnvFile(b, envFile)
 		}
-		if b, ok := files["env-template.yaml"]; ok {
+		if b, _, ok := UserEnvPick(files, "env-template"); ok {
 			te, _ = parseEnvFile(b, envTemplateFile)
 		}
 		info.Spec.Env = EnvTrustVars(pe, te) // variables du projet : nom, valeur et origine à l'approbation

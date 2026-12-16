@@ -6,7 +6,7 @@ const grab = (re) => { const i = src.search(re); assert.ok(i >= 0, 'absent : ' +
 function strictT(fn) { return function () { 'use strict'; if (this !== undefined) throw new TypeError('Illegal invocation'); return fn.apply(undefined, arguments); }; }
 const log = []; let reply = { ok: true }, snap = { tabs: [] }, view = 'leaders';
 const ctx = {
-  Date, Map, Set, S: { get snap() { return snap; }, get view() { return view; }, set view(v) { view = v; } }, console,
+  Date, Map, Set, S: { split: { group: [] }, get snap() { return snap; }, get view() { return view; }, set view(v) { view = v; } }, console,
   tabOrder: (paths) => paths, savedTabOrder: () => [], dropView: (p) => log.push('dropView ' + p), showView: (p) => { view = p; log.push('showView ' + p); }, renderTabs() {}, applyState: (s) => log.push('applyState'),
   projBlocked: () => '', rowOf: () => ({ name: 'p' }), execChoice() {}, envTrustBox() {}, newProject() {}, projFlash() {},
   call: async (m, a) => { log.push('call ' + m + ' detaching=' + ctx.F.detaching.has(a.path)); return m === 'closeConfirm' || m === 'forceCloseConfirm' ? reply : { tab: a.path }; },
@@ -15,7 +15,7 @@ const ctx = {
   setTimeout: strictT(setTimeout), clearTimeout: strictT(clearTimeout),
 };
 vm.createContext(ctx);
-vm.runInContext([/const detaching = /, /const isDetaching = /, /function displayedTabs\(/, /function detachTab0\(/, /async function closeHiding\(/, /function detachTab\(/, /async function openProject\(/].map(grab).join('\n') + '\nglobalThis.F = { detaching, isDetaching, displayedTabs, detachTab0, closeHiding, detachTab, openProject };', ctx);
+vm.runInContext([/const detaching = /, /const isDetaching = /, /function displayedTabs\(/, /function afterDrop\(/, /function detachTab0\(/, /async function closeHiding\(/, /function detachTab\(/, /async function openProject\(/].map(grab).join('\n') + '\nglobalThis.F = { detaching, isDetaching, displayedTabs, detachTab0, closeHiding, detachTab, openProject };', ctx);
 const F = ctx.F;
 let ko = 0; const check = async (n, f) => { try { log.length = 0; await f(); } catch (e) { ko++; console.log('KO', n, '—', e.message, JSON.stringify(log)); } };
 (async () => {

@@ -419,7 +419,7 @@ func TestBinaryOutsideEqualsInsideRoot(t *testing.T) {
 	if o1 != o2 {
 		t.Errorf("« backends » diffère selon l'emplacement du binaire :\n--- hors racine ---\n%s\n--- dans la racine ---\n%s", o1, o2)
 	}
-	if !strings.Contains(o1, filepath.Join(cfg, "backends.yaml")) {
+	if !strings.Contains(o1, filepath.Join(cfg, "backends.json")) {
 		t.Errorf("les backends ne viennent pas de la racine de base : %s", o1)
 	}
 	if rbExists(filepath.Join(home, ".config")) {

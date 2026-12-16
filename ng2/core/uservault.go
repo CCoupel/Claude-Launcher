@@ -87,6 +87,7 @@ func (s Identity) SecretSetKubeconfig(backend, content string, w SecretWrite) (c
 	if err != nil {
 		return nil, "", nil, errors.New("écriture du kubeconfig impossible")
 	}
+	notifyBackendsChanged(s.ID)
 	return contexts, fingerprint, warnings, nil
 }
 
@@ -127,6 +128,7 @@ func (s Identity) SecretDeleteKubeconfig(backend string, w SecretWrite) error {
 		return errors.New("suppression impossible")
 	}
 	_ = os.Remove(d)
+	notifyBackendsChanged(s.ID)
 	return nil
 }
 
@@ -277,6 +279,7 @@ func (s Identity) SecretSetTLS(backend, ca, cert, key string, w SecretWrite) (in
 	if err != nil {
 		return nil, errors.New("écriture des certificats impossible")
 	}
+	notifyBackendsChanged(s.ID)
 	return infos, nil
 }
 
@@ -295,6 +298,7 @@ func (s Identity) SecretDeleteTLS(backend string, w SecretWrite) error {
 		}
 	}
 	_ = os.Remove(d)
+	notifyBackendsChanged(s.ID)
 	return nil
 }
 

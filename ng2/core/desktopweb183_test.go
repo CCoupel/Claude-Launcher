@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -136,7 +137,12 @@ func TestDesktopWebEnabledIndependentOfBrowserServer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(out), "browser_server: {listen: '127.0.0.1:8765'}") {
+		var doc struct {
+			Defaults struct {
+				BS map[string]any `json:"browser_server"`
+			} `json:"defaults"`
+		}
+		if err := json.Unmarshal(out, &doc); err != nil || len(doc.Defaults.BS) != 1 || doc.Defaults.BS["listen"] != "127.0.0.1:8765" {
 			t.Errorf("bloc browser_server altéré (enabled=%v) :\n%s", v, out)
 		}
 		after, err := resolveBrowserServerFor(dwFile(t, string(out)), "mon-pc", "linux")

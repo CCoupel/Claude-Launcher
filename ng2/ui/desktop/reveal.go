@@ -166,7 +166,7 @@ func (a *App) r1Info(method string, raw json.RawMessage) (target string, r1 bool
 		}
 		var declared []core.BackendEntry
 		if f, err := a.configFile(core.ConfBackends, "", ""); err == nil {
-			if b, rerr := os.ReadFile(f.Path); rerr == nil {
+			if b, rerr := core.ReadConfFile(f.Path, nil); rerr == nil {
 				if m, merr := core.ReadBackendsModel(b); merr == nil {
 					declared = m.Backends
 				}
@@ -203,7 +203,7 @@ func (a *App) r1Info(method string, raw json.RawMessage) (target string, r1 bool
 			if err != nil {
 				return in.Kind, true
 			}
-			old, _ := os.ReadFile(f.Path)
+			old, _ := core.ReadConfFile(f.Path, nil)
 			next := []byte(in.Content)
 			if method == "configApply" {
 				var aerr error

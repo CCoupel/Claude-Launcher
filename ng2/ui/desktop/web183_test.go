@@ -176,7 +176,7 @@ func TestWebUIToggleIndependentOfBrowserServer(t *testing.T) {
 	if !bsReach() {
 		t.Error("éteindre l'interface web a arrêté le serveur des maquettes")
 	}
-	if now, _ := os.ReadFile(core.BackendsPath()); !strings.Contains(string(now), fmt.Sprintf("browser_server: {listen: \"127.0.0.1:%d\"}", pb)) {
+	if now, _ := os.ReadFile(core.BackendsPath()); !strings.Contains(string(now), fmt.Sprintf("\"listen\": \"127.0.0.1:%d\"", pb)) {
 		t.Errorf("bloc browser_server altéré :\n%s", now)
 	}
 }
@@ -393,7 +393,7 @@ func TestWebClientCannotChangeThroughOSOverride(t *testing.T) {
 	if res, err := d183Apply(t, a, originWindow, d183Set("enabled", true)); err != nil || res.(map[string]any)["saved"] != true {
 		t.Fatalf("depuis la fenêtre : %v %v", res, err)
 	}
-	if now, _ := os.ReadFile(core.BackendsPath()); !strings.Contains(string(now), "enabled: true") {
+	if now, _ := os.ReadFile(core.BackendsPath()); !strings.Contains(string(now), "\"enabled\": true") {
 		t.Errorf("enabled non écrit :\n%s", now)
 	}
 }

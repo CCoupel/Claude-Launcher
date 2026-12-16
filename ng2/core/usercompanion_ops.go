@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -49,8 +50,12 @@ type companion struct {
 	state     CompanionState
 	known     bool
 	setAt     time.Time // dernière pose de l'état (relecture récente : companionFresh)
+	staleKey  string    // ancien site dont la suppression échoue : dernier (site|cause) audité (un même échec n'est consigné qu'une fois)
+	staleFrom time.Time // premier échec de cette série (abandon après companionStaleMax)
+	lastErr   string    // dernier échec de création audité (un même échec n'est consigné qu'une fois, pas à chaque passe)
 	retryStep int       // outils standard : 1 → 2 → 4 → 8 → 16 → 30 min
 	nextRetry time.Time // prochain nouvel essai des outils (zéro : aucun en attente)
+	cfgKick   bool      // la configuration vient de changer (ResetCompanionRetry) : une recréation auto est tracée « config » (sinon « obsolete »)
 	host      string    // pool : serveur du compagnon (adresse), appris à la dernière lecture
 }
 
@@ -121,6 +126,9 @@ func (c *companion) set(s CompanionState) CompanionState {
 		s.Since = time.Now().UTC().Format(time.RFC3339)
 	}
 	c.state, c.known, c.setAt = s, true, time.Now()
+	if s.Kind != "error" {
+		c.lastErr = "" // la prochaine panne sera consignée de nouveau
+	}
 	c.mu.Unlock()
 	return s
 }
@@ -547,7 +555,7 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 			return ErrCompanionRefused
 		}
 		if cerr := eng.createCompanion(ctx, im); cerr != nil {
-			c.set(CompanionState{Kind: "error", ErrKind: companionErrKind(cerr), Msg: cerr.Error(), Image: im})
+			e.companionCreateFailed(c, cerr, im)
 			return cerr
 		}
 		e.RefreshCompanionState(ctx)
@@ -560,7 +568,7 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 			return ErrCompanionRefused
 		}
 		if cerr := eng.createCompanion(ctx, im); cerr != nil {
-			c.set(CompanionState{Kind: "error", ErrKind: companionErrKind(cerr), Msg: cerr.Error(), Image: im})
+			e.companionCreateFailed(c, cerr, im)
 			return cerr
 		}
 	case ierr != nil:
@@ -614,11 +622,20 @@ func (e Engine) recreateLocked(ctx context.Context, c *companion, auto bool) err
 		return err
 	}
 	defer c.life.Unlock()
-	return e.recreateBody(ctx, c)
+	cause := ""
+	if auto {
+		c.mu.Lock()
+		cause = "obsolete"
+		if c.cfgKick {
+			cause = "config"
+		}
+		c.mu.Unlock()
+	}
+	return e.recreateBody(ctx, c, cause)
 }
 
 // recreateBody : suppression puis création, verrou de cycle de vie exclusif tenu par l'appelant.
-func (e Engine) recreateBody(ctx context.Context, c *companion) error {
+func (e Engine) recreateBody(ctx context.Context, c *companion, cause string) error {
 	im := e.companionImage()
 	eng, found, _, err := e.companionEngine()
 	if err != nil {
@@ -651,11 +668,141 @@ func (e Engine) recreateBody(ctx context.Context, c *companion) error {
 	c.retryStep, c.nextRetry = 0, time.Time{}
 	c.mu.Unlock()
 	if cerr := eng.createCompanion(ctx, im); cerr != nil {
-		c.set(CompanionState{Kind: "error", ErrKind: companionErrKind(cerr), Msg: cerr.Error(), Image: im})
+		e.companionCreateFailed(c, cerr, im)
 		return cerr
 	}
-	companionAudit(e, "backend.companion.recreate", nil)
+	var f map[string]string
+	if cause != "" {
+		f = map[string]string{"cause": cause}
+	}
+	companionAudit(e, "backend.companion.recreate", f)
 	e.RefreshCompanionState(ctx)
+	return nil
+}
+
+// companionCreateFailed : état « error » et, une seule fois par cause, évènement d'audit backend.companion.error (kind, msg nettoyé) — un échec de création en passe n'était visible que dans la
+// fiche du backend (v8.2.0, #405). Une création réussie ou une modification du backend (ResetCompanionRetry) ré-arme la consignation.
+func (e Engine) companionCreateFailed(c *companion, cerr error, im string) {
+	kind := companionErrKind(cerr)
+	c.set(CompanionState{Kind: "error", ErrKind: kind, Msg: cerr.Error(), Image: im})
+	msg := ScrubMessage(cerr.Error())
+	c.mu.Lock()
+	same := c.lastErr == kind // clé = la cause seule : un message variable (identifiant, durée) ne contourne pas le plafond
+	c.lastErr = kind
+	c.mu.Unlock()
+	if !same {
+		companionAudit(e, "backend.companion.error", map[string]string{"kind": kind, "msg": msg})
+	}
+}
+
+// ResetCompanionRetry : la configuration du backend vient de changer (v8.2.0, #405) — l'attente croissante des outils standard repart de zéro (nouvel essai immédiat) et une recréation
+// automatique de la passe est tracée « config ». Aucune commande vers le backend.
+func (e Engine) ResetCompanionRetry() {
+	c := e.supervisor()
+	c.mu.Lock()
+	c.retryStep, c.nextRetry = 0, time.Time{}
+	c.cfgKick = true
+	c.lastErr, c.staleKey, c.staleFrom = "", "", time.Time{}
+	c.mu.Unlock()
+}
+
+// EndCompanionKick : fin d'une passe déclenchée par une modification (l'étiquette « config » ne vaut que pour cette passe).
+func (e Engine) EndCompanionKick() {
+	c := e.supervisor()
+	c.mu.Lock()
+	c.cfgKick = false
+	c.mu.Unlock()
+}
+
+// RemoveSupersededCompanion : le site du backend a changé (v8.2.0, #405) — supprime le compagnon de l'ANCIEN site (e = ancienne configuration), après drain, en meilleur effort. Jamais le
+// stockage, jamais un objet hors filtre (utilisateur et backend vérifiés). Le superviseur (état, verrous) est conservé : il sert au compagnon du nouveau site. Échec : l'appelant le journalise.
+func (e Engine) RemoveSupersededCompanion(ctx context.Context) error {
+	c := e.supervisor()
+	site := e.companionSiteLabel()
+	err := e.removeSuperseded(ctx)
+	f := map[string]string{"cause": "site", "old": site}
+	if err == nil {
+		c.mu.Lock()
+		c.staleKey, c.staleFrom = "", time.Time{}
+		c.mu.Unlock()
+		companionAudit(e, "backend.companion.recreate", f)
+		return nil
+	}
+	// échec : consigné une seule fois par (ancien site, cause) ; ensuite au journal en Debug ; abandon (dernière entrée) au bout de companionStaleMax
+	why := "failed"
+	if errors.Is(err, errCompanionDrain) {
+		why = "drain"
+	}
+	key := site + "|" + why
+	c.mu.Lock()
+	first := c.staleKey != key
+	if first {
+		c.staleKey, c.staleFrom = key, time.Now()
+	}
+	abandon := !first && time.Since(c.staleFrom) > companionStaleMax
+	c.mu.Unlock()
+	switch {
+	case abandon:
+		f["result"] = "abandoned"
+		companionAudit(e, "backend.companion.recreate", f)
+		slog.Warn("compagnon : ancien site abandonné, à supprimer à la main", "backend", e.B.Name, "site", site)
+		c.mu.Lock()
+		c.staleKey, c.staleFrom = "", time.Time{}
+		c.mu.Unlock()
+		return ErrCompanionAbandoned
+	case first:
+		f["result"] = "failed"
+		f["why"] = why
+		companionAudit(e, "backend.companion.recreate", f)
+		slog.Warn("compagnon : suppression sur l'ancien site impossible, nouvel essai à la passe suivante", "backend", e.B.Name, "site", site, "err", ScrubMessage(err.Error()))
+	default:
+		slog.Debug("compagnon : suppression sur l'ancien site toujours impossible", "backend", e.B.Name, "site", site)
+	}
+	return err
+}
+
+// companionStaleMax : durée après laquelle on cesse de retenter la suppression d'un ancien site injoignable (variable : les tests la raccourcissent).
+var companionStaleMax = 24 * time.Hour
+
+// ErrCompanionAbandoned : la suppression de l'ancien site est abandonnée (dernière entrée d'audit posée) ; l'appelant n'a plus rien à retenter.
+var ErrCompanionAbandoned = errors.New("ancien compagnon abandonné : à supprimer à la main")
+
+func (e Engine) removeSuperseded(ctx context.Context) error {
+	if !e.B.owned() || e.B.uid == "" {
+		return errors.New("backend d'utilisateur attendu")
+	}
+	c := e.supervisor()
+	c.flight.Lock()
+	defer c.flight.Unlock()
+	if err := c.life.Lock(ctx, companionDrainMax); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return errCompanionDrain
+		}
+		return err
+	}
+	defer c.life.Unlock()
+	eng, found, _, err := e.companionEngine()
+	if err != nil || !found {
+		return err
+	}
+	obj, ierr := eng.companionInspect()
+	if ierr != nil {
+		if errors.Is(ierr, errCompanionAbsent) {
+			return nil
+		}
+		return ierr
+	}
+	if obj.User != e.B.uid || (obj.Backend != "" && obj.Backend != e.B.Name) {
+		return nil
+	}
+	for _, n := range obj.names() {
+		if rerr := eng.removeCompanionObj(ctx, n); rerr != nil {
+			return rerr
+		}
+	}
+	c.mu.Lock()
+	c.known, c.host = false, ""
+	c.mu.Unlock()
 	return nil
 }
 
@@ -689,7 +836,7 @@ func (e Engine) RemoveCompanion(ctx context.Context) error {
 }
 
 // ReconcileCompanion : une passe de réconciliation d'un backend (au démarrage du launcher, puis chaque minute). deleted : backend supprimé → compagnon supprimé après drain ; paused : arrêté ;
-// refusé (pool au volume non partagé) : jamais créé ; sans projet : rien n'est créé ; sinon créé, démarré ou recréé s'il est obsolète, et nouvel essai des outils standard échelonné.
+// refusé (pool au volume non partagé) : jamais créé ; sinon (avec ou sans projet, depuis 8.2.0) créé, démarré ou recréé s'il est obsolète, et nouvel essai des outils standard échelonné.
 func (e Engine) ReconcileCompanion(ctx context.Context, hasProjects, paused, deleted bool) error {
 	if !e.B.owned() || e.B.uid == "" {
 		return errors.New("backend d'utilisateur attendu")
@@ -720,10 +867,8 @@ func (e Engine) ReconcileCompanion(ctx context.Context, hasProjects, paused, del
 		}
 		c.set(CompanionState{Kind: "paused"})
 		return nil
-	case !hasProjects:
-		e.RefreshCompanionState(ctx)
-		return nil
 	}
+	// v8.2.0 (#405, P1) : chaque backend déclaré (hors pause, hors pool refusé) a son compagnon, avec ou sans projet — hasProjects ne sert plus qu'à l'appelant.
 	if err := e.EnsureCompanion(ctx); err != nil {
 		return err
 	}

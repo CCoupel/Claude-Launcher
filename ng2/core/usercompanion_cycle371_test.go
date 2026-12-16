@@ -87,14 +87,14 @@ func TestCompanionReconciliation(t *testing.T) {
 			t.Errorf("%d création(s), 1 attendue", n)
 		}
 	})
-	t.Run("aucun projet : rien", func(t *testing.T) {
+	t.Run("aucun projet cree quand meme P1", func(t *testing.T) {
 		e := ccEngine(t)
 		d := os.Getenv("FAKE_CC")
 		if err := e.ReconcileCompanion(ccCtx(t), false, false, false); err != nil {
 			t.Fatal(err)
 		}
-		if n := len(ccRuns(t, d)); n != 0 {
-			t.Errorf("backend sans projet : aucun compagnon créé, %d vu(s)", n)
+		if n := len(ccRuns(t, d)); n != 1 { // v8.2.0 (#405, P1, CHANGED) : le compagnon est créé dès l'ajout, même sans projet
+			t.Errorf("backend sans projet : le compagnon est créé dès l'ajout (P1), %d création(s) vue(s)", n)
 		}
 	})
 	t.Run("arrêté est démarré", func(t *testing.T) {

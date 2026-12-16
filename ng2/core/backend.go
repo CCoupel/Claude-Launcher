@@ -41,7 +41,7 @@ import (
 const (
 	ctrSocket  = "cl" // socket tmux dans le conteneur
 	CtrSession = "cl" // session du projet dans ce tmux
-	envFile    = ".claude-launcher/env.yaml"
+	envFile    = ".claude-launcher/env.json"
 )
 
 // EnvSpec : <projet>/.claude-launcher/env.yaml.
@@ -84,14 +84,14 @@ func EnvPath(proj string) string { return filepath.Join(proj, envFile) }
 // (ro du projet l'emporte). Un env.yaml seul se lit comme avant (empreintes
 // inchangées : conteneurs existants non reconstruits).
 
-const envTemplateFile = ".claude-launcher/env-template.yaml"
+const envTemplateFile = ".claude-launcher/env-template.json"
 
 func envTemplatePath(proj string) string { return filepath.Join(proj, envTemplateFile) }
 
 // HasEnv : le projet décrit un environnement conteneur (l'un des deux fichiers).
 func HasEnv(proj string) bool {
 	for _, p := range []string{EnvPath(proj), envTemplatePath(proj)} {
-		if _, err := os.Stat(p); err == nil {
+		if ConfExists(p) {
 			return true
 		}
 	}
@@ -165,9 +165,27 @@ func LoadEnv(proj string) (EnvSpec, error) {
 
 // loadEnvRaw : LoadEnv sans le registre d'approbation (lecture brute des fichiers du projet).
 func loadEnvRaw(proj string) (EnvSpec, error) {
+	pb, perr := readEnvFileHashed(EnvPath(proj), envFile)
+	tb, terr := readEnvFileHashed(envTemplatePath(proj), envTemplateFile)
+	return loadEnvFromBytes(pb, perr, tb, terr)
+}
+
+// loadEnvRawNoConvert : loadEnvRaw sur les fichiers tels qu'ils sont (JSON, ou YAML non converti) — sans conversion : la question d'approbation montre les octets qui seront scellés (#408).
+func loadEnvRawNoConvert(proj string) (EnvSpec, error) {
+	read := func(path string) ([]byte, error) {
+		j, y := confPaths(path)
+		if b, err := os.ReadFile(j); err == nil {
+			return b, nil
+		}
+		return os.ReadFile(y)
+	}
+	pb, perr := read(EnvPath(proj))
+	tb, terr := read(envTemplatePath(proj))
+	return loadEnvFromBytes(pb, perr, tb, terr)
+}
+
+func loadEnvFromBytes(pb []byte, perr error, tb []byte, terr error) (EnvSpec, error) {
 	var e EnvSpec
-	pb, perr := os.ReadFile(EnvPath(proj))
-	tb, terr := os.ReadFile(envTemplatePath(proj))
 	if perr != nil && terr != nil {
 		if os.IsNotExist(perr) && !os.IsNotExist(terr) {
 			return e, terr
@@ -273,14 +291,14 @@ func (e EnvSpec) withProject(p EnvSpec) EnvSpec {
 // chaque projet. Clés : packages, packages_by_manager, setup, on_start — celles
 // qui ne concernent pas un projet en particulier.
 
-func LauncherEnvPath() string { return filepath.Join(Ng2ConfigDir(), "env.yaml") }
+func LauncherEnvPath() string { return filepath.Join(Ng2ConfigDir(), "env.json") }
 
 var launcherEnvKeys = map[string]bool{"packages": true, "packages_by_manager": true, "setup": true, "on_start": true}
 
 // loadLauncherEnv : env.yaml du launcher ; absent = vide.
 func loadLauncherEnv() (EnvSpec, error) {
 	var e EnvSpec
-	b, err := os.ReadFile(LauncherEnvPath())
+	b, err := readEnvFileHashed(LauncherEnvPath(), "env.json")
 	if os.IsNotExist(err) {
 		return e, nil
 	}
@@ -494,12 +512,12 @@ type backendsFile struct {
 	Hubs map[string]hubConf `yaml:"hubs"` // réglages par machine du launcher (hostname)
 }
 
-func BackendsPath() string { return filepath.Join(Ng2ConfigDir(), "backends.yaml") }
+func BackendsPath() string { return filepath.Join(Ng2ConfigDir(), "backends.json") }
 
 // LoadBackends : backends déclarés, triés (host en premier). Sans fichier :
 // host + les moteurs de conteneurs trouvés dans le PATH.
 func LoadBackends() ([]BackendConf, error) {
-	b, err := os.ReadFile(BackendsPath())
+	b, err := readBackendsConf(BackendsPath())
 	return loadBackendsData(b, err)
 }
 
@@ -509,7 +527,7 @@ func loadBackendsData(b []byte, err error) ([]BackendConf, error) {
 	switch {
 	case err == nil:
 		if err := yaml.Unmarshal(b, &f); err != nil {
-			return nil, fmt.Errorf("backends.yaml : %w", err)
+			return nil, fmt.Errorf("backends.json : %w", err)
 		}
 	case os.IsNotExist(err):
 		f.Backends = map[string]BackendConf{}
@@ -659,7 +677,7 @@ var DefaultImages = []string{
 // BaseImages : socles proposés (images: de backends.yaml, sinon defaultImages).
 func BaseImages() []string {
 	var f backendsFile
-	if b, err := os.ReadFile(BackendsPath()); err == nil && yaml.Unmarshal(b, &f) == nil && len(f.Images) > 0 {
+	if b, err := readBackendsConf(BackendsPath()); err == nil && yaml.Unmarshal(b, &f) == nil && len(f.Images) > 0 {
 		return f.Images
 	}
 	return DefaultImages
@@ -673,7 +691,7 @@ func ImageLabel(img string) string {
 // ExecDefaults : defaults: de backends.yaml (mode et socle présélectionnés).
 func ExecDefaults() (backend, image string) {
 	var f backendsFile
-	if b, err := os.ReadFile(BackendsPath()); err == nil {
+	if b, err := readBackendsConf(BackendsPath()); err == nil {
 		_ = yaml.Unmarshal(b, &f)
 	}
 	return f.Defaults.Backend, f.Defaults.Image
@@ -707,20 +725,15 @@ func DefaultCtrBackend() (BackendConf, bool) {
 	return cs[0], true
 }
 
-// writeEnv : env.yaml minimal et commenté pour le socle img (sans écraser un existant).
+// writeEnv : env.json minimal pour le socle img (sans écraser un existant, JSON ou YAML).
 func writeEnv(proj, img string) ([]byte, error) {
 	p := EnvPath(proj)
-	if _, err := os.Stat(p); err == nil {
+	if ConfExists(p) {
 		return nil, nil
 	}
-	// création exclusive : deux launchers qui initialisent le projet en même temps n'écrasent pas l'env.yaml de l'autre
-	content := []byte("# Exécution du projet en conteneur (Claude-Launcher-NG2) — versionné avec le projet\n" +
-		"# Ajouts propres au projet ; env-template.yaml (s'il existe) vient du template : ne pas le modifier.\n" +
-		"image: " + img + "\n" +
-		"# packages: []              # paquets en plus (tmux, git, bash, sudo, curl : implicites)\n" +
-		"# packages_by_manager: {}   # noms propres à une distribution, ex. { dnf: [libpq-devel] }\n" +
-		"# setup: []                 # étapes exécutées une fois, en utilisateur, dans le projet\n" +
-		"# mounts: []                # dossiers en plus, ex. [{ path: ../autre, ro: true }]\n")
+	// création exclusive : deux launchers qui initialisent le projet en même temps n'écrasent pas l'env.json de l'autre
+	ib, _ := json.Marshal(img)
+	content := []byte("{\n  \"image\": " + string(ib) + "\n}\n")
 	created, err := createExclusive(p, content, 0o644)
 	if !created {
 		return nil, err
@@ -836,25 +849,17 @@ func setEnvImageChecked(proj, img string, recheck func() []string) error {
 
 func setEnvImageLocked(proj, img string) ([]byte, error) {
 	p := EnvPath(proj)
-	b, err := os.ReadFile(p)
+	b, err := readEnvFileConf(p, envFile)
 	if os.IsNotExist(err) {
 		return writeEnv(proj, img)
 	}
 	if err != nil {
 		return nil, err
 	}
-	lines := strings.Split(string(b), "\n")
-	done := false
-	for i, l := range lines {
-		if strings.HasPrefix(l, "image:") {
-			lines[i], done = "image: "+img, true
-			break
-		}
+	out, err := ConfSetKey(b, "image", img)
+	if err != nil {
+		return nil, fmt.Errorf("%s : %w", envFile, err)
 	}
-	if !done {
-		lines = append([]string{"image: " + img}, lines...)
-	}
-	out := []byte(strings.Join(lines, "\n"))
 	return out, WriteFileAtomic(p, out, 0o644)
 }
 

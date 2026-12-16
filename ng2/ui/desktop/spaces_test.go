@@ -107,7 +107,7 @@ func TestSpaces255EtatDInterfaceNonCroise(t *testing.T) {
 	if b, _ := os.ReadFile(core.BackendsPath()); strings.Contains(string(b), "marqueur-alice") {
 		t.Error("le backends.yaml de l'admin a reçu la déclaration d'alice")
 	}
-	if _, err := os.Stat(filepath.Join(core.UsersDir(), "github-1111", "backends.yaml")); err != nil {
+	if _, err := os.Stat(filepath.Join(core.UsersDir(), "github-1111", "backends.json")); err != nil {
 		t.Errorf("backends.yaml d'alice absent de son espace : %v", err)
 	}
 }
