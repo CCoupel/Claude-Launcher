@@ -1579,6 +1579,9 @@ function splitGather(order, group) {
   order.forEach((p, i) => { if (i === first) out.push(...members); if (!gs.has(p)) out.push(p); });
   return out;
 }
+// leadersClick : clic sur la pastille Teamleaders. Ctrl/⌘+clic = geste de l'écran fractionné, où Teamleaders ne rentre jamais : ignoré
+// ('ignore'), l'affichage ne change pas ; clic simple : 'show'.
+function leadersClick(ev) { return ev && (ev.ctrlKey || ev.metaKey) ? 'ignore' : 'show'; }
 // splitMinHeight : hauteur minimale d'une vue (8 lignes de terminal + ligne d'en-têtes + marges + bandeau du projet).
 function splitMinHeight(cell) { return Math.ceil(9 * cell.h + 8 + SPLIT_STRIP); }
 // splitRects : rectangles { x, y, w, h } des n vues (ordre du groupe) dans une zone w × h ; ratios { c, r } : part de la
@@ -1690,7 +1693,7 @@ function renderTabs() {
   const lt = el('div', 'tl' + (S.view === 'leaders' ? ' on' : '') + (attnAny(S.snap) ? ' attn' : ''));
   if (attnAny(S.snap)) lt.title = 'Un teamleader attend une réponse';
   lt.append(el('span', 'tlic', '⌗'), el('span', 'tltx', ' Teamleaders'));
-  lt.onclick = () => showView('leaders');
+  lt.onclick = (e) => { if (leadersClick(e) === 'show') showView('leaders'); };
   const scroll = el('div', 'tscroll');
   bar.append(lt, el('div', 'tsep'), scroll, layoutButton());
   const grpSet = new Set(S.split.group), sact = splitActive();
