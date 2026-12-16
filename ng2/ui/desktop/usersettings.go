@@ -239,14 +239,17 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		note := "env.yaml enregistré dans ton projet ; son approbation sera redemandée à la prochaine ouverture"
 		sealed := false
 		if sealKey != nil {
-			jout, _ := core.ConfToJSON(out)
-			nf := map[string][]byte{"env.json": jout}
-			if t, tn, ok := core.UserEnvPick(oldFiles, "env-template"); ok {
-				nf[tn] = t
-			}
-			if aerr := e.ApproveUserEnv(sealKey, p.Category, p.Project, nf); aerr == nil {
-				sealed = true
-				note = "env.yaml enregistré dans ton projet ; appliqué à la prochaine ouverture (redémarrage proposé si une session est ouverte)"
+			if jout, jerr := core.ConfToJSON(out); jerr != nil {
+				note = "env.json enregistré dans ton projet ; son approbation est à redonner (contenu non scellable : " + core.ScrubMessage(jerr.Error()) + ")" // rien n'est scellé
+			} else {
+				nf := map[string][]byte{"env.json": jout}
+				if t, tn, ok := core.UserEnvPick(oldFiles, "env-template"); ok {
+					nf[tn] = t
+				}
+				if aerr := e.ApproveUserEnv(sealKey, p.Category, p.Project, nf); aerr == nil {
+					sealed = true
+					note = "env.yaml enregistré dans ton projet ; appliqué à la prochaine ouverture (redémarrage proposé si une session est ouverte)"
+				}
 			}
 		}
 		u.invalidate()

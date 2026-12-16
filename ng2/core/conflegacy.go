@@ -42,6 +42,9 @@ func legacySave(owner string, yamlBytes, jsonBytes []byte) {
 // legacyMaxIdle : une entrée non relue depuis ce délai est orpheline (projet supprimé, JSON modifié depuis) et purgée. Chaque lecture la « touche » (au plus une fois par jour) : une entrée en service ne vieillit pas.
 const legacyMaxIdle = 180 * 24 * time.Hour
 
+// LegacyPurge : purge des entrées inutilisées (appelée au démarrage du hub, en plus de chaque conversion).
+func LegacyPurge() { legacyPurge() }
+
 func legacyPurge() {
 	ents, err := os.ReadDir(legacyDir())
 	if err != nil {

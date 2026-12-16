@@ -73,13 +73,13 @@ mv -n "$d/$f" "$n"`
 		if _, merr := e.companionExecArgs(ctx, int(uid), int(gid), cat, name, nil, script, base+".yaml", time.Now().Format("20060102"), hex.EncodeToString(sum[:])); merr != nil {
 			slog.Warn("configuration : YAML converti mais non déplacé (le JSON fait foi)", "fichier", base+".yaml")
 		}
-		confAudit("config.converted", UserEnvPathOf(cat, name, base+".json"), false)
+		confAuditUser("config.converted", e.B.uid, cat, name, base)
 	}
 	if changed && approved {
 		// fichiers relus UNE fois : convertis = équivalents à ceux de la décision, non convertis = identiques, sinon rien n'est approuvé (échec fermé)
 		if nf, ferr := e.UserEnvFiles(cat, name); ferr == nil && userEnvSameDecision(files, nf) {
 			if aerr := e.ApproveUserEnv(key, cat, name, nf); aerr == nil {
-				confAudit("env.trust.converted", UserEnvPathOf(cat, name, "env.json"), false)
+				confAuditUser("env.trust.converted", e.B.uid, cat, name, "env")
 			}
 		}
 	}
