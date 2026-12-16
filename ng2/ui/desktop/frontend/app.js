@@ -1904,11 +1904,17 @@ function splitDrag(ev, axis) {
     const r = Object.assign({}, S.split.ratios);
     if (axis === 'c') r.c = (e.clientX - vr.left - SPLIT_GAP / 2) / (z.w - SPLIT_GAP); else r.r = (e.clientY - vr.top - SPLIT_GAP / 2) / (z.h - SPLIT_GAP);
     if (!splitRects(n, z.w, z.h, cell, r)) return;
-    S.split.ratios = r; splitLayout(true); scheduleFit();
+    S.split.ratios = r; splitLayout(true); // tailles tmux envoyées à la fin du geste, pas à chaque mouvement
   };
-  const up = () => { window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', up, true); document.body.classList.remove('pdrag'); };
+  // fin du geste : pointerup, mais aussi pointercancel et perte du focus de la fenêtre (comme startTabDrag) : jamais d'écouteur ni de curseur collé
+  const end = () => {
+    window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', end, true);
+    window.removeEventListener('pointercancel', end, true); window.removeEventListener('blur', end);
+    document.body.classList.remove('pdrag'); scheduleFit();
+  };
   document.body.classList.add('pdrag');
-  window.addEventListener('pointermove', move, true); window.addEventListener('pointerup', up, true);
+  window.addEventListener('pointermove', move, true); window.addEventListener('pointerup', end, true);
+  window.addEventListener('pointercancel', end, true); window.addEventListener('blur', end);
 }
 // Ctrl/⌘+clic sur un onglet de projet : entrée dans le groupe, ou retrait.
 function splitClick(path) {
@@ -1921,14 +1927,21 @@ function splitClick(path) {
   const z = splitZone();
   if (r.group.length > g.length && !splitRects(r.group.length, z.w, z.h, cell, { c: 0.5, r: 0.5 })) { splitFlashTooSmall(r.group.length); return; }
   const added = r.group.length > g.length;
-  S.split = { group: r.group, ratios: { c: 0.5, r: 0.5 }, warned: false, seps: S.split.seps };
-  if (r.group.length >= 2) tabOrderSave(localStorageOrNull(), splitGather(displayedTabs().map((t) => t.path), r.group)); // membres contigus (cadre commun)
+  const order = displayedTabs().map((t) => t.path), prev = S.split.group.length >= 2 && S.split.prevOrder ? S.split.prevOrder : order; // ordre d'avant le groupe, rendu à la séparation
+  S.split = { group: r.group, ratios: { c: 0.5, r: 0.5 }, warned: false, seps: S.split.seps, prevOrder: prev };
+  if (r.group.length >= 2) tabOrderSave(localStorageOrNull(), splitGather(order, r.group)); // membres contigus tant que le groupe existe (cadre commun)
+  else splitRestoreOrder();
   if (added) showView(path, true);
   else if (r.group.length < 2 && S.view === path) showView(g.find((p) => p !== path) || 'leaders', true);
   else if (S.view === path && r.group.length >= 2) showView(r.group[0], true);
   else showView(S.view);
 }
-function splitClear() { S.split.group = []; S.split.warned = false; showView(S.view); }
+// Le groupe disparaît : l'ordre des onglets d'avant le regroupement est rendu (les onglets nouveaux restent à la fin).
+function splitRestoreOrder() {
+  const prev = S.split.prevOrder; S.split.prevOrder = null;
+  if (prev) tabOrderSave(localStorageOrNull(), tabOrder(displayedTabs().map((t) => t.path), prev));
+}
+function splitClear() { S.split.group = []; S.split.warned = false; splitRestoreOrder(); showView(S.view); }
 
 function focusTerminal() {
   S.focusNav = false;
@@ -1943,6 +1956,13 @@ function ensureView(path) {
   $('views').appendChild(v.root);
   call('termSync', { path });
   return v;
+}
+// Vue retirée sans passer par detachTab (disparue de l'instantané, rattachement refusé) : si c'était le focus, il passe à un autre membre
+// du groupe fractionné (comme afterDrop), sinon à Teamleaders. Pas de showView : pas d'appel serveur ici.
+function dropViewFocus(path) {
+  const rest = S.split.group.filter((q) => q !== path), was = S.view === path;
+  dropView(path);
+  if (was) { S.view = rest.length >= 2 && S.views[rest[0]] ? rest[0] : 'leaders'; paintViews(); renderTabs(); }
 }
 function dropView(path) {
   const v = S.views[path]; if (!v) return;
@@ -3237,7 +3257,7 @@ function applyState(s) {
   // onglets disparus (session terminée, détachée)
   for (const p of [...detaching.keys()]) if (!(s.tabs || []).some((t) => t.path === p)) detaching.delete(p); // disparu côté serveur
   const open = new Set((s.tabs || []).filter((t) => !isDetaching(t.path)).map((t) => t.path));
-  for (const p of Object.keys(S.views)) if (!open.has(p) && !(S.grace && S.grace.pending.has(p))) { dropView(p); if (S.view === p) S.view = 'leaders'; }
+  for (const p of Object.keys(S.views)) if (!open.has(p) && !(S.grace && S.grace.pending.has(p))) { dropViewFocus(p); }
   for (const p of open) if (!S.views[p]) ensureView(p);
   if (S.view !== 'leaders' && !open.has(S.view) && !(S.grace && S.grace.pending.has(S.view))) S.view = 'leaders';
   { const stale = cardsSync(s.rows, S.cursor); // #361
@@ -3405,7 +3425,7 @@ function graceEnd(timeout) {
   const g = S.grace; if (!g) return;
   S.grace = null; clearTimeout(g.timer); clearTimeout(g.fb);
   const left = [...g.pending];
-  if (timeout) for (const p of left) { dropView(p); if (S.view === p) S.view = 'leaders'; }
+  if (timeout) for (const p of left) { dropViewFocus(p); }
   for (const p of Object.keys(leaders.tiles || {})) transport.call('termSync', { path: p }).catch(() => {});
   if (S.srvGen !== g.gen) return; // un autre bandeau (mise à jour) a pris la place : ne pas l'effacer
   const parts = [];
@@ -3428,7 +3448,7 @@ function refusedSync(tabs) {
 function graceRefuse(p) {
   const g = S.grace; if (!g || !g.pending.has(p)) return;
   g.pending.delete(p); g.refused.push(p);
-  dropView(p); if (S.view === p) S.view = 'leaders';
+  dropViewFocus(p);
   if (!g.pending.size) graceEnd(false);
 }
 // Repli à 5 s : une vue qui attend encore son onglet demande un rattachement (une fois) ; jamais de création côté serveur.

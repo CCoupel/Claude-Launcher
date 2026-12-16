@@ -10,13 +10,14 @@ function grab(name) {
   for (let k = src.indexOf('{', at); k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && --d === 0) { end = k + 1; break; } }
   return src.slice(at, end);
 }
-const code = ['serverVersionAction', 'reattachPlan', 'graceStep', 'graceEnd', 'graceFallback', 'graceRefuse', 'refusedSync', 'onServerInfo'].map(grab).join('\n');
+const code = ['serverVersionAction', 'reattachPlan', 'graceStep', 'graceEnd', 'graceFallback', 'graceRefuse', 'dropViewFocus', 'refusedSync', 'onServerInfo'].map(grab).join('\n');
 const log = { sync: [], drop: [], banner: [] };
 const ctx = {
-  S: { views: { '/a': {}, '/b': {} }, view: '/b', snap: { tabs: [] }, server: { version: 'v6.4.0', boot: 'x' } },
+  S: { split: { group: [] }, views: { '/a': {}, '/b': {} }, view: '/b', snap: { tabs: [] }, server: { version: 'v6.4.0', boot: 'x' } },
   REATTACH_MS: 80, REATTACH_FALLBACK_MS: 20, leaders: { tiles: {} }, verTxt: (v) => v,
   transport: { call: (m, a) => { log.sync.push(m + ':' + a.path); return Promise.resolve({ ok: true }); } },
   dropView: (p) => { log.drop.push(p); delete ctx.S.views[p]; },
+  paintViews() {}, renderTabs() {},
   srvBanner: (k, t, b, o) => { log.banner.push(k + '|' + t); log.ok = o; }, setTimeout, clearTimeout,
 };
 vm.createContext(ctx);
