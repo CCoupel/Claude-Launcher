@@ -116,7 +116,7 @@ Un navigateur de projets à gauche, tmux à droite :
 | `Entrée`, double-clic sur un projet | ouvrir / rejoindre le projet (un projet jamais configuré demande d'abord où il tourne) |
 | `F2` sur un projet fermé | reconfigurer son exécution : hôte, socle, backend |
 | bouton `⟳ Rafraîchir` (en-tête de la carte) ou `F5` sur le projet | relire le projet ; sur un conteneur, attend qu'il soit prêt, avec l'avancement (#337) |
-| menu du projet : `Ouvrir`, `Fermer`, `⚙ Réglages du projet…`, `Changer de backend…`, `Éditer env.yaml` | (#342 : « Environnement du conteneur » et « Couleur » ne sont plus dans le menu, tout est dans les réglages) |
+| menu du projet : `Ouvrir`, `Fermer`, `⟳ Rafraîchir`, `Forcer la fermeture…`, `⇄ Déplacer / renommer…`, `⚙ Réglages du projet…` | (#342 : l'édition du fichier de configuration est dans `⚙ Réglages du projet…`, « Éditer en JSON » ; « Changer de backend… » n'est plus dans le menu) |
 | clic hors projet (catégorie, zone vide, en-tête) | onglet `⌗ Teamleaders` |
 | double-clic sur une catégorie ou une racine | créer un projet dans ce dossier |
 | frappe | filtrer |
