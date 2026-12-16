@@ -372,6 +372,16 @@ var reJSONNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0
 // confBoolWords : mots booléens de YAML 1.1 (yaml.v3 les lit comme chaîne en y mais comme booléen dans un champ bool) : leur conversion en JSON les figerait en chaîne.
 var confBoolWords = map[string]bool{"y": true, "Y": true, "yes": true, "Yes": true, "YES": true, "n": true, "N": true, "no": true, "No": true, "NO": true, "on": true, "On": true, "ON": true, "off": true, "Off": true, "OFF": true}
 
+// confStringField : « listen: off » est une valeur DOCUMENTÉE (chaîne : interface désactivée), pas un booléen — le champ « listen » est toujours une chaîne : son mot « off » est converti tel quel.
+func confStringField(k, v *yaml.Node) *yaml.Node {
+	if k.Value == "listen" && v.Kind == yaml.ScalarNode && v.Tag == "!!str" && v.Style == 0 && confBoolWords[v.Value] {
+		c := *v
+		c.Style = yaml.DoubleQuotedStyle
+		return &c
+	}
+	return v
+}
+
 func scalarValue(n *yaml.Node) (any, error) {
 	switch n.Tag {
 	case "!!null":
@@ -426,7 +436,7 @@ func nodeValue(n *yaml.Node, depth int) (any, error) {
 			if k.Kind != yaml.ScalarNode || k.Tag == "!!merge" {
 				return nil, confNoConv(k, "clé non scalaire ou fusion (<<)")
 			}
-			v, err := nodeValue(n.Content[i+1], depth+1)
+			v, err := nodeValue(confStringField(k, n.Content[i+1]), depth+1)
 			if err != nil {
 				return nil, err
 			}
@@ -536,7 +546,7 @@ func writeNodeJSON(buf *bytes.Buffer, n *yaml.Node, indent, depth int) error {
 			pad(indent + 1)
 			buf.Write(kb)
 			buf.WriteString(": ")
-			if err := writeNodeJSON(buf, n.Content[i+1], indent+1, depth+1); err != nil {
+			if err := writeNodeJSON(buf, confStringField(k, n.Content[i+1]), indent+1, depth+1); err != nil {
 				return err
 			}
 			if i+2 < len(n.Content) {

@@ -177,3 +177,14 @@ func TestConf408MigrateCheckListeLesFichiersNonConvertis(t *testing.T) {
 		t.Error("migrate --check ne convertit rien")
 	}
 }
+
+// « listen: off » est une valeur documentée (chaîne) : convertie telle quelle ; tout autre mot booléen non quoté reste refusé.
+func TestConf408ListenOffEstUneChaine(t *testing.T) {
+	jb, err := ConfToJSON([]byte("defaults:\n  desktop_web: { listen: off }\n"))
+	if err != nil || !strings.Contains(string(jb), `"listen": "off"`) {
+		t.Fatalf("listen: off converti en chaîne : %s %v", jb, err)
+	}
+	if _, err := ConfToJSON([]byte("defaults:\n  desktop_web: { enabled: off }\n")); err == nil {
+		t.Error("« enabled: off » (booléen YAML 1.1) reste refusé")
+	}
+}
