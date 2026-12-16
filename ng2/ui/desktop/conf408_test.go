@@ -238,3 +238,20 @@ func TestConf408ReglagesProjetUtilisateurConvertissent(t *testing.T) {
 		t.Errorf("env.yaml converti à la lecture des Réglages : %v", err)
 	}
 }
+
+// Audit m3 : si le JSON à sceller ne se produit pas, rien n'est scellé et la réponse le dit.
+func TestConf408ReglagesEchecDuJSONAScellerNeScellePas(t *testing.T) {
+	u := ut4Start(t)
+	u.create(t)
+	openReady328(t, u)
+	ps := u.do(t, "alice", "projectSettings", map[string]any{"path": p4})
+	core.SetSealJSONFault(func() error { return fmt.Errorf("échec provoqué") })
+	t.Cleanup(func() { core.SetSealJSONFault(nil) })
+	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "env": pkgChange328(ps["envMtime"], "vim")})
+	if r["ok"] != true {
+		t.Fatalf("enregistrement : %v", r)
+	}
+	if r["sealed"] == true || !strings.Contains(fmt.Sprint(r["note"]), "à redonner") {
+		t.Errorf("rien n'est scellé, approbation à redonner : %v", r)
+	}
+}

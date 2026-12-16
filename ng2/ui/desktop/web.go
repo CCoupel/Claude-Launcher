@@ -1402,7 +1402,7 @@ func RunWeb(addr string, open bool) error {
 		}
 	}
 	// mode proxy (v7.0.0) : listes de logins, adresses publiques supplémentaires ; réservé au cluster (fichier de réglages)
-	go core.LegacyPurge() // copies de YAML d'origine inutilisées depuis 180 jours (projets supprimés, JSON modifié depuis) : pas d'attente d'une prochaine conversion
+	go core.LegacyPurge()                                      // copies de YAML d'origine inutilisées depuis 180 jours (projets supprimés, JSON modifié depuis) : pas d'attente d'une prochaine conversion
 	core.SetConfAuditHook(func(event, file, identity string) { // hors proxy : pas d'audit.jsonl, mais la conversion reste tracée au journal du launcher (#408)
 		slog.Info("configuration", "evenement", event, "fichier", file, "identite", identity)
 	})
