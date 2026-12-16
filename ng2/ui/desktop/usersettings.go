@@ -239,7 +239,7 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		note := "env.yaml enregistré dans ton projet ; son approbation sera redemandée à la prochaine ouverture"
 		sealed := false
 		if sealKey != nil {
-			if jout, jerr := core.ConfToJSON(out); jerr != nil {
+			if jout, jerr := core.EnvJSONForSeal(out); jerr != nil {
 				note = "env.json enregistré dans ton projet ; son approbation est à redonner (contenu non scellable : " + core.ScrubMessage(jerr.Error()) + ")" // rien n'est scellé
 			} else {
 				nf := map[string][]byte{"env.json": jout}

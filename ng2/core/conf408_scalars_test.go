@@ -102,3 +102,78 @@ func TestConf408AuditConversionProjetUtilisateurPorteIdentiteEtProjet(t *testing
 		t.Errorf("audit : %v", got)
 	}
 }
+
+// Audit M1 (b) : un texte non convertible en JSON est signalé à la validation, avec sa ligne et la consigne ; jamais un échec muet à l'enregistrement.
+func TestConf408ValeurNonConvertibleSignaleeALaValidationEtAlEnregistrement(t *testing.T) {
+	txt := []byte("image: debian:12\nenv:\n  A: x\n  B: 0x1F\n")
+	for name, ps := range map[string][]ConfigProblem{
+		"env projet":   ValidateProjectEnv("", txt),
+		"env launcher": ValidateConfig(ConfLauncherEnv, []byte("setup:\n  - echo\ntimeouts:\n  start: 012\n")),
+		"env user":     ValidateUserEnv([]byte("setup:\n  - echo\ntimeouts:\n  start: 0x10\n")),
+		"backends":     ValidateConfig(ConfBackends, []byte("backends:\n  a: {type: docker, ok: yes}\n")),
+	} {
+		found := false
+		for _, p := range ps {
+			if p.Severity == SevError && strings.Contains(p.Message, "non convertible en JSON") && strings.Contains(p.Message, "guillemets") && p.Line > 0 {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s : problème « non convertible » avec ligne attendu : %+v", name, ps)
+		}
+	}
+	d := proj408(t, "image: debian:12\n", "")
+	approve408(t, d)
+	if ps, err := SaveConfigGuarded(ConfProjectEnv, EnvPath(d), txt, time.Time{}, nil, nil); err != ErrConfigInvalid || len(ps) == 0 {
+		t.Errorf("enregistrement refusé avec le problème nommé (pas muet) : %v %+v", err, ps)
+	}
+}
+
+// Audit M1 (a) : les alias sont développés (équivalence vérifiée), la fusion « << » est refusée ; un alias bombe est borné.
+func TestConf408AliasDeveloppesFusionRefuseeBombeBornee(t *testing.T) {
+	jb, err := ConfToJSON([]byte("a: &x [1, 2]\nb: *x\nc: &s hello\nd: *s\n"))
+	if err != nil || !confEquivalent([]byte("a: &x [1, 2]\nb: *x\nc: &s hello\nd: *s\n"), jb) || !strings.Contains(string(jb), `"d": "hello"`) {
+		t.Errorf("alias développés : %s %v", jb, err)
+	}
+	if _, err := ConfToJSON([]byte("base: &b {x: 1}\nuse:\n  <<: *b\n  y: 2\n")); err == nil || !strings.Contains(err.Error(), "ligne") {
+		t.Errorf("« << » refusé avec sa ligne : %v", err)
+	}
+	bomb := "a: &a [x,x,x,x,x,x,x,x,x,x]\nb: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a,*a]\nc: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b,*b]\nd: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c,*c]\ne: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d,*d]\nf: &f [*e,*e,*e,*e,*e,*e,*e,*e,*e,*e]\ng: &g [*f,*f,*f,*f,*f,*f,*f,*f,*f,*f]\nh: [*g,*g,*g,*g,*g,*g,*g,*g,*g,*g]\n"
+	if _, err := ConfToJSON([]byte(bomb)); err == nil {
+		t.Error("une bombe d'alias est refusée (taille bornée)")
+	}
+}
+
+// Audit M1 (d) : un env.yaml NON converti (valeur non convertible) reste lu en YAML : sceau valide, empreinte du bootstrap = celle de la 8.1.x, rien d'écrit.
+func TestConf408EnvNonConvertibleGardeSceauEtEmpreinte(t *testing.T) {
+	yamlEnv := "image: debian:12\nenv:\n  N: 0x1F\nsetup:\n  - echo ok\n"
+	d := proj408(t, yamlEnv, "")
+	approve408(t, d)
+	old, err := parseEnvFile([]byte(yamlEnv), envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ { // deux lectures : toujours YAML, toujours approuvé
+		e, err := LoadEnv(d)
+		if err != nil || e.hash() != old.hash() || EnvTrust(d) != TrustAccepted {
+			t.Fatalf("lecture %d : empreinte/sceau inchangés attendus : %v %s", i, err, EnvTrust(d))
+		}
+	}
+	if exists408(d + "/.claude-launcher/env.json") {
+		t.Error("env.json ne doit pas exister")
+	}
+}
+
+// Audit M1 (b) : migrate --check dit pourquoi un fichier reste en YAML (« non converti : … »), sans rien convertir.
+func TestConf408MigrateCheckListeLesFichiersNonConvertis(t *testing.T) {
+	c := conf408Start(t)
+	c.write(c.userBackendsYAML(), "backends:\n  a: {type: docker, host: "+hostPub408+", volume: v, ok: yes}\n", 0o600)
+	r := CheckMigration(MigOptions{Root: t.TempDir(), Config: Ng2ConfigDir(), Owner: owned(2000, 2000)})
+	txt := r.Text()
+	if !strings.Contains(txt, "non converti : backends.yaml") || !strings.Contains(txt, "ligne") {
+		t.Errorf("migrate --check : « non converti : backends.yaml (raison) » attendu : %s", txt)
+	}
+	if exists408(c.userBackendsJSON()) {
+		t.Error("migrate --check ne convertit rien")
+	}
+}

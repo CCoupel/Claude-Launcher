@@ -567,6 +567,13 @@ func (s *migScan) configFormats(cfg string) {
 			for _, b := range ConfBackups(p) {
 				s.add(MigConfig, MigInfo, "", f+".json"+where(d)+" : converti depuis "+f+".yaml, sauvegarde "+filepath.Base(b)+" (retour arrière : la recopier en "+f+".yaml et retirer le .json)", "")
 			}
+			if yp := filepath.Join(d, f+".yaml"); !migExists(p) && migExists(yp) { // pas encore converti : dit pourquoi, sans rien convertir
+				if yb, rerr := os.ReadFile(yp); rerr == nil {
+					if _, cerr := ConfToJSON(yb); cerr != nil {
+						s.add(MigConfig, MigInfo, "", "non converti : "+f+".yaml"+where(d)+" ("+cerr.Error()+") — il reste lu en YAML", "")
+					}
+				}
+			}
 			if migExists(p) && migExists(filepath.Join(d, f+".yaml")) {
 				s.add(MigConfig, MigInfo, "", f+".yaml"+where(d)+" ignoré : "+f+".json fait foi", "")
 			}

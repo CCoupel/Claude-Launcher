@@ -458,6 +458,7 @@ func ValidateUserEnv(content []byte) []ConfigProblem {
 	if err := yaml.Unmarshal(content, &keys); err != nil {
 		return []ConfigProblem{problemFromErr(fmt.Errorf("env.yaml : %w", err), content)}
 	}
+	ps = append(ps, confConvertProblems(content)...)
 	for k := range keys {
 		if !userEnvKeys[k] {
 			ps = append(ps, ConfigProblem{Line: keyLine(content, k), Severity: SevError,

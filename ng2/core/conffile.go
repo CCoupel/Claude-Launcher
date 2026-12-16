@@ -335,6 +335,33 @@ func confValue(content []byte) (any, error) {
 
 const confMaxDepth = 64
 
+// confMaxJSON : taille maximale du JSON produit (des alias imbriqués peuvent s'étendre de façon exponentielle).
+const confMaxJSON = 8 << 20
+
+// confNoConv : valeur YAML qui ne se convertit pas fidèlement en JSON — la conversion est refusée (le YAML reste la source) ; message pour l'utilisateur : où, quoi, comment corriger.
+func confNoConv(n *yaml.Node, why string) error {
+	return &confNoConvError{Line: n.Line, msg: fmt.Sprintf("valeur YAML non convertible en JSON : %s (ligne %d, « %s ») — mets-la entre guillemets ou réécris-la", why, n.Line, n.Value)}
+}
+
+type confNoConvError struct {
+	Line int
+	msg  string
+}
+
+func (e *confNoConvError) Error() string { return e.msg }
+
+// confConvertProblems : un texte qui ne se convertirait pas fidèlement en JSON est signalé À LA VALIDATION (éditeur, enregistrement), avec sa ligne — jamais un échec muet à l'écriture.
+func confConvertProblems(content []byte) []ConfigProblem {
+	if len(bytes.TrimSpace(content)) == 0 {
+		return nil
+	}
+	var nc *confNoConvError
+	if _, err := ConfToJSON(content); err != nil && errors.As(err, &nc) {
+		return []ConfigProblem{{Line: nc.Line, Severity: SevError, Message: nc.msg}}
+	}
+	return nil
+}
+
 // confNum : un nombre YAML gardé par son TEXTE source. yaml.v3 décode un scalaire numérique dans un champ texte (env: {GO_VERSION: 1.20}) par ce texte : la conversion ne doit jamais le changer (1.20 → 1.2, 0x1F → 31…),
 // ni l'équivalence l'ignorer (#408, audit M1). Émis tel quel en JSON s'il en respecte la grammaire ; sinon la conversion est refusée (le YAML reste la source, lu en mémoire).
 type confNum string
@@ -356,10 +383,10 @@ func scalarValue(n *yaml.Node) (any, error) {
 		var i int64
 		var u uint64
 		if err := n.Decode(&i); err != nil && n.Decode(&u) != nil {
-			return nil, errors.New("entier hors limites : " + n.Value)
+			return nil, confNoConv(n, "entier hors limites")
 		}
 		if !reJSONNumber.MatchString(n.Value) {
-			return nil, errors.New("nombre dont l'écriture n'est pas du JSON (conversion refusée pour ne pas changer sa valeur) : " + n.Value)
+			return nil, confNoConv(n, "nombre dont l'écriture n'est pas du JSON")
 		}
 		return confNum(n.Value), nil
 	case "!!float":
@@ -368,15 +395,15 @@ func scalarValue(n *yaml.Node) (any, error) {
 			return nil, err
 		}
 		if math.IsNaN(f) || math.IsInf(f, 0) {
-			return nil, errors.New("nombre non représentable en JSON : " + n.Value)
+			return nil, confNoConv(n, "nombre non représentable en JSON")
 		}
 		if !reJSONNumber.MatchString(n.Value) {
-			return nil, errors.New("nombre dont l'écriture n'est pas du JSON (conversion refusée pour ne pas changer sa valeur) : " + n.Value)
+			return nil, confNoConv(n, "nombre dont l'écriture n'est pas du JSON")
 		}
 		return confNum(n.Value), nil
 	case "!!str":
 		if n.Style == 0 && confBoolWords[n.Value] {
-			return nil, errors.New("mot booléen YAML 1.1 non entre guillemets (« " + n.Value + " ») : conversion refusée pour ne pas changer son type")
+			return nil, confNoConv(n, "mot booléen YAML 1.1 non entre guillemets")
 		}
 	}
 	return n.Value, nil // !!str, !!timestamp, !!binary… : texte tel qu'écrit
@@ -397,14 +424,14 @@ func nodeValue(n *yaml.Node, depth int) (any, error) {
 				k = k.Alias
 			}
 			if k.Kind != yaml.ScalarNode || k.Tag == "!!merge" {
-				return nil, errors.New("clé non scalaire ou fusion (<<) non convertible")
+				return nil, confNoConv(k, "clé non scalaire ou fusion (<<)")
 			}
 			v, err := nodeValue(n.Content[i+1], depth+1)
 			if err != nil {
 				return nil, err
 			}
 			if _, dup := m[k.Value]; dup {
-				return nil, errors.New("clé en double : " + k.Value)
+				return nil, confNoConv(k, "clé en double")
 			}
 			m[k.Value] = v
 		}
@@ -423,6 +450,22 @@ func nodeValue(n *yaml.Node, depth int) (any, error) {
 		return scalarValue(n)
 	}
 	return nil, nil
+}
+
+// sealJSONFault : point d'injection des tests — fait échouer la conversion destinée au re-scellement d'une approbation.
+var sealJSONFault func() error
+
+// SetSealJSONFault : pose (ou retire, nil) le point d'injection de EnvJSONForSeal (tests).
+func SetSealJSONFault(fn func() error) { sealJSONFault = fn }
+
+// EnvJSONForSeal : le JSON d'un env d'après le texte écrit, pour re-sceller une approbation — l'erreur est à traiter (rien n'est alors scellé).
+func EnvJSONForSeal(content []byte) ([]byte, error) {
+	if f := sealJSONFault; f != nil {
+		if err := f(); err != nil {
+			return nil, err
+		}
+	}
+	return ConfToJSON(content)
 }
 
 // ConfToJSON : le texte (YAML ou JSON) en JSON indenté de 2 espaces, clés dans l'ordre du texte, fin de ligne « \n ». Plusieurs documents, fusions (<<), clés non scalaires, nombres non
@@ -464,6 +507,9 @@ func writeNodeJSON(buf *bytes.Buffer, n *yaml.Node, indent, depth int) error {
 		return errors.New("document trop profond")
 	}
 	pad := func(k int) { buf.WriteString(strings.Repeat("  ", k)) }
+	if buf.Len() > confMaxJSON {
+		return errors.New("document trop volumineux une fois les alias développés")
+	}
 	switch n.Kind {
 	case yaml.AliasNode:
 		return writeNodeJSON(buf, n.Alias, indent, depth+1)
@@ -480,10 +526,10 @@ func writeNodeJSON(buf *bytes.Buffer, n *yaml.Node, indent, depth int) error {
 				k = k.Alias
 			}
 			if k.Kind != yaml.ScalarNode || k.Tag == "!!merge" {
-				return errors.New("clé non scalaire ou fusion (<<) non convertible")
+				return confNoConv(k, "clé non scalaire ou fusion (<<)")
 			}
 			if seen[k.Value] {
-				return errors.New("clé en double : " + k.Value)
+				return confNoConv(k, "clé en double")
 			}
 			seen[k.Value] = true
 			kb, _ := json.Marshal(k.Value)

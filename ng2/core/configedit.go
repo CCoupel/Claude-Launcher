@@ -253,6 +253,9 @@ func ValidateConfig(kind ConfigKind, content []byte) []ConfigProblem {
 		}
 	}
 	ps := validateConfig(kind, content)
+	if kind != ConfConf {
+		ps = append(ps, confConvertProblems(content)...)
+	}
 	sortProblems(ps)
 	return ps
 }
@@ -299,6 +302,7 @@ func ValidateProjectEnv(project string, content []byte) []ConfigProblem {
 		return js
 	}
 	ps := validateProjectEnv(content, project)
+	ps = append(ps, confConvertProblems(content)...)
 	sortProblems(ps)
 	return ps
 }
