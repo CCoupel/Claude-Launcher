@@ -9,6 +9,13 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
 
 ## [8.2.0] — en cours de développement
 
+### Added
+
+- **Écran fractionné des onglets de projets (#404)** : `Ctrl`+clic (⌘+clic) sur un onglet le met dans un groupe
+  encadré, affiché côte à côte : 2 projets côte à côte, 3 = 2 + 1, 4 = 2 × 2 (4 au plus). Les Teamleaders sont exclus.
+  Le groupe se défait par « ⧉ Séparer » ; une même Ctrl+clic sur un membre l'en retire. Minimums : 420 px de large et
+  8 lignes de terminal par vue. Les séparateurs glissés ne sont pas conservés. Aide : `F1`.
+
 ### Changed
 
 - **[BREAKING] Configuration en JSON (#408)** : `backends.yaml` (plateforme et identités), `env.yaml` du launcher et

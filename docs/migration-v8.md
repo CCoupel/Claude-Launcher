@@ -1,7 +1,7 @@
 # Passage à la v8
 
 > Versions : **8.0.0** (règle unique, isolation par identité) puis **8.1.0** (comptes, inscription, limites, coffre chiffré,
-> jeton claude par projet, état d'interface par navigateur). Changements complets : [`CHANGELOG.md`](../CHANGELOG.md)
+> jeton claude par projet, état d'interface par navigateur) et **8.2.0** (configuration en JSON, compagnon relancé, écran fractionné). Changements complets : [`CHANGELOG.md`](../CHANGELOG.md)
 > (sections 8.1.0 et 8.0.0). Contrats : [`contracts/v8-regle-unique.md`](../contracts/v8-regle-unique.md),
 > [`contracts/accounts.md`](../contracts/accounts.md), [`contracts/user-backends.md`](../contracts/user-backends.md) §7,
 > [`contracts/helm-values.md`](../contracts/helm-values.md) §v8.0.0 et §v8.1.0, [`contracts/launcher-env.md`](../contracts/launcher-env.md).
