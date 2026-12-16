@@ -78,7 +78,12 @@
         "issues": [
           404
         ],
-        "status": "in_progress"
+        "status": "in_progress",
+        "phases": {
+          "dev_frontend": "completed",
+          "test_writer": "completed",
+          "review": "in_progress"
+        }
       }
     }
   }
