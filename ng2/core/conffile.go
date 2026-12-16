@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,6 +55,16 @@ func SetConfAuditHook(fn func(event, file, identity string)) {
 	confAuditMu.Lock()
 	ConfAuditHook = fn
 	confAuditMu.Unlock()
+}
+
+// confAuditUser : évènement d'un fichier d'un projet d'utilisateur — identité (uid) et nom LOGIQUE du projet (catégorie/nom), jamais un chemin du conteneur ni un contenu.
+func confAuditUser(event, uid, cat, name, base string) {
+	confAuditMu.RLock()
+	h := ConfAuditHook
+	confAuditMu.RUnlock()
+	if h != nil {
+		h(event, cat+"/"+name+" : "+base+".yaml", uid)
+	}
 }
 
 func confAudit(event, path string, once bool) {
@@ -202,7 +213,17 @@ func confLock(jp string) (release func(), ok bool) {
 		if confTestNow().Sub(st.ModTime()) <= confLockStale {
 			return nil, false
 		}
-		_ = os.Remove(lp) // périmé : repris
+		// périmé : repris par un renommage (un seul gagnant) ; si le fichier déplacé s'avère frais (un autre processus a repris le verrou entre-temps), il est remis en place (lien exclusif)
+		moved := lp + ".stale-" + strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+		if os.Rename(lp, moved) != nil {
+			continue // un autre l'a pris
+		}
+		if mst, merr := os.Stat(moved); merr == nil && confTestNow().Sub(mst.ModTime()) <= confLockStale {
+			_ = os.Link(moved, lp)
+			_ = os.Remove(moved)
+			return nil, false
+		}
+		_ = os.Remove(moved)
 	}
 	return nil, false
 }
@@ -314,6 +335,16 @@ func confValue(content []byte) (any, error) {
 
 const confMaxDepth = 64
 
+// confNum : un nombre YAML gardé par son TEXTE source. yaml.v3 décode un scalaire numérique dans un champ texte (env: {GO_VERSION: 1.20}) par ce texte : la conversion ne doit jamais le changer (1.20 → 1.2, 0x1F → 31…),
+// ni l'équivalence l'ignorer (#408, audit M1). Émis tel quel en JSON s'il en respecte la grammaire ; sinon la conversion est refusée (le YAML reste la source, lu en mémoire).
+type confNum string
+
+// reJSONNumber : grammaire des nombres JSON (RFC 8259).
+var reJSONNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
+
+// confBoolWords : mots booléens de YAML 1.1 (yaml.v3 les lit comme chaîne en y mais comme booléen dans un champ bool) : leur conversion en JSON les figerait en chaîne.
+var confBoolWords = map[string]bool{"y": true, "Y": true, "yes": true, "Yes": true, "YES": true, "n": true, "N": true, "no": true, "No": true, "NO": true, "on": true, "On": true, "ON": true, "off": true, "Off": true, "OFF": true}
+
 func scalarValue(n *yaml.Node) (any, error) {
 	switch n.Tag {
 	case "!!null":
@@ -323,14 +354,14 @@ func scalarValue(n *yaml.Node) (any, error) {
 		return v, n.Decode(&v)
 	case "!!int":
 		var i int64
-		if err := n.Decode(&i); err == nil {
-			return i, nil
-		}
 		var u uint64
-		if err := n.Decode(&u); err == nil {
-			return u, nil
+		if err := n.Decode(&i); err != nil && n.Decode(&u) != nil {
+			return nil, errors.New("entier hors limites : " + n.Value)
 		}
-		return nil, errors.New("entier hors limites : " + n.Value)
+		if !reJSONNumber.MatchString(n.Value) {
+			return nil, errors.New("nombre dont l'écriture n'est pas du JSON (conversion refusée pour ne pas changer sa valeur) : " + n.Value)
+		}
+		return confNum(n.Value), nil
 	case "!!float":
 		var f float64
 		if err := n.Decode(&f); err != nil {
@@ -339,7 +370,14 @@ func scalarValue(n *yaml.Node) (any, error) {
 		if math.IsNaN(f) || math.IsInf(f, 0) {
 			return nil, errors.New("nombre non représentable en JSON : " + n.Value)
 		}
-		return f, nil
+		if !reJSONNumber.MatchString(n.Value) {
+			return nil, errors.New("nombre dont l'écriture n'est pas du JSON (conversion refusée pour ne pas changer sa valeur) : " + n.Value)
+		}
+		return confNum(n.Value), nil
+	case "!!str":
+		if n.Style == 0 && confBoolWords[n.Value] {
+			return nil, errors.New("mot booléen YAML 1.1 non entre guillemets (« " + n.Value + " ») : conversion refusée pour ne pas changer son type")
+		}
 	}
 	return n.Value, nil // !!str, !!timestamp, !!binary… : texte tel qu'écrit
 }
@@ -486,6 +524,10 @@ func writeNodeJSON(buf *bytes.Buffer, n *yaml.Node, indent, depth int) error {
 		v, err := scalarValue(n)
 		if err != nil {
 			return err
+		}
+		if cn, ok := v.(confNum); ok {
+			buf.WriteString(string(cn)) // le texte source, inchangé
+			return nil
 		}
 		b, err := json.Marshal(v)
 		if err != nil {
