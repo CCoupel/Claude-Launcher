@@ -188,7 +188,7 @@ func ApplyConfigChanges(kind ConfigKind, content []byte, changes []ConfigChange)
 		}
 	}
 	var buf bytes.Buffer // écriture en JSON (#408) : l'éditeur structuré ne produit plus de YAML ; les commentaires n'existent plus
-	if err := writeNodeJSON(&buf, root, 0, 0); err != nil {
+	if err := writeNodeJSON(&buf, root, 0, 0, ""); err != nil {
 		return nil, err
 	}
 	buf.WriteByte('\n')

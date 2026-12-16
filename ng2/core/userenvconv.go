@@ -49,7 +49,7 @@ func (e Engine) ConvertUserEnv(key []byte, cat, name string) {
 		}
 		jb, jerr := ConfToJSON(yb)
 		if jerr != nil || !confEquivalent(yb, jb) {
-			slog.Warn("configuration : conversion en JSON impossible, YAML lu en mémoire", "fichier", base+".yaml")
+			confWarnOnce("uconv|"+e.B.uid+"|"+cat+"/"+name+"|"+base, "configuration : conversion en JSON impossible, YAML lu en mémoire", "fichier", cat+"/"+name+" : "+base+".yaml")
 			continue
 		}
 		if h := confPreConvertHook; h != nil {

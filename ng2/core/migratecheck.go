@@ -570,7 +570,7 @@ func (s *migScan) configFormats(cfg string) {
 			if yp := filepath.Join(d, f+".yaml"); !migExists(p) && migExists(yp) { // pas encore converti : dit pourquoi, sans rien convertir
 				if yb, rerr := os.ReadFile(yp); rerr == nil {
 					if _, cerr := ConfToJSON(yb); cerr != nil {
-						s.add(MigConfig, MigInfo, "", "non converti : "+f+".yaml"+where(d)+" ("+cerr.Error()+") — il reste lu en YAML", "")
+						s.add(MigConfig, MigInfo, "", "non converti : "+f+".yaml"+where(d)+" ("+confErrNoValue(cerr)+") — il reste lu en YAML", "")
 					}
 				}
 			}

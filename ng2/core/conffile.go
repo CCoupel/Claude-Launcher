@@ -67,6 +67,14 @@ func confAuditUser(event, uid, cat, name, base string) {
 	}
 }
 
+// confWarnOnce : avertissement au journal du launcher une seule fois par clé et par démarrage (une lecture répétée du même fichier ne le répète pas).
+func confWarnOnce(key, msg string, attrs ...any) {
+	if _, dup := confOnce.LoadOrStore("warn|"+key, true); dup {
+		return
+	}
+	slog.Warn(msg, attrs...)
+}
+
 func confAudit(event, path string, once bool) {
 	file, ident := confLogical(path)
 	if once {
@@ -270,7 +278,7 @@ func convertConf(jp, yp string, yb []byte, validate func([]byte) error, expect .
 	jb, jerr := ConfToJSON(yb)
 	if jerr != nil {
 		confAudit("config.convert.failed", yp, true)
-		slog.Warn("configuration : conversion en JSON impossible, YAML lu en mémoire", "fichier", filepath.Base(yp), "err", ScrubMessage(jerr.Error()))
+		confWarnOnce("conv|"+yp, "configuration : conversion en JSON impossible, YAML lu en mémoire", "fichier", filepath.Base(yp), "err", ScrubMessage(jerr.Error()))
 		return false, jerr
 	}
 	mode := os.FileMode(0o600)
@@ -326,7 +334,7 @@ func confValue(content []byte) (any, error) {
 	if doc.Kind == 0 || len(doc.Content) == 0 {
 		return map[string]any{}, nil
 	}
-	v, err := nodeValue(doc.Content[0], 0)
+	v, err := nodeValue(doc.Content[0], 0, "")
 	if v == nil && err == nil {
 		return map[string]any{}, nil // fichier vide ou « null » : même chose que {}
 	}
@@ -338,17 +346,42 @@ const confMaxDepth = 64
 // confMaxJSON : taille maximale du JSON produit (des alias imbriqués peuvent s'étendre de façon exponentielle).
 const confMaxJSON = 8 << 20
 
-// confNoConv : valeur YAML qui ne se convertit pas fidèlement en JSON — la conversion est refusée (le YAML reste la source) ; message pour l'utilisateur : où, quoi, comment corriger.
-func confNoConv(n *yaml.Node, why string) error {
-	return &confNoConvError{Line: n.Line, msg: fmt.Sprintf("valeur YAML non convertible en JSON : %s (ligne %d, « %s ») — mets-la entre guillemets ou réécris-la", why, n.Line, n.Value)}
+// confNoConv : valeur YAML qui ne se convertit pas fidèlement en JSON — la conversion est refusée (le YAML reste la source). Le message donne le chemin de la clé, la ligne et la CATÉGORIE : jamais la valeur (elle peut
+// être un secret : PIN, mot de passe…) — dans l'éditeur, le journal, l'audit et migrate --check.
+func confNoConv(n *yaml.Node, path, why string) error {
+	return &confNoConvError{Line: n.Line, Path: path, Why: why}
 }
 
 type confNoConvError struct {
 	Line int
-	msg  string
+	Path string
+	Why  string
 }
 
-func (e *confNoConvError) Error() string { return e.msg }
+func (e *confNoConvError) Error() string {
+	where := ""
+	if e.Path != "" {
+		where = " à « " + e.Path + " »"
+	}
+	return fmt.Sprintf("valeur YAML non convertible en JSON : %s%s (ligne %d) — mets-la entre guillemets ou réécris-la", e.Why, where, e.Line)
+}
+
+// confErrNoValue : texte d'une erreur de conversion SANS valeur du fichier (les erreurs d'analyse YAML autres que « non convertible » ne sont pas reprises).
+func confErrNoValue(err error) string {
+	var nc *confNoConvError
+	if errors.As(err, &nc) {
+		return nc.Error()
+	}
+	return "syntaxe YAML invalide"
+}
+
+// confSub : chemin d'une clé ou d'un indice sous le chemin parent.
+func confSub(path, key string) string {
+	if path == "" {
+		return key
+	}
+	return path + "." + key
+}
 
 // confConvertProblems : un texte qui ne se convertirait pas fidèlement en JSON est signalé À LA VALIDATION (éditeur, enregistrement), avec sa ligne — jamais un échec muet à l'écriture.
 func confConvertProblems(content []byte) []ConfigProblem {
@@ -357,7 +390,7 @@ func confConvertProblems(content []byte) []ConfigProblem {
 	}
 	var nc *confNoConvError
 	if _, err := ConfToJSON(content); err != nil && errors.As(err, &nc) {
-		return []ConfigProblem{{Line: nc.Line, Severity: SevError, Message: nc.msg}}
+		return []ConfigProblem{{Line: nc.Line, Severity: SevError, Message: nc.Error()}}
 	}
 	return nil
 }
@@ -372,9 +405,12 @@ var reJSONNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0
 // confBoolWords : mots booléens de YAML 1.1 (yaml.v3 les lit comme chaîne en y mais comme booléen dans un champ bool) : leur conversion en JSON les figerait en chaîne.
 var confBoolWords = map[string]bool{"y": true, "Y": true, "yes": true, "Yes": true, "YES": true, "n": true, "N": true, "no": true, "No": true, "NO": true, "on": true, "On": true, "ON": true, "off": true, "Off": true, "OFF": true}
 
-// confStringField : « listen: off » est une valeur DOCUMENTÉE (chaîne : interface désactivée), pas un booléen — le champ « listen » est toujours une chaîne : son mot « off » est converti tel quel.
-func confStringField(k, v *yaml.Node) *yaml.Node {
-	if k.Value == "listen" && v.Kind == yaml.ScalarNode && v.Tag == "!!str" && v.Style == 0 && confBoolWords[v.Value] {
+// reListenParent : chemins des sections web où « listen » est la chaîne documentée du schéma : defaults.<section> et hubs.<hub>[.<système>].<section>, <section> = desktop_web | browser_server.
+var reListenParent = regexp.MustCompile(`^(defaults|hubs\.[^.\[\]]+(\.[^.\[\]]+)?)\.(desktop_web|browser_server)$`)
+
+// confStringField : « listen: off » est une valeur DOCUMENTÉE (chaîne : interface désactivée), pas un booléen — SEULEMENT pour la clé « listen » de ces sections (chemin exact) ; ailleurs « off » reste refusé.
+func confStringField(k, v *yaml.Node, parent string) *yaml.Node {
+	if k.Value == "listen" && reListenParent.MatchString(parent) && v.Kind == yaml.ScalarNode && v.Tag == "!!str" && v.Style == 0 && confBoolWords[v.Value] {
 		c := *v
 		c.Style = yaml.DoubleQuotedStyle
 		return &c
@@ -382,50 +418,53 @@ func confStringField(k, v *yaml.Node) *yaml.Node {
 	return v
 }
 
-func scalarValue(n *yaml.Node) (any, error) {
+func scalarValue(n *yaml.Node, path string) (any, error) {
 	switch n.Tag {
 	case "!!null":
 		return nil, nil
 	case "!!bool":
 		var v bool
-		return v, n.Decode(&v)
+		if err := n.Decode(&v); err != nil {
+			return nil, confNoConv(n, path, "booléen non lisible")
+		}
+		return v, nil
 	case "!!int":
 		var i int64
 		var u uint64
 		if err := n.Decode(&i); err != nil && n.Decode(&u) != nil {
-			return nil, confNoConv(n, "entier hors limites")
+			return nil, confNoConv(n, path, "entier hors limites")
 		}
 		if !reJSONNumber.MatchString(n.Value) {
-			return nil, confNoConv(n, "nombre dont l'écriture n'est pas du JSON")
+			return nil, confNoConv(n, path, "nombre octal, hexadécimal, avec « _ » ou « + », ou écriture non JSON")
 		}
 		return confNum(n.Value), nil
 	case "!!float":
 		var f float64
 		if err := n.Decode(&f); err != nil {
-			return nil, err
+			return nil, confNoConv(n, path, "nombre non lisible")
 		}
 		if math.IsNaN(f) || math.IsInf(f, 0) {
-			return nil, confNoConv(n, "nombre non représentable en JSON")
+			return nil, confNoConv(n, path, "nombre non représentable en JSON")
 		}
 		if !reJSONNumber.MatchString(n.Value) {
-			return nil, confNoConv(n, "nombre dont l'écriture n'est pas du JSON")
+			return nil, confNoConv(n, path, "nombre octal, hexadécimal, avec « _ » ou « + », ou écriture non JSON")
 		}
 		return confNum(n.Value), nil
 	case "!!str":
 		if n.Style == 0 && confBoolWords[n.Value] {
-			return nil, confNoConv(n, "mot booléen YAML 1.1 non entre guillemets")
+			return nil, confNoConv(n, path, "booléen YAML 1.1 non quoté")
 		}
 	}
 	return n.Value, nil // !!str, !!timestamp, !!binary… : texte tel qu'écrit
 }
 
-func nodeValue(n *yaml.Node, depth int) (any, error) {
+func nodeValue(n *yaml.Node, depth int, path string) (any, error) {
 	if depth > confMaxDepth {
 		return nil, errors.New("document trop profond")
 	}
 	switch n.Kind {
 	case yaml.AliasNode:
-		return nodeValue(n.Alias, depth+1)
+		return nodeValue(n.Alias, depth+1, path)
 	case yaml.MappingNode:
 		m := make(map[string]any, len(n.Content)/2)
 		for i := 0; i+1 < len(n.Content); i += 2 {
@@ -434,22 +473,22 @@ func nodeValue(n *yaml.Node, depth int) (any, error) {
 				k = k.Alias
 			}
 			if k.Kind != yaml.ScalarNode || k.Tag == "!!merge" {
-				return nil, confNoConv(k, "clé non scalaire ou fusion (<<)")
+				return nil, confNoConv(k, path, "fusion « << » ou clé non scalaire")
 			}
-			v, err := nodeValue(confStringField(k, n.Content[i+1]), depth+1)
+			v, err := nodeValue(confStringField(k, n.Content[i+1], path), depth+1, confSub(path, k.Value))
 			if err != nil {
 				return nil, err
 			}
 			if _, dup := m[k.Value]; dup {
-				return nil, confNoConv(k, "clé en double")
+				return nil, confNoConv(k, confSub(path, k.Value), "clé dupliquée")
 			}
 			m[k.Value] = v
 		}
 		return m, nil
 	case yaml.SequenceNode:
 		s := make([]any, 0, len(n.Content))
-		for _, c := range n.Content {
-			v, err := nodeValue(c, depth+1)
+		for i, c := range n.Content {
+			v, err := nodeValue(c, depth+1, path+"["+strconv.Itoa(i)+"]")
 			if err != nil {
 				return nil, err
 			}
@@ -457,7 +496,7 @@ func nodeValue(n *yaml.Node, depth int) (any, error) {
 		}
 		return s, nil
 	case yaml.ScalarNode:
-		return scalarValue(n)
+		return scalarValue(n, path)
 	}
 	return nil, nil
 }
@@ -505,14 +544,14 @@ func ConfToJSON(content []byte) ([]byte, error) {
 	if root.Kind == yaml.ScalarNode && root.Tag == "!!null" {
 		return []byte("{}\n"), nil
 	}
-	if err := writeNodeJSON(&buf, root, 0, 0); err != nil {
+	if err := writeNodeJSON(&buf, root, 0, 0, ""); err != nil {
 		return nil, err
 	}
 	buf.WriteByte('\n')
 	return buf.Bytes(), nil
 }
 
-func writeNodeJSON(buf *bytes.Buffer, n *yaml.Node, indent, depth int) error {
+func writeNodeJSON(buf *bytes.Buffer, n *yaml.Node, indent, depth int, path string) error {
 	if depth > confMaxDepth {
 		return errors.New("document trop profond")
 	}
@@ -522,7 +561,7 @@ func writeNodeJSON(buf *bytes.Buffer, n *yaml.Node, indent, depth int) error {
 	}
 	switch n.Kind {
 	case yaml.AliasNode:
-		return writeNodeJSON(buf, n.Alias, indent, depth+1)
+		return writeNodeJSON(buf, n.Alias, indent, depth+1, path)
 	case yaml.MappingNode:
 		if len(n.Content) == 0 {
 			buf.WriteString("{}")
@@ -536,17 +575,17 @@ func writeNodeJSON(buf *bytes.Buffer, n *yaml.Node, indent, depth int) error {
 				k = k.Alias
 			}
 			if k.Kind != yaml.ScalarNode || k.Tag == "!!merge" {
-				return confNoConv(k, "clé non scalaire ou fusion (<<)")
+				return confNoConv(k, path, "fusion « << » ou clé non scalaire")
 			}
 			if seen[k.Value] {
-				return confNoConv(k, "clé en double")
+				return confNoConv(k, confSub(path, k.Value), "clé dupliquée")
 			}
 			seen[k.Value] = true
 			kb, _ := json.Marshal(k.Value)
 			pad(indent + 1)
 			buf.Write(kb)
 			buf.WriteString(": ")
-			if err := writeNodeJSON(buf, confStringField(k, n.Content[i+1]), indent+1, depth+1); err != nil {
+			if err := writeNodeJSON(buf, confStringField(k, n.Content[i+1], path), indent+1, depth+1, confSub(path, k.Value)); err != nil {
 				return err
 			}
 			if i+2 < len(n.Content) {
@@ -565,7 +604,7 @@ func writeNodeJSON(buf *bytes.Buffer, n *yaml.Node, indent, depth int) error {
 		buf.WriteString("[\n")
 		for i, c := range n.Content {
 			pad(indent + 1)
-			if err := writeNodeJSON(buf, c, indent+1, depth+1); err != nil {
+			if err := writeNodeJSON(buf, c, indent+1, depth+1, path+"["+strconv.Itoa(i)+"]"); err != nil {
 				return err
 			}
 			if i+1 < len(n.Content) {
@@ -577,7 +616,7 @@ func writeNodeJSON(buf *bytes.Buffer, n *yaml.Node, indent, depth int) error {
 		buf.WriteByte(']')
 		return nil
 	case yaml.ScalarNode:
-		v, err := scalarValue(n)
+		v, err := scalarValue(n, path)
 		if err != nil {
 			return err
 		}
@@ -680,7 +719,7 @@ func ConfSetKey(content []byte, key, val string) ([]byte, error) {
 		root.Content = append([]*yaml.Node{k, v}, root.Content...)
 	}
 	var buf bytes.Buffer
-	if err := writeNodeJSON(&buf, root, 0, 0); err != nil {
+	if err := writeNodeJSON(&buf, root, 0, 0, ""); err != nil {
 		return nil, err
 	}
 	buf.WriteByte('\n')
