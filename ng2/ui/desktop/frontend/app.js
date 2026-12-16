@@ -817,7 +817,7 @@ function renderCardsBase() {
   fold.title = hidden ? 'afficher les cartes' : 'masquer les cartes';
   t.onclick = (e) => { if (e.target.closest('.cfglink')) return; e.stopPropagation(); setCardsHidden(!hidden); };
   t.append(fold, el('span', '', '◈ ÉTAT · ' + c.name + (c.stopped ? ' · arrêté' : '')));
-  const ce = el('span', 'cfglink', '⚙ env.yaml'); ce.title = 'environnement du projet (.claude-launcher/env.yaml)'; ce.onclick = (e) => { e.stopPropagation(); if (onIdentity()) openSettings(c.path, 'projet', 'pjf-env'); else configEditor(c.path, 'project-env'); };
+  const ce = el('span', 'cfglink', '⚙ env.json'); ce.title = 'environnement du projet (.claude-launcher/env.json)'; ce.onclick = (e) => { e.stopPropagation(); if (onIdentity()) openSettings(c.path, 'projet', 'pjf-env'); else configEditor(c.path, 'project-env'); };
   if (c.updated) t.append(el('span', c.staleUpd ? 't-yellow' : '', '· mis à jour ' + c.updated));
   t.append(el('span', 'sp'), ce);
   box.appendChild(t);
@@ -2530,7 +2530,7 @@ async function envTrustBox(src) {
   const draw = (info, note) => openModal((b) => {
     const usr = onIdentity(); // projet d'un utilisateur : fichiers lus dans le volume du projet
     b.append(el('h2', '', (usr ? '⚠ Environnement du projet — ' : '⚠ Environnement fourni par le dépôt — ') + safeText(name)));
-    b.append(el('div', 'dim', (usr ? 'Fichiers env.yaml lus dans le volume du projet.' : 'Cloné depuis ' + safeText(info.source || 'un dépôt externe') + '.') + ' Rien n\'est appliqué sans ton accord.'));
+    b.append(el('div', 'dim', (usr ? 'Fichiers env lus dans le volume du projet.' : 'Cloné depuis ' + safeText(info.source || 'un dépôt externe') + '.') + ' Rien n\'est appliqué sans ton accord.'));
     if (info.broken) b.append(el('div', 'err', '⚠ ' + safeText(info.broken))); // registre illisible : texte du serveur, échappé
     if (info.changed === true) b.append(el('div', 'err', 'L\'environnement du dépôt a changé depuis votre approbation.'));
     if (note) b.append(el('div', 'err', note));
@@ -3115,11 +3115,11 @@ async function ceOpen(kind) {
   if (d.kind === 'config.conf') ed.appendChild(el('p', 'dim', 'Jeton masqué : laisser GITHUB_TOKEN="__GARDER__" le conserve ; saisir une autre valeur le remplace ; "" le retire.'));
   if (d.kind === 'project-env') {
     const side = el('details', 'ceside');
-    side.append(el('summary', '', 'Environnement fusionné (env-template.yaml du template puis ce fichier) — lecture seule'));
+    side.append(el('summary', '', 'Environnement fusionné (env-template du template puis ce fichier) — lecture seule'));
     const m = el('pre', 'cemerged'); m.id = 'cemerged'; m.textContent = d.merged || '';
     side.appendChild(m);
     if (d.tplText) {
-      const t = el('details', 'ceside'); t.append(el('summary', '', 'env-template.yaml (fourni par le template) — lecture seule'), el('pre', 'cemerged', d.tplText));
+      const t = el('details', 'ceside'); t.append(el('summary', '', 'env-template (fourni par le template) — lecture seule'), el('pre', 'cemerged', d.tplText));
       ed.appendChild(t);
     }
     ed.appendChild(side);

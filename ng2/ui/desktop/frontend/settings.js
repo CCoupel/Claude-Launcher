@@ -1606,7 +1606,7 @@ function stPageEnv(p) {
     const nt = PKG_NOTE(D.d.note), box = el('div');
     if (nt) box.appendChild(nt);
     box.appendChild(stForm(f));
-    p.appendChild(stBox('Outillage du launcher', box, el('span', 'dim', 'env.yaml (launcher)')));
+    p.appendChild(stBox('Outillage du launcher', box, el('span', 'dim', 'env.json (launcher)')));
     { const ff = tmRows(t, () => stRenderFoot()); p.appendChild(stBox('Délais du démarrage', stForm(ff), el('span', 'dim', 'secondes'))); }
   });
 }
@@ -1731,7 +1731,7 @@ function stPageHub(p) {
   const title = 'Ce poste' + (D0 && D0.model ? ' — ' + D0.model.hub : '');
   docPage(p, 'hub', title, 'Réglages propres à cette machine. Les autres postes ne sont pas touchés.', (D) => {
     const m = D.model, d = D.d, t = d.txt, f = d.f;
-    if (!m.present) p.appendChild(el('p', 'note', 'Aucune section pour ce poste dans backends.yaml : elle sera créée à l\'enregistrement.'));
+    if (!m.present) p.appendChild(el('p', 'note', 'Aucune section pour ce poste dans backends.json : elle sera créée à l\'enregistrement.'));
     const eff = m.effective || {}, over = Object.keys(eff).filter((k) => eff[k] && !HUB_EFF.includes(k));
     if (over.length) p.appendChild(el('p', 't-yellow', '⚠ Surcharges propres au système (' + m.goos + ') : ' + over.map((k) => k + ' (' + eff[k] + ')').join(', ') + ' — la valeur commune ci-dessous est ignorée sur ce poste pour ces clés ; la surcharge se modifie par « Éditer en JSON ».'));
     const ovHint = (k) => (eff[k] ? '⚠ surchargé par le système ' + eff[k] : '');
@@ -1994,7 +1994,7 @@ function stPageProjet(p) {
   S['pj-env'].appendChild(stBox('Environnement du conteneur', env, envRight));
   // Aperçu fusionné
   const mg = el('div', 'pjmerged'); mg.id = 'pjmerged';
-  const leg = el('p', 'note', ''); leg.append(el('span', 'mg-template', '■ apporté par env-template.yaml'), ' (non modifiable ici) · ', el('span', 'mg-common', '■ commun (Mes paramètres › Conteneurs)'), ' · le reste vient du projet.' + (r.hasTemplate ? '' : ' (aucun env-template.yaml pour ce projet)'));
+  const leg = el('p', 'note', ''); leg.append(el('span', 'mg-template', '■ apporté par env-template'), ' (non modifiable ici) · ', el('span', 'mg-common', '■ commun (Mes paramètres › Conteneurs)'), ' · le reste vient du projet.' + (r.hasTemplate ? '' : ' (aucun env-template.yaml pour ce projet)'));
   const box = el('div'); box.append(mg, leg);
   S['pj-env'].appendChild(stBox('Environnement fusionné — aperçu en lecture seule', box));
   p.appendChild(S[stIsPj(ST.page) ? ST.page : 'pj-aff']); // attaché avant le rendu de l'aperçu et le focus
@@ -2162,7 +2162,7 @@ function pjFoot(f) {
   const errs = probs.filter((x) => x.severity === 'error').length;
   const res = pj && pj.res;
   if (res && res.conflict) {
-    left.append(el('span', 't-orange', 'env.yaml a changé sur le disque depuis son ouverture. '));
+    left.append(el('span', 't-orange', 'env.json a changé sur le disque depuis son ouverture. '));
     const rel = el('button', 'btn sm', 'Recharger (perdre mes modifications)'); rel.onclick = async () => { await pjLoad(); stRender(); };
     const ow = el('button', 'btn sm danger', 'Écraser avec ma version'); ow.onclick = () => { pj.mtime = res.mtime; pj.res = null; pjSave(); };
     left.append(rel, ow);
@@ -2202,7 +2202,7 @@ async function pjSave() {
   pj.saving = false;
   if (pjOptHandle(r, arg)) return; // options : refus par champ / recréation à confirmer
   if (!r.ok && ((r.env && r.env.saved) || r.colorSaved)) { // résultat partiel : env.yaml et/ou couleur écrits, la suite a échoué — relire (nouvelle date) et dire quoi
-    const done = [(r.env && r.env.saved) ? 'env.yaml' : '', r.colorSaved ? 'config.conf (couleur / mise en page)' : ''].filter(Boolean).join(' et ');
+    const done = [(r.env && r.env.saved) ? 'env.json' : '', r.colorSaved ? 'config.conf (couleur / mise en page)' : ''].filter(Boolean).join(' et ');
     const msg = (r.msg || 'refusé') + ' — ' + done + ' enregistré' + (done.includes(' et ') ? 's' : '') + '.';
     await pjLoad();
     if (ST.pj) ST.pj.res = { msg };
