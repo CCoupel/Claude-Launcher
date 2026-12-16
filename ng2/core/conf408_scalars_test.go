@@ -1,8 +1,10 @@
 package core
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -228,5 +230,25 @@ func TestConf408ListenOffRestreintAuSchema(t *testing.T) {
 		if _, err := ConfToJSON([]byte(ko)); err == nil {
 			t.Errorf("%q : refusé attendu", ko)
 		}
+	}
+}
+
+// Re-review b : les erreurs d'analyse YAML (qui peuvent citer un fragment de valeur) sont réduites à « syntaxe YAML invalide (ligne N) » dans le journal et migrate --check ; confOnce est borné.
+func TestConf408ErreursYAMLSansValeurEtOnceBorne(t *testing.T) {
+	const secret = "s3cr3tPIN9"
+	got := confErrNoValue(errors.New("yaml: line 4: cannot unmarshal !!str `" + secret + "` into int"))
+	if strings.Contains(got, secret) || !strings.Contains(got, "ligne 4") {
+		t.Errorf("sans valeur, avec la ligne : %q", got)
+	}
+	c := conf408Start(t)
+	c.write(filepath.Join(Ng2ConfigDir(), "backends.json"), "{\"backends\": {\"a\": [ "+secret+" : : ]}}\n", 0o600)
+	if txt := CheckMigration(MigOptions{Root: t.TempDir(), Config: Ng2ConfigDir(), Owner: owned(2000, 2000)}).Text(); strings.Contains(txt, secret) {
+		t.Errorf("migrate --check cite un fragment de valeur : %s", txt)
+	}
+	for i := 0; i < confOnceMax+50; i++ {
+		confSeen("cap|" + strconv.Itoa(i))
+	}
+	if n := confOnceN.Load(); n > confOnceMax {
+		t.Errorf("confOnce borné à %d : %d", confOnceMax, n)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -67,9 +68,29 @@ func confAuditUser(event, uid, cat, name, base string) {
 	}
 }
 
+// confOnceMax : plafond des entrées retenues (au-delà, plus rien n'est mémorisé : un évènement peut alors se répéter, la mémoire reste bornée).
+const confOnceMax = 1024
+
+var confOnceN atomic.Int32
+
+// confSeen : vrai si l'évènement a déjà été consigné depuis le démarrage.
+func confSeen(key string) bool {
+	if _, ok := confOnce.Load(key); ok {
+		return true
+	}
+	if confOnceN.Load() >= confOnceMax {
+		return false
+	}
+	if _, dup := confOnce.LoadOrStore(key, true); dup {
+		return true
+	}
+	confOnceN.Add(1)
+	return false
+}
+
 // confWarnOnce : avertissement au journal du launcher une seule fois par clé et par démarrage (une lecture répétée du même fichier ne le répète pas).
 func confWarnOnce(key, msg string, attrs ...any) {
-	if _, dup := confOnce.LoadOrStore("warn|"+key, true); dup {
+	if confSeen("warn|" + key) {
 		return
 	}
 	slog.Warn(msg, attrs...)
@@ -78,7 +99,7 @@ func confWarnOnce(key, msg string, attrs ...any) {
 func confAudit(event, path string, once bool) {
 	file, ident := confLogical(path)
 	if once {
-		if _, dup := confOnce.LoadOrStore(event+"|"+path, true); dup {
+		if confSeen(event + "|" + path) {
 			return
 		}
 	}
@@ -278,7 +299,7 @@ func convertConf(jp, yp string, yb []byte, validate func([]byte) error, expect .
 	jb, jerr := ConfToJSON(yb)
 	if jerr != nil {
 		confAudit("config.convert.failed", yp, true)
-		confWarnOnce("conv|"+yp, "configuration : conversion en JSON impossible, YAML lu en mémoire", "fichier", filepath.Base(yp), "err", ScrubMessage(jerr.Error()))
+		confWarnOnce("conv|"+yp, "configuration : conversion en JSON impossible, YAML lu en mémoire", "fichier", filepath.Base(yp), "err", confErrNoValue(jerr))
 		return false, jerr
 	}
 	mode := os.FileMode(0o600)
@@ -286,7 +307,7 @@ func convertConf(jp, yp string, yb []byte, validate func([]byte) error, expect .
 		mode = st.Mode().Perm()
 	}
 	if werr := WriteFileAtomic(jp, jb, mode); werr != nil {
-		if _, dup := confOnce.LoadOrStore("write|"+yp, true); !dup {
+		if !confSeen("write|" + yp) {
 			slog.Warn("configuration : écriture du JSON impossible, YAML lu en mémoire (conversion retentée au prochain démarrage)", "fichier", filepath.Base(yp), "err", ScrubMessage(werr.Error()))
 		}
 		return false, werr
@@ -372,8 +393,13 @@ func confErrNoValue(err error) string {
 	if errors.As(err, &nc) {
 		return nc.Error()
 	}
+	if m := reYAMLLine.FindStringSubmatch(err.Error()); m != nil {
+		return "syntaxe YAML invalide (ligne " + m[1] + ")"
+	}
 	return "syntaxe YAML invalide"
 }
+
+var reYAMLLine = regexp.MustCompile(`line (\d+)`)
 
 // confSub : chemin d'une clé ou d'un indice sous le chemin parent.
 func confSub(path, key string) string {

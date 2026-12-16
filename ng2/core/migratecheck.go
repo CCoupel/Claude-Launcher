@@ -367,7 +367,7 @@ func (s *migScan) config() {
 	if b, err := readConfNoConvert(filepath.Join(cfg, "backends.json")); err == nil { // lecture seule : aucune conversion (#408)
 		var f backendsFile
 		if yerr := yaml.Unmarshal(b, &f); yerr != nil {
-			s.add(MigConfig, MigBlocker, "", "backends.yaml illisible : "+yerr.Error(), "")
+			s.add(MigConfig, MigBlocker, "", "backends.yaml illisible : "+confErrNoValue(yerr), "")
 		} else {
 			names := make([]string, 0, len(f.Backends))
 			for n := range f.Backends {
