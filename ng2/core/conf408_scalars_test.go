@@ -188,3 +188,45 @@ func TestConf408ListenOffEstUneChaine(t *testing.T) {
 		t.Error("« enabled: off » (booléen YAML 1.1) reste refusé")
 	}
 }
+
+// Re-review sécurité : la valeur non convertible (secret numérique ou chaîne) n'apparaît dans AUCUN message : erreur, validation, migrate --check, journal ; chemin de clé + ligne + catégorie seulement.
+func TestConf408MessageNeCitePasLaValeur(t *testing.T) {
+	const secret = "0123456"
+	txt := "image: debian:12\nenv:\n  PIN: " + secret + "\n  OK: yes\n"
+	_, err := ConfToJSON([]byte(txt))
+	if err == nil || strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "env.PIN") || !strings.Contains(err.Error(), "ligne 3") || !strings.Contains(err.Error(), "octal") {
+		t.Errorf("ConfToJSON : chemin env.PIN, ligne 3, catégorie, jamais la valeur : %v", err)
+	}
+	for _, ps := range [][]ConfigProblem{ValidateProjectEnv("", []byte(txt)), ValidateUserEnv([]byte("setup:\n  - echo\ntimeouts:\n  start: " + secret + "\n"))} {
+		for _, p := range ps {
+			if strings.Contains(p.Message, secret) {
+				t.Errorf("la validation cite la valeur : %q", p.Message)
+			}
+		}
+	}
+	c := conf408Start(t)
+	c.write(c.userBackendsYAML(), "backends:\n  a: {type: docker, host: "+hostPub408+", volume: v, token: "+secret+"}\n", 0o600)
+	if txt := CheckMigration(MigOptions{Root: t.TempDir(), Config: Ng2ConfigDir(), Owner: owned(2000, 2000)}).Text(); strings.Contains(txt, secret) {
+		t.Errorf("migrate --check cite la valeur : %s", txt)
+	}
+}
+
+// « listen: off » : exception restreinte au chemin exact de la clé du schéma.
+func TestConf408ListenOffRestreintAuSchema(t *testing.T) {
+	for _, ok := range []string{
+		"defaults:\n  desktop_web: { listen: off }\n", "defaults:\n  browser_server: { listen: off }\n",
+		"hubs:\n  h:\n    desktop_web: { listen: off }\n", "hubs:\n  h:\n    windows:\n      browser_server: { listen: off }\n",
+	} {
+		if _, err := ConfToJSON([]byte(ok)); err != nil {
+			t.Errorf("%q : accepté attendu : %v", ok, err)
+		}
+	}
+	for _, ko := range []string{
+		"foo:\n  listen: off\n", "listen: off\n", "defaults:\n  autre: { listen: off }\n", "defaults:\n  desktop_web: { enabled: off }\n",
+		"defaults:\n  desktop_web:\n    x:\n      listen: off\n", "env:\n  listen: off\n",
+	} {
+		if _, err := ConfToJSON([]byte(ko)); err == nil {
+			t.Errorf("%q : refusé attendu", ko)
+		}
+	}
+}
