@@ -41,7 +41,7 @@ func (a *App) adminAcct(acc string) *userSpace {
 }
 
 // overlayAdminState : superpose à l'état d'interface st (JSON décodé) ce qui vient du jeton collé du compte acc. Sans jeton collé : rien (la consommation des identifiants du hub), sauf le
-// bandeau « claude sans jeton » quand aucune source n'existe.
+// bandeau « claude sans jeton » quand aucune source n'existe (ni jeton collé, ni connexion /login du hub : même règle que l'utilisateur, #416).
 func (a *App) overlayAdminState(acc string, st map[string]any) {
 	u := a.adminAcct(acc)
 	info, _ := u.claudeTokenInfo()
@@ -96,7 +96,8 @@ func (a *App) overlayAdminState(acc string, st map[string]any) {
 
 // personalizeState : l'évènement « state » (JSON complet {"name":"state","data":{…}}) personnalisé pour le compte acc ; autres évènements ou compte sans jeton à superposer : inchangé.
 func (a *App) personalizeState(b []byte, acc string) []byte {
-	if !bytes.HasPrefix(b, []byte(`{"name":"state"`)) {
+	// json.Marshal d'une map trie les clés : « name » vient en tête ({"name":"state","data":…}) OU en queue ({"data":…,"name":"state"}, forme de emitTo / sendTo) — #400
+	if !bytes.HasPrefix(b, []byte(`{"name":"state"`)) && !bytes.HasSuffix(b, []byte(`,"name":"state"}`)) {
 		return b
 	}
 	var ev struct {
