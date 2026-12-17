@@ -261,3 +261,4 @@
 | ng2/core/v821_lot1_test.go | unit | core | Reproduction v8.2.1 LOT-1 : host implicite en pod (#393), echeance jeton (#418), montage .claude du compagnon (#416) | regression | |
 | ng2/ui/desktop/v821_lot1_test.go | unit | ui-desktop | Reproduction v8.2.1 LOT-1 : personalizeState (#400), fausse alerte claude (#416), tpl alterne (#417), jeton/libelles (#418) | regression | |
 | ng2/core/v821_lot1b_test.go | unit | core | v8.2.1 LOT-1 : script ClaudeCredPresent (#416), controle 401 et cadence du jeton de connexion (#418) | regression | |
+| ng2/core/v821_lot1c_test.go | unit | core | v8.2.1 LOT-1 : ClaudeCredPresent sur faux compagnon, recreation unique du compagnon (#416) | regression | |
