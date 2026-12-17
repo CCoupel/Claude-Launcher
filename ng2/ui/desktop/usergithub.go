@@ -86,10 +86,13 @@ func (u *userSpace) githubStatus() map[string]any {
 	o := u.ghOAuth.State()
 	oa := map[string]any{"available": githubPassAccessToken(), "present": o.Present}
 	if !githubPassAccessToken() {
-		oa["reason"] = "la plateforme ne transmet pas le jeton de la connexion (auth.passAccessToken) : demande son activation à l'administrateur, ou utilise un PAT"
+		oa["reason"] = "non transmis par la plateforme (auth.passAccessToken) : demande son activation à l'administrateur, ou utilise un PAT"
 	}
 	if o.Present {
-		oa["since"], oa["expires"] = o.Since.UTC().Format(time.RFC3339), o.Expires.UTC().Format(time.RFC3339)
+		oa["since"], oa["expired"] = o.Since.UTC().Format(time.RFC3339), o.Expired
+		if !o.Expires.IsZero() {
+			oa["expires"] = o.Expires.UTC().Format(time.RFC3339)
+		}
 	}
 	out["oauth"] = oa
 	return out
@@ -104,13 +107,17 @@ func (u *userSpace) githubForOpen() (token string, notes []string) {
 	}
 	if tok == "" {
 		if st, lerr := u.sp.LoadSettings(); lerr == nil && st.GithubToken == core.GithubTokenOAuth {
-			notes = append(notes, "jeton de la connexion absent : `gh`, git et milestones sans accès GitHub — choisis un PAT ou demande l'activation à l'administrateur")
+			if githubPassAccessToken() {
+				notes = append(notes, "jeton de la connexion absent : `gh`, git et milestones sans accès GitHub — choisis un PAT ou reconnecte-toi")
+			} else {
+				notes = append(notes, "jeton de la connexion non transmis par la plateforme : `gh`, git et milestones sans accès GitHub — choisis un PAT ou demande l'activation à l'administrateur")
+			}
 		}
 		return "", notes
 	}
 	if src == core.GithubSourceOAuth {
-		if o := u.ghOAuth.State(); o.Present && time.Until(o.Expires) <= 0 {
-			notes = append(notes, "jeton de la connexion expiré (8 h) : reconnecte-toi ou utilise un PAT")
+		if o := u.ghOAuth.State(); o.Present && o.Expired {
+			notes = append(notes, "jeton de la connexion expiré (refusé par GitHub) : reconnecte-toi ou utilise un PAT")
 		}
 	}
 	return tok, notes
@@ -133,7 +140,7 @@ func githubAlertKind(note string) string {
 		return "claude-hook"
 	case strings.Contains(note, "tmux"):
 		return "github-tmux"
-	case strings.Contains(note, "jeton de la connexion absent"):
+	case strings.Contains(note, "jeton de la connexion absent"), strings.Contains(note, "jeton de la connexion non transmis"):
 		return "github-oauth"
 	case strings.Contains(note, "expiré"):
 		return "github-expire"
@@ -193,11 +200,8 @@ func (u *userSpace) githubAlerts() []Alert {
 	u.tabs.mu.Unlock()
 	if u.githubModeCached() == core.GithubTokenOAuth {
 		if o := u.ghOAuth.State(); o.Present {
-			switch left := time.Until(o.Expires); {
-			case left <= 0:
-				m["|github-expire"] = "jeton de la connexion expiré (8 h) : reconnecte-toi ou utilise un PAT"
-			case left <= 30*time.Minute:
-				m["|github-expire"] = "jeton de la connexion : expire à " + o.Expires.Local().Format("15:04") + " (8 h après la connexion)"
+			if o.Expired {
+				m["|github-expire"] = "jeton de la connexion expiré (refusé par GitHub) : reconnecte-toi ou utilise un PAT"
 			}
 		}
 	}

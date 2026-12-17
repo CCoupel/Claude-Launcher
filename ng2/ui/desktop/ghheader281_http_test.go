@@ -70,13 +70,10 @@ func TestAccessToken281ReadForUser(t *testing.T) {
 		t.Fatalf("jeton valide d'un user avec le drapeau : oauth = %v, attendu present et available", o)
 	}
 	sv, e1 := time.Parse(time.RFC3339, fmt.Sprint(o["since"]))
-	ev, e2 := time.Parse(time.RFC3339, fmt.Sprint(o["expires"]))
-	if e1 != nil || e2 != nil {
-		t.Fatalf("since/expires illisibles (RFC 3339 attendu) : %v", o)
+	if e1 != nil || o["expired"] != false {
+		t.Fatalf("since illisible (RFC 3339 attendu) ou jeton expiré sans preuve : %v", o)
 	}
-	if d := ev.Sub(sv); d != 8*time.Hour {
-		t.Errorf("expires - since = %v, attendu 8 h (jeton d'utilisateur de GitHub App)", d)
-	}
+	_ = sv
 	if strings.Contains(raw, gh281Canary) {
 		t.Errorf("la valeur du jeton est renvoyée au navigateur :\n%s", raw)
 	}

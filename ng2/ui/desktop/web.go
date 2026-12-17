@@ -841,7 +841,11 @@ func (w *webBridge) captureAccessToken(r *http.Request, id core.Principal, sp co
 		return
 	}
 	if tok != "" {
-		w.space(sp, id.Login).ghOAuth.Offer(tok, time.Now())
+		u := w.space(sp, id.Login)
+		u.ghOAuth.Offer(tok, time.Now())
+		if u.ghOAuth.VerifyDue(time.Now()) { // contrôle GET /user borné, hors de la requête (#418) : seul un 401 déclare le jeton expiré
+			go u.ghOAuth.VerifyNow(context.Background())
+		}
 	}
 }
 
