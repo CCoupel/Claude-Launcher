@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -110,4 +111,52 @@ func TestV821CompagnonDockerMonteClaudeEnLectureSeule416(t *testing.T) {
 		}
 	}
 	t.Error("argument de montage .claude introuvable")
+}
+
+// #416 (revue) : dans le manifeste k8s, le SEUL montage .claude est en lecture seule, sous-chemin <identité>/.claude.
+func TestV821ManifesteK8sClaudeSeulementLectureSeule416(t *testing.T) {
+	s15Setup(t)
+	sp := s15Space(t, ccUID, "backends:\n  k:\n    type: k8s\n    kubeconfig: true\n    namespace: ns-a\n    pvc: pvc-a\n")
+	bs, err := sp.LoadBackends()
+	if err != nil || len(bs) == 0 {
+		t.Skipf("backend k8s de test indisponible : %v", err)
+	}
+	raw, err := Engine{bs[0]}.companionK8sManifest("debian:12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subs := iso316SubPaths(t, raw)
+	var ro struct {
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []struct {
+						VolumeMounts []struct {
+							MountPath, SubPath string
+							ReadOnly           bool `json:"readOnly"`
+						} `json:"volumeMounts"`
+					} `json:"containers"`
+				} `json:"spec"`
+			} `json:"template"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal(raw, &ro); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, c := range ro.Spec.Template.Spec.Containers {
+		for _, v := range c.VolumeMounts {
+			if strings.Contains(v.SubPath, ".claude") || strings.HasPrefix(v.MountPath, "/space/.claude") {
+				n++
+				if !v.ReadOnly || v.SubPath != ccUID+"/.claude" {
+					t.Errorf("montage .claude : %+v (readOnly et %s/.claude attendus)", v, ccUID)
+				}
+			} else if v.ReadOnly {
+				t.Errorf("seul .claude est en lecture seule : %+v", v)
+			}
+		}
+	}
+	if n != 1 || len(subs) != 2 {
+		t.Errorf("un seul montage .claude attendu (vu %d, %d montages)", n, len(subs))
+	}
 }

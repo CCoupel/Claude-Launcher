@@ -214,17 +214,37 @@ type claudeLoginEntry struct {
 	at time.Time
 }
 
-// claudeLogin : ClaudeCredPresent du compagnon du backend, en cache 60 s par backend. Backend vide ou sans compagnon utilisable : inconnu.
+// claudeLoginUnknownTTL : un état « inconnu » (compagnon injoignable) est gardé plus court, pour ne pas payer le délai (jusqu'à 20 s) à chaque ouverture ; une réussite le remplace.
+const claudeLoginUnknownTTL = 30 * time.Second
+
+// claudeLogin : ClaudeCredPresent du compagnon du backend, en cache par backend (60 s ; 30 s pour « inconnu »). Backend vide ou sans compagnon utilisable : inconnu.
 func (u *userSpace) claudeLogin(backend string) loginState {
 	if backend == "" {
 		return loginUnknown
 	}
 	u.loginMu.Lock()
-	if e, ok := u.credLogin[backend]; ok && time.Since(e.at) < claudeLoginTTL {
-		u.loginMu.Unlock()
-		return e.st
+	if e, ok := u.credLogin[backend]; ok {
+		ttl := claudeLoginTTL
+		if e.st == loginUnknown {
+			ttl = claudeLoginUnknownTTL
+		}
+		if time.Since(e.at) < ttl {
+			u.loginMu.Unlock()
+			return e.st
+		}
 	}
 	u.loginMu.Unlock()
+	st := u.probeClaudeLogin(backend)
+	u.loginMu.Lock()
+	if u.credLogin == nil {
+		u.credLogin = map[string]claudeLoginEntry{}
+	}
+	u.credLogin[backend] = claudeLoginEntry{st, time.Now()}
+	u.loginMu.Unlock()
+	return st
+}
+
+func (u *userSpace) probeClaudeLogin(backend string) loginState {
 	es, _, err := u.enginesRead()
 	if err != nil {
 		return loginUnknown
@@ -235,20 +255,14 @@ func (u *userSpace) claudeLogin(backend string) loginState {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	st := loginUnknown
-	if present, perr := eng.ClaudeCredPresent(ctx); perr == nil {
-		st = loginAbsent
-		if present {
-			st = loginPresent
-		}
+	present, perr := eng.ClaudeCredPresent(ctx)
+	switch {
+	case perr != nil:
+		return loginUnknown
+	case present:
+		return loginPresent
 	}
-	u.loginMu.Lock()
-	if u.credLogin == nil {
-		u.credLogin = map[string]claudeLoginEntry{}
-	}
-	u.credLogin[backend] = claudeLoginEntry{st, time.Now()}
-	u.loginMu.Unlock()
-	return st
+	return loginAbsent
 }
 
 // effectiveClaudeToken : le jeton que recevrait une session du projet maintenant ("" : aucun).

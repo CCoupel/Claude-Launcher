@@ -131,3 +131,26 @@ func TestV821TplStableEntreLesDeuxFlux417(t *testing.T) {
 		t.Fatalf("`tpl` alterné entre les deux flux : %v", seen)
 	}
 }
+
+// #416 (revue) : « inconnu » est mis en cache court — pas de nouvelle sonde à chaque ouverture ; au-delà du délai court, la sonde est refaite ; un état sûr garde 60 s.
+func TestV821ClaudeLoginCacheInconnuCourt416(t *testing.T) {
+	u := &userSpace{}
+	u.credLogin = map[string]claudeLoginEntry{
+		"b-frais":  {loginUnknown, time.Now().Add(-5 * time.Second)},
+		"b-perime": {loginUnknown, time.Now().Add(-claudeLoginUnknownTTL - time.Second)},
+		"b-sur":    {loginPresent, time.Now().Add(-claudeLoginUnknownTTL - time.Second)},
+	}
+	if st := u.claudeLogin("b-sur"); st != loginPresent {
+		t.Errorf("état sûr gardé 60 s : %v", st)
+	}
+	u.claudeLogin("b-frais")
+	if e := u.credLogin["b-frais"]; time.Since(e.at) < 4*time.Second {
+		t.Error("inconnu frais : ne doit pas être resondé")
+	}
+	t.Setenv("CL_CONFIG_DIR", t.TempDir())
+	u.sp = core.Identity{ID: "github-8216"}
+	u.claudeLogin("b-perime") // sonde refaite (backend introuvable : inconnu) → horodatage renouvelé
+	if e := u.credLogin["b-perime"]; time.Since(e.at) > 2*time.Second {
+		t.Error("inconnu périmé : la sonde devait être refaite")
+	}
+}

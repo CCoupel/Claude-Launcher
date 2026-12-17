@@ -1147,7 +1147,7 @@ head -c "$3" -- "$rt"`
 	return out, err
 }
 
-// companionClaudeMount : montage en LECTURE SEULE de <identité>/.claude dans le compagnon (#416, P1) ; seules des opérations nommées y lisent (ClaudeCredPresent, ReadTeamConfig).
+// companionClaudeMount : montage en LECTURE SEULE de <identité>/.claude dans le compagnon (#416, P1) ; seules des opérations nommées y lisent (ClaudeCredPresent).
 const companionClaudeMount = "/space/.claude"
 
 // claudeCredSrc : présence de la connexion /login de claude : fichier ordinaire (ni lien, ni autre type), non vide. Ne lit JAMAIS le contenu : seul « oui » ou « non » sort.
