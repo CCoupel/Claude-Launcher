@@ -52,10 +52,17 @@ func TestV821CarteGitSainLu416(t *testing.T) {
 
 func TestV821CarteGitConfigHostileNExecuteRien416(t *testing.T) {
 	for name, cfg := range map[string]string{
-		"filter":     "\n[filter \"x\"]\n\tclean = sh -c 'touch MARK'\n",
-		"fsmonitor":  "\n[core]\n\tfsmonitor = touch MARK\n",
-		"sshCommand": "\n[core]\n\tsshCommand = touch MARK\n",
-		"include":    "\n[include]\n\tpath = /tmp/x\n",
+		"filter":        "\n[filter \"x\"]\n\tclean = sh -c 'touch MARK'\n",
+		"fsmonitor":     "\n[core]\n\tfsmonitor = touch MARK\n",
+		"sshCommand":    "\n[core]\n\tsshCommand = touch MARK\n",
+		"include":       "\n[include]\n\tpath = /tmp/x\n",
+		"en-tête diff":  "\n[diff \"x\"] textconv = touch MARK\n",
+		"en-tête core":  "\n[core] fsmonitor = touch MARK\n",
+		"en-tête tab":   "\n[core]\tsshCommand=touch MARK\n",
+		"casse":         "\n[CORE]\n\tFsMonitor = touch MARK\n",
+		"espaces":       "\n[ filter \"x\" ]\n   CLEAN   =   touch MARK\n",
+		"tab avant clé": "\n[core]\n\t\tsshCOMMAND\t=\ttouch MARK\n",
+		"worktree":      "\n[core]\n\tworktree = /tmp\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := cardRepo(t)
