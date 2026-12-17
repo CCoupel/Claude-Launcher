@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
+## [8.2.1] — en cours (lot 1)
+
+### Changed
+
+- **Compagnon recréé une fois à la mise à jour** : le dossier `.claude` de chaque identité est monté en lecture seule
+  dans le compagnon (lecture de l'état du jeton Claude, sans jamais exposer son contenu). Chaque compagnon existant est
+  recréé une seule fois ; volumes et PVC conservés.
+- **Contrats** : `contracts/auth.md`, `contracts/user-backends.md` et `contracts/CHANGELOG.md` mis à jour.
+
+### Fixed
+
+- **Fausse alerte « claude sans jeton » (#416)** : l'absence de jeton n'est plus affirmée tant que le compagnon ne peut
+  pas lire `.claude` ; l'état est inconnu, pas « absent ».
+- **Bandeau admin (#400)** : le préfixe de l'état personnalisé est corrigé.
+- **Backend hôte fantôme en pod (#393)** : un pod sans hôte déclaré n'en reçoit plus d'implicite ; un hôte déclaré
+  n'est plus écrasé.
+- **Version du template qui vacille (#417)** : l'état admin sur un poste non concerné ne fait plus osciller la version
+  affichée.
+- **Jeton GitHub (#418)** : l'expiration n'est conclue que sur preuve (réponse 401 de GitHub), contrôlée au plus une
+  fois toutes les 30 minutes par valeur. Le libellé indique « non transmis par la plateforme » quand l'information
+  manque. Le jeton n'est envoyé qu'à l'API GitHub, jamais journalisé.
+- **Sécurité — carte projet** : la carte n'exécute plus git dans un dépôt dont `.git/config` contient des sections ou
+  clés pouvant lancer un programme (filtres, fsmonitor, sshCommand, include, worktree…). Dans ce cas, la carte affiche
+  seulement la liste des fichiers, sans état git.
+
+### Notes
+
+- Carte projet : un `.git` fichier (worktree, submodule), un dépôt LFS ou un `includeIf` n'affichent plus la branche ni
+  les révisions (liste des fichiers conservée) — échec fermé volontaire.
+
 ## [8.2.0] — publié 2026-12-16
 
 ### Added
