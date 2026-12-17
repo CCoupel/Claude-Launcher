@@ -2,6 +2,14 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261217] — v8.2.1 : correctifs prod 8.2.0, LOT-1 (#416 #400 #393 #417 #418) — plan `.claude/workflow/plan-8.2.1.md`, GATE 2 du 2026-12-17
+
+- **[CHANGED]** `user-backends.md` §4 bis (P1, #416) : le compagnon monte aussi `<identité>/.claude` en **lecture seule** sur `/space/.claude` (k8s : 2e `volumeMount` `subPath` `readOnly` ; docker/podman : `--mount …,subpath=<id>/.claude,readonly`) — la règle « jamais `.claude` » est levée. Seules des opérations nommées y lisent : `ClaudeCredPresent` (présence et taille non nulle de `.credentials.json`, `! -L`, rend oui/non, **jamais le contenu**). Le montage entre dans `cl.companion.def` : **chaque compagnon est recréé une fois** à la mise à jour.
+- **[CHANGED]** `user-backends.md` §8 (#416) : coffre sans jeton claude + connexion `/login` présente (constatée par le compagnon) → aucune note `claude-absent` ; compagnon indisponible → aucune alerte. Réponse `projectClaudeTokenStatus` : champ additionnel `login: true` quand `source` = `none` mais la connexion existe.
+- **[CHANGED]** `auth.md` §2 (#418) : le jeton de connexion n'est **plus** déclaré expiré après 8 h ; expiré seulement sur preuve (401 de `GET /user`, au plus un contrôle par 30 min et par valeur, hors requête) ; oauth2-proxy ne transmet pas d'en-tête d'expiration. Réponse `githubTokenStatus.oauth` : `expires` retiré au profit de `expired` (booléen) ; `expires` présent seulement si GitHub l'annonce. `available:false` : « non transmis par la plateforme ». Aucun BREAKING (champ additionnel côté lecture).
+- **[CHANGED]** (#393) `backends.json` : un hub dans un pod n'ajoute aucun backend `host` implicite ; un `host` déclaré n'est plus écrasé. Mode poste inchangé.
+- Corrections sans changement de contrat : #400 (reconnaissance de l'évènement `state` sous ses deux formes de sérialisation), #417 (`tpl` stable entre les deux flux d'un abonné admin non-poste).
+
 ## [20261215b] — v8.2.0 : configuration en JSON, repli YAML (#408) — plan `_work/reports/planner-plan-v8.2.0-r5.md`, décisions P5-P8 du 2026-12-15
 
 - **[BREAKING]** `config-json.md` §6 (retour arrière) : à la première lecture par la 8.2.0, `backends.yaml` (plateforme et identités), `env.yaml` du launcher, `users/<id>/env.yaml` et `env.yaml` / `env-template.yaml` de **tous** les projets (règle générique, P9) sont **convertis en JSON**, et le YAML est déplacé en `<nom>.yaml.back_<AAAAMMJJ>`. Un launcher 8.1.x ou plus ancien sur la même racine ne trouve plus ces fichiers. Retour arrière : recopier les `.back_<date>` et retirer les `.json` (procédure dans `docs/migration-v8.md`).
