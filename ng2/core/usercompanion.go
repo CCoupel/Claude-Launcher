@@ -204,7 +204,8 @@ const companionToolsRetry = companionHead + UserToolsEssential + companionMarkWr
 func (e Engine) companionDef(image string) string {
 	uid, gid := e.B.runAs()
 	mount, _ := ProjectsSub(e.B.uid) // sous-chemin monté : <identité>/PROJETS
-	parts := []string{strconv.Itoa(CompanionSchema), image, strconv.FormatInt(uid, 10), strconv.FormatInt(gid, 10), mount,
+	claude, _ := ClaudeSub(e.B.uid)  // + <identité>/.claude en lecture seule (#416) : recrée une fois les compagnons existants
+	parts := []string{strconv.Itoa(CompanionSchema), image, strconv.FormatInt(uid, 10), strconv.FormatInt(gid, 10), mount, claude + ":ro",
 		e.B.Volume, e.B.PVC, e.B.Namespace, e.B.Type, companionScript, companionResources} // les ressources font partie de la définition : les changer recrée les compagnons
 	if p := e.companionPlacement(); p != "" { // placement (v8.2.0, #405) : seulement s'il est renseigné — sans placement, l'empreinte reste celle de 8.1.x (aucune recréation en masse)
 		parts = append(parts, p)
@@ -285,12 +286,16 @@ const (
 	companionResources               = companionReqCPU + "/" + companionReqMem + "/" + companionLimCPU + "/" + companionLimMem
 )
 
-// companionK8sManifest : StatefulSet du compagnon k8s — 1 réplique, PVC du backend en subPath PROJETS (jamais .claude), root pour le pid 1 et les exec, aucun Service ni port, aucun jeton de ServiceAccount.
+// companionK8sManifest : StatefulSet du compagnon k8s — 1 réplique, PVC du backend en subPath PROJETS (+ <identité>/.claude en lecture seule, #416), root pour le pid 1 et les exec, aucun Service ni port, aucun jeton de ServiceAccount.
 func (e Engine) companionK8sManifest(image string) ([]byte, error) {
 	if !dnsLabelRE.MatchString(e.B.PVC) || !dnsLabelRE.MatchString(e.B.Namespace) {
 		return nil, errors.New("backend k8s d'utilisateur : namespace et pvc obligatoires")
 	}
 	projectsSub, err := ProjectsSub(e.B.uid)
+	if err != nil {
+		return nil, err
+	}
+	claudeSub, err := ClaudeSub(e.B.uid)
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +305,7 @@ func (e Engine) companionK8sManifest(image string) ([]byte, error) {
 	ctr := map[string]any{
 		"name": "main", "image": image, "command": []string{"sh", "-c", companionScript}, "workingDir": "/",
 		"env":          []map[string]string{{"name": "LANG", "value": "C.UTF-8"}, {"name": "CL_UID", "value": strconv.FormatInt(uid, 10)}, {"name": "CL_GID", "value": strconv.FormatInt(gid, 10)}},
-		"volumeMounts": []map[string]any{{"name": "space", "mountPath": companionMount, "subPath": projectsSub}},
+		"volumeMounts": []map[string]any{{"name": "space", "mountPath": companionMount, "subPath": projectsSub}, {"name": "space", "mountPath": companionClaudeMount, "subPath": claudeSub, "readOnly": true}}, // .claude : lecture seule (#416)
 		"securityContext": map[string]any{
 			"runAsUser": 0, "allowPrivilegeEscalation": false,
 			"capabilities":           map[string]any{"drop": []string{"ALL"}, "add": []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"}},
@@ -333,10 +338,14 @@ func (e Engine) companionK8sManifest(image string) ([]byte, error) {
 	return json.Marshal(m)
 }
 
-// companionRunArgv : argv « run -d » du compagnon docker/podman — sous-chemin de volume <identité>/PROJETS (jamais .claude, jamais le volume entier ni une autre identité). Aucun
+// companionRunArgv : argv « run -d » du compagnon docker/podman — sous-chemin de volume <identité>/PROJETS + <identité>/.claude en lecture seule (#416 ; jamais le volume entier ni une autre identité). Aucun
 // port publié, réseau par défaut (installation des outils standard), mêmes capacités que les projets, jamais cl.launcher.
 func (e Engine) companionRunArgv(image string) ([]string, error) {
 	projectsSub, err := ProjectsSub(e.B.uid)
+	if err != nil {
+		return nil, err
+	}
+	claudeSub, err := ClaudeSub(e.B.uid)
 	if err != nil {
 		return nil, err
 	}
@@ -346,10 +355,11 @@ func (e Engine) companionRunArgv(image string) ([]string, error) {
 		opt = "subpath="
 	}
 	mnt := "type=volume,src=" + e.B.Volume + ",dst=" + companionMount + "," + opt + projectsSub
+	mntClaude := "type=volume,src=" + e.B.Volume + ",dst=" + companionClaudeMount + "," + opt + claudeSub + ",readonly" // .claude : lecture seule (#416)
 	return []string{"run", "-d", "--name", e.CompanionName(), "--restart", "unless-stopped",
 		"--label", CompanionLabel + "=files", "--label", "cl.user=" + e.B.uid, "--label", "cl.backend=" + e.B.Name,
 		"--label", companionDef + "=" + e.companionDef(image), "--label", "cl.image=" + image,
-		"--mount", mnt, "--workdir", "/",
+		"--mount", mnt, "--mount", mntClaude, "--workdir", "/",
 		"-e", "LANG=C.UTF-8", "-e", "CL_UID=" + strconv.FormatInt(uid, 10), "-e", "CL_GID=" + strconv.FormatInt(gid, 10),
 		"--cap-drop=ALL", "--cap-add=CHOWN", "--cap-add=DAC_OVERRIDE", "--cap-add=FOWNER", "--cap-add=SETUID", "--cap-add=SETGID",
 		image, "sh", "-c", companionScript}, nil

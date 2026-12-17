@@ -1147,6 +1147,30 @@ head -c "$3" -- "$rt"`
 	return out, err
 }
 
+// companionClaudeMount : montage en LECTURE SEULE de <identité>/.claude dans le compagnon (#416, P1) ; seules des opérations nommées y lisent (ClaudeCredPresent, ReadTeamConfig).
+const companionClaudeMount = "/space/.claude"
+
+// claudeCredSrc : présence de la connexion /login de claude : fichier ordinaire (ni lien, ni autre type), non vide. Ne lit JAMAIS le contenu : seul « oui » ou « non » sort.
+const claudeCredSrc = `f=/space/.claude/.credentials.json
+if [ -f "$f" ] && [ ! -L "$f" ] && [ -s "$f" ]; then echo oui; else echo non; fi`
+
+// ClaudeCredPresent : la connexion /login de claude (.credentials.json) de l'identité est présente et non vide, constatée par le compagnon sur le montage en lecture seule.
+// Jamais le contenu du fichier. Erreur (compagnon absent, arrêté, injoignable) : l'état est INCONNU — l'appelant n'en tire aucune alerte.
+func (e Engine) ClaudeCredPresent(ctx context.Context) (bool, error) {
+	uid, gid := e.B.runAs()
+	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", claudeCredSrc)
+	if err != nil {
+		return false, err
+	}
+	switch strings.TrimSpace(string(out)) {
+	case "oui":
+		return true, nil
+	case "non":
+		return false, nil
+	}
+	return false, errors.New("réponse du compagnon illisible")
+}
+
 // ── verrou par projet des opérations de fichiers ───────────────────────────
 
 var projectFileLocks sync.Map // uid|backend|cat|proj → chan struct{} (capacité 1)

@@ -25,7 +25,8 @@ import (
 func def81x(e Engine, image string) string {
 	uid, gid := e.B.runAs()
 	mount, _ := ProjectsSub(e.B.uid)
-	src := strings.Join([]string{strconv.Itoa(CompanionSchema), image, strconv.FormatInt(uid, 10), strconv.FormatInt(gid, 10), mount,
+	claude, _ := ClaudeSub(e.B.uid) // 8.2.1 (#416) : le montage .claude en lecture seule fait partie de la définition (une recréation à la mise à jour 8.2.0 → 8.2.1)
+	src := strings.Join([]string{strconv.Itoa(CompanionSchema), image, strconv.FormatInt(uid, 10), strconv.FormatInt(gid, 10), mount, claude + ":ro",
 		e.B.Volume, e.B.PVC, e.B.Namespace, e.B.Type, companionScript, companionResources}, "\x00")
 	h := sha256.Sum256([]byte(src))
 	return strconv.Itoa(CompanionSchema) + "." + hex.EncodeToString(h[:6])

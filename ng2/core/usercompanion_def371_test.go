@@ -93,7 +93,7 @@ func TestCompanionArgvDockerSousChemin(t *testing.T) {
 		"-p ", "--publish", // aucun port publié
 		"--network none", "--net none", // le réseau sert à installer les outils standard
 		"--privileged", "--cap-add=ALL",
-		"/space/.claude", "dst=/space ", ":/space ", // jamais .claude : seul /space/PROJETS est monté
+		"dst=/space ", ":/space ", // jamais le volume entier : /space/PROJETS et <identité>/.claude (lecture seule, #416) seulement
 	} {
 		if strings.Contains(s, bad) {
 			t.Errorf("l'argv du compagnon ne doit pas contenir %q :\n%s", bad, s)
@@ -140,7 +140,7 @@ func TestCompanionManifestK8s(t *testing.T) {
 			t.Errorf("manifeste k8s : %q attendu", want)
 		}
 	}
-	for _, bad := range []string{`"cl.launcher"`, `"kind":"Service"`, `"containerPort"`, `.claude`, `"hostPort"`, `"privileged":true`} {
+	for _, bad := range []string{`"cl.launcher"`, `"kind":"Service"`, `"containerPort"`, `"hostPort"`, `"privileged":true`} {
 		if strings.Contains(strings.ReplaceAll(txt, " ", ""), bad) {
 			t.Errorf("manifeste k8s : %q interdit", bad)
 		}
