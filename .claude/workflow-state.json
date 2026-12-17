@@ -9,7 +9,7 @@
     408
   ],
   "description": "v8.2.0 - improve display split (#404, #405, #408)",
-  "status": "in_progress",
+  "status": "completed",
   "started_at": "2026-12-15T12:18:55Z",
   "updated_at": "2026-12-15T13:22:14Z",
   "cycles": 0,
