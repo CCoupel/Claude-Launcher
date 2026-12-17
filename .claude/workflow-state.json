@@ -1,90 +1,25 @@
 {
-  "type": "FEATURE",
-  "version": "8.2.0",
-  "branch": "milestone/v8.2.0",
-  "milestone_num": 46,
+  "status": "in_progress",
+  "type": "BUGFIX",
+  "version": "8.2.1",
+  "branch": "milestone/v8.2.1",
   "issue_nums": [
-    404,
-    405,
-    408
+    393,
+    398,
+    416,
+    417,
+    418,
+    419
   ],
-  "description": "v8.2.0 - improve display split (#404, #405, #408)",
-  "status": "completed",
-  "started_at": "2026-12-15T12:18:55Z",
-  "updated_at": "2026-12-15T13:22:14Z",
+  "milestone_num": 48,
+  "updated_at": "2026-12-17T13:17:51Z",
   "cycles": 0,
-  "plan": ".claude/workflow/plan-8.2.0.md",
   "phases": {
     "clarification": {
       "status": "completed"
     },
     "plan": {
-      "status": "completed"
-    },
-    "dev-backend": {
-      "status": "completed"
-    },
-    "test-writer": {
-      "status": "completed"
-    },
-    "review": {
-      "status": "completed"
-    },
-    "qa": {
-      "status": "completed"
-    },
-    "doc": {
-      "status": "in_progress"
-    }
-  },
-  "cadrage": {
-    "intensite": "complet",
-    "test_writer": true,
-    "review": true,
-    "qualif": true,
-    "doc": "agent",
-    "team": [
-      "dev-backend",
-      "dev-frontend",
-      "test-writer",
-      "code-reviewer",
-      "qa",
-      "doc-updater"
-    ]
-  },
-  "lots": {
-    "current": "LOT-3",
-    "list": {
-      "LOT-1": {
-        "issues": [
-          405
-        ],
-        "status": "qa_done"
-      },
-      "LOT-2": {
-        "issues": [
-          408
-        ],
-        "status": "completed",
-        "phases": {
-          "dev_backend": "completed",
-          "test_writer": "completed",
-          "review": "completed",
-          "qa": "completed",
-          "doc": "in_progress"
-        }
-      },
-      "LOT-3": {
-        "issues": [
-          404
-        ],
-        "status": "in_progress",
-        "phases": {
-          "dev_frontend": "completed",
-          "test_writer": "completed",
-          "review": "in_progress"
-        }
-      }
+      "status": "pending"
     }
   }
 }
