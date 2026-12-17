@@ -100,3 +100,15 @@ func TestV821CarteGitRedirectionRefusee416(t *testing.T) {
 		t.Errorf("commondir : git ne doit pas être lancé : %q", out)
 	}
 }
+
+// .git FICHIER (worktree, submodule : « gitdir: … ») : carte sans git, sans erreur, liste des fichiers conservée.
+func TestV821CarteGitFichierSansGitSansErreur416(t *testing.T) {
+	d := t.TempDir()
+	if err := os.WriteFile(filepath.Join(d, ".git"), []byte("gitdir: /ailleurs/.git/worktrees/x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := cardRun(t, d) // cardRun échoue sur toute erreur du script
+	if strings.Contains(out, "R\n") || !strings.Contains(out, "F .git") {
+		t.Errorf("attendu : pas de git, fichiers listés : %q", out)
+	}
+}
