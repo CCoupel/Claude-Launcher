@@ -634,7 +634,11 @@ func backendsOf(f backendsFile) ([]BackendConf, error) {
 // il reste affiché avec son refus.
 func addImplicitHost(goos string, bs map[string]BackendConf) {
 	_, declared := bs["host"]
-	bs["host"] = BackendConf{Type: "host", implicit: goos == "windows" && !declared}
+	if declared || InCluster() {
+		// #393 : un host déclaré n'est jamais écrasé ; un hub dans un pod n'a pas de poste à sonder.
+		return
+	}
+	bs["host"] = BackendConf{Type: "host", implicit: goos == "windows"}
 }
 
 // Shown : backends à afficher (sans le host implicite de Windows).
