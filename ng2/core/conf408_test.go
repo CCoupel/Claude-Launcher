@@ -327,8 +327,8 @@ func TestConf408EquivalenceBackendsDeLaPlateforme(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(Ng2ConfigDir(), 0o700) })
 	before, err := LoadBackends()
-	if err != nil || len(before) != 5 {
-		t.Fatalf("référence (YAML en mémoire, 4 déclarés + host implicite) : %d backends, %v", len(before), err)
+	if err != nil || len(before) != 4 { // s15Setup : hub dans un pod → aucun host implicite (#393)
+		t.Fatalf("référence (YAML en mémoire, 4 déclarés, pas de host implicite en pod) : %d backends, %v", len(before), err)
 	}
 	if err := os.Chmod(Ng2ConfigDir(), 0o700); err != nil {
 		t.Fatal(err)
