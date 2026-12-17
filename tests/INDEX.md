@@ -257,3 +257,6 @@
 | tests/procedures/ui-web/ecran-fractionne-smoke-404/ | procedure | ui-desktop | LOT-3 v8.2.0 : Ctrl+clic sur 2 onglets = 2 vues cote a cote (smoke, #404) | feature | smoke |
 | tests/procedures/ui-web/ecran-fractionne-404/ | procedure | ui-desktop | LOT-3 v8.2.0 : ecran fractionne des onglets de projets (fonctions pures node split404.js, 2/3/4 vues, focus, separateurs, taille par vue, fenetre trop petite, sortie, non-regression vue seule, aide F1) (#404) | feature | slow |
 | tests/procedures/ui-desktop/ecran-fractionne-natif-404/ | procedure | ui-desktop | LOT-3 v8.2.0 : ecran fractionne dans la fenetre native Windows (rendu, redimensionnement, clavier, deux clients) HUMAIN (#404) | feature | |
+| tests/procedures/jetons/v821-lot1/ | procedure | ui-desktop | Jeton GitHub de la connexion en PROD : cle passAccessToken, expiration, libelles (#418) | regression | |
+| ng2/core/v821_lot1_test.go | unit | core | Reproduction v8.2.1 LOT-1 : host implicite en pod (#393), echeance jeton (#418), montage .claude du compagnon (#416) | regression | |
+| ng2/ui/desktop/v821_lot1_test.go | unit | ui-desktop | Reproduction v8.2.1 LOT-1 : personalizeState (#400), fausse alerte claude (#416), tpl alterne (#417), jeton/libelles (#418) | regression | |
