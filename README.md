@@ -754,6 +754,20 @@ Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
 
 Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
 
+## Évolutions v8.2.1
+
+- **Carte Team et Projet « géré par template »** : même affichage projet ouvert ou fermé (version du template, à jour
+  ou en retard).
+- **Backends injoignables** : le bandeau ne signale que les backends déclarés dans votre identité. Un administrateur voit
+  aussi les backends de la plateforme, marqués « (backend de la plateforme) ».
+- **Jeton GitHub de connexion** : il n'est déclaré expiré que sur preuve (refus de GitHub, 401). Sinon le libellé indique
+  « non transmis par la plateforme ».
+- **Changement d'image d'un projet** : une confirmation est demandée si la session est ouverte. En cas d'échec, l'ancienne
+  image est rétablie automatiquement.
+
+**Première installation sans `backends.json`** : seul le backend `host` est disponible. Les docker et podman présents dans
+le PATH ne sont plus détectés automatiquement : déclarez le backend conteneur (docker, podman ou k8s) dans `backends.json`.
+
 ## Passage à la v8.2.0
 
 Séquence complète et retour arrière : [`docs/migration-v8.md`](docs/migration-v8.md#configuration-en-json-820).
