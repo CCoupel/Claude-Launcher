@@ -1181,6 +1181,7 @@ d="$b/$1"; [ -e "$d" ] || exit 20
 [ -d "$d" ] && [ ! -L "$d" ] || exit 5
 f="$d/config.json"; [ -e "$f" ] || exit 20
 [ -f "$f" ] && [ ! -L "$f" ] || exit 5
+[ "$(stat -c %h -- "$f")" = 1 ] || exit 5 # lien dur vers un autre fichier de .claude : refusé
 rt=$(realpath -- "$f") || exit 4; case "$rt" in "$b"/*) ;; *) exit 4 ;; esac
 sz=$(stat -c %s -- "$rt") || exit 4; [ "$sz" -le 65536 ] || exit 6
 head -c 65536 -- "$rt"`
@@ -1218,6 +1219,7 @@ if [ -d "$b" ] && [ ! -L "$b" ]; then n=0
 for d in $(ls -1t "$b" 2>/dev/null | head -n 400); do
 case "$d" in *[!A-Za-z0-9._-]*|.*|-*) continue ;; esac
 f="$b/$d/config.json"; [ -d "$b/$d" ] && [ ! -L "$b/$d" ] && [ -f "$f" ] && [ ! -L "$f" ] || continue
+[ "$(stat -c %h -- "$f")" = 1 ] || continue
 rt=$(realpath -- "$f") || continue; case "$rt" in "$b"/*) ;; *) continue ;; esac
 sz=$(stat -c %s -- "$rt") || continue; [ "$sz" -le 65536 ] || continue
 grep -qF -- "$1" "$rt" 2>/dev/null || continue

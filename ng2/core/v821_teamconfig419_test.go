@@ -193,3 +193,41 @@ func TestV821MarkStartedFromTeam419(t *testing.T) {
 		t.Errorf("qa et deployer (agent deploy) démarrés, dev-backend non : %+v", l)
 	}
 }
+
+// Un config.json en LIEN DUR vers un autre fichier de .claude (ex. .credentials.json) est refusé : aucun octet du fichier cible, ni en sortie ni en erreur ; une team légitime (1 lien) reste lue.
+func TestV821ReadTeamConfigLienDur419(t *testing.T) {
+	e := ccEngine(t)
+	d := os.Getenv("FAKE_CC")
+	ccRunning(t, e, d)
+	root := filepath.Join(d, "space", ".claude")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cred := filepath.Join(root, ".credentials.json")
+	if err := os.WriteFile(cred, []byte(`{"members":[],"CANARYCRED":"secret"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(teamDir419(t, d, "dur"), "config.json")
+	if err := os.Link(cred, cfg); err != nil {
+		t.Skipf("lien dur impossible ici : %v", err)
+	}
+	b, err := teamCfg419(e, "dur")
+	if err == nil || strings.Contains(string(b), "CANARYCRED") || strings.Contains(fmt.Sprint(err), "CANARYCRED") {
+		t.Errorf("lien dur lu : %q %v", b, err)
+	}
+	// le scan ne le voit pas non plus
+	tc, serr := e.FindProjectTeam(ccCtx(t), "perso", "p")
+	if serr != nil || tc != nil {
+		t.Errorf("scan : %+v %v", tc, serr)
+	}
+	// team légitime inchangée
+	if err := os.WriteFile(filepath.Join(teamDir419(t, d, "ok"), "config.json"), []byte(`{"members":[{"name":"team-lead","cwd":"/space/PROJETS/perso/p"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := teamCfg419(e, "ok"); err != nil || !strings.Contains(string(b), "team-lead") {
+		t.Errorf("team légitime : %q %v", b, err)
+	}
+	if tc, _ := e.FindProjectTeam(ccCtx(t), "perso", "p"); tc == nil {
+		t.Error("team légitime non trouvée par le scan")
+	}
+}
