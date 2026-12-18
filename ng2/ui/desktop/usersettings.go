@@ -330,7 +330,12 @@ func (u *userSpace) imageChange(e core.Engine, p core.UserProject, confirm, oldI
 		}
 		return nil
 	}
-	err := e.ApplyImageChange(p.Category, p.Project, oldImg, newImg, confirm, sessionOpen, running, prepare, io.Discard)
+	var err error
+	if imageApplyHook != nil { // test seulement
+		err = imageApplyHook(prepare)
+	} else {
+		err = e.ApplyImageChange(p.Category, p.Project, oldImg, newImg, confirm, sessionOpen, running, prepare, io.Discard)
+	}
 	switch {
 	case err == nil:
 		wres["applied"] = "recreated"
@@ -388,3 +393,6 @@ func (u *userSpace) restoreEnv(e core.Engine, p core.UserProject, base, written,
 
 // imageRecheckHook : point d'observation des tests (session ouverte entre l'évaluation et l'écriture) ; nil en production.
 var imageRecheckHook func()
+
+// imageApplyHook : test seulement — remplace ApplyImageChange (reçoit l'écriture `prepare` et rend l'erreur du moteur : ErrImageRolledBack, ErrImageNotRestored…) ; nil en production.
+var imageApplyHook func(prepare func() error) error
