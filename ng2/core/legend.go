@@ -200,6 +200,8 @@ func TplIndicator(p ProjInfo) (Indicator, bool) {
 		return Indicator{Icon: "✔", Tone: ToneGreen.B(), Text: "template" + have + " à jour"}, true
 	case TplNone:
 		return Indicator{Icon: "⊘", Tone: ToneDim, Text: "non géré par template"}, true
+	case TplManaged:
+		return Indicator{Icon: "◈", Tone: ToneDim, Text: "géré par template (version inconnue)", Short: "template"}, true
 	case TplOutdated:
 		next := "mise à jour"
 		if p.TplLatest != "" {

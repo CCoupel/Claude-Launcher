@@ -296,6 +296,7 @@ const (
 	TplOK
 	TplOutdated
 	TplMissing
+	TplManaged // géré par template (registre d'agents), version inconnue : projet de conteneur sans .template-source.json (#419)
 )
 
 // TemplateRef : version d'un template, « v3.28.0 (8f583bf) », ou ce qui en est connu.

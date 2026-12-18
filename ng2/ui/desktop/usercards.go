@@ -48,6 +48,10 @@ func (u *userSpace) cardFor(id string) userCard {
 		rcancel()
 		card := snap.Card
 		if cerr == nil {
+			pi.Tpl, pi.TplTag = core.SnapshotTemplate(snap) // géré par template : registre d'agents ; version : .template-source.json (#419)
+			if pi.Tpl == core.TplOutdated {
+				pi.TplLatest = core.ReadTrim(core.TplVersionPath())
+			}
 			out.Image = envImageOf(snap.EnvJSON, p.Image) // image d'env.json (instantané), repli sur l'objet si le fichier n'en dit pas (#419)
 			out.Loaded, out.IsRepo, out.Branch, out.VerLocal, out.LastMsg = true, card.IsRepo, card.Branch, card.VerLocal, card.LastMsg
 			if cstale { // instantané ancien (compagnon indisponible) : l'état est dit périmé, jamais présenté comme courant (#398)

@@ -231,3 +231,25 @@ func TestV821ReadTeamConfigLienDur419(t *testing.T) {
 		t.Error("team légitime non trouvée par le scan")
 	}
 }
+
+// Carte Projet d'un projet de conteneur : « géré » = registre d'agents ; version = tag du .template-source.json, jamais inventée.
+func TestV821SnapshotTemplate419(t *testing.T) {
+	reg := []byte(`{"agents":{"registry":[{"name":"qa"}]}}`)
+	cases := []struct {
+		name string
+		s    ProjectSnapshot
+		st   TemplateState
+		tag  string
+	}{
+		{"sans registre", ProjectSnapshot{Config: []byte(`{}`), TemplateSource: []byte(`{"tag":"v1.2.3"}`)}, TplNone, ""},
+		{"registre vide", ProjectSnapshot{Config: []byte(`{"agents":{"registry":[]}}`)}, TplNone, ""},
+		{"géré sans version", ProjectSnapshot{Config: reg}, TplManaged, ""},
+		{"géré avec version", ProjectSnapshot{Config: reg, TemplateSource: []byte(`{"tag":"v5.24.1"}`)}, TplOK, "v5.24.1"},
+		{"JSON illisible", ProjectSnapshot{Config: []byte(`{pas`), TemplateSource: []byte(`{"tag":"v1.0.0"}`)}, TplNone, ""},
+	}
+	for _, c := range cases {
+		if st, tag := SnapshotTemplate(c.s); st != c.st || tag != c.tag {
+			t.Errorf("%s : (%v, %q), attendu (%v, %q)", c.name, st, tag, c.st, c.tag)
+		}
+	}
+}
