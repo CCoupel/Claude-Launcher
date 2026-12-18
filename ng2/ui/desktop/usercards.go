@@ -86,26 +86,26 @@ func (u *userSpace) cardFor(id string) userCard {
 			out.StaleUpd = true
 		}
 	}
-	if t := u.term(id); t != nil && t.cl() != nil { // projet ouvert : carte Team depuis la mémoire du watcher (comme readTeamHead de l'admin)
-		out.Team = teamRows(t.teamRows())
+	if t := u.term(id); t != nil && t.cl() != nil { // projet ouvert : carte Team depuis la mémoire du watcher (comme readTeamHead de l'admin), même fusion que non ouvert
+		lines, head := t.teamCard()
+		if t.user != nil && !t.user.host {
+			head.HideIdle = u.config().HideIdleOf(id)
+			out.Team, out.TeamHead = teamRows(lines), &head
+		} else {
+			out.Team = teamRows(lines)
+		}
 	}
-	if len(out.Team) == 0 && (p.Running || p.Backend == core.HostBackendName) { // projet non ouvert : équipe et en-tête lus par l'interface fichiers (même carte que pour tout backend)
+	if len(out.Team) == 0 && (p.Running || p.Backend == core.HostBackendName) { // projet non ouvert : même fusion, sans panes (lignes du registre ; « démarré d'après la team »)
 		tctx, tcancel := context.WithTimeout(context.Background(), 8*time.Second)
 		snap, tstale, terr := u.snapshotOf(tctx, p.Backend, files, p.Category, p.Project)
-		tm := snap.Teammates
+		var tc *core.TeamConfig
+		if terr == nil && p.Backend != core.HostBackendName {
+			tc = u.projectTeam(tctx, p.Backend, e, p.Category, p.Project)
+		}
 		tcancel()
 		if terr == nil {
-			lines := core.TeamLinesFor(tm, nil, nil, nil, u.config().HideIdleArgOf(id), time.Now().Unix())
-			comp := map[string]string{}
-			for _, t := range tm {
-				if t.Companion {
-					comp[t.Name] = t.CompFile
-				}
-			}
-			for i := range lines {
-				lines[i].CompanionFile = comp[lines[i].Agent]
-			}
-			lines, head := core.ApplyTeamHead(lines, "")
+			lines := core.TeamLinesFor(snap.Teammates, nil, nil, nil, u.config().HideIdleArgOf(id), time.Now().Unix())
+			lines, head := decorateTeam(lines, snap.Teammates, snap.TemplateTag(), tc, false)
 			head.HideIdle = u.config().HideIdleOf(id)
 			out.Team, out.TeamHead = teamRows(lines), &head
 			out.StaleUpd = out.StaleUpd || tstale
@@ -128,8 +128,12 @@ func (u *userSpace) pushTeamNow(path string) {
 		return
 	}
 	c := base.(userCard)
-	c.Team = teamRows(t.teamRows())
-	if c.TeamHead != nil {
+	lines, head := t.teamCard()
+	c.Team = teamRows(lines)
+	if c.TeamHead != nil && t.user != nil && !t.user.host {
+		head.HideIdle = c.TeamHead.HideIdle
+		c.TeamHead = &head
+	} else if c.TeamHead != nil {
 		h := *c.TeamHead
 		c.TeamHead = &h
 	}

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"claude-launcher-ng2/internal/tun"
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -89,6 +90,9 @@ type projTerm struct {
 	refusedAt       time.Time         // dernier refus de saisie dit en pied de volet…
 	refusedWhy      string            // … et son motif
 	reg             []core.Teammate   // registre du template (cache 60 s)
+	teamPanes0      int               // nombre de panes à la dernière lecture de la team (conteneur)
+	teamBusy        bool              // relecture de la team en cours (refreshTeamOnPaneCount)
+	tpl             string            // version du template du projet de conteneur (lue avec le registre)
 	regAt           time.Time
 }
 
@@ -996,7 +1000,11 @@ func (t *projTerm) tick(fast bool) {
 	var tc *core.TeamConfig
 	if !fast {
 		t0 := time.Now()
-		if tp := t.findTeam(); tp != "" {
+		if t.user != nil && !t.user.host { // projet de conteneur : la config de team vient du compagnon (cache 5 s), jamais du ~/.claude du serveur (#419)
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			tc = t.user.u.projectTeam(ctx, t.user.backend, t.user.e, t.user.cat, t.user.nm)
+			cancel()
+		} else if tp := t.findTeam(); tp != "" {
 			if x, err := core.ReadTeam(tp); err == nil {
 				tc = &x
 			}
@@ -1024,6 +1032,7 @@ func (t *projTerm) tick(fast bool) {
 		ids.WriteString(p.ID + "\n")
 	}
 	leader := leaderID(ids.String())
+	t.refreshTeamOnPaneCount(len(panes))
 	t.mu.Lock()
 	ro := t.readOnly
 	resized := false
@@ -1433,6 +1442,14 @@ func (t *projTerm) registry() []core.Teammate {
 	var r []core.Teammate
 	if t.user == nil || t.user.host { // l'hôte du poste est celui de l'identité : son ~/.claude est le sien
 		r = core.ReadTeammates(t.fsPath())
+	} else { // projet de conteneur : le registre vient de l'instantané du compagnon, comme la carte d'un projet non ouvert (une seule source, #419)
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		var tpl string
+		r, tpl, _ = t.user.u.teamBase(ctx, t.user.backend, t.user.e, t.user.cat, t.user.nm)
+		cancel()
+		t.mu.Lock()
+		t.tpl = tpl
+		t.mu.Unlock()
 	}
 	t.mu.Lock()
 	t.reg, t.regAt = r, time.Now()
@@ -1455,6 +1472,46 @@ func (t *projTerm) teamRows() []core.TeamLine {
 	tc := t.team
 	t.mu.Unlock()
 	return core.TeamLinesFor(t.registry(), core.LiveMembers(tc, panes), panes, choices, t.hs().conf().HideIdleArgOf(t.path), time.Now().Unix())
+}
+
+// refreshTeamOnPaneCount : projet de conteneur — quand le nombre de panes change (un teammate démarre ou s'arrête), la config de team est relue tout de suite (hors cache 5 s) en tâche de fond,
+// puis la carte Team est renvoyée (pushTeamNow) ; sans cela, un membre ajouté attendrait le tour lent (#419). Un seul tour à la fois.
+func (t *projTerm) refreshTeamOnPaneCount(n int) {
+	if t.user == nil || t.user.host {
+		return
+	}
+	t.mu.Lock()
+	changed := t.teamPanes0 != n
+	t.teamPanes0 = n
+	if !changed || t.teamBusy {
+		t.mu.Unlock()
+		return
+	}
+	t.teamBusy = true
+	t.mu.Unlock()
+	go func() {
+		o := t.user
+		o.u.teamCacheOf(o.backend, o.e).Invalidate(o.cat, o.nm)
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		tc := o.u.projectTeam(ctx, o.backend, o.e, o.cat, o.nm)
+		cancel()
+		t.mu.Lock()
+		if tc != nil {
+			t.team = tc
+		}
+		t.teamBusy = false
+		t.mu.Unlock()
+		o.u.pushTeamNow(t.path)
+	}()
+}
+
+// teamCard : carte Team d'un projet de conteneur ouvert : MÊME fusion que le projet non ouvert (decorateTeam), panes en plus. Lignes et en-tête.
+func (t *projTerm) teamCard() ([]core.TeamLine, core.TeamHead) {
+	lines := t.teamRows()
+	t.mu.Lock()
+	tpl, tc := t.tpl, t.team
+	t.mu.Unlock()
+	return decorateTeam(lines, t.registry(), tpl, tc, true)
 }
 
 // findTeam : config.json de la team du projet (compté pour les tests : une

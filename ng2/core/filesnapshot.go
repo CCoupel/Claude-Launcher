@@ -15,9 +15,10 @@ import (
 type ProjectSnapshot struct {
 	Card           UserCard
 	Teammates      []Teammate
-	Config         []byte // .claude/project-config.json
-	TemplateSource []byte // TEMPLATE_claude/.template-source.json, sinon .claude/.template-source.json
-	EnvJSON        []byte // .claude-launcher/env.json
+	Config         []byte      // .claude/project-config.json
+	TemplateSource []byte      // TEMPLATE_claude/.template-source.json, sinon .claude/.template-source.json
+	EnvJSON        []byte      // .claude-launcher/env.json
+	Team           *TeamConfig // config de team du projet : jamais remplie par Snapshot (cache team 5 s, FindProjectTeam)
 }
 
 const (
@@ -177,3 +178,6 @@ func (l localFiles) Snapshot(ctx context.Context, cat, proj string) (ProjectSnap
 	}
 	return snapshotOf(files, card), nil
 }
+
+// TemplateTag : la version du template du projet (champ tag du .template-source.json de l'instantané) ; "" si inconnue.
+func (s ProjectSnapshot) TemplateTag() string { return tagOf(s.TemplateSource) }

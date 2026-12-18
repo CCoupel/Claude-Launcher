@@ -14,6 +14,7 @@ import (
 
 const (
 	snapFilesTTL = 60 * time.Second
+	snapTeamTTL  = 5 * time.Second // config de team : change à chaque démarrage ou arrêt d'un teammate (#419)
 	// snapMaxStale : âge maximal du dernier instantané rendu en repli d'un échec (`stale`) ; au-delà : l'erreur, jamais un état ancien qui paraît courant.
 	snapMaxStale = 5 * time.Minute
 	// snapFailTTL : un échec de relecture est mémorisé (hors dernier bon instantané) : les lecteurs concurrents ne retentent pas chacun un exec quand le compagnon est HS.
@@ -33,6 +34,7 @@ type snapEntry struct {
 }
 
 type snapCache struct {
+	ttl   time.Duration // durée de validité (snapFilesTTL pour les fichiers, snapTeamTTL pour la team)
 	fetch func(ctx context.Context, cat, proj string) (core.ProjectSnapshot, error)
 	now   func() time.Time
 	mu    sync.Mutex
@@ -40,7 +42,7 @@ type snapCache struct {
 }
 
 func newSnapCache(fetch func(ctx context.Context, cat, proj string) (core.ProjectSnapshot, error), now func() time.Time) *snapCache {
-	return &snapCache{fetch: fetch, now: now, m: map[string]*snapEntry{}}
+	return &snapCache{ttl: snapFilesTTL, fetch: fetch, now: now, m: map[string]*snapEntry{}}
 }
 
 func (c *snapCache) entry(cat, proj string) *snapEntry {
@@ -69,6 +71,11 @@ func (c *snapCache) entry(cat, proj string) *snapEntry {
 func cloneSnap(s core.ProjectSnapshot) core.ProjectSnapshot {
 	s.Teammates = append([]core.Teammate(nil), s.Teammates...)
 	s.Card.Files = append([]core.UserCardFile(nil), s.Card.Files...)
+	if s.Team != nil {
+		tc := *s.Team
+		tc.Members = append([]core.TeamMember(nil), tc.Members...)
+		s.Team = &tc
+	}
 	s.Config, s.TemplateSource, s.EnvJSON = append([]byte(nil), s.Config...), append([]byte(nil), s.TemplateSource...), append([]byte(nil), s.EnvJSON...)
 	return s
 }
@@ -82,7 +89,7 @@ func (c *snapCache) Get(ctx context.Context, cat, proj string) (core.ProjectSnap
 	var lastErr error
 	for try := 0; try < 2; try++ {
 		e.sm.Lock()
-		if e.have && c.now().Sub(e.at) < snapFilesTTL {
+		if e.have && c.now().Sub(e.at) < c.ttl {
 			s := cloneSnap(e.snap)
 			e.sm.Unlock()
 			return s, false, nil
@@ -172,8 +179,13 @@ func (u *userSpace) snapshotOf(ctx context.Context, backend string, files func()
 // snapInvalidate : relecture au prochain Get — un projet (backend, cat, proj) ou tous (cat vide).
 func (u *userSpace) snapInvalidate(backend, cat, proj string) {
 	u.snapMu.Lock()
-	cs := make([]*snapCache, 0, len(u.snaps))
+	cs := make([]*snapCache, 0, len(u.snaps)+len(u.teams))
 	for b, c := range u.snaps {
+		if backend == "" || b == backend {
+			cs = append(cs, c)
+		}
+	}
+	for b, c := range u.teams {
 		if backend == "" || b == backend {
 			cs = append(cs, c)
 		}
@@ -186,4 +198,61 @@ func (u *userSpace) snapInvalidate(backend, cat, proj string) {
 			c.Invalidate(cat, proj)
 		}
 	}
+}
+
+// teamCacheOf : le cache (5 s) de la config de team des projets d'UN backend ; la config est rendue dans ProjectSnapshot.Team.
+func (u *userSpace) teamCacheOf(backend string, e core.Engine) *snapCache {
+	u.snapMu.Lock()
+	defer u.snapMu.Unlock()
+	if u.teams == nil {
+		u.teams = map[string]*snapCache{}
+	}
+	c := u.teams[backend]
+	if c == nil {
+		c = newSnapCache(func(ctx context.Context, cat, proj string) (core.ProjectSnapshot, error) {
+			tc, err := e.FindProjectTeam(ctx, cat, proj)
+			return core.ProjectSnapshot{Team: tc}, err
+		}, time.Now)
+		c.ttl = snapTeamTTL
+		u.teams[backend] = c
+	}
+	return c
+}
+
+// projectTeam : la config de team d'un projet de conteneur (compagnon, cache 5 s) ; nil : aucune team ou illisible (jamais d'erreur affichée : les lignes viennent alors du registre).
+func (u *userSpace) projectTeam(ctx context.Context, backend string, e core.Engine, cat, nm string) *core.TeamConfig {
+	s, _, err := u.teamCacheOf(backend, e).Get(ctx, cat, nm)
+	if err != nil {
+		return nil
+	}
+	return s.Team
+}
+
+// teamBase : le registre des teammates et la version du template d'un projet de conteneur, depuis l'instantané (compagnon, cache 60 s).
+func (u *userSpace) teamBase(ctx context.Context, backend string, e core.Engine, cat, nm string) ([]core.Teammate, string, bool) {
+	s, stale, err := u.snapshotOf(ctx, backend, func() core.ProjectFiles { return u.filesOf(backend, e) }, cat, nm)
+	if err != nil {
+		return nil, "", false
+	}
+	return s.Teammates, s.TemplateTag(), stale
+}
+
+// decorateTeam : la fin UNIQUE de la fusion de la carte Team d'un projet de conteneur (ouvert ou non) : fichiers compagnons, lignes « démarrées d'après la team » si aucun pane n'est lisible
+// (projet non ouvert, tc ≠ nil), puis en-tête (version du template, écarts). Les lignes viennent de TeamLinesFor(registre, LiveMembers(team, panes), panes, …).
+func decorateTeam(lines []core.TeamLine, tm []core.Teammate, tpl string, tc *core.TeamConfig, open bool) ([]core.TeamLine, core.TeamHead) {
+	comp := map[string]string{}
+	for _, t := range tm {
+		if t.Companion {
+			comp[t.Name] = t.CompFile
+		}
+	}
+	for i := range lines {
+		if f := comp[lines[i].Agent]; f != "" {
+			lines[i].CompanionFile = f
+		}
+	}
+	if !open {
+		lines = core.MarkStartedFromTeam(lines, tc)
+	}
+	return core.ApplyTeamHead(lines, tpl)
 }
