@@ -116,6 +116,13 @@ func TestRefreshHoteGitLentTermineEtUnSeulALaFois14(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := f5Start14(t)
+	// v8.2.1 (#416, audit M1) : la carte n'appelle git que sur un dépôt à configuration sûre — un faux dépôt sain fait lancer le git lent
+	if err := os.MkdirAll(filepath.Join(f.dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.dir, ".git", "config"), []byte("[core]\n\trepositoryformatversion = 0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t0 := time.Now()
 	first := make(chan map[string]any, 1)
