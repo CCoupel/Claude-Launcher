@@ -1590,3 +1590,5 @@ Mode serveur seulement. Champ de l'instantané (et de l'évènement qui le porte
 ### `projectApply` — changement d'image (projets de l'utilisateur) **[CHANGED]** (v8.2.1, #419)
 
 Si l'image de `env.json` change : session ouverte → `{ok:false, recreate:{token, lost, kept, sessionOpen, changes:[{key:"image",from,to}]}}` (rien n'est écrit) ; rappel avec `confirm:<token>` → `{ok:true, applied:"recreated"}` ; échec de l'image → `{ok:false, applied:"image-rolled-back", msg[, restoreFailed:true]}` (ancien `env.json` et sceau restaurés). Projet fermé : sans jeton. Hors image : aucune recréation. Plus de refus `env.notApproved` : un ancien env non approuvé est écrit sans sceau. Détail : `user-card.md`, `CHANGELOG.md` [20261219].
+
+Précisions (revue LOT-2.2) : image actuelle du StatefulSet illisible → refus avant tout changement ; retour arrière k8s dont le re-patch échoue → `{ok:false, restoreFailed:true, msg}` (jamais `applied:"image-rolled-back"`) ; projet docker arrêté dont le re-arrêt échoue → `{ok:true, applied:"recreated", warn:"…"}` ; délai d'attente du pod k8s 180 s (dit dans `msg`).
