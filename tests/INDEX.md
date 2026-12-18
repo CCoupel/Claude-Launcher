@@ -263,3 +263,5 @@
 | ng2/core/v821_lot1b_test.go | unit | core | v8.2.1 LOT-1 : script ClaudeCredPresent (#416), controle 401 et cadence du jeton de connexion (#418) | regression | |
 | ng2/core/v821_lot1c_test.go | unit | core | v8.2.1 LOT-1 : ClaudeCredPresent sur faux compagnon, recreation unique du compagnon (#416) | regression | |
 | tests/procedures/ui-web/v821-lot1/ | procedure | ui-desktop | Etats faux prod 8.2.0 (#416 #400 #393 #417) et identite neuve | regression | |
+| ng2/core/v821_snapshot398_test.go | unit | core | v8.2.1 LOT-2.1 : instantane compagnon regroupe, un seul exec, gardes, git hostile, local (#398) | regression | |
+| ng2/ui/desktop/v821_snapshot398_test.go | unit | ui-desktop | v8.2.1 LOT-2.1 : cache de l instantane, TTL 60 s, invalidation, dernier instantane obsolete (#398) | regression | |
