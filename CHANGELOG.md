@@ -11,6 +11,11 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
 
 ### Changed
 
+- **Première installation sans `backends.json` (#421)** : docker et podman présents dans le PATH ne sont plus détectés
+  comme backends automatiquement. Seul `host` est disponible ; pour un backend conteneur (docker, podman, k8s), il faut
+  le déclarer dans `backends.json`. Règle des backends : tous types, trois états.
+- **Carte Projet « géré par template » (#419)** : la carte indique qu'un projet est géré par le template, avec sa version
+  quand elle est connue.
 - **Compagnon recréé une fois à la mise à jour** : le dossier `.claude` de chaque identité est monté en lecture seule
   dans le compagnon (lecture de l'état du jeton Claude, sans jamais exposer son contenu). Chaque compagnon existant est
   recréé une seule fois ; volumes et PVC conservés.

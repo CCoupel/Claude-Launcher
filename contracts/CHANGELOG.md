@@ -2,6 +2,10 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261218b] — v8.2.1 : détection automatique des backends supprimée (#421) — LOT-2.2
+
+- **[CHANGED]** `backends.json` (`loadBackendsData`) : une première installation **sans** `backends.json` n'a plus de backend conteneur détecté dans le PATH (docker/podman) ; seul `host` est implicite. Un backend docker/podman/k8s doit être déclaré. Règle : tous types, trois états. Mode pod inchangé (k8s implicite). Changement de comportement visible à l'installation, pas de champ modifié : aucun BREAKING de schéma.
+
 ## [20261219] — v8.2.1 : parité de la carte utilisateur et changement d'image (#419) — LOT-2.2
 
 - **[CHANGED]** `desktop-dispatch.md` `projectApply` (image, projets de l'utilisateur) : l'image est lue depuis `env.json` (jamais comparée à l'objet du backend). Si l'image change : contrôles bloquants avant toute écriture (liste d'images autorisée, conflit) ; **session ouverte** → réponse `{ok:false, recreate:{token, lost, kept, sessionOpen:true, changes:[{key:"image",from,to}]}}` sans rien écrire, jeton 10 min lié au projet et à l'image ; rappel avec `confirm:<token>` → écriture de `env.json` (re-scellée seulement si l'ancien contenu était approuvé, sinon écrite **sans sceau**, sans refus) puis recréation (k8s : patch image du StatefulSet + recréation du pod, `ImagePullBackOff` → retour à l'ancienne image ; docker/podman : recréation avec rétablissement de l'ancien conteneur) → `{ok:true, applied:"recreated"}`. Échec de l'image : `{ok:false, applied:"image-rolled-back", msg}`, ancien `env.json` et son sceau restaurés (`restoreFailed:true` si la restauration échoue). Projet fermé : pas de jeton. Hors changement d'image : aucune recréation (`env.json` édité à la main compris). Le refus `env.notApproved` n'existe plus. Aucun BREAKING (champs additionnels).
