@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -288,5 +289,31 @@ func TestV821ImageProjetArreteStopEnEchec419(t *testing.T) {
 	}
 	if got := envImage419(t, u); got != imgNew419 {
 		t.Errorf("env.json : %q", got)
+	}
+}
+
+// #419 — projet fermé à l'évaluation, session ouverte avant l'écriture : aucune écriture, nouvelle demande de confirmation.
+func TestV821ImageSessionOuverteEntreTemps419(t *testing.T) {
+	u := ut4Start(t)
+	allowImages419(t, imgOld419, imgNew419)
+	u.create(t)
+	if err := os.WriteFile(filepath.Join(u.files, "env.json"), []byte(`{"image":"`+imgOld419+`"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stopped328(t, u)
+	imageRecheckHook = func() { // le conteneur démarre (session) entre l'évaluation et l'écriture
+		imageRecheckHook = nil
+		if out, err := exec.Command("sed", "-i", "s/|exited|/|running|/", u.state).CombinedOutput(); err != nil {
+			t.Errorf("sed : %v %s", err, out)
+		}
+	}
+	defer func() { imageRecheckHook = nil }()
+	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "image": imgNew419})
+	rc, _ := r["recreate"].(map[string]any)
+	if rc == nil || rc["token"] == "" {
+		t.Fatalf("nouvelle confirmation attendue : %v", r)
+	}
+	if got := envImage419(t, u); got != imgOld419 {
+		t.Errorf("env.json écrit malgré la session ouverte : %q", got)
 	}
 }

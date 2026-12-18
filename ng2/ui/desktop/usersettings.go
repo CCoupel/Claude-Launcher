@@ -300,7 +300,7 @@ func (u *userSpace) imageChange(e core.Engine, p core.UserProject, confirm, oldI
 	obj := e.ObjectName(p.Category, p.Project)
 	closed, certain := projectClosed(e, p, obj)
 	sessionOpen := !(closed && certain)
-	if sessionOpen && confirm == "" {
+	askConfirm := func() map[string]any {
 		tok, terr := e.ImageChangeToken(p.Category, p.Project, newImg)
 		if terr != nil {
 			return map[string]any{"ok": false, "msg": core.ScrubMessage(terr.Error())}
@@ -309,10 +309,22 @@ func (u *userSpace) imageChange(e core.Engine, p core.UserProject, confirm, oldI
 			"lost": []string{"les paquets et fichiers installés dans le conteneur hors du volume", "la session en cours"}, "kept": []string{"le dossier du projet", ".claude", "l'état et l'approbation sous .claude-launcher/"},
 			"sessionOpen": true, "changes": []map[string]string{{"key": "image", "from": oldImg, "to": newImg}}}}
 	}
+	if sessionOpen && confirm == "" {
+		return askConfirm()
+	}
 	_, running, _ := e.UserBootState(obj)
 	var wres map[string]any
 	errWrite := errors.New("écriture refusée")
+	errReconfirm := errors.New("session ouverte depuis la demande")
 	prepare := func() error {
+		if imageRecheckHook != nil {
+			imageRecheckHook()
+		}
+		if !sessionOpen { // sans jeton : une session ouverte depuis l'évaluation exige maintenant la confirmation (rien n'est écrit)
+			if c, ok := projectClosed(e, p, obj); !(c && ok) {
+				return errReconfirm
+			}
+		}
 		if wres = doWrite(); wres["ok"] != true {
 			return errWrite
 		}
@@ -325,6 +337,8 @@ func (u *userSpace) imageChange(e core.Engine, p core.UserProject, confirm, oldI
 		u.invalidate()
 		u.pushState()
 		return wres
+	case errors.Is(err, errReconfirm):
+		return askConfirm()
 	case errors.Is(err, errWrite):
 		return wres
 	case errors.Is(err, core.ErrImageNotStopped): // l'image est changée : succès, avec l'écart dit
@@ -371,3 +385,6 @@ func (u *userSpace) restoreEnv(e core.Engine, p core.UserProject, base, written,
 	}
 	return e.ApproveUserEnv(sealKey, p.Category, p.Project, nf)
 }
+
+// imageRecheckHook : point d'observation des tests (session ouverte entre l'évaluation et l'écriture) ; nil en production.
+var imageRecheckHook func()
