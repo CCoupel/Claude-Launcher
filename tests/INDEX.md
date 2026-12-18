@@ -268,3 +268,4 @@
 | tests/procedures/ui-web/v821-lot2-2/ | procedure | ui-desktop | Carte projet utilisateur : Team, version, image, retour arriere (#419) | regression | |
 | ng2/core/v821_teamconfig419_test.go | unit | core | v8.2.1 LOT-2.2 : ReadTeamConfig, gardes liens/taille/noms (#419) | regression | |
 | ng2/ui/desktop/v821_lot22_test.go | unit | ui-desktop | v8.2.1 LOT-2.2 : carte ouverte/non ouverte, changement d image avec confirmation (#419) | regression | |
+| ng2/ui/desktop/v821_lot22_tpl_test.go | unit | ui-desktop | v8.2.1 LOT-2.2 : carte Projet geree par template et version, conteneur (#419) | regression | |
