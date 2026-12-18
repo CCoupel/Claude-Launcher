@@ -1171,6 +1171,46 @@ func (e Engine) ClaudeCredPresent(ctx context.Context) (bool, error) {
 	return false, errors.New("réponse du compagnon illisible")
 }
 
+// teamConfigSrc : lecture de /space/.claude/teams/<team>/config.json ($1 : team déjà validée) — dossiers et fichier ordinaires (ni lien à aucun segment), realpath sous le dossier des teams, ≤ 64 Kio.
+// Sorties : 20 absent, 5 non ordinaire / lien, 4 hors des teams, 6 trop gros. Jamais inboxes/, ni aucun autre fichier de .claude.
+const teamConfigSrc = `b=` + companionClaudeMount + `/teams
+[ -e "$b" ] || exit 20
+[ -d "$b" ] && [ ! -L "$b" ] || exit 5
+d="$b/$1"; [ -e "$d" ] || exit 20
+[ -d "$d" ] && [ ! -L "$d" ] || exit 5
+f="$d/config.json"; [ -e "$f" ] || exit 20
+[ -f "$f" ] && [ ! -L "$f" ] || exit 5
+rt=$(realpath -- "$f") || exit 4; case "$rt" in "$b"/*) ;; *) exit 4 ;; esac
+sz=$(stat -c %s -- "$rt") || exit 4; [ "$sz" -le 65536 ] || exit 6
+head -c 65536 -- "$rt"`
+
+// ReadTeamConfig : la config de team (JSON validé) lue par le compagnon sur le montage .claude en lecture seule (#419). team : un segment (userSegRE) ; refus sans exec sinon. Absente : fs.ErrNotExist.
+func (e Engine) ReadTeamConfig(ctx context.Context, team string) ([]byte, error) {
+	if !userSegRE.MatchString(team) {
+		return nil, errors.New("nom de team invalide")
+	}
+	uid, gid := e.B.runAs()
+	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", teamConfigSrc, "sh", team)
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		switch ee.ExitCode() {
+		case 20:
+			return nil, fs.ErrNotExist
+		case 4, 5:
+			return nil, errors.New("lecture refusée : la config de team n'est pas un fichier ordinaire des teams")
+		case 6:
+			return nil, errors.New("config de team trop grosse")
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(out) {
+		return nil, errors.New("config de team illisible")
+	}
+	return out, nil
+}
+
 // ── verrou par projet des opérations de fichiers ───────────────────────────
 
 var projectFileLocks sync.Map // uid|backend|cat|proj → chan struct{} (capacité 1)
