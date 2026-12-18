@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 
 	"claude-launcher-ng2/core"
 )
@@ -212,7 +213,7 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 			return map[string]any{"ok": false, "msg": core.ScrubMessage(ferr.Error())}
 		}
 		proj, _, hasP := core.UserEnvPick(oldFiles, "env")
-		tpl, _, _ := core.UserEnvPick(oldFiles, "env-template")
+		tpl, tplName, _ := core.UserEnvPick(oldFiles, "env-template")
 		var sealKey []byte
 		if k, kerr := u.sp.ApprovalKey(); kerr == nil && e.CheckUserEnvApproved(k, p.Category, p.Project, oldFiles) == nil {
 			sealKey = k // approuvé avant l'enregistrement : le nouveau contenu est celui que l'utilisateur vient d'écrire, il est re-scellé ; sinon (fichier modifié hors interface) l'approbation reste à donner
@@ -230,32 +231,40 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 		if ps := core.UserEnvProblems(out, tpl, allowed, p.Image); core.HasErrors(ps) {
 			return map[string]any{"ok": false, "msg": "environnement refusé", "env": map[string]any{"invalid": true, "problems": ps}}
 		}
-		werr := e.WriteUserEnvIf(p.Category, p.Project, out, core.UserFileSum(proj, hasP))
-		if errors.Is(werr, core.ErrCompanionStale) { // changé entre la lecture et l'écriture : refus, rien n'est écrit
-			return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "le fichier env.yaml a été modifié pendant l'enregistrement : recharge puis réessaie"}
-		}
-		if werr != nil {
-			return map[string]any{"ok": false, "msg": core.ScrubMessage(errors.New("écriture de env.yaml : " + werr.Error()).Error())}
-		}
-		note := "env.yaml enregistré dans ton projet ; son approbation sera redemandée à la prochaine ouverture"
-		sealed := false
-		if sealKey != nil {
-			if jout, jerr := core.EnvJSONForSeal(out); jerr != nil {
-				note = "env.json enregistré dans ton projet ; son approbation est à redonner (contenu non scellable : " + core.ScrubMessage(jerr.Error()) + ")" // rien n'est scellé
-			} else {
-				nf := map[string][]byte{"env.json": jout}
-				if t, tn, ok := core.UserEnvPick(oldFiles, "env-template"); ok {
-					nf[tn] = t
-				}
-				if aerr := e.ApproveUserEnv(sealKey, p.Category, p.Project, nf); aerr == nil {
-					sealed = true
-					note = "env.yaml enregistré dans ton projet ; appliqué à la prochaine ouverture (redémarrage proposé si une session est ouverte)"
+		doWrite := func() map[string]any {
+			werr := e.WriteUserEnvIf(p.Category, p.Project, out, core.UserFileSum(proj, hasP))
+			if errors.Is(werr, core.ErrCompanionStale) { // changé entre la lecture et l'écriture : refus, rien n'est écrit
+				return map[string]any{"ok": false, "env": map[string]any{"conflict": true, "mtime": cur}, "msg": "le fichier env.yaml a été modifié pendant l'enregistrement : recharge puis réessaie"}
+			}
+			if werr != nil {
+				return map[string]any{"ok": false, "msg": core.ScrubMessage(errors.New("écriture de env.yaml : " + werr.Error()).Error())}
+			}
+			note := "env.yaml enregistré dans ton projet ; son approbation sera redemandée à la prochaine ouverture"
+			sealed := false
+			if sealKey != nil {
+				if jout, jerr := core.EnvJSONForSeal(out); jerr != nil {
+					note = "env.json enregistré dans ton projet ; son approbation est à redonner (contenu non scellable : " + core.ScrubMessage(jerr.Error()) + ")" // rien n'est scellé
+				} else {
+					nf := map[string][]byte{"env.json": jout}
+					if t, tn, ok := core.UserEnvPick(oldFiles, "env-template"); ok {
+						nf[tn] = t
+					}
+					if aerr := e.ApproveUserEnv(sealKey, p.Category, p.Project, nf); aerr == nil {
+						sealed = true
+						note = "env.yaml enregistré dans ton projet ; appliqué à la prochaine ouverture (redémarrage proposé si une session est ouverte)"
+					}
 				}
 			}
+			u.invalidate()
+			userHost{u}.changed()
+			return map[string]any{"ok": true, "env": map[string]any{"saved": true, "mtime": core.UserEnvToken(out, true)}, "note": note, "sealed": sealed}
+
 		}
-		u.invalidate()
-		userHost{u}.changed()
-		return map[string]any{"ok": true, "env": map[string]any{"saved": true, "mtime": core.UserEnvToken(out, true)}, "note": note, "sealed": sealed}
+		oldImg, newImg := envImageOf(base, p.Image), envImageOf(out, p.Image)
+		if newImg == "" || newImg == oldImg { // pas de changement d'image : l'enregistrement seul (env.json édité à la main ou réglage sans image : aucune recréation)
+			return doWrite()
+		}
+		return u.imageChange(e, p, a.Confirm, oldImg, newImg, base, out, tpl, tplName, sealKey, doWrite)
 	}
 	return write(), nil
 }
@@ -271,4 +280,83 @@ func projectClosed(e core.Engine, p core.UserProject, obj string) (closed, certa
 		return true, true
 	}
 	return e.UserFilesOnly(obj), true // reste du mode « fichiers » de v7.1.1 : refermé par la migration ; jamais « en marche »
+}
+
+// envImageOf : l'image dite par un env.json (champ image) ; vide ou illisible : fallback (l'image connue du projet). Une seule source : le fichier du projet, jamais l'objet du backend (#419).
+func envImageOf(content []byte, fallback string) string {
+	if m, err := core.ReadEnvModel(content); err == nil && m.Image != "" {
+		return m.Image
+	}
+	return fallback
+}
+
+// imageChange : changement d'image depuis les Réglages (#419). Les contrôles bloquants (liste autorisée, conflit) sont déjà passés. Session ouverte : sans jeton, rien n'est écrit et la réponse
+// demande la confirmation (recreate{token}) ; avec le jeton : écriture (+ re-scellement seulement si l'ancien env était approuvé), puis recréation. Un échec restaure l'ancien env.json et son sceau
+// (écart signalé si la restauration échoue).
+func (u *userSpace) imageChange(e core.Engine, p core.UserProject, confirm, oldImg, newImg string, base, out, tpl []byte, tplName string, sealKey []byte, doWrite func() map[string]any) map[string]any {
+	obj := e.ObjectName(p.Category, p.Project)
+	closed, certain := projectClosed(e, p, obj)
+	sessionOpen := !(closed && certain)
+	if sessionOpen && confirm == "" {
+		tok, terr := e.ImageChangeToken(p.Category, p.Project, newImg)
+		if terr != nil {
+			return map[string]any{"ok": false, "msg": core.ScrubMessage(terr.Error())}
+		}
+		return map[string]any{"ok": false, "recreate": map[string]any{"token": tok,
+			"lost": []string{"les paquets et fichiers installés dans le conteneur hors du volume", "la session en cours"}, "kept": []string{"le dossier du projet", ".claude", "l'état et l'approbation sous .claude-launcher/"},
+			"sessionOpen": true, "changes": []map[string]string{{"key": "image", "from": oldImg, "to": newImg}}}}
+	}
+	_, running, _ := e.UserBootState(obj)
+	var wres map[string]any
+	errWrite := errors.New("écriture refusée")
+	prepare := func() error {
+		if wres = doWrite(); wres["ok"] != true {
+			return errWrite
+		}
+		return nil
+	}
+	err := e.ApplyImageChange(p.Category, p.Project, oldImg, newImg, confirm, sessionOpen, running, prepare, io.Discard)
+	switch {
+	case err == nil:
+		wres["applied"] = "recreated"
+		u.invalidate()
+		u.pushState()
+		return wres
+	case errors.Is(err, errWrite):
+		return wres
+	case errors.Is(err, core.ErrRecreateUnconfirmed):
+		return refusal("", "invalid", err.Error())
+	}
+	res := map[string]any{"ok": false, "msg": core.ScrubMessage(err.Error())}
+	if errors.Is(err, core.ErrImageRolledBack) {
+		res["applied"] = "image-rolled-back"
+	}
+	if wres != nil && wres["ok"] == true { // l'écriture est faite : retour à l'ancien contenu, et à son sceau seulement s'il l'avait
+		if rerr := u.restoreEnv(e, p, base, out, tpl, tplName, sealKey); rerr != nil {
+			res["restoreFailed"] = true
+			res["msg"] = core.ScrubMessage(err.Error()) + " — l'ancien env.json n'a pas pu être restauré (" + core.ScrubMessage(rerr.Error()) + ") : vérifie le fichier dans Réglages"
+		}
+	}
+	u.invalidate()
+	u.pushState()
+	return res
+}
+
+// restoreEnv : ré-écrit l'ancien contenu d'env.json (condensé attendu = celui qu'on vient d'écrire) ; le sceau n'est reposé que si l'ancien contenu était approuvé (sealKey), jamais sur un contenu non approuvé.
+func (u *userSpace) restoreEnv(e core.Engine, p core.UserProject, base, written, tpl []byte, tplName string, sealKey []byte) error {
+	if err := e.WriteUserEnvIf(p.Category, p.Project, base, core.UserFileSum(written, true)); err != nil {
+		return err
+	}
+	if sealKey == nil {
+		return nil
+	}
+	jout, jerr := core.EnvJSONForSeal(base)
+	if jerr != nil {
+		return jerr
+	}
+	nf := map[string][]byte{"env.json": jout}
+	if len(tpl) > 0 && tplName != "" {
+		nf[tplName] = tpl
+	}
+	return e.ApproveUserEnv(sealKey, p.Category, p.Project, nf)
 }
