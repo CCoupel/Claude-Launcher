@@ -514,8 +514,8 @@ type backendsFile struct {
 
 func BackendsPath() string { return filepath.Join(Ng2ConfigDir(), "backends.json") }
 
-// LoadBackends : backends déclarés, triés (host en premier). Sans fichier :
-// host + les moteurs de conteneurs trouvés dans le PATH.
+// LoadBackends : backends déclarés, triés (host en premier). Sans fichier : host seul
+// (aucun moteur n'est deviné dans le PATH).
 func LoadBackends() ([]BackendConf, error) {
 	b, err := readBackendsConf(BackendsPath())
 	return loadBackendsData(b, err)
@@ -530,13 +530,7 @@ func loadBackendsData(b []byte, err error) ([]BackendConf, error) {
 			return nil, fmt.Errorf("backends.json : %w", err)
 		}
 	case os.IsNotExist(err):
-		f.Backends = map[string]BackendConf{}
-		for _, t := range DetectedEngines() {
-			if _, refused := LocalRefusal(BackendConf{Type: t}); refused {
-				continue // moteur local : refusé sous Windows (oslimits.go)
-			}
-			f.Backends[t] = BackendConf{Type: t}
-		}
+		f.Backends = map[string]BackendConf{} // aucun backend déclaré : aucun moteur n'est deviné dans le PATH ni sondé (un « podman » absent du fichier ne produit jamais d'alerte « injoignable »)
 		// dans un pod du launcher, sans backends.yaml : backend k8s implicite (namespace du pod, volumes de CL_K8S_VOLUMES)
 		if InCluster() {
 			k := BackendConf{Type: "k8s", Namespace: PodNamespace()}
