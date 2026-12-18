@@ -2223,7 +2223,7 @@ async function pjSave() {
   stRender();
 }
 // #419 : échec de l'image, ancienne image remise en place ; restoreFailed = env.json / sceau non restaurés (message distinct)
-const pjRolledBackMsg = (r) => r.applied === 'image-restore-failed' ? '✗ Ancienne image non rétablie' + (r.msg ? ' — ' + r.msg : '') + ' : vérifier l\'état du projet.' : 'Image non appliquée : retour à l\'ancienne image' + (r.msg ? ' — ' + r.msg : '') + '.' + (r.restoreFailed ? ' ⚠ La restauration de env.json et du sceau a échoué : vérifier l\'environnement du projet.' : '');
+const pjRolledBackMsg = (r) => r.applied === 'image-restore-failed' ? '✗ Ancienne image non rétablie' + (r.msg ? ' — ' + r.msg : '') + ' : env.json est restauré mais le pod (StatefulSet) peut rester sur la nouvelle image — vérifier l\'état du projet.' : 'Image non appliquée : retour à l\'ancienne image' + (r.msg ? ' — ' + r.msg : '') + '.' + (r.restoreFailed ? ' ⚠ La restauration de env.json et du sceau a échoué : vérifier l\'environnement du projet.' : '');
 const pjAppliedNote = (a) => ({ hot: 'options appliquées à chaud', 'next-start': 'options appliquées au prochain démarrage du pod', recreated: 'conteneur recréé avec les nouvelles options' }[a] || '');
 
 $('cfgbtn').title = 'Réglages (Ctrl+,)';
