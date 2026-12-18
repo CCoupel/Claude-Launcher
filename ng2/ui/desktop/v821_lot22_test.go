@@ -266,3 +266,27 @@ func TestV821ImageRetourArriereDocker419(t *testing.T) {
 		t.Errorf("restauration signalée en échec : %v", r)
 	}
 }
+
+// #419 — projet docker ARRÊTÉ : l'image est changée sans session ; le nouveau conteneur est re-arrêté. Si l'arrêt échoue, l'écart est dit (warn), jamais un projet « arrêté » silencieusement en marche.
+func TestV821ImageProjetArreteStopEnEchec419(t *testing.T) {
+	u := ut4Start(t)
+	allowImages419(t, imgOld419, imgNew419)
+	u.create(t)
+	if err := os.WriteFile(filepath.Join(u.files, "env.json"), []byte(`{"image":"`+imgOld419+`"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stopped328(t, u)
+	if err := os.WriteFile(filepath.Join(u.files, "stopfail"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "image": imgNew419})
+	if rc, _ := r["recreate"].(map[string]any); rc != nil {
+		r = u.do(t, "alice", "projectApply", map[string]any{"path": p4, "image": imgNew419, "confirm": rc["token"]})
+	}
+	if r["ok"] != true || r["applied"] != "recreated" || r["warn"] == nil || r["warn"] == "" {
+		t.Fatalf("image changée mais arrêt en échec : écart attendu : %v\n%s", r, u.calls())
+	}
+	if got := envImage419(t, u); got != imgNew419 {
+		t.Errorf("env.json : %q", got)
+	}
+}

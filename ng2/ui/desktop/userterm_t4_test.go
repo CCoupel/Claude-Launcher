@@ -76,7 +76,7 @@ case "$1" in
     case "$name" in *--files-*) lock; echo "$name|running|fake-image|${labels#,}" >> "$S.co"; unlock; M="$(dirname "$F")/marks"; mkdir -p "$M"; : > "$M/ready"; echo abc123 ;; *) : ;; esac ;;
   start) lock; sed -i "s/^$2|created|/$2|running|/; s/^$2|exited|/$2|running|/" "$S"; unlock ;;
   rename) lock; sed -i "s/^$2|/$3|/" "$S"; unlock ;; # #419 : le retour arrière de la recréation rend son nom à l'ancien
-  stop) lock; sed -i "s/^$2|running|/$2|exited|/" "$S"; unlock ;;
+  stop) [ -f "$F/stopfail" ] && exit 1; lock; sed -i "s/^$2|running|/$2|exited|/" "$S"; unlock ;;
   rm) n=""; for a in "$@"; do case "$a" in rm|-f|-v) ;; *) n="$a" ;; esac; done; [ -n "$n" ] && { lock; sed -i "\\#^$n|#d" "$S"; [ -f "$S.co" ] && sed -i "\\#^$n|#d" "$S.co"; unlock; } ;;
   inspect) shift; [ "$1" = "-f" ] && { n="$3"; f="$2"; } || n="$1"
     case "$n" in *--files-*) # compagnon : état à part ($S.co), pour ne jamais se mêler aux conteneurs de projets

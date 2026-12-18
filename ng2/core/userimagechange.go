@@ -18,8 +18,14 @@ import (
 // ErrImageRolledBack : la nouvelle image n'a pas pu être utilisée ; le projet est revenu à l'ancienne (aucune perte de données).
 var ErrImageRolledBack = errors.New("la nouvelle image n'a pas pu être utilisée : l'ancienne image est rétablie")
 
+// ErrImageNotRestored : le retour arrière k8s a échoué (re-patch refusé ou image non rétablie) : le StatefulSet peut rester sur la nouvelle image — à vérifier.
+var ErrImageNotRestored = errors.New("la nouvelle image n'a pas pu être utilisée ET l'ancienne image n'a pas pu être rétablie : l'image du projet est à vérifier")
+
+// ErrImageNotStopped : image changée, mais le conteneur du projet arrêté n'a pas pu être re-arrêté (il tourne, sans session).
+var ErrImageNotStopped = errors.New("image changée, mais le conteneur n'a pas pu être arrêté : arrête le projet")
+
 var (
-	imagePodWait = 180 * time.Second // attente bornée du pod k8s recréé
+	imagePodWait = 180 * time.Second // attente bornée du pod k8s recréé (tirage d'image ou démarrage plus long : retour arrière, dit au message)
 	imagePodTick = 2 * time.Second
 )
 
@@ -66,6 +72,14 @@ func (e Engine) ApplyImageChange(cat, name, oldImage, newImage, token string, ne
 	if oerr := e.ownerOf(obj); oerr != nil {
 		return oerr
 	}
+	if e.B.K8s() { // l'image ACTUELLE du StatefulSet fait foi pour le retour arrière : inconnue, rien n'est changé
+		cur, cerr := e.output(e.kcmdD(userReadTimeout, "get", "statefulset", obj, "-o", `jsonpath={.spec.template.spec.containers[0].image}`), maxSmallOut)
+		if im := strings.TrimSpace(string(cur)); cerr != nil || CheckUserImage(im) != nil {
+			return errors.New("image actuelle du projet inconnue (lecture du StatefulSet impossible) : rien n'est modifié")
+		} else {
+			oldImage = im
+		}
+	}
 	if needToken && !e.consumeRecreateToken(token, obj, args) {
 		return ErrRecreateUnconfirmed
 	}
@@ -78,13 +92,17 @@ func (e Engine) ApplyImageChange(cat, name, oldImage, newImage, token string, ne
 		return e.k8sImageChange(obj, oldImage, newImage, wasRunning)
 	}
 	if rerr := e.recreateContainer(obj, args, e.RecreateToken(obj, args), wasRunning, time.Now(), nil); rerr != nil {
-		if strings.Contains(rerr.Error(), "l'ancien est rétabli") {
+		var rb *recreateRolledBack
+		if errors.As(rerr, &rb) {
 			return fmt.Errorf("%w (%s)", ErrImageRolledBack, rerr.Error())
 		}
 		return rerr
 	}
-	if !wasRunning { // un projet arrêté le reste : la recréation démarre le nouveau conteneur
-		_ = e.cmd("stop", obj).Run()
+	if !wasRunning { // un projet arrêté le reste : la recréation démarre le nouveau conteneur, arrêté ici et vérifié
+		serr := e.cmd("stop", obj).Run()
+		if _, running, ok := e.UserBootState(obj); serr != nil && (!ok || running) || ok && running {
+			return ErrImageNotStopped
+		}
 	}
 	return nil
 }
@@ -107,11 +125,14 @@ func (e Engine) k8sImageChange(obj, oldImage, newImage string, wasRunning bool) 
 	}
 	pod := UserPodName(obj)
 	_ = e.kcmd("delete", "pod", pod, "--wait=false").Run()
-	back := func(why string) error { // retour arrière : l'ancienne image, un nouveau pod
-		if oldImage != "" {
-			_ = e.k8sPatchImage(obj, oldImage)
-			_ = e.kcmd("delete", "pod", pod, "--wait=false").Run()
+	back := func(why string) error { // retour arrière : l'ancienne image (patch ET relecture vérifiés), un nouveau pod
+		if perr := e.k8sPatchImage(obj, oldImage); perr != nil {
+			return fmt.Errorf("%w (%s)", ErrImageNotRestored, why)
 		}
+		if cur, cerr := e.output(e.kcmdD(userReadTimeout, "get", "statefulset", obj, "-o", `jsonpath={.spec.template.spec.containers[0].image}`), maxSmallOut); cerr != nil || strings.TrimSpace(string(cur)) != oldImage {
+			return fmt.Errorf("%w (%s)", ErrImageNotRestored, why)
+		}
+		_ = e.kcmd("delete", "pod", pod, "--wait=false").Run()
 		return fmt.Errorf("%w (%s)", ErrImageRolledBack, why)
 	}
 	deadline := time.Now().Add(imagePodWait)
@@ -131,7 +152,7 @@ func (e Engine) k8sImageChange(obj, oldImage, newImage string, wasRunning bool) 
 			}
 		}
 		if time.Now().After(deadline) {
-			return back("délai dépassé")
+			return back(fmt.Sprintf("délai de %d s dépassé : tirage de l'image ou démarrage trop long", int(imagePodWait/time.Second)))
 		}
 		time.Sleep(imagePodTick)
 	}

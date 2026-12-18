@@ -1452,6 +1452,10 @@ func (t *projTerm) registry() []core.Teammate {
 		t.mu.Unlock()
 	}
 	t.mu.Lock()
+	if len(r) == 0 && t.user != nil && !t.user.host { // registre vide (compagnon en échec ?) : jamais mis en cache 60 s
+		t.mu.Unlock()
+		return r
+	}
 	t.reg, t.regAt = r, time.Now()
 	t.mu.Unlock()
 	return r

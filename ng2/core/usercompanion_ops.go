@@ -1212,14 +1212,15 @@ func (e Engine) ReadTeamConfig(ctx context.Context, team string) ([]byte, error)
 	return out, nil
 }
 
-// teamsScanSrc : les configs de team (les 20 plus récentes) — mêmes gardes que teamConfigSrc par team ; noms sûrs seulement. Format : « @@T <nom> <taille> », octets, saut de ligne ; « @@END ».
+// teamsScanSrc : les configs de team qui mentionnent PROJETS/<catégorie>/<projet> ($1, préfiltre ; Go vérifie le cwd exact ; 400 dossiers parcourus du plus récent, 20 retenues) — mêmes gardes que teamConfigSrc par team ; noms sûrs seulement. Format : « @@T <nom> <taille> », octets, saut de ligne ; « @@END ».
 const teamsScanSrc = `b=` + companionClaudeMount + `/teams
 if [ -d "$b" ] && [ ! -L "$b" ]; then n=0
-for d in $(ls -1t "$b" 2>/dev/null | head -n 60); do
+for d in $(ls -1t "$b" 2>/dev/null | head -n 400); do
 case "$d" in *[!A-Za-z0-9._-]*|.*|-*) continue ;; esac
 f="$b/$d/config.json"; [ -d "$b/$d" ] && [ ! -L "$b/$d" ] && [ -f "$f" ] && [ ! -L "$f" ] || continue
 rt=$(realpath -- "$f") || continue; case "$rt" in "$b"/*) ;; *) continue ;; esac
 sz=$(stat -c %s -- "$rt") || continue; [ "$sz" -le 65536 ] || continue
+grep -qF -- "$1" "$rt" 2>/dev/null || continue
 printf '@@T %s %s\n' "$d" "$sz"; head -c "$sz" -- "$rt"; printf '\n'
 n=$((n+1)); [ "$n" -lt 20 ] || break
 done; fi
@@ -1232,7 +1233,7 @@ func (e Engine) FindProjectTeam(ctx context.Context, cat, name string) (*TeamCon
 		return nil, errors.New("nom de projet invalide")
 	}
 	uid, gid := e.B.runAs()
-	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", teamsScanSrc)
+	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", teamsScanSrc, "sh", "PROJETS/"+cat+"/"+name)
 	if err != nil {
 		return nil, err
 	}

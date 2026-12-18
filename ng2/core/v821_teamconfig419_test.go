@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,6 +150,15 @@ func TestV821FindProjectTeam419(t *testing.T) {
 	tc := find()
 	if tc == nil || len(tc.Members) != 2 || tc.Members[1].PaneID != "%3" {
 		t.Fatalf("team du projet : %+v", tc)
+	}
+	// la team du projet reste trouvée derrière plus de 20 teams plus récentes d'autres projets
+	for i := 0; i < 30; i++ {
+		w(fmt.Sprintf("autre%02d", i), `{"members":[{"name":"team-lead","cwd":"/space/PROJETS/perso/autre"}]}`)
+		_ = os.Chtimes(filepath.Join(d, "space", ".claude", "teams", fmt.Sprintf("autre%02d", i), "config.json"), time.Now().Add(time.Hour), time.Now().Add(time.Hour))
+		_ = os.Chtimes(filepath.Join(d, "space", ".claude", "teams", fmt.Sprintf("autre%02d", i)), time.Now().Add(time.Hour), time.Now().Add(time.Hour))
+	}
+	if tc := find(); tc == nil || len(tc.Members) != 2 {
+		t.Fatalf("team ancienne introuvable derrière 30 autres : %+v", tc)
 	}
 	// lien vers l'extérieur : jamais lu
 	out := t.TempDir()

@@ -30,9 +30,9 @@ D="` + dir + `"
 echo "$*" >> "$D/calls.log"
 while [ "$1" = "-n" ] || [ "$1" = "--context" ] || [ "$1" = "--kubeconfig" ]; do shift 2; done
 case "$1 $2" in
-  "get statefulset") echo "` + b.uid + `" ;;
-  "patch statefulset") i=$(printf %s "$5" | sed -n 's/.*"containers":\[{[^}]*"image":"\([^"]*\)".*/\1/p'); [ -n "$i" ] && printf %s "$i" > "$D/image" ;;
-  "get pod") i=$(cat "$D/image"); case "$i" in *introuvable*) echo "$i|ImagePullBackOff|false" ;; *) echo "$i||true" ;; esac ;;
+  "get statefulset") case "$*" in *containers*) cat "$D/image" ;; *) echo "` + b.uid + `" ;; esac ;;
+  "patch statefulset") i=$(printf %s "$5" | sed -n 's/.*"containers":\[{[^}]*"image":"\([^"]*\)".*/\1/p'); [ -n "$i" ] && { [ "$i" = "docker.io/library/debian:12" ] && [ -f "$D/failold" ] && exit 1; printf %s "$i" > "$D/image"; } ;;
+  "get pod") i=$(cat "$D/image"); case "$i" in *introuvable*) echo "$i|ImagePullBackOff|false" ;; *lent*) echo "$i||false" ;; *) echo "$i||true" ;; esac ;;
   *) : ;;
 esac
 `
@@ -120,5 +120,44 @@ func TestV821ImageK8sArrete419(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "image")); string(b) != newI {
 		t.Errorf("image %q", b)
+	}
+}
+
+// Image actuelle du StatefulSet inconnue : refus AVANT tout patch, jeton non consommé, aucune écriture.
+func TestV821ImageK8sImageActuelleInconnue419(t *testing.T) {
+	e, dir := imageKubectl419(t)
+	const newI = "docker.io/library/ubuntu:24.04"
+	if err := os.WriteFile(filepath.Join(dir, "image"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tok, _ := e.ImageChangeToken("cat", "proj", newI)
+	wrote := false
+	err := e.ApplyImageChange("cat", "proj", "", newI, tok, true, true, func() error { wrote = true; return nil }, nil)
+	if err == nil || errors.Is(err, ErrImageRolledBack) || wrote || strings.Contains(calls419(dir), "patch") {
+		t.Fatalf("refus attendu sans effet : %v, écriture %v\n%s", err, wrote, calls419(dir))
+	}
+}
+
+// Délai dépassé : retour arrière dit avec la borne ; double échec (re-patch refusé) : ErrImageNotRestored, jamais « rétablie ».
+func TestV821ImageK8sDelaiEtDoubleEchec419(t *testing.T) {
+	e, dir := imageKubectl419(t)
+	const oldI, slow = "docker.io/library/debian:12", "docker.io/library/lent:1"
+	imagePodWait = 100 * time.Millisecond
+	tok, _ := e.ImageChangeToken("cat", "proj", slow)
+	err := e.ApplyImageChange("cat", "proj", oldI, slow, tok, true, true, nil, nil)
+	if !errors.Is(err, ErrImageRolledBack) || !strings.Contains(err.Error(), "délai") {
+		t.Fatalf("retour arrière sur délai attendu : %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "image")); string(b) != oldI {
+		t.Errorf("image après délai : %q", b)
+	}
+	// double échec : le re-patch vers l'ancienne image est refusé
+	if err := os.WriteFile(filepath.Join(dir, "failold"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tok, _ = e.ImageChangeToken("cat", "proj", slow)
+	err = e.ApplyImageChange("cat", "proj", oldI, slow, tok, true, true, nil, nil)
+	if !errors.Is(err, ErrImageNotRestored) || errors.Is(err, ErrImageRolledBack) {
+		t.Fatalf("écart « non rétablie » attendu : %v", err)
 	}
 }

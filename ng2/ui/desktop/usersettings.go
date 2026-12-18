@@ -327,12 +327,20 @@ func (u *userSpace) imageChange(e core.Engine, p core.UserProject, confirm, oldI
 		return wres
 	case errors.Is(err, errWrite):
 		return wres
+	case errors.Is(err, core.ErrImageNotStopped): // l'image est changée : succès, avec l'écart dit
+		wres["applied"], wres["warn"] = "recreated", core.ScrubMessage(err.Error())
+		u.invalidate()
+		u.pushState()
+		return wres
 	case errors.Is(err, core.ErrRecreateUnconfirmed):
 		return refusal("", "invalid", err.Error())
 	}
 	res := map[string]any{"ok": false, "msg": core.ScrubMessage(err.Error())}
 	if errors.Is(err, core.ErrImageRolledBack) {
 		res["applied"] = "image-rolled-back"
+	}
+	if errors.Is(err, core.ErrImageNotRestored) {
+		res["restoreFailed"] = true // l'ancienne image n'a pas pu être rétablie : écart signalé
 	}
 	if wres != nil && wres["ok"] == true { // l'écriture est faite : retour à l'ancien contenu, et à son sceau seulement s'il l'avait
 		if rerr := u.restoreEnv(e, p, base, out, tpl, tplName, sealKey); rerr != nil {
