@@ -2210,7 +2210,7 @@ async function pjSave() {
     if (ST.pj) ST.pj.res = { msg };
     stRender(); return;
   }
-  if (!r.ok && r.applied === 'image-rolled-back') { await pjLoad(); if (ST.pj) ST.pj.res = { msg: pjRolledBackMsg(r) }; stRender(); return; } // #419
+  if (!r.ok && (r.applied === 'image-rolled-back' || r.applied === 'image-restore-failed')) { await pjLoad(); if (ST.pj) ST.pj.res = { msg: pjRolledBackMsg(r) }; stRender(); return; } // #419
   if (!r.ok) {
     pj.res = r.env ? (r.env.conflict ? { conflict: true, mtime: r.env.mtime } : { problems: r.env.problems || [] }) : { msg: (r.field === 'env' ? envRefusal(r) : r.msg) || 'refusé' }; // field env : refus serveur (blockers)
     stRender(); return; // champs dégrisés + message du refus
@@ -2223,7 +2223,7 @@ async function pjSave() {
   stRender();
 }
 // #419 : échec de l'image, ancienne image remise en place ; restoreFailed = env.json / sceau non restaurés (message distinct)
-const pjRolledBackMsg = (r) => 'Image non appliquée : retour à l\'ancienne image' + (r.msg ? ' — ' + r.msg : '') + '.' + (r.restoreFailed ? ' ⚠ La restauration de env.json et du sceau a échoué : vérifier l\'environnement du projet.' : '');
+const pjRolledBackMsg = (r) => r.applied === 'image-restore-failed' ? '✗ Ancienne image non rétablie' + (r.msg ? ' — ' + r.msg : '') + ' : vérifier l\'état du projet.' : 'Image non appliquée : retour à l\'ancienne image' + (r.msg ? ' — ' + r.msg : '') + '.' + (r.restoreFailed ? ' ⚠ La restauration de env.json et du sceau a échoué : vérifier l\'environnement du projet.' : '');
 const pjAppliedNote = (a) => ({ hot: 'options appliquées à chaud', 'next-start': 'options appliquées au prochain démarrage du pod', recreated: 'conteneur recréé avec les nouvelles options' }[a] || '');
 
 $('cfgbtn').title = 'Réglages (Ctrl+,)';
@@ -2353,7 +2353,7 @@ function pjRecreateBox(pj, st) {
       op.busy = false;
       if (r && r.ok) { op.recreate = null; pj.imgRc = null; await pjLoad(); if (ST.pj) ST.pj.res = { saved: true, note: pjAppliedNote(r.applied), warn: r.warn || '' }; stRender(); return; }
       if (r && r.recreate) { op.recreate = r.recreate; op.err = 'nouvelle confirmation nécessaire'; stRender(); return; }
-      if (r && r.applied === 'image-rolled-back') { op.recreate = null; pj.imgRc = null; await pjLoad(); if (ST.pj) ST.pj.res = { msg: pjRolledBackMsg(r) }; stRender(); return; }
+      if (r && (r.applied === 'image-rolled-back' || r.applied === 'image-restore-failed')) { op.recreate = null; pj.imgRc = null; await pjLoad(); if (ST.pj) ST.pj.res = { msg: pjRolledBackMsg(r) }; stRender(); return; }
       op.err = (r && (r.msg || (r.problems && r.problems[0] && r.problems[0].msg))) || 'recréation refusée';
       stRender();
     }, 'pri'));
