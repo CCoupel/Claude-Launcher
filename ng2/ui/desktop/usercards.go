@@ -44,12 +44,16 @@ func (u *userSpace) cardFor(id string) userCard {
 	switch {
 	case p.Running:
 		rctx, rcancel := context.WithTimeout(context.Background(), 20*time.Second)
-		snap, _, cerr := u.snapshotOf(rctx, p.Backend, files, p.Category, p.Project) // instantané regroupé (UN exec compagnon, cache 60 s, #398) : carte git, teammates, fichiers du template
+		snap, cstale, cerr := u.snapshotOf(rctx, p.Backend, files, p.Category, p.Project) // instantané regroupé (UN exec compagnon, cache 60 s, #398) : carte git, teammates, fichiers du template
 		rcancel()
 		card := snap.Card
 		if cerr == nil {
 			out.Loaded, out.IsRepo, out.Branch, out.VerLocal, out.LastMsg = true, card.IsRepo, card.Branch, card.VerLocal, card.LastMsg
-			out.Updated = ageText(time.Now())
+			if cstale { // instantané ancien (compagnon indisponible) : l'état est dit périmé, jamais présenté comme courant (#398)
+				out.StaleUpd = true
+			} else {
+				out.Updated = ageText(time.Now())
+			}
 			pi.GitOK = true
 			pi.Git = core.GitInfo{IsRepo: card.IsRepo, Branch: card.Branch, Main: "main", Dirty: card.Dirty, Upstream: card.Upstream, Ahead: card.Ahead, Behind: card.Behind}
 			for _, f := range card.Files {
@@ -87,7 +91,7 @@ func (u *userSpace) cardFor(id string) userCard {
 	}
 	if len(out.Team) == 0 && (p.Running || p.Backend == core.HostBackendName) { // projet non ouvert : équipe et en-tête lus par l'interface fichiers (même carte que pour tout backend)
 		tctx, tcancel := context.WithTimeout(context.Background(), 8*time.Second)
-		snap, _, terr := u.snapshotOf(tctx, p.Backend, files, p.Category, p.Project)
+		snap, tstale, terr := u.snapshotOf(tctx, p.Backend, files, p.Category, p.Project)
 		tm := snap.Teammates
 		tcancel()
 		if terr == nil {
@@ -104,6 +108,7 @@ func (u *userSpace) cardFor(id string) userCard {
 			lines, head := core.ApplyTeamHead(lines, "")
 			head.HideIdle = u.config().HideIdleOf(id)
 			out.Team, out.TeamHead = teamRows(lines), &head
+			out.StaleUpd = out.StaleUpd || tstale
 		}
 	}
 	d, why := core.SessionOf(pi)

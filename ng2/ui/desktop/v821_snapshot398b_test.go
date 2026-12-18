@@ -1,0 +1,130 @@
+package desktop
+
+import (
+	"context"
+	"errors"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"claude-launcher-ng2/core"
+)
+
+// v8.2.1 LOT-2.1 (revue) — le cache ne ressert jamais un état faux : âge maximal du repli, jamais un instantané antérieur à une écriture, Invalidate non bloquant, purge, copies.
+
+func newCache398(fetch func(ctx context.Context, cat, proj string) (core.ProjectSnapshot, error)) (*snapCache, *clock821) {
+	c := &clock821{time.Unix(1_800_000_000, 0)}
+	return newSnapCache(fetch, c.now), c
+}
+
+func TestV821CacheRepliAgeMax398(t *testing.T) {
+	var fail atomic.Bool
+	sc, clk := newCache398(func(context.Context, string, string) (core.ProjectSnapshot, error) {
+		if fail.Load() {
+			return core.ProjectSnapshot{}, errors.New("compagnon HS")
+		}
+		return core.ProjectSnapshot{Config: []byte("v1")}, nil
+	})
+	ctx := context.Background()
+	if _, _, err := sc.Get(ctx, "c", "p"); err != nil {
+		t.Fatal(err)
+	}
+	fail.Store(true)
+	clk.advance(snapMaxStale - time.Second)
+	if s, stale, err := sc.Get(ctx, "c", "p"); err != nil || !stale || string(s.Config) != "v1" {
+		t.Fatalf("repli sous l'âge max : (%q, %v, %v)", s.Config, stale, err)
+	}
+	clk.advance(2 * time.Second)
+	if _, _, err := sc.Get(ctx, "c", "p"); err == nil {
+		t.Fatal("au-delà de l'âge max : l'erreur est attendue, pas l'ancien état")
+	}
+}
+
+func TestV821CacheJamaisAvantEcriture398(t *testing.T) {
+	var fail atomic.Bool
+	sc, _ := newCache398(func(context.Context, string, string) (core.ProjectSnapshot, error) {
+		if fail.Load() {
+			return core.ProjectSnapshot{}, errors.New("compagnon HS")
+		}
+		return core.ProjectSnapshot{Config: []byte("avant")}, nil
+	})
+	ctx := context.Background()
+	sc.Get(ctx, "c", "p")
+	sc.Invalidate("c", "p") // écriture de Réglages
+	fail.Store(true)
+	if s, stale, err := sc.Get(ctx, "c", "p"); err == nil {
+		t.Fatalf("instantané antérieur à l'écriture resservi : (%q, stale=%v)", s.Config, stale)
+	}
+	sc.Get(ctx, "c", "q")
+	fail.Store(false)
+	sc.Get(ctx, "c", "q")
+	sc.InvalidateAll()
+	fail.Store(true)
+	if _, _, err := sc.Get(ctx, "c", "q"); err == nil {
+		t.Fatal("InvalidateAll : ancien instantané resservi")
+	}
+}
+
+func TestV821CacheInvalidateNeBloquePas398(t *testing.T) {
+	var calls atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	sc, _ := newCache398(func(context.Context, string, string) (core.ProjectSnapshot, error) {
+		if calls.Add(1) == 1 {
+			close(started)
+			<-release // lecture lente (jusqu'à 20 s en vrai)
+			return core.ProjectSnapshot{Config: []byte("avant-ecriture")}, nil
+		}
+		return core.ProjectSnapshot{Config: []byte("apres-ecriture")}, nil
+	})
+	res := make(chan string, 1)
+	go func() {
+		s, _, _ := sc.Get(context.Background(), "c", "p")
+		res <- string(s.Config)
+	}()
+	<-started
+	done := make(chan struct{})
+	go func() { sc.Invalidate("c", "p"); sc.InvalidateAll(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Invalidate bloqué par un fetch lent")
+	}
+	close(release)
+	select {
+	case got := <-res:
+		if got != "apres-ecriture" {
+			t.Errorf("le fetch commencé avant l'écriture est rendu ou publié : %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Get ne termine pas")
+	}
+	if s, _, err := sc.Get(context.Background(), "c", "p"); err != nil || string(s.Config) == "avant-ecriture" {
+		t.Errorf("l'ancien fetch a été publié : (%q, %v)", s.Config, err)
+	}
+}
+
+func TestV821CachePurgeInvalidateAll398(t *testing.T) {
+	sc, _ := newCache398(func(context.Context, string, string) (core.ProjectSnapshot, error) { return core.ProjectSnapshot{}, nil })
+	for _, p := range []string{"a", "b", "c"} {
+		sc.Get(context.Background(), "x", p)
+	}
+	sc.InvalidateAll()
+	sc.mu.Lock()
+	n := len(sc.m)
+	sc.mu.Unlock()
+	if n != 0 {
+		t.Errorf("%d entrée(s) gardée(s) après InvalidateAll (projets fermés ou supprimés)", n)
+	}
+}
+
+func TestV821CacheCopieDefensive398(t *testing.T) {
+	sc, _ := newCache398(func(context.Context, string, string) (core.ProjectSnapshot, error) {
+		return core.ProjectSnapshot{Config: []byte("conf"), Teammates: []core.Teammate{{Name: "qa"}}, Card: core.UserCard{Files: []core.UserCardFile{{Name: "f"}}}}, nil
+	})
+	a, _, _ := sc.Get(context.Background(), "c", "p")
+	a.Config[0], a.Teammates[0].Name, a.Card.Files[0].Name = 'X', "pirate", "pirate"
+	b, _, _ := sc.Get(context.Background(), "c", "p")
+	if string(b.Config) != "conf" || b.Teammates[0].Name != "qa" || b.Card.Files[0].Name != "f" {
+		t.Errorf("le cache a été modifié par l'appelant : %+v", b)
+	}
+}

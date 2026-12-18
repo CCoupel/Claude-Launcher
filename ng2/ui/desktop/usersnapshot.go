@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -11,13 +12,20 @@ import (
 // Cache de l'instantané d'un projet (v8.2.1, #398 ; contracts/companion-snapshot.md) : la carte et le détail lisaient 4 à 5 fichiers par exec compagnon toutes les 3 s ; un instantané regroupé (UN exec)
 // est gardé 60 s par projet. Écriture d'un compagnon d'agent, de Réglages, ouverture ou fermeture : invalidation. Échec : le dernier instantané, marqué obsolète ; jamais lu : l'erreur.
 
-const snapFilesTTL = 60 * time.Second
+const (
+	snapFilesTTL = 60 * time.Second
+	// snapMaxStale : âge maximal du dernier instantané rendu en repli d'un échec (`stale`) ; au-delà : l'erreur, jamais un état ancien qui paraît courant.
+	snapMaxStale = 5 * time.Minute
+	snapMaxEntry = 256 // au-delà, les entrées plus vieilles que snapMaxStale sont purgées
+)
 
 type snapEntry struct {
-	mu   sync.Mutex // un seul fetch à la fois pour ce projet : les lectures concurrentes attendent le résultat
+	fm   sync.Mutex // un seul fetch à la fois pour ce projet : les lectures concurrentes attendent le résultat
+	sm   sync.Mutex // état ci-dessous ; jamais tenu pendant un fetch (Invalidate ne bloque jamais)
 	snap core.ProjectSnapshot
 	have bool
-	at   time.Time // zéro : invalidé (le dernier instantané reste le repli d'un échec)
+	at   time.Time // fin du dernier fetch réussi
+	gen  uint64    // incrémenté par chaque invalidation : un fetch commencé avant n'est jamais publié
 }
 
 type snapCache struct {
@@ -37,51 +45,88 @@ func (c *snapCache) entry(cat, proj string) *snapEntry {
 	defer c.mu.Unlock()
 	e := c.m[k]
 	if e == nil {
+		if len(c.m) >= snapMaxEntry { // projets disparus : purge des entrées trop vieilles pour servir de repli
+			for kk, o := range c.m {
+				o.sm.Lock()
+				old := !o.have || c.now().Sub(o.at) > snapMaxStale
+				o.sm.Unlock()
+				if old {
+					delete(c.m, kk)
+				}
+			}
+		}
 		e = &snapEntry{}
 		c.m[k] = e
 	}
 	return e
 }
 
-// Get : l'instantané du projet (stale vrai : relecture en échec, dernier instantané rendu).
+// cloneSnap : copie défensive — l'appelant peut modifier les tranches rendues sans toucher au cache.
+func cloneSnap(s core.ProjectSnapshot) core.ProjectSnapshot {
+	s.Teammates = append([]core.Teammate(nil), s.Teammates...)
+	s.Card.Files = append([]core.UserCardFile(nil), s.Card.Files...)
+	s.Config, s.TemplateSource, s.EnvJSON = append([]byte(nil), s.Config...), append([]byte(nil), s.TemplateSource...), append([]byte(nil), s.EnvJSON...)
+	return s
+}
+
+// Get : l'instantané du projet. stale vrai : relecture en échec, dernier instantané (de moins de snapMaxStale, et postérieur à la dernière invalidation) rendu. Jamais un instantané
+// antérieur à une invalidation : après une écriture, un échec rend l'erreur.
 func (c *snapCache) Get(ctx context.Context, cat, proj string) (core.ProjectSnapshot, bool, error) {
 	e := c.entry(cat, proj)
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.have && !e.at.IsZero() && c.now().Sub(e.at) < snapFilesTTL {
-		return e.snap, false, nil
-	}
-	s, err := c.fetch(ctx, cat, proj)
-	if err != nil {
-		if e.have {
-			return e.snap, true, nil
+	e.fm.Lock()
+	defer e.fm.Unlock()
+	var lastErr error
+	for try := 0; try < 2; try++ {
+		e.sm.Lock()
+		if e.have && c.now().Sub(e.at) < snapFilesTTL {
+			s := cloneSnap(e.snap)
+			e.sm.Unlock()
+			return s, false, nil
 		}
-		return core.ProjectSnapshot{}, false, err
+		gen := e.gen
+		e.sm.Unlock()
+		s, err := c.fetch(ctx, cat, proj)
+		e.sm.Lock()
+		if err != nil {
+			defer e.sm.Unlock()
+			if e.have && e.gen == gen && c.now().Sub(e.at) < snapMaxStale {
+				return cloneSnap(e.snap), true, nil
+			}
+			return core.ProjectSnapshot{}, false, err
+		}
+		if e.gen != gen { // invalidé pendant la lecture : cette lecture peut précéder l'écriture, elle n'est ni publiée ni rendue ; on relit
+			e.sm.Unlock()
+			lastErr = errors.New("projet modifié pendant la lecture")
+			continue
+		}
+		e.snap, e.have, e.at = s, true, c.now()
+		out := cloneSnap(s)
+		e.sm.Unlock()
+		return out, false, nil
 	}
-	e.snap, e.have, e.at = s, true, c.now()
-	return s, false, nil
+	return core.ProjectSnapshot{}, false, lastErr
 }
 
-// Invalidate : le prochain Get relit.
+// Invalidate : le prochain Get relit ; l'ancien instantané n'est plus jamais rendu, même en repli. Ne bloque jamais (aucun verrou de fetch).
 func (c *snapCache) Invalidate(cat, proj string) {
 	e := c.entry(cat, proj)
-	e.mu.Lock()
-	e.at = time.Time{}
-	e.mu.Unlock()
+	e.sm.Lock()
+	e.gen++
+	e.have, e.snap = false, core.ProjectSnapshot{}
+	e.sm.Unlock()
 }
 
-// InvalidateAll : tous les projets (ouverture, fermeture, création, suppression…).
+// InvalidateAll : tous les projets (ouverture, fermeture, création, suppression…) ; les entrées sont purgées (un projet disparu n'y reste pas).
 func (c *snapCache) InvalidateAll() {
 	c.mu.Lock()
-	es := make([]*snapEntry, 0, len(c.m))
-	for _, e := range c.m {
-		es = append(es, e)
-	}
+	old := c.m
+	c.m = map[string]*snapEntry{}
 	c.mu.Unlock()
-	for _, e := range es {
-		e.mu.Lock()
-		e.at = time.Time{}
-		e.mu.Unlock()
+	for _, e := range old {
+		e.sm.Lock()
+		e.gen++
+		e.have, e.snap = false, core.ProjectSnapshot{}
+		e.sm.Unlock()
 	}
 }
 
