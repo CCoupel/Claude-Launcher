@@ -104,7 +104,9 @@ func TestV821CacheInvalidateNeBloquePas398(t *testing.T) {
 }
 
 func TestV821CachePurgeInvalidateAll398(t *testing.T) {
-	sc, _ := newCache398(func(context.Context, string, string) (core.ProjectSnapshot, error) { return core.ProjectSnapshot{}, nil })
+	sc, _ := newCache398(func(context.Context, string, string) (core.ProjectSnapshot, error) {
+		return core.ProjectSnapshot{}, nil
+	})
 	for _, p := range []string{"a", "b", "c"} {
 		sc.Get(context.Background(), "x", p)
 	}
