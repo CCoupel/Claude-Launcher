@@ -2,6 +2,12 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261219] — v8.2.1 : parité de la carte utilisateur et changement d'image (#419) — LOT-2.2
+
+- **[CHANGED]** `desktop-dispatch.md` `projectApply` (image, projets de l'utilisateur) : l'image est lue depuis `env.json` (jamais comparée à l'objet du backend). Si l'image change : contrôles bloquants avant toute écriture (liste d'images autorisée, conflit) ; **session ouverte** → réponse `{ok:false, recreate:{token, lost, kept, sessionOpen:true, changes:[{key:"image",from,to}]}}` sans rien écrire, jeton 10 min lié au projet et à l'image ; rappel avec `confirm:<token>` → écriture de `env.json` (re-scellée seulement si l'ancien contenu était approuvé, sinon écrite **sans sceau**, sans refus) puis recréation (k8s : patch image du StatefulSet + recréation du pod, `ImagePullBackOff` → retour à l'ancienne image ; docker/podman : recréation avec rétablissement de l'ancien conteneur) → `{ok:true, applied:"recreated"}`. Échec de l'image : `{ok:false, applied:"image-rolled-back", msg}`, ancien `env.json` et son sceau restaurés (`restoreFailed:true` si la restauration échoue). Projet fermé : pas de jeton. Hors changement d'image : aucune recréation (`env.json` édité à la main compris). Le refus `env.notApproved` n'existe plus. Aucun BREAKING (champs additionnels).
+- **[NEW]** `user-card.md` : sources uniques de la carte d'un projet de conteneur (fichiers par le compagnon, panes par tmux), fusion unique ouvert / non ouvert, versions, image, caches (60 s fichiers, 5 s team), marque `stale`.
+- **[CHANGED]** `user-backends.md` §4 bis : opérations nommées du compagnon sur `/space/.claude` (lecture seule) : `ReadTeamConfig(team)` et la recherche de la team d'un projet — `-f`/`! -L` à chaque segment, `realpath` sous `teams/`, ≤ 64 Kio, JSON valide, jamais `inboxes/` ni un autre fichier de `.claude`.
+
 ## [20261218] — v8.2.1 : instantané compagnon regroupé (#398) — LOT-2.1
 
 - **[NEW]** `companion-snapshot.md` : `ProjectFiles.Snapshot` (un exec compagnon : configuration, agents, source du template, `env.json`, carte git), gardes de `Read`, cache 60 s par projet avec invalidation (agent, Réglages, ouverture/fermeture), dernier instantané `stale` en cas d'échec. Aucun changement de méthode du dispatch ni de champ existant : **aucun BREAKING**.
