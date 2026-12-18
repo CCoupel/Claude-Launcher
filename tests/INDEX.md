@@ -269,3 +269,4 @@
 | ng2/core/v821_teamconfig419_test.go | unit | core | v8.2.1 LOT-2.2 : ReadTeamConfig, gardes liens/taille/noms (#419) | regression | |
 | ng2/ui/desktop/v821_lot22_test.go | unit | ui-desktop | v8.2.1 LOT-2.2 : carte ouverte/non ouverte, changement d image avec confirmation (#419) | regression | |
 | ng2/ui/desktop/v821_lot22_tpl_test.go | unit | ui-desktop | v8.2.1 LOT-2.2 : carte Projet geree par template et version, conteneur (#419) | regression | |
+| ng2/ui/desktop/v821_probe_discriminant_test.go | unit | ui-desktop | #421 : sonde limitee aux backends effectifs, aucun moteur devine, audit au role reel, bandeau plateforme (tests discriminants, mutations A-C) | regression | |
