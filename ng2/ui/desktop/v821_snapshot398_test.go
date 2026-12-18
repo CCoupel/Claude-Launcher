@@ -25,7 +25,9 @@ func (c *clock821) advance(d time.Duration) { c.t = c.t.Add(d) }
 
 func cache821(fetch func(ctx context.Context, cat, proj string) (core.ProjectSnapshot, error), c *clock821) (get func(cat, proj string) (core.ProjectSnapshot, bool, error), inv func(cat, proj string)) {
 	sc := newSnapCache(fetch, c.now)
-	return func(cat, proj string) (core.ProjectSnapshot, bool, error) { return sc.Get(context.Background(), cat, proj) }, sc.Invalidate
+	return func(cat, proj string) (core.ProjectSnapshot, bool, error) {
+		return sc.Get(context.Background(), cat, proj)
+	}, sc.Invalidate
 }
 
 func TestV821CacheUnExecParTTL398(t *testing.T) {

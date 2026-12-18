@@ -17,8 +17,8 @@ import (
 // Un SEUL exec compagnon (ou lecture locale) rend project-config.json, les agents du registre, .template-source.json, env.json et la carte git ; mêmes gardes que CompanionReadFile.
 
 type snap821 struct {
-	Card                           UserCard
-	Teammates                      []Teammate
+	Card                            UserCard
+	Teammates                       []Teammate
 	Config, TemplateSource, EnvJSON []byte
 }
 

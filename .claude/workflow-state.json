@@ -6,20 +6,79 @@
   "issue_nums": [
     393,
     398,
+    400,
     416,
     417,
     418,
     419
   ],
   "milestone_num": 48,
-  "updated_at": "2026-12-17T13:17:51Z",
+  "updated_at": "2026-12-18T08:11:57Z",
   "cycles": 0,
   "phases": {
     "clarification": {
       "status": "completed"
     },
     "plan": {
-      "status": "pending"
+      "status": "completed",
+      "report": "_work/reports/plan-v8.2.1.md"
+    },
+    "test-writer": {
+      "status": "in_progress"
+    }
+  },
+  "cadrage": {
+    "intensite": "complet",
+    "test_writer": true,
+    "review": true,
+    "qualif": true,
+    "doc": "agent",
+    "lot_autonomy": true,
+    "team": [
+      "dev-backend",
+      "dev-frontend",
+      "test-writer",
+      "code-reviewer",
+      "doc-updater",
+      "qa"
+    ],
+    "ponctuel": [
+      "security"
+    ],
+    "valide": "GATE 2"
+  },
+  "plan": ".claude/workflow/plan-8.2.1.md",
+  "lots": {
+    "current": "LOT-2.1",
+    "list": {
+      "LOT-1": {
+        "issues": [
+          416,
+          393,
+          417,
+          418,
+          400
+        ],
+        "status": "validated",
+        "phases": {
+          "test_writer": "in_progress"
+        }
+      },
+      "LOT-2.1": {
+        "issues": [
+          398
+        ],
+        "status": "in_progress",
+        "phases": {
+          "test_writer": "in_progress"
+        }
+      },
+      "LOT-2.2": {
+        "issues": [
+          419
+        ],
+        "status": "pending"
+      }
     }
   }
 }
