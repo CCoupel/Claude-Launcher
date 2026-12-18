@@ -317,3 +317,56 @@ func TestV821ImageSessionOuverteEntreTemps419(t *testing.T) {
 		t.Errorf("env.json écrit malgré la session ouverte : %q", got)
 	}
 }
+
+func hookCase419(t *testing.T, hookErr error) (u *ut4, r map[string]any) {
+	t.Helper()
+	u = ut4Start(t)
+	allowImages419(t, imgOld419, imgNew419)
+	u.create(t)
+	orig := `{"image": "` + imgOld419 + `", "packages": ["vim"]}` + "\n"
+	if err := os.WriteFile(filepath.Join(u.files, "env.json"), []byte(orig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	imageApplyHook = func(prepare func() error) error {
+		if err := prepare(); err != nil { // l'écriture d'env.json a bien lieu avant l'échec de la recréation
+			return err
+		}
+		return hookErr
+	}
+	t.Cleanup(func() { imageApplyHook = nil })
+	r = u.do(t, "alice", "projectApply", map[string]any{"path": p4, "image": imgNew419}) // projet fermé : pas de jeton de confirmation
+	if rc, _ := r["recreate"].(map[string]any); rc != nil {
+		r = u.do(t, "alice", "projectApply", map[string]any{"path": p4, "image": imgNew419, "confirm": rc["token"]})
+	}
+	return u, r
+}
+
+// #419 — double échec (nouvelle image refusée ET ancienne non rétablie, k8s) : réponse « image-restore-failed », env.json restauré, message sans jeton.
+func TestV821ImageRestoreFailedMapping419(t *testing.T) {
+	u, r := hookCase419(t, fmt.Errorf("%w (ghp_CANARYTOKEN0123456789 re-patch refusé)", core.ErrImageNotRestored))
+	if r["ok"] == true || r["applied"] != "image-restore-failed" || r["restoreFailed"] != true {
+		t.Fatalf("réponse : %v", r)
+	}
+	msg, _ := r["msg"].(string)
+	if msg == "" || strings.Contains(msg, "ghp_CANARYTOKEN") {
+		t.Errorf("message vide ou portant un jeton : %q", msg)
+	}
+	if got := envImage419(t, u); got != imgOld419 {
+		t.Errorf("env.json non restauré : image %q", got)
+	}
+	b, _ := os.ReadFile(filepath.Join(u.files, "env.json"))
+	if !strings.Contains(string(b), "vim") {
+		t.Errorf("env.json modifié hors image : %s", b)
+	}
+}
+
+// #419 — retour arrière réussi : « image-rolled-back », sans restoreFailed, env.json restauré (inchangé par le nouveau mapping).
+func TestV821ImageRolledBackMappingInchange419(t *testing.T) {
+	u, r := hookCase419(t, fmt.Errorf("%w (tirage refusé)", core.ErrImageRolledBack))
+	if r["ok"] == true || r["applied"] != "image-rolled-back" || r["restoreFailed"] == true {
+		t.Fatalf("réponse : %v", r)
+	}
+	if got := envImage419(t, u); got != imgOld419 {
+		t.Errorf("env.json non restauré : image %q", got)
+	}
+}
