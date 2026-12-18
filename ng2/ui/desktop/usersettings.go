@@ -132,6 +132,9 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	}
 	// LOT-2.2 : les fichiers du projet, ouvert OU fermé, sont lus par le compagnon — jamais de démarrage ; compagnon indisponible : cause nommée dans les problèmes
 	readFiles(func() ([]byte, []byte, bool, bool, error) { return e.UserEnvText(p.Category, p.Project) })
+	if im := envImageOf(proj, ""); im != "" && envReadErr == "" { // l'image affichée est celle d'env.json (une seule source, #419), jamais l'objet du backend
+		s.Image = im
+	}
 	b2, _ := json.Marshal(s)
 	_ = json.Unmarshal(b2, &out)
 	out["open"], out["envLocked"], out["envLockReason"] = open, envReadErr != "", envReadErr

@@ -168,3 +168,18 @@ func TestV821FindProjectTeam419(t *testing.T) {
 		t.Error("nom de projet invalide accepté")
 	}
 }
+
+// Projet non ouvert : les membres de la config de team sans pane sont « démarrés d'après la team » ; le leader n'est jamais une ligne du registre ; sans config : rien ne change.
+func TestV821MarkStartedFromTeam419(t *testing.T) {
+	mk := func() []TeamLine {
+		return []TeamLine{{Name: "qa", Agent: "qa"}, {Name: "deployer", Agent: "deploy"}, {Name: "dev-backend", Agent: "dev-backend"}}
+	}
+	if l := MarkStartedFromTeam(mk(), nil); l[0].Started || l[1].Started || l[2].Started {
+		t.Fatalf("sans config : %+v", l)
+	}
+	tc := &TeamConfig{Members: []TeamMember{{Name: "team-lead"}, {Name: "qa", AgentType: "qa"}, {Name: "deployer"}}}
+	l := MarkStartedFromTeam(mk(), tc)
+	if !l[0].Started || !l[1].Started || l[2].Started {
+		t.Errorf("qa et deployer (agent deploy) démarrés, dev-backend non : %+v", l)
+	}
+}

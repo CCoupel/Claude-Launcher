@@ -179,3 +179,83 @@ func TestV821CacheEchecMemoriseUneTentative398(t *testing.T) {
 		t.Errorf("invalidation : l'échec mémorisé aurait dû être effacé : %v", err)
 	}
 }
+
+// Une échéance ou une annulation d'UN appelant n'est pas un échec du compagnon : rien n'est mémorisé, le suivant retente.
+func TestV821CacheEcheanceNonMemorisee398(t *testing.T) {
+	var calls atomic.Int32
+	sc, _ := newCache398(func(ctx context.Context, _, _ string) (core.ProjectSnapshot, error) {
+		if calls.Add(1) == 1 {
+			return core.ProjectSnapshot{}, context.DeadlineExceeded
+		}
+		return core.ProjectSnapshot{Config: []byte("ok")}, nil
+	})
+	if _, _, err := sc.Get(context.Background(), "c", "p"); err == nil {
+		t.Fatal("erreur attendue")
+	}
+	if s, _, err := sc.Get(context.Background(), "c", "p"); err != nil || string(s.Config) != "ok" || calls.Load() != 2 {
+		t.Errorf("l'échéance a été mémorisée : (%q, %v), %d tentatives", s.Config, err, calls.Load())
+	}
+}
+
+// InvalidateAll pendant une lecture lente : la lecture suivante du même projet attend la première (jamais deux lectures concurrentes).
+func TestV821CacheInvalidateAllUneSeuleLecture398(t *testing.T) {
+	var cur, peak atomic.Int32
+	enter := make(chan struct{}, 4)
+	release := make(chan struct{})
+	sc, _ := newCache398(func(context.Context, string, string) (core.ProjectSnapshot, error) {
+		n := cur.Add(1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		enter <- struct{}{}
+		<-release
+		cur.Add(-1)
+		return core.ProjectSnapshot{Config: []byte("x")}, nil
+	})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); sc.Get(context.Background(), "c", "p") }()
+	<-enter // la première lecture est en cours
+	sc.InvalidateAll()
+	wg.Add(1)
+	go func() { defer wg.Done(); sc.Get(context.Background(), "c", "p") }()
+	select {
+	case <-enter:
+		t.Fatal("deux lectures concurrentes du même projet après InvalidateAll")
+	case <-time.After(150 * time.Millisecond): // attente d'absence d'évènement, bornée
+	}
+	close(release)
+	wg.Wait()
+	if peak.Load() != 1 {
+		t.Errorf("%d lectures simultanées", peak.Load())
+	}
+}
+
+// Le cache de team a une validité de 5 s (horloge injectée) : relue après, pas avant ; une invalidation force la relecture.
+func TestV821CacheTeamTTL5s419(t *testing.T) {
+	var calls atomic.Int32
+	sc, clk := newCache398(func(context.Context, string, string) (core.ProjectSnapshot, error) {
+		calls.Add(1)
+		return core.ProjectSnapshot{Team: &core.TeamConfig{}}, nil
+	})
+	sc.ttl = snapTeamTTL
+	sc.Get(context.Background(), "c", "p")
+	clk.advance(4 * time.Second)
+	sc.Get(context.Background(), "c", "p")
+	if calls.Load() != 1 {
+		t.Fatalf("relue avant 5 s : %d", calls.Load())
+	}
+	clk.advance(2 * time.Second)
+	sc.Get(context.Background(), "c", "p")
+	if calls.Load() != 2 {
+		t.Fatalf("pas relue après 5 s : %d", calls.Load())
+	}
+	sc.Invalidate("c", "p")
+	sc.Get(context.Background(), "c", "p")
+	if calls.Load() != 3 {
+		t.Errorf("invalidation sans relecture : %d", calls.Load())
+	}
+}

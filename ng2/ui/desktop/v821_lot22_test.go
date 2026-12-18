@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"claude-launcher-ng2/core"
 )
@@ -200,5 +201,68 @@ func TestV821ImageEnvNonApprouveEcritSansSceau419(t *testing.T) {
 	}
 	if env, _ := r["env"].(map[string]any); r["sealed"] == true || (env != nil && env["sealed"] == true) {
 		t.Errorf("sceau posé sur un contenu jamais approuvé : %v", r)
+	}
+}
+
+// #419 — RETOUR ARRIÈRE docker : le tirage de la nouvelle image échoue à la création. Attendu : réponse « image-rolled-back », ancienne image dans env.json, sceau d'approbation conservé,
+// UNE seule tentative de création, aucun autre effet (le contenu d'env.json hors image est inchangé).
+func TestV821ImageRetourArriereDocker419(t *testing.T) {
+	u := ut4Start(t)
+	allowImages419(t, imgOld419, imgNew419)
+	u.create(t)
+	orig := `{"image": "` + imgOld419 + `", "packages": ["vim"]}` + "\n"
+	if err := os.WriteFile(filepath.Join(u.files, "env.json"), []byte(orig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	alice, ca := u.stream(t, "alice")
+	defer ca()
+	u.do(t, "alice", "open", map[string]any{"path": p4})
+	evs := alice.wait("envTrust", 20*time.Second)
+	if len(evs) == 0 {
+		t.Fatalf("aucune question d'approbation :\n%s", u.calls())
+	}
+	data, _ := evs[0]["data"].(map[string]any)
+	sha, _ := data["sha"].(string)
+	if r := u.do(t, "alice", "envTrustAnswer", map[string]any{"path": p4, "choice": "accept", "sha": sha}); r["error"] != nil {
+		t.Fatalf("accept : %v", r)
+	}
+	if s := u.waitTab(t, "alice", p4, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet %q", s)
+	}
+	if st := trustState328(u.do(t, "alice", "projectSettings", map[string]any{"path": p4})); st != "accepted" {
+		t.Fatalf("approbation avant : %q", st)
+	}
+	if err := os.WriteFile(filepath.Join(u.files, "pullfail"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := u.do(t, "alice", "projectApply", map[string]any{"path": p4, "image": imgNew419})
+	rc, _ := r["recreate"].(map[string]any)
+	if rc == nil {
+		t.Fatalf("pas de demande de confirmation : %v", r)
+	}
+	before := strings.Count(u.calls(), "create ")
+	r = u.do(t, "alice", "projectApply", map[string]any{"path": p4, "image": imgNew419, "confirm": rc["token"]})
+	if r["ok"] == true || r["applied"] != "image-rolled-back" {
+		t.Fatalf("réponse du retour arrière : %v", r)
+	}
+	if n := strings.Count(u.calls(), "create ") - before; n != 1 {
+		t.Errorf("%d tentatives de création (1 attendue) :\n%s", n, u.calls())
+	}
+	if got := envImage419(t, u); got != imgOld419 {
+		t.Errorf("env.json : image %q (ancienne attendue)", got)
+	}
+	var m struct {
+		Image    string
+		Packages []string
+	}
+	b, _ := os.ReadFile(filepath.Join(u.files, "env.json"))
+	if json.Unmarshal(b, &m) != nil || len(m.Packages) != 1 || m.Packages[0] != "vim" {
+		t.Errorf("env.json modifié hors image : %s", b)
+	}
+	if st := trustState328(u.do(t, "alice", "projectSettings", map[string]any{"path": p4})); st != "accepted" {
+		t.Errorf("sceau non restauré : approbation %q", st)
+	}
+	if r["restoreFailed"] == true {
+		t.Errorf("restauration signalée en échec : %v", r)
 	}
 }

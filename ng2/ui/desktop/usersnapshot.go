@@ -107,7 +107,7 @@ func (c *snapCache) Get(ctx context.Context, cat, proj string) (core.ProjectSnap
 		e.sm.Lock()
 		if err != nil {
 			defer e.sm.Unlock()
-			if e.gen == gen {
+			if e.gen == gen && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) { // échec propre au compagnon seulement : l'échéance ou l'annulation d'UN appelant ne bloque pas les suivants
 				e.failAt, e.failErr = c.now(), err
 			}
 			if e.have && e.gen == gen && c.now().Sub(e.at) < snapMaxStale {
@@ -139,18 +139,21 @@ func (c *snapCache) Invalidate(cat, proj string) {
 	e.sm.Unlock()
 }
 
-// InvalidateAll : tous les projets (ouverture, fermeture, création, suppression…) ; les entrées sont purgées (un projet disparu n'y reste pas).
+// InvalidateAll : tous les projets (ouverture, fermeture, création, suppression…). Les entrées au repos sont purgées (un projet disparu n'y reste pas) ; une entrée dont une lecture est en cours est gardée
+// (invalidée) : deux lectures concurrentes du même projet ne coexistent jamais (même verrou de lecture).
 func (c *snapCache) InvalidateAll() {
 	c.mu.Lock()
-	old := c.m
-	c.m = map[string]*snapEntry{}
-	c.mu.Unlock()
-	for _, e := range old {
+	defer c.mu.Unlock()
+	for k, e := range c.m {
 		e.sm.Lock()
 		e.gen++
 		e.have, e.snap = false, core.ProjectSnapshot{}
 		e.failAt, e.failErr = time.Time{}, nil
 		e.sm.Unlock()
+		if e.fm.TryLock() { // au repos : purgée
+			delete(c.m, k)
+			e.fm.Unlock()
+		}
 	}
 }
 
