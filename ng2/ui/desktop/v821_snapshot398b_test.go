@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -128,5 +129,53 @@ func TestV821CacheCopieDefensive398(t *testing.T) {
 	b, _, _ := sc.Get(context.Background(), "c", "p")
 	if string(b.Config) != "conf" || b.Teammates[0].Name != "qa" || b.Card.Files[0].Name != "f" {
 		t.Errorf("le cache a été modifié par l'appelant : %+v", b)
+	}
+}
+
+// Un échec de relecture est mémorisé : N lectures concurrentes d'un compagnon HS = UNE tentative d'exec par fenêtre ; ensuite, nouvelle tentative ; une invalidation l'efface.
+func TestV821CacheEchecMemoriseUneTentative398(t *testing.T) {
+	var calls atomic.Int32
+	var fail atomic.Bool
+	fail.Store(true)
+	sc, clk := newCache398(func(context.Context, string, string) (core.ProjectSnapshot, error) {
+		calls.Add(1)
+		time.Sleep(20 * time.Millisecond) // lecture lente : les autres lecteurs attendent le verrou
+		if fail.Load() {
+			return core.ProjectSnapshot{}, errors.New("compagnon HS")
+		}
+		return core.ProjectSnapshot{Config: []byte("ok")}, nil
+	})
+	var wg sync.WaitGroup
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, _, err := sc.Get(context.Background(), "c", "p"); err == nil {
+				t.Error("erreur attendue")
+			}
+		}()
+	}
+	wg.Wait()
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("%d tentatives d'exec pour 12 lectures concurrentes (1 attendue)", n)
+	}
+	clk.advance(snapFailTTL - time.Second)
+	sc.Get(context.Background(), "c", "p")
+	if calls.Load() != 1 {
+		t.Error("nouvelle tentative avant la fin de la fenêtre d'échec")
+	}
+	clk.advance(2 * time.Second)
+	fail.Store(false)
+	if s, _, err := sc.Get(context.Background(), "c", "p"); err != nil || string(s.Config) != "ok" || calls.Load() != 2 {
+		t.Errorf("après la fenêtre : (%q, %v), %d tentatives (2 attendues)", s.Config, err, calls.Load())
+	}
+	// une invalidation efface l'échec mémorisé
+	fail.Store(true)
+	sc.Invalidate("c", "p")
+	sc.Get(context.Background(), "c", "p")
+	fail.Store(false)
+	sc.Invalidate("c", "p")
+	if _, _, err := sc.Get(context.Background(), "c", "p"); err != nil {
+		t.Errorf("invalidation : l'échec mémorisé aurait dû être effacé : %v", err)
 	}
 }

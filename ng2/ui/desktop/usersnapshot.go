@@ -16,16 +16,20 @@ const (
 	snapFilesTTL = 60 * time.Second
 	// snapMaxStale : âge maximal du dernier instantané rendu en repli d'un échec (`stale`) ; au-delà : l'erreur, jamais un état ancien qui paraît courant.
 	snapMaxStale = 5 * time.Minute
+	// snapFailTTL : un échec de relecture est mémorisé (hors dernier bon instantané) : les lecteurs concurrents ne retentent pas chacun un exec quand le compagnon est HS.
+	snapFailTTL  = 12 * time.Second
 	snapMaxEntry = 256 // au-delà, les entrées plus vieilles que snapMaxStale sont purgées
 )
 
 type snapEntry struct {
-	fm   sync.Mutex // un seul fetch à la fois pour ce projet : les lectures concurrentes attendent le résultat
-	sm   sync.Mutex // état ci-dessous ; jamais tenu pendant un fetch (Invalidate ne bloque jamais)
-	snap core.ProjectSnapshot
-	have bool
-	at   time.Time // fin du dernier fetch réussi
-	gen  uint64    // incrémenté par chaque invalidation : un fetch commencé avant n'est jamais publié
+	fm      sync.Mutex // un seul fetch à la fois pour ce projet : les lectures concurrentes attendent le résultat
+	sm      sync.Mutex // état ci-dessous ; jamais tenu pendant un fetch (Invalidate ne bloque jamais)
+	snap    core.ProjectSnapshot
+	have    bool
+	at      time.Time // fin du dernier fetch réussi
+	failAt  time.Time // dernier échec de relecture (zéro : aucun)
+	failErr error
+	gen     uint64 // incrémenté par chaque invalidation : un fetch commencé avant n'est jamais publié
 }
 
 type snapCache struct {
@@ -83,12 +87,22 @@ func (c *snapCache) Get(ctx context.Context, cat, proj string) (core.ProjectSnap
 			e.sm.Unlock()
 			return s, false, nil
 		}
+		if !e.failAt.IsZero() && c.now().Sub(e.failAt) < snapFailTTL { // échec récent : pas de nouvelle tentative, même repli qu'à l'échec
+			defer e.sm.Unlock()
+			if e.have && c.now().Sub(e.at) < snapMaxStale {
+				return cloneSnap(e.snap), true, nil
+			}
+			return core.ProjectSnapshot{}, false, e.failErr
+		}
 		gen := e.gen
 		e.sm.Unlock()
 		s, err := c.fetch(ctx, cat, proj)
 		e.sm.Lock()
 		if err != nil {
 			defer e.sm.Unlock()
+			if e.gen == gen {
+				e.failAt, e.failErr = c.now(), err
+			}
 			if e.have && e.gen == gen && c.now().Sub(e.at) < snapMaxStale {
 				return cloneSnap(e.snap), true, nil
 			}
@@ -100,6 +114,7 @@ func (c *snapCache) Get(ctx context.Context, cat, proj string) (core.ProjectSnap
 			continue
 		}
 		e.snap, e.have, e.at = s, true, c.now()
+		e.failAt, e.failErr = time.Time{}, nil
 		out := cloneSnap(s)
 		e.sm.Unlock()
 		return out, false, nil
@@ -113,6 +128,7 @@ func (c *snapCache) Invalidate(cat, proj string) {
 	e.sm.Lock()
 	e.gen++
 	e.have, e.snap = false, core.ProjectSnapshot{}
+	e.failAt, e.failErr = time.Time{}, nil
 	e.sm.Unlock()
 }
 
@@ -126,6 +142,7 @@ func (c *snapCache) InvalidateAll() {
 		e.sm.Lock()
 		e.gen++
 		e.have, e.snap = false, core.ProjectSnapshot{}
+		e.failAt, e.failErr = time.Time{}, nil
 		e.sm.Unlock()
 	}
 }
