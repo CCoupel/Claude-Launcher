@@ -44,8 +44,9 @@ func (u *userSpace) cardFor(id string) userCard {
 	switch {
 	case p.Running:
 		rctx, rcancel := context.WithTimeout(context.Background(), 20*time.Second)
-		card, cerr := files().ReadCard(rctx, p.Category, p.Project) // par l'interface fichiers (compagnon) : plus d'exec dans le conteneur du projet (#298)
+		snap, _, cerr := u.snapshotOf(rctx, p.Backend, files, p.Category, p.Project) // instantané regroupé (UN exec compagnon, cache 60 s, #398) : carte git, teammates, fichiers du template
 		rcancel()
+		card := snap.Card
 		if cerr == nil {
 			out.Loaded, out.IsRepo, out.Branch, out.VerLocal, out.LastMsg = true, card.IsRepo, card.Branch, card.VerLocal, card.LastMsg
 			out.Updated = ageText(time.Now())
@@ -86,7 +87,8 @@ func (u *userSpace) cardFor(id string) userCard {
 	}
 	if len(out.Team) == 0 && (p.Running || p.Backend == core.HostBackendName) { // projet non ouvert : équipe et en-tête lus par l'interface fichiers (même carte que pour tout backend)
 		tctx, tcancel := context.WithTimeout(context.Background(), 8*time.Second)
-		tm, terr := files().ReadTeammates(tctx, p.Category, p.Project)
+		snap, _, terr := u.snapshotOf(tctx, p.Backend, files, p.Category, p.Project)
+		tm := snap.Teammates
 		tcancel()
 		if terr == nil {
 			lines := core.TeamLinesFor(tm, nil, nil, nil, u.config().HideIdleArgOf(id), time.Now().Unix())

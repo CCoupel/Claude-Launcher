@@ -146,6 +146,7 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 // racine accepté) — plus `options` (pod / conteneur, §5 bis, inchangé). L'env.yaml est réécrit par exec sous l'uid ; une image hors de la liste de
 // l'utilisateur est refusée ; le contenu modifié invalide l'approbation (redemandée à l'ouverture).
 func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, error) {
+	defer u.snapInvalidate("", "", "") // Réglages écrits : l'instantané des fichiers est relu (#398)
 	if len(a.Options) > 0 && string(a.Options) != "null" {
 		return u.optionsApply(a)
 	}

@@ -210,7 +210,8 @@ func (h *HubUser) Git(id string) core.GitInfo {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	c, err := f.ReadCard(ctx, cat, name)
+	sn, _, err := h.u.snapshotOf(ctx, hubBackend(id), func() core.ProjectFiles { return f }, cat, name)
+	c := sn.Card
 	if err != nil {
 		return core.GitInfo{}
 	}
@@ -225,8 +226,8 @@ func (h *HubUser) Teammates(id string) []core.Teammate {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	t, _ := f.ReadTeammates(ctx, cat, name)
-	return t
+	sn, _, _ := h.u.snapshotOf(ctx, hubBackend(id), func() core.ProjectFiles { return f }, cat, name)
+	return sn.Teammates
 }
 
 // AskForce : la question de fermeture forcée (projet affiché ouvert dont le conteneur ou la session a disparu) ; vide si rien à forcer.
@@ -269,4 +270,10 @@ func (h *HubUser) State(ids []string) map[string]HubState {
 		out[id] = st
 	}
 	return out
+}
+
+// hubBackend : le backend d'un identifiant de projet d'identité (clé du cache d'instantané, #398).
+func hubBackend(id string) string {
+	bn, _, _, _ := core.ParseUserProjectID(id)
+	return bn
 }

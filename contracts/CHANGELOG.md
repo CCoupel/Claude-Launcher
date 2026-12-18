@@ -2,6 +2,10 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261218] — v8.2.1 : instantané compagnon regroupé (#398) — LOT-2.1
+
+- **[NEW]** `companion-snapshot.md` : `ProjectFiles.Snapshot` (un exec compagnon : configuration, agents, source du template, `env.json`, carte git), gardes de `Read`, cache 60 s par projet avec invalidation (agent, Réglages, ouverture/fermeture), dernier instantané `stale` en cas d'échec. Aucun changement de méthode du dispatch ni de champ existant : **aucun BREAKING**.
+
 ## [20261217] — v8.2.1 : correctifs prod 8.2.0, LOT-1 (#416 #400 #393 #417 #418) — plan `.claude/workflow/plan-8.2.1.md`, GATE 2 du 2026-12-17
 
 - **[CHANGED]** `user-backends.md` §4 bis (P1, #416) : le compagnon monte aussi `<identité>/.claude` en **lecture seule** sur `/space/.claude` (k8s : 2e `volumeMount` `subPath` `readOnly` ; docker/podman : `--mount …,subpath=<id>/.claude,readonly`) — la règle « jamais `.claude` » est levée. Seules des opérations nommées y lisent : `ClaudeCredPresent` (présence et taille non nulle de `.credentials.json`, `! -L`, rend oui/non, **jamais le contenu**). Le montage entre dans `cl.companion.def` : **chaque compagnon est recréé une fois** à la mise à jour.

@@ -82,7 +82,9 @@ type userSpace struct {
 	usageCache   userUsageCache    // consommation de l'utilisateur, lue par le launcher avec son jeton claude (#286)
 	resumeCache  userResumeCache   // dernière conversation par projet (icône ↺, #281)
 	msCache      userMsCache       // milestones par projet (REST GitHub, #281)
-	loginMu      sync.Mutex        // login : connexion /login vue par le compagnon, par backend (cache 60 s, #416)
+	snapMu       sync.Mutex        // snaps : instantané des projets par backend (#398)
+	snaps        map[string]*snapCache
+	loginMu      sync.Mutex // login : connexion /login vue par le compagnon, par backend (cache 60 s, #416)
 	credLogin    map[string]claudeLoginEntry
 	ghOAuth      core.MemToken // jeton de la connexion (X-Forwarded-Access-Token) : mémoire seulement, effacé à la libération de l'instance (#281)
 	doneOnce     sync.Once
