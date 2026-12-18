@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os/exec"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -1209,6 +1210,58 @@ func (e Engine) ReadTeamConfig(ctx context.Context, team string) ([]byte, error)
 		return nil, errors.New("config de team illisible")
 	}
 	return out, nil
+}
+
+// teamsScanSrc : les configs de team (les 20 plus récentes) — mêmes gardes que teamConfigSrc par team ; noms sûrs seulement. Format : « @@T <nom> <taille> », octets, saut de ligne ; « @@END ».
+const teamsScanSrc = `b=` + companionClaudeMount + `/teams
+if [ -d "$b" ] && [ ! -L "$b" ]; then n=0
+for d in $(ls -1t "$b" 2>/dev/null | head -n 60); do
+case "$d" in *[!A-Za-z0-9._-]*|.*|-*) continue ;; esac
+f="$b/$d/config.json"; [ -d "$b/$d" ] && [ ! -L "$b/$d" ] && [ -f "$f" ] && [ ! -L "$f" ] || continue
+rt=$(realpath -- "$f") || continue; case "$rt" in "$b"/*) ;; *) continue ;; esac
+sz=$(stat -c %s -- "$rt") || continue; [ "$sz" -le 65536 ] || continue
+printf '@@T %s %s\n' "$d" "$sz"; head -c "$sz" -- "$rt"; printf '\n'
+n=$((n+1)); [ "$n" -lt 20 ] || break
+done; fi
+printf '@@END\n'`
+
+// FindProjectTeam : la team du projet (cat, name) — la plus récemment modifiée dont le leader a pour cwd le dossier du projet dans le conteneur —, lue par le compagnon (UN exec, #419).
+// Aucune team : (nil, nil). Compagnon indisponible ou sortie illisible : erreur (jamais « pas de team » inventé).
+func (e Engine) FindProjectTeam(ctx context.Context, cat, name string) (*TeamConfig, error) {
+	if ValidUserProjectName(cat) != "" || ValidUserProjectName(name) != "" {
+		return nil, errors.New("nom de projet invalide")
+	}
+	uid, gid := e.B.runAs()
+	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", teamsScanSrc)
+	if err != nil {
+		return nil, err
+	}
+	return pickProjectTeam(out, UserProjectDir(cat, name))
+}
+
+// pickProjectTeam : la première team (la plus récente) de la sortie de teamsScanSrc dont le leader est dans dir.
+func pickProjectTeam(out []byte, dir string) (*TeamConfig, error) {
+	bad := errors.New("configs de team illisibles")
+	rest := out
+	for {
+		if bytes.Equal(rest, []byte("@@END\n")) {
+			return nil, nil
+		}
+		line, tail, ok := bytes.Cut(rest, []byte("\n"))
+		f := strings.Fields(string(line))
+		if !ok || len(f) != 3 || f[0] != "@@T" || !userSegRE.MatchString(f[1]) {
+			return nil, bad
+		}
+		n, err := strconv.Atoi(f[2])
+		if err != nil || n < 0 || n > companionMaxFile || len(tail) < n+1 || tail[n] != '\n' {
+			return nil, bad
+		}
+		var tc TeamConfig
+		if json.Unmarshal(tail[:n], &tc) == nil && path.Clean(tc.LeaderCwd()) == path.Clean(dir) && tc.LeaderCwd() != "" {
+			return &tc, nil
+		}
+		rest = tail[n+1:]
+	}
 }
 
 // ── verrou par projet des opérations de fichiers ───────────────────────────

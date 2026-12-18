@@ -119,3 +119,52 @@ func TestV821ReadTeamConfigNomsInvalides419(t *testing.T) {
 		t.Error("un exec a été lancé pour un nom de team invalide")
 	}
 }
+
+// FindProjectTeam : la team la plus récente dont le leader est dans le dossier du projet ; sans team : (nil, nil) ; liens et JSON invalide ignorés.
+func TestV821FindProjectTeam419(t *testing.T) {
+	e := ccEngine(t)
+	d := os.Getenv("FAKE_CC")
+	ccRunning(t, e, d)
+	w := func(team, body string) {
+		if err := os.WriteFile(filepath.Join(teamDir419(t, d, team), "config.json"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	find := func() *TeamConfig {
+		tc, err := e.FindProjectTeam(ccCtx(t), "perso", "p")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tc
+	}
+	if tc := find(); tc != nil {
+		t.Fatalf("aucune team : %+v", tc)
+	}
+	w("autre", `{"members":[{"name":"team-lead","cwd":"/space/PROJETS/perso/autre"}]}`)
+	w("cassee", `{pas du json`)
+	if tc := find(); tc != nil {
+		t.Fatalf("team d'un autre projet : %+v", tc)
+	}
+	w("equipe", `{"members":[{"name":"team-lead","cwd":"/space/PROJETS/perso/p","tmuxPaneId":"%1"},{"name":"qa","tmuxPaneId":"%3"}]}`)
+	tc := find()
+	if tc == nil || len(tc.Members) != 2 || tc.Members[1].PaneID != "%3" {
+		t.Fatalf("team du projet : %+v", tc)
+	}
+	// lien vers l'extérieur : jamais lu
+	out := t.TempDir()
+	if err := os.WriteFile(filepath.Join(out, "config.json"), []byte(`{"members":[{"name":"team-lead","cwd":"/space/PROJETS/perso/p","tmuxPaneId":"%9"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(d, "space", ".claude", "teams", "equipe", "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(out, "config.json"), filepath.Join(d, "space", ".claude", "teams", "equipe", "config.json")); err != nil {
+		t.Fatal(err)
+	}
+	if tc := find(); tc != nil {
+		t.Errorf("config lien suivie : %+v", tc)
+	}
+	if _, err := e.FindProjectTeam(ccCtx(t), "..", "p"); err == nil {
+		t.Error("nom de projet invalide accepté")
+	}
+}
