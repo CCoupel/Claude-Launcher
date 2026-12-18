@@ -45,6 +45,19 @@ func fixture821(t *testing.T, dir string) {
 	w(".claude-launcher/env.json", `{"image":"img:821"}`)
 }
 
+// env821 : compagnon prêt (faux docker, sous-chemins) et dossier réel d'un projet de l'identité de test.
+func env821(t *testing.T) (e Engine, d string, projDir func(cat, proj string) string) {
+	t.Helper()
+	f := cf13Start(t)
+	return f.e, f.d, func(cat, proj string) string {
+		p := filepath.Join(f.d, "space", ccUID, "PROJETS", cat, proj)
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+}
+
 func execCount821(t *testing.T, d string) int {
 	t.Helper()
 	b, _ := os.ReadFile(filepath.Join(d, "exec.log"))
@@ -52,10 +65,8 @@ func execCount821(t *testing.T, d string) int {
 }
 
 func TestV821SnapshotUnSeulExec398(t *testing.T) {
-	e := ccEngine(t)
-	d := os.Getenv("FAKE_CC")
-	ccRunning(t, e, d)
-	fixture821(t, ccProjDir(t, d, "perso", "p", true))
+	e, d, pd := env821(t)
+	fixture821(t, pd("perso", "p"))
 	pf := e.Files()
 	if err := pf.Ready(ccCtx(t)); err != nil {
 		t.Fatal(err)
@@ -81,10 +92,8 @@ func TestV821SnapshotUnSeulExec398(t *testing.T) {
 }
 
 func TestV821SnapshotGardes398(t *testing.T) {
-	e := ccEngine(t)
-	d := os.Getenv("FAKE_CC")
-	ccRunning(t, e, d)
-	dir := ccProjDir(t, d, "perso", "g", true)
+	e, d, pd := env821(t)
+	dir := pd("perso", "g")
 	fixture821(t, dir)
 	pf := e.Files()
 	// lien : jamais suivi
@@ -133,10 +142,8 @@ func TestV821SnapshotGitHostile398(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git absent")
 	}
-	e := ccEngine(t)
-	d := os.Getenv("FAKE_CC")
-	ccRunning(t, e, d)
-	dir := ccProjDir(t, d, "perso", "h", true)
+	e, _, pd := env821(t)
+	dir := pd("perso", "h")
 	fixture821(t, dir)
 	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
 		t.Skipf("git init : %v %s", err, out)

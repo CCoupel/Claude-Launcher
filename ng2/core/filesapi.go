@@ -31,6 +31,8 @@ type ProjectFiles interface {
 	ReadCard(ctx context.Context, cat, proj string) (UserCard, error)
 	ReadTeammates(ctx context.Context, cat, proj string) ([]Teammate, error)
 	ListProjects(ctx context.Context) ([]ProjectRef, error)
+	// Snapshot : configuration, agents, source du template, env.json et carte git en UN exec compagnon (#398, contracts/companion-snapshot.md) ; même sémantique de gardes que Read.
+	Snapshot(ctx context.Context, cat, proj string) (ProjectSnapshot, error)
 
 	// Pour le flux de suppression (project-delete) : refus nommé si git manque, système de fichiers du flux, clé du verrou d'opération du projet.
 	DeleteReady(ctx context.Context) error
