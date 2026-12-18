@@ -128,17 +128,18 @@ func TestIsolation316CompagnonK8sNeMonteQueProjetsDeSonIdentite(t *testing.T) {
 			t.Fatal(err)
 		}
 		subs := iso316SubPaths(t, m)
-		if len(subs) != 1 {
-			t.Errorf("%s : le compagnon monte %d chemins (un seul attendu) : %v", id, len(subs), subs)
+		// v8.2.1 (#416, P1) : PROJETS et <identité>/.claude (lecture seule), jamais autre chose
+		if len(subs) != 2 {
+			t.Errorf("%s : le compagnon monte %d chemins (deux attendus : PROJETS et .claude) : %v", id, len(subs), subs)
 		}
 		for mp, sp := range subs {
-			if sp != id+"/PROJETS" {
-				t.Errorf("%s : compagnon monté en subPath %q sur %s (attendu %s/PROJETS)", id, sp, mp, id)
+			want := map[string]string{"/space/PROJETS": id + "/PROJETS", "/space/.claude": id + "/.claude"}[mp]
+			if sp != want || want == "" {
+				t.Errorf("%s : compagnon monté en subPath %q sur %s (attendu %q)", id, sp, mp, want)
 			}
-			if strings.Contains(sp, ".claude") {
-				t.Errorf("%s : .claude monté dans le compagnon (%q)", id, sp)
+			if mp == "/space/PROJETS" {
+				seen = append(seen, sp)
 			}
-			seen = append(seen, sp)
 		}
 	}
 	if len(seen) == 2 && seen[0] == seen[1] {
@@ -155,11 +156,14 @@ func TestIsolation316CompagnonDockerPodmanNeMonteQueProjetsDeSonIdentite(t *test
 				t.Fatal(err)
 			}
 			ms := iso316Mounts(argv)
-			if len(ms) != 1 {
-				t.Fatalf("%s %s : %d montages (un seul attendu) : %v", typ, id, len(ms), ms)
+			if len(ms) != 2 { // v8.2.1 (#416) : PROJETS + .claude en lecture seule
+				t.Fatalf("%s %s : %d montages (deux attendus) : %v", typ, id, len(ms), ms)
 			}
 			if !strings.Contains(ms[0], key+id+"/PROJETS") || strings.Contains(ms[0], ".claude") {
-				t.Errorf("%s %s : montage du compagnon %q (attendu sous-chemin %s/PROJETS, jamais .claude)", typ, id, ms[0], id)
+				t.Errorf("%s %s : montage du compagnon %q (attendu sous-chemin %s/PROJETS)", typ, id, ms[0], id)
+			}
+			if !strings.Contains(ms[1], key+id+"/.claude") || !strings.HasSuffix(ms[1], ",readonly") {
+				t.Errorf("%s %s : montage .claude %q (attendu %s/.claude en lecture seule)", typ, id, ms[1], id)
 			}
 			if strings.HasSuffix(ms[0], key+"PROJETS") {
 				t.Errorf("%s %s : sous-chemin sans identité : %s", typ, id, ms[0])

@@ -62,7 +62,7 @@ func TestEtatJetonSansValeur281(t *testing.T) {
 		t.Fatalf("jeton visible : %s", b)
 	}
 	oa := st["oauth"].(map[string]any)
-	if oa["available"] != true || oa["present"] != true || oa["expires"] == nil {
+	if oa["available"] != true || oa["present"] != true || oa["expired"] != false {
 		t.Errorf("état oauth : %v", oa)
 	}
 }

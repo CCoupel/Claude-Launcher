@@ -150,6 +150,11 @@ func (e Engine) ownerRefused(name string) bool {
 
 var userUIDRE = regexp.MustCompile(`^github-[0-9]+$`)
 
+// recreateRolledBack : la recréation a échoué et l'ancien conteneur est rétabli (état exploitable : rien n'a changé).
+type recreateRolledBack struct{ msg string }
+
+func (r *recreateRolledBack) Error() string { return r.msg }
+
 // RecreateContainer : recrée le conteneur `name` avec l'argv `createArgs` (« create … »). token : celui de RecreateToken pour CES options.
 // wasRunning : l'ancien tournait (arrêté, puis redémarré si la recréation échoue).
 func (e Engine) RecreateContainer(name string, createArgs []string, token string, wasRunning bool, now time.Time) error {
@@ -199,7 +204,7 @@ func (e Engine) recreateContainer(name string, createArgs []string, token string
 		if wasRunning {
 			_ = run("start", name)
 		}
-		return errors.New(msg)
+		return &recreateRolledBack{msg}
 	}
 	if err := run(createArgs...); err != nil {
 		return rollback("création du nouveau conteneur impossible : l'ancien est rétabli")

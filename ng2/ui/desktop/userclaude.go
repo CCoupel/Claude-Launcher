@@ -84,13 +84,20 @@ func (u *userSpace) claudeStatus() map[string]any {
 
 // claudeForOpen : le jeton claude de l'utilisateur pour l'ouverture d'un projet (le même pour toutes ses sessions) et les notes nommées : absent, refusé au dernier
 // relevé, vieux de 11 mois, coffre non conforme. La session s'ouvre toujours : sans jeton, claude demandera /login.
-func (u *userSpace) claudeForOpen() (token string, notes []string) {
+func (u *userSpace) claudeForOpen() (token string, notes []string) { return u.claudeForOpenOn("") }
+
+// claudeForOpenOn : claudeForOpen pour le backend donné. Coffre sans jeton : la note « claude sans jeton » n'est posée que si la connexion /login de claude est AUSSI absente
+// (constatée par le compagnon, #416) ; connexion présente ou état inconnu (compagnon indisponible) : aucune note — jamais une fausse alerte.
+func (u *userSpace) claudeForOpenOn(backend string) (token string, notes []string) {
 	tok, err := u.sp.ReadClaudeToken()
 	if err != nil {
 		return "", []string{core.ScrubMessage(err.Error())}
 	}
 	if tok == "" {
-		return "", []string{"claude sans jeton : colle un jeton (claude setup-token) dans Réglages › Launcher › Consommation"}
+		if u.claudeLogin(backend) == loginAbsent {
+			return "", []string{"claude sans jeton : colle un jeton (claude setup-token) dans Réglages › Launcher › Consommation"}
+		}
+		return "", nil
 	}
 	if info, _ := u.claudeTokenInfo(); !info.Since.IsZero() && time.Since(info.Since) > core.ClaudeTokenOld {
 		notes = append(notes, claudeOldMsg)
@@ -158,7 +165,7 @@ func (u *userSpace) claudeForOpenProject(backend, cat, nm string) (token string,
 		}
 		return tok, notes
 	}
-	tok, notes = u.claudeForOpen()
+	tok, notes = u.claudeForOpenOn(backend)
 	if err != nil {
 		notes = append([]string{"jeton du projet illisible : ressaisis-le"}, notes...)
 	}
@@ -166,7 +173,7 @@ func (u *userSpace) claudeForOpenProject(backend, cat, nm string) (token string,
 }
 
 // projectClaudeStatus : {set, source: project|user|hub|none, sha256?, since?, unreadable?} — la source EFFECTIVE à la prochaine ouverture ; jamais la valeur.
-func (u *userSpace) projectClaudeStatus(backend, cat, nm string) map[string]any {
+func (u *userSpace) projectClaudeStatus(backend, cat, nm string) map[string]any { // login:true = coffre vide mais connexion /login présente
 	info, err := u.sp.ClaudeProjectStore(backend, cat, nm).ClaudeTokenStatus()
 	out := map[string]any{"set": info.Set, "source": "none"}
 	switch {
@@ -185,8 +192,77 @@ func (u *userSpace) projectClaudeStatus(backend, cat, nm string) map[string]any 
 		out["source"] = "user"
 	} else if core.HubClaudeLogin() {
 		out["source"] = "hub"
+	} else if u.claudeLogin(backend) == loginPresent { // coffre vide mais connexion /login présente (compagnon, #416) : pas « aucun jeton »
+		out["login"] = true
 	}
 	return out
+}
+
+// État de la connexion /login de claude (.credentials.json de l'identité) vue par le compagnon : jamais son contenu.
+type loginState int
+
+const (
+	loginUnknown loginState = iota // compagnon indisponible ou backend inconnu : aucune alerte
+	loginPresent
+	loginAbsent
+)
+
+const claudeLoginTTL = 60 * time.Second
+
+type claudeLoginEntry struct {
+	st loginState
+	at time.Time
+}
+
+// claudeLoginUnknownTTL : un état « inconnu » (compagnon injoignable) est gardé plus court, pour ne pas payer le délai (jusqu'à 20 s) à chaque ouverture ; une réussite le remplace.
+const claudeLoginUnknownTTL = 30 * time.Second
+
+// claudeLogin : ClaudeCredPresent du compagnon du backend, en cache par backend (60 s ; 30 s pour « inconnu »). Backend vide ou sans compagnon utilisable : inconnu.
+func (u *userSpace) claudeLogin(backend string) loginState {
+	if backend == "" {
+		return loginUnknown
+	}
+	u.loginMu.Lock()
+	if e, ok := u.credLogin[backend]; ok {
+		ttl := claudeLoginTTL
+		if e.st == loginUnknown {
+			ttl = claudeLoginUnknownTTL
+		}
+		if time.Since(e.at) < ttl {
+			u.loginMu.Unlock()
+			return e.st
+		}
+	}
+	u.loginMu.Unlock()
+	st := u.probeClaudeLogin(backend)
+	u.loginMu.Lock()
+	if u.credLogin == nil {
+		u.credLogin = map[string]claudeLoginEntry{}
+	}
+	u.credLogin[backend] = claudeLoginEntry{st, time.Now()}
+	u.loginMu.Unlock()
+	return st
+}
+
+func (u *userSpace) probeClaudeLogin(backend string) loginState {
+	es, _, err := u.enginesRead()
+	if err != nil {
+		return loginUnknown
+	}
+	eng, ok := es[backend]
+	if !ok {
+		return loginUnknown
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	present, perr := eng.ClaudeCredPresent(ctx)
+	switch {
+	case perr != nil:
+		return loginUnknown
+	case present:
+		return loginPresent
+	}
+	return loginAbsent
 }
 
 // effectiveClaudeToken : le jeton que recevrait une session du projet maintenant ("" : aucun).

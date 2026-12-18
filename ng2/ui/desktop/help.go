@@ -79,6 +79,7 @@ func helpData() map[string]any {
 			{"↓N", "red", true, "remote : en retard de N commits"},
 			{"✔", "green", true, "template à jour"},
 			{"⊘", "dim", false, "non géré par template"},
+			{"◈", "dim", false, "géré par template, version inconnue (projet de conteneur sans .template-source.json)"},
 			{"⚠", "yellow", false, "template en retard (/init-project proposé à l'ouverture)"},
 			{"⚠", "red", true, "fichiers du template manquants"},
 			{"⬡", "dim", false, "environnement conteneur présent / conteneur pas encore créé"},

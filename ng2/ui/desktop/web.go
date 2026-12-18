@@ -521,6 +521,23 @@ func (w *webBridge) sendTo(uid string, b []byte) {
 		}
 		wg.Wait()
 	}
+	// #417 : le `state` PROPRE d'une identité autre que celle du poste (émis par son espace) porte « — » comme `tpl` ; l'abonné de la coque (admin) le reçoit complété des champs de
+	// la coque, comme foreignShellState — sinon le `tpl` alterne entre les deux flux. Calculé hors du verrou des abonnés, seulement s'il existe un abonné de la coque pour cette identité.
+	var ownShell []byte
+	if uid != "" && uid != station && w.app != nil && isStateEvent(b) {
+		w.subMu.Lock()
+		has := false
+		for ch := range w.subs {
+			if w.subUID[ch] == uid && w.subShell[ch] {
+				has = true
+				break
+			}
+		}
+		w.subMu.Unlock()
+		if has {
+			ownShell = w.overlayOwnState(b)
+		}
+	}
 	w.subMu.Lock()
 	defer w.subMu.Unlock()
 	per := map[string][]byte{} // état personnalisé par compte admin (J3), calculé une fois par compte
@@ -529,6 +546,9 @@ func (w *webBridge) sendTo(uid string, b []byte) {
 			continue
 		}
 		base := b
+		if ownShell != nil && w.subShell[ch] {
+			base = ownShell
+		}
 		if shellState && w.subUID[ch] != "" && w.subUID[ch] != station {
 			// jamais l'état du POSTE à une autre identité : état propre introuvable (espace absent, sérialisation, abonné inscrit entre-temps) → rien
 			f := foreign[w.subUID[ch]]
@@ -565,6 +585,23 @@ func (w *webBridge) sendTo(uid string, b []byte) {
 // isStateEvent : l'évènement sérialisé est un `state` (json.Marshal d'une map trie les clés : « name » est en tête ou en queue selon les autres clés).
 func isStateEvent(b []byte) bool {
 	return bytes.HasPrefix(b, []byte(`{"name":"state"`)) || bytes.HasSuffix(b, []byte(`,"name":"state"}`))
+}
+
+// overlayOwnState : le `state` propre d'une identité (b) complété des champs de la coque (shellOverlay) ; nil : illisible, l'état est livré tel quel.
+func (w *webBridge) overlayOwnState(b []byte) []byte {
+	var ev struct {
+		Name string       `json:"name"`
+		Data userSnapshot `json:"data"`
+	}
+	if json.Unmarshal(b, &ev) != nil {
+		return nil
+	}
+	w.app.shellOverlay(&ev.Data)
+	out, err := json.Marshal(map[string]any{"name": "state", "data": ev.Data})
+	if err != nil {
+		return nil
+	}
+	return out
 }
 
 // foreignShellState : le `state` de la coque (b) pour l'identité uid, autre que celle du poste : le snapshot de son espace + les champs propres à la coque. nil : repli sur b
@@ -841,7 +878,11 @@ func (w *webBridge) captureAccessToken(r *http.Request, id core.Principal, sp co
 		return
 	}
 	if tok != "" {
-		w.space(sp, id.Login).ghOAuth.Offer(tok, time.Now())
+		u := w.space(sp, id.Login)
+		u.ghOAuth.Offer(tok, time.Now())
+		if u.ghOAuth.VerifyDue(time.Now()) { // contrôle GET /user borné, hors de la requête (#418) : seul un 401 déclare le jeton expiré
+			go u.ghOAuth.VerifyNow(context.Background())
+		}
 	}
 }
 

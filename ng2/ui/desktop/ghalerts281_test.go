@@ -52,14 +52,18 @@ func TestAlerteEcheanceJetonConnexion281(t *testing.T) {
 	if err := u.sp.SaveSettings(core.UserSettings{GithubToken: core.GithubTokenOAuth}); err != nil {
 		t.Fatal(err)
 	}
-	u.ghOAuth.Offer("gho_OAUTHCANARY", time.Now().Add(-core.OAuthTTL+10*time.Minute))
+	u.ghOAuth.Offer("gho_OAUTHCANARY", time.Now().Add(-9*time.Hour))
+	if as := u.githubAlerts(); len(as) != 0 {
+		t.Fatalf("alerte sans preuve d'expiration : %+v", as)
+	}
+	u.ghOAuth.MarkExpired() // preuve (401 de GET /user)
 	as := u.githubAlerts()
 	if len(as) != 1 || as[0].Kind != "github-expire" || as[0].Color != "orange" || strings.Contains(as[0].Text, "OAUTHCANARY") {
 		t.Fatalf("alertes : %+v", as)
 	}
-	u.ghOAuth.Offer("gho_OAUTHCANARY2", time.Now())
+	u.ghOAuth.Offer("gho_OAUTHCANARY2", time.Now()) // nouvelle valeur : plus expiré
 	if as := u.githubAlerts(); len(as) != 0 {
-		t.Errorf("alerte sans échéance proche : %+v", as)
+		t.Errorf("alerte sur un jeton neuf : %+v", as)
 	}
 }
 

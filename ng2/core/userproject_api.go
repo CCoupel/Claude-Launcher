@@ -674,10 +674,17 @@ type UserCard struct {
 	Files             []UserCardFile
 }
 
+// userCardScript : git ne s'exécute QUE sur un dépôt dont la configuration est sûre (v8.2.1, #416, audit M1) : le dépôt est du contenu non fiable, et le compagnon voit `.claude` (jeton /login).
+// Mêmes refus que CheckGit (projectdelete.go, GitConfigExecutable) en échec fermé : `.git` ordinaire (ni lien, ni fichier), sans commondir / config.worktree / gitdir, sans section include ou filter, sans clé après l'en-tête d'une section (`[diff "x"] textconv=…`),
+// ni clé qui lance une commande (clean, smudge, process, fsmonitor, sshCommand, textconv, external, worktree…) ; configuration système et globale ignorées. Sinon : pas de git, seule la liste des fichiers.
 const userCardScript = `d="$1"
-G() { git -C "$d" -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.pager=cat -c protocol.ext.allow=never --no-optional-locks "$@"; }
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0
+G() { git -C "$d" -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.pager=cat -c core.untrackedCache=false -c diff.ignoreSubmodules=all -c protocol.ext.allow=never --no-optional-locks "$@"; }
 [ -d "$d" ] || exit 3
-if b=$(G rev-parse --abbrev-ref HEAD 2>/dev/null); then
+gd="$d/.git"; safe=
+if [ -d "$gd" ] && [ ! -L "$gd" ] && [ -f "$gd/config" ] && [ ! -L "$gd/config" ] && [ ! -e "$gd/commondir" ] && [ ! -e "$gd/config.worktree" ] && [ ! -e "$gd/gitdir" ] &&
+  ! grep -qiE '^[[:space:]]*\[[[:space:]]*(include|filter)|^[[:space:]]*\[[^]]*\][[:space:]]*[^][:space:]#;]|^[[:space:]]*(clean|smudge|process|fsmonitor|sshcommand|textconv|external|command|driver|proxycommand|packobjectshook|cmd|program|worktree)[[:space:]]*(=|$)' "$gd/config" 2>/dev/null; then safe=1; fi
+if [ -n "$safe" ] && b=$(G rev-parse --abbrev-ref HEAD 2>/dev/null); then
   printf 'R\n'
   printf 'B %s\n' "$(printf %s "$b" | head -n 1 | head -c 200)"
   printf 'L %s\n' "$(G log -1 --format=%s 2>/dev/null | head -n 1 | head -c 300)"

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os/exec"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -1145,6 +1146,131 @@ head -c "$3" -- "$rt"`
 		}
 	}
 	return out, err
+}
+
+// companionClaudeMount : montage en LECTURE SEULE de <identité>/.claude dans le compagnon (#416, P1) ; seules des opérations nommées y lisent (ClaudeCredPresent).
+const companionClaudeMount = "/space/.claude"
+
+// claudeCredSrc : présence de la connexion /login de claude : fichier ordinaire (ni lien, ni autre type), non vide. Ne lit JAMAIS le contenu : seul « oui » ou « non » sort.
+const claudeCredSrc = `f=/space/.claude/.credentials.json
+if [ -f "$f" ] && [ ! -L "$f" ] && [ -s "$f" ]; then echo oui; else echo non; fi`
+
+// ClaudeCredPresent : la connexion /login de claude (.credentials.json) de l'identité est présente et non vide, constatée par le compagnon sur le montage en lecture seule.
+// Jamais le contenu du fichier. Erreur (compagnon absent, arrêté, injoignable) : l'état est INCONNU — l'appelant n'en tire aucune alerte.
+func (e Engine) ClaudeCredPresent(ctx context.Context) (bool, error) {
+	uid, gid := e.B.runAs()
+	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", claudeCredSrc)
+	if err != nil {
+		return false, err
+	}
+	switch strings.TrimSpace(string(out)) {
+	case "oui":
+		return true, nil
+	case "non":
+		return false, nil
+	}
+	return false, errors.New("réponse du compagnon illisible")
+}
+
+// teamConfigSrc : lecture de /space/.claude/teams/<team>/config.json ($1 : team déjà validée) — dossiers et fichier ordinaires (ni lien à aucun segment), realpath sous le dossier des teams, ≤ 64 Kio.
+// Sorties : 20 absent, 5 non ordinaire / lien, 4 hors des teams, 6 trop gros. Jamais inboxes/, ni aucun autre fichier de .claude.
+const teamConfigSrc = `b=` + companionClaudeMount + `/teams
+[ -e "$b" ] || exit 20
+[ -d "$b" ] && [ ! -L "$b" ] || exit 5
+d="$b/$1"; [ -e "$d" ] || exit 20
+[ -d "$d" ] && [ ! -L "$d" ] || exit 5
+f="$d/config.json"; [ -e "$f" ] || exit 20
+[ -f "$f" ] && [ ! -L "$f" ] || exit 5
+[ "$(stat -c %h -- "$f")" = 1 ] || exit 5 # lien dur vers un autre fichier de .claude : refusé
+rt=$(realpath -- "$f") || exit 4; case "$rt" in "$b"/*) ;; *) exit 4 ;; esac
+sz=$(stat -c %s -- "$rt") || exit 4; [ "$sz" -le 65536 ] || exit 6
+head -c 65536 -- "$rt"`
+
+// ReadTeamConfig : la config de team (JSON validé) lue par le compagnon sur le montage .claude en lecture seule (#419). team : un segment (userSegRE) ; refus sans exec sinon. Absente : fs.ErrNotExist.
+func (e Engine) ReadTeamConfig(ctx context.Context, team string) ([]byte, error) {
+	if !userSegRE.MatchString(team) {
+		return nil, errors.New("nom de team invalide")
+	}
+	uid, gid := e.B.runAs()
+	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", teamConfigSrc, "sh", team)
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		switch ee.ExitCode() {
+		case 20:
+			return nil, fs.ErrNotExist
+		case 4, 5:
+			return nil, errors.New("lecture refusée : la config de team n'est pas un fichier ordinaire des teams")
+		case 6:
+			return nil, errors.New("config de team trop grosse")
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(out) {
+		return nil, errors.New("config de team illisible")
+	}
+	return out, nil
+}
+
+// teamsScanSrc : les configs de team qui mentionnent PROJETS/<catégorie>/<projet> ($1, préfiltre ; Go vérifie le cwd exact ; 400 dossiers parcourus du plus récent, 20 retenues) — mêmes gardes que teamConfigSrc par team ; noms sûrs seulement. Format : « @@T <nom> <taille> », octets, saut de ligne ; « @@END ».
+const teamsScanSrc = `b=` + companionClaudeMount + `/teams
+if [ -d "$b" ] && [ ! -L "$b" ]; then n=0
+for d in $(ls -1t "$b" 2>/dev/null | head -n 400); do
+case "$d" in *[!A-Za-z0-9._-]*|.*|-*) continue ;; esac
+f="$b/$d/config.json"; [ -d "$b/$d" ] && [ ! -L "$b/$d" ] && [ -f "$f" ] && [ ! -L "$f" ] || continue
+[ "$(stat -c %h -- "$f")" = 1 ] || continue
+rt=$(realpath -- "$f") || continue; case "$rt" in "$b"/*) ;; *) continue ;; esac
+sz=$(stat -c %s -- "$rt") || continue; [ "$sz" -le 65536 ] || continue
+grep -qF -- "$1" "$rt" 2>/dev/null || continue
+printf '@@T %s %s\n' "$d" "$sz"; head -c "$sz" -- "$rt"; printf '\n'
+n=$((n+1)); [ "$n" -lt 20 ] || break
+done; fi
+printf '@@END\n'`
+
+// FindProjectTeam : la team du projet (cat, name) — la plus récemment modifiée dont le leader a pour cwd le dossier du projet dans le conteneur —, lue par le compagnon (UN exec, #419).
+// Aucune team : (nil, nil). Compagnon indisponible ou sortie illisible : erreur (jamais « pas de team » inventé).
+func (e Engine) FindProjectTeam(ctx context.Context, cat, name string) (*TeamConfig, error) {
+	tc, _, err := e.FindProjectTeamNamed(ctx, cat, name)
+	return tc, err
+}
+
+// FindProjectTeamNamed : FindProjectTeam + le nom du dossier de la team trouvée (mémorisable : ReadTeamConfig le relit sans rescanner).
+func (e Engine) FindProjectTeamNamed(ctx context.Context, cat, name string) (*TeamConfig, string, error) {
+	if ValidUserProjectName(cat) != "" || ValidUserProjectName(name) != "" {
+		return nil, "", errors.New("nom de projet invalide")
+	}
+	uid, gid := e.B.runAs()
+	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", teamsScanSrc, "sh", "PROJETS/"+cat+"/"+name)
+	if err != nil {
+		return nil, "", err
+	}
+	return pickProjectTeam(out, UserProjectDir(cat, name))
+}
+
+// pickProjectTeam : la première team (la plus récente) de la sortie de teamsScanSrc dont le leader est dans dir.
+func pickProjectTeam(out []byte, dir string) (*TeamConfig, string, error) {
+	bad := errors.New("configs de team illisibles")
+	rest := out
+	for {
+		if bytes.Equal(rest, []byte("@@END\n")) {
+			return nil, "", nil
+		}
+		line, tail, ok := bytes.Cut(rest, []byte("\n"))
+		f := strings.Fields(string(line))
+		if !ok || len(f) != 3 || f[0] != "@@T" || !userSegRE.MatchString(f[1]) {
+			return nil, "", bad
+		}
+		n, err := strconv.Atoi(f[2])
+		if err != nil || n < 0 || n > companionMaxFile || len(tail) < n+1 || tail[n] != '\n' {
+			return nil, "", bad
+		}
+		var tc TeamConfig
+		if json.Unmarshal(tail[:n], &tc) == nil && path.Clean(tc.LeaderCwd()) == path.Clean(dir) && tc.LeaderCwd() != "" {
+			return &tc, f[1], nil
+		}
+		rest = tail[n+1:]
+	}
 }
 
 // ── verrou par projet des opérations de fichiers ───────────────────────────

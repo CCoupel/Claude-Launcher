@@ -63,7 +63,7 @@ func ReadTplInfo(proj string) TplInfo {
 			} `json:"agents"`
 		}
 		if b, err := os.ReadFile(filepath.Join(proj, ".claude", "project-config.json")); err == nil && json.Unmarshal(b, &cfg) == nil {
-			e.managed = len(cfg.Agents.Registry) > 0
+			e.managed = RegistryManaged(b)
 		}
 		agents := filepath.Join(proj, ".claude", "agents")
 		has := func(f string) bool {
@@ -112,4 +112,30 @@ func (ti TplInfo) Apply(lines []TeamLine) []TeamLine {
 		}
 	}
 	return lines
+}
+
+// RegistryManaged : le projet est géré par template quand sa configuration déclare un registre d'agents (agents.registry non vide) — règle UNIQUE de l'admin (ReadTplInfo) et des projets de conteneur (instantané du compagnon).
+func RegistryManaged(config []byte) bool {
+	var cfg struct {
+		Agents struct {
+			Registry []struct{ Name string } `json:"registry"`
+		} `json:"agents"`
+	}
+	return json.Unmarshal(config, &cfg) == nil && len(cfg.Agents.Registry) > 0
+}
+
+// SnapshotTemplate : état et version du template d'un projet de conteneur, d'après son instantané (une seule source, ouvert ou non). Jamais de version inventée : tag absent → "".
+// Sans registre : TplNone. Avec registre : version connue → à jour, ou en retard si le template adopté par ce launcher est strictement plus récent ; version inconnue → TplManaged.
+func SnapshotTemplate(s ProjectSnapshot) (TemplateState, string) {
+	if !RegistryManaged(s.Config) {
+		return TplNone, ""
+	}
+	tag := s.TemplateTag()
+	if tag == "" {
+		return TplManaged, ""
+	}
+	if adopted := ReadTrim(TplVersionPath()); adopted != "" && VersionNewer(tag, adopted) {
+		return TplOutdated, tag
+	}
+	return TplOK, tag
 }

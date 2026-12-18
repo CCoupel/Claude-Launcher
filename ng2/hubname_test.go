@@ -101,22 +101,32 @@ func TestSecondLauncherSameNameRefused(t *testing.T) {
 	}
 }
 
-// Backend « host » refusé dans un launcher en cluster (message du contrat), sauf CL_ALLOW_HOST_BACKEND=1 ;
-// hors cluster (CL_IN_CLUSTER=0) : inchangé.
+// Backend « host » en cluster : #393 — jamais ajouté implicitement (aucun refus parasite sans déclaration) ; DÉCLARÉ, il est
+// refusé avec le message du contrat, sauf CL_ALLOW_HOST_BACKEND=1 ; hors cluster (CL_IN_CLUSTER=0) : inchangé.
+// Chaque cas pose lui-même la condition (CL_IN_CLUSTER, CL_CONFIG_DIR, backends.json) : rien ne dépend de l'environnement du poste ou du runner.
 func TestHostBackendRefusedInCluster(t *testing.T) {
 	rbNeedBinary(t)
 	const msg = "backend host refusé dans le pod du launcher"
 	for _, tc := range []struct {
-		name    string
-		env     []string
-		refused bool
+		name     string
+		env      []string
+		declared bool
+		refused  bool
 	}{
-		{"en cluster", []string{"CL_IN_CLUSTER=1"}, true},
-		{"en cluster, host autorisé", []string{"CL_IN_CLUSTER=1", "CL_ALLOW_HOST_BACKEND=1"}, false},
-		{"hors cluster", []string{"CL_IN_CLUSTER=0"}, false},
+		{"en cluster, host non déclaré", []string{"CL_IN_CLUSTER=1"}, false, false},
+		{"en cluster, host déclaré", []string{"CL_IN_CLUSTER=1"}, true, true},
+		{"en cluster, host déclaré et autorisé", []string{"CL_IN_CLUSTER=1", "CL_ALLOW_HOST_BACKEND=1"}, true, false},
+		{"hors cluster, host déclaré", []string{"CL_IN_CLUSTER=0"}, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, errOut, _ := rbRun(t, rbBin, t.TempDir(), tc.env, "backends")
+			cfg := t.TempDir()
+			if tc.declared {
+				if err := os.WriteFile(filepath.Join(cfg, "backends.json"), []byte(`{"backends":{"host":{"type":"host"}}}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			env := append([]string{"CL_CONFIG_DIR=" + cfg}, tc.env...)
+			out, errOut, _ := rbRun(t, rbBin, t.TempDir(), env, "backends")
 			if got := strings.Contains(out+errOut, msg); got != tc.refused {
 				t.Errorf("message « %s » présent = %v, attendu %v :\n%s%s", msg, got, tc.refused, out, errOut)
 			}

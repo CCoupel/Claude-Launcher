@@ -2,6 +2,29 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261218b] — v8.2.1 : détection automatique des backends supprimée (#421) — LOT-2.2
+
+- **[CHANGED]** `backends.json` (`loadBackendsData`) : une première installation **sans** `backends.json` n'a plus de backend conteneur détecté dans le PATH (docker/podman) ; seul `host` est implicite. Un backend docker/podman/k8s doit être déclaré. Règle : tous types, trois états. Mode pod inchangé (k8s implicite). Changement de comportement visible à l'installation, pas de champ modifié : aucun BREAKING de schéma.
+
+## [20261219] — v8.2.1 : parité de la carte utilisateur et changement d'image (#419) — LOT-2.2
+
+- **[CHANGED]** `desktop-dispatch.md` `projectApply` (image, projets de l'utilisateur) : l'image est lue depuis `env.json` (jamais comparée à l'objet du backend). Si l'image change : contrôles bloquants avant toute écriture (liste d'images autorisée, conflit) ; **session ouverte** → réponse `{ok:false, recreate:{token, lost, kept, sessionOpen:true, changes:[{key:"image",from,to}]}}` sans rien écrire, jeton 10 min lié au projet et à l'image ; rappel avec `confirm:<token>` → écriture de `env.json` (re-scellée seulement si l'ancien contenu était approuvé, sinon écrite **sans sceau**, sans refus) puis recréation (k8s : patch image du StatefulSet + recréation du pod, `ImagePullBackOff` → retour à l'ancienne image ; docker/podman : recréation avec rétablissement de l'ancien conteneur) → `{ok:true, applied:"recreated"}`. Échec de l'image : `{ok:false, applied:"image-rolled-back", msg}`, ancien `env.json` et son sceau restaurés (`restoreFailed:true` si la restauration échoue). Projet fermé : pas de jeton. Hors changement d'image : aucune recréation (`env.json` édité à la main compris). Le refus `env.notApproved` n'existe plus. Aucun BREAKING (champs additionnels).
+- **[CHANGED]** `user-card.md` (carte Projet d'un projet de conteneur) : l'indicateur « template » est calculé depuis l'instantané (géré = registre d'agents, version = `.template-source.json`) ; nouvel état « géré par template (version inconnue) ». Additif.
+- **[NEW]** `user-card.md` : sources uniques de la carte d'un projet de conteneur (fichiers par le compagnon, panes par tmux), fusion unique ouvert / non ouvert, versions, image, caches (60 s fichiers, 5 s team), marque `stale`.
+- **[CHANGED]** `user-backends.md` §4 bis : opérations nommées du compagnon sur `/space/.claude` (lecture seule) : `ReadTeamConfig(team)` et la recherche de la team d'un projet — `-f`/`! -L` à chaque segment, `realpath` sous `teams/`, ≤ 64 Kio, JSON valide, jamais `inboxes/` ni un autre fichier de `.claude`.
+
+## [20261218] — v8.2.1 : instantané compagnon regroupé (#398) — LOT-2.1
+
+- **[NEW]** `companion-snapshot.md` : `ProjectFiles.Snapshot` (un exec compagnon : configuration, agents, source du template, `env.json`, carte git), gardes de `Read`, cache 60 s par projet avec invalidation (agent, Réglages, ouverture/fermeture), dernier instantané `stale` en cas d'échec. Aucun changement de méthode du dispatch ni de champ existant : **aucun BREAKING**.
+
+## [20261217] — v8.2.1 : correctifs prod 8.2.0, LOT-1 (#416 #400 #393 #417 #418) — plan `.claude/workflow/plan-8.2.1.md`, GATE 2 du 2026-12-17
+
+- **[CHANGED]** `user-backends.md` §4 bis (P1, #416) : le compagnon monte aussi `<identité>/.claude` en **lecture seule** sur `/space/.claude` (k8s : 2e `volumeMount` `subPath` `readOnly` ; docker/podman : `--mount …,subpath=<id>/.claude,readonly`) — la règle « jamais `.claude` » est levée. Seules des opérations nommées y lisent : `ClaudeCredPresent` (présence et taille non nulle de `.credentials.json`, `! -L`, rend oui/non, **jamais le contenu**). Le montage entre dans `cl.companion.def` : **chaque compagnon est recréé une fois** à la mise à jour.
+- **[CHANGED]** `user-backends.md` §8 (#416) : coffre sans jeton claude + connexion `/login` présente (constatée par le compagnon) → aucune note `claude-absent` ; compagnon indisponible → aucune alerte. Réponse `projectClaudeTokenStatus` : champ additionnel `login: true` quand `source` = `none` mais la connexion existe.
+- **[CHANGED]** `auth.md` §2 (#418) : le jeton de connexion n'est **plus** déclaré expiré après 8 h ; expiré seulement sur preuve (401 de `GET /user`, au plus un contrôle par 30 min et par valeur, hors requête) ; oauth2-proxy ne transmet pas d'en-tête d'expiration. Réponse `githubTokenStatus.oauth` : `expires` retiré au profit de `expired` (booléen) ; `expires` présent seulement si GitHub l'annonce. `available:false` : « non transmis par la plateforme ». Aucun BREAKING (champ additionnel côté lecture).
+- **[CHANGED]** (#393) `backends.json` : un hub dans un pod n'ajoute aucun backend `host` implicite ; un `host` déclaré n'est plus écrasé. Mode poste inchangé.
+- Corrections sans changement de contrat : #400 (reconnaissance de l'évènement `state` sous ses deux formes de sérialisation), #417 (`tpl` stable entre les deux flux d'un abonné admin non-poste).
+
 ## [20261215b] — v8.2.0 : configuration en JSON, repli YAML (#408) — plan `_work/reports/planner-plan-v8.2.0-r5.md`, décisions P5-P8 du 2026-12-15
 
 - **[BREAKING]** `config-json.md` §6 (retour arrière) : à la première lecture par la 8.2.0, `backends.yaml` (plateforme et identités), `env.yaml` du launcher, `users/<id>/env.yaml` et `env.yaml` / `env-template.yaml` de **tous** les projets (règle générique, P9) sont **convertis en JSON**, et le YAML est déplacé en `<nom>.yaml.back_<AAAAMMJJ>`. Un launcher 8.1.x ou plus ancien sur la même racine ne trouve plus ces fichiers. Retour arrière : recopier les `.back_<date>` et retirer les `.json` (procédure dans `docs/migration-v8.md`).

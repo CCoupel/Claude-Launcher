@@ -147,6 +147,23 @@ func (s Identity) BackendScope(name string) (own, platform bool) {
 	return own, platform
 }
 
+// PlatformBackend : ce backend vient de la PLATEFORME (l'identité a CapPlatformBackends et son propre fichier ne le déclare pas) — dit aux alertes et à l'audit d'où il vient.
+func (s Identity) PlatformBackend(name string) bool {
+	if !s.Caps.Has(CapPlatformBackends) {
+		return false
+	}
+	own, err := s.loadOwnBackends()
+	if err != nil {
+		return false
+	}
+	for _, b := range own {
+		if b.Name == name {
+			return false
+		}
+	}
+	return true
+}
+
 // loadOwnBackends : les backends déclarés par l'identité elle-même.
 func (s Identity) loadOwnBackends() ([]BackendConf, error) {
 	b, err := readBackendsConf(s.BackendsPath())

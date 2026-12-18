@@ -48,7 +48,11 @@ func (u *userSpace) auditHealth(backend string, before, after core.BackendHealth
 	if u.audit == nil {
 		return
 	}
-	e := core.AuditEntry{User: u.login, Role: core.RoleUser, Target: backend, OK: true}
+	role := core.RoleUser
+	if u.sp.IsAdmin() { // le rôle réel de l'identité (un admin voit aussi les backends de la plateforme)
+		role = core.RoleAdmin
+	}
+	e := core.AuditEntry{User: u.login, Role: role, Target: backend, OK: true}
 	if after.State == core.StateOK {
 		e.Method = "backend.ok"
 		if !before.Since.IsZero() {
@@ -196,6 +200,9 @@ func (u *userSpace) backendAlerts() []Alert {
 			text = fmt.Sprintf("backend %s : %s", shortBackend(n), stateText(h))
 		default:
 			continue
+		}
+		if u.sp.PlatformBackend(n) {
+			text += " (backend de la plateforme)"
 		}
 		out = append(out, Alert{Kind: "backend-" + n, Text: core.ScrubMessage(text), Color: "orange", Click: false})
 	}

@@ -331,6 +331,7 @@ func (u *userSpace) invalidate() {
 	u.proj.disc = nil
 	u.proj.flight = nil // un vol commencé avant n'est ni réutilisé ni attendu : la prochaine lecture repart d'une lecture neuve
 	u.proj.mu.Unlock()
+	u.snapInvalidate("", "", "") // ouverture, fermeture, création, suppression… : l'instantané des fichiers est relu (#398)
 }
 
 // pushWarm : renvoie l'état tout de suite SANS provoquer de lecture du backend — seulement si la découverte est déjà en cache (quelqu'un regarde l'arbre) ; sinon le prochain état la lira.
@@ -1875,6 +1876,7 @@ func (u *userSpace) teamAgentSetUser(client string, a userProjArgs, raw json.Raw
 	if t := u.term(a.Path); t != nil {
 		t.resetRegistry()
 	}
+	u.snapInvalidate("", cat, name)                       // compagnon d'agent écrit : l'instantané est relu (#398)
 	if res.OK && (u.emit != nil || u.emitClient != nil) { // la carte TEAM est renvoyée tout de suite après l'écriture (comme teamToggle), aux clients qui l'ont sélectionnée
 		go u.emitCardsAlso(clientKey(client), a.Path, u.cardFor(a.Path))
 	}

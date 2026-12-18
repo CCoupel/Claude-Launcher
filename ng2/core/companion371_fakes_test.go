@@ -95,7 +95,7 @@ case "$1" in
     IFS='|' read -r st img lab < "$S/$n"; [ "$st" = running ] || { echo "Error response from daemon: container is not running" >&2; exit 1; }
     echo "EXEC $H -u=$u $n" >> "$D/exec.log"
     wait_for exec-block exec-release
-    if [ -s "$D/exec-exit" ]; then case "$*" in *claude-launcher*) ;; *) IFS=: read -r xc xo < "$D/exec-exit"; [ -n "$xo" ] && printf '%s\n' "$xo"; exit "$xc" ;; esac; fi
+    if [ -s "$D/exec-exit" ]; then case "$*" in *var/lib/claude-launcher*) ;; *) IFS=: read -r xc xo < "$D/exec-exit"; [ -n "$xo" ] && printf '%s\n' "$xo"; exit "$xc" ;; esac; fi
     if [ -e "$D/subpaths" ]; then SUBPFX="$SP/$(printf %s "$lab" | tr ',' '\n' | grep '^cl.user=' | head -1 | cut -d= -f2)"; fi
     REST=("$@"); rewrite; "${REST[@]}"; exit $? ;;
   *) echo "fake docker : $*" >&2; exit 2 ;;

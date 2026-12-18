@@ -81,6 +81,9 @@ kubelet ──http──► [launcher :8082] /healthz /readyz seulement (aucune 
      `GITHUB_TOKEN` de config.conf) ;
   4. exactement **une** valeur, 1 à 255 caractères `[A-Za-z0-9_]`. Toute autre forme est ignorée, avec un audit
      `auth.token.ignored` (raison seulement, jamais la valeur).
+  **[CHANGED v8.2.1, #418] Échéance** : aucune échéance n'est déduite de l'âge du jeton. Il n'est déclaré expiré que sur **preuve** : réponse `401` de `GET /user`
+  (contrôle borné 5 s, au plus un par 30 min et par valeur, hors de la requête), ou échéance annoncée par GitHub (en-tête `github-authentication-token-expiration`) dépassée ;
+  oauth2-proxy ne transmet aucun en-tête d'expiration. Erreur réseau ou autre code : jamais « expiré ». Plateforme sans `passAccessToken` : « non transmis par la plateforme » (et non « absent »).
   La valeur est gardée en mémoire par l'espace de l'utilisateur (`user-backends.md` §8). Elle ne figure jamais dans
   `audit.jsonl`, un journal, un message d'erreur ou une réponse.
 

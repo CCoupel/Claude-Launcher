@@ -67,18 +67,22 @@ func TestRetraitHelperGitSeulementGh281(t *testing.T) {
 	}
 }
 
-// mineur 3 : un jeton de la connexion expiré (8 h) n'est plus injecté.
+// mineur 3 : un jeton de la connexion dont l'expiration est prouvée (401 de GET /user) n'est plus injecté ; l'âge seul ne l'expire pas (#418).
 func TestOAuthExpireNonInjecte281(t *testing.T) {
 	sp := ghSpace281(t)
 	if err := sp.SaveSettings(UserSettings{GithubToken: GithubTokenOAuth}); err != nil {
 		t.Fatal(err)
 	}
 	var m MemToken
-	m.Offer("gho_OAUTHCANARY123", time.Now().Add(-OAuthTTL-time.Minute))
+	m.Offer("gho_OAUTHCANARY123", time.Now().Add(-9*time.Hour))
+	if tok, _, _ := sp.ResolveGithubToken(&m); tok == "" {
+		t.Error("jeton vieux sans preuve : doit rester injecté")
+	}
+	m.MarkExpired()
 	if tok, src, _ := sp.ResolveGithubToken(&m); tok != "" || src != GithubSourceNone {
 		t.Errorf("jeton expiré injecté : %q %q", tok, src)
 	}
-	m.Offer("gho_OAUTHCANARY456", time.Now().Add(-OAuthTTL+time.Minute))
+	m.Offer("gho_OAUTHCANARY456", time.Now())
 	if tok, _, _ := sp.ResolveGithubToken(&m); tok != "gho_OAUTHCANARY456" {
 		t.Errorf("jeton valide refusé : %q", tok)
 	}

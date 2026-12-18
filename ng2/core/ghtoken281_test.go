@@ -159,7 +159,7 @@ func TestMemTokenSinceEtMasquage(t *testing.T) {
 	m.Offer("gho_aaa", t0)
 	m.Offer("gho_aaa", t0.Add(time.Hour)) // même valeur : since inchangé
 	st := m.State()
-	if !st.Present || !st.Since.Equal(t0) || !st.Expires.Equal(t0.Add(OAuthTTL)) {
+	if !st.Present || !st.Since.Equal(t0) || st.Expired {
 		t.Fatalf("état : %+v", st)
 	}
 	m.Offer("gho_bbb", t0.Add(2*time.Hour)) // nouvelle valeur : since repart

@@ -512,10 +512,13 @@ type backendsFile struct {
 	Hubs map[string]hubConf `yaml:"hubs"` // réglages par machine du launcher (hostname)
 }
 
+// BackendTypes : types de backend connus (registre unique : validation, messages, tests) ; aucun n'est jamais deviné ni sondé sans déclaration.
+var BackendTypes = []string{"host", "podman", "docker", "ssh", "k8s"}
+
 func BackendsPath() string { return filepath.Join(Ng2ConfigDir(), "backends.json") }
 
-// LoadBackends : backends déclarés, triés (host en premier). Sans fichier :
-// host + les moteurs de conteneurs trouvés dans le PATH.
+// LoadBackends : backends déclarés, triés (host en premier). Sans fichier : host seul
+// (aucun moteur n'est deviné dans le PATH).
 func LoadBackends() ([]BackendConf, error) {
 	b, err := readBackendsConf(BackendsPath())
 	return loadBackendsData(b, err)
@@ -530,13 +533,7 @@ func loadBackendsData(b []byte, err error) ([]BackendConf, error) {
 			return nil, fmt.Errorf("backends.json : %w", err)
 		}
 	case os.IsNotExist(err):
-		f.Backends = map[string]BackendConf{}
-		for _, t := range DetectedEngines() {
-			if _, refused := LocalRefusal(BackendConf{Type: t}); refused {
-				continue // moteur local : refusé sous Windows (oslimits.go)
-			}
-			f.Backends[t] = BackendConf{Type: t}
-		}
+		f.Backends = map[string]BackendConf{} // aucun backend déclaré : aucun moteur n'est deviné dans le PATH ni sondé (un « podman » absent du fichier ne produit jamais d'alerte « injoignable »)
 		// dans un pod du launcher, sans backends.yaml : backend k8s implicite (namespace du pod, volumes de CL_K8S_VOLUMES)
 		if InCluster() {
 			k := BackendConf{Type: "k8s", Namespace: PodNamespace()}
@@ -614,7 +611,7 @@ func backendsOf(f backendsFile) ([]BackendConf, error) {
 				return nil, fmt.Errorf("backends.yaml : backend ssh %q : engine %q (podman ou docker)", n, c.Engine)
 			}
 		default:
-			return nil, fmt.Errorf("backends.yaml : backend %q de type %q non géré (host, podman, docker, ssh, k8s)", n, c.Type)
+			return nil, fmt.Errorf("backends.yaml : backend %q de type %q non géré (%s)", n, c.Type, strings.Join(BackendTypes, ", "))
 		}
 		out = append(out, c)
 	}
@@ -634,7 +631,11 @@ func backendsOf(f backendsFile) ([]BackendConf, error) {
 // il reste affiché avec son refus.
 func addImplicitHost(goos string, bs map[string]BackendConf) {
 	_, declared := bs["host"]
-	bs["host"] = BackendConf{Type: "host", implicit: goos == "windows" && !declared}
+	if declared || InCluster() {
+		// #393 : un host déclaré n'est jamais écrasé ; un hub dans un pod n'a pas de poste à sonder.
+		return
+	}
+	bs["host"] = BackendConf{Type: "host", implicit: goos == "windows"}
 }
 
 // Shown : backends à afficher (sans le host implicite de Windows).

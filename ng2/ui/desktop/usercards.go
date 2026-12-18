@@ -44,11 +44,21 @@ func (u *userSpace) cardFor(id string) userCard {
 	switch {
 	case p.Running:
 		rctx, rcancel := context.WithTimeout(context.Background(), 20*time.Second)
-		card, cerr := files().ReadCard(rctx, p.Category, p.Project) // par l'interface fichiers (compagnon) : plus d'exec dans le conteneur du projet (#298)
+		snap, cstale, cerr := u.snapshotOf(rctx, p.Backend, files, p.Category, p.Project) // instantané regroupé (UN exec compagnon, cache 60 s, #398) : carte git, teammates, fichiers du template
 		rcancel()
+		card := snap.Card
 		if cerr == nil {
+			pi.Tpl, pi.TplTag = core.SnapshotTemplate(snap) // géré par template : registre d'agents ; version : .template-source.json (#419)
+			if pi.Tpl == core.TplOutdated {
+				pi.TplLatest = core.ReadTrim(core.TplVersionPath())
+			}
+			out.Image = envImageOf(snap.EnvJSON, p.Image) // image d'env.json (instantané), repli sur l'objet si le fichier n'en dit pas (#419)
 			out.Loaded, out.IsRepo, out.Branch, out.VerLocal, out.LastMsg = true, card.IsRepo, card.Branch, card.VerLocal, card.LastMsg
-			out.Updated = ageText(time.Now())
+			if cstale { // instantané ancien (compagnon indisponible) : l'état est dit périmé, jamais présenté comme courant (#398)
+				out.StaleUpd = true
+			} else {
+				out.Updated = ageText(time.Now())
+			}
 			pi.GitOK = true
 			pi.Git = core.GitInfo{IsRepo: card.IsRepo, Branch: card.Branch, Main: "main", Dirty: card.Dirty, Upstream: card.Upstream, Ahead: card.Ahead, Behind: card.Behind}
 			for _, f := range card.Files {
@@ -81,27 +91,29 @@ func (u *userSpace) cardFor(id string) userCard {
 			out.StaleUpd = true
 		}
 	}
-	if t := u.term(id); t != nil && t.cl() != nil { // projet ouvert : carte Team depuis la mémoire du watcher (comme readTeamHead de l'admin)
-		out.Team = teamRows(t.teamRows())
-	}
-	if len(out.Team) == 0 && (p.Running || p.Backend == core.HostBackendName) { // projet non ouvert : équipe et en-tête lus par l'interface fichiers (même carte que pour tout backend)
-		tctx, tcancel := context.WithTimeout(context.Background(), 8*time.Second)
-		tm, terr := files().ReadTeammates(tctx, p.Category, p.Project)
-		tcancel()
-		if terr == nil {
-			lines := core.TeamLinesFor(tm, nil, nil, nil, u.config().HideIdleArgOf(id), time.Now().Unix())
-			comp := map[string]string{}
-			for _, t := range tm {
-				if t.Companion {
-					comp[t.Name] = t.CompFile
-				}
-			}
-			for i := range lines {
-				lines[i].CompanionFile = comp[lines[i].Agent]
-			}
-			lines, head := core.ApplyTeamHead(lines, "")
+	if t := u.term(id); t != nil && t.cl() != nil { // projet ouvert : carte Team depuis la mémoire du watcher (comme readTeamHead de l'admin), même fusion que non ouvert
+		lines, head := t.teamCard()
+		if t.user != nil && !t.user.host {
 			head.HideIdle = u.config().HideIdleOf(id)
 			out.Team, out.TeamHead = teamRows(lines), &head
+		} else {
+			out.Team = teamRows(lines)
+		}
+	}
+	if len(out.Team) == 0 && (p.Running || p.Backend == core.HostBackendName) { // projet non ouvert : même fusion, sans panes (lignes du registre ; « démarré d'après la team »)
+		tctx, tcancel := context.WithTimeout(context.Background(), 8*time.Second)
+		snap, tstale, terr := u.snapshotOf(tctx, p.Backend, files, p.Category, p.Project)
+		var tc *core.TeamConfig
+		if terr == nil && p.Backend != core.HostBackendName {
+			tc = u.projectTeam(tctx, p.Backend, e, p.Category, p.Project)
+		}
+		tcancel()
+		if terr == nil {
+			lines := core.TeamLinesFor(snap.Teammates, nil, nil, nil, u.config().HideIdleArgOf(id), time.Now().Unix())
+			lines, head := decorateTeam(lines, snap.Teammates, snap.TemplateTag(), tc, false)
+			head.HideIdle = u.config().HideIdleOf(id)
+			out.Team, out.TeamHead = teamRows(lines), &head
+			out.StaleUpd = out.StaleUpd || tstale
 		}
 	}
 	d, why := core.SessionOf(pi)
@@ -121,8 +133,12 @@ func (u *userSpace) pushTeamNow(path string) {
 		return
 	}
 	c := base.(userCard)
-	c.Team = teamRows(t.teamRows())
-	if c.TeamHead != nil {
+	lines, head := t.teamCard()
+	c.Team = teamRows(lines)
+	if c.TeamHead != nil && t.user != nil && !t.user.host {
+		head.HideIdle = c.TeamHead.HideIdle
+		c.TeamHead = &head
+	} else if c.TeamHead != nil {
 		h := *c.TeamHead
 		c.TeamHead = &h
 	}

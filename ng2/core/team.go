@@ -436,3 +436,27 @@ func tagOf(b []byte) string {
 	}
 	return ""
 }
+
+// MarkStartedFromTeam : projet NON ouvert (aucun pane lisible) : les lignes dont l'agent figure dans la config de team du projet sont marquées démarrées « d'après la team » (#419) ;
+// le leader n'est jamais une ligne du registre. tc nil : lignes inchangées.
+func MarkStartedFromTeam(lines []TeamLine, tc *TeamConfig) []TeamLine {
+	if tc == nil {
+		return lines
+	}
+	for i := range lines {
+		l := &lines[i]
+		if l.Started {
+			continue
+		}
+		for _, mb := range tc.Members {
+			if mb.Name == "team-lead" {
+				continue
+			}
+			if mb.Name == l.Name || mb.Name == l.Agent || mb.AgentType == l.Agent || registryName[mb.Name] == l.Agent {
+				l.Started = true
+				break
+			}
+		}
+	}
+	return lines
+}

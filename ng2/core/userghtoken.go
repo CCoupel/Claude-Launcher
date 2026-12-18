@@ -39,9 +39,6 @@ var githubAPIBase = "https://api.github.com"
 // githubVerifyTimeout : délai de la vérification d'un PAT.
 var githubVerifyTimeout = 5 * time.Second
 
-// OAuthTTL : durée de vie d'un jeton d'utilisateur de GitHub App (sans renouvellement).
-const OAuthTTL = 8 * time.Hour
-
 // ── ScrubMessage : formes de jetons GitHub ──────────────────────────────────────────────────────────
 
 var githubTokenInTextRE = regexp.MustCompile(`(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,})`) // sans \b : « x_ghp_… » (le « _ » est un caractère de mot) est masqué aussi
@@ -50,10 +47,16 @@ var githubTokenInTextRE = regexp.MustCompile(`(?:gh[pousr]_[A-Za-z0-9_]{8,}|gith
 
 // MemToken : le jeton de la connexion, gardé en mémoire seulement. Aucune méthode de mise en forme ne rend la valeur (journaux, %v, %+v, %#v).
 type MemToken struct {
-	mu    sync.Mutex
-	val   string
-	since time.Time
+	mu      sync.Mutex
+	val     string
+	since   time.Time
+	expired bool      // preuve d'expiration : GET /user a répondu 401 pour CETTE valeur (#418)
+	expires time.Time // échéance annoncée par GitHub (en-tête github-authentication-token-expiration de GET /user), zéro si absente
+	checked time.Time // dernier contrôle (au plus un par oauthCheckEvery et par valeur)
 }
+
+// oauthCheckEvery : intervalle minimal entre deux contrôles GET /user du jeton de la connexion.
+const oauthCheckEvery = 30 * time.Minute
 
 func (m *MemToken) String() string   { return "[jeton masqué]" }
 func (m *MemToken) GoString() string { return "[jeton masqué]" }
@@ -66,7 +69,7 @@ func (m *MemToken) Offer(v string, now time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.val != v {
-		m.val, m.since = v, now
+		m.val, m.since, m.expired, m.expires, m.checked = v, now, false, time.Time{}, time.Time{}
 	}
 	return true
 }
@@ -81,15 +84,17 @@ func (m *MemToken) Get() string {
 // Clear : efface la valeur (libération de l'instance).
 func (m *MemToken) Clear() {
 	m.mu.Lock()
-	m.val, m.since = "", time.Time{}
+	m.val, m.since, m.expired, m.expires, m.checked = "", time.Time{}, false, time.Time{}, time.Time{}
 	m.mu.Unlock()
 }
 
-// OAuthState : présence, première réception et échéance (since + 8 h) ; jamais la valeur.
+// OAuthState : présence, première réception et expiration prouvée ; jamais la valeur. Aucune échéance n'est déduite de l'âge (#418) : oauth2-proxy ne
+// transmet pas l'en-tête d'expiration de GitHub, seul un 401 de GET /user prouve l'expiration.
 type OAuthState struct {
 	Present bool      `json:"present"`
 	Since   time.Time `json:"since,omitempty"`
-	Expires time.Time `json:"expires,omitempty"`
+	Expires time.Time `json:"expires,omitempty"` // échéance annoncée par GitHub (zéro : inconnue)
+	Expired bool      `json:"expired,omitempty"`
 }
 
 // State : état du jeton de la connexion.
@@ -99,7 +104,64 @@ func (m *MemToken) State() OAuthState {
 	if m.val == "" {
 		return OAuthState{}
 	}
-	return OAuthState{Present: true, Since: m.since, Expires: m.since.Add(OAuthTTL)}
+	return OAuthState{Present: true, Since: m.since, Expires: m.expires, Expired: m.expired || !m.expires.IsZero() && !time.Now().Before(m.expires)}
+}
+
+// VerifyDue : un contrôle est dû (jeton présent, pas encore déclaré expiré, dernier contrôle de plus de oauthCheckEvery) ; si oui, le prend (réserve le créneau).
+func (m *MemToken) VerifyDue(now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.val == "" || m.expired || now.Sub(m.checked) < oauthCheckEvery {
+		return false
+	}
+	m.checked = now
+	return true
+}
+
+// VerifyNow : contrôle (GET /user, 5 s) du jeton, après un VerifyDue vrai. 401 : expiré (preuve). Autre réponse ou GitHub injoignable : aucun changement
+// (jamais d'expiration déduite d'une erreur).
+func (m *MemToken) VerifyNow(ctx context.Context) {
+	tok := m.Get()
+	if tok == "" {
+		return
+	}
+	status, exp := githubUserStatus(ctx, tok)
+	m.mu.Lock()
+	if m.val == tok {
+		if status == http.StatusUnauthorized {
+			m.expired = true
+		}
+		if t, err := time.Parse("2006-01-02 15:04:05 MST", exp); err == nil {
+			m.expires = t
+		}
+	}
+	m.mu.Unlock()
+}
+
+// MarkExpired : déclare expirée la valeur courante (preuve obtenue ailleurs).
+func (m *MemToken) MarkExpired() {
+	m.mu.Lock()
+	m.expired = true
+	m.mu.Unlock()
+}
+
+// githubUserStatus : code HTTP de GET /user pour le jeton (0 : injoignable) et l'en-tête d'expiration. Aucune redirection suivie ; le jeton ne figure que dans Authorization.
+func githubUserStatus(ctx context.Context, token string) (int, string) {
+	ctx, cancel := context.WithTimeout(ctx, githubVerifyTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, githubAPIBase+"/user", nil)
+	if err != nil {
+		return 0, ""
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "claude-launcher-ng2")
+	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	if err != nil {
+		return 0, ""
+	}
+	resp.Body.Close()
+	return resp.StatusCode, strings.TrimSpace(resp.Header.Get("github-authentication-token-expiration"))
 }
 
 // AccessTokenFromHeader : valeur de X-Forwarded-Access-Token d'après ses valeurs brutes (auth.md §2). Aucune valeur : ("", "") sans audit ; plusieurs
@@ -323,7 +385,7 @@ func (s Identity) ResolveGithubToken(oauth *MemToken) (token string, src GithubT
 	}
 	if mode == GithubTokenOAuth {
 		if oauth != nil {
-			if st := oauth.State(); st.Present && time.Now().Before(st.Expires) { // expiré (8 h) : plus injecté
+			if st := oauth.State(); st.Present && !st.Expired { // expiré (401 prouvé) : plus injecté
 				return oauth.Get(), GithubSourceOAuth, nil
 			}
 		}
