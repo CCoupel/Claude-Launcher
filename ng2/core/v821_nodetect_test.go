@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -29,5 +30,26 @@ func TestV821AucunMoteurDevineSansBackendsDeclares(t *testing.T) {
 	}
 	if len(CtrBackends()) != 0 {
 		t.Errorf("backends conteneur sans déclaration : %v", CtrBackends())
+	}
+}
+
+// Registre des types : chacun est accepté par la validation, un type inconnu est refusé en listant le registre.
+func TestV821BackendTypesRegistreEtValidation(t *testing.T) {
+	ex := map[string]string{
+		"host": "  host:\n    type: host\n", "podman": "  p:\n    type: podman\n", "docker": "  d:\n    type: docker\n",
+		"ssh": "  s:\n    type: ssh\n    host: h\n", "k8s": "  k:\n    type: k8s\n    namespace: ns\n",
+	}
+	for _, typ := range BackendTypes {
+		y, ok := ex[typ]
+		if !ok {
+			t.Fatalf("type %q sans exemple : à ajouter", typ)
+		}
+		if _, err := loadBackendsData([]byte("backends:\n"+y), nil); err != nil {
+			t.Errorf("type %q refusé par la validation : %v", typ, err)
+		}
+	}
+	_, err := loadBackendsData([]byte("backends:\n  x:\n    type: inconnu\n"), nil)
+	if err == nil || !strings.Contains(err.Error(), strings.Join(BackendTypes, ", ")) {
+		t.Errorf("type inconnu : %v", err)
 	}
 }

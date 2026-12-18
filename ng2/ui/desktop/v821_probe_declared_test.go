@@ -100,3 +100,49 @@ func TestV821SondePlateformeAvecCapacite(t *testing.T) {
 		}
 	}
 }
+
+// Pour CHAQUE type connu (registre core.BackendTypes) : déclaré uniquement dans la plateforme (identité sans capacité) ou jamais déclaré → aucun état, aucun appel de moteur, aucun audit, aucun bandeau.
+func TestV821SondeTousTypesNonDeclares(t *testing.T) {
+	decl := map[string]string{
+		"host":   "  host:\n    type: host\n",
+		"podman": "  t-podman:\n    type: podman\n",
+		"docker": "  t-docker:\n    type: docker\n    host: tcp://93.184.216.35:2376\n",
+		"ssh":    "  t-ssh:\n    type: ssh\n    host: 93.184.216.36\n",
+		"k8s":    "  t-k8s:\n    type: k8s\n    namespace: ns\n",
+	}
+	name := map[string]string{"host": "host", "podman": "t-podman", "docker": "t-docker", "ssh": "t-ssh", "k8s": "t-k8s"}
+	for _, typ := range core.BackendTypes {
+		if decl[typ] == "" {
+			t.Fatalf("type « %s » du registre sans cas de test : à ajouter", typ)
+		}
+		t.Run(typ, func(t *testing.T) {
+			h := ub259Start(t) // l'identité ne déclare que « d » (docker)
+			log := filepath.Join(h.dir, "engines.log")
+			for _, bin := range []string{"podman", "kubectl", "ssh"} {
+				sc := "#!/bin/sh\necho \"" + bin + " $*\" >> \"" + log + "\"\nexit 1\n"
+				if err := os.WriteFile(filepath.Join(h.dir, bin), []byte(sc), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(core.BackendsPath(), []byte("backends:\n"+decl[typ]), 0o600); err != nil { // la plateforme le déclare, pas l'identité
+				t.Fatal(err)
+			}
+			probe3(h, 3)
+			n := name[typ]
+			if _, has := h.u.backendStatesUser()[n]; has {
+				t.Errorf("état pour un backend « %s » non déclaré par l'identité : %v", typ, h.u.backendStatesUser())
+			}
+			if b, _ := os.ReadFile(log); len(b) != 0 {
+				t.Errorf("moteur appelé pour un type non déclaré : %q", b)
+			}
+			if strings.Contains(h.auditNames(), n) {
+				t.Errorf("audit pour un type non déclaré : %s", h.auditNames())
+			}
+			for _, al := range h.u.backendAlerts() {
+				if strings.Contains(al.Kind, n) {
+					t.Errorf("bandeau pour un type non déclaré : %+v", al)
+				}
+			}
+		})
+	}
+}

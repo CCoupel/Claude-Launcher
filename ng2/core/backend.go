@@ -512,6 +512,9 @@ type backendsFile struct {
 	Hubs map[string]hubConf `yaml:"hubs"` // réglages par machine du launcher (hostname)
 }
 
+// BackendTypes : types de backend connus (registre unique : validation, messages, tests) ; aucun n'est jamais deviné ni sondé sans déclaration.
+var BackendTypes = []string{"host", "podman", "docker", "ssh", "k8s"}
+
 func BackendsPath() string { return filepath.Join(Ng2ConfigDir(), "backends.json") }
 
 // LoadBackends : backends déclarés, triés (host en premier). Sans fichier : host seul
@@ -608,7 +611,7 @@ func backendsOf(f backendsFile) ([]BackendConf, error) {
 				return nil, fmt.Errorf("backends.yaml : backend ssh %q : engine %q (podman ou docker)", n, c.Engine)
 			}
 		default:
-			return nil, fmt.Errorf("backends.yaml : backend %q de type %q non géré (host, podman, docker, ssh, k8s)", n, c.Type)
+			return nil, fmt.Errorf("backends.yaml : backend %q de type %q non géré (%s)", n, c.Type, strings.Join(BackendTypes, ", "))
 		}
 		out = append(out, c)
 	}
