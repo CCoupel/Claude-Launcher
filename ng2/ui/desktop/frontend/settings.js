@@ -1948,6 +1948,7 @@ function stPageProjet(p) {
   S['pj-aff'].appendChild(layBox); // mise en page des panes : même composant pour l'admin et l'utilisateur
   S['pj-exe'].appendChild(stBox('Exécution', ex, el('span', 'dim', '')));
   S['pj-exe'].appendChild(pjClaudeBox()); // #287 (M4 A) : boîte « Connexion claude » du projet
+  if (pj.imgRc && pj.imgRc.recreate) S['pj-exe'].appendChild(stBox('Image de base', pjRecreateBox(pj, pj.imgRc))); // #419 : changement d'image = recréation confirmée (même boîte que les options)
   { const ob = pjOptBox(pj); if (ob) S['pj-exe'].appendChild(ob); } // options du pod / conteneur (#275, M4)
   S['pj-exe'].appendChild(pjDelBox(pj, name)); // #344 : seul point d'entrée de la suppression (zone repliée, en bas de la page Exécution — GATE LOT-5)
   if (r.envTrust) { // #215 : environnement d'un dépôt cloné — état et « Revoir »
@@ -2200,6 +2201,7 @@ async function pjSave() {
   pj.saving = true; pj.res = null; stRender(); // attente visible (champs grisés) : écriture par le compagnon, sans démarrer le projet
   try { r = await call('projectApply', arg); } catch (e) { pj.saving = false; pj.res = { msg: stErrText(e) }; stRender(); return; }
   pj.saving = false;
+  if (r && r.recreate && arg.image && !arg.options) { pj.imgRc = { recreate: r.recreate, arg: Object.assign({}, arg), busy: false, err: '' }; stRender(); return; } // image : confirmation de recréation (#419)
   if (pjOptHandle(r, arg)) return; // options : refus par champ / recréation à confirmer
   if (!r.ok && ((r.env && r.env.saved) || r.colorSaved)) { // résultat partiel : env.yaml et/ou couleur écrits, la suite a échoué — relire (nouvelle date) et dire quoi
     const done = [(r.env && r.env.saved) ? 'env.json' : '', r.colorSaved ? 'config.conf (couleur / mise en page)' : ''].filter(Boolean).join(' et ');
@@ -2207,6 +2209,9 @@ async function pjSave() {
     await pjLoad();
     if (ST.pj) ST.pj.res = { msg };
     stRender(); return;
+  }
+  if (!r.ok && (r.code === 'image-rolled-back' || r.msg === 'image-rolled-back' || r.rolledBack)) { // #419 : échec, ancienne image remise en place
+    await pjLoad(); if (ST.pj) ST.pj.res = { msg: 'Image non appliquée : retour à l\'ancienne image' + (r.detail || (r.msg && r.msg !== 'image-rolled-back') ? ' — ' + (r.detail || r.msg) : '') + '.' }; stRender(); return;
   }
   if (!r.ok) {
     pj.res = r.env ? (r.env.conflict ? { conflict: true, mtime: r.env.mtime } : { problems: r.env.problems || [] }) : { msg: (r.field === 'env' ? envRefusal(r) : r.msg) || 'refusé' }; // field env : refus serveur (blockers)
@@ -2329,8 +2334,8 @@ function pjOptBox(pj) {
   return stBox(k8s ? 'Ressources et placement du pod' : 'Ressources du conteneur', body, el('span', 'dim', 'objet du projet'));
 }
 // confirmation de recréation (P27) : perdu / gardé, fermeture annoncée, jeton à usage unique renvoyé à la confirmation
-function pjRecreateBox(pj) {
-  const op = pj.opt, rc = op.recreate, name = pj.path.split(/[\\/]/).filter(Boolean).pop();
+function pjRecreateBox(pj, st) {
+  const op = st || pj.opt, rc = op.recreate, name = pj.path.split(/[\\/]/).filter(Boolean).pop();
   const b = el('div', 'pjrecreate');
   b.appendChild(el('h4', '', 'Recréer le conteneur de ' + name + ' ?'));
   const g = el('div', 'stform');
@@ -2341,12 +2346,13 @@ function pjRecreateBox(pj) {
   if (rc.changes && rc.changes.length) b.appendChild(el('p', 'note', 'Nouvelles options : ' + rc.changes.map((c) => c.key + ' ' + (c.to || '(défaut)') + (c.from ? ' (au lieu de ' + c.from + ')' : '')).join(', ') + '. En cas d\'échec, l\'ancien conteneur est remis en place.'));
   if (op.err) b.appendChild(el('p', 't-red', '✗ ' + op.err));
   const bar = el('div', 'stbar');
-  bar.append(stBtn('Annuler', () => { op.recreate = null; op.err = ''; stRender(); }),
+  bar.append(stBtn('Annuler', () => { op.recreate = null; op.err = ''; if (op.arg) pj.imgRc = null; stRender(); }),
     stBtn(rc.sessionOpen ? 'Fermer et recréer' : 'Recréer', async () => {
       if (op.busy) return; op.busy = true; op.err = ''; stRenderPage();
-      let r; try { r = await call('projectApply', { path: pj.path, options: pjOptArg(), confirm: rc.token }); } catch (e) { r = { ok: false, msg: stErrText(e) }; }
+      let r; try { r = await call('projectApply', op.arg ? Object.assign({}, op.arg, { confirm: rc.token }) : { path: pj.path, options: pjOptArg(), confirm: rc.token }); } catch (e) { r = { ok: false, msg: stErrText(e) }; }
       op.busy = false;
-      if (r && r.ok) { op.recreate = null; await pjLoad(); if (ST.pj) ST.pj.res = { saved: true, note: pjAppliedNote(r.applied), warn: '' }; stRender(); return; }
+      if (r && r.ok) { op.recreate = null; pj.imgRc = null; await pjLoad(); if (ST.pj) ST.pj.res = { saved: true, note: pjAppliedNote(r.applied), warn: '' }; stRender(); return; }
+      if (r && r.recreate) { op.recreate = r.recreate; op.err = 'nouvelle confirmation nécessaire'; stRender(); return; }
       op.err = (r && (r.msg || (r.problems && r.problems[0] && r.problems[0].msg))) || 'recréation refusée';
       stRender();
     }, 'pri'));
