@@ -2351,7 +2351,7 @@ function pjRecreateBox(pj, st) {
       if (op.busy) return; op.busy = true; op.err = ''; stRenderPage();
       let r; try { r = await call('projectApply', op.arg ? Object.assign({}, op.arg, { confirm: rc.token }) : { path: pj.path, options: pjOptArg(), confirm: rc.token }); } catch (e) { r = { ok: false, msg: stErrText(e) }; }
       op.busy = false;
-      if (r && r.ok) { op.recreate = null; pj.imgRc = null; await pjLoad(); if (ST.pj) ST.pj.res = { saved: true, note: pjAppliedNote(r.applied), warn: '' }; stRender(); return; }
+      if (r && r.ok) { op.recreate = null; pj.imgRc = null; await pjLoad(); if (ST.pj) ST.pj.res = { saved: true, note: pjAppliedNote(r.applied), warn: r.warn || '' }; stRender(); return; }
       if (r && r.recreate) { op.recreate = r.recreate; op.err = 'nouvelle confirmation nécessaire'; stRender(); return; }
       if (r && r.applied === 'image-rolled-back') { op.recreate = null; pj.imgRc = null; await pjLoad(); if (ST.pj) ST.pj.res = { msg: pjRolledBackMsg(r) }; stRender(); return; }
       op.err = (r && (r.msg || (r.problems && r.problems[0] && r.problems[0].msg))) || 'recréation refusée';
