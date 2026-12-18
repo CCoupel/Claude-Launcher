@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"time"
@@ -13,8 +14,9 @@ import (
 // est gardé 60 s par projet. Écriture d'un compagnon d'agent, de Réglages, ouverture ou fermeture : invalidation. Échec : le dernier instantané, marqué obsolète ; jamais lu : l'erreur.
 
 const (
-	snapFilesTTL = 60 * time.Second
-	snapTeamTTL  = 5 * time.Second // config de team : change à chaque démarrage ou arrêt d'un teammate (#419)
+	snapFilesTTL  = 60 * time.Second
+	snapNoTeamTTL = 30 * time.Second // projet sans team : pas de rescan de teams/ avant ce délai
+	snapTeamTTL   = 5 * time.Second  // config de team : change à chaque démarrage ou arrêt d'un teammate (#419)
 	// snapMaxStale : âge maximal du dernier instantané rendu en repli d'un échec (`stale`) ; au-delà : l'erreur, jamais un état ancien qui paraît courant.
 	snapMaxStale = 5 * time.Minute
 	// snapFailTTL : un échec de relecture est mémorisé (hors dernier bon instantané) : les lecteurs concurrents ne retentent pas chacun un exec quand le compagnon est HS.
@@ -37,6 +39,7 @@ type snapCache struct {
 	ttl   time.Duration // durée de validité (snapFilesTTL pour les fichiers, snapTeamTTL pour la team)
 	fetch func(ctx context.Context, cat, proj string) (core.ProjectSnapshot, error)
 	now   func() time.Time
+	onInv func(cat, proj string) // appelé par Invalidate ("", "" : tous) — oublie ce qui est mémorisé hors du cache
 	mu    sync.Mutex
 	m     map[string]*snapEntry
 }
@@ -131,6 +134,9 @@ func (c *snapCache) Get(ctx context.Context, cat, proj string) (core.ProjectSnap
 
 // Invalidate : le prochain Get relit ; l'ancien instantané n'est plus jamais rendu, même en repli. Ne bloque jamais (aucun verrou de fetch).
 func (c *snapCache) Invalidate(cat, proj string) {
+	if c.onInv != nil {
+		c.onInv(cat, proj)
+	}
 	e := c.entry(cat, proj)
 	e.sm.Lock()
 	e.gen++
@@ -142,6 +148,9 @@ func (c *snapCache) Invalidate(cat, proj string) {
 // InvalidateAll : tous les projets (ouverture, fermeture, création, suppression…). Les entrées au repos sont purgées (un projet disparu n'y reste pas) ; une entrée dont une lecture est en cours est gardée
 // (invalidée) : deux lectures concurrentes du même projet ne coexistent jamais (même verrou de lecture).
 func (c *snapCache) InvalidateAll() {
+	if c.onInv != nil {
+		c.onInv("", "")
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for k, e := range c.m {
@@ -212,10 +221,19 @@ func (u *userSpace) teamCacheOf(backend string, e core.Engine) *snapCache {
 	}
 	c := u.teams[backend]
 	if c == nil {
-		c = newSnapCache(func(ctx context.Context, cat, proj string) (core.ProjectSnapshot, error) {
-			tc, err := e.FindProjectTeam(ctx, cat, proj)
-			return core.ProjectSnapshot{Team: tc}, err
-		}, time.Now)
+		fetch, forget := newTeamFetch(time.Now, e.FindProjectTeamNamed, func(ctx context.Context, team string) (*core.TeamConfig, error) {
+			b, err := e.ReadTeamConfig(ctx, team)
+			if err != nil {
+				return nil, err
+			}
+			var tc core.TeamConfig
+			if json.Unmarshal(b, &tc) != nil {
+				return nil, errors.New("config de team illisible")
+			}
+			return &tc, nil
+		})
+		c = newSnapCache(fetch, time.Now)
+		c.onInv = forget
 		c.ttl = snapTeamTTL
 		u.teams[backend] = c
 	}
@@ -258,4 +276,60 @@ func decorateTeam(lines []core.TeamLine, tm []core.Teammate, tpl string, tc *cor
 		lines = core.MarkStartedFromTeam(lines, tc)
 	}
 	return core.ApplyTeamHead(lines, tpl)
+}
+
+// newTeamFetch : la lecture de la team d'un projet. Le dossier de team trouvé est MÉMORISÉ par projet : les relectures suivantes lisent ce seul fichier (un exec court) au lieu de rescanner
+// tout teams/ (coût que l'instantané #398 supprime) ; introuvable, changé de projet ou invalidé → nouveau scan. scan : FindProjectTeamNamed ; read : ReadTeamConfig décodé.
+func newTeamFetch(now func() time.Time, scan func(ctx context.Context, cat, proj string) (*core.TeamConfig, string, error), read func(ctx context.Context, team string) (*core.TeamConfig, error)) (fetch func(ctx context.Context, cat, proj string) (core.ProjectSnapshot, error), forget func(cat, proj string)) {
+	var mu sync.Mutex
+	names := map[string]string{}
+	none := map[string]time.Time{} // projets sans team : pas de rescan avant snapNoTeamTTL (un changement de panes ou une invalidation l'oublie)
+	key := func(cat, proj string) string { return cat + "/" + proj }
+	fetch = func(ctx context.Context, cat, proj string) (core.ProjectSnapshot, error) {
+		mu.Lock()
+		team := names[key(cat, proj)]
+		nt, noTeam := none[key(cat, proj)]
+		mu.Unlock()
+		if noTeam && now().Sub(nt) < snapNoTeamTTL {
+			return core.ProjectSnapshot{}, nil
+		}
+		if team != "" {
+			if tc, err := read(ctx, team); err == nil && tc.LeaderCwd() == core.UserProjectDir(cat, proj) {
+				return core.ProjectSnapshot{Team: tc}, nil
+			}
+			mu.Lock()
+			delete(names, key(cat, proj))
+			mu.Unlock()
+		}
+		tc, found, err := scan(ctx, cat, proj)
+		if err == nil && found == "" {
+			mu.Lock()
+			if len(none) >= snapMaxEntry {
+				none = map[string]time.Time{}
+			}
+			none[key(cat, proj)] = now()
+			mu.Unlock()
+		}
+		if err == nil && found != "" {
+			mu.Lock()
+			delete(none, key(cat, proj))
+			if len(names) >= snapMaxEntry {
+				names = map[string]string{}
+			}
+			names[key(cat, proj)] = found
+			mu.Unlock()
+		}
+		return core.ProjectSnapshot{Team: tc}, err
+	}
+	forget = func(cat, proj string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if cat == "" && proj == "" {
+			names, none = map[string]string{}, map[string]time.Time{}
+			return
+		}
+		delete(names, key(cat, proj))
+		delete(none, key(cat, proj))
+	}
+	return fetch, forget
 }

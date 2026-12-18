@@ -259,3 +259,47 @@ func TestV821CacheTeamTTL5s419(t *testing.T) {
 		t.Errorf("invalidation sans relecture : %d", calls.Load())
 	}
 }
+
+// Le dossier de team trouvé est mémorisé par projet : N rafraîchissements = 1 scan ; invalidation → nouveau scan ; projet sans team : pas de rescan avant le délai.
+func TestV821TeamMemoriseUnSeulScan419(t *testing.T) {
+	var scans, reads atomic.Int32
+	dir := core.UserProjectDir("c", "p")
+	tc := &core.TeamConfig{Members: []core.TeamMember{{Name: "team-lead", Cwd: dir}}}
+	clk := &clock821{time.Unix(1_800_000_000, 0)}
+	fetch, forget := newTeamFetch(clk.now, func(context.Context, string, string) (*core.TeamConfig, string, error) {
+		scans.Add(1)
+		return tc, "equipe", nil
+	}, func(context.Context, string) (*core.TeamConfig, error) { reads.Add(1); return tc, nil })
+	sc := newSnapCache(fetch, clk.now)
+	sc.ttl, sc.onInv = snapTeamTTL, forget
+	for i := 0; i < 6; i++ {
+		if s, _, err := sc.Get(context.Background(), "c", "p"); err != nil || s.Team == nil {
+			t.Fatalf("lecture %d : %v", i, err)
+		}
+		clk.advance(snapTeamTTL + time.Second) // le cache de team expire : relecture
+	}
+	if scans.Load() != 1 || reads.Load() != 5 {
+		t.Fatalf("%d scans (1 attendu), %d lectures de la team mémorisée (5 attendues)", scans.Load(), reads.Load())
+	}
+	sc.Invalidate("c", "p")
+	sc.Get(context.Background(), "c", "p")
+	if scans.Load() != 2 {
+		t.Errorf("invalidation sans nouveau scan : %d", scans.Load())
+	}
+	// sans team : un seul scan pendant le délai
+	var n2 atomic.Int32
+	fetch2, forget2 := newTeamFetch(clk.now, func(context.Context, string, string) (*core.TeamConfig, string, error) {
+		n2.Add(1)
+		return nil, "", nil
+	},
+		func(context.Context, string) (*core.TeamConfig, error) { return nil, errors.New("absente") })
+	sc2 := newSnapCache(fetch2, clk.now)
+	sc2.ttl, sc2.onInv = snapTeamTTL, forget2
+	for i := 0; i < 4; i++ {
+		sc2.Get(context.Background(), "c", "q")
+		clk.advance(snapTeamTTL + time.Second)
+	}
+	if n2.Load() != 1 {
+		t.Errorf("projet sans team : %d scans en %d s (1 attendu)", n2.Load(), 4*int(snapTeamTTL/time.Second+1))
+	}
+}

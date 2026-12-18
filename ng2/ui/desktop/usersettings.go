@@ -354,7 +354,7 @@ func (u *userSpace) imageChange(e core.Engine, p core.UserProject, confirm, oldI
 		res["applied"] = "image-rolled-back"
 	}
 	if errors.Is(err, core.ErrImageNotRestored) {
-		res["restoreFailed"] = true // l'ancienne image n'a pas pu être rétablie : écart signalé
+		res["applied"], res["restoreFailed"] = "image-restore-failed", true // l'ancienne image n'a pas pu être rétablie : écart signalé
 	}
 	if wres != nil && wres["ok"] == true { // l'écriture est faite : retour à l'ancien contenu, et à son sceau seulement s'il l'avait
 		if rerr := u.restoreEnv(e, p, base, out, tpl, tplName, sealKey); rerr != nil {

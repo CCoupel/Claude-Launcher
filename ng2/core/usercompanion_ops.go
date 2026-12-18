@@ -1229,37 +1229,43 @@ printf '@@END\n'`
 // FindProjectTeam : la team du projet (cat, name) — la plus récemment modifiée dont le leader a pour cwd le dossier du projet dans le conteneur —, lue par le compagnon (UN exec, #419).
 // Aucune team : (nil, nil). Compagnon indisponible ou sortie illisible : erreur (jamais « pas de team » inventé).
 func (e Engine) FindProjectTeam(ctx context.Context, cat, name string) (*TeamConfig, error) {
+	tc, _, err := e.FindProjectTeamNamed(ctx, cat, name)
+	return tc, err
+}
+
+// FindProjectTeamNamed : FindProjectTeam + le nom du dossier de la team trouvée (mémorisable : ReadTeamConfig le relit sans rescanner).
+func (e Engine) FindProjectTeamNamed(ctx context.Context, cat, name string) (*TeamConfig, string, error) {
 	if ValidUserProjectName(cat) != "" || ValidUserProjectName(name) != "" {
-		return nil, errors.New("nom de projet invalide")
+		return nil, "", errors.New("nom de projet invalide")
 	}
 	uid, gid := e.B.runAs()
 	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", teamsScanSrc, "sh", "PROJETS/"+cat+"/"+name)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	return pickProjectTeam(out, UserProjectDir(cat, name))
 }
 
 // pickProjectTeam : la première team (la plus récente) de la sortie de teamsScanSrc dont le leader est dans dir.
-func pickProjectTeam(out []byte, dir string) (*TeamConfig, error) {
+func pickProjectTeam(out []byte, dir string) (*TeamConfig, string, error) {
 	bad := errors.New("configs de team illisibles")
 	rest := out
 	for {
 		if bytes.Equal(rest, []byte("@@END\n")) {
-			return nil, nil
+			return nil, "", nil
 		}
 		line, tail, ok := bytes.Cut(rest, []byte("\n"))
 		f := strings.Fields(string(line))
 		if !ok || len(f) != 3 || f[0] != "@@T" || !userSegRE.MatchString(f[1]) {
-			return nil, bad
+			return nil, "", bad
 		}
 		n, err := strconv.Atoi(f[2])
 		if err != nil || n < 0 || n > companionMaxFile || len(tail) < n+1 || tail[n] != '\n' {
-			return nil, bad
+			return nil, "", bad
 		}
 		var tc TeamConfig
 		if json.Unmarshal(tail[:n], &tc) == nil && path.Clean(tc.LeaderCwd()) == path.Clean(dir) && tc.LeaderCwd() != "" {
-			return &tc, nil
+			return &tc, f[1], nil
 		}
 		rest = tail[n+1:]
 	}

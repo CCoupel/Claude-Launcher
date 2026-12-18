@@ -136,6 +136,13 @@ func TestV821ImageK8sImageActuelleInconnue419(t *testing.T) {
 	if err == nil || errors.Is(err, ErrImageRolledBack) || wrote || strings.Contains(calls419(dir), "patch") {
 		t.Fatalf("refus attendu sans effet : %v, écriture %v\n%s", err, wrote, calls419(dir))
 	}
+	// le jeton n'a pas été consommé : l'image actuelle redevenue lisible, le même jeton sert
+	if werr := os.WriteFile(filepath.Join(dir, "image"), []byte("docker.io/library/debian:12"), 0o644); werr != nil {
+		t.Fatal(werr)
+	}
+	if err := e.ApplyImageChange("cat", "proj", "", newI, tok, true, true, nil, nil); err != nil {
+		t.Errorf("jeton consommé par le refus : %v", err)
+	}
 }
 
 // Délai dépassé : retour arrière dit avec la borne ; double échec (re-patch refusé) : ErrImageNotRestored, jamais « rétablie ».
@@ -157,7 +164,7 @@ func TestV821ImageK8sDelaiEtDoubleEchec419(t *testing.T) {
 	}
 	tok, _ = e.ImageChangeToken("cat", "proj", slow)
 	err = e.ApplyImageChange("cat", "proj", oldI, slow, tok, true, true, nil, nil)
-	if !errors.Is(err, ErrImageNotRestored) || errors.Is(err, ErrImageRolledBack) {
+	if !errors.Is(err, ErrImageNotRestored) || errors.Is(err, ErrImageRolledBack) { // (le champ `applied` de la réponse est testé côté ui/desktop)
 		t.Fatalf("écart « non rétablie » attendu : %v", err)
 	}
 }
