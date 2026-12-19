@@ -192,8 +192,8 @@ func TestCompanionDefIndependanteDesProjets(t *testing.T) {
 // sur les projets existants) et le compagnon inclut UserToolsEssential À L'OCTET PRÈS.
 func TestUserBootstrapScriptEmpreinteInchangee(t *testing.T) {
 	want := map[[2]int]string{
-		{1000, 1000}: "6b9f7f6ede1ac7073b4519359c49c051d14a41280c70a82a3381ce0f55745360",
-		{4242, 4343}: "a69c030687909454d84da7ad74d38f268842aed50b4e4c51a4f8cda4fa48444b",
+		{1000, 1000}: "3ee7afa0be9b0d69a083d1997122dc76e36f4c61f16d92b0039cd6f0ec5a1272",
+		{4242, 4343}: "176abd1f5ff8a427b2f8c2d79217191549166374f3095220e2a6731a9568f0c2",
 	}
 	for k, w := range want {
 		if got := fmt.Sprintf("%x", sha256.Sum256([]byte(UserBootstrapScript(k[0], k[1])))); got != w {

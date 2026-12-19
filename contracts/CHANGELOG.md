@@ -2,6 +2,10 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261219b] — v8.2.2 : `+` final admis dans les noms de paquets (#426)
+
+- **[CHANGED]** `user-backends.md` (nom de paquet, profil strict) : motif `^[A-Za-z0-9]([A-Za-z0-9._+-]{0,98}[A-Za-z0-9+])?$` ; un `+` final est admis (`libstdc++`), `.` `_` `-` finaux restent refusés. Assouplissement, aucun BREAKING.
+
 ## [20261218b] — v8.2.1 : détection automatique des backends supprimée (#421) — LOT-2.2
 
 - **[CHANGED]** `backends.json` (`loadBackendsData`) : une première installation **sans** `backends.json` n'a plus de backend conteneur détecté dans le PATH (docker/podman) ; seul `host` est implicite. Un backend docker/podman/k8s doit être déclaré. Règle : tous types, trois états. Mode pod inchangé (k8s implicite). Changement de comportement visible à l'installation, pas de champ modifié : aucun BREAKING de schéma.

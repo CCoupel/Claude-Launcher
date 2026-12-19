@@ -31,7 +31,7 @@ const MaxUserPackages = 64
 var pkgManagerAlias = map[string]string{"apt": "apt", "apk": "apk", "dnf": "dnf", "zypper": "zypper", "yum": "dnf", "microdnf": "dnf"}
 
 // pkgNameStrict : nom de paquet d'un utilisateur — liste fermée.
-var pkgNameStrict = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9+._-]{0,98}[A-Za-z0-9])?$`)
+var pkgNameStrict = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9+._-]{0,98}[A-Za-z0-9+])?$`)
 
 // PkgParsed : résultat de ParsePackages.
 type PkgParsed struct {
@@ -135,7 +135,7 @@ func parseOnePkg(w, forceMgr string, profile PkgProfile, add func(string), warns
 		return fmt.Errorf("packages : « %s » : nom de paquet vide", clip(w))
 	}
 	if profile == PkgStrict && !pkgNameStrict.MatchString(name) {
-		return fmt.Errorf("packages : « %s » : nom de paquet invalide (lettres, chiffres, + . _ - ; pas d'option, de version ni d'architecture)", clip(w))
+		return fmt.Errorf("packages : « %s » : nom de paquet invalide (lettres, chiffres, + . _ - ; pas de . _ - final, pas d'option, de version ni d'architecture)", clip(w))
 	}
 	if profile == PkgStrict {
 		for _, x := range []string{".deb", ".rpm", ".apk"} {

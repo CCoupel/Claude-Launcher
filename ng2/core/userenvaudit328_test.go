@@ -196,22 +196,22 @@ func short328(calls string) string {
 	return strings.Join(k, "\n")
 }
 
-// Nom strict : le DERNIER caractère est alphanumérique (« a. », « a_ », « a- », « a+ » refusés ; « a.b », « a_b », « a+b » admis) — Go (ParsePackages) ET script (revalidation).
+// Nom strict : le DERNIER caractère est alphanumérique ou « + » (« a. », « a_ », « a- » refusés ; « a+ », « libx++ », « a.b », « a_b », « a+b » admis, #426) — Go (ParsePackages) ET script (revalidation).
 func TestPackageNameLastCharAlnum328(t *testing.T) {
-	for _, bad := range []string{"a.", "a_", "a-", "a+", "ab.", "libx++", "x_"} {
+	for _, bad := range []string{"a.", "a_", "a-", "ab.", "x_", "-foo"} {
 		if _, _, err := pp328([]string{bad}, nil, PkgStrict); err == nil {
 			t.Errorf("ParsePackages : %q accepté", bad)
 		}
 	}
-	for _, good := range []string{"a.b", "a_b", "a+b", "a-b", "libstdc++6", "x1", "7zip"} {
+	for _, good := range []string{"a.b", "a_b", "a+b", "a-b", "libstdc++6", "x1", "7zip", "a+", "libx++", "foo+", "g++", "libstdc++"} {
 		if _, _, err := pp328([]string{good}, nil, PkgStrict); err != nil {
 			t.Errorf("ParsePackages : %q refusé : %v", good, err)
 		}
 	}
-	repo := `case "$1" in pkgnames) printf 'a.b\na_b\na+b\njq\n' ;; *) exit 0 ;; esac; exit 0`
+	repo := `case "$1" in pkgnames) printf 'a.b\na_b\na+b\na+\njq\n' ;; *) exit 0 ;; esac; exit 0`
 	r := run328{pkgs: "a. a_ a- a+ a.b a_b a+b", fakes: map[string]string{"apt-cache": repo}}.do(t)
 	names, _ := installed328(t, r)
-	eq328(t, "mots passés à apt-get par le script (derniers caractères non alphanumériques refusés)", names, "a.b", "a_b", "a+b")
+	eq328(t, "mots passés à apt-get par le script (dernier « . », « _ », « - » refusés ; « + » admis)", names, "a+", "a.b", "a_b", "a+b")
 	// refus NOMMÉ « nom invalide » (Go : message citant l'entrée ; script : ligne du journal)
 	for _, bad := range []string{"a.", "a_"} {
 		_, _, err := pp328([]string{bad}, nil, PkgStrict)
