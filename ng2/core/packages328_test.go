@@ -81,8 +81,7 @@ func TestParsePackages328StrictRefusals(t *testing.T) {
 		{"-o", ""},
 		{"--allow-unauthenticated", ""},
 		{"foo-", ""}, // « - » final : suffixe « retirer » d'apt
-		{"foo+", ""}, // « + » final : suffixe « installer »
-		{"g++", ""},
+		{"+foo", ""}, // « + » initial refusé ; le « + » final est admis depuis #426 (libstdc++, g++)
 		{"/tmp/x.deb", ""},
 		{"./x.deb", ""},
 		{"http://x/y.deb", ""},
