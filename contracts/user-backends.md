@@ -1721,8 +1721,8 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
         sert à plusieurs images), ligne au journal du démarrage ;
       - `zypper:` est admis (configuration portable) mais aucune image d'utilisateur à `zypper` n'est prise en charge :
         l'entrée y est toujours ignorée ;
-      - **nom (profil strict, utilisateur)** : `^[A-Za-z0-9]([A-Za-z0-9._+-]{0,98}[A-Za-z0-9])?$` (identique dans `packages.go` et le script, `grep -E`), **jamais terminé par
-        `-` ou `+`** (suffixes « retirer » / « installer » d'`apt`) ni par `.deb`, `.rpm`, `.apk` (fichier de paquet, refus
+      - **nom (profil strict, utilisateur)** : `^[A-Za-z0-9]([A-Za-z0-9._+-]{0,98}[A-Za-z0-9+])?$` (identique dans `packages.go` et le script, `grep -E`), **jamais terminé par
+        `.`, `_` ou `-`** (un `+` final est admis, ex. `libstdc++` : #426) ni par `.deb`, `.rpm`, `.apk` (fichier de paquet, refus
         nommé), sans `=` `:` `/` `*` `?` `@` `~` ni espace : aucune
         version, architecture, chemin, URL, groupe, motif ni option. 64 entrées au plus après fusion ;
       - **entrée avec une espace** (ex. la chaîne `apt:gh tot titi`) : **refusée** pour l'utilisateur, « `apt:gh tot

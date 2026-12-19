@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
+## [8.2.2] — en cours
+
+### Fixed
+
+- **Paquets dont le nom finit par `+` (#426)** : un nom comme `libstdc++` est admis dans `packages` ; les noms terminés par `.`, `_` ou `-` restent refusés.
+
 ## [8.2.1] — publié 2026-12-18
 
 ### Changed

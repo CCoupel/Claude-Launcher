@@ -297,7 +297,7 @@ const userEnvPkgsTpl = `  pk=""; np=0; seen=" "; unk=""; set -f
     case $p in ''|apt|apk|dnf|zypper|yum|microdnf) ;; *) echo "paquet refusé (gestionnaire inconnu) : $w" >> "$L"; continue ;; esac
     case $p in yum|microdnf) p=dnf ;; esac
     case $n in *.deb|*.rpm|*.apk|*.DEB|*.RPM|*.APK) echo "paquet refusé (fichier de paquet, pas un nom) : $w" >> "$L"; continue ;; esac
-    if ! printf %s "$n" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9+._-]{0,98}[A-Za-z0-9])?$'; then echo "paquet refusé (nom invalide) : $w" >> "$L"; continue; fi
+    if ! printf %s "$n" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9+._-]{0,98}[A-Za-z0-9+])?$'; then echo "paquet refusé (nom invalide) : $w" >> "$L"; continue; fi
     case "$p" in
       '') ;;
       "$PM") ;;
