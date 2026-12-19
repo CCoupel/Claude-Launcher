@@ -765,7 +765,7 @@ Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backen
 - **Changement d'image d'un projet** : une confirmation est demandée si la session est ouverte. En cas d'échec, l'ancienne
   image est rétablie automatiquement.
 
-- **Environnements** : QUALIF en 8.2.1.x ; claude-prod en 8.2.1 (rév. 8, 2026-12-19, `auth.passAccessToken=true`) ;
+- **Environnements** : QUALIF en 8.2.1.x ; claude-prod en 8.2.2 (rév. 9, 2026-12-19, `auth.passAccessToken=true`, 0 s de coupure) ;
   l'ancienne PROD (7.2) n'est pas touchée.
 
 **Première installation sans `backends.json`** : seul le backend `host` est disponible. Les docker et podman présents dans
