@@ -203,7 +203,7 @@ flowchart TB
 | Secret | Où il est rangé | Qui le fournit | Transmis aux sessions |
 |---|---|---|---|
 | PAT GitHub | coffre de l'espace (`vault/_github/token`, `0600`, en clair) | l'utilisateur, vérifié auprès de GitHub avant enregistrement | `GH_TOKEN` et `GITHUB_PERSONAL_ACCESS_TOKEN`, pour `gh` et `git` |
-| Jeton GitHub de connexion (mode `oauth`) | **mémoire seulement** | la connexion GitHub (en-tête de l'authentification) | idem, valable 8 h |
+| Jeton GitHub de connexion (mode `oauth`) | **mémoire seulement** | la connexion GitHub (en-tête de l'authentification) | idem, expiré seulement sur preuve (401 de GitHub, #418) |
 | Jeton `claude setup-token` | coffre (`vault/_claude/token`, `0600`, en clair) | l'utilisateur, vérifié à l'enregistrement | `CLAUDE_CODE_OAUTH_TOKEN` |
 | Identifiants des backends | coffre de l'espace (kubeconfig, TLS) | l'utilisateur | jamais aux sessions |
 | Variables `EXTRA_ENVS` et `env:` | configuration de l'espace ; `env:` du projet dans son `env.yaml` | l'utilisateur ou le dépôt | oui, pour les noms autorisés |

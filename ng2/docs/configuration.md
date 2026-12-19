@@ -946,7 +946,7 @@ Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres
   une question puis une confirmation. **F5** ne se lance pas deux fois à la fois.
 - **Plafonds** : nombre de projets (`users.maxProjects`, défaut 30) et de terminaux ou lectures simultanés (40 par utilisateur).
 - **Jeton GitHub** (page Launcher, boîte GitHub) : un **PAT** (recommandé pour les sessions longues) ou le jeton de la connexion
-  (mode `oauth`, valable 8 h, gardé en mémoire seulement). Le PAT est vérifié avant enregistrement ; son état (empreinte, compte,
+  (mode `oauth`, gardé en mémoire seulement, expiré seulement sur preuve : 401 de GitHub, #418). Le PAT est vérifié avant enregistrement ; son état (empreinte, compte,
   expiration) s'affiche, sa valeur jamais. Le jeton est injecté dans les sessions de vos projets : `gh`, `git` https et les
   milestones fonctionnent. Si `gh` manque dans l'image, ou si tmux est antérieur à 3.2, un bandeau orange le signale et le projet
   s'ouvre quand même. Le mode `oauth` exige une GitHub App installée sur vos dépôts.
