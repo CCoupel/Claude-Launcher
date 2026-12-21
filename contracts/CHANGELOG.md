@@ -2,6 +2,11 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261221] — v8.2.3 : réglage par projet « aucun jeton claude » (hotfix)
+
+- **[NEW]** `desktop-dispatch.md` / `user-backends.md` §8, §11 : méthode `projectClaudeNoTokenSet {path, on}` (classe projet) ; `projectClaudeTokenStatus` gagne `noToken: bool`. Marqueur `_claude/projects/<pid>/notoken`. Défaut faux : aucun BREAKING, additif.
+- **[CHANGED]** `user-backends.md` §8 : résolution du jeton claude d'un projet, étape 0 « réglage `noToken` → aucun jeton » ; exclusion mutuelle avec le jeton propre du projet.
+
 ## [20261219b] — v8.2.2 : `+` final admis dans les noms de paquets (#426)
 
 - **[CHANGED]** `user-backends.md` (nom de paquet, profil strict) : motif `^[A-Za-z0-9]([A-Za-z0-9._+-]{0,98}[A-Za-z0-9+])?$` ; un `+` final est admis (`libstdc++`), `.` `_` `-` finaux restent refusés. Assouplissement, aucun BREAKING.

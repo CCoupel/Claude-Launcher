@@ -2837,7 +2837,7 @@ function pjclView(st) {
   st = st || {};
   const src = PJCL_SRC[st.source] ? st.source : (st.set ? 'project' : 'none');
   const since = st.since ? new Date(st.since) : null, valid = !!since && !isNaN(since.getTime());
-  return { src, label: PJCL_SRC[src][0], tone: PJCL_SRC[src][1], set: !!st.set, unreadable: !!st.unreadable, sha: st.sha256 || '', since: valid ? since : null };
+  return { noToken: !!st.noToken, src, label: st.noToken ? 'aucun (connexion /login)' : PJCL_SRC[src][0], tone: st.noToken ? 't-orange' : PJCL_SRC[src][1], set: !!st.set, unreadable: !!st.unreadable, sha: st.sha256 || '', since: valid ? since : null };
 }
 async function pjclLoad() {
   const C = ST.pjcl, path = C.path;
@@ -2888,6 +2888,7 @@ function pjClaudeBox() {
   send.disabled = !!C.busy;
   i.addEventListener('keydown', (e) => { if (e.key === 'Enter') send.click(); });
   w.append(el('span', 'ghfield'), i, send); w.firstChild.append(eye);
+  i.disabled = v.noToken; send.disabled = send.disabled || v.noToken;
   const used = el('span', ''); used.append(el('span', v.tone, v.label));
   if (v.src === 'project' && v.sha) used.append(' · empreinte ' + v.sha + (v.since ? ' · enregistré le ' + ghDay(v.since) : ''));
   else if (v.src === 'user' && C.user && C.user.sha) used.append(' · empreinte ' + C.user.sha + (C.user.since && !isNaN(C.user.since.getTime()) ? ' · collé le ' + ghDay(C.user.since) : ''));
@@ -2897,7 +2898,10 @@ function pjClaudeBox() {
     hint.appendChild(stBtn('Supprimer', () => pjclAct(async (c) => { const r = await call('projectClaudeTokenDelete', { path: c.path }); c.res = r && r.ok === false ? { err: r.msg || 'suppression refusée' } : { ok: 'Jeton claude du projet supprimé (retour à ton jeton de Mes paramètres).' }; }), 'danger'));
   } else if (C.st.error) hint.textContent = 'état du jeton du projet inconnu : lecture du coffre en échec (voir ci-dessous).';
   else hint.textContent = 'aucun jeton propre : les sessions de ce projet utilisent ' + (v.src === 'user' ? 'ton jeton (Mes paramètres)' : v.src === 'hub' ? 'les identifiants du poste (hub)' : 'aucun jeton : claude demandera /login') + '.';
-  const f = stForm([['Jeton utilisé', used, 'ordre : ce projet › ton jeton (Mes paramètres) › poste (identifiants du hub) › aucun'], ['Jeton claude du projet', w, ''], ['', hint, ''],
+  const nt = el('input'); nt.type = 'checkbox'; nt.id = 'pjf-claude-notoken'; nt.checked = v.noToken; nt.disabled = !!C.busy;
+  nt.addEventListener('change', () => { const on = nt.checked; pjclAct(async (c) => { const r = await call('projectClaudeNoTokenSet', { path: c.path, on }); c.res = !r || r.ok === false ? { err: (r && r.msg) || 'réglage refusé' } : { ok: on ? 'Aucun jeton claude transmis à ce projet : relance claude (/exit puis claude) puis tape /login. Son jeton propre éventuel a été supprimé.' : 'Jeton claude de nouveau transmis à ce projet (à la relance de claude).' }; }); });
+  const ntLab = el('label', ''); ntLab.append(nt, ' Ne pas transmettre de jeton à claude (forcer /login)');
+  const f = stForm([['Jeton utilisé', used, 'ordre : ce projet › ton jeton (Mes paramètres) › poste (identifiants du hub) › aucun'], ['Jeton claude du projet', w, ''], ['', hint, ''], ['Connexion', ntLab, 'pour l\'extension Chrome, qui exige /login ; supprime le jeton propre du projet et lui retire aussi ton jeton'],
     ['', el('span', 'dim', 'Sur ton poste : claude setup-token, puis colle le jeton (sk-ant-oat01-…). Il vaut environ 1 an ; regénérer un jeton révoque le précédent. Prioritaire sur ton jeton pour ce projet seulement ; supprimé avec le projet, déplacé avec lui ; stocké chiffré dans ton coffre (#279).'), '']]);
   f.classList.add('ghform'); body.appendChild(f);
   if (C.st.error) body.appendChild(el('div', 'fe err', '✗ lecture du jeton du projet impossible : ' + String(C.st.error))); // texte du serveur, jamais une valeur

@@ -24,7 +24,9 @@ const (
 	claudeVaultDir  = "_claude"
 	claudeTokenFile = "token"
 	claudeMetaFile  = "meta.json"
-	maxClaudeToken  = 512
+	// claudeNoTokenFile : marqueur (projet seulement) « ne transmettre AUCUN jeton claude à ce projet » — claude y demande /login (hotfix v8.2.3).
+	claudeNoTokenFile = "notoken"
+	maxClaudeToken    = 512
 	// ClaudeTokenOld : âge à partir duquel le jeton est dit « à renouveler » (valable environ 1 an).
 	ClaudeTokenOld = 11 * 30 * 24 * time.Hour
 )
@@ -269,12 +271,70 @@ func (s ClaudeStore) ClaudeTokenSet(ctx context.Context, token string, w SecretW
 		if err := vaultWriteFile(s.vaultDir, filepath.Join(d, claudeTokenFile), []byte(token+"\n"), true); err != nil {
 			return err
 		}
+		if s.proj != nil { // exclusion mutuelle : un jeton propre au projet remplace « aucun jeton »
+			if rerr := os.Remove(filepath.Join(d, claudeNoTokenFile)); rerr != nil && !os.IsNotExist(rerr) {
+				return rerr
+			}
+		}
 		return vaultWriteFile(s.vaultDir, filepath.Join(d, claudeMetaFile), meta, true)
 	})
 	if err != nil {
 		return time.Time{}, vaultWriteErr(err, "écriture du jeton claude impossible")
 	}
 	return since, nil
+}
+
+// NoToken : le projet est réglé « aucun jeton claude » (marqueur présent, fichier ordinaire). Toujours faux hors coffre de projet ou en cas d'erreur de lecture.
+func (s ClaudeStore) NoToken() bool {
+	if s.proj == nil {
+		return false
+	}
+	d, err := s.claudeVault(false)
+	if err != nil {
+		return false
+	}
+	st, err := os.Lstat(filepath.Join(d, claudeNoTokenFile))
+	return err == nil && st.Mode().IsRegular()
+}
+
+// SetNoToken : pose (on) ou retire le réglage « aucun jeton claude » du projet. Poser le réglage supprime le jeton propre du projet (exclusion mutuelle) ;
+// le jeton de l'utilisateur n'est plus transmis à ce projet. Idempotent. Refusé hors coffre de projet.
+func (s ClaudeStore) SetNoToken(on bool, w SecretWrite) error {
+	if s.proj == nil {
+		return errors.New("réglage réservé à un projet")
+	}
+	d, err := s.claudeVault(on)
+	if err != nil {
+		return err
+	}
+	action := "notoken-unset"
+	if on {
+		action = "notoken-set"
+	}
+	if err := journalSecret("_claude", s.journalName(), action, "", w.Source, w.User); err != nil {
+		return err
+	}
+	err = WithFileLock(filepath.Join(s.vaultDir, vaultLockName), func() error {
+		if on {
+			for _, n := range []string{claudeTokenFile, claudeMetaFile} {
+				if rerr := os.Remove(filepath.Join(d, n)); rerr != nil && !os.IsNotExist(rerr) {
+					return errors.New("suppression du jeton du projet impossible")
+				}
+			}
+			return vaultWriteFile(s.vaultDir, filepath.Join(d, claudeNoTokenFile), []byte{}, true)
+		}
+		if rerr := os.Remove(filepath.Join(d, claudeNoTokenFile)); rerr != nil && !os.IsNotExist(rerr) {
+			return rerr
+		}
+		if os.Remove(d) == nil { // vide : retiré, ainsi que « projects » s'il l'est aussi
+			_ = os.Remove(filepath.Dir(d))
+		}
+		return nil
+	})
+	if err != nil {
+		return vaultWriteErr(err, "écriture du réglage claude du projet impossible")
+	}
+	return nil
 }
 
 // ClaudeTokenDelete : supprime le jeton et sa fiche.
@@ -324,6 +384,9 @@ func (s Identity) ClaudeProjectDelete(backend, cat, name string, w SecretWrite) 
 	if _, serr := os.Lstat(d); serr != nil {
 		return nil
 	}
+	if rerr := os.Remove(filepath.Join(d, claudeNoTokenFile)); rerr != nil && !os.IsNotExist(rerr) { // le réglage « aucun jeton » disparaît avec le projet
+		return errors.New("suppression impossible")
+	}
 	return st.ClaudeTokenDelete(w)
 }
 
@@ -347,10 +410,24 @@ func (s Identity) ClaudeProjectMove(oldBackend, oldCat, oldName, newBackend, new
 		if err != nil {
 			return err
 		}
-		if _, serr := os.Lstat(filepath.Join(td, claudeTokenFile)); serr == nil {
-			return errors.New("un jeton claude existe déjà pour le projet de destination")
+		for _, n := range []string{claudeTokenFile, claudeNoTokenFile} {
+			if _, serr := os.Lstat(filepath.Join(td, n)); serr == nil {
+				return errors.New("un jeton claude existe déjà pour le projet de destination")
+			}
 		}
 		_ = os.Remove(td)
+		if from.NoToken() { // le réglage « aucun jeton » suit le projet (il n'y a alors pas de jeton propre : exclusion mutuelle)
+			td, err = to.claudeVault(true)
+			if err != nil {
+				return err
+			}
+			if err := vaultWriteFile(s.VaultDir(), filepath.Join(td, claudeNoTokenFile), []byte{}, true); err != nil {
+				return err
+			}
+			_ = os.Remove(filepath.Join(fd, claudeNoTokenFile))
+			_ = os.Remove(fd)
+			return nil
+		}
 		// fichiers réécrits : l'AAD du chiffré porte le chemin relatif (donc l'identifiant), un simple renommage les rendrait illisibles
 		tok, terr := from.ReadClaudeToken()
 		if terr != nil || tok == "" {

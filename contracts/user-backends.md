@@ -1960,7 +1960,24 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     espace d'identité) reste au niveau du compte : il n'est pas un jeton de projet.
 - **Consommation** : la consommation affichée reste celle du jeton de l'utilisateur (§4). Le jeton du projet n'est lu
   qu'à sa vérification.
-- **Méthodes** (§11) : `projectClaudeTokenStatus`, `projectClaudeTokenSet`, `projectClaudeTokenDelete`.
+- **Méthodes** (§11) : `projectClaudeTokenStatus`, `projectClaudeTokenSet`, `projectClaudeTokenDelete`, `projectClaudeNoTokenSet` (v8.2.3).
+
+#### Aucun jeton pour ce projet **[NEW v8.2.3]** (forcer `/login`)
+
+- **But** : un projet dont claude doit se connecter par `/login` (ex. l'extension Chrome n'accepte pas un jeton). `CLAUDE_CODE_OAUTH_TOKEN`
+  l'emporte sur `/login` quand il est présent ; le réglage garantit qu'il ne l'est pas.
+- **Réglage** `claudeNoToken` par projet, défaut **faux** (comportement inchangé). Stockage : marqueur `vault/_claude/projects/<pid>/notoken`
+  (vide, non secret, 0600, même dossier que le jeton du projet : suivi d'un déplacement/renommage, supprimé avec le projet et par `projectPurge`). Aucun réglage
+  au niveau de l'utilisateur.
+- **Résolution** (priorité sur toutes les autres, étape 0) : marqueur présent → **aucun jeton**, ni celui du projet ni celui de l'utilisateur, ni
+  identifiants du poste ; aucun bandeau « claude sans jeton » (voulu). Même règle pour **toute identité** (l'admin est un utilisateur : règle unique) et
+  tous les chemins d'ouverture (conteneur, projet de l'hôte), parce qu'ils passent par la même résolution.
+- **Exclusion mutuelle** : activer le réglage **supprime** le jeton propre du projet ; poser un jeton propre (`projectClaudeTokenSet`) **retire** le réglage.
+- **Propagation** : `set-environment -r` de `CLAUDE_CODE_OAUTH_TOKEN` dans la session du seul projet ; le claude déjà lancé garde sa valeur, la relance
+  (`/exit`, puis `claude`, puis `/login`) prend l'effet. Les identifiants `/login` (`/space/.claude/.credentials.json`) sont conservés entre relances mais
+  communs à tous les projets de l'identité.
+- `projectClaudeNoTokenSet` : `{path, on: bool}` → `{ok, noToken}` ou `{ok:false, msg}` ; audit `user.vault.notoken-set|notoken-unset {kind: claude-project, project}`.
+  `projectClaudeTokenStatus` ajoute `noToken: bool` (vrai : `source: "none"`).
 - **Propagation du jeton de l'utilisateur** : un changement ou une suppression du jeton de l'utilisateur (§4) est propagé
   PAR projet avec le jeton effectif (projet > utilisateur) : la session d'un projet qui a son jeton propre n'est jamais
   écrasée ni privée du sien.
@@ -2313,6 +2330,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `projectDelete` **[CHANGED #344]** | user, admin | suppression à jeton, dossier sur option, étapes idempotentes, audit `project.delete` (`project-delete.md` §2) |
 | `projectClaudeTokenStatus` **[NEW v8.1.0, #287]** | user, admin (projet de son espace) | `{path}` → `{set, sha256, since, source: "project"\|"user"\|"hub"\|"none", unreadable?: bool}` : `source` = source effective à la prochaine ouverture (§8 « Jeton claude propre à un projet ») ; jamais de valeur |
 | `projectClaudeTokenSet` / `projectClaudeTokenDelete` **[NEW v8.1.0, #287]** | user, admin | `{path, token}` / `{path}` → vérifié comme `claudeTokenSet`, écrit chiffré, propagé aux sessions du seul projet ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set\|delete {kind: claude-project, project}` |
+| `projectClaudeNoTokenSet` **[NEW v8.2.3]** | user, admin | `{path, on}` → `{ok, noToken}` ; pose/retire le marqueur « aucun jeton » (§8) ; coché : jeton propre supprimé ; session du projet : `set-environment -r` ; audit `user.vault.notoken-set\|notoken-unset` |
 | `userList` **[REMOVED v8.1.0]** | — | remplacée par `accountList` (`accounts.md` §5) |
 
 - **[BREAKING v7.2.0]** ligne de `tree` : champ `filesOp` et état `files` retirés (`desktop-dispatch.md`).
