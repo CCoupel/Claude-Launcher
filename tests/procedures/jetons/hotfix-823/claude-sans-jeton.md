@@ -16,7 +16,7 @@ Tests Go : `cd ng2 && go test ./core ./ui/desktop -run Hotfix823 -count=1`.
 
 ### Scenario 1 — Résolution, propagation, cycle de vie (automatisé)
 
-**Execution** : AUTO — **Issues** : hotfix-8.2.3
+**Execution** : AUTO — **Issues** : #429
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
@@ -28,7 +28,7 @@ Tests Go : `cd ng2 && go test ./core ./ui/desktop -run Hotfix823 -count=1`.
 
 ### Scenario 2 — Case cochée : plus de jeton dans la session (relance de claude)
 
-**Execution** : AGENT — **Outils** : chrome, kubectl — **Prerequis** : `chrome` connecté en utilisateur de test ; `kubectl` sur le contexte QUALIF — **Issues** : hotfix-8.2.3
+**Execution** : AGENT — **Outils** : chrome, kubectl — **Prerequis** : `chrome` connecté en utilisateur de test ; `kubectl` sur le contexte QUALIF — **Issues** : #429
 
 **Objectif** : cocher « Ne pas transmettre de jeton à claude (forcer /login) » retire `CLAUDE_CODE_OAUTH_TOKEN` de l'environnement de la session après relance de claude.
 
@@ -46,7 +46,7 @@ Tests Go : `cd ng2 && go test ./core ./ui/desktop -run Hotfix823 -count=1`.
 
 ### Scenario 3 — `/login` proposé et extension Chrome connectée
 
-**Execution** : HUMAIN — **Motif** : compte réel (connexion claude.ai) — **Issues** : hotfix-8.2.3
+**Execution** : HUMAIN — **Motif** : compte réel (connexion claude.ai) — **Issues** : #429
 
 **Objectif** : sans jeton transmis, claude propose `/login` et l'extension Chrome peut se connecter.
 

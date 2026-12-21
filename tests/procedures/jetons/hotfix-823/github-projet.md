@@ -14,7 +14,7 @@ Tests : `cd ng2 && go test ./core ./ui/desktop -run Hotfix823 -count=1`.
 
 ### Scenario 1 — Coffre, résolution, propagation, suivi du projet (automatisé)
 
-**Execution** : AUTO — **Issues** : hotfix-8.2.3
+**Execution** : AUTO — **Issues** : #430
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
@@ -26,7 +26,7 @@ Tests : `cd ng2 && go test ./core ./ui/desktop -run Hotfix823 -count=1`.
 
 ### Scenario 2 — Descriptif des droits dans la saisie du jeton GitHub
 
-**Execution** : AGENT — **Outils** : chrome — **Prerequis** : `chrome` connecté en utilisateur de test — **Issues** : hotfix-8.2.3
+**Execution** : AGENT — **Outils** : chrome — **Prerequis** : `chrome` connecté en utilisateur de test — **Issues** : #430
 
 **Objectif** : la boîte GitHub du projet (Réglages › projet › Exécution) et la saisie du jeton GitHub de l'utilisateur (Réglages › Launcher) affichent le descriptif des droits.
 
