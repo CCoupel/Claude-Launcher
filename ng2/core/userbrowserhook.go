@@ -65,7 +65,7 @@ func (e Engine) writeSettingsIf(obj string, content []byte, want string) error {
 	return errors.New("écriture impossible dans ton stockage")
 }
 
-// editUserBrowserHook : lecture, fusion, écriture CONDITIONNELLE (verrou et empreinte du contenu lu) ; si une autre ouverture ou claude l'a modifié entre-temps,
+// editUserBrowserHook (hook navigateur + teammateMode=tmux, #433) : lecture, fusion, écriture CONDITIONNELLE (verrou et empreinte du contenu lu) ; si une autre ouverture ou claude l'a modifié entre-temps,
 // relecture et nouvelle fusion (3 essais) — jamais une mise à jour perdue.
 func (e Engine) editUserBrowserHook(obj string, remove bool) error {
 	for try := 0; try < 3; try++ {
@@ -73,7 +73,7 @@ func (e Engine) editUserBrowserHook(obj string, remove bool) error {
 		if err != nil {
 			return err
 		}
-		out, changed, err := editBrowserHook(cur, remove)
+		out, changed, err := editLauncherSettings(cur, remove)
 		if err != nil {
 			return errors.New("settings.json de claude illisible (JSON invalide) : laissé tel quel")
 		}

@@ -73,17 +73,16 @@ type projTerm struct {
 	stopOnce        sync.Once
 	prepDone        chan struct{} // onglet utilisateur : fermé quand prepare() a rendu la main (ouverture réussie ou non), Fermer l'attend avant d'arrêter le conteneur (#367) ; nil pour les onglets admin. Posé à la construction, jamais modifié ensuite
 	prepOnce        sync.Once
-	tasks           openGate          // goroutines du terminal (flusher, watcher…) : attendues par detach (#221)
-	fbSaid          atomic.Bool       // repli « leader en haut » déjà annoncé (#222)
-	tmuxVer         string            // version du tmux du projet (drapeaux de client : 3.2)
-	flagged         map[string]bool   // clients mis en ignore-size par l'interface (#126)
-	reseed          *time.Timer       // recapture des panes après un redimensionnement
-	reseedSet       map[string]bool   // panes à recapturer à l'échéance (nil : tous)
-	hdrSig          string            // en-têtes de panes (#152) : dernière signature posée…
-	hdrAt           time.Time         // … et quand (relue de tmux toutes les 30 s)
-	pubMu           sync.Mutex        // lecture de la fenêtre → publication (tours lent et rapide, #138)
-	team            *core.TeamConfig  // config de team + activité des titres de panes (core.WithPaneActivity)
-	teamRaw         *core.TeamConfig  // config de team telle que lue (isActive du fichier seul)
+	tasks           openGate        // goroutines du terminal (flusher, watcher…) : attendues par detach (#221)
+	fbSaid          atomic.Bool     // repli « leader en haut » déjà annoncé (#222)
+	tmuxVer         string          // version du tmux du projet (drapeaux de client : 3.2)
+	flagged         map[string]bool // clients mis en ignore-size par l'interface (#126)
+	reseed          *time.Timer     // recapture des panes après un redimensionnement
+	reseedSet       map[string]bool // panes à recapturer à l'échéance (nil : tous)
+	hdrSig          string          // en-têtes de panes (#152) : dernière signature posée…
+	hdrAt           time.Time       // … et quand (relue de tmux toutes les 30 s)
+	pubMu           sync.Mutex      // lecture de la fenêtre → publication (tours lent et rapide, #138)
+	team            *core.TeamConfig
 	zoomAt          time.Time         // dernier plein écran demandé (journal, #138)
 	vis             []core.ProjPane   // panes du projet, cachés compris (carte Team, #136)
 	visChoices      map[string]string // choix manuels (@cl_panevis)
@@ -850,7 +849,7 @@ func (t *projTerm) closeStop() {
 
 // ── Mise en page (règles de core, comme le layout-watch de la coque) ──────
 
-const paneFormat = "#{pane_id}|#{pane_index}|#{window-style}|#{window_width}|#{window_height}|#{window_zoomed_flag}|#{pane_active}|#{pane_pid}|#{window_visible_layout}|#{pane_top}|T=#{=1:pane_title}|#{pane_current_command}"
+const paneFormat = "#{pane_id}|#{pane_index}|#{window-style}|#{window_width}|#{window_height}|#{window_zoomed_flag}|#{pane_active}|#{pane_pid}|#{window_visible_layout}|#{pane_top}|#{pane_current_command}"
 
 func (t *projTerm) orderFile() string {
 	return orderFilePath(t.path)
@@ -906,15 +905,6 @@ type winPaneFull struct {
 	top    int // pane_top : première ligne du contenu du pane (1 pour un pane de la rangée du haut quand tmux porte une ligne de titre)
 }
 
-// infoTitles : titre (1er caractère) de chaque pane de la fenêtre, par identifiant.
-func infoTitles(ps []core.PaneInfo) map[string]string {
-	m := make(map[string]string, len(ps))
-	for _, p := range ps {
-		m[p.ID] = p.Title
-	}
-	return m
-}
-
 func (t *projTerm) readWin() (panes []winPaneFull, w, h int, zoomed bool, visible string, err error) {
 	if readWinFail.Load() {
 		return nil, 0, 0, false, "", errClientClosed
@@ -935,14 +925,7 @@ func (t *projTerm) readWin() (panes []winPaneFull, w, h int, zoomed bool, visibl
 func (t *projTerm) parseWin(b []byte) (panes []winPaneFull, w, h int, zoomed bool, visible string, err error) {
 	var infos []core.PaneInfo
 	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		f := strings.SplitN(l, "|", 12) // la commande en dernier (peut contenir « | »)
-		title := ""
-		if len(f) == 12 && strings.HasPrefix(f[10], "T=") { // titre (1er caractère) avant la commande ; absent d'un tmux factice
-			title = strings.TrimPrefix(f[10], "T=")
-			f = append(f[:10:10], f[11])
-		} else if len(f) == 12 { // commande contenant « | » sans titre : recollée
-			f = append(f[:10:10], strings.Join(f[10:], "|"))
-		}
+		f := strings.SplitN(l, "|", 11) // la commande en dernier (peut contenir « | »)
 		if len(f) != 11 || f[0] == "" {
 			continue
 		}
@@ -957,7 +940,7 @@ func (t *projTerm) parseWin(b []byte) (panes []winPaneFull, w, h int, zoomed boo
 		if !t.host.Load() {
 			pid = "" // conteneur : PID d'un autre espace
 		}
-		infos = append(infos, core.PaneInfo{ID: f[0], PID: pid, Cmd: f[10], Title: title})
+		infos = append(infos, core.PaneInfo{ID: f[0], PID: pid, Cmd: f[10]})
 	}
 	sortPanes(panes)
 	t.mu.Lock()
@@ -1028,11 +1011,11 @@ func (t *projTerm) tick(fast bool) {
 		}
 		t.hs().trace("team (tour)", core.ClaudeDir(), time.Since(t0))
 		t.mu.Lock()
-		t.team, t.teamRaw = tc, tc
+		t.team = tc
 		t.mu.Unlock()
 	} else {
 		t.mu.Lock()
-		tc = t.teamRaw // la config du fichier, sans l'activité des titres (recalculée à chaque tour)
+		tc = t.team
 		t.mu.Unlock()
 	}
 	t.pubMu.Lock()
@@ -1042,12 +1025,6 @@ func (t *projTerm) tick(fast bool) {
 	t.hs().trace("fenêtre (list-panes)", t.name, time.Since(t0))
 	if err != nil || len(panes) == 0 {
 		return
-	}
-	if tc != nil { // activité = isActive du fichier OU titre du pane qui travaille (claude récent n'écrit plus isActive) : une seule valeur pour la carte, la teinte, les en-têtes et le masquage
-		tc = core.WithPaneActivity(tc, infoTitles(t.paneInfos()))
-		t.mu.Lock()
-		t.team = tc
-		t.mu.Unlock()
 	}
 	var ids strings.Builder
 	cps := corePanes(panes)
@@ -1194,7 +1171,6 @@ func (t *projTerm) refreshVis(tc *core.TeamConfig, cfg core.Config, own bool) bo
 	if err != nil {
 		return false
 	}
-	tc = core.WithPaneActivity(tc, core.PaneTitles(panes)) // titres des panes de la fenêtre ET de la réserve
 	moved := false
 	if own && tc != nil {
 		if res, err := core.ApplyPaneVisOn(f, t.win, home, panes, choices, tc, cfg.HideIdleArgOf(t.path), time.Now().Unix()); err == nil && res.Changed() {
@@ -1525,8 +1501,7 @@ func (t *projTerm) refreshTeamOnPaneCount(n int) {
 		cancel()
 		t.mu.Lock()
 		if tc != nil {
-			t.teamRaw = tc
-			t.team = core.WithPaneActivity(tc, infoTitles(t.infos))
+			t.team = tc
 		}
 		t.teamBusy = false
 		t.mu.Unlock()

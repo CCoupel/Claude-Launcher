@@ -274,7 +274,6 @@ func LiveMembers(tc *TeamConfig, panes []ProjPane) map[string]TeamMember {
 	}
 	m := map[string]TeamMember{}
 	if tc != nil {
-		tc = WithPaneActivity(tc, PaneTitles(panes)) // activité : isActive du fichier OU titre du pane (claude récent)
 		for _, mb := range tc.Members {
 			if mb.PaneID != "" && live[mb.PaneID] {
 				m[mb.PaneID] = mb
@@ -332,7 +331,7 @@ func TeamLinesFor(tm []Teammate, members map[string]TeamMember, panes []ProjPane
 			Running: runningOf(runModelDiff(t.Model, cmp.Or(mb.Model, t.RunModel))),
 			Claude:  claudeVersion(p.Cmd, p.PID), Pane: p.ID, Started: true, Hidden: p.Hidden && hideIdle >= 0, // désactivé : jamais « caché »
 			Pinned: choices[p.ID] == visPinned}
-		l.Active = ok && mb.IsActive || PaneBusyTitle(p.Title) // isActive du fichier OU titre du pane (leader compris : il n'est pas dans la team)
+		l.Active = ok && mb.IsActive // isActive du config.json (claude en mode tmux, #433) ; le leader n'est pas dans la team
 		if !prot[p.ID] && !l.Active && choices[p.ID] == "" && hideIdle > 0 && !p.Hidden {
 			l.IdleLeft = max(hideIdle-int(now-cmpIdle(p.IdleAt, now)), 0)
 		}

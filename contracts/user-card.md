@@ -26,8 +26,8 @@ Trois états, sur les pastilles existantes (aucun libellé ni classe nouvelle) :
 |---|---|---|
 | ○ gris | **déclaré** | membre du registre / de la team sans pane tmux vivant et hors processus du leader |
 | ● plein | **spawné** | pane tmux vivant apparié au membre, ou membre `in-process` (`tmuxPaneId`/`backendType` « in-process », aucun pane) ; au repos |
-| ● plein vert | **actif** | spawné ET (`isActive` du `config.json` s'il est présent — prioritaire — OU titre du pane commençant par un spinner braille U+2800-U+28FF) |
+| ● plein vert | **actif** | spawné ET `isActive` du `config.json` de la team |
 
-- `claude` récent n'écrit plus `isActive` : le titre du pane (`#{=1:pane_title}`, 1er caractère, lu par `list-panes`) en est la source ; au repos il commence par `✳` (U+2733). Le leader n'est pas dans la team : son état actif vient du seul titre.
+- **Mode tmux imposé** : `isActive` n’est écrit par claude que si les teammates sont lancés dans un pane tmux ; en mode `in-process` (défaut récent de claude) il n’y a ni pane ni activité. Le launcher écrit donc `"teammateMode": "tmux"` dans le `settings.json` de claude de chaque identité (hôte : `SyncLauncherEnv` ; conteneur d’un utilisateur : à l’ouverture, avec le hook navigateur), de façon idempotente, les autres clés conservées. Effet à la prochaine création de team. Même source qu’en v7.2. Le leader n’est pas dans la team : jamais « actif ».
 - Un teammate `in-process` n'a ni pane ni `isActive` : il est « spawné », jamais « actif ». Un membre tmux dont le pane n'est plus vivant reste « déclaré ».
 - La même valeur d'activité alimente la teinte du pane, l'en-tête de pane, l'ordre des panes et le masquage des inactifs.

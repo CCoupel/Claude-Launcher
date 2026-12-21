@@ -32,38 +32,6 @@ type TeamConfig struct {
 	Members []TeamMember `json:"members"`
 }
 
-// PaneBusyTitle : le titre d'un pane claude (son 1er caractère suffit) indique que claude TRAVAILLE : un spinner braille (U+2800-U+28FF) ; au repos le titre commence par « ✳ ».
-// Source d'activité quand la config de team ne porte plus isActive (claude récent). Un titre vide ou inconnu : inactif.
-func PaneBusyTitle(title string) bool {
-	for _, r := range title {
-		return r >= 0x2800 && r <= 0x28FF
-	}
-	return false
-}
-
-// PaneTitles : titre (1er caractère) de chaque pane recensé, par identifiant.
-func PaneTitles(ps []ProjPane) map[string]string {
-	m := make(map[string]string, len(ps))
-	for _, p := range ps {
-		m[p.ID] = p.Title
-	}
-	return m
-}
-
-// WithPaneActivity : copie de la team où IsActive vaut « isActive du fichier OU titre du pane qui travaille » (isActive reste prioritaire : claude plus ancien). tc nil : nil.
-func WithPaneActivity(tc *TeamConfig, titles map[string]string) *TeamConfig {
-	if tc == nil {
-		return nil
-	}
-	out := &TeamConfig{Members: append([]TeamMember(nil), tc.Members...)}
-	for i, m := range out.Members {
-		if !m.IsActive && m.PaneID != "" && PaneBusyTitle(titles[m.PaneID]) {
-			out.Members[i].IsActive = true
-		}
-	}
-	return out
-}
-
 func ReadTeam(path string) (TeamConfig, error) {
 	var tc TeamConfig
 	b, err := os.ReadFile(path)

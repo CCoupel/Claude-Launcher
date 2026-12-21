@@ -1,72 +1,57 @@
 package core
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
-// #433 : l'activité d'un teammate vient de isActive (fichier) OU du titre du pane (claude récent n'écrit plus isActive).
-func TestPaneBusyTitle433(t *testing.T) {
-	for title, want := range map[string]bool{"": false, "✳": false, "✳ Claude Code": false, "⠂": true, "⠐ travail": true, "x": false} {
-		if got := PaneBusyTitle(title); got != want {
-			t.Errorf("PaneBusyTitle(%q) = %v, attendu %v", title, got, want)
-		}
-	}
-}
-
-func TestWithPaneActivity433(t *testing.T) {
-	tc := &TeamConfig{Members: []TeamMember{
-		{Name: "a", PaneID: "%1"}, {Name: "b", PaneID: "%2"}, {Name: "c", PaneID: "%3", IsActive: true}, {Name: "d"}}}
-	out := WithPaneActivity(tc, map[string]string{"%1": "⠂", "%2": "✳", "%3": "✳"})
-	got := map[string]bool{}
-	for _, m := range out.Members {
-		got[m.Name] = m.IsActive
-	}
-	if !got["a"] || got["b"] || !got["c"] || got["d"] { // %3 : isActive du fichier prioritaire même au repos
-		t.Errorf("activité = %v", got)
-	}
-	if tc.Members[0].IsActive {
-		t.Error("la config d'origine a été modifiée")
-	}
-	if WithPaneActivity(nil, nil) != nil {
-		t.Error("tc nil doit rester nil")
-	}
-}
-
-func TestLiveMembersTitle433(t *testing.T) {
-	tc := &TeamConfig{Members: []TeamMember{{Name: "dev", PaneID: "%2"}, {Name: "qa", PaneID: "%3"}}}
-	panes := []ProjPane{{PaneInfo: PaneInfo{ID: "%1"}}, {PaneInfo: PaneInfo{ID: "%2", Title: "⠐"}}, {PaneInfo: PaneInfo{ID: "%3", Title: "✳"}}}
-	m := LiveMembers(tc, panes)
-	if !m["%2"].IsActive || m["%3"].IsActive {
-		t.Errorf("LiveMembers : %v", m)
-	}
-}
-
-func TestParsePaneLineTitle433(t *testing.T) {
-	p, _, ok := parsePaneLine("%2\t12\tclaude\t0\t0\t\t\t80\t24\t.\t⠂", false)
-	if !ok || p.Title != "⠂" {
-		t.Errorf("titre = %q (ok %v)", p.Title, ok)
-	}
-	p, _, ok = parsePaneLine("%2\t12\tclaude\t0\t0\t\t\t80\t24\t.", false) // ancien format / tmux factice
-	if !ok || p.Title != "" {
-		t.Errorf("sans titre : %q (ok %v)", p.Title, ok)
-	}
-}
-
-// #433 : trois états. Déclaré (pas de pane), spawné (pane vivant au repos), actif (isActive ou titre en travail) ; leader : titre seul ; in-process : spawné sans pane.
+// #433 : trois états. Déclaré (pas de pane), spawné (pane vivant au repos), actif (isActive du config.json, mode tmux imposé) ; leader : jamais actif (hors team) ; in-process : spawné sans pane.
 func TestTeamLinesThreeStates433(t *testing.T) {
 	tm := []Teammate{{Name: "declared"}, {Name: "idle"}, {Name: "busy"}, {Name: "inproc"}}
 	tc := &TeamConfig{Members: []TeamMember{
-		{Name: "idle", AgentType: "idle", PaneID: "%2"}, {Name: "busy", AgentType: "busy", PaneID: "%3"},
+		{Name: "idle", AgentType: "idle", PaneID: "%2"}, {Name: "busy", AgentType: "busy", PaneID: "%3", IsActive: true},
 		{Name: "inproc", AgentType: "inproc", PaneID: "in-process", Backend: "in-process"}, {Name: "declared", AgentType: "declared", PaneID: "%9"}}}
-	panes := []ProjPane{{PaneInfo: PaneInfo{ID: "%1", Title: "⠂"}}, {PaneInfo: PaneInfo{ID: "%2", Title: "✳"}}, {PaneInfo: PaneInfo{ID: "%3", Title: "⠐"}}}
+	panes := []ProjPane{{PaneInfo: PaneInfo{ID: "%1"}}, {PaneInfo: PaneInfo{ID: "%2"}}, {PaneInfo: PaneInfo{ID: "%3"}}}
 	lines := MarkStartedInProcess(TeamLinesFor(tm, LiveMembers(tc, panes), panes, nil, 0, 0), tc)
 	type st struct{ started, active bool }
 	got := map[string]st{}
 	for _, l := range lines {
 		got[l.Name] = st{l.Started, l.Active}
 	}
-	want := map[string]st{"leader": {true, true}, "idle": {true, false}, "busy": {true, true}, "inproc": {true, false}, "declared": {false, false}}
+	want := map[string]st{"leader": {true, false}, "idle": {true, false}, "busy": {true, true}, "inproc": {true, false}, "declared": {false, false}}
 	for k, w := range want {
 		if got[k] != w {
 			t.Errorf("%s : %+v, attendu %+v", k, got[k], w)
 		}
+	}
+}
+
+// #433 : teammateMode=tmux imposé dans le settings.json, idempotent, autres clés conservées ; posé avec le hook navigateur, jamais retiré avec lui.
+func TestEnsureTeammateMode433(t *testing.T) {
+	out, ch, err := ensureTeammateMode(nil)
+	if err != nil || !ch || !strings.Contains(string(out), `"teammateMode": "tmux"`) {
+		t.Fatalf("fichier absent : %q %v %v", out, ch, err)
+	}
+	out2, ch2, err := ensureTeammateMode(out)
+	if err != nil || ch2 || string(out2) != string(out) {
+		t.Errorf("non idempotent : changed=%v err=%v", ch2, err)
+	}
+	cur := []byte(`{"env":{"A":"1"},"teammateMode":"in-process","hooks":{"X":[]}}`)
+	out, ch, err = ensureTeammateMode(cur)
+	var d map[string]any
+	if err != nil || !ch || json.Unmarshal(out, &d) != nil || d["teammateMode"] != "tmux" || d["env"] == nil || d["hooks"] == nil {
+		t.Errorf("autres clés / valeur remplacée : %s %v %v", out, ch, err)
+	}
+	if _, _, err := ensureTeammateMode([]byte(`{pas du json`)); err == nil {
+		t.Error("JSON invalide : erreur attendue")
+	}
+	out, _, _ = editLauncherSettings(nil, false)
+	if !strings.Contains(string(out), "teammateMode") || !strings.Contains(string(out), browserHookMark) {
+		t.Errorf("pose : %s", out)
+	}
+	out, _, _ = editLauncherSettings(out, true)
+	if !strings.Contains(string(out), "teammateMode") || strings.Contains(string(out), browserHookMark) {
+		t.Errorf("retrait du hook : teammateMode doit rester : %s", out)
 	}
 }

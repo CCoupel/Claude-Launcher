@@ -183,7 +183,7 @@ func ProjectPanes(t SessionTmux, win, home string, inCtr bool) ([]ProjPane, map[
 
 // paneFmt : le « . » final protège les champs vides de fin de ligne, que certains
 // appelants (tmuxOut) rognent avec TrimSpace.
-const paneFmt = "#{pane_id}\t#{pane_pid}\t#{pane_current_command}\t#{pane_active}\t#{@cl_idle_at}\t#{@cl_home}\t#{@cl_panevis}\t#{pane_width}\t#{pane_height}\t.\t#{=1:pane_title}"
+const paneFmt = "#{pane_id}\t#{pane_pid}\t#{pane_current_command}\t#{pane_active}\t#{@cl_idle_at}\t#{@cl_home}\t#{@cl_panevis}\t#{pane_width}\t#{pane_height}\t."
 
 func parsePaneLine(l string, inCtr bool) (ProjPane, string, bool) {
 	f := strings.Split(l, "\t")
@@ -198,9 +198,6 @@ func parsePaneLine(l string, inCtr bool) (ProjPane, string, bool) {
 	p.Hidden = f[5] != ""
 	p.W, _ = strconv.Atoi(f[7])
 	p.H, _ = strconv.Atoi(f[8])
-	if len(f) > 10 { // titre (1er caractère) : absent d'un tmux factice ou ancien format
-		p.Title = f[10]
-	}
 	return p, f[6], true
 }
 
