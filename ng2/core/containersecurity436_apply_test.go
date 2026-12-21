@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // #436 — prise en compte au démarrage d'un projet ARRÊTÉ (contracts/container-security.md §7.2-§7.3), moteur simulé (faux kubectl / docker sur le PATH).
@@ -91,7 +93,7 @@ case "$1" in
       *cl.sec*) cat "$D/sec" ;;
       *cl.user*) echo ` + e2UID + ` ;;
       *Config.Image*) echo docker.io/library/debian:12 ;;
-      *State.Running*) if [ -f "$D/running" ]; then echo true; else echo false; fi ;;
+      *State.Running*) if [ -f "$D/runningfail" ]; then exit 1; elif [ -f "$D/running" ]; then echo true; else echo false; fi ;;
       *) echo ;;
     esac ;;
   create) [ -f "$D/failcreate" ] && { echo "boom" >&2; exit 1; } ;;
@@ -268,6 +270,8 @@ func TestCS436DockerPriseEnCompte(t *testing.T) {
 
 // F1 : état illisible (get/inspect en échec) : démarrage refusé, nommément, jamais un « return nil » silencieux.
 func TestCS436EtatIllisibleRefuse(t *testing.T) {
+	secRetryDelay = 0
+	defer func() { secRetryDelay = 300 * time.Millisecond }()
 	unixOnly(t)
 	dir := t.TempDir()
 	bad := "#!/bin/sh\nexit 1\n"
@@ -330,11 +334,85 @@ func TestCS436LabelSansC1NiInvisibles(t *testing.T) {
 	}
 }
 
-// F4 : le script racine n'utilise plus « echo » sur un texte variable (dash interprète les « \ »).
+// F4 : aucun « echo » dont l'argument commence par une variable, ni qui porte une variable de texte d'étape (lab, txt, m, sline), quelle que soit la forme (dash interprète les « \ »).
+// Les messages fixes qui citent un nom déjà validé par liste de caractères ($w, $n, $PM…) ne sont pas concernés.
 func TestCS436ScriptSansEchoVariable(t *testing.T) {
-	for _, bad := range []string{`echo "$m"`, `echo "-- @PHS@ $i/$n : $lab"`} {
-		if strings.Contains(UserEnvPhases, bad) || strings.Contains(userEnvPhasesHead, bad) {
-			t.Errorf("echo sur texte variable : %s", bad)
+	re := regexp.MustCompile(`\becho\s+(-[a-zA-Z]+\s+)*("?\$|[^;&|>\n]*\$\{?(lab|txt|m|sline|stext)\b)`)
+	for _, sc := range []struct{ n, s string }{{"UserEnvPhases", UserEnvPhases}, {"head", userEnvPhasesHead}, {"bootstrap", UserBootstrapScript(2000, 2000)}} {
+		for _, l := range strings.Split(sc.s, "\n") {
+			// exemptions : num() (valeurs numériques) et les entrées passwd/group/shadow (uid, gid et nom déjà validés), jamais un texte d'étape
+			if exempt := strings.Contains(l, "num() {") || strings.Contains(l, `:x:`) || strings.Contains(l, `:*:20000`); !exempt && re.MatchString(l) {
+				t.Errorf("%s : echo sur texte variable : %s", sc.n, strings.TrimSpace(l))
+			}
 		}
+	}
+}
+
+// F2 k8s : replicas ≠ 0 à la relecture : aucun patch (P2).
+func TestCS436K8sDemarreEntreTempsAucunPatch(t *testing.T) {
+	e := Engine{csK8s(t, csFile(csBuildahP, nil))}
+	f := csFakeKubectl(t, "", "1", false)
+	var out bytes.Buffer
+	if err := e.applyUserSecurity("toto", "test", e.ObjectName("toto", "test"), false, &out); err != nil {
+		t.Fatal(err)
+	}
+	if ps := csPatches(f.calls()); len(ps) != 0 {
+		t.Errorf("patch sur un projet en marche : %v", ps)
+	}
+}
+
+// F2 docker : l'inspect de relecture échoue : la recréation est abandonnée (aucune commande modifiante).
+func TestCS436DockerRelectureIllisibleAbandonne(t *testing.T) {
+	e := Engine{csDocker(t, "docker", csFile(csBuildahP, nil))}
+	f := csFakeDocker(t, "", false)
+	_ = os.WriteFile(filepath.Join(f.dir, "runningfail"), nil, 0o644)
+	var out bytes.Buffer
+	if err := e.applyUserSecurity("toto", "test", e.ObjectName("toto", "test"), false, &out); err == nil {
+		t.Error("relecture illisible : une erreur est attendue")
+	}
+	if m := csModifying(f.calls()); len(m) > 0 {
+		t.Errorf("commande modifiante malgré l'état illisible : %v", m)
+	}
+}
+
+// F1, chemin ensureUser : l'état du projet existant est illisible (deux fois) : démarrage refusé, nommément, rien de modifiant.
+func TestCS436EnsureUserEtatIllisible(t *testing.T) {
+	old := secRetryDelay
+	secRetryDelay = 0
+	defer func() { secRetryDelay = old }()
+	e := Engine{csDocker(t, "docker", nil)}
+	obj := e.ObjectName("toto", "test")
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls.log")
+	script := `#!/bin/sh
+D="` + dir + `"
+[ "$1" = "-H" ] && shift 2
+[ "$1" = "--url" ] && shift 2
+echo "ARGV: $*" >> "$D/calls.log"
+case "$1" in
+  ps) echo "` + obj + ` cl.launcher=ng2,cl.user=` + e.B.uid + `" ;;
+  inspect)
+    case "$*" in
+      *cl.user*) echo ` + e.B.uid + ` ;;
+      *State.Running*) exit 1 ;;
+      *) echo ;;
+    esac ;;
+esac
+exit 0
+`
+	for _, bin := range []string{"docker", "podman"} {
+		if err := os.WriteFile(filepath.Join(dir, bin), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var out bytes.Buffer
+	_, err := e.ensureUser("/space/PROJETS/toto/test", EnvSpec{}, &out)
+	if !errors.Is(err, ErrSecUnverifiable) {
+		t.Fatalf("ensureUser : %v (ErrSecUnverifiable attendu)\n%s", err, out.String())
+	}
+	b, _ := os.ReadFile(log)
+	if m := csModifying(string(b)); len(m) > 0 {
+		t.Errorf("commande modifiante : %v", m)
 	}
 }

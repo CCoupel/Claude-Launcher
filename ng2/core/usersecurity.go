@@ -259,8 +259,12 @@ func (e Engine) objRunningRetry(obj string) (running, ok bool) {
 	if running, ok = e.objRunning(obj); ok {
 		return running, true
 	}
+	time.Sleep(secRetryDelay)
 	return e.objRunning(obj)
 }
+
+// secRetryDelay : attente avant le second essai d'une lecture d'état (erreur transitoire) ; variable pour les tests.
+var secRetryDelay = 300 * time.Millisecond
 
 // objRunning : l'objet a un pod ou un conteneur en marche (k8s : réplique ≠ 0 ; docker/podman : State.Running). ok faux : illisible.
 func (e Engine) objRunning(obj string) (running, ok bool) {
@@ -297,6 +301,7 @@ func (e Engine) applyUserSecurity(cat, name, obj string, running bool, log io.Wr
 	want := e.B.secProfile()
 	cur, ok := e.secObjFP(obj)
 	if !ok {
+		time.Sleep(secRetryDelay)
 		cur, ok = e.secObjFP(obj) // un nouvel essai avant de renoncer
 	}
 	if !ok { // F1 : le doute ne se résout jamais vers d'anciens droits (peut-être retirés) : le démarrage est refusé, nommément

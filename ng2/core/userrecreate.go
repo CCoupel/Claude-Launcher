@@ -211,7 +211,11 @@ func (e Engine) recreateContainer(name string, createArgs []string, token string
 	defer func() { recreateMu.Lock(); delete(recreateBusy, key); recreateMu.Unlock() }()
 
 	if !wasRunning { // F2 : relecture sous recreateBusy — un conteneur démarré entre-temps n'est jamais renommé ni doublé
-		if out, err := e.output(e.cmdD(userReadTimeout, "inspect", "-f", "{{.State.Running}}", name), maxSmallOut); err == nil && strings.TrimSpace(string(out)) == "true" {
+		out, err := e.output(e.cmdD(userReadTimeout, "inspect", "-f", "{{.State.Running}}", name), maxSmallOut)
+		if err != nil { // relecture impossible : jamais de recréation sur un doute (comme F1)
+			return errors.New("état du conteneur illisible : rien n'est recréé")
+		}
+		if strings.TrimSpace(string(out)) == "true" {
 			return errRecreateRunning
 		}
 	}
