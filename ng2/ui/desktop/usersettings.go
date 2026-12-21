@@ -137,6 +137,7 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	}
 	b2, _ := json.Marshal(s)
 	_ = json.Unmarshal(b2, &out)
+	out["containerSecurity"] = secView(core.EffectiveSecurity(u.sp.ID)) // droits du conteneur (#436) : profil effectif de l'identité, en lecture seule (aucun champ « à appliquer » : P2)
 	out["open"], out["envLocked"], out["envLockReason"] = open, envReadErr != "", envReadErr
 	out["envUnreadable"], out["envBackend"] = envReadErr != "", p.Backend // l'interface nomme le compagnon et renvoie à la fiche du backend
 	out["ctrState"] = ctrState

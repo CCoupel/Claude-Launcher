@@ -1411,6 +1411,8 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 	switch method {
 	case "clientInfo":
 		return map[string]any{"remote": web, "space": a.local.get(core.StationIdentity(), "").info()}, nil
+	case "containerSecurityGet", "containerSecuritySetDefault", "containerSecuritySetIdentity": // droits des conteneurs (#436) : mode poste (la fenêtre native est le propriétaire du poste ; le web local passe par la règle R1 de DispatchWebAs)
+		return a.containerSecurityPoste(method, raw), nil
 	case "backendTest":
 		var in struct {
 			Backend core.BackendEntry `json:"backend"`

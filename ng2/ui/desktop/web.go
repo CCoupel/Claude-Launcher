@@ -1095,6 +1095,10 @@ func (w *webBridge) handler() http.Handler {
 			w.serveAccountCall(rw, r, id, req.Method, req.Args)
 			return
 		}
+		if containerSecurityMethods[req.Method] { // droits des conteneurs (#436, R1) : fichier de la plateforme, jamais l'instance de l'identité
+			w.serveContainerSecurityCall(rw, r, id, req.Method, req.Args)
+			return
+		}
 		if sp := spaceOf(r); instanceServes(sp, req.Method, req.Args) { // instance de l'identité : une seule implémentation des méthodes de projet, admin comprise
 			login := ""
 			if id != nil {
@@ -1476,6 +1480,7 @@ func RunWeb(addr string, open bool) error {
 			_ = w.audit.Record(core.AuditEntry{User: user, Role: core.RoleUser, Method: event, Target: file, OK: !strings.HasSuffix(event, ".failed")})
 		})
 		core.SetVaultAudit(func(e core.AuditEntry) { _ = w.audit.Record(e) })              // vault.migrate, vault.key.created (#279)
+		core.SetContainerSecurityAudit(func(e core.AuditEntry) { _ = w.audit.Record(e) })  // container.security, containersecurity.unreadable (#436)
 		core.SetCompanionAuditHook(func(uid, event, backend string, f map[string]string) { // backend.companion.recreate (+ cause, ancien site) dans audit.jsonl (#405)
 			if event == "backend.companion.error" { // échec de création en passe : visible au journal du launcher aussi (message nettoyé, jamais de secret)
 				slog.Warn("compagnon : création impossible", "backend", backend, "kind", f["kind"], "msg", f["msg"])
