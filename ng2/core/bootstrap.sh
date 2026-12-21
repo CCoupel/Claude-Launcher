@@ -3,7 +3,7 @@
 # Envoyé par stdin (exec -i -u 0 … sh -s), précédé des variables CL_* :
 #   CL_UID CL_GID CL_USER CL_HOME CL_PROJ CL_HASH CL_SKIP_CLAUDE
 #   CL_PKGS (une seule liste d'entrées [gestionnaire:]nom, résolue par cl_pkgs_for)
-#   CL_SETUP (étapes du projet, en base64) CL_SETUP_HASH (setup + fichiers watch)
+#   CL_SETUP (étapes du projet : jetons « <base64 libellé>:<base64 texte> » séparés par une espace, #437) CL_SETUP_HASH (setup + fichiers watch)
 #   CL_LOCAL (dossiers « local », chemins absolus, un par ligne)
 # Idempotent : rien n'est refait si le marqueur porte déjà CL_HASH ; si seul
 # CL_SETUP_HASH a changé (fichier watch modifié), seules les étapes setup sont rejouées.
@@ -114,9 +114,18 @@ if [ "$SETUP" = 1 ] && [ -n "$CL_SETUP" ]; then
   else
     step "fichiers surveillés modifiés (env.yaml : watch) : étapes setup rejouées"
   fi
-  printf '%s' "$CL_SETUP" | base64 -d > /tmp/cl-setup.sh
-  chmod 755 /tmp/cl-setup.sh
-  asuser "cd '$CL_PROJ' && bash -e /tmp/cl-setup.sh"
+  # #437 : une étape = un script, un shell (bash -e, repli sh -e), dans le dossier du projet ; CL_SETUP = jetons « <base64 libellé>:<base64 texte> » séparés par une espace
+  set -f; n=0; for tk in $CL_SETUP; do n=$((n+1)); done; i=0
+  for tk in $CL_SETUP; do
+    i=$((i+1)); lab=$(printf %s "${tk%%:*}" | base64 -d | tr -d '\000-\037'); [ -n "$lab" ] || lab="étape $i"
+    printf '  setup %d/%d : %s\n' "$i" "$n" "$lab"
+    printf %s "${tk#*:}" | base64 -d > /tmp/cl-setup.sh
+    chmod 755 /tmp/cl-setup.sh
+    rc=0
+    asuser "cd '$CL_PROJ' && if command -v bash >/dev/null 2>&1; then bash -e /tmp/cl-setup.sh; else sh -e /tmp/cl-setup.sh; fi" || rc=$?
+    if [ "$rc" != 0 ]; then rm -f /tmp/cl-setup.sh; echo "setup en échec : $lab (code $rc)" >&2; exit 1; fi
+  done
+  set +f; rm -f /tmp/cl-setup.sh
 fi
 
 mkdir -p /var/lib/cl

@@ -20,7 +20,7 @@ func MergeUserEnv(common, project EnvSpec) EnvSpec {
 // userHooks : on_start (à chaque création de session) ; une commande en échec arrête la suite et est dite. Les paquets (root) et le `setup` (uid) sont joués par le DÉMARRAGE du conteneur, avant « prêt »
 // (#328, userbootstrap.go) : plus d'exécution du setup à l'ouverture.
 func (e Engine) userHooks(obj, dir string, env EnvSpec, newSession bool, out io.Writer) (notes []string) {
-	if !(newSession && len(env.OnStart) > 0) {
+	if !(newSession && len(VisibleSteps(env.OnStart)) > 0) {
 		return e.userHooksNotes(env)
 	}
 	markDir := e.userMarkDir(obj)
@@ -33,17 +33,18 @@ func (e Engine) userHooks(obj, dir string, env EnvSpec, newSession bool, out io.
 	}
 	defer func() { _, _ = e.execOut(obj, userReadTimeout, 64, nil, "rmdir", markDir+"/hooks.lock") }()
 	notes = e.userHooksNotes(env)
-	run := func(label, line string) bool {
-		fmt.Fprintf(out, "  %s : %s\n", label, line)
-		if err := e.ExecD(userLongTimeout, obj, false, nil, out, "sh", "-c", `cd "$1" 2>/dev/null; `+line, "sh", dir); err != nil {
-			notes = append(notes, label+" en échec : "+ScrubMessage(err.Error()))
+	run := func(label, lab, text string) bool {
+		fmt.Fprintf(out, "  %s : %s\n", label, lab)
+		if err := e.ExecD(userLongTimeout, obj, false, nil, out, "sh", "-c", OnStartStepScript, "sh", dir, text); err != nil {
+			notes = append(notes, "on_start en échec : "+ScrubMessage(lab)+StepExitSuffix(err))
 			return false
 		}
 		return true
 	}
 	if newSession {
-		for _, l := range env.OnStart {
-			if !run("on_start", l) {
+		steps := VisibleSteps(env.OnStart)
+		for i, s := range steps {
+			if !run(fmt.Sprintf("on_start %d/%d", i+1, len(steps)), s.Label(), s.Text()) {
 				break
 			}
 		}

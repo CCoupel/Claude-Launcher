@@ -25,7 +25,7 @@ const (
 	UserMarkDir       = "/var/lib/claude-launcher"
 	UserMarkDirLegacy = "/space/.claude-launcher"
 	userBootLabel     = "cl.boot"
-	userBootVersion   = "6" // 6 : groupes Commun / Projet (#335) ; 5 : démarrage « fichiers seulement » (#340) ; 2 : marqueurs hors volume (#318) ; 3 : modèle sudo, gh requis (#304, #330) ; 4 : paquets et setup avant « prêt » (#328)
+	userBootVersion   = "7" // 7 : une étape = un shell (#437) ; 6 : groupes Commun / Projet (#335) ; 5 : démarrage « fichiers seulement » (#340) ; 2 : marqueurs hors volume (#318) ; 3 : modèle sudo, gh requis (#304, #330) ; 4 : paquets et setup avant « prêt » (#328)
 )
 
 // userEnvPairs : environnement fixé par le launcher pour le traitement.
@@ -264,6 +264,10 @@ const UserEnvReceive = `EF="$K/env"`
 //
 // Variables attendues : SP, K, L, U, G, miss, ph(), aptupd() et upd (UserToolsEssential), PM.
 const userEnvPhasesHead = `num() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
+# #437 : une étape = un shell. stext : texte regroupé d'un groupe de jetons (étapes jointes par un saut de ligne — identique à celui des versions d'avant pour des chaînes seules) ou, si CL_STEPS_V2=1 (au moins une étape objet), texte v2 (« cl.steps.v2 » puis <longueur>:<texte>).
+stext() { s=""; f=1; set -f; for tk in $1; do tx=$(printf %s "${tk#*:}" | base64 -d 2>/dev/null); if [ "$CL_STEPS_V2" = 1 ]; then s="$s${#tx}:$tx"; elif [ -n "$f" ]; then s=$tx; f=""; else s="$s
+$tx"; fi; done; set +f; if [ "$CL_STEPS_V2" = 1 ] && [ -n "$s" ]; then s="cl.steps.v2$s"; fi; printf %s "$s"; }
+STEPRUN='rm -f "$1" 2>/dev/null; if command -v bash >/dev/null 2>&1; then exec bash -e -c '\''trap "printf %s \"\$BASH_COMMAND\" > \"\$1\"" ERR; eval "$2"'\'' bash "$1" "$2"; fi; exec sh -e -c "$2"'
 lmask() { if sed 's#://[^ ]*@#://***@#g' "$L" > "$L.new" 2>/dev/null && mv -f "$L.new" "$L"; then chmod 0644 "$L" 2>/dev/null; else rm -f "$L.new" 2>/dev/null; fi; } # masque les identifiants d'URL AVANT de rendre le journal lisible par l'uid (masquage en échec = reste en 0600)
 if [ -z "$miss" ]; then
   chmod 0600 "$L" 2>/dev/null # le journal ne redevient lisible qu'après masquage (lmask), y compris sur échec
@@ -275,21 +279,21 @@ if [ -z "$miss" ]; then
     while IFS= read -r envl; do
       v=${envl#*=}
       case "${envl%%=*}" in
-        CL_PKGS) CL_PKGS=$v ;; CL_PKGS_COMMON) CL_PKGS_COMMON=$v ;; CL_SETUP) CL_SETUP=$v ;; CL_SETUP_COMMON) CL_SETUP_COMMON=$v ;; CL_WATCH) CL_WATCH=$v ;; CL_ENV_FP) CL_ENV_FP=$v ;;
+        CL_PKGS) CL_PKGS=$v ;; CL_PKGS_COMMON) CL_PKGS_COMMON=$v ;; CL_SETUP) CL_SETUP=$v ;; CL_SETUP_COMMON) CL_SETUP_COMMON=$v ;; CL_STEPS_V2) CL_STEPS_V2=$v ;; CL_WATCH) CL_WATCH=$v ;; CL_ENV_FP) CL_ENV_FP=$v ;;
         CL_TIMEOUT_PACKAGES) CL_TIMEOUT_PACKAGES=$v ;; CL_TIMEOUT_SETUP_COMMAND) CL_TIMEOUT_SETUP_COMMAND=$v ;; CL_TIMEOUT_SETUP) CL_TIMEOUT_SETUP=$v ;;
       esac
     done < "$EF"
     rm -f "$EF" 2>/dev/null
     case "$CL_ENV_FP" in *[!0-9a-f]*) CL_ENV_FP="" ;; esac
-    case "$CL_SETUP" in *[!A-Za-z0-9+/=]*) echo "setup en échec : environnement du projet invalide (CL_SETUP)" >&2; lmask; exit 1 ;; esac
-    case "$CL_SETUP_COMMON" in *[!A-Za-z0-9+/=]*) echo "setup en échec : environnement commun invalide (CL_SETUP_COMMON)" >&2; lmask; exit 1 ;; esac
   fi
+  case "$CL_SETUP" in *[!A-Za-z0-9+/=:\ ]*) echo "setup en échec : environnement du projet invalide (CL_SETUP)" >&2; lmask; exit 1 ;; esac
+  case "$CL_SETUP_COMMON" in *[!A-Za-z0-9+/=:\ ]*) echo "setup en échec : environnement commun invalide (CL_SETUP_COMMON)" >&2; lmask; exit 1 ;; esac
   TP=$(num "$CL_TIMEOUT_PACKAGES" 300); TSC=$(num "$CL_TIMEOUT_SETUP_COMMAND" 300); TS=$(num "$CL_TIMEOUT_SETUP" 900)
   # ── 4 bis : paquets, en root ──
   PRC="${CL_POLICY_RC_PATH:-/usr/sbin/policy-rc.d}"; cp=""
   # F4 : un policy-rc.d ORPHELIN du lanceur (SIGKILL, OOM : repère « # cl-boot ») bloquerait les services pour toute la vie du conteneur ; celui de l'image (sans repère) n'est jamais touché
   if [ -f "$PRC" ] && head -n 3 "$PRC" 2>/dev/null | grep -qx '# cl-boot'; then rm -f "$PRC" 2>/dev/null; fi
-  SLC=$(printf %s "$CL_SETUP_COMMON" | base64 -d 2>/dev/null); pdl=""; sdl="" # setup commun décodé (empreinte du groupe projet) ; budgets de temps communs aux deux groupes
+  case "$CL_STEPS_V2" in 1) ;; *) CL_STEPS_V2="" ;; esac; SLC=$(stext "$CL_SETUP_COMMON"); pdl=""; sdl="" # setup commun décodé (empreinte du groupe projet) ; budgets de temps communs aux deux groupes
 `
 
 // userEnvPkgsTpl : un groupe de paquets (@PKGS@ : variable, @PHPK@ : phase, @LABEL@ : libellé du journal).
@@ -370,27 +374,33 @@ const userEnvPkgsTpl = `  pk=""; np=0; seen=" "; unk=""; set -f
   fi
 `
 
-// userEnvSetupTpl : un groupe de setup (@SETUP@ : variable base64, @HASH@ : calcul de l'empreinte H, @MARK@ : préfixe du marqueur, @RMGLOB@ : anciens marqueurs du groupe, @PHS@ : phase, @SLABEL@ : libellé du journal).
+// userEnvSetupTpl : un groupe de setup (#437 : une étape = un shell). @SETUP@ : variable des jetons (« <base64 libellé>:<base64 texte> », séparés par une espace), @HASH@ : calcul de l'empreinte H, @MARK@ : préfixe du marqueur,
+// @RMGLOB@ : anciens marqueurs du groupe, @PHS@ : phase, @SLABEL@ : libellé du journal. Le script root ne lit le texte d'une étape que pour le passer en argument au shell de l'étape, sous l'uid (setpriv, env -i, stdin fermé) :
+// bash -e -c si bash est dans le PATH (piège ERR : la commande en échec est écrite dans $K/stepfail), sinon sh -e -c.
 const userEnvSetupTpl = `  if [ -n "$@SETUP@" ]; then
-    SL=$(printf %s "$@SETUP@" | base64 -d 2>/dev/null)
+    SL=$(stext "$@SETUP@")
 @HASH@    if ! $SP test -f "$K/@MARK@-$H"; then
-      n=$(printf '%s\n' "$SL" | grep -c .); i=0; [ -n "$sdl" ] || sdl=$(( $(date +%s) + TS )) # timeouts.setup vaut pour les deux groupes réunis
-      HM=/space/.claude/home
-      echo "== @SLABEL@ : $n commande(s)" >> "$L"
-      while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        i=$((i+1)); ph "@PHS@ $i/$n"
-        r=$(( sdl - $(date +%s) )); [ "$r" -le 0 ] && { rc=124; sline=$line; break; }
-        [ "$r" -gt "$TSC" ] && r=$TSC
+      n=0; set -f; for tk in $@SETUP@; do n=$((n+1)); done; set +f; i=0; [ -n "$sdl" ] || sdl=$(( $(date +%s) + TS )) # timeouts.setup vaut pour les deux groupes réunis
+      HM=/space/.claude/home; SF="$K/stepfail"; rc=0
+      echo "== @SLABEL@ : $n étape(s)" >> "$L"
+      set -f
+      for tk in $@SETUP@; do
+        i=$((i+1)); lab=$(printf %s "${tk%%:*}" | base64 -d 2>/dev/null | tr -d '\000-\037'); [ -n "$lab" ] || lab="étape $i"
+        txt=$(printf %s "${tk#*:}" | base64 -d 2>/dev/null); ph "@PHS@ $i/$n"
+        echo "-- @PHS@ $i/$n : $lab" >> "$L"; printf '%s\n' "$txt" | sed 's/^/    /' >> "$L"
+        r=$(( sdl - $(date +%s) )); tshow=$r
+        if [ "$r" -le 0 ]; then rc=124; tshow=$TS; break; fi
+        [ "$r" -gt "$TSC" ] && r=$TSC; tshow=$r
         T=""; if command -v timeout >/dev/null 2>/dev/null; then T="timeout -k 5 $r"; fi
-        echo "-- @PHS@ $i/$n : $line" >> "$L"
-        $T $SP env -i HOME="$HM" CLAUDE_CONFIG_DIR=/space/.claude XDG_CONFIG_HOME="$HM/.config" LANG=C.UTF-8 PATH="$HM/.local/bin:$PATH" sh -c "$line" </dev/null >>"$L" 2>&1; rc=$?
-        if [ "$rc" != 0 ]; then sline=$line; break; fi
-      done <<EOS
-$SL
-EOS
+        $T $SP env -i HOME="$HM" CLAUDE_CONFIG_DIR=/space/.claude XDG_CONFIG_HOME="$HM/.config" LANG=C.UTF-8 PATH="$HM/.local/bin:$PATH" sh -c "$STEPRUN" sh "$SF" "$txt" </dev/null >>"$L" 2>&1; rc=$?
+        if [ "$rc" != 0 ]; then break; fi
+      done
+      set +f
       if [ "${rc:-0}" != 0 ]; then
-        m="setup en échec : $sline (code $rc) — voir le journal /var/log/cl-install.log ; le projet est conservé arrêté ; corrige le setup ou rouvre pour réessayer"
+        fc=$($SP head -c 300 "$SF" 2>/dev/null | tr -d '\000-\037'); $SP rm -f "$SF" 2>/dev/null
+        if [ "$rc" = 124 ]; then m="setup en échec : $lab — délai de $tshow s dépassé (code 124) — voir le journal /var/log/cl-install.log ; le projet est conservé arrêté ; corrige le setup ou rouvre pour réessayer"
+        elif [ -n "$fc" ]; then m="setup en échec : $lab — $fc (code $rc) — voir le journal /var/log/cl-install.log ; le projet est conservé arrêté ; corrige le setup ou rouvre pour réessayer"
+        else m="setup en échec : $lab (code $rc) — voir le journal /var/log/cl-install.log ; le projet est conservé arrêté ; corrige le setup ou rouvre pour réessayer"; fi
         echo "$m" >> "$L"; lmask; echo "$m" >&2; exit 1
       fi
       $SP sh -c 'rm -f "$1"/@RMGLOB@; : > "$2"' sh "$K" "$K/@MARK@-$H" 2>/dev/null
@@ -401,7 +411,7 @@ EOS
 const userEnvPhasesTail = `  lmask
   if [ -n "$CL_ENV_FP" ]; then $SP sh -c 'printf %s "$1" > "$2"' sh "$CL_ENV_FP" "$K/env-fp" 2>/dev/null; fi
 fi
-unset CL_PKGS CL_PKGS_COMMON CL_ENV_FP CL_SETUP CL_SETUP_COMMON CL_WATCH CL_TIMEOUT_PACKAGES CL_TIMEOUT_SETUP CL_TIMEOUT_SETUP_COMMAND
+unset CL_PKGS CL_PKGS_COMMON CL_ENV_FP CL_SETUP CL_SETUP_COMMON CL_STEPS_V2 CL_WATCH CL_TIMEOUT_PACKAGES CL_TIMEOUT_SETUP CL_TIMEOUT_SETUP_COMMAND
 `
 
 // UserEnvPhases : les deux groupes, dans l'ordre du contrat — paquets communs (root), setup commun (uid), paquets du projet (root), setup du projet (uid). Un groupe vide est sauté (aucune phase écrite).

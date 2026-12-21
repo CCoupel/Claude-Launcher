@@ -32,7 +32,7 @@ const maxUserWatch = 64
 func UserEnvFingerprint(env EnvSpec) string {
 	p, sc, s := env.TimeoutsEffective()
 	h := sha256.New()
-	for _, part := range []string{userEnvFPVersion, strings.Join(env.Packages, "\n"), strings.Join(env.Setup, "\n"), strings.Join(env.Watch, "\n"), fmt.Sprintf("%d/%d/%d", p, sc, s)} {
+	for _, part := range []string{userEnvFPVersion, strings.Join(env.Packages, "\n"), StepsFingerprintText(env.Setup), strings.Join(env.Watch, "\n"), fmt.Sprintf("%d/%d/%d", p, sc, s)} {
 		fmt.Fprintf(h, "%d:%s\x00", len(part), part)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16]
@@ -50,12 +50,39 @@ func encodeSetup(lines []string) (string, int) {
 	return base64.StdEncoding.EncodeToString([]byte(setup)), len(setup)
 }
 
+// encodeSteps : (#437, §5.1) un jeton par étape non vide, « <base64 du libellé>:<base64 du texte> », séparés par une espace ; taille = celle des textes.
+func encodeSteps(steps []Step) (string, int) {
+	var toks []string
+	n := 0
+	for _, s := range VisibleSteps(steps) {
+		lab := s.Label()
+		if r := []rune(lab); len(r) > stepNameMax {
+			lab = string(r[:stepNameMax])
+		}
+		toks = append(toks, base64.StdEncoding.EncodeToString([]byte(lab))+":"+base64.StdEncoding.EncodeToString([]byte(s.Text())))
+		n += len(s.Text()) + 1
+	}
+	return strings.Join(toks, " "), n
+}
+
 // userEnvVarsGroups : variables CL_* de l'environnement, par groupe (#335) — CL_PKGS_COMMON / CL_PKGS (une liste chacune ; un paquet du commun n'est pas répété dans le projet), CL_SETUP_COMMON / CL_SETUP (base64,
 // 32 Kio au plus pour les deux, avant encodage), CL_WATCH, CL_TIMEOUT_*, CL_ENV_FP (calculés sur l'environnement fusionné).
-func userEnvVarsGroups(g envGroups) ([][2]string, error) {
+func userEnvVarsGroups(g envGroups) ([][2]string, error) { return userEnvVarsGroupsBoot(g, 7) }
+
+// userEnvVarsGroupsBoot : boot = version du script de démarrage du conteneur ; < 7 : ancienne forme (texte regroupé en base64, ligne par ligne, §5.2) ; >= 7 : jetons par étape (§5.1).
+func userEnvVarsGroupsBoot(g envGroups, boot int) ([][2]string, error) {
 	env := g.merged()
-	encC, nC := encodeSetup(g.Common.Setup)
-	encP, nP := encodeSetup(g.Project.Setup)
+	encC, nC := encodeSteps(g.Common.Setup)
+	encP, nP := encodeSteps(g.Project.Setup)
+	v2 := ""
+	if StepsHasObj(g.Common.Setup) || StepsHasObj(g.Project.Setup) {
+		v2 = "1"
+	}
+	if boot < 7 {
+		v2 = ""
+		encC, nC = encodeSetup(StepTexts(g.Common.Setup))
+		encP, nP = encodeSetup(StepTexts(g.Project.Setup))
+	}
 	if nC+nP > maxSetupBytes {
 		return nil, errors.New("setup trop volumineux (32 Kio au plus)")
 	}
@@ -75,7 +102,7 @@ func userEnvVarsGroups(g envGroups) ([][2]string, error) {
 	p, sc, s := env.TimeoutsEffective()
 	return [][2]string{
 		{"CL_PKGS_COMMON", strings.Join(g.Common.Packages, " ")}, {"CL_PKGS", strings.Join(g.projectPackages(), " ")},
-		{"CL_SETUP_COMMON", encC}, {"CL_SETUP", encP}, {"CL_WATCH", strings.Join(env.Watch, ":")},
+		{"CL_SETUP_COMMON", encC}, {"CL_SETUP", encP}, {"CL_STEPS_V2", v2}, {"CL_WATCH", strings.Join(env.Watch, ":")},
 		{"CL_TIMEOUT_PACKAGES", strconv.Itoa(p)}, {"CL_TIMEOUT_SETUP_COMMAND", strconv.Itoa(sc)}, {"CL_TIMEOUT_SETUP", strconv.Itoa(s)},
 		{"CL_ENV_FP", UserEnvFingerprint(env)},
 	}, nil
@@ -85,8 +112,10 @@ func userEnvVarsGroups(g envGroups) ([][2]string, error) {
 func userEnvFile(env EnvSpec) (string, error) { return userEnvFileGroups(envGroups{Project: env}) }
 
 // userEnvFileGroups : contenu du fichier d'environnement (lignes NOM=valeur) lu — jamais exécuté — par le script du conteneur.
-func userEnvFileGroups(g envGroups) (string, error) {
-	vars, err := userEnvVarsGroups(g)
+func userEnvFileGroups(g envGroups) (string, error) { return userEnvFileGroupsBoot(g, 7) }
+
+func userEnvFileGroupsBoot(g envGroups, boot int) (string, error) {
+	vars, err := userEnvVarsGroupsBoot(g, boot)
 	if err != nil {
 		return "", err
 	}
@@ -102,10 +131,14 @@ const userEnvDeposit = `umask 077; mkdir -p "$1" && cat > "$1/env.new" && mv -f 
 
 // deliverUserEnv : dépose l'environnement dans le conteneur (exec sous l'uid, stdin) ; le contenu ne figure jamais dans un argv.
 func (e Engine) deliverUserEnv(ctx context.Context, obj string, g envGroups) error {
-	if n, ok := e.userBootNumOK(obj); !ok || n < 6 { // version illisible : traitée comme un ancien conteneur (mineur 22, #361)
+	boot, ok := e.userBootNumOK(obj)
+	if !ok {
+		boot = 0 // version illisible : traitée comme un ancien conteneur (mineur 22, #361)
+	}
+	if boot < 6 {
 		g = envGroups{Project: g.merged()} // script d'avant les groupes : il ignore CL_*_COMMON — tout est fusionné dans CL_PKGS / CL_SETUP (#335)
 	}
-	content, err := userEnvFileGroups(g)
+	content, err := userEnvFileGroupsBoot(g, boot)
 	if err != nil {
 		return err
 	}
