@@ -443,6 +443,8 @@ function renderHead() {
     al.appendChild(d);
   }
   const u = $('usage'); u.textContent = '';
+  // ligne « données de » : toujours présente, AU-DESSUS des barres (hauteur constante : les cartes ne bougent plus) ; périmée : en jaune avec la cause
+  { const dt = s.stale || (s.usageAt ? 'données de ' + s.usageAt : 'données de … : —'); const dl = el('span', 'msg usage-data ' + (s.stale ? 't-yellow' : 'dim'), dt); dl.title = dt; u.appendChild(dl); }
   if (!s.usage || !s.usage.length) {
     u.appendChild(el('span', 'msg', 'consommation Claude : ' + (s.usageMsg || 'chargement…')));
   } else {
@@ -459,7 +461,6 @@ function renderHead() {
       if (r.estimate && !r.passed) { const es = el('span', 'rst-est', ' ' + r.estimate); es.title = 'estimation approximative : échantillon court'; rst.appendChild(es); } // #268 : gris, jamais de couleur d'alerte
       u.append(lab, bar, pct, rst);
     }
-    if (s.stale) u.appendChild(el('span', 'msg t-yellow', s.stale));
   }
   const lg = $('login');
   lg.classList.toggle('hidden', !s.login);

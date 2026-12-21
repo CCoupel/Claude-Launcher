@@ -949,6 +949,7 @@ type Snapshot struct {
 	Usage    []UsageRow `json:"usage"`
 	UsageMsg string     `json:"usageMsg,omitempty"`
 	Stale    string     `json:"stale,omitempty"`
+	UsageAt  string     `json:"usageAt,omitempty"`  // heure de la dernière lecture de la consommation (ligne « données de », toujours affichée)
 	Login    string     `json:"login,omitempty"`    // alerte de connexion claude.ai
 	LoginBad bool       `json:"loginBad,omitempty"` // expirée (rouge)
 	Rows     []Row      `json:"rows"`
@@ -1076,6 +1077,7 @@ func fillUsageRows(s *Snapshot, u core.Usage, refreshSec int) {
 		}
 		return
 	}
+	s.UsageAt = u.ReadAt.Format("15:04")
 	if u.Err != "" || time.Since(u.ReadAt) > time.Duration(refreshSec)*5*time.Second {
 		s.Stale = "⚠ données de " + u.ReadAt.Format("15:04")
 		if u.Err != "" {
