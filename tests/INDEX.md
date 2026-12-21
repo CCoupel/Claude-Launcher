@@ -276,5 +276,6 @@
 | ng2/ui/desktop/hotfix823_admin_test.go | unit | ui-desktop | Hotfix 8.2.3 : identité admin respecte notoken (#429) | regression | |
 | ng2/core/hotfix823_ghproject_test.go | unit | core | Hotfix 8.2.3 partie 2 : jeton GitHub par projet (coffre chiffre, deplacement, suppression) (#430) | regression | |
 | ng2/ui/desktop/hotfix823_ghproject_test.go | unit | ui-desktop | Hotfix 8.2.3 partie 2 : jeton GitHub par projet (resolution, statut, propagation, refus) et descriptif des droits (JS) (#430) | regression | |
-| ng2/core/hotfix823_teamstate_test.go | unit | core | Hotfix 8.2.3 partie 4 : etat des teammates dans la carte de team (config sans isActive, titre de pane tmux) | regression | |
+| ng2/core/hotfix823_teamstate_test.go | unit | core | Hotfix 8.2.3 partie 4 : etat des teammates dans la carte de team (actif = isActive, 3 etats et transitions) | regression | |
 | ng2/core/hotfix823_teamstate_inproc_test.go | unit | core | Hotfix 8.2.3 partie 4 : teammate in-process spawne, jamais actif (#433) | regression | |
+| ng2/core/hotfix823_teammatemode_test.go | unit | core | Hotfix 8.2.3 partie 4 : teammateMode=tmux impose dans le settings.json (poste et identite), idempotent, autres cles conservees (#433) | regression | |
