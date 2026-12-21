@@ -91,7 +91,9 @@ func TestT4RunAsDuBackendSurChaqueExec(t *testing.T) {
 	}
 	n := 0
 	for _, c := range strings.Split(uctrCalls(dir), "\n") {
-		if !strings.HasPrefix(c, "exec ") {
+		// Un exec du launcher : « exec <options docker…> » (premier mot après exec = une option). Les lignes du script de démarrage (argv d'un create, sur plusieurs lignes
+		// dans le journal) peuvent aussi commencer par « exec » (« exec setpriv … ») : ce n'est pas un exec du launcher.
+		if !strings.HasPrefix(c, "exec -") {
 			continue
 		}
 		n++
