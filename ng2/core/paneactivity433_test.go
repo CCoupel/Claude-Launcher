@@ -49,3 +49,24 @@ func TestParsePaneLineTitle433(t *testing.T) {
 		t.Errorf("sans titre : %q (ok %v)", p.Title, ok)
 	}
 }
+
+// #433 : trois états. Déclaré (pas de pane), spawné (pane vivant au repos), actif (isActive ou titre en travail) ; leader : titre seul ; in-process : spawné sans pane.
+func TestTeamLinesThreeStates433(t *testing.T) {
+	tm := []Teammate{{Name: "declared"}, {Name: "idle"}, {Name: "busy"}, {Name: "inproc"}}
+	tc := &TeamConfig{Members: []TeamMember{
+		{Name: "idle", AgentType: "idle", PaneID: "%2"}, {Name: "busy", AgentType: "busy", PaneID: "%3"},
+		{Name: "inproc", AgentType: "inproc", PaneID: "in-process", Backend: "in-process"}, {Name: "declared", AgentType: "declared", PaneID: "%9"}}}
+	panes := []ProjPane{{PaneInfo: PaneInfo{ID: "%1", Title: "⠂"}}, {PaneInfo: PaneInfo{ID: "%2", Title: "✳"}}, {PaneInfo: PaneInfo{ID: "%3", Title: "⠐"}}}
+	lines := MarkStartedInProcess(TeamLinesFor(tm, LiveMembers(tc, panes), panes, nil, 0, 0), tc)
+	type st struct{ started, active bool }
+	got := map[string]st{}
+	for _, l := range lines {
+		got[l.Name] = st{l.Started, l.Active}
+	}
+	want := map[string]st{"leader": {true, true}, "idle": {true, false}, "busy": {true, true}, "inproc": {true, false}, "declared": {false, false}}
+	for k, w := range want {
+		if got[k] != w {
+			t.Errorf("%s : %+v, attendu %+v", k, got[k], w)
+		}
+	}
+}

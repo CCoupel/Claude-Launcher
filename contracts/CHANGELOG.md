@@ -4,6 +4,7 @@
 
 ## [20261221] — v8.2.3 : réglage par projet « aucun jeton claude » (hotfix)
 
+- **[CHANGED]** `user-card.md` : pastille d'état des teammates à trois états (déclaré ○ gris, spawné ● plein, actif ● vert) ; activité = `isActive` OU titre de pane en spinner braille (claude récent n'écrit plus `isActive`). Aucun champ de contrat modifié (`TeamRow.active` existant), `list-panes` gagne le titre.
 - **[NEW]** `desktop-dispatch.md` / `user-backends.md` §8, §11 : méthode `projectClaudeNoTokenSet {path, on}` (classe projet) ; `projectClaudeTokenStatus` gagne `noToken: bool`. Marqueur `_claude/projects/<pid>/notoken`. Défaut faux : aucun BREAKING, additif.
 - **[NEW]** `user-backends.md` §8, §11 / `desktop-dispatch.md` : jeton GitHub propre à un projet — `projectGithubTokenStatus`, `projectGithubTokenSet {path, token}`, `projectGithubTokenDelete {path}` (coffre `_github/projects/<pid>/`, chiffré CLV1, liste fermée `vaultClosedRE` étendue). Résolution projet > identité > aucun. Additif.
 - **[CHANGED]** `user-backends.md` §8 : descriptif des droits du jeton GitHub (fine-grained : Contents, Issues, Pull requests, Actions en lecture/écriture, Metadata en lecture ; classique : `repo` + `workflow`) affiché dans la saisie du jeton de l'utilisateur et du projet. Documentation / interface, aucun BREAKING.

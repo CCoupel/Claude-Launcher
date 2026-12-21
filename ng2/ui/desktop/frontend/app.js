@@ -920,9 +920,10 @@ function renderCardsBase() {
       // état du template (#136) : ● vert à jour, ▲ orange en retard (○ pour un non démarré, mêmes couleurs) ; neutre : comme avant
       // #151 : la version n'a plus de colonne (elle est dans le titre de la carte) ; ⚠ orange en dernière colonne
       // quand la ligne s'écarte de l'en-tête (m.odd : tpl, claude), détail en infobulle
-      const late = m.tplState === 'late', ok = m.tplState === 'ok';
+      const late = m.tplState === 'late';
       const odd = m.odd || [];
-      const mark = el('span', ok || on ? 't-green' : 't-dim', on ? '●' : '○');
+      // pastille d'état (#433) : ○ gris = déclaré (membre sans pane ni processus) ; ● plein = spawné (au repos) ; ● plein vert = actif (isActive, ou titre de pane en travail)
+      const mark = el('span', !on ? 't-dim' : m.active ? 't-green' : '', on ? '●' : '○');
       const warn = el('span', 't-orange', odd.length ? '⚠' : '');
       r.append(mark, el('span', 'n', (m.companion ? '+ ' : '') + m.name), teamCell(c, m), warn);
       const st = !on ? 'non démarré' : m.name === 'leader' ? 'leader' : m.active ? 'actif' : m.hidden ? 'caché' : m.pinned ? 'visible (fixé)' : 'visible' + (m.idleLeft ? ' · ' + m.idleLeft + ' s' : '');

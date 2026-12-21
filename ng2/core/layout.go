@@ -23,6 +23,7 @@ type TeamMember struct {
 	AgentType string `json:"agentType"`
 	PaneID    string `json:"tmuxPaneId"`
 	IsActive  bool   `json:"isActive"`
+	Backend   string `json:"backendType,omitempty"` // « in-process » : teammate du processus du leader, sans pane tmux
 	Model     string `json:"model"`
 	Cwd       string `json:"cwd"`
 }

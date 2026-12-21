@@ -332,7 +332,7 @@ func TeamLinesFor(tm []Teammate, members map[string]TeamMember, panes []ProjPane
 			Running: runningOf(runModelDiff(t.Model, cmp.Or(mb.Model, t.RunModel))),
 			Claude:  claudeVersion(p.Cmd, p.PID), Pane: p.ID, Started: true, Hidden: p.Hidden && hideIdle >= 0, // désactivé : jamais « caché »
 			Pinned: choices[p.ID] == visPinned}
-		l.Active = ok && mb.IsActive
+		l.Active = ok && mb.IsActive || PaneBusyTitle(p.Title) // isActive du fichier OU titre du pane (leader compris : il n'est pas dans la team)
 		if !prot[p.ID] && !l.Active && choices[p.ID] == "" && hideIdle > 0 && !p.Hidden {
 			l.IdleLeft = max(hideIdle-int(now-cmpIdle(p.IdleAt, now)), 0)
 		}
@@ -440,6 +440,30 @@ func tagOf(b []byte) string {
 
 // MarkStartedFromTeam : projet NON ouvert (aucun pane lisible) : les lignes dont l'agent figure dans la config de team du projet sont marquées démarrées « d'après la team » (#419) ;
 // le leader n'est jamais une ligne du registre. tc nil : lignes inchangées.
+// InProcess : le membre tourne dans le processus du leader (aucun pane tmux : tmuxPaneId « in-process » ou backendType « in-process »).
+func (m TeamMember) InProcess() bool { return m.Backend == "in-process" || m.PaneID == "in-process" }
+
+// MarkStartedInProcess : projet OUVERT — les teammates in-process de la team (sans pane tmux, donc absents des lignes de panes) sont « spawnés » (Started) ; ils ne peuvent pas être
+// « actifs » (ni isActive ni titre de pane). Les membres tmux dont le pane n'est pas vivant restent « déclarés » : seul un pane vivant les spawne.
+func MarkStartedInProcess(lines []TeamLine, tc *TeamConfig) []TeamLine {
+	if tc == nil {
+		return lines
+	}
+	for i := range lines {
+		l := &lines[i]
+		if l.Started {
+			continue
+		}
+		for _, mb := range tc.Members {
+			if mb.Name != "team-lead" && mb.InProcess() && (mb.Name == l.Name || mb.Name == l.Agent || mb.AgentType == l.Agent || registryName[mb.Name] == l.Agent) {
+				l.Started = true
+				break
+			}
+		}
+	}
+	return lines
+}
+
 func MarkStartedFromTeam(lines []TeamLine, tc *TeamConfig) []TeamLine {
 	if tc == nil {
 		return lines
