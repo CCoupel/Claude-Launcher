@@ -1524,6 +1524,7 @@ function stPageConf(p) {
     const bySet = {};
     for (const x of (D.model.settings || []).filter(inScope)) (bySet[x.group] = bySet[x.group] || []).push(x);
     applyBar(p, D);
+    if (platform && stAdmin() && !accProxy()) p.appendChild(csBox()); // #436 : mode poste, bandeau des droits des conteneurs
     // Mise en page des panes (#153) : boîte dédiée en tête de page (LAYOUT_MODE, LAYOUT_LEFT_LEADER_PCT), pas noyée dans « Teams et panes »
     const layKeys = ['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT'], layLabels = { LAYOUT_MODE: 'Mise en page des panes', LAYOUT_LEFT_LEADER_PCT: 'Largeur du leader (leader à gauche, %)' };
     const confRow = (x, label) => {
@@ -1926,6 +1927,7 @@ function stPageProjet(p) {
   const imBox = el('span'); imBox.append(im, imo);
   const rows = [['Backend', be, 'Un projet garde son backend. Pour en changer, créez un nouveau projet puis supprimez l\'ancien.'],
     ['Image de base', imBox, 'ignorée pour le backend host']];
+  { const cr = csProjectRow(r.containerSecurity); if (cr) rows.push(cr); } // #436 (§8) : droits du conteneur, ligne statique
   const sw = el('span', 'pjcolors'); sw.id = 'pjf-color';
   const mk = (val, label, css) => {
     const c = el('span', 'pjsw' + (d.color === val ? ' on' : '')); c.title = label; if (css) c.style.background = css; else c.textContent = 'auto';
@@ -2558,7 +2560,7 @@ const ACC_STATE = { pending: ['en attente', 't-yellow'], active: ['actif', 't-gr
 const ACC_ERR = {
   transition: 'transition impossible depuis l\'état actuel du compte', self: 'ton propre compte : état et rôle modifiables par un autre administrateur seulement',
   helm: 'compte géré par Helm : état et rôle figés par le chart', 'last-admin': 'dernier administrateur : nomme d\'abord un autre admin',
-  invalid: 'valeur refusée', registry: 'registre des comptes illisible', busy: 'registre occupé, réessaie', mode: 'réservé au mode serveur', unknown: 'compte introuvable',
+  invalid: 'valeur refusée', registry: 'registre des comptes illisible', busy: 'registre occupé, réessaie', mode: 'réservé au mode serveur', unknown: 'compte introuvable', conflict: 'réglage modifié entre-temps : relu, recommence', store: 'fichier des droits illisible',
 };
 const accSt = () => (ST.acc = ST.acc || { list: [], counts: {}, filter: 'all', loaded: false, err: '', stop: null, defaults: {}, maxPending: 0, registration: false });
 const accPending = () => (accProxy() && stAdmin() && ST.acc && ST.acc.counts && ST.acc.counts.pending) || 0;
@@ -2674,11 +2676,12 @@ function stPageComptes(p) {
   if (A.err) p.appendChild(el('div', 't-red', '⚠ ' + A.err));
   if (!A.registration) p.appendChild(el('p', 'note', 'Inscription fermée (auth.registration.enabled: false) : seuls les logins des listes Helm franchissent le proxy ; le registre ne sert alors qu\'aux limites.'));
   const stop = accStopBanner(A); if (stop) p.appendChild(stop);
+  if (stAdmin()) p.appendChild(csBox()); // #436 : droits des conteneurs (défaut)
   p.appendChild(accFilterBar(A));
   const rows = A.list.filter((a) => A.filter === 'all' || a.state === A.filter);
   if (!rows.length) { p.appendChild(el('p', 'dim', A.filter === 'all' ? 'Aucun compte pour le moment.' : 'Aucun compte dans cet état.')); return; }
   const t = el('table', 'sttable acctable');
-  const hr = el('tr'); for (const h of ['Compte', 'État', 'Rôle', 'Projets', 'En marche', 'Demandé', 'Décidé par / le', 'Réseaux privés', 'Actions']) { const th = el('th', '', h); if (h === 'Réseaux privés') th.title = 'adresses privées admises dans les backends et URLs de ce compte (users.allowPrivateNetworks ou option du compte)'; hr.appendChild(th); }
+  const hr = el('tr'); for (const h of ['Compte', 'État', 'Rôle', 'Projets', 'En marche', 'Demandé', 'Décidé par / le', 'Réseaux privés', 'Conteneurs', 'Actions']) { const th = el('th', '', h); if (h === 'Réseaux privés') th.title = 'adresses privées admises dans les backends et URLs de ce compte (users.allowPrivateNetworks ou option du compte)'; hr.appendChild(th); }
   t.appendChild(hr);
   for (const a of rows) t.appendChild(accRowOf(a, A));
   p.appendChild(t);
@@ -2704,12 +2707,12 @@ function accRowOf(a, A) {
   tr.append(who, stCell, role,
     el('td', live && u ? '' : 'dim', live && u ? usage(u.projects, lim.maxProjects) : '—'),
     el('td', live && u ? '' : 'dim', live && u ? usage(u.running, lim.maxRunning) : '—'),
-    el('td', a.requestedAt ? '' : 'dim', a.requestedAt ? accDate(a.requestedAt) : '—'), decided, accPrivCell(a, A));
+    el('td', a.requestedAt ? '' : 'dim', a.requestedAt ? accDate(a.requestedAt) : '—'), decided, accPrivCell(a, A), csCell(a));
   const act = el('td', 'acacts');
   const mkBtn = (t, fn, cls, r1, why) => { const b = stBtn(t, (e) => { e.stopPropagation(); fn(); }, cls, r1); if (why) { b.disabled = true; b.classList.add('off'); b.title = why; } return b; };
   const lastAdm = a.role === 'admin' && (a.state === 'active' || a.managed) && accAdmins() <= 1;
   const frozen = mg ? helmTip : self ? 'ton propre compte : état et rôle modifiables par un autre administrateur seulement' : lastAdm ? 'Dernier administrateur : nomme d\'abord un autre admin' : '';
-  const limBtn = () => mkBtn('Limites…', () => accLimits(a), '', 'accountSetLimits', a.id ? '' : 'identité GitHub pas encore résolue : limites non réglables');
+  const limBtn = () => { const fr = document.createDocumentFragment(); fr.append(mkBtn('Limites…', () => accLimits(a), '', 'accountSetLimits', a.id ? '' : 'identité GitHub pas encore résolue : limites non réglables'), csRightsBtn(a, mkBtn)); return fr; };
   if (a.state === 'pending' && !a.managed) act.append(mkBtn('Accepter…', () => accAccept(a), 'pri', 'accountDecide'), mkBtn('Refuser…', () => accReject(a), 'danger', 'accountDecide'));
   else if (a.managed) act.append(mkBtn('Rôle…', () => {}, '', '', frozen), limBtn(), mkBtn('Suspendre…', () => {}, '', '', frozen), mkBtn('Révoquer…', () => {}, '', '', frozen));
   else if (a.state === 'active') act.append(mkBtn('Rôle…', () => accRole(a), '', 'accountSetRole', frozen), limBtn(), mkBtn('Suspendre…', () => accStopFlow(a, 'suspend'), '', 'accountSetState', frozen), mkBtn('Révoquer…', () => accStopFlow(a, 'revoke'), 'danger', 'accountRevoke', frozen));
@@ -2995,4 +2998,207 @@ function pjClaudeBox() {
   if (C.err) body.appendChild(el('div', 'fe err', '✗ ' + C.err));
   body.appendChild(el('div', 'hint', 'Le jeton s\'enregistre par son bouton, tout de suite ; « Enregistrer » ne vaut que pour les autres champs.'));
   return box();
+}
+
+// ── Droits des conteneurs (#436, M1 B) : bandeau du défaut, colonne « Conteneurs », dialogues « Droits… » et « Modifier le défaut… » ────────────────────────────
+// Contrat container-security.md §9-§10 : containerSecurityGet / SetDefault {profile, rev} / SetIdentity {id, profile|null, rev} (capacité `server`, R1). Texte seul (aucun innerHTML).
+// Mode serveur : page Comptes ; mode poste : bandeau dans la page Plateforme. Le profil d'un compte S'AJOUTE au défaut (union, P3) ; application au prochain démarrage (P2) :
+// aucune liste de projets en marche.
+const CS_HINT = { SYS_ADMIN: 'mount, unshare (buildah)', SYS_CHROOT: 'isolation chroot (buildah RUN)', SETFCAP: 'couches avec capacités de fichier', MKNOD: 'nœuds de périphériques', FSETID: 'bits setuid/setgid (buildah RUN)', KILL: 'signaux entre uid (buildah RUN)', NET_BIND_SERVICE: 'ports < 1024 (buildah RUN)', SETPCAP: 'capacités des processus RUN (buildah)', NET_ADMIN: 'ip, iptables du conteneur', NET_RAW: 'ping, tcpdump' };
+const CS_BASELINE_OK = new Set(['FSETID', 'KILL', 'MKNOD', 'NET_BIND_SERVICE', 'SETFCAP', 'SETPCAP', 'SYS_CHROOT']); // §2.3 : le reste exige « privileged »
+const CS_BASE_CAPS = ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETUID', 'SETGID'];
+const CS_RISK = 'SYS_ADMIN et un seccomp ou un AppArmor désactivés affaiblissent fortement l\'isolation : avec sudo, une session peut monter des systèmes de fichiers, créer des espaces de noms et exploiter plus facilement une faille du noyau pour atteindre le nœud ou l\'hôte. À réserver aux comptes de confiance.';
+const CS_RANK = { restricted: 0, baseline: 1, privileged: 2 };
+const csSt = () => (ST.cs = ST.cs || { loaded: false, loading: false, err: '', d: null });
+const csProf = (p) => ({ caps: Array.isArray(p && p.caps) ? p.caps.slice().sort() : [], seccomp: (p && p.seccomp) || 'RuntimeDefault', apparmor: (p && p.apparmor) || 'RuntimeDefault' });
+const csSame = (a, b) => { a = csProf(a); b = csProf(b); return a.seccomp === b.seccomp && a.apparmor === b.apparmor && a.caps.join() === b.caps.join(); };
+const csUnion = (a, b) => { a = csProf(a); b = csProf(b); return { caps: [...new Set([...a.caps, ...b.caps])].sort(), seccomp: a.seccomp === 'Unconfined' || b.seccomp === 'Unconfined' ? 'Unconfined' : 'RuntimeDefault', apparmor: a.apparmor === 'Unconfined' || b.apparmor === 'Unconfined' ? 'Unconfined' : 'RuntimeDefault' }; };
+const csEmpty = (p) => { p = csProf(p); return !p.caps.length && p.seccomp === 'RuntimeDefault' && p.apparmor === 'RuntimeDefault'; };
+const csPsaOf = (p) => { p = csProf(p); return p.caps.every((c) => CS_BASELINE_OK.has(c)) && p.seccomp === 'RuntimeDefault' && p.apparmor === 'RuntimeDefault' ? 'baseline' : 'privileged'; };
+// vrai si `after` accorde un droit que `before` n'accordait pas (confirmation demandée)
+function csAdds(before, after) {
+  const b = csProf(before), a = csProf(after);
+  return a.caps.some((c) => !b.caps.includes(c)) || (a.seccomp === 'Unconfined' && b.seccomp !== 'Unconfined') || (a.apparmor === 'Unconfined' && b.apparmor !== 'Unconfined');
+}
+function csPresetOf(p) { const d = csSt().d; const m = d && (d.presets || []).find((x) => csSame(x.profile, p)); return m || null; }
+function csLabel(p) { const m = csPresetOf(p); return m ? m.label : 'Personnalisé'; }
+function csDetail(p, none) {
+  p = csProf(p); const t = [];
+  t.push(p.caps.length ? p.caps.join(', ') : (none || 'aucune capacité en plus'));
+  t.push('seccomp ' + p.seccomp); t.push('AppArmor/SELinux ' + (p.apparmor === 'Unconfined' ? 'désactivé' : 'par défaut'));
+  return t.join(' · ');
+}
+function csPsaTag(level) { return el('span', 'cspsa ' + (level === 'privileged' ? 'p' : 'b'), level === 'privileged' ? 'PSA privileged' : 'PSA baseline'); }
+const csErr = (e) => String((e && e.message) || e || 'refusé');
+async function csLoad(force) {
+  const S = csSt(); if (S.loading || (S.loaded && !force) || !ST.on || !stAdmin()) return;
+  S.loading = true;
+  try {
+    const r = await transport.call('containerSecurityGet', {});
+    if (!r || r.ok === false) { S.err = (r && (r.msg || r.error)) || 'lecture impossible'; S.d = null; } else { S.d = r; S.err = r.error || ''; }
+  } catch (e) { S.err = csErr(e); S.d = null; }
+  S.loading = false; S.loaded = true;
+  if (!ST.on) return;
+  if (ST.page === 'comptes' || ST.page === 'plateforme') stSafe('page', () => stRenderPage(true));
+}
+// écriture : conflit de révision → relecture et message ; autre refus → message de la boîte
+async function csCall(method, args) {
+  const S = csSt(); const r = await transport.call(method, Object.assign({ rev: S.d ? S.d.rev : 0 }, args));
+  if (!r || r.ok === false) {
+    if (r && r.code === 'conflict') { await csLoad(true); throw new Error('réglage modifié entre-temps par un autre administrateur : les droits ont été relus, recommence'); }
+    throw new Error((r && (r.msg || ACC_ERR[r.code])) || 'refusé');
+  }
+  await csLoad(true); if (typeof accRefresh === 'function' && accProxy()) accRefresh(true);
+  return r;
+}
+// namespaces k8s dont la PSA lue refuse le niveau requis
+function csNsRefusing(level) { const d = csSt().d; return ((d && d.namespaces) || []).filter((n) => n.readable && CS_RANK[n.enforce] != null && CS_RANK[n.enforce] < CS_RANK[level]); }
+function csNsLines(level, who) {
+  const d = csSt().d, out = []; for (const n of (d && d.namespaces) || []) {
+    const l = el('div', 'hint'); l.append('Namespace ', el('span', 'm', n.namespace), ' ' + (n.backend ? '(' + n.backend + ') ' : ''));
+    if (!n.readable || !n.enforce) l.append(n.readable ? 'sans PSA imposée' : 'PSA non lisible');
+    else { l.appendChild(csPsaTag(n.enforce === 'privileged' ? 'privileged' : 'baseline')); if (n.enforce === 'restricted') l.append(' restricted'); if (level) l.append(CS_RANK[n.enforce] >= CS_RANK[level] ? ' ✓ admet ce profil' : ' ⚠ refusera ' + (who || 'ce profil')); }
+    out.push(l);
+  }
+  return out;
+}
+const csPrivAccounts = () => { const d = csSt().d; return ((d && d.overrides) || []).filter((o) => o.psa === 'privileged').map((o) => o.login || o.id); };
+
+// bandeau du défaut (page Comptes en mode serveur, page Plateforme en mode poste)
+function csBox() {
+  const S = csSt(), poste = !accProxy();
+  if (!S.loaded && !S.loading) csLoad();
+  const title = poste ? 'Droits des conteneurs des projets' : 'Droits des conteneurs — défaut pour tous les comptes';
+  const body = el('div'); const d = S.d;
+  if (!d) { body.appendChild(el(S.err ? 'div' : 'p', S.err ? 't-red' : 'dim', S.err ? '⚠ ' + S.err : 'Chargement…')); return stBox(title, body, S.err ? stBtn('Réessayer', () => { S.err = ''; csLoad(true); stRenderPage(true); }) : el('span')); }
+  const pr = el('span', 'cspr', csLabel(d.default)); const psa = csPsaTag(d.defaultPSA || csPsaOf(d.default));
+  const btn = stBtn(poste ? 'Modifier…' : 'Modifier le défaut…', () => csEditDefault(), 'pri', 'containerSecuritySetDefault');
+  const head = el('span', 'csh'); head.append(pr, psa, btn);
+  const p = csProf(d.default);
+  const t = el('div', 'hint'); t.append('Base (' + CS_BASE_CAPS.join(', ') + ' — toujours présentes)' + (p.caps.length ? ' + ' : ''), p.caps.length ? el('b', 'm', p.caps.join(', ')) : '', ' · seccomp ' + p.seccomp + ' · AppArmor/SELinux ' + (p.apparmor === 'Unconfined' ? 'désactivé' : 'par défaut') + '. ' + (poste ? 'Mode poste : une seule identité, pas de réglage par compte. ' : 'Acquis par tous les comptes ; le réglage d\'un compte ne peut qu\'y ajouter des droits. ') + 'Un changement s\'applique au prochain démarrage de chaque conteneur.');
+  body.appendChild(t);
+  if (S.err) body.appendChild(el('div', 't-orange', '⚠ ' + S.err));
+  const ns = csNsLines(d.defaultPSA, 'ce défaut'); ns.forEach((l) => body.appendChild(l));
+  if (!poste && d.defaultPSA === 'baseline') { const refuse = csNsRefusing('privileged').length ? csPrivAccounts() : []; if (refuse.length) body.appendChild(el('div', 'hint t-orange', '⚠ un namespace baseline refusera les comptes en privileged (' + refuse.join(', ') + ')')); }
+  return stBox(title, body, head);
+}
+// cellule « Conteneurs » du tableau des comptes
+function csCell(a) {
+  const td = el('td', 'cscell'), d = csSt().d;
+  const live = a.managed || a.state === 'active' || a.state === 'suspended';
+  if (!live) { td.className += ' dim'; td.textContent = '—'; return td; }
+  if (!d) { td.className += ' dim'; td.textContent = csSt().err ? '?' : '…'; return td; }
+  const o = (d.overrides || []).find((x) => x.id === a.id);
+  const own = o && !csEmpty(o.profile) ? csProf(o.profile) : null;
+  td.appendChild(el('span', 'cspr df', 'défaut'));
+  if (own) {
+    td.append(' + ', el('span', 'm', own.caps.join(', ')));
+    const x = []; if (own.seccomp === 'Unconfined') x.push('seccomp'); if (own.apparmor === 'Unconfined') x.push('AppArmor'); if (x.length) td.append((own.caps.length ? ', ' : '') + x.join(' et ') + ' désactivé' + (x.length > 1 ? 's' : ''));
+    const eff = csUnion(d.default, own), pm = csPresetOf(eff);
+    const l = el('div'); if (pm) l.append(el('span', 'cspr bd', '= ' + pm.label), ' '); l.appendChild(csPsaTag(o.psa || csPsaOf(eff))); td.appendChild(l);
+  } else td.append(' ', csPsaTag(d.defaultPSA || csPsaOf(d.default)));
+  return td;
+}
+function csRightsBtn(a, mkBtn) {
+  const why = !a.id ? 'identité GitHub pas encore résolue : droits non réglables' : '';
+  const b = mkBtn('Droits…', () => csEditIdentity(a), '', 'containerSecuritySetIdentity', why);
+  if (a.managed && !why) b.title = 'Les droits des conteneurs restent réglables ici, même pour un compte géré par Helm';
+  return b;
+}
+
+// éditeur commun. acq = profil déjà acquis (défaut, pour un compte ; null pour le défaut lui-même) ; init = profil à éditer ; save(profile) enregistre
+function csEditor(o) {
+  const d = csSt().d; if (!d) { flash('⚠ droits des conteneurs non chargés'); return; }
+  const acq = o.acq ? csProf(o.acq) : null, sel = csProf(o.init);
+  const allowed = (d.allowed && d.allowed.caps) || Object.keys(CS_HINT);
+  let ctl;
+  accDialog(o.title, (c) => {
+    ctl = c; c.body.style.width = 'min(640px, 94vw)';
+    if (acq) c.body.appendChild(el('div', 'acinfo', 'Acquis par le défaut : ' + csDetail(acq, 'aucune capacité en plus') + '. Cochez ce que ce compte reçoit en plus du défaut ; on ne peut pas lui en retirer (modifier le défaut pour cela).'));
+    const f = el('div', 'stform'), chips = el('div', 'acchips'), caps = el('div', 'cscaps'), eff = el('div', 'cseff'), warn = el('div', 'acwarn'), radS = el('div', 'acrad'), radA = el('div', 'acrad');
+    const effOf = () => (acq ? csUnion(acq, sel) : csProf(sel));
+    const redraw = () => {
+      chips.textContent = '';
+      const opts = [[acq ? 'Défaut seul' : 'Base (comportement actuel)', () => { sel.caps = []; sel.seccomp = 'RuntimeDefault'; sel.apparmor = 'RuntimeDefault'; }, acq ? csEmpty(sel) : csSame(sel, { caps: [] })]];
+      for (const pm of (d.presets || []).filter((x) => x.id !== 'base')) opts.push([pm.label, () => { const pp = csProf(pm.profile); sel.caps = pp.caps.filter((x) => !acq || !acq.caps.includes(x)); sel.seccomp = pp.seccomp; sel.apparmor = pp.apparmor; }, csSame(acq ? csUnion(acq, sel) : sel, pm.profile)]);
+      const known = opts.some((x) => x[2]);
+      for (const [t, fn, on] of opts) { const ch = el('span', 'chip' + (on ? ' on' : ''), t); ch.onclick = () => { fn(); redraw(); }; chips.appendChild(ch); }
+      chips.appendChild(el('span', 'chip' + (known ? '' : ' on'), 'Personnalisé'));
+      caps.textContent = '';
+      for (const cap of allowed) {
+        const inAcq = !!acq && acq.caps.includes(cap), l = el('label', 'cscap' + (inAcq ? ' acq' : '')), i = el('input'); i.type = 'checkbox'; i.checked = inAcq || sel.caps.includes(cap); i.disabled = inAcq;
+        i.onchange = () => { sel.caps = i.checked ? [...new Set([...sel.caps, cap])].sort() : sel.caps.filter((x) => x !== cap); redraw(); };
+        const s = el('span'); s.append(cap, ' ');
+        if (!CS_BASELINE_OK.has(cap)) s.appendChild(csPsaTag('privileged'));
+        if (inAcq) s.appendChild(el('span', 'acqt', ' acquis par le défaut')); else if (CS_HINT[cap]) s.appendChild(el('small', '', CS_HINT[cap]));
+        l.append(i, s); caps.appendChild(l);
+      }
+      const radios = (box, key, name, dflt, off) => {
+        box.textContent = '';
+        const locked = !!acq && acq[key] === 'Unconfined';
+        for (const [v, t] of [['RuntimeDefault', acq ? 'comme le défaut (' + dflt + ')' : dflt], ['Unconfined', off]]) {
+          const l = el('label'), i = el('input'); i.type = 'radio'; i.name = name; i.checked = locked ? v === 'Unconfined' : sel[key] === v; i.disabled = locked;
+          i.onchange = () => { sel[key] = v; redraw(); }; l.append(i, ' ' + t + ' ');
+          if (v === 'Unconfined') l.appendChild(locked ? el('span', 'acqt', 'acquis par le défaut') : csPsaTag('privileged'));
+          box.appendChild(l);
+        }
+      };
+      radios(radS, 'seccomp', 'csseccomp', 'RuntimeDefault', 'Unconfined');
+      radios(radA, 'apparmor', 'csapparmor', 'par défaut', 'désactivé');
+      const e = effOf(), lvl = csPsaOf(e);
+      eff.textContent = ''; eff.append(el('b', '', acq ? 'Droits effectifs (défaut + ce compte) : ' : 'Profil enregistré : '), el('span', 'm', csDetail(e, 'aucune capacité en plus')), ' = ', el('span', 'cspr bd', csLabel(e)), ' · PSA requise ', csPsaTag(lvl));
+      const risky = csAdds({ caps: [] }, e);
+      warn.textContent = ''; warn.classList.toggle('hidden', !risky);
+      if (risky) { warn.append('⚠ ' + CS_RISK + (acq ? '' : ' Ce défaut s\'applique à tous les comptes.')); const r = csNsRefusing(lvl); for (const n of r) warn.append(' Namespace ' + n.namespace + ' (' + n.enforce + ') : refusera ces conteneurs.'); }
+    };
+    f.append(el('label', '', 'Préréglage'), chips, el('label', '', acq ? 'Capacités en plus du défaut' : 'Capacités ajoutées'), caps, el('label', '', acq ? 'Seccomp en plus du défaut' : 'Seccomp'), radS, el('label', '', acq ? 'AppArmor / SELinux en plus du défaut' : 'AppArmor / SELinux'), radA);
+    c.body.append(f, eff, warn); redraw();
+    if (o.follow) { const fb = el('button', 'btn', 'Suivre le défaut (retirer les droits en plus)'); fb.onclick = async () => { if (ctl.busy) return; ctl.busy = true; try { await o.follow(); accDialogClose(); } catch (e) { ctl.err.textContent = '✗ ' + csErr(e); ctl.err.classList.remove('hidden'); } ctl.busy = false; }; if (!o.canFollow) { fb.disabled = true; fb.title = 'aucun droit en plus à retirer'; } ctl.end.appendChild(fb); ctl.end.appendChild(el('span', 'sp')); }
+    c.ok('Enregistrer…', 'pri', async () => {
+      const after = { caps: sel.caps.filter((x) => !acq || !acq.caps.includes(x)), seccomp: sel.seccomp, apparmor: sel.apparmor };
+      if (o.noop && o.noop(after)) return true;
+      const before = o.before, aft = effOf();
+      if (!csAdds(before, aft)) { await o.save(after); return true; }
+      csConfirm({ title: o.confirmTitle, before, after: aft, who: o.who, level: csPsaOf(aft), save: () => o.save(after), back: () => csEditor(Object.assign({}, o, { init: after })) });
+      return false;
+    });
+  });
+}
+// confirmation d'un profil qui ajoute des droits : avant → après, comptes concernés, PSA ; AUCUNE liste de projets en marche (P2)
+function csConfirm(o) {
+  accDialog(o.title, (c) => {
+    const f = el('div', 'stform');
+    accRow(f, 'Avant', el('div', 'm', csLabel(o.before) + ' — ' + csDetail(o.before, 'base seule')));
+    accRow(f, 'Après', el('div', 'm', csLabel(o.after) + ' — ' + csDetail(o.after, 'base seule')));
+    accRow(f, 'Comptes concernés', el('div', '', o.who));
+    c.body.appendChild(f);
+    const ref = csNsRefusing(o.level), w = el('div', 'acwarn');
+    w.append('⚠ Ajoute des droits : ' + CS_RISK + ' PSA requise ', csPsaTag(o.level), '.');
+    for (const n of ref) w.append(' Le namespace ' + n.namespace + ' (' + n.enforce + ') refusera ces conteneurs.');
+    c.body.appendChild(w);
+    c.body.appendChild(el('div', 'acinfo', 'S\'applique au prochain démarrage de chaque conteneur concerné ; les conteneurs en marche ne sont pas modifiés.'));
+    c.cancel.onclick = () => { accDialogClose(); o.back(); };
+    c.ok('Enregistrer', 'pri', async () => { await o.save(); });
+  });
+}
+function csEditDefault() {
+  const d = csSt().d; if (!d) return; const poste = !accProxy(), n = accSt().list.length;
+  csEditor({ title: poste ? 'Droits des conteneurs des projets' : 'Droits des conteneurs — défaut pour tous les comptes', acq: null, init: d.default, before: d.default,
+    who: poste ? 'ce poste (une seule identité)' : 'tous' + (n ? ' (' + n + ')' : '') + ' ; les droits ajoutés à un compte s\'y ajoutent toujours', confirmTitle: 'Enregistrer le défaut des conteneurs ?',
+    noop: (p) => csSame(p, d.default), save: (p) => csCall('containerSecuritySetDefault', { profile: p }) });
+}
+function csEditIdentity(a) {
+  const d = csSt().d; if (!d) { flash('⚠ droits des conteneurs non chargés'); return; }
+  const o = (d.overrides || []).find((x) => x.id === a.id), own = o ? csProf(o.profile) : csProf(null), cur = csUnion(d.default, own);
+  csEditor({ title: 'Droits des conteneurs de ' + accName(a), acq: d.default, init: own, before: cur, who: accName(a) + ' (son profil s\'ajoute au défaut)', confirmTitle: 'Enregistrer les droits de ' + accName(a) + ' ?',
+    noop: (p) => csEmpty(p) === csEmpty(own) && csSame(p, own), canFollow: !!o && !csEmpty(own),
+    follow: () => csCall('containerSecuritySetIdentity', { id: a.id, profile: null }),
+    save: (p) => csCall('containerSecuritySetIdentity', { id: a.id, profile: csEmpty(p) ? null : p }) });
+}
+// Page du projet › Exécution (§8) : ligne statique, jamais modifiable
+function csProjectRow(cs) {
+  if (!cs) return null;
+  const lab = cs.preset === 'base' ? 'Base (comportement actuel)' : cs.preset === 'buildah' ? 'Construction d\'images (buildah)' : 'Personnalisé';
+  const v = el('span', 'cspjv', lab); v.title = csDetail(cs, 'base seule') + (cs.psa ? ' · PSA ' + cs.psa : '');
+  return ['Droits du conteneur', v, 'fixés par l\'administrateur, appliqués au démarrage du projet'];
 }
