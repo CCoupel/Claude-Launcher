@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,7 +48,7 @@ case "$*" in
     case "$*" in
       *jsonpath=*)
         jp=$(printf '%s' "$*" | sed 's/.*jsonpath=//')
-        printf '%s' "$jp" | sed -e 's/{[^}]*seccompProfile\.type}/'"$SCC"'/g' -e 's/{[^}]*capabilities\.add}/'"$CAPS"'/g' -e 's/{[^}]*cl\\\.sec}/'"$SEC"'/g' -e 's/{\.spec\.replicas}/'"$REP"'/g' -e 's/{[^}]*}//g'
+        printf '%s' "$jp" | sed -e 's/{[^}]*seccompProfile\.type}/'"$SCC"'/g' -e 's/{[^}]*capabilities\.add}/'"$CAPS"'/g' -e 's/{[^}]*cl\\\.sec}/'"$SEC"'/g' -e 's/{\.metadata\.resourceVersion}/7/g' -e 's/{\.spec\.replicas}/'"$REP"'/g' -e 's/{[^}]*}//g'
         ;;
       *)
         printf '{"metadata":{"annotations":{"cl.sec":"%s"}},"spec":{"replicas":%s,"template":{"metadata":{"annotations":{"cl.sec":"%s"}}}}}' "$SEC" "${REP:-0}" "$SEC"
@@ -90,7 +91,7 @@ case "$1" in
       *cl.sec*) cat "$D/sec" ;;
       *cl.user*) echo ` + e2UID + ` ;;
       *Config.Image*) echo docker.io/library/debian:12 ;;
-      *State.Running*) echo false ;;
+      *State.Running*) if [ -f "$D/running" ]; then echo true; else echo false; fi ;;
       *) echo ;;
     esac ;;
   create) [ -f "$D/failcreate" ] && { echo "boom" >&2; exit 1; } ;;
@@ -261,6 +262,79 @@ func TestCS436DockerPriseEnCompte(t *testing.T) {
 		c := f.calls()
 		if !strings.Contains(c, " rename ") || strings.Count(c, " rename ") < 2 {
 			t.Errorf("%s : pas de retour arrière (rename de l'ancien attendu) :\n%s", typ, c)
+		}
+	}
+}
+
+// F1 : état illisible (get/inspect en échec) : démarrage refusé, nommément, jamais un « return nil » silencieux.
+func TestCS436EtatIllisibleRefuse(t *testing.T) {
+	unixOnly(t)
+	dir := t.TempDir()
+	bad := "#!/bin/sh\nexit 1\n"
+	for _, b := range []string{"kubectl", "docker", "podman"} {
+		_ = os.WriteFile(filepath.Join(dir, b), []byte(bad), 0o755)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var audited []AuditEntry
+	for _, mk := range []func() Engine{func() Engine { return Engine{csK8s(t, csFile(csBuildahP, nil))} }, func() Engine { return Engine{csDocker(t, "docker", csFile(csBuildahP, nil))} }} {
+		e := mk() // l'installation de l'environnement de test réinitialise l'écrivain d'audit : le poser après
+		SetContainerSecurityAudit(func(a AuditEntry) { audited = append(audited, a) })
+		defer SetContainerSecurityAudit(nil)
+		var out bytes.Buffer
+		err := e.applyUserSecurity("toto", "test", e.ObjectName("toto", "test"), false, &out)
+		if !errors.Is(err, ErrSecUnverifiable) || !strings.Contains(err.Error(), "non vérifiables") {
+			t.Errorf("état illisible : %v (refus nommé attendu)", err)
+		}
+	}
+	if len(audited) != 2 || audited[0].OK || audited[0].Extra["action"] != "unreadable" {
+		t.Errorf("audit attendu pour l'état illisible : %+v", audited)
+	}
+}
+
+// F2 k8s : le patch porte la resourceVersion lue avec « arrêté » ; un projet démarré entre-temps n'est pas touché.
+func TestCS436K8sPreconditionEtDemarrageConcurrent(t *testing.T) {
+	e := Engine{csK8s(t, csFile(csBuildahP, nil))}
+	f := csFakeKubectl(t, "", "0", false)
+	var out bytes.Buffer
+	if err := e.applyUserSecurity("toto", "test", e.ObjectName("toto", "test"), false, &out); err != nil {
+		t.Fatal(err)
+	}
+	if ps := csPatches(f.calls()); len(ps) != 1 || !strings.Contains(ps[0], `"resourceVersion":"7"`) {
+		t.Errorf("patch sans précondition resourceVersion : %v", ps)
+	}
+}
+
+// F2 docker/podman : conteneur en marche à la relecture sous recreateBusy : ni renommage ni création.
+func TestCS436DockerDemarreEntreTemps(t *testing.T) {
+	e := Engine{csDocker(t, "docker", csFile(csBuildahP, nil))}
+	f := csFakeDocker(t, "", false)
+	_ = os.WriteFile(filepath.Join(f.dir, "running"), nil, 0o644)
+	var out bytes.Buffer
+	if err := e.applyUserSecurity("toto", "test", e.ObjectName("toto", "test"), false, &out); err != nil {
+		t.Errorf("projet en marche à la relecture : pas d'erreur attendue (P2) : %v", err)
+	}
+	if m := csModifying(f.calls()); len(m) > 0 {
+		t.Errorf("commande modifiante sur un conteneur en marche : %v", m)
+	}
+}
+
+// F3 : le libellé d'étape ne porte ni C1 (CSI 0x9b, OSC 0x9d) ni caractère invisible/bidi.
+func TestCS436LabelSansC1NiInvisibles(t *testing.T) {
+	for _, st := range []Step{{Obj: true, Name: "a\u009b31mb\u009dc‮d​e"}, {Str: "\n  x\u009b31my⁦z"}} {
+		l := st.Label()
+		for _, r := range l {
+			if (r >= 0x80 && r <= 0x9f) || invisibleRune(r) || r < 0x20 {
+				t.Errorf("caractère %U conservé dans %q", r, l)
+			}
+		}
+	}
+}
+
+// F4 : le script racine n'utilise plus « echo » sur un texte variable (dash interprète les « \ »).
+func TestCS436ScriptSansEchoVariable(t *testing.T) {
+	for _, bad := range []string{`echo "$m"`, `echo "-- @PHS@ $i/$n : $lab"`} {
+		if strings.Contains(UserEnvPhases, bad) || strings.Contains(userEnvPhasesHead, bad) {
+			t.Errorf("echo sur texte variable : %s", bad)
 		}
 	}
 }

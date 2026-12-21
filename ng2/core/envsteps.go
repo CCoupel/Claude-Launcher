@@ -67,10 +67,10 @@ func (s Step) Label() string {
 	return ""
 }
 
-// stripCtl : retire les caractères de contrôle (< 0x20 et 0x7f) d'un libellé affiché (équivalent du tr -d '\000-\037' du script).
+// stripCtl : retire les caractères de contrôle (C0, 0x7f, C1 0x80-0x9f et caractères invisibles/bidi) d'un libellé affiché (équivalent du tr -d '\000-\037' du script).
 func stripCtl(t string) string {
 	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) || invisibleRune(r) {
 			return -1
 		}
 		return r

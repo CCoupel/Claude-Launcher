@@ -335,7 +335,7 @@ const userEnvPkgsTpl = `  pk=""; np=0; seen=" "; unk=""; set -f
     done
     if [ -n "$unk" ]; then
       m="paquets introuvables dans les dépôts (nom exact) :$unk — voir le journal /var/log/cl-install.log ; corrige la liste (Mes paramètres › Conteneurs ou env.yaml du projet)"
-      echo "$m" >> "$L"; lmask; echo "$m" >&2; exit 1
+      printf '%s\n' "$m" >> "$L"; lmask; printf '%s\n' "$m" >&2; exit 1
     fi
     if [ -n "$todo" ]; then
       prc=""
@@ -368,7 +368,7 @@ const userEnvPkgsTpl = `  pk=""; np=0; seen=" "; unk=""; set -f
       if [ "$prc" = 1 ]; then rm -f "$PRC"; trap - EXIT INT TERM; fi
       if [ -n "$bad" ]; then
         m="paquets non installés :$bad — voir le journal /var/log/cl-install.log ; corrige la liste (Mes paramètres › Conteneurs ou env.yaml du projet) ou rouvre le projet pour réessayer"
-        echo "$m" >> "$L"; lmask; echo "$m" >&2; exit 1
+        printf '%s\n' "$m" >> "$L"; lmask; printf '%s\n' "$m" >&2; exit 1
       fi
     fi
   fi
@@ -387,7 +387,7 @@ const userEnvSetupTpl = `  if [ -n "$@SETUP@" ]; then
       for tk in $@SETUP@; do
         i=$((i+1)); lab=$(printf %s "${tk%%:*}" | base64 -d 2>/dev/null | tr -d '\000-\037'); [ -n "$lab" ] || lab="étape $i"
         txt=$(printf %s "${tk#*:}" | base64 -d 2>/dev/null); ph "@PHS@ $i/$n"
-        echo "-- @PHS@ $i/$n : $lab" >> "$L"; printf '%s\n' "$txt" | sed 's/^/    /' >> "$L"
+        printf '%s\n' "-- @PHS@ $i/$n : $lab" >> "$L"; printf '%s\n' "$txt" | sed 's/^/    /' >> "$L"
         r=$(( sdl - $(date +%s) )); tshow=$r
         if [ "$r" -le 0 ]; then rc=124; tshow=$TS; break; fi
         [ "$r" -gt "$TSC" ] && r=$TSC; tshow=$r
@@ -401,7 +401,7 @@ const userEnvSetupTpl = `  if [ -n "$@SETUP@" ]; then
         if [ "$rc" = 124 ]; then m="setup en échec : $lab — délai de $tshow s dépassé (code 124) — voir le journal /var/log/cl-install.log ; le projet est conservé arrêté ; corrige le setup ou rouvre pour réessayer"
         elif [ -n "$fc" ]; then m="setup en échec : $lab — $fc (code $rc) — voir le journal /var/log/cl-install.log ; le projet est conservé arrêté ; corrige le setup ou rouvre pour réessayer"
         else m="setup en échec : $lab (code $rc) — voir le journal /var/log/cl-install.log ; le projet est conservé arrêté ; corrige le setup ou rouvre pour réessayer"; fi
-        echo "$m" >> "$L"; lmask; echo "$m" >&2; exit 1
+        printf '%s\n' "$m" >> "$L"; lmask; printf '%s\n' "$m" >&2; exit 1
       fi
       $SP sh -c 'rm -f "$1"/@RMGLOB@; : > "$2"' sh "$K" "$K/@MARK@-$H" 2>/dev/null
     fi

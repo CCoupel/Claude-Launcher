@@ -228,6 +228,40 @@ func (e Engine) secObjFP(obj string) (fp string, ok bool) {
 
 var secFPRE = regexp.MustCompile(`^[0-9a-f]{12}$`)
 
+// ErrSecUnverifiable : les droits du conteneur ne peuvent pas être vérifiés (état illisible) : le démarrage est refusé plutôt que de garder d'éventuels droits retirés.
+var ErrSecUnverifiable = errors.New("droits du conteneur non vérifiables : l'état du projet est illisible, réessaie dans un instant")
+
+// secUnverifiable : audit (échec, action unreadable) + ligne de journal du démarrage ; rend le refus nommé.
+func (e Engine) secUnverifiable(cat, name string, log io.Writer) error {
+	secAudit(AuditEntry{User: e.B.uid, Method: "container.security", Target: e.B.uid, Project: cat + "/" + name, OK: false, Err: "error",
+		Extra: map[string]string{"backend": e.B.Name, "action": "unreadable"}})
+	if log != nil {
+		fmt.Fprintf(log, "  droits du conteneur non vérifiables (état de l'objet illisible)\n")
+	}
+	return ErrSecUnverifiable
+}
+
+// k8sStoppedRV : réplique du StatefulSet (0 = arrêté) et resourceVersion lues d'un seul appel. ok faux : illisible.
+func (e Engine) k8sStoppedRV(obj string) (rv string, stopped, ok bool) {
+	out, err := e.output(e.kcmdD(userReadTimeout, "get", "statefulset", obj, "-o", "jsonpath={.spec.replicas}|{.metadata.resourceVersion}"), 128)
+	if err != nil {
+		return "", false, false
+	}
+	rep, rv, found := strings.Cut(strings.TrimSpace(string(out)), "|")
+	if !found || rv == "" || strings.ContainsAny(rv, " \"\\\n") {
+		return "", false, false
+	}
+	return rv, rep == "0", true
+}
+
+// objRunningRetry : objRunning avec un nouvel essai ; ok faux : illisible deux fois.
+func (e Engine) objRunningRetry(obj string) (running, ok bool) {
+	if running, ok = e.objRunning(obj); ok {
+		return running, true
+	}
+	return e.objRunning(obj)
+}
+
 // objRunning : l'objet a un pod ou un conteneur en marche (k8s : réplique ≠ 0 ; docker/podman : State.Running). ok faux : illisible.
 func (e Engine) objRunning(obj string) (running, ok bool) {
 	if e.B.K8s() {
@@ -263,7 +297,10 @@ func (e Engine) applyUserSecurity(cat, name, obj string, running bool, log io.Wr
 	want := e.B.secProfile()
 	cur, ok := e.secObjFP(obj)
 	if !ok {
-		return nil
+		cur, ok = e.secObjFP(obj) // un nouvel essai avant de renoncer
+	}
+	if !ok { // F1 : le doute ne se résout jamais vers d'anciens droits (peut-être retirés) : le démarrage est refusé, nommément
+		return e.secUnverifiable(cat, name, log)
 	}
 	if cur == "" {
 		cur = SecBase().Fingerprint()
@@ -272,8 +309,15 @@ func (e Engine) applyUserSecurity(cat, name, obj string, running bool, log io.Wr
 		return nil
 	}
 	if e.B.K8s() {
+		rv, stopped, rok := e.k8sStoppedRV(obj) // F2 : relecture « arrêté » + version de l'objet, posée en précondition du patch (conflit si l'objet a bougé)
+		if !rok {
+			return e.secUnverifiable(cat, name, log)
+		}
+		if !stopped { // le projet vient d'être démarré ailleurs : P2, jamais touché
+			return nil
+		}
 		fmt.Fprintf(log, "  droits du conteneur : %s\n", want.Label())
-		if err := e.patchUserSecurity(obj, want); err != nil {
+		if err := e.patchUserSecurity(obj, want, rv); err != nil {
 			return err
 		}
 		e.secAuditProject(cat, name, "patch", want)
@@ -281,6 +325,9 @@ func (e Engine) applyUserSecurity(cat, name, obj string, running bool, log io.Wr
 	}
 	fmt.Fprintf(log, "  droits du conteneur : %s (recréation)\n", want.Label())
 	if err := e.recreateUserCtr(cat, name, obj, false, log); err != nil {
+		if errors.Is(err, errRecreateRunning) { // F2 : démarré entre-temps ailleurs : P2, jamais touché
+			return nil
+		}
 		return errors.New("droits du conteneur non appliqués : " + ScrubMessage(err.Error()))
 	}
 	e.secAuditProject(cat, name, "recreate", want)
@@ -319,11 +366,18 @@ func (e Engine) secPatch(p SecProfile) map[string]any {
 }
 
 // patchUserSecurity (k8s) : patch du gabarit (tous les champs posés explicitement ; un patch refusé interdit le démarrage).
-func (e Engine) patchUserSecurity(obj string, p SecProfile) error {
-	patch, _ := json.Marshal(e.secPatch(p))
+func (e Engine) patchUserSecurity(obj string, p SecProfile, rv string) error {
+	m := e.secPatch(p)
+	if rv != "" { // précondition d'écriture : le patch échoue (conflit) si l'objet a changé depuis la lecture « arrêté »
+		m["metadata"].(map[string]any)["resourceVersion"] = rv
+	}
+	patch, _ := json.Marshal(m)
 	if out, err := combinedOut(e.kcmd("patch", "statefulset", obj, "--type=strategic", "-p", string(patch))); err != nil {
 		if pe := e.explainApply(string(out)); pe != nil {
 			return pe
+		}
+		if strings.Contains(string(out), "the object has been modified") || strings.Contains(string(out), "Conflict") {
+			return errors.New("droits du conteneur non appliqués : le projet a changé pendant la mise à jour, réessaie")
 		}
 		return errors.New("droits du conteneur non appliqués : le cluster a refusé la mise à jour du projet (" + ScrubMessage(firstLine(string(out), err)) + ")")
 	}

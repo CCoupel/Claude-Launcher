@@ -310,9 +310,9 @@ func (e Engine) ensureUser(proj string, env EnvSpec, log io.Writer) (string, err
 	} else {
 		if oerr := e.ownerOf(obj); oerr == nil { // jamais sur l'objet d'un autre
 			e.refreshUserBootstrap(obj, log)
-			running, rok := e.objRunning(obj)
-			if !rok {
-				running = true // état illisible : jamais de patch ni de recréation sur un doute
+			running, rok := e.objRunningRetry(obj)
+			if !rok { // état illisible deux fois : jamais de patch sur un doute, mais pas de démarrage avec des droits peut-être retirés (F1)
+				return "", e.secUnverifiable(cat, name, log)
 			}
 			if err := e.applyUserSecurity(cat, name, obj, running, log); err != nil { // droits du conteneur (#436) : projet arrêté au profil périmé, mis à jour avant le démarrage
 				return "", err

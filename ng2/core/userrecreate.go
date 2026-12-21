@@ -30,6 +30,9 @@ type recreateGrant struct {
 	until time.Time
 }
 
+// errRecreateRunning : le conteneur annoncé arrêté tourne (démarré ailleurs) : rien n'est recréé.
+var errRecreateRunning = errors.New("le conteneur est en marche : rien n'est recréé")
+
 var (
 	recreateMu     sync.Mutex
 	recreateTokens = map[string]recreateGrant{}
@@ -207,6 +210,11 @@ func (e Engine) recreateContainer(name string, createArgs []string, token string
 	recreateMu.Unlock()
 	defer func() { recreateMu.Lock(); delete(recreateBusy, key); recreateMu.Unlock() }()
 
+	if !wasRunning { // F2 : relecture sous recreateBusy — un conteneur démarré entre-temps n'est jamais renommé ni doublé
+		if out, err := e.output(e.cmdD(userReadTimeout, "inspect", "-f", "{{.State.Running}}", name), maxSmallOut); err == nil && strings.TrimSpace(string(out)) == "true" {
+			return errRecreateRunning
+		}
+	}
 	run := func(args ...string) error { return e.cmd(args...).Run() }
 	if wasRunning {
 		_ = run("stop", name) // un arrêt qui échoue (déjà arrêté) n'empêche pas le renommage ; un conteneur resté actif ferait échouer la suite, rétablie
