@@ -674,12 +674,12 @@ function limitBanner() {
 // catCounts : par catégorie (kind « cat »), { o: projets ouverts, t: total } de ses descendants (#435). Calculé sur TOUTES les lignes du snapshot, pas sur les
 // lignes visibles : une catégorie repliée ou un filtre ne change pas le compteur. « Ouvert » = r.open, le même drapeau que la classe « open » de la ligne projet.
 function catCounts(rows) {
-  const out = {};
+  const out = Object.create(null); // sans prototype : un chemin « __proto__ » ou « constructor » reste une clé ordinaire
   const stack = []; // catégories ouvertes (ancêtres de la ligne courante), du plus ancien au plus récent
   for (const r of rows) {
     while (stack.length && stack[stack.length - 1].depth >= r.depth) stack.pop();
     if (r.kind === 'cat') { out[r.path] = { o: 0, t: 0 }; stack.push({ depth: r.depth, path: r.path }); }
-    else if (r.kind === 'project') for (const a of stack) { out[a.path].t++; if (r.open) out[a.path].o++; }
+    else if (r.kind === 'project') for (const a of stack) { const c = out[a.path]; c.t++; if (r.open) c.o++; }
     else if (r.kind === 'root') stack.length = 0;
   }
   return out;
