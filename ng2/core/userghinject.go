@@ -332,3 +332,12 @@ func (e Engine) legacyArgvNotice(obj string) string {
 	}
 	return "session créée avant le correctif de sécurité : les valeurs de " + strings.Join(names, ", ") + " restent visibles dans l'argv de son serveur tmux jusqu'à sa fermeture — ferme puis rouvre le projet"
 }
+
+// SetSessionGithubToken : le jeton GitHub (GH_TOKEN, GITHUB_PERSONAL_ACCESS_TOKEN) dans la session tmux DÉJÀ ouverte du projet obj — posé (stdin) ou retiré (tok vide) ; les nouveaux
+// panes et teammates en héritent, le claude déjà lancé garde l'ancienne valeur (P4). Sans session : sans effet. Le helper git (gh auth setup-git) lit la variable à chaque appel.
+func (e Engine) SetSessionGithubToken(obj, tok string) error {
+	if !e.HasSession(obj) {
+		return nil
+	}
+	return e.userSetSessionToken(obj, io.Discard, tok)
+}

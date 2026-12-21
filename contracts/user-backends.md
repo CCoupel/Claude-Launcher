@@ -1498,6 +1498,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 - **Liste fermée** des fichiers chiffrés, chemins relatifs à `users/<identité>/vault/` :
   - `_claude/token`, `_claude/meta.json` ;
   - `_claude/projects/<pid>/token`, `_claude/projects/<pid>/meta.json` ;
+  - `_github/projects/<pid>/token`, `_github/projects/<pid>/meta.json` **[NEW v8.2.3]** ;
   - `_github/token`, `_github/meta.json` ;
   - `approval.key`.
   - Aucun autre fichier n'est chiffré ni interprété comme `CLV1`. Restent **en clair** (`0600`, inchangés) :
@@ -1906,6 +1907,24 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   sans jeton** ; un bandeau nommé l'indique : « jeton de la connexion absent : `gh`, git et milestones sans accès GitHub —
   choisis un PAT ou demande l'activation à l'administrateur ». **Pas de repli** sur le PAT. Si la plateforme ne transmet pas
   le jeton, l'interface le dit dès le choix du mode (option grisée avec sa raison).
+
+### Jeton GitHub propre à un projet et droits à sélectionner **[NEW v8.2.3]**
+
+- **Jeton propre** : un projet peut avoir son PAT GitHub, qui remplace dans les sessions de CE projet celui de l'identité (mêmes variables : `GH_TOKEN`,
+  `GITHUB_PERSONAL_ACCESS_TOKEN`, canal unique des variables de session). **Résolution** : jeton du projet > jeton de l'identité (PAT ou jeton de la
+  connexion, selon le choix de l'utilisateur) > aucun. Un jeton de projet illisible (clé changée) n'est pas remplacé en silence : bandeau « jeton GitHub du
+  projet illisible : ressaisis-le », puis repli sur l'identité.
+- **Stockage** : `vault/_github/projects/<pid>/token` et `meta.json`, chiffrés (`CLV1`, §7) ; `<pid>` = identifiant du jeton claude du projet (16 hexadécimaux de
+  SHA-256 de `<backend> "\x00" <catégorie>/<projet>`) ; `meta.json` : `{login, expires}`. Vérifié par `GET /user` avant écriture (comme le PAT de l'identité) ; un
+  jeton d'un autre compte est admis sans avertissement (compte dédié).
+- **Propagation** : `set-environment` (ou `-r`) dans la session du seul projet s'il est en marche ; le claude déjà lancé garde l'ancienne valeur, les nouveaux
+  panes et la relance prennent la nouvelle.
+- **Cycle de vie** : supprimé avec le projet et par `projectPurge` ; suit un déplacement ou un renommage (fichiers réécrits sous le verrou du coffre, y compris à la
+  reprise d'un déplacement) ; jamais écrasé à destination.
+- **Méthodes** (§11) : `projectGithubTokenStatus`, `projectGithubTokenSet`, `projectGithubTokenDelete` ; audit `user.vault.set|delete {kind: github-project, project}`.
+- **Descriptif des droits** — affiché dans la saisie du jeton GitHub de l'utilisateur (Mes paramètres) ET dans celle du projet : jeton *fine-grained* (Resource owner
+  = compte ou organisation du dépôt ; Repository access = les dépôts concernés) ; **Read and write** : Contents, Issues, Pull requests, Actions ; **Read-only** :
+  Metadata (obligatoire) ; lien https://github.com/settings/personal-access-tokens/new ; jeton classique : `repo` + `workflow`.
 
 ### Connexion de claude dans la session **[NEW #286, LOT-4]**
 
@@ -2331,6 +2350,8 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `projectClaudeTokenStatus` **[NEW v8.1.0, #287]** | user, admin (projet de son espace) | `{path}` → `{set, sha256, since, source: "project"\|"user"\|"hub"\|"none", unreadable?: bool}` : `source` = source effective à la prochaine ouverture (§8 « Jeton claude propre à un projet ») ; jamais de valeur |
 | `projectClaudeTokenSet` / `projectClaudeTokenDelete` **[NEW v8.1.0, #287]** | user, admin | `{path, token}` / `{path}` → vérifié comme `claudeTokenSet`, écrit chiffré, propagé aux sessions du seul projet ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set\|delete {kind: claude-project, project}` |
 | `projectClaudeNoTokenSet` **[NEW v8.2.3]** | user, admin | `{path, on}` → `{ok, noToken}` ; pose/retire le marqueur « aucun jeton » (§8) ; coché : jeton propre supprimé ; session du projet : `set-environment -r` ; audit `user.vault.notoken-set\|notoken-unset` |
+| `projectGithubTokenStatus` **[NEW v8.2.3]** | user, admin (projet de son espace) | `{path}` → `{set, sha256?, login?, expires?, source: "project"\|"user"\|"none", unreadable?}` ; jamais de valeur |
+| `projectGithubTokenSet` / `projectGithubTokenDelete` **[NEW v8.2.3]** | user, admin | `{path, token}` / `{path}` → vérifié par `GET /user`, écrit chiffré, propagé à la session du seul projet ; `{ok, login, expires?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set\|delete {kind: github-project, project}` |
 | `userList` **[REMOVED v8.1.0]** | — | remplacée par `accountList` (`accounts.md` §5) |
 
 - **[BREAKING v7.2.0]** ligne de `tree` : champ `filesOp` et état `files` retirés (`desktop-dispatch.md`).
