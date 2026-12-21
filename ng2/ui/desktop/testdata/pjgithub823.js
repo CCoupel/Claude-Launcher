@@ -34,6 +34,8 @@ const P = 'k8s-perso/perso/mon-projet';
 const droits = (t) => {
   assert.ok(/fine-grained/i.test(t), 'jeton fine-grained');
   assert.ok(/Contents/.test(t) && /Issues/.test(t) && /Pull requests/.test(t) && /Actions/.test(t), 'Contents, Issues, Pull requests, Actions');
+  assert.ok(/Workflows/.test(t) && /\.github\/workflows/.test(t), 'Workflows en Read and write (poussée de .github/workflows)');
+  assert.ok(/read:org/.test(t) && /facultatif/i.test(t), 'read:org mentionné comme facultatif');
   assert.ok(/Read and write/i.test(t), 'Read and write');
   assert.ok(/Metadata/.test(t) && /Read-only/i.test(t), 'Metadata en Read-only');
   assert.ok(/https:\/\/github\.com\/settings\/personal-access-tokens\/new/.test(t), 'lien de création du jeton');
@@ -51,6 +53,11 @@ if (pjGithubBox) {
   check('source dite : ce projet / ton jeton GitHub, jamais de valeur', () => { const t = mk({ set: true, source: 'project', sha256: 'ab12…ef9', login: 'projbot' }).text(); assert.ok(/ce projet/.test(t) && /ab12/.test(t) && !/ghp_[A-Za-z0-9]/.test(t)); assert.ok(/ton jeton|identité|Mes paramètres/i.test(mk({ set: false, source: 'user' }).text())); });
   check('champ mot de passe, jamais réaffiché', () => { const b = mk({ set: true, source: 'project', sha256: 'ab' }); const i = find(b, (n) => n.tag === 'input' && n.type === 'password')[0]; assert.ok(i, 'champ absent'); assert.ok(!i.value); });
   check('texte seul : aucun innerHTML dans la boîte', () => { const at = src.indexOf('function pjGithubBox('); let end = -1, d = 0; for (let k = src.indexOf('{', at); k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && --d === 0) { end = k + 1; break; } } assert.ok(!/innerHTML/.test(src.slice(at, end))); });
+  check('projet de l\'hôte : mention « sans effet » ; projet de conteneur : aucune', () => {
+    const mkp = (path, st) => { ST.project = path; ST.pjgh = { path, st, user: null, loading: false, busy: false, err: '', res: null }; return pjGithubBox(); };
+    assert.ok(/sans effet/i.test(mkp('host/mon-projet', { set: false, source: 'none', host: true }).text()), 'mention absente pour un projet de l\'hôte');
+    assert.ok(!/sans effet/i.test(mkp(P, { set: false, source: 'none' }).text()), 'mention affichée à tort pour un projet de conteneur');
+  });
 }
 (async () => {
   if (pjGithubBox) {
