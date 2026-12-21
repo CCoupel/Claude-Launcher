@@ -101,6 +101,14 @@ func vaultClosedPaths(vdir string) []string {
 			}
 		}
 	}
+	if ents, err := os.ReadDir(filepath.Join(vdir, "_github", "projects")); err == nil {
+		for _, e := range ents {
+			if e.IsDir() {
+				add("_github/projects/" + e.Name() + "/token")
+				add("_github/projects/" + e.Name() + "/meta.json")
+			}
+		}
+	}
 	sort.Strings(out)
 	return out
 }

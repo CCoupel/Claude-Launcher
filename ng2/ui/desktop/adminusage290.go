@@ -61,7 +61,7 @@ func (a *App) overlayAdminState(acc string, st map[string]any) {
 	}
 	var tmp Snapshot
 	u.fillUserUsage(&tmp)
-	for _, k := range []string{"usage", "usageMsg", "stale", "login", "loginBad"} {
+	for _, k := range []string{"usage", "usageMsg", "stale", "usageAt", "login", "loginBad"} {
 		delete(st, k)
 	}
 	if len(tmp.Usage) > 0 {
@@ -72,6 +72,9 @@ func (a *App) overlayAdminState(acc string, st map[string]any) {
 	}
 	if tmp.Stale != "" {
 		st["stale"] = tmp.Stale
+	}
+	if tmp.UsageAt != "" {
+		st["usageAt"] = tmp.UsageAt
 	}
 	if tmp.Login != "" {
 		st["login"] = tmp.Login

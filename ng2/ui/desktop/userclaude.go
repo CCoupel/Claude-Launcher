@@ -158,6 +158,9 @@ func (u *userSpace) propagateClaudeToken(_ string) {
 // de projet illisible (clé changée) n'est pas remplacé en silence : note nommée, puis repli sur l'utilisateur.
 func (u *userSpace) claudeForOpenProject(backend, cat, nm string) (token string, notes []string) {
 	ps := u.sp.ClaudeProjectStore(backend, cat, nm)
+	if ps.NoToken() { // réglage du projet « aucun jeton » (hotfix v8.2.3) : ni le sien ni celui de l'utilisateur ; claude demandera /login — voulu, donc aucune note
+		return "", nil
+	}
 	tok, err := ps.ReadClaudeToken()
 	if err == nil && tok != "" {
 		if info, _ := ps.ClaudeTokenStatus(); !info.Since.IsZero() && time.Since(info.Since) > core.ClaudeTokenOld {
@@ -175,7 +178,11 @@ func (u *userSpace) claudeForOpenProject(backend, cat, nm string) (token string,
 // projectClaudeStatus : {set, source: project|user|hub|none, sha256?, since?, unreadable?} — la source EFFECTIVE à la prochaine ouverture ; jamais la valeur.
 func (u *userSpace) projectClaudeStatus(backend, cat, nm string) map[string]any { // login:true = coffre vide mais connexion /login présente
 	info, err := u.sp.ClaudeProjectStore(backend, cat, nm).ClaudeTokenStatus()
-	out := map[string]any{"set": info.Set, "source": "none"}
+	out := map[string]any{"set": info.Set, "source": "none", "noToken": false}
+	if u.sp.ClaudeProjectStore(backend, cat, nm).NoToken() { // aucun jeton transmis à ce projet : /login (la connexion éventuelle du compagnon n'est pas sondée)
+		out["noToken"] = true
+		return out
+	}
 	switch {
 	case info.Set:
 		out["source"], out["sha256"] = "project", info.SHA256
@@ -290,6 +297,7 @@ func (u *userSpace) projectClaudeCall(c webCall, method string, raw json.RawMess
 	var in struct {
 		Path  string `json:"path"`
 		Token string `json:"token"`
+		On    *bool  `json:"on"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, fmt.Errorf("%s : arguments invalides", method)
@@ -335,6 +343,17 @@ func (u *userSpace) projectClaudeCall(c webCall, method string, raw json.RawMess
 		u.projectClaudeAudit(c, "set", cat+"/"+nm)
 		u.pushState()
 		return map[string]any{"ok": true, "since": since.Format(time.RFC3339)}, nil
+	case "projectClaudeNoTokenSet": // hotfix v8.2.3 : aucun jeton claude transmis au projet (forcer /login) ; coché = jeton propre supprimé, décoché = retour à la résolution ordinaire
+		if in.On == nil {
+			return nil, fmt.Errorf("%s : arguments invalides", method)
+		}
+		if serr := st.SetNoToken(*in.On, core.SecretWrite{Source: "navigateur", User: c.userLabel()}); serr != nil {
+			return fail(serr.Error())
+		}
+		u.propagateProjectClaude(eng, proj, u.effectiveClaudeToken(bn, cat, nm)) // « » : retiré des sessions ouvertes (-r) ; décoché : jeton effectif reposé
+		u.projectClaudeAudit(c, map[bool]string{true: "notoken-set", false: "notoken-unset"}[*in.On], cat+"/"+nm)
+		u.pushState()
+		return map[string]any{"ok": true, "noToken": *in.On}, nil
 	case "projectClaudeTokenDelete":
 		if derr := st.ClaudeTokenDelete(core.SecretWrite{Source: "navigateur", User: c.userLabel()}); derr != nil {
 			return fail(derr.Error())

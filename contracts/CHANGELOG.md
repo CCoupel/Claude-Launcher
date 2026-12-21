@@ -2,6 +2,15 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261221] — v8.2.3 : réglage par projet « aucun jeton claude » (hotfix)
+
+- **[CHANGED]** `user-card.md` : pastille d’état des teammates à trois états (déclaré ○ gris, spawné ● plein, actif ● vert) ; actif = `isActive` du `config.json` de la team (même source qu’en v7.2). Aucun champ de contrat modifié (`TeamRow.active` existant).
+- **[CHANGED]** `user-card.md` : le launcher impose `"teammateMode": "tmux"` dans le `settings.json` de claude de chaque identité (idempotent, autres clés conservées) : sans ce mode (`in-process`), claude n’écrit ni pane ni `isActive` (#433).
+- **[NEW]** `desktop-dispatch.md` / `user-backends.md` §8, §11 : méthode `projectClaudeNoTokenSet {path, on}` (classe projet) ; `projectClaudeTokenStatus` gagne `noToken: bool`. Marqueur `_claude/projects/<pid>/notoken`. Défaut faux : aucun BREAKING, additif.
+- **[NEW]** `user-backends.md` §8, §11 / `desktop-dispatch.md` : jeton GitHub propre à un projet — `projectGithubTokenStatus`, `projectGithubTokenSet {path, token}`, `projectGithubTokenDelete {path}` (coffre `_github/projects/<pid>/`, chiffré CLV1, liste fermée `vaultClosedRE` étendue). Résolution projet > identité > aucun. Additif.
+- **[CHANGED]** `user-backends.md` §8 : descriptif des droits du jeton GitHub (fine-grained : Contents, Issues, Pull requests, Actions en lecture/écriture, Metadata en lecture ; classique : `repo` + `workflow`) affiché dans la saisie du jeton de l'utilisateur et du projet. Documentation / interface, aucun BREAKING.
+- **[CHANGED]** `user-backends.md` §8 : résolution du jeton claude d'un projet, étape 0 « réglage `noToken` → aucun jeton » ; exclusion mutuelle avec le jeton propre du projet.
+
 ## [20261219b] — v8.2.2 : `+` final admis dans les noms de paquets (#426)
 
 - **[CHANGED]** `user-backends.md` (nom de paquet, profil strict) : motif `^[A-Za-z0-9]([A-Za-z0-9._+-]{0,98}[A-Za-z0-9+])?$` ; un `+` final est admis (`libstdc++`), `.` `_` `-` finaux restent refusés. Assouplissement, aucun BREAKING.

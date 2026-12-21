@@ -1580,6 +1580,8 @@ Mode serveur seulement. Champ de l'instantané (et de l'évènement qui le porte
 |---|---|
 | `accountList`, `accountDecide`, `accountSetRole`, `accountSetState`, `accountRevoke`, `accountStopProjects`, `accountForget`, `accountSetLimits`, `accountSetAllowPrivate` | `accounts.md` §5 (R1, mode serveur ; page « Administration › Comptes », M1 C) |
 | `projectClaudeTokenStatus`, `projectClaudeTokenSet`, `projectClaudeTokenDelete` | `user-backends.md` §8 et §11 (onglet « Exécution », M4 A) |
+| `projectGithubTokenStatus`, `projectGithubTokenSet`, `projectGithubTokenDelete` **[NEW v8.2.3]** | `user-backends.md` §8 « Jeton GitHub propre à un projet » et §11 (classe projet / lecture, comme les méthodes claude du projet) |
+| `projectClaudeNoTokenSet` **[NEW v8.2.3]** | `user-backends.md` §8 « Aucun jeton pour ce projet » et §11 (classe projet, comme `projectClaudeTokenSet`) |
 | `userList` **[REMOVED]** | remplacée par `accountList` |
 
 - `clientInfo` : nouveau champ `accounts: {pending: n}`, pour un admin en mode serveur seulement (pastille « en

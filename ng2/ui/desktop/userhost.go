@@ -292,6 +292,7 @@ func (u *userSpace) hostProjectMove(a userProjArgs, cat, name, dir string) (any,
 	r := core.MoveProject(env, dir, core.MoveTarget{Base: root, Category: nc, NewCategory: a.NewCategory, Name: nn})
 	if r.OK { // le jeton claude du projet suit son déplacement (#287)
 		claudeFollowErr("déplacement", u.sp.ClaudeProjectMove(core.HostBackendName, cat, name, core.HostBackendName, nc, nn))
+		githubFollowErr("déplacement", u.sp.ProjectPatMove(core.HostBackendName, cat, name, core.HostBackendName, nc, nn))
 	}
 	out := u.moveResult(r)
 	if m, ok := out.(map[string]any); ok && r.OK {
@@ -576,7 +577,7 @@ func (u *userSpace) hostCategoriesRoot() (string, bool) {
 // de session, reprise, jetons GitHub / Claude de l'identité. io porte déjà le contexte, la sortie, l'entrée, la taille et le choix du propriétaire. notes : avertissements
 // à montrer à l'utilisateur (jamais de valeur secrète).
 func (u *userSpace) userOpenIO(backend, cat, nm string, io core.CtrOpenIO) (core.CtrOpenIO, []string) {
-	gh, ghNotes := u.githubForOpen()
+	gh, ghNotes := u.githubForOpenProject(backend, cat, nm)
 	ct, ctNotes := u.claudeForOpenProject(backend, cat, nm)
 	ghNotes = append(ghNotes, ctNotes...)
 	ucfg := u.config() // la configuration de SON espace, jamais celle de l'admin (§7 bis)

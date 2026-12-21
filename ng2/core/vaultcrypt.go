@@ -47,7 +47,7 @@ var (
 )
 
 // vaultClosedRE : fichiers de la liste fermée, chemins relatifs au coffre (séparateur « / »).
-var vaultClosedRE = regexp.MustCompile(`^(_claude/(token|meta\.json)|_claude/projects/[^/]+/(token|meta\.json)|_github/(token|meta\.json)|approval\.key)$`)
+var vaultClosedRE = regexp.MustCompile(`^(_claude/(token|meta\.json)|_claude/projects/[^/]+/(token|meta\.json)|_github/(token|meta\.json)|_github/projects/[^/]+/(token|meta\.json)|approval\.key)$`)
 
 // VaultClosedFile : le chemin relatif au coffre désigne un fichier de la liste fermée.
 func VaultClosedFile(rel string) bool { return vaultClosedRE.MatchString(rel) }

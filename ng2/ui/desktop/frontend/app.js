@@ -443,6 +443,8 @@ function renderHead() {
     al.appendChild(d);
   }
   const u = $('usage'); u.textContent = '';
+  // ligne « données de » : toujours présente, AU-DESSUS des barres (hauteur constante : les cartes ne bougent plus) ; périmée : en jaune avec la cause
+  { const dt = s.stale || (s.usageAt ? 'données de ' + s.usageAt : 'données de … : —'); const dl = el('span', 'msg usage-data ' + (s.stale ? 't-yellow' : 'dim'), dt); dl.title = dt; u.appendChild(dl); }
   if (!s.usage || !s.usage.length) {
     u.appendChild(el('span', 'msg', 'consommation Claude : ' + (s.usageMsg || 'chargement…')));
   } else {
@@ -459,7 +461,6 @@ function renderHead() {
       if (r.estimate && !r.passed) { const es = el('span', 'rst-est', ' ' + r.estimate); es.title = 'estimation approximative : échantillon court'; rst.appendChild(es); } // #268 : gris, jamais de couleur d'alerte
       u.append(lab, bar, pct, rst);
     }
-    if (s.stale) u.appendChild(el('span', 'msg t-yellow', s.stale));
   }
   const lg = $('login');
   lg.classList.toggle('hidden', !s.login);
@@ -919,9 +920,10 @@ function renderCardsBase() {
       // état du template (#136) : ● vert à jour, ▲ orange en retard (○ pour un non démarré, mêmes couleurs) ; neutre : comme avant
       // #151 : la version n'a plus de colonne (elle est dans le titre de la carte) ; ⚠ orange en dernière colonne
       // quand la ligne s'écarte de l'en-tête (m.odd : tpl, claude), détail en infobulle
-      const late = m.tplState === 'late', ok = m.tplState === 'ok';
+      const late = m.tplState === 'late';
       const odd = m.odd || [];
-      const mark = el('span', ok || on ? 't-green' : 't-dim', on ? '●' : '○');
+      // pastille d'état (#433) : ○ gris = déclaré (membre sans pane ni processus) ; ● plein = spawné (au repos) ; ● plein vert = actif (isActive, ou titre de pane en travail)
+      const mark = el('span', !on ? 't-dim' : m.active ? 't-green' : '', on ? '●' : '○');
       const warn = el('span', 't-orange', odd.length ? '⚠' : '');
       r.append(mark, el('span', 'n', (m.companion ? '+ ' : '') + m.name), teamCell(c, m), warn);
       const st = !on ? 'non démarré' : m.name === 'leader' ? 'leader' : m.active ? 'actif' : m.hidden ? 'caché' : m.pinned ? 'visible (fixé)' : 'visible' + (m.idleLeft ? ' · ' + m.idleLeft + ' s' : '');

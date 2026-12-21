@@ -251,7 +251,7 @@ func syncBrowserHook(dir string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	out, changed, err := editBrowserHook(cur, false)
+	out, changed, err := editLauncherSettings(cur, false)
 	if err != nil || !changed {
 		return err
 	}

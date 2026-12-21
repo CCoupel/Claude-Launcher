@@ -270,3 +270,12 @@
 | ng2/ui/desktop/v821_lot22_test.go | unit | ui-desktop | v8.2.1 LOT-2.2 : carte ouverte/non ouverte, changement d image avec confirmation (#419) | regression | |
 | ng2/ui/desktop/v821_lot22_tpl_test.go | unit | ui-desktop | v8.2.1 LOT-2.2 : carte Projet geree par template et version, conteneur (#419) | regression | |
 | ng2/ui/desktop/v821_probe_discriminant_test.go | unit | ui-desktop | #421 : sonde limitee aux backends effectifs, aucun moteur devine, audit au role reel, bandeau plateforme (tests discriminants, mutations A-C) | regression | |
+| tests/procedures/jetons/hotfix-823/ | procedure | ui-desktop | Hotfix 8.2.3 : ne pas transmettre de jeton claude à un projet (AUTO, AGENT, HUMAIN : /login + extension Chrome) (#429, #430) | regression | |
+| ng2/core/hotfix823_notoken_test.go | unit | core | Hotfix 8.2.3 : marqueur notoken suivi au déplacement, supprimé avec le projet, retiré par un jeton propre (#429) | regression | |
+| ng2/ui/desktop/hotfix823_notoken_test.go | unit | ui-desktop | Hotfix 8.2.3 : projectClaudeNoTokenSet, aucune injection de CLAUDE_CODE_OAUTH_TOKEN, exclusion mutuelle, case settings.js (#429) | regression | |
+| ng2/ui/desktop/hotfix823_admin_test.go | unit | ui-desktop | Hotfix 8.2.3 : identité admin respecte notoken (#429) | regression | |
+| ng2/core/hotfix823_ghproject_test.go | unit | core | Hotfix 8.2.3 partie 2 : jeton GitHub par projet (coffre chiffre, deplacement, suppression) (#430) | regression | |
+| ng2/ui/desktop/hotfix823_ghproject_test.go | unit | ui-desktop | Hotfix 8.2.3 partie 2 : jeton GitHub par projet (resolution, statut, propagation, refus) et descriptif des droits (JS) (#430) | regression | |
+| ng2/core/hotfix823_teamstate_test.go | unit | core | Hotfix 8.2.3 partie 4 : etat des teammates dans la carte de team (actif = isActive, 3 etats et transitions) | regression | |
+| ng2/core/hotfix823_teamstate_inproc_test.go | unit | core | Hotfix 8.2.3 partie 4 : teammate in-process spawne, jamais actif (#433) | regression | |
+| ng2/core/hotfix823_teammatemode_test.go | unit | core | Hotfix 8.2.3 partie 4 : teammateMode=tmux impose dans le settings.json (poste et identite), idempotent, autres cles conservees (#433) | regression | |

@@ -228,6 +228,11 @@ func (s Identity) readPat() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return s.readPatIn(d)
+}
+
+// readPatIn : le PAT du dossier d du coffre (celui de l'identité, ou celui d'un projet — hotfix v8.2.3).
+func (s Identity) readPatIn(d string) (string, error) {
 	f := filepath.Join(d, githubTokenFile)
 	st, err := os.Lstat(f)
 	if errors.Is(err, os.ErrNotExist) {
@@ -255,12 +260,21 @@ func (s Identity) readPat() (string, error) {
 
 // PatStatus : état du PAT (jamais la valeur). Un coffre non conforme est dit par l'erreur.
 func (s Identity) PatStatus() (PatInfo, error) {
-	t, err := s.readPat()
+	d, err := s.githubVault(false)
+	if err != nil {
+		return PatInfo{}, err
+	}
+	return s.patStatusIn(d)
+}
+
+// patStatusIn : PatStatus du dossier d du coffre.
+func (s Identity) patStatusIn(d string) (PatInfo, error) {
+	t, err := s.readPatIn(d)
 	if err != nil || t == "" {
 		return PatInfo{}, err
 	}
 	info := PatInfo{Set: true, SHA256: shortSHA(t)}
-	if d, derr := s.githubVault(false); derr == nil {
+	{
 		var m patMeta
 		mf := filepath.Join(d, githubMetaFile)
 		if st, lerr := os.Lstat(mf); lerr == nil && st.Mode().IsRegular() && (!userVaultPermsChecked || st.Mode().Perm()&0o077 == 0) && st.Size() < 4096 { // jamais un lien ni un fichier ouvert

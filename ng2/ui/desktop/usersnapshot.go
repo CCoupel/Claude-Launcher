@@ -274,6 +274,8 @@ func decorateTeam(lines []core.TeamLine, tm []core.Teammate, tpl string, tc *cor
 	}
 	if !open {
 		lines = core.MarkStartedFromTeam(lines, tc)
+	} else {
+		lines = core.MarkStartedInProcess(lines, tc) // teammates in-process : spawnés sans pane tmux
 	}
 	return core.ApplyTeamHead(lines, tpl)
 }

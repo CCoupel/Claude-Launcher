@@ -137,6 +137,7 @@ html, body { margin: 0; height: 100%; background: var(--bg-deep); color: var(--t
 #usage .rst-red { color: var(--red); } #usage .rst-orange { color: var(--orange); } #usage .rst-green { color: var(--green); }
 #usage .rst-alert { color: var(--red); font-weight: 600; }
 #usage .msg { grid-column: 1 / -1; color: var(--muted); }
+#usage .usage-data { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.3em; } /* ligne fixe : une seule ligne, jamais retirée ni repliée */
 .login { padding: calc(4 * var(--tu)) calc(8 * var(--tu)); border-radius: calc(4 * var(--tu)); cursor: pointer; font-size: calc(12 * var(--tu)); }
 .login.warn { background: var(--alert-yellow); color: var(--yellow); }
 .login.bad { background: var(--alert-red); color: var(--red); }

@@ -1315,6 +1315,7 @@ func (u *userSpace) projectPurge(a userProjArgs) (any, error) {
 	}
 	for _, c := range cats { // trace purgée : le jeton claude de CE projet (backend, catégorie, nom) aussi (#287)
 		claudeFollowErr("purge", u.sp.ClaudeProjectDelete(bn, c, name, core.SecretWrite{Source: "navigateur"}))
+		githubFollowErr("purge", u.sp.ProjectPatDelete(bn, c, name, core.SecretWrite{Source: "navigateur"}))
 	}
 	if n == 0 { // la ligne affichée n'a plus de trace (déjà purgée, ou liste périmée) : succès idempotent, la liste est relue — jamais un refus muet
 		u.pushWarm() // la ligne disparaît tout de suite (les traces sont relues sur disque à chaque état) ; sans lecture ni commande vers le backend
@@ -1731,6 +1732,7 @@ func (u *userSpace) projectDelete(a userProjArgs) (any, error) {
 	if res.OK { // le jeton claude du projet part avec lui (#287) ; idempotent, jamais un échec de la suppression
 		if bn, cat, name, err := core.ParseUserProjectID(a.Path); err == nil {
 			claudeFollowErr("suppression", u.sp.ClaudeProjectDelete(bn, cat, name, core.SecretWrite{Source: "navigateur"}))
+			githubFollowErr("suppression", u.sp.ProjectPatDelete(bn, cat, name, core.SecretWrite{Source: "navigateur"}))
 		}
 	}
 	u.invalidate()

@@ -85,7 +85,7 @@ async function openSettings(project, page, focus) {
   if (!stAdmin() && ST_ADMIN_PAGES.includes(ST.page)) ST.page = 'backends'; // jamais d'espace Administration sans la capacité
   ST.space = stSpaceOf(ST.page);
   ST.result = null; ST.test = null;
-  ST.gh = null; ST.cl = null; ST.pjcl = null; ST.tls = null; ST.fieldErr = null; ST.pj = null; ST.docs = {}; ST.draft = null; ST.loading = true; ST.states = {}; ST.load = {}; // fenêtre affichée tout de suite, données ensuite
+  ST.gh = null; ST.cl = null; ST.pjcl = null; ST.pjgh = null; ST.tls = null; ST.fieldErr = null; ST.pj = null; ST.docs = {}; ST.draft = null; ST.loading = true; ST.states = {}; ST.load = {}; // fenêtre affichée tout de suite, données ensuite
   openModal((b) => {
     b.classList.add('wide');
     b.innerHTML = '';
@@ -1948,6 +1948,7 @@ function stPageProjet(p) {
   S['pj-aff'].appendChild(layBox); // mise en page des panes : même composant pour l'admin et l'utilisateur
   S['pj-exe'].appendChild(stBox('Exécution', ex, el('span', 'dim', '')));
   S['pj-exe'].appendChild(pjClaudeBox()); // #287 (M4 A) : boîte « Connexion claude » du projet
+  S['pj-exe'].appendChild(pjGithubBox()); // hotfix v8.2.3 : boîte « Jeton GitHub du projet »
   if (pj.imgRc && pj.imgRc.recreate) S['pj-exe'].appendChild(stBox('Image de base', pjRecreateBox(pj, pj.imgRc))); // #419 : changement d'image = recréation confirmée (même boîte que les options)
   { const ob = pjOptBox(pj); if (ob) S['pj-exe'].appendChild(ob); } // options du pod / conteneur (#275, M4)
   S['pj-exe'].appendChild(pjDelBox(pj, name)); // #344 : seul point d'entrée de la suppression (zone repliée, en bas de la page Exécution — GATE LOT-5)
@@ -2414,7 +2415,7 @@ function stPageGithubUser(p) {
   if (oa.available === false) { oBtn.disabled = true; oBtn.title = oa.reason || 'la plateforme ne transmet pas le jeton de connexion'; }
   choice.append(modeBtn('pat', 'PAT collé'), oBtn);
   if (oa.available === false) choice.appendChild(el('span', 'dim', ' — indisponible : ' + (oa.reason || 'la plateforme ne transmet pas le jeton de connexion (demande à l\'administrateur)')));
-  rows.push(['Source du jeton', choice, mode === 'pat' ? 'PAT : tu le crées sur github.com (droits : contents, issues, metadata ; read:org). Conseillé pour les sessions longues.' : '']);
+  rows.push(['Source du jeton', choice, mode === 'pat' ? 'PAT : tu le crées sur github.com (droits à sélectionner : voir « Droits du jeton » ci-dessous). Conseillé pour les sessions longues.' : '']);
   if (mode === 'pat') {
     const w = el('span', 'stfont secwrap');
     const i = el('input', 'stin'); i.type = 'password'; i.autocomplete = 'off'; i.spellcheck = false;
@@ -2445,6 +2446,7 @@ function stPageGithubUser(p) {
     } else hint.textContent = 'aucun jeton enregistré — colle un PAT : il est vérifié auprès de GitHub avant d\'être gardé dans ton coffre, jamais réaffiché.';
     rows.push(['Jeton GitHub', w, '']);
     rows.push(['', hint, '']);
+    rows.push(['Droits du jeton', ghRightsHelp(), '']); // hotfix v8.2.3 : quoi cocher à la création du jeton
   } else {
     const since = ghTime(oa.since), exp = ghTime(oa.expires), st2 = el('span', 'm');
     if (oa.present) {
@@ -2837,7 +2839,7 @@ function pjclView(st) {
   st = st || {};
   const src = PJCL_SRC[st.source] ? st.source : (st.set ? 'project' : 'none');
   const since = st.since ? new Date(st.since) : null, valid = !!since && !isNaN(since.getTime());
-  return { src, label: PJCL_SRC[src][0], tone: PJCL_SRC[src][1], set: !!st.set, unreadable: !!st.unreadable, sha: st.sha256 || '', since: valid ? since : null };
+  return { noToken: !!st.noToken, src, label: st.noToken ? 'aucun (connexion /login)' : PJCL_SRC[src][0], tone: st.noToken ? 't-orange' : PJCL_SRC[src][1], set: !!st.set, unreadable: !!st.unreadable, sha: st.sha256 || '', since: valid ? since : null };
 }
 async function pjclLoad() {
   const C = ST.pjcl, path = C.path;
@@ -2860,6 +2862,89 @@ async function pjclAct(fn) {
   await pjclUser(C);
   if (ST.pjcl === C) { stRenderPage(); stRenderFoot(); }
 }
+// ── Droits du jeton GitHub à sélectionner (hotfix v8.2.3) : même descriptif dans la saisie du jeton de l'utilisateur et dans celle d'un projet ─────────────────────────
+const GH_TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
+function ghRightsHelp() {
+  const d = el('div', 'hint ghrights');
+  d.appendChild(el('b', '', 'Droits à sélectionner à la création du jeton'));
+  const ul = el('ul', '');
+  for (const t of [
+    'Type : jeton « fine-grained » (recommandé) — Resource owner : le compte ou l\'organisation du dépôt ; Repository access : les dépôts concernés.',
+    'Repository permissions — Read and write : Contents, Issues, Pull requests, Actions, Workflows (Workflows : nécessaire pour pousser .github/workflows/**).',
+    'Repository permissions — Read-only : Metadata (obligatoire, ajouté automatiquement) ; Commit statuses (facultatif : gh pr checks).',
+    'Jeton classique (« classic ») : cocher repo et workflow.',
+    'Facultatif : read:org (classique) ou Members : Read (organisation), seulement si vos agents listent une organisation avec gh.',
+  ]) ul.appendChild(el('li', '', t));
+  d.appendChild(ul);
+  const p = el('div', '');
+  p.append('Créer le jeton : ');
+  const a = el('a', '', GH_TOKEN_URL); a.href = GH_TOKEN_URL; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  p.appendChild(a);
+  d.appendChild(p);
+  return d;
+}
+
+// ── Jeton GitHub PROPRE à un projet (hotfix v8.2.3) : boîte de l'onglet Exécution, sur le modèle de « Connexion claude » (#287) ─────────────────────────────────────
+// Contrat user-backends.md §8 / §11 : projectGithubTokenStatus {path} -> {set, sha256, login, expires, source: project|user|none, unreadable?} ; projectGithubTokenSet {path, token}
+// -> {ok, login, expires} | {ok:false, msg} ; projectGithubTokenDelete {path}. Résolution : projet > jeton de l'utilisateur > aucun. La valeur n'est jamais lue ni renvoyée ; texte seul.
+const PJGH_SRC = { project: ['ce projet', 't-green'], user: ['ton jeton (Mes paramètres)', 't-green'], none: ['aucun', 't-orange'] };
+async function pjghLoad() {
+  const C = ST.pjgh;
+  try { C.st = await call('projectGithubTokenStatus', { path: C.path }); C.err = ''; } catch (e) { C.err = e.message; }
+  C.loading = false;
+  if (ST.pjgh === C && ST.page === 'pj-exe') stSafe('page', () => stRenderPage(true));
+}
+async function pjghAct(fn) {
+  const C = ST.pjgh; if (!C || C.busy) return; C.busy = true; stRenderPage();
+  try { await fn(C); } catch (e) { C.res = { err: e.message }; }
+  C.busy = false;
+  try { C.st = await call('projectGithubTokenStatus', { path: C.path }); C.err = ''; } catch (e) { C.err = e.message; }
+  if (ST.pjgh === C) { stRenderPage(); stRenderFoot(); }
+}
+function pjGithubBox() {
+  if (!ST.pjgh || ST.pjgh.path !== ST.project) { ST.pjgh = { path: ST.project, st: null, loading: true, busy: false, err: '', res: null }; pjghLoad(); }
+  const C = ST.pjgh, body = el('div', 'ghuser');
+  const pastille = el('span', 'pill', '◆ sessions du projet');
+  pastille.title = 'appliqué aux sessions ouvertes de ce projet (propagation automatique) ; un claude déjà lancé le prend à sa relance.';
+  const hd = el('span', ''); hd.append(pastille, el('span', 'dim', ' PAT GitHub · coffre'));
+  const box = () => stBox('Jeton GitHub du projet', body, hd);
+  if (C.loading) { body.appendChild(el('p', 'dim', 'Chargement…')); return box(); }
+  if (!C.st) { body.appendChild(el('div', 'fe err', '✗ Jeton GitHub du projet : lecture impossible : ' + (C.err || 'erreur'))); return box(); }
+  if (C.st.ok === false) { body.appendChild(el('div', 'fe err', '✗ Jeton GitHub du projet : ' + String(C.st.msg || 'lecture refusée'))); return box(); }
+  const st = C.st, src = PJGH_SRC[st.source] ? st.source : (st.set ? 'project' : 'none');
+  const onHost = !!st.host || String(C.path).startsWith('host/'); // projet de l'hôte : le jeton propre n'est pas appliqué (hotfix v8.2.3)
+  if (onHost) body.appendChild(el('div', 'fe err pjgh-host', 'Sans effet pour un projet de l\'hôte : ses sessions ne reçoivent pas ce jeton (utilise un projet de conteneur, ou le jeton de Mes paramètres).'));
+  const w = el('span', 'stfont secwrap');
+  const i = el('input', 'stin'); i.id = 'pjf-github-token'; i.type = 'password'; i.autocomplete = 'off'; i.spellcheck = false;
+  i.placeholder = st.set ? 'saisir pour remplacer' : 'colle un jeton GitHub propre à ce projet';
+  const eye = el('button', 'eye'); eye.type = 'button'; eye.textContent = '👁'; eye.disabled = true; eye.title = 'révélation refusée : un jeton n\'est jamais réaffiché';
+  const send = stBtn('Enregistrer le jeton', () => {
+    const t = i.value.trim(); if (!t) return;
+    i.value = ''; // vidé dès l'envoi, jamais réaffiché
+    pjghAct(async (c) => {
+      const r = await call('projectGithubTokenSet', { path: c.path, token: t });
+      c.res = !r || r.ok === false ? { err: (r && r.msg) || 'jeton refusé : rien n\'a été enregistré' } : { ok: 'Jeton GitHub du projet enregistré (compte ' + (r.login || '?') + ') : pris à la prochaine ouverture, ou par les nouveaux panes des sessions ouvertes.' };
+    });
+  }, 'pri');
+  send.disabled = !!C.busy;
+  i.addEventListener('keydown', (e) => { if (e.key === 'Enter') send.click(); });
+  w.append(el('span', 'ghfield'), i, send); w.firstChild.append(eye);
+  const used = el('span', ''); used.append(el('span', PJGH_SRC[src][1], PJGH_SRC[src][0]));
+  const hint = el('span', '');
+  if (st.set) {
+    hint.append('enregistré · empreinte SHA256 ' + (st.sha256 || '?') + ' · compte ', el('b', '', st.login || '?'), st.expires ? ' · expire le ' + String(st.expires).slice(0, 10) : ' · sans expiration connue', ' — jamais réaffiché : colle un nouveau jeton pour le remplacer · ');
+    hint.appendChild(stBtn('Supprimer', () => pjghAct(async (c) => { const r = await call('projectGithubTokenDelete', { path: c.path }); c.res = r && r.ok === false ? { err: r.msg || 'suppression refusée' } : { ok: 'Jeton GitHub du projet supprimé (retour à ton jeton de Mes paramètres).' }; }), 'danger'));
+  } else if (st.error) hint.textContent = 'état du jeton du projet inconnu : lecture du coffre en échec (voir ci-dessous).';
+  else hint.textContent = 'aucun jeton propre : les sessions de ce projet utilisent ' + (src === 'user' ? 'ton jeton (Mes paramètres)' : 'aucun jeton GitHub') + '.';
+  const f = stForm([['Jeton utilisé', used, 'ordre : ce projet › ton jeton (Mes paramètres) › aucun'], ['Jeton GitHub du projet', w, ''], ['', hint, ''], ['Droits du jeton', ghRightsHelp(), '']]);
+  f.classList.add('ghform'); body.appendChild(f);
+  if (st.unreadable) body.appendChild(el('div', 'fe err', '✗ jeton du projet illisible : ressaisis-le (repli sur ton jeton en attendant).'));
+  if (C.res) body.appendChild(el('div', 'fe ' + (C.res.err ? 'err' : 'ok'), (C.res.err ? '✗ ' : '✓ ') + (C.res.err || C.res.ok)));
+  if (C.err) body.appendChild(el('div', 'fe err', '✗ ' + C.err));
+  body.appendChild(el('div', 'hint', 'Prioritaire sur ton jeton pour ce projet seulement ; supprimé avec le projet, déplacé avec lui ; stocké chiffré dans ton coffre.'));
+  return box();
+}
+
 function pjClaudeBox() {
   if (!ST.pjcl || ST.pjcl.path !== ST.project) { ST.pjcl = { path: ST.project, st: null, loading: true, busy: false, err: '', res: null }; pjclLoad(); }
   const C = ST.pjcl, body = el('div', 'ghuser clbox');
@@ -2888,6 +2973,7 @@ function pjClaudeBox() {
   send.disabled = !!C.busy;
   i.addEventListener('keydown', (e) => { if (e.key === 'Enter') send.click(); });
   w.append(el('span', 'ghfield'), i, send); w.firstChild.append(eye);
+  i.disabled = v.noToken; send.disabled = send.disabled || v.noToken;
   const used = el('span', ''); used.append(el('span', v.tone, v.label));
   if (v.src === 'project' && v.sha) used.append(' · empreinte ' + v.sha + (v.since ? ' · enregistré le ' + ghDay(v.since) : ''));
   else if (v.src === 'user' && C.user && C.user.sha) used.append(' · empreinte ' + C.user.sha + (C.user.since && !isNaN(C.user.since.getTime()) ? ' · collé le ' + ghDay(C.user.since) : ''));
@@ -2897,7 +2983,10 @@ function pjClaudeBox() {
     hint.appendChild(stBtn('Supprimer', () => pjclAct(async (c) => { const r = await call('projectClaudeTokenDelete', { path: c.path }); c.res = r && r.ok === false ? { err: r.msg || 'suppression refusée' } : { ok: 'Jeton claude du projet supprimé (retour à ton jeton de Mes paramètres).' }; }), 'danger'));
   } else if (C.st.error) hint.textContent = 'état du jeton du projet inconnu : lecture du coffre en échec (voir ci-dessous).';
   else hint.textContent = 'aucun jeton propre : les sessions de ce projet utilisent ' + (v.src === 'user' ? 'ton jeton (Mes paramètres)' : v.src === 'hub' ? 'les identifiants du poste (hub)' : 'aucun jeton : claude demandera /login') + '.';
-  const f = stForm([['Jeton utilisé', used, 'ordre : ce projet › ton jeton (Mes paramètres) › poste (identifiants du hub) › aucun'], ['Jeton claude du projet', w, ''], ['', hint, ''],
+  const nt = el('input'); nt.type = 'checkbox'; nt.id = 'pjf-claude-notoken'; nt.checked = v.noToken; nt.disabled = !!C.busy;
+  nt.addEventListener('change', () => { const on = nt.checked; pjclAct(async (c) => { const r = await call('projectClaudeNoTokenSet', { path: c.path, on }); c.res = !r || r.ok === false ? { err: (r && r.msg) || 'réglage refusé' } : { ok: on ? 'Aucun jeton claude transmis à ce projet : relance claude (/exit puis claude) puis tape /login. Son jeton propre éventuel a été supprimé.' : 'Jeton claude de nouveau transmis à ce projet (à la relance de claude).' }; }); });
+  const ntLab = el('label', ''); ntLab.append(nt, ' Ne pas transmettre de jeton à claude (forcer /login)');
+  const f = stForm([['Jeton utilisé', used, 'ordre : ce projet › ton jeton (Mes paramètres) › poste (identifiants du hub) › aucun'], ['Jeton claude du projet', w, ''], ['', hint, ''], ['Connexion', ntLab, 'pour l\'extension Chrome, qui exige /login ; supprime le jeton propre du projet et lui retire aussi ton jeton'],
     ['', el('span', 'dim', 'Sur ton poste : claude setup-token, puis colle le jeton (sk-ant-oat01-…). Il vaut environ 1 an ; regénérer un jeton révoque le précédent. Prioritaire sur ton jeton pour ce projet seulement ; supprimé avec le projet, déplacé avec lui ; stocké chiffré dans ton coffre (#279).'), '']]);
   f.classList.add('ghform'); body.appendChild(f);
   if (C.st.error) body.appendChild(el('div', 'fe err', '✗ lecture du jeton du projet impossible : ' + String(C.st.error))); // texte du serveur, jamais une valeur

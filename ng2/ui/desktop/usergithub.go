@@ -146,7 +146,7 @@ func githubAlertKind(note string) string {
 		return "github-expire"
 	case strings.Contains(note, "configuration git impossible"):
 		return "github-setup"
-	case strings.Contains(note, "coffre non conforme"):
+	case strings.Contains(note, "coffre non conforme"), strings.Contains(note, "jeton GitHub du projet illisible"):
 		return "github-vault"
 	case strings.Contains(note, "env.yaml") || strings.Contains(note, "setup en échec") || strings.Contains(note, "on_start en échec"):
 		return "ctr-env"
