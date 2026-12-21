@@ -58,4 +58,33 @@ check('les projets n\'ont pas de compteur ; la ligne « root » (admin) non plus
 check('compteur grisé (classe dim) et séparé du nom : le nom reste seul dans son élément', () => { draw(new Set(['p1'])); const r = catRow('alpha'); const c = find(r, (n) => /\bcatcount\b/.test(n.className || ''))[0]; assert.ok(/\bdim\b/.test(c.className), 'classe dim absente'); assert.strictEqual(r.children.find((x) => x.className === 'name').text(), 'alpha'); });
 check('format « Nom (o/t) » : espace avant la parenthèse, aucune autre ponctuation', () => { draw(new Set(['p1'])); const c = find(catRow('alpha'), (n) => /\bcatcount\b/.test(n.className || ''))[0]; assert.ok(/^ \(\d+\/\d+\)$/.test(c.text()), JSON.stringify(c.text())); });
 check('catCounts : fonction pure, mêmes résultats sur deux appels', () => { const rows = ROWS(new Set(['p1'])); assert.strictEqual(JSON.stringify(catCounts(rows)), JSON.stringify(catCounts(rows))); assert.strictEqual(JSON.stringify(catCounts(rows)['b/alpha']), JSON.stringify({ o: 1, t: 3 })); });
+check('placement : le compteur suit IMMÉDIATEMENT le nom, dans la même ligne (rien entre les deux)', () => {
+  draw(new Set(['p1']));
+  for (const n of ['alpha', 'beta', 'vide', 'mere', 'fille']) {
+    const r = catRow(n), i = r.children.findIndex((x) => x.className === 'name');
+    assert.ok(i >= 0, n + ' : nom absent');
+    assert.ok(/\bcatcount\b/.test(r.children[i + 1].className || ''), n + ' : le compteur ne suit pas le nom (voisin : ' + (r.children[i + 1] && r.children[i + 1].className) + ')');
+  }
+});
+check('placement : une seule occurrence par ligne et le compteur est après le chevron et le nom, jamais avant', () => {
+  draw(new Set(['p1'])); const r = catRow('alpha'); const kinds = r.children.map((x) => (/\bcatcount\b/.test(x.className || '') ? 'count' : x.className === 'name' ? 'name' : /\bchev\b/.test(x.className || '') ? 'chev' : '?'));
+  assert.strictEqual(kinds.filter((k) => k === 'count').length, 1); assert.ok(kinds.indexOf('chev') < kinds.indexOf('name') && kinds.indexOf('name') < kinds.indexOf('count'), kinds.join(','));
+});
+check('CSS : le nom de catégorie ne grandit plus (flex 0 1 auto) ; le compteur ne grandit pas et repousse la suite (margin-right:auto)', () => {
+  const css = fs.readFileSync(process.argv[2].replace(/app\.js$/, 'style.css'), 'utf8');
+  const nmAll = [...css.matchAll(/\.row\.cat \.name\s*\{([^}]*)\}/g)].map((m) => m[1]).join(' '), nm = nmAll ? [0, nmAll] : null, ct = css.match(/\.row \.catcount\s*\{([^}]*)\}/);
+  assert.ok(nm && /flex\s*:\s*0\s+1\s+auto/.test(nm[1]), 'règle « .row.cat .name » (flex: 0 1 auto) absente');
+  assert.ok(ct && /flex\s*:\s*none/.test(ct[1]) && /margin-right\s*:\s*auto/.test(ct[1]) && /white-space\s*:\s*pre/.test(ct[1]), 'règle « .row .catcount » : ' + (ct && ct[1]));
+});
+check('noms spéciaux « __proto__ », « constructor », « toString » : comptés comme les autres, sans polluer les objets', () => {
+  const rows = [C('b/__proto__', 1), P('b/__proto__/a', 2, true), P('b/__proto__/b', 2, false), C('__proto__', 1), P('__proto__/x', 2, true), C('constructor', 1), P('constructor/y', 2, false), C('toString', 1), P('toString/z', 2, true)];
+  base.S.snap = { rows }; visible = null; renderTree();
+  assert.strictEqual(counter('__proto__'), '(1/2)', 'première ligne nommée « __proto__ » (b/__proto__ : 1 ouvert sur 2)');
+  assert.strictEqual(counter('constructor'), '(0/1)'); assert.strictEqual(counter('toString'), '(1/1)');
+  const c = catCounts(rows); assert.strictEqual(JSON.stringify(c['__proto__']), JSON.stringify({ o: 1, t: 1 }), 'clé « __proto__ » ordinaire');
+  assert.strictEqual(JSON.stringify(c['b/__proto__']), JSON.stringify({ o: 1, t: 2 }));
+  assert.ok(Object.keys(c).includes('__proto__'), 'la clé « __proto__ » doit être une clé propre de l\'index'); assert.ok(c.o === undefined && c.t === undefined, 'l\'index hérite des compteurs d\'une catégorie « __proto__ »');
+  assert.strictEqual(({}).t, undefined); assert.strictEqual(({}).o, undefined); assert.strictEqual(Object.prototype.t, undefined, 'prototype d\'Object pollué');
+});
+check('chemin « __proto__ » seul : pas d\'exception (la catégorie existe avant ses projets)', () => { assert.doesNotThrow(() => catCounts([C('__proto__', 0), P('__proto__/p', 1, true)])); });
 if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
