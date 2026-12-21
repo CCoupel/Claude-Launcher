@@ -234,3 +234,16 @@ func clearStdin823(t *testing.T, u *ut4) {
 		t.Fatal(err)
 	}
 }
+
+// Partie 3 : ligne « Données de … » de la boîte Consommation — fixe, avant les barres, dans tous les états (les cartes ne bougent plus) ; app.js RÉEL sous node.
+func TestHotfix823ClientUsageDataLineFixed(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "usage_line823.js"), filepath.Join(wd, "frontend", "app.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}
