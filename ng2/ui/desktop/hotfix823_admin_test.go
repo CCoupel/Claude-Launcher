@@ -15,6 +15,7 @@ func TestHotfix823AdminIdentityRespectsNoToken(t *testing.T) {
 	if r := noTokenSet823(t, u, "alice", p4, true); r["ok"] != true {
 		t.Fatalf("projectClaudeNoTokenSet (admin) : %v", r)
 	}
+	clearStdin823(t, u)
 	openReady823(t, u, p4)
 	if got := lastTokenInStdin287(stdinLog286(u)); got != "" {
 		t.Errorf("identité admin : CLAUDE_CODE_OAUTH_TOKEN transmis malgré notoken : %q", got)

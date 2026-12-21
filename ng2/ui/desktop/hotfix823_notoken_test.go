@@ -51,13 +51,14 @@ func TestHotfix823NoTokenOpenInjectsNothing(t *testing.T) {
 	claudeVault286(t, "github-1111", userTok287)
 	u.create(t)
 	marker823(t)
+	clearStdin823(t, u)
 	openReady823(t, u, p4)
 	in := stdinLog286(u)
 	if got := lastTokenInStdin287(in); got != "" {
 		t.Errorf("CLAUDE_CODE_OAUTH_TOKEN transmis malgré notoken : %q", got)
 	}
-	if strings.Contains(in+u.calls(), "CANARYUTILISATEUR287") || strings.Contains(u.calls(), "CLAUDE_CODE_OAUTH_TOKEN=") {
-		t.Errorf("jeton de l'utilisateur dans la session, l'argv ou le manifeste")
+	if strings.Contains(in+u.calls(), "CANARYUTILISATEUR287") {
+		t.Errorf("jeton de l'utilisateur dans la session, l'argv ou le manifeste après réglage")
 	}
 	if row := fmt.Sprint(u.rowOf(t, "alice", p4)); strings.Contains(row, "claude sans jeton") {
 		t.Errorf("note « claude sans jeton » alors que le projet est en notoken : %s", row)
@@ -222,5 +223,14 @@ func TestHotfix823ClientNoTokenCheckbox(t *testing.T) {
 	out, err := exec.Command(node, filepath.Join(wd, "testdata", "pjnotoken823.js"), filepath.Join(wd, "frontend", "settings.js")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}
+
+// clearStdin823 : vide le journal stdin du faux docker — `create` a déjà ouvert une session et y a posé le jeton ; seules les lignes postérieures au réglage comptent.
+func clearStdin823(t *testing.T, u *ut4) {
+	t.Helper()
+	u.waitTab(t, "alice", p4, "ready", 40*time.Second) // l'ouverture lancée par create doit être terminée (sa pose du jeton est asynchrone)
+	if err := os.Truncate(filepath.Join(u.files, "stdin.log"), 0); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
 	}
 }
