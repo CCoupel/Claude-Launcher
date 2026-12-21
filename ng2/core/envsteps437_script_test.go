@@ -140,8 +140,8 @@ func TestES3EchecAuMilieuDUneEtape437(t *testing.T) {
 		t.Error("la commande avant l'échec n'a pas été jouée")
 	}
 	l := logs328(r)
-	for _, w := range []string{"setup en échec : Installation de Go", "test -f /nonexistent437", "(code 1)", "/var/log/cl-install.log", "arrêté"} {
-		if !strings.Contains(l, strings.ReplaceAll(w, "/var/log/cl-install.log", "cl-install.log")) {
+	for _, w := range []string{"setup en échec : Installation de Go", "test -f /nonexistent437", "(code 1)", "voir le journal ", "install.log", "arrêté"} {
+		if !strings.Contains(l, w) {
 			t.Errorf("message d'échec sans %q :\n%s", w, l)
 		}
 	}

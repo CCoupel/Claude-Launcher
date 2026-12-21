@@ -242,3 +242,35 @@ func TestTailleDuSetup437(t *testing.T) {
 }
 
 func mustJSON437(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+// Livraison : CL_STEPS_V2=1 posée si (et seulement si) une étape est un objet, et pour cl.boot >= 7 (le script ne distingue pas chaîne et objet autrement).
+func TestLivraisonCLStepsV2437(t *testing.T) {
+	val := func(g envGroups, boot int) string {
+		vars, err := userEnvVarsGroupsBoot(g, boot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, kv := range vars {
+			if kv[0] == "CL_STEPS_V2" {
+				return kv[1]
+			}
+		}
+		t.Fatal("CL_STEPS_V2 absente de la livraison")
+		return ""
+	}
+	str := envGroups{Project: parse437(t, `{"setup":["npm ci"]}`)}
+	obj := envGroups{Project: parse437(t, `{"setup":[{"name":"Go","run":["npm ci"]}]}`)}
+	objCommon := envGroups{Common: parse437(t, `{"setup":[{"name":"Go","run":["x"]}]}`), Project: parse437(t, `{"setup":["y"]}`)}
+	if v := val(str, 7); v != "" {
+		t.Errorf("chaînes seules : CL_STEPS_V2 = %q, vide attendu", v)
+	}
+	if v := val(obj, 7); v != "1" {
+		t.Errorf("étape objet : CL_STEPS_V2 = %q, 1 attendu", v)
+	}
+	if v := val(objCommon, 7); v != "1" {
+		t.Errorf("étape objet dans le commun : CL_STEPS_V2 = %q, 1 attendu", v)
+	}
+	if v := val(obj, 6); v != "" {
+		t.Errorf("cl.boot < 7 : CL_STEPS_V2 = %q, vide attendu", v)
+	}
+}
