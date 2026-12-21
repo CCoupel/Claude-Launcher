@@ -104,6 +104,12 @@ Groupes du démarrage inchangés (`user-backends.md` « Groupes Commun / Projet 
   décodage : `*[!A-Za-z0-9+/=: ]*` → « setup en échec : environnement du projet invalide (CL_SETUP) » (inchangé).
 - Taille : 32 Kio au plus pour les **textes** des deux groupes réunis (mesure inchangée : textes joints par `\n`), avant
   encodage ; libellés comptés en plus (80 caractères chacun au plus).
+- `CL_STEPS_V2` : choisit le texte d'empreinte que le script utilise pour calculer les marqueurs `H` (§6). Le launcher
+  la pose à `1` dès qu'**au moins une étape objet** figure dans le `setup` commun ou dans celui du projet. Le texte v2
+  vaut alors pour les **deux** groupes. Sinon (chaînes seules) elle est vide et le script reconstitue le texte
+  historique. Elle n'est jamais envoyée à un conteneur de `cl.boot` < 7 (§5.2). Validation stricte par le script : toute
+  valeur autre que `1` est vidée (`case`), donc ramenée au texte historique. Elle est effacée (`unset`) en fin de script
+  avec les autres `CL_*`, et n'atteint jamais le shell des étapes.
 - `userBootVersion` passe de `6` à `7` (« 7 : une étape = un shell (#437) »).
 
 ### 5.2 Conteneur d'utilisateur, `cl.boot` < 7 (script d'avant)
@@ -121,7 +127,8 @@ servir). `CL_SETUP_HASH` : §6.
 ## 6. Empreintes (règle 7)
 
 Invariant : **un environnement dont les étapes sont toutes des chaînes garde exactement ses empreintes** (aucune
-nouvelle exécution du `setup` due au changement de forme).
+nouvelle exécution du `setup` due au changement de forme). Le marqueur `H` connaît deux exceptions marginales, détaillées
+plus bas (« Exceptions au marqueur `H` »).
 
 - **Texte d'empreinte d'une liste d'étapes** :
   - toutes des chaînes → le texte historique : les chaînes jointes par `\n` (octet pour octet celui d'avant) ;
@@ -134,7 +141,16 @@ nouvelle exécution du `setup` due au changement de forme).
   ligne finaux), concaténé au commun pour le groupe projet, plus les fichiers `watch`. Réalisation imposée : le script
   reconstitue ce texte **à l'identique** (textes décodés dans des fichiers du dossier des marqueurs, assemblés avec `\n`,
   puis même calcul `cksum`) pour des chaînes seules, et utilise le texte d'empreinte v2 dès qu'une étape est un objet. Test
-  par instantané : `H` d'un environnement de référence identique entre le script v6 et le script v7.
+  par instantané : `H` d'un environnement de référence identique entre le script v6 et le script v7. Le choix entre texte
+  historique et texte v2 est porté par `CL_STEPS_V2` (§5.1).
+- **Exceptions au marqueur `H`** (acceptées en revue de LOT-2, 2026-12-21). Seul le texte reconstitué par le script
+  change, pas `cl.env` ni `CL_SETUP_HASH`, que le launcher calcule sur toutes les chaînes. Effet : le `setup` du groupe
+  est rejoué une fois, puis le nouveau `H` est stable.
+  - **Chaîne blanche** (vide ou faite d'espaces) : elle n'a pas de jeton (§5.1), donc elle est absente du texte
+    reconstitué, alors que l'ancien texte la gardait entre deux `\n`.
+  - **Chaîne multi-lignes finissant par `\n`** : le script retire les sauts de ligne finaux de **chaque** texte d'étape
+    (`$(…)`), alors que l'ancien script ne retirait que ceux de la fin du texte regroupé. `H` est identique si cette
+    chaîne est la dernière de son groupe, et peut différer sinon.
 - **Hors invariant** (accepté au GATE 2, P1 et P2) : la remise à niveau du script de démarrage elle-même (`cl.boot` 6 → 7) recrée
   les conteneurs docker/podman arrêtés à leur prochain démarrage (P2) et change `CL_HASH` des conteneurs de l'admin (P1) :
   le `setup` y est rejoué **une fois**, comme à chaque évolution de ces scripts.
@@ -237,7 +253,7 @@ l'étape. Une variable posée sur une ligne reste visible aux lignes suivantes.
 | ES3 | Une commande en échec arrête l'étape et la suite ; message `setup en échec : <libellé> — <commande> (code N)` | idem |
 | ES4 | Sans `bash` : repli `sh -e`, étapes POSIX réussies | test sur image Alpine (ou `PATH` sans bash) |
 | ES5 | `setup_command` borne chaque étape ; dépassement → message de délai | test de délai |
-| ES6 | Environnement à chaînes seules : `cl.env`, `CL_SETUP_HASH` et le marqueur `H` identiques à la v8.2.3 | instantanés d'empreintes |
+| ES6 | Environnement à chaînes seules : `cl.env` et `CL_SETUP_HASH` identiques à la v8.2.3. Le marqueur `H` l'est aussi, sauf dans deux cas marginaux (§6, « Exceptions au marqueur `H` »), où le `setup` est rejoué une seule fois : une chaîne blanche, ou une chaîne multi-lignes finissant par `\n` qui n'est pas la dernière de son groupe | instantanés d'empreintes |
 | ES7 | Fusion commun + template + projet à chaînes et objets mêlés : ordre conservé | test de fusion |
 | ES8 | Lecture puis réécriture (interface, `configApply`, conversion YAML → JSON) : ordre, forme et ordre des clés conservés | test aller-retour |
 | ES10 | Éditeur à blocs (M2 B) : seules les lignes `##` séparent les étapes ; un texte de plusieurs lignes sans `##` donne **une** étape chaîne ; lecture(écriture(tableau)) = tableau (hors chaîne blanche et commande `run` multi-lignes) ; échappement `\##` et `\` ; liste non modifiée → aucun `set` | tests node purs (découpage, bords blancs, aller-retour, échappement, refus) |
