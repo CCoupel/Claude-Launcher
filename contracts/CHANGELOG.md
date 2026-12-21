@@ -2,6 +2,10 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261221] — v8.2.4 : compteur de projets par catégorie (#435)
+
+- **[CHANGED]** arbre des projets (rendu web, `app.js` `renderTree`) : « Nom (ouverts/total) » en grisé (`dim catcount`) après le nom de chaque catégorie. Calculé côté client depuis `rows[]` du snapshot (aucun champ ni méthode ajouté) : descendants de type `project` de la catégorie, ouvert = `open`, tous les projets du snapshot comptés (catégorie repliée ou filtre sans effet), catégorie vide « (0/0) ». Coque tmux inchangée.
+
 ## [20261221] — v8.2.3 : réglage par projet « aucun jeton claude » (hotfix)
 
 - **[CHANGED]** `user-card.md` : pastille d’état des teammates à trois états (déclaré ○ gris, spawné ● plein, actif ● vert) ; actif = `isActive` du `config.json` de la team (même source qu’en v7.2). Aucun champ de contrat modifié (`TeamRow.active` existant).
