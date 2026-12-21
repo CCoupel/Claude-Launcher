@@ -214,8 +214,14 @@ func (e Engine) secObjFP(obj string) (fp string, ok bool) {
 	if err != nil {
 		return "", false
 	}
-	return strings.TrimSpace(string(out)), true
+	fp = strings.TrimSpace(string(out))
+	if !secFPRE.MatchString(fp) { // pas une empreinte (étiquette absente ou forme inattendue) : réputé base
+		fp = ""
+	}
+	return fp, true
 }
+
+var secFPRE = regexp.MustCompile(`^[0-9a-f]{12}$`)
 
 // objRunning : l'objet a un pod ou un conteneur en marche (k8s : réplique ≠ 0 ; docker/podman : State.Running). ok faux : illisible.
 func (e Engine) objRunning(obj string) (running, ok bool) {
