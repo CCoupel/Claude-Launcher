@@ -280,3 +280,10 @@
 | ng2/core/hotfix823_teamstate_inproc_test.go | unit | core | Hotfix 8.2.3 partie 4 : teammate in-process spawne, jamais actif (#433) | regression | |
 | ng2/core/hotfix823_teammatemode_test.go | unit | core | Hotfix 8.2.3 partie 4 : teammateMode=tmux impose dans le settings.json (poste et identite), idempotent, autres cles conservees (#433) | regression | |
 | ng2/ui/desktop/cat_counts435_test.go | unit | ui-desktop | v8.2.4 : compteur ouverts/total apres le nom de chaque categorie de la carte des projets, mise a jour en direct, masquage, classe grisee (JS) (#435) | feature | |
+| ng2/core/containersecurity436_test.go | unit | core | v8.2.4 LOT-2 : profil base = v8.2.3 (instantanés k8s et docker/podman), buildah 13 capacités, union (P3), échec fermé, checkCreateArgs, refus PSA baseline (#436) | feature | critical |
+| ng2/core/containersecurity436_golden_test.go | unit | core | v8.2.4 LOT-2 : instantanés du profil base produits par le code v8.2.3 (testdata/cs436_base_*) (#436) | feature | critical |
+| ng2/core/containersecurity436_model_test.go | unit | core | v8.2.4 LOT-2 : liste blanche, refus nommés, forme canonique, empreinte, PSA, préréglages, stockage (rev, .bak, 0600, illisible, audit) (#436) | feature | |
+| ng2/core/containersecurity436_apply_test.go | unit | core | v8.2.4 LOT-2 : prise en compte au démarrage (patch k8s, recréation docker/podman, en marche = rien, migration) (#436) | feature | |
+| ng2/core/containersecurity436_psa_test.go | unit | core | v8.2.4 LOT-2 : PodSecurity du namespace (évènement FailedCreate, étape backendTest non vérifiable) (#436) | feature | |
+| ng2/ui/desktop/containersecurity436_test.go | unit | ui-desktop | v8.2.4 LOT-2 : méthodes R1 containerSecurity*, audit, projectSettings.containerSecurity, interface (node) (#436) | feature | critical |
+| tests/procedures/droits-conteneurs/lot2-436/ | procedure | ui-desktop | v8.2.4 LOT-2 : droits des conteneurs en QUALIF (docker/podman buildah, refus PSA k8s baseline, union, R1) (#436) | feature | |
