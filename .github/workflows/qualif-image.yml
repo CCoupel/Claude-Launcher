@@ -1,0 +1,73 @@
+name: qualif-image
+
+# Image du launcher du cluster pour QUALIF (ghcr.io/<owner>/claude-launcher-qualif:v<X.Y.Z.a>).
+#
+# Déclencheur : push d'un tag « qualif/vX.Y.Z.a » (ex. qualif/v8.2.4.1), posé sur un commit de la branche
+# milestone. GitHub exécute le workflow présent DANS le commit tagué : aucun besoin que ce fichier soit sur main
+# (contrairement à workflow_dispatch). Ne se déclenche jamais sur une branche (main incluse) ni sur les tags de
+# release « v* » (release.yml) : le préfixe « qualif/ » les sépare. Le paquet PROD (claude-launcher) n'est jamais écrit ici.
+#
+#   git tag qualif/v8.2.4.1 <commit> && git push origin qualif/v8.2.4.1
+on:
+  push:
+    tags:
+      - 'qualif/v[0-9]+.[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: ng2/go.mod
+          cache-dependency-path: ng2/go.sum
+
+      # la version vient du tag ; elle doit être celle du dépôt (project-config.json), sinon échec avant tout build
+      - name: Version
+        id: v
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^qualif/(v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo "tag $GITHUB_REF_NAME : qualif/vX.Y.Z.a attendu" >&2; exit 1; }
+          v=${BASH_REMATCH[1]}
+          cfg=$(jq -r '.version' .claude/project-config.json)
+          [ "v$cfg" = "$v" ] || { echo "project-config.json : version $cfg, le tag demande $v" >&2; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      # même procédure que la release : binaire (go build -trimpath, NgVersion) puis deploy/image/build.sh.
+      # « sudo buildah » : la couche d'outils (RUN apt) exige root, le stockage est vfs (voir l'en-tête de build.sh)
+      - name: Construction de l'image
+        env:
+          V: ${{ steps.v.outputs.version }}
+          BUILDAH: sudo buildah
+        run: deploy/image/build.sh "$V"
+
+      - name: Publication ghcr (claude-launcher-qualif)
+        id: push
+        env:
+          V: ${{ steps.v.outputs.version }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          owner=${GITHUB_REPOSITORY_OWNER,,}
+          ref="ghcr.io/$owner/claude-launcher-qualif:$V"
+          case "$ref" in ghcr.io/*/claude-launcher-qualif:v*) ;; *) echo "ARRÊT : $ref hors du paquet QUALIF" >&2; exit 1 ;; esac
+          auth="$RUNNER_TEMP/ghcr-auth.json"; (umask 077; printf '{}' > "$auth")
+          trap 'sudo buildah logout --authfile "$auth" ghcr.io >/dev/null 2>&1 || true; rm -f "$auth"' EXIT
+          echo "$TOKEN" | sudo buildah login --authfile "$auth" -u "$GITHUB_ACTOR" --password-stdin ghcr.io
+          sudo buildah --storage-driver vfs push --authfile "$auth" --digestfile "$RUNNER_TEMP/digest" "localhost/claude-launcher:$V" "docker://$ref"
+          d=$(sudo cat "$RUNNER_TEMP/digest")
+          [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "ARRÊT : empreinte illisible" >&2; exit 1; }
+          echo "$ref@$d"
+          {
+            echo "### Image QUALIF"
+            echo
+            echo "- image : \`$ref\`"
+            echo "- digest : \`$d\`"
+            echo "- référence épinglée : \`$ref@$d\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "digest=$d" >> "$GITHUB_OUTPUT"
