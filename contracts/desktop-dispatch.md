@@ -1620,3 +1620,17 @@ modifie (clé inconnue refusée).
 Projet arrêté dont l'objet porte une autre empreinte `cl.sec` que le profil effectif : le profil est appliqué au
 démarrage (patch k8s, recréation docker/podman), sans notice. Projet en marche : rien n'est modifié ni signalé
 (`container-security.md` §7.3). Refus PSA : erreur nommée (§7.4).
+
+## v8.2.4 — étapes `setup` / `on_start` : une étape = un shell **[CHANGED]** (#437)
+
+> Référence : `contracts/env-steps.md`. Rien n'est redéfini ici.
+
+- `projectSettings.env.setup` / `.on_start`, `kind: "env.yaml"` (`model.setup` / `model.on_start`), `envTrustInfo.spec.setup`
+  / `.onStart` : tableaux d'éléments `string | { "name": string, "run": [string] }`, sous leur forme d'origine
+  (`env-steps.md` §2, §7). Additif pour un client qui ne lit que des chaînes ; un client qui affiche les étapes doit
+  rendre la forme objet.
+- `configApply` / `projectApply` : `set` de `["setup"]` / `["on_start"]` accepte ce tableau ; refus nommés du §2
+  (`invalid`, `field` = `setup[<i>]` ou `setup[<i>].run`).
+- `merged` : une étape objet ou multi-lignes donne une ligne `  - <libellé>` puis ses commandes (`env-steps.md` §7).
+- `envTrustInfo.risk.exec` : nombre d'étapes.
+- Progression d'ouverture (`newJob.steps[].phase`, terminal de l'onglet) : `setup <i>/<n> : <libellé>`, `<n>` en étapes.

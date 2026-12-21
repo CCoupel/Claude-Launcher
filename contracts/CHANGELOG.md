@@ -2,6 +2,14 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261222] — v8.2.4 : étapes setup / on_start, une étape = un shell (#437)
+
+- **[NEW]** `env-steps.md` : un élément de `setup` / `on_start` est une chaîne (une ou plusieurs lignes) ou un objet `{ name, run: [...] }` ; une étape = un seul script `bash -e -c` (repli `sh -e -c`), démarré dans le dossier du projet ; `timeouts.setup_command` par étape ; progression et message d'échec par étape (`setup en échec : <libellé> — <commande> (code N)`).
+- **[CHANGED]** `user-backends.md` 4 ter : `CL_SETUP` / `CL_SETUP_COMMON` transmettent une étape par jeton (`<b64 libellé>:<b64 texte>`, séparés par une espace) ; `cl.boot` `6` → `7` ; un conteneur de `cl.boot` < 7 reçoit l'ancienne forme. Conteneurs de l'admin : `bootstrap.sh` et `on_start` par étape, même règle (P1, ADR 0003).
+- **[NEW]** `env-steps.md` §7.1 : éditeur texte à blocs (maquette M2 B) — seules les lignes `##` séparent les étapes : `## nom` (étape nommée), `##` (chaîne), texte sans `##` = une seule étape chaîne ; échappement `\##` et `\`.
+- **[CHANGED]** `desktop-dispatch.md` : `setup` / `on_start` de `projectSettings.env`, `kind: "env.yaml"`, `envTrustInfo.spec` = tableaux `string | {name, run}` sous leur forme d'origine ; `merged` et `risk.exec` par étape.
+- Aucun **[BREAKING]** : chaînes toujours acceptées, fichiers inchangés → empreintes (`cl.env`, `CL_SETUP_HASH`, marqueurs `setup-*`) et approbation inchangées. Seule la remise à niveau des scripts de démarrage rejoue le `setup` une fois (P1, P2 : accepté au GATE 2). Un launcher < 8.2.4 refuse une étape objet.
+
 ## [20261222] — v8.2.4 : droits des conteneurs de projets (#436)
 
 - **[NEW]** `container-security.md` : profil de droits d'un conteneur de projet (capacités en liste blanche FSETID, KILL, MKNOD, NET_ADMIN, NET_BIND_SERVICE, NET_RAW, SETFCAP, SETPCAP, SYS_ADMIN, SYS_CHROOT ; préréglage buildah = jeu par défaut des `RUN` de buildah + SYS_ADMIN, MKNOD (§2.4) ; seccomp `RuntimeDefault` | `Unconfined` ; AppArmor `RuntimeDefault` | `Unconfined`), préréglages `base` et `buildah`, empreinte `cl.sec`, niveau PSA requis. Stockage `<config>/container-security.json` (défaut global + surcharge par identité qui **s'ajoute** au défaut : profil effectif = union, le plus permissif l'emporte pour seccomp et AppArmor), échec fermé vers la base. Profil appliqué au prochain démarrage d'un projet, sans signalement.

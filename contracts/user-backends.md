@@ -1066,6 +1066,11 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
        - une commande par ligne, dans l'ordre, `sh -c` ; délais `timeouts.setup_command` (défaut 300 s) par commande et
          `timeouts.setup` (défaut 900 s) pour l'ensemble, **réglables** (§7 bis, P6) ; la première commande en échec
          arrête la suite ;
+         **[CHANGED v8.2.4, #437 — `cl.boot` 7]** : une **étape** par élément (chaîne d'une ou plusieurs lignes, ou objet
+         `{name, run}`), exécutée par `bash -e -c` (repli `sh -e -c`) dans le dossier du projet ; `timeouts.setup_command`
+         par étape ; `CL_SETUP` / `CL_SETUP_COMMON` transmettent une étape par jeton ; empreintes inchangées pour un
+         environnement à chaînes seules ; échec « setup en échec : `<libellé>` — `<commande>` (code `<n>`) » ; progression
+         `setup <i>/<n>` par étape — `contracts/env-steps.md` (remplace les mentions « ligne par ligne » de ce contrat) ;
        - **une fois par conteneur et par empreinte** : marqueur `setup-<empreinte>` (dossier des marqueurs du
          conteneur, sous l'uid) ; empreinte = `CL_SETUP` + contenu des fichiers `CL_WATCH` (lus sous l'uid). Rejoué à
          chaque nouveau conteneur ou pod (recréation, k8s : chaque démarrage, le système de fichiers du pod étant neuf) :
