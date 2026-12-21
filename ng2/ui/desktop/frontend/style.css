@@ -723,3 +723,14 @@ body.cardsfolded #hsplit { display: none; }
 .cseff { margin: 8px 0; padding: 6px 8px; border: 1px solid var(--line2); border-radius: 5px; }
 .cscell { font-size: 12px; } .cscell .m { font-family: var(--mono); }
 .acend .sp { flex: 1; } .acdlg .acchips { margin: 0; }
+
+/* Étapes setup / on_start (#437, M2 B) */
+.stepsbox { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.stepsbox textarea { font-family: var(--mono); font-size: 12px; white-space: pre; }
+.stepsinfo { margin: 0; color: var(--muted); }
+.trsteps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.trsteps li { min-width: 0; }
+.trsteps .num { display: inline-block; min-width: 16px; text-align: center; border: 1px solid var(--line2); border-radius: 8px; font-size: 11px; }
+.trsteps .m { color: var(--muted); font-size: 11.5px; }
+.trsteps pre { margin: 2px 0 0; padding: 4px 6px; background: var(--input); border: 1px solid var(--line); border-radius: 4px; font: 12px var(--mono); white-space: pre-wrap; word-break: break-all; }
+.trsteps.warn pre { border-color: var(--orange); }

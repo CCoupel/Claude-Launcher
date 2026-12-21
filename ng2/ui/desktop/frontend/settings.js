@@ -1206,7 +1206,7 @@ const docOfPage = () => Object.keys(DOCS).find((k) => DOCS[k].pages.includes(ST.
 // Format unique des paquets et délais du démarrage (#328) : une entrée = un paquet `[gestionnaire:]nom` ; délais réglables, espace utilisateur et projet seulement
 const TM_FIELDS = [
   { key: 'packages', label: 'Installation des paquets', def: 300, min: 30, max: 1800 },
-  { key: 'setup_command', label: 'Une commande de setup', def: 300, min: 10, max: 1800 },
+  { key: 'setup_command', label: 'Une étape de setup', def: 300, min: 10, max: 1800 },
   { key: 'setup', label: 'Setup en entier', def: 900, min: 30, max: 3600 },
 ];
 const tmText = (m) => { const o = {}; for (const f of TM_FIELDS) o['t_' + f.key] = m && m[f.key] != null ? String(m[f.key]) : ''; return o; }; // préfixe t_ : les clés des délais ne doivent pas écraser celles des listes
@@ -1228,8 +1228,78 @@ const PKG_HINT = 'un paquet par ligne — « gh », ou préfixé pour une distri
 const PKG_HINT_ROOT = PKG_HINT + ' Installés en root au démarrage du conteneur, avant l\'ouverture.';
 const PKG_ALWAYS = ' tmux, git, curl, gh et sudo sont toujours installés : inutile de les déclarer.'; // conteneurs d\'utilisateur seulement
 const pkgHint = () => PKG_HINT_ROOT + PKG_ALWAYS;
-const SETUP_HINT = 'une commande par ligne, jouée sous ton uid (sudo possible) une fois tous les paquets installés, à la création ; le setup global passe avant celui du projet';
-const ONSTART_HINT = 'une commande par ligne, jouée à chaque démarrage, une fois le projet prêt (après les paquets et le setup) ; global puis projet';
+// ── Étapes setup / on_start : « une étape = un shell » (#437, M2 B ; contrat env-steps.md §7.1) ────────────────────────────────────────────────────────────
+// Éditeur à blocs : seules les lignes « ## » séparent les étapes. Texte jamais stocké : construit depuis le tableau (stepsToText), relu à l'enregistrement
+// (textToSteps). Fonctions pures (testées sous node). Élément d'étape : chaîne (une ou plusieurs lignes) | { name, run: [commandes] }.
+const STEP_NAME_MAX = 80;
+const stepHdr = (s) => /^##[ \t]*$/.test(s) || /^## [ \t]*\S/.test(s); // en-tête nommé (« ## nom ») ou sans nom (« ## » seul)
+const stepBlank = (s) => /^\s*$/.test(s);
+const stepEsc = (l, edge) => { const r = l.replace(/^\\+/, ''); return (stepHdr(r) || stepBlank(r)) && (l !== r || stepHdr(r) || edge) ? '\\' + l : l; };
+function stepsToText(steps) {
+  const out = []; let first = true;
+  for (const s of Array.isArray(steps) ? steps : []) {
+    let head = null, lines;
+    if (typeof s === 'string') { if (stepBlank(s)) continue; lines = s.split('\n'); if (!first) head = '##'; }
+    else if (s && typeof s === 'object') { head = '## ' + String(s.name == null ? '' : s.name); lines = []; for (const r of Array.isArray(s.run) ? s.run : []) lines.push(...String(r).split('\n')); }
+    else continue;
+    if (!first) out.push('');
+    if (head != null) out.push(head);
+    lines.forEach((l, i) => out.push(stepEsc(l, i === 0 || i === lines.length - 1)));
+    first = false;
+  }
+  return out.join('\n');
+}
+// → { steps, errors: [{ line, msg }] } ; `list` = nom de la liste pour les refus (« setup, ligne 3 : … »)
+function textToSteps(text, list) {
+  const segs = [{ kind: 'pre', line: 1, lines: [] }], errors = [];
+  String(text == null ? '' : text).split('\n').forEach((raw, i) => {
+    const l = raw.replace(/\r$/, '');
+    if (/^##[ \t]*$/.test(l)) segs.push({ kind: 'str', line: i + 1, lines: [] });
+    else if (/^## [ \t]*\S/.test(l)) segs.push({ kind: 'named', line: i + 1, name: l.slice(3).trim(), lines: [] });
+    else segs[segs.length - 1].lines.push(l);
+  });
+  const steps = [];
+  for (const sg of segs) {
+    let a = 0, b = sg.lines.length; while (a < b && stepBlank(sg.lines[a])) a++; while (b > a && stepBlank(sg.lines[b - 1])) b--;
+    const ls = sg.lines.slice(a, b).map((l) => { const m = /^(\\+)(.*)$/.exec(l); return m && (stepHdr(m[2]) || stepBlank(m[2])) ? l.slice(1) : l; });
+    if (sg.kind !== 'named') { const t = ls.join('\n'); if (!stepBlank(t)) steps.push(t); continue; }
+    const where = list + ', ligne ' + sg.line + ' : ';
+    if ([...sg.name].length > STEP_NAME_MAX) errors.push({ line: sg.line, msg: where + 'nom de l\'étape trop long (' + STEP_NAME_MAX + ' caractères au plus)' });
+    else if (/[\u0000-\u001f\u007f-\u009f]/.test(sg.name)) errors.push({ line: sg.line, msg: where + 'nom de l\'étape : caractère de contrôle interdit' });
+    else if (!ls.some((x) => !stepBlank(x))) errors.push({ line: sg.line, msg: where + 'l\'étape « ' + sg.name + ' » n\'a aucune commande' });
+    else steps.push({ name: sg.name, run: ls });
+  }
+  return { steps, errors };
+}
+// libellé d'une étape (contrat §2) : `name`, sinon la première ligne non vide
+const stepLabel = (s) => (s && typeof s === 'object' ? String(s.name || '') : (String(s).split('\n').find((x) => !stepBlank(x)) || '').trim());
+const stepText = (s) => (s && typeof s === 'object' ? (Array.isArray(s.run) ? s.run : []).join('\n') : String(s));
+function stepsSummary(res) {
+  const n = res.steps.length; if (res.errors.length) return '';
+  if (!n) return 'Lecture : aucune étape.';
+  const cut = (t) => (t.length > 40 ? t.slice(0, 40) + '…' : t);
+  const parts = res.steps.map((s, i) => { const t = stepText(s).split('\n'); return (i + 1) + ' « ' + cut(stepLabel(s)) + ' » (' + (typeof s === 'object' ? 'nommée, ' + t.length + ' commande' + (t.length > 1 ? 's' : '') : 'chaîne' + (t.length > 1 ? ', ' + t.length + ' lignes' : '')) + ')'; });
+  const one = n === 1 && stepText(res.steps[0]).includes('\n') ? ' — un seul shell : une variable posée sur une ligne reste visible aux suivantes' : '';
+  return 'Lecture : ' + n + ' étape' + (n > 1 ? 's' : '') + ' — ' + parts.join(', ') + one + '. Pour séparer des étapes, écris « ## » ou « ## nom » au-dessus de chacune.';
+}
+// zone de texte à blocs + résumé « Lecture : … » en direct (aucun avertissement, aucun blocage) ; `on(v)` reçoit le texte
+function stepsArea(val, on, rows, list) {
+  const box = el('div', 'stepsbox'), info = el('div', 'hint stepsinfo');
+  const t = stArea(val, (v) => { on(v); upd(v); }, rows);
+  const upd = (v) => { info.textContent = stepsSummary(textToSteps(v, list)); };
+  upd(val); box.append(t, info); return box;
+}
+// changement d'une liste d'étapes : null = rien à écrire (texte inchangé, ou relu égal à l'original, ou refus : voir stepsErrors) ; sinon { empty, value }
+function stepsChange(nt, ot, list) {
+  if (nt === ot) return null;
+  const n = textToSteps(nt, list); if (n.errors.length) return null;
+  if (JSON.stringify(n.steps) === JSON.stringify(textToSteps(ot, list).steps)) return null;
+  return { empty: !n.steps.length, value: n.steps };
+}
+const stepsErrors = (txt, keys) => { const ps = []; for (const k of keys) for (const e of textToSteps(txt[k], k).errors) ps.push({ severity: 'error', message: e.msg }); return ps; };
+const STEPS_RULE = 'Seules les lignes « ## » séparent les étapes : le texte avant le premier « ## » est une étape ; « ## nom » ouvre une étape nommée, « ## » seul une étape sans nom. Une étape = un shell (bash -e, sinon sh -e), démarré dans le dossier du projet. Une ligne qui est « ## » ou commence par « ## » s\'écrit « \\## ».';
+const SETUP_HINT = 'jouée sous ton uid (sudo possible) une fois tous les paquets installés, à la création ; le setup global passe avant celui du projet. ' + STEPS_RULE;
+const ONSTART_HINT = 'jouée à chaque démarrage, une fois le projet prêt (après les paquets et le setup) ; global puis projet. ' + STEPS_RULE;
 const PKG_NOTE = (n) => (n ? el('p', 'note warn', '⚠ ' + n) : null);
 
 function docDraftOf(id, m) {
@@ -1238,7 +1308,7 @@ function docDraftOf(id, m) {
     d.v = {}; d.reset = {}; d.token = ''; d.tokenDel = false;
     for (const x of m.settings || []) d.v[x.key] = confDisplay(x, x.value);
   } else if (id === 'env') {
-    d.txt = Object.assign({ packages: (m.packages || []).join('\n'), setup: (m.setup || []).join('\n'), on_start: (m.on_start || []).join('\n') }, tmText(m.timeouts));
+    d.txt = Object.assign({ packages: (m.packages || []).join('\n'), setup: stepsToText(m.setup), on_start: stepsToText(m.on_start) }, tmText(m.timeouts));
     d.note = m.packages_note || '';
   } else {
     // valeur EFFECTIVE de ce poste et de ce système (#183) : model.resolved, calculée par le Go champ par champ
@@ -1313,7 +1383,8 @@ function docChanges(id) {
       }
     }
   } else if (id === 'env') {
-    for (const k of ['packages', 'setup', 'on_start']) put([k], stLines(d.txt[k]), stLines(o.txt[k]), !stLines(d.txt[k]).length);
+    put(['packages'], stLines(d.txt.packages), stLines(o.txt.packages), !stLines(d.txt.packages).length);
+    for (const k of ['setup', 'on_start']) { const c = stepsChange(d.txt[k], o.txt[k], k); if (c) ch.push(c.empty ? { op: 'delete', at: [k] } : { op: 'set', at: [k], value: c.value }); } // #437 : étapes, liste non modifiée = aucun set
     tmChange(d.txt, o.txt, ch);
     if (ch.length && D.d.note) { // le fichier portait encore packages_by_manager (`packages_note`) : retiré à l'enregistrement, ses entrées (déjà converties dans « Paquets ») sont réécrites. Jamais de delete d'une clé absente (#345 : le serveur le refuse)
       for (const c of ch) if (c.op === 'delete' && c.at.length === 1 && c.at[0] === 'packages') { c.op = 'set'; c.value = []; } // `packages` peut être absent du fichier (seul packages_by_manager) : set [] plutôt qu'un delete refusé
@@ -1356,6 +1427,7 @@ function dwLoopback(a) {
 function docLocalProblems(id) {
   const D = ST.docs[id], ps = [];
   if (!D || !D.d) return ps;
+  if (id === 'env') ps.push(...stepsErrors(D.d.txt, ['setup', 'on_start'])); // #437 : refus nommés avec numéro de ligne
   if (id === 'conf') {
     for (const x of D.model.settings || []) {
       if (x.key === 'IDENTITY' && x.editable && !D.d.reset[x.key]) { // #299 (mode B) : forme du contrat §1.1, comme le serveur (core.ValidIdentity) ; vide = mode A
@@ -1602,8 +1674,8 @@ function stPageEnv(p) {
   docPage(p, 'env', 'Conteneurs — ajouts communs', 'Ajouté à l\'environnement de chaque conteneur, avant ce que demandent le template et le projet.', (D) => {
     const t = D.d.txt, f = [];
     f.push(['Paquets', stArea(t.packages, (v) => { t.packages = v; }, 4), pkgHint()]);
-    f.push(['setup', stArea(t.setup, (v) => { t.setup = v; }, 3), SETUP_HINT]);
-    f.push(['on_start', stArea(t.on_start, (v) => { t.on_start = v; }, 3), ONSTART_HINT]);
+    f.push(['setup', stepsArea(t.setup, (v) => { t.setup = v; }, 6, 'setup'), SETUP_HINT]);
+    f.push(['on_start', stepsArea(t.on_start, (v) => { t.on_start = v; }, 4, 'on_start'), ONSTART_HINT]);
     const nt = PKG_NOTE(D.d.note), box = el('div');
     if (nt) box.appendChild(nt);
     box.appendChild(stForm(f));
@@ -1814,7 +1886,7 @@ async function pjLoad(keepDraft) {
     if (!ST.on || !ST.pj || ST.pj.path !== path) return;
     const e = r.env || {};
     const txt = {};
-    for (const k of PJ_LISTS) txt[k] = (e[k] || []).join('\n');
+    for (const k of PJ_LISTS) txt[k] = k === 'setup' || k === 'on_start' ? stepsToText(e[k]) : (e[k] || []).join('\n');
     Object.assign(txt, tmText(e.timeouts)); txt.mounts = pjMountsText(e.mounts); txt.vars = pjVarsText(e.env);
     ST.pj = { del: kept, path, loading: false, data: r, opt: pjOptInit(r.options, r.warnings), orig: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', note: e.packages_note || '', txt: stClone(txt) } },
       d: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', txt } },
@@ -1839,7 +1911,10 @@ function pjEnvChanges() {
     ch.push(empty ? { op: 'delete', at: [k] } : { op: 'set', at: [k], value: nv });
   };
   for (const k of ['image', 'prefer']) put(k, n[k].trim(), o[k], !n[k].trim());
-  for (const k of PJ_LISTS) put(k, stLines(n.txt[k]), stLines(o.txt[k]), !stLines(n.txt[k]).length);
+  for (const k of PJ_LISTS) {
+    if (k === 'setup' || k === 'on_start') { const c = stepsChange(n.txt[k], o.txt[k], k); if (c) ch.push(c.empty ? { op: 'delete', at: [k] } : { op: 'set', at: [k], value: c.value }); continue; } // #437
+    put(k, stLines(n.txt[k]), stLines(o.txt[k]), !stLines(n.txt[k]).length);
+  }
   tmChange(n.txt, o.txt, ch);
   const nmo = pjParseMounts(n.txt.mounts), omo = pjParseMounts(o.txt.mounts);
   put('mounts', nmo, omo, !nmo.length);
@@ -1880,6 +1955,7 @@ function pjRenderMerged() {
 
 function pjArea(key, rows) {
   const d = ST.pj.d.env.txt;
+  if (key === 'setup' || key === 'on_start') return stepsArea(d[key], (v) => { d[key] = v; pjPreview(); }, key === 'setup' ? 6 : 4, key); // #437
   return stArea(d[key], (v) => { d[key] = v; pjPreview(); }, rows);
 }
 
@@ -2162,7 +2238,7 @@ function pjFoot(f) {
   const pj = ST.pj;
   const left = el('div', 'stmsg');
   const dirty = pjDirty();
-  const probs = (pj && pj.res && pj.res.problems ? pj.res.problems : (pj && pj.mergedProblems ? pj.mergedProblems : (pj && pj.data ? pj.data.problems || [] : []))).concat(pjOptProblems());
+  const probs = (pj && pj.res && pj.res.problems ? pj.res.problems : (pj && pj.mergedProblems ? pj.mergedProblems : (pj && pj.data ? pj.data.problems || [] : []))).concat(pjOptProblems(), pj && pj.d ? stepsErrors(pj.d.env.txt, ['setup', 'on_start']) : []);
   const errs = probs.filter((x) => x.severity === 'error').length;
   const res = pj && pj.res;
   if (res && res.conflict) {

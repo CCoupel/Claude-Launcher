@@ -2516,15 +2516,25 @@ function safeText(v) {
   return String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g,
     (c) => (c === '\u001b' ? '\u241b' : '\u00b7'));
 }
-// Lignes du résumé : [{ label, items:[texte], tone:'' | 'warn' | 'err' }] — vide = rien demandé par le dépôt.
+// Lignes du résumé : [{ label, items:[texte], tone:'' | 'warn' | 'err', steps? }] — vide = rien demandé par le dépôt. `steps` : étapes numérotées (setup, on_start).
 function trustRows(info) {
   const sp = (info && info.spec) || {}, rows = [];
   const add = (label, items, tone) => { if (items && items.length) rows.push({ label, items: items.map(safeText), tone: tone || '' }); };
+  // Étapes setup / on_start (#437) : élément = chaîne | { name, run } → [{ num, name ('' = sans nom), count, text }], texte échappé
+  function trustSteps(list) {
+    const out = [];
+    for (const s of Array.isArray(list) ? list : []) {
+      if (s && typeof s === 'object') { const run = Array.isArray(s.run) ? s.run : []; out.push({ num: out.length + 1, name: safeText(s.name || ''), count: run.length, text: safeText(run.join('\n')) }); }
+      else if (String(s == null ? '' : s).trim()) out.push({ num: out.length + 1, name: '', count: 0, text: safeText(s) });
+    }
+    return out;
+  }
+  const addSteps = (label, list) => { const st = trustSteps(list); if (st.length) rows.push({ label, items: st.map((x) => (x.name ? x.name + '\n' : '') + x.text), tone: 'warn', steps: st }); };
   if (sp.image) add('Image', [sp.image + (info.chosenImage && info.chosenImage !== sp.image ? ' (au lieu de ' + info.chosenImage + ' choisie)' : '')]);
   add('Paquets', sp.packages);
   add('Délais du démarrage', Object.keys(sp.timeouts || {}).sort().map((k) => k + ' : ' + sp.timeouts[k] + ' s'));
   add('Paquets — avertissement', sp.packagesWarnings, 'warn'); // ex. « obsolète » : dans l'approbation, jamais en bandeau d'ouverture
-  add('setup', sp.setup, 'warn'); add('on_start', sp.onStart, 'warn'); add('watch', sp.watch);
+  addSteps('setup', sp.setup); addSteps('on_start', sp.onStart); add('watch', sp.watch);
   add('Montages', (sp.mounts || []).map((m) => (m.path || '') + (m.ro ? ' (lecture)' : ' (écriture)')), 'err');
   add('Scripts du dépôt', (info && info.risk && info.risk.scripts) || [], 'err');
   // Variables d'environnement (env:, #285) : nom, valeur, origine (projet / template) ; « refusée » + raison pour une variable que le launcher n'appliquera pas
@@ -2535,7 +2545,7 @@ function trustRows(info) {
 }
 const trustNote = (info) => {
   const r = (info && info.risk) || {}, n = [];
-  if (r.exec) n.push(r.exec + ' commande' + (r.exec > 1 ? 's' : '') + ' exécutée' + (r.exec > 1 ? 's' : '') + ' dans le conteneur');
+  if (r.exec) n.push(r.exec + ' étape' + (r.exec > 1 ? 's' : '') + ' exécutée' + (r.exec > 1 ? 's' : '') + ' dans le conteneur'); // #437 : une étape = un shell
   if (r.hostMounts) n.push(r.hostMounts + ' montage' + (r.hostMounts > 1 ? 's' : '') + ' hors du projet');
   if (r.packages) n.push(r.packages + ' paquet' + (r.packages > 1 ? 's' : ''));
   if (r.env) n.push(r.env + ' variable' + (r.env > 1 ? 's' : '') + ' d\'environnement');
@@ -2561,6 +2571,15 @@ async function envTrustBox(src) {
     if (!rows.length) left.append(el('div', 'dim', 'rien de particulier'));
     for (const r of rows) {
       const line = el('div', 'trow'); line.append(el('span', 'tl', r.label));
+      if (r.steps) { // #437 : liste numérotée ; chaque étape = numéro, nom ou « (sans nom) », nombre de commandes, commandes en bloc
+        const ol = el('ol', 'trsteps ' + r.tone);
+        for (const x of r.steps) {
+          const li = el('li'); li.append(el('span', 'num', String(x.num)), ' ', x.name ? el('b', '', x.name) : el('span', 'm', '(sans nom)'));
+          if (x.count) li.append(el('span', 'm', ' · ' + x.count + ' commande' + (x.count > 1 ? 's' : '')));
+          li.append(el('pre', '', x.text)); ol.append(li);
+        }
+        line.append(ol); left.append(line); continue;
+      }
       const v = el('span', 'tv ' + r.tone); for (const it of r.items) v.append(el('code', '', it));
       line.append(v); left.append(line);
     }
