@@ -79,24 +79,6 @@ func TestHotfix823GithubProjectOverIdentity(t *testing.T) {
 }
 
 // Un autre projet de la même identité garde le jeton de l'identité et ne voit jamais celui du premier.
-func TestHotfix823GithubOtherProjectUnchanged(t *testing.T) {
-	u := ut4Start(t)
-	ghInjectOpenToken(t, "github-1111", ghUserCanary823)
-	ghProjDeposit823(t, ghProjCanary823)
-	u.create(t)
-	if r := u.do(t, "alice", "create", map[string]any{"backend": "d", "category": "cat", "name": "autre"}); r["ok"] != true {
-		t.Fatalf("create autre : %v", r)
-	}
-	if _, st := ghStatus823(t, u, otherPath); st["source"] != "user" || st["set"] == true {
-		t.Errorf("autre projet : %v (source user, set faux attendus)", st)
-	}
-	clearStdin823(t, u)
-	openReady823(t, u, otherPath)
-	in := readStdinNorm(u)
-	if !strings.Contains(in, ghUserCanary823) || strings.Contains(in, ghProjCanary823) {
-		t.Errorf("l'autre projet doit recevoir le jeton de l'identité et jamais celui du premier :\n%s", in)
-	}
-}
 
 // Statut : {set, source: project|user|none, sha256 tronqué, since}, sans valeur ni fuite ; source dite selon la résolution effective.
 func TestHotfix823GithubStatusNoLeak(t *testing.T) {
@@ -206,5 +188,31 @@ func TestHotfix823ClientGithubProjectBoxAndRights(t *testing.T) {
 	out, err := exec.Command(node, filepath.Join(wd, "testdata", "pjgithub823.js"), filepath.Join(wd, "frontend", "settings.js")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}
+
+// Un autre projet de la même identité garde le jeton de l'identité et ne voit jamais celui du premier : le jeton propre de p4 est dans le coffre quand l'autre projet s'ouvre.
+func TestHotfix823GithubOtherProjectUnchanged(t *testing.T) {
+	u := ut4Start(t)
+	ghInjectOpenToken(t, "github-1111", ghUserCanary823)
+	ghProjDeposit823(t, ghProjCanary823) // jeton propre du projet p4 (« cat/proj »), qui n'existe pas encore : seul « cat/autre » s'ouvre
+	if r := u.do(t, "alice", "create", map[string]any{"backend": "d", "category": "cat", "name": "autre"}); r["ok"] != true {
+		t.Fatalf("create autre : %v", r)
+	}
+	if s := u.waitTab(t, "alice", otherPath, "ready", 40*time.Second); s != "ready" {
+		t.Fatalf("onglet autre : %q", s)
+	}
+	if _, st := ghStatus823(t, u, otherPath); st["source"] != "user" || st["set"] == true {
+		t.Errorf("autre projet : %v (source user, set faux attendus)", st)
+	}
+	in := readStdinNorm(u)
+	if !strings.Contains(in, ghUserCanary823) || strings.Contains(in, ghProjCanary823) {
+		t.Errorf("l'autre projet doit recevoir le jeton de l'identité et jamais celui du premier :\n%s", in)
+	}
+	// puis p4 : son propre jeton, jamais celui de l'identité
+	u.create(t)
+	openReady823(t, u, p4)
+	if s := readStdinNorm(u); !strings.Contains(s, ghProjCanary823) {
+		t.Errorf("p4 n'a pas reçu son jeton propre :\n%s", s)
 	}
 }
