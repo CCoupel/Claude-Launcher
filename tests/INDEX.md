@@ -287,3 +287,7 @@
 | ng2/core/containersecurity436_psa_test.go | unit | core | v8.2.4 LOT-2 : PodSecurity du namespace (évènement FailedCreate, étape backendTest non vérifiable) (#436) | feature | |
 | ng2/ui/desktop/containersecurity436_test.go | unit | ui-desktop | v8.2.4 LOT-2 : méthodes R1 containerSecurity*, audit, projectSettings.containerSecurity, interface (node) (#436) | feature | critical |
 | tests/procedures/droits-conteneurs/lot2-436/ | procedure | ui-desktop | v8.2.4 LOT-2 : droits des conteneurs en QUALIF (docker/podman buildah, refus PSA k8s baseline, union, R1) (#436) | feature | |
+| ng2/core/envsteps437_test.go | unit | core | v8.2.4 LOT-2 : empreintes figées v8.2.3 pour chaînes seules (ES6), empreinte v2, formes et refus nommés, aller-retour JSON/YAML, fusion, taille (#437) | feature | critical |
+| ng2/core/envsteps437_script_test.go | unit | core | v8.2.4 LOT-2 : script de démarrage — une étape = un shell, dossier du projet, échec, repli sh, délai 124, progression, jetons, marqueurs inchangés (#437) | feature | critical |
+| ng2/ui/desktop/envsteps437_test.go | unit | ui-desktop | v8.2.4 LOT-2 : projectApply avec étapes objets (forme conservée, refus nommés) et éditeur à blocs sous node (#437) | feature | |
+| tests/procedures/droits-conteneurs/lot2-437/ | procedure | ui-desktop | v8.2.4 LOT-2 : étapes setup/on_start en QUALIF (docker, podman, alpine, k8s, rejeu P2, éditeur, approbation) (#437) | feature | |
