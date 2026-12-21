@@ -8,7 +8,7 @@
 # Crée dans le namespace claude-ng2 un compte de service « ng2-tests » limité à
 # ce namespace (StatefulSets, pods, exec, events, PVC ; lecture du namespace),
 # puis écrit un kubeconfig (contexte « k8s », comme dans backends.yaml) sur le
-# stockage partagé, lu par le bootstrap du projet (.claude-launcher/env.yaml).
+# stockage partagé, lu par le bootstrap du projet (.claude-launcher/env.json).
 #
 # Révoquer :  kubectl --context k8s -n claude-ng2 delete secret ng2-tests-token
 set -euo pipefail

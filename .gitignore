@@ -27,3 +27,7 @@ build/
 # valeurs locales du chart (identifiants GitHub App, jamais commités)
 **/values-local*.yaml
 /ng2/ui/desktop/claude-launcher-ng2
+
+# approbation de l'environnement (HMAC, propre au poste) et sauvegardes de conversion YAML->JSON
+.claude-launcher/trust.json
+.claude-launcher/*.back_*

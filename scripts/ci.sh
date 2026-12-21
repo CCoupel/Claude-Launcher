@@ -51,7 +51,7 @@ print_durations() { echo "durées : ${durations:+$durations · }total $(fmt_s $(
 # dans la fenêtre (les tests Go ne parsent pas le JS) ; node requis, comme gcc pour -race
 if ! command -v node >/dev/null 2>&1; then
   echo "ECHEC : node est requis pour contrôler la syntaxe du JS de l'interface (node --check) :" >&2
-  echo "        l'installer (apt install nodejs / winget install OpenJS.NodeJS), ou le déclarer dans .claude-launcher/env.yaml" >&2
+  echo "        l'installer (apt install nodejs / winget install OpenJS.NodeJS), ou le déclarer dans .claude-launcher/env.json" >&2
   exit 1
 fi
 for f in ui/desktop/frontend/*.js; do
@@ -121,7 +121,7 @@ case "$(uname -s)" in
     # sur la suite, et les courses de production sont de vrais défauts — DEF-1 #158) ; il exige cgo, donc gcc
     if ! command -v "${CC:-gcc}" >/dev/null 2>&1 && ! command -v cc >/dev/null 2>&1; then
       echo "ECHEC : go test -race exige un compilateur C (gcc) : l'installer (apt install gcc / dnf install gcc)," >&2
-      echo "        ou le déclarer dans .claude-launcher/env.yaml (outil manquant)" >&2
+      echo "        ou le déclarer dans .claude-launcher/env.json (outil manquant)" >&2
       exit 1
     fi
     # chart et image (#177) : helm et buildah requis sous Linux — jamais de saut silencieux (les tests Go du
@@ -132,7 +132,7 @@ case "$(uname -s)" in
     tools=(helm); [ "$ci_image" = 1 ] && tools+=(buildah)
     for tool in "${tools[@]}"; do
       command -v "$tool" >/dev/null 2>&1 || { echo "ECHEC : $tool est requis (chart / image du launcher du cluster) :" \
-        "le déclarer dans .claude-launcher/env.yaml (outil manquant ; en CI : azure/setup-helm, buildah du runner)" >&2; exit 1; }
+        "le déclarer dans .claude-launcher/env.json (outil manquant ; en CI : azure/setup-helm, buildah du runner)" >&2; exit 1; }
     done
     if [ "$ci_image" = 1 ] && [ "$(id -u)" != 0 ] && ! sudo -n true 2>/dev/null; then
       echo "ECHEC : la construction de l'image exige root ou sudo sans mot de passe (couche d'outils de deploy/image/Dockerfile)" >&2

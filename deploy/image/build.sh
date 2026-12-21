@@ -23,7 +23,7 @@ image=${IMAGE:-localhost/claude-launcher}
 if [ -z "${BUILDAH:-}" ]; then
   if [ "$(id -u)" = 0 ]; then BUILDAH=buildah; else BUILDAH="sudo buildah"; fi
 fi
-command -v buildah >/dev/null || { echo "ECHEC : buildah absent (.claude-launcher/env.yaml)" >&2; exit 1; }
+command -v buildah >/dev/null || { echo "ECHEC : buildah absent (.claude-launcher/env.json)" >&2; exit 1; }
 
 out=${OUT_DIR:-build/candidate_${version}}
 case "$out" in /*|*..*) echo "ECHEC : OUT_DIR doit être relatif à la racine du dépôt, sans « .. » (contexte de construction)" >&2; exit 2 ;; esac
