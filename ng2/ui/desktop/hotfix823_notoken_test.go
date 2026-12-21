@@ -247,3 +247,16 @@ func TestHotfix823ClientUsageDataLineFixed(t *testing.T) {
 		t.Fatalf("simulation : %v\n%s", err, out)
 	}
 }
+
+// Partie 4 (#433) : pastilles d'état des teammates dans la carte Team (déclaré ○ gris, spawné ● plein, actif ● plein vert) — renderCardsBase de app.js RÉEL sous node.
+func TestHotfix823ClientTeamDots433(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node absent : simulation ignorée")
+	}
+	wd, _ := os.Getwd()
+	out, err := exec.Command(node, filepath.Join(wd, "testdata", "team_dots433.js"), filepath.Join(wd, "frontend", "app.js")).CombinedOutput()
+	if err != nil {
+		t.Fatalf("simulation : %v\n%s", err, out)
+	}
+}

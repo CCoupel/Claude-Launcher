@@ -85,3 +85,67 @@ func TestHotfix823TeamCardNoTitleMeansIdle(t *testing.T) {
 		}
 	}
 }
+
+// #433 — trois états par teammate dans la carte : déclaré (dans la config, aucun pane vivant : Started faux), spawné (pane vivant au repos : Started vrai, Active faux),
+// actif (pane vivant en travail : Started et Active vrais). Transitions déclaré → spawné → actif → spawné sur la MÊME config.
+func TestHotfix823TeamCardThreeStatesAndTransitions(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(f, []byte(teamNoIsActive823), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tc, err := ReadTeam(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := []Teammate{{Name: "dev-backend"}, {Name: "qa"}, {Name: "planner"}}
+	state := func(panes ...string) map[string]TeamLine {
+		var ps []ProjPane
+		for _, l := range panes {
+			p, _, ok := parsePaneLine(l, false)
+			if !ok {
+				t.Fatalf("pane refusé : %q", l)
+			}
+			ps = append(ps, p)
+		}
+		out := map[string]TeamLine{}
+		for _, l := range TeamLinesFor(reg, LiveMembers(&tc, ps), ps, nil, 0, 1_700_000_000) {
+			out[l.Name] = l
+		}
+		return out
+	}
+	kind := func(l TeamLine, ok bool) string {
+		switch {
+		case !ok || !l.Started:
+			return "declared"
+		case l.Active:
+			return "active"
+		}
+		return "spawned"
+	}
+	leader := pane823("%1", "✳")
+	steps := []struct {
+		name  string
+		panes []string
+		want  string
+	}{
+		{"déclaré : membre de la config, aucun pane", []string{leader}, "declared"},
+		{"spawné : pane vivant au repos", []string{leader, pane823("%2", "✳")}, "spawned"},
+		{"actif : pane vivant en travail", []string{leader, pane823("%2", "⠂")}, "active"},
+		{"de nouveau spawné : retour au repos", []string{leader, pane823("%2", "✳")}, "spawned"},
+		{"de nouveau déclaré : pane disparu", []string{leader}, "declared"},
+	}
+	for _, s := range steps {
+		l, ok := state(s.panes...)["dev-backend"]
+		if got := kind(l, ok); got != s.want {
+			t.Errorf("%s : état %q (Started=%v Active=%v), attendu %q", s.name, got, l.Started, l.Active, s.want)
+		}
+	}
+	// trois teammates à la fois dans trois états différents
+	all := state(leader, pane823("%3", "✳"), pane823("%4", "⠐"))
+	for n, want := range map[string]string{"dev-backend": "declared", "qa": "spawned", "planner": "active"} {
+		l, ok := all[n]
+		if got := kind(l, ok); got != want {
+			t.Errorf("%s : %q attendu %q", n, got, want)
+		}
+	}
+}
