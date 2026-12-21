@@ -57,14 +57,24 @@ func (s Step) Blank() bool { return strings.TrimSpace(s.Text()) == "" }
 // Label : le nom d'une étape objet, sinon la première ligne non vide de son texte.
 func (s Step) Label() string {
 	if s.Obj {
-		return s.Name
+		return stripCtl(s.Name)
 	}
 	for _, l := range strings.Split(s.Str, "\n") {
 		if t := strings.TrimSpace(l); t != "" {
-			return t
+			return stripCtl(t)
 		}
 	}
 	return ""
+}
+
+// stripCtl : retire les caractères de contrôle (< 0x20 et 0x7f) d'un libellé affiché (équivalent du tr -d '\000-\037' du script).
+func stripCtl(t string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, t)
 }
 
 // StepTexts : textes des étapes non blanches, dans l'ordre.

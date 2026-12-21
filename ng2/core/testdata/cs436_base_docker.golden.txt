@@ -171,8 +171,8 @@ if [ -z "$miss" ]; then
   if ! SE=$($SP sudo -n true 2>&1); then SE=$(printf %s "$SE" | head -c 300 | tr -c '[:print:]' ' '); echo "sudo -n true : $SE" >> "$L"; echo "sudo inutilisable dans l'image : « sudo -n true » échoue pour l'uid $U : $SE (sudoers.d non inclus, écriture du journal d'audit refusée ? voir /var/log/cl-install.log)" >&2; exit 1; fi
 fi
 num() { case "$1" in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
-# #437 : une étape = un shell. stext : texte regroupé d'un groupe de jetons (étapes jointes par un saut de ligne — identique à celui des versions d'avant pour des chaînes seules) ou, si CL_STEPS_V2=1 (au moins une étape objet), texte v2 (« cl.steps.v2 » puis <longueur>:<texte>).
-stext() { s=""; f=1; set -f; for tk in $1; do tx=$(printf %s "${tk#*:}" | base64 -d 2>/dev/null); if [ "$CL_STEPS_V2" = 1 ]; then s="$s${#tx}:$tx"; elif [ -n "$f" ]; then s=$tx; f=""; else s="$s
+# #437 : une étape = un shell. stext : texte regroupé d'un groupe de jetons (étapes jointes par un saut de ligne — identique à celui des versions d'avant pour des chaînes seules) ou, si CL_STEPS_V2=1 (au moins une étape objet), texte v2 (« cl.steps.v2 » puis <longueur en octets, wc -c>:<texte>).
+stext() { s=""; f=1; set -f; for tk in $1; do tx=$(printf %s "${tk#*:}" | base64 -d 2>/dev/null); if [ "$CL_STEPS_V2" = 1 ]; then n=$(printf %s "$tx" | LC_ALL=C wc -c); n=$((n+0)); s="$s$n:$tx"; elif [ -n "$f" ]; then s=$tx; f=""; else s="$s
 $tx"; fi; done; set +f; if [ "$CL_STEPS_V2" = 1 ] && [ -n "$s" ]; then s="cl.steps.v2$s"; fi; printf %s "$s"; }
 STEPRUN='rm -f "$1" 2>/dev/null; if command -v bash >/dev/null 2>&1; then exec bash -e -c '\''trap "printf %s \"\$BASH_COMMAND\" > \"\$1\"" ERR; eval "$2"'\'' bash "$1" "$2"; fi; exec sh -e -c "$2"'
 lmask() { if sed 's#://[^ ]*@#://***@#g' "$L" > "$L.new" 2>/dev/null && mv -f "$L.new" "$L"; then chmod 0644 "$L" 2>/dev/null; else rm -f "$L.new" 2>/dev/null; fi; } # masque les identifiants d'URL AVANT de rendre le journal lisible par l'uid (masquage en échec = reste en 0600)

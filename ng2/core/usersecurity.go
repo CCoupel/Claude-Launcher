@@ -53,6 +53,7 @@ func (e Engine) apparmorField() bool {
 		return c.minor >= 30
 	}
 	minor := 0
+	readOK := false
 	out, err := e.output(e.kcmdD(userReadTimeout, "version", "-o", "json"), 8<<10)
 	if err == nil {
 		var v struct {
@@ -65,8 +66,12 @@ func (e Engine) apparmorField() bool {
 			digits := strings.TrimRight(strings.TrimSpace(v.Server.Minor), "+")
 			if n, nerr := strconv.Atoi(digits); nerr == nil {
 				minor = n
+				readOK = true
 			}
 		}
+	}
+	if !readOK {
+		return false // échec de lecture : jamais mis en cache, la prochaine demande relit
 	}
 	apiMinorMu.Lock()
 	apiMinorCache[key] = apiMinorEntry{minor: minor, at: time.Now()}
