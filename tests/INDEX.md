@@ -274,3 +274,5 @@
 | ng2/core/hotfix823_notoken_test.go | unit | core | Hotfix 8.2.3 : marqueur notoken suivi au déplacement, supprimé avec le projet, retiré par un jeton propre | regression | |
 | ng2/ui/desktop/hotfix823_notoken_test.go | unit | ui-desktop | Hotfix 8.2.3 : projectClaudeNoTokenSet, aucune injection de CLAUDE_CODE_OAUTH_TOKEN, exclusion mutuelle, case settings.js | regression | |
 | ng2/ui/desktop/hotfix823_admin_test.go | unit | ui-desktop | Hotfix 8.2.3 : identité admin respecte notoken | regression | |
+| ng2/core/hotfix823_ghproject_test.go | unit | core | Hotfix 8.2.3 partie 2 : jeton GitHub par projet (coffre chiffre, deplacement, suppression) | regression | |
+| ng2/ui/desktop/hotfix823_ghproject_test.go | unit | ui-desktop | Hotfix 8.2.3 partie 2 : jeton GitHub par projet (resolution, statut, propagation, refus) et descriptif des droits (JS) | regression | |
