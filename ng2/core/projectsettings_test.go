@@ -105,7 +105,7 @@ func TestMergedEnvLinesProvenance(t *testing.T) {
 	psWrite(t, EnvPath(proj), proj2)
 	e, err := LoadEnvFull(proj)
 	if err != nil || !reflect.DeepEqual(e.Packages, []string{"ripgrep", "git", "jq", "curl"}) ||
-		!reflect.DeepEqual(e.Setup, []string{"echo launcher", "make deps", "echo projet"}) {
+		!reflect.DeepEqual(StepTexts(e.Setup), []string{"echo launcher", "make deps", "echo projet"}) {
 		t.Errorf("LoadEnvFull : %+v %v", e, err)
 	}
 	// YAML invalide : erreur

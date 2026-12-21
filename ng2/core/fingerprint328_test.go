@@ -70,7 +70,7 @@ func TestUserEnvFingerprint328OnObjects(t *testing.T) {
 	e := k8sEngine281(t)
 	e.B.PVC = "projets"
 	e.B.Volume = "vol328"
-	env := EnvSpec{Image: "debian:12", Packages: []string{"gh", "apt:jq"}, Setup: []string{"echo s"}}
+	env := EnvSpec{Image: "debian:12", Packages: []string{"gh", "apt:jq"}, Setup: StepsOf("echo s")}
 	fp := UserEnvFingerprint(env)
 	m, err := e.userManifest("/space/PROJETS/toto/test", env)
 	if err != nil || !strings.Contains(string(m), `"cl.env":"`+fp+`"`) {

@@ -118,7 +118,7 @@ func TestPullApresAcceptationEtIgnoreRedemande215(t *testing.T) {
 			if _, err := AnswerEnvTrust(d, "accept", info2.SHA); err != nil || EnvTrust(d) != TrustAccepted || trustChanged(d) {
 				t.Errorf("seconde acceptation : %v état=%s changed=%v", err, EnvTrust(d), trustChanged(d))
 			}
-			if e, err := LoadEnv(d); err != nil || len(e.Setup) != 1 || e.Setup[0] != "nouveau" {
+			if e, err := LoadEnv(d); err != nil || len(e.Setup) != 1 || e.Setup[0].Text() != "nouveau" {
 				t.Errorf("LoadEnv après nouvelle acceptation = %+v %v", e, err)
 			}
 			// « Revoir » → pending (sans changement de fichiers)

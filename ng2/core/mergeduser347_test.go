@@ -7,7 +7,7 @@ import (
 
 // #347 : la vue fusionnée d'un projet d'utilisateur inclut l'environnement COMMUN de l'utilisateur (origine « common »), avant le template et le projet ; délais clé par clé.
 func TestMergedUserEnvLinesIncludesCommon347(t *testing.T) {
-	common := EnvSpec{Packages: []string{"jq"}, Setup: []string{"echo commun"}, Timeouts: EnvTimeouts{"packages": 600, "setup": 1200}}
+	common := EnvSpec{Packages: []string{"jq"}, Setup: StepsOf("echo commun"), Timeouts: EnvTimeouts{"packages": 600, "setup": 1200}}
 	proj := []byte("packages: [tree, jq]\nsetup:\n  - echo projet\ntimeouts:\n  setup: 1800\n")
 	tpl := []byte("packages: [git2]\n")
 	lines, err := MergedUserEnvLines(proj, tpl, common)

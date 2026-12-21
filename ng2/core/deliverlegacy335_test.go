@@ -14,7 +14,7 @@ func TestDeliverFormatAncienPourBootInferieur6_335(t *testing.T) {
 	for _, c := range []struct {
 		label  string
 		legacy bool
-	}{{"5", true}, {"3", true}, {"6", false}, {"FAIL", true}} {
+	}{{"5", true}, {"3", true}, {"6", false}, {"7", false}, {"FAIL", true}} {
 		e := Engine{rcBackend(t)}
 		dir := t.TempDir()
 		bootOut := "echo " + c.label
@@ -26,7 +26,7 @@ func TestDeliverFormatAncienPourBootInferieur6_335(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-		g := envGroups{Common: EnvSpec{Packages: []string{"curl"}, Setup: []string{"echo commun"}}, Project: EnvSpec{Packages: []string{"jq"}, Setup: []string{"echo projet"}}}
+		g := envGroups{Common: EnvSpec{Packages: []string{"curl"}, Setup: StepsOf("echo commun")}, Project: EnvSpec{Packages: []string{"jq"}, Setup: StepsOf("echo projet")}}
 		if err := e.deliverUserEnv(context.Background(), "cl-x", g); err != nil {
 			t.Fatalf("cl.boot=%s : %v", c.label, err)
 		}

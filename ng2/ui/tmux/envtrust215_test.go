@@ -74,7 +74,7 @@ func TestApprobationShaPerime215(t *testing.T) {
 	if f.mode != formTrust || f.err == "" || core.EnvTrust(d) != core.TrustPending {
 		t.Fatalf("sha périmé : mode=%v err=%q état=%s", f.mode, f.err, core.EnvTrust(d))
 	}
-	if !strings.Contains(strings.Join(f.trust.Spec.Setup, ""), "evil") {
+	if !strings.Contains(strings.Join(core.StepTexts(f.trust.Spec.Setup), ""), "evil") {
 		t.Error("question non relue après la modification")
 	}
 }
@@ -82,7 +82,7 @@ func TestApprobationShaPerime215(t *testing.T) {
 // Aucune séquence de terminal du dépôt n'atteint l'écran.
 func TestApprobationEchappeLesSequences215(t *testing.T) {
 	m, _ := trustModel(t, "image: debian:12\nsetup:\n  - \"echo \\e[2J\\e]0;pwn\\a\"\n")
-	m.form.trust.Spec.Setup = []string{"a\x1b[2Jb\x1b]0;pwn\x07"}
+	m.form.trust.Spec.Setup = core.StepsOf("a\x1b[2Jb\x1b]0;pwn\x07")
 	m.form.trust.Source = "https://x/\x1b[31m"
 	for _, raw := range []bool{false, true} {
 		m.form.trustRaw = raw
@@ -133,7 +133,7 @@ func TestRenduApprobationCommandeEntiereEtChamps215(t *testing.T) {
 
 func TestCaracteresBidiAbsentsDuRendu215(t *testing.T) {
 	m, _ := trustModel(t, "image: debian:12\n")
-	m.form.trust.Spec.Setup = []string{"echo a‮b​c"}
+	m.form.trust.Spec.Setup = core.StepsOf("echo a‮b​c")
 	out := m.renderTrust(80)
 	if strings.ContainsRune(out, '‮') || strings.ContainsRune(out, '​') {
 		t.Errorf("caractère bidi/invisible dans le rendu : %q", out)

@@ -60,7 +60,7 @@ type bsOpts struct {
 // bsSysUtils : utilitaires de base liés dans le PATH isolé.
 var bsSysUtils = []string{"sh", "cat", "rm", "mkdir", "stat", "find", "timeout", "date", "head", "tail", "dirname", "basename", "tr", "env", "id", "chmod",
 	"grep", "sed", "awk", "ln", "mv", "cp", "tee", "touch", "wc", "sort", "uniq", "cut", "readlink", "mktemp", "printf", "echo", "expr", "ls", "dd", "install",
-	"truncate", "xargs", "od", "true", "false", "test", "[", "getent", "sync"}
+	"truncate", "xargs", "od", "true", "false", "test", "[", "getent", "sync", "cksum"}
 
 func bsRun(t *testing.T, o bsOpts) bs313Res {
 	t.Helper()

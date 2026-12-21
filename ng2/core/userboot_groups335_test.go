@@ -22,8 +22,8 @@ import (
 
 // Le script : version 6 et ordre des phases (lecture du texte du script, jamais exécuté ici).
 func TestBootGroupsScriptOrdreEtMarqueurs335(t *testing.T) {
-	if userBootVersion != "6" {
-		t.Errorf("userBootVersion = %q, attendu \"6\" (groupes Commun/Projet, #335)", userBootVersion)
+	if userBootVersion != "7" {
+		t.Errorf("userBootVersion = %q, attendu \"7\" (une étape = un shell, #437)", userBootVersion)
 	}
 	s := UserBootstrapScript(1000, 1000)
 	order := []string{"ph tools", "ph sudo", "ph env", "ph pkgs-common", `ph "setup-common $i/$n"`, "ph packages", `ph "setup $i/$n"`}
@@ -207,7 +207,7 @@ func TestProgressUnSeulTitreParGroupeSurPlusieursAttentes335(t *testing.T) {
 func TestProgressEchecDeSetupMarqueLaBonneLigne335(t *testing.T) {
 	fake335Logs = bootMarker + "x\nsetup en échec : commande 1/1 (exit 1)\n"
 	e := fakeDocker335(t, "6", []string{"packages", "setup 1/1"}, false)
-	userEnvDelivered.Store("cl-x", envGroups{Project: EnvSpec{Packages: []string{"tree"}, Setup: []string{"false https://bob:pw12345@h/x"}}})
+	userEnvDelivered.Store("cl-x", envGroups{Project: EnvSpec{Packages: []string{"tree"}, Setup: StepsOf("false https://bob:pw12345@h/x")}})
 	defer userEnvDelivered.Delete("cl-x")
 	var out bytes.Buffer
 	_, err := e.waitUserReadyEnv(context.Background(), "cl-x", &out, 30*time.Second, false)
@@ -235,7 +235,7 @@ func TestProgressEchecDeSetupMarqueLaBonneLigne335(t *testing.T) {
 func TestProgressBoucleSansEchecSurLaMauvaiseLigne361(t *testing.T) {
 	fake335Logs = bootMarker + "x\nsetup en échec : commande 1/1 (exit 1)\n"
 	e := fakeDocker335(t, "6", []string{"packages", "setup 1/1", "packages"}, false)
-	userEnvDelivered.Store("cl-x", envGroups{Project: EnvSpec{Packages: []string{"tree"}, Setup: []string{"make"}}})
+	userEnvDelivered.Store("cl-x", envGroups{Project: EnvSpec{Packages: []string{"tree"}, Setup: StepsOf("make")}})
 	defer userEnvDelivered.Delete("cl-x")
 	var out bytes.Buffer
 	if _, err := e.waitUserReadyEnv(context.Background(), "cl-x", &out, 30*time.Second, true); err == nil {
@@ -252,7 +252,7 @@ func TestProgressBoucleSansEchecSurLaMauvaiseLigne361(t *testing.T) {
 
 // R2 (QA 6.2) : jamais deux « … » de suite en fin de ligne.
 func TestPhaseInfoUneSeuleEllipse361(t *testing.T) {
-	g := envGroups{Project: EnvSpec{Packages: []string{strings.Repeat("p", 80)}, Setup: []string{"echo " + strings.Repeat("x", 90)}}}
+	g := envGroups{Project: EnvSpec{Packages: []string{strings.Repeat("p", 80)}, Setup: StepsOf("echo " + strings.Repeat("x", 90))}}
 	for _, ph := range []string{"packages", "setup 1/1"} {
 		_, txt := phaseInfo(ph, false, g, true)
 		if strings.Contains(txt, "……") {

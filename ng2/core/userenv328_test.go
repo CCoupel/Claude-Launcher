@@ -80,7 +80,12 @@ func (c run328) do(t *testing.T) bs313Res {
 		}
 		var setup string
 		if len(c.setup) > 0 {
-			setup = base64.StdEncoding.EncodeToString([]byte(c.rep(b, strings.Join(c.setup, "\n")+"\n")))
+			var toks []string // #437 : un jeton par étape (libellé = première ligne)
+			for _, s := range c.setup {
+				t := c.rep(b, s)
+				toks = append(toks, base64.StdEncoding.EncodeToString([]byte(strings.TrimSpace(strings.SplitN(t, "\n", 2)[0])))+":"+base64.StdEncoding.EncodeToString([]byte(t)))
+			}
+			setup = strings.Join(toks, " ")
 		}
 		envs[0], envs[1] = "CL_PKGS="+c.rep(b, c.pkgs), "CL_SETUP="+setup
 		for i, e := range c.extra {
