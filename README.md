@@ -754,6 +754,11 @@ Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
 
 Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
 
+## Évolutions v8.2.4
+
+- **Compteur par catégorie** : chaque catégorie de la carte des projets affiche `(ouverts/total)` en grisé, par exemple
+  « Perso (2/5) ». Le total inclut les sous-catégories et les projets arrêtés ; replier ou filtrer ne le modifie pas.
+
 ## Évolutions v8.2.3
 
 - **Projet sans jeton claude** : case « Ne pas transmettre de jeton claude » par projet (boîte « Connexion claude », onglet

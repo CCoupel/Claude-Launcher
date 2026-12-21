@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
+## [8.2.4] — non publié
+
+### Added
+
+- **Compteur de projets par catégorie (#435)** : après le nom de chaque catégorie de la carte des projets, un compteur grisé
+  `(ouverts/total)`, par exemple « Perso (2/5) ». Le total compte les sous-catégories et les projets arrêtés. Replier une
+  catégorie ou filtrer ne change pas le compteur ; une catégorie vide affiche `(0/0)`. Coque tmux inchangée.
+
 ## [8.2.3] — hotfix, non publié
 
 ### Added
