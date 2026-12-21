@@ -190,8 +190,8 @@ func CurrentGOOS() string { return runtime.GOOS }
 type LauncherEnvModel struct {
 	Packages     []string       `json:"packages"`
 	PackagesNote string         `json:"packages_note"`
-	Setup        []string       `json:"setup"`
-	OnStart      []string       `json:"on_start"`
+	Setup        []Step         `json:"setup"`
+	OnStart      []Step         `json:"on_start"`
 	Timeouts     map[string]int `json:"timeouts"` // espace d'un utilisateur seulement (refusé chez l'admin) : clés présentes
 }
 

@@ -472,7 +472,7 @@ func ValidateUserEnv(content []byte) []ConfigProblem {
 	if e.PackagesConverted() {
 		ps = append(ps, ConfigProblem{Line: keyLine(content, "packages_by_manager"), Severity: SevWarning, Message: ParsePackagesObsolete})
 	}
-	if n := len(strings.Join(e.Setup, "\n")); n > maxSetupBytes {
+	if n := StepsBytes(e.Setup); n > maxSetupBytes {
 		ps = append(ps, ConfigProblem{Line: keyLine(content, "setup"), Severity: SevError, Message: "setup trop volumineux (32 Kio au plus)"})
 	}
 	ps = append(ps, setupSudoWarnings(content, "setup", e.Setup)...)
@@ -481,7 +481,11 @@ func ValidateUserEnv(content []byte) []ConfigProblem {
 }
 
 // setupSudoWarnings : avertissement (jamais une erreur) pour chaque ligne de setup / on_start qui COMMENCE par un gestionnaire de paquets sans sudo (#329) : le traitement tourne sous l'uid.
-func setupSudoWarnings(content []byte, key string, lines []string) (ps []ConfigProblem) {
+func setupSudoWarnings(content []byte, key string, steps []Step) (ps []ConfigProblem) {
+	var lines []string
+	for _, s := range steps {
+		lines = append(lines, strings.Split(s.Text(), "\n")...)
+	}
 	for _, l := range lines {
 		f := strings.Fields(l)
 		if len(f) == 0 {

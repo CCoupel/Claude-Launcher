@@ -208,7 +208,7 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 			}
 			g, have := userEnvDelivered.Load(obj)
 			eg, _ := g.(envGroups)
-			if grp, msg := phaseInfo(ph, boot > 0 && boot < 6, eg, have); msg != "" {
+			if grp, msg := phaseInfoBoot(ph, boot, eg, have); msg != "" {
 				said[ph] = true
 				pl.begin(grp, msg)
 			}
@@ -611,10 +611,10 @@ func UserEnvTrustInfo(id string, files map[string][]byte, changed bool) EnvTrust
 		}
 		return l
 	}
-	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesWarnings: []string{}, Timeouts: map[string]int{}, Setup: []string{}, OnStart: []string{}, Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
+	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesWarnings: []string{}, Timeouts: map[string]int{}, Setup: []Step{}, OnStart: []Step{}, Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
 	info.Risk.Scripts = []string{}
 	if e, err := userEnvFromFiles(files); err == nil {
-		info.Spec.Image, info.Spec.Packages, info.Spec.Setup, info.Spec.OnStart = e.Image, nz(e.Packages), nz(e.Setup), nz(e.OnStart)
+		info.Spec.Image, info.Spec.Packages, info.Spec.Setup, info.Spec.OnStart = e.Image, nz(e.Packages), nzSteps(e.Setup), nzSteps(e.OnStart)
 		info.Spec.Watch, info.Spec.Local = nz(e.Watch), nz(e.Local)
 		info.Spec.PackagesWarnings, info.Spec.Timeouts = append([]string{}, e.PackageWarnings()...), e.Timeouts
 		if info.Spec.Timeouts == nil {

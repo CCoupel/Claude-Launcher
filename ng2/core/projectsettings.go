@@ -30,9 +30,9 @@ type EnvModel struct {
 	Packages     []string          `json:"packages"`
 	PackagesNote string            `json:"packages_note"` // non vide : le fichier portait packages_by_manager (obsolète), converti dans « packages » — enregistrer écrit la forme unique
 	Timeouts     map[string]int    `json:"timeouts"`      // délais du démarrage (conteneurs d'utilisateur) : clés présentes seulement
-	Setup        []string          `json:"setup"`
+	Setup        []Step            `json:"setup"`
 	Watch        []string          `json:"watch"`
-	OnStart      []string          `json:"on_start"`
+	OnStart      []Step            `json:"on_start"`
 	Local        []string          `json:"local"`
 	Mounts       []MountModel      `json:"mounts"`
 	Prefer       string            `json:"prefer"`
@@ -47,17 +47,26 @@ type MountModel struct {
 
 // ReadEnvModel : modèle d'un env.yaml (contenu vide : modèle vide).
 func ReadEnvModel(content []byte) (EnvModel, error) {
-	m := EnvModel{Packages: []string{}, Timeouts: map[string]int{}, Setup: []string{}, Watch: []string{},
-		OnStart: []string{}, Local: []string{}, Mounts: []MountModel{}, Env: map[string]string{}}
+	m := EnvModel{Packages: []string{}, Timeouts: map[string]int{}, Setup: []Step{}, Watch: []string{},
+		OnStart: []Step{}, Local: []string{}, Mounts: []MountModel{}, Env: map[string]string{}}
 	var e EnvSpec
+	if err := CheckStepsYAML(content); err != nil {
+		return m, fmt.Errorf("env.yaml : %w", err)
+	}
 	if err := yaml.Unmarshal(content, &e); err != nil {
 		return m, fmt.Errorf("env.yaml : %w", err)
 	}
 	m.Image, m.Prefer = e.Image, e.Prefer
+	if e.Setup != nil {
+		m.Setup = e.Setup
+	}
+	if e.OnStart != nil {
+		m.OnStart = e.OnStart
+	}
 	for _, p := range []struct {
 		dst *[]string
 		src []string
-	}{{&m.Packages, e.Packages}, {&m.Setup, e.Setup}, {&m.Watch, e.Watch}, {&m.OnStart, e.OnStart}, {&m.Local, e.Local}} {
+	}{{&m.Packages, e.Packages}, {&m.Watch, e.Watch}, {&m.Local, e.Local}} {
 		if p.src != nil {
 			*p.dst = p.src
 		}
@@ -177,13 +186,26 @@ func mergedLinesFrom(p, t, l EnvSpec, lname string) []MergedLine {
 		}
 		add(name+":", "")
 		for _, it := range items {
-			add("  - "+it.text, it.from)
+			for i, ln := range strings.Split(it.text, "\n") {
+				if i == 0 {
+					ln = "  - " + ln
+				}
+				add(ln, it.from)
+			}
 		}
 	}
 	list("packages", union3(tag(lname, l.Packages), tag("template", t.Packages), tag("project", p.Packages)))
 	// étapes : jamais dédoublonnées, dans l'ordre d'exécution
-	steps := func(name string, ls, ts, ps []string) {
-		all := append(append(tag(lname, ls), tag("template", ts)...), tag("project", ps)...)
+	steps := func(name string, ls, ts, ps []Step) {
+		var all []item
+		for _, g := range []struct {
+			from string
+			ss   []Step
+		}{{lname, ls}, {"template", ts}, {"project", ps}} {
+			for _, s := range VisibleSteps(g.ss) {
+				all = append(all, item{stepPreview(s), g.from})
+			}
+		}
 		list(name, all)
 	}
 	steps("setup", l.Setup, t.Setup, p.Setup)

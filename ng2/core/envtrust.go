@@ -540,8 +540,8 @@ type EnvTrustSpec struct {
 	Packages         []string        `json:"packages"`
 	PackagesWarnings []string        `json:"packagesWarnings"` // avertissements de l'analyse (obsolète, découpage)
 	Timeouts         map[string]int  `json:"timeouts"`         // délais du démarrage fusionnés (clés présentes)
-	Setup            []string        `json:"setup"`
-	OnStart          []string        `json:"onStart"`
+	Setup            []Step          `json:"setup"`
+	OnStart          []Step          `json:"onStart"`
 	Watch            []string        `json:"watch"`
 	Mounts           []EnvTrustMount `json:"mounts"`
 	Local            []string        `json:"local"`
@@ -651,7 +651,7 @@ func EnvTrustInfoFor(proj string) (EnvTrustInfo, error) {
 		info.Broken = trustBrokenError{}.Error()
 	}
 	info.Risk.Scripts = []string{}
-	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesWarnings: []string{}, Timeouts: map[string]int{}, Setup: []string{}, OnStart: []string{},
+	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesWarnings: []string{}, Timeouts: map[string]int{}, Setup: []Step{}, OnStart: []Step{},
 		Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
 	if e, err := loadEnvRawNoConvert(proj); err == nil || e.Image != "" || len(e.Setup) > 0 || len(e.Mounts) > 0 {
 		nz := func(l []string) []string {
@@ -660,7 +660,7 @@ func EnvTrustInfoFor(proj string) (EnvTrustInfo, error) {
 			}
 			return l
 		}
-		info.Spec.Image, info.Spec.Packages, info.Spec.Setup, info.Spec.OnStart = e.Image, nz(e.Packages), nz(e.Setup), nz(e.OnStart)
+		info.Spec.Image, info.Spec.Packages, info.Spec.Setup, info.Spec.OnStart = e.Image, nz(e.Packages), nzSteps(e.Setup), nzSteps(e.OnStart)
 		info.Spec.Watch, info.Spec.Local, info.Spec.Prefer = nz(e.Watch), nz(e.Local), e.Prefer
 		info.Spec.PackagesWarnings, info.Spec.Timeouts = append([]string{}, e.PackageWarnings()...), e.Timeouts
 		if info.Spec.Timeouts == nil {
@@ -681,7 +681,7 @@ func EnvTrustInfoFor(proj string) (EnvTrustInfo, error) {
 		te, _ := parseEnvFile([]byte(readLimited(envTemplatePath(proj))), envTemplateFile)
 		info.Spec.Env = EnvTrustVars(pe, te)
 		info.Risk.Env = len(info.Spec.Env)
-		info.Risk.Scripts = repoScripts(append(append([]string(nil), e.Setup...), e.OnStart...))
+		info.Risk.Scripts = repoScripts(append(StepTexts(e.Setup), StepTexts(e.OnStart)...))
 		if len(info.Risk.Scripts) > 0 {
 			info.ScriptNote = ScriptNote
 		}

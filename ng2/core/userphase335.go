@@ -243,6 +243,15 @@ func phaseDetail(s string) string {
 
 // phaseInfo : groupe d'une phase et texte affiché. legacy : conteneur cl.boot < 6 (phases packages / setup i/n sur l'environnement fusionné, sans titre de groupe). Texte vide : phase non affichée.
 func phaseInfo(ph string, legacy bool, g envGroups, have bool) (group, text string) {
+	if legacy {
+		return phaseInfoBoot(ph, 5, g, have)
+	}
+	return phaseInfoBoot(ph, 7, g, have)
+}
+
+// phaseInfoBoot : phaseInfo selon la version du script de démarrage du conteneur — < 6 : phases sur l'environnement fusionné ; < 7 : 'setup i/n' compte des LIGNES (script d'avant #437) ; >= 7 : des ÉTAPES, avec leur libellé.
+func phaseInfoBoot(ph string, boot int, g envGroups, have bool) (group, text string) {
+	legacy := boot > 0 && boot < 6
 	idx := func(rest string) (i int, ok bool) { // « <i>/<n> » : chiffres seulement
 		a, b, found := strings.Cut(rest, "/")
 		if !found || a == "" || b == "" || len(rest) > 12 || strings.Trim(a+b, "0123456789") != "" {
@@ -259,10 +268,20 @@ func phaseInfo(ph string, legacy bool, g envGroups, have bool) (group, text stri
 		}
 		return fmt.Sprintf("%s (%d) : %s", label, len(list), withEllipsis(phaseDetail(strings.Join(list, ", "))))
 	}
-	setup := func(label string, lines []string, rest string) string {
+	setup := func(label string, steps []Step, rest string) string {
 		i, ok := idx(rest)
 		if !ok {
 			return ""
+		}
+		var lines []string
+		if boot > 0 && boot < 7 {
+			for _, s := range StepsFlatLines(steps) {
+				lines = append(lines, s.Str)
+			}
+		} else {
+			for _, s := range VisibleSteps(steps) {
+				lines = append(lines, s.Label())
+			}
 		}
 		t := label + " " + rest
 		if have && i >= 1 && i <= len(lines) {

@@ -895,8 +895,23 @@ func (m model) renderTrust(w int) string {
 		sb.WriteString(" " + core.Dim.Render("image :") + "\n")
 		put("   ", sp.Image+"   (choisie à la création : "+core.OrQ(t.ChosenImage)+")")
 		list("paquets :", sp.Packages)
-		list("setup (exécuté une fois) :", sp.Setup)
-		list("on_start (exécuté à chaque démarrage) :", sp.OnStart)
+		stepList := func(label string, steps []core.Step) {
+			var items []string
+			for _, s := range core.VisibleSteps(steps) {
+				lines := strings.Split(s.Text(), "\n")
+				if !s.Obj && len(lines) == 1 {
+					items = append(items, lines[0])
+					continue
+				}
+				items = append(items, s.Label())
+				for _, l := range lines {
+					items = append(items, "  "+l)
+				}
+			}
+			list(label, items)
+		}
+		stepList("setup (exécuté une fois) :", sp.Setup)
+		stepList("on_start (exécuté à chaque démarrage) :", sp.OnStart)
 		list("watch (setup rejoué si ces fichiers changent) :", sp.Watch)
 		list("local (dossiers privés au conteneur) :", sp.Local)
 		if sp.Prefer != "" {
