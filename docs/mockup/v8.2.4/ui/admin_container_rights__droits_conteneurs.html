@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<!--
+mockup:
+  composant: admin_container_rights
+  feature: droits_conteneurs
+  version: 8.2.4
+  type: ui
+  issue: "#436"
+  validee_le:                 # renseigné par le teamleader à la validation
+  proposition_retenue: "B — Dans la page Comptes"
+  complete: ["v8.1.0/ui/admin_accounts__gestion_comptes.html"]
+  remplace: []
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>M1 · admin_container_rights (B retenue)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--type:#2f6fed;--fg:#1c2330;--bg:#fff;--soft:#f4f6fa;--line:#d9dee8;--ok:#1e8e4e}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--fg);background:var(--soft);border-top:6px solid var(--type)}
+header,main,.fb{max-width:1180px;margin:0 auto;padding:0 20px}
+main{padding-bottom:30px}
+h1{font-size:1.3rem;margin:16px 0 2px}.sub{color:#5b6677;margin:0 0 12px;font-size:.9rem}
+.parti{margin:0 0 12px;color:#3d4757;font-size:.9rem}
+.legend{font-size:.85rem;color:#3d4757;margin:4px 0 0}.legend span{outline:2px dashed #60CDFF;padding:0 4px;border-radius:3px}
+h3.stp{font-size:1rem;margin:18px 0 4px;color:#1c2330}
+
+/* --- fenêtre de réglages (style de la maquette active admin_accounts v8.1.0) --- */
+.app{--bg:#0F1217;--panel:#12151B;--ch:#1E232C;--l:#1F242D;--l2:#262C36;--tx:#E6E8EC;--tx2:#C9CED6;--mu:#8B93A1;--dim:#5B6372;--gr:#6EE7A8;--ye:#F5D76B;--or:#F0A868;--re:#F87171;--bl:#7AA7FF;--in:#0A0C10;--ac:#60CDFF;
+ background:var(--bg);color:var(--tx);font:13px/1.45 "Segoe UI",Inter,system-ui,sans-serif;border-radius:8px;padding:12px;margin:10px 0 16px;border:1px solid #333;position:relative}
+.app .box{border:1px solid var(--l2);border-radius:6px;overflow:hidden;margin-bottom:10px}
+.app .box>.bh{background:var(--ch);padding:5px 10px;font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.app .box>.bh .sp{flex:1}
+.app .box>.bb{padding:10px}
+.app .form{display:grid;grid-template-columns:150px 1fr;gap:6px 10px;align-items:start}
+.app .form>label{color:var(--tx2);padding-top:3px}
+.app .in{background:var(--in);border:1px solid var(--l2);border-radius:4px;padding:3px 7px;font:12px monospace;color:var(--tx);display:inline-block}
+.app .hint{color:var(--mu);font-size:11.5px}
+.app .btn{display:inline-block;background:var(--ch);color:var(--tx);border:1px solid var(--l2);border-radius:5px;padding:2px 8px;font-size:12px;white-space:nowrap}
+.app .btn.pri{background:#3A2818;border-color:var(--or);color:var(--or);font-weight:600}
+.app .btn.ok{background:#16301F;border-color:var(--gr);color:var(--gr);font-weight:600}
+.app .btn.dg{background:#3A1818;border-color:var(--re);color:var(--re);font-weight:600}
+.app .btn.off{opacity:.4}
+.app .g{color:var(--gr)}.app .y{color:var(--ye)}.app .o{color:var(--or)}.app .re{color:var(--re)}.app .d{color:var(--dim)}.app .m{color:var(--mu)}.app .b{color:var(--bl)}
+.app .warn{margin:8px 0 0;padding:6px 10px;border:1px solid var(--or);border-radius:5px;color:var(--or);font-size:12.5px}
+.app .bad{margin:8px 0 0;padding:6px 10px;border:1px solid var(--re);border-radius:5px;color:var(--re);font-size:12.5px}
+.app .info{margin:8px 0 0;padding:6px 10px;border:1px solid #2B4A66;border-radius:5px;color:#7DD3FC;font-size:12.5px}
+.app .okb{margin:8px 0 0;padding:6px 10px;border:1px solid var(--gr);border-radius:5px;color:var(--gr);font-size:12.5px}
+.app .new{outline:2px dashed #60CDFF;outline-offset:2px;border-radius:4px}
+.app .win{background:var(--panel);border:1px solid var(--l2);border-radius:8px;padding:10px 16px 10px}
+.app .whd{display:flex;align-items:center;gap:10px}.app .whd h2{margin:0;font-size:16px}.app .whd .sp{flex:1}
+.app .spaces{display:flex;gap:6px;margin:8px 0 -1px}
+.app .spaces span{padding:4px 14px;border:1px solid var(--l2);border-bottom:0;border-radius:6px 6px 0 0;color:var(--tx2)}
+.app .spaces span.on{background:#1A2A33;color:var(--tx);font-weight:600;box-shadow:inset 0 -3px 0 var(--or)}
+.app .wbody{display:flex;border-top:1px solid var(--l);margin:0 -16px;min-height:300px}
+.app .rail{width:190px;flex:none;border-right:1px solid var(--l);padding:8px;background:var(--bg)}
+.app .rail .rg{font:700 11px system-ui;text-transform:uppercase;letter-spacing:.09em;margin:2px 0 5px;padding:2px 6px 0}
+.app .rail .ri{padding:4px 8px 4px 18px;border-radius:5px;color:var(--tx2);display:flex;align-items:center;gap:6px}
+.app .rail .ri.on{background:#14303D;box-shadow:inset 3px 0 0 var(--ac);font-weight:600;color:var(--tx)}
+.app .pg{flex:1;min-width:0;padding:12px 16px}
+.app .pg h4{margin:0 0 2px;font-size:14px}.app .pg .ex{color:var(--mu);margin:0 0 10px;font-size:12px}
+.app .wft{display:flex;gap:8px;padding:8px 0 0;border-top:1px solid var(--l);font-size:12px;align-items:center}.app .wft .sp{flex:1}
+.app .chips{display:flex;gap:5px;flex-wrap:wrap;margin:0 0 6px}
+.app .chip{border:1px solid var(--l2);border-radius:12px;padding:1px 9px;font-size:12px;color:var(--tx2)}
+.app .chip.on{border-color:var(--ac);color:var(--tx);background:#14303D;font-weight:600}
+.app .st{display:inline-block;border-radius:4px;padding:0 6px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.app .st.a{background:#16301F;color:var(--gr)}.app .st.s{background:#3A2818;color:var(--or)}
+.app .role{display:inline-block;border:1px solid var(--l2);border-radius:4px;padding:0 5px;font-size:11px;color:var(--tx2)}
+.app .role.adm{border-color:var(--or);color:var(--or)}
+.app .tag{display:inline-block;border-radius:4px;padding:0 5px;font-size:11px;background:#1E2A3A;color:var(--bl)}
+.app .id{font:11.5px monospace;color:var(--mu)}
+.app .acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.app table{width:100%;border-collapse:collapse;font-size:12.5px}
+.app th{background:var(--ch);text-align:left;padding:5px 8px;font-weight:600;color:var(--tx2);white-space:nowrap}
+.app td{padding:5px 8px;border-top:1px solid var(--l);vertical-align:top}
+.app .veil{position:absolute;inset:0;background:rgba(5,7,10,.62);border-radius:8px}
+.app .dlg{position:absolute;left:50%;top:40px;transform:translateX(-50%);width:560px;background:var(--panel);border:1px solid #3A414D;border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.7);padding:12px 14px}
+.app .dlg h3{margin:0 0 8px;font-size:14px}
+.app .dlg .end{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+/* éditeur de profil */
+.app .caps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px}
+.app .cap{display:flex;gap:6px;align-items:flex-start;font-size:12.5px}
+.app .cap input,.app .rad input{accent-color:var(--ac);margin-top:3px}
+.app .cap small{display:block;color:var(--mu);font-size:11px;line-height:1.3}
+.app .rad{display:inline-flex;gap:14px;flex-wrap:wrap}
+.app .psa{display:inline-block;border-radius:4px;padding:0 6px;font-size:11.5px;font-weight:700}
+.app .psa.p{background:#3A2818;color:var(--or);border:1px solid var(--or)}.app .psa.b{background:#16301F;color:var(--gr);border:1px solid var(--gr)}
+.app .pr{display:inline-block;border-radius:4px;padding:0 6px;font-size:11.5px;font-weight:600;border:1px solid var(--l2);color:var(--tx2)}
+.app .pr.bd{border-color:var(--or);color:var(--or)}.app .pr.df{color:var(--mu);font-style:italic}
+.app .p1{font-size:10.5px;color:#7DD3FC;border:1px dashed #2B4A66;border-radius:3px;padding:0 4px;margin-left:4px}
+.app .mono{font:12px monospace}
+/* vue utilisateur */
+.app .usr{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.app .cap.acq{color:var(--mu)}.app .cap.acq input{accent-color:var(--dim)}
+.app .acqt{font-size:10.5px;color:var(--gr);border:1px solid #2C5A3D;border-radius:3px;padding:0 4px;margin-left:4px;white-space:nowrap}
+.app .eff{margin-top:8px;padding:6px 10px;border:1px dashed var(--l2);border-radius:5px;font-size:12.5px}
+.sect{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:16px;margin:0 0 16px}
+</style>
+</head>
+<body>
+<header>
+  <h1>M1 · admin_container_rights — droits des conteneurs <span style="font-weight:400;color:#5b6677">(v8.2.4 · #436 · proposition retenue : B — Dans la page Comptes)</span></h1>
+  <p class="sub">Choix de l'utilisateur (GATE 2, 2026-12-21) : <b>B</b>. Décisions intégrées : <b>P1</b> axe AppArmor/SELinux dans la liste et dans le préréglage buildah ; <b>P2</b> nouveau profil appliqué au prochain démarrage du conteneur, <b>sans</b> notice côté utilisateur ni liste des projets en marche côté administrateur ; <b>P3</b> le réglage d'un compte <b>s'ajoute</b> au défaut (union : on ne donne jamais moins que le défaut ; pour seccomp et AppArmor, le plus permissif l'emporte).</p>
+  <p class="legend">Légende : <span>contour pointillé bleu</span> = élément nouveau. Amendement du 2026-12-21 : préréglage buildah élargi au jeu par défaut des RUN de buildah (FSETID, KILL, NET_BIND_SERVICE, SETPCAP). Les parties sans contour existent déjà (fenêtre de réglages, page Comptes v8.1.0 M1 C).</p>
+</header>
+<main>
+<section class="sect">
+    <h3 class="stp">1. Page « Administration › Comptes » (mode serveur)</h3>
+    <div class="app"><div class="win">
+      <div class="whd"><h2>⚙ Réglages</h2><span class="sp"></span><span class="m mono">users/registry.json · container-security.json</span><span class="btn">✕</span></div>
+      <div class="spaces"><span>👤 Mes paramètres</span><span class="on">🛡 Administration</span></div>
+      <div class="wbody">
+        <div class="rail"><div class="rg o">Administration 🛡</div>
+          <div class="ri">Plateforme</div><div class="ri on">Comptes</div><div class="ri">Ce poste</div><div class="ri">Serveur de maquettes</div><div class="ri">Interface web</div>
+        </div>
+        <div class="pg">
+          <h4>Comptes</h4>
+          <p class="ex">Comptes GitHub admis sur ce serveur. Une décision s'applique à la requête suivante du compte ; elle est journalisée. Les comptes listés dans les valeurs Helm (<code>auth.admins</code>, <code>auth.users</code>) sont actifs d'office et gérés par Helm.</p>
+          <div class="box new"><div class="bh">Droits des conteneurs — défaut pour tous les comptes : <span class="pr">Personnalisé</span> <span class="psa b">PSA baseline</span><span class="sp"></span><span class="btn">Modifier le défaut…</span></div>
+            <div class="bb">
+              <div class="hint">Base (CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID — toujours présentes) + <b class="mono" style="color:var(--tx)">SYS_CHROOT, SETFCAP, MKNOD</b> · seccomp RuntimeDefault · AppArmor/SELinux par défaut. Acquis par tous les comptes ; le réglage d'un compte ne peut qu'y ajouter des droits. Un changement s'applique au prochain démarrage de chaque conteneur.</div>
+              <div class="hint" style="margin-top:4px">Namespaces de la plateforme : <span class="mono">claude-prod</span> <span class="psa p">privileged</span> <span class="g">✓ admet tous les profils</span> · <span class="mono">claude-qualif</span> <span class="psa b">baseline</span> <span class="g">✓ admet le défaut</span>, <span class="o">⚠ refusera les comptes en privileged (alice-dev, carol)</span></div>
+            </div></div>
+          <div class="chips"><span class="chip on">Tous 6</span><span class="chip">En attente 1</span><span class="chip">Actifs 4</span><span class="chip">Suspendus 1</span></div>
+          <table>
+            <tr><th>Compte</th><th>État</th><th>Rôle</th><th>Projets</th><th>En marche</th><th>Réseaux privés</th><th class="new">Conteneurs</th><th>Actions</th></tr>
+            <tr><td>alice-dev <span class="tag">vous</span><div class="id">github-583201</div></td><td><span class="st a">actif</span></td><td><span class="role adm">admin</span></td><td>12 / 40</td><td>2 / 5</td><td><input type="checkbox" checked></td><td class="new"><span class="pr df">défaut</span> + <span class="mono">SYS_ADMIN, FSETID, KILL, NET_BIND_SERVICE, SETPCAP</span>, seccomp et AppArmor désactivés <div><span class="pr bd">= Construction d'images (buildah)</span> <span class="psa p">privileged</span></div></td><td class="acts"><span class="btn">Rôle…</span><span class="btn">Limites…</span><span class="btn new">Droits…</span></td></tr>
+            <tr><td>bob-ops<div class="id">github-77201</div></td><td><span class="st a">actif</span></td><td><span class="role">user</span></td><td>4 / 30</td><td>1 / 5</td><td><input type="checkbox"></td><td class="new"><span class="pr df">défaut</span> <span class="psa b">baseline</span></td><td class="acts"><span class="btn">Rôle…</span><span class="btn">Limites…</span><span class="btn new">Droits…</span></td></tr>
+            <tr><td>carol<div class="id">github-90210</div></td><td><span class="st a">actif</span></td><td><span class="role">user</span></td><td>2 / 30</td><td>0 / 5</td><td><input type="checkbox"></td><td class="new"><span class="pr df">défaut</span> + <span class="mono">NET_RAW</span> <span class="psa p">privileged</span></td><td class="acts"><span class="btn">Rôle…</span><span class="btn">Limites…</span><span class="btn new">Droits…</span></td></tr>
+            <tr><td>zoe-helm <span class="tag" title="géré par Helm (auth.users) : modifier les valeurs du chart">🔒 utilisateur Helm</span><div class="id">github-6640217</div></td><td><span class="st a">actif</span></td><td><span class="role">user</span></td><td>5 / 30</td><td>1 / 5</td><td class="d">—</td><td class="new"><span class="pr df">défaut</span> <span class="psa b">baseline</span></td><td class="acts"><span class="btn off">Rôle…</span><span class="btn">Limites…</span><span class="btn new" title="Les droits des conteneurs restent réglables ici, même pour un compte géré par Helm">Droits…</span><span class="btn off">Suspendre…</span></td></tr>
+            <tr><td>dave<div class="id">github-31337</div></td><td><span class="st s">suspendu</span></td><td><span class="role">user</span></td><td>3 / 30</td><td>0 / 5</td><td><input type="checkbox" disabled></td><td class="new"><span class="pr df">défaut</span> <span class="psa b">baseline</span></td><td class="acts"><span class="btn">Réactiver</span><span class="btn">Limites…</span><span class="btn new">Droits…</span></td></tr>
+          </table>
+          <div class="hint" style="margin-top:6px">Colonne « Conteneurs » : « défaut » = aucun droit en plus ; « défaut + … » = droits ajoutés par l'administrateur à ce compte, puis le niveau PSA requis par l'ensemble. Comptes gérés par Helm : droits réglables comme les limites, état et rôle inchangés.</div>
+          <div class="wft"><span class="m">Journal : containersecurity.default / .identity (avant → après, auteur, compte)</span><span class="sp"></span></div>
+        </div>
+      </div>
+    </div></div>
+
+    <h3 class="stp">2. « Modifier le défaut… » puis confirmation</h3>
+    <div class="app" style="min-height:470px"><div class="win" style="min-height:440px"><div class="whd"><h2>⚙ Réglages</h2></div><div class="m" style="padding:30px 0">(page Comptes grisée)</div></div>
+      <div class="veil"></div>
+      <div class="dlg new" style="width:640px"><h3>Droits des conteneurs — défaut pour tous les comptes</h3>
+        <div class="form">
+          <label>Préréglage</label><div class="chips"><span class="chip">Base (comportement actuel)</span><span class="chip on">Construction d'images (buildah)</span><span class="chip">Personnalisé</span></div>
+          <label>Capacités ajoutées</label>
+          <div class="caps">
+            <label class="cap"><input type="checkbox" checked><span>SYS_ADMIN <span class="psa p">privileged</span><small>mount, unshare (buildah)</small></span></label>
+            <label class="cap"><input type="checkbox" checked><span>SYS_CHROOT<small>isolation chroot (buildah RUN)</small></span></label>
+            <label class="cap"><input type="checkbox" checked><span>SETFCAP<small>couches avec capacités de fichier</small></span></label>
+            <label class="cap"><input type="checkbox" checked><span>MKNOD<small>nœuds de périphériques</small></span></label><label class="cap new"><input type="checkbox" checked><span>FSETID<small>bits setuid/setgid (buildah RUN)</small></span></label><label class="cap new"><input type="checkbox" checked><span>KILL<small>signaux entre uid (buildah RUN)</small></span></label><label class="cap new"><input type="checkbox" checked><span>NET_BIND_SERVICE<small>ports lt; 1024 (buildah RUN)</small></span></label><label class="cap new"><input type="checkbox" checked><span>SETPCAP<small>capacités des processus RUN</small></span></label>
+            <label class="cap"><input type="checkbox"><span>NET_ADMIN <span class="psa p">privileged</span><small>ip, iptables du conteneur</small></span></label>
+            <label class="cap"><input type="checkbox"><span>NET_RAW <span class="psa p">privileged</span><small>ping, tcpdump</small></span></label>
+          </div>
+          <label>Seccomp</label><div class="rad"><label><input type="radio" name="d1"> RuntimeDefault</label><label><input type="radio" name="d1" checked> Unconfined <span class="psa p">privileged</span></label></div>
+          <label>AppArmor / SELinux</label><div class="rad"><label><input type="radio" name="d2"> par défaut</label><label><input type="radio" name="d2" checked> désactivé <span class="psa p">privileged</span></label></div>
+          <label>PSA requise</label><div><span class="psa p">privileged</span></div>
+        </div>
+        <div class="warn">⚠ SYS_ADMIN et un seccomp ou un AppArmor désactivés affaiblissent fortement l'isolation : avec sudo, une session peut monter des systèmes de fichiers, créer des espaces de noms et exploiter plus facilement une faille du noyau pour atteindre le nœud ou l'hôte. À réserver aux comptes de confiance. <b>Ce défaut s'applique à tous les comptes.</b></div>
+        <div class="end"><span class="btn">Annuler</span><span class="btn pri">Enregistrer…</span></div>
+      </div>
+    </div>
+    <div class="app" style="min-height:300px"><div class="win" style="min-height:270px"><div class="whd"><h2>⚙ Réglages</h2></div><div class="m" style="padding:30px 0">(page Comptes grisée)</div></div>
+      <div class="veil"></div>
+      <div class="dlg new"><h3>Enregistrer le défaut des conteneurs ?</h3>
+        <div class="form"><label>Avant</label><div class="mono m">Personnalisé — SYS_CHROOT, SETFCAP, MKNOD</div><label>Après</label><div class="mono">Construction d'images (buildah) — FSETID, KILL, MKNOD, NET_BIND_SERVICE, SETFCAP, SETPCAP, SYS_ADMIN, SYS_CHROOT · seccomp Unconfined · AppArmor désactivé</div><label>Comptes concernés</label><div>tous (6) ; les droits ajoutés à un compte s'y ajoutent toujours</div></div>
+        <div class="warn">⚠ Ajoute des droits à tous les comptes. PSA « privileged » requise : le namespace <span class="mono">claude-qualif</span> (baseline) refusera ces conteneurs.</div>
+        <div class="hint" style="margin-top:6px">S'applique au prochain démarrage de chaque conteneur ; les conteneurs en marche ne sont pas modifiés.</div>
+        <div class="end"><span class="btn">Annuler</span><span class="btn pri">Enregistrer</span></div>
+      </div>
+    </div>
+
+    <h3 class="stp">3. Dialogue « Droits… » d'un compte (droits en plus du défaut)</h3>
+    <div class="app" style="min-height:470px"><div class="win" style="min-height:440px"><div class="whd"><h2>⚙ Réglages</h2></div><div class="m" style="padding:30px 0">(page Comptes grisée)</div></div>
+      <div class="veil"></div>
+      <div class="dlg new" style="width:640px"><h3>Droits des conteneurs de alice-dev</h3>
+        <div class="info">Acquis par le défaut : SYS_CHROOT, SETFCAP, MKNOD · seccomp RuntimeDefault · AppArmor par défaut. Cochez ce que ce compte reçoit <b>en plus du défaut</b> ; on ne peut pas lui en retirer (modifier le défaut pour cela).</div>
+        <div class="form" style="margin-top:8px">
+          <label>Préréglage</label><div class="chips"><span class="chip">Défaut seul</span><span class="chip on">Construction d'images (buildah)</span><span class="chip">Personnalisé</span></div>
+          <label>Capacités en plus du défaut</label>
+          <div class="caps">
+            <label class="cap"><input type="checkbox" checked><span>SYS_ADMIN <span class="psa p">privileged</span><small>mount, unshare (buildah)</small></span></label>
+            <label class="cap acq"><input type="checkbox" checked disabled><span>SYS_CHROOT <span class="acqt">acquis par le défaut</span></span></label>
+            <label class="cap acq"><input type="checkbox" checked disabled><span>SETFCAP <span class="acqt">acquis par le défaut</span></span></label>
+            <label class="cap acq"><input type="checkbox" checked disabled><span>MKNOD <span class="acqt">acquis par le défaut</span></span></label><label class="cap new"><input type="checkbox" checked><span>FSETID<small>bits setuid/setgid (buildah RUN)</small></span></label><label class="cap new"><input type="checkbox" checked><span>KILL<small>signaux entre uid (buildah RUN)</small></span></label><label class="cap new"><input type="checkbox" checked><span>NET_BIND_SERVICE<small>ports lt; 1024 (buildah RUN)</small></span></label><label class="cap new"><input type="checkbox" checked><span>SETPCAP<small>capacités des processus RUN</small></span></label>
+            <label class="cap"><input type="checkbox"><span>NET_ADMIN <span class="psa p">privileged</span></span></label>
+            <label class="cap"><input type="checkbox"><span>NET_RAW <span class="psa p">privileged</span></span></label>
+          </div>
+          <label>Seccomp en plus du défaut</label><div class="rad"><label><input type="radio" name="i1"> comme le défaut (RuntimeDefault)</label><label><input type="radio" name="i1" checked> Unconfined <span class="psa p">privileged</span></label></div>
+          <label>AppArmor / SELinux en plus du défaut</label><div class="rad"><label><input type="radio" name="i2"> comme le défaut (par défaut)</label><label><input type="radio" name="i2" checked> désactivé <span class="psa p">privileged</span></label></div>
+        </div>
+        <div class="eff"><b>Droits effectifs</b> (défaut + ce compte) : <span class="mono">FSETID, KILL, MKNOD, NET_BIND_SERVICE, SETFCAP, SETPCAP, SYS_ADMIN, SYS_CHROOT · seccomp Unconfined · AppArmor désactivé</span> = <span class="pr bd">Construction d'images (buildah)</span> · PSA requise <span class="psa p">privileged</span></div>
+        <div class="warn">⚠ SYS_ADMIN et un seccomp ou un AppArmor désactivés affaiblissent fortement l'isolation : avec sudo, une session peut monter des systèmes de fichiers, créer des espaces de noms et exploiter plus facilement une faille du noyau pour atteindre le nœud ou l'hôte. À réserver aux comptes de confiance. Namespace <span class="mono">claude-qualif</span> (baseline) : refusera ces conteneurs.</div>
+        <div class="end"><span class="btn">Suivre le défaut (retirer les droits en plus)</span><span class="sp" style="flex:1"></span><span class="btn">Annuler</span><span class="btn pri">Enregistrer…</span></div>
+      </div>
+    </div>
+    <div class="app"><div class="hint">Défaut contenant déjà seccomp ou AppArmor désactivé : le radio correspondant du compte est verrouillé sur « Unconfined / désactivé — <span class="g">acquis par le défaut</span> ». Enregistrer ajoute des droits → même confirmation que l'écran 2 (avant → après pour ce compte, mention « s'applique au prochain démarrage de ses conteneurs »), sans liste de projets.</div></div>
+
+    <h3 class="stp">4. Mode poste — page « Administration › Plateforme »</h3>
+    <div class="app"><div class="win">
+      <div class="whd"><h2>⚙ Réglages</h2><span class="sp"></span><span class="m mono">container-security.json</span><span class="btn">✕</span></div>
+      <div class="spaces"><span>👤 Mes paramètres</span><span class="on">🛡 Administration</span></div>
+      <div class="wbody" style="min-height:200px">
+        <div class="rail"><div class="rg o">Administration 🛡</div>
+          <div class="ri on">Plateforme</div><div class="ri">Ce poste</div><div class="ri">Serveur de maquettes</div><div class="ri">Interface web</div>
+        </div>
+        <div class="pg">
+          <h4>Plateforme</h4>
+          <p class="ex">(réglages existants de la plateforme, inchangés…)</p>
+          <div class="box new"><div class="bh">Droits des conteneurs des projets : <span class="pr">Base (comportement actuel)</span> <span class="psa b">PSA baseline</span><span class="sp"></span><span class="btn">Modifier…</span></div>
+            <div class="bb hint">CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID · seccomp RuntimeDefault · AppArmor/SELinux par défaut. Même dialogue que « Modifier le défaut… » (écran 2). Mode poste : une seule identité, pas de réglage par compte. Un changement s'applique au prochain démarrage de chaque conteneur.</div></div>
+        </div>
+      </div>
+    </div></div>
+
+    <h3 class="stp">5. Côté utilisateur (lecture seule)</h3>
+    <div class="app"><div class="usr">
+      <div class="box"><div class="bh">📁 atlas-api › Exécution</div><div class="bb"><div class="form">
+        <label>Backend</label><div class="mono">k8s-qualif</div><label>Image</label><div class="mono">ghcr.io/…/socle:latest</div>
+        <label class="new">Droits du conteneur</label><div class="new">Construction d'images (buildah) <span class="hint">— fixés par l'administrateur, appliqués au démarrage du projet</span></div>
+      </div></div></div>
+      <div><div class="term">Ouverture de atlas-api…<br><span class="re new">Démarrage refusé : le namespace claude-qualif applique le profil PodSecurity « baseline » : les droits accordés à ce compte (SYS_ADMIN, seccomp Unconfined, AppArmor désactivé) exigent « privileged ». À faire par l'administrateur du cluster : kubectl label namespace claude-qualif pod-security.kubernetes.io/enforce=privileged --overwrite ; ou réduire les droits (Administration › Comptes).</span><br><span class="d">projet remis à 0 réplique</span></div>
+      <div class="hint" style="margin-top:6px">Aucune notice « droits modifiés » à l'ouverture d'un projet en marche (P2) : le profil s'applique à son prochain démarrage.</div></div>
+    </div></div>
+</section>
+</main>
+</body>
+</html>

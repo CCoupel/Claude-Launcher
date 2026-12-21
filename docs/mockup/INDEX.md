@@ -5,6 +5,7 @@
 ## Actives
 | Composant | Feature | Fichier | Version | Relation |
 |-----------|---------|---------|---------|----------|
+| admin_container_rights | #436 droits des conteneurs de projets — B dans la page Comptes (validée 2026-12-21) | v8.2.4/ui/admin_container_rights__droits_conteneurs.html | 8.2.4 | complète `v8.1.0/ui/admin_accounts__gestion_comptes.html` |
 | project_split | #404 écran fractionné v2 — 2 côte à côte, 3 = 2+1, 4 = 2×2 (validée 2026-12-15) | v8.2.0/ui/project_split__ecran_fractionne_v2.html | 8.2.0 | complète `v6.2.0/ui/tab_bar__teamleaders_separe.html`, remplace `v8.2.0/ui/project_split__ecran_fractionne.html` |
 | admin_accounts | #278/#246 gestion des comptes — C (validée 2026-12-12) | v8.1.0/ui/admin_accounts__gestion_comptes.html | 8.1.0 | — |
 | access_request | #278 demande d'accès — B (validée 2026-12-12) | v8.1.0/ui/access_request__demande_acces.html | 8.1.0 | — |

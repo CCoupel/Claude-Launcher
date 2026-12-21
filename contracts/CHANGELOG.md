@@ -2,6 +2,15 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261222] — v8.2.4 : droits des conteneurs de projets (#436)
+
+- **[NEW]** `container-security.md` : profil de droits d'un conteneur de projet (capacités en liste blanche FSETID, KILL, MKNOD, NET_ADMIN, NET_BIND_SERVICE, NET_RAW, SETFCAP, SETPCAP, SYS_ADMIN, SYS_CHROOT ; préréglage buildah = jeu par défaut des `RUN` de buildah + SYS_ADMIN, MKNOD (§2.4) ; seccomp `RuntimeDefault` | `Unconfined` ; AppArmor `RuntimeDefault` | `Unconfined`), préréglages `base` et `buildah`, empreinte `cl.sec`, niveau PSA requis. Stockage `<config>/container-security.json` (défaut global + surcharge par identité qui **s'ajoute** au défaut : profil effectif = union, le plus permissif l'emporte pour seccomp et AppArmor), échec fermé vers la base. Profil appliqué au prochain démarrage d'un projet, sans signalement.
+- **[NEW]** méthodes R1 `containerSecurityGet`, `containerSecuritySetDefault {profile, rev}`, `containerSecuritySetIdentity {id, profile|null, rev}` ; audit `containersecurity.default`, `containersecurity.identity`, `containersecurity.unreadable`, `container.security`.
+- **[CHANGED]** `user-backends.md` §5 bis : le constructeur dédié pose le profil de l'identité (k8s : `capabilities.add`, `seccompProfile`, AppArmor, annotation `cl.sec` ; docker/podman : `--cap-add`, `--security-opt` restreint à `seccomp=unconfined`, `apparmor=unconfined`, `label=disable`, label `cl.sec`). La liste « Jamais » reste entière pour la saisie de l'utilisateur. Profil base : manifeste et argv identiques à la v8.2.3 (au label près).
+- **[CHANGED]** `checkCreateArgs` : `--security-opt` n'accepte plus que trois valeurs (resserrement ; aucune valeur produite aujourd'hui n'est concernée).
+- **[NEW]** `desktop-dispatch.md` : `projectSettings.containerSecurity` (lecture seule, profil effectif), refus PSA nommé au démarrage (`FailedCreate`).
+- Aucun **[BREAKING]** : sans action de l'administrateur, aucun objet n'est recréé ni patché. Retour arrière vers 8.2.3 : les objets créés avec plus de droits les gardent jusqu'à leur recréation (procédure documentée).
+
 ## [20261221] — v8.2.4 : compteur de projets par catégorie (#435)
 
 - **[CHANGED]** arbre des projets (rendu web, `app.js` `renderTree`) : « Nom (ouverts/total) » en grisé (`dim catcount`) après le nom de chaque catégorie. Calculé côté client depuis `rows[]` du snapshot (aucun champ ni méthode ajouté) : descendants de type `project` de la catégorie, ouvert = `open`, tous les projets du snapshot comptés (catégorie repliée ou filtre sans effet), catégorie vide « (0/0) ». Coque tmux inchangée.

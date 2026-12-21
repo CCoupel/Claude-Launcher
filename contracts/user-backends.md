@@ -900,6 +900,9 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 - **Constructeur dédié** (T1, T2) : le manifeste et l'`argv` d'un projet d'utilisateur sont produits par un constructeur
   distinct (`userManifest` / `userRunArgs`). Jamais par `placePod`, `withResources` ni `runArgs` du mode admin, qui
   recopient des champs. Tout champ non listé est **absent** du résultat (test par instantané).
+  **[CHANGED v8.2.4, #436]** Exception unique : le **profil de droits** de l'identité (capacités en liste blanche, seccomp,
+  AppArmor), posé par l'administrateur et lu par le constructeur depuis `BackendConf` — `contracts/container-security.md`.
+  La liste « Jamais » ci-dessous vaut toujours pour **la saisie de l'utilisateur**.
 - **Jamais**, quelle que soit la saisie. Le champ est refusé nommément à la saisie et absent du résultat.
   - k8s : `serviceAccountName`, `nodeName`, `schedulerName`, `runtimeClassName`, `priorityClassName`, `priority`,
     `preemptionPolicy`, `imagePullSecrets`, `dnsPolicy`, `dnsConfig`, `hostAliases`, `hostNetwork`, `hostPID`, `hostIPC`,
@@ -1167,9 +1170,14 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     `allowPrivilegeEscalation: true`)
     (le profil `restricted` refuse root) ; namespace en `restricted` → refus nommé « le namespace impose le profil
     restricted : le démarrage d'un projet exige baseline ».
+    **[CHANGED v8.2.4, #436]** Le profil de droits de l'identité (`container-security.md` §5) ajoute ses capacités à `add`,
+    pose `seccompProfile` et, si besoin, l'AppArmor `Unconfined` ; annotation `cl.sec`. PSA requise : `baseline` pour la base,
+    `privileged` dès qu'une capacité ou un confinement le demande (`container-security.md` §2.3, §7.4).
   - **docker/podman** : `--cap-drop=ALL`, `--cap-add=CHOWN,DAC_OVERRIDE,FOWNER,SETUID,SETGID`,
     **sans** `--security-opt=no-new-privileges` **[CHANGED #NEW-D LOT-2, P5' — était posé]**, conteneur démarré en root
     pour le bootstrap ; `exec` avec `--user=<uid>:<gid>`.
+    **[CHANGED v8.2.4, #436]** Profil de droits de l'identité : `--cap-add` en plus (liste blanche), `--security-opt=seccomp=unconfined`,
+    `apparmor=unconfined`, `label=disable` selon le profil, label `cl.sec` (`container-security.md` §6).
   - `HOME=/space/.claude/home`, `CLAUDE_CONFIG_DIR=/space/.claude`, `XDG_CONFIG_HOME=/space/.claude/home/.config`.
   - **Stockage (P29, P30 tranchée)** : au premier démarrage, le **bootstrap, déjà root**, donne le stockage à l'uid du
     traitement : `chown -R <uid>:<gid>` de `/space` (docker/podman) ou du `subPath` monté (k8s), **une seule fois**. Aucune
@@ -2180,7 +2188,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - en cas de faille du noyau, viser l'hôte en uid 0.
   Un `env.yaml` cloné que l'utilisateur approuve (`setup`, `on_start`) a les mêmes droits. Restent protégés :
   - le cloisonnement du conteneur (espaces de noms, cgroups, seccomp `RuntimeDefault`) ;
-  - aucune capacité au-delà des cinq ;
+  - aucune capacité au-delà des cinq **[CHANGED v8.2.4]** et du profil de droits posé par l'administrateur pour l'identité (`container-security.md`) ;
   - aucun jeton ServiceAccount ;
   - aucun montage de l'hôte ni des volumes des autres utilisateurs (hors stockage partagé) ;
   - les jetons du hub, hors du conteneur ;

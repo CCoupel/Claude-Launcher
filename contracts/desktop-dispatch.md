@@ -1594,3 +1594,29 @@ Mode serveur seulement. Champ de l'instantané (et de l'évènement qui le porte
 Si l'image de `env.json` change : session ouverte → `{ok:false, recreate:{token, lost, kept, sessionOpen, changes:[{key:"image",from,to}]}}` (rien n'est écrit) ; rappel avec `confirm:<token>` → `{ok:true, applied:"recreated"}` ; échec de l'image → `{ok:false, applied:"image-rolled-back", msg[, restoreFailed:true]}` (ancien `env.json` et sceau restaurés). Projet fermé : sans jeton. Hors image : aucune recréation. Plus de refus `env.notApproved` : un ancien env non approuvé est écrit sans sceau. Détail : `user-card.md`, `CHANGELOG.md` [20261219].
 
 Précisions (revue LOT-2.2) : image actuelle du StatefulSet illisible → refus avant tout changement ; retour arrière k8s dont le re-patch échoue → `{ok:false, applied:"image-restore-failed", restoreFailed:true, msg}` (jamais `applied:"image-rolled-back"`) ; projet docker arrêté dont le re-arrêt échoue → `{ok:true, applied:"recreated", warn:"…"}` ; délai d'attente du pod k8s 180 s (dit dans `msg`).
+
+## v8.2.4 — droits des conteneurs de projets **[NEW]** (#436)
+
+> Référence : `contracts/container-security.md` (modèle, stockage, application, audit). Rien n'est redéfini ici.
+
+### Méthodes ajoutées (capacité `server`, R1 — `auth.md` §4)
+
+| Méthode | Renvoi |
+|---|---|
+| `containerSecurityGet` | `container-security.md` §9 |
+| `containerSecuritySetDefault` | `container-security.md` §9 |
+| `containerSecuritySetIdentity` | `container-security.md` §9 (mode serveur seulement) |
+
+- Identité sans la capacité `server` : refus R1 habituel ; le client grise la page (méthodes dans `deny`).
+
+### `projectSettings` — champ `containerSecurity` **[NEW]**
+
+Projet d'identité : `{preset, caps, seccomp, apparmor, psa}` en lecture seule, profil **effectif** de l'identité (union
+du défaut et de sa surcharge, `container-security.md` §4 et §8). Additif ; aucun argument de `projectApply` ne le
+modifie (clé inconnue refusée).
+
+### `open` — démarrage d'un projet **[CHANGED]**
+
+Projet arrêté dont l'objet porte une autre empreinte `cl.sec` que le profil effectif : le profil est appliqué au
+démarrage (patch k8s, recréation docker/podman), sans notice. Projet en marche : rien n'est modifié ni signalé
+(`container-security.md` §7.3). Refus PSA : erreur nommée (§7.4).
