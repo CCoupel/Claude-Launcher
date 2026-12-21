@@ -9,11 +9,26 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
 
 ## [8.2.4] — non publié
 
+Cette version inclut la v8.2.3, non livrée (#429, #430, #432, #433).
+
 ### Added
 
 - **Compteur de projets par catégorie (#435)** : après le nom de chaque catégorie de la carte des projets, un compteur grisé
   `(ouverts/total)`, par exemple « Perso (2/5) ». Le total compte les sous-catégories et les projets arrêtés. Replier une
   catégorie ou filtrer ne change pas le compteur ; une catégorie vide affiche `(0/0)`. Coque tmux inchangée.
+- **Droits des conteneurs (#436)** : l'administrateur ajoute des capacités au conteneur d'un projet, par défaut pour tous
+  les comptes (page Comptes, « Droits des conteneurs ») et par compte, en plus du défaut (union). Liste fermée de dix
+  capacités, préréglage « Construction d'images (buildah) » pour `sudo buildah` dans la session, seccomp et AppArmor
+  configurables. Appliqué au prochain démarrage du conteneur ; `privileged` n'est jamais posé. Sur Kubernetes, le préréglage
+  exige un namespace en PSA `privileged`. Voir `ng2/docs/configuration.md` et `ng2/docs/kubernetes.md`.
+
+### Changed
+
+- **Étapes `setup` et `on_start` : une étape = un shell (#437)** : chaque élément est exécuté dans son propre shell
+  (`bash -e`, repli `sh -e`), dans le dossier du projet ; les variables ne passent plus d'une étape à la suivante. Une étape
+  peut être un objet `{name, run}` (`name` obligatoire, 80 caractères au plus). L'éditeur utilise des blocs « ## nom » ;
+  un texte sans `##` forme une seule étape. Les délais `setup_command` et `timeouts.setup` s'appliquent par étape ou à
+  l'ensemble, comme avant. Un projet dont les étapes sont toutes des chaînes ne rejoue pas son `setup`.
 
 ## [8.2.3] — hotfix, non publié
 

@@ -323,6 +323,18 @@ L'état s'affiche dans la colonne « État » de la page Backends. Le tableau su
 
 ---
 
+## 7 bis. Construire une image avec buildah (v8.2.4, #436)
+
+Si l'administrateur a accordé le préréglage « Construction d'images (buildah) » à votre compte, la session peut construire
+des images sans configuration :
+
+```bash
+sudo buildah --storage-driver vfs --isolation chroot from scratch
+```
+
+Ces droits ne valent que pour le conteneur de votre projet. Le mode rootless (buildah sans `sudo`) n'est pas couvert.
+Si buildah répond « Operation not permitted » ou « error setting capabilities », voir [Dépannage](depannage.md).
+
 ## 8. Limites connues
 
 - Un conteneur recréé sur une autre machine d'un pool peut trouver un **dossier vide** (§5).

@@ -10,6 +10,16 @@
 
 ## Dépannage
 
+- **buildah : « Operation not permitted » ou « error setting capabilities for process » (v8.2.4, #436)** : le conteneur n'a pas
+  les droits de construction. Demandez à l'administrateur le préréglage « Construction d'images (buildah) » pour votre compte
+  (ou pour le défaut). Si le préréglage est déjà posé, buildah réclame un jeu de capacités plus petit ou différent : réduisez
+  le jeu par défaut de `RUN` dans la session, sans toucher au conteneur :
+
+  ```bash
+  printf '[containers]\ndefault_capabilities = ["CHOWN","DAC_OVERRIDE","FOWNER","SETGID","SETUID","SYS_CHROOT"]\n' > "$HOME/containers.conf"
+  sudo env CONTAINERS_CONF="$HOME/containers.conf" buildah --storage-driver vfs --isolation chroot from scratch
+  ```
+
 - **`Ctrl+←/→` ne fait rien** : votre terminal les intercepte. Glissez la bordure à la souris.
 - **La bascule de mise en page est lente** : le détail est dans `desktop-perf.log`, dans le dossier de cache du launcher
   (`~/.cache/claude-launcher-ng2/` sous Linux, `%LocalAppData%\claude-launcher-ng2\` sous Windows). Les lignes

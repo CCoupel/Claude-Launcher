@@ -280,6 +280,9 @@ en plus l'administration du serveur.
   [`docs/adr/0001-sudo-conteneur-utilisateur.md`](docs/adr/0001-sudo-conteneur-utilisateur.md) pour le risque accepté.
   Les conteneurs créés avant la v7.1.1 sont mis à niveau à leur prochaine ouverture (patch k8s, recréation docker/podman ;
   une session ouverte est fermée, après confirmation).
+- **v8.2.4** : les étapes `setup` et `on_start` s'exécutent chacune dans leur propre shell, et peuvent être nommées
+  (`{name, run}`, éditeur à blocs « ## nom ») ; l'administrateur peut accorder des droits de conteneur, dont le préréglage
+  buildah. Voir [`ng2/docs/configuration.md`](ng2/docs/configuration.md).
 - Procédure de déploiement et dépannage des backends : [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
 
 > **Avant de coller un jeton `claude setup-token`** : il est exposé à toutes vos sessions de projet, y compris à un dépôt cloné

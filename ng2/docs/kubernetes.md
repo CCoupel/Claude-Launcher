@@ -353,6 +353,11 @@ les sessions longues. La valeur `true` est posée en QUALIF et en claude-prod (8
 traitement (`users.runAs`, `2000:2000` par défaut). Le namespace des backends d'utilisateur doit donc être en PSA `baseline` ;
 en `restricted`, le démarrage est refusé avec un message nommé. Les capacités sont réduites à celles du bootstrap (`drop ALL`).
 
+Depuis la v8.2.4 (#436), le conteneur reçoit la base plus le profil de droits de l'administrateur (`contracts/container-security.md`).
+Le préréglage « Construction d'images (buildah) » ajoute `SYS_ADMIN` et exige donc un namespace en PSA `privileged` : en
+`baseline`, le démarrage est refusé avec un message qui nomme `SYS_ADMIN` (ou le confinement désactivé). `baseline` suffit tant
+qu'aucun profil ne demande `SYS_ADMIN`, `NET_ADMIN`, `NET_RAW` ni un confinement désactivé. Le launcher ne pose jamais `privileged: true`.
+
 **Consommation claude (v7.1.0, #290, #291).** Pas de paramètre chart. La consommation est lue par le launcher avec le jeton
 `claude setup-token` des utilisateurs : une requête minimale par lecture, dont seuls les en-têtes de limites sont lus. Chaque
 lecture prend environ un jeton sur le quota ; la cadence est d'au moins 300 s pour l'utilisateur (`USAGE_REFRESH_SEC`).

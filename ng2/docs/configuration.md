@@ -86,7 +86,7 @@ prefer: podman                       # backend proposé par défaut (facultatif)
 | Clé | Défaut | Minimum | Maximum | Porte sur |
 |-----|--------|---------|---------|-----------|
 | `packages` | 300 s | 30 s | 1 800 s | installation des paquets, ensemble |
-| `setup_command` | 300 s | 10 s | 1 800 s | chaque commande de `setup` |
+| `setup_command` | 300 s | 10 s | 1 800 s | chaque étape de `setup` (voir « Étapes `setup` et `on_start` ») |
 | `setup` | 900 s | 30 s | 3 600 s | tout le `setup` ; doit être ≥ `setup_command` |
 
 Clé inconnue, valeur non entière ou hors bornes → refus nommé à l'enregistrement ou à l'ouverture. Les délais fixes
@@ -220,8 +220,85 @@ interpréteurs) :
   (jamais au rattachement à une session vivante) ; à l'auteur de les garder
   rapides (`[ -d node_modules/.bin ] || npm ci`).
 
-Les étapes `setup` et `on_start` tournent en utilisateur, dans le projet, avec
-`bash -e` : une erreur arrête l'ouverture (et `setup` sera retenté à la suivante).
+Les étapes `setup` et `on_start` tournent en utilisateur, dans le projet, chacune dans son propre shell (`bash -e`, repli
+`sh -e`) : une erreur arrête l'ouverture (et `setup` sera retenté à la suivante). Détail : « Étapes `setup` et `on_start` ».
+
+### Étapes `setup` et `on_start` : une étape = un shell (v8.2.4, #437)
+
+Chaque élément de `setup` et de `on_start` est une **étape**, exécutée dans son propre shell :
+
+- le texte de l'étape est un seul script, lancé par `bash -e -c` ; sur une image sans `bash` (ex. Alpine), par `sh -e -c` ;
+- les variables sont partagées d'une commande à l'autre **dans** une étape, jamais d'une étape à la suivante ;
+- chaque étape démarre dans le dossier du projet ; un `cd` ne touche pas les étapes suivantes ;
+- une erreur arrête l'étape ; la suite n'est pas jouée.
+
+Une étape est une chaîne, ou un objet `{name, run}` :
+
+```yaml
+setup:
+  - "[ -d .venv/bin ] || python3 -m venv .venv"   # chaîne : libellé = sa première ligne
+  - name: Dépendances Python                       # name obligatoire, non vide, 80 caractères au plus
+    run:                                           # liste non vide, une commande par élément
+      - cd server
+      - .venv/bin/pip install -r requirements.txt  # même shell : le cd vaut pour cette étape
+```
+
+- Refus nommés à l'enregistrement et au chargement : clé inconnue (`name` et `run` seulement), `name` absent ou vide,
+  `run` qui n'est pas une liste, étape sans commande non blanche. Deux étapes peuvent porter le même nom.
+- Une chaîne vide ou faite d'espaces est ignorée.
+- Délais : `setup_command` s'applique à **chaque** étape, `setup` à l'ensemble (voir « Paquets, format et délais »).
+  Un dépassement donne `setup en échec : <libellé> — délai de <n> s dépassé (code 124)`.
+- Affichage : `setup 2/3 : Dépendances Python` (le libellé est le `name`, ou la première ligne d'une chaîne). Le journal
+  `/var/log/cl-install.log` garde le texte de chaque étape. En cas d'échec, le projet reste arrêté ; corrigez le `setup`
+  ou rouvrez-le pour réessayer.
+- **Projet existant** : un projet dont toutes les étapes sont des chaînes ne rejoue pas son `setup`. Les cas marginaux
+  (rejeu unique à la mise à niveau `cl.boot` 6 → 7) sont décrits dans `contracts/env-steps.md` §6.
+
+**Éditeur** (Mes paramètres › Conteneurs, Projet › Environnement) : une zone de texte par liste, avec un résumé « Lecture :
+n étape(s) » mis à jour en direct.
+
+- Seules les lignes `##` séparent les étapes. Un texte sans `##` forme **une seule** étape, exécutée dans un seul shell.
+- `## nom` ouvre une étape nommée ; les lignes suivantes en sont les commandes. `##` seul ouvre une étape sans nom.
+  Le texte placé avant le premier `##` forme une première étape sans nom.
+- Une ligne qui doit commencer par `##` s'écrit `\##` (la barre oblique inverse est retirée à la lecture).
+- Une étape nommée sans commande, ou un nom de plus de 80 caractères, est refusé avec le numéro de ligne ; rien n'est enregistré.
+
+### Droits des conteneurs (v8.2.4, #436)
+
+Par défaut, un conteneur de projet garde la base : les capacités `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`,
+`drop ALL`, `privileged: false`. Cette base ne change jamais.
+
+L'administrateur ajoute des droits, sur la page Comptes (section « Droits des conteneurs ») :
+
+- un **défaut global**, appliqué à tous les comptes ;
+- une **surcharge par compte**, qui **s'ajoute** au défaut (union). Une surcharge ne retire jamais un droit du défaut ;
+  pour le retirer à un compte, retirez-le du défaut.
+
+Le profil est composé de trois champs : `caps` (capacités ajoutées), `seccomp` et `apparmor` (`RuntimeDefault` ou
+`Unconfined`). Les capacités admises forment une liste fermée de dix :
+
+`FSETID`, `KILL`, `MKNOD`, `NET_ADMIN`, `NET_BIND_SERVICE`, `NET_RAW`, `SETFCAP`, `SETPCAP`, `SYS_ADMIN`, `SYS_CHROOT`.
+
+Une valeur hors liste, un préfixe `CAP_`, `ALL` ou un doublon est refusé par son nom. Le launcher n'accepte jamais `privileged`.
+
+Préréglages proposés (commodité, rien n'est stocké sous ce nom) :
+
+| Préréglage | Profil |
+|---|---|
+| Base | aucun droit ajouté, `RuntimeDefault` |
+| Construction d'images (buildah) | `SYS_ADMIN`, `SYS_CHROOT`, `SETFCAP`, `MKNOD`, `FSETID`, `KILL`, `NET_BIND_SERVICE`, `SETPCAP` ; seccomp et AppArmor `Unconfined` |
+
+- **Kubernetes** : le préréglage buildah exige un namespace en Pod Security Admission `privileged` (voir `kubernetes.md`).
+  Sans cela, le démarrage est refusé avec un message nommé.
+- **Application** : au **prochain démarrage** du conteneur. Un conteneur déjà lancé garde son profil jusqu'à son redémarrage.
+- **Retour arrière** : remettez le préréglage « Base » sur le défaut ou sur le compte, puis redémarrez le projet. Le fichier
+  précédent reste dans `container-security.json.bak`, à côté de `container-security.json` dans le dossier de configuration
+  du launcher.
+- Le fichier n'est lu ni écrit depuis un conteneur, ni depuis `backends.json` ou `env.json` : un utilisateur ne peut pas
+  poser ces droits par sa propre configuration. Si le fichier est illisible, tous les comptes reviennent à la base, et
+  l'interface l'affiche.
+
+Détail du contrat : `contracts/container-security.md`.
 
 ### Approbation d'un dépôt cloné (v6.6.0, #215)
 
