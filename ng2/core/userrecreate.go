@@ -108,19 +108,41 @@ func checkCreateArgs(args []string) error {
 		if !createAllowed[name] {
 			return errors.New("option de création non admise")
 		}
-		if name == "--cap-add" { // seules les cinq capacités du bootstrap
+		if name == "--cap-add" { // la base (cinq capacités du bootstrap) et la liste blanche des droits (#436), rien d'autre : ni ALL, ni minuscules, ni CAP_
 			v := strings.TrimPrefix(a, "--cap-add=")
 			if !strings.Contains(a, "=") && i+1 < len(args) {
 				v = args[i+1]
 			}
 			for _, c := range strings.Split(v, ",") {
-				if !map[string]bool{"CHOWN": true, "DAC_OVERRIDE": true, "FOWNER": true, "SETUID": true, "SETGID": true}[c] {
+				if !createCapAllowed(c) {
 					return errors.New("capacité non admise")
 				}
 			}
 		}
+		if name == "--security-opt" { // seulement les trois valeurs du profil (resserrement, #436) : jamais un profil de fichier, systempaths, no-new-privileges…
+			v := strings.TrimPrefix(a, "--security-opt=")
+			if !strings.Contains(a, "=") && i+1 < len(args) {
+				v = args[i+1]
+			}
+			switch v {
+			case "seccomp=unconfined", "apparmor=unconfined", "label=disable":
+			default:
+				return errors.New("option de sécurité non admise")
+			}
+		}
 	}
 	return nil
+}
+
+// createCapAllowed : capacité de la base ou de la liste blanche (casse exacte).
+func createCapAllowed(c string) bool {
+	for _, b := range secBaseCaps {
+		if b == c {
+			return true
+		}
+	}
+	_, ok := secAllowedCaps[c]
+	return ok
 }
 
 // ownerLabel : étiquette cl.user de l'objet ; known faux si le moteur n'en dit rien d'exploitable.

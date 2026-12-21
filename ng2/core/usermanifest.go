@@ -143,6 +143,20 @@ func (e Engine) userManifestN(proj string, env EnvSpec, replicas int) ([]byte, e
 	labels := e.userLabels(obj, cat, name)
 	labels[userBootLabel] = userBootVersion                                                                                                                                    // marqueurs du démarrage propres au conteneur (#318) : lu par le launcher sur le pod
 	ann := map[string]string{"cl.image": env.Image, "cl.mounts": mountsModel, "cl.boot": bootHash(UserBootstrapScript(int(uid), int(gid))), "cl.env": UserEnvFingerprint(env)} // cl.env : empreinte de l'environnement à la création (informatif ; le marqueur env-fp du conteneur fait foi)
+	sec := e.B.secProfile()
+	ann["cl.sec"] = sec.Fingerprint() // droits du conteneur (#436) : empreinte du profil posé (absente = base)
+	tmplAnn, appArmorCtx := ann, map[string]any(nil)
+	if sec.AppArmor == SecUnconfined { // AppArmor désactivé : champ du conteneur (API >= 1.30), sinon annotation du pod ; jamais les deux
+		if e.apparmorField() {
+			appArmorCtx = map[string]any{"type": SecUnconfined}
+		} else {
+			tmplAnn = map[string]string{}
+			for k, v := range ann {
+				tmplAnn[k] = v
+			}
+			tmplAnn[apparmorAnnotation] = "unconfined"
+		}
+	}
 	envs := []map[string]string{{"name": "HOME", "value": "/space/.claude/home"}, {"name": "CLAUDE_CONFIG_DIR", "value": "/space/.claude"},
 		{"name": "XDG_CONFIG_HOME", "value": "/space/.claude/home/.config"}, {"name": "LANG", "value": "C.UTF-8"}, {"name": "DISABLE_AUTOUPDATER", "value": "1"}}
 	ctr := map[string]any{
@@ -155,11 +169,14 @@ func (e Engine) userManifestN(proj string, env EnvSpec, replicas int) ([]byte, e
 			// démarrage ROOT pour le bootstrap seulement (D3 révisée) : paquets, chown unique du stockage, puis setpriv définitif vers uid:gid ;
 			// runAsNonRoot n'est PAS posé (le profil PodSecurity « restricted » refuse root : baseline requise)
 			"runAsUser": 0, "allowPrivilegeEscalation": true, // sudo (P5', #330) : le profil PodSecurity baseline l'admet ; no_new_privs retiré
-			"capabilities":           map[string]any{"drop": []string{"ALL"}, "add": []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"}},
-			"seccompProfile":         map[string]any{"type": "RuntimeDefault"},
+			"capabilities":           map[string]any{"drop": []string{"ALL"}, "add": sec.AllCaps()}, // les cinq de la base puis le profil (#436)
+			"seccompProfile":         map[string]any{"type": sec.Canon().Seccomp},
 			"privileged":             false,
 			"readOnlyRootFilesystem": false,
 		},
+	}
+	if appArmorCtx != nil {
+		ctr["securityContext"].(map[string]any)["appArmorProfile"] = appArmorCtx
 	}
 	spec := map[string]any{
 		"terminationGracePeriodSeconds": 10, "automountServiceAccountToken": false, "enableServiceLinks": false,
@@ -173,7 +190,7 @@ func (e Engine) userManifestN(proj string, env EnvSpec, replicas int) ([]byte, e
 		"spec": map[string]any{
 			"replicas": replicas, "serviceName": obj,
 			"selector": map[string]any{"matchLabels": map[string]string{"cl.ctr": obj}},
-			"template": map[string]any{"metadata": map[string]any{"labels": labels, "annotations": ann}, "spec": spec},
+			"template": map[string]any{"metadata": map[string]any{"labels": labels, "annotations": tmplAnn}, "spec": spec},
 		},
 	}
 	return json.Marshal(m)
@@ -223,7 +240,12 @@ func (e Engine) userRunArgsOpts(name, proj string, env EnvSpec, opts []string) (
 		"-e", "HOME=/space/.claude/home", "-e", "CLAUDE_CONFIG_DIR=/space/.claude", "-e", "XDG_CONFIG_HOME=/space/.claude/home/.config",
 		"-e", "LANG=C.UTF-8", "-e", "DISABLE_AUTOUPDATER=1",
 		// démarrage ROOT (bootstrap) : capacités minimales, passage définitif à uid:gid par setpriv ; « --user » seulement sur chaque exec
-		"--cap-drop=ALL", "--cap-add=CHOWN", "--cap-add=DAC_OVERRIDE", "--cap-add=FOWNER", "--cap-add=SETUID", "--cap-add=SETGID"} // UNE option par capacité : docker et podman refusent une liste ; pas de no-new-privileges (sudo, P5', #330)
+		"--cap-drop=ALL"}
+	sec := e.B.secProfile() // droits du conteneur (#436) : les cinq de la base puis le profil effectif de l'identité
+	for _, c := range sec.AllCaps() {
+		args = append(args, "--cap-add="+c) // UNE option par capacité : docker et podman refusent une liste ; pas de no-new-privileges (sudo, P5', #330)
+	}
+	args = append(args, secOptArgs(sec)...)
 	args = append(args, opts...)
 	return append(args, env.Image, "sh", "-c", UserBootstrapScript(int(uid), int(gid))), nil
 }

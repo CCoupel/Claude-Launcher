@@ -151,6 +151,9 @@ func ExplainApplyError(stderr string) error {
 	if strings.Contains(stderr, `violates PodSecurity "restricted`) {
 		return errors.New("le namespace impose le profil restricted : le démarrage d'un projet exige baseline")
 	}
+	if m := psaLevelRE.FindStringSubmatch(stderr); m != nil && m[1] == "baseline" { // droits accordés par l'administrateur (#436) au-delà de ce que baseline admet
+		return errors.New("le namespace applique le profil PodSecurity « baseline » : les droits accordés à ce compte exigent « privileged ». À faire par l'administrateur du cluster : kubectl label namespace <namespace> pod-security.kubernetes.io/enforce=privileged --overwrite ; ou réduire les droits (Administration › Comptes, ou Plateforme en mode poste)")
+	}
 	return nil
 }
 
