@@ -274,6 +274,7 @@ func LiveMembers(tc *TeamConfig, panes []ProjPane) map[string]TeamMember {
 	}
 	m := map[string]TeamMember{}
 	if tc != nil {
+		tc = WithPaneActivity(tc, PaneTitles(panes)) // activité : isActive du fichier OU titre du pane (claude récent)
 		for _, mb := range tc.Members {
 			if mb.PaneID != "" && live[mb.PaneID] {
 				m[mb.PaneID] = mb
