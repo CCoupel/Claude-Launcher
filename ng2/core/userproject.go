@@ -92,11 +92,12 @@ func (e Engine) CreateUserProject(cat, name, image string) error {
 			if nameTakenOutput(string(out)) {
 				return &nameTakenError{"création du projet impossible : un objet porte déjà ce nom"}
 			}
-			if pe := ExplainApplyError(string(out)); pe != nil {
+			if pe := e.explainApply(string(out)); pe != nil {
 				return pe
 			}
 			return errors.New("création du projet impossible : " + ScrubMessage(firstLine(string(out), err)))
 		}
+		e.secAuditProject(cat, name, "create", e.B.secProfile())
 		return nil
 	}
 	args, err := e.userRunArgs(e.ObjectName(cat, name), proj, env)
@@ -112,6 +113,7 @@ func (e Engine) CreateUserProject(cat, name, image string) error {
 		}
 		return errors.New("création du projet impossible : " + ScrubMessage(firstLine(string(out), err)))
 	}
+	e.secAuditProject(cat, name, "create", e.B.secProfile())
 	return nil
 }
 
@@ -308,6 +310,13 @@ func (e Engine) ensureUser(proj string, env EnvSpec, log io.Writer) (string, err
 	} else {
 		if oerr := e.ownerOf(obj); oerr == nil { // jamais sur l'objet d'un autre
 			e.refreshUserBootstrap(obj, log)
+			running, rok := e.objRunning(obj)
+			if !rok {
+				running = true // état illisible : jamais de patch ni de recréation sur un doute
+			}
+			if err := e.applyUserSecurity(cat, name, obj, running, log); err != nil { // droits du conteneur (#436) : projet arrêté au profil périmé, mis à jour avant le démarrage
+				return "", err
+			}
 		}
 		if err := e.StartUserProject(cat, name); err != nil {
 			return "", err

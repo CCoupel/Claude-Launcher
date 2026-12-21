@@ -268,6 +268,13 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 				return false, errors.New(r)
 			}
 		}
+		if e.B.K8s() && tries%3 == 2 && !e.podPresent(ctx, obj) { // aucun pod : le namespace a peut-être refusé la création (PodSecurity, #436) — message nommé, projet remis à 0 réplique, sans boucle
+			if r := e.psaRefusalSince(ctx, obj, start); r != "" {
+				recordFail(ctx, r)
+				e.stopObj(obj)
+				return false, errors.New(r)
+			}
+		}
 		if time.Now().After(deadline) {
 			return false, errors.New("le conteneur n'est pas prêt (démarrage trop long) : voir ses journaux sur ton backend")
 		}

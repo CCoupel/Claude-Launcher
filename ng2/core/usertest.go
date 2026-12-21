@@ -274,6 +274,7 @@ func userK8sSteps(b BackendConf) []TestStep {
 		return append(steps, userStep("droits dans "+b.Namespace, false, "droits manquants : "+strings.Join(missing, ", "), MinimalRole(b.Namespace)))
 	}
 	steps = append(steps, userStep("droits dans "+b.Namespace, true, "", ""))
+	steps = append(steps, psaStep(b)) // niveau PodSecurity du namespace (#436) : avertissement nommé ou « non vérifiable », jamais un refus
 	if b.PVC != "" {
 		s, err := runQuiet(15*time.Second, e.kubectl("get", "pvc", b.PVC, "-o", "jsonpath={.status.phase} {.spec.accessModes}")...)
 		switch {
