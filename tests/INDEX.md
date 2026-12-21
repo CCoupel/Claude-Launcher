@@ -279,3 +279,4 @@
 | ng2/core/hotfix823_teamstate_test.go | unit | core | Hotfix 8.2.3 partie 4 : etat des teammates dans la carte de team (actif = isActive, 3 etats et transitions) | regression | |
 | ng2/core/hotfix823_teamstate_inproc_test.go | unit | core | Hotfix 8.2.3 partie 4 : teammate in-process spawne, jamais actif (#433) | regression | |
 | ng2/core/hotfix823_teammatemode_test.go | unit | core | Hotfix 8.2.3 partie 4 : teammateMode=tmux impose dans le settings.json (poste et identite), idempotent, autres cles conservees (#433) | regression | |
+| ng2/ui/desktop/cat_counts435_test.go | unit | ui-desktop | v8.2.4 : compteur ouverts/total apres le nom de chaque categorie de la carte des projets, mise a jour en direct, masquage, classe grisee (JS) (#435) | feature | |

@@ -1,0 +1,61 @@
+// #435 (v8.2.4) : compteur « Nom (ouverts/total) » après le nom de chaque catégorie de la carte des projets. renderTree et catCounts de app.js RÉELS sous node.
+// Usage : node cat_counts435.js app.js
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const src = fs.readFileSync(process.argv[2], 'utf8');
+const grab = (name) => { const at = src.indexOf('function ' + name + '('); assert.ok(at >= 0, 'function ' + name + ' absente (compteur non implémenté)'); let d = 0, end = -1; for (let k = src.indexOf('{', at); k < src.length; k++) { if (src[k] === '{') d++; else if (src[k] === '}' && --d === 0) { end = k + 1; break; } } return src.slice(at, end) + '\n'; };
+class N {
+  constructor(t) { this.tag = t; this.children = []; this.className = ''; this._tc = ''; this._ih = ''; this.title = ''; this.style = { setProperty() {} }; this.dataset = {}; this.attrs = {};
+    this.classList = { add: (c) => { this.className += ' ' + c; }, remove() {}, toggle() {}, contains: (c) => this.className.split(/\s+/).includes(c) }; }
+  append(...a) { for (const x of a) this.children.push(typeof x === 'string' ? { tag: '#t', className: '', children: [], text: () => x } : x); }
+  appendChild(x) { this.append(x); return x; } insertBefore(x) { this.append(x); return x; }
+  setAttribute(k, v) { this.attrs[k] = v; } addEventListener() {} focus() {} scrollIntoView() {} querySelector() { return null; } querySelectorAll() { return []; } closest() { return null; }
+  set innerHTML(v) { this._ih = v; } get innerHTML() { return this._ih; }
+  set textContent(v) { if (v === '') this.children = []; this._tc = v; } get textContent() { return this._tc; }
+  text() { return this._tc + this.children.map((c) => (c.text ? c.text() : '')).join(''); }
+}
+const walk = (n, f) => { f(n); for (const c of n.children || []) walk(c, f); };
+const find = (n, f) => { const o = []; walk(n, (x) => { if (f(x)) o.push(x); }); return o; };
+const tree = new N('div'), stub = () => new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => '' : stub()), apply: () => stub() });
+let visible = null; // lignes visibles (arbre replié / filtre) : null = toutes
+const base = {
+  console, assert, Set, Map, Object, Array, Date, Math, String, Number, JSON, Promise, Error, TypeError, RegExp, Boolean, Symbol, parseInt, isNaN, undefined,
+  S: { snap: { rows: [] }, cursor: '', filter: '' }, $: (id) => (id === 'tree' ? tree : new N('x')),
+  el: (t, c, x) => { const n = new N(t); if (c) n.className = c; if (x != null) n.append(String(x)); return n; },
+  onIdentity: () => true, visibleRows: () => visible || base.S.snap.rows.filter((r) => r.kind !== 'root'), level: (r) => r.depth || 0, isCollapsed: () => false,
+  projState: () => ({ kind: '' }), tone: () => '', noBackend: () => false,
+};
+const ctx = new Proxy(base, { has: () => true, get: (t, k) => (k in t ? t[k] : (typeof k === 'symbol' ? undefined : stub())), set: (t, k, v) => { t[k] = v; return true; } });
+vm.createContext(ctx);
+let ko = 0; const check = (n, f) => { try { f(); } catch (e) { ko++; console.log('KO', n, '—', e.message.split('\n')[0]); } };
+let renderTree, catCounts;
+try { ({ renderTree, catCounts } = vm.runInContext('(function () {\n' + grab('treeRowsOf') + grab('catCounts') + grab('renderTree') + 'return { renderTree, catCounts };\n})()', ctx)); } catch (e) { console.log('KO chargement —', e.message.split('\n')[0]); process.exit(1); }
+const P = (path, depth, open) => ({ kind: 'project', name: path.split('/').pop(), path, depth, open: !!open });
+const C = (path, depth) => ({ kind: 'cat', name: path.split('/').pop(), path, depth });
+const ROWS = (openSet) => [
+  { kind: 'root', name: 'hote', path: 'hote', depth: 0 },
+  C('b/alpha', 1), P('b/alpha/p1', 2, openSet.has('p1')), P('b/alpha/p2', 2, openSet.has('p2')), P('b/alpha/p3', 2, openSet.has('p3')),
+  C('b/beta', 1), P('b/beta/q1', 2, openSet.has('q1')), P('b/beta/q2', 2, openSet.has('q2')),
+  C('b/vide', 1),
+  C('b/mere', 1), C('b/mere/fille', 2), P('b/mere/fille/r1', 3, openSet.has('r1')), P('b/mere/r2', 2, openSet.has('r2')),
+];
+const draw = (openSet) => { base.S.snap = { rows: ROWS(openSet) }; visible = null; renderTree(); };
+const catRow = (name) => find(tree, (n) => /\brow\b/.test(n.className) && /\bcat\b/.test(n.className) && n.children.some((c) => c.className === 'name' && c.text() === name))[0];
+const counter = (name) => { const r = catRow(name); assert.ok(r, 'ligne de catégorie ' + name + ' absente'); const c = find(r, (n) => /\bcatcount\b/.test(n.className || ''))[0]; return c ? c.text().trim() : null; };
+check('plusieurs catégories : (ouverts/total) correct', () => { draw(new Set(['p1', 'p3', 'q1'])); assert.strictEqual(counter('alpha'), '(2/3)'); assert.strictEqual(counter('beta'), '(1/2)'); });
+check('catégorie sans projet ouvert : (0/t)', () => { draw(new Set()); assert.strictEqual(counter('alpha'), '(0/3)'); assert.strictEqual(counter('beta'), '(0/2)'); });
+check('catégorie sans aucun projet : (0/0), toujours affiché', () => { draw(new Set()); assert.strictEqual(counter('vide'), '(0/0)'); });
+check('tous ouverts : (t/t)', () => { draw(new Set(['q1', 'q2'])); assert.strictEqual(counter('beta'), '(2/2)'); });
+check('mise à jour en direct : un projet s\'ouvre puis se ferme', () => { draw(new Set(['p1'])); assert.strictEqual(counter('alpha'), '(1/3)'); draw(new Set(['p1', 'p2'])); assert.strictEqual(counter('alpha'), '(2/3)'); draw(new Set(['p2'])); assert.strictEqual(counter('alpha'), '(1/3)'); draw(new Set()); assert.strictEqual(counter('alpha'), '(0/3)'); });
+check('l\'ouverture d\'un projet ne change que le compteur de SA catégorie', () => { draw(new Set()); const before = counter('beta'); draw(new Set(['p1'])); assert.strictEqual(counter('beta'), before); });
+check('catégorie imbriquée : la mère compte ses descendants, la fille les siens', () => { draw(new Set(['r1', 'r2'])); assert.strictEqual(counter('fille'), '(1/1)'); assert.strictEqual(counter('mere'), '(2/2)'); draw(new Set(['r1'])); assert.strictEqual(counter('mere'), '(1/2)'); });
+check('masquage / repli : le compteur est calculé sur TOUTES les lignes, pas sur les lignes visibles', () => {
+  base.S.snap = { rows: ROWS(new Set(['p1', 'p2'])) }; visible = base.S.snap.rows.filter((r) => r.kind === 'cat'); renderTree(); // catégories repliées : aucun projet visible
+  assert.strictEqual(counter('alpha'), '(2/3)'); assert.strictEqual(counter('beta'), '(0/2)');
+  visible = [base.S.snap.rows.find((r) => r.path === 'b/alpha'), base.S.snap.rows.find((r) => r.path === 'b/alpha/p1')]; renderTree(); // filtre : un seul projet visible
+  assert.strictEqual(counter('alpha'), '(2/3)');
+});
+check('les projets n\'ont pas de compteur ; la ligne « root » (admin) non plus', () => { draw(new Set(['p1'])); assert.strictEqual(find(tree, (n) => /\bcatcount\b/.test(n.className || '')).length, 5, 'un compteur par catégorie (5)'); assert.ok(!find(tree, (n) => /\bproject\b/.test(n.className || '') && find(n, (x) => /\bcatcount\b/.test(x.className || '')).length).length); });
+check('compteur grisé (classe dim) et séparé du nom : le nom reste seul dans son élément', () => { draw(new Set(['p1'])); const r = catRow('alpha'); const c = find(r, (n) => /\bcatcount\b/.test(n.className || ''))[0]; assert.ok(/\bdim\b/.test(c.className), 'classe dim absente'); assert.strictEqual(r.children.find((x) => x.className === 'name').text(), 'alpha'); });
+check('format « Nom (o/t) » : espace avant la parenthèse, aucune autre ponctuation', () => { draw(new Set(['p1'])); const c = find(catRow('alpha'), (n) => /\bcatcount\b/.test(n.className || ''))[0]; assert.ok(/^ \(\d+\/\d+\)$/.test(c.text()), JSON.stringify(c.text())); });
+check('catCounts : fonction pure, mêmes résultats sur deux appels', () => { const rows = ROWS(new Set(['p1'])); assert.strictEqual(JSON.stringify(catCounts(rows)), JSON.stringify(catCounts(rows))); assert.strictEqual(JSON.stringify(catCounts(rows)['b/alpha']), JSON.stringify({ o: 1, t: 3 })); });
+if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
