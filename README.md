@@ -754,6 +754,16 @@ Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
 
 Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
 
+## Évolutions v8.2.3
+
+- **Projet sans jeton claude** : case « Ne pas transmettre de jeton claude » par projet (boîte « Connexion claude », onglet
+  Exécution). Relancez `claude` puis `/login` dans le projet. Les identifiants `/login` restent partagés par l'identité.
+- **Jeton GitHub par projet** : prioritaire sur celui de l'identité, pour ce projet seulement (sans effet sur un projet de l'hôte).
+  Droits requis décrits dans la boîte : [`ng2/docs/configuration.md`](ng2/docs/configuration.md).
+- **Pastilles des teammates** : ○ déclaré, ● spawné, ● vert actif. Le launcher impose `teammateMode` à `tmux` dans les
+  réglages claude de chaque identité ; l'effet se voit à la prochaine création de team (pas pour les teammates in-process).
+- **Carte de consommation** : la ligne « Données de … » reste fixe au-dessus des barres.
+
 ## Évolutions v8.2.1
 
 - **Carte Team et Projet « géré par template »** : même affichage projet ouvert ou fermé (version du template, à jour

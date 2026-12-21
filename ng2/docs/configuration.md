@@ -950,13 +950,17 @@ Sur le launcher de cluster, chaque utilisateur gère ses projets sur ses propres
   expiration) s'affiche, sa valeur jamais. Le jeton est injecté dans les sessions de vos projets : `gh`, `git` https et les
   milestones fonctionnent. Si `gh` manque dans l'image, ou si tmux est antérieur à 3.2, un bandeau orange le signale et le projet
   s'ouvre quand même. Le mode `oauth` exige une GitHub App installée sur vos dépôts.
+  **Jeton propre à un projet** (boîte « Jeton GitHub » des réglages du projet, #430) : il est prioritaire sur celui de l'identité
+  pour ce projet seulement ; sans effet sur un projet de l'hôte. Droits : fine-grained avec Contents, Issues, Pull requests,
+  Actions en lecture/écriture, Metadata en lecture (Commit statuses et `read:org` facultatifs) ; classique avec `repo` et `workflow`.
 - **Milestones** : la carte d'un projet lit les milestones, issues et PR ouvertes et la dernière release de son dépôt `github.com`
   (API GitHub, avec votre jeton). Sans jeton, la carte le dit.
 - **Consommation claude** : une seule par utilisateur, lue par le launcher avec le même affichage que l'administrateur. Elle
   demande un jeton créé par `claude setup-token` sur votre poste, à coller dans **Mes paramètres › Launcher › Consommation**.
   Le jeton est vérifié, jamais réaffiché, et rangé dans votre coffre **en clair**. Une alerte signale un jeton vieux de 11 mois.
   - **Attention** : ce jeton est fourni à **toutes** vos sessions de projet (`CLAUDE_CODE_OAUTH_TOKEN`), sur tous vos backends.
-    Un dépôt cloné malveillant peut donc l'utiliser. Ne le collez qu'en le sachant. Un jeton par projet est reporté.
+    Un dépôt cloné malveillant peut donc l'utiliser. Ne le collez qu'en le sachant. Pour un projet précis, la case
+    « Ne pas transmettre de jeton claude » (boîte « Connexion claude », onglet Exécution) l'exclut ; relancez `claude` puis `/login`.
   - Sans jeton, la session s'ouvre quand même et claude demande `/login`.
   - **Administrateur** : la même boîte et le même jeton, rangés dans votre coffre de compte. La consommation affichée reste celle
     des identifiants du hub (`/login`) même si vous collez un jeton ; le jeton sert à l'injection dans vos sessions en conteneur.

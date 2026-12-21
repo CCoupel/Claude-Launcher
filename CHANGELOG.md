@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
+## [8.2.3] — hotfix, non publié
+
+### Added
+
+- **Projet sans jeton claude (#429)** : case par projet « Ne pas transmettre de jeton claude », dans la boîte « Connexion
+  claude » (onglet Exécution). Le projet ne reçoit alors aucun jeton, et claude propose `/login` (utile pour l'extension
+  Chrome, qui exige une connexion claude.ai). Après avoir coché la case, relancez `claude` puis `/login` dans le projet.
+  Les identifiants `/login` sont partagés par tous les projets de l'identité.
+- **Jeton GitHub propre à un projet (#430)** : un jeton GitHub enregistré pour un projet est prioritaire sur celui de
+  l'identité, pour ce projet seulement. Sans effet sur un projet de l'hôte. La boîte « Jeton GitHub » décrit les droits requis :
+  - fine-grained : Contents, Issues, Pull requests, Actions en lecture/écriture, Metadata en lecture ; Commit statuses et
+    `read:org` facultatifs ;
+  - classique : `repo` et `workflow`.
+
+### Changed
+
+- **Pastilles d'état des teammates à trois états (#433)** : ○ gris = déclaré, ● plein = spawné, ● vert = actif (même
+  source que la v7.2 : `isActive`). Le launcher impose `teammateMode` à `tmux` dans le `settings.json` de claude de chaque
+  identité (les autres clés sont conservées). L'effet se voit à la prochaine création de team. Les teammates in-process ne
+  passent jamais au vert.
+
+### Fixed
+
+- **Ligne « Données de … » fixe (#432)** : la ligne d'horodatage des consommations reste au-dessus des barres ; les cartes
+  ne se décalent plus quand l'état change.
+
 ## [8.2.2] — publié 2026-12-19
 
 ### Fixed
