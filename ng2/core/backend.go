@@ -450,7 +450,8 @@ type BackendConf struct {
 	vault string
 	// image du compagnon de fichiers (v7.2.0) : defaults.image de l'utilisateur (posée par Space.LoadBackends) ; vide : image par défaut de la plateforme
 	CompanionImg string
-	uid          string // espace de l'utilisateur propriétaire (« github-<id> ») : étiquette cl.user, condensé des noms d'objets
+	uid          string      // espace de l'utilisateur propriétaire (« github-<id> ») : étiquette cl.user, condensé des noms d'objets
+	sec          *SecProfile // droits du conteneur d'un projet (#436) : profil effectif de l'identité, posé par Identity.LoadBackends ; nil : base (jamais lu depuis un fichier de l'utilisateur)
 }
 
 // RunAsConf : « run_as: {uid, gid} » d'un backend d'utilisateur — entiers de 1 à 4294967294 (root jamais).

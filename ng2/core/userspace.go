@@ -116,6 +116,7 @@ func (s Identity) LoadBackends() ([]BackendConf, error) {
 		seen[c.Name] = true
 	}
 	out := append([]BackendConf(nil), plat...)
+	s.applySecurity(out) // droits des conteneurs (#436) : profil effectif de cette identité, après la copie de la plateforme
 	for i := range out { // backend de la plateforme vu par CETTE identité : ses projets, ses objets (cl.user), son compagnon ; le coffre reste celui du backend (pas de drapeau « utilisateur »)
 		out[i].uid = s.ID
 		for j := range out[i].Mates { // les autres backends du pool sont copiés à part : même identité
@@ -206,6 +207,7 @@ func (s Identity) loadOwnBackends() ([]BackendConf, error) {
 	for i := range out { // pools (#285) : les autres backends du pool sont ceux de l'UTILISATEUR (son coffre, son uid), pas des copies sans identité
 		out[i].Mates = nil
 	}
+	s.applySecurity(out) // droits des conteneurs (#436) : profil effectif de l'identité, avant la liaison du pool (les semblables le portent aussi)
 	linkMates(out)
 	return out, nil
 }

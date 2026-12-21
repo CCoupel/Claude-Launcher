@@ -156,6 +156,8 @@ func (s Identity) TestBackend(e BackendEntry) []TestStep {
 		}
 	}
 	b.user, b.vault, b.uid = true, s.VaultDir(), s.ID // l'identité de l'utilisateur : les plafonds de ses appels de pool sont les siens (#285)
+	p := EffectiveSecurity(s.ID)                      // droits des conteneurs (#436)
+	b.sec = &p
 	steps := []TestStep{userStep("déclaration", true, "", "")}
 	shared := TestStep{Label: "avertissement", Warn: true, Detail: SharedBackendWarning}
 	if w := PlatformShareWarning(e.Type, e.Namespace, e.PVC, e.Volume); w != "" { // I2 : partage avec la plateforme, dit sans refus
