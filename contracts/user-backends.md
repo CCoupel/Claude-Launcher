@@ -1923,8 +1923,9 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   reprise d'un déplacement) ; jamais écrasé à destination.
 - **Méthodes** (§11) : `projectGithubTokenStatus`, `projectGithubTokenSet`, `projectGithubTokenDelete` ; audit `user.vault.set|delete {kind: github-project, project}`.
 - **Descriptif des droits** — affiché dans la saisie du jeton GitHub de l'utilisateur (Mes paramètres) ET dans celle du projet : jeton *fine-grained* (Resource owner
-  = compte ou organisation du dépôt ; Repository access = les dépôts concernés) ; **Read and write** : Contents, Issues, Pull requests, Actions ; **Read-only** :
-  Metadata (obligatoire) ; lien https://github.com/settings/personal-access-tokens/new ; jeton classique : `repo` + `workflow`.
+  = compte ou organisation du dépôt ; Repository access = les dépôts concernés) ; **Read and write** : Contents, Issues, Pull requests, Actions, Workflows (pour pousser
+  `.github/workflows/**`) ; **Read-only** : Metadata (obligatoire), Commit statuses (facultatif, `gh pr checks`) ; facultatif : `read:org` (classique) / Members : Read
+  (organisation) seulement si les agents listent une organisation avec `gh` ; lien https://github.com/settings/personal-access-tokens/new ; jeton classique : `repo` + `workflow`.
 
 ### Connexion de claude dans la session **[NEW #286, LOT-4]**
 
@@ -2350,7 +2351,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 | `projectClaudeTokenStatus` **[NEW v8.1.0, #287]** | user, admin (projet de son espace) | `{path}` → `{set, sha256, since, source: "project"\|"user"\|"hub"\|"none", unreadable?: bool}` : `source` = source effective à la prochaine ouverture (§8 « Jeton claude propre à un projet ») ; jamais de valeur |
 | `projectClaudeTokenSet` / `projectClaudeTokenDelete` **[NEW v8.1.0, #287]** | user, admin | `{path, token}` / `{path}` → vérifié comme `claudeTokenSet`, écrit chiffré, propagé aux sessions du seul projet ; `{ok, since}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set\|delete {kind: claude-project, project}` |
 | `projectClaudeNoTokenSet` **[NEW v8.2.3]** | user, admin | `{path, on}` → `{ok, noToken}` ; pose/retire le marqueur « aucun jeton » (§8) ; coché : jeton propre supprimé ; session du projet : `set-environment -r` ; audit `user.vault.notoken-set\|notoken-unset` |
-| `projectGithubTokenStatus` **[NEW v8.2.3]** | user, admin (projet de son espace) | `{path}` → `{set, sha256?, login?, expires?, source: "project"\|"user"\|"none", unreadable?}` ; jamais de valeur |
+| `projectGithubTokenStatus` **[NEW v8.2.3]** | user, admin (projet de son espace) | `{path}` → `{set, sha256?, login?, expires?, source: "project"\|"user"\|"none", unreadable?, host?: true}` ; `host` = projet de l hôte : jeton propre sans effet (l interface le dit) ; jamais de valeur |
 | `projectGithubTokenSet` / `projectGithubTokenDelete` **[NEW v8.2.3]** | user, admin | `{path, token}` / `{path}` → vérifié par `GET /user`, écrit chiffré, propagé à la session du seul projet ; `{ok, login, expires?}` ou `{ok:false, msg}` ; plafond des dépôts (60/min) ; audit `user.vault.set\|delete {kind: github-project, project}` |
 | `userList` **[REMOVED v8.1.0]** | — | remplacée par `accountList` (`accounts.md` §5) |
 

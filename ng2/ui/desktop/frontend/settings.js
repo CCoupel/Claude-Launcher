@@ -2870,9 +2870,10 @@ function ghRightsHelp() {
   const ul = el('ul', '');
   for (const t of [
     'Type : jeton « fine-grained » (recommandé) — Resource owner : le compte ou l\'organisation du dépôt ; Repository access : les dépôts concernés.',
-    'Repository permissions — Read and write : Contents, Issues, Pull requests, Actions.',
-    'Repository permissions — Read-only : Metadata (obligatoire, ajouté automatiquement).',
+    'Repository permissions — Read and write : Contents, Issues, Pull requests, Actions, Workflows (Workflows : nécessaire pour pousser .github/workflows/**).',
+    'Repository permissions — Read-only : Metadata (obligatoire, ajouté automatiquement) ; Commit statuses (facultatif : gh pr checks).',
     'Jeton classique (« classic ») : cocher repo et workflow.',
+    'Facultatif : read:org (classique) ou Members : Read (organisation), seulement si vos agents listent une organisation avec gh.',
   ]) ul.appendChild(el('li', '', t));
   d.appendChild(ul);
   const p = el('div', '');
@@ -2911,6 +2912,8 @@ function pjGithubBox() {
   if (!C.st) { body.appendChild(el('div', 'fe err', '✗ Jeton GitHub du projet : lecture impossible : ' + (C.err || 'erreur'))); return box(); }
   if (C.st.ok === false) { body.appendChild(el('div', 'fe err', '✗ Jeton GitHub du projet : ' + String(C.st.msg || 'lecture refusée'))); return box(); }
   const st = C.st, src = PJGH_SRC[st.source] ? st.source : (st.set ? 'project' : 'none');
+  const onHost = !!st.host || String(C.path).startsWith('host/'); // projet de l'hôte : le jeton propre n'est pas appliqué (hotfix v8.2.3)
+  if (onHost) body.appendChild(el('div', 'fe err pjgh-host', 'Sans effet pour un projet de l\'hôte : ses sessions ne reçoivent pas ce jeton (utilise un projet de conteneur, ou le jeton de Mes paramètres).'));
   const w = el('span', 'stfont secwrap');
   const i = el('input', 'stin'); i.id = 'pjf-github-token'; i.type = 'password'; i.autocomplete = 'off'; i.spellcheck = false;
   i.placeholder = st.set ? 'saisir pour remplacer' : 'colle un jeton GitHub propre à ce projet';

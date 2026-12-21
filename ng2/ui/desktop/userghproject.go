@@ -39,6 +39,9 @@ func (u *userSpace) effectiveGithubToken(backend, cat, nm string) string {
 func (u *userSpace) projectGithubStatus(backend, cat, nm string) map[string]any {
 	info, err := u.sp.ProjectPatStatus(backend, cat, nm)
 	out := map[string]any{"set": info.Set, "source": "none"}
+	if _, isHost := u.hostProjectDir(backend, cat, nm); isHost {
+		out["host"] = true // projet de l'hôte : le jeton propre est sans effet (hotfix v8.2.3)
+	}
 	if info.Set {
 		out["source"], out["sha256"] = "project", info.SHA256
 		if info.Login != "" {
