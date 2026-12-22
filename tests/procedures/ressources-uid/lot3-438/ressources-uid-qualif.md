@@ -136,7 +136,7 @@ Tests Go et node : `cd ng2 && go test ./core -run '438|RS5|RS6|P7|ChownBudget|Ch
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Avant la migration, dans le dossier du projet (hôte, en root) : `touch a.txt autre.txt racine.txt` ; `chown 2000:2000 a.txt` ; `chown 3000:3000 autre.txt` ; `chown 0:0 racine.txt` ; `ln -s /etc/hostname lien` ; `ls -ln` | Propriétaires 2000, 3000, 0 ; lien vers un fichier hors périmètre (`/etc/hostname`, propriétaire root) | | |
+| 1 | Avant la migration, dans le dossier du projet (hôte, en root) : `touch a.txt autre.txt racine.txt` ; `chown 2000:2000 a.txt` ; `chown 3000:3000 autre.txt` ; `chown 0:0 racine.txt` ; `ln -s /etc/hostname lien` ; `chown -h 2000:2000 lien` ; `ls -ln` | Propriétaires 2000, 3000, 0 ; lien (propriétaire 2000) vers un fichier hors périmètre (`/etc/hostname`, propriétaire root) | | |
 | 2 | Changer l'uid 2000 → 1000 (scénario 5), arrêter les autres projets, Ouvrir `cat/p4` ; `ls -ln` sur les mêmes fichiers | `a.txt` = 1000:1000 ; `autre.txt` toujours 3000:3000 ; `racine.txt` toujours 0:0 (`--from` effectif) | | |
 | 3 | `stat -c '%u:%g %N' lien` puis `stat -c %u /etc/hostname` | Le lien lui-même est passé à 1000 (`-h`) ; `/etc/hostname` reste à root : la cible hors périmètre n'est pas suivie | | |
 | 4 | Journal de démarrage | Phase « propriétaire » avec avancement, sans erreur | | |
