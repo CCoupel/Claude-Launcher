@@ -39,7 +39,7 @@ func (u *userSpace) userResourcesInfo() (any, error) {
 	}
 	out["defaults"] = defs
 	pu, pg := core.UserRunAs()
-	out["platform"] = map[string]any{"container": resSetJSON(core.ResSet{Ctr: core.DefaultContainerRaw()}), "run_as": map[string]any{"uid": pu, "gid": pg}}
+	out["platform"] = map[string]any{"pod": resSetJSON(core.ResSet{Pod: core.DefaultPodSimple()})["pod"], "container": resSetJSON(core.ResSet{Ctr: core.DefaultContainerRaw()})["container"], "run_as": map[string]any{"uid": pu, "gid": pg}}
 	if u.sp.HubRunAsLocked() {
 		out["runAsLocked"] = "hub" // P7 : l'uid de l'identité du hub est celui du chart
 	}
@@ -77,7 +77,7 @@ func (u *userSpace) userResourcesInfo() (any, error) {
 					ru := fmt.Sprintf("%d:%d", uid, gid)
 					if p.Restart != nil {
 						for _, c := range p.Restart.Changes {
-							if c.Field == "run_as" {
+							if c.Field == "runAs" {
 								ru = c.From
 							}
 						}

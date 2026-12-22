@@ -47,7 +47,7 @@ func TestRestart438NoticeParCause(t *testing.T) {
 	}
 	// lecture des valeurs propres impossible : seul l'uid peut être dit, jamais une notice sur un doute
 	e.B.usr = nil
-	if n := e.restartNoticeOf(resApplied{UID: "2000-2000"}, ResSet{}, false); n != nil && len(n.Changes) > 0 && n.Changes[0].Field != "run_as" {
+	if n := e.restartNoticeOf(resApplied{UID: "2000-2000"}, ResSet{}, false); n != nil && len(n.Changes) > 0 && n.Changes[0].Field != "runAs" {
 		t.Errorf("doute sur les valeurs propres : aucune notice de ressource, obtenu %+v", n)
 	}
 }

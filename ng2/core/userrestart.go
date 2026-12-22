@@ -48,7 +48,7 @@ func (e Engine) restartNoticeOf(ap resApplied, j ResSet, jOK bool) *RestartNotic
 				c = "user"
 			}
 			causes[c] = true
-			changes = append(changes, ResChange{Field: f, From: from[f], To: to[f]})
+			changes = append(changes, ResChange{Field: ResUIKey(f), From: from[f], To: to[f]})
 		}
 	}
 	au, ag, ok := parseUIDLabel(ap.UID)
@@ -57,7 +57,7 @@ func (e Engine) restartNoticeOf(ap resApplied, j ResSet, jOK bool) *RestartNotic
 	}
 	if wu, wg := e.B.runAs(); au != wu || ag != wg {
 		causes["owner"] = true
-		changes = append(changes, ResChange{Field: "run_as", From: fmt.Sprintf("%d:%d", au, ag), To: fmt.Sprintf("%d:%d", wu, wg)})
+		changes = append(changes, ResChange{Field: "runAs", From: fmt.Sprintf("%d:%d", au, ag), To: fmt.Sprintf("%d:%d", wu, wg)})
 	}
 	if len(changes) == 0 {
 		return nil
