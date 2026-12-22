@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
-## [8.2.4] — non publié
+## [8.2.4] — publié 2026-12-22
 
 Cette version inclut le contenu prévu pour 8.2.3, non publiée (#429, #430, #432, #433) : la 8.2.3 n'a jamais été livrée, son tag est supprimé.
 

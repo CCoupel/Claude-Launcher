@@ -1,6 +1,6 @@
 # Release v8.2.4 - Droits des conteneurs, uid et ressources par identité, et jetons par projet
 
-**Date** : à fixer à la publication en production
+**Date** : 2026-12-22
 
 La 8.2.4 réunit deux versions : la 8.2.3, un hotfix jamais publié (son tag est supprimé), et les nouveautés de la 8.2.4.
 Les points de la 8.2.3 sont repris ici.
