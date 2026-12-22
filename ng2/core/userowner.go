@@ -71,24 +71,35 @@ func (e Engine) uidCacheKey(obj string) string {
 // invalidateUID : l'uid appliqué à l'objet vient de changer (patch, recréation).
 func (e Engine) invalidateUID(obj string) { uidCache.Delete(e.uidCacheKey(obj)) }
 
-// execUID : uid:gid d'exécution (exec, terminaux, opérations) d'un projet = celui APPLIQUÉ à son objet, jamais l'uid désiré (RS4). Illisible : l'uid du backend.
-func (e Engine) execUID(obj string) (uid, gid int64) {
+// execUID : uid:gid d'exécution (exec, terminaux, opérations) d'un projet = celui APPLIQUÉ à son objet, jamais l'uid désiré (RS4). Illisible : ok faux (I1), jamais l'uid désiré.
+func (e Engine) execUID(obj string) (uid, gid int64, ok bool) {
 	if !e.B.owned() || obj == "" {
-		return e.B.runAs()
+		u, g := e.B.runAs()
+		return u, g, true
 	}
 	k := e.uidCacheKey(obj)
 	if v, ok := uidCache.Load(k); ok {
 		if c := v.(uidCacheEntry); time.Now().Before(c.exp) {
-			return c.uid, c.gid
+			return c.uid, c.gid, true
 		}
 	}
 	u, g, ok := e.appliedUID(obj)
 	if !ok {
-		return e.B.runAs()
+		if execUIDFallbackForTests {
+			u, g := e.B.runAs()
+			return u, g, true
+		}
+		return -1, -1, false // jamais un repli sur l'uid désiré : l'appelant échoue de façon nommée (I1)
 	}
 	uidCache.Store(k, uidCacheEntry{u, g, time.Now().Add(5 * time.Second)})
-	return u, g
+	return u, g, true
 }
+
+// execUIDFallbackForTests : tests seulement (TestMain) — repli sur l'uid désiré quand aucun objet n'est lisible. Jamais vrai en production (I1).
+var execUIDFallbackForTests bool
+
+// errUIDUnreadable : l'uid appliqué à un projet n'a pas pu être lu (I1) — les commandes qui en dépendent échouent avec ce message plutôt que de s'exécuter sous l'uid désiré.
+const errUIDUnreadable = "utilisateur appliqué au conteneur illisible : réessaie dans un instant (aucune commande n'est lancée sous un autre utilisateur)"
 
 // ownerHolders : les projets EN MARCHE de cette identité sur ce backend (hors obj) dont l'uid appliqué diffère de (uid, gid). ok faux : lecture impossible.
 func (e Engine) ownerHolders(obj string, uid, gid int64) (names []string, ok bool) {

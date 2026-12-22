@@ -67,22 +67,24 @@ if [ -n "$pv" ]; then
   CT="${CL_CHOWN_TIMEOUT:-900}"; case "$CT" in ''|*[!0-9]*) CT=900 ;; esac
   TC=""; if hash timeout >/dev/null 2>&1; then TC="timeout $CT"; fi
   PU=${pv%%:*}; PG=${pv##*:}
-  clchown() { rm -f "$K/chown.err"; if ! chown --help 2>&1 | grep -qi busybox; then $TC chown -R -h --from="$PU:$PG" "$U:$G" "$1" 2>"$K/chown.err"; else $TC find "$1" -user "$PU" -group "$PG" -exec chown -h "$U:$G" {} + 2>"$K/chown.err"; fi; }
+  clphase() { rm -f "$K/phase"; (set -C; printf '%s' "$1" > "$K/phase") 2>/dev/null; }
+  clchown() { rm -f "$K/chown.err"; (set -C; : > "$K/chown.err") 2>/dev/null || { echo "Le stockage : le journal du changement de propriétaire n'a pas pu être créé ($K/chown.err)" >&2; exit 1; }; if ! chown --help 2>&1 | grep -qi busybox; then $TC chown -R -h --from="$PU:$PG" "$U:$G" "$1" 2>"$K/chown.err"; else $TC find "$1" -user "$PU" -group "$PG" -exec chown -h "$U:$G" {} + 2>"$K/chown.err"; fi; }
   clownfail() { if [ "$1" = 124 ]; then echo "Le stockage : changement de propriétaire interrompu après $((CT/60)) min : rouvre le projet pour continuer (la reprise est automatique)" >&2; else echo "Le stockage : le stockage refuse le changement de propriétaire : remets l'ancien utilisateur ($pv) ou change le propriétaire sur le serveur de fichiers (détail : $K/chown.err)" >&2; fi; exit 1; }
   if [ -n "$migrate" ]; then
-    printf owner > "$K/phase" 2>/dev/null
+    clphase owner
     clchown /space/.claude; rc=$?
     [ "$rc" = 0 ] || clownfail "$rc"
     mkdir -p $D/.claude && rm -f "$M" && (set -C; printf '%s' "$U:$G" > "$M") && chown -h "$U:$G" $D/.claude "$M" && cur="$U:$G"
+    [ "$cur" = "$U:$G" ] || { echo "Le stockage : le marqueur de propriétaire n'a pas pu être écrit après le changement de propriétaire : rouvre le projet pour reprendre (aucun autre fichier n'est modifié)" >&2; exit 1; }
   fi
   PJD=$(pwd)
   if [ "$cur" = "$U:$G" ]; then case "$PJD" in /space|/space/*)
     PMK="$PJD/.claude-launcher/owner"; [ -L "$PMK" ] && rm -f "$PMK"
     if [ "$(cat "$PMK" 2>/dev/null)" != "$U:$G" ]; then
-      printf owner > "$K/phase" 2>/dev/null
+      clphase owner
       clchown "$PJD"; rc=$?
       [ "$rc" = 0 ] || clownfail "$rc"
-      [ -L "$PJD/.claude-launcher" ] || { mkdir -p "$PJD/.claude-launcher" && printf '%s' "$U:$G" > "$PMK" && chown -h "$U:$G" "$PJD/.claude-launcher" "$PMK"; } 2>/dev/null
+      [ -L "$PJD/.claude-launcher" ] || { mkdir -p "$PJD/.claude-launcher" && rm -f "$PMK" && (set -C; printf '%s' "$U:$G" > "$PMK") && chown -h "$U:$G" "$PJD/.claude-launcher" "$PMK"; } 2>/dev/null
     fi ;; esac
   fi
 fi

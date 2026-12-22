@@ -277,7 +277,14 @@ func UserPodName(name string) string {
 // userExecArgv : exec dans le conteneur d'un projet d'utilisateur, TOUJOURS sous l'uid du traitement. docker/podman : « exec --user=<uid>:<gid> » ;
 // k8s : « kubectl exec … -- setpriv … env … <argv> » (positionnel, aucun shell, aucun repli sur su ni sur --init-groups).
 func (e Engine) userExecArgv(name string, tty bool, argv ...string) []string {
-	uid, gid := e.execUID(strings.TrimSuffix(name, "-0")) // #438 (RS4) : l'uid APPLIQUÉ à l'objet, jamais l'uid désiré
+	uid, gid, uok := e.execUID(strings.TrimSuffix(name, "-0")) // #438 (RS4) : l'uid APPLIQUÉ à l'objet, jamais l'uid désiré
+	if !uok { // I1 : illisible → la commande échoue avec un message nommé (rien ne s'exécute sous un autre uid)
+		fail := []string{"sh", "-c", "echo '" + errUIDUnreadable + "' >&2; exit 1"}
+		if e.B.K8s() {
+			return e.kubectl(append([]string{"exec", UserPodName(name), "-c", "main", "--"}, fail...)...)
+		}
+		return e.cli(append([]string{"exec", name}, fail...)...)
+	}
 	if e.B.K8s() {
 		a := []string{"exec", "-i"}
 		if tty {
@@ -329,7 +336,10 @@ func bootHash(script string) string {
 // script courant) ? running : il a un pod / conteneur en marche (k8s : réplique ≠ 0 ; docker/podman : State.Running). ok faux : illisible (jamais de mise à niveau sur un doute).
 func (e Engine) userBootOutdated(obj string) (outdated, running, ok bool) {
 	if e.B.K8s() {
-		uid, gid := e.execUID(obj) // #438 : le script de l'uid APPLIQUÉ à l'objet (un changement d'uid se traite par applyUserOwner, pas comme une définition périmée)
+		uid, gid, uok := e.execUID(obj) // #438 : le script de l'uid APPLIQUÉ à l'objet (un changement d'uid se traite par applyUserOwner, pas comme une définition périmée)
+		if !uok {
+			return false, false, false
+		}
 		want := bootHash(UserBootstrapScript(int(uid), int(gid)))
 		out, err := e.output(e.kcmd("get", "statefulset", obj, "-o", `jsonpath={.metadata.annotations.cl\.boot}|{.spec.replicas}|{.spec.template.metadata.labels.cl\.boot}`), 256)
 		if err != nil {
@@ -358,7 +368,10 @@ func bootVersionNum() int { n, _ := strconv.Atoi(userBootVersion); return n }
 
 // patchUserBootstrap (k8s) : le gabarit du StatefulSet reçoit le script courant, le label cl.boot et allowPrivilegeEscalation: true (sudo, #330). Rend vrai si le patch est appliqué.
 func (e Engine) patchUserBootstrap(obj string, log io.Writer) bool {
-	uid, gid := e.execUID(obj) // #438 : l'uid appliqué à l'objet (un autre uid : applyUserOwner)
+	uid, gid, uok := e.execUID(obj) // #438 : l'uid appliqué à l'objet (un autre uid : applyUserOwner)
+	if !uok {
+		return false
+	}
 	script := UserBootstrapScript(int(uid), int(gid))
 	want := bootHash(script)
 	patch, _ := json.Marshal(map[string]any{

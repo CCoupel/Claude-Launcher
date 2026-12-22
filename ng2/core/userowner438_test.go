@@ -19,6 +19,12 @@ type ownerRun struct {
 
 func runOwnerScript(t *testing.T, prev, marker, projMarker, chownRC string) ownerRun {
 	t.Helper()
+	return runOwnerScriptPre(t, prev, marker, projMarker, chownRC, nil)
+}
+
+// runOwnerScriptPre : comme runOwnerScript, pre(dir) prépare le dossier (liens, droits) avant l'exécution.
+func runOwnerScriptPre(t *testing.T, prev, marker, projMarker, chownRC string, pre func(dir string)) ownerRun {
+	t.Helper()
 	unixOnly(t)
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
@@ -40,6 +46,9 @@ exit 0
 	}
 	if projMarker != "" {
 		_ = os.WriteFile(filepath.Join(proj, ".claude-launcher", "owner"), []byte(projMarker), 0o644)
+	}
+	if pre != nil {
+		pre(dir)
 	}
 	body := `D=` + dir + `; M=$D/.claude/.cl-owner; K=$D/mark; U=2000; G=2000
 cur=$(cat "$M" 2>/dev/null); own=""
@@ -157,5 +166,41 @@ func TestOwner438ZerosEnTeteRefuses(t *testing.T) {
 		if strings.Contains(r.chowns(), "-R") {
 			t.Errorf("CL_PREV_OWNER=%q : aucun chown -R attendu :\n%s", prev, r.chowns())
 		}
+	}
+}
+
+// F1 (sécurité LOT-3) : marqueur commun non inscriptible après la migration de .claude → refus nommé ; jamais de chown -R du projet sans --from.
+func TestOwner438F1MarqueurNonInscriptible(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root : les droits du dossier ne bloquent pas l'écriture")
+	}
+	r := runOwnerScriptPre(t, "3000:3000", "3000:3000", "", "0", func(dir string) { _ = os.Chmod(filepath.Join(dir, ".claude"), 0o555) })
+	defer os.Chmod(filepath.Join(r.dir, ".claude"), 0o755)
+	if r.code != 1 || !strings.Contains(r.out, "Le stockage : le marqueur de propriétaire n'a pas pu être écrit") {
+		t.Fatalf("refus nommé attendu (code %d) :\n%s", r.code, r.out)
+	}
+	for _, l := range strings.Split(r.chowns(), "\n") {
+		if strings.Contains(l, "-R") && !strings.Contains(l, "--from=") {
+			t.Errorf("chown -R sans --from : %s", l)
+		}
+	}
+	if strings.Contains(r.out, "FIN") {
+		t.Error("le script a continué après l'échec du marqueur")
+	}
+}
+
+// F2 (sécurité LOT-3) : un lien symbolique posé à la place d'un fichier écrit en root (marqueur de projet, chown.err, phase) n'est jamais suivi : la cible reste intacte.
+func TestOwner438F2LiensNonSuivis(t *testing.T) {
+	var victim string
+	r := runOwnerScriptPre(t, "3000:3000", "3000:3000", "", "0", func(dir string) {
+		victim = filepath.Join(dir, "victime")
+		_ = os.WriteFile(victim, []byte("intact"), 0o644)
+		proj := filepath.Join(dir, "PROJETS", "cat", "p", ".claude-launcher", "owner")
+		_ = os.Symlink(victim, proj)
+		_ = os.Symlink(victim, filepath.Join(dir, "mark", "chown.err"))
+		_ = os.Symlink(victim, filepath.Join(dir, "mark", "phase"))
+	})
+	if b, _ := os.ReadFile(victim); string(b) != "intact" {
+		t.Errorf("cible d'un lien modifiée : %q\n%s", b, r.out)
 	}
 }
