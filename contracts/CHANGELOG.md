@@ -4,6 +4,7 @@
 
 ## [20261222b] — v8.2.4 : ressources et uid/gid hérités de l'utilisateur (#438)
 
+- **[CHANGED]** `user-resources.md` §3, §6.1 : un projet créé en 8.2.4 porte l'étiquette `cl.res=1` (hérite de tout) ; `res` n'est écrit qu'à la première valeur propre (et non `{"v":1}` à la création).
 - **[NEW]** `user-resources.md` : niveaux plateforme → Mes paramètres → backend propre → projet, champ par champ, pour
   les ressources (k8s : demandes et limites CPU/mémoire, stockage éphémère ; docker/podman : cpus, memory, pids_limit,
   shm_size, gpus) et l'utilisateur (uid/gid : Mes paramètres ou backend, **jamais par projet** — écart à l'issue, §0 ;

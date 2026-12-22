@@ -124,7 +124,9 @@ Décision (P7) :
 - Champ `res` de `ProjectMeta` : annotation `cl.meta` (k8s), `.claude-launcher/state.json` (docker/podman, écrit par
   le compagnon quand le projet est arrêté) — même rangement que la couleur et la mise en page.
 - Forme : `{"v":1,"pod":{…},"container":{…}}`, **seulement les champs propres au projet** ; `{"v":1}` = le projet hérite
-  de tout. `res` absent = projet **non classé** (créé avant la v8.2.4) : §8.
+  de tout. `res` est écrit **à la première valeur propre** seulement ; à la création, l'objet porte l'étiquette
+  `cl.res=1` (« hérite de tout », étiquette de l'objet, jamais d'écriture dans l'état). `res` absent ET étiquette
+  `cl.res` absente = projet **non classé** (créé avant la v8.2.4) : §8.
 - Valeur lue validée à chaque usage (le fichier est inscriptible par la session, `sudo` compris) : champ invalide
   ignoré avec une ligne au journal. Aucun champ `run_as` (ignoré s'il est présent).
 
@@ -166,7 +168,8 @@ Décision (P7) :
 
 ### 6.1 Création
 
-Le projet est créé avec la valeur effective (§3) et `res: {"v":1}` (il hérite de tout). Aucune saisie de ressources à
+Le projet est créé avec la valeur effective (§3) et l'étiquette `cl.res=1` (il hérite de tout ; `res` n'est écrit qu'à
+la première valeur propre, §3). Aucune saisie de ressources à
 la création (inchangé).
 
 ### 6.2 Démarrage d'un projet arrêté
