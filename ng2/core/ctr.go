@@ -3,7 +3,6 @@ package core
 import (
 	"claude-launcher-ng2/internal/tun"
 	_ "embed"
-	"encoding/base64"
 	"fmt"
 	"io"
 	"os"
@@ -26,10 +25,7 @@ func bootstrapVars(proj string, env EnvSpec) string {
 	// identité et chemins vus du conteneur (pathmap.go ; Linux : ceux du launcher)
 	u := CtrUser()
 	home, name := u.Home, u.Name
-	setup := ""
-	if len(env.Setup) > 0 {
-		setup = base64.StdEncoding.EncodeToString([]byte(strings.Join(env.Setup, "\n") + "\n"))
-	}
+	setup, _ := encodeSteps(env.Setup) // #437 : un jeton par étape (§5.3)
 	skip := ""
 	if os.Getenv("CL_CTR_SKIP_CLAUDE") == "1" { // tests : claude factice posé par setup
 		skip = "1"
@@ -138,13 +134,16 @@ func (e Engine) OnStart(name, proj string, env EnvSpec) error {
 
 // OnStartTo : OnStart, sortie dans out (terminal de l'interface native).
 func (e Engine) OnStartTo(name, proj string, env EnvSpec, out io.Writer) error {
-	if len(env.OnStart) == 0 {
+	steps := VisibleSteps(env.OnStart)
+	if len(steps) == 0 {
 		return nil
 	}
 	fmt.Fprintf(out, "\n\033[1;36m▸ %s\033[0m\n", "étapes de démarrage (on_start : launcher, template, projet)")
-	script := "export PATH=\"$HOME/.local/bin:$PATH\"\ncd " + Shq(RemotePath(proj)) + "\n" + strings.Join(env.OnStart, "\n") + "\n"
-	if err := e.Exec(name, false, strings.NewReader(script), out, "bash", "-e", "-s"); err != nil {
-		return fmt.Errorf("on_start : %w", err)
+	for i, s := range steps {
+		fmt.Fprintf(out, "  on_start %d/%d : %s\n", i+1, len(steps), s.Label())
+		if err := e.Exec(name, false, nil, out, "sh", "-c", `export PATH="$HOME/.local/bin:$PATH"; `+OnStartStepScript, "sh", RemotePath(proj), s.Text()); err != nil {
+			return fmt.Errorf("on_start : %s%s", ScrubMessage(s.Label()), StepExitSuffix(err))
+		}
 	}
 	return nil
 }

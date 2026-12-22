@@ -241,7 +241,8 @@ var methodClass = map[string]Class{}
 // r1Methods : méthodes R1 par nature (configSave / configApply : R1 selon le fichier, ConfigKindR1 / AdminFieldsChanged).
 var r1Methods = map[string]bool{"configSave": true, "configApply": true, "backendSecretSet": true, "backendSecretDelete": true,
 	"backendKnownHostsSet": true, "relaunch": true, "login": true, "accountList": true, "accountDecide": true, "accountSetRole": true, "accountSetState": true,
-	"accountRevoke": true, "accountStopProjects": true, "accountForget": true, "accountSetLimits": true, "accountSetAllowPrivate": true}
+	"accountRevoke": true, "accountStopProjects": true, "accountForget": true, "accountSetLimits": true, "accountSetAllowPrivate": true,
+	"containerSecurityGet": true, "containerSecuritySetDefault": true, "containerSecuritySetIdentity": true}
 
 func init() {
 	for m := range r1Methods { // configSave / configApply : R1 ou projet selon le fichier ; classés « R1 » ici (échec fermé)
@@ -255,7 +256,7 @@ func init() {
 		methodClass[m] = ClassProject
 	}
 	for _, m := range []string{"init", "clientInfo", "diag", "tools", "newInfo", "projectMoveInfo", "projectDeleteInfo", "envTrustInfo", "projectBases",
-		"projectCategories", "configFiles", "configOpen", "configValidate", "configModel", "backendStates", "launcherInfo", "backendSecretGet", "githubTokenStatus", "claudeTokenStatus", "projectClaudeTokenStatus", "projectGithubTokenStatus"} {
+		"projectCategories", "configFiles", "configOpen", "configValidate", "configModel", "backendStates", "userResourcesInfo", "launcherInfo", "backendSecretGet", "githubTokenStatus", "claudeTokenStatus", "projectClaudeTokenStatus", "projectGithubTokenStatus"} {
 		methodClass[m] = ClassRead
 	}
 	for _, m := range []string{"termInput", "launchInput", "resizePane", "termResize", "termFocus", "termZoom", "termSync"} {

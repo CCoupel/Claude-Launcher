@@ -54,8 +54,8 @@ mounts: [{path: ../ro, ro: true}, {path: ../autre}]
 	}
 	eq("packages", e.Packages, []string{"jq", "gh", "apt:build-essential", "dnf:gcc", "ripgrep", "apk:x", "apt:libpq-dev"})
 	eq("pbm", e.PackagesByManager, map[string][]string(nil))
-	eq("setup", e.Setup, []string{"tpl-1", "tpl-2", "proj-1"})
-	eq("on_start", e.OnStart, []string{"tpl-start", "proj-start"})
+	eq("setup", StepTexts(e.Setup), []string{"tpl-1", "tpl-2", "proj-1"})
+	eq("on_start", StepTexts(e.OnStart), []string{"tpl-start", "proj-start"})
 	eq("watch", e.Watch, []string{"go.sum", "package-lock.json"})
 	eq("local", e.Local, []string{"node_modules"})
 	if len(e.Mounts) != 3 || e.Mounts[1].Path != "../ro" || e.Mounts[1].RO == nil || !*e.Mounts[1].RO {
@@ -65,8 +65,8 @@ mounts: [{path: ../ro, ro: true}, {path: ../autre}]
 		t.Fatal("hasEnv")
 	}
 	// avec le launcher : ses étapes d'abord
-	full := e.withLauncher(EnvSpec{Setup: []string{"launcher"}, raw: []byte("x")})
-	eq("setup complet", full.Setup, []string{"launcher", "tpl-1", "tpl-2", "proj-1"})
+	full := e.withLauncher(EnvSpec{Setup: StepsOf("launcher"), raw: []byte("x")})
+	eq("setup complet", StepTexts(full.Setup), []string{"launcher", "tpl-1", "tpl-2", "proj-1"})
 }
 
 // Template seul : suffit (image fournie), pas de prefer autorisé.

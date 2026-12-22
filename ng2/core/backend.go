@@ -50,10 +50,10 @@ type EnvSpec struct {
 	Packages          []string            `yaml:"packages"`
 	PackagesByManager map[string][]string `yaml:"packages_by_manager"` // obsolète : converti en Packages par parseEnvFile (puis nil)
 	Timeouts          EnvTimeouts         `yaml:"timeouts"`            // délais du démarrage d'un conteneur d'utilisateur (#328) ; sans effet chez l'admin
-	Setup             []string            `yaml:"setup"`
-	Watch             []string            `yaml:"watch"`    // fichiers dont le contenu change → setup rejoué
-	OnStart           []string            `yaml:"on_start"` // étapes rejouées à chaque démarrage du projet
-	Local             []string            `yaml:"local"`    // dossiers du projet privés au conteneur (masqués)
+	Setup             []Step              `yaml:"setup"`               // étapes (#437) : chaîne ou { name, run }, une étape = un shell
+	Watch             []string            `yaml:"watch"`               // fichiers dont le contenu change → setup rejoué
+	OnStart           []Step              `yaml:"on_start"`            // étapes rejouées à chaque démarrage du projet
+	Local             []string            `yaml:"local"`               // dossiers du projet privés au conteneur (masqués)
 	Mounts            []EnvMount          `yaml:"mounts"`
 	Prefer            string              `yaml:"prefer"`
 	Env               map[string]string   `yaml:"env"` // variables du projet (#285, Q3) : NOM: valeur, posées dans la session ; versionnées avec le dépôt : PAS de secret
@@ -110,6 +110,9 @@ func parseEnvFileStrict(b []byte, name string) (EnvSpec, error) {
 // (format canonique) selon le profil.
 func parseEnvFileP(b []byte, name string, profile PkgProfile) (EnvSpec, error) {
 	var e EnvSpec
+	if err := CheckStepsYAML(b); err != nil {
+		return e, fmt.Errorf("%s : %w", name, err)
+	}
 	if err := yaml.Unmarshal(b, &e); err != nil {
 		return e, fmt.Errorf("%s : %w", name, err)
 	}
@@ -251,8 +254,8 @@ func (e EnvSpec) withProject(p EnvSpec) EnvSpec {
 	e.pkgWarn = append(append([]string(nil), e.pkgWarn...), p.pkgWarn...)
 	e.pkgConverted = e.pkgConverted || p.pkgConverted
 	e.Timeouts = e.Timeouts.over(p.Timeouts)
-	e.Setup = append(append([]string(nil), e.Setup...), p.Setup...)
-	e.OnStart = append(append([]string(nil), e.OnStart...), p.OnStart...)
+	e.Setup = append(append([]Step(nil), e.Setup...), p.Setup...)
+	e.OnStart = append(append([]Step(nil), e.OnStart...), p.OnStart...)
 	e.Watch = union(e.Watch, p.Watch)
 	e.Local = union(e.Local, p.Local)
 	if len(p.Env) > 0 { // le projet l'emporte sur le template, pour un même nom
@@ -331,8 +334,8 @@ func (e EnvSpec) withLauncher(l EnvSpec) EnvSpec {
 	e.Packages = union(l.Packages, e.Packages)
 	e.pkgWarn = append(append([]string(nil), l.pkgWarn...), e.pkgWarn...)
 	e.pkgConverted = e.pkgConverted || l.pkgConverted
-	e.Setup = append(append([]string(nil), l.Setup...), e.Setup...)
-	e.OnStart = append(append([]string(nil), l.OnStart...), e.OnStart...)
+	e.Setup = append(append([]Step(nil), l.Setup...), e.Setup...)
+	e.OnStart = append(append([]Step(nil), l.OnStart...), e.OnStart...)
 	e.raw = append(append(append([]byte(nil), e.raw...), "\x00launcher\x00"...), l.raw...)
 	return e
 }
@@ -396,7 +399,7 @@ func (e EnvSpec) localKey() string {
 // rejouées au prochain démarrage, sans refaire tout le bootstrap.
 func (e EnvSpec) setupHash(proj string) string {
 	h := sha256.New()
-	h.Write([]byte(strings.Join(e.Setup, "\n")))
+	h.Write([]byte(StepsFingerprintText(e.Setup)))
 	for _, w := range e.Watch {
 		fmt.Fprintf(h, "\x00%s\x00", w)
 		if b, err := os.ReadFile(filepath.Join(proj, w)); err == nil {
@@ -450,7 +453,10 @@ type BackendConf struct {
 	vault string
 	// image du compagnon de fichiers (v7.2.0) : defaults.image de l'utilisateur (posée par Space.LoadBackends) ; vide : image par défaut de la plateforme
 	CompanionImg string
-	uid          string // espace de l'utilisateur propriétaire (« github-<id> ») : étiquette cl.user, condensé des noms d'objets
+	uid          string      // espace de l'utilisateur propriétaire (« github-<id> ») : étiquette cl.user, condensé des noms d'objets
+	prevOwner    string      // #438 : « <uid>:<gid> » appliqué jusque-là, posé par le launcher seulement pour UNE recréation après un changement d'uid (CL_PREV_OWNER) ; jamais lu d'un fichier
+	usr          *UserRes    // niveau U (#438) : « defaults.resources » / « defaults.run_as » du backends.json de l'identité, posé par Identity.LoadBackends ; nil : rien (jamais lu depuis un autre fichier)
+	sec          *SecProfile // droits du conteneur d'un projet (#436) : profil effectif de l'identité, posé par Identity.LoadBackends ; nil : base (jamais lu depuis un fichier de l'utilisateur)
 }
 
 // RunAsConf : « run_as: {uid, gid} » d'un backend d'utilisateur — entiers de 1 à 4294967294 (root jamais).
@@ -508,6 +514,9 @@ type backendsFile struct {
 		BrowserServer *BrowserServer `yaml:"browser_server"`
 		// interface web servie par la fenêtre native (#163, desktopweb.go)
 		DesktopWeb *DesktopWeb `yaml:"desktop_web"`
+		// ressources et utilisateur des conteneurs hérités de l'identité (#438, niveau U) : lus à part (ParseUserDefaultsRes)
+		Resources map[string]any `yaml:"resources"`
+		RunAs     map[string]any `yaml:"run_as"`
 	} `yaml:"defaults"`
 	Hubs map[string]hubConf `yaml:"hubs"` // réglages par machine du launcher (hostname)
 }

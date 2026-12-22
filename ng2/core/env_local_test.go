@@ -55,7 +55,7 @@ func TestLocalKey(t *testing.T) {
 // pas avec un fichier non surveillé
 func TestSetupHashWatch(t *testing.T) {
 	proj := t.TempDir()
-	e := EnvSpec{Setup: []string{"npm ci"}, Watch: []string{"package-lock.json"}}
+	e := EnvSpec{Setup: StepsOf("npm ci"), Watch: []string{"package-lock.json"}}
 	h0 := e.setupHash(proj)
 	_ = os.WriteFile(filepath.Join(proj, "package-lock.json"), []byte("v1"), 0o644)
 	h1 := e.setupHash(proj)
@@ -66,7 +66,7 @@ func TestSetupHashWatch(t *testing.T) {
 	if h0 == h1 || h1 != h2 || h2 == h3 {
 		t.Errorf("empreintes : %s %s %s %s", h0, h1, h2, h3)
 	}
-	if (EnvSpec{Setup: []string{"a"}}).setupHash(proj) == (EnvSpec{Setup: []string{"b"}}).setupHash(proj) {
+	if (EnvSpec{Setup: StepsOf("a")}).setupHash(proj) == (EnvSpec{Setup: StepsOf("b")}).setupHash(proj) {
 		t.Error("setup changé, même empreinte")
 	}
 }

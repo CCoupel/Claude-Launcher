@@ -78,31 +78,11 @@ Aucun certificat n'est généré ni signé à la main : `openssl` ne sert qu'à 
 
 1. Sauvegarde : rien à sauvegarder côté PROD (aucun fichier de PROD n'est lu ni écrit). Le PVC est créé par l'installation
    (étape 3) ; après elle : `kubectl -n claude-qualif get pvc claude-projects-qualif` → `Bound` RWX sur `claude-qualif-pv`.
-2. Image candidate `v<X.Y.Z.a>` (tag **avec le « v »**, exigé par `build.sh`) construite **depuis le binaire candidat de BUILD**
-   (BORE : aucun recompilage, sa version est contrôlée), puis publiée dans le paquet ghcr **de QUALIF**
-   `ghcr.io/ccoupel/claude-launcher-qualif` — **jamais** dans `ghcr.io/ccoupel/claude-launcher` (PROD, écrit seulement par la CI au tag).
-   Bloc à lancer d'un seul tenant (sous-shell : `set -e`, garde avant envoi, identifiants en tmpfs, déconnexion et suppression même en cas
-   d'échec ; post-condition : aucun `PRIVATE/QUALIF/.ghcr-auth.json`) :
-   ```bash
-   (
-     set -euo pipefail
-     . .claude/agents/environments/qualif.env      # QUALIF_IMAGE, QUALIF_KUBECONFIG, QUALIF_VALUES_LOCAL
-     V=v<X.Y.Z.a>; C=build/candidate_v<X.Y.Z>
-     REF="$QUALIF_IMAGE:$V"
-     # garde : jamais le paquet de PROD
-     case "$REF" in ghcr.io/ccoupel/claude-launcher-qualif:*) ;; *) echo "ARRÊT : $REF n'est pas dans ghcr.io/ccoupel/claude-launcher-qualif" >&2; exit 1 ;; esac
-     OUT_DIR=$C SOURCE_BIN=$C/claude-launcher-ng2-${V#v} OCI_ARCHIVE=1 deploy/image/build.sh "$V"
-     # identifiants ghcr en mémoire (tmpfs /dev/shm), JAMAIS sur le partage ; déconnexion + suppression même en échec
-     A=$(mktemp -p /dev/shm claude-launcher-ghcr-XXXXXX.json) && echo '{}' > "$A"   # mktemp crée un fichier vide : JSON invalide pour buildah push
-     printf '{}' > "$A"                           # buildah exige un JSON valide, pas un fichier vide
-     trap 'sudo buildah logout --authfile "$A" ghcr.io >/dev/null 2>&1; sudo rm -f "$A"; test ! -e PRIVATE/QUALIF/.ghcr-auth.json' EXIT
-     (umask 077; gh auth token | sudo buildah login --authfile "$A" -u "$(gh api user --jq .login)" --password-stdin ghcr.io)
-     sudo buildah --storage-driver vfs push --authfile "$A" --digestfile "$C/digest-$V" "localhost/claude-launcher:$V" "docker://$REF"
-     sudo chown "$(id -u):$(id -g)" "$C/digest-$V"
-     grep -qE '^sha256:[0-9a-f]{64}$' "$C/digest-$V" || { echo "ARRÊT : empreinte illisible ($C/digest-$V)" >&2; exit 1; }
-     echo "publié : $REF@$(cat "$C/digest-$V")"
-   )
-   ```
+2. Image candidate `v<X.Y.Z.a>` (tag **avec le « v »**) construite et publiée dans le paquet ghcr **de QUALIF**
+   `ghcr.io/ccoupel/claude-launcher-qualif` (**jamais** `ghcr.io/ccoupel/claude-launcher`, PROD) par le workflow GitHub
+   `.github/workflows/qualif-image.yml`, déclenché par le push du tag `qualif/v<X.Y.Z.a>` — procédure et commande dans
+   `publish.qualif.md` §2 (plus de construction buildah locale). L'empreinte (`sha256:…`) se lit dans le résumé du job ;
+   elle est `<D>` pour l'étape 3.
    Contrôle : `gh api /users/CCoupel/packages/container/claude-launcher-qualif/versions --jq '.[].metadata.container.tags[]'` contient
    `v<X.Y.Z.a>`. Première publication : le paquet `claude-launcher-qualif` est créé **privé** → le rendre **public** une fois (P3, comme la PROD :
    aucun secret de tirage). Tirage sans jeton : `curl -s "https://ghcr.io/token?scope=repository:ccoupel/claude-launcher-qualif:pull"` rend un `token`.

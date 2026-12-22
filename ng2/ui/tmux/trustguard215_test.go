@@ -163,8 +163,8 @@ func TestRenduSansSequencesTousLesChamps215(t *testing.T) {
 	tr.Source, tr.ChosenImage = "https://x/"+bad, "img"+bad
 	tr.Spec.Image = "debian" + bad
 	tr.Spec.Packages = []string{"jq" + bad}
-	tr.Spec.Setup = []string{"a" + bad}
-	tr.Spec.OnStart = []string{"b" + bad}
+	tr.Spec.Setup = core.StepsOf("a" + bad)
+	tr.Spec.OnStart = core.StepsOf("b" + bad)
 	tr.Spec.Mounts = []core.EnvTrustMount{{Path: "/m" + bad, RO: false}}
 	m.form.name = "nom" + bad
 	for _, raw := range []bool{false, true} {
@@ -187,8 +187,8 @@ func TestRenduCompletEtBidi215(t *testing.T) {
 	m = m.openSelected()
 	long := "apt-get install -y " + strings.Repeat("paquet-tres-long-", 20) + "FIN-DE-COMMANDE"
 	tr := m.form.trust
-	tr.Spec.OnStart = []string{long}
-	tr.Spec.Setup = []string{"echo \u202eevil\u202c \u200bx\u2066y\u2069 \ufeffz"}
+	tr.Spec.OnStart = core.StepsOf(long)
+	tr.Spec.Setup = core.StepsOf("echo \u202eevil\u202c \u200bx\u2066y\u2069 \ufeffz")
 	tr.Spec.Packages = []string{"apt:jq", "apt:curl", "dnf:wget"}
 	tr.Spec.Watch = []string{"package.json"}
 	tr.Spec.Local = []string{"node_modules"}

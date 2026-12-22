@@ -44,10 +44,10 @@ func TestMerge328UserCommonTemplateProject(t *testing.T) {
 		t.Errorf("packages_by_manager subsiste après fusion : %v", got.PackagesByManager)
 	}
 	// setup et on_start : concaténation, doublons GARDÉS (une ligne répétée est jouée deux fois)
-	if want := "c1,t1,p1,c1"; strings.Join(got.Setup, ",") != want {
+	if want := "c1,t1,p1,c1"; strings.Join(StepTexts(got.Setup), ",") != want {
 		t.Errorf("setup = %v, attendu %s", got.Setup, want)
 	}
-	if want := "o1,ot,o1"; strings.Join(got.OnStart, ",") != want {
+	if want := "o1,ot,o1"; strings.Join(StepTexts(got.OnStart), ",") != want {
 		t.Errorf("on_start = %v, attendu %s", got.OnStart, want)
 	}
 }
@@ -57,7 +57,7 @@ func TestMerge328Additive(t *testing.T) {
 	common := lvl328(t, "packages: [a, b]\nsetup: [c1]\n")
 	proj := lvl328(t, "packages: [c]\n")
 	got := MergeUserEnv(common, proj)
-	if strings.Join(got.Packages, ",") != "a,b,c" || strings.Join(got.Setup, ",") != "c1" {
+	if strings.Join(got.Packages, ",") != "a,b,c" || strings.Join(StepTexts(got.Setup), ",") != "c1" {
 		t.Errorf("fusion = packages %v setup %v", got.Packages, got.Setup)
 	}
 	// `gh` et `apt:gh` restent deux entrées (résolues en un seul paquet à l'installation)
@@ -81,10 +81,10 @@ func TestMerge328AdminLauncherTemplateProject(t *testing.T) {
 	if want := "l,libc6:i386,apk:lk,t,p"; strings.Join(got.Packages, ",") != want {
 		t.Errorf("packages = %v, attendu %s (launcher, template, projet)", got.Packages, want)
 	}
-	if want := "l1,t1,p1"; strings.Join(got.Setup, ",") != want {
+	if want := "l1,t1,p1"; strings.Join(StepTexts(got.Setup), ",") != want {
 		t.Errorf("setup = %v, attendu %s", got.Setup, want)
 	}
-	if want := "lo,po"; strings.Join(got.OnStart, ",") != want {
+	if want := "lo,po"; strings.Join(StepTexts(got.OnStart), ",") != want {
 		t.Errorf("on_start = %v, attendu %s", got.OnStart, want)
 	}
 	if len(got.PackagesByManager) != 0 {

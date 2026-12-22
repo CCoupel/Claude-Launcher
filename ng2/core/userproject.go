@@ -92,11 +92,12 @@ func (e Engine) CreateUserProject(cat, name, image string) error {
 			if nameTakenOutput(string(out)) {
 				return &nameTakenError{"création du projet impossible : un objet porte déjà ce nom"}
 			}
-			if pe := ExplainApplyError(string(out)); pe != nil {
+			if pe := e.explainApply(string(out)); pe != nil {
 				return pe
 			}
 			return errors.New("création du projet impossible : " + ScrubMessage(firstLine(string(out), err)))
 		}
+		e.secAuditProject(cat, name, "create", e.B.secProfile())
 		return nil
 	}
 	args, err := e.userRunArgs(e.ObjectName(cat, name), proj, env)
@@ -112,6 +113,7 @@ func (e Engine) CreateUserProject(cat, name, image string) error {
 		}
 		return errors.New("création du projet impossible : " + ScrubMessage(firstLine(string(out), err)))
 	}
+	e.secAuditProject(cat, name, "create", e.B.secProfile())
 	return nil
 }
 
@@ -308,6 +310,19 @@ func (e Engine) ensureUser(proj string, env EnvSpec, log io.Writer) (string, err
 	} else {
 		if oerr := e.ownerOf(obj); oerr == nil { // jamais sur l'objet d'un autre
 			e.refreshUserBootstrap(obj, log)
+			running, rok := e.objRunningRetry(obj)
+			if !rok { // état illisible deux fois : jamais de patch sur un doute, mais pas de démarrage avec des droits peut-être retirés (F1)
+				return "", e.secUnverifiable(cat, name, log)
+			}
+			if err := e.applyUserOwner(cat, name, obj, running, log); err != nil { // utilisateur (#438) : changement d'uid d'un projet arrêté, avant tout le reste (une seule recréation)
+				return "", err
+			}
+			if err := e.applyUserSecurity(cat, name, obj, running, log); err != nil { // droits du conteneur (#436) : projet arrêté au profil périmé, mis à jour avant le démarrage
+				return "", err
+			}
+			if err := e.applyUserResources(cat, name, obj, running, log); err != nil { // ressources (#438) : valeurs effectives appliquées avant le démarrage (après les droits : une seule recréation)
+				return "", err
+			}
 		}
 		if err := e.StartUserProject(cat, name); err != nil {
 			return "", err

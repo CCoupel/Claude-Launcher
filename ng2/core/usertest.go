@@ -156,6 +156,8 @@ func (s Identity) TestBackend(e BackendEntry) []TestStep {
 		}
 	}
 	b.user, b.vault, b.uid = true, s.VaultDir(), s.ID // l'identité de l'utilisateur : les plafonds de ses appels de pool sont les siens (#285)
+	p := EffectiveSecurity(s.ID)                      // droits des conteneurs (#436)
+	b.sec = &p
 	steps := []TestStep{userStep("déclaration", true, "", "")}
 	shared := TestStep{Label: "avertissement", Warn: true, Detail: SharedBackendWarning}
 	if w := PlatformShareWarning(e.Type, e.Namespace, e.PVC, e.Volume); w != "" { // I2 : partage avec la plateforme, dit sans refus
@@ -272,6 +274,7 @@ func userK8sSteps(b BackendConf) []TestStep {
 		return append(steps, userStep("droits dans "+b.Namespace, false, "droits manquants : "+strings.Join(missing, ", "), MinimalRole(b.Namespace)))
 	}
 	steps = append(steps, userStep("droits dans "+b.Namespace, true, "", ""))
+	steps = append(steps, psaStep(b)) // niveau PodSecurity du namespace (#436) : avertissement nommé ou « non vérifiable », jamais un refus
 	if b.PVC != "" {
 		s, err := runQuiet(15*time.Second, e.kubectl("get", "pvc", b.PVC, "-o", "jsonpath={.status.phase} {.spec.accessModes}")...)
 		switch {

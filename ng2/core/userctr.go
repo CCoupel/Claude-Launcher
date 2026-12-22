@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -186,6 +187,7 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 	start := time.Now()
 	deadline := start.Add(wait)
 	lastPhase := ""
+	var ownerSince time.Time // I2 : début de la phase « owner » (changement de propriétaire)
 	pl := newPhaseLine(ctx, out)
 	said := pl.st.said
 	defer userEnvDelivered.Delete(obj)      // quelle que soit la sortie (prêt, délai, refus, annulation) : les noms affichés ne sont plus utiles, jamais d'entrée qui fuit (#365, I1)
@@ -208,7 +210,7 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 			}
 			g, have := userEnvDelivered.Load(obj)
 			eg, _ := g.(envGroups)
-			if grp, msg := phaseInfo(ph, boot > 0 && boot < 6, eg, have); msg != "" {
+			if grp, msg := phaseInfoBoot(ph, boot, eg, have); msg != "" {
 				said[ph] = true
 				pl.begin(grp, msg)
 			}
@@ -251,6 +253,17 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 				} else if ph == "files" && stopAtEnv { // le conteneur démarre en mode « fichiers » (marqueur resté) : jamais « prêt » ; l'appelant le referme et le redémarre
 					return false, errStillFilesMode
 				} else {
+					if ph == "owner" { // changement de propriétaire des fichiers (#438) : tant que la phase dure, le délai ne court pas (budget propre au script, 15 min)
+						if ownerSince.IsZero() {
+							ownerSince = time.Now()
+						}
+						if time.Since(ownerSince) > ownerWaitMax() { // I2 : borne côté launcher = budget du script + 2 min, puis échec nommé
+							recordFail(ctx, ownerWaitMsg)
+							e.stopObj(obj)
+							return false, errors.New(ownerWaitMsg)
+						}
+						deadline = time.Now().Add(wait)
+					}
 					showPhase(ph)
 				}
 			}
@@ -265,6 +278,13 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 				}
 				recordFail(ctx, r)
 				e.stopObj(obj) // pas de redémarrage en boucle d'un conteneur qui refuse : arrêté, conservé
+				return false, errors.New(r)
+			}
+		}
+		if e.B.K8s() && tries%3 == 2 && !e.podPresent(ctx, obj) { // aucun pod : le namespace a peut-être refusé la création (PodSecurity, #436) — message nommé, projet remis à 0 réplique, sans boucle
+			if r := e.psaRefusalSince(ctx, obj, start); r != "" {
+				recordFail(ctx, r)
+				e.stopObj(obj)
 				return false, errors.New(r)
 			}
 		}
@@ -604,10 +624,10 @@ func UserEnvTrustInfo(id string, files map[string][]byte, changed bool) EnvTrust
 		}
 		return l
 	}
-	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesWarnings: []string{}, Timeouts: map[string]int{}, Setup: []string{}, OnStart: []string{}, Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
+	info.Spec = EnvTrustSpec{Packages: []string{}, PackagesWarnings: []string{}, Timeouts: map[string]int{}, Setup: []Step{}, OnStart: []Step{}, Watch: []string{}, Mounts: []EnvTrustMount{}, Local: []string{}, Env: []EnvTrustVar{}}
 	info.Risk.Scripts = []string{}
 	if e, err := userEnvFromFiles(files); err == nil {
-		info.Spec.Image, info.Spec.Packages, info.Spec.Setup, info.Spec.OnStart = e.Image, nz(e.Packages), nz(e.Setup), nz(e.OnStart)
+		info.Spec.Image, info.Spec.Packages, info.Spec.Setup, info.Spec.OnStart = e.Image, nz(e.Packages), nzSteps(e.Setup), nzSteps(e.OnStart)
 		info.Spec.Watch, info.Spec.Local = nz(e.Watch), nz(e.Local)
 		info.Spec.PackagesWarnings, info.Spec.Timeouts = append([]string{}, e.PackageWarnings()...), e.Timeouts
 		if info.Spec.Timeouts == nil {
@@ -631,4 +651,16 @@ func UserEnvTrustInfo(id string, files map[string][]byte, changed bool) EnvTrust
 		info.Risk.Env = len(info.Spec.Env)
 	}
 	return info
+}
+
+// ownerWaitMsg : refus nommé quand la phase « owner » dépasse la borne du launcher (I2).
+const ownerWaitMsg = "Le stockage : le changement de propriétaire des fichiers dépasse le délai prévu : rouvre le projet pour le reprendre (la reprise est automatique)"
+
+// ownerWaitMax : budget du script (CL_CHOWN_TIMEOUT, 900 s par défaut) + 120 s : le launcher n'attend jamais indéfiniment la phase « owner ».
+var ownerWaitMax = func() time.Duration {
+	n := 900
+	if v, err := strconv.Atoi(os.Getenv("CL_CHOWN_TIMEOUT")); err == nil && v > 0 {
+		n = v
+	}
+	return time.Duration(n+120) * time.Second
 }

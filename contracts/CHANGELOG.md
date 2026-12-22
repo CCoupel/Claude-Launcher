@@ -2,6 +2,57 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261222b] — v8.2.4 : ressources et uid/gid hérités de l'utilisateur (#438)
+
+- **[CHANGED]** `user-resources.md` §3, §6.1 : un projet créé en 8.2.4 porte l'étiquette `cl.res=1` (hérite de tout) ; `res` n'est écrit qu'à la première valeur propre (et non `{"v":1}` à la création).
+- **[NEW]** `user-resources.md` : niveaux plateforme → Mes paramètres → backend propre → projet, champ par champ, pour
+  les ressources (k8s : demandes et limites CPU/mémoire, stockage éphémère ; docker/podman : cpus, memory, pids_limit,
+  shm_size, gpus) et l'utilisateur (uid/gid : Mes paramètres ou backend, **jamais par projet** — écart à l'issue, §0 ;
+  appliqué aussi aux backends de la plateforme ; `local-admin`, identité du hub, garde l'uid du chart : `defaults.run_as` refusé `code: hub`, P7).
+  Un launcher natif en mode B refuse de démarrer si le `.claude` de son identité n'appartient pas à son uid. Hérités en direct, appliqués au prochain
+  démarrage de chaque projet sans valeur propre. Stockage U : `defaults.resources` / `defaults.run_as` du
+  `backends.json` de l'identité ; J : champ `res` de l'état du projet (`cl.meta` / `state.json`). Label `cl.uid`.
+- **[NEW]** notice « à redémarrer » (§5) : `projectSettings.restart`, champ `restart` des lignes du snapshot ; réponse
+  `restart` de `configApply`. Pastille dans l'arbre, bandeau dans la page du projet, liste après enregistrement.
+- **[NEW]** `user-resources.md` §7 : changement d'uid = migration du propriétaire par le script de démarrage
+  (`CL_PREV_OWNER`, `chown -R --from`, budget 15 min, reprise), refusée tant qu'un autre projet du même backend tourne
+  sous l'ancien uid. `cl.boot` 7 → 8.
+- **[NEW]** méthode `userResourcesInfo` ; audit `user.resources`, `project.resources`, `project.owner`,
+  `container.resources`.
+- **[CHANGED]** `users.runAs` du chart devient le défaut de toutes les identités, et non plus leur uid commun
+  (`helm-values.md`, `v8-regle-unique.md` ; ADR 0003 Q2 révisée par l'ADR 0004, proposé). Aucune valeur de chart
+  ajoutée.
+- **[CHANGED]** `user-backends.md` : PC1 levé pour les ressources et l'uid ; ordre de l'uid (§5 bis) ; « Aucun doublon
+  d'écran ». `projectSettings.options` (`inherited`, `override`, `runAs.from` ; `runAsDefault` retiré),
+  `projectApply.options` (`""` = hériter ; `runAs` refusé nommément, il l'était déjà) ; `defaults` d'un utilisateur
+  accepte `resources` et `run_as`.
+- Aucun **[BREAKING]** : sans réglage de l'utilisateur, aucun objet n'est modifié (projets existants classés champ par
+  champ, §8) ; `runAsDefault` n'était lu que par l'interface livrée avec le launcher. Changement de comportement
+  assumé : un défaut de ressources ou d'uid modifié se propage désormais aux projets existants (PC1). Aucun plafond de
+  ressources (P5).
+
+## [20261222] — v8.2.4 : étapes setup / on_start, une étape = un shell (#437)
+
+- **[NEW]** `env-steps.md` : un élément de `setup` / `on_start` est une chaîne (une ou plusieurs lignes) ou un objet `{ name, run: [...] }` ; une étape = un seul script `bash -e -c` (repli `sh -e -c`), démarré dans le dossier du projet ; `timeouts.setup_command` par étape ; progression et message d'échec par étape (`setup en échec : <libellé> — <commande> (code N)`).
+- **[CHANGED]** `user-backends.md` 4 ter : `CL_SETUP` / `CL_SETUP_COMMON` transmettent une étape par jeton (`<b64 libellé>:<b64 texte>`, séparés par une espace) ; `cl.boot` `6` → `7` ; un conteneur de `cl.boot` < 7 reçoit l'ancienne forme. Conteneurs de l'admin : `bootstrap.sh` et `on_start` par étape, même règle (P1, ADR 0003).
+- **[NEW]** `env-steps.md` §5.1 : variable `CL_STEPS_V2` (`1` si au moins une étape objet ; elle choisit le texte d'empreinte des marqueurs `setup-*` ; validée strictement et effacée en fin de script). §6 et ES6 : deux exceptions marginales au marqueur `H` (chaîne blanche ; chaîne multi-lignes finissant par `\n` qui n'est pas la dernière de son groupe). Le `setup` y est rejoué une fois ; `cl.env` et `CL_SETUP_HASH` ne changent pas.
+- **[NEW]** `env-steps.md` §7.1 : éditeur texte à blocs (maquette M2 B) — seules les lignes `##` séparent les étapes : `## nom` (étape nommée), `##` (chaîne), texte sans `##` = une seule étape chaîne ; échappement `\##` et `\`.
+- **[CHANGED]** `desktop-dispatch.md` : `setup` / `on_start` de `projectSettings.env`, `kind: "env.yaml"`, `envTrustInfo.spec` = tableaux `string | {name, run}` sous leur forme d'origine ; `merged` et `risk.exec` par étape.
+- Aucun **[BREAKING]** : chaînes toujours acceptées, fichiers inchangés → empreintes (`cl.env`, `CL_SETUP_HASH`, marqueurs `setup-*`) et approbation inchangées. Seule la remise à niveau des scripts de démarrage rejoue le `setup` une fois (P1, P2 : accepté au GATE 2). Un launcher < 8.2.4 refuse une étape objet.
+
+## [20261222] — v8.2.4 : droits des conteneurs de projets (#436)
+
+- **[NEW]** `container-security.md` : profil de droits d'un conteneur de projet (capacités en liste blanche FSETID, KILL, MKNOD, NET_ADMIN, NET_BIND_SERVICE, NET_RAW, SETFCAP, SETPCAP, SYS_ADMIN, SYS_CHROOT ; préréglage buildah = jeu par défaut des `RUN` de buildah + SYS_ADMIN, MKNOD (§2.4) ; seccomp `RuntimeDefault` | `Unconfined` ; AppArmor `RuntimeDefault` | `Unconfined`), préréglages `base` et `buildah`, empreinte `cl.sec`, niveau PSA requis. Stockage `<config>/container-security.json` (défaut global + surcharge par identité qui **s'ajoute** au défaut : profil effectif = union, le plus permissif l'emporte pour seccomp et AppArmor), échec fermé vers la base. Profil appliqué au prochain démarrage d'un projet, sans signalement.
+- **[NEW]** méthodes R1 `containerSecurityGet`, `containerSecuritySetDefault {profile, rev}`, `containerSecuritySetIdentity {id, profile|null, rev}` ; audit `containersecurity.default`, `containersecurity.identity`, `containersecurity.unreadable`, `container.security`.
+- **[CHANGED]** `user-backends.md` §5 bis : le constructeur dédié pose le profil de l'identité (k8s : `capabilities.add`, `seccompProfile`, AppArmor, annotation `cl.sec` ; docker/podman : `--cap-add`, `--security-opt` restreint à `seccomp=unconfined`, `apparmor=unconfined`, `label=disable`, label `cl.sec`). La liste « Jamais » reste entière pour la saisie de l'utilisateur. Profil base : manifeste et argv identiques à la v8.2.3 (au label près).
+- **[CHANGED]** `checkCreateArgs` : `--security-opt` n'accepte plus que trois valeurs (resserrement ; aucune valeur produite aujourd'hui n'est concernée).
+- **[NEW]** `desktop-dispatch.md` : `projectSettings.containerSecurity` (lecture seule, profil effectif), refus PSA nommé au démarrage (`FailedCreate`).
+- Aucun **[BREAKING]** : sans action de l'administrateur, aucun objet n'est recréé ni patché. Retour arrière vers 8.2.3 : les objets créés avec plus de droits les gardent jusqu'à leur recréation (procédure documentée).
+
+## [20261221] — v8.2.4 : compteur de projets par catégorie (#435)
+
+- **[CHANGED]** arbre des projets (rendu web, `app.js` `renderTree`) : « Nom (ouverts/total) » en grisé (`dim catcount`) après le nom de chaque catégorie. Calculé côté client depuis `rows[]` du snapshot (aucun champ ni méthode ajouté) : descendants de type `project` de la catégorie, ouvert = `open`, tous les projets du snapshot comptés (catégorie repliée ou filtre sans effet), catégorie vide « (0/0) ». Coque tmux inchangée.
+
 ## [20261221] — v8.2.3 : réglage par projet « aucun jeton claude » (hotfix)
 
 - **[CHANGED]** `user-card.md` : pastille d’état des teammates à trois états (déclaré ○ gris, spawné ● plein, actif ● vert) ; actif = `isActive` du `config.json` de la team (même source qu’en v7.2). Aucun champ de contrat modifié (`TeamRow.active` existant).

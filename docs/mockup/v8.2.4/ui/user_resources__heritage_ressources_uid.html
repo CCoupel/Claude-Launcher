@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<!--
+mockup:
+  composant: user_resources
+  feature: heritage_ressources_uid
+  version: 8.2.4
+  type: ui
+  issue: "#438"
+  id: "M1"
+  validee_le:                 # renseigné par le teamleader à la validation
+  proposition_retenue: "A — Dans la page Défauts"
+  complete: ["v8.1.0/ui/admin_accounts__gestion_comptes.html", "v7.1.1/ui/project_tree__cause_arret.html"]
+  remplace: []
+  decisions: "GATE 2 2026-12-22 : P1 au redémarrage + notice ; P2 uid Mes paramètres/backend ; P3 chown au démarrage ; P4 uid partout ; P5 aucun plafond ; P6 classement ; P7 uid de local-admin figé (écran 6)"
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>M1 · user_resources (A retenue)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--type:#2f6fed;--fg:#1c2330;--bg:#fff;--soft:#f4f6fa;--line:#d9dee8;--ok:#1e8e4e}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--fg);background:var(--soft);border-top:6px solid var(--type)}
+header,main,.fb{max-width:1180px;margin:0 auto;padding:0 20px}
+main{padding-bottom:30px}
+h1{font-size:1.3rem;margin:16px 0 2px}.sub{color:#5b6677;margin:0 0 12px;font-size:.9rem}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 0}
+.tab{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#e6eaf2;border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer;font-weight:600}
+.tab.act{background:var(--bg)}
+.tab.pick{outline:2px solid var(--ok)}
+.tab label{display:flex;align-items:center;gap:4px;font-weight:400;font-size:.8rem;color:#3d4757;cursor:pointer}
+.tab input{accent-color:var(--ok);width:16px;height:16px;margin:0}
+.panel{display:none;background:var(--bg);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:16px}
+.panel.act{display:block}
+.parti{margin:0 0 12px;color:#3d4757;font-size:.9rem}
+.fb{margin:0 auto 4px}
+.fb label.t{display:block;font-weight:600;margin-bottom:4px}
+.fb textarea{width:100%;min-height:90px;resize:vertical;font:inherit;font-size:.9rem;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px}
+.bar{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.bar button{font:inherit;font-size:.85rem;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer}
+#sel{font-size:.85rem;color:#3d4757}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1c2330;color:#fff;padding:8px 14px;border-radius:6px;opacity:0;transition:.2s}
+#toast.show{opacity:1}
+.legend{font-size:.85rem;color:#3d4757;margin:4px 0 0}.legend span{outline:2px dashed #60CDFF;padding:0 4px;border-radius:3px}
+h3.stp{font-size:1rem;margin:18px 0 4px;color:#1c2330}
+
+/* --- fenêtre de réglages (style des maquettes actives admin_accounts v8.1.0 / admin_container_rights v8.2.4) --- */
+.app{--bg:#0F1217;--panel:#12151B;--ch:#1E232C;--l:#1F242D;--l2:#262C36;--tx:#E6E8EC;--tx2:#C9CED6;--mu:#8B93A1;--dim:#5B6372;--gr:#6EE7A8;--ye:#F5D76B;--or:#F0A868;--re:#F87171;--bl:#7AA7FF;--in:#0A0C10;--ac:#60CDFF;
+ background:var(--bg);color:var(--tx);font:13px/1.45 "Segoe UI",Inter,system-ui,sans-serif;border-radius:8px;padding:12px;margin:10px 0 16px;border:1px solid #333;position:relative}
+.app .box{border:1px solid var(--l2);border-radius:6px;overflow:hidden;margin-bottom:10px}
+.app .box>.bh{background:var(--ch);padding:5px 10px;font-weight:600;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.app .box>.bh .sp{flex:1}
+.app .box>.bb{padding:10px}
+.app .form{display:grid;grid-template-columns:170px 1fr;gap:6px 10px;align-items:start}
+.app .form>label{color:var(--tx2);padding-top:3px}
+.app .in{background:var(--in);border:1px solid var(--l2);border-radius:4px;padding:2px 7px;font:12px monospace;color:var(--tx);display:inline-block;min-width:70px}
+.app .in.ph{color:var(--dim);font-style:italic}
+.app .hint{color:var(--mu);font-size:11.5px}
+.app .btn{display:inline-block;background:var(--ch);color:var(--tx);border:1px solid var(--l2);border-radius:5px;padding:2px 8px;font-size:12px;white-space:nowrap}
+.app .btn.pri{background:#3A2818;border-color:var(--or);color:var(--or);font-weight:600}
+.app .btn.ok{background:#16301F;border-color:var(--gr);color:var(--gr);font-weight:600}
+.app .btn.off{opacity:.4}
+.app .lnk{color:var(--ac);text-decoration:underline;cursor:pointer}
+.app .g{color:var(--gr)}.app .y{color:var(--ye)}.app .o{color:var(--or)}.app .re{color:var(--re)}.app .d{color:var(--dim)}.app .m{color:var(--mu)}.app .b{color:var(--bl)}
+.app .warn{margin:8px 0 0;padding:6px 10px;border:1px solid var(--or);border-radius:5px;color:var(--or);font-size:12.5px}
+.app .bad{margin:8px 0 0;padding:6px 10px;border:1px solid var(--re);border-radius:5px;color:var(--re);font-size:12.5px}
+.app .info{margin:8px 0 0;padding:6px 10px;border:1px solid #2B4A66;border-radius:5px;color:#7DD3FC;font-size:12.5px}
+.app .new{outline:2px dashed #60CDFF;outline-offset:2px;border-radius:4px}
+.app .win{background:var(--panel);border:1px solid var(--l2);border-radius:8px;padding:10px 16px 10px}
+.app .whd{display:flex;align-items:center;gap:10px}.app .whd h2{margin:0;font-size:16px}.app .whd .sp{flex:1}
+.app .spaces{display:flex;gap:6px;margin:8px 0 -1px}
+.app .spaces span{padding:4px 14px;border:1px solid var(--l2);border-bottom:0;border-radius:6px 6px 0 0;color:var(--tx2)}
+.app .spaces span.on{background:#1A2A33;color:var(--tx);font-weight:600;box-shadow:inset 0 -3px 0 var(--or)}
+.app .wbody{display:flex;border-top:1px solid var(--l);margin:0 -16px;min-height:300px}
+.app .rail{width:180px;flex:none;border-right:1px solid var(--l);padding:8px;background:var(--bg)}
+.app .rail .rg{font:700 11px system-ui;text-transform:uppercase;letter-spacing:.09em;margin:2px 0 5px;padding:2px 6px 0}
+.app .rail .ri{padding:4px 8px 4px 18px;border-radius:5px;color:var(--tx2);display:flex;align-items:center;gap:6px}
+.app .rail .ri.on{background:#14303D;box-shadow:inset 3px 0 0 var(--ac);font-weight:600;color:var(--tx)}
+.app .pg{flex:1;min-width:0;padding:12px 16px}
+.app .pg h4{margin:0 0 2px;font-size:14px}.app .pg .ex{color:var(--mu);margin:0 0 10px;font-size:12px}
+.app .wft{display:flex;gap:8px;padding:8px 0 0;border-top:1px solid var(--l);font-size:12px;align-items:center}.app .wft .sp{flex:1}
+.app .tag{display:inline-block;border-radius:4px;padding:0 5px;font-size:11px;background:#1E2A3A;color:var(--bl)}
+.app .src{display:inline-block;border-radius:4px;padding:0 5px;font-size:11px;border:1px solid var(--l2);color:var(--tx2);white-space:nowrap}
+.app .src.u{border-color:#2B4A66;color:#7DD3FC}.app .src.p{color:var(--mu);font-style:italic}.app .src.bk{border-color:#5B4A8B;color:#C4B5FD}.app .src.j{border-color:var(--or);color:var(--or)}.app .src.cap{border-color:var(--re);color:var(--re)}
+.app table{width:100%;border-collapse:collapse;font-size:12.5px}
+.app th{background:var(--ch);text-align:left;padding:4px 8px;font-weight:600;color:var(--tx2);white-space:nowrap}
+.app td{padding:4px 8px;border-top:1px solid var(--l);vertical-align:top}
+.app .veil{position:absolute;inset:0;background:rgba(5,7,10,.62);border-radius:8px}
+.app .dlg{position:absolute;left:50%;top:30px;transform:translateX(-50%);width:600px;background:var(--panel);border:1px solid #3A414D;border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.7);padding:12px 14px}
+.app .dlg h3{margin:0 0 8px;font-size:14px}
+.app .dlg .end{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+.app .mono{font:12px monospace}
+.app .split{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+.app .term{background:#0A0C10;border:1px solid var(--l2);border-radius:6px;padding:8px 10px;font:12px/1.5 monospace;color:var(--tx2)}
+.app .card{border:1px solid var(--l2);border-radius:6px;padding:8px 10px;margin-bottom:8px}
+.app .card .ch{display:flex;gap:8px;align-items:center;font-weight:600;margin-bottom:4px}.app .card .ch .sp{flex:1}
+.sect{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0 0 10px}
+</style>
+<style>
+.app .tree{width:330px;border:1px solid var(--l2);border-radius:6px;padding:6px 0;background:var(--bg)}
+.app .tr{display:flex;align-items:center;gap:6px;padding:3px 10px;font-size:12.5px}
+.app .tr.cat{color:var(--mu);font-weight:600}
+.app .tr .sp{flex:1}
+.app .tr.sel{background:#14303D}
+.app .pill{display:inline-block;border-radius:9px;padding:0 7px;font-size:11px;font-weight:600;white-space:nowrap}
+.app .pill.rs{background:#3A2818;color:var(--or);border:1px solid var(--or)}
+.app .pill.fl{background:#3A1818;color:var(--re);border:1px solid var(--re)}
+.app .tip{position:absolute;background:#1E232C;border:1px solid #3A414D;border-radius:6px;padding:6px 9px;font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,.6);width:330px}
+.app .dot{width:8px;height:8px;border-radius:50%;display:inline-block}.app .dot.on{background:var(--gr)}.app .dot.off{background:var(--dim)}
+.app .rbanner{margin:0 0 8px;padding:7px 10px;border:1px solid var(--or);border-radius:5px;background:#24190F;font-size:12.5px}
+.sect h3.stp:first-child{margin-top:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>M1 · user_resources — ressources et uid/gid hérités de Mes paramètres <span style="font-weight:400;color:#5b6677">(v8.2.4 · #438 · proposition retenue : A — Dans la page Défauts)</span></h1>
+  <p class="sub">Choix de l'utilisateur (GATE 2, 2026-12-22) : <b>A</b>. Décisions intégrées : <b>P1</b> application au prochain démarrage <b>avec notice « à redémarrer »</b> sur les projets en marche concernés ; <b>P2</b> uid/gid dans Mes paramètres ou par backend, jamais par projet (ressources réglables par projet) ; <b>P3</b> changement de propriétaire au démarrage de chaque projet ; <b>P4</b> uid de Mes paramètres appliqué <b>partout</b>, backends de la plateforme compris ; <b>P5</b> <b>aucun plafond</b> de l'administrateur ; <b>P6</b> projets existants classés champ par champ.</p>
+  <p class="legend">Écran 6 : <b>P7</b> — uid de l'identité <code>local-admin</code> du hub figé au chart. <span>Contour pointillé bleu</span> = élément nouveau ; le reste existe déjà (fenêtre de réglages, page Défauts, options du projet M4).</p>
+</header>
+<main>
+<section class="sect">
+    <h3 class="stp">1. Mes paramètres › Défauts</h3>
+    <div class="app"><div class="win">
+      <div class="whd"><h2>⚙ Réglages</h2><span class="sp"></span><span class="m mono">backends.json · defaults</span><span class="btn">✕</span></div>
+      <div class="spaces"><span class="on">👤 Mes paramètres</span><span>🛡 Administration</span></div>
+      <div class="wbody">
+        <div class="rail"><div class="rg b">Mes paramètres</div><div class="ri">Backends</div><div class="ri">Pools</div><div class="ri on">Défauts</div><div class="ri">Launcher</div><div class="ri">Conteneurs</div></div>
+        <div class="pg">
+          <h4>Défauts</h4>
+          <p class="ex">Valeurs proposées à la création d'un projet. <span class="new">Ressources et utilisateur : suivies aussi par les projets existants qui n'ont pas leur propre valeur, à leur prochain démarrage.</span></p>
+          <div class="box"><div class="bh">Exécution</div><div class="bb"><div class="form"><label>Backend par défaut</label><div><span class="in">k8s-lab</span></div><label>Image par défaut</label><div><span class="in">ghcr.io/acme/socle:24.04</span></div><label>Images proposées</label><div class="hint">ghcr.io/acme/socle:24.04 · docker.io/library/debian:12 · + Ajouter</div></div></div></div>
+          <div class="box new"><div class="bh">Ressources et utilisateur des conteneurs<span class="sp"></span><span class="btn">↺ tout à la plateforme</span></div><div class="bb">
+            <div class="split">
+              <div><b>Kubernetes</b> <span class="hint">(backends k8s)</span>
+                <table><tr><th>option</th><th>Mes paramètres</th><th>plateforme</th></tr>
+                <tr><td>CPU demandé</td><td><span class="in">500m</span></td><td class="m">aucun</td></tr>
+                <tr><td>Mémoire demandée</td><td><span class="in">1Gi</span></td><td class="m">aucune</td></tr>
+                <tr><td>CPU limite</td><td><span class="in">4</span></td><td class="m">aucune</td></tr>
+                <tr><td>Mémoire limite</td><td><span class="in">8Gi</span></td><td class="m">aucune <span class="hint">(k8s-qualif : 4Gi)</span></td></tr>
+                <tr><td>Stockage éphémère</td><td><span class="in ph">aucun</span></td><td class="m">aucun</td></tr></table></div>
+              <div><b>docker / podman</b>
+                <table><tr><th>option</th><th>Mes paramètres</th><th>plateforme</th></tr>
+                <tr><td>CPU (cpus)</td><td><span class="in ph">2</span></td><td class="m">2</td></tr>
+                <tr><td>Mémoire (memory)</td><td><span class="in">8g</span></td><td class="m">4g</td></tr>
+                <tr><td>Processus (pids_limit)</td><td><span class="in ph">4096</span></td><td class="m">4096</td></tr>
+                <tr><td>Mémoire partagée (shm_size)</td><td><span class="in ph">256m</span></td><td class="m">256m</td></tr>
+                <tr><td>GPU (gpus)</td><td><span class="in ph">aucun</span></td><td class="m">aucun</td></tr></table></div>
+            </div>
+            <div class="form" style="margin-top:8px"><label>Utilisateur (uid : gid)</label><div><span class="in">1000</span> : <span class="in">1000</span> <span class="hint">plateforme : 2000:2000 · jamais 0</span>
+              <div class="hint">Vaut pour tous tes backends, ceux de la plateforme compris (<span class="mono">k8s-qualif</span>). Même utilisateur pour tous les projets d'un backend : ils partagent .claude.</div></div></div>
+            <div class="hint" style="margin-top:6px">Champ grisé = suit la plateforme. Pas de plafond : tu es responsable de la consommation sur chaque backend.</div>
+            <div class="info">Ont leur propre valeur (non concernés par ce réglage) : backend <span class="mono">gpu-box</span> — utilisateur 3000:3000 (<span class="lnk">fiche du backend</span>) · projets <span class="lnk">web/api</span> (mémoire limite) et <span class="lnk">ml/train</span> (gpus, cpus).</div>
+            <div class="hint" style="margin-top:6px">S'applique aux nouveaux projets et, à leur prochain démarrage, aux projets existants sans valeur propre. Un projet en marche garde ses valeurs et affiche « ⟳ à redémarrer » jusqu'à ce qu'il soit arrêté puis rouvert.</div>
+          </div></div>
+          <div class="wft"><span class="m">brouillon modifié</span><span class="sp"></span><span class="btn">Annuler</span><span class="btn ok">Enregistrer…</span></div>
+        </div>
+      </div></div></div>
+
+    <h3 class="stp">2. Enregistrer un changement d'utilisateur — confirmation, puis résultat</h3>
+    <div class="app" style="min-height:440px"><div class="win" style="min-height:410px"><div class="whd"><h2>⚙ Réglages</h2></div><div class="m" style="padding:30px 0">(page Défauts grisée)</div></div>
+      <div class="veil"></div>
+      <div class="dlg new"><h3>Changer l'utilisateur de tes conteneurs ?</h3>
+        <div class="form"><label>Avant → après</label><div class="mono">2000:2000 → 1000:1000</div>
+          <label>Backends concernés</label><div><span class="mono">k8s-lab</span> — 6 projets, dont <b>2 en marche</b> (web/api, docs)<br><span class="mono">k8s-qualif</span> (plateforme) — 3 projets, dont <b>1 en marche</b> (demo)<div class="hint">non concerné : <span class="mono">gpu-box</span> (utilisateur propre au backend)</div></div>
+          <label>Fichiers existants</label><div>Au prochain démarrage de chaque projet, ses fichiers appartenant à 2000:2000 passent à 1000:1000 (et <span class="mono">.claude</span> au premier projet de chaque backend). Les fichiers d'un autre propriétaire ne sont jamais modifiés.</div>
+          <label>Durée</label><div class="hint">Proportionnelle au nombre de fichiers : quelques secondes pour un petit projet, plusieurs minutes pour des centaines de milliers de fichiers (node_modules) sur un stockage réseau. Le démarrage affiche l'avancement ; interrompu après 15 min, il reprend au démarrage suivant.</div></div>
+        <div class="warn">⚠ Les 3 projets en marche gardent 2000:2000 et afficheront « ⟳ à redémarrer ». Tant que l'un d'eux tourne, les autres projets de son backend ne peuvent pas démarrer avec 1000:1000 (ils partagent <span class="mono">.claude</span>).</div>
+        <div class="end"><span class="btn">Annuler</span><span class="btn pri">Enregistrer</span></div>
+      </div>
+    </div>
+    <div class="app"><div class="rbanner new">✓ Défauts enregistrés. <b>3 projets en marche</b> garderont leurs anciennes valeurs jusqu'à leur redémarrage : <span class="lnk">web/api</span> · <span class="lnk">docs</span> (k8s-lab) · <span class="lnk">demo</span> (k8s-qualif). Pour appliquer : Arrêter puis Ouvrir chacun.</div>
+      <div class="hint">Bandeau de résultat de l'enregistrement (règle config_ui : rappel limité aux changements, actions proposées, jamais lancées d'office). Même bandeau après l'enregistrement d'un backend propre (run_as, pod.resources). Aucun projet en marche concerné : pas de liste.</div></div>
+
+    <h3 class="stp">3. Arbre des projets — pastille « ⟳ à redémarrer » (fenêtre native et interface web)</h3>
+    <div class="app" style="min-height:230px">
+      <div class="tree">
+        <div class="tr cat">▾ web (2/4)</div>
+        <div class="tr sel">&nbsp;&nbsp;<span class="dot on"></span> api<span class="sp"></span><span class="pill rs new">⟳ à redémarrer</span></div>
+        <div class="tr">&nbsp;&nbsp;<span class="dot on"></span> docs<span class="sp"></span><span class="pill rs new">⟳ à redémarrer</span></div>
+        <div class="tr">&nbsp;&nbsp;<span class="dot off"></span> front</div>
+        <div class="tr">&nbsp;&nbsp;<span class="dot off"></span> legacy<span class="sp"></span><span class="pill fl">✗ setup en échec</span></div>
+        <div class="tr cat">▾ ml (0/1)</div>
+        <div class="tr">&nbsp;&nbsp;<span class="dot off"></span> train</div>
+      </div>
+      <div class="tip new" style="left:360px;top:30px"><b>⟳ à redémarrer</b> — ce projet tourne avec d'anciennes valeurs :<br><span class="mono">mémoire limite 4Gi → 8Gi</span> <span class="src u">Mes paramètres</span><br><span class="mono">utilisateur 2000:2000 → 1000:1000</span> <span class="src u">changement d'utilisateur</span><br><span class="hint">S'appliquent au prochain démarrage : Arrêter puis Ouvrir. Tant qu'il tourne, les autres projets de k8s-lab ne peuvent pas démarrer avec 1000:1000.</span></div>
+      <div class="hint" style="position:absolute;left:360px;top:175px;width:520px">La pastille n'apparaît que sur un projet <b>en marche</b> dont les valeurs diffèrent des valeurs héritées. Elle disparaît d'elle-même quand le projet est arrêté (les valeurs s'appliqueront à son démarrage), quand il a redémarré, ou quand le réglage revient à la valeur en place. Causes : Mes paramètres, backend propre, valeur du projet (k8s) enregistrée en marche, changement d'utilisateur. Coque tmux : sans pastille.</div>
+    </div>
+
+    <h3 class="stp">4. Projet › Exécution — notice et « Ressources du conteneur »</h3>
+    <div class="app"><div class="win">
+      <div class="whd"><h2>⚙ Réglages</h2><span class="sp"></span><span class="btn">✕</span></div>
+      <div class="spaces"><span>👤 Mes paramètres</span><span>🛡 Administration</span><span class="on">📁 api</span></div>
+      <div class="wbody" style="min-height:240px">
+        <div class="rail"><div class="rg b">Projet</div><div class="ri">Affichage</div><div class="ri on">Exécution</div><div class="ri">Environnement</div></div>
+        <div class="pg">
+          <div class="rbanner new">⟳ <b>À redémarrer</b> — ce projet tourne avec d'anciennes valeurs : mémoire limite 4Gi → 8Gi (Mes paramètres) ; utilisateur 2000:2000 → 1000:1000 (changement d'utilisateur : ses fichiers changeront de propriétaire au redémarrage). Elles s'appliquent à son prochain démarrage : <b>Arrêter</b> puis <b>Ouvrir</b> le projet. Tant qu'il tourne, les autres projets de <span class="mono">k8s-lab</span> ne peuvent pas démarrer avec 1000:1000.</div>
+          <div class="box"><div class="bh">Ressources et placement du pod<span class="sp"></span><span class="m">objet du projet</span></div><div class="bb">
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span class="m">Appliquées au prochain démarrage du pod.</span><span style="flex:1"></span><span class="btn new">↺ tout hériter</span></div>
+            <table><tr><th>option</th><th>valeur du projet</th><th class="new">hérité (si vide)</th><th></th></tr>
+              <tr><td>CPU demandé</td><td><span class="in ph">500m</span></td><td class="new"><span class="mono">500m</span> <span class="src u">Mes paramètres</span></td><td><span class="btn off">↺</span></td></tr>
+              <tr><td>Mémoire demandée</td><td><span class="in ph">1Gi</span></td><td class="new"><span class="mono">1Gi</span> <span class="src u">Mes paramètres</span></td><td><span class="btn off">↺</span></td></tr>
+              <tr><td>CPU limite</td><td><span class="in ph">4</span></td><td class="new"><span class="mono">4</span> <span class="src u">Mes paramètres</span></td><td><span class="btn off">↺</span></td></tr>
+              <tr><td>Mémoire limite</td><td><span class="in ph">8Gi</span></td><td class="new"><span class="mono">8Gi</span> <span class="src u">Mes paramètres</span> <span class="o hint">(en place : 4Gi)</span></td><td><span class="btn off">↺</span></td></tr>
+              <tr><td>Stockage éphémère</td><td><span class="in">10Gi</span> <span class="src j">propre au projet</span></td><td class="new"><span class="mono">aucun</span> <span class="src p">plateforme</span></td><td><span class="btn" title="retirer la valeur du projet : il suit de nouveau l'héritage">↺</span></td></tr></table>
+            <div class="hint" style="margin-top:4px">Champ vide = suit la valeur héritée (et ses changements futurs). Spécification du pod (JSON avancé : ressources étendues, nodeSelector, tolerations, affinity) : inchangée, propre au projet. Pas de plafond.</div>
+            <div class="form new" style="margin-top:8px"><label>Utilisateur (uid : gid)</label><div><span class="mono">1000:1000</span> <span class="src u">Mes paramètres</span> <span class="hint">— même utilisateur pour tous les projets d'un backend (ils partagent .claude) : se règle dans <span class="lnk">Mes paramètres › Défauts</span> ou dans la fiche du backend</span></div></div>
+          </div></div>
+        </div>
+      </div>
+    </div></div>
+
+    <h3 class="stp">5. Ouverture d'un projet après le changement d'utilisateur</h3>
+    <div class="app"><div class="split">
+      <div class="term">Ouverture de web/api…<br>Commun : paquets ✓ · setup ✓<br><span class="new">Commun : propriétaire des fichiers 2000:2000 → 1000:1000 — 48 210 fichiers (1 min 12 s) ✓</span><br>Projet : paquets ✓ · setup ✓<br><span class="g">prêt</span></div>
+      <div class="term"><span class="re new">Démarrage refusé : docs tourne encore avec l'utilisateur 2000:2000 sur le backend k8s-lab ; les projets d'un même backend partagent .claude. Arrête docs, puis rouvre web/api (ses fichiers passeront à 1000:1000).</span><br><span class="d">aucune modification faite</span><br><br><span class="o new">Changement de propriétaire interrompu après 15 min : 512 000 fichiers traités ; rouvre le projet pour continuer.</span></div>
+    </div></div>
+
+    <h3 class="stp">6. Identité du hub (<code>local-admin</code>, mode serveur) — P7 : uid figé au chart</h3>
+    <div class="app"><div class="box new"><div class="bh">Ressources et utilisateur des conteneurs <span class="tag">local-admin</span></div><div class="bb">
+      <div class="form"><label>Utilisateur (uid : gid)</label><div><span class="mono">2000:2000</span> <span class="src p">plateforme</span> <span class="hint">— identité du hub de la racine partagée : son uid est celui du chart (le hub lit ce stockage sous un compte 2000 de l'hôte). Pour le changer : procédure de la documentation (arrêt du hub, chown, relance sous le nouveau compte).</span></div></div>
+      <div class="hint" style="margin-top:4px">Ressources : réglables comme pour toute identité (tableaux de l'écran 1). Un backend propre de local-admin garde son run_as.</div></div></div></div>
+</section>
+</main>
+</body>
+</html>

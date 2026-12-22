@@ -47,8 +47,9 @@ type AuditEntry struct {
 	Phase   string // « intent » : intention d'une action R1, journalisée avant son exécution (le résultat suit)
 	Target  string // méthodes R1 : identifiant court (kind de config, nom de backend), jamais une valeur
 	OK      bool
-	Err     string // court : forbidden, invalid, error
-	Reason  string // raison interne d'un refus d'hôte (form | range | dns) : diagnostic administrateur, jamais montrée à l'utilisateur
+	Err     string            // court : forbidden, invalid, error
+	Reason  string            // raison interne d'un refus d'hôte (form | range | dns) : diagnostic administrateur, jamais montrée à l'utilisateur
+	Extra   map[string]string // champs en plus d'une ligne d'évènement (droits des conteneurs : from, to, rev, backend, action) ; valeurs courtes, jamais un secret
 }
 
 type auditAgg struct {
@@ -174,6 +175,9 @@ func (a *Audit) Record(e AuditEntry) error {
 	}
 	if e.Reason != "" {
 		rec["reason"] = e.Reason
+	}
+	for k, v := range e.Extra {
+		rec[k] = v
 	}
 	if werr := a.writeLocked(rec); werr != nil {
 		return werr
@@ -305,10 +309,20 @@ func auditClean(e AuditEntry) AuditEntry {
 		return s
 	}
 	e.Method = cut(e.Method, 64)
-	if _, known := ClassOf(e.Method); !known && e.Method != "events" && e.Method != "files" && e.Method != "backend.call" && e.Method != "backend.refused" && e.Method != "project.recreate" && e.Method != "auth.token.ignored" && !auditAccountMethod(e.Method) && !auditBackendEvent(e.Method) && !auditConfigEvent(e.Method) {
+	if _, known := ClassOf(e.Method); !known && e.Method != "events" && e.Method != "files" && e.Method != "backend.call" && e.Method != "backend.refused" && e.Method != "project.recreate" && e.Method != "auth.token.ignored" && !auditAccountMethod(e.Method) && !auditBackendEvent(e.Method) && !auditConfigEvent(e.Method) && !auditContainerEvent(e.Method) {
 		e.Method = "unknown"
 	}
 	e.Target, e.Project, e.Reason, e.Kind = cut(e.Target, 128), cut(e.Project, 128), cut(e.Reason, 128), cut(e.Kind, 32)
+	if len(e.Extra) > 0 {
+		x := make(map[string]string, len(e.Extra))
+		for k, v := range e.Extra {
+			switch k {
+			case "from", "to", "rev", "backend", "action": // liste fermée de clés
+				x[k] = cut(v, 512)
+			}
+		}
+		e.Extra = x
+	}
 	return e
 }
 
@@ -316,6 +330,15 @@ func auditClean(e AuditEntry) AuditEntry {
 func auditBackendEvent(m string) bool {
 	switch m {
 	case "backend.unreachable", "backend.ok", "backend.paused", "backend.resumed", "backend.companion.recreate", "backend.companion.error", "trace.error", "backends.error":
+		return true
+	}
+	return false
+}
+
+// auditContainerEvent : évènements des droits des conteneurs (#436) — liste FERMÉE.
+func auditContainerEvent(m string) bool {
+	switch m {
+	case "containersecurity.default", "containersecurity.identity", "containersecurity.unreadable", "container.security":
 		return true
 	}
 	return false

@@ -84,7 +84,7 @@ case "$1" in
       lab=$(echo "$l" | cut -d'|' -f4-); g() { printf %s "$lab" | tr ',' '\n' | grep "^$1=" | head -1 | cut -d= -f2; }
       r=false; echo "$l" | grep -q "|running|" && r=true; echo "$r|$(g cl.companion.def)|$(g cl.user)|$(g cl.image)"; exit 0 ;; esac
     grep -q "^$n|" "$S" || { echo "Error: No such object: $n" >&2; exit 1; }
-    case "$f" in *cl.boot*) l=$(grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.boot=' | cut -d= -f2); if grep -q "^$n|running|" "$S"; then echo "$l|true"; else echo "$l|false"; fi ;; *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *Created*) [ -f "$F/execfail" ] && exit 3; cat "$F/created" 2>/dev/null || echo T0 ;; *) echo true ;; esac ;;
+    case "$f" in *cl.boot*) l=$(grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.boot=' | cut -d= -f2); if grep -q "^$n|running|" "$S"; then echo "$l|true"; else echo "$l|false"; fi ;; *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;; *Created*) [ -f "$F/execfail" ] && exit 3; cat "$F/created" 2>/dev/null || echo T0 ;; "{{.State.Running}}") if grep -q "^$n|running|" "$S"; then echo true; else echo false; fi ;; *) echo true ;; esac ;; # État.Running : l'état réel (F2, relecture avant une recréation)
   cp) [ -f "$F/state.json" ] && tar -C "$F" -cf - state.json || exit 1 ;;
   exec)
     ctr=""; for a in "$@"; do case "$a" in cl-*) ctr="$a"; break ;; esac; done

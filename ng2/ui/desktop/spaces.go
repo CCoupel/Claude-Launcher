@@ -274,7 +274,7 @@ func (h *spaceHub) runReaper(stop <-chan struct{}) {
 var userMethods = map[string]bool{
 	"clientInfo": true, "init": true, "setPrefs": true, "setTheme": true,
 	"configFiles": true, "configOpen": true, "configValidate": true, "configSave": true,
-	"configModel": true, "configApply": true, "backendStates": true,
+	"configModel": true, "configApply": true, "backendStates": true, "userResourcesInfo": true,
 	"backendSecretSet": true, "backendSecretGet": true, "backendSecretDelete": true, "backendTest": true, "backendKnownHostsSet": true, "backendHostScan": true,
 	"userBackendAdd": true, "userBackendRemove": true, "backendCompanionRecreate": true,
 	"githubTokenStatus": true, "githubTokenMode": true, "githubPatSet": true, "githubPatDelete": true,
@@ -345,6 +345,8 @@ func (u *userSpace) dispatch(c webCall, method string, raw json.RawMessage) (any
 		return u.backendRemove(c, raw)
 	case "backendCompanionRecreate":
 		return u.backendCompanionRecreate(c, raw)
+	case "userResourcesInfo": // #438 : boîte « Ressources et utilisateur des conteneurs » de Mes paramètres › Défauts
+		return u.userResourcesInfo()
 	case "backendStates": // pas de sondage des backends ici ; seuls les secrets manquants sont dits (code secret_missing)
 		return map[string]any{"states": u.backendStatesUser(), "load": map[string]any{}}, nil
 	case "clientInfo":
@@ -502,6 +504,10 @@ func (u *userSpace) configSave(c webCall, content, mtime string) (any, error) {
 	if msg := u.sp.PoolsSharedProblem(context.Background(), []byte(content)); msg != "" { // pool au volume non partagé : refusé à l'enregistrement (#363, P3)
 		return map[string]any{"invalid": true, "problems": []core.ConfigProblem{{Severity: core.SevError, Message: msg}}, "mtime": u.currentMTime()}, nil
 	}
+	before := ""
+	if b, rerr := core.ReadBackendsConf(u.sp.BackendsPath()); rerr == nil {
+		before = core.UserResCanonical(b)
+	}
 	ps, err := u.sp.SaveBackends([]byte(content), expected)
 	switch {
 	case errors.Is(err, core.ErrConfigConflict):
@@ -513,11 +519,19 @@ func (u *userSpace) configSave(c webCall, content, mtime string) (any, error) {
 	case errors.Is(err, core.ErrConfigInvalid):
 		c.noteRefusal(core.FirstProblemCat(ps))
 		// un refus ne modifie RIEN (ni fichier, ni .bak) ; la date actuelle est rendue pour que l'éditeur reste synchronisé
-		return map[string]any{"invalid": true, "problems": ps, "mtime": u.currentMTime()}, nil
+		out := map[string]any{"invalid": true, "problems": ps, "mtime": u.currentMTime()}
+		if core.FirstProblemCat(ps) == "hub" { // #438 (P7) : l'uid de l'identité du hub ne se règle pas ici
+			out["code"] = "hub"
+		}
+		return out, nil
 	case err != nil:
 		return nil, err
 	}
 	out := map[string]any{"saved": true, "problems": ps, "note": core.ConfigReloadNote(core.ConfBackends)}
+	if after := core.UserResCanonical([]byte(content)); after != before { // #438 : niveau U modifié — audit, projets en marche concernés (notice, jamais d'arrêt d'office)
+		core.AuditUserResources(u.sp.ID, before, after)
+	}
+	out["restart"] = u.restartList()
 	if st, e := os.Stat(u.sp.BackendsPath()); e == nil {
 		out["mtime"] = st.ModTime().Format(time.RFC3339Nano)
 	}

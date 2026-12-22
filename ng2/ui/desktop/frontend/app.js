@@ -601,6 +601,21 @@ function projState(r) {
 // #309 (M1 B) : cause de l'arrêt sur échec d'environnement d'un projet arrêté — libellé court de la pastille (liste fermée du serveur, autre : « échec du démarrage »)
 const FAIL_LABELS = { tools: 'outils manquants', storage: 'stockage refusé', privs: 'privilèges', timeout: 'démarrage trop long' };
 const failLabel = (kind) => FAIL_LABELS[kind] || 'échec du démarrage';
+// #438 (M1 A) : notice « ⟳ à redémarrer » d'un projet en marche dont les valeurs appliquées diffèrent des valeurs héritées. `restart` = { causes, changes: [{ field, from, to }] } (serveur ; user-resources.md §5).
+// Fonctions pures (testées sous node) ; textes posés par textContent / title, jamais innerHTML.
+const RESTART_CAUSES = { user: 'Mes paramètres', backend: 'fiche du backend', project: 'réglage du projet', owner: 'changement d\'utilisateur' };
+const RESTART_FIELDS = { cpuRequest: 'CPU demandé', memRequest: 'mémoire demandée', cpuLimit: 'CPU limite', memLimit: 'mémoire limite', ephemeral: 'stockage éphémère', cpus: 'CPU', memory: 'mémoire', pids_limit: 'processus', shm_size: 'mémoire partagée', gpus: 'GPU', runAs: 'utilisateur', run_as: 'utilisateur' };
+const restartCause = (c) => RESTART_CAUSES[c] || String(c || '');
+const restartField = (f) => RESTART_FIELDS[f] || String(f || '');
+const restartVal = (v) => (v == null || v === '' ? 'aucun' : String(v));
+function restartChanges(rs) { // [{ text, cause }] : « mémoire limite 4Gi → 8Gi »
+  if (!rs || !Array.isArray(rs.changes)) return [];
+  return rs.changes.filter((c) => c && c.field).map((c) => ({ text: restartField(c.field) + ' ' + restartVal(c.from) + ' → ' + restartVal(c.to), cause: c.cause ? restartCause(c.cause) : '' }));
+}
+function restartTitle(rs) { // infobulle de la pastille
+  const ch = restartChanges(rs), cs = rs && Array.isArray(rs.causes) ? rs.causes.map(restartCause) : [];
+  return 'À redémarrer : ce projet tourne avec d\'anciennes valeurs' + (ch.length ? ' — ' + ch.map((c) => c.text).join(' ; ') : '') + (cs.length ? ' (' + cs.join(', ') + ')' : '') + '. Elles s\'appliquent au prochain démarrage : Arrêter puis Ouvrir le projet.';
+}
 // raison d'un projet qu'on ne peut ni ouvrir ni rafraîchir (disparu, injoignable) ; '' : possible
 function projBlocked(r) { const st = r ? projState(r) : {}; return st.kind === 'gone' || st.kind === 'unreach' ? st.title : ''; }
 function purgeProject(r) {
@@ -671,9 +686,24 @@ function limitBanner() {
   return d;
 }
 
+// catCounts : par catégorie (kind « cat »), { o: projets ouverts, t: total } de ses descendants (#435). Calculé sur TOUTES les lignes du snapshot, pas sur les
+// lignes visibles : une catégorie repliée ou un filtre ne change pas le compteur. « Ouvert » = r.open, le même drapeau que la classe « open » de la ligne projet.
+function catCounts(rows) {
+  const out = Object.create(null); // sans prototype : un chemin « __proto__ » ou « constructor » reste une clé ordinaire
+  const stack = []; // catégories ouvertes (ancêtres de la ligne courante), du plus ancien au plus récent
+  for (const r of rows) {
+    while (stack.length && stack[stack.length - 1].depth >= r.depth) stack.pop();
+    if (r.kind === 'cat') { out[r.path] = { o: 0, t: 0 }; stack.push({ depth: r.depth, path: r.path }); }
+    else if (r.kind === 'project') for (const a of stack) { const c = out[a.path]; c.t++; if (r.open) c.o++; }
+    else if (r.kind === 'root') stack.length = 0;
+  }
+  return out;
+}
+
 function renderTree() {
   const tree = $('tree'); tree.textContent = '';
   const rows = visibleRows();
+  const counts = catCounts(treeRowsOf((S.snap && S.snap.rows) || [], onIdentity()));
   if (!rows.length) tree.appendChild(el('div', 'row empty dim', noBackend() ? 'aucun backend' : 'aucun projet'));
   for (const r of rows) {
     const d = el('div', 'row ' + r.kind);
@@ -689,6 +719,7 @@ function renderTree() {
       const nm = el('span', 'name', r.name);
       nm.title = r.path;
       d.append(chev, nm);
+      if (r.kind === 'cat' && counts[r.path]) { const c = counts[r.path]; const ct = el('span', 'dim catcount', ' (' + c.o + '/' + c.t + ')'); ct.title = c.o + ' projet(s) ouvert(s) sur ' + c.t; d.appendChild(ct); } // #435 : Nom (ouverts/total), grisé
       if (r.missing) d.classList.add('missing');
     } else {
       d.appendChild(el('span', 'chev none'));
@@ -709,6 +740,7 @@ function renderTree() {
       }
       if (isErrProj(r.path)) { d.classList.add('errproj'); name.append(' ⚠'); } // projet cité par une erreur (#259)
       if (r.stopped && r.failKind) { const fb = el('span', 'failbadge', '⚠ ' + failLabel(r.failKind)); fb.title = 'échec d\'environnement' + (r.failAt ? ' le ' + fmtDate(r.failAt) : '') + ' : ' + (r.failMsg || '') + ' — Ouvrir pour réessayer'; d.appendChild(fb); } // texte et infobulle par textContent / title, jamais innerHTML
+      if (!r.stopped && r.restart && typeof r.restart === 'object') { const rb = el('span', 'restartbadge', '⟳ à redémarrer'); rb.title = restartTitle(r.restart); d.appendChild(rb); } // #438 : à côté de la pastille de cause (#309)
       if (r.attention) { const ab = el('span', 'attnbadge', '❓ en attente'); ab.title = attnText(r.attention); d.appendChild(ab); }
       d.append(el('span', 'rel', r.release || ''), badgeCells(r));
       if (r.open) {
@@ -2500,15 +2532,25 @@ function safeText(v) {
   return String(v == null ? '' : v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g,
     (c) => (c === '\u001b' ? '\u241b' : '\u00b7'));
 }
-// Lignes du résumé : [{ label, items:[texte], tone:'' | 'warn' | 'err' }] — vide = rien demandé par le dépôt.
+// Lignes du résumé : [{ label, items:[texte], tone:'' | 'warn' | 'err', steps? }] — vide = rien demandé par le dépôt. `steps` : étapes numérotées (setup, on_start).
 function trustRows(info) {
   const sp = (info && info.spec) || {}, rows = [];
   const add = (label, items, tone) => { if (items && items.length) rows.push({ label, items: items.map(safeText), tone: tone || '' }); };
+  // Étapes setup / on_start (#437) : élément = chaîne | { name, run } → [{ num, name ('' = sans nom), count, text }], texte échappé
+  function trustSteps(list) {
+    const out = [];
+    for (const s of Array.isArray(list) ? list : []) {
+      if (s && typeof s === 'object') { const run = Array.isArray(s.run) ? s.run : []; out.push({ num: out.length + 1, name: safeText(s.name || ''), count: run.length, text: safeText(run.join('\n')) }); }
+      else if (String(s == null ? '' : s).trim()) out.push({ num: out.length + 1, name: '', count: 0, text: safeText(s) });
+    }
+    return out;
+  }
+  const addSteps = (label, list) => { const st = trustSteps(list); if (st.length) rows.push({ label, items: st.map((x) => (x.name ? x.name + '\n' : '') + x.text), tone: 'warn', steps: st }); };
   if (sp.image) add('Image', [sp.image + (info.chosenImage && info.chosenImage !== sp.image ? ' (au lieu de ' + info.chosenImage + ' choisie)' : '')]);
   add('Paquets', sp.packages);
   add('Délais du démarrage', Object.keys(sp.timeouts || {}).sort().map((k) => k + ' : ' + sp.timeouts[k] + ' s'));
   add('Paquets — avertissement', sp.packagesWarnings, 'warn'); // ex. « obsolète » : dans l'approbation, jamais en bandeau d'ouverture
-  add('setup', sp.setup, 'warn'); add('on_start', sp.onStart, 'warn'); add('watch', sp.watch);
+  addSteps('setup', sp.setup); addSteps('on_start', sp.onStart); add('watch', sp.watch);
   add('Montages', (sp.mounts || []).map((m) => (m.path || '') + (m.ro ? ' (lecture)' : ' (écriture)')), 'err');
   add('Scripts du dépôt', (info && info.risk && info.risk.scripts) || [], 'err');
   // Variables d'environnement (env:, #285) : nom, valeur, origine (projet / template) ; « refusée » + raison pour une variable que le launcher n'appliquera pas
@@ -2519,7 +2561,7 @@ function trustRows(info) {
 }
 const trustNote = (info) => {
   const r = (info && info.risk) || {}, n = [];
-  if (r.exec) n.push(r.exec + ' commande' + (r.exec > 1 ? 's' : '') + ' exécutée' + (r.exec > 1 ? 's' : '') + ' dans le conteneur');
+  if (r.exec) n.push(r.exec + ' étape' + (r.exec > 1 ? 's' : '') + ' exécutée' + (r.exec > 1 ? 's' : '') + ' dans le conteneur'); // #437 : une étape = un shell
   if (r.hostMounts) n.push(r.hostMounts + ' montage' + (r.hostMounts > 1 ? 's' : '') + ' hors du projet');
   if (r.packages) n.push(r.packages + ' paquet' + (r.packages > 1 ? 's' : ''));
   if (r.env) n.push(r.env + ' variable' + (r.env > 1 ? 's' : '') + ' d\'environnement');
@@ -2545,6 +2587,15 @@ async function envTrustBox(src) {
     if (!rows.length) left.append(el('div', 'dim', 'rien de particulier'));
     for (const r of rows) {
       const line = el('div', 'trow'); line.append(el('span', 'tl', r.label));
+      if (r.steps) { // #437 : liste numérotée ; chaque étape = numéro, nom ou « (sans nom) », nombre de commandes, commandes en bloc
+        const ol = el('ol', 'trsteps ' + r.tone);
+        for (const x of r.steps) {
+          const li = el('li'); li.append(el('span', 'num', String(x.num)), ' ', x.name ? el('b', '', x.name) : el('span', 'm', '(sans nom)'));
+          if (x.count) li.append(el('span', 'm', ' · ' + x.count + ' commande' + (x.count > 1 ? 's' : '')));
+          li.append(el('pre', '', x.text)); ol.append(li);
+        }
+        line.append(ol); left.append(line); continue;
+      }
       const v = el('span', 'tv ' + r.tone); for (const it of r.items) v.append(el('code', '', it));
       line.append(v); left.append(line);
     }

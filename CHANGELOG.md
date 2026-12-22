@@ -7,9 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
-## [8.2.3] — hotfix, non publié
+## [8.2.4] — publié 2026-12-22
+
+Cette version inclut le contenu prévu pour 8.2.3, non publiée (#429, #430, #432, #433) : la 8.2.3 n'a jamais été livrée, son tag est supprimé.
 
 ### Added
+
+- **Compteur de projets par catégorie (#435)** : après le nom de chaque catégorie de la carte des projets, un compteur grisé
+  `(ouverts/total)`, par exemple « Perso (2/5) ». Le total compte les sous-catégories et les projets arrêtés. Replier une
+  catégorie ou filtrer ne change pas le compteur ; une catégorie vide affiche `(0/0)`. Coque tmux inchangée.
+- **Droits des conteneurs (#436)** : l'administrateur ajoute des capacités au conteneur d'un projet, par défaut pour tous
+  les comptes (page Comptes, « Droits des conteneurs ») et par compte, en plus du défaut (union). Liste fermée de dix
+  capacités, préréglage « Construction d'images (buildah) » pour `sudo buildah` dans la session, seccomp et AppArmor
+  configurables. Appliqué au prochain démarrage du conteneur ; `privileged` n'est jamais posé. Sur Kubernetes, le préréglage
+  exige un namespace en PSA `privileged`. Voir `ng2/docs/configuration.md` et `ng2/docs/kubernetes.md`.
+
+- **Ressources et utilisateur hérités de Mes paramètres (#438)** : la boîte « Ressources et utilisateur des conteneurs »
+  (Mes paramètres › Défauts) règle CPU, mémoire, PIDs, `/dev/shm`, GPU et uid:gid pour tous vos backends. Le projet hérite
+  champ par champ ; un champ vide suit l'héritage. L'uid ne se règle jamais par projet (dossier `.claude` partagé). Un projet
+  en marche affiche « ⟳ à redémarrer » tant qu'il garde d'anciennes valeurs. Un changement d'uid est migré au démarrage de
+  chaque projet (`chown -R --from`, seulement les fichiers de l'ancien uid), reprenable après 15 min. L'uid de `local-admin`
+  (hub de la racine partagée) reste celui du chart. Voir `ng2/docs/configuration.md` et `docs/adr/0004-uid-par-identite.md`.
 
 - **Projet sans jeton claude (#429)** : case par projet « Ne pas transmettre de jeton claude », dans la boîte « Connexion
   claude » (onglet Exécution). Le projet ne reçoit alors aucun jeton, et claude propose `/login` (utile pour l'extension
@@ -23,6 +41,14 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
 
 ### Changed
 
+- **uid des conteneurs par identité (#438, ADR 0004)** : `users.runAs` du chart devient le défaut de toutes les identités
+  (2000:2000), et non plus leur uid commun. Un stockage déjà géré pour un autre uid se migre au prochain démarrage du projet,
+  sans `Job` ni intervention. Ne pas rejouer le `migrate-chown` de la migration v7 → v8 sur une identité dont l'uid a changé.
+- **Étapes `setup` et `on_start` : une étape = un shell (#437)** : chaque élément est exécuté dans son propre shell
+  (`bash -e`, repli `sh -e`), dans le dossier du projet ; les variables ne passent plus d'une étape à la suivante. Une étape
+  peut être un objet `{name, run}` (`name` obligatoire, 80 caractères au plus). L'éditeur utilise des blocs « ## nom » ;
+  un texte sans `##` forme une seule étape. Les délais `setup_command` et `timeouts.setup` s'appliquent par étape ou à
+  l'ensemble, comme avant. Un projet dont les étapes sont toutes des chaînes ne rejoue pas son `setup`.
 - **Pastilles d'état des teammates à trois états (#433)** : ○ gris = déclaré, ● plein = spawné, ● vert = actif (même
   source que la v7.2 : `isActive`). Le launcher impose `teammateMode` à `tmux` dans le `settings.json` de claude de chaque
   identité (les autres clés sont conservées). L'effet se voit à la prochaine création de team. Les teammates in-process ne

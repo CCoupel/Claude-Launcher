@@ -38,7 +38,7 @@ func TestLauncherEnv(t *testing.T) {
 	if got := full.PackagesByManager; got != nil {
 		t.Errorf("paquets par gestionnaire : %v", got)
 	}
-	if strings.Join(full.Setup, "|") != "echo launcher|echo projet" || strings.Join(full.OnStart, "|") != "echo l-start|echo start" {
+	if strings.Join(StepTexts(full.Setup), "|") != "echo launcher|echo projet" || strings.Join(StepTexts(full.OnStart), "|") != "echo l-start|echo start" {
 		t.Errorf("étapes : %v %v", full.Setup, full.OnStart)
 	}
 	if full.Image != "debian:12" || full.hash() == base.hash() || full.setupHash(proj) == base.setupHash(proj) {

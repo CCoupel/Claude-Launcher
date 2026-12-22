@@ -116,6 +116,8 @@ func (s Identity) LoadBackends() ([]BackendConf, error) {
 		seen[c.Name] = true
 	}
 	out := append([]BackendConf(nil), plat...)
+	s.applySecurity(out) // droits des conteneurs (#436) : profil effectif de cette identité, après la copie de la plateforme
+	s.applyUserRes(out)  // ressources et utilisateur (#438) : niveau U de l'identité (P4 : les backends de la plateforme aussi)
 	for i := range out { // backend de la plateforme vu par CETTE identité : ses projets, ses objets (cl.user), son compagnon ; le coffre reste celui du backend (pas de drapeau « utilisateur »)
 		out[i].uid = s.ID
 		for j := range out[i].Mates { // les autres backends du pool sont copiés à part : même identité
@@ -206,6 +208,8 @@ func (s Identity) loadOwnBackends() ([]BackendConf, error) {
 	for i := range out { // pools (#285) : les autres backends du pool sont ceux de l'UTILISATEUR (son coffre, son uid), pas des copies sans identité
 		out[i].Mates = nil
 	}
+	s.applySecurity(out) // droits des conteneurs (#436) : profil effectif de l'identité, avant la liaison du pool (les semblables le portent aussi)
+	s.applyUserRes(out)  // ressources et utilisateur (#438) : niveau U de l'identité
 	linkMates(out)
 	return out, nil
 }
@@ -490,7 +494,8 @@ func (s Identity) ValidateBackends(content []byte) []ConfigProblem {
 	ps := ValidateConfig(ConfBackends, content)
 	ps = append(ps, s.platformNameCollisions(content)...)
 	ps = append(ps, reservedHostName(content)...)
-	if s.IsAdmin() { // identité à capacités admin : mêmes règles de forme que l'éditeur, sans les limites d'un utilisateur (règle unique v8, même code)
+	ps = append(ps, s.userResProblems(content)...) // #438 : defaults.resources / defaults.run_as (niveau U), pour toute identité
+	if s.IsAdmin() {                               // identité à capacités admin : mêmes règles de forme que l'éditeur, sans les limites d'un utilisateur (règle unique v8, même code)
 		return ScrubProblems(ps)
 	}
 	return ScrubProblems(append(ps, userBackendProblemsP(content, AllowPrivateFor(s.ID))...)) // jamais une valeur de l'utilisateur dans un message (S25)

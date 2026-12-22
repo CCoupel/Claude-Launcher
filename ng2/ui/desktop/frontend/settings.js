@@ -209,6 +209,8 @@ function stBuildChanges() {
     const a = d.defaults[k] || '', b = (o.defaults || {})[k] || '';
     if (a !== b) set.push(a ? { op: 'set', at: ['defaults', k], value: a } : { op: 'delete', at: ['defaults', k] });
   }
+  { const dn = urNorm(d.defaults), on = urNorm(o.defaults || {}); // #438 : ressources et utilisateur hérités (Mes paramètres)
+    for (const k of ['resources', 'run_as']) if (JSON.stringify(dn[k] || null) !== JSON.stringify(on[k] || null)) set.push(dn[k] ? { op: 'set', at: ['defaults', k], value: dn[k] } : { op: 'delete', at: ['defaults', k] }); }
   if (JSON.stringify(d.images) !== JSON.stringify(o.images || [])) {
     set.push(d.images.length ? { op: 'set', at: ['images'], value: d.images } : { op: 'delete', at: ['images'] });
   }
@@ -222,6 +224,7 @@ function stBuildChanges() {
 function stLocalProblems() {
   const ps = [], d = ST.draft;
   if (!d) return ps;
+  for (const m of urProblems(d.defaults)) ps.push({ severity: 'error', message: m });
   const seen = new Set();
   for (const b of d.backends) {
     if (!b.name) ps.push({ severity: 'error', message: 'un backend n\'a pas de nom' });
@@ -308,6 +311,7 @@ function stRenderFoot() {
   } else if (res && res.saved) {
     left.appendChild(el('span', 't-green', '✓ Enregistré (version précédente gardée en .bak).' + savedNote(res.note)));
     if (res.warn) left.appendChild(el('span', 't-orange', ' ⚠ ' + res.warn)); // enregistré avec avertissement (ex. backend injoignable)
+    const rb = urRestartBanner(res.restart); if (rb) left.appendChild(rb); // #438 : projets en marche concernés ; action proposée, jamais lancée d'office
   } else if (ST.loading) {
     left.appendChild(el('span', 'dim', 'Chargement…'));
   } else {
@@ -336,6 +340,7 @@ async function stSaveUser() {
   // suppression d'un backend existant : `userBackendRemove` (déclaration, coffre et traces ; rien chez l'utilisateur)
   const rm = all.filter((c) => c.op === 'delete' && c.at && c.at[0] === 'backends').map((c) => c.at[1]);
   const ch = all.filter((c) => !(c.op === 'delete' && c.at && c.at[0] === 'backends'));
+  let restart = [];
   const reload = async (rest) => { const pg = ST.page; await stLoad(); ST.page = pg; if (ST.draft) for (const b of rest) ST.draft.backends.push(b); };
   const refuse = async (b, r, added) => {
     if (added.length) await reload(news.filter((x) => !added.includes(x)));
@@ -361,6 +366,7 @@ async function stSaveUser() {
     catch (e) { ST.result = { problems: [{ severity: 'error', message: stErrText(e) }], refused: true }; stRenderFoot(); return; }
     if (r.conflict) { ST.result = { conflict: true, mtime: r.mtime }; stRenderFoot(); return; }
     if (r.invalid) { ST.result = { problems: r.problems || [], refused: true }; stRenderFoot(); return; }
+    restart = Array.isArray(r.restart) ? r.restart : []; // #438 : projets en marche concernés (user-resources.md §5)
     await reload(news);
   }
   const added = [], warns = [];
@@ -377,13 +383,14 @@ async function stSaveUser() {
     await fresh();
   }
   const pg = ST.page; await stLoad(); ST.page = pg; ST.fieldErr = null;
-  ST.result = { saved: true, note: '', warn: warns.join(' · '), problems: [] };
-  stRender(); stPoll();
+  ST.result = { saved: true, note: '', warn: warns.join(' · '), problems: [], restart };
+  ST.ur = null; stRender(); stPoll();
 }
 
 async function stSave() {
   if (stIsPj(ST.page)) return pjSave();
   if (docOfPage()) return docSave(docOfPage());
+  if (urUidChanged() && ST.ur) return urConfirm(() => stSaveUser()); // #438 : changement d'uid : confirmation (backends, projets en marche, durée)
   return stSaveUser();
   const ch = stBuildChanges();
   if (!ch.length) return;
@@ -426,7 +433,7 @@ function stClose(force) {
   stKeepClear();
   if (!force && stDirty() && !confirm('Fermer sans enregistrer ? Les modifications seront perdues.')) return;
   stWipe(null); ST.draft = null; ST.orig = null; ST.model = null; ST.tls = null; ST.fieldErr = null; ST.result = null; ST.pj = null; ST.docs = {}; // plus aucun secret collé en mémoire
-  ST.on = false; clearTimeout(ST.timer);
+  ST.on = false; ST.ur = null; clearTimeout(ST.timer);
   $('modalbox').classList.remove('wide');
   $('modalbox').querySelectorAll('textarea,input').forEach((x) => { x.value = ''; }); // aucun texte collé ne reste dans la page masquée
   $('modalbox').textContent = '';
@@ -1158,6 +1165,144 @@ function stPagePools(p) {
 }
 
 // ── Défauts ────────────────────────────────────────────────────────────────
+// ── Ressources et utilisateur des conteneurs, hérités de Mes paramètres (#438, M1 A ; contrat user-resources.md) ─────────────────────────────────────
+// Boîte de la page Défauts : `defaults.resources` (pod.requests/limits ; container.cpus…) et `defaults.run_as` du backends.json de l'identité. Champ vide =
+// suit la plateforme. L'uid/gid s'applique à tous les backends (plateforme comprise) et n'est jamais propre à un projet. Le serveur reste seul juge des valeurs.
+const UR_POD = [['requests.cpu', 'CPU demandé'], ['requests.memory', 'Mémoire demandée'], ['limits.cpu', 'CPU limite'], ['limits.memory', 'Mémoire limite'], ['limits.ephemeral-storage', 'Stockage éphémère']];
+const UR_CTR = [['cpus', 'CPU (cpus)'], ['memory', 'Mémoire (memory)'], ['pids_limit', 'Processus (pids_limit)'], ['shm_size', 'Mémoire partagée (shm_size)'], ['gpus', 'GPU (gpus)']];
+const URC = (g, k) => (g === 'pod' ? ['pod'].concat(k.split('.')) : ['container', k]); // chemin d'un champ dans defaults.resources
+function urGet(dft, g, k) { let v = dft && dft.resources; for (const x of URC(g, k)) { v = v && typeof v === 'object' ? v[x] : undefined; } return v == null ? '' : String(v); }
+function urSet(dft, g, k, val) { // pose ou retire un champ du brouillon (les niveaux vides sont élagués à l'envoi par urNorm)
+  dft.resources = dft.resources && typeof dft.resources === 'object' ? dft.resources : {};
+  let o = dft.resources; const path = URC(g, k);
+  for (const x of path.slice(0, -1)) { o[x] = o[x] && typeof o[x] === 'object' ? o[x] : {}; o = o[x]; }
+  o[path[path.length - 1]] = val;
+}
+const urUidOK = (v) => /^\d+$/.test(String(v)) && Number(v) >= 1 && Number(v) <= 4294967294;
+// valeur normalisée à envoyer : seulement les champs renseignés ; { resources?, run_as? }
+function urNorm(dft) {
+  const out = {}, res = {};
+  for (const g of ['pod', 'container']) {
+    const src = dft && dft.resources && dft.resources[g]; if (!src || typeof src !== 'object') continue;
+    const keys = g === 'pod' ? UR_POD : UR_CTR, o = {};
+    for (const [k] of keys) { const v = urGet(dft, g, k).trim(); if (v === '') continue; const path = URC(g, k); let t = o; for (const x of path.slice(1, -1)) { t[x] = t[x] || {}; t = t[x]; } t[path[path.length - 1]] = v; }
+    if (Object.keys(o).length) res[g] = o;
+  }
+  if (Object.keys(res).length) out.resources = res;
+  const ra = dft && dft.run_as;
+  if (ra && (String(ra.uid == null ? '' : ra.uid).trim() !== '' || String(ra.gid == null ? '' : ra.gid).trim() !== '')) out.run_as = { uid: Number(ra.uid) || 0, gid: Number(ra.gid) || 0 };
+  return out;
+}
+function urProblems(dft) { // locaux : uid et gid ensemble, entiers de 1 à 4294967294 (jamais 0)
+  const ra = dft && dft.run_as; if (!ra) return [];
+  const u = String(ra.uid == null ? '' : ra.uid).trim(), g = String(ra.gid == null ? '' : ra.gid).trim();
+  if (u === '' && g === '') return [];
+  const ps = [];
+  if (u === '' || g === '') ps.push('Utilisateur des conteneurs : renseigner l\'uid et le gid ensemble (ou les deux vides)');
+  for (const [n, v] of [['uid', u], ['gid', g]]) if (v !== '' && !urUidOK(v)) ps.push('Utilisateur des conteneurs : ' + n + ' = entier de 1 à 4294967294 (jamais 0)');
+  return ps;
+}
+const urRunAs = (dft) => { const n = urNorm(dft); return n.run_as ? n.run_as.uid + ':' + n.run_as.gid : ''; };
+const urUidChanged = () => !!(ST.draft && ST.orig && urRunAs(ST.draft.defaults) !== urRunAs(ST.orig.defaults || {}));
+async function urLoad() { // userResourcesInfo : colonne « plateforme », exceptions, projets en marche ; indisponible = boîte sans ces indications
+  if (ST.urBusy) return; ST.urBusy = true;
+  let r = null; try { r = await call('userResourcesInfo'); } catch (e) { r = null; }
+  ST.urBusy = false; if (!ST.on) return;
+  ST.ur = r && typeof r === 'object' ? r : { unavailable: true };
+  if (ST.page === 'defauts') { stRenderPage(true); stRenderFoot(); }
+}
+const UR_SRC = { platform: ['p', 'plateforme'], user: ['u', 'Mes paramètres'], backend: ['bk', 'fiche du backend'], project: ['j', 'propre au projet'] };
+const urSrc = (from) => { const x = UR_SRC[from]; if (!x) return null; const b = el('span', 'src ' + x[0], x[1]); return b; };
+function urPlat(g, k) { // valeur du niveau plateforme (userResourcesInfo.platform) ; '' = aucune
+  const pl = ST.ur && ST.ur.platform; if (!pl) return null;
+  let v = pl[g]; for (const x of (g === 'pod' ? k.split('.') : [k])) v = v && typeof v === 'object' ? v[x] : undefined;
+  return v == null || v === '' ? '' : String(v);
+}
+function urBox() {
+  const d = ST.draft, dft = d.defaults, body = el('div');
+  if (!ST.ur && !ST.urBusy) urLoad();
+  const ur = ST.ur && !ST.ur.unavailable ? ST.ur : null;
+  const hub = !!(ur && ur.runAsLocked === 'hub'); // local-admin en mode serveur : uid figé (P7)
+  const edit = () => { stEdited(); stRenderFoot(); };
+  const table = (title, hint, g, keys) => {
+    const w = el('div'); w.append(el('b', '', title), el('span', 'dim', ' ' + hint));
+    const t = el('table', 'sttable'); const hr = el('tr'); for (const h of ['option', 'Mes paramètres', 'plateforme']) hr.appendChild(el('th', '', h)); t.appendChild(hr);
+    for (const [k, label] of keys) {
+      const pv = urPlat(g, k), tr = el('tr');
+      const i = stInput(urGet(dft, g, k), (v) => { urSet(dft, g, k, v); }, pv ? pv : (g === 'pod' ? 'aucun' : ''), 'sm'); i.dataset.urfield = g + '.' + k;
+      if (g === 'container' && k === 'gpus') i.title = 'sans effet avec podman';
+      const td = el('td'); td.appendChild(i);
+      tr.append(el('td', '', label), td, el('td', 'm dim', pv == null ? '—' : pv === '' ? 'aucun' : pv));
+      t.appendChild(tr);
+    }
+    w.appendChild(t); return w;
+  };
+  const split = el('div', 'stsplit');
+  split.append(table('Kubernetes', '(backends k8s)', 'pod', UR_POD), table('docker / podman', '', 'container', UR_CTR));
+  body.appendChild(split);
+  // utilisateur
+  const ra = dft.run_as && typeof dft.run_as === 'object' ? dft.run_as : (dft.run_as = {});
+  const pr = ur && ur.platform && ur.platform.run_as;
+  const uidNode = el('div');
+  if (hub) {
+    uidNode.append(el('span', 'm', (pr ? pr.uid + ':' + pr.gid : urRunAs(dft) || '2000:2000')), ' ', urSrc('platform') || '', el('div', 'hint', 'Identité du hub de la racine partagée : son uid est celui du chart (le hub lit ce stockage sous un compte de l\'hôte). Pour le changer : procédure de la documentation (arrêt du hub, chown, relance sous le nouveau compte).'));
+  } else {
+    const ui = stInput(ra.uid == null ? '' : ra.uid, (v) => { ra.uid = v; }, pr ? String(pr.uid) : '2000', 'sm'), gi = stInput(ra.gid == null ? '' : ra.gid, (v) => { ra.gid = v; }, pr ? String(pr.gid) : '2000', 'sm');
+    ui.dataset.urfield = 'run_as.uid'; gi.dataset.urfield = 'run_as.gid';
+    const line = el('div'); line.append(ui, ' : ', gi, el('span', 'hint', '  plateforme : ' + (pr ? pr.uid + ':' + pr.gid : '2000:2000') + ' · jamais 0'));
+    uidNode.append(line, el('div', 'hint', 'Vaut pour tous tes backends, ceux de la plateforme compris. Même utilisateur pour tous les projets d\'un backend : ils partagent .claude. Jamais propre à un projet.'));
+  }
+  body.appendChild(stForm([['Utilisateur (uid : gid)', uidNode]]));
+  body.appendChild(el('p', 'note', 'Champ vide = suit la plateforme. Pas de plafond : tu es responsable de la consommation sur chaque backend.'));
+  // exceptions : backends et projets avec leur propre valeur
+  if (ur) {
+    const own = (ur.backends || []).filter((b) => b.override && ((b.override.run_as) || (b.override.resources)));
+    const prj = (ur.backends || []).flatMap((b) => (b.overriding || []).map((x) => ({ b: b.name, project: x.project, fields: x.fields || [] })));
+    if (own.length || prj.length) {
+      const inf = el('div', 'urinfo'); inf.appendChild(el('span', '', 'Ont leur propre valeur (non concernés par ce réglage) : '));
+      own.forEach((b, i) => {
+        if (i) inf.append(' · ');
+        const o = b.override, what = [].concat(o.run_as ? ['utilisateur ' + o.run_as.uid + ':' + o.run_as.gid] : [], o.resources ? ['ressources'] : []).join(', ');
+        const a = el('a', 'lnk', 'fiche du backend'); a.href = '#'; a.onclick = (ev) => { ev.preventDefault(); const ix = d.backends.findIndex((x) => x.name === b.name); if (ix >= 0) ST.sel.backend = ix; stKeepClear(); ST.page = 'backends'; stRender(); };
+        inf.append('backend ', el('span', 'm', b.name), ' — ' + what + ' (', a, ')');
+      });
+      if (own.length && prj.length) inf.append(' · ');
+      prj.forEach((x, i) => { if (i) inf.append(' · '); inf.append('projet ', el('span', 'm', x.project), ' (' + x.fields.map(restartField).join(', ') + ')'); });
+      body.appendChild(inf);
+    }
+  }
+  body.appendChild(el('p', 'note', 'S\'applique aux nouveaux projets et, à leur prochain démarrage, aux projets existants sans valeur propre. Un projet en marche garde ses valeurs et affiche « ⟳ à redémarrer » jusqu\'à ce qu\'il soit arrêté puis rouvert.'));
+  const all = stBtn('↺ tout à la plateforme', () => { delete dft.resources; delete dft.run_as; edit(); stRenderPage(); });
+  const nn = urNorm(dft); all.disabled = !nn.resources && !nn.run_as; all.title = all.disabled ? 'rien à réinitialiser : tout suit déjà la plateforme' : 'retire tes valeurs (ressources et utilisateur)';
+  return stBox('Ressources et utilisateur des conteneurs', body, all);
+}
+// confirmation d'un changement d'uid (§7) : avant → après, backends concernés (plateforme comprise) et projets en marche, fichiers, durée
+function urConfirm(next) {
+  const ur = ST.ur, nw = urRunAs(ST.draft.defaults), old = urRunAs(ST.orig.defaults || {}) || (ur && ur.platform && ur.platform.run_as ? ur.platform.run_as.uid + ':' + ur.platform.run_as.gid : '2000:2000');
+  const bks = (ur && ur.backends) || [], hit = bks.filter((b) => !(b.runAs && b.runAs.from === 'backend')), out = bks.filter((b) => b.runAs && b.runAs.from === 'backend');
+  const running = hit.flatMap((b) => (b.running || []).map((x) => x.project));
+  accDialog('Changer l\'utilisateur de tes conteneurs ?', (c) => {
+    const f = el('div', 'stform');
+    f.append(el('label', '', 'Avant → après'), el('div', 'm', old + ' → ' + (nw || 'plateforme')));
+    const bn = el('div'); hit.forEach((b) => { const l = el('div'); l.append(el('span', 'm', b.name), ' ' + (b.platform ? '(plateforme) ' : '') + '— ' + (b.projects || 0) + ' projet' + ((b.projects || 0) > 1 ? 's' : '') + ', dont ', el('b', '', (b.running || []).length + ' en marche'), (b.running || []).length ? ' (' + b.running.map((x) => x.project).join(', ') + ')' : ''); bn.appendChild(l); });
+    if (!hit.length) bn.appendChild(el('span', 'dim', 'aucun backend'));
+    if (out.length) bn.appendChild(el('div', 'hint', 'non concerné : ' + out.map((b) => b.name).join(', ') + ' (utilisateur propre au backend)'));
+    f.append(el('label', '', 'Backends concernés'), bn);
+    f.append(el('label', '', 'Fichiers existants'), el('div', '', 'Au prochain démarrage de chaque projet, ses fichiers appartenant à ' + old + ' passent à ' + (nw || 'l\'utilisateur de la plateforme') + ' (et .claude au premier projet de chaque backend). Les fichiers d\'un autre propriétaire ne sont jamais modifiés.'));
+    f.append(el('label', '', 'Durée'), el('div', 'hint', 'Proportionnelle au nombre de fichiers : quelques secondes pour un petit projet, plusieurs minutes pour des centaines de milliers de fichiers (node_modules) sur un stockage réseau. Le démarrage affiche l\'avancement ; interrompu après 15 min, il reprend au démarrage suivant.'));
+    c.body.appendChild(f);
+    if (running.length) c.body.appendChild(el('div', 'stwarn', '⚠ Les ' + running.length + ' projet' + (running.length > 1 ? 's' : '') + ' en marche gardent ' + old + ' et afficheront « ⟳ à redémarrer ». Tant que l\'un d\'eux tourne, les autres projets de son backend ne peuvent pas démarrer avec ' + (nw || 'le nouvel utilisateur') + ' (ils partagent .claude).'));
+    c.ok('Enregistrer', 'pri', async () => { await next(); });
+  });
+}
+// bandeau de résultat après l'enregistrement : projets en marche concernés (config_ui H6 : action proposée, jamais lancée d'office) ; aucun : pas de liste
+function urRestartBanner(list) {
+  const l = Array.isArray(list) ? list.filter((x) => x && x.project) : []; if (!l.length) return null;
+  const b = el('div', 'rbanner');
+  b.append(el('b', '', l.length + ' projet' + (l.length > 1 ? 's' : '') + ' en marche'), ' garde' + (l.length > 1 ? 'nt' : '') + ' ses anciennes valeurs jusqu\'à son redémarrage : ', l.map((x) => x.project + (x.backend ? ' (' + x.backend + ')' : '')).join(' · '), '. Pour appliquer : Arrêter puis Ouvrir chacun.');
+  return b;
+}
+
 function stPageDefaults(p) {
   const d = ST.draft;
   p.append(el('h4', '', 'Défauts'), el('p', 'ex', 'Valeurs proposées à la création d\'un projet et à la première ouverture d\'un projet non configuré.'));
@@ -1181,6 +1326,7 @@ function stPageDefaults(p) {
   ni.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
   add.append(ni, stBtn('+ Ajouter', doAdd)); a.appendChild(add);
   g.appendChild(stBox('Exécution', a));
+  p.appendChild(urBox());
   // navigateur : affiché, modifiable en JSON (rubrique « Ce poste » au sous-lot suivant)
   const n = el('div');
   const bs = (d.defaults.browser_server) || null, bp = (d.defaults.browser_paths) || [];
@@ -1206,7 +1352,7 @@ const docOfPage = () => Object.keys(DOCS).find((k) => DOCS[k].pages.includes(ST.
 // Format unique des paquets et délais du démarrage (#328) : une entrée = un paquet `[gestionnaire:]nom` ; délais réglables, espace utilisateur et projet seulement
 const TM_FIELDS = [
   { key: 'packages', label: 'Installation des paquets', def: 300, min: 30, max: 1800 },
-  { key: 'setup_command', label: 'Une commande de setup', def: 300, min: 10, max: 1800 },
+  { key: 'setup_command', label: 'Une étape de setup', def: 300, min: 10, max: 1800 },
   { key: 'setup', label: 'Setup en entier', def: 900, min: 30, max: 3600 },
 ];
 const tmText = (m) => { const o = {}; for (const f of TM_FIELDS) o['t_' + f.key] = m && m[f.key] != null ? String(m[f.key]) : ''; return o; }; // préfixe t_ : les clés des délais ne doivent pas écraser celles des listes
@@ -1228,8 +1374,78 @@ const PKG_HINT = 'un paquet par ligne — « gh », ou préfixé pour une distri
 const PKG_HINT_ROOT = PKG_HINT + ' Installés en root au démarrage du conteneur, avant l\'ouverture.';
 const PKG_ALWAYS = ' tmux, git, curl, gh et sudo sont toujours installés : inutile de les déclarer.'; // conteneurs d\'utilisateur seulement
 const pkgHint = () => PKG_HINT_ROOT + PKG_ALWAYS;
-const SETUP_HINT = 'une commande par ligne, jouée sous ton uid (sudo possible) une fois tous les paquets installés, à la création ; le setup global passe avant celui du projet';
-const ONSTART_HINT = 'une commande par ligne, jouée à chaque démarrage, une fois le projet prêt (après les paquets et le setup) ; global puis projet';
+// ── Étapes setup / on_start : « une étape = un shell » (#437, M2 B ; contrat env-steps.md §7.1) ────────────────────────────────────────────────────────────
+// Éditeur à blocs : seules les lignes « ## » séparent les étapes. Texte jamais stocké : construit depuis le tableau (stepsToText), relu à l'enregistrement
+// (textToSteps). Fonctions pures (testées sous node). Élément d'étape : chaîne (une ou plusieurs lignes) | { name, run: [commandes] }.
+const STEP_NAME_MAX = 80;
+const stepHdr = (s) => /^##[ \t]*$/.test(s) || /^## [ \t]*\S/.test(s); // en-tête nommé (« ## nom ») ou sans nom (« ## » seul)
+const stepBlank = (s) => /^\s*$/.test(s);
+const stepEsc = (l, edge) => { const r = l.replace(/^\\+/, ''); return (stepHdr(r) || stepBlank(r)) && (l !== r || stepHdr(r) || edge) ? '\\' + l : l; };
+function stepsToText(steps) {
+  const out = []; let first = true;
+  for (const s of Array.isArray(steps) ? steps : []) {
+    let head = null, lines;
+    if (typeof s === 'string') { if (stepBlank(s)) continue; lines = s.split('\n'); if (!first) head = '##'; }
+    else if (s && typeof s === 'object') { head = '## ' + String(s.name == null ? '' : s.name); lines = []; for (const r of Array.isArray(s.run) ? s.run : []) lines.push(...String(r).split('\n')); }
+    else continue;
+    if (!first) out.push('');
+    if (head != null) out.push(head);
+    lines.forEach((l, i) => out.push(stepEsc(l, i === 0 || i === lines.length - 1)));
+    first = false;
+  }
+  return out.join('\n');
+}
+// → { steps, errors: [{ line, msg }] } ; `list` = nom de la liste pour les refus (« setup, ligne 3 : … »)
+function textToSteps(text, list) {
+  const segs = [{ kind: 'pre', line: 1, lines: [] }], errors = [];
+  String(text == null ? '' : text).split('\n').forEach((raw, i) => {
+    const l = raw.replace(/\r$/, '');
+    if (/^##[ \t]*$/.test(l)) segs.push({ kind: 'str', line: i + 1, lines: [] });
+    else if (/^## [ \t]*\S/.test(l)) segs.push({ kind: 'named', line: i + 1, name: l.slice(3).trim(), lines: [] });
+    else segs[segs.length - 1].lines.push(l);
+  });
+  const steps = [];
+  for (const sg of segs) {
+    let a = 0, b = sg.lines.length; while (a < b && stepBlank(sg.lines[a])) a++; while (b > a && stepBlank(sg.lines[b - 1])) b--;
+    const ls = sg.lines.slice(a, b).map((l) => { const m = /^(\\+)(.*)$/.exec(l); return m && (stepHdr(m[2]) || stepBlank(m[2])) ? l.slice(1) : l; });
+    if (sg.kind !== 'named') { const t = ls.join('\n'); if (!stepBlank(t)) steps.push(t); continue; }
+    const where = list + ', ligne ' + sg.line + ' : ';
+    if ([...sg.name].length > STEP_NAME_MAX) errors.push({ line: sg.line, msg: where + 'nom de l\'étape trop long (' + STEP_NAME_MAX + ' caractères au plus)' });
+    else if (/[\u0000-\u001f\u007f-\u009f]/.test(sg.name)) errors.push({ line: sg.line, msg: where + 'nom de l\'étape : caractère de contrôle interdit' });
+    else if (!ls.some((x) => !stepBlank(x))) errors.push({ line: sg.line, msg: where + 'l\'étape « ' + sg.name + ' » n\'a aucune commande' });
+    else steps.push({ name: sg.name, run: ls });
+  }
+  return { steps, errors };
+}
+// libellé d'une étape (contrat §2) : `name`, sinon la première ligne non vide
+const stepLabel = (s) => (s && typeof s === 'object' ? String(s.name || '') : (String(s).split('\n').find((x) => !stepBlank(x)) || '').trim());
+const stepText = (s) => (s && typeof s === 'object' ? (Array.isArray(s.run) ? s.run : []).join('\n') : String(s));
+function stepsSummary(res) {
+  const n = res.steps.length; if (res.errors.length) return '';
+  if (!n) return 'Lecture : aucune étape.';
+  const cut = (t) => (t.length > 40 ? t.slice(0, 40) + '…' : t);
+  const parts = res.steps.map((s, i) => { const t = stepText(s).split('\n'); return (i + 1) + ' « ' + cut(stepLabel(s)) + ' » (' + (typeof s === 'object' ? 'nommée, ' + t.length + ' commande' + (t.length > 1 ? 's' : '') : 'chaîne' + (t.length > 1 ? ', ' + t.length + ' lignes' : '')) + ')'; });
+  const one = n === 1 && stepText(res.steps[0]).includes('\n') ? ' — un seul shell : une variable posée sur une ligne reste visible aux suivantes' : '';
+  return 'Lecture : ' + n + ' étape' + (n > 1 ? 's' : '') + ' — ' + parts.join(', ') + one + '. Pour séparer des étapes, écris « ## » ou « ## nom » au-dessus de chacune.';
+}
+// zone de texte à blocs + résumé « Lecture : … » en direct (aucun avertissement, aucun blocage) ; `on(v)` reçoit le texte
+function stepsArea(val, on, rows, list) {
+  const box = el('div', 'stepsbox'), info = el('div', 'hint stepsinfo');
+  const t = stArea(val, (v) => { on(v); upd(v); }, rows);
+  const upd = (v) => { info.textContent = stepsSummary(textToSteps(v, list)); };
+  upd(val); box.append(t, info); return box;
+}
+// changement d'une liste d'étapes : null = rien à écrire (texte inchangé, ou relu égal à l'original, ou refus : voir stepsErrors) ; sinon { empty, value }
+function stepsChange(nt, ot, list) {
+  if (nt === ot) return null;
+  const n = textToSteps(nt, list); if (n.errors.length) return null;
+  if (JSON.stringify(n.steps) === JSON.stringify(textToSteps(ot, list).steps)) return null;
+  return { empty: !n.steps.length, value: n.steps };
+}
+const stepsErrors = (txt, keys) => { const ps = []; for (const k of keys) for (const e of textToSteps(txt[k], k).errors) ps.push({ severity: 'error', message: e.msg }); return ps; };
+const STEPS_RULE = 'Seules les lignes « ## » séparent les étapes : le texte avant le premier « ## » est une étape ; « ## nom » ouvre une étape nommée, « ## » seul une étape sans nom. Une étape = un shell (bash -e, sinon sh -e), démarré dans le dossier du projet. Une ligne qui est « ## » ou commence par « ## » s\'écrit « \\## ».';
+const SETUP_HINT = 'jouée sous ton uid (sudo possible) une fois tous les paquets installés, à la création ; le setup global passe avant celui du projet. ' + STEPS_RULE;
+const ONSTART_HINT = 'jouée à chaque démarrage, une fois le projet prêt (après les paquets et le setup) ; global puis projet. ' + STEPS_RULE;
 const PKG_NOTE = (n) => (n ? el('p', 'note warn', '⚠ ' + n) : null);
 
 function docDraftOf(id, m) {
@@ -1238,7 +1454,7 @@ function docDraftOf(id, m) {
     d.v = {}; d.reset = {}; d.token = ''; d.tokenDel = false;
     for (const x of m.settings || []) d.v[x.key] = confDisplay(x, x.value);
   } else if (id === 'env') {
-    d.txt = Object.assign({ packages: (m.packages || []).join('\n'), setup: (m.setup || []).join('\n'), on_start: (m.on_start || []).join('\n') }, tmText(m.timeouts));
+    d.txt = Object.assign({ packages: (m.packages || []).join('\n'), setup: stepsToText(m.setup), on_start: stepsToText(m.on_start) }, tmText(m.timeouts));
     d.note = m.packages_note || '';
   } else {
     // valeur EFFECTIVE de ce poste et de ce système (#183) : model.resolved, calculée par le Go champ par champ
@@ -1313,7 +1529,8 @@ function docChanges(id) {
       }
     }
   } else if (id === 'env') {
-    for (const k of ['packages', 'setup', 'on_start']) put([k], stLines(d.txt[k]), stLines(o.txt[k]), !stLines(d.txt[k]).length);
+    put(['packages'], stLines(d.txt.packages), stLines(o.txt.packages), !stLines(d.txt.packages).length);
+    for (const k of ['setup', 'on_start']) { const c = stepsChange(d.txt[k], o.txt[k], k); if (c) ch.push(c.empty ? { op: 'delete', at: [k] } : { op: 'set', at: [k], value: c.value }); } // #437 : étapes, liste non modifiée = aucun set
     tmChange(d.txt, o.txt, ch);
     if (ch.length && D.d.note) { // le fichier portait encore packages_by_manager (`packages_note`) : retiré à l'enregistrement, ses entrées (déjà converties dans « Paquets ») sont réécrites. Jamais de delete d'une clé absente (#345 : le serveur le refuse)
       for (const c of ch) if (c.op === 'delete' && c.at.length === 1 && c.at[0] === 'packages') { c.op = 'set'; c.value = []; } // `packages` peut être absent du fichier (seul packages_by_manager) : set [] plutôt qu'un delete refusé
@@ -1356,6 +1573,7 @@ function dwLoopback(a) {
 function docLocalProblems(id) {
   const D = ST.docs[id], ps = [];
   if (!D || !D.d) return ps;
+  if (id === 'env') ps.push(...stepsErrors(D.d.txt, ['setup', 'on_start'])); // #437 : refus nommés avec numéro de ligne
   if (id === 'conf') {
     for (const x of D.model.settings || []) {
       if (x.key === 'IDENTITY' && x.editable && !D.d.reset[x.key]) { // #299 (mode B) : forme du contrat §1.1, comme le serveur (core.ValidIdentity) ; vide = mode A
@@ -1524,6 +1742,7 @@ function stPageConf(p) {
     const bySet = {};
     for (const x of (D.model.settings || []).filter(inScope)) (bySet[x.group] = bySet[x.group] || []).push(x);
     applyBar(p, D);
+    if (platform && stAdmin() && !accProxy()) p.appendChild(csBox()); // #436 : mode poste, bandeau des droits des conteneurs
     // Mise en page des panes (#153) : boîte dédiée en tête de page (LAYOUT_MODE, LAYOUT_LEFT_LEADER_PCT), pas noyée dans « Teams et panes »
     const layKeys = ['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT'], layLabels = { LAYOUT_MODE: 'Mise en page des panes', LAYOUT_LEFT_LEADER_PCT: 'Largeur du leader (leader à gauche, %)' };
     const confRow = (x, label) => {
@@ -1601,8 +1820,8 @@ function stPageEnv(p) {
   docPage(p, 'env', 'Conteneurs — ajouts communs', 'Ajouté à l\'environnement de chaque conteneur, avant ce que demandent le template et le projet.', (D) => {
     const t = D.d.txt, f = [];
     f.push(['Paquets', stArea(t.packages, (v) => { t.packages = v; }, 4), pkgHint()]);
-    f.push(['setup', stArea(t.setup, (v) => { t.setup = v; }, 3), SETUP_HINT]);
-    f.push(['on_start', stArea(t.on_start, (v) => { t.on_start = v; }, 3), ONSTART_HINT]);
+    f.push(['setup', stepsArea(t.setup, (v) => { t.setup = v; }, 6, 'setup'), SETUP_HINT]);
+    f.push(['on_start', stepsArea(t.on_start, (v) => { t.on_start = v; }, 4, 'on_start'), ONSTART_HINT]);
     const nt = PKG_NOTE(D.d.note), box = el('div');
     if (nt) box.appendChild(nt);
     box.appendChild(stForm(f));
@@ -1813,7 +2032,7 @@ async function pjLoad(keepDraft) {
     if (!ST.on || !ST.pj || ST.pj.path !== path) return;
     const e = r.env || {};
     const txt = {};
-    for (const k of PJ_LISTS) txt[k] = (e[k] || []).join('\n');
+    for (const k of PJ_LISTS) txt[k] = k === 'setup' || k === 'on_start' ? stepsToText(e[k]) : (e[k] || []).join('\n');
     Object.assign(txt, tmText(e.timeouts)); txt.mounts = pjMountsText(e.mounts); txt.vars = pjVarsText(e.env);
     ST.pj = { del: kept, path, loading: false, data: r, opt: pjOptInit(r.options, r.warnings), orig: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', note: e.packages_note || '', txt: stClone(txt) } },
       d: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', txt } },
@@ -1838,7 +2057,10 @@ function pjEnvChanges() {
     ch.push(empty ? { op: 'delete', at: [k] } : { op: 'set', at: [k], value: nv });
   };
   for (const k of ['image', 'prefer']) put(k, n[k].trim(), o[k], !n[k].trim());
-  for (const k of PJ_LISTS) put(k, stLines(n.txt[k]), stLines(o.txt[k]), !stLines(n.txt[k]).length);
+  for (const k of PJ_LISTS) {
+    if (k === 'setup' || k === 'on_start') { const c = stepsChange(n.txt[k], o.txt[k], k); if (c) ch.push(c.empty ? { op: 'delete', at: [k] } : { op: 'set', at: [k], value: c.value }); continue; } // #437
+    put(k, stLines(n.txt[k]), stLines(o.txt[k]), !stLines(n.txt[k]).length);
+  }
   tmChange(n.txt, o.txt, ch);
   const nmo = pjParseMounts(n.txt.mounts), omo = pjParseMounts(o.txt.mounts);
   put('mounts', nmo, omo, !nmo.length);
@@ -1879,6 +2101,7 @@ function pjRenderMerged() {
 
 function pjArea(key, rows) {
   const d = ST.pj.d.env.txt;
+  if (key === 'setup' || key === 'on_start') return stepsArea(d[key], (v) => { d[key] = v; pjPreview(); }, key === 'setup' ? 6 : 4, key); // #437
   return stArea(d[key], (v) => { d[key] = v; pjPreview(); }, rows);
 }
 
@@ -1926,6 +2149,7 @@ function stPageProjet(p) {
   const imBox = el('span'); imBox.append(im, imo);
   const rows = [['Backend', be, 'Un projet garde son backend. Pour en changer, créez un nouveau projet puis supprimez l\'ancien.'],
     ['Image de base', imBox, 'ignorée pour le backend host']];
+  { const cr = csProjectRow(r.containerSecurity); if (cr) rows.push(cr); } // #436 (§8) : droits du conteneur, ligne statique
   const sw = el('span', 'pjcolors'); sw.id = 'pjf-color';
   const mk = (val, label, css) => {
     const c = el('span', 'pjsw' + (d.color === val ? ' on' : '')); c.title = label; if (css) c.style.background = css; else c.textContent = 'auto';
@@ -2160,7 +2384,7 @@ function pjFoot(f) {
   const pj = ST.pj;
   const left = el('div', 'stmsg');
   const dirty = pjDirty();
-  const probs = (pj && pj.res && pj.res.problems ? pj.res.problems : (pj && pj.mergedProblems ? pj.mergedProblems : (pj && pj.data ? pj.data.problems || [] : []))).concat(pjOptProblems());
+  const probs = (pj && pj.res && pj.res.problems ? pj.res.problems : (pj && pj.mergedProblems ? pj.mergedProblems : (pj && pj.data ? pj.data.problems || [] : []))).concat(pjOptProblems(), pj && pj.d ? stepsErrors(pj.d.env.txt, ['setup', 'on_start']) : []);
   const errs = probs.filter((x) => x.severity === 'error').length;
   const res = pj && pj.res;
   if (res && res.conflict) {
@@ -2239,17 +2463,16 @@ const PJ_OPT_CTR = [['cpus', 'CPU (cpus)', 'appliqué à chaud (docker update), 
   ['pids_limit', 'Processus (pids_limit)', 'appliqué à chaud', 'container.pids_limit'], ['shm_size', 'Mémoire partagée (shm_size)', 'recrée le conteneur après confirmation', 'container.shm_size'], ['gpus', 'GPU (gpus)', 'recrée le conteneur après confirmation', 'container.gpus']];
 function pjOptInit(o, warnings) {
   if (!o || !o.kind) return null;
-  const cur = { values: Object.assign({}, o.values || {}), podJson: o.podJson || '', uid: o.runAs ? String(o.runAs.uid || '') : '', gid: o.runAs ? String(o.runAs.gid || '') : '' };
+  const cur = { values: Object.assign({}, o.values || {}), podJson: o.podJson || '' }; // #438 : l'uid/gid n'est plus propre au projet (Mes paramètres ou fiche du backend)
   return { o, cur, orig: stClone(cur), problems: [], jsonErr: '', recreate: null, busy: false, warnings: Array.isArray(warnings) ? warnings.map(String) : [] };
 }
 const pjOptFields = (op) => (op.o.kind === 'k8s' ? PJ_OPT_K8S : PJ_OPT_CTR);
 function pjOptChanged() { const op = ST.pj && ST.pj.opt; return !!(op && JSON.stringify(op.cur) !== JSON.stringify(op.orig)); }
-// seuls les champs modifiés partent ; chaîne vide = défaut du backend
+// seuls les champs modifiés partent ; chaîne vide = le champ hérite (#438)
 function pjOptArg() {
   const op = ST.pj.opt, a = { values: {} };
   for (const k of Object.keys(op.cur.values)) if ((op.cur.values[k] || '') !== (op.orig.values[k] || '')) a.values[k] = op.cur.values[k] || '';
   if (op.cur.podJson !== op.orig.podJson) a.podJson = op.cur.podJson;
-  if (op.cur.uid !== op.orig.uid || op.cur.gid !== op.orig.gid) a.runAs = { uid: Number(op.cur.uid) || 0, gid: Number(op.cur.gid) || 0 };
   return a;
 }
 // problèmes affichés au pied : locaux (JSON, uid/gid) puis ceux du serveur, avec chemin JSON ou champ
@@ -2257,7 +2480,6 @@ function pjOptProblems() {
   const op = ST.pj && ST.pj.opt; if (!op) return [];
   const ps = [];
   if (op.jsonErr) ps.push({ severity: 'error', message: 'Spécification du pod : ' + op.jsonErr });
-  for (const k of ['uid', 'gid']) { const v = op.cur[k]; if (v !== '' && !(/^\d+$/.test(v) && Number(v) > 0)) ps.push({ severity: 'error', message: 'Utilisateur ' + k + ' : un entier non nul est attendu' }); }
   for (const x of op.problems) ps.push({ severity: 'error', message: (x.path ? x.path + ' : ' : (x.field ? x.field + ' : ' : '')) + (x.msg || 'refusé') });
   return ps;
 }
@@ -2289,31 +2511,37 @@ function pjOptCheckJson(v) {
 }
 function pjOptBox(pj) {
   const op = pj.opt; if (!op) return null;
-  const o = op.o, k8s = o.kind === 'k8s', def = o.defaults || {};
+  const o = op.o, k8s = o.kind === 'k8s', def = o.defaults || {}, inh = o.inherited && typeof o.inherited === 'object' ? o.inherited : null;
+  const rs = pj.data && pj.data.restart && typeof pj.data.restart === 'object' ? pj.data.restart : null;
   const body = el('div');
+  { const nb = pjRestartBanner(rs); if (nb) body.appendChild(nb); } // #438 : notice « ⟳ à redémarrer », en tête de la boîte
   if (op.recreate) { body.appendChild(pjRecreateBox(pj)); return stBox(k8s ? 'Ressources et placement du pod' : 'Ressources du conteneur', body); }
   const bad = (f) => op.problems.filter((x) => x.field === f && !x.path);
   const t = el('table', 'sttable pjopt'); const hr = el('tr');
-  for (const h of ['option', 'valeur du projet', 'défaut du backend', '']) hr.appendChild(el('th', '', h));
+  for (const h of ['option', 'valeur du projet', 'hérité (si vide)', '']) hr.appendChild(el('th', '', h));
   t.appendChild(hr);
   for (const [key, label, note, fld] of pjOptFields(op)) {
     const nogpu = key === 'gpus' && o.backendType === 'podman'; // podman : pas de --gpus (refusé nommément)
     const tr = el('tr');
-    const inp = stInput(op.cur.values[key] || '', (v) => { op.cur.values[key] = v; pjOptEdited(); }, def[key] ? String(def[key]) : '(aucun)');
+    const ih = inh && inh[key], ihv = ih ? (ih.value == null || ih.value === '' ? '' : String(ih.value)) : (def[key] ? String(def[key]) : '');
+    const inp = stInput(op.cur.values[key] || '', (v) => { op.cur.values[key] = v; pjOptEdited(); }, ihv || '(aucun)');
     inp.classList.add('sm'); if (nogpu) { inp.disabled = true; inp.title = 'podman ne gère pas --gpus'; }
     const tdv = el('td'); tdv.appendChild(inp);
     if (note && !k8s) tdv.appendChild(el('div', 'hint', nogpu ? 'non disponible avec podman' : note));
     for (const b of bad(fld)) { inp.classList.add('bad'); tdv.appendChild(el('div', 't-red hint fielderr', '✗ ' + b.msg)); }
-    const rs = stBtn('↺', () => { op.cur.values[key] = ''; pjOptEdited(); stRenderPage(); stRenderFoot(); }, '');
-    rs.title = 'revenir au défaut du backend'; rs.disabled = nogpu || !(op.cur.values[key] || ''); 
-    tr.append(el('td', '', label), tdv, el('td', 'm dim', def[key] ? String(def[key]) : '(aucun)'), Object.assign(el('td'), {}));
-    tr.lastChild.appendChild(rs);
+    const rb = stBtn('↺', () => { op.cur.values[key] = ''; pjOptEdited(); stRenderPage(); stRenderFoot(); }, '');
+    rb.title = 'retirer la valeur du projet : il suit de nouveau l\'héritage'; rb.disabled = nogpu || !(op.cur.values[key] || '');
+    if (op.cur.values[key]) tdv.appendChild(el('span', 'src j', 'propre au projet'));
+    const tdh = el('td', 'm dim', ihv || 'aucun'); const sb = ih && urSrc(ih.from); if (sb) { tdh.append(' ', sb); }
+    const ch = rs && Array.isArray(rs.changes) ? rs.changes.find((c) => c && c.field === key) : null; if (ch) tdh.appendChild(el('span', 't-orange hint', ' (en place : ' + (ch.from == null || ch.from === '' ? 'aucun' : ch.from) + ')'));
+    tr.append(el('td', '', label), tdv, tdh, Object.assign(el('td'), {}));
+    tr.lastChild.appendChild(rb);
     t.appendChild(tr);
   }
-  const allDef = stBtn('↺ tout au défaut', () => { for (const [key] of pjOptFields(op)) op.cur.values[key] = ''; if (k8s) op.cur.podJson = o.podJsonDefault || ''; pjOptCheckJson(op.cur.podJson); pjOptEdited(); stRenderPage(); stRenderFoot(); });
+  const allDef = stBtn('↺ tout hériter', () => { for (const [key] of pjOptFields(op)) op.cur.values[key] = ''; if (k8s) op.cur.podJson = o.podJsonDefault || ''; pjOptCheckJson(op.cur.podJson); pjOptEdited(); stRenderPage(); stRenderFoot(); });
   allDef.disabled = !pjOptChanged() && pjOptFields(op).every(([key]) => !(op.cur.values[key] || ''));
-  allDef.title = allDef.disabled ? 'rien à réinitialiser : tout est déjà au défaut du backend' : 'remet les valeurs du backend (champs et zone JSON)';
-  const head = el('div', 'stbar'); head.append(el('span', 'dim', k8s ? 'Les options du pod sont appliquées au prochain démarrage du pod.' : 'cpus, memory, pids_limit : à chaud. shm_size et gpus : recréent le conteneur après confirmation.'), el('span', 'sp'), allDef);
+  allDef.title = allDef.disabled ? 'rien à retirer : tout est déjà hérité' : 'retire les valeurs du projet (champs) et remet la zone JSON par défaut';
+  const head = el('div', 'stbar'); head.append(el('span', 'dim', k8s ? 'Les options du pod sont appliquées au prochain démarrage du pod. Champ vide = suit la valeur héritée (et ses changements futurs).' : 'cpus, memory, pids_limit : à chaud. shm_size et gpus : recréent le conteneur après confirmation.'), el('span', 'sp'), allDef);
   body.append(head, t);
   if (k8s) { // zone JSON « Spécification du pod » : avancé
     const ta = stArea(op.cur.podJson, (v) => { op.cur.podJson = v; pjOptCheckJson(v); pjOptEdited(); const m = $('pjopt-jsonmsg'); if (m) m.textContent = op.jsonErr ? '✗ ' + op.jsonErr : ''; }, 9, '{}');
@@ -2325,14 +2553,24 @@ function pjOptBox(pj) {
     const jp = el('div'); jp.id = 'pjopt-jsonprobs'; body.appendChild(jp); pjOptPaintJsonProblems(jp);
     body.appendChild(el('p', 'note', 'Défaut du backend pour cette zone : ' + (o.podJsonDefault || '{}') + '. CPU et mémoire se règlent dans les champs ci-dessus. Pas de plafond : tu es responsable de la consommation sur ton cluster ; privileged, capacités, securityContext, hostPath, hostNetwork, volumes, serviceAccountName… sont refusés nommément.'));
   } else body.appendChild(el('p', 'note', 'Pas de plafond : tu es responsable de la consommation sur ton hôte.'));
-  // utilisateur du traitement : uid / gid non nuls
-  const ra = o.runAsDefault || {};
-  const ug = stForm([['Utilisateur (uid)', (() => { const i = stInput(op.cur.uid, (v) => { op.cur.uid = v; pjOptEdited(); }, ra.uid ? String(ra.uid) : '2000'); i.classList.add('sm'); return i; })(), 'non nul ; défaut ' + (ra.uid || 2000) + ' (backend ou Helm)'],
-    ['Groupe (gid)', (() => { const i = stInput(op.cur.gid, (v) => { op.cur.gid = v; pjOptEdited(); }, ra.gid ? String(ra.gid) : '2000'); i.classList.add('sm'); return i; })(), 'non nul ; changer l\'uid refait le chown du stockage au prochain démarrage']]);
-  body.appendChild(ug);
+  // utilisateur : lecture seule (#438, P2) — même uid pour tous les projets d'un backend (ils partagent .claude) ; se règle dans Mes paramètres ou la fiche du backend
+  { const ra = o.runAs || o.runAsDefault || null, v = el('div');
+    if (ra) { v.append(el('span', 'm', (ra.uid || '') + ':' + (ra.gid || '')), ' ', (o.runAs && urSrc(o.runAs.from)) || ''); }
+    else v.appendChild(el('span', 'dim', 'défaut de la plateforme'));
+    const a = el('a', 'lnk', 'Mes paramètres › Défauts'); a.href = '#'; a.onclick = (ev) => { ev.preventDefault(); stKeepClear(); ST.page = 'defauts'; ST.test = null; stRender(); };
+    v.append(el('span', 'hint', ' — même utilisateur pour tous les projets d\'un backend (ils partagent .claude) : se règle dans '), a, el('span', 'hint', ' ou dans la fiche du backend'));
+    body.appendChild(stForm([['Utilisateur (uid : gid)', v]])); }
   for (const w of op.warnings) body.appendChild(el('div', 'stwarn', '⚠ ' + w)); // avertissements du serveur (textContent)
   if (o.shared && !op.warnings.some((w) => /partag/i.test(w))) body.appendChild(el('div', 'stwarn', '⚠ Si ce backend est partagé avec d\'autres utilisateurs, leurs projets ne sont pas isolés des vôtres (un autre compte peut créer un objet qui imite les vôtres).'));
   return stBox(k8s ? 'Ressources et placement du pod' : 'Ressources du conteneur', body, el('span', 'dim', 'objet du projet'));
+}
+// notice « à redémarrer » de la page du projet (#438, user-resources.md §5) : changements, causes, action ; `blocks` = projets du backend bloqués par un changement d'uid
+function pjRestartBanner(rs) {
+  if (!rs) return null;
+  const ch = restartChanges(rs), cs = Array.isArray(rs.causes) ? rs.causes : [];
+  const b = el('div', 'rbanner'); b.append('⟳ ', el('b', '', 'À redémarrer'), ' — ce projet tourne avec d\'anciennes valeurs' + (ch.length ? ' : ' + ch.map((c) => c.text + (c.cause ? ' (' + c.cause + ')' : '')).join(' ; ') : '') + (!ch.length && cs.length ? ' (' + cs.map(restartCause).join(', ') + ')' : '') + '. Elles s\'appliquent à son prochain démarrage : ', el('b', '', 'Arrêter'), ' puis ', el('b', '', 'Ouvrir'), ' le projet.');
+  if (cs.includes('owner') && Array.isArray(rs.blocks) && rs.blocks.length) b.append(' Tant qu\'il tourne, les autres projets du backend (' + rs.blocks.join(', ') + ') ne peuvent pas démarrer avec le nouvel utilisateur.');
+  return b;
 }
 // confirmation de recréation (P27) : perdu / gardé, fermeture annoncée, jeton à usage unique renvoyé à la confirmation
 function pjRecreateBox(pj, st) {
@@ -2558,7 +2796,7 @@ const ACC_STATE = { pending: ['en attente', 't-yellow'], active: ['actif', 't-gr
 const ACC_ERR = {
   transition: 'transition impossible depuis l\'état actuel du compte', self: 'ton propre compte : état et rôle modifiables par un autre administrateur seulement',
   helm: 'compte géré par Helm : état et rôle figés par le chart', 'last-admin': 'dernier administrateur : nomme d\'abord un autre admin',
-  invalid: 'valeur refusée', registry: 'registre des comptes illisible', busy: 'registre occupé, réessaie', mode: 'réservé au mode serveur', unknown: 'compte introuvable',
+  invalid: 'valeur refusée', registry: 'registre des comptes illisible', busy: 'registre occupé, réessaie', mode: 'réservé au mode serveur', unknown: 'compte introuvable', conflict: 'réglage modifié entre-temps : relu, recommence', store: 'fichier des droits illisible',
 };
 const accSt = () => (ST.acc = ST.acc || { list: [], counts: {}, filter: 'all', loaded: false, err: '', stop: null, defaults: {}, maxPending: 0, registration: false });
 const accPending = () => (accProxy() && stAdmin() && ST.acc && ST.acc.counts && ST.acc.counts.pending) || 0;
@@ -2674,11 +2912,12 @@ function stPageComptes(p) {
   if (A.err) p.appendChild(el('div', 't-red', '⚠ ' + A.err));
   if (!A.registration) p.appendChild(el('p', 'note', 'Inscription fermée (auth.registration.enabled: false) : seuls les logins des listes Helm franchissent le proxy ; le registre ne sert alors qu\'aux limites.'));
   const stop = accStopBanner(A); if (stop) p.appendChild(stop);
+  if (stAdmin()) p.appendChild(csBox()); // #436 : droits des conteneurs (défaut)
   p.appendChild(accFilterBar(A));
   const rows = A.list.filter((a) => A.filter === 'all' || a.state === A.filter);
   if (!rows.length) { p.appendChild(el('p', 'dim', A.filter === 'all' ? 'Aucun compte pour le moment.' : 'Aucun compte dans cet état.')); return; }
   const t = el('table', 'sttable acctable');
-  const hr = el('tr'); for (const h of ['Compte', 'État', 'Rôle', 'Projets', 'En marche', 'Demandé', 'Décidé par / le', 'Réseaux privés', 'Actions']) { const th = el('th', '', h); if (h === 'Réseaux privés') th.title = 'adresses privées admises dans les backends et URLs de ce compte (users.allowPrivateNetworks ou option du compte)'; hr.appendChild(th); }
+  const hr = el('tr'); for (const h of ['Compte', 'État', 'Rôle', 'Projets', 'En marche', 'Demandé', 'Décidé par / le', 'Réseaux privés', 'Conteneurs', 'Actions']) { const th = el('th', '', h); if (h === 'Réseaux privés') th.title = 'adresses privées admises dans les backends et URLs de ce compte (users.allowPrivateNetworks ou option du compte)'; hr.appendChild(th); }
   t.appendChild(hr);
   for (const a of rows) t.appendChild(accRowOf(a, A));
   p.appendChild(t);
@@ -2704,12 +2943,12 @@ function accRowOf(a, A) {
   tr.append(who, stCell, role,
     el('td', live && u ? '' : 'dim', live && u ? usage(u.projects, lim.maxProjects) : '—'),
     el('td', live && u ? '' : 'dim', live && u ? usage(u.running, lim.maxRunning) : '—'),
-    el('td', a.requestedAt ? '' : 'dim', a.requestedAt ? accDate(a.requestedAt) : '—'), decided, accPrivCell(a, A));
+    el('td', a.requestedAt ? '' : 'dim', a.requestedAt ? accDate(a.requestedAt) : '—'), decided, accPrivCell(a, A), csCell(a));
   const act = el('td', 'acacts');
   const mkBtn = (t, fn, cls, r1, why) => { const b = stBtn(t, (e) => { e.stopPropagation(); fn(); }, cls, r1); if (why) { b.disabled = true; b.classList.add('off'); b.title = why; } return b; };
   const lastAdm = a.role === 'admin' && (a.state === 'active' || a.managed) && accAdmins() <= 1;
   const frozen = mg ? helmTip : self ? 'ton propre compte : état et rôle modifiables par un autre administrateur seulement' : lastAdm ? 'Dernier administrateur : nomme d\'abord un autre admin' : '';
-  const limBtn = () => mkBtn('Limites…', () => accLimits(a), '', 'accountSetLimits', a.id ? '' : 'identité GitHub pas encore résolue : limites non réglables');
+  const limBtn = () => { const fr = document.createDocumentFragment(); fr.append(mkBtn('Limites…', () => accLimits(a), '', 'accountSetLimits', a.id ? '' : 'identité GitHub pas encore résolue : limites non réglables'), csRightsBtn(a, mkBtn)); return fr; };
   if (a.state === 'pending' && !a.managed) act.append(mkBtn('Accepter…', () => accAccept(a), 'pri', 'accountDecide'), mkBtn('Refuser…', () => accReject(a), 'danger', 'accountDecide'));
   else if (a.managed) act.append(mkBtn('Rôle…', () => {}, '', '', frozen), limBtn(), mkBtn('Suspendre…', () => {}, '', '', frozen), mkBtn('Révoquer…', () => {}, '', '', frozen));
   else if (a.state === 'active') act.append(mkBtn('Rôle…', () => accRole(a), '', 'accountSetRole', frozen), limBtn(), mkBtn('Suspendre…', () => accStopFlow(a, 'suspend'), '', 'accountSetState', frozen), mkBtn('Révoquer…', () => accStopFlow(a, 'revoke'), 'danger', 'accountRevoke', frozen));
@@ -2995,4 +3234,207 @@ function pjClaudeBox() {
   if (C.err) body.appendChild(el('div', 'fe err', '✗ ' + C.err));
   body.appendChild(el('div', 'hint', 'Le jeton s\'enregistre par son bouton, tout de suite ; « Enregistrer » ne vaut que pour les autres champs.'));
   return box();
+}
+
+// ── Droits des conteneurs (#436, M1 B) : bandeau du défaut, colonne « Conteneurs », dialogues « Droits… » et « Modifier le défaut… » ────────────────────────────
+// Contrat container-security.md §9-§10 : containerSecurityGet / SetDefault {profile, rev} / SetIdentity {id, profile|null, rev} (capacité `server`, R1). Texte seul (aucun innerHTML).
+// Mode serveur : page Comptes ; mode poste : bandeau dans la page Plateforme. Le profil d'un compte S'AJOUTE au défaut (union, P3) ; application au prochain démarrage (P2) :
+// aucune liste de projets en marche.
+const CS_HINT = { SYS_ADMIN: 'mount, unshare (buildah)', SYS_CHROOT: 'isolation chroot (buildah RUN)', SETFCAP: 'couches avec capacités de fichier', MKNOD: 'nœuds de périphériques', FSETID: 'bits setuid/setgid (buildah RUN)', KILL: 'signaux entre uid (buildah RUN)', NET_BIND_SERVICE: 'ports < 1024 (buildah RUN)', SETPCAP: 'capacités des processus RUN (buildah)', NET_ADMIN: 'ip, iptables du conteneur', NET_RAW: 'ping, tcpdump' };
+const CS_BASELINE_OK = new Set(['FSETID', 'KILL', 'MKNOD', 'NET_BIND_SERVICE', 'SETFCAP', 'SETPCAP', 'SYS_CHROOT']); // §2.3 : le reste exige « privileged »
+const CS_BASE_CAPS = ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETUID', 'SETGID'];
+const CS_RISK = 'SYS_ADMIN et un seccomp ou un AppArmor désactivés affaiblissent fortement l\'isolation : avec sudo, une session peut monter des systèmes de fichiers, créer des espaces de noms et exploiter plus facilement une faille du noyau pour atteindre le nœud ou l\'hôte. À réserver aux comptes de confiance.';
+const CS_RANK = { restricted: 0, baseline: 1, privileged: 2 };
+const csSt = () => (ST.cs = ST.cs || { loaded: false, loading: false, err: '', d: null });
+const csProf = (p) => ({ caps: Array.isArray(p && p.caps) ? p.caps.slice().sort() : [], seccomp: (p && p.seccomp) || 'RuntimeDefault', apparmor: (p && p.apparmor) || 'RuntimeDefault' });
+const csSame = (a, b) => { a = csProf(a); b = csProf(b); return a.seccomp === b.seccomp && a.apparmor === b.apparmor && a.caps.join() === b.caps.join(); };
+const csUnion = (a, b) => { a = csProf(a); b = csProf(b); return { caps: [...new Set([...a.caps, ...b.caps])].sort(), seccomp: a.seccomp === 'Unconfined' || b.seccomp === 'Unconfined' ? 'Unconfined' : 'RuntimeDefault', apparmor: a.apparmor === 'Unconfined' || b.apparmor === 'Unconfined' ? 'Unconfined' : 'RuntimeDefault' }; };
+const csEmpty = (p) => { p = csProf(p); return !p.caps.length && p.seccomp === 'RuntimeDefault' && p.apparmor === 'RuntimeDefault'; };
+const csPsaOf = (p) => { p = csProf(p); return p.caps.every((c) => CS_BASELINE_OK.has(c)) && p.seccomp === 'RuntimeDefault' && p.apparmor === 'RuntimeDefault' ? 'baseline' : 'privileged'; };
+// vrai si `after` accorde un droit que `before` n'accordait pas (confirmation demandée)
+function csAdds(before, after) {
+  const b = csProf(before), a = csProf(after);
+  return a.caps.some((c) => !b.caps.includes(c)) || (a.seccomp === 'Unconfined' && b.seccomp !== 'Unconfined') || (a.apparmor === 'Unconfined' && b.apparmor !== 'Unconfined');
+}
+function csPresetOf(p) { const d = csSt().d; const m = d && (d.presets || []).find((x) => csSame(x.profile, p)); return m || null; }
+function csLabel(p) { const m = csPresetOf(p); return m ? m.label : 'Personnalisé'; }
+function csDetail(p, none) {
+  p = csProf(p); const t = [];
+  t.push(p.caps.length ? p.caps.join(', ') : (none || 'aucune capacité en plus'));
+  t.push('seccomp ' + p.seccomp); t.push('AppArmor/SELinux ' + (p.apparmor === 'Unconfined' ? 'désactivé' : 'par défaut'));
+  return t.join(' · ');
+}
+function csPsaTag(level) { return el('span', 'cspsa ' + (level === 'privileged' ? 'p' : 'b'), level === 'privileged' ? 'PSA privileged' : 'PSA baseline'); }
+const csErr = (e) => String((e && e.message) || e || 'refusé');
+async function csLoad(force) {
+  const S = csSt(); if (S.loading || (S.loaded && !force) || !ST.on || !stAdmin()) return;
+  S.loading = true;
+  try {
+    const r = await transport.call('containerSecurityGet', {});
+    if (!r || r.ok === false) { S.err = (r && (r.msg || r.error)) || 'lecture impossible'; S.d = null; } else { S.d = r; S.err = r.error || ''; }
+  } catch (e) { S.err = csErr(e); S.d = null; }
+  S.loading = false; S.loaded = true;
+  if (!ST.on) return;
+  if (ST.page === 'comptes' || ST.page === 'plateforme') stSafe('page', () => stRenderPage(true));
+}
+// écriture : conflit de révision → relecture et message ; autre refus → message de la boîte
+async function csCall(method, args) {
+  const S = csSt(); const r = await transport.call(method, Object.assign({ rev: S.d ? S.d.rev : 0 }, args));
+  if (!r || r.ok === false) {
+    if (r && r.code === 'conflict') { await csLoad(true); throw new Error('réglage modifié entre-temps par un autre administrateur : les droits ont été relus, recommence'); }
+    throw new Error((r && (r.msg || ACC_ERR[r.code])) || 'refusé');
+  }
+  await csLoad(true); if (typeof accRefresh === 'function' && accProxy()) accRefresh(true);
+  return r;
+}
+// namespaces k8s dont la PSA lue refuse le niveau requis
+function csNsRefusing(level) { const d = csSt().d; return ((d && d.namespaces) || []).filter((n) => n.readable && CS_RANK[n.enforce] != null && CS_RANK[n.enforce] < CS_RANK[level]); }
+function csNsLines(level, who) {
+  const d = csSt().d, out = []; for (const n of (d && d.namespaces) || []) {
+    const l = el('div', 'hint'); l.append('Namespace ', el('span', 'm', n.namespace), ' ' + (n.backend ? '(' + n.backend + ') ' : ''));
+    if (!n.readable || !n.enforce) l.append(n.readable ? 'sans PSA imposée' : 'PSA non lisible');
+    else { l.appendChild(csPsaTag(n.enforce === 'privileged' ? 'privileged' : 'baseline')); if (n.enforce === 'restricted') l.append(' restricted'); if (level) l.append(CS_RANK[n.enforce] >= CS_RANK[level] ? ' ✓ admet ce profil' : ' ⚠ refusera ' + (who || 'ce profil')); }
+    out.push(l);
+  }
+  return out;
+}
+const csPrivAccounts = () => { const d = csSt().d; return ((d && d.overrides) || []).filter((o) => o.psa === 'privileged').map((o) => o.login || o.id); };
+
+// bandeau du défaut (page Comptes en mode serveur, page Plateforme en mode poste)
+function csBox() {
+  const S = csSt(), poste = !accProxy();
+  if (!S.loaded && !S.loading) csLoad();
+  const title = poste ? 'Droits des conteneurs des projets' : 'Droits des conteneurs — défaut pour tous les comptes';
+  const body = el('div'); const d = S.d;
+  if (!d) { body.appendChild(el(S.err ? 'div' : 'p', S.err ? 't-red' : 'dim', S.err ? '⚠ ' + S.err : 'Chargement…')); return stBox(title, body, S.err ? stBtn('Réessayer', () => { S.err = ''; csLoad(true); stRenderPage(true); }) : el('span')); }
+  const pr = el('span', 'cspr', csLabel(d.default)); const psa = csPsaTag(d.defaultPSA || csPsaOf(d.default));
+  const btn = stBtn(poste ? 'Modifier…' : 'Modifier le défaut…', () => csEditDefault(), 'pri', 'containerSecuritySetDefault');
+  const head = el('span', 'csh'); head.append(pr, psa, btn);
+  const p = csProf(d.default);
+  const t = el('div', 'hint'); t.append('Base (' + CS_BASE_CAPS.join(', ') + ' — toujours présentes)' + (p.caps.length ? ' + ' : ''), p.caps.length ? el('b', 'm', p.caps.join(', ')) : '', ' · seccomp ' + p.seccomp + ' · AppArmor/SELinux ' + (p.apparmor === 'Unconfined' ? 'désactivé' : 'par défaut') + '. ' + (poste ? 'Mode poste : une seule identité, pas de réglage par compte. ' : 'Acquis par tous les comptes ; le réglage d\'un compte ne peut qu\'y ajouter des droits. ') + 'Un changement s\'applique au prochain démarrage de chaque conteneur.');
+  body.appendChild(t);
+  if (S.err) body.appendChild(el('div', 't-orange', '⚠ ' + S.err));
+  const ns = csNsLines(d.defaultPSA, 'ce défaut'); ns.forEach((l) => body.appendChild(l));
+  if (!poste && d.defaultPSA === 'baseline') { const refuse = csNsRefusing('privileged').length ? csPrivAccounts() : []; if (refuse.length) body.appendChild(el('div', 'hint t-orange', '⚠ un namespace baseline refusera les comptes en privileged (' + refuse.join(', ') + ')')); }
+  return stBox(title, body, head);
+}
+// cellule « Conteneurs » du tableau des comptes
+function csCell(a) {
+  const td = el('td', 'cscell'), d = csSt().d;
+  const live = a.managed || a.state === 'active' || a.state === 'suspended';
+  if (!live) { td.className += ' dim'; td.textContent = '—'; return td; }
+  if (!d) { td.className += ' dim'; td.textContent = csSt().err ? '?' : '…'; return td; }
+  const o = (d.overrides || []).find((x) => x.id === a.id);
+  const own = o && !csEmpty(o.profile) ? csProf(o.profile) : null;
+  td.appendChild(el('span', 'cspr df', 'défaut'));
+  if (own) {
+    td.append(' + ', el('span', 'm', own.caps.join(', ')));
+    const x = []; if (own.seccomp === 'Unconfined') x.push('seccomp'); if (own.apparmor === 'Unconfined') x.push('AppArmor'); if (x.length) td.append((own.caps.length ? ', ' : '') + x.join(' et ') + ' désactivé' + (x.length > 1 ? 's' : ''));
+    const eff = csUnion(d.default, own), pm = csPresetOf(eff);
+    const l = el('div'); if (pm) l.append(el('span', 'cspr bd', '= ' + pm.label), ' '); l.appendChild(csPsaTag(o.psa || csPsaOf(eff))); td.appendChild(l);
+  } else td.append(' ', csPsaTag(d.defaultPSA || csPsaOf(d.default)));
+  return td;
+}
+function csRightsBtn(a, mkBtn) {
+  const why = !a.id ? 'identité GitHub pas encore résolue : droits non réglables' : '';
+  const b = mkBtn('Droits…', () => csEditIdentity(a), '', 'containerSecuritySetIdentity', why);
+  if (a.managed && !why) b.title = 'Les droits des conteneurs restent réglables ici, même pour un compte géré par Helm';
+  return b;
+}
+
+// éditeur commun. acq = profil déjà acquis (défaut, pour un compte ; null pour le défaut lui-même) ; init = profil à éditer ; save(profile) enregistre
+function csEditor(o) {
+  const d = csSt().d; if (!d) { flash('⚠ droits des conteneurs non chargés'); return; }
+  const acq = o.acq ? csProf(o.acq) : null, sel = csProf(o.init);
+  const allowed = (d.allowed && d.allowed.caps) || Object.keys(CS_HINT);
+  let ctl;
+  accDialog(o.title, (c) => {
+    ctl = c; c.body.style.width = 'min(640px, 94vw)';
+    if (acq) c.body.appendChild(el('div', 'acinfo', 'Acquis par le défaut : ' + csDetail(acq, 'aucune capacité en plus') + '. Cochez ce que ce compte reçoit en plus du défaut ; on ne peut pas lui en retirer (modifier le défaut pour cela).'));
+    const f = el('div', 'stform'), chips = el('div', 'acchips'), caps = el('div', 'cscaps'), eff = el('div', 'cseff'), warn = el('div', 'acwarn'), radS = el('div', 'acrad'), radA = el('div', 'acrad');
+    const effOf = () => (acq ? csUnion(acq, sel) : csProf(sel));
+    const redraw = () => {
+      chips.textContent = '';
+      const opts = [[acq ? 'Défaut seul' : 'Base (comportement actuel)', () => { sel.caps = []; sel.seccomp = 'RuntimeDefault'; sel.apparmor = 'RuntimeDefault'; }, acq ? csEmpty(sel) : csSame(sel, { caps: [] })]];
+      for (const pm of (d.presets || []).filter((x) => x.id !== 'base')) opts.push([pm.label, () => { const pp = csProf(pm.profile); sel.caps = pp.caps.filter((x) => !acq || !acq.caps.includes(x)); sel.seccomp = pp.seccomp; sel.apparmor = pp.apparmor; }, csSame(acq ? csUnion(acq, sel) : sel, pm.profile)]);
+      const known = opts.some((x) => x[2]);
+      for (const [t, fn, on] of opts) { const ch = el('span', 'chip' + (on ? ' on' : ''), t); ch.onclick = () => { fn(); redraw(); }; chips.appendChild(ch); }
+      chips.appendChild(el('span', 'chip' + (known ? '' : ' on'), 'Personnalisé'));
+      caps.textContent = '';
+      for (const cap of allowed) {
+        const inAcq = !!acq && acq.caps.includes(cap), l = el('label', 'cscap' + (inAcq ? ' acq' : '')), i = el('input'); i.type = 'checkbox'; i.checked = inAcq || sel.caps.includes(cap); i.disabled = inAcq;
+        i.onchange = () => { sel.caps = i.checked ? [...new Set([...sel.caps, cap])].sort() : sel.caps.filter((x) => x !== cap); redraw(); };
+        const s = el('span'); s.append(cap, ' ');
+        if (!CS_BASELINE_OK.has(cap)) s.appendChild(csPsaTag('privileged'));
+        if (inAcq) s.appendChild(el('span', 'acqt', ' acquis par le défaut')); else if (CS_HINT[cap]) s.appendChild(el('small', '', CS_HINT[cap]));
+        l.append(i, s); caps.appendChild(l);
+      }
+      const radios = (box, key, name, dflt, off) => {
+        box.textContent = '';
+        const locked = !!acq && acq[key] === 'Unconfined';
+        for (const [v, t] of [['RuntimeDefault', acq ? 'comme le défaut (' + dflt + ')' : dflt], ['Unconfined', off]]) {
+          const l = el('label'), i = el('input'); i.type = 'radio'; i.name = name; i.checked = locked ? v === 'Unconfined' : sel[key] === v; i.disabled = locked;
+          i.onchange = () => { sel[key] = v; redraw(); }; l.append(i, ' ' + t + ' ');
+          if (v === 'Unconfined') l.appendChild(locked ? el('span', 'acqt', 'acquis par le défaut') : csPsaTag('privileged'));
+          box.appendChild(l);
+        }
+      };
+      radios(radS, 'seccomp', 'csseccomp', 'RuntimeDefault', 'Unconfined');
+      radios(radA, 'apparmor', 'csapparmor', 'par défaut', 'désactivé');
+      const e = effOf(), lvl = csPsaOf(e);
+      eff.textContent = ''; eff.append(el('b', '', acq ? 'Droits effectifs (défaut + ce compte) : ' : 'Profil enregistré : '), el('span', 'm', csDetail(e, 'aucune capacité en plus')), ' = ', el('span', 'cspr bd', csLabel(e)), ' · PSA requise ', csPsaTag(lvl));
+      const risky = csAdds({ caps: [] }, e);
+      warn.textContent = ''; warn.classList.toggle('hidden', !risky);
+      if (risky) { warn.append('⚠ ' + CS_RISK + (acq ? '' : ' Ce défaut s\'applique à tous les comptes.')); const r = csNsRefusing(lvl); for (const n of r) warn.append(' Namespace ' + n.namespace + ' (' + n.enforce + ') : refusera ces conteneurs.'); }
+    };
+    f.append(el('label', '', 'Préréglage'), chips, el('label', '', acq ? 'Capacités en plus du défaut' : 'Capacités ajoutées'), caps, el('label', '', acq ? 'Seccomp en plus du défaut' : 'Seccomp'), radS, el('label', '', acq ? 'AppArmor / SELinux en plus du défaut' : 'AppArmor / SELinux'), radA);
+    c.body.append(f, eff, warn); redraw();
+    if (o.follow) { const fb = el('button', 'btn', 'Suivre le défaut (retirer les droits en plus)'); fb.onclick = async () => { if (ctl.busy) return; ctl.busy = true; try { await o.follow(); accDialogClose(); } catch (e) { ctl.err.textContent = '✗ ' + csErr(e); ctl.err.classList.remove('hidden'); } ctl.busy = false; }; if (!o.canFollow) { fb.disabled = true; fb.title = 'aucun droit en plus à retirer'; } ctl.end.appendChild(fb); ctl.end.appendChild(el('span', 'sp')); }
+    c.ok('Enregistrer…', 'pri', async () => {
+      const after = { caps: sel.caps.filter((x) => !acq || !acq.caps.includes(x)), seccomp: sel.seccomp, apparmor: sel.apparmor };
+      if (o.noop && o.noop(after)) return true;
+      const before = o.before, aft = effOf();
+      if (!csAdds(before, aft)) { await o.save(after); return true; }
+      csConfirm({ title: o.confirmTitle, before, after: aft, who: o.who, level: csPsaOf(aft), save: () => o.save(after), back: () => csEditor(Object.assign({}, o, { init: after })) });
+      return false;
+    });
+  });
+}
+// confirmation d'un profil qui ajoute des droits : avant → après, comptes concernés, PSA ; AUCUNE liste de projets en marche (P2)
+function csConfirm(o) {
+  accDialog(o.title, (c) => {
+    const f = el('div', 'stform');
+    accRow(f, 'Avant', el('div', 'm', csLabel(o.before) + ' — ' + csDetail(o.before, 'base seule')));
+    accRow(f, 'Après', el('div', 'm', csLabel(o.after) + ' — ' + csDetail(o.after, 'base seule')));
+    accRow(f, 'Comptes concernés', el('div', '', o.who));
+    c.body.appendChild(f);
+    const ref = csNsRefusing(o.level), w = el('div', 'acwarn');
+    w.append('⚠ Ajoute des droits : ' + CS_RISK + ' PSA requise ', csPsaTag(o.level), '.');
+    for (const n of ref) w.append(' Le namespace ' + n.namespace + ' (' + n.enforce + ') refusera ces conteneurs.');
+    c.body.appendChild(w);
+    c.body.appendChild(el('div', 'acinfo', 'S\'applique au prochain démarrage de chaque conteneur concerné ; les conteneurs en marche ne sont pas modifiés.'));
+    c.cancel.onclick = () => { accDialogClose(); o.back(); };
+    c.ok('Enregistrer', 'pri', async () => { await o.save(); });
+  });
+}
+function csEditDefault() {
+  const d = csSt().d; if (!d) return; const poste = !accProxy(), n = accSt().list.length;
+  csEditor({ title: poste ? 'Droits des conteneurs des projets' : 'Droits des conteneurs — défaut pour tous les comptes', acq: null, init: d.default, before: d.default,
+    who: poste ? 'ce poste (une seule identité)' : 'tous' + (n ? ' (' + n + ')' : '') + ' ; les droits ajoutés à un compte s\'y ajoutent toujours', confirmTitle: 'Enregistrer le défaut des conteneurs ?',
+    noop: (p) => csSame(p, d.default), save: (p) => csCall('containerSecuritySetDefault', { profile: p }) });
+}
+function csEditIdentity(a) {
+  const d = csSt().d; if (!d) { flash('⚠ droits des conteneurs non chargés'); return; }
+  const o = (d.overrides || []).find((x) => x.id === a.id), own = o ? csProf(o.profile) : csProf(null), cur = csUnion(d.default, own);
+  csEditor({ title: 'Droits des conteneurs de ' + accName(a), acq: d.default, init: own, before: cur, who: accName(a) + ' (son profil s\'ajoute au défaut)', confirmTitle: 'Enregistrer les droits de ' + accName(a) + ' ?',
+    noop: (p) => csEmpty(p) === csEmpty(own) && csSame(p, own), canFollow: !!o && !csEmpty(own),
+    follow: () => csCall('containerSecuritySetIdentity', { id: a.id, profile: null }),
+    save: (p) => csCall('containerSecuritySetIdentity', { id: a.id, profile: csEmpty(p) ? null : p }) });
+}
+// Page du projet › Exécution (§8) : ligne statique, jamais modifiable
+function csProjectRow(cs) {
+  if (!cs) return null;
+  const lab = cs.preset === 'base' ? 'Base (comportement actuel)' : cs.preset === 'buildah' ? 'Construction d\'images (buildah)' : 'Personnalisé';
+  const v = el('span', 'cspjv', lab); v.title = csDetail(cs, 'base seule') + (cs.psa ? ' · PSA ' + cs.psa : '');
+  return ['Droits du conteneur', v, 'fixés par l\'administrateur, appliqués au démarrage du projet'];
 }

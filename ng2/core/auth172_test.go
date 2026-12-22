@@ -184,14 +184,14 @@ func TestAuth172EffectiveAccessProxy(t *testing.T) {
 func TestAuth172MethodClasses(t *testing.T) {
 	t.Parallel()
 	want := map[Class][]string{
-		ClassR1: {"configSave", "configApply", "backendSecretSet", "backendSecretDelete", "backendKnownHostsSet", "relaunch", "login", "accountList", "accountDecide", "accountSetRole", "accountSetState", "accountRevoke", "accountStopProjects", "accountForget", "accountSetLimits", "accountSetAllowPrivate"},
+		ClassR1: {"configSave", "configApply", "backendSecretSet", "backendSecretDelete", "backendKnownHostsSet", "relaunch", "login", "accountList", "accountDecide", "accountSetRole", "accountSetState", "accountRevoke", "accountStopProjects", "accountForget", "accountSetLimits", "accountSetAllowPrivate", "containerSecurityGet", "containerSecuritySetDefault", "containerSecuritySetIdentity"},
 		ClassProject: {"create", "createCancel", "projectSettings", "projectApply", "envTrustAnswer", "initProposalAnswer",
 			"projectMove", "projectMoveResume", "projectMoveAbort", "categoryCreate", "backendTest", "backendHostScan", "open", "reattach",
 			"refreshProject", "forceClose", "forceCloseConfirm", "close", "closeConfirm", "detach", "refresh", "rescan", "teamToggle",
 			"relayout", "select", "cardsFor", "setPrefs", "setTheme", "dismiss", "alert", "userBackendAdd", "userBackendRemove", "backendCompanionRecreate", "projectPurge", "projectDelete",
 			"githubTokenMode", "githubPatSet", "githubPatDelete", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh", "projectClaudeTokenSet", "projectClaudeTokenDelete", "projectClaudeNoTokenSet", "projectGithubTokenSet", "projectGithubTokenDelete"},
 		ClassRead: {"init", "clientInfo", "diag", "tools", "newInfo", "projectMoveInfo", "projectDeleteInfo", "envTrustInfo", "projectBases", "projectCategories",
-			"configFiles", "configOpen", "configValidate", "configModel", "backendStates", "launcherInfo", "backendSecretGet", "githubTokenStatus", "claudeTokenStatus", "projectClaudeTokenStatus", "projectGithubTokenStatus"},
+			"configFiles", "configOpen", "configValidate", "configModel", "backendStates", "userResourcesInfo", "launcherInfo", "backendSecretGet", "githubTokenStatus", "claudeTokenStatus", "projectClaudeTokenStatus", "projectGithubTokenStatus"},
 		ClassTerminal:    {"termInput", "launchInput", "resizePane", "termResize", "termFocus", "termZoom", "termSync"},
 		ClassProxyDenied: {"quit", "webUIOpen", "webUIRegen", "clipboardRead", "clipboardWrite", "teamAgentSet", "secretReveal"},
 	}

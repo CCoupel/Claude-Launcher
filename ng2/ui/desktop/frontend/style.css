@@ -167,6 +167,8 @@ body.kbd #nav:focus .row.cur { outline: 1px solid var(--accent); outline-offset:
 .row .chev.none { display: none; }
 .row.root .name { font-weight: 600; color: var(--text); }
 .row.cat .name { font-weight: 600; color: var(--text2); }
+.row.cat .name { flex: 0 1 auto; } /* #435 : le nom ne grandit plus (compteur collé), mais rétrécit et se tronque (…) avant le compteur */
+.row .catcount { flex: none; margin-right: auto; white-space: pre; font-weight: 400; } /* #435 : « (ouverts/total) » à la suite du nom ; margin-right:auto repousse les éléments suivants de la ligne comme le faisait .name{flex:1} */
 .row .dot { width: var(--dotw); flex: none; text-align: center; font-family: var(--mono); font-size: calc(12 * var(--tu)); }
 .row .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--rowfont); }
 .row .rel { flex: none; max-width: calc(76 * var(--tu)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--mono); font-size: calc(11 * var(--tu)); text-align: right; }
@@ -537,6 +539,7 @@ body.cardsfolded #hsplit { display: none; }
 
 /* #223 — teamleader en attente de réponse (maquette A) */
 .row .failbadge { flex: none; background: var(--alert-orange); color: var(--orange); border: 1px solid #6a4a2c; border-radius: 9px; padding: 0 6px; margin-left: 4px; font-size: calc(10.5 * var(--tu)); line-height: 1.4; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.row .restartbadge { flex: none; background: var(--alert-orange); color: var(--orange); border: 1px solid var(--orange); border-radius: 9px; padding: 0 6px; margin-left: 4px; font-size: calc(10.5 * var(--tu)); line-height: 1.4; white-space: nowrap; }
 .failline { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; margin-top: 4px; }
 .row .attnbadge, .tile .attnbadge { flex: none; background: var(--orange); color: #1b1206; border-radius: 9px; padding: 0 7px; font-size: calc(10.5 * var(--tu)); font-weight: 600; line-height: 1.5; white-space: nowrap; }
 .tile .tilebadge { margin-left: auto; font-size: 10.5px; }
@@ -708,3 +711,36 @@ body.cardsfolded #hsplit { display: none; }
 .ssep.v { cursor: col-resize; }
 .ssep.h { cursor: row-resize; }
 .ssep:hover { background: var(--line2); }
+
+/* Droits des conteneurs (#436, M1 B) */
+.csh { display: inline-flex; gap: 8px; align-items: center; }
+.cspr { border: 1px solid var(--line2); border-radius: 9px; padding: 0 8px; font-size: 12px; font-weight: 600; }
+.cspr.df { color: var(--muted); font-weight: 400; } .cspr.bd { color: var(--accent); }
+.cspsa { font-size: 11px; border-radius: 9px; padding: 0 6px; font-weight: 600; border: 1px solid var(--line2); }
+.cspsa.b { color: var(--green); border-color: var(--green); } .cspsa.p { color: var(--orange); border-color: var(--orange); }
+.cscaps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+.cscap { display: flex; gap: 6px; align-items: flex-start; } .cscap small { display: block; color: var(--muted); font-size: 11px; }
+.cscap.acq { opacity: .7; } .acqt { color: var(--green); font-size: 11px; }
+.cseff { margin: 8px 0; padding: 6px 8px; border: 1px solid var(--line2); border-radius: 5px; }
+.cscell { font-size: 12px; } .cscell .m { font-family: var(--mono); }
+.acend .sp { flex: 1; } .acdlg .acchips { margin: 0; }
+
+/* Étapes setup / on_start (#437, M2 B) */
+.stepsbox { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.stepsbox textarea { font-family: var(--mono); font-size: 12px; white-space: pre; }
+.stepsinfo { margin: 0; color: var(--muted); }
+.trsteps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.trsteps li { min-width: 0; }
+.trsteps .num { display: inline-block; min-width: 16px; text-align: center; border: 1px solid var(--line2); border-radius: 8px; font-size: 11px; }
+.trsteps .m { color: var(--muted); font-size: 11.5px; }
+.trsteps pre { margin: 2px 0 0; padding: 4px 6px; background: var(--input); border: 1px solid var(--line); border-radius: 4px; font: 12px var(--mono); white-space: pre-wrap; word-break: break-all; }
+.trsteps.warn pre { border-color: var(--orange); }
+
+/* #438 : sources des valeurs héritées, notice « à redémarrer », exceptions de la boîte Ressources et utilisateur */
+.src { display: inline-block; border-radius: 4px; padding: 0 5px; font-size: 11px; border: 1px solid var(--line2); color: var(--muted); white-space: nowrap; }
+.src.u { border-color: #2B4A66; color: var(--cyan, #7DD3FC); }
+.src.p { font-style: italic; }
+.src.bk { border-color: #5B4A8B; color: #C4B5FD; }
+.src.j { border-color: var(--orange); color: var(--orange); }
+.rbanner { margin: 0 0 8px; padding: 7px 10px; border: 1px solid var(--orange); border-radius: 5px; background: var(--alert-orange); font-size: 12.5px; line-height: 1.5; }
+.urinfo { margin: 8px 0 0; padding: 6px 10px; border: 1px solid #2B4A66; border-radius: 5px; font-size: 12.5px; }

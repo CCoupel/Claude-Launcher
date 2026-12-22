@@ -27,7 +27,7 @@ func userImageBlockOK(f map[string]any) bool {
 			return false
 		}
 		for k := range d {
-			if k != "backend" && k != "image" {
+			if k != "backend" && k != "image" && k != "resources" && k != "run_as" { // #438 : ressources et utilisateur hérités (niveau U)
 				return false // browser_paths, browser_server, desktop_web… : rubriques de l'administrateur
 			}
 		}
@@ -64,6 +64,9 @@ func userImageProblems(content []byte) []ConfigProblem {
 		}
 	}
 	for k, x := range f.Defaults {
+		if k == "resources" || k == "run_as" {
+			continue // validés ci-dessus (ParseUserDefaultsRes)
+		}
 		s, isStr := x.(string)
 		switch {
 		case !isStr:
@@ -189,7 +192,7 @@ func CheckUserEnvAllowed(env EnvSpec, allowed []string) []OptionProblem {
 	if err := env.CheckTimeouts(); err != nil {
 		ps = append(ps, prob("env.timeouts", "", "invalid", err.Error()))
 	}
-	if n := len(strings.Join(env.Setup, "\n")); n > maxSetupBytes {
+	if n := StepsBytes(env.Setup); n > maxSetupBytes {
 		ps = append(ps, prob("env.setup", "", "invalid", "setup fusionné trop volumineux (32 Kio au plus)"))
 	}
 	for _, m := range CheckProjectEnvVars(env.Env, true) { // variables du projet (#285) : mêmes règles qu'EXTRA_ENVS
@@ -224,4 +227,28 @@ func UserEnvProblems(project, template []byte, allowed []string, fallbackImage s
 	}
 	sortProblems(ps)
 	return ps
+}
+
+// userResProblems : « defaults.resources » et « defaults.run_as » du contenu proposé (#438, niveau U) — refus nommés par chemin (defaults.resources.pod.limits.cpu) ; pour tous les
+// identités (l'admin est un utilisateur comme un autre, ADR 0003). Identité du hub (P7) : defaults.run_as refusé nommément (Cat « hub »).
+func (s Identity) userResProblems(content []byte) []ConfigProblem {
+	var f struct {
+		Defaults map[string]any `yaml:"defaults"`
+	}
+	if yaml.Unmarshal(content, &f) != nil || f.Defaults == nil {
+		return nil
+	}
+	u, ps := ParseUserDefaultsRes(f.Defaults)
+	var out []ConfigProblem
+	for _, p := range ps {
+		out = append(out, ConfigProblem{Line: keyLine(content, "defaults"), Severity: SevError, Message: p.Field + " : " + p.Msg})
+	}
+	if s.HubRunAsLocked() {
+		if _, has := f.Defaults["run_as"]; has && f.Defaults["run_as"] != nil {
+			out = append(out, ConfigProblem{Line: keyLine(content, "run_as"), Severity: SevError, Cat: "hub",
+				Message: "defaults.run_as : l'utilisateur de l'identité du hub de la racine partagée est celui du chart ; il ne se règle pas ici (procédure manuelle documentée)"})
+		}
+	}
+	_ = u
+	return out
 }

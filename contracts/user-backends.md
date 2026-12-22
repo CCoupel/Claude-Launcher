@@ -900,6 +900,9 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
 - **Constructeur dédié** (T1, T2) : le manifeste et l'`argv` d'un projet d'utilisateur sont produits par un constructeur
   distinct (`userManifest` / `userRunArgs`). Jamais par `placePod`, `withResources` ni `runArgs` du mode admin, qui
   recopient des champs. Tout champ non listé est **absent** du résultat (test par instantané).
+  **[CHANGED v8.2.4, #436]** Exception unique : le **profil de droits** de l'identité (capacités en liste blanche, seccomp,
+  AppArmor), posé par l'administrateur et lu par le constructeur depuis `BackendConf` — `contracts/container-security.md`.
+  La liste « Jamais » ci-dessous vaut toujours pour **la saisie de l'utilisateur**.
 - **Jamais**, quelle que soit la saisie. Le champ est refusé nommément à la saisie et absent du résultat.
   - k8s : `serviceAccountName`, `nodeName`, `schedulerName`, `runtimeClassName`, `priorityClassName`, `priority`,
     `preemptionPolicy`, `imagePullSecrets`, `dnsPolicy`, `dnsConfig`, `hostAliases`, `hostNetwork`, `hostPID`, `hostIPC`,
@@ -935,6 +938,10 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   1. Helm `users.runAs.uid` / `users.runAs.gid` ;
   2. `run_as: {uid, gid}` du backend ;
   3. champs « Utilisateur » du projet (M4).
+  **[CHANGED v8.2.4, #438]** Ordre remplacé par `user-resources.md` §3.3 : chart → **Mes paramètres** (`defaults.run_as`)
+  → `run_as` du backend propre ; sur un backend de la plateforme : chart → Mes paramètres (P4). **Aucun uid par projet**
+  (les projets d'un backend partagent `.claude`) ; changement d'uid : migration du propriétaire au démarrage
+  (`user-resources.md` §7).
   - **Bootstrap** (`pid1`, root) : installation des paquets système (`tmux`, `git`, `curl` et `gh`, puis les paquets demandés par l'utilisateur **[NEW #NEW-C]**, tous **avant** « prêt » — suivis du `setup` de l'utilisateur, **sous son uid**, toujours avant « prêt » **[NEW #NEW-C]** **[CHANGED #304, LOT-2 v7.1.1]**)
     par le gestionnaire de paquets de l'image, **sans** `sudo` ni création d'entrée `sudoers`, comme le démarrage actuel
     de l'admin. Ensuite, le `pid1` passe **définitivement** à l'utilisateur du traitement.
@@ -1063,6 +1070,11 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
        - une commande par ligne, dans l'ordre, `sh -c` ; délais `timeouts.setup_command` (défaut 300 s) par commande et
          `timeouts.setup` (défaut 900 s) pour l'ensemble, **réglables** (§7 bis, P6) ; la première commande en échec
          arrête la suite ;
+         **[CHANGED v8.2.4, #437 — `cl.boot` 7]** : une **étape** par élément (chaîne d'une ou plusieurs lignes, ou objet
+         `{name, run}`), exécutée par `bash -e -c` (repli `sh -e -c`) dans le dossier du projet ; `timeouts.setup_command`
+         par étape ; `CL_SETUP` / `CL_SETUP_COMMON` transmettent une étape par jeton ; empreintes inchangées pour un
+         environnement à chaînes seules ; échec « setup en échec : `<libellé>` — `<commande>` (code `<n>`) » ; progression
+         `setup <i>/<n>` par étape — `contracts/env-steps.md` (remplace les mentions « ligne par ligne » de ce contrat) ;
        - **une fois par conteneur et par empreinte** : marqueur `setup-<empreinte>` (dossier des marqueurs du
          conteneur, sous l'uid) ; empreinte = `CL_SETUP` + contenu des fichiers `CL_WATCH` (lus sous l'uid). Rejoué à
          chaque nouveau conteneur ou pod (recréation, k8s : chaque démarrage, le système de fichiers du pod étant neuf) :
@@ -1167,9 +1179,14 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
     `allowPrivilegeEscalation: true`)
     (le profil `restricted` refuse root) ; namespace en `restricted` → refus nommé « le namespace impose le profil
     restricted : le démarrage d'un projet exige baseline ».
+    **[CHANGED v8.2.4, #436]** Le profil de droits de l'identité (`container-security.md` §5) ajoute ses capacités à `add`,
+    pose `seccompProfile` et, si besoin, l'AppArmor `Unconfined` ; annotation `cl.sec`. PSA requise : `baseline` pour la base,
+    `privileged` dès qu'une capacité ou un confinement le demande (`container-security.md` §2.3, §7.4).
   - **docker/podman** : `--cap-drop=ALL`, `--cap-add=CHOWN,DAC_OVERRIDE,FOWNER,SETUID,SETGID`,
     **sans** `--security-opt=no-new-privileges` **[CHANGED #NEW-D LOT-2, P5' — était posé]**, conteneur démarré en root
     pour le bootstrap ; `exec` avec `--user=<uid>:<gid>`.
+    **[CHANGED v8.2.4, #436]** Profil de droits de l'identité : `--cap-add` en plus (liste blanche), `--security-opt=seccomp=unconfined`,
+    `apparmor=unconfined`, `label=disable` selon le profil, label `cl.sec` (`container-security.md` §6).
   - `HOME=/space/.claude/home`, `CLAUDE_CONFIG_DIR=/space/.claude`, `XDG_CONFIG_HOME=/space/.claude/home/.config`.
   - **Stockage (P29, P30 tranchée)** : au premier démarrage, le **bootstrap, déjà root**, donne le stockage à l'uid du
     traitement : `chown -R <uid>:<gid>` de `/space` (docker/podman) ou du `subPath` monté (k8s), **une seule fois**. Aucune
@@ -1851,18 +1868,25 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
      nommé « `defaults.backend` désigne ce backend : choisis-en un autre avant de le retirer ».
    - **Ressources** : `limits ≥ requests` ; quantités analysées strictement (§5 bis) ; aucun plafond CPU ni mémoire (P26) ;
      `users.maxProjects` vérifié à la création.
-   - **uid** : non nul à tous les niveaux (D3) ; ordre Helm → backend → projet (§5 bis).
+   - **uid** : non nul à tous les niveaux (D3) ; ordre Helm → backend → projet (§5 bis). **[CHANGED v8.2.4, #438]**
+     Helm → Mes paramètres → backend propre, sur tous les backends (plateforme comprise) ; jamais par projet
+     (`user-resources.md` §3.3).
    - **Consommation** : `USAGE_REFRESH_SEC ≥ 300`.
    - **`EXTRA_ENVS`** : noms réservés refusés ; collision avec une variable du launcher refusée.
 5. **Aucun doublon d'écran** : chaque réglage n'a qu'**un** endroit par niveau.
    - Mise en page : Launcher (U), Projet (J).
    - Image : Défauts (U : liste et défaut), Projet (J : choix).
-   - Ressources : Backends (U : défauts du backend), Projet (J).
+   - Ressources : Backends (U : défauts du backend), Projet (J). **[CHANGED v8.2.4, #438]** Ressources et utilisateur
+     communs : Mes paramètres (U, page de la maquette M1 v8.2.4) ; surcharge d'un backend : sa fiche (B) ; Projet (J).
    - Paquets : Conteneurs (U, commun), `env.yaml` du projet (J).
    - Les rubriques « Conteneurs » de la page Launcher (comportement : `CTR_STOP_ON_EXIT`) et `container:` d'un backend
      (ressources par défaut) gardent leurs libellés distincts de l'admin. Aucune valeur n'est éditable à deux endroits du
      même niveau.
 
+- **[CHANGED v8.2.4, #438] PC1 levé pour les ressources (options du pod ou du conteneur) et l'utilisateur** : ils
+  deviennent **hérités en direct**, appliqués au prochain démarrage de chaque projet sans valeur propre, avec une
+  notice « à redémarrer » sur les projets en marche concernés (`user-resources.md` §3, §5, §6). PC1 reste vrai pour le
+  backend et l'image.
 - **PC1 (à confirmer par l'utilisateur, recommandation retenue en attendant)** : un défaut copié qui change ne se propage
   pas aux projets existants. L'écart est visible dans les réglages du projet (défaut en regard), et « ↺ défauts du
   backend » l'aligne projet par projet.
@@ -2180,7 +2204,7 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   - en cas de faille du noyau, viser l'hôte en uid 0.
   Un `env.yaml` cloné que l'utilisateur approuve (`setup`, `on_start`) a les mêmes droits. Restent protégés :
   - le cloisonnement du conteneur (espaces de noms, cgroups, seccomp `RuntimeDefault`) ;
-  - aucune capacité au-delà des cinq ;
+  - aucune capacité au-delà des cinq **[CHANGED v8.2.4]** et du profil de droits posé par l'administrateur pour l'identité (`container-security.md`) ;
   - aucun jeton ServiceAccount ;
   - aucun montage de l'hôte ni des volumes des autres utilisateurs (hors stockage partagé) ;
   - les jetons du hub, hors du conteneur ;

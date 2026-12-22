@@ -14,13 +14,13 @@ import (
 // le commun seul ne porte jamais d'image (refusée à l'enregistrement, voir ValidateUserEnv).
 func TestMergeUserEnv281Order(t *testing.T) {
 	ro, rw := true, false
-	common := EnvSpec{Packages: []string{"jq", "git"}, Setup: []string{"c1", "c2"}, OnStart: []string{"cs"}, Mounts: []EnvMount{{Path: "/m", RO: &ro}}}
-	project := EnvSpec{Image: "img:p", Packages: []string{"git", "curl"}, Setup: []string{"p1"}, OnStart: []string{"ps"}, Mounts: []EnvMount{{Path: "/m", RO: &rw}}}
+	common := EnvSpec{Packages: []string{"jq", "git"}, Setup: StepsOf("c1", "c2"), OnStart: StepsOf("cs"), Mounts: []EnvMount{{Path: "/m", RO: &ro}}}
+	project := EnvSpec{Image: "img:p", Packages: []string{"git", "curl"}, Setup: StepsOf("p1"), OnStart: StepsOf("ps"), Mounts: []EnvMount{{Path: "/m", RO: &rw}}}
 	got := MergeUserEnv(common, project)
 	if got.Image != "img:p" {
 		t.Errorf("image = %q, attendu celle du projet", got.Image)
 	}
-	if strings.Join(got.Setup, ",") != "c1,c2,p1" || strings.Join(got.OnStart, ",") != "cs,ps" {
+	if strings.Join(StepTexts(got.Setup), ",") != "c1,c2,p1" || strings.Join(StepTexts(got.OnStart), ",") != "cs,ps" {
 		t.Errorf("ordre setup/on_start = %v / %v, attendu commun puis projet", got.Setup, got.OnStart)
 	}
 	if strings.Join(got.Packages, ",") != "jq,git,curl" {
@@ -33,8 +33,8 @@ func TestMergeUserEnv281Order(t *testing.T) {
 
 // Commun seul (projet sans env.yaml) : le commun s'applique tel quel, sans image.
 func TestMergeUserEnv281CommonAlone(t *testing.T) {
-	got := MergeUserEnv(EnvSpec{Setup: []string{"c1"}}, EnvSpec{})
-	if strings.Join(got.Setup, ",") != "c1" || got.Image != "" {
+	got := MergeUserEnv(EnvSpec{Setup: StepsOf("c1")}, EnvSpec{})
+	if strings.Join(StepTexts(got.Setup), ",") != "c1" || got.Image != "" {
 		t.Errorf("fusion = %+v", got)
 	}
 }

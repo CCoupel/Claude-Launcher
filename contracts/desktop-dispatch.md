@@ -1594,3 +1594,72 @@ Mode serveur seulement. Champ de l'instantané (et de l'évènement qui le porte
 Si l'image de `env.json` change : session ouverte → `{ok:false, recreate:{token, lost, kept, sessionOpen, changes:[{key:"image",from,to}]}}` (rien n'est écrit) ; rappel avec `confirm:<token>` → `{ok:true, applied:"recreated"}` ; échec de l'image → `{ok:false, applied:"image-rolled-back", msg[, restoreFailed:true]}` (ancien `env.json` et sceau restaurés). Projet fermé : sans jeton. Hors image : aucune recréation. Plus de refus `env.notApproved` : un ancien env non approuvé est écrit sans sceau. Détail : `user-card.md`, `CHANGELOG.md` [20261219].
 
 Précisions (revue LOT-2.2) : image actuelle du StatefulSet illisible → refus avant tout changement ; retour arrière k8s dont le re-patch échoue → `{ok:false, applied:"image-restore-failed", restoreFailed:true, msg}` (jamais `applied:"image-rolled-back"`) ; projet docker arrêté dont le re-arrêt échoue → `{ok:true, applied:"recreated", warn:"…"}` ; délai d'attente du pod k8s 180 s (dit dans `msg`).
+
+## v8.2.4 — droits des conteneurs de projets **[NEW]** (#436)
+
+> Référence : `contracts/container-security.md` (modèle, stockage, application, audit). Rien n'est redéfini ici.
+
+### Méthodes ajoutées (capacité `server`, R1 — `auth.md` §4)
+
+| Méthode | Renvoi |
+|---|---|
+| `containerSecurityGet` | `container-security.md` §9 |
+| `containerSecuritySetDefault` | `container-security.md` §9 |
+| `containerSecuritySetIdentity` | `container-security.md` §9 (mode serveur seulement) |
+
+- Identité sans la capacité `server` : refus R1 habituel ; le client grise la page (méthodes dans `deny`).
+
+### `projectSettings` — champ `containerSecurity` **[NEW]**
+
+Projet d'identité : `{preset, caps, seccomp, apparmor, psa}` en lecture seule, profil **effectif** de l'identité (union
+du défaut et de sa surcharge, `container-security.md` §4 et §8). Additif ; aucun argument de `projectApply` ne le
+modifie (clé inconnue refusée).
+
+### `open` — démarrage d'un projet **[CHANGED]**
+
+Projet arrêté dont l'objet porte une autre empreinte `cl.sec` que le profil effectif : le profil est appliqué au
+démarrage (patch k8s, recréation docker/podman), sans notice. Projet en marche : rien n'est modifié ni signalé
+(`container-security.md` §7.3). Refus PSA : erreur nommée (§7.4).
+
+## v8.2.4 — ressources et utilisateur hérités de Mes paramètres **[NEW / CHANGED]** (#438)
+
+> Référence : `contracts/user-resources.md` (niveaux, stockage, notice, prise en compte, migration). Rien n'est
+> redéfini ici.
+
+### Méthode ajoutée
+
+| Méthode | Classe | Renvoi |
+|---|---|---|
+| `userResourcesInfo` | lecture, espace de l'identité (comme `configModel`) | `user-resources.md` §9 |
+
+### Méthodes et champs modifiés
+
+- `configApply` (`kind: backends`) : `defaults.resources` et `defaults.run_as` admis pour une identité sans la
+  capacité `server` (`user-resources.md` §4.1) ; problèmes nommés par chemin ; réponse `restart` (projets en marche
+  concernés) ; `local-admin` (mode serveur) : `defaults.run_as` refusé `code: hub` (P7 : uid figé au chart, `user-resources.md` §3.4).
+- `projectSettings.options` : `inherited`, `override`, `runAs` (lecture seule, avec `from`) ; `runAsDefault` retiré ;
+  `defaults` gardé pour les valeurs proposées de saisie.
+- `projectSettings.restart` et ligne de projet du snapshot `restart` : notice « à redémarrer »
+  (`user-resources.md` §5).
+- `projectApply.options` : `values.<champ>: ""` retire la valeur propre ; `runAs` refusé nommément.
+
+### `open` — démarrage d'un projet **[CHANGED]**
+
+Projet arrêté : ressources et uid effectifs appliqués avant le démarrage (patch k8s ; `update` ou recréation
+docker/podman), migration du propriétaire si l'uid change (phase « propriétaire » de la progression, groupe Commun).
+Refus nommé si un autre projet du même backend tourne sous un autre uid. Projet en marche : rien n'est modifié ; notice
+« à redémarrer » (`user-resources.md` §5, §6, §7).
+
+## v8.2.4 — étapes `setup` / `on_start` : une étape = un shell **[CHANGED]** (#437)
+
+> Référence : `contracts/env-steps.md`. Rien n'est redéfini ici.
+
+- `projectSettings.env.setup` / `.on_start`, `kind: "env.yaml"` (`model.setup` / `model.on_start`), `envTrustInfo.spec.setup`
+  / `.onStart` : tableaux d'éléments `string | { "name": string, "run": [string] }`, sous leur forme d'origine
+  (`env-steps.md` §2, §7). Additif pour un client qui ne lit que des chaînes ; un client qui affiche les étapes doit
+  rendre la forme objet.
+- `configApply` / `projectApply` : `set` de `["setup"]` / `["on_start"]` accepte ce tableau ; refus nommés du §2
+  (`invalid`, `field` = `setup[<i>]` ou `setup[<i>].run`).
+- `merged` : une étape objet ou multi-lignes donne une ligne `  - <libellé>` puis ses commandes (`env-steps.md` §7).
+- `envTrustInfo.risk.exec` : nombre d'étapes.
+- Progression d'ouverture (`newJob.steps[].phase`, terminal de l'onglet) : `setup <i>/<n> : <libellé>`, `<n>` en étapes.

@@ -86,7 +86,7 @@ prefer: podman                       # backend proposé par défaut (facultatif)
 | Clé | Défaut | Minimum | Maximum | Porte sur |
 |-----|--------|---------|---------|-----------|
 | `packages` | 300 s | 30 s | 1 800 s | installation des paquets, ensemble |
-| `setup_command` | 300 s | 10 s | 1 800 s | chaque commande de `setup` |
+| `setup_command` | 300 s | 10 s | 1 800 s | chaque étape de `setup` (voir « Étapes `setup` et `on_start` ») |
 | `setup` | 900 s | 30 s | 3 600 s | tout le `setup` ; doit être ≥ `setup_command` |
 
 Clé inconnue, valeur non entière ou hors bornes → refus nommé à l'enregistrement ou à l'ouverture. Les délais fixes
@@ -220,8 +220,137 @@ interpréteurs) :
   (jamais au rattachement à une session vivante) ; à l'auteur de les garder
   rapides (`[ -d node_modules/.bin ] || npm ci`).
 
-Les étapes `setup` et `on_start` tournent en utilisateur, dans le projet, avec
-`bash -e` : une erreur arrête l'ouverture (et `setup` sera retenté à la suivante).
+Les étapes `setup` et `on_start` tournent en utilisateur, dans le projet, chacune dans son propre shell (`bash -e`, repli
+`sh -e`) : une erreur arrête l'ouverture (et `setup` sera retenté à la suivante). Détail : « Étapes `setup` et `on_start` ».
+
+### Étapes `setup` et `on_start` : une étape = un shell (v8.2.4, #437)
+
+Chaque élément de `setup` et de `on_start` est une **étape**, exécutée dans son propre shell :
+
+- le texte de l'étape est un seul script, lancé par `bash -e -c` ; sur une image sans `bash` (ex. Alpine), par `sh -e -c` ;
+- les variables sont partagées d'une commande à l'autre **dans** une étape, jamais d'une étape à la suivante ;
+- chaque étape démarre dans le dossier du projet ; un `cd` ne touche pas les étapes suivantes ;
+- une erreur arrête l'étape ; la suite n'est pas jouée.
+
+Une étape est une chaîne, ou un objet `{name, run}` :
+
+```yaml
+setup:
+  - "[ -d .venv/bin ] || python3 -m venv .venv"   # chaîne : libellé = sa première ligne
+  - name: Dépendances Python                       # name obligatoire, non vide, 80 caractères au plus
+    run:                                           # liste non vide, une commande par élément
+      - cd server
+      - .venv/bin/pip install -r requirements.txt  # même shell : le cd vaut pour cette étape
+```
+
+- Refus nommés à l'enregistrement et au chargement : clé inconnue (`name` et `run` seulement), `name` absent ou vide,
+  `run` qui n'est pas une liste, étape sans commande non blanche. Deux étapes peuvent porter le même nom.
+- Une chaîne vide ou faite d'espaces est ignorée.
+- Délais : `setup_command` s'applique à **chaque** étape, `setup` à l'ensemble (voir « Paquets, format et délais »).
+  Un dépassement donne `setup en échec : <libellé> — délai de <n> s dépassé (code 124)`.
+- Affichage : `setup 2/3 : Dépendances Python` (le libellé est le `name`, ou la première ligne d'une chaîne). Le journal
+  `/var/log/cl-install.log` garde le texte de chaque étape. En cas d'échec, le projet reste arrêté ; corrigez le `setup`
+  ou rouvrez-le pour réessayer.
+- **Projet existant** : un projet dont toutes les étapes sont des chaînes ne rejoue pas son `setup`. Les cas marginaux
+  (rejeu unique à la mise à niveau `cl.boot` 6 → 7) sont décrits dans `contracts/env-steps.md` §6.
+
+**Éditeur** (Mes paramètres › Conteneurs, Projet › Environnement) : une zone de texte par liste, avec un résumé « Lecture :
+n étape(s) » mis à jour en direct.
+
+- Seules les lignes `##` séparent les étapes. Un texte sans `##` forme **une seule** étape, exécutée dans un seul shell.
+- `## nom` ouvre une étape nommée ; les lignes suivantes en sont les commandes. `##` seul ouvre une étape sans nom.
+  Le texte placé avant le premier `##` forme une première étape sans nom.
+- Une ligne qui doit commencer par `##` s'écrit `\##` (la barre oblique inverse est retirée à la lecture).
+- Une étape nommée sans commande, ou un nom de plus de 80 caractères, est refusé avec le numéro de ligne ; rien n'est enregistré.
+
+### Droits des conteneurs (v8.2.4, #436)
+
+Par défaut, un conteneur de projet garde la base : les capacités `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`,
+`drop ALL`, `privileged: false`. Cette base ne change jamais.
+
+L'administrateur ajoute des droits, sur la page Comptes (section « Droits des conteneurs ») :
+
+- un **défaut global**, appliqué à tous les comptes ;
+- une **surcharge par compte**, qui **s'ajoute** au défaut (union). Une surcharge ne retire jamais un droit du défaut ;
+  pour le retirer à un compte, retirez-le du défaut.
+
+Le profil est composé de trois champs : `caps` (capacités ajoutées), `seccomp` et `apparmor` (`RuntimeDefault` ou
+`Unconfined`). Les capacités admises forment une liste fermée de dix :
+
+`FSETID`, `KILL`, `MKNOD`, `NET_ADMIN`, `NET_BIND_SERVICE`, `NET_RAW`, `SETFCAP`, `SETPCAP`, `SYS_ADMIN`, `SYS_CHROOT`.
+
+Une valeur hors liste, un préfixe `CAP_`, `ALL` ou un doublon est refusé par son nom. Le launcher n'accepte jamais `privileged`.
+
+Préréglages proposés (commodité, rien n'est stocké sous ce nom) :
+
+| Préréglage | Profil |
+|---|---|
+| Base | aucun droit ajouté, `RuntimeDefault` |
+| Construction d'images (buildah) | `SYS_ADMIN`, `SYS_CHROOT`, `SETFCAP`, `MKNOD`, `FSETID`, `KILL`, `NET_BIND_SERVICE`, `SETPCAP` ; seccomp et AppArmor `Unconfined` |
+
+- **Kubernetes** : le préréglage buildah exige un namespace en Pod Security Admission `privileged` (voir `kubernetes.md`).
+  Sans cela, le démarrage est refusé avec un message nommé.
+- **Application** : au **prochain démarrage** du conteneur. Un conteneur déjà lancé garde son profil jusqu'à son redémarrage.
+- **Retour arrière** : remettez le préréglage « Base » sur le défaut ou sur le compte, puis redémarrez le projet. Le fichier
+  précédent reste dans `container-security.json.bak`, à côté de `container-security.json` dans le dossier de configuration
+  du launcher.
+- Le fichier n'est lu ni écrit depuis un conteneur, ni depuis `backends.json` ou `env.json` : un utilisateur ne peut pas
+  poser ces droits par sa propre configuration. Si le fichier est illisible, tous les comptes reviennent à la base, et
+  l'interface l'affiche.
+
+Détail du contrat : `contracts/container-security.md`.
+
+### Ressources et utilisateur hérités de Mes paramètres (v8.2.4, #438)
+
+Les ressources d'un conteneur (CPU, mémoire, PIDs, `/dev/shm`, GPU) et son utilisateur (uid:gid) se règlent à plusieurs
+niveaux. **La valeur effective est celle du niveau le plus proche du projet, champ par champ** :
+
+| Niveau | Où le régler | Ressources | Utilisateur |
+|---|---|---|---|
+| Projet | Projet › « Ressources du conteneur » (docker, podman) ou « Ressources et placement du pod » (k8s) ; champ vide = suit l'héritage | oui | **non** |
+| Backend propre | Mes paramètres › Backends, fiche du backend | `pod` (k8s) | oui (`run_as`) |
+| Mes paramètres | Mes paramètres › Défauts, « Ressources et utilisateur des conteneurs » | oui | oui |
+| Plateforme | valeurs du launcher et du chart (`users.runAs`, 2000:2000) | valeurs par défaut | oui |
+
+- **Défauts** : la boîte « Ressources et utilisateur des conteneurs » règle `defaults.resources` et `defaults.run_as`
+  de ton `backends.json`. Un champ vide n'est pas posé à ce niveau et reste hérité de la plateforme. Ces valeurs
+  s'appliquent à tous tes backends, plateforme comprise.
+- **Projet** : un champ laissé vide suit l'héritage, y compris ses changements futurs. Une valeur saisie dans la page
+  du projet ne vaut que pour ce projet. L'uid n'est **jamais** réglé par projet : les projets d'un même backend partagent
+  le dossier `.claude` et son marqueur de propriétaire. Il se règle dans Mes paramètres, ou par backend (`run_as`).
+- **Pas de plafond** : le launcher n'impose aucune limite CPU ou mémoire. Tu es responsable de la consommation.
+
+#### Notice « ⟳ à redémarrer »
+
+Un projet **en marche** dont les valeurs appliquées diffèrent des valeurs héritées affiche le badge « ⟳ à redémarrer »
+à côté de sa pastille d'état. Son info-bulle indique la cause : `user` (Mes paramètres modifié), `backend` (`run_as` ou
+`pod` d'un backend propre), `project` (valeur propre d'un projet k8s enregistrée en marche) ou `owner` (changement d'uid).
+Le projet garde ses anciennes valeurs jusqu'à son arrêt puis son ouverture (**Arrêter** puis **Ouvrir le projet**).
+Les pods k8s reçoivent leurs nouvelles ressources au prochain démarrage du pod.
+
+#### Changer d'uid
+
+Dans Mes paramètres › Défauts, l'uid:gid est modifiable. Avant l'enregistrement, une fenêtre affiche : l'uid avant → après,
+les backends concernés (plateforme comprise), les projets en marche, et la durée.
+
+- **Au démarrage de chaque projet** (et non à l'enregistrement), le launcher migre le propriétaire : `chown -R --from=<ancien>`
+  ne touche que les fichiers appartenant à l'ancien uid. Les fichiers d'un autre propriétaire ne sont jamais modifiés, et
+  `.claude` est migré au premier projet de chaque backend.
+- **Durée** : proportionnelle au nombre de fichiers. Quelques secondes pour un petit projet ; plusieurs minutes pour des
+  centaines de milliers de fichiers (`node_modules`) sur un stockage réseau. Le démarrage affiche l'avancement. Au-delà de
+  **15 minutes**, il s'interrompt avec un message nommé et reprend au démarrage suivant (la migration est reprenable).
+- **Stockage qui refuse le `chown`** (NFS `root_squash`, par exemple) : refus nommé, le projet ne démarre pas, rien n'est modifié.
+- **Projets en marche** : ils gardent l'ancien uid jusqu'à leur arrêt. Tant que l'un d'eux tourne, les autres projets du
+  même backend ne peuvent pas démarrer avec le nouvel uid (ils partagent `.claude`).
+
+#### Utilisateur de `local-admin` figé
+
+L'identité du hub de la racine partagée (`local-admin`, en mode serveur) garde l'uid du chart. Sa fiche Mes paramètres
+l'affiche en lecture seule, et l'enregistrement de `defaults.run_as` est refusé (`code: hub`). Un backend propre de
+`local-admin` garde son propre `run_as`. Changer cet uid est une procédure manuelle : arrêter le hub, `chown`, relancer le
+hub sous le nouveau compte, puis changer `users.runAs` du chart. Voir `docs/adr/0004-uid-par-identite.md`.
+
+Détail du contrat : `contracts/user-resources.md`.
 
 ### Approbation d'un dépôt cloné (v6.6.0, #215)
 

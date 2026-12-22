@@ -28,7 +28,8 @@ type userClosePlan struct {
 var userNoSpaceMethods = map[string]bool{
 	"quit": true, "relaunch": true, "login": true, "dismiss": true, "alert": true, "diag": true, "launcherInfo": true,
 	"webUIOpen": true, "webUIRegen": true, "secretReveal": true, "clipboardRead": true, "clipboardWrite": true,
-	"execApply": true,
+	"execApply":            true,
+	"containerSecurityGet": true, "containerSecuritySetDefault": true, "containerSecuritySetIdentity": true, // page Comptes / Plateforme (R1, plateforme) : aucun équivalent dans l'espace d'un utilisateur
 }
 
 // askCloseUser : « Fermer » — comme askClose de l'admin : une question (claude + teammates · conteneur arrêté), jamais d'arrêt avant le « o ».

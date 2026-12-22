@@ -1396,7 +1396,7 @@ func (a *App) DispatchFrom(from origin, method string, raw json.RawMessage) (any
 }
 
 func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error) {
-	if method == "backendStates" || backendsScreen(core.StationIdentity(), method, raw) { // page « Backends » : le backends.yaml de l'identité du poste, jamais celui de la plateforme (v8, tâche 6)
+	if method == "backendStates" || method == "userResourcesInfo" || backendsScreen(core.StationIdentity(), method, raw) { // page « Backends » : le backends.yaml de l'identité du poste, jamais celui de la plateforme (v8, tâche 6)
 		return a.localDispatch(web, method, raw)
 	}
 	// méthodes aux arguments structurés (le décodage générique ci-dessous
@@ -1411,6 +1411,8 @@ func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error
 	switch method {
 	case "clientInfo":
 		return map[string]any{"remote": web, "space": a.local.get(core.StationIdentity(), "").info()}, nil
+	case "containerSecurityGet", "containerSecuritySetDefault", "containerSecuritySetIdentity": // droits des conteneurs (#436) : mode poste (la fenêtre native est le propriétaire du poste ; le web local passe par la règle R1 de DispatchWebAs)
+		return a.containerSecurityPoste(method, raw), nil
 	case "backendTest":
 		var in struct {
 			Backend core.BackendEntry `json:"backend"`

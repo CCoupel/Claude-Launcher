@@ -17,6 +17,7 @@ import (
 func TestMain(m *testing.M) {
 	companionCreateWait, companionPollEvery = 3*time.Second, 50*time.Millisecond // création : attente du compagnon courte par défaut (un faux sans compagnon échoue vite, jamais 2 min) ; les tests qui visent l'attente la règlent
 
+	execUIDFallbackForTests = true   // les tests qui construisent des commandes sans moteur simulé n'ont pas d'objet à lire (I1 : les tests dédiés le remettent à faux)
 	NoExecSelf = true                // jamais « <binaire de test> version » (#219)
 	DisableExternalNetworkForTests() // jamais le réseau réel (garde CI : netguard)
 	TestIsolation = true             // écritures de config/secrets hors dossier temporaire refusées (isolation.go)

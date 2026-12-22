@@ -30,6 +30,9 @@ type recreateGrant struct {
 	until time.Time
 }
 
+// errRecreateRunning : le conteneur annoncé arrêté tourne (démarré ailleurs) : rien n'est recréé.
+var errRecreateRunning = errors.New("le conteneur est en marche : rien n'est recréé")
+
 var (
 	recreateMu     sync.Mutex
 	recreateTokens = map[string]recreateGrant{}
@@ -108,19 +111,41 @@ func checkCreateArgs(args []string) error {
 		if !createAllowed[name] {
 			return errors.New("option de création non admise")
 		}
-		if name == "--cap-add" { // seules les cinq capacités du bootstrap
+		if name == "--cap-add" { // la base (cinq capacités du bootstrap) et la liste blanche des droits (#436), rien d'autre : ni ALL, ni minuscules, ni CAP_
 			v := strings.TrimPrefix(a, "--cap-add=")
 			if !strings.Contains(a, "=") && i+1 < len(args) {
 				v = args[i+1]
 			}
 			for _, c := range strings.Split(v, ",") {
-				if !map[string]bool{"CHOWN": true, "DAC_OVERRIDE": true, "FOWNER": true, "SETUID": true, "SETGID": true}[c] {
+				if !createCapAllowed(c) {
 					return errors.New("capacité non admise")
 				}
 			}
 		}
+		if name == "--security-opt" { // seulement les trois valeurs du profil (resserrement, #436) : jamais un profil de fichier, systempaths, no-new-privileges…
+			v := strings.TrimPrefix(a, "--security-opt=")
+			if !strings.Contains(a, "=") && i+1 < len(args) {
+				v = args[i+1]
+			}
+			switch v {
+			case "seccomp=unconfined", "apparmor=unconfined", "label=disable":
+			default:
+				return errors.New("option de sécurité non admise")
+			}
+		}
 	}
 	return nil
+}
+
+// createCapAllowed : capacité de la base ou de la liste blanche (casse exacte).
+func createCapAllowed(c string) bool {
+	for _, b := range secBaseCaps {
+		if b == c {
+			return true
+		}
+	}
+	_, ok := secAllowedCaps[c]
+	return ok
 }
 
 // ownerLabel : étiquette cl.user de l'objet ; known faux si le moteur n'en dit rien d'exploitable.
@@ -185,6 +210,15 @@ func (e Engine) recreateContainer(name string, createArgs []string, token string
 	recreateMu.Unlock()
 	defer func() { recreateMu.Lock(); delete(recreateBusy, key); recreateMu.Unlock() }()
 
+	if !wasRunning { // F2 : relecture sous recreateBusy — un conteneur démarré entre-temps n'est jamais renommé ni doublé
+		out, err := e.output(e.cmdD(userReadTimeout, "inspect", "-f", "{{.State.Running}}", name), maxSmallOut)
+		if err != nil { // relecture impossible : jamais de recréation sur un doute (comme F1)
+			return errors.New("état du conteneur illisible : rien n'est recréé")
+		}
+		if strings.TrimSpace(string(out)) == "true" {
+			return errRecreateRunning
+		}
+	}
 	run := func(args ...string) error { return e.cmd(args...).Run() }
 	if wasRunning {
 		_ = run("stop", name) // un arrêt qui échoue (déjà arrêté) n'empêche pas le renommage ; un conteneur resté actif ferait échouer la suite, rétablie

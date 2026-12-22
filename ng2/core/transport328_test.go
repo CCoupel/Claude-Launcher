@@ -17,7 +17,7 @@ const (
 )
 
 func canaryEnv328() EnvSpec {
-	return EnvSpec{Image: "debian:12", Packages: []string{canaryPkg328, "apt:" + canaryPkg328 + "2"}, Setup: []string{"echo " + canarySetup328}, Watch: []string{canaryWatch328},
+	return EnvSpec{Image: "debian:12", Packages: []string{canaryPkg328, "apt:" + canaryPkg328 + "2"}, Setup: StepsOf("echo " + canarySetup328), Watch: []string{canaryWatch328},
 		Timeouts: EnvTimeouts{"packages": 600, "setup": 1200}}
 }
 
@@ -109,10 +109,10 @@ func TestTransport328EnvFileCarriesValuesOnlyThere(t *testing.T) {
 
 // Bornes du canal : setup ≤ 32 Kio avant encodage, chemins watch sans caractère de contrôle ni « : » (séparateur).
 func TestTransport328EnvFileRefusals(t *testing.T) {
-	if _, err := userEnvFile(EnvSpec{Setup: []string{strings.Repeat("a", 32<<10+1)}}); err == nil {
+	if _, err := userEnvFile(EnvSpec{Setup: StepsOf(strings.Repeat("a", 32<<10+1))}); err == nil {
 		t.Error("setup de plus de 32 Kio accepté")
 	}
-	if _, err := userEnvFile(EnvSpec{Setup: []string{strings.Repeat("a", 32<<10-1)}}); err != nil {
+	if _, err := userEnvFile(EnvSpec{Setup: StepsOf(strings.Repeat("a", 32<<10-1))}); err != nil {
 		t.Errorf("setup de 32 Kio refusé : %v", err)
 	}
 	for _, w := range []string{"a:b", "a\nb"} {
