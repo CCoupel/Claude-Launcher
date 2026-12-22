@@ -300,6 +300,58 @@ Préréglages proposés (commodité, rien n'est stocké sous ce nom) :
 
 Détail du contrat : `contracts/container-security.md`.
 
+### Ressources et utilisateur hérités de Mes paramètres (v8.2.4, #438)
+
+Les ressources d'un conteneur (CPU, mémoire, PIDs, `/dev/shm`, GPU) et son utilisateur (uid:gid) se règlent à plusieurs
+niveaux. **La valeur effective est celle du niveau le plus proche du projet, champ par champ** :
+
+| Niveau | Où le régler | Ressources | Utilisateur |
+|---|---|---|---|
+| Projet | Projet › « Ressources du conteneur » (docker, podman) ou « Ressources et placement du pod » (k8s) ; champ vide = suit l'héritage | oui | **non** |
+| Backend propre | Mes paramètres › Backends, fiche du backend | `pod` (k8s) | oui (`run_as`) |
+| Mes paramètres | Mes paramètres › Défauts, « Ressources et utilisateur des conteneurs » | oui | oui |
+| Plateforme | valeurs du launcher et du chart (`users.runAs`, 2000:2000) | valeurs par défaut | oui |
+
+- **Défauts** : la boîte « Ressources et utilisateur des conteneurs » règle `defaults.resources` et `defaults.run_as`
+  de ton `backends.json`. Un champ vide n'est pas posé à ce niveau et reste hérité de la plateforme. Ces valeurs
+  s'appliquent à tous tes backends, plateforme comprise.
+- **Projet** : un champ laissé vide suit l'héritage, y compris ses changements futurs. Une valeur saisie dans la page
+  du projet ne vaut que pour ce projet. L'uid n'est **jamais** réglé par projet : les projets d'un même backend partagent
+  le dossier `.claude` et son marqueur de propriétaire. Il se règle dans Mes paramètres, ou par backend (`run_as`).
+- **Pas de plafond** : le launcher n'impose aucune limite CPU ou mémoire. Tu es responsable de la consommation.
+
+#### Notice « ⟳ à redémarrer »
+
+Un projet **en marche** dont les valeurs appliquées diffèrent des valeurs héritées affiche le badge « ⟳ à redémarrer »
+à côté de sa pastille d'état. Son info-bulle indique la cause : `user` (Mes paramètres modifié), `backend` (`run_as` ou
+`pod` d'un backend propre), `project` (valeur propre d'un projet k8s enregistrée en marche) ou `owner` (changement d'uid).
+Le projet garde ses anciennes valeurs jusqu'à son arrêt puis son ouverture (**Arrêter** puis **Ouvrir le projet**).
+Les pods k8s reçoivent leurs nouvelles ressources au prochain démarrage du pod.
+
+#### Changer d'uid
+
+Dans Mes paramètres › Défauts, l'uid:gid est modifiable. Avant l'enregistrement, une fenêtre affiche : l'uid avant → après,
+les backends concernés (plateforme comprise), les projets en marche, et la durée.
+
+- **Au démarrage de chaque projet** (et non à l'enregistrement), le launcher migre le propriétaire : `chown -R --from=<ancien>`
+  ne touche que les fichiers appartenant à l'ancien uid. Les fichiers d'un autre propriétaire ne sont jamais modifiés, et
+  `.claude` est migré au premier projet de chaque backend.
+- **Durée** : proportionnelle au nombre de fichiers. Quelques secondes pour un petit projet ; plusieurs minutes pour des
+  centaines de milliers de fichiers (`node_modules`) sur un stockage réseau. Le démarrage affiche l'avancement. Au-delà de
+  **15 minutes**, il s'interrompt avec un message nommé et reprend au démarrage suivant (la migration est reprenable).
+- **Stockage qui refuse le `chown`** (NFS `root_squash`, par exemple) : refus nommé, le projet ne démarre pas, rien n'est modifié.
+- **Projets en marche** : ils gardent l'ancien uid jusqu'à leur arrêt. Tant que l'un d'eux tourne, les autres projets du
+  même backend ne peuvent pas démarrer avec le nouvel uid (ils partagent `.claude`).
+
+#### Utilisateur de `local-admin` figé
+
+L'identité du hub de la racine partagée (`local-admin`, en mode serveur) garde l'uid du chart. Sa fiche Mes paramètres
+l'affiche en lecture seule, et l'enregistrement de `defaults.run_as` est refusé (`code: hub`). Un backend propre de
+`local-admin` garde son propre `run_as`. Changer cet uid est une procédure manuelle : arrêter le hub, `chown`, relancer le
+hub sous le nouveau compte, puis changer `users.runAs` du chart. Voir `docs/adr/0004-uid-par-identite.md`.
+
+Détail du contrat : `contracts/user-resources.md`.
+
 ### Approbation d'un dépôt cloné (v6.6.0, #215)
 
 Un dépôt cloné n'est pas de confiance. S'il apporte `.claude-launcher/env.yaml` ou `env-template.yaml`

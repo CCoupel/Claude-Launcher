@@ -22,8 +22,18 @@ Cette version inclut la v8.2.3, non livrée (#429, #430, #432, #433).
   configurables. Appliqué au prochain démarrage du conteneur ; `privileged` n'est jamais posé. Sur Kubernetes, le préréglage
   exige un namespace en PSA `privileged`. Voir `ng2/docs/configuration.md` et `ng2/docs/kubernetes.md`.
 
+- **Ressources et utilisateur hérités de Mes paramètres (#438)** : la boîte « Ressources et utilisateur des conteneurs »
+  (Mes paramètres › Défauts) règle CPU, mémoire, PIDs, `/dev/shm`, GPU et uid:gid pour tous vos backends. Le projet hérite
+  champ par champ ; un champ vide suit l'héritage. L'uid ne se règle jamais par projet (dossier `.claude` partagé). Un projet
+  en marche affiche « ⟳ à redémarrer » tant qu'il garde d'anciennes valeurs. Un changement d'uid est migré au démarrage de
+  chaque projet (`chown -R --from`, seulement les fichiers de l'ancien uid), reprenable après 15 min. L'uid de `local-admin`
+  (hub de la racine partagée) reste celui du chart. Voir `ng2/docs/configuration.md` et `docs/adr/0004-uid-par-identite.md`.
+
 ### Changed
 
+- **uid des conteneurs par identité (#438, ADR 0004)** : `users.runAs` du chart devient le défaut de toutes les identités
+  (2000:2000), et non plus leur uid commun. Un stockage déjà géré pour un autre uid se migre au prochain démarrage du projet,
+  sans `Job` ni intervention. Ne pas rejouer le `migrate-chown` de la migration v7 → v8 sur une identité dont l'uid a changé.
 - **Étapes `setup` et `on_start` : une étape = un shell (#437)** : chaque élément est exécuté dans son propre shell
   (`bash -e`, repli `sh -e`), dans le dossier du projet ; les variables ne passent plus d'une étape à la suivante. Une étape
   peut être un objet `{name, run}` (`name` obligatoire, 80 caractères au plus). L'éditeur utilise des blocs « ## nom » ;

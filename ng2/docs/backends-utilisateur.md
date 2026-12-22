@@ -183,8 +183,14 @@ Le launcher ne change **jamais** le propriétaire d'un stockage déjà géré po
 > plus de `chown -R` à votre place. Pour reprendre : remettez le `run_as` d'origine, ou changez le propriétaire vous-même
 > (`chown -R <uid>:<gid> <dossier>`), puis supprimez `/space/.claude/.cl-owner` (volume `.claude` du projet).
 
-Pour lire et écrire les mêmes fichiers, vos conteneurs doivent tourner avec **le même uid:gid** que ceux de l'administrateur,
-soit `1000:1000` par défaut. Dans la déclaration du backend :
+> **Depuis la v8.2.4 (#438)** : vous réglez l'uid:gid de vos conteneurs dans **Mes paramètres › Défauts** (il s'applique à
+> tous vos backends), ou par backend (`run_as`). Ordre : plateforme → Mes paramètres → backend propre. Un changement d'uid
+> est migré au démarrage de chaque projet (`chown -R --from`, seulement les fichiers de l'ancien uid), avec une durée et une
+> reprise décrites dans [configuration.md](configuration.md#changer-duid). Le refus d'un stockage géré pour un autre
+> utilisateur (#313) reste entier pour tout signal qui ne vient pas de ce mécanisme.
+
+Pour lire et écrire les mêmes fichiers, vos conteneurs doivent tourner avec **le même uid:gid** que ceux de
+l'administrateur, soit l'uid de la plateforme (`users.runAs` du chart, `2000:2000` par défaut). Dans la déclaration du backend :
 
 ```yaml
 backends:

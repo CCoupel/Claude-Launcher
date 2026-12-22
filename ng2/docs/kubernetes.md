@@ -350,7 +350,9 @@ de l'utilisateur. Depuis la v8.2.1 (#418), le jeton n'est déclaré expiré que 
 les sessions longues. La valeur `true` est posée en QUALIF et en claude-prod (8.2.1, rév. 8).
 
 **Pod Security Admission des projets d'utilisateur (v7.1.0).** Le bootstrap d'un projet démarre en root, puis passe à l'uid du
-traitement (`users.runAs`, `2000:2000` par défaut). Le namespace des backends d'utilisateur doit donc être en PSA `baseline` ;
+traitement (`users.runAs`, `2000:2000` par défaut). Depuis la v8.2.4 (#438), `users.runAs` est le **défaut** de toutes les
+identités : chacune règle son uid dans Mes paramètres (ou par backend). `local-admin` (hub de la racine partagée) garde l'uid
+du chart : le changer est une procédure manuelle (ADR 0004). Le namespace des backends d'utilisateur doit donc être en PSA `baseline` ;
 en `restricted`, le démarrage est refusé avec un message nommé. Les capacités sont réduites à celles du bootstrap (`drop ALL`).
 
 Depuis la v8.2.4 (#436), le conteneur reçoit la base plus le profil de droits de l'administrateur (`contracts/container-security.md`).
