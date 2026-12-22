@@ -355,6 +355,8 @@ identités : chacune règle son uid dans Mes paramètres (ou par backend). `loca
 du chart : le changer est une procédure manuelle (ADR 0004). Le namespace des backends d'utilisateur doit donc être en PSA `baseline` ;
 en `restricted`, le démarrage est refusé avec un message nommé. Les capacités sont réduites à celles du bootstrap (`drop ALL`).
 
+**Plafonds et uid des backends d'utilisateur (v8.2.4, F3).** Le launcher ne pose aucun plafond CPU ou mémoire (P5). Pour borner les backends de la plateforme, créez sur le namespace des backends d'utilisateur un `ResourceQuota` et un `LimitRange` : ce sont les seuls plafonds recommandés. Un utilisateur peut régler uid et ressources de ses backends, y compris ceux de la plateforme (P4, ADR 0004). Évitez de lui laisser choisir `0` (refusé par le launcher), les uids système (`< 1000`) et `2000`, l'uid du hub de la racine partagée, si l'identité partage son stockage.
+
 Depuis la v8.2.4 (#436), le conteneur reçoit la base plus le profil de droits de l'administrateur (`contracts/container-security.md`).
 Le préréglage « Construction d'images (buildah) » ajoute `SYS_ADMIN` et exige donc un namespace en PSA `privileged` : en
 `baseline`, le démarrage est refusé avec un message qui nomme `SYS_ADMIN` (ou le confinement désactivé). `baseline` suffit tant
