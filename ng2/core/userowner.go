@@ -135,6 +135,7 @@ func (e Engine) applyUserOwner(cat, name, obj string, running bool, log io.Write
 	}
 	holders, hok := e.ownerHolders(obj, wu, wg)
 	if !hok {
+		e.resAudit("project.owner", cat, name, map[string]string{"action": "deferred", "reason": "unreadable"}) // comme F1 (#436) : une trace, jamais seulement le journal
 		fmt.Fprintf(log, "  utilisateur du conteneur : lecture des autres projets impossible, changement d'utilisateur reporté\n")
 		return nil
 	}
@@ -149,14 +150,18 @@ func (e Engine) applyUserOwner(cat, name, obj string, running bool, log io.Write
 	prev := fmt.Sprintf("%d:%d", au, ag)
 	fmt.Fprintf(log, "  utilisateur du conteneur : %s → %d:%d (les fichiers passent au nouvel utilisateur au démarrage)\n", prev, wu, wg)
 	if e.B.K8s() {
-		if err := e.patchUserOwner(obj, prev, wu, wg); err != nil {
+		applied, err := e.patchUserOwner(obj, prev, wu, wg)
+		if err != nil {
 			return err
+		}
+		if !applied {
+			return nil
 		}
 	} else {
 		e2 := e
 		e2.B.prevOwner = prev
 		if err := e2.recreateUserCtr(cat, name, obj, false, log); err != nil {
-			if errors.Is(err, errRecreateRunning) {
+			if errors.Is(err, errRecreateRunning) { // démarré ailleurs : rien n'est appliqué, ni invalidation ni audit
 				return nil
 			}
 			return errors.New("utilisateur du conteneur non appliqué : " + ScrubMessage(err.Error()))
@@ -168,13 +173,13 @@ func (e Engine) applyUserOwner(cat, name, obj string, running bool, log io.Write
 }
 
 // patchUserOwner (k8s) : gabarit du StatefulSet — script du nouvel uid, annotation cl.boot, étiquette cl.uid (objet et gabarit), CL_PREV_OWNER ; précondition resourceVersion.
-func (e Engine) patchUserOwner(obj, prev string, uid, gid int64) error {
+func (e Engine) patchUserOwner(obj, prev string, uid, gid int64) (applied bool, err error) {
 	rv, stopped, ok := e.k8sStoppedRV(obj)
 	if !ok {
-		return ErrSecUnverifiable
+		return false, ErrSecUnverifiable
 	}
-	if !stopped {
-		return nil
+	if !stopped { // démarré entre-temps : rien n'est modifié, rien n'est dit appliqué
+		return false, nil
 	}
 	script := UserBootstrapScript(int(uid), int(gid))
 	want := bootHash(script)
@@ -190,9 +195,9 @@ func (e Engine) patchUserOwner(obj, prev string, uid, gid int64) error {
 	})
 	if out, err := combinedOut(e.kcmd("patch", "statefulset", obj, "-p", string(patch))); err != nil {
 		if strings.Contains(string(out), "the object has been modified") || strings.Contains(string(out), "Conflict") {
-			return errors.New("utilisateur du conteneur non appliqué : le projet a changé pendant la mise à jour, réessaie")
+			return false, errors.New("utilisateur du conteneur non appliqué : le projet a changé pendant la mise à jour, réessaie")
 		}
-		return errors.New("utilisateur du conteneur non appliqué : le cluster a refusé la mise à jour du projet (" + ScrubMessage(firstLine(string(out), err)) + ")")
+		return false, errors.New("utilisateur du conteneur non appliqué : le cluster a refusé la mise à jour du projet (" + ScrubMessage(firstLine(string(out), err)) + ")")
 	}
-	return nil
+	return true, nil
 }

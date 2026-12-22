@@ -129,3 +129,33 @@ func TestOwner438StockageRefuseEtBudget(t *testing.T) {
 		t.Errorf("budget dépassé : refus nommé, marqueur non posé (code %d) :\n%s", r.code, r.out)
 	}
 }
+
+// M2 (revue LOT-3) : un projet k8s démarré entre-temps (réplicas ≠ 0 à la précondition) n'est pas modifié ; « appliqué » est faux : ni invalidation du cache, ni audit.
+func TestOwner438K8sDemarreEntreTemps(t *testing.T) {
+	unixOnly(t)
+	e := Engine{csK8s(t, nil)}
+	obj := e.ObjectName("toto", "test")
+	dir := t.TempDir()
+	script := "#!/bin/sh\necho \"ARGV: $*\" >> \"" + dir + "/calls.log\"\ncase \"$*\" in\n *\"jsonpath={.spec.replicas}|{.metadata.resourceVersion}\"*) printf '1|7' ;;\nesac\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(dir, "kubectl"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	applied, err := e.patchUserOwner(obj, "2000:2000", 1000, 1000)
+	if err != nil || applied {
+		t.Errorf("projet démarré : ni patch ni erreur attendus (appliqué=%v, err=%v)", applied, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "calls.log")); strings.Contains(string(b), " patch ") {
+		t.Errorf("patch envoyé sur un projet démarré :\n%s", b)
+	}
+}
+
+// M1 (revue LOT-3) : zéros en tête refusés dans CL_PREV_OWNER (0:5, 00:5, 5:0, 5:00) — aucun chown -R.
+func TestOwner438ZerosEnTeteRefuses(t *testing.T) {
+	for _, prev := range []string{"00:5", "0:5", "5:0", "5:00", "05:5", "5:05"} {
+		r := runOwnerScript(t, prev, prev, "", "0")
+		if strings.Contains(r.chowns(), "-R") {
+			t.Errorf("CL_PREV_OWNER=%q : aucun chown -R attendu :\n%s", prev, r.chowns())
+		}
+	}
+}

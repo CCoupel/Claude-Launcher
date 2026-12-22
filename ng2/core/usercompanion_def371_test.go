@@ -192,8 +192,8 @@ func TestCompanionDefIndependanteDesProjets(t *testing.T) {
 // sur les projets existants ; F4 de l audit sécurité LOT-2 : printf à la place de echo, jamais publié avant v8.2.4) et le compagnon inclut UserToolsEssential À L'OCTET PRÈS.
 func TestUserBootstrapScriptEmpreinteInchangee(t *testing.T) {
 	want := map[[2]int]string{
-		{1000, 1000}: "547860f35a602c26d386cbfecb53e300f84cdbd4820bbf064df66d708e752240",
-		{4242, 4343}: "557f24dbc19210d3be952be704c32956e050be060a7263ccb59321059dd42f3f",
+		{1000, 1000}: "ebd25186261b061940beb01e15353851594330bb4dc3202ae49eaf829a31102a",
+		{4242, 4343}: "635ff765a5b6cdcfabf70506906c917eefaa8aa1d8a5692632360fae91e914c9",
 	}
 	for k, w := range want {
 		if got := fmt.Sprintf("%x", sha256.Sum256([]byte(UserBootstrapScript(k[0], k[1])))); got != w {

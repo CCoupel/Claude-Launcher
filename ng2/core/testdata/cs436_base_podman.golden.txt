@@ -45,7 +45,7 @@ FT="${CL_FOREIGN_TIMEOUT:-60}"; case "$FT" in ''|*[!0-9]*) FT=60 ;; esac
 TF=""; if hash timeout >/dev/null 2>&1; then TF="timeout $FT"; else echo "commande timeout absente de l'image : parcours du stockage non borné en durée" >&2; fi; cslow=""
 case "$cur" in ''|*[!0-9:]*|:*|*:|*:*:*) cur="" ;; esac
 # #438 : changement d'uid signalé PAR LE LAUNCHER (CL_PREV_OWNER = « <uid>:<gid> » appliqué jusque-là, jamais une saisie) : bien formé, jamais root, différent du nouvel uid ; sinon ignoré (refus #313 intact)
-pv="$CL_PREV_OWNER"; case "$pv" in ''|*[!0-9:]*|:*|*:|*:*:*|0:*|*:0) pv="" ;; esac; [ "$pv" = "$U:$G" ] && pv=""
+pv="$CL_PREV_OWNER"; case "$pv" in ''|*[!0-9:]*|:*|*:|*:*:*|0*|*:0*) pv="" ;; esac; [ "$pv" = "$U:$G" ] && pv=""
 migrate=""; [ -n "$pv" ] && [ -n "$cur" ] && [ "$cur" = "$pv" ] && migrate=1
 if [ -n "$cur" ] && [ "$cur" != "$U:$G" ] && [ -z "$migrate" ]; then
   echo "Le stockage est géré pour l'utilisateur $cur (marqueur du launcher), pas pour $U:$G : déclare dans le backend run_as: {uid: ${cur%%:*}, gid: ${cur##*:}} pour le partager, ou change le propriétaire toi-même (chown -R $U:$G <dossier>, puis supprime .claude/.cl-owner)." >&2
@@ -67,7 +67,7 @@ if [ -n "$pv" ]; then
   CT="${CL_CHOWN_TIMEOUT:-900}"; case "$CT" in ''|*[!0-9]*) CT=900 ;; esac
   TC=""; if hash timeout >/dev/null 2>&1; then TC="timeout $CT"; fi
   PU=${pv%%:*}; PG=${pv##*:}
-  clchown() { if ! chown --help 2>&1 | grep -qi busybox; then $TC chown -R -h --from="$PU:$PG" "$U:$G" "$1" 2>"$K/chown.err"; else $TC find "$1" -user "$PU" -group "$PG" -exec chown -h "$U:$G" {} + 2>"$K/chown.err"; fi; }
+  clchown() { rm -f "$K/chown.err"; if ! chown --help 2>&1 | grep -qi busybox; then $TC chown -R -h --from="$PU:$PG" "$U:$G" "$1" 2>"$K/chown.err"; else $TC find "$1" -user "$PU" -group "$PG" -exec chown -h "$U:$G" {} + 2>"$K/chown.err"; fi; }
   clownfail() { if [ "$1" = 124 ]; then echo "Le stockage : changement de propriétaire interrompu après $((CT/60)) min : rouvre le projet pour continuer (la reprise est automatique)" >&2; else echo "Le stockage : le stockage refuse le changement de propriétaire : remets l'ancien utilisateur ($pv) ou change le propriétaire sur le serveur de fichiers (détail : $K/chown.err)" >&2; fi; exit 1; }
   if [ -n "$migrate" ]; then
     printf owner > "$K/phase" 2>/dev/null
