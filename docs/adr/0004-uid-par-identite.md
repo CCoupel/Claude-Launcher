@@ -1,6 +1,6 @@
 # ADR 0004 — uid des conteneurs choisi par identité (révise ADR 0003, décision 6 / Q2)
 
-**Statut** : proposé, décisions validées (GATE 2 v8.2.4 du 2026-12-22, #438 : P4 « partout », P7 « uid de `local-admin` figé ») ; accepté au commit des contrats de LOT-3
+**Statut** : accepté (GATE 2 v8.2.4, 2026-12-22, #438 : P4 « partout », P7 « uid de `local-admin` figé »)
 **Périmètre** : v8.2.4 LOT-3 (#438) ; contrat `contracts/user-resources.md` §3.3, §3.4, §7.
 **Révise** : ADR 0003, décision 6 (« uid 2000 pour toutes les identités en mode serveur », Q2). Le reste de l'ADR 0003
 est inchangé.

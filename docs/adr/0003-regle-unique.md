@@ -1,7 +1,7 @@
 # ADR 0003 — Règle unique : une pile de gestion de projet, une identité, une arborescence
 
 **Statut** : accepté (2026-12-10, GATE 2 v8.0.0, décisions Q1 à Q4 et P1 à P5)
-**Révisé par** : ADR 0004 (proposé, v8.2.4 #438) pour la décision 6 (uid 2000 devient le défaut, chaque identité choisit le sien).
+**Révisé par** : ADR 0004 (accepté, GATE 2 v8.2.4 du 2026-12-22, #438) pour la décision 6 (uid 2000 devient le défaut, chaque identité choisit le sien).
 **Périmètre** : v8.0.0 (#295 à #301, #262, #316, #381 ; absorbe #288, #289) ; contrat `contracts/v8-regle-unique.md`.
 **Remplace** : `user-backends.md` §1 H1 « l'espace de l'admin = la racine actuelle, inchangée » (v7.1.0). **Complète** :
 ADR 0002 (compagnon de fichiers), dont le repli « moteur ancien » est retiré.
