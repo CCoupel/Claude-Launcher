@@ -188,12 +188,12 @@ func TestCompanionDefIndependanteDesProjets(t *testing.T) {
 	}
 }
 
-// Test d'empreinte (P1) : le script de démarrage des projets ne change que par décision (#437 : cl.boot 6 → 7, une étape = un shell ; avant : inchangé → aucune question de mise à niveau
+// Test d'empreinte (P1) : le script de démarrage des projets ne change que par décision (#437 : cl.boot 6 → 7 ; #438 : 7 → 8, changement de propriétaire par le script, une étape = un shell ; avant : inchangé → aucune question de mise à niveau
 // sur les projets existants ; F4 de l audit sécurité LOT-2 : printf à la place de echo, jamais publié avant v8.2.4) et le compagnon inclut UserToolsEssential À L'OCTET PRÈS.
 func TestUserBootstrapScriptEmpreinteInchangee(t *testing.T) {
 	want := map[[2]int]string{
-		{1000, 1000}: "a0e92e1e46c0c6ae29352aa32ddc13de507780fbae3f734bc37b744860fc2b4f",
-		{4242, 4343}: "e0ba08773780d7c462cab5429f69d4e4a50fa4269f63a643b6c1f97d174f8aab",
+		{1000, 1000}: "547860f35a602c26d386cbfecb53e300f84cdbd4820bbf064df66d708e752240",
+		{4242, 4343}: "557f24dbc19210d3be952be704c32956e050be060a7263ccb59321059dd42f3f",
 	}
 	for k, w := range want {
 		if got := fmt.Sprintf("%x", sha256.Sum256([]byte(UserBootstrapScript(k[0], k[1])))); got != w {

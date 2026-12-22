@@ -38,14 +38,15 @@ type rowUnreach struct {
 // userRow : ligne de l'arbre d'un utilisateur. « missing » (objet) masque le booléen de Row du même nom.
 type userRow struct {
 	Row
-	Missing     *rowGone    `json:"missing,omitempty"`
-	Stopped     bool        `json:"stopped,omitempty"`
-	StateAt     string      `json:"stateAt,omitempty"`
-	FailKind    string      `json:"failKind,omitempty"` // cause du dernier arrêt sur échec d'environnement (#309) : nature, message complet, date
-	FailMsg     string      `json:"failMsg,omitempty"`
-	FailAt      string      `json:"failAt,omitempty"`
-	Unreachable *rowUnreach `json:"unreachable,omitempty"`
-	Backend     string      `json:"backend,omitempty"`
+	Missing     *rowGone            `json:"missing,omitempty"`
+	Stopped     bool                `json:"stopped,omitempty"`
+	StateAt     string              `json:"stateAt,omitempty"`
+	FailKind    string              `json:"failKind,omitempty"` // cause du dernier arrêt sur échec d'environnement (#309) : nature, message complet, date
+	FailMsg     string              `json:"failMsg,omitempty"`
+	FailAt      string              `json:"failAt,omitempty"`
+	Unreachable *rowUnreach         `json:"unreachable,omitempty"`
+	Backend     string              `json:"backend,omitempty"`
+	Restart     *core.RestartNotice `json:"restart,omitempty"` // « à redémarrer » (#438) : projet en marche dont les valeurs appliquées diffèrent des valeurs effectives
 }
 
 // userSnapshot : état d'interface d'un utilisateur (rows de projets).
@@ -249,6 +250,9 @@ func (u *userSpace) probeOnce(b core.BackendConf, e core.Engine) *userDisc {
 		sort.Strings(down)
 	} else {
 		ps, derr = e.DiscoverUserProjects()
+	}
+	if derr == nil && !e.B.IsPool() { // notice « à redémarrer » (#438) : une lecture groupée par backend, projets en marche seulement ; jamais sur un doute
+		e.AttachRestartNotices(ps)
 	}
 	if derr == nil && !b.K8s() { // docker / podman : réglages d'affichage lus dans state.json (une lecture par projet et par 5 min, bornée)
 		for i := range ps {
@@ -487,6 +491,7 @@ func (u *userSpace) rows() []userRow {
 			}
 			if p.Running {
 				r.StateAt = time.Now().UTC().Format(time.RFC3339)
+				r.Restart = p.Restart
 			} else if f := p.Fail; f != nil {
 				r.FailKind, r.FailMsg = f.Kind, f.Msg
 				if !f.At.IsZero() {
@@ -1370,8 +1375,30 @@ func (u *userSpace) optionsSettings(a userProjArgs) (map[string]any, error) {
 		values = map[string]string{}
 	}
 	uid, gid := b.RunAsValues()
-	ra := map[string]int64{"uid": uid, "gid": gid}
-	opts := map[string]any{"backend": p.Backend, "image": p.Image, "shared": true, "values": values, "runAs": ra, "runAsDefault": ra}
+	// #438 : « runAs » en lecture seule avec son origine ; valeurs propres (override), valeur d'un champ vidé (inherited), notice « à redémarrer » (restart)
+	ra := map[string]any{"uid": uid, "gid": gid, "from": b.RunAsSource()}
+	opts := map[string]any{"backend": p.Backend, "image": p.Image, "shared": true, "values": values, "runAs": ra, "inherited": b.ResInherited(), "override": []string{}}
+	if own, _, ok := e.ProjectResView(p.Category, p.Project); ok {
+		ov := []string{}
+		for k := range own.UIValues() {
+			ov = append(ov, k)
+		}
+		sort.Strings(ov)
+		opts["override"] = ov
+	}
+	if p.Running {
+		pp := []core.UserProject{p}
+		e.AttachRestartNotices(pp)
+		if r := pp[0].Restart; r != nil {
+			rs := map[string]any{"causes": r.Causes, "changes": r.Changes}
+			for _, c := range r.Causes {
+				if c == "owner" {
+					rs["blocks"] = u.otherProjectsOf(b.Name, p)
+				}
+			}
+			opts["restart"] = rs
+		}
+	}
 	if b.K8s() {
 		d := core.DefaultPodSimple()
 		opts["kind"] = "k8s"
@@ -1382,7 +1409,27 @@ func (u *userSpace) optionsSettings(a userProjArgs) (map[string]any, error) {
 		opts["kind"] = "container"
 		opts["defaults"] = map[string]string{"cpus": d.Cpus, "memory": d.Memory, "pids_limit": d.PidsLimit, "shm_size": d.ShmSize, "gpus": d.Gpus}
 	}
-	return map[string]any{"options": opts, "warnings": []string{core.SharedBackendWarning}}, nil
+	out := map[string]any{"options": opts, "warnings": []string{core.SharedBackendWarning}}
+	if r := opts["restart"]; r != nil {
+		delete(opts, "restart")
+		out["restart"] = r
+	}
+	return out, nil
+}
+
+// otherProjectsOf : les autres projets de l'identité sur ce backend (d'après la dernière découverte) — ceux que la cause « owner » empêche de démarrer.
+func (u *userSpace) otherProjectsOf(backend string, self core.UserProject) []string {
+	disc, _ := u.discover(false)
+	var out []string
+	if d := disc[backend]; d != nil {
+		for _, q := range d.projects {
+			if q.Category != self.Category || q.Project != self.Project {
+				out = append(out, q.Category+"/"+q.Project)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // projectApply : valide les options (même code que la saisie en direct : dryRun), puis les applique — k8s : patch du StatefulSet (au prochain
@@ -1404,15 +1451,17 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 	}
 	o := in.Options
 	var problems []core.OptionProblem
-	if o.RunAs.UID != "" || o.RunAs.GID != "" {
-		if ra, ps := core.ParseRunAs(o.RunAs.UID, o.RunAs.GID); len(ps) > 0 {
-			problems = append(problems, ps...)
-		} else if cu, cg := b.RunAsValues(); int64(ra.UID) != cu || int64(ra.GID) != cg {
-			problems = append(problems, core.OptionProblem{Field: "pod.run_as", Code: "invalid", Msg: "changer l'utilisateur d'un projet existant n'est pas disponible dans cette version"})
-		}
+	if o.RunAs.UID != "" || o.RunAs.GID != "" { // #438 (P2) : l'utilisateur ne se règle jamais par projet
+		problems = append(problems, core.OptionProblem{Field: "pod.run_as", Code: "forbidden", Msg: "l'utilisateur se règle dans Mes paramètres › Défauts ou dans la fiche du backend"})
 	}
+	// valeurs propres du projet (niveau J) : une valeur vide retire la valeur propre (il hérite), une clé absente est inchangée ; la valeur effective = J, B, U, P champ par champ
+	cur, _, rok := e.ProjectResView(p.Category, p.Project)
+	if !rok && !a.DryRun {
+		return refusal("", "invalid", "état du projet illisible : réessaie dans un instant"), nil
+	}
+	own := cur.ApplyUI(o.Values)
+	eff := b.EffectiveSet(own)
 	if b.K8s() {
-		simple := core.PodSimple{CPURequest: o.Values["cpuRequest"], CPULimit: o.Values["cpuLimit"], MemRequest: o.Values["memRequest"], MemLimit: o.Values["memLimit"], Ephemeral: o.Values["ephemeral"]}
 		var spec map[string]any
 		if strings.TrimSpace(o.PodJSON) != "" {
 			var sps []core.OptionProblem
@@ -1421,7 +1470,7 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 				spec = nil
 			}
 		}
-		po, ps := core.ParsePodOptions(simple, spec)
+		po, ps := core.ParsePodOptions(eff.Pod, spec)
 		problems = append(problems, ps...)
 		if len(problems) > 0 {
 			return map[string]any{"ok": false, "problems": problemMaps(problems)}, nil
@@ -1429,14 +1478,16 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 		if a.DryRun {
 			return map[string]any{"ok": true, "dryRun": true}, nil
 		}
+		if err := e.SaveProjectRes(p.Category, p.Project, own); err != nil { // d'abord : la valeur propre est celle de l'utilisateur, jamais déduite après coup
+			return refusal("", "invalid", err.Error()), nil
+		}
 		if err := e.ApplyPodOptions(p.Category, p.Project, po); err != nil {
 			return refusal("", "invalid", err.Error()), nil
 		}
 		u.invalidate()
 		return map[string]any{"ok": true, "applied": "next-start"}, nil
 	}
-	raw := core.ContainerRaw{Cpus: o.Values["cpus"], Memory: o.Values["memory"], PidsLimit: o.Values["pids_limit"], ShmSize: o.Values["shm_size"], Gpus: o.Values["gpus"]}
-	co, ps := core.ParseContainerOptionsFor(b.Type, raw)
+	co, ps := core.ParseContainerOptionsFor(b.Type, eff.Ctr)
 	problems = append(problems, ps...)
 	if len(problems) > 0 {
 		return map[string]any{"ok": false, "problems": problemMaps(problems)}, nil
@@ -1444,14 +1495,17 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 	if a.DryRun {
 		return map[string]any{"ok": true, "dryRun": true}, nil
 	}
-	cur, _ := e.UserProjectValues(p.Category, p.Project)
+	curv, _ := e.UserProjectValues(p.Category, p.Project)
 	var changes []map[string]string
 	for k, nv := range map[string]string{"shm_size": co.ShmSize, "gpus": co.Gpus} {
-		if nv != "" && nv != cur[k] {
-			changes = append(changes, map[string]string{"key": k, "from": cur[k], "to": nv})
+		if nv != "" && nv != curv[k] {
+			changes = append(changes, map[string]string{"key": k, "from": curv[k], "to": nv})
 		}
 	}
 	if len(changes) == 0 { // cpus, memory, pids_limit : à chaud, sans recréer
+		if err := e.SaveProjectRes(p.Category, p.Project, own); err != nil {
+			return refusal("", "invalid", err.Error()), nil
+		}
 		if err := e.UpdateContainerHot(p.Category, p.Project, co); err != nil {
 			return refusal("", "invalid", err.Error()), nil
 		}
@@ -1468,6 +1522,9 @@ func (u *userSpace) optionsApply(a userProjArgs) (any, error) {
 		return map[string]any{"ok": false, "recreate": map[string]any{"token": e.RecreateToken(e.ObjectName(p.Category, p.Project), args),
 			"lost": []string{"les paquets et fichiers installés dans le conteneur hors du volume"}, "kept": []string{"le dossier du projet", ".claude", "l'état et l'approbation sous .claude-launcher/"},
 			"sessionOpen": p.Running, "changes": changes}}, nil
+	}
+	if err := e.SaveProjectRes(p.Category, p.Project, own); err != nil { // confirmé : la valeur propre est rangée avant la recréation
+		return refusal("", "invalid", err.Error()), nil
 	}
 	if err := e.RecreateContainer(e.ObjectName(p.Category, p.Project), args, a.Confirm, open, time.Now()); err != nil {
 		return refusal("", "invalid", err.Error()), nil

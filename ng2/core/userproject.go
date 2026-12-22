@@ -314,7 +314,13 @@ func (e Engine) ensureUser(proj string, env EnvSpec, log io.Writer) (string, err
 			if !rok { // état illisible deux fois : jamais de patch sur un doute, mais pas de démarrage avec des droits peut-être retirés (F1)
 				return "", e.secUnverifiable(cat, name, log)
 			}
+			if err := e.applyUserOwner(cat, name, obj, running, log); err != nil { // utilisateur (#438) : changement d'uid d'un projet arrêté, avant tout le reste (une seule recréation)
+				return "", err
+			}
 			if err := e.applyUserSecurity(cat, name, obj, running, log); err != nil { // droits du conteneur (#436) : projet arrêté au profil périmé, mis à jour avant le démarrage
+				return "", err
+			}
+			if err := e.applyUserResources(cat, name, obj, running, log); err != nil { // ressources (#438) : valeurs effectives appliquées avant le démarrage (après les droits : une seule recréation)
 				return "", err
 			}
 		}

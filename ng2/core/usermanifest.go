@@ -43,10 +43,17 @@ func validID(n int64) bool { return n >= 1 && n <= 4294967294 }
 
 // runAs : identité d'un projet de ce backend — run_as du backend, sinon le réglage du chart, jamais root.
 func (b BackendConf) runAs() (uid, gid int64) {
-	if r := b.RunAs; r != nil && validID(r.UID) && validID(r.GID) {
-		return r.UID, r.GID
+	ok := func(r *RunAsConf) bool { return r != nil && validID(r.UID) && validID(r.GID) }
+	if b.user && ok(b.RunAs) { // B : backend propre de l'identité
+		return b.RunAs.UID, b.RunAs.GID
 	}
-	return UserRunAs()
+	if b.usr != nil && ok(b.usr.RunAs) { // U : Mes paramètres, tous les backends de l'identité (P4 : plateforme comprise)
+		return b.usr.RunAs.UID, b.usr.RunAs.GID
+	}
+	if ok(b.RunAs) { // backend de la plateforme : sa valeur est un défaut (P), sous U
+		return b.RunAs.UID, b.RunAs.GID
+	}
+	return UserRunAs() // chart (P)
 }
 
 var (
@@ -116,6 +123,9 @@ func (e Engine) userPodOptions(spec, ctr map[string]any) {
 			spec[k] = v
 		}
 	}
+	if r, _ := e.B.effectivePodResources(ResSet{}); r != nil { // U sous B (#438) ; sans U, la valeur du backend telle quelle (RS1)
+		ctr["resources"] = r
+	}
 }
 
 // userManifest : StatefulSet d'un projet d'utilisateur. PVC DÉCLARÉ monté en subPath (dossier du projet et .claude), jamais la racine ;
@@ -141,6 +151,7 @@ func (e Engine) userManifestN(proj string, env EnvSpec, replicas int) ([]byte, e
 	obj := UserObjName(e.B.uid, cat, name)
 	uid, gid := e.B.runAs()
 	labels := e.userLabels(obj, cat, name)
+	labels[userUIDLabel], labels[userResLabel] = fmt.Sprintf("%d-%d", uid, gid), "1"                                                                                           // #438 : uid appliqué à l'objet ; projet de la v8.2.4 (hérite de tout)
 	labels[userBootLabel] = userBootVersion                                                                                                                                    // marqueurs du démarrage propres au conteneur (#318) : lu par le launcher sur le pod
 	ann := map[string]string{"cl.image": env.Image, "cl.mounts": mountsModel, "cl.boot": bootHash(UserBootstrapScript(int(uid), int(gid))), "cl.env": UserEnvFingerprint(env)} // cl.env : empreinte de l'environnement à la création (informatif ; le marqueur env-fp du conteneur fait foi)
 	sec := e.B.secProfile()
@@ -204,8 +215,7 @@ func (e Engine) userRunArgs(name, proj string, env EnvSpec) ([]string, error) {
 
 // userDefaultOptions : options conteneur par défaut (valeurs proposées) — surchargées par celles du projet.
 func (e Engine) userDefaultOptions() ContainerOptions {
-	c, _ := ParseContainerOptionsFor(e.B.Type, DefaultContainerRaw())
-	return c
+	return e.B.effectiveContainerOptions(ResSet{}) // P (valeurs proposées) sous U : sans réglage, les mêmes valeurs qu'avant (RS1)
 }
 
 // userRunArgsOpts : userRunArgs avec les options du conteneur (--cpus=… déjà validées par ParseContainerOptions), avant l'image.
@@ -236,11 +246,15 @@ func (e Engine) userRunArgsOpts(name, proj string, env EnvSpec, opts []string) (
 	args := []string{"create", "--name=" + name, "--hostname=" + dnsSlug(pname, 30, "projet"),
 		"--label=cl.launcher=ng2", "--label=" + userBootLabel + "=" + userBootVersion, "--label=cl.backend=" + l["cl.backend"], "--label=cl.user=" + l["cl.user"],
 		"--label=cl.category=" + cat, "--label=cl.project=" + pname, "--label=cl.image=" + env.Image, "--label=cl.env=" + UserEnvFingerprint(env), "--label=cl.created=" + time.Now().UTC().Format("20060102T150405Z"),
+		"--label=" + userUIDLabel + "=" + fmt.Sprintf("%d-%d", uid, gid), "--label=" + userResLabel + "=1", // #438 : uid appliqué à l'objet ; projet de la v8.2.4 (hérite de tout)
 		"--mount=type=volume,src=" + e.B.Volume + ",dst=" + proj + "," + sp + projSub, "--mount=type=volume,src=" + e.B.Volume + ",dst=/space/.claude," + sp + claudeSub, "--workdir=" + proj,
 		"-e", "HOME=/space/.claude/home", "-e", "CLAUDE_CONFIG_DIR=/space/.claude", "-e", "XDG_CONFIG_HOME=/space/.claude/home/.config",
 		"-e", "LANG=C.UTF-8", "-e", "DISABLE_AUTOUPDATER=1",
 		// démarrage ROOT (bootstrap) : capacités minimales, passage définitif à uid:gid par setpriv ; « --user » seulement sur chaque exec
 		"--cap-drop=ALL"}
+	if ownerRE.MatchString(e.B.prevOwner) { // #438 : changement d'uid signalé par le launcher (jamais une saisie) ; le script le revalide
+		args = append(args, "-e", "CL_PREV_OWNER="+e.B.prevOwner)
+	}
 	sec := e.B.secProfile() // droits du conteneur (#436) : les cinq de la base puis le profil effectif de l'identité
 	for _, c := range sec.AllCaps() {
 		args = append(args, "--cap-add="+c) // UNE option par capacité : docker et podman refusent une liste ; pas de no-new-privileges (sudo, P5', #330)
@@ -263,7 +277,7 @@ func UserPodName(name string) string {
 // userExecArgv : exec dans le conteneur d'un projet d'utilisateur, TOUJOURS sous l'uid du traitement. docker/podman : « exec --user=<uid>:<gid> » ;
 // k8s : « kubectl exec … -- setpriv … env … <argv> » (positionnel, aucun shell, aucun repli sur su ni sur --init-groups).
 func (e Engine) userExecArgv(name string, tty bool, argv ...string) []string {
-	uid, gid := e.B.runAs()
+	uid, gid := e.execUID(strings.TrimSuffix(name, "-0")) // #438 (RS4) : l'uid APPLIQUÉ à l'objet, jamais l'uid désiré
 	if e.B.K8s() {
 		a := []string{"exec", "-i"}
 		if tty {
@@ -315,7 +329,7 @@ func bootHash(script string) string {
 // script courant) ? running : il a un pod / conteneur en marche (k8s : réplique ≠ 0 ; docker/podman : State.Running). ok faux : illisible (jamais de mise à niveau sur un doute).
 func (e Engine) userBootOutdated(obj string) (outdated, running, ok bool) {
 	if e.B.K8s() {
-		uid, gid := e.B.runAs()
+		uid, gid := e.execUID(obj) // #438 : le script de l'uid APPLIQUÉ à l'objet (un changement d'uid se traite par applyUserOwner, pas comme une définition périmée)
 		want := bootHash(UserBootstrapScript(int(uid), int(gid)))
 		out, err := e.output(e.kcmd("get", "statefulset", obj, "-o", `jsonpath={.metadata.annotations.cl\.boot}|{.spec.replicas}|{.spec.template.metadata.labels.cl\.boot}`), 256)
 		if err != nil {
@@ -344,7 +358,7 @@ func bootVersionNum() int { n, _ := strconv.Atoi(userBootVersion); return n }
 
 // patchUserBootstrap (k8s) : le gabarit du StatefulSet reçoit le script courant, le label cl.boot et allowPrivilegeEscalation: true (sudo, #330). Rend vrai si le patch est appliqué.
 func (e Engine) patchUserBootstrap(obj string, log io.Writer) bool {
-	uid, gid := e.B.runAs()
+	uid, gid := e.execUID(obj) // #438 : l'uid appliqué à l'objet (un autre uid : applyUserOwner)
 	script := UserBootstrapScript(int(uid), int(gid))
 	want := bootHash(script)
 	patch, _ := json.Marshal(map[string]any{
@@ -485,7 +499,9 @@ func (e Engine) recreateUserCtrWith(cat, name, obj string, running bool, log io.
 		return errors.New("image du conteneur illisible : rien n'est recréé (l'image du projet n'est jamais remplacée par celle par défaut)")
 	}
 	co := e.userDefaultOptions()
-	if v, verr := e.UserProjectValues(cat, name); verr != nil {
+	if eff, ok := e.effectiveCtrOptions(cat, name, obj); ok { // #438 : valeurs EFFECTIVES (J, B, U, P), jamais celles de l'ancien conteneur (qui perdaient gpus)
+		co = eff
+	} else if v, verr := e.UserProjectValues(cat, name); verr != nil {
 		fmt.Fprintf(log, "  \033[33m⚠ options du conteneur (cpus, mémoire…) illisibles : valeurs par défaut du backend appliquées au nouveau conteneur\033[0m\n")
 	} else if c, ps := ParseContainerOptionsFor(e.B.Type, ContainerRaw{Cpus: v["cpus"], Memory: v["memory"], PidsLimit: v["pids_limit"], ShmSize: v["shm_size"], Gpus: v["gpus"]}); len(ps) > 0 {
 		fmt.Fprintf(log, "  \033[33m⚠ options du conteneur invalides : valeurs par défaut du backend appliquées au nouveau conteneur\033[0m\n")

@@ -37,6 +37,12 @@ func csGoldenK8s(t *testing.T, m map[string]any) {
 	if ann, ok := c["metadata"].(map[string]any)["annotations"].(map[string]any); ok {
 		delete(ann, "cl.sec")
 	}
+	// #438 : cl.uid et cl.res sont les seuls écarts d'étiquettes à la création (RS1) ; retirés comme cl.sec pour garder l'instantané v8.2.3
+	for _, lm := range []map[string]any{c["metadata"].(map[string]any)["labels"].(map[string]any),
+		c["spec"].(map[string]any)["template"].(map[string]any)["metadata"].(map[string]any)["labels"].(map[string]any)} {
+		delete(lm, "cl.uid")
+		delete(lm, "cl.res")
+	}
 	if ann, ok := c["spec"].(map[string]any)["template"].(map[string]any)["metadata"].(map[string]any)["annotations"].(map[string]any); ok {
 		delete(ann, "cl.sec")
 	}
@@ -49,7 +55,8 @@ func csGoldenDocker(t *testing.T, typ string, args []string) {
 	t.Helper()
 	var l []string
 	for _, a := range args {
-		if strings.HasPrefix(a, "--label=cl.sec=") || strings.HasPrefix(a, "--label=cl.created=") {
+		if strings.HasPrefix(a, "--label=cl.sec=") || strings.HasPrefix(a, "--label=cl.created=") ||
+			strings.HasPrefix(a, "--label="+userUIDLabel+"=") || strings.HasPrefix(a, "--label="+userResLabel+"=") {
 			continue
 		}
 		l = append(l, a)

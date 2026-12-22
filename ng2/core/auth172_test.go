@@ -191,7 +191,7 @@ func TestAuth172MethodClasses(t *testing.T) {
 			"relayout", "select", "cardsFor", "setPrefs", "setTheme", "dismiss", "alert", "userBackendAdd", "userBackendRemove", "backendCompanionRecreate", "projectPurge", "projectDelete",
 			"githubTokenMode", "githubPatSet", "githubPatDelete", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh", "projectClaudeTokenSet", "projectClaudeTokenDelete", "projectClaudeNoTokenSet", "projectGithubTokenSet", "projectGithubTokenDelete"},
 		ClassRead: {"init", "clientInfo", "diag", "tools", "newInfo", "projectMoveInfo", "projectDeleteInfo", "envTrustInfo", "projectBases", "projectCategories",
-			"configFiles", "configOpen", "configValidate", "configModel", "backendStates", "launcherInfo", "backendSecretGet", "githubTokenStatus", "claudeTokenStatus", "projectClaudeTokenStatus", "projectGithubTokenStatus"},
+			"configFiles", "configOpen", "configValidate", "configModel", "backendStates", "userResourcesInfo", "launcherInfo", "backendSecretGet", "githubTokenStatus", "claudeTokenStatus", "projectClaudeTokenStatus", "projectGithubTokenStatus"},
 		ClassTerminal:    {"termInput", "launchInput", "resizePane", "termResize", "termFocus", "termZoom", "termSync"},
 		ClassProxyDenied: {"quit", "webUIOpen", "webUIRegen", "clipboardRead", "clipboardWrite", "teamAgentSet", "secretReveal"},
 	}

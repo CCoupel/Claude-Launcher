@@ -25,7 +25,7 @@ const (
 	UserMarkDir       = "/var/lib/claude-launcher"
 	UserMarkDirLegacy = "/space/.claude-launcher"
 	userBootLabel     = "cl.boot"
-	userBootVersion   = "7" // 7 : une étape = un shell (#437) ; 6 : groupes Commun / Projet (#335) ; 5 : démarrage « fichiers seulement » (#340) ; 2 : marqueurs hors volume (#318) ; 3 : modèle sudo, gh requis (#304, #330) ; 4 : paquets et setup avant « prêt » (#328)
+	userBootVersion   = "8" // 8 : changement de propriétaire (uid) au démarrage, CL_PREV_OWNER (#438) ; 7 : une étape = un shell (#437) ; 6 : groupes Commun / Projet (#335) ; 5 : démarrage « fichiers seulement » (#340) ; 2 : marqueurs hors volume (#318) ; 3 : modèle sudo, gh requis (#304, #330) ; 4 : paquets et setup avant « prêt » (#328)
 )
 
 // userEnvPairs : environnement fixé par le launcher pour le traitement.
@@ -49,6 +49,7 @@ cur=$(cat "$M" 2>/dev/null); own=$(stat -c %%u:%%g "$D" 2>/dev/null)
 %[7]s
 [ -L "$K" ] && rm -f "$K"; mkdir -p "$K" 2>/dev/null && chown -h %[1]d:%[2]d "$K" 2>/dev/null
 rm -f "$K/phase" 2>/dev/null # F1 : jamais une phase périmée (« env ») lisible par le launcher après un redémarrage
+%[13]s
 if [ "$cur" != "$U:$G" ]; then
   ok=""; slow=""; part=""
   if [ -z "$cslow" ]; then
@@ -78,7 +79,7 @@ if [ -n "$FO" ]; then
 fi
 %[6]s%[10]s%[12]s%[3]s env MISS="$miss" K="$K" sh -c 'mkdir -p "$K" 2>/dev/null; if [ -n "$MISS" ]; then echo "tools-missing:$MISS" > "$K/tools-missing"; else rm -f "$K/tools-missing"; fi; : > "$K/ready"' 2>/dev/null || { mkdir -p "$K" && rm -f "$K/tools-missing" && { [ -z "$miss" ] || ( set -C; echo "tools-missing:$miss" > "$K/tools-missing" ); } && ( set -C; : > "$R" ); }
 exec %[3]s env %[5]s sh -c "$P"
-`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsEssential, StorageForeignCheck, StorageWorkdirFix, UserMarkDir, UserSudoSetup, UserEnvReceive, UserEnvPhases)
+`, u, g, SetprivPrefix(u, g), refusal, strings.Join(userEnvPairs, " "), UserToolsEssential, StorageForeignCheck, StorageWorkdirFix, UserMarkDir, UserSudoSetup, UserEnvReceive, UserEnvPhases, StorageOwnerMigrate)
 }
 
 // StorageForeignCheck : (I1, #313, #314) le bootstrap ne fait JAMAIS « chown -R » sur un stockage déjà rempli ou géré pour un AUTRE uid.
@@ -92,7 +93,10 @@ exec %[3]s env %[5]s sh -c "$P"
 const StorageForeignCheck = `FT="${CL_FOREIGN_TIMEOUT:-60}"; case "$FT" in ''|*[!0-9]*) FT=60 ;; esac
 TF=""; if hash timeout >/dev/null 2>&1; then TF="timeout $FT"; else echo "commande timeout absente de l'image : parcours du stockage non borné en durée" >&2; fi; cslow=""
 case "$cur" in ''|*[!0-9:]*|:*|*:|*:*:*) cur="" ;; esac
-if [ -n "$cur" ] && [ "$cur" != "$U:$G" ]; then
+# #438 : changement d'uid signalé PAR LE LAUNCHER (CL_PREV_OWNER = « <uid>:<gid> » appliqué jusque-là, jamais une saisie) : bien formé, jamais root, différent du nouvel uid ; sinon ignoré (refus #313 intact)
+pv="$CL_PREV_OWNER"; case "$pv" in ''|*[!0-9:]*|:*|*:|*:*:*|0:*|*:0) pv="" ;; esac; [ "$pv" = "$U:$G" ] && pv=""
+migrate=""; [ -n "$pv" ] && [ -n "$cur" ] && [ "$cur" = "$pv" ] && migrate=1
+if [ -n "$cur" ] && [ "$cur" != "$U:$G" ] && [ -z "$migrate" ]; then
   echo "Le stockage est géré pour l'utilisateur $cur (marqueur du launcher), pas pour $U:$G : déclare dans le backend run_as: {uid: ${cur%%:*}, gid: ${cur##*:}} pour le partager, ou change le propriétaire toi-même (chown -R $U:$G <dossier>, puis supprime .claude/.cl-owner)." >&2
   exit 1
 fi
@@ -104,6 +108,34 @@ if [ -z "$cur" ]; then
     if [ "$fu" = 0 ]; then echo "Le stockage contient déjà des fichiers appartenant à root : le launcher ne change jamais le propriétaire d'un dossier existant non vide. Change-le toi-même sur ton stockage : chown -R $U:$G <dossier>." >&2
     else echo "Le stockage contient déjà des fichiers appartenant à un autre utilisateur ($fu:$fg) : le launcher ne change jamais le propriétaire d'un dossier existant non vide. Pour le partager, déclare dans le backend run_as: {uid: $fu, gid: $fg} (ou change le propriétaire toi-même)." >&2; fi
     exit 1
+  fi
+fi`
+
+// StorageOwnerMigrate : (#438, P3) changement d'uid. Seulement quand le launcher a signalé l'ancien propriétaire (CL_PREV_OWNER, validé par StorageForeignCheck : pv, migrate). Deux temps, chacun idempotent et repris au
+// démarrage suivant : (1) migrate : « /space/.claude » passe de l'ancien uid au nouveau (chown -R -h --from, repli find -user/-group sur busybox), puis le marqueur .cl-owner ; (2) marqueur à nous et dossier du
+// projet pas encore migré (<projet>/.claude-launcher/owner ≠ nouvel uid) : même opération sur le dossier du projet, puis son marqueur. Les fichiers d'un AUTRE propriétaire (root, autre uid) ne sont jamais touchés.
+// Budget CL_CHOWN_TIMEOUT (900 s). Dépassement ou refus du stockage (root_squash) : refus nommé, marqueur non posé. Phase « owner » lue par le launcher, qui prolonge son attente tant qu'elle dure.
+const StorageOwnerMigrate = `if [ -n "$pv" ]; then
+  CT="${CL_CHOWN_TIMEOUT:-900}"; case "$CT" in ''|*[!0-9]*) CT=900 ;; esac
+  TC=""; if hash timeout >/dev/null 2>&1; then TC="timeout $CT"; fi
+  PU=${pv%%:*}; PG=${pv##*:}
+  clchown() { if ! chown --help 2>&1 | grep -qi busybox; then $TC chown -R -h --from="$PU:$PG" "$U:$G" "$1" 2>"$K/chown.err"; else $TC find "$1" -user "$PU" -group "$PG" -exec chown -h "$U:$G" {} + 2>"$K/chown.err"; fi; }
+  clownfail() { if [ "$1" = 124 ]; then echo "Le stockage : changement de propriétaire interrompu après $((CT/60)) min : rouvre le projet pour continuer (la reprise est automatique)" >&2; else echo "Le stockage : le stockage refuse le changement de propriétaire : remets l'ancien utilisateur ($pv) ou change le propriétaire sur le serveur de fichiers (détail : $K/chown.err)" >&2; fi; exit 1; }
+  if [ -n "$migrate" ]; then
+    printf owner > "$K/phase" 2>/dev/null
+    clchown /space/.claude; rc=$?
+    [ "$rc" = 0 ] || clownfail "$rc"
+    mkdir -p $D/.claude && rm -f "$M" && (set -C; printf '%s' "$U:$G" > "$M") && chown -h "$U:$G" $D/.claude "$M" && cur="$U:$G"
+  fi
+  PJD=$(pwd)
+  if [ "$cur" = "$U:$G" ]; then case "$PJD" in /space|/space/*)
+    PMK="$PJD/.claude-launcher/owner"; [ -L "$PMK" ] && rm -f "$PMK"
+    if [ "$(cat "$PMK" 2>/dev/null)" != "$U:$G" ]; then
+      printf owner > "$K/phase" 2>/dev/null
+      clchown "$PJD"; rc=$?
+      [ "$rc" = 0 ] || clownfail "$rc"
+      [ -L "$PJD/.claude-launcher" ] || { mkdir -p "$PJD/.claude-launcher" && printf '%s' "$U:$G" > "$PMK" && chown -h "$U:$G" "$PJD/.claude-launcher" "$PMK"; } 2>/dev/null
+    fi ;; esac
   fi
 fi`
 

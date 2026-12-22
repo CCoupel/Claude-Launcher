@@ -40,6 +40,10 @@ case "$1" in
   inspect)
     shift; if [ "$1" = "-f" ]; then f="$2"; n="$3"; else n="$1"; fi
     grep -q "^$n|" "$S" || exit 1
+    if [ -z "$f" ]; then # #438 : « inspect » complet (valeurs appliquées, étiquettes, état) lu en JSON par le launcher
+      u=$(grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2); r=false; grep -q "^$n|running|" "$S" && r=true
+      echo "[{\"Name\":\"/$n\",\"HostConfig\":{\"NanoCpus\":2000000000,\"Memory\":4294967296,\"PidsLimit\":4096,\"ShmSize\":268435456},\"Config\":{\"Labels\":{\"cl.user\":\"$u\",\"cl.res\":\"1\"}},\"State\":{\"Running\":$r}}]"; exit 0
+    fi
     case "$f" in
       *cl.boot*) l=$(grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.boot=' | cut -d= -f2); r=false; grep -q "^$n|running|" "$S" && r=true; echo "$l|$r" ;; 
       *Labels*) grep "^$n|" "$S" | head -1 | tr ',' '\n' | grep '^cl.user=' | cut -d= -f2 ;;

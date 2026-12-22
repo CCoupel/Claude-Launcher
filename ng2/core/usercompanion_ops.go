@@ -1024,7 +1024,7 @@ func (e Engine) companionRun(ctx context.Context, timeout time.Duration, guard b
 		case 12:
 			return out, errors.New("refusé : un lien symbolique se trouve dans le chemin du projet")
 		case 13:
-			return out, errors.New("refusé : le dossier n'appartient pas à l'utilisateur du projet")
+			return out, errors.New("refusé : le dossier n'appartient pas à l'utilisateur du backend (fichiers de ce projet encore à l'ancien utilisateur) : ouvre le projet une fois pour terminer le changement d'utilisateur")
 		}
 	}
 	if guard && rerr != nil && errors.As(rerr, &ee) && !errors.Is(rerr, context.DeadlineExceeded) && ctx.Err() == nil { // guard faux (lectures de la suppression) : traduit par CompanionDeleteFS (run, Lstat), qui garde les codes 3 et 4 propres à ses scripts

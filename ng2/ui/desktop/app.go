@@ -1396,7 +1396,7 @@ func (a *App) DispatchFrom(from origin, method string, raw json.RawMessage) (any
 }
 
 func (a *App) dispatch(web bool, method string, raw json.RawMessage) (any, error) {
-	if method == "backendStates" || backendsScreen(core.StationIdentity(), method, raw) { // page « Backends » : le backends.yaml de l'identité du poste, jamais celui de la plateforme (v8, tâche 6)
+	if method == "backendStates" || method == "userResourcesInfo" || backendsScreen(core.StationIdentity(), method, raw) { // page « Backends » : le backends.yaml de l'identité du poste, jamais celui de la plateforme (v8, tâche 6)
 		return a.localDispatch(web, method, raw)
 	}
 	// méthodes aux arguments structurés (le décodage générique ci-dessous

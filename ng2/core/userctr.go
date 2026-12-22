@@ -251,6 +251,9 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 				} else if ph == "files" && stopAtEnv { // le conteneur démarre en mode « fichiers » (marqueur resté) : jamais « prêt » ; l'appelant le referme et le redémarre
 					return false, errStillFilesMode
 				} else {
+					if ph == "owner" { // changement de propriétaire des fichiers (#438) : tant que la phase dure, le délai ne court pas (budget propre au script, 15 min)
+						deadline = time.Now().Add(wait)
+					}
 					showPhase(ph)
 				}
 			}

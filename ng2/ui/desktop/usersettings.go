@@ -143,6 +143,9 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	out["ctrState"] = ctrState
 	if o := opts["options"]; o != nil {
 		out["options"], out["warnings"] = o, opts["warnings"]
+		if r := opts["restart"]; r != nil { // #438 : notice « à redémarrer » du projet
+			out["restart"] = r
+		}
 	}
 	return out, nil
 }

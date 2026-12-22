@@ -294,6 +294,8 @@ func phaseInfoBoot(ph string, boot int, g envGroups, have bool) (group, text str
 		return "commun", "installation des outils (tmux, git, curl, sudo, gh)…"
 	case ph == "sudo":
 		return "commun", "configuration de sudo…"
+	case ph == "owner":
+		return "commun", "changement de propriétaire des fichiers (utilisateur modifié ; peut durer plusieurs minutes)…"
 	case ph == "env":
 		return "commun", "transmission de l'environnement…"
 	case ph == "pkgs-common":

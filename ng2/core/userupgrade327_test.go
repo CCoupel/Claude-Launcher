@@ -17,7 +17,7 @@ import (
 // Contrat : user-backends.md §8 « Conteneur à définition antérieure » ; CHANGELOG [20261202] rév. 3.
 
 func TestUserBootVersionIs3327(t *testing.T) {
-	if userBootVersion != "7" {
+	if userBootVersion != "8" {
 		t.Errorf("userBootVersion = %q (7 : une étape = un shell, #437)", userBootVersion)
 	}
 }
@@ -78,7 +78,7 @@ exit 0
 		return string(c)
 	}
 	calls := run("ancien|0")
-	for _, w := range []string{"patch statefulset " + obj, want, `"cl.boot":"7"`, `"allowPrivilegeEscalation":true`} {
+	for _, w := range []string{"patch statefulset " + obj, want, `"cl.boot":"8"`, `"allowPrivilegeEscalation":true`} {
 		if !strings.Contains(calls, w) {
 			t.Errorf("« %s » absent du patch :\n%s", w, calls)
 		}
@@ -188,7 +188,7 @@ func TestDockerUpgradeWithoutSessionRecreates327(t *testing.T) {
 			create = l
 		}
 	}
-	for _, w := range []string{"--label=cl.boot=7", "--name=" + u.obj, "--mount=type=volume,src=vol,dst=/space", "--label=cl.user=github-9", "--label=cl.category=cat", "--label=cl.project=p"} {
+	for _, w := range []string{"--label=cl.boot=8", "--name=" + u.obj, "--mount=type=volume,src=vol,dst=/space", "--label=cl.user=github-9", "--label=cl.category=cat", "--label=cl.project=p"} {
 		if !strings.Contains(create, w) {
 			t.Errorf("« %s » absent du create :\n%s", w, create)
 		}
@@ -227,7 +227,7 @@ func TestDockerUpgradeWithSessionAsksFirst327(t *testing.T) {
 		if !strings.Contains(out, "[o/N]") || !strings.Contains(out, "mettre à niveau") {
 			t.Errorf("question absente :\n%s", out)
 		}
-		if !strings.Contains(calls, "create ") || !strings.Contains(calls, "--label=cl.boot=7") {
+		if !strings.Contains(calls, "create ") || !strings.Contains(calls, "--label=cl.boot=8") {
 			t.Errorf("réponse %q : recréation attendue :\n%s", strings.TrimSpace(yes), calls)
 		}
 	}

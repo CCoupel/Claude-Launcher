@@ -22,7 +22,7 @@ import (
 
 // Le script : version 6 et ordre des phases (lecture du texte du script, jamais exécuté ici).
 func TestBootGroupsScriptOrdreEtMarqueurs335(t *testing.T) {
-	if userBootVersion != "7" {
+	if userBootVersion != "8" {
 		t.Errorf("userBootVersion = %q, attendu \"7\" (une étape = un shell, #437)", userBootVersion)
 	}
 	s := UserBootstrapScript(1000, 1000)

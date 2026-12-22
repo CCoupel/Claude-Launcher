@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -208,6 +209,22 @@ func ValidateStationRoots() error {
 		return err
 	}
 	rb, _ := RootBase()
-	_, err = stationRoots(st, loadConfigAt(ConfigPath()).Roots, rb)
-	return err
+	if _, err = stationRoots(st, loadConfigAt(ConfigPath()).Roots, rb); err != nil {
+		return err
+	}
+	return stationOwnerCheck(st)
+}
+
+// stationOwnerCheck : #438 — le lanceur natif du mode B ne migre PAS le propriétaire des fichiers d'une identité (contrat user-resources.md §7) : si le .claude de la racine d'identité appartient à un autre uid
+// que celui du processus (identité dont l'uid a changé : fichiers migrés par un conteneur), il refuse de démarrer avec un message nommé plutôt que d'échouer plus loin. Absent ou illisible : rien à dire.
+func stationOwnerCheck(st Station) error {
+	if st.Mode != "B" || runtime.GOOS == "windows" { // Windows : pas de propriétaire POSIX
+		return nil
+	}
+	dir := filepath.Join(st.Root, ".claude")
+	fi, err := os.Stat(dir)
+	if err != nil || !fi.IsDir() || ownedByMe(fi) {
+		return nil
+	}
+	return fmt.Errorf("le dossier %q de l'identité %s appartient à un autre utilisateur que celui du lanceur : le lanceur natif ne change pas le propriétaire des fichiers — rends-le à l'utilisateur du lanceur (chown -R) ou lance-le sous l'utilisateur propriétaire", dir, st.Identity.ID)
 }

@@ -20,9 +20,10 @@ type UserProject struct {
 	Running                                  bool // le projet est OUVERT (démarrage complet) — jamais vrai pour un reste du mode « fichiers » de v7.1.1 (FilesMode, refermé par la migration)
 	FilesMode                                bool // le conteneur tourne en mode « fichiers seulement » : ni « running » ni fermé tout à fait (une action est en cours)
 	Image                                    string
-	Meta                                     *UserMeta    // dernier état connu, lisible projet arrêté (cl.meta) ; nil si absent ou illisible
-	Fail                                     *ProjectFail // cause du dernier arrêt sur échec d'environnement (#309), projet arrêté seulement
-	Color, Layout, HideIdle                  string       // réglages d'affichage du projet (voir ProjectMeta) ; vides = par défaut
+	Meta                                     *UserMeta      // dernier état connu, lisible projet arrêté (cl.meta) ; nil si absent ou illisible
+	Fail                                     *ProjectFail   // cause du dernier arrêt sur échec d'environnement (#309), projet arrêté seulement
+	Color, Layout, HideIdle                  string         // réglages d'affichage du projet (voir ProjectMeta) ; vides = par défaut
+	Restart                                  *RestartNotice // notice « à redémarrer » (#438), projet en marche seulement ; nil : rien à redémarrer ou lecture impossible
 	// Pool de machines (#285) : adresse du serveur où le conteneur est TROUVÉ (aucun label, aucun registre : la machine d'un projet est celle de son conteneur) et nom de
 	// la machine ; vides hors pool.
 	Server, Machine string
@@ -165,6 +166,8 @@ type ProjectMeta struct {
 	HideIdle string `json:"hideIdle,omitempty"` // auto | none
 	// cause du dernier arrêt sur échec d'environnement (#309) ; nil = aucune
 	Fail *ProjectFail `json:"fail,omitempty"`
+	// valeurs propres de ressources du projet (#438, niveau J) ; nil = projet non classé (créé avant la v8.2.4), {"v":1} = hérite de tout
+	Res *ProjectRes `json:"res,omitempty"`
 }
 
 // validDisplay : bornes des réglages d'affichage (vides valides).

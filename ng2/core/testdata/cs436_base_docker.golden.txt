@@ -2,7 +2,7 @@ create
 --name=cl-ctr
 --hostname=proj
 --label=cl.launcher=ng2
---label=cl.boot=7
+--label=cl.boot=8
 --label=cl.backend=d
 --label=cl.user=github-9
 --label=cl.category=cat
@@ -44,7 +44,10 @@ cur=$(cat "$M" 2>/dev/null); own=$(stat -c %u:%g "$D" 2>/dev/null)
 FT="${CL_FOREIGN_TIMEOUT:-60}"; case "$FT" in ''|*[!0-9]*) FT=60 ;; esac
 TF=""; if hash timeout >/dev/null 2>&1; then TF="timeout $FT"; else echo "commande timeout absente de l'image : parcours du stockage non borné en durée" >&2; fi; cslow=""
 case "$cur" in ''|*[!0-9:]*|:*|*:|*:*:*) cur="" ;; esac
-if [ -n "$cur" ] && [ "$cur" != "$U:$G" ]; then
+# #438 : changement d'uid signalé PAR LE LAUNCHER (CL_PREV_OWNER = « <uid>:<gid> » appliqué jusque-là, jamais une saisie) : bien formé, jamais root, différent du nouvel uid ; sinon ignoré (refus #313 intact)
+pv="$CL_PREV_OWNER"; case "$pv" in ''|*[!0-9:]*|:*|*:|*:*:*|0:*|*:0) pv="" ;; esac; [ "$pv" = "$U:$G" ] && pv=""
+migrate=""; [ -n "$pv" ] && [ -n "$cur" ] && [ "$cur" = "$pv" ] && migrate=1
+if [ -n "$cur" ] && [ "$cur" != "$U:$G" ] && [ -z "$migrate" ]; then
   echo "Le stockage est géré pour l'utilisateur $cur (marqueur du launcher), pas pour $U:$G : déclare dans le backend run_as: {uid: ${cur%%:*}, gid: ${cur##*:}} pour le partager, ou change le propriétaire toi-même (chown -R $U:$G <dossier>, puis supprime .claude/.cl-owner)." >&2
   exit 1
 fi
@@ -60,6 +63,29 @@ if [ -z "$cur" ]; then
 fi
 [ -L "$K" ] && rm -f "$K"; mkdir -p "$K" 2>/dev/null && chown -h 2000:2000 "$K" 2>/dev/null
 rm -f "$K/phase" 2>/dev/null # F1 : jamais une phase périmée (« env ») lisible par le launcher après un redémarrage
+if [ -n "$pv" ]; then
+  CT="${CL_CHOWN_TIMEOUT:-900}"; case "$CT" in ''|*[!0-9]*) CT=900 ;; esac
+  TC=""; if hash timeout >/dev/null 2>&1; then TC="timeout $CT"; fi
+  PU=${pv%%:*}; PG=${pv##*:}
+  clchown() { if ! chown --help 2>&1 | grep -qi busybox; then $TC chown -R -h --from="$PU:$PG" "$U:$G" "$1" 2>"$K/chown.err"; else $TC find "$1" -user "$PU" -group "$PG" -exec chown -h "$U:$G" {} + 2>"$K/chown.err"; fi; }
+  clownfail() { if [ "$1" = 124 ]; then echo "Le stockage : changement de propriétaire interrompu après $((CT/60)) min : rouvre le projet pour continuer (la reprise est automatique)" >&2; else echo "Le stockage : le stockage refuse le changement de propriétaire : remets l'ancien utilisateur ($pv) ou change le propriétaire sur le serveur de fichiers (détail : $K/chown.err)" >&2; fi; exit 1; }
+  if [ -n "$migrate" ]; then
+    printf owner > "$K/phase" 2>/dev/null
+    clchown /space/.claude; rc=$?
+    [ "$rc" = 0 ] || clownfail "$rc"
+    mkdir -p $D/.claude && rm -f "$M" && (set -C; printf '%s' "$U:$G" > "$M") && chown -h "$U:$G" $D/.claude "$M" && cur="$U:$G"
+  fi
+  PJD=$(pwd)
+  if [ "$cur" = "$U:$G" ]; then case "$PJD" in /space|/space/*)
+    PMK="$PJD/.claude-launcher/owner"; [ -L "$PMK" ] && rm -f "$PMK"
+    if [ "$(cat "$PMK" 2>/dev/null)" != "$U:$G" ]; then
+      printf owner > "$K/phase" 2>/dev/null
+      clchown "$PJD"; rc=$?
+      [ "$rc" = 0 ] || clownfail "$rc"
+      [ -L "$PJD/.claude-launcher" ] || { mkdir -p "$PJD/.claude-launcher" && printf '%s' "$U:$G" > "$PMK" && chown -h "$U:$G" "$PJD/.claude-launcher" "$PMK"; } 2>/dev/null
+    fi ;; esac
+  fi
+fi
 if [ "$cur" != "$U:$G" ]; then
   ok=""; slow=""; part=""
   if [ -z "$cslow" ]; then

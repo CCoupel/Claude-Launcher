@@ -454,6 +454,8 @@ type BackendConf struct {
 	// image du compagnon de fichiers (v7.2.0) : defaults.image de l'utilisateur (posée par Space.LoadBackends) ; vide : image par défaut de la plateforme
 	CompanionImg string
 	uid          string      // espace de l'utilisateur propriétaire (« github-<id> ») : étiquette cl.user, condensé des noms d'objets
+	prevOwner    string      // #438 : « <uid>:<gid> » appliqué jusque-là, posé par le launcher seulement pour UNE recréation après un changement d'uid (CL_PREV_OWNER) ; jamais lu d'un fichier
+	usr          *UserRes    // niveau U (#438) : « defaults.resources » / « defaults.run_as » du backends.json de l'identité, posé par Identity.LoadBackends ; nil : rien (jamais lu depuis un autre fichier)
 	sec          *SecProfile // droits du conteneur d'un projet (#436) : profil effectif de l'identité, posé par Identity.LoadBackends ; nil : base (jamais lu depuis un fichier de l'utilisateur)
 }
 
@@ -512,6 +514,9 @@ type backendsFile struct {
 		BrowserServer *BrowserServer `yaml:"browser_server"`
 		// interface web servie par la fenêtre native (#163, desktopweb.go)
 		DesktopWeb *DesktopWeb `yaml:"desktop_web"`
+		// ressources et utilisateur des conteneurs hérités de l'identité (#438, niveau U) : lus à part (ParseUserDefaultsRes)
+		Resources map[string]any `yaml:"resources"`
+		RunAs     map[string]any `yaml:"run_as"`
 	} `yaml:"defaults"`
 	Hubs map[string]hubConf `yaml:"hubs"` // réglages par machine du launcher (hostname)
 }
