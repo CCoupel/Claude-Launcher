@@ -759,18 +759,37 @@ Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backen
 
 ## Évolutions v8.2.4
 
-- **Compteur par catégorie** : chaque catégorie de la carte des projets affiche `(ouverts/total)` en grisé, par exemple
+La 8.2.4 inclut le contenu prévu pour la 8.2.3, non publiée (#429, #430, #432, #433) ; ces points sont listés ici.
+
+- **Droits des conteneurs (#436)** : l'administrateur ajoute des capacités au conteneur d'un projet, par défaut ou par compte
+  (page Comptes, « Droits des conteneurs »). Préréglage « Construction d'images (buildah) » pour `sudo buildah`. `privileged`
+  n'est jamais posé. Sur Kubernetes, ce préréglage exige un namespace en Pod Security Admission `privileged` (`SYS_ADMIN`) ;
+  en `baseline`, le démarrage est refusé avec un message qui le nomme. Détail : [`ng2/docs/configuration.md`](ng2/docs/configuration.md)
+  et [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md).
+- **Étapes `setup` et `on_start` à blocs (#437)** : une étape = un shell (`bash -e`, repli `sh -e`) dans le dossier du projet ;
+  les variables ne passent plus d'une étape à la suivante. Une étape peut être un objet `{name, run}`. Les projets dont les
+  étapes sont toutes des chaînes ne rejouent pas leur `setup`.
+- **Ressources et uid hérités de Mes paramètres (#438)** : la boîte « Ressources et utilisateur des conteneurs » (Mes paramètres ›
+  Défauts) règle CPU, mémoire, PIDs, `/dev/shm`, GPU et uid:gid pour tous vos backends. Un projet hérite champ par champ ; l'uid
+  ne se règle jamais par projet. Un projet en marche affiche « ⟳ à redémarrer » tant qu'il garde d'anciennes valeurs.
+  Détail : [`ng2/docs/configuration.md`](ng2/docs/configuration.md#ressources-et-utilisateur-hérités-de-mes-paramètres-v824-438).
+- **uid des conteneurs par identité (#438, [ADR 0004](docs/adr/0004-uid-par-identite.md))** : `users.runAs` du chart est le
+  défaut de toutes les identités (2000:2000). Un changement d'uid est migré **au démarrage de chaque projet** (`chown -R --from`,
+  seulement les fichiers de l'ancien uid). Durée : quelques secondes à plusieurs minutes selon le nombre de fichiers ; au-delà de
+  15 minutes, le démarrage s'interrompt et reprend au suivant. L'uid de `local-admin` (hub) reste celui du chart.
+- **Compteur par catégorie (#435)** : chaque catégorie de la carte des projets affiche `(ouverts/total)` en grisé, par exemple
   « Perso (2/5) ». Le total inclut les sous-catégories et les projets arrêtés ; replier ou filtrer ne le modifie pas.
-
-## Évolutions v8.2.3
-
-- **Projet sans jeton claude** : case « Ne pas transmettre de jeton claude » par projet (boîte « Connexion claude », onglet
+- **Projet sans jeton claude (#429)** : case « Ne pas transmettre de jeton claude » par projet (boîte « Connexion claude », onglet
   Exécution). Relancez `claude` puis `/login` dans le projet. Les identifiants `/login` restent partagés par l'identité.
-- **Jeton GitHub par projet** : prioritaire sur celui de l'identité, pour ce projet seulement (sans effet sur un projet de l'hôte).
-  Droits requis décrits dans la boîte : [`ng2/docs/configuration.md`](ng2/docs/configuration.md).
-- **Pastilles des teammates** : ○ déclaré, ● spawné, ● vert actif. Le launcher impose `teammateMode` à `tmux` dans les
+- **Jeton GitHub par projet (#430)** : prioritaire sur celui de l'identité, pour ce projet seulement (sans effet sur un projet de
+  l'hôte). Droits requis décrits dans la boîte : [`ng2/docs/configuration.md`](ng2/docs/configuration.md).
+- **Pastilles des teammates (#433)** : ○ déclaré, ● spawné, ● vert actif. Le launcher impose `teammateMode` à `tmux` dans les
   réglages claude de chaque identité ; l'effet se voit à la prochaine création de team (pas pour les teammates in-process).
-- **Carte de consommation** : la ligne « Données de … » reste fixe au-dessus des barres.
+- **Carte de consommation (#432)** : la ligne « Données de … » reste fixe au-dessus des barres.
+
+**Exploitation (Kubernetes)** : recommandez un `ResourceQuota` et un `LimitRange` sur le namespace des backends d'utilisateur ;
+ce sont les seuls plafonds (le launcher n'en pose pas). Évitez les uid `0` et système (`< 1000`), et `2000` si l'identité partage
+le stockage du hub. Détail : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md).
 
 ## Évolutions v8.2.1
 

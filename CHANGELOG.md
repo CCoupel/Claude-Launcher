@@ -9,7 +9,7 @@ Les changements de contrats (API, schémas) sont suivis à part dans `contracts/
 
 ## [8.2.4] — non publié
 
-Cette version inclut la v8.2.3, non livrée (#429, #430, #432, #433).
+Cette version inclut le contenu prévu pour 8.2.3, non publiée (#429, #430, #432, #433) : la 8.2.3 n'a jamais été livrée, son tag est supprimé.
 
 ### Added
 
@@ -29,21 +29,6 @@ Cette version inclut la v8.2.3, non livrée (#429, #430, #432, #433).
   chaque projet (`chown -R --from`, seulement les fichiers de l'ancien uid), reprenable après 15 min. L'uid de `local-admin`
   (hub de la racine partagée) reste celui du chart. Voir `ng2/docs/configuration.md` et `docs/adr/0004-uid-par-identite.md`.
 
-### Changed
-
-- **uid des conteneurs par identité (#438, ADR 0004)** : `users.runAs` du chart devient le défaut de toutes les identités
-  (2000:2000), et non plus leur uid commun. Un stockage déjà géré pour un autre uid se migre au prochain démarrage du projet,
-  sans `Job` ni intervention. Ne pas rejouer le `migrate-chown` de la migration v7 → v8 sur une identité dont l'uid a changé.
-- **Étapes `setup` et `on_start` : une étape = un shell (#437)** : chaque élément est exécuté dans son propre shell
-  (`bash -e`, repli `sh -e`), dans le dossier du projet ; les variables ne passent plus d'une étape à la suivante. Une étape
-  peut être un objet `{name, run}` (`name` obligatoire, 80 caractères au plus). L'éditeur utilise des blocs « ## nom » ;
-  un texte sans `##` forme une seule étape. Les délais `setup_command` et `timeouts.setup` s'appliquent par étape ou à
-  l'ensemble, comme avant. Un projet dont les étapes sont toutes des chaînes ne rejoue pas son `setup`.
-
-## [8.2.3] — hotfix, non publié
-
-### Added
-
 - **Projet sans jeton claude (#429)** : case par projet « Ne pas transmettre de jeton claude », dans la boîte « Connexion
   claude » (onglet Exécution). Le projet ne reçoit alors aucun jeton, et claude propose `/login` (utile pour l'extension
   Chrome, qui exige une connexion claude.ai). Après avoir coché la case, relancez `claude` puis `/login` dans le projet.
@@ -56,6 +41,14 @@ Cette version inclut la v8.2.3, non livrée (#429, #430, #432, #433).
 
 ### Changed
 
+- **uid des conteneurs par identité (#438, ADR 0004)** : `users.runAs` du chart devient le défaut de toutes les identités
+  (2000:2000), et non plus leur uid commun. Un stockage déjà géré pour un autre uid se migre au prochain démarrage du projet,
+  sans `Job` ni intervention. Ne pas rejouer le `migrate-chown` de la migration v7 → v8 sur une identité dont l'uid a changé.
+- **Étapes `setup` et `on_start` : une étape = un shell (#437)** : chaque élément est exécuté dans son propre shell
+  (`bash -e`, repli `sh -e`), dans le dossier du projet ; les variables ne passent plus d'une étape à la suivante. Une étape
+  peut être un objet `{name, run}` (`name` obligatoire, 80 caractères au plus). L'éditeur utilise des blocs « ## nom » ;
+  un texte sans `##` forme une seule étape. Les délais `setup_command` et `timeouts.setup` s'appliquent par étape ou à
+  l'ensemble, comme avant. Un projet dont les étapes sont toutes des chaînes ne rejoue pas son `setup`.
 - **Pastilles d'état des teammates à trois états (#433)** : ○ gris = déclaré, ● plein = spawné, ● vert = actif (même
   source que la v7.2 : `isActive`). Le launcher impose `teammateMode` à `tmux` dans le `settings.json` de claude de chaque
   identité (les autres clés sont conservées). L'effet se voit à la prochaine création de team. Les teammates in-process ne
