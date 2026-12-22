@@ -233,6 +233,18 @@ jobs:
           push: true
           provenance: false
 
+      # l'empreinte est notée dans la release (brouillon) DÈS la publication de l'image : une relance après un échec
+      # du chart retrouve ainsi l'image de CE tag et la réutilise (garde ci-dessus), au lieu d'échouer
+      - name: Empreinte de l'image notée dans la release
+        if: ${{ steps.existing.outputs.digest == '' }}
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          [ -n "$DIGEST" ] || { echo "empreinte de l'image introuvable" >&2; exit 1; }
+          mkdir -p chart
+          printf '%s:%s@%s\n' "$IMAGE" "$GITHUB_REF_NAME" "$DIGEST" > "chart/claude-launcher-image-$GITHUB_REF_NAME.digest"
+          gh release upload "$GITHUB_REF_NAME" "chart/claude-launcher-image-$GITHUB_REF_NAME.digest" --clobber
+
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
           version: v4.3.2
@@ -250,7 +262,18 @@ jobs:
           if helm show chart oci://ghcr.io/ccoupel/charts/claude-launcher --version "$v" >/dev/null 2>&1; then
             echo "chart $v déjà publié : non repoussé"
           else
-            helm push "chart/claude-launcher-$v.tgz" oci://ghcr.io/ccoupel/charts
+            # ghcr peut répondre « Tag … not found » juste après l'envoi du manifeste (cohérence à terme : v8.2.4,
+            # manifeste présent mais non étiqueté). Reprise bornée ; un chart devenu lisible compte comme publié.
+            ok=0
+            for i in 1 2 3 4; do
+              if helm push "chart/claude-launcher-$v.tgz" oci://ghcr.io/ccoupel/charts; then ok=1; break; fi
+              echo "push du chart $v : tentative $i/4 en échec" >&2
+              sleep $((i * 10))
+              if helm show chart oci://ghcr.io/ccoupel/charts/claude-launcher --version "$v" >/dev/null 2>&1; then
+                echo "chart $v lisible dans le registre malgré l'erreur : considéré publié"; ok=1; break
+              fi
+            done
+            [ "$ok" = 1 ] || { echo "ECHEC : chart $v non publié après 4 tentatives" >&2; exit 1; }
           fi
           printf '%s:%s@%s\n' "$IMAGE" "$GITHUB_REF_NAME" "$DIGEST" > "chart/claude-launcher-image-$GITHUB_REF_NAME.digest"
           cat "chart/claude-launcher-image-$GITHUB_REF_NAME.digest"
