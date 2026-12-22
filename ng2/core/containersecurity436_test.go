@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -322,6 +323,9 @@ func TestCS436FichierIllisibleEchecFerme(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(real, filepath.Join(Ng2ConfigDir(), "container-security.json")); err != nil {
+		if runtime.GOOS == "windows" { // création de lien symbolique soumise à privilège sous Windows
+			t.Skip("lien symbolique non créable : " + err.Error())
+		}
 		t.Fatal(err)
 	}
 	sp = s15Space(t, e2UID, "backends:\n  k:\n    type: k8s\n    namespace: ns-u\n    pvc: projets\n    kubeconfig: true\n")

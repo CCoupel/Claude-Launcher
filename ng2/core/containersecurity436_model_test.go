@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -242,7 +243,7 @@ func TestCS436StockageEcritureRevBakEtDroits(t *testing.T) {
 	if err != nil || !w.Changed || w.Rev != 1 || w.To != buildah.Canonical() || w.From != SecBase().Canonical() {
 		t.Fatalf("pose du défaut : %+v %v", w, err)
 	}
-	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) { // Windows : pas de bits POSIX (0666 rendu)
 		t.Errorf("fichier : %v %v (0600 attendu)", fi, err)
 	}
 	if got := EffectiveSecurity("github-9"); got.Fingerprint() != buildah.Fingerprint() {
