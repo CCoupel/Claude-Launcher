@@ -128,10 +128,29 @@ Tests Go et node : `cd ng2 && go test ./core -run '438|RS5|RS6|P7|ChownBudget|Ch
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
+### Scenario 9 — `chown` réel : `--from` effectif, lien symbolique non suivi, image busybox
+
+**Execution** : AGENT — **Outils** : shell — **Prerequis** : shell avec `docker` sur l'hôte du backend ; projet factice `cat/p4` migré de 2000 vers 1000 comme au scénario 5 ; image `debian:12` puis `alpine:3` (busybox, sans `find -user` GNU) — **Issues** : #438
+
+**Objectif** : les tests Go simulent `chown` (trace des arguments) ; ce scénario vérifie l'effet réel.
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Avant la migration, dans le dossier du projet (hôte, en root) : `touch a.txt autre.txt racine.txt` ; `chown 2000:2000 a.txt` ; `chown 3000:3000 autre.txt` ; `chown 0:0 racine.txt` ; `ln -s /etc/hostname lien` ; `ls -ln` | Propriétaires 2000, 3000, 0 ; lien vers un fichier hors périmètre (`/etc/hostname`, propriétaire root) | | |
+| 2 | Changer l'uid 2000 → 1000 (scénario 5), arrêter les autres projets, Ouvrir `cat/p4` ; `ls -ln` sur les mêmes fichiers | `a.txt` = 1000:1000 ; `autre.txt` toujours 3000:3000 ; `racine.txt` toujours 0:0 (`--from` effectif) | | |
+| 3 | `stat -c '%u:%g %N' lien` puis `stat -c %u /etc/hostname` | Le lien lui-même est passé à 1000 (`-h`) ; `/etc/hostname` reste à root : la cible hors périmètre n'est pas suivie | | |
+| 4 | Journal de démarrage | Phase « propriétaire » avec avancement, sans erreur | | |
+| 5 | Répéter 1 à 4 avec un projet sur image `alpine:3` | Mêmes résultats (branche busybox du script) | | |
+| 6 | Rouvrir le projet (reprise) | Aucun fichier retouché (`ls -ln` identique) ; ouverture immédiate | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
 ## Criteres de Validation
 
 - [ ] Sans réglage de l'utilisateur, aucun objet modifié ni recréé (RS1)
-- [ ] `chown -R` toujours avec `--from`, jamais pendant qu'un autre projet du backend tourne sous un autre uid (RS5)
+- [ ] `chown -R` toujours avec `--from` (effet réel vérifié : autres propriétaires et cibles de liens intacts), jamais pendant qu'un autre projet du backend tourne sous un autre uid (RS5)
 - [ ] Projet en marche jamais modifié ; notice qui disparaît d'elle-même (RS6, RS7)
 - [ ] `local-admin` : uid figé en mode serveur (P7)
 
