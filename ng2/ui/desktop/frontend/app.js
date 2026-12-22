@@ -601,6 +601,21 @@ function projState(r) {
 // #309 (M1 B) : cause de l'arrêt sur échec d'environnement d'un projet arrêté — libellé court de la pastille (liste fermée du serveur, autre : « échec du démarrage »)
 const FAIL_LABELS = { tools: 'outils manquants', storage: 'stockage refusé', privs: 'privilèges', timeout: 'démarrage trop long' };
 const failLabel = (kind) => FAIL_LABELS[kind] || 'échec du démarrage';
+// #438 (M1 A) : notice « ⟳ à redémarrer » d'un projet en marche dont les valeurs appliquées diffèrent des valeurs héritées. `restart` = { causes, changes: [{ field, from, to }] } (serveur ; user-resources.md §5).
+// Fonctions pures (testées sous node) ; textes posés par textContent / title, jamais innerHTML.
+const RESTART_CAUSES = { user: 'Mes paramètres', backend: 'fiche du backend', project: 'réglage du projet', owner: 'changement d\'utilisateur' };
+const RESTART_FIELDS = { cpuRequest: 'CPU demandé', memRequest: 'mémoire demandée', cpuLimit: 'CPU limite', memLimit: 'mémoire limite', ephemeral: 'stockage éphémère', cpus: 'CPU', memory: 'mémoire', pids_limit: 'processus', shm_size: 'mémoire partagée', gpus: 'GPU', runAs: 'utilisateur', run_as: 'utilisateur' };
+const restartCause = (c) => RESTART_CAUSES[c] || String(c || '');
+const restartField = (f) => RESTART_FIELDS[f] || String(f || '');
+const restartVal = (v) => (v == null || v === '' ? 'aucun' : String(v));
+function restartChanges(rs) { // [{ text, cause }] : « mémoire limite 4Gi → 8Gi »
+  if (!rs || !Array.isArray(rs.changes)) return [];
+  return rs.changes.filter((c) => c && c.field).map((c) => ({ text: restartField(c.field) + ' ' + restartVal(c.from) + ' → ' + restartVal(c.to), cause: c.cause ? restartCause(c.cause) : '' }));
+}
+function restartTitle(rs) { // infobulle de la pastille
+  const ch = restartChanges(rs), cs = rs && Array.isArray(rs.causes) ? rs.causes.map(restartCause) : [];
+  return 'À redémarrer : ce projet tourne avec d\'anciennes valeurs' + (ch.length ? ' — ' + ch.map((c) => c.text).join(' ; ') : '') + (cs.length ? ' (' + cs.join(', ') + ')' : '') + '. Elles s\'appliquent au prochain démarrage : Arrêter puis Ouvrir le projet.';
+}
 // raison d'un projet qu'on ne peut ni ouvrir ni rafraîchir (disparu, injoignable) ; '' : possible
 function projBlocked(r) { const st = r ? projState(r) : {}; return st.kind === 'gone' || st.kind === 'unreach' ? st.title : ''; }
 function purgeProject(r) {
@@ -725,6 +740,7 @@ function renderTree() {
       }
       if (isErrProj(r.path)) { d.classList.add('errproj'); name.append(' ⚠'); } // projet cité par une erreur (#259)
       if (r.stopped && r.failKind) { const fb = el('span', 'failbadge', '⚠ ' + failLabel(r.failKind)); fb.title = 'échec d\'environnement' + (r.failAt ? ' le ' + fmtDate(r.failAt) : '') + ' : ' + (r.failMsg || '') + ' — Ouvrir pour réessayer'; d.appendChild(fb); } // texte et infobulle par textContent / title, jamais innerHTML
+      if (!r.stopped && r.restart && typeof r.restart === 'object') { const rb = el('span', 'restartbadge', '⟳ à redémarrer'); rb.title = restartTitle(r.restart); d.appendChild(rb); } // #438 : à côté de la pastille de cause (#309)
       if (r.attention) { const ab = el('span', 'attnbadge', '❓ en attente'); ab.title = attnText(r.attention); d.appendChild(ab); }
       d.append(el('span', 'rel', r.release || ''), badgeCells(r));
       if (r.open) {

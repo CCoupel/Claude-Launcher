@@ -209,6 +209,8 @@ function stBuildChanges() {
     const a = d.defaults[k] || '', b = (o.defaults || {})[k] || '';
     if (a !== b) set.push(a ? { op: 'set', at: ['defaults', k], value: a } : { op: 'delete', at: ['defaults', k] });
   }
+  { const dn = urNorm(d.defaults), on = urNorm(o.defaults || {}); // #438 : ressources et utilisateur hérités (Mes paramètres)
+    for (const k of ['resources', 'run_as']) if (JSON.stringify(dn[k] || null) !== JSON.stringify(on[k] || null)) set.push(dn[k] ? { op: 'set', at: ['defaults', k], value: dn[k] } : { op: 'delete', at: ['defaults', k] }); }
   if (JSON.stringify(d.images) !== JSON.stringify(o.images || [])) {
     set.push(d.images.length ? { op: 'set', at: ['images'], value: d.images } : { op: 'delete', at: ['images'] });
   }
@@ -222,6 +224,7 @@ function stBuildChanges() {
 function stLocalProblems() {
   const ps = [], d = ST.draft;
   if (!d) return ps;
+  for (const m of urProblems(d.defaults)) ps.push({ severity: 'error', message: m });
   const seen = new Set();
   for (const b of d.backends) {
     if (!b.name) ps.push({ severity: 'error', message: 'un backend n\'a pas de nom' });
@@ -308,6 +311,7 @@ function stRenderFoot() {
   } else if (res && res.saved) {
     left.appendChild(el('span', 't-green', '✓ Enregistré (version précédente gardée en .bak).' + savedNote(res.note)));
     if (res.warn) left.appendChild(el('span', 't-orange', ' ⚠ ' + res.warn)); // enregistré avec avertissement (ex. backend injoignable)
+    const rb = urRestartBanner(res.restart); if (rb) left.appendChild(rb); // #438 : projets en marche concernés ; action proposée, jamais lancée d'office
   } else if (ST.loading) {
     left.appendChild(el('span', 'dim', 'Chargement…'));
   } else {
@@ -336,6 +340,7 @@ async function stSaveUser() {
   // suppression d'un backend existant : `userBackendRemove` (déclaration, coffre et traces ; rien chez l'utilisateur)
   const rm = all.filter((c) => c.op === 'delete' && c.at && c.at[0] === 'backends').map((c) => c.at[1]);
   const ch = all.filter((c) => !(c.op === 'delete' && c.at && c.at[0] === 'backends'));
+  let restart = [];
   const reload = async (rest) => { const pg = ST.page; await stLoad(); ST.page = pg; if (ST.draft) for (const b of rest) ST.draft.backends.push(b); };
   const refuse = async (b, r, added) => {
     if (added.length) await reload(news.filter((x) => !added.includes(x)));
@@ -361,6 +366,7 @@ async function stSaveUser() {
     catch (e) { ST.result = { problems: [{ severity: 'error', message: stErrText(e) }], refused: true }; stRenderFoot(); return; }
     if (r.conflict) { ST.result = { conflict: true, mtime: r.mtime }; stRenderFoot(); return; }
     if (r.invalid) { ST.result = { problems: r.problems || [], refused: true }; stRenderFoot(); return; }
+    restart = Array.isArray(r.restart) ? r.restart : []; // #438 : projets en marche concernés (user-resources.md §5)
     await reload(news);
   }
   const added = [], warns = [];
@@ -377,13 +383,14 @@ async function stSaveUser() {
     await fresh();
   }
   const pg = ST.page; await stLoad(); ST.page = pg; ST.fieldErr = null;
-  ST.result = { saved: true, note: '', warn: warns.join(' · '), problems: [] };
-  stRender(); stPoll();
+  ST.result = { saved: true, note: '', warn: warns.join(' · '), problems: [], restart };
+  ST.ur = null; stRender(); stPoll();
 }
 
 async function stSave() {
   if (stIsPj(ST.page)) return pjSave();
   if (docOfPage()) return docSave(docOfPage());
+  if (urUidChanged() && ST.ur) return urConfirm(() => stSaveUser()); // #438 : changement d'uid : confirmation (backends, projets en marche, durée)
   return stSaveUser();
   const ch = stBuildChanges();
   if (!ch.length) return;
@@ -426,7 +433,7 @@ function stClose(force) {
   stKeepClear();
   if (!force && stDirty() && !confirm('Fermer sans enregistrer ? Les modifications seront perdues.')) return;
   stWipe(null); ST.draft = null; ST.orig = null; ST.model = null; ST.tls = null; ST.fieldErr = null; ST.result = null; ST.pj = null; ST.docs = {}; // plus aucun secret collé en mémoire
-  ST.on = false; clearTimeout(ST.timer);
+  ST.on = false; ST.ur = null; clearTimeout(ST.timer);
   $('modalbox').classList.remove('wide');
   $('modalbox').querySelectorAll('textarea,input').forEach((x) => { x.value = ''; }); // aucun texte collé ne reste dans la page masquée
   $('modalbox').textContent = '';
@@ -1158,6 +1165,144 @@ function stPagePools(p) {
 }
 
 // ── Défauts ────────────────────────────────────────────────────────────────
+// ── Ressources et utilisateur des conteneurs, hérités de Mes paramètres (#438, M1 A ; contrat user-resources.md) ─────────────────────────────────────
+// Boîte de la page Défauts : `defaults.resources` (pod.requests/limits ; container.cpus…) et `defaults.run_as` du backends.json de l'identité. Champ vide =
+// suit la plateforme. L'uid/gid s'applique à tous les backends (plateforme comprise) et n'est jamais propre à un projet. Le serveur reste seul juge des valeurs.
+const UR_POD = [['requests.cpu', 'CPU demandé'], ['requests.memory', 'Mémoire demandée'], ['limits.cpu', 'CPU limite'], ['limits.memory', 'Mémoire limite'], ['limits.ephemeral-storage', 'Stockage éphémère']];
+const UR_CTR = [['cpus', 'CPU (cpus)'], ['memory', 'Mémoire (memory)'], ['pids_limit', 'Processus (pids_limit)'], ['shm_size', 'Mémoire partagée (shm_size)'], ['gpus', 'GPU (gpus)']];
+const URC = (g, k) => (g === 'pod' ? ['pod'].concat(k.split('.')) : ['container', k]); // chemin d'un champ dans defaults.resources
+function urGet(dft, g, k) { let v = dft && dft.resources; for (const x of URC(g, k)) { v = v && typeof v === 'object' ? v[x] : undefined; } return v == null ? '' : String(v); }
+function urSet(dft, g, k, val) { // pose ou retire un champ du brouillon (les niveaux vides sont élagués à l'envoi par urNorm)
+  dft.resources = dft.resources && typeof dft.resources === 'object' ? dft.resources : {};
+  let o = dft.resources; const path = URC(g, k);
+  for (const x of path.slice(0, -1)) { o[x] = o[x] && typeof o[x] === 'object' ? o[x] : {}; o = o[x]; }
+  o[path[path.length - 1]] = val;
+}
+const urUidOK = (v) => /^\d+$/.test(String(v)) && Number(v) >= 1 && Number(v) <= 4294967294;
+// valeur normalisée à envoyer : seulement les champs renseignés ; { resources?, run_as? }
+function urNorm(dft) {
+  const out = {}, res = {};
+  for (const g of ['pod', 'container']) {
+    const src = dft && dft.resources && dft.resources[g]; if (!src || typeof src !== 'object') continue;
+    const keys = g === 'pod' ? UR_POD : UR_CTR, o = {};
+    for (const [k] of keys) { const v = urGet(dft, g, k).trim(); if (v === '') continue; const path = URC(g, k); let t = o; for (const x of path.slice(1, -1)) { t[x] = t[x] || {}; t = t[x]; } t[path[path.length - 1]] = v; }
+    if (Object.keys(o).length) res[g] = o;
+  }
+  if (Object.keys(res).length) out.resources = res;
+  const ra = dft && dft.run_as;
+  if (ra && (String(ra.uid == null ? '' : ra.uid).trim() !== '' || String(ra.gid == null ? '' : ra.gid).trim() !== '')) out.run_as = { uid: Number(ra.uid) || 0, gid: Number(ra.gid) || 0 };
+  return out;
+}
+function urProblems(dft) { // locaux : uid et gid ensemble, entiers de 1 à 4294967294 (jamais 0)
+  const ra = dft && dft.run_as; if (!ra) return [];
+  const u = String(ra.uid == null ? '' : ra.uid).trim(), g = String(ra.gid == null ? '' : ra.gid).trim();
+  if (u === '' && g === '') return [];
+  const ps = [];
+  if (u === '' || g === '') ps.push('Utilisateur des conteneurs : renseigner l\'uid et le gid ensemble (ou les deux vides)');
+  for (const [n, v] of [['uid', u], ['gid', g]]) if (v !== '' && !urUidOK(v)) ps.push('Utilisateur des conteneurs : ' + n + ' = entier de 1 à 4294967294 (jamais 0)');
+  return ps;
+}
+const urRunAs = (dft) => { const n = urNorm(dft); return n.run_as ? n.run_as.uid + ':' + n.run_as.gid : ''; };
+const urUidChanged = () => !!(ST.draft && ST.orig && urRunAs(ST.draft.defaults) !== urRunAs(ST.orig.defaults || {}));
+async function urLoad() { // userResourcesInfo : colonne « plateforme », exceptions, projets en marche ; indisponible = boîte sans ces indications
+  if (ST.urBusy) return; ST.urBusy = true;
+  let r = null; try { r = await call('userResourcesInfo'); } catch (e) { r = null; }
+  ST.urBusy = false; if (!ST.on) return;
+  ST.ur = r && typeof r === 'object' ? r : { unavailable: true };
+  if (ST.page === 'defauts') { stRenderPage(true); stRenderFoot(); }
+}
+const UR_SRC = { platform: ['p', 'plateforme'], user: ['u', 'Mes paramètres'], backend: ['bk', 'fiche du backend'], project: ['j', 'propre au projet'] };
+const urSrc = (from) => { const x = UR_SRC[from]; if (!x) return null; const b = el('span', 'src ' + x[0], x[1]); return b; };
+function urPlat(g, k) { // valeur du niveau plateforme (userResourcesInfo.platform) ; '' = aucune
+  const pl = ST.ur && ST.ur.platform; if (!pl) return null;
+  let v = pl[g]; for (const x of (g === 'pod' ? k.split('.') : [k])) v = v && typeof v === 'object' ? v[x] : undefined;
+  return v == null || v === '' ? '' : String(v);
+}
+function urBox() {
+  const d = ST.draft, dft = d.defaults, body = el('div');
+  if (!ST.ur && !ST.urBusy) urLoad();
+  const ur = ST.ur && !ST.ur.unavailable ? ST.ur : null;
+  const hub = !!(ur && ur.runAsLocked === 'hub'); // local-admin en mode serveur : uid figé (P7)
+  const edit = () => { stEdited(); stRenderFoot(); };
+  const table = (title, hint, g, keys) => {
+    const w = el('div'); w.append(el('b', '', title), el('span', 'dim', ' ' + hint));
+    const t = el('table', 'sttable'); const hr = el('tr'); for (const h of ['option', 'Mes paramètres', 'plateforme']) hr.appendChild(el('th', '', h)); t.appendChild(hr);
+    for (const [k, label] of keys) {
+      const pv = urPlat(g, k), tr = el('tr');
+      const i = stInput(urGet(dft, g, k), (v) => { urSet(dft, g, k, v); }, pv ? pv : (g === 'pod' ? 'aucun' : ''), 'sm'); i.dataset.urfield = g + '.' + k;
+      if (g === 'container' && k === 'gpus') i.title = 'sans effet avec podman';
+      const td = el('td'); td.appendChild(i);
+      tr.append(el('td', '', label), td, el('td', 'm dim', pv == null ? '—' : pv === '' ? 'aucun' : pv));
+      t.appendChild(tr);
+    }
+    w.appendChild(t); return w;
+  };
+  const split = el('div', 'stsplit');
+  split.append(table('Kubernetes', '(backends k8s)', 'pod', UR_POD), table('docker / podman', '', 'container', UR_CTR));
+  body.appendChild(split);
+  // utilisateur
+  const ra = dft.run_as && typeof dft.run_as === 'object' ? dft.run_as : (dft.run_as = {});
+  const pr = ur && ur.platform && ur.platform.run_as;
+  const uidNode = el('div');
+  if (hub) {
+    uidNode.append(el('span', 'm', (pr ? pr.uid + ':' + pr.gid : urRunAs(dft) || '2000:2000')), ' ', urSrc('platform') || '', el('div', 'hint', 'Identité du hub de la racine partagée : son uid est celui du chart (le hub lit ce stockage sous un compte de l\'hôte). Pour le changer : procédure de la documentation (arrêt du hub, chown, relance sous le nouveau compte).'));
+  } else {
+    const ui = stInput(ra.uid == null ? '' : ra.uid, (v) => { ra.uid = v; }, pr ? String(pr.uid) : '2000', 'sm'), gi = stInput(ra.gid == null ? '' : ra.gid, (v) => { ra.gid = v; }, pr ? String(pr.gid) : '2000', 'sm');
+    ui.dataset.urfield = 'run_as.uid'; gi.dataset.urfield = 'run_as.gid';
+    const line = el('div'); line.append(ui, ' : ', gi, el('span', 'hint', '  plateforme : ' + (pr ? pr.uid + ':' + pr.gid : '2000:2000') + ' · jamais 0'));
+    uidNode.append(line, el('div', 'hint', 'Vaut pour tous tes backends, ceux de la plateforme compris. Même utilisateur pour tous les projets d\'un backend : ils partagent .claude. Jamais propre à un projet.'));
+  }
+  body.appendChild(stForm([['Utilisateur (uid : gid)', uidNode]]));
+  body.appendChild(el('p', 'note', 'Champ vide = suit la plateforme. Pas de plafond : tu es responsable de la consommation sur chaque backend.'));
+  // exceptions : backends et projets avec leur propre valeur
+  if (ur) {
+    const own = (ur.backends || []).filter((b) => b.override && ((b.override.run_as) || (b.override.resources)));
+    const prj = (ur.backends || []).flatMap((b) => (b.overriding || []).map((x) => ({ b: b.name, project: x.project, fields: x.fields || [] })));
+    if (own.length || prj.length) {
+      const inf = el('div', 'urinfo'); inf.appendChild(el('span', '', 'Ont leur propre valeur (non concernés par ce réglage) : '));
+      own.forEach((b, i) => {
+        if (i) inf.append(' · ');
+        const o = b.override, what = [].concat(o.run_as ? ['utilisateur ' + o.run_as.uid + ':' + o.run_as.gid] : [], o.resources ? ['ressources'] : []).join(', ');
+        const a = el('a', 'lnk', 'fiche du backend'); a.href = '#'; a.onclick = (ev) => { ev.preventDefault(); const ix = d.backends.findIndex((x) => x.name === b.name); if (ix >= 0) ST.sel.backend = ix; stKeepClear(); ST.page = 'backends'; stRender(); };
+        inf.append('backend ', el('span', 'm', b.name), ' — ' + what + ' (', a, ')');
+      });
+      if (own.length && prj.length) inf.append(' · ');
+      prj.forEach((x, i) => { if (i) inf.append(' · '); inf.append('projet ', el('span', 'm', x.project), ' (' + x.fields.map(restartField).join(', ') + ')'); });
+      body.appendChild(inf);
+    }
+  }
+  body.appendChild(el('p', 'note', 'S\'applique aux nouveaux projets et, à leur prochain démarrage, aux projets existants sans valeur propre. Un projet en marche garde ses valeurs et affiche « ⟳ à redémarrer » jusqu\'à ce qu\'il soit arrêté puis rouvert.'));
+  const all = stBtn('↺ tout à la plateforme', () => { delete dft.resources; delete dft.run_as; edit(); stRenderPage(); });
+  const nn = urNorm(dft); all.disabled = !nn.resources && !nn.run_as; all.title = all.disabled ? 'rien à réinitialiser : tout suit déjà la plateforme' : 'retire tes valeurs (ressources et utilisateur)';
+  return stBox('Ressources et utilisateur des conteneurs', body, all);
+}
+// confirmation d'un changement d'uid (§7) : avant → après, backends concernés (plateforme comprise) et projets en marche, fichiers, durée
+function urConfirm(next) {
+  const ur = ST.ur, nw = urRunAs(ST.draft.defaults), old = urRunAs(ST.orig.defaults || {}) || (ur && ur.platform && ur.platform.run_as ? ur.platform.run_as.uid + ':' + ur.platform.run_as.gid : '2000:2000');
+  const bks = (ur && ur.backends) || [], hit = bks.filter((b) => !(b.runAs && b.runAs.from === 'backend')), out = bks.filter((b) => b.runAs && b.runAs.from === 'backend');
+  const running = hit.flatMap((b) => (b.running || []).map((x) => x.project));
+  accDialog('Changer l\'utilisateur de tes conteneurs ?', (c) => {
+    const f = el('div', 'stform');
+    f.append(el('label', '', 'Avant → après'), el('div', 'm', old + ' → ' + (nw || 'plateforme')));
+    const bn = el('div'); hit.forEach((b) => { const l = el('div'); l.append(el('span', 'm', b.name), ' ' + (b.platform ? '(plateforme) ' : '') + '— ' + (b.projects || 0) + ' projet' + ((b.projects || 0) > 1 ? 's' : '') + ', dont ', el('b', '', (b.running || []).length + ' en marche'), (b.running || []).length ? ' (' + b.running.map((x) => x.project).join(', ') + ')' : ''); bn.appendChild(l); });
+    if (!hit.length) bn.appendChild(el('span', 'dim', 'aucun backend'));
+    if (out.length) bn.appendChild(el('div', 'hint', 'non concerné : ' + out.map((b) => b.name).join(', ') + ' (utilisateur propre au backend)'));
+    f.append(el('label', '', 'Backends concernés'), bn);
+    f.append(el('label', '', 'Fichiers existants'), el('div', '', 'Au prochain démarrage de chaque projet, ses fichiers appartenant à ' + old + ' passent à ' + (nw || 'l\'utilisateur de la plateforme') + ' (et .claude au premier projet de chaque backend). Les fichiers d\'un autre propriétaire ne sont jamais modifiés.'));
+    f.append(el('label', '', 'Durée'), el('div', 'hint', 'Proportionnelle au nombre de fichiers : quelques secondes pour un petit projet, plusieurs minutes pour des centaines de milliers de fichiers (node_modules) sur un stockage réseau. Le démarrage affiche l\'avancement ; interrompu après 15 min, il reprend au démarrage suivant.'));
+    c.body.appendChild(f);
+    if (running.length) c.body.appendChild(el('div', 'stwarn', '⚠ Les ' + running.length + ' projet' + (running.length > 1 ? 's' : '') + ' en marche gardent ' + old + ' et afficheront « ⟳ à redémarrer ». Tant que l\'un d\'eux tourne, les autres projets de son backend ne peuvent pas démarrer avec ' + (nw || 'le nouvel utilisateur') + ' (ils partagent .claude).'));
+    c.ok('Enregistrer', 'pri', async () => { await next(); });
+  });
+}
+// bandeau de résultat après l'enregistrement : projets en marche concernés (config_ui H6 : action proposée, jamais lancée d'office) ; aucun : pas de liste
+function urRestartBanner(list) {
+  const l = Array.isArray(list) ? list.filter((x) => x && x.project) : []; if (!l.length) return null;
+  const b = el('div', 'rbanner');
+  b.append(el('b', '', l.length + ' projet' + (l.length > 1 ? 's' : '') + ' en marche'), ' garde' + (l.length > 1 ? 'nt' : '') + ' ses anciennes valeurs jusqu\'à son redémarrage : ', l.map((x) => x.project + (x.backend ? ' (' + x.backend + ')' : '')).join(' · '), '. Pour appliquer : Arrêter puis Ouvrir chacun.');
+  return b;
+}
+
 function stPageDefaults(p) {
   const d = ST.draft;
   p.append(el('h4', '', 'Défauts'), el('p', 'ex', 'Valeurs proposées à la création d\'un projet et à la première ouverture d\'un projet non configuré.'));
@@ -1181,6 +1326,7 @@ function stPageDefaults(p) {
   ni.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
   add.append(ni, stBtn('+ Ajouter', doAdd)); a.appendChild(add);
   g.appendChild(stBox('Exécution', a));
+  p.appendChild(urBox());
   // navigateur : affiché, modifiable en JSON (rubrique « Ce poste » au sous-lot suivant)
   const n = el('div');
   const bs = (d.defaults.browser_server) || null, bp = (d.defaults.browser_paths) || [];
@@ -2317,17 +2463,16 @@ const PJ_OPT_CTR = [['cpus', 'CPU (cpus)', 'appliqué à chaud (docker update), 
   ['pids_limit', 'Processus (pids_limit)', 'appliqué à chaud', 'container.pids_limit'], ['shm_size', 'Mémoire partagée (shm_size)', 'recrée le conteneur après confirmation', 'container.shm_size'], ['gpus', 'GPU (gpus)', 'recrée le conteneur après confirmation', 'container.gpus']];
 function pjOptInit(o, warnings) {
   if (!o || !o.kind) return null;
-  const cur = { values: Object.assign({}, o.values || {}), podJson: o.podJson || '', uid: o.runAs ? String(o.runAs.uid || '') : '', gid: o.runAs ? String(o.runAs.gid || '') : '' };
+  const cur = { values: Object.assign({}, o.values || {}), podJson: o.podJson || '' }; // #438 : l'uid/gid n'est plus propre au projet (Mes paramètres ou fiche du backend)
   return { o, cur, orig: stClone(cur), problems: [], jsonErr: '', recreate: null, busy: false, warnings: Array.isArray(warnings) ? warnings.map(String) : [] };
 }
 const pjOptFields = (op) => (op.o.kind === 'k8s' ? PJ_OPT_K8S : PJ_OPT_CTR);
 function pjOptChanged() { const op = ST.pj && ST.pj.opt; return !!(op && JSON.stringify(op.cur) !== JSON.stringify(op.orig)); }
-// seuls les champs modifiés partent ; chaîne vide = défaut du backend
+// seuls les champs modifiés partent ; chaîne vide = le champ hérite (#438)
 function pjOptArg() {
   const op = ST.pj.opt, a = { values: {} };
   for (const k of Object.keys(op.cur.values)) if ((op.cur.values[k] || '') !== (op.orig.values[k] || '')) a.values[k] = op.cur.values[k] || '';
   if (op.cur.podJson !== op.orig.podJson) a.podJson = op.cur.podJson;
-  if (op.cur.uid !== op.orig.uid || op.cur.gid !== op.orig.gid) a.runAs = { uid: Number(op.cur.uid) || 0, gid: Number(op.cur.gid) || 0 };
   return a;
 }
 // problèmes affichés au pied : locaux (JSON, uid/gid) puis ceux du serveur, avec chemin JSON ou champ
@@ -2335,7 +2480,6 @@ function pjOptProblems() {
   const op = ST.pj && ST.pj.opt; if (!op) return [];
   const ps = [];
   if (op.jsonErr) ps.push({ severity: 'error', message: 'Spécification du pod : ' + op.jsonErr });
-  for (const k of ['uid', 'gid']) { const v = op.cur[k]; if (v !== '' && !(/^\d+$/.test(v) && Number(v) > 0)) ps.push({ severity: 'error', message: 'Utilisateur ' + k + ' : un entier non nul est attendu' }); }
   for (const x of op.problems) ps.push({ severity: 'error', message: (x.path ? x.path + ' : ' : (x.field ? x.field + ' : ' : '')) + (x.msg || 'refusé') });
   return ps;
 }
@@ -2367,31 +2511,37 @@ function pjOptCheckJson(v) {
 }
 function pjOptBox(pj) {
   const op = pj.opt; if (!op) return null;
-  const o = op.o, k8s = o.kind === 'k8s', def = o.defaults || {};
+  const o = op.o, k8s = o.kind === 'k8s', def = o.defaults || {}, inh = o.inherited && typeof o.inherited === 'object' ? o.inherited : null;
+  const rs = pj.data && pj.data.restart && typeof pj.data.restart === 'object' ? pj.data.restart : null;
   const body = el('div');
+  { const nb = pjRestartBanner(rs); if (nb) body.appendChild(nb); } // #438 : notice « ⟳ à redémarrer », en tête de la boîte
   if (op.recreate) { body.appendChild(pjRecreateBox(pj)); return stBox(k8s ? 'Ressources et placement du pod' : 'Ressources du conteneur', body); }
   const bad = (f) => op.problems.filter((x) => x.field === f && !x.path);
   const t = el('table', 'sttable pjopt'); const hr = el('tr');
-  for (const h of ['option', 'valeur du projet', 'défaut du backend', '']) hr.appendChild(el('th', '', h));
+  for (const h of ['option', 'valeur du projet', 'hérité (si vide)', '']) hr.appendChild(el('th', '', h));
   t.appendChild(hr);
   for (const [key, label, note, fld] of pjOptFields(op)) {
     const nogpu = key === 'gpus' && o.backendType === 'podman'; // podman : pas de --gpus (refusé nommément)
     const tr = el('tr');
-    const inp = stInput(op.cur.values[key] || '', (v) => { op.cur.values[key] = v; pjOptEdited(); }, def[key] ? String(def[key]) : '(aucun)');
+    const ih = inh && inh[key], ihv = ih ? (ih.value == null || ih.value === '' ? '' : String(ih.value)) : (def[key] ? String(def[key]) : '');
+    const inp = stInput(op.cur.values[key] || '', (v) => { op.cur.values[key] = v; pjOptEdited(); }, ihv || '(aucun)');
     inp.classList.add('sm'); if (nogpu) { inp.disabled = true; inp.title = 'podman ne gère pas --gpus'; }
     const tdv = el('td'); tdv.appendChild(inp);
     if (note && !k8s) tdv.appendChild(el('div', 'hint', nogpu ? 'non disponible avec podman' : note));
     for (const b of bad(fld)) { inp.classList.add('bad'); tdv.appendChild(el('div', 't-red hint fielderr', '✗ ' + b.msg)); }
-    const rs = stBtn('↺', () => { op.cur.values[key] = ''; pjOptEdited(); stRenderPage(); stRenderFoot(); }, '');
-    rs.title = 'revenir au défaut du backend'; rs.disabled = nogpu || !(op.cur.values[key] || ''); 
-    tr.append(el('td', '', label), tdv, el('td', 'm dim', def[key] ? String(def[key]) : '(aucun)'), Object.assign(el('td'), {}));
-    tr.lastChild.appendChild(rs);
+    const rb = stBtn('↺', () => { op.cur.values[key] = ''; pjOptEdited(); stRenderPage(); stRenderFoot(); }, '');
+    rb.title = 'retirer la valeur du projet : il suit de nouveau l\'héritage'; rb.disabled = nogpu || !(op.cur.values[key] || '');
+    if (op.cur.values[key]) tdv.appendChild(el('span', 'src j', 'propre au projet'));
+    const tdh = el('td', 'm dim', ihv || 'aucun'); const sb = ih && urSrc(ih.from); if (sb) { tdh.append(' ', sb); }
+    const ch = rs && Array.isArray(rs.changes) ? rs.changes.find((c) => c && c.field === key) : null; if (ch) tdh.appendChild(el('span', 't-orange hint', ' (en place : ' + (ch.from == null || ch.from === '' ? 'aucun' : ch.from) + ')'));
+    tr.append(el('td', '', label), tdv, tdh, Object.assign(el('td'), {}));
+    tr.lastChild.appendChild(rb);
     t.appendChild(tr);
   }
-  const allDef = stBtn('↺ tout au défaut', () => { for (const [key] of pjOptFields(op)) op.cur.values[key] = ''; if (k8s) op.cur.podJson = o.podJsonDefault || ''; pjOptCheckJson(op.cur.podJson); pjOptEdited(); stRenderPage(); stRenderFoot(); });
+  const allDef = stBtn('↺ tout hériter', () => { for (const [key] of pjOptFields(op)) op.cur.values[key] = ''; if (k8s) op.cur.podJson = o.podJsonDefault || ''; pjOptCheckJson(op.cur.podJson); pjOptEdited(); stRenderPage(); stRenderFoot(); });
   allDef.disabled = !pjOptChanged() && pjOptFields(op).every(([key]) => !(op.cur.values[key] || ''));
-  allDef.title = allDef.disabled ? 'rien à réinitialiser : tout est déjà au défaut du backend' : 'remet les valeurs du backend (champs et zone JSON)';
-  const head = el('div', 'stbar'); head.append(el('span', 'dim', k8s ? 'Les options du pod sont appliquées au prochain démarrage du pod.' : 'cpus, memory, pids_limit : à chaud. shm_size et gpus : recréent le conteneur après confirmation.'), el('span', 'sp'), allDef);
+  allDef.title = allDef.disabled ? 'rien à retirer : tout est déjà hérité' : 'retire les valeurs du projet (champs) et remet la zone JSON par défaut';
+  const head = el('div', 'stbar'); head.append(el('span', 'dim', k8s ? 'Les options du pod sont appliquées au prochain démarrage du pod. Champ vide = suit la valeur héritée (et ses changements futurs).' : 'cpus, memory, pids_limit : à chaud. shm_size et gpus : recréent le conteneur après confirmation.'), el('span', 'sp'), allDef);
   body.append(head, t);
   if (k8s) { // zone JSON « Spécification du pod » : avancé
     const ta = stArea(op.cur.podJson, (v) => { op.cur.podJson = v; pjOptCheckJson(v); pjOptEdited(); const m = $('pjopt-jsonmsg'); if (m) m.textContent = op.jsonErr ? '✗ ' + op.jsonErr : ''; }, 9, '{}');
@@ -2403,14 +2553,24 @@ function pjOptBox(pj) {
     const jp = el('div'); jp.id = 'pjopt-jsonprobs'; body.appendChild(jp); pjOptPaintJsonProblems(jp);
     body.appendChild(el('p', 'note', 'Défaut du backend pour cette zone : ' + (o.podJsonDefault || '{}') + '. CPU et mémoire se règlent dans les champs ci-dessus. Pas de plafond : tu es responsable de la consommation sur ton cluster ; privileged, capacités, securityContext, hostPath, hostNetwork, volumes, serviceAccountName… sont refusés nommément.'));
   } else body.appendChild(el('p', 'note', 'Pas de plafond : tu es responsable de la consommation sur ton hôte.'));
-  // utilisateur du traitement : uid / gid non nuls
-  const ra = o.runAsDefault || {};
-  const ug = stForm([['Utilisateur (uid)', (() => { const i = stInput(op.cur.uid, (v) => { op.cur.uid = v; pjOptEdited(); }, ra.uid ? String(ra.uid) : '2000'); i.classList.add('sm'); return i; })(), 'non nul ; défaut ' + (ra.uid || 2000) + ' (backend ou Helm)'],
-    ['Groupe (gid)', (() => { const i = stInput(op.cur.gid, (v) => { op.cur.gid = v; pjOptEdited(); }, ra.gid ? String(ra.gid) : '2000'); i.classList.add('sm'); return i; })(), 'non nul ; changer l\'uid refait le chown du stockage au prochain démarrage']]);
-  body.appendChild(ug);
+  // utilisateur : lecture seule (#438, P2) — même uid pour tous les projets d'un backend (ils partagent .claude) ; se règle dans Mes paramètres ou la fiche du backend
+  { const ra = o.runAs || o.runAsDefault || null, v = el('div');
+    if (ra) { v.append(el('span', 'm', (ra.uid || '') + ':' + (ra.gid || '')), ' ', (o.runAs && urSrc(o.runAs.from)) || ''); }
+    else v.appendChild(el('span', 'dim', 'défaut de la plateforme'));
+    const a = el('a', 'lnk', 'Mes paramètres › Défauts'); a.href = '#'; a.onclick = (ev) => { ev.preventDefault(); stKeepClear(); ST.page = 'defauts'; ST.test = null; stRender(); };
+    v.append(el('span', 'hint', ' — même utilisateur pour tous les projets d\'un backend (ils partagent .claude) : se règle dans '), a, el('span', 'hint', ' ou dans la fiche du backend'));
+    body.appendChild(stForm([['Utilisateur (uid : gid)', v]])); }
   for (const w of op.warnings) body.appendChild(el('div', 'stwarn', '⚠ ' + w)); // avertissements du serveur (textContent)
   if (o.shared && !op.warnings.some((w) => /partag/i.test(w))) body.appendChild(el('div', 'stwarn', '⚠ Si ce backend est partagé avec d\'autres utilisateurs, leurs projets ne sont pas isolés des vôtres (un autre compte peut créer un objet qui imite les vôtres).'));
   return stBox(k8s ? 'Ressources et placement du pod' : 'Ressources du conteneur', body, el('span', 'dim', 'objet du projet'));
+}
+// notice « à redémarrer » de la page du projet (#438, user-resources.md §5) : changements, causes, action ; `blocks` = projets du backend bloqués par un changement d'uid
+function pjRestartBanner(rs) {
+  if (!rs) return null;
+  const ch = restartChanges(rs), cs = Array.isArray(rs.causes) ? rs.causes : [];
+  const b = el('div', 'rbanner'); b.append('⟳ ', el('b', '', 'À redémarrer'), ' — ce projet tourne avec d\'anciennes valeurs' + (ch.length ? ' : ' + ch.map((c) => c.text + (c.cause ? ' (' + c.cause + ')' : '')).join(' ; ') : '') + (!ch.length && cs.length ? ' (' + cs.map(restartCause).join(', ') + ')' : '') + '. Elles s\'appliquent à son prochain démarrage : ', el('b', '', 'Arrêter'), ' puis ', el('b', '', 'Ouvrir'), ' le projet.');
+  if (cs.includes('owner') && Array.isArray(rs.blocks) && rs.blocks.length) b.append(' Tant qu\'il tourne, les autres projets du backend (' + rs.blocks.join(', ') + ') ne peuvent pas démarrer avec le nouvel utilisateur.');
+  return b;
 }
 // confirmation de recréation (P27) : perdu / gardé, fermeture annoncée, jeton à usage unique renvoyé à la confirmation
 function pjRecreateBox(pj, st) {
