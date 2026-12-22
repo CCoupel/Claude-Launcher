@@ -1621,6 +1621,35 @@ Projet arrêté dont l'objet porte une autre empreinte `cl.sec` que le profil ef
 démarrage (patch k8s, recréation docker/podman), sans notice. Projet en marche : rien n'est modifié ni signalé
 (`container-security.md` §7.3). Refus PSA : erreur nommée (§7.4).
 
+## v8.2.4 — ressources et utilisateur hérités de Mes paramètres **[NEW / CHANGED]** (#438)
+
+> Référence : `contracts/user-resources.md` (niveaux, stockage, notice, prise en compte, migration). Rien n'est
+> redéfini ici.
+
+### Méthode ajoutée
+
+| Méthode | Classe | Renvoi |
+|---|---|---|
+| `userResourcesInfo` | lecture, espace de l'identité (comme `configModel`) | `user-resources.md` §9 |
+
+### Méthodes et champs modifiés
+
+- `configApply` (`kind: backends`) : `defaults.resources` et `defaults.run_as` admis pour une identité sans la
+  capacité `server` (`user-resources.md` §4.1) ; problèmes nommés par chemin ; réponse `restart` (projets en marche
+  concernés) ; `local-admin` (mode serveur) : `defaults.run_as` refusé `code: hub` (P7 : uid figé au chart, `user-resources.md` §3.4).
+- `projectSettings.options` : `inherited`, `override`, `runAs` (lecture seule, avec `from`) ; `runAsDefault` retiré ;
+  `defaults` gardé pour les valeurs proposées de saisie.
+- `projectSettings.restart` et ligne de projet du snapshot `restart` : notice « à redémarrer »
+  (`user-resources.md` §5).
+- `projectApply.options` : `values.<champ>: ""` retire la valeur propre ; `runAs` refusé nommément.
+
+### `open` — démarrage d'un projet **[CHANGED]**
+
+Projet arrêté : ressources et uid effectifs appliqués avant le démarrage (patch k8s ; `update` ou recréation
+docker/podman), migration du propriétaire si l'uid change (phase « propriétaire » de la progression, groupe Commun).
+Refus nommé si un autre projet du même backend tourne sous un autre uid. Projet en marche : rien n'est modifié ; notice
+« à redémarrer » (`user-resources.md` §5, §6, §7).
+
 ## v8.2.4 — étapes `setup` / `on_start` : une étape = un shell **[CHANGED]** (#437)
 
 > Référence : `contracts/env-steps.md`. Rien n'est redéfini ici.

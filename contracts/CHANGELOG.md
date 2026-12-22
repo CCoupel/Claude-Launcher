@@ -2,6 +2,34 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261222b] — v8.2.4 : ressources et uid/gid hérités de l'utilisateur (#438)
+
+- **[NEW]** `user-resources.md` : niveaux plateforme → Mes paramètres → backend propre → projet, champ par champ, pour
+  les ressources (k8s : demandes et limites CPU/mémoire, stockage éphémère ; docker/podman : cpus, memory, pids_limit,
+  shm_size, gpus) et l'utilisateur (uid/gid : Mes paramètres ou backend, **jamais par projet** — écart à l'issue, §0 ;
+  appliqué aussi aux backends de la plateforme ; `local-admin`, identité du hub, garde l'uid du chart : `defaults.run_as` refusé `code: hub`, P7).
+  Un launcher natif en mode B refuse de démarrer si le `.claude` de son identité n'appartient pas à son uid. Hérités en direct, appliqués au prochain
+  démarrage de chaque projet sans valeur propre. Stockage U : `defaults.resources` / `defaults.run_as` du
+  `backends.json` de l'identité ; J : champ `res` de l'état du projet (`cl.meta` / `state.json`). Label `cl.uid`.
+- **[NEW]** notice « à redémarrer » (§5) : `projectSettings.restart`, champ `restart` des lignes du snapshot ; réponse
+  `restart` de `configApply`. Pastille dans l'arbre, bandeau dans la page du projet, liste après enregistrement.
+- **[NEW]** `user-resources.md` §7 : changement d'uid = migration du propriétaire par le script de démarrage
+  (`CL_PREV_OWNER`, `chown -R --from`, budget 15 min, reprise), refusée tant qu'un autre projet du même backend tourne
+  sous l'ancien uid. `cl.boot` 7 → 8.
+- **[NEW]** méthode `userResourcesInfo` ; audit `user.resources`, `project.resources`, `project.owner`,
+  `container.resources`.
+- **[CHANGED]** `users.runAs` du chart devient le défaut de toutes les identités, et non plus leur uid commun
+  (`helm-values.md`, `v8-regle-unique.md` ; ADR 0003 Q2 révisée par l'ADR 0004, proposé). Aucune valeur de chart
+  ajoutée.
+- **[CHANGED]** `user-backends.md` : PC1 levé pour les ressources et l'uid ; ordre de l'uid (§5 bis) ; « Aucun doublon
+  d'écran ». `projectSettings.options` (`inherited`, `override`, `runAs.from` ; `runAsDefault` retiré),
+  `projectApply.options` (`""` = hériter ; `runAs` refusé nommément, il l'était déjà) ; `defaults` d'un utilisateur
+  accepte `resources` et `run_as`.
+- Aucun **[BREAKING]** : sans réglage de l'utilisateur, aucun objet n'est modifié (projets existants classés champ par
+  champ, §8) ; `runAsDefault` n'était lu que par l'interface livrée avec le launcher. Changement de comportement
+  assumé : un défaut de ressources ou d'uid modifié se propage désormais aux projets existants (PC1). Aucun plafond de
+  ressources (P5).
+
 ## [20261222] — v8.2.4 : étapes setup / on_start, une étape = un shell (#437)
 
 - **[NEW]** `env-steps.md` : un élément de `setup` / `on_start` est une chaîne (une ou plusieurs lignes) ou un objet `{ name, run: [...] }` ; une étape = un seul script `bash -e -c` (repli `sh -e -c`), démarré dans le dossier du projet ; `timeouts.setup_command` par étape ; progression et message d'échec par étape (`setup en échec : <libellé> — <commande> (code N)`).

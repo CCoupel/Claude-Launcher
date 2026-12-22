@@ -1,6 +1,7 @@
 # ADR 0003 — Règle unique : une pile de gestion de projet, une identité, une arborescence
 
 **Statut** : accepté (2026-12-10, GATE 2 v8.0.0, décisions Q1 à Q4 et P1 à P5)
+**Révisé par** : ADR 0004 (proposé, v8.2.4 #438) pour la décision 6 (uid 2000 devient le défaut, chaque identité choisit le sien).
 **Périmètre** : v8.0.0 (#295 à #301, #262, #316, #381 ; absorbe #288, #289) ; contrat `contracts/v8-regle-unique.md`.
 **Remplace** : `user-backends.md` §1 H1 « l'espace de l'admin = la racine actuelle, inchangée » (v7.1.0). **Complète** :
 ADR 0002 (compagnon de fichiers), dont le repli « moteur ancien » est retiré.
@@ -43,7 +44,7 @@ de projet est identique, avec un code mutualisé** (2026-11-30, rappelée le 202
      poste seulement).
    - Aucune lecture directe de la racine en mode serveur.
 5. **`/space` dans tous les conteneurs** (Q3) ; `host` garde le chemin réel.
-6. **uid 2000 pour toutes les identités** en mode serveur (Q2), avec `chown -R` à la migration. Le pod launcher et le hub
+6. **uid 2000 pour toutes les identités** en mode serveur (Q2), avec `chown -R` à la migration. **[Révisé par l'ADR 0004]** : 2000 devient le défaut ; chaque identité peut choisir son uid dans Mes paramètres. Le pod launcher et le hub
    passent en 2000.
 7. **Ancien format non lu** ; migration **manuelle et documentée**, vérifiée à blanc par `migrate --check` et répétée en
    QUALIF sur une copie sans identifiants (Q4). Les projets de l'ancien espace admin vont à `local-admin` (P1).

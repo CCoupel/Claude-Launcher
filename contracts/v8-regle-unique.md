@@ -91,7 +91,7 @@ ne choisit jamais une autre implémentation.
 - **`.claude` par identité** : jamais partagé entre identités, même sur un stockage commun. Il n'est monté que dans les
   conteneurs des projets de cette identité, jamais dans un compagnon (§5).
 - **Propriétaire** : uid/gid **2000:2000** pour toutes les identités en mode serveur (`run_as` par défaut, modifiable
-  par backend). Le dossier d'identité, `PROJETS/` et `.claude` sont créés à la première création d'un projet de
+  par backend ; **[CHANGED v8.2.4, #438]** et par identité dans Mes paramètres, `user-resources.md` §3.3). Le dossier d'identité, `PROJETS/` et `.claude` sont créés à la première création d'un projet de
   l'identité, sous l'uid du backend, par le compagnon (`PROJETS/<cat>`) et par le bootstrap du projet (`.claude`).
   Un sous-chemin absent est créé par le moteur (kubelet, docker) en `root:root`. Le compagnon (pid 1 root) remet donc
   `<identité>` et `<identité>/PROJETS` au `run_as` **avant** d'annoncer `Ready`, et l'étape root du bootstrap fait de
@@ -130,6 +130,9 @@ ne choisit jamais une autre implémentation.
   constructeurs de projet.
 - **Chemin vu depuis le conteneur** : `/space` = la racine d'identité, pour **tous** les conteneurs. Le projet est en
   `/space/PROJETS/<cat>/<proj>`, et `CLAUDE_CONFIG_DIR=/space/.claude`. Le backend `host` (§5.3) garde le chemin réel.
+- **[CHANGED v8.2.4, #438, ADR 0004 proposé]** L'uid 2000:2000 devient le **défaut** de toutes les identités : chacune
+  le change dans Mes paramètres (puis `run_as` d'un backend propre), backends de la plateforme compris ; migration du
+  propriétaire au démarrage de chaque projet (`user-resources.md` §3.3, §7). Le texte ci-dessous reste vrai sans réglage.
 - **uid** : `run_as` du backend, sinon **2000:2000** (toutes identités, mode serveur). Aucun conteneur de projet ne tourne
   en root après le démarrage (bootstrap v7 inchangé : pid 1 root le temps de l'étape root, puis l'uid du traitement).
 - **Options par projet** (#289) : la zone d'options de pod/conteneur par projet (`user-backends.md` §5 bis) vaut pour

@@ -938,6 +938,10 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
   1. Helm `users.runAs.uid` / `users.runAs.gid` ;
   2. `run_as: {uid, gid}` du backend ;
   3. champs « Utilisateur » du projet (M4).
+  **[CHANGED v8.2.4, #438]** Ordre remplacé par `user-resources.md` §3.3 : chart → **Mes paramètres** (`defaults.run_as`)
+  → `run_as` du backend propre ; sur un backend de la plateforme : chart → Mes paramètres (P4). **Aucun uid par projet**
+  (les projets d'un backend partagent `.claude`) ; changement d'uid : migration du propriétaire au démarrage
+  (`user-resources.md` §7).
   - **Bootstrap** (`pid1`, root) : installation des paquets système (`tmux`, `git`, `curl` et `gh`, puis les paquets demandés par l'utilisateur **[NEW #NEW-C]**, tous **avant** « prêt » — suivis du `setup` de l'utilisateur, **sous son uid**, toujours avant « prêt » **[NEW #NEW-C]** **[CHANGED #304, LOT-2 v7.1.1]**)
     par le gestionnaire de paquets de l'image, **sans** `sudo` ni création d'entrée `sudoers`, comme le démarrage actuel
     de l'admin. Ensuite, le `pid1` passe **définitivement** à l'utilisateur du traitement.
@@ -1864,18 +1868,25 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
      nommé « `defaults.backend` désigne ce backend : choisis-en un autre avant de le retirer ».
    - **Ressources** : `limits ≥ requests` ; quantités analysées strictement (§5 bis) ; aucun plafond CPU ni mémoire (P26) ;
      `users.maxProjects` vérifié à la création.
-   - **uid** : non nul à tous les niveaux (D3) ; ordre Helm → backend → projet (§5 bis).
+   - **uid** : non nul à tous les niveaux (D3) ; ordre Helm → backend → projet (§5 bis). **[CHANGED v8.2.4, #438]**
+     Helm → Mes paramètres → backend propre, sur tous les backends (plateforme comprise) ; jamais par projet
+     (`user-resources.md` §3.3).
    - **Consommation** : `USAGE_REFRESH_SEC ≥ 300`.
    - **`EXTRA_ENVS`** : noms réservés refusés ; collision avec une variable du launcher refusée.
 5. **Aucun doublon d'écran** : chaque réglage n'a qu'**un** endroit par niveau.
    - Mise en page : Launcher (U), Projet (J).
    - Image : Défauts (U : liste et défaut), Projet (J : choix).
-   - Ressources : Backends (U : défauts du backend), Projet (J).
+   - Ressources : Backends (U : défauts du backend), Projet (J). **[CHANGED v8.2.4, #438]** Ressources et utilisateur
+     communs : Mes paramètres (U, page de la maquette M1 v8.2.4) ; surcharge d'un backend : sa fiche (B) ; Projet (J).
    - Paquets : Conteneurs (U, commun), `env.yaml` du projet (J).
    - Les rubriques « Conteneurs » de la page Launcher (comportement : `CTR_STOP_ON_EXIT`) et `container:` d'un backend
      (ressources par défaut) gardent leurs libellés distincts de l'admin. Aucune valeur n'est éditable à deux endroits du
      même niveau.
 
+- **[CHANGED v8.2.4, #438] PC1 levé pour les ressources (options du pod ou du conteneur) et l'utilisateur** : ils
+  deviennent **hérités en direct**, appliqués au prochain démarrage de chaque projet sans valeur propre, avec une
+  notice « à redémarrer » sur les projets en marche concernés (`user-resources.md` §3, §5, §6). PC1 reste vrai pour le
+  backend et l'image.
 - **PC1 (à confirmer par l'utilisateur, recommandation retenue en attendant)** : un défaut copié qui change ne se propage
   pas aux projets existants. L'écart est visible dans les réglages du projet (défaut en regard), et « ↺ défauts du
   backend » l'aligne projet par projet.

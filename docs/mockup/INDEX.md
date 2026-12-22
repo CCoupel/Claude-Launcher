@@ -7,6 +7,7 @@
 |-----------|---------|---------|---------|----------|
 | container_env | #437 étapes setup / on_start, une étape = un shell — B zone de texte à blocs « ## nom » (validée 2026-12-21) | v8.2.4/ui/container_env__etapes_setup.html | 8.2.4 | complète `v6.6.0/ui/clone_trust__approbation_env.html` |
 | admin_container_rights | #436 droits des conteneurs de projets — B dans la page Comptes (validée 2026-12-21) | v8.2.4/ui/admin_container_rights__droits_conteneurs.html | 8.2.4 | complète `v8.1.0/ui/admin_accounts__gestion_comptes.html` |
+| user_resources | #438 ressources et uid hérités de Mes paramètres — M1 A, boîte dans la page Défauts (validée 2026-12-22) | v8.2.4/ui/user_resources__heritage_ressources_uid.html | 8.2.4 | complète `v8.2.4/ui/admin_container_rights__droits_conteneurs.html` |
 | project_split | #404 écran fractionné v2 — 2 côte à côte, 3 = 2+1, 4 = 2×2 (validée 2026-12-15) | v8.2.0/ui/project_split__ecran_fractionne_v2.html | 8.2.0 | complète `v6.2.0/ui/tab_bar__teamleaders_separe.html`, remplace `v8.2.0/ui/project_split__ecran_fractionne.html` |
 | admin_accounts | #278/#246 gestion des comptes — C (validée 2026-12-12) | v8.1.0/ui/admin_accounts__gestion_comptes.html | 8.1.0 | — |
 | access_request | #278 demande d'accès — B (validée 2026-12-12) | v8.1.0/ui/access_request__demande_acces.html | 8.1.0 | — |
