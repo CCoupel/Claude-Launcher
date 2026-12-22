@@ -1,5 +1,47 @@
 # Adaptations projet — deploy PROD (Claude-Launcher)
 
+## PROD v8 (actuelle) — namespace `claude-prod`, release `claude-launcher-prod`
+
+Décision utilisateur (2026-12-22) : la PROD de la v8 est **`claude-prod`**. L'ancienne PROD 7.2 dans **`claude-ng2` n'est plus à toucher** : jamais de
+`helm`/`kubectl` sur `claude-ng2`, jamais de `PRIVATE/PROD/kubeconfig`, jamais du kubeconfig QUALIF (les sections « Launcher du cluster » et
+« Authentification » plus bas décrivent l'ancienne PROD 7.2, **historique seulement**).
+
+| | PROD v8 |
+|---|---|
+| Namespace / release | `claude-prod` / `claude-launcher-prod` (chart `claude-launcher`, image `ghcr.io/ccoupel/claude-launcher`) |
+| Kubeconfig | `PRIVATE/GLOBAL/kubeconfig` (`PROD_KUBECONFIG`) |
+| Valeurs | `deploy/helm/values-prod.yaml` + `PRIVATE/PROD2/values-local.yaml` ; `--set auth.passAccessToken=true --set users.allowPrivateNetworks=true` à **chaque** upgrade (non portés par le fichier de valeurs) |
+| Racine / volume | `/share/MFS/ROOT/CLAUDE/PROD`, PVC `claude-projects-prod` (PV `claude-prod-pv`) |
+| Accès | `claude.local` (LAN) et `coupel.net/claude-prod` ; hub `cluster-prod` |
+| Sauvegarde avant upgrade | `PRIVATE/PROD2/backup-pre-<X.Y.Z>` (+ `.sha256`) : `etat-avant.txt` (`kubectl -n claude-prod get statefulset,pod,pvc,ingress,certificate -o wide`), `helm-history.txt`, `helm-values-rev<N>.json` |
+
+Mise à jour (jamais `--reuse-values`, jamais `helm template` : la vault-key serait régénérée) :
+
+```bash
+(
+  set -euo pipefail
+  . .claude/agents/environments/prod.env      # PROD_NAMESPACE=claude-prod, PROD_KUBECONFIG, PROD_VALUES_LOCAL
+  [ "$PROD_NAMESPACE" = claude-prod ] || { echo "ARRÊT : namespace « $PROD_NAMESPACE » ≠ claude-prod" >&2; exit 1; }
+  V=vX.Y.Z; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+  gh release download "$V" -p "claude-launcher-image-$V.digest" -D "$T"
+  ref=$(cat "$T/claude-launcher-image-$V.digest"); D=${ref#*@}
+  case "$ref" in "ghcr.io/ccoupel/claude-launcher:$V@sha256:"*) ;; *) echo "ARRÊT : empreinte inattendue" >&2; exit 1 ;; esac
+  ARGS=(claude-launcher-prod oci://ghcr.io/ccoupel/charts/claude-launcher --version "${V#v}" -n "$PROD_NAMESPACE"
+        -f deploy/helm/values-prod.yaml -f "$PROD_VALUES_LOCAL" --set auth.passAccessToken=true
+        --set users.allowPrivateNetworks=true --set "image.tag=$V" --set "image.digest=$D")
+  KUBECONFIG=$PROD_KUBECONFIG helm upgrade "${ARGS[@]}" --dry-run=server | grep -E '^ +image: '   # contrôle des images (jamais -qualif)
+  KUBECONFIG=$PROD_KUBECONFIG helm upgrade "${ARGS[@]}"
+  KUBECONFIG=$PROD_KUBECONFIG kubectl -n "$PROD_NAMESPACE" rollout status statefulset/claude-launcher-prod --timeout=6m
+)
+```
+
+Contrôles : pod `claude-launcher-prod-0` 3/3 Ready (sonde `/readyz`), version servie (`exec … claude-launcher-ng2 version`), PVC Bound. Dernier déploiement :
+v8.2.4, révision helm 10 (2026-12-22), coupure ~13 s. Retour arrière : `helm -n claude-prod rollback claude-launcher-prod <révision>`.
+
+---
+
+# ANCIENNE PROD 7.2 (`claude-ng2`) — NE JAMAIS TOUCHER (historique)
+
 Racine : `ROOT_BASE=${CL_ROOT_BASE:-/share/MFS/ROOT/CLAUDE_PROJETS}` (`CL_ROOT_BASE` de `prod.env` si posée, #166).
 
 La PROD est le binaire du hub, sur MooseFS : `$ROOT_BASE/claude-launcher-ng2` (Linux)
