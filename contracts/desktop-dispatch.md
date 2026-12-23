@@ -442,6 +442,10 @@ Remplace la liste d'étapes et la règle de cache ci-dessus (arguments, évènem
 - **Délai imposé par GitHub** (403/429 de quota, `Retry-After` / `X-RateLimit-Reset`) : `github` = `err`, `msg`
   « quota GitHub : nouvel essai possible vers HH:MM ».
 - Délai total toujours 30 s ; étape non finie à l'échéance → `err` daté.
+- **Réponse du dispatch** : `{ok:true, started, steps}` ; si au moins une étape a fini `err` (le projet est relu et démarré),
+  `ok:true` porte en plus `warning: "certaines méta-données n'ont pas pu être relues"`. Le détail par étape est dans l'évènement
+  `refresh` (`msg`, `readAt`) ; le client ne doit pas effacer les étapes `err` à la réception de la réponse. Sur `hostRefresh`, l'échec
+  de l'étape `git` seule garde le warning « état git non relu ».
 - **Backend injoignable** (lecture du backend en échec, ≠ projet absent) : l'évènement `refresh` est émis quand même — `ctr` en `err`
   (`msg` : « backend injoignable : le projet n'a pas pu être relu », `readAt` = dernière lecture réussie de `ctr`, absent si le projet
   n'a jamais été relu), les étapes suivantes en `err` (`msg` : « non relu : <cause> »), puis `done: true`. Aucune étape ne reste

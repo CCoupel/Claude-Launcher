@@ -257,7 +257,7 @@ func (u *userSpace) msForce(ctx context.Context, id, origin string) (time.Time, 
 	now := time.Now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	e.at, e.loading = now, false
+	e.at = now // le drapeau loading d'une relecture de fond en cours n'est pas touché
 	var rl *core.GhRateLimitError
 	if errors.As(rerr, &rl) {
 		e.until = rl.Until
