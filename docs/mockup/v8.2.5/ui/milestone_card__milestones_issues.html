@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<!--
+mockup:
+  composant: milestone_card
+  feature: milestones_issues
+  version: 8.2.5
+  type: ui
+  issue: "#446"
+  id: "M1"
+  proposition_retenue: "A — Arbre dépliable avec lots, comme le panneau (révision 2, validée telle quelle au GATE 2 le 2026-12-23)"
+  complete: aucune (première maquette de la carte Milestone)
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>M1 · milestone_card</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--type:#2f6fed;--fg:#1c2330;--bg:#fff;--soft:#f4f6fa;--line:#d9dee8;--ok:#1e8e4e}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--fg);background:var(--soft);border-top:6px solid var(--type)}
+header,main{max-width:1180px;margin:0 auto;padding:0 20px}
+h1{font-size:1.3rem;margin:16px 0 2px}.sub{color:#5b6677;margin:0 0 12px;font-size:.9rem}
+.panel{display:block;background:var(--bg);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:16px}
+.parti{margin:0 0 12px;color:#3d4757;font-size:.9rem}
+/* ── rendu de la carte (thème sombre du launcher, style.css) ── */
+.ctx{font-size:.85rem;color:#3d4757;background:#eef2f9;border:1px solid var(--line);border-radius:6px;padding:8px 12px;margin:0 0 12px}
+.ctx b{color:#1c2330}
+.stage{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.col{flex:1 1 360px;min-width:340px}
+.col h3{font-size:.85rem;margin:0 0 6px;color:#3d4757;font-weight:600}
+.notes{font-size:.85rem;color:#3d4757;margin:10px 0 0;padding-left:18px}
+.lx{--bg:#0F1217;--card-head:#1E232C;--line2:#262C36;--text:#E6E8EC;--muted:#8B93A1;--dim:#5B6372;--green:#6EE7A8;--blue:#7AA7FF;--orange:#F0A868;--yellow:#F5D76B;--red:#F87171;--cyan:#67D4E8;--purple:#C4A1FF;--pink:#E58AD8;--bar:#232833;--hover:rgba(255,255,255,.055);
+  --mono:"JetBrains Mono","Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;
+  background:var(--bg);color:var(--text);font:12px/1.5 "Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif;padding:10px;border-radius:8px}
+.lx .card{border:1px solid var(--line2);border-radius:6px;overflow:hidden}
+.lx .ch{padding:5px 10px;background:var(--card-head);font-weight:600;display:flex;gap:6px;align-items:center}
+.lx .ch .dim{font-weight:400}
+.lx .cb{padding:7px 8px}
+.lx .dim{color:var(--muted)}.lx .t-dim{color:var(--dim)}.lx .t-green{color:var(--green)}.lx .t-yellow{color:var(--yellow)}.lx .t-red{color:var(--red)}.lx .t-orange{color:var(--orange)}.lx .t-cyan{color:var(--cyan)}.lx .t-purple{color:var(--purple)}.lx .t-blue{color:var(--blue)}.lx .t-pink{color:var(--pink)}.lx .b{font-weight:700}
+.lx .sp{flex:1}
+.lx .msbar{height:6px;border-radius:3px;background:var(--bar);overflow:hidden;display:flex}
+.lx .msbar>i{display:block;height:6px}
+/* ligne : chevron | libellé | compte | barre | % ou vide */
+.lx .row{display:grid;grid-template-columns:12px minmax(0,1fr) auto 64px 34px;gap:7px;align-items:center;font-family:var(--mono);padding:1px 2px;border-radius:4px;cursor:pointer}
+.lx .row.lot{grid-template-columns:12px 14px minmax(0,1fr) 64px auto;}
+.lx .row:hover,.lx .grp:hover{background:var(--hover)}
+.lx .tt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lx .chev{color:#9AA3B2;display:inline-block;width:12px;transition:transform .12s}
+.lx .open>.chev{transform:rotate(90deg)}
+.lx .grp{display:flex;gap:6px;align-items:center;font-family:var(--mono);padding:1px 2px;border-radius:4px;cursor:pointer}
+.lx .iss{display:flex;gap:8px;font-family:var(--mono);padding:0 2px}
+.lx .iss .n{color:var(--muted);min-width:38px;text-align:right}
+.lx .iss.closed .tt{color:var(--dim)}
+.lx .kids{display:none}
+.lx .open+.kids{display:block}
+.lx .cur{color:var(--yellow)}
+.lx .obj{color:var(--muted)}
+.lx .legend{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:10.5px;color:var(--muted);margin-top:8px;border-top:1px solid var(--line2);padding-top:6px}
+.lx .legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:3px;vertical-align:middle}
+.i1{margin-left:18px}.i2{margin-left:36px}.i3{margin-left:54px}.i4{margin-left:72px}
+</style>
+</head>
+<body>
+<header>
+  <h1>M1 · milestone_card — milestones, lots et issues par état <span style="font-weight:400;color:#5b6677">(v8.2.5 · #446 · maquette validée le 2026-12-23)</span></h1>
+  <p class="sub">Version retenue au GATE 2 : proposition A (arbre dépliable avec lots, comme le panneau), révision 2. Les lignes ▸ se déplient au clic (démonstration).</p>
+</header>
+<main>
+
+  <section class="panel">
+    <p class="parti"><b>Parti pris :</b> l'arbre du panneau du projet, dans la carte : <b>milestone → lot (LOT-N) → sous-lot → état → issues</b>. Un milestone sans lot passe directement aux groupes d'état. + même lecture que le panneau, avancement par lot visible sans rien déplier ; − un milestone déplié avec beaucoup de lots rend la carte longue.</p>
+    <p class="ctx"><b>Règles reprises du panneau :</b> lots dans l'ordre de livraison (LOT-1, LOT-2.1, LOT-2.2, LOT-3), puis « SANS LOT » ; état du lot ✔ livré · ⏸ à valider · ▶ en cours · · à venir ; « n/m » d'un lot = issues terminées (fermées, ou LOT A VALIDER / VALIDE / A PUBLIER / DONE) sur le total ; barre du lot découpée par état ; objectif du lot = description de son label. <b>Dépliage par défaut :</b> milestones repliés (#446) ; une fois un milestone déplié, le lot en cours et les lots ▶/⏸ s'ouvrent seuls (règle du panneau), les autres restent repliés. Un clic change cela, mémorisé par projet pendant la session.</p>
+    <div class="stage">
+
+      <!-- 1. replié -->
+      <div class="col"><h3>1 · Replié (par défaut)</h3>
+        <div class="lx"><div class="card"><div class="ch"><span>Milestone</span><span class="sp"></span><span class="dim">lu il y a 2 min</span></div><div class="cb">
+          <div class="row" data-tg><span class="chev">▸</span><span class="tt"><span class="cur">⚑</span> <span class="t-cyan b">v8.2.5</span> <span class="dim">en cours</span></span><span class="dim">0/3</span><span class="msbar"><i style="width:0%;background:var(--purple)"></i></span><span class="b">0%</span></div>
+          <div class="kids"></div>
+          <div class="row" data-tg><span class="chev">▸</span><span class="tt">v8.3.0 — Partage de projets</span><span class="dim">0/5</span><span class="msbar"><i style="width:0%;background:var(--purple)"></i></span><span class="b">0%</span></div>
+          <div class="kids"></div>
+          <div class="row" data-tg><span class="chev">▸</span><span class="tt">v9.0.x — Idées <span class="t-red">⛔</span></span><span class="dim">2/9</span><span class="msbar"><i style="width:22%;background:var(--purple)"></i></span><span class="b">22%</span></div>
+          <div class="kids"></div>
+        </div></div></div>
+        <ul class="notes">
+          <li>Ligne de milestone inchangée par rapport à la proposition A : barre et % = issues <b>fermées</b> / total (règle actuelle de la carte et du panneau).</li>
+          <li>⛔ sur une ligne repliée : une issue ouverte du milestone porte BLOQUE.</li>
+        </ul>
+      </div>
+
+      <!-- 2. milestone en cours déplié -->
+      <div class="col"><h3>2 · v8.2.5 déplié — le lot en cours s'ouvre seul</h3>
+        <div class="lx"><div class="card"><div class="ch"><span>Milestone</span><span class="sp"></span><span class="dim">lu il y a 2 min</span></div><div class="cb">
+          <div class="row open" data-tg><span class="chev">▸</span><span class="tt"><span class="cur">⚑</span> <span class="t-cyan b">v8.2.5</span> <span class="dim">en cours</span></span><span class="dim">0/3</span><span class="msbar"><i style="width:0%;background:var(--purple)"></i></span><span class="b">0%</span></div>
+          <div class="kids">
+            <div class="row lot open i1" data-tg><span class="chev">▸</span><span class="t-cyan b">▶</span><span class="tt"><span class="t-pink b">LOT-1</span> 👤 <span class="obj">Changement d'uid d'exécution sans casser…</span></span><span class="msbar"><i style="width:100%;background:var(--yellow)"></i></span><span class="b">0/1</span></div>
+            <div class="kids">
+              <div class="grp open i2" data-tg><span class="chev">▸</span><span class="t-yellow">EN COURS</span><span class="dim">: 1 issue</span></div>
+              <div class="kids"><div class="iss i3"><span class="n">#444</span><span class="tt">Changer l'uid d'exécution casse les projets</span></div></div>
+            </div>
+            <div class="row lot i1" data-tg><span class="chev">▸</span><span class="t-dim b">·</span><span class="tt"><span class="t-pink">LOT-2</span> <span class="obj">Backends k8s cohérents, backends.json fiable</span></span><span class="msbar"><i style="width:100%;background:var(--blue)"></i></span><span class="b">0/1</span></div>
+            <div class="kids">
+              <div class="grp i2" data-tg><span class="chev">▸</span><span class="t-blue">PRET</span><span class="dim">: 1 issue</span></div>
+              <div class="kids"><div class="iss i3"><span class="n">#445</span><span class="tt">Backend k8s sans namespace/pvc…</span></div></div>
+            </div>
+            <div class="row lot i1" data-tg><span class="chev">▸</span><span class="t-dim b">·</span><span class="tt"><span class="t-pink">LOT-3</span> 👤 <span class="obj">Carte Milestone : milestones et issues par état</span></span><span class="msbar"><i style="width:100%;background:var(--blue)"></i></span><span class="b">0/1</span></div>
+            <div class="kids">
+              <div class="grp i2" data-tg><span class="chev">▸</span><span class="t-blue">PRET</span><span class="dim">: 1 issue</span></div>
+              <div class="kids"><div class="iss i3"><span class="n">#446</span><span class="tt">Carte Milestone : milestones et issues…</span></div></div>
+            </div>
+          </div>
+          <div class="row" data-tg><span class="chev">▸</span><span class="tt">v8.3.0 — Partage de projets</span><span class="dim">0/5</span><span class="msbar"><i style="width:0%;background:var(--purple)"></i></span><span class="b">0%</span></div>
+          <div class="kids"></div>
+          <div class="row" data-tg><span class="chev">▸</span><span class="tt">v9.0.x — Idées <span class="t-red">⛔</span></span><span class="dim">2/9</span><span class="msbar"><i style="width:22%;background:var(--purple)"></i></span><span class="b">22%</span></div>
+          <div class="kids"></div>
+          <div class="legend"><span>▶ en cours</span><span>⏸ à valider</span><span>✔ livré</span><span>· à venir</span><span>👤 validation humaine</span><span>🤖 QA agent</span><span>⛔ bloqué</span></div>
+        </div></div></div>
+      </div>
+
+      <!-- 3. sous-lots, lots livrés, milestone sans lot -->
+      <div class="col"><h3>3 · Cas complets : sous-lots, lot livré, milestone sans lot</h3>
+        <div class="lx"><div class="card"><div class="ch"><span>Milestone</span><span class="sp"></span><span class="dim">lu il y a 2 min</span></div><div class="cb">
+          <div class="row open" data-tg><span class="chev">▸</span><span class="tt"><span class="cur">⚑</span> <span class="t-cyan b">v8.3.0</span> <span class="dim">en cours (exemple)</span></span><span class="dim">2/7</span><span class="msbar"><i style="width:29%;background:var(--purple)"></i></span><span class="b">29%</span></div>
+          <div class="kids">
+            <div class="row lot i1" data-tg><span class="chev">▸</span><span class="t-green b">✔</span><span class="tt"><span class="t-pink" style="opacity:.6">LOT-1</span> <span class="obj">Partage en lecture</span></span><span class="msbar"><i style="width:100%;background:var(--purple)"></i></span><span class="b">2/2</span></div>
+            <div class="kids">
+              <div class="grp i2" data-tg><span class="chev">▸</span><span class="t-purple">DONE</span><span class="dim">: 2 issues</span></div>
+              <div class="kids"><div class="iss closed i3"><span class="n">#450</span><span class="tt">Lien de partage en lecture seule</span></div><div class="iss closed i3"><span class="n">#451</span><span class="tt">Révocation d'un partage</span></div></div>
+            </div>
+            <div class="row lot open i1" data-tg><span class="chev">▸</span><span class="t-cyan b">▶</span><span class="tt"><span class="t-pink b">LOT-2</span> 🤖 <span class="obj">Partage en écriture</span></span><span class="msbar"><i style="width:34%;background:var(--orange)"></i><i style="width:33%;background:var(--yellow)"></i><i style="width:33%;background:var(--blue)"></i></span><span class="b">0/3</span></div>
+            <div class="kids">
+              <div class="row lot open i2" data-tg><span class="chev">▸</span><span class="t-cyan b">▶</span><span class="tt"><span class="t-pink b">2.1</span> <span class="obj">Droits et verrou</span></span><span class="msbar"><i style="width:50%;background:var(--orange)"></i><i style="width:50%;background:var(--yellow)"></i></span><span class="b">0/2</span></div>
+              <div class="kids">
+                <div class="grp open i3" data-tg><span class="chev">▸</span><span class="t-orange">EN REVIEW</span><span class="dim">: 1 issue</span></div>
+                <div class="kids"><div class="iss i4"><span class="n">#452</span><span class="tt">Droits d'écriture par projet</span></div></div>
+                <div class="grp open i3" data-tg><span class="chev">▸</span><span class="t-yellow">EN COURS</span><span class="dim">: 1 issue</span></div>
+                <div class="kids"><div class="iss i4"><span class="n">#453</span><span class="tt">Verrou d'édition concurrente <span class="t-red">⛔</span></span></div></div>
+              </div>
+              <div class="row lot i2" data-tg><span class="chev">▸</span><span class="t-dim b">·</span><span class="tt"><span class="t-pink">2.2</span> <span class="obj">Journal des modifications</span></span><span class="msbar"><i style="width:100%;background:var(--blue)"></i></span><span class="b">0/1</span></div>
+              <div class="kids"><div class="grp i3"><span class="chev">▸</span><span class="t-blue">PLANNING</span><span class="dim">: 1 issue</span></div></div>
+            </div>
+            <div class="row lot i1" data-tg><span class="chev">▸</span><span class="t-dim b">·</span><span class="tt"><span class="dim">SANS LOT</span></span><span class="msbar"><i style="width:100%;background:var(--dim)"></i></span><span class="b">0/2</span></div>
+            <div class="kids"><div class="grp i2"><span class="chev">▸</span><span class="dim">SANS ÉTAT</span><span class="dim">: 2 issues</span></div></div>
+          </div>
+          <div class="row open" data-tg><span class="chev">▸</span><span class="tt">v9.0.x — Idées <span class="t-red">⛔</span></span><span class="dim">2/9</span><span class="msbar"><i style="width:22%;background:var(--purple)"></i></span><span class="b">22%</span></div>
+          <div class="kids">
+            <div class="grp i1" data-tg><span class="chev">▸</span><span class="t-red">⛔</span> <span class="t-blue">PLANNING</span><span class="dim">: 1 issue</span></div>
+            <div class="kids"><div class="iss i2"><span class="n">#470</span><span class="tt">Import de projets GitLab <span class="t-red">⛔</span></span></div></div>
+            <div class="grp i1" data-tg><span class="chev">▸</span><span class="dim">SANS ÉTAT</span><span class="dim">: 6 issues</span></div>
+            <div class="kids"><div class="iss i2"><span class="n">#471</span><span class="tt">…</span></div></div>
+          </div>
+        </div></div></div>
+        <ul class="notes">
+          <li>Milestone <b>en cours</b> : issues ouvertes <b>et fermées</b> (un lot livré reste dans l'arbre, ✔). <b>Autres milestones</b> : issues ouvertes seulement (comme le panneau) — un lot entièrement livré n'y apparaît pas.</li>
+          <li>v9.0.x : aucun label LOT-N → groupes d'état directement sous le milestone.</li>
+          <li>Lot découpé : sous-lots indentés, libellés « 2.1 », « 2.2 » (comme le panneau) ; la ligne du lot parent agrège ses sous-lots.</li>
+        </ul>
+      </div>
+    </div>
+    <ul class="notes">
+      <li>Couleurs des états et des lots : celles des labels GitHub (relevé `gh label list`, déjà nécessaire pour les objectifs des lots), avec repli sur les couleurs du thème.</li>
+      <li>Fenêtre native et accès web ; la coque tmux garde son résumé actuel (P4).</li>
+    </ul>
+  </section>
+</main>
+<script>
+/* dépliage de démonstration des lignes ▸ (indépendant du script du modèle) */
+(function(){
+  [].slice.call(document.querySelectorAll('.lx [data-tg]')).forEach(function(r){
+    r.addEventListener('click',function(e){e.stopPropagation();r.classList.toggle('open')});
+  });
+})();
+</script>
+</body>
+</html>
