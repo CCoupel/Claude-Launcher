@@ -1,6 +1,12 @@
 package core
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
 
 // #444 : l'uid ne fait plus partie de l'empreinte du compagnon, et les recréations automatiques sont plafonnées.
 
@@ -43,4 +49,37 @@ func TestCompanion444PlafondDeRecreations(t *testing.T) {
 	c.mu.Lock()
 	c.cfgKick, c.recreated, c.loopOn = false, nil, false
 	c.mu.Unlock()
+}
+
+// #444 résidu 1 : les opérations d'identité lisent .claude sous l'uid RÉEL d'exécution (chart), jamais l'uid désiré
+// (Mes paramètres), qui peut changer sans que .claude soit encore migré.
+func TestCompanion444OperationsIdentiteSousUidReel(t *testing.T) {
+	e := ccEngine(t)
+	b := e.B
+	b.usr = &UserRes{RunAs: &RunAsConf{UID: 4321, GID: 4321}} // uid désiré ≠ uid réel
+	e = Engine{b}
+	d := os.Getenv("FAKE_CC")
+	ccRunning(t, e, d)
+	if err := os.MkdirAll(filepath.Join(d, "space", ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ru, rg := UserRunAs()
+	want := "-u " + strconv.FormatInt(ru, 10) + ":" + strconv.FormatInt(rg, 10)
+	_, _ = e.ClaudeCredPresent(ccCtx(t))
+	_, _ = e.ReadTeamConfig(ccCtx(t), "t")
+	_, _, _ = e.FindProjectTeamNamed(ccCtx(t), "perso", "p")
+	_, _ = companionFiles{e}.ListProjects(ccCtx(t))
+	n := 0
+	for _, l := range ccVerb(t, d, "exec") {
+		if strings.Contains(l, "0:0") {
+			continue
+		}
+		n++
+		if !strings.Contains(l, want) || strings.Contains(l, "4321") {
+			t.Errorf("exec d'identité sous l'uid désiré au lieu de %s : %q", want, l)
+		}
+	}
+	if n == 0 {
+		t.Fatal("aucun exec observé")
+	}
 }

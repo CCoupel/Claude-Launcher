@@ -973,7 +973,7 @@ func (e Engine) retryCompanionTools(ctx context.Context) {
 	if c.life.RLock(ctx, companionWaitMax) != nil {
 		return
 	}
-	uid, gid := e.B.runAs()
+	uid, gid := UserRunAs() // #444 : opération d'identité sous l'uid réel d'exécution du compagnon, jamais l'uid désiré (qui peut changer sans recréer le compagnon)
 	cmd := eng.newCmdCtx(ctx, 3*time.Minute, eng.companionExecArgv(uid, gid, true, "env", "CL_UID="+strconv.FormatInt(uid, 10), "CL_GID="+strconv.FormatInt(gid, 10), "sh", "-c", companionToolsRetry))
 	_, _ = combinedOut(cmd)
 	c.life.RUnlock()
@@ -1224,7 +1224,7 @@ if [ -f "$f" ] && [ ! -L "$f" ] && [ -s "$f" ]; then echo oui; else echo non; fi
 // ClaudeCredPresent : la connexion /login de claude (.credentials.json) de l'identité est présente et non vide, constatée par le compagnon sur le montage en lecture seule.
 // Jamais le contenu du fichier. Erreur (compagnon absent, arrêté, injoignable) : l'état est INCONNU — l'appelant n'en tire aucune alerte.
 func (e Engine) ClaudeCredPresent(ctx context.Context) (bool, error) {
-	uid, gid := e.B.runAs()
+	uid, gid := UserRunAs() // #444 : opération d'identité sous l'uid réel d'exécution du compagnon, jamais l'uid désiré (qui peut changer sans recréer le compagnon)
 	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", claudeCredSrc)
 	if err != nil {
 		return false, err
@@ -1257,7 +1257,7 @@ func (e Engine) ReadTeamConfig(ctx context.Context, team string) ([]byte, error)
 	if !userSegRE.MatchString(team) {
 		return nil, errors.New("nom de team invalide")
 	}
-	uid, gid := e.B.runAs()
+	uid, gid := UserRunAs() // #444 : opération d'identité sous l'uid réel d'exécution du compagnon, jamais l'uid désiré (qui peut changer sans recréer le compagnon)
 	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", teamConfigSrc, "sh", team)
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
@@ -1306,7 +1306,7 @@ func (e Engine) FindProjectTeamNamed(ctx context.Context, cat, name string) (*Te
 	if ValidUserProjectName(cat) != "" || ValidUserProjectName(name) != "" {
 		return nil, "", errors.New("nom de projet invalide")
 	}
-	uid, gid := e.B.runAs()
+	uid, gid := UserRunAs() // #444 : opération d'identité sous l'uid réel d'exécution du compagnon, jamais l'uid désiré (qui peut changer sans recréer le compagnon)
 	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", teamsScanSrc, "sh", "PROJETS/"+cat+"/"+name)
 	if err != nil {
 		return nil, "", err

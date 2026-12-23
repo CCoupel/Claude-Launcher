@@ -122,7 +122,7 @@ func (f companionFiles) ListProjects(ctx context.Context) ([]ProjectRef, error) 
 	if err := f.E.companionUsable(ctx); err != nil {
 		return nil, err
 	}
-	uid, gid := f.E.B.runAs()
+	uid, gid := UserRunAs() // #444 : uid réel d'exécution, jamais l'uid désiré
 	out, err := f.E.companionRun(ctx, 2*time.Minute, false, int(uid), int(gid), "", "", nil, "sh", "-c", companionTreeSrc)
 	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
 		return nil, err
