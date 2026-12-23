@@ -442,6 +442,10 @@ Remplace la liste d'étapes et la règle de cache ci-dessus (arguments, évènem
 - **Délai imposé par GitHub** (403/429 de quota, `Retry-After` / `X-RateLimit-Reset`) : `github` = `err`, `msg`
   « quota GitHub : nouvel essai possible vers HH:MM ».
 - Délai total toujours 30 s ; étape non finie à l'échéance → `err` daté.
+- **Backend injoignable** (lecture du backend en échec, ≠ projet absent) : l'évènement `refresh` est émis quand même — `ctr` en `err`
+  (`msg` : « backend injoignable : le projet n'a pas pu être relu », `readAt` = dernière lecture réussie de `ctr`, absent si le projet
+  n'a jamais été relu), les étapes suivantes en `err` (`msg` : « non relu : <cause> »), puis `done: true`. Aucune étape ne reste
+  `wait` ou `run` au dernier évènement : chacune finit `ok` ou `err`. La réponse du dispatch est un refus `{ok:false, msg}`.
 - **`refresh` (F5 global)** : `refreshProject` sur le projet sélectionné (même règle de 30 s) ; les autres projets suivent leur cadence.
 
 ### `forceClose` **[NEW]** et `forceCloseConfirm` **[NEW]**
