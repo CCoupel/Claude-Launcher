@@ -60,6 +60,7 @@ func TestCompanion444OperationsIdentiteSousUidReel(t *testing.T) {
 	e = Engine{b}
 	d := os.Getenv("FAKE_CC")
 	ccPut(t, d, ccHost(e), CompanionObjName(ccUID, e.B.Name), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.uid=3000-3000")
+	t.Cleanup(func() { attendFinKick(t, e) }) // la tâche de fond (kickCompanion) ne survit pas au test : elle écrirait dans le rappel d'audit d'un autre
 	if err := os.MkdirAll(filepath.Join(d, "space", ".claude"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -158,5 +159,18 @@ func TestCompanion444CompagnonSansLabelRepliPuisRecreationUnique(t *testing.T) {
 	}
 	if n := len(ccRuns(t, d)); n != 1 {
 		t.Errorf("2e passe : %d création(s) au total, aucune recréation de plus attendue (étiquetage unique)", n)
+	}
+}
+
+// attendFinKick : attend la fin de la création en tâche de fond du compagnon (kickCompanion), avec échéance.
+func attendFinKick(t *testing.T, e Engine) {
+	t.Helper()
+	c := e.supervisor()
+	for end := time.Now().Add(30 * time.Second); c.kicking.Load(); {
+		if time.Now().After(end) {
+			t.Error("tâche de fond du compagnon non terminée")
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
