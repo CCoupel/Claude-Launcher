@@ -763,7 +763,6 @@ function renderTree() {
 // v8.3.0 (#448) : ⟳ relit toutes les méta-données ; étapes start, ctr, git, github, resume, claude, display (session, tpl, usage retirées ; un id inconnu est affiché tel quel).
 const REFRESH_LABELS = { start: 'démarrage', ctr: 'conteneur / pod', git: 'git', github: 'GitHub', resume: 'conversation', claude: 'claude', display: 'affichage' };
 const REFRESH_IDS = ['start', 'ctr', 'git', 'github', 'resume', 'claude', 'display'];
-const REFRESH_MIN_MS = 30000; // P6 : 30 s minimum entre deux ⟳ d'un même projet
 const refreshBands = {};
 const refreshUntil = {}; // path → échéance (ms, horloge locale) posée par une réponse `code:"recent"`
 function agoText(readAt) { // « il y a N s / min / h / j » depuis des secondes Unix ; absent = jamais relu
@@ -772,10 +771,8 @@ function agoText(readAt) { // « il y a N s / min / h / j » depuis des secondes
   return 'relu il y a ' + (d < 60 ? d + ' s' : d < 3600 ? Math.round(d / 60) + ' min' : d < 86400 ? Math.round(d / 3600) + ' h' : Math.round(d / 86400) + ' j');
 }
 function refreshLeft(path) { // secondes restantes avant un nouveau ⟳ (0 = permis)
-  const r = rowOf(path);
-  let until = refreshUntil[path] || 0;
-  if (r && r.refreshedAt) until = Math.max(until, r.refreshedAt * 1000 + REFRESH_MIN_MS);
-  return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+  // échéance relative du serveur (`retryIn` de la ligne, ou de la réponse `recent`), comptée depuis la réception : jamais de comparaison d'horloges
+  return Math.max(0, Math.ceil(((refreshUntil[path] || 0) - Date.now()) / 1000));
 }
 function refreshCountdown(path) { const n = refreshLeft(path); return n > 0 ? ' — dans ' + n + ' s' : ''; }
 function refreshTick() { // une fois par seconde : grise / dégrise le bouton ⟳ de la carte et l'entrée du menu ouvert
@@ -3354,6 +3351,7 @@ function applyState(s) {
   notifyChanges(s);
   for (const p of reattachedTabs(S.snap, s)) call('termSync', { path: p }).catch(() => {});
   S.snap = s;
+  for (const r of s.rows || []) if (r.retryIn > 0) refreshUntil[r.path] = Date.now() + r.retryIn * 1000; // délai restant avant un nouveau ⟳ (P6)
   S.treeShift = treeShift(s.rows || [], onIdentity());
   attnSync();
   if (!S.cursor || (S.cursor !== 'new' && !s.rows.find((r) => r.path === S.cursor))) S.cursor = s.selected || (projectRows()[0] || {}).path || 'new';
