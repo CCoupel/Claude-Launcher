@@ -760,9 +760,40 @@ function renderTree() {
 // ── Rafraîchir un projet, bandeau d'étapes (#158) ───────────────────────────
 // Un bandeau par projet rafraîchi, en tête de ses cartes : une coche par étape de l'évènement `refresh`.
 // Fin sans erreur : il disparaît ; avec erreur : il reste en rouge jusqu'à × ou au rafraîchissement suivant.
-const REFRESH_LABELS = { start: 'démarrage', ctr: 'conteneur / pod', session: 'session', git: 'git', github: 'GitHub', tpl: 'template', usage: 'consommation' };
-const REFRESH_IDS = ['ctr', 'session', 'git', 'github', 'tpl', 'usage'];
+// v8.3.0 (#448) : ⟳ relit toutes les méta-données ; étapes start, ctr, git, github, resume, claude, display (session, tpl, usage retirées ; un id inconnu est affiché tel quel).
+const REFRESH_LABELS = { start: 'démarrage', ctr: 'conteneur / pod', git: 'git', github: 'GitHub', resume: 'conversation', claude: 'claude', display: 'affichage' };
+const REFRESH_IDS = ['start', 'ctr', 'git', 'github', 'resume', 'claude', 'display'];
+const REFRESH_MIN_MS = 30000; // P6 : 30 s minimum entre deux ⟳ d'un même projet
 const refreshBands = {};
+const refreshUntil = {}; // path → échéance (ms, horloge locale) posée par une réponse `code:"recent"`
+function agoText(readAt) { // « il y a N s / min / h / j » depuis des secondes Unix ; absent = jamais relu
+  if (!readAt) return 'jamais relu';
+  const d = Math.max(0, Math.round(Date.now() / 1000 - readAt));
+  return 'relu il y a ' + (d < 60 ? d + ' s' : d < 3600 ? Math.round(d / 60) + ' min' : d < 86400 ? Math.round(d / 3600) + ' h' : Math.round(d / 86400) + ' j');
+}
+function refreshLeft(path) { // secondes restantes avant un nouveau ⟳ (0 = permis)
+  const r = rowOf(path);
+  let until = refreshUntil[path] || 0;
+  if (r && r.refreshedAt) until = Math.max(until, r.refreshedAt * 1000 + REFRESH_MIN_MS);
+  return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+}
+function refreshCountdown(path) { const n = refreshLeft(path); return n > 0 ? ' — dans ' + n + ' s' : ''; }
+function refreshTick() { // une fois par seconde : grise / dégrise le bouton ⟳ de la carte et l'entrée du menu ouvert
+  const rf = $('cardrefresh'), c = S.cards;
+  if (rf && c && c.path) {
+    const n = refreshLeft(c.path), busy = !!(refreshBands[c.path] && !refreshBands[c.path].done);
+    rf.classList.toggle('dis', n > 0 && !busy);
+    rf.textContent = n > 0 && !busy ? '⟳ ' + n + ' s' : '⟳';
+    rf.title = n > 0 && !busy ? 'relu à l\'instant — à nouveau dans ' + n + ' s' : 'Rafraîchir (F5) — démarre le projet s\'il est arrêté';
+  }
+  const mi = document.querySelector('#ctxmenu [data-refresh]');
+  if (mi && mi.dataset.refresh) {
+    const n = refreshLeft(mi.dataset.refresh);
+    mi.classList.toggle('dis', n > 0);
+    mi.firstChild.textContent = '⟳ Rafraîchir' + (n > 0 ? ' (dans ' + n + ' s)' : '');
+  }
+}
+setInterval(refreshTick, 1000);
 function refreshBand(path) {
   const b = refreshBands[path];
   if (!b) return null;
@@ -775,9 +806,14 @@ function refreshBand(path) {
   for (const s of b.steps) {
     const ic = { ok: ['✓', 't-green'], run: ['⟳', 't-cyan'], err: ['✕', 't-red'] }[s.state] || ['·', 't-dim'];
     line.append(el('span', ic[1], ic[0]), el('span', '', ' ' + (REFRESH_LABELS[s.id] || s.id) + '  '));
+    if (s.state === 'err') { // dernière valeur gardée : cause et heure de la dernière lecture réussie
+      const why = 'non relu : ' + (s.msg || 'échec') + ' · ' + agoText(s.readAt);
+      line.append(el('span', 't-red', why + '  '));
+      d.title = (d.title ? d.title + '\n' : '') + (REFRESH_LABELS[s.id] || s.id) + ' — ' + why;
+    }
   }
   d.append(head, line);
-  if (err && b.msg) d.title = b.msg;
+  if (err && b.msg) d.title = b.msg + (d.title ? '\n' + d.title : '');
   return d;
 }
 function onRefresh(ev) {
@@ -793,6 +829,7 @@ function onRefresh(ev) {
 async function refreshProject(path) {
   const r0 = rowOf(path);
   { const why = projBlocked(r0); if (why) { projFlash(path, why); return; } }
+  { const n = refreshLeft(path); if (n > 0) { projFlash(path, 'relu à l\'instant — à nouveau dans ' + n + ' s'); return; } } // P6 : bouton grisé, aucun appel
   // bandeau posé avant l'appel : un évènement `done` arrivé avant le retour du call le remplace/l'efface correctement
   const prev = refreshBands[path];
   const usr = onIdentity(); // espace utilisateur : appel bloquant (démarrage, attente d'un exec, relecture) ; le core émet des évènements `refresh` start / ctr / git (pas session / github / tpl / usage)
@@ -808,11 +845,13 @@ async function refreshProject(path) {
     projFlash(path, r.msg || 'rafraîchissement impossible');
   } else if (r && r.ok === false) {
     if (prev) refreshBands[path] = prev; else delete refreshBands[path];
+    if (r.code === 'recent') { refreshUntil[path] = Date.now() + Math.max(1, Number(r.retryIn) || 1) * 1000; refreshTick(); } // relu trop récemment : décompte depuis `retryIn`
     { const ref = limitRefusal(r, 'refresh'); if (ref) { showLimitRefusal(ref, path); return; } }
     if (path === S.cursor) renderCards();
     projFlash(path, r.msg || 'rafraîchissement impossible');
   } else if (r && r.ok && Array.isArray(r.steps)) { // projet d'un utilisateur : réponse en fin d'appel (les évènements ont déjà mis le bandeau à jour) ; elle le retire et relit les cartes
     delete refreshBands[path];
+    refreshUntil[path] = Date.now() + REFRESH_MIN_MS; // en attendant `refreshedAt` de l'instantané suivant
     flashBrief((rowOf(path) || {}).name ? (rowOf(path).name + ' : ' + (r.started ? 'projet démarré, état relu' : 'état relu')) : 'projet rafraîchi', 4000);
     call('select', { path }).then((c) => onSelectReply(c, (x) => { delete cardsCache[path]; takeCards(x); })).catch(() => {});
   }
@@ -905,6 +944,7 @@ function renderCardsBase() {
     const rf = el('span', 'cardmenu cardrefresh', '⟳'); rf.id = 'cardrefresh'; rf.title = 'Rafraîchir (F5) — démarre le projet s\'il est arrêté'; // en permanence, quel que soit l'état du projet ; même action que F5 et le menu
     rf.onclick = (e) => { e.stopPropagation(); refreshProject(c.path); };
     pk.firstChild.append(rf, mb);
+    refreshTick();
   }
   // Milestone
   const m = c.milestone;
@@ -1359,7 +1399,7 @@ function showProjectMenu(path, x, y) {
   const it = (label, key, fn, dis) => {
     const d = el('div', dis ? 'dis' : '', label);
     if (key) d.appendChild(el('span', 'k', key));
-    if (!dis) d.onclick = (e) => { e.stopPropagation(); closeCtx(); fn(); };
+    d.onclick = (e) => { e.stopPropagation(); if (d.classList.contains('dis')) return; closeCtx(); fn(); }; // grisé puis dégrisé par le décompte : garde à l'appel
     m.appendChild(d);
     return d;
   };
@@ -1378,7 +1418,7 @@ function showProjectMenu(path, x, y) {
   it('Ouvrir', 'Entrée', () => openProject(path));
   // Fermer : selon l'état de la ligne (ouvert ou pastille autre que ○), plus selon la présence d'un onglet (#158)
   it('Fermer', 'Suppr', () => askClose(path), !(r.open || (r.dot && r.dot.icon && r.dot.icon !== '○')));
-  it('⟳ Rafraîchir', 'F5', () => refreshProject(path), !!r.refreshing);
+  { const n = refreshLeft(path), d = it('⟳ Rafraîchir' + (n > 0 ? ' (dans ' + n + ' s)' : ''), 'F5', () => refreshProject(path), !!r.refreshing || n > 0); d.dataset.refresh = path; }
   it('Forcer la fermeture…', '', () => askForceClose(path), !r.canForce);
   m.appendChild(el('hr'));
   const mv = moveMenuState(r); // #216 : projet ouvert = grisé (les autres blocages restent dans le dialogue)
