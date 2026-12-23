@@ -851,7 +851,6 @@ async function refreshProject(path) {
     projFlash(path, r.msg || 'rafraîchissement impossible');
   } else if (r && r.ok && Array.isArray(r.steps)) { // projet d'un utilisateur : réponse en fin d'appel (les évènements ont déjà mis le bandeau à jour) ; elle le retire et relit les cartes
     delete refreshBands[path];
-    refreshUntil[path] = Date.now() + REFRESH_MIN_MS; // en attendant `refreshedAt` de l'instantané suivant
     flashBrief((rowOf(path) || {}).name ? (rowOf(path).name + ' : ' + (r.started ? 'projet démarré, état relu' : 'état relu')) : 'projet rafraîchi', 4000);
     call('select', { path }).then((c) => onSelectReply(c, (x) => { delete cardsCache[path]; takeCards(x); })).catch(() => {});
   }
