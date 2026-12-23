@@ -1233,13 +1233,15 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 	userRefreshHook()
 	if bn, cat, name, perr := core.ParseUserProjectID(id); perr == nil && bn == core.HostBackendName {
 		if _, ok := u.hostFiles(); ok {
-			ran = true
-			return u.hostRefresh(id, cat, name)
+			res, herr := u.hostRefresh(id, cat, name)
+			if m, ok := res.(map[string]any); ok && m["ok"] == true { // un refus (projet introuvable) n'a rien relu : pas de verrou de 30 s
+				ran = true
+			}
+			return res, herr
 		}
 	}
 	e, p, bk, found, err := u.findProject(id)
 	if err != nil {
-		ran = true
 		tr := u.newRefreshTrack(id) // la lecture du backend a échoué : l'étape ctr le dit (avec la date de la dernière lecture réussie), les suivantes ne sont pas lues
 		msg := "backend injoignable : le projet n'a pas pu être relu"
 		tr.err(stepCtr, msg)
@@ -1249,7 +1251,6 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 	if !found {
 		if bn, _, _, perr := core.ParseUserProjectID(id); perr == nil { // lecture du backend en échec (≠ projet absent) : l'étape ctr le dit, daté
 			if ds, _ := u.discoverCached(); ds[bn] != nil && ds[bn].err != nil {
-				ran = true
 				tr := u.newRefreshTrack(id)
 				msg := "backend injoignable : le projet n'a pas pu être relu"
 				tr.err(stepCtr, msg)
@@ -1275,6 +1276,9 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 	started := false
 	steps := []string{}
 	fail := func(step, phase, msg string) (any, error) {
+		if step == stepCtr && !started {
+			ran = false // rien n'a pu être relu : pas de verrou de 30 s, l'utilisateur réessaie au retour du backend
+		}
 		tr.err(step, msg)
 		tr.finish(msg)
 		u.invalidate()

@@ -81,6 +81,7 @@ type refreshTrack struct {
 	id   string
 	mu   sync.Mutex
 	st   []RefreshStep
+	fin  bool // finish() a émis done:true : plus aucun évènement ni changement d'étape ensuite (goroutines de lecture tardives)
 	emit func(RefreshEvent)
 }
 
@@ -113,7 +114,7 @@ func (t *refreshTrack) flush(done bool, msg string) {
 func (t *refreshTrack) run(step string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if i := t.idx(step); i >= 0 {
+	if i := t.idx(step); i >= 0 && !t.fin {
 		t.st[i].State, t.st[i].Msg = "run", ""
 		t.flush(false, "")
 	}
@@ -125,7 +126,7 @@ func (t *refreshTrack) ok(step, note string) {
 	t.u.noteRead(t.id, step, now)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if i := t.idx(step); i >= 0 {
+	if i := t.idx(step); i >= 0 && !t.fin {
 		t.st[i].State, t.st[i].Msg, t.st[i].ReadAt = "ok", note, now.Unix()
 		t.flush(false, "")
 	}
@@ -136,7 +137,7 @@ func (t *refreshTrack) err(step, msg string) {
 	last := t.u.lastRead(t.id, step)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if i := t.idx(step); i >= 0 {
+	if i := t.idx(step); i >= 0 && !t.fin {
 		t.st[i].State, t.st[i].Msg, t.st[i].ReadAt = "err", msg, 0
 		if !last.IsZero() {
 			t.st[i].ReadAt = last.Unix()
@@ -152,6 +153,11 @@ func (t *refreshTrack) finish(msg string) (errs int) {
 		why = msg
 	}
 	t.mu.Lock()
+	if t.fin {
+		t.mu.Unlock()
+		return 0
+	}
+	t.fin = true
 	for i := range t.st {
 		if t.st[i].State == "wait" || t.st[i].State == "run" {
 			last := t.u.lastRead(t.id, t.st[i].ID)
