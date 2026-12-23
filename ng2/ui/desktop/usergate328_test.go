@@ -328,17 +328,21 @@ func TestRefresh337ArreteAttendLeConteneur(t *testing.T) {
 		}
 	}
 	last, _ := evs[len(evs)-1]["data"].(map[string]any)
-	if last["done"] != true || strings.Contains(fmt.Sprint(last["steps"]), "err") {
-		t.Errorf("dernier évènement : done:true sans erreur attendu : %v", last)
-	}
+	// #448 : étapes du contrat réaligné ; les étapes start, ctr, git (ce que ce test fige) finissent ok — resume/claude/display relèvent d'autres sources (faux docker sans conversation)
 	ids := []string{}
-	if st, _ := last["steps"].([]any); true {
-		for _, x := range st {
-			ids = append(ids, fmt.Sprint(x.(map[string]any)["id"]))
+	st, _ := last["steps"].([]any)
+	for _, x := range st {
+		m := x.(map[string]any)
+		ids = append(ids, fmt.Sprint(m["id"]))
+		if id := m["id"]; (id == "start" || id == "ctr" || id == "git") && m["state"] != "ok" {
+			t.Errorf("étape %v = %v, ok attendu : %v", id, m["state"], last)
 		}
 	}
-	if fmt.Sprint(ids) != "[start ctr git]" {
-		t.Errorf("étapes = %v, attendu [start ctr git]", ids)
+	if last["done"] != true {
+		t.Errorf("dernier évènement : done:true attendu : %v", last)
+	}
+	if fmt.Sprint(ids) != fmt.Sprint(refreshStepOrder) {
+		t.Errorf("étapes = %v, attendu %v", ids, refreshStepOrder)
 	}
 }
 
@@ -409,7 +413,7 @@ func TestRefresh337EtatNonRelu(t *testing.T) {
 	alice, ca := u.stream(t, "alice")
 	defer ca()
 	r := u.do(t, "alice", "refreshProject", map[string]any{"path": p4})
-	if r["ok"] != true || r["warning"] != "état du projet non relu (voir le journal du launcher)" {
+	if r["ok"] != true || r["warning"] != "certaines méta-données n'ont pas pu être relues" {
 		t.Fatalf("ok:true + warning fixe attendus : %v\njournal : %s\nappels :\n%s", r, jr.String(), u.calls())
 	}
 	evs := alice.named("refresh")

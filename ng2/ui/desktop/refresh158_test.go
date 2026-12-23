@@ -21,8 +21,6 @@ import (
 // et fermeture forcée (#158) » (intitulée ainsi dans le contrat ; c'est le LOT-2 du plan).
 // Tests isolés : projets factices, faux claude, tmux isolé (TMUX_TMPDIR dédié), jamais de vrai projet.
 
-var refreshStepIDs = []string{"ctr", "session", "git", "github", "tpl", "usage"}
-
 func rawPath(p string) json.RawMessage {
 	b, _ := json.Marshal(map[string]string{"path": p}) // jamais concaténé : un chemin Windows contient des « \ »
 	return b
@@ -63,8 +61,8 @@ func stepStates(t *testing.T, e map[string]any) map[string]string {
 		m[id] = st
 		order = append(order, id)
 	}
-	if len(order) > 0 && strings.Join(order, ",") != strings.Join(refreshStepIDs, ",") {
-		t.Errorf("étapes %v, attendu %v (dans cet ordre)", order, refreshStepIDs)
+	if len(order) > 0 && strings.Join(order, ",") != strings.Join(refreshStepOrder, ",") {
+		t.Errorf("étapes %v, attendu %v (dans cet ordre)", order, refreshStepOrder)
 	}
 	return m
 }

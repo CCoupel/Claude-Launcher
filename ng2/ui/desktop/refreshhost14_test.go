@@ -139,7 +139,9 @@ func TestRefreshHoteGitLentTermineEtUnSeulALaFois14(t *testing.T) {
 	if d := time.Since(t0); d > 35*time.Second {
 		t.Errorf("done après %v : F5 bloqué par un git lent", d.Round(time.Second))
 	}
-	// l'opération terminée, un nouveau F5 est accepté
+	// l'opération terminée, un nouveau F5 est accepté (le délai de 30 s entre deux ⟳, #448, est ramené à quelques ms)
+	defer userRefreshMin.set(20 * time.Millisecond)()
+	time.Sleep(50 * time.Millisecond)
 	if res := dispatchJSON(t, f.a, "refreshProject", map[string]any{"path": f.id}); res["ok"] != true {
 		t.Errorf("F5 refusé après la fin du précédent : %v", res)
 	}
