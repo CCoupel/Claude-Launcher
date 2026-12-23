@@ -64,26 +64,46 @@ func TestHotfix444FichiersProjetNonMigreUidDesireDifferent(t *testing.T) {
 	}
 }
 
-// Uid de l'objet illisible : refus nommé, jamais un repli silencieux sur l'uid désiré (I1).
+// Uid de l'objet illisible (moteur injoignable : ni lecture de l'objet, ni listage) : refus nommé, jamais un repli silencieux sur l'uid désiré (I1).
 func TestHotfix444UidIllisibleRefusNomme(t *testing.T) {
 	e, applied, d := h444Engine(t)
-	h444Project(t, e, d, "perso", "p", "running", applied)
+	h444Project(t, e, d, "perso", "illisible", "running", applied)
 	if err := e.EnsureCompanion(ccCtx(t)); err != nil {
 		t.Fatal(err)
 	}
 	execUIDFallbackForTests = false
 	defer func() { execUIDFallbackForTests = true }()
-	if err := os.Remove(filepath.Join(d, "h", strings.Map(func(r rune) rune {
+	// le moteur devient injoignable : l'objet existe mais son uid ne peut être lu, et son absence ne peut être établie
+	if err := os.WriteFile(filepath.Join(d, "down"), []byte(ccHost(e)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.Files().Read(ccCtx(t), "perso", "illisible", "note.txt")
+	if err == nil || !strings.Contains(err.Error(), "illisible") {
+		t.Errorf("uid appliqué illisible : refus nommé « illisible » attendu, vu %v", err)
+	}
+}
+
+// Objet absent (dossier sans conteneur) : ce n'est PAS « illisible » — rien n'est appliqué, l'uid désiré s'applique (contrat v8.2.5) : jamais le refus « illisible ».
+func TestHotfix444ObjetAbsentUidDesire(t *testing.T) {
+	e, applied, d := h444Engine(t)
+	h444Project(t, e, d, "perso", "sansobjet", "running", applied)
+	if err := e.EnsureCompanion(ccCtx(t)); err != nil {
+		t.Fatal(err)
+	}
+	execUIDFallbackForTests = false
+	defer func() { execUIDFallbackForTests = true }()
+	hs := strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
 			return r
 		}
 		return '_'
-	}, ccHost(e)), UserObjName(ccUID, "perso", "p"))); err != nil {
+	}, ccHost(e))
+	if err := os.Remove(filepath.Join(d, "h", hs, UserObjName(ccUID, "perso", "sansobjet"))); err != nil {
 		t.Fatal(err)
 	}
-	_, err := e.Files().Read(ccCtx(t), "perso", "p", "note.txt")
-	if err == nil || !strings.Contains(err.Error(), "illisible") {
-		t.Errorf("uid appliqué illisible : refus nommé attendu, vu %v", err)
+	_, err := e.Files().Read(ccCtx(t), "perso", "sansobjet", "note.txt")
+	if err != nil && strings.Contains(err.Error(), "illisible") {
+		t.Errorf("objet absent : l'uid désiré s'applique, jamais le refus « illisible » ; vu %v", err)
 	}
 }
 
