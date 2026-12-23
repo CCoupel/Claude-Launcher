@@ -101,9 +101,17 @@ func TestHotfix444ObjetAbsentUidDesire(t *testing.T) {
 	if err := os.Remove(filepath.Join(d, "h", hs, UserObjName(ccUID, "perso", "sansobjet"))); err != nil {
 		t.Fatal(err)
 	}
+	_ = os.Remove(filepath.Join(d, "exec.log")) // seules les exec de cette lecture comptent
 	_, err := e.Files().Read(ccCtx(t), "perso", "sansobjet", "note.txt")
 	if err != nil && strings.Contains(err.Error(), "illisible") {
 		t.Errorf("objet absent : l'uid désiré s'applique, jamais le refus « illisible » ; vu %v", err)
+	}
+	// l'exec est parti sous l'uid DÉSIRÉ (le résultat de la garde du dossier, propriétaire = uid appliqué, n'est pas l'objet de ce test)
+	log, _ := os.ReadFile(filepath.Join(d, "exec.log"))
+	want := "-u=" + strconv.FormatInt(applied+1000, 10) + ":" + strconv.FormatInt(applied+1000, 10)
+	bad := "-u=" + strconv.FormatInt(applied, 10) + ":"
+	if !strings.Contains(string(log), want) || strings.Contains(string(log), bad) {
+		t.Errorf("objet absent : exec sous l'uid désiré %s attendu, jamais l'uid appliqué (%s) :\n%s", want, bad, log)
 	}
 }
 
