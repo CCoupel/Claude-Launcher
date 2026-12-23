@@ -789,7 +789,7 @@ function refreshTick() { // une fois par seconde : grise / dégrise le bouton �
   const mi = document.querySelector('#ctxmenu [data-refresh]');
   if (mi && mi.dataset.refresh) {
     const n = refreshLeft(mi.dataset.refresh);
-    mi.classList.toggle('dis', n > 0);
+    mi.classList.toggle('dis', n > 0 || !!(rowOf(mi.dataset.refresh) || {}).refreshing);
     mi.firstChild.textContent = '⟳ Rafraîchir' + (n > 0 ? ' (dans ' + n + ' s)' : '');
   }
 }
@@ -833,11 +833,19 @@ async function refreshProject(path) {
   // bandeau posé avant l'appel : un évènement `done` arrivé avant le retour du call le remplace/l'efface correctement
   const prev = refreshBands[path];
   const usr = onIdentity(); // espace utilisateur : appel bloquant (démarrage, attente d'un exec, relecture) ; le core émet des évènements `refresh` start / ctr / git (pas session / github / tpl / usage)
-  const ids = usr ? (r0 && r0.stopped ? ['start', 'ctr', 'git'] : ['ctr', 'git']) : (r0 && r0.stopped ? ['start'].concat(REFRESH_IDS) : REFRESH_IDS); // projet arrêté : étape « démarrage » en tête
+  const ids = usr ? (r0 && r0.stopped ? ['start', 'ctr', 'git'] : ['ctr', 'git']) : REFRESH_IDS; // `start` fait partie des ids (hôte : ok d'office)
   refreshBands[path] = { name: r0 ? r0.name : '', steps: ids.map((id, i) => ({ id, state: usr && i === 0 ? 'run' : 'wait' })), done: false, msg: '' };
   if (path === S.cursor) renderCards();
   let r;
   try { r = await call('refreshProject', { path }); } catch (e) { r = { ok: false, msg: e.message }; }
+  const got = refreshBands[path], kept = !!(got && got.done && got.steps.some((x) => x.state === 'err')); // bandeau `done` avec `err` posé par l'évènement : daté (msg, readAt), jamais supprimé ni recréé ici (#448)
+  if (kept && r && (r.ok === false || (r.ok && Array.isArray(r.steps)))) {
+    if (r.code === 'recent') { refreshUntil[path] = Date.now() + Math.max(1, Number(r.retryIn) || 1) * 1000; refreshTick(); }
+    if (path === S.cursor) renderCards();
+    if (r.ok === false) projFlash(path, r.msg || 'rafraîchissement impossible');
+    else call('select', { path }).then((c) => onSelectReply(c, (x) => { delete cardsCache[path]; takeCards(x); })).catch(() => {});
+    return;
+  }
   if (r && r.ok === false && usr && Array.isArray(r.steps)) { // échec nommé : le bandeau reste, en rouge, sur l'étape en défaut (× pour le fermer)
     const done = new Set((r.steps || []).map((x) => (x === 'wait' ? 'ctr' : x === 'state' ? 'git' : x))), bad = r.phase === 'state' || r.phase === 'git' ? 'git' : (r.phase === 'start' ? 'start' : 'ctr'); // évènements : start (si arrêté), ctr (le conteneur répond), git (état relu)
     refreshBands[path] = { name: r0 ? r0.name : '', steps: ids.map((id) => ({ id, state: id === bad ? 'err' : (done.has(id) ? 'ok' : 'wait') })), done: true, msg: r.msg || 'rafraîchissement impossible' };
