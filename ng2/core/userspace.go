@@ -275,7 +275,11 @@ func k8sFieldsOK(c BackendConf) *OwnBackendsRefused {
 	}
 	for _, f := range []struct{ name, v string }{{"namespace", c.Namespace}, {"pvc", c.PVC}} {
 		if f.v == "" {
-			return &OwnBackendsRefused{Cause: fmt.Errorf("backend « %s » : %s obligatoire (backend k8s) — backends propres désactivés jusqu'à correction", shortName(c.Name), f.name), Backend: c.Name, Field: f.name}
+			hint := ""
+			if f.name == "pvc" { // « volumes » (liste de montages) ne tient pas lieu de pvc (précision utilisateur, #445)
+				hint = " — « volumes » ne remplace pas pvc"
+			}
+			return &OwnBackendsRefused{Cause: fmt.Errorf("backend « %s » : %s obligatoire (backend k8s)%s — backends propres désactivés jusqu'à correction", shortName(c.Name), f.name, hint), Backend: c.Name, Field: f.name}
 		}
 	}
 	return nil

@@ -100,6 +100,7 @@ func TestBackends445K8sIncompletRefusEnBloc(t *testing.T) {
 	cas := []struct{ nom, k8s, champ string }{
 		{"sans namespace", `"type": "k8s", "pvc": "pvc-1", "kubeconfig": true`, "namespace"},
 		{"sans pvc", `"type": "k8s", "namespace": "ns", "kubeconfig": true`, "pvc"},
+		{"volumes sans pvc (volumes ne remplace pas pvc)", `"type": "k8s", "namespace": "ns", "volumes": {"/space": "pvc-x"}, "kubeconfig": true`, "pvc"},
 	}
 	for _, role := range []struct {
 		nom   string
@@ -376,5 +377,29 @@ func TestBackends445LectureUniqueRemplaceEntreDeuxLectures(t *testing.T) {
 		if b.usr.RunAs.UID != want[b.Name] {
 			t.Fatalf("itération %d : backend %q (fichier %s) mais uid de U = %d : deux lectures de backends.json (lecture unique attendue)", i, b.Name, b.Name, b.usr.RunAs.UID)
 		}
+	}
+}
+
+// « volumes » ne remplace pas « pvc » : à l'enregistrement, un backend k8s avec namespace et volumes mais sans pvc est refusé, pvc nommé (admin ; l'utilisateur n'a pas « volumes » dans sa liste blanche : son refus peut aussi le citer).
+func TestBackends445ValidateBackendsVolumesNeRemplacePasPvc(t *testing.T) {
+	content := []byte(`{"backends": {"fautif": {"type": "k8s", "namespace": "ns", "volumes": {"/space": "pvc-x"}, "kubeconfig": true}}}`)
+	for _, role := range []struct {
+		nom   string
+		id    string
+		admin bool
+	}{{"admin", p445Admin, true}, {"utilisateur", p445User, false}} {
+		t.Run(role.nom, func(t *testing.T) {
+			sp := h445Identity(t, role.id, role.admin, "")
+			var msgs []string
+			for _, p := range sp.ValidateBackends(content) {
+				if p.Severity == SevError {
+					msgs = append(msgs, p.Message)
+				}
+			}
+			all := strings.Join(msgs, " | ")
+			if !strings.Contains(all, "fautif") || !strings.Contains(all, "pvc") || !strings.Contains(all, "obligatoire") {
+				t.Errorf("refus « pvc obligatoire » nommant le backend attendu, vu %v", msgs)
+			}
+		})
 	}
 }
