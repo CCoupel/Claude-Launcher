@@ -348,7 +348,7 @@ func (e Engine) companionEngine() (eng Engine, found bool, down map[string]error
 
 // readMarks : marqueurs du compagnon en marche (ready, phase, tools-missing, prereq-missing), lus par UN exec sous l'uid du backend.
 func (e Engine) readMarks(ctx context.Context) (ready bool, phase, tools, prereq string, err error) {
-	uid, gid := e.B.runAs()
+	uid, gid := UserRunAs() // #444 : lecture seule d'un dossier lisible de tous (0755) ; jamais l'uid désiré, qui peut changer sans recréer le compagnon
 	src := `K="${CL_MARK:-` + companionMarkDir + `}"; [ -f "$K/ready" ] && echo ready; for f in phase tools-missing prereq-missing; do [ -f "$K/$f" ] && printf '%s=%s\n' "$f" "$(head -c 200 "$K/$f")"; done; true`
 	b, rerr := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.companionExecArgv(uid, gid, false, "sh", "-c", src)), 1024)
 	if rerr != nil {
