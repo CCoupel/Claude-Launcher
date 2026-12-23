@@ -50,14 +50,56 @@ type companion struct {
 	mu        sync.Mutex
 	state     CompanionState
 	known     bool
-	setAt     time.Time // dernière pose de l'état (relecture récente : companionFresh)
-	staleKey  string    // ancien site dont la suppression échoue : dernier (site|cause) audité (un même échec n'est consigné qu'une fois)
-	staleFrom time.Time // premier échec de cette série (abandon après companionStaleMax)
-	lastErr   string    // dernier échec de création audité (un même échec n'est consigné qu'une fois, pas à chaque passe)
-	retryStep int       // outils standard : 1 → 2 → 4 → 8 → 16 → 30 min
-	nextRetry time.Time // prochain nouvel essai des outils (zéro : aucun en attente)
-	cfgKick   bool      // la configuration vient de changer (ResetCompanionRetry) : une recréation auto est tracée « config » (sinon « obsolete »)
-	host      string    // pool : serveur du compagnon (adresse), appris à la dernière lecture
+	setAt     time.Time   // dernière pose de l'état (relecture récente : companionFresh)
+	staleKey  string      // ancien site dont la suppression échoue : dernier (site|cause) audité (un même échec n'est consigné qu'une fois)
+	staleFrom time.Time   // premier échec de cette série (abandon après companionStaleMax)
+	lastErr   string      // dernier échec de création audité (un même échec n'est consigné qu'une fois, pas à chaque passe)
+	retryStep int         // outils standard : 1 → 2 → 4 → 8 → 16 → 30 min
+	nextRetry time.Time   // prochain nouvel essai des outils (zéro : aucun en attente)
+	cfgKick   bool        // la configuration vient de changer (ResetCompanionRetry) : une recréation auto est tracée « config » (sinon « obsolete »)
+	host      string      // pool : serveur du compagnon (adresse), appris à la dernière lecture
+	recreated []time.Time // #444 : recréations automatiques « obsolete » de la dernière heure (plafond companionRecreateMax)
+	loopOn    bool        // #444 : plafond atteint — état d'erreur « loop » tant qu'une définition obsolète persiste
+}
+
+// Plafond (#444) : au plus companionRecreateMax recréations automatiques « obsolete » par heure et par compagnon ; au-delà, état d'erreur nommé « loop », plus aucune recréation automatique.
+const (
+	companionRecreateMax    = 3
+	companionRecreateWindow = time.Hour
+)
+
+// errCompanionLoop : le compagnon est jugé obsolète à répétition (plafond de recréations atteint).
+var errCompanionLoop = errors.New("compagnon recréé en boucle : recréations automatiques suspendues (plafond de 3 par heure atteint) — vérifie les deux définitions dans l'audit, puis « Recréer »")
+
+// recreateAllowed : enregistre une recréation automatique « obsolete » ; faux (plafond atteint, rien n'est enregistré) : état « loop » posé, audité une seule fois par série. Une passe « config » (la configuration
+// vient de changer) ne compte pas.
+func (e Engine) recreateAllowed(c *companion, def string) bool {
+	c.mu.Lock()
+	if c.cfgKick {
+		c.mu.Unlock()
+		return true
+	}
+	now := time.Now()
+	keep := c.recreated[:0]
+	for _, t := range c.recreated {
+		if now.Sub(t) < companionRecreateWindow {
+			keep = append(keep, t)
+		}
+	}
+	c.recreated = keep
+	if len(c.recreated) >= companionRecreateMax {
+		first := !c.loopOn
+		c.loopOn = true
+		c.mu.Unlock()
+		if first {
+			companionAudit(e, "backend.companion.error", map[string]string{"kind": "loop", "msg": errCompanionLoop.Error(), "old": def, "new": e.companionDef(e.companionImage())})
+		}
+		return false
+	}
+	c.recreated = append(c.recreated, now)
+	c.loopOn = false
+	c.mu.Unlock()
+	return true
 }
 
 var companions = struct {
@@ -411,6 +453,12 @@ func (e Engine) RefreshCompanionState(ctx context.Context) CompanionState {
 	if e.B.IsPool() {
 		st.Machine = e.B.machine(eng.B.Host)
 	}
+	c.mu.Lock()
+	loop := c.loopOn
+	c.mu.Unlock()
+	if loop && st.Kind == "running" { // #444 : plafond de recréations atteint — état d'erreur nommé, le compagnon en marche reste utilisable
+		st.Kind, st.ErrKind, st.Msg = "error", "loop", errCompanionLoop.Error()
+	}
 	return c.set(st)
 }
 
@@ -585,11 +633,18 @@ func (e Engine) ensureLocked(ctx context.Context, c *companion) error {
 			return ErrCompanionNewer
 		}
 		if e.companionObsolete(obj.Def, im) || obj.renamed(e.CompanionName()) { // définition obsolète, ancien nom (cl-<h8>-files) ou doublon : remplacé, jamais deux compagnons pour un utilisateur × backend
+			if !e.recreateAllowed(c, obj.Def) { // #444 : jamais de boucle de recréation
+				e.RefreshCompanionState(ctx)
+				return errCompanionLoop
+			}
 			if rerr := e.recreateLocked(ctx, c, true); rerr != nil {
 				return rerr
 			}
 			break
 		}
+		c.mu.Lock()
+		c.loopOn = false // définition à jour : plus de série en cours
+		c.mu.Unlock()
 		if !obj.Running {
 			if serr := eng.startCompanion(ctx, obj.Name); serr != nil {
 				return serr
@@ -642,6 +697,7 @@ func (e Engine) recreateBody(ctx context.Context, c *companion, cause string) er
 	if err != nil {
 		return err
 	}
+	oldDef := ""
 	if found {
 		var names []string // jamais de repli « par nom » : un inspect en échec est une erreur nommée (rien n'est supprimé), seul « absent » (réponse définitive) n'a rien à retirer
 		obj, ierr := eng.companionInspect()
@@ -649,6 +705,7 @@ func (e Engine) recreateBody(ctx context.Context, c *companion, cause string) er
 			return ierr
 		}
 		if ierr == nil {
+			oldDef = obj.Def
 			if n, ok := companionDefSchema(obj.Def); ok && n > CompanionSchema {
 				c.set(CompanionState{Kind: "error", ErrKind: "newer", Msg: ErrCompanionNewer.Error()})
 				return ErrCompanionNewer
@@ -667,6 +724,9 @@ func (e Engine) recreateBody(ctx context.Context, c *companion, cause string) er
 	}
 	c.mu.Lock()
 	c.retryStep, c.nextRetry = 0, time.Time{}
+	if cause == "" { // « Recréer » manuel : le décompte repart de zéro (#444)
+		c.recreated, c.loopOn = nil, false
+	}
 	c.mu.Unlock()
 	if cerr := eng.createCompanion(ctx, im); cerr != nil {
 		e.companionCreateFailed(c, cerr, im)
@@ -675,6 +735,11 @@ func (e Engine) recreateBody(ctx context.Context, c *companion, cause string) er
 	var f map[string]string
 	if cause != "" {
 		f = map[string]string{"cause": cause}
+		if cause == "obsolete" { // #444 : de quoi comprendre une recréation répétée — définition relue, définition calculée, uid:gid et d'où il vient
+			uid, gid := e.B.runAs()
+			f["old"], f["new"] = oldDef, e.companionDef(im)
+			f["run_as"], f["src"] = fmt.Sprintf("%d:%d", uid, gid), e.B.RunAsSource()
+		}
 	}
 	companionAudit(e, "backend.companion.recreate", f)
 	e.RefreshCompanionState(ctx)
@@ -703,6 +768,7 @@ func (e Engine) ResetCompanionRetry() {
 	c.mu.Lock()
 	c.retryStep, c.nextRetry = 0, time.Time{}
 	c.cfgKick = true
+	c.recreated, c.loopOn = nil, false // une modification de configuration relance le décompte (#444)
 	c.lastErr, c.staleKey, c.staleFrom = "", "", time.Time{}
 	c.mu.Unlock()
 }

@@ -55,7 +55,10 @@ func (f companionFiles) Snapshot(ctx context.Context, cat, proj string) (Project
 	if err := f.E.companionUsable(ctx); err != nil {
 		return ProjectSnapshot{}, err
 	}
-	uid, gid := f.E.B.runAs()
+	uid, gid, uerr := f.E.companionUID(cat, proj)
+	if uerr != nil {
+		return ProjectSnapshot{}, uerr
+	}
 	out, err := f.E.companionExecArgs(ctx, int(uid), int(gid), cat, proj, nil, snapScript)
 	if err != nil {
 		return ProjectSnapshot{}, errors.New("lecture du projet impossible")

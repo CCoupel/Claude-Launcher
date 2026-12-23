@@ -51,7 +51,10 @@ func (f companionFiles) Open(ctx context.Context, cat, proj, rel string, off, n 
 	if err := f.E.companionUsable(ctx); err != nil {
 		return nil, 0, err // compagnon indisponible : refus nommé, jamais de lecture de repli
 	}
-	uid, gid := f.E.B.runAs()
+	uid, gid, uerr := f.E.companionUID(cat, proj)
+	if uerr != nil {
+		return nil, 0, uerr
+	}
 	out, err := f.E.companionExecArgs(ctx, int(uid), int(gid), cat, proj, nil, companionOpenStatSrc, rel)
 	if errors.Is(err, errCompanionNoProject) {
 		return nil, 0, fs.ErrNotExist
@@ -175,7 +178,10 @@ func (f companionFiles) Move(ctx context.Context, cat, proj, newCat, newProj str
 		return err
 	}
 	defer unlock()
-	uid, gid := f.E.B.runAs()
+	uid, gid, uerr := f.E.companionUID(cat, proj)
+	if uerr != nil {
+		return uerr
+	}
 	const src = `d="$2"; nd="$3"
 [ ! -e "$nd" ] && [ ! -L "$nd" ] || exit 6
 [ ! -L "$d" ] || exit 4
