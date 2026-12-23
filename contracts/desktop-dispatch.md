@@ -439,6 +439,8 @@ Remplace la liste d'étapes et la règle de cache ci-dessus (arguments, évènem
   projet** et pour toutes les étapes ; les relectures à cadence (fond) ne sont pas concernées.
 - La ligne du projet de l'instantané porte `refreshedAt` (secondes Unix, fin du dernier ⟳, absent sinon) : le frontend grise
   le bouton ⟳ et l'entrée de menu pendant 30 s et affiche le décompte.
+  Elle porte aussi `retryIn` (secondes restantes avant un nouveau ⟳, durée **relative** : le client décompte depuis la réception de
+  l'instantané, sans comparer son horloge à celle du serveur ; absent ou 0 une fois le délai écoulé). `refreshedAt` est conservé.
 - **Délai imposé par GitHub** (403/429 de quota, `Retry-After` / `X-RateLimit-Reset`) : `github` = `err`, `msg`
   « quota GitHub : nouvel essai possible vers HH:MM ».
 - Délai total toujours 30 s ; étape non finie à l'échéance → `err` daté.

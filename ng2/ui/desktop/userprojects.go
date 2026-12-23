@@ -488,6 +488,7 @@ func (u *userSpace) rows() []userRow {
 			r.Refreshing = u.isRefreshing(id)
 			if at := u.refreshedAt(id); !at.IsZero() {
 				r.RefreshedAt = at.Unix()
+				r.RetryIn, _, _ = u.recentRefresh(id, time.Now())
 			}
 			if bn := u.legacyAssignment(b.Name, p.Category, p.Project); bn != "" { // affectation v7 : ligne marquée (même composant que les autres états), ouverture refusée
 				msg := legacyAssignmentMsg(bn)

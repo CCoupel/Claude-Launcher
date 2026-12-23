@@ -883,6 +883,7 @@ type Row struct {
 	Closing string           `json:"closing,omitempty"`
 	// #158 : rafraîchissement du projet en cours ; fermeture forcée proposable
 	Refreshing  bool  `json:"refreshing,omitempty"`
+	RetryIn     int   `json:"retryIn,omitempty"`     // secondes restantes avant un nouveau ⟳ (durée relative : pas de comparaison d'horloges), absent une fois écoulé (#448)
 	RefreshedAt int64 `json:"refreshedAt,omitempty"` // fin du dernier ⟳ (secondes Unix) : le frontend grise ⟳ pendant userRefreshMin (#448)
 	CanForce    bool  `json:"canForce,omitempty"`
 	// Attention : le teamleader du projet attend une réponse (#223, contracts/attention.md)
