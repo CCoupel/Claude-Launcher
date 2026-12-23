@@ -21,7 +21,7 @@ Décision utilisateur (2026-11-17) : la QUALIF du cluster ne touche **jamais** l
 | `backends.yaml` | celui de la racine de QUALIF (ci-dessous) | le réel, inchangé |
 | Nom de hub | `cluster-qualif` | `cluster` |
 | Nom d'accès | `https://launcher-qualif.local` (mDNS, domaine `.local`) | `https://launcher.local` |
-| Compte helm | `PRIVATE/QUALIF/kubeconfig` (administrateur, risque accepté) | `PRIVATE/PROD/kubeconfig` (idem) |
+| Compte helm | `PRIVATE/GLOBAL/kubeconfig` (administrateur, risque accepté ; `QUALIF_KUBECONFIG`) | `PRIVATE/PROD/kubeconfig` (idem) |
 | Émetteur | `claude-launcher-ca` (CA interne, `PRIVATE/QUALIF/values-local.yaml`) | idem (`PRIVATE/PROD/values-local.yaml`) |
 
 > **En cluster, le contexte de TOUS les backends `k8s` est ignoré** (ServiceAccount du pod, namespace déclaré) : un backend
