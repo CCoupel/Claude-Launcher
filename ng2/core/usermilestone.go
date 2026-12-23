@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -61,6 +62,32 @@ func ParseGithubRepo(origin string) (owner, repo string, ok bool) {
 	return p[0], p[1], true
 }
 
+// GhRateLimitError : GitHub impose un délai (403 ou 429 de quota, #448) ; Until = l'heure d'un nouvel essai possible.
+type GhRateLimitError struct{ Until time.Time }
+
+func (e *GhRateLimitError) Error() string {
+	return "quota GitHub : nouvel essai possible vers " + e.Until.Format("15:04")
+}
+
+// ghRateLimited : la réponse est un refus de quota (429, ou 403 avec Retry-After ou quota épuisé).
+func ghRateLimited(r *http.Response) bool {
+	if r.StatusCode == http.StatusTooManyRequests {
+		return true
+	}
+	return r.StatusCode == http.StatusForbidden && (r.Header.Get("Retry-After") != "" || r.Header.Get("X-RateLimit-Remaining") == "0")
+}
+
+// ghRetryAt : heure d'un nouvel essai d'après Retry-After (secondes) ou X-RateLimit-Reset (epoch) ; à défaut une minute après now.
+func ghRetryAt(r *http.Response, now time.Time) time.Time {
+	if v, err := strconv.Atoi(strings.TrimSpace(r.Header.Get("Retry-After"))); err == nil && v >= 0 {
+		return now.Add(time.Duration(v) * time.Second)
+	}
+	if v, err := strconv.ParseInt(strings.TrimSpace(r.Header.Get("X-RateLimit-Reset")), 10, 64); err == nil && v > 0 {
+		return time.Unix(v, 0)
+	}
+	return now.Add(time.Minute)
+}
+
 // ghGet : GET REST de l'API GitHub avec le jeton ; corps borné (4 Mio). Aucune redirection suivie.
 func ghGet(ctx context.Context, token, path string, v any) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -79,6 +106,8 @@ func ghGet(ctx context.Context, token, path string, v any) error {
 	}
 	defer resp.Body.Close()
 	switch {
+	case ghRateLimited(resp):
+		return &GhRateLimitError{Until: ghRetryAt(resp, time.Now())}
 	case resp.StatusCode == http.StatusUnauthorized:
 		return ErrMsRefused
 	case resp.StatusCode == http.StatusNotFound:

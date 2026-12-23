@@ -3,7 +3,6 @@ package desktop
 import (
 	"claude-launcher-ng2/internal/tun"
 	"os/exec"
-	"sync"
 	"time"
 
 	"claude-launcher-ng2/core"
@@ -17,16 +16,12 @@ import (
 // évènement est émis avec ce qui n'a pas fini en erreur.
 var refreshTimeout = tun.Of(30 * time.Second)
 
-// Étapes, dans l'ordre de l'évènement `refresh`.
-var refreshSteps = []struct{ id, label string }{
-	{"ctr", "conteneur"}, {"session", "session"}, {"git", "git"},
-	{"github", "GitHub"}, {"tpl", "template"}, {"usage", "consommation"},
-}
-
 // RefreshStep : une étape de l'évènement `refresh`.
 type RefreshStep struct {
-	ID    string `json:"id"`
-	State string `json:"state"` // wait, run, ok, err
+	ID     string `json:"id"`
+	State  string `json:"state"`            // wait, run, ok, err
+	Msg    string `json:"msg,omitempty"`    // err : la cause ; ok : raison d'un « sans objet » (#448)
+	ReadAt int64  `json:"readAt,omitempty"` // dernière lecture réussie (secondes Unix) : ok = maintenant, err = la valeur gardée (#448)
 }
 
 // RefreshEvent : avancement du rafraîchissement d'un projet.
@@ -35,17 +30,6 @@ type RefreshEvent struct {
 	Steps []RefreshStep `json:"steps"`
 	Done  bool          `json:"done"`
 	Msg   string        `json:"msg"`
-}
-
-// refreshRun : état d'un rafraîchissement en cours (un seul par projet).
-type refreshRun struct {
-	a     *App
-	path  string
-	mu    sync.Mutex
-	st    []RefreshStep
-	errs  map[string]string // étape -> message
-	notes []string          // étapes « sans objet » : la raison, sans erreur rouge
-	fin   bool              // dernier évènement émis : plus rien n'est émis ensuite
 }
 
 // hostSessionAlive : la session tmux locale d'un projet sur l'hôte existe.

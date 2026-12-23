@@ -825,31 +825,22 @@ func (a *App) readMilestones(force bool) {
 		wg.Add(1)
 		go func(p string) {
 			defer wg.Done()
-			_ = a.fetchMilestone(p, false)
+			_ = a.fetchMilestone(p)
 		}(p)
 	}
 	wg.Wait()
 	a.changed()
 }
 
-// fetchMilestone : relit les milestones GitHub du projet p. force : la valeur
-// relue remplace toujours le cache (date comprise) ; sinon seulement si elle a
-// changé.
-func (a *App) fetchMilestone(p string, force bool) error {
+// fetchMilestone : relit les milestones GitHub du projet p (relecture de masse, partage core.MsSem) ; la valeur ne remplace le cache que si elle a changé.
+func (a *App) fetchMilestone(p string) error {
 	st := core.MsState{At: time.Now()}
 	if core.OnGitHub(p) {
-		// la relecture de masse partage core.MsSem (3 places) ; une relecture forcée d'un
-		// seul projet (Rafraîchir) ne fait pas la queue derrière elle : sous Windows avec
-		// beaucoup de projets, elle dépassait le délai global (étape rouge, #158)
-		if !force {
-			core.MsSem <- struct{}{}
-		}
+		core.MsSem <- struct{}{}
 		var s core.MsState
 		var err error
 		a.perf.timed("milestones (gh)", p, func() { s, err = core.ReadMilestones(p, core.StationGithubToken()) })
-		if !force {
-			<-core.MsSem
-		}
+		<-core.MsSem
 		if err != nil {
 			return err
 		}
@@ -857,7 +848,7 @@ func (a *App) fetchMilestone(p string, force bool) error {
 	}
 	a.mu.Lock()
 	old := a.milestones[p]
-	if force || !reflect.DeepEqual(old.WithoutAt(), st.WithoutAt()) || old.At.IsZero() {
+	if !reflect.DeepEqual(old.WithoutAt(), st.WithoutAt()) || old.At.IsZero() {
 		a.milestones[p] = st
 		core.WriteMsCache(a.milestones)
 	}
@@ -891,8 +882,9 @@ type Row struct {
 	Color   string           `json:"color,omitempty"` // couleur du projet (#rrggbb)
 	Closing string           `json:"closing,omitempty"`
 	// #158 : rafraîchissement du projet en cours ; fermeture forcée proposable
-	Refreshing bool `json:"refreshing,omitempty"`
-	CanForce   bool `json:"canForce,omitempty"`
+	Refreshing  bool  `json:"refreshing,omitempty"`
+	RefreshedAt int64 `json:"refreshedAt,omitempty"` // fin du dernier ⟳ (secondes Unix) : le frontend grise ⟳ pendant userRefreshMin (#448)
+	CanForce    bool  `json:"canForce,omitempty"`
 	// Attention : le teamleader du projet attend une réponse (#223, contracts/attention.md)
 	Attention *AttentionInfo `json:"attention,omitempty"`
 }

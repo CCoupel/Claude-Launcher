@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,8 @@ type userMsEntry struct {
 	st      core.MsState
 	err     error
 	at      time.Time
+	okAt    time.Time // dernière lecture RÉUSSIE (la valeur st date de là), #448
+	until   time.Time // délai imposé par GitHub (quota) : aucun appel avant, #448
 	loading bool
 }
 
@@ -57,8 +60,7 @@ func (u *userSpace) milestonesFor(id, origin, verLocal string) (*MsCard, []Span,
 	if token == "" {
 		return nil, nil, core.ErrMsNoToken.Error()
 	}
-	sum := sha256.Sum256([]byte(token))
-	key := id + "|" + owner + "/" + repo + "|" + hex.EncodeToString(sum[:4]) // empreinte du jeton : un autre jeton ou un autre mode ne reprend jamais un état lu avec l'ancien
+	key := msKeyOf(id, owner, repo, token)
 	c := &u.msCache
 	c.mu.Lock()
 	if c.m == nil {
@@ -78,14 +80,21 @@ func (u *userSpace) milestonesFor(id, origin, verLocal string) (*MsCard, []Span,
 	if e.err != nil {
 		ttl = userMsErrTTL
 	}
-	if !e.loading && (e.at.IsZero() || time.Since(e.at) > ttl) {
+	if !e.loading && (e.at.IsZero() || time.Since(e.at) > ttl) && !time.Now().Before(e.until) {
 		e.loading = true
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 			defer cancel()
 			st, rerr := (*userMsGetterV.Load())(ctx, token, owner, repo)
 			c.mu.Lock()
-			e.st, e.err, e.at, e.loading = st, rerr, time.Now(), false
+			e.err, e.at, e.loading = rerr, time.Now(), false
+			var rl *core.GhRateLimitError
+			if errors.As(rerr, &rl) {
+				e.until = rl.Until
+			}
+			if rerr == nil { // un échec garde la dernière valeur lue (#448)
+				e.st, e.okAt, e.until = st, e.at, time.Time{}
+			}
 			c.mu.Unlock()
 			u.kickCard()
 		}()
@@ -99,4 +108,10 @@ func (u *userSpace) milestonesFor(id, origin, verLocal string) (*MsCard, []Span,
 		return nil, nil, core.ScrubMessage(rerr.Error())
 	}
 	return msCard(st), releaseSpans(st, verLocal), ""
+}
+
+// msKeyOf : clé du cache — projet, dépôt et empreinte du jeton (un autre jeton ou un autre mode ne reprend jamais un état lu avec l'ancien).
+func msKeyOf(id, owner, repo, token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return id + "|" + owner + "/" + repo + "|" + hex.EncodeToString(sum[:4])
 }
