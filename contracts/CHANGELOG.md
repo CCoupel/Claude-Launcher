@@ -2,6 +2,13 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261223] — v8.2.5 : changer l'uid d'exécution ne casse plus les projets (#444)
+
+- **[CHANGED]** `user-backends.md` §4 bis : `cl.companion.def` ne contient plus l'uid/gid. Un changement d'uid (Mes paramètres, backend) ne recrée plus le compagnon. **Les compagnons existants sont recréés une fois** à la mise à jour 8.2.4 → 8.2.5 (l'empreinte change), puis restent stables.
+- **[CHANGED]** Les opérations de fichiers du compagnon (lecture, écriture, cartes, instantané, ouverture, déplacement, conversion d'environnement) opèrent sous l'uid **appliqué à l'objet du projet** (`cl.uid`, RS4) et non l'uid désiré : un projet pas encore migré reste utilisable. Uid illisible : refus nommé (« utilisateur appliqué au conteneur illisible… »), jamais un repli. Objet absent : l'uid désiré.
+- **[ADDED]** Plafond de recréations automatiques `obsolete` : 3 par heure et par compagnon ; au-delà, état `error{kind: loop}` (compagnon en marche **utilisable**), audit `backend.companion.error` `kind=loop` une fois par série, plus aucune recréation automatique tant que la série dure ; « Recréer » ou une modification de configuration relance le décompte.
+- **[ADDED]** Audit `backend.companion.recreate` `cause=obsolete` : champs `old` (empreinte relue), `new` (calculée), `run_as` (uid:gid), `src` (`backend` | `user` | `platform`).
+
 ## [20261222b] — v8.2.4 : ressources et uid/gid hérités de l'utilisateur (#438)
 
 - **[CHANGED]** `user-resources.md` §3, §6.1 : un projet créé en 8.2.4 porte l'étiquette `cl.res=1` (hérite de tout) ; `res` n'est écrit qu'à la première valeur propre (et non `{"v":1}` à la création).
