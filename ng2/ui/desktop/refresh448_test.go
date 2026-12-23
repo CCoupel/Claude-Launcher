@@ -1,11 +1,15 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"claude-launcher-ng2/core"
 )
 
 // #448 (LOT-3 v8.3.0) — ⟳ d'un projet : « relit toutes les méta-données ». Contrat : contracts/desktop-dispatch.md §refreshProject (réaligné #448).
@@ -223,20 +227,32 @@ func TestRefresh448BackendInjoignableEtapeCtrErr(t *testing.T) {
 	}
 }
 
-// Invalidation ciblée de l'instantané : le ⟳ de p4 ne relit pas le projet voisin (aucune lecture de l'état de proj2).
+// Invalidation ciblée de l'instantané (contrat : « instantané invalidé pour le seul projet rafraîchi ») : snapInvalidate(backend, cat, proj), utilisé par le ⟳, ne force
+// que la relecture de CE projet. Test unitaire déterministe (les boucles de fond relisent les projets voisins à leur cadence : une mesure par le faux docker serait instable).
 func TestRefresh448InvalidationCibleeDeLInstantane(t *testing.T) {
-	u := ready448(t)
-	if r := u.do(t, "alice", "create", map[string]any{"backend": "d", "category": "cat", "name": "proj2"}); r["ok"] != true {
-		t.Fatalf("create proj2 : %v", r)
-	}
-	u.do(t, "alice", "init", map[string]any{}) // instantané chaud pour les deux projets
-	before := u.calls()
-	if r := refresh448(t, u, p4); r["ok"] != true {
-		t.Fatalf("refreshProject : %v", r)
-	}
-	for _, l := range strings.Split(strings.TrimPrefix(u.calls(), before), "\n") { // la découverte (ps/inspect) liste tout l'espace ; seule la LECTURE d'un projet (exec) est visée
-		if strings.HasPrefix(l, "ARGV: exec ") && strings.Contains(l, "-proj2 ") {
-			t.Errorf("le ⟳ de proj a relu le projet voisin proj2 (invalidation de tout l'espace) : %s", l)
+	reads := map[string]*atomic.Int32{"proj": {}, "proj2": {}}
+	clk := &clock821{time.Unix(1_800_000_000, 0)}
+	sc := newSnapCache(func(_ context.Context, _, proj string) (core.ProjectSnapshot, error) {
+		reads[proj].Add(1)
+		return core.ProjectSnapshot{Config: []byte("v")}, nil
+	}, clk.now)
+	u := &userSpace{snaps: map[string]*snapCache{"d": sc}}
+	ctx := context.Background()
+	for _, p := range []string{"proj", "proj2"} {
+		if _, _, err := sc.Get(ctx, "cat", p); err != nil {
+			t.Fatal(err)
 		}
+	}
+	u.snapInvalidate("d", "cat", "proj") // ce que fait le ⟳ de proj
+	for _, p := range []string{"proj", "proj2"} {
+		if _, _, err := sc.Get(ctx, "cat", p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := reads["proj"].Load(); got != 2 {
+		t.Errorf("proj relu %d fois, attendu 2 (invalidé par son ⟳)", got)
+	}
+	if got := reads["proj2"].Load(); got != 1 {
+		t.Errorf("proj2 relu %d fois, attendu 1 : le ⟳ de proj ne doit pas invalider le voisin", got)
 	}
 }
