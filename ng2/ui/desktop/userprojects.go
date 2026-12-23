@@ -111,18 +111,24 @@ func markUndone(key string) {
 const userDiscTTL = 10 * time.Second
 
 func (u *userSpace) engines() (map[string]core.Engine, []core.BackendConf, error) {
-	bs, err := u.loadBackends()
+	m, bs, _, err := u.enginesDetailed()
+	return m, bs, err
+}
+
+// enginesDetailed : engines + la cause du refus en bloc des backends propres (#445), nil sinon.
+func (u *userSpace) enginesDetailed() (m map[string]core.Engine, bs []core.BackendConf, ownErr, err error) {
+	bs, _, ownErr, err = u.loadBackendsRes()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, ownErr, err
 	}
-	m := map[string]core.Engine{}
+	m = map[string]core.Engine{}
 	for i := range bs {
 		bs[i] = bs[i].WithGate(u.gateOf()) // appels de pool sous le plafond d'exec de l'utilisateur (#285)
 		if e, ok := core.EngineOf(bs[i]); ok {
 			m[bs[i].Name] = e
 		}
 	}
-	return m, bs, nil
+	return m, bs, ownErr, nil
 }
 
 // discover : projets découverts par backend (cache), trace mise à jour pour chaque découverte réussie. force : relecture immédiate.

@@ -1034,7 +1034,13 @@ const emitRowsWait = 500 * time.Millisecond
 // loadBackends : les backends de l'identité (LoadBackends), avec le refus en bloc de ses backends propres (#445) audité UNE fois par cause (`backend.file.refused`). Aucune autre surface ne retente un compagnon :
 // un fichier refusé ne livre aucun backend propre (et, sans la plateforme, aucun backend du tout).
 func (u *userSpace) loadBackends() ([]core.BackendConf, error) {
-	bs, ownErr, err := u.sp.LoadBackendsDetailed()
+	bs, _, _, err := u.loadBackendsRes()
+	return bs, err
+}
+
+// loadBackendsRes : loadBackends + le niveau U et la cause du refus en bloc, d'UNE seule lecture du fichier (#445).
+func (u *userSpace) loadBackendsRes() ([]core.BackendConf, *core.UserRes, error, error) {
+	bs, ur, ownErr, err := u.sp.LoadBackendsWithRes()
 	cause := ""
 	if ownErr != nil {
 		cause = ownErr.Error()
@@ -1056,5 +1062,5 @@ func (u *userSpace) loadBackends() ([]core.BackendConf, error) {
 		}
 		u.audit(core.AuditEntry{User: u.login, Role: core.RoleUser, Method: "backend.file.refused", Err: "invalid", Extra: x})
 	}
-	return bs, err
+	return bs, ur, ownErr, err
 }

@@ -76,7 +76,7 @@
 > À la lecture d'un fichier déjà posé : **le fichier entier des backends propres est refusé** (aucun backend propre chargé,
 > le fichier n'est jamais corrigé en silence) ; ceux de la **plateforme** restent chargés. Message, une fois par cause :
 > `backend « <nom> » : <namespace|pvc> obligatoire (backend k8s) — backends propres désactivés jusqu'à correction`
-> (pour `pvc`, le message ajoute « `volumes` ne remplace pas pvc » : la liste `volumes` d'un backend k8s ne tient **jamais** lieu de `pvc`, un backend k8s propre
+> (pour `pvc`, **si le backend déclare `volumes`**, le message ajoute « `volumes` ne remplace pas pvc » : la liste `volumes` d'un backend k8s ne tient **jamais** lieu de `pvc`, un backend k8s propre
 > avec `namespace` et `volumes` mais sans `pvc` est refusé en bloc.)
 > (le même message pour toute autre invalidité d'un backend propre : nom du backend et du champ). Audit
 > `backend.file.refused` (`backend`, `field`), une seule fois par cause ; aucun compagnon n'est tenté sur un fichier refusé.

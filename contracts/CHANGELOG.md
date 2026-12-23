@@ -4,7 +4,7 @@
 
 ## [20261224] — v8.3.0 : backends k8s cohérents admin/utilisateur, lecture fiable de backends.json (#445)
 
-- **[BREAKING]** `user-backends.md` §2 : un backend `k8s` propre exige `namespace` **et** `pvc` pour **toute** identité, **admin comprise** (avant : `pvc` facultatif, admin dispensé des contrôles de forme). Un fichier déjà posé qui ne les respecte pas est refusé **en bloc** (aucun backend propre chargé ; ceux de la plateforme restent) avec un message qui nomme le backend et le champ ; audit `backend.file.refused` une fois par cause. `volumes` ne remplace **pas** `pvc` (le message le dit pour `pvc`).
+- **[BREAKING]** `user-backends.md` §2 : un backend `k8s` propre exige `namespace` **et** `pvc` pour **toute** identité, **admin comprise** (avant : `pvc` facultatif, admin dispensé des contrôles de forme). Un fichier déjà posé qui ne les respecte pas est refusé **en bloc** (aucun backend propre chargé ; ceux de la plateforme restent) avec un message qui nomme le backend et le champ ; audit `backend.file.refused` une fois par cause. `volumes` ne remplace **pas** `pvc` (le message de `pvc` le dit quand le backend déclare `volumes`).
 - **[CHANGED]** `user-resources.md` §4.1 : `backends.json` absent = aucun réglage ; illisible / invalide = erreur nommée, démarrage refusé ; `userResourcesInfo.error` (optionnel) porte le texte. Lecture unique du fichier (backends et `defaults`).
 
 ## [20261223] — v8.2.5 : changer l'uid d'exécution ne casse plus les projets (#444)

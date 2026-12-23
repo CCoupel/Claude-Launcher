@@ -130,24 +130,31 @@ func (e *OwnBackendsRefused) Unwrap() error { return e.Cause }
 // LoadBackendsDetailed : LoadBackends + la cause du refus en bloc des backends propres (ownErr, nil sinon) — le fichier est lu UNE seule fois. Fichier illisible : erreur (err), aucun backend.
 // Refus en bloc : aucun backend propre chargé ; avec la capacité platform-backends, ceux de la plateforme sont rendus (err nil), sinon err = ownErr.
 func (s Identity) LoadBackendsDetailed() (bs []BackendConf, ownErr, err error) {
+	bs, _, ownErr, err = s.LoadBackendsWithRes()
+	return bs, ownErr, err
+}
+
+// LoadBackendsWithRes : LoadBackendsDetailed + le niveau U (defaults) du MÊME contenu lu (lecture unique du fichier, #445). ur nil : aucun réglage, ou fichier illisible (err porte alors la cause).
+func (s Identity) LoadBackendsWithRes() (bs []BackendConf, ur *UserRes, ownErr, err error) {
 	o := s.loadOwn()
+	ur = o.ur
 	if o.err != nil {
 		var ref *OwnBackendsRefused
 		if !errors.As(o.err, &ref) {
-			return nil, nil, o.err
+			return nil, ur, nil, o.err
 		}
 		ownErr = o.err
 		if !s.Caps.Has(CapPlatformBackends) {
-			return nil, ownErr, o.err
+			return nil, ur, ownErr, o.err
 		}
 	}
 	own := o.backends
 	if !s.Caps.Has(CapPlatformBackends) {
-		return own, nil, nil
+		return own, ur, nil, nil
 	}
 	plat, perr := LoadBackends()
 	if perr != nil {
-		return nil, ownErr, perr
+		return nil, ur, ownErr, perr
 	}
 	seen := map[string]bool{}
 	for _, c := range plat {
@@ -168,7 +175,7 @@ func (s Identity) LoadBackendsDetailed() (bs []BackendConf, ownErr, err error) {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, ownErr, nil
+	return out, ur, ownErr, nil
 }
 
 // BackendScope : où le backend name est déclaré — own : dans le backends.yaml de l'identité ; platform : dans celui de la plateforme (un nom de la plateforme l'emporte, comme dans
@@ -193,7 +200,8 @@ func (s Identity) PlatformBackend(name string) bool {
 		return false
 	}
 	own, err := s.loadOwnBackends()
-	if err != nil {
+	var ref *OwnBackendsRefused
+	if err != nil && !errors.As(err, &ref) { // fichier illisible : origine inconnue ; refus en bloc : aucun backend propre, donc de la plateforme (#445)
 		return false
 	}
 	for _, b := range own {
@@ -224,8 +232,9 @@ func (s Identity) loadOwn() ownLoad {
 		return ownLoad{}
 	}
 	if err == nil {
-		if lerr := userPoolLimitsErr(b); lerr != nil { // plafonds de pools revérifiés à l'usage : le fichier entier est refusé
-			return ownLoad{err: &OwnBackendsRefused{Cause: lerr}}
+		if lerr := userPoolLimitsErr(b); lerr != nil { // plafonds de pools revérifiés à l'usage : le fichier entier est refusé (le niveau U du même contenu reste lisible)
+			ur, _ := s.userResFrom(b)
+			return ownLoad{ur: ur, err: &OwnBackendsRefused{Cause: lerr}}
 		}
 	}
 	bs, err := loadBackendsData(b, err)
@@ -276,7 +285,7 @@ func k8sFieldsOK(c BackendConf) *OwnBackendsRefused {
 	for _, f := range []struct{ name, v string }{{"namespace", c.Namespace}, {"pvc", c.PVC}} {
 		if f.v == "" {
 			hint := ""
-			if f.name == "pvc" { // « volumes » (liste de montages) ne tient pas lieu de pvc (précision utilisateur, #445)
+			if f.name == "pvc" && len(c.Volumes) > 0 { // « volumes » (liste de montages) ne tient pas lieu de pvc (précision utilisateur, #445) : dit seulement si le backend en déclare
 				hint = " — « volumes » ne remplace pas pvc"
 			}
 			return &OwnBackendsRefused{Cause: fmt.Errorf("backend « %s » : %s obligatoire (backend k8s)%s — backends propres désactivés jusqu'à correction", shortName(c.Name), f.name, hint), Backend: c.Name, Field: f.name}
@@ -577,9 +586,10 @@ func (s Identity) ValidateBackends(content []byte) []ConfigProblem {
 func k8sRequiredProblems(content []byte) []ConfigProblem {
 	var f struct {
 		Backends map[string]struct {
-			Type      string `yaml:"type"`
-			Namespace string `yaml:"namespace"`
-			PVC       string `yaml:"pvc"`
+			Type      string         `yaml:"type"`
+			Namespace string         `yaml:"namespace"`
+			PVC       string         `yaml:"pvc"`
+			Volumes   map[string]any `yaml:"volumes"`
 		} `yaml:"backends"`
 	}
 	if yaml.Unmarshal(content, &f) != nil {
@@ -593,7 +603,11 @@ func k8sRequiredProblems(content []byte) []ConfigProblem {
 	var out []ConfigProblem
 	for _, n := range names {
 		b := f.Backends[n]
-		if err := k8sFieldsOK(BackendConf{Name: n, Type: b.Type, Namespace: b.Namespace, PVC: b.PVC}); err != nil {
+		vols := map[string]string{}
+		for k := range b.Volumes {
+			vols[k] = ""
+		}
+		if err := k8sFieldsOK(BackendConf{Name: n, Type: b.Type, Namespace: b.Namespace, PVC: b.PVC, Volumes: vols}); err != nil {
 			out = append(out, ConfigProblem{Severity: SevError, Message: err.Error()})
 		}
 	}

@@ -227,7 +227,7 @@ func (s *companionSup) pass(ctx context.Context, k knownIdentity, reset bool) {
 // reconcileCompanions : une passe sur les backends déclarés. Jamais bloquante pour l'interface : appelée depuis la boucle seulement.
 // reset : la passe suit une modification de configuration — l'attente croissante repart de zéro. Chaque backend déclaré a son compagnon, avec ou sans projet (v8.2.0, #405, P1).
 func (u *userSpace) reconcileCompanions(ctx context.Context, reset bool) {
-	es, bs, err := u.engines()
+	es, bs, ownErr, err := u.enginesDetailed()
 	if err != nil {
 		return
 	}
@@ -284,6 +284,12 @@ func (u *userSpace) reconcileCompanions(ctx context.Context, reset bool) {
 	}
 	for name, e := range old {
 		if _, still := es[name]; !still {
+			if ownErr != nil { // fichier des backends propres refusé (#445) : « désactivés jusqu'à correction », pas supprimés — leur compagnon reste, connu de la passe suivante
+				u.comp.mu.Lock()
+				u.comp.known[name] = e
+				u.comp.mu.Unlock()
+				continue
+			}
 			u.comp.mu.Lock()
 			st, hasSt := u.comp.stale[name]
 			u.comp.mu.Unlock()
