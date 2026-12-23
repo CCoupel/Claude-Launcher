@@ -420,6 +420,30 @@ l'évènement `refresh` :
 - La ligne du projet porte `"refreshing": true` dans l'instantané pendant l'opération.
 - `refresh` (F5, global) est inchangé ; le frontend appelle en plus `refreshProject` sur le projet sélectionné.
 
+### `refreshProject` — réalignement **[CHANGED]** (v8.3.0, #448)
+
+Remplace la liste d'étapes et la règle de cache ci-dessus (arguments, évènement `refresh`, `done`, `refreshing` inchangés).
+
+- **Règle** : un rafraîchissement relit **toutes** les méta-données du projet. Chaque étape finit `ok` (relue) ou `err`
+  (`msg` = cause, `readAt` = dernière lecture réussie, secondes Unix). Jamais `ok` sur une valeur en cache.
+  Sur échec de relecture la dernière valeur reste affichée, avec son heure.
+- **Étapes**, dans cet ordre, mêmes `id` en mode poste, serveur, conteneur et hôte : `start` (hôte : `ok`), `ctr` (conteneur
+  ou pod prêt + sonde immédiate du backend), `git` (instantané du projet seul + état git rangé), `github` (milestones, PR
+  ouvertes, dernière release), `resume` (dernière conversation), `claude` (connexion claude du backend), `display`
+  (réglages d'affichage et cause du dernier échec ; k8s et hôte : `ok`). `session`, `tpl` et `usage` sont **retirés** ;
+  un client ignore un `id` inconnu. La consommation claude n'est plus relue ici (son bouton propre).
+  Chaque élément de `steps` : `{ "id", "state", "msg"?, "readAt"? }`.
+- **Fréquence (P6)** : un ⟳ du même projet moins de **30 s** après la fin du précédent rend, sans aucune lecture :
+  `{ "ok": false, "code": "recent", "retryIn": <s>, "readAt": <s>, "msg": "relu il y a N s — à nouveau dans M s" }`.
+  Pendant un ⟳ en cours : `{ "ok": false, "msg": "rafraîchissement déjà en cours" }` (inchangé). Le délai vaut **par
+  projet** et pour toutes les étapes ; les relectures à cadence (fond) ne sont pas concernées.
+- La ligne du projet de l'instantané porte `refreshedAt` (secondes Unix, fin du dernier ⟳, absent sinon) : le frontend grise
+  le bouton ⟳ et l'entrée de menu pendant 30 s et affiche le décompte.
+- **Délai imposé par GitHub** (403/429 de quota, `Retry-After` / `X-RateLimit-Reset`) : `github` = `err`, `msg`
+  « quota GitHub : nouvel essai possible vers HH:MM ».
+- Délai total toujours 30 s ; étape non finie à l'échéance → `err` daté.
+- **`refresh` (F5 global)** : `refreshProject` sur le projet sélectionné (même règle de 30 s) ; les autres projets suivent leur cadence.
+
 ### `forceClose` **[NEW]** et `forceCloseConfirm` **[NEW]**
 
 `forceClose` — arguments `{ "path" }`. Résultat : `{ "question": "…", "why": "son pod k8s n'existe plus",
