@@ -42,6 +42,10 @@ func TestHotfix444FichiersProjetNonMigreUidDesireDifferent(t *testing.T) {
 	if err := e.EnsureCompanion(ccCtx(t)); err != nil {
 		t.Fatal(err)
 	}
+	// la lecture des marqueurs de la création s'exécute sous l'uid du compagnon (créé à l'uid désiré) : seuls les exec de fichiers de projet sont contrôlés
+	if err := os.Truncate(filepath.Join(d, "exec.log"), 0); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	for _, proj := range []string{"enmarche", "arrete"} {
 		f := e.Files()
 		b, err := f.Read(ccCtx(t), "perso", proj, "note.txt")

@@ -301,7 +301,7 @@ func (e Engine) companionK8sManifest(image string) ([]byte, error) {
 	}
 	obj := e.CompanionName()
 	uid, gid := e.B.runAs()
-	labels := map[string]string{CompanionLabel: "files", "cl.user": e.B.uid, "cl.backend": e.B.Name, "cl.ctr": obj, companionDef: e.companionDef(image)}
+	labels := map[string]string{CompanionLabel: "files", "cl.user": e.B.uid, "cl.backend": e.B.Name, "cl.ctr": obj, companionDef: e.companionDef(image), companionUIDLabel: strconv.FormatInt(uid, 10) + "-" + strconv.FormatInt(gid, 10)}
 	ctr := map[string]any{
 		"name": "main", "image": image, "command": []string{"sh", "-c", companionScript}, "workingDir": "/",
 		"env":          []map[string]string{{"name": "LANG", "value": "C.UTF-8"}, {"name": "CL_UID", "value": strconv.FormatInt(uid, 10)}, {"name": "CL_GID", "value": strconv.FormatInt(gid, 10)}},
@@ -358,7 +358,7 @@ func (e Engine) companionRunArgv(image string) ([]string, error) {
 	mntClaude := "type=volume,src=" + e.B.Volume + ",dst=" + companionClaudeMount + "," + opt + claudeSub + ",readonly" // .claude : lecture seule (#416)
 	return []string{"run", "-d", "--name", e.CompanionName(), "--restart", "unless-stopped",
 		"--label", CompanionLabel + "=files", "--label", "cl.user=" + e.B.uid, "--label", "cl.backend=" + e.B.Name,
-		"--label", companionDef + "=" + e.companionDef(image), "--label", "cl.image=" + image,
+		"--label", companionDef + "=" + e.companionDef(image), "--label", "cl.image=" + image, "--label", companionUIDLabel + "=" + strconv.FormatInt(uid, 10) + "-" + strconv.FormatInt(gid, 10),
 		"--mount", mnt, "--mount", mntClaude, "--workdir", "/",
 		"-e", "LANG=C.UTF-8", "-e", "CL_UID=" + strconv.FormatInt(uid, 10), "-e", "CL_GID=" + strconv.FormatInt(gid, 10),
 		"--cap-drop=ALL", "--cap-add=CHOWN", "--cap-add=DAC_OVERRIDE", "--cap-add=FOWNER", "--cap-add=SETUID", "--cap-add=SETGID",

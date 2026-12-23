@@ -3,9 +3,9 @@ package core
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // #444 : l'uid ne fait plus partie de l'empreinte du compagnon, et les recréations automatiques sont plafonnées.
@@ -51,35 +51,75 @@ func TestCompanion444PlafondDeRecreations(t *testing.T) {
 	c.mu.Unlock()
 }
 
-// #444 résidu 1 : les opérations d'identité lisent .claude sous l'uid RÉEL d'exécution (chart), jamais l'uid désiré
-// (Mes paramètres), qui peut changer sans que .claude soit encore migré.
+// #444 résidu 1 : les opérations d'identité lisent .claude sous l'uid RÉEL du compagnon (celui de sa création, relu sur l'objet),
+// ni l'uid désiré (Mes paramètres), ni celui du chart : trois valeurs distinctes ici (4321 désiré, 3000 du compagnon, 2000 chart).
 func TestCompanion444OperationsIdentiteSousUidReel(t *testing.T) {
 	e := ccEngine(t)
 	b := e.B
-	b.usr = &UserRes{RunAs: &RunAsConf{UID: 4321, GID: 4321}} // uid désiré ≠ uid réel
+	b.usr = &UserRes{RunAs: &RunAsConf{UID: 4321, GID: 4321}}
 	e = Engine{b}
 	d := os.Getenv("FAKE_CC")
-	ccRunning(t, e, d)
+	ccPut(t, d, ccHost(e), CompanionObjName(ccUID, e.B.Name), "running", "cl.companion=files,cl.user="+ccUID+",cl.backend="+e.B.Name+",cl.companion.uid=3000-3000")
 	if err := os.MkdirAll(filepath.Join(d, "space", ".claude"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	ru, rg := UserRunAs()
-	want := "-u " + strconv.FormatInt(ru, 10) + ":" + strconv.FormatInt(rg, 10)
+	if u, g, err := e.companionRunAs(); err != nil || u != 3000 || g != 3000 {
+		t.Fatalf("companionRunAs = %d:%d, %v ; 3000:3000 attendu", u, g, err)
+	}
 	_, _ = e.ClaudeCredPresent(ccCtx(t))
 	_, _ = e.ReadTeamConfig(ccCtx(t), "t")
 	_, _, _ = e.FindProjectTeamNamed(ccCtx(t), "perso", "p")
 	_, _ = companionFiles{e}.ListProjects(ccCtx(t))
+	_, _, _, _, _ = e.readMarks(ccCtx(t))
 	n := 0
 	for _, l := range ccVerb(t, d, "exec") {
 		if strings.Contains(l, "0:0") {
 			continue
 		}
 		n++
-		if !strings.Contains(l, want) || strings.Contains(l, "4321") {
-			t.Errorf("exec d'identité sous l'uid désiré au lieu de %s : %q", want, l)
+		if !strings.Contains(l, "-u 3000:3000") {
+			t.Errorf("exec d'identité hors de l'uid du compagnon (3000:3000) : %q", l)
 		}
 	}
-	if n == 0 {
-		t.Fatal("aucun exec observé")
+	if n < 5 {
+		t.Fatalf("%d exec observés, 5 attendus", n)
+	}
+}
+
+// Objet du compagnon absent : l'uid désiré (rien n'est encore appliqué).
+func TestCompanion444RunAsCompagnonAbsent(t *testing.T) {
+	e := ccEngine(t)
+	b := e.B
+	b.usr = &UserRes{RunAs: &RunAsConf{UID: 4321, GID: 4321}}
+	e = Engine{b}
+	if u, g, err := e.companionRunAs(); err != nil || u != 4321 || g != 4321 {
+		t.Fatalf("compagnon absent : %d:%d, %v ; 4321:4321 attendu", u, g, err)
+	}
+}
+
+// Le plafond de recréations n'a pas de fenêtre de temps : rien ne reprend seul ; seul le décompte remis à zéro (« Recréer », config) rouvre.
+func TestCompanion444PlafondSansFenetre(t *testing.T) {
+	e := ccEngine(t)
+	c := e.supervisor()
+	c.mu.Lock()
+	c.recreated, c.loopOn, c.cfgKick = nil, false, false
+	c.mu.Unlock()
+	for i := 0; i < companionRecreateMax; i++ {
+		if !e.recreateAllowed(c, "2.old") {
+			t.Fatalf("recréation %d refusée", i+1)
+		}
+	}
+	c.mu.Lock()
+	for i := range c.recreated {
+		c.recreated[i] = time.Now().Add(-48 * time.Hour) // bien plus d'une heure
+	}
+	c.mu.Unlock()
+	if e.recreateAllowed(c, "2.old") {
+		t.Fatal("une recréation automatique a repris seule après une heure")
+	}
+	e.ResetCompanionRetry()
+	e.EndCompanionKick()
+	if !e.recreateAllowed(c, "2.old") {
+		t.Fatal("le décompte remis à zéro doit rouvrir")
 	}
 }

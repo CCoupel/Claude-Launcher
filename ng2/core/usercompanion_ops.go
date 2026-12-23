@@ -58,18 +58,16 @@ type companion struct {
 	nextRetry time.Time   // prochain nouvel essai des outils (zéro : aucun en attente)
 	cfgKick   bool        // la configuration vient de changer (ResetCompanionRetry) : une recréation auto est tracée « config » (sinon « obsolete »)
 	host      string      // pool : serveur du compagnon (adresse), appris à la dernière lecture
-	recreated []time.Time // #444 : recréations automatiques « obsolete » de la dernière heure (plafond companionRecreateMax)
+	recreated []time.Time // #444 : recréations automatiques « obsolete » de la série en cours (plafond companionRecreateMax)
 	loopOn    bool        // #444 : plafond atteint — état d'erreur « loop » tant qu'une définition obsolète persiste
 }
 
-// Plafond (#444) : au plus companionRecreateMax recréations automatiques « obsolete » par heure et par compagnon ; au-delà, état d'erreur nommé « loop », plus aucune recréation automatique.
-const (
-	companionRecreateMax    = 3
-	companionRecreateWindow = time.Hour
-)
+// Plafond (#444) : au plus companionRecreateMax recréations automatiques « obsolete » par compagnon ; au-delà, état d'erreur nommé « loop », plus aucune recréation automatique tant que la série dure
+// (aucune fenêtre de temps : rien ne reprend seul ; seuls « Recréer » ou un changement de configuration remettent le décompte à zéro).
+const companionRecreateMax = 3
 
 // errCompanionLoop : le compagnon est jugé obsolète à répétition (plafond de recréations atteint).
-var errCompanionLoop = errors.New("compagnon recréé en boucle : recréations automatiques suspendues (plafond de 3 par heure atteint) — vérifie les deux définitions dans l'audit, puis « Recréer »")
+var errCompanionLoop = errors.New("compagnon recréé en boucle : recréations automatiques suspendues (plafond de 3 atteint) — vérifie les deux définitions dans l'audit, puis « Recréer »")
 
 // recreateAllowed : enregistre une recréation automatique « obsolete » ; faux (plafond atteint, rien n'est enregistré) : état « loop » posé, audité une seule fois par série. Une passe « config » (la configuration
 // vient de changer) ne compte pas.
@@ -79,14 +77,6 @@ func (e Engine) recreateAllowed(c *companion, def string) bool {
 		c.mu.Unlock()
 		return true
 	}
-	now := time.Now()
-	keep := c.recreated[:0]
-	for _, t := range c.recreated {
-		if now.Sub(t) < companionRecreateWindow {
-			keep = append(keep, t)
-		}
-	}
-	c.recreated = keep
 	if len(c.recreated) >= companionRecreateMax {
 		first := !c.loopOn
 		c.loopOn = true
@@ -96,7 +86,7 @@ func (e Engine) recreateAllowed(c *companion, def string) bool {
 		}
 		return false
 	}
-	c.recreated = append(c.recreated, now)
+	c.recreated = append(c.recreated, time.Now())
 	c.loopOn = false
 	c.mu.Unlock()
 	return true
@@ -194,6 +184,7 @@ type companionObj struct {
 	User     string
 	Backend  string
 	Image    string
+	RunAs    string // « uid-gid » de création (label companionUIDLabel) ; vide : compagnon antérieur au label
 }
 
 func labelsOf(s string) map[string]string {
@@ -238,7 +229,7 @@ func (e Engine) companionInspect() (companionObj, error) {
 				continue
 			}
 			objs = append(objs, companionObj{Name: it.Metadata.Name, Running: it.Spec.Replicas > 0 && it.Status.ReadyReplicas > 0, Def: it.Metadata.Labels[companionDef],
-				User: it.Metadata.Labels["cl.user"], Backend: it.Metadata.Labels["cl.backend"], Image: it.Metadata.Annotations["cl.image"]})
+				User: it.Metadata.Labels["cl.user"], Backend: it.Metadata.Labels["cl.backend"], Image: it.Metadata.Annotations["cl.image"], RunAs: it.Metadata.Labels[companionUIDLabel]})
 		}
 		if obj, ok := e.pickCompanion(objs, name); ok {
 			e.companionPodHealth(&obj, obj.Name)
@@ -261,7 +252,7 @@ func (e Engine) companionInspect() (companionObj, error) {
 		if l["cl.backend"] != e.B.Name || l[CompanionLabel] != "files" || l["cl.user"] != e.B.uid { // le filtre du moteur n'est pas une preuve : seul un objet portant l'étiquette du compagnon peut être pris pour lui (et donc recréé/supprimé)
 			continue
 		}
-		objs = append(objs, companionObj{Name: f[0], Running: f[1] == "running", Def: l[companionDef], User: l["cl.user"], Backend: l["cl.backend"], Image: l["cl.image"]})
+		objs = append(objs, companionObj{Name: f[0], Running: f[1] == "running", Def: l[companionDef], User: l["cl.user"], Backend: l["cl.backend"], Image: l["cl.image"], RunAs: l[companionUIDLabel]})
 	}
 	if obj, ok := e.pickCompanion(objs, name); ok {
 		return obj, nil
@@ -348,7 +339,10 @@ func (e Engine) companionEngine() (eng Engine, found bool, down map[string]error
 
 // readMarks : marqueurs du compagnon en marche (ready, phase, tools-missing, prereq-missing), lus par UN exec sous l'uid du backend.
 func (e Engine) readMarks(ctx context.Context) (ready bool, phase, tools, prereq string, err error) {
-	uid, gid := UserRunAs() // #444 : lecture seule d'un dossier lisible de tous (0755) ; jamais l'uid désiré, qui peut changer sans recréer le compagnon
+	uid, gid, uerr := e.companionRunAs()
+	if uerr != nil {
+		return false, "", "", "", uerr
+	}
 	src := `K="${CL_MARK:-` + companionMarkDir + `}"; [ -f "$K/ready" ] && echo ready; for f in phase tools-missing prereq-missing; do [ -f "$K/$f" ] && printf '%s=%s\n' "$f" "$(head -c 200 "$K/$f")"; done; true`
 	b, rerr := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.companionExecArgv(uid, gid, false, "sh", "-c", src)), 1024)
 	if rerr != nil {
@@ -973,7 +967,11 @@ func (e Engine) retryCompanionTools(ctx context.Context) {
 	if c.life.RLock(ctx, companionWaitMax) != nil {
 		return
 	}
-	uid, gid := UserRunAs() // #444 : opération d'identité sous l'uid réel d'exécution du compagnon, jamais l'uid désiré (qui peut changer sans recréer le compagnon)
+	uid, gid, uerr := e.companionRunAs()
+	if uerr != nil {
+		c.life.RUnlock()
+		return
+	}
 	cmd := eng.newCmdCtx(ctx, 3*time.Minute, eng.companionExecArgv(uid, gid, true, "env", "CL_UID="+strconv.FormatInt(uid, 10), "CL_GID="+strconv.FormatInt(gid, 10), "sh", "-c", companionToolsRetry))
 	_, _ = combinedOut(cmd)
 	c.life.RUnlock()
@@ -1224,7 +1222,10 @@ if [ -f "$f" ] && [ ! -L "$f" ] && [ -s "$f" ]; then echo oui; else echo non; fi
 // ClaudeCredPresent : la connexion /login de claude (.credentials.json) de l'identité est présente et non vide, constatée par le compagnon sur le montage en lecture seule.
 // Jamais le contenu du fichier. Erreur (compagnon absent, arrêté, injoignable) : l'état est INCONNU — l'appelant n'en tire aucune alerte.
 func (e Engine) ClaudeCredPresent(ctx context.Context) (bool, error) {
-	uid, gid := UserRunAs() // #444 : opération d'identité sous l'uid réel d'exécution du compagnon, jamais l'uid désiré (qui peut changer sans recréer le compagnon)
+	uid, gid, uerr := e.companionRunAs()
+	if uerr != nil {
+		return false, uerr
+	}
 	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", claudeCredSrc)
 	if err != nil {
 		return false, err
@@ -1257,7 +1258,10 @@ func (e Engine) ReadTeamConfig(ctx context.Context, team string) ([]byte, error)
 	if !userSegRE.MatchString(team) {
 		return nil, errors.New("nom de team invalide")
 	}
-	uid, gid := UserRunAs() // #444 : opération d'identité sous l'uid réel d'exécution du compagnon, jamais l'uid désiré (qui peut changer sans recréer le compagnon)
+	uid, gid, uerr := e.companionRunAs()
+	if uerr != nil {
+		return nil, uerr
+	}
 	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", teamConfigSrc, "sh", team)
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
@@ -1306,7 +1310,10 @@ func (e Engine) FindProjectTeamNamed(ctx context.Context, cat, name string) (*Te
 	if ValidUserProjectName(cat) != "" || ValidUserProjectName(name) != "" {
 		return nil, "", errors.New("nom de projet invalide")
 	}
-	uid, gid := UserRunAs() // #444 : opération d'identité sous l'uid réel d'exécution du compagnon, jamais l'uid désiré (qui peut changer sans recréer le compagnon)
+	uid, gid, uerr := e.companionRunAs()
+	if uerr != nil {
+		return nil, "", uerr
+	}
 	out, err := e.companionRun(ctx, 30*time.Second, false, int(uid), int(gid), "", "", nil, "sh", "-c", teamsScanSrc, "sh", "PROJETS/"+cat+"/"+name)
 	if err != nil {
 		return nil, "", err
@@ -1506,4 +1513,33 @@ func (e Engine) translateExecErr(ctx context.Context, err error, keep ...int) er
 		}
 	}
 	return e.companionExecFailure(ctx, ee, err)
+}
+
+// companionUIDLabel : « uid-gid » (valeurs de k8s : pas de « : ») sous lequel le pid 1 du compagnon tourne (CL_UID/CL_GID de sa création) ; hors de l'empreinte cl.companion.def (#444).
+const companionUIDLabel = "cl.companion.uid"
+
+// companionRunAs : uid:gid RÉEL du compagnon (celui de sa création, relu sur l'objet — jamais l'uid désiré actuel ni celui du chart). Objet absent : l'uid désiré ;
+// objet illisible : refus nommé (I1), jamais un repli. Compagnon antérieur au label : l'uid désiré (même valeur qu'à sa création, sauf changement non encore recréé).
+func (e Engine) companionRunAs() (uid, gid int64, err error) {
+	eng, found, _, cerr := e.companionEngine()
+	if cerr != nil {
+		return 0, 0, e.companionErr(errors.New(errUIDUnreadable))
+	}
+	if !found {
+		u, g := e.B.runAs()
+		return u, g, nil
+	}
+	obj, ierr := eng.companionInspect()
+	switch {
+	case errors.Is(ierr, errCompanionAbsent):
+		u, g := e.B.runAs()
+		return u, g, nil
+	case ierr != nil:
+		return 0, 0, e.companionErr(errors.New(errUIDUnreadable))
+	}
+	if u, g, ok := parseUIDLabel(obj.RunAs); ok && validID(u) && validID(g) {
+		return u, g, nil
+	}
+	u, g := e.B.runAs()
+	return u, g, nil
 }
