@@ -59,7 +59,7 @@ func ub16Declare(t *testing.T, uid, name string) {
 	if err := sp.Ensure(); err != nil {
 		t.Fatal(err)
 	}
-	y := "backends:\n  " + name + ":\n    type: k8s\n    namespace: ns\n    kubeconfig: true\n"
+	y := "backends:\n  " + name + ":\n    type: k8s\n    namespace: ns\n    pvc: pvc\n    kubeconfig: true\n"
 	if err := os.WriteFile(sp.BackendsPath(), []byte(y), 0o600); err != nil {
 		t.Fatal(err)
 	}

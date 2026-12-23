@@ -71,6 +71,15 @@
   refusé (`401` + audit) jusqu'à action de l'admin (`ForgetUserLogin`). API GitHub injoignable : dernier id connu ;
   sans id connu → `503`.
 
+> **[CHANGED v8.3.0 #445] Règle k8s et refus en bloc.** Un backend `k8s` **propre** exige `namespace` **et** `pvc`, pour toute
+> identité (admin comprise : même règle à l'enregistrement et à la lecture). À l'enregistrement : refus nommé du document.
+> À la lecture d'un fichier déjà posé : **le fichier entier des backends propres est refusé** (aucun backend propre chargé,
+> le fichier n'est jamais corrigé en silence) ; ceux de la **plateforme** restent chargés. Message, une fois par cause :
+> `backend « <nom> » : <namespace|pvc> obligatoire (backend k8s) — backends propres désactivés jusqu'à correction`
+> (le même message pour toute autre invalidité d'un backend propre : nom du backend et du champ). Audit
+> `backend.file.refused` (`backend`, `field`), une seule fois par cause ; aucun compagnon n'est tenté sur un fichier refusé.
+> Le fichier est lu **une seule fois** par chargement (backends et niveau U `defaults` du même contenu).
+
 ## 3. Backends en mode serveur **[NEW / CHANGED]** (#257, P12, P13)
 
 | Type | Connexion (entrante, depuis le pod launcher) | Identifiants (coffre) | Refus |
@@ -91,7 +100,7 @@ rien n'est écrit. YAML illisible, ancres / alias / fusion `<<`, clés en double
 | Rubriques | `backends:`, `pools:` (**[NEW #285]**, ci-dessous), `images:` (≤ 20) et `defaults: {backend, image}` (#275, LOT-3.2 ; **la liste blanche d'images d'un utilisateur est SA liste `images:`** ∪ l'image par défaut de la plateforme : seule elle est admise à la création et dans `env.yaml`) | `pools` (avant #285), `hubs`, `defaults`, `images` (avant LOT-3.2), `desktop_web`, `browser_server`, `browser_paths`, `browser_device`, toute autre |
 | Tout backend | `type` (obligatoire) ∈ {`k8s`, `docker`, `podman`} | `type: host`, `type: ssh`, type absent ou autre |
 | `docker` / `podman` | `host` **obligatoire**, de la forme `tcp://hôte:port` (`https://` **non admis** : docker et podman utilisent `tcp://` avec TLS) ; `volume` (LOT-3.2) ; `tls: {enabled, verify}` (LOT-3.1) ; `container:` = options **par défaut** des conteneurs de projet (LOT-3.2, §5 bis) ; `run_as: {uid, gid}` (non nuls, D3) ; `paused` (**[NEW #259]** booléen, §10) ; `pool` (**[NEW #285]** : nom d'un pool de **son** `pools:`, `host` est alors un modèle `tcp://{}:port`) | `host` absent ou vide (moteur local du launcher), `unix://`, `npipe://`, `fd://`, `ssh://`, chemin de socket ; `hosts` (passer par `pool`), `engine`, `engine_host`, `shared`, `volumes`, `context`, `kubeconfig`, `pod`, `spread` |
-| `k8s` | `run_as: {uid, gid}` (non nuls, D3) ; `paused` (**[NEW #259]**, §10) ; `namespace` (obligatoire, libre) ; `pvc` (LOT-3.2) ; `kubeconfig: true` (**obligatoire** dès LOT-3.1, posé par l'envoi du kubeconfig collé ; jamais un chemin) ; `spread` ; `pod:` = options **par défaut** des pods de projet (§5 bis : `resources`, `nodeSelector`, `affinity`, `tolerations`) | `host`, `hosts`, `pool`, `context`, `volumes`, `kubeconfig` autre que `true`, toute autre clé de `pod` (dont les clés R1 de `auth.md` §4) |
+| `k8s` | `run_as: {uid, gid}` (non nuls, D3) ; `paused` (**[NEW #259]**, §10) ; `namespace` (obligatoire, nom DNS-1123) ; `pvc` (**obligatoire** **[CHANGED v8.3.0 #445]**, nom DNS-1123 ; **toute** identité, admin comprise) ; `kubeconfig: true` (**obligatoire** dès LOT-3.1, posé par l'envoi du kubeconfig collé ; jamais un chemin) ; `spread` ; `pod:` = options **par défaut** des pods de projet (§5 bis : `resources`, `nodeSelector`, `affinity`, `tolerations`) | `host`, `hosts`, `pool`, `context`, `volumes`, `kubeconfig` autre que `true`, toute autre clé de `pod` (dont les clés R1 de `auth.md` §4) |
 
 - Le champ refusé est nommé dans le message (« `pool` : non autorisé pour un utilisateur »), sans recopier de valeur.
 - Le `backends.yaml` de l'admin n'est pas concerné (règle R1 de `auth.md` §4, inchangée).

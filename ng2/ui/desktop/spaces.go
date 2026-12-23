@@ -46,6 +46,8 @@ type userSpace struct {
 	limLast  *LimitsView    // derniers compteurs lus sur une découverte en cache
 	startRes map[string]int // démarrages réservés (création, F5, ouverture) : comptés « en marche » jusqu'à leur fin
 	sp       core.Identity
+	refMu    sync.Mutex // dernière cause de refus des backends propres déjà auditée (#445)
+	refCause string
 	login    string // login à la création ; un renommage le remplace dans loginNow (lire par loginName)
 	loginNow atomic.Pointer[string]
 	// clients : flux d'évènements ouverts ; last : dernière activité (ns Unix) — la libération compte depuis le dernier de l'un ou de l'autre
@@ -540,7 +542,7 @@ func (u *userSpace) configSave(c webCall, content, mtime string) (any, error) {
 
 // info : ce que l'interface sait de l'espace — jamais l'identifiant numérique ni un chemin du serveur.
 func (u *userSpace) info() map[string]any {
-	bs, err := u.sp.LoadBackends()
+	bs, err := u.loadBackends()
 	rows := []map[string]any{}
 	for _, b := range bs {
 		rows = append(rows, map[string]any{"name": b.Name, "type": b.Type})
@@ -683,7 +685,7 @@ func (u *userSpace) secretCall(c webCall, method string, raw json.RawMessage) (a
 	if err := core.CheckUserBackendName(in.Backend); err != nil {
 		return fail(err.Error())
 	}
-	bs, err := u.sp.LoadBackends()
+	bs, err := u.loadBackends()
 	if err != nil {
 		return fail("backends.yaml illisible : corriger la déclaration d'abord")
 	}
@@ -990,7 +992,7 @@ func (u *userSpace) loginName() string {
 // (secretCallWith), la déclaration étant celle de l'identité.
 func (u *userSpace) sshSecretCall(c webCall, method string, raw json.RawMessage) (any, error) {
 	own := func(name string) (core.BackendConf, bool) {
-		bs, err := u.sp.LoadBackends()
+		bs, err := u.loadBackends()
 		if err == nil {
 			for _, b := range bs {
 				if b.Name == name {
@@ -1028,3 +1030,31 @@ const initRowsWait = 1500 * time.Millisecond
 
 // emitRowsWait : idem pour l'état ÉMIS (évènement « state », ouverture d'un flux) : un backend lent ne retarde ni le premier état ni les suivants ; les lignes suivent par un état complet.
 const emitRowsWait = 500 * time.Millisecond
+
+// loadBackends : les backends de l'identité (LoadBackends), avec le refus en bloc de ses backends propres (#445) audité UNE fois par cause (`backend.file.refused`). Aucune autre surface ne retente un compagnon :
+// un fichier refusé ne livre aucun backend propre (et, sans la plateforme, aucun backend du tout).
+func (u *userSpace) loadBackends() ([]core.BackendConf, error) {
+	bs, ownErr, err := u.sp.LoadBackendsDetailed()
+	cause := ""
+	if ownErr != nil {
+		cause = ownErr.Error()
+	}
+	u.refMu.Lock()
+	first := cause != "" && cause != u.refCause
+	u.refCause = cause
+	u.refMu.Unlock()
+	if first && u.audit != nil {
+		x := map[string]string{}
+		var ref *core.OwnBackendsRefused
+		if errors.As(ownErr, &ref) {
+			if ref.Backend != "" {
+				x["backend"] = ref.Backend
+			}
+			if ref.Field != "" {
+				x["field"] = ref.Field
+			}
+		}
+		u.audit(core.AuditEntry{User: u.login, Role: core.RoleUser, Method: "backend.file.refused", Err: "invalid", Extra: x})
+	}
+	return bs, err
+}

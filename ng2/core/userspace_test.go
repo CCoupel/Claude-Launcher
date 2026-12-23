@@ -27,7 +27,7 @@ func us255(t *testing.T, uid string) Identity {
 	return sp
 }
 
-const us255Backends = "backends:\n  k:\n    type: k8s\n    namespace: ns\n    kubeconfig: true\n"
+const us255Backends = "backends:\n  k:\n    type: k8s\n    namespace: ns\n    pvc: pvc\n    kubeconfig: true\n"
 
 func TestUserSpace255SeulementLesFichiersDuContratEtLesDroits(t *testing.T) {
 	sp := us255(t, "github-5")

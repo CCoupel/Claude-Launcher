@@ -111,7 +111,7 @@ func markUndone(key string) {
 const userDiscTTL = 10 * time.Second
 
 func (u *userSpace) engines() (map[string]core.Engine, []core.BackendConf, error) {
-	bs, err := u.sp.LoadBackends()
+	bs, err := u.loadBackends()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1327,7 +1327,7 @@ func (u *userSpace) projectPurge(a userProjArgs) (any, error) {
 		return map[string]any{"ok": true, "msg": "aucune trace à purger (déjà purgée) ; la liste est relue"}, nil
 	}
 	where := "le stockage de ton backend"
-	if bs, err := u.sp.LoadBackends(); err == nil {
+	if bs, err := u.loadBackends(); err == nil {
 		for _, b := range bs {
 			if b.Name == bn && b.PVC != "" {
 				where = "le PVC " + b.PVC
@@ -1812,7 +1812,7 @@ func (u *userSpace) owned(id string) (core.Engine, core.UserProject, bool) {
 // secretMessages : nom du backend → message « secret manquant » (kubeconfig, certificats TLS) des backends déclarés.
 func (u *userSpace) secretMessages() map[string]string {
 	out := map[string]string{}
-	if bs, err := u.sp.LoadBackends(); err == nil {
+	if bs, err := u.loadBackends(); err == nil {
 		for _, b := range bs {
 			if m := b.MissingSecret(); m != "" {
 				out[b.Name] = m

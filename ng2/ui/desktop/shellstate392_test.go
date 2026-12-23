@@ -59,7 +59,7 @@ func admin392(t *testing.T, w *webBridge, uid string) *userSpace {
 	if err := sp.Ensure(); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(sp.BackendsPath(), []byte("backends:\n  k1:\n    type: k8s\n    namespace: ns\n    paused: true\n"), 0o600); err != nil {
+	if err := os.WriteFile(sp.BackendsPath(), []byte("backends:\n  k1:\n    type: k8s\n    namespace: ns\n    pvc: pvc\n    paused: true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []string{"a", "b", "c"} {

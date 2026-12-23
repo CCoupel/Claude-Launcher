@@ -13,7 +13,7 @@ import (
 // #278 (v8.1.0, test-writer) — arrêt des projets en marche d'une identité (accounts.md §7, P2), écrit depuis le contrat. Faux
 // backends : points d'injection stopDiscover / stopOne (core/accountstop.go). Aucune attente fixe.
 
-const st278Backends = "backends:\n  d1:\n    type: docker\n    host: tcp://93.184.216.34:2376\n    volume: v\n  d2:\n    type: podman\n    host: tcp://93.184.216.35:2376\n    volume: v\n  k1:\n    type: k8s\n    namespace: ns\n    kubeconfig: true\n"
+const st278Backends = "backends:\n  d1:\n    type: docker\n    host: tcp://93.184.216.34:2376\n    volume: v\n  d2:\n    type: podman\n    host: tcp://93.184.216.35:2376\n    volume: v\n  k1:\n    type: k8s\n    namespace: ns\n    pvc: pvc\n    kubeconfig: true\n"
 
 func st278(t *testing.T, yaml string) Identity {
 	t.Helper()

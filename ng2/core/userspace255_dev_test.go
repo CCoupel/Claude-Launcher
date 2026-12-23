@@ -143,7 +143,7 @@ func TestEspaceUtilisateurDroitsEtSchema255(t *testing.T) {
 	if bs, err := sp.LoadBackends(); err != nil || len(bs) != 0 {
 		t.Errorf("espace vide : %v, %v", bs, err)
 	}
-	if _, err := sp.SaveBackends([]byte("backends:\n  k:\n    type: k8s\n    namespace: ns\n    kubeconfig: true\n"), time.Time{}); err != nil {
+	if _, err := sp.SaveBackends([]byte("backends:\n  k:\n    type: k8s\n    namespace: ns\n    pvc: pvc\n    kubeconfig: true\n"), time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	bs, err := sp.LoadBackends()
@@ -719,7 +719,7 @@ func TestRemoveOrphelinEtCourseAdd257(t *testing.T) {
 	kc := "apiVersion: v1\nkind: Config\nclusters:\n- name: c\n  cluster:\n    server: https://93.184.216.34:6443\nusers:\n- name: u\n  user:\n    token: t\ncontexts:\n- name: ctx\n  context:\n    cluster: c\n    user: u\ncurrent-context: ctx\n"
 	add := func() *AddError {
 		var req AddRequest
-		req.Backend = map[string]any{"name": "k", "type": "k8s", "namespace": "ns"}
+		req.Backend = map[string]any{"name": "k", "type": "k8s", "namespace": "ns", "pvc": "pvc"}
 		req.Secrets.Kubeconfig = kc
 		if st, err := os.Stat(sp.BackendsPath()); err == nil {
 			req.MTime = st.ModTime().Format(time.RFC3339Nano)

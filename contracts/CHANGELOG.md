@@ -2,6 +2,11 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261224] — v8.3.0 : backends k8s cohérents admin/utilisateur, lecture fiable de backends.json (#445)
+
+- **[BREAKING]** `user-backends.md` §2 : un backend `k8s` propre exige `namespace` **et** `pvc` pour **toute** identité, **admin comprise** (avant : `pvc` facultatif, admin dispensé des contrôles de forme). Un fichier déjà posé qui ne les respecte pas est refusé **en bloc** (aucun backend propre chargé ; ceux de la plateforme restent) avec un message qui nomme le backend et le champ ; audit `backend.file.refused` une fois par cause.
+- **[CHANGED]** `user-resources.md` §4.1 : `backends.json` absent = aucun réglage ; illisible / invalide = erreur nommée, démarrage refusé ; `userResourcesInfo.error` (optionnel) porte le texte. Lecture unique du fichier (backends et `defaults`).
+
 ## [20261223] — v8.2.5 : changer l'uid d'exécution ne casse plus les projets (#444)
 
 - **[CHANGED]** `user-backends.md` §4 bis : `cl.companion.def` ne contient plus l'uid/gid. Un changement d'uid (Mes paramètres, backend) ne recrée plus le compagnon. **Les compagnons existants sont recréés une fois** à la mise à jour 8.2.4 → 8.2.5 (l'empreinte change), puis restent stables.

@@ -103,22 +103,60 @@ func (s Identity) Ensure() error {
 // locaux détectés, calcul sur la plateforme : règle n°2) ; avec la capacité platform-backends, ceux de la plateforme en plus (un nom
 // de la plateforme l'emporte sur un backend propre de même nom).
 func (s Identity) LoadBackends() ([]BackendConf, error) {
-	own, err := s.loadOwnBackends()
-	if err != nil || !s.Caps.Has(CapPlatformBackends) {
-		return own, err
+	bs, _, err := s.LoadBackendsDetailed()
+	return bs, err
+}
+
+// OwnBackendsErr : la cause du refus en bloc des backends propres de l'identité (nil : fichier absent, valide ou illisible — ce dernier cas est l'erreur de LoadBackends). Une identité qui reçoit la plateforme
+// la lit ici : LoadBackends lui rend alors la plateforme sans erreur (#445).
+func (s Identity) OwnBackendsErr() error {
+	var ref *OwnBackendsRefused
+	if err := s.loadOwn().err; errors.As(err, &ref) {
+		return err
+	}
+	return nil
+}
+
+// OwnBackendsRefused : le fichier des backends propres d'une identité est refusé EN BLOC (#445, P2) parce qu'un backend viole une règle de forme (nom, champ, plafond) ; le message nomme le backend
+// et le champ. Distinct d'un fichier illisible (erreur simple) : les backends de la plateforme restent chargés pour une identité qui les voit.
+type OwnBackendsRefused struct {
+	Cause          error
+	Backend, Field string // le backend et le champ fautifs quand la règle les nomme (sinon vides)
+}
+
+func (e *OwnBackendsRefused) Error() string { return e.Cause.Error() }
+func (e *OwnBackendsRefused) Unwrap() error { return e.Cause }
+
+// LoadBackendsDetailed : LoadBackends + la cause du refus en bloc des backends propres (ownErr, nil sinon) — le fichier est lu UNE seule fois. Fichier illisible : erreur (err), aucun backend.
+// Refus en bloc : aucun backend propre chargé ; avec la capacité platform-backends, ceux de la plateforme sont rendus (err nil), sinon err = ownErr.
+func (s Identity) LoadBackendsDetailed() (bs []BackendConf, ownErr, err error) {
+	o := s.loadOwn()
+	if o.err != nil {
+		var ref *OwnBackendsRefused
+		if !errors.As(o.err, &ref) {
+			return nil, nil, o.err
+		}
+		ownErr = o.err
+		if !s.Caps.Has(CapPlatformBackends) {
+			return nil, ownErr, o.err
+		}
+	}
+	own := o.backends
+	if !s.Caps.Has(CapPlatformBackends) {
+		return own, nil, nil
 	}
 	plat, perr := LoadBackends()
 	if perr != nil {
-		return nil, perr
+		return nil, ownErr, perr
 	}
 	seen := map[string]bool{}
 	for _, c := range plat {
 		seen[c.Name] = true
 	}
 	out := append([]BackendConf(nil), plat...)
-	s.applySecurity(out) // droits des conteneurs (#436) : profil effectif de cette identité, après la copie de la plateforme
-	s.applyUserRes(out)  // ressources et utilisateur (#438) : niveau U de l'identité (P4 : les backends de la plateforme aussi)
-	for i := range out { // backend de la plateforme vu par CETTE identité : ses projets, ses objets (cl.user), son compagnon ; le coffre reste celui du backend (pas de drapeau « utilisateur »)
+	s.applySecurity(out)      // droits des conteneurs (#436) : profil effectif de cette identité, après la copie de la plateforme
+	s.applyUserRes(out, o.ur) // ressources et utilisateur (#438) : niveau U de l'identité (P4 : les backends de la plateforme aussi)
+	for i := range out {      // backend de la plateforme vu par CETTE identité : ses projets, ses objets (cl.user), son compagnon ; le coffre reste celui du backend (pas de drapeau « utilisateur »)
 		out[i].uid = s.ID
 		for j := range out[i].Mates { // les autres backends du pool sont copiés à part : même identité
 			out[i].Mates[j].uid = s.ID
@@ -130,7 +168,7 @@ func (s Identity) LoadBackends() ([]BackendConf, error) {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out, nil
+	return out, ownErr, nil
 }
 
 // BackendScope : où le backend name est déclaré — own : dans le backends.yaml de l'identité ; platform : dans celui de la plateforme (un nom de la plateforme l'emporte, comme dans
@@ -168,18 +206,35 @@ func (s Identity) PlatformBackend(name string) bool {
 
 // loadOwnBackends : les backends déclarés par l'identité elle-même.
 func (s Identity) loadOwnBackends() ([]BackendConf, error) {
+	o := s.loadOwn()
+	return o.backends, o.err
+}
+
+// ownLoad : une lecture du fichier des backends propres — les backends, le niveau U du même contenu, l'erreur (refus en bloc : *OwnBackendsRefused).
+type ownLoad struct {
+	backends []BackendConf
+	ur       *UserRes
+	err      error
+}
+
+// loadOwn : lit backends.json UNE fois (#445) ; backends et niveau U viennent du même contenu. Absent : rien, sans erreur. Illisible : erreur simple ; backend invalide : refus en bloc (*OwnBackendsRefused).
+func (s Identity) loadOwn() ownLoad {
 	b, err := readBackendsConf(s.BackendsPath())
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return ownLoad{}
 	}
 	if err == nil {
 		if lerr := userPoolLimitsErr(b); lerr != nil { // plafonds de pools revérifiés à l'usage : le fichier entier est refusé
-			return nil, lerr
+			return ownLoad{err: &OwnBackendsRefused{Cause: lerr}}
 		}
 	}
 	bs, err := loadBackendsData(b, err)
 	if err != nil {
-		return nil, err
+		return ownLoad{err: err}
+	}
+	ur, err := s.userResFrom(b)
+	if err != nil {
+		return ownLoad{err: err}
 	}
 	out := bs[:0:0]
 	for _, c := range bs {
@@ -187,19 +242,18 @@ func (s Identity) loadOwnBackends() ([]BackendConf, error) {
 			continue
 		}
 		if c.Name == HostBackendName { // nom réservé au backend local implicite : ses projets gardent leurs noms de dossier (règle de nom propre à lui)
-			return nil, fmt.Errorf("backend %q : nom réservé au backend local", c.Name)
+			return ownLoad{ur: ur, err: &OwnBackendsRefused{Cause: fmt.Errorf("backend %q : nom réservé au backend local", c.Name), Backend: c.Name}}
 		}
 		if err := CheckUserBackendName(c.Name); err != nil { // échec fermé : le fichier entier est refusé
-			return nil, err
+			return ownLoad{ur: ur, err: &OwnBackendsRefused{Cause: err, Backend: c.Name}}
 		}
-		if s.IsAdmin() { // l'identité admin n'a pas les limites utilisateur (ssh, champs R1) : même règle qu'à la validation
-			c.CompanionImg = companionImageFrom(b)
-			c.user, c.vault, c.uid = true, s.VaultDir(), s.ID
-			out = append(out, c)
-			continue
+		if err := k8sFieldsOK(c); err != nil { // #445 : namespace ET pvc pour toute identité, admin comprise
+			return ownLoad{ur: ur, err: err}
 		}
-		if err := userFieldsOK(c); err != nil { // défense en profondeur : le fichier a pu être posé hors de l'API (S14, S29)
-			return nil, err
+		if !s.IsAdmin() { // l'identité admin n'a pas les limites utilisateur (ssh, champs R1) : même règle qu'à la validation
+			if err := userFieldsOK(c); err != nil { // défense en profondeur : le fichier a pu être posé hors de l'API (S14, S29)
+				return ownLoad{ur: ur, err: &OwnBackendsRefused{Cause: err, Backend: c.Name}}
+			}
 		}
 		c.CompanionImg = companionImageFrom(b)
 		c.user, c.vault, c.uid = true, s.VaultDir(), s.ID // S15 / S16 : son coffre, jamais celui de l'admin ni le ServiceAccount
@@ -208,10 +262,23 @@ func (s Identity) loadOwnBackends() ([]BackendConf, error) {
 	for i := range out { // pools (#285) : les autres backends du pool sont ceux de l'UTILISATEUR (son coffre, son uid), pas des copies sans identité
 		out[i].Mates = nil
 	}
-	s.applySecurity(out) // droits des conteneurs (#436) : profil effectif de l'identité, avant la liaison du pool (les semblables le portent aussi)
-	s.applyUserRes(out)  // ressources et utilisateur (#438) : niveau U de l'identité
+	s.applySecurity(out)    // droits des conteneurs (#436) : profil effectif de l'identité, avant la liaison du pool (les semblables le portent aussi)
+	s.applyUserRes(out, ur) // ressources et utilisateur (#438) : niveau U de l'identité
 	linkMates(out)
-	return out, nil
+	return ownLoad{backends: out, ur: ur}
+}
+
+// k8sFieldsOK : un backend k8s propre porte un namespace ET un pvc (#445, P2), pour toute identité. Le message nomme le backend et le champ.
+func k8sFieldsOK(c BackendConf) *OwnBackendsRefused {
+	if c.Type != "k8s" {
+		return nil
+	}
+	for _, f := range []struct{ name, v string }{{"namespace", c.Namespace}, {"pvc", c.PVC}} {
+		if f.v == "" {
+			return &OwnBackendsRefused{Cause: fmt.Errorf("backend « %s » : %s obligatoire (backend k8s) — backends propres désactivés jusqu'à correction", shortName(c.Name), f.name), Backend: c.Name, Field: f.name}
+		}
+	}
+	return nil
 }
 
 // ── réglages globaux (config.json) ────────────────────────────────────────
@@ -494,11 +561,39 @@ func (s Identity) ValidateBackends(content []byte) []ConfigProblem {
 	ps := ValidateConfig(ConfBackends, content)
 	ps = append(ps, s.platformNameCollisions(content)...)
 	ps = append(ps, reservedHostName(content)...)
-	ps = append(ps, s.userResProblems(content)...) // #438 : defaults.resources / defaults.run_as (niveau U), pour toute identité
-	if s.IsAdmin() {                               // identité à capacités admin : mêmes règles de forme que l'éditeur, sans les limites d'un utilisateur (règle unique v8, même code)
+	ps = append(ps, s.userResProblems(content)...)   // #438 : defaults.resources / defaults.run_as (niveau U), pour toute identité
+	ps = append(ps, k8sRequiredProblems(content)...) // #445 : namespace ET pvc d'un backend k8s, même message pour toute identité (l'admin comprise)
+	if s.IsAdmin() {                                 // identité à capacités admin : mêmes règles de forme que l'éditeur, sans les limites d'un utilisateur (règle unique v8, même code)
 		return ScrubProblems(ps)
 	}
 	return ScrubProblems(append(ps, userBackendProblemsP(content, AllowPrivateFor(s.ID))...)) // jamais une valeur de l'utilisateur dans un message (S25)
+}
+
+// k8sRequiredProblems : un backend k8s sans namespace ou sans pvc (#445) — refus nommé du document, même texte qu'à la lecture.
+func k8sRequiredProblems(content []byte) []ConfigProblem {
+	var f struct {
+		Backends map[string]struct {
+			Type      string `yaml:"type"`
+			Namespace string `yaml:"namespace"`
+			PVC       string `yaml:"pvc"`
+		} `yaml:"backends"`
+	}
+	if yaml.Unmarshal(content, &f) != nil {
+		return nil
+	}
+	names := make([]string, 0, len(f.Backends))
+	for n := range f.Backends {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var out []ConfigProblem
+	for _, n := range names {
+		b := f.Backends[n]
+		if err := k8sFieldsOK(BackendConf{Name: n, Type: b.Type, Namespace: b.Namespace, PVC: b.PVC}); err != nil {
+			out = append(out, ConfigProblem{Severity: SevError, Message: err.Error()})
+		}
+	}
+	return out
 }
 
 // reservedHostName : « host » est le backend local implicite — aucun backend déclaré ne peut porter ce nom (sauf de type host).
@@ -694,7 +789,7 @@ func userBackendProblemsP(content []byte, priv bool) []ConfigProblem {
 				bad(n, "kubeconfig obligatoire pour un backend k8s : crée-le avec + Ajouter (enregistre le backend ET son kubeconfig en une fois) ; dans l'éditeur, ajoute kubeconfig: true puis colle le kubeconfig dans la carte du backend (jamais le compte du launcher)")
 			}
 			ns := str(be, "namespace")
-			if !dnsLabelRE.MatchString(ns) {
+			if ns != "" && !dnsLabelRE.MatchString(ns) { // vide : « obligatoire » (k8sRequiredProblems, même message pour toute identité, #445)
 				bad(n, "« namespace » obligatoire : un nom DNS-1123 (minuscules, chiffres, tirets, 63 caractères au plus)")
 			}
 			if pvc := str(be, "pvc"); pvc != "" && !dnsLabelRE.MatchString(pvc) {
