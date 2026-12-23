@@ -16,7 +16,7 @@
   },
   "launcher_env": {
     "status": "managed",
-    "file": "env-template.json",
+    "file": "env-template.yaml",
     "updated": "2026-11-13"
   },
   "version": "8.2.4",
