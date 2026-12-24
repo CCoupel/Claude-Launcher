@@ -305,3 +305,4 @@
 | ng2/core/milestonecache446_test.go | unitaire | milestones | v8.3.0 LOT-4 : source partagée des milestones (validation du brut, écriture atomique + le plus récent gagne, fraîcheur 450 s, .err et délai GitHub, ⟳ forcé, parité panneau) (#446) | feature | critical |
 | ng2/core/snapshotmilestones446_test.go | unitaire | companion | v8.3.0 LOT-4 : champ milestones de l'instantané du compagnon (P5), bloc @@M absent ou irrégulier (#446) | feature | |
 | ng2/ui/desktop/milestones446_test.go | unitaire | milestones | v8.3.0 LOT-4 : partage serveur (2 instances = 1 lecture, comptes isolés), P5 (panneau valide retenu sans appel, invalides ignorés sans erreur), ⟳ via la source partagée (#446) | feature | critical |
+| tests/procedures/ci/validation-fiable-439-452-453/ | procedure | ui-desktop | v8.4.0 LOT-1 : test kubeconfig sans reseau et timeout 30m, test holder independant de l ordre, plus de WARN backend k8s sur QUALIF (#439 #452 #453) | feature | |
