@@ -9,6 +9,7 @@
 - **[ADDED]** `desktop-dispatch.md` : champ `retryIn` (secondes, durée relative, absent à 0) sur la ligne du projet, à côté de `refreshedAt` (#448).
 - **[NEW]** `milestones-cache.md` (#446) : fichier brut partagé `$CLAUDE_CONFIG_DIR/claude-launcher-cache/milestones/<owner>__<repo>.json` (schéma 1, fraîcheur 1,5 × 5 min, écriture atomique, `.err` et délai GitHub, relecture forcée par ⟳) ; mode serveur : source en mémoire par compte (espace + dépôt + empreinte du jeton) et reprise du fichier du panneau (P5).
 - **[CHANGED]** `companion-snapshot.md` §5 : champ `milestones` (contenu brut du fichier du dépôt du projet + mtime, lecture seule, ≤ 1 Mio, omis sinon).
+- **[CHANGED]** `milestones-cache.md` : `label_colors` ; `desktop-dispatch.md` « Carte Milestone » : `colors` (MsCard), `current` sur le lot/sous-lot en cours, `list` = milestones ouverts seulement, ≤ 100 (écarts E1/E2/E4/E5 du planner vs M1).
 - **[NEW]** `desktop-dispatch.md` « Carte Milestone » : `milestone.list` (arbre milestones → lots → sous-lots → états → issues, règles du panneau) ; **[CHANGED]** `readAgo` = âge de la donnée retenue, `source` ajouté.
 - **[REMOVED]** `milestones-v2.json` : lu en repli une version (8.3.x), puis effacé.
 

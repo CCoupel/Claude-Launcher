@@ -278,7 +278,7 @@ func UserPodName(name string) string {
 // k8s : « kubectl exec … -- setpriv … env … <argv> » (positionnel, aucun shell, aucun repli sur su ni sur --init-groups).
 func (e Engine) userExecArgv(name string, tty bool, argv ...string) []string {
 	uid, gid, uok := e.execUID(strings.TrimSuffix(name, "-0")) // #438 (RS4) : l'uid APPLIQUÉ à l'objet, jamais l'uid désiré
-	if !uok { // I1 : illisible → la commande échoue avec un message nommé (rien ne s'exécute sous un autre uid)
+	if !uok {                                                  // I1 : illisible → la commande échoue avec un message nommé (rien ne s'exécute sous un autre uid)
 		fail := []string{"sh", "-c", "echo '" + errUIDUnreadable + "' >&2; exit 1"}
 		if e.B.K8s() {
 			return e.kubectl(append([]string{"exec", UserPodName(name), "-c", "main", "--"}, fail...)...)

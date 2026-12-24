@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -47,5 +48,30 @@ func TestParseSnapshot446MilestonesOptionnel(t *testing.T) {
 	}
 	if s, err = parseSnapshot([]byte("@@SNAP1\n@@CARD\n\n@@END\n")); err != nil || s.Milestones != nil {
 		t.Errorf("sans fichier : %v %v", err, s.Milestones)
+	}
+}
+
+func TestBuildMsList446OuvertsCouleursUniteEnCours(t *testing.T) {
+	d := devRaw446()
+	d.Milestones = append(d.Milestones, RawMsMilestone{Title: "v7.0.0", State: "closed"})
+	d.LabelColors = map[string]string{"EN COURS": "0E8A16", "x": "zz"}
+	d = func() RawMsData {
+		b, _ := json.Marshal(d)
+		r, err := ParseMsRaw(b, "o", "r")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}()
+	st := MsStateFromRaw(d)
+	if len(st.List) != 1 {
+		t.Errorf("milestones fermés dans la liste : %d", len(st.List))
+	}
+	if st.Colors["EN COURS"] != "0e8a16" || len(st.Colors) != 1 {
+		t.Errorf("couleurs = %v", st.Colors)
+	}
+	// LOT-1 a un sous-lot LOT-1.1 « à valider » (non livré) : c'est l'unité en cours
+	if l := st.List[0].Lots[0]; l.Current || !l.Subs[0].Current {
+		t.Errorf("unité en cours : lot=%v sous-lot=%v", l.Current, l.Subs[0].Current)
 	}
 }

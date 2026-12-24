@@ -32,16 +32,17 @@ type MsBarSeg struct {
 
 // MsLot : un lot (ou sous-lot, ou « SANS LOT »).
 type MsLot struct {
-	ID     string     `json:"id"`
-	Title  string     `json:"title"`
-	Status string     `json:"status"` // livré, à valider, en cours, à venir
-	Done   int        `json:"done"`
-	Total  int        `json:"total"`
-	Human  bool       `json:"human"`
-	Agent  bool       `json:"agent"`
-	Bar    []MsBarSeg `json:"bar"`
-	Subs   []MsLot    `json:"subs,omitempty"`
-	Groups []MsGroup  `json:"groups"`
+	ID      string     `json:"id"`
+	Title   string     `json:"title"`
+	Status  string     `json:"status"` // livré, à valider, en cours, à venir
+	Done    int        `json:"done"`
+	Total   int        `json:"total"`
+	Current bool       `json:"current,omitempty"` // unité de livraison en cours (currentUnit du panneau) : dépliée d'office
+	Human   bool       `json:"human"`
+	Agent   bool       `json:"agent"`
+	Bar     []MsBarSeg `json:"bar"`
+	Subs    []MsLot    `json:"subs,omitempty"`
+	Groups  []MsGroup  `json:"groups"`
 }
 
 // MsListRow : un milestone de la liste.
@@ -58,7 +59,7 @@ type MsListRow struct {
 
 const (
 	msClosedPhase = "FERMÉE"
-	msMaxListRows = 20
+	msMaxListRows = 100 // comme le panneau : tous les milestones ouverts (E5)
 )
 
 var msLotRE = regexp.MustCompile(`(?i)^LOT-\d+(\.\d+)?$`)
@@ -314,8 +315,8 @@ func BuildMsList(d RawMsData) []MsListRow {
 	}
 	var out []MsListRow
 	for _, m := range sorted {
-		if m.State != "open" && m.Title != current {
-			continue // milestone clos : hors liste (la carte « terminé » le dit)
+		if m.State != "open" {
+			continue // comme le panneau : milestones ouverts seulement (E2)
 		}
 		if len(out) >= msMaxListRows {
 			break
@@ -329,10 +330,48 @@ func BuildMsList(d RawMsData) []MsListRow {
 		for _, i := range is {
 			row.Blocked = row.Blocked || i.blocked
 		}
+		if row.Current {
+			markCurrentUnit(row.Lots)
+		}
 		if len(row.Lots) == 0 {
 			row.Groups = groupsOf(is)
 		}
 		out = append(out, row)
 	}
 	return out
+}
+
+// msColorLabel : un label dont la couleur sert à l'interface — phase, FERMÉE ou LOT-N[.M].
+func msColorLabel(n string) bool {
+	if msLotRE.MatchString(n) || n == "BLOQUE" {
+		return true
+	}
+	for _, p := range msPhases {
+		if n == p {
+			return true
+		}
+	}
+	return false
+}
+
+// markCurrentUnit : currentUnit du panneau — la première unité (sous-lot, sinon lot ; hors SANS LOT) non livrée.
+func markCurrentUnit(lots []MsLot) {
+	for i := range lots {
+		if lots[i].ID == "SANS LOT" {
+			continue
+		}
+		if len(lots[i].Subs) > 0 {
+			for j := range lots[i].Subs {
+				if lots[i].Subs[j].Status != "livré" {
+					lots[i].Subs[j].Current = true
+					return
+				}
+			}
+			continue
+		}
+		if lots[i].Status != "livré" {
+			lots[i].Current = true
+			return
+		}
+	}
 }

@@ -1192,8 +1192,9 @@ type MsCard struct {
 	DoneAgo string     `json:"doneAgo,omitempty"`
 	ReadAgo string     `json:"readAgo,omitempty"`
 	// List : l'arbre milestones → lots → états → issues (contracts/desktop-dispatch.md « Carte Milestone ») ; Source : producteur de la donnée retenue (« launcher » ou « panel »)
-	List   []core.MsListRow `json:"list,omitempty"`
-	Source string           `json:"source,omitempty"`
+	List   []core.MsListRow  `json:"list,omitempty"`
+	Source string            `json:"source,omitempty"`
+	Colors map[string]string `json:"colors,omitempty"` // label → rrggbb, une fois par carte (repli sur le thème côté interface)
 }
 
 type MsRowOut struct {
@@ -1300,7 +1301,7 @@ func releaseSpans(ms core.MsState, tag string) []Span {
 const msMaxRows = 6
 
 func msCard(st core.MsState) *MsCard {
-	c := &MsCard{Title: st.Title, Closed: st.Closed, Total: st.Open + st.Closed, List: st.List, Source: st.By}
+	c := &MsCard{Title: st.Title, Closed: st.Closed, Total: st.Open + st.Closed, List: st.List, Source: st.By, Colors: st.Colors}
 	if !st.At.IsZero() {
 		c.ReadAgo = ageText(st.At)
 	}

@@ -73,8 +73,9 @@ type MsState struct {
 	ReleaseAt time.Time `json:"release_at,omitzero"`
 	At        time.Time `json:"at"` // lecture GitHub
 	// By : producteur de la donnée retenue (« launcher » ou « panel ») ; List : l'arbre milestones → lots → états → issues de la carte (#446)
-	By   string      `json:"by,omitempty"`
-	List []MsListRow `json:"list,omitempty"`
+	By     string            `json:"by,omitempty"`
+	Colors map[string]string `json:"colors,omitempty"` // couleurs des labels de phase et de lot (rrggbb)
+	List   []MsListRow       `json:"list,omitempty"`
 	// Raw : le brut dont l'état vient (jamais sérialisé) — sert à écrire le fichier partagé
 	Raw *RawMsData `json:"-"`
 }
@@ -431,6 +432,7 @@ func ReadMilestonesRaw(dir, token, owner, repo string) (RawMsData, error) {
 	var labs []struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
+		Color       string `json:"color"`
 	}
 	var e1, e2, e3, e4, e5 error
 	var wg sync.WaitGroup
@@ -454,7 +456,7 @@ func ReadMilestonesRaw(dir, token, owner, repo string) (RawMsData, error) {
 	}()
 	go func() {
 		defer wg.Done()
-		e5 = ghJSON(dir, token, &labs, "label", "list", "--limit", "200", "--json", "name,description")
+		e5 = ghJSON(dir, token, &labs, "label", "list", "--limit", "200", "--json", "name,description,color")
 	}()
 	wg.Wait()
 	for _, e := range []error{e1, e2, e3, e4} {
@@ -463,7 +465,7 @@ func ReadMilestonesRaw(dir, token, owner, repo string) (RawMsData, error) {
 		}
 	}
 	d := RawMsData{Schema: MsRawSchema, Repo: owner + "/" + repo, FetchedAt: NowMs(time.Now()), By: "launcher", Milestones: ms, IssuesOpen: []RawMsIssue{},
-		IssuesClosedCurrent: []RawMsIssue{}, Labels: map[string]string{}, PRsOpen: []RawMsPR{}}
+		IssuesClosedCurrent: []RawMsIssue{}, Labels: map[string]string{}, LabelColors: map[string]string{}, PRsOpen: []RawMsPR{}}
 	if d.Milestones == nil {
 		d.Milestones = []RawMsMilestone{}
 	}
@@ -481,6 +483,9 @@ func ReadMilestonesRaw(dir, token, owner, repo string) (RawMsData, error) {
 	}
 	if e5 == nil { // objectifs des lots : accessoires
 		for _, l := range labs {
+			if msColorLabel(l.Name) {
+				d.LabelColors[l.Name] = l.Color
+			}
 			if msLotRE.MatchString(l.Name) && len(d.Labels) < msRawMaxLabels {
 				d.Labels[strings.ToUpper(l.Name)] = clipTitle(l.Description)
 			}

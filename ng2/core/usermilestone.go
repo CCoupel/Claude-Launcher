@@ -175,7 +175,7 @@ func ReadUserMsRaw(ctx context.Context, token, owner, repo string) (RawMsData, e
 	var ms []RawMsMilestone
 	var issues []RawMsIssue
 	var prs []RawMsPR
-	var labels map[string]string
+	var labels, colors map[string]string
 	var rel struct {
 		Tag string `json:"tag_name"`
 		At  string `json:"published_at"`
@@ -229,16 +229,20 @@ func ReadUserMsRaw(ctx context.Context, token, owner, repo string) (RawMsData, e
 	}()
 	go func() {
 		defer wg.Done()
-		labels = map[string]string{}
+		labels, colors = map[string]string{}, map[string]string{}
 		for page := 1; page <= 2 && e5 == nil; page++ {
 			var raw []struct {
 				Name        string `json:"name"`
 				Description string `json:"description"`
+				Color       string `json:"color"`
 			}
 			if e5 = ghGet(ctx, token, fmt.Sprintf("%s/labels?per_page=100&page=%d", base, page), &raw); e5 != nil {
 				return
 			}
 			for _, r := range raw {
+				if msColorLabel(r.Name) {
+					colors[r.Name] = r.Color
+				}
 				if msLotRE.MatchString(r.Name) && len(labels) < msRawMaxLabels {
 					labels[strings.ToUpper(r.Name)] = clipTitle(r.Description)
 				}
@@ -259,10 +263,10 @@ func ReadUserMsRaw(ctx context.Context, token, owner, repo string) (RawMsData, e
 		return RawMsData{}, e5
 	}
 	if e5 != nil { // objectifs des lots : accessoires, leur absence ne rend pas le relevé en échec
-		labels = map[string]string{}
+		labels, colors = map[string]string{}, map[string]string{}
 	}
 	d := RawMsData{Schema: MsRawSchema, Repo: owner + "/" + repo, FetchedAt: NowMs(time.Now()), By: "launcher", Milestones: ms, IssuesOpen: issues,
-		IssuesClosedCurrent: []RawMsIssue{}, Labels: labels, PRsOpen: prs}
+		IssuesClosedCurrent: []RawMsIssue{}, Labels: labels, LabelColors: colors, PRsOpen: prs}
 	if d.Milestones == nil {
 		d.Milestones = []RawMsMilestone{}
 	}

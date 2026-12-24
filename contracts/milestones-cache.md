@@ -19,6 +19,7 @@ Fichier voisin `<owner>__<repo>.json.err` : dernier échec de relevé (§5).
   "issues_closed_current": [ { "number": 444, "title": "…", "labels": ["LOT-1"], "milestone": "v8.3.0" } ],
   "current": "v8.3.0",
   "labels": { "LOT-1": "Changement d'uid d'exécution" },
+  "label_colors": { "EN COURS": "0e8a16", "LOT-1": "5319e7" },
   "prs_open": [ { "number": 12, "title": "…", "draft": false } ],
   "release": { "tag": "v8.2.5", "published_at": "2026-12-23T18:00:00Z" } }
 ```
@@ -33,6 +34,7 @@ Fichier voisin `<owner>__<repo>.json.err` : dernier échec de relevé (§5).
 | `issues_closed_current` | issues **fermées** du milestone en cours seulement (un lot livré reste dans l'arbre). ≤ **500**. |
 | `current` | titre du milestone en cours (règle du panneau : ouvert, avec due date, le plus anciennement démarré) ou `null`. Recalculable depuis `milestones`. |
 | `labels` | description de chaque label `LOT-N[.M]` (objectif du lot) ; ≤ **200**. |
+| `label_colors` | couleur GitHub `rrggbb` (6 hex) des labels de phase, `BLOQUE` et `LOT-N[.M]` ; ≤ **200** ; valeur non hexadécimale écartée. Absent : repli sur le thème côté interface. |
 | `prs_open` | PR ouvertes ; ≤ 200. |
 | `release` | dernière release publiée (ni brouillon ni pré-release) ou `null`. |
 Bornes : titres tronqués à **200** caractères ; fichier ≤ **1 Mio** (au-delà : ignoré). Tout JSON invalide, champ de type inattendu ou borne dépassée : fichier ignoré.

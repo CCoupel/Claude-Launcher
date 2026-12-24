@@ -6,7 +6,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -73,8 +75,22 @@ type RawMsData struct {
 	IssuesClosedCurrent []RawMsIssue      `json:"issues_closed_current"`
 	Current             *string           `json:"current"`
 	Labels              map[string]string `json:"labels"`
+	LabelColors         map[string]string `json:"label_colors"` // label de phase ou LOT-* → rrggbb (couleur GitHub) ; absent : repli sur le thème côté interface
 	PRsOpen             []RawMsPR         `json:"prs_open"`
 	Release             *RawMsRelease     `json:"release"`
+}
+
+var msColorRE = regexp.MustCompile(`^[0-9a-fA-F]{6}$`)
+
+// cleanLabelColors : ne garde que les couleurs rrggbb valides (jamais une chaîne libre vers l'interface).
+func cleanLabelColors(m map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range m {
+		if msColorRE.MatchString(v) && len(out) < msRawMaxLabels {
+			out[k] = strings.ToLower(v)
+		}
+	}
+	return out
 }
 
 const msTimeLayout = "2006-01-02T15:04:05.000Z"
@@ -137,9 +153,10 @@ func ParseMsRaw(b []byte, owner, repo string) (RawMsData, error) {
 		return RawMsData{}, errors.New("fetched_at illisible")
 	}
 	if len(d.Milestones) > msRawMaxMs || len(d.IssuesOpen) > msRawMaxIssues || len(d.IssuesClosedCurrent) > msRawMaxIssues ||
-		len(d.Labels) > msRawMaxLabels || len(d.PRsOpen) > msRawMaxPRs {
+		len(d.Labels) > msRawMaxLabels || len(d.LabelColors) > msRawMaxLabels || len(d.PRsOpen) > msRawMaxPRs {
 		return RawMsData{}, errors.New("bornes dépassées")
 	}
+	d.LabelColors = cleanLabelColors(d.LabelColors)
 	for i := range d.Milestones {
 		d.Milestones[i].Title = clipTitle(d.Milestones[i].Title)
 	}
@@ -173,7 +190,11 @@ func ReadMsRaw(owner, repo string) (d RawMsData, mtime time.Time, ok bool) {
 }
 
 // WriteMsRaw : écriture atomique ; le fetched_at le PLUS RÉCENT gagne (un écrivain lent ne remplace pas un fichier plus récent). Un relevé réussi retire `.err`. Rend si le fichier a été écrit.
+var msRawWriteMu sync.Mutex // sérialise « lire la date en place puis écrire » : deux écrivains du processus ne s'écrasent pas (entre processus : dernier écrit, corrigé au relevé suivant)
+
 func WriteMsRaw(d RawMsData) (bool, error) {
+	msRawWriteMu.Lock()
+	defer msRawWriteMu.Unlock()
 	owner, repo, ok := strings.Cut(d.Repo, "/")
 	p := MsRawPath(owner, repo)
 	if !ok || p == "" {
@@ -292,6 +313,7 @@ func MsStateFromRawNoList(d RawMsData) MsState {
 	}
 	st.At = d.FetchedTime()
 	st.By = d.By
+	st.Colors = d.LabelColors
 	return st
 }
 
