@@ -158,7 +158,7 @@ sans nouvelle interface).
    - Ajouter `pvc: claude-projects-qualif` (sauvegarde dans `PRIVATE/QUALIF/` avant modification) ; vérification
      au redémarrage du launcher QUALIF : plus de WARN.
 
-### LOT-2 : Souris opérante dans la coque web
+### LOT-3 : Souris opérante dans la coque web
 5. [ ] #450 — diagnostic sur instance réelle (QUALIF ou poste)
    - Relever pour le pane leader et un teammate :
      - `tmux show-environment` (session et global) : présence de `CLAUDE_CODE_DISABLE_MOUSE` ;
@@ -182,7 +182,7 @@ sans nouvelle interface).
      changement d'activité après un redimensionnement manuel, ou mémoriser la taille choisie)
    - Tests : `seed_test.go` (`TestPaneBorderDragAndMouse` : couvrir les deux organisations).
 
-### LOT-3 : Script de démarrage robuste
+### LOT-2 : Script de démarrage robuste
 8. [ ] #440 — 3 mineurs
    - Fichier(s) : `ng2/core/userbootstrap.go` (l.65 et l.129 : écrire `"$M.tmp"` puis `mv -f` ; l.122 `clphase` : en
      cas d'échec, une ligne sur stderr, sans `2>/dev/null` muet), `ng2/core/main_env_test.go` (commentaire du test I1 sur
@@ -244,7 +244,7 @@ sans nouvelle interface).
 | dev-backend | T2 #439 (test sans réseau, `commands.test`, doc) puis T3 #452 (isolation de `newCert246`) | `ui/desktop/secretmissing275_dev_test.go`, `certify246_test.go`, `.claude/project-config.json`, `docs/tests.md` |
 | test-writer | Procédure QA : commandes de vérification de #439 et #452 (`-count=10`, `-shuffle=on -count=3`), contrôle de l'absence de WARN #453 au démarrage QUALIF | `tests/procedures/` |
 
-### LOT-2
+### LOT-3
 #### Batch 1 — diagnostic + tests
 | Agent | Tâche | Fichiers clés |
 |-------|-------|--------------|
@@ -256,7 +256,7 @@ sans nouvelle interface).
 | dev-backend | T6 (si H1) + partie Go de T7 (`arrange`) | `core/userghinject.go`, `core/userctr.go`, `ui/desktop/projterm.go` |
 | dev-frontend | Partie JS de T7 (`borders`, `paneBorder`, `fixScaledMouse`) | `ui/desktop/frontend/app.js` |
 
-### LOT-3
+### LOT-2
 #### Batch 1 — parallèle
 | Agent | Tâche | Fichiers clés |
 |-------|-------|--------------|
@@ -284,8 +284,8 @@ sans nouvelle interface).
 | Lot | Issues | Objectif | Dépend de |
 |-----|--------|----------|-----------|
 | LOT-1 | #439, #452, #453 | Validation fiable : NR stable, QUALIF sans refus de backend | aucun |
-| LOT-2 | #450 | Souris opérante dans la coque web | aucun |
-| LOT-3 | #440 | Script de démarrage robuste | aucun |
+| LOT-2 | #440 | Script de démarrage robuste | aucun |
+| LOT-3 | #450 | Souris opérante dans la coque web | aucun |
 | LOT-4 | #455 | Visibilité forcée d'un teammate (carte Team) | aucun |
 | LOT-5 | #451 | Modèle et effort de Claude par défaut (compte, projet) | aucun |
 
@@ -295,7 +295,7 @@ sans nouvelle interface).
 - LOT-1 réunit #453 (configuration) et deux corrections de tests sous un seul sujet, « environnement de validation
   fiable ». Alternative possible : #453 seul en LOT-1 bis. Non retenue : un cycle QUALIF de plus pour une ligne de
   config.
-- Validation humaine (`VALID-HUMAINE`) recommandée sur #450, #455, #451 (effets visibles). LOT-1 et LOT-3 sont
+- Validation humaine (`VALID-HUMAINE`) recommandée sur #450, #455, #451 (effets visibles). LOT-1 et LOT-2 sont
   techniques : GATE LOT sans test utilisateur.
 
 ## Tests Requis
@@ -328,7 +328,7 @@ sans nouvelle interface).
 
 | Risque | Probabilité | Impact | Mitigation |
 |--------|-------------|--------|------------|
-| Cause de #450 non reproduite hors de l'instance de l'utilisateur | Moyen | Élevé | Diagnostic en tête du LOT-2 sur instance réelle (QUALIF), deux organisations et vue réduite (P5) ; pas de correctif « à l'aveugle » |
+| Cause de #450 non reproduite hors de l'instance de l'utilisateur | Moyen | Élevé | Diagnostic en tête du LOT-3 sur instance réelle (QUALIF), deux organisations et vue réduite (P5) ; pas de correctif « à l'aveugle » |
 | Le correctif `arrange` (#450) casse l'organisation automatique (layout153, layout_left) | Moyen | Moyen | Tests `layout153_test.go`, `layout_left_tmux_test.go` en NR ; réimposition conservée sur changement d'organisation ou de taille |
 | #451 : `--model` du launcher écrase un réglage du dépôt | Faible | Moyen | Priorité P4 : `settings.json` du projet avant le compte ; source affichée |
 | #451 : injection d'argument via la valeur tapée dans le shell | Faible | Élevé | Liste fermée (`[a-z]`), validation avant écriture et au lancement ; scope `security` |
@@ -367,7 +367,7 @@ sans nouvelle interface).
 
 ## Estimation
 
-- Complexité : Moyenne (LOT-1 et LOT-3 faibles ; LOT-2 incertain, faute de cause prouvée ; LOT-5 le plus large)
+- Complexité : Moyenne (LOT-1 et LOT-2 faibles ; LOT-3 incertain, faute de cause prouvée ; LOT-5 le plus large)
 - Nombre de fichiers : ~35 (dont ~15 de tests)
 
 ## Notes

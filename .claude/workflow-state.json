@@ -3,13 +3,26 @@
   "type": "FEATURE",
   "version": "8.4.0",
   "branch": "milestone/v8.4.0",
-  "issues": [439, 440, 450, 451, 452, 453, 455],
+  "issues": [
+    439,
+    440,
+    450,
+    451,
+    452,
+    453,
+    455
+  ],
   "plan": ".claude/workflow/plan-v8.4.0.md",
   "lots": {
-    "current": null,
-    "phase": "plan-valide",
+    "current": "LOT-1",
+    "phase": "dev",
     "done": [],
-    "remaining": ["LOT-1", "LOT-2", "LOT-3", "LOT-4", "LOT-5"]
+    "remaining": [
+      "LOT-2",
+      "LOT-3",
+      "LOT-4",
+      "LOT-5"
+    ]
   },
   "cadrage": {
     "intensite": "complet",
@@ -18,8 +31,18 @@
     "qualif": true,
     "doc": "agent",
     "lot_autonomy": true,
-    "team": ["dev-backend", "dev-frontend", "test-writer", "code-reviewer", "qa", "doc-updater"],
-    "ponctuel": ["infra", "security"],
+    "team": [
+      "dev-backend",
+      "dev-frontend",
+      "test-writer",
+      "code-reviewer",
+      "qa",
+      "doc-updater"
+    ],
+    "ponctuel": [
+      "infra",
+      "security"
+    ],
     "qa_parallel_review": true
   },
   "decisions": {
@@ -29,12 +52,22 @@
     "P4": "CLAUDE_OPTIONS > surcharge projet > settings.json > compte",
     "P5": "les deux organisations / vue réduite",
     "M1": "B forcé visible seul",
-    "M2": "A deux listes, effectif sur la ligne leader"
+    "M2": "A deux listes, effectif sur la ligne leader",
+    "ordre_lots": "LOT-2 = #440 (ex LOT-3), LOT-3 = #450 (ex LOT-2) — décision utilisateur 2026-12-24, pour enchaîner les lots sans test humain avant #450"
   },
   "previous": "8.3.0 livrée (état final : .claude/workflow/state-v8.3.0-final.json) ; milestone v8.3.1 renommé v8.4.0 au GATE 2",
   "phases": {
-    "clarification": {"status": "completed"},
-    "plan": {"status": "completed", "report": ".claude/workflow/plan-v8.4.0.md"}
+    "clarification": {
+      "status": "completed"
+    },
+    "plan": {
+      "status": "completed",
+      "report": ".claude/workflow/plan-v8.4.0.md"
+    },
+    "dev": {
+      "status": "in_progress",
+      "lot": "LOT-1"
+    }
   },
   "updated_at": "2026-12-24"
 }
