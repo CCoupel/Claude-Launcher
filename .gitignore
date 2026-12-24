@@ -27,3 +27,6 @@ build/
 # valeurs locales du chart (identifiants GitHub App, jamais commités)
 **/values-local*.yaml
 /ng2/ui/desktop/claude-launcher-ng2
+
+# Status line generee depuis TEMPLATE_claude/statusline/ (ecrasee a chaque sync)
+.claude/statusline-command.sh
