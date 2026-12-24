@@ -222,8 +222,9 @@ func (u *userSpace) snapForce(ctx context.Context, backend string, files func() 
 	return s, err
 }
 
-// msForce : milestones, PR ouvertes et dernière release du dépôt (origin) relus MAINTENANT par le lecteur REST, sans tenir compte du cache de 5 min. Rend l'heure de la lecture ;
-// sur échec la dernière valeur est gardée (et son heure). Un délai imposé par GitHub n'est jamais contourné (core.GhRateLimitError).
+// msForce : milestones, PR ouvertes et dernière release du dépôt (origin) relus MAINTENANT par le lecteur REST, sans tenir compte de la fraîcheur ni du recul de 5 min (⟳, #448) ; la valeur
+// va dans la source PARTAGÉE du dépôt (#446) et, en mode poste, dans son fichier. Rend l'heure de la lecture ; sur échec la dernière valeur est gardée (et son heure). Un délai imposé par
+// GitHub n'est jamais contourné (core.GhRateLimitError).
 func (u *userSpace) msForce(ctx context.Context, id, origin string) (time.Time, error) {
 	owner, repo, ok := core.ParseGithubRepo(origin)
 	if !ok {
@@ -236,39 +237,25 @@ func (u *userSpace) msForce(ctx context.Context, id, origin string) (time.Time, 
 	if token == "" {
 		return time.Time{}, core.ErrMsNoToken
 	}
-	key := msKeyOf(id, owner, repo, token)
-	c := &u.msCache
-	c.mu.Lock()
-	if c.m == nil {
-		c.m = map[string]*userMsEntry{}
+	sm := u.msShared(owner, repo, token)
+	sm.mu.Lock()
+	if time.Now().Before(sm.until) { // délai imposé par GitHub : aucun appel avant
+		err := &core.GhRateLimitError{Until: sm.until}
+		okAt := sm.okAt
+		sm.mu.Unlock()
+		return okAt, err
 	}
-	e := c.m[key]
-	if e == nil {
-		e = &userMsEntry{}
-		c.m[key] = e
-	}
-	if time.Now().Before(e.until) { // délai imposé par GitHub : aucun appel avant
-		err := &core.GhRateLimitError{Until: e.until}
-		c.mu.Unlock()
-		return e.okAt, err
-	}
-	c.mu.Unlock()
+	sm.mu.Unlock()
 	st, rerr := (*userMsGetterV.Load())(ctx, token, owner, repo)
-	now := time.Now()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	e.at = now // le drapeau loading d'une relecture de fond en cours n'est pas touché
-	var rl *core.GhRateLimitError
-	if errors.As(rerr, &rl) {
-		e.until = rl.Until
-	}
+	u.msStore(sm, owner, repo, st, rerr)
+	sm.mu.Lock()
+	okAt := sm.okAt
+	sm.mu.Unlock()
 	if rerr != nil {
-		e.err = rerr // la dernière valeur (e.st) reste affichable avec son heure (e.okAt)
-		return e.okAt, rerr
+		return okAt, rerr
 	}
-	e.st, e.err, e.okAt, e.until = st, nil, now, time.Time{}
 	go u.kickCard()
-	return now, nil
+	return okAt, nil
 }
 
 // resumeForce : dernière conversation du projet relue MAINTENANT dans son conteneur (en marche) ; sans conteneur en marche : sans objet. Échec : valeur gardée.

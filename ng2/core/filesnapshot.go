@@ -13,12 +13,14 @@ import (
 
 // ProjectSnapshot : l'instantané d'un projet. Un fichier absent, lien, ou de plus de 64 Kio est OMIS (nil), jamais tronqué.
 type ProjectSnapshot struct {
-	Card           UserCard
-	Teammates      []Teammate
-	Config         []byte      // .claude/project-config.json
-	TemplateSource []byte      // TEMPLATE_claude/.template-source.json, sinon .claude/.template-source.json
-	EnvJSON        []byte      // .claude-launcher/env.json
-	Team           *TeamConfig // config de team du projet : jamais remplie par Snapshot (cache team 5 s, FindProjectTeam)
+	Card            UserCard
+	Teammates       []Teammate
+	Config          []byte      // .claude/project-config.json
+	TemplateSource  []byte      // TEMPLATE_claude/.template-source.json, sinon .claude/.template-source.json
+	EnvJSON         []byte      // .claude-launcher/env.json
+	Milestones      []byte      // fichier brut des milestones du dépôt du projet (…/claude-launcher-cache/milestones/<owner>__<repo>.json du .claude du compagnon), lecture seule, ≤ 1 Mio ; nil si absent (P5, #446)
+	MilestonesMtime int64       // son mtime (secondes Unix)
+	Team            *TeamConfig // config de team du projet : jamais remplie par Snapshot (cache team 5 s, FindProjectTeam)
 }
 
 const (
@@ -40,6 +42,10 @@ printf '@@SNAP1\n'
 emit .claude/project-config.json; emit TEMPLATE_claude/.template-source.json; emit .claude/.template-source.json; emit .claude-launcher/env.json
 n=0; for f in "$p"/.claude/agents/*.md; do b="${f##*/}"; case "$b" in *[!A-Za-z0-9._-]*|'*.md') continue ;; esac
 n=$((n+1)); [ "$n" -le 80 ] || break; emit ".claude/agents/$b"; done
+o=$(sed -n '/^\[remote "origin"\]/,/^\[/{s/^[[:space:]]*url[[:space:]]*=[[:space:]]*//p}' "$p/.git/config" 2>/dev/null | head -n 1)
+r=${o#*github.com[:/]}; [ "$r" != "$o" ] && { r=${r%.git}; w=${r%%/*}; m=${r#*/}
+case "$w$m" in ''|*[!A-Za-z0-9._/-]*|*/*/*) ;; *) m=${m%%/*}; f="/space/.claude/claude-launcher-cache/milestones/${w}__${m}.json"
+if [ -f "$f" ] && [ ! -L "$f" ]; then rt=$(realpath -- "$f") && case "$rt" in /space/.claude/claude-launcher-cache/milestones/*) sz=$(stat -c %s -- "$rt") && [ "$sz" -le 1048576 ] && { printf '@@M %s %s\n' "$sz" "$(stat -c %Y -- "$rt")"; head -c "$sz" -- "$rt"; printf '\n'; } ;; esac; fi ;; esac; }
 printf '@@CARD\n'
 (
 `
@@ -74,19 +80,33 @@ func parseSnapshot(out []byte) (ProjectSnapshot, error) {
 		return ProjectSnapshot{}, bad
 	}
 	files := map[string][]byte{}
+	var ms []byte
+	var msMt int64
 	for {
 		if card, ok := bytes.CutPrefix(rest, []byte("@@CARD\n")); ok {
 			card, ok = bytes.CutSuffix(card, []byte("\n@@END\n"))
 			if !ok {
 				return ProjectSnapshot{}, bad
 			}
-			return snapshotOf(files, parseUserCard(card)), nil
+			s := snapshotOf(files, parseUserCard(card))
+			s.Milestones, s.MilestonesMtime = ms, msMt
+			return s, nil
 		}
 		line, tail, found := bytes.Cut(rest, []byte("\n"))
 		if !found {
 			return ProjectSnapshot{}, bad
 		}
 		f := strings.Fields(string(line))
+		if len(f) == 3 && f[0] == "@@M" { // fichier des milestones (P5) : taille puis mtime ; mal formé → omis, jamais une erreur de l'instantané
+			n, err1 := strconv.Atoi(f[1])
+			mt, err2 := strconv.ParseInt(f[2], 10, 64)
+			if err1 != nil || err2 != nil || n < 0 || n > msRawMaxFile || len(tail) < n+1 || tail[n] != '\n' || ms != nil {
+				return ProjectSnapshot{}, bad
+			}
+			ms, msMt = append([]byte(nil), tail[:n]...), mt
+			rest = tail[n+1:]
+			continue
+		}
 		if len(f) != 3 || f[0] != "@@F" || !snapRelOK(f[1]) {
 			return ProjectSnapshot{}, bad
 		}

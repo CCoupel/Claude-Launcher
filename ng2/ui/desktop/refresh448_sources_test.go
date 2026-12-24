@@ -94,12 +94,14 @@ func TestMsForce448EchecGardeLaValeurEtSonHeure(t *testing.T) {
 	if !at.Equal(first) {
 		t.Errorf("heure rendue = %v, attendu celle de la dernière lecture réussie %v", at, first)
 	}
-	u.msCache.mu.Lock()
 	kept := false
-	for _, e := range u.msCache.m {
-		kept = kept || (e.st.MsRow.Title == "v8.3.0" && e.okAt.Equal(first))
-	}
-	u.msCache.mu.Unlock()
+	sharedMsStore.Range(func(_, v any) bool {
+		sm := v.(*sharedMs)
+		sm.mu.Lock()
+		kept = kept || (sm.st.MsRow.Title == "v8.3.0" && sm.okAt.Equal(first))
+		sm.mu.Unlock()
+		return true
+	})
 	if !kept {
 		t.Error("la dernière valeur n'est pas gardée avec l'heure de sa lecture réussie")
 	}

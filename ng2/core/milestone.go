@@ -72,6 +72,11 @@ type MsState struct {
 	Release   string    `json:"release,omitempty"`
 	ReleaseAt time.Time `json:"release_at,omitzero"`
 	At        time.Time `json:"at"` // lecture GitHub
+	// By : producteur de la donnée retenue (« launcher » ou « panel ») ; List : l'arbre milestones → lots → états → issues de la carte (#446)
+	By   string      `json:"by,omitempty"`
+	List []MsListRow `json:"list,omitempty"`
+	// Raw : le brut dont l'état vient (jamais sérialisé) — sert à écrire le fichier partagé
+	Raw *RawMsData `json:"-"`
 }
 
 type rawMilestone struct {
@@ -368,16 +373,68 @@ type RawPR struct {
 	IsDraft bool `json:"isDraft"`
 }
 
-// ReadMilestones : état des milestones du projet, ses PR ouvertes et sa
-// dernière release GitHub (quatre appels gh en parallèle).
-func ReadMilestones(dir, token string) (MsState, error) {
-	var ms []rawMilestone
-	var issues []rawIssue
-	var prs []RawPR
+// GitHubRepoOf : propriétaire et dépôt GitHub du projet dir, d'après l'origine de .git/config (aucun processus git) ; ok faux : hors GitHub.
+func GitHubRepoOf(dir string) (owner, repo string, ok bool) {
+	b, err := os.ReadFile(filepath.Join(dir, ".git", "config"))
+	if err != nil {
+		return "", "", false
+	}
+	inOrigin := false
+	for _, l := range strings.Split(string(b), "\n") {
+		l = strings.TrimSpace(l)
+		if strings.HasPrefix(l, "[") {
+			inOrigin = l == `[remote "origin"]`
+			continue
+		}
+		if inOrigin && strings.HasPrefix(l, "url") {
+			if _, v, found := strings.Cut(l, "="); found {
+				return ParseGithubRepo(strings.TrimSpace(v))
+			}
+		}
+	}
+	return "", "", false
+}
+
+type ghRawIssue struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	Labels []struct {
+		Name string `json:"name"`
+	} `json:"labels"`
+	Milestone *struct {
+		Title string `json:"title"`
+	} `json:"milestone"`
+}
+
+func (g ghRawIssue) out() RawMsIssue {
+	o := RawMsIssue{Number: g.Number, Title: clipTitle(g.Title), Labels: []string{}}
+	for _, l := range g.Labels {
+		o.Labels = append(o.Labels, l.Name)
+	}
+	if g.Milestone != nil {
+		t := g.Milestone.Title
+		o.Milestone = &t
+	}
+	return o
+}
+
+// ReadMilestonesRaw : le brut des milestones du projet par gh (owner/repo donné) : milestones state=all, issues ouvertes, issues fermées du milestone en cours, labels de lots, PR, release.
+func ReadMilestonesRaw(dir, token, owner, repo string) (RawMsData, error) {
+	var ms []RawMsMilestone
+	var issues []ghRawIssue
+	var prs []struct {
+		Number int    `json:"number"`
+		Title  string `json:"title"`
+		Draft  bool   `json:"isDraft"`
+	}
 	var rels []rawRelease
-	var e1, e2, e3, e4 error
+	var labs []struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}
+	var e1, e2, e3, e4, e5 error
 	var wg sync.WaitGroup
-	wg.Add(4)
+	wg.Add(5)
 	go func() {
 		defer wg.Done()
 		e4 = ghJSON(dir, token, &rels, "release", "list", "--exclude-drafts", "--exclude-pre-releases",
@@ -389,22 +446,69 @@ func ReadMilestones(dir, token string) (MsState, error) {
 	}()
 	go func() {
 		defer wg.Done()
-		e2 = ghJSON(dir, token, &issues, "issue", "list", "--state", "open", "--limit", "500", "--json", "labels,milestone")
+		e2 = ghJSON(dir, token, &issues, "issue", "list", "--state", "open", "--limit", "500", "--json", "number,title,labels,milestone")
 	}()
 	go func() {
 		defer wg.Done()
-		e3 = ghJSON(dir, token, &prs, "pr", "list", "--state", "open", "--limit", "200", "--json", "isDraft")
+		e3 = ghJSON(dir, token, &prs, "pr", "list", "--state", "open", "--limit", "200", "--json", "number,title,isDraft")
+	}()
+	go func() {
+		defer wg.Done()
+		e5 = ghJSON(dir, token, &labs, "label", "list", "--limit", "200", "--json", "name,description")
 	}()
 	wg.Wait()
 	for _, e := range []error{e1, e2, e3, e4} {
 		if e != nil {
-			return MsState{}, e
+			return RawMsData{}, e
 		}
 	}
-	st := milestoneState(ms, issues)
-	st.PRs, st.Drafts = CountPRs(prs)
+	d := RawMsData{Schema: MsRawSchema, Repo: owner + "/" + repo, FetchedAt: NowMs(time.Now()), By: "launcher", Milestones: ms, IssuesOpen: []RawMsIssue{},
+		IssuesClosedCurrent: []RawMsIssue{}, Labels: map[string]string{}, PRsOpen: []RawMsPR{}}
+	if d.Milestones == nil {
+		d.Milestones = []RawMsMilestone{}
+	}
+	for i := range d.Milestones {
+		d.Milestones[i].Title = clipTitle(d.Milestones[i].Title)
+	}
+	for _, i := range issues {
+		d.IssuesOpen = append(d.IssuesOpen, i.out())
+	}
+	for _, p := range prs {
+		d.PRsOpen = append(d.PRsOpen, RawMsPR{Number: p.Number, Title: clipTitle(p.Title), Draft: p.Draft})
+	}
 	if len(rels) > 0 {
-		st.Release, st.ReleaseAt = rels[0].Tag, rels[0].At
+		d.Release = &RawMsRelease{Tag: rels[0].Tag, PublishedAt: rels[0].At.UTC().Format(time.RFC3339)}
+	}
+	if e5 == nil { // objectifs des lots : accessoires
+		for _, l := range labs {
+			if msLotRE.MatchString(l.Name) && len(d.Labels) < msRawMaxLabels {
+				d.Labels[strings.ToUpper(l.Name)] = clipTitle(l.Description)
+			}
+		}
+	}
+	if cur := MsStateFromRawNoList(d); cur.Kind == MsWorking || cur.Kind == MsReleasing {
+		t := cur.Title
+		d.Current = &t
+		var closed []ghRawIssue
+		if ghJSON(dir, token, &closed, "issue", "list", "--state", "closed", "--milestone", t, "--limit", "500", "--json", "number,title,labels,milestone") == nil {
+			for _, i := range closed {
+				d.IssuesClosedCurrent = append(d.IssuesClosedCurrent, i.out())
+			}
+		}
+	}
+	return d, nil
+}
+
+// ReadMilestones : état des milestones du projet, ses PR ouvertes et sa dernière release GitHub (gh), avec son brut (st.Raw). Hors GitHub (origine illisible) : erreur.
+func ReadMilestones(dir, token string) (MsState, error) {
+	owner, repo, known := GitHubRepoOf(dir) // origine illisible : gh la résout lui-même (remotes), sans fichier partagé faute de dépôt connu
+	d, err := ReadMilestonesRaw(dir, token, owner, repo)
+	if err != nil {
+		return MsState{}, err
+	}
+	st := MsStateFromRaw(d)
+	if known {
+		st.Raw = &d
 	}
 	return st, nil
 }
@@ -442,6 +546,7 @@ func CountPRs(prs []RawPR) (n, drafts int) {
 // WithoutAt : l'état sans l'heure de lecture (pour savoir s'il a changé).
 func (s MsState) WithoutAt() MsState {
 	s.At = time.Time{}
+	s.Raw = nil             // le brut ne dit rien de plus que l'état (#446)
 	if len(s.Phases) == 0 { // nil et [] sont le même état (omitempty : le cache JSON relu rend nil) — #365, point 33
 		s.Phases = nil
 	}

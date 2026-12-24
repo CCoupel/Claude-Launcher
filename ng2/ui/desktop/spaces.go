@@ -83,7 +83,6 @@ type userSpace struct {
 	ghNotices    map[string]string // bandeaux nommés de la dernière ouverture (kind github-… → texte), sous tabs.mu
 	usageCache   userUsageCache    // consommation de l'utilisateur, lue par le launcher avec son jeton claude (#286)
 	resumeCache  userResumeCache   // dernière conversation par projet (icône ↺, #281)
-	msCache      userMsCache       // milestones par projet (REST GitHub, #281)
 	refSt        refreshState      // fin du dernier ⟳ et dernière lecture de chaque étape, par projet (#448)
 	snapMu       sync.Mutex        // snaps : instantané des projets par backend (#398)
 	snaps        map[string]*snapCache

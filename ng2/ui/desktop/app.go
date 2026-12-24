@@ -129,7 +129,7 @@ func NewApp(emit Emitter) *App {
 	dConf := time.Since(t0)
 	a := &App{cfg: cfg,
 		git: map[string]core.GitInfo{}, tpl: map[string]core.TemplateState{}, detail: map[string]core.GitDetail{},
-		sessions: map[string]core.Resumable{}, milestones: core.ReadMsCache(), closing: map[string]string{},
+		sessions: map[string]core.Resumable{}, milestones: map[string]core.MsState{}, closing: map[string]string{},
 		terms: map[string]*projTerm{}, started: time.Now(), fromCache: map[string]bool{}, proposed: map[string]bool{},
 		dirty: make(chan struct{}, 1), cardDirty: make(chan struct{}, 1), quit: make(chan struct{})}
 	a.emitNative = emit
@@ -288,7 +288,7 @@ func (a *App) Start() {
 	a.bg(func() { a.every(sessEvery, a.readSessions) })
 	a.bg(func() { a.everyTimed("conteneurs", 10*time.Second, a.readCtr) }) // suivies par bg : un relevé en cours (commande vers un backend) est attendu à l'arrêt, jamais lancé après lui
 	a.bg(func() { a.everyTimed("conso", 30*time.Second, a.readUsage) })
-	a.bg(func() { a.everyTimed("milestones", time.Minute, func() { a.readMilestones(false) }) })
+	a.bg(func() { a.everyTimed("milestones", time.Minute, func() { a.refreshMilestones(false) }) })
 	a.bg(func() { a.every(2*time.Second, a.refreshCards) })
 	a.startAttention() // teamleaders en attente (#223)
 	a.bg(a.updateLoop) // suivie : une recherche en cours écrit update-check.json AVANT que Stop ne rende la main (#270)
@@ -810,47 +810,42 @@ func (a *App) readUsage() {
 	a.changed()
 }
 
-// readMilestones : milestones GitHub de plus de MsRefresh (de tous si force).
-func (a *App) readMilestones(force bool) {
+// refreshMilestones : milestones GitHub des projets par la SOURCE PARTAGÉE (fichier brut du dépôt, #446) : relevé seulement s'il est dû (fichier périmé, ni `.err` récent ni délai GitHub),
+// ou toujours si force (⟳ : seul un délai GitHub est respecté).
+func (a *App) refreshMilestones(force bool) {
 	a.mu.Lock()
-	var todo []string
-	for _, p := range a.projectPaths() {
-		if st, ok := a.milestones[p]; force || !ok || time.Since(st.At) >= core.MsRefresh {
-			todo = append(todo, p)
-		}
-	}
+	todo := a.projectPaths()
 	a.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, p := range todo {
 		wg.Add(1)
 		go func(p string) {
 			defer wg.Done()
-			_ = a.fetchMilestone(p)
+			_ = a.fetchMilestone(p, force)
 		}(p)
 	}
 	wg.Wait()
+	core.RetireMsCacheV2(todo) // repli d'une version : effacé quand chaque projet a son fichier partagé
 	a.changed()
 }
 
-// fetchMilestone : relit les milestones GitHub du projet p (relecture de masse, partage core.MsSem) ; la valeur ne remplace le cache que si elle a changé.
-func (a *App) fetchMilestone(p string) error {
-	st := core.MsState{At: time.Now()}
+// fetchMilestone : l'état des milestones du projet p d'après la source partagée (relevé si dû ou forcé) ; la valeur ne remplace celle de l'App que si elle a changé.
+func (a *App) fetchMilestone(p string, force bool) error {
+	var st core.MsState
+	var err error
+	ok := false
 	if core.OnGitHub(p) {
-		core.MsSem <- struct{}{}
-		var s core.MsState
-		var err error
-		a.perf.timed("milestones (gh)", p, func() { s, err = core.ReadMilestones(p, core.StationGithubToken()) })
-		<-core.MsSem
-		if err != nil {
+		a.perf.timed("milestones (gh)", p, func() { st, ok, err = core.RefreshMsDir(p, core.StationGithubToken(), force, time.Now()) })
+		if !ok {
 			return err
 		}
-		st, st.At = s, time.Now()
+	} else {
+		st = core.MsState{At: time.Now()}
 	}
 	a.mu.Lock()
 	old := a.milestones[p]
 	if !reflect.DeepEqual(old.WithoutAt(), st.WithoutAt()) || old.At.IsZero() {
 		a.milestones[p] = st
-		core.WriteMsCache(a.milestones)
 	}
 	sel := a.sel == p
 	a.mu.Unlock()
@@ -1196,6 +1191,9 @@ type MsCard struct {
 	More    int        `json:"more,omitempty"`
 	DoneAgo string     `json:"doneAgo,omitempty"`
 	ReadAgo string     `json:"readAgo,omitempty"`
+	// List : l'arbre milestones → lots → états → issues (contracts/desktop-dispatch.md « Carte Milestone ») ; Source : producteur de la donnée retenue (« launcher » ou « panel »)
+	List   []core.MsListRow `json:"list,omitempty"`
+	Source string           `json:"source,omitempty"`
 }
 
 type MsRowOut struct {
@@ -1302,7 +1300,7 @@ func releaseSpans(ms core.MsState, tag string) []Span {
 const msMaxRows = 6
 
 func msCard(st core.MsState) *MsCard {
-	c := &MsCard{Title: st.Title, Closed: st.Closed, Total: st.Open + st.Closed}
+	c := &MsCard{Title: st.Title, Closed: st.Closed, Total: st.Open + st.Closed, List: st.List, Source: st.By}
 	if !st.At.IsZero() {
 		c.ReadAgo = ageText(st.At)
 	}
@@ -1601,7 +1599,7 @@ func (a *App) manualRefresh() {
 		a.mu.Unlock()
 		a.changed()
 	}()
-	go a.readMilestones(true)
+	go a.refreshMilestones(true)
 	go a.rescan()
 	a.applyUpd(core.CheckUpdatesNow(true))
 }

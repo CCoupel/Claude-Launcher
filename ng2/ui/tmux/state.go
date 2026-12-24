@@ -380,8 +380,9 @@ func (m stateModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // reloadCache relit le fichier de cache du projet sélectionné s'il a changé.
 func (m *stateModel) reloadCache() {
-	if st, err := os.Stat(core.MsCachePath()); err == nil && !st.ModTime().Equal(m.msMtime) {
-		m.ms, m.msMtime = core.ReadMsCache()[m.sel.Path], st.ModTime()
+	if mt := core.MsMtimeForDir(m.sel.Path); !mt.IsZero() && !mt.Equal(m.msMtime) { // fichier partagé du dépôt (#446)
+		m.ms, _ = core.MsForDir(m.sel.Path)
+		m.msMtime = mt
 	}
 	st, err := os.Stat(core.StatePath(m.sel.Path))
 	if err != nil || (m.loaded && st.ModTime().Equal(m.cacheMtime)) {
