@@ -301,3 +301,4 @@
 | tests/procedures/ui-desktop/refresh-448/ | procedure | refresh | v8.3.0 LOT-3 : ⟳ relit tout en QUALIF (sources modifiées, délai 30 s grisé + décompte, compagnon arrêté, quota GitHub, plus de consommation) (#448) | feature | |
 | ng2/ui/desktop/refresh448_review_test.go | unitaire | refresh | v8.3.0 LOT-3 review : aucun évènement après done:true (-race), étape err à l'échéance jamais ok, markRefreshed sans lecture (#448) | regression | |
 | ng2/ui/desktop/refresh448_band_test.go | unitaire | desktop-cards | v8.3.0 LOT-3 review : bandeau du ⟳ conservé avec ses err (M1/M2, app.js réel sous node, testdata/refresh448_band.js) (#448) | regression | |
+| tests/procedures/ui-desktop/milestones-446/ | procedure | milestones | v8.3.0 LOT-4 : carte Milestone sur source mutualisée en QUALIF (mode serveur, mode poste, fichier du panneau, isolation des comptes, repli v2) (#446) | feature | |
