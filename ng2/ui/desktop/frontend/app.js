@@ -865,7 +865,7 @@ async function refreshProject(path) {
 // ── Carte Milestone : arbre milestones → lots → sous-lots → états → issues (#446, maquette M1) ──────────────
 // `cards.milestone.list` (contrat « Carte Milestone ») ; dépliage par défaut = règle du panneau, surchargé par un clic (mémorisé par projet pendant la session).
 const msOpen = {}; // path → { clé: bool }
-const MS_STATE_LABEL = { 'SANS PHASE': 'SANS ÉTAT', 'FERMÉE': 'DONE' }; // E3 : libellés de M1 ; le contrat garde SANS PHASE / FERMÉE
+const MS_STATE_LABEL = { 'SANS PHASE': 'SANS ÉTAT' }; // E3 : libellé de M1 ; `FERMÉE` reste « FERMÉE » (violet), distinct du groupe DONE
 const MS_STATE_TONE = { 'EN COURS': 'yellow', 'EN REVIEW': 'orange', 'LOT A VALIDER': 'cyan', 'A PUBLIER': 'cyan', 'VALIDE': 'green', 'DONE': 'purple', 'FERMÉE': 'purple', 'SANS PHASE': 'dim' };
 const MS_ACTIVE_STATES = new Set(['EN COURS', 'EN REVIEW', 'LOT A VALIDER', 'A PUBLIER']);
 const MS_LOT_ICON = { 'livré': ['✔', 't-green'], 'à valider': ['⏸', 't-orange'], 'en cours': ['▶', 't-cyan'], 'à venir': ['·', 't-dim'] };
@@ -891,7 +891,6 @@ function msIssues(path, groups, indent, colors, ctxKey) { // groupes d'état et 
     const row = el('div', 'msgrp i' + indent + (open ? ' open' : ''));
     const hex = msHex(colors, g.state), lab = el('span', hex ? '' : msTone(g.state), msStateLabel(g.state)); if (hex) lab.style.color = hex;
     row.append(el('span', 'chev', '▸'), lab, el('span', 'dim', ': ' + g.n + (g.n > 1 ? ' issues' : ' issue')));
-    if (g.state === 'FERMÉE') row.title = 'issues fermées';
     row.onclick = (e) => { e.stopPropagation(); msToggle(path, key, def); };
     box.appendChild(row);
     if (open) for (const i of g.issues || []) {
