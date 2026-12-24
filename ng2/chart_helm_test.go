@@ -852,10 +852,10 @@ func TestChartRoleCoversLauncherChecksWithoutExtraExecRights(t *testing.T) {
 }
 
 // Environnements (décision du 2026-11-17, remplace C1 et claude-ng2-qualif) : QUALIF dans le namespace `claude-qualif`
-// sur SA racine (/share/MFS/ROOT/CLAUDE-QUALIF, volume propre) ; PROD inchangée (namespace claude-ng2, racine
+// sur SA racine (/share/MFS/ROOT/CLAUDE/QUALIF, volume propre) ; PROD inchangée (namespace claude-ng2, racine
 // /share/MFS/ROOT/CLAUDE_PROJETS, PVC claude-projets). Le pod de QUALIF ne monte jamais la racine de PROD.
 const (
-	qualifRoot = "/share/MFS/ROOT/CLAUDE-QUALIF"
+	qualifRoot = "/share/MFS/ROOT/CLAUDE/QUALIF"
 	prodRoot   = "/share/MFS/ROOT/CLAUDE_PROJETS"
 )
 
@@ -1125,7 +1125,7 @@ func TestChartPVSourceMandatoryAndPlatformKeysRefused(t *testing.T) {
 	}
 }
 
-// Valeurs de QUALIF : PVC créé par le chart (claude-projects-qualif, lié au PV de l'administrateur claude-qualif-pv),
+// Valeurs de QUALIF : PVC créé par le chart (claude-projects-qualif, lié au PV de l'administrateur claude-qualif-pv-2),
 // aucun PV rendu ; rootBase de QUALIF montée seulement.
 func TestChartQualifValuesCreateItsOwnPVC(t *testing.T) {
 	needHelm(t)
@@ -1141,8 +1141,8 @@ func TestChartQualifValuesCreateItsOwnPVC(t *testing.T) {
 	if get(pvc, "metadata", "name") != "claude-projects-qualif" || (get(pvc, "metadata", "namespace") != nil && get(pvc, "metadata", "namespace") != "claude-qualif") {
 		t.Errorf("PVC de QUALIF : %v / %v", get(pvc, "metadata", "name"), get(pvc, "metadata", "namespace"))
 	}
-	if get(pvc, "spec", "volumeName") != "claude-qualif-pv" {
-		t.Errorf("volumeName = %v, attendu claude-qualif-pv", get(pvc, "spec", "volumeName"))
+	if get(pvc, "spec", "volumeName") != "claude-qualif-pv-2" {
+		t.Errorf("volumeName = %v, attendu claude-qualif-pv-2", get(pvc, "spec", "volumeName"))
 	}
 	if annotationsOf(pvc)["helm.sh/resource-policy"] != "keep" {
 		t.Errorf("PVC de QUALIF supprimable par helm uninstall")

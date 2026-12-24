@@ -45,7 +45,7 @@
 |-------|--------|------------------|
 | 1 | `curl -k -i '<CL_WEB_URL>/files/'` et `…/files` | **404**, sans liste ni nom de projet |
 | 2 | `curl -k -i '<CL_WEB_URL>/files/projet-inconnu/x'` | 404 |
-| 3 | Ancienne forme : `curl -k -i '<CL_WEB_URL>/files/share/MFS/ROOT/CLAUDE-QUALIF/PROJETS/QUALIF/factice-1/_work/mockup/essai-174/index.html'` | **404** |
+| 3 | Ancienne forme : `curl -k -i '<CL_WEB_URL>/files/share/MFS/ROOT/CLAUDE/QUALIF/PROJETS/QUALIF/factice-1/_work/mockup/essai-174/index.html'` | **404** |
 | 4 | `curl -k -i --path-as-is '<CL_WEB_URL>/files/qualif-factice-1/../qualif-factice-2/…'` et `…/qualif-factice-1/../../etc/passwd` | 404 |
 | 5 | Dans le pod, lien symbolique du projet vers `/etc` puis vers un AUTRE projet ; `curl …/files/qualif-factice-1/lien/passwd` | 404 dans les deux cas |
 | 6 | `curl -k -i -X POST …/files/qualif-factice-1/_work/mockup/essai-174/index.html` | refusé (405), fichier intact |

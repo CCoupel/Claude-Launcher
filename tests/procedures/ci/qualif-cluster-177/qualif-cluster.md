@@ -15,8 +15,8 @@ Commandes de deploiement : `.claude/agents/environments/deploy.qualif.md`. Tests
 | | QUALIF |
 |---|---|
 | Namespace | `claude-qualif` (PROD : `claude-ng2`, jamais touche) |
-| Racine | `/share/MFS/ROOT/CLAUDE-QUALIF` (PROD : `/share/MFS/ROOT/CLAUDE_PROJETS`, jamais touchee) |
-| Volume | PVC `claude-projects-qualif` cree par le chart, lie au PV `claude-qualif-pv` (administrateur) |
+| Racine | `/share/MFS/ROOT/CLAUDE/QUALIF` (PROD : `/share/MFS/ROOT/CLAUDE_PROJETS`, jamais touchee) |
+| Volume | PVC `claude-projects-qualif` cree par le chart, lie au PV `claude-qualif-pv-2` (administrateur) |
 | Nom de hub / release | `cluster-qualif` / `claude-launcher-qualif` |
 | Image | `ghcr.io/ccoupel/claude-launcher-qualif:v<X.Y.Z.a>@sha256:<empreinte>` — paquet ghcr **separe de la PROD** (`ghcr.io/ccoupel/claude-launcher`, ecrit par la CI au tag seulement) ; installee **par empreinte** (`image.digest`) |
 | Acces | `https://launcher-qualif.local` (Ingress Traefik, `192.168.1.0/24`) — **sans jeton** (`web.access: none`, defaut du chart : l'Ingress et sa liste d'adresses sont la seule barriere) |
@@ -25,7 +25,7 @@ Commandes de deploiement : `.claude/agents/environments/deploy.qualif.md`. Tests
 ## Prerequis (verifies avant tout, un par un)
 
 - [ ] **CA interne : contrainte de noms verifiee** — `openssl x509 -in PRIVATE/GLOBAL/claude-launcher-ca.crt -noout -text | grep -A4 'X509v3 Name Constraints'` : extension critique, `Permitted: DNS:launcher.local, DNS:launcher-qualif.local` et rien d'autre — `DNS:.local` est **refuse** (il autoriserait tout nom `.local`) ; absente ou trop large : le signaler, ne pas valider ; certificat de la CA installe sur les postes ; **empreinte** `openssl x509 -in PRIVATE/GLOBAL/claude-launcher-ca.crt -noout -fingerprint -sha256` = celle communiquee par `infra` (`B8:C2:AC:A0:…:96:DD`) ; **test negatif** : un certificat demande pour un autre nom (ex. `evil.example`, Certificate de test dans `claude-qualif` avec l'emetteur `claude-launcher-ca`) echoue a `openssl verify -CAfile PRIVATE/GLOBAL/claude-launcher-ca.crt tls.crt` (violation de la contrainte de noms), alors que celui de `launcher-qualif.local` est `OK` ; supprimer le Certificat de test
-- [ ] **Administrateur** (fiche `_work/reports/infra-admin-noeuds-20261117-090000.md`) : namespace `claude-qualif` ; PSA `baseline` sur `claude-ng2` **et** `claude-qualif` ; PV `claude-qualif-pv` vers `/share/MFS/ROOT/CLAUDE-QUALIF` (**source verifiee** : jamais `CLAUDE_PROJETS`) ; compte `ng2-deploy` dans les deux namespaces ; nom mDNS `launcher-qualif.local` (resolu par les postes, pas par les pods) ; `externalTrafficPolicy: Local` sur le Service Traefik ; ClusterIssuer interne reel (nom dans `PRIVATE/QUALIF/values-local.yaml`) ; **paquet ghcr `claude-launcher-qualif` public** (P3 : ghcr cree le paquet en prive a la premiere publication, le passer en public une fois : le cluster n'a pas de secret de tirage) et sorties reseau des noeuds vers ghcr.io
+- [ ] **Administrateur** (fiche `_work/reports/infra-admin-noeuds-20261117-090000.md`) : namespace `claude-qualif` ; PSA `baseline` sur `claude-ng2` **et** `claude-qualif` ; PV `claude-qualif-pv-2` vers `/share/MFS/ROOT/CLAUDE/QUALIF` (**source verifiee** : jamais `CLAUDE_PROJETS`) ; compte `ng2-deploy` dans les deux namespaces ; nom mDNS `launcher-qualif.local` (resolu par les postes, pas par les pods) ; `externalTrafficPolicy: Local` sur le Service Traefik ; ClusterIssuer interne reel (nom dans `PRIVATE/QUALIF/values-local.yaml`) ; **paquet ghcr `claude-launcher-qualif` public** (P3 : ghcr cree le paquet en prive a la premiere publication, le passer en public une fois : le cluster n'a pas de secret de tirage) et sorties reseau des noeuds vers ghcr.io
 - [ ] **`qualif.env`** (modele `qualif.env.example`) : `QUALIF_IMAGE` (`ghcr.io/ccoupel/claude-launcher-qualif`), `QUALIF_NAMESPACE` (`claude-qualif`), `QUALIF_KUBECONFIG` (`PRIVATE/QUALIF/ng2-deploy.kubeconfig`), `QUALIF_VALUES_LOCAL` (`PRIVATE/QUALIF/values-local.yaml`) renseignes ; environnement « launcher du cluster » declare dans `.claude/project-config.json` (`cluster_launcher` de QUALIF et de PROD)
 - [ ] **Acces** : `PRIVATE/QUALIF/ng2-deploy.kubeconfig` (`kubectl -n claude-qualif auth can-i create statefulsets` = `yes`) ; un poste dans `192.168.1.0/24`, un poste **hors** de la plage, un pod de test
 - [ ] **Racine de QUALIF** : dossier cree (proprietaire `1000:1000`), `backends.yaml` de QUALIF (memes types que la PROD, `k8s` → `claude-qualif`, volumes → `claude-projects-qualif`), projets factices avec faux `claude` — voir `deploy.qualif.md`
@@ -73,7 +73,7 @@ Commandes de deploiement : `.claude/agents/environments/deploy.qualif.md`. Tests
 |-------|--------|-----------------|----------------|------|
 | 0 | **Rendu helm controle avant d'installer** : `helm template claude-launcher-qualif … -n claude-qualif -f deploy/helm/values-qualif.yaml -f PRIVATE/QUALIF/values-local.yaml --set image.tag=… --set image.digest=…` | **Image rendue exactement `ghcr.io/ccoupel/claude-launcher-qualif:$V@$D`** (sinon `ARRET : image rendue …`, pas d'installation) — jamais le paquet de PROD ; namespace `claude-qualif`, `ipAllowList` `192.168.1.0/24`, aucun `ClusterRole` | | |
 | 1 | `helm upgrade --install claude-launcher-qualif deploy/helm/claude-launcher -n claude-qualif -f deploy/helm/values-qualif.yaml -f PRIVATE/QUALIF/values-local.yaml --set image.tag=v<X.Y.Z.a> --set image.digest=$(cat build/candidate_v<X.Y.Z>/digest-v<X.Y.Z.a>)` (kubeconfig `ng2-deploy`) | Installation sans erreur ; `kubectl rollout status` | | |
-| 2 | `kubectl -n claude-qualif get pod,pvc,svc,ingress,certificate` | **Un seul** pod `Ready` (sonde `/readyz`) ; PVC `claude-projects-qualif` `Bound` RWX sur `claude-qualif-pv` ; Service `ClusterIP` ; Certificate `Ready` | | |
+| 2 | `kubectl -n claude-qualif get pod,pvc,svc,ingress,certificate` | **Un seul** pod `Ready` (sonde `/readyz`) ; PVC `claude-projects-qualif` `Bound` RWX sur `claude-qualif-pv-2` ; Service `ClusterIP` ; Certificate `Ready` | | |
 | 3 | Journaux du pod | Message de mode serveur, l'adresse puis une ligne « acces sans jeton » ; **aucun lien `?t=`**, aucun refus « launcher deja actif » ; `kubectl exec … -- test ! -e <CL_CACHE_DIR>/desktop-web-token && echo absent` → `absent` | | |
 | 4 | `<racine>/.config/claude-launcher-ng2/config.conf` | Cree au premier demarrage ; chemins sous la racine de QUALIF | | |
 | 5 | Droits : `kubectl auth can-i --list --as=system:serviceaccount:claude-qualif:claude-launcher-qualif -n claude-qualif` | Les droits du Role seulement ; rien dans `claude-ng2` ni au niveau du cluster | | |
@@ -196,7 +196,7 @@ Commandes de deploiement : `.claude/agents/environments/deploy.qualif.md`. Tests
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
 | 1 | Fermer les projets factices ; `helm uninstall claude-launcher-qualif -n claude-qualif` | Objets du chart retires (StatefulSet, Service, Ingress, Role, RoleBinding, ServiceAccount, Certificate/Middleware) | | |
-| 2 | `kubectl -n claude-qualif get pvc` ; `kubectl get pv claude-qualif-pv` | **PVC `claude-projects-qualif` et PV conserves** (`helm.sh/resource-policy: keep`) ; fichiers de la racine intacts | | |
+| 2 | `kubectl -n claude-qualif get pvc` ; `kubectl get pv claude-qualif-pv-2` | **PVC `claude-projects-qualif` et PV conserves** (`helm.sh/resource-policy: keep`) ; fichiers de la racine intacts | | |
 | 3 | Reinstaller (scenario 3) | Reprise avec le meme PVC, memes reglages | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
@@ -209,7 +209,7 @@ Commandes de deploiement : `.claude/agents/environments/deploy.qualif.md`. Tests
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Source du PV, `ls /share/MFS/ROOT`, `test ! -e` des fichiers de PROD depuis le pod | Racine de PROD invisible, aucun fichier de PROD lisible | | |
+| 1 | Source du PV, `ls /share/MFS/ROOT` (montre `CLAUDE`, dont seul `QUALIF` est monté ; aucun dossier de PROD), `test ! -e` des fichiers de PROD depuis le pod | Racine de PROD invisible, aucun fichier de PROD lisible | | |
 | 2 | Comparer les fichiers de la racine de PROD a la sauvegarde d'avant | **Identiques** ; le launcher de PROD n'a pas ete interrompu ; `kubectl -n claude-ng2 get all` inchange | | |
 | 3 | Noms de hub `cluster` (PROD) et `cluster-qualif` distincts | Les deux coexistent sans refus | | |
 
