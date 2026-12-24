@@ -151,7 +151,7 @@ définie au lancement l'emporte.
 - Le nom réel de la machine reste celui des espaces de PID des teams, écrits par Claude Code : `CL_HUB_NAME` ne change
   que l'identité du launcher.
 - `CL_CACHE_DIR` est le dossier de cache, utilisé tel quel, et il est créé s'il manque. Il contient les jetons, les
-  préférences, le navigateur apparié, l'état par projet, le cache des milestones (`milestones-v2.json`) et le témoin de
+  préférences, le navigateur apparié, l'état par projet, le cache des milestones (`milestones-v2.json` jusqu'à la 8.2.x ; depuis la 8.3.0, `claude-launcher-cache/milestones/` dans le dossier `.claude` du compte) et le témoin de
   présence. Convention du chart : `CL_CACHE_DIR=<rootBase>/.cache/claude-launcher-ng2/<hubName>`.
 
 **Plusieurs launchers sur une même racine** (v6.3.0, #176). Ce qui est **commun** : la racine, `projects.json`, le

@@ -115,7 +115,7 @@ Un navigateur de projets à gauche, tmux à droite :
 | `↑` `↓` `PgUp` `PgDn`, molette, clic sur un projet | sélectionner → détail sous le navigateur (un clic sur un projet ouvert bascule sur sa fenêtre) |
 | `Entrée`, double-clic sur un projet | ouvrir / rejoindre le projet (un projet jamais configuré demande d'abord où il tourne) |
 | `F2` sur un projet fermé | reconfigurer son exécution : hôte, socle, backend |
-| bouton `⟳ Rafraîchir` (en-tête de la carte) ou `F5` sur le projet | relire le projet ; sur un conteneur, attend qu'il soit prêt, avec l'avancement (#337) |
+| bouton `⟳ Rafraîchir` (en-tête de la carte) ou `F5` sur le projet | relire toutes les méta-données du projet (v8.3.0, #448) ; sur un conteneur, attend qu'il soit prêt, avec l'avancement (#337). Un second ⟳ du même projet dans les 30 s est refusé : le bouton affiche le décompte |
 | menu du projet : `Ouvrir`, `Fermer`, `⟳ Rafraîchir`, `Forcer la fermeture…`, `⇄ Déplacer / renommer…`, `⚙ Réglages du projet…` | (#342 : l'édition du fichier de configuration est dans `⚙ Réglages du projet…`, « Éditer en JSON » ; « Changer de backend… » n'est plus dans le menu) |
 | clic hors projet (catégorie, zone vide, en-tête) | onglet `⌗ Teamleaders` |
 | double-clic sur une catégorie ou une racine | créer un projet dans ce dossier |
@@ -756,6 +756,28 @@ Détails : [`ng2/docs/kubernetes.md`](ng2/docs/kubernetes.md) §4b et §8b.
 4. **tmpfs** : le conteneur doit avoir un tmpfs (`/dev/shm` ou `$XDG_RUNTIME_DIR`), sans lequel les variables de session ne sont pas posées.
 
 Détails : [`ng2/docs/saas.md`](ng2/docs/saas.md) (modèle) et [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
+
+## Évolutions v8.3.0
+
+- **Backends k8s propres exigent `namespace` et `pvc` (#445, changement de comportement)** : pour toute identité, admin
+  compris, un backend `k8s` défini dans `backends.json` doit porter `namespace` **et** `pvc` (`volumes` ne suffit pas).
+  Un fichier qui ne respecte pas cette règle est refusé **en entier** : ses backends propres ne sont pas chargés, la
+  plateforme reste disponible, et le message nomme le backend et le champ. `backends.json` illisible ou JSON invalide
+  refuse le démarrage ; absent, il n'ajoute aucun réglage. Détail : [`ng2/docs/backends-utilisateur.md`](ng2/docs/backends-utilisateur.md).
+- **⟳ Rafraîchir relit tout le projet (#448)** : conteneur ou pod, git, milestones, dernière conversation, connexion
+  claude, réglages d'affichage et état du backend. Chaque étape est `ok` (relue) ou `err` avec sa cause et l'heure de la
+  dernière lecture ; une valeur en cache n'est jamais affichée comme relue. Entre deux ⟳ du même projet, 30 s minimum :
+  le bouton affiche le décompte. La consommation du compte n'est plus une étape du ⟳.
+- **Carte Milestone en arbre (#446, maquette M1)** : milestones, lots, sous-lots et issues par état, dépliables. « SANS PHASE »
+  devient « SANS ÉTAT » ; « FERMÉE » est conservé.
+- **Source partagée des milestones (#446)** : un relevé par dépôt pour la carte, la coque tmux et le badge
+  (`claude-launcher-cache/milestones/<owner>__<repo>.json` sur le poste ; mémoire par compte en mode serveur).
+  `milestones-v2.json` est lu en repli pendant une version, puis effacé.
+- **uid d'exécution (#444)** : changer l'uid d'un backend ne recrée plus le compagnon des projets. Un compagnon recréé
+  plus de 3 fois en automatique passe en erreur « boucle » (il reste utilisable) jusqu'à une action manuelle.
+
+**Avant la mise en PROD (Kubernetes)** : un backend `k8s` propre sans `namespace` ou sans `pvc` est refusé en bloc en 8.3.0.
+Corrigez-le (« Mes paramètres › Backends ») ou supprimez-le avant la mise à jour ; sinon ses projets perdent ce backend.
 
 ## Évolutions v8.2.4
 
