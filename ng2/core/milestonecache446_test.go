@@ -516,3 +516,74 @@ func TestParseMsRaw446PlusDeCentMilestonesIgnore(t *testing.T) {
 		t.Error("101 milestones acceptés, borne 100")
 	}
 }
+
+// ── E4 : `current:true` — la SEULE unité en cours (sous-lot, sinon lot ; hors « SANS LOT ») du SEUL milestone en cours (currentUnit du panneau) ───────────────────────────────
+
+func issue446(n int, labels ...string) RawMsIssue {
+	return RawMsIssue{Number: n, Title: fmt.Sprintf("i%d", n), Labels: labels, Milestone: strp("v8.3.0")}
+}
+
+func currents446(row MsListRow) (ids []string) {
+	for _, l := range row.Lots {
+		if l.Current {
+			ids = append(ids, l.ID)
+		}
+		for _, s := range l.Subs {
+			if s.Current {
+				ids = append(ids, s.ID)
+			}
+		}
+	}
+	return
+}
+
+func TestBuildMsList446UniteEnCoursUniqueSousLotPrioritaire(t *testing.T) {
+	d := raw446("o", "r", time.Now())
+	d.IssuesOpen = []RawMsIssue{
+		issue446(1), // SANS LOT : jamais l'unité en cours, même ouverte et première
+		issue446(22, "LOT-2.2", "EN COURS"),
+		issue446(3, "LOT-3", "EN COURS"),
+		{Number: 500, Title: "autre", Labels: []string{"LOT-1"}, Milestone: strp("v8.4.0")},
+	}
+	d.IssuesClosedCurrent = []RawMsIssue{issue446(10, "LOT-1"), issue446(21, "LOT-2.1")}
+	list := MsStateFromRaw(d).List
+	if len(list) != 2 || list[0].Title != "v8.3.0" {
+		t.Fatalf("liste = %+v", list)
+	}
+	if got := currents446(list[0]); len(got) != 1 || got[0] != "LOT-2.2" {
+		t.Errorf("unités en cours = %v, attendu seulement le sous-lot LOT-2.2 (LOT-1 et LOT-2.1 livrés, le parent LOT-2 non marqué, LOT-3 après)", got)
+	}
+	if got := currents446(list[1]); len(got) != 0 {
+		t.Errorf("milestone v8.4.0 (pas en cours) : unités marquées %v, attendu aucune", got)
+	}
+}
+
+func TestBuildMsList446UniteEnCoursLotSansSousLot(t *testing.T) {
+	d := raw446("o", "r", time.Now())
+	d.IssuesOpen = []RawMsIssue{issue446(2, "LOT-2", "EN COURS"), issue446(3, "LOT-3")}
+	d.IssuesClosedCurrent = []RawMsIssue{issue446(10, "LOT-1")}
+	if got := currents446(MsStateFromRaw(d).List[0]); len(got) != 1 || got[0] != "LOT-2" {
+		t.Errorf("unités en cours = %v, attendu LOT-2 (premier lot non livré)", got)
+	}
+}
+
+func TestBuildMsList446AucuneUniteEnCoursQuandToutEstLivre(t *testing.T) {
+	d := raw446("o", "r", time.Now())
+	d.IssuesOpen = nil
+	d.IssuesClosedCurrent = []RawMsIssue{issue446(10, "LOT-1"), issue446(20, "LOT-2")}
+	if got := currents446(MsStateFromRaw(d).List[0]); len(got) != 0 {
+		t.Errorf("unités en cours = %v, attendu aucune (tout est livré)", got)
+	}
+}
+
+// Le marqueur n'est pas un champ à tout faire : il part en JSON sous `current`, omis quand faux (le front déplie d'office l'unité marquée seulement).
+func TestMsLot446CurrentOmisQuandFaux(t *testing.T) {
+	b, _ := json.Marshal(MsLot{ID: "LOT-1", Bar: []MsBarSeg{}})
+	if strings.Contains(string(b), `"current"`) {
+		t.Errorf("current présent pour une unité non en cours : %s", b)
+	}
+	b, _ = json.Marshal(MsLot{ID: "LOT-1", Current: true, Bar: []MsBarSeg{}})
+	if !strings.Contains(string(b), `"current":true`) {
+		t.Errorf("current absent pour l'unité en cours : %s", b)
+	}
+}
