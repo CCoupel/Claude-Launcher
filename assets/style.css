@@ -305,3 +305,5 @@ pre.term { margin: 0; border: 0; border-radius: 0; background: var(--bg); paddin
 .fmatrix .grp th{text-align:left;background:var(--bg3);color:var(--accent2);font-size:.8rem;letter-spacing:.04em;text-transform:uppercase;position:static}
 .fmatrix td.yes{color:var(--green);font-weight:700}
 .fmatrix td.no{color:var(--muted)}
+
+.new-badge.badge-blue { color: #58a6ff; border-color: rgba(88,166,255,.4); background: rgba(88,166,255,.1); }
