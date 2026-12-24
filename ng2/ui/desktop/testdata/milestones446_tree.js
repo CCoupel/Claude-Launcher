@@ -8,7 +8,7 @@ class N { constructor(t){this.tag=t;this.children=[];this.className='';this.styl
 const el = (tag, cls, txt) => { const n = new N(tag); n.className = cls || ''; n.text = txt || ''; return n; };
 const document = { createDocumentFragment: () => { const n = new N('frag'); n.isFrag = true; return n; } };
 let rendered = 0; const renderCards = () => { rendered++; };
-const M = new Function('el', 'document', 'renderCards', body + ';return {msStateLabel,msHex,msTone,msParentId,msShortSub,msPct,msDefaultOpen,msIsOpen,msTree,msOpen};')(el, document, renderCards);
+const M = new Function('el', 'document', 'renderCards', body + ';return {msAgo,msStateLabel,msHex,msTone,msParentId,msShortSub,msPct,msDefaultOpen,msIsOpen,msTree,msOpen};')(el, document, renderCards);
 
 const flat = (n, out = []) => { out.push(n); for (const c of n.children || []) flat(c, out); return out; };
 const txt = (n) => flat(n).map(x => x.text || '').join('|');
@@ -84,4 +84,33 @@ assert.strictEqual(rendered, before + 1, 'clic : rerendu'); assert.strictEqual(M
 
 // l'état d'ouverture est par chemin (projet) : un autre projet reste replié
 assert.ok(!txt(M.msTree('p2', card())).includes('LOT-2'), 'état d\'ouverture d\'un autre projet');
+
+// FERMÉE et DONE : deux groupes distincts, libellés propres, même ton violet
+assert.strictEqual(M.msStateLabel('DONE'), 'DONE'); assert.notStrictEqual(M.msStateLabel('DONE'), M.msStateLabel('FERMÉE'));
+assert.strictEqual(M.msTone('DONE'), 't-purple'); assert.strictEqual(M.msTone('FERMÉE'), 't-purple');
+{
+  const c = { list: [{ title: 'v9', open: 0, closed: 2, groups: [{ state: 'FERMÉE', n: 1, issues: [{ number: 1, title: 'a', closed: true }] }, { state: 'DONE', n: 1, issues: [{ number: 2, title: 'b' }] }] }] };
+  M.msOpen.p3 = { 'ms:v9': true };
+  const labs = flat(M.msTree('p3', c)).filter(n => /msgrp/.test(n.className)).map(n => n.children.map(x => x.text).join(''));
+  assert.ok(labs.some(l => l.startsWith('▸FERMÉE')) && labs.some(l => l.startsWith('▸DONE')), 'groupes FERMÉE et DONE distincts : ' + JSON.stringify(labs));
+}
+// readAgo : « lu <âge> » ; rien sans âge
+assert.strictEqual(M.msAgo({ readAgo: '3 min' }), 'lu 3 min'); assert.strictEqual(M.msAgo({}), ''); assert.strictEqual(M.msAgo(null), '');
+// releasing : « publication » en orange ; sinon « en cours » en jaune
+{
+  const mk = (rel) => ({ list: [{ title: 'v9', current: true, releasing: rel, open: 0, closed: 1 }] });
+  const msRow = (c) => txt(rows(M.msTree('p4', c)).find(r => / ms\b/.test(' ' + r.className)));
+  const t1 = msRow(mk(true)), t2 = msRow(mk(false));
+  assert.ok(t1.includes('publication') && !t1.includes('en cours'), t1);
+  assert.ok(t2.includes('en cours') && !t2.includes('publication'), t2);
+  assert.ok(flat(M.msTree('p4', mk(true))).some(n => /t-orange/.test(n.className) && n.text === '⚑'), 'drapeau orange');
+  assert.ok(flat(M.msTree('p4', mk(false))).some(n => /t-yellow/.test(n.className) && n.text === '⚑'), 'drapeau jaune');
+}
+// couleur invalide : jamais dans le style (ni sur le lot, ni sur le groupe, ni sur la barre)
+{
+  const bad = 'red;background:url(x)';
+  const c = { colors: { 'LOT-1': bad, 'EN COURS': bad, 'FERMÉE': 'url(javascript:1)' }, list: [{ title: 'v9', current: true, open: 1, closed: 0, lots: [{ id: 'LOT-1', status: 'en cours', total: 1, bar: [{ state: 'EN COURS', n: 1 }], current: true, groups: [{ state: 'EN COURS', n: 1, issues: [{ number: 1, title: 'a' }] }] }] }] };
+  M.msOpen.p5 = { 'ms:v9': true };
+  for (const n of flat(M.msTree('p5', c))) for (const v of Object.values(n.style || {})) assert.ok(!/url|javascript|red;/.test(String(v)), 'valeur injectée dans le style : ' + v);
+}
 console.log('ok');
