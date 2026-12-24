@@ -50,7 +50,7 @@ jobs:
         id: push
         env:
           V: ${{ steps.v.outputs.version }}
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TOKEN: ${{ secrets.GHCR_TOKEN }}
         run: |
           set -euo pipefail
           owner=${GITHUB_REPOSITORY_OWNER,,}
@@ -58,7 +58,7 @@ jobs:
           case "$ref" in ghcr.io/*/claude-launcher-qualif:v*) ;; *) echo "ARRÊT : $ref hors du paquet QUALIF" >&2; exit 1 ;; esac
           auth="$RUNNER_TEMP/ghcr-auth.json"; (umask 077; printf '{}' > "$auth")
           trap 'sudo buildah logout --authfile "$auth" ghcr.io >/dev/null 2>&1 || true; rm -f "$auth"' EXIT
-          echo "$TOKEN" | sudo buildah login --authfile "$auth" -u "$GITHUB_ACTOR" --password-stdin ghcr.io
+          echo "$TOKEN" | sudo buildah login --authfile "$auth" -u "$GITHUB_REPOSITORY_OWNER" --password-stdin ghcr.io
           sudo buildah --storage-driver vfs push --authfile "$auth" --digestfile "$RUNNER_TEMP/digest" "localhost/claude-launcher:$V" "docker://$ref"
           d=$(sudo cat "$RUNNER_TEMP/digest")
           [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "ARRÊT : empreinte illisible" >&2; exit 1; }
