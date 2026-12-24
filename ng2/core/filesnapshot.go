@@ -97,14 +97,15 @@ func parseSnapshot(out []byte) (ProjectSnapshot, error) {
 			return ProjectSnapshot{}, bad
 		}
 		f := strings.Fields(string(line))
-		if len(f) == 3 && f[0] == "@@M" { // fichier des milestones (P5) : taille puis mtime ; mal formé → omis, jamais une erreur de l'instantané
+		if len(f) == 3 && f[0] == "@@M" { // fichier des milestones (P5) : taille puis mtime ; irrégulier → champ omis, jamais une erreur de l'instantané
 			n, err1 := strconv.Atoi(f[1])
 			mt, err2 := strconv.ParseInt(f[2], 10, 64)
-			if err1 != nil || err2 != nil || n < 0 || n > msRawMaxFile || len(tail) < n+1 || tail[n] != '\n' || ms != nil {
-				return ProjectSnapshot{}, bad
+			if err1 == nil && err2 == nil && n >= 0 && n <= msRawMaxFile && len(tail) >= n+1 && tail[n] == '\n' && ms == nil {
+				ms, msMt = append([]byte(nil), tail[:n]...), mt
+				rest = tail[n+1:]
+				continue
 			}
-			ms, msMt = append([]byte(nil), tail[:n]...), mt
-			rest = tail[n+1:]
+			rest = skipToMarker(tail) // contenu inutilisable : sauté jusqu'au prochain marqueur « @@ », sans désynchroniser les blocs suivants
 			continue
 		}
 		if len(f) != 3 || f[0] != "@@F" || !snapRelOK(f[1]) {
@@ -204,3 +205,15 @@ func (l localFiles) Snapshot(ctx context.Context, cat, proj string) (ProjectSnap
 
 // TemplateTag : la version du template du projet (champ tag du .template-source.json de l'instantané) ; "" si inconnue.
 func (s ProjectSnapshot) TemplateTag() string { return tagOf(s.TemplateSource) }
+
+// skipToMarker : saute les lignes jusqu'à la prochaine commençant par « @@ » (début de bloc ou fin).
+func skipToMarker(b []byte) []byte {
+	for len(b) > 0 && !bytes.HasPrefix(b, []byte("@@")) {
+		i := bytes.IndexByte(b, '\n')
+		if i < 0 {
+			return nil
+		}
+		b = b[i+1:]
+	}
+	return b
+}
