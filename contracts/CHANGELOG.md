@@ -4,6 +4,7 @@
 
 ## [20261224] — v8.3.0 : backends k8s cohérents admin/utilisateur, lecture fiable de backends.json (#445)
 - **[CHANGED]** `desktop-dispatch.md` `refreshProject` (#448) : règle « tout relire » (jamais `ok` sur un cache), étapes `start`/`ctr`/`git`/`github`/`resume`/`claude`/`display` (`session`, `tpl`, `usage` retirés), `readAt` par étape, 30 s par projet (`code:"recent"` + `retryIn`), `refreshedAt` sur la ligne du projet, quota GitHub nommé.
+- **[CHANGED]** `helm-values.md` : racine QUALIF `/share/MFS/ROOT/CLAUDE/QUALIF` (PVC `claude-projects-qualif`, `mfsSubDir=/CLAUDE/QUALIF`, PV `claude-qualif-pv-2`) au lieu de `/share/MFS/ROOT/CLAUDE-QUALIF` ; valeurs et schéma du chart inchangés.
 - **[CHANGED]** `desktop-dispatch.md` `refreshProject` (#448) : backend injoignable → évènement `refresh` avec `ctr` en `err` (`msg`, `readAt` si déjà relu), étapes suivantes `err`, `done:true` ; chaque étape finit `ok` ou `err`.
 - **[CHANGED]** `desktop-dispatch.md` `refreshProject` (#448) : réponse `ok:true` + `warning` quand des étapes finissent `err` (le détail reste dans l'évènement `refresh`).
 - **[ADDED]** `desktop-dispatch.md` : champ `retryIn` (secondes, durée relative, absent à 0) sur la ligne du projet, à côté de `refreshedAt` (#448).

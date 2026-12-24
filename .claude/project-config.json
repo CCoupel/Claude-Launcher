@@ -119,7 +119,7 @@
               "ns-claude-qualif",
               "psa-baseline",
               "can-i-chart-objects",
-              "pv-claude-qualif-pv-bound",
+              "pv-claude-qualif-pv-2-bound",
               "pvc-bound",
               "clusterissuer-claude-launcher-ca-ready",
               "ghcr/gh-push",

@@ -77,7 +77,7 @@ Aucun certificat n'est généré ni signé à la main : `openssl` ne sert qu'à 
 ### Installation et contrôles
 
 1. Sauvegarde : rien à sauvegarder côté PROD (aucun fichier de PROD n'est lu ni écrit). Le PVC est créé par l'installation
-   (étape 3) ; après elle : `kubectl -n claude-qualif get pvc claude-projects-qualif` → `Bound` RWX sur `claude-qualif-pv`.
+   (étape 3) ; après elle : `kubectl -n claude-qualif get pvc claude-projects-qualif` → `Bound` RWX sur `claude-qualif-pv-2`.
 2. Image candidate `v<X.Y.Z.a>` (tag **avec le « v »**) construite et publiée dans le paquet ghcr **de QUALIF**
    `ghcr.io/ccoupel/claude-launcher-qualif` (**jamais** `ghcr.io/ccoupel/claude-launcher`, PROD) par le workflow GitHub
    `.github/workflows/qualif-image.yml`, déclenché par le push du tag `qualif/v<X.Y.Z.a>` — procédure et commande dans
