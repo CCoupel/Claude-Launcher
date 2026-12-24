@@ -1125,7 +1125,7 @@ func TestChartPVSourceMandatoryAndPlatformKeysRefused(t *testing.T) {
 	}
 }
 
-// Valeurs de QUALIF : PVC créé par le chart (claude-projects-qualif, lié au PV de l'administrateur claude-qualif-pv),
+// Valeurs de QUALIF : PVC créé par le chart (claude-projects-qualif, lié au PV de l'administrateur claude-qualif-pv-2),
 // aucun PV rendu ; rootBase de QUALIF montée seulement.
 func TestChartQualifValuesCreateItsOwnPVC(t *testing.T) {
 	needHelm(t)
@@ -1141,8 +1141,8 @@ func TestChartQualifValuesCreateItsOwnPVC(t *testing.T) {
 	if get(pvc, "metadata", "name") != "claude-projects-qualif" || (get(pvc, "metadata", "namespace") != nil && get(pvc, "metadata", "namespace") != "claude-qualif") {
 		t.Errorf("PVC de QUALIF : %v / %v", get(pvc, "metadata", "name"), get(pvc, "metadata", "namespace"))
 	}
-	if get(pvc, "spec", "volumeName") != "claude-qualif-pv" {
-		t.Errorf("volumeName = %v, attendu claude-qualif-pv", get(pvc, "spec", "volumeName"))
+	if get(pvc, "spec", "volumeName") != "claude-qualif-pv-2" {
+		t.Errorf("volumeName = %v, attendu claude-qualif-pv-2", get(pvc, "spec", "volumeName"))
 	}
 	if annotationsOf(pvc)["helm.sh/resource-policy"] != "keep" {
 		t.Errorf("PVC de QUALIF supprimable par helm uninstall")
