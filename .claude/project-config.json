@@ -73,7 +73,7 @@
             ],
             "release": "claude-launcher-qualif",
             "namespace": "claude-qualif",
-            "root": "/share/MFS/ROOT/CLAUDE-QUALIF"
+            "root": "/share/MFS/ROOT/CLAUDE/QUALIF"
           },
           "access": {
             "method": "kubeconfig",

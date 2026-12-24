@@ -62,7 +62,7 @@ Il n'y a **pas** de valeur pour le nombre de répliques : le StatefulSet en a to
 | Objet | Contenu |
 |-------|---------|
 | ServiceAccount | un par release |
-| Role + RoleBinding | limités au namespace, seulement les appels de `core/k8s.go` et `core/close.go` : `apps/statefulsets` (get, list, watch, create, patch, delete) ; `statefulsets/scale` (get, patch, update) ; `pods` (get, list, watch, delete) ; `pods/exec` (create) ; **`pods/log` (get, lecture seule — refus nommé du démarrage, #328/#348 ; ajouté le 2026-12-04, reçu par PROD au déploiement de la release)** ; `events` (list) ; `persistentvolumeclaims` (get). **Aucun ClusterRole**. Ces droits équivalent à administrer le namespace : n'y mettre que le launcher et ses projets (QUALIF : namespace `claude-qualif`, racine dédiée `/share/MFS/ROOT/CLAUDE-QUALIF`) |
+| Role + RoleBinding | limités au namespace, seulement les appels de `core/k8s.go` et `core/close.go` : `apps/statefulsets` (get, list, watch, create, patch, delete) ; `statefulsets/scale` (get, patch, update) ; `pods` (get, list, watch, delete) ; `pods/exec` (create) ; **`pods/log` (get, lecture seule — refus nommé du démarrage, #328/#348 ; ajouté le 2026-12-04, reçu par PROD au déploiement de la release)** ; `events` (list) ; `persistentvolumeclaims` (get). **Aucun ClusterRole**. Ces droits équivalent à administrer le namespace : n'y mettre que le launcher et ses projets (QUALIF : namespace `claude-qualif`, racine dédiée `/share/MFS/ROOT/CLAUDE/QUALIF`) |
 | StatefulSet | 1 réplique ; `runAsNonRoot`, `allowPrivilegeEscalation: false`, capacités retirées ; volume `existingClaim` monté à `volume.mountPath` ; `emptyDir` pour `/home/launcher` et `/tmp` ; sondes `httpGet /healthz` (vivant) et `/readyz` (prêt) |
 | Service | `ClusterIP`, port `service.port` |
 | Ingress | si `ingress.enabled` : hôte, TLS, classe ; HTTP redirigé vers HTTPS |
@@ -299,7 +299,7 @@ Manifeste produit par le launcher (`core/k8s.go`), sans valeur du chart :
 > Rapport de préparation : `_work/reports/infra-readiness-v8.0.0.md` (2026-12-10).
 > - CNI Cilium (NetworkPolicy appliquées).
 > - PSA : PROD `claude-ng2` `privileged`, QUALIF `claude-qualif` `baseline`.
-> - PVC : PROD `claude-projets` (`mfsSubDir=/CLAUDE_PROJETS`), QUALIF `claude-projects-qualif` (`/CLAUDE-QUALIF`).
+> - PVC : PROD `claude-projets` (`mfsSubDir=/CLAUDE_PROJETS`), QUALIF `claude-projects-qualif` (`/CLAUDE/QUALIF`).
 > - Moteurs : docker 29.2.1, podman 5.7.0.
 
 | Valeur | Défaut v8 | Effet |

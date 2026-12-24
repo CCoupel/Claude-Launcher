@@ -16,8 +16,8 @@ Décision utilisateur (2026-11-17) : la QUALIF du cluster ne touche **jamais** l
 | | QUALIF | PROD |
 |---|---|---|
 | Namespace | `claude-qualif` | `claude-ng2` |
-| Racine (`rootBase`) | `/share/MFS/ROOT/CLAUDE-QUALIF` | `/share/MFS/ROOT/CLAUDE_PROJETS` |
-| Volume | PVC `claude-projects-qualif` **créé par le chart** (`volume.create`, conservé à la désinstallation), lié au PV `claude-qualif-pv` créé par l'administrateur ; ne monte que la racine de QUALIF | PVC `claude-projets` existant |
+| Racine (`rootBase`) | `/share/MFS/ROOT/CLAUDE/QUALIF` | `/share/MFS/ROOT/CLAUDE_PROJETS` |
+| Volume | PVC `claude-projects-qualif` **créé par le chart** (`volume.create`, conservé à la désinstallation), lié au PV `claude-qualif-pv-2` (ancien `claude-qualif-pv` conservé, Retain) créé par l'administrateur ; ne monte que la racine de QUALIF | PVC `claude-projets` existant |
 | `backends.yaml` | celui de la racine de QUALIF (ci-dessous) | le réel, inchangé |
 | Nom de hub | `cluster-qualif` | `cluster` |
 | Nom d'accès | `https://launcher-qualif.local` (mDNS, domaine `.local`) | `https://launcher.local` |
@@ -35,12 +35,12 @@ Décision utilisateur (2026-11-17) : la QUALIF du cluster ne touche **jamais** l
 
 ### Racine de QUALIF (créée une fois, puis réutilisée)
 
-Prérequis : dossier `/share/MFS/ROOT/CLAUDE-QUALIF` et namespace `claude-qualif` (créés par l'utilisateur, PSA `baseline`), propriétaire `1000:1000` ;
+Prérequis : dossier `/share/MFS/ROOT/CLAUDE/QUALIF` et namespace `claude-qualif` (créés par l'utilisateur, PSA `baseline`), propriétaire `1000:1000` ;
 paquet ghcr `claude-launcher-qualif` public (P3, une fois) ;
-PV `claude-qualif-pv` vers ce dossier (administrateur, fiche).
+PV `claude-qualif-pv-2` (ancien `claude-qualif-pv` conservé, Retain) vers ce dossier (administrateur, fiche).
 
 ```
-/share/MFS/ROOT/CLAUDE-QUALIF/
+/share/MFS/ROOT/CLAUDE/QUALIF/
 ├── .config/claude-launcher-ng2/backends.yaml   # écrit par deployer (ci-dessous) ; config.conf créé au 1er démarrage
 └── PROJETS/QUALIF/factice-1, factice-2         # projets factices (git init + faux claude), jamais de vrai projet
 ```
@@ -54,9 +54,9 @@ defaults:
 images: [docker.io/library/ubuntu:24.04, docker.io/library/ubuntu:26.04]
 backends:
   podman: {type: podman}
-  srv1-docker: {type: docker, host: 'tcp://192.168.1.211:2375', shared: [/share/MFS/ROOT/CLAUDE-QUALIF]}
+  srv1-docker: {type: docker, host: 'tcp://192.168.1.211:2375', shared: [/share/MFS/ROOT/CLAUDE/QUALIF]}
   # même forme que la PROD (context: k8s) : en cluster le contexte est ignoré (tous les backends k8s), ServiceAccount du pod
-  k8s: {type: k8s, context: k8s, namespace: claude-qualif, volumes: {/share/MFS/ROOT/CLAUDE-QUALIF: claude-projects-qualif}}
+  k8s: {type: k8s, context: k8s, namespace: claude-qualif, volumes: {/share/MFS/ROOT/CLAUDE/QUALIF: claude-projects-qualif}}
 ```
 
 Projets factices : `git init` ; `.claude-launcher/env.yaml` avec une étape `setup` qui pose un faux `claude` dans
@@ -114,7 +114,7 @@ Aucun certificat n'est généré ni signé à la main : `openssl` ne sert qu'à 
    ( umask 077; . .claude/agents/environments/qualif.env
      U=$(mktemp -p /dev/shm claude-launcher-qualif-url-XXXXXX)
      t=$(KUBECONFIG=$QUALIF_KUBECONFIG kubectl -n claude-qualif exec statefulset/claude-launcher-qualif -- \
-           cat /share/MFS/ROOT/CLAUDE-QUALIF/.cache/claude-launcher-ng2/cluster-qualif/desktop-web-token)
+           cat /share/MFS/ROOT/CLAUDE/QUALIF/.cache/claude-launcher-ng2/cluster-qualif/desktop-web-token)
      printf 'https://launcher-qualif.local/?t=%s\n' "$t" > "$U"; unset t
      ( sleep 600; rm -f "$U" ) >/dev/null 2>&1 &
      echo "URL d'amorçage : $U (à ouvrir par l'utilisateur : cat $U ; effacée dans 10 min)" )
