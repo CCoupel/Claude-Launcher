@@ -1697,3 +1697,25 @@ Refus nommé si un autre projet du même backend tourne sous un autre uid. Proje
 - `merged` : une étape objet ou multi-lignes donne une ligne `  - <libellé>` puis ses commandes (`env-steps.md` §7).
 - `envTrustInfo.risk.exec` : nombre d'étapes.
 - Progression d'ouverture (`newJob.steps[].phase`, terminal de l'onglet) : `setup <i>/<n> : <libellé>`, `<n>` en étapes.
+
+## v8.3.0 — LOT-4 : carte Milestone sur une source mutualisée (#446)
+
+### Carte Milestone — `milestone.list` **[NEW]**, `readAgo` **[CHANGED]**
+La carte Milestone (`cards.milestone`, objet `MsCard`) ajoute `list` : l'**arbre** des milestones, comme le panneau (maquette M1, `docs/mockup/v8.3.0/ui/milestone_card__milestones_issues.html`). Les champs existants (`kind`, `title`, `closed`, `total`, `phases`, `blocked`, `pending`, `more`, `doneAgo`) sont **inchangés**.
+- `readAgo` : âge de la **donnée retenue** (relevé du launcher ou fichier du panneau), plus l'âge du cache mémoire.
+- `source` (nouveau, optionnel) : `"launcher"` \| `"panel"` — producteur de la donnée retenue.
+- `list` (absent si aucun milestone) : tableau, **milestone en cours d'abord**, puis les autres dans l'ordre du panneau (sans version `x` en dernier, avancement décroissant, version croissante) :
+```json
+{ "title": "v8.3.0", "current": true, "releasing": false, "open": 3, "closed": 2, "blocked": false,
+  "lots": [ { "id": "LOT-2", "title": "Backends k8s cohérents", "status": "livré|à valider|en cours|à venir",
+              "done": 2, "total": 3, "human": true, "agent": false,
+              "bar": [ { "state": "DONE", "n": 2 }, { "state": "EN COURS", "n": 1 } ],
+              "subs": [ { "id": "LOT-2.1", "title": "…", "status": "…", "done": 1, "total": 2, "human": false, "agent": true, "bar": [], "groups": [] } ],
+              "groups": [ { "state": "EN COURS", "n": 1, "issues": [ { "number": 446, "title": "…", "blocked": false, "closed": false } ] } ] } ],
+  "groups": [ ]  }
+```
+- **Règles du panneau** (`hooks/lib.ts` : `buildLotTree`, `lotStatus`, `finishedCount`) : `lots` dans l'ordre de livraison (`LOT-1`, `LOT-2.1`, `LOT-2.2`, `LOT-3`) puis un nœud `SANS LOT` (`id: "SANS LOT"`) ; un lot découpé porte ses sous-lots dans `subs` (ses `groups` agrègent alors tous ceux des sous-lots) ; `status` : `livré` (toutes fermées) > `à valider` (une issue `LOT A VALIDER`/`A PUBLIER`) > `en cours` (une issue ouverte hors `SANS PHASE`/`PLANNING`/`PLAN A VALIDER`/`PRET`) > `à venir` ; `total` = issues du lot, `done` = fermées ou en phase `LOT A VALIDER`/`VALIDE`/`A PUBLIER`/`DONE` ; `title` = description du label du lot (vide si absente ou générique « Lot du milestone ») ; `human` = une issue porte `VALID-HUMAINE`, `agent` = une issue porte `QA-AGENT`/`QA-CHROME` ; `bar` = répartition par état (phase) du lot.
+- `groups` : issues groupées par état (`state` = phase du panneau, `SANS PHASE` pour aucune, `FERMÉE` pour une issue fermée), dans l'ordre `SANS PHASE`, `PLANNING` … `DONE`, `FERMÉE` ; `issues[]` : `number`, `title` (≤ 200), `blocked` (label `BLOQUE`, issue ouverte), `closed`. Sur un milestone **sans lot**, `lots` est vide et `groups` porte les états directement.
+- **Milestone en cours** : issues ouvertes **et fermées** (un lot livré reste dans l'arbre). **Autres milestones** : issues **ouvertes** seulement.
+- Bornes : ≤ 500 issues par milestone, ≤ 20 milestones dans `list`.
+
