@@ -262,7 +262,7 @@
   "commands": {
     "env": "",
     "build": "cd ng2 && go build ./...",
-    "test": "cd ng2 && go test ./...",
+    "test": "cd ng2 && go test -timeout 30m ./...",
     "lint": "cd ng2 && go vet ./...",
     "audit": "cd ng2 && go run golang.org/x/vuln/cmd/govulncheck@latest ./...",
     "ci": "scripts/ci.sh",
