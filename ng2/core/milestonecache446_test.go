@@ -450,3 +450,69 @@ func TestMsStateFromRaw446SansDueDatePasEnCours(t *testing.T) {
 		t.Errorf("milestone sans due date en cours (%q) : règle du panneau « ouvert avec due date »", st.Title)
 	}
 }
+
+// ── ajouts LOT-4 : couleurs des labels, liste des milestones ouverts ────────────────────────────────────────────────────────────────────────────────────
+
+// label_colors : seules des couleurs rrggbb valides (ramenées en minuscules) atteignent l'interface — jamais une chaîne libre ; l'état les porte (carte `colors`).
+func TestParseMsRaw446CouleursDeLabels(t *testing.T) {
+	d := raw446("o", "r", time.Now())
+	d.LabelColors = map[string]string{
+		"LOT-4": "A1B2C3", "EN COURS": "00ff00", "LOT-1": "#fff", "LOT-2": "red", "LOT-3": "12345", "X": "url(javascript:1)", "Y": "12345g", "Z": "",
+	}
+	got, err := ParseMsRaw(mustJSON446(t, d), "o", "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"LOT-4": "a1b2c3", "EN COURS": "00ff00"}
+	if len(got.LabelColors) != len(want) {
+		t.Errorf("couleurs = %v, attendu seulement %v", got.LabelColors, want)
+	}
+	for k, v := range want {
+		if got.LabelColors[k] != v {
+			t.Errorf("couleur de %q = %q, attendu %q", k, got.LabelColors[k], v)
+		}
+	}
+	if st := MsStateFromRaw(got); st.Colors["LOT-4"] != "a1b2c3" {
+		t.Errorf("l'état ne porte pas les couleurs : %v", st.Colors)
+	}
+}
+
+func TestParseMsRaw446TropDeCouleursIgnore(t *testing.T) {
+	d := raw446("o", "r", time.Now())
+	d.LabelColors = map[string]string{}
+	for i := 0; i < 201; i++ {
+		d.LabelColors[fmt.Sprintf("L%d", i)] = "aabbcc"
+	}
+	if _, err := ParseMsRaw(mustJSON446(t, d), "o", "r"); err == nil {
+		t.Error("201 couleurs acceptées, borne 200")
+	}
+}
+
+// La liste de la carte ne garde que les milestones OUVERTS (le milestone livré, state=closed, n'y figure pas) ; le milestone en cours d'abord.
+func TestBuildMsList446OuvertsSeulement(t *testing.T) {
+	d := raw446("o", "r", time.Now())
+	for _, r := range MsStateFromRaw(d).List {
+		if r.Title == "v8.2.5" {
+			t.Errorf("milestone fermé %q dans la liste", r.Title)
+		}
+	}
+	if l := MsStateFromRaw(d).List; len(l) != 2 || l[0].Title != "v8.3.0" || l[1].Title != "v8.4.0" {
+		var ts []string
+		for _, r := range l {
+			ts = append(ts, r.Title)
+		}
+		t.Errorf("liste = %v, attendu [v8.3.0 v8.4.0]", ts)
+	}
+}
+
+// Borne de 100 milestones à la lecture : au-delà, fichier ignoré (le launcher relève lui-même).
+func TestParseMsRaw446PlusDeCentMilestonesIgnore(t *testing.T) {
+	d := raw446("o", "r", time.Now())
+	d.Milestones = nil
+	for i := 0; i < 101; i++ {
+		d.Milestones = append(d.Milestones, RawMsMilestone{Title: fmt.Sprintf("m%d", i), State: "open"})
+	}
+	if _, err := ParseMsRaw(mustJSON446(t, d), "o", "r"); err == nil {
+		t.Error("101 milestones acceptés, borne 100")
+	}
+}
