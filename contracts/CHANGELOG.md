@@ -2,6 +2,17 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261224b] — v8.4.0 : visibilité forcée d'un teammate (#455), modèle et effort par défaut (#451)
+
+> Validé au GATE 2 (2026-12-24) : M1 B, M2 A, P3, P4. Aucun changement BREAKING.
+
+- **[CHANGED]** `desktop-dispatch.md` `teamToggle` (#455) : le double-clic pose « forcé visible » (`s`) ou **retire** le choix manuel (retour à l'état calculé) ; il ne pose plus « caché à la main » (`h`, ignoré s'il existe) ; `tmux-options.md` `@cl_panevis` aligné.
+- **[NEW]** `desktop-dispatch.md` `cards.team[].forced` (`""|visible`) ; `pinned` conservé.
+- **[NEW]** Clés de compte `CLAUDE_MODEL`, `CLAUDE_EFFORT` (liste fermée `core.Models` / `core.Efforts`, effet `project`) ; `user-backends.md` §7 bis : rangées dans « Claude Code » (héritées en direct).
+- **[CHANGED]** `projectSettings` / `projectApply` : `model`, `effort` (`inherit` = hérite du compte), `effective` avec la source ; stockage `PROJECT_MODELS` / `PROJECT_EFFORTS` (poste), `ProjectMeta.model` / `.effort` (serveur).
+- **[CHANGED]** Lancement de claude : `--model` / `--effort` ajoutés seulement si la source retenue est le projet ou le compte (priorité `CLAUDE_OPTIONS` > projet > `.claude/settings.json` > compte > rien) ; aucune écriture dans `settings.json`.
+- **[NEW]** `cards.teamHead.launch` : modèle et effort effectifs du leader et leur source.
+
 ## [20261224] — v8.3.0 : backends k8s cohérents admin/utilisateur, lecture fiable de backends.json (#445)
 - **[CHANGED]** `desktop-dispatch.md` `refreshProject` (#448) : règle « tout relire » (jamais `ok` sur un cache), étapes `start`/`ctr`/`git`/`github`/`resume`/`claude`/`display` (`session`, `tpl`, `usage` retirés), `readAt` par étape, 30 s par projet (`code:"recent"` + `retryIn`), `refreshedAt` sur la ligne du projet, quota GitHub nommé.
 - **[CHANGED]** `helm-values.md` : racine QUALIF `/share/MFS/ROOT/CLAUDE/QUALIF` (PVC `claude-projects-qualif`, `mfsSubDir=/CLAUDE/QUALIF`, PV `claude-qualif-pv-2`) au lieu de `/share/MFS/ROOT/CLAUDE-QUALIF` ; valeurs et schéma du chart inchangés.

@@ -1722,3 +1722,71 @@ La carte Milestone (`cards.milestone`, objet `MsCard`) ajoute `list` : l'**arbre
 - `colors` (dans `MsCard`, une fois par carte, optionnel) : `{ "<label>": "rrggbb" }` — couleur GitHub des labels de phase et `LOT-*` (+ `BLOQUE`), ≤ 200 ; repli sur le thème côté interface (`FERMÉE`, `SANS PHASE` : couleurs propres de l'interface).
 - Bornes : ≤ 500 issues par milestone, ≤ **100** milestones ouverts dans `list`.
 
+
+## v8.4.0 — visibilité forcée d'un teammate **[CHANGED]** (#455, maquette M1 B)
+
+> Validé au GATE 2 (2026-12-24) : M1 B « forcé visible seul », P3 « garder le refus ».
+
+### `teamToggle` **[CHANGED]** — cycle normal → forcé visible → normal
+
+- Le teammate **n'a pas d'entrée** dans `@cl_panevis` (état calculé, caché ou visible) : le double-clic pose `s`
+  (forcé visible).
+- Le teammate **a une entrée** : le double-clic la **retire** ; il reprend l'état calculé (avant : `s` → `h`).
+- Le double-clic ne pose **plus jamais** `h` (« caché à la main » supprimé). Une entrée `h` déjà posée est ignorée
+  (lue comme « pas d'entrée ») et retirée par le launcher qui a la main.
+- Refus (pour poser `s`) : leader / agent cdp / pane sans agent (`p.Protected`), teammate actif (il est déjà visible),
+  masquage effectif du projet désactivé (`none`, ou `default` avec le global désactivé) — mêmes messages qu'en v6.5.0.
+  Retirer une entrée existante n'est jamais refusé.
+- Coque tmux : même fonction de `core` (`ToggleChoice` remplacée : entrée présente → retrait, sinon `s`).
+
+### `cards.team[]` — champ `forced` **[NEW]**
+
+`"forced": "" | "visible"` — `visible` quand l'entrée `s` est posée. `pinned` est conservé (rétrocompatible, même
+valeur). L'interface affiche un **œil ouvert** entre la pastille et le nom quand `forced == "visible"` ; infobulle
+« forcé visible — double-clic : reprendre l'état normal (<état calculé>) ». Coque tmux : marque `◉` avant le nom et
+état « forcé visible » en fin de ligne.
+
+## v8.4.0 — modèle et effort de Claude par défaut **[NEW]** (#451, maquette M2 A)
+
+> Validé au GATE 2 (2026-12-24) : M2 A, P4 (priorité ci-dessous).
+
+### Réglages du compte — clés `CLAUDE_MODEL`, `CLAUDE_EFFORT` **[NEW]**
+
+- Admin (poste) : `config.conf` ; utilisateur (serveur) : `users/<uid>/config.json › conf` (ajout à la liste blanche
+  `userConfKeyList`, au modèle `configModel`, à `ST_COMMON_KEYS`). Effet : `project` (réouverture du projet).
+- Valeurs : `""` (absent = défaut de Claude Code, rien n'est imposé) ; `CLAUDE_MODEL` ∈ `core.Models` ; `CLAUDE_EFFORT`
+  ∈ `core.Efforts`. Toute autre valeur : refus nommé avant écriture. Liste fermée = alphabet `[a-z]`, jamais de guillemet
+  ni d'espace : la valeur peut être tapée dans le shell du projet sans échappement.
+
+### Réglages du projet — `projectSettings` / `projectApply` **[CHANGED]**
+
+- Stockage : admin `PROJECT_MODELS` / `PROJECT_EFFORTS` (tableaux associatifs de `config.conf`, mêmes règles d'écriture
+  que `PROJECT_HIDE_IDLE`) ; utilisateur `ProjectMeta.model` / `ProjectMeta.effort` (`cl.meta`, limite 4 Kio inchangée).
+- `projectApply` : `"model"` / `"effort"` = valeur de la liste → écrite ; `"inherit"` → entrée retirée (hérite du compte) ;
+  absent → inchangé. Valeur inconnue : `{ "ok": false, "msg": "…" }` avant toute écriture. Permis sur un projet ouvert
+  (pris en compte au prochain lancement).
+- `projectSettings` gagne :
+
+```json
+"model": "sonnet|inherit", "effort": "inherit",
+"effective": { "model": "sonnet", "modelSrc": "project", "effort": "xhigh", "effortSrc": "account" }
+```
+
+  `*Src` ∈ `options` (`--model`/`--effort` de `CLAUDE_OPTIONS`) | `project` | `settings` (`.claude/settings.json` du
+  projet, clés `model` / `effortLevel`) | `account` | `none` (défaut de Claude Code, valeur `""`).
+
+### Lancement de claude **[CHANGED]**
+
+- Priorité, par réglage (modèle et effort indépendants) : `CLAUDE_OPTIONS` > surcharge du projet > `.claude/settings.json`
+  du projet > compte > rien.
+- Le launcher n'ajoute `--model <m>` (resp. `--effort <e>`) à la commande de claude que si la source retenue est
+  `project` ou `account` ; sources `options`, `settings` ou `none` : rien n'est ajouté (Claude Code lit lui-même ses options
+  et son `settings.json`). Points d'application : `core.StartCommands` (poste), `UserStartCommandWith` et
+  `UserStartCommandResume` (serveur). Jamais d'écriture dans `.claude/settings.json` du projet.
+- Un projet ouvert n'est pas modifié à chaud.
+
+### `cards` — `teamHead.launch` **[NEW]**
+
+`"launch": { "model": "sonnet", "modelSrc": "project", "effort": "xhigh", "effortSrc": "account" }` (même calcul que
+`projectSettings.effective`, valeurs au dernier lancement). La ligne `leader` de la carte Team affiche ces valeurs quand
+`modelSrc`/`effortSrc` ≠ `none` ; l'infobulle nomme la source.

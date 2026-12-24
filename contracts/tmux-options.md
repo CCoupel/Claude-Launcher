@@ -43,6 +43,10 @@ Valeur : entrées séparées par un espace, `<pane>:<mode>`, par exemple `%7:h %
 | `h` | caché à la main | double-clic sur un inactif visible | le teammate redevient actif, ou second double-clic |
 | `s` | visible fixé | double-clic sur un inactif caché | second double-clic (l'entrée passe à `h`), ou le teammate redevient actif |
 
+> **[CHANGED v8.4.0 #455]** Le double-clic ne pose plus que `s` : sans entrée → `s` (forcé visible, que le teammate
+> soit caché ou visible) ; avec une entrée → **retrait** (retour à la règle automatique). Le mode `h` n'est plus posé ;
+> une entrée `h` existante est ignorée et retirée. Détail : `desktop-dispatch.md` « v8.4.0 — visibilité forcée ».
+
 - Absence d'entrée : règle automatique (caché après `TEAM_HIDE_IDLE` secondes d'inactivité ; 0 = jamais ; jamais non
   plus quand le masquage est désactivé — `TEAM_HIDE_IDLE_ENABLED=0`, #188, voir « Masquage désactivé »).
 - Une entrée dont le pane n'existe plus est retirée par le launcher qui a la main.
