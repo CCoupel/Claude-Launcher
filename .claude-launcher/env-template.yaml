@@ -1,7 +1,7 @@
 # Généré par le template (/init-project) — NE PAS MODIFIER : réécrit à chaque passage.
 # Ajouts propres au projet : .claude-launcher/env.yaml (fusionné par Claude-Launcher ≥ v5.5.0).
 image: docker.io/library/debian:12
-packages: [jq]
+packages: [jq, python3]
 packages_by_manager:
   apt: [gh]
   dnf: [gh]
