@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
-## [8.3.0] — à publier
+## [8.3.0] — publié 2026-12-24
 
 Release unique regroupant quatre lots : #444 (uid d'exécution), #445 (backends k8s), #448 (⟳ du projet), #446 (milestones).
 Les changements de contrats sont détaillés dans `contracts/CHANGELOG.md` (entrées 20261223 et 20261224).
