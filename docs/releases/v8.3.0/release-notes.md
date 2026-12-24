@@ -1,6 +1,6 @@
 # Release v8.3.0 - Backends k8s cohérents, ⟳ qui relit tout, milestones partagés
 
-**Date** : à publier
+**Date** : 2026-12-24
 
 La 8.3.0 regroupe quatre lots : changement d'uid d'exécution sans casser les projets (#444), backends k8s cohérents
 entre admin et utilisateurs (#445), ⟳ qui relit toutes les méta-données du projet (#448) et carte Milestone sur une
