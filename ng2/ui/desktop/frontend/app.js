@@ -861,6 +861,107 @@ async function refreshProject(path) {
   }
 }
 
+
+// ── Carte Milestone : arbre milestones → lots → sous-lots → états → issues (#446, maquette M1) ──────────────
+// `cards.milestone.list` (contrat « Carte Milestone ») ; dépliage par défaut = règle du panneau, surchargé par un clic (mémorisé par projet pendant la session).
+const msOpen = {}; // path → { clé: bool }
+const MS_STATE_LABEL = { 'SANS PHASE': 'SANS ÉTAT', 'FERMÉE': 'DONE' }; // E3 : libellés de M1 ; le contrat garde SANS PHASE / FERMÉE
+const MS_STATE_TONE = { 'EN COURS': 'yellow', 'EN REVIEW': 'orange', 'LOT A VALIDER': 'cyan', 'A PUBLIER': 'cyan', 'VALIDE': 'green', 'DONE': 'purple', 'FERMÉE': 'purple', 'SANS PHASE': 'dim' };
+const MS_ACTIVE_STATES = new Set(['EN COURS', 'EN REVIEW', 'LOT A VALIDER', 'A PUBLIER']);
+const MS_LOT_ICON = { 'livré': ['✔', 't-green'], 'à valider': ['⏸', 't-orange'], 'en cours': ['▶', 't-cyan'], 'à venir': ['·', 't-dim'] };
+function msStateLabel(state) { return MS_STATE_LABEL[state] || state; }
+function msHex(colors, label) { const h = colors && colors[label]; return /^[0-9a-fA-F]{6}$/.test(h || '') ? '#' + h : ''; } // couleur GitHub du label ; vide = repli sur le thème
+function msTone(state) { return 't-' + (MS_STATE_TONE[state] || 'blue'); }
+function msParentId(id) { const m = /^(.+?)\.\d+$/.exec(id || ''); return m ? m[1] : ''; } // « LOT-2.1 » → « LOT-2 »
+function msShortSub(id) { // « LOT-2.1 » → « 2.1 » (sous-lot, comme le panneau)
+  return String(id).replace(/^LOT-/, ''); }
+function msPct(a, b) { return b > 0 ? Math.round(a * 100 / b) : 0; }
+function msAgo(m) { return m && m.readAgo ? 'lu ' + m.readAgo : ''; }
+function msDefaultOpen(kind, ctx, u) { // kind : 'ms' | 'lot' | 'grp'
+  if (kind === 'ms') return false; // milestones repliés par défaut
+  if (kind === 'lot') return !!(u.current || u.status === 'en cours' || u.status === 'à valider' || (ctx.cur && ctx.curId && (ctx.curId === u.id || msParentId(ctx.curId) === u.id)));
+  return MS_ACTIVE_STATES.has(u.state); // groupe d'état
+}
+function msIsOpen(path, key, def) { const o = msOpen[path]; return o && key in o ? o[key] : def; }
+function msToggle(path, key, def) { const o = msOpen[path] || (msOpen[path] = {}); o[key] = !msIsOpen(path, key, def); renderCards(); }
+function msIssues(path, groups, indent, colors, ctxKey) { // groupes d'état et leurs issues
+  const box = document.createDocumentFragment();
+  for (const g of groups || []) {
+    const key = ctxKey + '/' + g.state, def = msDefaultOpen('grp', null, g), open = msIsOpen(path, key, def);
+    const row = el('div', 'msgrp i' + indent + (open ? ' open' : ''));
+    const hex = msHex(colors, g.state), lab = el('span', hex ? '' : msTone(g.state), msStateLabel(g.state)); if (hex) lab.style.color = hex;
+    row.append(el('span', 'chev', '▸'), lab, el('span', 'dim', ': ' + g.n + (g.n > 1 ? ' issues' : ' issue')));
+    if (g.state === 'FERMÉE') row.title = 'issues fermées';
+    row.onclick = (e) => { e.stopPropagation(); msToggle(path, key, def); };
+    box.appendChild(row);
+    if (open) for (const i of g.issues || []) {
+      const it = el('div', 'msiss i' + (indent + 1) + (i.closed ? ' closed' : ''));
+      const tt = el('span', 'tt', i.title || ''); tt.title = '#' + i.number + ' ' + (i.title || '');
+      it.append(el('span', 'n', '#' + i.number), tt);
+      if (i.blocked) it.append(el('span', 't-red', '⛔'));
+      box.appendChild(it);
+    }
+  }
+  return box;
+}
+function msBar(bar, colors, total) { // barre découpée par état ; couleur du label GitHub, sinon thème
+  const x = el('span', 'msbar');
+  for (const b of bar || []) { const f = el('i'); f.style.width = msPct(b.n, total) + '%'; const hex = msHex(colors, b.state); f.style.background = hex || 'var(--' + (MS_STATE_TONE[b.state] || 'blue') + ')'; f.title = msStateLabel(b.state) + ' : ' + b.n; x.appendChild(f); }
+  return x;
+}
+function msLot(path, ms, lot, parent, indent, colors) {
+  const box = document.createDocumentFragment();
+  const key = ms.title + '/' + lot.id, ctx = { cur: !!ms.current, curId: ms.curId }, def = msDefaultOpen('lot', ctx, lot), open = msIsOpen(path, key, def);
+  const row = el('div', 'msrow lot i' + indent + (open ? ' open' : ''));
+  const ic = MS_LOT_ICON[lot.status] || MS_LOT_ICON['à venir'];
+  const none = lot.id === 'SANS LOT';
+  const tt = el('span', 'tt'), idHex = msHex(colors, lot.id);
+  const idEl = el('span', idHex ? 'b' : (lot.status === 'livré' ? 't-pink' : 't-pink b'), none ? 'SANS LOT' : (parent ? msShortSub(lot.id) : lot.id));
+  if (idHex) idEl.style.color = idHex; else if (none) idEl.className = 'dim';
+  if (lot.status === 'livré') idEl.style.opacity = '.6';
+  tt.append(idEl);
+  if (lot.human) tt.append(' ', el('span', '', '👤'));
+  if (lot.agent) tt.append(' ', el('span', '', '🤖'));
+  if (lot.title) tt.append(' ', el('span', 'obj', lot.title));
+  tt.title = (lot.id || '') + (lot.title ? ' — ' + lot.title : '') + ' · ' + (lot.status || '');
+  row.append(el('span', 'chev', '▸'), el('span', ic[1] + ' b', none ? '·' : ic[0]), tt, msBar(lot.bar && lot.bar.length ? lot.bar : [{ state: lot.status === 'livré' ? 'DONE' : 'SANS PHASE', n: lot.total || 1 }], colors, (lot.bar && lot.bar.length) ? lot.total : (lot.total || 1)), el('span', 'b', (lot.done || 0) + '/' + (lot.total || 0)));
+  row.onclick = (e) => { e.stopPropagation(); msToggle(path, key, def); };
+  box.appendChild(row);
+  if (open) {
+    if (lot.subs && lot.subs.length) for (const sb of lot.subs) box.appendChild(msLot(path, ms, sb, lot, indent + 1, colors));
+    else box.appendChild(msIssues(path, lot.groups, indent + 1, colors, key));
+  }
+  return box;
+}
+function msTree(path, m) { // m = carte (MsCard) avec `list`
+  const box = el('div', 'mstree'), colors = m.colors || {};
+  for (const ms of m.list) {
+    const key = 'ms:' + ms.title, open = msIsOpen(path, key, false);
+    const total = (ms.open || 0) + (ms.closed || 0);
+    const row = el('div', 'msrow ms' + (open ? ' open' : ''));
+    const tt = el('span', 'tt');
+    if (ms.current) { tt.append(el('span', ms.releasing ? 't-orange' : 't-yellow', '⚑'), ' ', el('span', 't-cyan b', ms.title), ' ', el('span', 'dim', ms.releasing ? '— publication' : 'en cours')); }
+    else tt.append(ms.title);
+    if (ms.blocked) tt.append(' ', el('span', 't-red', '⛔'));
+    tt.title = ms.title;
+    const b = el('span', 'msbar'); const f = el('i'); f.style.width = msPct(ms.closed, total) + '%'; f.style.background = 'var(--purple)'; b.appendChild(f);
+    row.append(el('span', 'chev', '▸'), tt, el('span', 'dim', (ms.closed || 0) + '/' + total), b, el('span', 'b', msPct(ms.closed, total) + '%'));
+    row.onclick = (e) => { e.stopPropagation(); msToggle(path, key, false); };
+    box.appendChild(row);
+    if (open) {
+      const sub = { title: ms.title, current: ms.current, curId: '' };
+      // unité en cours : `current:true` sur un lot ou sous-lot (milestone en cours seulement) ; son lot parent se déplie aussi
+      for (const l of ms.lots || []) { if (l.current) sub.curId = l.id; for (const sb of l.subs || []) if (sb.current) sub.curId = sb.id; }
+      if (ms.lots && ms.lots.length) for (const l of ms.lots) box.appendChild(msLot(path, sub, l, null, 1, colors));
+      else box.appendChild(msIssues(path, ms.groups, 1, colors, 'ms:' + ms.title));
+    }
+  }
+  const lg = el('div', 'legend');
+  for (const t of ['▶ en cours', '⏸ à valider', '✔ livré', '· à venir', '👤 validation humaine', '🤖 QA agent', '⛔ bloqué']) lg.append(el('span', '', t));
+  box.appendChild(lg);
+  return box;
+}
+
 // Corps de la carte Milestone quand la lecture échoue (« milestones : jeton GitHub absent », 401, 404…) : message nommé, texte seul.
 function milestoneMsgBody(msg) { const b = el('div', 'cb'); b.appendChild(el('div', 't-orange', '⚑ ' + String(msg))); return b; }
 let teamClick = { key: null, at: 0 };
@@ -956,7 +1057,11 @@ function renderCardsBase() {
     const mb = el('div', 'cb');
     const pctOf = (a, b) => (b > 0 ? Math.round(a * 100 / b) : 0);
     const bar = (a, b) => { const x = el('div', 'msbar'); const f = el('div'); f.style.width = pctOf(a, b) + '%'; x.appendChild(f); return x; };
-    if (m.kind === 'working' || m.kind === 'releasing') {
+    if (Array.isArray(m.list) && m.list.length) { // v8.3.0 (#446) : arbre dépliable, comme le panneau
+      mb.appendChild(msTree(c.path, m));
+      if (m.kind === 'idle') mb.insertBefore(el('div', 'dim', '⚑ aucun milestone en cours'), mb.firstChild);
+      if (m.kind === 'done') { const d = el('div'); d.append(el('span', 't-green', '⚑ ' + m.title + ' publié'), el('span', 'dim', ' (il y a ' + m.doneAgo + ')')); mb.insertBefore(d, mb.firstChild); }
+    } else if (m.kind === 'working' || m.kind === 'releasing') {
       const h = el('div', 'mshead');
       h.append(el('span', m.kind === 'working' ? 't-yellow' : 't-orange', '⚑'), el('span', 't-cyan b', m.title));
       if (m.kind === 'releasing') h.append(el('span', 't-orange', '— à publier'));
@@ -980,7 +1085,7 @@ function renderCardsBase() {
       const d = el('div'); d.append(el('span', 't-green', '⚑ ' + m.title + ' publié'), el('span', 'dim', ' (il y a ' + m.doneAgo + ')'));
       mb.appendChild(d);
     }
-    card('Milestone', m.readAgo ? 'lu ' + m.readAgo : '', mb);
+    card('Milestone', msAgo(m), mb);
   } else if (c.milestoneMsg) card('Milestone', '', milestoneMsgBody(c.milestoneMsg)); // espace utilisateur (#281) : pourquoi la lecture des milestones échoue (texte du serveur, jamais de HTML)
   // Team
   const tb = el('div', 'cb');
