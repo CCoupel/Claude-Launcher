@@ -31,3 +31,4 @@ build/
 # approbation de l'environnement (HMAC, propre au poste) et sauvegardes de conversion YAML->JSON
 .claude-launcher/trust.json
 .claude-launcher/*.back_*
+.claude/statusline-command.sh

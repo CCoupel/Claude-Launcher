@@ -1,7 +1,8 @@
 {
   "image": "docker.io/library/debian:12",
   "packages": [
-    "jq"
+    "jq",
+    "python3"
   ],
   "packages_by_manager": {
     "apt": [

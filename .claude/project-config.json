@@ -17,14 +17,14 @@
   "launcher_env": {
     "status": "managed",
     "file": "env-template.json",
-    "updated": "2026-11-13"
+    "updated": "2026-12-24"
   },
   "version": "8.2.2.1",
   "initialized_at": "2026-11-13T17:40:00Z",
   "initialized_from": "analysis",
   "template_version": {
-    "tag": "v6.0.0",
-    "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b"
+    "tag": "v6.1.0",
+    "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922"
   },
   "src_dir": "ng2",
   "version_file": "",
@@ -289,32 +289,32 @@
       {
         "name": "cdp",
         "source": "agents/cdp.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "a0f66862abbf51b987c6d4a41489b55904998e95dabb0fcc96d5519614df3bfa",
         "changed_in": "v6.0.0"
       },
       {
         "name": "code-reviewer",
         "source": "agents/code-reviewer.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "4f265a1adf03b38ff21761718b9c779efe8116d68d5be57c29dfb0787e1071fa",
         "changed_in": "v5.20.1"
       },
       {
         "name": "deploy",
         "source": "agents/deploy.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "02f3a531d912796cb827a342dd872323e17088799d80f9ee2c7f3c0933457e4f",
         "changed_in": "v6.0.0"
       },
       {
         "name": "dev-backend",
         "source": "templates/dev-backend-go.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "f985d8dd566923f406bd11afb65061b89a144f9373b93842e17badbe52349059",
         "changed_in": "v5.17.1",
         "role": "Backend Go (ng2 : core, platform, coque tmux, liaison Wails)",
@@ -330,8 +330,8 @@
       {
         "name": "dev-frontend",
         "source": "templates/dev-generic.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "173519d3fc8a97eec228a45c570429908ce1367cbdc4adc12a19d66b9e3621b6",
         "changed_in": "v5.17.1",
         "role": "Interface native Windows (Wails : HTML/CSS/JS + xterm.js)",
@@ -342,80 +342,80 @@
       {
         "name": "doc-updater",
         "source": "agents/doc-updater.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "67c35b73a183cce14bcd218774480645b0fcda70d77d9aa2817916f8fda7360d",
         "changed_in": "v5.24.1"
       },
       {
         "name": "generic",
         "source": "agents/generic.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "b330eaf96170214967632cdc8ab960c591a81f359b089177b191713326f0b6a4",
         "changed_in": "v5.11.1"
       },
       {
         "name": "implementation-planner",
         "source": "agents/implementation-planner.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "ee97808ac8b6daa43826ee18cbd159f3bab28ba805931eb01522c2e7915c9a2b",
         "changed_in": "v5.20.1"
       },
       {
         "name": "infra",
         "source": "agents/infra.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "15bb1f22d2cebbb1341405767d54cedb2c5efb1046d577590e7ed4cae96d3831",
         "changed_in": "v6.0.0"
       },
       {
         "name": "marketing-release",
         "source": "agents/marketing-release.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "ddb410526578f0196c56f3af11379c10ca56e148f7e49c0b87c660d26c55f5bb",
         "changed_in": "v5.16.0"
       },
       {
         "name": "pr-reviewer",
         "source": "agents/pr-reviewer.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "6fcd8148adc29a6a12693bdfd5a58076729d5353ed64c4cc9fff881b750d7ab9",
         "changed_in": "v5.20.1"
       },
       {
         "name": "qa",
         "source": "agents/qa.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "65ca94129827e67b84ca14444235db3ff9229f6368c49d0b94c0d312a4105dbf",
         "changed_in": "v6.0.0"
       },
       {
         "name": "security",
         "source": "agents/security.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "8347b35c0e732709e6e4d8cb76d7533103af6e58e8013e193f7a50bb354fcd99",
         "changed_in": "v5.20.1"
       },
       {
         "name": "teamleader",
         "source": "agents/teamleader.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "476fa69e2ba166c1a57542e1fffd50d16b92420d17e0bea4aae679ca6def1991",
         "changed_in": "v5.23.1"
       },
       {
         "name": "test-writer",
         "source": "agents/test-writer.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "47a63ed557f01f92ec2e4d568b5904bff7cb9c9db995b287ed99b604e91073b4",
         "changed_in": "v5.23.1"
       }
@@ -426,184 +426,184 @@
       {
         "name": "agents/context/CDP_PHASES_PLAN_DEV",
         "source": "agents/context/CDP_PHASES_PLAN_DEV.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "a3da961544073608c7e199aa0c6baf9fb784bcb2dc0471a714e5583e0049a108",
         "changed_in": "v5.22.0"
       },
       {
         "name": "agents/context/CDP_PHASES_RELEASE",
         "source": "agents/context/CDP_PHASES_RELEASE.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "5970bb5acd29af112baccd61b1a3322d853eb77d6b7040f82470265b670239ea",
         "changed_in": "v6.0.0"
       },
       {
         "name": "agents/context/CDP_PHASES_REVIEW_QA",
         "source": "agents/context/CDP_PHASES_REVIEW_QA.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "787b900b5a747acc6b7b467268725f1919bec1865dc9154fe1e56e838ba94921",
         "changed_in": "v6.0.0"
       },
       {
         "name": "agents/context/COMMON",
         "source": "agents/context/COMMON.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "712c304f5b649693dff29a73a8dfd130bbd52189c4cc544b311824033787ef79",
         "changed_in": "v5.23.1"
       },
       {
         "name": "agents/context/DEPLOY_MILESTONE",
         "source": "agents/context/DEPLOY_MILESTONE.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "e48cadae30146800321ba1826dc863547d6bf0a00bae43a3e27fad0275009669",
         "changed_in": "v5.24.0"
       },
       {
         "name": "agents/context/DEPLOY_RELEASE",
         "source": "agents/context/DEPLOY_RELEASE.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "b48bcab2c0c370a80e12c44e02995a7e187b01ce05c2b28dd1dd260c7f016228",
         "changed_in": "v6.0.0"
       },
       {
         "name": "agents/context/DEV_COMMON",
         "source": "agents/context/DEV_COMMON.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "8c1274b36f631bfd3d1464b999c08e904de2e229796f71b7a8d982dbfc0b1a70",
         "changed_in": "v5.23.1"
       },
       {
         "name": "agents/context/GITHUB",
         "source": "agents/context/GITHUB.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "8bb5afbd8197fb1730cd8c02676b853a752db784f9115ab7e44b6485a3715fb5",
         "changed_in": "v5.20.1"
       },
       {
         "name": "agents/context/MARKETING_SITE",
         "source": "agents/context/MARKETING_SITE.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "f4def7a9e80476f71efd6da7fe42e3b81c05989b3440f198b8d35d791855be9c",
         "changed_in": "v5.12.0"
       },
       {
         "name": "agents/context/MILESTONE_CADRAGE",
         "source": "agents/context/MILESTONE_CADRAGE.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "91c264dd7ab59a2fcc019fee0b823fa2bc1054e3dd479c8d7c6082544230064c",
         "changed_in": "v5.24.0"
       },
       {
         "name": "agents/context/MODEL_EFFORT",
         "source": "agents/context/MODEL_EFFORT.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "0ce6d2a9a93028e73c3216bf41dfb86c7a5b761cc61084d3eb1a6a5050647cef",
         "changed_in": "v5.11.1"
       },
       {
         "name": "agents/context/SUBAGENTS_PROTOCOL",
         "source": "agents/context/SUBAGENTS_PROTOCOL.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "c78f821d02afa0d954f0a2585a71d7c83c90cc11dbfafb39cf957fe384a50aaf",
         "changed_in": "v5.11.1"
       },
       {
         "name": "agents/context/TEAMMATES_PROTOCOL",
         "source": "agents/context/TEAMMATES_PROTOCOL.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "f5a45ab83b684089983f0ad81aa7cbfe608bb523cec3551141c8b4e2e5e308be",
         "changed_in": "v5.23.1"
       },
       {
         "name": "agents/context/VALIDATION_COMMON",
         "source": "agents/context/VALIDATION_COMMON.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "7b05b9d548b9ec9570d4ee94e86237d9f354ebb14209a99b923ea8c97e0e5a09",
         "changed_in": "v5.11.1"
       },
       {
         "name": "commands/context/CDP_WORKFLOWS",
         "source": "commands/context/CDP_WORKFLOWS.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "e88fda37794f5d464765d08a0541b989a664845d05d4fef8aac677f2dce5d909",
         "changed_in": "v6.0.0"
       },
       {
         "name": "commands/context/CDP_WORKFLOWS_PHASES",
         "source": "commands/context/CDP_WORKFLOWS_PHASES.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "8ba6607d5d5a35c431b79cd6997aa8fdc206fbc259de669de0a45e7511ac937e",
         "changed_in": "v6.0.0"
       },
       {
         "name": "commands/context/COMMON",
         "source": "commands/context/COMMON.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "78986df6102f200b18369f74c9809f47a908526daa8cabed90871840cfec98f2",
         "changed_in": "v6.0.0"
       },
       {
         "name": "commands/context/DEVELOPMENT",
         "source": "commands/context/DEVELOPMENT.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "57c24eb2f04821c297ab8ab1e842a99e73cd1b72237561550c7c679709b77b39",
         "changed_in": "v5.20.1"
       },
       {
         "name": "commands/context/GITHUB",
         "source": "commands/context/GITHUB.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "de40bd9407028d737f39ce9136fe5de2bb5abc7427ab86d5adc6da3f2c614e57",
         "changed_in": "v5.23.1"
       },
       {
         "name": "commands/context/MOCKUPS",
         "source": "commands/context/MOCKUPS.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "190b0789290fa84d12b43f5e9bded9355d479af467cffe704f5892a9584bcbc8",
         "changed_in": "v5.20.1"
       },
       {
         "name": "commands/context/QUALITY",
         "source": "commands/context/QUALITY.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "cc9a888968a0d0b5f413cc214ba3ec8f8057a0239ccc8a27cb63d09c93a1b348",
         "changed_in": "v6.0.0"
       },
       {
         "name": "commands/context/TEST_PLAN",
         "source": "commands/context/TEST_PLAN.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "28aac918b7f6bf50780e714d5bc96173b283c806328d25c8bc9ce9fa4125c43f",
         "changed_in": "v6.0.0"
       },
       {
         "name": "commands/context/VERSIONING",
         "source": "commands/context/VERSIONING.md",
-        "tag": "v6.0.0",
-        "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b",
+        "tag": "v6.1.0",
+        "commit": "f6f7ba97c2ab07ba3995cd835af2466ef3a52922",
         "sha256": "082ab75aa028aa72f754baeb386a83092690196c87d9f5ec8b3c38d57299e653",
         "changed_in": "v5.20.1"
       }
