@@ -239,8 +239,14 @@ func (u *userSpace) msForce(ctx context.Context, id, origin string) (time.Time, 
 	}
 	sm := u.msShared(owner, repo, token)
 	sm.mu.Lock()
-	if time.Now().Before(sm.until) { // délai imposé par GitHub : aucun appel avant
-		err := &core.GhRateLimitError{Until: sm.until}
+	until := sm.until
+	if u.msPoste() { // délai posé par un autre processus (coque, autre launcher) : `.err` daté du futur
+		if _, at := core.MsRawErr(owner, repo); at.After(until) {
+			until = at
+		}
+	}
+	if time.Now().Before(until) { // délai imposé par GitHub : aucun appel avant
+		err := &core.GhRateLimitError{Until: until}
 		okAt := sm.okAt
 		sm.mu.Unlock()
 		return okAt, err

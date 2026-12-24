@@ -175,6 +175,9 @@ func NewApp(emit Emitter) *App {
 			} else if g, ok := gc[p]; ok {
 				a.git[p], a.tpl[p] = g.Git, g.Tpl
 			}
+			if st, ok := core.MsForDir(p); ok { // fichier partagé du dépôt, sinon repli milestones-v2.json (#446)
+				a.milestones[p] = st
+			}
 		}
 		a.perf.trace("démarrage : caches", core.CacheDir(), time.Since(t), fmt.Sprintf("%d états en cache sur %d projets", n, len(a.projectPaths())))
 	})

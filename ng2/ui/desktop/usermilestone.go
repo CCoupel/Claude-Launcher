@@ -3,7 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
-	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -52,7 +52,20 @@ func (u *userSpace) msShareKey(owner, repo, token string) string {
 }
 
 func (u *userSpace) msShared(owner, repo, token string) *sharedMs {
-	v, _ := sharedMsStore.LoadOrStore(u.msShareKey(owner, repo, token), &sharedMs{})
+	key := u.msShareKey(owner, repo, token)
+	if v, ok := sharedMsStore.Load(key); ok {
+		return v.(*sharedMs)
+	}
+	// nouvelle empreinte (jeton roté ou révoqué) : les entrées du même compte et dépôt avec une autre empreinte sont purgées
+	prefix := owner + "/" + repo + "|"
+	suffix := "@" + u.usageScope()
+	sharedMsStore.Range(func(k, _ any) bool {
+		if ks := k.(string); ks != key && strings.HasPrefix(ks, prefix) && strings.HasSuffix(ks, suffix) {
+			sharedMsStore.Delete(k)
+		}
+		return true
+	})
+	v, _ := sharedMsStore.LoadOrStore(key, &sharedMs{})
 	return v.(*sharedMs)
 }
 
@@ -81,6 +94,11 @@ func (sm *sharedMs) intake(raw []byte, owner, repo string, now time.Time) {
 	if err != nil {
 		return
 	}
+	sm.intakeRaw(d, now)
+}
+
+// intakeRaw : intake d'une donnée déjà validée. sm.mu tenu.
+func (sm *sharedMs) intakeRaw(d core.RawMsData, now time.Time) {
 	at := d.FetchedTime()
 	if at.After(now.Add(time.Minute)) || now.Sub(at) >= core.MsRawFresh {
 		return
@@ -110,7 +128,8 @@ func (u *userSpace) msStore(sm *sharedMs, owner, repo string, st core.MsState, r
 	if !st.At.IsZero() {
 		at = st.At
 	}
-	sm.have, sm.st, sm.okAt, sm.err, sm.until = true, st, at, nil, time.Time{}
+	sm.until, sm.err = time.Time{}, nil
+	sm.adopt(st, at) // le plus récent gagne : une lecture lente ne remplace pas un fichier du panneau plus récent
 	sm.mu.Unlock()
 	if st.Raw != nil && u.msPoste() {
 		_, _ = core.WriteMsRaw(*st.Raw)
@@ -139,10 +158,10 @@ func (u *userSpace) milestonesForSnap(id, origin, verLocal string, panel []byte)
 	sm := u.msShared(owner, repo, token)
 	now := time.Now()
 	poste := u.msPoste()
-	var fileRaw []byte
-	if poste { // fichier partagé du dépôt, relevé par un autre launcher, la coque ou le panneau
-		if b, rerr := os.ReadFile(core.MsRawPath(owner, repo)); rerr == nil {
-			fileRaw = b
+	var fileRaw *core.RawMsData
+	if poste { // fichier partagé du dépôt, relevé par un autre launcher, la coque ou le panneau (Lstat, borne et validation de ReadMsRaw)
+		if d, _, ok := core.ReadMsRaw(owner, repo); ok {
+			fileRaw = &d
 		}
 	}
 	errMsg, errAt := "", time.Time{}
@@ -153,8 +172,8 @@ func (u *userSpace) milestonesForSnap(id, origin, verLocal string, panel []byte)
 	if len(panel) > 0 {
 		sm.intake(panel, owner, repo, now)
 	}
-	if len(fileRaw) > 0 {
-		sm.intake(fileRaw, owner, repo, now)
+	if fileRaw != nil {
+		sm.intakeRaw(*fileRaw, now)
 	}
 	ttl := core.MsRefresh
 	if sm.err != nil {

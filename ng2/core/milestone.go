@@ -504,7 +504,7 @@ func ReadMilestonesRaw(dir, token, owner, repo string) (RawMsData, error) {
 	return d, nil
 }
 
-// ReadMilestones : état des milestones du projet, ses PR ouvertes et sa dernière release GitHub (gh), avec son brut (st.Raw). Hors GitHub (origine illisible) : erreur.
+// ReadMilestones : (tests et outils seulement — la production passe par RefreshMsDir) état des milestones du projet, ses PR ouvertes et sa dernière release GitHub (gh), avec son brut (st.Raw). Hors GitHub (origine illisible) : erreur.
 func ReadMilestones(dir, token string) (MsState, error) {
 	owner, repo, known := GitHubRepoOf(dir) // origine illisible : gh la résout lui-même (remotes), sans fichier partagé faute de dépôt connu
 	d, err := ReadMilestonesRaw(dir, token, owner, repo)
@@ -706,20 +706,4 @@ func ReadMsCache() map[string]MsState {
 		_ = json.Unmarshal(b, &out)
 	}
 	return out
-}
-
-func WriteMsCache(m map[string]MsState) {
-	msCacheMu.Lock()
-	defer msCacheMu.Unlock()
-	b, err := json.Marshal(m)
-	if err != nil {
-		return
-	}
-	p := MsCachePath()
-	_ = os.MkdirAll(filepath.Dir(p), 0o755)
-	tmp := p + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, p)
-	}
-	_ = os.Remove(filepath.Join(filepath.Dir(p), "milestones.json")) // format v4.6.0
 }
