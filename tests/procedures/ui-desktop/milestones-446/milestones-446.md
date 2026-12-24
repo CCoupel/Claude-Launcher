@@ -19,8 +19,7 @@
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |---|---|---|---|---|
-| 1 | Compte `A` : sélectionner `P`, regarder la carte Milestone | Carte conforme à M1 : milestone en cours, avancement, liste des milestones et des issues (règles du panneau), « relu il y a N » = âge de la donnée retenue | | |
-| 2 | Cliquer ⟳ sur `P` (au-delà de 30 s depuis le dernier) | L'étape `github` finit `ok` ; la carte change si le dépôt a changé | | |
+| 1 | Compte `A` : sélectionner `P`, regarder la carte Milestone | Carte conforme à M1 : seuls les milestones **ouverts**, le milestone en cours marqué ⚑ et placé en tête, avancement ; unité en cours (▶), lots à valider (⏸) dépliés d'office ; couleurs des labels de GitHub (repli sur le thème) ; « relu il y a N » = âge de la donnée retenue | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -37,13 +36,15 @@
 
 ### Scenario 3 — Fichier du panneau valide : repris par la carte de ce compte seulement (critique)
 
-**Execution** : AGENT — **Outils** : chrome, kubectl — **Prerequis** : `chrome` connecté en `A` puis en `B` (deux sessions) ; `kubectl` sur le contexte QUALIF — **Issues** : #446
+**Execution** : HUMAIN — **Motif** : deux comptes GitHub réels connectés (sessions Chrome `A` et `B`) — **Issues** : #446
+
+*Préparation (agent, `kubectl` sur `claude-qualif`, lecture seule)* : localiser le `.claude` des identités `A` et `B` et, après l'étape 1, lire `claude-launcher-cache/milestones/<owner>__<repo>.json` pour vérifier `by:"panel"`, `repo` et `fetched_at`.
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |---|---|---|---|---|
-| 1 | Via `kubectl exec`, écrire dans le `.claude` de l'identité `A` un fichier `milestones/<owner>__<repo>.json` valide (`by:"panel"`, `fetched_at` récent, titre de milestone reconnaissable, `repo` = dépôt de `P`) | Fichier écrit | | |
-| 2 | Compte `A` : ⟳ ou recharger la carte de `P` | La carte affiche le titre du fichier du panneau, **sans appel GitHub** ; `readAgo` = âge du fichier | | |
-| 3 | Compte `B` (même dépôt) : afficher la carte de son projet | `B` ne voit **pas** le titre de `A` (aucune lecture d'un autre compte) | | |
+| 1 | Compte `A`, dans le panneau Claude du projet `P` : relire les milestones (le panneau écrit le fichier partagé, `by:"panel"`) | Fichier écrit dans le `.claude` de `A` (vérifié par l'agent) | | |
+| 2 | Compte `A` : recharger la carte Milestone de `P` | La carte reprend la valeur du panneau (source « panneau », « relu il y a N » = âge du fichier), sans nouvel appel GitHub | | |
+| 3 | Compte `B` (autre session Chrome, même dépôt) : afficher la carte de son projet | `B` ne voit **pas** la valeur de `A` (aucune lecture d'un autre compte) | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
@@ -75,9 +76,51 @@ Tests `*446*_test.go` (`sharedMilestones` : clé espace + dépôt + empreinte du
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
+### Scenario 7 — Écart à la maquette M1 : libellés des groupes d'état (décision E3)
+
+**Execution** : HUMAIN — **Motif** : jugement visuel (comparaison à une maquette) — **Issues** : #446
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|---|---|---|---|---|
+| 1 | Compte `A` : déplier un milestone dont les issues sont sans phase, fermées et « DONE » | Les groupes s'appellent « **SANS ÉTAT** » (ex-SANS PHASE), « **FERMÉE** » (conservé) et « **DONE** » (groupe distinct de FERMÉE) | | |
+| 2 | Comparer à la maquette M1 | **Écart à M1 à valider ou refuser** : M1 dit « SANS ÉTAT » / « DONE » pour ces groupes, l'implémentation garde « FERMÉE » (violet) distinct de « DONE » | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+### Scenario 8 — ⟳ milestones : relecture forcée, valeur gardée en cas d'échec
+
+**Execution** : HUMAIN — **Motif** : jugement visuel et dépôt GitHub réel (renommer un milestone, provoquer un échec) — **Issues** : #446
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|---|---|---|---|---|
+| 1 | Renommer le milestone en cours sur GitHub, puis cliquer ⟳ sur `P` | Le nouveau titre apparaît **sans attendre** le cache de 5 min ; « relu il y a N » repart à zéro | | |
+| 2 | Provoquer un échec de relecture (jeton cassé ou réseau coupé, N/T motivé sinon) puis ⟳ | L'étape `github` est en erreur ; la carte garde l'**ancienne valeur et son heure** ; en cas de quota GitHub : « nouvel essai possible vers HH:MM », aucun appel avant | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+### Scenario 9 — Rotation du jeton GitHub
+
+**Execution** : HUMAIN — **Motif** : compte GitHub réel (jeton à renouveler) — **Issues** : #446
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|---|---|---|---|---|
+| 1 | « Mes paramètres » : remplacer le jeton GitHub de `A` par un autre jeton valide (N/T motivé si impossible) ; recharger la carte de `P` | La carte est relue avec le nouveau jeton ; aucune donnée lue avec l'ancien n'est plus servie | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+### Scenario 10 — Non-régression visible du bandeau ⟳ (LOT-3)
+
+**Execution** : HUMAIN — **Motif** : jugement visuel — **Issues** : #446
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|---|---|---|---|---|
+| 1 | Cliquer ⟳ sur `P` | Étapes dans l'ordre `start, ctr, git, github, resume, claude, display` ; bandeau conservé en cas d'erreur ; bouton ⟳ grisé avec décompte de 30 s ensuite | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
 ## Criteres de Validation
 
-- [ ] Scénarios 1 et 2 PASS (HUMAIN) ; 3, 4, 6 PASS (AGENT) ; 5 vert (AUTO)
+- [ ] Scénarios 1, 2, 3, 7, 8, 9, 10 PASS (HUMAIN) ; 4, 6 PASS (AGENT) ; 5 vert (AUTO)
 - [ ] Isolation des comptes vérifiée (scénarios 3 et 5)
 - [ ] Aucune régression de la carte Milestone (règle « en cours = ouvert avec due date » inchangée)
 
