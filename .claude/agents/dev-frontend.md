@@ -22,3 +22,9 @@
 - Règles de test du projet : voir `.claude/agents/context/COMMON.md` (compagnon).
 - Toute nouvelle interface passe par une maquette validée (`docs/mockup/`) avant le développement.
 - Textes de l'interface en français.
+
+## Diagnostic
+
+- Anomalie d'état dans l'interface serveur : pour trancher entre une course côté client et une source serveur, mesurer
+  dans le Chrome du cluster (setter sur `S.snap`, état SSE) plutôt que de deviner (RETEX v8.1.x : un flux admin
+  recevait deux sources d'état ; la mesure a tranché).

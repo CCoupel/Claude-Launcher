@@ -57,13 +57,10 @@
 - ghcr : `qualif-image.yml` refusé (`write_package`) : publication manuelle de l'image avec le PAT, tant que l'accès Actions
   n'est pas donné.
 
-## RETEX v8.3.0 (leçons non migrées)
+## RETEX v8.3.0 (leçons)
 
-- **Process CDP** (`A trancher`) : réconcilier la ligne « Validation humaine » du test-writer avec les labels `VALID-HUMAINE`
-  avant chaque GATE LOT ; après chaque GATE LOT, CI verte puis fermeture des issues du lot (`close_on: ci`) — oublié pour
-  #444, #445 et #448.
-- **QA séquentielle** après les correctifs de review : une QA lancée avant les correctifs teste des SHA périmés.
-- **Tests** : suite `ui/desktop` sous `-race` > 10 min → `-timeout ≥ 45m` (migré dans `ng2/docs/tests.md`).
+- **Migrées** : règles CDP (validation humaine, fermeture des issues `close_on: ci`, QA après review) dans
+  `.claude/agents/cdp.md` ; suite `ui/desktop` `-race` avec `-timeout ≥ 45m` dans `ng2/docs/tests.md`.
 - **Test dépendant de l'ordre** : #452 (v8.3.1).
 
 ## A trancher (proposé au teamleader, non migré)
@@ -71,8 +68,6 @@
 - Process : « un seul ordre actif par agent » et « cas de masquage en contrat » (issus du RETEX v7.2.0) — permanence non confirmée.
 - Process : « Ordres croisés après interruption : vérifier la file avant d'envoyer » — pertinence à confirmer.
 - Règle « tous types, 3 états » (#421, reprise de l'ordre sans précision) — à confirmer ou reformuler.
-- CDP (RETEX v8.3.0) : les trois règles de process ci-dessus (validation humaine, fermeture des issues `close_on: ci`,
-  QA séquentielle) — cible à décider (template `cdp.template.md` non modifiable directement, ou compagnon).
 
 ## Points pour la prochaine session
 

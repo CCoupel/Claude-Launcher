@@ -20,6 +20,8 @@
   sudo env CONTAINERS_CONF="$HOME/containers.conf" buildah --storage-driver vfs --isolation chroot from scratch
   ```
 
+- **Diagnostic serveur : le journal d'audit n'est pas sur stdout** (RETEX v8.1.x) : il est dans `<cache>/audit.jsonl`, une
+  ligne par appel. Le lire avant de conclure sur un refus ou une erreur serveur.
 - **`Ctrl+←/→` ne fait rien** : votre terminal les intercepte. Glissez la bordure à la souris.
 - **La bascule de mise en page est lente** : le détail est dans `desktop-perf.log`, dans le dossier de cache du launcher
   (`~/.cache/claude-launcher-ng2/` sous Linux, `%LocalAppData%\claude-launcher-ng2\` sous Windows). Les lignes
