@@ -52,7 +52,10 @@ func (f companionFiles) ReadDir(ctx context.Context, cat, proj, rel string) ([]D
 	if err := f.E.companionUsable(ctx); err != nil {
 		return nil, err
 	}
-	uid, gid := f.E.B.runAs()
+	uid, gid, uerr := f.E.companionUID(cat, proj)
+	if uerr != nil {
+		return nil, uerr
+	}
 	out, err := f.E.companionExecArgs(ctx, int(uid), int(gid), cat, proj, nil, companionDirSrc, rel)
 	if errors.Is(err, errCompanionNoProject) {
 		return nil, fs.ErrNotExist
@@ -96,7 +99,10 @@ func (f companionFiles) ReadCard(ctx context.Context, cat, proj string) (UserCar
 	if err := f.E.companionUsable(ctx); err != nil {
 		return UserCard{}, err
 	}
-	uid, gid := f.E.B.runAs()
+	uid, gid, uerr := f.E.companionUID(cat, proj)
+	if uerr != nil {
+		return UserCard{}, uerr
+	}
 	out, err := f.E.companionExecArgs(ctx, int(uid), int(gid), cat, proj, nil, userCardScript)
 	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
 		return UserCard{}, errors.New("lecture du projet impossible")
@@ -116,7 +122,10 @@ func (f companionFiles) ListProjects(ctx context.Context) ([]ProjectRef, error) 
 	if err := f.E.companionUsable(ctx); err != nil {
 		return nil, err
 	}
-	uid, gid := f.E.B.runAs()
+	uid, gid, uerr := f.E.companionRunAs() // #444 : uid réel du compagnon, relu sur l'objet
+	if uerr != nil {
+		return nil, uerr
+	}
 	out, err := f.E.companionRun(ctx, 2*time.Minute, false, int(uid), int(gid), "", "", nil, "sh", "-c", companionTreeSrc)
 	if err != nil && !errors.Is(err, ErrOutputTooLarge) {
 		return nil, err

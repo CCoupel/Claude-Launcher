@@ -534,7 +534,7 @@ func TestBackendTest257Avertissements(t *testing.T) {
 		if e != "" || res["ok"] != true {
 			t.Fatalf("kubeconfig : %v %q", res, e)
 		}
-		raw, _, _ := u.call(t, "alice", "backendTest", map[string]any{"backend": map[string]any{"name": "mon-k8s", "type": "k8s", "namespace": "ns", "kubeconfig": true}})
+		raw, _, _ := u.call(t, "alice", "backendTest", map[string]any{"backend": map[string]any{"name": "mon-k8s", "type": "k8s", "namespace": "ns", "pvc": "projets", "kubeconfig": true}})
 		if !strings.Contains(strings.ToLower(raw), "plus puissant") || !strings.Contains(raw, "Role") {
 			t.Errorf("pas d'avertissement « plus puissant que nécessaire » avec la Role minimale : %.500s", raw)
 		}

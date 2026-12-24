@@ -65,7 +65,7 @@ func (u *userSpace) cardFor(id string) userCard {
 				fr := FileRow{Name: f.Name, Dir: f.Dir, Change: f.Change}
 				out.Files = append(out.Files, fr)
 			}
-			out.Milestone, out.Release, out.MilestoneMsg = u.milestonesFor(id, card.Origin, card.VerLocal)
+			out.Milestone, out.Release, out.MilestoneMsg = u.milestonesForSnap(id, card.Origin, card.VerLocal, snap.Milestones)
 		}
 		out.StateAt = time.Now().UTC().Format(time.RFC3339)
 	default:

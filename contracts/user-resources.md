@@ -116,6 +116,10 @@ Décision (P7) :
 - `resources.pod` : clés `requests` / `limits` et, dedans, les seuls champs du §2 ; `resources.container` : les cinq
   options ; `run_as` : exactement `uid` et `gid`. Toute autre clé → refus nommé. Mêmes validations qu'au §5 bis, refus
   nommés par chemin (`defaults.resources.pod.limits.cpu`).
+- **[CHANGED v8.3.0 #445]** Lecture : `backends.json` **absent** = aucun réglage U (pas une erreur) ; **illisible ou JSON/YAML
+  invalide** = erreur nommée (« backends.json illisible : … »), le démarrage des projets de l'identité est refusé, jamais un
+  repli silencieux sur « aucun réglage ». `userResourcesInfo` rend alors `error` (texte nommé, absent sinon) en plus de ses
+  champs. Un fichier dont les backends propres sont refusés (§2 de `user-backends.md`) garde ses `defaults` lisibles.
 - Écrit par le chemin existant du document `backends` (`configApply`, `rev`, verrou, `.bak`) : un seul endroit pour
   le niveau U (« Aucun doublon d'écran »).
 

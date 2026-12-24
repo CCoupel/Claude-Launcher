@@ -49,8 +49,10 @@
   en cours, la liste des milestones ouverts, une ligne chacun, colonnes alignées : `v1.2.0 — Titre  n/m  ███░░░
   P%` (v5.6.2). Pane étroit : on retire dans l'ordre la barre, puis la fin du titre (`…`, la version
   reste entière), puis le pourcentage ; au plus étroit, `v1.2.0 n/m`. Quatre appels `gh` par projet (ceux du
-  panneau : milestones, issues ouvertes ; plus les PR ouvertes et la dernière release) toutes les 5 min, `F5` pour forcer ; cache partagé
-  `~/.cache/claude-launcher-ng2/milestones-v2.json`.
+  panneau : milestones, issues ouvertes ; plus les PR ouvertes et la dernière release) toutes les 5 min, `F5` pour forcer. Depuis v8.3.0 (#446), le relevé est **partagé par dépôt** entre la carte, la coque tmux
+  et le badge : fichier `claude-launcher-cache/milestones/<owner>__<repo>.json` sur le poste (schéma 1, format et règles dans
+  [`contracts/milestones-cache.md`](../../contracts/milestones-cache.md)) ; en mode serveur, mémoire par compte.
+  `milestones-v2.json` n'est plus écrit : lu en repli pendant la 8.3.x, puis effacé.
   Un projet fermé dont la dernière conversation est restée en suspens (non close par `/end-session`
   ni par une sortie propre, de moins de `RESUME_MAX_AGE_H` heures, ouverte nulle part) porte `↺` (rouge si sa team montre un
   crash) : c'est la session que son ouverture proposera de reprendre.

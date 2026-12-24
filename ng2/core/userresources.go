@@ -1,8 +1,10 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"gopkg.in/yaml.v3"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -371,17 +373,28 @@ func (b BackendConf) effectiveContainerOptions(j ResSet) ContainerOptions {
 func (s Identity) HubRunAsLocked() bool { return s.ID == LocalAdminID }
 
 // LoadUserRes : niveau U de l'identité — « defaults.resources » et « defaults.run_as » de son backends.json, revalidés à chaque lecture (RS8) : un champ invalide est ignoré,
-// jamais appliqué ; l'uid d'une identité verrouillée (P7) est ignoré. Fichier absent ou illisible : aucun réglage (jamais d'erreur au démarrage d'un projet).
-func (s Identity) LoadUserRes() *UserRes {
+// jamais appliqué ; l'uid d'une identité verrouillée (P7) est ignoré. Fichier absent : aucun réglage (nil, nil). Fichier illisible ou invalide : erreur nommée (#445, P3) — jamais un repli silencieux.
+func (s Identity) LoadUserRes() (*UserRes, error) {
 	b, err := readBackendsConf(s.BackendsPath())
-	if err != nil {
-		return nil
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
+	if err != nil {
+		return nil, fmt.Errorf("backends.json illisible : %w", err)
+	}
+	return s.userResFrom(b)
+}
+
+// userResFrom : le niveau U d'un contenu déjà lu (lecture unique du fichier, #445).
+func (s Identity) userResFrom(b []byte) (*UserRes, error) {
 	var f struct {
 		Defaults map[string]any `yaml:"defaults"`
 	}
-	if yaml.Unmarshal(b, &f) != nil || f.Defaults == nil {
-		return nil
+	if err := yaml.Unmarshal(b, &f); err != nil {
+		return nil, fmt.Errorf("backends.json illisible : %w", err)
+	}
+	if f.Defaults == nil {
+		return nil, nil
 	}
 	u, ps := ParseUserDefaultsRes(f.Defaults)
 	u.Set = u.Set.sanitized(ps, "defaults.resources") // un champ invalide est ignoré SEUL
@@ -389,9 +402,9 @@ func (s Identity) LoadUserRes() *UserRes {
 		u.RunAs = nil
 	}
 	if u.Set.Empty() && u.RunAs == nil {
-		return nil
+		return nil, nil
 	}
-	return &u
+	return &u, nil
 }
 
 // without : s sans le champ fld (nom du contrat §2).
@@ -422,8 +435,7 @@ func (s ResSet) without(fld string) ResSet {
 }
 
 // applyUserRes : pose le niveau U de l'identité sur les backends (et leurs semblables du pool).
-func (s Identity) applyUserRes(cs []BackendConf) {
-	u := s.LoadUserRes()
+func (s Identity) applyUserRes(cs []BackendConf, u *UserRes) {
 	for i := range cs {
 		cs[i].usr = u
 		for j := range cs[i].Mates {

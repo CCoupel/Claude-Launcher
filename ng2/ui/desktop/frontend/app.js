@@ -760,9 +760,37 @@ function renderTree() {
 // ── Rafraîchir un projet, bandeau d'étapes (#158) ───────────────────────────
 // Un bandeau par projet rafraîchi, en tête de ses cartes : une coche par étape de l'évènement `refresh`.
 // Fin sans erreur : il disparaît ; avec erreur : il reste en rouge jusqu'à × ou au rafraîchissement suivant.
-const REFRESH_LABELS = { start: 'démarrage', ctr: 'conteneur / pod', session: 'session', git: 'git', github: 'GitHub', tpl: 'template', usage: 'consommation' };
-const REFRESH_IDS = ['ctr', 'session', 'git', 'github', 'tpl', 'usage'];
+// v8.3.0 (#448) : ⟳ relit toutes les méta-données ; étapes start, ctr, git, github, resume, claude, display (session, tpl, usage retirées ; un id inconnu est affiché tel quel).
+const REFRESH_LABELS = { start: 'démarrage', ctr: 'conteneur / pod', git: 'git', github: 'GitHub', resume: 'conversation', claude: 'claude', display: 'affichage' };
+const REFRESH_IDS = ['start', 'ctr', 'git', 'github', 'resume', 'claude', 'display'];
 const refreshBands = {};
+const refreshUntil = {}; // path → échéance (ms, horloge locale) posée par une réponse `code:"recent"`
+function agoText(readAt) { // « il y a N s / min / h / j » depuis des secondes Unix ; absent = jamais relu
+  if (!readAt) return 'jamais relu';
+  const d = Math.max(0, Math.round(Date.now() / 1000 - readAt));
+  return 'relu il y a ' + (d < 60 ? d + ' s' : d < 3600 ? Math.round(d / 60) + ' min' : d < 86400 ? Math.round(d / 3600) + ' h' : Math.round(d / 86400) + ' j');
+}
+function refreshLeft(path) { // secondes restantes avant un nouveau ⟳ (0 = permis)
+  // échéance relative du serveur (`retryIn` de la ligne, ou de la réponse `recent`), comptée depuis la réception : jamais de comparaison d'horloges
+  return Math.max(0, Math.ceil(((refreshUntil[path] || 0) - Date.now()) / 1000));
+}
+function refreshCountdown(path) { const n = refreshLeft(path); return n > 0 ? ' — dans ' + n + ' s' : ''; }
+function refreshTick() { // une fois par seconde : grise / dégrise le bouton ⟳ de la carte et l'entrée du menu ouvert
+  const rf = $('cardrefresh'), c = S.cards;
+  if (rf && c && c.path) {
+    const n = refreshLeft(c.path), busy = !!(refreshBands[c.path] && !refreshBands[c.path].done);
+    rf.classList.toggle('dis', n > 0 && !busy);
+    rf.textContent = n > 0 && !busy ? '⟳ ' + n + ' s' : '⟳';
+    rf.title = n > 0 && !busy ? 'relu à l\'instant — à nouveau dans ' + n + ' s' : 'Rafraîchir (F5) — démarre le projet s\'il est arrêté';
+  }
+  const mi = document.querySelector('#ctxmenu [data-refresh]');
+  if (mi && mi.dataset.refresh) {
+    const n = refreshLeft(mi.dataset.refresh);
+    mi.classList.toggle('dis', n > 0 || !!(rowOf(mi.dataset.refresh) || {}).refreshing);
+    mi.firstChild.textContent = '⟳ Rafraîchir' + (n > 0 ? ' (dans ' + n + ' s)' : '');
+  }
+}
+setInterval(refreshTick, 1000);
 function refreshBand(path) {
   const b = refreshBands[path];
   if (!b) return null;
@@ -775,9 +803,14 @@ function refreshBand(path) {
   for (const s of b.steps) {
     const ic = { ok: ['✓', 't-green'], run: ['⟳', 't-cyan'], err: ['✕', 't-red'] }[s.state] || ['·', 't-dim'];
     line.append(el('span', ic[1], ic[0]), el('span', '', ' ' + (REFRESH_LABELS[s.id] || s.id) + '  '));
+    if (s.state === 'err') { // dernière valeur gardée : cause et heure de la dernière lecture réussie
+      const why = 'non relu : ' + (s.msg || 'échec') + ' · ' + agoText(s.readAt);
+      line.append(el('span', 't-red', why + '  '));
+      d.title = (d.title ? d.title + '\n' : '') + (REFRESH_LABELS[s.id] || s.id) + ' — ' + why;
+    }
   }
   d.append(head, line);
-  if (err && b.msg) d.title = b.msg;
+  if (err && b.msg) d.title = b.msg + (d.title ? '\n' + d.title : '');
   return d;
 }
 function onRefresh(ev) {
@@ -793,14 +826,23 @@ function onRefresh(ev) {
 async function refreshProject(path) {
   const r0 = rowOf(path);
   { const why = projBlocked(r0); if (why) { projFlash(path, why); return; } }
+  { const n = refreshLeft(path); if (n > 0) { projFlash(path, 'relu à l\'instant — à nouveau dans ' + n + ' s'); return; } } // P6 : bouton grisé, aucun appel
   // bandeau posé avant l'appel : un évènement `done` arrivé avant le retour du call le remplace/l'efface correctement
   const prev = refreshBands[path];
   const usr = onIdentity(); // espace utilisateur : appel bloquant (démarrage, attente d'un exec, relecture) ; le core émet des évènements `refresh` start / ctr / git (pas session / github / tpl / usage)
-  const ids = usr ? (r0 && r0.stopped ? ['start', 'ctr', 'git'] : ['ctr', 'git']) : (r0 && r0.stopped ? ['start'].concat(REFRESH_IDS) : REFRESH_IDS); // projet arrêté : étape « démarrage » en tête
+  const ids = usr ? (r0 && r0.stopped ? ['start', 'ctr', 'git'] : ['ctr', 'git']) : REFRESH_IDS; // `start` fait partie des ids (hôte : ok d'office)
   refreshBands[path] = { name: r0 ? r0.name : '', steps: ids.map((id, i) => ({ id, state: usr && i === 0 ? 'run' : 'wait' })), done: false, msg: '' };
   if (path === S.cursor) renderCards();
   let r;
   try { r = await call('refreshProject', { path }); } catch (e) { r = { ok: false, msg: e.message }; }
+  const got = refreshBands[path], kept = !!(got && got.done && got.steps.some((x) => x.state === 'err')); // bandeau `done` avec `err` posé par l'évènement : daté (msg, readAt), jamais supprimé ni recréé ici (#448)
+  if (kept && r && (r.ok === false || (r.ok && Array.isArray(r.steps)))) {
+    if (r.code === 'recent') { refreshUntil[path] = Date.now() + Math.max(1, Number(r.retryIn) || 1) * 1000; refreshTick(); }
+    if (path === S.cursor) renderCards();
+    if (r.ok === false) projFlash(path, r.msg || 'rafraîchissement impossible');
+    else call('select', { path }).then((c) => onSelectReply(c, (x) => { delete cardsCache[path]; takeCards(x); })).catch(() => {});
+    return;
+  }
   if (r && r.ok === false && usr && Array.isArray(r.steps)) { // échec nommé : le bandeau reste, en rouge, sur l'étape en défaut (× pour le fermer)
     const done = new Set((r.steps || []).map((x) => (x === 'wait' ? 'ctr' : x === 'state' ? 'git' : x))), bad = r.phase === 'state' || r.phase === 'git' ? 'git' : (r.phase === 'start' ? 'start' : 'ctr'); // évènements : start (si arrêté), ctr (le conteneur répond), git (état relu)
     refreshBands[path] = { name: r0 ? r0.name : '', steps: ids.map((id) => ({ id, state: id === bad ? 'err' : (done.has(id) ? 'ok' : 'wait') })), done: true, msg: r.msg || 'rafraîchissement impossible' };
@@ -808,6 +850,7 @@ async function refreshProject(path) {
     projFlash(path, r.msg || 'rafraîchissement impossible');
   } else if (r && r.ok === false) {
     if (prev) refreshBands[path] = prev; else delete refreshBands[path];
+    if (r.code === 'recent') { refreshUntil[path] = Date.now() + Math.max(1, Number(r.retryIn) || 1) * 1000; refreshTick(); } // relu trop récemment : décompte depuis `retryIn`
     { const ref = limitRefusal(r, 'refresh'); if (ref) { showLimitRefusal(ref, path); return; } }
     if (path === S.cursor) renderCards();
     projFlash(path, r.msg || 'rafraîchissement impossible');
@@ -816,6 +859,106 @@ async function refreshProject(path) {
     flashBrief((rowOf(path) || {}).name ? (rowOf(path).name + ' : ' + (r.started ? 'projet démarré, état relu' : 'état relu')) : 'projet rafraîchi', 4000);
     call('select', { path }).then((c) => onSelectReply(c, (x) => { delete cardsCache[path]; takeCards(x); })).catch(() => {});
   }
+}
+
+
+// ── Carte Milestone : arbre milestones → lots → sous-lots → états → issues (#446, maquette M1) ──────────────
+// `cards.milestone.list` (contrat « Carte Milestone ») ; dépliage par défaut = règle du panneau, surchargé par un clic (mémorisé par projet pendant la session).
+const msOpen = {}; // path → { clé: bool }
+const MS_STATE_LABEL = { 'SANS PHASE': 'SANS ÉTAT' }; // E3 : libellé de M1 ; `FERMÉE` reste « FERMÉE » (violet), distinct du groupe DONE
+const MS_STATE_TONE = { 'EN COURS': 'yellow', 'EN REVIEW': 'orange', 'LOT A VALIDER': 'cyan', 'A PUBLIER': 'cyan', 'VALIDE': 'green', 'DONE': 'purple', 'FERMÉE': 'purple', 'SANS PHASE': 'dim' };
+const MS_ACTIVE_STATES = new Set(['EN COURS', 'EN REVIEW', 'LOT A VALIDER', 'A PUBLIER']);
+const MS_LOT_ICON = { 'livré': ['✔', 't-green'], 'à valider': ['⏸', 't-orange'], 'en cours': ['▶', 't-cyan'], 'à venir': ['·', 't-dim'] };
+function msStateLabel(state) { return MS_STATE_LABEL[state] || state; }
+function msHex(colors, label) { const h = colors && colors[label]; return /^[0-9a-fA-F]{6}$/.test(h || '') ? '#' + h : ''; } // couleur GitHub du label ; vide = repli sur le thème
+function msTone(state) { return 't-' + (MS_STATE_TONE[state] || 'blue'); }
+function msParentId(id) { const m = /^(.+?)\.\d+$/.exec(id || ''); return m ? m[1] : ''; } // « LOT-2.1 » → « LOT-2 »
+function msShortSub(id) { // « LOT-2.1 » → « 2.1 » (sous-lot, comme le panneau)
+  return String(id).replace(/^LOT-/, ''); }
+function msPct(a, b) { return b > 0 ? Math.round(a * 100 / b) : 0; }
+function msAgo(m) { return m && m.readAgo ? 'lu ' + m.readAgo : ''; }
+function msDefaultOpen(kind, ctx, u) { // kind : 'ms' | 'lot' | 'grp'
+  if (kind === 'ms') return false; // milestones repliés par défaut
+  if (kind === 'lot') return !!(u.current || u.status === 'en cours' || u.status === 'à valider' || (ctx.cur && ctx.curId && (ctx.curId === u.id || msParentId(ctx.curId) === u.id)));
+  return MS_ACTIVE_STATES.has(u.state); // groupe d'état
+}
+function msIsOpen(path, key, def) { const o = msOpen[path]; return o && key in o ? o[key] : def; }
+function msToggle(path, key, def) { const o = msOpen[path] || (msOpen[path] = {}); o[key] = !msIsOpen(path, key, def); renderCards(); }
+function msIssues(path, groups, indent, colors, ctxKey) { // groupes d'état et leurs issues
+  const box = document.createDocumentFragment();
+  for (const g of groups || []) {
+    const key = ctxKey + '/' + g.state, def = msDefaultOpen('grp', null, g), open = msIsOpen(path, key, def);
+    const row = el('div', 'msgrp i' + indent + (open ? ' open' : ''));
+    const hex = msHex(colors, g.state), lab = el('span', hex ? '' : msTone(g.state), msStateLabel(g.state)); if (hex) lab.style.color = hex;
+    row.append(el('span', 'chev', '▸'), lab, el('span', 'dim', ': ' + g.n + (g.n > 1 ? ' issues' : ' issue')));
+    row.onclick = (e) => { e.stopPropagation(); msToggle(path, key, def); };
+    box.appendChild(row);
+    if (open) for (const i of g.issues || []) {
+      const it = el('div', 'msiss i' + (indent + 1) + (i.closed ? ' closed' : ''));
+      const tt = el('span', 'tt', i.title || ''); tt.title = '#' + i.number + ' ' + (i.title || '');
+      it.append(el('span', 'n', '#' + i.number), tt);
+      if (i.blocked) it.append(el('span', 't-red', '⛔'));
+      box.appendChild(it);
+    }
+  }
+  return box;
+}
+function msBar(bar, colors, total) { // barre découpée par état ; couleur du label GitHub, sinon thème
+  const x = el('span', 'msbar');
+  for (const b of bar || []) { const f = el('i'); f.style.width = msPct(b.n, total) + '%'; const hex = msHex(colors, b.state); f.style.background = hex || 'var(--' + (MS_STATE_TONE[b.state] || 'blue') + ')'; f.title = msStateLabel(b.state) + ' : ' + b.n; x.appendChild(f); }
+  return x;
+}
+function msLot(path, ms, lot, parent, indent, colors) {
+  const box = document.createDocumentFragment();
+  const key = ms.title + '/' + lot.id, ctx = { cur: !!ms.current, curId: ms.curId }, def = msDefaultOpen('lot', ctx, lot), open = msIsOpen(path, key, def);
+  const row = el('div', 'msrow lot i' + indent + (open ? ' open' : ''));
+  const ic = MS_LOT_ICON[lot.status] || MS_LOT_ICON['à venir'];
+  const none = lot.id === 'SANS LOT';
+  const tt = el('span', 'tt'), idHex = msHex(colors, lot.id);
+  const idEl = el('span', idHex ? 'b' : (lot.status === 'livré' ? 't-pink' : 't-pink b'), none ? 'SANS LOT' : (parent ? msShortSub(lot.id) : lot.id));
+  if (idHex) idEl.style.color = idHex; else if (none) idEl.className = 'dim';
+  if (lot.status === 'livré') idEl.style.opacity = '.6';
+  tt.append(idEl);
+  if (lot.human) tt.append(' ', el('span', '', '👤'));
+  if (lot.agent) tt.append(' ', el('span', '', '🤖'));
+  if (lot.title) tt.append(' ', el('span', 'obj', lot.title));
+  tt.title = (lot.id || '') + (lot.title ? ' — ' + lot.title : '') + ' · ' + (lot.status || '');
+  row.append(el('span', 'chev', '▸'), el('span', ic[1] + ' b', none ? '·' : ic[0]), tt, msBar(lot.bar && lot.bar.length ? lot.bar : [{ state: lot.status === 'livré' ? 'DONE' : 'SANS PHASE', n: lot.total || 1 }], colors, (lot.bar && lot.bar.length) ? lot.total : (lot.total || 1)), el('span', 'b', (lot.done || 0) + '/' + (lot.total || 0)));
+  row.onclick = (e) => { e.stopPropagation(); msToggle(path, key, def); };
+  box.appendChild(row);
+  if (open) {
+    if (lot.subs && lot.subs.length) for (const sb of lot.subs) box.appendChild(msLot(path, ms, sb, lot, indent + 1, colors));
+    else box.appendChild(msIssues(path, lot.groups, indent + 1, colors, key));
+  }
+  return box;
+}
+function msTree(path, m) { // m = carte (MsCard) avec `list`
+  const box = el('div', 'mstree'), colors = m.colors || {};
+  for (const ms of m.list) {
+    const key = 'ms:' + ms.title, open = msIsOpen(path, key, false);
+    const total = (ms.open || 0) + (ms.closed || 0);
+    const row = el('div', 'msrow ms' + (open ? ' open' : ''));
+    const tt = el('span', 'tt');
+    if (ms.current) { tt.append(el('span', ms.releasing ? 't-orange' : 't-yellow', '⚑'), ' ', el('span', 't-cyan b', ms.title), ' ', el('span', 'dim', ms.releasing ? '— publication' : 'en cours')); }
+    else tt.append(ms.title);
+    if (ms.blocked) tt.append(' ', el('span', 't-red', '⛔'));
+    tt.title = ms.title;
+    const b = el('span', 'msbar'); const f = el('i'); f.style.width = msPct(ms.closed, total) + '%'; f.style.background = 'var(--purple)'; b.appendChild(f);
+    row.append(el('span', 'chev', '▸'), tt, el('span', 'dim', (ms.closed || 0) + '/' + total), b, el('span', 'b', msPct(ms.closed, total) + '%'));
+    row.onclick = (e) => { e.stopPropagation(); msToggle(path, key, false); };
+    box.appendChild(row);
+    if (open) {
+      const sub = { title: ms.title, current: ms.current, curId: '' };
+      // unité en cours : `current:true` sur un lot ou sous-lot (milestone en cours seulement) ; son lot parent se déplie aussi
+      for (const l of ms.lots || []) { if (l.current) sub.curId = l.id; for (const sb of l.subs || []) if (sb.current) sub.curId = sb.id; }
+      if (ms.lots && ms.lots.length) for (const l of ms.lots) box.appendChild(msLot(path, sub, l, null, 1, colors));
+      else box.appendChild(msIssues(path, ms.groups, 1, colors, 'ms:' + ms.title));
+    }
+  }
+  const lg = el('div', 'legend');
+  for (const t of ['▶ en cours', '⏸ à valider', '✔ livré', '· à venir', '👤 validation humaine', '🤖 QA agent', '⛔ bloqué']) lg.append(el('span', '', t));
+  box.appendChild(lg);
+  return box;
 }
 
 // Corps de la carte Milestone quand la lecture échoue (« milestones : jeton GitHub absent », 401, 404…) : message nommé, texte seul.
@@ -905,6 +1048,7 @@ function renderCardsBase() {
     const rf = el('span', 'cardmenu cardrefresh', '⟳'); rf.id = 'cardrefresh'; rf.title = 'Rafraîchir (F5) — démarre le projet s\'il est arrêté'; // en permanence, quel que soit l'état du projet ; même action que F5 et le menu
     rf.onclick = (e) => { e.stopPropagation(); refreshProject(c.path); };
     pk.firstChild.append(rf, mb);
+    refreshTick();
   }
   // Milestone
   const m = c.milestone;
@@ -912,7 +1056,11 @@ function renderCardsBase() {
     const mb = el('div', 'cb');
     const pctOf = (a, b) => (b > 0 ? Math.round(a * 100 / b) : 0);
     const bar = (a, b) => { const x = el('div', 'msbar'); const f = el('div'); f.style.width = pctOf(a, b) + '%'; x.appendChild(f); return x; };
-    if (m.kind === 'working' || m.kind === 'releasing') {
+    if (Array.isArray(m.list) && m.list.length) { // v8.3.0 (#446) : arbre dépliable, comme le panneau
+      mb.appendChild(msTree(c.path, m));
+      if (m.kind === 'idle') mb.insertBefore(el('div', 'dim', '⚑ aucun milestone en cours'), mb.firstChild);
+      if (m.kind === 'done') { const d = el('div'); d.append(el('span', 't-green', '⚑ ' + m.title + ' publié'), el('span', 'dim', ' (il y a ' + m.doneAgo + ')')); mb.insertBefore(d, mb.firstChild); }
+    } else if (m.kind === 'working' || m.kind === 'releasing') {
       const h = el('div', 'mshead');
       h.append(el('span', m.kind === 'working' ? 't-yellow' : 't-orange', '⚑'), el('span', 't-cyan b', m.title));
       if (m.kind === 'releasing') h.append(el('span', 't-orange', '— à publier'));
@@ -936,7 +1084,7 @@ function renderCardsBase() {
       const d = el('div'); d.append(el('span', 't-green', '⚑ ' + m.title + ' publié'), el('span', 'dim', ' (il y a ' + m.doneAgo + ')'));
       mb.appendChild(d);
     }
-    card('Milestone', m.readAgo ? 'lu ' + m.readAgo : '', mb);
+    card('Milestone', msAgo(m), mb);
   } else if (c.milestoneMsg) card('Milestone', '', milestoneMsgBody(c.milestoneMsg)); // espace utilisateur (#281) : pourquoi la lecture des milestones échoue (texte du serveur, jamais de HTML)
   // Team
   const tb = el('div', 'cb');
@@ -1359,7 +1507,7 @@ function showProjectMenu(path, x, y) {
   const it = (label, key, fn, dis) => {
     const d = el('div', dis ? 'dis' : '', label);
     if (key) d.appendChild(el('span', 'k', key));
-    if (!dis) d.onclick = (e) => { e.stopPropagation(); closeCtx(); fn(); };
+    d.onclick = (e) => { e.stopPropagation(); if (d.classList.contains('dis')) return; closeCtx(); fn(); }; // grisé puis dégrisé par le décompte : garde à l'appel
     m.appendChild(d);
     return d;
   };
@@ -1378,7 +1526,7 @@ function showProjectMenu(path, x, y) {
   it('Ouvrir', 'Entrée', () => openProject(path));
   // Fermer : selon l'état de la ligne (ouvert ou pastille autre que ○), plus selon la présence d'un onglet (#158)
   it('Fermer', 'Suppr', () => askClose(path), !(r.open || (r.dot && r.dot.icon && r.dot.icon !== '○')));
-  it('⟳ Rafraîchir', 'F5', () => refreshProject(path), !!r.refreshing);
+  { const n = refreshLeft(path), d = it('⟳ Rafraîchir' + (n > 0 ? ' (dans ' + n + ' s)' : ''), 'F5', () => refreshProject(path), !!r.refreshing || n > 0); d.dataset.refresh = path; }
   it('Forcer la fermeture…', '', () => askForceClose(path), !r.canForce);
   m.appendChild(el('hr'));
   const mv = moveMenuState(r); // #216 : projet ouvert = grisé (les autres blocages restent dans le dialogue)
@@ -3307,6 +3455,7 @@ function applyState(s) {
   notifyChanges(s);
   for (const p of reattachedTabs(S.snap, s)) call('termSync', { path: p }).catch(() => {});
   S.snap = s;
+  for (const r of s.rows || []) if (r.retryIn > 0) refreshUntil[r.path] = Date.now() + r.retryIn * 1000; // délai restant avant un nouveau ⟳ (P6)
   S.treeShift = treeShift(s.rows || [], onIdentity());
   attnSync();
   if (!S.cursor || (S.cursor !== 'new' && !s.rows.find((r) => r.path === S.cursor))) S.cursor = s.selected || (projectRows()[0] || {}).path || 'new';

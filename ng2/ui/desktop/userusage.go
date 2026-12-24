@@ -76,10 +76,15 @@ type userUsageCache struct {
 
 // usageKey : clé du cache partagé — empreinte du jeton et serveur lu (core.TokenFingerprint) et espace du compte : seules les instances du MÊME compte partagent une lecture.
 func (u *userSpace) usageKey(tok string) string {
+	return core.TokenFingerprint(tok) + "@" + u.usageScope()
+}
+
+// usageScope : l'espace du compte dans les clés de partage.
+func (u *userSpace) usageScope() string {
 	if u.acctKey != "" { // compte admin (J3) : son coffre, jamais celui d'un autre
-		return core.TokenFingerprint(tok) + "@" + u.acctKey
+		return u.acctKey
 	}
-	return core.TokenFingerprint(tok) + "@" + u.sp.Dir()
+	return u.sp.Dir()
 }
 
 // claudeStore : le coffre du jeton de CE compte (utilisateur : son espace ; compte admin : admins/<compte>).

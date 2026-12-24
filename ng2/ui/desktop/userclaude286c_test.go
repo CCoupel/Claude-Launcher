@@ -219,6 +219,29 @@ func TestClaude286cVaultSymlinkAndPerms(t *testing.T) {
 	}
 }
 
+// withoutMilestonesRead286 : retire la SEULE lecture légitime du dossier claude-launcher-cache, celle de l'instantané du projet (#446, P5) : claude-launcher-cache/milestones/<dépôt>.json,
+// en lecture seule. Tout autre accès à claude-launcher-cache (usage.json, usage-*.json…) reste interdit : c'est le script d'usage par backend de #286c.
+func withoutMilestonesRead286(calls string) string {
+	return strings.ReplaceAll(calls, "claude-launcher-cache/milestones/", "")
+}
+
+// Le filtre n'ouvre QUE /milestones/ : un script d'usage par backend qui revient reste détecté.
+func TestClaude286cFiltreMilestonesResserre(t *testing.T) {
+	if got := withoutMilestonesRead286("cat /space/.claude/claude-launcher-cache/milestones/o__r.json"); strings.Contains(got, "claude-launcher-cache") {
+		t.Errorf("la lecture des milestones doit être admise : %q", got)
+	}
+	for _, bad := range []string{
+		"cat /space/.claude/claude-launcher-cache/usage.json",
+		"cat /space/.claude/claude-launcher-cache/usage-ab12.json",
+		"test -s /space/.claude/claude-launcher-cache && cat /space/.claude/claude-launcher-cache/milestones/o__r.json",
+		"ls /space/.claude/claude-launcher-cache/",
+	} {
+		if !strings.Contains(withoutMilestonesRead286(bad), "claude-launcher-cache") {
+			t.Errorf("script d'usage non détecté : %q", bad)
+		}
+	}
+}
+
 // Consommation par utilisateur : plus AUCUN script par backend (ni test -s des identifiants, ni usage.json de backend) ; la lecture se fait côté launcher.
 func TestClaude286cNoPerBackendUsageScript(t *testing.T) {
 	u := ut4Start(t)
@@ -226,7 +249,7 @@ func TestClaude286cNoPerBackendUsageScript(t *testing.T) {
 	claudeOpen286(t, u)
 	u.do(t, "alice", "select", map[string]any{"path": p4})
 	time.Sleep(1500 * time.Millisecond)
-	calls := u.calls()
+	calls := withoutMilestonesRead286(u.calls())
 	for _, bad := range []string{"claude-launcher-cache", ".credentials.json", "usage.json"} {
 		if strings.Contains(calls, bad) {
 			t.Errorf("relevé de consommation PAR BACKEND encore lancé (« %s » dans les commandes) :\n%s", bad, calls)

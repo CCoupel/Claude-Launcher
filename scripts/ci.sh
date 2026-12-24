@@ -1,19 +1,13 @@
 #!/usr/bin/env bash
 # CI unique de Claude-Launcher (contrat C11 du template) : appelée par
 # ng2-tests.yml, ci-branch.yml et release.yml, et en local par qa et deployer.
-# Linux : vet, tests (-race), audit govulncheck, compilation croisée de l'interface native Windows,
+# C12 : la CI ne contrôle que la compilation et la livraison (ni tests, ni vet, ni audit : qa).
+# Linux : compilation, compilation croisée de l'interface native Windows,
 # chart Helm (lint + rendu) et image du launcher du cluster (buildah, deploy/image/build.sh).
-# Windows (Git Bash) : couches communes (core), système (platform) et interface
-# native (ui/desktop) ; la coque tmux (ui/tmux) n'y tourne pas, elle est
-# seulement compilée ; l'exe est construit puis lancé (« version »).
+# Windows (Git Bash) : compilation, puis l'exe est construit et lancé (« version »).
 set -euo pipefail
 cd "$(dirname "$0")/../ng2"
 
-# Mémoire bornée (OOM du pod de travail) : -race multiplie la mémoire par paquet et par processus ; sans borne,
-# GOMAXPROCS = nb de CPU et -p = nb de CPU. Surchargeables : CI_GOMAXPROCS (6), GOMEMLIMIT (2GiB), CI_TEST_P (3).
-export GOMAXPROCS="${CI_GOMAXPROCS:-6}" GOMEMLIMIT="${GOMEMLIMIT:-2GiB}"
-ci_test_p="${CI_TEST_P:-3}"
-[[ "$ci_test_p" =~ ^[1-9][0-9]*$ ]] || { echo "ECHEC : CI_TEST_P doit être un entier ≥ 1 (reçu « $ci_test_p »)" >&2; exit 1; }
 
 # #204 : sur une branche milestone/vX.Y.Z, Chart.yaml doit déjà porter la version du milestone (sinon la release
 # échoue tard, au tag : « Version du chart = tag » de release.yml). Même contrôle et même message que release.yml ;
@@ -81,12 +75,8 @@ trap on_exit EXIT
 
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
-    go vet ./core/... ./platform/... ./ui/desktop/...
-    step_done "vet"
     go build ./...
     step_done "build"
-    go test -timeout 30m ./core/... ./platform/... ./ui/desktop/...
-    step_done "tests"
     CGO_ENABLED=0 go build -tags desktop,production -trimpath -ldflags "-s -w -H windowsgui" \
       -o "$out/claude-launcher-ng2.exe" .
     ls -l "$out/claude-launcher-ng2.exe"
@@ -96,34 +86,8 @@ case "$(uname -s)" in
     step_done "exe Windows"
     ;;
   *)
-    go vet ./...
-    step_done "vet"
-    # #186 : la version de tmux du poste/runner est tracée (un test de mise en page instable en CI en dépend peut-être)
-    if command -v tmux >/dev/null 2>&1; then tmux -V; else echo "tmux : absent (tests tmux ignorés)"; fi
-    # #154 : les tests ne laissent ni verrou git ni socket tmux de test.
-    # Dossier dédié sous /tmp en dur (sun_path ≤ 108 ; un TMPDIR dans le projet est trop long, exception de confinement autorisée) pour
-    # TMUX_TMPDIR et TMPDIR : tout tmux des tests y place son socket ; les sockets du
-    # launcher réel (/tmp/tmux-<uid>) ne sont regardés que par le filet ci-dessous (préfixes de test).
-    tdir=$(mktemp -d /tmp/clci.XXXXXX)
-    # verrou : chemin valable aussi en worktree ; un verrou déjà là au départ n'est pas le nôtre
-    lock=$(git rev-parse --path-format=absolute --git-path index.lock)
-    lock_before=0; [ -e "$lock" ] && lock_before=1
-    # filet : un tmux démarré après la suppression de TMUX_TMPDIR retombe sur /tmp/tmux-<uid> ;
-    # sockets de TEST seulement (préfixes des tests du dépôt), jamais cl, cl-hidden ni le launcher réel
-    defdir="/tmp/tmux-$(id -u)"
-    # préfixes produits UNIQUEMENT par les tests (grep des *_test.go) : le socket du launcher réel
-    # (deskSocket() : « claude-desk-ng2 », ou CL_DESK_SOCKET de l'utilisateur) n'y correspond pas
-    testsocks() { find "$defdir" -maxdepth 1 -type s \( -name 'cl-test-*' -o -name 'cl-e2e-*' -o -name 'cl-ansible-secagent-*' \
-      -o -name 'cl-desk-test-*' -o -name 'cl-desk-paste-*' -o -name 'cl-desk-seed-*' -o -name 'cl-desk-size-*' \
-      -o -name 'cl-desk-vis-*' -o -name 'cl-desk-r158-*' \) 2>/dev/null | sort || true; }
-    defsocks_before=$(testsocks)
-    # -race À LA PLACE de go test (une seule passe : le détecteur de courses coûte peu ici, ~+5 %
-    # sur la suite, et les courses de production sont de vrais défauts — DEF-1 #158) ; il exige cgo, donc gcc
-    if ! command -v "${CC:-gcc}" >/dev/null 2>&1 && ! command -v cc >/dev/null 2>&1; then
-      echo "ECHEC : go test -race exige un compilateur C (gcc) : l'installer (apt install gcc / dnf install gcc)," >&2
-      echo "        ou le déclarer dans .claude-launcher/env.yaml (outil manquant)" >&2
-      exit 1
-    fi
+    go build ./...
+    step_done "build"
     # chart et image (#177) : helm et buildah requis sous Linux — jamais de saut silencieux (les tests Go du
     # chart s'ignoreraient sans helm) ; sudo requis hors root pour la couche d'outils de l'image
     # CL_CI_IMAGE=0 (barrière de release.yml seulement) : image non construite ici, la release la construit et la publie
@@ -138,104 +102,6 @@ case "$(uname -s)" in
       echo "ECHEC : la construction de l'image exige root ou sudo sans mot de passe (couche d'outils de deploy/image/Dockerfile)" >&2
       exit 1
     fi
-    # #179 : ui/desktop (≈ 55 s seule) en tranches simultanées, en même temps que les autres paquets.
-    # Sous-paquets écartés (tests en boîte blanche, utilitaires partagés), t.Parallel() aussi (t.Setenv
-    # presque partout) : sélection par -test.run sur un binaire de test compilé une fois, une tranche =
-    # un processus, avec son propre dossier tmux/temporaire sous $tdir (garde des sockets inchangée).
-    # Répartition : tous les noms de « go test -list » (Test, Example, Fuzz ; Benchmark non lancés par
-    # go test), triés, distribués à tour de rôle ; garde : chaque nom dans exactement une tranche.
-    slices=${CI_DESKTOP_SLICES:-4}
-    # une erreur d'expansion arithmétique ne fait pas échouer « set -e » (le bloc case est abandonné et la
-    # suite s'exécute, « CI OK » compris) : valeur vérifiée avant tout calcul
-    [[ "$slices" =~ ^[1-9][0-9]*$ ]] || { echo "ECHEC : CI_DESKTOP_SLICES doit être un entier ≥ 1 (reçu « $slices »)" >&2; exit 1; }
-    dpkg=./ui/desktop
-    dbin="$tdir/desktop.test"
-    CGO_ENABLED=1 go test -race -c -o "$dbin" "$dpkg"
-    # liste = celle de « go test -list '.*' » (même binaire, compilé une fois)
-    mapfile -t dtests < <(cd "$dpkg" && "$dbin" -test.list '.*' | grep -E '^(Test|Example|Fuzz)' | sort)
-    [ "${#dtests[@]}" -gt 0 ] || { echo "ECHEC : aucun test listé dans $dpkg (go test -list)" >&2; exit 1; }
-    declare -a sel=()
-    for i in "${!dtests[@]}"; do
-      k=$((i % slices)); sel[k]="${sel[k]:+${sel[k]}|}${dtests[i]}"
-    done
-    # garde : union des tranches = liste complète, sans doublon ni oubli
-    covered=$(for k in "${!sel[@]}"; do tr '|' '\n' <<<"${sel[k]}"; done | sort)
-    if [ "$covered" != "$(printf '%s\n' "${dtests[@]}")" ]; then
-      echo "ECHEC : répartition de $dpkg incomplète ou en double (tests hors tranche) :" >&2
-      diff <(printf '%s\n' "${dtests[@]}") <(printf '%s\n' "$covered") >&2 || true
-      exit 1
-    fi
-    others=$(go list ./... | grep -vx "claude-launcher-ng2/ui/desktop")
-    step_done "compilation tests"
-    # garde « aucun réseau externe » (scripts/netguard-proxy.py) : les tests tournent avec HTTP(S)_PROXY vers un proxy factice qui enregistre et refuse toute tentative vers un hôte
-    # externe (api.anthropic.com, api.github.com…) ; la boucle locale (httptest, 127.0.0.1) n'y passe pas. Un test qui dépend du réseau du poste est instable : échec en fin d'étape.
-    netenv=(); ngpid=""
-    ngpy="$(cd .. && pwd)/scripts/netguard-proxy.py"
-    if command -v python3 >/dev/null 2>&1 && [ -f "$ngpy" ]; then
-      python3 "$ngpy" "$tdir/netguard.log" "$tdir/netguard.port" & ngpid=$!
-      for _ in $(seq 1 50); do [ -s "$tdir/netguard.port" ] && break; sleep 0.1; done
-      if [ -s "$tdir/netguard.port" ]; then
-        ngp="http://127.0.0.1:$(cat "$tdir/netguard.port")"
-        netenv=(HTTP_PROXY="$ngp" HTTPS_PROXY="$ngp" http_proxy="$ngp" https_proxy="$ngp" NO_PROXY="127.0.0.1,localhost,::1" no_proxy="127.0.0.1,localhost,::1")
-      else
-        echo "garde réseau : proxy non démarré, ignorée" >&2
-      fi
-    else
-      echo "garde réseau : python3 absent, ignorée" >&2
-    fi
-    pids=(); logs=(); names=()
-    mkdir -p "$tdir/others"
-    env "${netenv[@]}" CGO_ENABLED=1 TMUX_TMPDIR="$tdir/others" TMPDIR="$tdir/others" go test -race -timeout 30m -p "$ci_test_p" $others >"$tdir/others.log" 2>&1 &
-    pids+=($!); logs+=("$tdir/others.log"); names+=("autres paquets")
-    for k in "${!sel[@]}"; do
-      sd="$tdir/d$k"; mkdir -p "$sd"
-      # le binaire tourne dans le dossier du paquet, comme sous go test (fichiers relatifs des tests)
-      ( cd "$dpkg" && env "${netenv[@]}" TMUX_TMPDIR="$sd" TMPDIR="$sd" "$dbin" -test.timeout 30m -test.run "^(${sel[k]})\$" ) >"$tdir/d$k.log" 2>&1 &
-      pids+=($!); logs+=("$tdir/d$k.log"); names+=("ui/desktop tranche $((k + 1))/$slices")
-    done
-    trc=0
-    for j in "${!pids[@]}"; do
-      if wait "${pids[j]}"; then
-        echo "ok   ${names[j]} ($(tail -n 1 "${logs[j]}" | tr -s '\t' ' '))"
-      else
-        trc=1; echo "FAIL ${names[j]} :" >&2; cat "${logs[j]}" >&2
-      fi
-    done
-    [ -z "$ngpid" ] || { kill "$ngpid" 2>/dev/null || true; wait "$ngpid" 2>/dev/null || true; }
-    if [ -s "$tdir/netguard.log" ]; then
-      echo "ECHEC : des tests ont tenté de joindre un service EXTERNE (garde réseau) — un faux local (SetXxxURLForTest, httptest) est attendu :" >&2
-      awk '{print $2, $3}' "$tdir/netguard.log" | sort | uniq -c >&2
-      exit 1
-    fi
-    [ "$trc" = 0 ] || { echo "ECHEC : go test -race" >&2; exit 1; }
-    step_done "tests ($slices tranches ui/desktop)"
-    socks=$(find "$tdir" -type s 2>/dev/null || true)
-    if [ -n "$socks" ]; then
-      echo "ECHEC : sockets tmux laissés par les tests (#154) :" >&2
-      echo "$socks" >&2
-      while read -r sk; do tmux -S "$sk" kill-server 2>/dev/null || true; done <<<"$socks"
-      exit 1
-    fi
-    new_defsocks=$(comm -13 <(printf '%s\n' "$defsocks_before") <(testsocks) | sed '/^$/d')
-    if [ -n "$new_defsocks" ]; then
-      echo "ECHEC : sockets tmux de test laissés dans $defdir (#154) :" >&2
-      echo "$new_defsocks" >&2
-      while read -r sk; do tmux -S "$sk" kill-server 2>/dev/null || true; done <<<"$new_defsocks"
-      exit 1
-    fi
-    # un git concurrent (launcher, autre terminal) tient le verrou un instant : on lui laisse 3 s ;
-    # échec seulement si le verrou, absent au départ, persiste sans aucun processus git vivant
-    if [ "$lock_before" = 0 ]; then
-      for _ in 1 2 3 4 5 6; do [ -e "$lock" ] || break; sleep 0.5; done
-      if [ -e "$lock" ] && ! pgrep -x git >/dev/null 2>&1; then
-        echo "ECHEC : $lock laissé par les tests (#154)" >&2
-        exit 1
-      fi
-    fi
-    step_done "garde sockets/verrou"
-    # audit des dépendances et de la bibliothèque standard (commands.audit)
-    go run golang.org/x/vuln/cmd/govulncheck@latest ./...
-    step_done "vulnérabilités"
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags desktop,production -trimpath \
       -ldflags "-s -w -H windowsgui" -o "$out/claude-launcher-ng2.exe" .
     step_done "exe Windows"

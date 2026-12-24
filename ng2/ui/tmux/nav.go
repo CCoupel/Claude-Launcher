@@ -163,7 +163,12 @@ func NewModel(launch bool) model {
 	m.tplVer = core.ReadTrim(core.TplVersionPath())
 	m.nodes = withSpecial(Src.Tree(cfg.Roots))
 	m.treeCh = core.WatchTree(cfg.Roots)
-	m.milestones = core.ReadMsCache()
+	m.milestones = map[string]core.MsState{}
+	for _, p := range m.projectPaths() { // badges immédiats : fichiers partagés des dépôts (repli : cache historique, #446)
+		if st, ok := core.MsForDir(p); ok {
+			m.milestones[p] = st
+		}
+	}
 	m.usage = core.ReadUsage()
 	m.refilter()
 	m.cursor = m.firstProject()
@@ -243,20 +248,17 @@ func gitCmd(path, latest string) tea.Cmd {
 	}
 }
 
-// msCmd : relit les milestones GitHub d'un projet (sans remote GitHub : aucun).
-func msCmd(path, token string) tea.Cmd {
+// msCmd : relit les milestones GitHub d'un projet par la source partagée (fichier du dépôt : relevé seulement s'il est dû, ou si force ; sans remote GitHub : aucun).
+func msCmd(path, token string, force bool) tea.Cmd {
 	return func() tea.Msg {
 		if !core.OnGitHub(path) {
 			return msMsg{path, core.MsState{At: time.Now()}, true}
 		}
-		core.MsSem <- struct{}{}
-		defer func() { <-core.MsSem }()
-		st, err := core.ReadMilestones(path, token)
-		if err != nil {
+		st, ok, err := core.RefreshMsDir(path, token, force, time.Now())
+		if err != nil && !ok {
 			return msMsg{path: path}
 		}
-		st.At = time.Now()
-		return msMsg{path, st, true}
+		return msMsg{path, st, ok}
 	}
 }
 
@@ -264,13 +266,11 @@ func msTickCmd() tea.Cmd {
 	return tea.Tick(time.Minute, func(t time.Time) tea.Msg { return msTick(t) })
 }
 
-// msStale : relecture des milestones de plus de msRefresh (de tous si force).
+// msStale : relecture des milestones par la source partagée (elle ne relève que si le fichier est périmé ; de tous si force).
 func (m model) msStale(force bool) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, p := range m.projectPaths() {
-		if st, ok := m.milestones[p]; force || !ok || time.Since(st.At) >= core.MsRefresh {
-			cmds = append(cmds, msCmd(p, core.StationGithubToken()))
-		}
+		cmds = append(cmds, msCmd(p, core.StationGithubToken(), force))
 	}
 	return tea.Batch(cmds...)
 }
@@ -529,10 +529,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case msMsg:
 		if old := m.milestones[msg.path]; msg.ok && !reflect.DeepEqual(old.WithoutAt(), msg.st.WithoutAt()) {
 			m.milestones[msg.path] = msg.st
-			core.WriteMsCache(m.milestones)
 		}
 		return m, nil
 	case msTick:
+		core.RetireMsCacheV2(m.projectPaths()) // repli d'une version : effacé quand chaque projet a son fichier partagé (#446)
 		return m, tea.Batch(msTickCmd(), m.msStale(false))
 	case sessMsg:
 		m.sessions = msg

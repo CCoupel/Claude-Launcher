@@ -1,84 +1,458 @@
 {
-  "status": "in_progress",
-  "type": "BUGFIX",
-  "version": "8.2.1",
-  "branch": "milestone/v8.2.1",
-  "issue_nums": [
-    393,
-    398,
-    400,
-    416,
-    417,
-    418,
-    419
+  "status": "completed",
+  "type": "FEATURE",
+  "version": "8.3.0",
+  "branch": "milestone/v8.3.0",
+  "issues": [
+    444,
+    445,
+    446,
+    448
   ],
-  "milestone_num": 48,
-  "updated_at": "2026-12-18T08:11:57Z",
-  "cycles": 0,
+  "previous": "8.2.4 clôturé 2026-12-23 (.claude/workflow/state-v8.2.4-final.json)",
+  "scope": "A execUID pour ops compagnon ; B uid hors companionDef ; C plafond 3 recreate obsolete/h ; D audit empreintes+uid+RunAsSource ; E test 2000→1000 ; repro QUALIF avant/après (validé utilisateur)",
+  "out_of_scope_issue": "refus backend k8s sans namespace/pvc (admin compris) ; LoadUserRes nil sur backends.json illisible",
+  "diagnostics": [
+    "_work/reports/diag-uid-1000-dev-backend.md",
+    "_work/reports/diag-uid-1000-deployer.md",
+    "_work/reports/diag-uid-1000-deployer-2.md",
+    "souris : issue #450 (milestone v8.3.1 n°53, planifié) — brief _work/tasks/diag-souris-v2-a-lancer.md"
+  ],
   "phases": {
-    "clarification": {
+    "analyse": {
       "status": "completed"
     },
-    "plan": {
+    "init": {
       "status": "completed",
-      "report": "_work/reports/plan-v8.2.1.md"
+      "version_commit": "9c0bbc33",
+      "report": "_work/reports/deployer-hotfix-v825-init.md"
     },
-    "test-writer": {
+    "fix": {
+      "status": "completed",
+      "contracts": "e990c1ad",
+      "code": "0c2d08ec",
+      "handoff": "_work/handoff/dev-backend-20261223-hotfix-v825.md",
+      "todo": [],
+      "residuals_to_decide": [
+        "ops identité (ClaudeCredPresent, ReadTeamConfig, FindProjectTeamNamed, ListProjects, marqueurs) encore sur uid désiré : jeton Claude peut paraître absent tant que .claude non migré",
+        "pool : companionUID lit l objet via le moteur appelant → refus illisible possible si objet sur autre machine",
+        "frontend : pas de libellé pour kind: loop (msg fourni)"
+      ],
+      "commits_reprise": [
+        "068843a8 wip readMarks",
+        "1d3a4fd2 Chart 8.2.5"
+      ],
+      "sha": "32267a6c"
+    },
+    "tests": {
+      "status": "completed",
+      "sha": "319231bc",
+      "red": "5/5",
+      "report": "_work/reports/hotfix-v825-test-writer.md",
+      "fix_sha": "62479546"
+    },
+    "repro_qualif_avant": {
+      "status": "completed",
+      "report": "_work/reports/hotfix-v825-repro-qualif-avant.md",
+      "verdict": "partiel : A reproduit (exit 13, 5 projets) ; boucle obsolete non reproduite (QUALIF mono-launcher) ; UI/SSE/Chrome non vérifiés"
+    },
+    "review": {
+      "status": "completed",
+      "cycle": 2,
+      "range": "62479546..95c1b351",
+      "report": "_work/reports/v825-review-lot1.md",
+      "verdict": "APPROUVE (re-revue 62479546..95c1b351)"
+    },
+    "qa": {
+      "status": "completed",
+      "cycle": 3,
+      "sha": "32267a6c",
+      "report": "_work/reports/v825-qa-lot1.md",
+      "verdict": "VALIDATED 32267a6c"
+    },
+    "rename_v830": {
+      "status": "completed",
+      "sha": "61998453",
+      "report": "_work/reports/deployer-v830-rename.md",
+      "residual_refs": "6 réf. 8.2.5 (contracts/CHANGELOG.md, contracts/user-backends.md, tests/INDEX.md, 3 commentaires Go) → doc-updater en phase DOC"
+    },
+    "qualif_lot1": {
+      "status": "completed",
+      "report": "_work/reports/v830-qualif-lot1.md",
+      "publish": "ghcr.io/ccoupel/claude-launcher-qualif:v8.3.0.1@sha256:9d10f04d6c4416afb4c9f0d352188754692ddc78bfd73c863f8d8b19d1674d68",
+      "version_commit": "c67d24dd",
+      "helm_revision": 164,
+      "rollback": "helm rollback claude-launcher-qualif 163"
+    },
+    "repro_qualif_apres": {
+      "status": "completed",
+      "report": "_work/reports/v830-repro-qualif-apres.md",
+      "verdict": "PARTIEL : exit13→0 ×5, 0 recréation au changement d uid (voulu : uid hors empreinte), UI non vérifiée → HUMAIN"
+    },
+    "test_plan_lot1": {
+      "status": "completed",
+      "html": "_work/test-plan/plan-de-test__v8.3.0__LOT-1.html"
+    },
+    "gate_lot1": {
+      "status": "completed",
+      "verdict": "Tout OK, LOT-1 validé (utilisateur, 2026-12-23)"
+    },
+    "lot2": {
+      "dev_sha": "1ee0d9c9",
+      "tests_sha": "ca006aa9",
+      "review": {
+        "status": "completed",
+        "report": "_work/reports/v830-review-lot2.md",
+        "verdict": "APPROUVE (re-revue 6f74e0bb..1ee0d9c9)",
+        "cycle": 2
+      },
+      "tests_sha2": "9b937329",
+      "note": "ci.sh : TestConf408 race web.go:1491 signalée préexistante par dev-backend → à classer par QA",
+      "qa": {
+        "status": "completed",
+        "sha": "1ee0d9c9",
+        "report": "_work/reports/v830-qa-lot2.md",
+        "verdict": "VALIDATED 1ee0d9c9 (CI run 51341385701) ; TestConf408 non reproduit"
+      },
+      "todo_reprise": [],
+      "reprise_check": "2026-12-23 : ca92ad17..1ee0d9c9 ne touche pas web.go (deployer) — race TestConf408 hors plage",
+      "infra_c12": {
+        "status": "completed",
+        "task": "_work/tasks/infra-C12-ci-sh.md",
+        "report": "_work/reports/v830-infra-C12.md",
+        "sha": "bf40f459",
+        "ecarts": "release.yml job ng legacy joue vet/test ; ng2-tests.yml noms d étapes périmés"
+      },
+      "qualif": {
+        "status": "completed",
+        "task": "_work/tasks/deployer-qualif-lot2.md",
+        "tag": "qualif/v8.3.0.2",
+        "sha": "bf40f459",
+        "note": "bump 8.3.0.2 au-dessus de bf40f459 (project-config était 8.3.0.1 = LOT-1) — décision teamleader",
+        "bump_sha": "16ac7bf9",
+        "run_ko": "51358856634 (ghcr write_package refusé)",
+        "decision": "push manuel avec PAT PRIVATE/GLOBAL (utilisateur)",
+        "version": "8.3.0.2",
+        "image": "ghcr.io/ccoupel/claude-launcher-qualif:v8.3.0.2@sha256:08e6b6da4fbc",
+        "helm_rev": 165,
+        "rollback": "helm rollback claude-launcher-qualif 164",
+        "report": "_work/reports/v830-qualif-lot2.md",
+        "reserve": "qualif-image.yml en échec (write_package)"
+      },
+      "test_plan": {
+        "status": "completed",
+        "plan": "_work/test-plan/plan-de-test__v8.3.0__LOT-2.html"
+      }
+    },
+    "gate_lot2": {
+      "status": "completed",
+      "verdict": "validé sans détail (utilisateur) 2026-12-23"
+    },
+    "lot3": {
+      "dev": {
+        "status": "completed",
+        "batch": 2,
+        "base_sha": "16ac7bf9",
+        "sha": "0900e175",
+        "report": "_work/reports/v830-dev-lot3-backend.md",
+        "note": "suite complète > 10 min : QA avec -timeout large ; TestForcedMilestoneReadDoesNotQueueBehindBulkRead supprimé (force retiré)"
+      },
+      "contract_sha": "5f301a5d",
+      "dev_frontend": {
+        "status": "completed",
+        "sha": "7b21ec6a",
+        "report": "_work/reports/v830-dev-lot3-frontend.md",
+        "reste": "essai visuel --web + refreshedAt après DONE dev-backend",
+        "phase2": "refreshedAt + essai visuel",
+        "sha2": "fa7d9ae8",
+        "reserve": "essai visuel non fait (Chrome hub ne joint pas localhost) → QUALIF"
+      },
+      "tests": {
+        "status": "completed",
+        "sha": "fbf101d7",
+        "report": "_work/reports/v830-tests-lot3.md",
+        "reste": "sources 4-6 + quota GitHub après signal dev ; invalidation ciblée rouge attendu",
+        "sha2": "de334f16",
+        "sha3": "6b1d5115"
+      },
+      "review_watch": "test-writer a réaligné usergate328 (resume err attendu) et refreshhost14 (userRefreshMin 20 ms) : à vérifier en review",
+      "review": {
+        "status": "completed",
+        "sha": "141de9fa",
+        "verdict": "APPROUVE (cycle 2) — mineur : refreshUntil jamais remis à 0 par une ligne sans retryIn",
+        "report": "_work/reports/v830-review-lot3.md",
+        "cycle": 2,
+        "range": "6b1d5115..141de9fa"
+      },
+      "qa": {
+        "status": "completed",
+        "run1": {
+          "sha": "6b1d5115",
+          "verdict": "NOT VALIDATED — 2 régressions #275 (refreshLeft banc project_menu.js ; TestUserProjets275Parcours F5 projet arrêté)",
+          "report": "_work/reports/v830-qa-lot3.md"
+        },
+        "preexistants": "core TestShadowEntry333/TestBootstrapPasswdGroup330 (uid 2000 poste QA)",
+        "run2": "HEAD ≥98cc12ca en cours",
+        "sha": "98cc12ca",
+        "verdict": "VALIDATED (passage 3) — 2 KO core uid 2000 préexistants"
+      },
+      "fix_cycle2": {
+        "status": "completed",
+        "task": "_work/tasks/fix-lot3-cycle2.md",
+        "frontend": {
+          "status": "completed",
+          "sha": "9c68047f",
+          "sha2": "c1230f9c"
+        },
+        "backend": {
+          "status": "completed",
+          "sha": "b764b418",
+          "attente": null,
+          "sha2": "b1cffaa4",
+          "sha3": "5000e0a1"
+        },
+        "tests": {
+          "status": "completed",
+          "sha": "141de9fa"
+        }
+      },
+      "qualif_watch": "vérifier en QUALIF : étape resume en err (confirmée seulement avec faux docker, usergate328)",
+      "fix_cycle3": {
+        "status": "completed",
+        "backend": {
+          "status": "completed",
+          "sha": "2d42afa0",
+          "note": "TestUserProjets275Parcours = banc obsolète (faux docker ignorait --format {{.Names}} ; 2e ⟳ sous 30 s) ; code inchangé"
+        },
+        "tests": {
+          "status": "completed",
+          "sha": "98cc12ca"
+        }
+      },
+      "qualif": {
+        "status": "completed",
+        "task": "_work/tasks/deployer-qualif-lot3.md",
+        "tag": "qualif/v8.3.0.3",
+        "version": "8.3.0.3",
+        "bump_sha": "762e0bb2",
+        "image": "ghcr.io/ccoupel/claude-launcher-qualif:v8.3.0.3@sha256:d78eac70775f",
+        "helm_rev": 166,
+        "rollback": "helm rollback claude-launcher-qualif 165",
+        "report": "_work/reports/v830-qualif-lot3.md"
+      },
+      "test_plan": {
+        "status": "completed",
+        "plan": "_work/test-plan/plan-de-test__v8.3.0__LOT-3.html"
+      }
+    },
+    "gate_lot3": {
+      "status": "completed",
+      "verdict": "validé sans détail (utilisateur) 2026-12-24"
+    },
+    "lot4": {
+      "dev": {
+        "status": "completed",
+        "sha": "d952fa23",
+        "attente": null,
+        "sha2": "c11bbae1",
+        "sha3": "2713b42c",
+        "report": "_work/reports/v830-dev-lot4-backend.md"
+      },
+      "tests": {
+        "status": "completed",
+        "procedure_sha": "038fee9a",
+        "sha": "49145e80",
+        "report": "_work/reports/v830-tests-lot4.md",
+        "rouge": null,
+        "js": "tests node de la carte demandés",
+        "sha_js": "ba0fa530",
+        "sha_js2": "16a74129"
+      },
+      "contract_sha": "074b21a5",
+      "contract_check": "planner : OK avec réserves E1-E5 (_work/reports/plan-20261224-milestone-list-vs-M1.md) ; E1 E2 E4 E5 → dev-backend (E5 : borne 100) ; E3 → dev-frontend : afficher libellés M1 (SANS PHASE → SANS ÉTAT, FERMÉE → DONE comme M1 validée)",
+      "dev_frontend": {
+        "status": "completed",
+        "sha": "51ab3654",
+        "report": "_work/reports/v830-dev-lot4-frontend.md",
+        "correctif": "FERMÉE affiché « FERMÉE » (collision avec groupe DONE) — E3 révisé : seul SANS PHASE → SANS ÉTAT",
+        "sha2": "31e21a26"
+      },
+      "review_watch": "test 281 adapté (1 lecture par dépôt) ; saut @@M vérifié par tests (49145e80)",
+      "review": {
+        "status": "completed",
+        "sha": "00458731",
+        "verdict": "APPROUVE AVEC RESERVES — 0 critique 0 majeur 6 mineurs",
+        "report": "_work/reports/v830-review-lot4.md",
+        "recheck": "APPROUVE 00458731 — 6 mineurs levés"
+      },
+      "fix_mineurs": {
+        "status": "completed",
+        "task": "_work/tasks/fix-lot4-mineurs.md",
+        "tests": {
+          "status": "completed",
+          "sha": "6e1d9607",
+          "note": "poussé avant le code du dev : branche possiblement rouge jusqu au push dev-backend"
+        },
+        "sha": "00458731"
+      },
+      "qualif_watch": "vérifier en QUALIF : /space/.claude du script d instantané = montage .claude du compagnon (#416) ; fichier réel du panneau repris par la carte du bon compte",
+      "qa": {
+        "status": "completed",
+        "pass1": {
+          "sha": "00458731",
+          "verdict": "NOT VALIDATED — TestClaude286cNoPerBackendUsageScript trop large (claude-launcher-cache)",
+          "report": "_work/reports/v830-qa-lot4.md"
+        },
+        "fix": "3ff073b3 test-writer (TestClaude286c resserré)",
+        "pass2": {
+          "sha": "3ff073b3",
+          "verdict": "VALIDATED"
+        }
+      },
+      "qualif": {
+        "status": "completed",
+        "version": "8.3.0.4",
+        "sha": "bc607b38",
+        "image": "ghcr.io/ccoupel/claude-launcher-qualif:v8.3.0.4@sha256:3ce8531e17b52345f39570b7eefab1654a6fa76dd9e25d4d10bfbb99040e69d2",
+        "helm_rev": 167,
+        "rollback": "helm rollback claude-launcher-qualif 166",
+        "report": "_work/reports/v830-qualif-lot4.md",
+        "mount_416": "OK /space/.claude"
+      },
+      "test_plan": {
+        "status": "completed",
+        "sha": "93920d68",
+        "plan": "_work/test-plan/plan-de-test__v8.3.0__LOT-4.html"
+      }
+    },
+    "gate_lot4": {
+      "status": "completed",
+      "decision": "Valider le lot sans détail",
+      "at": "2026-12-24"
+    },
+    "close_lots": {
+      "status": "completed",
+      "ci_run": "51568344548",
+      "sha": "93920d68",
+      "closed": [
+        444,
+        445,
+        448,
+        446
+      ],
+      "note": "444 fermée tardivement (oubli après GATE LOT-1, signalé par l utilisateur)"
+    },
+    "phase5_final": {
+      "status": "completed",
+      "doc": "DONE b1b1a702 — README mis à jour ; date à fixer au deploy ; release-notes v8.3.0 écrites aussi par marketing (à réconcilier)",
+      "nr": "VALIDATED WITH RESERVATIONS 93920d68 — KO préexistants : core uid 2000 x2, TestCertify246HolderAdmitted dépendant de l ordre (aussi sur v8.2.2) — issue à ouvrir",
+      "marketing": "PRET — carte site corrigée (règle k8s admin) ; release-notes : version doc-updater b1b1a702 fait foi, copie locale marketing supprimée",
+      "breaking_k8s": "#445 : k8s exige namespace+pvc. PROD : backends.json github-10201362 complet, pas d admin → aucun impact. QUALIF : backend k8s admin (volumes sans pvc) refusé en bloc (constaté au LOT-2) → à signaler au GATE 4"
+    },
+    "gate4": {
+      "status": "completed",
+      "q2": "Valider le milestone",
+      "at": "2026-12-24",
+      "frozen": true
+    },
+    "gate4d": {
+      "status": "completed",
+      "decision": "Valider la maquette (2e passage, chips anciennes versions retirées)",
+      "mockup_ok": true
+    },
+    "retex": {
       "status": "in_progress"
+    },
+    "deploy-prod": {
+      "status": "pending"
     }
   },
+  "updated_at": "2026-12-24T16:30:00Z",
+  "out_of_scope_issue_num": 445,
+  "milestone_num": 52,
+  "worktree": ".claude/worktrees/v825",
+  "base": "bc8ad475",
+  "resume_note": "Template v6.0.0 synchronisé. 1) ordre infra C12 (ci.sh = compilation + livraison seulement, milestone/v8.3.0, worktree v825). PAUSE mise à jour templates (2026-12-23 ~14:00). LOT-1 validé (GATE LOT). LOT-2 #445 : review APPROUVE, QA VALIDATED sur 1ee0d9c9. Reprise : PUBLISH QUALIF par workflow .github/workflows/qualif-image.yml (tag qualif/v8.3.0.2, procédures de la branche dans worktree .claude/worktrees/v825), DEPLOY QUALIF (PRIVATE/GLOBAL/kubeconfig, claude-qualif seul), plan de test HTML LOT-2, GATE LOT-2. Admin QUALIF : backend k8s sans pvc → refus en bloc attendu. Puis LOT-3 #448, LOT-4 #446. Chrome OK (vérifié 2026-12-23 14:4x).",
+  "decisions_reprise": [
+    "Résidu 1 (ops identité sur uid désiré) : inclus dans le hotfix (décision utilisateur 2026-12-23)",
+    "Résidu 2 (pool, companionUID lu via moteur appelant) : issue backlog séparée",
+    "Libellé frontend kind: loop : non arbitré, msg fourni",
+    "#445 et #446 ajoutés au milestone v8.2.5 (utilisateur) ; planner les étudie en parallèle ; dev de #445/#446 seulement après livraison PROD de #444",
+    "Repro avant partielle acceptée (utilisateur) : boucle validée par tests unitaires ; repro APRÈS inclura ouverture de projet via Chrome (teamleader pilote Chrome si qa sans Chrome)",
+    "GATE 2 (445/446) : P1 tout livrer ensemble en v8.2.5 (#444 LOT-1, #445 LOT-2, #446 LOT-3) ; P2 refus en bloc pour tous ; P3 erreur nommée démarrage refusé ; P4 avec arbre des lots ; M1 A ajustée (lots) — correction planner en cours",
+    "GATE 2 validé 2026-12-23 : M1 rév.2 validée telle quelle ; P2 = backends propres seulement (plateforme conservée) ; prérequis PROD : utilisateur corrige backend k8s admin PROD avant PUBLISH PROD, audit deployer avant DEPLOY QUALIF LOT-2 et avant PROD",
+    "2026-12-23 : milestone v8.2.5 renommé v8.3.0 (grand changement) ; ancien v8.3.0 Partage de projets → v8.4.0 ; branche à renommer milestone/v8.3.0 (deployer)",
+    "2026-12-23 : #446 — suivi des milestones MUTUALISÉ comme la consommation Claude (remplace la reco GATE 2 : relevé propre au launcher) ; plan LOT-3 à mettre à jour (planner)",
+    "Plan rév.3 : P5 maintenant (lecture via instantané compagnon en mode serveur) ; P6 limite 30 s par projet visible (bouton grisé + décompte) pour toutes les méta-données ; P7 consommation hors ⟳ projet ; P8 LOT-3=#448, LOT-4=#446",
+    "DEPLOY QUALIF : PRIVATE/QUALIF/kubeconfig absent → PRIVATE/GLOBAL/kubeconfig autorisé par l utilisateur (claude-qualif seulement) ; PRIVATE/QUALIF/ghcr-token refusé 403 (à régénérer), push fait avec gh auth token",
+    "LOT-2 : pvc OBLIGATOIRE pour backend k8s propre, volumes ne remplace pas pvc (utilisateur) ; audit : PROD complet (k8s-local) — prérequis PROD levé ; QUALIF admin k8s sans pvc (volumes) → sera refusé, à corriger par l utilisateur",
+    "2026-12-23 : pause demandée pour mise à jour des templates (/init-project) — aucun nouvel ordre ; reprise LOT-2 à QA/QUALIF",
+    "2026-12-23 : template v6.0.0 synchronisé (PR #449 sur main). C12 : retirer MAINTENANT go vet / go test -race / govulncheck de scripts/ci.sh sur milestone/v8.3.0 (ordre infra à la reprise, diff + .bak, avant le PUBLISH QUALIF LOT-2) ; la QA joue désormais la NR complète en go test + vet + audit."
+  ],
+  "milestone_extra": [
+    445,
+    446
+  ],
+  "plan": ".claude/workflow/plan-v8.3.0.md",
+  "lots": {
+    "current": null,
+    "list": [
+      {
+        "id": "LOT-1",
+        "issues": [
+          444
+        ],
+        "status": "completed"
+      },
+      {
+        "id": "LOT-2",
+        "issues": [
+          445
+        ],
+        "status": "completed",
+        "depends": "LOT-1"
+      },
+      {
+        "id": "LOT-3",
+        "issues": [
+          448
+        ],
+        "status": "completed"
+      },
+      {
+        "id": "LOT-4",
+        "issues": [
+          446
+        ],
+        "status": "completed",
+        "depends": "LOT-3"
+      }
+    ]
+  },
   "cadrage": {
-    "intensite": "complet",
-    "test_writer": true,
-    "review": true,
-    "qualif": true,
-    "doc": "agent",
-    "lot_autonomy": true,
+    "intensity": "complet",
+    "options": [
+      "test_writer",
+      "review",
+      "qualif",
+      "doc:agent"
+    ],
     "team": [
       "dev-backend",
       "dev-frontend",
       "test-writer",
       "code-reviewer",
+      "qa",
       "doc-updater",
-      "qa"
+      "deployer"
     ],
-    "ponctuel": [
-      "security"
-    ],
-    "valide": "GATE 2"
-  },
-  "plan": ".claude/workflow/plan-8.2.1.md",
-  "lots": {
-    "current": "LOT-2.1",
-    "list": {
-      "LOT-1": {
-        "issues": [
-          416,
-          393,
-          417,
-          418,
-          400
-        ],
-        "status": "validated",
-        "phases": {
-          "test_writer": "in_progress"
-        }
-      },
-      "LOT-2.1": {
-        "issues": [
-          398
-        ],
-        "status": "in_progress",
-        "phases": {
-          "test_writer": "in_progress"
-        }
-      },
-      "LOT-2.2": {
-        "issues": [
-          419
-        ],
-        "status": "pending"
-      }
+    "qa_parallel": {
+      "LOT-2": false,
+      "LOT-3": true,
+      "LOT-4": false
     }
-  }
+  },
+  "cycles": 4,
+  "version_previous_name": "8.2.5",
+  "template_update": "done"
 }

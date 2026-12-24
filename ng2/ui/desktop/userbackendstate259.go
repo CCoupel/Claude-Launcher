@@ -118,7 +118,7 @@ func stateText(h core.BackendHealth) string {
 
 // backendStatesUser : backendStates d'un utilisateur — par backend {state, since, reason, machines?} (§10) ; un secret manquant garde ses champs (ok, text, code) et l'état forbidden.
 func (u *userSpace) backendStatesUser() map[string]any {
-	bs, err := u.sp.LoadBackends()
+	bs, err := u.loadBackends()
 	if err != nil {
 		return map[string]any{}
 	}
@@ -174,7 +174,7 @@ func (u *userSpace) discoverCached() (map[string]*userDisc, bool) {
 // backendAlerts : une alerte par backend, non masquable : injoignable depuis 5 min, identifiants à renouveler, droits insuffisants (ces deux-là immédiatement) ; retirée au retour ou à la mise
 // en pause. Orange, non cliquable.
 func (u *userSpace) backendAlerts() []Alert {
-	bs, err := u.sp.LoadBackends()
+	bs, err := u.loadBackends()
 	if err != nil {
 		return nil
 	}

@@ -5,6 +5,7 @@
 ## Actives
 | Composant | Feature | Fichier | Version | Relation |
 |-----------|---------|---------|---------|----------|
+| milestone_card | #446 carte Milestone : milestones, lots et issues par état — M1 A arbre dépliable avec lots (validée 2026-12-23) | v8.3.0/ui/milestone_card__milestones_issues.html | 8.3.0 | — |
 | container_env | #437 étapes setup / on_start, une étape = un shell — B zone de texte à blocs « ## nom » (validée 2026-12-21) | v8.2.4/ui/container_env__etapes_setup.html | 8.2.4 | complète `v6.6.0/ui/clone_trust__approbation_env.html` |
 | admin_container_rights | #436 droits des conteneurs de projets — B dans la page Comptes (validée 2026-12-21) | v8.2.4/ui/admin_container_rights__droits_conteneurs.html | 8.2.4 | complète `v8.1.0/ui/admin_accounts__gestion_comptes.html` |
 | user_resources | #438 ressources et uid hérités de Mes paramètres — M1 A, boîte dans la page Défauts (validée 2026-12-22) | v8.2.4/ui/user_resources__heritage_ressources_uid.html | 8.2.4 | complète `v8.2.4/ui/admin_container_rights__droits_conteneurs.html` |

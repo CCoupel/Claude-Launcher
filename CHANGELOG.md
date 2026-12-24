@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
+## [8.3.0] — à publier
+
+Release unique regroupant quatre lots : #444 (uid d'exécution), #445 (backends k8s), #448 (⟳ du projet), #446 (milestones).
+Les changements de contrats sont détaillés dans `contracts/CHANGELOG.md` (entrées 20261223 et 20261224).
+
+### Added
+
+- **Carte Milestone en arbre (#446, maquette M1)** : la carte affiche les milestones, puis leurs lots et sous-lots, puis
+  les issues par état, dépliables. Le groupe « SANS ÉTAT » (ex-« SANS PHASE ») regroupe les issues sans phase ; « FERMÉE »
+  est conservé, et « DONE » est un groupe distinct. Les couleurs des labels viennent de GitHub.
+- **Source partagée des milestones (#446)** : un seul relevé par dépôt, utilisé par la carte, la coque tmux et le badge.
+  Sur le poste, il est écrit dans `claude-launcher-cache/milestones/<owner>__<repo>.json`. En mode serveur, il est mémorisé
+  par compte : deux instances d'un même compte font une seule lecture, et deux comptes restent isolés.
+- **Reprise du fichier du panneau en mode serveur (#446, P5)** : le launcher lit, en lecture seule, le fichier de
+  milestones écrit par le panneau de l'identité, par l'instantané du compagnon. Il l'ignore s'il est absent, périmé,
+  corrompu, de schéma inconnu ou d'un autre dépôt. Sans producteur côté template, ce fichier est sans effet.
+- **Délai visible entre deux ⟳ (#448, P6)** : après un ⟳, le bouton et l'entrée de menu sont grisés pendant 30 s, avec le
+  décompte (« relu il y a 12 s — à nouveau dans 18 s »). Le délai vaut par projet : un autre projet n'est pas bloqué.
+
+### Changed
+
+- **[BREAKING] Backends k8s propres (#445)** : un backend `k8s` défini par l'utilisateur ou l'administrateur exige désormais
+  `namespace` **et** `pvc`, admin compris. `volumes` ne remplace pas `pvc`. Un fichier `backends.json` qui ne respecte pas
+  cette règle est refusé **en entier** : aucun backend propre n'est chargé, la plateforme reste disponible, et le message
+  nomme le backend et le champ (« backend « <nom> » : <namespace|pvc> obligatoire (backend k8s) — backends propres
+  désactivés jusqu'à correction »). Ce refus est audité une fois par cause (`backend.file.refused`).
+  **Action requise avant la mise en PROD** : corriger ou supprimer les backends k8s incomplets (voir la note de version).
+- **`backends.json` lu une seule fois (#445)** : absent = aucun réglage propre ; illisible ou JSON invalide = erreur nommée
+  et démarrage refusé, au lieu d'un repli silencieux.
+- **⟳ relit toutes les méta-données du projet (#448)** : conteneur ou pod, instantané git et état git rangé, milestones,
+  dernière conversation, connexion claude, réglages d'affichage et état du backend. Chaque étape finit `ok` (relue) ou
+  `err` avec la cause et l'heure de la dernière lecture réussie ; une valeur en cache n'est jamais présentée comme `ok`.
+  Les étapes `session`, `tpl` et `usage` sont retirées de ce bandeau ; la consommation du compte a son propre bouton.
+- **Carte Milestone (#446)** : « SANS PHASE » devient « SANS ÉTAT » ; « FERMÉE » reste « FERMÉE ».
+
+### Fixed
+
+- **uid d'exécution (#444)** : un changement d'uid d'exécution ne recrée plus le compagnon du projet, et les projets pas
+  encore migrés restent utilisables. Les opérations d'identité du compagnon s'exécutent sous l'uid réel du compagnon ; un
+  uid illisible est refusé par un message nommé, sans repli. Plafond de 3 recréations automatiques du compagnon, sans
+  fenêtre de temps : au-delà, l'état passe en erreur « boucle » et le compagnon reste utilisable.
+- **Refus de backends.json (#445)** : un refus en bloc ne supprime plus les compagnons des backends propres existants.
+  La mention de `volumes` n'apparaît que quand elle est pertinente.
+- **⟳ et étapes en erreur (#448)** : une étape en erreur reste affichée avec sa cause et sa date, y compris quand le
+  backend est injoignable ; le ⟳ ne peut plus produire d'événement après sa fin.
+- **Quota GitHub (#446, #448)** : un délai imposé par GitHub (403/429) est respecté par le ⟳ et par la source partagée,
+  et affiché avec l'heure du prochain essai possible.
+
+### Removed
+
+- **`milestones-v2.json` (#446)** : le cache par chemin de projet est lu en repli pendant une version (8.3.x), puis effacé.
+- **Étapes `session`, `tpl` et `usage` du ⟳ (#448)**.
+
 ## [8.2.4] — publié 2026-12-22
 
 Cette version inclut le contenu prévu pour 8.2.3, non publiée (#429, #430, #432, #433) : la 8.2.3 n'a jamais été livrée, son tag est supprimé.

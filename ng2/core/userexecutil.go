@@ -142,7 +142,10 @@ if [ -e "$n" ] || [ -e "$1/.claude-launcher/env.json" ]; then echo ignored; exit
 	if e.companionUsable(ctx) != nil { // par le compagnon (LOT-2.2) : compagnon indisponible, rien n'est déplacé (la lecture dit la cause)
 		return
 	}
-	uid, gid := e.B.runAs()
+	uid, gid, uerr := e.companionUID(cat, name)
+	if uerr != nil {
+		return
+	}
 	b, err := e.CompanionExec(ctx, int(uid), int(gid), cat, name, nil, script)
 	if err != nil {
 		return

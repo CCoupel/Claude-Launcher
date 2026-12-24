@@ -111,18 +111,24 @@ func markUndone(key string) {
 const userDiscTTL = 10 * time.Second
 
 func (u *userSpace) engines() (map[string]core.Engine, []core.BackendConf, error) {
-	bs, err := u.sp.LoadBackends()
+	m, bs, _, err := u.enginesDetailed()
+	return m, bs, err
+}
+
+// enginesDetailed : engines + la cause du refus en bloc des backends propres (#445), nil sinon.
+func (u *userSpace) enginesDetailed() (m map[string]core.Engine, bs []core.BackendConf, ownErr, err error) {
+	bs, _, ownErr, err = u.loadBackendsRes()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, ownErr, err
 	}
-	m := map[string]core.Engine{}
+	m = map[string]core.Engine{}
 	for i := range bs {
 		bs[i] = bs[i].WithGate(u.gateOf()) // appels de pool sous le plafond d'exec de l'utilisateur (#285)
 		if e, ok := core.EngineOf(bs[i]); ok {
 			m[bs[i].Name] = e
 		}
 	}
-	return m, bs, nil
+	return m, bs, ownErr, nil
 }
 
 // discover : projets découverts par backend (cache), trace mise à jour pour chaque découverte réussie. force : relecture immédiate.
@@ -480,6 +486,10 @@ func (u *userSpace) rows() []userRow {
 				r.Attention = attentionInfo(at)
 			}
 			r.Refreshing = u.isRefreshing(id)
+			if at := u.refreshedAt(id); !at.IsZero() {
+				r.RefreshedAt = at.Unix()
+				r.RetryIn, _, _ = u.recentRefresh(id, time.Now())
+			}
 			if bn := u.legacyAssignment(b.Name, p.Category, p.Project); bn != "" { // affectation v7 : ligne marquée (même composant que les autres états), ouverture refusée
 				msg := legacyAssignmentMsg(bn)
 				r.FailKind, r.FailMsg = "legacy-assignment", msg
@@ -1195,7 +1205,8 @@ func (u *userSpace) initProposalAnswer(a userProjArgs) (any, error) {
 // userRefreshHook : point d'arrêt des tests (rafraîchissement lent) ; vide en production.
 var userRefreshHook = func() {}
 
-// refreshProject (F5) : un projet arrêté est démarré (sans session claude), puis l'état est relu ; jamais par le sondage.
+// refreshProject (⟳) : un projet arrêté est démarré (sans session claude), puis TOUTES ses méta-données sont relues, chaque source par sa lecture forcée (#448) ; jamais par le sondage.
+// Moins de userRefreshMin après la fin du précédent : refus {code:"recent"} sans aucune lecture. Étapes : start, ctr, git, puis github, resume, claude, display en parallèle.
 func (u *userSpace) refreshProject(id string) (any, error) {
 	if msg := u.admitCfg(time.Now()); msg != "" {
 		return map[string]any{"ok": false, "code": "rate", "status": 429, "msg": msg}, nil
@@ -1208,88 +1219,149 @@ func (u *userSpace) refreshProject(id string) (any, error) {
 	if !u.beginRefresh(id) {
 		return map[string]any{"ok": false, "msg": "rafraîchissement déjà en cours"}, nil
 	}
-	defer func() { u.endRefresh(id); u.pushState() }()
-	u.pushState() // la ligne passe en « rafraîchissement » (F5 désactivé)
+	ran := false
+	defer func() {
+		if ran {
+			u.markRefreshed(id, time.Now())
+		}
+		u.endRefresh(id)
+		u.pushState()
+	}()
+	if retry, at, recent := u.recentRefresh(id, time.Now()); recent {
+		return recentReply(retry, at, time.Now()), nil
+	}
+	u.pushState() // la ligne passe en « rafraîchissement » (⟳ désactivé)
 	userRefreshHook()
-	u.invalidate() // F5 : relecture immédiate du backend
 	if bn, cat, name, perr := core.ParseUserProjectID(id); perr == nil && bn == core.HostBackendName {
 		if _, ok := u.hostFiles(); ok {
-			return u.hostRefresh(id, cat, name)
+			res, herr := u.hostRefresh(id, cat, name)
+			if m, ok := res.(map[string]any); ok && m["ok"] == true { // un refus (projet introuvable) n'a rien relu : pas de verrou de 30 s
+				ran = true
+			}
+			return res, herr
 		}
 	}
-	e, p, _, found, err := u.findProject(id)
+	e, p, bk, found, err := u.findProject(id)
 	if err != nil {
+		tr := u.newRefreshTrack(id) // la lecture du backend a échoué : l'étape ctr le dit (avec la date de la dernière lecture réussie), les suivantes ne sont pas lues
+		msg := "backend injoignable : le projet n'a pas pu être relu"
+		tr.err(stepCtr, msg)
+		tr.finish(msg)
 		return refusal("path", "invalid", err.Error()), nil
 	}
 	if !found {
+		if bn, _, _, perr := core.ParseUserProjectID(id); perr == nil { // lecture du backend en échec (≠ projet absent) : l'étape ctr le dit, daté
+			if ds, _ := u.discoverCached(); ds[bn] != nil && ds[bn].err != nil {
+				tr := u.newRefreshTrack(id)
+				msg := "backend injoignable : le projet n'a pas pu être relu"
+				tr.err(stepCtr, msg)
+				tr.finish(msg)
+				return refusal("", "invalid", msg), nil
+			}
+		}
 		u.invalidate()
 		u.pushState()
 		return refusal("", "invalid", "projet introuvable sur le backend"), nil
 	}
-	if !p.Running { // F5 qui démarre : même contrôle que l'ouverture, tenu jusqu'à la fin du démarrage
+	tr := u.newRefreshTrack(id)
+	if !p.Running { // ⟳ qui démarre : même contrôle que l'ouverture, tenu jusqu'à la fin du démarrage
 		rel, lm := u.reserveStart(id, false)
 		if lm != nil {
-			st := []RefreshStep{{ID: "start", State: "err"}}
-			u.emit("refresh", RefreshEvent{Path: id, Steps: st, Done: true, Msg: lm["msg"].(string)})
+			tr.err(stepStart, lm["msg"].(string))
+			tr.finish(lm["msg"].(string))
 			return lm, nil
 		}
 		defer rel()
 	}
+	ran = true
 	started := false
 	steps := []string{}
-	// avancement (#337) : évènements `refresh` au format de l'admin, étapes start (démarrage), ctr (conteneur prêt à répondre), git (état relu) ; le dernier porte done:true (échec : msg nommé)
-	st := []RefreshStep{{ID: "start", State: "wait"}, {ID: "ctr", State: "wait"}, {ID: "git", State: "wait"}}
-	emit := func(done bool, msg string) {
-		u.emit("refresh", RefreshEvent{Path: id, Steps: append([]RefreshStep(nil), st...), Done: done, Msg: msg})
-	}
-	set := func(i int, state string) { st[i].State = state; emit(false, "") }
-	fail := func(i int, phase, msg string) (any, error) {
-		st[i].State = "err"
-		emit(true, msg)
+	fail := func(step, phase, msg string) (any, error) {
+		if step == stepCtr && !started {
+			ran = false // rien n'a pu être relu : pas de verrou de 30 s, l'utilisateur réessaie au retour du backend
+		}
+		tr.err(step, msg)
+		tr.finish(msg)
 		u.invalidate()
 		u.pushState()
 		return map[string]any{"ok": false, "started": started, "steps": steps, "phase": phase, "msg": msg}, nil
 	}
 	if !p.Running {
-		set(0, "run")
+		tr.run(stepStart)
 		if err := e.StartUserProject(p.Category, p.Project); err != nil {
-			st[0].State = "err"
-			emit(true, err.Error())
+			tr.err(stepStart, err.Error())
+			tr.finish(err.Error())
 			return refusal("", "invalid", err.Error()), nil
 		}
 		started = true
 	}
 	if started {
 		steps = append(steps, "start")
-		set(0, "ok")
-		set(1, "run")
+		tr.ok(stepStart, "")
+		tr.run(stepCtr)
 		// le démarrage rend la main dès `docker start` / `scale 1` : le conteneur est attendu (un exec doit aboutir) avant de relire l'état, sinon la relecture échoue en silence sur un pod en création
 		if werr := e.WaitUserExec(p.Category, p.Project); werr != nil {
 			log.Printf("rafraîchissement %s : conteneur non joignable : %v", id, core.ScrubMessage(werr.Error())) // cause détaillée dans le journal du launcher seulement
-			return fail(1, "ctr", "le conteneur du projet ne répond pas encore : réessaie dans un instant")
+			return fail(stepCtr, "ctr", "le conteneur du projet ne répond pas encore : réessaie dans un instant")
 		}
 		steps = append(steps, "wait")
 	} else {
-		st[0].State, st[1].State = "ok", "ok"
+		tr.ok(stepStart, "")
 	}
-	set(1, "ok")
-	set(2, "run")
+	if started {
+		u.invalidateDisc() // l'état du projet a changé : la découverte est relue
+	}
+	// ctr : lecture DIRECTE de l'objet du projet (sonde immédiate du backend, sans relire les projets voisins) ; le résultat nourrit le sondeur
+	gone, known := e.ObjectGone(p.Object)
+	switch {
+	case !known:
+		u.observeHealth(p.Backend, errors.New("backend injoignable"))
+		return fail(stepCtr, "ctr", "backend injoignable : le projet n'a pas pu être relu")
+	case gone:
+		u.observeHealth(p.Backend, nil)
+		return fail(stepCtr, "ctr", "le conteneur ou le pod du projet n'existe plus")
+	}
+	u.observeHealth(p.Backend, nil)
+	tr.ok(stepCtr, "")
+	ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout.Get())
+	defer cancel()
+	files := func() core.ProjectFiles { return u.filesOf(p.Backend, e) }
+	tr.run(stepGit)
+	origin := ""
+	gitMsg := ""
 	if merr := e.RefreshUserMeta(p.Category, p.Project, time.Now()); merr != nil { // état rangé sur le backend
-		// le conteneur répond mais l'état git n'a pas pu être relu : le rafraîchissement n'échoue pas (le projet est démarré), la cause est dite
 		log.Printf("rafraîchissement %s : état non relu : %v", id, core.ScrubMessage(merr.Error()))
-		msg := "état du projet non relu (voir le journal du launcher)"
-		st[2].State = "err"
-		emit(true, msg)
-		u.invalidate()
-		u.pushState()
-		return map[string]any{"ok": true, "started": started, "steps": steps, "warning": msg}, nil
+		gitMsg = "état du projet non relu (voir le journal du launcher)"
+	}
+	snap, serr := u.snapForce(ctx, p.Backend, files, p.Category, p.Project)
+	switch {
+	case serr != nil:
+		gitMsg = "non relu : " + errText(serr)
+		tr.err(stepGit, gitMsg)
+	case gitMsg != "":
+		tr.err(stepGit, gitMsg)
+	default:
+		tr.ok(stepGit, "")
+	}
+	if serr == nil {
+		origin = snap.Card.Origin
 	}
 	steps = append(steps, "state")
-	st[2].State = "ok"
-	emit(true, "")
-	u.invalidate()
+	k8s := bk != nil && bk.K8s()
+	display := func() (time.Time, error) {
+		if k8s {
+			return time.Time{}, nil
+		}
+		return u.displayForce(e, p)
+	}
+	u.metaSteps(ctx, tr, id, p.Backend, origin, display)
+	errs := tr.finish("")
 	u.pushState()
-	return map[string]any{"ok": true, "started": started, "steps": steps}, nil
+	res := map[string]any{"ok": true, "started": started, "steps": steps}
+	if errs > 0 {
+		res["warning"] = "certaines méta-données n'ont pas pu être relues"
+	}
+	return res, nil
 }
 
 // projectPurge : efface la TRACE d'un projet dont l'objet a disparu ; jamais une commande vers le backend ni une suppression chez l'utilisateur.
@@ -1327,7 +1399,7 @@ func (u *userSpace) projectPurge(a userProjArgs) (any, error) {
 		return map[string]any{"ok": true, "msg": "aucune trace à purger (déjà purgée) ; la liste est relue"}, nil
 	}
 	where := "le stockage de ton backend"
-	if bs, err := u.sp.LoadBackends(); err == nil {
+	if bs, err := u.loadBackends(); err == nil {
 		for _, b := range bs {
 			if b.Name == bn && b.PVC != "" {
 				where = "le PVC " + b.PVC
@@ -1812,7 +1884,7 @@ func (u *userSpace) owned(id string) (core.Engine, core.UserProject, bool) {
 // secretMessages : nom du backend → message « secret manquant » (kubeconfig, certificats TLS) des backends déclarés.
 func (u *userSpace) secretMessages() map[string]string {
 	out := map[string]string{}
-	if bs, err := u.sp.LoadBackends(); err == nil {
+	if bs, err := u.loadBackends(); err == nil {
 		for _, b := range bs {
 			if m := b.MissingSecret(); m != "" {
 				out[b.Name] = m

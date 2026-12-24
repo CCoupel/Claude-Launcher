@@ -1023,11 +1023,20 @@ simple détachement, lui, n'arrête rien. Sans cette option, le projet passe au
 Le menu du projet (fenêtre native et navigateur) propose deux actions. « Fermer » est disponible dès que la ligne
 est ouverte ou que sa pastille n'est pas `○`.
 
-- **⟳ Rafraîchir** (#337 : bouton permanent dans l'en-tête de la carte projet ; `F5` sur le projet sélectionné dans l'interface native ; `F5` dans la coque Linux). Sur un projet conteneur, il attend d'abord que le conteneur ou le pod soit prêt, en affichant l'avancement, puis rafraîchit. Il relit tout le projet
-  sans les caches — conteneur ou pod, session, git, GitHub, template, consommation (le délai minimal de l'API après un
-  échec est conservé). Un bandeau d'étapes en tête des cartes montre l'avancement (`✓` fait, `⟳` en cours, `✕` erreur,
-  `·` en attente). Une erreur reste affichée jusqu'à `×` ou au rafraîchissement suivant. L'étape GitHub relit le
-  milestone **sans attendre** la relecture de masse des projets. Si `gh` est absent, non connecté, ou si le dépôt n'a
+- **⟳ Rafraîchir** (#337 : bouton permanent dans l'en-tête de la carte projet ; `F5` sur le projet sélectionné dans l'interface native ; `F5` dans la coque Linux). Sur un projet conteneur, il attend d'abord que le conteneur ou le pod soit prêt, en affichant l'avancement, puis rafraîchit. Il relit **toutes** les méta-données du projet (v8.3.0, #448) :
+  conteneur ou pod, instantané git et état git rangé, milestones, dernière conversation, connexion claude, réglages
+  d'affichage et état du backend. Chaque étape finit `ok` (relue) ou `err` ; une valeur en cache n'est jamais présentée
+  comme `ok`. La consommation du compte n'est plus une étape : elle a son propre bouton. Un bandeau d'étapes en tête des
+  cartes montre l'avancement (`✓` fait, `⟳` en cours, `✕` erreur, `·` en attente) ; une étape en erreur affiche
+  « non relu : <cause> · relu il y a N » et reste affichée jusqu'à `×` ou au ⟳ suivant. L'étape GitHub passe par la
+  source partagée des milestones (#446), sans attendre la relecture de masse des projets.
+  - **Délai (P6)** : 30 s minimum entre deux ⟳ d'un même projet, pour toutes les étapes. Un ⟳ trop rapproché est refusé
+    sans lecture (`code:"recent"`, `retryIn` en secondes, `readAt`) ; le bouton et le menu sont grisés avec le décompte.
+    Un autre projet n'est pas bloqué. Les relectures de fond ne sont pas concernées.
+  - **Étapes** (mêmes identifiants en poste, serveur, conteneur et hôte) : `start`, `ctr`, `git`, `github`, `resume`,
+    `claude`, `display`. Les anciennes étapes `session`, `tpl` et `usage` sont retirées.
+  - **Quota GitHub** : un délai imposé par GitHub (403/429) rend l'étape `github` en `err` avec l'heure du prochain essai.
+  - Contrat complet : [`contracts/desktop-dispatch.md`](../../contracts/desktop-dispatch.md) (« `refreshProject` — réalignement »). Si `gh` est absent, non connecté, ou si le dépôt n'a
   pas de remote GitHub, l'étape est **verte** avec la raison affichée (cas sans objet, pas une panne) ; une vraie panne
   est **rouge** et affiche la cause renvoyée par `gh` (authentification, réseau, dépôt introuvable, limite d'API…). Rafraîchir ne retire pas
   l'onglet d'un projet ouvert.

@@ -2,6 +2,28 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261224] — v8.3.0 : backends k8s cohérents admin/utilisateur, lecture fiable de backends.json (#445)
+- **[CHANGED]** `desktop-dispatch.md` `refreshProject` (#448) : règle « tout relire » (jamais `ok` sur un cache), étapes `start`/`ctr`/`git`/`github`/`resume`/`claude`/`display` (`session`, `tpl`, `usage` retirés), `readAt` par étape, 30 s par projet (`code:"recent"` + `retryIn`), `refreshedAt` sur la ligne du projet, quota GitHub nommé.
+- **[CHANGED]** `desktop-dispatch.md` `refreshProject` (#448) : backend injoignable → évènement `refresh` avec `ctr` en `err` (`msg`, `readAt` si déjà relu), étapes suivantes `err`, `done:true` ; chaque étape finit `ok` ou `err`.
+- **[CHANGED]** `desktop-dispatch.md` `refreshProject` (#448) : réponse `ok:true` + `warning` quand des étapes finissent `err` (le détail reste dans l'évènement `refresh`).
+- **[ADDED]** `desktop-dispatch.md` : champ `retryIn` (secondes, durée relative, absent à 0) sur la ligne du projet, à côté de `refreshedAt` (#448).
+- **[NEW]** `milestones-cache.md` (#446) : fichier brut partagé `$CLAUDE_CONFIG_DIR/claude-launcher-cache/milestones/<owner>__<repo>.json` (schéma 1, fraîcheur 1,5 × 5 min, écriture atomique, `.err` et délai GitHub, relecture forcée par ⟳) ; mode serveur : source en mémoire par compte (espace + dépôt + empreinte du jeton) et reprise du fichier du panneau (P5).
+- **[CHANGED]** `companion-snapshot.md` §5 : champ `milestones` (contenu brut du fichier du dépôt du projet + mtime, lecture seule, ≤ 1 Mio, omis sinon).
+- **[CHANGED]** `milestones-cache.md` : `label_colors` ; `desktop-dispatch.md` « Carte Milestone » : `colors` (MsCard), `current` sur le lot/sous-lot en cours, `list` = milestones ouverts seulement, ≤ 100 (écarts E1/E2/E4/E5 du planner vs M1).
+- **[NEW]** `desktop-dispatch.md` « Carte Milestone » : `milestone.list` (arbre milestones → lots → sous-lots → états → issues, règles du panneau) ; **[CHANGED]** `readAgo` = âge de la donnée retenue, `source` ajouté.
+- **[REMOVED]** `milestones-v2.json` : lu en repli une version (8.3.x), puis effacé.
+
+- **[BREAKING]** `user-backends.md` §2 : un backend `k8s` propre exige `namespace` **et** `pvc` pour **toute** identité, **admin comprise** (avant : `pvc` facultatif, admin dispensé des contrôles de forme). Un fichier déjà posé qui ne les respecte pas est refusé **en bloc** (aucun backend propre chargé ; ceux de la plateforme restent) avec un message qui nomme le backend et le champ ; audit `backend.file.refused` une fois par cause. `volumes` ne remplace **pas** `pvc` (le message de `pvc` le dit quand le backend déclare `volumes`).
+- **[CHANGED]** `user-resources.md` §4.1 : `backends.json` absent = aucun réglage ; illisible / invalide = erreur nommée, démarrage refusé ; `userResourcesInfo.error` (optionnel) porte le texte. Lecture unique du fichier (backends et `defaults`).
+
+## [20261223] — v8.2.5 : changer l'uid d'exécution ne casse plus les projets (#444)
+
+- **[CHANGED]** `user-backends.md` §4 bis : `cl.companion.def` ne contient plus l'uid/gid. Un changement d'uid (Mes paramètres, backend) ne recrée plus le compagnon. **Les compagnons existants sont recréés une fois** à la mise à jour 8.2.4 → 8.2.5 (l'empreinte change), puis restent stables.
+- **[CHANGED]** Les opérations de fichiers du compagnon (lecture, écriture, cartes, instantané, ouverture, déplacement, conversion d'environnement) opèrent sous l'uid **appliqué à l'objet du projet** (`cl.uid`, RS4) et non l'uid désiré : un projet pas encore migré reste utilisable. Uid illisible : refus nommé (« utilisateur appliqué au conteneur illisible… »), jamais un repli. Objet absent : l'uid désiré.
+- **[CHANGED]** Les opérations d'identité du compagnon (`ClaudeCredPresent`, `ReadTeamConfig`, `FindProjectTeamNamed`, `ListProjects`, marqueurs d'état, nouvel essai des outils) s'exécutent sous l'uid **réel** du compagnon — celui de sa création (`CL_UID`/`CL_GID`), relu sur l'objet (label `cl.companion.uid` `<uid>-<gid>`, hors de l'empreinte `cl.companion.def`) —, ni l'uid désiré actuel ni celui du chart. Objet absent : l'uid désiré ; illisible : refus nommé (« utilisateur appliqué au conteneur illisible… »). Le nouvel essai des outils (`CL_UID`/`CL_GID`) suit la même source : tant que `.claude` est à l'ancien uid, la présence du jeton Claude n'apparaît plus « absente ».
+- **[ADDED]** Plafond de recréations automatiques `obsolete` : 3 par compagnon, **sans fenêtre de temps** (rien ne reprend seul) ; au-delà, état `error{kind: loop}` (compagnon en marche **utilisable**), audit `backend.companion.error` `kind=loop` une fois par série, plus aucune recréation automatique tant que la série dure ; « Recréer » ou une modification de configuration relance le décompte.
+- **[ADDED]** Audit `backend.companion.recreate` `cause=obsolete` : champs `old` (empreinte relue), `new` (calculée), `run_as` (uid:gid), `src` (`backend` | `user` | `platform`).
+
 ## [20261222b] — v8.2.4 : ressources et uid/gid hérités de l'utilisateur (#438)
 
 - **[CHANGED]** `user-resources.md` §3, §6.1 : un projet créé en 8.2.4 porte l'étiquette `cl.res=1` (hérite de tout) ; `res` n'est écrit qu'à la première valeur propre (et non `{"v":1}` à la création).

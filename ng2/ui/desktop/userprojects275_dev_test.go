@@ -34,7 +34,7 @@ case "$1" in
     n=$#; i=0
     for a in "$@"; do i=$((i+1)); [ $i -eq $((n-3)) ] && image="$a"; done
     echo "$name|created|$image|${labels#,}" >> "$S"; echo newid ;;
-  ps) case "$*" in *State*) cat "$S" ;; *) awk -F"|" '{print $1" "$4}' "$S" ;; esac ;;
+  ps) case "$*" in *State*) cat "$S" ;; *"--format {{.Names}}") awk -F"|" '{print $1}' "$S" ;; *) awk -F"|" '{print $1" "$4}' "$S" ;; esac ;;
   start) sed -i "s/^$2|created|/$2|running|/; s/^$2|exited|/$2|running|/" "$S" ;;
   stop) sed -i "s/^$2|running|/$2|exited|/" "$S" ;;
   inspect)
@@ -169,7 +169,8 @@ func TestUserProjets275Parcours(t *testing.T) {
 	}
 	// Purger : refusé tant que l'objet existe ; disparu → ligne « missing », puis purge de la trace seule
 	_ = os.WriteFile(filepath.Join(u.dir, "state"), nil, 0o644)
-	time.Sleep(10 * time.Millisecond)
+	defer userRefreshMin.set(10 * time.Millisecond)() // délai de 30 s entre deux ⟳ du même projet (#448) ramené à quelques ms
+	time.Sleep(30 * time.Millisecond)
 	if _, res, _ := u.call(t, "alice", "refreshProject", map[string]any{"path": "d/cat/proj"}); res["ok"] != false { // force la relecture
 		t.Errorf("F5 sur un projet disparu : %v", res)
 	}

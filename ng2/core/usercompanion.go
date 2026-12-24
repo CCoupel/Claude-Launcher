@@ -94,7 +94,7 @@ type CompanionState struct {
 
 // Usable : les lectures et écritures de fichiers sont possibles (en marche, ou git seul manquant).
 func (s CompanionState) Usable() bool {
-	return s.Kind == "running" || (s.Kind == "error" && s.ErrKind == "tools" && s.GitMissing)
+	return s.Kind == "running" || (s.Kind == "error" && s.ErrKind == "tools" && s.GitMissing) || (s.Kind == "error" && s.ErrKind == "loop") // loop (#444) : le compagnon en marche reste utilisable
 }
 
 // DeleteOK : la suppression est permise (compagnon utilisable ET git présent).
@@ -199,13 +199,13 @@ if [ -n "$pm" ]; then echo "prereq-missing:$pm" > "$K/prereq-missing"; chmod 064
 // companionToolsRetry : nouvel essai des outils standard dans le compagnon EN MARCHE (exec root, sans redémarrage) — même code que le démarrage.
 const companionToolsRetry = companionHead + UserToolsEssential + companionMarkWrite
 
-// companionDef : valeur du label cl.companion.def « <schéma>.<empreinte> » — image, schéma, uid/gid, sous-chemin monté <identité>/PROJETS, volume (docker) ou PVC et namespace (k8s) et
-// script. Ne dépend JAMAIS de la liste des projets : créer ou supprimer un projet ne recrée jamais le compagnon.
+// companionDef : valeur du label cl.companion.def « <schéma>.<empreinte> » — image, schéma, sous-chemin monté <identité>/PROJETS, volume (docker) ou PVC et namespace (k8s) et
+// script. Ne dépend JAMAIS de la liste des projets : créer ou supprimer un projet ne recrée jamais le compagnon. Ne dépend PLUS de l'uid/gid (#444) : le compagnon opère sous l'uid de chaque projet
+// (exec setpriv) ; un changement d'uid (Mes paramètres, backend) ne le recrée donc pas. CL_UID / CL_GID ne servent qu'au démarrage (propriétaire du dossier des marqueurs et de PROJETS) : figés à la création.
 func (e Engine) companionDef(image string) string {
-	uid, gid := e.B.runAs()
 	mount, _ := ProjectsSub(e.B.uid) // sous-chemin monté : <identité>/PROJETS
 	claude, _ := ClaudeSub(e.B.uid)  // + <identité>/.claude en lecture seule (#416) : recrée une fois les compagnons existants
-	parts := []string{strconv.Itoa(CompanionSchema), image, strconv.FormatInt(uid, 10), strconv.FormatInt(gid, 10), mount, claude + ":ro",
+	parts := []string{strconv.Itoa(CompanionSchema), image, mount, claude + ":ro",
 		e.B.Volume, e.B.PVC, e.B.Namespace, e.B.Type, companionScript, companionResources} // les ressources font partie de la définition : les changer recrée les compagnons
 	if p := e.companionPlacement(); p != "" { // placement (v8.2.0, #405) : seulement s'il est renseigné — sans placement, l'empreinte reste celle de 8.1.x (aucune recréation en masse)
 		parts = append(parts, p)
@@ -301,7 +301,7 @@ func (e Engine) companionK8sManifest(image string) ([]byte, error) {
 	}
 	obj := e.CompanionName()
 	uid, gid := e.B.runAs()
-	labels := map[string]string{CompanionLabel: "files", "cl.user": e.B.uid, "cl.backend": e.B.Name, "cl.ctr": obj, companionDef: e.companionDef(image)}
+	labels := map[string]string{CompanionLabel: "files", "cl.user": e.B.uid, "cl.backend": e.B.Name, "cl.ctr": obj, companionDef: e.companionDef(image), companionUIDLabel: strconv.FormatInt(uid, 10) + "-" + strconv.FormatInt(gid, 10)}
 	ctr := map[string]any{
 		"name": "main", "image": image, "command": []string{"sh", "-c", companionScript}, "workingDir": "/",
 		"env":          []map[string]string{{"name": "LANG", "value": "C.UTF-8"}, {"name": "CL_UID", "value": strconv.FormatInt(uid, 10)}, {"name": "CL_GID", "value": strconv.FormatInt(gid, 10)}},
@@ -358,7 +358,7 @@ func (e Engine) companionRunArgv(image string) ([]string, error) {
 	mntClaude := "type=volume,src=" + e.B.Volume + ",dst=" + companionClaudeMount + "," + opt + claudeSub + ",readonly" // .claude : lecture seule (#416)
 	return []string{"run", "-d", "--name", e.CompanionName(), "--restart", "unless-stopped",
 		"--label", CompanionLabel + "=files", "--label", "cl.user=" + e.B.uid, "--label", "cl.backend=" + e.B.Name,
-		"--label", companionDef + "=" + e.companionDef(image), "--label", "cl.image=" + image,
+		"--label", companionDef + "=" + e.companionDef(image), "--label", "cl.image=" + image, "--label", companionUIDLabel + "=" + strconv.FormatInt(uid, 10) + "-" + strconv.FormatInt(gid, 10),
 		"--mount", mnt, "--mount", mntClaude, "--workdir", "/",
 		"-e", "LANG=C.UTF-8", "-e", "CL_UID=" + strconv.FormatInt(uid, 10), "-e", "CL_GID=" + strconv.FormatInt(gid, 10),
 		"--cap-drop=ALL", "--cap-add=CHOWN", "--cap-add=DAC_OVERRIDE", "--cap-add=FOWNER", "--cap-add=SETUID", "--cap-add=SETGID",

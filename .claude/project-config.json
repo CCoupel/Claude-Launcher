@@ -19,7 +19,7 @@
     "file": "env-template.yaml",
     "updated": "2026-11-13"
   },
-  "version": "8.2.4",
+  "version": "8.3.0",
   "initialized_at": "2026-11-13T17:40:00Z",
   "initialized_from": "analysis",
   "template_version": {
@@ -27,7 +27,7 @@
     "commit": "ee438fd75e881e360882b65eaf3875bf5144e66b"
   },
   "src_dir": "ng2",
-  "version_file": "",
+  "version_file": ".claude/project-config.json",
   "stack": {
     "backend": {
       "language": "go",
@@ -142,7 +142,7 @@
           "target": "/share/MFS/ROOT/CLAUDE_PROJETS/claude-launcher-ng2"
         },
         "cluster_launcher": {
-          "description": "livrable « launcher du cluster » (v6.3.0) : image + chart Helm publiés par la CI au tag, procédure dans deploy.prod.md",
+          "description": "livrable « launcher du cluster » : image + chart Helm publiés par la CI au tag ; PROD v8 = claude-prod (claude-ng2 = ancienne PROD 7.2, ne jamais toucher), procédure dans deploy.prod.md",
           "publish": {
             "mode": "rebuild-ci",
             "trigger": "git-tag",
@@ -155,34 +155,37 @@
             "chart": "oci://ghcr.io/ccoupel/charts/claude-launcher",
             "values": [
               "deploy/helm/values-prod.yaml",
-              "PRIVATE/PROD/values-local.yaml"
+              "PRIVATE/PROD2/values-local.yaml"
             ],
-            "release": "claude-launcher",
-            "namespace": "claude-ng2",
-            "root": "/share/MFS/ROOT/CLAUDE_PROJETS"
+            "release": "claude-launcher-prod",
+            "namespace": "claude-prod",
+            "root": "/share/MFS/ROOT/CLAUDE/PROD"
           },
           "access": {
             "method": "kubeconfig",
             "credentials_env": [
               "PROD_KUBECONFIG"
             ],
-            "credentials_file": "PRIVATE/PROD/kubeconfig",
+            "credentials_file": "PRIVATE/GLOBAL/kubeconfig",
             "verified": {
               "status": "ok",
-              "at": "2026-11-24T16:20:16Z",
+              "at": "2026-12-24T13:20:33Z",
               "checks": [
-                "kubeconfig-admin",
-                "ns-claude-ng2",
-                "can-i-chart-objects",
-                "helm-release-6.8.1-deployed",
-                "pvc-secrets-bound",
+                "kubeconfig-global (repli : PRIVATE/PROD/kubeconfig = 403)",
+                "ns-claude-prod",
+                "can-i-get/list(pods,sts,ingress,certificate,pvc)",
+                "helm-release-claude-launcher-prod-rev10-v8.2.4-deployed",
+                "pod-3/3",
+                "pvc-claude-projects-prod-bound",
                 "clusterissuer-claude-launcher-ca-ready",
-                "certificate-ready",
                 "helm-lint-prod",
-                "ghcr-pull-public",
-                "gh-push-admin"
+                "helm-upgrade-dry-run-client",
+                "ghcr-pull-public(image+chart)",
+                "gh-push-admin",
+                "release-yml-tag-v*",
+                "ci-branch-vert-milestone-v8.3.0"
               ],
-              "note": "compte administrateur (risque accepté) ; PSA claude-ng2 laissé en privileged (décision utilisateur)"
+              "note": "compte administrateur (risque accepté) ; claude-ng2 jamais sondé"
             }
           }
         },

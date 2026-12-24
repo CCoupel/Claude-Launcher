@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"claude-launcher-ng2/core"
 )
 
 // GATE LOT-2 (#158) : l'étape GitHub du rafraîchissement.
@@ -26,31 +25,6 @@ func githubProject(t *testing.T, ghScript string) (a *App, r *recorder, path str
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	r = &recorder{}
 	return newApp(t, r.emit), r, path
-}
-
-// Cause probable : la relecture de TOUS les projets lancée par F5 occupe les 3 places de
-// core.MsSem ; la relecture forcée du projet sélectionné attendait derrière (jusqu'au délai
-// global de 30 s → « délai dépassé », étape rouge). Elle ne fait plus la queue.
-func TestForcedMilestoneReadDoesNotQueueBehindBulkRead(t *testing.T) {
-	a, _, path := githubProject(t, `echo '[]'`)
-	for i := 0; i < cap(core.MsSem); i++ { // la relecture de masse tient toutes les places
-		core.MsSem <- struct{}{}
-	}
-	defer func() {
-		for i := 0; i < cap(core.MsSem); i++ {
-			<-core.MsSem
-		}
-	}()
-	done := make(chan error, 1)
-	go func() { done <- a.fetchMilestone(path, true) }()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("fetchMilestone : %v", err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("la relecture forcée attend derrière la relecture de masse (core.MsSem)")
-	}
 }
 
 func githubStep(t *testing.T, r *recorder, a *App, path string) (state, msg string) {

@@ -128,6 +128,11 @@ Points de vigilance :
 Dans **Mes paramètres › Backends › + Ajouter** : nom (DNS-1123), type `k8s`, namespace, nom du PVC, puis collez le kubeconfig.
 « Enregistrer » envoie une seule requête. Si un contrôle échoue, rien n'est écrit et le champ fautif s'affiche en rouge.
 
+**v8.3.0 (#445)** : `namespace` **et** `pvc` sont obligatoires pour tout backend `k8s` propre, admin compris ; `volumes`
+ne remplace pas `pvc`. Un `backends.json` existant qui ne respecte pas la règle est refusé en entier : les backends propres
+sont désactivés (la plateforme reste disponible) jusqu'à correction, et le message nomme le backend et le champ.
+Contrat : [`contracts/user-backends.md`](../../contracts/user-backends.md) §2.
+
 ---
 
 ## 3. Docker et podman

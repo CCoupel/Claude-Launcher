@@ -95,6 +95,27 @@ func (e Engine) execUID(obj string) (uid, gid int64, ok bool) {
 	return u, g, true
 }
 
+// companionUID : uid:gid sous lequel le compagnon opère sur le dossier d'un projet (#444) = celui APPLIQUÉ à l'objet du projet (RS4), jamais l'uid désiré : un projet pas encore migré reste à
+// l'ancien uid jusqu'à son ouverture, et la garde du compagnon exige que le dossier appartienne à l'uid d'exécution. Objet absent (dossier sans conteneur) : rien n'est appliqué, l'uid désiré.
+// Lecture impossible : refus nommé (I1), jamais un repli sur l'uid désiré.
+func (e Engine) companionUID(cat, proj string) (uid, gid int64, err error) {
+	obj := e.ObjectName(cat, proj)
+	if u, g, ok := e.execUID(obj); ok {
+		return u, g, nil
+	}
+	if objs, lerr := e.listObjects(); lerr == nil {
+		found := false
+		for _, o := range objs {
+			found = found || o.Name == obj
+		}
+		if !found {
+			u, g := e.B.runAs()
+			return u, g, nil
+		}
+	}
+	return 0, 0, e.companionErr(errors.New(errUIDUnreadable))
+}
+
 // execUIDFallbackForTests : tests seulement (TestMain) — repli sur l'uid désiré quand aucun objet n'est lisible. Jamais vrai en production (I1).
 var execUIDFallbackForTests bool
 

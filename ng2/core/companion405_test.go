@@ -22,11 +22,12 @@ import (
 
 // def81x : l'empreinte telle que 8.1.x la calcule (formule copiée du code de 8.1.2 : aucun champ de placement). C'est la référence « inchangée » : si elle change sans placement,
 // TOUS les compagnons existants sont recréés à la mise à jour (risque majeur du plan).
+//
+// #444 (8.2.5) : l'uid/gid ne fait plus partie de l'empreinte (le compagnon opère sous l'uid de chaque projet) — une seule recréation à la mise à jour 8.2.4 → 8.2.5, puis stable quel que soit l'uid.
 func def81x(e Engine, image string) string {
-	uid, gid := e.B.runAs()
 	mount, _ := ProjectsSub(e.B.uid)
 	claude, _ := ClaudeSub(e.B.uid) // 8.2.1 (#416) : le montage .claude en lecture seule fait partie de la définition (une recréation à la mise à jour 8.2.0 → 8.2.1)
-	src := strings.Join([]string{strconv.Itoa(CompanionSchema), image, strconv.FormatInt(uid, 10), strconv.FormatInt(gid, 10), mount, claude + ":ro",
+	src := strings.Join([]string{strconv.Itoa(CompanionSchema), image, mount, claude + ":ro",
 		e.B.Volume, e.B.PVC, e.B.Namespace, e.B.Type, companionScript, companionResources}, "\x00")
 	h := sha256.Sum256([]byte(src))
 	return strconv.Itoa(CompanionSchema) + "." + hex.EncodeToString(h[:6])

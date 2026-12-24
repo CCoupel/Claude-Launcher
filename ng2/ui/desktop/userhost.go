@@ -593,8 +593,8 @@ func (u *userSpace) userOpenIO(backend, cat, nm string, io core.CtrOpenIO) (core
 	return io, ghNotes
 }
 
-// hostRefresh : F5 d'un projet de l'hôte — l'onglet dont la session tmux a disparu est retiré, l'état git est relu (borné : jamais bloquant), évènements `refresh` au format des
-// conteneurs (étapes start / ctr toujours « ok » : rien à démarrer sur l'hôte ; git ; done:true à la fin).
+// hostRefresh : ⟳ d'un projet de l'hôte — l'onglet dont la session tmux a disparu est retiré, puis les mêmes étapes que pour un conteneur (start et ctr « ok » : rien à démarrer sur l'hôte ;
+// git relu borné ; github, resume, claude, display relus), évènements `refresh` au même format ; done:true à la fin (#448).
 func (u *userSpace) hostRefresh(id, cat, name string) (any, error) {
 	dir, ok := u.hostProjectDir(core.HostBackendName, cat, name)
 	if !ok {
@@ -604,34 +604,44 @@ func (u *userSpace) hostRefresh(id, cat, name string) (any, error) {
 		u.invalidate()
 		return refusal("", "invalid", "projet introuvable sur le backend"), nil
 	}
-	st := []RefreshStep{{ID: "start", State: "ok"}, {ID: "ctr", State: "ok"}, {ID: "git", State: "run"}}
-	emit := func(done bool, msg string) {
-		if u.emit != nil {
-			u.emit("refresh", RefreshEvent{Path: id, Steps: append([]RefreshStep(nil), st...), Done: done, Msg: msg})
-		}
-	}
-	emit(false, "")
+	tr := u.newRefreshTrack(id)
+	tr.ok(stepStart, "")
+	tr.ok(stepCtr, "")
 	if t := u.term(id); t != nil && !hostSessionAlive(deskSocket(), hostSession(dir)) { // session tuée : l'onglet n'a plus d'objet
 		userHost{u}.removeTab(id, t)
 		t.detach()
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout.Get())
+	defer cancel()
+	tr.run(stepGit)
+	origin := ""
+	gitFailed := false
 	if f, ok := u.hostFiles(); ok {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		_, err := f.ReadCard(ctx, cat, name)
-		cancel()
+		rctx, rcancel := context.WithTimeout(ctx, 8*time.Second)
+		card, err := f.ReadCard(rctx, cat, name)
+		rcancel()
 		if err != nil {
-			st[2].State = "err"
-			emit(true, "état git non relu")
-			u.invalidate()
-			u.pushState()
-			return map[string]any{"ok": true, "started": false, "steps": []string{}, "warning": "état git non relu"}, nil
+			gitFailed = true
+			tr.err(stepGit, "état git non relu")
+		} else {
+			origin = card.Origin
 		}
 	}
-	st[2].State = "ok"
-	emit(true, "")
+	if !gitFailed {
+		tr.ok(stepGit, "")
+	}
+	// hôte : pas de réglages d'affichage rangés (state.json) — étape « ok »
+	u.metaSteps(ctx, tr, id, core.HostBackendName, origin, func() (time.Time, error) { return time.Time{}, nil })
+	errs := tr.finish("")
 	u.invalidate()
 	u.pushState()
-	return map[string]any{"ok": true, "started": false, "steps": []string{"state"}}, nil
+	res := map[string]any{"ok": true, "started": false, "steps": []string{"state"}}
+	if gitFailed {
+		res["warning"] = "état git non relu"
+	} else if errs > 0 {
+		res["warning"] = "certaines méta-données n'ont pas pu être relues"
+	}
+	return res, nil
 }
 
 // layoutAsk : organisation demandée pour le projet (en mémoire jusqu'à son écriture) ; rend le numéro du clic.

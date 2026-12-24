@@ -54,7 +54,10 @@ func (f companionFiles) Read(ctx context.Context, cat, proj, rel string) ([]byte
 	if err := f.E.companionUsable(ctx); err != nil {
 		return nil, err // un compagnon indisponible : refus nommé, jamais de lecture de repli dans le conteneur du projet
 	}
-	uid, gid := f.E.B.runAs()
+	uid, gid, uerr := f.E.companionUID(cat, proj)
+	if uerr != nil {
+		return nil, uerr
+	}
 	return f.E.CompanionReadFile(ctx, int(uid), int(gid), cat, proj, rel)
 }
 
@@ -67,7 +70,10 @@ func (f companionFiles) Write(ctx context.Context, cat, proj, rel string, conten
 		return err
 	}
 	defer unlock()
-	uid, gid := f.E.B.runAs()
+	uid, gid, uerr := f.E.companionUID(cat, proj)
+	if uerr != nil {
+		return uerr
+	}
 	return f.E.CompanionWriteFile(ctx, int(uid), int(gid), cat, proj, rel, content, expectSum)
 }
 

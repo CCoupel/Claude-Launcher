@@ -123,7 +123,7 @@ func s15Backend(t *testing.T, sp Identity, name string) (BackendConf, bool) {
 	return BackendConf{}, false
 }
 
-const s15K8sVault = "backends:\n  %s:\n    type: k8s\n    namespace: ns\n    kubeconfig: true\n"
+const s15K8sVault = "backends:\n  %s:\n    type: k8s\n    namespace: ns\n    pvc: pvc\n    kubeconfig: true\n"
 
 func s15Yaml(name string) string { return strings.Replace(s15K8sVault, "%s", name, 1) }
 
@@ -209,11 +209,11 @@ func TestS15DeclarationK8sSansKubeconfigRefusee(t *testing.T) {
 	s15Setup(t)
 	sp, _ := NewIdentity(s15Alice)
 	for name, content := range map[string]string{
-		"sans kubeconfig":         "backends:\n  k:\n    type: k8s\n    namespace: ns\n",
-		"kubeconfig: false":       "backends:\n  k:\n    type: k8s\n    namespace: ns\n    kubeconfig: false\n",
-		"kubeconfig vide":         "backends:\n  k:\n    type: k8s\n    namespace: ns\n    kubeconfig:\n",
-		"chemin local (poste)":    "backends:\n  k:\n    type: k8s\n    namespace: ns\n    kubeconfig: /etc/rancher/k3s/k3s.yaml\n",
-		"chemin du coffre commun": "backends:\n  k:\n    type: k8s\n    namespace: ns\n    kubeconfig: " + filepath.Join(os.Getenv(SecretsDirVar), "k8s-prod", "kubeconfig") + "\n",
+		"sans kubeconfig":         "backends:\n  k:\n    type: k8s\n    namespace: ns\n    pvc: pvc\n",
+		"kubeconfig: false":       "backends:\n  k:\n    type: k8s\n    namespace: ns\n    pvc: pvc\n    kubeconfig: false\n",
+		"kubeconfig vide":         "backends:\n  k:\n    type: k8s\n    namespace: ns\n    pvc: pvc\n    kubeconfig:\n",
+		"chemin local (poste)":    "backends:\n  k:\n    type: k8s\n    namespace: ns\n    pvc: pvc\n    kubeconfig: /etc/rancher/k3s/k3s.yaml\n",
+		"chemin du coffre commun": "backends:\n  k:\n    type: k8s\n    namespace: ns\n    pvc: pvc\n    kubeconfig: " + filepath.Join(os.Getenv(SecretsDirVar), "k8s-prod", "kubeconfig") + "\n",
 	} {
 		ps := sp.ValidateBackends([]byte(content))
 		if !HasErrors(ps) {

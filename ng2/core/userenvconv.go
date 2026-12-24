@@ -35,7 +35,10 @@ func (e Engine) ConvertUserEnv(key []byte, cat, name string) {
 	if e.companionUsable(ctx) != nil {
 		return
 	}
-	uid, gid := e.B.runAs()
+	uid, gid, uerr := e.companionUID(cat, name)
+	if uerr != nil {
+		return
+	}
 	changed := false
 	for base, yb := range todo {
 		var verr error

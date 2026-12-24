@@ -23,13 +23,16 @@ func resSetJSON(s core.ResSet) map[string]any {
 }
 
 func (u *userSpace) userResourcesInfo() (any, error) {
-	bs, err := u.sp.LoadBackends()
-	if err != nil {
-		return nil, err
-	}
+	bs, ur, ownErr, err := u.loadBackendsRes() // une seule lecture : backends et niveau U
 	out := map[string]any{}
 	defs := map[string]any{}
-	if ur := u.sp.LoadUserRes(); ur != nil {
+	switch { // #445 : fichier refusé ou illisible — la boîte l'affiche (error), sans planter ; refus en bloc : aucun backend propre
+	case err != nil:
+		out["error"] = err.Error()
+	case ownErr != nil:
+		out["error"] = ownErr.Error()
+	}
+	if ur != nil {
 		if len(resSetJSON(ur.Set)) > 0 {
 			defs["resources"] = resSetJSON(ur.Set)
 		}

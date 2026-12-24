@@ -196,9 +196,14 @@ func TestUserMilestones281CachedPerProject(t *testing.T) {
 	if n.Load() != 1 {
 		t.Errorf("%d lectures REST, attendu 1 (cache par projet)", n.Load())
 	}
-	// un autre projet : sa propre lecture
+	// un autre projet du MÊME dépôt : même source partagée (#446), aucune lecture de plus
 	ms281Wait(t, u, "cat/q", "https://github.com/o/r")
+	if n.Load() != 1 {
+		t.Errorf("%d lectures après un second projet du même dépôt, attendu 1 (source partagée)", n.Load())
+	}
+	// un autre dépôt : sa propre lecture
+	ms281Wait(t, u, "cat/q", "https://github.com/o/autre")
 	if n.Load() != 2 {
-		t.Errorf("%d lectures après un second projet, attendu 2", n.Load())
+		t.Errorf("%d lectures après un autre dépôt, attendu 2", n.Load())
 	}
 }

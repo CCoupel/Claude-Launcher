@@ -51,4 +51,3 @@ type CtrOpenIO struct {
 	// ses règles (UserStartCommandResume) ; nil : démarrage ordinaire de Start
 	Resume *Config
 }
-

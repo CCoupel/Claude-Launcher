@@ -240,3 +240,5 @@ silence : il est **décrit** puis **ajouté à l'environnement de bootstrap** po
 - **Commits** : `type(scope): message` — types : `feat`, `fix`, `docs`, `refactor`, `test`, `chore`
 - **Tags** : `vX.Y.Z` — la CI patche et publie la release automatiquement
 - **Jamais de travail direct sur `main`** — la branche milestone n'y est mergée qu'au déploiement PROD
+- **Jamais de commit après un tag de release** — une correction post-release passe par un hotfix (un problème par
+  hotfix), jamais par un commit ajouté sur une branche déjà taguée (RETEX v8.1.x : commits post-release sur `milestone/v8.1.0`)

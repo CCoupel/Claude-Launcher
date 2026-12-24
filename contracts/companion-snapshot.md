@@ -29,3 +29,11 @@ Le détail et la carte d'un projet de conteneur lisaient la configuration, les a
 - **Invalidation** : écriture d'un compagnon d'agent (`teamAgentSet`), écriture de Réglages (`projectApply`), ouverture, fermeture, création, suppression (`invalidate()` de l'utilisateur).
 - **Échec** : dernier instantané rendu avec `stale = true` ; jamais lu : l'erreur.
 - Hors périmètre (LOT-2.2) : TTL team 5 s, config de team, fusion unique.
+
+## 5. Champ `milestones` **[CHANGED]** (v8.3.0, #446 — P5)
+`ProjectSnapshot` ajoute `Milestones []byte` : contenu **brut** de `$CLAUDE_CONFIG_DIR/claude-launcher-cache/milestones/<owner>__<repo>.json` (`milestones-cache.md`), `<owner>/<repo>` = dépôt du projet (origine git du projet, `github.com` seulement), avec son **mtime** (`MilestonesMtime`, secondes Unix).
+- Lu sur le montage `.claude` **en lecture seule**, ordinaire, **ni lien**, `realpath` sous le dossier `claude-launcher-cache/milestones/`, **≤ 1 Mio** ; nom `<owner>__<repo>.json` validé (aucun autre fichier de `.claude` n'est lu : **jamais** `.credentials.json`).
+- Absent, trop gros, irrégulier ou origine non GitHub : champ **omis**, **jamais** une erreur de l'instantané. Même cache (60 s) que le reste de l'instantané ; protocole : bloc `@@F` supplémentaire (chemin fixe de la liste), mêmes gardes.
+- Le compagnon d'une identité ne voit que le `.claude` de cette identité (#416) : aucune lecture d'un autre compte.
+- Le launcher valide le contenu (schéma, `repo`, fraîcheur, bornes) avant de le retenir (`milestones-cache.md` §8).
+

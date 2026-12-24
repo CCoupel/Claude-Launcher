@@ -85,6 +85,15 @@ ouverture en conteneur, attache en mode contrôle, saisie dans le leader, fermet
 - **Attentes** : sur un événement, ou à échéance avec le dernier état dans le message d'échec. **Aucun `sleep` fixe.**
 - **Avant tout DONE dev** : dans `ng2/`, `GOOS=windows go vet ./...` puis `go test -race -count=1 ./...` complets (pas
   seulement les paquets touchés). La CI Windows ne se voit pas en local : ce contrôle est le seul filet avant la CI.
+- **Délai des suites lourdes** : la suite `ui/desktop` sous `-race` dépasse 10 min ; lancer avec `-timeout 45m` au minimum
+  (RETEX v8.3.0), sinon le run est tué sans résultat.
+- **RED séparé** : un test écrit avant le code est vu rouge, avec son message d'échec, avant le correctif. Certains lots
+  de la v8.2.1 n'avaient pas ce RED séparé (RETEX v8.2.1).
+- **Sonde discriminante** : une sonde doit échouer sur le comportement fautif avant le correctif. En v8.2.1, des sondes
+  ne discriminaient pas et ont dû être renforcées après coup.
+- **QA Chrome et QUALIF** : une QA Chrome exige un projet template dans l'espace testé, sinon elle est N/T (RETEX v8.2.1).
+  Une QUALIF peut masquer un bug d'état : l'espace de test doit avoir des projets et un `backends.yaml` plateforme comme
+  la PROD (RETEX v8.1.x : le bug d'un flux admin n'apparaissait pas en QUALIF).
 - **Aucun test n'atteint un service externe réel** (garde CI `DisableExternalNetworkForTests`) ; les serveurs tmux de test
   sont tués et leur socket supprimé ; chemins de socket courts.
 - **Garde de `scripts/ci.sh` fail-closed avec canari** : un contrôle qui ne voit rien doit échouer, pas passer. Limites

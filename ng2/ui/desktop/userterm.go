@@ -470,7 +470,7 @@ func (u *userSpace) colorOfID(id string) string {
 
 // hostProjectDir : dossier réel d'un projet du backend local « host » de cette instance (hors cluster, identité du poste), s'il existe.
 func (u *userSpace) hostProjectDir(bn, cat, name string) (string, bool) {
-	bs, err := u.sp.LoadBackends()
+	bs, err := u.loadBackends()
 	if err != nil {
 		return "", false
 	}
