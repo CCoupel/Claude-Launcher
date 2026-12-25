@@ -9,6 +9,7 @@ import (
 )
 
 // Instantanés du profil base (CS4). CL_UPDATE_GOLDEN=1 les régénère : à ne faire QUE sur du code v8.2.3 (sans #436) — jamais pour faire passer un test rouge.
+// Exception #440 : le script de démarrage embarqué (et l'annotation cl.boot, son empreinte) se régénère à chaque changement VOULU du script ; le diff doit se limiter à ces lignes.
 
 func csGolden(t *testing.T, name string, got string) {
 	t.Helper()
