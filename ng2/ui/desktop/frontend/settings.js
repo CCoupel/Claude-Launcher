@@ -1347,10 +1347,10 @@ function stPageDefaults(p) {
 // hubs.<machine> de backends.yaml) et écrits par configApply, chacun avec son
 // brouillon, sa date, son résultat : même comportement que backends.yaml.
 // #450 : deux documents config.conf. `conf` (« Mes paramètres › Launcher ») = le `conf` de l'identité, pour l'admin comme pour l'utilisateur (règle
-// unique) : aucun `scope`. `plat` (« Administration › Plateforme ») = le config.conf de la plateforme : `scope: 'platform'` (contrat desktop-dispatch).
-const DOCS = { conf: { kind: 'config.conf', pages: ['launcher'] }, plat: { kind: 'config.conf', scope: 'platform', pages: ['plateforme'] }, env: { kind: 'env.yaml', pages: ['conteneurs'] }, hub: { kind: 'hub', pages: ['poste', 'maquettes', 'web'] } };
+// unique) : `space: 'me'`. `plat` (« Administration › Plateforme ») = le config.conf de la plateforme : aucun `space` (contrat desktop-dispatch, v8.4.0).
+const DOCS = { conf: { kind: 'config.conf', space: 'me', pages: ['launcher'] }, plat: { kind: 'config.conf', pages: ['plateforme'] }, env: { kind: 'env.yaml', pages: ['conteneurs'] }, hub: { kind: 'hub', pages: ['poste', 'maquettes', 'web'] } };
 const HUB_EFF = ['browser_paths', 'browser_server', 'browser_device', 'desktop_web']; // clés des rubriques « Serveur de maquettes » / « Interface web » : résolues par le Go (model.resolved)
-const docArgs = (id) => (DOCS[id].scope ? { kind: DOCS[id].kind, scope: DOCS[id].scope } : { kind: DOCS[id].kind });
+const docArgs = (id) => (DOCS[id].space ? { kind: DOCS[id].kind, space: DOCS[id].space } : { kind: DOCS[id].kind });
 const isConfDoc = (id) => !!DOCS[id] && DOCS[id].kind === 'config.conf';
 const docOfPage = () => Object.keys(DOCS).find((k) => DOCS[k].pages.includes(ST.page)) || '';
 
