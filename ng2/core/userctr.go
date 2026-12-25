@@ -496,6 +496,11 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 			notes = append(notes, "variables d'environnement non transmises à la session ouverte : "+ScrubMessage(err.Error()))
 		}
 	}
+	if existing { // #450 : une case décochée (souris, teams) ne laisse pas sa variable dans la session déjà ouverte
+		if gone := e.userDropStaleSessionEnv(obj, t.SessionEnv); len(gone) > 0 {
+			notes = append(notes, strings.Join(gone, ", ")+" retirée de la session (réglage décoché) : les nouveaux panes et teammates en tiennent compte ; redémarre claude (/exit puis relance) pour le claude déjà lancé")
+		}
+	}
 	if existing {
 		if n := e.legacyArgvNotice(obj); n != "" { // créée avant le correctif : ses jetons sont dans l'argv du serveur tmux jusqu'à sa fermeture
 			notes = append(notes, n)
