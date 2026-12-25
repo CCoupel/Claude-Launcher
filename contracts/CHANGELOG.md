@@ -4,7 +4,7 @@
 
 ## [20261225] — v8.4.0 : réglages personnels d'un compte admin (#450)
 
-- **[CHANGED]** `desktop-dispatch.md` « réglages personnels d'un compte admin » : `configOpen/Validate/Save/Model/Apply` acceptent `space: "me"` ; pour `kind` `config.conf` / `env.yaml`, un admin (hors identité du poste) est alors servi par l'instance de SON identité (`config.json › conf`), comme un utilisateur. Sans `space` : inchangé (page Plateforme, coque). Pas de BREAKING : un client sans `space` garde l'ancien comportement ; l'écran « Mes paramètres › Launcher » du client web passe à `space: "me"` (écrit désormais dans le `conf` de l'identité, que lisent les projets, au lieu du `config.conf` de la plateforme).
+- **[CHANGED]** `desktop-dispatch.md` « réglages personnels d'un compte admin » : `configOpen/Validate/Save/Model/Apply` acceptent `space: "me"` ; pour `kind` `config.conf` / `env.yaml`, un admin (hors identité du poste) est alors servi par l'instance de SON identité (`config.json › conf`), comme un utilisateur. Sans `space` : inchangé (page Plateforme, coque). `secretReveal` suit la même règle (avec `space:"me"`, jamais la valeur masquée de la plateforme). Pas de BREAKING : un client sans `space` garde l'ancien comportement ; l'écran « Mes paramètres › Launcher » du client web passe à `space: "me"` (écrit désormais dans le `conf` de l'identité, que lisent les projets, au lieu du `config.conf` de la plateforme).
 
 ## [20261224b] — v8.4.0 : visibilité forcée d'un teammate (#455), modèle et effort par défaut (#451)
 

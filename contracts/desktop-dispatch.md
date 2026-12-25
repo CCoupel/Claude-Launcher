@@ -1802,7 +1802,7 @@ lancement se règlent comme ceux de tout utilisateur, dans **le `config.json ›
   - `space` absent (page « Plateforme ») : inchangé — l'admin édite le `config.conf` / `env.yaml` de la **plateforme** par la coque ; un utilisateur reste toujours
     servi par son instance.
   - **Limite connue (hors périmètre v8.4.0)** : l'identité **du poste** (mode poste, hub tmux et fenêtre natifs) garde la coque pour `config.conf` : ses projets natifs lisent ce fichier ; écart à la règle unique, à traiter dans un milestone ultérieur.
-  - Autre limite connue : `secretReveal` n'est pas routé (reste servi par la coque, donc par le `config.conf` de la plateforme).
+  - `secretReveal` suit la même règle : avec `space:"me"` (`config.conf` / `env.yaml`), un admin est servi par l'instance de son identité, qui ne révèle aucune valeur (son jeton GitHub est dans son coffre, §8) : refus, jamais la valeur masquée de la plateforme. Sans `space` : coque, `GITHUB_TOKEN` de la plateforme, inchangé.
   - `kind` autre que `backends.yaml`, `config.conf`, `env.yaml` : `space` sans effet (coque).
 - Un client qui n'envoie pas `space` garde l'ancien comportement : aucune rupture de la forme des appels. Le client web envoie `space: "me"` depuis les pages
   personnelles (dev-frontend).

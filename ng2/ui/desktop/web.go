@@ -231,7 +231,7 @@ func backendsScreen(sp core.Identity, method string, args json.RawMessage) bool 
 		}
 		_, platform := sp.BackendScope(name)
 		return !platform
-	case "configOpen", "configValidate", "configSave", "configModel", "configApply":
+	case "configOpen", "configValidate", "configSave", "configModel", "configApply", "secretReveal": // secretReveal : même routage — jamais la valeur masquée de la PLATEFORME pour un réglage de l'identité
 		var in struct{ Kind, Space string }
 		if json.Unmarshal(args, &in) != nil {
 			return false
@@ -239,7 +239,11 @@ func backendsScreen(sp core.Identity, method string, args json.RawMessage) bool 
 		k := core.ConfigKind(in.Kind)
 		// #450 : « Mes paramètres › Launcher » (space: "me") d'un compte admin = ses réglages d'IDENTITÉ (config.json › conf, env.yaml commun), comme pour un utilisateur — c'est ce que
 		// lisent ses projets. Sans `space` (page « Plateforme ») : le config.conf de la plateforme, par la coque. Identité du poste : inchangé (ses projets natifs lisent le config.conf).
-		return k == core.ConfBackends || (in.Space == "me" && userKindServed(k) && sp.ID != core.StationIdentity().ID)
+		me := in.Space == "me" && userKindServed(k) && sp.ID != core.StationIdentity().ID
+		if method == "secretReveal" {
+			return me
+		}
+		return k == core.ConfBackends || me
 	}
 	return false
 }
