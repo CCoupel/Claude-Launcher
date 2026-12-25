@@ -720,6 +720,12 @@ func binaryBytes(data string) string {
 	return string(b)
 }
 
+// activityRearranges : un changement de signature d'activité des teammates remet-il la team en page ? Oui, sauf si l'utilisateur a glissé une bordure
+// (userSized, #450) : sa géométrie n'est pas défaite par la simple activité ; toute mise en page voulue (arrangeWith) le remet à faux.
+func activityRearranges(sig, prev string, userSized bool) bool {
+	return sig != prev && !userSized
+}
+
 // resizePane : bordure entre deux panes glissée dans l'interface (#135),
 // comme la souris dans la coque : nouvelle largeur (axis « x ») ou hauteur
 // (« y ») du pane, en cellules.
@@ -730,8 +736,8 @@ func (t *projTerm) resizePane(pane, axis string, n int) {
 	if c == nil || ro || pane == "" || n < 1 || (axis != "x" && axis != "y") {
 		return
 	}
+	t.userSized.Store(true) // avant l'envoi : un tour du surveillant entre les deux ne doit pas remettre en page
 	_ = c.Send("resize-pane", "-t", pane, "-"+axis, strconv.Itoa(n))
-	t.userSized.Store(true)
 	t.poke()
 }
 
@@ -1085,11 +1091,11 @@ func (t *projTerm) tick(fast bool) {
 	if tc != nil {
 		sig := core.ActiveSignature(*tc)
 		busy = sig != ""
-		if !ro && !fast && sig != t.watch.prevSig {
+		if !ro && !fast && activityRearranges(sig, t.watch.prevSig, t.userSized.Load()) {
 			t.watch.prevSig = sig
-			if !t.userSized.Load() { // #450 : le redimensionnement manuel d'une bordure n'est pas défait par la simple activité des teammates
-				arrange()
-			}
+			arrange()
+		} else if !ro && !fast && sig != t.watch.prevSig { // signature notée même sans mise en page : un seul changement d'activité par bordure glissée
+			t.watch.prevSig = sig
 		}
 	}
 	// panes cachés (#136) : recensement unique (fenêtre + réserve) pour la carte

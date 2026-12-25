@@ -350,3 +350,22 @@ func TestResizePaneMemoriseLeRedimensionnementManuel450(t *testing.T) {
 		t.Error("une mise en page voulue doit remettre le drapeau à zéro")
 	}
 }
+
+// #450 : la garde du tick d'activité — userSized posé : pas de mise en page ; à zéro : mise en page ; signature inchangée : jamais.
+func TestActiviteRemetEnPageSaufBordureGlissee450(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		sig, prev string
+		userSized bool
+		wantRearr bool
+	}{
+		{"activité changée, rien glissé", "a", "b", false, true},
+		{"activité changée, bordure glissée", "a", "b", true, false},
+		{"activité inchangée", "a", "a", false, false},
+		{"activité inchangée, bordure glissée", "a", "a", true, false},
+	} {
+		if got := activityRearranges(c.sig, c.prev, c.userSized); got != c.wantRearr {
+			t.Errorf("%s : %v, attendu %v", c.name, got, c.wantRearr)
+		}
+	}
+}
