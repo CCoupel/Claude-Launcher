@@ -192,8 +192,23 @@ func TestSeedDataModes(t *testing.T) {
 // (resize-pane), et le pane redimensionné est recapturé (le terminal de
 // l'interface replierait ses lignes autrement que tmux) ; la souris X10
 // (onBinary) passe octet pour octet ; l'interface relaie bordures et souris.
+//
+// #450 : la bordure leader↔teammate se glisse dans les DEUX organisations
+// (leader en haut = « top », leader à gauche = « left ») ; l'axe attendu est
+// vérifié pour que chaque sous-test couvre bien son organisation.
 func TestPaneBorderDragAndMouse(t *testing.T) {
+	for _, c := range []struct{ layout, axis string }{{"top", "y"}, {"left", "x"}} {
+		t.Run(c.layout, func(t *testing.T) { paneBorderDragAndMouse(t, c.layout, c.axis) })
+	}
+}
+
+func paneBorderDragAndMouse(t *testing.T, layout, wantAxis string) {
 	h := openPanel(t)
+	if layout != "top" { // « top » est le défaut du poste de test
+		if res := dispatchJSON(t, h.a, "projectApply", map[string]any{"path": h.path, "layout": layout}); res["ok"] != true {
+			t.Fatalf("projectApply %s : %v", layout, res)
+		}
+	}
 	leader := h.pt.lastLayout().Leader
 	h.tm("split-window", "-h", "-d", "-t", leader, "exec cat")
 	end := time.Now().Add(30 * time.Second)
@@ -204,10 +219,16 @@ func TestPaneBorderDragAndMouse(t *testing.T) {
 		t.Fatal("second pane absent de la mise en page")
 	}
 	settle(t) // le surveillant a remis en page le nouveau pane : sa remise en page ne passe pas après le resize
+	if got := strings.TrimSpace(h.tm("display", "-p", "-t", leader, "#{pane_at_right}")); (layout == "left") == (got == "1") {
+		t.Fatalf("organisation %s non appliquée : pane_at_right du leader = %s", layout, got)
+	}
 	w0, _ := strconv.Atoi(strings.TrimSpace(h.tm("display", "-p", "-t", leader, "#{pane_width}")))
 	axis := "x"
 	if strings.TrimSpace(h.tm("display", "-p", "-t", leader, "#{pane_at_right}")) == "1" {
 		axis = "y" // l'un sous l'autre (mise en page du launcher)
+	}
+	if axis != wantAxis {
+		t.Fatalf("organisation %s : axe %s, attendu %s", layout, axis, wantAxis)
 	}
 	want := 20
 	f := "#{pane_width}"
