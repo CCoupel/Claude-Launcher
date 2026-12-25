@@ -3256,8 +3256,8 @@ async function ceFiles(project) {
   return r;
 }
 
-async function configEditor(project, kind) {
-  CE.project = project || ''; CE.fromPage = '';
+async function configEditor(project, kind, space) {
+  CE.project = project || ''; CE.fromPage = ''; CE.space = space || ''; // #450 : `space:"me"` seulement pour les pages personnelles (config.conf, env.yaml)
   CE.files = await ceFiles(CE.project);
   openModal((b) => {
     b.classList.add('wide');
@@ -3290,8 +3290,9 @@ function ceRenderList() {
   }
 }
 
+const ceSp = (a) => (CE.space && !a.path && (a.kind === 'config.conf' || a.kind === 'env.yaml') ? Object.assign(a, { space: CE.space }) : a);
 async function ceOpen(kind) {
-  const d = await call('configOpen', { kind, path: CE.project });
+  const d = await call('configOpen', ceSp({ kind, path: CE.project }));
   CE.doc = d; CE.dirty = false;
   CE.lock = envLock((S.snap.rows || []).find((x) => x.path === CE.project), d.kind, d); // #216 : projet ouvert = lecture seule
   ceRenderList();
@@ -3369,7 +3370,7 @@ function ceGoto(line) {
 
 async function ceValidate() {
   const ta = $('cetext'); if (!ta || !CE.doc) return;
-  const r = await call('configValidate', { kind: CE.doc.kind, path: CE.project, content: ta.value });
+  const r = await call('configValidate', ceSp({ kind: CE.doc.kind, path: CE.project, content: ta.value }));
   ceProblems(r.problems || []);
   const m = $('cemerged'); if (m && r.merged != null) m.textContent = r.merged;
 }
@@ -3377,7 +3378,7 @@ async function ceValidate() {
 async function ceSave(force) {
   const ta = $('cetext'); if (!ta || !CE.doc) return;
   if ($('cesave').disabled) return;
-  const r = await call('configSave', { kind: CE.doc.kind, path: CE.project, content: ta.value, mtime: CE.doc.mtime });
+  const r = await call('configSave', ceSp({ kind: CE.doc.kind, path: CE.project, content: ta.value, mtime: CE.doc.mtime }));
   if (r && r.ok === false) { $('cestatus').textContent = ''; $('cestatus').append(el('span', 't-red pre', '✗ ' + (envRefusal(r) || 'enregistrement refusé') + '\nRien n\'est enregistré.')); return; } // refus serveur : autre launcher, conteneur actif…
   if (r.invalid) { ceProblems(r.problems || []); $('cestatus').textContent = 'Erreurs : rien n\'est enregistré.'; return; }
   if (r.conflict) {

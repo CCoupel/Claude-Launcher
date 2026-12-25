@@ -40,11 +40,11 @@ const hubModel_unused = { hub: 'PC1', present: true, goos: 'linux', effective: {
 const confModel = { groups: [{ id: 'claude', label: 'Claude Code' }, { id: 'projets', label: 'Projets' }], unrecognized: [], settings: [
   { key: 'CLAUDE_DISABLE_MOUSE', label: 'Souris', group: 'claude', type: 'bool', editable: true, set: false, value: '', default: '', help: '' },
   { key: 'GITHUB_DIR', label: 'Dossier des projets', group: 'projets', type: 'string', editable: true, set: false, value: '', default: '', help: '' }] };
-const mkDoc = (id) => { const r = REAL[id]; return { loading: false, model: r.model, path: r.path, mtime: r.mtime, exists: r.exists, problems: r.problems || [], d: docDraftOf(id, r.model), o: docDraftOf(id, r.model), res: null }; };
+const mkDoc = (id, src) => { const r = REAL[src || id]; return { loading: false, model: r.model, path: r.path, mtime: r.mtime, exists: r.exists, problems: r.problems || [], d: docDraftOf(id, r.model), o: docDraftOf(id, r.model), res: null }; };
 // état d'une fenêtre admin ouverte : documents chargés, modèle de backends relu
 const setup = (admin) => {
   ctx.whoSpace = admin ? ADMIN : { admin: false, login: 'alice', backends: [] };
-  Object.assign(ST, { on: true, loading: false, page: 'backends', space: 'me', project: '', docs: { conf: mkDoc('conf'), env: mkDoc('env'), hub: mkDoc('hub') },
+  Object.assign(ST, { on: true, loading: false, page: 'backends', space: 'me', project: '', docs: { conf: mkDoc('conf'), plat: mkDoc('plat', 'conf'), env: mkDoc('env'), hub: mkDoc('hub') },
     draft: { backends: [], pools: [], defaults: {}, images: [] }, orig: { backends: [], pools: [], defaults: {}, images: [] }, sel: { backend: 0, pool: 0 }, states: {}, load: {}, loadProblems: [], result: null });
   byId.strail = new N('div'); byId.stspaces = new N('div'); byId.stpg = new N('div'); byId.stfoot = new N('div'); byId.stpath = new N('span');
 };

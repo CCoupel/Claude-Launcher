@@ -318,8 +318,7 @@ function stRenderFoot() {
     left.appendChild(el('span', 't-green', '✓ valide'));
     if (!ch.length) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé sans raison affichée
   }
-  const txt = el('button', 'btn', 'Éditer en JSON'); txt.onclick = () => stText(ST_KIND[ST.page]);
-  if (stAdmin() && ST.page === 'launcher') { txt.disabled = true; txt.title = 'Le JSON de config.conf est celui de la plateforme : il se modifie depuis Administration › Plateforme'; } // #450 : l'éditeur ne vise que le fichier de la plateforme
+  const txt = el('button', 'btn', 'Éditer en JSON'); txt.onclick = () => stText(ST_KIND[ST.page], (DOCS[docOfPage()] || {}).space);
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
   save.disabled = !ch.length || errs > 0 || !ST.draft || !stEditable();
@@ -407,13 +406,13 @@ async function stSave() {
   stPoll();
 }
 
-async function stText(kind) {
+async function stText(kind, space) {
   if (stDirty() && !confirm('Abandonner les modifications non enregistrées de cette fenêtre ?')) return;
   const project = ST.project, from = ST.page;
   // l'éditeur peut être indisponible dans cet espace : message propre dans la fenêtre des réglages, jamais d'exception ni de fenêtre perdue
   try { await call('configFiles', { path: project || '' }); } catch (e) { flash('⚠ Éditeur JSON : ' + stErrText(e)); return; }
   stClose(true);
-  try { await configEditor(project, kind || ''); } catch (e) { flash('⚠ Éditeur JSON : ' + stErrText(e)); await openSettings(project, from); return; } // fenêtre des réglages rouverte : jamais perdue
+  try { await configEditor(project, kind || '', space); } catch (e) { flash('⚠ Éditeur JSON : ' + stErrText(e)); await openSettings(project, from); return; } // fenêtre des réglages rouverte : jamais perdue
   CE.fromPage = from; // retour « ← Réglages » sur la rubrique d'où l'on vient
 }
 
@@ -1348,7 +1347,7 @@ function stPageDefaults(p) {
 // brouillon, sa date, son résultat : même comportement que backends.yaml.
 // #450 : deux documents config.conf. `conf` (« Mes paramètres › Launcher ») = le `conf` de l'identité, pour l'admin comme pour l'utilisateur (règle
 // unique) : `space: 'me'`. `plat` (« Administration › Plateforme ») = le config.conf de la plateforme : aucun `space` (contrat desktop-dispatch, v8.4.0).
-const DOCS = { conf: { kind: 'config.conf', space: 'me', pages: ['launcher'] }, plat: { kind: 'config.conf', pages: ['plateforme'] }, env: { kind: 'env.yaml', pages: ['conteneurs'] }, hub: { kind: 'hub', pages: ['poste', 'maquettes', 'web'] } };
+const DOCS = { conf: { kind: 'config.conf', space: 'me', pages: ['launcher'] }, plat: { kind: 'config.conf', pages: ['plateforme'] }, env: { kind: 'env.yaml', space: 'me', pages: ['conteneurs'] }, hub: { kind: 'hub', pages: ['poste', 'maquettes', 'web'] } };
 const HUB_EFF = ['browser_paths', 'browser_server', 'browser_device', 'desktop_web']; // clés des rubriques « Serveur de maquettes » / « Interface web » : résolues par le Go (model.resolved)
 const docArgs = (id) => (DOCS[id].space ? { kind: DOCS[id].kind, space: DOCS[id].space } : { kind: DOCS[id].kind });
 const isConfDoc = (id) => !!DOCS[id] && DOCS[id].kind === 'config.conf';
@@ -1641,8 +1640,7 @@ function docFoot(f, id) {
     if (res.warn) left.appendChild(el('span', 't-orange', ' ⚠ ' + res.warn)); // enregistré avec avertissement (ex. backend injoignable)
   } else if (D.loading) left.appendChild(el('span', 'dim', 'Chargement…'));
   else left.appendChild(el('span', 't-green', '✓ valide'));
-  const txt = el('button', 'btn', 'Éditer en JSON'); txt.onclick = () => stText(ST_KIND[ST.page]);
-  if (stAdmin() && ST.page === 'launcher') { txt.disabled = true; txt.title = 'Le JSON de config.conf est celui de la plateforme : il se modifie depuis Administration › Plateforme'; } // #450 : l'éditeur ne vise que le fichier de la plateforme
+  const txt = el('button', 'btn', 'Éditer en JSON'); txt.onclick = () => stText(ST_KIND[ST.page], (DOCS[docOfPage()] || {}).space);
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
   const n = docChanges(id).length;
