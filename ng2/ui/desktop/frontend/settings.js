@@ -112,7 +112,7 @@ async function openSettings(project, page, focus) {
     if (!ST.draft) { stText('backends.yaml'); return; }
     stRender();
   });
-  for (const id of Object.keys(DOCS)) if (stAdmin() || id !== 'hub') docLoad(id); // chargements en parallèle, sans bloquer l'affichage ; utilisateur : config.conf et env.yaml filtrés par le serveur (§7 bis)
+  for (const id of Object.keys(DOCS)) if (stAdmin() || (id !== 'hub' && id !== 'plat')) docLoad(id); // chargements en parallèle, sans bloquer l'affichage ; utilisateur : config.conf et env.yaml filtrés par le serveur (§7 bis)
   stPoll(); // états des backends : appel séparé, ne retarde jamais l'affichage
   if (ST.project && ST.project !== 'new') { await pjLoad(); if (!ST.on) return; if (ST.pj && focus) ST.pj.focus = focus; stRenderPage(); stRenderFoot(); }
 }
@@ -319,6 +319,7 @@ function stRenderFoot() {
     if (!ch.length) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé sans raison affichée
   }
   const txt = el('button', 'btn', 'Éditer en JSON'); txt.onclick = () => stText(ST_KIND[ST.page]);
+  if (stAdmin() && ST.page === 'launcher') { txt.disabled = true; txt.title = 'Le JSON de config.conf est celui de la plateforme : il se modifie depuis Administration › Plateforme'; } // #450 : l'éditeur ne vise que le fichier de la plateforme
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
   save.disabled = !ch.length || errs > 0 || !ST.draft || !stEditable();
@@ -1345,8 +1346,12 @@ function stPageDefaults(p) {
 // Trois documents lus par configModel (config.conf, env.yaml du launcher, hub =
 // hubs.<machine> de backends.yaml) et écrits par configApply, chacun avec son
 // brouillon, sa date, son résultat : même comportement que backends.yaml.
-const DOCS = { conf: { kind: 'config.conf', pages: ['launcher', 'plateforme'] }, env: { kind: 'env.yaml', pages: ['conteneurs'] }, hub: { kind: 'hub', pages: ['poste', 'maquettes', 'web'] } };
+// #450 : deux documents config.conf. `conf` (« Mes paramètres › Launcher ») = le `conf` de l'identité, pour l'admin comme pour l'utilisateur (règle
+// unique) : aucun `scope`. `plat` (« Administration › Plateforme ») = le config.conf de la plateforme : `scope: 'platform'` (contrat desktop-dispatch).
+const DOCS = { conf: { kind: 'config.conf', pages: ['launcher'] }, plat: { kind: 'config.conf', scope: 'platform', pages: ['plateforme'] }, env: { kind: 'env.yaml', pages: ['conteneurs'] }, hub: { kind: 'hub', pages: ['poste', 'maquettes', 'web'] } };
 const HUB_EFF = ['browser_paths', 'browser_server', 'browser_device', 'desktop_web']; // clés des rubriques « Serveur de maquettes » / « Interface web » : résolues par le Go (model.resolved)
+const docArgs = (id) => (DOCS[id].scope ? { kind: DOCS[id].kind, scope: DOCS[id].scope } : { kind: DOCS[id].kind });
+const isConfDoc = (id) => !!DOCS[id] && DOCS[id].kind === 'config.conf';
 const docOfPage = () => Object.keys(DOCS).find((k) => DOCS[k].pages.includes(ST.page)) || '';
 
 // Format unique des paquets et délais du démarrage (#328) : une entrée = un paquet `[gestionnaire:]nom` ; délais réglables, espace utilisateur et projet seulement
@@ -1450,7 +1455,7 @@ const PKG_NOTE = (n) => (n ? el('p', 'note warn', '⚠ ' + n) : null);
 
 function docDraftOf(id, m) {
   const d = {};
-  if (id === 'conf') {
+  if (isConfDoc(id)) {
     d.v = {}; d.reset = {}; d.token = ''; d.tokenDel = false;
     for (const x of m.settings || []) d.v[x.key] = confDisplay(x, x.value);
   } else if (id === 'env') {
@@ -1499,7 +1504,7 @@ async function docLoad(id, keep) {
   const seq = (dd.seq = (dd.seq || 0) + 1), t0 = Date.now(); // seule la DERNIÈRE lecture de ce document est prise en compte
   stTrace('docLoad ' + id + ' (' + dd.kind + ') : demandé');
   try {
-    const r = await stTimeout(call('configModel', { kind: dd.kind }), ST.loadMs || 10000, dd.kind);
+    const r = await stTimeout(call('configModel', docArgs(id)), ST.loadMs || 10000, dd.kind);
     if (!ST.on || seq !== dd.seq) return;
     const old = ST.docs[id];
     ST.docs[id] = { loading: false, model: r.model, path: r.path, mtime: r.mtime, exists: r.exists, problems: r.problems || [], d: docDraftOf(id, r.model), o: docDraftOf(id, r.model), res: keep && old ? old.res : null };
@@ -1514,7 +1519,7 @@ function docChanges(id) {
     if (JSON.stringify(nv) === JSON.stringify(ov)) return;
     ch.push(empty ? { op: 'delete', at } : { op: 'set', at, value: nv });
   };
-  if (id === 'conf') {
+  if (isConfDoc(id)) {
     for (const x of D.model.settings || []) {
       if (!x.editable) continue;
       if (x.type === 'secret') {
@@ -1574,7 +1579,7 @@ function docLocalProblems(id) {
   const D = ST.docs[id], ps = [];
   if (!D || !D.d) return ps;
   if (id === 'env') ps.push(...stepsErrors(D.d.txt, ['setup', 'on_start'])); // #437 : refus nommés avec numéro de ligne
-  if (id === 'conf') {
+  if (isConfDoc(id)) {
     for (const x of D.model.settings || []) {
       if (x.key === 'IDENTITY' && x.editable && !D.d.reset[x.key]) { // #299 (mode B) : forme du contrat §1.1, comme le serveur (core.ValidIdentity) ; vide = mode A
         const v = String(D.d.v[x.key] == null ? '' : D.d.v[x.key]).trim();
@@ -1608,7 +1613,7 @@ const docDirty = () => Object.keys(DOCS).some((id) => docChanges(id).length > 0)
 async function docSave(id) {
   const D = ST.docs[id]; const ch = docChanges(id); if (!D || !ch.length) return;
   let r;
-  try { r = await call('configApply', { kind: DOCS[id].kind, path: '', mtime: D.mtime, changes: ch }); } catch (e) { return; }
+  try { r = await call('configApply', Object.assign(docArgs(id), { path: '', mtime: D.mtime, changes: ch })); } catch (e) { return; }
   if (r.conflict) { D.res = { conflict: true, mtime: r.mtime }; stRenderFoot(); return; }
   if (r.invalid) { D.res = { problems: r.problems || [] }; stRenderFoot(); return; }
   const warn = (r.problems || []).filter((p) => p.severity !== 'error');
@@ -1637,6 +1642,7 @@ function docFoot(f, id) {
   } else if (D.loading) left.appendChild(el('span', 'dim', 'Chargement…'));
   else left.appendChild(el('span', 't-green', '✓ valide'));
   const txt = el('button', 'btn', 'Éditer en JSON'); txt.onclick = () => stText(ST_KIND[ST.page]);
+  if (stAdmin() && ST.page === 'launcher') { txt.disabled = true; txt.title = 'Le JSON de config.conf est celui de la plateforme : il se modifie depuis Administration › Plateforme'; } // #450 : l'éditeur ne vise que le fichier de la plateforme
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
   const n = docChanges(id).length;
@@ -1670,7 +1676,7 @@ function confField(D, x) {
     const tx = el('span', 'sectxt'); const hint = el('span', 'mut');
     const eb = el('button', 'eye'); eb.type = 'button'; eb.textContent = '👁';
     const off = !canReveal(x); // accès distant (reveal:false) ou serveur sans révélation : œil grisé
-    const eye = createEye(() => call('secretReveal', { kind: 'config.conf', key: x.key }), (st) => {
+    const eye = createEye(() => call('secretReveal', Object.assign(docArgs(platform ? 'plat' : 'conf'), { key: x.key })), (st) => {
       tx.textContent = st.shown ? st.value : (x.set ? '••••••••••••••••' : '');
       hint.textContent = st.shown ? 'masqué dans ' + st.left + ' s' : st.busy ? '…' : (x.set ? '(défini)' : '(non défini)');
       disp.classList.toggle('rev', st.shown);
@@ -1738,7 +1744,7 @@ function applyBar(p, D) {
 function stPageConf(p) {
   const platform = ST.page === 'plateforme';
   const inScope = (x) => (platform ? !ST_COMMON_KEYS.has(x.key) : ST_COMMON_KEYS.has(x.key));
-  docPage(p, 'conf', platform ? 'Plateforme' : 'Launcher', platform ? 'Réglages réservés à l\'administrateur de la plateforme (dossiers de projets, couleurs, compte Claude, jeton GitHub).' : 'Réglages généraux du launcher, communs aux interfaces Linux et Windows.', (D) => {
+  docPage(p, platform ? 'plat' : 'conf', platform ? 'Plateforme' : 'Launcher', platform ? 'Réglages réservés à l\'administrateur de la plateforme (dossiers de projets, couleurs, compte Claude, jeton GitHub).' : 'Réglages généraux du launcher, communs aux interfaces Linux et Windows.', (D) => {
     const bySet = {};
     for (const x of (D.model.settings || []).filter(inScope)) (bySet[x.group] = bySet[x.group] || []).push(x);
     applyBar(p, D);
