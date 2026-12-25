@@ -1790,3 +1790,20 @@ valeur). L'interface affiche un **œil ouvert** entre la pastille et le nom quan
 `"launch": { "model": "sonnet", "modelSrc": "project", "effort": "xhigh", "effortSrc": "account" }` (même calcul que
 `projectSettings.effective`, valeurs au dernier lancement). La ligne `leader` de la carte Team affiche ces valeurs quand
 `modelSrc`/`effortSrc` ≠ `none` ; l'infobulle nomme la source.
+
+## v8.4.0 — réglages personnels d'un compte admin : paramètre `space` (#450) **[CHANGED]**
+
+Règle unique (ADR 0003, `v8-regle-unique.md`) : un compte admin est un compte utilisateur avec des capacités en plus ; sa souris, ses teams, ses réglages de
+lancement se règlent comme ceux de tout utilisateur, dans **le `config.json › conf` de son identité** — celui que lisent ses projets.
+
+- `configOpen` / `configValidate` / `configSave` / `configModel` / `configApply` acceptent un champ **`space`** : `"me"` ou absent.
+  - `space: "me"` + `kind` `config.conf` ou `env.yaml` (« Mes paramètres › Launcher / Conteneurs ») : servis par **l'instance de l'identité**, pour un
+    utilisateur comme pour un admin (même code, mêmes clés admises, §7 bis) ; le fichier édité est `config.json › conf` / `env.json` de l'identité.
+  - `space` absent (page « Plateforme ») : inchangé — l'admin édite le `config.conf` / `env.yaml` de la **plateforme** par la coque ; un utilisateur reste toujours
+    servi par son instance.
+  - Exception : l'identité **du poste** (mode poste, hub tmux et fenêtre natifs) garde la coque pour `config.conf` : ses projets natifs lisent ce fichier.
+  - `kind` autre que `backends.yaml`, `config.conf`, `env.yaml` : `space` sans effet (coque).
+- Un client qui n'envoie pas `space` garde l'ancien comportement : aucune rupture de la forme des appels. Le client web envoie `space: "me"` depuis les pages
+  personnelles (dev-frontend).
+- Migration : une valeur déjà écrite dans le `config.conf` de la plateforme par l'admin via l'ancien écran reste en place (elle vaut pour les autres usages de la plateforme) ;
+  elle n'est **pas** recopiée dans le `conf` de l'identité.
