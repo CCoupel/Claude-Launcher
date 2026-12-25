@@ -75,6 +75,7 @@ type projTerm struct {
 	prepOnce        sync.Once
 	tasks           openGate        // goroutines du terminal (flusher, watcher…) : attendues par detach (#221)
 	fbSaid          atomic.Bool     // repli « leader en haut » déjà annoncé (#222)
+	userSized       atomic.Bool     // #450 : bordure glissée par l'utilisateur — un simple changement d'activité ne réimpose plus la mise en page ; remis à faux par toute mise en page (organisation, pane en plus ou en moins, fenêtre, relayout)
 	tmuxVer         string          // version du tmux du projet (drapeaux de client : 3.2)
 	flagged         map[string]bool // clients mis en ignore-size par l'interface (#126)
 	reseed          *time.Timer     // recapture des panes après un redimensionnement
@@ -730,6 +731,7 @@ func (t *projTerm) resizePane(pane, axis string, n int) {
 		return
 	}
 	_ = c.Send("resize-pane", "-t", pane, "-"+axis, strconv.Itoa(n))
+	t.userSized.Store(true)
 	t.poke()
 }
 
@@ -1085,7 +1087,9 @@ func (t *projTerm) tick(fast bool) {
 		busy = sig != ""
 		if !ro && !fast && sig != t.watch.prevSig {
 			t.watch.prevSig = sig
-			arrange()
+			if !t.userSized.Load() { // #450 : le redimensionnement manuel d'une bordure n'est pas défait par la simple activité des teammates
+				arrange()
+			}
 		}
 	}
 	// panes cachés (#136) : recensement unique (fenêtre + réserve) pour la carte
@@ -1600,6 +1604,7 @@ func (t *projTerm) arrangeWith(cfg core.Config, panes []core.WinPane, w, h int, 
 		return true
 	}
 	arrangeCalls.Add(1)
+	t.userSized.Store(false) // toute mise en page voulue (organisation, pane en plus ou en moins, fenêtre, relayout) reprend la main
 	fellBack, transport := t.planArrange(cfg, panes, w, h, leader, tc).ExecChecked(t.cl())
 	if transport {
 		return false

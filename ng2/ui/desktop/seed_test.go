@@ -319,3 +319,34 @@ func TestScanBracket(t *testing.T) {
 		t.Errorf("commande : %q", m.cmd)
 	}
 }
+
+// #450 (H4) : une bordure glissée par l'utilisateur n'est pas défaite par la simple activité des teammates (le déclencheur d'activité ne remet pas en page tant que
+// le drapeau est posé) ; toute mise en page voulue (organisation, pane en plus ou en moins, fenêtre, relayout) le remet à zéro. La signature d'activité n'est pas simulable
+// ici (elle vient de l'état réel de la team) : le test vérifie donc le drapeau que le déclencheur lit, posé par resizePane et remis à faux par arrangeWith.
+func TestResizePaneMemoriseLeRedimensionnementManuel450(t *testing.T) {
+	h := openPanel(t)
+	leader := h.pt.lastLayout().Leader
+	h.tm("split-window", "-v", "-d", "-t", leader, "exec cat")
+	end := time.Now().Add(30 * time.Second)
+	for len(h.pt.lastLayout().Panes) < 2 && time.Now().Before(end) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	settle(t)
+	if h.pt.userSized.Load() {
+		t.Fatal("drapeau posé avant tout glissement")
+	}
+	h.pt.resizePane(leader, "y", 10)
+	if !h.pt.userSized.Load() {
+		t.Error("resizePane doit mémoriser le redimensionnement manuel")
+	}
+	panes, w, hh, _, _, err := h.pt.readWin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !h.pt.arrangeWith(h.pt.hs().conf(), corePanes(panes), w, hh, leader, nil) {
+		t.Fatal("mise en page refusée")
+	}
+	if h.pt.userSized.Load() {
+		t.Error("une mise en page voulue doit remettre le drapeau à zéro")
+	}
+}
