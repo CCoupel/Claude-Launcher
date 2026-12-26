@@ -11,7 +11,9 @@
 - L'œil est le dernier élément de la ligne de titre, aligné à droite ; aucune puce « masquage N s » dans le titre (redondante avec l'œil, le délai est dans l'infobulle). Le mode default doit se distinguer d'un choix du projet au premier coup d'œil. _(v6.5.0, masquage_par_projet_v2)_
 - Vocabulaire des trois états : « auto hide », « default », « no hide ». _(v6.5.0, masquage_par_projet)_
 - Visibilité forcée d'un teammate (#455) : une seule icône « forcé visible » (bleu accent, sans fond), distincte de l'œil du titre (bouton plein) ; le double-clic force visible ou lève le forçage, il n'existe plus de « caché à la main » ; coque : marque texte, pas d'œil graphique. Refusé sur un projet au masquage désactivé. _(v8.4.0, visibilite_forcee — M1 B ; A, C écartées)_
-- Réglage modèle/effort : menu sur la colonne `modèle · effort`, entrée `Défaut (template)` en tête de chaque rubrique ; accès distant : grisé avec l'infobulle « réglage réservé à la fenêtre native » ; teamleader : avertissement /model /effort. _(v6.9.0, modele_effort — #250)_
+- Réglage modèle/effort : menu sur la colonne `modèle · effort`, entrée `Défaut (template)` en tête de chaque rubrique ; teamleader : avertissement /model /effort. _(v6.9.0, modele_effort — #250)_
+- Réglage modèle/effort accessible depuis tout navigateur, proxy compris, admin et utilisateur : plus de grisage « réglage réservé à la fenêtre native ». _(v8.4.0, #451 T15 — P6, remplace la règle d'accès distant de v6.9.0)_
+- Ligne leader : elle affiche la valeur effective du lancement (M2 A), avec sa source en infobulle. Le menu modèle/effort du leader est conservé ; quand une source prioritaire (surcharge du projet, options de claude) rend le choix sans effet, son pied porte « masqué par : … ». _(v8.4.0, #451 T15 — P7)_
 
 
 ## pane_header

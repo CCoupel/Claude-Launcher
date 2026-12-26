@@ -1325,12 +1325,18 @@ Ajoute à chaque ligne (teammates démarrés et non démarrés) :
 
 ### `clientInfo` **[NEW]** (P1)
 
+> **[REMPLACÉ v8.4.0, T15 #451]** Le client ne grise plus le réglage d'après `remote` : voir « v8.4.0 — réglage
+> modèle/effort des teammates en accès web ». `remote` reste servi.
+
 Arguments : `{}`. Résultat : `{ "remote": true|false }` — `true` pour une requête web hors boucle locale directe (même
 règle que `reveal.go` : `remoteAccess`), `false` pour la fenêtre native et le navigateur en boucle locale. Appelée une fois
 au démarrage par le client ; un client `remote` affiche « modèle · effort » non cliquable, infobulle « réglage réservé à la
 fenêtre native ». Le serveur reste seul juge (`teamAgentSet` refusé ci-dessous).
 
 ### `teamAgentSet` **[NEW]**
+
+> **[CHANGED v8.4.0, T15 #451]** Le refus distant (P1 ci-dessous) est **levé** ; champ `masked` ajouté pour le
+> teamleader. Voir « v8.4.0 — réglage modèle/effort des teammates en accès web ». Le reste de la section est inchangé.
 
 Arguments : `{ "path": "<projet>", "agent": "<entrée du registre>", "model": "opus"|…|"default", "effort": "high"|…|"default" }`.
 
@@ -1790,6 +1796,52 @@ valeur). L'interface affiche un **œil ouvert** entre la pastille et le nom quan
 `"launch": { "model": "sonnet", "modelSrc": "project", "effort": "xhigh", "effortSrc": "account" }` (même calcul que
 `projectSettings.effective`, valeurs au dernier lancement). La ligne `leader` de la carte Team affiche ces valeurs quand
 `modelSrc`/`effortSrc` ≠ `none` ; l'infobulle nomme la source.
+
+## v8.4.0 — réglage modèle/effort des teammates en accès web **[CHANGED]** (#451 T15, #250)
+
+> Décisions du 2026-12-26 : P6 (refus distant levé partout), P7 (ligne leader = valeur effective, menu conservé avec
+> « masqué par »). Analyse : `_work/reports/lot5-model-effort-teammate.md`. Aucun changement BREAKING : un refus est levé.
+> Remplace, pour `teamAgentSet` et la carte Team, la règle P1 de la section « v6.9.0 » et la ligne `teamAgentSet` de
+> `auth.md` §4 « Refusé en mode `proxy` ».
+
+### `teamAgentSet` — accès distant **[CHANGED]**
+
+- **Plus aucun refus distant** : fenêtre native, navigateur en boucle locale, navigateur hors boucle locale (modes
+  `none` / `token`) et mode `proxy` (admin et utilisateur) sont servis de la même façon, par l'instance de l'identité
+  (`v8-regle-unique.md` §11, écriture par l'interface fichiers). La réponse `{ "ok": false, "remote": true, … }` n'est
+  plus jamais produite.
+- Classe d'accès : **« Projets et backends »** (`auth.md` §4), comme `projectApply` ; `access.deny` ne contient plus
+  `teamAgentSet`, dans aucun mode.
+- Contrôles inchangés : nom d'entrée du registre, motif `^[a-z0-9][a-z0-9._-]{0,63}$`, `..` refusé, entrée `editable`,
+  table de compatibilité, confinement sous `<projet>/.claude/agents/`, lien symbolique refusé, projet de l'identité.
+
+### `teamAgentSet` sur le teamleader — champ `masked` **[NEW]** (P7)
+
+- `agent` = `teamleader` : la réponse porte `"masked": { "model": "options"|"project"|"", "effort": "options"|"project"|"" }`.
+  - Une valeur non vide signifie que la source effective du lancement (`EffectiveLaunch`, section « v8.4.0 — modèle et
+    effort ») est **prioritaire** sur `settings` (`.claude/settings.json` écrit par ce réglage) : le choix n'aura pas
+    d'effet au prochain lancement tant que cette source existe.
+  - La `note` le dit : « masqué par : surcharge du projet » / « masqué par : options de claude ».
+- `masked` est absent pour les autres agents (les teammates ne sont pas concernés par la priorité P4).
+
+### `clientInfo.remote` **[CHANGED]**
+
+- Toujours servi, valeur inchangée. Le client **ne s'en sert plus** pour la carte Team : la cellule « modèle · effort »
+  n'est non cliquable que si `access.deny` contient `teamAgentSet` (cas qui ne se produit plus, gardé pour qu'un serveur
+  puisse refuser) ou si la ligne n'est pas `editable`. L'infobulle « réglage réservé à la fenêtre native » disparaît.
+
+### Carte Team — ligne leader et menu (P7)
+
+- Texte de la ligne `leader` : `teamHead.launch` (section « v8.4.0 — modèle et effort ») quand `modelSrc` / `effortSrc`
+  ≠ `none`, sinon la valeur résolue de `teamleader.md` (comportement #250) ; l'infobulle nomme la source.
+- Le menu #250 du leader est conservé. Son pied ajoute « masqué par : surcharge du projet » si `teamHead.launch.*Src` =
+  `project`, ou « masqué par : options de claude » si `*Src` = `options` (modèle et effort nommés séparément s'ils
+  diffèrent). Sans source prioritaire : pas de ligne.
+
+### `teamHead.modelEfforts` — projet du poste ouvert **[CHANGED]**
+
+- Toujours la table complète `core.ModelEffortsTable()`, avec `*`, y compris pour un projet du backend `host` ouvert.
+  Avant, la carte portait `{}` et le menu ne grisait aucun effort incompatible.
 
 ## v8.4.0 — réglages personnels d'un compte admin : paramètre `space` (#450) **[CHANGED]**
 

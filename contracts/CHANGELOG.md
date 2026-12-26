@@ -2,6 +2,15 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261226] — v8.4.0 : réglage modèle/effort des teammates en accès web (#451 T15, #250)
+
+> Décisions du 2026-12-26 : P6 (refus distant levé partout), P7 (ligne leader = valeur effective, « masqué par » en
+> pied de menu). Aucun changement BREAKING : un refus est levé, un champ est ajouté.
+
+- **[CHANGED]** `desktop-dispatch.md` « v8.4.0 — réglage modèle/effort des teammates en accès web » : `teamAgentSet` n'est plus refusé à distance (proxy, `none`/`token` hors boucle locale) ; `{ok:false, remote:true}` n'est plus produit ; le client ne grise plus la cellule d'après `clientInfo.remote` (toujours servi) ; `teamHead.modelEfforts` complet pour un projet `host` ouvert ; ligne leader = `teamHead.launch`, menu #250 conservé avec « masqué par : … » en pied. Les sections v6.9.0 `clientInfo` / `teamAgentSet` sont annotées.
+- **[NEW]** `teamAgentSet` sur `teamleader` : champ `masked: {model, effort}` (`options` | `project` | `""`) quand une source prioritaire du lancement rend le choix sans effet ; la `note` le dit.
+- **[CHANGED]** `auth.md` §2 et §4 : `teamAgentSet` passe de « Refusé en mode `proxy` » à « Projets et backends » ; il n'est plus dans `access.deny`. `v8-regle-unique.md` §11 : « commune » veut dire aussi sans refus distant. Cela résout la contradiction entre les trois contrats depuis `0d734c71` (v8.0.0), où le serveur acceptait déjà la méthode à distance.
+
 ## [20261225] — v8.4.0 : réglages personnels d'un compte admin (#450)
 
 - **[CHANGED]** `desktop-dispatch.md` « réglages personnels d'un compte admin » : `configOpen/Validate/Save/Model/Apply` acceptent `space: "me"` ; pour `kind` `config.conf` / `env.yaml`, un admin (hors identité du poste) est alors servi par l'instance de SON identité (`config.json › conf`), comme un utilisateur. Sans `space` : inchangé (page Plateforme, coque). `secretReveal` suit la même règle (avec `space:"me"`, jamais la valeur masquée de la plateforme). Pas de BREAKING : un client sans `space` garde l'ancien comportement ; l'écran « Mes paramètres › Launcher » du client web passe à `space: "me"` (écrit désormais dans le `conf` de l'identité, que lisent les projets, au lieu du `config.conf` de la plateforme).

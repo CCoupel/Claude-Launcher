@@ -33,6 +33,13 @@ script de démarrage, puis les deux évolutions (#455, #451). Les corrections pa
 - [x] `contracts/tmux-options.md` — `@cl_panevis` : le double-clic pose `s` ou retire l'entrée ; `h` n'est plus posé (ignoré s'il existe)
 - [x] `contracts/user-backends.md` §7 bis — nouvelles clés rangées dans « Claude Code »
 - [x] `contracts/CHANGELOG.md` — entrée `[20261224b]` : 3 CHANGED, 3 NEW, **aucun BREAKING**
+- [x] T15 (#451, déblocage du réglage modèle/effort des teammates en accès web, décisions P6/P7 du 2026-12-26) — contrats
+  réalignés, entrée `[20261226]` du `CHANGELOG.md` : 3 CHANGED, **aucun BREAKING** (un refus est levé) :
+  - `desktop-dispatch.md` — nouvelle section « v8.4.0 — réglage modèle/effort des teammates en accès web » ; sections
+    v6.9.0 `clientInfo` / `teamAgentSet` annotées « remplacé » ;
+  - `auth.md` — §2 (accès distant en mode `proxy`) et §4 (classement : `teamAgentSet` passe de « Refusé en mode
+    `proxy` » à « Projets et backends ») ;
+  - `v8-regle-unique.md` §11 — `teamAgentSet` commune **sans refus distant**.
 
 ## Maquette
 
@@ -89,6 +96,18 @@ sans nouvelle interface).
 - **M1** — **B « Forcé visible seul »** retenue (aucun commentaire) : le double-clic force visible / lève le forçage ; plus de « caché à la main ».
 - **M2** — **A « Deux listes, effectif sur la ligne leader »** retenue (aucun commentaire).
 
+### Décisions complémentaires (2026-12-26, analyse `_work/reports/lot5-model-effort-teammate.md`)
+
+Le réglage modèle/effort des teammates depuis la carte Team (#250, v6.9.0) existe. Il reste grisé dans tout navigateur
+via le proxy, alors que depuis la v8.0.0 (`0d734c71`) le serveur l'accepte : migration v8 restée à moitié, et contrats
+contradictoires.
+- **P6** — #451 / T15 : **lever le refus distant de `teamAgentSet` partout** (proxy, et web hors boucle locale en
+  `none`/`token`). Même classe que `projectApply` (« Projets et backends »).
+- **P7** — #451 / T15 : ligne leader de la carte Team = **valeur effective de M2 A** (`teamHead.launch`, source en
+  infobulle). Le menu #250 du leader est **conservé** : quand une source prioritaire masque `settings.json`, son pied
+  porte « masqué par : surcharge du projet » ou « masqué par : options de claude ». **Pas de nouvelle maquette** : une
+  ligne de texte en pied de menu (état cliquable déjà dessiné par `docs/mockup/v6.9.0/ui/team_card__modele_effort.html`).
+
 ## Critères d'Acceptation
 
 - [ ] #439 : `TestKubeconfigManquant275` sans réseau sortant, en moins de 5 s ; `commands.test` porte `-timeout 30m` ;
@@ -117,7 +136,14 @@ sans nouvelle interface).
   - défaut du compte et surcharge par projet appliqués au lancement suivant ;
   - sans réglage, la commande de claude est identique à aujourd'hui (aucun `--model`/`--effort`) ;
   - valeurs effectives et leur source visibles (M2) ;
-  - mode poste et mode serveur.
+  - mode poste et mode serveur ;
+  - T15 (P6) : via `coupel.net` (mode `proxy`), un **admin comme un utilisateur** ouvre le menu « modèle · effort »
+    d'un teammate depuis la carte Team. Le choix est écrit dans le compagnon du projet de l'identité et appliqué au
+    prochain spawn (⟳ tant que le teammate tourne) ;
+  - T15 : `access.deny` ne contient plus `teamAgentSet` ; plus d'infobulle « réglage réservé à la fenêtre native » ;
+  - T15 : projet du poste ouvert : les efforts incompatibles avec le modèle sont grisés (`teamHead.modelEfforts` rempli) ;
+  - T15 (P7) : ligne leader = valeur effective (M2 A). Avec une surcharge projet ou un `--model`/`--effort` dans
+    `CLAUDE_OPTIONS`, le menu du leader porte en pied « masqué par : … » ; sans source prioritaire, pas de mention.
 
 ## Composants Impactés
 
@@ -227,6 +253,38 @@ sans nouvelle interface).
     - Fichier(s) : `ng2/ui/desktop/frontend/settings.js` (`ST_COMMON_KEYS`, page Launcher l.1736, réglages du projet),
       `app.js` (ligne leader de la carte Team et infobulle de la source — M2 A)
     - Selon `_work/mockup/v8.4.0/ui/config_ui__modele_effort_defaut.html` ; efforts incompatibles grisés (table #250).
+15. [ ] #451 — déblocage du réglage modèle/effort des teammates en accès web (#250 ; P6, P7)
+    - Contexte : `_work/reports/lot5-model-effort-teammate.md`. Le serveur accepte déjà `teamAgentSet` à distance
+      (`ui/desktop/userprojects.go:717`, `teamAgentSetUser`), mais le client grise la cellule et `access.deny` liste
+      encore la méthode.
+    - Backend (dev-backend) :
+      - `ng2/core/auth.go:265` : `teamAgentSet` passe de `ClassProxyDenied` à `ClassProject` (ajout à la liste
+        l. 251-255) ; `access.deny` ne le contient plus en mode `proxy` ;
+      - `ng2/ui/desktop/usercards.go:43` : `TeamHead.ModelEfforts` = `core.ModelEffortsTable()` au lieu de `{}`.
+        Projet `host` ouvert (l. 99-100, `pushTeamNow` l. 141-143) : la table est conservée ;
+      - `teamHead.launch` (T13) doit être disponible pour la ligne leader. `teamAgentSet` sur `teamleader` : la
+        réponse porte `masked: {model: "options"|"project"|"", effort: …}` quand la source effective du lancement
+        (`EffectiveLaunch`) est prioritaire sur `settings`, et la `note` le dit ;
+      - aucun contrôle `c.Remote` ajouté dans `teamAgentSetUser` (P6).
+    - Frontend (dev-frontend) :
+      - `ng2/ui/desktop/frontend/app.js` `teamCellView` : branche `remote` supprimée ; la cellule n'est non cliquable
+        que si `r1Denied('teamAgentSet')` (piloté par `access.deny`) ou si `editable` est faux. `TEAM_REMOTE_TIP`
+        retiré ; `clientRemote` ne sert plus à la carte Team (`clientInfo.remote` reste servi) ;
+      - ligne leader (P7) : texte = `teamHead.launch` si `modelSrc`/`effortSrc` ≠ `none` (sinon valeur résolue
+        actuelle), infobulle = source (M2 A) ; `teamMenuView` du leader : ligne de pied « masqué par : surcharge du
+        projet » ou « masqué par : options de claude » si `teamHead.launch.*Src` ∈ {`project`, `options`} ;
+      - `ng2/ui/desktop/testdata/team_menu.js` aligné (fonctions pures extraites par le test node).
+    - Tests (test-writer, puis dev) :
+      - `ui/desktop/team250_web_test.go` : les cas distants (LAN, hôte public, en-têtes de proxy, mode `proxy`)
+        passent de « refusé `remote:true` » à « écrit » ; `clientInfo.remote` reste vrai ;
+      - `ui/desktop/auth172_test.go` / `auth172_web_test.go` / `core/auth172_test.go` : liste `deny` du mode
+        `proxy` sans `teamAgentSet`, classement `ClassProject` ;
+      - `ui/desktop/team250_test.go` : `teamHead.modelEfforts` non vide pour un projet `host` ouvert ;
+      - test node `team_menu.js` : `teamCellView` cliquable en distant, non cliquable si `deny` contient
+        `teamAgentSet` ; pied « masqué par » du leader selon `launch.*Src` ;
+      - procédure QA (QUALIF, `coupel.net`) : admin et utilisateur règlent un teammate, compagnon écrit dans le
+        projet de l'identité, ⟳ affiché ; leader avec surcharge projet → « masqué par ».
+    - Contrats : `[CHANGED]` non BREAKING, déjà rédigés (section « Contrats API », entrée `[20261226]`).
 
 ## Arbre d'Exécution DEV
 
@@ -275,9 +333,9 @@ sans nouvelle interface).
 #### Batch 1 — parallèle
 | Agent | Tâche | Fichiers clés |
 |-------|-------|--------------|
-| dev-backend | T12 puis T13 | `core/userconf.go`, `confmodel.go`, `config.go`, `projectsettings.go`, `userdiscover.go`, `start.go`, `userctr.go`, `userresume.go` |
-| dev-frontend | T14 (M2 A), sur le contrat | `ui/desktop/frontend/settings.js`, `app.js` |
-| test-writer | Tests de priorité (table des 5 sources × modèle/effort), de validation (valeur hors liste, injection dans la commande), « sans réglage = commande inchangée » ; scénarios QA depuis M2 | `core/`, `ui/desktop/`, `tests/procedures/` |
+| dev-backend | T12 puis T13, puis partie Go de T15 (`auth.go`, `usercards.go`, `masked` de `teamAgentSet`) | `core/userconf.go`, `confmodel.go`, `config.go`, `projectsettings.go`, `userdiscover.go`, `start.go`, `userctr.go`, `userresume.go`, `core/auth.go`, `ui/desktop/usercards.go`, `ui/desktop/userprojects.go` |
+| dev-frontend | T14 (M2 A) puis T15 (cellule cliquable en distant, ligne leader, pied « masqué par »), sur le contrat | `ui/desktop/frontend/settings.js`, `app.js`, `ui/desktop/testdata/team_menu.js` |
+| test-writer | Tests de priorité (table des 5 sources × modèle/effort), de validation (valeur hors liste, injection dans la commande), « sans réglage = commande inchangée » ; T15 : cas distants de `teamAgentSet` (refus → écriture), liste `deny` du mode `proxy`, `modelEfforts` d'un projet `host` ouvert ; scénarios QA depuis M2 et T15 | `core/`, `ui/desktop/`, `tests/procedures/` |
 
 ## Lots
 
@@ -320,8 +378,9 @@ sans nouvelle interface).
   et « la case souris cochée coupe la souris » (#450).
 - `test_scopes` optionnels :
   - `security` sur le **LOT-5** : une valeur de réglage est tapée dans le shell du projet (`--model`/`--effort`).
-    Préoccupation `remote-access` : un utilisateur serveur ne doit pas injecter d'argument. L'audit complet du
-    milestone reste automatique à la dernière unité.
+    Préoccupation `remote-access` : un utilisateur serveur ne doit pas injecter d'argument. T15 : `teamAgentSet`
+    désormais permis à distance (P6) — vérifier le confinement de l'écriture (registre, nom, lien symbolique, projet de
+    l'identité). L'audit complet du milestone reste automatique à la dernière unité.
   - Pas de `perf`.
 
 ## Risques et Mitigations
@@ -333,6 +392,8 @@ sans nouvelle interface).
 | #451 : `--model` du launcher écrase un réglage du dépôt | Faible | Moyen | Priorité P4 : `settings.json` du projet avant le compte ; source affichée |
 | #451 : injection d'argument via la valeur tapée dans le shell | Faible | Élevé | Liste fermée (`[a-z]`), validation avant écriture et au lancement ; scope `security` |
 | #451 : lecture de `settings.json` du projet en mode serveur coûteuse (exec compagnon) | Moyen | Faible | Réutiliser l'instantané compagnon existant ; à défaut, source `settings` lue au lancement seulement |
+| T15 : le refus distant de `teamAgentSet` levé ouvre une écriture à un client web hors boucle locale (mode `none`/`token` sur un LAN) | Faible | Moyen | Décision P6 : même classe que `projectApply`, déjà permis à distance. L'écriture reste confinée à `.claude/agents/` et `settings.json` du projet de l'identité (registre, motif de nom, lien symbolique refusé, inchangés). Scope `security` du LOT-5 étendu à `teamAgentSet` |
+| T15 : choix du menu du leader sans effet (source prioritaire) | Moyen | Faible | Décision P7 : valeur effective sur la ligne, « masqué par : … » en pied de menu et dans la `note` de la réponse |
 | #452 : état partagé introuvable rapidement | Faible | Faible | Quarantaine `t.Skip` + issue gardée ouverte (prévu par l'issue) |
 | Chart.yaml non aligné → CI rouge dès le premier push | Certain si oublié | Moyen | T1 en Batch 0 du LOT-1 |
 | Renommage du milestone (P1) mal propagé (branche, milestone GitHub, version, chart) | Faible | Moyen | Fait par `deployer` avant tout ordre DEV ; T1 contrôle le chart |
@@ -368,7 +429,7 @@ sans nouvelle interface).
 ## Estimation
 
 - Complexité : Moyenne (LOT-1 et LOT-2 faibles ; LOT-3 incertain, faute de cause prouvée ; LOT-5 le plus large)
-- Nombre de fichiers : ~35 (dont ~15 de tests)
+- Nombre de fichiers : ~40 (dont ~18 de tests) — T15 ajoute ~½ journée au LOT-5
 
 ## Notes
 
