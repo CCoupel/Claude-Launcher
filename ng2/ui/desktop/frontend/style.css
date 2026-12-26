@@ -205,10 +205,13 @@ body.kbd #nav:focus .row.cur { outline: 1px solid var(--accent); outline-offset:
 .msrow { display: grid; grid-template-columns: minmax(0, 1fr) auto calc(60 * var(--cu)) calc(36 * var(--cu)); gap: calc(8 * var(--cu)); align-items: center; font-family: var(--mono); margin-top: calc(3 * var(--cu)); }
 .msrow .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team { font-family: var(--mono); font-size: calc(12 * var(--cu)); }
-.team .tr { display: grid; grid-template-columns: calc(12 * var(--cu)) minmax(0, 1fr) calc(110 * var(--cu)) calc(12 * var(--cu)); gap: 0 calc(8 * var(--cu)); padding: 1px calc(4 * var(--cu)); border-radius: calc(3 * var(--cu)); user-select: none; align-items: center; white-space: nowrap; }
+.team .tr { display: grid; grid-template-columns: calc(12 * var(--cu)) calc(16 * var(--cu)) minmax(0, 1fr) calc(110 * var(--cu)) calc(12 * var(--cu)); gap: 0 calc(8 * var(--cu)); padding: 1px calc(4 * var(--cu)); border-radius: calc(3 * var(--cu)); user-select: none; align-items: center; white-space: nowrap; }
 .team .tr:hover { background: rgba(255,255,255,.055); }
 .team .tr.vis { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset calc(3 * var(--cu)) 0 0 var(--accent); }
 .team .tr.off { color: var(--dim); }
+.team .tr .fe { display: inline-flex; align-items: center; justify-content: center; }
+.team .tr .feye { display: inline-flex; color: var(--accent); }
+.team .tr .feye svg { width: calc(16 * var(--cu)); height: calc(12 * var(--cu)); }
 .team .tr.off:hover { background: none; }
 .team .n { overflow: hidden; text-overflow: ellipsis; }
 .team .m { color: var(--muted); }

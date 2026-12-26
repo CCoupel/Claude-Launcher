@@ -1105,9 +1105,14 @@ function renderCardsBase() {
       // pastille d'état (#433) : ○ gris = déclaré (membre sans pane ni processus) ; ● plein = spawné (au repos) ; ● plein vert = actif (isActive, ou titre de pane en travail)
       const mark = el('span', !on ? 't-dim' : m.active ? 't-green' : '', on ? '●' : '○');
       const warn = el('span', 't-orange', odd.length ? '⚠' : '');
-      r.append(mark, el('span', 'n', (m.companion ? '+ ' : '') + m.name), teamCell(c, m), warn);
-      const st = !on ? 'non démarré' : m.name === 'leader' ? 'leader' : m.active ? 'actif' : m.hidden ? 'caché' : m.pinned ? 'visible (fixé)' : 'visible' + (m.idleLeft ? ' · ' + m.idleLeft + ' s' : '');
-      const tip = [st];
+      // visibilité forcée (#455, M1 B) : œil ouvert entre la pastille et le nom ; m.pinned = ancienne valeur, même sens
+      const forced = m.forced === 'visible' || (m.forced === undefined && !!m.pinned);
+      const fe = el('span', 'fe');
+      if (forced) { const ey = el('span', 'feye'); ey.innerHTML = EYE_OPEN; fe.appendChild(ey); }
+      r.append(mark, fe, el('span', 'n', (m.companion ? '+ ' : '') + m.name), teamCell(c, m), warn);
+      if (forced) r.classList.add('forced');
+      const st = !on ? 'non démarré' : m.name === 'leader' ? 'leader' : m.active ? 'actif' : m.hidden ? 'caché' : 'visible' + (m.idleLeft ? ' · ' + m.idleLeft + ' s' : '');
+      const tip = [forced ? 'forcé visible — double-clic : reprendre l\'état normal (' + st + ')' : st];
       if (m.tplState) tip.push('template ' + (m.tag || '?') + (m.tplTarget ? ' — cible ' + m.tplTarget : ' — version cible inconnue') + (late ? ' (en retard)' : ' (à jour)'));
       else if (m.tag && !m.tplTarget) tip.push('template ' + m.tag + ' — version cible inconnue');
       if (m.tplState || m.tag || m.tplTarget) tip.push(m.companion ? 'compagnon : oui' + (m.companionFile ? ' (' + m.companionFile + ')' : '') : 'compagnon : non');
