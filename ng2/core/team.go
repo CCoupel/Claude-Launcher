@@ -330,7 +330,7 @@ func TeamLinesFor(tm []Teammate, members map[string]TeamMember, panes []ProjPane
 		l := TeamLine{Name: name, Agent: agent, Tag: t.Tag, Companion: t.Companion, Model: t.Model, Effort: t.Effort,
 			ModelSrc: t.ModelSrc, EffortSrc: t.EffortSrc, TplModel: t.TplModel, TplEffort: t.TplEffort, Editable: t.Editable,
 			Running: runningOf(runModelDiff(t.Model, cmp.Or(mb.Model, t.RunModel))),
-			Claude:  claudeVersion(p.Cmd, p.PID), Pane: p.ID, Started: true, Hidden: p.Hidden && hideIdle >= 0, // désactivé : jamais « caché »
+			Claude:  claudeVersion(p.Cmd, p.PID), Pane: p.ID, Started: true, Hidden: p.Hidden && hideIdle >= 0 && choices[p.ID] != visPinned, // désactivé : jamais « caché »
 			Pinned: choices[p.ID] == visPinned, Forced: choices[p.ID] == visPinned}
 		l.Active = ok && mb.IsActive // isActive du config.json (claude en mode tmux, #433) ; le leader n'est pas dans la team
 		if !prot[p.ID] && !l.Active && choices[p.ID] != visPinned && hideIdle > 0 && !p.Hidden {
