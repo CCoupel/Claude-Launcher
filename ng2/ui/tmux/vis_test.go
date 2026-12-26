@@ -144,8 +144,18 @@ func TestToggleCmd(t *testing.T) {
 			t.Fatalf("bascule permise sur %s", p)
 		}
 	}
-	// inactif visible → caché à la main (sans délai), effet immédiat : le pane a
-	// quitté la fenêtre et la carte relue au retour de l'appel le dit caché
+	// #455 : inactif visible sans entrée → forcé visible (jamais caché à la main) : le pane reste dans la
+	// fenêtre et la carte relue au retour de l'appel le dit forcé
+	row := func() core.TeamLine {
+		t.Helper()
+		for _, l := range loadPanesCmd(sel, visCfg())().(paneData).lines {
+			if l.Pane == mates[1] {
+				return l
+			}
+		}
+		t.Fatal("ligne du teammate absente")
+		return core.TeamLine{}
+	}
 	t0 := time.Now()
 	if m := run(mates[1]); m.msg != "" {
 		t.Fatalf("bascule refusée : %q", m.msg)
@@ -153,25 +163,24 @@ func TestToggleCmd(t *testing.T) {
 	if d := time.Since(t0); d > time.Second {
 		t.Errorf("bascule en %v : lente", d)
 	}
-	if strings.Contains(visible(t, win), mates[1]) {
-		t.Fatal("pane non caché")
+	if !strings.Contains(visible(t, win), mates[1]) {
+		t.Fatal("pane caché par le double-clic : « caché à la main » n'existe plus")
 	}
-	pd := loadPanesCmd(sel, visCfg())().(paneData)
-	hiddenRow := false
-	for _, l := range pd.lines {
-		if l.Pane == mates[1] && l.Hidden {
-			hiddenRow = true
-		}
+	if l := row(); !l.Forced || l.Hidden {
+		t.Fatalf("carte après le 1er double-clic : %+v", l)
 	}
-	if !hiddenRow {
-		t.Fatalf("carte : %+v", pd.lines)
-	}
-	// second double-clic : visible fixé
+	// second double-clic : retrait, retour à l'état normal (jamais d'entrée « h »)
 	if m := run(mates[1]); m.msg != "" {
 		t.Fatal(m.msg)
 	}
+	if l := row(); l.Forced || l.Hidden {
+		t.Fatalf("carte après le 2e double-clic : %+v", l)
+	}
 	if !strings.Contains(visible(t, win), mates[1]) {
-		t.Fatal("pane non ramené")
+		t.Fatal("pane non visible à l'état normal (récent)")
+	}
+	if out, err := dtmux("show-options", "-w", "-v", "-t", win, "@cl_panevis").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
+		t.Fatalf("@cl_panevis = %q, attendu vide", out)
 	}
 	// lecture seule : refus et rien ne bouge
 	dt(t, "set-window-option", "-t", win, "@cl_readonly", "1")
