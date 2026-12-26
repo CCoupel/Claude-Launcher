@@ -14,13 +14,14 @@
   ],
   "plan": ".claude/workflow/plan-v8.4.0.md",
   "lots": {
-    "current": "LOT-1",
+    "current": "LOT-4",
     "phase": "dev",
-    "done": [],
-    "remaining": [
+    "done": [
+      "LOT-1",
       "LOT-2",
-      "LOT-3",
-      "LOT-4",
+      "LOT-3"
+    ],
+    "remaining": [
       "LOT-5"
     ]
   },
@@ -66,8 +67,9 @@
     },
     "dev": {
       "status": "in_progress",
-      "lot": "LOT-1"
+      "lot": "LOT-4"
     }
   },
-  "updated_at": "2026-12-24"
+  "updated_at": "2026-12-26",
+  "qualif_version": "8.4.0.5"
 }
