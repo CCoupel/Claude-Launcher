@@ -145,7 +145,7 @@ func teamRows(lines []core.TeamLine) []TeamRow {
 			Model: strings.TrimPrefix(l.Model, "claude-"), Effort: l.Effort, Claude: l.Claude, Pane: l.Pane,
 			Agent: l.Agent, ModelSrc: l.ModelSrc, EffortSrc: l.EffortSrc, Editable: l.Editable,
 			TplModel: strings.TrimPrefix(l.TplModel, "claude-"), TplEffort: l.TplEffort, Running: trimRunning(l.Running),
-			Started: l.Started, Active: l.Active, Hidden: l.Hidden, Pinned: l.Pinned, IdleLeft: l.IdleLeft,
+			Started: l.Started, Active: l.Active, Hidden: l.Hidden, Pinned: l.Pinned, Forced: forcedOf(l.Forced), IdleLeft: l.IdleLeft,
 			TplState: l.TplState, TplTarget: l.TplTarget, CompanionFile: l.CompanionFile, Odd: l.Odd})
 	}
 	return rows
@@ -265,4 +265,12 @@ func (a *App) hubCacheLoop() {
 		a.changed()
 	}
 	a.every(time.Minute, read)
+}
+
+// forcedOf : valeur JSON de cards.team[].forced (#455).
+func forcedOf(forced bool) string {
+	if forced {
+		return "visible"
+	}
+	return ""
 }

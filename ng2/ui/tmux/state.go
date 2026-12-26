@@ -240,9 +240,6 @@ func toggleCmd(s Selection, cfg core.Config, pane string) tea.Cmd {
 		if ro, _ := tout(hub, "display-message", "-p", "-t", pw.hubWin, "#{@cl_readonly}"); ro == "1" {
 			return toggleMsg{path: s.Path, msg: "lecture seule : un autre launcher a la main sur ce projet"}
 		}
-		if msg := cfg.HideIdleRefusal(s.Path); msg != "" { // masquage désactivé (global #188, ou « no hide » du projet #209)
-			return toggleMsg{path: s.Path, msg: msg}
-		}
 		teamPath := findTeamConfig(s.Path)
 		var tc *core.TeamConfig
 		if teamPath != "" {
@@ -251,8 +248,8 @@ func toggleCmd(s Selection, cfg core.Config, pane string) tea.Cmd {
 			}
 		}
 		t := tmuxFn(pw.t)
-		unlock := lockWin(pw) // @cl_panevis écrit sous le verrou de la fenêtre, comme le watcher
-		res := core.TogglePane(t, pw.win, core.ProjectHome(t, pw.win, pw.isCtr()), tc, pane, pw.isCtr())
+		unlock := lockWin(pw)                                                                                                             // @cl_panevis écrit sous le verrou de la fenêtre, comme le watcher
+		res := core.TogglePaneWith(t, pw.win, core.ProjectHome(t, pw.win, pw.isCtr()), tc, pane, pw.isCtr(), cfg.HideIdleRefusal(s.Path)) // masquage désactivé (#188, #209) : refus de poser « s » seulement (#455)
 		unlock()
 		if !res.OK {
 			return toggleMsg{path: s.Path, msg: res.Msg}
@@ -540,10 +537,10 @@ var teamShown = lipgloss.NewStyle().Bold(true) // nom d'un pane visible : surbri
 // teamState : état d'un teammate lancé, en fin de ligne.
 func teamState(l core.TeamLine) string {
 	switch {
+	case l.Forced:
+		return core.Cyan.Render("forcé visible")
 	case l.Hidden:
 		return core.Dim.Render("caché")
-	case l.Pinned:
-		return core.Cyan.Render("fixé")
 	case l.Active:
 		return core.Green.Render("actif")
 	case l.IdleLeft > 0:
@@ -619,6 +616,10 @@ func (m stateModel) teamBody(w int) string {
 	var lines []string
 	for _, t := range tm {
 		nm := ansi.Truncate(teamName(t), nameW, "…")
+		eye := " "
+		if t.Forced {
+			eye = core.Cyan.Render("◉") // forcé visible (#455, M1 B)
+		}
 		mark, name := core.Dim.Render("○"), core.Dim.Render(core.PadRight(nm, nameW))
 		if t.Started {
 			mark, name = tplMark(t), core.Dim.Render(core.PadRight(nm, nameW))
@@ -630,7 +631,7 @@ func (m stateModel) teamBody(w int) string {
 		if narrow {
 			effort = shortEffort(effort)
 		}
-		l := mark + " " + name + " " + core.PadRight(orDash(model), 7) + core.Dim.Render(core.PadRight(orDash(effort), effW))
+		l := mark + eye + name + " " + core.PadRight(orDash(model), 7) + core.Dim.Render(core.PadRight(orDash(effort), effW))
 		if t.Running != nil { // tourne encore avec l'ancien réglage jusqu'à son prochain spawn (#250, P3)
 			l += " " + core.Cyan.Render("⟳")
 		}

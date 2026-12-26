@@ -81,6 +81,9 @@ func DecidePaneVis(panes []VisPane, choices map[string]string, hideIdle int, now
 	d := VisDecision{Hide: map[string]bool{}, Choices: map[string]string{}, IdleAt: map[string]int64{}}
 	for _, p := range panes {
 		mode := choices[p.ID]
+		if mode == visHidden { // #455 : « caché à la main » supprimé — entrée ignorée, retirée de Choices
+			mode = ""
+		}
 		switch {
 		case p.Protected:
 			// rien : visible, jamais d'entrée utile
@@ -101,17 +104,12 @@ func DecidePaneVis(panes []VisPane, choices map[string]string, hideIdle int, now
 			idleAt = now
 			d.IdleAt[p.ID] = now
 		}
-		if hideIdle < 0 && mode == visHidden {
-			mode = "" // masquage désactivé : la marque « caché à la main » est effacée
-		}
 		if mode != "" {
 			d.Choices[p.ID] = mode
 		}
 		switch {
 		case hideIdle < 0: // masquage désactivé : tout reste ou redevient visible
 		case mode == visPinned:
-		case mode == visHidden:
-			d.Hide[p.ID] = true
 		case hideIdle > 0 && now-idleAt >= int64(hideIdle) && !p.Focus:
 			d.Hide[p.ID] = true
 		}
@@ -132,14 +130,19 @@ func ToggleDenied(p VisPane, known bool) string {
 	return ""
 }
 
-// ToggleChoice : nouveau mode manuel après un double-clic sur un inactif :
-// caché → visible fixé (s), visible → caché à la main (h).
-func ToggleChoice(hidden bool) string {
-	if hidden {
-		return visPinned
+// ToggleChoice : nouveau mode manuel après un double-clic (#455, cycle normal →
+// forcé visible → normal) : sans entrée « s » → s (forcé visible, que le teammate soit
+// caché ou visible) ; avec une entrée « s » → "" (retrait, retour à la règle
+// automatique). Une entrée « h » héritée est ignorée (lue comme « pas d'entrée »).
+func ToggleChoice(current string) string {
+	if current == visPinned {
+		return ""
 	}
-	return visHidden
+	return visPinned
 }
+
+// Forced : le teammate est-il forcé visible (entrée « s ») ?
+func Forced(choices map[string]string, pane string) bool { return choices[pane] == visPinned }
 
 // ── Recensement unique (fenêtre + réserve) ────────────────────────────────
 
@@ -394,6 +397,12 @@ type ToggleResult struct {
 // ne concerne que @cl_panevis ; le déplacement est réalisé au prochain
 // ApplyPaneVis. L'appelant a vérifié qu'il a la main (lecture seule : refus).
 func TogglePane(t SessionTmux, win, home string, tc *TeamConfig, pane string, inCtr bool) ToggleResult {
+	return TogglePaneWith(t, win, home, tc, pane, inCtr, "")
+}
+
+// TogglePaneWith : TogglePane avec un refus de pose (#455, P3) — refuse non vide (masquage désactivé,
+// Config.HideIdleRefusal) : refusé seulement si la bascule POSE « s » ; retirer une entrée existante est toujours permis.
+func TogglePaneWith(t SessionTmux, win, home string, tc *TeamConfig, pane string, inCtr bool, refuse string) ToggleResult {
 	panes, choices, err := ProjectPanes(t, win, home, inCtr)
 	if err != nil {
 		return ToggleResult{Msg: "projet fermé"}
@@ -405,10 +414,32 @@ func TogglePane(t SessionTmux, win, home string, tc *TeamConfig, pane string, in
 			target, known = p, true
 		}
 	}
-	if why := ToggleDenied(target, known); why != "" {
-		return ToggleResult{Msg: why}
+	next := ToggleChoice(choices[pane])
+	if next != "" && refuse != "" {
+		return ToggleResult{Msg: refuse}
 	}
-	choices[pane] = ToggleChoice(target.Hidden)
+	if next != "" { // poser « s » : refusé pour un protégé ou un actif ; retirer une entrée ne l'est jamais (sauf pane inconnu)
+		if why := ToggleDenied(target, known); why != "" {
+			return ToggleResult{Msg: why}
+		}
+		choices[pane] = next
+	} else {
+		if !known {
+			return ToggleResult{Msg: ToggleDenied(target, known)}
+		}
+		delete(choices, pane)
+	}
+	for id, m := range choices { // entrées « h » héritées retirées au passage
+		if m == visHidden {
+			delete(choices, id)
+		}
+	}
+	if FormatPaneVis(choices) == "" {
+		if _, err := t("set-option", "-w", "-u", "-t", win, optVis); err != nil {
+			return ToggleResult{Msg: "écriture refusée : " + err.Error()}
+		}
+		return ToggleResult{OK: true}
+	}
 	if _, err := t("set-option", "-w", "-t", win, optVis, FormatPaneVis(choices)); err != nil {
 		return ToggleResult{Msg: "écriture refusée : " + err.Error()}
 	}

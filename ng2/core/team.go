@@ -229,7 +229,8 @@ type TeamLine struct {
 	Started       bool
 	Active        bool
 	Hidden        bool // mis de côté dans la réserve
-	Pinned        bool // visible fixé à la main
+	Pinned        bool // visible fixé à la main (= Forced, conservé)
+	Forced        bool // #455 : forcé visible (entrée « s » de @cl_panevis)
 	IdleLeft      int  // secondes avant masquage automatique (0 : sans objet)
 
 	// réglage modèle / effort (#250) : sources, références, modèle réel d'un teammate lancé s'il diffère de la valeur
@@ -330,9 +331,9 @@ func TeamLinesFor(tm []Teammate, members map[string]TeamMember, panes []ProjPane
 			ModelSrc: t.ModelSrc, EffortSrc: t.EffortSrc, TplModel: t.TplModel, TplEffort: t.TplEffort, Editable: t.Editable,
 			Running: runningOf(runModelDiff(t.Model, cmp.Or(mb.Model, t.RunModel))),
 			Claude:  claudeVersion(p.Cmd, p.PID), Pane: p.ID, Started: true, Hidden: p.Hidden && hideIdle >= 0, // désactivé : jamais « caché »
-			Pinned: choices[p.ID] == visPinned}
+			Pinned: choices[p.ID] == visPinned, Forced: choices[p.ID] == visPinned}
 		l.Active = ok && mb.IsActive // isActive du config.json (claude en mode tmux, #433) ; le leader n'est pas dans la team
-		if !prot[p.ID] && !l.Active && choices[p.ID] == "" && hideIdle > 0 && !p.Hidden {
+		if !prot[p.ID] && !l.Active && choices[p.ID] != visPinned && hideIdle > 0 && !p.Hidden {
 			l.IdleLeft = max(hideIdle-int(now-cmpIdle(p.IdleAt, now)), 0)
 		}
 		if prot[p.ID] {

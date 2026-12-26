@@ -1230,8 +1230,8 @@ func (t *projTerm) hiddenCount() int {
 	return n
 }
 
-// teamToggle : double-clic sur un teammate de la carte Team : bascule visible ↔
-// caché d'un inactif ; refus (actif, leader, cdp, lecture seule, projet fermé)
+// teamToggle : double-clic sur un teammate de la carte Team : cycle normal → forcé
+// visible → normal (#455) ; refus (actif, leader, cdp, lecture seule, projet fermé)
 // rendu en message. Appliqué tout de suite.
 func (t *projTerm) teamToggle(pane string) (bool, string) {
 	if t.isReadOnly() {
@@ -1239,9 +1239,6 @@ func (t *projTerm) teamToggle(pane string) (bool, string) {
 	}
 	if t.cl() == nil {
 		return false, "projet fermé"
-	}
-	if msg := t.hs().conf().HideIdleRefusal(t.path); msg != "" { // masquage désactivé (global #188, ou « no hide » du projet #209)
-		return false, msg
 	}
 	t.mu.Lock()
 	tc := t.team // team du dernier tour : pas de relecture des fichiers (parfois lents)
@@ -1252,7 +1249,8 @@ func (t *projTerm) teamToggle(pane string) (bool, string) {
 	f, inCtr := t.tmuxFn(), !t.host.Load()
 	home := core.ProjectHome(f, t.win, inCtr)
 	t.pubMu.Lock() // @cl_panevis écrit hors d'un tour du watcher
-	r := core.TogglePane(f, t.win, home, tc, pane, inCtr)
+	// masquage désactivé (global #188, ou « no hide » du projet #209) : refus de poser « s » seulement (#455)
+	r := core.TogglePaneWith(f, t.win, home, tc, pane, inCtr, t.hs().conf().HideIdleRefusal(t.path))
 	t.pubMu.Unlock()
 	if !r.OK {
 		return false, r.Msg

@@ -36,8 +36,8 @@ func TestDecidePaneVisContractEdges(t *testing.T) {
 		}
 	}
 	// priorité 3 : « h » prime sur le focus ; « s » prime sur le délai
-	if !run(VisPane{ID: "%3", Focus: true, IdleAt: now}, "h", 30).Hide["%3"] {
-		t.Error("choix « h » ignoré à cause du focus")
+	if run(VisPane{ID: "%3", Focus: true, IdleAt: now}, "h", 30).Hide["%3"] {
+		t.Error("choix « h » (supprimé, #455) honoré")
 	}
 	if run(VisPane{ID: "%3", IdleAt: 1}, "s", 30).Hide["%3"] {
 		t.Error("visible fixé caché par le délai")
@@ -137,27 +137,27 @@ func TestToggleRefusalsAndCycle(t *testing.T) {
 	}
 	vis := func() string { return i.must(t, "show-options", "-wqv", "-t", win, optVis) }
 	b := p["b"]
-	if r := TogglePane(i.run, win, home, tc, b, false); !r.OK || vis() != b+":h" {
-		t.Fatalf("visible → caché : %+v %q", r, vis())
+	if r := TogglePane(i.run, win, home, tc, b, false); !r.OK || vis() != b+":s" {
+		t.Fatalf("normal → forcé visible : %+v %q", r, vis())
 	}
 	if _, err := ApplyPaneVis(i.run, win, home, tc, 30, 1000, false); err != nil {
 		t.Fatal(err)
 	}
-	if r := TogglePane(i.run, win, home, tc, b, false); !r.OK || vis() != b+":s" {
-		t.Fatalf("caché → fixé visible : %+v %q", r, vis())
+	if r := TogglePane(i.run, win, home, tc, b, false); !r.OK || vis() != "" {
+		t.Fatalf("forcé visible → normal : %+v %q", r, vis())
 	}
 	if _, err := ApplyPaneVis(i.run, win, home, tc, 30, 1001, false); err != nil {
 		t.Fatal(err)
 	}
-	if r := TogglePane(i.run, win, home, tc, b, false); !r.OK || vis() != b+":h" {
-		t.Fatalf("fixé → caché : %+v %q", r, vis())
+	if r := TogglePane(i.run, win, home, tc, b, false); !r.OK || vis() != b+":s" {
+		t.Fatalf("normal → forcé visible : %+v %q", r, vis())
 	}
 	// entrée d'un pane qui n'existe plus : retirée au tour suivant, sans toucher les autres
-	i.must(t, "set-option", "-w", "-t", win, optVis, b+":h %9999:s")
+	i.must(t, "set-option", "-w", "-t", win, optVis, b+":s %9999:s")
 	if _, err := ApplyPaneVis(i.run, win, home, tc, 30, 1002, false); err != nil {
 		t.Fatal(err)
 	}
-	if got := vis(); got != b+":h" {
+	if got := vis(); got != b+":s" {
 		t.Errorf("entrée périmée conservée : %q", got)
 	}
 }
@@ -324,10 +324,10 @@ func TestTeamLinesCountdownAndInstances(t *testing.T) {
 	if l := TeamLines(reg, proj, panes, map[string]string{}, 0, 110)[1]; l.IdleLeft != 0 {
 		t.Errorf("TEAM_HIDE_IDLE=0 : %d", l.IdleLeft)
 	}
-	if l := TeamLines(reg, proj, panes, map[string]string{"%9": "h"}, 30, 110)[1]; l.IdleLeft != 0 || l.Pinned {
-		t.Errorf("caché à la main : %+v", l)
+	if l := TeamLines(reg, proj, panes, map[string]string{"%9": "h"}, 30, 110)[1]; l.IdleLeft != 20 || l.Pinned || l.Forced {
+		t.Errorf("« h » ignoré (#455) : %+v", l)
 	}
-	if l := TeamLines(reg, proj, panes, map[string]string{"%9": "s"}, 30, 110)[1]; l.IdleLeft != 0 || !l.Pinned {
+	if l := TeamLines(reg, proj, panes, map[string]string{"%9": "s"}, 30, 110)[1]; l.IdleLeft != 0 || !l.Pinned || !l.Forced {
 		t.Errorf("fixé visible : %+v", l)
 	}
 }

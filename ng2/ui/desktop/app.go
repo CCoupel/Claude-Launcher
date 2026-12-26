@@ -1220,6 +1220,7 @@ type TeamRow struct {
 	Active    bool   `json:"active"`
 	Hidden    bool   `json:"hidden"`
 	Pinned    bool   `json:"pinned"`
+	Forced    string `json:"forced"` // #455 : "" | "visible"
 	IdleLeft  int    `json:"idleLeft"`
 
 	// réglage modèle / effort (#250) : model et effort = valeur résolue (compagnon > template) ; sources
