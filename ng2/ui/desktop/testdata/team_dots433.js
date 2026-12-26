@@ -34,7 +34,7 @@ const dots = (team) => {
   try { render(); } catch (e) { console.log('THROW', e.stack.split('\n').slice(0, 3).join(' / ').slice(0, 300)); }
   const rows = find(box, (n) => n.className && /\btr\b/.test(n.className));
   const out = {};
-  for (const r of rows) { const mark = r.children[0]; out[r.children[1].text().replace(/^\+ /, '')] = { ch: mark.text(), cls: mark.className }; }
+  for (const r of rows) { const mark = r.children[0]; out[r.children.find((c) => /\bn\b/.test(c.className)).text().replace(/^\+ /, '')] = { ch: mark.text(), cls: mark.className }; }
   return out;
 };
 const kind = (d) => (d.ch === '○' ? (/t-dim/.test(d.cls) ? 'declared' : 'bad-hollow') : d.ch === '●' ? (/t-green/.test(d.cls) ? 'active' : /t-dim/.test(d.cls) ? 'bad-grey-full' : 'spawned') : 'bad:' + d.ch);
