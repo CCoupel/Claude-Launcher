@@ -309,3 +309,7 @@
 | ng2/core/userbootstrap_440_test.go | unitaire | core | v8.4.0 LOT-2 : marqueur de propriété écrit en temporaire puis mv (intact si mv ou écriture échoue), échec d'écriture de phase signalé sur stderr (#440) | feature | |
 | tests/procedures/ui-desktop/souris-coque-450/ | procedure | ui-desktop | v8.4.0 LOT-3 : souris dans la coque web (clic, sélection, molette, case cochée/décochée), bordures leader↔teammate dans les deux organisations (#450) | feature | |
 | ng2/ui/desktop/seed_test.go | unitaire | ui-desktop | v8.4.0 LOT-3 : TestPaneBorderDragAndMouse couvre « top » et « left » (axe vérifié) (#450) | feature | |
+| tests/procedures/ui-desktop/visibilite-forcee-455/ | procedure | ui-desktop | v8.4.0 LOT-4 : visibilité forcée d'un teammate, œil de la carte Team, coque tmux, refus conservés (#455) | feature | |
+| ng2/core/v840_forcedvis455_test.go | unitaire | core | v8.4.0 LOT-4 : cycle normal → forcé visible → normal, entrée h ignorée et retirée, TeamLine.Forced (#455) | feature | |
+| ng2/ui/desktop/v840_forced455_test.go | unitaire | ui-desktop | v8.4.0 LOT-4 : cards.team[].forced, teamToggle réel (#455) | feature | |
+| ng2/ui/tmux/v840_forced455_test.go | unitaire | ui-tmux | v8.4.0 LOT-4 : marque ◉ et état « forcé visible » de la coque (#455) | feature | |
