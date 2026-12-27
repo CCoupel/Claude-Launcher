@@ -30,3 +30,4 @@ build/
 
 # Status line generee depuis TEMPLATE_claude/statusline/ (ecrasee a chaque sync)
 .claude/statusline-command.sh
+.claude/gh-wrapper.sh
