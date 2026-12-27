@@ -175,7 +175,7 @@ func TestConf275ArbreSansNiveauBackend(t *testing.T) {
 		}
 	}
 	// mêmes clés que l'admin (struct Row) + « backend » seulement
-	allowed := map[string]bool{"kind": true, "name": true, "path": true, "key": true, "depth": true, "last": true, "missing": true, "dot": true, "badges": true, "gitOK": true,
+	allowed := map[string]bool{"kind": true, "running": true, "name": true, "path": true, "key": true, "depth": true, "last": true, "missing": true, "dot": true, "badges": true, "gitOK": true,
 		"release": true, "open": true, "color": true, "closing": true, "refreshing": true, "canForce": true, "attention": true,
 		"backend": true, "stopped": true, "stateAt": true, "unreachable": true} // états propres à l'utilisateur (arrêté, disparu, injoignable)
 	for _, r := range rows {
