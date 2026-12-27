@@ -15,7 +15,7 @@
   "plan": ".claude/workflow/plan-v8.4.0.md",
   "lots": {
     "current": "LOT-5",
-    "phase": "gate_lot",
+    "phase": "dev",
     "done": [
       "LOT-1",
       "LOT-2",
