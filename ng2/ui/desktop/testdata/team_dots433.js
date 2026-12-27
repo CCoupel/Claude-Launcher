@@ -27,7 +27,7 @@ const base = {
 };
 const ctx = new Proxy(base, { has: () => true, get: (t, k) => (k in t ? t[k] : (typeof k === 'symbol' ? undefined : stub())), set: (t, k, v) => { t[k] = v; return true; } });
 vm.createContext(ctx);
-const render = vm.runInContext('(function () {\n' + grab('renderCardsBase') + grab('teamCell') + grab('teamCellView') + 'return renderCardsBase;\n})()', ctx);
+const render = vm.runInContext('(function () {\n' + grab('renderCardsBase') + grab('teamCell') + grab('teamCellView') + grab('teamLaunchOn') + grab('teamMaskedFoot') + 'return renderCardsBase;\n})()', ctx);
 const T = (name, extra) => ({ name, agent: name, started: false, active: false, ...extra });
 const dots = (team) => {
   box.children = []; base.S.cards = { path: 'k8s/perso/p', name: 'p', loaded: true, isRepo: true, open: true, team, teamHead: {} };
