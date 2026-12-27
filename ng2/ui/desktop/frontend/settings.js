@@ -1663,8 +1663,8 @@ async function docSave(id) {
   let r;
   try { r = await call('configApply', Object.assign(docArgs(id), { path: '', mtime: D.mtime, changes: ch })); } catch (e) { D.res = { problems: [{ severity: 'error', message: 'enregistrement impossible : ' + stErrText(e) }] }; stRender(); return; } // jamais un échec muet (#451)
   if (r && r.ok === false && !r.conflict && !r.invalid) { D.res = { problems: [{ severity: 'error', message: r.msg || 'refusé' }] }; stRender(); return; }
-  if (r.conflict) { D.res = { conflict: true, mtime: r.mtime }; stRenderFoot(); return; }
-  if (r.invalid) { D.res = { problems: r.problems || [] }; stRenderFoot(); return; }
+  if (r.conflict) { D.res = { conflict: true, mtime: r.mtime }; stRender(); return; } // stRender (page + pied) : la page Défauts n'a pas docFoot, sa boîte doit être redessinée (#451)
+  if (r.invalid) { D.res = { problems: r.problems || [] }; stRender(); return; }
   const warn = (r.problems || []).filter((p) => p.severity !== 'error');
   if (typeof layoutDrop === 'function') { layoutDrop(); if (typeof paintLayoutButton === 'function') paintLayoutButton(); } // LAYOUT_MODE global peut avoir changé
   await docLoad(id);

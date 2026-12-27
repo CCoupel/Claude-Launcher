@@ -59,18 +59,26 @@ check('Défauts : modèle absent du serveur (ancien) → pas de boîte ; chargem
   ST.docs = { conf: { loading: true }, plat: mkDoc() }; assert.ok(/Chargement/.test(stClaudeDefaultsBox().text()));
 });
 check('stPageDefaults appelle la boîte', () => { const src = fs.readFileSync(process.argv[2], 'utf8'); const at = src.indexOf('function stPageDefaults('); assert.ok(at >= 0 && src.slice(at, at + 3000).includes('stClaudeDefaultsBox()'), 'boîte non branchée sur la page Défauts'); });
-// échecs d'enregistrement visibles dans la boîte (page Défauts : pas de docFoot)
+// échecs d'enregistrement visibles dans la boîte : docSave doit REDESSINER la page (stRender), pas seulement le pied (stRenderFoot) — la page Défauts n'a pas docFoot.
+// Chemin réel : docSave → stRender (espionné) ; l'état est lu ensuite dans le résultat du rendu de la boîte, sans rappel manuel avant le rendu.
 const dirty = () => { const d = mkDoc(); d.d.v.CLAUDE_MODEL = 'opus'; return d; };
-const saveWith = async (impl) => { ctx.whoSpace = ADMIN; ST.docs = { conf: dirty(), plat: mkDoc() }; const old = ctx.call; ctx.call = impl; try { await docSave('conf'); } finally { ctx.call = old; } return stClaudeDefaultsBox().text(); };
+const saveWith = async (impl) => {
+  ctx.whoSpace = ADMIN; ST.docs = { conf: dirty(), plat: mkDoc() }; ST.page = 'defauts';
+  const old = { call: ctx.call, stRender: ctx.stRender, stRenderFoot: ctx.stRenderFoot }; let page = null, foot = 0, shown = '';
+  ctx.call = impl; ctx.stRenderFoot = () => { foot++; };
+  ctx.stRender = () => { page = (page || 0) + 1; shown = stClaudeDefaultsBox().text(); }; // le rendu de la page Défauts redessine la boîte
+  try { await docSave('conf'); } finally { Object.assign(ctx, old); }
+  return { redrawn: page, foot, shown };
+};
 (async () => {
   const net = await saveWith(async () => { throw new Error('réseau coupé'); });
-  check('erreur réseau : message visible dans la boîte', () => assert.ok(/enregistrement impossible/.test(net) && /réseau coupé/.test(net), net));
+  check('erreur réseau : page redessinée, message visible', () => assert.ok(net.redrawn && /enregistrement impossible/.test(net.shown) && /réseau coupé/.test(net.shown), JSON.stringify(net)));
   const refus = await saveWith(async () => ({ ok: false, msg: 'refusé : compte limité' }));
-  check('refus du serveur : message visible', () => assert.ok(/refusé : compte limité/.test(refus), refus));
+  check('refus du serveur : page redessinée, message visible', () => assert.ok(refus.redrawn && /refusé : compte limité/.test(refus.shown), JSON.stringify(refus)));
   const conf = await saveWith(async () => ({ conflict: true, mtime: 'm2' }));
-  check('conflit de version : « Recharger » et « Écraser » proposés', () => assert.ok(/a changé sur le disque/.test(conf) && /Recharger/.test(conf) && /Écraser/.test(conf), conf));
+  check('conflit de version : page redessinée (stRender, pas seulement le pied), « Recharger » et « Écraser » proposés', () => assert.ok(conf.redrawn && /a changé sur le disque/.test(conf.shown) && /Recharger/.test(conf.shown) && /Écraser/.test(conf.shown), JSON.stringify(conf)));
   const inv = await saveWith(async () => ({ invalid: true, problems: [{ severity: 'error', message: 'valeur hors liste' }] }));
-  check('refus de validation : problèmes listés', () => assert.ok(/valeur hors liste/.test(inv), inv));
+  check('refus de validation : page redessinée, problèmes listés', () => assert.ok(inv.redrawn && /valeur hors liste/.test(inv.shown), JSON.stringify(inv)));
   check('conf modifié : le pied de la page Défauts le dit', () => { const src = fs.readFileSync(process.argv[2], 'utf8'); assert.ok(/ST\.page === 'defauts' && docChanges\('conf'\)\.length/.test(src)); });
   if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
 })();
