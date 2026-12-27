@@ -502,6 +502,12 @@ func (u *userSpace) config() core.Config {
 				if v, ok := station.ProjectHideIdle[p.Project]; ok {
 					cfg.ProjectHideIdle[hid] = v
 				}
+				if v, ok := station.ProjectModels[p.Project]; ok { // modèle et effort du projet du poste : config.conf du poste (PROJECT_MODELS / PROJECT_EFFORTS), pas ProjectMeta (#451)
+					cfg.ProjectModels[hid] = v
+				}
+				if v, ok := station.ProjectEfforts[p.Project]; ok {
+					cfg.ProjectEfforts[hid] = v
+				}
 				continue
 			}
 			if p.Color != "" {

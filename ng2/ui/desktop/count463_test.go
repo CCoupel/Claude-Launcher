@@ -12,6 +12,7 @@ func TestRunningRowsMatchLimits463(t *testing.T) {
 		}
 	}
 	l.closeIt(t, "d/cat/c") // c arrêté ; a et b démarrés
+	l.call("alice", "detach", map[string]any{"path": "d/cat/a"}) // a : onglet retiré, conteneur toujours en marche (démarré, non ouvert)
 	res := l.call("alice", "init", map[string]any{})
 	st, _ := res["state"].(map[string]any)
 	rows, _ := st["rows"].([]any)
@@ -21,6 +22,9 @@ func TestRunningRowsMatchLimits463(t *testing.T) {
 		r, _ := x.(map[string]any)
 		if r["kind"] != "project" {
 			continue
+		}
+		if r["path"] == "d/cat/a" && (r["open"] == true || r["running"] != true) {
+			t.Errorf("a doit être démarré et non ouvert : open=%v running=%v", r["open"], r["running"])
 		}
 		if v, ok := r["running"]; ok {
 			withField++
