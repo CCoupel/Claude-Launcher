@@ -2425,6 +2425,7 @@ function pjFoot(f) {
 }
 
 // #451 : listes Modèle / Effort du projet. `inherit` = hérite du compte ; la liste des valeurs est celle de #250 (TEAM_MODELS / TEAM_EFFORTS, app.js)
+const PJ_MODELS = ['opus', 'sonnet', 'haiku', 'fable'], PJ_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']; // = TEAM_MODELS / TEAM_EFFORTS d'app.js (settings.js doit rester autonome sous les simulations node)
 function pjModelEffortSelects(pj, d, r, eff) {
   const srcTxt = { options: 'options de claude', project: 'ce projet', settings: '.claude/settings.json du projet', account: 'Mes paramètres', none: 'défaut de Claude Code' };
   const table = (typeof S !== 'undefined' && S.cards && S.cards.path === pj.path && S.cards.teamHead && S.cards.teamHead.modelEfforts) || null;
@@ -2436,17 +2437,17 @@ function pjModelEffortSelects(pj, d, r, eff) {
     sel.value = d[kind] || 'inherit';
     return sel;
   };
-  const model = mk('model', TEAM_MODELS), effort = mk('effort', TEAM_EFFORTS);
+  const model = mk('model', PJ_MODELS), effort = mk('effort', PJ_EFFORTS);
   const refresh = () => { // efforts non acceptés par le modèle choisi : grisés avec le motif
     const m = d.model !== 'inherit' ? d.model : (eff.model || '');
-    const ok = typeof teamEffortsFor === 'function' && m ? teamEffortsFor(table, m) : TEAM_EFFORTS;
-    for (const o of effort.options) { const bad = o.value !== 'inherit' && ok.indexOf(o.value) < 0; o.disabled = bad; o.title = bad ? 'non pris en charge par ' + m : ''; }
+    const ok = typeof teamEffortsFor === 'function' && m ? teamEffortsFor(table, m) : PJ_EFFORTS;
+    for (const o of Array.from(effort.options || [])) { const bad = o.value !== 'inherit' && ok.indexOf(o.value) < 0; o.disabled = bad; o.title = bad ? 'non pris en charge par ' + m : ''; }
   };
   const note = el('div', 'dim');
   const paint = () => {
     const mv = d.model !== 'inherit' ? d.model : eff.model, ev = d.effort !== 'inherit' ? d.effort : eff.effort;
     const ms = d.model !== 'inherit' ? 'project' : eff.modelSrc, es = d.effort !== 'inherit' ? 'project' : eff.effortSrc;
-    note.textContent = 'Effectif au prochain lancement : ' + (mv || 'défaut de Claude Code') + ' · ' + (ev || 'défaut de Claude Code') + ' — modèle : ' + (srcTxt[ms] || '?') + ', effort : ' + (srcTxt[es] || '?') + (pjDirty() ? ' (avant enregistrement, les options de claude restent prioritaires)' : '');
+    note.textContent = 'Effectif au prochain lancement : ' + (mv || 'défaut de Claude Code') + ' · ' + (ev || 'défaut de Claude Code') + ' — modèle : ' + (srcTxt[ms] || '?') + ', effort : ' + (srcTxt[es] || '?');
   };
   model.addEventListener('change', () => { d.model = model.value; refresh(); paint(); stRenderFoot(); });
   effort.addEventListener('change', () => { d.effort = effort.value; paint(); stRenderFoot(); });
