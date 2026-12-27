@@ -37,7 +37,7 @@ const PJ_ANCHOR_PAGE = { 'pjf-env': 'pj-env', 'pjf-trustreview': 'pj-env', 'pjf-
 const stPjPageOf = (focus) => PJ_ANCHOR_PAGE[focus] || (/^pjopt/.test(focus || '') ? 'pj-exe' : 'pj-aff');
 // Clés de config.conf communes (page « Mes paramètres › Launcher », identiques pour l'admin et l'utilisateur — liste blanche serveur, contrat §7 bis) ;
 // les autres sont réservées : « Administration › Plateforme ».
-const ST_COMMON_KEYS = new Set(['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT', 'CLAUDE_OPTIONS', 'CLAUDE_DISABLE_MOUSE', 'CLAUDE_EXPERIMENTAL_TEAMS', 'EXTRA_ENVS', 'RESUME_MODE', 'RESUME_MAX_AGE_H',
+const ST_COMMON_KEYS = new Set(['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT', 'CLAUDE_OPTIONS', 'CLAUDE_MODEL', 'CLAUDE_EFFORT', 'CLAUDE_DISABLE_MOUSE', 'CLAUDE_EXPERIMENTAL_TEAMS', 'EXTRA_ENVS', 'RESUME_MODE', 'RESUME_MAX_AGE_H',
   'ATTENTION_NOTIFY', 'TEAM_HIDE_IDLE_ENABLED', 'TEAM_HIDE_IDLE', 'LAYOUT_2ROW_LEADER_PCT', 'LAYOUT_3ROW_LEADER_NUM', 'LAYOUT_3ROW_MID_NUM', 'LAYOUT_3ROW_DEN', 'CTR_STOP_ON_EXIT', 'USAGE_REFRESH_SEC']); // IDENTITY : clé de POSTE (page Administration › Plateforme), jamais commune
 const ST_KIND = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf', plateforme: 'config.conf', comptes: 'registry.json', conteneurs: 'env.yaml', poste: 'backends.yaml', maquettes: 'backends.yaml', web: 'backends.yaml', projet: 'project-env' };
 const ST_FILE = { backends: 'backends.json', pools: 'backends.json', defauts: 'backends.json', launcher: 'config.conf (réglages communs)', plateforme: 'config.conf (réservé à la plateforme)', comptes: 'users/registry.json (registre des comptes)', conteneurs: 'env.json (launcher)', poste: 'backends.json → hubs.<machine> ; desktop-ui.json', maquettes: 'backends.json → hubs.<machine>.browser_server, browser_paths, browser_device', web: 'backends.json → hubs.<machine>.desktop_web', 'pj-aff': 'config.conf · projects.json', 'pj-exe': 'projects.json · objet du projet', 'pj-env': '.claude-launcher/env.json du projet' };
@@ -2038,8 +2038,8 @@ async function pjLoad(keepDraft) {
     const txt = {};
     for (const k of PJ_LISTS) txt[k] = k === 'setup' || k === 'on_start' ? stepsToText(e[k]) : (e[k] || []).join('\n');
     Object.assign(txt, tmText(e.timeouts)); txt.mounts = pjMountsText(e.mounts); txt.vars = pjVarsText(e.env);
-    ST.pj = { del: kept, path, loading: false, data: r, opt: pjOptInit(r.options, r.warnings), orig: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', note: e.packages_note || '', txt: stClone(txt) } },
-      d: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', txt } },
+    ST.pj = { del: kept, path, loading: false, data: r, opt: pjOptInit(r.options, r.warnings), orig: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), model: r.model || 'inherit', effort: r.effort || 'inherit', env: { image: e.image || '', prefer: e.prefer || '', note: e.packages_note || '', txt: stClone(txt) } },
+      d: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), model: r.model || 'inherit', effort: r.effort || 'inherit', env: { image: e.image || '', prefer: e.prefer || '', txt } },
       merged: r.merged || [], mergedProblems: null, result: null, mtime: r.envMtime || '' };
   } catch (e) { ST.pj = { path, loading: false, err: e.message, del: kept }; }
 }
@@ -2081,7 +2081,9 @@ function pjEnvChanges() {
 function pjExecChanged() { const p = ST.pj; return !!(p && p.d && (p.d.backend !== p.orig.backend || p.d.image !== p.orig.image)); }
 const pjColorChanged = () => !!(ST.pj && ST.pj.d && ST.pj.d.color !== ST.pj.orig.color);
 const pjLayoutChanged = () => !!(ST.pj && ST.pj.d && ST.pj.d.layout !== ST.pj.orig.layout);
-const pjDirty = () => !!(ST.pj && ST.pj.d && (pjEnvChanges().length || pjExecChanged() || pjColorChanged() || pjLayoutChanged() || pjOptChanged()));
+const pjModelChanged = () => !!(ST.pj && ST.pj.d && ST.pj.d.model !== ST.pj.orig.model);
+const pjEffortChanged = () => !!(ST.pj && ST.pj.d && ST.pj.d.effort !== ST.pj.orig.effort);
+const pjDirty = () => !!(ST.pj && ST.pj.d && (pjEnvChanges().length || pjExecChanged() || pjColorChanged() || pjLayoutChanged() || pjModelChanged() || pjEffortChanged() || pjOptChanged()));
 
 // aperçu fusionné en direct : le Go fusionne, rien n'est écrit
 function pjPreview() {
@@ -2172,8 +2174,13 @@ function stPageProjet(p) {
   ls.value = d.layout || '';
   ls.addEventListener('change', () => { d.layout = ls.value; stRenderFoot(); });
   const layBox = stBox('Affichage', stForm([colRow, ['Mise en page des panes', ls, 'appliquée aux fenêtres ouvertes sans relance']]), el('span', 'dim', ''));
+  // #451 (M2 A) : deux listes fermées « Hérité du compte (…) » + valeurs ; effort incompatible avec le modèle grisé (table #250) ; valeur effective sous les champs
+  const eff2 = r.effective || {};
+  const pjMs = pjModelEffortSelects(pj, d, r, eff2);
+  const mdlBox = (stBox('Modèle et effort', stForm([['Modèle', pjMs.model, 'réouverture du projet'], ['Effort', pjMs.effort, 'réouverture du projet']]), pjMs.eff));
   const ex = stForm(rows);
   S['pj-aff'].appendChild(layBox); // mise en page des panes : même composant pour l'admin et l'utilisateur
+  S['pj-aff'].appendChild(mdlBox); // #451 (M2 A)
   S['pj-exe'].appendChild(stBox('Exécution', ex, el('span', 'dim', '')));
   S['pj-exe'].appendChild(pjClaudeBox()); // #287 (M4 A) : boîte « Connexion claude » du projet
   S['pj-exe'].appendChild(pjGithubBox()); // hotfix v8.2.3 : boîte « Jeton GitHub du projet »
@@ -2417,12 +2424,44 @@ function pjFoot(f) {
   f.append(left, el('span', 'sp'), cancel, save); // « Éditer en JSON » : dans la boîte Environnement du conteneur (admin), #343
 }
 
+// #451 : listes Modèle / Effort du projet. `inherit` = hérite du compte ; la liste des valeurs est celle de #250 (TEAM_MODELS / TEAM_EFFORTS, app.js)
+function pjModelEffortSelects(pj, d, r, eff) {
+  const srcTxt = { options: 'options de claude', project: 'ce projet', settings: '.claude/settings.json du projet', account: 'Mes paramètres', none: 'défaut de Claude Code' };
+  const table = (typeof S !== 'undefined' && S.cards && S.cards.path === pj.path && S.cards.teamHead && S.cards.teamHead.modelEfforts) || null;
+  const mk = (kind, vals) => {
+    const sel = el('select', 'stin'); sel.id = 'pjf-' + kind;
+    const acc = eff[kind + 'Src'] === 'account' && eff[kind] ? ' (' + eff[kind] + ')' : '';
+    sel.appendChild(Object.assign(el('option', '', 'Hérité du compte' + acc), { value: 'inherit' }));
+    for (const v of vals) sel.appendChild(Object.assign(el('option', '', v), { value: v }));
+    sel.value = d[kind] || 'inherit';
+    return sel;
+  };
+  const model = mk('model', TEAM_MODELS), effort = mk('effort', TEAM_EFFORTS);
+  const refresh = () => { // efforts non acceptés par le modèle choisi : grisés avec le motif
+    const m = d.model !== 'inherit' ? d.model : (eff.model || '');
+    const ok = typeof teamEffortsFor === 'function' && m ? teamEffortsFor(table, m) : TEAM_EFFORTS;
+    for (const o of effort.options) { const bad = o.value !== 'inherit' && ok.indexOf(o.value) < 0; o.disabled = bad; o.title = bad ? 'non pris en charge par ' + m : ''; }
+  };
+  const note = el('div', 'dim');
+  const paint = () => {
+    const mv = d.model !== 'inherit' ? d.model : eff.model, ev = d.effort !== 'inherit' ? d.effort : eff.effort;
+    const ms = d.model !== 'inherit' ? 'project' : eff.modelSrc, es = d.effort !== 'inherit' ? 'project' : eff.effortSrc;
+    note.textContent = 'Effectif au prochain lancement : ' + (mv || 'défaut de Claude Code') + ' · ' + (ev || 'défaut de Claude Code') + ' — modèle : ' + (srcTxt[ms] || '?') + ', effort : ' + (srcTxt[es] || '?') + (pjDirty() ? ' (avant enregistrement, les options de claude restent prioritaires)' : '');
+  };
+  model.addEventListener('change', () => { d.model = model.value; refresh(); paint(); stRenderFoot(); });
+  effort.addEventListener('change', () => { d.effort = effort.value; paint(); stRenderFoot(); });
+  refresh(); paint();
+  return { model, effort, eff: note };
+}
+
 async function pjSave() {
   const pj = ST.pj; if (!pj || !pj.d) return;
   const arg = { path: pj.path };
   if (pjExecChanged()) { arg.backend = pj.d.backend; if (pj.d.backend !== 'host') arg.image = pj.d.image; }
   if (pjColorChanged()) arg.color = pj.d.color;
   if (pjLayoutChanged()) { arg.layout = pj.d.layout; if (typeof layoutDrop === 'function') layoutDrop(pj.path); } // '' : retire l'exception
+  if (pjModelChanged()) arg.model = pj.d.model; // #451 : valeur de la liste, ou « inherit » (retire la surcharge)
+  if (pjEffortChanged()) arg.effort = pj.d.effort;
   const ch = pjEnvChanges();
   if (ch.length) arg.env = { mtime: pj.mtime, changes: ch };
   if (pjOptChanged()) arg.options = pjOptArg();
