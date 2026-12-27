@@ -111,4 +111,31 @@ check('#463 : total = Σ rows[].running + limits.unlisted', () => {
   const sum = Object.values(catCounts(rows)).reduce((t, c) => t + c.o, 0) + unlistedView(limits).n;
   assert.strictEqual(sum, limits.running);
 });
+// #463 « Hors liste » (test-writer) : cas complémentaires
+check('#463 : unlistedView — absent, 0, négatif, NaN, texte : null ; nombre valide : { n, text } (entier, « (n/n) »)', () => {
+  for (const l of [undefined, null, {}, { unlisted: 0 }, { unlisted: -3 }, { unlisted: NaN }, { unlisted: 'x' }, { unlisted: null }]) assert.strictEqual(unlistedView(l), null, JSON.stringify(l));
+  assert.strictEqual(JSON.stringify(unlistedView({ unlisted: 3 })), JSON.stringify({ n: 3, text: ' (3/3)' }));
+  assert.strictEqual(unlistedView({ unlisted: 2.7 }).n, 2, 'entier');
+  assert.strictEqual(unlistedView({ unlisted: '4' }).n, 4);
+});
+check('#463 : filtre actif → ligne « Hors liste » masquée ; filtre vidé → de retour', () => {
+  base.S.snap = { rows: ROWS(new Set()), limits: { unlisted: 2 } }; base.S.filter = 'alpha'; renderTree(); assert.strictEqual(unl().length, 0, 'visible sous filtre');
+  base.S.filter = ''; renderTree(); assert.strictEqual(unl().length, 1);
+});
+check('#463 : la ligne « Hors liste » est la dernière de l\'arbre, sans chemin ni chevron actif, avec son infobulle', () => {
+  base.S.snap = { rows: ROWS(new Set(['p1'])), limits: { unlisted: 1 } }; renderTree();
+  const u = unl()[0]; assert.strictEqual(tree.children[tree.children.length - 1], u, 'dernière ligne');
+  assert.strictEqual(u.dataset.path, undefined); assert.ok(find(u, (n) => /\bchev\b/.test(n.className) && /\bnone\b/.test(n.className)).length === 1, 'chevron inactif');
+  const ct = find(u, (n) => /\bcatcount\b/.test(n.className || ''))[0];
+  assert.strictEqual(ct.title, 'projets démarrés ou réservés sans ligne dans l\'arbre (non découverts ou backend illisible)');
+  assert.strictEqual(u.children.find((x) => x.className === 'name').text(), 'Hors liste');
+});
+check('#463 : « Hors liste » ne change pas le compteur des catégories ni leur nombre', () => {
+  base.S.snap = { rows: ROWS(new Set(['p1'])), limits: { unlisted: 5 } }; renderTree();
+  assert.strictEqual(counter('alpha'), '(1/3)'); assert.strictEqual(find(tree, (n) => /\bcatcount\b/.test(n.className || '')).length, 6, '5 catégories + Hors liste');
+});
+check('#463 : mode poste (lignes sans champ running) : catCounts retombe sur open, total = Σ open', () => {
+  const rows = [C('h/x', 0), P('h/x/a', 1, true), P('h/x/b', 1, false), C('h/y', 0), P('h/y/c', 1, true)];
+  const c = catCounts(rows); assert.strictEqual(c['h/x'].o + c['h/y'].o, 2);
+});
 if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
