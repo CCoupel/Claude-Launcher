@@ -2433,19 +2433,21 @@ function pjModelEffortSelects(pj, d, r, eff) {
     const sel = el('select', 'stin'); sel.id = 'pjf-' + kind;
     const acc = eff[kind + 'Src'] === 'account' && eff[kind] ? ' (' + eff[kind] + ')' : '';
     sel.appendChild(Object.assign(el('option', '', 'Hérité du compte' + acc), { value: 'inherit' }));
+    sel.appendChild(Object.assign(el('option', '', 'Défaut de Claude Code'), { value: 'default' })); // le projet n'impose rien et ignore le compte
     for (const v of vals) sel.appendChild(Object.assign(el('option', '', v), { value: v }));
     sel.value = d[kind] || 'inherit';
     return sel;
   };
   const model = mk('model', PJ_MODELS), effort = mk('effort', PJ_EFFORTS);
   const refresh = () => { // efforts non acceptés par le modèle choisi : grisés avec le motif
-    const m = d.model !== 'inherit' ? d.model : (eff.model || '');
+    const m = d.model === 'default' ? '' : d.model !== 'inherit' ? d.model : (eff.model || '');
     const ok = typeof teamEffortsFor === 'function' && m ? teamEffortsFor(table, m) : PJ_EFFORTS;
     for (const o of Array.from(effort.options || [])) { const bad = o.value !== 'inherit' && ok.indexOf(o.value) < 0; o.disabled = bad; o.title = bad ? 'non pris en charge par ' + m : ''; }
   };
   const note = el('div', 'dim');
   const paint = () => {
-    const mv = d.model !== 'inherit' ? d.model : eff.model, ev = d.effort !== 'inherit' ? d.effort : eff.effort;
+    const pick = (k) => (d[k] === 'default' ? '' : d[k] !== 'inherit' ? d[k] : eff[k]);
+    const mv = pick('model'), ev = pick('effort');
     const ms = d.model !== 'inherit' ? 'project' : eff.modelSrc, es = d.effort !== 'inherit' ? 'project' : eff.effortSrc;
     note.textContent = 'Effectif au prochain lancement : ' + (mv || 'défaut de Claude Code') + ' · ' + (ev || 'défaut de Claude Code') + ' — modèle : ' + (srcTxt[ms] || '?') + ', effort : ' + (srcTxt[es] || '?');
   };
