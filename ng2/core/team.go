@@ -99,6 +99,9 @@ func (l localAgentSrc) names() []string {
 
 func (l localAgentSrc) tag() string { return TemplateTag(l.proj) }
 
+// notTeammate : entrées du registre qui ne sont pas des teammates (jamais réglables depuis la carte TEAM).
+var notTeammate = map[string]bool{"cdp": true}
+
 // teammatesFrom : le registre du projet lu par src (une seule logique, quel que soit le support).
 func teammatesFrom(src agentSrc) []Teammate {
 	const agents = ".claude/agents/"
@@ -126,11 +129,10 @@ func teammatesFrom(src agentSrc) []Teammate {
 	mk := func(name, tag, tpl, comp string) Teammate {
 		t := Teammate{Name: name, Tag: tag, Companion: has(comp), CompFile: comp}
 		t.TplModel, t.TplEffort = keys(tpl + ".template.md")
-		t.Editable = t.TplModel != "" || t.TplEffort != ""
+		t.Editable = !notTeammate[name] // tout agent du registre est réglable, même sans template : le compagnon est créé à la volée (frontmatter model:/effort:)
 		if comp != tpl+".md" { // instance : generic.md sert de référence
 			if m, e := keys(tpl + ".md"); m != "" || e != "" {
 				t.TplModel, t.TplEffort = cmp.Or(m, t.TplModel), cmp.Or(e, t.TplEffort)
-				t.Editable = true
 			}
 			t.Companion = t.Companion || has(tpl+".md")
 		}

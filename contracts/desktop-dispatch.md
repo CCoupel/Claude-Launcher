@@ -1320,8 +1320,9 @@ Ajoute à chaque ligne (teammates démarrés et non démarrés) :
   tourne jusqu'à son prochain spawn (⟳ sur la ligne, infobulle « en cours : … — … au prochain spawn »). `running.model` :
   modèle réel (`config.json` de la team, `members[].model`) s'il diffère. `running.effort` : seulement si l'effort du spawn
   est connu (empreinte relevée au spawn, R2 du plan) ; sinon absent.
-- `editable` : faux pour une entrée sans `model:`/`effort:` dans son template (ex. `cdp`, pas un teammate) ou un agent
-  hors registre (lancé sans template). Ne dépend pas du client (la carte est diffusée à tous les clients).
+- `editable` **[CHANGED v8.4.0]** : vrai pour tout agent du registre (ou instance générique), même sans `model:`/`effort:` ni fichier template : `teamAgentSet`
+  crée le compagnon `.claude/agents/<agent>.md` à la volée (frontmatter `model:`/`effort:` seulement). Faux pour `cdp` (pas un teammate) et un agent
+  hors registre (lancé sans entrée). Ne dépend pas du client (la carte est diffusée à tous les clients).
 
 ### `clientInfo` **[NEW]** (P1)
 
