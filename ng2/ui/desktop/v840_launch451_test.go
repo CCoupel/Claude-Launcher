@@ -110,3 +110,27 @@ func TestCardsTeamHeadLaunch451(t *testing.T) {
 		t.Errorf("teamHead.modelEfforts = %v, attendu la table complète avec « * »", me)
 	}
 }
+
+// projectApply « default » : écrit, relu par projectSettings (model = default), refus inchangé pour une valeur inconnue ;
+// l'effectif n'ajoute aucune source `account`.
+func TestProjectApplyDefault451(t *testing.T) {
+	a, _, proj := fix250(t)
+	id := idOf250(proj)
+	if res := native250(t, a, "projectApply", map[string]any{"path": id, "model": "default", "effort": "default"}); res["ok"] != true {
+		t.Fatalf("projectApply default : %v", res)
+	}
+	r := native250(t, a, "projectSettings", map[string]any{"path": id})
+	if r["model"] != "default" || r["effort"] != "default" {
+		t.Errorf("projectSettings : model=%v effort=%v, attendu default", r["model"], r["effort"])
+	}
+	if e := eff451(t, r); e["modelSrc"] == "account" || e["effortSrc"] == "account" {
+		t.Errorf("effectif : %v, le compte ne doit pas s'appliquer", e)
+	}
+	if res := native250(t, a, "projectApply", map[string]any{"path": id, "model": "defaut"}); res["ok"] != false {
+		t.Errorf("valeur inconnue acceptée : %v", res)
+	}
+	native250(t, a, "projectApply", map[string]any{"path": id, "model": "inherit", "effort": "inherit"})
+	if r := native250(t, a, "projectSettings", map[string]any{"path": id}); r["model"] != "inherit" || r["effort"] != "inherit" {
+		t.Errorf("retour inherit : %v %v", r["model"], r["effort"])
+	}
+}

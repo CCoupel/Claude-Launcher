@@ -319,3 +319,4 @@
 | ng2/core/v840_launch451_test.go | unitaire | core | v8.4.0 LOT-5 : matrice des 5 sources, indépendance modèle/effort, injection, sans réglage = commande inchangée (#451) | feature | critical |
 | ng2/ui/desktop/v840_launch451_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : projectSettings/projectApply model/effort/inherit/effective, masked du teamleader, teamHead.launch (#451) | feature | |
 | ng2/ui/desktop/v840_count463_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : décompte « en marche » identique total/catégorie, projet démarré non ouvert (#463) | feature | |
+| ng2/ui/desktop/v840_launchcache451_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : cache de settings.json du lancement par identité et par projet (#451) | feature | |

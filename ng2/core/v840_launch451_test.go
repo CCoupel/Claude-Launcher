@@ -123,3 +123,34 @@ func TestNoSettingLeavesCommandUnchanged451(t *testing.T) {
 		t.Errorf("compte : %q", got)
 	}
 }
+
+// « Défaut de Claude Code » au niveau du projet (valeur "default") : le projet n'impose rien et ignore le compte ;
+// settings.json et CLAUDE_OPTIONS restent lus ; jamais de --model / --effort ajouté.
+func TestEffectiveLaunchProjectDefault451(t *testing.T) {
+	acct := Config{ClaudeModel: "haiku", ClaudeEffort: "low", ProjectModels: map[string]string{"p": LaunchDefault}, ProjectEfforts: map[string]string{"p": LaunchDefault}}
+	if l := EffectiveLaunch(acct, "p", nil, ""); l.Model != "" || l.Effort != "" || l.ModelSrc != LaunchSrcNone || l.EffortSrc != LaunchSrcNone || l.LaunchArgs() != "" {
+		t.Errorf("default ignore le compte : %+v args=%q", l, l.LaunchArgs())
+	}
+	// un autre projet garde le compte
+	if l := EffectiveLaunch(acct, "q", nil, ""); l.ModelSrc != LaunchSrcAccount || l.Model != "haiku" {
+		t.Errorf("autre projet : %+v", l)
+	}
+	// settings.json du projet : toujours lu (source settings), aucun argument ajouté
+	l := EffectiveLaunch(acct, "p", []byte(`{"model":"opus","effortLevel":"max"}`), "")
+	if l.ModelSrc != LaunchSrcSettings || l.Model != "opus" || l.EffortSrc != LaunchSrcSettings || l.LaunchArgs() != "" {
+		t.Errorf("default + settings : %+v args=%q", l, l.LaunchArgs())
+	}
+	// CLAUDE_OPTIONS l'emporte toujours
+	if l := EffectiveLaunch(acct, "p", nil, "--model=sonnet"); l.ModelSrc != LaunchSrcOptions || l.Model != "sonnet" {
+		t.Errorf("default + options : %+v", l)
+	}
+	// modèle et effort indépendants : default sur le modèle seulement
+	one := Config{ClaudeModel: "haiku", ClaudeEffort: "low", ProjectModels: map[string]string{"p": LaunchDefault}}
+	if l := EffectiveLaunch(one, "p", nil, ""); l.ModelSrc != LaunchSrcNone || l.EffortSrc != LaunchSrcAccount || l.LaunchArgs() != " --effort low" {
+		t.Errorf("default modèle seul : %+v args=%q", l, l.LaunchArgs())
+	}
+	// default n'est pas masquant (ne fait pas passer settings pour masqué)
+	if m, e := EffectiveLaunch(acct, "p", []byte(`{"model":"opus"}`), "").Masked(); m != "" || e != "" {
+		t.Errorf("Masked avec default = %q %q", m, e)
+	}
+}
