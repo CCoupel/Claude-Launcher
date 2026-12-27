@@ -1,7 +1,7 @@
 # Procedure de Test — Modele et effort de Claude par defaut ; reglage des teammates en acces web ; decompte « en marche » (#451, T15, #463)
 
 **Version** : 8.4.0
-**Date** : 2026-12-27
+**Date** : 2026-12-27 (cycle 2 : S4, S4b, S7 reecrits)
 **Testeur** : QA (AUTO/AGENT) ; utilisateur (HUMAIN)
 
 Reference : `contracts/desktop-dispatch.md` « v8.4.0 — modele et effort de Claude par defaut » et « v8.4.0 — reglage modele/effort des teammates en acces web », `contracts/auth.md` §4, maquette retenue M2 A `docs/mockup/v8.4.0/ui/config_ui__modele_effort_defaut.html`.
@@ -51,48 +51,74 @@ Reference : `contracts/desktop-dispatch.md` « v8.4.0 — modele et effort de Cl
 
 ---
 
-### Scenario 4 — Ecrans de reglage (maquette M2 A)
+### Scenario 4 — Page « Defauts » : boite « Modele et effort par defaut » (cycle 2)
 
-**Execution** : HUMAIN — **Motif** : jugement visuel (comparaison a la maquette) — **Issues** : #451
+**Execution** : HUMAIN — **Motif** : jugement visuel (comparaison a la maquette) et compte reel — **Issues** : #451
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Mes parametres › Launcher | Deux listes « Modele » et « Effort » par defaut du compte (vide = defaut de Claude Code) | | |
-| 2 | Reglages d'un projet | Deux listes avec « Heriter du compte » ; efforts incompatibles avec le modele grises (table #250) | | |
-| 3 | Valeur effective | La valeur effective et sa source sont indiquees | | |
+| 1 | Mes parametres › **Defauts** → boite « Modele et effort par defaut » : choisir un modele et un effort (« Defaut de Claude Code » en tete), « Enregistrer » | Valeur enregistree ; un echec d'enregistrement est **visible** (message), jamais silencieux | | |
+| 2 | Recharger, puis Mes parametres › **Launcher › Claude Code** | **Meme valeur** (meme document `config.conf`) ; lien « Voir dans Launcher › Claude Code » | | |
+| 3 | Changer la valeur dans Launcher › Claude Code, revenir dans « Defauts » | Meme valeur dans les deux sens | | |
+| 4 | Pied « Defauts » | Enregistre `backends.json` **separement** de la boite | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
 ---
 
-### Scenario 5 — Ligne leader : valeur effective et « masque par »
+### Scenario 4b — Reglages d'un projet › Affichage › « Modele et effort »
 
 **Execution** : HUMAIN — **Motif** : jugement visuel (maquette M2 A) — **Issues** : #451
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Carte Team d'un projet avec reglage compte/projet | Ligne leader = modele · effort effectifs ; infobulle nomme la source | | |
-| 2 | Surcharge projet active : ouvrir le menu du leader | Pied « masque par : surcharge du projet » | | |
-| 3 | `--model` dans `CLAUDE_OPTIONS` | Pied « masque par : options de claude » | | |
+| 1 | Ouvrir les deux listes du projet | « Herite du compte », « Defaut de Claude Code » et les valeurs ; efforts incompatibles grises ; valeur effective et source affichees | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
 ---
 
-### Scenario 6 — Teammate regle depuis le navigateur distant (admin et utilisateur)
+### Scenario 5 — Ligne leader : valeur effective
+
+**Execution** : HUMAIN — **Motif** : jugement visuel — **Issues** : #451
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Card Team de `toto/qa-v821-tpl` : ligne leader, survoler | Modele · effort effectifs ; infobulle nomme la source | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 6 — Priorite et « masque par »
+
+**Execution** : HUMAIN — **Motif** : jugement visuel — **Issues** : #451
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Surcharge projet active : menu « modele · effort » du leader | Pied « masque par : surcharge du projet » | | |
+| 2 | `--model` dans `CLAUDE_OPTIONS` | Pied « masque par : options de claude » | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 7 — Teammates regles depuis le navigateur distant (admin puis utilisateur), cycle 2
 
 **Execution** : HUMAIN — **Motif** : compte reel (admin et utilisateur sur `coupel.net`) — **Issues** : #451
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Admin via `coupel.net` : cliquer « modele · effort » d'un teammate, choisir une valeur | Cellule cliquable, menu ouvert, ecriture sans refus, ⟳ affiche | | |
-| 2 | Idem avec le compte utilisateur | Idem ; compagnon ecrit dans le projet de l'identite | | |
+| 1 | Via `https://coupel.net/`, admin : card Team de `toto/qa-v821-tpl` (sans `.claude/agents/`), cellule « modele · effort » de dev-backend, qa, code-reviewer (chevron ▾) : clic → menu → valeur | Menu ouvert, valeur affichee et conservee apres reouverture ; ⟳ si le teammate tourne | | |
+| 2 | Cellule de `cdp` | Non cliquable | | |
+| 3 | Idem avec un compte utilisateur | Idem | | |
+| 4 | Apres coup (agent) | `.claude/agents/<agent>.md` cree avec seulement `model:` / `effort:` | | |
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
 ---
 
-### Scenario 7 — Decompte « en marche » de la card team (#463)
+### Scenario 8 a 10 — Decompte « en marche » de la card team (#463)
 
 **Execution** : HUMAIN — **Motif** : jugement d'usage sur un compte reel — **Issues** : #463
 
