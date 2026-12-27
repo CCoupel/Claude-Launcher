@@ -417,13 +417,13 @@ var imageApplyHook func(prepare func() error) error
 // applyLaunch : projectApply model / effort d'un projet d'utilisateur (#451) — valeur de la liste fermée ou « inherit » (retire la surcharge) ; valeur inconnue refusée avant toute écriture.
 func (u *userSpace) applyLaunch(e core.Engine, p core.UserProject, model, effort *string) map[string]any {
 	ok := func(v *string, list []string) bool {
-		return v == nil || *v == core.DefaultInherit || slices.Contains(list, *v)
+		return v == nil || *v == core.DefaultInherit || *v == core.LaunchDefault || slices.Contains(list, *v)
 	}
 	if !ok(model, core.Models) {
-		return map[string]any{"ok": false, "field": "model", "msg": "modèle « " + *model + " » : " + strings.Join(core.Models, ", ") + " ou inherit attendu"}
+		return map[string]any{"ok": false, "field": "model", "msg": "modèle « " + *model + " » : " + strings.Join(core.Models, ", ") + ", default ou inherit attendu"}
 	}
 	if !ok(effort, core.Efforts) {
-		return map[string]any{"ok": false, "field": "effort", "msg": "effort « " + *effort + " » : " + strings.Join(core.Efforts, ", ") + " ou inherit attendu"}
+		return map[string]any{"ok": false, "field": "effort", "msg": "effort « " + *effort + " » : " + strings.Join(core.Efforts, ", ") + ", default ou inherit attendu"}
 	}
 	if err := e.SetUserLaunch(p.Category, p.Project, model, effort, time.Now()); err != nil {
 		return map[string]any{"ok": false, "msg": core.ScrubMessage(err.Error())}

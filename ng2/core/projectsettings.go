@@ -452,8 +452,8 @@ func SetProjectModel(src, name, model string) (string, error) {
 	if model == DefaultInherit {
 		model = ""
 	}
-	if model != "" && validLaunchValue(Models, model) == "" {
-		return "", fmt.Errorf("modèle « %s » : %s ou inherit attendu", model, strings.Join(Models, ", "))
+	if model != "" && model != LaunchDefault && validLaunchValue(Models, model) == "" {
+		return "", fmt.Errorf("modèle « %s » : %s, default ou inherit attendu", model, strings.Join(Models, ", "))
 	}
 	return setProjectArray(src, "PROJECT_MODELS", name, model)
 }
@@ -463,8 +463,8 @@ func SetProjectEffort(src, name, effort string) (string, error) {
 	if effort == DefaultInherit {
 		effort = ""
 	}
-	if effort != "" && validLaunchValue(Efforts, effort) == "" {
-		return "", fmt.Errorf("effort « %s » : %s ou inherit attendu", effort, strings.Join(Efforts, ", "))
+	if effort != "" && effort != LaunchDefault && validLaunchValue(Efforts, effort) == "" {
+		return "", fmt.Errorf("effort « %s » : %s, default ou inherit attendu", effort, strings.Join(Efforts, ", "))
 	}
 	return setProjectArray(src, "PROJECT_EFFORTS", name, effort)
 }

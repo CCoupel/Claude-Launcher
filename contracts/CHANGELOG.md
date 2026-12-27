@@ -2,6 +2,10 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261227b] — v8.4.0 : « Défaut de Claude Code » au niveau du projet (#451)
+
+- **[CHANGED]** `desktop-dispatch.md` `projectApply` : `model` / `effort` acceptent aussi `"default"` (le projet n'impose rien et ignore le réglage du compte) ; `projectSettings.model/effort` le renvoient. Stockage : `PROJECT_MODELS[projet]=default`, `ProjectMeta.model="default"`. Non BREAKING (valeur ajoutée).
+
 ## [20261227] — v8.4.0 : décompte « en marche » cohérent (#463)
 
 - **[NEW]** `desktop-dispatch.md` « v8.4.0 — décompte des projets en marche » : chaque ligne `kind:"project"` de l'arbre d'un espace serveur porte `running` (booléen), vrai quand le projet compte dans `limits.running`. Les décomptes par catégorie se font sur `running`, plus sur `open`. Aucune rupture : `open` et `stopped` inchangés.

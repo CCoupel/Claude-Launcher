@@ -182,7 +182,7 @@ func (m ProjectMeta) validDisplay() bool {
 		}
 	}
 	return (m.Layout == "" || ValidLayout(m.Layout)) && (m.HideIdle == "" || ValidHideIdle(m.HideIdle)) &&
-		(m.Model == "" || slices.Contains(Models, m.Model)) && (m.Effort == "" || slices.Contains(Efforts, m.Effort))
+		(m.Model == "" || m.Model == LaunchDefault || slices.Contains(Models, m.Model)) && (m.Effort == "" || m.Effort == LaunchDefault || slices.Contains(Efforts, m.Effort))
 }
 
 // UserMeta : ancien nom.

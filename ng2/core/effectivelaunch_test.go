@@ -28,6 +28,7 @@ func TestEffectiveLaunchPriority451(t *testing.T) {
 		{"modèle indépendant de l'effort", cfg, "p", sj, "--model opus", "opus", "options", "high", "project", " --effort high"},
 		{"chemin complet : nom de base", cfg, "/a/b/p", nil, "", "sonnet", "project", "high", "project", " --model sonnet --effort high"},
 		{"valeur hors liste ignorée", Config{ClaudeModel: "x; rm -rf", ProjectEfforts: map[string]string{"p": "$(id)"}, ClaudeEffort: "low"}, "p", nil, "", "", "none", "low", "account", " --effort low"},
+		{"défaut de Claude Code du projet : compte ignoré", Config{ClaudeModel: "haiku", ProjectModels: map[string]string{"p": "default"}, ClaudeEffort: "low"}, "p", nil, "", "", "none", "low", "account", " --effort low"},
 		{"settings illisible = absent", cfg, "q", []byte(`{`), "", "haiku", "account", "low", "account", " --model haiku --effort low"},
 	}
 	for _, tt := range tests {

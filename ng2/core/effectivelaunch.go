@@ -21,6 +21,10 @@ const (
 	LaunchSrcNone     = "none"     // défaut de Claude Code
 )
 
+// LaunchDefault : valeur de PROJECT_MODELS / PROJECT_EFFORTS / ProjectMeta (et de projectApply « model » / « effort ») « Défaut de Claude Code » :
+// le projet n'impose rien et ignore le réglage du compte (settings.json de claude reste lu par claude lui-même).
+const LaunchDefault = "default"
+
 // Launch : valeur effective du modèle et de l'effort au lancement, avec leur source (projectSettings.effective, teamHead.launch).
 type Launch struct {
 	Model     string `json:"model"`
@@ -75,7 +79,11 @@ func EffectiveLaunch(cfg Config, proj string, settingsJSON []byte, claudeOptions
 	l := Launch{ModelSrc: LaunchSrcNone, EffortSrc: LaunchSrcNone}
 	sm, se := settingsLaunch(settingsJSON)
 	pick := func(opt, projV, setV, accV string, list []string) (string, string) {
+		noAccount := projV == LaunchDefault // « Défaut de Claude Code » choisi pour ce projet : le compte n'est pas appliqué
 		projV, accV = validLaunchValue(list, projV), validLaunchValue(list, accV)
+		if noAccount {
+			accV = ""
+		}
 		switch {
 		case opt != "":
 			return opt, LaunchSrcOptions

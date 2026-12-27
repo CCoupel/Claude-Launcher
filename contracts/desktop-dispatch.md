@@ -1768,7 +1768,8 @@ valeur). L'interface affiche un **œil ouvert** entre la pastille et le nom quan
 
 - Stockage : admin `PROJECT_MODELS` / `PROJECT_EFFORTS` (tableaux associatifs de `config.conf`, mêmes règles d'écriture
   que `PROJECT_HIDE_IDLE`) ; utilisateur `ProjectMeta.model` / `ProjectMeta.effort` (`cl.meta`, limite 4 Kio inchangée).
-- `projectApply` : `"model"` / `"effort"` = valeur de la liste → écrite ; `"inherit"` → entrée retirée (hérite du compte) ;
+- `projectApply` : `"model"` / `"effort"` = valeur de la liste → écrite ; `"default"` (« Défaut de Claude Code », maquette M2 A) → le projet n'impose rien
+  et **ignore le réglage du compte** (source `project` si une valeur reste, sinon `settings` ou `none` ; jamais `--model`/`--effort` ajouté) ; `"inherit"` → entrée retirée (hérite du compte) ;
   absent → inchangé. Valeur inconnue : `{ "ok": false, "msg": "…" }` avant toute écriture. Permis sur un projet ouvert
   (pris en compte au prochain lancement).
 - `projectSettings` gagne :
@@ -1851,7 +1852,8 @@ ce launcher). Un projet démarré mais non ouvert (« infra-k8s ») était compt
 
 - Définition unique : « en marche » = ce que compte `limits.running` (`usageOf`). Chaque ligne `kind:"project"` de l'arbre d'un espace serveur porte
   `"running": true|false` (même ensemble que `limits.running`) ; `open` et `stopped` sont inchangés.
-- Le décompte d'une catégorie = projets descendants avec `running` / total ; un projet sans catégorie (racine) reste compté dans le total.
+- Le décompte d'une catégorie = projets descendants avec `running` / total. Un projet sans catégorie n'a pas de ligne de catégorie : il n'est compté
+  que dans le total `limits.running` (choix : pas de catégorie fictive « sans catégorie »).
 
 ## v8.4.0 — réglages personnels d'un compte admin : paramètre `space` (#450) **[CHANGED]**
 

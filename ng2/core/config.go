@@ -214,7 +214,7 @@ func loadConfigAt(path string) Config {
 				cfg.ClaudeEffort = validLaunchValue(Efforts, f[1])
 			case "pmodel":
 				if len(f) == 3 {
-					if v := validLaunchValue(Models, f[2]); v != "" {
+					if v := validLaunchValue(append([]string{LaunchDefault}, Models...), f[2]); v != "" {
 						cfg.ProjectModels[f[1]] = v
 					} else {
 						cfg.layoutWarns = append(cfg.layoutWarns, fmt.Sprintf("PROJECT_MODELS[%s] « %s » inconnu : %s attendu (réglage du compte retenu)", f[1], f[2], strings.Join(Models, ", ")))
@@ -222,7 +222,7 @@ func loadConfigAt(path string) Config {
 				}
 			case "peffort":
 				if len(f) == 3 {
-					if v := validLaunchValue(Efforts, f[2]); v != "" {
+					if v := validLaunchValue(append([]string{LaunchDefault}, Efforts...), f[2]); v != "" {
 						cfg.ProjectEfforts[f[1]] = v
 					} else {
 						cfg.layoutWarns = append(cfg.layoutWarns, fmt.Sprintf("PROJECT_EFFORTS[%s] « %s » inconnu : %s attendu (réglage du compte retenu)", f[1], f[2], strings.Join(Efforts, ", ")))
