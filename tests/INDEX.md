@@ -320,3 +320,4 @@
 | ng2/ui/desktop/v840_launch451_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : projectSettings/projectApply model/effort/inherit/effective, masked du teamleader, teamHead.launch (#451) | feature | |
 | ng2/ui/desktop/v840_count463_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : décompte « en marche » identique total/catégorie, projet démarré non ouvert (#463) | feature | |
 | ng2/ui/desktop/v840_launchcache451_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : cache de settings.json du lancement par identité et par projet (#451) | feature | |
+| ng2/ui/desktop/v840_unlisted463_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 c2 : limits.unlisted = projets en marche sans ligne (onglet ou démarrage réservé hors découverte), invariant total = lignes running + unlisted (#463) | feature | |
