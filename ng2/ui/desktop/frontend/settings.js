@@ -1303,6 +1303,35 @@ function urRestartBanner(list) {
   return b;
 }
 
+// #451 : boîte « Modèle et effort par défaut » de la page Défauts. Édite CLAUDE_MODEL / CLAUDE_EFFORT du COMPTE dans le MÊME document que « Mes paramètres › Launcher »
+// (ST.docs.conf, configModel/configApply config.conf space:"me") : un seul état, les deux écrans lisent et écrivent la même valeur. Entrée vide = « Défaut de Claude Code ».
+// Efforts non acceptés par le modèle choisi : grisés (table #250 de la carte Team ouverte, sinon aucun grisage). Enregistre le document conf (bouton propre : cette page enregistre backends.json).
+function stClaudeDefaultsBox() {
+  const D = ST.docs && ST.docs.conf;
+  const box = (body, extra) => stBox('Modèle et effort par défaut', body, extra);
+  if (!D || D.loading) return box(el('span', 'dim', 'Chargement…'));
+  if (D.err || !D.model) return box(el('span', 'dim', 'Lecture impossible : ' + (D.err || 'modèle absent') + '.'));
+  const mx = (D.model.settings || []).find((x) => x.key === 'CLAUDE_MODEL'), ex = (D.model.settings || []).find((x) => x.key === 'CLAUDE_EFFORT');
+  if (!mx || !ex) return null; // serveur plus ancien : rien à proposer
+  const mf = confField(D, mx), ef = confField(D, ex);
+  const table = (typeof S !== 'undefined' && S.cards && S.cards.teamHead && S.cards.teamHead.modelEfforts) || null;
+  const effNote = el('div', 'dim');
+  const refresh = () => {
+    const m = D.d.v.CLAUDE_MODEL || '';
+    const ok = typeof teamEffortsFor === 'function' && m && table ? teamEffortsFor(table, m) : null;
+    if (ef.options) for (const o of Array.from(ef.options)) { const bad = !!ok && o.value !== '' && ok.indexOf(o.value) < 0; o.disabled = bad; o.title = bad ? 'non pris en charge par ' + m : ''; }
+    effNote.textContent = 'Effectif au prochain lancement d\'un projet sans surcharge : ' + (m || 'défaut de Claude Code') + ' · ' + (D.d.v.CLAUDE_EFFORT || 'défaut de Claude Code') + ' (Mes paramètres) — les options de claude, la surcharge du projet et le settings.json du projet restent prioritaires.';
+  };
+  for (const n of [mf, ef]) if (n.addEventListener) n.addEventListener('change', () => { refresh(); const sv = box.save; if (sv) sv.disabled = !docChanges('conf').length; });
+  refresh();
+  const save = stBtn('Enregistrer le modèle et l\'effort', () => docSave('conf'));
+  save.id = 'stclaudedef-save'; save.disabled = !docChanges('conf').length;
+  box.save = save;
+  const r = D.res, st = el('span', r && r.saved ? 't-green' : 'dim', r && r.saved ? '✓ Enregistré · rouvrir le projet pour appliquer' : 'effet : réouverture du projet');
+  const bar = el('div', 'stbar'); bar.append(save, st);
+  const body = el('div'); body.append(stForm([['Modèle', mf, mx.help || ''], ['Effort', ef, ex.help || '']]), effNote, bar);
+  return box(body);
+}
 function stPageDefaults(p) {
   const d = ST.draft;
   p.append(el('h4', '', 'Défauts'), el('p', 'ex', 'Valeurs proposées à la création d\'un projet et à la première ouverture d\'un projet non configuré.'));
@@ -1326,11 +1355,7 @@ function stPageDefaults(p) {
   ni.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
   add.append(ni, stBtn('+ Ajouter', doAdd)); a.appendChild(add);
   g.appendChild(stBox('Exécution', a));
-  { // #451 : les valeurs par défaut de claude (modèle, effort) du COMPTE vivent dans Mes paramètres › Launcher (maquette M2 A) ; renvoi depuis cette page, où on les cherche en premier
-    const go = el('div', 'stbar');
-    go.append(el('span', 'dim', 'Modèle et effort de Claude par défaut du compte : '), stBtn('Mes paramètres › Launcher › Claude Code', () => { stKeepClear(); ST.page = 'launcher'; ST.test = null; stRender(); }));
-    p.appendChild(stBox('Claude Code', go, el('span', 'dim', 'Par projet : Réglages du projet › Affichage › Modèle et effort.')));
-  }
+  { const cb = stClaudeDefaultsBox(); if (cb) p.appendChild(cb); } // #451 (décision CDP, option A) : modèle et effort par défaut du COMPTE, aussi ici
   p.appendChild(urBox());
   // navigateur : affiché, modifiable en JSON (rubrique « Ce poste » au sous-lot suivant)
   const n = el('div');
