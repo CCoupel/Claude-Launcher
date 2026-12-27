@@ -14,15 +14,18 @@
   ],
   "plan": ".claude/workflow/plan-v8.4.0.md",
   "lots": {
-    "current": "LOT-4",
-    "phase": "gate_lot",
+    "current": "LOT-5",
+    "phase": "dev",
     "done": [
       "LOT-1",
       "LOT-2",
-      "LOT-3"
+      "LOT-3",
+      "LOT-4"
     ],
-    "remaining": [
-      "LOT-5"
+    "remaining": [],
+    "issues": [
+      451,
+      463
     ]
   },
   "cadrage": {
@@ -67,10 +70,9 @@
     },
     "dev": {
       "status": "in_progress",
-      "lot": "LOT-4",
-      "lot_status": "LOT-4 en attente de validation (GATE LOT)"
+      "lot": "LOT-5"
     }
   },
-  "updated_at": "2026-12-26",
+  "updated_at": "2026-12-27",
   "qualif_version": "8.4.0.6"
 }
