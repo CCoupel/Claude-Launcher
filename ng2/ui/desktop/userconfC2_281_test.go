@@ -79,8 +79,8 @@ func TestConfUtilisateurRefusEtModele281(t *testing.T) {
 			t.Errorf("rubrique %v rendue", id)
 		}
 	}
-	if n := len(model["settings"].([]any)); n != 17 {
-		t.Errorf("%d réglages, attendu 17", n)
+	if n := len(model["settings"].([]any)); n != 19 {
+		t.Errorf("%d réglages, attendu 19", n)
 	}
 	files := u.do(t, "alice", "configFiles", map[string]any{})
 	if files["error"] != nil {

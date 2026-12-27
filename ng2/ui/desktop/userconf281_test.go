@@ -22,7 +22,7 @@ import (
 var userConf281Open = []string{
 	"LAYOUT_MODE", "LAYOUT_LEFT_LEADER_PCT", "CLAUDE_OPTIONS", "CLAUDE_DISABLE_MOUSE", "CLAUDE_EXPERIMENTAL_TEAMS", "EXTRA_ENVS",
 	"RESUME_MODE", "RESUME_MAX_AGE_H", "ATTENTION_NOTIFY", "TEAM_HIDE_IDLE_ENABLED", "TEAM_HIDE_IDLE", "LAYOUT_2ROW_LEADER_PCT",
-	"LAYOUT_3ROW_LEADER_NUM", "LAYOUT_3ROW_MID_NUM", "LAYOUT_3ROW_DEN", "CTR_STOP_ON_EXIT", "USAGE_REFRESH_SEC",
+	"LAYOUT_3ROW_LEADER_NUM", "LAYOUT_3ROW_MID_NUM", "LAYOUT_3ROW_DEN", "CTR_STOP_ON_EXIT", "USAGE_REFRESH_SEC", "CLAUDE_MODEL", "CLAUDE_EFFORT", // #451
 }
 
 var userConf281Reserved = []string{
@@ -66,7 +66,7 @@ func set281(key string, v any) core.ConfigChange {
 	return core.ConfigChange{Op: "set", At: []string{key}, Value: v}
 }
 
-// Modèle filtré par clé côté serveur : exactement les 17 clés ouvertes ; aucune clé réservée ; aucun groupe Projets / Couleurs ; le modèle de
+// Modèle filtré par clé côté serveur : exactement les 19 clés ouvertes ; aucune clé réservée ; aucun groupe Projets / Couleurs ; le modèle de
 // l'admin, lui, les contient toujours (NR).
 func TestUserConf281ModelIsWhitelist(t *testing.T) {
 	s := ed255Start(t)
