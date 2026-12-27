@@ -1326,6 +1326,11 @@ function stPageDefaults(p) {
   ni.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
   add.append(ni, stBtn('+ Ajouter', doAdd)); a.appendChild(add);
   g.appendChild(stBox('Exécution', a));
+  { // #451 : les valeurs par défaut de claude (modèle, effort) du COMPTE vivent dans Mes paramètres › Launcher (maquette M2 A) ; renvoi depuis cette page, où on les cherche en premier
+    const go = el('div', 'stbar');
+    go.append(el('span', 'dim', 'Modèle et effort de Claude par défaut du compte : '), stBtn('Mes paramètres › Launcher › Claude Code', () => { stKeepClear(); ST.page = 'launcher'; ST.test = null; stRender(); }));
+    p.appendChild(stBox('Claude Code', go, el('span', 'dim', 'Par projet : Réglages du projet › Affichage › Modèle et effort.')));
+  }
   p.appendChild(urBox());
   // navigateur : affiché, modifiable en JSON (rubrique « Ce poste » au sous-lot suivant)
   const n = el('div');

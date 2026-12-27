@@ -555,6 +555,7 @@ body.cardsfolded #hsplit { display: none; }
 
 /* Modèle et effort d'un teammate (#250, M1 A) */
 .team .m.hot { color: var(--text); text-decoration: underline dotted var(--muted); text-underline-offset: 3px; cursor: pointer; }
+.team .m.hot::after { content: ' ▾'; color: var(--muted); } /* #451 : cellule « modèle · effort » cliquable (menu), signe visible sans survol */
 .team .m.locked { cursor: not-allowed; }
 .team .m.busy { opacity: .5; }
 .team .m .nx { color: var(--cyan); }
