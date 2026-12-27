@@ -1427,7 +1427,7 @@ function teamCellView(m, denied, launch) {
   let clickable = false;
   if (lon) lines.push('Au lancement : modèle ' + (shownModel || '—') + ' (' + (teamLaunchSrcLabel(launch.modelSrc) || '?') + ') · effort ' + (shownEffort || '—') + ' (' + (teamLaunchSrcLabel(launch.effortSrc) || '?') + ')');
   if (denied) lines.push(TEAM_DENIED_TIP);
-  else if (m.editable !== true) lines.push('non réglable : ' + (m.agent === 'cdp' ? 'cet agent n\'est pas un teammate' : m.agent ? 'agent absent du registre du projet' : 'agent lancé hors registre'));
+  else if (m.editable !== true) lines.push('non réglable : ' + (m.agent === 'cdp' ? 'cet agent n\'est pas un teammate' : 'agent lancé hors registre' + (m.agent ? ' (type « ' + m.agent + ' »)' : '')));
   else {
     clickable = true;
     lines.push('Modèle : ' + (m.model || '—') + ' (' + teamSrcLabel(m.modelSrc, m.modelSrc === 'companion' ? file : '') + ') · Effort : ' + (m.effort || '—') + ' (' + teamSrcLabel(m.effortSrc, m.effortSrc === 'companion' ? file : '') + ') — clic : changer');

@@ -1320,6 +1320,7 @@ Ajoute à chaque ligne (teammates démarrés et non démarrés) :
   tourne jusqu'à son prochain spawn (⟳ sur la ligne, infobulle « en cours : … — … au prochain spawn »). `running.model` :
   modèle réel (`config.json` de la team, `members[].model`) s'il diffère. `running.effort` : seulement si l'effort du spawn
   est connu (empreinte relevée au spawn, R2 du plan) ; sinon absent.
+- `inRegistry` **[NEW v8.4.0]** (bool, ligne de teammate) : l'agent est une entrée du registre du projet ; faux pour un type hors registre (ex. `claude`, `general-purpose`) — la carte dit alors « agent lancé hors registre (type …) ». Le leader (`teamleader`) est toujours dans le registre pour le réglage, même si le projet ne le déclare pas (compagnon et `settings.json` créés à la volée) ; son affichage sans aucune source est « Défaut de Claude Code ».
 - `editable` **[CHANGED v8.4.0]** : vrai pour tout agent du registre (ou instance générique), même sans `model:`/`effort:` ni fichier template : `teamAgentSet`
   crée le compagnon `.claude/agents/<agent>.md` à la volée (frontmatter `model:`/`effort:` seulement). Faux pour `cdp` (pas un teammate) et un agent
   hors registre (lancé sans entrée). Ne dépend pas du client (la carte est diffusée à tous les clients).

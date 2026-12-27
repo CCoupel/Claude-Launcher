@@ -146,7 +146,7 @@ func teamRows(lines []core.TeamLine) []TeamRow {
 	for _, l := range lines {
 		rows = append(rows, TeamRow{Name: l.Name, Tag: l.Tag, Companion: l.Companion,
 			Model: strings.TrimPrefix(l.Model, "claude-"), Effort: l.Effort, Claude: l.Claude, Pane: l.Pane,
-			Agent: l.Agent, ModelSrc: l.ModelSrc, EffortSrc: l.EffortSrc, Editable: l.Editable,
+			Agent: l.Agent, ModelSrc: l.ModelSrc, EffortSrc: l.EffortSrc, Editable: l.Editable, InRegistry: l.InRegistry,
 			TplModel: strings.TrimPrefix(l.TplModel, "claude-"), TplEffort: l.TplEffort, Running: trimRunning(l.Running),
 			Started: l.Started, Active: l.Active, Hidden: l.Hidden, Pinned: l.Pinned, Forced: forcedOf(l.Forced), IdleLeft: l.IdleLeft,
 			TplState: l.TplState, TplTarget: l.TplTarget, CompanionFile: l.CompanionFile, Odd: l.Odd})

@@ -99,6 +99,11 @@ func (l localAgentSrc) names() []string {
 
 func (l localAgentSrc) tag() string { return TemplateTag(l.proj) }
 
+// leaderTeammate : le leader (teamleader) quand le registre du projet ne le déclare pas : réglable, sans template (compagnon teamleader.md créé à la volée).
+func leaderTeammate() Teammate {
+	return Teammate{Name: teamleaderAgent, CompFile: teamleaderAgent + ".md", Editable: true, ModelSrc: "template", EffortSrc: "template"}
+}
+
 // notTeammate : entrées du registre qui ne sont pas des teammates (jamais réglables depuis la carte TEAM).
 var notTeammate = map[string]bool{"cdp": true}
 
@@ -130,7 +135,7 @@ func teammatesFrom(src agentSrc) []Teammate {
 		t := Teammate{Name: name, Tag: tag, Companion: has(comp), CompFile: comp}
 		t.TplModel, t.TplEffort = keys(tpl + ".template.md")
 		t.Editable = !notTeammate[name] // tout agent du registre est réglable, même sans template : le compagnon est créé à la volée (frontmatter model:/effort:)
-		if comp != tpl+".md" { // instance : generic.md sert de référence
+		if comp != tpl+".md" {          // instance : generic.md sert de référence
 			if m, e := keys(tpl + ".md"); m != "" || e != "" {
 				t.TplModel, t.TplEffort = cmp.Or(m, t.TplModel), cmp.Or(e, t.TplEffort)
 			}
@@ -240,6 +245,7 @@ type TeamLine struct {
 	ModelSrc, EffortSrc, TplModel, TplEffort string
 	Running                                  *TeamRunning
 	Editable                                 bool
+	InRegistry                               bool // l'agent est une entrée du registre du projet (faux : type de teammate hors registre, ex. « claude », « general-purpose »)
 
 	// état du template (TplInfo.Apply) : ok / late / "" (neutre), version
 	// cible ("" si inconnue), fichier compagnon ("" si aucun)
@@ -324,13 +330,17 @@ func TeamLinesFor(tm []Teammate, members map[string]TeamMember, panes []ProjPane
 				t = reg[k]
 			}
 		}
+		if t.Name == "" && typ == teamleaderAgent { // leader d'un projet dont le registre ne le déclare pas : réglable quand même (compagnon + settings.json créés à la volée)
+			t = leaderTeammate()
+		}
+		inReg := t.Name != ""
 		agent := cmp.Or(t.Name, typ)
 		started[typ], started[name], started[agent] = true, true, true
 		if t.Name == "" { // lancé hors registre : pas de valeur résolue, le modèle réel fait foi, non réglable
 			t.Model = mb.Model
 		}
 		l := TeamLine{Name: name, Agent: agent, Tag: t.Tag, Companion: t.Companion, Model: t.Model, Effort: t.Effort,
-			ModelSrc: t.ModelSrc, EffortSrc: t.EffortSrc, TplModel: t.TplModel, TplEffort: t.TplEffort, Editable: t.Editable,
+			ModelSrc: t.ModelSrc, EffortSrc: t.EffortSrc, TplModel: t.TplModel, TplEffort: t.TplEffort, Editable: t.Editable, InRegistry: inReg,
 			Running: runningOf(runModelDiff(t.Model, cmp.Or(mb.Model, t.RunModel))),
 			Claude:  claudeVersion(p.Cmd, p.PID), Pane: p.ID, Started: true, Hidden: p.Hidden && hideIdle >= 0 && choices[p.ID] != visPinned, // désactivé : jamais « caché »
 			Pinned: choices[p.ID] == visPinned, Forced: choices[p.ID] == visPinned}
@@ -348,7 +358,7 @@ func TeamLinesFor(tm []Teammate, members map[string]TeamMember, panes []ProjPane
 	for _, t := range tm {
 		if !started[t.Name] {
 			lines = append(lines, TeamLine{Name: t.Name, Agent: t.Name, Tag: t.Tag, Companion: t.Companion, Model: t.Model, Effort: t.Effort,
-				ModelSrc: t.ModelSrc, EffortSrc: t.EffortSrc, TplModel: t.TplModel, TplEffort: t.TplEffort, Editable: t.Editable})
+				ModelSrc: t.ModelSrc, EffortSrc: t.EffortSrc, TplModel: t.TplModel, TplEffort: t.TplEffort, Editable: t.Editable, InRegistry: true})
 		}
 	}
 	return lines

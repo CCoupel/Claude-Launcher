@@ -112,6 +112,10 @@ func SetAgentOverride(proj, agent string, model, effort *string) (AgentOverrideR
 			break
 		}
 	}
+	if tm == nil && agent == teamleaderAgent {
+		l := leaderTeammate()
+		tm = &l
+	}
 	if tm == nil {
 		return fail("agent hors registre : %s", agent)
 	}

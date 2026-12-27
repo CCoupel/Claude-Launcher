@@ -2,6 +2,10 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261227e] — v8.4.0 : `inRegistry`, leader réglable hors registre (#451)
+
+- **[NEW]** `desktop-dispatch.md` `team[].inRegistry`. **[CHANGED]** le leader est réglable (`editable:true`) même si le registre ne déclare pas `teamleader`. Additif.
+
 ## [20261227d] — v8.4.0 : `editable` d'un teammate (#451)
 
 - **[CHANGED]** `desktop-dispatch.md` `teamHead`/`team[].editable` : vrai pour tout agent du registre, y compris sans template ni dossier `.claude/agents/` (compagnon créé à la volée) ; faux pour `cdp` et hors registre. Un client qui grisait « sans template » voit désormais ces agents réglables.
