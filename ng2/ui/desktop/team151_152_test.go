@@ -415,9 +415,9 @@ func TestTeamCardHeaderAndRowsFrontend(t *testing.T) {
 		}
 		widths = append(widths, w)
 	}
-	// 12 | 1fr (minmax) | 110 | 12 : plus de colonne de version (62), ⚠ en dernière colonne étroite
-	if len(widths) != 4 || widths[2] != 110 || widths[3] > 16 {
-		t.Errorf("grille .team .tr = %q (pistes %v), attendu « 12 | 1fr | 110 | 12 » (colonne de version retirée, ⚠ en dernière colonne)", strings.TrimSpace(m[1]), widths)
+	// 12 | 16 (œil forcé visible, #455) | 1fr (minmax) | 110 | 12 : plus de colonne de version (62), ⚠ en dernière colonne étroite
+	if len(widths) != 5 || widths[1] != 16 || widths[3] != 110 || widths[4] > 16 {
+		t.Errorf("grille .team .tr = %q (pistes %v), attendu « 12 | 16 | 1fr | 110 | 12 » (œil #455, colonne de version retirée, ⚠ en dernière colonne)", strings.TrimSpace(m[1]), widths)
 	}
 }
 

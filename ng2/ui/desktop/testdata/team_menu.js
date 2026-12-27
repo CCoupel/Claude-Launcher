@@ -2,10 +2,10 @@
 // Usage : node team_menu.js app.js
 // Fonctions pures de app.js (noms livrés par dev-frontend, comportement tiré de contracts/desktop-dispatch.md « v6.9.0 ») :
 //   teamEffortsFor(table, model)  → efforts acceptés : table[model], sinon table['*'], sinon les 5 efforts
-//   teamCellView(m, remote)       → { text, nx, clickable, locked, tip } ; text « modèle · effort » + ' ⟳' si m.running ;
-//                                   remote → non cliquable, infobulle « réglage réservé à la fenêtre native » ;
+//   teamCellView(m, denied, launch) → { text, nx, clickable, locked, tip } ; text « modèle · effort » + ' ⟳' si m.running ;
+//                                   denied (access.deny ∋ teamAgentSet) → non cliquable ; plus de refus « distant » (T15, P6) ; ligne leader : texte = launch si source ≠ none ;
 //                                   m.editable !== true → non cliquable, infobulle « non réglable : … »
-//   teamMenuView(m, table)        → { title, models[], efforts[], all, foot[], warn } ; chaque entrée { kind, value, current, tag, disabled, tip, label }
+//   teamMenuView(m, table, launch) → { title, models[], efforts[], all, foot[], warn } ; chaque entrée { kind, value, current, tag, disabled, tip, label }
 //        en tête de chaque rubrique : « Défaut (template) — <valeur> » (value 'default'), cochée ssi la source est 'template', JAMAIS grisée ;
 //        effort non accepté par le modèle : grisé (disabled) + infobulle, jamais masqué ; valeur égale au template : tag « template = défaut » ;
 //        ✓ (current) sur une valeur explicite ssi la source est 'companion' ; teamleader : pied de menu cite settings.json, avertissement /model /effort
@@ -25,11 +25,11 @@ function grabConst(name) { // const NAME = ...; (sur une ligne, éventuellement 
   if (!m) { console.log('KO : const ' + name + ' absente de app.js'); process.exit(1); }
   return m[0];
 }
-const names = ['teamEffortsFor', 'teamSrcLabel', 'teamCellView', 'teamMenuView', 'teamSetArgs', 'teamSetFlash'];
+const names = ['teamEffortsFor', 'teamSrcLabel', 'teamLaunchOn', 'teamMaskedFoot', 'teamCellView', 'teamMenuView', 'teamSetArgs', 'teamSetFlash'];
 const ctx = { console, JSON, Array, Object };
 vm.createContext(ctx);
-vm.runInContext([grabConst('TEAM_MODELS'), grabConst('TEAM_REMOTE_TIP')].join('\n') + '\n' + names.map(grab).join('\n') +
-  '\nglobalThis.F = { ' + names.join(', ') + ', TEAM_MODELS, TEAM_REMOTE_TIP };', ctx);
+vm.runInContext([grabConst('TEAM_MODELS'), grabConst('TEAM_DENIED_TIP'), grabConst('TEAM_LAUNCH_SRC'), grabConst('teamLaunchSrcLabel')].join('\n') + '\n' + names.map(grab).join('\n') +
+  '\nglobalThis.F = { ' + names.join(', ') + ', TEAM_MODELS, TEAM_DENIED_TIP };', ctx);
 const F = ctx.F;
 let ko = 0;
 const eq = (name, got, want) => { const g = JSON.stringify(got), w = JSON.stringify(want); if (g !== w) { console.log(`KO ${name} : ${g}, attendu ${w}`); ko++; } else console.log('OK ' + name); };
@@ -116,9 +116,34 @@ eq('efforts : sans table → les 5 efforts', F.teamEffortsFor(undefined, 'opus')
   const d = F.teamCellView(row({ running: { model: 'haiku', effort: 'low' } }), false);
   ok('running.effort connu : affiché dans l’infobulle', d.tip.includes('low'), d.tip);
   const rem = F.teamCellView(row(), true);
-  ok('accès distant : non cliquable', rem.clickable === false && rem.locked === true);
-  ok('accès distant : infobulle du contrat', rem.tip.includes('réglage réservé à la fenêtre native'), rem.tip);
-  eq('accès distant : texte inchangé', rem.text, 'sonnet · medium');
+  ok('méthode refusée (access.deny) : non cliquable', rem.clickable === false && rem.locked === true);
+  ok('méthode refusée : infobulle', rem.tip.includes(F.TEAM_DENIED_TIP) && !rem.tip.includes('fenêtre native'), rem.tip);
+  eq('méthode refusée : texte inchangé', rem.text, 'sonnet · medium');
+  ok('accès distant (non refusé) : cliquable', F.teamCellView(row(), false).clickable === true);
+  // ligne leader (#451, P7)
+  const L = row({ name: 'leader', agent: 'teamleader', model: 'opus', effort: 'high', modelSrc: 'companion', effortSrc: 'companion' });
+  const lc = F.teamCellView(L, false, { model: 'sonnet', modelSrc: 'project', effort: 'xhigh', effortSrc: 'account' });
+  eq('leader : texte = valeur effective', lc.text, 'sonnet · xhigh');
+  ok('leader : infobulle nomme les sources', lc.tip.includes('surcharge du projet') && lc.tip.includes('Mes paramètres'), lc.tip);
+  ok('leader : reste cliquable (menu conservé)', lc.clickable === true);
+  eq('leader : sources none → valeur résolue', F.teamCellView(L, false, { model: '', modelSrc: 'none', effort: '', effortSrc: 'none' }).text, 'opus · high');
+  eq('leader : sans launch → valeur résolue', F.teamCellView(L, false).text, 'opus · high');
+  eq('teammate : launch ignoré', F.teamCellView(row({ model: 'opus', effort: 'high' }), false, { model: 'sonnet', modelSrc: 'project', effort: 'low', effortSrc: 'project' }).text, 'opus · high');
+  // #451 c2 D2 : leader sans aucune valeur → « Défaut de Claude Code », cellule cliquable (editable)
+  const LV = row({ name: 'leader', agent: 'teamleader', model: '', effort: '', modelSrc: 'template', effortSrc: 'template', tplModel: '', tplEffort: '', editable: true });
+  const lv = F.teamCellView(LV, false, { model: '', modelSrc: 'none', effort: '', effortSrc: 'none' });
+  eq('leader sans valeur : « Défaut de Claude Code », pas « — · — »', lv.text, 'Défaut de Claude Code');
+  ok('leader sans valeur : cliquable', lv.clickable === true && lv.locked === false);
+  eq('leader : modèle seul connu', F.teamCellView(row({ name: 'leader', agent: 'teamleader', model: 'opus', effort: '', editable: true }), false).text, 'opus · défaut');
+  eq('teammate sans valeur : tirets inchangés', F.teamCellView(row({ model: '', effort: '' }), false).text, '— · —');
+  ok('menu leader sans template : entrée « Défaut de Claude Code »', F.teamMenuView(LV, TABLE).models[0].label === 'Défaut de Claude Code');
+  ok('non réglable : seul cdp « n\'est pas un teammate »', /pas un teammate/.test(F.teamCellView(row({ editable: false, agent: 'cdp' }), false).tip) && !/pas un teammate/.test(F.teamCellView(row({ editable: false, agent: 'qa' }), false).tip));
+  const mf = (l) => F.teamMenuView(L, TABLE, l).foot;
+  ok('pied : masqué par la surcharge du projet', mf({ modelSrc: 'project', effortSrc: 'project' }).some((x) => x === 'masqué par : surcharge du projet'), mf({ modelSrc: 'project', effortSrc: 'project' }).join('|'));
+  ok('pied : masqué par les options de claude', mf({ modelSrc: 'options', effortSrc: 'none' }).some((x) => /masqué par : modèle — options de claude/.test(x)), mf({ modelSrc: 'options', effortSrc: 'none' }).join('|'));
+  ok('pied : sources différentes nommées séparément', mf({ modelSrc: 'project', effortSrc: 'options' }).some((x) => /modèle — surcharge du projet · effort — options de claude/.test(x)));
+  ok('pied : pas de ligne pour account/settings/none', !mf({ modelSrc: 'account', effortSrc: 'settings' }).some((x) => /masqué/.test(x)) && !mf(undefined).some((x) => /masqué/.test(x)));
+  ok('pied : jamais pour un teammate', !F.teamMenuView(row(), TABLE, { modelSrc: 'project', effortSrc: 'project' }).foot.some((x) => /masqué/.test(x)));
   const ne = F.teamCellView(row({ editable: false, agent: 'cdp' }), false);
   ok('entrée non réglable : non cliquable, raison affichée', ne.clickable === false && /non réglable/.test(ne.tip), ne.tip);
   const hr = F.teamCellView(row({ editable: false, agent: '' }), false);

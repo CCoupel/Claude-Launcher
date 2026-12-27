@@ -51,6 +51,10 @@ launcher **Windows natif** ; sous Linux, la coque tmux ne change pas.
   `PRIVATE/`, que le launcher n'écrit jamais. Les coffres de la v6.4 sont migrés automatiquement au démarrage (l'ancien coffre est
   conservé). Guide : [`ng2/docs/secrets.md`](ng2/docs/secrets.md). **Changement incompatible côté chart** : `CL_SECRETS_DIR` n'est plus
   posé et le PVC `<release>-secrets` n'est plus créé (monté en lecture seule pour la migration s'il existe).
+- **Modèle et effort par défaut** (v8.4.0) : « Mes paramètres › Launcher » (groupe « Claude Code ») et la page « Défauts »
+  règlent `CLAUDE_MODEL` et `CLAUDE_EFFORT`. Au niveau d'un projet, « Défaut de Claude Code » suit le réglage du compte.
+- **Visibilité forcée d'un teammate** (v8.4.0) : l'œil de sa ligne passe par trois états (normal → forcé visible → normal) ;
+  un teammate forcé visible n'est jamais masqué.
 - **Masquage des teammates inactifs par projet** : un œil à trois états dans le titre de la carte TEAM (fermé = *auto hide*, ouvert =
   *no hide*, grisé = *default*, qui suit le réglage global) ; clic pour changer, clic droit pour choisir. Réglage `PROJECT_HIDE_IDLE`
   de `config.conf`, appliqué sans relance.
@@ -92,12 +96,11 @@ Un navigateur de projets à gauche, tmux à droite :
 - **`◈ État`, sous le navigateur** : suit la sélection et détaille le projet sans l'ouvrir — légende des
   icônes de sa ligne, git, versions, template, composition de la team (version du template de chaque
   teammate, modèle, effort, version de claude), fichiers.
-- **Modèle et effort des teammates** (v6.9.0) : la colonne « modèle · effort » de la carte TEAM se règle au clic
-  (fenêtre native ou coque tmux). Le choix est écrit dans le compagnon `.claude/agents/<agent>.md` et prend effet au
+- **Modèle et effort des teammates** (v6.9.0, accès web en v8.4.0) : la colonne « modèle · effort » de la carte TEAM se règle au clic
+  (fenêtre native, coque tmux ou navigateur). Tout agent du registre est réglable, même sans template ; le teamleader hors registre aussi. Le choix est écrit dans le compagnon `.claude/agents/<agent>.md` et prend effet au
   prochain spawn (`⟳` tant qu'un teammate tourne avec une autre valeur). L'entrée « Défaut (template) » retire la
   surcharge ; un effort non pris en charge par le modèle est grisé. Le teamleader écrit aussi `.claude/settings.json`
-  (la session en cours garde son modèle : `/model`, `/effort`). Réglage refusé en accès web distant : réservé à la
-  fenêtre native. Dans le menu tmux : `d` `o` `s` `h` `f` (modèle), `0` `1`–`5` (effort), `t` (tout par défaut).
+  (la session en cours garde son modèle : `/model`, `/effort`). Dans le menu tmux : `d` `o` `s` `h` `f` (modèle), `0` `1`–`5` (effort), `t` (tout par défaut).
 - **Onglet `⌗ Teamleaders`** : une vignette interactive par projet ouvert, à la couleur du projet.
 - **Un onglet par projet** : le teamleader et ses teammates, rangés automatiquement (voir
   [Mise en page des teams](#mise-en-page-des-teams)) — sur l'hôte ou dans le conteneur du projet.

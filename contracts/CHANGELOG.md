@@ -2,6 +2,50 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261227e] — v8.4.0 : `inRegistry`, leader réglable hors registre (#451)
+
+- **[NEW]** `desktop-dispatch.md` `team[].inRegistry`. **[CHANGED]** le leader est réglable (`editable:true`) même si le registre ne déclare pas `teamleader`. Additif.
+
+## [20261227d] — v8.4.0 : `editable` d'un teammate (#451)
+
+- **[CHANGED]** `desktop-dispatch.md` `teamHead`/`team[].editable` : vrai pour tout agent du registre, y compris sans template ni dossier `.claude/agents/` (compagnon créé à la volée) ; faux pour `cdp` et hors registre. Un client qui grisait « sans template » voit désormais ces agents réglables.
+
+## [20261227c] — v8.4.0 : `limits.unlisted` (#463)
+
+- **[NEW]** `desktop-dispatch.md` `limits.unlisted` : projets en marche sans ligne dans l'arbre, pour que la somme des catégories (`rows[].running`) + `unlisted` = `limits.running`. Absent si 0 ; rien ne casse. Libellé client : « Hors liste » (plus « Sans catégorie » : un projet sans catégorie n'existe pas).
+
+## [20261227b] — v8.4.0 : « Défaut de Claude Code » au niveau du projet (#451)
+
+- **[CHANGED]** `desktop-dispatch.md` `projectApply` : `model` / `effort` acceptent aussi `"default"` (le projet n'impose rien et ignore le réglage du compte) ; `projectSettings.model/effort` le renvoient. Stockage : `PROJECT_MODELS[projet]=default`, `ProjectMeta.model="default"`. Non BREAKING (valeur ajoutée).
+
+## [20261227] — v8.4.0 : décompte « en marche » cohérent (#463)
+
+- **[NEW]** `desktop-dispatch.md` « v8.4.0 — décompte des projets en marche » : chaque ligne `kind:"project"` de l'arbre d'un espace serveur porte `running` (booléen), vrai quand le projet compte dans `limits.running`. Les décomptes par catégorie se font sur `running`, plus sur `open`. Aucune rupture : `open` et `stopped` inchangés.
+
+## [20261226] — v8.4.0 : réglage modèle/effort des teammates en accès web (#451 T15, #250)
+
+> Décisions du 2026-12-26 : P6 (refus distant levé partout), P7 (ligne leader = valeur effective, « masqué par » en
+> pied de menu). Aucun changement BREAKING : un refus est levé, un champ est ajouté.
+
+- **[CHANGED]** `desktop-dispatch.md` « v8.4.0 — réglage modèle/effort des teammates en accès web » : `teamAgentSet` n'est plus refusé à distance (proxy, `none`/`token` hors boucle locale) ; `{ok:false, remote:true}` n'est plus produit ; le client ne grise plus la cellule d'après `clientInfo.remote` (toujours servi) ; `teamHead.modelEfforts` complet pour un projet `host` ouvert ; ligne leader = `teamHead.launch`, menu #250 conservé avec « masqué par : … » en pied. Les sections v6.9.0 `clientInfo` / `teamAgentSet` sont annotées.
+- **[NEW]** `teamAgentSet` sur `teamleader` : champ `masked: {model, effort}` (`options` | `project` | `""`) quand une source prioritaire du lancement rend le choix sans effet ; la `note` le dit.
+- **[CHANGED]** `auth.md` §2 et §4 : `teamAgentSet` passe de « Refusé en mode `proxy` » à « Projets et backends » ; il n'est plus dans `access.deny`. `v8-regle-unique.md` §11 : « commune » veut dire aussi sans refus distant. Cela résout la contradiction entre les trois contrats depuis `0d734c71` (v8.0.0), où le serveur acceptait déjà la méthode à distance.
+
+## [20261225] — v8.4.0 : réglages personnels d'un compte admin (#450)
+
+- **[CHANGED]** `desktop-dispatch.md` « réglages personnels d'un compte admin » : `configOpen/Validate/Save/Model/Apply` acceptent `space: "me"` ; pour `kind` `config.conf` / `env.yaml`, un admin (hors identité du poste) est alors servi par l'instance de SON identité (`config.json › conf`), comme un utilisateur. Sans `space` : inchangé (page Plateforme, coque). `secretReveal` suit la même règle (avec `space:"me"`, jamais la valeur masquée de la plateforme). Pas de BREAKING : un client sans `space` garde l'ancien comportement ; l'écran « Mes paramètres › Launcher » du client web passe à `space: "me"` (écrit désormais dans le `conf` de l'identité, que lisent les projets, au lieu du `config.conf` de la plateforme).
+
+## [20261224b] — v8.4.0 : visibilité forcée d'un teammate (#455), modèle et effort par défaut (#451)
+
+> Validé au GATE 2 (2026-12-24) : M1 B, M2 A, P3, P4. Aucun changement BREAKING.
+
+- **[CHANGED]** `desktop-dispatch.md` `teamToggle` (#455) : le double-clic pose « forcé visible » (`s`) ou **retire** le choix manuel (retour à l'état calculé) ; il ne pose plus « caché à la main » (`h`, ignoré s'il existe) ; `tmux-options.md` `@cl_panevis` aligné.
+- **[NEW]** `desktop-dispatch.md` `cards.team[].forced` (`""|visible`) ; `pinned` conservé.
+- **[NEW]** Clés de compte `CLAUDE_MODEL`, `CLAUDE_EFFORT` (liste fermée `core.Models` / `core.Efforts`, effet `project`) ; `user-backends.md` §7 bis : rangées dans « Claude Code » (héritées en direct).
+- **[CHANGED]** `projectSettings` / `projectApply` : `model`, `effort` (`inherit` = hérite du compte), `effective` avec la source ; stockage `PROJECT_MODELS` / `PROJECT_EFFORTS` (poste), `ProjectMeta.model` / `.effort` (serveur).
+- **[CHANGED]** Lancement de claude : `--model` / `--effort` ajoutés seulement si la source retenue est le projet ou le compte (priorité `CLAUDE_OPTIONS` > projet > `.claude/settings.json` > compte > rien) ; aucune écriture dans `settings.json`.
+- **[NEW]** `cards.teamHead.launch` : modèle et effort effectifs du leader et leur source.
+
 ## [20261224] — v8.3.0 : backends k8s cohérents admin/utilisateur, lecture fiable de backends.json (#445)
 - **[CHANGED]** `desktop-dispatch.md` `refreshProject` (#448) : règle « tout relire » (jamais `ok` sur un cache), étapes `start`/`ctr`/`git`/`github`/`resume`/`claude`/`display` (`session`, `tpl`, `usage` retirés), `readAt` par étape, 30 s par projet (`code:"recent"` + `retryIn`), `refreshedAt` sur la ligne du projet, quota GitHub nommé.
 - **[CHANGED]** `helm-values.md` : racine QUALIF `/share/MFS/ROOT/CLAUDE/QUALIF` (PVC `claude-projects-qualif`, `mfsSubDir=/CLAUDE/QUALIF`, PV `claude-qualif-pv-2`) au lieu de `/share/MFS/ROOT/CLAUDE-QUALIF` ; valeurs et schéma du chart inchangés.

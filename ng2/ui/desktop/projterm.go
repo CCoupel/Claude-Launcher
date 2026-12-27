@@ -75,6 +75,7 @@ type projTerm struct {
 	prepOnce        sync.Once
 	tasks           openGate        // goroutines du terminal (flusher, watcher…) : attendues par detach (#221)
 	fbSaid          atomic.Bool     // repli « leader en haut » déjà annoncé (#222)
+	userSized       atomic.Bool     // #450 : bordure glissée par l'utilisateur — un simple changement d'activité ne réimpose plus la mise en page ; remis à faux par toute mise en page (organisation, pane en plus ou en moins, fenêtre, relayout)
 	tmuxVer         string          // version du tmux du projet (drapeaux de client : 3.2)
 	flagged         map[string]bool // clients mis en ignore-size par l'interface (#126)
 	reseed          *time.Timer     // recapture des panes après un redimensionnement
@@ -719,6 +720,12 @@ func binaryBytes(data string) string {
 	return string(b)
 }
 
+// activityRearranges : un changement de signature d'activité des teammates remet-il la team en page ? Oui, sauf si l'utilisateur a glissé une bordure
+// (userSized, #450) : sa géométrie n'est pas défaite par la simple activité ; toute mise en page voulue (arrangeWith) le remet à faux.
+func activityRearranges(sig, prev string, userSized bool) bool {
+	return sig != prev && !userSized
+}
+
 // resizePane : bordure entre deux panes glissée dans l'interface (#135),
 // comme la souris dans la coque : nouvelle largeur (axis « x ») ou hauteur
 // (« y ») du pane, en cellules.
@@ -729,6 +736,7 @@ func (t *projTerm) resizePane(pane, axis string, n int) {
 	if c == nil || ro || pane == "" || n < 1 || (axis != "x" && axis != "y") {
 		return
 	}
+	t.userSized.Store(true) // avant l'envoi : un tour du surveillant entre les deux ne doit pas remettre en page
 	_ = c.Send("resize-pane", "-t", pane, "-"+axis, strconv.Itoa(n))
 	t.poke()
 }
@@ -1083,9 +1091,11 @@ func (t *projTerm) tick(fast bool) {
 	if tc != nil {
 		sig := core.ActiveSignature(*tc)
 		busy = sig != ""
-		if !ro && !fast && sig != t.watch.prevSig {
+		if !ro && !fast && activityRearranges(sig, t.watch.prevSig, t.userSized.Load()) {
 			t.watch.prevSig = sig
 			arrange()
+		} else if !ro && !fast && sig != t.watch.prevSig { // signature notée même sans mise en page : un seul changement d'activité par bordure glissée
+			t.watch.prevSig = sig
 		}
 	}
 	// panes cachés (#136) : recensement unique (fenêtre + réserve) pour la carte
@@ -1220,8 +1230,8 @@ func (t *projTerm) hiddenCount() int {
 	return n
 }
 
-// teamToggle : double-clic sur un teammate de la carte Team : bascule visible ↔
-// caché d'un inactif ; refus (actif, leader, cdp, lecture seule, projet fermé)
+// teamToggle : double-clic sur un teammate de la carte Team : cycle normal → forcé
+// visible → normal (#455) ; refus (actif, leader, cdp, lecture seule, projet fermé)
 // rendu en message. Appliqué tout de suite.
 func (t *projTerm) teamToggle(pane string) (bool, string) {
 	if t.isReadOnly() {
@@ -1229,9 +1239,6 @@ func (t *projTerm) teamToggle(pane string) (bool, string) {
 	}
 	if t.cl() == nil {
 		return false, "projet fermé"
-	}
-	if msg := t.hs().conf().HideIdleRefusal(t.path); msg != "" { // masquage désactivé (global #188, ou « no hide » du projet #209)
-		return false, msg
 	}
 	t.mu.Lock()
 	tc := t.team // team du dernier tour : pas de relecture des fichiers (parfois lents)
@@ -1242,7 +1249,8 @@ func (t *projTerm) teamToggle(pane string) (bool, string) {
 	f, inCtr := t.tmuxFn(), !t.host.Load()
 	home := core.ProjectHome(f, t.win, inCtr)
 	t.pubMu.Lock() // @cl_panevis écrit hors d'un tour du watcher
-	r := core.TogglePane(f, t.win, home, tc, pane, inCtr)
+	// masquage désactivé (global #188, ou « no hide » du projet #209) : refus de poser « s » seulement (#455)
+	r := core.TogglePaneWith(f, t.win, home, tc, pane, inCtr, t.hs().conf().HideIdleRefusal(t.path))
 	t.pubMu.Unlock()
 	if !r.OK {
 		return false, r.Msg
@@ -1600,6 +1608,7 @@ func (t *projTerm) arrangeWith(cfg core.Config, panes []core.WinPane, w, h int, 
 		return true
 	}
 	arrangeCalls.Add(1)
+	t.userSized.Store(false) // toute mise en page voulue (organisation, pane en plus ou en moins, fenêtre, relayout) reprend la main
 	fellBack, transport := t.planArrange(cfg, panes, w, h, leader, tc).ExecChecked(t.cl())
 	if transport {
 		return false

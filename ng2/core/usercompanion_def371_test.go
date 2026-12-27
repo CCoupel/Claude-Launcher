@@ -189,11 +189,11 @@ func TestCompanionDefIndependanteDesProjets(t *testing.T) {
 }
 
 // Test d'empreinte (P1) : le script de démarrage des projets ne change que par décision (#437 : cl.boot 6 → 7 ; #438 : 7 → 8, changement de propriétaire par le script, une étape = un shell ; avant : inchangé → aucune question de mise à niveau
-// sur les projets existants ; F4 de l audit sécurité LOT-2 : printf à la place de echo, jamais publié avant v8.2.4) et le compagnon inclut UserToolsEssential À L'OCTET PRÈS.
+// sur les projets existants ; F4 de l audit sécurité LOT-2 : printf à la place de echo, jamais publié avant v8.2.4 ; #440 : marqueur .cl-owner écrit dans un temporaire puis mv, échec de clphase signalé sur stderr — label cl.boot inchangé, les k8s arrêtés reçoivent le script par l'empreinte) et le compagnon inclut UserToolsEssential À L'OCTET PRÈS.
 func TestUserBootstrapScriptEmpreinteInchangee(t *testing.T) {
 	want := map[[2]int]string{
-		{1000, 1000}: "dfa8d3d251848f7c159bc5c6aee104d5826da1c67f061ae8e9992104f6feb641",
-		{4242, 4343}: "234901037f17a90e427294dc1a27ad32f4e3ed400d888df9aca89266262511d8",
+		{1000, 1000}: "23f29f178b59781fb81c7df95319311c1836015f36073ca242653918fce4be58",
+		{4242, 4343}: "9520de1ea5e677f7fa3f6dffac99694ebb9070a4007e787bd8c184b4d65b099f",
 	}
 	for k, w := range want {
 		if got := fmt.Sprintf("%x", sha256.Sum256([]byte(UserBootstrapScript(k[0], k[1])))); got != w {

@@ -38,8 +38,8 @@ func TestDecidePaneVis(t *testing.T) {
 		{"inactif inconnu : début noté", VisPane{ID: "%3"}, "", 30, false, "", now},
 		{"délai 0 : jamais", VisPane{ID: "%3", IdleAt: 1}, "", 0, false, "", -1},
 		{"fixé visible", VisPane{ID: "%3", IdleAt: 1}, "s", 30, false, "s", -1},
-		{"caché à la main même récent", VisPane{ID: "%3", IdleAt: now}, "h", 30, true, "h", -1},
-		{"caché à la main, délai 0", VisPane{ID: "%3", IdleAt: now}, "h", 0, true, "h", -1},
+		{"« h » hérité ignoré et retiré, récent", VisPane{ID: "%3", IdleAt: now}, "h", 30, false, "", -1},
+		{"« h » hérité ignoré, délai 0", VisPane{ID: "%3", IdleAt: now}, "h", 0, false, "", -1},
 		{"focus : pas caché par le délai", VisPane{ID: "%3", IdleAt: 1, Focus: true}, "", 30, false, "", -1},
 	}
 	for _, tt := range tests {
@@ -69,7 +69,7 @@ func TestDecidePaneVis(t *testing.T) {
 }
 
 func TestToggleRules(t *testing.T) {
-	if ToggleChoice(true) != "s" || ToggleChoice(false) != "h" {
+	if ToggleChoice("") != "s" || ToggleChoice("s") != "" || ToggleChoice("h") != "s" {
 		t.Fatal("ToggleChoice")
 	}
 	for _, p := range []VisPane{{Protected: true}, {Active: true}} {
@@ -432,8 +432,8 @@ func TestApplyPaneVisReturnInCompactWindow(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	home := ProjectHome(i.run, win, false)
 	hidden := mates[0]
-	i.must(t, "set-option", "-w", "-t", win, optVis, hidden+":h")
-	if r, err := ApplyPaneVis(i.run, win, home, tc, 0, 1000, false); err != nil || len(r.Hid) != 1 {
+	i.must(t, "set-option", "-p", "-t", hidden, optIdleAt, "1") // inactif depuis longtemps : caché par la règle
+	if r, err := ApplyPaneVis(i.run, win, home, tc, 30, 1000, false); err != nil || len(r.Hid) != 1 {
 		t.Fatalf("masquage : %+v %v", r, err)
 	}
 	h := i.must(t, "display-message", "-p", "-t", leader, "#{pane_height}")

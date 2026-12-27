@@ -38,8 +38,11 @@ type rowUnreach struct {
 // userRow : ligne de l'arbre d'un utilisateur. « missing » (objet) masque le booléen de Row du même nom.
 type userRow struct {
 	Row
-	Missing     *rowGone            `json:"missing,omitempty"`
-	Stopped     bool                `json:"stopped,omitempty"`
+	Missing *rowGone `json:"missing,omitempty"`
+	Stopped bool     `json:"stopped,omitempty"`
+	// Running : le projet compte « en marche » — MÊME définition que limits.running (#463) : démarré (conteneur / pod découvert en marche), onglet ouvert ou démarrage réservé.
+	// `open` (onglet ouvert dans ce launcher) n'en est qu'un sous-ensemble : les décomptes par catégorie se font sur `running`, jamais sur `open`.
+	Running     bool                `json:"running"`
 	StateAt     string              `json:"stateAt,omitempty"`
 	FailKind    string              `json:"failKind,omitempty"` // cause du dernier arrêt sur échec d'environnement (#309) : nature, message complet, date
 	FailMsg     string              `json:"failMsg,omitempty"`
@@ -457,6 +460,11 @@ func (u *userSpace) userProjInfo(bn string, p core.UserProject, open bool) core.
 func (u *userSpace) rows() []userRow {
 	disc, bs := u.discover(false)
 	traces := u.loadTraces()
+	_, runList := u.usageOf(false, false, true) // même ensemble que limits.running (#463) : le total et les décomptes par catégorie ne peuvent plus diverger
+	runSet := make(map[string]bool, len(runList))
+	for _, r := range runList {
+		runSet[r.Project] = true
+	}
 	type item struct {
 		cat, name, bn string
 		row           userRow
@@ -481,6 +489,7 @@ func (u *userSpace) rows() []userRow {
 			dot := core.DotIndicator(pi)
 			r := userRow{Row: Row{Kind: "project", Name: p.Project, Path: id, Depth: 1, Dot: &dot, Badges: core.BadgeIndicators(pi), GitOK: pi.GitOK, Open: pi.Open,
 				Color: core.Colour256Hex(u.colorOf(p))}, Backend: b.Name, Stopped: !p.Running}
+			r.Running = runSet[id]
 			r.Closing = u.closingOf(id)
 			if at, ok := u.attnOf(id); ok {
 				r.Attention = attentionInfo(at)
@@ -1988,7 +1997,14 @@ func (u *userSpace) teamAgentSetUser(client string, a userProjArgs, raw json.Raw
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
-	e, p, _, found, ferr := u.findProjectAny(a.Path) // backend local « host » compris : méthode commune à tous les backends
+	e, p, _, found, ferr := u.findProjectAny(a.Path)                // backend local « host » compris : méthode commune à tous les backends
+	if ferr == nil && !found && p.Backend == core.HostBackendName { // projet du poste : le dossier fait foi, pas la découverte en cache (fenêtre d'invalidation → « projet introuvable » intermittent)
+		if dir, isHost := u.hostProjectDir(p.Backend, cat, name); isHost {
+			if st, serr := os.Stat(dir); serr == nil && st.IsDir() {
+				found = true
+			}
+		}
+	}
 	if ferr != nil || !found {
 		return refusal("path", "invalid", "projet introuvable"), nil
 	}
@@ -2004,6 +2020,19 @@ func (u *userSpace) teamAgentSetUser(client string, a userProjArgs, raw json.Raw
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	res, _ := core.SetAgentOverrideVia(ctx, pf, cat, name, in.Agent, model, effort)
+	if res.OK && in.Agent == "teamleader" { // #451 P7 : le choix écrit dans settings.json peut être masqué par une source prioritaire au lancement (options de claude, surcharge du projet)
+		cfg := u.config()
+		pid := core.UserProjectID(p.Backend, cat, name)
+		l := core.EffectiveLaunch(cfg, pid, u.settingsJSONOf(p.Backend, e, cat, name), cfg.ClaudeOptions)
+		if mm, me := l.Masked(); mm != "" || me != "" {
+			m := core.LaunchMasked{Model: mm, Effort: me}
+			res.Masked = &m
+			res.Note = strings.TrimSpace(res.Note + " — " + m.MaskNote())
+		} else {
+			res.Masked = &core.LaunchMasked{}
+		}
+		launchCache.Delete(launchCacheKey(u.sp.ID, pid))
+	}
 	if t := u.term(a.Path); t != nil {
 		t.resetRegistry()
 	}

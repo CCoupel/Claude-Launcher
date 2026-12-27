@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"claude-launcher-ng2/core"
@@ -40,7 +41,7 @@ func (u *userSpace) cardFor(id string) userCard {
 	c.Open = pi.Open
 	out := userCard{Cards: c, Found: true, Backend: p.Backend, Image: p.Image, Stopped: !p.Running}
 	// œil du masquage des teammates inactifs (#188, #209) : l'état est celui du PROJET de l'utilisateur (config() = ses réglages, jamais ceux de l'admin) — sans cet en-tête la carte n'a pas d'œil
-	out.TeamHead = &core.TeamHead{HideIdle: u.config().HideIdleOf(id), ModelEfforts: map[string][]string{}}
+	out.TeamHead = &core.TeamHead{HideIdle: u.config().HideIdleOf(id), ModelEfforts: core.ModelEffortsTable(), Launch: u.launchFor(id, p, e)} // table complète y compris projet du poste ouvert (#451 T15)
 	switch {
 	case p.Running:
 		rctx, rcancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -95,9 +96,13 @@ func (u *userSpace) cardFor(id string) userCard {
 		lines, head := t.teamCard()
 		if t.user != nil && !t.user.host {
 			head.HideIdle = u.config().HideIdleOf(id)
+			head.Launch = u.launchFor(id, p, e)
 			out.Team, out.TeamHead = teamRows(lines), &head
 		} else {
 			out.Team = teamRows(lines)
+			if out.TeamHead != nil { // projet du poste ouvert : la carte garde la table des efforts et la valeur de lancement (#451)
+				out.TeamHead.ModelEfforts = core.ModelEffortsTable()
+			}
 		}
 	}
 	if len(out.Team) == 0 && (p.Running || p.Backend == core.HostBackendName) { // projet non ouvert : même fusion, sans panes (lignes du registre ; « démarré d'après la team »)
@@ -112,6 +117,7 @@ func (u *userSpace) cardFor(id string) userCard {
 			lines := core.TeamLinesFor(snap.Teammates, nil, nil, nil, u.config().HideIdleArgOf(id), time.Now().Unix())
 			lines, head := decorateTeam(lines, snap.Teammates, snap.TemplateTag(), tc, false)
 			head.HideIdle = u.config().HideIdleOf(id)
+			head.Launch = u.launchFor(id, p, e)
 			out.Team, out.TeamHead = teamRows(lines), &head
 			out.StaleUpd = out.StaleUpd || tstale
 		}
@@ -136,11 +142,50 @@ func (u *userSpace) pushTeamNow(path string) {
 	lines, head := t.teamCard()
 	c.Team = teamRows(lines)
 	if c.TeamHead != nil && t.user != nil && !t.user.host {
-		head.HideIdle = c.TeamHead.HideIdle
+		head.HideIdle, head.Launch = c.TeamHead.HideIdle, c.TeamHead.Launch
 		c.TeamHead = &head
 	} else if c.TeamHead != nil {
 		h := *c.TeamHead
 		c.TeamHead = &h
 	}
 	u.emitCards(path, c)
+}
+
+// launchCache : settings.json par identité ET par projet (audit security M1 : la clé porte l'identité, jamais le seul chemin — deux comptes peuvent avoir le même
+// identifiant de projet) ; lu par le compagnon, au plus une lecture par 30 s.
+var launchCache sync.Map // id → launchEntry
+
+type launchEntry struct {
+	at time.Time
+	sj []byte
+}
+
+// launchFor : EffectiveLaunch du projet id (#451) — réglages de SON espace, settings.json du projet lu par l'interface fichiers quand le projet tourne (ou sur le poste).
+func (u *userSpace) launchFor(id string, p core.UserProject, e core.Engine) *core.Launch {
+	cfg := u.config()
+	var sj []byte
+	if p.Running || p.Backend == core.HostBackendName {
+		if v, ok := launchCacheGet(u.sp.ID, id); ok {
+			sj = v
+		} else {
+			sj = u.settingsJSONOf(p.Backend, e, p.Category, p.Project)
+			launchCachePut(u.sp.ID, id, sj)
+		}
+	}
+	l := core.EffectiveLaunch(cfg, id, sj, cfg.ClaudeOptions)
+	return &l
+}
+
+func launchCacheKey(uid, id string) string { return uid + "\x00" + id }
+
+func launchCacheGet(uid, id string) ([]byte, bool) {
+	v, ok := launchCache.Load(launchCacheKey(uid, id))
+	if !ok || time.Since(v.(launchEntry).at) >= 30*time.Second {
+		return nil, false
+	}
+	return v.(launchEntry).sj, true
+}
+
+func launchCachePut(uid, id string, sj []byte) {
+	launchCache.Store(launchCacheKey(uid, id), launchEntry{time.Now(), sj})
 }

@@ -3,6 +3,8 @@ package desktop
 import (
 	"claude-launcher-ng2/internal/tun"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -130,7 +132,8 @@ func (a *App) readTeamHead(path string) ([]TeamRow, *core.TeamHead) {
 	}
 	ti := core.ReadTplInfo(path)
 	lines, head := core.ApplyTeamHead(ti.Apply(lines), ti.Target)
-	head.HideIdle = a.conf().HideIdleOf(path) // état du masquage du projet : carte TEAM (#188, #209)
+	head.HideIdle = a.conf().HideIdleOf(path)  // état du masquage du projet : carte TEAM (#188, #209)
+	head.Launch = launchOfPath(a.conf(), path) // valeur effective du lancement du leader et sa source (#451)
 	rows := teamRows(lines)
 	teamCache.Lock()
 	teamCache.m[path] = teamEntry{time.Now(), rows, head}
@@ -143,9 +146,9 @@ func teamRows(lines []core.TeamLine) []TeamRow {
 	for _, l := range lines {
 		rows = append(rows, TeamRow{Name: l.Name, Tag: l.Tag, Companion: l.Companion,
 			Model: strings.TrimPrefix(l.Model, "claude-"), Effort: l.Effort, Claude: l.Claude, Pane: l.Pane,
-			Agent: l.Agent, ModelSrc: l.ModelSrc, EffortSrc: l.EffortSrc, Editable: l.Editable,
+			Agent: l.Agent, ModelSrc: l.ModelSrc, EffortSrc: l.EffortSrc, Editable: l.Editable, InRegistry: l.InRegistry,
 			TplModel: strings.TrimPrefix(l.TplModel, "claude-"), TplEffort: l.TplEffort, Running: trimRunning(l.Running),
-			Started: l.Started, Active: l.Active, Hidden: l.Hidden, Pinned: l.Pinned, IdleLeft: l.IdleLeft,
+			Started: l.Started, Active: l.Active, Hidden: l.Hidden, Pinned: l.Pinned, Forced: forcedOf(l.Forced), IdleLeft: l.IdleLeft,
 			TplState: l.TplState, TplTarget: l.TplTarget, CompanionFile: l.CompanionFile, Odd: l.Odd})
 	}
 	return rows
@@ -265,4 +268,19 @@ func (a *App) hubCacheLoop() {
 		a.changed()
 	}
 	a.every(time.Minute, read)
+}
+
+// forcedOf : valeur JSON de cards.team[].forced (#455).
+func forcedOf(forced bool) string {
+	if forced {
+		return "visible"
+	}
+	return ""
+}
+
+// launchOfPath : EffectiveLaunch d'un projet du poste (settings.json lu sur le disque).
+func launchOfPath(cfg core.Config, path string) *core.Launch {
+	sj, _ := os.ReadFile(filepath.Join(path, ".claude", "settings.json"))
+	l := core.EffectiveLaunch(cfg, path, sj, cfg.ClaudeOptions)
+	return &l
 }

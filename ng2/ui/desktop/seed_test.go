@@ -192,8 +192,23 @@ func TestSeedDataModes(t *testing.T) {
 // (resize-pane), et le pane redimensionné est recapturé (le terminal de
 // l'interface replierait ses lignes autrement que tmux) ; la souris X10
 // (onBinary) passe octet pour octet ; l'interface relaie bordures et souris.
+//
+// #450 : la bordure leader↔teammate se glisse dans les DEUX organisations
+// (leader en haut = « top », leader à gauche = « left ») ; l'axe attendu est
+// vérifié pour que chaque sous-test couvre bien son organisation.
 func TestPaneBorderDragAndMouse(t *testing.T) {
+	for _, c := range []struct{ layout, axis string }{{"top", "y"}, {"left", "x"}} {
+		t.Run(c.layout, func(t *testing.T) { paneBorderDragAndMouse(t, c.layout, c.axis) })
+	}
+}
+
+func paneBorderDragAndMouse(t *testing.T, layout, wantAxis string) {
 	h := openPanel(t)
+	if layout != "top" { // « top » est le défaut du poste de test
+		if res := dispatchJSON(t, h.a, "projectApply", map[string]any{"path": h.path, "layout": layout}); res["ok"] != true {
+			t.Fatalf("projectApply %s : %v", layout, res)
+		}
+	}
 	leader := h.pt.lastLayout().Leader
 	h.tm("split-window", "-h", "-d", "-t", leader, "exec cat")
 	end := time.Now().Add(30 * time.Second)
@@ -204,10 +219,16 @@ func TestPaneBorderDragAndMouse(t *testing.T) {
 		t.Fatal("second pane absent de la mise en page")
 	}
 	settle(t) // le surveillant a remis en page le nouveau pane : sa remise en page ne passe pas après le resize
+	if got := strings.TrimSpace(h.tm("display", "-p", "-t", leader, "#{pane_at_right}")); (layout == "left") == (got == "1") {
+		t.Fatalf("organisation %s non appliquée : pane_at_right du leader = %s", layout, got)
+	}
 	w0, _ := strconv.Atoi(strings.TrimSpace(h.tm("display", "-p", "-t", leader, "#{pane_width}")))
 	axis := "x"
 	if strings.TrimSpace(h.tm("display", "-p", "-t", leader, "#{pane_at_right}")) == "1" {
 		axis = "y" // l'un sous l'autre (mise en page du launcher)
+	}
+	if axis != wantAxis {
+		t.Fatalf("organisation %s : axe %s, attendu %s", layout, axis, wantAxis)
 	}
 	want := 20
 	f := "#{pane_width}"
@@ -296,5 +317,55 @@ func TestScanBracket(t *testing.T) {
 	}
 	if m := parseModes("0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 9 10 claude"); m.cmd != "claude" {
 		t.Errorf("commande : %q", m.cmd)
+	}
+}
+
+// #450 (H4) : une bordure glissée par l'utilisateur n'est pas défaite par la simple activité des teammates (le déclencheur d'activité ne remet pas en page tant que
+// le drapeau est posé) ; toute mise en page voulue (organisation, pane en plus ou en moins, fenêtre, relayout) le remet à zéro. La signature d'activité n'est pas simulable
+// ici (elle vient de l'état réel de la team) : le test vérifie donc le drapeau que le déclencheur lit, posé par resizePane et remis à faux par arrangeWith.
+func TestResizePaneMemoriseLeRedimensionnementManuel450(t *testing.T) {
+	h := openPanel(t)
+	leader := h.pt.lastLayout().Leader
+	h.tm("split-window", "-v", "-d", "-t", leader, "exec cat")
+	end := time.Now().Add(30 * time.Second)
+	for len(h.pt.lastLayout().Panes) < 2 && time.Now().Before(end) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	settle(t)
+	if h.pt.userSized.Load() {
+		t.Fatal("drapeau posé avant tout glissement")
+	}
+	h.pt.resizePane(leader, "y", 10)
+	if !h.pt.userSized.Load() {
+		t.Error("resizePane doit mémoriser le redimensionnement manuel")
+	}
+	panes, w, hh, _, _, err := h.pt.readWin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !h.pt.arrangeWith(h.pt.hs().conf(), corePanes(panes), w, hh, leader, nil) {
+		t.Fatal("mise en page refusée")
+	}
+	if h.pt.userSized.Load() {
+		t.Error("une mise en page voulue doit remettre le drapeau à zéro")
+	}
+}
+
+// #450 : la garde du tick d'activité — userSized posé : pas de mise en page ; à zéro : mise en page ; signature inchangée : jamais.
+func TestActiviteRemetEnPageSaufBordureGlissee450(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		sig, prev string
+		userSized bool
+		wantRearr bool
+	}{
+		{"activité changée, rien glissé", "a", "b", false, true},
+		{"activité changée, bordure glissée", "a", "b", true, false},
+		{"activité inchangée", "a", "a", false, false},
+		{"activité inchangée, bordure glissée", "a", "a", true, false},
+	} {
+		if got := activityRearranges(c.sig, c.prev, c.userSized); got != c.wantRearr {
+			t.Errorf("%s : %v, attendu %v", c.name, got, c.wantRearr)
+		}
 	}
 }

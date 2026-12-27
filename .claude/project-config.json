@@ -19,7 +19,7 @@
     "file": "env-template.yaml",
     "updated": "2026-12-24"
   },
-  "version": "8.3.0",
+  "version": "8.4.0",
   "initialized_at": "2026-11-13T17:40:00Z",
   "initialized_from": "analysis",
   "template_version": {
@@ -262,7 +262,7 @@
   "commands": {
     "env": "",
     "build": "cd ng2 && go build ./...",
-    "test": "cd ng2 && go test ./...",
+    "test": "cd ng2 && go test -timeout 30m ./...",
     "lint": "cd ng2 && go vet ./...",
     "audit": "cd ng2 && go run golang.org/x/vuln/cmd/govulncheck@latest ./...",
     "ci": "scripts/ci.sh",

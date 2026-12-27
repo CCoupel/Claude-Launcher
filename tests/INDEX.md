@@ -305,3 +305,20 @@
 | ng2/core/milestonecache446_test.go | unitaire | milestones | v8.3.0 LOT-4 : source partagée des milestones (validation du brut, écriture atomique + le plus récent gagne, fraîcheur 450 s, .err et délai GitHub, ⟳ forcé, parité panneau) (#446) | feature | critical |
 | ng2/core/snapshotmilestones446_test.go | unitaire | companion | v8.3.0 LOT-4 : champ milestones de l'instantané du compagnon (P5), bloc @@M absent ou irrégulier (#446) | feature | |
 | ng2/ui/desktop/milestones446_test.go | unitaire | milestones | v8.3.0 LOT-4 : partage serveur (2 instances = 1 lecture, comptes isolés), P5 (panneau valide retenu sans appel, invalides ignorés sans erreur), ⟳ via la source partagée (#446) | feature | critical |
+| tests/procedures/ci/validation-fiable-439-452-453/ | procedure | ui-desktop | v8.4.0 LOT-1 : test kubeconfig sans reseau et timeout 30m, test holder independant de l ordre, plus de WARN backend k8s sur QUALIF (#439 #452 #453) | feature | |
+| ng2/core/userbootstrap_440_test.go | unitaire | core | v8.4.0 LOT-2 : marqueur de propriété écrit en temporaire puis mv (intact si mv ou écriture échoue), échec d'écriture de phase signalé sur stderr (#440) | feature | |
+| tests/procedures/ui-desktop/souris-coque-450/ | procedure | ui-desktop | v8.4.0 LOT-3 : souris dans la coque web (clic, sélection, molette, case cochée/décochée), bordures leader↔teammate dans les deux organisations (#450) | feature | |
+| ng2/ui/desktop/seed_test.go | unitaire | ui-desktop | v8.4.0 LOT-3 : TestPaneBorderDragAndMouse couvre « top » et « left » (axe vérifié) (#450) | feature | |
+| tests/procedures/ui-desktop/visibilite-forcee-455/ | procedure | ui-desktop | v8.4.0 LOT-4 : visibilité forcée d'un teammate, œil de la carte Team, coque tmux, refus conservés (#455) | feature | |
+| ng2/core/v840_forcedvis455_test.go | unitaire | core | v8.4.0 LOT-4 : cycle normal → forcé visible → normal, entrée h ignorée et retirée, TeamLine.Forced (#455) | feature | |
+| ng2/ui/desktop/v840_forced455_test.go | unitaire | ui-desktop | v8.4.0 LOT-4 : cards.team[].forced, teamToggle réel (#455) | feature | |
+| ng2/ui/tmux/v840_forced455_test.go | unitaire | ui-tmux | v8.4.0 LOT-4 : marque ◉ et état « forcé visible » de la coque (#455) | feature | |
+| tests/procedures/ui-desktop/modele-effort-defaut-451/ | procedure | ui-desktop | v8.4.0 LOT-5 : modèle et effort par défaut, valeur effective du leader, teamAgentSet distant, décompte « en marche » (#451, #463) | feature | |
+| ng2/core/v840_teamagentset451_test.go | unitaire | core | v8.4.0 LOT-5 : teamAgentSet en ClassProject, absent d access.deny (#451 T15) | feature | |
+| ng2/ui/desktop/v840_teamagentset451_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : teamAgentSet distant sans refus, confinement inchangé (#451 T15) | feature | |
+| ng2/core/v840_launch451_test.go | unitaire | core | v8.4.0 LOT-5 : matrice des 5 sources, indépendance modèle/effort, injection, sans réglage = commande inchangée (#451) | feature | critical |
+| ng2/ui/desktop/v840_launch451_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : projectSettings/projectApply model/effort/inherit/effective, masked du teamleader, teamHead.launch (#451) | feature | |
+| ng2/ui/desktop/v840_count463_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : décompte « en marche » identique total/catégorie, projet démarré non ouvert (#463) | feature | |
+| ng2/ui/desktop/v840_launchcache451_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : cache de settings.json du lancement par identité et par projet (#451) | feature | |
+| ng2/ui/desktop/v840_unlisted463_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 c2 : limits.unlisted = projets en marche sans ligne (onglet ou démarrage réservé hors découverte), invariant total = lignes running + unlisted (#463) | feature | |
+| ng2/ui/desktop/count463_race_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : snapshotWith ne modifie jamais le LimitsView partagé (limLast), à lancer sous -race (#463) | feature | |

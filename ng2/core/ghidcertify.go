@@ -49,6 +49,18 @@ var certCache = struct {
 	m map[string]certEntry
 }{m: map[string]certEntry{}}
 
+// ResetCertifyCacheForTest : vide la mémoire de certification (globale au processus) et la rend vide aussi à la fin du test ; sans elle,
+// un test rejoué (-count, -shuffle) trouve le jeton déjà certifié par une exécution précédente et n'appelle plus GET /user (#452).
+func ResetCertifyCacheForTest(t interface{ Cleanup(func()) }) {
+	reset := func() {
+		certCache.Lock()
+		certCache.m = map[string]certEntry{}
+		certCache.Unlock()
+	}
+	reset()
+	t.Cleanup(reset)
+}
+
 // CertifiedUID : espace (« github-<id> ») du porteur du jeton, certifié par GitHub, après vérification que son login est celui annoncé.
 func CertifiedUID(login, token string) (string, error) {
 	login = strings.ToLower(strings.TrimSpace(login))

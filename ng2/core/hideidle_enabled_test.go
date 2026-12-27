@@ -76,7 +76,7 @@ func TestDecidePaneVisHideIdleDisabled(t *testing.T) {
 	choices := map[string]string{"%2": visHidden, "%4": visPinned}
 	// activé : comportement d'avant
 	d := DecidePaneVis(panes, choices, 30, 1000)
-	if !d.Hide["%2"] || !d.Hide["%3"] || d.Hide["%4"] || d.Choices["%2"] != visHidden {
+	if d.Hide["%2"] != true || !d.Hide["%3"] || d.Hide["%4"] || d.Choices["%2"] != "" { // #455 : « h » ignorée = règle automatique, retirée
 		t.Errorf("activé : %+v", d)
 	}
 	// désactivé (-1) : rien n'est caché, la marque « h » est effacée, « s » reste
@@ -87,8 +87,8 @@ func TestDecidePaneVisHideIdleDisabled(t *testing.T) {
 	if _, ok := d.Choices["%2"]; ok || d.Choices["%4"] != visPinned {
 		t.Errorf("désactivé : marques %v (h effacée, s conservée attendues)", d.Choices)
 	}
-	// délai 0 (jamais) mais activé : le choix « h » reste honoré (v6.2.0)
-	if d := DecidePaneVis(panes, choices, 0, 1000); !d.Hide["%2"] {
-		t.Error("activé avec délai 0 : le masquage à la main doit rester honoré")
+	// délai 0 (jamais) mais activé : le choix « h » est ignoré (#455), rien n'est caché
+	if d := DecidePaneVis(panes, choices, 0, 1000); d.Hide["%2"] {
+		t.Error("activé avec délai 0 : « h » doit être ignoré")
 	}
 }

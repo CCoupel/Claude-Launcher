@@ -18,13 +18,7 @@ func TestHandoverBetweenLaunchers(t *testing.T) {
 	if _, err := ApplyPaneVis(i.run, win, home, tc, 30, 1000, false); err != nil {
 		t.Fatal(err)
 	}
-	if r := TogglePane(i.run, win, home, tc, c, false); !r.OK { // visible → caché à la main
-		t.Fatal(r.Msg)
-	}
-	if _, err := ApplyPaneVis(i.run, win, home, tc, 30, 1001, false); err != nil {
-		t.Fatal(err)
-	}
-	if r := TogglePane(i.run, win, home, tc, c, false); !r.OK { // caché → fixé visible
+	if r := TogglePane(i.run, win, home, tc, c, false); !r.OK { // normal → forcé visible (#455)
 		t.Fatal(r.Msg)
 	}
 	if _, err := ApplyPaneVis(i.run, win, home, tc, 30, 1002, false); err != nil {

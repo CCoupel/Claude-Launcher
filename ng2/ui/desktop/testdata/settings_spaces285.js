@@ -24,8 +24,8 @@ const ctx = {
   whoSpace: ADMIN, adminCaps: () => !!(ctx.whoSpace && ctx.whoSpace.administration), whoUser: { login: 'admin@local' }, call: async () => ({}),
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, ST_RAIL, stSpaceOf, stRenderRail, stRenderSpaces, stUserPageAllowed, stPageConf, stUserEntry };', ctx);
-const { ST, stSpaceOf, stRenderRail, stUserPageAllowed, stPageConf } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, ST_RAIL, stSpaceOf, stRenderRail, stRenderSpaces, stUserPageAllowed, stPageConf, stUserEntry, DOCS, docLoad, docSave };', ctx);
+const { ST, stSpaceOf, stRenderRail, stUserPageAllowed, stPageConf, docLoad, docSave } = ctx.__t;
 let ko = 0;
 const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
 const find = (n, f, out = []) => { walk(n, (x) => { if (f(x)) out.push(x); }); return out; };
@@ -57,7 +57,26 @@ check('page → espace', () => { assert.strictEqual(stSpaceOf('plateforme'), 'ad
 const mk = (key, label, group) => ({ key, label, group, type: 'bool', editable: true, set: false, value: '', default: '', help: '' });
 const model = { groups: [{ id: 'layout', label: 'Mise en page' }, { id: 'projets', label: 'Projets' }, { id: 'github', label: 'GitHub' }], unrecognized: [],
   settings: [mk('CLAUDE_DISABLE_MOUSE', 'Souris', 'layout'), mk('GITHUB_DIR', 'Dossier des projets', 'projets'), mk('GITHUB_TOKEN', 'Jeton GitHub (admin)', 'github')] };
-const confText = (page) => { ctx.whoSpace = ADMIN; ST.page = page; ST.docs = { conf: { loading: false, model, exists: true, d: { v: {}, reset: {}, token: '', tokenDel: false }, o: { v: {} } } }; const p = new N('div'); stPageConf(p); return p.text(); };
+const confText = (page) => { ctx.whoSpace = ADMIN; ST.page = page; const dc = () => ({ loading: false, model, exists: true, d: { v: {}, reset: {}, token: '', tokenDel: false }, o: { v: {} } }); ST.docs = { conf: dc(), plat: dc() }; const p = new N('div'); stPageConf(p); return p.text(); };
 check('Launcher admin : clés communes seulement, pas de boîte GitHub utilisateur', () => { const t = confText('launcher'); assert.ok(/Souris/.test(t) && !/Dossier des projets/.test(t) && !/Jeton GitHub \(admin\)/.test(t) && !/Source du jeton/.test(t), t.slice(0, 300)); });
 check('Plateforme admin : clés réservées seulement', () => { const t = confText('plateforme'); assert.ok(/Dossier des projets/.test(t) && /Jeton GitHub \(admin\)/.test(t) && !/Souris/.test(t), t.slice(0, 300)); });
-if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
+// #450 : la page personnelle « Launcher » (et « Conteneurs ») envoie `space:"me"` : l'admin est servi par l'instance de son identité ; la page « Plateforme » n'envoie
+// pas `space` (config.conf de la plateforme). Contrat desktop-dispatch, section « v8.4.0 — réglages personnels d'un compte admin ».
+(async () => {
+  const calls = [];
+  ctx.call = async (m, a) => { calls.push({ m, a }); if (m === 'configModel') return { model, path: '', mtime: 'm', exists: true, problems: [] }; return { ok: true }; };
+  ST.on = true; ST.page = 'backends'; ST.docs = {};
+  for (const id of ['conf', 'plat', 'env']) { try { await docLoad(id); } catch (e) { /* le rendu n'est pas simulé */ } }
+  const model1 = (kind, i) => calls.filter((c) => c.m === 'configModel' && c.a.kind === kind)[i];
+  check('configModel : page Launcher envoie space:me', () => { const c = calls.find((x) => x.m === 'configModel' && x.a.kind === 'config.conf' && x.a.space); assert.ok(c && c.a.space === 'me', JSON.stringify(calls.map((x) => x.a))); });
+  check('configModel : page Plateforme n\'envoie pas space', () => { const c = calls.filter((x) => x.m === 'configModel' && x.a.kind === 'config.conf'); assert.strictEqual(c.length, 2); assert.strictEqual(c.filter((x) => 'space' in x.a).length, 1, JSON.stringify(c.map((x) => x.a))); });
+  check('configModel : page Conteneurs envoie space:me', () => { const c = calls.find((x) => x.m === 'configModel' && x.a.kind === 'env.yaml'); assert.ok(c && c.a.space === 'me'); });
+  calls.length = 0;
+  for (const id of ['conf', 'plat']) { ST.docs[id] = { loading: false, model, mtime: 'm', exists: true, d: { v: { CLAUDE_DISABLE_MOUSE: true }, reset: {}, token: '', tokenDel: false }, o: { v: { CLAUDE_DISABLE_MOUSE: false } } }; try { await docSave(id); } catch (e) { /* rendu non simulé */ } }
+  check('configApply : Launcher space:me, Plateforme sans space', () => {
+    const c = calls.filter((x) => x.m === 'configApply'); assert.strictEqual(c.length, 2, JSON.stringify(c));
+    assert.strictEqual(c[0].a.space, 'me'); assert.ok(!('space' in c[1].a), JSON.stringify(c[1].a));
+  });
+  if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
+})();
+

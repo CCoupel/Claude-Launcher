@@ -75,6 +75,37 @@ func (e Engine) writeMeta(cat, name string, m ProjectMeta) error {
 	return e.safeWrite(obj, UserProjectDir(cat, name)+"/.claude-launcher/state.json", b, maxUserMeta)
 }
 
+// SetUserLaunch : change le modèle et l'effort de claude du projet (#451) — valeur de Models / Efforts, « inherit » ou « » : retirée (hérite du compte) ;
+// nil : inchangé. Même verrou, même lecture fermée en échec que SetUserDisplay.
+func (e Engine) SetUserLaunch(cat, name string, model, effort *string, now time.Time) error {
+	obj := e.ObjectName(cat, name)
+	defer lockMeta(obj)()
+	cur, rerr := e.readMetaNow(cat, name)
+	if rerr != nil {
+		return rerr
+	}
+	m := ProjectMeta{Seen: now.UTC(), Team: []string{}}
+	if cur != nil {
+		m = *cur
+	}
+	norm := func(v string) string {
+		if v == DefaultInherit {
+			return ""
+		}
+		return v
+	}
+	if model != nil {
+		m.Model = norm(*model)
+	}
+	if effort != nil {
+		m.Effort = norm(*effort)
+	}
+	if !m.validDisplay() {
+		return errors.New("modèle ou effort invalide")
+	}
+	return e.writeMeta(cat, name, m)
+}
+
 // SetUserDisplay : change les réglages d'affichage fournis (nil = inchangé ; « » = valeur par défaut) en gardant le reste de l'état. Valeurs bornées.
 func (e Engine) SetUserDisplay(cat, name string, color, layout, hideIdle *string, now time.Time) error {
 	obj := e.ObjectName(cat, name)

@@ -18,6 +18,8 @@ type TeamHead struct {
 	HideIdle HideIdleInfo `json:"hideIdle"`
 	// ModelEfforts : table modèle → efforts acceptés (#250, P2), pour filtrer le menu sans aller-retour
 	ModelEfforts map[string][]string `json:"modelEfforts"`
+	// Launch : modèle et effort effectifs du lancement de claude (#451, M2 A) avec leur source ; nil : non calculé (coque tmux, projet inconnu)
+	Launch *Launch `json:"launch,omitempty"`
 }
 
 // Odd* : sur quoi une ligne s'écarte de l'en-tête.

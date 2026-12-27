@@ -435,7 +435,10 @@ d'identité, séparé de celui de la PROD.
   - `projectSettings`, `projectApply`, `create`, `backendStates` ;
   - **`teamAgentSet`** (modèle et effort d'un teammate) : réservée à l'admin en v7, elle devient commune. C'est une
     écriture dans le projet (`.claude/agents/<agent>.md`, `settings.json` du projet), faite par l'interface fichiers
-    (§5.4).
+    (§5.4). **[CHANGED v8.4.0, #451 T15]** Commune veut dire aussi **sans refus distant** : un utilisateur n'a que
+    l'accès web. Le refus « réservé à la fenêtre native » (v6.9.0, P1) est levé partout, côté serveur, côté client et
+    dans `access.deny` (`desktop-dispatch.md` « v8.4.0 — réglage modèle/effort des teammates en accès web »,
+    `auth.md` §4).
 - **`server`** (R1, admin) : inchangées (`auth.md` §4). Elles ne touchent jamais aux projets d'une identité.
 - **Retirées** :
   - les implémentations admin de ces méthodes (`App.dispatch` pour les projets) ;

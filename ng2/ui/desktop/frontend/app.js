@@ -687,19 +687,25 @@ function limitBanner() {
 }
 
 // catCounts : par catégorie (kind « cat »), { o: projets ouverts, t: total } de ses descendants (#435). Calculé sur TOUTES les lignes du snapshot, pas sur les
-// lignes visibles : une catégorie repliée ou un filtre ne change pas le compteur. « Ouvert » = r.open, le même drapeau que la classe « open » de la ligne projet.
+// lignes visibles : une catégorie repliée ou un filtre ne change pas le compteur. « En marche » (#463) = r.running (serveur : même ensemble que limits.running, un projet démarré non ouvert compte) ; sans ce champ (mode poste) : r.open, le drapeau de la classe « open » de la ligne projet.
 function catCounts(rows) {
   const out = Object.create(null); // sans prototype : un chemin « __proto__ » ou « constructor » reste une clé ordinaire
   const stack = []; // catégories ouvertes (ancêtres de la ligne courante), du plus ancien au plus récent
   for (const r of rows) {
     while (stack.length && stack[stack.length - 1].depth >= r.depth) stack.pop();
     if (r.kind === 'cat') { out[r.path] = { o: 0, t: 0 }; stack.push({ depth: r.depth, path: r.path }); }
-    else if (r.kind === 'project') for (const a of stack) { const c = out[a.path]; c.t++; if (r.open) c.o++; }
+    else if (r.kind === 'project') for (const a of stack) { const c = out[a.path]; c.t++; if (r.running !== undefined ? r.running : r.open) c.o++; }
     else if (r.kind === 'root') stack.length = 0;
   }
   return out;
 }
 
+// #463 : projets comptés dans limits.running sans ligne `project` dans l'arbre (onglet ou démarrage réservé pas encore découvert, backend illisible) : ligne « Hors liste »,
+// affichée seulement quand elle est non vide ; total « en marche » = Σ rows[].running + limits.unlisted. Pure : { n, text } ou null.
+function unlistedView(limits) {
+  const n = limits && Number(limits.unlisted) > 0 ? Math.floor(Number(limits.unlisted)) : 0;
+  return n ? { n, text: ' (' + n + '/' + n + ')' } : null;
+}
 function renderTree() {
   const tree = $('tree'); tree.textContent = '';
   const rows = visibleRows();
@@ -751,6 +757,12 @@ function renderTree() {
     if (r.path === S.cursor) { d.classList.add('cur'); d.setAttribute('aria-selected', 'true'); }
     tree.appendChild(d);
   }
+  { const u = unlistedView(S.snap && S.snap.limits); if (u && !S.filter) { // ligne synthétique « Hors liste », jamais persistée : pas de chemin, non sélectionnable
+    const d = el('div', 'row cat unlisted'); d.setAttribute('role', 'treeitem'); d.setAttribute('aria-level', '1');
+    const ind = el('span', 'ind'); ind.style.width = '0px';
+    const ct = el('span', 'dim catcount', u.text); ct.title = 'projets démarrés ou réservés sans ligne dans l\'arbre (non découverts ou backend illisible)';
+    d.append(ind, el('span', 'chev none'), el('span', 'name', 'Hors liste'), ct); tree.appendChild(d);
+  } }
   $('newproj').classList.toggle('cur', S.cursor === 'new');
   renderLimits();
   const cur = tree.querySelector('.row.cur');
@@ -1105,9 +1117,14 @@ function renderCardsBase() {
       // pastille d'état (#433) : ○ gris = déclaré (membre sans pane ni processus) ; ● plein = spawné (au repos) ; ● plein vert = actif (isActive, ou titre de pane en travail)
       const mark = el('span', !on ? 't-dim' : m.active ? 't-green' : '', on ? '●' : '○');
       const warn = el('span', 't-orange', odd.length ? '⚠' : '');
-      r.append(mark, el('span', 'n', (m.companion ? '+ ' : '') + m.name), teamCell(c, m), warn);
-      const st = !on ? 'non démarré' : m.name === 'leader' ? 'leader' : m.active ? 'actif' : m.hidden ? 'caché' : m.pinned ? 'visible (fixé)' : 'visible' + (m.idleLeft ? ' · ' + m.idleLeft + ' s' : '');
-      const tip = [st];
+      // visibilité forcée (#455, M1 B) : œil ouvert entre la pastille et le nom ; m.pinned = ancienne valeur, même sens
+      const forced = m.forced === 'visible' || (m.forced === undefined && !!m.pinned);
+      const fe = el('span', 'fe');
+      if (forced) { const ey = el('span', 'feye'); ey.innerHTML = EYE_OPEN; fe.appendChild(ey); }
+      r.append(mark, fe, el('span', 'n', (m.companion ? '+ ' : '') + m.name), teamCell(c, m), warn);
+      if (forced) r.classList.add('forced');
+      const st = !on ? 'non démarré' : m.name === 'leader' ? 'leader' : m.active ? 'actif' : m.hidden ? 'caché' : 'visible' + (m.idleLeft ? ' · ' + m.idleLeft + ' s' : '');
+      const tip = [forced ? 'forcé visible — double-clic : reprendre l\'état normal (' + st + ')' : st];
       if (m.tplState) tip.push('template ' + (m.tag || '?') + (m.tplTarget ? ' — cible ' + m.tplTarget : ' — version cible inconnue') + (late ? ' (en retard)' : ' (à jour)'));
       else if (m.tag && !m.tplTarget) tip.push('template ' + m.tag + ' — version cible inconnue');
       if (m.tplState || m.tag || m.tplTarget) tip.push(m.companion ? 'compagnon : oui' + (m.companionFile ? ' (' + m.companionFile + ')' : '') : 'compagnon : non');
@@ -1375,22 +1392,42 @@ function showHideMenu(path, hi, x, y) {
 // ── Modèle et effort d'un teammate depuis la carte TEAM (#250, maquette M1 A « Menu sur modèle · effort ») ──
 // Fonctions pures (autonomes : extraites telles quelles par un test node). m = ligne de carte (TeamRow), table = teamHead.modelEfforts.
 const TEAM_MODELS = ['opus', 'sonnet', 'haiku', 'fable'], TEAM_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const TEAM_REMOTE_TIP = 'réglage réservé à la fenêtre native';
+const TEAM_DENIED_TIP = 'réglage non autorisé pour ce compte';
+// ligne leader (#451 T15, P7) : valeur effective du lancement (teamHead.launch) quand sa source n'est pas « none » ; sinon valeur résolue de teamleader.md
+const TEAM_LAUNCH_SRC = { options: 'options de claude', project: 'surcharge du projet', settings: '.claude/settings.json du projet', account: 'Mes paramètres', none: 'défaut de Claude Code' };
+const teamLaunchSrcLabel = (s) => TEAM_LAUNCH_SRC[s] || '';
+function teamLaunchOn(m, launch) { return !!(launch && m && m.agent === 'teamleader' && ((launch.modelSrc && launch.modelSrc !== 'none') || (launch.effortSrc && launch.effortSrc !== 'none'))); }
+// sources prioritaires sur settings.json (le choix du menu est sans effet) : « masqué par : … » (modèle et effort nommés séparément s'ils diffèrent)
+function teamMaskedFoot(m, launch) {
+  if (!launch || !m || m.agent !== 'teamleader') return '';
+  const lab = (s) => (s === 'project' ? 'surcharge du projet' : s === 'options' ? 'options de claude' : '');
+  const a = lab(launch.modelSrc), b = lab(launch.effortSrc);
+  if (!a && !b) return '';
+  if (a && b && a === b) return 'masqué par : ' + a;
+  return 'masqué par : ' + [a && 'modèle — ' + a, b && 'effort — ' + b].filter(Boolean).join(' · ');
+}
 function teamEffortsFor(table, model) {
   const t = table || {};
   return Array.isArray(t[model]) ? t[model] : Array.isArray(t['*']) ? t['*'] : TEAM_EFFORTS;
 }
 function teamSrcLabel(src, file) { return src === 'companion' ? 'compagnon' + (file ? ' + ' + file : '') : src === 'template' ? 'template' : '?'; }
 // cellule « modèle · effort » : texte, ⟳, état cliquable, infobulle
-function teamCellView(m, remote) {
+function teamCellView(m, denied, launch) {
   const file = m.companionFile || (m.agent ? m.agent + '.md' : '');
   const run = m.running || null;
   const nx = !!(run && (run.model || run.effort));
-  const text = (m.model || '—') + ' · ' + (m.effort || '—') + (nx ? ' ⟳' : '');
+  const lon = teamLaunchOn(m, launch);
+  const shownModel = lon && launch.modelSrc !== 'none' && launch.model ? launch.model : m.model;
+  const shownEffort = lon && launch.effortSrc !== 'none' && launch.effort ? launch.effort : m.effort;
+  // ligne leader sans valeur (rien ne fixe model/effort : ni options, ni projet, ni settings.json, ni compte, ni teamleader.md) : « Défaut de Claude Code », jamais « — · — » (M2 A, #451)
+  const lead = m.agent === 'teamleader';
+  const dflt = lead && !shownModel && !shownEffort ? 'Défaut de Claude Code' : '';
+  const text = (dflt || (shownModel || (lead ? 'défaut' : '—')) + ' · ' + (shownEffort || (lead ? 'défaut' : '—'))) + (nx ? ' ⟳' : '');
   const lines = [];
   let clickable = false;
-  if (remote) lines.push(TEAM_REMOTE_TIP);
-  else if (m.editable !== true) lines.push('non réglable : ' + (m.agent ? 'pas de modèle ni d\'effort dans le template de cet agent' : 'agent lancé hors registre'));
+  if (lon) lines.push('Au lancement : modèle ' + (shownModel || '—') + ' (' + (teamLaunchSrcLabel(launch.modelSrc) || '?') + ') · effort ' + (shownEffort || '—') + ' (' + (teamLaunchSrcLabel(launch.effortSrc) || '?') + ')');
+  if (denied) lines.push(TEAM_DENIED_TIP);
+  else if (m.editable !== true) lines.push('non réglable : ' + (m.agent === 'cdp' ? 'cet agent n\'est pas un teammate' : 'agent lancé hors registre' + (m.agent ? ' (type « ' + m.agent + ' »)' : '')));
   else {
     clickable = true;
     lines.push('Modèle : ' + (m.model || '—') + ' (' + teamSrcLabel(m.modelSrc, m.modelSrc === 'companion' ? file : '') + ') · Effort : ' + (m.effort || '—') + ' (' + teamSrcLabel(m.effortSrc, m.effortSrc === 'companion' ? file : '') + ') — clic : changer');
@@ -1399,9 +1436,9 @@ function teamCellView(m, remote) {
   return { text, nx, clickable, locked: !clickable, tip: lines.join('\n') };
 }
 // contenu du menu : entrées Modèle et Effort (« Défaut (template) » en tête, jamais grisée), note de bas de menu
-function teamMenuView(m, table) {
+function teamMenuView(m, table, launch) {
   const entry = (kind, value, cur, src, tpl, disabled, tip) => ({ kind, value, current: !!cur, tag: value !== 'default' && value === tpl ? 'template = défaut' : '', disabled: !!disabled, tip: tip || '',
-    label: value === 'default' ? 'Défaut (template) — ' + (tpl || '—') : value });
+    label: value === 'default' ? (tpl ? 'Défaut (template) — ' + tpl : 'Défaut de Claude Code') : value });
   const models = [entry('model', 'default', m.modelSrc === 'template', m.modelSrc, m.tplModel)]
     .concat(TEAM_MODELS.map((v) => entry('model', v, m.modelSrc === 'companion' && m.model === v, m.modelSrc, m.tplModel)));
   const ok = teamEffortsFor(table, m.model);
@@ -1414,6 +1451,8 @@ function teamMenuView(m, table) {
   const lead = m.agent === 'teamleader';
   const foot = ['Modèle : ' + (m.model || '—') + ' (' + teamSrcLabel(m.modelSrc, m.modelSrc === 'companion' ? file : '') + ') · Effort : ' + (m.effort || '—') + ' (' + teamSrcLabel(m.effortSrc, m.effortSrc === 'companion' ? file : '') + ')',
     'Écrit dans .claude/agents/' + (file || '<agent>.md') + (lead ? ' et .claude/settings.json (model, effortLevel)' : '') + ' · appliqué au prochain spawn'];
+  const mk = teamMaskedFoot(m, launch);
+  if (mk) foot.push(mk);
   const warn = lead ? '⚠ La session en cours garde ' + (m.model || '—') + ' · ' + (m.effort || '—') + ' : /model, /effort pour la changer maintenant. La prochaine session suit settings.json.' : '';
   return { title: 'Modèle — ' + m.name, models, efforts, all: { label: 'Tout par défaut (template : ' + (m.tplModel || '—') + ' · ' + (m.tplEffort || '—') + ')' }, foot, warn };
 }
@@ -1427,7 +1466,7 @@ function teamSetArgs(path, m, what, value) {
 function teamSetFlash(res, m) {
   if (!res) return { warn: true, text: 'réglage du modèle non enregistré' };
   if (res.ok === false) {
-    const base = res.msg || (res.remote ? TEAM_REMOTE_TIP : res.timeout ? 'partage injoignable' : 'refusé');
+    const base = res.msg || (res.timeout ? 'partage injoignable' : 'refusé');
     return { warn: true, text: res.partial === 'companion' ? base + ' (compagnon écrit, settings.json à réaligner)' : base };
   }
   let t = m.name + ' : ' + (res.model || m.model) + ' · ' + (res.effort || m.effort) + (res.removed ? ' — compagnon supprimé (template)' : ' enregistré' + (res.file ? ' (' + res.file + ')' : ''));
@@ -1436,10 +1475,10 @@ function teamSetFlash(res, m) {
   return { warn: false, text: t };
 }
 
-let clientRemote = false;   // clientInfo : requête web hors boucle locale (P1) ; le serveur reste seul juge
+let clientRemote = false;   // clientInfo : requête web hors boucle locale — n'intervient plus dans la carte Team (T15, P6) ; le serveur reste seul juge
 const teamBusy = {};        // chemin|agent -> true pendant l'écriture (pas de second clic)
 function teamCell(c, m) {
-  const v = teamCellView(m, clientRemote);
+  const v = teamCellView(m, r1Denied('teamAgentSet'), c.teamHead && c.teamHead.launch);
   const e = el('span', 'm' + (v.clickable ? ' hot' : '') + (v.locked && m.editable === true ? ' locked' : ''), v.text);
   if (v.nx) { e.textContent = ''; e.append(v.text.slice(0, -2), el('span', 'nx', ' ⟳')); }
   e.title = v.tip;
@@ -1468,7 +1507,7 @@ async function setTeamAgent(c, m, what, value) {
 }
 function showTeamMenu(c, m, x, y) {
   closeCtx();
-  const v = teamMenuView(m, c.teamHead && c.teamHead.modelEfforts);
+  const v = teamMenuView(m, c.teamHead && c.teamHead.modelEfforts, c.teamHead && c.teamHead.launch);
   const menu = el('div', 'ctxmenu teammenu'); menu.id = 'ctxmenu';
   const item = (o, what, value) => {
     const d = el('div', (o.current ? 'sel' : '') + (o.disabled ? ' dis' : ''));
@@ -1488,6 +1527,7 @@ function showTeamMenu(c, m, x, y) {
   all.onclick = (ev) => { ev.stopPropagation(); closeCtx(); setTeamAgent(c, m, 'all'); };
   menu.append(all, el('hr'));
   const ft = el('div', 'ft'); ft.append(v.foot[0], el('br'), v.foot[1]);
+  if (v.foot[2]) { ft.appendChild(el('br')); ft.appendChild(el('span', 't-yellow', v.foot[2])); }
   if (v.warn) { ft.appendChild(el('br')); ft.appendChild(el('span', 't-yellow', v.warn)); }
   menu.appendChild(ft);
   document.body.appendChild(menu);
@@ -3256,8 +3296,8 @@ async function ceFiles(project) {
   return r;
 }
 
-async function configEditor(project, kind) {
-  CE.project = project || ''; CE.fromPage = '';
+async function configEditor(project, kind, space) {
+  CE.project = project || ''; CE.fromPage = ''; CE.space = space || ''; // #450 : `space:"me"` seulement pour les pages personnelles (config.conf, env.yaml)
   CE.files = await ceFiles(CE.project);
   openModal((b) => {
     b.classList.add('wide');
@@ -3290,8 +3330,9 @@ function ceRenderList() {
   }
 }
 
+const ceSp = (a) => (CE.space && !a.path && (a.kind === 'config.conf' || a.kind === 'env.yaml') ? Object.assign(a, { space: CE.space }) : a);
 async function ceOpen(kind) {
-  const d = await call('configOpen', { kind, path: CE.project });
+  const d = await call('configOpen', ceSp({ kind, path: CE.project }));
   CE.doc = d; CE.dirty = false;
   CE.lock = envLock((S.snap.rows || []).find((x) => x.path === CE.project), d.kind, d); // #216 : projet ouvert = lecture seule
   ceRenderList();
@@ -3369,7 +3410,7 @@ function ceGoto(line) {
 
 async function ceValidate() {
   const ta = $('cetext'); if (!ta || !CE.doc) return;
-  const r = await call('configValidate', { kind: CE.doc.kind, path: CE.project, content: ta.value });
+  const r = await call('configValidate', ceSp({ kind: CE.doc.kind, path: CE.project, content: ta.value }));
   ceProblems(r.problems || []);
   const m = $('cemerged'); if (m && r.merged != null) m.textContent = r.merged;
 }
@@ -3377,7 +3418,7 @@ async function ceValidate() {
 async function ceSave(force) {
   const ta = $('cetext'); if (!ta || !CE.doc) return;
   if ($('cesave').disabled) return;
-  const r = await call('configSave', { kind: CE.doc.kind, path: CE.project, content: ta.value, mtime: CE.doc.mtime });
+  const r = await call('configSave', ceSp({ kind: CE.doc.kind, path: CE.project, content: ta.value, mtime: CE.doc.mtime }));
   if (r && r.ok === false) { $('cestatus').textContent = ''; $('cestatus').append(el('span', 't-red pre', '✗ ' + (envRefusal(r) || 'enregistrement refusé') + '\nRien n\'est enregistré.')); return; } // refus serveur : autre launcher, conteneur actif…
   if (r.invalid) { ceProblems(r.problems || []); $('cestatus').textContent = 'Erreurs : rien n\'est enregistré.'; return; }
   if (r.conflict) {

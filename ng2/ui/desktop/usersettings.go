@@ -1,10 +1,15 @@
 package desktop
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
+	"time"
 
 	"claude-launcher-ng2/core"
 )
@@ -66,12 +71,14 @@ func (u *userSpace) projectSettings(a userProjArgs, raw json.RawMessage) (any, e
 	_, explicitLayout := cfg.ProjectLayouts[pid]
 	s := core.ProjectSettings{Assigned: true, Backend: p.Backend, Backends: names, Image: p.Image, Images: images,
 		Color: u.colorFor(pid, p.Project), ColorAuto: !explicitColor, Palette: cfg.Palette, Layout: cfg.LayoutOf(pid), LayoutAuto: !explicitLayout, Layouts: core.LayoutChoices(),
-		HideIdle: cfg.HideIdleModeOf(pid), Problems: []core.ConfigProblem{}, Merged: []core.MergedLine{},
+		HideIdle: cfg.HideIdleModeOf(pid), Model: cmp.Or(cfg.ProjectModels[pid], core.DefaultInherit), Effort: cmp.Or(cfg.ProjectEfforts[pid], core.DefaultInherit), Problems: []core.ConfigProblem{}, Merged: []core.MergedLine{},
 		EnvPath: core.UserEnvPathOf(p.Category, p.Project, "env.json"), TemplatePath: core.UserEnvPathOf(p.Category, p.Project, "env-template.json"),
 		ImageOutOfList: outOfList, ImageDefault: imageDefault}
 	if outOfList {
 		s.Problems = append(s.Problems, core.ConfigProblem{Severity: core.SevError, Message: "image « " + p.Image + " » retirée de ta liste d'images : rajoute-la (Réglages › Défauts) ou choisis une autre image du projet"})
 	}
+	eff := core.EffectiveLaunch(cfg, pid, u.settingsJSONOf(p.Backend, e, p.Category, p.Project), cfg.ClaudeOptions) // même calcul que l'admin et que le lancement (#451)
+	s.Effective = &eff
 	out := map[string]any{}
 	open := u.term(a.Path) != nil
 	var proj, tpl []byte
@@ -160,6 +167,7 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 	}
 	var in struct {
 		Backend, Image, Color, Layout, HideIdle, EnvTrust *string
+		Model, Effort                                     *string
 		Changes                                           []core.ConfigChange
 		Env                                               *struct {
 			MTime   string
@@ -186,6 +194,11 @@ func (u *userSpace) projectApply(a userProjArgs, raw json.RawMessage) (any, erro
 	}
 	if in.Color != nil || in.Layout != nil || in.HideIdle != nil {
 		if r := u.applyDisplay(e, p, in.Color, in.Layout, in.HideIdle); r["ok"] != true || (in.Image == nil && in.Env == nil && len(in.Changes) == 0) {
+			return r, nil
+		}
+	}
+	if in.Model != nil || in.Effort != nil { // modèle et effort du projet (#451) : liste fermée, écrits dans l'état du projet (cl.meta) ; pris en compte au prochain lancement
+		if r := u.applyLaunch(e, p, in.Model, in.Effort); r["ok"] != true || (in.Image == nil && in.Env == nil && len(in.Changes) == 0) {
 			return r, nil
 		}
 	}
@@ -400,3 +413,41 @@ var imageRecheckHook func()
 
 // imageApplyHook : test seulement — remplace ApplyImageChange (reçoit l'écriture `prepare` et rend l'erreur du moteur : ErrImageRolledBack, ErrImageNotRestored…) ; nil en production.
 var imageApplyHook func(prepare func() error) error
+
+// applyLaunch : projectApply model / effort d'un projet d'utilisateur (#451) — valeur de la liste fermée ou « inherit » (retire la surcharge) ; valeur inconnue refusée avant toute écriture.
+func (u *userSpace) applyLaunch(e core.Engine, p core.UserProject, model, effort *string) map[string]any {
+	ok := func(v *string, list []string) bool {
+		return v == nil || *v == core.DefaultInherit || *v == core.LaunchDefault || slices.Contains(list, *v)
+	}
+	if !ok(model, core.Models) {
+		return map[string]any{"ok": false, "field": "model", "msg": "modèle « " + *model + " » : " + strings.Join(core.Models, ", ") + ", default ou inherit attendu"}
+	}
+	if !ok(effort, core.Efforts) {
+		return map[string]any{"ok": false, "field": "effort", "msg": "effort « " + *effort + " » : " + strings.Join(core.Efforts, ", ") + ", default ou inherit attendu"}
+	}
+	if err := e.SetUserLaunch(p.Category, p.Project, model, effort, time.Now()); err != nil {
+		return map[string]any{"ok": false, "msg": core.ScrubMessage(err.Error())}
+	}
+	u.proj.mu.Lock()
+	delete(u.proj.disp, p.Object)
+	u.proj.mu.Unlock()
+	u.invalidate()
+	u.pushState()
+	u.kickCard()
+	return map[string]any{"ok": true}
+}
+
+// settingsJSONOf : .claude/settings.json du projet lu par l'interface fichiers (nil : absent, illisible ou compagnon indisponible — jamais bloquant, 5 s au plus).
+func (u *userSpace) settingsJSONOf(backend string, e core.Engine, cat, name string) []byte {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	pf := u.filesOf(backend, e)
+	if pf == nil || pf.Ready(ctx) != nil {
+		return nil
+	}
+	b, err := pf.Read(ctx, cat, name, ".claude/settings.json")
+	if err != nil {
+		return nil
+	}
+	return b
+}

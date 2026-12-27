@@ -258,29 +258,39 @@ func TestHideIdleDisabledShowsEverythingAndRefusesManualHide(t *testing.T) {
 		defer pt.mu.Unlock()
 		return pt.team != nil && len(pt.vis) >= 3
 	})
-	// activé (défaut) : le double-clic cache l'inactif
+	vis := func() string { return tm("show-option", "-wv", "-t", "="+hostSession(h188Dir)+":", "@cl_panevis") }
+	// activé (défaut), #455 : le double-clic force l'inactif visible (« s »), jamais « caché à la main »
 	if res := toggle(calme); res["ok"] != true {
 		t.Fatalf("bascule refusée alors que le masquage est activé : %v", res)
 	}
-	r.wait(t, 30*time.Second, "2 panes", isTerm(path, "layout", h188Panes(2)))
-	if !strings.Contains(tm("show-option", "-wv", "-t", "="+hostSession(h188Dir)+":", "@cl_panevis"), calme+":h") {
-		t.Errorf("la marque « %s:h » manque dans @cl_panevis après le masquage à la main", calme)
+	if v := vis(); !strings.Contains(v, calme+":s") || strings.Contains(v, ":h") {
+		t.Errorf("@cl_panevis = %q, attendu %q (jamais « h »)", v, calme+":s")
 	}
-	// désactivation à chaud (Réglages) : le teammate réapparaît, sans relance
+	if l := h188Term(a, path).lastLayout(); l == nil || len(l.Panes) != 3 {
+		t.Errorf("le double-clic a changé la mise en page : %+v", l)
+	}
+	// désactivation à chaud (Réglages) : tout reste visible ; le forçage « s » est conservé (#188)
 	if res := h188Set(t, a, "TEAM_HIDE_IDLE_ENABLED", false); res["saved"] != true {
 		t.Fatalf("désactivation : %v", res)
 	}
 	r.wait(t, 45*time.Second, "3 panes après désactivation", isTerm(path, "layout", h188Panes(3)))
-	h188WaitCond(t, "@cl_panevis sans marque « h »", func() bool {
-		return !strings.Contains(tm("show-option", "-wv", "-t", "="+hostSession(h188Dir)+":", "@cl_panevis"), ":h")
-	})
-	// le double-clic de masquage est refusé, rien n'est écrit
+	if !strings.Contains(vis(), calme+":s") {
+		t.Errorf("forçage « s » perdu à la désactivation : %q", vis())
+	}
+	// lever un forçage n'est jamais refusé, même masquage désactivé (P3)
+	if res := toggle(calme); res["ok"] != true {
+		t.Errorf("retrait du forçage refusé masquage désactivé : %v", res)
+	}
+	if strings.Contains(vis(), calme+":") {
+		t.Errorf("entrée non retirée : %q", vis())
+	}
+	// poser un forçage est refusé (masquage désactivé), rien n'est écrit
 	res := toggle(calme)
 	if res["ok"] != false || !strings.Contains(strings.ToLower(res["msg"].(string)), "masquage désactivé") {
-		t.Errorf("bascule de masquage avec le masquage désactivé : %v, attendu un refus « masquage désactivé : l'activer dans les Réglages »", res)
+		t.Errorf("forçage avec le masquage désactivé : %v, attendu un refus « masquage désactivé : l'activer dans les Réglages »", res)
 	}
-	if strings.Contains(tm("show-option", "-wv", "-t", "="+hostSession(h188Dir)+":", "@cl_panevis"), ":h") {
-		t.Errorf("une marque « h » a été écrite malgré le refus")
+	if strings.Contains(vis(), calme+":") {
+		t.Errorf("une entrée a été écrite malgré le refus : %q", vis())
 	}
 	// carte TEAM : état du masquage
 	h188Call(t, a, "select", map[string]any{"path": path})

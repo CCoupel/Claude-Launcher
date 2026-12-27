@@ -41,6 +41,7 @@ case "$1" in
       *"command -v gh"*) [ -f "` + dir + `/gh_absent" ] && exit 1; exit 0 ;;
       *"head -c"*) f="$F/$(basename "$prev2")"; [ -f "$f" ] && cat "$f" || exit 1 ;;
       *tee*) cat > "$F/$(basename "$prev")" ;;
+      *show-environment*) [ -f "` + dir + `/env_$prev" ] && cat "` + dir + `/env_$prev"; exit 0 ;;
       *has-session*) [ -f "` + dir + `/session" ] || exit 1 ;;
       *new-session*) : > "` + dir + `/session" ;;
       *) : ;;

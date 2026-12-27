@@ -169,7 +169,7 @@ func confLite(src, home string) string { return confLiteWith(src, home, "") }
 func confLiteWith(src, home, fbRoot string) string {
 	vars := map[string]string{
 		"HOME": home, "GITHUB_DIR": home + "/GITHUB", "USAGE_REFRESH_SEC": "120", "SHARE_WRITE_TIMEOUT": "10", "GITHUB_TOKEN": "", "IDENTITY": "",
-		"CLAUDE_DISABLE_MOUSE": "1", "CLAUDE_EXPERIMENTAL_TEAMS": "1", "CLAUDE_OPTIONS": "",
+		"CLAUDE_DISABLE_MOUSE": "1", "CLAUDE_EXPERIMENTAL_TEAMS": "1", "CLAUDE_OPTIONS": "", "CLAUDE_MODEL": "", "CLAUDE_EFFORT": "",
 		"LAYOUT_2ROW_LEADER_PCT": "50", "LAYOUT_3ROW_LEADER_NUM": "3", "LAYOUT_3ROW_MID_NUM": "2", "LAYOUT_3ROW_DEN": "7",
 		"PANE_ACTIVE_BRIGHTEN_STEP": "1", "PANE_INACTIVE_DARKEN_STEP": "1", "RESUME_MODE": "ask", "RESUME_MAX_AGE_H": "24",
 		"CTR_STOP_ON_EXIT": "0", "ATTENTION_NOTIFY": "1", "TEAM_HIDE_IDLE": "30", "TEAM_HIDE_IDLE_ENABLED": "1", "LAYOUT_MODE": "top", "LAYOUT_LEFT_LEADER_PCT": "46",
@@ -183,6 +183,7 @@ func confLiteWith(src, home, fbRoot string) string {
 	claudeDirSet := false
 	arrays := map[string][]string{"GITHUB_DIRS": nil, "EXTRA_ENVS": nil, "COLOR_PALETTE": strings.Fields("17 52 22 53 58 23 54 238 18 59")}
 	colors, layouts, hides := map[string]string{}, map[string]string{}, map[string]string{}
+	models, efforts := map[string]string{}, map[string]string{}
 	get := func(n string) string {
 		if v, ok := vars[n]; ok {
 			return v
@@ -229,9 +230,13 @@ func confLiteWith(src, home, fbRoot string) string {
 						items = append(items, toks[k].s)
 					}
 				}
-				if name == "PROJECT_COLORS" || name == "PROJECT_LAYOUTS" || name == "PROJECT_HIDE_IDLE" {
+				if name == "PROJECT_COLORS" || name == "PROJECT_LAYOUTS" || name == "PROJECT_HIDE_IDLE" || name == "PROJECT_MODELS" || name == "PROJECT_EFFORTS" {
 					dst := colors
 					switch name {
+					case "PROJECT_MODELS":
+						dst = models
+					case "PROJECT_EFFORTS":
+						dst = efforts
 					case "PROJECT_LAYOUTS":
 						dst = layouts
 					case "PROJECT_HIDE_IDLE":
@@ -270,6 +275,8 @@ func confLiteWith(src, home, fbRoot string) string {
 	p("attnotify", vars["ATTENTION_NOTIFY"])
 	p("teams", vars["CLAUDE_EXPERIMENTAL_TEAMS"])
 	p("opts", vars["CLAUDE_OPTIONS"])
+	p("cmodel", vars["CLAUDE_MODEL"])
+	p("ceffort", vars["CLAUDE_EFFORT"])
 	cd := ""
 	if claudeDirSet {
 		cd = vars["CLAUDE_CONFIG_DIR"] // seule la valeur du fichier compte (cf. LoadConfig)
@@ -302,6 +309,16 @@ func confLiteWith(src, home, fbRoot string) string {
 	sort.Strings(hkeys)
 	for _, k := range hkeys {
 		fmt.Fprintf(&b, "phide\t%s\t%s\n", k, hides[k])
+	}
+	for tag, m := range map[string]map[string]string{"pmodel": models, "peffort": efforts} {
+		ks := make([]string, 0, len(m))
+		for k := range m {
+			ks = append(ks, k)
+		}
+		sort.Strings(ks)
+		for _, k := range ks {
+			fmt.Fprintf(&b, "%s\t%s\t%s\n", tag, k, m[k])
+		}
 	}
 	if dirs := arrays["GITHUB_DIRS"]; len(dirs) > 0 {
 		for _, d := range dirs {

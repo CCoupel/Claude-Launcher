@@ -342,6 +342,7 @@ func (e Engine) RefreshUserMeta(cat, name string, now time.Time) error {
 	}
 	if cur != nil { // les réglages d'affichage (couleur…) survivent à la relecture de l'état
 		m.Color, m.Layout, m.HideIdle, m.Res = cur.Color, cur.Layout, cur.HideIdle, cur.Res
+		m.Model, m.Effort = cur.Model, cur.Effort
 	}
 	m.Branch, m.Head = run("rev-parse", "--abbrev-ref", "HEAD"), run("rev-parse", "--short", "HEAD")
 	m.Dirty = run("status", "--porcelain", "--untracked-files=normal") != "" // sortie plafonnée : un seul octet suffit à dire « modifié »

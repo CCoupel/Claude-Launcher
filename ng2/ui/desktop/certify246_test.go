@@ -34,6 +34,7 @@ type cert246 struct {
 
 func newCert246(t *testing.T, passToken bool) *cert246 {
 	t.Helper()
+	core.ResetCertifyCacheForTest(t) // mémoire de certification globale : isolée par test (#452)
 	if passToken {
 		t.Setenv("CL_AUTH_PASS_ACCESS_TOKEN", "1")
 	}

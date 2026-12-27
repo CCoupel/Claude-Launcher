@@ -85,8 +85,8 @@ ouverture en conteneur, attache en mode contrôle, saisie dans le leader, fermet
 - **Attentes** : sur un événement, ou à échéance avec le dernier état dans le message d'échec. **Aucun `sleep` fixe.**
 - **Avant tout DONE dev** : dans `ng2/`, `GOOS=windows go vet ./...` puis `go test -race -count=1 ./...` complets (pas
   seulement les paquets touchés). La CI Windows ne se voit pas en local : ce contrôle est le seul filet avant la CI.
-- **Délai des suites lourdes** : la suite `ui/desktop` sous `-race` dépasse 10 min ; lancer avec `-timeout 45m` au minimum
-  (RETEX v8.3.0), sinon le run est tué sans résultat.
+- **Délai des suites lourdes** : la suite `ui/desktop` dépasse 10 min (défaut de `go test`) ; lancer avec `-timeout 30m` sans
+  `-race` (c'est `commands.test`) et `-timeout 45m` avec `-race` (RETEX v8.3.0, #439), sinon le run est tué sans résultat.
 - **RED séparé** : un test écrit avant le code est vu rouge, avec son message d'échec, avant le correctif. Certains lots
   de la v8.2.1 n'avaient pas ce RED séparé (RETEX v8.2.1).
 - **Sonde discriminante** : une sonde doit échouer sur le comportement fautif avant le correctif. En v8.2.1, des sondes

@@ -1320,10 +1320,15 @@ Ajoute à chaque ligne (teammates démarrés et non démarrés) :
   tourne jusqu'à son prochain spawn (⟳ sur la ligne, infobulle « en cours : … — … au prochain spawn »). `running.model` :
   modèle réel (`config.json` de la team, `members[].model`) s'il diffère. `running.effort` : seulement si l'effort du spawn
   est connu (empreinte relevée au spawn, R2 du plan) ; sinon absent.
-- `editable` : faux pour une entrée sans `model:`/`effort:` dans son template (ex. `cdp`, pas un teammate) ou un agent
-  hors registre (lancé sans template). Ne dépend pas du client (la carte est diffusée à tous les clients).
+- `inRegistry` **[NEW v8.4.0]** (bool, ligne de teammate) : l'agent est une entrée du registre du projet ; faux pour un type hors registre (ex. `claude`, `general-purpose`) — la carte dit alors « agent lancé hors registre (type …) ». Le leader (`teamleader`) est toujours dans le registre pour le réglage, même si le projet ne le déclare pas (compagnon et `settings.json` créés à la volée) ; son affichage sans aucune source est « Défaut de Claude Code ».
+- `editable` **[CHANGED v8.4.0]** : vrai pour tout agent du registre (ou instance générique), même sans `model:`/`effort:` ni fichier template : `teamAgentSet`
+  crée le compagnon `.claude/agents/<agent>.md` à la volée (frontmatter `model:`/`effort:` seulement). Faux pour `cdp` (pas un teammate) et un agent
+  hors registre (lancé sans entrée). Ne dépend pas du client (la carte est diffusée à tous les clients).
 
 ### `clientInfo` **[NEW]** (P1)
+
+> **[REMPLACÉ v8.4.0, T15 #451]** Le client ne grise plus le réglage d'après `remote` : voir « v8.4.0 — réglage
+> modèle/effort des teammates en accès web ». `remote` reste servi.
 
 Arguments : `{}`. Résultat : `{ "remote": true|false }` — `true` pour une requête web hors boucle locale directe (même
 règle que `reveal.go` : `remoteAccess`), `false` pour la fenêtre native et le navigateur en boucle locale. Appelée une fois
@@ -1331,6 +1336,9 @@ au démarrage par le client ; un client `remote` affiche « modèle · effort »
 fenêtre native ». Le serveur reste seul juge (`teamAgentSet` refusé ci-dessous).
 
 ### `teamAgentSet` **[NEW]**
+
+> **[CHANGED v8.4.0, T15 #451]** Le refus distant (P1 ci-dessous) est **levé** ; champ `masked` ajouté pour le
+> teamleader. Voir « v8.4.0 — réglage modèle/effort des teammates en accès web ». Le reste de la section est inchangé.
 
 Arguments : `{ "path": "<projet>", "agent": "<entrée du registre>", "model": "opus"|…|"default", "effort": "high"|…|"default" }`.
 
@@ -1722,3 +1730,151 @@ La carte Milestone (`cards.milestone`, objet `MsCard`) ajoute `list` : l'**arbre
 - `colors` (dans `MsCard`, une fois par carte, optionnel) : `{ "<label>": "rrggbb" }` — couleur GitHub des labels de phase et `LOT-*` (+ `BLOQUE`), ≤ 200 ; repli sur le thème côté interface (`FERMÉE`, `SANS PHASE` : couleurs propres de l'interface).
 - Bornes : ≤ 500 issues par milestone, ≤ **100** milestones ouverts dans `list`.
 
+
+## v8.4.0 — visibilité forcée d'un teammate **[CHANGED]** (#455, maquette M1 B)
+
+> Validé au GATE 2 (2026-12-24) : M1 B « forcé visible seul », P3 « garder le refus ».
+
+### `teamToggle` **[CHANGED]** — cycle normal → forcé visible → normal
+
+- Le teammate **n'a pas d'entrée** dans `@cl_panevis` (état calculé, caché ou visible) : le double-clic pose `s`
+  (forcé visible).
+- Le teammate **a une entrée** : le double-clic la **retire** ; il reprend l'état calculé (avant : `s` → `h`).
+- Le double-clic ne pose **plus jamais** `h` (« caché à la main » supprimé). Une entrée `h` déjà posée est ignorée
+  (lue comme « pas d'entrée ») et retirée par le launcher qui a la main.
+- Refus (pour poser `s`) : leader / agent cdp / pane sans agent (`p.Protected`), teammate actif (il est déjà visible),
+  masquage effectif du projet désactivé (`none`, ou `default` avec le global désactivé) — mêmes messages qu'en v6.5.0.
+  Retirer une entrée existante n'est jamais refusé.
+- Coque tmux : même fonction de `core` (`ToggleChoice` remplacée : entrée présente → retrait, sinon `s`).
+
+### `cards.team[]` — champ `forced` **[NEW]**
+
+`"forced": "" | "visible"` — `visible` quand l'entrée `s` est posée. `pinned` est conservé (rétrocompatible, même
+valeur). L'interface affiche un **œil ouvert** entre la pastille et le nom quand `forced == "visible"` ; infobulle
+« forcé visible — double-clic : reprendre l'état normal (<état calculé>) ». Coque tmux : marque `◉` avant le nom et
+état « forcé visible » en fin de ligne.
+
+## v8.4.0 — modèle et effort de Claude par défaut **[NEW]** (#451, maquette M2 A)
+
+> Validé au GATE 2 (2026-12-24) : M2 A, P4 (priorité ci-dessous).
+
+### Réglages du compte — clés `CLAUDE_MODEL`, `CLAUDE_EFFORT` **[NEW]**
+
+- Admin (poste) : `config.conf` ; utilisateur (serveur) : `users/<uid>/config.json › conf` (ajout à la liste blanche
+  `userConfKeyList`, au modèle `configModel`, à `ST_COMMON_KEYS`). Effet : `project` (réouverture du projet).
+- Valeurs : `""` (absent = défaut de Claude Code, rien n'est imposé) ; `CLAUDE_MODEL` ∈ `core.Models` ; `CLAUDE_EFFORT`
+  ∈ `core.Efforts`. Toute autre valeur : refus nommé avant écriture. Liste fermée = alphabet `[a-z]`, jamais de guillemet
+  ni d'espace : la valeur peut être tapée dans le shell du projet sans échappement.
+
+### Réglages du projet — `projectSettings` / `projectApply` **[CHANGED]**
+
+- Stockage : admin `PROJECT_MODELS` / `PROJECT_EFFORTS` (tableaux associatifs de `config.conf`, mêmes règles d'écriture
+  que `PROJECT_HIDE_IDLE`) ; utilisateur `ProjectMeta.model` / `ProjectMeta.effort` (`cl.meta`, limite 4 Kio inchangée).
+- `projectApply` : `"model"` / `"effort"` = valeur de la liste → écrite ; `"default"` (« Défaut de Claude Code », maquette M2 A) → le projet n'impose rien
+  et **ignore le réglage du compte** (source `project` si une valeur reste, sinon `settings` ou `none` ; jamais `--model`/`--effort` ajouté) ; `"inherit"` → entrée retirée (hérite du compte) ;
+  absent → inchangé. Valeur inconnue : `{ "ok": false, "msg": "…" }` avant toute écriture. Permis sur un projet ouvert
+  (pris en compte au prochain lancement).
+- `projectSettings` gagne :
+
+```json
+"model": "sonnet|inherit", "effort": "inherit",
+"effective": { "model": "sonnet", "modelSrc": "project", "effort": "xhigh", "effortSrc": "account" }
+```
+
+  `*Src` ∈ `options` (`--model`/`--effort` de `CLAUDE_OPTIONS`) | `project` | `settings` (`.claude/settings.json` du
+  projet, clés `model` / `effortLevel`) | `account` | `none` (défaut de Claude Code, valeur `""`).
+
+### Lancement de claude **[CHANGED]**
+
+- Priorité, par réglage (modèle et effort indépendants) : `CLAUDE_OPTIONS` > surcharge du projet > `.claude/settings.json`
+  du projet > compte > rien.
+- Le launcher n'ajoute `--model <m>` (resp. `--effort <e>`) à la commande de claude que si la source retenue est
+  `project` ou `account` ; sources `options`, `settings` ou `none` : rien n'est ajouté (Claude Code lit lui-même ses options
+  et son `settings.json`). Points d'application : `core.StartCommands` (poste), `UserStartCommandWith` et
+  `UserStartCommandResume` (serveur). Jamais d'écriture dans `.claude/settings.json` du projet.
+- Un projet ouvert n'est pas modifié à chaud.
+
+### `cards` — `teamHead.launch` **[NEW]**
+
+`"launch": { "model": "sonnet", "modelSrc": "project", "effort": "xhigh", "effortSrc": "account" }` (même calcul que
+`projectSettings.effective`, valeurs au dernier lancement). La ligne `leader` de la carte Team affiche ces valeurs quand
+`modelSrc`/`effortSrc` ≠ `none` ; l'infobulle nomme la source.
+
+## v8.4.0 — réglage modèle/effort des teammates en accès web **[CHANGED]** (#451 T15, #250)
+
+> Décisions du 2026-12-26 : P6 (refus distant levé partout), P7 (ligne leader = valeur effective, menu conservé avec
+> « masqué par »). Analyse : `_work/reports/lot5-model-effort-teammate.md`. Aucun changement BREAKING : un refus est levé.
+> Remplace, pour `teamAgentSet` et la carte Team, la règle P1 de la section « v6.9.0 » et la ligne `teamAgentSet` de
+> `auth.md` §4 « Refusé en mode `proxy` ».
+
+### `teamAgentSet` — accès distant **[CHANGED]**
+
+- **Plus aucun refus distant** : fenêtre native, navigateur en boucle locale, navigateur hors boucle locale (modes
+  `none` / `token`) et mode `proxy` (admin et utilisateur) sont servis de la même façon, par l'instance de l'identité
+  (`v8-regle-unique.md` §11, écriture par l'interface fichiers). La réponse `{ "ok": false, "remote": true, … }` n'est
+  plus jamais produite.
+- Classe d'accès : **« Projets et backends »** (`auth.md` §4), comme `projectApply` ; `access.deny` ne contient plus
+  `teamAgentSet`, dans aucun mode.
+- Contrôles inchangés : nom d'entrée du registre, motif `^[a-z0-9][a-z0-9._-]{0,63}$`, `..` refusé, entrée `editable`,
+  table de compatibilité, confinement sous `<projet>/.claude/agents/`, lien symbolique refusé, projet de l'identité.
+
+### `teamAgentSet` sur le teamleader — champ `masked` **[NEW]** (P7)
+
+- `agent` = `teamleader` : la réponse porte `"masked": { "model": "options"|"project"|"", "effort": "options"|"project"|"" }`.
+  - Une valeur non vide signifie que la source effective du lancement (`EffectiveLaunch`, section « v8.4.0 — modèle et
+    effort ») est **prioritaire** sur `settings` (`.claude/settings.json` écrit par ce réglage) : le choix n'aura pas
+    d'effet au prochain lancement tant que cette source existe.
+  - La `note` le dit : « masqué par : surcharge du projet » / « masqué par : options de claude ».
+- `masked` est absent pour les autres agents (les teammates ne sont pas concernés par la priorité P4).
+
+### `clientInfo.remote` **[CHANGED]**
+
+- Toujours servi, valeur inchangée. Le client **ne s'en sert plus** pour la carte Team : la cellule « modèle · effort »
+  n'est non cliquable que si `access.deny` contient `teamAgentSet` (cas qui ne se produit plus, gardé pour qu'un serveur
+  puisse refuser) ou si la ligne n'est pas `editable`. L'infobulle « réglage réservé à la fenêtre native » disparaît.
+
+### Carte Team — ligne leader et menu (P7)
+
+- Texte de la ligne `leader` : `teamHead.launch` (section « v8.4.0 — modèle et effort ») quand `modelSrc` / `effortSrc`
+  ≠ `none`, sinon la valeur résolue de `teamleader.md` (comportement #250) ; l'infobulle nomme la source.
+- Le menu #250 du leader est conservé. Son pied ajoute « masqué par : surcharge du projet » si `teamHead.launch.*Src` =
+  `project`, ou « masqué par : options de claude » si `*Src` = `options` (modèle et effort nommés séparément s'ils
+  diffèrent). Sans source prioritaire : pas de ligne.
+
+### `teamHead.modelEfforts` — projet du poste ouvert **[CHANGED]**
+
+- Toujours la table complète `core.ModelEffortsTable()`, avec `*`, y compris pour un projet du backend `host` ouvert.
+  Avant, la carte portait `{}` et le menu ne grisait aucun effort incompatible.
+
+## v8.4.0 — décompte des projets en marche **[NEW]** (#463)
+
+Cause du bug (card team « 3/5 » contre « 1/2 » dans une catégorie) : le total `limits.running` compte les projets **en marche** (conteneur ou pod
+découvert en marche, onglet ouvert non en lecture seule, démarrage réservé), alors que le décompte par catégorie comptait `open` (onglet ouvert dans
+ce launcher). Un projet démarré mais non ouvert (« infra-k8s ») était compté dans le total et pas dans sa catégorie.
+
+- Définition unique : « en marche » = ce que compte `limits.running` (`usageOf`). Chaque ligne `kind:"project"` de l'arbre d'un espace serveur porte
+  `"running": true|false` (même ensemble que `limits.running`) ; `open` et `stopped` sont inchangés.
+- Le décompte d'une catégorie = projets descendants avec `running` / total. Un projet sans catégorie n'a pas de ligne de catégorie : il n'est compté
+  que dans le total `limits.running`. **[CHANGED, décision utilisateur]** Un projet sans catégorie ne peut pas exister dans l'arbre d'un espace (identifiant
+  `backend/catégorie/nom`, découverte qui exige une catégorie, dossiers du poste à deux niveaux) : aucune catégorie persistée ni fictive. Pour que
+  « somme des lignes = total » vaille dans tous les cas, `limits.unlisted` (entier, absent si 0) compte les projets en marche **sans ligne** dans l'arbre
+  (onglet ou démarrage réservé d'un projet pas encore découvert, backend illisible). Le client affiche une ligne « Hors liste » = `limits.unlisted`
+  quand elle est > 0 ; total = Σ catégories (`rows[].running`) + `unlisted`.
+
+## v8.4.0 — réglages personnels d'un compte admin : paramètre `space` (#450) **[CHANGED]**
+
+Règle unique (ADR 0003, `v8-regle-unique.md`) : un compte admin est un compte utilisateur avec des capacités en plus ; sa souris, ses teams, ses réglages de
+lancement se règlent comme ceux de tout utilisateur, dans **le `config.json › conf` de son identité** — celui que lisent ses projets.
+
+- `configOpen` / `configValidate` / `configSave` / `configModel` / `configApply` acceptent un champ **`space`** : `"me"` ou absent.
+  - `space: "me"` + `kind` `config.conf` ou `env.yaml` (« Mes paramètres › Launcher / Conteneurs ») : servis par **l'instance de l'identité**, pour un
+    utilisateur comme pour un admin (même code, mêmes clés admises, §7 bis) ; le fichier édité est `config.json › conf` / `env.json` de l'identité.
+  - `space` absent (page « Plateforme ») : inchangé — l'admin édite le `config.conf` / `env.yaml` de la **plateforme** par la coque ; un utilisateur reste toujours
+    servi par son instance.
+  - **Limite connue (hors périmètre v8.4.0)** : l'identité **du poste** (mode poste, hub tmux et fenêtre natifs) garde la coque pour `config.conf` : ses projets natifs lisent ce fichier ; écart à la règle unique, à traiter dans un milestone ultérieur.
+  - `secretReveal` suit la même règle : avec `space:"me"` (`config.conf` / `env.yaml`), un admin est servi par l'instance de son identité, qui ne révèle aucune valeur (son jeton GitHub est dans son coffre, §8) : refus, jamais la valeur masquée de la plateforme. Sans `space` : coque, `GITHUB_TOKEN` de la plateforme, inchangé.
+  - `kind` autre que `backends.yaml`, `config.conf`, `env.yaml` : `space` sans effet (coque).
+- Un client qui n'envoie pas `space` garde l'ancien comportement : aucune rupture de la forme des appels. Le client web envoie `space: "me"` depuis les pages
+  personnelles (dev-frontend).
+- Migration : une valeur déjà écrite dans le `config.conf` de la plateforme par l'admin via l'ancien écran reste en place (elle vaut pour les autres usages de la plateforme) ;
+  elle n'est **pas** recopiée dans le `conf` de l'identité.

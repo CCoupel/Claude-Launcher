@@ -98,6 +98,33 @@ func (e Engine) SetSessionClaudeToken(obj, tok string) error {
 	return e.userSetSessionEnv(obj, io.Discard, []string{name + "=" + tok})
 }
 
+// launcherSessionEnvNames : variables posées par le launcher selon des cases à cocher (souris, teams) : décochée, la variable n'est plus émise, mais une session tmux déjà ouverte
+// la garde (set-environment ne retire jamais). #450 : « désactiver la souris » décochée sur une session ouverte case cochée → claude sans souris, à chaque réouverture.
+var launcherSessionEnvNames = []string{"CLAUDE_CODE_DISABLE_MOUSE", "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"}
+
+// userDropStaleSessionEnv : session déjà ouverte — retire (set-environment -r) de l'environnement tmux les variables du launcher qui n'y sont plus demandées (absentes de want) et qui y sont
+// encore posées. Rend les noms retirés. Le claude déjà lancé garde sa valeur : à redémarrer ; les nouveaux panes et teammates ne l'héritent plus.
+func (e Engine) userDropStaleSessionEnv(obj string, want []string) (dropped []string) {
+	asked := map[string]bool{}
+	for _, kv := range want {
+		k, _, _ := strings.Cut(kv, "=")
+		asked[k] = true
+	}
+	for _, name := range launcherSessionEnvNames {
+		if asked[name] {
+			continue
+		}
+		out, err := e.execOut(obj, userReadTimeout, 4<<10, nil, TmuxIn("show-environment", "-t", "="+CtrSession, name)...)
+		if err != nil || !strings.HasPrefix(strings.TrimSpace(string(out)), name+"=") { // absente (ou déjà marquée retirée « -NOM ») : rien à faire
+			continue
+		}
+		if e.Exec(obj, false, nil, io.Discard, TmuxIn("set-environment", "-r", "-t", "="+CtrSession, name)...) == nil {
+			dropped = append(dropped, name)
+		}
+	}
+	return dropped
+}
+
 // userSetSessionToken : session déjà ouverte (P4) — le jeton GitHub posé sur les deux variables (fichier sur tmpfs, voir userSetSessionEnv) ; jeton vide : variables retirées (-r, sans valeur).
 // Le claude déjà lancé garde l'ancienne valeur, les nouveaux panes et teammates l'héritent.
 func (e Engine) userSetSessionToken(obj string, out io.Writer, tok string) error {

@@ -1220,17 +1220,19 @@ type TeamRow struct {
 	Active    bool   `json:"active"`
 	Hidden    bool   `json:"hidden"`
 	Pinned    bool   `json:"pinned"`
+	Forced    string `json:"forced"` // #455 : "" | "visible"
 	IdleLeft  int    `json:"idleLeft"`
 
 	// réglage modèle / effort (#250) : model et effort = valeur résolue (compagnon > template) ; sources
 	// "companion" | "template" ; références du template ; ce qui tourne s'il diffère ; réglable depuis la carte
-	Agent     string            `json:"agent,omitempty"`
-	ModelSrc  string            `json:"modelSrc,omitempty"`
-	EffortSrc string            `json:"effortSrc,omitempty"`
-	TplModel  string            `json:"tplModel,omitempty"`
-	TplEffort string            `json:"tplEffort,omitempty"`
-	Running   *core.TeamRunning `json:"running,omitempty"`
-	Editable  bool              `json:"editable"`
+	Agent      string            `json:"agent,omitempty"`
+	ModelSrc   string            `json:"modelSrc,omitempty"`
+	EffortSrc  string            `json:"effortSrc,omitempty"`
+	TplModel   string            `json:"tplModel,omitempty"`
+	TplEffort  string            `json:"tplEffort,omitempty"`
+	Running    *core.TeamRunning `json:"running,omitempty"`
+	Editable   bool              `json:"editable"`
+	InRegistry bool              `json:"inRegistry"`
 
 	// état du template (cycle 4) : ok / late / "" ; version cible ; compagnon
 	TplState      string `json:"tplState"`

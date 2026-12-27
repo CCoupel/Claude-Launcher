@@ -83,13 +83,14 @@ func StartCommands(cfg Config, path, latest string, mode LaunchMode) (start, cop
 	// ATTENTION : tout ce qui est composé ici est TAPÉ dans le shell du projet (argv, scrollback tmux, historique). Seules des valeurs NON secrètes y figurent : ClaudeOptions
 	// (refusé à l'enregistrement s'il ressemble à un secret : confmodel.go) et les env: du projet (versionnées avec le dépôt, valeur ressemblant à un secret refusée :
 	// CheckProjectEnvVars, ProjectEnvExports). Les secrets passent par settings.json ou le fichier de commandes sur tmpfs (userghinject.go), jamais par ce texte.
-	start = initPre + ClaudeBin() + " " + cfg.ClaudeOptions + initArg
+	claudeOpts := cfg.ClaudeOptions + cfg.launchArgsOf(path) // + --model / --effort du projet ou du compte (#451)
+	start = initPre + ClaudeBin() + " " + claudeOpts + initArg
 
 	// Reprise de la dernière conversation (resume.go) : si elle est choisie, ni
 	// question ni /init-project, qui viendraient perturber la conversation reprise.
 	if mode == LaunchNormal {
 		if pre, r, ok := cfg.ResumeShell(path); ok {
-			resume := ClaudeBin() + " " + cfg.ClaudeOptions + " --resume " + Shq(r.ID)
+			resume := ClaudeBin() + " " + claudeOpts + " --resume " + Shq(r.ID)
 			if p := ResumePrompt(r); p != "" {
 				resume += " " + Shq(p)
 			}

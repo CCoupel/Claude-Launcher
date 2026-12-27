@@ -251,7 +251,7 @@ func init() {
 	for _, m := range []string{"create", "createCancel", "projectSettings", "projectApply", "envTrustAnswer",
 		"initProposalAnswer", "projectMove", "projectMoveResume", "projectMoveAbort", "categoryCreate", "backendTest",
 		"backendHostScan", "open", "reattach", "refreshProject", "forceClose", "forceCloseConfirm", "close", "closeConfirm",
-		"detach", "refresh", "rescan", "teamToggle", "relayout", "select", "cardsFor", "setPrefs", "setTheme", "dismiss", "alert",
+		"detach", "refresh", "rescan", "teamToggle", "teamAgentSet", "relayout", "select", "cardsFor", "setPrefs", "setTheme", "dismiss", "alert",
 		"userBackendAdd", "userBackendRemove", "backendCompanionRecreate", "projectPurge", "projectDelete", "githubTokenMode", "githubPatSet", "githubPatDelete", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh", "projectClaudeTokenSet", "projectClaudeTokenDelete", "projectClaudeNoTokenSet", "projectGithubTokenSet", "projectGithubTokenDelete"} {
 		methodClass[m] = ClassProject
 	}
@@ -262,7 +262,7 @@ func init() {
 	for _, m := range []string{"termInput", "launchInput", "resizePane", "termResize", "termFocus", "termZoom", "termSync"} {
 		methodClass[m] = ClassTerminal
 	}
-	for _, m := range []string{"quit", "webUIOpen", "webUIRegen", "clipboardRead", "clipboardWrite", "teamAgentSet", "secretReveal"} {
+	for _, m := range []string{"quit", "webUIOpen", "webUIRegen", "clipboardRead", "clipboardWrite", "secretReveal"} {
 		methodClass[m] = ClassProxyDenied
 	}
 }

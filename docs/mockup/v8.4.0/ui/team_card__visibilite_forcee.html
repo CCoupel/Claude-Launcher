@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<!--
+mockup:
+  composant: team_card
+  feature: visibilite_forcee
+  version: 8.4.0
+  type: ui
+  issue: "#455"
+  id: "M1"
+  proposition_retenue: "B — Forcé visible seul"
+  complete: ["docs/mockup/v6.9.0/ui/team_card__modele_effort.html", "docs/mockup/v6.5.0/ui/team_card__masquage_par_projet_v2.html"]
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<!-- Version retenue (GATE 2) — sans onglets. Origine : modèle de brouillon. Zone de commentaires AU-DESSUS des onglets ; premier onglet = proposition recommandée par le planner, suffixe « (Recommandé) ».
+     Modèle de brouillon de maquette (GATE 2) : à copier et remplir, pas à réécrire. Garder tel quel : la barre d'onglets
+     avec case « Retenir », la zone de commentaire, window.__mockupReport() (lu par le teamleader) et le bouton « Copier le rapport ». -->
+<title>M1 · team_card</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--type:#2f6fed;--fg:#1c2330;--bg:#fff;--soft:#f4f6fa;--line:#d9dee8;--ok:#1e8e4e}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--fg);background:var(--soft);border-top:6px solid var(--type)}
+header,main,.fb{max-width:1100px;margin:0 auto;padding:0 20px}
+h1{font-size:1.3rem;margin:16px 0 2px}.sub{color:#5b6677;margin:0 0 12px;font-size:.9rem}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 0}
+.tab{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#e6eaf2;border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer;font-weight:600}
+.tab.act{background:var(--bg)}
+.tab.pick{outline:2px solid var(--ok)}
+.tab label{display:flex;align-items:center;gap:4px;font-weight:400;font-size:.8rem;color:#3d4757;cursor:pointer}
+.tab input{accent-color:var(--ok);width:16px;height:16px;margin:0}
+.panel{display:none;background:var(--bg);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:16px}
+.panel.act{display:block}
+.parti{margin:0 0 12px;color:#3d4757;font-size:.9rem}
+.fb{margin:0 auto 4px}
+.fb label.t{display:block;font-weight:600;margin-bottom:4px}
+.fb textarea{width:100%;min-height:90px;resize:vertical;font:inherit;font-size:.9rem;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px}
+.bar{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.bar button{font:inherit;font-size:.85rem;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer}
+#sel{font-size:.85rem;color:#3d4757}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1c2330;color:#fff;padding:8px 14px;border-radius:6px;opacity:0;transition:.2s}
+#toast.show{opacity:1}
+
+:root{--type:#2f6fed;--fg:#1c2330;--bg:#fff;--soft:#f4f6fa;--line:#d9dee8;--ok:#1e8e4e;
+--kbg:#0F1217;--deep:#0B0D11;--head:#1E232C;--line2:#262C36;--text:#E6E8EC;--text2:#C9CED6;--muted:#8B93A1;--dim:#5B6372;--green:#6EE7A8;--orange:#F0A868;--cyan:#67D4E8;--accent:#60CDFF;--hl:rgba(96,205,255,.16);
+--ui:"Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif;--mono:"JetBrains Mono","Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace}
+.stage{background:var(--deep);color:var(--text);border-radius:8px;padding:14px 16px;font:13px var(--ui)}
+.stage h3{font:600 12px var(--ui);color:var(--muted);margin:14px 0 6px;text-transform:uppercase;letter-spacing:.05em}
+.stage h3:first-child{margin-top:0}
+.cols{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
+.card{border:1px solid var(--line2);border-radius:6px;background:var(--kbg);width:350px;max-width:100%}
+.ch{padding:4px 6px 4px 10px;background:var(--head);font-weight:600;white-space:nowrap;display:flex;align-items:center;gap:6px;border-radius:6px 6px 0 0;min-height:28px}
+.ch .d{font-weight:400;color:var(--muted)}.ch .ver{font-weight:400;color:var(--cyan);font-family:var(--mono);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.peye{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;width:24px;height:20px;border-radius:5px}
+.peye.proj{background:var(--accent);color:#0B0D11}
+.cb{padding:7px 6px}.team{font:12px var(--mono)}
+.tr{display:grid;grid-template-columns:12px 16px 112px 104px 12px;gap:0 6px;padding:1px 4px;border-radius:3px;white-space:nowrap;align-items:center}
+.tr.vis{background:var(--hl);box-shadow:inset 3px 0 0 var(--accent)}
+.tr.off{color:var(--dim)}.tr .m{color:var(--muted)}
+.tr.forced{outline:1px dashed var(--accent);outline-offset:-1px}
+.fe{display:inline-flex;align-items:center;justify-content:center}
+.feye{display:inline-flex;color:var(--accent)}
+.feye.mono{color:var(--text2)}
+.g{color:var(--green)}.dm{color:var(--dim)}.o{color:var(--orange)}.mu{color:var(--muted)}
+.tip{display:inline-block;background:#2A2F38;border:1px solid var(--line2);border-radius:4px;padding:5px 8px;font:12px var(--ui);color:var(--text2);line-height:1.45;max-width:350px;white-space:pre-line}
+.seq{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font:12px var(--ui);color:var(--text2)}
+.seq .st{background:var(--kbg);border:1px solid var(--line2);border-radius:5px;padding:4px 8px;display:inline-flex;gap:6px;align-items:center;font-family:var(--mono)}
+.seq .ar{color:var(--muted)}
+.tui{background:#000;border:1px solid var(--line2);border-radius:6px;padding:10px 12px;font:12.5px/1.35 var(--mono);white-space:pre;overflow:auto;color:#d0d0d0;width:max-content;max-width:100%}
+.tui .c{color:#67D4E8}.tui .y{color:#F5D76B}.tui .d{color:#6b7280}.tui .b{font-weight:700;color:#fff}.tui .g{color:#6EE7A8}
+.rules{margin:12px 0 0;padding-left:18px;color:#3d4757;font-size:.9rem;line-height:1.55}
+</style>
+</head>
+<body>
+<header>
+  <h1>M1 · team_card — visibilité forcée d'un teammate (#455) <span style="font-weight:400;color:#5b6677">(v8.4.0 · maquette retenue : B — Forcé visible seul)</span></h1>
+  <p class="sub">Version retenue au GATE 2 (2026-12-24), sans commentaire. Double-clic sur un teammate inactif sans choix manuel → forcé visible (œil ouvert entre la pastille et le nom) ; second double-clic → état normal (calculé). Plus de « caché à la main » par double-clic ; un choix <code>h</code> déjà posé est lu comme normal. Refusé sur un projet dont le masquage est désactivé (P3) et sur un teammate actif ; lever un forçage n'est jamais refusé. Persistance : <code>@cl_panevis</code>. Fenêtre native, navigateur et coque tmux.</p>
+</header>
+<main>
+<section class="panel act" data-proposition="B"><p class="parti"><b>Parti pris retenu — B — Forcé visible seul :</b> le double-clic <b>force toujours visible</b> ; un second double-clic lève le forçage. Une seule icône : <b>œil ouvert</b>, bleu accent. Le masquage manuel par double-clic (« caché à la main ») disparaît. + règle la plus simple, une seule icône ; − on ne peut plus cacher un teammate à la main.</p>
+<div class="stage"><h3>Carte Team — fenêtre native et navigateur</h3><div class="cols"><div class="card"><div class="ch">Team <span class="d">· 5</span><span class="ver">· tpl v6.1.0 · claude 2.1.346</span><span class="peye proj"><svg viewBox="0 0 24 16" width="18" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 8s4-7 11-7 11 7 11 7-4 7-11 7S1 8 1 8z"/><circle cx="12" cy="8" r="3"/></svg></span></div><div class="cb team"><div class="tr vis"><span class="g">●</span><span class="fe"></span><span class="n">leader</span><span class="m">opus · high</span><span class="o"></span></div><div class="tr vis"><span class="">●</span><span class="fe"><span class="feye acc s" title="forcé visible"><svg viewBox="0 0 24 16" width="16" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 8s4-7 11-7 11 7 11 7-4 7-11 7S1 8 1 8z"/><circle cx="12" cy="8" r="3"/></svg></span></span><span class="n">dev-backend</span><span class="m">sonnet · high</span><span class="o"></span></div><div class="tr "><span class="">●</span><span class="fe"></span><span class="n">qa</span><span class="m">sonnet · med</span><span class="o"></span></div><div class="tr vis"><span class="">●</span><span class="fe"></span><span class="n">test-writer</span><span class="m">sonnet · high</span><span class="o"></span></div><div class="tr off"><span class="dm">○</span><span class="fe"></span><span class="n">doc-updater</span><span class="m">haiku · —</span><span class="o"></span></div></div></div>
+<div><div class="tip">forcé visible — double-clic : reprendre l'état normal (visible · 12 s)
+template v6.1.0 — cible v6.1.0 (à jour)
+compagnon : non</div></div></div>
+<h3>Cycle sur un teammate inactif</h3><div class="seq"><span class="st">● qa <span class="mu">caché (calculé)</span></span> <span class="ar">— double-clic →</span> <span class="st">● <span class="feye"><svg viewBox="0 0 24 16" width="16" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 8s4-7 11-7 11 7 11 7-4 7-11 7S1 8 1 8z"/><circle cx="12" cy="8" r="3"/></svg></span> qa <span class="mu">forcé visible</span></span> <span class="ar">— double-clic →</span> <span class="st">● qa <span class="mu">normal (calculé)</span></span></div>
+<h3>Coque tmux</h3><div class="tui"><span class="b">Team · 5 · tpl v6.1.0 · claude 2.1.346 · auto hide ◆</span>
+<span class="g">●</span>   <span class="b">leader</span>        opus · high    <span class="g">actif</span>
+●  <span class="c">◉</span> <span class="b">dev-backend</span>   son · high     <span class="c">forcé visible</span>
+●    qa            son · med      <span class="d">caché</span>
+●    <span class="b">test-writer</span>   son · high     <span class="y">−12 s</span>
+<span class="d">○    doc-updater   hai · —</span></div></div>
+<ul class="rules"><li>Les choix « caché à la main » (<code>h</code>) déjà posés sont lus comme « normal » (migration douce).</li><li>Persistance : <code>@cl_panevis</code>, comme aujourd'hui.</li></ul></section>
+</main>
+</body>
+</html>

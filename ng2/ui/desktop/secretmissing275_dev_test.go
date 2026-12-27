@@ -4,12 +4,18 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
+
+	"claude-launcher-ng2/core"
 )
 
 // GATE LOT-3.2 (k8s KO) : backend k8s déclaré SANS kubeconfig dans le coffre → refus lisibles et exploitables, jamais « enregistrer avant de coller ».
 
 func TestKubeconfigManquant275(t *testing.T) {
 	u := ub257Start(t)
+	// #439 : la durée venait de l'attente du compagnon de fichiers à la création (2 min par défaut, le faux kubectl ne le déclare jamais prêt), pas du réseau :
+	// aucune connexion n'est ouverte vers l'adresse du kubeconfig (le refus « secret manquant » précède tout accès). Attente courte, sondage rapide.
+	t.Cleanup(core.SetCompanionCreateWaitForTest(time.Second, 20*time.Millisecond))
 	call := func(m string, a any) map[string]any {
 		t.Helper()
 		_, res, e := u.call(t, "alice", m, a)

@@ -413,7 +413,7 @@ func TestProxy172UserInInitAndClientInfo(t *testing.T) {
 
 // Règle R1 (addendum 2) : serveur et options globales seulement. Un « user » est refusé sur les écritures de coffre, de
 // known_hosts, config.conf / env.yaml / hub, relaunch, login ; il est LIBRE sur ses projets et backends ; un admin passe ;
-// quit, webUI*, clipboard*, teamAgentSet, secretReveal sont refusés à tous les rôles et le serveur reste debout.
+// quit, webUI*, clipboard*, secretReveal sont refusés (teamAgentSet : classe « Projets », #451 T15) à tous les rôles et le serveur reste debout.
 func TestProxy172R1OverHTTP(t *testing.T) {
 	px172Env(t)
 	s := px172Start(t, false)
@@ -458,7 +458,7 @@ func TestProxy172R1OverHTTP(t *testing.T) {
 		}
 	}
 	// refusés à tous les rôles en mode proxy ; le serveur reste debout
-	for _, m := range []string{"quit", "webUIOpen", "webUIRegen", "clipboardRead", "clipboardWrite", "teamAgentSet", "secretReveal"} {
+	for _, m := range []string{"quit", "webUIOpen", "webUIRegen", "clipboardRead", "clipboardWrite", "secretReveal"} { // #451 T15 (P6) : teamAgentSet n'est plus refusé
 		for _, who := range [][2]string{{"ccoupel", px172Ext}, {"alice", px172Ext}, {"admin@local", px172Int}} {
 			v, st := s.call(who[0], who[1], fmt.Sprintf(`{"method":%q,"args":{}}`, m))
 			if st == 200 && d183Find(v, "ok") == true && d183Find(v, "error") == nil {

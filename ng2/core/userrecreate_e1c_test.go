@@ -46,6 +46,18 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// #464 : une tâche de fond d'un AUTRE test peut lancer « docker » par le PATH jusqu'à la fin de celui-ci et recréer le journal pendant le nettoyage du dossier
+	// (« TempDir RemoveAll cleanup : directory not empty »). Enregistré APRÈS t.TempDir : s'exécute AVANT son nettoyage — le faux docker est retiré, puis le dossier vidé
+	// avec reprises (un faux docker déjà lancé peut écrire une dernière fois).
+	t.Cleanup(func() {
+		_ = os.Remove(filepath.Join(dir, "docker"))
+		for i := 0; i < 40; i++ {
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+	})
 	return rc{dir: dir, log: log}
 }
 

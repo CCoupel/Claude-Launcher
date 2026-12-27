@@ -458,6 +458,7 @@ func (u *userSpace) pushTeamSoon(path string) {
 func (u *userSpace) config() core.Config {
 	cfg := u.baseConfig() // défauts de la plateforme + SA conf (config.json › conf) ; jamais le config.conf de l'admin (§7 bis)
 	cfg.ProjectColors, cfg.ProjectLayouts, cfg.ProjectHideIdle = map[string]string{}, map[string]string{}, map[string]string{}
+	cfg.ProjectModels, cfg.ProjectEfforts = map[string]string{}, map[string]string{} // modèle et effort du projet : ProjectMeta (#451)
 	u.proj.mu.Lock()
 	defer u.proj.mu.Unlock()
 	for k, v := range u.proj.last { // derniers réglages connus (réglage changé à l'instant, découverte invalidée) ; la découverte, plus récente, les remplace
@@ -501,6 +502,12 @@ func (u *userSpace) config() core.Config {
 				if v, ok := station.ProjectHideIdle[p.Project]; ok {
 					cfg.ProjectHideIdle[hid] = v
 				}
+				if v, ok := station.ProjectModels[p.Project]; ok { // modèle et effort du projet du poste : config.conf du poste (PROJECT_MODELS / PROJECT_EFFORTS), pas ProjectMeta (#451)
+					cfg.ProjectModels[hid] = v
+				}
+				if v, ok := station.ProjectEfforts[p.Project]; ok {
+					cfg.ProjectEfforts[hid] = v
+				}
 				continue
 			}
 			if p.Color != "" {
@@ -511,6 +518,14 @@ func (u *userSpace) config() core.Config {
 			}
 			if p.HideIdle != "" {
 				cfg.ProjectHideIdle[core.UserProjectID(p.Backend, p.Category, p.Project)] = p.HideIdle
+			}
+			if p.Meta != nil {
+				if p.Meta.Model != "" {
+					cfg.ProjectModels[core.UserProjectID(p.Backend, p.Category, p.Project)] = p.Meta.Model
+				}
+				if p.Meta.Effort != "" {
+					cfg.ProjectEfforts[core.UserProjectID(p.Backend, p.Category, p.Project)] = p.Meta.Effort
+				}
 			}
 		}
 	}

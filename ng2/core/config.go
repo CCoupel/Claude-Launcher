@@ -36,7 +36,11 @@ type Config struct {
 	LayoutLeftLeaderPct int
 	ProjectLayouts      map[string]string
 	ProjectHideIdle     map[string]string // PROJECT_HIDE_IDLE : auto | none par projet (#209) ; absent = default
-	layoutWarns         []string          // valeurs d'organisation inconnues, ignorées (validation de config.conf)
+	// modèle et effort de claude par défaut (#451) : compte (CLAUDE_MODEL, CLAUDE_EFFORT, "" = rien d'imposé) et surcharge
+	// par projet (PROJECT_MODELS, PROJECT_EFFORTS) ; valeurs relues dans les listes fermées à l'usage (EffectiveLaunch)
+	ClaudeModel, ClaudeEffort     string
+	ProjectModels, ProjectEfforts map[string]string
+	layoutWarns                   []string // valeurs d'organisation inconnues, ignorées (validation de config.conf)
 
 	// reprise de la dernière conversation au lancement (cf. resume.go)
 	ResumeMode    string // ask | always | never
@@ -76,7 +80,7 @@ type Config struct {
 const loadConfigScript = `
 GITHUB_DIR="${CL_ROOT_BASE:+$CL_ROOT_BASE/PROJETS}"; GITHUB_DIR="${GITHUB_DIR:-$HOME/GITHUB}"; GITHUB_DIRS=(); USAGE_REFRESH_SEC=120; GITHUB_TOKEN=""; SHARE_WRITE_TIMEOUT=10; IDENTITY=""
 CLAUDE_DISABLE_MOUSE=1; CLAUDE_EXPERIMENTAL_TEAMS=1; CLAUDE_OPTIONS=""; EXTRA_ENVS=()
-COLOR_PALETTE=(17 52 22 53 58 23 54 238 18 59); declare -A PROJECT_COLORS=(); declare -A PROJECT_LAYOUTS=(); declare -A PROJECT_HIDE_IDLE=()
+COLOR_PALETTE=(17 52 22 53 58 23 54 238 18 59); declare -A PROJECT_COLORS=(); declare -A PROJECT_LAYOUTS=(); declare -A PROJECT_HIDE_IDLE=(); declare -A PROJECT_MODELS=(); declare -A PROJECT_EFFORTS=(); CLAUDE_MODEL=""; CLAUDE_EFFORT=""
 LAYOUT_MODE=top; LAYOUT_LEFT_LEADER_PCT=46
 LAYOUT_2ROW_LEADER_PCT=50; LAYOUT_3ROW_LEADER_NUM=3; LAYOUT_3ROW_MID_NUM=2; LAYOUT_3ROW_DEN=7
 PANE_ACTIVE_BRIGHTEN_STEP=1; PANE_INACTIVE_DARKEN_STEP=1; RESUME_MODE=ask; RESUME_MAX_AGE_H=24; CTR_STOP_ON_EXIT=0; ATTENTION_NOTIFY=1; TEAM_HIDE_IDLE=30; TEAM_HIDE_IDLE_ENABLED=1
@@ -96,12 +100,16 @@ printf 'ctrstop\t%s\n' "$CTR_STOP_ON_EXIT"
 printf 'attnotify\t%s\n' "$ATTENTION_NOTIFY"
 printf 'teams\t%s\n' "$CLAUDE_EXPERIMENTAL_TEAMS"
 printf 'opts\t%s\n' "$CLAUDE_OPTIONS"
+printf 'cmodel\t%s\n' "$CLAUDE_MODEL"
+printf 'ceffort\t%s\n' "$CLAUDE_EFFORT"
 printf 'claudedir\t%s\n' "${CLAUDE_CONFIG_DIR-}"
 printf 'palette\t%s\n' "${COLOR_PALETTE[*]}"
 for e in "${EXTRA_ENVS[@]}"; do printf 'env\t%s\n' "$e"; done
 for k in "${!PROJECT_COLORS[@]}"; do printf 'color\t%s\t%s\n' "$k" "${PROJECT_COLORS[$k]}"; done
 for k in "${!PROJECT_LAYOUTS[@]}"; do printf 'playout\t%s\t%s\n' "$k" "${PROJECT_LAYOUTS[$k]}"; done
 for k in "${!PROJECT_HIDE_IDLE[@]}"; do printf 'phide\t%s\t%s\n' "$k" "${PROJECT_HIDE_IDLE[$k]}"; done
+for k in "${!PROJECT_MODELS[@]}"; do printf 'pmodel\t%s\t%s\n' "$k" "${PROJECT_MODELS[$k]}"; done
+for k in "${!PROJECT_EFFORTS[@]}"; do printf 'peffort\t%s\t%s\n' "$k" "${PROJECT_EFFORTS[$k]}"; done
 if (( ${#GITHUB_DIRS[@]} )); then for d in "${GITHUB_DIRS[@]}"; do printf 'root\t%s\n' "$d"; done
 else printf 'root\t%s\n' "$GITHUB_DIR"; fi`
 
@@ -128,7 +136,7 @@ func LoadConfig() Config {
 func loadConfigAt(path string) Config {
 	stamp := confStampOf(path) // AVANT la lecture : un fichier réécrit pendant la lecture sera revu au tour suivant
 	home, _ := os.UserHomeDir()
-	cfg := Config{AttentionNotify: true, UsageRefreshSec: 120, ShareWriteTimeoutSec: 10, ProjectColors: map[string]string{}, ProjectLayouts: map[string]string{}, ProjectHideIdle: map[string]string{}, LayoutMode: LayoutTop, LayoutLeftLeaderPct: 46,
+	cfg := Config{AttentionNotify: true, UsageRefreshSec: 120, ShareWriteTimeoutSec: 10, ProjectColors: map[string]string{}, ProjectLayouts: map[string]string{}, ProjectHideIdle: map[string]string{}, ProjectModels: map[string]string{}, ProjectEfforts: map[string]string{}, LayoutMode: LayoutTop, LayoutLeftLeaderPct: 46,
 		Layout2RowLeaderPct: 50, Layout3RowLeaderNum: 3, Layout3RowMidNum: 2, Layout3RowDen: 7,
 		BrightenStep: 1, DarkenStep: 1, TeamHideIdle: 30, ResumeMode: "ask", ResumeMaxAgeH: 24}
 
@@ -200,6 +208,26 @@ func loadConfigAt(path string) Config {
 				cfg.ExpTeams = f[1] == "1"
 			case "opts":
 				cfg.ClaudeOptions = f[1]
+			case "cmodel":
+				cfg.ClaudeModel = validLaunchValue(Models, f[1])
+			case "ceffort":
+				cfg.ClaudeEffort = validLaunchValue(Efforts, f[1])
+			case "pmodel":
+				if len(f) == 3 {
+					if v := validLaunchValue(append([]string{LaunchDefault}, Models...), f[2]); v != "" {
+						cfg.ProjectModels[f[1]] = v
+					} else {
+						cfg.layoutWarns = append(cfg.layoutWarns, fmt.Sprintf("PROJECT_MODELS[%s] « %s » inconnu : %s attendu (réglage du compte retenu)", f[1], f[2], strings.Join(Models, ", ")))
+					}
+				}
+			case "peffort":
+				if len(f) == 3 {
+					if v := validLaunchValue(append([]string{LaunchDefault}, Efforts...), f[2]); v != "" {
+						cfg.ProjectEfforts[f[1]] = v
+					} else {
+						cfg.layoutWarns = append(cfg.layoutWarns, fmt.Sprintf("PROJECT_EFFORTS[%s] « %s » inconnu : %s attendu (réglage du compte retenu)", f[1], f[2], strings.Join(Efforts, ", ")))
+					}
+				}
 			case "layout":
 				if v := atois(f[1]); len(v) == 4 && v[0] > 0 && v[0] < 100 && v[3] > 0 && v[1]+v[2] < v[3] {
 					cfg.Layout2RowLeaderPct, cfg.Layout3RowLeaderNum, cfg.Layout3RowMidNum, cfg.Layout3RowDen = v[0], v[1], v[2], v[3]

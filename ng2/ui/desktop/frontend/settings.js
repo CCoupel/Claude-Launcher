@@ -37,7 +37,7 @@ const PJ_ANCHOR_PAGE = { 'pjf-env': 'pj-env', 'pjf-trustreview': 'pj-env', 'pjf-
 const stPjPageOf = (focus) => PJ_ANCHOR_PAGE[focus] || (/^pjopt/.test(focus || '') ? 'pj-exe' : 'pj-aff');
 // Clés de config.conf communes (page « Mes paramètres › Launcher », identiques pour l'admin et l'utilisateur — liste blanche serveur, contrat §7 bis) ;
 // les autres sont réservées : « Administration › Plateforme ».
-const ST_COMMON_KEYS = new Set(['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT', 'CLAUDE_OPTIONS', 'CLAUDE_DISABLE_MOUSE', 'CLAUDE_EXPERIMENTAL_TEAMS', 'EXTRA_ENVS', 'RESUME_MODE', 'RESUME_MAX_AGE_H',
+const ST_COMMON_KEYS = new Set(['LAYOUT_MODE', 'LAYOUT_LEFT_LEADER_PCT', 'CLAUDE_OPTIONS', 'CLAUDE_MODEL', 'CLAUDE_EFFORT', 'CLAUDE_DISABLE_MOUSE', 'CLAUDE_EXPERIMENTAL_TEAMS', 'EXTRA_ENVS', 'RESUME_MODE', 'RESUME_MAX_AGE_H',
   'ATTENTION_NOTIFY', 'TEAM_HIDE_IDLE_ENABLED', 'TEAM_HIDE_IDLE', 'LAYOUT_2ROW_LEADER_PCT', 'LAYOUT_3ROW_LEADER_NUM', 'LAYOUT_3ROW_MID_NUM', 'LAYOUT_3ROW_DEN', 'CTR_STOP_ON_EXIT', 'USAGE_REFRESH_SEC']); // IDENTITY : clé de POSTE (page Administration › Plateforme), jamais commune
 const ST_KIND = { backends: 'backends.yaml', pools: 'backends.yaml', defauts: 'backends.yaml', launcher: 'config.conf', plateforme: 'config.conf', comptes: 'registry.json', conteneurs: 'env.yaml', poste: 'backends.yaml', maquettes: 'backends.yaml', web: 'backends.yaml', projet: 'project-env' };
 const ST_FILE = { backends: 'backends.json', pools: 'backends.json', defauts: 'backends.json', launcher: 'config.conf (réglages communs)', plateforme: 'config.conf (réservé à la plateforme)', comptes: 'users/registry.json (registre des comptes)', conteneurs: 'env.json (launcher)', poste: 'backends.json → hubs.<machine> ; desktop-ui.json', maquettes: 'backends.json → hubs.<machine>.browser_server, browser_paths, browser_device', web: 'backends.json → hubs.<machine>.desktop_web', 'pj-aff': 'config.conf · projects.json', 'pj-exe': 'projects.json · objet du projet', 'pj-env': '.claude-launcher/env.json du projet' };
@@ -112,7 +112,7 @@ async function openSettings(project, page, focus) {
     if (!ST.draft) { stText('backends.yaml'); return; }
     stRender();
   });
-  for (const id of Object.keys(DOCS)) if (stAdmin() || id !== 'hub') docLoad(id); // chargements en parallèle, sans bloquer l'affichage ; utilisateur : config.conf et env.yaml filtrés par le serveur (§7 bis)
+  for (const id of Object.keys(DOCS)) if (stAdmin() || (id !== 'hub' && id !== 'plat')) docLoad(id); // chargements en parallèle, sans bloquer l'affichage ; utilisateur : config.conf et env.yaml filtrés par le serveur (§7 bis)
   stPoll(); // états des backends : appel séparé, ne retarde jamais l'affichage
   if (ST.project && ST.project !== 'new') { await pjLoad(); if (!ST.on) return; if (ST.pj && focus) ST.pj.focus = focus; stRenderPage(); stRenderFoot(); }
 }
@@ -286,7 +286,7 @@ function stRenderRail() {
       r.appendChild(it);
     }
   }
-  $('stpath').textContent = stIsPj(ST.page) ? 'options du projet' : ST.page === 'launcher' ? 'config.json › conf + coffre' : ST.page === 'conteneurs' ? (stAdmin() ? 'env.json (launcher : commun à la plateforme)' : 'env.json (ton espace)') : (ST_FILE[ST.page] || '');
+  $('stpath').textContent = stIsPj(ST.page) ? 'options du projet' : ST.page === 'launcher' ? 'config.json › conf + coffre' : ST.page === 'conteneurs' ? 'env.json (ton espace)' : (ST_FILE[ST.page] || '');
 }
 
 function stRenderFoot() {
@@ -317,8 +317,9 @@ function stRenderFoot() {
   } else {
     left.appendChild(el('span', 't-green', '✓ valide'));
     if (!ch.length) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé sans raison affichée
+    if (ST.page === 'defauts' && docChanges('conf').length) left.appendChild(el('span', 't-orange', ' · modèle / effort par défaut modifiés : les enregistrer dans leur boîte (autre fichier : config.conf)')); // #451 : deux documents sur la page
   }
-  const txt = el('button', 'btn', 'Éditer en JSON'); txt.onclick = () => stText(ST_KIND[ST.page]);
+  const txt = el('button', 'btn', 'Éditer en JSON'); txt.onclick = () => stText(ST_KIND[ST.page], (DOCS[docOfPage()] || {}).space);
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
   save.disabled = !ch.length || errs > 0 || !ST.draft || !stEditable();
@@ -406,13 +407,13 @@ async function stSave() {
   stPoll();
 }
 
-async function stText(kind) {
+async function stText(kind, space) {
   if (stDirty() && !confirm('Abandonner les modifications non enregistrées de cette fenêtre ?')) return;
   const project = ST.project, from = ST.page;
   // l'éditeur peut être indisponible dans cet espace : message propre dans la fenêtre des réglages, jamais d'exception ni de fenêtre perdue
   try { await call('configFiles', { path: project || '' }); } catch (e) { flash('⚠ Éditeur JSON : ' + stErrText(e)); return; }
   stClose(true);
-  try { await configEditor(project, kind || ''); } catch (e) { flash('⚠ Éditeur JSON : ' + stErrText(e)); await openSettings(project, from); return; } // fenêtre des réglages rouverte : jamais perdue
+  try { await configEditor(project, kind || '', space); } catch (e) { flash('⚠ Éditeur JSON : ' + stErrText(e)); await openSettings(project, from); return; } // fenêtre des réglages rouverte : jamais perdue
   CE.fromPage = from; // retour « ← Réglages » sur la rubrique d'où l'on vient
 }
 
@@ -1303,6 +1304,53 @@ function urRestartBanner(list) {
   return b;
 }
 
+// #451 : boîte « Modèle et effort par défaut » de la page Défauts. Édite CLAUDE_MODEL / CLAUDE_EFFORT du COMPTE dans le MÊME document que « Mes paramètres › Launcher »
+// (ST.docs.conf, configModel/configApply config.conf space:"me") : un seul état, les deux écrans lisent et écrivent la même valeur. Entrée vide = « Défaut de Claude Code ».
+// Efforts non acceptés par le modèle choisi : grisés (table #250 de la carte Team ouverte, sinon aucun grisage). Enregistre le document conf (bouton propre : cette page enregistre backends.json).
+// état d'enregistrement d'un document, pour une page qui n'a pas docFoot (Défauts) : succès, conflit de version (recharger / écraser), refus du serveur, erreur réseau
+function stDocStatus(id, idle) {
+  const D = ST.docs[id] || {}, res = D.res, w = el('span', 'stmsg');
+  const probs = (res && res.problems) || [];
+  if (res && res.conflict) {
+    w.append(el('span', 't-orange', 'Le fichier a changé sur le disque depuis son ouverture. '));
+    const rel = el('button', 'btn sm', 'Recharger (perdre mes modifications)'); rel.onclick = async () => { await docLoad(id); stRender(); };
+    const ow = el('button', 'btn sm danger', 'Écraser avec ma version'); ow.onclick = () => { D.mtime = res.mtime; D.res = null; docSave(id); };
+    w.append(rel, ow);
+  } else if (probs.length) {
+    for (const p of probs) w.appendChild(el('div', 'ceprob ' + (p.severity === 'error' ? 't-red' : 't-yellow'), (p.severity === 'error' ? '✗ ' : '⚠ ') + (p.line ? 'ligne ' + p.line + ' : ' : '') + (p.message || '')));
+    if (res && res.saved) w.appendChild(el('span', 't-green', '✓ Enregistré'));
+  } else if (res && res.saved) {
+    w.appendChild(el('span', 't-green', '✓ Enregistré · rouvrir le projet pour appliquer'));
+    if (res.warn) w.appendChild(el('span', 't-orange', ' ⚠ ' + res.warn));
+  } else w.appendChild(el('span', 'dim', idle || ''));
+  return w;
+}
+function stClaudeDefaultsBox() {
+  const D = ST.docs && ST.docs.conf;
+  const box = (body, extra) => stBox('Modèle et effort par défaut', body, extra);
+  if (!D || D.loading) return box(el('span', 'dim', 'Chargement…'));
+  if (D.err || !D.model) return box(el('span', 'dim', 'Lecture impossible : ' + (D.err || 'modèle absent') + '.'));
+  const mx = (D.model.settings || []).find((x) => x.key === 'CLAUDE_MODEL'), ex = (D.model.settings || []).find((x) => x.key === 'CLAUDE_EFFORT');
+  if (!mx || !ex) return null; // serveur plus ancien : rien à proposer
+  const mf = confField(D, mx), ef = confField(D, ex);
+  const table = (typeof S !== 'undefined' && S.cards && S.cards.teamHead && S.cards.teamHead.modelEfforts) || null;
+  const effNote = el('div', 'dim');
+  const refresh = () => {
+    const m = D.d.v.CLAUDE_MODEL || '';
+    const ok = typeof teamEffortsFor === 'function' && m && table ? teamEffortsFor(table, m) : null;
+    if (ef.options) for (const o of Array.from(ef.options)) { const bad = !!ok && o.value !== '' && ok.indexOf(o.value) < 0; o.disabled = bad; o.title = bad ? 'non pris en charge par ' + m : ''; }
+    effNote.textContent = 'Effectif au prochain lancement d\'un projet sans surcharge : ' + (m || 'défaut de Claude Code') + ' · ' + (D.d.v.CLAUDE_EFFORT || 'défaut de Claude Code') + ' (Mes paramètres) — les options de claude, la surcharge du projet et le settings.json du projet restent prioritaires.';
+  };
+  for (const n of [mf, ef]) if (n.addEventListener) n.addEventListener('change', () => { refresh(); const sv = box.save; if (sv) sv.disabled = !docChanges('conf').length; });
+  refresh();
+  const save = stBtn('Enregistrer le modèle et l\'effort', () => docSave('conf'));
+  save.id = 'stclaudedef-save'; save.disabled = !docChanges('conf').length;
+  box.save = save;
+  const st = stDocStatus('conf', 'effet : réouverture du projet');
+  const bar = el('div', 'stbar'); bar.append(save, st, stBtn('Voir dans Launcher › Claude Code', () => { stKeepClear(); ST.page = 'launcher'; ST.test = null; stRender(); }), el('span', 'dim', 'Par projet : Réglages du projet › Affichage.'));
+  const body = el('div'); body.append(stForm([['Modèle', mf, mx.help || ''], ['Effort', ef, ex.help || '']]), effNote, bar);
+  return box(body);
+}
 function stPageDefaults(p) {
   const d = ST.draft;
   p.append(el('h4', '', 'Défauts'), el('p', 'ex', 'Valeurs proposées à la création d\'un projet et à la première ouverture d\'un projet non configuré.'));
@@ -1326,6 +1374,7 @@ function stPageDefaults(p) {
   ni.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
   add.append(ni, stBtn('+ Ajouter', doAdd)); a.appendChild(add);
   g.appendChild(stBox('Exécution', a));
+  { const cb = stClaudeDefaultsBox(); if (cb) p.appendChild(cb); } // #451 (décision CDP, option A) : modèle et effort par défaut du COMPTE, aussi ici
   p.appendChild(urBox());
   // navigateur : affiché, modifiable en JSON (rubrique « Ce poste » au sous-lot suivant)
   const n = el('div');
@@ -1345,8 +1394,12 @@ function stPageDefaults(p) {
 // Trois documents lus par configModel (config.conf, env.yaml du launcher, hub =
 // hubs.<machine> de backends.yaml) et écrits par configApply, chacun avec son
 // brouillon, sa date, son résultat : même comportement que backends.yaml.
-const DOCS = { conf: { kind: 'config.conf', pages: ['launcher', 'plateforme'] }, env: { kind: 'env.yaml', pages: ['conteneurs'] }, hub: { kind: 'hub', pages: ['poste', 'maquettes', 'web'] } };
+// #450 : deux documents config.conf. `conf` (« Mes paramètres › Launcher ») = le `conf` de l'identité, pour l'admin comme pour l'utilisateur (règle
+// unique) : `space: 'me'`. `plat` (« Administration › Plateforme ») = le config.conf de la plateforme : aucun `space` (contrat desktop-dispatch, v8.4.0).
+const DOCS = { conf: { kind: 'config.conf', space: 'me', pages: ['launcher'] }, plat: { kind: 'config.conf', pages: ['plateforme'] }, env: { kind: 'env.yaml', space: 'me', pages: ['conteneurs'] }, hub: { kind: 'hub', pages: ['poste', 'maquettes', 'web'] } };
 const HUB_EFF = ['browser_paths', 'browser_server', 'browser_device', 'desktop_web']; // clés des rubriques « Serveur de maquettes » / « Interface web » : résolues par le Go (model.resolved)
+const docArgs = (id) => (DOCS[id].space ? { kind: DOCS[id].kind, space: DOCS[id].space } : { kind: DOCS[id].kind });
+const isConfDoc = (id) => !!DOCS[id] && DOCS[id].kind === 'config.conf';
 const docOfPage = () => Object.keys(DOCS).find((k) => DOCS[k].pages.includes(ST.page)) || '';
 
 // Format unique des paquets et délais du démarrage (#328) : une entrée = un paquet `[gestionnaire:]nom` ; délais réglables, espace utilisateur et projet seulement
@@ -1450,7 +1503,7 @@ const PKG_NOTE = (n) => (n ? el('p', 'note warn', '⚠ ' + n) : null);
 
 function docDraftOf(id, m) {
   const d = {};
-  if (id === 'conf') {
+  if (isConfDoc(id)) {
     d.v = {}; d.reset = {}; d.token = ''; d.tokenDel = false;
     for (const x of m.settings || []) d.v[x.key] = confDisplay(x, x.value);
   } else if (id === 'env') {
@@ -1499,7 +1552,7 @@ async function docLoad(id, keep) {
   const seq = (dd.seq = (dd.seq || 0) + 1), t0 = Date.now(); // seule la DERNIÈRE lecture de ce document est prise en compte
   stTrace('docLoad ' + id + ' (' + dd.kind + ') : demandé');
   try {
-    const r = await stTimeout(call('configModel', { kind: dd.kind }), ST.loadMs || 10000, dd.kind);
+    const r = await stTimeout(call('configModel', docArgs(id)), ST.loadMs || 10000, dd.kind);
     if (!ST.on || seq !== dd.seq) return;
     const old = ST.docs[id];
     ST.docs[id] = { loading: false, model: r.model, path: r.path, mtime: r.mtime, exists: r.exists, problems: r.problems || [], d: docDraftOf(id, r.model), o: docDraftOf(id, r.model), res: keep && old ? old.res : null };
@@ -1514,7 +1567,7 @@ function docChanges(id) {
     if (JSON.stringify(nv) === JSON.stringify(ov)) return;
     ch.push(empty ? { op: 'delete', at } : { op: 'set', at, value: nv });
   };
-  if (id === 'conf') {
+  if (isConfDoc(id)) {
     for (const x of D.model.settings || []) {
       if (!x.editable) continue;
       if (x.type === 'secret') {
@@ -1574,7 +1627,7 @@ function docLocalProblems(id) {
   const D = ST.docs[id], ps = [];
   if (!D || !D.d) return ps;
   if (id === 'env') ps.push(...stepsErrors(D.d.txt, ['setup', 'on_start'])); // #437 : refus nommés avec numéro de ligne
-  if (id === 'conf') {
+  if (isConfDoc(id)) {
     for (const x of D.model.settings || []) {
       if (x.key === 'IDENTITY' && x.editable && !D.d.reset[x.key]) { // #299 (mode B) : forme du contrat §1.1, comme le serveur (core.ValidIdentity) ; vide = mode A
         const v = String(D.d.v[x.key] == null ? '' : D.d.v[x.key]).trim();
@@ -1608,9 +1661,10 @@ const docDirty = () => Object.keys(DOCS).some((id) => docChanges(id).length > 0)
 async function docSave(id) {
   const D = ST.docs[id]; const ch = docChanges(id); if (!D || !ch.length) return;
   let r;
-  try { r = await call('configApply', { kind: DOCS[id].kind, path: '', mtime: D.mtime, changes: ch }); } catch (e) { return; }
-  if (r.conflict) { D.res = { conflict: true, mtime: r.mtime }; stRenderFoot(); return; }
-  if (r.invalid) { D.res = { problems: r.problems || [] }; stRenderFoot(); return; }
+  try { r = await call('configApply', Object.assign(docArgs(id), { path: '', mtime: D.mtime, changes: ch })); } catch (e) { D.res = { problems: [{ severity: 'error', message: 'enregistrement impossible : ' + stErrText(e) }] }; stRender(); return; } // jamais un échec muet (#451)
+  if (r && r.ok === false && !r.conflict && !r.invalid) { D.res = { problems: [{ severity: 'error', message: r.msg || 'refusé' }] }; stRender(); return; }
+  if (r.conflict) { D.res = { conflict: true, mtime: r.mtime }; stRender(); return; } // stRender (page + pied) : la page Défauts n'a pas docFoot, sa boîte doit être redessinée (#451)
+  if (r.invalid) { D.res = { problems: r.problems || [] }; stRender(); return; }
   const warn = (r.problems || []).filter((p) => p.severity !== 'error');
   if (typeof layoutDrop === 'function') { layoutDrop(); if (typeof paintLayoutButton === 'function') paintLayoutButton(); } // LAYOUT_MODE global peut avoir changé
   await docLoad(id);
@@ -1636,7 +1690,7 @@ function docFoot(f, id) {
     if (res.warn) left.appendChild(el('span', 't-orange', ' ⚠ ' + res.warn)); // enregistré avec avertissement (ex. backend injoignable)
   } else if (D.loading) left.appendChild(el('span', 'dim', 'Chargement…'));
   else left.appendChild(el('span', 't-green', '✓ valide'));
-  const txt = el('button', 'btn', 'Éditer en JSON'); txt.onclick = () => stText(ST_KIND[ST.page]);
+  const txt = el('button', 'btn', 'Éditer en JSON'); txt.onclick = () => stText(ST_KIND[ST.page], (DOCS[docOfPage()] || {}).space);
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
   const save = el('button', 'btn pri', 'Enregistrer'); save.id = 'stsave';
   const n = docChanges(id).length;
@@ -1670,7 +1724,7 @@ function confField(D, x) {
     const tx = el('span', 'sectxt'); const hint = el('span', 'mut');
     const eb = el('button', 'eye'); eb.type = 'button'; eb.textContent = '👁';
     const off = !canReveal(x); // accès distant (reveal:false) ou serveur sans révélation : œil grisé
-    const eye = createEye(() => call('secretReveal', { kind: 'config.conf', key: x.key }), (st) => {
+    const eye = createEye(() => call('secretReveal', Object.assign(docArgs(platform ? 'plat' : 'conf'), { key: x.key })), (st) => {
       tx.textContent = st.shown ? st.value : (x.set ? '••••••••••••••••' : '');
       hint.textContent = st.shown ? 'masqué dans ' + st.left + ' s' : st.busy ? '…' : (x.set ? '(défini)' : '(non défini)');
       disp.classList.toggle('rev', st.shown);
@@ -1691,7 +1745,7 @@ function confField(D, x) {
     return w;
   }
   if (x.type === 'bool') node = stCheck(d.v[x.key], 'activé', (c) => { touch(c); stRenderFoot(); });
-  else if (x.type === 'enum') node = stSelect(d.v[x.key], (x.options || []).map((o) => [o, (x.key === 'LAYOUT_MODE' && LAYOUT_LABELS[o]) || o]), (v) => touch(v));
+  else if (x.type === 'enum') node = stSelect(d.v[x.key], (x.options || []).map((o) => [o, (x.key === 'LAYOUT_MODE' && LAYOUT_LABELS[o]) || (o === '' && (x.key === 'CLAUDE_MODEL' || x.key === 'CLAUDE_EFFORT') ? 'Défaut de Claude Code' : o)]), (v) => touch(v));
   else if (x.type === 'list') node = stArea(d.v[x.key], (v) => touch(v), 2);
   else if (x.type === 'int') { node = stInput(d.v[x.key], (v) => touch(v), '', 'w'); node.inputMode = 'numeric'; }
   else node = stInput(d.v[x.key], (v) => touch(v), x.type === 'intlist' ? 'nombres séparés par des espaces' : '');
@@ -1738,7 +1792,7 @@ function applyBar(p, D) {
 function stPageConf(p) {
   const platform = ST.page === 'plateforme';
   const inScope = (x) => (platform ? !ST_COMMON_KEYS.has(x.key) : ST_COMMON_KEYS.has(x.key));
-  docPage(p, 'conf', platform ? 'Plateforme' : 'Launcher', platform ? 'Réglages réservés à l\'administrateur de la plateforme (dossiers de projets, couleurs, compte Claude, jeton GitHub).' : 'Réglages généraux du launcher, communs aux interfaces Linux et Windows.', (D) => {
+  docPage(p, platform ? 'plat' : 'conf', platform ? 'Plateforme' : 'Launcher', platform ? 'Réglages réservés à l\'administrateur de la plateforme (dossiers de projets, couleurs, compte Claude, jeton GitHub).' : 'Réglages généraux du launcher, communs aux interfaces Linux et Windows.', (D) => {
     const bySet = {};
     for (const x of (D.model.settings || []).filter(inScope)) (bySet[x.group] = bySet[x.group] || []).push(x);
     applyBar(p, D);
@@ -2034,8 +2088,8 @@ async function pjLoad(keepDraft) {
     const txt = {};
     for (const k of PJ_LISTS) txt[k] = k === 'setup' || k === 'on_start' ? stepsToText(e[k]) : (e[k] || []).join('\n');
     Object.assign(txt, tmText(e.timeouts)); txt.mounts = pjMountsText(e.mounts); txt.vars = pjVarsText(e.env);
-    ST.pj = { del: kept, path, loading: false, data: r, opt: pjOptInit(r.options, r.warnings), orig: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', note: e.packages_note || '', txt: stClone(txt) } },
-      d: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), env: { image: e.image || '', prefer: e.prefer || '', txt } },
+    ST.pj = { del: kept, path, loading: false, data: r, opt: pjOptInit(r.options, r.warnings), orig: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), model: r.model || 'inherit', effort: r.effort || 'inherit', env: { image: e.image || '', prefer: e.prefer || '', note: e.packages_note || '', txt: stClone(txt) } },
+      d: { backend: r.backend || '', image: r.image || '', color: r.colorAuto ? '' : String(r.color || ''), layout: r.layoutAuto ? '' : String(r.layout || ''), model: r.model || 'inherit', effort: r.effort || 'inherit', env: { image: e.image || '', prefer: e.prefer || '', txt } },
       merged: r.merged || [], mergedProblems: null, result: null, mtime: r.envMtime || '' };
   } catch (e) { ST.pj = { path, loading: false, err: e.message, del: kept }; }
 }
@@ -2077,7 +2131,9 @@ function pjEnvChanges() {
 function pjExecChanged() { const p = ST.pj; return !!(p && p.d && (p.d.backend !== p.orig.backend || p.d.image !== p.orig.image)); }
 const pjColorChanged = () => !!(ST.pj && ST.pj.d && ST.pj.d.color !== ST.pj.orig.color);
 const pjLayoutChanged = () => !!(ST.pj && ST.pj.d && ST.pj.d.layout !== ST.pj.orig.layout);
-const pjDirty = () => !!(ST.pj && ST.pj.d && (pjEnvChanges().length || pjExecChanged() || pjColorChanged() || pjLayoutChanged() || pjOptChanged()));
+const pjModelChanged = () => !!(ST.pj && ST.pj.d && ST.pj.d.model !== ST.pj.orig.model);
+const pjEffortChanged = () => !!(ST.pj && ST.pj.d && ST.pj.d.effort !== ST.pj.orig.effort);
+const pjDirty = () => !!(ST.pj && ST.pj.d && (pjEnvChanges().length || pjExecChanged() || pjColorChanged() || pjLayoutChanged() || pjModelChanged() || pjEffortChanged() || pjOptChanged()));
 
 // aperçu fusionné en direct : le Go fusionne, rien n'est écrit
 function pjPreview() {
@@ -2168,8 +2224,13 @@ function stPageProjet(p) {
   ls.value = d.layout || '';
   ls.addEventListener('change', () => { d.layout = ls.value; stRenderFoot(); });
   const layBox = stBox('Affichage', stForm([colRow, ['Mise en page des panes', ls, 'appliquée aux fenêtres ouvertes sans relance']]), el('span', 'dim', ''));
+  // #451 (M2 A) : deux listes fermées « Hérité du compte (…) » + valeurs ; effort incompatible avec le modèle grisé (table #250) ; valeur effective sous les champs
+  const eff2 = r.effective || {};
+  const pjMs = pjModelEffortSelects(pj, d, r, eff2);
+  const mdlBox = (stBox('Modèle et effort', stForm([['Modèle', pjMs.model, 'réouverture du projet'], ['Effort', pjMs.effort, 'réouverture du projet']]), pjMs.eff));
   const ex = stForm(rows);
   S['pj-aff'].appendChild(layBox); // mise en page des panes : même composant pour l'admin et l'utilisateur
+  S['pj-aff'].appendChild(mdlBox); // #451 (M2 A)
   S['pj-exe'].appendChild(stBox('Exécution', ex, el('span', 'dim', '')));
   S['pj-exe'].appendChild(pjClaudeBox()); // #287 (M4 A) : boîte « Connexion claude » du projet
   S['pj-exe'].appendChild(pjGithubBox()); // hotfix v8.2.3 : boîte « Jeton GitHub du projet »
@@ -2413,12 +2474,47 @@ function pjFoot(f) {
   f.append(left, el('span', 'sp'), cancel, save); // « Éditer en JSON » : dans la boîte Environnement du conteneur (admin), #343
 }
 
+// #451 : listes Modèle / Effort du projet. `inherit` = hérite du compte ; la liste des valeurs est celle de #250 (TEAM_MODELS / TEAM_EFFORTS, app.js)
+const PJ_MODELS = ['opus', 'sonnet', 'haiku', 'fable'], PJ_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']; // = TEAM_MODELS / TEAM_EFFORTS d'app.js (settings.js doit rester autonome sous les simulations node)
+function pjModelEffortSelects(pj, d, r, eff) {
+  const srcTxt = { options: 'options de claude', project: 'ce projet', settings: '.claude/settings.json du projet', account: 'Mes paramètres', none: 'défaut de Claude Code' };
+  const table = (typeof S !== 'undefined' && S.cards && S.cards.path === pj.path && S.cards.teamHead && S.cards.teamHead.modelEfforts) || null;
+  const mk = (kind, vals) => {
+    const sel = el('select', 'stin'); sel.id = 'pjf-' + kind;
+    const acc = eff[kind + 'Src'] === 'account' && eff[kind] ? ' (' + eff[kind] + ')' : '';
+    sel.appendChild(Object.assign(el('option', '', 'Hérité du compte' + acc), { value: 'inherit' }));
+    sel.appendChild(Object.assign(el('option', '', 'Défaut de Claude Code'), { value: 'default' })); // le projet n'impose rien et ignore le compte
+    for (const v of vals) sel.appendChild(Object.assign(el('option', '', v), { value: v }));
+    sel.value = d[kind] || 'inherit';
+    return sel;
+  };
+  const model = mk('model', PJ_MODELS), effort = mk('effort', PJ_EFFORTS);
+  const refresh = () => { // efforts non acceptés par le modèle choisi : grisés avec le motif
+    const m = d.model === 'default' ? '' : d.model !== 'inherit' ? d.model : (eff.model || '');
+    const ok = typeof teamEffortsFor === 'function' && m ? teamEffortsFor(table, m) : PJ_EFFORTS;
+    for (const o of Array.from(effort.options || [])) { const bad = o.value !== 'inherit' && ok.indexOf(o.value) < 0; o.disabled = bad; o.title = bad ? 'non pris en charge par ' + m : ''; }
+  };
+  const note = el('div', 'dim');
+  const paint = () => {
+    const pick = (k) => (d[k] === 'default' ? '' : d[k] !== 'inherit' ? d[k] : eff[k]);
+    const mv = pick('model'), ev = pick('effort');
+    const ms = d.model !== 'inherit' ? 'project' : eff.modelSrc, es = d.effort !== 'inherit' ? 'project' : eff.effortSrc;
+    note.textContent = 'Effectif au prochain lancement : ' + (mv || 'défaut de Claude Code') + ' · ' + (ev || 'défaut de Claude Code') + ' — modèle : ' + (srcTxt[ms] || '?') + ', effort : ' + (srcTxt[es] || '?');
+  };
+  model.addEventListener('change', () => { d.model = model.value; refresh(); paint(); stRenderFoot(); });
+  effort.addEventListener('change', () => { d.effort = effort.value; paint(); stRenderFoot(); });
+  refresh(); paint();
+  return { model, effort, eff: note };
+}
+
 async function pjSave() {
   const pj = ST.pj; if (!pj || !pj.d) return;
   const arg = { path: pj.path };
   if (pjExecChanged()) { arg.backend = pj.d.backend; if (pj.d.backend !== 'host') arg.image = pj.d.image; }
   if (pjColorChanged()) arg.color = pj.d.color;
   if (pjLayoutChanged()) { arg.layout = pj.d.layout; if (typeof layoutDrop === 'function') layoutDrop(pj.path); } // '' : retire l'exception
+  if (pjModelChanged()) arg.model = pj.d.model; // #451 : valeur de la liste, ou « inherit » (retire la surcharge)
+  if (pjEffortChanged()) arg.effort = pj.d.effort;
   const ch = pjEnvChanges();
   if (ch.length) arg.env = { mtime: pj.mtime, changes: ch };
   if (pjOptChanged()) arg.options = pjOptArg();

@@ -50,4 +50,6 @@ type CtrOpenIO struct {
 	// Resume : configuration de l'utilisateur (RESUME_MODE, RESUME_MAX_AGE_H, CLAUDE_OPTIONS) — la dernière conversation est alors lue dans le conteneur et reprise selon
 	// ses règles (UserStartCommandResume) ; nil : démarrage ordinaire de Start
 	Resume *Config
+	// LaunchArgs : arguments --model / --effort à ajouter aux options de claude (#451, EffectiveLaunch) ; appelé quand le conteneur tourne (settings.json du projet lu par le compagnon). nil : rien.
+	LaunchArgs func() string
 }

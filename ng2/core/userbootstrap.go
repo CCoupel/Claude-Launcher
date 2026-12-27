@@ -62,7 +62,7 @@ if [ "$cur" != "$U:$G" ]; then
   fi
   if [ -n "$slow" ]; then echo "vérification du stockage interrompue après $FT s (volume trop gros) : propriétaire inchangé" >&2; [ "$own" = "$U:$G" ] && ok=1; fi
   if [ -n "$part" ]; then echo "changement de propriétaire du stockage interrompu après $FT s (volume trop gros) : propriétaire partiellement modifié, marqueur non posé" >&2; fi
-  if [ -n "$ok" ]; then mkdir -p $D/.claude && rm -f "$M" && (set -C; printf '%%s' "$U:$G" > "$M") && chown -h %[1]d:%[2]d $D/.claude "$M"; fi
+  if [ -n "$ok" ]; then mkdir -p $D/.claude && rm -f "$M.tmp" && (set -C; printf '%%s' "$U:$G" > "$M.tmp") && mv -f "$M.tmp" "$M" && chown -h %[1]d:%[2]d $D/.claude "$M"; fi
 elif [ "$own" != "$U:$G" ]; then chown -h %[1]d:%[2]d /space 2>/dev/null
 fi
 %[8]s
@@ -119,14 +119,14 @@ const StorageOwnerMigrate = `if [ -n "$pv" ]; then
   CT="${CL_CHOWN_TIMEOUT:-900}"; case "$CT" in ''|*[!0-9]*) CT=900 ;; esac
   TC=""; if hash timeout >/dev/null 2>&1; then TC="timeout $CT"; fi
   PU=${pv%%:*}; PG=${pv##*:}
-  clphase() { rm -f "$K/phase"; (set -C; printf '%s' "$1" > "$K/phase") 2>/dev/null; }
+  clphase() { rm -f "$K/phase"; (set -C; printf '%s' "$1" > "$K/phase") 2>/dev/null || echo "Le stockage : la phase « $1 » n'a pas pu être écrite ($K/phase) : le launcher n'étend pas son délai" >&2; }
   clchown() { rm -f "$K/chown.err"; (set -C; : > "$K/chown.err") 2>/dev/null || { echo "Le stockage : le journal du changement de propriétaire n'a pas pu être créé ($K/chown.err)" >&2; exit 1; }; if ! chown --help 2>&1 | grep -qi busybox; then $TC chown -R -h --from="$PU:$PG" "$U:$G" "$1" 2>"$K/chown.err"; else $TC find "$1" -user "$PU" -group "$PG" -exec chown -h "$U:$G" {} + 2>"$K/chown.err"; fi; }
   clownfail() { if [ "$1" = 124 ]; then echo "Le stockage : changement de propriétaire interrompu après $((CT/60)) min : rouvre le projet pour continuer (la reprise est automatique)" >&2; else echo "Le stockage : le stockage refuse le changement de propriétaire : remets l'ancien utilisateur ($pv) ou change le propriétaire sur le serveur de fichiers (détail : $K/chown.err)" >&2; fi; exit 1; }
   if [ -n "$migrate" ]; then
     clphase owner
     clchown /space/.claude; rc=$?
     [ "$rc" = 0 ] || clownfail "$rc"
-    mkdir -p $D/.claude && rm -f "$M" && (set -C; printf '%s' "$U:$G" > "$M") && chown -h "$U:$G" $D/.claude "$M" && cur="$U:$G"
+    mkdir -p $D/.claude && rm -f "$M.tmp" && (set -C; printf '%s' "$U:$G" > "$M.tmp") && mv -f "$M.tmp" "$M" && chown -h "$U:$G" $D/.claude "$M" && cur="$U:$G"
     [ "$cur" = "$U:$G" ] || { echo "Le stockage : le marqueur de propriétaire n'a pas pu être écrit après le changement de propriétaire : rouvre le projet pour reprendre (aucun autre fichier n'est modifié)" >&2; exit 1; }
   fi
   PJD=$(pwd)

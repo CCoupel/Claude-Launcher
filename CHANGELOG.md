@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
+## [8.4.0] — non publiée (QUALIF 8.4.0.9)
+
+Release unique regroupant huit lots : routage des pages personnelles d'un admin (#450), œil de visibilité forcée (#455),
+modèle et effort par défaut + réglage des teammates en accès web (#451), compteurs « en marche » cohérents (#463), et
+quatre corrections de tests et de démarrage (#439, #440, #452, #453).
+Les changements de contrats sont détaillés dans `contracts/CHANGELOG.md` (entrées 20261226 à 20261227e).
+
+### Added
+
+- **Modèle et effort par défaut du compte (#451)** : « Mes paramètres › Launcher » (groupe « Claude Code ») et la page
+  « Défauts » portent les clés `CLAUDE_MODEL` et `CLAUDE_EFFORT`. L'entrée vide s'affiche « Défaut de Claude Code ».
+- **« Défaut de Claude Code » au niveau du projet (#451)** : les réglages d'un projet acceptent aussi cette valeur ; le
+  projet n'impose alors rien et suit le réglage du compte.
+- **Réglage des teammates en accès web (#451, #250)** : la cellule « modèle · effort » de la carte TEAM se règle depuis le
+  navigateur, comme dans la fenêtre native. Le refus « réservé à la fenêtre native » est levé.
+  - Tout agent du registre est réglable, même sans template : le compagnon `.claude/agents/<agent>.md` est créé à la volée.
+  - Le teamleader se règle aussi quand il est hors registre ; le cdp et les agents hors registre ne le sont pas.
+  - La ligne du leader affiche la valeur effective ; le menu indique « masqué par : … » quand le projet impose une valeur.
+- **Œil de visibilité forcée (#455)** : sur la ligne d'un teammate, l'œil passe par trois états (cycle normal → forcé visible
+  → normal). Un teammate forcé visible n'est jamais masqué, et la coque tmux le marque ◉.
+- **Ligne « Hors liste » (#463)** : les projets en marche qui n'ont pas de ligne dans l'arbre sont comptés à part, pour que
+  le total en marche égale la somme des lignes.
+
+### Changed
+
+- **Compteurs « en marche » (#463)** : chaque ligne projet de l'arbre porte `running`. Les décomptes par catégorie se font sur
+  ce champ, avec le même ensemble que `limits.running`. Aucune rupture : `open` et `stopped` sont inchangés.
+- **Pages personnelles d'un admin (#450)** : « Mes paramètres › Launcher » et les autres pages personnelles règlent
+  l'identité de l'admin (`space:"me"`), et non la plateforme. La page Plateforme reste distincte et s'appuie sur
+  `scope:platform`. Le libellé « Conteneurs » d'un admin désigne son espace.
+
+### Fixed
+
+- **Démarrage (#440)** : le marqueur de propriétaire est écrit dans un fichier temporaire puis renommé ; un échec d'écriture
+  de phase est signalé sur stderr.
+- **Tests (#439, #452, #453)** : `TestKubeconfigManquant275` n'attend plus 2 min (`-timeout 30m` dans `commands.test`) ;
+  `TestCertify246HolderAdmitted` ne dépend plus de l'ordre (mémoire de certification isolée par test) ; procédure de
+  validation du lot 1 rendue fiable. Les goldens `cs436` sont régénérés pour le script de démarrage.
+- **Teammate forcé visible (#455)** : il n'est plus jamais masqué par le cycle d'inactivité.
+- **Données de course (#463)** : `limits.unlisted` est calculé sur une copie (data race sur `limLast`).
+
+### Problèmes connus
+
+- Flakes de la NR hors lot, suivis en issues : #409, #411, #459, #460, #461, #462, #464.
+- `TestConf408AuditYAMLIgnoreUneSeuleFois` dépend de l'ordre d'exécution (préexistant, ISSUE REQUISE du lot 4) : il échoue
+  parfois à la NR complète.
+
 ## [8.3.0] — publié 2026-12-24
 
 Release unique regroupant quatre lots : #444 (uid d'exécution), #445 (backends k8s), #448 (⟳ du projet), #446 (milestones).

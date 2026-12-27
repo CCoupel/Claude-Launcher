@@ -44,6 +44,10 @@ func SetAgentOverrideVia(ctx context.Context, pf ProjectFiles, cat, proj, agent 
 			break
 		}
 	}
+	if tm == nil && agent == teamleaderAgent {
+		l := leaderTeammate()
+		tm = &l
+	}
 	if tm == nil {
 		return fail("agent hors registre : %s", agent)
 	}

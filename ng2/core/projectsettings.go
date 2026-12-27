@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -302,7 +303,12 @@ type ProjectSettings struct {
 	LayoutAuto bool           `json:"layoutAuto"`
 	Layouts    []LayoutChoice `json:"layouts"`
 	// masquage des teammates inactifs du projet (#209) : choix du projet — auto | default | none
-	HideIdle     string          `json:"hideIdle"`
+	HideIdle string `json:"hideIdle"`
+	// modèle et effort de claude du projet (#451) : valeur de la liste ou « inherit » (suit le compte) ; effective : valeur retenue
+	// au lancement et sa source (CLAUDE_OPTIONS > projet > settings.json > compte > none)
+	Model        string          `json:"model"`
+	Effort       string          `json:"effort"`
+	Effective    *Launch         `json:"effective,omitempty"`
 	Env          EnvModel        `json:"env"`
 	EnvPath      string          `json:"envPath"`
 	EnvMtime     string          `json:"envMtime"`
@@ -357,6 +363,11 @@ func ReadProjectSettings(proj string, cfg Config, changes []ConfigChange) Projec
 	_, explicitLayout := cfg.ProjectLayouts[base]
 	s.Layout, s.LayoutAuto, s.Layouts = cfg.LayoutOf(base), !explicitLayout, LayoutChoices()
 	s.HideIdle = cfg.HideIdleModeOf(base)
+	if sj, err := os.ReadFile(filepath.Join(proj, ".claude", "settings.json")); err == nil || os.IsNotExist(err) {
+		l := EffectiveLaunch(cfg, proj, sj, cfg.ClaudeOptions)
+		s.Effective = &l
+	}
+	s.Model, s.Effort = cmp.Or(projectKeyed(cfg.ProjectModels, proj), DefaultInherit), cmp.Or(projectKeyed(cfg.ProjectEfforts, proj), DefaultInherit)
 	s.Palette = cfg.Palette
 	if s.Palette == nil {
 		s.Palette = []string{}
@@ -434,6 +445,32 @@ func SetProjectHideIdle(src, name, mode string) (string, error) {
 	}
 	return setProjectArray(src, "PROJECT_HIDE_IDLE", name, mode)
 }
+
+// SetProjectModel : config.conf (src) avec le modèle de name dans PROJECT_MODELS (valeur de Models) ; "inherit" ou vide : l'entrée est
+// retirée (le projet suit le compte). Valeur hors liste : refus avant toute écriture. #451
+func SetProjectModel(src, name, model string) (string, error) {
+	if model == DefaultInherit {
+		model = ""
+	}
+	if model != "" && model != LaunchDefault && validLaunchValue(Models, model) == "" {
+		return "", fmt.Errorf("modèle « %s » : %s, default ou inherit attendu", model, strings.Join(Models, ", "))
+	}
+	return setProjectArray(src, "PROJECT_MODELS", name, model)
+}
+
+// SetProjectEffort : SetProjectModel pour l'effort (PROJECT_EFFORTS, valeur de Efforts). #451
+func SetProjectEffort(src, name, effort string) (string, error) {
+	if effort == DefaultInherit {
+		effort = ""
+	}
+	if effort != "" && effort != LaunchDefault && validLaunchValue(Efforts, effort) == "" {
+		return "", fmt.Errorf("effort « %s » : %s, default ou inherit attendu", effort, strings.Join(Efforts, ", "))
+	}
+	return setProjectArray(src, "PROJECT_EFFORTS", name, effort)
+}
+
+// DefaultInherit : valeur de projectApply « model » / « effort » qui retire la surcharge du projet (hérite du compte).
+const DefaultInherit = "inherit"
 
 // setProjectArray : config.conf (src) avec la valeur de name dans le tableau associatif array
 // (PROJECT_COLORS, PROJECT_LAYOUTS) ; value vide : l'entrée est retirée. Seule cette clé est
@@ -614,9 +651,14 @@ func setProjectArray(src, array, name, color string) (string, error) {
 
 // ApplyProjectConfAll : ApplyProjectConf avec le masquage des teammates inactifs (hide : auto | none | default ; nil : inchangé).
 func ApplyProjectConfAll(name string, color, layout, hide *string) ([]ConfigProblem, error) {
+	return ApplyProjectConfLaunch(name, color, layout, hide, nil, nil)
+}
+
+// ApplyProjectConfLaunch : ApplyProjectConfAll avec le modèle et l'effort du projet (model, effort : valeur de la liste ou inherit ; nil : inchangé). #451
+func ApplyProjectConfLaunch(name string, color, layout, hide, model, effort *string) ([]ConfigProblem, error) {
 	var ps []ConfigProblem
 	err := WithinShare(ShareWriteTimeoutNow(), func() (e error) {
-		ps, e = applyProjectConfAll(name, color, layout, hide)
+		ps, e = applyProjectConfAll(name, color, layout, hide, model, effort)
 		return e
 	})
 	if IsShareTimeout(err) {
@@ -625,7 +667,7 @@ func ApplyProjectConfAll(name string, color, layout, hide *string) ([]ConfigProb
 	return ps, err
 }
 
-func applyProjectConfAll(name string, color, layout, hide *string) ([]ConfigProblem, error) {
+func applyProjectConfAll(name string, color, layout, hide, model, effort *string) ([]ConfigProblem, error) {
 	path := ConfigPath()
 	src, expected := defaultConfig, time.Time{}
 	if b, err := os.ReadFile(path); err == nil {
@@ -652,6 +694,16 @@ func applyProjectConfAll(name string, color, layout, hide *string) ([]ConfigProb
 			return nil, err
 		}
 	}
+	if model != nil {
+		if out, err = SetProjectModel(out, name, *model); err != nil {
+			return nil, err
+		}
+	}
+	if effort != nil {
+		if out, err = SetProjectEffort(out, name, *effort); err != nil {
+			return nil, err
+		}
+	}
 	if out == src && !expected.IsZero() {
 		return nil, nil
 	}
@@ -668,7 +720,10 @@ type ProjectChange struct {
 	Layout  *string // top | left ; vide : retire l'entrée (le projet suit LAYOUT_MODE) ; nil : inchangé
 	// HideIdle : auto | none écrit l'entrée de PROJECT_HIDE_IDLE ; default (ou vide) la retire ; nil : inchangé (#209)
 	HideIdle *string
-	Env      *EnvChange
+	// Model, Effort : valeur de la liste fermée écrite dans PROJECT_MODELS / PROJECT_EFFORTS ; inherit retire l'entrée (hérite du
+	// compte) ; nil : inchangé (#451). Permis sur un projet ouvert : pris en compte au prochain lancement.
+	Model, Effort *string
+	Env           *EnvChange
 	// EnvGuard : refus d'écrire l'environnement du projet (env.yaml, backend, image) — "" : permis. Appelé avant toute
 	// écriture ET revérifié juste avant chacune (le projet a pu s'ouvrir entre-temps). Nil : seul « ouvert ici » (open) compte.
 	EnvGuard func() []string `json:"-"`
@@ -842,6 +897,16 @@ func ApplyProjectSettings(proj string, open bool, in ProjectChange) ProjectResul
 			return fail("%v", err)
 		}
 	}
+	if in.Model != nil {
+		if _, err := SetProjectModel("", filepath.Base(proj), *in.Model); err != nil {
+			return fail("%v", err)
+		}
+	}
+	if in.Effort != nil {
+		if _, err := SetProjectEffort("", filepath.Base(proj), *in.Effort); err != nil {
+			return fail("%v", err)
+		}
+	}
 	// l'environnement (env.yaml, backend, image) n'est modifié ni projet ouvert ni conteneur actif (ici ou ailleurs)
 	envWrite := (in.Env != nil && len(in.Env.Changes) > 0) || in.Backend != nil || in.Image != nil
 	openOnly := func() []string {
@@ -920,8 +985,8 @@ func ApplyProjectSettings(proj string, open bool, in ProjectChange) ProjectResul
 		res.Env, res.Note = er, "pris en compte à la prochaine ouverture du projet (bootstrap du conteneur)"
 	}
 	// 3. couleur et organisation : un seul enregistrement de config.conf
-	if in.Color != nil || in.Layout != nil || in.HideIdle != nil {
-		if _, err := ApplyProjectConfAll(filepath.Base(proj), in.Color, in.Layout, in.HideIdle); err != nil {
+	if in.Color != nil || in.Layout != nil || in.HideIdle != nil || in.Model != nil || in.Effort != nil {
+		if _, err := ApplyProjectConfLaunch(filepath.Base(proj), in.Color, in.Layout, in.HideIdle, in.Model, in.Effort); err != nil {
 			// partiel : l'env.yaml est déjà écrit, l'interface doit en connaître le résultat
 			res.OK, res.Msg = false, "config.conf : "+err.Error()
 			if IsShareTimeout(err) {

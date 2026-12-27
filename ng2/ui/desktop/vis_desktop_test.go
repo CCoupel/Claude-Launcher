@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,7 +16,7 @@ import (
 // teammate, refus (actif, leader, lecture seule). Faux claude, tmux dédié.
 func TestTeamToggleHidesPane(t *testing.T) {
 	// v8 : projet du poste ouvert par l'instance de l'identité, team de deux teammates (panes réels) — même montage que le masquage (h188Project)
-	a, r, ps0, mates, tm := h188Project(t, "")
+	a, r, ps0, mates, tm := h188Project(t, "TEAM_HIDE_IDLE=1\n") // #455 : masquage automatique rapide
 	pt := h188Term(a, ps0)
 	leader := pt.lastLayout().Leader
 	actif, calme := mates[0], mates[1]
@@ -70,34 +69,9 @@ func TestTeamToggleHidesPane(t *testing.T) {
 		}
 		return false
 	}
-	// inactif : caché, il quitte la mise en page mais tourne toujours — sans
-	// attendre un tour du watcher : géométrie et carte à jour au retour de l'appel
+	// #455 : l'inactif est caché par le délai (règle automatique) : il quitte la mise en page mais tourne toujours
+	r.wait(t, 30*time.Second, "2 panes (masquage automatique)", isTerm(ps0, "layout", panesIn(2)))
 	pid := tm("display-message", "-p", "-t", calme, "#{pane_pid}")
-	n0 := r.count()
-	// pas de tick du watcher : aucune recherche de team (une par tour lent) ni
-	// lecture de la fenêtre par le tour ; seule la bascule elle-même travaille
-	f0 := atomic.LoadInt32(&pt.finds)
-	t0 := time.Now()
-	if res := toggle(calme); res["ok"] != true {
-		t.Fatalf("bascule refusée : %v", res)
-	}
-	if df := atomic.LoadInt32(&pt.finds) - f0; df > 1 { // au plus un tour du watcher glissé pendant la mesure
-		t.Errorf("%d recherches de team pendant la bascule : un tour complet a été attendu", df)
-	}
-	if d := time.Since(t0); d > time.Second { // borne large : machine chargée (CI)
-		t.Errorf("bascule en %v : lente", d)
-	}
-	if l := pt.lastLayout(); l == nil || len(l.Panes) != 2 {
-		t.Fatalf("géométrie non publiée au retour de l'appel : %+v", l)
-	}
-	if !cardHidden(n0, calme, true) {
-		t.Fatal("carte Team non renvoyée (caché) au retour de l'appel")
-	}
-	r.wait(t, 10*time.Second, "2 panes", isTerm(ps0, "layout", panesIn(2)))
-	if exec.Command("kill", "-0", pid).Run() != nil {
-		t.Fatal("processus du pane caché tué")
-	}
-	// carte Team : une ligne par instance, caché signalé
 	var row *TeamRow
 	for _, tr := range h188Team(t, a, ps0) {
 		tr := tr
@@ -105,16 +79,16 @@ func TestTeamToggleHidesPane(t *testing.T) {
 			row = &tr
 		}
 	}
-	if row == nil || !row.Hidden || !row.Started || row.Name != "dev-b" || row.Pinned {
+	if row == nil || !row.Hidden || !row.Started || row.Name != "dev-b" || row.Pinned || row.Forced != "" {
 		t.Fatalf("ligne caché : %+v", row)
 	}
-	// retour : visible fixé, terminal recapturé (Reset)
+	// double-clic sur un caché sans entrée : forcé visible, ramené, terminal recapturé (Reset) — sans attendre un tour du watcher
 	nev := r.count()
 	t1 := time.Now()
 	if res := toggle(calme); res["ok"] != true {
-		t.Fatalf("second basculement : %v", res)
+		t.Fatalf("caché → forcé visible : %v", res)
 	}
-	if d := time.Since(t1); d > time.Second {
+	if d := time.Since(t1); d > time.Second { // borne large : machine chargée (CI)
 		t.Errorf("retour en %v : lent", d)
 	}
 	if l := pt.lastLayout(); l == nil || len(l.Panes) != 3 {
@@ -141,10 +115,27 @@ func TestTeamToggleHidesPane(t *testing.T) {
 	if !recaptured {
 		t.Fatal("pane ramené non recapturé")
 	}
+	if exec.Command("kill", "-0", pid).Run() != nil {
+		t.Fatal("processus du pane tué")
+	}
 	for _, tr := range h188Team(t, a, ps0) {
-		if tr.Pane == calme && (tr.Hidden || !tr.Pinned) {
+		if tr.Pane == calme && (tr.Hidden || !tr.Pinned || tr.Forced != "visible") {
 			t.Fatalf("ligne après retour : %+v", tr)
 		}
+	}
+	// forcé visible : jamais recaché par le délai (plusieurs tours du watcher)
+	for end := time.Now().Add(4 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if l := pt.lastLayout(); l == nil || len(l.Panes) != 3 {
+			t.Fatalf("pane forcé visible recaché : %+v", l)
+		}
+	}
+	// second double-clic : retrait, retour à l'état normal → recaché par le délai (jamais « h »)
+	if res := toggle(calme); res["ok"] != true {
+		t.Fatalf("forcé visible → normal : %v", res)
+	}
+	r.wait(t, 30*time.Second, "2 panes après retrait", isTerm(ps0, "layout", panesIn(2)))
+	if v := tm("show-options", "-wqv", "-t", leader, "@cl_panevis"); strings.Contains(v, ":h") {
+		t.Fatalf("@cl_panevis = %q : « h » ne doit jamais être posé", v)
 	}
 	// lecture seule : refus
 	pt.mu.Lock()

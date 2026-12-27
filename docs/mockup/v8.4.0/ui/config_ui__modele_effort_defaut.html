@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<!--
+mockup:
+  composant: config_ui
+  feature: modele_effort_defaut
+  version: 8.4.0
+  type: ui
+  issue: "#451"
+  id: "M2"
+  proposition_retenue: "A — Deux listes, effectif sur la ligne leader"
+  complete: ["docs/mockup/v8.1.0/ui/project_settings__jeton_claude.html", "docs/mockup/v8.2.4/ui/user_resources__heritage_ressources_uid.html"]
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<!-- Version retenue (GATE 2) — sans onglets. Origine : modèle de brouillon. Zone de commentaires AU-DESSUS des onglets ; premier onglet = proposition recommandée par le planner, suffixe « (Recommandé) ».
+     Modèle de brouillon de maquette (GATE 2) : à copier et remplir, pas à réécrire. Garder tel quel : la barre d'onglets
+     avec case « Retenir », la zone de commentaire, window.__mockupReport() (lu par le teamleader) et le bouton « Copier le rapport ». -->
+<title>M2 · config_ui</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--type:#2f6fed;--fg:#1c2330;--bg:#fff;--soft:#f4f6fa;--line:#d9dee8;--ok:#1e8e4e}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--fg);background:var(--soft);border-top:6px solid var(--type)}
+header,main,.fb{max-width:1100px;margin:0 auto;padding:0 20px}
+h1{font-size:1.3rem;margin:16px 0 2px}.sub{color:#5b6677;margin:0 0 12px;font-size:.9rem}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 0}
+.tab{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#e6eaf2;border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;cursor:pointer;font-weight:600}
+.tab.act{background:var(--bg)}
+.tab.pick{outline:2px solid var(--ok)}
+.tab label{display:flex;align-items:center;gap:4px;font-weight:400;font-size:.8rem;color:#3d4757;cursor:pointer}
+.tab input{accent-color:var(--ok);width:16px;height:16px;margin:0}
+.panel{display:none;background:var(--bg);border:1px solid var(--line);border-radius:0 8px 8px 8px;padding:16px}
+.panel.act{display:block}
+.parti{margin:0 0 12px;color:#3d4757;font-size:.9rem}
+.fb{margin:0 auto 4px}
+.fb label.t{display:block;font-weight:600;margin-bottom:4px}
+.fb textarea{width:100%;min-height:90px;resize:vertical;font:inherit;font-size:.9rem;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px}
+.bar{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.bar button{font:inherit;font-size:.85rem;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer}
+#sel{font-size:.85rem;color:#3d4757}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1c2330;color:#fff;padding:8px 14px;border-radius:6px;opacity:0;transition:.2s}
+#toast.show{opacity:1}
+
+:root{--kbg:#0F1217;--deep:#0B0D11;--head:#1E232C;--line2:#262C36;--text:#E6E8EC;--text2:#C9CED6;--muted:#8B93A1;--dim:#5B6372;--green:#6EE7A8;--cyan:#67D4E8;--accent:#60CDFF;--hl:rgba(96,205,255,.16);--input:#0A0C10;--menu:#232833;
+--ui:"Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif;--mono:"JetBrains Mono","Cascadia Mono",Consolas,monospace}
+.stage{background:var(--deep);color:var(--text);border-radius:8px;padding:14px 16px;font:13px var(--ui)}
+.stage h3{font:600 12px var(--ui);color:var(--muted);margin:16px 0 6px;text-transform:uppercase;letter-spacing:.05em}.stage h3:first-child{margin-top:0}
+.cols{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
+.win{border:1px solid var(--line2);border-radius:6px;background:var(--kbg);width:520px;max-width:100%}
+.wh{background:var(--head);padding:6px 10px;font-weight:600;border-radius:6px 6px 0 0}.wh .d{color:var(--muted);font-weight:400}
+.wb{padding:10px 12px}
+.f{display:grid;grid-template-columns:150px 1fr auto;gap:6px 10px;align-items:center;margin:6px 0}
+.f label{color:var(--text2)}
+.sel,.inp{background:var(--input);border:1px solid var(--line2);border-radius:4px;padding:4px 8px;color:var(--text);font:12px var(--mono);display:inline-flex;justify-content:space-between;min-width:170px}
+.sel::after{content:"▾";color:var(--muted);margin-left:10px}
+.pill{font-size:11px;border:1px solid #3a4250;border-radius:10px;padding:1px 8px;color:var(--text2);white-space:nowrap}
+.hint{grid-column:2/4;color:var(--muted);font-size:12px;margin-top:-2px}
+.eff{grid-column:2/4;font-size:12px;color:var(--text2)}.eff b{color:var(--cyan);font-family:var(--mono);font-weight:400}
+.menu{background:var(--menu);border:1px solid var(--line2);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.5);padding:4px 0;font:12px var(--ui);width:230px;display:inline-block;vertical-align:top}
+.menu div{padding:3px 12px;color:var(--text2)}.menu .t{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em}.menu .s{background:var(--hl);color:var(--text)}
+.card{border:1px solid var(--line2);border-radius:6px;background:var(--kbg);width:350px}
+.ch{padding:4px 10px;background:var(--head);font-weight:600;border-radius:6px 6px 0 0}.ch .ver{font-weight:400;color:var(--cyan);font:12px var(--mono)}
+.team{font:12px var(--mono);padding:7px 6px}
+.tr{display:grid;grid-template-columns:12px 112px 130px;gap:0 6px;padding:1px 4px;border-radius:3px}
+.tr.vis{background:var(--hl);box-shadow:inset 3px 0 0 var(--accent)}.tr .m{color:var(--muted)}.g{color:var(--green)}.c{color:var(--cyan)}
+.tip{display:inline-block;background:#2A2F38;border:1px solid var(--line2);border-radius:4px;padding:5px 8px;font:12px var(--ui);color:var(--text2);line-height:1.45;white-space:pre-line;max-width:350px}
+.rules{margin:12px 0 0;padding-left:18px;color:#3d4757;font-size:.9rem;line-height:1.55}
+</style>
+</head>
+<body>
+<header>
+  <h1>M2 · config_ui — modèle et effort de Claude par défaut (#451) <span style="font-weight:400;color:#5b6677">(v8.4.0 · maquette retenue : A — Deux listes, effectif sur la ligne leader)</span></h1>
+  <p class="sub">Version retenue au GATE 2 (2026-12-24), sans commentaire. Priorité validée (P4) : options de claude &gt; surcharge du projet &gt; <code>.claude/settings.json</code> du projet &gt; Mes paramètres &gt; rien. Mode poste et mode serveur.</p>
+</header>
+<main>
+<section class="panel act" data-proposition="A"><p class="parti"><b>Parti pris retenu — A — Deux listes, effectif sur la ligne leader :</b> deux listes fermées (table <code>modelefforts.go</code> déjà utilisée par #250), entrée « Défaut de Claude Code » en tête côté compte, « Hérité du compte (…) » côté projet. La valeur effective et sa source sont écrites sous les champs du projet <b>et</b> portées par la ligne <b>leader</b> de la carte Team (infobulle : source). + rien de nouveau à apprendre, valeur visible sans ouvrir les réglages ; − deux contrôles là où #250 n'en a qu'un.</p>
+<div class="stage"><h3>Mes paramètres › Launcher — défaut du compte</h3><div class="cols"><div class="win"><div class="wh">Mes paramètres <span class="d">› Launcher</span></div><div class="wb">
+<div class="f"><label>Options de claude</label><span class="inp">--dangerously-skip-permissions</span><span class="pill">sessions claude</span></div>
+<div class="f"><label>Modèle par défaut</label><span class="sel">opus</span><span class="pill" title="Rouvrir le projet pour appliquer (un projet ouvert n'est pas modifié à chaud)">réouverture du projet</span></div>
+<div class="f"><label>Effort par défaut</label><span class="sel">xhigh</span><span class="pill" title="Rouvrir le projet pour appliquer (un projet ouvert n'est pas modifié à chaud)">réouverture du projet</span></div>
+<div class="hint">Appliqués au lancement des projets (teamleader). « Défaut de Claude Code » : rien n'est imposé. Un <code>--model</code> / <code>--effort</code> écrit dans les options de claude l'emporte.</div>
+<div class="f"><label>Désactiver la souris</label><span class="inp">☐</span><span class="pill">sessions claude</span></div>
+</div></div><div><div class="menu"><div class="t">Modèle</div><div>Défaut de Claude Code</div><div class="s">opus</div><div>sonnet</div><div>haiku</div><div>fable</div></div> <div class="menu"><div class="t">Effort</div><div>Défaut de Claude Code</div><div>low</div><div>medium</div><div>high</div><div class="s">xhigh</div><div>max</div></div></div></div>
+<h3>Réglages du projet — surcharge</h3><div class="cols"><div class="win"><div class="wh">Réglages du projet <span class="d">· perso/claude-launcher</span></div><div class="wb">
+<div class="f"><label>Couleur</label><span class="inp">■ bleu</span><span class="pill">immédiat</span></div>
+<div class="f"><label>Organisation</label><span class="sel">leader à gauche</span><span class="pill">immédiat</span></div>
+<div class="f"><label>Modèle</label><span class="sel">sonnet</span><span class="pill" title="Rouvrir le projet pour appliquer (un projet ouvert n'est pas modifié à chaud)">réouverture du projet</span></div>
+<div class="f"><label>Effort</label><span class="sel">Hérité du compte (xhigh)</span><span class="pill" title="Rouvrir le projet pour appliquer (un projet ouvert n'est pas modifié à chaud)">réouverture du projet</span></div>
+<div class="eff">Effectif au prochain lancement : <b>sonnet · xhigh</b> — modèle : <i>ce projet</i>, effort : <i>Mes paramètres</i></div>
+<div class="f"><label>Jeton claude</label><span class="inp">••••••••••••</span><span class="pill">réouverture du projet</span></div>
+</div></div><div class="menu"><div class="t">Modèle — ce projet</div><div>Hérité du compte (opus)</div><div>Défaut de Claude Code</div><div>opus</div><div class="s">sonnet</div><div>haiku</div><div>fable</div></div></div>
+<h3>Valeur effective — carte Team</h3><div class="cols"><div class="card"><div class="ch">Team <span class="ver">· 3 · tpl v6.1.0 · claude 2.1.346</span></div><div class="team">
+<div class="tr vis"><span class="g">●</span><span>leader</span><span class="m">sonnet · xhigh</span></div>
+<div class="tr vis"><span>●</span><span>dev-backend</span><span class="m">sonnet · high</span></div>
+<div class="tr"><span>●</span><span>qa</span><span class="m">sonnet · med</span></div></div></div><div class="tip">leader — actif
+modèle sonnet (ce projet) · effort xhigh (Mes paramètres)
+claude 2.1.346</div></div></div>
+<ul class="rules"><li>Ordre de priorité proposé (point P du plan) : <code>--model</code>/<code>--effort</code> dans les options de claude &gt; surcharge du projet &gt; <code>.claude/settings.json</code> du projet (#250) &gt; Mes paramètres &gt; rien.</li><li>Effort incompatible avec le modèle (table #250) : grisé dans la liste, avec l'infobulle du motif.</li><li>Pastille d'effet « réouverture du projet » (règle config_ui) ; un projet ouvert n'est pas modifié à chaud.</li></ul></section>
+</main>
+</body>
+</html>

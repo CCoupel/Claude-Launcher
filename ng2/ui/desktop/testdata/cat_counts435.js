@@ -27,8 +27,8 @@ const base = {
 const ctx = new Proxy(base, { has: () => true, get: (t, k) => (k in t ? t[k] : (typeof k === 'symbol' ? undefined : stub())), set: (t, k, v) => { t[k] = v; return true; } });
 vm.createContext(ctx);
 let ko = 0; const check = (n, f) => { try { f(); } catch (e) { ko++; console.log('KO', n, '—', e.message.split('\n')[0]); } };
-let renderTree, catCounts;
-try { ({ renderTree, catCounts } = vm.runInContext('(function () {\n' + grab('treeRowsOf') + grab('catCounts') + grab('renderTree') + 'return { renderTree, catCounts };\n})()', ctx)); } catch (e) { console.log('KO chargement —', e.message.split('\n')[0]); process.exit(1); }
+let renderTree, catCounts, unlistedView;
+try { ({ renderTree, catCounts, unlistedView } = vm.runInContext('(function () {\n' + grab('treeRowsOf') + grab('catCounts') + grab('unlistedView') + grab('renderTree') + 'return { renderTree, catCounts, unlistedView };\n})()', ctx)); } catch (e) { console.log('KO chargement —', e.message.split('\n')[0]); process.exit(1); }
 const P = (path, depth, open) => ({ kind: 'project', name: path.split('/').pop(), path, depth, open: !!open });
 const C = (path, depth) => ({ kind: 'cat', name: path.split('/').pop(), path, depth });
 const ROWS = (openSet) => [
@@ -87,4 +87,55 @@ check('noms spéciaux « __proto__ », « constructor », « toString » : compt
   assert.strictEqual(({}).t, undefined); assert.strictEqual(({}).o, undefined); assert.strictEqual(Object.prototype.t, undefined, 'prototype d\'Object pollué');
 });
 check('chemin « __proto__ » seul : pas d\'exception (la catégorie existe avant ses projets)', () => { assert.doesNotThrow(() => catCounts([C('__proto__', 0), P('__proto__/p', 1, true)])); });
+// #463 : le décompte suit `running` (même ensemble que limits.running) ; un projet démarré mais non ouvert compte ; sans `running` : repli sur `open`
+check('#463 : projet démarré non ouvert (running:true, open:false) compté dans sa catégorie', () => {
+  const rows = [{ kind: 'root', name: 'k', path: 'k', depth: 0 }, C('k/claude', 1), { kind: 'project', name: 'a', path: 'k/claude/a', depth: 2, open: true, running: true }, { kind: 'project', name: 'b', path: 'k/claude/b', depth: 2, open: false, running: true }, C('k/infra', 1), { kind: 'project', name: 'c', path: 'k/infra/c', depth: 2, open: false, running: true }];
+  const c = catCounts(rows); assert.strictEqual(JSON.stringify([c['k/claude'], c['k/infra']]), JSON.stringify([{ o: 2, t: 2 }, { o: 1, t: 1 }]));
+  assert.strictEqual(c['k/claude'].o + c['k/infra'].o, rows.filter((r) => r.running).length, 'total = somme des catégories');
+});
+check('#463 : running:false même si open (non compté), repli sur open sans champ running', () => {
+  const rows = [C('k/x', 0), { kind: 'project', name: 'a', path: 'k/x/a', depth: 1, open: true, running: false }, { kind: 'project', name: 'b', path: 'k/x/b', depth: 1, open: true }];
+  assert.strictEqual(JSON.stringify(catCounts(rows)['k/x']), JSON.stringify({ o: 1, t: 2 }));
+});
+// #463 « Hors liste » : la somme des lignes = total « en marche » dans tous les cas
+const unl = () => find(tree, (n) => /\bunlisted\b/.test(n.className || ''));
+check('#463 : limits.unlisted = 0 ou absent → aucune ligne « Hors liste »', () => { for (const l of [undefined, {}, { unlisted: 0 }]) { base.S.snap = { rows: ROWS(new Set()), limits: l }; renderTree(); assert.strictEqual(unl().length, 0); } });
+check('#463 : limits.unlisted = 2 → ligne « Hors liste (2/2) », même style que les catégories, non sélectionnable', () => {
+  base.S.snap = { rows: ROWS(new Set()), limits: { running: 2, maxRunning: 5, unlisted: 2 } }; renderTree();
+  const u = unl(); assert.strictEqual(u.length, 1); assert.ok(/\bcat\b/.test(u[0].className)); assert.strictEqual(u[0].dataset.path, undefined);
+  assert.strictEqual(u[0].text().trim(), 'Hors liste (2/2)');
+});
+check('#463 : total = Σ rows[].running + limits.unlisted', () => {
+  const rows = [{ kind: 'root', name: 'k', path: 'k', depth: 0 }, C('k/a', 1), { kind: 'project', name: 'x', path: 'k/a/x', depth: 2, open: false, running: true }, { kind: 'project', name: 'y', path: 'k/a/y', depth: 2, open: true, running: true }];
+  const limits = { running: 3, unlisted: 1 };
+  const sum = Object.values(catCounts(rows)).reduce((t, c) => t + c.o, 0) + unlistedView(limits).n;
+  assert.strictEqual(sum, limits.running);
+});
+// #463 « Hors liste » (test-writer) : cas complémentaires
+check('#463 : unlistedView — absent, 0, négatif, NaN, texte : null ; nombre valide : { n, text } (entier, « (n/n) »)', () => {
+  for (const l of [undefined, null, {}, { unlisted: 0 }, { unlisted: -3 }, { unlisted: NaN }, { unlisted: 'x' }, { unlisted: null }]) assert.strictEqual(unlistedView(l), null, JSON.stringify(l));
+  assert.strictEqual(JSON.stringify(unlistedView({ unlisted: 3 })), JSON.stringify({ n: 3, text: ' (3/3)' }));
+  assert.strictEqual(unlistedView({ unlisted: 2.7 }).n, 2, 'entier');
+  assert.strictEqual(unlistedView({ unlisted: '4' }).n, 4);
+});
+check('#463 : filtre actif → ligne « Hors liste » masquée ; filtre vidé → de retour', () => {
+  base.S.snap = { rows: ROWS(new Set()), limits: { unlisted: 2 } }; base.S.filter = 'alpha'; renderTree(); assert.strictEqual(unl().length, 0, 'visible sous filtre');
+  base.S.filter = ''; renderTree(); assert.strictEqual(unl().length, 1);
+});
+check('#463 : la ligne « Hors liste » est la dernière de l\'arbre, sans chemin ni chevron actif, avec son infobulle', () => {
+  base.S.snap = { rows: ROWS(new Set(['p1'])), limits: { unlisted: 1 } }; renderTree();
+  const u = unl()[0]; assert.strictEqual(tree.children[tree.children.length - 1], u, 'dernière ligne');
+  assert.strictEqual(u.dataset.path, undefined); assert.ok(find(u, (n) => /\bchev\b/.test(n.className) && /\bnone\b/.test(n.className)).length === 1, 'chevron inactif');
+  const ct = find(u, (n) => /\bcatcount\b/.test(n.className || ''))[0];
+  assert.strictEqual(ct.title, 'projets démarrés ou réservés sans ligne dans l\'arbre (non découverts ou backend illisible)');
+  assert.strictEqual(u.children.find((x) => x.className === 'name').text(), 'Hors liste');
+});
+check('#463 : « Hors liste » ne change pas le compteur des catégories ni leur nombre', () => {
+  base.S.snap = { rows: ROWS(new Set(['p1'])), limits: { unlisted: 5 } }; renderTree();
+  assert.strictEqual(counter('alpha'), '(1/3)'); assert.strictEqual(find(tree, (n) => /\bcatcount\b/.test(n.className || '')).length, 6, '5 catégories + Hors liste');
+});
+check('#463 : mode poste (lignes sans champ running) : catCounts retombe sur open, total = Σ open', () => {
+  const rows = [C('h/x', 0), P('h/x/a', 1, true), P('h/x/b', 1, false), C('h/y', 0), P('h/y/c', 1, true)];
+  const c = catCounts(rows); assert.strictEqual(c['h/x'].o + c['h/y'].o, 2);
+});
 if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
