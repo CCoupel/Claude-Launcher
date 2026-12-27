@@ -1328,7 +1328,7 @@ function stClaudeDefaultsBox() {
   save.id = 'stclaudedef-save'; save.disabled = !docChanges('conf').length;
   box.save = save;
   const r = D.res, st = el('span', r && r.saved ? 't-green' : 'dim', r && r.saved ? '✓ Enregistré · rouvrir le projet pour appliquer' : 'effet : réouverture du projet');
-  const bar = el('div', 'stbar'); bar.append(save, st);
+  const bar = el('div', 'stbar'); bar.append(save, st, stBtn('Voir dans Launcher › Claude Code', () => { stKeepClear(); ST.page = 'launcher'; ST.test = null; stRender(); }), el('span', 'dim', 'Par projet : Réglages du projet › Affichage.'));
   const body = el('div'); body.append(stForm([['Modèle', mf, mx.help || ''], ['Effort', ef, ex.help || '']]), effNote, bar);
   return box(body);
 }
