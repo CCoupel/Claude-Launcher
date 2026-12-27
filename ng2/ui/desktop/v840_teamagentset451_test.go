@@ -7,6 +7,9 @@ package desktop
 // reveal227_test.go.
 
 import (
+	"time"
+
+	"claude-launcher-ng2/core"
 	"os"
 	"strings"
 	"testing"
@@ -72,5 +75,47 @@ func TestTeamAgentSetWebDistantConfinement451(t *testing.T) {
 	_, out := post227(t, srv, host, sess, "teamAgentSet", set250(proj, "dev-backend", "model", "haiku", "effort", "max"))
 	if r := result227(out); r["ok"] == true && !strings.Contains(string(out), "haiku") {
 		t.Errorf("effort incompatible : %s", out)
+	}
+}
+
+// Fenêtre d'invalidation (revue LOT-5 c3) : la découverte EN CACHE est fraîche mais ne contient pas (encore) le projet du poste — teamAgentSet doit se fier au dossier
+// (hostProjectDir), pas au cache : aucun « projet introuvable » intermittent.
+func TestTeamAgentSetHostCacheVideEcrit451(t *testing.T) {
+	a, _, proj := fix250(t)
+	srv, w := web227(t, a, "", false)
+	host := "192.168.1.50:8765"
+	sess := sess227(t, srv, host)
+	if sess == nil {
+		t.Fatal("session non obtenue")
+	}
+	u := w.space(core.StationIdentity(), "")
+	u.discover(true) // charge le backend « host »
+	u.proj.mu.Lock()
+	u.proj.disc[core.HostBackendName] = &userDisc{at: time.Now(), loaded: true} // fraîche, sans projet
+	u.proj.mu.Unlock()
+	_, out := post227(t, srv, host, sess, "teamAgentSet", set250(proj, "dev-backend", "model", "haiku"))
+	if r := result227(out); r["ok"] != true {
+		t.Fatalf("teamAgentSet avec cache de découverte vide : %s", out)
+	}
+	if got := read250(t, companion250(proj, "dev-backend")); got != "---\nmodel: haiku\n---\n" {
+		t.Errorf("compagnon %q", got)
+	}
+}
+
+// Côté serveur : un type de teammate hors registre (« claude ») est refusé par teamAgentSet, rien n'est écrit.
+func TestTeamAgentSetTypeHorsRegistreRefuse451(t *testing.T) {
+	a, _, proj := fix250(t)
+	srv, _ := web227(t, a, "", false)
+	host := "192.168.1.50:8765"
+	sess := sess227(t, srv, host)
+	if sess == nil {
+		t.Fatal("session non obtenue")
+	}
+	_, out := post227(t, srv, host, sess, "teamAgentSet", set250(proj, "claude", "model", "haiku"))
+	if r := result227(out); r["ok"] == true {
+		t.Fatalf("agent hors registre accepté : %s", out)
+	}
+	if _, err := os.Stat(companion250(proj, "claude")); err == nil {
+		t.Error("compagnon créé pour un agent hors registre")
 	}
 }

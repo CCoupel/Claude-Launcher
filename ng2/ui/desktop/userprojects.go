@@ -1997,7 +1997,14 @@ func (u *userSpace) teamAgentSetUser(client string, a userProjArgs, raw json.Raw
 	if err != nil {
 		return refusal("path", "invalid", err.Error()), nil
 	}
-	e, p, _, found, ferr := u.findProjectAny(a.Path) // backend local « host » compris : méthode commune à tous les backends
+	e, p, _, found, ferr := u.findProjectAny(a.Path)                // backend local « host » compris : méthode commune à tous les backends
+	if ferr == nil && !found && p.Backend == core.HostBackendName { // projet du poste : le dossier fait foi, pas la découverte en cache (fenêtre d'invalidation → « projet introuvable » intermittent)
+		if dir, isHost := u.hostProjectDir(p.Backend, cat, name); isHost {
+			if st, serr := os.Stat(dir); serr == nil && st.IsDir() {
+				found = true
+			}
+		}
+	}
 	if ferr != nil || !found {
 		return refusal("path", "invalid", "projet introuvable"), nil
 	}

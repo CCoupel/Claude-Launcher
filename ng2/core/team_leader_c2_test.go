@@ -1,7 +1,9 @@
 package core
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -33,11 +35,36 @@ func TestLeaderHorsRegistreReglable451(t *testing.T) {
 
 func TestSetOverrideLeaderHorsRegistre451(t *testing.T) {
 	proj := nodirProj(t)
-	r := c250MustSet(t, proj, "teamleader", s250("opus"), nil)
+	r := c250MustSet(t, proj, "teamleader", s250("opus"), s250("high"))
 	if r["ok"] != true {
 		t.Fatalf("%v", r)
 	}
-	if !c250Exists(filepath.Join(proj, ".claude", "settings.json")) && !c250Exists(c250Companion(proj, "teamleader")) {
-		t.Error("ni settings.json ni compagnon écrits")
+	comp, err := os.ReadFile(c250Companion(proj, "teamleader"))
+	if err != nil {
+		t.Fatalf("compagnon teamleader.md non écrit : %v", err)
+	}
+	if m, e := frontKeysOf(comp); m != "opus" || e != "high" {
+		t.Errorf("compagnon : model=%q effort=%q, attendu opus/high", m, e)
+	}
+	sj, err := os.ReadFile(filepath.Join(proj, ".claude", "settings.json"))
+	if err != nil {
+		t.Fatalf("settings.json non écrit : %v", err)
+	}
+	if !strings.Contains(string(sj), `"model"`) || !strings.Contains(string(sj), "opus") {
+		t.Errorf("settings.json sans model opus : %s", sj)
+	}
+}
+
+// Un type de teammate hors registre (« claude », « general-purpose ») : refus, aucune écriture.
+func TestSetOverrideTypeHorsRegistreRefuse451(t *testing.T) {
+	proj := nodirProj(t)
+	before := snapshot250(t, proj)
+	for _, a := range []string{"claude", "general-purpose", "teammate-idle"} {
+		if _, err := c250Set(t, proj, a, s250("opus"), nil); err == nil {
+			t.Errorf("%s : refus attendu", a)
+		}
+	}
+	if d := diff250(before, snapshot250(t, proj)); d != "" {
+		t.Errorf("fichiers écrits malgré le refus : %s", d)
 	}
 }
