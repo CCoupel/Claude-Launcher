@@ -529,7 +529,11 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 		}
 		if t.Resume != nil { // reprise de la dernière conversation (lue dans CE conteneur, déjà en marche) selon les règles de l'utilisateur
 			r, rok, _ := e.UserLastSession(obj, dir)
-			start = []byte(UserStartCommandResume(cat, name, t.Resume.ClaudeOptions, *t.Resume, r, rok))
+			opts := t.Resume.ClaudeOptions
+			if t.LaunchArgs != nil {
+				opts += t.LaunchArgs()
+			}
+			start = []byte(UserStartCommandResume(cat, name, opts, *t.Resume, r, rok))
 		}
 		snotes, serr := e.userNewSessionWithEnv(obj, out, tok, t.SessionEnv, image, "new-session", "-d", "-s", CtrSession, "-x", fmt.Sprint(w), "-y", fmt.Sprint(h), "-c", dir)
 		raced := false

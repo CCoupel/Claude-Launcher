@@ -3,6 +3,8 @@ package desktop
 import (
 	"claude-launcher-ng2/internal/tun"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -130,7 +132,8 @@ func (a *App) readTeamHead(path string) ([]TeamRow, *core.TeamHead) {
 	}
 	ti := core.ReadTplInfo(path)
 	lines, head := core.ApplyTeamHead(ti.Apply(lines), ti.Target)
-	head.HideIdle = a.conf().HideIdleOf(path) // état du masquage du projet : carte TEAM (#188, #209)
+	head.HideIdle = a.conf().HideIdleOf(path)  // état du masquage du projet : carte TEAM (#188, #209)
+	head.Launch = launchOfPath(a.conf(), path) // valeur effective du lancement du leader et sa source (#451)
 	rows := teamRows(lines)
 	teamCache.Lock()
 	teamCache.m[path] = teamEntry{time.Now(), rows, head}
@@ -273,4 +276,11 @@ func forcedOf(forced bool) string {
 		return "visible"
 	}
 	return ""
+}
+
+// launchOfPath : EffectiveLaunch d'un projet du poste (settings.json lu sur le disque).
+func launchOfPath(cfg core.Config, path string) *core.Launch {
+	sj, _ := os.ReadFile(filepath.Join(path, ".claude", "settings.json"))
+	l := core.EffectiveLaunch(cfg, path, sj, cfg.ClaudeOptions)
+	return &l
 }

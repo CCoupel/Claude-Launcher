@@ -581,7 +581,18 @@ func (u *userSpace) userOpenIO(backend, cat, nm string, io core.CtrOpenIO) (core
 	ct, ctNotes := u.claudeForOpenProject(backend, cat, nm)
 	ghNotes = append(ghNotes, ctNotes...)
 	ucfg := u.config() // la configuration de SON espace, jamais celle de l'admin (§7 bis)
-	io.Start = func() []byte { return []byte(core.UserStartCommandWith(cat, nm, ucfg.ClaudeOptions)) }
+	// modèle et effort (#451) : la priorité (options > projet > settings.json > compte) est calculée à l'ouverture, settings.json lu par le compagnon ; --model / --effort seulement pour les sources projet et compte
+	id := core.UserProjectID(backend, cat, nm)
+	io.LaunchArgs = func() string {
+		c := u.config()
+		var sj []byte
+		if e, p, _, found, err := u.findProjectAny(id); err == nil && found {
+			sj = u.settingsJSONOf(p.Backend, e, cat, nm)
+		}
+		c.ClaudeOptions = ucfg.ClaudeOptions
+		return c.LaunchArgsWith(id, sj)
+	}
+	io.Start = func() []byte { return []byte(core.UserStartCommandWith(cat, nm, ucfg.ClaudeOptions+io.LaunchArgs())) }
 	io.SessionEnv = append(ucfg.UserSessionEnv(), core.UserBrowserSessionEnv(u.loginName(), cat, nm)...) // + où lire les fichiers du projet (#284, parité avec l'admin)
 	io.Resume = &ucfg
 	io.GithubToken, io.ClaudeToken = gh, ct

@@ -533,6 +533,12 @@ func moveDest(env MoveEnv, path string, t MoveTarget) MoveDest {
 		if cfg.ProjectHideIdle[oldName] != "" {
 			keys = append(keys, "PROJECT_HIDE_IDLE")
 		}
+		if cfg.ProjectModels[oldName] != "" {
+			keys = append(keys, "PROJECT_MODELS")
+		}
+		if cfg.ProjectEfforts[oldName] != "" {
+			keys = append(keys, "PROJECT_EFFORTS")
+		}
 		if len(keys) > 0 {
 			im := MoveImpact{What: MoveStepConf, Keys: keys}
 			// la clé est le NOM du dossier : deux projets de même nom dans des catégories différentes la partagent
@@ -1299,7 +1305,7 @@ func moveConf(from, to string) error {
 	vals := []struct {
 		set   func(src, name, v string) (string, error)
 		value string
-	}{{SetProjectColor, cfg.ProjectColors[oldName]}, {SetProjectLayout, cfg.ProjectLayouts[oldName]}, {SetProjectHideIdle, cfg.ProjectHideIdle[oldName]}}
+	}{{SetProjectColor, cfg.ProjectColors[oldName]}, {SetProjectLayout, cfg.ProjectLayouts[oldName]}, {SetProjectHideIdle, cfg.ProjectHideIdle[oldName]}, {SetProjectModel, cfg.ProjectModels[oldName]}, {SetProjectEffort, cfg.ProjectEfforts[oldName]}}
 	anyVal := false
 	for _, v := range vals {
 		anyVal = anyVal || v.value != ""

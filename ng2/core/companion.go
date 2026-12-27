@@ -33,6 +33,37 @@ type AgentOverrideResult struct {
 	Msg            string           `json:"msg,omitempty"`
 	Timeout        bool             `json:"timeout,omitempty"`
 	Partial        string           `json:"partial,omitempty"`
+	// Masked : teamleader seulement (#451 P7) — source prioritaire sur settings.json au lancement (« options » | « project » | « »), par réglage ; nil pour les autres agents
+	Masked *LaunchMasked `json:"masked,omitempty"`
+}
+
+// LaunchMasked : sources qui masquent ce que teamAgentSet écrit dans settings.json du teamleader.
+type LaunchMasked struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
+// MaskNote : texte de la note « masqué par … » ("" si rien n'est masqué).
+func (m LaunchMasked) MaskNote() string {
+	name := func(s string) string {
+		switch s {
+		case LaunchSrcProject:
+			return "surcharge du projet"
+		case LaunchSrcOptions:
+			return "options de claude"
+		}
+		return ""
+	}
+	if m.Model != "" && m.Model == m.Effort || m.Model != "" && m.Effort == "" {
+		return "masqué par : " + name(m.Model)
+	}
+	if m.Effort != "" && m.Model == "" {
+		return "masqué par : " + name(m.Effort)
+	}
+	if m.Model != "" && m.Effort != "" {
+		return "modèle masqué par : " + name(m.Model) + " ; effort masqué par : " + name(m.Effort)
+	}
+	return ""
 }
 
 // SettingsWritten : valeurs écrites dans settings.json (teamleader).

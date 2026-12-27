@@ -17,10 +17,10 @@ import (
 // Stockage : users/<uid>/config.json › conf (clés de config.conf, valeurs typées) et users/<uid>/env.yaml. Rien n'est jamais écrit dans le config.conf
 // ni l'env.yaml de l'admin, et aucun bash n'est lancé : les valeurs sont contrôlées par le validateur de confmodel puis lues par Go.
 
-// userConfKeyList : les 17 clés admises (liste blanche). Tout le reste de config.conf est réservé à l'administrateur.
+// userConfKeyList : les 19 clés admises (liste blanche). Tout le reste de config.conf est réservé à l'administrateur.
 var userConfKeyList = []string{
 	"LAYOUT_MODE", "LAYOUT_LEFT_LEADER_PCT",
-	"CLAUDE_OPTIONS", "CLAUDE_DISABLE_MOUSE", "CLAUDE_EXPERIMENTAL_TEAMS", "EXTRA_ENVS",
+	"CLAUDE_OPTIONS", "CLAUDE_MODEL", "CLAUDE_EFFORT", "CLAUDE_DISABLE_MOUSE", "CLAUDE_EXPERIMENTAL_TEAMS", "EXTRA_ENVS",
 	"RESUME_MODE", "RESUME_MAX_AGE_H",
 	"ATTENTION_NOTIFY", "TEAM_HIDE_IDLE_ENABLED", "TEAM_HIDE_IDLE", "LAYOUT_2ROW_LEADER_PCT", "LAYOUT_3ROW_LEADER_NUM", "LAYOUT_3ROW_MID_NUM", "LAYOUT_3ROW_DEN",
 	"CTR_STOP_ON_EXIT", "USAGE_REFRESH_SEC",
@@ -345,7 +345,7 @@ var UserPalette = []string{"17", "52", "22", "53", "58", "23", "54", "238", "18"
 // DefaultUserConfig : les défauts de la plateforme (ceux de LoadConfig) sans aucune lecture du config.conf de l'admin.
 func DefaultUserConfig() Config {
 	return Config{AttentionNotify: true, UsageRefreshSec: MinUserUsageRefreshSec, ShareWriteTimeoutSec: 10,
-		ProjectColors: map[string]string{}, ProjectLayouts: map[string]string{}, ProjectHideIdle: map[string]string{},
+		ProjectColors: map[string]string{}, ProjectLayouts: map[string]string{}, ProjectHideIdle: map[string]string{}, ProjectModels: map[string]string{}, ProjectEfforts: map[string]string{},
 		LayoutMode: LayoutTop, LayoutLeftLeaderPct: 46, Layout2RowLeaderPct: 50, Layout3RowLeaderNum: 3, Layout3RowMidNum: 2, Layout3RowDen: 7,
 		BrightenStep: 1, DarkenStep: 1, TeamHideIdle: 30, ResumeMode: "ask", ResumeMaxAgeH: 24,
 		DisableMouse: true, ExpTeams: true, Palette: append([]string(nil), UserPalette...)}
@@ -377,6 +377,12 @@ func (s Identity) UserConfig() Config {
 	}
 	if o, ok := conf["CLAUDE_OPTIONS"].(string); ok {
 		cfg.ClaudeOptions = o
+	}
+	if m, ok := conf["CLAUDE_MODEL"].(string); ok {
+		cfg.ClaudeModel = validLaunchValue(Models, m)
+	}
+	if e, ok := conf["CLAUDE_EFFORT"].(string); ok {
+		cfg.ClaudeEffort = validLaunchValue(Efforts, e)
 	}
 	if e, ok := conf["EXTRA_ENVS"].([]string); ok {
 		cfg.ExtraEnvs = e

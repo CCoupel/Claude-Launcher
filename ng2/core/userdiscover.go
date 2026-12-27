@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -164,6 +165,9 @@ type ProjectMeta struct {
 	Color    string `json:"color,omitempty"`    // indice 0..255
 	Layout   string `json:"layout,omitempty"`   // top | left
 	HideIdle string `json:"hideIdle,omitempty"` // auto | none
+	// modèle et effort de claude du projet (#451) : valeur de Models / Efforts ; vides = hérite du compte
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
 	// cause du dernier arrêt sur échec d'environnement (#309) ; nil = aucune
 	Fail *ProjectFail `json:"fail,omitempty"`
 	// valeurs propres de ressources du projet (#438, niveau J) ; nil = projet non classé (créé avant la v8.2.4), {"v":1} = hérite de tout
@@ -177,7 +181,8 @@ func (m ProjectMeta) validDisplay() bool {
 			return false
 		}
 	}
-	return (m.Layout == "" || ValidLayout(m.Layout)) && (m.HideIdle == "" || ValidHideIdle(m.HideIdle))
+	return (m.Layout == "" || ValidLayout(m.Layout)) && (m.HideIdle == "" || ValidHideIdle(m.HideIdle)) &&
+		(m.Model == "" || slices.Contains(Models, m.Model)) && (m.Effort == "" || slices.Contains(Efforts, m.Effort))
 }
 
 // UserMeta : ancien nom.

@@ -26,10 +26,10 @@ func set281(key string, v any) ConfigChange {
 	return ConfigChange{Op: "set", At: []string{key}, Value: v}
 }
 
-// C1 : la liste blanche compte 17 clés ; toute autre est refusée nommément et rien n'est écrit.
+// C1 : la liste blanche compte 19 clés ; toute autre est refusée nommément et rien n'est écrit.
 func TestUserConfListeBlanche281(t *testing.T) {
-	if len(userConfKeyList) != 17 {
-		t.Fatalf("%d clés, attendu 17", len(userConfKeyList))
+	if len(userConfKeyList) != 19 {
+		t.Fatalf("%d clés, attendu 19", len(userConfKeyList))
 	}
 	sp := confSpace281(t)
 	for _, k := range []string{"GITHUB_DIR", "GITHUB_DIRS", "SHARE_WRITE_TIMEOUT", "CLAUDE_CONFIG_DIR", "GITHUB_TOKEN", "PANE_ACTIVE_BRIGHTEN_STEP", "COLOR_PALETTE", "INCONNUE"} {
@@ -119,7 +119,7 @@ func TestUserConfModeleFiltre281(t *testing.T) {
 		}
 		n++
 	}
-	if n != 17 {
+	if n != 19 {
 		t.Errorf("%d réglages, attendu 17", n)
 	}
 	for _, g := range m.Groups {

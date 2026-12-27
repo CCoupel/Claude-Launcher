@@ -820,14 +820,14 @@ func PurgeLocalProjectEntries(roots []string, proj string) error {
 	name := filepath.Base(proj)
 	if len(sharedConfKey(roots, name, proj)) == 0 {
 		cfg := LoadConfig()
-		if cfg.ProjectColors[name] != "" || cfg.ProjectLayouts[name] != "" || cfg.ProjectHideIdle[name] != "" {
+		if cfg.ProjectColors[name] != "" || cfg.ProjectLayouts[name] != "" || cfg.ProjectHideIdle[name] != "" || cfg.ProjectModels[name] != "" || cfg.ProjectEfforts[name] != "" {
 			path := ConfigPath()
 			b, err := os.ReadFile(path)
 			if err == nil {
 				var st os.FileInfo
 				if st, err = os.Stat(path); err == nil {
 					out := string(b)
-					for _, set := range []func(src, name, v string) (string, error){SetProjectColor, SetProjectLayout, SetProjectHideIdle} {
+					for _, set := range []func(src, name, v string) (string, error){SetProjectColor, SetProjectLayout, SetProjectHideIdle, SetProjectModel, SetProjectEffort} {
 						if out, err = set(out, name, ""); err != nil {
 							break
 						}
