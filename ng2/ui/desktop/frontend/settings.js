@@ -317,6 +317,7 @@ function stRenderFoot() {
   } else {
     left.appendChild(el('span', 't-green', '✓ valide'));
     if (!ch.length) left.appendChild(el('span', 'dim', ' · aucun changement à enregistrer')); // espace utilisateur : jamais de bouton grisé sans raison affichée
+    if (ST.page === 'defauts' && docChanges('conf').length) left.appendChild(el('span', 't-orange', ' · modèle / effort par défaut modifiés : les enregistrer dans leur boîte (autre fichier : config.conf)')); // #451 : deux documents sur la page
   }
   const txt = el('button', 'btn', 'Éditer en JSON'); txt.onclick = () => stText(ST_KIND[ST.page], (DOCS[docOfPage()] || {}).space);
   const cancel = el('button', 'btn', 'Annuler'); cancel.onclick = () => stClose();
@@ -1306,6 +1307,24 @@ function urRestartBanner(list) {
 // #451 : boîte « Modèle et effort par défaut » de la page Défauts. Édite CLAUDE_MODEL / CLAUDE_EFFORT du COMPTE dans le MÊME document que « Mes paramètres › Launcher »
 // (ST.docs.conf, configModel/configApply config.conf space:"me") : un seul état, les deux écrans lisent et écrivent la même valeur. Entrée vide = « Défaut de Claude Code ».
 // Efforts non acceptés par le modèle choisi : grisés (table #250 de la carte Team ouverte, sinon aucun grisage). Enregistre le document conf (bouton propre : cette page enregistre backends.json).
+// état d'enregistrement d'un document, pour une page qui n'a pas docFoot (Défauts) : succès, conflit de version (recharger / écraser), refus du serveur, erreur réseau
+function stDocStatus(id, idle) {
+  const D = ST.docs[id] || {}, res = D.res, w = el('span', 'stmsg');
+  const probs = (res && res.problems) || [];
+  if (res && res.conflict) {
+    w.append(el('span', 't-orange', 'Le fichier a changé sur le disque depuis son ouverture. '));
+    const rel = el('button', 'btn sm', 'Recharger (perdre mes modifications)'); rel.onclick = async () => { await docLoad(id); stRender(); };
+    const ow = el('button', 'btn sm danger', 'Écraser avec ma version'); ow.onclick = () => { D.mtime = res.mtime; D.res = null; docSave(id); };
+    w.append(rel, ow);
+  } else if (probs.length) {
+    for (const p of probs) w.appendChild(el('div', 'ceprob ' + (p.severity === 'error' ? 't-red' : 't-yellow'), (p.severity === 'error' ? '✗ ' : '⚠ ') + (p.line ? 'ligne ' + p.line + ' : ' : '') + (p.message || '')));
+    if (res && res.saved) w.appendChild(el('span', 't-green', '✓ Enregistré'));
+  } else if (res && res.saved) {
+    w.appendChild(el('span', 't-green', '✓ Enregistré · rouvrir le projet pour appliquer' + (res.warn ? '' : '')));
+    if (res.warn) w.appendChild(el('span', 't-orange', ' ⚠ ' + res.warn));
+  } else w.appendChild(el('span', 'dim', idle || ''));
+  return w;
+}
 function stClaudeDefaultsBox() {
   const D = ST.docs && ST.docs.conf;
   const box = (body, extra) => stBox('Modèle et effort par défaut', body, extra);
@@ -1327,7 +1346,7 @@ function stClaudeDefaultsBox() {
   const save = stBtn('Enregistrer le modèle et l\'effort', () => docSave('conf'));
   save.id = 'stclaudedef-save'; save.disabled = !docChanges('conf').length;
   box.save = save;
-  const r = D.res, st = el('span', r && r.saved ? 't-green' : 'dim', r && r.saved ? '✓ Enregistré · rouvrir le projet pour appliquer' : 'effet : réouverture du projet');
+  const st = stDocStatus('conf', 'effet : réouverture du projet');
   const bar = el('div', 'stbar'); bar.append(save, st, stBtn('Voir dans Launcher › Claude Code', () => { stKeepClear(); ST.page = 'launcher'; ST.test = null; stRender(); }), el('span', 'dim', 'Par projet : Réglages du projet › Affichage.'));
   const body = el('div'); body.append(stForm([['Modèle', mf, mx.help || ''], ['Effort', ef, ex.help || '']]), effNote, bar);
   return box(body);
@@ -1642,7 +1661,8 @@ const docDirty = () => Object.keys(DOCS).some((id) => docChanges(id).length > 0)
 async function docSave(id) {
   const D = ST.docs[id]; const ch = docChanges(id); if (!D || !ch.length) return;
   let r;
-  try { r = await call('configApply', Object.assign(docArgs(id), { path: '', mtime: D.mtime, changes: ch })); } catch (e) { return; }
+  try { r = await call('configApply', Object.assign(docArgs(id), { path: '', mtime: D.mtime, changes: ch })); } catch (e) { D.res = { problems: [{ severity: 'error', message: 'enregistrement impossible : ' + stErrText(e) }] }; stRender(); return; } // jamais un échec muet (#451)
+  if (r && r.ok === false && !r.conflict && !r.invalid) { D.res = { problems: [{ severity: 'error', message: r.msg || 'refusé' }] }; stRender(); return; }
   if (r.conflict) { D.res = { conflict: true, mtime: r.mtime }; stRenderFoot(); return; }
   if (r.invalid) { D.res = { problems: r.problems || [] }; stRenderFoot(); return; }
   const warn = (r.problems || []).filter((p) => p.severity !== 'error');

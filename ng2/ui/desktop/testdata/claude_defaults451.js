@@ -24,8 +24,8 @@ const ctx = {
   whoSpace: ADMIN, adminCaps: () => !!(ctx.whoSpace && ctx.whoSpace.administration), whoUser: { login: 'admin@local' }, call: async () => ({}),
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stPageConf, stClaudeDefaultsBox, DOCS };', ctx);
-const { ST, stPageConf, stClaudeDefaultsBox } = ctx.__t;
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8') + '\nglobalThis.__t = { ST, stPageConf, stClaudeDefaultsBox, DOCS, docSave };', ctx);
+const { ST, stPageConf, stClaudeDefaultsBox, docSave } = ctx.__t;
 
 let ko = 0;
 const check = (name, fn) => { try { fn(); } catch (e) { ko++; console.log('KO', name, '—', e.message); } };
@@ -59,4 +59,18 @@ check('Défauts : modèle absent du serveur (ancien) → pas de boîte ; chargem
   ST.docs = { conf: { loading: true }, plat: mkDoc() }; assert.ok(/Chargement/.test(stClaudeDefaultsBox().text()));
 });
 check('stPageDefaults appelle la boîte', () => { const src = fs.readFileSync(process.argv[2], 'utf8'); const at = src.indexOf('function stPageDefaults('); assert.ok(at >= 0 && src.slice(at, at + 3000).includes('stClaudeDefaultsBox()'), 'boîte non branchée sur la page Défauts'); });
-if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
+// échecs d'enregistrement visibles dans la boîte (page Défauts : pas de docFoot)
+const dirty = () => { const d = mkDoc(); d.d.v.CLAUDE_MODEL = 'opus'; return d; };
+const saveWith = async (impl) => { ctx.whoSpace = ADMIN; ST.docs = { conf: dirty(), plat: mkDoc() }; const old = ctx.call; ctx.call = impl; try { await docSave('conf'); } finally { ctx.call = old; } return stClaudeDefaultsBox().text(); };
+(async () => {
+  const net = await saveWith(async () => { throw new Error('réseau coupé'); });
+  check('erreur réseau : message visible dans la boîte', () => assert.ok(/enregistrement impossible/.test(net) && /réseau coupé/.test(net), net));
+  const refus = await saveWith(async () => ({ ok: false, msg: 'refusé : compte limité' }));
+  check('refus du serveur : message visible', () => assert.ok(/refusé : compte limité/.test(refus), refus));
+  const conf = await saveWith(async () => ({ conflict: true, mtime: 'm2' }));
+  check('conflit de version : « Recharger » et « Écraser » proposés', () => assert.ok(/a changé sur le disque/.test(conf) && /Recharger/.test(conf) && /Écraser/.test(conf), conf));
+  const inv = await saveWith(async () => ({ invalid: true, problems: [{ severity: 'error', message: 'valeur hors liste' }] }));
+  check('refus de validation : problèmes listés', () => assert.ok(/valeur hors liste/.test(inv), inv));
+  check('conf modifié : le pied de la page Défauts le dit', () => { const src = fs.readFileSync(process.argv[2], 'utf8'); assert.ok(/ST\.page === 'defauts' && docChanges\('conf'\)\.length/.test(src)); });
+  if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
+})();
