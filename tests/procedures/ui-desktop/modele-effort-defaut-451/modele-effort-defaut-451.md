@@ -1,7 +1,7 @@
 # Procedure de Test — Modele et effort de Claude par defaut ; reglage des teammates en acces web ; decompte « en marche » (#451, T15, #463)
 
 **Version** : 8.4.0
-**Date** : 2026-12-27 (cycle 2 : S4, S4b, S7 reecrits)
+**Date** : 2026-12-27 (cycle 2 passe 2 : S6, S6b, S7, S7b reecrits ; S4, S4b, S5, S8 a S10 OK en 8.4.0.8)
 **Testeur** : QA (AUTO/AGENT) ; utilisateur (HUMAIN)
 
 Reference : `contracts/desktop-dispatch.md` « v8.4.0 — modele et effort de Claude par defaut » et « v8.4.0 — reglage modele/effort des teammates en acces web », `contracts/auth.md` §4, maquette retenue M2 A `docs/mockup/v8.4.0/ui/config_ui__modele_effort_defaut.html`.
@@ -90,7 +90,22 @@ Reference : `contracts/desktop-dispatch.md` « v8.4.0 — modele et effort de Cl
 
 ---
 
-### Scenario 6 — Priorite et « masque par »
+### Scenario 6 — Ligne leader : jamais « — · — », cliquable, ecrit (cycle 2, passe 2, 8.4.0.9)
+
+**Execution** : HUMAIN — **Motif** : jugement visuel et compte reel — **Issues** : #451
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Card Team de `toto/qa-v821-tpl` (puis d'un projet avec reglages) : ligne leader | « Defaut de Claude Code » (ou valeur effective + source), **jamais « — · — »** ; cellule cliquable (▾) | | |
+| 2 | Choisir un modele et un effort | Ecrit `settings.json` et le compagnon `teamleader.md` du projet | | |
+| 3 | Rouvrir le projet | Valeur conservee | | |
+| 4 | Choisir « Defaut de Claude Code » | La surcharge est retiree | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 6b — Priorite et « masque par » (OK en 8.4.0.8, rejeu rapide)
 
 **Execution** : HUMAIN — **Motif** : jugement visuel — **Issues** : #451
 
@@ -103,16 +118,29 @@ Reference : `contracts/desktop-dispatch.md` « v8.4.0 — modele et effort de Cl
 
 ---
 
-### Scenario 7 — Teammates regles depuis le navigateur distant (admin puis utilisateur), cycle 2
+### Scenario 7 — Teammates du registre (admin puis utilisateur, coupel.net)
 
-**Execution** : HUMAIN — **Motif** : compte reel (admin et utilisateur sur `coupel.net`) — **Issues** : #451
+**Execution** : HUMAIN — **Motif** : compte reel (admin et utilisateur) — **Issues** : #451
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
-| 1 | Via `https://coupel.net/`, admin : card Team de `toto/qa-v821-tpl` (sans `.claude/agents/`), cellule « modele · effort » de dev-backend, qa, code-reviewer (chevron ▾) : clic → menu → valeur | Menu ouvert, valeur affichee et conservee apres reouverture ; ⟳ si le teammate tourne | | |
-| 2 | Cellule de `cdp` | Non cliquable | | |
+| 1 | Card Team de `toto/qa-v821-tpl` : cellule de dev-backend, qa, code-reviewer (▾) : menu → valeur | Valeur affichee et conservee apres reouverture ; fichier `.claude/agents/<agent>.md` cree (model:/effort:) | | |
+| 2 | Cellule de `cdp` | Non reglable, texte « n'est pas un teammate » | | |
 | 3 | Idem avec un compte utilisateur | Idem | | |
-| 4 | Apres coup (agent) | `.claude/agents/<agent>.md` cree avec seulement `model:` / `effort:` | | |
+
+**Verdict** : [ ] PASS  [ ] FAIL
+
+---
+
+### Scenario 7b — Agent lance hors registre
+
+**Execution** : HUMAIN — **Motif** : action manuelle de spawn dans un vrai claude — **Issues** : #451
+
+| Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
+|-------|--------|-----------------|----------------|------|
+| 1 | Spawner un agent de type « claude » (ou type absent du registre), lire sa cellule | « non reglable : agent lance hors registre (type « claude ») » — **attendu** (le modele vient du spawn) ; ce n'est **pas** « n'est pas un teammate » | | |
+
+Limite connue (pas un echec) : un agent hors registre ne se regle pas depuis la card.
 
 **Verdict** : [ ] PASS  [ ] FAIL
 
