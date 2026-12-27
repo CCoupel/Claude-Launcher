@@ -64,3 +64,39 @@ func TestRunningTotalEqualsRowsPlusUnlisted463(t *testing.T) {
 		t.Errorf("limits.running = %v, lignes running = %d, unlisted = %v : somme différente du total", lim["running"], n, unl)
 	}
 }
+
+// Revue du delta (#463) : withUnlisted ne modifie JAMAIS le LimitsView reçu (le même pointeur est rangé dans limLast et relu par d'autres snapshots) — sous -race,
+// l'ancienne écriture sur le pointeur partagé était signalée.
+func TestWithUnlistedDoesNotMutateSharedLimits463(t *testing.T) {
+	h := ub259Start(t)
+	u := h.u
+	shared := &LimitsView{Projects: 1, MaxProjects: 5, Running: 1, MaxRunning: 5}
+	u.limMu.Lock()
+	u.limLast = shared
+	u.startRes = map[string]int{"d/cat/ghost": 1} // projet réservé sans ligne : unlisted = 1, donc une écriture sur `shared` serait visible
+	u.limMu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			u.limMu.Lock()
+			c := *u.limLast // lecture d'un autre snapshot (limitsView)
+			u.limMu.Unlock()
+			_ = c
+		}
+	}()
+	var got *LimitsView
+	for i := 0; i < 200; i++ {
+		got = u.withUnlisted(shared, nil)
+	}
+	<-done
+	if got == shared {
+		t.Fatal("withUnlisted a rendu le pointeur partagé")
+	}
+	if got.Unlisted != 1 {
+		t.Fatalf("la copie doit porter unlisted = 1 : %+v", got)
+	}
+	if shared.Unlisted != 0 {
+		t.Fatalf("le LimitsView partagé a été modifié : %+v", shared)
+	}
+}

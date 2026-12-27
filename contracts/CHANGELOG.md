@@ -4,7 +4,7 @@
 
 ## [20261227c] — v8.4.0 : `limits.unlisted` (#463)
 
-- **[NEW]** `desktop-dispatch.md` `limits.unlisted` : projets en marche sans ligne dans l'arbre, pour que la somme des catégories (`rows[].running`) + `unlisted` = `limits.running`. Absent si 0 ; rien ne casse.
+- **[NEW]** `desktop-dispatch.md` `limits.unlisted` : projets en marche sans ligne dans l'arbre, pour que la somme des catégories (`rows[].running`) + `unlisted` = `limits.running`. Absent si 0 ; rien ne casse. Libellé client : « Hors liste » (plus « Sans catégorie » : un projet sans catégorie n'existe pas).
 
 ## [20261227b] — v8.4.0 : « Défaut de Claude Code » au niveau du projet (#451)
 

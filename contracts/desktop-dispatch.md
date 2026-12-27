@@ -1856,7 +1856,7 @@ ce launcher). Un projet démarré mais non ouvert (« infra-k8s ») était compt
   que dans le total `limits.running`. **[CHANGED, décision utilisateur]** Un projet sans catégorie ne peut pas exister dans l'arbre d'un espace (identifiant
   `backend/catégorie/nom`, découverte qui exige une catégorie, dossiers du poste à deux niveaux) : aucune catégorie persistée ni fictive. Pour que
   « somme des lignes = total » vaille dans tous les cas, `limits.unlisted` (entier, absent si 0) compte les projets en marche **sans ligne** dans l'arbre
-  (onglet ou démarrage réservé d'un projet pas encore découvert, backend illisible). Le client affiche une ligne « Sans catégorie » = `limits.unlisted`
+  (onglet ou démarrage réservé d'un projet pas encore découvert, backend illisible). Le client affiche une ligne « Hors liste » = `limits.unlisted`
   quand elle est > 0 ; total = Σ catégories (`rows[].running`) + `unlisted`.
 
 ## v8.4.0 — réglages personnels d'un compte admin : paramètre `space` (#450) **[CHANGED]**

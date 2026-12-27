@@ -209,7 +209,19 @@ func limitRefusal(code, msg string, used, max int, running []runningProject) map
 	return m
 }
 
-// setUnlisted : renseigne limits.unlisted — les projets en marche (même ensemble que limits.running) sans ligne `kind:"project"` dans rows (#463).
+// withUnlisted : COPIE de l, avec limits.unlisted renseigné (#463). Jamais d'écriture dans l : limitsView range le même pointeur dans limLast, relu par d'autres
+// snapshots (data race, revue du delta).
+func (u *userSpace) withUnlisted(l *LimitsView, rows []userRow) *LimitsView {
+	if l == nil {
+		return nil
+	}
+	v := *l
+	u.setUnlisted(&v, rows)
+	return &v
+}
+
+// setUnlisted : renseigne l.Unlisted — les projets en marche (même ensemble que limits.running) sans ligne `kind:"project"` dans rows. N'écrire que sur une copie
+// privée (withUnlisted).
 func (u *userSpace) setUnlisted(l *LimitsView, rows []userRow) {
 	if l == nil {
 		return
