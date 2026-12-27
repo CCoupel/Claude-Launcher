@@ -129,6 +129,15 @@ eq('efforts : sans table → les 5 efforts', F.teamEffortsFor(undefined, 'opus')
   eq('leader : sources none → valeur résolue', F.teamCellView(L, false, { model: '', modelSrc: 'none', effort: '', effortSrc: 'none' }).text, 'opus · high');
   eq('leader : sans launch → valeur résolue', F.teamCellView(L, false).text, 'opus · high');
   eq('teammate : launch ignoré', F.teamCellView(row({ model: 'opus', effort: 'high' }), false, { model: 'sonnet', modelSrc: 'project', effort: 'low', effortSrc: 'project' }).text, 'opus · high');
+  // #451 c2 D2 : leader sans aucune valeur → « Défaut de Claude Code », cellule cliquable (editable)
+  const LV = row({ name: 'leader', agent: 'teamleader', model: '', effort: '', modelSrc: 'template', effortSrc: 'template', tplModel: '', tplEffort: '', editable: true });
+  const lv = F.teamCellView(LV, false, { model: '', modelSrc: 'none', effort: '', effortSrc: 'none' });
+  eq('leader sans valeur : « Défaut de Claude Code », pas « — · — »', lv.text, 'Défaut de Claude Code');
+  ok('leader sans valeur : cliquable', lv.clickable === true && lv.locked === false);
+  eq('leader : modèle seul connu', F.teamCellView(row({ name: 'leader', agent: 'teamleader', model: 'opus', effort: '', editable: true }), false).text, 'opus · défaut');
+  eq('teammate sans valeur : tirets inchangés', F.teamCellView(row({ model: '', effort: '' }), false).text, '— · —');
+  ok('menu leader sans template : entrée « Défaut de Claude Code »', F.teamMenuView(LV, TABLE).models[0].label === 'Défaut de Claude Code');
+  ok('non réglable : seul cdp « n\'est pas un teammate »', /pas un teammate/.test(F.teamCellView(row({ editable: false, agent: 'cdp' }), false).tip) && !/pas un teammate/.test(F.teamCellView(row({ editable: false, agent: 'qa' }), false).tip));
   const mf = (l) => F.teamMenuView(L, TABLE, l).foot;
   ok('pied : masqué par la surcharge du projet', mf({ modelSrc: 'project', effortSrc: 'project' }).some((x) => x === 'masqué par : surcharge du projet'), mf({ modelSrc: 'project', effortSrc: 'project' }).join('|'));
   ok('pied : masqué par les options de claude', mf({ modelSrc: 'options', effortSrc: 'none' }).some((x) => /masqué par : modèle — options de claude/.test(x)), mf({ modelSrc: 'options', effortSrc: 'none' }).join('|'));

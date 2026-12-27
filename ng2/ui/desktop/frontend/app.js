@@ -1419,12 +1419,15 @@ function teamCellView(m, denied, launch) {
   const lon = teamLaunchOn(m, launch);
   const shownModel = lon && launch.modelSrc !== 'none' && launch.model ? launch.model : m.model;
   const shownEffort = lon && launch.effortSrc !== 'none' && launch.effort ? launch.effort : m.effort;
-  const text = (shownModel || '—') + ' · ' + (shownEffort || '—') + (nx ? ' ⟳' : '');
+  // ligne leader sans valeur (rien ne fixe model/effort : ni options, ni projet, ni settings.json, ni compte, ni teamleader.md) : « Défaut de Claude Code », jamais « — · — » (M2 A, #451)
+  const lead = m.agent === 'teamleader';
+  const dflt = lead && !shownModel && !shownEffort ? 'Défaut de Claude Code' : '';
+  const text = (dflt || (shownModel || (lead ? 'défaut' : '—')) + ' · ' + (shownEffort || (lead ? 'défaut' : '—'))) + (nx ? ' ⟳' : '');
   const lines = [];
   let clickable = false;
   if (lon) lines.push('Au lancement : modèle ' + (shownModel || '—') + ' (' + (teamLaunchSrcLabel(launch.modelSrc) || '?') + ') · effort ' + (shownEffort || '—') + ' (' + (teamLaunchSrcLabel(launch.effortSrc) || '?') + ')');
   if (denied) lines.push(TEAM_DENIED_TIP);
-  else if (m.editable !== true) lines.push('non réglable : ' + (m.agent ? 'cet agent n\'est pas un teammate' : 'agent lancé hors registre'));
+  else if (m.editable !== true) lines.push('non réglable : ' + (m.agent === 'cdp' ? 'cet agent n\'est pas un teammate' : m.agent ? 'agent absent du registre du projet' : 'agent lancé hors registre'));
   else {
     clickable = true;
     lines.push('Modèle : ' + (m.model || '—') + ' (' + teamSrcLabel(m.modelSrc, m.modelSrc === 'companion' ? file : '') + ') · Effort : ' + (m.effort || '—') + ' (' + teamSrcLabel(m.effortSrc, m.effortSrc === 'companion' ? file : '') + ') — clic : changer');
@@ -1435,7 +1438,7 @@ function teamCellView(m, denied, launch) {
 // contenu du menu : entrées Modèle et Effort (« Défaut (template) » en tête, jamais grisée), note de bas de menu
 function teamMenuView(m, table, launch) {
   const entry = (kind, value, cur, src, tpl, disabled, tip) => ({ kind, value, current: !!cur, tag: value !== 'default' && value === tpl ? 'template = défaut' : '', disabled: !!disabled, tip: tip || '',
-    label: value === 'default' ? 'Défaut (template) — ' + (tpl || '—') : value });
+    label: value === 'default' ? (tpl ? 'Défaut (template) — ' + tpl : 'Défaut de Claude Code') : value });
   const models = [entry('model', 'default', m.modelSrc === 'template', m.modelSrc, m.tplModel)]
     .concat(TEAM_MODELS.map((v) => entry('model', v, m.modelSrc === 'companion' && m.model === v, m.modelSrc, m.tplModel)));
   const ok = teamEffortsFor(table, m.model);
