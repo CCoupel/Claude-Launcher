@@ -189,11 +189,11 @@ func TestAuth172MethodClasses(t *testing.T) {
 			"projectMove", "projectMoveResume", "projectMoveAbort", "categoryCreate", "backendTest", "backendHostScan", "open", "reattach",
 			"refreshProject", "forceClose", "forceCloseConfirm", "close", "closeConfirm", "detach", "refresh", "rescan", "teamToggle",
 			"relayout", "select", "cardsFor", "setPrefs", "setTheme", "dismiss", "alert", "userBackendAdd", "userBackendRemove", "backendCompanionRecreate", "projectPurge", "projectDelete",
-			"githubTokenMode", "githubPatSet", "githubPatDelete", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh", "projectClaudeTokenSet", "projectClaudeTokenDelete", "projectClaudeNoTokenSet", "projectGithubTokenSet", "projectGithubTokenDelete"},
+			"githubTokenMode", "githubPatSet", "githubPatDelete", "claudeTokenSet", "claudeTokenDelete", "claudeUsageRefresh", "projectClaudeTokenSet", "projectClaudeTokenDelete", "projectClaudeNoTokenSet", "projectGithubTokenSet", "projectGithubTokenDelete", "teamAgentSet"},
 		ClassRead: {"init", "clientInfo", "diag", "tools", "newInfo", "projectMoveInfo", "projectDeleteInfo", "envTrustInfo", "projectBases", "projectCategories",
 			"configFiles", "configOpen", "configValidate", "configModel", "backendStates", "userResourcesInfo", "launcherInfo", "backendSecretGet", "githubTokenStatus", "claudeTokenStatus", "projectClaudeTokenStatus", "projectGithubTokenStatus"},
 		ClassTerminal:    {"termInput", "launchInput", "resizePane", "termResize", "termFocus", "termZoom", "termSync"},
-		ClassProxyDenied: {"quit", "webUIOpen", "webUIRegen", "clipboardRead", "clipboardWrite", "teamAgentSet", "secretReveal"},
+		ClassProxyDenied: {"quit", "webUIOpen", "webUIRegen", "clipboardRead", "clipboardWrite", "secretReveal"},
 	}
 	total := 0
 	for class, ms := range want {
@@ -296,7 +296,7 @@ func TestAuth172AccessFor(t *testing.T) {
 	admin, user := &Principal{Login: "a", Role: RoleAdmin}, &Principal{Login: "u", Role: RoleUser}
 	r1 := []string{"configSave:config.conf", "configSave:env.yaml", "configSave:hub", "configApply:config.conf", "configApply:env.yaml", "configApply:hub",
 		"backendSecretSet", "backendSecretDelete", "backendKnownHostsSet", "relaunch", "login"}
-	denied := []string{"quit", "webUIOpen", "webUIRegen", "teamAgentSet", "secretReveal"}
+	denied := []string{"quit", "webUIOpen", "webUIRegen", "secretReveal"} // #451 T15 (P6) : teamAgentSet n'est plus refusé en mode proxy
 	has := func(ai AccessInfo, ms []string) []string {
 		var miss []string
 		for _, m := range ms {

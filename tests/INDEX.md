@@ -313,3 +313,6 @@
 | ng2/core/v840_forcedvis455_test.go | unitaire | core | v8.4.0 LOT-4 : cycle normal → forcé visible → normal, entrée h ignorée et retirée, TeamLine.Forced (#455) | feature | |
 | ng2/ui/desktop/v840_forced455_test.go | unitaire | ui-desktop | v8.4.0 LOT-4 : cards.team[].forced, teamToggle réel (#455) | feature | |
 | ng2/ui/tmux/v840_forced455_test.go | unitaire | ui-tmux | v8.4.0 LOT-4 : marque ◉ et état « forcé visible » de la coque (#455) | feature | |
+| tests/procedures/ui-desktop/modele-effort-defaut-451/ | procedure | ui-desktop | v8.4.0 LOT-5 : modèle et effort par défaut, valeur effective du leader, teamAgentSet distant, décompte « en marche » (#451, #463) | feature | |
+| ng2/core/v840_teamagentset451_test.go | unitaire | core | v8.4.0 LOT-5 : teamAgentSet en ClassProject, absent d access.deny (#451 T15) | feature | |
+| ng2/ui/desktop/v840_teamagentset451_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : teamAgentSet distant sans refus, confinement inchangé (#451 T15) | feature | |
