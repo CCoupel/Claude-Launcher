@@ -14,13 +14,14 @@
   ],
   "plan": ".claude/workflow/plan-v8.4.0.md",
   "lots": {
-    "current": "LOT-5",
-    "phase": "gate_lot",
+    "current": null,
+    "phase": "done",
     "done": [
       "LOT-1",
       "LOT-2",
       "LOT-3",
-      "LOT-4"
+      "LOT-4",
+      "LOT-5"
     ],
     "remaining": [],
     "issues": [
