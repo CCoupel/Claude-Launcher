@@ -40,3 +40,27 @@ func TestRunningRowsMatchLimits463(t *testing.T) {
 		t.Errorf("limits.running = %v, lignes running = %d, 2 attendu des deux côtés", lim["running"], n)
 	}
 }
+
+// #463 : limits.running = lignes `running` + limits.unlisted (un projet en marche sans ligne ne fausse plus la somme).
+func TestRunningTotalEqualsRowsPlusUnlisted463(t *testing.T) {
+	l := newLim246(t, "30", "5", "d")
+	for _, n := range []string{"a", "b"} {
+		if r := l.create("d", n); r["ok"] != true {
+			t.Fatalf("%s : %v", n, r)
+		}
+	}
+	res := l.call("alice", "init", map[string]any{})
+	st, _ := res["state"].(map[string]any)
+	rows, _ := st["rows"].([]any)
+	lim, _ := st["limits"].(map[string]any)
+	n := 0
+	for _, x := range rows {
+		if r, _ := x.(map[string]any); r["kind"] == "project" && r["running"] == true {
+			n++
+		}
+	}
+	unl, _ := lim["unlisted"].(float64)
+	if lim["running"] != float64(n)+unl {
+		t.Errorf("limits.running = %v, lignes running = %d, unlisted = %v : somme différente du total", lim["running"], n, unl)
+	}
+}

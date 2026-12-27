@@ -18,6 +18,10 @@ type LimitsView struct {
 	MaxProjects int `json:"maxProjects"`
 	Running     int `json:"running"`
 	MaxRunning  int `json:"maxRunning"`
+	// Unlisted (#463) : projets comptés « en marche » qui n'ont AUCUNE ligne dans l'arbre (onglet ou démarrage réservé d'un projet pas encore découvert, ligne
+	// absente d'un backend illisible). Un projet de l'arbre a toujours une catégorie (identifiant backend/catégorie/nom, découverte et dossiers du poste à deux niveaux) :
+	// « sans catégorie » ne se produit pas, ce reste en est le seul équivalent. Total = somme des catégories (`rows[].running`) + unlisted.
+	Unlisted int `json:"unlisted,omitempty"`
 }
 
 // limitsOf : (projets, en marche) maximaux du compte ; server faux : pas de limite de projets en marche (mode poste).
@@ -203,4 +207,24 @@ func limitRefusal(code, msg string, used, max int, running []runningProject) map
 		m["running"] = running
 	}
 	return m
+}
+
+// setUnlisted : renseigne limits.unlisted — les projets en marche (même ensemble que limits.running) sans ligne `kind:"project"` dans rows (#463).
+func (u *userSpace) setUnlisted(l *LimitsView, rows []userRow) {
+	if l == nil {
+		return
+	}
+	_, run := u.usageOf(false, false, true)
+	have := map[string]bool{}
+	for _, r := range rows {
+		if r.Kind == "project" {
+			have[r.Path] = true
+		}
+	}
+	l.Unlisted = 0
+	for _, r := range run {
+		if !have[r.Project] {
+			l.Unlisted++
+		}
+	}
 }

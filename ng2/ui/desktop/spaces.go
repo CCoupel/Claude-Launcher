@@ -590,6 +590,7 @@ func (u *userSpace) rowsMemoized() []userRow {
 func (u *userSpace) snapshotWith(rows []userRow) userSnapshot {
 	snap := userSnapshot{Snapshot: Snapshot{Version: core.NgName + " " + core.Version(), Tpl: "—", Alerts: []Alert{}, Usage: []UsageRow{}, Rows: []Row{},
 		Tabs: u.tabInfos(), Msg: u.tabMsg(), NewJob: u.jobSnap(), Roots: []string{}, OS: goos, Server: serverInfo(), WebUI: WebUIState{State: "on", Server: true, Enabled: true}}, Rows: rows, Limits: u.limitsView()}
+	u.setUnlisted(snap.Limits, rows)
 	u.fillUserUsage(&snap.Snapshot)
 	snap.Alerts = append(u.githubAlerts(), u.backendAlerts()...)
 	if u.webUI != nil {

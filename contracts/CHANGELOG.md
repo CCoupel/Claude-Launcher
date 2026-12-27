@@ -2,6 +2,10 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261227c] — v8.4.0 : `limits.unlisted` (#463)
+
+- **[NEW]** `desktop-dispatch.md` `limits.unlisted` : projets en marche sans ligne dans l'arbre, pour que la somme des catégories (`rows[].running`) + `unlisted` = `limits.running`. Absent si 0 ; rien ne casse.
+
 ## [20261227b] — v8.4.0 : « Défaut de Claude Code » au niveau du projet (#451)
 
 - **[CHANGED]** `desktop-dispatch.md` `projectApply` : `model` / `effort` acceptent aussi `"default"` (le projet n'impose rien et ignore le réglage du compte) ; `projectSettings.model/effort` le renvoient. Stockage : `PROJECT_MODELS[projet]=default`, `ProjectMeta.model="default"`. Non BREAKING (valeur ajoutée).

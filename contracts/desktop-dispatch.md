@@ -1853,7 +1853,11 @@ ce launcher). Un projet démarré mais non ouvert (« infra-k8s ») était compt
 - Définition unique : « en marche » = ce que compte `limits.running` (`usageOf`). Chaque ligne `kind:"project"` de l'arbre d'un espace serveur porte
   `"running": true|false` (même ensemble que `limits.running`) ; `open` et `stopped` sont inchangés.
 - Le décompte d'une catégorie = projets descendants avec `running` / total. Un projet sans catégorie n'a pas de ligne de catégorie : il n'est compté
-  que dans le total `limits.running` (choix : pas de catégorie fictive « sans catégorie »).
+  que dans le total `limits.running`. **[CHANGED, décision utilisateur]** Un projet sans catégorie ne peut pas exister dans l'arbre d'un espace (identifiant
+  `backend/catégorie/nom`, découverte qui exige une catégorie, dossiers du poste à deux niveaux) : aucune catégorie persistée ni fictive. Pour que
+  « somme des lignes = total » vaille dans tous les cas, `limits.unlisted` (entier, absent si 0) compte les projets en marche **sans ligne** dans l'arbre
+  (onglet ou démarrage réservé d'un projet pas encore découvert, backend illisible). Le client affiche une ligne « Sans catégorie » = `limits.unlisted`
+  quand elle est > 0 ; total = Σ catégories (`rows[].running`) + `unlisted`.
 
 ## v8.4.0 — réglages personnels d'un compte admin : paramètre `space` (#450) **[CHANGED]**
 
