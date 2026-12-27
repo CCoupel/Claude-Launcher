@@ -2,6 +2,10 @@
 
 > Changements de contrats (API, schemas) : `BREAKING` | `CHANGED` | `ADDED`. Lu par le CDP au GATE 2.
 
+## [20261227] — v8.4.0 : décompte « en marche » cohérent (#463)
+
+- **[NEW]** `desktop-dispatch.md` « v8.4.0 — décompte des projets en marche » : chaque ligne `kind:"project"` de l'arbre d'un espace serveur porte `running` (booléen), vrai quand le projet compte dans `limits.running`. Les décomptes par catégorie se font sur `running`, plus sur `open`. Aucune rupture : `open` et `stopped` inchangés.
+
 ## [20261226] — v8.4.0 : réglage modèle/effort des teammates en accès web (#451 T15, #250)
 
 > Décisions du 2026-12-26 : P6 (refus distant levé partout), P7 (ligne leader = valeur effective, « masqué par » en

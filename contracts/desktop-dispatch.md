@@ -1843,6 +1843,16 @@ valeur). L'interface affiche un **œil ouvert** entre la pastille et le nom quan
 - Toujours la table complète `core.ModelEffortsTable()`, avec `*`, y compris pour un projet du backend `host` ouvert.
   Avant, la carte portait `{}` et le menu ne grisait aucun effort incompatible.
 
+## v8.4.0 — décompte des projets en marche **[NEW]** (#463)
+
+Cause du bug (card team « 3/5 » contre « 1/2 » dans une catégorie) : le total `limits.running` compte les projets **en marche** (conteneur ou pod
+découvert en marche, onglet ouvert non en lecture seule, démarrage réservé), alors que le décompte par catégorie comptait `open` (onglet ouvert dans
+ce launcher). Un projet démarré mais non ouvert (« infra-k8s ») était compté dans le total et pas dans sa catégorie.
+
+- Définition unique : « en marche » = ce que compte `limits.running` (`usageOf`). Chaque ligne `kind:"project"` de l'arbre d'un espace serveur porte
+  `"running": true|false` (même ensemble que `limits.running`) ; `open` et `stopped` sont inchangés.
+- Le décompte d'une catégorie = projets descendants avec `running` / total ; un projet sans catégorie (racine) reste compté dans le total.
+
 ## v8.4.0 — réglages personnels d'un compte admin : paramètre `space` (#450) **[CHANGED]**
 
 Règle unique (ADR 0003, `v8-regle-unique.md`) : un compte admin est un compte utilisateur avec des capacités en plus ; sa souris, ses teams, ses réglages de
