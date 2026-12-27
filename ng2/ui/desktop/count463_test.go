@@ -11,7 +11,7 @@ func TestRunningRowsMatchLimits463(t *testing.T) {
 			t.Fatalf("%s : %v", n, r)
 		}
 	}
-	l.closeIt(t, "d/cat/c") // c arrêté ; a et b démarrés
+	l.closeIt(t, "d/cat/c")                                      // c arrêté ; a et b démarrés
 	l.call("alice", "detach", map[string]any{"path": "d/cat/a"}) // a : onglet retiré, conteneur toujours en marche (démarré, non ouvert)
 	res := l.call("alice", "init", map[string]any{})
 	st, _ := res["state"].(map[string]any)
