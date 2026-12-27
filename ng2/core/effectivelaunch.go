@@ -26,6 +26,9 @@ const (
 const LaunchDefault = "default"
 
 // Launch : valeur effective du modèle et de l'effort au lancement, avec leur source (projectSettings.effective, teamHead.launch).
+//
+// Sécurité (audit F2) : model et effort viennent aussi de CLAUDE_OPTIONS et de settings.json (texte libre) ; seules les sources project et account, validées en
+// liste fermée [a-z], passent par LaunchArgs et sont donc tapées dans le shell du projet.
 type Launch struct {
 	Model     string `json:"model"`
 	ModelSrc  string `json:"modelSrc"`

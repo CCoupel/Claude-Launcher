@@ -151,7 +151,8 @@ func (u *userSpace) pushTeamNow(path string) {
 	u.emitCards(path, c)
 }
 
-// launchCache : valeur de lancement par projet (settings.json lu par le compagnon : au plus une lecture par 30 s et par projet).
+// launchCache : settings.json par identité ET par projet (audit security M1 : la clé porte l'identité, jamais le seul chemin — deux comptes peuvent avoir le même
+// identifiant de projet) ; lu par le compagnon, au plus une lecture par 30 s.
 var launchCache sync.Map // id → launchEntry
 
 type launchEntry struct {
@@ -164,13 +165,27 @@ func (u *userSpace) launchFor(id string, p core.UserProject, e core.Engine) *cor
 	cfg := u.config()
 	var sj []byte
 	if p.Running || p.Backend == core.HostBackendName {
-		if v, ok := launchCache.Load(id); ok && time.Since(v.(launchEntry).at) < 30*time.Second {
-			sj = v.(launchEntry).sj
+		if v, ok := launchCacheGet(u.sp.ID, id); ok {
+			sj = v
 		} else {
 			sj = u.settingsJSONOf(p.Backend, e, p.Category, p.Project)
-			launchCache.Store(id, launchEntry{time.Now(), sj})
+			launchCachePut(u.sp.ID, id, sj)
 		}
 	}
 	l := core.EffectiveLaunch(cfg, id, sj, cfg.ClaudeOptions)
 	return &l
+}
+
+func launchCacheKey(uid, id string) string { return uid + "\x00" + id }
+
+func launchCacheGet(uid, id string) ([]byte, bool) {
+	v, ok := launchCache.Load(launchCacheKey(uid, id))
+	if !ok || time.Since(v.(launchEntry).at) >= 30*time.Second {
+		return nil, false
+	}
+	return v.(launchEntry).sj, true
+}
+
+func launchCachePut(uid, id string, sj []byte) {
+	launchCache.Store(launchCacheKey(uid, id), launchEntry{time.Now(), sj})
 }

@@ -2024,7 +2024,7 @@ func (u *userSpace) teamAgentSetUser(client string, a userProjArgs, raw json.Raw
 		} else {
 			res.Masked = &core.LaunchMasked{}
 		}
-		launchCache.Delete(pid)
+		launchCache.Delete(launchCacheKey(u.sp.ID, pid))
 	}
 	if t := u.term(a.Path); t != nil {
 		t.resetRegistry()
