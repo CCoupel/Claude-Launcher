@@ -1695,7 +1695,7 @@ function confField(D, x) {
     return w;
   }
   if (x.type === 'bool') node = stCheck(d.v[x.key], 'activé', (c) => { touch(c); stRenderFoot(); });
-  else if (x.type === 'enum') node = stSelect(d.v[x.key], (x.options || []).map((o) => [o, (x.key === 'LAYOUT_MODE' && LAYOUT_LABELS[o]) || o]), (v) => touch(v));
+  else if (x.type === 'enum') node = stSelect(d.v[x.key], (x.options || []).map((o) => [o, (x.key === 'LAYOUT_MODE' && LAYOUT_LABELS[o]) || (o === '' && (x.key === 'CLAUDE_MODEL' || x.key === 'CLAUDE_EFFORT') ? 'Défaut de Claude Code' : o)]), (v) => touch(v));
   else if (x.type === 'list') node = stArea(d.v[x.key], (v) => touch(v), 2);
   else if (x.type === 'int') { node = stInput(d.v[x.key], (v) => touch(v), '', 'w'); node.inputMode = 'numeric'; }
   else node = stInput(d.v[x.key], (v) => touch(v), x.type === 'intlist' ? 'nombres séparés par des espaces' : '');
