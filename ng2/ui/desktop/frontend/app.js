@@ -700,7 +700,7 @@ function catCounts(rows) {
   return out;
 }
 
-// #463 : projets comptés dans limits.running sans ligne `project` dans l'arbre (onglet ou démarrage réservé pas encore découvert, backend illisible) : ligne « Sans catégorie »,
+// #463 : projets comptés dans limits.running sans ligne `project` dans l'arbre (onglet ou démarrage réservé pas encore découvert, backend illisible) : ligne « Hors liste »,
 // affichée seulement quand elle est non vide ; total « en marche » = Σ rows[].running + limits.unlisted. Pure : { n, text } ou null.
 function unlistedView(limits) {
   const n = limits && Number(limits.unlisted) > 0 ? Math.floor(Number(limits.unlisted)) : 0;
@@ -757,11 +757,11 @@ function renderTree() {
     if (r.path === S.cursor) { d.classList.add('cur'); d.setAttribute('aria-selected', 'true'); }
     tree.appendChild(d);
   }
-  { const u = unlistedView(S.snap && S.snap.limits); if (u && !S.filter) { // ligne synthétique, jamais persistée : pas de chemin, non sélectionnable
+  { const u = unlistedView(S.snap && S.snap.limits); if (u && !S.filter) { // ligne synthétique « Hors liste », jamais persistée : pas de chemin, non sélectionnable
     const d = el('div', 'row cat unlisted'); d.setAttribute('role', 'treeitem'); d.setAttribute('aria-level', '1');
     const ind = el('span', 'ind'); ind.style.width = '0px';
-    const ct = el('span', 'dim catcount', u.text); ct.title = u.n + ' projet(s) en marche, pas encore dans la liste des projets';
-    d.append(ind, el('span', 'chev none'), el('span', 'name', 'Sans catégorie'), ct); tree.appendChild(d);
+    const ct = el('span', 'dim catcount', u.text); ct.title = 'projets démarrés ou réservés sans ligne dans l\'arbre (non découverts ou backend illisible)';
+    d.append(ind, el('span', 'chev none'), el('span', 'name', 'Hors liste'), ct); tree.appendChild(d);
   } }
   $('newproj').classList.toggle('cur', S.cursor === 'new');
   renderLimits();

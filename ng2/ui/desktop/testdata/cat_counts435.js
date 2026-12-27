@@ -97,13 +97,13 @@ check('#463 : running:false même si open (non compté), repli sur open sans cha
   const rows = [C('k/x', 0), { kind: 'project', name: 'a', path: 'k/x/a', depth: 1, open: true, running: false }, { kind: 'project', name: 'b', path: 'k/x/b', depth: 1, open: true }];
   assert.strictEqual(JSON.stringify(catCounts(rows)['k/x']), JSON.stringify({ o: 1, t: 2 }));
 });
-// #463 « Sans catégorie » : la somme des lignes = total « en marche » dans tous les cas
+// #463 « Hors liste » : la somme des lignes = total « en marche » dans tous les cas
 const unl = () => find(tree, (n) => /\bunlisted\b/.test(n.className || ''));
-check('#463 : limits.unlisted = 0 ou absent → aucune ligne « Sans catégorie »', () => { for (const l of [undefined, {}, { unlisted: 0 }]) { base.S.snap = { rows: ROWS(new Set()), limits: l }; renderTree(); assert.strictEqual(unl().length, 0); } });
-check('#463 : limits.unlisted = 2 → ligne « Sans catégorie (2/2) », même style que les catégories, non sélectionnable', () => {
+check('#463 : limits.unlisted = 0 ou absent → aucune ligne « Hors liste »', () => { for (const l of [undefined, {}, { unlisted: 0 }]) { base.S.snap = { rows: ROWS(new Set()), limits: l }; renderTree(); assert.strictEqual(unl().length, 0); } });
+check('#463 : limits.unlisted = 2 → ligne « Hors liste (2/2) », même style que les catégories, non sélectionnable', () => {
   base.S.snap = { rows: ROWS(new Set()), limits: { running: 2, maxRunning: 5, unlisted: 2 } }; renderTree();
   const u = unl(); assert.strictEqual(u.length, 1); assert.ok(/\bcat\b/.test(u[0].className)); assert.strictEqual(u[0].dataset.path, undefined);
-  assert.strictEqual(u[0].text().trim(), 'Sans catégorie (2/2)');
+  assert.strictEqual(u[0].text().trim(), 'Hors liste (2/2)');
 });
 check('#463 : total = Σ rows[].running + limits.unlisted', () => {
   const rows = [{ kind: 'root', name: 'k', path: 'k', depth: 0 }, C('k/a', 1), { kind: 'project', name: 'x', path: 'k/a/x', depth: 2, open: false, running: true }, { kind: 'project', name: 'y', path: 'k/a/y', depth: 2, open: true, running: true }];
