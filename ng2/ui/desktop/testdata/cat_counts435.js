@@ -87,4 +87,14 @@ check('noms spéciaux « __proto__ », « constructor », « toString » : compt
   assert.strictEqual(({}).t, undefined); assert.strictEqual(({}).o, undefined); assert.strictEqual(Object.prototype.t, undefined, 'prototype d\'Object pollué');
 });
 check('chemin « __proto__ » seul : pas d\'exception (la catégorie existe avant ses projets)', () => { assert.doesNotThrow(() => catCounts([C('__proto__', 0), P('__proto__/p', 1, true)])); });
+// #463 : le décompte suit `running` (même ensemble que limits.running) ; un projet démarré mais non ouvert compte ; sans `running` : repli sur `open`
+check('#463 : projet démarré non ouvert (running:true, open:false) compté dans sa catégorie', () => {
+  const rows = [{ kind: 'root', name: 'k', path: 'k', depth: 0 }, C('k/claude', 1), { kind: 'project', name: 'a', path: 'k/claude/a', depth: 2, open: true, running: true }, { kind: 'project', name: 'b', path: 'k/claude/b', depth: 2, open: false, running: true }, C('k/infra', 1), { kind: 'project', name: 'c', path: 'k/infra/c', depth: 2, open: false, running: true }];
+  const c = catCounts(rows); assert.strictEqual(JSON.stringify([c['k/claude'], c['k/infra']]), JSON.stringify([{ o: 2, t: 2 }, { o: 1, t: 1 }]));
+  assert.strictEqual(c['k/claude'].o + c['k/infra'].o, rows.filter((r) => r.running).length, 'total = somme des catégories');
+});
+check('#463 : running:false même si open (non compté), repli sur open sans champ running', () => {
+  const rows = [C('k/x', 0), { kind: 'project', name: 'a', path: 'k/x/a', depth: 1, open: true, running: false }, { kind: 'project', name: 'b', path: 'k/x/b', depth: 1, open: true }];
+  assert.strictEqual(JSON.stringify(catCounts(rows)['k/x']), JSON.stringify({ o: 1, t: 2 }));
+});
 if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
