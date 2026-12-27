@@ -72,13 +72,13 @@ const saveWith = async (impl) => {
 };
 (async () => {
   const net = await saveWith(async () => { throw new Error('réseau coupé'); });
-  check('erreur réseau : page redessinée, message visible', () => assert.ok(net.redrawn && /enregistrement impossible/.test(net.shown) && /réseau coupé/.test(net.shown), JSON.stringify(net)));
+  check('erreur réseau : page redessinée, message visible', () => assert.ok(net.redrawn === 1 && /enregistrement impossible/.test(net.shown) && /réseau coupé/.test(net.shown), JSON.stringify(net)));
   const refus = await saveWith(async () => ({ ok: false, msg: 'refusé : compte limité' }));
-  check('refus du serveur : page redessinée, message visible', () => assert.ok(refus.redrawn && /refusé : compte limité/.test(refus.shown), JSON.stringify(refus)));
+  check('refus du serveur : page redessinée, message visible', () => assert.ok(refus.redrawn === 1 && /refusé : compte limité/.test(refus.shown), JSON.stringify(refus)));
   const conf = await saveWith(async () => ({ conflict: true, mtime: 'm2' }));
-  check('conflit de version : page redessinée (stRender, pas seulement le pied), « Recharger » et « Écraser » proposés', () => assert.ok(conf.redrawn && /a changé sur le disque/.test(conf.shown) && /Recharger/.test(conf.shown) && /Écraser/.test(conf.shown), JSON.stringify(conf)));
+  check('conflit de version : page redessinée (stRender, pas seulement le pied), « Recharger » et « Écraser » proposés', () => assert.ok(conf.redrawn === 1 && /a changé sur le disque/.test(conf.shown) && /Recharger/.test(conf.shown) && /Écraser/.test(conf.shown), JSON.stringify(conf)));
   const inv = await saveWith(async () => ({ invalid: true, problems: [{ severity: 'error', message: 'valeur hors liste' }] }));
-  check('refus de validation : page redessinée, problèmes listés', () => assert.ok(inv.redrawn && /valeur hors liste/.test(inv.shown), JSON.stringify(inv)));
+  check('refus de validation : page redessinée, problèmes listés', () => assert.ok(inv.redrawn === 1 && /valeur hors liste/.test(inv.shown), JSON.stringify(inv)));
   check('conf modifié : le pied de la page Défauts le dit', () => { const src = fs.readFileSync(process.argv[2], 'utf8'); assert.ok(/ST\.page === 'defauts' && docChanges\('conf'\)\.length/.test(src)); });
   if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
 })();

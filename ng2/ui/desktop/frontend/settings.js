@@ -1320,7 +1320,7 @@ function stDocStatus(id, idle) {
     for (const p of probs) w.appendChild(el('div', 'ceprob ' + (p.severity === 'error' ? 't-red' : 't-yellow'), (p.severity === 'error' ? '✗ ' : '⚠ ') + (p.line ? 'ligne ' + p.line + ' : ' : '') + (p.message || '')));
     if (res && res.saved) w.appendChild(el('span', 't-green', '✓ Enregistré'));
   } else if (res && res.saved) {
-    w.appendChild(el('span', 't-green', '✓ Enregistré · rouvrir le projet pour appliquer' + (res.warn ? '' : '')));
+    w.appendChild(el('span', 't-green', '✓ Enregistré · rouvrir le projet pour appliquer'));
     if (res.warn) w.appendChild(el('span', 't-orange', ' ⚠ ' + res.warn));
   } else w.appendChild(el('span', 'dim', idle || ''));
   return w;
