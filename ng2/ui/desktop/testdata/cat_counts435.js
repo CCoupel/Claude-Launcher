@@ -27,8 +27,8 @@ const base = {
 const ctx = new Proxy(base, { has: () => true, get: (t, k) => (k in t ? t[k] : (typeof k === 'symbol' ? undefined : stub())), set: (t, k, v) => { t[k] = v; return true; } });
 vm.createContext(ctx);
 let ko = 0; const check = (n, f) => { try { f(); } catch (e) { ko++; console.log('KO', n, '—', e.message.split('\n')[0]); } };
-let renderTree, catCounts;
-try { ({ renderTree, catCounts } = vm.runInContext('(function () {\n' + grab('treeRowsOf') + grab('catCounts') + grab('renderTree') + 'return { renderTree, catCounts };\n})()', ctx)); } catch (e) { console.log('KO chargement —', e.message.split('\n')[0]); process.exit(1); }
+let renderTree, catCounts, unlistedView;
+try { ({ renderTree, catCounts, unlistedView } = vm.runInContext('(function () {\n' + grab('treeRowsOf') + grab('catCounts') + grab('unlistedView') + grab('renderTree') + 'return { renderTree, catCounts, unlistedView };\n})()', ctx)); } catch (e) { console.log('KO chargement —', e.message.split('\n')[0]); process.exit(1); }
 const P = (path, depth, open) => ({ kind: 'project', name: path.split('/').pop(), path, depth, open: !!open });
 const C = (path, depth) => ({ kind: 'cat', name: path.split('/').pop(), path, depth });
 const ROWS = (openSet) => [
@@ -96,5 +96,19 @@ check('#463 : projet démarré non ouvert (running:true, open:false) compté dan
 check('#463 : running:false même si open (non compté), repli sur open sans champ running', () => {
   const rows = [C('k/x', 0), { kind: 'project', name: 'a', path: 'k/x/a', depth: 1, open: true, running: false }, { kind: 'project', name: 'b', path: 'k/x/b', depth: 1, open: true }];
   assert.strictEqual(JSON.stringify(catCounts(rows)['k/x']), JSON.stringify({ o: 1, t: 2 }));
+});
+// #463 « Sans catégorie » : la somme des lignes = total « en marche » dans tous les cas
+const unl = () => find(tree, (n) => /\bunlisted\b/.test(n.className || ''));
+check('#463 : limits.unlisted = 0 ou absent → aucune ligne « Sans catégorie »', () => { for (const l of [undefined, {}, { unlisted: 0 }]) { base.S.snap = { rows: ROWS(new Set()), limits: l }; renderTree(); assert.strictEqual(unl().length, 0); } });
+check('#463 : limits.unlisted = 2 → ligne « Sans catégorie (2/2) », même style que les catégories, non sélectionnable', () => {
+  base.S.snap = { rows: ROWS(new Set()), limits: { running: 2, maxRunning: 5, unlisted: 2 } }; renderTree();
+  const u = unl(); assert.strictEqual(u.length, 1); assert.ok(/\bcat\b/.test(u[0].className)); assert.strictEqual(u[0].dataset.path, undefined);
+  assert.strictEqual(u[0].text().trim(), 'Sans catégorie (2/2)');
+});
+check('#463 : total = Σ rows[].running + limits.unlisted', () => {
+  const rows = [{ kind: 'root', name: 'k', path: 'k', depth: 0 }, C('k/a', 1), { kind: 'project', name: 'x', path: 'k/a/x', depth: 2, open: false, running: true }, { kind: 'project', name: 'y', path: 'k/a/y', depth: 2, open: true, running: true }];
+  const limits = { running: 3, unlisted: 1 };
+  const sum = Object.values(catCounts(rows)).reduce((t, c) => t + c.o, 0) + unlistedView(limits).n;
+  assert.strictEqual(sum, limits.running);
 });
 if (ko) { console.log(ko + ' KO'); process.exit(1); } console.log('ok');
