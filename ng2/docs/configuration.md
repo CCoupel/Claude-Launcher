@@ -829,6 +829,15 @@ Le point devant le nom dit, lui, où en est **la session claude** (voir
    de sortie propre) s'exécute **dans le tmux du conteneur**, attaché dans la
    fenêtre du projet. Les teammates y sont créés et mis en page comme en local.
 
+**Liste à coches (v8.5.0, #466)** : pendant l'ouverture, le terminal affiche le plan complet, en deux groupes
+« Commun » et « Projet », avec les paquets (en colonnes, selon la largeur) et les étapes de `setup`. Chaque
+élément est `○` (en attente), `◌` (en cours), `✓` (fait) ou `✗` (échec, nommé). Les coches des paquets viennent
+d'une sonde groupée, lancée une fois par tour toutes les 3 s pendant les phases de paquets, sous l'uid du projet
+(jamais root). Les paquets d'un autre gestionnaire que celui de l'image sont masqués, et un préfixe refusé
+(`apt-get:` p. ex.) l'est comme dans le script d'installation, qui fait foi. Le gestionnaire n'étant connu qu'à la
+première sonde, ces entrées peuvent s'afficher `○` un court instant avant d'être retirées. Dans la boîte de création, la
+même progression est donnée par `newJob.steps[].items` (voir `contracts/desktop-dispatch.md`).
+
 Prérequis de l'image : un gestionnaire de paquets connu et **tmux ≥ 3.2** dans
 ses dépôts (Debian 12, Rocky/Alma 9, Alpine 3.16+ ; pas UBI sans abonnement
 RHEL, ni RHEL 8 et ses dérivés).
