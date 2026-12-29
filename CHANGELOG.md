@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Les changements de contrats (API, schémas) sont suivis à part dans `contracts/CHANGELOG.md`.
 
+## [8.5.0] — non publiée (en développement)
+
+Progression d'ouverture d'un projet en conteneur sous forme de liste à coches (#466). Le détail des changements de
+contrats est dans `contracts/CHANGELOG.md` (entrées 20261229).
+
+### Added
+
+- **Liste à coches d'ouverture (#466)** : pendant l'ouverture d'un projet en conteneur, le terminal affiche le plan
+  complet, groupé en « Commun » et « Projet ». Chaque groupe liste ses paquets (en colonnes, selon la largeur) et ses
+  étapes de setup. Une case passe de `○` (en attente) à `◌` (en cours), puis `✓` (fait) ou `✗` (échec, nommé).
+- **Sonde groupée des paquets (#466)** : pendant les phases de paquets, le launcher interroge l'état des paquets une
+  fois par tour de lecture (toutes les 3 s), sous l'uid du projet, sans lancer de processus root. Les paquets d'un
+  autre gestionnaire que celui de l'image sont masqués.
+- **Boîte de création : progression du démarrage (#466)** : l'étape `démarrage` porte `newJob.steps[].items`
+  (`{g, k, n, st, note?}`), affichée en liste à coches. Champ additif : sans `items`, la boîte affiche `phase` comme avant.
+
+### Changed
+
+- **Terminal d'ouverture (#466)** : la zone de progression se redessine sur place (séquence `ESC[<n>A`, bornée à la
+  zone) et se replie en hauteur sur un petit terminal (80×24 à défaut). Le script de démarrage et `cl.boot` ne changent pas.
+
 ## [8.4.0] — non publiée (QUALIF 8.4.0.9)
 
 Release unique regroupant huit lots : routage des pages personnelles d'un admin (#450), œil de visibilité forcée (#455),

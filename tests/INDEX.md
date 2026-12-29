@@ -322,3 +322,9 @@
 | ng2/ui/desktop/v840_launchcache451_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : cache de settings.json du lancement par identité et par projet (#451) | feature | |
 | ng2/ui/desktop/v840_unlisted463_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 c2 : limits.unlisted = projets en marche sans ligne (onglet ou démarrage réservé hors découverte), invariant total = lignes running + unlisted (#463) | feature | |
 | ng2/ui/desktop/count463_race_test.go | unitaire | ui-desktop | v8.4.0 LOT-5 : snapshotWith ne modifie jamais le LimitsView partagé (limLast), à lancer sous -race (#463) | feature | |
+| ng2/core/v850_boot_unchanged466_test.go | unitaire | core | v8.5.0 LOT-1 : empreinte du script de démarrage et userBootVersion inchangés, aucune sonde dans le script (#466) | feature | critical |
+| ng2/core/v850_probe466_test.go | unitaire | core | v8.5.0 LOT-1 : liste affichable miroir de l'étape 4 bis, parseur et script de sonde sur faux dpkg-query/apk/rpm (apt/apk/dnf/none, unpacked), argv = script constant + noms validés (#466) | feature | critical |
+| ng2/core/v850_items466_test.go | unitaire | core | v8.5.0 LOT-1 : modèle d'éléments, transitions ○ ◌ ✓ ✗, déduction setup i/n, cl.boot 5/6, refus nommé, items JSON filtrés (#466) | feature | |
+| ng2/core/v850_render466_test.go | unitaire | core | v8.5.0 LOT-1 : rendu terminal du plan à coches — colonnes 40/80/100/160, replis en hauteur, ✗ jamais replié, liste blanche ANSI (ESC[nA), zone fermée, phaseLine (#466) | feature | |
+| ng2/ui/desktop/v850_items466_test.go | unitaire | ui-desktop | v8.5.0 LOT-1 : newJob.steps[].items (JSON, étape démarrage, conservés à la fin, instantanés isolés) + jobSteps/jobItems/CSS sous node (new_job466.js) (#466) | feature | |
+| tests/procedures/ui-desktop/progression-coches-466/ | procedure | ui-desktop | v8.5.0 LOT-1 : progression d'ouverture en liste à coches — apt Debian, apk Alpine, échec forcé, cadence sonde, rendu visuel HUMAIN (#466) | feature | critical |

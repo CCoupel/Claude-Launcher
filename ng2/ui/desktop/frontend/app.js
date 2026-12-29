@@ -2700,7 +2700,24 @@ function jobView(j) {
 // L'étape en cours porte son temps écoulé ; pour `démarrage`, la phase du conteneur (texte déjà filtré par le serveur, affiché en textContent).
 const JOB_MARK = { done: '✓', running: '◌', todo: '○', failed: '✗' };
 function jobSteps(j) {
-  return ((j && j.steps) || []).map((x) => ({ name: x.name || '', mark: JOB_MARK[x.state] || '○', state: x.state || 'todo', s: x.state === 'running' && Number.isFinite(Number(x.s)) ? Math.max(0, Math.round(Number(x.s))) : null, phase: x.state === 'running' && x.phase ? String(x.phase) : '' }));
+  return ((j && j.steps) || []).map((x) => ({ name: x.name || '', mark: JOB_MARK[x.state] || '○', state: x.state || 'todo', s: x.state === 'running' && Number.isFinite(Number(x.s)) ? Math.max(0, Math.round(Number(x.s))) : null, phase: x.state === 'running' && x.phase ? String(x.phase) : '', items: jobItems(x) }));
+}
+// #466 (M1 A) : liste à coches du démarrage (`steps[].items`, {g,k,n,st,note?}) → groupes [{ g, title, phases, pkgs, setup, pkgDone, setupDone }].
+// Compteurs par groupe et par rubrique (jamais de n/m mêlant les groupes) ; `items` absent ou vide → [] (repli sur `phase`). Textes en textContent par l'appelant.
+const JOB_GROUPS = { commun: 'Commun', projet: 'Projet' };
+function jobItems(x) {
+  const list = x && Array.isArray(x.items) ? x.items : [], by = new Map();
+  for (const it of list) {
+    if (!it || typeof it !== 'object') continue;
+    const g = typeof it.g === 'string' ? it.g : '';
+    if (!by.has(g)) by.set(g, { g, title: JOB_GROUPS[g] || '', phases: [], pkgs: [], setup: [], pkgDone: 0, setupDone: 0 });
+    const grp = by.get(g), st = JOB_MARK[it.st] ? it.st : 'todo';
+    const e = { n: String(it.n == null ? '' : it.n), st, mark: JOB_MARK[st], note: it.note ? String(it.note) : '' };
+    if (it.k === 'pkg') { grp.pkgs.push(e); if (st === 'done') grp.pkgDone++; }
+    else if (it.k === 'setup') { grp.setup.push(e); if (st === 'done') grp.setupDone++; }
+    else grp.phases.push(e);
+  }
+  return [...by.values()];
 }
 // annulation voulue (createCancel) : le serveur garde state « failed » avec un message « annulée — … » ; ce n'est pas une erreur
 function jobCancelled(j, asked) { return !!j && j.state === 'failed' && (/^\s*annulée\b/i.test(String(j.msg || '')) || (!!asked && j.kept !== true && !(j.msg))); }
@@ -3234,7 +3251,20 @@ async function newProject(pre) {
         const v = jobView(j);
         prog.textContent = '';
         const ico = jobIcon(j.source || src), nm = j.name || name.value;
-        const stepsBox = () => { const ul = el('div', 'jsteps'); for (const x of jobSteps(j)) { const row = el('div', 'jstep ' + x.state); row.append(el('span', 'jn', x.name + (x.phase ? ' — ' + x.phase : '')), el('span', 'jm', x.mark + (x.s != null ? ' ' + x.s + ' s' : ''))); ul.appendChild(row); } return ul; };
+        const itemRow = (e) => { const li = el('li', e.st); li.append(el('span', 'ck', e.mark), document.createTextNode(' ' + e.n)); if (e.note) li.appendChild(el('i', '', ' ' + e.note)); return li; };
+        const itemList = (cls, arr) => { const u = el('ul', cls); for (const e of arr) u.appendChild(itemRow(e)); return u; };
+        const itemsBox = (groups) => {
+          if (!groups || !groups.length) return null;
+          const box = el('div', 'chk');
+          for (const g of groups) {
+            if (g.title) box.appendChild(el('h5', '', g.title));
+            if (g.phases.length) box.appendChild(itemList('', g.phases));
+            if (g.pkgs.length) { box.appendChild(el('h6', '', 'Paquets ' + g.pkgDone + '/' + g.pkgs.length)); box.appendChild(itemList('grid', g.pkgs)); }
+            if (g.setup.length) { box.appendChild(el('h6', '', 'Setup ' + g.setupDone + '/' + g.setup.length)); box.appendChild(itemList('', g.setup)); }
+          }
+          return box;
+        };
+        const stepsBox = () => { const ul = el('div', 'jsteps'); for (const x of jobSteps(j)) { const row = el('div', 'jstep ' + x.state); row.append(el('span', 'jn', x.name + (x.phase ? ' — ' + x.phase : '')), el('span', 'jm', x.mark + (x.s != null ? ' ' + x.s + ' s' : ''))); ul.appendChild(row); const chk = itemsBox(x.items); if (chk) ul.appendChild(chk); } return ul; };
         if (v.state === 'done') {
           S.newDlg = null; closeModal();
           if (j.tab) showView(j.tab, true); else if (j.path) { S.selectAfter = j.path; if (rowOf(j.path)) { S.selectAfter = ''; select(j.path); } }

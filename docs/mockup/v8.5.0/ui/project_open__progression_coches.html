@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<!--
+mockup:
+  composant: project_open
+  feature: progression_coches
+  version: 8.5.0
+  type: ui
+  issue: "#466"
+  validee_le: 2026-12-29
+  proposition_retenue: "A — Liste complète sur place"
+  complete: []
+  remplace: []
+-->
+<html lang="fr"><head><meta charset="utf-8"><title>M1 · project_open — liste à coches (retenue A)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A8%3C/text%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{--type:#2f6fed;--fg:#1c2330;--line:#d9dee8}*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--fg);background:#f4f6fa;border-top:6px solid var(--type)}
+main{max-width:1200px;margin:0 auto;padding:0 20px 30px}h1{font-size:1.3rem;margin:16px 0 2px}.sub{color:#5b6677;font-size:.9rem}h2{font-size:1.05rem;margin:18px 0 6px}h3{font-size:1rem;margin:0 0 6px}
+.tw{margin:0 0 14px;max-width:100%}.tw figcaption{font-size:.82rem;color:#5b6677;margin-bottom:3px}
+pre.term{margin:0;width:calc(var(--w) + 26px);max-width:100%;background:#1e1f22;color:#d8dbe0;font:12.5px/1.45 ui-monospace,Menlo,Consolas,monospace;padding:10px 12px;border-radius:6px;overflow-x:auto;white-space:pre}
+.term .g{color:#5fd068}.term .r{color:#f0626a}.term .y{color:#e8c25a}.term .d{color:#8a9099}.term .b{font-weight:700;color:#fff}
+.row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.dlg{flex:0 1 520px;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 8px #0001;font-size:.85rem}
+.dh{padding:8px 12px;border-bottom:1px solid var(--line);font-weight:600}.df{padding:8px 12px;text-align:right;border-top:1px solid var(--line)}
+.jsteps{padding:6px 12px}.jstep{display:flex;justify-content:space-between;gap:8px;padding:3px 0}.jstep.todo{color:#8a9099}.jstep.running .jm{color:#b08900}.jstep.done .jm{color:#1e8e4e}
+.chk{margin:2px 0 6px 14px;padding:6px 10px;border-left:2px solid #e2e6ee;max-height:320px;overflow:auto}
+.chk h5{margin:6px 0 2px;font-size:.85rem}.chk h5 small{font-weight:400;color:#8a9099}.chk h6{margin:4px 0 0;font-size:.78rem;color:#5b6677}
+.chk ul{list-style:none;margin:0;padding:0 0 0 6px}.chk li{padding:1px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chk li i{color:#8a9099;font-style:normal;font-size:.78rem}
+.chk ul.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));column-gap:8px}
+.g{color:#1e8e4e}.r{color:#c62828}.y{color:#b08900}.d{color:#8a9099}.notes{flex:1 1 360px;font-size:.88rem;color:#3d4757}.notes ul{margin:0;padding-left:18px}</style></head><body><main>
+<h1>M1 · project_open — progression en liste à coches <span style="font-weight:400;color:#5b6677">(v8.5.0 · #466 · version retenue A, liste longue en colonnes sans plafond)</span></h1>
+<p class="sub">Exemple : image apt, 4 paquets communs, 42 paquets du projet, setup commun de 2 étapes, setup du projet de 3 étapes. Une entrée d'un autre gestionnaire est masquée (P2).</p>
+<h2>1. Terminal de l'onglet pendant « Ouvrir »</h2><figure class="tw" style="--w:160ch"><figcaption>Terminal de 160 colonnes : 42 paquets du projet sur 6 colonnes (7 lignes, colonnes de 24 caractères). La zone redessinée va de « paquets du projet » à la fin ; ce qui est au-dessus est figé.</figcaption><pre class="term">⬡ web/boutique — docker-nas
+<span class="b">Commun</span> <span class="d">(socle et Mes paramètres › Conteneurs)</span>
+<span class="g">✓</span> installation des outils (tmux, git, curl, sudo, gh) <span class="d">21 s</span>
+<span class="g">✓</span> configuration de sudo <span class="d">0 s</span>
+<span class="g">✓</span> transmission de l'environnement <span class="d">1 s</span>
+<span class="g">✓</span> paquets communs 4/4 <span class="d">9 s</span>
+   <span class="g">✓</span> jq       <span class="g">✓</span> ripgrep  <span class="g">✓</span> fd-find  <span class="g">✓</span> htop
+<span class="g">✓</span> setup commun 2/2 <span class="d">6 s</span>
+   <span class="g">✓</span> 1/2 git config --global pull.rebase true <span class="d">2 s</span>
+   <span class="g">✓</span> 2/2 npm i -g pnpm <span class="d">4 s</span>
+<span class="b">Projet</span> <span class="d">(env-template.yaml + env.yaml)</span>
+<span class="y">◌</span> paquets du projet 17/42 <span class="d">34 s</span>
+   <span class="g">✓</span> make                  <span class="g">✓</span> libffi-dev            <span class="g">✓</span> ffmpeg                <span class="y">◌</span> libsqlite3-dev        <span class="y">◌</span> locales               <span class="y">◌</span> default-jre-headless
+   <span class="g">✓</span> build-essential       <span class="g">✓</span> libyaml-dev           <span class="g">✓</span> ghostscript           <span class="y">◌</span> unzip                 <span class="y">◌</span> tzdata                <span class="y">◌</span> graphviz
+   <span class="g">✓</span> pkg-config            <span class="g">✓</span> libreadline-dev       <span class="g">✓</span> poppler-utils         <span class="y">◌</span> zip                   <span class="y">◌</span> python3               <span class="y">◌</span> fonts-dejavu-core
+   <span class="g">✓</span> libpq-dev             <span class="g">✓</span> libxml2-dev           <span class="y">◌</span> tesseract-ocr         <span class="y">◌</span> rsync                 <span class="y">◌</span> python3-venv          <span class="y">◌</span> fontconfig
+   <span class="g">✓</span> postgresql-client     <span class="g">✓</span> libxslt1-dev          <span class="y">◌</span> tesseract-ocr-fra     <span class="y">◌</span> openssh-client        <span class="y">◌</span> python3-pip           <span class="y">◌</span> wkhtmltopdf
+   <span class="g">✓</span> libssl-dev            <span class="g">✓</span> imagemagick           <span class="y">◌</span> redis-tools           <span class="y">◌</span> gnupg                 <span class="y">◌</span> nodejs                <span class="y">◌</span> chromium
+   <span class="g">✓</span> zlib1g-dev            <span class="g">✓</span> libvips-dev           <span class="y">◌</span> sqlite3               <span class="y">◌</span> ca-certificates       <span class="y">◌</span> npm                   <span class="y">◌</span> libnss3
+<span class="d">○</span> setup du projet 0/3
+   <span class="d">○</span> 1/3 Dépendances
+   <span class="d">○</span> 2/3 Base de test
+   <span class="d">○</span> 3/3 Build</pre></figure><figure class="tw" style="--w:40ch"><figcaption>Terminal étroit (40 colonnes × 16 lignes) : 1 colonne, et repli en hauteur (zone redessinée limitée à lignes − 4).</figcaption><pre class="term">⬡ web/boutique — docker-nas
+  …  Commun figé au-dessus (défilé)
+<span class="b">Projet</span> <span class="d">(env-template.yaml + env.yaml)</span>
+<span class="y">◌</span> paquets du projet 17/42 <span class="d">34 s</span>
+   <span class="d">✓ 17 installés (masqués : hauteur)</span>
+   <span class="y">◌</span> tesseract-ocr
+   <span class="y">◌</span> tesseract-ocr-fra
+   <span class="y">◌</span> redis-tools
+   <span class="y">◌</span> sqlite3
+   <span class="y">◌</span> libsqlite3-dev
+   <span class="y">◌</span> unzip
+   <span class="y">◌</span> zip
+   <span class="y">◌</span> rsync
+   <span class="d">… et 17 autres ◌</span>
+<span class="d">○</span> setup du projet 0/3 (3 étapes)</pre></figure><figure class="tw" style="--w:100ch"><figcaption>Setup du projet en cours : les paquets sont tous cochés et figés, les étapes se cochent une à une.</figcaption><pre class="term">  …
+<span class="b">Projet</span> <span class="d">(env-template.yaml + env.yaml)</span>
+<span class="g">✓</span> paquets du projet 42/42 <span class="d">58 s</span>
+   <span class="g">✓</span> make                  <span class="g">✓</span> libxslt1-dev          <span class="g">✓</span> unzip                 <span class="g">✓</span> nodejs
+   <span class="g">✓</span> build-essential       <span class="g">✓</span> imagemagick           <span class="g">✓</span> zip                   <span class="g">✓</span> npm
+   <span class="g">✓</span> pkg-config            <span class="g">✓</span> libvips-dev           <span class="g">✓</span> rsync                 <span class="g">✓</span> default-jre-headless
+   <span class="g">✓</span> libpq-dev             <span class="g">✓</span> ffmpeg                <span class="g">✓</span> openssh-client        <span class="g">✓</span> graphviz
+   <span class="g">✓</span> postgresql-client     <span class="g">✓</span> ghostscript           <span class="g">✓</span> gnupg                 <span class="g">✓</span> fonts-dejavu-core
+   <span class="g">✓</span> libssl-dev            <span class="g">✓</span> poppler-utils         <span class="g">✓</span> ca-certificates       <span class="g">✓</span> fontconfig
+   <span class="g">✓</span> zlib1g-dev            <span class="g">✓</span> tesseract-ocr         <span class="g">✓</span> locales               <span class="g">✓</span> wkhtmltopdf
+   <span class="g">✓</span> libffi-dev            <span class="g">✓</span> tesseract-ocr-fra     <span class="g">✓</span> tzdata                <span class="g">✓</span> chromium
+   <span class="g">✓</span> libyaml-dev           <span class="g">✓</span> redis-tools           <span class="g">✓</span> python3               <span class="g">✓</span> libnss3
+   <span class="g">✓</span> libreadline-dev       <span class="g">✓</span> sqlite3               <span class="g">✓</span> python3-venv
+   <span class="g">✓</span> libxml2-dev           <span class="g">✓</span> libsqlite3-dev        <span class="g">✓</span> python3-pip
+<span class="y">◌</span> setup du projet 1/3 <span class="d">14 s</span>
+   <span class="g">✓</span> 1/3 Dépendances <span class="d">41 s</span>
+   <span class="y">◌</span> 2/3 Base de test <span class="d">14 s</span>
+   <span class="d">○</span> 3/3 Build</pre></figure><figure class="tw" style="--w:100ch"><figcaption>Échec : les paquets non installés sont marqués ✗ dans la grille, le message de refus suit, et le setup reste ○.</figcaption><pre class="term">  …
+<span class="b">Projet</span> <span class="d">(env-template.yaml + env.yaml)</span>
+<span class="r">✗</span> paquets du projet 40/42 <span class="d">71 s</span>
+   <span class="g">✓</span> make                  <span class="g">✓</span> libxslt1-dev          <span class="g">✓</span> unzip                 <span class="g">✓</span> nodejs
+   <span class="g">✓</span> build-essential       <span class="g">✓</span> imagemagick           <span class="g">✓</span> zip                   <span class="g">✓</span> npm
+   <span class="g">✓</span> pkg-config            <span class="g">✓</span> libvips-dev           <span class="g">✓</span> rsync                 <span class="g">✓</span> default-jre-headless
+   <span class="g">✓</span> libpq-dev             <span class="g">✓</span> ffmpeg                <span class="g">✓</span> openssh-client        <span class="g">✓</span> graphviz
+   <span class="g">✓</span> postgresql-client     <span class="g">✓</span> ghostscript           <span class="g">✓</span> gnupg                 <span class="g">✓</span> fonts-dejavu-core
+   <span class="g">✓</span> libssl-dev            <span class="g">✓</span> poppler-utils         <span class="g">✓</span> ca-certificates       <span class="g">✓</span> fontconfig
+   <span class="g">✓</span> zlib1g-dev            <span class="g">✓</span> tesseract-ocr         <span class="g">✓</span> locales               <span class="r">✗</span> wkhtmltopdf
+   <span class="g">✓</span> libffi-dev            <span class="g">✓</span> tesseract-ocr-fra     <span class="g">✓</span> tzdata                <span class="r">✗</span> chromium
+   <span class="g">✓</span> libyaml-dev           <span class="g">✓</span> redis-tools           <span class="g">✓</span> python3               <span class="g">✓</span> libnss3
+   <span class="g">✓</span> libreadline-dev       <span class="g">✓</span> sqlite3               <span class="g">✓</span> python3-venv
+   <span class="g">✓</span> libxml2-dev           <span class="g">✓</span> libsqlite3-dev        <span class="g">✓</span> python3-pip
+<span class="d">○</span> setup du projet 0/3
+   <span class="d">○</span> 1/3 Dépendances
+   <span class="d">○</span> 2/3 Base de test
+   <span class="d">○</span> 3/3 Build
+
+<span class="r">paquets non installés : wkhtmltopdf chromium — voir le journal /var/log/cl-install.log ; corrige la liste…</span></pre></figure>
+<h2>2. Boîte de création (newJob, étape « démarrage ») et règles</h2><div class="row"><div class="dlg"><div class="dh">▢ Nouveau projet — web/boutique</div><div class="jsteps"><div class="jstep done"><span>préparation</span><span class="jm">✓ 1 s</span></div><div class="jstep done"><span>création du conteneur</span><span class="jm">✓ 4 s</span></div><div class="jstep running"><span>démarrage — projet : paquets du projet 17/42</span><span class="jm">◌ 34 s</span></div><div class="chk"><h5>Commun <small>socle et Mes paramètres › Conteneurs</small></h5><ul><li><span class="g">✓</span> outils (tmux, git, curl, sudo, gh)</li><li><span class="g">✓</span> sudo</li><li><span class="g">✓</span> environnement</li></ul><h6>Paquets 4/4</h6><ul class="grid"><li><span class="g">✓</span> jq</li><li><span class="g">✓</span> ripgrep</li><li><span class="g">✓</span> fd-find</li><li><span class="g">✓</span> htop</li></ul><h6>Setup 2/2</h6><ul><li><span class="g">✓</span> 1/2 git config --global pull.rebase true</li><li><span class="g">✓</span> 2/2 npm i -g pnpm</li></ul><h5>Projet <small>env-template.yaml + env.yaml</small></h5><h6>Paquets 17/42</h6><ul class="grid"><li><span class="g">✓</span> make</li><li><span class="g">✓</span> build-essential</li><li><span class="g">✓</span> pkg-config</li><li><span class="g">✓</span> libpq-dev</li><li><span class="g">✓</span> postgresql-client</li><li><span class="g">✓</span> libssl-dev</li><li><span class="g">✓</span> zlib1g-dev</li><li><span class="g">✓</span> libffi-dev</li><li><span class="g">✓</span> libyaml-dev</li><li><span class="g">✓</span> libreadline-dev</li><li><span class="g">✓</span> libxml2-dev</li><li><span class="g">✓</span> libxslt1-dev</li><li><span class="g">✓</span> imagemagick</li><li><span class="g">✓</span> libvips-dev</li><li><span class="g">✓</span> ffmpeg</li><li><span class="g">✓</span> ghostscript</li><li><span class="g">✓</span> poppler-utils</li><li><span class="y">◌</span> tesseract-ocr</li><li><span class="y">◌</span> tesseract-ocr-fra</li><li><span class="y">◌</span> redis-tools</li><li><span class="y">◌</span> sqlite3</li><li><span class="y">◌</span> libsqlite3-dev</li><li><span class="y">◌</span> unzip</li><li><span class="y">◌</span> zip</li><li><span class="y">◌</span> rsync</li><li><span class="y">◌</span> openssh-client</li><li><span class="y">◌</span> gnupg</li><li><span class="y">◌</span> ca-certificates</li><li><span class="y">◌</span> locales</li><li><span class="y">◌</span> tzdata</li><li><span class="y">◌</span> python3</li><li><span class="y">◌</span> python3-venv</li><li><span class="y">◌</span> python3-pip</li><li><span class="y">◌</span> nodejs</li><li><span class="y">◌</span> npm</li><li><span class="y">◌</span> default-jre-headless</li><li><span class="y">◌</span> graphviz</li><li><span class="y">◌</span> fonts-dejavu-core</li><li><span class="y">◌</span> fontconfig</li><li><span class="y">◌</span> wkhtmltopdf</li><li><span class="y">◌</span> chromium</li><li><span class="y">◌</span> libnss3</li></ul><h6>Setup 0/3</h6><ul><li><span class="d">○</span> 1/3 Dépendances</li><li><span class="d">○</span> 2/3 Base de test</li><li><span class="d">○</span> 3/3 Build</li></ul></div><div class="jstep todo"><span>git init</span><span class="jm">○</span></div></div><div class="df"><button>Annuler</button></div></div><div class="notes"><h3>Règles de mise en page</h3><ul>
+<li><b>Plan complet</b> dès l'envoi de l'environnement : toutes les phases, tous les paquets et toutes les étapes de setup des deux groupes, cochés au fur et à mesure (○ ◌ ✓ ✗).</li>
+<li><b>Paquets en colonnes</b> (ordre par colonne, comme <code>ls</code>). Largeur de colonne = plus long nom du groupe, au plus 28 caractères, + 4. Nombre de colonnes = (largeur du terminal − 3) ÷ largeur de colonne, au moins 1 et <b>sans plafond</b> (100 colonnes → 4, 160 → 6). Un nom trop long est coupé à la colonne (« … »), jamais renvoyé à la ligne.</li>
+<li><b>Terminal étroit</b> (une seule colonne possible) : 1 colonne de la largeur du terminal, noms coupés à cette largeur.</li>
+<li><b>Étapes de setup</b> : une par ligne (libellé jusqu'à 60 caractères, coupé à la largeur), jamais en colonnes.</li>
+<li><b>Zone redessinée</b> = de la phase en cours jusqu'à la fin du plan ; les phases terminées sont figées au-dessus. Hauteur bornée à <i>lignes du terminal − 4</i>. Si elle est dépassée, on replie dans cet ordre : (1) phases à venir réduites à une ligne « ○ setup du projet 0/3 (3 étapes) » ; (2) paquets ✓ de la phase en cours réduits à « ✓ N installés » ; (3) paquets ◌ coupés avec « … et N autres ◌ ». Les ✗ ne sont jamais repliés.</li>
+<li>Taille du terminal : celle de l'onglet (colonnes × lignes) ; à défaut 80 × 24.</li>
+<li><b>Paquet d'un autre gestionnaire ou entrée refusée</b> : masqué (P2), sans sonde ; le journal <code>/var/log/cl-install.log</code> le cite.</li>
+<li><b>Boîte de création</b> : même liste, paquets en grille de colonnes de 150 px minimum (autant qu'il en tient), zone défilante de 320 px de haut, textes posés en textContent.</li></ul></div></div>
+</main></body></html>

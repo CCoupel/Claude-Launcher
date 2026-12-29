@@ -5,6 +5,7 @@
 ## Actives
 | Composant | Feature | Fichier | Version | Relation |
 |-----------|---------|---------|---------|----------|
+| project_open_progress | #466 progression d'ouverture en liste à coches (paquets et setup) — M1 `project_open__progression_coches` (validée 2026-12-29) | v8.5.0/ui/project_open__progression_coches.html | 8.5.0 | complète la progression par groupes Commun / Projet (#335) |
 | team_card | #455 visibilité forcée d'un teammate — M1 B forcé visible seul, œil de ligne distinct de celui du titre (validée 2026-12-24) | v8.4.0/ui/team_card__visibilite_forcee.html | 8.4.0 | complète `v6.9.0/ui/team_card__modele_effort.html`, `v6.5.0/ui/team_card__masquage_par_projet_v2.html` |
 | config_ui | #451 modèle et effort de Claude par défaut — M2 A deux listes, effectif sur la ligne leader (validée 2026-12-24) | v8.4.0/ui/config_ui__modele_effort_defaut.html | 8.4.0 | complète `v8.1.0/ui/project_settings__jeton_claude.html`, `v8.2.4/ui/user_resources__heritage_ressources_uid.html` |
 | milestone_card | #446 carte Milestone : milestones, lots et issues par état — M1 A arbre dépliable avec lots (validée 2026-12-23) | v8.3.0/ui/milestone_card__milestones_issues.html | 8.3.0 | — |

@@ -767,3 +767,9 @@ body.cardsfolded #hsplit { display: none; }
 .mstree .obj { color: var(--muted); }
 .mstree .legend { display: flex; flex-wrap: wrap; gap: 3px calc(10 * var(--cu)); font-size: calc(10.5 * var(--cu)); color: var(--muted); margin-top: calc(8 * var(--cu)); border-top: 1px solid var(--line2); padding-top: calc(6 * var(--cu)); }
 .mstree .i1 { margin-left: calc(18 * var(--cu)); } .mstree .i2 { margin-left: calc(36 * var(--cu)); } .mstree .i3 { margin-left: calc(54 * var(--cu)); } .mstree .i4 { margin-left: calc(72 * var(--cu)); } .mstree .i5 { margin-left: calc(90 * var(--cu)); }
+/* #466 : liste à coches du démarrage (boîte de création) — groupes Commun / Projet, paquets en grille, zone défilante */
+.chk { margin: 2px 0 6px 14px; padding: 6px 10px; border-left: 2px solid var(--line2); max-height: 320px; overflow: auto; }
+.chk h5 { margin: 6px 0 2px; font-size: .85rem; } .chk h6 { margin: 4px 0 0; font-size: .78rem; color: var(--muted); font-weight: 600; }
+.chk ul { list-style: none; margin: 0; padding: 0 0 0 6px; } .chk li { padding: 1px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .chk li i { color: var(--muted); font-style: normal; font-size: .78rem; }
+.chk ul.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); column-gap: 8px; }
+.chk .done .ck { color: var(--green); } .chk .failed .ck { color: var(--red); } .chk .running .ck { color: var(--yellow); } .chk .todo { color: var(--muted); }

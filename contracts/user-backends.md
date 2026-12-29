@@ -1141,6 +1141,58 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
            **Limite connue (mineur 21)** : les options courtes (`-u`, `-p`, `--user` sans valeur secrète reconnaissable)
            ne sont **pas** masquées — une commande de setup ne doit pas porter de secret en argument ; passer par une
            variable d'environnement (masquée par son nom) ou un fichier.
+       - **Liste à coches [NEW v8.5.0, #466 — maquette M1 `project_open__progression_coches` retenue A, GATE 2 du 2026-12-29]** :
+         complète la « Progression affichée » ci-dessus ; **ni le script de démarrage ni `cl.boot` ne changent**
+         (transaction des paquets inchangée, une par groupe).
+         - **éléments** : par groupe, les **paquets** et les **étapes de setup** ; états `todo` ○ (en attente),
+           `running` ◌ (en cours, jaune), `done` ✓ (vert), `failed` ✗ (rouge) ;
+         - **liste affichable des paquets** (calculée par le launcher depuis l'environnement **transmis**, jamais lue dans
+           le conteneur) : même filtrage que **le script** (`userEnvPkgsTpl`, qui fait foi) — préfixes acceptés `apt:` `apk:` `dnf:`
+           `zypper:` `yum:` `microdnf:` (`yum:`/`microdnf:` → `dnf:`), tout autre préfixe refusé, **`apt-get:` compris**, nom revalidé (`^[A-Za-z0-9]([A-Za-z0-9+._-]{0,98}[A-Za-z0-9+])?$`, ni
+           `.deb`/`.rpm`/`.apk`), dédoublonné, 64 au plus par groupe ; entrée d'un **autre gestionnaire** que celui de
+           l'image, ou entrée refusée : **masquée** (P2) — ni affichée, ni comptée, ni sondée une fois le gestionnaire connu (le journal
+           `/var/log/cl-install.log` la cite) ; noms affichés filtrés par `phaseDetail` ;
+           **transitoire** : le gestionnaire de l'image n'est connu qu'à la **première sonde** (première phase de paquets) ;
+           avant, une entrée à préfixe de gestionnaire valide (ex. `apk:foo`) est affichée ○ comme les autres, puis retirée
+           de la liste (et de `items`) dès que la sonde donne le gestionnaire si ce n'est pas le sien (la première sonde
+           porte les noms de toutes les entrées valides ; le résultat d'une entrée retirée est ignoré) ; `pm none` : toute
+           entrée préfixée est retirée, seules les entrées sans préfixe restent (comme le script, qui ignore alors tout
+           préfixe) ; une sonde en échec laisse la liste inchangée jusqu'à la suivante ;
+         - **sonde** (pendant les phases `pkgs-common` / `packages` seulement) : **un exec par tour** de lecture de phase
+           (toutes les 3 s, P3),
+           sous l'uid (jamais root), argv `sh -c '<script constant>' cl-probe <noms…>` — script constant du launcher,
+           seuls les noms de la liste affichable (déjà revalidés) en arguments positionnels, jamais d'autre valeur ;
+           le script détecte le gestionnaire comme le démarrage (`apt-get` → `apt`, `apk`, `dnf`) puis écrit
+           `pm <apt|apk|dnf|none>` et une ligne `<nom> <0|1>` par nom : `apt` = `dpkg-query -W -f='${Status}'` égal à
+           `install ok installed` (un paquet seulement `unpacked` / `half-configured` reste ◌), `apk` = `apk info -e`,
+           `dnf` = `rpm -q` ; sortie bornée (8 Kio), délai `userReadTimeout`, ligne d'un nom non envoyé ignorée ; un
+           exec en échec ne change aucun état et n'est jamais une erreur de l'ouverture ;
+         - **déduction des états** : à l'entrée d'une phase de paquets, sondé installé → ✓ (« déjà présent »), sinon ◌
+           (une seule transaction : tous en cours ensemble) ; groupes non commencés → ○ ; chaque sonde passe à ✓ les
+           paquets installés ; **toute phase suivante observée ou « prêt »** ⇒ éléments antérieurs encore ◌ / ○ → ✓ (le
+           script n'avance qu'après succès ; un groupe sauté car déjà fait est ainsi coché) ; **refus** pendant une phase
+           de paquets ⇒ une dernière sonde, puis non installé → ✗ ; les noms cités par le refus (« paquets non
+           installés : … », « paquets introuvables … : … ») ne marquent ✗ que s'ils sont dans la liste affichable ;
+           gestionnaire `none` ou sonde impossible : ◌ jusqu'à la fin de la phase, puis déduction ;
+         - **setup** : **toutes** les étapes du groupe listées dès l'envoi de l'environnement (libellés `VisibleSteps`,
+           `cl.boot` ≥ 7 ; lignes `StepsFlatLines` pour `cl.boot` 6), coches déduites du marqueur `setup[-common] i/n` :
+           avant `i` ✓, `i` ◌, après ○ ; refus pendant l'étape `i` → `i` ✗, suivantes ○ ;
+         - **`cl.boot` = 5 / illisible** : une seule liste sans titre de groupe (environnement fusionné), mêmes règles ;
+         - **rendu (proposition A retenue)** — terminal de l'onglet et `newJob.steps[].items` (`desktop-dispatch.md` v8.5.0) :
+           - **plan complet** dès l'envoi de l'environnement : toutes les phases, tous les paquets et toutes les étapes de
+             setup des deux groupes (titres Commun / Projet inchangés), cochés au fur et à mesure ;
+           - **paquets en colonnes** (ordre par colonne) : largeur de colonne `w` = plus long nom du groupe (28 au plus) + 4 ;
+             colonnes = `(largeur − 3) / w`, au moins 1, **sans plafond** (P1', GATE 2) ; nom plus long que la colonne coupé (« … »), jamais renvoyé à
+             la ligne ; une seule colonne possible → 1 colonne de la largeur du terminal ; **étapes de setup** : une par
+             ligne, libellé coupé à la largeur (60 caractères au plus, `phaseDetail`) ;
+           - **zone redessinée** = de la phase en cours à la fin du plan (phases terminées figées au-dessus), hauteur
+             bornée à `lignes − 4` ; au-delà, replis successifs : (1) phases à venir en une ligne « ○ <phase> 0/<n> (<n>
+             étapes|paquets) », (2) paquets ✓ de la phase en cours en « ✓ <N> installés », (3) paquets ◌ coupés par
+             « … et <N> autres ◌ » ; un ✗ n'est jamais replié ;
+           - taille : celle du terminal de l'onglet (colonnes × lignes), à défaut 80 × 24 ;
+           - séquences ANSI : SGR 0/1/2/31/32/33, effacement de ligne et **remontée du curseur `ESC[<n>A`**, `n` ≤ hauteur
+             de la zone redessinée ; la zone est toujours fermée (redessinée une dernière fois puis curseur sous elle)
+             avant tout autre texte écrit dans le terminal.
        - **mise à niveau `5` → `6` sans question** : le script ne change que l'ordre et l'affichage ; un conteneur en marche
          garde sa définition jusqu'à son prochain démarrage ; un conteneur arrêté est mis à la définition courante avant
          d'être démarré (flux de mise à niveau #327).

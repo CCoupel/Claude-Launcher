@@ -422,6 +422,7 @@ type CreateOpts struct {
 	Source, URL, Remote, Image string
 	Progress                   func(step string, pct int)
 	Phase                      func(phase string) // libellé de la phase du démarrage, « <groupe> : <texte> » (newJob.steps[].phase, #335)
+	Items                      func([]PhaseItem)  // liste à coches COMPLÈTE du démarrage, à chaque changement (newJob.steps[].items, #466)
 }
 
 // gitHardening : options de git dans un dépôt potentiellement hostile (aucun programme lancé par le .git/config du projet).
@@ -521,6 +522,9 @@ func (sp Identity) CreateProjectFull(ctx context.Context, e Engine, cat, name st
 	recorded := false
 	if o.Phase != nil {
 		ctx = withPhaseHook(ctx, o.Phase)
+	}
+	if o.Items != nil {
+		ctx = withItemsHook(ctx, o.Items)
 	}
 	ctx = withFailRecorder(ctx, func(msg string) { recorded = true; e.writeFail(cat, name, msg) })
 	keep := func(err error) error {
