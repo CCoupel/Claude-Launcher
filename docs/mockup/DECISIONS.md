@@ -61,6 +61,9 @@
 
 ## project_open_progress
 - Progression d'ouverture d'un projet (#335) : groupes titrés « Commun » / « Projet », un compteur par groupe ; jamais de compteur n/m mélangeant setup global et setup projet. Bootstrap : paquets + setup communs, puis paquets + setup du projet. _(2026-12-06, #335)_
+- Liste à coches (#466) : un paquet d'un autre gestionnaire que celui de l'image est masqué (ni affiché, ni compté, ni sondé ; cité par le journal d'installation). _(2026-12-29, #466)_
+- Liste à coches (#466) : les longues listes de paquets s'affichent en colonnes (autant que la largeur le permet, sans plafond), ni repliées ni masquées ; repli en hauteur seulement au-delà de lignes−4, ✗ jamais replié. _(2026-12-29, #466)_
+- Liste à coches (#466) : l'état des paquets est sondé toutes les 3 s. _(2026-12-29, #466)_
 
 ## project_backend
 - Le backend d'un projet existant n'est pas modifiable (admin comme utilisateur, mêmes règles). Pour en changer : créer un nouveau projet puis supprimer l'ancien ; pas de transfert de dossier entre backends. _(2026-12-06)_

@@ -1878,3 +1878,28 @@ lancement se règlent comme ceux de tout utilisateur, dans **le `config.json ›
   personnelles (dev-frontend).
 - Migration : une valeur déjà écrite dans le `config.conf` de la plateforme par l'admin via l'ancien écran reste en place (elle vaut pour les autres usages de la plateforme) ;
   elle n'est **pas** recopiée dans le `conf` de l'identité.
+
+## v8.5.0 — progression d'ouverture en liste à coches (#466)
+
+### Instantané — `newJob.steps[].items` **[NEW]**
+Étape `démarrage` seulement, à côté de `phase` (inchangé) : la liste à coches du démarrage du conteneur
+(`user-backends.md` §5 bis « Liste à coches »), émise **en entier** à chaque changement.
+```json
+{"name": "démarrage", "state": "running", "s": 34,
+ "phase": "projet : paquets du projet (5) : make, libpq-dev, postgresql-client…",
+ "items": [ {"g": "commun", "k": "phase", "n": "installation des outils (tmux, git, curl, sudo, gh)", "st": "done"},
+            {"g": "commun", "k": "pkg",   "n": "jq", "st": "done"},
+            {"g": "commun", "k": "setup", "n": "1/2 git config --global pull.rebase true", "st": "done"},
+            {"g": "projet", "k": "pkg",   "n": "make", "st": "done", "note": "déjà présent"},
+            {"g": "projet", "k": "pkg",   "n": "imagemagick", "st": "running"},
+            {"g": "projet", "k": "setup", "n": "1/3 Dépendances", "st": "todo"} ]}
+```
+- `g` : `commun` | `projet` | `""` (conteneur `cl.boot` 5 : pas de groupe) ; `k` : `phase` | `pkg` | `setup` ;
+  `st` : `todo` | `running` | `done` | `failed` ; `note` facultatif (« déjà présent », « non installé »). Paquet d'un autre
+  gestionnaire ou entrée refusée : absent de `items` (masqué).
+- Rendu client (maquette M1 A) : plan complet groupé Commun / Projet, paquets en grille de colonnes (150 px minimum, autant
+  qu'il en tient), étapes de setup une par ligne, zone défilante de 320 px de haut.
+- `n` et `note` : textes **déjà filtrés** par le serveur (`phaseDetail` : secrets masqués, contrôles retirés, 60 caractères),
+  affichés en `textContent`. Ordre = ordre d'exécution. Au plus 64 paquets par groupe + les étapes de setup.
+- `items` absent : ancien serveur ou projet sans conteneur — le client affiche `phase` comme avant. Champ **additif**.
+- Étape terminée (`done`/`failed`) : `items` conservé avec son dernier état (le ✗ nomme l'élément en échec).
