@@ -1147,11 +1147,17 @@ Ce sont les règles de l'admin (`core/pool.go`, #61 et #64), appliquées sans ch
          - **éléments** : par groupe, les **paquets** et les **étapes de setup** ; états `todo` ○ (en attente),
            `running` ◌ (en cours, jaune), `done` ✓ (vert), `failed` ✗ (rouge) ;
          - **liste affichable des paquets** (calculée par le launcher depuis l'environnement **transmis**, jamais lue dans
-           le conteneur) : même filtrage que l'étape 4 bis — préfixe résolu (`yum:`/`microdnf:` → `dnf:`, `apt-get:` →
-           `apt:`), préfixe inconnu refusé, nom revalidé (`^[A-Za-z0-9]([A-Za-z0-9+._-]{0,98}[A-Za-z0-9+])?$`, ni
+           le conteneur) : même filtrage que **le script** (`userEnvPkgsTpl`, qui fait foi) — préfixes acceptés `apt:` `apk:` `dnf:`
+           `zypper:` `yum:` `microdnf:` (`yum:`/`microdnf:` → `dnf:`), tout autre préfixe refusé, **`apt-get:` compris**, nom revalidé (`^[A-Za-z0-9]([A-Za-z0-9+._-]{0,98}[A-Za-z0-9+])?$`, ni
            `.deb`/`.rpm`/`.apk`), dédoublonné, 64 au plus par groupe ; entrée d'un **autre gestionnaire** que celui de
-           l'image, ou entrée refusée : **masquée** (P2) — ni affichée, ni comptée, ni sondée (le journal
+           l'image, ou entrée refusée : **masquée** (P2) — ni affichée, ni comptée, ni sondée une fois le gestionnaire connu (le journal
            `/var/log/cl-install.log` la cite) ; noms affichés filtrés par `phaseDetail` ;
+           **transitoire** : le gestionnaire de l'image n'est connu qu'à la **première sonde** (première phase de paquets) ;
+           avant, une entrée à préfixe de gestionnaire valide (ex. `apk:foo`) est affichée ○ comme les autres, puis retirée
+           de la liste (et de `items`) dès que la sonde donne le gestionnaire si ce n'est pas le sien (la première sonde
+           porte les noms de toutes les entrées valides ; le résultat d'une entrée retirée est ignoré) ; `pm none` : toute
+           entrée préfixée est retirée, seules les entrées sans préfixe restent (comme le script, qui ignore alors tout
+           préfixe) ; une sonde en échec laisse la liste inchangée jusqu'à la suivante ;
          - **sonde** (pendant les phases `pkgs-common` / `packages` seulement) : **un exec par tour** de lecture de phase
            (toutes les 3 s, P3),
            sous l'uid (jamais root), argv `sh -c '<script constant>' cl-probe <noms…>` — script constant du launcher,

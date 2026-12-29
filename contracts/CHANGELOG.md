@@ -6,7 +6,7 @@
 
 - **[NEW]** `user-backends.md` §5 bis « Liste à coches » : paquets (sonde groupée par tour, `dpkg-query` « install ok installed » / `apk info -e` / `rpm -q`, sous l'uid, noms revalidés) et étapes de setup cochées ; script de démarrage et `cl.boot` inchangés.
 - **[NEW]** `desktop-dispatch.md` `newJob.steps[].items` (étape `démarrage`) : `{g, k, n, st, note?}`. Additif : `phase` inchangé.
-- **[CHANGED]** terminal d'ouverture (maquette M1 A) : plan complet coché, paquets en colonnes (autant que la largeur le permet), séquence `ESC[<n>A` ajoutée (bornée à la zone redessinée). Paquets d'un autre gestionnaire masqués. Aucun `BREAKING`.
+- **[CHANGED]** terminal d'ouverture (maquette M1 A) : plan complet coché, paquets en colonnes (autant que la largeur le permet), séquence `ESC[<n>A` ajoutée (bornée à la zone redessinée). Paquets d'un autre gestionnaire masqués dès la première sonde (affichés ○ avant, transitoire) ; filtrage aligné sur le script (`apt-get:` refusé). Aucun `BREAKING`.
 
 ## [20261227e] — v8.4.0 : `inRegistry`, leader réglable hors registre (#451)
 
