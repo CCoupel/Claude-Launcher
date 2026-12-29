@@ -42,7 +42,7 @@ Tests Go et node : `cd ng2 && go test ./core -run '466' -count=1` et `go test ./
 
 ### Scenario 3 — Image Debian (apt) : le plan se coche pendant la création d'un projet
 
-**Execution** : AGENT — **Outils** : chrome, shell — **Prerequis** : `chrome` connecté en `qa-coches` ; `shell` avec `docker` sur l'hôte du backend ; image du projet `debian:12` — **Issues** : #466
+**Execution** : HUMAIN — **Motif** : acces reseau ou materiel qu'`qa` n'a pas (daemon docker / contexte kubectl indisponibles cote QA, requalifie au cycle QA QUALIF) — **Issues** : #466
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
@@ -57,7 +57,7 @@ Tests Go et node : `cd ng2 && go test ./core -run '466' -count=1` et `go test ./
 
 ### Scenario 4 — Image Alpine (apk) : même plan, gestionnaire masqué (P2)
 
-**Execution** : AGENT — **Outils** : chrome, shell — **Prerequis** : identiques au scénario 3 ; image du projet `alpine:3.20` — **Issues** : #466
+**Execution** : HUMAIN — **Motif** : acces reseau ou materiel qu'`qa` n'a pas (daemon docker / contexte kubectl indisponibles cote QA, requalifie au cycle QA QUALIF) — **Issues** : #466
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
@@ -71,7 +71,7 @@ Tests Go et node : `cd ng2 && go test ./core -run '466' -count=1` et `go test ./
 
 ### Scenario 5 — Échec forcé : le ✗ nomme le paquet en défaut
 
-**Execution** : AGENT — **Outils** : chrome, shell — **Prerequis** : identiques au scénario 3 — **Issues** : #466
+**Execution** : HUMAIN — **Motif** : acces reseau ou materiel qu'`qa` n'a pas (daemon docker / contexte kubectl indisponibles cote QA, requalifie au cycle QA QUALIF) — **Issues** : #466
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
@@ -85,7 +85,7 @@ Tests Go et node : `cd ng2 && go test ./core -run '466' -count=1` et `go test ./
 
 ### Scenario 6 — Ouverture d'un projet existant : la sonde tourne sous l'uid, hors phases de paquets elle ne tourne pas
 
-**Execution** : AGENT — **Outils** : shell — **Prerequis** : `shell` avec `docker` ; projet d'essai (scénario 3) arrêté puis rouvert — **Issues** : #466
+**Execution** : HUMAIN — **Motif** : acces reseau ou materiel qu'`qa` n'a pas (daemon docker / contexte kubectl indisponibles cote QA, requalifie au cycle QA QUALIF) — **Issues** : #466
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
@@ -116,7 +116,7 @@ Tests Go et node : `cd ng2 && go test ./core -run '466' -count=1` et `go test ./
 
 ### Scenario 8 — k8s : cadence d'exec acceptable
 
-**Execution** : AGENT — **Outils** : shell, kubectl — **Prerequis** : `kubectl` sur le contexte QUALIF (backend k8s `claude-qualif`) ; image Debian — **Issues** : #466
+**Execution** : HUMAIN — **Motif** : acces reseau ou materiel qu'`qa` n'a pas (daemon docker / contexte kubectl indisponibles cote QA, requalifie au cycle QA QUALIF) — **Issues** : #466
 
 | Etape | Action | Resultat Attendu | Resultat Obtenu | OK ? |
 |-------|--------|-----------------|----------------|------|
