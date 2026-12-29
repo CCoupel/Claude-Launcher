@@ -58,6 +58,7 @@ var fake335Logs string
 func fakeDocker335(t *testing.T, label string, phases []string, ready bool) (e Engine) {
 	t.Helper()
 	unixOnly(t)
+	userEnvDelivered.Delete("cl-x") // isolation : aucun environnement livré par un autre test (#466)
 	e = Engine{rcBackend(t)}
 	dir := t.TempDir()
 	if fake335Logs != "" {
