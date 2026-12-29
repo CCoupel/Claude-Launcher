@@ -190,6 +190,7 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 	var ownerSince time.Time // I2 : début de la phase « owner » (changement de propriétaire)
 	pl := newPhaseLine(ctx, out)
 	said := pl.st.said
+	const probeEvery = 3 * time.Second      // P3
 	defer userEnvDelivered.Delete(obj)      // quelle que soit la sortie (prêt, délai, refus, annulation) : les noms affichés ne sont plus utiles, jamais d'entrée qui fuit (#365, I1)
 	defer func() { pl.close(err == nil) }() // la ligne ouverte est fermée (✓ ou ✗) avant tout autre texte de l'appelant
 	boot, bootKnown := 0, false
@@ -197,25 +198,48 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 	if e.B.K8s() {
 		restarts0 = e.podRestarts(ctx, obj)
 	}
-	// showPhase : la ligne d'une phase nouvelle (une seule par phase : un conteneur qui redémarre en boucle ne répète pas)
+	// showPhase : la phase nouvelle entre dans la liste à coches (une seule fois : un conteneur qui redémarre en boucle ne répète pas) ; le plan suit l'environnement transmis
 	showPhase := func(ph string) {
 		if ph == lastPhase {
 			return
 		}
-		if said[ph] { // phase déjà dite (conteneur qui redémarre en boucle) : la ligne ouverte est close par ✓, jamais laissée ouverte pour recevoir un ✗ d'une autre phase (#361, mineur 30)
-			pl.close(true)
-		} else {
-			if !bootKnown {
-				boot, bootKnown = e.userBootNumOK(obj) // lecture échouée : version inconnue, réessayée à la phase suivante
-			}
-			g, have := userEnvDelivered.Load(obj)
-			eg, _ := g.(envGroups)
-			if grp, msg := phaseInfoBoot(ph, boot, eg, have); msg != "" {
-				said[ph] = true
-				pl.begin(grp, msg)
-			}
-		}
 		lastPhase = ph
+		if !bootKnown {
+			boot, bootKnown = e.userBootNumOK(obj) // lecture échouée : version inconnue, réessayée à la phase suivante
+		}
+		g, have := userEnvDelivered.Load(obj)
+		eg, _ := g.(envGroups)
+		pl.sync(eg, have, boot)
+		if said[ph] { // phase déjà dite (conteneur qui redémarre en boucle) : la liste ne recule pas
+			return
+		}
+		if grp, msg := phaseInfoBoot(ph, boot, eg, have); msg != "" {
+			said[ph] = true
+			pl.begin(ph, grp, msg)
+		}
+	}
+	// probe : l'état des paquets de la phase en cours, par UN exec sous l'uid toutes les 3 s (P3), pendant les phases de paquets seulement ; un exec en échec ne change rien
+	var lastProbe time.Time
+	probe := func(ph string, force bool) {
+		if ph != "pkgs-common" && ph != "packages" {
+			return
+		}
+		if !force && time.Since(lastProbe) < probeEvery {
+			return
+		}
+		lastProbe = time.Now()
+		if g, have := userEnvDelivered.Load(obj); have {
+			eg, _ := g.(envGroups)
+			pl.sync(eg, true, boot)
+		}
+		names := pl.v.probeNames(ph)
+		if len(names) == 0 {
+			return
+		}
+		if r, ok := e.probePackages(ctx, obj, names); ok {
+			pl.v.applyProbe(ph, r)
+			pl.draw()
+		}
 	}
 	mk, known := "", false // dossier des marqueurs : lu une fois (le label du conteneur ne change pas), réessayé tant que l'objet est illisible
 	for tries := 1; ; tries++ {
@@ -236,6 +260,7 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 					return false, errors.New(msg)
 				}
 				userEnvDelivered.Delete(obj) // démarré : les noms affichés ne sont plus utiles
+				pl.ready()                   // tout le plan est coché
 				return false, nil
 			}
 		}
@@ -245,10 +270,7 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 		if known && (tries%3 == 1 || stopAtEnv) { // phase du démarrage (écrite par le script sous l'uid) : dite quand elle change
 			if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/phase")), 64); err == nil {
 				if ph := strings.TrimSpace(string(b)); stopAtEnv && ph == "env" {
-					if !said["env"] {
-						said["env"] = true
-						pl.begin(phaseInfo("env", false, envGroups{}, false))
-					}
+					showPhase("env")
 					return true, nil
 				} else if ph == "files" && stopAtEnv { // le conteneur démarre en mode « fichiers » (marqueur resté) : jamais « prêt » ; l'appelant le referme et le redémarre
 					return false, errStillFilesMode
@@ -265,6 +287,7 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 						deadline = time.Now().Add(wait)
 					}
 					showPhase(ph)
+					probe(ph, false)
 				}
 			}
 		}
@@ -273,7 +296,12 @@ func (e Engine) waitUserReadyEnv(ctx context.Context, obj string, out io.Writer,
 			if r := e.bootstrapRefusalSince(ctx, obj, restarts0); r != "" {
 				if known { // la phase en échec (ex. une commande de setup) n'a peut-être pas encore été lue : sa ligne est ouverte avant d'être fermée par ✗ (QA 6.2 sc.58.1)
 					if b, err := readBounded(e.newCmdCtx(ctx, userReadTimeout, e.ExecArgv(obj, false, false, "cat", mk+"/phase")), 64); err == nil {
-						showPhase(strings.TrimSpace(string(b)))
+						ph := strings.TrimSpace(string(b))
+						showPhase(ph)
+						if ph == "pkgs-common" || ph == "packages" { // dernière sonde : ce qui n'est pas installé est en échec (✗), les noms du refus dans la liste affichable seulement
+							probe(ph, true)
+							pl.v.setRefusal(r)
+						}
 					}
 				}
 				recordFail(ctx, r)
@@ -404,7 +432,7 @@ func (e Engine) OpenUserProject(key []byte, cat, name string, t CtrOpenIO) (CtrO
 			return CtrOpen{}, err
 		}
 	}
-	wctx := withPhaseState(withFailRecorder(base, func(msg string) { e.writeFail(cat, name, msg) }))
+	wctx := withTermSize(withPhaseState(withFailRecorder(base, func(msg string) { e.writeFail(cat, name, msg) })), t.Size) // taille de l'onglet (à défaut 80 × 24)
 	// démarrage : tant qu'il attend l'environnement du projet (phase « env », #328) ou qu'il est déjà prêt, les fichiers du projet sont lisibles (stockage et outils faits)
 	atEnv, err := e.waitUserReadyEnv(wctx, obj, out, userReadyWait, true)
 	if errors.Is(err, errStillFilesMode) { // marqueur « fichiers » resté sur un conteneur arrêté (démarrage manqué d'une action) : consommé par ce démarrage, le suivant est complet

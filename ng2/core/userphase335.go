@@ -323,11 +323,13 @@ func phaseInfoBoot(ph string, boot int, g envGroups, have bool) (group, text str
 }
 
 type phaseHookKey struct{}
+type itemsHookKey struct{}
+type termSizeKey struct{}
 
-// phaseState : titres et phases déjà dits pendant UNE ouverture — plusieurs attentes se suivent (jusqu'à la phase env, puis après le dépôt) : un seul titre par groupe, une seule ligne par phase.
+// phaseState : plan et phases déjà dits pendant UNE ouverture — plusieurs attentes se suivent (jusqu'à la phase env, puis après le dépôt) : un seul plan, une seule ligne par phase.
 type phaseState struct {
-	group string
-	said  map[string]bool
+	said map[string]bool
+	view *planView
 }
 
 type phaseStateKey struct{}
@@ -336,7 +338,7 @@ func withPhaseState(ctx context.Context) context.Context {
 	if _, ok := ctx.Value(phaseStateKey{}).(*phaseState); ok {
 		return ctx
 	}
-	return context.WithValue(ctx, phaseStateKey{}, &phaseState{said: map[string]bool{}})
+	return context.WithValue(ctx, phaseStateKey{}, &phaseState{said: map[string]bool{}, view: newPlanView()})
 }
 
 // withPhaseHook : l'appelant (création) reçoit « <groupe> : <texte> » à chaque phase affichée (newJob.steps[].phase, desktop-dispatch.md v7.1.1).
@@ -344,42 +346,66 @@ func withPhaseHook(ctx context.Context, f func(phase string)) context.Context {
 	return context.WithValue(ctx, phaseHookKey{}, f)
 }
 
-// phaseLine : affichage d'une phase à la fois ; la ligne ouverte est TOUJOURS fermée avant tout autre texte écrit dans le terminal.
+// withItemsHook : l'appelant (création) reçoit la liste à coches COMPLÈTE à chaque changement (newJob.steps[].items, desktop-dispatch.md v8.5.0).
+func withItemsHook(ctx context.Context, f func([]PhaseItem)) context.Context {
+	return context.WithValue(ctx, itemsHookKey{}, f)
+}
+
+// withTermSize : taille (colonnes, lignes) du terminal de l'onglet d'ouverture ; à défaut 80 × 24.
+func withTermSize(ctx context.Context, f func() (int, int)) context.Context {
+	if f == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, termSizeKey{}, f)
+}
+
+// phaseLine : affichage de la liste à coches ; la zone redessinée est TOUJOURS fermée avant tout autre texte écrit dans le terminal.
 type phaseLine struct {
-	out     io.Writer
-	hook    func(string)
-	st      *phaseState // groupe titré et phases dites (partagé entre les attentes d'une ouverture)
-	text    string      // ligne ouverte (vide : aucune)
-	started time.Time
+	out   io.Writer
+	hook  func(string)
+	items func([]PhaseItem)
+	size  func() (int, int)
+	st    *phaseState // plan et phases dites (partagé entre les attentes d'une ouverture)
+	v     *planView
 }
 
 func newPhaseLine(ctx context.Context, out io.Writer) *phaseLine {
-	pl := &phaseLine{out: out, st: &phaseState{said: map[string]bool{}}}
+	pl := &phaseLine{out: out, st: &phaseState{said: map[string]bool{}, view: newPlanView()}}
 	if st, ok := ctx.Value(phaseStateKey{}).(*phaseState); ok {
 		pl.st = st
 	}
+	pl.v = pl.st.view
 	pl.hook, _ = ctx.Value(phaseHookKey{}).(func(string))
+	pl.items, _ = ctx.Value(itemsHookKey{}).(func([]PhaseItem))
+	pl.size, _ = ctx.Value(termSizeKey{}).(func() (int, int))
 	return pl
 }
 
-func (p *phaseLine) title(group string) {
-	if group == "" || group == p.st.group {
-		return
+func (p *phaseLine) dims() (int, int) {
+	if p.size != nil {
+		if c, r := p.size(); c >= 20 && r >= 8 {
+			return c, r
+		}
 	}
-	p.st.group = group
-	switch group {
-	case "commun":
-		fmt.Fprintf(p.out, "\033[1mCommun\033[0m \033[2m(socle et Mes paramètres › Conteneurs)\033[0m\r\n")
-	case "projet":
-		fmt.Fprintf(p.out, "\033[1mProjet\033[0m \033[2m(env-template.yaml + env.yaml)\033[0m\r\n")
+	return 80, 24
+}
+
+// sync : le plan suit l'environnement transmis (noms de paquets, étapes de setup) et la version du script du conteneur.
+func (p *phaseLine) sync(g envGroups, have bool, boot int) { p.v.sync(g, have, boot) }
+
+func (p *phaseLine) draw() {
+	w, h := p.dims()
+	p.v.draw(p.out, w, h, time.Now())
+	if p.items != nil {
+		if it, changed := p.v.changedItems(); changed {
+			p.items(it)
+		}
 	}
 }
 
-// begin : ferme la ligne ouverte par ✓, titre le groupe s'il change, ouvre la ligne de la phase.
-func (p *phaseLine) begin(group, text string) {
-	p.close(true)
-	p.title(group)
-	p.text, p.started = text, time.Now()
+// begin : la phase ph vient d'être lue — la liste avance (✓ pour ce qui précède, ◌ pour elle) ; hook de création : « <groupe> : <texte> ».
+func (p *phaseLine) begin(ph, group, text string) {
+	p.v.observe(ph, time.Now())
 	p.draw()
 	if p.hook != nil {
 		if group != "" {
@@ -390,28 +416,31 @@ func (p *phaseLine) begin(group, text string) {
 	}
 }
 
-func (p *phaseLine) draw() {
-	fmt.Fprintf(p.out, "\r\033[K\033[33m◌\033[0m %s \033[2m%d s\033[0m", p.text, int(time.Since(p.started).Seconds()))
-}
-
-// tick : réécrit la ligne ouverte avec le temps écoulé.
+// tick : réécrit la zone avec les temps écoulés.
 func (p *phaseLine) tick() {
-	if p.text != "" {
+	if p.v.cur >= 0 {
 		p.draw()
 	}
 }
 
-// close : ferme la ligne ouverte (✓ vert ou ✗ rouge, durée), sans rien faire s'il n'y en a pas.
+// close : ferme la zone — la phase en cours terminée (ok) ou en échec (✗) ; rien d'écrit s'il n'y a pas de plan. Appelable plusieurs fois.
 func (p *phaseLine) close(ok bool) {
-	if p.text == "" {
+	if p.v.cur < 0 {
 		return
 	}
-	mark, col := "✓", "32"
-	if !ok {
-		mark, col = "✗", "31"
+	p.v.finish(ok, false, time.Now())
+	p.draw()
+	p.v.freeze()
+}
+
+// ready : le conteneur est prêt — tout le plan est ✓.
+func (p *phaseLine) ready() {
+	if p.v.cur < 0 {
+		return
 	}
-	fmt.Fprintf(p.out, "\r\033[K\033[%sm%s\033[0m %s \033[2m%d s\033[0m\r\n", col, mark, p.text, int(time.Since(p.started).Seconds()))
-	p.text = ""
+	p.v.finish(true, true, time.Now())
+	p.draw()
+	p.v.freeze()
 }
 
 // SafeJobMessage : message d'état affiché à l'interface (newJob.msg) — mêmes masques que les phases (Bearer/Basic, identifiants d'URL, NOM=valeur, options secrètes, jetons connus), PUIS contrôles C0/C1, bidi et balises retirés et borne de 300 caractères : une coupe ne laisse jamais un début de secret (audit sécurité LOT-6, revue majeur 34).

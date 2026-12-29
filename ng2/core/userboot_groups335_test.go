@@ -95,12 +95,13 @@ exit 0
 
 var ansi335 = regexp.MustCompile(`\x1b\[([0-9;]*)([A-Za-z])`)
 
-// Seules SGR 0/1/2/31/32/33 et l'effacement de ligne (K) sont permises.
+// Seules SGR 0/1/2/31/32/33, l'effacement de ligne (K) et la remontée du curseur (ESC[<n>A, #466) sont permises.
 func checkAnsi335(t *testing.T, out string) {
 	t.Helper()
 	for _, m := range ansi335.FindAllStringSubmatch(out, -1) {
 		switch {
 		case m[2] == "K" && (m[1] == "" || m[1] == "2" || m[1] == "0"):
+		case m[2] == "A" && m[1] != "" && m[1] != "0": // remontée du curseur sur la zone redessinée (#466)
 		case m[2] == "m" && (m[1] == "0" || m[1] == "1" || m[1] == "2" || m[1] == "31" || m[1] == "32" || m[1] == "33" || m[1] == ""):
 		default:
 			t.Errorf("séquence ANSI interdite %q dans l'affichage de progression", m[0])
@@ -215,16 +216,24 @@ func TestProgressEchecDeSetupMarqueLaBonneLigne335(t *testing.T) {
 		t.Fatalf("erreur = %v, attendu le refus « setup en échec »", err)
 	}
 	s := out.String()
-	i := strings.LastIndex(s, "\x1b[31m✗")
+	i := strings.LastIndex(s, "\x1b[31m✗\x1b[0m setup du projet")
 	if i < 0 {
-		t.Fatalf("aucun ✗ rouge\n%q", s)
+		t.Fatalf("aucun ✗ rouge sur la phase « setup du projet »\n%q", s)
 	}
 	line := s[i:]
-	if !strings.Contains(line, "setup du projet 1/1") || !strings.Contains(line, "false") {
-		t.Errorf("✗ sur la mauvaise ligne : %q", line)
+	if j := strings.Index(line, "\r\n"); j >= 0 {
+		if !strings.Contains(line[:j], "setup du projet") || regexp.MustCompile(`\d+ s`).FindString(line[:j]) == "" {
+			t.Errorf("✗ de la phase : texte ou durée absents : %q", line[:j])
+		}
 	}
-	if strings.Contains(line, "pw12345") || regexp.MustCompile(`\d+ s`).FindString(line) == "" {
-		t.Errorf("ligne en échec : secret affiché ou durée absente : %q", line)
+	k := strings.LastIndex(s, "\x1b[31m✗\x1b[0m 1/1 false") // l'étape en échec est la ligne marquée ✗, commande filtrée
+	if k < 0 {
+		t.Errorf("l'étape 1/1 n'est pas marquée ✗\n%q", s)
+	} else if strings.Contains(s[k:], "pw12345") {
+		t.Errorf("secret affiché : %q", s[k:])
+	}
+	if strings.Contains(s, "pw12345") {
+		t.Errorf("secret affiché dans la progression")
 	}
 	if !strings.Contains(s, "\x1b[32m✓\x1b[0m paquets du projet") {
 		t.Errorf("la phase précédente doit être fermée par ✓\n%q", s)
@@ -242,11 +251,11 @@ func TestProgressBoucleSansEchecSurLaMauvaiseLigne361(t *testing.T) {
 		t.Fatal("refus attendu")
 	}
 	s := out.String()
-	if i := strings.Index(s, "\x1b[31m✗"); i >= 0 {
-		t.Errorf("✗ posé alors que la phase qui échoue n'est pas ouverte : %q", s[i:])
+	if strings.Contains(s, "\x1b[31m✗\x1b[0m paquets du projet") {
+		t.Errorf("✗ sur la phase des paquets, déjà terminée : %q", s)
 	}
-	if !strings.Contains(s, "\x1b[32m✓\x1b[0m setup du projet 1/1") {
-		t.Errorf("la phase terminée doit être close par ✓\n%q", s)
+	if !strings.Contains(s, "\x1b[31m✗\x1b[0m setup du projet") {
+		t.Errorf("la phase qui échoue (setup) doit porter le ✗\n%q", s)
 	}
 }
 
