@@ -27,6 +27,7 @@ func TestDeliverFormatAncienPourBootInferieur6_335(t *testing.T) {
 		}
 		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 		g := envGroups{Common: EnvSpec{Packages: []string{"curl"}, Setup: StepsOf("echo commun")}, Project: EnvSpec{Packages: []string{"jq"}, Setup: StepsOf("echo projet")}}
+		t.Cleanup(func() { userEnvDelivered.Delete("cl-x") }) // deliverUserEnv range l'environnement pour l'attente suivante : sans elle, l'entrée fuit vers les tests de progression (plan complet affiché dès le départ, #466)
 		if err := e.deliverUserEnv(context.Background(), "cl-x", g); err != nil {
 			t.Fatalf("cl.boot=%s : %v", c.label, err)
 		}
