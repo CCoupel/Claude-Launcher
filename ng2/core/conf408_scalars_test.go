@@ -245,6 +245,11 @@ func TestConf408ErreursYAMLSansValeurEtOnceBorne(t *testing.T) {
 	if txt := CheckMigration(MigOptions{Root: t.TempDir(), Config: Ng2ConfigDir(), Owner: owned(2000, 2000)}).Text(); strings.Contains(txt, secret) {
 		t.Errorf("migrate --check cite un fragment de valeur : %s", txt)
 	}
+	// ce test SATURE confOnce (état global du processus) : sans remise à zéro, tout test « une seule fois » exécuté ensuite (TestConf408AuditYAMLIgnoreUneSeuleFois…) verrait la table pleine, donc l'évènement répété (#467)
+	t.Cleanup(func() {
+		confOnce.Range(func(k, _ any) bool { confOnce.Delete(k); return true })
+		confOnceN.Store(0)
+	})
 	for i := 0; i < confOnceMax+50; i++ {
 		confSeen("cap|" + strconv.Itoa(i))
 	}
