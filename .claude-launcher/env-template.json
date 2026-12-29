@@ -1,0 +1,28 @@
+{
+  "image": "docker.io/library/debian:12",
+  "packages": [
+    "jq",
+    "python3"
+  ],
+  "packages_by_manager": {
+    "apt": [
+      "gh"
+    ],
+    "dnf": [
+      "gh"
+    ],
+    "apk": [
+      "github-cli"
+    ]
+  },
+  "setup": [
+    "git config --global --get-all include.path | grep -qxF \"$PWD/PRIVATE/gitconfig\" || git config --global --add include.path \"$PWD/PRIVATE/gitconfig\"",
+    "V=1.27.4; A=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')\n[ \"$(~/.local/go/bin/go env GOVERSION 2\u003e/dev/null)\" = \"go$V\" ] || { rm -rf ~/.local/go; curl -fsSL https://go.dev/dl/go$V.linux-$A.tar.gz | tar -xz -C ~/.local; }\nln -sf ~/.local/go/bin/go ~/.local/go/bin/gofmt ~/.local/bin/\n",
+    "(cd ng \u0026\u0026 go mod download)",
+    "(cd ng2 \u0026\u0026 go mod download)"
+  ],
+  "watch": [
+    "ng/go.sum",
+    "ng2/go.sum"
+  ]
+}
