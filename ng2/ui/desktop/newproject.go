@@ -48,6 +48,8 @@ type NewJobStep struct {
 	State string `json:"state"`
 	S     int    `json:"s"`
 	Phase string `json:"phase,omitempty"`
+	// Items : liste à coches du démarrage (étape « démarrage » seulement), émise en entier, conservée à done / failed (desktop-dispatch.md v8.5.0, #466)
+	Items []core.PhaseItem `json:"items,omitempty"`
 	at    time.Time
 }
 
@@ -125,6 +127,15 @@ func (j *createJob) setPhase(phase string) {
 	for i := range j.Steps {
 		if j.Steps[i].Name == "démarrage" {
 			j.Steps[i].Phase = phase
+		}
+	}
+}
+
+// setItems : liste à coches de l'étape « démarrage » (copiée). Appelé sous le verrou du job.
+func (j *createJob) setItems(items []core.PhaseItem) {
+	for i := range j.Steps {
+		if j.Steps[i].Name == "démarrage" {
+			j.Steps[i].Items = append([]core.PhaseItem(nil), items...)
 		}
 	}
 }
